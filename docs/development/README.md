@@ -33,7 +33,7 @@ RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --locked
 cargo test --workspace --locked
 ```
 
-CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
+CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。覆盖率任务用 `cargo-llvm-cov` 生成报告，摘要写在 CI 运行页面上，`lcov.info` 作为构件上传。覆盖率只用来找遗漏的分支，不阻止合并。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
 
 ## 更新 URC Schema
 
