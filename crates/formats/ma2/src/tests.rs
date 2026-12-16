@@ -402,3 +402,64 @@ fn export_needs_a_ring_chart() {
     };
     assert!(Ma2.export(&document, &options).is_err());
 }
+
+#[test]
+fn reports_what_ma2_cannot_hold() {
+    let maidata = "&first=0.5\n&inote_5=(120){4}C,E1,1!-5[4:1],2V56[4:1],3-7[4:1],1%%,E\n";
+    let mut document = Simai.import(maidata.as_bytes()).unwrap().document;
+    let ring = document.charts[0].ring.as_mut().unwrap();
+    // The slide on key 3 becomes an EX mine slide, and a copy of it loses its path.
+    let mut copy = ring.notes[4].clone();
+    if let RingNoteKind::Slide { tracks, .. } = &mut ring.notes[4].kind {
+        tracks[0].modifiers.is_ex = true;
+        tracks[0].modifiers.is_mine = true;
+    }
+    if let RingNoteKind::Slide { tracks, .. } = &mut copy.kind {
+        tracks[0].segments.clear();
+    }
+    copy.beat = beats("4");
+    ring.notes.push(copy);
+    let mut early = ring.notes[0].clone();
+    early.beat = beats("-1");
+    ring.notes.push(early);
+
+    let (text, codes) = export(&document);
+    for code in [
+        "ma2.export.offset",
+        "ma2.export.hidden_head",
+        "ma2.export.bend",
+        "ma2.export.ex_slide",
+        "ma2.export.mine",
+        "ma2.export.empty_slide",
+        "ma2.export.raw",
+        "ma2.export.negative_beat",
+    ] {
+        assert!(codes.iter().any(|c| c == code), "{code} missing from {codes:?}\n{text}");
+    }
+    // Touches in the C area have no index; E touches keep theirs.
+    assert!(text.contains("NMTTP\t0\t0\t0\tC\t0\tM1\n"), "{text}");
+    assert!(text.contains("NMTTP\t0\t96\t0\tE\t0\tM1\n"), "{text}");
+    // 2V56 cannot bend at key 5, so it goes straight to key 5 and then to key 6, in one beat in all.
+    assert!(text.contains("NMSI_\t0\t288\t1\t96\t68\t4\nNMSTR"), "{text}");
+    assert!(text.contains("CNSI_\t1\t68\t4\t0\t28\t5\n"), "{text}");
+    let again = Ma2.import(text.as_bytes()).unwrap();
+    assert!(again.diagnostics.is_empty(), "{:?}", again.diagnostics);
+}
+
+#[test]
+fn per_segment_times_are_kept() {
+    let maidata = "&inote_5=(120){4}1-3[4:1]-5[4:1],E\n";
+    let document = Simai.import(maidata.as_bytes()).unwrap().document;
+    let (text, codes) = export(&document);
+    assert!(codes.is_empty(), "{codes:?}");
+    // The head waits a beat, each part then takes a beat: 96 ticks each.
+    assert!(
+        text.contains("NMSI_\t0\t0\t0\t96\t96\t2\nCNSI_\t0\t192\t2\t0\t96\t4\n"),
+        "{text}"
+    );
+    let again = Ma2.import(text.as_bytes()).unwrap();
+    let RingNoteKind::Slide { tracks, .. } = &notes(&again.document)[0].kind else {
+        panic!("not a slide");
+    };
+    assert!(matches!(&tracks[0].duration, SlideDuration::PerSegment(spans) if spans.len() == 2));
+}

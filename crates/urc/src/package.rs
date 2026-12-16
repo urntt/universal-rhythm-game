@@ -574,4 +574,70 @@ mod tests {
             Err(PackageError::TooLarge(_))
         ));
     }
+
+    #[test]
+    fn packing_skips_unsafe_and_repeated_resources() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("cover.png"), b"png").unwrap();
+        let mut document = sample();
+        let mut unsafe_resource = document.resources[1].clone();
+        unsafe_resource.id = "escape".into();
+        unsafe_resource.path = "../outside.png".into();
+        let mut repeated = document.resources[1].clone();
+        repeated.id = "again".into();
+        document.resources.push(unsafe_resource);
+        document.resources.push(repeated);
+
+        let archive = dir.path().join("song.urc");
+        let diagnostics = pack(&document, dir.path(), &archive).unwrap();
+        let codes: Vec<&str> = diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["urc.pack.missing_resource", "urc.pack.unsafe_path"]);
+        let names = extract(&archive, &dir.path().join("out"), UnpackLimits::default()).unwrap();
+        assert_eq!(names, [DOCUMENT_FILE, "cover.png"]);
+        let parsed = read_document_with_diagnostics(&archive).unwrap();
+        assert_eq!(parsed.document, document);
+    }
+
+    #[test]
+    fn reading_reports_missing_and_oversized_documents() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            read_document_with_diagnostics(dir.path()),
+            Err(PackageError::MissingDocument)
+        ));
+
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("other.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+        assert!(matches!(
+            read_archive(std::io::Cursor::new(&bytes), UnpackLimits::default()),
+            Err(PackageError::MissingDocument)
+        ));
+
+        let mut packed = std::io::Cursor::new(Vec::new());
+        pack_to(&Document::new(), dir.path(), &mut packed).unwrap();
+        let limits = UnpackLimits {
+            max_entry_size: 4,
+            ..UnpackLimits::default()
+        };
+        packed.set_position(0);
+        assert!(matches!(read_archive(packed, limits), Err(PackageError::TooLarge(_))));
+    }
+
+    #[test]
+    fn rejects_symbolic_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("link.urc");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file(DOCUMENT_FILE, options).unwrap();
+        zip.write_all(&document_to_json(&Document::new()).unwrap()).unwrap();
+        zip.add_symlink("secret", "/etc/passwd", options).unwrap();
+        zip.finish().unwrap();
+        assert!(matches!(
+            unpack(&archive, &dir.path().join("out"), UnpackLimits::default()),
+            Err(PackageError::UnsafeEntry(name)) if name == "secret"
+        ));
+    }
 }

@@ -683,6 +683,19 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "rational overflow in add")]
+    fn operators_panic_on_overflow() {
+        let _ = Rational::new(i128::MAX, 1).unwrap() + Rational::ONE;
+    }
+
+    #[test]
+    fn fractions_with_bad_parts_are_rejected() {
+        assert!(matches!("1/x".parse::<Rational>(), Err(RationalError::Invalid(_))));
+        assert!("1/0".parse::<Rational>().is_err());
+        assert_eq!("1.5/0.5".parse::<Rational>().unwrap(), Rational::from_integer(3));
+    }
+
+    #[test]
     fn serializes_as_fraction_strings() {
         let json = serde_json::to_string(&r("7/3")).unwrap();
         assert_eq!(json, "\"7/3\"");
@@ -714,6 +727,13 @@ mod tests {
             if a != b {
                 prop_assert_eq!(a.cmp(&b), expected);
             }
+        }
+
+        #[test]
+        fn continued_fractions_match_cross_products(a in small(), b in small()) {
+            // The overflow-free comparison must agree with the plain one wherever the plain one fits.
+            let expected = (a.num * b.den).cmp(&(b.num * a.den));
+            prop_assert_eq!(compare_fractions(a.num, a.den, b.num, b.den), expected);
         }
 
         #[test]
