@@ -8,9 +8,10 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 use urg_core::{Diagnostic, Location, Rational, Span, TempoChange, TextPosition};
+use urg_urc::geometry::code_problem;
 use urg_urc::ring::{
-    Key, NoteModifiers, RingNote, RingNoteKind, SlideDuration, SlideHead, SlideSegment, SlideShape, SlideTrack,
-    SpeedChange, SpeedTarget, TapStyle, TouchArea, TouchGroup,
+    Key, NoteModifiers, PathStep, RingNote, RingNoteKind, SlideDuration, SlideHead, SlideSegment, SlideShape,
+    SlideTrack, SpeedChange, SpeedTarget, TapStyle, TouchArea, TouchGroup,
 };
 use urg_urc::{Extensions, IdAllocator};
 
@@ -270,6 +271,10 @@ impl PieceParser<'_> {
             Some('<') => SlideShape::Arc {
                 clockwise: !from.is_upper_half(),
             },
+            // MajSimai Slide Code; in a note without `K` these letters are not slide marks.
+            Some('A' | 'B' | 'C' | 'P' | 'Q' | 'K') if self.text.contains('K') => {
+                return Ok(Some((SlideShape::Code { steps: self.code()? }, false)));
+            }
             Some(c @ ('p' | 'q')) => {
                 let clockwise = c == 'q';
                 if self.peek_at(1) == Some(c) {
@@ -283,6 +288,57 @@ impl PieceParser<'_> {
         let shortest = self.peek() == Some('^');
         self.index += 1;
         Ok(Some((shape, shortest)))
+    }
+
+    /// Reads Slide Code such as `A357` in `1A357K1`, up to and including the `K`. A digit after another one repeats
+    /// the letter before it.
+    fn code(&mut self) -> Result<Vec<PathStep>, String> {
+        let mut steps = Vec::new();
+        let mut letter: Option<char> = None;
+        let mut needs_number = false;
+        loop {
+            let c = self.peek();
+            if needs_number && !c.is_some_and(|c| c.is_ascii_digit()) {
+                return self.fail(&format!("Slide Code `{}` needs a number", letter.unwrap_or('?')));
+            }
+            match c {
+                Some('K') => {
+                    self.index += 1;
+                    return Ok(steps);
+                }
+                Some(mark @ ('A' | 'B' | 'P' | 'Q')) => {
+                    letter = Some(mark);
+                    needs_number = true;
+                }
+                Some('C') => {
+                    letter = Some('C');
+                    steps.push(PathStep::Node {
+                        area: TouchArea::CENTER,
+                    });
+                }
+                Some(digit @ '0'..='9') => {
+                    let number = u8::try_from(digit.to_digit(10).unwrap_or(0)).unwrap_or(0);
+                    let step = match letter {
+                        Some(mark @ ('A' | 'B')) => {
+                            let group = if mark == 'A' { TouchGroup::A } else { TouchGroup::B };
+                            match TouchArea::new(group, number) {
+                                Ok(area) if number >= 1 => PathStep::Node { area },
+                                _ => return self.fail(&format!("there is no Slide Code node `{mark}{number}`")),
+                            }
+                        }
+                        Some(mark @ ('P' | 'Q')) => PathStep::Turn {
+                            circle: number,
+                            clockwise: mark == 'Q',
+                        },
+                        _ => return self.fail("a number cannot follow `C` in Slide Code"),
+                    };
+                    steps.push(step);
+                    needs_number = false;
+                }
+                _ => return self.fail("Slide Code must end with `K` and a key"),
+            }
+            self.index += 1;
+        }
     }
 
     fn parse(&mut self) -> Result<Draft, String> {
@@ -427,6 +483,11 @@ impl PieceParser<'_> {
             } else {
                 shape
             };
+            if let SlideShape::Code { steps } = &shape
+                && let Some(problem) = code_problem(from, steps, end)
+            {
+                return self.fail(&format!("{problem}, so MajdataPlay cannot draw it"));
+            }
             segments.push(SlideSegment { shape, end, via });
             let mut bracket = None;
             loop {
@@ -1169,5 +1230,89 @@ mod tests {
         assert_eq!(signatures, [(r(0, 1), 3, 4), (r(2, 1), 7, 8), (r(3, 1), 4, 4)]);
         let codes: Vec<&str> = chart.diagnostics.iter().map(|d| d.code.as_str()).collect();
         assert_eq!(codes, ["simai.invalid_signature"]);
+    }
+
+    fn slide_segments(text: &str) -> Vec<SlideSegment> {
+        let chart = parse(&format!("(120){{4}}{text},E"));
+        assert!(chart.diagnostics.is_empty(), "{:?}", chart.diagnostics);
+        let RingNoteKind::Slide { tracks, .. } = &chart.notes[0].0.kind else {
+            panic!("{:?}", chart.notes[0].0.kind)
+        };
+        tracks[0].segments.clone()
+    }
+
+    fn area(group: TouchGroup, index: u8) -> PathStep {
+        PathStep::Node {
+            area: TouchArea::new(group, index).unwrap(),
+        }
+    }
+
+    #[test]
+    fn reads_slide_code() {
+        let segments = slide_segments("1A357K1[2:1]");
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].end, key(1));
+        let SlideShape::Code { steps } = &segments[0].shape else {
+            panic!()
+        };
+        let expected: Vec<PathStep> = [3, 5, 7].map(|index| area(TouchGroup::A, index)).to_vec();
+        assert_eq!(steps, &expected);
+
+        let segments = slide_segments("1B3Q05K6[2:1]");
+        assert_eq!(
+            segments[0].shape,
+            SlideShape::Code {
+                steps: vec![
+                    area(TouchGroup::B, 3),
+                    PathStep::Turn {
+                        circle: 0,
+                        clockwise: true
+                    },
+                    PathStep::Turn {
+                        circle: 5,
+                        clockwise: true
+                    },
+                ]
+            }
+        );
+        let segments = slide_segments("1CB57K3[2:1]");
+        assert_eq!(
+            segments[0].shape,
+            SlideShape::Code {
+                steps: vec![
+                    PathStep::Node {
+                        area: TouchArea::CENTER
+                    },
+                    area(TouchGroup::B, 5),
+                    area(TouchGroup::B, 7),
+                ]
+            }
+        );
+        // Slide Code chains with ordinary segments, and `K` alone is a straight path.
+        let segments = slide_segments("1-3A5K7K2[8:1]");
+        assert_eq!(segments.len(), 3);
+        assert_eq!(segments[0].shape, SlideShape::Straight);
+        assert_eq!(segments[2].shape, SlideShape::Code { steps: Vec::new() });
+        assert_eq!(segments[2].end, key(2));
+    }
+
+    #[test]
+    fn broken_slide_code_is_kept_as_raw_text() {
+        for text in [
+            "1AK3[2:1]",
+            "1C2K3[2:1]",
+            "1A9K3[2:1]",
+            "1A3[2:1]K",
+            "1P3Q4K5[2:1]",
+            "1B1P1K5[2:1]",
+        ] {
+            let chart = parse(&format!("(120){{4}}{text},E"));
+            assert!(
+                matches!(chart.notes[0].0.kind, RingNoteKind::Raw { .. }),
+                "{text}: {:?}",
+                chart.notes[0].0.kind
+            );
+            assert_eq!(chart.diagnostics[0].code, "simai.unreadable_note", "{text}");
+        }
     }
 }

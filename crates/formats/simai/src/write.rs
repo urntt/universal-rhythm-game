@@ -9,8 +9,8 @@ use std::fmt::Write as _;
 
 use urg_core::{Diagnostic, Location, Rational, Span, TempoMap};
 use urg_urc::ring::{
-    Key, NoteModifiers, RingNote, RingNoteKind, RingPlayfield, SlideDuration, SlideHead, SlideShape, SlideTrack,
-    SpeedTarget, TapStyle,
+    Key, NoteModifiers, PathStep, RingNote, RingNoteKind, RingPlayfield, SlideDuration, SlideHead, SlideShape,
+    SlideTrack, SpeedTarget, TapStyle, TouchGroup,
 };
 
 use crate::FORMAT_ID;
@@ -165,12 +165,12 @@ impl Writer<'_> {
         }
     }
 
-    fn shape(from: Key, shape: SlideShape) -> &'static str {
-        match shape {
+    fn shape(from: Key, shape: &SlideShape) -> String {
+        let text = match shape {
             SlideShape::Straight => "-",
             SlideShape::ThroughCenter => "v",
             SlideShape::Arc { clockwise } => {
-                if clockwise == from.is_upper_half() {
+                if *clockwise == from.is_upper_half() {
                     ">"
                 } else {
                     "<"
@@ -184,7 +184,35 @@ impl Writer<'_> {
             SlideShape::Zigzag { mirrored: true } => "z",
             SlideShape::ViaKey => "V",
             SlideShape::Fan => "w",
+            SlideShape::Code { steps } => return Self::code(steps),
+        };
+        text.to_owned()
+    }
+
+    /// Writes Slide Code up to and including its `K`. A digit after another one repeats the letter before it, so
+    /// `A3A5` is written `A35`.
+    fn code(steps: &[PathStep]) -> String {
+        let mut text = String::new();
+        let mut letter = None;
+        for step in steps {
+            let (mark, number) = match *step {
+                PathStep::Node { area } => match area.group() {
+                    TouchGroup::A => ('A', Some(area.index())),
+                    TouchGroup::B => ('B', Some(area.index())),
+                    _ => ('C', None),
+                },
+                PathStep::Turn { circle, clockwise } => (if clockwise { 'Q' } else { 'P' }, Some(circle)),
+            };
+            if letter != Some(mark) || number.is_none() {
+                text.push(mark);
+            }
+            if let Some(number) = number {
+                let _ = write!(text, "{number}");
+            }
+            letter = number.map(|_| mark);
         }
+        text.push('K');
+        text
     }
 
     fn modifiers(modifiers: NoteModifiers, ignore_speed: bool) -> String {
@@ -208,7 +236,7 @@ impl Writer<'_> {
         let marks = Self::modifiers(track.modifiers, ignore_speed);
         let last = track.segments.len().saturating_sub(1);
         for (index, segment) in track.segments.iter().enumerate() {
-            text.push_str(Self::shape(from, segment.shape));
+            text.push_str(&Self::shape(from, &segment.shape));
             if let Some(via) = segment.via {
                 let _ = write!(text, "{via}");
             }

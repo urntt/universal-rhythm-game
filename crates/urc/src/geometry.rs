@@ -4,7 +4,9 @@
 //! circle; key 1 is 22.5 degrees clockwise from the top. These positions are good enough for conversions and
 //! previews. They are not the exact geometry of any particular game, which a client defines on its own.
 
-use crate::ring::{Key, SlideSegment, SlideShape, TouchArea, TouchGroup};
+use std::f64::consts::{PI, TAU};
+
+use crate::ring::{Key, PathStep, SlideSegment, SlideShape, TouchArea, TouchGroup};
 
 /// A point on the ring playfield.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -122,10 +124,10 @@ pub fn slide_path(start: Key, segments: &[SlideSegment]) -> Path {
     let mut from = start;
     for segment in segments {
         let end = key_position(segment.end);
-        match segment.shape {
+        match &segment.shape {
             SlideShape::Straight | SlideShape::Fan => points.push(end),
             SlideShape::Arc { clockwise } => {
-                points.extend(arc_points(from, segment.end, clockwise, 1.0).into_iter().skip(1))
+                points.extend(arc_points(from, segment.end, *clockwise, 1.0).into_iter().skip(1))
             }
             SlideShape::ThroughCenter => points.extend([Point::CENTER, end]),
             SlideShape::ViaKey => {
@@ -138,6 +140,10 @@ pub fn slide_path(start: Key, segments: &[SlideSegment]) -> Path {
                 approximate = true;
                 points.extend([Point::CENTER, end]);
             }
+            SlideShape::Code { steps } => {
+                approximate |= steps.iter().any(|step| matches!(step, PathStep::Turn { .. }));
+                points.extend(code_points(from, steps, segment.end).into_iter().skip(1));
+            }
         }
         if matches!(segment.shape, SlideShape::Fan) {
             approximate = true;
@@ -145,6 +151,262 @@ pub fn slide_path(start: Key, segments: &[SlideSegment]) -> Path {
         from = segment.end;
     }
     Path { points, approximate }
+}
+
+/// How far a node may be from a Slide Code circle and still count as on it. MajdataPlay allows 0.1 of a judgment
+/// line radius of 4.8.
+const ON_CIRCLE_TOLERANCE: f64 = 0.1 / 4.8;
+/// The largest angle between two points of a sampled arc, in radians.
+const ARC_STEP: f64 = PI / 36.0;
+/// How far ahead of a side circle's direction a path joins the judgment line, in radians.
+const TRANSFER_ANGLE: f64 = PI / 4.0;
+
+/// A circle of a Slide Code path.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Circle {
+    center: Point,
+    radius: f64,
+}
+
+impl Circle {
+    /// The point at `angle` radians, counterclockwise from the right as in mathematics.
+    fn at(self, angle: f64) -> Point {
+        Point {
+            x: self.center.x + self.radius * angle.cos(),
+            y: self.center.y + self.radius * angle.sin(),
+        }
+    }
+
+    fn angle_of(self, point: Point) -> f64 {
+        (point.y - self.center.y).atan2(point.x - self.center.x)
+    }
+
+    /// How far `point` is outside the circle; negative inside.
+    fn outside(self, point: Point) -> f64 {
+        self.center.distance(point) - self.radius
+    }
+}
+
+/// The distance of the Slide Code `B` nodes from the center: √2 − 1.
+fn b_node_radius() -> f64 {
+    std::f64::consts::SQRT_2 - 1.0
+}
+
+/// The radius of Slide Code circles 1 to 8, which is also the distance of their centers from the center.
+fn side_circle_radius() -> f64 {
+    (PI / 8.0).cos() / 2.0
+}
+
+/// Returns the position of a Slide Code node: `A` areas are keys on the judgment line, `B` areas lie at radius
+/// √2 − 1, and anything else is the center.
+pub fn code_node(area: TouchArea) -> Point {
+    let angle = 22.5 + 45.0 * f64::from(area.index().max(1) - 1);
+    match area.group() {
+        TouchGroup::A => Point::polar(1.0, angle),
+        TouchGroup::B => Point::polar(b_node_radius(), angle),
+        _ => Point::CENTER,
+    }
+}
+
+fn code_circle(number: u8) -> Circle {
+    match number {
+        0 => Circle {
+            center: Point::CENTER,
+            radius: (3.0 * PI / 8.0).cos(),
+        },
+        1..=8 => Circle {
+            center: Point::polar(side_circle_radius(), 45.0 * f64::from(number - 1)),
+            radius: side_circle_radius(),
+        },
+        _ => Circle {
+            center: Point::CENTER,
+            radius: 1.0,
+        },
+    }
+}
+
+/// The direction of travel at `angle` on a circle.
+fn heading(angle: f64, clockwise: bool) -> Point {
+    let sign = if clockwise { -1.0 } else { 1.0 };
+    Point {
+        x: -sign * angle.sin(),
+        y: sign * angle.cos(),
+    }
+}
+
+fn dot(a: Point, b: Point) -> f64 {
+    a.x * b.x + a.y * b.y
+}
+
+fn minus(a: Point, b: Point) -> Point {
+    Point {
+        x: a.x - b.x,
+        y: a.y - b.y,
+    }
+}
+
+/// The angle of the point where a line from or to `point` touches `circle`. `leaving` picks the point where a path
+/// moving around the circle leaves toward `point`; otherwise the point where a path from `point` joins the circle.
+fn tangent_angle(circle: Circle, point: Point, clockwise: bool, leaving: bool) -> f64 {
+    let distance = circle.center.distance(point).max(circle.radius);
+    let base = circle.angle_of(point);
+    let spread = (circle.radius / distance).clamp(-1.0, 1.0).acos();
+    let fits = |angle: f64| {
+        let along = minus(point, circle.at(angle));
+        let along = if leaving { along } else { minus(Point::CENTER, along) };
+        dot(along, heading(angle, clockwise))
+    };
+    let (first, second) = (base + spread, base - spread);
+    if fits(first) >= fits(second) { first } else { second }
+}
+
+/// Samples the arc from `from` to `to` (radians), going the given way. A zero-length arc is a full circle when
+/// `full` is set. The start point is not included.
+fn arc(circle: Circle, from: f64, to: f64, clockwise: bool, full: bool) -> Vec<Point> {
+    let mut sweep = if clockwise { from - to } else { to - from }.rem_euclid(TAU);
+    if full && sweep < 1e-9 {
+        sweep = TAU;
+    }
+    let sign = if clockwise { -1.0 } else { 1.0 };
+    let samples = (sweep / ARC_STEP).ceil().max(1.0) as u32;
+    (1..=samples)
+        .map(|i| circle.at(from + sign * sweep * f64::from(i) / f64::from(samples)))
+        .collect()
+}
+
+/// A command of a Slide Code path, with the start and end keys turned into nodes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Command {
+    Node(Point),
+    Turn(u8, bool),
+}
+
+fn commands(start: Key, steps: &[PathStep], end: Key) -> Vec<Command> {
+    let mut commands = vec![Command::Node(key_position(start))];
+    commands.extend(steps.iter().map(|step| match *step {
+        PathStep::Node { area } => Command::Node(code_node(area)),
+        PathStep::Turn { circle, clockwise } => Command::Turn(circle, clockwise),
+    }));
+    commands.push(Command::Node(key_position(end)));
+    commands
+}
+
+/// Builds the polyline of a Slide Code segment.
+///
+/// A path joins a circle along the line that touches it, goes around it, and leaves along the line that touches it
+/// toward the next node or circle. Moving between the judgment line and a side circle is approximated: the path
+/// goes round to the side circle's outermost point and crosses straight to the judgment line 45° further on.
+fn code_points(start: Key, steps: &[PathStep], end: Key) -> Vec<Point> {
+    let commands = commands(start, steps, end);
+    let mut points = vec![key_position(start)];
+    // The angle of the current position on the circle of the last turn.
+    let mut angle = 0.0;
+    for pair in commands.windows(2) {
+        let position = points.last().copied().unwrap_or(Point::CENTER);
+        match (pair[0], pair[1]) {
+            (Command::Node(_), Command::Node(target)) => {
+                if position.distance(target) > 1e-9 {
+                    points.push(target);
+                }
+            }
+            (Command::Node(_), Command::Turn(number, clockwise)) => {
+                let circle = code_circle(number);
+                if circle.outside(position).abs() <= ON_CIRCLE_TOLERANCE || circle.outside(position) < 0.0 {
+                    angle = circle.angle_of(position);
+                } else {
+                    angle = tangent_angle(circle, position, clockwise, false);
+                    points.push(circle.at(angle));
+                }
+            }
+            (Command::Turn(number, clockwise), Command::Node(target)) => {
+                let circle = code_circle(number);
+                if circle.outside(target).abs() <= ON_CIRCLE_TOLERANCE {
+                    points.extend(arc(circle, angle, circle.angle_of(target), clockwise, false));
+                } else {
+                    let leave = tangent_angle(circle, target, clockwise, true);
+                    points.extend(arc(circle, angle, leave, clockwise, false));
+                }
+                if points.last().is_none_or(|last| last.distance(target) > 1e-9) {
+                    points.push(target);
+                }
+            }
+            (Command::Turn(from, clockwise), Command::Turn(to, _)) => {
+                let (first, second) = (code_circle(from), code_circle(to));
+                if from == to {
+                    points.extend(arc(first, angle, angle, clockwise, true));
+                } else if to == PathStep::MAX_CIRCLE {
+                    let outermost = first.angle_of(Point::CENTER) + PI;
+                    points.extend(arc(first, angle, outermost, clockwise, false));
+                    let sign = if clockwise { -1.0 } else { 1.0 };
+                    angle = outermost + sign * TRANSFER_ANGLE;
+                    points.push(second.at(angle));
+                } else if from == PathStep::MAX_CIRCLE {
+                    let outermost = second.angle_of(Point::CENTER) + PI;
+                    let sign = if clockwise { -1.0 } else { 1.0 };
+                    points.extend(arc(first, angle, outermost - sign * TRANSFER_ANGLE, clockwise, false));
+                    points.push(second.at(outermost));
+                    angle = outermost;
+                } else {
+                    let (leave, join) = external_tangent(first, second, clockwise);
+                    points.extend(arc(first, angle, leave, clockwise, false));
+                    points.push(second.at(join));
+                    angle = join;
+                }
+            }
+        }
+    }
+    points
+}
+
+/// The angles where the line that leaves `first` and joins `second`, both travelled the same way, touches them.
+fn external_tangent(first: Circle, second: Circle, clockwise: bool) -> (f64, f64) {
+    let between = minus(second.center, first.center);
+    let distance = (between.x).hypot(between.y);
+    if distance <= (first.radius - second.radius).abs() {
+        let angle = first.angle_of(second.center);
+        return (angle, angle);
+    }
+    let base = between.y.atan2(between.x);
+    let spread = ((first.radius - second.radius) / distance).clamp(-1.0, 1.0).acos();
+    let fits = |normal: f64| dot(minus(second.at(normal), first.at(normal)), heading(normal, clockwise));
+    let normal = if fits(base + spread) >= fits(base - spread) {
+        base + spread
+    } else {
+        base - spread
+    };
+    (normal, normal)
+}
+
+/// Describes the first step of a Slide Code segment that MajSimai cannot draw, or returns `None` when it can.
+///
+/// A node may not be one that does not exist, a path may not join or leave a circle from a node strictly inside it,
+/// a counterclockwise turn may not directly follow a clockwise one or the other way round, and circles 0 and 9 may
+/// not follow each other.
+pub fn code_problem(start: Key, steps: &[PathStep], end: Key) -> Option<String> {
+    if let Some(step) = steps.iter().find(|step| !step.is_valid()) {
+        return Some(match step {
+            PathStep::Node { area } => format!("`{area}` is not a node of a Slide Code path"),
+            PathStep::Turn { circle, .. } => format!("there is no circle {circle}"),
+        });
+    }
+    let commands = commands(start, steps, end);
+    for pair in commands.windows(2) {
+        match (pair[0], pair[1]) {
+            (Command::Node(node), Command::Turn(number, _)) | (Command::Turn(number, _), Command::Node(node))
+                if code_circle(number).outside(node) < -ON_CIRCLE_TOLERANCE =>
+            {
+                return Some(format!("a node inside circle {number} cannot join or leave it"));
+            }
+            (Command::Turn(_, first), Command::Turn(_, second)) if first != second => {
+                return Some("a turn cannot change direction without passing a node".to_owned());
+            }
+            (Command::Turn(0, _), Command::Turn(9, _)) | (Command::Turn(9, _), Command::Turn(0, _)) => {
+                return Some("circles 0 and 9 cannot follow each other".to_owned());
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// A touch area that a slide path passes through, with the stretch of the path inside it.
@@ -267,5 +529,99 @@ mod tests {
         assert_eq!(visits[0].enter, 0.0);
         assert_eq!(visits[4].leave, 1.0);
         assert!((visits[2].enter + visits[2].leave - 1.0).abs() < 0.02);
+    }
+
+    fn node(group: TouchGroup, index: u8) -> PathStep {
+        PathStep::Node {
+            area: TouchArea::new(group, index).unwrap(),
+        }
+    }
+
+    fn turn(circle: u8, clockwise: bool) -> PathStep {
+        PathStep::Turn { circle, clockwise }
+    }
+
+    fn code_path(start: u8, steps: Vec<PathStep>, end: u8) -> Path {
+        slide_path(
+            key(start),
+            &[SlideSegment {
+                shape: SlideShape::Code { steps },
+                end: key(end),
+                via: None,
+            }],
+        )
+    }
+
+    #[test]
+    fn code_nodes_are_straight_lines() {
+        let path = code_path(
+            1,
+            vec![
+                node(TouchGroup::B, 3),
+                PathStep::Node {
+                    area: TouchArea::CENTER,
+                },
+            ],
+            5,
+        );
+        assert!(!path.approximate);
+        assert_eq!(path.points.len(), 4);
+        assert!((path.points[1].distance(Point::CENTER) - (std::f64::consts::SQRT_2 - 1.0)).abs() < 1e-9);
+        assert_eq!(path.points[2], Point::CENTER);
+        // `A` nodes are the keys themselves, so a node on the start key adds nothing.
+        let path = code_path(1, vec![node(TouchGroup::A, 1), node(TouchGroup::A, 3)], 5);
+        assert_eq!(path.points.len(), 3);
+    }
+
+    #[test]
+    fn two_turns_on_the_judgment_line_are_a_full_circle() {
+        let path = code_path(1, vec![turn(9, true), turn(9, true)], 1);
+        assert!(path.approximate);
+        assert!(
+            (path.length() - std::f64::consts::TAU).abs() < 0.02,
+            "{}",
+            path.length()
+        );
+        assert!(path.points.last().unwrap().distance(key_position(key(1))) < 1e-9);
+    }
+
+    /// Checks that every corner of a path turns by a small angle, so there is no kink where it meets a circle.
+    fn assert_smooth(path: &Path) {
+        for corner in path.points.windows(3) {
+            let (a, b) = (minus(corner[1], corner[0]), minus(corner[2], corner[1]));
+            let turn = (a.x * b.y - a.y * b.x).atan2(dot(a, b));
+            assert!(turn.abs() < 0.2, "{turn} at {:?}", corner[1]);
+        }
+    }
+
+    #[test]
+    fn turns_join_and_leave_their_circle_smoothly() {
+        // Around the small center circle from key 1 to key 5: the path never enters the circle.
+        let path = code_path(1, vec![turn(0, false)], 5);
+        let circle = code_circle(0);
+        assert!(path.points.iter().all(|&point| circle.outside(point) > -1e-6));
+        assert!(path.points.last().unwrap().distance(key_position(key(5))) < 1e-9);
+        assert_smooth(&path);
+        // From one side circle to the next along the line that touches both.
+        let path = code_path(1, vec![turn(2, true), turn(4, true)], 6);
+        assert_smooth(&path);
+        assert!(path.points.last().unwrap().distance(key_position(key(6))) < 1e-9);
+    }
+
+    #[test]
+    fn finds_paths_that_cannot_be_drawn() {
+        assert_eq!(
+            code_problem(key(1), &[node(TouchGroup::A, 3), turn(5, false)], key(7)),
+            None
+        );
+        let inside = code_problem(key(1), &[node(TouchGroup::B, 1), turn(1, false)], key(5));
+        assert!(inside.unwrap().contains("inside circle 1"));
+        let reverse = code_problem(key(1), &[turn(0, false), turn(0, true)], key(5));
+        assert!(reverse.unwrap().contains("direction"));
+        let jump = code_problem(key(1), &[turn(9, true), turn(0, true)], key(5));
+        assert!(jump.unwrap().contains("circles 0 and 9"));
+        let missing = code_problem(key(1), &[node(TouchGroup::D, 1)], key(5));
+        assert!(missing.unwrap().contains("D1"));
+        assert!(code_problem(key(1), &[turn(10, true)], key(5)).is_some());
     }
 }

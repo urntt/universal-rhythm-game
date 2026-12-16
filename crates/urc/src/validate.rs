@@ -135,7 +135,7 @@ fn validate_chart(chart: &Chart, index: usize, resources: &BTreeSet<&str>, out: 
                 );
             }
             previous = Some(note.beat);
-            if let RingNoteKind::Slide { tracks, .. } = &note.kind {
+            if let RingNoteKind::Slide { key, tracks, .. } = &note.kind {
                 if tracks.is_empty() {
                     out.push(
                         Diagnostic::error("urc.empty_slide", "the slide has no track").at(object(chart, note.id.0)),
@@ -157,6 +157,29 @@ fn validate_chart(chart: &Chart, index: usize, resources: &BTreeSet<&str>, out: 
                             Diagnostic::error("urc.missing_via_key", "a via-key slide segment has no via key")
                                 .at(object(chart, note.id.0)),
                         );
+                    }
+                    let mut from = *key;
+                    for segment in &track.segments {
+                        if let SlideShape::Code { steps } = &segment.shape {
+                            if steps.iter().any(|step| !step.is_valid()) {
+                                out.push(
+                                    Diagnostic::error(
+                                        "urc.invalid_path_step",
+                                        "a Slide Code path names a node or circle that does not exist",
+                                    )
+                                    .at(object(chart, note.id.0)),
+                                );
+                            } else if let Some(problem) = crate::geometry::code_problem(from, steps, segment.end) {
+                                out.push(
+                                    Diagnostic::warning(
+                                        "urc.impossible_path",
+                                        format!("{problem}; MajdataPlay cannot draw this path"),
+                                    )
+                                    .at(object(chart, note.id.0)),
+                                );
+                            }
+                        }
+                        from = segment.end;
                     }
                     if let crate::ring::SlideDuration::PerSegment(spans) = &track.duration
                         && spans.len() != track.segments.len()

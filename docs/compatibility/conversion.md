@@ -34,7 +34,7 @@
 - 判定宽度（RPE `judgeArea`）按 Phira 的判定距离（约 159.5 × `judgeArea` 画布单位）换算：Tap、Hold、Break 约 2 条轨道宽，Touch 3 条（C 区 4 条），Slide 的 Drag 5 条。
 - Tap、Hold 保持类型和时间，属于精确转换。
 - Touch、Touch Hold 转为所在轨道上方悬空的 Drag、Hold（近似，`convert.touch_to_line_note`）。A1–A8、B1–B8 和 D、E 区对应同序号的轨道，C 区在中间。悬空高度按判定线到画面顶部距离的比例：A 12%、D 20%、E 28%、B 36%、C 45%，越靠圆心越高。Phira 只按沿判定线方向的距离判定，悬空只影响显示。
-- Slide 转为星星头位置的 Tap，加上沿判定区的 Drag（近似，`convert.slide_to_drags`）。轨迹依次经过的 A、B、C 判定区作为折点，相邻 Drag 的间隔不超过 1/8 拍，也不超过 3/4 条轨道宽；时间对齐到 1/1920 拍。过长的星星每条轨迹最多 256 个 Drag，均匀抽稀。扇形星星（`w`）拆成到终点及两侧的三条直线轨迹。
+- Slide 转为星星头位置的 Tap，加上沿判定区的 Drag（近似，`convert.slide_to_drags`）。轨迹依次经过的 A、B、C 判定区作为折点，相邻 Drag 的间隔不超过 1/8 拍，也不超过 3/4 条轨道宽；时间对齐到 1/1920 拍。过长的星星每条轨迹最多 256 个 Drag，均匀抽稀。扇形星星（`w`）拆成到终点及两侧的三条直线轨迹。MajSimai Slide Code 的路径按切线和圆弧估算，绕圆时报告中注明曲线已简化。
 - 绝赞的 Tap 或星星头上方加一个假 Drag 作为标记（`is_fake`，不影响连击和分数），绝赞本身的计分差异仍报告丢失（`convert.break_lost`）。
 - 保护（EX）标记丢失；地雷删除（`convert.mine_dropped`）；烟花丢失（`convert.firework_lost`）。
 - `<HS*x>` 转为判定线流速事件，基础流速为 10（`convert.note_speed_mapped`）；`<SV*x>` 丢失。

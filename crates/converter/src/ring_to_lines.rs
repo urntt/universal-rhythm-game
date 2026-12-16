@@ -131,7 +131,7 @@ fn track_paths(start: Key, segments: &[SlideSegment]) -> Vec<Path> {
                         end: segment.end.rotate(steps),
                         via: None,
                     },
-                    _ => *segment,
+                    _ => segment.clone(),
                 })
                 .collect();
             geometry::slide_path(start, &spread)

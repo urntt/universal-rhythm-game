@@ -11,7 +11,7 @@
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md)、[PEC](compatibility/pec.md)、[Phigros 官方谱面](compatibility/pgr.md)、[Phira 二进制谱面](compatibility/pbc.md)、[MA2](compatibility/ma2.md)、[Phira 谱面包](compatibility/pez.md) 和 [AstroDX 谱面包](compatibility/adx.md)兼容说明 |
 | 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
 | 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21）；CI 中的 `cargo-llvm-cov` 覆盖率报告；`fuzz/` 中的 `cargo-fuzz` 目标与每周运行的 Fuzz 工作流 |
-| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39）；预编译 CLI 的构建与草稿发布流程（D40）；批量转换的输出命名模板与改名另存（D41）；RPE 控制曲线读作 URC 的 `controls`（D42）；CLI 手动检查更新（D43）；Phira `.pez` 谱面包读写（D44）；PEC 读取（D45）；Phigros 官方 JSON 读取（D46）；AstroDX `.adx` 谱面包读写（D47）；Phira 二进制谱面 PBC 读取（D48）；maimai MA2 读写（D49）；MajSimai 的 `c` 标记与 `||s` 拍号（D50） |
+| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39）；预编译 CLI 的构建与草稿发布流程（D40）；批量转换的输出命名模板与改名另存（D41）；RPE 控制曲线读作 URC 的 `controls`（D42）；CLI 手动检查更新（D43）；Phira `.pez` 谱面包读写（D44）；PEC 读取（D45）；Phigros 官方 JSON 读取（D46）；AstroDX `.adx` 谱面包读写（D47）；Phira 二进制谱面 PBC 读取（D48）；maimai MA2 读写（D49）；MajSimai 的 `c` 标记与 `||s` 拍号（D50）；MajSimai Slide Code（D51） |
 
 ## 下一步从哪里继续
 
@@ -20,7 +20,7 @@
 3. 用 Phira 和 MajdataPlay 等现有播放器打开 `urg convert` 的输出，核对时间、位置和动画。表现优先（D39）的汇聚、旋转和烟花参数沿用旧项目的试玩结果，在 URG 的输出上还没有实测。
 4. 处理 Fuzz 工作流发现的崩溃。CI 覆盖率任务在运行页面列出未覆盖的行，目前行覆盖约 92%，剩下的主要是溢出和 I/O 失败分支。
 5. 根据样谱结果修订 URC 0.1，再讨论 M2 常规功能与复杂特性的界线。
-6. MajSimai 的 `c` 标记和 `||s` 拍号已核对（D50），剩下的是 Slide Code（如 `1A357K1[2:1]`，由 A、B、C、P、Q、K 组成的自定义路径），目前保留为原文。MA2 第 0 小节对应的时间（D49）待用游戏实际数据核实。
+6. MajSimai 的 `c` 标记、`||s` 拍号（D50）和 Slide Code（D51）已经支持。Slide Code 的估算路径需要和 MajdataPlay 的画面逐项比对，判定线与侧圆之间的过渡差别最大。MA2 第 0 小节对应的时间（D49）待用游戏实际数据核实。
 
 ## 暂定决策记录
 
@@ -78,6 +78,7 @@
 | D48 | 新包 `urg-format-pbc` 只读 Phira 二进制谱面（`.pbc`）。字节布局按 Phira `prpr/src/bin.rs` 核对，只参考行为。BPM 固定为 60，一拍即一秒；坐标、旋转、不透明度换算为 RPE 单位；流速由音符高度动画反推，线性和 Phira 由流速生成的二次缓动（含截取区间）准确还原，其他缓动用平均流速并报告；缩放、颜色、倾斜、文字和音符控制曲线只保留第一层；音符自身的动画只保留第一个值；`attachUi` 和谱面设置存入扩展字段 `pbc`。格式没有文件头，识别时完整解码且要求正好结束，命令行在其他格式之后才按内容尝试。`.pez` 中的 PBC 改为可读。写出 PBC 不支持 | 九项兼容目标之一。PBC 是 Phira 内部缓存的格式，写出它对其他播放器没有用处；需要给 Phira 用时写 RPE 或谱面包即可。样谱由测试中的写入器生成，尚未用 Phira 实际保存的文件核对 |
 | D49 | 新包 `urg-format-ma2` 读写 maimai MA2（`.ma2`）。记录的字段顺序参考 MaiConverter（MIT），连接星星和时间换算的行为参考 MaiLib（GPL-2.0，只参考行为）。一小节恒为 4 拍，拍号行不影响时间、存入扩展字段 `ma2` 写回；第 0 小节第 0 刻为第 0 拍（与 MaiLib 一致，MaiConverter 差一小节）；时值按刻记录、随 BPM 变化。读取 1.02–1.05 的记录名，写出 1.04 的记录名；同一刻同一键的 `STR` 作为星星头，`CN` 连接星星并入上一段的轨迹；统计行读取时忽略、写出时不生成；不认识的记录原文保留写回。只有总时长的多段星星按路径长度分配时间。CLI、批量查找（多张圆环式谱面各存一个 `.ma2`）、`urg-wasm` 和 Fuzz 同步支持 | 九项兼容目标中最后一项。两份参考实现在时间原点上不一致，选与 MaiLib 相同的做法，因为它把 MA2 与 Simai 的第一小节对齐；统计行的算法两者也不一致，生成错误的统计不如不写。尚未用游戏实际数据核对 |
 | D50 | 按 MajSimai 3.0.1 的 API 文档和 MajdataPlay 的调用方式核对 Simai 语法差异（GPL，只参考行为）。`c` 表示音符不跟随 `<SV*x>` 的星星速度倍率，扩展字段 `ignore_speed` 沿用原名，转换时因为 `<SV*x>` 已丢失而不处理；`\|\|s3/4` 读作拍号，存入谱面扩展字段 `signatures` 并写回，读不出的部分按 4 处理并报告 `simai.invalid_signature`；`E` 后面跳过空白再看是否为数字，与 MajSimai 相同。Slide Code（`1A357K1[2:1]`）留到下一步 | MajSimai 文档写明 `UsingSV` 在没有 `c` 时为真；MajdataPlay 目前不在游玩中使用 SV。拍号只影响编辑器画小节线，写回可以避免往返后丢失；按 MajSimai 的回退值处理，结果与 MajdataPlay 一致 |
+| D51 | URC 新增段形状 `code`，用 `steps`（走到 A、B、C 节点，或绕圆 0–9）表示 MajSimai 的 Slide Code。Simai 适配器读写 `1A357K1[2:1]` 这类写法，MajdataPlay 画不出的路径（从圆内的节点进出该圆、相邻两次绕圆方向相反、圆 0 与圆 9 相邻）保留为原文；URC 校验报告 `urc.invalid_path_step` 和 `urc.impossible_path`。几何按切线和圆弧自行计算，判定线与侧圆之间的过渡是估算；MA2 导出按经过的按键写成直线并报告 `ma2.export.slide_code` | 节点位置与圆的大小参考 MajdataPlay 的 SlideGeo 和 MajSimai 文档（GPL，只参考行为，代码自己写）。把命令列表放进形状而不是另加字段，这样不会出现形状与命令不一致的段；代价是 `SlideShape` 和 `SlideSegment` 不再是 `Copy` |
 
 ## 参考项目
 

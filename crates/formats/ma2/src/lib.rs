@@ -144,6 +144,7 @@ impl Shape {
                 Some(via) if via == start.rotate(BEND_STEPS) => Self::BendClockwise,
                 _ => return None,
             },
+            SlideShape::Code { .. } => return None,
         })
     }
 }

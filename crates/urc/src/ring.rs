@@ -244,7 +244,7 @@ pub enum SlideHead {
 ///
 /// Directions are absolute (clockwise as seen by the player). Formats whose syntax depends on the start key, such
 /// as the Simai `<` and `>` arcs, translate to and from these values in their adapters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum SlideShape {
@@ -276,10 +276,56 @@ pub enum SlideShape {
     ViaKey,
     /// Three straight lines fanning out to the end key and its two neighbors (Simai `w`).
     Fan,
+    /// A path made of [`PathStep`]s that runs from the start key to the end key (MajSimai Slide Code such as
+    /// `1A357K1`).
+    Code {
+        /// The steps between the start key and the end key, in order.
+        steps: Vec<PathStep>,
+    },
+}
+
+/// One step of a [`SlideShape::Code`] path.
+///
+/// The nodes and circles follow MajSimai's Slide Code. With the judgment line as radius 1, an `A` node is the key of
+/// the same number, a `B` node lies at radius √2 − 1 in the direction of that key, and `C` is the center. Circle 0 is
+/// the circle of radius cos 67.5° around the center, circle 9 is the judgment line, and circles 1 to 8 have radius
+/// (cos 22.5°) / 2 with their centers that far from the center, circle `n` at 45° × (`n` − 1) clockwise from the
+/// top, so each passes through the center.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case", tag = "step")]
+pub enum PathStep {
+    /// A straight line to an `A` or `B` area node, or to the center `C`.
+    Node {
+        /// The node, `A1` to `A8`, `B1` to `B8` or `C`.
+        area: TouchArea,
+    },
+    /// Around a circle, from where the path reaches it to where it leaves toward the next step. Two turns around the
+    /// same circle in a row make a full circle.
+    Turn {
+        /// The circle, 0 to 9.
+        #[cfg_attr(feature = "schema", schemars(range(max = 9)))]
+        circle: u8,
+        /// Whether the turn goes clockwise (Slide Code `Q`) rather than counterclockwise (`P`).
+        clockwise: bool,
+    },
+}
+
+impl PathStep {
+    /// The number of the largest circle.
+    pub const MAX_CIRCLE: u8 = 9;
+
+    /// Returns whether the step names a node or circle that exists.
+    pub fn is_valid(self) -> bool {
+        match self {
+            Self::Node { area } => matches!(area.group(), TouchGroup::A | TouchGroup::B | TouchGroup::C),
+            Self::Turn { circle, .. } => circle <= Self::MAX_CIRCLE,
+        }
+    }
 }
 
 /// One segment of a slide path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SlideSegment {
     /// The shape of the segment.

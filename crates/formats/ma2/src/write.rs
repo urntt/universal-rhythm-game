@@ -7,8 +7,8 @@ use serde_json::{Map, Value};
 use urg_core::{Diagnostic, Location, Rational, Span, TempoMap};
 use urg_urc::geometry::slide_path;
 use urg_urc::ring::{
-    Key, NoteModifiers, RingNote, RingNoteKind, SlideDuration, SlideHead, SlideSegment, SlideShape, SlideTrack,
-    TapStyle, TouchArea, TouchGroup,
+    Key, NoteModifiers, PathStep, RingNote, RingNoteKind, SlideDuration, SlideHead, SlideSegment, SlideShape,
+    SlideTrack, TapStyle, TouchArea, TouchGroup,
 };
 use urg_urc::{Chart, Document, ExportOptions, ExportOutput, FormatError};
 
@@ -274,9 +274,10 @@ impl Writer<'_> {
         // A bent slide whose corner MA2 cannot place becomes two straight segments through the corner.
         let mut segments: Vec<SlideSegment> = Vec::with_capacity(track.segments.len());
         let mut split = false;
+        let mut coded = false;
         let mut from = start;
         for segment in &track.segments {
-            match (segment.shape, Shape::of(from, segment), segment.via) {
+            match (&segment.shape, Shape::of(from, segment), segment.via) {
                 (SlideShape::ViaKey, None, Some(via)) => {
                     split = true;
                     segments.push(SlideSegment {
@@ -290,9 +291,20 @@ impl Writer<'_> {
                         via: None,
                     });
                 }
-                _ => segments.push(*segment),
+                (SlideShape::Code { steps }, _, _) => {
+                    coded = true;
+                    segments.extend(Self::code_segments(from, steps, segment.end));
+                }
+                _ => segments.push(segment.clone()),
             }
             from = segment.end;
+        }
+        if coded {
+            self.warn(
+                "ma2.export.slide_code",
+                "MA2 has no Slide Code; the path is written as straight segments through its A nodes",
+                Some(id),
+            );
         }
         if split {
             self.warn(
@@ -365,6 +377,38 @@ impl Writer<'_> {
             from = segment.end;
         }
         Ok(())
+    }
+
+    /// Straight segments through the `A` nodes of a Slide Code path, which are keys, ending at `end`. A path that
+    /// comes back to where it started without passing another key becomes a full circle.
+    fn code_segments(start: Key, steps: &[PathStep], end: Key) -> Vec<SlideSegment> {
+        let straight = |end| SlideSegment {
+            shape: SlideShape::Straight,
+            end,
+            via: None,
+        };
+        let mut segments = Vec::new();
+        let mut corner = start;
+        for step in steps {
+            if let PathStep::Node { area } = step
+                && area.group() == TouchGroup::A
+                && let Ok(key) = Key::new(area.index())
+                && key != corner
+            {
+                segments.push(straight(key));
+                corner = key;
+            }
+        }
+        if corner != end {
+            segments.push(straight(end));
+        } else if segments.is_empty() {
+            segments.push(SlideSegment {
+                shape: SlideShape::Arc { clockwise: true },
+                end,
+                via: None,
+            });
+        }
+        segments
     }
 
     /// Shares `total` ticks among segments by their path length, so the parts add up to `total` exactly.

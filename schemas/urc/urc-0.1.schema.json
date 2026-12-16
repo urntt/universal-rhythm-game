@@ -797,6 +797,27 @@
                         "kind"
                     ],
                     "description": "Three straight lines fanning out to the end key and its two neighbors (Simai `w`)."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "code"
+                        },
+                        "steps": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/PathStep"
+                            },
+                            "description": "The steps between the start key and the end key, in order."
+                        }
+                    },
+                    "required": [
+                        "kind",
+                        "steps"
+                    ],
+                    "description": "A path made of [`PathStep`]s that runs from the start key to the end key (MajSimai Slide Code such as\n`1A357K1`)."
                 }
             ],
             "description": "One segment of a slide path.",
@@ -820,6 +841,55 @@
             "required": [
                 "end"
             ]
+        },
+        "PathStep": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "step": {
+                            "type": "string",
+                            "const": "node"
+                        },
+                        "area": {
+                            "$ref": "#/$defs/TouchArea",
+                            "description": "The node, `A1` to `A8`, `B1` to `B8` or `C`."
+                        }
+                    },
+                    "required": [
+                        "step",
+                        "area"
+                    ],
+                    "description": "A straight line to an `A` or `B` area node, or to the center `C`."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "step": {
+                            "type": "string",
+                            "const": "turn"
+                        },
+                        "circle": {
+                            "type": "integer",
+                            "format": "uint8",
+                            "minimum": 0,
+                            "maximum": 9,
+                            "description": "The circle, 0 to 9."
+                        },
+                        "clockwise": {
+                            "type": "boolean",
+                            "description": "Whether the turn goes clockwise (Slide Code `Q`) rather than counterclockwise (`P`)."
+                        }
+                    },
+                    "required": [
+                        "step",
+                        "circle",
+                        "clockwise"
+                    ],
+                    "description": "Around a circle, from where the path reaches it to where it leaves toward the next step. Two turns around the\nsame circle in a row make a full circle."
+                }
+            ],
+            "description": "One step of a [`SlideShape::Code`] path.\n\nThe nodes and circles follow MajSimai's Slide Code. With the judgment line as radius 1, an `A` node is the key of\nthe same number, a `B` node lies at radius √2 − 1 in the direction of that key, and `C` is the center. Circle 0 is\nthe circle of radius cos 67.5° around the center, circle 9 is the judgment line, and circles 1 to 8 have radius\n(cos 22.5°) / 2 with their centers that far from the center, circle `n` at 45° × (`n` − 1) clockwise from the\ntop, so each passes through the center."
         },
         "SlideDuration": {
             "oneOf": [

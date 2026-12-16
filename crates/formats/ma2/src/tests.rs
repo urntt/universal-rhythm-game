@@ -371,6 +371,28 @@ fn writes_simai_charts_with_warnings() {
 }
 
 #[test]
+fn writes_slide_code_as_straight_segments() {
+    let maidata = "&inote_5=(120){4}1A357K1[2:1],2CK2[2:1],E\n";
+    let document = Simai.import(maidata.as_bytes()).unwrap().document;
+    let (text, codes) = export(&document);
+    assert!(codes.iter().any(|c| c == "ma2.export.slide_code"), "{codes:?}");
+    // 1A357K1 passes keys 3, 5 and 7 before coming back to key 1: four straight parts.
+    let parts: Vec<(&str, &str)> = text
+        .lines()
+        .filter(|line| line.starts_with("NMSI_") || line.starts_with("CNSI_"))
+        .map(|line| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            (fields[3], fields[6])
+        })
+        .collect();
+    assert_eq!(parts, [("0", "2"), ("2", "4"), ("4", "6"), ("6", "0")], "{text}");
+    // A path with no other key becomes a full circle.
+    assert!(text.lines().any(|line| line.starts_with("NMSCR\t")), "{text}");
+    let again = Ma2.import(text.as_bytes()).unwrap();
+    assert!(again.diagnostics.is_empty(), "{:?}", again.diagnostics);
+}
+
+#[test]
 fn export_needs_a_ring_chart() {
     let document = Document::new();
     assert!(Ma2.export(&document, &ExportOptions::default()).is_err());

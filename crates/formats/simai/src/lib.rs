@@ -526,6 +526,19 @@ mod tests {
     }
 
     #[test]
+    fn slide_code_survives_a_round_trip() {
+        let text = "&inote_1=(120){4}1A357K1[2:1],1B3Q05K6[2:1],2-4A6K8[8:1],3CK3b[4:1],E\n";
+        let document = Simai.import(text.as_bytes()).unwrap().document;
+        let exported = Simai.export(&document, &ExportOptions::default()).unwrap();
+        let written = String::from_utf8(exported.bytes).unwrap();
+        for slide in ["1A357K1[2:1]", "1B3Q05K6[2:1]", "2-4A6K8[8:1]", "3CK3b[4:1]"] {
+            assert!(written.contains(slide), "{slide} in {written}");
+        }
+        let (first, second) = round_trip(text);
+        assert_eq!(first, second);
+    }
+
+    #[test]
     fn time_signatures_survive_a_round_trip() {
         let text = "&inote_1=(120){4}||s3/4\n1,2,3,{8}4,||s5/8\n5,,6,E\n";
         let document = Simai.import(text.as_bytes()).unwrap().document;

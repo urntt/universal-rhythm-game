@@ -74,6 +74,7 @@ MA2（`.ma2`）是 maimai 街机谱面使用的文本格式，每行一条记录
 | `ma2.export.bpm_rounded` | 警告 | BPM 无法用三位小数准确写出；四舍五入 |
 | `ma2.export.split_duration` | 警告 | 多段星星只有总时长；按路径长度分配 |
 | `ma2.export.bend` | 警告 | 折线星星的拐点不在起点旁第二个键；写成两段直线 |
+| `ma2.export.slide_code` | 警告 | MA2 没有 Slide Code；按路径经过的 A 节点（即按键）写成几段直线，不经过其他按键又回到起点时写成一整圈 |
 | `ma2.export.mine` | 警告 | MA2 没有地雷音符；写成普通音符 |
 | `ma2.export.ex_slide` | 警告 | MA2 没有保护滑动；去掉保护 |
 | `ma2.export.rotating_star` | 警告 | MA2 没有旋转星星；写成普通星星 |

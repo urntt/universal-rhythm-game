@@ -156,6 +156,23 @@ fn a_very_long_slide_gets_a_bounded_number_of_drags() {
 }
 
 #[test]
+fn slide_code_becomes_drags_along_its_path() {
+    let text = "&inote_1=(120){4}1Q05K5[1:1],E\n";
+    let imported = Simai.import(text.as_bytes()).unwrap();
+    assert!(imported.diagnostics.iter().all(|d| d.code != "simai.unreadable_note"));
+    let (converted, report) = convert(&imported.document, Target::Lines, Strategy::BestEffort).unwrap();
+    let lines = converted.charts[0].lines.as_ref().unwrap();
+    assert!(lines.lines[0].notes.len() > 3, "a tap and several drags");
+    let entry = report
+        .entries
+        .iter()
+        .find(|entry| entry.diagnostic.code == "convert.slide_to_drags")
+        .expect("the slide is reported");
+    let message = &entry.diagnostic.message;
+    assert!(message.contains("simplified"), "{message}");
+}
+
+#[test]
 fn conversion_keeps_the_source_animation_in_urc() {
     let imported = Rpe.import(RPE.as_bytes()).unwrap();
     let (converted, report) = convert(&imported.document, Target::Ring, Strategy::BestEffort).unwrap();

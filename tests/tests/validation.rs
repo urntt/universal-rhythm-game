@@ -7,7 +7,7 @@ use urg_core::{Location, Rational};
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::line::LineNoteKind;
-use urg_urc::ring::{RingNoteKind, SlideDuration, SlideShape};
+use urg_urc::ring::{PathStep, RingNoteKind, SlideDuration, SlideShape, TouchArea, TouchGroup};
 use urg_urc::{ChartFormat, Document, FormatVersion, validate};
 
 fn sample(format: &dyn ChartFormat, path: &str) -> Document {
@@ -102,6 +102,30 @@ fn broken_slides_are_reported() {
     let wait = tracks[0].wait;
     tracks[0].duration = SlideDuration::PerSegment(vec![wait; tracks[0].segments.len() + 1]);
     reports(&document, "urc.slide_duration_count", Some(id));
+
+    let mut document = ring();
+    let (id, tracks) = first_slide(&mut document);
+    let area = TouchArea::new(TouchGroup::D, 1).expect("D1 exists");
+    tracks[0].segments[0].shape = SlideShape::Code {
+        steps: vec![PathStep::Node { area }],
+    };
+    reports(&document, "urc.invalid_path_step", Some(id));
+
+    let mut document = ring();
+    let (id, tracks) = first_slide(&mut document);
+    tracks[0].segments[0].shape = SlideShape::Code {
+        steps: vec![
+            PathStep::Turn {
+                circle: 0,
+                clockwise: true,
+            },
+            PathStep::Turn {
+                circle: 9,
+                clockwise: true,
+            },
+        ],
+    };
+    reports(&document, "urc.impossible_path", Some(id));
 }
 
 #[test]
