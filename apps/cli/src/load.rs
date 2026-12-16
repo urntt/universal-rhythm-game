@@ -12,7 +12,7 @@ use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::package::{self, DOCUMENT_FILE};
-use urg_urc::{ChartFormat, Document, Resource, ResourceKind, SourceMap};
+use urg_urc::{ChartFormat, Document, Resource, SourceMap};
 
 /// A chart format the tool reads and writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -29,6 +29,8 @@ pub enum Format {
     Pgr,
     /// Phira chart package: a `.pez` archive, or a folder with `info.yml`, `info.txt` or `info.csv`.
     Pez,
+    /// AstroDX level package: an `.adx` archive of Simai song folders.
+    Adx,
 }
 
 impl Format {
@@ -40,6 +42,7 @@ impl Format {
             Self::Pec => "pec",
             Self::Pgr => "pgr",
             Self::Pez => "pez",
+            Self::Adx => "adx",
         }
     }
 
@@ -50,7 +53,7 @@ impl Format {
             Self::Rpe => Some(&Rpe),
             Self::Pec => Some(&Pec),
             Self::Pgr => Some(&Pgr),
-            Self::Pez => None,
+            Self::Pez | Self::Adx => None,
         }
     }
 }
@@ -67,7 +70,7 @@ pub struct Loaded {
     pub format: Format,
     /// Keeps a `.urc` archive read from standard input on disk while `archive` points at it.
     _stdin_archive: Option<tempfile::TempPath>,
-    /// Keeps the files of an extracted `.pez` archive on disk while `resource_root` points at them.
+    /// Keeps the files of an extracted `.pez` or `.adx` archive on disk while `resource_root` points at them.
     _package: Option<tempfile::TempDir>,
 }
 
@@ -96,12 +99,17 @@ fn load_stdin(format: Option<Format>) -> Result<Loaded> {
     let format = format
         .or_else(|| detect_file(Path::new(""), &bytes))
         .context("cannot tell the format of standard input; pass --format")?;
-    if format == Format::Pez {
+    if matches!(format, Format::Pez | Format::Adx) {
         // The archive is extracted to its own folder, so this copy is only needed while loading.
         let temp = tempfile::tempdir()?;
-        let path = temp.path().join("input.pez");
+        let path = temp.path().join(format!("input.{}", format.name()));
         fs::write(&path, &bytes)?;
-        return load_pez(&path).context("cannot read standard input");
+        let loaded = if format == Format::Pez {
+            load_pez(&path)
+        } else {
+            load_adx(&path)
+        };
+        return loaded.context("cannot read standard input");
     }
     if format == Format::Urc {
         let loaded = if bytes.starts_with(b"PK\x03\x04") {
@@ -166,12 +174,22 @@ pub fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
     if path.extension().is_some_and(|ext| ext == "pez") {
         return Some(Format::Pez);
     }
+    if path.extension().is_some_and(|ext| ext == "adx") {
+        return Some(Format::Adx);
+    }
     if bytes.starts_with(b"PK\x03\x04")
         && path.extension().is_none_or(|ext| ext != "urc")
         && zip_names(bytes)
             .is_some_and(|names| !names.iter().any(|name| name == DOCUMENT_FILE) && urg_format_pez::is_package(&names))
     {
         return Some(Format::Pez);
+    }
+    if bytes.starts_with(b"PK\x03\x04")
+        && path.extension().is_none_or(|ext| ext != "urc")
+        && zip_names(bytes)
+            .is_some_and(|names| !names.iter().any(|name| name == DOCUMENT_FILE) && urg_format_adx::is_package(&names))
+    {
+        return Some(Format::Adx);
     }
     if bytes.starts_with(b"PK\x03\x04") || path.extension().is_some_and(|ext| ext == "urc") || looks_like_urc(bytes) {
         return Some(Format::Urc);
@@ -259,15 +277,7 @@ fn files_in(folder: &Path) -> Result<Vec<String>> {
 
 /// Reads a Phira package from a `.pez` archive or an unpacked folder.
 fn load_pez(path: &Path) -> Result<Loaded> {
-    let (folder, temp) = if path.is_dir() {
-        (path.to_owned(), None)
-    } else {
-        let temp = tempfile::tempdir()?;
-        let folder = temp.path().join("package");
-        package::extract(path, &folder, package::UnpackLimits::default())
-            .with_context(|| format!("cannot extract {}", path.display()))?;
-        (folder, Some(temp))
-    };
+    let (folder, temp) = unpacked(path)?;
     let names = files_in(&folder)?;
     let imported = urg_format_pez::import(&names, &mut |name| fs::read(folder.join(name)).ok())
         .with_context(|| format!("cannot read {} as a Phira package", path.display()))?;
@@ -286,47 +296,51 @@ fn load_pez(path: &Path) -> Result<Loaded> {
     })
 }
 
+/// Extracts a `.pez` or `.adx` archive to a temporary folder, or uses an unpacked folder as it is.
+fn unpacked(path: &Path) -> Result<(PathBuf, Option<tempfile::TempDir>)> {
+    if path.is_dir() {
+        return Ok((path.to_owned(), None));
+    }
+    let temp = tempfile::tempdir()?;
+    let folder = temp.path().join("package");
+    package::extract(path, &folder, package::UnpackLimits::default())
+        .with_context(|| format!("cannot extract {}", path.display()))?;
+    Ok((folder, Some(temp)))
+}
+
+/// Reads the first level of an AstroDX package from an `.adx` archive or an unpacked folder.
+fn load_adx(path: &Path) -> Result<Loaded> {
+    let (folder, temp) = unpacked(path)?;
+    let names = files_in(&folder)?;
+    let imported = urg_format_adx::import(&names, &mut |name| fs::read(folder.join(name)).ok(), None)
+        .with_context(|| format!("cannot read {} as an AstroDX package", path.display()))?;
+    let root = folder.join(&imported.root);
+    let mut diagnostics = imported.output.diagnostics;
+    check_resources(&imported.output.document, &root, &mut diagnostics);
+    Ok(Loaded {
+        document: imported.output.document,
+        diagnostics,
+        source_map: imported.output.source_map,
+        resource_root: Some(root),
+        archive: None,
+        format: Format::Adx,
+        _stdin_archive: None,
+        _package: temp,
+    })
+}
+
 /// Adds the audio, cover and video files that Simai expects next to `maidata.txt`.
 fn add_simai_resources(document: &mut Document, folder: &Path, diagnostics: &mut Vec<Diagnostic>) {
-    let mut found = Vec::new();
-    for (stem, id, kind) in [
-        ("track", "music", ResourceKind::Music),
-        ("bg", "illustration", ResourceKind::Illustration),
-        ("pv", "video", ResourceKind::Video),
-    ] {
-        let mut names: Vec<String> = fs::read_dir(folder)
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-            .filter(|name| {
-                Path::new(name).file_stem().is_some_and(|s| s == stem) && Path::new(name).extension().is_some()
-            })
-            .collect();
-        names.sort();
-        if let Some(name) = names.into_iter().next() {
-            document.resources.push(Resource {
-                id: id.into(),
-                kind,
-                path: name,
-                extensions: Default::default(),
-            });
-            found.push((id, kind));
-        } else if kind == ResourceKind::Music {
-            diagnostics.push(Diagnostic::warning(
-                "cli.missing_music",
-                format!("no track.* audio file in {}", folder.display()),
-            ));
-        }
-    }
-    for chart in &mut document.charts {
-        for (id, kind) in &found {
-            match kind {
-                ResourceKind::Music => chart.music = Some((*id).into()),
-                ResourceKind::Illustration => chart.illustration = Some((*id).into()),
-                _ => chart.video = Some((*id).into()),
-            }
-        }
-    }
+    let names: Vec<String> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            entry.file_type().ok()?.is_file().then_some(())?;
+            entry.file_name().into_string().ok()
+        })
+        .collect();
+    urg_format_simai::folder::attach_resources(document, &names, diagnostics);
 }
 
 fn check_resources(document: &Document, root: &Path, diagnostics: &mut Vec<Diagnostic>) {
@@ -360,6 +374,9 @@ pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
     let format = format.unwrap_or(detected);
     if format == Format::Pez {
         return load_pez(&file);
+    }
+    if format == Format::Adx {
+        return load_adx(&file);
     }
     let folder = if file.is_dir() {
         file.clone()
@@ -471,13 +488,6 @@ fn copy_resources(
     Ok(())
 }
 
-fn extension_of(path: &str) -> String {
-    Path::new(path)
-        .extension()
-        .map(|ext| format!(".{}", ext.to_string_lossy()))
-        .unwrap_or_default()
-}
-
 /// Writes a document in `format` to `output`. A path ending in `.urc`, `.json` or `.txt` is a single file; `-` is
 /// standard output, which gets the same text as a single file; anything else is a folder that also receives the
 /// resources.
@@ -490,6 +500,9 @@ pub fn save(
 ) -> Result<Vec<Diagnostic>> {
     if format == Format::Pez {
         return save_pez(loaded, document, output, chart);
+    }
+    if format == Format::Adx {
+        return save_adx(loaded, document, output, chart);
     }
     let mut diagnostics = Vec::new();
     if is_stdio(output) {
@@ -540,7 +553,7 @@ pub fn save(
                 copy_resources(loaded, document, output, |r| r.path.clone(), &mut diagnostics)?;
             }
         }
-        Format::Pez => unreachable!("written by save_pez"),
+        Format::Pez | Format::Adx => unreachable!("written by save_pez and save_adx"),
         Format::Simai | Format::Rpe | Format::Pec | Format::Pgr => {
             let adapter = format.adapter().context("no adapter")?;
             let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
@@ -555,16 +568,20 @@ pub fn save(
                     "chart.json"
                 };
                 fs::write(output.join(name), &exported.bytes)?;
-                let simai = format == Format::Simai;
+                let names = if format == Format::Simai {
+                    urg_format_simai::folder::file_names(document, &mut diagnostics)
+                } else {
+                    Default::default()
+                };
                 copy_resources(
                     loaded,
                     document,
                     output,
-                    |resource| match (simai, resource.kind) {
-                        (true, ResourceKind::Music) => format!("track{}", extension_of(&resource.path)),
-                        (true, ResourceKind::Illustration) => format!("bg{}", extension_of(&resource.path)),
-                        (true, ResourceKind::Video) => format!("pv{}", extension_of(&resource.path)),
-                        _ => resource.path.clone(),
+                    |resource| {
+                        names
+                            .get(&resource.id)
+                            .cloned()
+                            .unwrap_or_else(|| resource.path.clone())
                     },
                     &mut diagnostics,
                 )?;
@@ -596,11 +613,50 @@ fn save_pez(loaded: &Loaded, document: &Document, output: &Path, chart: Option<S
     )?;
     fs::write(folder.join(urg_format_pez::CHART_FILE), &exported.chart)?;
     fs::write(folder.join(urg_format_pez::INFO_FILE), &exported.info)?;
-    if !archive {
-        return Ok(diagnostics);
+    if archive {
+        write_archive(&folder, &temp, output)?;
     }
-    let zipped = temp.path().join("package.pez");
-    zip_folder(&folder, fs::File::create(&zipped)?)?;
+    Ok(diagnostics)
+}
+
+/// Writes an AstroDX package: an `.adx` archive when `output` ends in `.adx` or is `-`, and otherwise a folder
+/// that holds the level folder.
+fn save_adx(loaded: &Loaded, document: &Document, output: &Path, chart: Option<String>) -> Result<Vec<Diagnostic>> {
+    let exported = urg_format_adx::export(document, &urg_urc::ExportOptions { chart })?;
+    let mut diagnostics = exported.diagnostics;
+    let archive = is_stdio(output) || output.extension().is_some_and(|ext| ext == "adx");
+    let temp = tempfile::tempdir()?;
+    let folder = if archive {
+        temp.path().join("package")
+    } else {
+        output.to_owned()
+    };
+    let level = folder.join(&exported.folder);
+    fs::create_dir_all(&level).with_context(|| format!("cannot create {}", level.display()))?;
+    copy_resources(
+        loaded,
+        document,
+        &level,
+        |resource| {
+            exported
+                .resource_names
+                .get(&resource.id)
+                .cloned()
+                .unwrap_or_else(|| resource.path.clone())
+        },
+        &mut diagnostics,
+    )?;
+    fs::write(level.join(urg_format_simai::folder::CHART_FILE), &exported.maidata)?;
+    if archive {
+        write_archive(&folder, &temp, output)?;
+    }
+    Ok(diagnostics)
+}
+
+/// Zips `folder` into `output`, or to standard output when `output` is `-`, going through a file in `temp`.
+fn write_archive(folder: &Path, temp: &tempfile::TempDir, output: &Path) -> Result<()> {
+    let zipped = temp.path().join("package.zip");
+    zip_folder(folder, fs::File::create(&zipped)?)?;
     if is_stdio(output) {
         let mut stdout = std::io::stdout().lock();
         std::io::copy(&mut fs::File::open(&zipped)?, &mut stdout)
@@ -609,7 +665,7 @@ fn save_pez(loaded: &Loaded, document: &Document, output: &Path, chart: Option<S
     } else {
         fs::copy(&zipped, output).with_context(|| format!("cannot write {}", output.display()))?;
     }
-    Ok(diagnostics)
+    Ok(())
 }
 
 /// Writes every file under `folder` into a zip archive, at the top level of the archive.

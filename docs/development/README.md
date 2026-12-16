@@ -73,6 +73,7 @@ cargo +nightly fuzz run simai -- -max_total_time=60
 | `urg-format-pec` | `crates/formats/pec` | PhiEdit（PEC）读取 |
 | `urg-format-pgr` | `crates/formats/pgr` | Phigros 官方 JSON 读取 |
 | `urg-format-pez` | `crates/formats/pez` | Phira 谱面包（`.pez`）的信息文件与包内谱面读写 |
+| `urg-format-adx` | `crates/formats/adx` | AstroDX 谱面包（`.adx`）的关卡文件夹读写 |
 | `urg-converter` | `crates/converter` | 圆环式与判定线玩法互转，生成可定位的转换报告 |
 | `urg-editor` | `crates/editor` | 按 ID 编辑谱面，整个工程共用的撤销与重做历史 |
 | `urg-wasm` | `crates/wasm` | 供网页调用的 WebAssembly 谱面处理库，见[接口说明](../architecture/wasm.md) |

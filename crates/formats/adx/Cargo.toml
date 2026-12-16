@@ -1,0 +1,17 @@
+[package]
+name = "urg-format-adx"
+version = "0.1.0-alpha.1"
+description = "AstroDX level package (.adx) reader and writer for the Universal Rhythm Chart model."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+urg-core.workspace = true
+urg-format-simai.workspace = true
+urg-urc.workspace = true
+
+[lints]
+workspace = true

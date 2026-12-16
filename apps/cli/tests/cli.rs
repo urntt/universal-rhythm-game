@@ -1038,6 +1038,73 @@ fn phira_packages_convert_in_and_out() {
 }
 
 #[test]
+fn astrodx_packages_convert_in_and_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("Song");
+    fs::create_dir(&source).unwrap();
+    fs::copy(samples().join("simai/features/maidata.txt"), source.join("maidata.txt")).unwrap();
+    fs::write(source.join("track.mp3"), b"audio").unwrap();
+    fs::write(source.join("bg.png"), b"cover").unwrap();
+
+    // A Simai folder writes as an archive that holds one level folder named after the title.
+    let archive = dir.path().join("packed.adx");
+    let output = urg(&["convert", path(&source), "--to", "adx", "-o", path(&archive)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let names = zip_names(&archive);
+    assert_eq!(names.len(), 3, "{names:?}");
+    let level = names[0].split_once('/').expect("a level folder").0.to_owned();
+    assert_eq!(
+        names,
+        [
+            format!("{level}/bg.png"),
+            format!("{level}/maidata.txt"),
+            format!("{level}/track.mp3")
+        ]
+    );
+
+    // The archive reads back by its extension, by its contents and from standard input.
+    let output = urg(&["info", "--json", path(&archive)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let info = json(&output);
+    assert_eq!(info["source_format"], "adx");
+    assert!(codes(&info).is_empty(), "{info}");
+    let renamed = dir.path().join("packed.zip");
+    fs::copy(&archive, &renamed).unwrap();
+    let output = urg(&["info", "--json", path(&renamed)]);
+    assert_eq!(json(&output)["source_format"], "adx");
+    let output = urg_with_stdin(&["info", "--json", "-"], &fs::read(&archive).unwrap());
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(json(&output)["source_format"], "adx");
+
+    // Writing to a folder unpacks the level with its files.
+    let unpacked = dir.path().join("unpacked");
+    let output = urg(&["convert", path(&archive), "--to", "adx", "-o", path(&unpacked)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(fs::read(unpacked.join(&level).join("track.mp3")).unwrap(), b"audio");
+    assert!(unpacked.join(&level).join("maidata.txt").is_file());
+
+    // An RPE chart converts to a level. Its audio file is missing, so the level holds only the chart.
+    let from_rpe = dir.path().join("from_rpe.adx");
+    let output = urg(&[
+        "convert",
+        path(&samples().join("rpe/features/chart.json")),
+        "--to",
+        "adx",
+        "-o",
+        path(&from_rpe),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let names = zip_names(&from_rpe);
+    assert!(names.len() == 1 && names[0].ends_with("/maidata.txt"), "{names:?}");
+
+    // Batch conversion finds packages and names its outputs `.adx`.
+    let out = dir.path().join("batch");
+    let output = urg(&["batch", "convert", path(&archive), "--to", "adx", "-o", path(&out)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(out.join("packed.adx").is_file());
+}
+
+#[test]
 fn phira_packages_with_other_chart_formats_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("Song");

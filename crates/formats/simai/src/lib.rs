@@ -26,6 +26,7 @@
 //! # Ok::<(), urg_urc::FormatError>(())
 //! ```
 
+pub mod folder;
 mod maidata;
 mod parse;
 mod write;

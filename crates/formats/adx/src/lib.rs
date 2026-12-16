@@ -1,0 +1,420 @@
+//! Reading and writing AstroDX level packages (`.adx`).
+//!
+//! An `.adx` file is a zip archive renamed so that AstroDX installs it. It holds one or more level folders, each a
+//! Simai song: `maidata.txt` with the charts, `track.mp3` or `track.ogg` with the audio, and optionally `bg.*` with
+//! the cover and `pv.mp4` with a video. This crate finds the levels, reads one with [`urg_format_simai`] and
+//! writes a document back as one level folder. `docs/compatibility/adx.md` lists what is supported.
+//!
+//! The crate does no file or archive input and output itself, so callers can read packages from a folder, a zip
+//! archive or memory: [`import`] takes the list of file names and a function that reads one file, and [`export`]
+//! returns the chart file and the names to give the resources inside the level folder.
+//!
+//! # Examples
+//!
+//! ```
+//! use std::collections::BTreeMap;
+//!
+//! let files = BTreeMap::from([
+//!     ("Song/maidata.txt".to_owned(), b"&title=Example\n&inote_5=(120)1,E\n".to_vec()),
+//!     ("Song/track.ogg".to_owned(), Vec::new()),
+//!     ("Song/bg.png".to_owned(), Vec::new()),
+//! ]);
+//! let names: Vec<String> = files.keys().cloned().collect();
+//! let imported = urg_format_adx::import(&names, &mut |name| files.get(name).cloned(), None)?;
+//! assert_eq!(imported.root, "Song/");
+//! assert_eq!(imported.output.document.resources[0].path, "track.ogg");
+//!
+//! let exported = urg_format_adx::export(&imported.output.document, &Default::default())?;
+//! assert_eq!(exported.folder, "Example");
+//! assert_eq!(exported.resource_names["music"], "track.ogg");
+//! # Ok::<(), urg_urc::FormatError>(())
+//! ```
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use urg_core::{Diagnostic, Location};
+use urg_format_simai::Simai;
+use urg_format_simai::folder::{self, CHART_FILE};
+use urg_urc::{ChartFormat, Document, ExportOptions, FormatError, ImportOutput, Resource, ResourceKind};
+
+/// The format ID.
+pub const FORMAT_ID: &str = "adx";
+
+/// The audio file extensions AstroDX plays.
+pub const AUDIO_EXTENSIONS: [&str; 2] = ["mp3", "ogg"];
+
+/// The video file extension AstroDX plays.
+pub const VIDEO_EXTENSION: &str = "mp4";
+
+/// The level folder [`export`] uses when the title gives no usable name.
+pub const DEFAULT_FOLDER: &str = "level";
+
+/// The longest level folder name [`export`] makes, in characters.
+const MAX_FOLDER_CHARS: usize = 100;
+
+/// Folders that archivers add and that hold no levels.
+const IGNORED_FOLDERS: [&str; 1] = ["__MACOSX/"];
+
+/// A level read by [`import`].
+#[derive(Debug, Clone)]
+pub struct Imported {
+    /// The document, its diagnostics and its source map. Resource paths are relative to [`Self::root`].
+    pub output: ImportOutput,
+    /// The level folder inside the package, such as `Song/`, or empty for the top level.
+    pub root: String,
+}
+
+/// What [`export`] makes. The caller writes [`CHART_FILE`] and the resources into [`Self::folder`].
+#[derive(Debug, Clone)]
+pub struct Exported {
+    /// The name of the level folder, made from the song title.
+    pub folder: String,
+    /// The contents of [`CHART_FILE`].
+    pub maidata: Vec<u8>,
+    /// The file name of each resource inside the level folder, by resource ID.
+    pub resource_names: BTreeMap<String, String>,
+    /// Problems found while writing.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// The level folders in a package: every folder that holds [`CHART_FILE`], in name order, with a trailing `/`, or
+/// empty for the top level.
+pub fn levels(names: &[String]) -> Vec<String> {
+    let mut levels: Vec<String> = names
+        .iter()
+        .filter(|name| !IGNORED_FOLDERS.iter().any(|folder| name.starts_with(folder)))
+        .filter_map(|name| {
+            let root = name.strip_suffix(CHART_FILE)?;
+            (root.is_empty() || root.ends_with('/')).then(|| root.to_owned())
+        })
+        .collect();
+    levels.sort();
+    levels.dedup();
+    levels
+}
+
+/// Whether a list of file names looks like an AstroDX package: some folder holds [`CHART_FILE`].
+pub fn is_package(names: &[String]) -> bool {
+    !levels(names).is_empty()
+}
+
+fn extension_of(path: &str) -> Option<String> {
+    Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+}
+
+/// Whether AstroDX plays a resource: audio must be mp3 or ogg and video mp4. Other kinds always pass.
+fn is_playable(resource: &Resource) -> bool {
+    let ext = extension_of(&resource.path);
+    match resource.kind {
+        ResourceKind::Music => ext.as_deref().is_some_and(|ext| AUDIO_EXTENSIONS.contains(&ext)),
+        ResourceKind::Video => ext.as_deref() == Some(VIDEO_EXTENSION),
+        _ => true,
+    }
+}
+
+/// Reads one level of an AstroDX package.
+///
+/// `names` lists every file in the package, with `/` between folders. `read` returns the contents of one of them,
+/// or `None` when it cannot be read. `level` picks a level folder from [`levels`]; `None` reads the first and warns
+/// with `adx.more_levels` when there are others. Only `maidata.txt` is read; the audio, cover and video next to it
+/// become resources whose paths are relative to [`Imported::root`].
+///
+/// # Errors
+///
+/// Returns an error when the package holds no level, `level` names none of them, `maidata.txt` cannot be read, or
+/// the Simai reader fails.
+pub fn import(
+    names: &[String],
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    level: Option<&str>,
+) -> Result<Imported, FormatError> {
+    let levels = levels(names);
+    let root = match level {
+        Some(wanted) => {
+            let wanted = if wanted.is_empty() || wanted.ends_with('/') {
+                wanted.to_owned()
+            } else {
+                format!("{wanted}/")
+            };
+            levels
+                .iter()
+                .find(|root| **root == wanted)
+                .cloned()
+                .ok_or_else(|| FormatError::Unreadable {
+                    message: format!(
+                        "the package has no level `{wanted}`; it has {}",
+                        levels
+                            .iter()
+                            .map(|root| format!("`{root}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                    location: None,
+                })?
+        }
+        None => levels.first().cloned().ok_or_else(|| FormatError::Unreadable {
+            message: format!("the package holds no {CHART_FILE}"),
+            location: None,
+        })?,
+    };
+    let chart_path = format!("{root}{CHART_FILE}");
+    let bytes = read(&chart_path).ok_or_else(|| FormatError::Unreadable {
+        message: format!("cannot read {chart_path}"),
+        location: Some(Location::Path(chart_path.clone())),
+    })?;
+    let mut output = Simai.import(&bytes)?;
+    if level.is_none() && levels.len() > 1 {
+        output.diagnostics.push(Diagnostic::warning(
+            "adx.more_levels",
+            format!("the package holds {} levels; only `{root}` is read", levels.len()),
+        ));
+    }
+    let siblings: Vec<String> = names
+        .iter()
+        .filter_map(|name| name.strip_prefix(&root))
+        .filter(|name| !name.is_empty() && !name.contains('/') && *name != CHART_FILE)
+        .map(str::to_owned)
+        .collect();
+    folder::attach_resources(&mut output.document, &siblings, &mut output.diagnostics);
+    for resource in &output.document.resources {
+        if !is_playable(resource) {
+            output.diagnostics.push(Diagnostic::warning(
+                "adx.unsupported_file",
+                format!("AstroDX does not play {}", resource.path),
+            ));
+        }
+    }
+    Ok(Imported { output, root })
+}
+
+/// Makes a level folder name from a song title: characters that file systems refuse become `_`, and leading and
+/// trailing spaces and dots are dropped.
+pub fn folder_name(title: &str) -> String {
+    let name: String = title
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(MAX_FOLDER_CHARS)
+        .collect();
+    let name = name.trim_matches(|c: char| c.is_whitespace() || c == '.');
+    if name.is_empty() {
+        DEFAULT_FOLDER.to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// Writes a document as one AstroDX level.
+///
+/// Every chart with a ring playfield goes into `maidata.txt`, as [`Simai::export`] writes it; `options.chart`
+/// writes only that chart. The first audio, cover and video are named `track`, `bg` and `pv`, as
+/// [`folder::file_names`] says. A level without audio gives `adx.export.missing_music`, and audio or video that
+/// AstroDX does not play gives `adx.export.unsupported_file`; the files are written anyway.
+///
+/// # Errors
+///
+/// Returns the errors of [`Simai::export`]: no chart with a ring playfield, or an unknown chart ID.
+pub fn export(document: &Document, options: &ExportOptions) -> Result<Exported, FormatError> {
+    let exported = Simai.export(document, options)?;
+    let mut diagnostics = exported.diagnostics;
+    let resource_names = folder::file_names(document, &mut diagnostics);
+    if !document
+        .resources
+        .iter()
+        .any(|resource| resource.kind == ResourceKind::Music)
+    {
+        diagnostics.push(Diagnostic::warning(
+            "adx.export.missing_music",
+            "the document has no audio; AstroDX needs a track.mp3 or track.ogg file in the level",
+        ));
+    }
+    for resource in &document.resources {
+        if !is_playable(resource) {
+            diagnostics.push(Diagnostic::warning(
+                "adx.export.unsupported_file",
+                format!(
+                    "AstroDX plays only mp3 or ogg audio and mp4 video; {} is written as it is",
+                    resource.path
+                ),
+            ));
+        }
+        if resource_names.get(&resource.id).is_some_and(|name| name == CHART_FILE) {
+            diagnostics.push(Diagnostic::warning(
+                "adx.export.reserved_path",
+                format!("resource `{}` is named {CHART_FILE}; it is replaced", resource.id),
+            ));
+        }
+    }
+    Ok(Exported {
+        folder: folder_name(&document.metadata.title),
+        maidata: exported.bytes,
+        resource_names,
+        diagnostics,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    fn files(list: &[(&str, &str)]) -> BTreeMap<String, Vec<u8>> {
+        list.iter()
+            .map(|(name, text)| ((*name).to_owned(), text.as_bytes().to_vec()))
+            .collect()
+    }
+
+    fn import_files(list: &[(&str, &str)], level: Option<&str>) -> Result<Imported, FormatError> {
+        let files = files(list);
+        let names: Vec<String> = files.keys().cloned().collect();
+        import(&names, &mut |name| files.get(name).cloned(), level)
+    }
+
+    fn codes(diagnostics: &[Diagnostic]) -> Vec<&str> {
+        diagnostics.iter().map(|diagnostic| diagnostic.code.as_str()).collect()
+    }
+
+    const CHART: &str = "&title=Song\n&inote_5=(120)1,E\n";
+
+    #[test]
+    fn finds_level_folders() {
+        assert_eq!(
+            levels(&names(&[
+                "b/maidata.txt",
+                "a/maidata.txt",
+                "maidata.txt",
+                "__MACOSX/a/maidata.txt",
+                "x/notmaidata.txt",
+                "a/track.mp3",
+            ])),
+            ["", "a/", "b/"]
+        );
+        assert!(!is_package(&names(&["info.yml", "chart.json"])));
+    }
+
+    #[test]
+    fn reads_a_level_and_its_files() {
+        let imported = import_files(
+            &[
+                ("Song/maidata.txt", CHART),
+                ("Song/track.mp3", ""),
+                ("Song/bg.jpg", ""),
+                ("Song/pv.mp4", ""),
+                ("Song/extra/track.ogg", ""),
+                ("Other.txt", ""),
+            ],
+            None,
+        )
+        .expect("reads");
+        assert_eq!(imported.root, "Song/");
+        assert!(imported.output.diagnostics.is_empty());
+        let paths: Vec<&str> = imported
+            .output
+            .document
+            .resources
+            .iter()
+            .map(|resource| resource.path.as_str())
+            .collect();
+        assert_eq!(paths, ["track.mp3", "bg.jpg", "pv.mp4"]);
+        assert_eq!(imported.output.document.charts[0].music.as_deref(), Some("music"));
+    }
+
+    #[test]
+    fn picks_a_level_and_warns_about_the_others() {
+        let list = [
+            ("A/maidata.txt", CHART),
+            ("A/track.ogg", ""),
+            ("B/maidata.txt", "&title=B\n&inote_5=E\n"),
+        ];
+        let first = import_files(&list, None).expect("reads");
+        assert_eq!(first.root, "A/");
+        assert_eq!(codes(&first.output.diagnostics), ["adx.more_levels"]);
+        let second = import_files(&list, Some("B")).expect("reads");
+        assert_eq!(second.root, "B/");
+        assert_eq!(second.output.document.metadata.title, "B");
+        assert_eq!(codes(&second.output.diagnostics), ["simai.missing_music"]);
+        assert!(matches!(
+            import_files(&list, Some("C")),
+            Err(FormatError::Unreadable { .. })
+        ));
+    }
+
+    #[test]
+    fn unplayable_files_are_warnings() {
+        let imported =
+            import_files(&[("maidata.txt", CHART), ("track.wav", ""), ("pv.webm", "")], None).expect("reads");
+        assert_eq!(imported.root, "");
+        assert_eq!(
+            codes(&imported.output.diagnostics),
+            ["adx.unsupported_file", "adx.unsupported_file"]
+        );
+    }
+
+    #[test]
+    fn packages_without_levels_or_charts_are_errors() {
+        assert!(matches!(
+            import_files(&[("info.yml", "")], None),
+            Err(FormatError::Unreadable { .. })
+        ));
+        let names = names(&["maidata.txt"]);
+        assert!(matches!(
+            import(&names, &mut |_| None, None),
+            Err(FormatError::Unreadable { .. })
+        ));
+    }
+
+    #[test]
+    fn writes_a_level_folder() {
+        let imported = import_files(&[("maidata.txt", CHART), ("track.mp3", ""), ("bg.png", "")], None).expect("reads");
+        let exported = export(&imported.output.document, &ExportOptions::default()).expect("writes");
+        assert_eq!(exported.folder, "Song");
+        assert!(exported.diagnostics.is_empty());
+        assert_eq!(exported.resource_names["music"], "track.mp3");
+        assert_eq!(exported.resource_names["illustration"], "bg.png");
+        // The resource links come from the folder, not from maidata.txt.
+        let again = Simai.import(&exported.maidata).expect("reads back");
+        let original = &imported.output.document.charts[0];
+        assert_eq!(again.document.charts[0].ring, original.ring);
+        assert_eq!(again.document.charts[0].timing, original.timing);
+    }
+
+    #[test]
+    fn writing_warns_about_missing_and_unplayable_audio() {
+        let mut document = import_files(&[("maidata.txt", CHART)], None)
+            .expect("reads")
+            .output
+            .document;
+        let exported = export(&document, &ExportOptions::default()).expect("writes");
+        assert_eq!(codes(&exported.diagnostics), ["adx.export.missing_music"]);
+
+        document.resources.push(Resource {
+            id: "music".into(),
+            kind: ResourceKind::Music,
+            path: "song.flac".into(),
+            extensions: Default::default(),
+        });
+        let exported = export(&document, &ExportOptions::default()).expect("writes");
+        assert_eq!(codes(&exported.diagnostics), ["adx.export.unsupported_file"]);
+        assert_eq!(exported.resource_names["music"], "track.flac");
+    }
+
+    #[test]
+    fn folder_names_are_safe() {
+        assert_eq!(folder_name("A/B: C?"), "A_B_ C_");
+        assert_eq!(folder_name(" ..hidden. "), "hidden");
+        assert_eq!(folder_name("..."), DEFAULT_FOLDER);
+        assert_eq!(folder_name(&"x".repeat(300)).chars().count(), MAX_FOLDER_CHARS);
+    }
+}

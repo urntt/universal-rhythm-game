@@ -1,0 +1,49 @@
+# AstroDX 谱面包兼容说明
+
+> 状态：M2，对应 `urg-format-adx` 0.1.0-alpha.1（暂定决策 D47）。包结构依据 AstroDX 的[安装说明](https://wiki.astrodx.com/en/install/android)，谱面本身按 [Simai 兼容说明](simai.md)读写。还没有在 AstroDX 中实际导入过 `urg` 写出的包。
+
+AstroDX 的谱面包（`.adx`）是改了扩展名的 zip 压缩包，里面放一个或多个关卡文件夹。每个关卡文件夹就是一首 Simai 歌曲：
+
+| 文件 | 内容 | 是否必需 |
+| --- | --- | --- |
+| `maidata.txt` | 各难度的谱面 | 必需 |
+| `track.mp3` 或 `track.ogg` | 音频 | AstroDX 必需 |
+| `bg.*`（如 `bg.jpg`、`bg.png`） | 曲绘 | 可选 |
+| `pv.mp4` | 视频，AstroDX 只认这个名字 | 可选 |
+
+`urg` 读取普通的 Simai 文件夹时也按这张表找资源，规则由 `urg_format_simai::folder` 统一定义。
+
+## 读取
+
+1. 包内每个含 `maidata.txt` 的文件夹都算一个关卡，按路径排序。压缩工具生成的 `__MACOSX/` 文件夹不算。
+2. 读取第一个关卡；包里还有其他关卡时报告 `adx.more_levels`。库函数 `urg_format_adx::import` 可以按文件夹名指定关卡，命令行暂时只读第一个。
+3. 关卡文件夹中直接放着的 `track.*`、`bg.*`、`pv.*` 成为资源，同名多个时取名称排序最前的一个；子文件夹里的文件不读。找不到 `track.*` 时报告 `simai.missing_music`。
+4. 音频不是 mp3 或 ogg、视频不是 mp4 时报告 `adx.unsupported_file`，资源照常读入。
+
+命令行按扩展名 `.adx` 识别谱面包，也会把不含 `urc.json` 和 Phira 信息文件、但含 `maidata.txt` 的 zip 压缩包（如 `.adx.zip`）当作谱面包。
+
+## 写出
+
+- `urg convert <谱面> --to adx -o song.adx` 写出压缩包，`-o` 为文件夹时写出解包后的结构。
+- 包内只有一个关卡文件夹，以曲名命名：路径分隔符、Windows 禁用字符和控制字符换成 `_`，去掉首尾空格和句点，最多 100 个字符，曲名为空时用 `level`。
+- 每张圆环式谱面写进 `maidata.txt`，写法与 [Simai 写出](simai.md#写出)相同；判定线式谱面先按[跨玩法转换](conversion.md)转成圆环式。
+- 第一个音频、曲绘和视频改名为 `track`、`bg`、`pv`，保留原扩展名。一首歌只能有一个，后面的同类资源保留原路径并报告 `simai.extra_resource`。其他资源保留原路径。
+- 文档没有音频时报告 `adx.export.missing_music`；音频不是 mp3 或 ogg、视频不是 mp4 时报告 `adx.export.unsupported_file`，文件照常写出，需要自己转换格式。
+
+## 已知限制
+
+- 命令行一次只读包里的第一个关卡。
+- AstroDX 的合集（`collections` 文件夹和 `manifest.json`）不读也不写。
+- 不检查音频和视频的实际编码，只看扩展名。
+
+## 诊断代码
+
+| 代码 | 级别 | 含义 |
+| --- | --- | --- |
+| `adx.more_levels` | 警告 | 包里有多个关卡，只读了第一个 |
+| `adx.unsupported_file` | 警告 | 读取时发现 AstroDX 不能播放的音频或视频 |
+| `adx.export.missing_music` | 警告 | 写出的关卡没有音频 |
+| `adx.export.unsupported_file` | 警告 | 写出的音频不是 mp3 或 ogg，或视频不是 mp4 |
+| `adx.export.reserved_path` | 警告 | 某个资源名为 `maidata.txt`，会被谱面覆盖 |
+| `simai.missing_music` | 警告 | 关卡或 Simai 文件夹里没有 `track.*` |
+| `simai.extra_resource` | 警告 | 同类资源多于一个，多出的保留原路径 |

@@ -1,6 +1,6 @@
 # 兼容性清单
 
-> 状态：M2 开发中，对应工具链 0.1.0-alpha.1（`urg-format-simai`、`urg-format-rpe`、`urg-format-pec`、`urg-format-pgr`、`urg-format-pez`、`urg-converter`）。常规功能与复杂特性的划分是暂定决策 D37，见[项目交接](../handoff.md#暂定决策记录)。
+> 状态：M2 开发中，对应工具链 0.1.0-alpha.1（`urg-format-simai`、`urg-format-rpe`、`urg-format-pec`、`urg-format-pgr`、`urg-format-pez`、`urg-format-adx`、`urg-converter`）。常规功能与复杂特性的划分是暂定决策 D37，见[项目交接](../handoff.md#暂定决策记录)。
 
 本页按[兼容性与还原标准](../../VISION.md#兼容性与还原标准)列出工具链目前的支持情况。工具链只负责读取、写出和转换，所以这里评价两件事：
 
@@ -111,6 +111,16 @@ PEC 只读不写，所以没有原格式往返。读入后按判定线谱面处�
 | 包内的 PBC 谱面 | 常规 | 暂不支持：拒绝读取并说明原因 |
 
 包内的 RPE、PEC 和官方谱面按前几节处理，跨玩法转换与 RPE 相同。细节见 [Phira 谱面包兼容说明](pez.md)。
+
+## AstroDX 谱面包
+
+| 功能 | 类别 | 原格式往返 |
+| --- | --- | --- |
+| `.adx` 压缩包与解包后的结构、关卡文件夹里的音频、曲绘和视频 | 常规 | 完全支持：写出时文件改名为 `track`、`bg`、`pv` |
+| 一个包里的多个关卡 | 常规 | 近似支持：命令行只读第一个并报告 |
+| 合集（`collections`、`manifest.json`） | 复杂 | 暂不支持 |
+
+包内的谱面按 Simai 处理。细节见 [AstroDX 谱面包兼容说明](adx.md)。
 
 ## 测试样谱与结果
 

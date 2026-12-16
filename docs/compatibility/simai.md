@@ -39,6 +39,8 @@
 
 因此往返测试比较的是读取后的语义（音符、拍位、时值、修饰符），不比较文本。
 
+读取文件夹时，`maidata.txt` 旁边的 `track.*`、`bg.*`、`pv.*` 成为音频、曲绘和视频资源；写出到文件夹时，第一个音频、曲绘和视频改名为这三个名字，其余资源保留原路径。AstroDX 的 `.adx` 包用同一套规则，见 [AstroDX 谱面包兼容说明](adx.md)。
+
 ## 已知限制
 
 - 无法识别的音符保留为原文（`raw`），导出 Simai 时写回，转换到其他玩法时报告丢失。
@@ -70,6 +72,8 @@
 | `simai.text_after_end` | 信息 | `E` 之后还有内容 |
 | `simai.duplicate_difficulty` | 警告 | 同一难度出现多次 |
 | `simai.overflow` | 错误 | 时间超出可精确表示的范围 |
+| `simai.missing_music` | 警告 | 歌曲文件夹里没有 `track.*` 音频 |
+| `simai.extra_resource` | 警告 | 写出到文件夹时同类资源多于一个，多出的保留原路径 |
 | `simai.export.too_long` | 错误 | 谱面需要超过 1048576 个逗号（通常是某个音符时间异常地晚），拒绝导出 |
 | `simai.export.*` | 各级 | 其他导出提示，见上文 |
 
