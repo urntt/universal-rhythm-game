@@ -33,7 +33,7 @@ RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --locked
 cargo test --workspace --locked
 ```
 
-CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。`wasm` 任务把 `urg-wasm` 编译为 `wasm32-unknown-unknown`，用 `wasm-bindgen` 生成 Node.js 绑定，再运行冒烟测试。覆盖率任务用 `cargo-llvm-cov` 生成报告，摘要和每个文件未覆盖的行号写在 CI 运行页面和日志里，`lcov.info` 作为构件上传。覆盖率只用来找遗漏的分支，不阻止合并。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
+CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，在 Linux 上用 `RUSTDOCFLAGS=-D warnings` 生成 API 文档，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。`wasm` 任务把 `urg-wasm` 编译为 `wasm32-unknown-unknown`，用 `wasm-bindgen` 生成 Node.js 绑定，再运行冒烟测试。覆盖率任务用 `cargo-llvm-cov` 生成报告，摘要和每个文件未覆盖的行号写在 CI 运行页面和日志里，`lcov.info` 作为构件上传。覆盖率只用来找遗漏的分支，不阻止合并。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
 
 ## 更新 URC Schema
 
@@ -105,3 +105,13 @@ cargo clippy --workspace --all-targets
 cargo test --workspace
 git diff --cached --check
 ```
+
+## 发布 CLI
+
+`.github/workflows/release.yml` 为以下目标构建预编译的 `urg`：`x86_64` 与 `aarch64` 的 `unknown-linux-musl`（静态链接，不依赖系统 glibc 版本）、`pc-windows-msvc` 和 `apple-darwin`。每个压缩包含程序、`LICENSE-MIT.txt`、`LICENSE-APACHE.txt`、`README.txt`，以及用 `cargo-about` 按 `about.toml` 生成的 `THIRD-PARTY-LICENSES.html`（编译进程序的每个依赖的许可证）。打包脚本是 `apps/cli/release/package.sh`。
+
+修改这些文件并推送到 `main` 时只构建、上传构件，不发布。发布步骤：
+
+1. 按[版本管理与兼容策略](../../VISION.md#版本管理与兼容策略)更新 `apps/cli/Cargo.toml` 的版本号，提交并推送。
+2. 推送标签 `cli-v<版本号>`，例如 `git tag cli-v0.1.0-alpha.1 && git push origin cli-v0.1.0-alpha.1`。标签与 `urg-cli` 的版本号不一致时工作流失败。
+3. 工作流构建全部目标，生成 `SHA256SUMS`，创建标为预发布的草稿 Release。维护者检查附件和说明后手动发布。

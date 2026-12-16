@@ -1,0 +1,98 @@
+name: Release CLI
+
+# Builds the prebuilt `urg` archives. A pushed tag such as `cli-v0.1.0-alpha.1` also creates a draft GitHub release
+# with them; a maintainer reviews and publishes the draft by hand. Pushes that change the packaging only build, so
+# that the archives are known to work before a tag needs them.
+on:
+  push:
+    tags: [cli-v*]
+    branches: [main]
+    paths: [.github/workflows/release.yml, apps/cli/release/**, about.toml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: aarch64-pc-windows-msvc
+            os: windows-latest
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: aarch64-apple-darwin
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Install musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Check the tag matches the CLI version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked |
+            jq -r '.packages[] | select(.name == "urg-cli") | .version')
+          if [ "cli-v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match urg-cli $version"
+            exit 1
+          fi
+      - name: Build
+        run: cargo build --release --locked -p urg-cli --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: apps/cli/release/package.sh "${{ matrix.target }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: urg-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Draft the release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum urg-* > SHA256SUMS
+          gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft --prerelease \
+            --title "urg ${GITHUB_REF_NAME#cli-v}" --notes "Prebuilt urg command-line tool. See the user guide." \
+            urg-* SHA256SUMS

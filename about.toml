@@ -1,0 +1,5 @@
+# Licenses that cargo-about may pick for the crates compiled into a release of `urg`, in order of preference. The
+# release workflow fails if a dependency offers none of them.
+accepted = ["MIT", "Apache-2.0", "Zlib", "Unicode-3.0", "BSD-3-Clause", "ISC"]
+# The workspace's own crates are covered by LICENSE-MIT.txt and LICENSE-APACHE.txt in the archive.
+private = { ignore = true }

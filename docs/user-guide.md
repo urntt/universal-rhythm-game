@@ -8,10 +8,13 @@
 
 ## 用命令行处理谱面
 
-`urg` 读写 Simai（`maidata.txt`）、RPE（`.json`）和 URC（`.urc`），不需要图形环境、音频设备或网络。目前没有预编译版本，安装 [Rust](https://www.rust-lang.org/tools/install) 后在仓库根目录构建：
+`urg` 读写 Simai（`maidata.txt`）、RPE（`.json`）和 URC（`.urc`），不需要图形环境、音频设备或网络。预编译版本将发布在 [GitHub Releases](https://github.com/urntt/universal-rhythm-game/releases)，提供 Windows、Linux 和 macOS 的 x86_64 与 ARM64 版本：下载对应平台的压缩包，解压后把 `urg`（Windows 上为 `urg.exe`）放到 `PATH` 中的文件夹即可，`SHA256SUMS` 可用来校验下载是否完整。发布之前，或想用最新代码时，安装 [Rust](https://www.rust-lang.org/tools/install) 后从源码安装：
 
 ```bash
-cargo install --path apps/cli
+# 直接从 GitHub 安装
+cargo install --locked --git https://github.com/urntt/universal-rhythm-game urg-cli
+# 或在克隆的仓库根目录安装
+cargo install --locked --path apps/cli
 ```
 
 1. **查看与校验。** `urg info <谱面>` 显示曲目信息、BPM 和各类音符数量。`urg validate <谱面>` 列出全部问题和位置，有错误时退出码为 1。
@@ -210,10 +213,13 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 ## Work with charts on the command line
 
-`urg` reads and writes Simai (`maidata.txt`), RPE (`.json`) and URC (`.urc`). It needs no display, audio device or network. There are no prebuilt binaries yet. Install [Rust](https://www.rust-lang.org/tools/install), then build it from the repository root:
+`urg` reads and writes Simai (`maidata.txt`), RPE (`.json`) and URC (`.urc`). It needs no display, audio device or network. Prebuilt versions will be published on [GitHub Releases](https://github.com/urntt/universal-rhythm-game/releases) for Windows, Linux and macOS on x86_64 and ARM64: download the archive for your platform, unpack it and put `urg` (`urg.exe` on Windows) in a folder on your `PATH`. Use `SHA256SUMS` to check that the download is complete. Before the first release, or to use the latest code, install [Rust](https://www.rust-lang.org/tools/install) and build from source:
 
 ```bash
-cargo install --path apps/cli
+# Straight from GitHub
+cargo install --locked --git https://github.com/urntt/universal-rhythm-game urg-cli
+# Or from the root of a cloned repository
+cargo install --locked --path apps/cli
 ```
 
 1. **Inspect and validate.** `urg info <chart>` shows the song details, BPM and note counts. `urg validate <chart>` lists every problem with its location and exits with status 1 when there are errors.

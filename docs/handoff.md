@@ -11,7 +11,7 @@
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md) 和 [RPE](compatibility/rpe.md) 兼容说明 |
 | 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
 | 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21）；CI 中的 `cargo-llvm-cov` 覆盖率报告；`fuzz/` 中的 `cargo-fuzz` 目标与每周运行的 Fuzz 工作流 |
-| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39） |
+| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39）；预编译 CLI 的构建与草稿发布流程（D40） |
 
 ## 下一步从哪里继续
 
@@ -66,6 +66,7 @@
 | D37 | 常规功能与复杂特性的暂定划分：决定音符何时何处出现、怎样判定，且大多数谱面都会用到的内容算常规；主要用于演出、只有部分播放器支持或含义随播放器而不同的内容算复杂。按此在[兼容性清单](compatibility/README.md)中逐项列出原格式往返和跨玩法转换的等级。整理时发现 Simai 星星轨迹上的 `c` 标记读取时被丢弃，已改为按轨迹序号存入扩展字段 `ignore_speed_tracks` 并写回；`c` 的含义尚未按 MajSimai 核实，跨玩法转换暂不处理 | 对应 VISION M2 验收标准中的“按格式和版本公开兼容性清单，区分常规功能与复杂特性”，VISION 写明划分仍待讨论。等级来自格式说明、参考播放器源码和自动化测试，还没有用播放器实测，清单中写明了这一点。确认后把划分标准写入 VISION |
 | D38 | `urg-core`、`urg-urc`、`urg-converter` 和两个格式适配器的 crate 文档各附一段可运行示例，作为文档测试运行；CI 在 Linux 上用 `RUSTDOCFLAGS=-D warnings` 生成 API 文档，失效的文档内链接会让 CI 失败 | 对应 VISION M2“完整的 API 文档和调用示例”。示例跟着文档测试一起跑，接口改了而示例没改时会直接报错。`urg-editor` 和 `urg-wasm` 原已附示例 |
 | D39 | 补齐 VISION 的五种转换策略：`Strategy` 增加 `Gameplay`（玩法优先）和 `Presentation`（表现优先），两者与尽力转换一样只报告不停止，区别在 `Options` 的默认值，由 `Options::from(strategy)` 给出；JSON、配置文件和命令行中没有写的选项取所选策略的默认值，写了的选项优先（即“自定义转换”）。圆环式转判定线式新增 `touches`（`hover`、`line`、`converge`）、`stars`（`plain`、`spin`）、`fireworks`（`none`、`lines`）：玩法优先让 Touch 落在判定线上，表现优先用辅助判定线做 Touch 四面汇聚、星星旋转下落和烟花彩虹线，额外的音符都是假音符，判定数不变。尽力转换与严格转换的结果不变。判定线式转圆环式暂时不受这两种策略影响 | D27 留下的两种策略。旧项目已在 Phira 试玩六轮，确认过汇聚、旋转和烟花的参数，直接沿用比凭空定义更可靠；“表现优先”正对应这些演出，“玩法优先”对应下落式的“Touch 转 Tap”。默认仍是尽力转换，不改变已有输出。圆环式无法表达判定线动画，判定线式转圆环式的两种策略待试玩反馈后再区分 |
+| D40 | 预编译 CLI：`release.yml` 为 Linux（musl 静态链接）、Windows（MSVC）和 macOS 的 x86_64 与 ARM64 构建 `urg`，压缩包附两份许可证、简短说明和 `cargo-about` 生成的第三方许可证清单。推送 `cli-v<版本号>` 标签时生成 `SHA256SUMS` 并创建标为预发布的草稿 Release，由维护者检查后手动发布；改动发布相关文件时在 `main` 上只构建不发布 | VISION M2 的“预编译 CLI”。musl 版本不依赖发行版的 glibc 版本；草稿加人工发布避免误推标签就公开版本。尚未推送任何标签，首次发布待维护者决定 |
 
 ## 参考项目
 
