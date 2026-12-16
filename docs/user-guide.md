@@ -4,7 +4,22 @@
 
 中文 | [English](#english) | [项目首页](../README.md#中文)
 
-> **设计阶段草案。** 以下流程描述计划中的使用体验。当前尚无可供操作的版本。
+> **设计阶段草案。** 除命令行工具 `urg` 外，以下流程描述计划中的使用体验，尚无可供操作的版本。`urg` 目前只能从源码构建，见[用命令行处理谱面](#用命令行处理谱面)。
+
+## 用命令行处理谱面
+
+`urg` 读写 Simai（`maidata.txt`）、RPE（`.json`）和 URC（`.urc`），不需要图形环境、音频设备或网络。目前没有预编译版本，安装 [Rust](https://www.rust-lang.org/tools/install) 后在仓库根目录构建：
+
+```bash
+cargo install --path apps/cli
+```
+
+1. **查看与校验。** `urg info <谱面>` 显示曲目信息、BPM 和各类音符数量。`urg validate <谱面>` 列出全部问题和位置，有错误时退出码为 1。
+2. **转换。** `urg convert <谱面> --to rpe -o out/ --report report.json` 把 Simai 转为 RPE，反方向用 `--to simai`。默认尽可能还原，并在报告里逐项列出近似处理和损失；加 `--strategy strict` 时，遇到无法准确表达的内容就停止，不写任何文件。
+3. **保留原谱。** `urg import <谱面> -o song.urc` 存成 URC。转换成 URC（`--to urc --playfield ring` 或 `lines`）时，原玩法和转换结果都会保留。
+4. **打包与解包。** `urg import <谱面> -o <文件夹>` 先存成 URC 文件夹，`urg pack <文件夹> -o song.urc` 再把它和音乐、曲绘一起打包，`urg unpack song.urc -o <文件夹>` 解开。缺失的资源会逐项提示并跳过。
+
+每个命令加 `--json` 时以 JSON 输出结果。各格式支持到什么程度，见 [Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md) 和[跨玩法转换](compatibility/conversion.md)说明。
 
 ## 打开一张谱面
 
@@ -173,7 +188,22 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 [中文](#中文) | English | [Project overview](../README.md#english)
 
-> **Design draft.** This guide describes planned workflows. There is no runnable version yet.
+> **Design draft.** Apart from the `urg` command-line tool, this guide describes planned workflows with no runnable version yet. For now `urg` can only be built from source; see [Work with charts on the command line](#work-with-charts-on-the-command-line).
+
+## Work with charts on the command line
+
+`urg` reads and writes Simai (`maidata.txt`), RPE (`.json`) and URC (`.urc`). It needs no display, audio device or network. There are no prebuilt binaries yet. Install [Rust](https://www.rust-lang.org/tools/install), then build it from the repository root:
+
+```bash
+cargo install --path apps/cli
+```
+
+1. **Inspect and validate.** `urg info <chart>` shows the song details, BPM and note counts. `urg validate <chart>` lists every problem with its location and exits with status 1 when there are errors.
+2. **Convert.** `urg convert <chart> --to rpe -o out/ --report report.json` turns a Simai chart into RPE; use `--to simai` for the other direction. By default it converts as much as it can and lists each approximation and loss in the report. With `--strategy strict` it stops at anything the target cannot represent exactly and writes nothing.
+3. **Keep the original.** `urg import <chart> -o song.urc` saves the chart as URC. When you convert to URC (`--to urc --playfield ring` or `lines`), both the original playfield and the converted one are kept.
+4. **Pack and unpack.** `urg import <chart> -o <folder>` saves a URC folder, `urg pack <folder> -o song.urc` bundles it with its music and artwork, and `urg unpack song.urc -o <folder>` extracts it. Missing resources are reported one by one and skipped.
+
+Add `--json` to any command for JSON output. For how much of each format is supported, see the [Simai](compatibility/simai.md), [RPE](compatibility/rpe.md) and [conversion](compatibility/conversion.md) notes (in Chinese).
 
 ## Open a chart
 

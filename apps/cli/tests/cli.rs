@@ -322,3 +322,16 @@ fn info_prints_a_readable_summary() {
         assert!(text.lines().any(|found| found == line), "{line:?} not in\n{text}");
     }
 }
+
+#[test]
+fn errors_are_not_repeated() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let missing = folder.path().join("missing.urc");
+    let output = urg(&["unpack", path(&missing), "-o", path(&folder.path().join("out"))]);
+    assert!(!output.status.success());
+    let text = String::from_utf8_lossy(&output.stderr);
+    let line = text.lines().next().expect("an error line");
+    assert!(line.starts_with("error: "), "{text}");
+    let reason = line.rsplit(": ").next().expect("a reason");
+    assert_eq!(line.matches(reason).count(), 1, "{line}");
+}

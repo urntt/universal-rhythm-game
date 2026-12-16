@@ -322,6 +322,23 @@ fn run(cli: &Cli) -> Result<ExitCode> {
     }
 }
 
+/// Joins an error and its causes with `: `, skipping a cause whose text the message before it already ends with.
+/// Library errors often print their source too, so the plain `{:#}` form repeats it.
+fn describe(error: &anyhow::Error) -> String {
+    let mut text = String::new();
+    for cause in error.chain() {
+        let cause = cause.to_string();
+        if text.ends_with(&cause) {
+            continue;
+        }
+        if !text.is_empty() {
+            text.push_str(": ");
+        }
+        text.push_str(&cause);
+    }
+    text
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(&cli) {
@@ -343,7 +360,7 @@ fn main() -> ExitCode {
                     eprintln!("{diagnostic}");
                 }
             } else if cli.json {
-                let diagnostic = Diagnostic::new(Severity::Error, "cli.failed", format!("{error:#}"));
+                let diagnostic = Diagnostic::new(Severity::Error, "cli.failed", describe(&error));
                 let outcome = Outcome {
                     ok: false,
                     diagnostics: std::slice::from_ref(&diagnostic),
@@ -352,7 +369,7 @@ fn main() -> ExitCode {
                 };
                 println!("{}", serde_json::to_string_pretty(&outcome).unwrap_or_default());
             } else {
-                eprintln!("error: {error:#}");
+                eprintln!("error: {}", describe(&error));
             }
             ExitCode::FAILURE
         }
