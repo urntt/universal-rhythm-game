@@ -14,6 +14,8 @@ clap.workspace = true
 clap_complete.workspace = true
 ctrlc.workspace = true
 glob.workspace = true
+rustls.workspace = true
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 urg-converter.workspace = true
@@ -23,6 +25,7 @@ urg-format-simai.workspace = true
 urg-urc.workspace = true
 tempfile.workspace = true
 toml.workspace = true
+ureq.workspace = true
 zip.workspace = true
 
 [lints]

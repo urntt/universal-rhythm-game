@@ -9,6 +9,7 @@ mod config;
 mod info;
 mod load;
 mod naming;
+mod update;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -286,6 +287,12 @@ enum Command {
     Completions {
         /// The shell to write the script for.
         shell: clap_complete::Shell,
+    },
+    /// Ask GitHub Releases whether a newer urg has been published. This is the only command that goes online.
+    CheckUpdate {
+        /// Which releases count. Default: preview for a preview build, stable otherwise.
+        #[arg(long, value_enum)]
+        channel: Option<update::Channel>,
     },
 }
 
@@ -579,6 +586,15 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Batch { command } => run_batch(cli, command),
         Command::Completions { shell } => {
             clap_complete::generate(*shell, &mut Cli::command(), "urg", &mut std::io::stdout());
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::CheckUpdate { channel } => {
+            let found = update::check(*channel)?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&found)?);
+            } else {
+                println!("{}", found.describe());
+            }
             Ok(ExitCode::SUCCESS)
         }
     }
