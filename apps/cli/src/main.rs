@@ -5,6 +5,7 @@
 //! from standard input, and an output of `-` is written to standard output.
 
 mod batch;
+mod config;
 mod info;
 mod load;
 
@@ -14,8 +15,8 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
-use serde::Serialize;
-use urg_converter::{DragMapping, FlickMapping, LaneSource, Options, Report, Strategy, Target};
+use serde::{Deserialize, Serialize};
+use urg_converter::{Options, Report, Target};
 use urg_core::{Diagnostic, Severity};
 use urg_urc::{FormatError, package};
 
@@ -35,21 +36,13 @@ struct Cli {
     command: Command,
 }
 
-#[derive(Debug, Clone, Copy, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 enum StrategyArg {
     /// Stop at the first change that affects play.
     Strict,
     /// Convert what can be converted and report the rest.
     BestEffort,
-}
-
-impl From<StrategyArg> for Strategy {
-    fn from(value: StrategyArg) -> Self {
-        match value {
-            StrategyArg::Strict => Self::Strict,
-            StrategyArg::BestEffort => Self::BestEffort,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -69,7 +62,8 @@ impl From<PlayfieldArg> for Target {
     }
 }
 
-#[derive(Debug, Clone, Copy, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 enum LanesArg {
     /// Where a note is on screen when it is judged.
     Screen,
@@ -77,7 +71,8 @@ enum LanesArg {
     Line,
 }
 
-#[derive(Debug, Clone, Copy, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 enum DragsArg {
     /// Drags that trail one another become slides; a lone drag becomes an EX tap.
     Slide,
@@ -85,7 +80,8 @@ enum DragsArg {
     Tap,
 }
 
-#[derive(Debug, Clone, Copy, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 enum FlicksArg {
     /// Break EX taps.
     BreakEx,
@@ -97,50 +93,51 @@ enum FlicksArg {
     Tap,
 }
 
-/// Choices for converting judgment lines to the ring.
-#[derive(Debug, Clone, Copy, clap::Args)]
-struct MappingArgs {
-    /// Lines to ring: which position of a note decides its key.
-    #[arg(long, value_enum, default_value = "screen")]
-    lanes: LanesArg,
+/// How to convert, from flags, a config file and a preset.
+#[derive(Debug, Clone, clap::Args)]
+struct ConversionArgs {
+    /// What to do with content the target cannot hold exactly. Default: best-effort.
+    #[arg(long, value_enum)]
+    strategy: Option<StrategyArg>,
+    /// Lines to ring: which position of a note decides its key. Default: screen.
+    #[arg(long, value_enum)]
+    lanes: Option<LanesArg>,
     /// Lines to ring: the width of one lane in canvas units, instead of fitting the lanes to the chart.
     #[arg(long, value_parser = parse_lane_width)]
     lane_width: Option<f64>,
-    /// Lines to ring: what drags become.
-    #[arg(long, value_enum, default_value = "slide")]
-    drags: DragsArg,
-    /// Lines to ring: what flicks become.
-    #[arg(long, value_enum, default_value = "break-ex")]
-    flicks: FlicksArg,
+    /// Lines to ring: what drags become. Default: slide.
+    #[arg(long, value_enum)]
+    drags: Option<DragsArg>,
+    /// Lines to ring: what flicks become. Default: break-ex.
+    #[arg(long, value_enum)]
+    flicks: Option<FlicksArg>,
+    /// A TOML file with default settings in `[convert]` and named presets in `[presets.<name>]`.
+    #[arg(long, env = "URG_CONFIG")]
+    config: Option<PathBuf>,
+    /// Use the settings of this preset from the config file. Flags given on the command line still win.
+    #[arg(long)]
+    preset: Option<String>,
+}
+
+impl ConversionArgs {
+    /// Layers the flags over the preset and the config file.
+    fn settings(&self, existing: Option<batch::Existing>) -> Result<config::Settings> {
+        let flags = config::Settings {
+            strategy: self.strategy,
+            lanes: self.lanes,
+            lane_width: self.lane_width,
+            drags: self.drags,
+            flicks: self.flicks,
+            existing,
+        };
+        config::settings(self.config.as_deref(), self.preset.as_deref(), flags)
+    }
 }
 
 fn parse_lane_width(text: &str) -> Result<f64, String> {
     match text.parse::<f64>() {
         Ok(width) if width.is_finite() && width > 0.0 => Ok(width),
         _ => Err(format!("`{text}` is not a positive number")),
-    }
-}
-
-impl MappingArgs {
-    fn options(self, strategy: Strategy) -> Options {
-        Options {
-            strategy,
-            lanes: match self.lanes {
-                LanesArg::Screen => LaneSource::Screen,
-                LanesArg::Line => LaneSource::Line,
-            },
-            lane_width: self.lane_width,
-            drags: match self.drags {
-                DragsArg::Slide => DragMapping::Slide,
-                DragsArg::Tap => DragMapping::Tap,
-            },
-            flicks: match self.flicks {
-                FlicksArg::BreakEx => FlickMapping::BreakEx,
-                FlicksArg::Break => FlickMapping::Break,
-                FlicksArg::Ex => FlickMapping::Ex,
-                FlicksArg::Tap => FlickMapping::Tap,
-            },
-        }
     }
 }
 
@@ -200,9 +197,6 @@ enum Command {
         /// The input format, when it cannot be detected.
         #[arg(long)]
         format: Option<Format>,
-        /// What to do with content the target cannot hold exactly.
-        #[arg(long, value_enum, default_value = "best-effort")]
-        strategy: StrategyArg,
         /// The chart to write, for formats that hold one chart per file.
         #[arg(long)]
         chart: Option<String>,
@@ -215,7 +209,7 @@ enum Command {
         #[arg(long, value_enum)]
         playfield: Option<PlayfieldArg>,
         #[command(flatten)]
-        mapping: MappingArgs,
+        conversion: ConversionArgs,
     },
     /// Pack a URC folder into a `.urc` archive.
     Pack {
@@ -268,17 +262,14 @@ enum BatchCommand {
         /// The folder that receives the converted charts.
         #[arg(short, long)]
         output: PathBuf,
-        /// What to do with content the target cannot hold exactly.
-        #[arg(long, value_enum, default_value = "best-effort")]
-        strategy: StrategyArg,
         /// The gameplay style to add, for URC output.
         #[arg(long, value_enum)]
         playfield: Option<PlayfieldArg>,
         #[command(flatten)]
-        mapping: MappingArgs,
-        /// What to do when an output already exists.
-        #[arg(long, value_enum, default_value = "error")]
-        existing: batch::Existing,
+        conversion: ConversionArgs,
+        /// What to do when an output already exists. Default: error.
+        #[arg(long, value_enum)]
+        existing: Option<batch::Existing>,
         /// Read, convert and check every chart without writing anything.
         #[arg(long)]
         dry_run: bool,
@@ -459,18 +450,17 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             to,
             output,
             format,
-            strategy,
             chart,
             report: report_path,
             playfield,
-            mapping,
+            conversion,
         } => {
             check_output(cli, output)?;
             if report_path.as_deref().is_some_and(is_stdio) {
                 bail!("--report needs a file name");
             }
             let loaded = load(input, *format)?;
-            let options = mapping.options((*strategy).into());
+            let options = conversion.settings(None)?.options();
             let (document, converted) = adapt(&loaded, *to, *playfield, &options)?;
             let mut diagnostics = loaded.diagnostics.clone();
             diagnostics.extend(save(&loaded, &document, *to, output, chart.clone())?);
@@ -514,9 +504,8 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
             inputs,
             to,
             output,
-            strategy,
             playfield,
-            mapping,
+            conversion,
             existing,
             dry_run,
             fail_fast,
@@ -524,12 +513,13 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
             if output.is_file() {
                 bail!("{} is a file; batch conversions write into a folder", output.display());
             }
+            let settings = conversion.settings(*existing)?;
             let settings = batch::ConvertSettings {
                 to: *to,
                 output: output.clone(),
                 playfield: *playfield,
-                options: mapping.options((*strategy).into()),
-                existing: *existing,
+                options: settings.options(),
+                existing: settings.existing.unwrap_or(batch::Existing::Error),
                 dry_run: *dry_run,
             };
             let jobs = batch::discover(inputs, Some(output))?;

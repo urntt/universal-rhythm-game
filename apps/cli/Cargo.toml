@@ -20,6 +20,7 @@ urg-format-rpe.workspace = true
 urg-format-simai.workspace = true
 urg-urc.workspace = true
 tempfile.workspace = true
+toml.workspace = true
 zip.workspace = true
 
 [lints]

@@ -22,6 +22,18 @@ cargo install --path apps/cli
 
 6. **接入管道。** 输入写成 `-` 时从标准输入读取，`-o -` 把谱面写到标准输出，例如 `urg convert - --to rpe -o - < maidata.txt > chart.json`。标准输入没有所在文件夹，Simai 和 RPE 谱面不带资源；`.urc` 压缩包带着自己的资源。写到标准输出的是单个谱面文件（URC 为 `urc.json` 的内容），资源不会写出并会提示。诊断和报告照常写到标准错误。`-o -` 不能与 `--json` 同时使用，批量命令不读标准输入。
 7. **自动补全。** `urg completions <shell>` 输出补全脚本，支持 `bash`、`zsh`、`fish`、`powershell` 和 `elvish`。例如 Bash 下执行 `urg completions bash > ~/.local/share/bash-completion/completions/urg`，重新打开终端后生效。`urg --version` 显示版本号。
+8. **保存常用设置。** 转换设置可以写进 TOML 配置文件，用 `--config urg.toml` 或环境变量 `URG_CONFIG` 指定。`[convert]` 里的设置每次转换都用，`[presets.<名称>]` 是用 `--preset <名称>` 选用的预设。命令行上给出的选项优先于预设，预设优先于 `[convert]`。可用的键与命令行选项同名：`strategy`、`lanes`、`lane-width`、`drags`、`flicks`，以及只对批量转换有效的 `existing`。写错的键或取值会报出所在行。
+
+   ```toml
+   [convert]
+   strategy = "best-effort"
+
+   [presets.phira]
+   lanes = "line"
+   lane-width = 150
+   flicks = "ex"
+   existing = "skip"
+   ```
 
 每个命令加 `--json` 时以 JSON 输出结果。退出码：成功为 0；校验或转换出现错误、无法读写文件时为 1；命令行参数有误时为 2。各格式支持到什么程度，见 [Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md) 和[跨玩法转换](compatibility/conversion.md)说明。
 
@@ -210,6 +222,18 @@ cargo install --path apps/cli
 
 6. **Use pipes.** An input of `-` is read from standard input, and `-o -` writes the chart to standard output, for example `urg convert - --to rpe -o - < maidata.txt > chart.json`. Standard input has no folder around it, so Simai and RPE charts read from it have no resources; a `.urc` archive brings its own. Standard output gets a single chart file (for URC, the contents of `urc.json`); resources are not written, and you are told so. Diagnostics and the report still go to standard error. `-o -` cannot be combined with `--json`, and batch commands do not read standard input.
 7. **Shell completion.** `urg completions <shell>` prints a completion script for `bash`, `zsh`, `fish`, `powershell` or `elvish`. In Bash, for example, run `urg completions bash > ~/.local/share/bash-completion/completions/urg` and open a new terminal. `urg --version` shows the version.
+8. **Save the settings you use often.** Conversion settings can go in a TOML config file, named with `--config urg.toml` or the `URG_CONFIG` environment variable. The `[convert]` table applies to every conversion, and each `[presets.<name>]` table is a preset you pick with `--preset <name>`. Options given on the command line win over the preset, and the preset wins over `[convert]`. The keys have the same names as the options: `strategy`, `lanes`, `lane-width`, `drags`, `flicks`, and `existing`, which only batch conversions use. A wrong key or value is reported with its line.
+
+   ```toml
+   [convert]
+   strategy = "best-effort"
+
+   [presets.phira]
+   lanes = "line"
+   lane-width = 150
+   flicks = "ex"
+   existing = "skip"
+   ```
 
 Add `--json` to any command for JSON output. The exit status is 0 on success, 1 when validation or conversion finds errors or a file cannot be read or written, and 2 when the command-line arguments are wrong. For how much of each format is supported, see the [Simai](compatibility/simai.md), [RPE](compatibility/rpe.md) and [conversion](compatibility/conversion.md) notes (in Chinese).
 

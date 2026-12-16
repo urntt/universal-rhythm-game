@@ -15,7 +15,8 @@ use crate::load::{Format, Loaded, detect_file, load, save};
 use crate::{PlayfieldArg, adapt, describe};
 
 /// What to do when an output path already exists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Existing {
     /// Report the chart as failed and leave the existing output alone.
     Error,

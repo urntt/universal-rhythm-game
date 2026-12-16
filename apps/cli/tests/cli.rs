@@ -14,6 +14,7 @@ fn samples() -> PathBuf {
 fn urg(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_urg"))
         .args(args)
+        .env_remove("URG_CONFIG")
         .output()
         .expect("the urg binary runs")
 }
@@ -22,6 +23,7 @@ fn urg(args: &[&str]) -> Output {
 fn urg_with_stdin(args: &[&str], input: &[u8]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_urg"))
         .args(args)
+        .env_remove("URG_CONFIG")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -640,4 +642,61 @@ fn completions_are_printed_for_each_shell() {
         Some(2),
         "usage errors exit with 2"
     );
+}
+
+#[test]
+fn config_presets_are_layered_under_flags() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("urg.toml");
+    fs::write(
+        &config,
+        "[convert]\nstrategy = \"strict\"\n\n[presets.loose]\nstrategy = \"best-effort\"\n",
+    )
+    .unwrap();
+    let input = samples().join("simai/features");
+    let out = dir.path().join("out.json");
+    let convert = |extra: &[&str]| {
+        let mut args = vec![
+            "convert",
+            path(&input),
+            "--to",
+            "rpe",
+            "-o",
+            path(&out),
+            "--config",
+            path(&config),
+        ];
+        args.extend_from_slice(extra);
+        urg(&args)
+    };
+
+    let strict = convert(&[]);
+    assert_eq!(
+        strict.status.code(),
+        Some(1),
+        "the file's [convert] table makes the conversion strict"
+    );
+    assert!(String::from_utf8_lossy(&strict.stderr).contains("strict conversion stopped"));
+    assert!(
+        convert(&["--preset", "loose"]).status.success(),
+        "the preset wins over [convert]"
+    );
+    let flag = convert(&["--preset", "loose", "--strategy", "strict"]);
+    assert_eq!(flag.status.code(), Some(1), "a flag wins over the preset");
+
+    let unknown = convert(&["--preset", "fast"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("loose"));
+
+    let from_env = Command::new(env!("CARGO_BIN_EXE_urg"))
+        .args(["convert", path(&input), "--to", "rpe", "-o", path(&out)])
+        .env("URG_CONFIG", &config)
+        .output()
+        .unwrap();
+    assert_eq!(from_env.status.code(), Some(1), "URG_CONFIG names the config file");
+
+    fs::write(&config, "[convert]\nstrategy = \"careful\"\n").unwrap();
+    let invalid = convert(&[]);
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("not a valid urg config file"));
 }
