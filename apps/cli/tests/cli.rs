@@ -559,14 +559,15 @@ fn batch_convert_writes_a_report_per_converted_chart() {
         .as_array()
         .expect("jobs")
         .iter()
-        .filter_map(|job| job["report"].as_str().map(str::to_owned))
+        .filter_map(|job| job["report"].as_str().map(PathBuf::from))
         .collect();
     assert_eq!(
         reported.len(),
         3,
         "every chart gets a report, even when nothing changed: {reported:?}"
     );
-    assert!(reported.contains(&report.display().to_string()));
+    // Paths compare by component, so `/` and `\` match on Windows.
+    assert!(reported.contains(&report), "{reported:?}");
     assert!(out.join("simai/features.report.json").is_file());
 }
 
