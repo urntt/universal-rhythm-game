@@ -152,10 +152,10 @@
 
   ```json
   {"id": 3, "kind": "hold", "beat": "3", "end_beat": "5", "position_x": -75.0, "side": "above",
-   "is_fake": false, "speed": 1.0, "size": 1.0, "y_offset": 0.0, "visible_time": 999999.0, "alpha": 255.0}
+   "is_fake": false, "speed": 1.0, "size": 1.0, "y_offset": 0.0, "visible_time": 999999.0, "alpha": 255.0, "judge_area": 2.0}
   ```
 
-  `kind`：`tap`、`hold`、`flick`、`drag`。`side`：`above` 或 `below`。`hitsound` 是自定义打击音的资源路径。只有 `hold` 的 `end_beat` 可以晚于 `beat`。
+  `kind`：`tap`、`hold`、`flick`、`drag`。`side`：`above` 或 `below`。`size` 只改变显示宽度；`judge_area` 是沿判定线的判定宽度倍数，与 `size` 无关，对应 RPE 的 `judgeArea`，省略时为 1。`hitsound` 是自定义打击音的资源路径。只有 `hold` 的 `end_beat` 可以晚于 `beat`。
 
 ## 扩展字段
 

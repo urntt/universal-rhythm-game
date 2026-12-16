@@ -41,13 +41,24 @@
 | D13 | Simai 难度 1 至 7 对应谱面 ID `easy` 至 `original`，原编号、`E` 的位置、未知命令存入扩展字段 | 导出时恢复原编号和未知命令 |
 | D14 | Simai 伪双押记录真实时间（每个后续音符晚 1/32 拍）并保存序号 | 跨格式转换时时间正确，导出 Simai 时恢复写法 |
 | D15 | RPE 的 `META.song`、`META.background` 成为资源 `music`、`illustration`；Simai 适配器不管资源，CLI 扫描 `track.*`、`bg.*`、`pv.*` | 适配器只处理谱面文本，文件系统交给调用方 |
-| D16 | 圆环式转判定线式：一条静止线，8 条轨道，Touch 就近映射，Slide 拆成 Tap 加 Drag，HS 转流速事件 | M1 只验证流程与报告，手感留待试玩 |
+| D16 | 圆环式转判定线式：一条静止线，8 条轨道，Slide 拆成 Tap 加 Drag，HS 转流速事件。布局参数已由 D23 修订 | M1 只验证流程与报告，手感留待试玩 |
 | D17 | 判定线式转圆环式：按横坐标就近选键，Flick 变 Tap，Drag 变外圈 Touch，假音符和重叠音符删除，动画按线报告丢失 | 同上 |
 | D18 | 严格模式遇到“近似”或“丢失”即停止且不写文件，“外观”变化不算 | 严格模式用于确认无损 |
 | D19 | GPL 与 AGPL 许可证全文随客户端、服务端代码加入 | 目前没有这两类代码 |
 | D20 | CI 用 `cargo-nextest` 运行测试，另跑文档测试；Clippy 警告视为错误 | 遵循测试约定；nextest 不运行文档测试 |
 | D21 | 跨玩法转换保留源玩法，URC 输出可同时含两种玩法；`urg convert --to urc --playfield …` 触发转换 | M1 验收要求核对 URC 中保留的原始动画；Simai、RPE 导出只取目标玩法，不受影响 |
 | D22 | 覆盖率报告只在 Linux 上生成，不设门槛；`cargo-fuzz` 目标放在主工作区之外，每周一与改动 `fuzz/` 时运行，每个目标 5 分钟 | 遵循“不设硬性门槛”；nightly 与 sanitizer 不影响主构建，也不拖慢每次提交的 CI |
+| D23 | 圆环式转判定线式改用旧项目在 Phira 上试玩过的布局：轨道宽 135、判定线 y = -300、音符宽为轨道的 95%、按种类设判定宽度、Touch 悬空在所在轨道上方（A < D < E < B < C）、Slide 沿判定区生成 Drag（不超过 1/8 拍、3/4 轨道一个，每条轨迹最多 256 个）、绝赞加假 Drag 标记。URC 判定线音符新增 `judge_area`，对应 RPE `judgeArea` | 用户允许参考旧项目；旧参数经过六轮试玩，原 M1 映射音符重叠、Slide 断档。标记用假音符，避免装饰改变连击和分数（[愿景](../VISION.md)） |
+| D24 | 导出时把超出播放器读取范围的数值对齐到网格：RPE 拍位三元组超出 i32/u32 时对齐到 1/1920 拍，Simai 分音或时值超出 i32 时对齐到 1/384 拍，并报告警告 | Phira 和 MajSimai 遇到超范围数字会报错或静默跳过音符 |
+
+## 参考项目
+
+用户允许参考以下项目（2026-12-16）。对照结果和后续计划：
+
+- [universal-rhythm-chart](https://github.com/urntt/universal-rhythm-chart)：作者的旧 TypeScript 项目，未附许可证，可参考。圆环式转判定线式的布局已按其实测参数修订（D23）。其判定线式转圆环式的规则（按判定时的屏幕 x 选键、Flick 转绝赞、单独的 Drag 转保护 Tap、被占用的按键改选最近的空键、连续 Drag 转 Slide）正在移植。其通用中间表示（trigger、contact、release、hold、follow 等交互部件）建议不取代 URC 的玩法原生存储，而在 M2–M4 作为玩法模块的派生交互层（“交互规则”）参考；其“等价”保真级别可在转换报告中考虑。
+- [mai-falling-mode](https://github.com/urntt/mai-falling-mode)：作者为 MajdataPlay 写的 Falling Mode 的干净代码（`new-files/`），未附许可证。`patches/` 是对 GPL 文件的修改，不参考。`docs/FALLING-MODE.md` 的 Touch 高度顺序与 D23 一致；按 Slide 判定点判定、按位置比例评级等规则留给以后的下落式玩法模块。
+- [MajdataPlay](https://github.com/urntt/MajdataPlay) 与 Phira：GPL-3.0，只参考行为，不复制代码。Phira 的偏移、旋转、父线和判定宽度已核对并写入 [RPE 兼容说明](compatibility/rpe.md#与-phira-行为的对照)。
+- 暂缓：汇聚型 Touch 的辅助判定线、星星头旋转线、烟花演出线，见[跨玩法转换](compatibility/conversion.md#暂缓的布局)。
 
 ## 需要用户处理
 

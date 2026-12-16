@@ -292,6 +292,7 @@ impl Importer {
             speed: take_f64(&mut map, "speed", 1.0),
             size: take_f64(&mut map, "size", 1.0),
             y_offset: take_f64(&mut map, "yOffset", 0.0),
+            judge_area: take_f64(&mut map, "judgeArea", 1.0),
             visible_time: take_f64(&mut map, "visibleTime", 999_999.0),
             alpha: take_f64(&mut map, "alpha", 255.0),
             hitsound,
@@ -871,6 +872,10 @@ fn note_json(note: &LineNote, triples: &mut Triples) -> Value {
         map.insert("hitsound".into(), Value::String(hitsound.clone()));
     }
     map.insert("isFake".into(), Value::from(i64::from(note.is_fake)));
+    #[allow(clippy::float_cmp)]
+    if note.judge_area != 1.0 {
+        map.insert("judgeArea".into(), f64_value(note.judge_area));
+    }
     map.insert("positionX".into(), f64_value(note.position_x));
     map.insert("size".into(), f64_value(note.size));
     map.insert("speed".into(), f64_value(note.speed));

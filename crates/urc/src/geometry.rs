@@ -147,6 +147,55 @@ pub fn slide_path(start: Key, segments: &[SlideSegment]) -> Path {
     Path { points, approximate }
 }
 
+/// A touch area that a slide path passes through, with the stretch of the path inside it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AreaVisit {
+    /// The area.
+    pub area: TouchArea,
+    /// Where the path enters the area, as a fraction of the path's length.
+    pub enter: f64,
+    /// Where the path leaves the area, as a fraction of the path's length.
+    pub leave: f64,
+}
+
+/// How many points along a path are tested when finding the areas it passes through.
+const AREA_SAMPLES: u32 = 256;
+
+/// Returns the A, B and C areas that a path passes through, in order.
+///
+/// Each point of the path belongs to the nearest area center. This is an approximation of a slide's judgment areas,
+/// not the table of any particular game: `1-5` passes A1, B1, C, B5 and A5, and `2^4` passes A2, A3 and A4.
+pub fn judgment_areas(path: &Path) -> Vec<AreaVisit> {
+    let candidates: Vec<(TouchArea, Point)> = [TouchGroup::A, TouchGroup::B, TouchGroup::C]
+        .into_iter()
+        .flat_map(|group| {
+            let count = if group == TouchGroup::C { 1 } else { 8 };
+            (1..=count).filter_map(move |index| TouchArea::new(group, index).ok())
+        })
+        .map(|area| (area, touch_position(area)))
+        .collect();
+    let mut visits: Vec<AreaVisit> = Vec::new();
+    for step in 0..=AREA_SAMPLES {
+        let fraction = f64::from(step) / f64::from(AREA_SAMPLES);
+        let point = path.point_at(fraction);
+        let Some(&(area, _)) = candidates
+            .iter()
+            .min_by(|a, b| a.1.distance(point).total_cmp(&b.1.distance(point)))
+        else {
+            continue;
+        };
+        match visits.last_mut() {
+            Some(last) if last.area == area => last.leave = fraction,
+            _ => visits.push(AreaVisit {
+                area,
+                enter: fraction,
+                leave: fraction,
+            }),
+        }
+    }
+    visits
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,5 +237,35 @@ mod tests {
         assert!((path.length() - std::f64::consts::TAU).abs() < 0.05);
         let last = *path.points.last().unwrap();
         assert!(last.distance(key_position(key(1))) < 1e-9);
+    }
+
+    fn areas(start: u8, shape: SlideShape, end: u8) -> Vec<String> {
+        let segments = [SlideSegment {
+            shape,
+            end: key(end),
+            via: None,
+        }];
+        judgment_areas(&slide_path(key(start), &segments))
+            .iter()
+            .map(|visit| visit.area.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn slides_pass_their_judgment_areas_in_order() {
+        assert_eq!(areas(1, SlideShape::Straight, 5), ["A1", "B1", "C", "B5", "A5"]);
+        assert_eq!(areas(2, SlideShape::Arc { clockwise: true }, 4), ["A2", "A3", "A4"]);
+        assert_eq!(areas(1, SlideShape::ThroughCenter, 3), ["A1", "B1", "C", "B3", "A3"]);
+        let visits = judgment_areas(&slide_path(
+            key(1),
+            &[SlideSegment {
+                shape: SlideShape::Straight,
+                end: key(5),
+                via: None,
+            }],
+        ));
+        assert_eq!(visits[0].enter, 0.0);
+        assert_eq!(visits[4].leave, 1.0);
+        assert!((visits[2].enter + visits[2].leave - 1.0).abs() < 0.02);
     }
 }

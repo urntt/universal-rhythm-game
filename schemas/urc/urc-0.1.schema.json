@@ -1282,6 +1282,11 @@
                     "format": "double",
                     "description": "A multiplier on the note's width."
                 },
+                "judge_area": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "A multiplier on how far from the note, along the line, a touch still hits it. Independent of `size`; the\nsame as RPE's `judgeArea`."
+                },
                 "y_offset": {
                     "type": "number",
                     "format": "double",

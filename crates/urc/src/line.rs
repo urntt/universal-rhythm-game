@@ -223,6 +223,10 @@ pub struct LineNote {
     pub speed: f64,
     /// A multiplier on the note's width.
     pub size: f64,
+    /// A multiplier on how far from the note, along the line, a touch still hits it. Independent of `size`; the
+    /// same as RPE's `judgeArea`.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub judge_area: f64,
     /// An offset away from the line, in canvas units.
     pub y_offset: f64,
     /// How many seconds before its beat the note becomes visible.
@@ -239,6 +243,11 @@ pub struct LineNote {
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, clippy::float_cmp)]
+fn is_one(value: &f64) -> bool {
+    *value == 1.0
 }
 
 /// A judgment line with its animations and notes.

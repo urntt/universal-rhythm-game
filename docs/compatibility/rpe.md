@@ -17,7 +17,7 @@ Re:PhiEdit 导出的 JSON 谱面。
 | 扩展事件 | `extended.scaleX/scaleY/color/text/inclineEvents` | |
 | 缓动 | `easingType` 1–29、`easingLeft/Right`、`bezier` + `bezierPoints` | `0` 视为线性 |
 | 音符 | `type` 1–4（Tap、Hold、Flick、Drag） | `above` 为 1 时在上方，其他值在下方 |
-| 音符属性 | `positionX`、`isFake`、`speed`、`size`、`yOffset`、`visibleTime`、`alpha`、`hitsound` | |
+| 音符属性 | `positionX`、`isFake`、`speed`、`size`、`yOffset`、`judgeArea`、`visibleTime`、`alpha`、`hitsound` | `judgeArea` 为 1 时导出省略 |
 
 默认贴图 `line.png` 读作“无贴图”。`linkgroup` 为 0 时省略。浮点数按最短十进制表示换算为有理数，避免 `0.1` 之类的数值在往返中变形。
 

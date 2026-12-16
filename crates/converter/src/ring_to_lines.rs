@@ -1,42 +1,83 @@
 //! Ring playfield to judgment line playfield (for example Simai to RPE).
 //!
-//! The ring is unrolled onto one static horizontal line. Each key gets a lane, numbered left to right, and points
-//! between keys are placed by their angle around the ring, so a slide's drags start at its head's lane and move
-//! the way the slide turns.
+//! The layout follows the falling mode of [mai-falling-mode](https://github.com/urntt/mai-falling-mode) and the
+//! parameters that the earlier [universal-rhythm-chart](https://github.com/urntt/universal-rhythm-chart) project
+//! tuned over six rounds of play in Phira: one static horizontal line with eight lanes, key `n` in lane `n` from the
+//! left, touch notes hovering above the lane with their area number, and slides drawn as drags along the judgment
+//! areas they pass.
 
 use urg_core::{Rational, TempoMap};
-use urg_urc::geometry::{self, Point};
+use urg_urc::geometry::{self, Path};
 use urg_urc::line::{
     Easing, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide,
 };
-use urg_urc::ring::{Key, RingNoteKind, RingPlayfield, SlideHead, SlideTrack, SpeedTarget, TapStyle};
+use urg_urc::ring::{
+    Key, RingNoteKind, RingPlayfield, SlideHead, SlideSegment, SlideShape, SlideTrack, SpeedTarget, TapStyle,
+    TouchArea, TouchGroup,
+};
 use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
 use crate::{ChangeKind, ConversionError, Report, ReportEntry, Strategy, object};
 
-/// The distance between neighboring lanes, in canvas units.
-pub const LANE_SPACING: f64 = 150.0;
+/// The distance between neighboring lanes, in canvas units. Eight lanes span 1080 of the canvas's 1350.
+pub const LANE_SPACING: f64 = 135.0;
 /// The height of the judgment line, in canvas units from the center.
-pub const LINE_Y: f64 = -250.0;
+pub const LINE_Y: f64 = -300.0;
+/// The top edge of the canvas, in canvas units from the center.
+const CANVAS_TOP: f64 = 450.0;
 /// The line's speed value, in RPE speed units.
 const BASE_SPEED: f64 = 10.0;
-/// How many drags a slide gets per beat of movement.
-const DRAGS_PER_BEAT: i128 = 4;
-/// The most drags one slide track gets. Longer slides space their drags further apart.
-const MAX_DRAGS_PER_TRACK: i128 = 64;
+/// The width of a note of size 1 in Phira: `NOTE_WIDTH_RATIO_BASE` (0.13175) of the canvas width.
+const PHIRA_NOTE_WIDTH: f64 = 0.131_75 * 1350.0;
+/// The note size that fills 95% of a lane, so that neighboring lanes do not overlap (about 0.72).
+pub const NOTE_SIZE: f64 = 0.95 * LANE_SPACING / PHIRA_NOTE_WIDTH;
+/// How far Phira judges a touch from a note with `judge_area` 1, along the line, in canvas units on each side.
+const PHIRA_JUDGE_REACH: f64 = 159.5;
+/// The longest gap between two drags of a slide, in beats.
+const DRAG_STEP_BEATS: f64 = 1.0 / 8.0;
+/// The widest gap between two drags of a slide, in lanes.
+const DRAG_STEP_LANES: f64 = 0.75;
+/// The grid that the times of generated drags are rounded to, in steps per beat.
+const DRAG_TIME_STEPS: i128 = 1920;
+/// The most drags a single slide track turns into.
+const MAX_DRAGS_PER_TRACK: u32 = 256;
+/// How far above the line a break's marker sits, per unit of note size.
+const BREAK_MARKER_OFFSET: f64 = 21.0;
+
+/// Returns the `judge_area` that judges `lanes` lanes in total, centered on the note.
+pub fn judge_area(lanes: f64) -> f64 {
+    lanes * LANE_SPACING / 2.0 / PHIRA_JUDGE_REACH
+}
+
+/// Returns the lane position of lane `number` (1 to 8, left to right).
+fn lane_number_x(number: u8) -> f64 {
+    (f64::from(number) - 4.5) * LANE_SPACING
+}
 
 /// Returns the lane position of a key.
 pub fn lane_x(key: Key) -> f64 {
-    (f64::from(key.number()) - 4.5) * LANE_SPACING
+    lane_number_x(key.number())
 }
 
-/// Returns the lane position of any point on the ring, by its angle. Points near the center go to the middle.
-fn point_x(point: Point) -> f64 {
-    if point.x.hypot(point.y) < 0.25 {
-        return 0.0;
+/// Returns the lane of a touch area: the lane with the same number, and the middle of the line for C.
+pub fn area_x(area: TouchArea) -> f64 {
+    if area.group() == TouchGroup::C {
+        0.0
+    } else {
+        lane_number_x(area.index())
     }
-    let angle = point.x.atan2(point.y).to_degrees().rem_euclid(360.0);
-    (angle / 45.0 + 0.5 - 4.5) * LANE_SPACING
+}
+
+/// Returns how far above the line a touch note hovers. From low to high: A, D, E, B, C, as in falling mode.
+pub fn hover_height(area: TouchArea) -> f64 {
+    let share = match area.group() {
+        TouchGroup::A => 0.12,
+        TouchGroup::D => 0.20,
+        TouchGroup::E => 0.28,
+        TouchGroup::B => 0.36,
+        TouchGroup::C => 0.45,
+    };
+    (CANVAS_TOP - LINE_Y) * share
 }
 
 fn constant(start: Rational, end: Rational, value: f64) -> Event {
@@ -60,13 +101,38 @@ fn line_note(id: ObjectId, kind: LineNoteKind, beat: Rational, end_beat: Rationa
         side: LineSide::Above,
         is_fake: false,
         speed: 1.0,
-        size: 1.0,
+        size: NOTE_SIZE,
+        judge_area: judge_area(2.0),
         y_offset: 0.0,
         visible_time: 999_999.0,
         alpha: 255.0,
         hitsound: None,
         extensions: Extensions::new(),
     }
+}
+
+/// Returns the paths of a track. A fan (Simai `w`) has three: straight lines to its end and the keys on either side.
+fn track_paths(start: Key, segments: &[SlideSegment]) -> Vec<Path> {
+    if !segments.iter().any(|segment| segment.shape == SlideShape::Fan) {
+        return vec![geometry::slide_path(start, segments)];
+    }
+    [-1, 0, 1]
+        .into_iter()
+        .map(|steps| {
+            let spread: Vec<SlideSegment> = segments
+                .iter()
+                .map(|segment| match segment.shape {
+                    SlideShape::Fan => SlideSegment {
+                        shape: SlideShape::Straight,
+                        end: segment.end.rotate(steps),
+                        via: None,
+                    },
+                    _ => *segment,
+                })
+                .collect();
+            geometry::slide_path(start, &spread)
+        })
+        .collect()
 }
 
 struct Context<'a> {
@@ -95,12 +161,18 @@ impl Context<'_> {
         self.report.push(entry, self.strategy)
     }
 
-    fn drags(
+    /// Adds the drags of one slide track and returns their IDs.
+    ///
+    /// The drags follow a polyline through the judgment areas of the path: one corner per area, in the lane of that
+    /// area. The first area is reached when the slide starts moving, the last when it ends, and the others when the
+    /// star is halfway through them. The polyline is sampled at least every 1/8 beat and every 3/4 lane, so a slide
+    /// across keys 8 and 1, which sit at the two ends of the line, becomes one continuous sweep.
+    fn slide_drags(
         &mut self,
         start_key: Key,
         beat: Rational,
         track: &SlideTrack,
-        from_zero: bool,
+        head: Option<(Rational, f64)>,
     ) -> Result<Vec<ObjectId>, ConversionError> {
         let tempo = self.tempo;
         let hit = tempo.seconds_at(beat).map_err(|_| self.overflow())?;
@@ -111,24 +183,83 @@ impl Context<'_> {
         let finish = begin.checked_add(length).map_err(|_| self.overflow())?;
         let first_beat = tempo.beat_at(begin).map_err(|_| self.overflow())?;
         let last_beat = tempo.beat_at(finish).map_err(|_| self.overflow())?;
-        let span = last_beat.checked_sub(first_beat).map_err(|_| self.overflow())?;
-        let count = span
-            .checked_mul(Rational::from_integer(DRAGS_PER_BEAT as i64))
-            .map_err(|_| self.overflow())?
-            .ceil()
-            .clamp(1, MAX_DRAGS_PER_TRACK);
-        let path = geometry::slide_path(start_key, &track.segments);
-        let mut ids = Vec::new();
-        for index in i128::from(!from_zero)..=count {
-            let fraction = Rational::new(index, count).map_err(|_| self.overflow())?;
-            let seconds = length
-                .checked_mul(fraction)
+        let beat_of = |fraction: f64| -> Result<Rational, ConversionError> {
+            if fraction <= 0.0 {
+                return Ok(first_beat);
+            }
+            if fraction >= 1.0 {
+                return Ok(last_beat);
+            }
+            let millionths = (fraction * 1e6).round() as i128;
+            Rational::new(millionths, 1_000_000)
+                .and_then(|fraction| length.checked_mul(fraction))
                 .and_then(|offset| begin.checked_add(offset))
-                .map_err(|_| self.overflow())?;
-            let drag_beat = tempo.beat_at(seconds).map_err(|_| self.overflow())?;
-            let x = point_x(path.point_at(fraction.to_f64()));
-            ids.push(self.add(LineNoteKind::Drag, drag_beat, drag_beat, x));
+                .ok()
+                .and_then(|seconds| tempo.beat_at(seconds).ok())
+                .and_then(|beat| beat.round_to(DRAG_TIME_STEPS).ok())
+                .ok_or_else(|| self.overflow())
+        };
+
+        let mut edges: Vec<(f64, f64, f64, f64, f64)> = Vec::new();
+        for path in track_paths(start_key, &track.segments) {
+            let visits = geometry::judgment_areas(&path);
+            let last = visits.len().saturating_sub(1);
+            let mut corners: Vec<(f64, f64)> = visits
+                .iter()
+                .enumerate()
+                .map(|(index, visit)| {
+                    let fraction = match index {
+                        0 => 0.0,
+                        _ if index == last => 1.0,
+                        _ => f64::midpoint(visit.enter, visit.leave),
+                    };
+                    (fraction, area_x(visit.area))
+                })
+                .collect();
+            if corners.len() < 2 {
+                let x = corners.first().map_or_else(|| lane_x(start_key), |corner| corner.1);
+                corners = vec![(0.0, x), (1.0, x)];
+            }
+            for pair in corners.windows(2) {
+                let ((f0, x0), (f1, x1)) = (pair[0], pair[1]);
+                let beats = beat_of(f1)?.to_f64() - beat_of(f0)?.to_f64();
+                let steps = (beats / DRAG_STEP_BEATS)
+                    .ceil()
+                    .max(((x1 - x0).abs() / (DRAG_STEP_LANES * LANE_SPACING)).ceil())
+                    .max(1.0);
+                edges.push((f0, x0, f1, x1, steps));
+            }
         }
+        // Very long slides would otherwise produce millions of drags, so the steps are thinned evenly.
+        let total: f64 = edges.iter().map(|edge| edge.4).sum();
+        let scale = (f64::from(MAX_DRAGS_PER_TRACK) / total).min(1.0);
+        let mut points: Vec<(Rational, f64)> = Vec::new();
+        for (f0, x0, f1, x1, steps) in edges {
+            // Every path's first edge starts at fraction zero, so this adds each path's starting point.
+            if f0 <= 0.0 {
+                points.push((beat_of(f0)?, x0));
+            }
+            let steps = (steps * scale).floor().max(1.0) as u32;
+            for step in 1..=steps {
+                let t = f64::from(step) / f64::from(steps);
+                points.push((beat_of(f0 + (f1 - f0) * t)?, x0 + (x1 - x0) * t));
+            }
+        }
+        points.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        points.dedup_by(|later, earlier| later.0 == earlier.0 && (later.1 - earlier.1).abs() < 1e-6);
+        if let Some(head) = head {
+            points.retain(|point| !(point.0 == head.0 && (point.1 - head.1).abs() < 1e-6));
+        }
+        let ids = points
+            .into_iter()
+            .map(|(beat, x)| {
+                let id = self.add(LineNoteKind::Drag, beat, beat, x);
+                if let Some(note) = self.notes.last_mut() {
+                    note.judge_area = judge_area(5.0);
+                }
+                id
+            })
+            .collect();
         Ok(ids)
     }
 }
@@ -193,7 +324,7 @@ pub fn ring_to_lines(
                 produced.push(context.add(LineNoteKind::Hold, note.beat, end.max(note.beat), lane_x(*key)));
             }
             RingNoteKind::Touch { area, .. } | RingNoteKind::TouchHold { area, .. } => {
-                let x = point_x(geometry::touch_position(*area));
+                let x = area_x(*area);
                 let (kind, end, what) = match &note.kind {
                     RingNoteKind::TouchHold { duration, .. } => {
                         let end = duration
@@ -201,15 +332,19 @@ pub fn ring_to_lines(
                             .map_err(|_| context.overflow())?;
                         (LineNoteKind::Hold, end.max(note.beat), "touch hold became a hold")
                     }
-                    _ => (LineNoteKind::Tap, note.beat, "touch became a tap"),
+                    _ => (LineNoteKind::Drag, note.beat, "touch became a drag"),
                 };
                 produced.push(context.add(kind, note.beat, end, x));
+                if let Some(added) = context.notes.last_mut() {
+                    added.y_offset = hover_height(*area);
+                    added.judge_area = judge_area(if area.group() == TouchGroup::C { 4.0 } else { 3.0 });
+                }
                 exact = false;
                 context.entry(
                     ReportEntry::new(
                         ChangeKind::Approximated,
                         "convert.touch_to_line_note",
-                        format!("a {what} at the lane nearest to area {area}"),
+                        format!("a {what} hovering above the lane of area {area}"),
                         source.clone(),
                     )
                     .produced(produced.clone()),
@@ -217,13 +352,14 @@ pub fn ring_to_lines(
             }
             RingNoteKind::Slide { key, head, tracks } => {
                 let hidden = matches!(head, SlideHead::Hidden { .. });
-                if !hidden {
-                    produced.push(context.add(LineNoteKind::Tap, note.beat, note.beat, lane_x(*key)));
+                let head_point = (!hidden).then(|| (note.beat, lane_x(*key)));
+                if let Some((beat, x)) = head_point {
+                    produced.push(context.add(LineNoteKind::Tap, beat, beat, x));
                 }
                 let mut approximate_shape = false;
                 for track in tracks {
                     approximate_shape |= geometry::slide_path(*key, &track.segments).approximate;
-                    let drags = context.drags(*key, note.beat, track, hidden)?;
+                    let drags = context.slide_drags(*key, note.beat, track, head_point)?;
                     produced.extend(drags);
                     if track.modifiers.is_break || track.modifiers.is_ex {
                         context.entry(ReportEntry::new(
@@ -245,7 +381,7 @@ pub fn ring_to_lines(
                         ChangeKind::Approximated,
                         "convert.slide_to_drags",
                         format!(
-                            "a slide with {} track(s) became {} note(s): {}drags along its path{shape}",
+                            "a slide with {} track(s) became {} note(s): {}drags through its judgment areas{shape}",
                             tracks.len(),
                             produced.len(),
                             if hidden { "" } else { "a tap for the head and " }
@@ -267,12 +403,35 @@ pub fn ring_to_lines(
         }
         if note.modifiers.is_break || note.modifiers.is_ex {
             exact = false;
+            // A break tap or star head gets a fake drag just above it, so that it still stands out. The marker is
+            // never judged, so the note counts once, as before.
+            let marked = note.modifiers.is_break
+                && matches!(note.kind, RingNoteKind::Tap { .. } | RingNoteKind::Slide { .. })
+                && !matches!(
+                    note.kind,
+                    RingNoteKind::Slide {
+                        head: SlideHead::Hidden { .. },
+                        ..
+                    }
+                );
+            let marker = match (&note.kind, marked) {
+                (RingNoteKind::Tap { key, .. } | RingNoteKind::Slide { key, .. }, true) => {
+                    let id = context.add(LineNoteKind::Drag, note.beat, note.beat, lane_x(*key));
+                    if let Some(added) = context.notes.last_mut() {
+                        added.is_fake = true;
+                        added.y_offset = BREAK_MARKER_OFFSET * NOTE_SIZE;
+                    }
+                    produced.push(id);
+                    ", so a fake drag above it marks it instead"
+                }
+                _ => "",
+            };
             let what = if note.modifiers.is_break { "break" } else { "EX" };
             context.entry(
                 ReportEntry::new(
                     ChangeKind::Lost,
                     "convert.break_lost",
-                    format!("the {what} flag has no judgment line equivalent"),
+                    format!("the {what} flag has no judgment line equivalent{marker}"),
                     source.clone(),
                 )
                 .produced(produced.clone()),

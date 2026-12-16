@@ -1,6 +1,6 @@
 //! Cross-gameplay conversions through real format adapters.
 
-use urg_converter::{ChangeKind, ConversionError, Strategy, Target, convert};
+use urg_converter::{ChangeKind, ConversionError, LANE_SPACING, Strategy, Target, convert};
 use urg_core::{Location, TextPosition};
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
@@ -36,8 +36,9 @@ fn simai_to_rpe_locates_the_slide_in_the_source() {
             position: TextPosition { line: 3, column: 1 }
         })
     );
-    // A head tap plus four drags per beat of movement.
-    assert_eq!(slide.produced.len(), 1 + 4);
+    // A head tap, then thirteen drags through A3, B3, C, B7 and A7: at least one every eighth of a beat and every
+    // three quarters of a lane.
+    assert_eq!(slide.produced.len(), 1 + 13);
     assert!(
         report
             .entries
@@ -149,7 +150,7 @@ fn a_very_long_slide_gets_a_bounded_number_of_drags() {
     let (converted, _) = convert(&imported.document, Target::Lines, Strategy::BestEffort).unwrap();
     let lines = converted.charts[0].lines.as_ref().unwrap();
     let notes = lines.lines[0].notes.len();
-    assert!(notes <= 66, "one tap and at most 65 drags, got {notes}");
+    assert!(notes <= 1 + 256, "one tap and at most 256 drags, got {notes}");
 }
 
 #[test]
@@ -179,4 +180,37 @@ fn conversion_keeps_the_source_animation_in_urc() {
     let rpe = Rpe.export(&converted, &ExportOptions::default()).unwrap();
     let back = Rpe.import(&rpe.bytes).unwrap().document;
     assert_eq!(back.charts[0].lines.as_ref().unwrap().lines.len(), 1);
+}
+
+#[test]
+fn ring_notes_are_laid_out_like_the_tested_falling_mode() {
+    let imported = Simai.import(SIMAI.as_bytes()).unwrap();
+    let (converted, _) = convert(&imported.document, Target::Lines, Strategy::BestEffort).unwrap();
+    let notes = &converted.charts[0].lines.as_ref().unwrap().lines[0].notes;
+
+    // Notes are narrower than their lanes, so neighbours never overlap.
+    let tap = &notes[0];
+    assert!((tap.position_x + 3.5 * LANE_SPACING).abs() < 1e-9);
+    assert!(tap.size < 1.0);
+
+    // The B2 touch floats above lane 2, higher than an A touch would and lower than C.
+    let touch = notes.iter().find(|note| note.y_offset > 100.0).unwrap();
+    assert!((touch.position_x + 2.5 * LANE_SPACING).abs() < 1e-9);
+    assert!(!touch.is_fake);
+
+    // The break keeps a real tap and gains a fake marker that cannot change combo or score.
+    let marker = notes.iter().find(|note| note.is_fake).unwrap();
+    assert!(
+        notes
+            .iter()
+            .any(|note| !note.is_fake && note.beat == marker.beat && note.position_x == marker.position_x)
+    );
+
+    // Slide drags reach wider than taps, so following the path is forgiving.
+    let drag_reach = notes
+        .iter()
+        .filter(|note| !note.is_fake)
+        .map(|note| note.judge_area)
+        .fold(0.0, f64::max);
+    assert!(drag_reach > tap.judge_area * 2.0);
 }
