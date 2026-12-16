@@ -24,10 +24,18 @@ fn gcd(mut a: i128, mut b: i128) -> i128 {
     a
 }
 
+/// The largest number MajSimai 3.0 reads in `{division}` and `[division:count]`. A larger one makes it skip the note
+/// without a word, so the writer rounds instead.
+const MAX_NUMBER: i128 = i32::MAX as i128;
+/// The grid, in steps per beat, that times and lengths are rounded to when their numbers would be too large: one
+/// 1536th note.
+const ROUNDING_STEPS: i128 = 384;
+
 struct Writer<'a> {
     tempo: &'a TempoMap,
     chart: &'a str,
     diagnostics: Vec<Diagnostic>,
+    rounded: usize,
 }
 
 impl Writer<'_> {
@@ -53,12 +61,23 @@ impl Writer<'_> {
             .unwrap_or_else(|| self.inexact(what, value, object))
     }
 
-    /// Writes beats as `division:count`.
-    fn ratio(beats: Rational) -> String {
-        let (p, q) = (beats.numer(), beats.denom());
-        let division = 4 * q;
-        let g = gcd(division, p).max(1);
-        format!("{}:{}", division / g, p / g)
+    /// Writes beats as `division:count`, rounding to the nearest 1/[`ROUNDING_STEPS`] beat when a number would be too
+    /// large for MajSimai.
+    fn ratio(&mut self, beats: Rational) -> String {
+        let parts = |beats: Rational| {
+            let (p, q) = (beats.numer(), beats.denom());
+            let division = 4 * q;
+            let g = gcd(division, p).max(1);
+            (division / g, p / g)
+        };
+        let (mut division, mut count) = parts(beats);
+        if division > MAX_NUMBER || count > MAX_NUMBER {
+            let step = Rational::new(1, ROUNDING_STEPS).unwrap_or(Rational::ONE);
+            let rounded = beats.round_to(ROUNDING_STEPS).unwrap_or(beats).max(step);
+            (division, count) = parts(rounded);
+            self.rounded += 1;
+        }
+        format!("{division}:{count}")
     }
 
     /// Turns a length that follows the tempo map into one Simai can write.
@@ -89,9 +108,9 @@ impl Writer<'_> {
         }
         let here = self.tempo.bpm_at(beat);
         match self.normalize(span, beat) {
-            Span::FixedTempo { beats, bpm } if bpm == here => format!("[{}]", Self::ratio(beats)),
+            Span::FixedTempo { beats, bpm } if bpm == here => format!("[{}]", self.ratio(beats)),
             Span::FixedTempo { beats, bpm } => {
-                format!("[{}#{}]", self.decimal("BPM", bpm, Some(object)), Self::ratio(beats))
+                format!("[{}#{}]", self.decimal("BPM", bpm, Some(object)), self.ratio(beats))
             }
             Span::Seconds(seconds) | Span::Beats(seconds) => {
                 format!("[#{}]", self.decimal("length", seconds, Some(object)))
@@ -102,9 +121,9 @@ impl Writer<'_> {
     /// Writes a movement time for a bracket whose wait is given separately or ignored.
     fn duration_part(&mut self, span: Span, here: Rational, object: u64) -> String {
         match span {
-            Span::FixedTempo { beats, bpm } if bpm == here => Self::ratio(beats),
+            Span::FixedTempo { beats, bpm } if bpm == here => self.ratio(beats),
             Span::FixedTempo { beats, bpm } => {
-                format!("{}#{}", self.decimal("BPM", bpm, Some(object)), Self::ratio(beats))
+                format!("{}#{}", self.decimal("BPM", bpm, Some(object)), self.ratio(beats))
             }
             Span::Seconds(seconds) | Span::Beats(seconds) => self.decimal("length", seconds, Some(object)),
         }
@@ -124,9 +143,9 @@ impl Writer<'_> {
                 },
             ) if beats == Rational::ONE && bpm == same => {
                 if bpm == here {
-                    format!("[{}]", Self::ratio(length))
+                    format!("[{}]", self.ratio(length))
                 } else {
-                    format!("[{}#{}]", self.decimal("BPM", bpm, Some(object)), Self::ratio(length))
+                    format!("[{}#{}]", self.decimal("BPM", bpm, Some(object)), self.ratio(length))
                 }
             }
             (Span::FixedTempo { beats, bpm }, Span::Seconds(seconds)) if beats == Rational::ONE => {
@@ -208,9 +227,9 @@ impl Writer<'_> {
                         let here = self.tempo.bpm_at(beat);
                         let span = self.normalize(span, beat);
                         let bracket = match span {
-                            Span::FixedTempo { beats, bpm } if bpm == here => Self::ratio(beats),
+                            Span::FixedTempo { beats, bpm } if bpm == here => self.ratio(beats),
                             Span::FixedTempo { beats, bpm } => {
-                                format!("{}#{}", self.decimal("BPM", bpm, Some(object)), Self::ratio(beats))
+                                format!("{}#{}", self.decimal("BPM", bpm, Some(object)), self.ratio(beats))
                             }
                             Span::Seconds(seconds) | Span::Beats(seconds) => {
                                 format!(
@@ -334,6 +353,7 @@ pub fn write_chart(
         tempo,
         chart: chart_id,
         diagnostics: Vec::new(),
+        rounded: 0,
     };
     let step = Rational::new(1, 32).unwrap_or(Rational::ZERO);
 
@@ -398,6 +418,8 @@ pub fn write_chart(
     let mut text = String::new();
     let mut division: i128 = 0;
     let mut cursor = Rational::ZERO;
+    // Where the text has actually reached. It differs from the timing point only after a rounded gap.
+    let mut written = Rational::ZERO;
     let mut total: i128 = 0;
     let measure = Rational::from_integer(4);
     for (index, &position) in positions.iter().enumerate() {
@@ -407,17 +429,27 @@ pub fn write_chart(
         }
         let next = positions.get(index + 1).copied();
         let gap = match next {
-            Some(next) => next.checked_sub(position).unwrap_or(Rational::ONE),
+            Some(next) => next.checked_sub(written).unwrap_or(Rational::ONE),
             None if end_beat == Some(position) => Rational::ZERO,
             None => Rational::from_integer(4)
                 .checked_div(Rational::from_integer(division.max(4) as i64))
                 .unwrap_or(Rational::ONE),
         };
-        let (new_division, count) = if gap.is_zero() {
+        let (mut new_division, mut count) = if !gap.is_positive() {
             (division.max(4), 0)
         } else {
             division_for(gap, division.max(1))
         };
+        let mut gap = gap;
+        // A rounded gap can overshoot the next timing point by a fraction of a step; the next gap then starts there.
+        let overshot = next.is_some_and(|next| next > position) && !gap.is_positive();
+        if new_division > MAX_NUMBER || overshot {
+            let step = Rational::new(1, ROUNDING_STEPS).unwrap_or(Rational::ONE);
+            gap = gap.round_to(ROUNDING_STEPS).unwrap_or(gap).max(step);
+            (new_division, count) = division_for(gap, division.max(1));
+            writer.rounded += 1;
+        }
+        written = written.checked_add(gap).unwrap_or(written);
         if new_division != division {
             let _ = write!(text, "{{{new_division}}}");
             division = new_division;
@@ -454,6 +486,16 @@ pub fn write_chart(
     }
     if !text.ends_with('\n') {
         text.push('\n');
+    }
+    if writer.rounded > 0 {
+        writer.diagnostics.push(Diagnostic::warning(
+            "simai.export.rounded",
+            format!(
+                "{} time(s) or length(s) needed numbers above 2147483647, which MajSimai skips, and were rounded to \
+                 the nearest 1/{ROUNDING_STEPS} beat",
+                writer.rounded
+            ),
+        ));
     }
     (text, writer.diagnostics)
 }

@@ -474,4 +474,43 @@ mod tests {
             Err(FormatError::Overflow(_))
         ));
     }
+
+    #[test]
+    fn numbers_beyond_majsimai_are_rounded() {
+        let text = "&inote_1=(120){4}1,2h[4:1],3,E\n";
+        let mut document = Simai.import(text.as_bytes()).unwrap().document;
+        let ring = document.charts[0].ring.as_mut().unwrap();
+        // 3000000019 is prime and above i32::MAX, so no division MajSimai can read lands on these.
+        let odd = Rational::new(1, 3_000_000_019).unwrap();
+        ring.notes[1].beat = ring.notes[1].beat.checked_add(odd).unwrap();
+        if let urg_urc::ring::RingNoteKind::Hold { duration, .. } = &mut ring.notes[1].kind {
+            *duration = urg_core::Span::Beats(Rational::ONE.checked_add(odd).unwrap());
+        }
+        let exported = Simai.export(&document, &ExportOptions::default()).unwrap();
+        let written = String::from_utf8(exported.bytes).unwrap();
+        assert!(
+            exported.diagnostics.iter().any(|d| d.code == "simai.export.rounded"),
+            "{:?}",
+            exported.diagnostics
+        );
+        let numbers_fit = written
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|digits| !digits.is_empty())
+            .all(|digits| digits.parse::<i64>().is_ok_and(|n| n <= i64::from(i32::MAX)));
+        assert!(numbers_fit, "{written}");
+        let back = Simai.import(written.as_bytes()).unwrap().document;
+        let beats: Vec<Rational> = back.charts[0]
+            .ring
+            .as_ref()
+            .unwrap()
+            .notes
+            .iter()
+            .map(|n| n.beat)
+            .collect();
+        assert_eq!(
+            beats,
+            [Rational::ZERO, Rational::ONE, Rational::from_integer(2)],
+            "{written}"
+        );
+    }
 }

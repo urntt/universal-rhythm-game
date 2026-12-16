@@ -62,6 +62,9 @@ pub fn beat_from_triple(value: &Value) -> Result<Rational, String> {
 }
 
 /// Converts beats to an RPE time triple.
+///
+/// Phira reads a triple as an `i32` whole part and `u32` numerator and denominator. Use [`fit_beat`] first when the
+/// value may not fit.
 pub fn beat_to_triple(beat: Rational) -> Value {
     let whole = beat.floor();
     let fraction = beat.fract();
@@ -71,6 +74,48 @@ pub fn beat_to_triple(beat: Rational) -> Value {
         to_value(fraction.numer()),
         to_value(fraction.denom()),
     ])
+}
+
+/// The grid that beats are rounded to when they do not fit an RPE triple: 1/1920 of a beat, under 0.3 ms at 60 BPM.
+pub const ROUNDING_STEPS: i128 = 1920;
+
+/// Returns the beat as Phira can read it, and whether it had to be rounded.
+///
+/// A beat whose fraction needs a numerator or denominator above `u32::MAX` is rounded to the nearest
+/// 1/[`ROUNDING_STEPS`] beat. Returns `None` when the whole part does not fit an `i32`.
+pub fn fit_beat(beat: Rational) -> Option<(Rational, bool)> {
+    let fits = |value: Rational| {
+        i32::try_from(value.floor()).is_ok()
+            && u32::try_from(value.fract().numer()).is_ok()
+            && u32::try_from(value.fract().denom()).is_ok()
+    };
+    if fits(beat) {
+        return Some((beat, false));
+    }
+    let rounded = beat.round_to(ROUNDING_STEPS).ok()?;
+    fits(rounded).then_some((rounded, true))
+}
+
+/// Writes beats as triples and counts the ones that had to be rounded.
+#[derive(Default)]
+struct Triples {
+    rounded: usize,
+    too_large: Option<Rational>,
+}
+
+impl Triples {
+    fn write(&mut self, beat: Rational) -> Value {
+        match fit_beat(beat) {
+            Some((fitted, rounded)) => {
+                self.rounded += usize::from(rounded);
+                beat_to_triple(fitted)
+            }
+            None => {
+                self.too_large.get_or_insert(beat);
+                beat_to_triple(beat)
+            }
+        }
+    }
 }
 
 fn f64_value(value: f64) -> Value {
@@ -625,6 +670,7 @@ impl ChartFormat for Rpe {
             .cloned()
             .unwrap_or_default();
 
+        let mut triples = Triples::default();
         let bpm_list: Vec<Value> = chart
             .timing
             .tempo
@@ -633,7 +679,7 @@ impl ChartFormat for Rpe {
             .map(|change| {
                 let mut entry = Map::new();
                 entry.insert("bpm".into(), f64_value(change.bpm.to_f64()));
-                entry.insert("startTime".into(), beat_to_triple(change.beat));
+                entry.insert("startTime".into(), triples.write(change.beat));
                 Value::Object(entry)
             })
             .collect();
@@ -692,7 +738,10 @@ impl ChartFormat for Rpe {
                             .iter()
                             .zip([&layer.move_x, &layer.move_y, &layer.rotate, &layer.alpha, &layer.speed])
                     {
-                        object.insert((*key).into(), Value::Array(events.iter().map(event_json).collect()));
+                        object.insert(
+                            (*key).into(),
+                            Value::Array(events.iter().map(|event| event_json(event, &mut triples)).collect()),
+                        );
                     }
                     Value::Object(object)
                 })
@@ -711,7 +760,10 @@ impl ChartFormat for Rpe {
                 ("inclineEvents", &line.extended.incline),
             ] {
                 if !events.is_empty() {
-                    extended.insert(key.into(), Value::Array(events.iter().map(event_json).collect()));
+                    extended.insert(
+                        key.into(),
+                        Value::Array(events.iter().map(|event| event_json(event, &mut triples)).collect()),
+                    );
                 }
             }
             if !extended.is_empty() {
@@ -723,7 +775,10 @@ impl ChartFormat for Rpe {
                 .map_or(-1, |index| i64::try_from(index).unwrap_or(-1));
             map.insert("father".into(), Value::from(father));
             map.insert("isCover".into(), Value::from(i64::from(line.is_cover)));
-            map.insert("notes".into(), Value::Array(line.notes.iter().map(note_json).collect()));
+            map.insert(
+                "notes".into(),
+                Value::Array(line.notes.iter().map(|note| note_json(note, &mut triples)).collect()),
+            );
             map.insert(
                 "numOfNotes".into(),
                 Value::from(line.notes.iter().filter(|note| !note.is_fake).count()),
@@ -735,6 +790,21 @@ impl ChartFormat for Rpe {
             lines.push(Value::Object(map));
         }
         root.insert("judgeLineList".into(), Value::Array(lines));
+        if let Some(beat) = triples.too_large {
+            return Err(FormatError::Overflow(format!(
+                "beat {beat} is beyond what an RPE chart can hold"
+            )));
+        }
+        if triples.rounded > 0 {
+            diagnostics.push(Diagnostic::warning(
+                "rpe.export.beat_rounded",
+                format!(
+                    "{} time(s) needed fractions larger than Phira reads (32 bits) and were rounded to the nearest \
+                     1/{ROUNDING_STEPS} beat",
+                    triples.rounded
+                ),
+            ));
+        }
 
         let mut bytes = serde_json::to_vec(&Value::Object(root))
             .map_err(|error| FormatError::Overflow(format!("cannot serialize the chart: {error}")))?;
@@ -768,7 +838,7 @@ fn value_json(value: &EventValue) -> Value {
     }
 }
 
-fn event_json(event: &Event) -> Value {
+fn event_json(event: &Event, triples: &mut Triples) -> Value {
     let mut map = preserved(&event.extensions);
     let bezier = event.easing.bezier;
     map.insert("bezier".into(), Value::from(i64::from(bezier.is_some())));
@@ -782,21 +852,21 @@ fn event_json(event: &Event) -> Value {
     map.entry("easingType")
         .or_insert_with(|| Value::from(curve_to_id(event.easing.curve)));
     map.insert("end".into(), value_json(&event.to));
-    map.insert("endTime".into(), beat_to_triple(event.end));
+    map.insert("endTime".into(), triples.write(event.end));
     map.entry("linkgroup").or_insert_with(|| Value::from(0));
     map.insert("start".into(), value_json(&event.from));
-    map.insert("startTime".into(), beat_to_triple(event.start));
+    map.insert("startTime".into(), triples.write(event.start));
     Value::Object(map)
 }
 
-fn note_json(note: &LineNote) -> Value {
+fn note_json(note: &LineNote, triples: &mut Triples) -> Value {
     let mut map = preserved(&note.extensions);
     map.insert(
         "above".into(),
         Value::from(if note.side == LineSide::Above { 1 } else { 2 }),
     );
     map.insert("alpha".into(), f64_value(note.alpha));
-    map.insert("endTime".into(), beat_to_triple(note.end_beat));
+    map.insert("endTime".into(), triples.write(note.end_beat));
     if let Some(hitsound) = &note.hitsound {
         map.insert("hitsound".into(), Value::String(hitsound.clone()));
     }
@@ -804,7 +874,7 @@ fn note_json(note: &LineNote) -> Value {
     map.insert("positionX".into(), f64_value(note.position_x));
     map.insert("size".into(), f64_value(note.size));
     map.insert("speed".into(), f64_value(note.speed));
-    map.insert("startTime".into(), beat_to_triple(note.beat));
+    map.insert("startTime".into(), triples.write(note.beat));
     let type_id = match note.kind {
         LineNoteKind::Tap => 1,
         LineNoteKind::Hold => 2,
@@ -935,5 +1005,32 @@ mod tests {
             beat_from_triple(&serde_json::json!([3, 1, 0])).unwrap(),
             Rational::from_integer(3)
         );
+    }
+
+    #[test]
+    fn beats_beyond_phira_are_rounded_on_export() {
+        let mut document = Rpe.import(SAMPLE.as_bytes()).unwrap().document;
+        let ugly = Rational::new(144_592_839_599, 4_294_967_311).unwrap();
+        let lines = document.charts[0].lines.as_mut().unwrap();
+        lines.lines[0].notes[0].beat = ugly;
+        lines.lines[0].notes[0].end_beat = ugly;
+        let exported = Rpe.export(&document, &ExportOptions::default()).unwrap();
+        assert!(
+            exported
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "rpe.export.beat_rounded"),
+            "{:?}",
+            exported.diagnostics
+        );
+        let back = Rpe.import(&exported.bytes).unwrap().document;
+        let expected = ugly.round_to(ROUNDING_STEPS).unwrap();
+        let notes = &back.charts[0].lines.as_ref().unwrap().lines[0].notes;
+        assert!(notes.iter().any(|note| note.beat == expected), "{notes:?}");
+        assert_eq!(
+            fit_beat(Rational::new(7, 2).unwrap()),
+            Some((Rational::new(7, 2).unwrap(), false))
+        );
+        assert_eq!(fit_beat(Rational::from_integer(i64::from(i32::MAX) + 1)), None);
     }
 }

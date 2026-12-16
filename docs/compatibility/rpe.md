@@ -24,8 +24,20 @@ Re:PhiEdit 导出的 JSON 谱面。
 ## 写出
 
 - 输出 RPE JSON，`RPEVersion` 默认 150，源文件的版本号会保留。
-- 拍位写回三元组，选择最简分母。
+- 拍位写回三元组，选择最简分母。Phira 按 `[i32, u32, u32]` 读取三元组，分子或分母超过 4294967295 时整张谱无法导入（`invalid value: integer …, expected u32`，旧项目 [universal-rhythm-chart](https://github.com/urntt/universal-rhythm-chart) 实测遇到过）。这类拍位取到最近的 1/1920 拍并报告 `rpe.export.beat_rounded`，误差不超过 1/3840 拍；整数部分超出 `i32` 时拒绝导出。按秒写时长、BPM 带小数的 Simai 谱转过来时容易出现这种拍位。
 - 画布不是 1350×900 时报告 `rpe.export.canvas_size`。
+
+## 与 Phira 行为的对照
+
+以下几点按 Phira（prpr）源码核对过行为，2026-12-16 查看 `TeamFlos/phira` 主分支。Phira 采用 GPL-3.0，这里只记录行为，不使用其代码。
+
+| 方面 | Phira 的行为 | URG 的处理 |
+| --- | --- | --- |
+| `META.offset` | 谱面时间 = 音乐时间 − `offset / 1000` | 与 URC 的 `timing.offset`（第 0 拍对应的音频时间）同号，直接换算 |
+| 旋转 | 读入时取反，即 RPE 中顺时针为正 | URC 沿用 RPE 的方向（顺时针为正） |
+| 父线 | 子线位置 = 父线位置 + 按父线角度旋转后的子线坐标；子线角度只在 `rotateWithFather` 为真时加上父线角度 | 判定线式转圆环式求屏幕位置时按此计算 |
+| `bpmfactor` | 不处理（源码中为 TODO） | 读写时保留，计算位置时同样忽略 |
+| 判定宽度 | 按触点到音符沿判定线方向的距离判定，阈值约为 159.5 × `judgeArea` 个 RPE 单位，与音符大小 `size` 无关 | 见[跨玩法转换](conversion.md#圆环式--判定线式) |
 
 ## 未知字段
 
@@ -45,5 +57,7 @@ Re:PhiEdit 导出的 JSON 谱面。
 | `rpe.invalid_bpm` / `rpe.invalid_time` / `rpe.invalid_event` / `rpe.invalid_event_value` | 警告 | 数值无法读取，跳过该项 |
 | `rpe.invalid_line` / `rpe.invalid_note` / `rpe.invalid_father` | 警告 | 判定线、音符或父线引用无效 |
 | `rpe.unknown_easing` / `rpe.unknown_note_type` | 警告 | 未知的缓动或音符类型 |
+| `rpe.export.canvas_size` | 警告 | 画布不是 1350×900，坐标未缩放 |
+| `rpe.export.beat_rounded` | 警告 | 有拍位超出 Phira 能读的 32 位分数，已取整 |
 
 诊断中的位置写成 JSON 路径，例如 `judgeLineList[0].notes[3]`。

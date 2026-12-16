@@ -163,6 +163,20 @@ impl Rational {
         }
     }
 
+    /// Rounds to the nearest multiple of `1 / steps`. A value halfway between two multiples rounds up.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `steps` is not positive or the result overflows.
+    pub fn round_to(self, steps: i128) -> Result<Self, RationalError> {
+        if steps <= 0 {
+            return Err(RationalError::ZeroDenominator);
+        }
+        let scaled = self.checked_mul(Self::new(steps, 1)?)?;
+        let rounded = scaled.checked_add(Self::new(1, 2)?)?.floor();
+        Self::new(rounded, steps)
+    }
+
     /// Returns `1 / self`.
     ///
     /// # Errors
@@ -569,6 +583,21 @@ impl schemars::JsonSchema for Rational {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn round_to_picks_the_nearest_step() {
+        let value = Rational::new(1, 3).unwrap();
+        assert_eq!(value.round_to(8).unwrap(), Rational::new(3, 8).unwrap());
+        assert_eq!(
+            Rational::new(-1, 3).unwrap().round_to(8).unwrap(),
+            Rational::new(-3, 8).unwrap()
+        );
+        assert_eq!(
+            Rational::new(1, 16).unwrap().round_to(8).unwrap(),
+            Rational::new(1, 8).unwrap()
+        );
+        assert!(value.round_to(0).is_err());
+    }
+
     use super::*;
     use proptest::prelude::*;
 
