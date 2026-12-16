@@ -1321,3 +1321,29 @@ fn official_phigros_charts_read_and_convert() {
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("not supported yet"));
 }
+
+#[test]
+fn diff_finds_nothing_after_a_round_trip_and_lists_a_moved_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = samples().join("simai/features");
+    let urc = dir.path().join("chart.urc");
+    assert!(urg(&["import", path(&source), "-o", path(&urc)]).status.success());
+    let same = urg(&["diff", path(&source), path(&urc)]);
+    assert!(same.status.success(), "{}", String::from_utf8_lossy(&same.stdout));
+    assert_eq!(String::from_utf8_lossy(&same.stdout).trim(), "No differences.");
+
+    let text = fs::read_to_string(source.join("maidata.txt")).unwrap();
+    let edited = dir.path().join("edited");
+    fs::create_dir(&edited).unwrap();
+    let moved = text.replacen("1,", "8,", 1);
+    assert_ne!(moved, text, "the sample starts with a tap on key 1");
+    fs::write(edited.join("maidata.txt"), moved).unwrap();
+    let output = urg(&["--json", "diff", path(&source.join("maidata.txt")), path(&edited)]);
+    assert_eq!(output.status.code(), Some(1));
+    let value = json(&output);
+    assert_eq!(value["summary"]["changed"], 1);
+    assert_eq!(value["entries"][0]["change"], "changed");
+
+    let both = urg(&["diff", "-", "-"]);
+    assert_eq!(both.status.code(), Some(1));
+}

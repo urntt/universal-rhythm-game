@@ -87,6 +87,7 @@ cargo +nightly fuzz run simai -- -max_total_time=60
 ```bash
 urg info <输入>                       # 谱面概要
 urg validate <输入>                   # 列出全部问题，有错误时退出码为 1
+urg diff <输入A> <输入B>              # 列出两张谱面的差异，有差异时退出码为 1
 urg import <输入> -o song.urc         # 任意格式转为 URC
 urg export song.urc --to simai -o out/  # URC 按原玩法导出
 urg convert <输入> --to rpe -o out/ --report report.json  # 跨格式、跨玩法转换

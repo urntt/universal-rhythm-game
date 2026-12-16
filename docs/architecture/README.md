@@ -60,7 +60,7 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、Simai、MA2、RPE、PEC�
 
 ### urg-converter
 
-`convert(document, target, strategy)` 把每张谱面转换到目标玩法，返回新文档和报告。报告项记录变化类别（近似、丢失、外观）、诊断和生成的对象 ID；调用方用导入时的 `SourceMap` 把报告定位到原文件。`html::render` 把报告写成一个独立的网页，CLI 和 `urg-wasm` 都用它。规则见[跨玩法转换](../compatibility/conversion.md)。
+`convert(document, target, strategy)` 把每张谱面转换到目标玩法，返回新文档和报告。报告项记录变化类别（近似、丢失、外观）、诊断和生成的对象 ID；调用方用导入时的 `SourceMap` 把报告定位到原文件。`html::render` 把报告写成一个独立的网页，CLI 和 `urg-wasm` 都用它。`diff::diff` 忽略对象 ID 比较两份文档，列出新增、删除和改变的条目，供 `urg diff` 使用。规则见[跨玩法转换](../compatibility/conversion.md)。
 
 ### urg-editor
 

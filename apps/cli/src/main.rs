@@ -209,6 +209,16 @@ enum Command {
         #[arg(long)]
         format: Option<Format>,
     },
+    /// List what differs between two charts, ignoring object IDs. Exits with status 1 when they differ.
+    Diff {
+        /// The first chart file or folder, or `-` for standard input.
+        before: PathBuf,
+        /// The second chart file or folder, or `-` for standard input.
+        after: PathBuf,
+        /// The format of both inputs, when it cannot be detected.
+        #[arg(long)]
+        format: Option<Format>,
+    },
     /// Read a chart in any format and save it as URC.
     Import {
         /// A chart file or folder, or `-` for standard input.
@@ -527,6 +537,26 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 eprintln!("No problems found.");
             }
             finish(cli, &diagnostics, None, None)
+        }
+        Command::Diff { before, after, format } => {
+            if is_stdio(before) && is_stdio(after) {
+                bail!("only one of the two charts can come from standard input");
+            }
+            let loaded_before = load(before, *format)?;
+            let loaded_after = load(after, *format)?;
+            let differences = urg_converter::diff::diff(&loaded_before.document, &loaded_after.document);
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&differences)?);
+            } else {
+                print_diagnostics(&loaded_before.diagnostics);
+                print_diagnostics(&loaded_after.diagnostics);
+                println!("{differences}");
+            }
+            Ok(if differences.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
         }
         Command::Import { input, output, format } => {
             check_output(cli, output)?;
