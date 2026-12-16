@@ -395,3 +395,45 @@ fn each_report_entry_lists_a_produced_note_once() {
     }
     assert!(!looks.produced.is_empty());
 }
+
+#[test]
+fn fans_spread_their_drags_and_touch_holds_float() {
+    let text = "&inote_1=(120){4}1w5[4:1],Ch[4:1],E2h[2:1],E\n";
+    let imported = Simai.import(text.as_bytes()).unwrap();
+    let (converted, report) = convert(&imported.document, Target::Lines, Strategy::BestEffort).unwrap();
+    let notes = &converted.charts[0].lines.as_ref().unwrap().lines[0].notes;
+
+    // A fan ends on keys 4, 5 and 6, so its last drags cover three lanes around key 5.
+    let fan = report
+        .entries
+        .iter()
+        .find(|entry| entry.diagnostic.code == "convert.slide_to_drags")
+        .expect("the fan is reported");
+    let drags: Vec<_> = fan
+        .produced
+        .iter()
+        .filter_map(|id| notes.iter().find(|note| note.id == *id))
+        .collect();
+    let last = drags.iter().map(|note| note.beat).max().expect("drags");
+    let mut ends: Vec<f64> = drags
+        .iter()
+        .filter(|note| note.beat == last)
+        .map(|note| note.position_x)
+        .collect();
+    ends.sort_by(f64::total_cmp);
+    ends.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    assert_eq!(ends.len(), 3, "{drags:?}");
+
+    // Touch holds become holds above the line; the C touch hold reaches wider than the E one.
+    let holds: Vec<_> = notes
+        .iter()
+        .filter(|note| note.kind == urg_urc::line::LineNoteKind::Hold)
+        .collect();
+    assert_eq!(holds.len(), 2, "{notes:?}");
+    assert!(
+        holds
+            .iter()
+            .all(|note| note.y_offset > 0.0 && note.end_beat > note.beat)
+    );
+    assert!(holds[0].judge_area > holds[1].judge_area);
+}

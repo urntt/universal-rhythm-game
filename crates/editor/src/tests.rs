@@ -551,3 +551,84 @@ fn edits_serialize_with_a_tag() {
     );
     assert_eq!(serde_json::from_value::<Edit>(json).expect("deserializes"), edit);
 }
+
+#[test]
+fn edits_on_missing_objects_report_what_is_missing() {
+    let mut project = project();
+    let missing = ObjectId(99);
+    let lines = || "lines".to_owned();
+    let not_found = |id| EditError::LineNotFound { chart: lines(), id };
+    assert_eq!(
+        project.apply(
+            "Remove",
+            [Edit::RemoveRingNote {
+                chart: "ring".into(),
+                id: missing
+            }]
+        ),
+        Err(EditError::RingNoteNotFound {
+            chart: "ring".into(),
+            id: missing
+        })
+    );
+    let mut ghost = line(None, Vec::new());
+    ghost.id = missing;
+    assert_eq!(
+        project.apply(
+            "Update",
+            [Edit::UpdateLine {
+                chart: lines(),
+                line: ghost
+            }]
+        ),
+        Err(not_found(missing))
+    );
+    assert_eq!(
+        project.apply(
+            "Remove",
+            [Edit::RemoveLine {
+                chart: lines(),
+                id: missing
+            }]
+        ),
+        Err(not_found(missing))
+    );
+    assert_eq!(
+        project.apply(
+            "Add",
+            [Edit::AddLineNote {
+                chart: lines(),
+                line: missing,
+                note: line_note(1, 0.0)
+            }]
+        ),
+        Err(not_found(missing))
+    );
+    let mut note = line_note(1, 0.0);
+    note.id = missing;
+    assert_eq!(
+        project.apply("Update", [Edit::UpdateLineNote { chart: lines(), note }]),
+        Err(EditError::LineNoteNotFound {
+            chart: lines(),
+            id: missing
+        })
+    );
+    assert_eq!(
+        project.apply(
+            "Remove",
+            [Edit::RemoveLineNote {
+                chart: lines(),
+                id: missing
+            }]
+        ),
+        Err(EditError::LineNoteNotFound {
+            chart: lines(),
+            id: missing
+        })
+    );
+    assert!(project.ring_note("ring", missing).is_none());
+    assert!(project.ring_note("lines", missing).is_none());
+    assert!(project.line("ring", missing).is_none());
+    assert!(project.line_note("missing", missing).is_none());
+    assert_eq!(project.into_document().charts.len(), 2);
+}
