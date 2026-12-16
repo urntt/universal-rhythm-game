@@ -31,7 +31,7 @@ impl Format {
         }
     }
 
-    fn adapter(self) -> Option<&'static dyn ChartFormat> {
+    pub fn adapter(self) -> Option<&'static dyn ChartFormat> {
         match self {
             Self::Urc => None,
             Self::Simai => Some(&Simai),
@@ -57,7 +57,7 @@ fn looks_like_urc(bytes: &[u8]) -> bool {
     start.trim_start().starts_with('{') && start.contains("\"format\"") && start.contains("\"urc\"")
 }
 
-fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
+pub fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
     if bytes.starts_with(b"PK\x03\x04") || path.extension().is_some_and(|ext| ext == "urc") || looks_like_urc(bytes) {
         return Some(Format::Urc);
     }

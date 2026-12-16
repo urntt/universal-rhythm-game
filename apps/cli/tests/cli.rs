@@ -384,3 +384,137 @@ fn conversion_choices_change_what_flicks_and_drags_become() {
     ]);
     assert!(!refused.status.success());
 }
+
+#[test]
+fn batch_validate_finds_every_sample() {
+    let output = urg(&["--json", "batch", "validate", path(&samples())]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let value = json(&output);
+    let inputs: Vec<&str> = value["jobs"]
+        .as_array()
+        .expect("jobs")
+        .iter()
+        .filter_map(|job| job["input"].as_str())
+        .collect();
+    assert_eq!(inputs.len(), 3, "{inputs:?}");
+    assert!(inputs.iter().any(|input| input.ends_with("chart.json")));
+    assert!(
+        inputs
+            .iter()
+            .any(|input| input.ends_with("features") && input.contains("simai"))
+    );
+    assert_eq!(value["totals"]["checked"], 3);
+}
+
+#[test]
+fn batch_convert_mirrors_folders_and_respects_existing_outputs() {
+    let temp = tempfile::tempdir().expect("a temp folder");
+    let out = temp.path().join("out");
+    let samples = samples();
+    let run = |extra: &[&str]| {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&samples),
+            "--to",
+            "simai",
+            "-o",
+            path(&out),
+        ];
+        args.extend_from_slice(extra);
+        urg(&args)
+    };
+
+    let dry = run(&["--dry-run"]);
+    assert!(dry.status.success(), "{}", String::from_utf8_lossy(&dry.stderr));
+    assert_eq!(json(&dry)["totals"]["checked"], 3);
+    assert!(!out.exists(), "a dry run writes nothing");
+
+    let first = run(&[]);
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert_eq!(json(&first)["totals"]["written"], 3);
+    assert!(out.join("rpe/features/chart/maidata.txt").is_file());
+    assert!(out.join("simai/features/maidata.txt").is_file());
+    assert!(out.join("broken/maidata.txt").is_file());
+    let rpe_job = json(&first)["jobs"]
+        .as_array()
+        .expect("jobs")
+        .iter()
+        .find(|job| job["input"].as_str().is_some_and(|input| input.ends_with("chart.json")))
+        .cloned()
+        .expect("the RPE chart");
+    assert!(
+        rpe_job["conversion"]["source_objects"]
+            .as_u64()
+            .is_some_and(|count| count > 0)
+    );
+
+    let again = run(&[]);
+    assert!(!again.status.success(), "existing outputs fail by default");
+    assert_eq!(json(&again)["totals"]["failed"], 3);
+
+    let skipped = run(&["--existing", "skip"]);
+    assert!(skipped.status.success());
+    assert_eq!(json(&skipped)["totals"]["skipped"], 3);
+
+    let overwritten = run(&["--existing", "overwrite"]);
+    assert!(overwritten.status.success());
+    assert_eq!(json(&overwritten)["totals"]["written"], 3);
+}
+
+#[test]
+fn batch_convert_writes_one_rpe_file_per_chart() {
+    let temp = tempfile::tempdir().expect("a temp folder");
+    let song = temp.path().join("songs/two");
+    fs::create_dir_all(&song).expect("folders");
+    fs::write(
+        song.join("maidata.txt"),
+        "&title=Two\n&first=0\n&inote_4=(120){4}1,2,3,4,E\n&inote_5=(120){4}5,6,7,8,E\n",
+    )
+    .expect("the chart");
+    let out = temp.path().join("out");
+    let output = urg(&[
+        "batch",
+        "convert",
+        path(&temp.path().join("songs")),
+        "--to",
+        "rpe",
+        "-o",
+        path(&out),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let mut files: Vec<String> = fs::read_dir(out.join("two"))
+        .expect("the output folder")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .collect();
+    files.sort();
+    assert_eq!(files, vec!["expert.json", "master.json"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("[1/1]") && stderr.contains("1 written."), "{stderr}");
+}
+
+#[test]
+fn batch_fail_fast_stops_at_the_first_broken_chart() {
+    let temp = tempfile::tempdir().expect("a temp folder");
+    let songs = temp.path().join("songs");
+    fs::create_dir_all(&songs).expect("folders");
+    fs::write(songs.join("a.urc"), b"not a zip").expect("a broken archive");
+    fs::copy(samples().join("rpe/features/chart.json"), songs.join("b.json")).expect("a good chart");
+
+    let keep_going = urg(&["--json", "batch", "validate", path(&songs)]);
+    assert!(!keep_going.status.success());
+    let value = json(&keep_going);
+    assert_eq!(
+        (value["totals"]["failed"].as_u64(), value["totals"]["checked"].as_u64()),
+        (Some(1), Some(1))
+    );
+    assert!(value["jobs"][0]["error"].as_str().is_some());
+
+    let fast = urg(&["--json", "batch", "validate", "--fail-fast", path(&songs)]);
+    let value = json(&fast);
+    assert_eq!(
+        (value["totals"]["failed"].as_u64(), value["totals"]["not_run"].as_u64()),
+        (Some(1), Some(1))
+    );
+}

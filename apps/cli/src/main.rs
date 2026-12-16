@@ -3,9 +3,11 @@
 //! It reads URC, Simai and RPE charts, checks them, converts between them and packs URC archives. Problems are
 //! printed to standard error; `--json` prints machine-readable results to standard output.
 
+mod batch;
 mod info;
 mod load;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -229,6 +231,53 @@ enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Validate or convert every chart found in files and folders.
+    Batch {
+        #[command(subcommand)]
+        command: BatchCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum BatchCommand {
+    /// Check every chart. Exits with status 1 when any chart has errors.
+    Validate {
+        /// Chart files, chart folders, or folders to search recursively.
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// Stop at the first chart that fails.
+        #[arg(long)]
+        fail_fast: bool,
+    },
+    /// Convert every chart into one output folder, mirroring where each chart was found.
+    Convert {
+        /// Chart files, chart folders, or folders to search recursively.
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// The format to write.
+        #[arg(long)]
+        to: Format,
+        /// The folder that receives the converted charts.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// What to do with content the target cannot hold exactly.
+        #[arg(long, value_enum, default_value = "best-effort")]
+        strategy: StrategyArg,
+        /// The gameplay style to add, for URC output.
+        #[arg(long, value_enum)]
+        playfield: Option<PlayfieldArg>,
+        #[command(flatten)]
+        mapping: MappingArgs,
+        /// What to do when an output already exists.
+        #[arg(long, value_enum, default_value = "error")]
+        existing: batch::Existing,
+        /// Read, convert and check every chart without writing anything.
+        #[arg(long)]
+        dry_run: bool,
+        /// Stop at the first chart that fails.
+        #[arg(long)]
+        fail_fast: bool,
+    },
 }
 
 #[derive(Serialize)]
@@ -398,7 +447,53 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             package::unpack(input, output, package::UnpackLimits::default())?;
             finish(cli, &[], None, Some(output.display().to_string()))
         }
+        Command::Batch { command } => run_batch(cli, command),
     }
+}
+
+fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
+    let outcome = match command {
+        BatchCommand::Validate { inputs, fail_fast } => {
+            let jobs = batch::discover(inputs, None)?;
+            batch::run_jobs(&jobs, cli.json, *fail_fast, batch::validate_job)
+        }
+        BatchCommand::Convert {
+            inputs,
+            to,
+            output,
+            strategy,
+            playfield,
+            mapping,
+            existing,
+            dry_run,
+            fail_fast,
+        } => {
+            if output.is_file() {
+                bail!("{} is a file; batch conversions write into a folder", output.display());
+            }
+            let settings = batch::ConvertSettings {
+                to: *to,
+                output: output.clone(),
+                playfield: *playfield,
+                options: mapping.options((*strategy).into()),
+                existing: *existing,
+                dry_run: *dry_run,
+            };
+            let jobs = batch::discover(inputs, Some(output))?;
+            let mut claimed = HashSet::new();
+            batch::run_jobs(&jobs, cli.json, *fail_fast, |job| {
+                batch::convert_job(job, &settings, &mut claimed)
+            })
+        }
+    };
+    if cli.json {
+        println!("{}", serde_json::to_string_pretty(&outcome)?);
+    }
+    Ok(if outcome.ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 /// Joins an error and its causes with `: `, skipping a cause whose text the message before it already ends with.
