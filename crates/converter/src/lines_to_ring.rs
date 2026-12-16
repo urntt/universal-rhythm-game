@@ -28,7 +28,9 @@ use urg_urc::ring::{
 use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
 use crate::ring_to_lines::LANE_SPACING;
-use crate::{ChangeKind, ConversionError, Report, ReportEntry, Strategy, object};
+use crate::{
+    ChangeKind, ConversionError, DragMapping, FlickMapping, LaneSource, Options, Report, ReportEntry, Strategy, object,
+};
 
 /// The farthest apart two consecutive drags of one path can be, in lanes.
 const CHAIN_STEP: f64 = 1.5;
@@ -160,7 +162,7 @@ impl Code {
         }
     }
 
-    fn message(self, count: usize, line: &str, lane_span: f64) -> (ChangeKind, String) {
+    fn message(self, count: usize, line: &str, options: &Options, lane_span: f64) -> (ChangeKind, String) {
         match self {
             Self::Fake => (
                 ChangeKind::Lost,
@@ -168,11 +170,22 @@ impl Code {
             ),
             Self::Flick => (
                 ChangeKind::Approximated,
-                format!("{count} flick(s) on line {line} became break EX taps"),
+                format!(
+                    "{count} flick(s) on line {line} became {}",
+                    match options.flicks {
+                        FlickMapping::BreakEx => "break EX taps",
+                        FlickMapping::Break => "break taps",
+                        FlickMapping::Ex => "EX taps",
+                        FlickMapping::Tap => "taps",
+                    }
+                ),
             ),
             Self::LoneDrag => (
                 ChangeKind::Approximated,
-                format!("{count} lone drag(s) on line {line} became EX taps"),
+                match options.drags {
+                    DragMapping::Slide => format!("{count} lone drag(s) on line {line} became EX taps"),
+                    DragMapping::Tap => format!("{count} drag(s) on line {line} became EX taps"),
+                },
             ),
             Self::DragsToSlide => (
                 ChangeKind::Approximated,
@@ -204,7 +217,11 @@ impl Code {
                 ChangeKind::Approximated,
                 format!(
                     "{count} note(s) on line {line} were moved to the middle of the nearest of eight lanes, which \
-                     span {lane_span:.1} canvas units on screen"
+                     span {lane_span:.1} canvas units {}",
+                    match options.lanes {
+                        LaneSource::Screen => "on screen",
+                        LaneSource::Line => "along each line",
+                    }
                 ),
             ),
             Self::Looks => (
@@ -400,7 +417,7 @@ fn slide_note(id: ObjectId, beat: Rational, from: Leg, to: Leg, head: SlideHead)
 }
 
 /// Builds the items to place from the placed notes.
-fn items_of(placed: &[Placed<'_>]) -> Vec<Item> {
+fn items_of(placed: &[Placed<'_>], options: &Options) -> Vec<Item> {
     let mut items = Vec::new();
     let mut taps = Vec::new();
     let mut drags = Vec::new();
@@ -428,8 +445,8 @@ fn items_of(placed: &[Placed<'_>]) -> Vec<Item> {
                 u: entry.u,
                 shape: Shape::Tap(TapStyle::Ring),
                 modifiers: NoteModifiers {
-                    is_break: true,
-                    is_ex: true,
+                    is_break: matches!(options.flicks, FlickMapping::BreakEx | FlickMapping::Break),
+                    is_ex: matches!(options.flicks, FlickMapping::BreakEx | FlickMapping::Ex),
                     is_mine: false,
                 },
                 soft: false,
@@ -440,7 +457,11 @@ fn items_of(placed: &[Placed<'_>]) -> Vec<Item> {
     }
     drags.sort_by_key(|&drag| placed[drag].note.beat);
     let mut taken = vec![false; placed.len()];
-    for chain in chain_drags(placed, &drags) {
+    let chains = match options.drags {
+        DragMapping::Slide => chain_drags(placed, &drags),
+        DragMapping::Tap => drags.iter().map(|&drag| vec![drag]).collect(),
+    };
+    for chain in chains {
         if chain.len() < 2 {
             let entry = &placed[chain[0]];
             items.push(Item {
@@ -589,8 +610,9 @@ fn report_line(
 pub fn lines_to_ring(
     chart: &Chart,
     lines: &LinePlayfield,
-    strategy: Strategy,
+    options: &Options,
 ) -> Result<(RingPlayfield, Report), ConversionError> {
+    let strategy = options.strategy;
     let last_source = lines
         .lines
         .iter()
@@ -619,7 +641,10 @@ pub fn lines_to_ring(
                 groups.add(index, Code::Fake, note.id, &[]);
                 continue;
             }
-            let (x, _) = poser.pose(index, note.beat).point_along(note.position_x);
+            let x = match options.lanes {
+                LaneSource::Screen => poser.pose(index, note.beat).point_along(note.position_x).0,
+                LaneSource::Line => note.position_x,
+            };
             screen.push((index, note, x));
         }
     }
@@ -633,7 +658,10 @@ pub fn lines_to_ring(
         .map(|entry| entry.2.abs())
         .fold(0.0, f64::max)
         .clamp(narrowest, widest);
-    let lane_width = 2.0 * reach / 7.0;
+    let lane_width = options
+        .lane_width
+        .filter(|width| width.is_finite() && *width > 0.0)
+        .unwrap_or(2.0 * reach / 7.0);
     let placed: Vec<Placed<'_>> = screen
         .into_iter()
         .map(|(line, note, x)| Placed {
@@ -645,7 +673,7 @@ pub fn lines_to_ring(
 
     let mut busy = Busy::default();
     let mut notes: Vec<RingNote> = Vec::new();
-    for item in items_of(&placed) {
+    for item in items_of(&placed, options) {
         let first = &placed[item.sources[0]];
         let start = item.beat;
         let end = item.end();
@@ -764,7 +792,7 @@ pub fn lines_to_ring(
     let lane_span = lane_width * 8.0;
     for ((line, code), group) in groups.groups {
         let Some(first) = group.first else { continue };
-        let (kind, message) = code.message(group.count, &names[line], lane_span);
+        let (kind, message) = code.message(group.count, &names[line], options, lane_span);
         report.push(
             ReportEntry::new(kind, code.as_str(), message, object(chart_id, first)).produced(group.produced),
             strategy,

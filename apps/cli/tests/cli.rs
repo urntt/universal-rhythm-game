@@ -335,3 +335,52 @@ fn errors_are_not_repeated() {
     let reason = line.rsplit(": ").next().expect("a reason");
     assert_eq!(line.matches(reason).count(), 1, "{line}");
 }
+
+#[test]
+fn conversion_choices_change_what_flicks_and_drags_become() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("simai");
+    let output = urg(&[
+        "convert",
+        "--json",
+        path(&samples().join("rpe/features")),
+        "--to",
+        "simai",
+        "-o",
+        path(&out),
+        "--lanes",
+        "line",
+        "--lane-width",
+        "150",
+        "--drags",
+        "tap",
+        "--flicks",
+        "tap",
+    ]);
+    assert!(output.status.success());
+    let result = json(&output);
+    let messages: Vec<String> = result["report"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["diagnostic"]["message"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.contains("flick(s)") && message.ends_with("became taps"))
+    );
+    assert!(!messages.iter().any(|message| message.contains("slides along the ring")));
+
+    let refused = urg(&[
+        "convert",
+        path(&samples().join("rpe/features")),
+        "--to",
+        "simai",
+        "-o",
+        path(&dir.path().join("other")),
+        "--lane-width",
+        "-3",
+    ]);
+    assert!(!refused.status.success());
+}

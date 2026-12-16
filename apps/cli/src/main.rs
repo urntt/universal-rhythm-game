@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
-use urg_converter::{Report, Strategy, Target};
+use urg_converter::{DragMapping, FlickMapping, LaneSource, Options, Report, Strategy, Target};
 use urg_core::{Diagnostic, Severity};
 use urg_urc::{FormatError, package};
 
@@ -62,6 +62,81 @@ impl From<PlayfieldArg> for Target {
         match value {
             PlayfieldArg::Ring => Self::Ring,
             PlayfieldArg::Lines => Self::Lines,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum LanesArg {
+    /// Where a note is on screen when it is judged.
+    Screen,
+    /// Where a note is along its own line, as if the line never moved.
+    Line,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum DragsArg {
+    /// Drags that trail one another become slides; a lone drag becomes an EX tap.
+    Slide,
+    /// Every drag becomes an EX tap.
+    Tap,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum FlicksArg {
+    /// Break EX taps.
+    BreakEx,
+    /// Break taps.
+    Break,
+    /// EX taps.
+    Ex,
+    /// Plain taps.
+    Tap,
+}
+
+/// Choices for converting judgment lines to the ring.
+#[derive(Debug, Clone, Copy, clap::Args)]
+struct MappingArgs {
+    /// Lines to ring: which position of a note decides its key.
+    #[arg(long, value_enum, default_value = "screen")]
+    lanes: LanesArg,
+    /// Lines to ring: the width of one lane in canvas units, instead of fitting the lanes to the chart.
+    #[arg(long, value_parser = parse_lane_width)]
+    lane_width: Option<f64>,
+    /// Lines to ring: what drags become.
+    #[arg(long, value_enum, default_value = "slide")]
+    drags: DragsArg,
+    /// Lines to ring: what flicks become.
+    #[arg(long, value_enum, default_value = "break-ex")]
+    flicks: FlicksArg,
+}
+
+fn parse_lane_width(text: &str) -> Result<f64, String> {
+    match text.parse::<f64>() {
+        Ok(width) if width.is_finite() && width > 0.0 => Ok(width),
+        _ => Err(format!("`{text}` is not a positive number")),
+    }
+}
+
+impl MappingArgs {
+    fn options(self, strategy: Strategy) -> Options {
+        Options {
+            strategy,
+            lanes: match self.lanes {
+                LanesArg::Screen => LaneSource::Screen,
+                LanesArg::Line => LaneSource::Line,
+            },
+            lane_width: self.lane_width,
+            drags: match self.drags {
+                DragsArg::Slide => DragMapping::Slide,
+                DragsArg::Tap => DragMapping::Tap,
+            },
+            flicks: match self.flicks {
+                FlicksArg::BreakEx => FlickMapping::BreakEx,
+                FlicksArg::Break => FlickMapping::Break,
+                FlicksArg::Ex => FlickMapping::Ex,
+                FlicksArg::Tap => FlickMapping::Tap,
+            },
         }
     }
 }
@@ -135,6 +210,8 @@ enum Command {
         /// playfield is stored next to the original one.
         #[arg(long, value_enum)]
         playfield: Option<PlayfieldArg>,
+        #[command(flatten)]
+        mapping: MappingArgs,
     },
     /// Pack a URC folder into a `.urc` archive.
     Pack {
@@ -221,7 +298,7 @@ fn adapt(
     loaded: &Loaded,
     to: Format,
     playfield: Option<PlayfieldArg>,
-    strategy: Strategy,
+    options: &Options,
 ) -> Result<(urg_urc::Document, Option<Report>)> {
     let target = match (to, playfield) {
         (Format::Simai, None | Some(PlayfieldArg::Ring)) => Target::Ring,
@@ -230,7 +307,7 @@ fn adapt(
         (Format::Urc, None) => return Ok((loaded.document.clone(), None)),
         (_, Some(playfield)) => bail!("{} charts cannot hold the {playfield:?} playfield", to.name()),
     };
-    let (document, mut report) = urg_converter::convert(&loaded.document, target, strategy).map_err(|error| {
+    let (document, mut report) = urg_converter::convert_with(&loaded.document, target, options).map_err(|error| {
         let mut error_report = Report::default();
         if let urg_converter::ConversionError::NotExact(entry) = &error {
             error_report.entries.push((**entry).clone());
@@ -296,9 +373,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             chart,
             report: report_path,
             playfield,
+            mapping,
         } => {
             let loaded = load(input, *format)?;
-            let (document, report) = adapt(&loaded, *to, *playfield, (*strategy).into())?;
+            let options = mapping.options((*strategy).into());
+            let (document, report) = adapt(&loaded, *to, *playfield, &options)?;
             let mut diagnostics = loaded.diagnostics.clone();
             diagnostics.extend(save(&loaded, &document, *to, output, chart.clone())?);
             if let (Some(path), Some(report)) = (report_path, &report) {

@@ -15,7 +15,7 @@ cargo install --path apps/cli
 ```
 
 1. **查看与校验。** `urg info <谱面>` 显示曲目信息、BPM 和各类音符数量。`urg validate <谱面>` 列出全部问题和位置，有错误时退出码为 1。
-2. **转换。** `urg convert <谱面> --to rpe -o out/ --report report.json` 把 Simai 转为 RPE，反方向用 `--to simai`。默认尽可能还原，并在报告里逐项列出近似处理和损失；加 `--strategy strict` 时，遇到无法准确表达的内容就停止，不写任何文件。
+2. **转换。** `urg convert <谱面> --to rpe -o out/ --report report.json` 把 Simai 转为 RPE，反方向用 `--to simai`。默认尽可能还原，并在报告里逐项列出近似处理和损失；加 `--strategy strict` 时，遇到无法准确表达的内容就停止，不写任何文件。RPE 转 Simai 时可以调整映射：`--lanes line` 按音符在判定线上的位置选键（默认 `screen`，按判定时在屏幕上的位置），`--lane-width 150` 指定每条轨道的宽度，`--drags tap` 把每个 Drag 都转为保护 Tap，`--flicks` 选择 Flick 转成什么（`break-ex`、`break`、`ex` 或 `tap`）。
 3. **保留原谱。** `urg import <谱面> -o song.urc` 存成 URC。转换成 URC（`--to urc --playfield ring` 或 `lines`）时，原玩法和转换结果都会保留。
 4. **打包与解包。** `urg import <谱面> -o <文件夹>` 先存成 URC 文件夹，`urg pack <文件夹> -o song.urc` 再把它和音乐、曲绘一起打包，`urg unpack song.urc -o <文件夹>` 解开。缺失的资源会逐项提示并跳过。
 
@@ -199,7 +199,7 @@ cargo install --path apps/cli
 ```
 
 1. **Inspect and validate.** `urg info <chart>` shows the song details, BPM and note counts. `urg validate <chart>` lists every problem with its location and exits with status 1 when there are errors.
-2. **Convert.** `urg convert <chart> --to rpe -o out/ --report report.json` turns a Simai chart into RPE; use `--to simai` for the other direction. By default it converts as much as it can and lists each approximation and loss in the report. With `--strategy strict` it stops at anything the target cannot represent exactly and writes nothing.
+2. **Convert.** `urg convert <chart> --to rpe -o out/ --report report.json` turns a Simai chart into RPE; use `--to simai` for the other direction. By default it converts as much as it can and lists each approximation and loss in the report. With `--strategy strict` it stops at anything the target cannot represent exactly and writes nothing. When converting RPE to Simai you can adjust the mapping: `--lanes line` picks keys by where notes are along their line (the default, `screen`, uses where they are on screen when judged), `--lane-width 150` sets the width of each lane, `--drags tap` turns every drag into an EX tap, and `--flicks` chooses what flicks become (`break-ex`, `break`, `ex` or `tap`).
 3. **Keep the original.** `urg import <chart> -o song.urc` saves the chart as URC. When you convert to URC (`--to urc --playfield ring` or `lines`), both the original playfield and the converted one are kept.
 4. **Pack and unpack.** `urg import <chart> -o <folder>` saves a URC folder, `urg pack <folder> -o song.urc` bundles it with its music and artwork, and `urg unpack song.urc -o <folder>` extracts it. Missing resources are reported one by one and skipped.
 

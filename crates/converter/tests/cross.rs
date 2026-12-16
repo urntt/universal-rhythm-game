@@ -325,3 +325,23 @@ fn a_wide_chart_is_fitted_into_eight_lanes() {
         .collect();
     assert_eq!(keys, [1, 8, 5]);
 }
+
+#[test]
+fn lanes_can_follow_the_line_instead_of_the_screen() {
+    let notes = r#"{"type":1,"startTime":[1,0,1],"endTime":[1,0,1],"positionX":472.5}"#;
+    let events = r#""rotateEvents":[{"start":180.0,"end":180.0,"startTime":[0,0,1],"endTime":[1,0,1]}]"#;
+    let imported = Rpe.import(rpe_line(notes, events).as_bytes()).unwrap();
+    let key = |options: &urg_converter::Options| {
+        let (converted, _) = urg_converter::convert_with(&imported.document, Target::Ring, options).unwrap();
+        match &converted.charts[0].ring.as_ref().unwrap().notes[0].kind {
+            RingNoteKind::Tap { key, .. } => key.number(),
+            other => panic!("unexpected {other:?}"),
+        }
+    };
+    assert_eq!(key(&urg_converter::Options::default()), 1);
+    let along = urg_converter::Options {
+        lanes: urg_converter::LaneSource::Line,
+        ..urg_converter::Options::default()
+    };
+    assert_eq!(key(&along), 8);
+}

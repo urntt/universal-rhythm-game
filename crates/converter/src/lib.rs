@@ -5,7 +5,8 @@
 //! exactly gets an entry in the [`Report`], which points at the source object and lists the objects made from it.
 //!
 //! Two strategies are available. [`Strategy::Strict`] stops at the first entry that loses or approximates gameplay
-//! content. [`Strategy::BestEffort`] converts everything it can and reports the rest.
+//! content. [`Strategy::BestEffort`] converts everything it can and reports the rest. [`Options`] picks between
+//! the reasonable answers of rules that have more than one, such as what a flick becomes on the ring.
 
 mod lines_to_ring;
 mod ring_to_lines;
@@ -27,6 +28,67 @@ pub enum Strategy {
     /// Convert what can be converted and report the rest.
     #[default]
     BestEffort,
+}
+
+/// Which position of a line note decides its key on the ring.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaneSource {
+    /// Where the note is on screen when it is judged, after line movement, rotation and parent lines.
+    #[default]
+    Screen,
+    /// Where the note is along its own line, as if the line never moved.
+    Line,
+}
+
+/// What drags become on the ring.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DragMapping {
+    /// Drags that trail one another become slides, holds or taps; a lone drag becomes an EX tap.
+    #[default]
+    Slide,
+    /// Every drag becomes an EX tap.
+    Tap,
+}
+
+/// What flicks become on the ring.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlickMapping {
+    /// A break EX tap: it stands out and any hit in its window is a perfect.
+    #[default]
+    BreakEx,
+    /// A break tap.
+    Break,
+    /// An EX tap.
+    Ex,
+    /// A plain tap.
+    Tap,
+}
+
+/// How a conversion handles inexact content and the rules that have more than one reasonable answer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Options {
+    /// Whether inexact content stops the conversion.
+    pub strategy: Strategy,
+    /// Judgment lines to ring: which position decides a note's key.
+    pub lanes: LaneSource,
+    /// Judgment lines to ring: the width of one lane in canvas units. `None` fits the lanes to the chart.
+    pub lane_width: Option<f64>,
+    /// Judgment lines to ring: what drags become.
+    pub drags: DragMapping,
+    /// Judgment lines to ring: what flicks become.
+    pub flicks: FlickMapping,
+}
+
+impl From<Strategy> for Options {
+    fn from(strategy: Strategy) -> Self {
+        Self {
+            strategy,
+            ..Self::default()
+        }
+    }
 }
 
 /// The playfield a chart is converted to.
@@ -176,6 +238,20 @@ pub(crate) fn object(chart: &str, id: ObjectId) -> Location {
 ///
 /// Returns an error when strict conversion meets inexact content, or when times are too large to convert.
 pub fn convert(document: &Document, target: Target, strategy: Strategy) -> Result<(Document, Report), ConversionError> {
+    convert_with(document, target, &strategy.into())
+}
+
+/// Converts every chart of a document to the target playfield, with the given choices. See [`convert`].
+///
+/// # Errors
+///
+/// Returns an error when strict conversion meets inexact content, or when times are too large to convert.
+pub fn convert_with(
+    document: &Document,
+    target: Target,
+    options: &Options,
+) -> Result<(Document, Report), ConversionError> {
+    let strategy = options.strategy;
     let mut output = document.clone();
     let mut report = Report::default();
     for chart in &mut output.charts {
@@ -189,7 +265,7 @@ pub fn convert(document: &Document, target: Target, strategy: Strategy) -> Resul
             }
             Target::Ring if chart.ring.is_none() => {
                 if let Some(lines) = chart.lines.clone() {
-                    let (ring, chart_report) = lines_to_ring(chart, &lines, strategy)?;
+                    let (ring, chart_report) = lines_to_ring(chart, &lines, options)?;
                     chart.ring = Some(ring);
                     report.merge(chart_report);
                 }
