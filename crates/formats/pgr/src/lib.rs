@@ -1,11 +1,11 @@
-//! Reading official Phigros JSON charts.
+//! Reading and writing official Phigros JSON charts.
 //!
 //! An official chart is a JSON object with `formatVersion`, `offset` and `judgeLineList`. Each judgment line has its
 //! own BPM, measures time in 1/32 of its beat, and holds move, rotate, disappear (opacity) and speed events and the
 //! notes above and below it. This crate reads both format versions, 1 and 3, into a URC chart with a judgment line
 //! playfield in RPE units, so it converts and writes like an RPE chart. The meaning of every field and number follows
-//! Phira's reader for this format; only its behavior is used, not its code. Writing official charts is not supported
-//! yet. `docs/compatibility/pgr.md` lists what is supported.
+//! Phira's reader for this format; only its behavior is used, not its code. Charts are written back as format
+//! version 3. `docs/compatibility/pgr.md` lists what is supported.
 //!
 //! # Examples
 //!
@@ -38,6 +38,8 @@ use urg_urc::{
     ObjectId, SourceMap, Timing,
 };
 
+mod write;
+
 /// The format ID.
 pub const FORMAT_ID: &str = "pgr";
 
@@ -63,7 +65,7 @@ const V1_PACKING: f64 = 1000.0;
 /// The most judgment lines a chart may have, so a broken file cannot allocate without bound.
 const MAX_LINES: usize = 10_000;
 
-/// The official Phigros JSON reader.
+/// The official Phigros JSON reader and writer.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Pgr;
 
@@ -523,10 +525,21 @@ impl ChartFormat for Pgr {
         })
     }
 
-    fn export(&self, _document: &Document, _options: &ExportOptions) -> Result<ExportOutput, FormatError> {
-        Err(FormatError::NothingToExport(
-            "writing official Phigros charts is not supported yet; write RPE or a Phira package instead".into(),
-        ))
+    fn export(&self, document: &Document, options: &ExportOptions) -> Result<ExportOutput, FormatError> {
+        let chart = match &options.chart {
+            Some(id) => document
+                .chart(id)
+                .ok_or_else(|| FormatError::UnknownChart(id.clone()))?,
+            None => document
+                .charts
+                .iter()
+                .find(|chart| chart.lines.is_some())
+                .ok_or_else(|| {
+                    FormatError::NothingToExport("no chart has a judgment line playfield; convert it first".into())
+                })?,
+        };
+        let (bytes, diagnostics) = write::write_chart(chart)?;
+        Ok(ExportOutput { bytes, diagnostics })
     }
 }
 
@@ -729,14 +742,5 @@ mod tests {
                 "{text}"
             );
         }
-    }
-
-    #[test]
-    fn writing_is_not_supported() {
-        let output = read(r#"{"formatVersion": 3, "offset": 0, "judgeLineList": []}"#);
-        let error = Pgr
-            .export(&output.document, &ExportOptions::default())
-            .expect_err("writing fails");
-        assert!(matches!(error, FormatError::NothingToExport(_)));
     }
 }

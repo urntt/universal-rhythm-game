@@ -165,30 +165,92 @@ fn number(value: &EventValue) -> Option<f64> {
 
 /// Returns the value of one animation at `beat`, or `None` when it has no numeric events.
 pub fn number_at(events: &[Event], beat: Rational) -> Option<f64> {
-    let mut sorted: Vec<&Event> = events
-        .iter()
-        .filter(|event| number(&event.from).is_some() && number(&event.to).is_some())
-        .collect();
-    sorted.sort_by_key(|event| event.start);
-    let first = sorted.first()?;
-    if beat < first.start {
-        return number(&first.from);
+    Track::new(events).value(beat, false)
+}
+
+/// The numeric events of one animation sorted by start, for reading many values from the same events.
+///
+/// Values follow [`number_at`]: the latest event that has started decides the value.
+///
+/// # Examples
+///
+/// ```
+/// use urg_core::Rational;
+/// use urg_urc::Extensions;
+/// use urg_urc::animation::Track;
+/// use urg_urc::line::{Easing, EasingCurve, Event, EventValue};
+///
+/// let events = [Event {
+///     start: Rational::ZERO,
+///     end: Rational::from_integer(2),
+///     from: EventValue::Number(0.0),
+///     to: EventValue::Number(10.0),
+///     easing: Easing { curve: EasingCurve::Linear, range: None, bezier: None },
+///     extensions: Extensions::new(),
+/// }];
+/// let track = Track::new(&events);
+/// assert_eq!(track.value(Rational::ONE, false), Some(5.0));
+/// // Just before beat 2 the event has nearly finished; at beat 2 it has.
+/// assert_eq!(track.value(Rational::from_integer(2), true), Some(10.0));
+/// ```
+#[derive(Debug, Clone)]
+pub struct Track<'a> {
+    events: Vec<(&'a Event, f64, f64)>,
+}
+
+impl<'a> Track<'a> {
+    /// Collects the events with numeric values, sorted by start.
+    pub fn new(events: &'a [Event]) -> Self {
+        let mut events: Vec<(&Event, f64, f64)> = events
+            .iter()
+            .filter_map(|event| Some((event, number(&event.from)?, number(&event.to)?)))
+            .collect();
+        events.sort_by_key(|(event, _, _)| event.start);
+        Self { events }
     }
-    let current = sorted.iter().rev().find(|event| event.start <= beat)?;
-    let (from, to) = (number(&current.from)?, number(&current.to)?);
-    if beat >= current.end {
-        return Some(to);
+
+    /// The numeric events, sorted by start, each with its `from` and `to` values.
+    pub fn events(&self) -> &[(&'a Event, f64, f64)] {
+        &self.events
     }
-    let progress = beat
-        .checked_sub(current.start)
-        .and_then(|elapsed| {
-            current
-                .end
-                .checked_sub(current.start)
-                .and_then(|length| elapsed.checked_div(length))
-        })
-        .map_or(1.0, Rational::to_f64);
-    Some(from + (to - from) * current.easing.apply(progress))
+
+    /// The event deciding the value at `beat`: the last one starting at or before it (strictly before it when
+    /// `before` is set), or the first event when none has started.
+    pub fn current(&self, beat: Rational, before: bool) -> Option<&(&'a Event, f64, f64)> {
+        let started = self.events.partition_point(|(event, _, _)| {
+            if before {
+                event.start < beat
+            } else {
+                event.start <= beat
+            }
+        });
+        match started {
+            0 => self.events.first(),
+            index => self.events.get(index - 1),
+        }
+    }
+
+    /// The value at `beat`, or, when `before` is set, the value an instant before it, so that an event starting
+    /// exactly at `beat` does not count yet. `None` when there are no numeric events.
+    pub fn value(&self, beat: Rational, before: bool) -> Option<f64> {
+        let &(event, from, to) = self.current(beat, before)?;
+        if beat < event.start {
+            return Some(from);
+        }
+        if beat >= event.end {
+            return Some(to);
+        }
+        let progress = beat
+            .checked_sub(event.start)
+            .and_then(|elapsed| {
+                event
+                    .end
+                    .checked_sub(event.start)
+                    .and_then(|length| elapsed.checked_div(length))
+            })
+            .map_or(1.0, Rational::to_f64);
+        Some(from + (to - from) * event.easing.apply(progress))
+    }
 }
 
 fn layered(line: &JudgeLine, beat: Rational, pick: impl Fn(&crate::line::EventLayer) -> &[Event]) -> f64 {

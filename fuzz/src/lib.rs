@@ -2,6 +2,8 @@
 //! a panic, a hang or running out of memory is a bug.
 
 use urg_converter::{Strategy, Target, convert};
+use urg_format_pec::Pec;
+use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::{ChartFormat, Document, ExportOptions};
@@ -15,7 +17,8 @@ pub fn exercise_format(format: &dyn ChartFormat, input: &[u8]) {
     }
 }
 
-/// Validates, serializes and converts a document, and exports each conversion to both formats.
+/// Validates, serializes and converts a document, and exports each conversion to Simai, RPE, PEC and official
+/// Phigros JSON.
 pub fn exercise_document(document: &Document) {
     let _ = urg_urc::validate(document);
     let _ = urg_urc::package::document_to_json(document);
@@ -24,6 +27,8 @@ pub fn exercise_document(document: &Document) {
             if let Ok((converted, _)) = convert(document, target, strategy) {
                 let _ = Simai.export(&converted, &ExportOptions::default());
                 let _ = Rpe.export(&converted, &ExportOptions::default());
+                let _ = Pec.export(&converted, &ExportOptions::default());
+                let _ = Pgr.export(&converted, &ExportOptions::default());
             }
         }
     }

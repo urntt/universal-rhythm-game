@@ -1,8 +1,8 @@
 # Phigros 官方谱面兼容说明
 
-> 状态：M2，对应 `urg-format-pgr` 0.1.0-alpha.1（暂定决策 D46）。每个字段和数值的含义参考 Phira 的 `prpr/src/parse/pgr.rs`，只参考行为，不使用其代码。
+> 状态：M2，对应 `urg-format-pgr` 0.1.0-alpha.1（读取为暂定决策 D46，写出为 D54）。每个字段和数值的含义参考 Phira 的 `prpr/src/parse/pgr.rs`，只参考行为，不使用其代码。
 
-Phigros 官方谱面是一个 JSON 对象，含 `formatVersion`、`offset` 和 `judgeLineList`。`urg-format-pgr` 把它读成判定线玩法的 URC 谱面，坐标换算为 RPE 单位，所以之后的转换和写出与 RPE 谱面相同。写出官方格式尚不支持，`--to pgr` 会报错并建议写成 RPE 或 Phira 谱面包。
+Phigros 官方谱面是一个 JSON 对象，含 `formatVersion`、`offset` 和 `judgeLineList`。`urg-format-pgr` 把它读成判定线玩法的 URC 谱面，坐标换算为 RPE 单位，所以之后的转换和写出与 RPE 谱面相同。它也能把判定线谱面写成版本 3 的官方谱面，官方格式表达不了的内容逐项报告。
 
 ## 读取范围
 
@@ -42,12 +42,44 @@ Phigros 官方谱面是一个 JSON 对象，含 `formatVersion`、`offset` 和 `
 
 Phira 遇到不认识的音符种类、字段缺失或类型不对时整张谱面无法读取。URG 跳过出问题的部分，尽量读出其余内容并逐项报告。
 
+## 写出
+
+写出是读取的逆过程，数值按上表反向换算。官方谱面写出后再读回，音符和每个时刻的位置、角度、不透明度与流速都不变，但相同的相邻事件会合并，所以 `urg diff` 可能列出事件列表的变化。
+
+- 写出版本 3，`offset` 原样写出。每条线的 `bpm` 都是谱面的第一个 BPM，时间以它的 1/32 拍为单位。谱面有 BPM 变化时，按秒换算为这个 BPM 下的时间，播放时机不变，并报告 `pgr.export.tempo`。
+- 每个属性的事件覆盖整首曲子：第一个事件从 `-999999` 开始（流速事件从 0 开始），最后一个到 `1000000000` 结束，与官方谱面的习惯一致。
+- URC 的每个属性可能有多个事件层，官方谱面只有一层，写出时把各层的值相加。移动事件同时写 x 和 y，两者的事件起止不一致时在所有起止拍处切开。
+- 官方事件都是线性的。带缓动的事件切成 16 段直线，并报告 `pgr.export.easing`。
+- 官方流速事件在区间内不变。渐变的流速改为这一段的平均值，走过的距离与线性渐变相同，并报告 `pgr.export.speed_tween`。
+- 音符和流速事件的 `floorPosition` 按写出的流速事件重新计算，即从 0 秒起流速对秒数的累积，官方游戏用它定位音符。`numOfNotes`、`numOfNotesAbove` 和 `numOfNotesBelow` 按写出的音符计数。
+- 时间写成小数。无法用有限小数准确表示的时间（如三连音）保留 6 位小数，并报告 `pgr.export.time_rounded`。
+- 官方谱面只有谱面本身，曲名、曲师等信息和音乐、曲绘不写入其中；`urg convert` 写成文件夹时资源文件放在旁边。需要保留信息时写成 Phira 谱面包。
+- 一首曲子有多张判定线谱面时只写一张，用 `--chart` 选择，默认为第一张判定线谱面。没有判定线谱面时报错，先用 `--playfield lines` 转换。
+
+### 写出时的诊断代码
+
+以下代码都是警告。每种只报告一次，指向第一个受影响的对象，并给出数量。
+
+| 代码 | 含义 |
+| --- | --- |
+| `pgr.export.tempo` | 谱面有 BPM 变化，时间按秒换算为第一个 BPM 下的时间 |
+| `pgr.export.time_rounded` | 时间无法用有限小数准确表示，已保留 6 位小数 |
+| `pgr.export.layers` | 判定线有多个事件层，已把值相加 |
+| `pgr.export.easing` | 带缓动的事件切成了直线段 |
+| `pgr.export.speed_tween` | 渐变流速改为平均值 |
+| `pgr.export.parent` | 判定线有父线，写出后不再跟随父线 |
+| `pgr.export.extended` | 丢失缩放、颜色、文字或倾斜事件 |
+| `pgr.export.controls` | 丢失按位置变化的音符控制曲线 |
+| `pgr.export.line_looks` | 丢失判定线名称、贴图、绘制顺序、遮挡设置、BPM 倍率或扩展字段 |
+| `pgr.export.fake_notes` | 官方谱面没有假音符，已删除 |
+| `pgr.export.note_looks` | 丢失音符的大小、判定宽度、高度偏移、可见时间、不透明度、打击音效、Hold 流速或扩展字段 |
+
 ## Phira 谱面包中的官方谱面
 
 `info.yml` 的 `format` 为 `pgr`，或没有写 `format` 而谱面内容是官方 JSON 时，[Phira 谱面包](pez.md)用本适配器读取谱面。写回谱面包时谱面写成 RPE。
 
 ## 已知限制
 
-- 尚不支持写出官方格式。
+- 写出时父线、扩展事件和控制曲线直接丢弃，尚不能把父线的运动合并到子线上。缓动切成的直线段与原曲线有少量误差。
 - Phira 把官方谱面的判定线画成 RPE 的 5.75/6 长，并以判定线所在的 y 轴为音符高度的参照。URC 没有对应设置，转为 RPE 后判定线略长。
-- 尚未用官方游戏的真实谱面逐项核对；样谱 `tests/samples/pgr/features/chart.json` 是手写的。
+- `floorPosition` 的算法按官方谱面的数值推断，尚未用官方游戏验证。尚未用官方游戏的真实谱面逐项核对；样谱 `tests/samples/pgr/features/chart.json` 是手写的。

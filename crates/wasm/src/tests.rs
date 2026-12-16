@@ -149,6 +149,15 @@ fn pec_charts_read_and_export_as_rpe_and_pec() {
 }
 
 #[test]
+fn official_charts_read_and_export_as_official_charts() {
+    let chart = Chart::read(PGR, None).expect("the official chart reads");
+    assert_eq!(chart.format(), Format::Pgr);
+    let (pgr, diagnostics) = chart.export(Format::Pgr, None).expect("the official chart exports");
+    assert_eq!(detect(&pgr), Some(Format::Pgr));
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+}
+
+#[test]
 fn phira_binary_charts_read_and_export_as_rpe() {
     let chart = Chart::read(PBC, None).expect("PBC reads");
     assert_eq!(chart.format(), Format::Pbc);

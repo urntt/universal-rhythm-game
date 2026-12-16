@@ -10,7 +10,8 @@ use std::fmt::Write as _;
 
 use urg_core::{Diagnostic, Location, Rational};
 use urg_format_rpe::curve_to_id;
-use urg_urc::line::{Easing, EasingCurve, Event, EventLayer, EventValue, JudgeLine, LineNote, LineNoteKind, LineSide};
+use urg_urc::animation::Track;
+use urg_urc::line::{Easing, EasingCurve, Event, EventLayer, JudgeLine, LineNote, LineNoteKind, LineSide};
 use urg_urc::{Chart, FormatError};
 
 use crate::{NOTE_UNIT, OFFSET_SHIFT, Property, RPE_HALF_WIDTH};
@@ -44,62 +45,6 @@ fn plain(easing: &Easing) -> Option<EasingCurve> {
     (easing.range.is_none() && easing.bezier.is_none()).then_some(easing.curve)
 }
 
-/// The numeric events of one layer of one property, sorted by start, read the way
-/// [`urg_urc::animation::number_at`] reads them: the latest event that has started decides the value.
-struct Track<'a> {
-    events: Vec<(&'a Event, f64, f64)>,
-}
-
-impl<'a> Track<'a> {
-    fn new(events: &'a [Event]) -> Self {
-        let mut events: Vec<(&Event, f64, f64)> = events
-            .iter()
-            .filter_map(|event| match (&event.from, &event.to) {
-                (EventValue::Number(from), EventValue::Number(to)) => Some((event, *from, *to)),
-                _ => None,
-            })
-            .collect();
-        events.sort_by_key(|(event, _, _)| event.start);
-        Self { events }
-    }
-
-    /// The event deciding the value at `beat`: the last one starting at or before it (strictly before it when
-    /// `before` is set), or the first event when none has started.
-    fn current(&self, beat: Rational, before: bool) -> Option<&(&'a Event, f64, f64)> {
-        let started = self.events.partition_point(|(event, _, _)| {
-            if before {
-                event.start < beat
-            } else {
-                event.start <= beat
-            }
-        });
-        match started {
-            0 => self.events.first(),
-            index => self.events.get(index - 1),
-        }
-    }
-
-    fn value(&self, beat: Rational, before: bool) -> Option<f64> {
-        let &(event, from, to) = self.current(beat, before)?;
-        if beat < event.start {
-            return Some(from);
-        }
-        if beat >= event.end {
-            return Some(to);
-        }
-        let progress = beat
-            .checked_sub(event.start)
-            .and_then(|elapsed| {
-                event
-                    .end
-                    .checked_sub(event.start)
-                    .and_then(|length| elapsed.checked_div(length))
-            })
-            .map_or(1.0, Rational::to_f64);
-        Some(from + (to - from) * event.easing.apply(progress))
-    }
-}
-
 /// Turns the summed event lists of each property into PEC steps.
 ///
 /// `properties[i]` holds the event lists, one per layer, whose values add up to property `i`; `defaults[i]` is the
@@ -114,7 +59,7 @@ fn sample(properties: &[Vec<&[Event]>], defaults: &[f64]) -> Steps {
     let mut breaks: Vec<Rational> = tracks
         .iter()
         .flatten()
-        .flat_map(|track| track.events.iter().flat_map(|(event, _, _)| [event.start, event.end]))
+        .flat_map(|track| track.events().iter().flat_map(|(event, _, _)| [event.start, event.end]))
         .collect();
     breaks.sort();
     breaks.dedup();
@@ -487,7 +432,7 @@ fn write_note(text: &mut String, index: usize, note: &LineNote, beats: &mut Beat
 
 #[cfg(test)]
 mod tests {
-    use urg_urc::line::LinePlayfield;
+    use urg_urc::line::{EventValue, LinePlayfield};
     use urg_urc::{ChartFormat, Document, ExportOptions, Extensions, ObjectId};
 
     use super::*;

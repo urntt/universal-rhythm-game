@@ -606,18 +606,18 @@ fn check_export(document: &urg_urc::Document, to: Format) -> Result<Vec<Diagnost
     }
 }
 
-/// The charts written for a document: Simai holds every chart in one file, and RPE gets one file per chart with
-/// judgment lines.
+/// The charts written for a document: Simai holds every chart in one file, RPE, PEC and official Phigros charts get
+/// one file per chart with judgment lines, and MA2 one file per ring chart.
 fn charts_for(document: &urg_urc::Document, to: Format) -> Vec<Option<String>> {
-    if matches!(to, Format::Rpe | Format::Ma2) {
+    if matches!(to, Format::Rpe | Format::Pec | Format::Pgr | Format::Ma2) {
         let charts: Vec<Option<String>> = document
             .charts
             .iter()
             .filter(|chart| {
-                if to == Format::Rpe {
-                    chart.lines.is_some()
-                } else {
+                if to == Format::Ma2 {
                     chart.ring.is_some()
+                } else {
+                    chart.lines.is_some()
                 }
             })
             .map(|chart| Some(chart.id.clone()))
@@ -635,15 +635,16 @@ fn write(loaded: &Loaded, document: &urg_urc::Document, to: Format, output: &Pat
     }
     let charts = charts_for(document, to);
     let extension = match to {
-        Format::Rpe => "json",
+        Format::Rpe | Format::Pgr => "json",
         Format::Ma2 => "ma2",
+        Format::Pec => "pec",
         _ => return save(loaded, document, to, output, charts.into_iter().next().flatten()),
     };
     if charts.len() < 2 {
         return save(loaded, document, to, output, charts.into_iter().next().flatten());
     }
-    // Several RPE or MA2 charts: the first call writes the folder with the resources, then each chart gets a file
-    // named after its ID, and the generic `chart.json` or `chart.ma2` from the first call goes.
+    // Several charts: the first call writes the folder with the resources, then each chart gets a file named after
+    // its ID, and the generic `chart.json`, `chart.pec` or `chart.ma2` from the first call goes.
     let mut diagnostics = save(loaded, document, to, output, None)?;
     let generic = output.join(format!("chart.{extension}"));
     fs::remove_file(&generic).with_context(|| format!("cannot tidy {}", output.display()))?;

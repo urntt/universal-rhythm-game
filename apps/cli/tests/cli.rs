@@ -642,7 +642,7 @@ fn batch_convert_writes_a_report_per_converted_chart() {
 }
 
 #[test]
-fn batch_convert_writes_one_rpe_file_per_chart() {
+fn batch_convert_writes_one_file_per_judgment_line_chart() {
     let temp = tempfile::tempdir().expect("a temp folder");
     let song = temp.path().join("songs/two");
     fs::create_dir_all(&song).expect("folders");
@@ -651,25 +651,30 @@ fn batch_convert_writes_one_rpe_file_per_chart() {
         "&title=Two\n&first=0\n&inote_4=(120){4}1,2,3,4,E\n&inote_5=(120){4}5,6,7,8,E\n",
     )
     .expect("the chart");
-    let out = temp.path().join("out");
-    let output = urg(&[
-        "batch",
-        "convert",
-        path(&temp.path().join("songs")),
-        "--to",
-        "rpe",
-        "-o",
-        path(&out),
-    ]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let mut files: Vec<String> = fs::read_dir(out.join("two"))
-        .expect("the output folder")
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .collect();
-    files.sort();
-    assert_eq!(files, vec!["expert.json", "master.json"]);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("[1/1]") && stderr.contains("1 written."), "{stderr}");
+    for (to, extension) in [("rpe", "json"), ("pec", "pec"), ("pgr", "json")] {
+        let out = temp.path().join(format!("out-{to}"));
+        let output = urg(&[
+            "batch",
+            "convert",
+            path(&temp.path().join("songs")),
+            "--to",
+            to,
+            "-o",
+            path(&out),
+        ]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let mut files: Vec<String> = fs::read_dir(out.join("two"))
+            .expect("the output folder")
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .collect();
+        files.sort();
+        assert_eq!(
+            files,
+            vec![format!("expert.{extension}"), format!("master.{extension}")]
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("[1/1]") && stderr.contains("1 written."), "{stderr}");
+    }
 }
 
 #[test]
@@ -1326,16 +1331,17 @@ fn official_phigros_charts_read_and_convert() {
     let written: Value = serde_json::from_slice(&fs::read(&rpe).unwrap()).unwrap();
     assert_eq!(written["judgeLineList"][0]["notes"].as_array().unwrap().len(), 2);
 
-    let output = urg(&[
-        "convert",
-        path(&chart),
-        "--to",
-        "pgr",
-        "-o",
-        path(&dir.path().join("out.json")),
-    ]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("not supported yet"));
+    // Writing an official chart keeps the notes.
+    let again = dir.path().join("out.json");
+    let output = urg(&["convert", path(&chart), "--to", "pgr", "-o", path(&again)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = urg(&["info", "--json", path(&again)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let info = json(&output);
+    assert_eq!(info["source_format"], "pgr");
+    assert_eq!(info["charts"][0]["offset_seconds"], "0.5");
+    let written: Value = serde_json::from_slice(&fs::read(&again).unwrap()).unwrap();
+    assert_eq!(written["judgeLineList"][0]["notesBelow"][0]["holdTime"], 32.0);
 }
 
 #[test]
