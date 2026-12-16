@@ -4,10 +4,12 @@
 //! ring playfield (Simai) into a judgment line playfield (RPE) and back. Every object that cannot be carried over
 //! exactly gets an entry in the [`Report`], which points at the source object and lists the objects made from it.
 //!
-//! Two strategies are available. [`Strategy::Strict`] stops at the first entry that loses or approximates gameplay
-//! content. [`Strategy::BestEffort`] converts everything it can and reports the rest. [`Options`] picks between
-//! the reasonable answers of rules that have more than one, such as what a flick becomes on the ring. [`html`]
-//! writes a report as a page to read in a browser.
+//! [`Strategy::Strict`] stops at the first entry that loses or approximates gameplay content. The other strategies
+//! convert everything they can and report the rest: [`Strategy::BestEffort`] by default, [`Strategy::Gameplay`]
+//! keeping notes where players of the target expect them, and [`Strategy::Presentation`] adding helper lines and fake
+//! notes that recreate effects of the source, such as spinning stars. [`Options`] picks between the reasonable answers
+//! of rules that have more than one, such as what a flick becomes on the ring; each strategy has its own defaults for
+//! them. [`html`] writes a report as a page to read in a browser.
 //!
 //! # Examples
 //!
@@ -35,6 +37,7 @@
 
 pub mod html;
 mod lines_to_ring;
+mod presentation;
 mod ring_to_lines;
 
 use serde::{Deserialize, Serialize};
@@ -54,6 +57,19 @@ pub enum Strategy {
     /// Convert what can be converted and report the rest.
     #[default]
     BestEffort,
+    /// Like [`Strategy::BestEffort`], with defaults that favor how the target plays: notes stay where the target's
+    /// players expect them, with no added effects.
+    Gameplay,
+    /// Like [`Strategy::BestEffort`], with defaults that favor how the source looks: extra lines and fake notes
+    /// recreate its effects.
+    Presentation,
+}
+
+impl Strategy {
+    /// Whether the strategy stops at the first change that affects play.
+    pub fn is_strict(self) -> bool {
+        self == Self::Strict
+    }
 }
 
 /// Which position of a line note decides its key on the ring.
@@ -93,13 +109,49 @@ pub enum FlickMapping {
     Tap,
 }
 
+/// Where touch notes go on the judgment line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TouchLayout {
+    /// Drawn above the lane of their area, higher for areas nearer the center, and judged as if on the line.
+    #[default]
+    Hover,
+    /// Four small notes close in on the touch's position from four sides and meet as a square; one is judged.
+    Converge,
+    /// Plain notes on the line, in the lane of their area.
+    Line,
+}
+
+/// How star-shaped taps look on the judgment line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StarLayout {
+    /// Plain taps.
+    #[default]
+    Plain,
+    /// Taps that spin as they fall and lie level again before they can be judged.
+    Spin,
+}
+
+/// What touches with a firework effect add on the judgment line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FireworkLayout {
+    /// Nothing: the effect is reported as dropped.
+    #[default]
+    None,
+    /// Six rainbow lines that flash through the touch, then turn and fade.
+    Lines,
+}
+
 /// How a conversion handles inexact content and the rules that have more than one reasonable answer.
 ///
-/// It deserializes from JSON with every field optional, such as `{"flicks": "tap"}`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+/// Each [`Strategy`] comes with its own defaults for the other fields, given by `Options::from(strategy)`. It
+/// deserializes from JSON with every field optional, such as `{"strategy": "presentation", "stars": "plain"}`: the
+/// fields that are left out take the defaults of the strategy.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 pub struct Options {
-    /// Whether inexact content stops the conversion.
+    /// Whether inexact content stops the conversion, and the defaults of the other fields.
     pub strategy: Strategy,
     /// Judgment lines to ring: which position decides a note's key.
     pub lanes: LaneSource,
@@ -109,14 +161,62 @@ pub struct Options {
     pub drags: DragMapping,
     /// Judgment lines to ring: what flicks become.
     pub flicks: FlickMapping,
+    /// Ring to judgment lines: where touch notes go.
+    pub touches: TouchLayout,
+    /// Ring to judgment lines: how star-shaped taps look.
+    pub stars: StarLayout,
+    /// Ring to judgment lines: what firework effects add.
+    pub fireworks: FireworkLayout,
 }
 
 impl From<Strategy> for Options {
     fn from(strategy: Strategy) -> Self {
+        let (touches, stars, fireworks) = match strategy {
+            Strategy::Strict | Strategy::BestEffort => (TouchLayout::Hover, StarLayout::Plain, FireworkLayout::None),
+            Strategy::Gameplay => (TouchLayout::Line, StarLayout::Plain, FireworkLayout::None),
+            Strategy::Presentation => (TouchLayout::Converge, StarLayout::Spin, FireworkLayout::Lines),
+        };
         Self {
             strategy,
-            ..Self::default()
+            lanes: LaneSource::default(),
+            lane_width: None,
+            drags: DragMapping::default(),
+            flicks: FlickMapping::default(),
+            touches,
+            stars,
+            fireworks,
         }
+    }
+}
+
+impl<'de> Deserialize<'de> for Options {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        /// Every field optional, so that the ones left out take the defaults of the strategy.
+        #[derive(Deserialize)]
+        #[serde(default)]
+        #[derive(Default)]
+        struct Partial {
+            strategy: Strategy,
+            lanes: Option<LaneSource>,
+            lane_width: Option<f64>,
+            drags: Option<DragMapping>,
+            flicks: Option<FlickMapping>,
+            touches: Option<TouchLayout>,
+            stars: Option<StarLayout>,
+            fireworks: Option<FireworkLayout>,
+        }
+        let partial = Partial::deserialize(deserializer)?;
+        let defaults = Self::from(partial.strategy);
+        Ok(Self {
+            strategy: partial.strategy,
+            lanes: partial.lanes.unwrap_or(defaults.lanes),
+            lane_width: partial.lane_width.or(defaults.lane_width),
+            drags: partial.drags.unwrap_or(defaults.drags),
+            flicks: partial.flicks.unwrap_or(defaults.flicks),
+            touches: partial.touches.unwrap_or(defaults.touches),
+            stars: partial.stars.unwrap_or(defaults.stars),
+            fireworks: partial.fireworks.unwrap_or(defaults.fireworks),
+        })
     }
 }
 
@@ -210,7 +310,7 @@ impl Report {
             ChangeKind::Lost => self.summary.lost += 1,
             ChangeKind::Cosmetic => self.summary.cosmetic += 1,
         }
-        if strategy == Strategy::Strict && entry.kind != ChangeKind::Cosmetic {
+        if strategy.is_strict() && entry.kind != ChangeKind::Cosmetic {
             return Err(ConversionError::NotExact(Box::new(entry)));
         }
         self.entries.push(entry);
@@ -280,14 +380,13 @@ pub fn convert_with(
     target: Target,
     options: &Options,
 ) -> Result<(Document, Report), ConversionError> {
-    let strategy = options.strategy;
     let mut output = document.clone();
     let mut report = Report::default();
     for chart in &mut output.charts {
         match target {
             Target::Lines if chart.lines.is_none() => {
                 if let Some(ring) = chart.ring.clone() {
-                    let (lines, chart_report) = ring_to_lines(chart, &ring, strategy)?;
+                    let (lines, chart_report) = ring_to_lines(chart, &ring, options)?;
                     chart.lines = Some(lines);
                     report.merge(chart_report);
                 }

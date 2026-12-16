@@ -11,13 +11,13 @@
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md) 和 [RPE](compatibility/rpe.md) 兼容说明 |
 | 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
 | 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21）；CI 中的 `cargo-llvm-cov` 覆盖率报告；`fuzz/` 中的 `cargo-fuzz` 目标与每周运行的 Fuzz 工作流 |
-| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38） |
+| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39） |
 
 ## 下一步从哪里继续
 
 1. 确认下表的暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
 2. 收集真实复杂样谱，确认来源与授权后放入 `tests/samples/`，用 `urg validate` 和往返测试检查，记录结果到 `docs/compatibility/`。
-3. 用 Phira 和 MajdataPlay 等现有播放器打开 `urg convert` 的输出，核对时间、位置和动画。
+3. 用 Phira 和 MajdataPlay 等现有播放器打开 `urg convert` 的输出，核对时间、位置和动画。表现优先（D39）的汇聚、旋转和烟花参数沿用旧项目的试玩结果，在 URG 的输出上还没有实测。
 4. 处理 Fuzz 工作流发现的崩溃。CI 覆盖率任务在运行页面列出未覆盖的行，目前行覆盖约 92%，剩下的主要是溢出和 I/O 失败分支。
 5. 根据样谱结果修订 URC 0.1，再讨论 M2 常规功能与复杂特性的界线。
 
@@ -53,7 +53,7 @@
 | D24 | 导出时把超出播放器读取范围的数值对齐到网格：RPE 拍位三元组超出 i32/u32 时对齐到 1/1920 拍，Simai 分音或时值超出 i32 时对齐到 1/384 拍，并报告警告 | Phira 和 MajSimai 遇到超范围数字会报错或静默跳过音符 |
 | D25 | 判定线式转圆环式改用旧项目的规则：按判定时的屏幕横坐标选键（判定线动画按 Phira 的规则求值，新增 `urg_urc::animation`），轨道宽按谱面拟合但不窄于 D23 的 135；Flick 转绝赞保护 Tap；相继的 Drag 连成沿外圈的星星、在折返处拆开，前面的 Tap 作星星头；不离开轨道的路径转 Hold，单独的 Drag 转保护 Tap；按键被占用时改用最近的空键，已被按住的按键上的 Drag 不再写出 | 旧规则经过试玩；按沿线位置选键会把移动、旋转的判定线上的音符放错。下限保证圆环式谱面往返后按键不变 |
 | D26 | URC 继续以玩法原生数据（圆环式、判定线式）为权威存储；旧项目的通用交互部件（trigger、contact、hold、follow 等）留作 M2–M4 玩法模块的派生交互层参考，不替换存储格式 | 原生数据便于编辑和无损往返；交互层适合判定和跨玩法规则，可以从原生数据推导 |
-| D27 | 判定线式转圆环式中有多种合理做法的规则做成选项（选键依据、轨道宽、Drag 和 Flick 的映射），库中为 `Options` 和 `convert_with`，CLI 为 `--lanes`、`--lane-width`、`--drags`、`--flicks`；默认值即 D25 | 对应 VISION 中“自定义转换”策略的第一步；“玩法优先”“表现优先”待有试玩反馈后再定义 |
+| D27 | 判定线式转圆环式中有多种合理做法的规则做成选项（选键依据、轨道宽、Drag 和 Flick 的映射），库中为 `Options` 和 `convert_with`，CLI 为 `--lanes`、`--lane-width`、`--drags`、`--flicks`；默认值即 D25 | 对应 VISION 中“自定义转换”策略的第一步；“玩法优先”“表现优先”见 D39 |
 | D28 | 制谱核心先做成独立的 `urg-editor` 库：`Project` 持有文档和一条工程级撤销与重做历史，`Edit` 按谱面 ID 和对象 ID 定位，一次 `apply` 为一步，失败时整步回滚；新 ID 在本次编辑中不复用；拍位改变的音符按拍位重新排序 | 对应 VISION“制谱工作台的开发顺序”中 M2 的编辑核心。逆操作由基本操作自动生成，以后加新编辑只需写正向部分。历史的持久化、自动保存和版本对比留到工作台原型时再做 |
 | D29 | 批量处理做成 `urg batch validate` 和 `urg batch convert` 两个子命令：递归查找谱面，输出按输入的目录结构放进一个文件夹；已有输出默认算失败，可选跳过或覆盖同名文件（不删除其他文件）；默认遇错继续，`--fail-fast` 停止；`--dry-run` 在内存中导出检查但不写文件；转 RPE 时每张判定线谱面一个文件 | 对应 VISION M2 的“CLI 批量处理”和“CLI 输出控制”。覆盖时不清空文件夹，避免误删用户文件。暂缓：Windows 下自行展开通配符（Unix shell 已展开）、Ctrl+C 时停在两张谱面之间、批量打包解包、配置文件与转换预设、逐张写报告文件 |
 | D30 | WebAssembly 库为独立的 `urg-wasm`：本机上是普通 Rust 接口（便于测试），只在 `wasm32` 目标上通过 `wasm-bindgen` 导出 `Chart` 类、`detectFormat` 和 `version`；有结构的结果以 JSON 文本返回；`.urc` 只读 `urc.json`，不处理资源 | 对应 VISION M2 的 WebAssembly 谱面处理库。JSON 文本让接口不依赖 `wasm-bindgen` 的类型映射，以后的 JS / TS SDK 可以在其上封装。CI 用 Node.js 跑冒烟测试。npm 包、带资源打包和 Worker 示例暂缓 |
@@ -64,7 +64,8 @@
 | D35 | URC 版本兼容：次版本只新增可选字段；读取器接受次版本更高的文件并警告 `urc.newer_version`，拒绝主版本不同的文件；读取时用 `urg_urc::compat` 把输入 JSON 与重新写出的文档对比，按 JSON 路径报告 `urc.unknown_field`（最多逐条列出 20 个，其余合并计数），CLI 和 `urg-wasm` 读取 URC 时都会报告；重新保存暂时丢弃未知字段；主版本升级由新读取器负责迁移 | 规范原先要求拒绝次版本更高的文件，与 VISION“尽可能读取已知内容”矛盾，现按 VISION 修正。原来 serde 静默丢弃未知字段，手写拼错的字段名不会有任何提示。`serde_ignored` 测不到音符等嵌套标签枚举里的字段，逐个结构体加 `flatten` 改动面太大，所以用对比 JSON 的方法。保留未知字段留待出现 0.2 时再做，届时才知道需要保留哪些位置 |
 | D36 | `urg batch convert --reports html` 或 `--reports json` 在每个输出旁写 `<名称>.report.html` 或 `.report.json`，凡是经过转换器的谱面都写（没有变化时页面写明“Nothing changed.”），预演不写；跳过的谱面不写报告，覆盖时一并覆盖。批量输出名改为在原名后追加扩展名，`a.b.json` 与 `a.c.json` 不再都写成 `a.urc` 而互相冲突 | 补上 D29、D34 暂缓的逐张报告。每张都写，比只在有变化时写更容易预料，也能证明某张谱面确实没有变化。报告放在输出旁边而不是谱面文件夹里，避免混进要分发的谱面包 |
 | D37 | 常规功能与复杂特性的暂定划分：决定音符何时何处出现、怎样判定，且大多数谱面都会用到的内容算常规；主要用于演出、只有部分播放器支持或含义随播放器而不同的内容算复杂。按此在[兼容性清单](compatibility/README.md)中逐项列出原格式往返和跨玩法转换的等级。整理时发现 Simai 星星轨迹上的 `c` 标记读取时被丢弃，已改为按轨迹序号存入扩展字段 `ignore_speed_tracks` 并写回；`c` 的含义尚未按 MajSimai 核实，跨玩法转换暂不处理 | 对应 VISION M2 验收标准中的“按格式和版本公开兼容性清单，区分常规功能与复杂特性”，VISION 写明划分仍待讨论。等级来自格式说明、参考播放器源码和自动化测试，还没有用播放器实测，清单中写明了这一点。确认后把划分标准写入 VISION |
-| D38 | `urg-core`、`urg-urc`、`urg-converter` 和两个格式适配器的 crate 文档各附一段可运行示例，作为文档测试运行；CI 在 Linux 上用 `RUSTDOCFLAGS=-D warnings` 生成 API 文档，失效的文档内链接会让 CI 失败 | 对应 VISION M2“完整的 API 文档和调用示例”。示例跟着文档测试一起跑，接口改了而示例没改时会直接报错。`urg-editor` 和 `urg-wasm` 的示例下一步补上 |
+| D38 | `urg-core`、`urg-urc`、`urg-converter` 和两个格式适配器的 crate 文档各附一段可运行示例，作为文档测试运行；CI 在 Linux 上用 `RUSTDOCFLAGS=-D warnings` 生成 API 文档，失效的文档内链接会让 CI 失败 | 对应 VISION M2“完整的 API 文档和调用示例”。示例跟着文档测试一起跑，接口改了而示例没改时会直接报错。`urg-editor` 和 `urg-wasm` 原已附示例 |
+| D39 | 补齐 VISION 的五种转换策略：`Strategy` 增加 `Gameplay`（玩法优先）和 `Presentation`（表现优先），两者与尽力转换一样只报告不停止，区别在 `Options` 的默认值，由 `Options::from(strategy)` 给出；JSON、配置文件和命令行中没有写的选项取所选策略的默认值，写了的选项优先（即“自定义转换”）。圆环式转判定线式新增 `touches`（`hover`、`line`、`converge`）、`stars`（`plain`、`spin`）、`fireworks`（`none`、`lines`）：玩法优先让 Touch 落在判定线上，表现优先用辅助判定线做 Touch 四面汇聚、星星旋转下落和烟花彩虹线，额外的音符都是假音符，判定数不变。尽力转换与严格转换的结果不变。判定线式转圆环式暂时不受这两种策略影响 | D27 留下的两种策略。旧项目已在 Phira 试玩六轮，确认过汇聚、旋转和烟花的参数，直接沿用比凭空定义更可靠；“表现优先”正对应这些演出，“玩法优先”对应下落式的“Touch 转 Tap”。默认仍是尽力转换，不改变已有输出。圆环式无法表达判定线动画，判定线式转圆环式的两种策略待试玩反馈后再区分 |
 
 ## 参考项目
 

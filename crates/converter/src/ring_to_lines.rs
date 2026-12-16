@@ -6,7 +6,7 @@
 //! left, touch notes hovering above the lane with their area number, and slides drawn as drags along the judgment
 //! areas they pass.
 
-use urg_core::{Rational, TempoMap};
+use urg_core::{Location, Rational, TempoMap};
 use urg_urc::geometry::{self, Path};
 use urg_urc::line::{
     Easing, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide,
@@ -17,18 +17,22 @@ use urg_urc::ring::{
 };
 use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
-use crate::{ChangeKind, ConversionError, Report, ReportEntry, Strategy, object};
+use crate::presentation::{self, Burst, Star, Touch};
+use crate::{
+    ChangeKind, ConversionError, FireworkLayout, Options, Report, ReportEntry, StarLayout, Strategy, TouchLayout,
+    object,
+};
 
 /// The distance between neighboring lanes, in canvas units. Eight lanes span 1080 of the canvas's 1350.
 pub const LANE_SPACING: f64 = 135.0;
 /// The height of the judgment line, in canvas units from the center.
 pub const LINE_Y: f64 = -300.0;
 /// The top edge of the canvas, in canvas units from the center.
-const CANVAS_TOP: f64 = 450.0;
+pub(crate) const CANVAS_TOP: f64 = 450.0;
 /// The line's speed value, in RPE speed units.
-const BASE_SPEED: f64 = 10.0;
+pub(crate) const BASE_SPEED: f64 = 10.0;
 /// The width of a note of size 1 in Phira: `NOTE_WIDTH_RATIO_BASE` (0.13175) of the canvas width.
-const PHIRA_NOTE_WIDTH: f64 = 0.131_75 * 1350.0;
+pub(crate) const PHIRA_NOTE_WIDTH: f64 = 0.131_75 * 1350.0;
 /// The note size that fills 95% of a lane, so that neighboring lanes do not overlap (about 0.72).
 pub const NOTE_SIZE: f64 = 0.95 * LANE_SPACING / PHIRA_NOTE_WIDTH;
 /// How far Phira judges a touch from a note with `judge_area` 1, along the line, in canvas units on each side.
@@ -142,6 +146,9 @@ struct Context<'a> {
     notes: Vec<LineNote>,
     report: Report,
     strategy: Strategy,
+    stars: Vec<Star>,
+    touches: Vec<Touch>,
+    bursts: Vec<Burst>,
 }
 
 impl Context<'_> {
@@ -155,6 +162,32 @@ impl Context<'_> {
         let id = self.ids.allocate();
         self.notes.push(line_note(id, kind, beat, end_beat, x));
         id
+    }
+
+    /// Makes a note for a helper line, outside the notes of the judgment line.
+    fn detached(&mut self, kind: LineNoteKind, beat: Rational, end_beat: Rational) -> LineNote {
+        line_note(self.ids.allocate(), kind, beat, end_beat, 0.0)
+    }
+
+    /// Puts a star on a spinning line of its own, at lane position `x`.
+    fn spin(
+        &mut self,
+        beat: Rational,
+        x: f64,
+        note: LineNote,
+        source: Location,
+        produced: &[ObjectId],
+    ) -> Result<(), ConversionError> {
+        self.stars.push(Star { beat, x, note });
+        self.entry(
+            ReportEntry::new(
+                ChangeKind::Cosmetic,
+                "convert.star_spin",
+                "a star became a tap that spins as it falls on a line of its own, level again before it can be judged",
+                source,
+            )
+            .produced(produced.to_vec()),
+        )
     }
 
     fn entry(&mut self, entry: ReportEntry) -> Result<(), ConversionError> {
@@ -264,7 +297,8 @@ impl Context<'_> {
     }
 }
 
-/// Converts a ring playfield to a single judgment line.
+/// Converts a ring playfield to judgment lines: one static line with every note, and with
+/// [`Options::touches`], [`Options::stars`] and [`Options::fireworks`] the helper lines of the chosen effects.
 ///
 /// # Errors
 ///
@@ -273,7 +307,7 @@ impl Context<'_> {
 pub fn ring_to_lines(
     chart: &Chart,
     ring: &RingPlayfield,
-    strategy: Strategy,
+    options: &Options,
 ) -> Result<(LinePlayfield, Report), ConversionError> {
     let last_source = ring.notes.iter().map(|note| note.id).max();
     let mut ids = IdAllocator::after(last_source.max(chart.max_object_id()));
@@ -284,7 +318,10 @@ pub fn ring_to_lines(
         ids,
         notes: Vec::new(),
         report: Report::default(),
-        strategy,
+        strategy: options.strategy,
+        stars: Vec::new(),
+        touches: Vec::new(),
+        bursts: Vec::new(),
     };
     context.report.summary.source_objects = ring.notes.len();
     let chart_id = chart.id.as_str();
@@ -303,6 +340,11 @@ pub fn ring_to_lines(
             continue;
         }
         match &note.kind {
+            RingNoteKind::Tap { key, style } if *style != TapStyle::Ring && options.stars == StarLayout::Spin => {
+                let star = context.detached(LineNoteKind::Tap, note.beat, note.beat);
+                produced.push(star.id);
+                context.spin(note.beat, lane_x(*key), star, source.clone(), &produced)?;
+            }
             RingNoteKind::Tap { key, style } => {
                 produced.push(context.add(LineNoteKind::Tap, note.beat, note.beat, lane_x(*key)));
                 if *style != TapStyle::Ring {
@@ -325,36 +367,118 @@ pub fn ring_to_lines(
             }
             RingNoteKind::Touch { area, .. } | RingNoteKind::TouchHold { area, .. } => {
                 let x = area_x(*area);
-                let (kind, end, what) = match &note.kind {
-                    RingNoteKind::TouchHold { duration, .. } => {
-                        let end = duration
-                            .end_beat(note.beat, context.tempo)
-                            .map_err(|_| context.overflow())?;
-                        (LineNoteKind::Hold, end.max(note.beat), "touch hold became a hold")
-                    }
-                    _ => (LineNoteKind::Drag, note.beat, "touch became a drag"),
+                let touch_lanes = if area.group() == TouchGroup::C { 4.0 } else { 3.0 };
+                let is_hold = matches!(note.kind, RingNoteKind::TouchHold { .. });
+                let end = match &note.kind {
+                    RingNoteKind::TouchHold { duration, .. } => duration
+                        .end_beat(note.beat, context.tempo)
+                        .map_err(|_| context.overflow())?
+                        .max(note.beat),
+                    _ => note.beat,
                 };
-                produced.push(context.add(kind, note.beat, end, x));
-                if let Some(added) = context.notes.last_mut() {
-                    added.y_offset = hover_height(*area);
-                    added.judge_area = judge_area(if area.group() == TouchGroup::C { 4.0 } else { 3.0 });
+                let height = match options.touches {
+                    TouchLayout::Line => 0.0,
+                    TouchLayout::Hover | TouchLayout::Converge => hover_height(*area),
+                };
+                let (code, message) = match options.touches {
+                    TouchLayout::Hover => {
+                        let kind = if is_hold {
+                            LineNoteKind::Hold
+                        } else {
+                            LineNoteKind::Drag
+                        };
+                        produced.push(context.add(kind, note.beat, end, x));
+                        if let Some(added) = context.notes.last_mut() {
+                            added.y_offset = height;
+                            added.judge_area = judge_area(touch_lanes);
+                        }
+                        let what = if is_hold {
+                            "touch hold became a hold"
+                        } else {
+                            "touch became a drag"
+                        };
+                        (
+                            "convert.touch_to_line_note",
+                            format!("a {what} hovering above the lane of area {area}"),
+                        )
+                    }
+                    TouchLayout::Line => {
+                        let kind = if is_hold { LineNoteKind::Hold } else { LineNoteKind::Tap };
+                        produced.push(context.add(kind, note.beat, end, x));
+                        let what = if is_hold {
+                            "touch hold became a hold"
+                        } else {
+                            "touch became a tap"
+                        };
+                        (
+                            "convert.touch_to_line_note",
+                            format!("a {what} on the line, in the lane of area {area}"),
+                        )
+                    }
+                    TouchLayout::Converge => {
+                        let kind = if is_hold {
+                            LineNoteKind::Hold
+                        } else {
+                            LineNoteKind::Drag
+                        };
+                        let mut judged = context.detached(kind, note.beat, end);
+                        judged.judge_area = judge_area(touch_lanes);
+                        let fakes = [(); 3].map(|()| {
+                            let mut fake = context.detached(LineNoteKind::Drag, note.beat, note.beat);
+                            fake.is_fake = true;
+                            fake
+                        });
+                        produced.push(judged.id);
+                        produced.extend(fakes.iter().map(|fake| fake.id));
+                        context.touches.push(Touch {
+                            beat: note.beat,
+                            end_beat: end,
+                            x,
+                            height,
+                            judged,
+                            fakes,
+                        });
+                        let what = if is_hold {
+                            "a touch hold became a hold"
+                        } else {
+                            "a touch became a drag"
+                        };
+                        (
+                            "convert.touch_converge",
+                            format!(
+                                "{what} on one side of a square around the position of area {area}, with three fake \
+                                 drags closing in on the other sides"
+                            ),
+                        )
+                    }
+                };
+                if let RingNoteKind::Touch { firework: true, .. } | RingNoteKind::TouchHold { firework: true, .. } =
+                    note.kind
+                    && options.fireworks == FireworkLayout::Lines
+                {
+                    context.bursts.push(Burst {
+                        beat: end,
+                        x,
+                        y: LINE_Y + height,
+                    });
                 }
                 exact = false;
                 context.entry(
-                    ReportEntry::new(
-                        ChangeKind::Approximated,
-                        "convert.touch_to_line_note",
-                        format!("a {what} hovering above the lane of area {area}"),
-                        source.clone(),
-                    )
-                    .produced(produced.clone()),
+                    ReportEntry::new(ChangeKind::Approximated, code, message, source.clone())
+                        .produced(produced.clone()),
                 )?;
             }
             RingNoteKind::Slide { key, head, tracks } => {
                 let hidden = matches!(head, SlideHead::Hidden { .. });
                 let head_point = (!hidden).then(|| (note.beat, lane_x(*key)));
                 if let Some((beat, x)) = head_point {
-                    produced.push(context.add(LineNoteKind::Tap, beat, beat, x));
+                    if *head == SlideHead::Star && options.stars == StarLayout::Spin {
+                        let star = context.detached(LineNoteKind::Tap, beat, beat);
+                        produced.push(star.id);
+                        context.spin(beat, x, star, source.clone(), &produced)?;
+                    } else {
+                        produced.push(context.add(LineNoteKind::Tap, beat, beat, x));
+                    }
                 }
                 let mut approximate_shape = false;
                 for track in tracks {
@@ -438,15 +562,15 @@ pub fn ring_to_lines(
             )?;
         }
         if let RingNoteKind::Touch { firework: true, .. } | RingNoteKind::TouchHold { firework: true, .. } = note.kind {
-            context.entry(
-                ReportEntry::new(
-                    ChangeKind::Cosmetic,
-                    "convert.firework_lost",
-                    "the firework effect was dropped",
-                    source,
-                )
-                .produced(produced),
-            )?;
+            let (code, message) = match options.fireworks {
+                FireworkLayout::None => ("convert.firework_lost", "the firework effect was dropped"),
+                FireworkLayout::Lines => (
+                    "convert.firework_lines",
+                    "the firework effect became six rainbow lines that flash through the touch, whether or not it is \
+                     hit",
+                ),
+            };
+            context.entry(ReportEntry::new(ChangeKind::Cosmetic, code, message, source).produced(produced))?;
         }
         if exact {
             context.report.summary.exact += 1;
@@ -501,7 +625,28 @@ pub fn ring_to_lines(
 
     let mut notes = context.notes;
     notes.sort_by_key(|note| note.beat);
-    context.report.summary.target_objects = notes.len();
+    let overflow = ConversionError::Overflow {
+        chart: chart.id.clone(),
+    };
+    let mut helpers = presentation::spin_lines(context.stars, context.tempo, &mut context.ids)
+        .and_then(|mut lines| {
+            lines.extend(presentation::converge_lines(
+                context.touches,
+                context.tempo,
+                &mut context.ids,
+            )?);
+            lines.extend(presentation::burst_lines(
+                context.bursts,
+                context.tempo,
+                &mut context.ids,
+            )?);
+            Ok(lines)
+        })
+        .map_err(|_| overflow)?;
+    for helper in &mut helpers {
+        helper.notes.sort_by_key(|note| note.beat);
+    }
+    context.report.summary.target_objects = notes.len() + helpers.iter().map(|line| line.notes.len()).sum::<usize>();
     let line = JudgeLine {
         id: line_id,
         name: "ring".into(),
@@ -524,7 +669,7 @@ pub fn ring_to_lines(
     };
     Ok((
         LinePlayfield {
-            lines: vec![line],
+            lines: std::iter::once(line).chain(helpers).collect(),
             ..LinePlayfield::default()
         },
         context.report,

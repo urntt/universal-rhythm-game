@@ -861,3 +861,37 @@ fn batch_inputs_can_be_patterns() {
     assert_eq!(nothing.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&nothing.stderr).contains("matches nothing"));
 }
+
+#[test]
+fn presentation_strategy_adds_effect_lines_and_flags_turn_them_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let line_count = |extra: &[&str]| {
+        let out = dir.path().join(format!("chart{}.json", extra.join("")));
+        let source = samples().join("simai/features");
+        let mut args = vec!["convert", path(&source), "--to", "rpe", "-o", path(&out)];
+        args.extend_from_slice(extra);
+        let output = urg(&args);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let chart: Value = serde_json::from_slice(&fs::read(&out).unwrap()).unwrap();
+        chart["judgeLineList"].as_array().unwrap().len()
+    };
+    assert_eq!(line_count(&[]), 1);
+    assert_eq!(line_count(&["--strategy", "gameplay"]), 1);
+    let shown = line_count(&["--strategy", "presentation"]);
+    assert!(shown > 1);
+    let fewer = line_count(&["--strategy", "presentation", "--stars", "plain", "--fireworks", "none"]);
+    assert!(fewer > 1 && fewer < shown, "{fewer} < {shown}");
+    assert_eq!(
+        line_count(&[
+            "--strategy",
+            "presentation",
+            "--stars",
+            "plain",
+            "--fireworks",
+            "none",
+            "--touches",
+            "hover"
+        ]),
+        1
+    );
+}

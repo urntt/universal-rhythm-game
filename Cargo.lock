@@ -1228,6 +1228,7 @@ name = "urg-converter"
 version = "0.1.0-alpha.1"
 dependencies = [
  "serde",
+ "serde_json",
  "thiserror",
  "urg-core",
  "urg-format-rpe",

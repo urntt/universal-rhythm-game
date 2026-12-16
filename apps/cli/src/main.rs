@@ -44,6 +44,10 @@ enum StrategyArg {
     Strict,
     /// Convert what can be converted and report the rest.
     BestEffort,
+    /// Like best-effort, with defaults that favor how the target plays.
+    Gameplay,
+    /// Like best-effort, with defaults that recreate how the source looks.
+    Presentation,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -94,6 +98,35 @@ enum FlicksArg {
     Tap,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum TouchesArg {
+    /// Above the lane of their area.
+    Hover,
+    /// Four pieces that close in on the touch's position.
+    Converge,
+    /// Plain notes on the line.
+    Line,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum StarsArg {
+    /// Plain taps.
+    Plain,
+    /// Taps that spin as they fall.
+    Spin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum FireworksArg {
+    /// Nothing.
+    None,
+    /// Six rainbow lines that flash through the touch.
+    Lines,
+}
+
 /// How to convert, from flags, a config file and a preset.
 #[derive(Debug, Clone, clap::Args)]
 struct ConversionArgs {
@@ -112,6 +145,15 @@ struct ConversionArgs {
     /// Lines to ring: what flicks become. Default: break-ex.
     #[arg(long, value_enum)]
     flicks: Option<FlicksArg>,
+    /// Ring to lines: where touch notes go. Default: converge with presentation, line with gameplay, else hover.
+    #[arg(long, value_enum)]
+    touches: Option<TouchesArg>,
+    /// Ring to lines: how star-shaped taps look. Default: spin with presentation, else plain.
+    #[arg(long, value_enum)]
+    stars: Option<StarsArg>,
+    /// Ring to lines: what touches with fireworks add. Default: lines with presentation, else none.
+    #[arg(long, value_enum)]
+    fireworks: Option<FireworksArg>,
     /// A TOML file with default settings in `[convert]` and named presets in `[presets.<name>]`.
     #[arg(long, env = "URG_CONFIG")]
     config: Option<PathBuf>,
@@ -129,6 +171,9 @@ impl ConversionArgs {
             lane_width: self.lane_width,
             drags: self.drags,
             flicks: self.flicks,
+            touches: self.touches,
+            stars: self.stars,
+            fireworks: self.fireworks,
             existing,
         };
         config::settings(self.config.as_deref(), self.preset.as_deref(), flags)

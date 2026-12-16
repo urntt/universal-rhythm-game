@@ -8,10 +8,12 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
-use urg_converter::{DragMapping, FlickMapping, LaneSource, Options, Strategy};
+use urg_converter::{
+    DragMapping, FireworkLayout, FlickMapping, LaneSource, Options, StarLayout, Strategy, TouchLayout,
+};
 
 use crate::batch::Existing;
-use crate::{DragsArg, FlicksArg, LanesArg, StrategyArg};
+use crate::{DragsArg, FireworksArg, FlicksArg, LanesArg, StarsArg, StrategyArg, TouchesArg};
 
 /// Conversion settings. A value that is not set falls back to the layer below.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
@@ -22,6 +24,9 @@ pub struct Settings {
     pub lane_width: Option<f64>,
     pub drags: Option<DragsArg>,
     pub flicks: Option<FlicksArg>,
+    pub touches: Option<TouchesArg>,
+    pub stars: Option<StarsArg>,
+    pub fireworks: Option<FireworksArg>,
     /// Only used by `urg batch convert`.
     pub existing: Option<Existing>,
 }
@@ -36,18 +41,24 @@ impl Settings {
             lane_width: self.lane_width.or(below.lane_width),
             drags: self.drags.or(below.drags),
             flicks: self.flicks.or(below.flicks),
+            touches: self.touches.or(below.touches),
+            stars: self.stars.or(below.stars),
+            fireworks: self.fireworks.or(below.fireworks),
             existing: self.existing.or(below.existing),
         }
     }
 
-    /// The converter options, with the built-in defaults for values no layer set.
+    /// The converter options, with the defaults of the chosen strategy for values no layer set.
     pub fn options(&self) -> Options {
-        let defaults = Options::default();
+        let strategy = self.strategy.map_or(Strategy::default(), |strategy| match strategy {
+            StrategyArg::Strict => Strategy::Strict,
+            StrategyArg::BestEffort => Strategy::BestEffort,
+            StrategyArg::Gameplay => Strategy::Gameplay,
+            StrategyArg::Presentation => Strategy::Presentation,
+        });
+        let defaults = Options::from(strategy);
         Options {
-            strategy: self.strategy.map_or(defaults.strategy, |strategy| match strategy {
-                StrategyArg::Strict => Strategy::Strict,
-                StrategyArg::BestEffort => Strategy::BestEffort,
-            }),
+            strategy,
             lanes: self.lanes.map_or(defaults.lanes, |lanes| match lanes {
                 LanesArg::Screen => LaneSource::Screen,
                 LanesArg::Line => LaneSource::Line,
@@ -62,6 +73,19 @@ impl Settings {
                 FlicksArg::Break => FlickMapping::Break,
                 FlicksArg::Ex => FlickMapping::Ex,
                 FlicksArg::Tap => FlickMapping::Tap,
+            }),
+            touches: self.touches.map_or(defaults.touches, |touches| match touches {
+                TouchesArg::Hover => TouchLayout::Hover,
+                TouchesArg::Converge => TouchLayout::Converge,
+                TouchesArg::Line => TouchLayout::Line,
+            }),
+            stars: self.stars.map_or(defaults.stars, |stars| match stars {
+                StarsArg::Plain => StarLayout::Plain,
+                StarsArg::Spin => StarLayout::Spin,
+            }),
+            fireworks: self.fireworks.map_or(defaults.fireworks, |fireworks| match fireworks {
+                FireworksArg::None => FireworkLayout::None,
+                FireworksArg::Lines => FireworkLayout::Lines,
             }),
         }
     }
@@ -170,6 +194,26 @@ existing = "skip"
         let without_preset = config.resolve(None, Settings::default())?.options();
         assert_eq!(without_preset.flicks, FlickMapping::Tap);
         assert_eq!(without_preset.lanes, LaneSource::Screen);
+        Ok(())
+    }
+
+    #[test]
+    fn a_strategy_from_one_layer_sets_the_defaults_of_the_others() -> Result<()> {
+        let config = Config::parse("[convert]\nstars = \"plain\"\n\n[presets.show]\nstrategy = \"presentation\"\n")?;
+        let options = config.resolve(Some("show"), Settings::default())?.options();
+        assert_eq!(options.strategy, Strategy::Presentation);
+        assert_eq!(
+            options.stars,
+            StarLayout::Plain,
+            "a value set in any layer wins over the strategy"
+        );
+        assert_eq!(options.touches, TouchLayout::Converge);
+        assert_eq!(options.fireworks, FireworkLayout::Lines);
+        let gameplay = Settings {
+            strategy: Some(StrategyArg::Gameplay),
+            ..Settings::default()
+        };
+        assert_eq!(gameplay.options().touches, TouchLayout::Line);
         Ok(())
     }
 
