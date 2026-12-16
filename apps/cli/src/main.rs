@@ -238,7 +238,8 @@ enum Command {
         #[command(subcommand)]
         command: BatchCommand,
     },
-    /// Print a shell completion script, for example `urg completions bash > ~/.local/share/bash-completion/completions/urg`.
+    /// Print a shell completion script, for example
+    /// `urg completions bash > ~/.local/share/bash-completion/completions/urg`.
     Completions {
         /// The shell to write the script for.
         shell: clap_complete::Shell,
