@@ -1,0 +1,786 @@
+//! Chart editing for Universal Rhythm Game.
+//!
+//! A [`Project`] holds one URC [`Document`] and a single undo and redo history for every chart, playfield and
+//! shared setting in it. Each call to [`Project::apply`] takes a list of [`Edit`]s and records them as one step:
+//! the step is undone and redone as a whole, and if any edit in it fails, none of them is kept.
+//!
+//! Edits address objects by their stable [`ObjectId`], never by position, so an editor selection or a script stays
+//! valid while other notes move around it. New notes and lines get fresh IDs that are not reused within the
+//! session, even after an undo; redoing an addition brings the object back with the same ID.
+//!
+//! ```
+//! use urg_core::Rational;
+//! use urg_editor::{Edit, Project};
+//! use urg_urc::ring::{Key, NoteModifiers, RingNote, RingNoteKind, RingPlayfield};
+//! use urg_urc::{Chart, Document, Extensions, ObjectId};
+//!
+//! let mut document = Document::new();
+//! document.charts.push(Chart::new("master", Rational::from(120)));
+//! let mut project = Project::new(document);
+//!
+//! let tap = RingNote {
+//!     id: ObjectId(0),
+//!     beat: Rational::from(4),
+//!     kind: RingNoteKind::Tap { key: Key::new(1)?, style: Default::default() },
+//!     modifiers: NoteModifiers::default(),
+//!     extensions: Extensions::new(),
+//! };
+//! let ids = project.apply("Add a tap", [Edit::AddRingNote { chart: "master".into(), note: tap }])?;
+//! assert_eq!(project.ring_note("master", ids[0]).map(|note| note.beat), Some(Rational::from(4)));
+//!
+//! assert_eq!(project.undo().as_deref(), Some("Add a tap"));
+//! assert!(project.ring_note("master", ids[0]).is_none());
+//! project.redo();
+//! assert!(project.ring_note("master", ids[0]).is_some());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use urg_core::Rational;
+use urg_urc::line::{JudgeLine, LineNote, LinePlayfield};
+use urg_urc::ring::{RingNote, RingPlayfield};
+use urg_urc::{Chart, Document, Metadata, ObjectId, Timing};
+
+/// One change to a project, addressed by chart ID and object ID.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "edit", rename_all = "snake_case")]
+pub enum Edit {
+    /// Replaces the song metadata shared by every chart.
+    SetMetadata(Metadata),
+    /// Replaces the offset and tempo of a chart.
+    SetTiming {
+        /// The chart ID.
+        chart: String,
+        /// The new timing.
+        timing: Timing,
+    },
+    /// Adds a chart at the end, for example a copy of another difficulty. The object IDs inside it are kept.
+    AddChart(Box<Chart>),
+    /// Removes a chart and everything in it.
+    RemoveChart {
+        /// The chart ID.
+        chart: String,
+    },
+    /// Adds a note to the ring playfield, creating the playfield if the chart has none. The note's `id` is ignored
+    /// and a fresh one is returned.
+    AddRingNote {
+        /// The chart ID.
+        chart: String,
+        /// The note.
+        note: RingNote,
+    },
+    /// Replaces the ring note with the same `id`. A note whose beat changes moves to its new place in beat order.
+    UpdateRingNote {
+        /// The chart ID.
+        chart: String,
+        /// The new note.
+        note: RingNote,
+    },
+    /// Removes a ring note.
+    RemoveRingNote {
+        /// The chart ID.
+        chart: String,
+        /// The note ID.
+        id: ObjectId,
+    },
+    /// Adds a judgment line at the end, with its notes. The chart must have a line playfield. The IDs in `line` and
+    /// its notes are ignored; the line's fresh ID is returned first, then its notes' in order.
+    AddLine {
+        /// The chart ID.
+        chart: String,
+        /// The line.
+        line: JudgeLine,
+    },
+    /// Replaces the properties and animations of the line with the same `id`. The line keeps its own notes and the
+    /// notes in `line` are ignored; use the note edits to change them.
+    UpdateLine {
+        /// The chart ID.
+        chart: String,
+        /// The new line.
+        line: JudgeLine,
+    },
+    /// Removes a judgment line and its notes. A line that other lines follow as their parent cannot be removed.
+    RemoveLine {
+        /// The chart ID.
+        chart: String,
+        /// The line ID.
+        id: ObjectId,
+    },
+    /// Adds a note to a judgment line. The note's `id` is ignored and a fresh one is returned.
+    AddLineNote {
+        /// The chart ID.
+        chart: String,
+        /// The line ID.
+        line: ObjectId,
+        /// The note.
+        note: LineNote,
+    },
+    /// Replaces the line note with the same `id`. The note stays on its line; a note whose beat changes moves to its
+    /// new place in beat order.
+    UpdateLineNote {
+        /// The chart ID.
+        chart: String,
+        /// The new note.
+        note: LineNote,
+    },
+    /// Removes a line note.
+    RemoveLineNote {
+        /// The chart ID.
+        chart: String,
+        /// The note ID.
+        id: ObjectId,
+    },
+}
+
+/// Why an edit could not be applied. When one edit in a step fails, the project is left as it was before the step.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum EditError {
+    /// No chart has the ID.
+    #[error("there is no chart \"{0}\"")]
+    ChartNotFound(String),
+    /// Another chart already has the ID.
+    #[error("a chart \"{0}\" already exists")]
+    DuplicateChart(String),
+    /// The chart has no ring note with the ID.
+    #[error("chart \"{chart}\" has no ring note {id}")]
+    RingNoteNotFound {
+        /// The chart ID.
+        chart: String,
+        /// The note ID.
+        id: ObjectId,
+    },
+    /// The chart has no judgment line with the ID.
+    #[error("chart \"{chart}\" has no judgment line {id}")]
+    LineNotFound {
+        /// The chart ID.
+        chart: String,
+        /// The line ID.
+        id: ObjectId,
+    },
+    /// The chart has no note on a judgment line with the ID.
+    #[error("chart \"{chart}\" has no line note {id}")]
+    LineNoteNotFound {
+        /// The chart ID.
+        chart: String,
+        /// The note ID.
+        id: ObjectId,
+    },
+    /// The chart has no line playfield to add a line to.
+    #[error("chart \"{0}\" has no judgment lines")]
+    NoLinePlayfield(String),
+    /// Other lines follow the line as their parent.
+    #[error("line {line} in chart \"{chart}\" is the parent of line {child}")]
+    LineHasChildren {
+        /// The chart ID.
+        chart: String,
+        /// The line to remove.
+        line: ObjectId,
+        /// A line that follows it.
+        child: ObjectId,
+    },
+    /// The parent would make the line follow itself.
+    #[error("line {line} in chart \"{chart}\" would end up following itself")]
+    ParentCycle {
+        /// The chart ID.
+        chart: String,
+        /// The line.
+        line: ObjectId,
+    },
+}
+
+/// A primitive change with chart and list positions already resolved. Running one returns its inverse, so undo and
+/// redo are the same operation in opposite directions.
+#[derive(Debug, Clone)]
+enum Op {
+    Metadata(Metadata),
+    Timing {
+        chart: usize,
+        timing: Timing,
+    },
+    InsertChart {
+        index: usize,
+        chart: Box<Chart>,
+    },
+    RemoveChart {
+        index: usize,
+    },
+    Ring {
+        chart: usize,
+        ring: Option<RingPlayfield>,
+    },
+    InsertRingNote {
+        chart: usize,
+        index: usize,
+        note: RingNote,
+    },
+    RemoveRingNote {
+        chart: usize,
+        index: usize,
+    },
+    InsertLine {
+        chart: usize,
+        index: usize,
+        line: Box<JudgeLine>,
+    },
+    RemoveLine {
+        chart: usize,
+        index: usize,
+    },
+    LineProperties {
+        chart: usize,
+        index: usize,
+        line: Box<JudgeLine>,
+    },
+    InsertLineNote {
+        chart: usize,
+        line: usize,
+        index: usize,
+        note: LineNote,
+    },
+    RemoveLineNote {
+        chart: usize,
+        line: usize,
+        index: usize,
+    },
+}
+
+/// One undo step: the label it was applied with and the inverse operations, in the order they were run.
+#[derive(Debug, Clone)]
+struct Step {
+    label: String,
+    inverse: Vec<Op>,
+}
+
+/// A document being edited, with its undo and redo history.
+#[derive(Debug, Clone)]
+pub struct Project {
+    document: Document,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+    /// The last object ID handed out in each chart, by chart ID. Kept after undo so that IDs are not reused.
+    last_ids: HashMap<String, u64>,
+    history_limit: Option<usize>,
+}
+
+impl Project {
+    /// Starts editing a document with an empty history and no limit on its length.
+    pub fn new(document: Document) -> Self {
+        Self {
+            document,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            last_ids: HashMap::new(),
+            history_limit: None,
+        }
+    }
+
+    /// Returns the document as it is now.
+    pub fn document(&self) -> &Document {
+        &self.document
+    }
+
+    /// Ends editing and returns the document.
+    pub fn into_document(self) -> Document {
+        self.document
+    }
+
+    /// Keeps at most `limit` undo steps, dropping the oldest first. `None` keeps every step.
+    pub fn set_history_limit(&mut self, limit: Option<usize>) {
+        self.history_limit = limit;
+        self.trim_history();
+    }
+
+    /// Returns the labels of the steps that can be undone, oldest first.
+    pub fn history(&self) -> impl Iterator<Item = &str> {
+        self.undo.iter().map(|step| step.label.as_str())
+    }
+
+    /// Returns the labels of the steps that can be redone, the next one first.
+    pub fn redo_history(&self) -> impl Iterator<Item = &str> {
+        self.redo.iter().rev().map(|step| step.label.as_str())
+    }
+
+    /// Returns whether there is a step to undo.
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    /// Returns whether there is a step to redo.
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Returns the ring note with the ID.
+    pub fn ring_note(&self, chart: &str, id: ObjectId) -> Option<&RingNote> {
+        self.document
+            .chart(chart)?
+            .ring
+            .as_ref()?
+            .notes
+            .iter()
+            .find(|note| note.id == id)
+    }
+
+    /// Returns the judgment line with the ID.
+    pub fn line(&self, chart: &str, id: ObjectId) -> Option<&JudgeLine> {
+        self.document
+            .chart(chart)?
+            .lines
+            .as_ref()?
+            .lines
+            .iter()
+            .find(|line| line.id == id)
+    }
+
+    /// Returns the line note with the ID and the ID of the line it is on.
+    pub fn line_note(&self, chart: &str, id: ObjectId) -> Option<(ObjectId, &LineNote)> {
+        self.document
+            .chart(chart)?
+            .lines
+            .as_ref()?
+            .lines
+            .iter()
+            .find_map(|line| line.notes.iter().find(|note| note.id == id).map(|note| (line.id, note)))
+    }
+
+    /// Applies the edits in order as one undo step and returns the IDs of the notes and lines they created, in the
+    /// order they were created.
+    ///
+    /// Applying a step clears the redo history. A step with no edits records nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first edit's error. The project, including its history, is then left as it was.
+    pub fn apply(
+        &mut self,
+        label: impl Into<String>,
+        edits: impl IntoIterator<Item = Edit>,
+    ) -> Result<Vec<ObjectId>, EditError> {
+        let last_ids = self.last_ids.clone();
+        let mut inverse = Vec::new();
+        let mut created = Vec::new();
+        for edit in edits {
+            if let Err(error) = self.plan(edit, &mut inverse, &mut created) {
+                for op in inverse.into_iter().rev() {
+                    run(&mut self.document, op);
+                }
+                // Nothing outside the failed step has seen the IDs it handed out, so they can be handed out again.
+                self.last_ids = last_ids;
+                return Err(error);
+            }
+        }
+        if !inverse.is_empty() {
+            self.undo.push(Step {
+                label: label.into(),
+                inverse,
+            });
+            self.redo.clear();
+            self.trim_history();
+        }
+        Ok(created)
+    }
+
+    /// Undoes the latest step and returns its label, or `None` when there is nothing to undo.
+    pub fn undo(&mut self) -> Option<String> {
+        let step = self.undo.pop()?;
+        let redone = self.replay(step);
+        let label = redone.label.clone();
+        self.redo.push(redone);
+        Some(label)
+    }
+
+    /// Redoes the latest undone step and returns its label, or `None` when there is nothing to redo.
+    pub fn redo(&mut self) -> Option<String> {
+        let step = self.redo.pop()?;
+        let undone = self.replay(step);
+        let label = undone.label.clone();
+        self.undo.push(undone);
+        Some(label)
+    }
+
+    /// Runs a step's operations backwards and returns the step that reverses it.
+    fn replay(&mut self, step: Step) -> Step {
+        let inverse = step
+            .inverse
+            .into_iter()
+            .rev()
+            .map(|op| run(&mut self.document, op))
+            .collect();
+        Step {
+            label: step.label,
+            inverse,
+        }
+    }
+
+    fn trim_history(&mut self) {
+        if let Some(limit) = self.history_limit
+            && self.undo.len() > limit
+        {
+            let excess = self.undo.len() - limit;
+            self.undo.drain(..excess);
+        }
+    }
+
+    fn allocate(&mut self, chart: usize) -> ObjectId {
+        let chart = &self.document.charts[chart];
+        let last = self
+            .last_ids
+            .entry(chart.id.clone())
+            .or_insert_with(|| chart.max_object_id().map_or(0, |id| id.0));
+        *last += 1;
+        ObjectId(*last)
+    }
+
+    fn chart_index(&self, id: &str) -> Result<usize, EditError> {
+        self.document
+            .charts
+            .iter()
+            .position(|chart| chart.id == id)
+            .ok_or_else(|| EditError::ChartNotFound(id.to_owned()))
+    }
+
+    /// Resolves one edit into operations, runs them and collects their inverses.
+    fn plan(&mut self, edit: Edit, inverse: &mut Vec<Op>, created: &mut Vec<ObjectId>) -> Result<(), EditError> {
+        let mut push = |document: &mut Document, op: Op| inverse.push(run(document, op));
+        match edit {
+            Edit::SetMetadata(metadata) => push(&mut self.document, Op::Metadata(metadata)),
+            Edit::SetTiming { chart, timing } => {
+                let chart = self.chart_index(&chart)?;
+                push(&mut self.document, Op::Timing { chart, timing });
+            }
+            Edit::AddChart(chart) => {
+                if self.document.chart(&chart.id).is_some() {
+                    return Err(EditError::DuplicateChart(chart.id));
+                }
+                // A chart added under an ID used earlier in the session keeps counting from where that chart left
+                // off, and never below the IDs the new chart already uses.
+                let max = chart.max_object_id().map_or(0, |id| id.0);
+                if let Some(last) = self.last_ids.get_mut(&chart.id) {
+                    *last = (*last).max(max);
+                }
+                let index = self.document.charts.len();
+                push(&mut self.document, Op::InsertChart { index, chart });
+            }
+            Edit::RemoveChart { chart } => {
+                let index = self.chart_index(&chart)?;
+                push(&mut self.document, Op::RemoveChart { index });
+            }
+            Edit::AddRingNote { chart, mut note } => {
+                let chart = self.chart_index(&chart)?;
+                if self.document.charts[chart].ring.is_none() {
+                    push(
+                        &mut self.document,
+                        Op::Ring {
+                            chart,
+                            ring: Some(RingPlayfield::default()),
+                        },
+                    );
+                }
+                note.id = self.allocate(chart);
+                created.push(note.id);
+                let notes = ring_notes(&self.document, chart);
+                let index = insertion_point(notes, |note| note.beat, note.beat);
+                push(&mut self.document, Op::InsertRingNote { chart, index, note });
+            }
+            Edit::UpdateRingNote { chart: name, note } => {
+                let chart = self.chart_index(&name)?;
+                let notes = ring_notes(&self.document, chart);
+                let index = notes
+                    .iter()
+                    .position(|old| old.id == note.id)
+                    .ok_or(EditError::RingNoteNotFound {
+                        chart: name,
+                        id: note.id,
+                    })?;
+                let same_beat = notes[index].beat == note.beat;
+                push(&mut self.document, Op::RemoveRingNote { chart, index });
+                let notes = ring_notes(&self.document, chart);
+                let index = if same_beat {
+                    index
+                } else {
+                    insertion_point(notes, |note| note.beat, note.beat)
+                };
+                push(&mut self.document, Op::InsertRingNote { chart, index, note });
+            }
+            Edit::RemoveRingNote { chart: name, id } => {
+                let chart = self.chart_index(&name)?;
+                let index = ring_notes(&self.document, chart)
+                    .iter()
+                    .position(|note| note.id == id)
+                    .ok_or(EditError::RingNoteNotFound { chart: name, id })?;
+                push(&mut self.document, Op::RemoveRingNote { chart, index });
+            }
+            Edit::AddLine { chart: name, mut line } => {
+                let chart = self.chart_index(&name)?;
+                let Some(playfield) = &self.document.charts[chart].lines else {
+                    return Err(EditError::NoLinePlayfield(name));
+                };
+                if let Some(parent) = line.parent
+                    && !playfield.lines.iter().any(|line| line.id == parent)
+                {
+                    return Err(EditError::LineNotFound {
+                        chart: name,
+                        id: parent,
+                    });
+                }
+                let index = playfield.lines.len();
+                line.id = self.allocate(chart);
+                created.push(line.id);
+                for note in &mut line.notes {
+                    note.id = self.allocate(chart);
+                    created.push(note.id);
+                }
+                // Notes are kept in beat order; a stable sort leaves notes on the same beat as written.
+                line.notes.sort_by_key(|note| note.beat);
+                push(
+                    &mut self.document,
+                    Op::InsertLine {
+                        chart,
+                        index,
+                        line: Box::new(line),
+                    },
+                );
+            }
+            Edit::UpdateLine { chart: name, mut line } => {
+                let chart = self.chart_index(&name)?;
+                let lines = judge_lines(&self.document, chart, &name)?;
+                let index = lines
+                    .iter()
+                    .position(|old| old.id == line.id)
+                    .ok_or_else(|| EditError::LineNotFound {
+                        chart: name.clone(),
+                        id: line.id,
+                    })?;
+                if let Some(parent) = line.parent {
+                    check_parent(lines, line.id, parent, &name)?;
+                }
+                line.notes = Vec::new();
+                push(
+                    &mut self.document,
+                    Op::LineProperties {
+                        chart,
+                        index,
+                        line: Box::new(line),
+                    },
+                );
+            }
+            Edit::RemoveLine { chart: name, id } => {
+                let chart = self.chart_index(&name)?;
+                let lines = judge_lines(&self.document, chart, &name)?;
+                let index = lines
+                    .iter()
+                    .position(|line| line.id == id)
+                    .ok_or_else(|| EditError::LineNotFound {
+                        chart: name.clone(),
+                        id,
+                    })?;
+                if let Some(child) = lines.iter().find(|line| line.parent == Some(id)) {
+                    return Err(EditError::LineHasChildren {
+                        chart: name,
+                        line: id,
+                        child: child.id,
+                    });
+                }
+                push(&mut self.document, Op::RemoveLine { chart, index });
+            }
+            Edit::AddLineNote {
+                chart: name,
+                line,
+                mut note,
+            } => {
+                let chart = self.chart_index(&name)?;
+                let line = judge_lines(&self.document, chart, &name)?
+                    .iter()
+                    .position(|candidate| candidate.id == line)
+                    .ok_or_else(|| EditError::LineNotFound {
+                        chart: name.clone(),
+                        id: line,
+                    })?;
+                note.id = self.allocate(chart);
+                created.push(note.id);
+                let notes = &judge_lines(&self.document, chart, &name)?[line].notes;
+                let index = insertion_point(notes, |note| note.beat, note.beat);
+                push(
+                    &mut self.document,
+                    Op::InsertLineNote {
+                        chart,
+                        line,
+                        index,
+                        note,
+                    },
+                );
+            }
+            Edit::UpdateLineNote { chart: name, note } => {
+                let chart = self.chart_index(&name)?;
+                let (line, index) =
+                    find_line_note(judge_lines(&self.document, chart, &name)?, note.id).ok_or_else(|| {
+                        EditError::LineNoteNotFound {
+                            chart: name.clone(),
+                            id: note.id,
+                        }
+                    })?;
+                let same_beat = judge_lines(&self.document, chart, &name)?[line].notes[index].beat == note.beat;
+                push(&mut self.document, Op::RemoveLineNote { chart, line, index });
+                let index = if same_beat {
+                    index
+                } else {
+                    let notes = &judge_lines(&self.document, chart, &name)?[line].notes;
+                    insertion_point(notes, |note| note.beat, note.beat)
+                };
+                push(
+                    &mut self.document,
+                    Op::InsertLineNote {
+                        chart,
+                        line,
+                        index,
+                        note,
+                    },
+                );
+            }
+            Edit::RemoveLineNote { chart: name, id } => {
+                let chart = self.chart_index(&name)?;
+                let (line, index) = find_line_note(judge_lines(&self.document, chart, &name)?, id)
+                    .ok_or(EditError::LineNoteNotFound { chart: name, id })?;
+                push(&mut self.document, Op::RemoveLineNote { chart, line, index });
+            }
+        }
+        Ok(())
+    }
+}
+
+fn ring_notes(document: &Document, chart: usize) -> &[RingNote] {
+    document.charts[chart]
+        .ring
+        .as_ref()
+        .map_or(&[], |ring| ring.notes.as_slice())
+}
+
+fn judge_lines<'a>(document: &'a Document, chart: usize, name: &str) -> Result<&'a [JudgeLine], EditError> {
+    document.charts[chart]
+        .lines
+        .as_ref()
+        .map(|lines| lines.lines.as_slice())
+        .ok_or_else(|| EditError::NoLinePlayfield(name.to_owned()))
+}
+
+fn find_line_note(lines: &[JudgeLine], id: ObjectId) -> Option<(usize, usize)> {
+    lines.iter().enumerate().find_map(|(line, candidate)| {
+        candidate
+            .notes
+            .iter()
+            .position(|note| note.id == id)
+            .map(|index| (line, index))
+    })
+}
+
+/// Checks that following `parent` keeps the parent chain of `line` free of loops.
+fn check_parent(lines: &[JudgeLine], line: ObjectId, parent: ObjectId, chart: &str) -> Result<(), EditError> {
+    let mut current = Some(parent);
+    // A chain longer than the number of lines must have a loop that was already in the document; stop there
+    // instead of walking forever.
+    for _ in 0..=lines.len() {
+        let Some(id) = current else {
+            return Ok(());
+        };
+        if id == line {
+            return Err(EditError::ParentCycle {
+                chart: chart.to_owned(),
+                line,
+            });
+        }
+        let Some(next) = lines.iter().find(|candidate| candidate.id == id) else {
+            return Err(EditError::LineNotFound {
+                chart: chart.to_owned(),
+                id,
+            });
+        };
+        current = next.parent;
+    }
+    Ok(())
+}
+
+/// Returns where a note on `beat` goes: after every note on the same or an earlier beat, so notes written at the
+/// same beat keep their order.
+fn insertion_point<T>(notes: &[T], beat_of: impl Fn(&T) -> Rational, beat: Rational) -> usize {
+    notes.partition_point(|note| beat_of(note) <= beat)
+}
+
+/// Runs one operation and returns the operation that reverses it.
+///
+/// The positions in an operation were resolved against the document as it is when the operation runs, so the
+/// indexing here cannot go out of bounds unless the history and the document have come apart.
+fn run(document: &mut Document, op: Op) -> Op {
+    match op {
+        Op::Metadata(metadata) => Op::Metadata(std::mem::replace(&mut document.metadata, metadata)),
+        Op::Timing { chart, timing } => Op::Timing {
+            chart,
+            timing: std::mem::replace(&mut document.charts[chart].timing, timing),
+        },
+        Op::InsertChart { index, chart } => {
+            document.charts.insert(index, *chart);
+            Op::RemoveChart { index }
+        }
+        Op::RemoveChart { index } => Op::InsertChart {
+            index,
+            chart: Box::new(document.charts.remove(index)),
+        },
+        Op::Ring { chart, ring } => Op::Ring {
+            chart,
+            ring: std::mem::replace(&mut document.charts[chart].ring, ring),
+        },
+        Op::InsertRingNote { chart, index, note } => {
+            ring_mut(document, chart).notes.insert(index, note);
+            Op::RemoveRingNote { chart, index }
+        }
+        Op::RemoveRingNote { chart, index } => Op::InsertRingNote {
+            chart,
+            index,
+            note: ring_mut(document, chart).notes.remove(index),
+        },
+        Op::InsertLine { chart, index, line } => {
+            lines_mut(document, chart).lines.insert(index, *line);
+            Op::RemoveLine { chart, index }
+        }
+        Op::RemoveLine { chart, index } => Op::InsertLine {
+            chart,
+            index,
+            line: Box::new(lines_mut(document, chart).lines.remove(index)),
+        },
+        Op::LineProperties { chart, index, mut line } => {
+            let current = &mut lines_mut(document, chart).lines[index];
+            std::mem::swap(&mut line.notes, &mut current.notes);
+            std::mem::swap(current, &mut line);
+            // `line` now holds the old properties, and the notes went back to the document with the new ones.
+            Op::LineProperties { chart, index, line }
+        }
+        Op::InsertLineNote {
+            chart,
+            line,
+            index,
+            note,
+        } => {
+            lines_mut(document, chart).lines[line].notes.insert(index, note);
+            Op::RemoveLineNote { chart, line, index }
+        }
+        Op::RemoveLineNote { chart, line, index } => Op::InsertLineNote {
+            chart,
+            line,
+            index,
+            note: lines_mut(document, chart).lines[line].notes.remove(index),
+        },
+    }
+}
+
+fn ring_mut(document: &mut Document, chart: usize) -> &mut RingPlayfield {
+    document.charts[chart].ring.get_or_insert_with(RingPlayfield::default)
+}
+
+fn lines_mut(document: &mut Document, chart: usize) -> &mut LinePlayfield {
+    document.charts[chart].lines.get_or_insert_with(LinePlayfield::default)
+}
+
+#[cfg(test)]
+mod tests;

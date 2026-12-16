@@ -71,6 +71,7 @@ cargo +nightly fuzz run simai -- -max_total_time=60
 | `urg-format-simai` | `crates/formats/simai` | Simai（`maidata.txt`）读写 |
 | `urg-format-rpe` | `crates/formats/rpe` | Re:PhiEdit（RPE JSON）读写 |
 | `urg-converter` | `crates/converter` | 圆环式与判定线玩法互转，生成可定位的转换报告 |
+| `urg-editor` | `crates/editor` | 按 ID 编辑谱面，整个工程共用的撤销与重做历史 |
 | `urg-cli` | `apps/cli` | 命令行工具 `urg` |
 | `urg-tests` | `tests` | 跨包集成测试、Schema 一致性和健壮性测试；手写的 CC0 样例在 `tests/samples` |
 

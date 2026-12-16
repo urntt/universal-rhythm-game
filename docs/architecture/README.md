@@ -8,6 +8,8 @@
 apps/cli (urg-cli)
  ├── crates/converter (urg-converter)
  │    └── crates/urc
+ ├── crates/editor (urg-editor)
+ │    └── crates/urc
  ├── crates/formats/simai (urg-format-simai)
  │    └── crates/urc
  ├── crates/formats/rpe (urg-format-rpe)
@@ -44,6 +46,17 @@ apps/cli (urg-cli)
 
 `convert(document, target, strategy)` 把每张谱面转换到目标玩法，返回新文档和报告。报告项记录变化类别（近似、丢失、外观）、诊断和生成的对象 ID；调用方用导入时的 `SourceMap` 把报告定位到原文件。规则见[跨玩法转换](../compatibility/conversion.md)。
 
+### urg-editor
+
+制谱核心的第一部分。`Project` 持有一份文档和整个工程共用的一条撤销与重做历史。`apply(label, edits)` 按顺序执行一组 `Edit`，记为一步：一起撤销、一起重做；其中任何一项失败，文档和历史都保持原样。
+
+- `Edit` 按谱面 ID 和对象 ID 定位，不按列表位置，所以编辑器的选择在其他音符移动后仍然有效。可序列化，便于脚本和以后的工程历史文件使用。
+- 新增的音符和判定线获得新 ID，本次编辑中不再复用，撤销后也不复用；重做时对象带着原来的 ID 回来。
+- 音符始终按拍位排序。拍位改变的音符移到新位置；拍位不变的修改留在原位，同一拍音符的先后不变。撤销时回到原来的列表位置。
+- 判定线改属性时保留自己的音符。有子线跟随的判定线不能删除，父线不能形成环。
+- 每项编辑在内部拆成带列表位置的基本操作，执行后得到逆操作。撤销和重做都是倒序执行逆操作，因此不需要为每种编辑单独写撤销逻辑。
+- 历史条数上限可设置，超出时丢弃最早的步骤。关闭后保留历史、自动保存与版本对比尚未实现。
+
 ### urg-cli
 
 命令行入口，负责识别输入（URC 文件或文件夹、Simai 文件夹、RPE JSON）、收集资源文件、选择输出形式（`.urc`、单个文件或带资源的文件夹）和打印诊断。错误处理用 `anyhow`，库内用 `thiserror`。
@@ -63,6 +76,7 @@ apps/cli (urg-cli)
 | 校验 | `tests/tests/validation.rs`，在样谱副本上逐项制造问题，确认 `validate` 报出对应代码并指向出错的对象 |
 | 边界情况 | `tests/tests/edge_cases.rs`，覆盖导出时跳过或近似的内容、损坏的判定线与父线、自定义画布、重叠音符和 BPM 为 0 等样谱碰不到的分支 |
 | 解包安全 | `tests/tests/unpack.rs`，确认越出目标文件夹的条目、超出条目数或大小上限的压缩包、缺少 `urc.json` 的压缩包在写入前就被拒绝 |
-| 编辑后往返 | `tests/tests/edit_round_trip.rs`，通过 Rust API 改一个 Tap 或判定线音符与事件，导出再读回，修改生效且其余内容（含相邻 Slide、父线、未知字段）不变 |
+| 编辑核心 | `crates/editor/src/tests.rs`，撤销与重做、ID 不复用、失败步骤不留痕迹、跨谱面的历史顺序、历史上限、父线与判定线音符 |
+| 编辑后往返 | `tests/tests/edit_round_trip.rs`，通过 Rust API 或 `urg-editor` 按 ID 改一个 Tap 或判定线音符与事件，撤销再重做后导出读回，修改生效且其余内容（含相邻 Slide、父线、未知字段）不变 |
 | 健壮性 | `tests/tests/robustness.rs`，用固定种子随机损坏样谱，确认读取、校验、导出和转换都不崩溃 |
 | 模糊测试 | `fuzz/`，`cargo-fuzz` 目标 `simai`、`rpe`、`urc`，由每周的 Fuzz 工作流运行 |

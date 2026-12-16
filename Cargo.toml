@@ -4,6 +4,7 @@ members = [
     "apps/cli",
     "crates/converter",
     "crates/core",
+    "crates/editor",
     "crates/formats/rpe",
     "crates/formats/simai",
     "crates/urc",
@@ -21,6 +22,7 @@ publish = false
 [workspace.dependencies]
 urg-converter = { path = "crates/converter", version = "0.1.0-alpha.1" }
 urg-core = { path = "crates/core", version = "0.1.0-alpha.1" }
+urg-editor = { path = "crates/editor", version = "0.1.0-alpha.1" }
 urg-format-rpe = { path = "crates/formats/rpe", version = "0.1.0-alpha.1" }
 urg-format-simai = { path = "crates/formats/simai", version = "0.1.0-alpha.1" }
 urg-urc = { path = "crates/urc", version = "0.1.0-alpha.1" }

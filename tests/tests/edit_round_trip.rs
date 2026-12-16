@@ -1,9 +1,10 @@
 //! M1 acceptance: a chart edited through the Rust API and exported reads back with the edit applied and everything
-//! else intact.
+//! else intact. The `urg-editor` tests also undo and redo the edit before exporting, as the M2 editing core plans.
 
 use std::path::Path;
 
 use urg_core::Rational;
+use urg_editor::{Edit, Project};
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::line::EventValue;
@@ -86,5 +87,123 @@ fn editing_an_rpe_note_and_event_keeps_the_lines_and_unknown_fields() {
             .extensions
             .object("rpe")
             .is_some_and(|data| data.contains_key("futureField"))
+    );
+}
+
+#[test]
+fn moving_a_simai_tap_by_id_survives_undo_redo_and_export() {
+    let document = Simai
+        .import(&sample("simai/features/maidata.txt"))
+        .expect("the sample reads")
+        .document;
+    let chart = document.charts[0].id.clone();
+    let original = document.clone();
+    let mut project = Project::new(document);
+
+    // The tap on key 5 at beat 10 moves half a beat later. Nothing lies between it and the slides at beat 11, so the
+    // notes keep their order and the reread chart gets the same IDs.
+    let mut tap = project.document().charts[0]
+        .ring
+        .as_ref()
+        .expect("a ring chart")
+        .notes
+        .iter()
+        .find(|note| {
+            note.beat == Rational::from(10) && matches!(note.kind, RingNoteKind::Tap { key, .. } if key.number() == 5)
+        })
+        .expect("the tap on key 5 at beat 10")
+        .clone();
+    let id = tap.id;
+    let later = Rational::new(21, 2).expect("a beat");
+    tap.beat = later;
+    project
+        .apply(
+            "Move tap",
+            [Edit::UpdateRingNote {
+                chart: chart.clone(),
+                note: tap,
+            }],
+        )
+        .expect("the edit applies");
+    let edited = project.document().clone();
+
+    assert_eq!(project.undo().as_deref(), Some("Move tap"));
+    assert_eq!(project.document(), &original, "undo restores the chart exactly");
+    assert_eq!(
+        project.ring_note(&chart, id).map(|note| note.beat),
+        Some(Rational::from(10))
+    );
+    project.redo();
+    assert_eq!(project.document(), &edited);
+
+    let reread = reread(&Simai, project.document());
+    assert_eq!(
+        &reread,
+        project.document(),
+        "the edit reads back and nothing else changes"
+    );
+    let moved = reread.charts[0]
+        .ring
+        .as_ref()
+        .expect("a ring chart")
+        .notes
+        .iter()
+        .find(|note| note.id == id)
+        .expect("the moved tap");
+    assert_eq!(moved.beat, later);
+}
+
+#[test]
+fn editing_an_rpe_line_and_note_by_id_survives_undo_redo_and_export() {
+    let document = Rpe
+        .import(&sample("rpe/features/chart.json"))
+        .expect("the sample reads")
+        .document;
+    let chart = document.charts[0].id.clone();
+    let lines = &document.charts[0].lines.as_ref().expect("a line chart").lines;
+    let mut note = lines[0].notes[0].clone();
+    let mut line = lines[0].clone();
+    let original = document.clone();
+    let mut project = Project::new(document);
+
+    note.position_x = -300.0;
+    line.name = "edited".into();
+    line.layers[0].rotate[1].to = EventValue::Number(45.0);
+    project
+        .apply(
+            "Edit line",
+            [
+                Edit::UpdateLineNote {
+                    chart: chart.clone(),
+                    note: note.clone(),
+                },
+                Edit::UpdateLine {
+                    chart: chart.clone(),
+                    line: line.clone(),
+                },
+            ],
+        )
+        .expect("the edits apply");
+    project.undo();
+    assert_eq!(project.document(), &original);
+    project.redo();
+
+    let reread = reread(&Rpe, project.document());
+    assert_eq!(
+        &reread,
+        project.document(),
+        "the edits read back and nothing else changes"
+    );
+    let (_, stored) = Project::new(reread.clone())
+        .line_note(&chart, note.id)
+        .map(|(line, note)| (line, note.clone()))
+        .expect("the note");
+    assert_eq!(stored.position_x, -300.0);
+    assert_eq!(
+        Project::new(reread)
+            .line(&chart, line.id)
+            .map(|line| line.name.clone())
+            .as_deref(),
+        Some("edited")
     );
 }

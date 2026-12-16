@@ -1,0 +1,552 @@
+use urg_core::Rational;
+use urg_urc::line::{ExtendedEvents, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide};
+use urg_urc::ring::{Key, NoteModifiers, RingNote, RingNoteKind};
+use urg_urc::{Chart, Document, Extensions, ObjectId};
+
+use crate::{Edit, EditError, Project};
+
+fn tap(key: u8, beat: i64) -> RingNote {
+    RingNote {
+        id: ObjectId(0),
+        beat: Rational::from(beat),
+        kind: RingNoteKind::Tap {
+            key: Key::new(key).expect("a key"),
+            style: Default::default(),
+        },
+        modifiers: NoteModifiers::default(),
+        extensions: Extensions::new(),
+    }
+}
+
+fn line(parent: Option<ObjectId>, notes: Vec<LineNote>) -> JudgeLine {
+    JudgeLine {
+        id: ObjectId(0),
+        name: String::new(),
+        texture: None,
+        parent,
+        rotate_with_parent: false,
+        z_order: 0,
+        is_cover: true,
+        bpm_factor: 1.0,
+        layers: Vec::new(),
+        extended: ExtendedEvents::default(),
+        notes,
+        extensions: Extensions::new(),
+    }
+}
+
+fn line_note(beat: i64, x: f64) -> LineNote {
+    LineNote {
+        id: ObjectId(0),
+        kind: LineNoteKind::Tap,
+        beat: Rational::from(beat),
+        end_beat: Rational::from(beat),
+        position_x: x,
+        side: LineSide::default(),
+        is_fake: false,
+        speed: 1.0,
+        size: 1.0,
+        judge_area: 1.0,
+        y_offset: 0.0,
+        visible_time: 999.0,
+        alpha: 255.0,
+        hitsound: None,
+        extensions: Extensions::new(),
+    }
+}
+
+fn add_tap(chart: &str, key: u8, beat: i64) -> Edit {
+    Edit::AddRingNote {
+        chart: chart.into(),
+        note: tap(key, beat),
+    }
+}
+
+/// A project with an empty `ring` chart and an empty `lines` chart.
+fn project() -> Project {
+    let mut document = Document::new();
+    document.charts.push(Chart::new("ring", Rational::from(120)));
+    let mut lines = Chart::new("lines", Rational::from(120));
+    lines.lines = Some(LinePlayfield::default());
+    document.charts.push(lines);
+    Project::new(document)
+}
+
+fn ring_beats(project: &Project) -> Vec<(u64, Rational)> {
+    project.document().charts[0]
+        .ring
+        .as_ref()
+        .map(|ring| ring.notes.iter().map(|note| (note.id.0, note.beat)).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn undo_and_redo_bring_back_the_same_note() {
+    let mut project = project();
+    let before = project.document().clone();
+    let ids = project.apply("Add", [add_tap("ring", 1, 4)]).expect("applies");
+    let after = project.document().clone();
+
+    assert_eq!(project.undo().as_deref(), Some("Add"));
+    assert_eq!(project.document(), &before, "the playfield made for the note goes too");
+    assert_eq!(project.redo().as_deref(), Some("Add"));
+    assert_eq!(project.document(), &after);
+    assert!(project.ring_note("ring", ids[0]).is_some());
+    assert_eq!(project.undo(), Some("Add".into()));
+    assert_eq!(project.undo(), None);
+}
+
+#[test]
+fn ids_are_not_reused_after_undo() {
+    let mut project = project();
+    let first = project.apply("Add", [add_tap("ring", 1, 4)]).expect("applies");
+    project.undo();
+    let second = project.apply("Add again", [add_tap("ring", 2, 4)]).expect("applies");
+    assert_ne!(first, second);
+    assert!(!project.can_redo(), "a new step clears the redo history");
+}
+
+#[test]
+fn ids_continue_after_the_largest_one_in_the_chart() {
+    let mut document = Document::new();
+    let mut chart = Chart::new("ring", Rational::from(120));
+    let mut existing = tap(1, 0);
+    existing.id = ObjectId(41);
+    chart.ring = Some(urg_urc::ring::RingPlayfield {
+        notes: vec![existing],
+        speed_changes: Vec::new(),
+    });
+    document.charts.push(chart);
+    let mut project = Project::new(document);
+    assert_eq!(project.apply("Add", [add_tap("ring", 2, 1)]), Ok(vec![ObjectId(42)]));
+}
+
+#[test]
+fn moving_a_note_keeps_beat_order_and_undo_puts_it_back() {
+    let mut project = project();
+    let ids = project
+        .apply(
+            "Add",
+            [
+                add_tap("ring", 1, 1),
+                add_tap("ring", 2, 2),
+                add_tap("ring", 3, 2),
+                add_tap("ring", 4, 3),
+            ],
+        )
+        .expect("applies");
+    let before = ring_beats(&project);
+
+    let mut moved = project.ring_note("ring", ids[0]).expect("the note").clone();
+    moved.beat = Rational::from(5);
+    project
+        .apply(
+            "Move",
+            [Edit::UpdateRingNote {
+                chart: "ring".into(),
+                note: moved,
+            }],
+        )
+        .expect("applies");
+    let beats: Vec<_> = ring_beats(&project).into_iter().map(|(_, beat)| beat).collect();
+    assert!(beats.is_sorted(), "{beats:?}");
+    assert_eq!(ring_beats(&project).last().map(|(id, _)| *id), Some(ids[0].0));
+
+    project.undo();
+    assert_eq!(
+        ring_beats(&project),
+        before,
+        "the note goes back to its place in the list"
+    );
+}
+
+#[test]
+fn editing_a_note_on_the_same_beat_keeps_its_place_among_same_beat_notes() {
+    let mut project = project();
+    let ids = project
+        .apply("Add", [add_tap("ring", 2, 2), add_tap("ring", 3, 2)])
+        .expect("applies");
+    let mut changed = project.ring_note("ring", ids[0]).expect("the note").clone();
+    changed.modifiers.is_break = true;
+    project
+        .apply(
+            "Break",
+            [Edit::UpdateRingNote {
+                chart: "ring".into(),
+                note: changed,
+            }],
+        )
+        .expect("applies");
+    let order: Vec<_> = ring_beats(&project).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(order, vec![ids[0].0, ids[1].0]);
+}
+
+#[test]
+fn a_failing_edit_leaves_the_project_as_it_was() {
+    let mut project = project();
+    project.apply("First", [add_tap("ring", 1, 1)]).expect("applies");
+    let before = project.document().clone();
+
+    let error = project
+        .apply(
+            "Broken",
+            [
+                add_tap("ring", 2, 2),
+                Edit::RemoveRingNote {
+                    chart: "ring".into(),
+                    id: ObjectId(999),
+                },
+            ],
+        )
+        .expect_err("the second edit fails");
+    assert_eq!(
+        error,
+        EditError::RingNoteNotFound {
+            chart: "ring".into(),
+            id: ObjectId(999)
+        }
+    );
+    assert_eq!(project.document(), &before);
+    assert_eq!(project.history().collect::<Vec<_>>(), vec!["First"]);
+    // The failed step's ID is handed out again, since nothing saw it.
+    assert_eq!(project.apply("Second", [add_tap("ring", 2, 2)]), Ok(vec![ObjectId(2)]));
+}
+
+#[test]
+fn one_history_covers_every_chart_in_the_order_of_editing() {
+    let mut project = project();
+    project.apply("Ring tap", [add_tap("ring", 1, 1)]).expect("applies");
+    project
+        .apply(
+            "Line",
+            [Edit::AddLine {
+                chart: "lines".into(),
+                line: line(None, Vec::new()),
+            }],
+        )
+        .expect("applies");
+    let mut metadata = project.document().metadata.clone();
+    metadata.title = "New title".into();
+    project.apply("Title", [Edit::SetMetadata(metadata)]).expect("applies");
+
+    assert_eq!(project.undo().as_deref(), Some("Title"));
+    assert_eq!(project.document().metadata.title, "");
+    assert_eq!(project.undo().as_deref(), Some("Line"));
+    assert_eq!(project.redo_history().collect::<Vec<_>>(), vec!["Line", "Title"]);
+    assert_eq!(project.history().collect::<Vec<_>>(), vec!["Ring tap"]);
+}
+
+#[test]
+fn the_history_limit_drops_the_oldest_steps() {
+    let mut project = project();
+    for beat in 0..5 {
+        project
+            .apply(format!("Tap {beat}"), [add_tap("ring", 1, beat)])
+            .expect("applies");
+    }
+    project.set_history_limit(Some(2));
+    assert_eq!(project.history().collect::<Vec<_>>(), vec!["Tap 3", "Tap 4"]);
+    project.apply("Tap 5", [add_tap("ring", 1, 5)]).expect("applies");
+    assert_eq!(project.history().collect::<Vec<_>>(), vec!["Tap 4", "Tap 5"]);
+    while project.undo().is_some() {}
+    assert_eq!(ring_beats(&project).len(), 4, "the dropped steps stay applied");
+}
+
+#[test]
+fn an_empty_step_is_not_recorded() {
+    let mut project = project();
+    assert_eq!(project.apply("Nothing", []), Ok(Vec::new()));
+    assert!(!project.can_undo());
+}
+
+#[test]
+fn lines_keep_their_notes_through_property_edits() {
+    let mut project = project();
+    let ids = project
+        .apply(
+            "Line",
+            [Edit::AddLine {
+                chart: "lines".into(),
+                line: line(None, vec![line_note(3, 0.0), line_note(1, 10.0)]),
+            }],
+        )
+        .expect("applies");
+    let (line_id, notes) = (ids[0], &ids[1..]);
+    let stored = project.line("lines", line_id).expect("the line");
+    let beats: Vec<_> = stored.notes.iter().map(|note| note.beat).collect();
+    assert_eq!(
+        beats,
+        vec![Rational::from(1), Rational::from(3)],
+        "notes are sorted by beat"
+    );
+    assert_eq!(
+        project.line_note("lines", notes[0]).map(|(line, _)| line),
+        Some(line_id)
+    );
+
+    let mut renamed = stored.clone();
+    renamed.name = "main".into();
+    renamed.notes.clear();
+    project
+        .apply(
+            "Rename",
+            [Edit::UpdateLine {
+                chart: "lines".into(),
+                line: renamed,
+            }],
+        )
+        .expect("applies");
+    let stored = project.line("lines", line_id).expect("the line");
+    assert_eq!(stored.name, "main");
+    assert_eq!(stored.notes.len(), 2, "the notes stay on the line");
+
+    project.undo();
+    let stored = project.line("lines", line_id).expect("the line");
+    assert_eq!(stored.name, "");
+    assert_eq!(stored.notes.len(), 2);
+}
+
+#[test]
+fn line_notes_move_within_their_line() {
+    let mut project = project();
+    let ids = project
+        .apply(
+            "Line",
+            [Edit::AddLine {
+                chart: "lines".into(),
+                line: line(None, vec![line_note(1, 0.0), line_note(2, 0.0)]),
+            }],
+        )
+        .expect("applies");
+    let added = project
+        .apply(
+            "Note",
+            [Edit::AddLineNote {
+                chart: "lines".into(),
+                line: ids[0],
+                note: line_note(0, 5.0),
+            }],
+        )
+        .expect("applies");
+    let order = |project: &Project| -> Vec<u64> {
+        project
+            .line("lines", ids[0])
+            .expect("the line")
+            .notes
+            .iter()
+            .map(|note| note.id.0)
+            .collect()
+    };
+    assert_eq!(order(&project), vec![added[0].0, ids[1].0, ids[2].0]);
+
+    let (_, note) = project.line_note("lines", added[0]).expect("the note");
+    let mut moved = note.clone();
+    moved.beat = Rational::from(9);
+    moved.end_beat = moved.beat;
+    project
+        .apply(
+            "Move",
+            [Edit::UpdateLineNote {
+                chart: "lines".into(),
+                note: moved,
+            }],
+        )
+        .expect("applies");
+    assert_eq!(order(&project), vec![ids[1].0, ids[2].0, added[0].0]);
+
+    project
+        .apply(
+            "Remove",
+            [Edit::RemoveLineNote {
+                chart: "lines".into(),
+                id: ids[1],
+            }],
+        )
+        .expect("applies");
+    assert_eq!(order(&project), vec![ids[2].0, added[0].0]);
+    project.undo();
+    project.undo();
+    assert_eq!(order(&project), vec![added[0].0, ids[1].0, ids[2].0]);
+}
+
+#[test]
+fn parents_cannot_loop_or_be_removed_while_followed() {
+    let mut project = project();
+    let parent = project
+        .apply(
+            "Parent",
+            [Edit::AddLine {
+                chart: "lines".into(),
+                line: line(None, Vec::new()),
+            }],
+        )
+        .expect("applies")[0];
+    let child = project
+        .apply(
+            "Child",
+            [Edit::AddLine {
+                chart: "lines".into(),
+                line: line(Some(parent), Vec::new()),
+            }],
+        )
+        .expect("applies")[0];
+
+    let mut looping = project.line("lines", parent).expect("the line").clone();
+    looping.parent = Some(child);
+    assert_eq!(
+        project.apply(
+            "Loop",
+            [Edit::UpdateLine {
+                chart: "lines".into(),
+                line: looping
+            }]
+        ),
+        Err(EditError::ParentCycle {
+            chart: "lines".into(),
+            line: parent
+        })
+    );
+    assert_eq!(
+        project.apply(
+            "Remove",
+            [Edit::RemoveLine {
+                chart: "lines".into(),
+                id: parent
+            }]
+        ),
+        Err(EditError::LineHasChildren {
+            chart: "lines".into(),
+            line: parent,
+            child
+        })
+    );
+    assert_eq!(
+        project.apply(
+            "Orphan",
+            [Edit::AddLine {
+                chart: "lines".into(),
+                line: line(Some(ObjectId(77)), Vec::new())
+            }]
+        ),
+        Err(EditError::LineNotFound {
+            chart: "lines".into(),
+            id: ObjectId(77)
+        })
+    );
+
+    // Removing the child first, in the same step, makes the parent removable.
+    project
+        .apply(
+            "Remove both",
+            [
+                Edit::RemoveLine {
+                    chart: "lines".into(),
+                    id: child,
+                },
+                Edit::RemoveLine {
+                    chart: "lines".into(),
+                    id: parent,
+                },
+            ],
+        )
+        .expect("applies");
+    assert!(project.line("lines", parent).is_none());
+    project.undo();
+    assert!(project.line("lines", parent).is_some() && project.line("lines", child).is_some());
+}
+
+#[test]
+fn a_ring_chart_has_no_lines_to_add_to() {
+    let mut project = project();
+    assert_eq!(
+        project.apply(
+            "Line",
+            [Edit::AddLine {
+                chart: "ring".into(),
+                line: line(None, Vec::new())
+            }]
+        ),
+        Err(EditError::NoLinePlayfield("ring".into()))
+    );
+    assert_eq!(
+        project.apply("Tap", [add_tap("missing", 1, 1)]),
+        Err(EditError::ChartNotFound("missing".into()))
+    );
+}
+
+#[test]
+fn charts_can_be_copied_and_removed() {
+    let mut project = project();
+    project.apply("Tap", [add_tap("ring", 1, 1)]).expect("applies");
+    let mut copy = project.document().charts[0].clone();
+    assert_eq!(
+        project.apply("Copy", [Edit::AddChart(Box::new(copy.clone()))]),
+        Err(EditError::DuplicateChart("ring".into()))
+    );
+    copy.id = "ring-easy".into();
+    project
+        .apply("Copy", [Edit::AddChart(Box::new(copy))])
+        .expect("applies");
+    assert_eq!(project.document().charts.len(), 3);
+
+    project
+        .apply("Remove", [Edit::RemoveChart { chart: "ring".into() }])
+        .expect("applies");
+    assert!(project.document().chart("ring").is_none());
+    project.undo();
+    assert_eq!(
+        project.document().charts[0].id,
+        "ring",
+        "the chart comes back in its place"
+    );
+}
+
+#[test]
+fn a_chart_added_again_under_a_removed_id_does_not_reuse_ids() {
+    let mut project = project();
+    let first = project.apply("Tap", [add_tap("ring", 1, 1)]).expect("applies")[0];
+    project
+        .apply("Remove", [Edit::RemoveChart { chart: "ring".into() }])
+        .expect("applies");
+    project
+        .apply(
+            "Add",
+            [Edit::AddChart(Box::new(Chart::new("ring", Rational::from(90))))],
+        )
+        .expect("applies");
+    let second = project.apply("Tap", [add_tap("ring", 1, 1)]).expect("applies")[0];
+    assert!(second > first);
+}
+
+#[test]
+fn timing_edits_undo() {
+    let mut project = project();
+    let mut timing = project.document().charts[0].timing.clone();
+    timing.offset = Rational::new(1, 10).expect("a rational");
+    project
+        .apply(
+            "Offset",
+            [Edit::SetTiming {
+                chart: "ring".into(),
+                timing: timing.clone(),
+            }],
+        )
+        .expect("applies");
+    assert_eq!(project.document().charts[0].timing, timing);
+    project.undo();
+    assert_eq!(project.document().charts[0].timing.offset, Rational::ZERO);
+}
+
+#[test]
+fn edits_serialize_with_a_tag() {
+    let edit = Edit::RemoveRingNote {
+        chart: "ring".into(),
+        id: ObjectId(3),
+    };
+    let json = serde_json::to_value(&edit).expect("serializes");
+    assert_eq!(
+        json,
+        serde_json::json!({"edit": "remove_ring_note", "chart": "ring", "id": 3})
+    );
+    assert_eq!(serde_json::from_value::<Edit>(json).expect("deserializes"), edit);
+}

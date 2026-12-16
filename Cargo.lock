@@ -1138,6 +1138,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-editor"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "urg-core",
+ "urg-urc",
+]
+
+[[package]]
 name = "urg-format-rpe"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -1173,6 +1184,7 @@ dependencies = [
  "tempfile",
  "urg-converter",
  "urg-core",
+ "urg-editor",
  "urg-format-rpe",
  "urg-format-simai",
  "urg-urc",

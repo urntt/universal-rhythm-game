@@ -1,0 +1,21 @@
+[package]
+name = "urg-editor"
+version = "0.1.0-alpha.1"
+description = "Chart editing operations with a project-wide undo and redo history for Universal Rhythm Game."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+urg-core.workspace = true
+urg-urc.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

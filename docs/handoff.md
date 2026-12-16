@@ -11,6 +11,7 @@
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[Simai](compatibility/simai.md) 和 [RPE](compatibility/rpe.md) 兼容说明 |
 | 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
 | 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21）；CI 中的 `cargo-llvm-cov` 覆盖率报告；`fuzz/` 中的 `cargo-fuzz` 目标与每周运行的 Fuzz 工作流 |
+| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28） |
 
 ## 下一步从哪里继续
 
@@ -53,6 +54,7 @@
 | D25 | 判定线式转圆环式改用旧项目的规则：按判定时的屏幕横坐标选键（判定线动画按 Phira 的规则求值，新增 `urg_urc::animation`），轨道宽按谱面拟合但不窄于 D23 的 135；Flick 转绝赞保护 Tap；相继的 Drag 连成沿外圈的星星、在折返处拆开，前面的 Tap 作星星头；不离开轨道的路径转 Hold，单独的 Drag 转保护 Tap；按键被占用时改用最近的空键，已被按住的按键上的 Drag 不再写出 | 旧规则经过试玩；按沿线位置选键会把移动、旋转的判定线上的音符放错。下限保证圆环式谱面往返后按键不变 |
 | D26 | URC 继续以玩法原生数据（圆环式、判定线式）为权威存储；旧项目的通用交互部件（trigger、contact、hold、follow 等）留作 M2–M4 玩法模块的派生交互层参考，不替换存储格式 | 原生数据便于编辑和无损往返；交互层适合判定和跨玩法规则，可以从原生数据推导 |
 | D27 | 判定线式转圆环式中有多种合理做法的规则做成选项（选键依据、轨道宽、Drag 和 Flick 的映射），库中为 `Options` 和 `convert_with`，CLI 为 `--lanes`、`--lane-width`、`--drags`、`--flicks`；默认值即 D25 | 对应 VISION 中“自定义转换”策略的第一步；“玩法优先”“表现优先”待有试玩反馈后再定义 |
+| D28 | 制谱核心先做成独立的 `urg-editor` 库：`Project` 持有文档和一条工程级撤销与重做历史，`Edit` 按谱面 ID 和对象 ID 定位，一次 `apply` 为一步，失败时整步回滚；新 ID 在本次编辑中不复用；拍位改变的音符按拍位重新排序 | 对应 VISION“制谱工作台的开发顺序”中 M2 的编辑核心。逆操作由基本操作自动生成，以后加新编辑只需写正向部分。历史的持久化、自动保存和版本对比留到工作台原型时再做 |
 
 ## 参考项目
 
