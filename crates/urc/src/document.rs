@@ -14,6 +14,7 @@ pub const FORMAT_TAG: &str = "urc";
 
 /// Information about the song and the people who made the charts.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct Metadata {
     /// The song title.
@@ -38,6 +39,7 @@ pub struct Metadata {
 
 /// What a resource is used for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ResourceKind {
     /// The song audio.
@@ -56,6 +58,7 @@ pub enum ResourceKind {
 
 /// A file that charts refer to, stored next to the document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Resource {
     /// The ID charts use to refer to this resource.
     pub id: String,
@@ -70,6 +73,7 @@ pub struct Resource {
 
 /// How chart beats map to the song audio.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Timing {
     /// The time in the audio, in seconds, of beat 0. Negative values mean beat 0 comes before the audio starts.
     #[serde(default)]
@@ -91,6 +95,7 @@ impl Timing {
 
 /// One playable chart of the song, such as one difficulty.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Chart {
     /// An ID unique within the document, such as `master`.
     pub id: String,
@@ -164,11 +169,18 @@ impl Chart {
     }
 }
 
+#[cfg(feature = "schema")]
+fn format_tag_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({"const": FORMAT_TAG})
+}
+
 /// A URC document: one song with its resources and charts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Document {
     /// Always [`FORMAT_TAG`].
     #[serde(serialize_with = "serialize_tag", deserialize_with = "deserialize_tag")]
+    #[cfg_attr(feature = "schema", schemars(schema_with = "format_tag_schema"))]
     pub format: (),
     /// The format version the document was written for.
     pub version: FormatVersion,

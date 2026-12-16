@@ -21,6 +21,7 @@ use crate::tempo::{TempoError, TempoMap, beats_to_seconds, seconds_to_beats};
 /// assert_eq!(hold.seconds_from(Rational::ZERO, &tempo).unwrap(), Rational::new(3, 5).unwrap());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Span {
     /// A length in beats that follows the tempo map from the start beat.

@@ -64,3 +64,18 @@ impl FormatVersion {
         self.major == CURRENT_VERSION.major
     }
 }
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for FormatVersion {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "FormatVersion".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "A `major.minor` format version.",
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]+$"
+        })
+    }
+}

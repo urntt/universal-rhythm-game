@@ -57,4 +57,5 @@ apps/cli (urg-cli)
 | 单元测试 | 各 crate 的 `src` 内 `#[cfg(test)]` |
 | 跨格式转换 | `crates/converter/tests/cross.rs` |
 | 命令行端到端 | `apps/cli/tests/cli.rs`，使用 `tests/samples` 中手写的 CC0 样谱 |
+| Schema | `tests/tests/schema.rs`，检查 `schemas/urc/` 与模型一致，样谱和转换结果都符合 Schema |
 | 健壮性 | `tests/tests/robustness.rs`，用固定种子随机损坏样谱，确认读取、校验、导出和转换都不崩溃 |

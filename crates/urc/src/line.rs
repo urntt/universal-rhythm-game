@@ -12,6 +12,7 @@ use crate::id::ObjectId;
 
 /// A named easing curve that shapes how an animated value moves from its start to its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[allow(missing_docs)]
 pub enum EasingCurve {
@@ -50,6 +51,7 @@ pub enum EasingCurve {
 
 /// How an event's value moves over time.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Easing {
     /// The curve.
     pub curve: EasingCurve,
@@ -72,6 +74,7 @@ impl Easing {
 
 /// The value of an animation event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum EventValue {
     /// A number, such as a position or an angle.
@@ -84,6 +87,7 @@ pub enum EventValue {
 
 /// A value that changes from `from` to `to` between two beats.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Event {
     /// The beat where the change starts.
     pub start: Rational,
@@ -102,6 +106,7 @@ pub struct Event {
 
 /// One layer of basic line animations. The values of all layers add up.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct EventLayer {
     /// Horizontal position.
@@ -135,6 +140,7 @@ impl EventLayer {
 
 /// Animations beyond the basic layers. They do not stack.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct ExtendedEvents {
     /// Horizontal scale.
@@ -168,6 +174,7 @@ impl ExtendedEvents {
 
 /// The kind of a line note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum LineNoteKind {
     /// Hit when it reaches the line.
@@ -182,6 +189,7 @@ pub enum LineNoteKind {
 
 /// Which side of the line a note falls from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum LineSide {
     /// From above the line.
@@ -193,6 +201,7 @@ pub enum LineSide {
 
 /// A note attached to a judgment line.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LineNote {
     /// The stable ID.
     pub id: ObjectId,
@@ -234,6 +243,7 @@ fn is_false(value: &bool) -> bool {
 
 /// A judgment line with its animations and notes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct JudgeLine {
     /// The stable ID.
     pub id: ObjectId,
@@ -293,6 +303,7 @@ pub const DEFAULT_CANVAS_HEIGHT: f64 = 900.0;
 
 /// The judgment line playfield of a chart.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LinePlayfield {
     /// The canvas width in coordinate units.
     pub canvas_width: f64,

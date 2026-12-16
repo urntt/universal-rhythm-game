@@ -552,6 +552,21 @@ impl<'de> Deserialize<'de> for Rational {
     }
 }
 
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for Rational {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Rational".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "An exact number: an integer (`\"3\"`), a fraction (`\"1/3\"`) or a finite decimal (`\"-0.25\"`).",
+            "type": "string",
+            "pattern": "^-?[0-9]+(/[0-9]+|\\.[0-9]+)?$"
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

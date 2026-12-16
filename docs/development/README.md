@@ -35,6 +35,26 @@ cargo test --workspace --locked
 
 CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
 
+## 更新 URC Schema
+
+修改 `crates/urc` 或 `crates/core` 中会序列化的类型后，重新生成 Schema 并检查差异：
+
+```bash
+URG_UPDATE_SCHEMA=1 cargo test -p urg-tests --test schema
+git diff schemas/
+```
+
+不更新时，`cargo test` 会因 Schema 与模型不一致而失败。
+
+## 健壮性测试
+
+`tests/tests/robustness.rs` 用固定种子随机损坏样谱，默认每种格式 1500 轮。可以用环境变量加大轮数或复现单个种子：
+
+```bash
+URG_FUZZ_ROUNDS=40000 cargo test -p urg-tests --test robustness
+URG_FUZZ_SEED=520 URG_FUZZ_TRACE=1 cargo test -p urg-tests --test robustness -- --nocapture
+```
+
 ## 工作区结构
 
 | 包 | 路径 | 作用 |
@@ -45,7 +65,7 @@ CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式�
 | `urg-format-rpe` | `crates/formats/rpe` | Re:PhiEdit（RPE JSON）读写 |
 | `urg-converter` | `crates/converter` | 圆环式与判定线玩法互转，生成可定位的转换报告 |
 | `urg-cli` | `apps/cli` | 命令行工具 `urg` |
-| `urg-tests` | `tests` | 跨包集成测试；手写的 CC0 样例在 `tests/samples` |
+| `urg-tests` | `tests` | 跨包集成测试、Schema 一致性和健壮性测试；手写的 CC0 样例在 `tests/samples` |
 
 ## 命令行工具速查
 

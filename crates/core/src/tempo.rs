@@ -7,6 +7,7 @@ use crate::Rational;
 
 /// A BPM value that takes effect at a beat position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TempoChange {
     /// The beat at which the tempo starts. Beat 0 is the chart's time origin.
     pub beat: Rational,
@@ -66,7 +67,9 @@ impl From<crate::RationalError> for TempoError {
 /// assert_eq!(map.seconds_at(Rational::from_integer(10)).unwrap(), Rational::new(9, 2).unwrap());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "Vec<TempoChange>", into = "Vec<TempoChange>")]
+#[cfg_attr(feature = "schema", schemars(with = "Vec<TempoChange>"))]
 pub struct TempoMap {
     changes: Vec<TempoChange>,
 }

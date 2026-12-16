@@ -184,6 +184,7 @@ impl<'de> Deserialize<'de> for TouchArea {
 
 /// Flags that change how a note is judged or scored.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct NoteModifiers {
     /// A break note, worth more score and judged more strictly.
@@ -210,6 +211,7 @@ impl NoteModifiers {
 
 /// How a tap is drawn.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum TapStyle {
     /// A round tap.
@@ -223,6 +225,7 @@ pub enum TapStyle {
 
 /// What the player sees and hits at the start of a slide.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum SlideHead {
     /// A star that is hit like a tap. This is the default.
@@ -242,6 +245,7 @@ pub enum SlideHead {
 /// Directions are absolute (clockwise as seen by the player). Formats whose syntax depends on the start key, such
 /// as the Simai `<` and `>` arcs, translate to and from these values in their adapters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum SlideShape {
     /// A straight line between the two keys (Simai `-`).
@@ -276,6 +280,7 @@ pub enum SlideShape {
 
 /// One segment of a slide path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SlideSegment {
     /// The shape of the segment.
     #[serde(flatten)]
@@ -289,6 +294,7 @@ pub struct SlideSegment {
 
 /// How long a slide takes to move along its path.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum SlideDuration {
     /// One length for the whole path, shared by the segments in proportion to their lengths.
@@ -319,6 +325,7 @@ impl SlideDuration {
 
 /// One path of a slide. Several tracks can share a head (Simai `*`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SlideTrack {
     /// The path segments. The first starts at the slide's key.
     pub segments: Vec<SlideSegment>,
@@ -333,6 +340,7 @@ pub struct SlideTrack {
 
 /// The kind of a ring note and its kind-specific data.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", tag = "type")]
 pub enum RingNoteKind {
     /// A tap on a key.
@@ -394,6 +402,7 @@ fn is_default_style(style: &TapStyle) -> bool {
 
 /// A note on the ring playfield.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RingNote {
     /// The stable ID.
     pub id: ObjectId,
@@ -412,6 +421,7 @@ pub struct RingNote {
 
 /// Which notes a scroll speed change applies to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum SpeedTarget {
     /// How fast notes approach (MajSimai `<HS*x>`).
@@ -422,6 +432,7 @@ pub enum SpeedTarget {
 
 /// A visual speed multiplier that takes effect at a beat. It changes only how notes move, not when they are judged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SpeedChange {
     /// Where the multiplier takes effect.
     pub beat: Rational,
@@ -433,12 +444,44 @@ pub struct SpeedChange {
 
 /// The ring playfield of a chart.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RingPlayfield {
     /// The notes, sorted by beat. Notes on the same beat keep the order the author wrote them in.
     pub notes: Vec<RingNote>,
     /// Visual speed changes, sorted by beat.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub speed_changes: Vec<SpeedChange>,
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for Key {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Key".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "An outer key, numbered 1 to 8 clockwise from the top right.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+        })
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for TouchArea {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "TouchArea".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "A touch area: `A1`-`A8`, `B1`-`B8`, `C`, `D1`-`D8` or `E1`-`E8`.",
+            "type": "string",
+            "pattern": "^([ABDE][1-8]|C)$"
+        })
+    }
 }
 
 #[cfg(test)]

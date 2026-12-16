@@ -1,6 +1,6 @@
 # URC 0.1 规范草案（M1）
 
-> 状态：**草案，暂定。** 本文描述 M1 实现（`urg-urc` 0.1.0-alpha.1）实际读写的 JSON 结构，供试用和讨论。M2 之前字段名、结构和语义都可能调整；调整时提升 `version` 并在此记录。本规范按 [CC0-1.0](../../../LICENSES/CC0-1.0.txt) 发布。
+> 状态：**草案，暂定。** 机器可读的 JSON Schema（draft 2020-12）见 [`schemas/urc/urc-0.1.schema.json`](../../../schemas/urc/urc-0.1.schema.json)，由 Rust 模型生成，测试保证两者一致。 本文描述 M1 实现（`urg-urc` 0.1.0-alpha.1）实际读写的 JSON 结构，供试用和讨论。M2 之前字段名、结构和语义都可能调整；调整时提升 `version` 并在此记录。本规范按 [CC0-1.0](../../../LICENSES/CC0-1.0.txt) 发布。
 
 ## 设计目标
 
@@ -195,4 +195,5 @@ M1 使用的命名空间见 [Simai 兼容说明](../../compatibility/simai.md#�
 - 是否加入下落式（Falling）玩法的原生结构，还是沿用判定线式表达。
 - 判定线表现数值是否也改用有理数。
 - 资源完整性校验（哈希）和多音频轨。
-- JSON Schema 文件，以及 `version` 升级时的迁移规则。
+- `version` 升级时的迁移规则。
+- Schema 只检查结构；ID 唯一、父线成环、音符排序等跨字段规则仍由 `urg validate` 检查。

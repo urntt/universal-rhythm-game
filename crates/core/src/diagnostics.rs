@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// How serious a [`Diagnostic`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     /// Extra information, such as a value that was normalized.
@@ -28,6 +29,7 @@ impl fmt::Display for Severity {
 
 /// A one-based line and column in a text file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TextPosition {
     /// The line, starting at 1.
     pub line: u32,
@@ -43,6 +45,7 @@ impl fmt::Display for TextPosition {
 
 /// Where a diagnostic applies.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Location {
     /// A position in a text file, optionally inside a named section such as `inote_5`.
@@ -86,6 +89,7 @@ impl fmt::Display for Location {
 /// Codes are dotted lowercase identifiers such as `simai.unknown_note`. Tools can match on them, and user interfaces
 /// can use them to look up translated messages. The `message` field is an English fallback.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Diagnostic {
     /// How serious the problem is.
     pub severity: Severity,

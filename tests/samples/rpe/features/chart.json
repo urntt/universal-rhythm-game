@@ -1,77 +1,322 @@
 {
-  "BPMList": [
-    {"bpm": 160.0, "startTime": [0, 0, 1]},
-    {"bpm": 200.0, "startTime": [16, 0, 1]}
-  ],
-  "META": {
-    "RPEVersion": 150,
-    "background": "illustration.png",
-    "charter": "URG contributors",
-    "composer": "URG contributors",
-    "id": "urg-sample",
-    "illustration": "URG contributors",
-    "level": "IN Lv.10",
-    "name": "URG Sample Lines",
-    "offset": 120,
-    "song": "music.ogg"
-  },
-  "judgeLineGroup": ["Default"],
-  "judgeLineList": [
-    {
-      "Group": 0,
-      "Name": "main",
-      "Texture": "line.png",
-      "bpmfactor": 1.0,
-      "father": -1,
-      "isCover": 1,
-      "zOrder": 0,
-      "eventLayers": [
+    "BPMList": [
         {
-          "alphaEvents": [
-            {"easingType": 1, "start": 255.0, "end": 255.0, "startTime": [0, 0, 1], "endTime": [1, 0, 1]}
-          ],
-          "moveXEvents": [
-            {"easingType": 1, "start": 0.0, "end": 0.0, "startTime": [0, 0, 1], "endTime": [8, 0, 1]},
-            {"easingType": 4, "start": 0.0, "end": -200.0, "startTime": [8, 0, 1], "endTime": [12, 0, 1]}
-          ],
-          "moveYEvents": [
-            {"easingType": 1, "start": -250.0, "end": -250.0, "startTime": [0, 0, 1], "endTime": [1, 0, 1]}
-          ],
-          "rotateEvents": [
-            {"easingType": 1, "start": 0.0, "end": 0.0, "startTime": [0, 0, 1], "endTime": [12, 0, 1]},
-            {"easingType": 6, "start": 0.0, "end": 30.0, "startTime": [12, 0, 1], "endTime": [16, 0, 1]}
-          ],
-          "speedEvents": [
-            {"start": 10.0, "end": 10.0, "startTime": [0, 0, 1], "endTime": [1, 0, 1]}
-          ]
+            "bpm": 160.0,
+            "startTime": [
+                0,
+                0,
+                1
+            ]
+        },
+        {
+            "bpm": 200.0,
+            "startTime": [
+                16,
+                0,
+                1
+            ]
         }
-      ],
-      "notes": [
-        {"type": 1, "startTime": [1, 0, 1], "endTime": [1, 0, 1], "positionX": -375.0, "above": 1},
-        {"type": 1, "startTime": [2, 0, 1], "endTime": [2, 0, 1], "positionX": 375.0, "above": 1},
-        {"type": 2, "startTime": [3, 0, 1], "endTime": [5, 0, 1], "positionX": -75.0, "above": 1},
-        {"type": 4, "startTime": [5, 1, 2], "endTime": [5, 1, 2], "positionX": 75.0, "above": 1},
-        {"type": 3, "startTime": [6, 0, 1], "endTime": [6, 0, 1], "positionX": 225.0, "above": 1},
-        {"type": 1, "startTime": [7, 0, 1], "endTime": [7, 0, 1], "positionX": 0.0, "above": 1, "isFake": 1},
-        {"type": 1, "startTime": [17, 2, 3], "endTime": [17, 2, 3], "positionX": -225.0, "above": 2}
-      ]
+    ],
+    "META": {
+        "RPEVersion": 150,
+        "background": "illustration.png",
+        "charter": "URG contributors",
+        "composer": "URG contributors",
+        "id": "urg-sample",
+        "illustration": "URG contributors",
+        "level": "IN Lv.10",
+        "name": "URG Sample Lines",
+        "offset": 120,
+        "song": "music.ogg"
     },
-    {
-      "Name": "child",
-      "father": 0,
-      "rotateWithFather": true,
-      "eventLayers": [
+    "judgeLineGroup": [
+        "Default"
+    ],
+    "judgeLineList": [
         {
-          "moveYEvents": [
-            {"easingType": 2, "start": 100.0, "end": 200.0, "startTime": [0, 0, 1], "endTime": [4, 0, 1]}
-          ]
+            "Group": 0,
+            "Name": "main",
+            "Texture": "line.png",
+            "bpmfactor": 1.0,
+            "father": -1,
+            "isCover": 1,
+            "zOrder": 0,
+            "eventLayers": [
+                {
+                    "alphaEvents": [
+                        {
+                            "easingType": 1,
+                            "start": 255.0,
+                            "end": 255.0,
+                            "startTime": [
+                                0,
+                                0,
+                                1
+                            ],
+                            "endTime": [
+                                1,
+                                0,
+                                1
+                            ]
+                        }
+                    ],
+                    "moveXEvents": [
+                        {
+                            "easingType": 1,
+                            "start": 0.0,
+                            "end": 0.0,
+                            "startTime": [
+                                0,
+                                0,
+                                1
+                            ],
+                            "endTime": [
+                                8,
+                                0,
+                                1
+                            ]
+                        },
+                        {
+                            "easingType": 4,
+                            "start": 0.0,
+                            "end": -200.0,
+                            "startTime": [
+                                8,
+                                0,
+                                1
+                            ],
+                            "endTime": [
+                                12,
+                                0,
+                                1
+                            ]
+                        }
+                    ],
+                    "moveYEvents": [
+                        {
+                            "easingType": 1,
+                            "start": -250.0,
+                            "end": -250.0,
+                            "startTime": [
+                                0,
+                                0,
+                                1
+                            ],
+                            "endTime": [
+                                1,
+                                0,
+                                1
+                            ]
+                        }
+                    ],
+                    "rotateEvents": [
+                        {
+                            "easingType": 1,
+                            "start": 0.0,
+                            "end": 0.0,
+                            "startTime": [
+                                0,
+                                0,
+                                1
+                            ],
+                            "endTime": [
+                                12,
+                                0,
+                                1
+                            ]
+                        },
+                        {
+                            "easingType": 6,
+                            "start": 0.0,
+                            "end": 30.0,
+                            "startTime": [
+                                12,
+                                0,
+                                1
+                            ],
+                            "endTime": [
+                                16,
+                                0,
+                                1
+                            ]
+                        }
+                    ],
+                    "speedEvents": [
+                        {
+                            "start": 10.0,
+                            "end": 10.0,
+                            "startTime": [
+                                0,
+                                0,
+                                1
+                            ],
+                            "endTime": [
+                                1,
+                                0,
+                                1
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "notes": [
+                {
+                    "type": 1,
+                    "startTime": [
+                        1,
+                        0,
+                        1
+                    ],
+                    "endTime": [
+                        1,
+                        0,
+                        1
+                    ],
+                    "positionX": -375.0,
+                    "above": 1
+                },
+                {
+                    "type": 1,
+                    "startTime": [
+                        2,
+                        0,
+                        1
+                    ],
+                    "endTime": [
+                        2,
+                        0,
+                        1
+                    ],
+                    "positionX": 375.0,
+                    "above": 1
+                },
+                {
+                    "type": 2,
+                    "startTime": [
+                        3,
+                        0,
+                        1
+                    ],
+                    "endTime": [
+                        5,
+                        0,
+                        1
+                    ],
+                    "positionX": -75.0,
+                    "above": 1
+                },
+                {
+                    "type": 4,
+                    "startTime": [
+                        5,
+                        1,
+                        2
+                    ],
+                    "endTime": [
+                        5,
+                        1,
+                        2
+                    ],
+                    "positionX": 75.0,
+                    "above": 1
+                },
+                {
+                    "type": 3,
+                    "startTime": [
+                        6,
+                        0,
+                        1
+                    ],
+                    "endTime": [
+                        6,
+                        0,
+                        1
+                    ],
+                    "positionX": 225.0,
+                    "above": 1
+                },
+                {
+                    "type": 1,
+                    "startTime": [
+                        7,
+                        0,
+                        1
+                    ],
+                    "endTime": [
+                        7,
+                        0,
+                        1
+                    ],
+                    "positionX": 0.0,
+                    "above": 1,
+                    "isFake": 1
+                },
+                {
+                    "type": 1,
+                    "startTime": [
+                        17,
+                        2,
+                        3
+                    ],
+                    "endTime": [
+                        17,
+                        2,
+                        3
+                    ],
+                    "positionX": -225.0,
+                    "above": 2
+                }
+            ]
+        },
+        {
+            "Name": "child",
+            "father": 0,
+            "rotateWithFather": true,
+            "eventLayers": [
+                {
+                    "moveYEvents": [
+                        {
+                            "easingType": 2,
+                            "start": 100.0,
+                            "end": 200.0,
+                            "startTime": [
+                                0,
+                                0,
+                                1
+                            ],
+                            "endTime": [
+                                4,
+                                0,
+                                1
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "notes": [
+                {
+                    "type": 1,
+                    "startTime": [
+                        9,
+                        0,
+                        1
+                    ],
+                    "endTime": [
+                        9,
+                        0,
+                        1
+                    ],
+                    "positionX": 0.0
+                }
+            ],
+            "futureField": {
+                "kept": true
+            }
         }
-      ],
-      "notes": [
-        {"type": 1, "startTime": [9, 0, 1], "endTime": [9, 0, 1], "positionX": 0.0}
-      ],
-      "futureField": {"kept": true}
-    }
-  ],
-  "futureRootField": [1, 2, 3]
+    ],
+    "futureRootField": [
+        1,
+        2,
+        3
+    ]
 }

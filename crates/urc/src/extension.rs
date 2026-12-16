@@ -7,6 +7,7 @@ use serde_json::Value;
 
 /// Extension data stored under one namespace, such as `simai` or `rpe`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Extension {
     /// The version of the extension's own data layout. It changes independently of the URC format version.
     pub version: u32,
@@ -19,6 +20,7 @@ pub struct Extension {
 /// Every format adapter, plugin and editor writes into its own namespace, so that two extensions never overwrite each
 /// other's fields. Programs keep namespaces they do not understand when they save a document again.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct Extensions(pub BTreeMap<String, Extension>);
 

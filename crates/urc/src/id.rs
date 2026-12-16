@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 /// reports, undo history and editor selections can refer to an object across sessions. They are not reused after an
 /// object is deleted within the same editing session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct ObjectId(pub u64);
 
