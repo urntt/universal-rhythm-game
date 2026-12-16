@@ -10,7 +10,7 @@ Universal Rhythm Game（URG）是一个开发中的跨平台谱面播放器与�
 
 ## 当前进度
 
-项目处于设计阶段，尚无可运行版本或 Cargo 工程。完成前期设计后，我们将在 GitHub 公开仓库，从第一行代码开始公开开发。安装、构建和运行说明将在实际验证后补充。
+项目处于首个内部版本（M1）的开发阶段，尚无可下载的版本。Cargo 工作区已经建立，命令行工具 `urg` 可以读取、校验、打包和转换 URC、Simai 与 RPE 谱面。构建和测试命令见[开发指南](docs/development/README.md)。
 
 按[开发路线](VISION.md#开发路线)，我们将先规划 URC 的完整架构。[首个内部版本（M1）](VISION.md#m1-功能范围)优先实现 Simai 和 RPE 所需的部分，用独立 Rust 库和命令行工具（CLI）离线验证原格式往返与双向转换，再用现有播放器核对导出结果。
 
@@ -89,7 +89,7 @@ Universal Rhythm Game (URG) is a cross-platform rhythm chart player and editor i
 
 ## Project status
 
-URG is in the design phase. There is no runnable release or Cargo workspace yet. Once the initial design is complete, we will make the repository public on GitHub and develop in the open from the first line of code. Installation, build, and launch instructions will follow once we have tested them.
+URG is working toward its first internal milestone (M1). There is no downloadable release yet. The Cargo workspace is in place, and the `urg` command-line tool can read, validate, pack and convert URC, Simai and RPE charts. See the [development guide](docs/development/README.md) (in Chinese) for build and test commands.
 
 Our [roadmap](VISION.md#开发路线) (Simplified Chinese) starts with the overall URC architecture. The [first internal milestone (M1)](VISION.md#m1-功能范围) focuses on the features Simai and RPE need. We will use standalone Rust libraries and a command-line tool (CLI) to test round trips and two-way conversion offline, then check the exported charts in existing players.
 
