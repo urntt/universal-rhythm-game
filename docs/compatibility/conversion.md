@@ -37,16 +37,28 @@
 
 ## 判定线式 → 圆环式
 
-- 按 `position_x` 选择最近的 8 条轨道之一，多条判定线合并到同一圆环（`convert.lines_merged`）。
-- Tap、Hold 保持类型；不在轨道正中的音符报告 `convert.position_to_key`。
-- Flick 转为 Tap（`convert.flick_to_tap`）；Drag 转为对应按键外侧的 Touch `A1`–`A8`（`convert.drag_to_touch`）。
-- 假音符删除（`convert.fake_dropped`）。同一时刻同一位置的重叠音符只保留一个（`convert.overlap_dropped`）。
-- 判定线移动、旋转、透明度等动画在圆环式中不存在，按判定线报告一次（`convert.line_animation_lost`）。
+规则同样沿用 universal-rhythm-chart 的设计，代码为重新实现。
+
+- 按音符**判定时在屏幕上的横坐标**选键：计算判定线在该拍的位置和旋转（各层相加，子线跟随父线，规则见 [`urg_urc::animation`](../../crates/urc/src/animation.rs)），再取音符沿线位置在屏幕上的 x。音符的 `y_offset` 只影响显示，不参与选键。
+- 屏幕从左到右分成 8 条轨道，第 n 条对应按键 n。轨道宽度按谱面拟合，使最外侧的音符落在第 1、8 条轨道正中；但不窄于[圆环式 → 判定线式](#圆环式--判定线式)使用的轨道宽（1350 宽画布上为 135），最宽为画布宽的 1/7（最外侧音符在画布边缘时）。旧项目的下限是画布宽的 1/14；这里提高下限，让圆环式谱面转过去再转回来仍在原来的按键上，代价是只用画面中间的谱面不会被拉开到全部 8 个按键。多条判定线合并到同一圆环（`convert.lines_merged`）。
+- Tap、Hold 保持类型；不在轨道正中的音符报告 `convert.position_to_key`，说明中给出拟合后的轨道总宽。
+- Flick 转为绝赞保护（Break EX）Tap（`convert.flick_to_tap`）。
+- 相继出现的 Drag（间隔不超过 1/2 拍、相距不超过 1.5 条轨道）连成路径。路径起点之前 1/2 拍内、1.5 条轨道内（同一拍时 0.75 条内）最近的 Tap 成为它的星星头。
+  - 路径跨越轨道时转为沿外圈的星星（`convert.drags_to_slide`）：按键号增大为顺时针。路径回头超过半条轨道算一次折返，在折返处拆成多条星星；只有第一条带星星头，其余隐藏星星头并提前一拍出现。没有星星头的路径同样隐藏星星头。
+  - 路径不离开一条轨道时转为 Hold（持续 1/2 拍以上）或 Tap（`convert.drags_to_hold`）；没有星星头时加保护（EX）。
+  - 单独的 Drag 转为保护 Tap（`convert.drag_to_ex_tap`）。
+- 按时间顺序分配按键；同一拍先放带星星头的星星，再放 Hold、Tap、无星星头的星星。按键在该时刻已被占用（同时的音符或未结束的 Hold）时改用最近的空闲按键（`convert.key_taken`），8 个都被占用时删除（`convert.no_free_key`）。由 Drag 转来、按键在这段时间内已被按住的音符不再写出（`convert.drag_covered`），因为那次按压已满足它的要求。
+- 假音符删除（`convert.fake_dropped`）。
+- 判定线的 `bpm_factor` 与 Phira 一样被忽略，音符按写下的拍位放置（`convert.bpm_factor_ignored`）。
+- 判定线移动、旋转、透明度等动画在圆环式中不存在，按判定线报告一次（`convert.line_animation_lost`）；音符已按判定时的屏幕位置放置。
 - 音符的上下方、流速、大小和透明度丢失，按判定线汇总报告（`convert.note_looks_lost`，外观类）。
 
 ## 暂缓的布局
 
 旧项目还试过以下做法，暂未实现，留待试玩反馈：
+
+- 判定线式 → 圆环式时按音符沿线位置（而不是屏幕位置）选键的选项，以及手动指定轨道总宽的选项。
+- 路径中途的缓动形状：目前 RPE 的 Drag 之间按直线处理。
 
 - 汇聚型 Touch 用四条辅助判定线从两侧汇向目标位置。
 - 星星头旋转用的独立旋转判定线。

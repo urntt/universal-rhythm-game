@@ -97,11 +97,13 @@ fn rpe_to_simai_reports_lost_line_events() {
             other => panic!("unexpected {other:?}"),
         })
         .collect();
+    // Each note is placed where it is on screen when judged: the line has moved right by then.
     assert_eq!(keys, [1, 8, 5]);
 
     let exported = Simai.export(&converted, &ExportOptions::default()).unwrap();
     let text = String::from_utf8(exported.bytes).unwrap();
-    assert!(text.contains("(120){4}1,8h[4:1],5,"), "{text}");
+    // The flick became a break EX tap.
+    assert!(text.contains("(120){4}1,8h[4:1],5bx,"), "{text}");
 }
 
 #[test]
@@ -213,4 +215,113 @@ fn ring_notes_are_laid_out_like_the_tested_falling_mode() {
         .map(|note| note.judge_area)
         .fold(0.0, f64::max);
     assert!(drag_reach > tap.judge_area * 2.0);
+}
+
+fn rpe_to_ring(json: &str) -> (Vec<urg_urc::ring::RingNote>, Vec<String>) {
+    let imported = Rpe.import(json.as_bytes()).expect("the chart reads");
+    let (converted, report) = convert(&imported.document, Target::Ring, Strategy::BestEffort).expect("converts");
+    let notes = converted.charts[0].ring.as_ref().expect("a ring").notes.clone();
+    let codes = report.entries.into_iter().map(|entry| entry.diagnostic.code).collect();
+    (notes, codes)
+}
+
+fn rpe_line(notes: &str, events: &str) -> String {
+    format!(
+        r#"{{"BPMList":[{{"bpm":120.0,"startTime":[0,0,1]}}],"META":{{"RPEVersion":150,"offset":0}},
+"judgeLineList":[{{"eventLayers":[{{{events}}}],"notes":[{notes}]}}]}}"#
+    )
+}
+
+#[test]
+fn drags_that_trail_one_another_become_a_slide_from_the_tap_they_start_at() {
+    // A tap on lane 1, then drags sweeping right to lane 8 and back to lane 6.
+    let notes = [
+        r#"{"type":1,"startTime":[0,0,1],"endTime":[0,0,1],"positionX":-472.5}"#.to_string(),
+        r#"{"type":4,"startTime":[0,1,4],"endTime":[0,1,4],"positionX":-337.5}"#.to_string(),
+        r#"{"type":4,"startTime":[0,2,4],"endTime":[0,2,4],"positionX":-202.5}"#.to_string(),
+        r#"{"type":4,"startTime":[0,3,4],"endTime":[0,3,4],"positionX":-67.5}"#.to_string(),
+        r#"{"type":4,"startTime":[1,0,1],"endTime":[1,0,1],"positionX":67.5}"#.to_string(),
+        r#"{"type":4,"startTime":[1,1,4],"endTime":[1,1,4],"positionX":202.5}"#.to_string(),
+        r#"{"type":4,"startTime":[1,2,4],"endTime":[1,2,4],"positionX":337.5}"#.to_string(),
+        r#"{"type":4,"startTime":[1,3,4],"endTime":[1,3,4],"positionX":472.5}"#.to_string(),
+        r#"{"type":4,"startTime":[2,0,1],"endTime":[2,0,1],"positionX":337.5}"#.to_string(),
+        r#"{"type":4,"startTime":[2,1,4],"endTime":[2,1,4],"positionX":202.5}"#.to_string(),
+    ];
+    let (ring, codes) = rpe_to_ring(&rpe_line(&notes.join(","), ""));
+    assert!(codes.iter().any(|code| code == "convert.drags_to_slide"), "{codes:?}");
+    let slides: Vec<_> = ring
+        .iter()
+        .map(|note| match &note.kind {
+            RingNoteKind::Slide { key, head, tracks } => (key.number(), *head, tracks[0].segments[0].end.number()),
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect();
+    // It turns round at lane 8, so it is two slides; only the first has a star, the tap it started at.
+    assert_eq!(slides.len(), 2);
+    assert_eq!((slides[0].0, slides[0].2), (1, 8));
+    assert_eq!(slides[0].1, urg_urc::ring::SlideHead::Star);
+    assert_eq!((slides[1].0, slides[1].2), (8, 6));
+    assert!(matches!(slides[1].1, urg_urc::ring::SlideHead::Hidden { .. }));
+    assert_eq!(ring[0].beat, urg_core::Rational::ZERO);
+
+    let imported = Rpe.import(rpe_line(&notes.join(","), "").as_bytes()).unwrap();
+    let (converted, _) = convert(&imported.document, Target::Ring, Strategy::BestEffort).unwrap();
+    let exported = Simai.export(&converted, &ExportOptions::default()).unwrap();
+    let text = String::from_utf8(exported.bytes.clone()).unwrap();
+    // A clockwise slide over seven keys with no wait, then a starless one back to key 6.
+    assert!(text.contains("1>8[0##16:7]"), "{text}");
+    assert!(text.contains("8?<6[8:1]"), "{text}");
+    let back = Simai.import(&exported.bytes).unwrap();
+    assert!(back.diagnostics.is_empty(), "{:?}", back.diagnostics);
+}
+
+#[test]
+fn lone_drags_become_ex_taps_unless_their_key_is_already_held() {
+    let notes = [
+        r#"{"type":2,"startTime":[0,0,1],"endTime":[2,0,1],"positionX":-472.5}"#,
+        r#"{"type":4,"startTime":[1,0,1],"endTime":[1,0,1],"positionX":-472.5}"#,
+        r#"{"type":4,"startTime":[4,0,1],"endTime":[4,0,1],"positionX":472.5}"#,
+    ];
+    let (ring, codes) = rpe_to_ring(&rpe_line(&notes.join(","), ""));
+    assert!(codes.iter().any(|code| code == "convert.drag_covered"), "{codes:?}");
+    assert!(codes.iter().any(|code| code == "convert.drag_to_ex_tap"), "{codes:?}");
+    assert_eq!(ring.len(), 2);
+    assert!(ring[1].modifiers.is_ex);
+    assert!(matches!(ring[1].kind, RingNoteKind::Tap { key, .. } if key.number() == 8));
+}
+
+#[test]
+fn notes_are_placed_where_a_turned_line_shows_them() {
+    // The line is turned half way round, so a note at the right end of the line is on the left of the screen.
+    let notes = r#"{"type":1,"startTime":[1,0,1],"endTime":[1,0,1],"positionX":472.5},
+        {"type":1,"startTime":[1,0,1],"endTime":[1,0,1],"positionX":-472.5}"#;
+    let events = r#""rotateEvents":[{"start":180.0,"end":180.0,"startTime":[0,0,1],"endTime":[1,0,1]}]"#;
+    let (ring, codes) = rpe_to_ring(&rpe_line(notes, events));
+    let mut keys: Vec<_> = ring
+        .iter()
+        .map(|note| match &note.kind {
+            RingNoteKind::Tap { key, .. } => key.number(),
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, [1, 8]);
+    assert!(!codes.iter().any(|code| code == "convert.position_to_key"), "{codes:?}");
+}
+
+#[test]
+fn a_wide_chart_is_fitted_into_eight_lanes() {
+    // Notes at the canvas edges land in the middle of lanes 1 and 8.
+    let notes = r#"{"type":1,"startTime":[0,0,1],"endTime":[0,0,1],"positionX":-675.0},
+        {"type":1,"startTime":[1,0,1],"endTime":[1,0,1],"positionX":675.0},
+        {"type":1,"startTime":[2,0,1],"endTime":[2,0,1],"positionX":100.0}"#;
+    let (ring, _) = rpe_to_ring(&rpe_line(notes, ""));
+    let keys: Vec<_> = ring
+        .iter()
+        .map(|note| match &note.kind {
+            RingNoteKind::Tap { key, .. } => key.number(),
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect();
+    assert_eq!(keys, [1, 8, 5]);
 }

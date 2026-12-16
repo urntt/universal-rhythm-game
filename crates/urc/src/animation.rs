@@ -1,0 +1,429 @@
+//! Evaluating line animations: where a judgment line is, and how it is turned, at a given beat.
+//!
+//! Players differ in details, so this module follows Phira, the most widely used RPE player:
+//!
+//! - Before an animation's first event its value is that event's `from`. Between events it keeps the previous
+//!   event's `to`, and after the last event the last `to`. A property with no events is 0.
+//! - The values of all layers add up.
+//! - A child line sits at its parent's position plus its own position turned by the parent's rotation. It only
+//!   adds the parent's rotation to its own when `rotate_with_parent` is set.
+//! - `bpm_factor` is ignored, as Phira ignores it.
+//!
+//! Easing curves use the usual definitions: each `*_out` curve is `1 - in(1 - t)`, and each `*_in_out` curve runs
+//! `in` over the first half and `out` over the second.
+
+use std::collections::BTreeMap;
+
+use urg_core::Rational;
+
+use crate::id::ObjectId;
+use crate::line::{Easing, EasingCurve, Event, EventValue, JudgeLine, LinePlayfield};
+
+/// How deep a chain of parent lines is followed. Deeper chains, and cycles, stop here.
+const MAX_PARENT_DEPTH: usize = 64;
+
+fn bounce_out(t: f64) -> f64 {
+    const N: f64 = 7.5625;
+    const D: f64 = 2.75;
+    if t < 1.0 / D {
+        N * t * t
+    } else if t < 2.0 / D {
+        let t = t - 1.5 / D;
+        N * t * t + 0.75
+    } else if t < 2.5 / D {
+        let t = t - 2.25 / D;
+        N * t * t + 0.9375
+    } else {
+        let t = t - 2.625 / D;
+        N * t * t + 0.984_375
+    }
+}
+
+/// The `*_in` form of a curve family.
+fn ease_in(family: EasingCurve, t: f64) -> f64 {
+    use std::f64::consts::PI;
+    match family {
+        EasingCurve::SineIn => 1.0 - (t * PI / 2.0).cos(),
+        EasingCurve::QuadIn => t.powi(2),
+        EasingCurve::CubicIn => t.powi(3),
+        EasingCurve::QuartIn => t.powi(4),
+        EasingCurve::QuintIn => t.powi(5),
+        EasingCurve::ExpoIn => {
+            if t <= 0.0 {
+                0.0
+            } else {
+                2f64.powf(10.0 * t - 10.0)
+            }
+        }
+        EasingCurve::CircIn => 1.0 - (1.0 - t * t).max(0.0).sqrt(),
+        EasingCurve::BackIn => {
+            const C1: f64 = 1.701_58;
+            (C1 + 1.0) * t.powi(3) - C1 * t.powi(2)
+        }
+        EasingCurve::ElasticIn => {
+            if t <= 0.0 || t >= 1.0 {
+                t
+            } else {
+                let c4 = 2.0 * PI / 3.0;
+                -(2f64.powf(10.0 * t - 10.0)) * ((t * 10.0 - 10.75) * c4).sin()
+            }
+        }
+        EasingCurve::BounceIn => 1.0 - bounce_out(1.0 - t),
+        _ => t,
+    }
+}
+
+/// Returns the eased progress of `curve` at `t`, where `t` is clamped to 0–1.
+pub fn ease(curve: EasingCurve, t: f64) -> f64 {
+    use EasingCurve as C;
+    let t = t.clamp(0.0, 1.0);
+    let (family, shape) = match curve {
+        C::Linear => return t,
+        C::SineIn | C::SineOut | C::SineInOut => (C::SineIn, curve),
+        C::QuadIn | C::QuadOut | C::QuadInOut => (C::QuadIn, curve),
+        C::CubicIn | C::CubicOut | C::CubicInOut => (C::CubicIn, curve),
+        C::QuartIn | C::QuartOut | C::QuartInOut => (C::QuartIn, curve),
+        C::QuintIn | C::QuintOut | C::QuintInOut => (C::QuintIn, curve),
+        C::ExpoIn | C::ExpoOut | C::ExpoInOut => (C::ExpoIn, curve),
+        C::CircIn | C::CircOut | C::CircInOut => (C::CircIn, curve),
+        C::BackIn | C::BackOut | C::BackInOut => (C::BackIn, curve),
+        C::ElasticIn | C::ElasticOut | C::ElasticInOut => (C::ElasticIn, curve),
+        C::BounceIn | C::BounceOut | C::BounceInOut => (C::BounceIn, curve),
+    };
+    let is_out = matches!(
+        shape,
+        C::SineOut
+            | C::QuadOut
+            | C::CubicOut
+            | C::QuartOut
+            | C::QuintOut
+            | C::ExpoOut
+            | C::CircOut
+            | C::BackOut
+            | C::ElasticOut
+            | C::BounceOut
+    );
+    if shape == family {
+        ease_in(family, t)
+    } else if is_out {
+        1.0 - ease_in(family, 1.0 - t)
+    } else if t < 0.5 {
+        ease_in(family, 2.0 * t) / 2.0
+    } else {
+        1.0 - ease_in(family, 2.0 - 2.0 * t) / 2.0
+    }
+}
+
+/// Evaluates a cubic Bézier easing with control points `(x1, y1)` and `(x2, y2)` at input `x`.
+fn bezier(points: [f64; 4], x: f64) -> f64 {
+    let [x1, y1, x2, y2] = points;
+    let coordinate = |p1: f64, p2: f64, s: f64| {
+        let r = 1.0 - s;
+        3.0 * r * r * s * p1 + 3.0 * r * s * s * p2 + s * s * s
+    };
+    // The x coordinate of a valid easing curve grows with the parameter, so bisection finds it.
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..64 {
+        let middle = f64::midpoint(low, high);
+        if coordinate(x1, x2, middle) < x {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    coordinate(y1, y2, f64::midpoint(low, high))
+}
+
+impl Easing {
+    /// Returns the eased progress at `t`, where `t` is clamped to 0–1.
+    pub fn apply(&self, t: f64) -> f64 {
+        let t = t.clamp(0.0, 1.0);
+        let curve = |x: f64| match self.bezier {
+            Some(points) => bezier(points, x),
+            None => ease(self.curve, x),
+        };
+        match self.range {
+            Some([low, high]) if (high - low).abs() > f64::EPSILON => {
+                let (from, to) = (curve(low), curve(high));
+                if (to - from).abs() <= f64::EPSILON {
+                    t
+                } else {
+                    (curve(low + (high - low) * t) - from) / (to - from)
+                }
+            }
+            _ => curve(t),
+        }
+    }
+}
+
+fn number(value: &EventValue) -> Option<f64> {
+    match value {
+        EventValue::Number(number) => Some(*number),
+        _ => None,
+    }
+}
+
+/// Returns the value of one animation at `beat`, or `None` when it has no numeric events.
+pub fn number_at(events: &[Event], beat: Rational) -> Option<f64> {
+    let mut sorted: Vec<&Event> = events
+        .iter()
+        .filter(|event| number(&event.from).is_some() && number(&event.to).is_some())
+        .collect();
+    sorted.sort_by_key(|event| event.start);
+    let first = sorted.first()?;
+    if beat < first.start {
+        return number(&first.from);
+    }
+    let current = sorted.iter().rev().find(|event| event.start <= beat)?;
+    let (from, to) = (number(&current.from)?, number(&current.to)?);
+    if beat >= current.end {
+        return Some(to);
+    }
+    let progress = beat
+        .checked_sub(current.start)
+        .and_then(|elapsed| {
+            current
+                .end
+                .checked_sub(current.start)
+                .and_then(|length| elapsed.checked_div(length))
+        })
+        .map_or(1.0, Rational::to_f64);
+    Some(from + (to - from) * current.easing.apply(progress))
+}
+
+fn layered(line: &JudgeLine, beat: Rational, pick: impl Fn(&crate::line::EventLayer) -> &[Event]) -> f64 {
+    line.layers
+        .iter()
+        .filter_map(|layer| number_at(pick(layer), beat))
+        .sum()
+}
+
+/// Where a line is and how it is turned.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct LinePose {
+    /// The horizontal position of the line's center, in canvas units.
+    pub x: f64,
+    /// The vertical position of the line's center, in canvas units.
+    pub y: f64,
+    /// The rotation in degrees, clockwise.
+    pub rotation: f64,
+}
+
+impl LinePose {
+    /// Turns a vector by this pose's rotation (clockwise, with `y` up).
+    fn turn(self, x: f64, y: f64) -> (f64, f64) {
+        let (sin, cos) = self.rotation.to_radians().sin_cos();
+        (x * cos + y * sin, -x * sin + y * cos)
+    }
+
+    /// Returns where a point at `position_x` along the line is on the canvas.
+    pub fn point_along(self, position_x: f64) -> (f64, f64) {
+        let (dx, dy) = self.turn(position_x, 0.0);
+        (self.x + dx, self.y + dy)
+    }
+}
+
+/// Computes line poses, following parent lines.
+pub struct Poser<'a> {
+    lines: &'a LinePlayfield,
+    by_id: BTreeMap<ObjectId, usize>,
+}
+
+impl<'a> Poser<'a> {
+    /// Prepares to pose the lines of a playfield.
+    pub fn new(lines: &'a LinePlayfield) -> Self {
+        let by_id = lines
+            .lines
+            .iter()
+            .enumerate()
+            .map(|(index, line)| (line.id, index))
+            .collect();
+        Self { lines, by_id }
+    }
+
+    /// Returns the pose of the line at `index` at `beat`, or the default pose if there is no such line.
+    pub fn pose(&self, index: usize, beat: Rational) -> LinePose {
+        self.pose_at_depth(index, beat, 0)
+    }
+
+    fn pose_at_depth(&self, index: usize, beat: Rational, depth: usize) -> LinePose {
+        let Some(line) = self.lines.lines.get(index) else {
+            return LinePose::default();
+        };
+        let own = LinePose {
+            x: layered(line, beat, |layer| &layer.move_x),
+            y: layered(line, beat, |layer| &layer.move_y),
+            rotation: layered(line, beat, |layer| &layer.rotate),
+        };
+        let parent = line.parent.and_then(|id| self.by_id.get(&id).copied());
+        match parent {
+            Some(parent) if depth < MAX_PARENT_DEPTH && parent != index => {
+                let base = self.pose_at_depth(parent, beat, depth + 1);
+                let (x, y) = base.point_along(0.0);
+                let (dx, dy) = base.turn(own.x, own.y);
+                LinePose {
+                    x: x + dx,
+                    y: y + dy,
+                    rotation: own.rotation + if line.rotate_with_parent { base.rotation } else { 0.0 },
+                }
+            }
+            _ => own,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::extension::Extensions;
+    use crate::line::{EventLayer, ExtendedEvents};
+
+    fn beat(value: i64) -> Rational {
+        Rational::from(value)
+    }
+
+    fn event(start: i64, end: i64, from: f64, to: f64, curve: EasingCurve) -> Event {
+        Event {
+            start: beat(start),
+            end: beat(end),
+            from: EventValue::Number(from),
+            to: EventValue::Number(to),
+            easing: Easing {
+                curve,
+                range: None,
+                bezier: None,
+            },
+            extensions: Extensions::new(),
+        }
+    }
+
+    fn line(id: u64, layers: Vec<EventLayer>) -> JudgeLine {
+        JudgeLine {
+            id: ObjectId(id),
+            name: String::new(),
+            texture: None,
+            parent: None,
+            rotate_with_parent: false,
+            z_order: 0,
+            is_cover: true,
+            bpm_factor: 1.0,
+            layers,
+            extended: ExtendedEvents::default(),
+            notes: Vec::new(),
+            extensions: Extensions::new(),
+        }
+    }
+
+    #[test]
+    fn every_curve_starts_at_zero_and_ends_at_one() {
+        use EasingCurve as C;
+        for curve in [
+            C::Linear,
+            C::SineIn,
+            C::SineOut,
+            C::SineInOut,
+            C::QuadInOut,
+            C::CubicOut,
+            C::QuartIn,
+            C::QuintInOut,
+            C::ExpoIn,
+            C::ExpoOut,
+            C::ExpoInOut,
+            C::CircIn,
+            C::CircInOut,
+            C::BackIn,
+            C::BackOut,
+            C::BackInOut,
+            C::ElasticIn,
+            C::ElasticOut,
+            C::ElasticInOut,
+            C::BounceIn,
+            C::BounceOut,
+            C::BounceInOut,
+        ] {
+            assert!(ease(curve, 0.0).abs() < 1e-3, "{curve:?}");
+            assert!((ease(curve, 1.0) - 1.0).abs() < 1e-3, "{curve:?}");
+        }
+        assert!((ease(C::QuadIn, 0.5) - 0.25).abs() < 1e-12);
+        assert!((ease(C::QuadOut, 0.5) - 0.75).abs() < 1e-12);
+        assert!((ease(C::QuadInOut, 0.25) - 0.125).abs() < 1e-12);
+        assert!(ease(C::BackIn, 0.2) < 0.0, "back curves overshoot");
+    }
+
+    #[test]
+    fn ranges_and_bezier_curves_reshape_the_easing() {
+        let half = Easing {
+            curve: EasingCurve::QuadIn,
+            range: Some([0.5, 1.0]),
+            bezier: None,
+        };
+        // quad over 0.5..1 rescaled: (0.75² − 0.25) / 0.75 at the middle.
+        assert!((half.apply(0.5) - (0.5625 - 0.25) / 0.75).abs() < 1e-12);
+        let straight = Easing {
+            curve: EasingCurve::Linear,
+            range: None,
+            bezier: Some([1.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0]),
+        };
+        assert!((straight.apply(0.3) - 0.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn values_hold_before_between_and_after_events() {
+        let events = [
+            event(2, 4, 10.0, 20.0, EasingCurve::Linear),
+            event(6, 8, 0.0, -20.0, EasingCurve::Linear),
+        ];
+        assert_eq!(number_at(&events, beat(0)), Some(10.0));
+        assert_eq!(number_at(&events, beat(3)), Some(15.0));
+        assert_eq!(number_at(&events, beat(5)), Some(20.0));
+        assert_eq!(number_at(&events, beat(7)), Some(-10.0));
+        assert_eq!(number_at(&events, beat(9)), Some(-20.0));
+        assert_eq!(number_at(&[], beat(1)), None);
+    }
+
+    #[test]
+    fn layers_add_up_and_children_follow_their_parent() {
+        let mut parent = line(
+            1,
+            vec![
+                EventLayer {
+                    move_x: vec![event(0, 0, 100.0, 100.0, EasingCurve::Linear)],
+                    rotate: vec![event(0, 0, 90.0, 90.0, EasingCurve::Linear)],
+                    ..EventLayer::default()
+                },
+                EventLayer {
+                    move_x: vec![event(0, 0, 50.0, 50.0, EasingCurve::Linear)],
+                    ..EventLayer::default()
+                },
+            ],
+        );
+        parent.notes.clear();
+        let mut child = line(
+            2,
+            vec![EventLayer {
+                move_x: vec![event(0, 0, 10.0, 10.0, EasingCurve::Linear)],
+                ..EventLayer::default()
+            }],
+        );
+        child.parent = Some(ObjectId(1));
+        let mut turning = child.clone();
+        turning.id = ObjectId(3);
+        turning.rotate_with_parent = true;
+        let playfield = LinePlayfield {
+            lines: vec![parent, child, turning],
+            ..LinePlayfield::default()
+        };
+        let poser = Poser::new(&playfield);
+
+        let parent = poser.pose(0, beat(1));
+        assert!((parent.x - 150.0).abs() < 1e-9);
+        // A clockwise quarter turn points the parent's x axis down, so the child sits below it.
+        let child = poser.pose(1, beat(1));
+        assert!((child.x - 150.0).abs() < 1e-9 && (child.y + 10.0).abs() < 1e-9);
+        assert!(child.rotation.abs() < 1e-9);
+        let turning = poser.pose(2, beat(1));
+        assert!((turning.rotation - 90.0).abs() < 1e-9);
+        let (x, y) = turning.point_along(20.0);
+        assert!((x - 150.0).abs() < 1e-9 && (y + 30.0).abs() < 1e-9);
+    }
+}

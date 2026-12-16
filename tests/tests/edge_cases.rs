@@ -118,7 +118,7 @@ fn lines_to_ring_reports_bpm_factors_and_overlapping_notes() {
     let (_, report) = convert(&document, Target::Ring, Strategy::BestEffort).expect("converts");
     let codes: Vec<String> = report.entries.into_iter().map(|entry| entry.diagnostic.code).collect();
     assert!(has(codes.clone(), "convert.bpm_factor_ignored"), "{codes:?}");
-    assert!(has(codes.clone(), "convert.overlap_dropped"), "{codes:?}");
+    assert!(has(codes.clone(), "convert.key_taken"), "{codes:?}");
 }
 
 #[test]

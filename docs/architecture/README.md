@@ -32,6 +32,8 @@ apps/cli (urg-cli)
 - 数据模型：文档、元数据、资源、谱面、圆环式与判定线式两种玩法区域、扩展字段。见 [URC 0.1 规范草案](../specifications/urc/README.md)。
 - `validate`：结构校验，不修改文档。
 - `package`：`urc.json` 读写，`.urc`（ZIP）打包与带安全限制的解包。
+- `geometry`：圆环式按键、触摸区和星星路径的坐标，以及星星依次经过的判定区。
+- `animation`：缓动曲线和判定线在某一拍的位置与旋转（各层相加、跟随父线），规则与 Phira 一致。
 - `adapter`：格式适配器接口 `ChartFormat`（`detect`、`import`、`export`），以及把对象 ID 映射回源文件位置的 `SourceMap`。
 
 ### 格式适配器

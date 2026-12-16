@@ -8,6 +8,7 @@
 //! The model is a draft for milestone M1. Its JSON form is described in `docs/specifications/urc/`.
 
 pub mod adapter;
+pub mod animation;
 pub mod document;
 pub mod extension;
 pub mod geometry;
