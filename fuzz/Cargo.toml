@@ -1,0 +1,42 @@
+[package]
+name = "urg-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "cargo-fuzz targets for the URG chart readers, writers and converter."
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+urg-converter = { path = "../crates/converter" }
+urg-format-rpe = { path = "../crates/formats/rpe" }
+urg-format-simai = { path = "../crates/formats/simai" }
+urg-urc = { path = "../crates/urc" }
+
+# Kept out of the main workspace: cargo-fuzz builds with nightly and sanitizer flags.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "simai"
+path = "fuzz_targets/simai.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rpe"
+path = "fuzz_targets/rpe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "urc"
+path = "fuzz_targets/urc.rs"
+test = false
+doc = false
+bench = false

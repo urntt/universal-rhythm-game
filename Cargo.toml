@@ -9,6 +9,7 @@ members = [
     "crates/urc",
     "tests",
 ]
+exclude = ["fuzz"]
 
 [workspace.package]
 edition = "2024"

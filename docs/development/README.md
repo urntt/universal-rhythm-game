@@ -55,6 +55,13 @@ URG_FUZZ_ROUNDS=40000 cargo test -p urg-tests --test robustness
 URG_FUZZ_SEED=520 URG_FUZZ_TRACE=1 cargo test -p urg-tests --test robustness -- --nocapture
 ```
 
+长时间模糊测试在 `fuzz/` 中，用 `cargo-fuzz` 和 nightly 工具链运行，不属于主工作区。目标有 `simai`、`rpe` 和 `urc`（URC JSON），每个都走完读取、校验、导出和双向转换。GitHub 上的 Fuzz 工作流每周一运行，也可以手动运行并指定时长；发现崩溃时，输入作为构件上传。本地运行：
+
+```bash
+cd fuzz
+cargo +nightly fuzz run simai -- -max_total_time=60
+```
+
 ## 工作区结构
 
 | 包 | 路径 | 作用 |

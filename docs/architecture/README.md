@@ -60,3 +60,4 @@ apps/cli (urg-cli)
 | Schema | `tests/tests/schema.rs`，检查 `schemas/urc/` 与模型一致，样谱和转换结果都符合 Schema |
 | 编辑后往返 | `tests/tests/edit_round_trip.rs`，通过 Rust API 改一个 Tap 或判定线音符与事件，导出再读回，修改生效且其余内容（含相邻 Slide、父线、未知字段）不变 |
 | 健壮性 | `tests/tests/robustness.rs`，用固定种子随机损坏样谱，确认读取、校验、导出和转换都不崩溃 |
+| 模糊测试 | `fuzz/`，`cargo-fuzz` 目标 `simai`、`rpe`、`urc`，由每周的 Fuzz 工作流运行 |

@@ -1,0 +1,60 @@
+name: Fuzz
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds to run each target
+        default: "600"
+  push:
+    branches: [main]
+    paths: [fuzz/**, .github/workflows/fuzz.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: simai
+            seeds: tests/samples/simai/features/maidata.txt tests/samples/broken/maidata.txt
+          - target: rpe
+            seeds: tests/samples/rpe/features/chart.json tests/samples/broken/truncated.json
+          - target: urc
+            seeds: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - name: Seed the corpus
+        run: |
+          mkdir -p fuzz/corpus/${{ matrix.target }}
+          for seed in ${{ matrix.seeds }}; do cp "$seed" fuzz/corpus/${{ matrix.target }}/; done
+          if [ "${{ matrix.target }}" = urc ]; then
+            cargo run -q --locked -p urg-cli -- import tests/samples/simai/features/maidata.txt -o fuzz/corpus/urc/simai.json
+            cargo run -q --locked -p urg-cli -- import tests/samples/rpe/features/chart.json -o fuzz/corpus/urc/rpe.json
+          fi
+      - name: Fuzz
+        working-directory: fuzz
+        run: cargo fuzz run ${{ matrix.target }} corpus/${{ matrix.target }} -- -max_total_time=${{ inputs.seconds || '300' }} -rss_limit_mb=2048
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-${{ matrix.target }}
+          path: fuzz/artifacts/

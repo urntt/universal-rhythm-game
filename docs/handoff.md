@@ -9,15 +9,15 @@
 | [M1 功能范围](../VISION.md#m1-功能范围) | URC 模型与序列化、时间系统、Simai、RPE、资源打包解包、原格式往返、跨玩法转换（严格与尽力）、校验、错误定位、转换报告、CLI 的 `info`、`validate`、`import`、`export`、`convert`、`pack`、`unpack` 均已实现 |
 | [M1 验收的四条路径](../VISION.md#m1-验收标准) | 均有自动化测试，见[跨玩法转换](compatibility/conversion.md#验证) |
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[Simai](compatibility/simai.md) 和 [RPE](compatibility/rpe.md) 兼容说明 |
-| 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱、`cargo-llvm-cov` 覆盖率报告、基于 `cargo-fuzz` 的长时间模糊测试 |
-| 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21） |
+| 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
+| 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21）；CI 中的 `cargo-llvm-cov` 覆盖率报告；`fuzz/` 中的 `cargo-fuzz` 目标与每周运行的 Fuzz 工作流 |
 
 ## 下一步从哪里继续
 
 1. 确认下表的暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
 2. 收集真实复杂样谱，确认来源与授权后放入 `tests/samples/`，用 `urg validate` 和往返测试检查，记录结果到 `docs/compatibility/`。
 3. 用 Phira 和 MajdataPlay 等现有播放器打开 `urg convert` 的输出，核对时间、位置和动画。
-4. 补充覆盖率报告和基于 `cargo-fuzz` 的长时间模糊测试。
+4. 根据 CI 覆盖率报告补测试，处理 Fuzz 工作流发现的崩溃。
 5. 根据样谱结果修订 URC 0.1，再讨论 M2 常规功能与复杂特性的界线。
 
 ## 暂定决策记录
@@ -47,6 +47,7 @@
 | D19 | GPL 与 AGPL 许可证全文随客户端、服务端代码加入 | 目前没有这两类代码 |
 | D20 | CI 用 `cargo-nextest` 运行测试，另跑文档测试；Clippy 警告视为错误 | 遵循测试约定；nextest 不运行文档测试 |
 | D21 | 跨玩法转换保留源玩法，URC 输出可同时含两种玩法；`urg convert --to urc --playfield …` 触发转换 | M1 验收要求核对 URC 中保留的原始动画；Simai、RPE 导出只取目标玩法，不受影响 |
+| D22 | 覆盖率报告只在 Linux 上生成，不设门槛；`cargo-fuzz` 目标放在主工作区之外，每周一与改动 `fuzz/` 时运行，每个目标 5 分钟 | 遵循“不设硬性门槛”；nightly 与 sanitizer 不影响主构建，也不拖慢每次提交的 CI |
 
 ## 需要用户处理
 
