@@ -68,6 +68,18 @@ impl JsChart {
         diagnostics_json(&self.0.validate())
     }
 
+    /// Lists what differs from this chart to `other`, ignoring object IDs, as JSON with `entries` and `summary`, the
+    /// same as `urg diff --json`.
+    pub fn diff(&self, other: &JsChart) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.diff(&other.0)).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The same differences as [`JsChart::diff`], as text with one line per difference, the same as `urg diff`.
+    #[wasm_bindgen(js_name = diffText)]
+    pub fn diff_text(&self, other: &JsChart) -> String {
+        self.0.diff(&other.0).to_string()
+    }
+
     /// Converts every chart to `target` (`ring` or `lines`). `options` is JSON such as
     /// `{"strategy": "strict", "flicks": "tap"}`; missing fields keep their defaults.
     pub fn convert(&self, target: &str, options: Option<String>) -> Result<Conversion, JsError> {

@@ -246,6 +246,11 @@ impl Chart {
         diagnostics
     }
 
+    /// Lists what differs from this chart to `other`, ignoring object IDs, as [`urg_converter::diff::diff`] does.
+    pub fn diff(&self, other: &Self) -> urg_converter::diff::Diff {
+        urg_converter::diff::diff(&self.document, &other.document)
+    }
+
     /// Converts every chart to `target`. The report points back into the source text where possible.
     ///
     /// # Errors

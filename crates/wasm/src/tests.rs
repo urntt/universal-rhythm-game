@@ -171,3 +171,19 @@ fn ma2_charts_read_and_write_back() {
     let (simai, _) = chart.export(Format::Simai, None).expect("Simai exports");
     assert_eq!(detect(&simai), Some(Format::Simai));
 }
+
+#[test]
+fn diff_ignores_ids_and_lists_converted_content() {
+    let chart = Chart::read(SIMAI, None).unwrap();
+    let again = Chart::read(SIMAI, Some(Format::Simai)).unwrap();
+    assert!(chart.diff(&again).is_empty());
+    let (lines, _) = chart.convert(Target::Lines, &Options::default()).unwrap();
+    let differences = chart.diff(&lines);
+    // The conversion keeps the ring and adds the lines.
+    assert!(
+        differences
+            .entries
+            .iter()
+            .any(|entry| entry.path.ends_with(".lines") && entry.change == urg_converter::diff::Change::Added)
+    );
+}

@@ -49,6 +49,13 @@ assert.throws(() => chart.convert("lines", JSON.stringify({ strategy: "strict" }
 assert.throws(() => chart.export("osu"), /unknown format/);
 assert.throws(() => urg.Chart.read(new TextEncoder().encode("hello")), /cannot tell/);
 
+const again = urg.Chart.read(simai);
+assert.equal(JSON.parse(chart.diff(again)).entries.length, 0);
+assert.equal(chart.diffText(again), "No differences.");
+const differences = JSON.parse(chart.diff(lines));
+assert.ok(differences.summary.added > 0);
+assert.match(chart.diffText(lines), /added, \d+ removed, \d+ changed\.$/);
+
 const back = urg.Chart.read(rpe, "rpe").convert("ring").takeChart().export("simai");
 assert.equal(urg.detectFormat(back.bytes), "simai");
 
