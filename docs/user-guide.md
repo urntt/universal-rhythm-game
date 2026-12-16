@@ -1,0 +1,339 @@
+# URG 用户手册（User Guide）
+
+## 中文
+
+中文 | [English](#english) | [项目首页](../README.md#中文)
+
+> **设计阶段草案。** 以下流程描述计划中的使用体验。当前尚无可供操作的版本。
+
+## 打开一张谱面
+
+临时看谱时，直接打开本地谱面文件或谱面包即可。无需账号或上传文件。关闭后，URG 不会为这次预览保留文件副本。
+
+如果想下次从曲库打开，可以收藏谱面。URG 默认保留原始格式。桌面端还可以引用已有谱面目录，直接读取原文件。每张曲目卡对应一个谱包，点击卡片上的难度标签即可切换难度。
+
+## 在应用中转换谱面
+
+想生成另一种格式的独立谱面时，在桌面端或网页端打开转换页面。只想换个视角看谱时，直接[切换视图](#对照两种视图)即可。
+
+1. 选择本地谱面并运行校验。若需检查谱面包内的文件，可以先解包。
+2. 选择目标格式和转换策略，执行转换。查看报告，核对哪些音符、轨迹或演出发生了变化。
+3. 打开导出的谱面，检查结果。需要一起分享音乐和曲绘时，使用打包功能加入配套资源。
+
+## 批量转换前预演
+
+用命令行工具（CLI）批量转换谱面时，可以先检查转换结果。直接预览原谱无需转换。
+
+1. **选择文件。** 指定目录或通配符，按需包含子目录。选择目标格式和转换预设。
+2. **运行预演（Dry Run）。** 在终端查看哪些音符、时序或演出会发生变化。预演不写入文件。例如，将 Simai 转为 RPE 时，可以先检查哪些 Slide 会被近似为多个 Drag。
+3. **处理差异。** 希望遇到无法准确表达的内容就停止时，选“严格转换”。接受近似处理时，可以选“尽可能还原”。
+4. **执行转换。** 确认输出目录、文件命名和同名冲突处理方式，关闭预演后执行。可选择跳过出错文件并继续处理，或取消任务。需要留存结果时，导出 JSON 或 HTML 报告。
+
+## 准备离线使用网页端
+
+网页端默认按需下载，第一次使用某项功能时才获取相应模块。如果准备断网使用，请先联网打开 URG，等应用本体缓存完成。在支持的平台上，也可以将 URG 安装到桌面或手机主屏幕，以独立窗口或全屏运行。
+
+1. **准备功能。** 例如，只想在途中看谱，可以提前下载预览所需的模块。如果还要游玩、制谱或转换，可以选取相应模块，也可以一次性下载完整应用。
+2. **准备谱面。** 完整应用包含所有内置功能。要用的谱面和配套素材需另行下载，也可以直接准备本地谱面包。
+3. **验证离线使用。** 断网后重新打开 URG，试着打开目标谱面并使用需要的功能。缺少模块或素材时，联网补齐。
+
+可在网页端查看存储占用并按类别清理缓存。新版本可以在后台下载，由你决定何时更新。
+
+## 选择更新渠道和试用新功能
+
+日常看谱和游玩可选 Stable。想参与新功能测试可选 Preview。开发测试可选 Nightly，有代码变更时每天自动构建。你可以检查更新、下载新版或回退到旧版。
+
+**在 Stable 中试用单项功能。** 打开设置，查看当前版本提供的实验性功能，只开启想试用的项目。若操作会改变数据格式，URG 会在写入前提示并提供备份选项。例如，用实验性制谱工作台打开旧工程时，如果提示升级格式，建议先备份原工程。
+
+如果设备需要长期使用同一版本，查看该版本是否标有 LTS（长期支持）及其维护期限。历史版本即使仍可下载，也可能已经停止维护。
+
+## 对照两种视图
+
+从曲目详情进入预览，播放或暂停时都可以切换视图。圆环式（Ring）围绕圆盘显示键位和触摸区域，下落式（Falling）使用可以移动和旋转的判定线。切换时，播放位置和暂停状态保持不变。
+
+例如，想看清一条 Slide，可以先在圆环式下暂停，拖到滑条中段，再切到下落式观察同一时刻的手法。遇到近似映射时，查看差异提示。切换视图不会改写原谱。
+
+## 用自动演示观察手法
+
+在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
+
+例如，想看清两条交叉的 Slide，可以在前后设置 A、B 两个端点，开启区间循环，再把播放倍率调到 0.75×。暂停后逐帧前进，观察两条轨迹何时交叉。
+
+## 反复查看或练习难段
+
+| 目标 | 操作 |
+| --- | --- |
+| 放慢音乐 | 将播放倍率调到 0.75×，默认保持音高 |
+| 只改变读谱速度 | 单独调整音符流速，保持音乐倍率不变 |
+| 反复看一段 | 在预览时间轴上设置 A、B 两个端点，循环播放选段 |
+| 亲自练习 | 从当前位置进入练习，或在曲目详情的密度曲线上拖选区间 |
+
+练习开始时处于暂停状态。调整起止时间和倍率后继续，倒数准备期间不计判定。练到终点时，播放器回到起点并暂停，方便调整后再来一次。
+
+## 暂停与恢复游玩
+
+**手动暂停和自动暂停都不影响个人最佳资格。** 其他 Mod 和游玩设置的计入条件仍然适用。保存输入回放时，暂停和恢复事件也会一并记录。
+
+切到后台时，正式游玩和练习默认暂停，练习区间会保留。来电或当前音频设备断开时也会自动暂停。继续前，URG 会重新同步音频和画面。正式游玩时可以设置回退时长、倒计时长度和提示音，也可以只用倒计时或直接继续。
+
+**暂停时仍在进行的 Hold、Slide、Drag 等音符需要你自己接住。** 可以在准备阶段提前按住或跟上轨迹。回到暂停点时，URG 会按你的实际操作继续判定，不会代按。准备期间不会重复得分或产生额外的 Miss，之前的 Miss 也会保留。
+
+例如，一条 Hold 从第 8 秒持续到第 12 秒。你在第 10 秒暂停并回退 3 秒，可以从第 8 秒起重新按住，确保第 10 秒恢复判定时已按住，再保持到第 12 秒。
+
+如果想在切换应用后继续听谱面预览，可开启后台预览播放。窗口失焦、最小化、切到后台和锁屏时的行为可以分别设置。桌面端可最小化到系统托盘，支持的移动设备可从通知栏控制播放。
+
+制谱时切到后台，URG 会自动保存工程并保留编辑状态。平台允许时，下载、转换和视频导出会继续运行，云同步遵循你的设置。应用意外退出后，可在重新启动时恢复未完成的任务。下载支持断点续传。
+
+## 首次发布作品
+
+新建工程时不会预选许可证。第一次发布谱面、皮肤或模板时，由你为自己创作的内容选择授权方式。
+
+1. **选择作品授权。** 可选 CC0、六种 Creative Commons 许可、保留所有权利或自定义授权协议。另行设置谁可以访问作品。
+2. **核对素材。** 可以设置工程默认授权，也可以逐项指定。导入的音乐、曲绘等保留原授权。检查作者、来源链接、修改说明，以及是否允许修改、再发行和商业使用。
+3. **检查署名清单。** 打包和导出时，URG 会自动生成清单并提示潜在冲突。发布后，分享页面分别展示作品和各项资源的授权信息。
+
+例如，使用官方 CC0 动画模板时，你仍可为原创谱面选择“保留所有权利”。如果还使用了 CC BY 4.0 曲绘，请核对清单中的署名、许可链接和修改说明。
+
+### 处理授权提示与提交上架
+
+URG 会标记授权未知的素材，并列出潜在冲突及原因。提示不会阻止本地编辑、游玩、保存、导出或私有云同步与备份。你可以补充授权证明、批量替换素材，或一键排除不随包分发的文件，保留外部引用。例如，只上传谱面数据，让玩家按相对路径自行放置音乐文件。
+
+- **仅凭链接分享。** 如有授权提示，核对后确认即可继续。官方服无需上架审核。
+- **公开上架官方曲库。** 声明你有权发布谱面及随包素材，提交审核。默认无需逐项上传授权证明，审核通过后上架。
+- **自托管服务器。** 按所选服务器的发布与审核规则操作。
+
+如果发现侵权问题，可以向官方服举报。发生争议后，审核人员会核查相关素材的授权。你可以补充证明，也可以对下架等处理结果提出申诉。
+
+## 管理隐私与数据
+
+URG 会询问你是否开启使用情况统计。**只有明确同意后才会开始收集。** 拒绝或关闭提示都会让统计保持关闭。你可以随时在“隐私与数据管理”中更改选择。
+
+统计包括操作系统、应用版本、硬件类别、常用玩法、功能使用频率、谱面格式使用比例及性能和兼容性信息。具体曲名、谱面内容、文件路径、输入记录和账号凭据均不纳入统计。
+
+- **报告与日志。** 开启统计不会自动上传崩溃报告或性能测试报告。上传前可预览并删减内容。本地诊断日志会自动隐藏敏感信息，你可以查看、清理或导出日志。
+- **个人数据。** 查看或撤销插件权限、导出个人数据、删除云端数据或注销账号。云同步与成绩上传分别设置。
+- **联网控制。** 可以关闭非必要联网功能，或开启纯离线模式，停止 URG 主动联网。使用网页端时，建议先[下载所需模块](#准备离线使用网页端)。
+
+### 查看日志与管理保留期限
+
+在开发者设置中选择 `Error`、`Warn`、`Info`、`Debug` 或 `Trace`，也可以关闭运行日志。正式版本默认使用 `Info`，开发版本默认使用 `Debug`。打开日志查看器，搜索关键词或按模块、时间和严重程度筛选。可以复制条目、导出筛选结果或导出全部日志。
+
+本地运行日志默认最多保留 14 天，总量不超过 100 MB。崩溃报告默认在本地保留 90 天，性能测试报告由你自行清理。你可以调整本地保留期限和容量上限。
+
+上传到 URG 官方服务器的诊断报告默认保留 90 天。若你选择参与使用情况统计，原始数据默认保留 30 天，不含个人标识的汇总统计长期保留。
+
+## 提交反馈与查看进度
+
+无需登录或注册 GitHub 账号。离线时可以先保存草稿。
+
+1. **选择接收方。** 在反馈中心选择 URG 官方或提供反馈服务的自托管服务器。搜索相似问题，查看已知问题及临时解决方案。
+2. **描述问题。** 选择 Bug 报告、功能建议、兼容性问题、翻译纠错或其他反馈。报告 Bug 时写明复现步骤、预期行为和实际结果。可以修改或删除自动填写的应用版本、操作系统等信息。
+3. **选择附件。** 可附上日志、诊断报告、截图、录像、输入回放或谱面文件。诊断报告可一键生成。预览运行环境和崩溃堆栈，删减不想分享的信息，再决定是否上传。也可离线导出。
+4. **选择可见性。** 公开反馈可供其他用户查看。私有反馈仅你和负责处理的维护者可见。含个人信息的附件默认私有，即使正文公开，也需要你单独确认才会公开这些附件。
+
+提交后，在反馈历史中查看进度、订阅通知、回复维护者、补充信息或重新开启问题。维护者可以把问题同步到 GitHub Issues，私有内容不会随之公开。历史崩溃报告的上传状态可单独查看。
+
+## 检查延迟和音画同步
+
+在设置中打开校准中心，手动启动自检。自检不会自动更改校准值。
+
+- **按下后反馈慢。** 查看输入事件和判定处理耗时，对比三种判定更新模式。
+- **换耳机后打击音变晚。** 查看音频缓冲区和预计输出延迟。切换输出设备后，手动再测一次。
+- **越播越不同步。** 运行音画同步测试，比较长时间播放前后的偏差，检查时钟漂移。
+
+可以保存或导出结果，方便对比不同设备和设置。留意标为估算的数值。需要确认从按键到屏幕实际显示反馈的时间时，可用高速摄影同时记录按键和屏幕。
+
+## 排查显示和启动问题
+
+**应用能打开，但画面异常。** 查看设备不支持的功能和当前生效的兼容措施。可以手动开启兼容模式，或切换到另一个可用的渲染后端。需要记录当前环境时，导出设备兼容性报告。
+
+**应用无法启动。** 选择安全模式启动。URG 会暂时禁用第三方插件、自定义皮肤和高级图形选项，保留原有配置。
+
+1. 确认能在安全模式下打开应用。
+2. 每次只恢复一个插件、一款皮肤或一个图形选项，再重复之前触发故障的操作。
+3. 如果故障重现，记下最后启用的项目。必要时再次进入安全模式，禁用该项，查看日志并复测。
+
+## 常见问题
+
+**旧设备或未验证的浏览器能用吗？** 可以尝试运行。先在官网查看设备与浏览器兼容性列表，遇到显示问题时可试用兼容模式。你可以主动提交测试结果。如果新版无法运行，可以下载与设备兼容的历史版本。项目会提前公告停止官方维护的计划。
+
+**为什么帧率设为“不限”后仍停在 60 FPS？** 用性能监视器查看实际帧率，再核对当前场景的帧率上限和屏幕刷新率。屏幕以 60 Hz 刷新时，开启垂直同步通常每秒最多显示 60 帧。原生端可在支持的设备上尝试关闭垂直同步，但画面可能出现撕裂。网页端的刷新由浏览器控制。
+
+**垂直同步怎么选？** 希望按顺序显示画面并避免撕裂时选“开启”。渲染帧率高于屏幕刷新率，又希望每次刷新都看到最新画面时选“快速”。可以接受偶尔撕裂时，可试试“自适应”。希望新帧一就绪就显示时选“关闭”。可用选项取决于设备和图形后端。
+
+**判定更新模式怎么选？** 日常游玩建议保留默认的“事件驱动”。URG 收到输入就处理，长按检查和漏击判定也会按时进行。想自己设置更新频率，可选“固定频率”。高级选项中的“不限频率”会持续检查，即使没有输入也可能增加耗电和发热。三种模式都按输入发生的时间判定，无需提高画面帧率。
+
+**应用意外退出后怎么办？** 重新打开 URG，按提示恢复可用的未保存工作。崩溃报告会自动保存在本机。你可以离线导出报告、诊断日志和运行环境信息，也可以主动将报告上传到 URG 官方服务器。恢复工作或导出文件都不会自动上传报告。
+
+**没有音乐或背景视频，还能看谱吗？** 可以。URG 会跳过缺失的素材。缺少音乐时仍可拖动时间轴查看音符。
+
+**怎样把谱面发给没有配套素材的人？** 打包 `.urc` 时选择内嵌外部资源。如果只保留相对路径，接收者也需要能通过这些路径访问对应文件。
+
+## English
+
+[中文](#中文) | English | [Project overview](../README.md#english)
+
+> **Design draft.** This guide describes planned workflows. There is no runnable version yet.
+
+## Open a chart
+
+For a quick preview, open a local chart file or chart package. You won't need an account or have to upload anything. URG won't keep a copy of the file after you close the preview.
+
+To open the chart from your library later, save it to your collection. URG keeps the original format by default. On desktop, you can also link an existing chart folder and read its files in place. Each song card represents one package. Select a difficulty tag on the card to switch difficulties.
+
+## Convert a chart in the app
+
+To create a separate chart in another format, open the conversion page on desktop or the web. To see the same chart from a different perspective, simply [switch views](#compare-the-two-views).
+
+1. Select a local chart and run validation. To inspect the files in a chart package, unpack it first.
+2. Choose a target format and conversion strategy, then run the conversion. Review the report for changes to notes, paths, or effects.
+3. Open the exported chart to check the result. To share the music and artwork with the chart, include them when you pack it.
+
+## Preview a batch conversion
+
+Use the command-line tool (CLI) to check a batch conversion before writing files. You can preview the original charts directly without converting them.
+
+1. **Select the files.** Specify a directory or wildcard pattern. Include subdirectories if needed. Choose the target format and a conversion preset.
+2. **Run a dry run.** Check the terminal for changes to notes, timing, or effects. A dry run writes no files. For example, when converting Simai to RPE, check which Slides would become sequences of Drags.
+3. **Review the differences.** Choose strict conversion to stop when the target format cannot represent something accurately. If approximations are acceptable, you can choose best-effort conversion.
+4. **Convert the files.** Confirm the output directory, naming pattern, and how to handle name conflicts. Turn off the dry run and start the conversion. You can skip failed files and continue or cancel the task. Export a JSON or HTML report to keep a record.
+
+## Prepare the web app for offline use
+
+By default, URG downloads each module when you first use its features. Before going offline, open URG while connected and let it cache the core app. On supported platforms, you can also install URG on your desktop or home screen and run it in a separate window or full screen.
+
+1. **Choose your features.** For example, download the preview modules before a trip. If you also want to play, edit, or convert charts, select those modules or download the full app at once.
+2. **Prepare your charts.** The full app includes all built-in features. Download charts and their assets separately or bring local chart packages.
+3. **Check your setup.** Disconnect, reopen URG, and try the features you need with your chosen chart. Reconnect to download any missing modules or assets.
+
+You can review storage usage and clear cached data by category. Updates can download in the background. You choose when to apply them.
+
+## Choose an update channel and try new features
+
+Choose Stable for everyday preview and play, Preview to test new features, or Nightly for development testing. Nightly builds run daily when the code changes. You can check for updates, download a new version, or roll back to an earlier one.
+
+**Try individual features on Stable.** Open Settings, review the experimental features available in your version, and enable the ones you want to try. If an action would change a data format, URG will warn you and offer a backup before writing the changes. For example, if the experimental chart editor asks to upgrade an older project, back up the original first.
+
+If your device needs to stay on a particular version, check whether it has long-term support (LTS) and when that support ends. Older versions may remain available for download after maintenance ends.
+
+## Compare the two views
+
+Open the preview from the song details. You can switch views during playback or while paused. Ring arranges buttons and touch regions around a circle. Falling uses moving, rotating judgment lines. Switching views preserves both the current position and the playback state.
+
+To inspect a Slide, pause in Ring view, seek to the middle of the path, then switch to Falling to see how you would play it at the same instant. Check the mapping notice for any approximations. Switching views leaves the original chart intact.
+
+## Study a pattern with Auto Play
+
+Turn on Auto Play in the preview to see automated hits, simulated touch paths, judgment text, and hit effects. The preview shows the demo's combo and score separately from your own results.
+
+For example, set points A and B around two intersecting Slides, loop the section, and slow playback to 0.75×. Pause and step forward one frame at a time to see when the paths cross.
+
+## Review or practice a difficult section
+
+| Goal | Action |
+| --- | --- |
+| Slow down the music | Set playback speed to 0.75×. Pitch stays the same by default. |
+| Change only the note speed | Adjust scroll speed independently of music playback speed. |
+| Watch a section repeatedly | Set points A and B on the preview timeline to loop the section. |
+| Practice the section yourself | Enter practice at the current position or drag across the note density graph in song details to select a range. |
+
+Practice starts paused. Adjust the start, end, and speed, then resume. The countdown gives you time to prepare without judging your inputs. At the end of the section, the player returns to the start and pauses so you can make adjustments before trying again.
+
+## Pause and resume a playthrough
+
+**Both manual and automatic pauses preserve eligibility for a personal best.** The usual rules for active mods and gameplay settings still apply. Saved input replays include pause and resume events.
+
+By default, switching away pauses gameplay and practice, keeping your practice range intact. Incoming calls and disconnections of the active audio device also pause playback. URG resynchronizes audio and visuals before resuming. You can customize the rewind duration, countdown length, and cue sound, use just the countdown, or resume immediately.
+
+**You need to pick up any ongoing Hold, Slide, or Drag yourself.** You can start holding or following the path during the lead-in. At the pause point, URG resumes judgment using your actual inputs. It won't hold notes for you. The lead-in awards no extra points, adds no new misses, and leaves previous misses intact.
+
+For example, suppose a Hold runs from 8 to 12 seconds. If you pause at 10 seconds and rewind by 3 seconds, you can start holding again at 8 seconds. Make sure you're holding when judgment resumes at 10 seconds, then keep holding until 12 seconds.
+
+To keep listening to a chart preview while using another app, enable background preview playback. You can choose separate behaviors for loss of window focus, minimizing, switching apps, and locking the screen. On desktop, you can minimize URG to the system tray. On supported mobile devices, you can control playback from the notification panel.
+
+When you switch away from the editor, URG saves your project and keeps your editing session intact. Where the platform allows, downloads, conversions, and video exports continue in the background. Cloud sync follows your settings. If the app closes unexpectedly, you can recover unfinished tasks when you reopen it. Interrupted downloads can resume where they left off.
+
+## Publish a work for the first time
+
+New projects start with no license selected. When you first publish a chart, skin, or template, you choose the terms for the content you created.
+
+1. **Choose the terms for your work.** Select CC0, one of the six Creative Commons licenses, All Rights Reserved, or custom terms. Choose who can access the work separately.
+2. **Check each asset.** You can set project defaults and specify terms for individual assets. Imported music and artwork keep their original terms. Review the credits, source links, changes, and permissions for modification, redistribution, and commercial use.
+3. **Review the credits.** URG generates a credits list when you package or export a work and flags potential conflicts. After publication, the sharing page shows the terms for your work and for each included asset.
+
+For example, you can choose All Rights Reserved for your original chart even if you used an official CC0 animation template. If you also included CC BY 4.0 artwork, check the attribution, license link, and description of any changes.
+
+### Review licensing warnings and submit a chart
+
+URG flags assets with unknown terms and explains potential conflicts. Warnings do not block local editing, play, saving, export, private cloud sync, or backups. You can add proof of permission, replace assets in bulk, or exclude files from the package in one step while keeping external references. For example, you can upload just the chart and let players supply the music file at the specified relative path.
+
+- **Link-only sharing.** Review and confirm any warnings. The official server requires no listing review for link-only charts.
+- **Public listing on the official server.** Confirm that you have permission to publish the chart and distribute the bundled assets, then submit it for review. You normally do not need to upload proof for each asset. The chart appears in the public library after approval.
+- **Self-hosted servers.** Follow the publishing and review rules of the server you choose.
+
+You can report suspected infringement to the official server. If a dispute arises, reviewers will check permissions for the assets in question. You can provide supporting documents or appeal a decision such as a takedown.
+
+## Manage privacy and data
+
+URG asks whether you want to share usage statistics. **Collection starts only if you agree.** Declining or dismissing the prompt leaves collection off. You can change your choice at any time under Privacy and Data.
+
+Statistics cover the operating system, app version, hardware category, common play modes, feature usage frequency, usage by chart format, performance, and compatibility. They exclude song titles, chart contents, file paths, input records, and account credentials.
+
+- **Reports and logs.** Enabling statistics does not upload crash or benchmark reports. You can preview a report and remove details before sending it. URG automatically redacts sensitive information in local diagnostic logs. You can view, clear, or export them.
+- **Personal data.** Review or revoke plugin permissions, export personal data, delete cloud data, or close your account. Cloud sync and score uploads have separate controls.
+- **Network access.** Turn off optional network features or enable offline-only mode to stop URG from initiating network requests. On the web, [download the modules you need](#prepare-the-web-app-for-offline-use) first.
+
+### View logs and manage retention
+
+In developer settings, choose `Error`, `Warn`, `Info`, `Debug`, or `Trace`, or turn off logging. Release builds default to `Info` and development builds to `Debug`. In the log viewer, search by keyword or filter by module, time, and severity. You can copy entries, export filtered results, or export the full log.
+
+By default, local logs cover up to 14 days and use at most 100 MB. Local crash reports are kept for 90 days. Benchmark reports stay on your device until you delete them. You can adjust local retention periods and storage limits.
+
+The official URG server keeps uploaded diagnostic reports for 90 days by default. If you opt in to usage statistics, raw data is kept for 30 days by default. Aggregate statistics without personal identifiers are kept long term.
+
+## Submit and track feedback
+
+You can submit feedback without signing in or creating a GitHub account. If you're offline, save a draft.
+
+1. **Choose a recipient.** Select URG or a self-hosted server that accepts feedback. Search for similar reports and check known issues for workarounds.
+2. **Describe the issue.** Report a bug, suggest a feature, flag a compatibility problem, correct a translation, or send other feedback. For bugs, include the steps to reproduce, expected behavior, and actual result. You can edit or remove prefilled details such as app version and operating system.
+3. **Choose attachments.** You can include logs, diagnostic reports, screenshots, videos, input replays, or chart files. Generate a diagnostic report in one step, review the system information and available crash stack trace, and remove details before deciding whether to upload it. You can also export it offline.
+4. **Choose visibility.** Other users can read public feedback. Only you and the maintainers handling your report can see private feedback. Attachments containing personal information stay private by default. Sharing them publicly requires separate confirmation, even for a public report.
+
+Open your feedback history to check progress, subscribe to updates, reply to maintainers, add details, or reopen an issue. Maintainers can sync issues to GitHub Issues without making private content public. You can check the upload status of past crash reports separately.
+
+## Check latency and audio sync
+
+Open the calibration center in Settings and start a test manually. Tests leave your calibration offsets unchanged.
+
+- **Feedback feels slow after a tap.** Check input event timing and judgment processing time. Compare the three judgment update modes.
+- **Hit sounds seem late after switching headphones.** Check the audio buffer and estimated output latency. Run the test again manually after switching outputs.
+- **Audio and visuals drift apart.** Run the sync test and compare the offset at the start and end of a long playback session to check for clock drift.
+
+Save or export results to compare devices and settings. Look for values marked as estimates. To measure the time from a keypress to visible feedback, record the key and screen together using a high-speed camera.
+
+## Troubleshoot display and startup issues
+
+**The app opens, but the graphics look wrong.** Check which features your device lacks and which fallbacks are active. Try enabling Compatibility Mode or switching to another available rendering backend. Export a device compatibility report to keep a record of your setup.
+
+**The app won't start.** Start in Safe Mode. URG temporarily disables third-party plugins, custom skins, and advanced graphics options while preserving your settings.
+
+1. Confirm that the app opens in Safe Mode.
+2. Re-enable one plugin, skin, or graphics option at a time. Repeat the steps that triggered the problem after each change.
+3. If the problem returns, note the last item you enabled. Return to Safe Mode if needed, disable that item, check the logs, and test again.
+
+## Frequently asked questions
+
+**Can I try URG on an older device or an unverified browser?** Yes. First, check the device and browser compatibility list on the official website. If you encounter graphics issues, try Compatibility Mode. You can submit your test results or download an older release that works on your device. We will announce plans to end official support in advance.
+
+**Why am I still seeing 60 FPS with the frame rate set to Unlimited?** Check your FPS in the performance monitor, then verify the limit for the current scene and your display's refresh rate. With VSync on, a 60 Hz display normally shows at most 60 frames per second. In the native app, you can try turning off VSync on supported devices, though you may see screen tearing. On the web, the browser controls when frames appear.
+
+**Which VSync mode should I choose?** Choose On to show frames in order without tearing. If the app renders faster than your display refreshes, choose Fast to show the newest frame at each refresh. Try Adaptive if you can tolerate occasional tearing. Choose Off to present frames as soon as they are ready. Available modes depend on your device and graphics backend.
+
+**Which judgment update mode should I use?** For everyday play, keep the default Event-driven mode. URG processes inputs as they arrive and checks holds and missed notes on schedule. Choose Fixed rate to set the update frequency yourself. The advanced Unlimited mode checks continuously, which can increase power use and heat even when you're idle. All three modes use the time of each input for judgment. You don't need to raise the frame rate.
+
+**What should I do if the app closes unexpectedly?** Reopen URG and follow the prompt to recover any available unsaved work. URG saves the crash report on your device. You can export the report, diagnostic logs, and system information offline. You can also choose to send the report to the official URG server. Recovering your work or exporting files won't upload the report.
+
+**Can I preview a chart without its music or background video?** Yes. URG skips missing assets. You can still scrub through the chart without audio.
+
+**How do I share a chart with someone who doesn't have the assets?** Include external assets when packaging the `.urc` file. If you keep only relative paths, the recipient needs access to the files at those paths.
