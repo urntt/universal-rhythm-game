@@ -1,0 +1,198 @@
+# URC 0.1 规范草案（M1）
+
+> 状态：**草案，暂定。** 本文描述 M1 实现（`urg-urc` 0.1.0-alpha.1）实际读写的 JSON 结构，供试用和讨论。M2 之前字段名、结构和语义都可能调整；调整时提升 `version` 并在此记录。本规范按 [CC0-1.0](../../../LICENSES/CC0-1.0.txt) 发布。
+
+## 设计目标
+
+- 一个文件同时容纳圆环式（Ring）和判定线式（Lines）谱面，不必先转换。
+- 时间精确：节拍、BPM 和偏移用有理数保存，不因浮点误差在往返中漂移。
+- 不丢信息：URC 暂时无法表达的源格式内容，放进按命名空间划分的扩展字段，导出原格式时写回。
+- 可校验：每个对象有稳定 ID，问题可以定位到对象，再经来源映射定位到原文件的行列或 JSON 路径。
+
+## 容器
+
+| 形式 | 内容 |
+| --- | --- |
+| 文件夹 | 根目录下的 `urc.json`，资源按其中的相对路径存放 |
+| `.urc` 文件 | 上述文件夹的 ZIP 压缩包，`urc.json` 位于包内根目录 |
+| 单个 `urc.json` | 只有谱面，没有资源 |
+
+解包时拒绝绝对路径、`..`、符号链接和超出限制的压缩包（默认最多 10000 个条目、单个文件 1 GiB、合计 4 GiB），目标文件夹必须不存在或为空。资源路径只能是使用 `/` 分隔的相对路径。
+
+## 数值约定
+
+- **有理数**写成字符串：整数 `"120"`、分数 `"1/3"`，或有限小数 `"0.12"`、`"-1.5"`。分母为正，读取后约分。
+- 判定线的坐标、角度、透明度等表现数值使用 JSON 数字（浮点），因为它们来自浮点源格式，不参与时间计算。
+
+## 时长（Span）
+
+`Span` 是以下三种写法之一：
+
+```json
+{"beats": "3/2"}
+{"seconds": "1.5"}
+{"fixed_tempo": {"beats": "1", "bpm": "120"}}
+```
+
+`beats` 随谱面的 BPM 变化计算，`seconds` 不受 BPM 影响，`fixed_tempo` 按指定 BPM 换算成秒，用于 Simai 中按当前 BPM 写死的时值。
+
+## 顶层结构
+
+```json
+{
+  "format": "urc",
+  "version": "0.1",
+  "metadata": {"title": "…", "artist": "…", "illustrator": "…", "display_bpm": "…", "tags": []},
+  "resources": [{"id": "music", "kind": "music", "path": "track.mp3"}],
+  "charts": [],
+  "extensions": {}
+}
+```
+
+- `format` 固定为 `"urc"`。`version` 为 `主版本.次版本`；读取器拒绝主版本不同或次版本更高的文件。
+- `resources[].kind`：`music`、`illustration`、`video`、`hitsound`、`texture`、`other`。资源 ID 在文件内唯一。
+- 空字符串和空数组字段在写出时省略。
+
+## 谱面（chart）
+
+```json
+{
+  "id": "expert",
+  "name": "Expert",
+  "level": "7",
+  "designer": "…",
+  "music": "music",
+  "illustration": "bg",
+  "timing": {
+    "offset": "1/2",
+    "tempo": [{"beat": "0", "bpm": "120"}, {"beat": "18", "bpm": "150"}]
+  },
+  "ring": {},
+  "lines": {},
+  "extensions": {}
+}
+```
+
+- `music`、`illustration`、`video` 引用资源 ID。
+- `timing.offset`：第 0 拍对应的音频时间（秒）。音频时间 = `offset` + 按 `tempo` 从第 0 拍算出的秒数。
+- `timing.tempo`：分段恒定的 BPM 表，第一项必须在第 0 拍，拍位严格递增，BPM 为正。
+- `ring` 和 `lines` 至少有一个，也可以同时存在。
+- 同一谱面内所有对象（音符、判定线）的 `id` 是正整数且互不重复。
+
+## 圆环式（ring）
+
+```json
+{
+  "notes": [
+    {"id": 1, "beat": "0", "type": "tap", "key": 1},
+    {"id": 2, "beat": "1", "type": "hold", "key": 5, "duration": {"beats": "2"}, "modifiers": {"is_break": true}},
+    {"id": 3, "beat": "2", "type": "touch", "area": "B1", "firework": true},
+    {"id": 4, "beat": "3", "type": "touch_hold", "area": "C", "duration": {"beats": "1"}},
+    {"id": 5, "beat": "4", "type": "slide", "key": 1, "head": {"kind": "star"}, "tracks": [
+      {"segments": [{"kind": "straight", "end": 5}],
+       "wait": {"fixed_tempo": {"beats": "1", "bpm": "120"}},
+       "duration": {"total": {"fixed_tempo": {"beats": "1", "bpm": "120"}}}}
+    ]},
+    {"id": 6, "beat": "5", "type": "raw", "format": "simai", "text": "2*3"}
+  ],
+  "speed_changes": [{"beat": "20", "target": "notes", "multiplier": "2"}]
+}
+```
+
+- `key`：外圈按键 1–8，从正上方偏右开始顺时针编号。
+- `area`：触摸区 `A1`–`A8`、`B1`–`B8`、`C`、`D1`–`D8`、`E1`–`E8`。
+- `modifiers`：`is_break`、`is_ex`、`is_mine`，默认均为 `false`。
+- `tap.style`：`ring`（默认）、`star`、`rotating_star`。
+- `slide.head.kind`：`star`（默认）、`tap`、`hidden`（附 `fade_in` 布尔值）。
+- `slide.tracks`：共用同一个星星头的多条轨迹。每条轨迹由首尾相接的 `segments` 组成，第一段从 `key` 出发。
+- 段的 `kind`：`straight`、`arc`（`clockwise`）、`through_center`、`center_loop`（`clockwise`）、`wide_loop`（`clockwise`）、`zigzag`（`mirrored`）、`via_key`（附 `via` 中间键）、`fan`。方向一律是玩家视角的绝对方向；Simai 中依赖起点的 `<`、`>`、`^` 由适配器换算。
+- `duration`：`{"total": Span}` 或 `{"per_segment": [Span, …]}`。`wait` 是星星头到开始移动的时间。
+- `raw`：导入器无法建模的源格式原文。只有同一格式的导出器会写回它，其他格式报告丢失。
+- `speed_changes`：`target` 为 `notes` 或 `slides`，`multiplier` 是相对基础流速的倍数（对应 Simai `<HS*x>` 和 `<SV*x>`）。
+
+音符按 `beat` 非递减排列。
+
+## 判定线式（lines）
+
+```json
+{
+  "canvas_width": 1350.0,
+  "canvas_height": 900.0,
+  "lines": [
+    {
+      "id": 10,
+      "name": "main",
+      "texture": "textures/line.png",
+      "parent": null,
+      "rotate_with_parent": false,
+      "z_order": 0,
+      "is_cover": true,
+      "bpm_factor": 1.0,
+      "layers": [{"move_x": [], "move_y": [], "rotate": [], "alpha": [], "speed": []}],
+      "extended": {"scale_x": [], "scale_y": [], "color": [], "text": [], "incline": []},
+      "notes": []
+    }
+  ]
+}
+```
+
+- 坐标单位是画布像素，原点在画布中心，x 向右、y 向上；角度单位是度，顺时针为正；透明度 0–255。
+- `texture` 是代替默认线条的图片，写资源路径；省略时用默认线条。`parent` 引用另一条判定线的 `id`，不能成环。`rotate_with_parent` 为真时子线随父线旋转。
+- `layers`：多层事件。同一属性的各层数值相加。
+- 事件：
+
+  ```json
+  {"start": "8", "end": "12", "from": 0.0, "to": -200.0,
+   "easing": {"curve": "quad_out", "range": [0.25, 0.75], "bezier": [0.1, 0.2, 0.3, 0.4]}}
+  ```
+
+  `start` 和 `end` 是拍位，`end` 不小于 `start`。`from` 和 `to` 是数字、RGB 数组 `[r, g, b]` 或文本。`range` 截取缓动曲线的一段，`bezier` 存在时代替 `curve`，均可省略。
+- `curve`：`linear`，以及 `sine`、`quad`、`cubic`、`quart`、`quint`、`expo`、`circ`、`back`、`elastic`、`bounce` 各自的 `_in`、`_out`、`_in_out`。
+- 音符：
+
+  ```json
+  {"id": 3, "kind": "hold", "beat": "3", "end_beat": "5", "position_x": -75.0, "side": "above",
+   "is_fake": false, "speed": 1.0, "size": 1.0, "y_offset": 0.0, "visible_time": 999999.0, "alpha": 255.0}
+  ```
+
+  `kind`：`tap`、`hold`、`flick`、`drag`。`side`：`above` 或 `below`。`hitsound` 是自定义打击音的资源路径。只有 `hold` 的 `end_beat` 可以晚于 `beat`。
+
+## 扩展字段
+
+文档、谱面、判定线、事件和音符都可以带 `extensions`：
+
+```json
+"extensions": {
+  "simai": {"version": 1, "data": {"difficulty": 4, "end_beat": "27"}},
+  "rpe": {"version": 1, "data": {"tint": [255, 255, 255]}}
+}
+```
+
+- 键是命名空间，每个格式适配器、插件和编辑器只写自己的命名空间。
+- `version` 是该扩展自身的数据版本，与 URC 版本无关。
+- 不认识的命名空间必须原样保留，再次保存时写回。
+
+M1 使用的命名空间见 [Simai 兼容说明](../../compatibility/simai.md#扩展字段) 和 [RPE 兼容说明](../../compatibility/rpe.md#扩展字段)。
+
+## 校验
+
+`urg validate` 报告的问题码与含义：
+
+| 代码 | 含义 |
+| --- | --- |
+| `urc.unsupported_version` | 版本不受支持 |
+| `urc.duplicate_resource` / `urc.duplicate_chart` / `urc.duplicate_object` | ID 重复 |
+| `urc.unsafe_resource_path` | 资源路径不是安全的相对路径 |
+| `urc.unknown_resource` | 引用了不存在的资源 |
+| `urc.empty_chart` | 谱面既没有 `ring` 也没有 `lines` |
+| `urc.negative_beat` / `urc.unsorted_notes` | 拍位为负或音符未排序 |
+| `urc.empty_slide` / `urc.missing_via_key` / `urc.slide_duration_count` | 星星轨迹不完整 |
+| `urc.unknown_parent` / `urc.parent_cycle` | 父判定线不存在或成环 |
+| `urc.reversed_event` / `urc.reversed_note` / `urc.length_on_short_note` | 时间区间颠倒，或非 Hold 音符带了长度 |
+
+## 待讨论
+
+- 是否加入下落式（Falling）玩法的原生结构，还是沿用判定线式表达。
+- 判定线表现数值是否也改用有理数。
+- 资源完整性校验（哈希）和多音频轨。
+- JSON Schema 文件，以及 `version` 升级时的迁移规则。

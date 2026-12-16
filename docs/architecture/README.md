@@ -1,0 +1,59 @@
+# M1 架构概览
+
+> 状态：**暂定**，描述 M1 现有代码。模块边界会随 M2 的 WebAssembly 库和播放器需求调整。
+
+## 依赖关系
+
+```text
+apps/cli (urg-cli)
+ ├── crates/converter (urg-converter)
+ │    └── crates/urc
+ ├── crates/formats/simai (urg-format-simai)
+ │    └── crates/urc
+ ├── crates/formats/rpe (urg-format-rpe)
+ │    └── crates/urc
+ └── crates/urc (urg-urc)
+      └── crates/core (urg-core)
+```
+
+基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
+
+## 各层职责
+
+### urg-core
+
+- `Rational`：`i128` 分子分母的精确有理数，所有运算检查溢出，序列化为 `"n/d"` 或有限小数字符串。
+- `TempoMap`：从第 0 拍开始的分段恒定 BPM 表，在拍位和秒之间换算。
+- `Span`：按拍（随 BPM）、按秒、按固定 BPM 三种时长。
+- `Diagnostic`：级别、稳定的点分代码（如 `simai.unreadable_note`）、英文说明和位置（文本行列、JSON 路径或谱面对象 ID）。
+
+### urg-urc
+
+- 数据模型：文档、元数据、资源、谱面、圆环式与判定线式两种玩法区域、扩展字段。见 [URC 0.1 规范草案](../specifications/urc/README.md)。
+- `validate`：结构校验，不修改文档。
+- `package`：`urc.json` 读写，`.urc`（ZIP）打包与带安全限制的解包。
+- `adapter`：格式适配器接口 `ChartFormat`（`detect`、`import`、`export`），以及把对象 ID 映射回源文件位置的 `SourceMap`。
+
+### 格式适配器
+
+每个格式一个 crate，实现 `ChartFormat`。导入时尽量继续读取，把问题记为诊断，并为每个对象登记源位置；只有整个文件无法读取时才返回错误。源格式中 URC 不能表达的内容放进该格式自己的扩展命名空间，导出时写回。
+
+### urg-converter
+
+`convert(document, target, strategy)` 把每张谱面转换到目标玩法，返回新文档和报告。报告项记录变化类别（近似、丢失、外观）、诊断和生成的对象 ID；调用方用导入时的 `SourceMap` 把报告定位到原文件。规则见[跨玩法转换](../compatibility/conversion.md)。
+
+### urg-cli
+
+命令行入口，负责识别输入（URC 文件或文件夹、Simai 文件夹、RPE JSON）、收集资源文件、选择输出形式（`.urc`、单个文件或带资源的文件夹）和打印诊断。错误处理用 `anyhow`，库内用 `thiserror`。
+
+## 时间模型
+
+音频时间 = 谱面 `offset` + `TempoMap` 把拍位换算成的秒数。拍位一律用有理数保存，因此 Simai 的 `{12}`、RPE 的 `[x, n, d]` 三元组和 Simai 的秒数时值都能精确往返。判定线的位置、角度和透明度来自浮点源格式，保留为 `f64`。
+
+## 测试
+
+| 层级 | 位置 |
+| --- | --- |
+| 单元测试 | 各 crate 的 `src` 内 `#[cfg(test)]` |
+| 跨格式转换 | `crates/converter/tests/cross.rs` |
+| 命令行端到端 | `apps/cli/tests/cli.rs`，使用 `tests/samples` 中手写的 CC0 样谱 |

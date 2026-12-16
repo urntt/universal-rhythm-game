@@ -1,0 +1,73 @@
+# Simai 兼容说明
+
+> 状态：M1，对应 `urg-format-simai` 0.1.0-alpha.1。语义参考社区文档和 MajSimai 的读取行为，只参考行为，不使用其代码。
+
+## 读取范围
+
+`maidata.txt`（UTF-8，可带 BOM，`\n` 或 `\r\n` 换行）中的以下内容会转为 URC。
+
+| 内容 | 写法 | 说明 |
+| --- | --- | --- |
+| 元数据 | `&title`、`&artist`、`&des`、`&wholebpm` | `&des` 作为没有 `&des_N` 的难度的谱师 |
+| 难度 | `&inote_1` 至 `&inote_7`，`&lv_N`、`&des_N` | 谱面 ID 依次为 `easy`、`basic`、`advanced`、`expert`、`master`、`remaster`、`original` |
+| 偏移 | `&first`、`&first_N` | 秒，`&first_N` 优先 |
+| 注释 | `\|\|` 到行尾 | |
+| 拍号与 BPM | `(bpm)`、`{n}`、`{#秒}` | `{#秒}` 按秒推进，换算成有理数拍位 |
+| 分隔 | `,`、`E` | `E` 之后的文本报告 `simai.text_after_end` |
+| 双押 | `/`，以及两位数简写如 `15` | |
+| 伪双押 | `` ` `` | 每个后续音符晚 1/32 拍，原写法存入扩展字段 |
+| Tap | `1`–`8`，`b`、`x`、`$`、`$$`、`m` | 绝赞、保护（EX）、星星样式、旋转星星、地雷 |
+| Hold | `h[d:n]`、`h[#秒]`，`h` 无时值 | 无时值的 Hold 长度为 0 |
+| Touch | `A1`–`E8`、`C`，`f` 烟花 | |
+| Touch Hold | `Ch[d:n]` 等 | |
+| Slide | `-` `^` `v` `<` `>` `V` `p` `q` `pp` `qq` `s` `z` `w` | `<`、`>`、`^` 换算为绝对方向的圆弧 |
+| Slide 时值 | `[d:n]`、`[B#d:n]`、`[B#秒]`、`[等待##秒]`、`[等待##d:n]`、`[等待##B#d:n]` | 默认等待 1 拍；连写多段时后续括号只提供时长 |
+| Slide 头 | `@`（圆头）、`?`（无头渐显）、`!`（无头直接出现） | |
+| 同头多轨 | `*` | |
+| 变速 | `<HS*x>`、`<SV*x>` | 记为 `speed_changes` |
+| 忽略变速 | `c` | 存入扩展字段 |
+
+## 写出
+
+导出时按规范格式重写，而不是逐字还原原文件：
+
+- 每个难度写成 `&inote_N=`，每 4 拍换行，自动选择能精确表示拍位的最小 `{n}`。
+- 保留原来的难度编号；没有编号的谱面依次分配空闲编号并报告 `simai.export.assigned_difficulty`。
+- 未知的 `&key=value` 命令原样写回。
+- 星星时值优先写成 `[B#d:n]` 等与原写法相同的形式；无法用有限小数写出的秒数报告 `simai.export.inexact_number`。
+
+因此往返测试比较的是读取后的语义（音符、拍位、时值、修饰符），不比较文本。
+
+## 已知限制
+
+- 无法识别的音符保留为原文（`raw`），导出 Simai 时写回，转换到其他玩法时报告丢失。
+- 触摸区坐标是估算值，只用于跨玩法转换时选择最近的轨道。
+- 不读取 `&smsg`、`&freemsg` 等的含义，只原样保留。
+
+## 扩展字段
+
+命名空间 `simai`，版本 1。
+
+| 位置 | 字段 | 含义 |
+| --- | --- | --- |
+| 文档 | `commands` | 未识别的 `&key=value` 命令，按原顺序 |
+| 谱面 | `difficulty` | 原难度编号 1–7 |
+| 谱面 | `end_beat` | `E` 所在拍位 |
+| 音符 | `pseudo_each` | 伪双押中的序号 |
+| 音符 | `ignore_speed` | `c` 标记 |
+
+## 诊断代码
+
+| 代码 | 级别 | 含义 |
+| --- | --- | --- |
+| `simai.missing_bpm` / `simai.late_first_bpm` | 警告 | 缺少 BPM，或第一个 BPM 出现在音符之后 |
+| `simai.invalid_bpm` / `simai.invalid_division` / `simai.invalid_speed` | 错误 | BPM、拍号或变速数值无法读取 |
+| `simai.invalid_offset` | 警告 | `&first` 无法读取，按 0 处理 |
+| `simai.unreadable_note` / `simai.unknown_note` | 警告 | 音符无法读取，保留原文 |
+| `simai.unclosed` | 错误 | 括号未闭合 |
+| `simai.text_after_end` | 信息 | `E` 之后还有内容 |
+| `simai.duplicate_difficulty` | 警告 | 同一难度出现多次 |
+| `simai.overflow` | 错误 | 时间超出可精确表示的范围 |
+| `simai.export.*` | 各级 | 导出时的提示，见上文 |
+
+诊断中的位置写成 `inote_4 11:5`，即命令名加命令内的行和列。
