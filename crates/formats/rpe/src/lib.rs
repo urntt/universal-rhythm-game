@@ -1,1 +1,939 @@
-//! Work in progress.
+//! Reading and writing Re:PhiEdit (RPE) charts.
+//!
+//! An RPE chart is a JSON file with a tempo list (`BPMList`), metadata (`META`) and judgment lines
+//! (`judgeLineList`). This crate maps one RPE file to one URC chart with a judgment line playfield. Coordinates
+//! stay in RPE units: a 1350 by 900 canvas centered at the origin. Fields that URC has no place for are kept in
+//! the `rpe` extension namespace and written back on export. `docs/compatibility/rpe.md` lists what is supported.
+
+mod easing;
+
+use serde_json::{Map, Number, Value};
+use urg_core::{Diagnostic, Location, Rational, TempoChange, TempoMap, TextPosition};
+use urg_urc::line::{
+    Easing, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide,
+};
+use urg_urc::{
+    Chart, ChartFormat, Document, ExportOptions, ExportOutput, Extensions, FormatError, IdAllocator, ImportOutput,
+    ObjectId, Resource, ResourceKind, SourceMap, Timing,
+};
+
+pub use easing::{curve_from_id, curve_to_id};
+
+/// The format ID, also used as the extension namespace for RPE-only data.
+pub const FORMAT_ID: &str = "rpe";
+
+/// The version of the data this crate stores in the `rpe` extension namespace.
+pub const EXTENSION_VERSION: u32 = 1;
+
+/// The `RPEVersion` written when the source did not say.
+pub const DEFAULT_RPE_VERSION: u64 = 150;
+
+/// The RPE format adapter.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Rpe;
+
+/// Converts an RPE time triple `[whole, numerator, denominator]` to beats.
+///
+/// # Errors
+///
+/// Returns a message when the value is not a list of three numbers.
+pub fn beat_from_triple(value: &Value) -> Result<Rational, String> {
+    let parts = value
+        .as_array()
+        .filter(|parts| parts.len() == 3)
+        .ok_or("a time is not a list of three numbers")?;
+    let mut numbers = [Rational::ZERO; 3];
+    for (slot, part) in numbers.iter_mut().zip(parts) {
+        *slot = match part {
+            Value::Number(number) if number.is_i64() => Rational::from_integer(number.as_i64().unwrap_or(0)),
+            Value::Number(number) => Rational::from_f64_decimal(number.as_f64().unwrap_or(0.0))
+                .map_err(|_| "a time part is not a finite number")?,
+            _ => return Err("a time part is not a number".into()),
+        };
+    }
+    let [whole, numerator, denominator] = numbers;
+    if denominator.is_zero() {
+        return Ok(whole);
+    }
+    numerator
+        .checked_div(denominator)
+        .and_then(|fraction| whole.checked_add(fraction))
+        .map_err(|_| "a time is too large".into())
+}
+
+/// Converts beats to an RPE time triple.
+pub fn beat_to_triple(beat: Rational) -> Value {
+    let whole = beat.floor();
+    let fraction = beat.fract();
+    let to_value = |n: i128| i64::try_from(n).map_or_else(|_| Value::from(n as f64), Value::from);
+    Value::Array(vec![
+        to_value(whole),
+        to_value(fraction.numer()),
+        to_value(fraction.denom()),
+    ])
+}
+
+fn f64_value(value: f64) -> Value {
+    Number::from_f64(value).map_or(Value::from(0), Value::Number)
+}
+
+fn take(map: &mut Map<String, Value>, key: &str) -> Option<Value> {
+    map.shift_remove(key)
+}
+
+fn take_f64(map: &mut Map<String, Value>, key: &str, default: f64) -> f64 {
+    take(map, key).and_then(|value| value.as_f64()).unwrap_or(default)
+}
+
+fn take_string(map: &mut Map<String, Value>, key: &str) -> String {
+    match take(map, key) {
+        Some(Value::String(text)) => text,
+        Some(Value::Number(number)) => number.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn extensions_from(rest: Map<String, Value>) -> Extensions {
+    let mut extensions = Extensions::new();
+    if !rest.is_empty() {
+        extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, rest);
+    }
+    extensions
+}
+
+fn preserved(extensions: &Extensions) -> Map<String, Value> {
+    extensions.object(FORMAT_ID).cloned().unwrap_or_default()
+}
+
+struct Importer {
+    diagnostics: Vec<Diagnostic>,
+    source_map: SourceMap,
+    chart_id: String,
+}
+
+impl Importer {
+    fn warn(&mut self, code: &str, message: impl Into<String>, path: &str) {
+        self.diagnostics
+            .push(Diagnostic::warning(code, message).at(Location::Path(path.to_owned())));
+    }
+
+    fn event(&mut self, value: Value, path: &str, kind: ValueKind) -> Option<Event> {
+        let Value::Object(mut map) = value else {
+            self.warn("rpe.invalid_event", "an event is not an object; skipped", path);
+            return None;
+        };
+        let start = take(&mut map, "startTime").map(|v| beat_from_triple(&v));
+        let end = take(&mut map, "endTime").map(|v| beat_from_triple(&v));
+        let (Some(Ok(start)), Some(Ok(end))) = (start, end) else {
+            self.warn(
+                "rpe.invalid_time",
+                "an event has no valid start or end time; skipped",
+                path,
+            );
+            return None;
+        };
+        let from = take(&mut map, "start");
+        let to = take(&mut map, "end");
+        let (Some(from), Some(to)) = (kind.read(from), kind.read(to)) else {
+            self.warn(
+                "rpe.invalid_event_value",
+                "an event has values of the wrong type; skipped",
+                path,
+            );
+            return None;
+        };
+
+        let id = take(&mut map, "easingType").and_then(|v| v.as_i64()).unwrap_or(1);
+        let curve = match curve_from_id(id) {
+            Some(curve) => curve,
+            None => {
+                self.warn(
+                    "rpe.unknown_easing",
+                    format!("easing type {id} is unknown; using linear"),
+                    path,
+                );
+                map.insert("easingType".into(), Value::from(id));
+                urg_urc::line::EasingCurve::Linear
+            }
+        };
+        let left = take_f64(&mut map, "easingLeft", 0.0);
+        let right = take_f64(&mut map, "easingRight", 1.0);
+        let range = (left != 0.0 || right != 1.0).then_some([left, right]);
+        let bezier_on = take(&mut map, "bezier").and_then(|v| v.as_i64()).unwrap_or(0) == 1;
+        let points = take(&mut map, "bezierPoints");
+        let bezier = if bezier_on {
+            points.and_then(|points| {
+                let points: Vec<f64> = points.as_array()?.iter().filter_map(Value::as_f64).collect();
+                <[f64; 4]>::try_from(points).ok()
+            })
+        } else {
+            None
+        };
+        if map.get("linkgroup").and_then(Value::as_i64) == Some(0) {
+            map.shift_remove("linkgroup");
+        }
+        Some(Event {
+            start,
+            end,
+            from,
+            to,
+            easing: Easing { curve, range, bezier },
+            extensions: extensions_from(map),
+        })
+    }
+
+    fn events(&mut self, value: Option<Value>, path: &str, kind: ValueKind) -> Vec<Event> {
+        let Some(Value::Array(items)) = value else {
+            return Vec::new();
+        };
+        items
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, item)| self.event(item, &format!("{path}[{index}]"), kind))
+            .collect()
+    }
+
+    fn note(&mut self, value: Value, path: &str, id: ObjectId) -> Option<LineNote> {
+        let Value::Object(mut map) = value else {
+            self.warn("rpe.invalid_note", "a note is not an object; skipped", path);
+            return None;
+        };
+        let beat = take(&mut map, "startTime").map(|v| beat_from_triple(&v));
+        let Some(Ok(beat)) = beat else {
+            self.warn("rpe.invalid_time", "a note has no valid start time; skipped", path);
+            return None;
+        };
+        let end_beat = take(&mut map, "endTime")
+            .and_then(|v| beat_from_triple(&v).ok())
+            .unwrap_or(beat);
+        let type_id = take(&mut map, "type").and_then(|v| v.as_i64()).unwrap_or(1);
+        let kind = match type_id {
+            1 => LineNoteKind::Tap,
+            2 => LineNoteKind::Hold,
+            3 => LineNoteKind::Flick,
+            4 => LineNoteKind::Drag,
+            other => {
+                self.warn(
+                    "rpe.unknown_note_type",
+                    format!("note type {other} is unknown; read as a tap"),
+                    path,
+                );
+                map.insert("type".into(), Value::from(other));
+                LineNoteKind::Tap
+            }
+        };
+        let end_beat = if kind == LineNoteKind::Hold {
+            end_beat.max(beat)
+        } else {
+            beat
+        };
+        let side = match take(&mut map, "above").and_then(|v| v.as_i64()) {
+            Some(1) | None => LineSide::Above,
+            Some(_) => LineSide::Below,
+        };
+        let is_fake = take(&mut map, "isFake").and_then(|v| v.as_i64()).unwrap_or(0) != 0;
+        let hitsound = match take(&mut map, "hitsound") {
+            Some(Value::String(text)) if !text.is_empty() => Some(text),
+            _ => None,
+        };
+        let note = LineNote {
+            id,
+            kind,
+            beat,
+            end_beat,
+            position_x: take_f64(&mut map, "positionX", 0.0),
+            side,
+            is_fake,
+            speed: take_f64(&mut map, "speed", 1.0),
+            size: take_f64(&mut map, "size", 1.0),
+            y_offset: take_f64(&mut map, "yOffset", 0.0),
+            visible_time: take_f64(&mut map, "visibleTime", 999_999.0),
+            alpha: take_f64(&mut map, "alpha", 255.0),
+            hitsound,
+            extensions: extensions_from(map),
+        };
+        self.source_map
+            .insert(self.chart_id.clone(), id.0, Location::Path(path.to_owned()));
+        Some(note)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ValueKind {
+    Number,
+    Color,
+    Text,
+}
+
+impl ValueKind {
+    fn read(self, value: Option<Value>) -> Option<EventValue> {
+        match (self, value?) {
+            (Self::Number, value) => value.as_f64().map(EventValue::Number),
+            (Self::Color, Value::Array(parts)) if parts.len() == 3 => {
+                let mut rgb = [0_u8; 3];
+                for (slot, part) in rgb.iter_mut().zip(parts) {
+                    *slot = u8::try_from(part.as_f64()?.round().clamp(0.0, 255.0) as i64).ok()?;
+                }
+                Some(EventValue::Color(rgb))
+            }
+            (Self::Text, Value::String(text)) => Some(EventValue::Text(text)),
+            _ => None,
+        }
+    }
+}
+
+const LAYER_KEYS: [&str; 5] = [
+    "moveXEvents",
+    "moveYEvents",
+    "rotateEvents",
+    "alphaEvents",
+    "speedEvents",
+];
+
+fn json_error(error: &serde_json::Error) -> FormatError {
+    let position = (error.line() > 0).then(|| TextPosition {
+        line: u32::try_from(error.line()).unwrap_or(u32::MAX),
+        column: u32::try_from(error.column()).unwrap_or(u32::MAX),
+    });
+    FormatError::Unreadable {
+        message: format!("not valid JSON: {error}"),
+        location: position.map(|position| Location::Text {
+            section: None,
+            position,
+        }),
+    }
+}
+
+impl ChartFormat for Rpe {
+    fn id(&self) -> &'static str {
+        FORMAT_ID
+    }
+
+    fn name(&self) -> &'static str {
+        "Re:PhiEdit (RPE JSON)"
+    }
+
+    fn file_extensions(&self) -> &'static [&'static str] {
+        &["json"]
+    }
+
+    fn detect(&self, bytes: &[u8]) -> bool {
+        let text = String::from_utf8_lossy(&bytes[..bytes.len().min(1 << 16)]);
+        text.trim_start().starts_with('{') && text.contains("\"META\"") && text.contains("judgeLineList")
+            || text.contains("\"BPMList\"") && text.contains("judgeLineList")
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn import(&self, bytes: &[u8]) -> Result<ImportOutput, FormatError> {
+        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+        let root: Value = serde_json::from_slice(bytes).map_err(|error| json_error(&error))?;
+        let Value::Object(mut root) = root else {
+            return Err(FormatError::Unreadable {
+                message: "the chart is not a JSON object".into(),
+                location: None,
+            });
+        };
+        let mut importer = Importer {
+            diagnostics: Vec::new(),
+            source_map: SourceMap::new(),
+            chart_id: "chart".to_owned(),
+        };
+
+        let mut meta = match take(&mut root, "META") {
+            Some(Value::Object(meta)) => meta,
+            _ => {
+                importer.warn("rpe.missing_meta", "the chart has no META object", "META");
+                Map::new()
+            }
+        };
+
+        let mut changes = Vec::new();
+        if let Some(Value::Array(list)) = take(&mut root, "BPMList") {
+            for (index, item) in list.into_iter().enumerate() {
+                let path = format!("BPMList[{index}]");
+                let beat = item.get("startTime").map(beat_from_triple);
+                let bpm = item.get("bpm").and_then(Value::as_f64).map(Rational::from_f64_decimal);
+                match (beat, bpm) {
+                    (Some(Ok(beat)), Some(Ok(bpm))) if bpm.is_positive() => changes.push(TempoChange { beat, bpm }),
+                    _ => importer.warn("rpe.invalid_bpm", "a BPM entry is invalid; skipped", &path),
+                }
+            }
+        }
+        changes.sort_by_key(|change| change.beat);
+        changes.dedup_by_key(|change| change.beat);
+        if changes.is_empty() {
+            importer.warn("rpe.missing_bpm", "the chart has no valid BPM; assuming 120", "BPMList");
+            changes.push(TempoChange {
+                beat: Rational::ZERO,
+                bpm: Rational::from_integer(120),
+            });
+        }
+        if let Some(first) = changes.first_mut()
+            && !first.beat.is_zero()
+        {
+            importer.warn(
+                "rpe.late_first_bpm",
+                "the first BPM does not start at beat 0; it is used from beat 0",
+                "BPMList[0]",
+            );
+            first.beat = Rational::ZERO;
+        }
+        let tempo = TempoMap::new(changes).map_err(|error| FormatError::Unreadable {
+            message: format!("invalid tempo: {error}"),
+            location: None,
+        })?;
+
+        let offset_ms = take(&mut meta, "offset").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let offset = Rational::from_f64_decimal(offset_ms)
+            .and_then(|ms| ms.checked_div(Rational::from_integer(1000)))
+            .unwrap_or(Rational::ZERO);
+
+        let mut document = Document::new();
+        document.metadata.title = take_string(&mut meta, "name");
+        document.metadata.artist = take_string(&mut meta, "composer");
+        document.metadata.illustrator = take_string(&mut meta, "illustration");
+        let mut chart = Chart::new(importer.chart_id.clone(), Rational::ONE);
+        chart.timing = Timing { offset, tempo };
+        chart.level = take_string(&mut meta, "level");
+        chart.designer = take_string(&mut meta, "charter");
+        for (key, id, kind) in [
+            ("song", "music", ResourceKind::Music),
+            ("background", "illustration", ResourceKind::Illustration),
+        ] {
+            let path = take_string(&mut meta, key);
+            if path.is_empty() {
+                continue;
+            }
+            document.resources.push(Resource {
+                id: id.into(),
+                kind,
+                path,
+                extensions: Extensions::new(),
+            });
+            match kind {
+                ResourceKind::Music => chart.music = Some(id.into()),
+                _ => chart.illustration = Some(id.into()),
+            }
+        }
+
+        let lines_value = match take(&mut root, "judgeLineList") {
+            Some(Value::Array(lines)) => lines,
+            _ => {
+                importer.warn("rpe.missing_lines", "the chart has no judgeLineList", "judgeLineList");
+                Vec::new()
+            }
+        };
+        let mut ids = IdAllocator::new();
+        let line_ids: Vec<ObjectId> = lines_value.iter().map(|_| ids.allocate()).collect();
+        let mut lines = Vec::with_capacity(lines_value.len());
+        for (index, value) in lines_value.into_iter().enumerate() {
+            let path = format!("judgeLineList[{index}]");
+            let id = line_ids[index];
+            let Value::Object(mut map) = value else {
+                importer.warn(
+                    "rpe.invalid_line",
+                    "a judgment line is not an object; replaced with an empty line",
+                    &path,
+                );
+                lines.push(empty_line(id));
+                continue;
+            };
+            importer
+                .source_map
+                .insert(importer.chart_id.clone(), id.0, Location::Path(path.clone()));
+            let father = take(&mut map, "father").and_then(|v| v.as_i64()).unwrap_or(-1);
+            let parent = if father < 0 {
+                None
+            } else if let Some(parent) = usize::try_from(father)
+                .ok()
+                .and_then(|i| line_ids.get(i))
+                .filter(|&&p| p != id)
+            {
+                Some(*parent)
+            } else {
+                importer.warn(
+                    "rpe.invalid_father",
+                    format!("father line {father} does not exist; ignored"),
+                    &path,
+                );
+                None
+            };
+            let mut layers = Vec::new();
+            if let Some(Value::Array(items)) = take(&mut map, "eventLayers") {
+                for (layer_index, item) in items.into_iter().enumerate() {
+                    let Value::Object(mut layer) = item else {
+                        layers.push(EventLayer::default());
+                        continue;
+                    };
+                    let layer_path = format!("{path}.eventLayers[{layer_index}]");
+                    let mut read = |key: &str| {
+                        let value = take(&mut layer, key);
+                        importer.events(value, &format!("{layer_path}.{key}"), ValueKind::Number)
+                    };
+                    let (move_x, move_y, rotate, alpha, speed) = (
+                        read(LAYER_KEYS[0]),
+                        read(LAYER_KEYS[1]),
+                        read(LAYER_KEYS[2]),
+                        read(LAYER_KEYS[3]),
+                        read(LAYER_KEYS[4]),
+                    );
+                    layers.push(EventLayer {
+                        move_x,
+                        move_y,
+                        rotate,
+                        alpha,
+                        speed,
+                    });
+                }
+            }
+            while layers.last().is_some_and(|layer| *layer == EventLayer::default()) {
+                layers.pop();
+            }
+            let mut extended = ExtendedEvents::default();
+            if let Some(Value::Object(mut ext)) = take(&mut map, "extended") {
+                let ext_path = format!("{path}.extended");
+                extended.scale_x = importer.events(
+                    take(&mut ext, "scaleXEvents"),
+                    &format!("{ext_path}.scaleXEvents"),
+                    ValueKind::Number,
+                );
+                extended.scale_y = importer.events(
+                    take(&mut ext, "scaleYEvents"),
+                    &format!("{ext_path}.scaleYEvents"),
+                    ValueKind::Number,
+                );
+                extended.color = importer.events(
+                    take(&mut ext, "colorEvents"),
+                    &format!("{ext_path}.colorEvents"),
+                    ValueKind::Color,
+                );
+                extended.text = importer.events(
+                    take(&mut ext, "textEvents"),
+                    &format!("{ext_path}.textEvents"),
+                    ValueKind::Text,
+                );
+                extended.incline = importer.events(
+                    take(&mut ext, "inclineEvents"),
+                    &format!("{ext_path}.inclineEvents"),
+                    ValueKind::Number,
+                );
+                if !ext.is_empty() {
+                    map.insert("extended".into(), Value::Object(ext));
+                }
+            }
+            let mut notes = Vec::new();
+            if let Some(Value::Array(items)) = take(&mut map, "notes") {
+                for (note_index, item) in items.into_iter().enumerate() {
+                    let note_path = format!("{path}.notes[{note_index}]");
+                    let note_id = ids.allocate();
+                    if let Some(note) = importer.note(item, &note_path, note_id) {
+                        notes.push(note);
+                    }
+                }
+            }
+            notes.sort_by_key(|note| note.beat);
+            map.shift_remove("numOfNotes");
+            let texture = match take(&mut map, "Texture") {
+                Some(Value::String(texture)) if texture != "line.png" && !texture.is_empty() => Some(texture),
+                _ => None,
+            };
+            lines.push(JudgeLine {
+                id,
+                name: take_string(&mut map, "Name"),
+                texture,
+                parent,
+                rotate_with_parent: take(&mut map, "rotateWithFather")
+                    .is_some_and(|v| v.as_bool().unwrap_or(v.as_i64() == Some(1))),
+                z_order: take(&mut map, "zOrder")
+                    .and_then(|v| v.as_i64())
+                    .and_then(|v| i32::try_from(v).ok())
+                    .unwrap_or(0),
+                is_cover: take(&mut map, "isCover").and_then(|v| v.as_i64()).unwrap_or(1) != 0,
+                bpm_factor: take_f64(&mut map, "bpmfactor", 1.0),
+                layers,
+                extended,
+                notes,
+                extensions: extensions_from(map),
+            });
+        }
+        chart.lines = Some(LinePlayfield {
+            lines,
+            ..LinePlayfield::default()
+        });
+
+        let mut data = Map::new();
+        if !meta.is_empty() {
+            data.insert("meta".into(), Value::Object(meta));
+        }
+        if !root.is_empty() {
+            data.insert("root".into(), Value::Object(root));
+        }
+        if !data.is_empty() {
+            chart.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
+        }
+        document.charts.push(chart);
+        Ok(ImportOutput {
+            document,
+            diagnostics: importer.diagnostics,
+            source_map: importer.source_map,
+        })
+    }
+
+    fn export(&self, document: &Document, options: &ExportOptions) -> Result<ExportOutput, FormatError> {
+        let chart = match &options.chart {
+            Some(id) => document
+                .chart(id)
+                .ok_or_else(|| FormatError::UnknownChart(id.clone()))?,
+            None => document
+                .charts
+                .iter()
+                .find(|chart| chart.lines.is_some())
+                .ok_or_else(|| {
+                    FormatError::NothingToExport("no chart has a judgment line playfield; convert it first".into())
+                })?,
+        };
+        let Some(playfield) = &chart.lines else {
+            return Err(FormatError::NothingToExport(format!(
+                "chart `{}` has no judgment line playfield",
+                chart.id
+            )));
+        };
+        let mut diagnostics = Vec::new();
+        if (playfield.canvas_width, playfield.canvas_height)
+            != (
+                urg_urc::line::DEFAULT_CANVAS_WIDTH,
+                urg_urc::line::DEFAULT_CANVAS_HEIGHT,
+            )
+        {
+            diagnostics.push(Diagnostic::warning(
+                "rpe.export.canvas_size",
+                format!(
+                    "the canvas is {}x{}; RPE uses 1350x900 and coordinates are written unscaled",
+                    playfield.canvas_width, playfield.canvas_height
+                ),
+            ));
+        }
+        let saved = preserved(&chart.extensions);
+        let mut root = saved
+            .get("root")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let mut meta = saved
+            .get("meta")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+
+        let bpm_list: Vec<Value> = chart
+            .timing
+            .tempo
+            .changes()
+            .iter()
+            .map(|change| {
+                let mut entry = Map::new();
+                entry.insert("bpm".into(), f64_value(change.bpm.to_f64()));
+                entry.insert("startTime".into(), beat_to_triple(change.beat));
+                Value::Object(entry)
+            })
+            .collect();
+        root.insert("BPMList".into(), Value::Array(bpm_list));
+
+        meta.entry("RPEVersion")
+            .or_insert_with(|| Value::from(DEFAULT_RPE_VERSION));
+        let resource_path = |id: &Option<String>| {
+            id.as_deref()
+                .and_then(|id| document.resource(id))
+                .map(|resource| resource.path.clone())
+                .unwrap_or_default()
+        };
+        meta.insert("background".into(), Value::String(resource_path(&chart.illustration)));
+        meta.insert("charter".into(), Value::String(chart.designer.clone()));
+        meta.insert("composer".into(), Value::String(document.metadata.artist.clone()));
+        meta.insert(
+            "illustration".into(),
+            Value::String(document.metadata.illustrator.clone()),
+        );
+        meta.insert("level".into(), Value::String(chart.level.clone()));
+        meta.insert("name".into(), Value::String(document.metadata.title.clone()));
+        let offset_ms = chart
+            .timing
+            .offset
+            .checked_mul(Rational::from_integer(1000))
+            .unwrap_or(Rational::ZERO);
+        meta.insert(
+            "offset".into(),
+            if offset_ms.is_integer() {
+                i64::try_from(offset_ms.numer()).map_or_else(|_| f64_value(offset_ms.to_f64()), Value::from)
+            } else {
+                f64_value(offset_ms.to_f64())
+            },
+        );
+        meta.insert("song".into(), Value::String(resource_path(&chart.music)));
+        root.insert("META".into(), Value::Object(meta));
+
+        let index_of = |id: ObjectId| playfield.lines.iter().position(|line| line.id == id);
+        let mut lines = Vec::with_capacity(playfield.lines.len());
+        for line in &playfield.lines {
+            let mut map = preserved(&line.extensions);
+            map.insert("Name".into(), Value::String(line.name.clone()));
+            map.insert(
+                "Texture".into(),
+                Value::String(line.texture.clone().unwrap_or_else(|| "line.png".into())),
+            );
+            map.insert("bpmfactor".into(), f64_value(line.bpm_factor));
+            let layers: Vec<Value> = line
+                .layers
+                .iter()
+                .map(|layer| {
+                    let mut object = Map::new();
+                    for (key, events) in
+                        LAYER_KEYS
+                            .iter()
+                            .zip([&layer.move_x, &layer.move_y, &layer.rotate, &layer.alpha, &layer.speed])
+                    {
+                        object.insert((*key).into(), Value::Array(events.iter().map(event_json).collect()));
+                    }
+                    Value::Object(object)
+                })
+                .collect();
+            map.insert("eventLayers".into(), Value::Array(layers));
+            let mut extended = map
+                .get("extended")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            for (key, events) in [
+                ("scaleXEvents", &line.extended.scale_x),
+                ("scaleYEvents", &line.extended.scale_y),
+                ("colorEvents", &line.extended.color),
+                ("textEvents", &line.extended.text),
+                ("inclineEvents", &line.extended.incline),
+            ] {
+                if !events.is_empty() {
+                    extended.insert(key.into(), Value::Array(events.iter().map(event_json).collect()));
+                }
+            }
+            if !extended.is_empty() {
+                map.insert("extended".into(), Value::Object(extended));
+            }
+            let father = line
+                .parent
+                .and_then(index_of)
+                .map_or(-1, |index| i64::try_from(index).unwrap_or(-1));
+            map.insert("father".into(), Value::from(father));
+            map.insert("isCover".into(), Value::from(i64::from(line.is_cover)));
+            map.insert("notes".into(), Value::Array(line.notes.iter().map(note_json).collect()));
+            map.insert(
+                "numOfNotes".into(),
+                Value::from(line.notes.iter().filter(|note| !note.is_fake).count()),
+            );
+            if line.rotate_with_parent {
+                map.insert("rotateWithFather".into(), Value::Bool(true));
+            }
+            map.insert("zOrder".into(), Value::from(line.z_order));
+            lines.push(Value::Object(map));
+        }
+        root.insert("judgeLineList".into(), Value::Array(lines));
+
+        let mut bytes = serde_json::to_vec(&Value::Object(root))
+            .map_err(|error| FormatError::Overflow(format!("cannot serialize the chart: {error}")))?;
+        bytes.push(b'\n');
+        Ok(ExportOutput { bytes, diagnostics })
+    }
+}
+
+fn empty_line(id: ObjectId) -> JudgeLine {
+    JudgeLine {
+        id,
+        name: String::new(),
+        texture: None,
+        parent: None,
+        rotate_with_parent: false,
+        z_order: 0,
+        is_cover: true,
+        bpm_factor: 1.0,
+        layers: Vec::new(),
+        extended: ExtendedEvents::default(),
+        notes: Vec::new(),
+        extensions: Extensions::new(),
+    }
+}
+
+fn value_json(value: &EventValue) -> Value {
+    match value {
+        EventValue::Number(number) => f64_value(*number),
+        EventValue::Color(rgb) => Value::Array(rgb.iter().map(|&c| Value::from(c)).collect()),
+        EventValue::Text(text) => Value::String(text.clone()),
+    }
+}
+
+fn event_json(event: &Event) -> Value {
+    let mut map = preserved(&event.extensions);
+    let bezier = event.easing.bezier;
+    map.insert("bezier".into(), Value::from(i64::from(bezier.is_some())));
+    map.insert(
+        "bezierPoints".into(),
+        Value::Array(bezier.unwrap_or([0.0; 4]).iter().map(|&p| f64_value(p)).collect()),
+    );
+    let [left, right] = event.easing.range.unwrap_or([0.0, 1.0]);
+    map.insert("easingLeft".into(), f64_value(left));
+    map.insert("easingRight".into(), f64_value(right));
+    map.entry("easingType")
+        .or_insert_with(|| Value::from(curve_to_id(event.easing.curve)));
+    map.insert("end".into(), value_json(&event.to));
+    map.insert("endTime".into(), beat_to_triple(event.end));
+    map.entry("linkgroup").or_insert_with(|| Value::from(0));
+    map.insert("start".into(), value_json(&event.from));
+    map.insert("startTime".into(), beat_to_triple(event.start));
+    Value::Object(map)
+}
+
+fn note_json(note: &LineNote) -> Value {
+    let mut map = preserved(&note.extensions);
+    map.insert(
+        "above".into(),
+        Value::from(if note.side == LineSide::Above { 1 } else { 2 }),
+    );
+    map.insert("alpha".into(), f64_value(note.alpha));
+    map.insert("endTime".into(), beat_to_triple(note.end_beat));
+    if let Some(hitsound) = &note.hitsound {
+        map.insert("hitsound".into(), Value::String(hitsound.clone()));
+    }
+    map.insert("isFake".into(), Value::from(i64::from(note.is_fake)));
+    map.insert("positionX".into(), f64_value(note.position_x));
+    map.insert("size".into(), f64_value(note.size));
+    map.insert("speed".into(), f64_value(note.speed));
+    map.insert("startTime".into(), beat_to_triple(note.beat));
+    let type_id = match note.kind {
+        LineNoteKind::Tap => 1,
+        LineNoteKind::Hold => 2,
+        LineNoteKind::Flick => 3,
+        LineNoteKind::Drag => 4,
+    };
+    map.entry("type").or_insert_with(|| Value::from(type_id));
+    map.insert("visibleTime".into(), f64_value(note.visible_time));
+    map.insert("yOffset".into(), f64_value(note.y_offset));
+    Value::Object(map)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = r#"{
+  "BPMList": [{"bpm": 120.0, "startTime": [0, 0, 1]}, {"bpm": 150.5, "startTime": [8, 1, 2]}],
+  "META": {"RPEVersion": 160, "background": "bg.png", "charter": "Alice", "composer": "Bob", "id": "123",
+           "illustration": "Carol", "level": "IN Lv.13", "name": "Test", "offset": -25, "song": "song.ogg"},
+  "judgeLineGroup": ["Default"],
+  "judgeLineList": [
+    {"Group": 0, "Name": "main", "Texture": "line.png", "bpmfactor": 1.0, "father": -1, "isCover": 1, "zOrder": 0,
+     "eventLayers": [
+       {"alphaEvents": [{"bezier": 0, "bezierPoints": [0,0,0,0], "easingLeft": 0.0, "easingRight": 1.0,
+                         "easingType": 1, "end": 255.0, "endTime": [1,0,1], "linkgroup": 0, "start": 0.0,
+                         "startTime": [0,0,1]}],
+        "moveXEvents": [{"easingType": 4, "start": 0.0, "end": 300.0, "startTime": [0,0,1], "endTime": [2,1,4],
+                         "easingLeft": 0.25, "easingRight": 0.75}],
+        "moveYEvents": [], "rotateEvents": [{"bezier": 1, "bezierPoints": [0.1, 0.2, 0.3, 0.4], "easingType": 1,
+                         "start": 0.0, "end": 90.0, "startTime": [0,0,1], "endTime": [4,0,1]}],
+        "speedEvents": [{"start": 10.0, "end": 10.0, "startTime": [0,0,1], "endTime": [1,0,1], "linkgroup": 0}]},
+       null
+     ],
+     "extended": {"colorEvents": [{"start": [255, 0, 0], "end": [0, 0, 255], "startTime": [0,0,1], "endTime": [1,0,1],
+                                   "easingType": 2}],
+                  "textEvents": [{"start": "hi", "end": "there", "startTime": [0,0,1], "endTime": [1,0,1]}],
+                  "paintEvents": [{"start": 1, "end": 1}]},
+     "notes": [
+       {"above": 1, "alpha": 255, "endTime": [1,0,1], "isFake": 0, "positionX": -100.5, "size": 1.0, "speed": 1.0,
+        "startTime": [1,0,1], "type": 1, "visibleTime": 999999.0, "yOffset": 0.0, "tint": [255, 255, 255]},
+       {"above": 2, "alpha": 128, "endTime": [3,1,2], "isFake": 1, "positionX": 0.0, "size": 1.5, "speed": 2.0,
+        "startTime": [2,0,1], "type": 2, "visibleTime": 1.0, "yOffset": 10.0, "hitsound": "a.wav"}
+     ],
+     "numOfNotes": 1, "alphaControl": [{"alpha": 1.0, "easing": 1, "x": 0.0}]},
+    {"Name": "child", "father": 0, "rotateWithFather": true, "eventLayers": [], "notes": [
+       {"type": 4, "startTime": [0,1,3], "endTime": [0,1,3], "positionX": 50.0},
+       {"type": 3, "startTime": [5,0,1], "endTime": [5,0,1], "positionX": 50.0}]}
+  ],
+  "multiLineString": "1"
+}"#;
+
+    #[test]
+    fn imports_lines_notes_and_events() {
+        let output = Rpe.import(SAMPLE.as_bytes()).unwrap();
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        let document = output.document;
+        assert_eq!(document.metadata.title, "Test");
+        let chart = &document.charts[0];
+        assert_eq!(chart.timing.offset, Rational::new(-1, 40).unwrap());
+        assert_eq!(chart.timing.tempo.changes()[1].beat, Rational::new(17, 2).unwrap());
+        let lines = &chart.lines.as_ref().unwrap().lines;
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[1].parent, Some(lines[0].id));
+        assert!(lines[1].rotate_with_parent);
+        let layer = &lines[0].layers[0];
+        assert_eq!(layer.move_x[0].easing.curve, urg_urc::line::EasingCurve::QuadOut);
+        assert_eq!(layer.move_x[0].easing.range, Some([0.25, 0.75]));
+        assert_eq!(layer.rotate[0].easing.bezier, Some([0.1, 0.2, 0.3, 0.4]));
+        assert_eq!(lines[0].extended.color[0].from, EventValue::Color([255, 0, 0]));
+        let notes = &lines[0].notes;
+        assert_eq!(notes[1].kind, LineNoteKind::Hold);
+        assert_eq!(notes[1].end_beat, Rational::new(7, 2).unwrap());
+        assert!(notes[1].is_fake);
+        assert_eq!(notes[1].side, LineSide::Below);
+        assert_eq!(lines[1].notes[0].beat, Rational::new(1, 3).unwrap());
+        assert_eq!(lines[1].notes[1].kind, LineNoteKind::Flick);
+        assert!(notes[0].extensions.object(FORMAT_ID).unwrap().contains_key("tint"));
+        assert_eq!(
+            output.source_map.get("chart", notes[1].id.0),
+            Some(&Location::Path("judgeLineList[0].notes[1]".into()))
+        );
+    }
+
+    #[test]
+    fn semantic_round_trip_keeps_unknown_fields() {
+        let first = Rpe.import(SAMPLE.as_bytes()).unwrap().document;
+        let exported = Rpe.export(&first, &ExportOptions::default()).unwrap();
+        assert!(exported.diagnostics.is_empty());
+        let text = String::from_utf8(exported.bytes).unwrap();
+        for field in [
+            "multiLineString",
+            "judgeLineGroup",
+            "paintEvents",
+            "alphaControl",
+            "tint",
+            "\"id\":\"123\"",
+        ] {
+            assert!(text.contains(field), "{field} missing from {text}");
+        }
+        let second = Rpe.import(text.as_bytes()).unwrap();
+        assert!(second.diagnostics.is_empty(), "{:?}", second.diagnostics);
+        assert_eq!(first, second.document);
+    }
+
+    #[test]
+    fn invalid_json_reports_a_position() {
+        let Err(FormatError::Unreadable {
+            location: Some(Location::Text { position, .. }),
+            ..
+        }) = Rpe.import(b"{\n  \"META\": [,\n}")
+        else {
+            panic!("expected an unreadable error with a position");
+        };
+        assert_eq!(position.line, 2);
+    }
+
+    #[test]
+    fn triples_convert_both_ways() {
+        for beat in [
+            Rational::ZERO,
+            Rational::new(17, 2).unwrap(),
+            Rational::new(-1, 3).unwrap(),
+        ] {
+            assert_eq!(beat_from_triple(&beat_to_triple(beat)).unwrap(), beat);
+        }
+        assert_eq!(
+            beat_from_triple(&serde_json::json!([3, 1, 0])).unwrap(),
+            Rational::from_integer(3)
+        );
+    }
+}
