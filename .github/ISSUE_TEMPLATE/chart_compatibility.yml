@@ -1,0 +1,50 @@
+name: 谱面兼容性 / Chart compatibility
+description: 报告某种格式或写法解析、转换或还原不正确 / Report a chart format or syntax that is parsed, converted, or restored incorrectly.
+labels: ["compatibility"]
+body:
+  - type: dropdown
+    id: format
+    attributes:
+      label: 格式 / Format
+      options:
+        - Simai
+        - MajSimai
+        - MA2
+        - AstroDX (.adx)
+        - Phigros JSON
+        - PEC
+        - RPE
+        - PBC
+        - Phira (.pez)
+        - URC
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: format_version
+    attributes:
+      label: 格式版本或制谱器版本 / Format or editor version
+      description: 例如 RPE 的 `META.RPEVersion` / For example `META.RPEVersion` in RPE charts.
+  - type: textarea
+    id: syntax
+    attributes:
+      label: 相关写法或片段 / Relevant syntax or excerpt
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: 参考播放器中的表现 / Behavior in a reference player
+      description: 例如在 MajdataPlay 或 Phira 中的表现 / For example how MajdataPlay or Phira handles it.
+  - type: textarea
+    id: actual
+    attributes:
+      label: URG 的表现 / URG behavior
+    validations:
+      required: true
+  - type: textarea
+    id: license
+    attributes:
+      label: 样谱来源与授权 / Sample source and license
+      description: 只附上你有权分享的样谱 / Only attach charts you are allowed to share.

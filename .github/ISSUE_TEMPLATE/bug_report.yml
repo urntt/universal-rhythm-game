@@ -1,0 +1,43 @@
+name: 缺陷报告 / Bug report
+description: 报告崩溃、错误结果或与文档不符的行为 / Report a crash, wrong result, or behavior that differs from the docs.
+labels: ["bug"]
+body:
+  - type: input
+    id: component
+    attributes:
+      label: 组件与版本 / Component and version
+      description: 例如 `urg-cli 0.1.0-alpha.1` 或提交号 / For example `urg-cli 0.1.0-alpha.1` or a commit hash.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      placeholder: |
+        1. urg convert song/maidata.txt --to rpe
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果 / Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果 / Actual result
+      description: 附上完整的错误输出或转换报告 / Include the full error output or conversion report.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境 / Environment
+      description: 操作系统、浏览器或设备 / OS, browser, or device.
+  - type: textarea
+    id: samples
+    attributes:
+      label: 样谱 / Sample charts
+      description: 可附上最小复现样谱，并注明来源和授权 / Attach a minimal sample and state its source and license.

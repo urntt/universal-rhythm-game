@@ -1,0 +1,40 @@
+# Normalize text files to LF in the repository and in working copies.
+* text=auto eol=lf
+
+# Windows scripts keep CRLF so cmd.exe and PowerShell read them correctly.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Chart samples are compared byte for byte in compatibility tests.
+# Keep their original line endings and encoding untouched.
+tests/samples/** -text
+
+# Binary assets.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.avif binary
+*.gif binary
+*.ico binary
+*.ogg binary
+*.mp3 binary
+*.wav binary
+*.flac binary
+*.aac binary
+*.mp4 binary
+*.webm binary
+*.mov binary
+*.zip binary
+*.urc binary
+*.urs binary
+*.urt binary
+*.urp binary
+*.pez binary
+*.adx binary
+*.pbc binary
+*.ttf binary
+*.otf binary
+*.woff2 binary
+*.glb binary
