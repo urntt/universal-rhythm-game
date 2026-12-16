@@ -12,8 +12,9 @@
 | 难度 | `&inote_1` 至 `&inote_7`，`&lv_N`、`&des_N` | 谱面 ID 依次为 `easy`、`basic`、`advanced`、`expert`、`master`、`remaster`、`original` |
 | 偏移 | `&first`、`&first_N` | 秒，`&first_N` 优先 |
 | 注释 | `\|\|` 到行尾 | |
+| 拍号注释 | `\|\|s3/4` | MajSimai 的写法，只影响编辑器画小节线，不影响时间；读不出的部分按 4 处理并报告 `simai.invalid_signature` |
 | 拍号与 BPM | `(bpm)`、`{n}`、`{#秒}` | `{#秒}` 按秒推进，换算成有理数拍位 |
-| 分隔 | `,`、`E` | `E` 之后的文本报告 `simai.text_after_end` |
+| 分隔 | `,`、`E` | `E` 之后的文本报告 `simai.text_after_end`；`E` 后面跳过空白和换行仍是数字时（如 `E 3`）读作触摸区 E3，与 MajSimai 相同 |
 | 双押 | `/`，以及两位数简写如 `15` | |
 | 伪双押 | `` ` `` | 每个后续音符晚 1/32 拍，原写法存入扩展字段 |
 | Tap | `1`–`8`，`b`、`x`、`$`、`$$`、`m` | 绝赞、保护（EX）、星星样式、旋转星星、地雷 |
@@ -25,7 +26,7 @@
 | Slide 头 | `@`（圆头）、`?`（无头渐显）、`!`（无头直接出现） | |
 | 同头多轨 | `*` | |
 | 变速 | `<HS*x>`、`<SV*x>` | 记为 `speed_changes` |
-| 忽略变速 | `c` | 存入扩展字段，星星轨迹上的标记按轨迹序号记录；含义尚未按 MajSimai 核实 |
+| 不跟随星星变速 | `c` | 按 MajSimai，`c` 表示音符不跟随 `<SV*x>` 的星星速度倍率。存入扩展字段，星星轨迹上的标记按轨迹序号记录 |
 
 ## 写出
 
@@ -46,6 +47,8 @@
 - 无法识别的音符保留为原文（`raw`），导出 Simai 时写回，转换到其他玩法时报告丢失。
 - 触摸区坐标是估算值，只用于跨玩法转换时选择最近的轨道。
 - 不读取 `&smsg`、`&freemsg` 等的含义，只原样保留。
+- 其他注释不保留，写出时只写回 `||s` 拍号。
+- MajSimai 的 Slide Code（如 `1A357K1[2:1]`）还不能读取，保留为原文。
 
 ## 扩展字段
 
@@ -56,8 +59,9 @@
 | 文档 | `commands` | 未识别的 `&key=value` 命令，按原顺序 |
 | 谱面 | `difficulty` | 原难度编号 1–7 |
 | 谱面 | `end_beat` | `E` 所在拍位 |
+| 谱面 | `signatures` | `\|\|s` 拍号，按出现顺序，每项含 `beat`（拍位）、`numerator`、`denominator`；写出时在对应拍位前另起一行写回 |
 | 音符 | `pseudo_each` | 伪双押中的序号 |
-| 音符 | `ignore_speed` | 音符本身的 `c` 标记 |
+| 音符 | `ignore_speed` | 音符本身的 `c` 标记，即不跟随 `<SV*x>` |
 | 音符 | `ignore_speed_tracks` | 带 `c` 标记的星星轨迹序号（从 0 开始） |
 
 ## 诊断代码
@@ -67,6 +71,7 @@
 | `simai.missing_bpm` / `simai.late_first_bpm` | 警告 | 缺少 BPM，或第一个 BPM 出现在音符之后 |
 | `simai.invalid_bpm` / `simai.invalid_division` / `simai.invalid_speed` | 错误 | BPM、拍号或变速数值无法读取 |
 | `simai.invalid_offset` | 警告 | `&first` 无法读取，按 0 处理 |
+| `simai.invalid_signature` | 警告 | `\|\|s` 后面不是 `3/4` 这样的拍号，读不出的部分按 4 处理 |
 | `simai.unreadable_note` / `simai.unknown_note` | 警告 | 音符无法读取，保留原文 |
 | `simai.unclosed` | 错误 | 括号未闭合 |
 | `simai.text_after_end` | 信息 | `E` 之后还有内容 |

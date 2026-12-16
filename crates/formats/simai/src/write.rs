@@ -14,6 +14,7 @@ use urg_urc::ring::{
 };
 
 use crate::FORMAT_ID;
+use crate::parse::Signature;
 
 fn gcd(mut a: i128, mut b: i128) -> i128 {
     a = a.abs();
@@ -359,6 +360,7 @@ pub fn write_chart(
     tempo: &TempoMap,
     ring: &RingPlayfield,
     end_beat: Option<Rational>,
+    signatures: &[Signature],
 ) -> (String, Vec<Diagnostic>) {
     let mut writer = Writer {
         tempo,
@@ -421,6 +423,14 @@ pub fn write_chart(
     let mut positions: BTreeSet<Rational> = groups.keys().copied().collect();
     positions.extend(tempo_at.keys().copied());
     positions.extend(speed.keys().copied().filter(|beat| !beat.is_negative()));
+    let mut signature_at: BTreeMap<Rational, Signature> = BTreeMap::new();
+    let in_chart =
+        |signature: &&Signature| !signature.beat.is_negative() && end_beat.is_none_or(|end| signature.beat <= end);
+    for signature in signatures.iter().filter(in_chart) {
+        // A later signature at the same beat replaces an earlier one, as it does when MajSimai reads them in order.
+        signature_at.insert(signature.beat, *signature);
+    }
+    positions.extend(signature_at.keys().copied());
     if let Some(end) = end_beat {
         positions.insert(end);
     }
@@ -434,6 +444,13 @@ pub fn write_chart(
     let mut total: i128 = 0;
     let measure = Rational::from_integer(4);
     for (index, &position) in positions.iter().enumerate() {
+        if let Some(signature) = signature_at.get(&position) {
+            // The signature is a comment, which runs to the end of its line.
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            let _ = writeln!(text, "||s{}/{}", signature.numerator, signature.denominator);
+        }
         if let Some(bpm) = tempo_at.get(&position) {
             let bpm = writer.decimal("BPM", *bpm, None);
             let _ = write!(text, "({bpm})");

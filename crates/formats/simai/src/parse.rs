@@ -30,8 +30,40 @@ pub struct ParsedChart {
     pub speed_changes: Vec<SpeedChange>,
     /// The beat of the `E` end marker, if the chart has one.
     pub end_beat: Option<Rational>,
+    /// Time signatures from `||s3/4` comments, in text order.
+    pub signatures: Vec<Signature>,
     /// Problems found.
     pub diagnostics: Vec<Diagnostic>,
+}
+
+/// A time signature written as a `||s3/4` comment. It changes how editors draw bar lines, not the timing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Signature {
+    /// The beat at which the signature starts.
+    pub beat: Rational,
+    /// The number of beats in a bar.
+    pub numerator: u32,
+    /// The note value of one beat.
+    pub denominator: u32,
+}
+
+/// The value MajSimai uses for a part of a `||s` signature that cannot be read.
+const DEFAULT_SIGNATURE_PART: u32 = 4;
+
+/// Reads the text after `||s`. Returns the signature parts and whether both could be read.
+fn signature(text: &str) -> (u32, u32, bool) {
+    let word = text.split_whitespace().next().unwrap_or("");
+    let read = |part: &str| part.parse::<u32>().ok().filter(|&value| value > 0);
+    let (numerator, denominator) = match word.split_once('/') {
+        Some((numerator, denominator)) => (read(numerator), read(denominator)),
+        None => (read(word), None),
+    };
+    let valid = numerator.is_some() && denominator.is_some();
+    (
+        numerator.unwrap_or(DEFAULT_SIGNATURE_PART),
+        denominator.unwrap_or(DEFAULT_SIGNATURE_PART),
+        valid,
+    )
 }
 
 struct Cursor<'a> {
@@ -43,6 +75,15 @@ struct Cursor<'a> {
 impl Cursor<'_> {
     fn peek(&self, offset: usize) -> Option<char> {
         self.chars.get(self.index + offset).map(|&(c, _)| c)
+    }
+
+    /// The next character from `offset` on that is not whitespace. Line breaks are not in the list at all.
+    fn peek_visible(&self, offset: usize) -> Option<char> {
+        self.chars
+            .get(self.index + offset..)?
+            .iter()
+            .map(|&(c, _)| c)
+            .find(|c| !c.is_whitespace())
     }
 
     fn position(&self) -> TextPosition {
@@ -681,8 +722,31 @@ pub fn parse_chart(text: &str, start: TextPosition, section: &str, ids: &mut IdA
         match c {
             c if c.is_whitespace() => cursor.index += 1,
             '|' if cursor.peek(1) == Some('|') => {
-                while cursor.peek(0).is_some_and(|c| c != '\n') && cursor.position().line == position.line {
+                let mut comment = String::new();
+                while cursor.peek(0).is_some() && cursor.position().line == position.line {
+                    comment.extend(cursor.peek(0));
                     cursor.index += 1;
+                }
+                // MajSimai reads `||s3/4` as a time signature; parts it cannot read become 4.
+                if let Some(text) = comment.strip_prefix("||s") {
+                    let (numerator, denominator, valid) = signature(text);
+                    if !valid {
+                        state.chart.diagnostics.push(
+                            Diagnostic::warning(
+                                "simai.invalid_signature",
+                                format!(
+                                    "`{}` is not a time signature such as `||s3/4`; read as {numerator}/{denominator}",
+                                    comment.trim_end()
+                                ),
+                            )
+                            .at(cursor.location(position)),
+                        );
+                    }
+                    state.chart.signatures.push(Signature {
+                        beat: state.beat,
+                        numerator,
+                        denominator,
+                    });
                 }
             }
             '(' => {
@@ -778,7 +842,8 @@ pub fn parse_chart(text: &str, start: TextPosition, section: &str, ids: &mut IdA
                     }
                 }
             }
-            'E' if token.is_empty() && !cursor.peek(1).is_some_and(|c| c.is_ascii_digit()) => {
+            // Whitespace is skipped as everywhere else, so `E 3` and `E` at the end of a line before `3` are sensor E3.
+            'E' if token.is_empty() && !cursor.peek_visible(1).is_some_and(|c| c.is_ascii_digit()) => {
                 state.chart.end_beat = Some(state.beat);
                 cursor.index += 1;
                 let rest = cursor.chars[cursor.index..].iter().any(|&(c, _)| !c.is_whitespace());
@@ -1083,5 +1148,26 @@ mod tests {
         let chart = parse("(120){4}E1,E");
         assert_eq!(chart.notes.len(), 1);
         assert_eq!(chart.end_beat, Some(r(1, 1)));
+    }
+
+    #[test]
+    fn touch_e_skips_whitespace_before_its_number() {
+        let chart = parse("(120){4}E \t\n 3,E");
+        assert_eq!(chart.notes.len(), 1);
+        assert_eq!(chart.end_beat, Some(r(1, 1)));
+    }
+
+    #[test]
+    fn reads_time_signatures() {
+        let chart = parse("(120){4}||s3/4\n1,2,||s7/8 verse\n3,||sabi\n4,E");
+        assert_eq!(chart.notes.len(), 4);
+        let signatures: Vec<(Rational, u32, u32)> = chart
+            .signatures
+            .iter()
+            .map(|signature| (signature.beat, signature.numerator, signature.denominator))
+            .collect();
+        assert_eq!(signatures, [(r(0, 1), 3, 4), (r(2, 1), 7, 8), (r(3, 1), 4, 4)]);
+        let codes: Vec<&str> = chart.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["simai.invalid_signature"]);
     }
 }

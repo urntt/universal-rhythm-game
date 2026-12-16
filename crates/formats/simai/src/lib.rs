@@ -41,7 +41,7 @@ use urg_urc::{
     Timing,
 };
 
-pub use parse::{ParsedChart, parse_chart};
+pub use parse::{ParsedChart, Signature, parse_chart};
 pub use write::write_chart;
 
 /// The format ID, also used as the extension namespace for Simai-only data.
@@ -291,6 +291,20 @@ impl ChartFormat for Simai {
             if let Some(end) = parsed.end_beat {
                 data.insert("end_beat".into(), Value::String(end.to_string()));
             }
+            if !parsed.signatures.is_empty() {
+                let signatures = parsed
+                    .signatures
+                    .iter()
+                    .map(|signature| {
+                        serde_json::json!({
+                            "beat": signature.beat.to_string(),
+                            "numerator": signature.numerator,
+                            "denominator": signature.denominator,
+                        })
+                    })
+                    .collect();
+                data.insert("signatures".into(), Value::Array(signatures));
+            }
             chart.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
             document.charts.push(chart);
         }
@@ -415,7 +429,11 @@ impl ChartFormat for Simai {
                 .and_then(|data| data.get("end_beat"))
                 .and_then(Value::as_str)
                 .and_then(|text| text.parse::<Rational>().ok());
-            let (text, chart_diagnostics) = write::write_chart(&chart.id, &chart.timing.tempo, ring, end);
+            let signatures = chart_extension(chart)
+                .and_then(|data| data.get("signatures"))
+                .map(signatures_from)
+                .unwrap_or_default();
+            let (text, chart_diagnostics) = write::write_chart(&chart.id, &chart.timing.tempo, ring, end, &signatures);
             if urg_core::diagnostics::has_errors(&chart_diagnostics) {
                 return Err(FormatError::Overflow(chart.id.clone()));
             }
@@ -428,6 +446,29 @@ impl ChartFormat for Simai {
             diagnostics,
         })
     }
+}
+
+/// Reads the `signatures` extension field, skipping entries that are not well formed.
+fn signatures_from(value: &Value) -> Vec<Signature> {
+    let part = |entry: &Value, key: &str| {
+        entry
+            .get(key)
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+            .filter(|&value| value > 0)
+    };
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            Some(Signature {
+                beat: entry.get("beat")?.as_str()?.parse().ok()?,
+                numerator: part(entry, "numerator")?,
+                denominator: part(entry, "denominator")?,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -480,6 +521,18 @@ mod tests {
         let exported = Simai.export(&document, &ExportOptions::default()).unwrap();
         let written = String::from_utf8(exported.bytes).unwrap();
         assert!(written.contains("1c-5[8:1]*-3c[8:1]"), "{written}");
+        let (first, second) = round_trip(text);
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn time_signatures_survive_a_round_trip() {
+        let text = "&inote_1=(120){4}||s3/4\n1,2,3,{8}4,||s5/8\n5,,6,E\n";
+        let document = Simai.import(text.as_bytes()).unwrap().document;
+        let exported = Simai.export(&document, &ExportOptions::default()).unwrap();
+        let written = String::from_utf8(exported.bytes).unwrap();
+        assert!(written.contains("||s3/4\n(120)"), "{written}");
+        assert!(written.contains("||s5/8\n"), "{written}");
         let (first, second) = round_trip(text);
         assert_eq!(first, second);
     }
