@@ -168,8 +168,9 @@ pub(crate) fn object(chart: &str, id: ObjectId) -> Location {
 
 /// Converts every chart of a document to the target playfield.
 ///
-/// Charts that already have the target playfield are left alone. Converted charts lose their source playfield, so
-/// a format adapter for the target writes exactly what the report describes.
+/// Charts that already have the target playfield are left alone. Converted charts keep their source playfield next
+/// to the new one, so a URC document still holds what the target format cannot express (for example the line
+/// animations of an RPE chart converted for Simai). Format adapters write only the playfield their format uses.
 ///
 /// # Errors
 ///
@@ -180,14 +181,14 @@ pub fn convert(document: &Document, target: Target, strategy: Strategy) -> Resul
     for chart in &mut output.charts {
         match target {
             Target::Lines if chart.lines.is_none() => {
-                if let Some(ring) = chart.ring.take() {
+                if let Some(ring) = chart.ring.clone() {
                     let (lines, chart_report) = ring_to_lines(chart, &ring, strategy)?;
                     chart.lines = Some(lines);
                     report.merge(chart_report);
                 }
             }
             Target::Ring if chart.ring.is_none() => {
-                if let Some(lines) = chart.lines.take() {
+                if let Some(lines) = chart.lines.clone() {
                     let (ring, chart_report) = lines_to_ring(chart, &lines, strategy)?;
                     chart.ring = Some(ring);
                     report.merge(chart_report);

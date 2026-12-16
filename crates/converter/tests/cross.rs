@@ -107,7 +107,9 @@ fn rpe_to_simai_reports_lost_line_events() {
 fn ring_round_trip_through_lines_keeps_taps_and_holds() {
     let text = "&title=T\n&inote_1=(120){4}1,2h[4:1],3,8,E\n";
     let imported = Simai.import(text.as_bytes()).unwrap();
-    let (lines, first) = convert(&imported.document, Target::Lines, Strategy::Strict).unwrap();
+    let (mut lines, first) = convert(&imported.document, Target::Lines, Strategy::Strict).unwrap();
+    // Conversion keeps the source playfield; drop it so that the second conversion starts from the lines alone.
+    lines.charts[0].ring = None;
     let (ring, second) = convert(&lines, Target::Ring, Strategy::Strict).unwrap();
     assert_eq!(first.summary.exact, 4);
     assert_eq!(second.summary.exact, 4);
@@ -148,4 +150,33 @@ fn a_very_long_slide_gets_a_bounded_number_of_drags() {
     let lines = converted.charts[0].lines.as_ref().unwrap();
     let notes = lines.lines[0].notes.len();
     assert!(notes <= 66, "one tap and at most 65 drags, got {notes}");
+}
+
+#[test]
+fn conversion_keeps_the_source_animation_in_urc() {
+    let imported = Rpe.import(RPE.as_bytes()).unwrap();
+    let (converted, report) = convert(&imported.document, Target::Ring, Strategy::BestEffort).unwrap();
+    assert!(
+        report
+            .entries
+            .iter()
+            .any(|entry| entry.diagnostic.code == "convert.line_animation_lost")
+    );
+    let chart = &converted.charts[0];
+    assert!(chart.ring.is_some());
+    assert_eq!(
+        chart.lines, imported.document.charts[0].lines,
+        "the original lines and their events stay"
+    );
+    assert!(
+        urg_urc::validate(&converted).is_empty(),
+        "{:?}",
+        urg_urc::validate(&converted)
+    );
+
+    // Exporting either format still works from the same document.
+    assert!(Simai.export(&converted, &ExportOptions::default()).is_ok());
+    let rpe = Rpe.export(&converted, &ExportOptions::default()).unwrap();
+    let back = Rpe.import(&rpe.bytes).unwrap().document;
+    assert_eq!(back.charts[0].lines.as_ref().unwrap().lines.len(), 1);
 }

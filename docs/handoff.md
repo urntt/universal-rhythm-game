@@ -10,7 +10,7 @@
 | [M1 验收的四条路径](../VISION.md#m1-验收标准) | 均有自动化测试，见[跨玩法转换](compatibility/conversion.md#验证) |
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[Simai](compatibility/simai.md) 和 [RPE](compatibility/rpe.md) 兼容说明 |
 | 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱、`cargo-llvm-cov` 覆盖率报告、基于 `cargo-fuzz` 的长时间模糊测试 |
-| 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`） |
+| 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21） |
 
 ## 下一步从哪里继续
 
@@ -46,6 +46,7 @@
 | D18 | 严格模式遇到“近似”或“丢失”即停止且不写文件，“外观”变化不算 | 严格模式用于确认无损 |
 | D19 | GPL 与 AGPL 许可证全文随客户端、服务端代码加入 | 目前没有这两类代码 |
 | D20 | CI 用 `cargo-nextest` 运行测试，另跑文档测试；Clippy 警告视为错误 | 遵循测试约定；nextest 不运行文档测试 |
+| D21 | 跨玩法转换保留源玩法，URC 输出可同时含两种玩法；`urg convert --to urc --playfield …` 触发转换 | M1 验收要求核对 URC 中保留的原始动画；Simai、RPE 导出只取目标玩法，不受影响 |
 
 ## 需要用户处理
 

@@ -76,6 +76,7 @@ urg import <输入> -o song.urc         # 任意格式转为 URC
 urg export song.urc --to simai -o out/  # URC 按原玩法导出
 urg convert <输入> --to rpe -o out/ --report report.json  # 跨格式、跨玩法转换
 urg convert <输入> --to simai -o out/ --strategy strict   # 有近似或丢失即停止
+urg convert <输入> --to urc --playfield ring -o out.urc   # URC 里同时保留源玩法与转换结果
 urg pack folder/ -o song.urc
 urg unpack song.urc -o folder/
 ```

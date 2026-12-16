@@ -49,6 +49,23 @@ impl From<StrategyArg> for Strategy {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum PlayfieldArg {
+    /// The ring of eight keys and touch areas (Simai).
+    Ring,
+    /// Judgment lines (RPE).
+    Lines,
+}
+
+impl From<PlayfieldArg> for Target {
+    fn from(value: PlayfieldArg) -> Self {
+        match value {
+            PlayfieldArg::Ring => Self::Ring,
+            PlayfieldArg::Lines => Self::Lines,
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Show what a chart contains.
@@ -114,6 +131,10 @@ enum Command {
         /// Also write the conversion report as JSON to this file.
         #[arg(long)]
         report: Option<PathBuf>,
+        /// The gameplay style to add. Simai and RPE outputs pick it themselves; for URC output the converted
+        /// playfield is stored next to the original one.
+        #[arg(long, value_enum)]
+        playfield: Option<PlayfieldArg>,
     },
     /// Pack a URC folder into a `.urc` archive.
     Pack {
@@ -196,11 +217,18 @@ fn print_report(report: &Report) {
 }
 
 /// Converts the gameplay style for the target format and locates the report entries in the source file.
-fn adapt(loaded: &Loaded, to: Format, strategy: Strategy) -> Result<(urg_urc::Document, Option<Report>)> {
-    let target = match to {
-        Format::Simai => Target::Ring,
-        Format::Rpe => Target::Lines,
-        Format::Urc => return Ok((loaded.document.clone(), None)),
+fn adapt(
+    loaded: &Loaded,
+    to: Format,
+    playfield: Option<PlayfieldArg>,
+    strategy: Strategy,
+) -> Result<(urg_urc::Document, Option<Report>)> {
+    let target = match (to, playfield) {
+        (Format::Simai, None | Some(PlayfieldArg::Ring)) => Target::Ring,
+        (Format::Rpe, None | Some(PlayfieldArg::Lines)) => Target::Lines,
+        (Format::Urc, Some(playfield)) => playfield.into(),
+        (Format::Urc, None) => return Ok((loaded.document.clone(), None)),
+        (_, Some(playfield)) => bail!("{} charts cannot hold the {playfield:?} playfield", to.name()),
     };
     let (document, mut report) = urg_converter::convert(&loaded.document, target, strategy).map_err(|error| {
         let mut error_report = Report::default();
@@ -267,9 +295,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             strategy,
             chart,
             report: report_path,
+            playfield,
         } => {
             let loaded = load(input, *format)?;
-            let (document, report) = adapt(&loaded, *to, (*strategy).into())?;
+            let (document, report) = adapt(&loaded, *to, *playfield, (*strategy).into())?;
             let mut diagnostics = loaded.diagnostics.clone();
             diagnostics.extend(save(&loaded, &document, *to, output, chart.clone())?);
             if let (Some(path), Some(report)) = (report_path, &report) {

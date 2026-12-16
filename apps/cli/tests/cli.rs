@@ -253,3 +253,45 @@ fn unpack_refuses_a_non_empty_folder() {
     assert_eq!(urg(&["unpack", path(&urc), "-o", path(&target)]).status.code(), Some(1));
     assert_eq!(fs::read(target.join("keep.txt")).unwrap(), b"mine");
 }
+
+#[test]
+fn urc_output_keeps_both_playfields() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("both.json");
+    let input = samples().join("rpe/features");
+    let output = urg(&[
+        "convert",
+        path(&input),
+        "--to",
+        "urc",
+        "--playfield",
+        "ring",
+        "-o",
+        path(&out),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let document: Value = serde_json::from_slice(&fs::read(&out).unwrap()).unwrap();
+    let chart = &document["charts"][0];
+    assert!(chart["ring"]["notes"].as_array().is_some_and(|notes| !notes.is_empty()));
+    assert_eq!(
+        chart["lines"]["lines"].as_array().map(Vec::len),
+        Some(2),
+        "the original lines stay"
+    );
+
+    let info = json(&urg(&["info", "--json", path(&out)]));
+    assert!(info["charts"][0]["ring"].is_object() && info["charts"][0]["lines"].is_object());
+
+    let simai = dir.path().join("simai");
+    let refused = urg(&[
+        "convert",
+        path(&input),
+        "--to",
+        "simai",
+        "--playfield",
+        "lines",
+        "-o",
+        path(&simai),
+    ]);
+    assert_eq!(refused.status.code(), Some(1), "Simai cannot hold judgment lines");
+}
