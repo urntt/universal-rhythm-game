@@ -12,6 +12,7 @@ mod load;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
@@ -277,6 +278,42 @@ enum BatchCommand {
         #[arg(long)]
         fail_fast: bool,
     },
+    /// Pack every URC folder into a `.urc` archive in one output folder, mirroring where each was found.
+    Pack {
+        /// URC folders, or folders to search recursively for them.
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// The folder that receives the archives.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// What to do when an output already exists.
+        #[arg(long, value_enum, default_value = "error")]
+        existing: batch::Existing,
+        /// Read every folder and check its resources without writing anything.
+        #[arg(long)]
+        dry_run: bool,
+        /// Stop at the first folder that fails.
+        #[arg(long)]
+        fail_fast: bool,
+    },
+    /// Unpack every `.urc` archive into a folder of its own in one output folder, mirroring where each was found.
+    Unpack {
+        /// `.urc` files, or folders to search recursively for them.
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// The folder that receives the unpacked folders.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// What to do when an output already exists. Overwriting keeps files the archive does not hold.
+        #[arg(long, value_enum, default_value = "error")]
+        existing: batch::Existing,
+        /// Check every archive without writing anything.
+        #[arg(long)]
+        dry_run: bool,
+        /// Stop at the first archive that fails.
+        #[arg(long)]
+        fail_fast: bool,
+    },
 }
 
 #[derive(Serialize)]
@@ -490,15 +527,43 @@ fn run(cli: &Cli) -> Result<ExitCode> {
     }
 }
 
+/// Set by Ctrl+C during a batch; the batch stops before its next chart.
+static CANCELLED: AtomicBool = AtomicBool::new(false);
+
+/// The exit status of a batch stopped with Ctrl+C, as shells report a process ended by SIGINT.
+const CANCELLED_EXIT_STATUS: u8 = 130;
+
+/// Makes the first Ctrl+C stop the batch between two charts, and a second one end the program at once.
+fn handle_ctrl_c(quiet: bool) {
+    let installed = ctrlc::set_handler(|| {
+        if CANCELLED.swap(true, Ordering::SeqCst) {
+            std::process::exit(CANCELLED_EXIT_STATUS.into());
+        }
+        eprintln!("Stopping after the current chart; press Ctrl+C again to stop now.");
+    });
+    if let Err(error) = installed
+        && !quiet
+    {
+        eprintln!("warning: Ctrl+C will end the batch at once instead of between charts ({error})");
+    }
+}
+
 fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
-    let (BatchCommand::Validate { inputs, .. } | BatchCommand::Convert { inputs, .. }) = command;
+    let inputs = match command {
+        BatchCommand::Validate { inputs, .. }
+        | BatchCommand::Convert { inputs, .. }
+        | BatchCommand::Pack { inputs, .. }
+        | BatchCommand::Unpack { inputs, .. } => inputs,
+    };
     if inputs.iter().any(|input| is_stdio(input)) {
         bail!("batch commands read files and folders, not standard input");
     }
+    handle_ctrl_c(cli.json);
+    let cancel = &CANCELLED;
     let outcome = match command {
         BatchCommand::Validate { inputs, fail_fast } => {
-            let jobs = batch::discover(inputs, None)?;
-            batch::run_jobs(&jobs, cli.json, *fail_fast, batch::validate_job)
+            let jobs = batch::discover(inputs, None, batch::Select::Charts)?;
+            batch::run_jobs(&jobs, cli.json, *fail_fast, cancel, batch::validate_job)
         }
         BatchCommand::Convert {
             inputs,
@@ -510,9 +575,7 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
             dry_run,
             fail_fast,
         } => {
-            if output.is_file() {
-                bail!("{} is a file; batch conversions write into a folder", output.display());
-            }
+            check_output_folder(output)?;
             let settings = conversion.settings(*existing)?;
             let settings = batch::ConvertSettings {
                 to: *to,
@@ -522,21 +585,66 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
                 existing: settings.existing.unwrap_or(batch::Existing::Error),
                 dry_run: *dry_run,
             };
-            let jobs = batch::discover(inputs, Some(output))?;
+            let jobs = batch::discover(inputs, Some(output), batch::Select::Charts)?;
             let mut claimed = HashSet::new();
-            batch::run_jobs(&jobs, cli.json, *fail_fast, |job| {
+            batch::run_jobs(&jobs, cli.json, *fail_fast, cancel, |job| {
                 batch::convert_job(job, &settings, &mut claimed)
+            })
+        }
+        BatchCommand::Pack {
+            inputs,
+            output,
+            existing,
+            dry_run,
+            fail_fast,
+        }
+        | BatchCommand::Unpack {
+            inputs,
+            output,
+            existing,
+            dry_run,
+            fail_fast,
+        } => {
+            check_output_folder(output)?;
+            let settings = batch::PackSettings {
+                output: output.clone(),
+                existing: *existing,
+                dry_run: *dry_run,
+            };
+            let packing = matches!(command, BatchCommand::Pack { .. });
+            let select = if packing {
+                batch::Select::UrcFolders
+            } else {
+                batch::Select::UrcArchives
+            };
+            let jobs = batch::discover(inputs, Some(output), select)?;
+            let mut claimed = HashSet::new();
+            batch::run_jobs(&jobs, cli.json, *fail_fast, cancel, |job| {
+                if packing {
+                    batch::pack_job(job, &settings, &mut claimed)
+                } else {
+                    batch::unpack_job(job, &settings, &mut claimed)
+                }
             })
         }
     };
     if cli.json {
         println!("{}", serde_json::to_string_pretty(&outcome)?);
     }
-    Ok(if outcome.ok {
+    Ok(if outcome.cancelled {
+        ExitCode::from(CANCELLED_EXIT_STATUS)
+    } else if outcome.ok {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     })
+}
+
+fn check_output_folder(output: &Path) -> Result<()> {
+    if output.is_file() {
+        bail!("{} is a file; batch commands write into a folder", output.display());
+    }
+    Ok(())
 }
 
 /// Joins an error and its causes with `: `, skipping a cause whose text the message before it already ends with.

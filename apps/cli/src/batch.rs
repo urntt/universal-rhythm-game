@@ -1,15 +1,16 @@
-//! `urg batch`: validating and converting many charts in one run.
+//! `urg batch`: validating, converting, packing and unpacking many charts in one run.
 
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use serde::Serialize;
 use urg_converter::{Options, Summary};
 use urg_core::Diagnostic;
-use urg_urc::package::DOCUMENT_FILE;
+use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
 
 use crate::load::{Format, Loaded, detect_file, load, save};
 use crate::{PlayfieldArg, adapt, describe};
@@ -36,24 +37,91 @@ pub struct Job {
     pub name: PathBuf,
 }
 
-/// Finds the charts in the inputs. A chart file or chart folder given directly is one job. Any other folder is
-/// searched recursively: a folder holding `urc.json` or `maidata.txt` is one chart, and so is every `.urc` file and
-/// every `.json` file that reads as URC or RPE. Hidden entries, symbolic links and `exclude` are not searched.
-pub fn discover(inputs: &[PathBuf], exclude: Option<&Path>) -> Result<Vec<Job>> {
+/// What a search collects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Select {
+    /// Charts in any format: folders with `urc.json` or `maidata.txt`, `.urc` files, and `.json` files that read
+    /// as URC or RPE.
+    Charts,
+    /// URC folders, which hold `urc.json`.
+    UrcFolders,
+    /// `.urc` archives.
+    UrcArchives,
+}
+
+impl Select {
+    /// Whether a folder is itself a job, rather than a folder to search.
+    fn takes_folder(self, folder: &Path) -> bool {
+        match self {
+            Self::Charts => folder.join(DOCUMENT_FILE).is_file() || folder.join("maidata.txt").is_file(),
+            Self::UrcFolders => folder.join(DOCUMENT_FILE).is_file(),
+            Self::UrcArchives => false,
+        }
+    }
+
+    /// Whether a file found by the search is a job.
+    fn takes_file(self, path: &Path) -> bool {
+        let extension = path.extension().and_then(|ext| ext.to_str());
+        match self {
+            Self::Charts => match extension {
+                Some("urc") => true,
+                Some("json") => fs::read(path)
+                    .is_ok_and(|bytes| matches!(detect_file(path, &bytes), Some(Format::Urc | Format::Rpe))),
+                _ => false,
+            },
+            Self::UrcFolders => false,
+            Self::UrcArchives => extension == Some("urc"),
+        }
+    }
+}
+
+/// Characters that make an input a pattern to expand rather than a path.
+const PATTERN_CHARACTERS: [char; 3] = ['*', '?', '['];
+
+/// Expands inputs that do not exist but hold `*`, `?` or `[` as patterns, in sorted order. Unix shells already do
+/// this; the Windows command prompt and PowerShell pass the pattern on as it is.
+pub fn expand(inputs: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut expanded = Vec::new();
+    for input in inputs {
+        let text = input.to_string_lossy();
+        if input.exists() || !text.contains(PATTERN_CHARACTERS) {
+            expanded.push(input.clone());
+            continue;
+        }
+        let mut matches: Vec<PathBuf> = glob::glob(&text)
+            .with_context(|| format!("`{text}` is not a valid pattern"))?
+            .collect::<Result<_, _>>()
+            .with_context(|| format!("cannot expand `{text}`"))?;
+        if matches.is_empty() {
+            bail!("`{text}` matches nothing");
+        }
+        matches.sort();
+        expanded.extend(matches);
+    }
+    Ok(expanded)
+}
+
+/// Finds the jobs in the inputs. A file, or a folder that `select` takes, given directly is one job. Any other
+/// folder is searched recursively for what `select` takes. Hidden entries, symbolic links and `exclude` are not
+/// searched.
+pub fn discover(inputs: &[PathBuf], exclude: Option<&Path>, select: Select) -> Result<Vec<Job>> {
     let exclude = exclude.and_then(|path| fs::canonicalize(path).ok());
     let mut jobs = Vec::new();
-    for input in inputs {
+    for input in &expand(inputs)? {
         let base = PathBuf::from(file_stem(input));
         if input.is_dir() {
-            if is_chart_folder(input) {
+            if select.takes_folder(input) {
                 jobs.push(Job {
                     input: input.clone(),
                     name: base,
                 });
             } else {
-                walk(input, Path::new(""), exclude.as_deref(), &mut jobs)?;
+                walk(input, Path::new(""), exclude.as_deref(), select, &mut jobs)?;
             }
         } else if input.is_file() {
+            if select == Select::UrcFolders {
+                bail!("{} is a file; batch pack takes URC folders", input.display());
+            }
             jobs.push(Job {
                 input: input.clone(),
                 name: base,
@@ -83,11 +151,7 @@ fn file_stem(path: &Path) -> String {
     name.unwrap_or_else(|| "chart".into())
 }
 
-fn is_chart_folder(folder: &Path) -> bool {
-    folder.join(DOCUMENT_FILE).is_file() || folder.join("maidata.txt").is_file()
-}
-
-fn walk(folder: &Path, relative: &Path, exclude: Option<&Path>, jobs: &mut Vec<Job>) -> Result<()> {
+fn walk(folder: &Path, relative: &Path, exclude: Option<&Path>, select: Select, jobs: &mut Vec<Job>) -> Result<()> {
     let mut entries: Vec<fs::DirEntry> = fs::read_dir(folder)
         .with_context(|| format!("cannot read {}", folder.display()))?
         .collect::<Result<_, _>>()
@@ -108,15 +172,15 @@ fn walk(folder: &Path, relative: &Path, exclude: Option<&Path>, jobs: &mut Vec<J
         }
         if kind.is_dir() {
             let relative = relative.join(&name);
-            if is_chart_folder(&path) {
+            if select.takes_folder(&path) {
                 jobs.push(Job {
                     input: path,
                     name: relative,
                 });
             } else {
-                walk(&path, &relative, exclude, jobs)?;
+                walk(&path, &relative, exclude, select, jobs)?;
             }
-        } else if kind.is_file() && is_chart_file(&path) {
+        } else if kind.is_file() && select.takes_file(&path) {
             jobs.push(Job {
                 input: path.clone(),
                 name: relative.join(file_stem(&path)),
@@ -124,16 +188,6 @@ fn walk(folder: &Path, relative: &Path, exclude: Option<&Path>, jobs: &mut Vec<J
         }
     }
     Ok(())
-}
-
-fn is_chart_file(path: &Path) -> bool {
-    match path.extension().and_then(|ext| ext.to_str()) {
-        Some("urc") => true,
-        Some("json") => {
-            fs::read(path).is_ok_and(|bytes| matches!(detect_file(path, &bytes), Some(Format::Urc | Format::Rpe)))
-        }
-        _ => false,
-    }
 }
 
 /// How one chart fared.
@@ -181,15 +235,17 @@ pub struct Totals {
     pub skipped: usize,
     /// Charts that failed.
     pub failed: usize,
-    /// Charts not reached because the batch stopped at the first failure.
+    /// Charts not reached because the batch stopped at the first failure or was cancelled.
     pub not_run: usize,
 }
 
 /// What a batch run did.
 #[derive(Debug, Serialize)]
 pub struct BatchOutcome {
-    /// Whether every chart that ran succeeded.
+    /// Whether every chart that ran succeeded and the batch was not cancelled.
     pub ok: bool,
+    /// Whether the batch was cancelled with Ctrl+C before every chart ran.
+    pub cancelled: bool,
     /// One entry for each chart that ran, in the order they ran.
     pub jobs: Vec<JobResult>,
     /// The counts.
@@ -218,11 +274,24 @@ impl ConvertSettings {
     }
 }
 
-/// Runs `step` on every job, printing progress to standard error unless `quiet`.
-pub fn run_jobs(jobs: &[Job], quiet: bool, fail_fast: bool, mut step: impl FnMut(&Job) -> JobResult) -> BatchOutcome {
+/// Runs `step` on every job, printing progress to standard error unless `quiet`. Once `cancel` is set, the batch
+/// stops before the next job; the job that is running finishes first.
+pub fn run_jobs(
+    jobs: &[Job],
+    quiet: bool,
+    fail_fast: bool,
+    cancel: &AtomicBool,
+    mut step: impl FnMut(&Job) -> JobResult,
+) -> BatchOutcome {
     let mut results = Vec::new();
     let mut totals = Totals::default();
+    let mut cancelled = false;
     for (index, job) in jobs.iter().enumerate() {
+        if cancel.load(Ordering::SeqCst) {
+            cancelled = true;
+            totals.not_run = jobs.len() - index;
+            break;
+        }
         let result = step(job);
         match result.status {
             Status::Written => totals.written += 1,
@@ -241,10 +310,14 @@ pub fn run_jobs(jobs: &[Job], quiet: bool, fail_fast: bool, mut step: impl FnMut
         }
     }
     if !quiet {
+        if cancelled {
+            eprintln!("Cancelled.");
+        }
         print_totals(&totals, jobs.is_empty());
     }
     BatchOutcome {
-        ok: totals.failed == 0,
+        ok: totals.failed == 0 && !cancelled,
+        cancelled,
         jobs: results,
         totals,
     }
@@ -341,32 +414,44 @@ pub fn validate_job(job: &Job) -> JobResult {
     }
 }
 
+/// Claims `output` for `job`, and decides what an existing output means. Returns the job's result when it ends
+/// here: another job already writes there, or the output exists and is not to be overwritten.
+fn claim(
+    job: &Job,
+    output: &Path,
+    existing: Existing,
+    dry_run: bool,
+    claimed: &mut HashSet<PathBuf>,
+) -> Option<JobResult> {
+    if !claimed.insert(output.to_owned()) {
+        let error = anyhow::anyhow!("another chart in this batch also writes {}", output.display());
+        return Some(failed(&job.input, Some(output), &error));
+    }
+    if !output.exists() || dry_run {
+        return None;
+    }
+    match existing {
+        Existing::Error => {
+            let error = anyhow::anyhow!("{} already exists; pass --existing skip or overwrite", output.display());
+            Some(failed(&job.input, Some(output), &error))
+        }
+        Existing::Skip => Some(JobResult {
+            input: job.input.display().to_string(),
+            output: Some(output.display().to_string()),
+            status: Status::Skipped,
+            error: None,
+            diagnostics: Vec::new(),
+            conversion: None,
+        }),
+        Existing::Overwrite => None,
+    }
+}
+
 /// Converts one chart, as `urg convert` does, into the output folder.
 pub fn convert_job(job: &Job, settings: &ConvertSettings, claimed: &mut HashSet<PathBuf>) -> JobResult {
     let output = settings.output_of(job);
-    if !claimed.insert(output.clone()) {
-        let error = anyhow::anyhow!("another chart in this batch also writes {}", output.display());
-        return failed(&job.input, Some(&output), &error);
-    }
-    let exists = output.exists();
-    if exists && !settings.dry_run {
-        match settings.existing {
-            Existing::Error => {
-                let error = anyhow::anyhow!("{} already exists; pass --existing skip or overwrite", output.display());
-                return failed(&job.input, Some(&output), &error);
-            }
-            Existing::Skip => {
-                return JobResult {
-                    input: job.input.display().to_string(),
-                    output: Some(output.display().to_string()),
-                    status: Status::Skipped,
-                    error: None,
-                    diagnostics: Vec::new(),
-                    conversion: None,
-                };
-            }
-            Existing::Overwrite => {}
-        }
+    if let Some(result) = claim(job, &output, settings.existing, settings.dry_run, claimed) {
+        return result;
     }
     match convert_one(job, settings, &output) {
         Ok(result) => result,
@@ -449,6 +534,90 @@ fn write(loaded: &Loaded, document: &urg_urc::Document, to: Format, output: &Pat
     Ok(diagnostics)
 }
 
+/// The settings of `urg batch pack` and `urg batch unpack`.
+pub struct PackSettings {
+    pub output: PathBuf,
+    pub existing: Existing,
+    pub dry_run: bool,
+}
+
+/// Packs one URC folder into `<name>.urc`, as `urg pack` does. A dry run reads the folder and checks that the
+/// resources it lists are there.
+pub fn pack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBuf>) -> JobResult {
+    let output = settings.output.join(&job.name).with_extension("urc");
+    if let Some(result) = claim(job, &output, settings.existing, settings.dry_run, claimed) {
+        return result;
+    }
+    let run = || -> Result<(Vec<Diagnostic>, Status)> {
+        let loaded = load(&job.input, Some(Format::Urc))?;
+        if settings.dry_run {
+            return Ok((loaded.diagnostics, Status::Checked));
+        }
+        if let Some(parent) = output.parent() {
+            fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
+        }
+        Ok((package::pack(&loaded.document, &job.input, &output)?, Status::Written))
+    };
+    finish_job(job, &output, run())
+}
+
+/// Unpacks one `.urc` archive into the folder `<name>`, as `urg unpack` does. Overwriting unpacks into a
+/// temporary folder first and then copies the files over, so files the archive does not hold stay. A dry run
+/// checks every entry without writing.
+pub fn unpack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBuf>) -> JobResult {
+    let output = settings.output.join(&job.name);
+    if let Some(result) = claim(job, &output, settings.existing, settings.dry_run, claimed) {
+        return result;
+    }
+    let run = || -> Result<(Vec<Diagnostic>, Status)> {
+        let limits = UnpackLimits::default();
+        if settings.dry_run {
+            package::inspect(&job.input, limits)?;
+            return Ok((Vec::new(), Status::Checked));
+        }
+        if !output.exists() {
+            package::unpack(&job.input, &output, limits)?;
+            return Ok((Vec::new(), Status::Written));
+        }
+        let parent = output.parent().unwrap_or_else(|| Path::new("."));
+        let temp = tempfile::tempdir_in(parent).with_context(|| format!("cannot write in {}", parent.display()))?;
+        let unpacked = temp.path().join("unpacked");
+        package::unpack(&job.input, &unpacked, limits)?;
+        copy_tree(&unpacked, &output)?;
+        Ok((Vec::new(), Status::Written))
+    };
+    finish_job(job, &output, run())
+}
+
+fn finish_job(job: &Job, output: &Path, result: Result<(Vec<Diagnostic>, Status)>) -> JobResult {
+    match result {
+        Ok((diagnostics, done)) => JobResult {
+            input: job.input.display().to_string(),
+            output: Some(output.display().to_string()),
+            status: status_of(&diagnostics, done),
+            error: None,
+            diagnostics,
+            conversion: None,
+        },
+        Err(error) => failed(&job.input, Some(output), &error),
+    }
+}
+
+/// Copies every file under `from` into `to`, writing over files with the same names.
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to).with_context(|| format!("cannot create {}", to.display()))?;
+    for entry in fs::read_dir(from).with_context(|| format!("cannot read {}", from.display()))? {
+        let entry = entry.with_context(|| format!("cannot read {}", from.display()))?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target).with_context(|| format!("cannot write {}", target.display()))?;
+        }
+    }
+    Ok(())
+}
+
 /// Keeps letters, digits, `-`, `_` and `.` of a chart ID, so that any ID makes a valid file name.
 fn safe_file_name(id: &str) -> String {
     let name: String = id
@@ -468,6 +637,66 @@ fn safe_file_name(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn job(name: &str) -> Job {
+        Job {
+            input: PathBuf::from(name),
+            name: PathBuf::from(name),
+        }
+    }
+
+    fn checked(job: &Job) -> JobResult {
+        JobResult {
+            input: job.input.display().to_string(),
+            output: None,
+            status: Status::Checked,
+            error: None,
+            diagnostics: Vec::new(),
+            conversion: None,
+        }
+    }
+
+    #[test]
+    fn cancelling_stops_before_the_next_chart() {
+        let jobs = [job("a"), job("b"), job("c")];
+        let cancel = AtomicBool::new(false);
+        let outcome = run_jobs(&jobs, true, false, &cancel, |job| {
+            if job.input == Path::new("a") {
+                cancel.store(true, Ordering::SeqCst);
+            }
+            checked(job)
+        });
+        assert!(outcome.cancelled);
+        assert!(!outcome.ok);
+        assert_eq!(outcome.jobs.len(), 1, "the chart that was running finishes");
+        assert_eq!(outcome.totals.checked, 1);
+        assert_eq!(outcome.totals.not_run, 2);
+
+        let outcome = run_jobs(&jobs, true, false, &AtomicBool::new(false), checked);
+        assert!(outcome.ok && !outcome.cancelled);
+        assert_eq!(outcome.totals.checked, 3);
+    }
+
+    #[test]
+    fn patterns_expand_only_when_no_such_path_exists() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        for name in ["b.urc", "a.urc", "c.txt", "[x].urc"] {
+            fs::write(dir.path().join(name), b"")?;
+        }
+        let pattern = dir.path().join("*.urc");
+        let expanded = expand(std::slice::from_ref(&pattern))?;
+        let names: Vec<_> = expanded.iter().filter_map(|path| path.file_name()).collect();
+        assert_eq!(names, ["[x].urc", "a.urc", "b.urc"]);
+        let literal = dir.path().join("[x].urc");
+        assert_eq!(
+            expand(std::slice::from_ref(&literal))?,
+            [literal],
+            "an existing path is not a pattern"
+        );
+        let error = expand(&[dir.path().join("*.json")]).unwrap_err();
+        assert!(error.to_string().contains("matches nothing"));
+        Ok(())
+    }
 
     #[test]
     fn chart_ids_become_safe_file_names() {

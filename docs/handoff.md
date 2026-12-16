@@ -11,7 +11,7 @@
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[Simai](compatibility/simai.md) 和 [RPE](compatibility/rpe.md) 兼容说明 |
 | 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
 | 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21）；CI 中的 `cargo-llvm-cov` 覆盖率报告；`fuzz/` 中的 `cargo-fuzz` 目标与每周运行的 Fuzz 工作流 |
-| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33） |
+| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34） |
 
 ## 下一步从哪里继续
 
@@ -60,6 +60,7 @@
 | D31 | HTML 转换报告由 `urg_converter::html::render` 生成：单个文件，不含脚本和外部资源，英文文本并转义，按丢失、近似、外观分节，跟随浅色或深色外观；CLI 按 `--report` 的扩展名选 HTML 或 JSON，`urg-wasm` 提供 `reportHtml` | 对应 VISION M2“导出 JSON、HTML 报告”。离线可读、可附在反馈里；同一份报告总是得到同一个页面，便于对比。界面语言跟随的本地化留到有翻译框架时再做 |
 | D32 | CLI 的输入写成 `-` 时读标准输入，`-o -` 写标准输出（单个谱面文件，资源不写出并警告）；标准输入的 `.urc` 先存入临时文件以便复制资源；`-o -` 与 `--json` 冲突时报错；批量命令不读标准输入。`urg completions <shell>` 用 `clap_complete` 生成补全脚本。退出码：0 成功，1 出错，2 参数有误 | 对应 VISION M2“CLI 集成与维护”。`-` 是命令行工具的通行写法；JSON 结果和谱面混在标准输出里无法解析，所以直接拒绝。“检查更新”暂缓：目前没有发布渠道，且纯离线模式下不应主动联网，等有正式发布后再按隐私约定设计 |
 | D33 | 转换设置可写进 TOML 配置文件（`--config` 或 `URG_CONFIG`，不自动搜索）：`[convert]` 为每次转换的默认值，`[presets.<名称>]` 用 `--preset` 选用；优先级为命令行 > 预设 > `[convert]` > 内置默认值；键名与命令行选项相同，未知的键和取值报错 | 对应 VISION M2“CLI 输出控制”中的配置文件和转换预设。TOML 与仓库其他配置一致，便于手写；不自动搜索当前目录或用户目录，避免结果因所在目录不同而悄悄改变。输出文件命名模板暂缓，等批量转换有实际使用反馈再定 |
+| D34 | 补齐 D29 暂缓的批量功能：`urg batch pack` 只收集含 `urc.json` 的文件夹，`urg batch unpack` 只收集 `.urc` 文件，输出同样按输入的目录结构放置并支持 `--existing`、`--dry-run`、`--fail-fast`；解包覆盖时先解到同一位置的临时文件夹再逐个复制，保留压缩包外的文件；预演解包用新增的 `urg_urc::package::inspect` 做全部检查但不写文件。不存在且含 `*`、`?`、`[` 的输入按通配符展开（`glob`），没有匹配时报错。Ctrl+C（`ctrlc`）在当前谱面完成后停止，退出码 130，再按一次立即退出 | 对应 VISION M2“CLI 批量处理”的打包解包、通配符和任务取消。已存在的路径不当作通配符，避免 `[1].urc` 这类文件名被误解。在谱面之间停止，不会留下写了一半的输出。逐张写报告文件仍暂缓 |
 
 ## 参考项目
 

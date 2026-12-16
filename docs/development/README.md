@@ -90,6 +90,8 @@ urg pack folder/ -o song.urc
 urg unpack song.urc -o folder/
 urg convert - --to rpe -o - < maidata.txt > chart.json  # 标准输入输出
 urg completions bash                  # 输出 Shell 补全脚本
+urg batch pack songs/ -o archives/     # 把找到的每个 URC 文件夹打包
+urg batch unpack 'archives/*.urc' -o folders/  # 通配符由 urg 展开时需加引号
 urg convert <输入> --to simai -o out/ --config urg.toml --preset phira  # 使用配置文件中的预设
 ```
 

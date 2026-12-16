@@ -700,3 +700,104 @@ fn config_presets_are_layered_under_flags() {
     assert_eq!(invalid.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("not a valid urg config file"));
 }
+
+#[test]
+fn batch_pack_and_unpack_mirror_the_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let songs = dir.path().join("songs");
+    for (name, sample) in [("first", "simai/features"), ("more/second", "rpe/features")] {
+        let imported = urg(&["import", path(&samples().join(sample)), "-o", path(&songs.join(name))]);
+        assert!(
+            imported.status.success(),
+            "{}",
+            String::from_utf8_lossy(&imported.stderr)
+        );
+    }
+    // A Simai folder is a chart but not a URC folder, so packing leaves it out.
+    fs::create_dir_all(songs.join("simai")).unwrap();
+    fs::copy(
+        samples().join("simai/features/maidata.txt"),
+        songs.join("simai/maidata.txt"),
+    )
+    .unwrap();
+
+    let archives = dir.path().join("archives");
+    let dry = urg(&[
+        "--json",
+        "batch",
+        "pack",
+        path(&songs),
+        "-o",
+        path(&archives),
+        "--dry-run",
+    ]);
+    assert!(dry.status.success(), "{}", String::from_utf8_lossy(&dry.stderr));
+    assert_eq!(json(&dry)["totals"]["checked"], 2);
+    assert!(!archives.exists(), "a dry run writes nothing");
+
+    let packed = urg(&["--json", "batch", "pack", path(&songs), "-o", path(&archives)]);
+    assert!(packed.status.success(), "{}", String::from_utf8_lossy(&packed.stderr));
+    assert_eq!(json(&packed)["totals"]["written"], 2);
+    assert!(archives.join("first.urc").is_file());
+    assert!(archives.join("more/second.urc").is_file());
+
+    let folders = dir.path().join("folders");
+    let unpacked = urg(&["--json", "batch", "unpack", path(&archives), "-o", path(&folders)]);
+    assert!(
+        unpacked.status.success(),
+        "{}",
+        String::from_utf8_lossy(&unpacked.stderr)
+    );
+    assert!(folders.join("first/urc.json").is_file());
+    assert!(folders.join("more/second/urc.json").is_file());
+
+    // Unpacking again fails by default, and overwriting keeps files the archive does not hold.
+    let again = urg(&["--json", "batch", "unpack", path(&archives), "-o", path(&folders)]);
+    assert_eq!(again.status.code(), Some(1));
+    assert_eq!(json(&again)["totals"]["failed"], 2);
+    fs::write(folders.join("first/notes.txt"), b"mine").unwrap();
+    let overwrite = urg(&[
+        "batch",
+        "unpack",
+        path(&archives),
+        "-o",
+        path(&folders),
+        "--existing",
+        "overwrite",
+    ]);
+    assert!(
+        overwrite.status.success(),
+        "{}",
+        String::from_utf8_lossy(&overwrite.stderr)
+    );
+    assert_eq!(fs::read(folders.join("first/notes.txt")).unwrap(), b"mine");
+
+    let file = urg(&["batch", "pack", path(&archives.join("first.urc")), "-o", path(&folders)]);
+    assert_eq!(file.status.code(), Some(1), "batch pack takes folders");
+}
+
+#[test]
+fn batch_inputs_can_be_patterns() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a", "b"] {
+        let imported = urg(&[
+            "import",
+            path(&samples().join("rpe/features")),
+            "-o",
+            path(&dir.path().join(format!("{name}.urc"))),
+        ]);
+        assert!(
+            imported.status.success(),
+            "{}",
+            String::from_utf8_lossy(&imported.stderr)
+        );
+    }
+    // Passed through Command, the pattern reaches urg unexpanded, as it does from the Windows command prompt.
+    let pattern = dir.path().join("*.urc");
+    let output = urg(&["--json", "batch", "validate", path(&pattern)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(json(&output)["totals"]["checked"], 2);
+    let nothing = urg(&["batch", "validate", path(&dir.path().join("*.txt"))]);
+    assert_eq!(nothing.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&nothing.stderr).contains("matches nothing"));
+}
