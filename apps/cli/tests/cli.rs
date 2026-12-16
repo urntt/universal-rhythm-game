@@ -295,3 +295,30 @@ fn urc_output_keeps_both_playfields() {
     ]);
     assert_eq!(refused.status.code(), Some(1), "Simai cannot hold judgment lines");
 }
+
+#[test]
+fn info_prints_a_readable_summary() {
+    let output = urg(&["info", path(&samples().join("simai/features"))]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in [
+        "Title:  URG Sample Features",
+        "Format: simai (URC 0.1)",
+        "  Level: 7",
+        "  BPM 120-150 (1 change(s)), offset 0.5 s, length 12.90 s",
+        "  Ring: 20 tap, 3 hold, 3 touch, 1 touch hold, 5 slide (1 break)",
+    ] {
+        assert!(text.lines().any(|found| found == line), "{line:?} not in\n{text}");
+    }
+
+    let output = urg(&["info", path(&samples().join("rpe/features/chart.json"))]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in [
+        "Resource music: music.ogg (music)",
+        "  Level: IN Lv.10",
+        "  Lines: 2 line(s), 8 event(s); 4 tap, 1 hold, 1 flick, 1 drag, 1 fake",
+    ] {
+        assert!(text.lines().any(|found| found == line), "{line:?} not in\n{text}");
+    }
+}
