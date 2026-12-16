@@ -243,6 +243,8 @@ struct Group {
     first: Option<ObjectId>,
     count: usize,
     produced: Vec<ObjectId>,
+    /// The IDs in `produced`, so a ring note made from several source notes is listed once.
+    listed: std::collections::HashSet<ObjectId>,
 }
 
 impl Groups {
@@ -250,7 +252,11 @@ impl Groups {
         let group = self.groups.entry((line, code)).or_default();
         group.first.get_or_insert(source);
         group.count += 1;
-        group.produced.extend_from_slice(produced);
+        for &id in produced {
+            if group.listed.insert(id) {
+                group.produced.push(id);
+            }
+        }
     }
 }
 

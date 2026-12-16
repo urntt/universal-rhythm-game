@@ -375,3 +375,23 @@ fn control_curves_are_reported_only_when_they_change_something() {
     let fading = r#""alphaControl":[{"alpha":0.0,"easing":1,"x":0.0},{"alpha":1.0,"easing":1,"x":300.0}],"#;
     assert!(with(fading).contains(&"convert.line_controls_lost".to_owned()));
 }
+
+#[test]
+fn each_report_entry_lists_a_produced_note_once() {
+    // Several drags turn back into one slide; the entry on lost looks used to list that slide once per drag.
+    let sample = include_str!("../../../tests/samples/simai/features/maidata.txt");
+    let imported = Simai.import(sample.as_bytes()).unwrap();
+    let (mut lines, _) = convert(&imported.document, Target::Lines, Strategy::BestEffort).unwrap();
+    lines.charts[0].ring = None;
+    let (_, report) = convert(&lines, Target::Ring, Strategy::BestEffort).unwrap();
+    let looks = report
+        .entries
+        .iter()
+        .find(|entry| entry.diagnostic.code == "convert.note_looks_lost")
+        .expect("the drags of the slide have non-default looks");
+    for entry in &report.entries {
+        let unique: std::collections::BTreeSet<_> = entry.produced.iter().collect();
+        assert_eq!(unique.len(), entry.produced.len(), "{}", entry.diagnostic);
+    }
+    assert!(!looks.produced.is_empty());
+}
