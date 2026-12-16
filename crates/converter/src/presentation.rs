@@ -199,6 +199,7 @@ fn helper_line(id: ObjectId, name: String) -> JudgeLine {
         bpm_factor: 1.0,
         layers: vec![EventLayer::default()],
         extended: ExtendedEvents::default(),
+        controls: Default::default(),
         notes: Vec::new(),
         extensions: Extensions::new(),
     }

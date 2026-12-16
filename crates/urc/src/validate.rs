@@ -256,6 +256,7 @@ mod tests {
             bpm_factor: 1.0,
             layers: Vec::new(),
             extended: ExtendedEvents::default(),
+            controls: Default::default(),
             notes: Vec::new(),
             extensions: Extensions::new(),
         }

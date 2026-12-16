@@ -241,6 +241,64 @@ pub struct LineNote {
     pub extensions: Extensions,
 }
 
+/// One point of a control curve.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ControlPoint {
+    /// How far a note is from the line, in the units RPE uses for it.
+    pub distance: f64,
+    /// The value at this distance: a multiplier, or the skew for [`LineControls::skew`].
+    pub value: f64,
+    /// How the value moves from this point to the next.
+    #[serde(default = "linear_curve", skip_serializing_if = "is_linear")]
+    pub curve: EasingCurve,
+}
+
+fn linear_curve() -> EasingCurve {
+    EasingCurve::Linear
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_linear(curve: &EasingCurve) -> bool {
+    *curve == EasingCurve::Linear
+}
+
+/// Curves that change how a line's notes look by how far they are from the line, like RPE's `alphaControl`,
+/// `posControl`, `sizeControl`, `yControl` and `skewControl`. Points are in order of distance. An empty curve
+/// changes nothing.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default)]
+pub struct LineControls {
+    /// Multiplies the note's opacity.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub alpha: Vec<ControlPoint>,
+    /// Multiplies the note's position along the line.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub position_x: Vec<ControlPoint>,
+    /// Multiplies the note's size.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub size: Vec<ControlPoint>,
+    /// Multiplies the note's distance from the line.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub y: Vec<ControlPoint>,
+    /// Skews the note.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skew: Vec<ControlPoint>,
+}
+
+impl LineControls {
+    /// Whether no curve has points.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.alpha.is_empty()
+            && self.position_x.is_empty()
+            && self.size.is_empty()
+            && self.y.is_empty()
+            && self.skew.is_empty()
+    }
+}
+
 fn is_false(value: &bool) -> bool {
     !*value
 }
@@ -283,6 +341,9 @@ pub struct JudgeLine {
     /// Other animations.
     #[serde(default)]
     pub extended: ExtendedEvents,
+    /// Curves that change how notes look by their distance from the line.
+    #[serde(default, skip_serializing_if = "LineControls::is_empty")]
+    pub controls: LineControls,
     /// The notes, sorted by beat.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<LineNote>,

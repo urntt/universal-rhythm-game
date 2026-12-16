@@ -584,6 +584,20 @@ fn report_line(
             strategy,
         )?;
     }
+    if !line.controls.is_empty() && !line.notes.is_empty() {
+        report.push(
+            ReportEntry::new(
+                ChangeKind::Cosmetic,
+                "convert.line_controls_lost",
+                format!(
+                    "line {name} changes how its notes look by their distance from it; ring charts have no such \
+                     curves, so the notes keep one look"
+                ),
+                object(chart_id, line.id),
+            ),
+            strategy,
+        )?;
+    }
     if line.bpm_factor != 1.0 && !line.notes.is_empty() {
         report.push(
             ReportEntry::new(

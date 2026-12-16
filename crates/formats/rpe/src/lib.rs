@@ -35,7 +35,8 @@ mod easing;
 use serde_json::{Map, Number, Value};
 use urg_core::{Diagnostic, Location, Rational, TempoChange, TempoMap, TextPosition};
 use urg_urc::line::{
-    Easing, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide,
+    ControlPoint, Easing, EasingCurve, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine, LineControls,
+    LineNote, LineNoteKind, LinePlayfield, LineSide,
 };
 use urg_urc::{
     Chart, ChartFormat, Document, ExportOptions, ExportOutput, Extensions, FormatError, IdAllocator, ImportOutput,
@@ -145,6 +146,71 @@ impl Triples {
 
 fn f64_value(value: f64) -> Value {
     Number::from_f64(value).map_or(Value::from(0), Value::Number)
+}
+
+/// RPE's control curves: the key on a line, the key of each point's value, and the value of the two points RPE
+/// writes on every line, which change nothing.
+const CONTROL_KEYS: [(&str, &str, f64); 5] = [
+    ("alphaControl", "alpha", 1.0),
+    ("posControl", "pos", 1.0),
+    ("sizeControl", "size", 1.0),
+    ("yControl", "y", 1.0),
+    ("skewControl", "skew", 0.0),
+];
+
+/// The distance of the last point RPE writes by default.
+const CONTROL_END: f64 = 9_999_999.0;
+
+/// The two points RPE writes when a control curve changes nothing.
+fn default_control(value: f64) -> [ControlPoint; 2] {
+    [0.0, CONTROL_END].map(|distance| ControlPoint {
+        distance,
+        value,
+        curve: EasingCurve::Linear,
+    })
+}
+
+/// Reads a control curve, or returns `None` when it is not a list of points with exactly `x`, the value and an
+/// optional `easing`, all numbers, so the caller can keep it as it is. The default curve reads as empty.
+fn control_points(value: &Value, value_key: &str, default: f64) -> Option<Vec<ControlPoint>> {
+    let mut points = Vec::new();
+    for item in value.as_array()? {
+        let point = item.as_object()?;
+        if point
+            .keys()
+            .any(|key| key != "x" && key != value_key && key != "easing")
+        {
+            return None;
+        }
+        let curve = match point.get("easing") {
+            Some(id) => curve_from_id(id.as_i64()?)?,
+            None => EasingCurve::Linear,
+        };
+        points.push(ControlPoint {
+            distance: point.get("x")?.as_f64()?,
+            value: point.get(value_key)?.as_f64()?,
+            curve,
+        });
+    }
+    if points == default_control(default) {
+        points.clear();
+    }
+    Some(points)
+}
+
+fn control_json(points: &[ControlPoint], value_key: &str) -> Value {
+    Value::Array(
+        points
+            .iter()
+            .map(|point| {
+                let mut object = Map::new();
+                object.insert("easing".into(), Value::from(curve_to_id(point.curve)));
+                object.insert(value_key.into(), f64_value(point.value));
+                object.insert("x".into(), f64_value(point.distance));
+                Value::Object(object)
+            })
+            .collect(),
+    )
 }
 
 fn take(map: &mut Map<String, Value>, key: &str) -> Option<Value> {
@@ -604,6 +670,23 @@ impl ChartFormat for Rpe {
             }
             notes.sort_by_key(|note| note.beat);
             map.shift_remove("numOfNotes");
+            let mut controls = LineControls::default();
+            for ((key, value_key, default), points) in CONTROL_KEYS.iter().zip([
+                &mut controls.alpha,
+                &mut controls.position_x,
+                &mut controls.size,
+                &mut controls.y,
+                &mut controls.skew,
+            ]) {
+                // A curve this cannot read exactly stays in the extension data and is written back as it was.
+                if let Some(read) = map
+                    .get(*key)
+                    .and_then(|value| control_points(value, value_key, *default))
+                {
+                    *points = read;
+                    map.shift_remove(*key);
+                }
+            }
             let texture = match take(&mut map, "Texture") {
                 Some(Value::String(texture)) if texture != "line.png" && !texture.is_empty() => Some(texture),
                 _ => None,
@@ -623,6 +706,7 @@ impl ChartFormat for Rpe {
                 bpm_factor: take_f64(&mut map, "bpmfactor", 1.0),
                 layers,
                 extended,
+                controls,
                 notes,
                 extensions: extensions_from(map),
             });
@@ -773,6 +857,23 @@ impl ChartFormat for Rpe {
                 })
                 .collect();
             map.insert("eventLayers".into(), Value::Array(layers));
+            for ((key, value_key, default), points) in CONTROL_KEYS.iter().zip([
+                &line.controls.alpha,
+                &line.controls.position_x,
+                &line.controls.size,
+                &line.controls.y,
+                &line.controls.skew,
+            ]) {
+                // RPE writes every curve on every line, so an empty one is written as RPE's default.
+                if !map.contains_key(*key) {
+                    let points = if points.is_empty() {
+                        &default_control(*default)[..]
+                    } else {
+                        points
+                    };
+                    map.insert((*key).into(), control_json(points, value_key));
+                }
+            }
             let mut extended = map
                 .get("extended")
                 .and_then(Value::as_object)
@@ -851,6 +952,7 @@ fn empty_line(id: ObjectId) -> JudgeLine {
         bpm_factor: 1.0,
         layers: Vec::new(),
         extended: ExtendedEvents::default(),
+        controls: Default::default(),
         notes: Vec::new(),
         extensions: Extensions::new(),
     }
@@ -1008,6 +1110,53 @@ mod tests {
         let second = Rpe.import(text.as_bytes()).unwrap();
         assert!(second.diagnostics.is_empty(), "{:?}", second.diagnostics);
         assert_eq!(first, second.document);
+    }
+
+    #[test]
+    fn control_curves_read_as_typed_points_and_default_ones_as_empty() {
+        let json = r#"{"BPMList":[{"bpm":120.0,"startTime":[0,0,1]}],"META":{"RPEVersion":150,"offset":0},
+"judgeLineList":[{"eventLayers":[],"notes":[],
+  "alphaControl":[{"alpha":1.0,"easing":1,"x":0.0},{"alpha":1.0,"easing":1,"x":9999999.0}],
+  "sizeControl":[{"easing":2,"size":0.5,"x":0.0},{"easing":1,"size":1.0,"x":400.0}],
+  "yControl":[{"easing":1,"x":0.0,"y":1.0,"extra":true}],
+  "skewControl":[{"easing":99,"skew":0.0,"x":0.0}]}]}"#;
+        let document = Rpe.import(json.as_bytes()).unwrap().document;
+        let line = &document.charts[0].lines.as_ref().unwrap().lines[0];
+        assert!(line.controls.alpha.is_empty(), "the default curve changes nothing");
+        assert_eq!(
+            line.controls.size,
+            [
+                ControlPoint {
+                    distance: 0.0,
+                    value: 0.5,
+                    curve: EasingCurve::SineOut
+                },
+                ControlPoint {
+                    distance: 400.0,
+                    value: 1.0,
+                    curve: EasingCurve::Linear
+                }
+            ]
+        );
+        let kept = line.extensions.object(FORMAT_ID).unwrap();
+        assert!(
+            kept.contains_key("yControl") && kept.contains_key("skewControl"),
+            "unreadable curves stay raw"
+        );
+        assert!(line.controls.y.is_empty() && line.controls.skew.is_empty());
+
+        let exported = Rpe.export(&document, &ExportOptions::default()).unwrap();
+        let written: Value = serde_json::from_slice(&exported.bytes).unwrap();
+        let line = &written["judgeLineList"][0];
+        assert_eq!(
+            line["alphaControl"][1]["x"], 9_999_999.0,
+            "an empty curve is written as RPE's default"
+        );
+        assert_eq!(line["posControl"][0]["pos"], 1.0);
+        assert_eq!(line["sizeControl"][0]["easing"], 2);
+        assert_eq!(line["yControl"][0]["extra"], true);
+        assert_eq!(line["skewControl"][0]["easing"], 99);
+        assert_eq!(Rpe.import(&exported.bytes).unwrap().document, document);
     }
 
     #[test]

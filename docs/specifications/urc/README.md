@@ -130,6 +130,7 @@
       "bpm_factor": 1.0,
       "layers": [{"move_x": [], "move_y": [], "rotate": [], "alpha": [], "speed": []}],
       "extended": {"scale_x": [], "scale_y": [], "color": [], "text": [], "incline": []},
+      "controls": {"alpha": [{"distance": 0.0, "value": 0.0}, {"distance": 300.0, "value": 1.0, "curve": "quad_out"}]},
       "notes": []
     }
   ]
@@ -148,6 +149,7 @@
 
   `start` 和 `end` 是拍位，`end` 不小于 `start`。`from` 和 `to` 是数字、RGB 数组 `[r, g, b]` 或文本。`range` 截取缓动曲线的一段，`bezier` 存在时代替 `curve`，均可省略。
 - `curve`：`linear`，以及 `sine`、`quad`、`cubic`、`quart`、`quint`、`expo`、`circ`、`back`、`elastic`、`bounce` 各自的 `_in`、`_out`、`_in_out`。
+- `controls`：按音符到判定线的距离改变音符外观的控制曲线，对应 RPE 的 `alphaControl`、`posControl`、`sizeControl`、`yControl` 和 `skewControl`，分别为 `alpha`（透明度倍数）、`position_x`（沿判定线位置的倍数）、`size`（大小倍数）、`y`（到判定线距离的倍数）和 `skew`（倾斜）。每个点有 `distance`、`value` 和可省略的 `curve`（到下一个点的缓动，默认 `linear`），按 `distance` 排列。`distance` 沿用 RPE 的单位。空曲线和省略的曲线不改变外观；整个 `controls` 可以省略。
 - 音符：
 
   ```json

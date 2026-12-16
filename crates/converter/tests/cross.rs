@@ -345,3 +345,16 @@ fn lanes_can_follow_the_line_instead_of_the_screen() {
     };
     assert_eq!(key(&along), 8);
 }
+
+#[test]
+fn control_curves_are_reported_only_when_they_change_something() {
+    let tap = r#"{"type":1,"startTime":[0,0,1],"endTime":[0,0,1],"positionX":0.0}"#;
+    let with = |controls: &str| {
+        let json = rpe_line(tap, "").replace(r#""notes":"#, &format!(r#"{controls}"notes":"#));
+        rpe_to_ring(&json).1
+    };
+    let default = r#""alphaControl":[{"alpha":1.0,"easing":1,"x":0.0},{"alpha":1.0,"easing":1,"x":9999999.0}],"#;
+    assert!(!with(default).contains(&"convert.line_controls_lost".to_owned()));
+    let fading = r#""alphaControl":[{"alpha":0.0,"easing":1,"x":0.0},{"alpha":1.0,"easing":1,"x":300.0}],"#;
+    assert!(with(fading).contains(&"convert.line_controls_lost".to_owned()));
+}

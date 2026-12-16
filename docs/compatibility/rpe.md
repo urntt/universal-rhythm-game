@@ -15,6 +15,7 @@ Re:PhiEdit 导出的 JSON 谱面。
 | 判定线 | `judgeLineList` | 名称、贴图、`father`、`rotateWithFather`、`zOrder`、`isCover`、`bpmfactor` |
 | 事件层 | `eventLayers[].moveX/moveY/rotate/alpha/speedEvents` | 多层相加；空层（`null`）跳过 |
 | 扩展事件 | `extended.scaleX/scaleY/color/text/inclineEvents` | |
+| 控制曲线 | `alphaControl`、`posControl`、`sizeControl`、`yControl`、`skewControl` | 对应 URC 的 `controls`。RPE 在每条线上写的默认曲线（`x` 为 0 和 9999999 两个点，取值不变）读作空曲线；含其他字段或未知缓动的曲线原样存入扩展字段。写出时空曲线写成 RPE 的默认曲线 |
 | 缓动 | `easingType` 1–29、`easingLeft/Right`、`bezier` + `bezierPoints` | `0` 视为线性 |
 | 音符 | `type` 1–4（Tap、Hold、Flick、Drag） | `above` 为 1 时在上方，其他值在下方 |
 | 音符属性 | `positionX`、`isFake`、`speed`、`size`、`yOffset`、`judgeArea`、`visibleTime`、`alpha`、`hitsound` | `judgeArea` 为 1 时导出省略 |

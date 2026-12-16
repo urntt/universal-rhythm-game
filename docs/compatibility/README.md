@@ -63,7 +63,8 @@ M2 要求常规功能达到完全支持，复杂特性可以有已知限制，�
 | 扩展事件 `scaleX/scaleY/color/text/incline` | 复杂 | 完全支持 | 暂不支持：报告丢失 |
 | `zOrder`、`isCover`、判定线贴图 | 复杂 | 完全支持 | 暂不支持 |
 | `bpmfactor` | 复杂 | 完全支持 | 与 Phira 一样忽略，报告 `convert.bpm_factor_ignored` |
-| `posControl`、`alphaControl`、`sizeControl`、`skewControl`、`yControl`、`paintEvents`、`tint`、`judgeLineGroup` 等其他字段 | 复杂 | 暂不支持：字段原样写回 | 暂不支持 |
+| 控制曲线 `alphaControl`、`posControl`、`sizeControl`、`yControl`、`skewControl` | 复杂 | 完全支持：读作 URC 的 `controls` | 暂不支持：有非默认曲线时报告 `convert.line_controls_lost` |
+| `paintEvents`、`tint`、`judgeLineGroup` 等其他字段 | 复杂 | 暂不支持：字段原样写回 | 暂不支持 |
 
 细节见 [RPE 兼容说明](rpe.md)。读取不限 `RPEVersion`，样谱为 150；新版 RPE 增加的字段同样原样保留。
 

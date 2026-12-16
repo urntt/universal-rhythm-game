@@ -1001,6 +1001,10 @@
                     "description": "Other animations.",
                     "default": {}
                 },
+                "controls": {
+                    "$ref": "#/$defs/LineControls",
+                    "description": "Curves that change how notes look by their distance from the line."
+                },
                 "notes": {
                     "type": "array",
                     "items": {
@@ -1238,6 +1242,71 @@
                 }
             },
             "description": "Animations beyond the basic layers. They do not stack."
+        },
+        "LineControls": {
+            "type": "object",
+            "properties": {
+                "alpha": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ControlPoint"
+                    },
+                    "description": "Multiplies the note's opacity."
+                },
+                "position_x": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ControlPoint"
+                    },
+                    "description": "Multiplies the note's position along the line."
+                },
+                "size": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ControlPoint"
+                    },
+                    "description": "Multiplies the note's size."
+                },
+                "y": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ControlPoint"
+                    },
+                    "description": "Multiplies the note's distance from the line."
+                },
+                "skew": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ControlPoint"
+                    },
+                    "description": "Skews the note."
+                }
+            },
+            "description": "Curves that change how a line's notes look by how far they are from the line, like RPE's `alphaControl`,\n`posControl`, `sizeControl`, `yControl` and `skewControl`. Points are in order of distance. An empty curve\nchanges nothing."
+        },
+        "ControlPoint": {
+            "type": "object",
+            "properties": {
+                "distance": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "How far a note is from the line, in the units RPE uses for it."
+                },
+                "value": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "The value at this distance: a multiplier, or the skew for [`LineControls::skew`]."
+                },
+                "curve": {
+                    "$ref": "#/$defs/EasingCurve",
+                    "description": "How the value moves from this point to the next."
+                }
+            },
+            "required": [
+                "distance",
+                "value"
+            ],
+            "description": "One point of a control curve."
         },
         "LineNote": {
             "type": "object",

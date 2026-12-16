@@ -79,6 +79,7 @@
 - 判定线的 `bpm_factor` 与 Phira 一样被忽略，音符按写下的拍位放置（`convert.bpm_factor_ignored`）。
 - 判定线移动、旋转、透明度等动画在圆环式中不存在，按判定线报告一次（`convert.line_animation_lost`）；音符已按判定时的屏幕位置放置。
 - 音符的上下方、流速、大小和透明度丢失，按判定线汇总报告（`convert.note_looks_lost`，外观类）。
+- 判定线有音符且带非默认控制曲线时，按判定线报告一次（`convert.line_controls_lost`，外观类）。
 
 ## 暂缓的布局
 

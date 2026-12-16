@@ -30,6 +30,7 @@ fn line(parent: Option<ObjectId>, notes: Vec<LineNote>) -> JudgeLine {
         bpm_factor: 1.0,
         layers: Vec::new(),
         extended: ExtendedEvents::default(),
+        controls: Default::default(),
         notes,
         extensions: Extensions::new(),
     }

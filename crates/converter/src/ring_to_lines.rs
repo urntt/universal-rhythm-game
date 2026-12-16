@@ -664,6 +664,7 @@ pub fn ring_to_lines(
             speed,
         }],
         extended: ExtendedEvents::default(),
+        controls: Default::default(),
         notes,
         extensions: Extensions::new(),
     };
