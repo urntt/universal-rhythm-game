@@ -1,0 +1,11 @@
+[package]
+name = "urg-tests"
+version = "0.0.0"
+description = "Cross-crate integration and compatibility tests for Universal Rhythm Game."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"

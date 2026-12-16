@@ -1,0 +1,47 @@
+[workspace]
+resolver = "3"
+members = [
+    "apps/cli",
+    "crates/converter",
+    "crates/core",
+    "crates/formats/rpe",
+    "crates/formats/simai",
+    "crates/urc",
+    "tests",
+]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.88"
+repository = "https://github.com/urntt/universal-rhythm-game"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+urg-converter = { path = "crates/converter", version = "0.1.0-alpha.1" }
+urg-core = { path = "crates/core", version = "0.1.0-alpha.1" }
+urg-format-rpe = { path = "crates/formats/rpe", version = "0.1.0-alpha.1" }
+urg-format-simai = { path = "crates/formats/simai", version = "0.1.0-alpha.1" }
+urg-urc = { path = "crates/urc", version = "0.1.0-alpha.1" }
+
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+insta = { version = "1", features = ["json"] }
+proptest = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tempfile = "3"
+thiserror = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[profile.dev.package.proptest]
+opt-level = 3

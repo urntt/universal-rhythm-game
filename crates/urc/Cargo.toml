@@ -1,0 +1,23 @@
+[package]
+name = "urg-urc"
+version = "0.1.0-alpha.1"
+description = "The Universal Rhythm Chart (URC) document model, serialization and packaging."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+urg-core.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
