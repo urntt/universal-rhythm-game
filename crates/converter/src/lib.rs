@@ -1,1 +1,200 @@
-//! Work in progress.
+//! Converting charts between gameplay styles, with a report of everything that changed.
+//!
+//! Format adapters only translate files to and from URC. This crate changes what a chart is played on: it turns a
+//! ring playfield (Simai) into a judgment line playfield (RPE) and back. Every object that cannot be carried over
+//! exactly gets an entry in the [`Report`], which points at the source object and lists the objects made from it.
+//!
+//! Two strategies are available. [`Strategy::Strict`] stops at the first entry that loses or approximates gameplay
+//! content. [`Strategy::BestEffort`] converts everything it can and reports the rest.
+
+mod lines_to_ring;
+mod ring_to_lines;
+
+use serde::Serialize;
+use thiserror::Error;
+use urg_core::{Diagnostic, Location, Severity};
+use urg_urc::{Document, ObjectId, SourceMap};
+
+pub use lines_to_ring::lines_to_ring;
+pub use ring_to_lines::{LANE_SPACING, LINE_Y, ring_to_lines};
+
+/// How to handle content that has no exact equivalent in the target.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Strategy {
+    /// Fail at the first warning: nothing that affects play may be lost or approximated.
+    Strict,
+    /// Convert what can be converted and report the rest.
+    #[default]
+    BestEffort,
+}
+
+/// The playfield a chart is converted to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    /// The ring playfield of Simai-style charts.
+    Ring,
+    /// The judgment line playfield of RPE-style charts.
+    Lines,
+}
+
+/// How much a change matters for play.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeKind {
+    /// Gameplay content was carried over in a different form, such as a slide turned into drags.
+    Approximated,
+    /// Gameplay content was dropped.
+    Lost,
+    /// Only how something looks changed, such as a star-shaped tap drawn as a round one.
+    Cosmetic,
+}
+
+/// One change made by a conversion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReportEntry {
+    /// How much the change matters.
+    pub kind: ChangeKind,
+    /// What happened. The location points at the source object.
+    pub diagnostic: Diagnostic,
+    /// The objects in the converted chart that were made from the source object.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub produced: Vec<ObjectId>,
+}
+
+/// Counts that summarize a conversion.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Summary {
+    /// Gameplay objects in the source charts.
+    pub source_objects: usize,
+    /// Gameplay objects in the converted charts.
+    pub target_objects: usize,
+    /// Source objects carried over without any change.
+    pub exact: usize,
+    /// Entries about content that was approximated.
+    pub approximated: usize,
+    /// Entries about content that was dropped.
+    pub lost: usize,
+    /// Entries about looks only.
+    pub cosmetic: usize,
+}
+
+/// Everything a conversion changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Report {
+    /// The entries, in source order.
+    pub entries: Vec<ReportEntry>,
+    /// Totals.
+    pub summary: Summary,
+}
+
+impl ReportEntry {
+    /// Creates an entry. Approximations and losses are warnings; cosmetic changes are informational.
+    pub fn new(kind: ChangeKind, code: &str, message: impl Into<String>, source: Location) -> Self {
+        let severity = if kind == ChangeKind::Cosmetic {
+            Severity::Info
+        } else {
+            Severity::Warning
+        };
+        Self {
+            kind,
+            diagnostic: Diagnostic::new(severity, code, message).at(source),
+            produced: Vec::new(),
+        }
+    }
+
+    /// Sets the objects made from the source object.
+    #[must_use]
+    pub fn produced(mut self, ids: Vec<ObjectId>) -> Self {
+        self.produced = ids;
+        self
+    }
+}
+
+impl Report {
+    pub(crate) fn push(&mut self, entry: ReportEntry, strategy: Strategy) -> Result<(), ConversionError> {
+        match entry.kind {
+            ChangeKind::Approximated => self.summary.approximated += 1,
+            ChangeKind::Lost => self.summary.lost += 1,
+            ChangeKind::Cosmetic => self.summary.cosmetic += 1,
+        }
+        if strategy == Strategy::Strict && entry.kind != ChangeKind::Cosmetic {
+            return Err(ConversionError::NotExact(Box::new(entry)));
+        }
+        self.entries.push(entry);
+        Ok(())
+    }
+
+    /// Replaces source object locations with positions in the source file where `source_map` knows them.
+    pub fn locate(&mut self, source_map: &SourceMap) {
+        for entry in &mut self.entries {
+            source_map.locate(std::slice::from_mut(&mut entry.diagnostic));
+        }
+    }
+
+    fn merge(&mut self, other: Self) {
+        self.entries.extend(other.entries);
+        let (a, b) = (&mut self.summary, other.summary);
+        a.source_objects += b.source_objects;
+        a.target_objects += b.target_objects;
+        a.exact += b.exact;
+        a.approximated += b.approximated;
+        a.lost += b.lost;
+        a.cosmetic += b.cosmetic;
+    }
+}
+
+/// Errors that stop a conversion.
+#[derive(Debug, Error)]
+pub enum ConversionError {
+    /// Strict conversion met content that cannot be carried over exactly.
+    #[error("strict conversion stopped: {}", .0.diagnostic)]
+    NotExact(Box<ReportEntry>),
+    /// The exact arithmetic of a conversion overflowed.
+    #[error("chart `{chart}` has times too large to convert")]
+    Overflow {
+        /// The chart ID.
+        chart: String,
+    },
+}
+
+pub(crate) fn object(chart: &str, id: ObjectId) -> Location {
+    Location::Object {
+        chart: chart.to_owned(),
+        object: id.0,
+    }
+}
+
+/// Converts every chart of a document to the target playfield.
+///
+/// Charts that already have the target playfield are left alone. Converted charts lose their source playfield, so
+/// a format adapter for the target writes exactly what the report describes.
+///
+/// # Errors
+///
+/// Returns an error when strict conversion meets inexact content, or when times are too large to convert.
+pub fn convert(document: &Document, target: Target, strategy: Strategy) -> Result<(Document, Report), ConversionError> {
+    let mut output = document.clone();
+    let mut report = Report::default();
+    for chart in &mut output.charts {
+        match target {
+            Target::Lines if chart.lines.is_none() => {
+                if let Some(ring) = chart.ring.take() {
+                    let (lines, chart_report) = ring_to_lines(chart, &ring, strategy)?;
+                    chart.lines = Some(lines);
+                    report.merge(chart_report);
+                }
+            }
+            Target::Ring if chart.ring.is_none() => {
+                if let Some(lines) = chart.lines.take() {
+                    let (ring, chart_report) = lines_to_ring(chart, &lines, strategy)?;
+                    chart.ring = Some(ring);
+                    report.merge(chart_report);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok((output, report))
+}

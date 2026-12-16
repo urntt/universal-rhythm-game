@@ -25,6 +25,9 @@ pub struct Key(u8);
 pub struct InvalidKey(pub u8);
 
 impl Key {
+    /// Key 1, at the top right.
+    pub const FIRST: Self = Self(1);
+
     /// Creates a key from its number.
     ///
     /// # Errors

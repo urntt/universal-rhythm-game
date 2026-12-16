@@ -1,0 +1,141 @@
+//! Cross-gameplay conversions through real format adapters.
+
+use urg_converter::{ChangeKind, ConversionError, Strategy, Target, convert};
+use urg_core::{Location, TextPosition};
+use urg_format_rpe::Rpe;
+use urg_format_simai::Simai;
+use urg_urc::ring::RingNoteKind;
+use urg_urc::{ChartFormat, ExportOptions};
+
+const SIMAI: &str = "&title=Cross\n&inote_5=(120){4}1,2h[4:1],\n3-7[4:1],B2,8b,E\n";
+
+const RPE: &str = r#"{"BPMList":[{"bpm":120.0,"startTime":[0,0,1]}],
+"META":{"RPEVersion":150,"name":"Cross","offset":0},
+"judgeLineList":[{"Name":"moving","eventLayers":[{"moveXEvents":[
+  {"start":0.0,"end":200.0,"startTime":[0,0,1],"endTime":[4,0,1],"easingType":1}]}],
+ "notes":[{"type":1,"startTime":[0,0,1],"endTime":[0,0,1],"positionX":-525.0},
+          {"type":2,"startTime":[1,0,1],"endTime":[2,0,1],"positionX":525.0},
+          {"type":3,"startTime":[2,0,1],"endTime":[2,0,1],"positionX":10.0},
+          {"type":1,"startTime":[3,0,1],"endTime":[3,0,1],"positionX":0.0,"isFake":1}]}]}"#;
+
+#[test]
+fn simai_to_rpe_locates_the_slide_in_the_source() {
+    let imported = Simai.import(SIMAI.as_bytes()).unwrap();
+    let (converted, mut report) = convert(&imported.document, Target::Lines, Strategy::BestEffort).unwrap();
+    report.locate(&imported.source_map);
+
+    let slide = report
+        .entries
+        .iter()
+        .find(|entry| entry.diagnostic.code == "convert.slide_to_drags")
+        .unwrap();
+    assert_eq!(
+        slide.diagnostic.location,
+        Some(Location::Text {
+            section: Some("inote_5".into()),
+            position: TextPosition { line: 3, column: 1 }
+        })
+    );
+    // A head tap plus four drags per beat of movement.
+    assert_eq!(slide.produced.len(), 1 + 4);
+    assert!(
+        report
+            .entries
+            .iter()
+            .any(|entry| entry.diagnostic.code == "convert.touch_to_line_note")
+    );
+    assert!(
+        report
+            .entries
+            .iter()
+            .any(|entry| entry.diagnostic.code == "convert.break_lost")
+    );
+    assert_eq!(report.summary.source_objects, 5);
+    assert_eq!(report.summary.exact, 2);
+
+    let exported = Rpe.export(&converted, &ExportOptions::default()).unwrap();
+    let back = Rpe.import(&exported.bytes).unwrap();
+    assert!(back.diagnostics.is_empty(), "{:?}", back.diagnostics);
+    let lines = back.document.charts[0].lines.as_ref().unwrap();
+    assert_eq!(lines.lines[0].notes.len(), report.summary.target_objects);
+}
+
+#[test]
+fn rpe_to_simai_reports_lost_line_events() {
+    let imported = Rpe.import(RPE.as_bytes()).unwrap();
+    let (converted, mut report) = convert(&imported.document, Target::Ring, Strategy::BestEffort).unwrap();
+    report.locate(&imported.source_map);
+
+    let lost = report
+        .entries
+        .iter()
+        .find(|entry| entry.diagnostic.code == "convert.line_animation_lost")
+        .unwrap();
+    assert_eq!(lost.kind, ChangeKind::Lost);
+    assert_eq!(
+        lost.diagnostic.location,
+        Some(Location::Path("judgeLineList[0]".into()))
+    );
+    for code in [
+        "convert.fake_dropped",
+        "convert.flick_to_tap",
+        "convert.position_to_key",
+    ] {
+        assert!(
+            report.entries.iter().any(|entry| entry.diagnostic.code == code),
+            "{code}"
+        );
+    }
+
+    let ring = converted.charts[0].ring.as_ref().unwrap();
+    let keys: Vec<_> = ring
+        .notes
+        .iter()
+        .map(|note| match &note.kind {
+            RingNoteKind::Tap { key, .. } | RingNoteKind::Hold { key, .. } => key.number(),
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect();
+    assert_eq!(keys, [1, 8, 5]);
+
+    let exported = Simai.export(&converted, &ExportOptions::default()).unwrap();
+    let text = String::from_utf8(exported.bytes).unwrap();
+    assert!(text.contains("(120){4}1,8h[4:1],5,"), "{text}");
+}
+
+#[test]
+fn ring_round_trip_through_lines_keeps_taps_and_holds() {
+    let text = "&title=T\n&inote_1=(120){4}1,2h[4:1],3,8,E\n";
+    let imported = Simai.import(text.as_bytes()).unwrap();
+    let (lines, first) = convert(&imported.document, Target::Lines, Strategy::Strict).unwrap();
+    let (ring, second) = convert(&lines, Target::Ring, Strategy::Strict).unwrap();
+    assert_eq!(first.summary.exact, 4);
+    assert_eq!(second.summary.exact, 4);
+    let original = imported.document.charts[0].ring.as_ref().unwrap();
+    let converted = ring.charts[0].ring.as_ref().unwrap();
+    let tempo = &ring.charts[0].timing.tempo;
+    for (a, b) in original.notes.iter().zip(&converted.notes) {
+        assert_eq!(a.beat, b.beat);
+        match (&a.kind, &b.kind) {
+            (RingNoteKind::Hold { key: k1, duration: d1 }, RingNoteKind::Hold { key: k2, duration: d2 }) => {
+                assert_eq!(k1, k2);
+                assert_eq!(
+                    d1.seconds_from(a.beat, tempo).unwrap(),
+                    d2.seconds_from(b.beat, tempo).unwrap()
+                );
+            }
+            (RingNoteKind::Tap { key: k1, .. }, RingNoteKind::Tap { key: k2, .. }) => assert_eq!(k1, k2),
+            other => panic!("kinds differ: {other:?}"),
+        }
+    }
+    assert_eq!(original.notes.len(), converted.notes.len());
+}
+
+#[test]
+fn strict_conversion_stops_at_the_first_approximation() {
+    let imported = Simai.import(SIMAI.as_bytes()).unwrap();
+    let Err(ConversionError::NotExact(entry)) = convert(&imported.document, Target::Lines, Strategy::Strict) else {
+        panic!("strict conversion should fail");
+    };
+    assert_eq!(entry.diagnostic.code, "convert.slide_to_drags");
+}
