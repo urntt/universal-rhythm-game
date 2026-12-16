@@ -8,10 +8,10 @@
 | --- | --- |
 | [M1 功能范围](../VISION.md#m1-功能范围) | URC 模型与序列化、时间系统、Simai、RPE、资源打包解包、原格式往返、跨玩法转换（严格与尽力）、校验、错误定位、转换报告、CLI 的 `info`、`validate`、`import`、`export`、`convert`、`pack`、`unpack` 均已实现 |
 | [M1 验收的四条路径](../VISION.md#m1-验收标准) | 均有自动化测试，见[跨玩法转换](compatibility/conversion.md#验证) |
-| 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[Simai](compatibility/simai.md) 和 [RPE](compatibility/rpe.md) 兼容说明 |
+| 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md) 和 [RPE](compatibility/rpe.md) 兼容说明 |
 | 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
 | 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21）；CI 中的 `cargo-llvm-cov` 覆盖率报告；`fuzz/` 中的 `cargo-fuzz` 目标与每周运行的 Fuzz 工作流 |
-| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36） |
+| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37） |
 
 ## 下一步从哪里继续
 
@@ -63,6 +63,7 @@
 | D34 | 补齐 D29 暂缓的批量功能：`urg batch pack` 只收集含 `urc.json` 的文件夹，`urg batch unpack` 只收集 `.urc` 文件，输出同样按输入的目录结构放置并支持 `--existing`、`--dry-run`、`--fail-fast`；解包覆盖时先解到同一位置的临时文件夹再逐个复制，保留压缩包外的文件；预演解包用新增的 `urg_urc::package::inspect` 做全部检查但不写文件。不存在且含 `*`、`?`、`[` 的输入按通配符展开（`glob`），没有匹配时报错。Ctrl+C（`ctrlc`）在当前谱面完成后停止，退出码 130，再按一次立即退出 | 对应 VISION M2“CLI 批量处理”的打包解包、通配符和任务取消。已存在的路径不当作通配符，避免 `[1].urc` 这类文件名被误解。在谱面之间停止，不会留下写了一半的输出。逐张写报告文件仍暂缓 |
 | D35 | URC 版本兼容：次版本只新增可选字段；读取器接受次版本更高的文件并警告 `urc.newer_version`，拒绝主版本不同的文件；读取时用 `urg_urc::compat` 把输入 JSON 与重新写出的文档对比，按 JSON 路径报告 `urc.unknown_field`（最多逐条列出 20 个，其余合并计数），CLI 和 `urg-wasm` 读取 URC 时都会报告；重新保存暂时丢弃未知字段；主版本升级由新读取器负责迁移 | 规范原先要求拒绝次版本更高的文件，与 VISION“尽可能读取已知内容”矛盾，现按 VISION 修正。原来 serde 静默丢弃未知字段，手写拼错的字段名不会有任何提示。`serde_ignored` 测不到音符等嵌套标签枚举里的字段，逐个结构体加 `flatten` 改动面太大，所以用对比 JSON 的方法。保留未知字段留待出现 0.2 时再做，届时才知道需要保留哪些位置 |
 | D36 | `urg batch convert --reports html` 或 `--reports json` 在每个输出旁写 `<名称>.report.html` 或 `.report.json`，凡是经过转换器的谱面都写（没有变化时页面写明“Nothing changed.”），预演不写；跳过的谱面不写报告，覆盖时一并覆盖。批量输出名改为在原名后追加扩展名，`a.b.json` 与 `a.c.json` 不再都写成 `a.urc` 而互相冲突 | 补上 D29、D34 暂缓的逐张报告。每张都写，比只在有变化时写更容易预料，也能证明某张谱面确实没有变化。报告放在输出旁边而不是谱面文件夹里，避免混进要分发的谱面包 |
+| D37 | 常规功能与复杂特性的暂定划分：决定音符何时何处出现、怎样判定，且大多数谱面都会用到的内容算常规；主要用于演出、只有部分播放器支持或含义随播放器而不同的内容算复杂。按此在[兼容性清单](compatibility/README.md)中逐项列出原格式往返和跨玩法转换的等级。整理时发现 Simai 星星轨迹上的 `c` 标记读取时被丢弃，已改为按轨迹序号存入扩展字段 `ignore_speed_tracks` 并写回；`c` 的含义尚未按 MajSimai 核实，跨玩法转换暂不处理 | 对应 VISION M2 验收标准中的“按格式和版本公开兼容性清单，区分常规功能与复杂特性”，VISION 写明划分仍待讨论。等级来自格式说明、参考播放器源码和自动化测试，还没有用播放器实测，清单中写明了这一点。确认后把划分标准写入 VISION |
 
 ## 参考项目
 
