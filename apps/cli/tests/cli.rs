@@ -112,6 +112,22 @@ fn validate_keeps_going_past_unreadable_simai_notes() {
 }
 
 #[test]
+fn validate_warns_about_newer_versions_and_unknown_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("urc.json");
+    fs::write(
+        &file,
+        r#"{"format":"urc","version":"0.7","metadata":{"title":"Song","subtitel":"typo"},"charts":[]}"#,
+    )
+    .unwrap();
+    let output = urg(&["validate", "--json", path(&file)]);
+    assert!(output.status.success(), "a newer minor version is still read");
+    let result = json(&output);
+    assert_eq!(codes(&result), ["urc.newer_version", "urc.unknown_field"]);
+    assert_eq!(result["diagnostics"][1]["location"]["path"], "metadata.subtitel");
+}
+
+#[test]
 fn garbage_input_fails_without_crashing() {
     let dir = tempfile::tempdir().unwrap();
     for (name, bytes) in [

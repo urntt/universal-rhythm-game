@@ -49,7 +49,7 @@
 }
 ```
 
-- `format` 固定为 `"urc"`。`version` 为 `主版本.次版本`；读取器拒绝主版本不同或次版本更高的文件。
+- `format` 固定为 `"urc"`。`version` 为 `主版本.次版本`，读取规则见[版本兼容](#版本兼容)。
 - `resources[].kind`：`music`、`illustration`、`video`、`hitsound`、`texture`、`other`。资源 ID 在文件内唯一。
 - 空字符串和空数组字段在写出时省略。
 
@@ -174,13 +174,23 @@
 
 M1 使用的命名空间见 [Simai 兼容说明](../../compatibility/simai.md#扩展字段) 和 [RPE 兼容说明](../../compatibility/rpe.md#扩展字段)。
 
+## 版本兼容
+
+- 次版本只新增可选字段，旧读取器忽略这些字段后仍能正确读取并游玩。改变已有字段的含义、新增必填字段或删除字段时升主版本。
+- 读取器拒绝主版本不同的文件（`urc.unsupported_version`）。次版本更高的文件照常读取已知内容，并报告 `urc.newer_version`。
+- 读取时报告文档里所有不认识的字段（`urc.unknown_field`，位置为 JSON 路径，如 `charts[0].ring.notes[3].lenght`），既能提示较新版本新增的内容，也能发现手写时拼错的字段名。写出时省略的默认值（`null`、`false`、空字符串、空数组、空对象）不算未知字段。
+- 目前重新保存会丢弃未知字段，所以上述两项警告都会说明这一点。按 [VISION](../../../VISION.md#版本管理与兼容策略) 的要求在重新保存时保留未知字段，留待 URC 出现第二个次版本时实现。
+- 写入器写出它实现的版本号。主版本升级时，由新版本的读取器把旧主版本的文件迁移到新结构，并在转换报告中列出改动；旧读取器不需要读取新主版本。
+
 ## 校验
 
 `urg validate` 报告的问题码与含义：
 
 | 代码 | 含义 |
 | --- | --- |
-| `urc.unsupported_version` | 版本不受支持 |
+| `urc.unsupported_version` | 主版本不受支持 |
+| `urc.newer_version` | 次版本比读取器更高，较新的字段被忽略（读取时报告） |
+| `urc.unknown_field` | 不认识的字段，重新保存时会丢弃（读取时报告） |
 | `urc.duplicate_resource` / `urc.duplicate_chart` / `urc.duplicate_object` | ID 重复 |
 | `urc.unsafe_resource_path` | 资源路径不是安全的相对路径 |
 | `urc.unknown_resource` | 引用了不存在的资源 |
@@ -195,5 +205,4 @@ M1 使用的命名空间见 [Simai 兼容说明](../../compatibility/simai.md#�
 - 是否加入下落式（Falling）玩法的原生结构，还是沿用判定线式表达。
 - 判定线表现数值是否也改用有理数。
 - 资源完整性校验（哈希）和多音频轨。
-- `version` 升级时的迁移规则。
 - Schema 只检查结构；ID 唯一、父线成环、音符排序等跨字段规则仍由 `urg validate` 检查。

@@ -198,6 +198,8 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 **没有音乐或背景视频，还能看谱吗？** 可以。URG 会跳过缺失的素材。缺少音乐时仍可拖动时间轴查看音符。
 
+**校验时出现 `urc.unknown_field` 是什么意思？** URG 读到了它不认识的字段，通常是字段名拼错，或者文件由更新版本的 URG 写出（这时还会出现 `urc.newer_version`）。警告里的路径指向该字段。目前重新保存会丢弃这些字段，所以先改正拼写，或用更新版本的 URG 编辑该文件。
+
 **怎样把谱面发给没有配套素材的人？** 打包 `.urc` 时选择内嵌外部资源。如果只保留相对路径，接收者也需要能通过这些路径访问对应文件。
 
 ## English
@@ -397,5 +399,7 @@ Save or export results to compare devices and settings. Look for values marked a
 **What should I do if the app closes unexpectedly?** Reopen URG and follow the prompt to recover any available unsaved work. URG saves the crash report on your device. You can export the report, diagnostic logs, and system information offline. You can also choose to send the report to the official URG server. Recovering your work or exporting files won't upload the report.
 
 **Can I preview a chart without its music or background video?** Yes. URG skips missing assets. You can still scrub through the chart without audio.
+
+**What does `urc.unknown_field` mean when I validate a chart?** URG found a field it does not know. Usually the field name is misspelled, or the file was written by a newer version of URG, in which case `urc.newer_version` appears too. The path in the warning points at the field. Saving the file currently drops these fields, so fix the spelling first, or edit the file with a newer version of URG.
 
 **How do I share a chart with someone who doesn't have the assets?** Include external assets when packaging the `.urc` file. If you keep only relative paths, the recipient needs access to the files at those paths.

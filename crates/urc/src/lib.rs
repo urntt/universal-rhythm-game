@@ -9,6 +9,7 @@
 
 pub mod adapter;
 pub mod animation;
+pub mod compat;
 pub mod document;
 pub mod extension;
 pub mod geometry;

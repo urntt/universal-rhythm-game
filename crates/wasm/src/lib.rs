@@ -160,12 +160,15 @@ impl Chart {
         let format = format.or_else(|| detect(bytes)).ok_or(ApiError::UndetectedFormat)?;
         match format.adapter() {
             None => {
-                let document = if bytes.starts_with(b"PK\x03\x04") {
-                    package::read_archive(Cursor::new(bytes), UnpackLimits::default())?
+                let parsed = if bytes.starts_with(b"PK\x03\x04") {
+                    package::read_archive_with_diagnostics(Cursor::new(bytes), UnpackLimits::default())?
                 } else {
-                    package::parse_document(bytes)?
+                    package::parse_document_with_diagnostics(bytes)?
                 };
-                Ok(Self::from_document(document))
+                Ok(Self {
+                    diagnostics: parsed.diagnostics,
+                    ..Self::from_document(parsed.document)
+                })
             }
             Some(adapter) => {
                 let output = adapter.import(bytes)?;

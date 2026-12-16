@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use urg_core::{Diagnostic, Location};
 
+use crate::compat;
 use crate::document::Document;
 use crate::validate::check_relative_path;
 
@@ -78,13 +79,38 @@ fn io_error(path: &Path) -> impl FnOnce(io::Error) -> PackageError + '_ {
     }
 }
 
+/// A document read from storage, with warnings about what reading it left out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parsed {
+    /// The document.
+    pub document: Document,
+    /// `urc.newer_version` and `urc.unknown_field` warnings; see [`compat`].
+    pub diagnostics: Vec<Diagnostic>,
+}
+
 /// Parses a document from JSON bytes.
+///
+/// Fields this crate does not know are dropped silently; [`parse_document_with_diagnostics`] reports them.
 ///
 /// # Errors
 ///
 /// Returns [`PackageError::Json`] when the bytes are not a URC document.
 pub fn parse_document(bytes: &[u8]) -> Result<Document, PackageError> {
     Ok(serde_json::from_slice(bytes)?)
+}
+
+/// Parses a document from JSON bytes and reports a newer minor version and fields this crate does not know.
+///
+/// # Errors
+///
+/// Returns [`PackageError::Json`] when the bytes are not a URC document.
+pub fn parse_document_with_diagnostics(bytes: &[u8]) -> Result<Parsed, PackageError> {
+    // The typed parse comes first so that its errors carry line and column.
+    let document = parse_document(bytes)?;
+    let input: serde_json::Value = serde_json::from_slice(bytes)?;
+    let mut diagnostics = compat::check_version(&document);
+    diagnostics.extend(compat::check_unknown_fields(&input, &document));
+    Ok(Parsed { document, diagnostics })
 }
 
 /// Serializes a document as pretty-printed JSON with a trailing newline.
@@ -111,16 +137,26 @@ fn is_zip(path: &Path) -> Result<bool, PackageError> {
 ///
 /// Returns an error when the path cannot be read or holds no valid document.
 pub fn read_document(path: &Path) -> Result<Document, PackageError> {
+    read_document_with_diagnostics(path).map(|parsed| parsed.document)
+}
+
+/// Reads a document like [`read_document`] and reports what reading it left out, like
+/// [`parse_document_with_diagnostics`].
+///
+/// # Errors
+///
+/// Returns an error when the path cannot be read or holds no valid document.
+pub fn read_document_with_diagnostics(path: &Path) -> Result<Parsed, PackageError> {
     if path.is_dir() {
         let file = path.join(DOCUMENT_FILE);
         if !file.is_file() {
             return Err(PackageError::MissingDocument);
         }
-        return parse_document(&fs::read(&file).map_err(io_error(&file))?);
+        return parse_document_with_diagnostics(&fs::read(&file).map_err(io_error(&file))?);
     }
     if is_zip(path)? {
         let file = fs::File::open(path).map_err(io_error(path))?;
-        return read_archive(file, UnpackLimits::default()).map_err(|error| match error {
+        return read_archive_with_diagnostics(file, UnpackLimits::default()).map_err(|error| match error {
             PackageError::Io { source, .. } => PackageError::Io {
                 path: path.to_owned(),
                 source,
@@ -128,7 +164,7 @@ pub fn read_document(path: &Path) -> Result<Document, PackageError> {
             other => other,
         });
     }
-    parse_document(&fs::read(path).map_err(io_error(path))?)
+    parse_document_with_diagnostics(&fs::read(path).map_err(io_error(path))?)
 }
 
 /// Reads the document of a `.urc` archive without unpacking its resources, for example from bytes in memory.
@@ -138,6 +174,16 @@ pub fn read_document(path: &Path) -> Result<Document, PackageError> {
 /// Returns an error when the archive is invalid, has no `urc.json`, or its `urc.json` expands beyond
 /// `limits.max_entry_size`. An I/O error carries `urc.json` as its path.
 pub fn read_archive<R: Read + Seek>(reader: R, limits: UnpackLimits) -> Result<Document, PackageError> {
+    read_archive_with_diagnostics(reader, limits).map(|parsed| parsed.document)
+}
+
+/// Reads the document of a `.urc` archive like [`read_archive`] and reports what reading it left out, like
+/// [`parse_document_with_diagnostics`].
+///
+/// # Errors
+///
+/// Returns the errors of [`read_archive`].
+pub fn read_archive_with_diagnostics<R: Read + Seek>(reader: R, limits: UnpackLimits) -> Result<Parsed, PackageError> {
     let mut archive = zip::ZipArchive::new(reader)?;
     let entry = match archive.by_name(DOCUMENT_FILE) {
         Ok(entry) => entry,
@@ -156,7 +202,7 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: UnpackLimits) -> Result<D
             limits.max_entry_size
         )));
     }
-    parse_document(&bytes)
+    parse_document_with_diagnostics(&bytes)
 }
 
 /// Returns the folder that resource paths of a document at `path` are relative to, or `None` for an archive.

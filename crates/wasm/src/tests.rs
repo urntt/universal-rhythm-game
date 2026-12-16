@@ -25,6 +25,24 @@ fn formats_are_detected_from_bytes() {
 }
 
 #[test]
+fn urc_reads_report_unknown_fields() {
+    let chart = Chart::read(
+        br#"{"format":"urc","version":"0.1","metadata":{"titel":"x"},"charts":[]}"#,
+        None,
+    )
+    .expect("the document reads");
+    let found: Vec<_> = chart
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| (diagnostic.code.as_str(), diagnostic.location.clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [("urc.unknown_field", Some(Location::Path("metadata.titel".into())))]
+    );
+}
+
+#[test]
 fn urc_reads_back_from_json_and_from_an_archive() {
     let chart = Chart::read(RPE, None).expect("the RPE sample reads");
     let (json, diagnostics) = chart.export(Format::Urc, None).expect("URC exports");

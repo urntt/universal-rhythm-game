@@ -87,14 +87,14 @@ fn load_stdin(format: Option<Format>) -> Result<Loaded> {
             file.write_all(&bytes)?;
             file.flush()?;
             let path = file.into_temp_path();
-            let document = package::read_document(&path).context("cannot read standard input")?;
-            let mut loaded = stdin_loaded(document, format);
+            let parsed = package::read_document_with_diagnostics(&path).context("cannot read standard input")?;
+            let mut loaded = stdin_loaded(parsed, format);
             loaded.archive = Some(path.to_path_buf());
             loaded._stdin_archive = Some(path);
             loaded
         } else {
             stdin_loaded(
-                package::parse_document(&bytes).context("cannot read standard input")?,
+                package::parse_document_with_diagnostics(&bytes).context("cannot read standard input")?,
                 format,
             )
         };
@@ -104,16 +104,21 @@ fn load_stdin(format: Option<Format>) -> Result<Loaded> {
     let output = adapter
         .import(&bytes)
         .with_context(|| format!("cannot read standard input as {}", adapter.name()))?;
-    let mut loaded = stdin_loaded(output.document, format);
-    loaded.diagnostics = output.diagnostics;
+    let mut loaded = stdin_loaded(
+        package::Parsed {
+            document: output.document,
+            diagnostics: output.diagnostics,
+        },
+        format,
+    );
     loaded.source_map = output.source_map;
     Ok(loaded)
 }
 
-fn stdin_loaded(document: Document, format: Format) -> Loaded {
+fn stdin_loaded(parsed: package::Parsed, format: Format) -> Loaded {
     Loaded {
-        document,
-        diagnostics: Vec::new(),
+        document: parsed.document,
+        diagnostics: parsed.diagnostics,
         source_map: SourceMap::new(),
         resource_root: None,
         archive: None,
@@ -242,9 +247,12 @@ pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
     };
 
     if format == Format::Urc {
-        let document = package::read_document(&file).with_context(|| format!("cannot read {}", file.display()))?;
+        let package::Parsed {
+            document,
+            mut diagnostics,
+        } = package::read_document_with_diagnostics(&file)
+            .with_context(|| format!("cannot read {}", file.display()))?;
         let root = package::resource_root(&file);
-        let mut diagnostics = Vec::new();
         if let Some(root) = &root {
             check_resources(&document, root, &mut diagnostics);
         }

@@ -9,7 +9,8 @@ use thiserror::Error;
 /// A `major.minor` URC format version.
 ///
 /// A reader accepts any minor version of the major version it implements. Newer minor versions only add optional
-/// fields, which the reader keeps as unknown data. A different major version is rejected.
+/// fields: this crate reads the fields it knows and reports the others (see [`compat`](crate::compat)), and saving
+/// drops them. A different major version is rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FormatVersion {
     /// Incremented for changes that older readers cannot read correctly.
