@@ -54,7 +54,11 @@ fn is_known(key: &str) -> bool {
 pub struct Simai;
 
 fn chart_identity(index: u32) -> (String, String) {
-    match usize::try_from(index).ok().and_then(|i| i.checked_sub(1)).and_then(|i| DIFFICULTIES.get(i)) {
+    match usize::try_from(index)
+        .ok()
+        .and_then(|i| i.checked_sub(1))
+        .and_then(|i| DIFFICULTIES.get(i))
+    {
         Some((id, name)) => ((*id).to_owned(), (*name).to_owned()),
         None => (format!("inote_{index}"), String::new()),
     }
@@ -103,7 +107,10 @@ struct Values(BTreeMap<String, (String, TextPosition)>);
 
 impl Values {
     fn get(&self, key: &str) -> Option<&str> {
-        self.0.get(key).map(|(value, _)| value.as_str()).filter(|value| !value.is_empty())
+        self.0
+            .get(key)
+            .map(|(value, _)| value.as_str())
+            .filter(|value| !value.is_empty())
     }
 
     fn offset(&self, key: &str, diagnostics: &mut Vec<Diagnostic>) -> Option<Rational> {
@@ -115,8 +122,14 @@ impl Values {
             Ok(offset) => Some(offset),
             Err(_) => {
                 diagnostics.push(
-                    Diagnostic::warning("simai.invalid_offset", format!("`&{key}={value}` is not a number; ignored"))
-                        .at(Location::Text { section: None, position: *position }),
+                    Diagnostic::warning(
+                        "simai.invalid_offset",
+                        format!("`&{key}={value}` is not a number; ignored"),
+                    )
+                    .at(Location::Text {
+                        section: None,
+                        position: *position,
+                    }),
                 );
                 None
             }
@@ -147,7 +160,10 @@ impl ChartFormat for Simai {
         let text = decode(bytes, &mut diagnostics);
         let commands = maidata::split(&text);
         if commands.is_empty() {
-            return Err(FormatError::Unreadable { message: "no `&key=value` commands found".into(), location: None });
+            return Err(FormatError::Unreadable {
+                message: "no `&key=value` commands found".into(),
+                location: None,
+            });
         }
 
         let mut document = Document::new();
@@ -158,7 +174,9 @@ impl ChartFormat for Simai {
             if let Some(index) = command.key.strip_prefix("inote_").and_then(|n| n.parse::<u32>().ok()) {
                 inotes.push((index, command));
             } else if is_known(&command.key) {
-                values.0.insert(command.key.clone(), (command.value.trim().to_owned(), command.position));
+                values
+                    .0
+                    .insert(command.key.clone(), (command.value.trim().to_owned(), command.position));
             } else {
                 preserved.push(Value::Array(vec![
                     Value::String(command.key.clone()),
@@ -172,7 +190,10 @@ impl ChartFormat for Simai {
         if !preserved.is_empty() {
             let mut data = Map::new();
             data.insert("commands".into(), Value::Array(preserved));
-            document.metadata.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
+            document
+                .metadata
+                .extensions
+                .insert_object(FORMAT_ID, EXTENSION_VERSION, data);
         }
 
         let global_offset = values.offset("first", &mut diagnostics).unwrap_or(Rational::ZERO);
@@ -191,7 +212,10 @@ impl ChartFormat for Simai {
                         "simai.duplicate_difficulty",
                         format!("`&inote_{index}` appears twice; the later one is ignored"),
                     )
-                    .at(Location::Text { section: None, position: command.position }),
+                    .at(Location::Text {
+                        section: None,
+                        position: command.position,
+                    }),
                 );
                 continue;
             }
@@ -199,19 +223,31 @@ impl ChartFormat for Simai {
             let mut ids = IdAllocator::new();
             let parsed = parse::parse_chart(&command.value, command.position, &section, &mut ids);
             diagnostics.extend(parsed.diagnostics);
-            let tempo = if parsed.tempo.is_empty() { TempoMap::constant(fallback_bpm) } else { TempoMap::new(parsed.tempo) }
-                .map_err(|error| FormatError::Unreadable {
-                    message: format!("invalid tempo in {section}: {error}"),
-                    location: Some(Location::Text { section: Some(section.clone()), position: command.position }),
-                })?;
+            let tempo = if parsed.tempo.is_empty() {
+                TempoMap::constant(fallback_bpm)
+            } else {
+                TempoMap::new(parsed.tempo)
+            }
+            .map_err(|error| FormatError::Unreadable {
+                message: format!("invalid tempo in {section}: {error}"),
+                location: Some(Location::Text {
+                    section: Some(section.clone()),
+                    position: command.position,
+                }),
+            })?;
 
             let (id, name) = chart_identity(index);
             let mut chart = Chart::new(id, Rational::ONE);
             chart.name = name;
             chart.level = values.get(&format!("lv_{index}")).unwrap_or_default().to_owned();
-            chart.designer =
-                values.get(&format!("des_{index}")).or_else(|| values.get("des")).unwrap_or_default().to_owned();
-            let offset = values.offset(&format!("first_{index}"), &mut diagnostics).unwrap_or(global_offset);
+            chart.designer = values
+                .get(&format!("des_{index}"))
+                .or_else(|| values.get("des"))
+                .unwrap_or_default()
+                .to_owned();
+            let offset = values
+                .offset(&format!("first_{index}"), &mut diagnostics)
+                .unwrap_or(global_offset);
             chart.timing = Timing { offset, tempo };
 
             let mut notes = parsed.notes;
@@ -220,7 +256,10 @@ impl ChartFormat for Simai {
                 source_map.insert(
                     chart.id.clone(),
                     note.id.0,
-                    Location::Text { section: Some(section.clone()), position: *position },
+                    Location::Text {
+                        section: Some(section.clone()),
+                        position: *position,
+                    },
                 );
             }
             chart.ring = Some(RingPlayfield {
@@ -235,13 +274,21 @@ impl ChartFormat for Simai {
             chart.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
             document.charts.push(chart);
         }
-        Ok(ImportOutput { document, diagnostics, source_map })
+        Ok(ImportOutput {
+            document,
+            diagnostics,
+            source_map,
+        })
     }
 
     fn export(&self, document: &Document, options: &ExportOptions) -> Result<ExportOutput, FormatError> {
         let mut diagnostics = Vec::new();
         let charts: Vec<&Chart> = match &options.chart {
-            Some(id) => vec![document.chart(id).ok_or_else(|| FormatError::UnknownChart(id.clone()))?],
+            Some(id) => vec![
+                document
+                    .chart(id)
+                    .ok_or_else(|| FormatError::UnknownChart(id.clone()))?,
+            ],
             None => document.charts.iter().collect(),
         };
         let mut chosen: Vec<(u32, &Chart)> = Vec::new();
@@ -251,7 +298,10 @@ impl ChartFormat for Simai {
             if chart.ring.is_none() {
                 diagnostics.push(Diagnostic::info(
                     "simai.export.no_ring",
-                    format!("chart `{}` has no ring playfield; convert it first to include it", chart.id),
+                    format!(
+                        "chart `{}` has no ring playfield; convert it first to include it",
+                        chart.id
+                    ),
                 ));
                 continue;
             }
@@ -260,7 +310,10 @@ impl ChartFormat for Simai {
                 .and_then(Value::as_u64)
                 .and_then(|n| u32::try_from(n).ok())
                 .or_else(|| {
-                    DIFFICULTIES.iter().position(|(id, _)| *id == chart.id).and_then(|i| u32::try_from(i + 1).ok())
+                    DIFFICULTIES
+                        .iter()
+                        .position(|(id, _)| *id == chart.id)
+                        .and_then(|i| u32::try_from(i + 1).ok())
                 });
             match wanted {
                 Some(index) if used.insert(index) => chosen.push((index, chart)),
@@ -304,13 +357,19 @@ impl ChartFormat for Simai {
             push_line(&mut out, "first", &text);
         }
         let designers: BTreeSet<&str> = chosen.iter().map(|(_, chart)| chart.designer.as_str()).collect();
-        let shared_designer =
-            if designers.len() == 1 { designers.first().copied().filter(|d| !d.is_empty()) } else { None };
+        let shared_designer = if designers.len() == 1 {
+            designers.first().copied().filter(|d| !d.is_empty())
+        } else {
+            None
+        };
         if let Some(designer) = shared_designer {
             push_line(&mut out, "des", designer);
         }
-        if let Some(commands) =
-            metadata.extensions.object(FORMAT_ID).and_then(|data| data.get("commands")).and_then(Value::as_array)
+        if let Some(commands) = metadata
+            .extensions
+            .object(FORMAT_ID)
+            .and_then(|data| data.get("commands"))
+            .and_then(Value::as_array)
         {
             for command in commands {
                 if let Some([Value::String(key), Value::String(value)]) = command.as_array().map(Vec::as_slice) {
@@ -341,7 +400,10 @@ impl ChartFormat for Simai {
             push_line(&mut out, &format!("inote_{index}"), "");
             out.push_str(&text);
         }
-        Ok(ExportOutput { bytes: out.into_bytes(), diagnostics })
+        Ok(ExportOutput {
+            bytes: out.into_bytes(),
+            diagnostics,
+        })
     }
 }
 
@@ -372,7 +434,10 @@ mod tests {
         assert_eq!(document.metadata.title, "Test Song");
         assert_eq!(document.charts.len(), 2);
         let expert = &document.charts[0];
-        assert_eq!((expert.id.as_str(), expert.name.as_str(), expert.level.as_str()), ("expert", "Expert", "10"));
+        assert_eq!(
+            (expert.id.as_str(), expert.name.as_str(), expert.level.as_str()),
+            ("expert", "Expert", "10")
+        );
         assert_eq!(expert.designer, "Alice");
         assert_eq!(document.charts[1].designer, "Bob");
         assert_eq!(expert.timing.offset, Rational::new(1, 4).unwrap());

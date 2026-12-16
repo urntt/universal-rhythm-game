@@ -37,7 +37,10 @@ pub fn split(text: &str) -> Vec<Command> {
             commands.push(Command {
                 key: key.trim().to_owned(),
                 value: value.to_owned(),
-                position: TextPosition { line: line_number, column: value_column },
+                position: TextPosition {
+                    line: line_number,
+                    column: value_column,
+                },
             });
         } else if let Some(last) = commands.last_mut() {
             last.value.push('\n');
@@ -62,7 +65,12 @@ mod tests {
         let keys: Vec<_> = commands.iter().map(|c| (c.key.as_str(), c.value.as_str())).collect();
         assert_eq!(
             keys,
-            [("title", "Song"), ("first", "0.5"), ("inote_5", "(120){4}\n1,2,\n3,E"), ("lv_5", "13+")]
+            [
+                ("title", "Song"),
+                ("first", "0.5"),
+                ("inote_5", "(120){4}\n1,2,\n3,E"),
+                ("lv_5", "13+")
+            ]
         );
         assert_eq!(commands[2].position, TextPosition { line: 3, column: 10 });
     }

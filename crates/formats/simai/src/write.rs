@@ -38,14 +38,19 @@ impl Writer<'_> {
             format!("{what} {value} has no exact decimal form; wrote {text}"),
         );
         self.diagnostics.push(match object {
-            Some(object) => diagnostic.at(Location::Object { chart: self.chart.to_owned(), object }),
+            Some(object) => diagnostic.at(Location::Object {
+                chart: self.chart.to_owned(),
+                object,
+            }),
             None => diagnostic,
         });
         text
     }
 
     fn decimal(&mut self, what: &str, value: Rational, object: Option<u64>) -> String {
-        value.to_decimal_string().unwrap_or_else(|| self.inexact(what, value, object))
+        value
+            .to_decimal_string()
+            .unwrap_or_else(|| self.inexact(what, value, object))
     }
 
     /// Writes beats as `division:count`.
@@ -62,9 +67,14 @@ impl Writer<'_> {
             Span::Beats(beats) => {
                 let bpm = self.tempo.bpm_at(start);
                 let end = start.checked_add(beats).unwrap_or(start);
-                let changes_inside = self.tempo.changes().iter().any(|change| change.beat > start && change.beat < end);
+                let changes_inside = self
+                    .tempo
+                    .changes()
+                    .iter()
+                    .any(|change| change.beat > start && change.beat < end);
                 if changes_inside {
-                    span.seconds_from(start, self.tempo).map_or(Span::FixedTempo { beats, bpm }, Span::Seconds)
+                    span.seconds_from(start, self.tempo)
+                        .map_or(Span::FixedTempo { beats, bpm }, Span::Seconds)
                 } else {
                     Span::FixedTempo { beats, bpm }
                 }
@@ -93,7 +103,9 @@ impl Writer<'_> {
     fn duration_part(&mut self, span: Span, here: Rational, object: u64) -> String {
         match span {
             Span::FixedTempo { beats, bpm } if bpm == here => Self::ratio(beats),
-            Span::FixedTempo { beats, bpm } => format!("{}#{}", self.decimal("BPM", bpm, Some(object)), Self::ratio(beats)),
+            Span::FixedTempo { beats, bpm } => {
+                format!("{}#{}", self.decimal("BPM", bpm, Some(object)), Self::ratio(beats))
+            }
             Span::Seconds(seconds) | Span::Beats(seconds) => self.decimal("length", seconds, Some(object)),
         }
     }
@@ -104,7 +116,13 @@ impl Writer<'_> {
         let moving = wait.end_beat(beat, self.tempo).unwrap_or(beat);
         let duration = self.normalize(duration, moving);
         match (wait, duration) {
-            (Span::FixedTempo { beats, bpm }, Span::FixedTempo { beats: length, bpm: same }) if beats == Rational::ONE && bpm == same => {
+            (
+                Span::FixedTempo { beats, bpm },
+                Span::FixedTempo {
+                    beats: length,
+                    bpm: same,
+                },
+            ) if beats == Rational::ONE && bpm == same => {
                 if bpm == here {
                     format!("[{}]", Self::ratio(length))
                 } else {
@@ -112,7 +130,11 @@ impl Writer<'_> {
                 }
             }
             (Span::FixedTempo { beats, bpm }, Span::Seconds(seconds)) if beats == Rational::ONE => {
-                format!("[{}#{}]", self.decimal("BPM", bpm, Some(object)), self.decimal("length", seconds, Some(object)))
+                format!(
+                    "[{}#{}]",
+                    self.decimal("BPM", bpm, Some(object)),
+                    self.decimal("length", seconds, Some(object))
+                )
             }
             (wait, duration) => {
                 let seconds = wait.seconds_from(beat, self.tempo).unwrap_or(Rational::ZERO);
@@ -191,7 +213,11 @@ impl Writer<'_> {
                                 format!("{}#{}", self.decimal("BPM", bpm, Some(object)), Self::ratio(beats))
                             }
                             Span::Seconds(seconds) | Span::Beats(seconds) => {
-                                format!("{}#{}", self.decimal("BPM", here, Some(object)), self.decimal("length", seconds, Some(object)))
+                                format!(
+                                    "{}#{}",
+                                    self.decimal("BPM", here, Some(object)),
+                                    self.decimal("length", seconds, Some(object))
+                                )
                             }
                         };
                         let _ = write!(text, "[{bracket}]");
@@ -225,7 +251,11 @@ impl Writer<'_> {
                 format!("{key}{marks}h{}", self.hold_bracket(*duration, note.beat, note.id.0))
             }
             RingNoteKind::Touch { area, firework } => format!("{area}{marks}{}", if *firework { "f" } else { "" }),
-            RingNoteKind::TouchHold { area, duration, firework } => format!(
+            RingNoteKind::TouchHold {
+                area,
+                duration,
+                firework,
+            } => format!(
                 "{area}{marks}{}h{}",
                 if *firework { "f" } else { "" },
                 self.hold_bracket(*duration, note.beat, note.id.0)
@@ -237,8 +267,10 @@ impl Writer<'_> {
                     SlideHead::Hidden { fade_in: true } => "?",
                     SlideHead::Hidden { fade_in: false } => "!",
                 };
-                let tracks: Vec<String> =
-                    tracks.iter().map(|track| self.track(*key, track, note.beat, note.id.0)).collect();
+                let tracks: Vec<String> = tracks
+                    .iter()
+                    .map(|track| self.track(*key, track, note.beat, note.id.0))
+                    .collect();
                 format!("{key}{head}{marks}{}", tracks.join("*"))
             }
             RingNoteKind::Raw { format, text } if format == FORMAT_ID => text.clone(),
@@ -248,7 +280,10 @@ impl Writer<'_> {
                         "simai.export.foreign_raw",
                         format!("skipped a note kept as raw `{format}` text"),
                     )
-                    .at(Location::Object { chart: self.chart.to_owned(), object: note.id.0 }),
+                    .at(Location::Object {
+                        chart: self.chart.to_owned(),
+                        object: note.id.0,
+                    }),
                 );
                 String::new()
             }
@@ -268,7 +303,9 @@ fn pseudo_each(note: &RingNote) -> usize {
 /// Picks the division for a gap: the current one if it lands exactly, otherwise the coarsest that does.
 fn division_for(gap: Rational, current: i128) -> (i128, i128) {
     let fits = |division: i128| {
-        let count = gap.checked_mul(Rational::new(division, 4).unwrap_or(Rational::ZERO)).ok()?;
+        let count = gap
+            .checked_mul(Rational::new(division, 4).unwrap_or(Rational::ZERO))
+            .ok()?;
         count.is_integer().then(|| count.numer())
     };
     if let Some(count) = fits(current) {
@@ -286,18 +323,30 @@ pub fn write_chart(
     ring: &RingPlayfield,
     end_beat: Option<Rational>,
 ) -> (String, Vec<Diagnostic>) {
-    let mut writer = Writer { tempo, chart: chart_id, diagnostics: Vec::new() };
+    let mut writer = Writer {
+        tempo,
+        chart: chart_id,
+        diagnostics: Vec::new(),
+    };
     let step = Rational::new(1, 32).unwrap_or(Rational::ZERO);
 
-    let base_beats: BTreeSet<Rational> =
-        ring.notes.iter().filter(|note| pseudo_each(note) == 0).map(|note| note.beat).collect();
+    let base_beats: BTreeSet<Rational> = ring
+        .notes
+        .iter()
+        .filter(|note| pseudo_each(note) == 0)
+        .map(|note| note.beat)
+        .collect();
     // beat -> parts (index -> note texts)
     let mut groups: BTreeMap<Rational, BTreeMap<usize, Vec<String>>> = BTreeMap::new();
     for note in &ring.notes {
         if note.beat.is_negative() {
             writer.diagnostics.push(
-                Diagnostic::warning("simai.export.negative_beat", "skipped a note before beat 0")
-                    .at(Location::Object { chart: chart_id.to_owned(), object: note.id.0 }),
+                Diagnostic::warning("simai.export.negative_beat", "skipped a note before beat 0").at(
+                    Location::Object {
+                        chart: chart_id.to_owned(),
+                        object: note.id.0,
+                    },
+                ),
             );
             continue;
         }
@@ -324,7 +373,10 @@ pub fn write_chart(
             SpeedTarget::Notes => "HS",
             SpeedTarget::Slides => "SV",
         };
-        speed.entry(change.beat).or_default().push(format!("<{name}*{multiplier}>"));
+        speed
+            .entry(change.beat)
+            .or_default()
+            .push(format!("<{name}*{multiplier}>"));
     }
 
     let tempo_at: BTreeMap<Rational, Rational> = tempo.changes().iter().map(|c| (c.beat, c.bpm)).collect();
@@ -349,9 +401,15 @@ pub fn write_chart(
         let gap = match next {
             Some(next) => next.checked_sub(position).unwrap_or(Rational::ONE),
             None if end_beat == Some(position) => Rational::ZERO,
-            None => Rational::from_integer(4).checked_div(Rational::from_integer(division.max(4) as i64)).unwrap_or(Rational::ONE),
+            None => Rational::from_integer(4)
+                .checked_div(Rational::from_integer(division.max(4) as i64))
+                .unwrap_or(Rational::ONE),
         };
-        let (new_division, count) = if gap.is_zero() { (division.max(4), 0) } else { division_for(gap, division.max(1)) };
+        let (new_division, count) = if gap.is_zero() {
+            (division.max(4), 0)
+        } else {
+            division_for(gap, division.max(1))
+        };
         if new_division != division {
             let _ = write!(text, "{{{new_division}}}");
             division = new_division;
@@ -367,7 +425,9 @@ pub fn write_chart(
             text.push('E');
             break;
         }
-        let comma_step = Rational::from_integer(4).checked_div(Rational::from_integer(division as i64)).unwrap_or(Rational::ONE);
+        let comma_step = Rational::from_integer(4)
+            .checked_div(Rational::from_integer(division as i64))
+            .unwrap_or(Rational::ONE);
         for _ in 0..count {
             text.push(',');
             cursor = cursor.checked_add(comma_step).unwrap_or(cursor);

@@ -46,11 +46,16 @@ impl Cursor<'_> {
     }
 
     fn position(&self) -> TextPosition {
-        self.chars.get(self.index).map_or(TextPosition { line: 0, column: 0 }, |&(_, p)| p)
+        self.chars
+            .get(self.index)
+            .map_or(TextPosition { line: 0, column: 0 }, |&(_, p)| p)
     }
 
     fn location(&self, position: TextPosition) -> Location {
-        Location::Text { section: Some(self.section.to_owned()), position }
+        Location::Text {
+            section: Some(self.section.to_owned()),
+            position,
+        }
     }
 
     /// Reads up to (not including) `close`, and moves past it. Returns `None` when `close` never comes.
@@ -74,7 +79,9 @@ fn number(text: &str) -> Result<Rational, String> {
 }
 
 fn ratio(text: &str) -> Result<Rational, String> {
-    let (division, count) = text.split_once(':').ok_or_else(|| format!("`{text}` is not a `division:count` length"))?;
+    let (division, count) = text
+        .split_once(':')
+        .ok_or_else(|| format!("`{text}` is not a `division:count` length"))?;
     let division = number(division)?;
     let count = number(count)?;
     if !division.is_positive() || count.is_negative() {
@@ -90,27 +97,44 @@ fn ratio(text: &str) -> Result<Rational, String> {
 fn hold_span(text: &str, bpm: Rational) -> Result<Span, String> {
     match text.split_once('#') {
         Some(("", seconds)) => Ok(Span::Seconds(number(seconds)?)),
-        Some((custom, length)) => Ok(Span::FixedTempo { beats: ratio(length)?, bpm: positive_bpm(custom)? }),
-        None => Ok(Span::FixedTempo { beats: ratio(text)?, bpm }),
+        Some((custom, length)) => Ok(Span::FixedTempo {
+            beats: ratio(length)?,
+            bpm: positive_bpm(custom)?,
+        }),
+        None => Ok(Span::FixedTempo {
+            beats: ratio(text)?,
+            bpm,
+        }),
     }
 }
 
 fn positive_bpm(text: &str) -> Result<Rational, String> {
     let bpm = number(text)?;
-    if bpm.is_positive() { Ok(bpm) } else { Err(format!("BPM `{text}` is not positive")) }
+    if bpm.is_positive() {
+        Ok(bpm)
+    } else {
+        Err(format!("BPM `{text}` is not positive"))
+    }
 }
 
 /// Parses a slide bracket into its wait and its movement time.
 fn slide_spans(text: &str, bpm: Rational) -> Result<(Span, Span), String> {
-    let one_beat = |bpm| Span::FixedTempo { beats: Rational::ONE, bpm };
+    let one_beat = |bpm| Span::FixedTempo {
+        beats: Rational::ONE,
+        bpm,
+    };
     if let Some((wait, rest)) = text.split_once("##") {
         let wait = Span::Seconds(number(wait)?);
         let duration = match rest.split_once('#') {
-            Some((custom, length)) if length.contains(':') => {
-                Span::FixedTempo { beats: ratio(length)?, bpm: positive_bpm(custom)? }
-            }
+            Some((custom, length)) if length.contains(':') => Span::FixedTempo {
+                beats: ratio(length)?,
+                bpm: positive_bpm(custom)?,
+            },
             Some((_, seconds)) => Span::Seconds(number(seconds)?),
-            None if rest.contains(':') => Span::FixedTempo { beats: ratio(rest)?, bpm },
+            None if rest.contains(':') => Span::FixedTempo {
+                beats: ratio(rest)?,
+                bpm,
+            },
             None => Span::Seconds(number(rest)?),
         };
         return Ok((wait, duration));
@@ -118,13 +142,22 @@ fn slide_spans(text: &str, bpm: Rational) -> Result<(Span, Span), String> {
     if let Some((custom, rest)) = text.split_once('#') {
         let custom = positive_bpm(custom)?;
         let duration = if rest.contains(':') {
-            Span::FixedTempo { beats: ratio(rest)?, bpm: custom }
+            Span::FixedTempo {
+                beats: ratio(rest)?,
+                bpm: custom,
+            }
         } else {
             Span::Seconds(number(rest)?)
         };
         return Ok((one_beat(custom), duration));
     }
-    Ok((one_beat(bpm), Span::FixedTempo { beats: ratio(text)?, bpm }))
+    Ok((
+        one_beat(bpm),
+        Span::FixedTempo {
+            beats: ratio(text)?,
+            bpm,
+        },
+    ))
 }
 
 /// A note before it gets an ID and a beat.
@@ -188,8 +221,12 @@ impl PieceParser<'_> {
             Some('w') => SlideShape::Fan,
             Some('V') => SlideShape::ViaKey,
             Some('^') => SlideShape::Arc { clockwise: true },
-            Some('>') => SlideShape::Arc { clockwise: from.is_upper_half() },
-            Some('<') => SlideShape::Arc { clockwise: !from.is_upper_half() },
+            Some('>') => SlideShape::Arc {
+                clockwise: from.is_upper_half(),
+            },
+            Some('<') => SlideShape::Arc {
+                clockwise: !from.is_upper_half(),
+            },
             Some(c @ ('p' | 'q')) => {
                 let clockwise = c == 'q';
                 if self.peek_at(1) == Some(c) {
@@ -277,12 +314,20 @@ impl PieceParser<'_> {
         }
         if hold {
             let duration = duration.unwrap_or(Span::ZERO);
-            return Ok(Draft { kind: RingNoteKind::Hold { key, duration }, modifiers, ignore_speed });
+            return Ok(Draft {
+                kind: RingNoteKind::Hold { key, duration },
+                modifiers,
+                ignore_speed,
+            });
         }
         if head != SlideHead::Star {
             return self.fail("`@`, `?` and `!` only apply to slides");
         }
-        Ok(Draft { kind: RingNoteKind::Tap { key, style }, modifiers, ignore_speed })
+        Ok(Draft {
+            kind: RingNoteKind::Tap { key, style },
+            modifiers,
+            ignore_speed,
+        })
     }
 
     fn slide(
@@ -301,7 +346,11 @@ impl PieceParser<'_> {
                 Some(c) => return self.fail(&format!("unexpected `{c}`")),
             }
         }
-        Ok(Draft { kind: RingNoteKind::Slide { key, head, tracks }, modifiers, ignore_speed })
+        Ok(Draft {
+            kind: RingNoteKind::Slide { key, head, tracks },
+            modifiers,
+            ignore_speed,
+        })
     }
 
     fn track(&mut self, start: Key) -> Result<SlideTrack, String> {
@@ -360,7 +409,12 @@ impl PieceParser<'_> {
         } else {
             return self.fail("a slide needs one length at its end or one length per segment");
         };
-        Ok(SlideTrack { segments, wait, duration, modifiers })
+        Ok(SlideTrack {
+            segments,
+            wait,
+            duration,
+            modifiers,
+        })
     }
 
     fn touch_note(&mut self) -> Result<Draft, String> {
@@ -378,7 +432,10 @@ impl PieceParser<'_> {
             }
             TouchArea::CENTER
         } else {
-            let index = self.peek().and_then(|c| c.to_digit(10)).and_then(|d| u8::try_from(d).ok());
+            let index = self
+                .peek()
+                .and_then(|c| c.to_digit(10))
+                .and_then(|d| u8::try_from(d).ok());
             match index.and_then(|index| TouchArea::new(group, index).ok()) {
                 Some(area) => {
                     self.index += 1;
@@ -414,11 +471,19 @@ impl PieceParser<'_> {
             }
         }
         let kind = if hold {
-            RingNoteKind::TouchHold { area, duration: duration.unwrap_or(Span::ZERO), firework }
+            RingNoteKind::TouchHold {
+                area,
+                duration: duration.unwrap_or(Span::ZERO),
+                firework,
+            }
         } else {
             RingNoteKind::Touch { area, firework }
         };
-        Ok(Draft { kind, modifiers, ignore_speed })
+        Ok(Draft {
+            kind,
+            modifiers,
+            ignore_speed,
+        })
     }
 }
 
@@ -428,7 +493,13 @@ fn head_allows_slide(style: TapStyle) -> bool {
 
 /// Parses one note such as `1b`, `2h[4:1]`, `B3f` or `1-5[8:1]*-3[8:1]`.
 fn parse_piece(text: &str, bpm: Rational) -> Result<Draft, String> {
-    PieceParser { chars: text.chars().collect(), index: 0, bpm, text }.parse()
+    PieceParser {
+        chars: text.chars().collect(),
+        index: 0,
+        bpm,
+        text,
+    }
+    .parse()
 }
 
 fn note_extensions(ignore_speed: bool, pseudo_each: usize) -> Extensions {
@@ -501,12 +572,17 @@ impl State<'_> {
                 };
                 let text: String = piece.iter().map(|&(c, _)| c).collect();
                 let offset = pseudo_each_step().checked_mul(Rational::from_integer(part_index as i64));
-                let beat = offset.and_then(|offset| self.beat.checked_add(offset)).unwrap_or(self.beat);
+                let beat = offset
+                    .and_then(|offset| self.beat.checked_add(offset))
+                    .unwrap_or(self.beat);
                 let drafts = if text.len() >= 2 && text.chars().all(|c| ('1'..='8').contains(&c)) {
                     text.chars()
                         .filter_map(|c| Key::new(u8::try_from(c.to_digit(10)?).ok()?).ok())
                         .map(|key| Draft {
-                            kind: RingNoteKind::Tap { key, style: TapStyle::Ring },
+                            kind: RingNoteKind::Tap {
+                                key,
+                                style: TapStyle::Ring,
+                            },
                             modifiers: NoteModifiers::default(),
                             ignore_speed: false,
                         })
@@ -520,7 +596,10 @@ impl State<'_> {
                                     .at(cursor.location(position)),
                             );
                             vec![Draft {
-                                kind: RingNoteKind::Raw { format: FORMAT_ID.into(), text: text.clone() },
+                                kind: RingNoteKind::Raw {
+                                    format: FORMAT_ID.into(),
+                                    text: text.clone(),
+                                },
                                 modifiers: NoteModifiers::default(),
                                 ignore_speed: false,
                             }]
@@ -549,13 +628,20 @@ pub fn parse_chart(text: &str, start: TextPosition, section: &str, ids: &mut IdA
     let mut position = start;
     for c in text.chars() {
         if c == '\n' {
-            position = TextPosition { line: position.line + 1, column: 1 };
+            position = TextPosition {
+                line: position.line + 1,
+                column: 1,
+            };
             continue;
         }
         chars.push((c, position));
         position.column += 1;
     }
-    let mut cursor = Cursor { chars, index: 0, section };
+    let mut cursor = Cursor {
+        chars,
+        index: 0,
+        section,
+    };
     let mut state = State {
         beat: Rational::ZERO,
         bpm: None,
@@ -605,14 +691,19 @@ pub fn parse_chart(text: &str, start: TextPosition, section: &str, ids: &mut IdA
                     })
                 } else {
                     number(&text).and_then(|division| {
-                        Rational::from_integer(4).checked_div(division).map_err(|_| format!("`{{{text}}}` is not a division"))
+                        Rational::from_integer(4)
+                            .checked_div(division)
+                            .map_err(|_| format!("`{{{text}}}` is not a division"))
                     })
                 };
                 match step {
                     Ok(step) if step.is_positive() => state.step = step,
                     Ok(_) => state.chart.diagnostics.push(
-                        Diagnostic::error("simai.invalid_division", format!("`{{{text}}}` is not a positive division"))
-                            .at(cursor.location(position)),
+                        Diagnostic::error(
+                            "simai.invalid_division",
+                            format!("`{{{text}}}` is not a positive division"),
+                        )
+                        .at(cursor.location(position)),
                     ),
                     Err(message) => state
                         .chart
@@ -621,13 +712,24 @@ pub fn parse_chart(text: &str, start: TextPosition, section: &str, ids: &mut IdA
                 }
             }
             '<' if token.is_empty()
-                && matches!((cursor.peek(1), cursor.peek(2), cursor.peek(3)), (Some('H'), Some('S'), Some('*')) | (Some('S'), Some('V'), Some('*'))) =>
+                && matches!(
+                    (cursor.peek(1), cursor.peek(2), cursor.peek(3)),
+                    (Some('H'), Some('S'), Some('*')) | (Some('S'), Some('V'), Some('*'))
+                ) =>
             {
-                let target = if cursor.peek(1) == Some('H') { SpeedTarget::Notes } else { SpeedTarget::Slides };
+                let target = if cursor.peek(1) == Some('H') {
+                    SpeedTarget::Notes
+                } else {
+                    SpeedTarget::Slides
+                };
                 cursor.index += 4;
                 match cursor.read_until('>').map(|text| number(&text)) {
                     Some(Ok(multiplier)) => {
-                        state.chart.speed_changes.push(SpeedChange { beat: state.beat, target, multiplier });
+                        state.chart.speed_changes.push(SpeedChange {
+                            beat: state.beat,
+                            target,
+                            multiplier,
+                        });
                     }
                     Some(Err(message)) => state
                         .chart
@@ -705,7 +807,10 @@ fn dedupe_tempo(tempo: &mut Vec<TempoChange>) {
     for change in tempo.iter() {
         by_beat.insert(change.beat, change.bpm);
     }
-    *tempo = by_beat.into_iter().map(|(beat, bpm)| TempoChange { beat, bpm }).collect();
+    *tempo = by_beat
+        .into_iter()
+        .map(|(beat, bpm)| TempoChange { beat, bpm })
+        .collect();
 }
 
 #[cfg(test)]
@@ -731,7 +836,13 @@ mod tests {
         let beats: Vec<_> = chart.notes.iter().map(|(note, _)| note.beat).collect();
         assert_eq!(beats, [r(0, 1), r(1, 1), r(2, 1), r(5, 2), r(3, 1)]);
         assert_eq!(chart.tempo.len(), 2);
-        assert_eq!(chart.tempo[1], TempoChange { beat: r(3, 1), bpm: r(150, 1) });
+        assert_eq!(
+            chart.tempo[1],
+            TempoChange {
+                beat: r(3, 1),
+                bpm: r(150, 1)
+            }
+        );
         assert_eq!(chart.end_beat, Some(r(7, 2)));
         assert!(chart.diagnostics.is_empty(), "{:?}", chart.diagnostics);
     }
@@ -746,61 +857,149 @@ mod tests {
     #[test]
     fn reads_note_kinds_and_modifiers() {
         let chart = parse("(120){4}1bx/2h[4:1]/B3f/Ch[#1.5]/4$,8$$/5m/C1,");
-        let kinds: Vec<_> = chart.notes.iter().map(|(note, _)| (&note.kind, note.modifiers)).collect();
+        let kinds: Vec<_> = chart
+            .notes
+            .iter()
+            .map(|(note, _)| (&note.kind, note.modifiers))
+            .collect();
         assert_eq!(
             *kinds[0].0,
-            RingNoteKind::Tap { key: key(1), style: TapStyle::Ring },
+            RingNoteKind::Tap {
+                key: key(1),
+                style: TapStyle::Ring
+            },
         );
         assert!(kinds[0].1.is_break && kinds[0].1.is_ex);
         assert_eq!(
             *kinds[1].0,
-            RingNoteKind::Hold { key: key(2), duration: Span::FixedTempo { beats: r(1, 1), bpm: r(120, 1) } }
+            RingNoteKind::Hold {
+                key: key(2),
+                duration: Span::FixedTempo {
+                    beats: r(1, 1),
+                    bpm: r(120, 1)
+                }
+            }
         );
-        assert_eq!(*kinds[2].0, RingNoteKind::Touch { area: "B3".parse().unwrap(), firework: true });
+        assert_eq!(
+            *kinds[2].0,
+            RingNoteKind::Touch {
+                area: "B3".parse().unwrap(),
+                firework: true
+            }
+        );
         assert_eq!(
             *kinds[3].0,
-            RingNoteKind::TouchHold { area: TouchArea::CENTER, duration: Span::Seconds(r(3, 2)), firework: false }
+            RingNoteKind::TouchHold {
+                area: TouchArea::CENTER,
+                duration: Span::Seconds(r(3, 2)),
+                firework: false
+            }
         );
-        assert_eq!(*kinds[4].0, RingNoteKind::Tap { key: key(4), style: TapStyle::Star });
-        assert_eq!(*kinds[5].0, RingNoteKind::Tap { key: key(8), style: TapStyle::RotatingStar });
+        assert_eq!(
+            *kinds[4].0,
+            RingNoteKind::Tap {
+                key: key(4),
+                style: TapStyle::Star
+            }
+        );
+        assert_eq!(
+            *kinds[5].0,
+            RingNoteKind::Tap {
+                key: key(8),
+                style: TapStyle::RotatingStar
+            }
+        );
         assert!(kinds[6].1.is_mine);
-        assert_eq!(*kinds[7].0, RingNoteKind::Touch { area: TouchArea::CENTER, firework: false });
+        assert_eq!(
+            *kinds[7].0,
+            RingNoteKind::Touch {
+                area: TouchArea::CENTER,
+                firework: false
+            }
+        );
         assert!(chart.diagnostics.is_empty(), "{:?}", chart.diagnostics);
     }
 
     #[test]
     fn reads_slides() {
         let chart = parse("(120){4}1-5[8:1]*>3[160#2],2bq7-4[3##8:3],7?^5b[8:1],1V35[4:1],3-6[8:1]p1[8:1],");
-        let RingNoteKind::Slide { key: start, head, tracks } = &chart.notes[0].0.kind else { panic!() };
+        let RingNoteKind::Slide {
+            key: start,
+            head,
+            tracks,
+        } = &chart.notes[0].0.kind
+        else {
+            panic!()
+        };
         assert_eq!((*start, *head), (key(1), SlideHead::Star));
         assert_eq!(tracks.len(), 2);
-        assert_eq!(tracks[0].segments[0], SlideSegment { shape: SlideShape::Straight, end: key(5), via: None });
-        assert_eq!(tracks[0].wait, Span::FixedTempo { beats: r(1, 1), bpm: r(120, 1) });
-        assert_eq!(tracks[0].duration, SlideDuration::Total(Span::FixedTempo { beats: r(1, 2), bpm: r(120, 1) }));
+        assert_eq!(
+            tracks[0].segments[0],
+            SlideSegment {
+                shape: SlideShape::Straight,
+                end: key(5),
+                via: None
+            }
+        );
+        assert_eq!(
+            tracks[0].wait,
+            Span::FixedTempo {
+                beats: r(1, 1),
+                bpm: r(120, 1)
+            }
+        );
+        assert_eq!(
+            tracks[0].duration,
+            SlideDuration::Total(Span::FixedTempo {
+                beats: r(1, 2),
+                bpm: r(120, 1)
+            })
+        );
         // `>` from key 1 (upper half) turns clockwise.
         assert_eq!(tracks[1].segments[0].shape, SlideShape::Arc { clockwise: true });
-        assert_eq!(tracks[1].wait, Span::FixedTempo { beats: r(1, 1), bpm: r(160, 1) });
+        assert_eq!(
+            tracks[1].wait,
+            Span::FixedTempo {
+                beats: r(1, 1),
+                bpm: r(160, 1)
+            }
+        );
         assert_eq!(tracks[1].duration, SlideDuration::Total(Span::Seconds(r(2, 1))));
 
         let second = &chart.notes[1].0;
         assert!(second.modifiers.is_break);
-        let RingNoteKind::Slide { tracks, .. } = &second.kind else { panic!() };
+        let RingNoteKind::Slide { tracks, .. } = &second.kind else {
+            panic!()
+        };
         assert_eq!(tracks[0].segments.len(), 2);
         assert_eq!(tracks[0].segments[0].shape, SlideShape::CenterLoop { clockwise: true });
         assert_eq!(tracks[0].wait, Span::Seconds(r(3, 1)));
 
         let third = &chart.notes[2].0;
         assert!(!third.modifiers.is_break);
-        let RingNoteKind::Slide { head, tracks, .. } = &third.kind else { panic!() };
+        let RingNoteKind::Slide { head, tracks, .. } = &third.kind else {
+            panic!()
+        };
         assert_eq!(*head, SlideHead::Hidden { fade_in: true });
         assert!(tracks[0].modifiers.is_break);
         // 7 to 5 is two steps counter-clockwise.
         assert_eq!(tracks[0].segments[0].shape, SlideShape::Arc { clockwise: false });
 
-        let RingNoteKind::Slide { tracks, .. } = &chart.notes[3].0.kind else { panic!() };
-        assert_eq!(tracks[0].segments[0], SlideSegment { shape: SlideShape::ViaKey, end: key(5), via: Some(key(3)) });
+        let RingNoteKind::Slide { tracks, .. } = &chart.notes[3].0.kind else {
+            panic!()
+        };
+        assert_eq!(
+            tracks[0].segments[0],
+            SlideSegment {
+                shape: SlideShape::ViaKey,
+                end: key(5),
+                via: Some(key(3))
+            }
+        );
 
-        let RingNoteKind::Slide { tracks, .. } = &chart.notes[4].0.kind else { panic!() };
+        let RingNoteKind::Slide { tracks, .. } = &chart.notes[4].0.kind else {
+            panic!()
+        };
         assert!(matches!(&tracks[0].duration, SlideDuration::PerSegment(spans) if spans.len() == 2));
         assert!(chart.diagnostics.is_empty(), "{:?}", chart.diagnostics);
     }
@@ -822,12 +1021,21 @@ mod tests {
     fn unreadable_notes_are_kept_with_a_location() {
         let chart = parse("(120){4}1,\n  9x,2,");
         assert_eq!(chart.notes.len(), 3);
-        assert_eq!(chart.notes[1].0.kind, RingNoteKind::Raw { format: "simai".into(), text: "9x".into() });
+        assert_eq!(
+            chart.notes[1].0.kind,
+            RingNoteKind::Raw {
+                format: "simai".into(),
+                text: "9x".into()
+            }
+        );
         let diagnostic = &chart.diagnostics[0];
         assert_eq!(diagnostic.code, "simai.unreadable_note");
         assert_eq!(
             diagnostic.location,
-            Some(Location::Text { section: Some("inote_1".into()), position: TextPosition { line: 2, column: 3 } })
+            Some(Location::Text {
+                section: Some("inote_1".into()),
+                position: TextPosition { line: 2, column: 3 }
+            })
         );
     }
 
@@ -836,7 +1044,14 @@ mod tests {
         let chart = parse("(120){4}|| a comment, with commas\n<HS*1.5>1,<SV*0.5>,E");
         assert_eq!(chart.notes.len(), 1);
         assert_eq!(chart.speed_changes.len(), 2);
-        assert_eq!(chart.speed_changes[1], SpeedChange { beat: r(1, 1), target: SpeedTarget::Slides, multiplier: r(1, 2) });
+        assert_eq!(
+            chart.speed_changes[1],
+            SpeedChange {
+                beat: r(1, 1),
+                target: SpeedTarget::Slides,
+                multiplier: r(1, 2)
+            }
+        );
     }
 
     #[test]
