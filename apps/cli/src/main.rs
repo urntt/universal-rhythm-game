@@ -451,7 +451,7 @@ fn adapt(
 ) -> Result<(urg_urc::Document, Option<(Target, Report)>)> {
     let target = match (to, playfield) {
         (Format::Simai, None | Some(PlayfieldArg::Ring)) => Target::Ring,
-        (Format::Rpe | Format::Pec | Format::Pez, None | Some(PlayfieldArg::Lines)) => Target::Lines,
+        (Format::Rpe | Format::Pec | Format::Pgr | Format::Pez, None | Some(PlayfieldArg::Lines)) => Target::Lines,
         (Format::Urc, Some(playfield)) => playfield.into(),
         (Format::Urc, None) => return Ok((loaded.document.clone(), None)),
         (_, Some(playfield)) => bail!("{} charts cannot hold the {playfield:?} playfield", to.name()),

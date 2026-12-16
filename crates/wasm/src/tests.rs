@@ -10,16 +10,18 @@ use crate::{ApiError, Chart, Format, detect, parse_options, parse_target};
 const SIMAI: &[u8] = include_bytes!("../../../tests/samples/simai/features/maidata.txt");
 const RPE: &[u8] = include_bytes!("../../../tests/samples/rpe/features/chart.json");
 const PEC: &[u8] = include_bytes!("../../../tests/samples/pec/features/chart.pec");
+const PGR: &[u8] = include_bytes!("../../../tests/samples/pgr/features/chart.json");
 
 #[test]
 fn formats_are_detected_from_bytes() {
     assert_eq!(detect(SIMAI), Some(Format::Simai));
     assert_eq!(detect(RPE), Some(Format::Rpe));
     assert_eq!(detect(PEC), Some(Format::Pec));
+    assert_eq!(detect(PGR), Some(Format::Pgr));
     assert_eq!(detect(b"PK\x03\x04rest"), Some(Format::Urc));
     assert_eq!(detect(b"hello"), None);
     assert!(matches!(Chart::read(b"hello", None), Err(ApiError::UndetectedFormat)));
-    for format in [Format::Urc, Format::Simai, Format::Rpe, Format::Pec] {
+    for format in [Format::Urc, Format::Simai, Format::Rpe, Format::Pec, Format::Pgr] {
         assert_eq!(Format::parse(format.name()).ok(), Some(format));
     }
     assert!(matches!(Format::parse("osu"), Err(ApiError::UnknownFormat(name)) if name == "osu"));

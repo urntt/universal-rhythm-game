@@ -8,10 +8,10 @@
 | --- | --- |
 | [M1 功能范围](../VISION.md#m1-功能范围) | URC 模型与序列化、时间系统、Simai、RPE、资源打包解包、原格式往返、跨玩法转换（严格与尽力）、校验、错误定位、转换报告、CLI 的 `info`、`validate`、`import`、`export`、`convert`、`pack`、`unpack` 均已实现 |
 | [M1 验收的四条路径](../VISION.md#m1-验收标准) | 均有自动化测试，见[跨玩法转换](compatibility/conversion.md#验证) |
-| 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md)、[PEC](compatibility/pec.md) 和 [Phira 谱面包](compatibility/pez.md)兼容说明 |
+| 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md)、[PEC](compatibility/pec.md)、[Phigros 官方谱面](compatibility/pgr.md) 和 [Phira 谱面包](compatibility/pez.md)兼容说明 |
 | 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
 | 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21）；CI 中的 `cargo-llvm-cov` 覆盖率报告；`fuzz/` 中的 `cargo-fuzz` 目标与每周运行的 Fuzz 工作流 |
-| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39）；预编译 CLI 的构建与草稿发布流程（D40）；批量转换的输出命名模板与改名另存（D41）；RPE 控制曲线读作 URC 的 `controls`（D42）；CLI 手动检查更新（D43）；Phira `.pez` 谱面包读写（D44）；PEC 读取（D45） |
+| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39）；预编译 CLI 的构建与草稿发布流程（D40）；批量转换的输出命名模板与改名另存（D41）；RPE 控制曲线读作 URC 的 `controls`（D42）；CLI 手动检查更新（D43）；Phira `.pez` 谱面包读写（D44）；PEC 读取（D45）；Phigros 官方 JSON 读取（D46） |
 
 ## 下一步从哪里继续
 
@@ -72,6 +72,7 @@
 | D43 | `urg check-update [--channel stable\|preview]` 读取 GitHub Releases 中非草稿的 `cli-v*` 版本，按语义化版本比较；预览版默认看预览渠道，正式版默认只看正式版。只在运行该命令时联网，请求只带 `User-Agent: urg/<版本>`，不自动检查。HTTP 用 `ureq`，TLS 用 rustls 的 ring 后端和系统证书（`rustls-platform-verifier`），以便系统信任的代理也能用 | 完成 VISION M2“CLI 集成与维护”中的检查更新，D40 有了发布渠道。手动触发符合“纯离线模式下应用不主动联网”和隐私约定。ring 在 rustls 中标为弃用只因缺少后量子密钥交换，读取公开版本列表不受影响；aws-lc-rs 在部分发布目标上需要更重的 C 工具链。若以后客户端需要自动检查，另按隐私设置设计 |
 | D44 | 新包 `urg-format-pez` 读写 Phira `.pez` 谱面包，也接受含 `info.yml`、`info.txt` 或 `info.csv` 的文件夹。读取顺序、字段默认值、单一顶层文件夹和无信息文件时的推断按 Phira 源码核对；信息文件的 `offset`（秒）与谱面偏移合并，写出时只写在 `chart.json` 中；URC 没有对应字段的信息存入扩展字段 `pez`。包内只支持 RPE 谱面，其他格式拒绝读取。YAML 用 `serde_norway`（与 Phira 的 `serde_yaml` 同为 libyaml，`MIT OR Apache-2.0`）。该包不实现 `ChartFormat`、不做文件读写，解压由新函数 `urg_urc::package::extract` 负责 | VISION 最低兼容目标要求验证 `.pez` 的导入导出、包内格式识别、元数据、偏移和资源引用。偏移合并后播放效果不变，又避免两处偏移在转换中被误读。PEC、官方 JSON 和 PBC 适配器较大，按格式单独做；实测谱面包核对仍待真实样谱 |
 | D45 | 新包 `urg-format-pec` 把 PhiEdit 的 PEC 读成判定线谱面，坐标换算为 RPE 单位，之后的转换和写出与 RPE 相同；暂不写出 PEC。命令和数值的含义按 Phira `prpr/src/parse/pec.rs` 核对：偏移提前 0.15 秒、`cv` 除以 5.85、重叠事件按结束拍排序后截断、`#`/`&` 可写在音符同一行、负不透明度原样保留。Phira 整张拒绝的情况（未知命令、参数错误、第一个事件就是动画）改为跳过该行或保持终值并逐项警告。缓动编号借用 `urg-format-rpe` 的表。`.pez` 按 `format` 或谱面内容选择 RPE 或 PEC；CLI、批量查找、`urg-wasm` 和 Fuzz 同步支持 | VISION 的 Phigros 系最低兼容目标包含 PEC，Phira 谱面包里也常见 PEC。写出 PEC 用处较小且会丢失 RPE 的扩展事件，暂缓；按“尽量读出并报告”的原则，坏行不让整张谱面失败 |
+| D46 | 新包 `urg-format-pgr` 把 Phigros 官方 JSON（`formatVersion` 1 和 3）读成判定线谱面，坐标换算为 RPE 单位；暂不写出。字段和数值按 Phira `prpr/src/parse/pgr.rs` 核对：时间为线自身 BPM 的 1/32 拍、版本 1 的打包坐标、旋转取反、流速乘 4.5、Hold 流速固定为 1、`floorPosition` 忽略。谱面 BPM 取第一条线，其他线的时间按 BPM 比例换算，避免 RPE 的 `bpmfactor`（Phira 忽略它）。Phira 整张拒绝的情况改为跳过并逐项警告。`.pez` 的 `format: pgr` 或内容为官方 JSON 时也能读取；CLI、批量查找、`urg-wasm` 和 Fuzz 同步支持 | VISION 的 Phigros 系最低兼容目标包含官方 JSON。写出官方格式需要把 RPE 的缓动、多层事件和父线烘焙成线性事件，工作量较大，暂缓 |
 
 ## 参考项目
 

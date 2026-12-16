@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use urg_core::Diagnostic;
 use urg_format_pec::Pec;
+use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::package::{self, DOCUMENT_FILE};
@@ -24,6 +25,8 @@ pub enum Format {
     Rpe,
     /// PhiEdit text (`.pec`). Read only.
     Pec,
+    /// Official Phigros JSON. Read only.
+    Pgr,
     /// Phira chart package: a `.pez` archive, or a folder with `info.yml`, `info.txt` or `info.csv`.
     Pez,
 }
@@ -35,6 +38,7 @@ impl Format {
             Self::Simai => "simai",
             Self::Rpe => "rpe",
             Self::Pec => "pec",
+            Self::Pgr => "pgr",
             Self::Pez => "pez",
         }
     }
@@ -45,6 +49,7 @@ impl Format {
             Self::Simai => Some(&Simai),
             Self::Rpe => Some(&Rpe),
             Self::Pec => Some(&Pec),
+            Self::Pgr => Some(&Pgr),
             Self::Pez => None,
         }
     }
@@ -177,6 +182,9 @@ pub fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
     if Rpe.detect(bytes) {
         return Some(Format::Rpe);
     }
+    if Pgr.detect(bytes) {
+        return Some(Format::Pgr);
+    }
     if Pec.detect(bytes) {
         return Some(Format::Pec);
     }
@@ -206,12 +214,15 @@ fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
         if Rpe.detect(&bytes) {
             return Ok((path, Format::Rpe));
         }
+        if Pgr.detect(&bytes) {
+            return Ok((path, Format::Pgr));
+        }
         if Pec.detect(&bytes) {
             return Ok((path, Format::Pec));
         }
     }
     bail!(
-        "{} holds no urc.json, maidata.txt, Phira info file, RPE chart or PEC chart",
+        "{} holds no urc.json, maidata.txt, Phira info file, RPE, official Phigros or PEC chart",
         folder.display()
     )
 }
@@ -530,7 +541,7 @@ pub fn save(
             }
         }
         Format::Pez => unreachable!("written by save_pez"),
-        Format::Simai | Format::Rpe | Format::Pec => {
+        Format::Simai | Format::Rpe | Format::Pec | Format::Pgr => {
             let adapter = format.adapter().context("no adapter")?;
             let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
             diagnostics.extend(exported.diagnostics);

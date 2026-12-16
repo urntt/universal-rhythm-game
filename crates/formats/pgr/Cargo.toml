@@ -1,0 +1,17 @@
+[package]
+name = "urg-format-pgr"
+version = "0.1.0-alpha.1"
+description = "Official Phigros JSON chart reader for the Universal Rhythm Chart model."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+urg-core.workspace = true
+urg-urc.workspace = true
+
+[lints]
+workspace = true

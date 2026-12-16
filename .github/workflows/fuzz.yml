@@ -33,6 +33,8 @@ jobs:
             seeds: tests/samples/rpe/features/chart.json tests/samples/broken/truncated.json
           - target: pec
             seeds: tests/samples/pec/features/chart.pec
+          - target: pgr
+            seeds: tests/samples/pgr/features/chart.json
           - target: urc
             seeds: ""
           - target: pez_info

@@ -13,12 +13,14 @@ const urg = createRequire(import.meta.url)(join(pkg, "urg_wasm.js"));
 const simai = readFileSync(join(samples, "simai/features/maidata.txt"));
 const rpe = readFileSync(join(samples, "rpe/features/chart.json"));
 const pec = readFileSync(join(samples, "pec/features/chart.pec"));
+const pgr = readFileSync(join(samples, "pgr/features/chart.json"));
 
 assert.match(urg.version(), /^\d+\.\d+\.\d+/);
 assert.equal(urg.detectFormat(simai), "simai");
 assert.equal(urg.detectFormat(rpe), "rpe");
 assert.equal(urg.detectFormat(pec), "pec");
 assert.equal(urg.Chart.read(pec).format, "pec");
+assert.equal(urg.detectFormat(pgr), "pgr");
 assert.equal(urg.detectFormat(new TextEncoder().encode("hello")), undefined);
 
 const chart = urg.Chart.read(simai);

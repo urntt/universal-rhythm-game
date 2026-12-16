@@ -14,6 +14,7 @@ libfuzzer-sys = "0.4"
 urg-converter = { path = "../crates/converter" }
 urg-format-pez = { path = "../crates/formats/pez" }
 urg-format-pec = { path = "../crates/formats/pec" }
+urg-format-pgr = { path = "../crates/formats/pgr" }
 urg-format-rpe = { path = "../crates/formats/rpe" }
 urg-format-simai = { path = "../crates/formats/simai" }
 urg-urc = { path = "../crates/urc" }
@@ -39,6 +40,13 @@ bench = false
 [[bin]]
 name = "pec"
 path = "fuzz_targets/pec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pgr"
+path = "fuzz_targets/pgr.rs"
 test = false
 doc = false
 bench = false

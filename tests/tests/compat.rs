@@ -5,6 +5,7 @@ use std::path::Path;
 
 use urg_converter::{Strategy, Target, convert};
 use urg_format_pec::Pec;
+use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::package::{document_to_json, parse_document_with_diagnostics};
@@ -27,7 +28,16 @@ fn imported() -> Vec<(&'static str, Document)> {
         .import(&sample("pec/features/chart.pec"))
         .expect("the sample imports")
         .document;
-    let mut documents = vec![("simai", simai.clone()), ("rpe", rpe.clone()), ("pec", pec)];
+    let pgr = Pgr
+        .import(&sample("pgr/features/chart.json"))
+        .expect("the sample imports")
+        .document;
+    let mut documents = vec![
+        ("simai", simai.clone()),
+        ("rpe", rpe.clone()),
+        ("pec", pec),
+        ("pgr", pgr),
+    ];
     for (name, document, target) in [
         ("simai as lines", simai, Target::Lines),
         ("rpe as ring", rpe, Target::Ring),

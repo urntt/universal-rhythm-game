@@ -13,6 +13,7 @@ serde_json.workspace = true
 serde_norway.workspace = true
 urg-core.workspace = true
 urg-format-pec.workspace = true
+urg-format-pgr.workspace = true
 urg-format-rpe.workspace = true
 urg-urc.workspace = true
 

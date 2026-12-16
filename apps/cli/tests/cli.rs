@@ -460,15 +460,16 @@ fn batch_validate_finds_every_sample() {
         .iter()
         .filter_map(|job| job["input"].as_str())
         .collect();
-    assert_eq!(inputs.len(), 4, "{inputs:?}");
+    assert_eq!(inputs.len(), 5, "{inputs:?}");
     assert!(inputs.iter().any(|input| input.ends_with("chart.json")));
     assert!(inputs.iter().any(|input| input.ends_with("chart.pec")));
+    assert!(inputs.iter().any(|input| input.contains("pgr")));
     assert!(
         inputs
             .iter()
             .any(|input| input.ends_with("features") && input.contains("simai"))
     );
-    assert_eq!(value["totals"]["checked"], 4);
+    assert_eq!(value["totals"]["checked"], 5);
 }
 
 #[test]
@@ -493,14 +494,15 @@ fn batch_convert_mirrors_folders_and_respects_existing_outputs() {
 
     let dry = run(&["--dry-run"]);
     assert!(dry.status.success(), "{}", String::from_utf8_lossy(&dry.stderr));
-    assert_eq!(json(&dry)["totals"]["checked"], 4);
+    assert_eq!(json(&dry)["totals"]["checked"], 5);
     assert!(!out.exists(), "a dry run writes nothing");
 
     let first = run(&[]);
     assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
-    assert_eq!(json(&first)["totals"]["written"], 4);
+    assert_eq!(json(&first)["totals"]["written"], 5);
     assert!(out.join("rpe/features/chart/maidata.txt").is_file());
     assert!(out.join("pec/features/chart/maidata.txt").is_file());
+    assert!(out.join("pgr/features/chart/maidata.txt").is_file());
     assert!(out.join("simai/features/maidata.txt").is_file());
     assert!(out.join("broken/maidata.txt").is_file());
     let rpe_job = json(&first)["jobs"]
@@ -518,15 +520,15 @@ fn batch_convert_mirrors_folders_and_respects_existing_outputs() {
 
     let again = run(&[]);
     assert!(!again.status.success(), "existing outputs fail by default");
-    assert_eq!(json(&again)["totals"]["failed"], 4);
+    assert_eq!(json(&again)["totals"]["failed"], 5);
 
     let skipped = run(&["--existing", "skip"]);
     assert!(skipped.status.success());
-    assert_eq!(json(&skipped)["totals"]["skipped"], 4);
+    assert_eq!(json(&skipped)["totals"]["skipped"], 5);
 
     let overwritten = run(&["--existing", "overwrite"]);
     assert!(overwritten.status.success());
-    assert_eq!(json(&overwritten)["totals"]["written"], 4);
+    assert_eq!(json(&overwritten)["totals"]["written"], 5);
 }
 
 #[test]
@@ -552,16 +554,22 @@ fn batch_convert_names_outputs_from_a_template_and_renames_on_conflict() {
     };
 
     let first = run(&[]);
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
     assert!(out.join("URG contributors/URG Sample Features.urc").is_file());
     assert!(out.join("URG contributors/URG Sample Lines.urc").is_file());
     // The broken sample has a title and no artist, so `{artist}` falls back to its folder name.
     assert!(out.join("broken/Broken.urc").is_file());
+    // The PEC and official Phigros samples have neither, so both fall back to `chart/chart`. The second one fails
+    // without `--existing rename`.
+    assert_eq!(first.status.code(), Some(1));
+    assert_eq!(json(&first)["totals"]["written"], 4);
+    assert_eq!(json(&first)["totals"]["failed"], 1);
+    assert!(out.join("chart/chart.urc").is_file());
 
     let renamed = run(&["--existing", "rename", "--playfield", "ring", "--reports", "json"]);
     assert!(renamed.status.success(), "{}", String::from_utf8_lossy(&renamed.stderr));
-    assert_eq!(json(&renamed)["totals"]["written"], 4);
+    assert_eq!(json(&renamed)["totals"]["written"], 5);
     assert!(out.join("URG contributors/URG Sample Features (2).urc").is_file());
+    assert!(out.join("chart/chart (2).urc").is_file() && out.join("chart/chart (3).urc").is_file());
     assert!(
         out.join("URG contributors/URG Sample Lines (2).report.json").is_file(),
         "the report follows the new name"
@@ -621,7 +629,7 @@ fn batch_convert_writes_a_report_per_converted_chart() {
         .collect();
     assert_eq!(
         reported.len(),
-        4,
+        5,
         "every chart gets a report, even when nothing changed: {reported:?}"
     );
     // Paths compare by component, so `/` and `\` match on Windows.
@@ -1034,15 +1042,11 @@ fn phira_packages_with_other_chart_formats_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("Song");
     fs::create_dir(&source).unwrap();
-    fs::write(source.join("info.yml"), "chart: chart.json\n").unwrap();
-    fs::write(
-        source.join("chart.json"),
-        r#"{"formatVersion": 3, "offset": 0, "judgeLineList": []}"#,
-    )
-    .unwrap();
+    fs::write(source.join("info.yml"), "chart: chart.pbc\n").unwrap();
+    fs::write(source.join("chart.pbc"), b"\x00\x01binary").unwrap();
     let output = urg(&["info", path(&source)]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("official Phigros"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("PBC"));
 }
 
 const PEC_CHART: &str = "150\nbp 0.00 120.00\ncp 0 0.00 1024 700\nca 0 0.00 255\ncv 0 0.00 7.00\n\
@@ -1093,4 +1097,37 @@ fn pec_charts_read_and_convert() {
     ]);
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("writing PEC is not supported"));
+}
+
+#[test]
+fn official_phigros_charts_read_and_convert() {
+    let dir = tempfile::tempdir().unwrap();
+    let chart = dir.path().join("official.json");
+    let text = r#"{"formatVersion": 3, "offset": 0.5, "judgeLineList": [{"bpm": 120,
+        "speedEvents": [{"startTime": 0, "endTime": 1e9, "value": 1}],
+        "notesAbove": [{"type": 1, "time": 32, "positionX": 1, "holdTime": 0, "speed": 1, "floorPosition": 0}],
+        "notesBelow": [{"type": 3, "time": 64, "positionX": -1, "holdTime": 32, "speed": 1, "floorPosition": 0}]}]}"#;
+    fs::write(&chart, text).unwrap();
+    let output = urg(&["info", "--json", path(&chart)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let info = json(&output);
+    assert_eq!(info["source_format"], "pgr");
+    assert_eq!(info["charts"][0]["offset_seconds"], "0.5");
+
+    let rpe = dir.path().join("chart.rpe.json");
+    let output = urg(&["convert", path(&chart), "--to", "rpe", "-o", path(&rpe)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let written: Value = serde_json::from_slice(&fs::read(&rpe).unwrap()).unwrap();
+    assert_eq!(written["judgeLineList"][0]["notes"].as_array().unwrap().len(), 2);
+
+    let output = urg(&[
+        "convert",
+        path(&chart),
+        "--to",
+        "pgr",
+        "-o",
+        path(&dir.path().join("out.json")),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not supported yet"));
 }

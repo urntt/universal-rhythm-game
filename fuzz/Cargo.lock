@@ -354,7 +354,17 @@ dependencies = [
  "serde_norway",
  "urg-core",
  "urg-format-pec",
+ "urg-format-pgr",
  "urg-format-rpe",
+ "urg-urc",
+]
+
+[[package]]
+name = "urg-format-pgr"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde_json",
+ "urg-core",
  "urg-urc",
 ]
 
@@ -388,6 +398,7 @@ dependencies = [
  "urg-converter",
  "urg-format-pec",
  "urg-format-pez",
+ "urg-format-pgr",
  "urg-format-rpe",
  "urg-format-simai",
  "urg-urc",

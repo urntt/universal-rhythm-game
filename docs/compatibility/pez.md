@@ -9,7 +9,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 1. 压缩包顶层只有一个文件夹、没有其他文件时，以该文件夹为根，与 Phira 一致。
 2. 依次查找 `info.yml`、`info.txt`、`info.csv`，用找到的第一个。三者都没有时，谱面取根目录下按名称排在最前的 `.json` 或 `.pec` 文件，音频和曲绘先用谱面 `META` 中写的文件，没有时取根目录下第一个音频（`mp3`、`ogg`、`wav`、`flac`、`aac`）和图片（`png`、`jpg`、`jpeg`、`bmp`、`gif`、`webp`、`avif`、`ppm`）。
 3. 有信息文件时，谱面默认为 `chart.json`，音频默认为 `song.mp3`，曲绘默认为 `background.png`，与 Phira 一致。文件不存在时报告 `pez.missing_resource` 并跳过该资源。
-4. `format` 为 `rpe` 时用 [RPE 适配器](rpe.md)读取谱面，为 `pec` 时用 [PEC 适配器](pec.md)。没有写 `format` 时按谱面内容判断。`format` 为 `pgr`、`pbc` 等其他值，`format: rpe` 而谱面不是 RPE，或谱面既不是 RPE 也不是 PEC（如 Phigros 官方 JSON）时，整个包拒绝读取并说明原因；这些格式的适配器尚未实现。
+4. `format` 为 `rpe` 时用 [RPE 适配器](rpe.md)读取谱面，为 `pec` 时用 [PEC 适配器](pec.md)，为 `pgr` 时用 [Phigros 官方谱面适配器](pgr.md)。没有写 `format` 时按谱面内容判断。`format` 为 `pbc` 等其他值，`format: rpe` 而谱面不是 RPE，或谱面不是这三种格式（如 PBC）时，整个包拒绝读取并说明原因；这些格式的适配器尚未实现。
 
 ## 信息文件
 
@@ -60,5 +60,5 @@ Phira 播放时把谱面偏移（RPE 的 `META.offset` 除以 1000）与信息�
 
 ## 已知限制
 
-- 包内的 Phigros 官方 JSON 和 PBC 谱面尚不支持，需要先实现这些格式的适配器。
+- 包内的 PBC 谱面尚不支持，需要先实现该格式的适配器。
 - `info.yml` 用 `serde_norway` 解析。它与 Phira 使用的 `serde_yaml` 同样基于 libyaml，对 YAML 的理解应当一致，但尚未用真实谱面包逐项核对。

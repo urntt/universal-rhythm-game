@@ -2,9 +2,10 @@
 //!
 //! A `.pez` file is a zip archive that holds one chart, its audio and cover, and an information file. Phira reads
 //! `info.yml`, or the older `info.txt` or `info.csv`, and guesses the files when there is none. This crate follows
-//! that order and maps the package to a URC document. It reads RPE charts with [`urg_format_rpe`] and PEC charts
-//! with [`urg_format_pec`]; packages with official Phigros charts are refused for now. Information that URC has no
-//! field for is kept in the `pez` extension namespace and written back on export.
+//! that order and maps the package to a URC document. It reads RPE charts with [`urg_format_rpe`], PEC charts
+//! with [`urg_format_pec`] and official Phigros charts with [`urg_format_pgr`]; packages with PBC charts are refused
+//! for now. Information that URC has no field for is kept in the `pez` extension namespace and written back on
+//! export.
 //!
 //! The crate does no file or archive input and output itself, so callers can read packages from a folder, a zip
 //! archive or memory: [`import`] takes the list of file names and a function that reads one file, and [`export`]
@@ -40,6 +41,7 @@ use std::path::Path;
 use serde_json::{Map, Value};
 use urg_core::{Diagnostic, Location, Rational};
 use urg_format_pec::Pec;
+use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_urc::{ChartFormat, Document, ExportOptions, Extensions, FormatError, ImportOutput, Resource, ResourceKind};
 
@@ -152,8 +154,8 @@ fn take_text(map: &mut Map<String, Value>, key: &str, diagnostics: &mut Vec<Diag
 ///
 /// # Errors
 ///
-/// Returns an error when the information file is broken, the chart is missing or neither an RPE nor a PEC chart, or
-/// the chart cannot be read at all.
+/// Returns an error when the information file is broken, the chart is missing or not an RPE, PEC or official Phigros
+/// chart, or the chart cannot be read at all.
 pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<Imported, FormatError> {
     let root = root_of(names);
     let mut local: Vec<&str> = names.iter().filter_map(|name| name.strip_prefix(&root)).collect();
@@ -191,20 +193,21 @@ pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -
     let reader: &dyn ChartFormat = match format.as_deref() {
         Some("rpe") => &Rpe,
         Some("pec") => &Pec,
+        Some("pgr") => &Pgr,
         None if Rpe.detect(&bytes) => &Rpe,
+        None if Pgr.detect(&bytes) => &Pgr,
         None if Pec.detect(&bytes) => &Pec,
         None => {
             return Err(unreadable(
                 format!(
-                    "`{chart_file}` is neither an RPE nor a PEC chart, such as an official Phigros chart; only RPE \
-                         and PEC charts are supported yet"
+                    "`{chart_file}` is not an RPE, official Phigros or PEC chart; PBC charts are not supported yet"
                 ),
                 &chart_file,
             ));
         }
         Some(format) => {
             return Err(unreadable(
-                format!("{format} charts are not supported yet; only RPE and PEC charts are"),
+                format!("{format} charts are not supported yet; only RPE, PEC and official Phigros (pgr) charts are"),
                 &chart_file,
             ));
         }
@@ -585,6 +588,21 @@ mod tests {
     }
 
     #[test]
+    fn reads_official_phigros_charts() {
+        let official = br#"{"formatVersion": 3, "offset": 0.25, "judgeLineList": [{"bpm": 100,
+            "notesAbove": [{"type": 1, "time": 32, "positionX": 0, "speed": 1}]}]}"#;
+        let imported = package(&[("info.yml", b"chart: c.json\n"), ("c.json", official)]).unwrap();
+        let chart = &imported.output.document.charts[0];
+        assert_eq!(chart.lines.as_ref().unwrap().lines[0].notes.len(), 1);
+        assert_eq!(chart.timing.offset, Rational::new(1, 4).unwrap());
+        let imported = package(&[("info.yml", b"chart: c.json\nformat: pgr\n"), ("c.json", official)]).unwrap();
+        assert_eq!(
+            imported.output.document.charts[0].timing.tempo.changes()[0].bpm,
+            Rational::from_integer(100)
+        );
+    }
+
+    #[test]
     fn other_chart_formats_are_refused() {
         let error = package(&[("info.yml", b"format: pbc\n"), ("chart.json", CHART.as_bytes())]).unwrap_err();
         assert!(error.to_string().contains("pbc charts are not supported"), "{error}");
@@ -596,9 +614,9 @@ mod tests {
         assert!(error.to_string().contains("not an RPE chart"), "{error}");
         let error = package(&[("info.yml", b"format: pec\n"), ("chart.json", CHART.as_bytes())]).unwrap_err();
         assert!(error.to_string().contains("offset"), "{error}");
-        let official = br#"{"formatVersion": 3, "offset": 0, "judgeLineList": []}"#;
-        let error = package(&[("info.yml", b"chart: c.json\n"), ("c.json", official)]).unwrap_err();
-        assert!(error.to_string().contains("official Phigros"), "{error}");
+        let pbc = b"\x00\x01binary";
+        let error = package(&[("info.yml", b"chart: c.pbc\n"), ("c.pbc", pbc)]).unwrap_err();
+        assert!(error.to_string().contains("PBC"), "{error}");
         let error = package(&[("info.yml", b"name: x\n")]).unwrap_err();
         assert!(error.to_string().contains("missing"), "{error}");
         assert!(package(&[("song.ogg", b"")]).is_err());

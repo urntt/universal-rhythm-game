@@ -11,6 +11,7 @@ use std::path::Path;
 
 use urg_converter::{Strategy, Target, convert};
 use urg_format_pec::Pec;
+use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::{ChartFormat, ExportOptions};
@@ -147,9 +148,15 @@ fn damaged_pec_charts_do_not_crash() {
 }
 
 #[test]
+fn damaged_official_phigros_charts_do_not_crash() {
+    fuzz(&Pgr, "pgr/features/chart.json", 1500);
+}
+
+#[test]
 fn the_samples_themselves_survive_the_pipeline() {
     assert!(!exercise(&Simai, &sample("simai/features/maidata.txt")));
     assert!(!exercise(&Pec, &sample("pec/features/chart.pec")));
+    assert!(!exercise(&Pgr, &sample("pgr/features/chart.json")));
     assert!(!exercise(&Rpe, &sample("rpe/features/chart.json")));
     assert!(!exercise(&Simai, &sample("broken/maidata.txt")));
     assert!(!exercise(&Rpe, &sample("broken/truncated.json")));

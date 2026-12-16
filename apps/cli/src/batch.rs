@@ -71,8 +71,9 @@ impl Select {
         match self {
             Self::Charts => match extension {
                 Some("urc" | "pez" | "pec") => true,
-                Some("json") => fs::read(path)
-                    .is_ok_and(|bytes| matches!(detect_file(path, &bytes), Some(Format::Urc | Format::Rpe))),
+                Some("json") => fs::read(path).is_ok_and(|bytes| {
+                    matches!(detect_file(path, &bytes), Some(Format::Urc | Format::Rpe | Format::Pgr))
+                }),
                 _ => false,
             },
             Self::UrcFolders => false,
@@ -307,7 +308,7 @@ impl ConvertSettings {
         match self.to {
             Format::Urc => ".urc",
             Format::Pez => ".pez",
-            Format::Simai | Format::Rpe | Format::Pec => "",
+            Format::Simai | Format::Rpe | Format::Pec | Format::Pgr => "",
         }
     }
 }
