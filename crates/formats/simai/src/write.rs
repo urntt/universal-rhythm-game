@@ -1,0 +1,383 @@
+//! Writing the note text of one difficulty.
+//!
+//! The writer produces canonical text: one `(bpm)` per tempo change, the coarsest division that reaches each
+//! timing point, one line per measure, and a fixed order of note modifiers. Reading the output gives back the same
+//! notes, but not necessarily the same characters as the original file.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+
+use urg_core::{Diagnostic, Location, Rational, Span, TempoMap};
+use urg_urc::ring::{
+    Key, NoteModifiers, RingNote, RingNoteKind, RingPlayfield, SlideDuration, SlideHead, SlideShape, SlideTrack,
+    SpeedTarget, TapStyle,
+};
+
+use crate::FORMAT_ID;
+
+fn gcd(mut a: i128, mut b: i128) -> i128 {
+    a = a.abs();
+    b = b.abs();
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+struct Writer<'a> {
+    tempo: &'a TempoMap,
+    chart: &'a str,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl Writer<'_> {
+    fn inexact(&mut self, what: &str, value: Rational, object: Option<u64>) -> String {
+        let text = format!("{}", value.to_f64());
+        let diagnostic = Diagnostic::warning(
+            "simai.export.inexact_number",
+            format!("{what} {value} has no exact decimal form; wrote {text}"),
+        );
+        self.diagnostics.push(match object {
+            Some(object) => diagnostic.at(Location::Object { chart: self.chart.to_owned(), object }),
+            None => diagnostic,
+        });
+        text
+    }
+
+    fn decimal(&mut self, what: &str, value: Rational, object: Option<u64>) -> String {
+        value.to_decimal_string().unwrap_or_else(|| self.inexact(what, value, object))
+    }
+
+    /// Writes beats as `division:count`.
+    fn ratio(beats: Rational) -> String {
+        let (p, q) = (beats.numer(), beats.denom());
+        let division = 4 * q;
+        let g = gcd(division, p).max(1);
+        format!("{}:{}", division / g, p / g)
+    }
+
+    /// Turns a length that follows the tempo map into one Simai can write.
+    fn normalize(&self, span: Span, start: Rational) -> Span {
+        match span {
+            Span::Beats(beats) => {
+                let bpm = self.tempo.bpm_at(start);
+                let end = start.checked_add(beats).unwrap_or(start);
+                let changes_inside = self.tempo.changes().iter().any(|change| change.beat > start && change.beat < end);
+                if changes_inside {
+                    span.seconds_from(start, self.tempo).map_or(Span::FixedTempo { beats, bpm }, Span::Seconds)
+                } else {
+                    Span::FixedTempo { beats, bpm }
+                }
+            }
+            other => other,
+        }
+    }
+
+    fn hold_bracket(&mut self, span: Span, beat: Rational, object: u64) -> String {
+        if span.is_zero() {
+            return String::new();
+        }
+        let here = self.tempo.bpm_at(beat);
+        match self.normalize(span, beat) {
+            Span::FixedTempo { beats, bpm } if bpm == here => format!("[{}]", Self::ratio(beats)),
+            Span::FixedTempo { beats, bpm } => {
+                format!("[{}#{}]", self.decimal("BPM", bpm, Some(object)), Self::ratio(beats))
+            }
+            Span::Seconds(seconds) | Span::Beats(seconds) => {
+                format!("[#{}]", self.decimal("length", seconds, Some(object)))
+            }
+        }
+    }
+
+    /// Writes a movement time for a bracket whose wait is given separately or ignored.
+    fn duration_part(&mut self, span: Span, here: Rational, object: u64) -> String {
+        match span {
+            Span::FixedTempo { beats, bpm } if bpm == here => Self::ratio(beats),
+            Span::FixedTempo { beats, bpm } => format!("{}#{}", self.decimal("BPM", bpm, Some(object)), Self::ratio(beats)),
+            Span::Seconds(seconds) | Span::Beats(seconds) => self.decimal("length", seconds, Some(object)),
+        }
+    }
+
+    fn slide_bracket(&mut self, wait: Span, duration: Span, beat: Rational, object: u64) -> String {
+        let here = self.tempo.bpm_at(beat);
+        let wait = self.normalize(wait, beat);
+        let moving = wait.end_beat(beat, self.tempo).unwrap_or(beat);
+        let duration = self.normalize(duration, moving);
+        match (wait, duration) {
+            (Span::FixedTempo { beats, bpm }, Span::FixedTempo { beats: length, bpm: same }) if beats == Rational::ONE && bpm == same => {
+                if bpm == here {
+                    format!("[{}]", Self::ratio(length))
+                } else {
+                    format!("[{}#{}]", self.decimal("BPM", bpm, Some(object)), Self::ratio(length))
+                }
+            }
+            (Span::FixedTempo { beats, bpm }, Span::Seconds(seconds)) if beats == Rational::ONE => {
+                format!("[{}#{}]", self.decimal("BPM", bpm, Some(object)), self.decimal("length", seconds, Some(object)))
+            }
+            (wait, duration) => {
+                let seconds = wait.seconds_from(beat, self.tempo).unwrap_or(Rational::ZERO);
+                let wait = self.decimal("wait", seconds, Some(object));
+                let part = self.duration_part(duration, here, object);
+                format!("[{wait}##{part}]")
+            }
+        }
+    }
+
+    fn shape(from: Key, shape: SlideShape) -> &'static str {
+        match shape {
+            SlideShape::Straight => "-",
+            SlideShape::ThroughCenter => "v",
+            SlideShape::Arc { clockwise } => {
+                if clockwise == from.is_upper_half() {
+                    ">"
+                } else {
+                    "<"
+                }
+            }
+            SlideShape::CenterLoop { clockwise: true } => "q",
+            SlideShape::CenterLoop { clockwise: false } => "p",
+            SlideShape::WideLoop { clockwise: true } => "qq",
+            SlideShape::WideLoop { clockwise: false } => "pp",
+            SlideShape::Zigzag { mirrored: false } => "s",
+            SlideShape::Zigzag { mirrored: true } => "z",
+            SlideShape::ViaKey => "V",
+            SlideShape::Fan => "w",
+        }
+    }
+
+    fn modifiers(modifiers: NoteModifiers, ignore_speed: bool) -> String {
+        let mut text = String::new();
+        for (set, mark) in [
+            (modifiers.is_break, 'b'),
+            (modifiers.is_ex, 'x'),
+            (modifiers.is_mine, 'm'),
+            (ignore_speed, 'c'),
+        ] {
+            if set {
+                text.push(mark);
+            }
+        }
+        text
+    }
+
+    fn track(&mut self, start: Key, track: &SlideTrack, beat: Rational, object: u64) -> String {
+        let mut text = String::new();
+        let mut from = start;
+        let marks = Self::modifiers(track.modifiers, false);
+        let last = track.segments.len().saturating_sub(1);
+        for (index, segment) in track.segments.iter().enumerate() {
+            text.push_str(Self::shape(from, segment.shape));
+            if let Some(via) = segment.via {
+                let _ = write!(text, "{via}");
+            }
+            let _ = write!(text, "{}", segment.end);
+            if index == last {
+                text.push_str(&marks);
+            }
+            match &track.duration {
+                SlideDuration::Total(span) if index == last => {
+                    text.push_str(&self.slide_bracket(track.wait, *span, beat, object));
+                }
+                SlideDuration::PerSegment(spans) => {
+                    let span = spans.get(index).copied().unwrap_or(Span::ZERO);
+                    if index == 0 {
+                        text.push_str(&self.slide_bracket(track.wait, span, beat, object));
+                    } else {
+                        let here = self.tempo.bpm_at(beat);
+                        let span = self.normalize(span, beat);
+                        let bracket = match span {
+                            Span::FixedTempo { beats, bpm } if bpm == here => Self::ratio(beats),
+                            Span::FixedTempo { beats, bpm } => {
+                                format!("{}#{}", self.decimal("BPM", bpm, Some(object)), Self::ratio(beats))
+                            }
+                            Span::Seconds(seconds) | Span::Beats(seconds) => {
+                                format!("{}#{}", self.decimal("BPM", here, Some(object)), self.decimal("length", seconds, Some(object)))
+                            }
+                        };
+                        let _ = write!(text, "[{bracket}]");
+                    }
+                }
+                SlideDuration::Total(_) => {}
+            }
+            from = segment.end;
+        }
+        text
+    }
+
+    fn note(&mut self, note: &RingNote) -> String {
+        let ignore_speed = note
+            .extensions
+            .object(FORMAT_ID)
+            .and_then(|data| data.get("ignore_speed"))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let marks = Self::modifiers(note.modifiers, ignore_speed);
+        match &note.kind {
+            RingNoteKind::Tap { key, style } => {
+                let style = match style {
+                    TapStyle::Ring => "",
+                    TapStyle::Star => "$",
+                    TapStyle::RotatingStar => "$$",
+                };
+                format!("{key}{marks}{style}")
+            }
+            RingNoteKind::Hold { key, duration } => {
+                format!("{key}{marks}h{}", self.hold_bracket(*duration, note.beat, note.id.0))
+            }
+            RingNoteKind::Touch { area, firework } => format!("{area}{marks}{}", if *firework { "f" } else { "" }),
+            RingNoteKind::TouchHold { area, duration, firework } => format!(
+                "{area}{marks}{}h{}",
+                if *firework { "f" } else { "" },
+                self.hold_bracket(*duration, note.beat, note.id.0)
+            ),
+            RingNoteKind::Slide { key, head, tracks } => {
+                let head = match head {
+                    SlideHead::Star => "",
+                    SlideHead::Tap => "@",
+                    SlideHead::Hidden { fade_in: true } => "?",
+                    SlideHead::Hidden { fade_in: false } => "!",
+                };
+                let tracks: Vec<String> =
+                    tracks.iter().map(|track| self.track(*key, track, note.beat, note.id.0)).collect();
+                format!("{key}{head}{marks}{}", tracks.join("*"))
+            }
+            RingNoteKind::Raw { format, text } if format == FORMAT_ID => text.clone(),
+            RingNoteKind::Raw { format, .. } => {
+                self.diagnostics.push(
+                    Diagnostic::warning(
+                        "simai.export.foreign_raw",
+                        format!("skipped a note kept as raw `{format}` text"),
+                    )
+                    .at(Location::Object { chart: self.chart.to_owned(), object: note.id.0 }),
+                );
+                String::new()
+            }
+        }
+    }
+}
+
+fn pseudo_each(note: &RingNote) -> usize {
+    note.extensions
+        .object(FORMAT_ID)
+        .and_then(|data| data.get("pseudo_each"))
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|value| usize::try_from(value).ok())
+        .unwrap_or(0)
+}
+
+/// Picks the division for a gap: the current one if it lands exactly, otherwise the coarsest that does.
+fn division_for(gap: Rational, current: i128) -> (i128, i128) {
+    let fits = |division: i128| {
+        let count = gap.checked_mul(Rational::new(division, 4).unwrap_or(Rational::ZERO)).ok()?;
+        count.is_integer().then(|| count.numer())
+    };
+    if let Some(count) = fits(current) {
+        return (current, count);
+    }
+    let (a, b) = (gap.numer(), gap.denom());
+    let division = (4 * b) / gcd(a, 4 * b).max(1);
+    (division, fits(division).unwrap_or(1))
+}
+
+/// Writes the note text for one chart.
+pub fn write_chart(
+    chart_id: &str,
+    tempo: &TempoMap,
+    ring: &RingPlayfield,
+    end_beat: Option<Rational>,
+) -> (String, Vec<Diagnostic>) {
+    let mut writer = Writer { tempo, chart: chart_id, diagnostics: Vec::new() };
+    let step = Rational::new(1, 32).unwrap_or(Rational::ZERO);
+
+    let base_beats: BTreeSet<Rational> =
+        ring.notes.iter().filter(|note| pseudo_each(note) == 0).map(|note| note.beat).collect();
+    // beat -> parts (index -> note texts)
+    let mut groups: BTreeMap<Rational, BTreeMap<usize, Vec<String>>> = BTreeMap::new();
+    for note in &ring.notes {
+        if note.beat.is_negative() {
+            writer.diagnostics.push(
+                Diagnostic::warning("simai.export.negative_beat", "skipped a note before beat 0")
+                    .at(Location::Object { chart: chart_id.to_owned(), object: note.id.0 }),
+            );
+            continue;
+        }
+        let part = pseudo_each(note);
+        let base = Rational::from_integer(i64::try_from(part).unwrap_or(0))
+            .checked_mul(step)
+            .and_then(|offset| note.beat.checked_sub(offset))
+            .ok()
+            .filter(|base| part > 0 && base_beats.contains(base));
+        let text = writer.note(note);
+        if text.is_empty() {
+            continue;
+        }
+        match base {
+            Some(base) => groups.entry(base).or_default().entry(part).or_default().push(text),
+            None => groups.entry(note.beat).or_default().entry(0).or_default().push(text),
+        }
+    }
+
+    let mut speed: BTreeMap<Rational, Vec<String>> = BTreeMap::new();
+    for change in &ring.speed_changes {
+        let multiplier = writer.decimal("speed", change.multiplier, None);
+        let name = match change.target {
+            SpeedTarget::Notes => "HS",
+            SpeedTarget::Slides => "SV",
+        };
+        speed.entry(change.beat).or_default().push(format!("<{name}*{multiplier}>"));
+    }
+
+    let tempo_at: BTreeMap<Rational, Rational> = tempo.changes().iter().map(|c| (c.beat, c.bpm)).collect();
+    let mut positions: BTreeSet<Rational> = groups.keys().copied().collect();
+    positions.extend(tempo_at.keys().copied());
+    positions.extend(speed.keys().copied().filter(|beat| !beat.is_negative()));
+    if let Some(end) = end_beat {
+        positions.insert(end);
+    }
+    let positions: Vec<Rational> = positions.into_iter().collect();
+
+    let mut text = String::new();
+    let mut division: i128 = 0;
+    let mut cursor = Rational::ZERO;
+    let measure = Rational::from_integer(4);
+    for (index, &position) in positions.iter().enumerate() {
+        if let Some(bpm) = tempo_at.get(&position) {
+            let bpm = writer.decimal("BPM", *bpm, None);
+            let _ = write!(text, "({bpm})");
+        }
+        let next = positions.get(index + 1).copied();
+        let gap = match next {
+            Some(next) => next.checked_sub(position).unwrap_or(Rational::ONE),
+            None if end_beat == Some(position) => Rational::ZERO,
+            None => Rational::from_integer(4).checked_div(Rational::from_integer(division.max(4) as i64)).unwrap_or(Rational::ONE),
+        };
+        let (new_division, count) = if gap.is_zero() { (division.max(4), 0) } else { division_for(gap, division.max(1)) };
+        if new_division != division {
+            let _ = write!(text, "{{{new_division}}}");
+            division = new_division;
+        }
+        if let Some(changes) = speed.get(&position) {
+            text.push_str(&changes.concat());
+        }
+        if let Some(parts) = groups.get(&position) {
+            let parts: Vec<String> = parts.values().map(|notes| notes.join("/")).collect();
+            text.push_str(&parts.join("`"));
+        }
+        if end_beat == Some(position) && next.is_none() {
+            text.push('E');
+            break;
+        }
+        let comma_step = Rational::from_integer(4).checked_div(Rational::from_integer(division as i64)).unwrap_or(Rational::ONE);
+        for _ in 0..count {
+            text.push(',');
+            cursor = cursor.checked_add(comma_step).unwrap_or(cursor);
+            if cursor.checked_div(measure).is_ok_and(Rational::is_integer) {
+                text.push('\n');
+            }
+        }
+    }
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    (text, writer.diagnostics)
+}

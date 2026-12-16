@@ -1,0 +1,848 @@
+//! Reading the note text of one difficulty (`&inote_N`).
+//!
+//! The text is a sequence of timing points separated by commas. Each comma moves the cursor forward by one
+//! division of a whole note, `(bpm)` changes the tempo, `{n}` changes the division, and the text between commas
+//! holds the notes that start at the cursor.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value};
+use urg_core::{Diagnostic, Location, Rational, Span, TempoChange, TextPosition};
+use urg_urc::ring::{
+    Key, NoteModifiers, RingNote, RingNoteKind, SlideDuration, SlideHead, SlideSegment, SlideShape, SlideTrack,
+    SpeedChange, SpeedTarget, TapStyle, TouchArea, TouchGroup,
+};
+use urg_urc::{Extensions, IdAllocator};
+
+use crate::{EXTENSION_VERSION, FORMAT_ID};
+
+/// The fallback tempo when a chart has notes before its first `(bpm)`.
+const FALLBACK_BPM: i64 = 120;
+
+/// A parsed difficulty.
+#[derive(Debug, Clone, Default)]
+pub struct ParsedChart {
+    /// Tempo changes in the order they appear, at most one per beat.
+    pub tempo: Vec<TempoChange>,
+    /// The notes with the position of their text.
+    pub notes: Vec<(RingNote, TextPosition)>,
+    /// Visual speed changes.
+    pub speed_changes: Vec<SpeedChange>,
+    /// The beat of the `E` end marker, if the chart has one.
+    pub end_beat: Option<Rational>,
+    /// Problems found.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+struct Cursor<'a> {
+    chars: Vec<(char, TextPosition)>,
+    index: usize,
+    section: &'a str,
+}
+
+impl Cursor<'_> {
+    fn peek(&self, offset: usize) -> Option<char> {
+        self.chars.get(self.index + offset).map(|&(c, _)| c)
+    }
+
+    fn position(&self) -> TextPosition {
+        self.chars.get(self.index).map_or(TextPosition { line: 0, column: 0 }, |&(_, p)| p)
+    }
+
+    fn location(&self, position: TextPosition) -> Location {
+        Location::Text { section: Some(self.section.to_owned()), position }
+    }
+
+    /// Reads up to (not including) `close`, and moves past it. Returns `None` when `close` never comes.
+    fn read_until(&mut self, close: char) -> Option<String> {
+        let mut text = String::new();
+        while let Some(c) = self.peek(0) {
+            self.index += 1;
+            if c == close {
+                return Some(text);
+            }
+            if !c.is_whitespace() {
+                text.push(c);
+            }
+        }
+        None
+    }
+}
+
+fn number(text: &str) -> Result<Rational, String> {
+    Rational::parse_decimal(text.trim()).map_err(|_| format!("`{text}` is not a number"))
+}
+
+fn ratio(text: &str) -> Result<Rational, String> {
+    let (division, count) = text.split_once(':').ok_or_else(|| format!("`{text}` is not a `division:count` length"))?;
+    let division = number(division)?;
+    let count = number(count)?;
+    if !division.is_positive() || count.is_negative() {
+        return Err(format!("`{text}` is not a valid length"));
+    }
+    Rational::from_integer(4)
+        .checked_mul(count)
+        .and_then(|beats| beats.checked_div(division))
+        .map_err(|_| format!("`{text}` is too large"))
+}
+
+/// Parses the length of a hold, such as `8:3`, `#1.5` or `150#8:3`.
+fn hold_span(text: &str, bpm: Rational) -> Result<Span, String> {
+    match text.split_once('#') {
+        Some(("", seconds)) => Ok(Span::Seconds(number(seconds)?)),
+        Some((custom, length)) => Ok(Span::FixedTempo { beats: ratio(length)?, bpm: positive_bpm(custom)? }),
+        None => Ok(Span::FixedTempo { beats: ratio(text)?, bpm }),
+    }
+}
+
+fn positive_bpm(text: &str) -> Result<Rational, String> {
+    let bpm = number(text)?;
+    if bpm.is_positive() { Ok(bpm) } else { Err(format!("BPM `{text}` is not positive")) }
+}
+
+/// Parses a slide bracket into its wait and its movement time.
+fn slide_spans(text: &str, bpm: Rational) -> Result<(Span, Span), String> {
+    let one_beat = |bpm| Span::FixedTempo { beats: Rational::ONE, bpm };
+    if let Some((wait, rest)) = text.split_once("##") {
+        let wait = Span::Seconds(number(wait)?);
+        let duration = match rest.split_once('#') {
+            Some((custom, length)) if length.contains(':') => {
+                Span::FixedTempo { beats: ratio(length)?, bpm: positive_bpm(custom)? }
+            }
+            Some((_, seconds)) => Span::Seconds(number(seconds)?),
+            None if rest.contains(':') => Span::FixedTempo { beats: ratio(rest)?, bpm },
+            None => Span::Seconds(number(rest)?),
+        };
+        return Ok((wait, duration));
+    }
+    if let Some((custom, rest)) = text.split_once('#') {
+        let custom = positive_bpm(custom)?;
+        let duration = if rest.contains(':') {
+            Span::FixedTempo { beats: ratio(rest)?, bpm: custom }
+        } else {
+            Span::Seconds(number(rest)?)
+        };
+        return Ok((one_beat(custom), duration));
+    }
+    Ok((one_beat(bpm), Span::FixedTempo { beats: ratio(text)?, bpm }))
+}
+
+/// A note before it gets an ID and a beat.
+struct Draft {
+    kind: RingNoteKind,
+    modifiers: NoteModifiers,
+    ignore_speed: bool,
+}
+
+struct PieceParser<'a> {
+    chars: Vec<char>,
+    index: usize,
+    bpm: Rational,
+    text: &'a str,
+}
+
+impl PieceParser<'_> {
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.index).copied()
+    }
+
+    fn peek_at(&self, offset: usize) -> Option<char> {
+        self.chars.get(self.index + offset).copied()
+    }
+
+    fn fail<T>(&self, reason: &str) -> Result<T, String> {
+        Err(format!("cannot read note `{}`: {reason}", self.text))
+    }
+
+    fn key(&mut self) -> Result<Key, String> {
+        let digit = self.peek().and_then(|c| c.to_digit(10));
+        match digit.and_then(|d| Key::new(u8::try_from(d).ok()?).ok()) {
+            Some(key) => {
+                self.index += 1;
+                Ok(key)
+            }
+            None => self.fail("expected a key from 1 to 8"),
+        }
+    }
+
+    fn bracket(&mut self) -> Result<String, String> {
+        // Called with the cursor on `[`.
+        self.index += 1;
+        let mut text = String::new();
+        while let Some(c) = self.peek() {
+            self.index += 1;
+            if c == ']' {
+                return Ok(text);
+            }
+            text.push(c);
+        }
+        self.fail("a `[` is never closed")
+    }
+
+    fn shape(&mut self, from: Key) -> Result<Option<(SlideShape, bool)>, String> {
+        let shape = match self.peek() {
+            Some('-') => SlideShape::Straight,
+            Some('v') => SlideShape::ThroughCenter,
+            Some('s') => SlideShape::Zigzag { mirrored: false },
+            Some('z') => SlideShape::Zigzag { mirrored: true },
+            Some('w') => SlideShape::Fan,
+            Some('V') => SlideShape::ViaKey,
+            Some('^') => SlideShape::Arc { clockwise: true },
+            Some('>') => SlideShape::Arc { clockwise: from.is_upper_half() },
+            Some('<') => SlideShape::Arc { clockwise: !from.is_upper_half() },
+            Some(c @ ('p' | 'q')) => {
+                let clockwise = c == 'q';
+                if self.peek_at(1) == Some(c) {
+                    self.index += 2;
+                    return Ok(Some((SlideShape::WideLoop { clockwise }, false)));
+                }
+                SlideShape::CenterLoop { clockwise }
+            }
+            _ => return Ok(None),
+        };
+        let shortest = self.peek() == Some('^');
+        self.index += 1;
+        Ok(Some((shape, shortest)))
+    }
+
+    fn parse(&mut self) -> Result<Draft, String> {
+        let first = self.peek();
+        match first {
+            Some('1'..='8') => self.key_note(),
+            Some('A'..='E') => self.touch_note(),
+            _ => self.fail("a note starts with a key from 1 to 8 or a touch area from A to E"),
+        }
+    }
+
+    fn modifier(&mut self, modifiers: &mut NoteModifiers, ignore_speed: &mut bool) -> bool {
+        match self.peek() {
+            Some('b') => modifiers.is_break = true,
+            Some('x') => modifiers.is_ex = true,
+            Some('m') => modifiers.is_mine = true,
+            Some('c') => *ignore_speed = true,
+            _ => return false,
+        }
+        self.index += 1;
+        true
+    }
+
+    fn key_note(&mut self) -> Result<Draft, String> {
+        let key = self.key()?;
+        let mut modifiers = NoteModifiers::default();
+        let mut ignore_speed = false;
+        let mut style = TapStyle::Ring;
+        let mut head = SlideHead::Star;
+        let mut hold = false;
+        let mut duration = None;
+        loop {
+            if self.modifier(&mut modifiers, &mut ignore_speed) {
+                continue;
+            }
+            match self.peek() {
+                None => break,
+                Some('$') => {
+                    self.index += 1;
+                    style = if self.peek() == Some('$') {
+                        self.index += 1;
+                        TapStyle::RotatingStar
+                    } else {
+                        TapStyle::Star
+                    };
+                }
+                Some('@') if !hold => {
+                    self.index += 1;
+                    head = SlideHead::Tap;
+                }
+                Some('?') if !hold => {
+                    self.index += 1;
+                    head = SlideHead::Hidden { fade_in: true };
+                }
+                Some('!') if !hold => {
+                    self.index += 1;
+                    head = SlideHead::Hidden { fade_in: false };
+                }
+                Some('h') if !hold => {
+                    self.index += 1;
+                    hold = true;
+                }
+                Some('[') if hold && duration.is_none() => {
+                    let text = self.bracket()?;
+                    duration = Some(hold_span(&text, self.bpm)?);
+                }
+                Some(_) if !hold && head_allows_slide(style) => {
+                    return self.slide(key, head, modifiers, ignore_speed);
+                }
+                Some(c) => return self.fail(&format!("unexpected `{c}`")),
+            }
+        }
+        if hold {
+            let duration = duration.unwrap_or(Span::ZERO);
+            return Ok(Draft { kind: RingNoteKind::Hold { key, duration }, modifiers, ignore_speed });
+        }
+        if head != SlideHead::Star {
+            return self.fail("`@`, `?` and `!` only apply to slides");
+        }
+        Ok(Draft { kind: RingNoteKind::Tap { key, style }, modifiers, ignore_speed })
+    }
+
+    fn slide(
+        &mut self,
+        key: Key,
+        head: SlideHead,
+        modifiers: NoteModifiers,
+        ignore_speed: bool,
+    ) -> Result<Draft, String> {
+        let mut tracks = Vec::new();
+        loop {
+            tracks.push(self.track(key)?);
+            match self.peek() {
+                Some('*') => self.index += 1,
+                None => break,
+                Some(c) => return self.fail(&format!("unexpected `{c}`")),
+            }
+        }
+        Ok(Draft { kind: RingNoteKind::Slide { key, head, tracks }, modifiers, ignore_speed })
+    }
+
+    fn track(&mut self, start: Key) -> Result<SlideTrack, String> {
+        let mut segments = Vec::new();
+        let mut brackets: Vec<Option<String>> = Vec::new();
+        let mut modifiers = NoteModifiers::default();
+        let mut ignored = false;
+        let mut from = start;
+        while let Some((shape, shortest)) = self.shape(from)? {
+            let (end, via) = if shape == SlideShape::ViaKey {
+                let via = self.key()?;
+                (self.key()?, Some(via))
+            } else {
+                (self.key()?, None)
+            };
+            let shape = if shortest {
+                match from.clockwise_distance(end) {
+                    1..=3 => SlideShape::Arc { clockwise: true },
+                    5..=7 => SlideShape::Arc { clockwise: false },
+                    _ => return self.fail("`^` needs an end key that is not the start key or opposite to it"),
+                }
+            } else {
+                shape
+            };
+            segments.push(SlideSegment { shape, end, via });
+            let mut bracket = None;
+            loop {
+                if self.modifier(&mut modifiers, &mut ignored) {
+                    continue;
+                }
+                if self.peek() == Some('[') && bracket.is_none() {
+                    bracket = Some(self.bracket()?);
+                    continue;
+                }
+                break;
+            }
+            brackets.push(bracket);
+            from = end;
+        }
+        if segments.is_empty() {
+            return self.fail("expected a slide shape");
+        }
+        let given: Vec<&String> = brackets.iter().flatten().collect();
+        let (wait, duration) = if given.len() == brackets.len() && brackets.len() > 1 {
+            let (wait, _) = slide_spans(given[0], self.bpm)?;
+            let mut spans = Vec::with_capacity(given.len());
+            for text in &given {
+                // Later brackets only add their movement time; the wait comes from the first one.
+                let (_, span) = slide_spans(text, self.bpm)?;
+                spans.push(span);
+            }
+            (wait, SlideDuration::PerSegment(spans))
+        } else if given.len() == 1 && brackets.last().is_some_and(Option::is_some) {
+            let (wait, span) = slide_spans(given[0], self.bpm)?;
+            (wait, SlideDuration::Total(span))
+        } else {
+            return self.fail("a slide needs one length at its end or one length per segment");
+        };
+        Ok(SlideTrack { segments, wait, duration, modifiers })
+    }
+
+    fn touch_note(&mut self) -> Result<Draft, String> {
+        let group = match self.peek() {
+            Some('A') => TouchGroup::A,
+            Some('B') => TouchGroup::B,
+            Some('C') => TouchGroup::C,
+            Some('D') => TouchGroup::D,
+            _ => TouchGroup::E,
+        };
+        self.index += 1;
+        let area = if group == TouchGroup::C {
+            if matches!(self.peek(), Some('1' | '2')) {
+                self.index += 1;
+            }
+            TouchArea::CENTER
+        } else {
+            let index = self.peek().and_then(|c| c.to_digit(10)).and_then(|d| u8::try_from(d).ok());
+            match index.and_then(|index| TouchArea::new(group, index).ok()) {
+                Some(area) => {
+                    self.index += 1;
+                    area
+                }
+                None => return self.fail("expected a touch area number from 1 to 8"),
+            }
+        };
+        let mut modifiers = NoteModifiers::default();
+        let mut ignore_speed = false;
+        let mut firework = false;
+        let mut hold = false;
+        let mut duration = None;
+        loop {
+            if self.modifier(&mut modifiers, &mut ignore_speed) {
+                continue;
+            }
+            match self.peek() {
+                None => break,
+                Some('f') => {
+                    self.index += 1;
+                    firework = true;
+                }
+                Some('h') if !hold => {
+                    self.index += 1;
+                    hold = true;
+                }
+                Some('[') if hold && duration.is_none() => {
+                    let text = self.bracket()?;
+                    duration = Some(hold_span(&text, self.bpm)?);
+                }
+                Some(c) => return self.fail(&format!("unexpected `{c}`")),
+            }
+        }
+        let kind = if hold {
+            RingNoteKind::TouchHold { area, duration: duration.unwrap_or(Span::ZERO), firework }
+        } else {
+            RingNoteKind::Touch { area, firework }
+        };
+        Ok(Draft { kind, modifiers, ignore_speed })
+    }
+}
+
+fn head_allows_slide(style: TapStyle) -> bool {
+    style != TapStyle::RotatingStar
+}
+
+/// Parses one note such as `1b`, `2h[4:1]`, `B3f` or `1-5[8:1]*-3[8:1]`.
+fn parse_piece(text: &str, bpm: Rational) -> Result<Draft, String> {
+    PieceParser { chars: text.chars().collect(), index: 0, bpm, text }.parse()
+}
+
+fn note_extensions(ignore_speed: bool, pseudo_each: usize) -> Extensions {
+    let mut data = Map::new();
+    if ignore_speed {
+        data.insert("ignore_speed".into(), Value::Bool(true));
+    }
+    if pseudo_each > 0 {
+        data.insert("pseudo_each".into(), Value::from(pseudo_each));
+    }
+    let mut extensions = Extensions::new();
+    if !data.is_empty() {
+        extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
+    }
+    extensions
+}
+
+/// The beat offset of each part of a backtick group: 1.875 / BPM seconds, which is a 1/32 beat.
+fn pseudo_each_step() -> Rational {
+    Rational::new(1, 32).unwrap_or(Rational::ZERO)
+}
+
+struct State<'a> {
+    beat: Rational,
+    bpm: Option<Rational>,
+    step: Rational,
+    chart: ParsedChart,
+    ids: &'a mut IdAllocator,
+    warned_missing_bpm: bool,
+}
+
+impl State<'_> {
+    fn bpm_or_fallback(&mut self, position: Location) -> Rational {
+        if let Some(bpm) = self.bpm {
+            return bpm;
+        }
+        if !self.warned_missing_bpm {
+            self.warned_missing_bpm = true;
+            self.chart.diagnostics.push(
+                Diagnostic::warning(
+                    "simai.missing_bpm",
+                    format!("notes come before the first `(bpm)`; assuming {FALLBACK_BPM} BPM"),
+                )
+                .at(position),
+            );
+        }
+        let bpm = Rational::from_integer(FALLBACK_BPM);
+        self.set_bpm(bpm);
+        bpm
+    }
+
+    fn set_bpm(&mut self, bpm: Rational) {
+        self.bpm = Some(bpm);
+        match self.chart.tempo.last_mut() {
+            Some(last) if last.beat == self.beat => last.bpm = bpm,
+            _ => self.chart.tempo.push(TempoChange { beat: self.beat, bpm }),
+        }
+    }
+
+    fn flush(&mut self, token: &[(char, TextPosition)], cursor: &Cursor<'_>) {
+        if token.is_empty() {
+            return;
+        }
+        let bpm = self.bpm_or_fallback(cursor.location(token[0].1));
+        let mut part_index = 0;
+        for part in token.split(|&(c, _)| c == '`') {
+            for piece in part.split(|&(c, _)| c == '/') {
+                let Some(&(_, position)) = piece.first() else {
+                    continue;
+                };
+                let text: String = piece.iter().map(|&(c, _)| c).collect();
+                let offset = pseudo_each_step().checked_mul(Rational::from_integer(part_index as i64));
+                let beat = offset.and_then(|offset| self.beat.checked_add(offset)).unwrap_or(self.beat);
+                let drafts = if text.len() >= 2 && text.chars().all(|c| ('1'..='8').contains(&c)) {
+                    text.chars()
+                        .filter_map(|c| Key::new(u8::try_from(c.to_digit(10)?).ok()?).ok())
+                        .map(|key| Draft {
+                            kind: RingNoteKind::Tap { key, style: TapStyle::Ring },
+                            modifiers: NoteModifiers::default(),
+                            ignore_speed: false,
+                        })
+                        .collect()
+                } else {
+                    match parse_piece(&text, bpm) {
+                        Ok(draft) => vec![draft],
+                        Err(message) => {
+                            self.chart.diagnostics.push(
+                                Diagnostic::warning("simai.unreadable_note", format!("{message}; kept as raw text"))
+                                    .at(cursor.location(position)),
+                            );
+                            vec![Draft {
+                                kind: RingNoteKind::Raw { format: FORMAT_ID.into(), text: text.clone() },
+                                modifiers: NoteModifiers::default(),
+                                ignore_speed: false,
+                            }]
+                        }
+                    }
+                };
+                for draft in drafts {
+                    let note = RingNote {
+                        id: self.ids.allocate(),
+                        beat,
+                        kind: draft.kind,
+                        modifiers: draft.modifiers,
+                        extensions: note_extensions(draft.ignore_speed, part_index),
+                    };
+                    self.chart.notes.push((note, position));
+                }
+            }
+            part_index += 1;
+        }
+    }
+}
+
+/// Parses the text of one difficulty. `start` is where the text begins in the file, used for diagnostics.
+pub fn parse_chart(text: &str, start: TextPosition, section: &str, ids: &mut IdAllocator) -> ParsedChart {
+    let mut chars = Vec::with_capacity(text.len());
+    let mut position = start;
+    for c in text.chars() {
+        if c == '\n' {
+            position = TextPosition { line: position.line + 1, column: 1 };
+            continue;
+        }
+        chars.push((c, position));
+        position.column += 1;
+    }
+    let mut cursor = Cursor { chars, index: 0, section };
+    let mut state = State {
+        beat: Rational::ZERO,
+        bpm: None,
+        step: Rational::ONE,
+        chart: ParsedChart::default(),
+        ids,
+        warned_missing_bpm: false,
+    };
+    let mut token: Vec<(char, TextPosition)> = Vec::new();
+
+    while let Some(c) = cursor.peek(0) {
+        let position = cursor.position();
+        match c {
+            c if c.is_whitespace() => cursor.index += 1,
+            '|' if cursor.peek(1) == Some('|') => {
+                while cursor.peek(0).is_some_and(|c| c != '\n') && cursor.position().line == position.line {
+                    cursor.index += 1;
+                }
+            }
+            '(' => {
+                cursor.index += 1;
+                match cursor.read_until(')').map(|text| positive_bpm(&text)) {
+                    Some(Ok(bpm)) => state.set_bpm(bpm),
+                    Some(Err(message)) => state
+                        .chart
+                        .diagnostics
+                        .push(Diagnostic::error("simai.invalid_bpm", message).at(cursor.location(position))),
+                    None => state.chart.diagnostics.push(
+                        Diagnostic::error("simai.unclosed", "a `(` is never closed").at(cursor.location(position)),
+                    ),
+                }
+            }
+            '{' => {
+                cursor.index += 1;
+                let Some(text) = cursor.read_until('}') else {
+                    state.chart.diagnostics.push(
+                        Diagnostic::error("simai.unclosed", "a `{` is never closed").at(cursor.location(position)),
+                    );
+                    break;
+                };
+                let step = if let Some(seconds) = text.strip_prefix('#') {
+                    let bpm = state.bpm_or_fallback(cursor.location(position));
+                    number(seconds).and_then(|seconds| {
+                        bpm.checked_mul(seconds)
+                            .and_then(|beats| beats.checked_div(Rational::from_integer(60)))
+                            .map_err(|_| "the step is too large".to_owned())
+                    })
+                } else {
+                    number(&text).and_then(|division| {
+                        Rational::from_integer(4).checked_div(division).map_err(|_| format!("`{{{text}}}` is not a division"))
+                    })
+                };
+                match step {
+                    Ok(step) if step.is_positive() => state.step = step,
+                    Ok(_) => state.chart.diagnostics.push(
+                        Diagnostic::error("simai.invalid_division", format!("`{{{text}}}` is not a positive division"))
+                            .at(cursor.location(position)),
+                    ),
+                    Err(message) => state
+                        .chart
+                        .diagnostics
+                        .push(Diagnostic::error("simai.invalid_division", message).at(cursor.location(position))),
+                }
+            }
+            '<' if token.is_empty()
+                && matches!((cursor.peek(1), cursor.peek(2), cursor.peek(3)), (Some('H'), Some('S'), Some('*')) | (Some('S'), Some('V'), Some('*'))) =>
+            {
+                let target = if cursor.peek(1) == Some('H') { SpeedTarget::Notes } else { SpeedTarget::Slides };
+                cursor.index += 4;
+                match cursor.read_until('>').map(|text| number(&text)) {
+                    Some(Ok(multiplier)) => {
+                        state.chart.speed_changes.push(SpeedChange { beat: state.beat, target, multiplier });
+                    }
+                    Some(Err(message)) => state
+                        .chart
+                        .diagnostics
+                        .push(Diagnostic::error("simai.invalid_speed", message).at(cursor.location(position))),
+                    None => state.chart.diagnostics.push(
+                        Diagnostic::error("simai.unclosed", "a `<` is never closed").at(cursor.location(position)),
+                    ),
+                }
+            }
+            ',' => {
+                cursor.index += 1;
+                state.flush(&token, &cursor);
+                token.clear();
+                match state.beat.checked_add(state.step) {
+                    Ok(beat) => state.beat = beat,
+                    Err(_) => {
+                        state.chart.diagnostics.push(
+                            Diagnostic::error("simai.overflow", "the chart is too long").at(cursor.location(position)),
+                        );
+                        break;
+                    }
+                }
+            }
+            'E' if token.is_empty() && !cursor.peek(1).is_some_and(|c| c.is_ascii_digit()) => {
+                state.chart.end_beat = Some(state.beat);
+                cursor.index += 1;
+                let rest = cursor.chars[cursor.index..].iter().any(|&(c, _)| !c.is_whitespace());
+                if rest {
+                    state.chart.diagnostics.push(
+                        Diagnostic::info("simai.text_after_end", "text after the end marker `E` is ignored")
+                            .at(cursor.location(position)),
+                    );
+                }
+                break;
+            }
+            '[' => {
+                // Brackets may hold characters that are separators elsewhere, so copy them whole.
+                token.push((c, position));
+                cursor.index += 1;
+                while let Some(inner) = cursor.peek(0) {
+                    let inner_position = cursor.position();
+                    cursor.index += 1;
+                    if !inner.is_whitespace() {
+                        token.push((inner, inner_position));
+                    }
+                    if inner == ']' {
+                        break;
+                    }
+                }
+            }
+            _ => {
+                token.push((c, position));
+                cursor.index += 1;
+            }
+        }
+    }
+    state.flush(&token, &cursor);
+    let mut chart = state.chart;
+    if let Some(first) = chart.tempo.first_mut()
+        && !first.beat.is_zero()
+    {
+        chart.diagnostics.push(Diagnostic::warning(
+            "simai.late_first_bpm",
+            format!("the first `(bpm)` is at beat {}; it is used from beat 0", first.beat),
+        ));
+        first.beat = Rational::ZERO;
+    }
+    dedupe_tempo(&mut chart.tempo);
+    chart
+}
+
+fn dedupe_tempo(tempo: &mut Vec<TempoChange>) {
+    let mut by_beat: BTreeMap<Rational, Rational> = BTreeMap::new();
+    for change in tempo.iter() {
+        by_beat.insert(change.beat, change.bpm);
+    }
+    *tempo = by_beat.into_iter().map(|(beat, bpm)| TempoChange { beat, bpm }).collect();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> ParsedChart {
+        let mut ids = IdAllocator::new();
+        parse_chart(text, TextPosition { line: 1, column: 1 }, "inote_1", &mut ids)
+    }
+
+    fn r(num: i128, den: i128) -> Rational {
+        Rational::new(num, den).unwrap()
+    }
+
+    fn key(number: u8) -> Key {
+        Key::new(number).unwrap()
+    }
+
+    #[test]
+    fn timing_points_advance_by_division() {
+        let chart = parse("(120){4}1,2,{8}3,4,(150)5,E");
+        let beats: Vec<_> = chart.notes.iter().map(|(note, _)| note.beat).collect();
+        assert_eq!(beats, [r(0, 1), r(1, 1), r(2, 1), r(5, 2), r(3, 1)]);
+        assert_eq!(chart.tempo.len(), 2);
+        assert_eq!(chart.tempo[1], TempoChange { beat: r(3, 1), bpm: r(150, 1) });
+        assert_eq!(chart.end_beat, Some(r(7, 2)));
+        assert!(chart.diagnostics.is_empty(), "{:?}", chart.diagnostics);
+    }
+
+    #[test]
+    fn seconds_division_uses_current_bpm() {
+        // At 120 BPM, a step of 0.25 seconds is half a beat.
+        let chart = parse("(120){#0.25}1,2,");
+        assert_eq!(chart.notes[1].0.beat, r(1, 2));
+    }
+
+    #[test]
+    fn reads_note_kinds_and_modifiers() {
+        let chart = parse("(120){4}1bx/2h[4:1]/B3f/Ch[#1.5]/4$,8$$/5m/C1,");
+        let kinds: Vec<_> = chart.notes.iter().map(|(note, _)| (&note.kind, note.modifiers)).collect();
+        assert_eq!(
+            *kinds[0].0,
+            RingNoteKind::Tap { key: key(1), style: TapStyle::Ring },
+        );
+        assert!(kinds[0].1.is_break && kinds[0].1.is_ex);
+        assert_eq!(
+            *kinds[1].0,
+            RingNoteKind::Hold { key: key(2), duration: Span::FixedTempo { beats: r(1, 1), bpm: r(120, 1) } }
+        );
+        assert_eq!(*kinds[2].0, RingNoteKind::Touch { area: "B3".parse().unwrap(), firework: true });
+        assert_eq!(
+            *kinds[3].0,
+            RingNoteKind::TouchHold { area: TouchArea::CENTER, duration: Span::Seconds(r(3, 2)), firework: false }
+        );
+        assert_eq!(*kinds[4].0, RingNoteKind::Tap { key: key(4), style: TapStyle::Star });
+        assert_eq!(*kinds[5].0, RingNoteKind::Tap { key: key(8), style: TapStyle::RotatingStar });
+        assert!(kinds[6].1.is_mine);
+        assert_eq!(*kinds[7].0, RingNoteKind::Touch { area: TouchArea::CENTER, firework: false });
+        assert!(chart.diagnostics.is_empty(), "{:?}", chart.diagnostics);
+    }
+
+    #[test]
+    fn reads_slides() {
+        let chart = parse("(120){4}1-5[8:1]*>3[160#2],2bq7-4[3##8:3],7?^5b[8:1],1V35[4:1],3-6[8:1]p1[8:1],");
+        let RingNoteKind::Slide { key: start, head, tracks } = &chart.notes[0].0.kind else { panic!() };
+        assert_eq!((*start, *head), (key(1), SlideHead::Star));
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].segments[0], SlideSegment { shape: SlideShape::Straight, end: key(5), via: None });
+        assert_eq!(tracks[0].wait, Span::FixedTempo { beats: r(1, 1), bpm: r(120, 1) });
+        assert_eq!(tracks[0].duration, SlideDuration::Total(Span::FixedTempo { beats: r(1, 2), bpm: r(120, 1) }));
+        // `>` from key 1 (upper half) turns clockwise.
+        assert_eq!(tracks[1].segments[0].shape, SlideShape::Arc { clockwise: true });
+        assert_eq!(tracks[1].wait, Span::FixedTempo { beats: r(1, 1), bpm: r(160, 1) });
+        assert_eq!(tracks[1].duration, SlideDuration::Total(Span::Seconds(r(2, 1))));
+
+        let second = &chart.notes[1].0;
+        assert!(second.modifiers.is_break);
+        let RingNoteKind::Slide { tracks, .. } = &second.kind else { panic!() };
+        assert_eq!(tracks[0].segments.len(), 2);
+        assert_eq!(tracks[0].segments[0].shape, SlideShape::CenterLoop { clockwise: true });
+        assert_eq!(tracks[0].wait, Span::Seconds(r(3, 1)));
+
+        let third = &chart.notes[2].0;
+        assert!(!third.modifiers.is_break);
+        let RingNoteKind::Slide { head, tracks, .. } = &third.kind else { panic!() };
+        assert_eq!(*head, SlideHead::Hidden { fade_in: true });
+        assert!(tracks[0].modifiers.is_break);
+        // 7 to 5 is two steps counter-clockwise.
+        assert_eq!(tracks[0].segments[0].shape, SlideShape::Arc { clockwise: false });
+
+        let RingNoteKind::Slide { tracks, .. } = &chart.notes[3].0.kind else { panic!() };
+        assert_eq!(tracks[0].segments[0], SlideSegment { shape: SlideShape::ViaKey, end: key(5), via: Some(key(3)) });
+
+        let RingNoteKind::Slide { tracks, .. } = &chart.notes[4].0.kind else { panic!() };
+        assert!(matches!(&tracks[0].duration, SlideDuration::PerSegment(spans) if spans.len() == 2));
+        assert!(chart.diagnostics.is_empty(), "{:?}", chart.diagnostics);
+    }
+
+    #[test]
+    fn pseudo_each_offsets_by_a_32nd_beat() {
+        let chart = parse("(120){4}1`2`3,");
+        let beats: Vec<_> = chart.notes.iter().map(|(note, _)| note.beat).collect();
+        assert_eq!(beats, [r(0, 1), r(1, 32), r(2, 32)]);
+    }
+
+    #[test]
+    fn two_digits_are_two_taps() {
+        let chart = parse("(120){4}18,");
+        assert_eq!(chart.notes.len(), 2);
+    }
+
+    #[test]
+    fn unreadable_notes_are_kept_with_a_location() {
+        let chart = parse("(120){4}1,\n  9x,2,");
+        assert_eq!(chart.notes.len(), 3);
+        assert_eq!(chart.notes[1].0.kind, RingNoteKind::Raw { format: "simai".into(), text: "9x".into() });
+        let diagnostic = &chart.diagnostics[0];
+        assert_eq!(diagnostic.code, "simai.unreadable_note");
+        assert_eq!(
+            diagnostic.location,
+            Some(Location::Text { section: Some("inote_1".into()), position: TextPosition { line: 2, column: 3 } })
+        );
+    }
+
+    #[test]
+    fn comments_and_speed_changes() {
+        let chart = parse("(120){4}|| a comment, with commas\n<HS*1.5>1,<SV*0.5>,E");
+        assert_eq!(chart.notes.len(), 1);
+        assert_eq!(chart.speed_changes.len(), 2);
+        assert_eq!(chart.speed_changes[1], SpeedChange { beat: r(1, 1), target: SpeedTarget::Slides, multiplier: r(1, 2) });
+    }
+
+    #[test]
+    fn touch_e_is_not_the_end_marker() {
+        let chart = parse("(120){4}E1,E");
+        assert_eq!(chart.notes.len(), 1);
+        assert_eq!(chart.end_beat, Some(r(1, 1)));
+    }
+}

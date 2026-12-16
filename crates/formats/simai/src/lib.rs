@@ -1,0 +1,387 @@
+//! Reading and writing Simai charts (`maidata.txt`).
+//!
+//! A `maidata.txt` file holds song metadata and up to seven difficulties, each as `&inote_N=` note text. This
+//! crate maps every difficulty to a URC chart with a ring playfield. The behavior follows the Simai language as
+//! documented by its community and as read by MajSimai; `docs/compatibility/simai.md` lists what is supported.
+//!
+//! Round trips are semantic: exporting an imported file gives the same notes, timing and metadata, written in a
+//! canonical layout.
+
+mod maidata;
+mod parse;
+mod write;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Map, Value};
+use urg_core::{Diagnostic, Location, Rational, TempoMap, TextPosition};
+use urg_urc::ring::RingPlayfield;
+use urg_urc::{
+    Chart, ChartFormat, Document, ExportOptions, ExportOutput, FormatError, IdAllocator, ImportOutput, SourceMap,
+    Timing,
+};
+
+pub use parse::{ParsedChart, parse_chart};
+pub use write::write_chart;
+
+/// The format ID, also used as the extension namespace for Simai-only data.
+pub const FORMAT_ID: &str = "simai";
+
+/// The version of the data this crate stores in the `simai` extension namespace.
+pub const EXTENSION_VERSION: u32 = 1;
+
+/// The chart IDs and display names of difficulties 1 to 7.
+pub const DIFFICULTIES: [(&str, &str); 7] = [
+    ("easy", "Easy"),
+    ("basic", "Basic"),
+    ("advanced", "Advanced"),
+    ("expert", "Expert"),
+    ("master", "Master"),
+    ("remaster", "Re:Master"),
+    ("original", "Original"),
+];
+
+/// Commands this crate turns into URC fields. Everything else is kept and written back as is.
+fn is_known(key: &str) -> bool {
+    matches!(key, "title" | "artist" | "des" | "first" | "wholebpm")
+        || ["inote_", "lv_", "des_", "first_"]
+            .iter()
+            .any(|prefix| key.strip_prefix(prefix).is_some_and(|n| n.parse::<u32>().is_ok()))
+}
+
+/// The Simai format adapter.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Simai;
+
+fn chart_identity(index: u32) -> (String, String) {
+    match usize::try_from(index).ok().and_then(|i| i.checked_sub(1)).and_then(|i| DIFFICULTIES.get(i)) {
+        Some((id, name)) => ((*id).to_owned(), (*name).to_owned()),
+        None => (format!("inote_{index}"), String::new()),
+    }
+}
+
+fn decode(bytes: &[u8], diagnostics: &mut Vec<Diagnostic>) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_owned(),
+        Err(error) => {
+            diagnostics.push(Diagnostic::warning(
+                "simai.invalid_utf8",
+                format!("the file is not valid UTF-8 ({error}); invalid bytes were replaced"),
+            ));
+            String::from_utf8_lossy(bytes).into_owned()
+        }
+    }
+}
+
+fn push_line(out: &mut String, key: &str, value: &str) {
+    out.push('&');
+    out.push_str(key);
+    out.push('=');
+    if value.contains(['\r', '\n']) {
+        out.push_str(&value.replace(['\r', '\n'], " "));
+    } else {
+        out.push_str(value);
+    }
+    out.push('\n');
+}
+
+fn decimal(value: Rational, diagnostics: &mut Vec<Diagnostic>) -> String {
+    value.to_decimal_string().unwrap_or_else(|| {
+        diagnostics.push(Diagnostic::warning(
+            "simai.export.inexact_number",
+            format!("offset {value} has no exact decimal form"),
+        ));
+        format!("{}", value.to_f64())
+    })
+}
+
+fn chart_extension(chart: &Chart) -> Option<&Map<String, Value>> {
+    chart.extensions.object(FORMAT_ID)
+}
+
+struct Values(BTreeMap<String, (String, TextPosition)>);
+
+impl Values {
+    fn get(&self, key: &str) -> Option<&str> {
+        self.0.get(key).map(|(value, _)| value.as_str()).filter(|value| !value.is_empty())
+    }
+
+    fn offset(&self, key: &str, diagnostics: &mut Vec<Diagnostic>) -> Option<Rational> {
+        let (value, position) = self.0.get(key)?;
+        if value.is_empty() {
+            return None;
+        }
+        match Rational::parse_decimal(value) {
+            Ok(offset) => Some(offset),
+            Err(_) => {
+                diagnostics.push(
+                    Diagnostic::warning("simai.invalid_offset", format!("`&{key}={value}` is not a number; ignored"))
+                        .at(Location::Text { section: None, position: *position }),
+                );
+                None
+            }
+        }
+    }
+}
+
+impl ChartFormat for Simai {
+    fn id(&self) -> &'static str {
+        FORMAT_ID
+    }
+
+    fn name(&self) -> &'static str {
+        "Simai (maidata.txt)"
+    }
+
+    fn file_extensions(&self) -> &'static [&'static str] {
+        &["txt"]
+    }
+
+    fn detect(&self, bytes: &[u8]) -> bool {
+        let text = String::from_utf8_lossy(&bytes[..bytes.len().min(1 << 20)]);
+        text.contains("&inote_")
+    }
+
+    fn import(&self, bytes: &[u8]) -> Result<ImportOutput, FormatError> {
+        let mut diagnostics = Vec::new();
+        let text = decode(bytes, &mut diagnostics);
+        let commands = maidata::split(&text);
+        if commands.is_empty() {
+            return Err(FormatError::Unreadable { message: "no `&key=value` commands found".into(), location: None });
+        }
+
+        let mut document = Document::new();
+        let mut values = Values(BTreeMap::new());
+        let mut preserved = Vec::new();
+        let mut inotes = Vec::new();
+        for command in &commands {
+            if let Some(index) = command.key.strip_prefix("inote_").and_then(|n| n.parse::<u32>().ok()) {
+                inotes.push((index, command));
+            } else if is_known(&command.key) {
+                values.0.insert(command.key.clone(), (command.value.trim().to_owned(), command.position));
+            } else {
+                preserved.push(Value::Array(vec![
+                    Value::String(command.key.clone()),
+                    Value::String(command.value.clone()),
+                ]));
+            }
+        }
+        document.metadata.title = values.get("title").unwrap_or_default().to_owned();
+        document.metadata.artist = values.get("artist").unwrap_or_default().to_owned();
+        document.metadata.display_bpm = values.get("wholebpm").map(str::to_owned);
+        if !preserved.is_empty() {
+            let mut data = Map::new();
+            data.insert("commands".into(), Value::Array(preserved));
+            document.metadata.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
+        }
+
+        let global_offset = values.offset("first", &mut diagnostics).unwrap_or(Rational::ZERO);
+        let fallback_bpm = values
+            .get("wholebpm")
+            .and_then(|value| Rational::parse_decimal(value).ok())
+            .filter(|bpm| bpm.is_positive())
+            .unwrap_or_else(|| Rational::from_integer(120));
+
+        let mut source_map = SourceMap::new();
+        let mut seen = BTreeSet::new();
+        for (index, command) in inotes {
+            if !seen.insert(index) {
+                diagnostics.push(
+                    Diagnostic::warning(
+                        "simai.duplicate_difficulty",
+                        format!("`&inote_{index}` appears twice; the later one is ignored"),
+                    )
+                    .at(Location::Text { section: None, position: command.position }),
+                );
+                continue;
+            }
+            let section = format!("inote_{index}");
+            let mut ids = IdAllocator::new();
+            let parsed = parse::parse_chart(&command.value, command.position, &section, &mut ids);
+            diagnostics.extend(parsed.diagnostics);
+            let tempo = if parsed.tempo.is_empty() { TempoMap::constant(fallback_bpm) } else { TempoMap::new(parsed.tempo) }
+                .map_err(|error| FormatError::Unreadable {
+                    message: format!("invalid tempo in {section}: {error}"),
+                    location: Some(Location::Text { section: Some(section.clone()), position: command.position }),
+                })?;
+
+            let (id, name) = chart_identity(index);
+            let mut chart = Chart::new(id, Rational::ONE);
+            chart.name = name;
+            chart.level = values.get(&format!("lv_{index}")).unwrap_or_default().to_owned();
+            chart.designer =
+                values.get(&format!("des_{index}")).or_else(|| values.get("des")).unwrap_or_default().to_owned();
+            let offset = values.offset(&format!("first_{index}"), &mut diagnostics).unwrap_or(global_offset);
+            chart.timing = Timing { offset, tempo };
+
+            let mut notes = parsed.notes;
+            notes.sort_by_key(|(note, _)| note.beat);
+            for (note, position) in &notes {
+                source_map.insert(
+                    chart.id.clone(),
+                    note.id.0,
+                    Location::Text { section: Some(section.clone()), position: *position },
+                );
+            }
+            chart.ring = Some(RingPlayfield {
+                notes: notes.into_iter().map(|(note, _)| note).collect(),
+                speed_changes: parsed.speed_changes,
+            });
+            let mut data = Map::new();
+            data.insert("difficulty".into(), Value::from(index));
+            if let Some(end) = parsed.end_beat {
+                data.insert("end_beat".into(), Value::String(end.to_string()));
+            }
+            chart.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
+            document.charts.push(chart);
+        }
+        Ok(ImportOutput { document, diagnostics, source_map })
+    }
+
+    fn export(&self, document: &Document, options: &ExportOptions) -> Result<ExportOutput, FormatError> {
+        let mut diagnostics = Vec::new();
+        let charts: Vec<&Chart> = match &options.chart {
+            Some(id) => vec![document.chart(id).ok_or_else(|| FormatError::UnknownChart(id.clone()))?],
+            None => document.charts.iter().collect(),
+        };
+        let mut chosen: Vec<(u32, &Chart)> = Vec::new();
+        let mut used = BTreeSet::new();
+        let mut pending = Vec::new();
+        for chart in charts {
+            if chart.ring.is_none() {
+                diagnostics.push(Diagnostic::info(
+                    "simai.export.no_ring",
+                    format!("chart `{}` has no ring playfield; convert it first to include it", chart.id),
+                ));
+                continue;
+            }
+            let wanted = chart_extension(chart)
+                .and_then(|data| data.get("difficulty"))
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+                .or_else(|| {
+                    DIFFICULTIES.iter().position(|(id, _)| *id == chart.id).and_then(|i| u32::try_from(i + 1).ok())
+                });
+            match wanted {
+                Some(index) if used.insert(index) => chosen.push((index, chart)),
+                _ => pending.push(chart),
+            }
+        }
+        for chart in pending {
+            match (1..=7).find(|index| !used.contains(index)) {
+                Some(index) => {
+                    used.insert(index);
+                    diagnostics.push(Diagnostic::info(
+                        "simai.export.assigned_difficulty",
+                        format!("chart `{}` is written as `&inote_{index}`", chart.id),
+                    ));
+                    chosen.push((index, chart));
+                }
+                None => diagnostics.push(Diagnostic::warning(
+                    "simai.export.too_many_charts",
+                    format!("chart `{}` skipped: all seven difficulties are used", chart.id),
+                )),
+            }
+        }
+        if chosen.is_empty() {
+            return Err(FormatError::NothingToExport("no chart has a ring playfield".into()));
+        }
+        chosen.sort_by_key(|(index, _)| *index);
+
+        let mut out = String::new();
+        let metadata = &document.metadata;
+        push_line(&mut out, "title", &metadata.title);
+        if !metadata.artist.is_empty() {
+            push_line(&mut out, "artist", &metadata.artist);
+        }
+        if let Some(bpm) = &metadata.display_bpm {
+            push_line(&mut out, "wholebpm", bpm);
+        }
+        let offsets: BTreeSet<Rational> = chosen.iter().map(|(_, chart)| chart.timing.offset).collect();
+        let shared_offset = (offsets.len() == 1).then(|| chosen[0].1.timing.offset);
+        if let Some(offset) = shared_offset {
+            let text = decimal(offset, &mut diagnostics);
+            push_line(&mut out, "first", &text);
+        }
+        let designers: BTreeSet<&str> = chosen.iter().map(|(_, chart)| chart.designer.as_str()).collect();
+        let shared_designer =
+            if designers.len() == 1 { designers.first().copied().filter(|d| !d.is_empty()) } else { None };
+        if let Some(designer) = shared_designer {
+            push_line(&mut out, "des", designer);
+        }
+        if let Some(commands) =
+            metadata.extensions.object(FORMAT_ID).and_then(|data| data.get("commands")).and_then(Value::as_array)
+        {
+            for command in commands {
+                if let Some([Value::String(key), Value::String(value)]) = command.as_array().map(Vec::as_slice) {
+                    push_line(&mut out, key, value);
+                }
+            }
+        }
+        for (index, chart) in &chosen {
+            if !chart.level.is_empty() {
+                push_line(&mut out, &format!("lv_{index}"), &chart.level);
+            }
+            if designers.len() > 1 && !chart.designer.is_empty() {
+                push_line(&mut out, &format!("des_{index}"), &chart.designer);
+            }
+            if shared_offset.is_none() {
+                let text = decimal(chart.timing.offset, &mut diagnostics);
+                push_line(&mut out, &format!("first_{index}"), &text);
+            }
+        }
+        for (index, chart) in &chosen {
+            let Some(ring) = &chart.ring else { continue };
+            let end = chart_extension(chart)
+                .and_then(|data| data.get("end_beat"))
+                .and_then(Value::as_str)
+                .and_then(|text| text.parse::<Rational>().ok());
+            let (text, chart_diagnostics) = write::write_chart(&chart.id, &chart.timing.tempo, ring, end);
+            diagnostics.extend(chart_diagnostics);
+            push_line(&mut out, &format!("inote_{index}"), "");
+            out.push_str(&text);
+        }
+        Ok(ExportOutput { bytes: out.into_bytes(), diagnostics })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = "&title=Test Song\n&artist=Someone\n&first=0.25\n&des=Alice\n&demo_seek=10\n\
+&lv_4=10\n&lv_5=13+\n&des_5=Bob\n\
+&inote_4=(150){4}1,2/3,4h[4:1],{8}5-1[8:1],B1f,C,\n,E\n\
+&inote_5=(150){8}1bx,2$,3`4`5,1-5[8:1]*-3[160#2],2q7-4[3##8:3],(180)\n{4}<HS*1.5>Ch[#1.5],1V35b[4:1],E\n";
+
+    fn round_trip(text: &str) -> (Document, Document) {
+        let first = Simai.import(text.as_bytes()).unwrap();
+        assert!(first.diagnostics.is_empty(), "{:?}", first.diagnostics);
+        let exported = Simai.export(&first.document, &ExportOptions::default()).unwrap();
+        assert!(exported.diagnostics.is_empty(), "{:?}", exported.diagnostics);
+        let text = String::from_utf8(exported.bytes).unwrap();
+        let second = Simai.import(text.as_bytes()).unwrap();
+        assert!(second.diagnostics.is_empty(), "{:?}\n{text}", second.diagnostics);
+        (first.document, second.document)
+    }
+
+    #[test]
+    fn imports_metadata_and_difficulties() {
+        let output = Simai.import(SAMPLE.as_bytes()).unwrap();
+        let document = output.document;
+        assert_eq!(document.metadata.title, "Test Song");
+        assert_eq!(document.charts.len(), 2);
+        let expert = &document.charts[0];
+        assert_eq!((expert.id.as_str(), expert.name.as_str(), expert.level.as_str()), ("expert", "Expert", "10"));
+        assert_eq!(expert.designer, "Alice");
+        assert_eq!(document.charts[1].designer, "Bob");
+        assert_eq!(expert.timing.offset, Rational::new(1, 4).unwrap());
+        assert_eq!(output.source_map.len(), 7 + 9);
+    }
+
+    #[test]
+    fn semantic_round_trip() {
+        let (first, second) = round_trip(SAMPLE);
+        assert_eq!(first, second);
+    }
+}
