@@ -566,6 +566,26 @@ mod tests {
     }
 
     #[test]
+    fn describes_itself() {
+        assert_eq!(
+            (Pgr.id(), Pgr.name(), Pgr.file_extensions()),
+            ("pgr", "Phigros (official JSON)", &["json"][..])
+        );
+    }
+
+    #[test]
+    fn too_many_lines_are_an_error() {
+        let text = format!(
+            r#"{{"formatVersion": 3, "judgeLineList": [{}]}}"#,
+            vec!["{}"; MAX_LINES + 1].join(",")
+        );
+        assert!(matches!(
+            Pgr.import(text.as_bytes()),
+            Err(FormatError::Unreadable { .. })
+        ));
+    }
+
+    #[test]
     fn detects_official_charts_only() {
         assert!(Pgr.detect(br#"{"formatVersion":3,"offset":0,"judgeLineList":[]}"#));
         assert!(Pgr.detect(b"\xef\xbb\xbf {\"formatVersion\": 1, \"judgeLineList\": []}"));
@@ -662,7 +682,8 @@ mod tests {
                 "judgeLineRotateEvents": [{"startTime": 10, "endTime": 5, "start": 0, "end": 1}, 3,
                     {"startTime": 0, "endTime": 1}],
                 "speedEvents": "fast",
-                "notesAbove": [{"type": 5, "time": 0}, {"type": 1}, {"type": 3, "time": 0, "holdTime": -4}]},
+                "notesAbove": [{"type": 5, "time": 0}, {"type": 1}, 9, {"type": 3, "time": 0, "holdTime": -4}],
+                "notesBelow": "none"},
                 7]}"#,
         );
         assert_eq!(
@@ -677,7 +698,9 @@ mod tests {
                 "pgr.invalid_event",
                 "pgr.unknown_note_type",
                 "pgr.invalid_note",
+                "pgr.invalid_note",
                 "pgr.negative_hold",
+                "pgr.invalid_note",
                 "pgr.invalid_line",
             ]
         );
@@ -688,7 +711,7 @@ mod tests {
         assert_eq!(lines[0].notes[0].end_beat, Rational::ZERO);
         assert_eq!(
             output.source_map.get("chart", lines[0].notes[0].id.0),
-            Some(&at("judgeLineList[0].notesAbove[2]"))
+            Some(&at("judgeLineList[0].notesAbove[3]"))
         );
     }
 

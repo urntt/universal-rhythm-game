@@ -344,11 +344,8 @@ impl Reader {
     }
 
     fn modifier(&mut self, modifier: &str, value: Option<&str>) -> Result<(), String> {
-        let (Some((index, position)), "#" | "&") = (self.last_note, modifier) else {
-            return Err(match modifier {
-                "#" | "&" => format!("`{modifier}` comes before any note"),
-                other => format!("unexpected `{other}`"),
-            });
+        let Some((index, position)) = self.last_note else {
+            return Err(format!("`{modifier}` comes before any note"));
         };
         apply_modifier(&mut self.lines[index].notes[position].0, modifier, value)
     }
@@ -627,6 +624,14 @@ mod tests {
             EventValue::Number(number) => *number,
             other => panic!("expected a number, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn describes_itself() {
+        assert_eq!(
+            (Pec.id(), Pec.name(), Pec.file_extensions()),
+            ("pec", "PEC", &["pec"][..])
+        );
     }
 
     #[test]
