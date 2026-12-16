@@ -11,7 +11,7 @@
 mod lines_to_ring;
 mod ring_to_lines;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use urg_core::{Diagnostic, Location, Severity};
 use urg_urc::{Document, ObjectId, SourceMap};
@@ -20,7 +20,7 @@ pub use lines_to_ring::lines_to_ring;
 pub use ring_to_lines::{LANE_SPACING, LINE_Y, ring_to_lines};
 
 /// How to handle content that has no exact equivalent in the target.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Strategy {
     /// Fail at the first warning: nothing that affects play may be lost or approximated.
@@ -31,7 +31,7 @@ pub enum Strategy {
 }
 
 /// Which position of a line note decides its key on the ring.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LaneSource {
     /// Where the note is on screen when it is judged, after line movement, rotation and parent lines.
@@ -42,7 +42,7 @@ pub enum LaneSource {
 }
 
 /// What drags become on the ring.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DragMapping {
     /// Drags that trail one another become slides, holds or taps; a lone drag becomes an EX tap.
@@ -53,7 +53,7 @@ pub enum DragMapping {
 }
 
 /// What flicks become on the ring.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FlickMapping {
     /// A break EX tap: it stands out and any hit in its window is a perfect.
@@ -68,7 +68,10 @@ pub enum FlickMapping {
 }
 
 /// How a conversion handles inexact content and the rules that have more than one reasonable answer.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+///
+/// It deserializes from JSON with every field optional, such as `{"flicks": "tap"}`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Options {
     /// Whether inexact content stops the conversion.
     pub strategy: Strategy,
@@ -92,7 +95,7 @@ impl From<Strategy> for Options {
 }
 
 /// The playfield a chart is converted to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Target {
     /// The ring playfield of Simai-style charts.

@@ -1,0 +1,28 @@
+[package]
+name = "urg-wasm"
+version = "0.1.0-alpha.1"
+description = "Chart reading, checking, conversion and export for web pages, as a WebAssembly library."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+urg-converter.workspace = true
+urg-core.workspace = true
+urg-format-rpe.workspace = true
+urg-format-simai.workspace = true
+urg-urc.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+
+[lints]
+workspace = true

@@ -33,7 +33,7 @@ RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --locked
 cargo test --workspace --locked
 ```
 
-CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。覆盖率任务用 `cargo-llvm-cov` 生成报告，摘要和每个文件未覆盖的行号写在 CI 运行页面和日志里，`lcov.info` 作为构件上传。覆盖率只用来找遗漏的分支，不阻止合并。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
+CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。`wasm` 任务把 `urg-wasm` 编译为 `wasm32-unknown-unknown`，用 `wasm-bindgen` 生成 Node.js 绑定，再运行冒烟测试。覆盖率任务用 `cargo-llvm-cov` 生成报告，摘要和每个文件未覆盖的行号写在 CI 运行页面和日志里，`lcov.info` 作为构件上传。覆盖率只用来找遗漏的分支，不阻止合并。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
 
 ## 更新 URC Schema
 
@@ -72,6 +72,7 @@ cargo +nightly fuzz run simai -- -max_total_time=60
 | `urg-format-rpe` | `crates/formats/rpe` | Re:PhiEdit（RPE JSON）读写 |
 | `urg-converter` | `crates/converter` | 圆环式与判定线玩法互转，生成可定位的转换报告 |
 | `urg-editor` | `crates/editor` | 按 ID 编辑谱面，整个工程共用的撤销与重做历史 |
+| `urg-wasm` | `crates/wasm` | 供网页调用的 WebAssembly 谱面处理库，见[接口说明](../architecture/wasm.md) |
 | `urg-cli` | `apps/cli` | 命令行工具 `urg` |
 | `urg-tests` | `tests` | 跨包集成测试、Schema 一致性和健壮性测试；手写的 CC0 样例在 `tests/samples` |
 

@@ -1206,6 +1206,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-wasm"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "urg-converter",
+ "urg-core",
+ "urg-format-rpe",
+ "urg-format-simai",
+ "urg-urc",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "utf8parse"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

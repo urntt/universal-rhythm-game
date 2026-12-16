@@ -1,0 +1,60 @@
+# WebAssembly 谱面处理库
+
+> 状态：**暂定**（D30）。接口随 M2 的网页转换工具和 JavaScript / TypeScript SDK 调整，尚未发布到 npm。
+
+`crates/wasm`（`urg-wasm`）把读取、校验、跨玩法转换和导出提供给网页。它只处理内存中的字节和 JSON 文本，不访问文件系统和网络，资源文件由网页自己管理。
+
+## 构建
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo build -p urg-wasm --target wasm32-unknown-unknown --release
+wasm-bindgen --target web --out-dir pkg target/wasm32-unknown-unknown/release/urg_wasm.wasm
+```
+
+`wasm-bindgen` 命令行工具（`wasm-bindgen-cli`）的版本必须与 `Cargo.lock` 中 `wasm-bindgen` 库的版本一致。在 Node.js 中使用时把 `--target web` 换成 `--target nodejs`。CI 的 `wasm` 任务按这个流程构建，再用 Node.js 运行 `crates/wasm/tests/smoke.mjs`。
+
+## JavaScript 接口
+
+有结构的结果一律以 JSON 文本返回，由网页决定如何解析；这样接口不随 `wasm-bindgen` 的版本变化。诊断的字段与 CLI `--json` 输出中的 `diagnostics` 相同，转换报告与 `urg convert --report` 写出的 JSON 相同。
+
+```javascript
+import init, { Chart, detectFormat, version } from "./pkg/urg_wasm.js";
+
+await init();
+const bytes = new Uint8Array(await file.arrayBuffer());
+
+detectFormat(bytes);              // "urc"、"simai"、"rpe" 或 undefined
+const chart = Chart.read(bytes);  // 可传第二个参数指定格式
+chart.format;                     // 读取时的格式，转换结果为 "urc"
+JSON.parse(chart.diagnostics());  // 读取时发现的问题，尽量定位到源文件的行列
+JSON.parse(chart.validate());     // 结构校验
+JSON.parse(chart.toUrcJson());    // URC 文档
+
+const conversion = chart.convert("lines", JSON.stringify({ flicks: "tap" }));
+JSON.parse(conversion.report);    // 报告条目指回源文件位置
+const converted = conversion.takeChart();
+
+const exported = converted.export("rpe");  // 第二个参数可按 ID 选谱面
+exported.bytes;                            // Uint8Array
+JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
+```
+
+| 接口 | 说明 |
+| --- | --- |
+| `detectFormat(bytes)` | ZIP 或含 `"format": "urc"` 的 JSON 识别为 URC，其次依次尝试 Simai 和 RPE |
+| `Chart.read(bytes, format?)` | 读取 URC 文本或 `.urc` 压缩包（只读 `urc.json`）、Simai 或 RPE。Simai 和 RPE 中读不懂的部分记为诊断，不抛出异常；完全无法读取时抛出 `Error` |
+| `chart.convert(target, options?)` | `target` 为 `ring` 或 `lines`。`options` 是 JSON，字段与 Rust 的 `urg_converter::Options` 相同：`strategy`（`best_effort`、`strict`）、`lanes`（`screen`、`line`）、`lane_width`、`drags`（`slide`、`tap`）、`flicks`（`break_ex`、`break`、`ex`、`tap`），缺少的字段取默认值。严格转换遇到无法准确表达的内容时抛出异常 |
+| `conversion.takeChart()` | 取出转换后的谱面，只能取一次 |
+| `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai` 和 `rpe` 写出对应文件 |
+| `version()` | 库的版本号 |
+
+## Rust 接口
+
+在非 WebAssembly 目标上，同样的功能以普通 Rust 接口 `urg_wasm::Chart` 提供，JavaScript 层只是它的薄封装。单元测试在本机运行这套接口，Node.js 冒烟测试检查生成的 JavaScript 绑定。
+
+## 暂缓
+
+- 生成并发布 npm 包、TypeScript 类型说明。`wasm-bindgen` 已生成 `.d.ts`，打包方式随 JavaScript SDK 确定。
+- 带资源的 `.urc` 打包。网页需要先把资源交给库，接口待网页转换工具设计时确定。
+- 在 Web Worker 中运行大谱面转换的示例。

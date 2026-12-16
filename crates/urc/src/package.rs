@@ -120,17 +120,43 @@ pub fn read_document(path: &Path) -> Result<Document, PackageError> {
     }
     if is_zip(path)? {
         let file = fs::File::open(path).map_err(io_error(path))?;
-        let mut archive = zip::ZipArchive::new(file)?;
-        let mut entry = match archive.by_name(DOCUMENT_FILE) {
-            Ok(entry) => entry,
-            Err(zip::result::ZipError::FileNotFound) => return Err(PackageError::MissingDocument),
-            Err(error) => return Err(error.into()),
-        };
-        let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes).map_err(io_error(path))?;
-        return parse_document(&bytes);
+        return read_archive(file, UnpackLimits::default()).map_err(|error| match error {
+            PackageError::Io { source, .. } => PackageError::Io {
+                path: path.to_owned(),
+                source,
+            },
+            other => other,
+        });
     }
     parse_document(&fs::read(path).map_err(io_error(path))?)
+}
+
+/// Reads the document of a `.urc` archive without unpacking its resources, for example from bytes in memory.
+///
+/// # Errors
+///
+/// Returns an error when the archive is invalid, has no `urc.json`, or its `urc.json` expands beyond
+/// `limits.max_entry_size`. An I/O error carries `urc.json` as its path.
+pub fn read_archive<R: Read + Seek>(reader: R, limits: UnpackLimits) -> Result<Document, PackageError> {
+    let mut archive = zip::ZipArchive::new(reader)?;
+    let entry = match archive.by_name(DOCUMENT_FILE) {
+        Ok(entry) => entry,
+        Err(zip::result::ZipError::FileNotFound) => return Err(PackageError::MissingDocument),
+        Err(error) => return Err(error.into()),
+    };
+    // The declared size can lie, so the read is capped rather than trusting it.
+    let mut bytes = Vec::new();
+    entry
+        .take(limits.max_entry_size.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(io_error(Path::new(DOCUMENT_FILE)))?;
+    if bytes.len() as u64 > limits.max_entry_size {
+        return Err(PackageError::TooLarge(format!(
+            "{DOCUMENT_FILE} expands beyond {} bytes",
+            limits.max_entry_size
+        )));
+    }
+    parse_document(&bytes)
 }
 
 /// Returns the folder that resource paths of a document at `path` are relative to, or `None` for an archive.

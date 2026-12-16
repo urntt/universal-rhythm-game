@@ -52,6 +52,39 @@ jobs:
       - name: Check
         run: cargo check --workspace --all-targets --locked
 
+  wasm:
+    name: WebAssembly library
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy -p urg-wasm --target wasm32-unknown-unknown --locked
+      - name: Build
+        run: cargo build -p urg-wasm --target wasm32-unknown-unknown --release --locked
+      - name: Find the wasm-bindgen version
+        id: bindgen
+        # The CLI must match the version of the wasm-bindgen crate in Cargo.lock.
+        run: >-
+          echo "version=$(cargo metadata --format-version 1 --locked
+          | jq -r '.packages[] | select(.name == "wasm-bindgen") | .version')" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - name: Generate the JavaScript bindings
+        run: >-
+          wasm-bindgen --target nodejs --out-dir target/wasm-pkg
+          target/wasm32-unknown-unknown/release/urg_wasm.wasm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Smoke test
+        run: node crates/wasm/tests/smoke.mjs target/wasm-pkg tests/samples
+
   coverage:
     name: Coverage report
     runs-on: ubuntu-latest

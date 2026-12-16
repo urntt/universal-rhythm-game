@@ -8,6 +8,7 @@ members = [
     "crates/formats/rpe",
     "crates/formats/simai",
     "crates/urc",
+    "crates/wasm",
     "tests",
 ]
 exclude = ["fuzz"]

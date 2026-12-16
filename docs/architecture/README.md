@@ -8,14 +8,15 @@
 apps/cli (urg-cli)
  ├── crates/converter (urg-converter)
  │    └── crates/urc
- ├── crates/editor (urg-editor)
- │    └── crates/urc
  ├── crates/formats/simai (urg-format-simai)
  │    └── crates/urc
  ├── crates/formats/rpe (urg-format-rpe)
  │    └── crates/urc
  └── crates/urc (urg-urc)
       └── crates/core (urg-core)
+
+crates/editor (urg-editor)：制谱核心，依赖 crates/urc
+crates/wasm (urg-wasm)：网页用，依赖 converter、两个格式适配器和 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -56,6 +57,10 @@ apps/cli (urg-cli)
 - 判定线改属性时保留自己的音符。有子线跟随的判定线不能删除，父线不能形成环。
 - 每项编辑在内部拆成带列表位置的基本操作，执行后得到逆操作。撤销和重做都是倒序执行逆操作，因此不需要为每种编辑单独写撤销逻辑。
 - 历史条数上限可设置，超出时丢弃最早的步骤。关闭后保留历史、自动保存与版本对比尚未实现。
+
+### urg-wasm
+
+供网页使用的 WebAssembly 谱面处理库，依赖转换器和两个格式适配器，CLI 不依赖它。接口见 [WebAssembly 谱面处理库](wasm.md)。
 
 ### urg-cli
 

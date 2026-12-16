@@ -1,0 +1,104 @@
+use std::io::Cursor;
+use std::path::Path;
+
+use urg_converter::{ConversionError, FlickMapping, Options, Strategy, Target};
+use urg_core::Location;
+use urg_urc::package;
+
+use crate::{ApiError, Chart, Format, detect, parse_options, parse_target};
+
+const SIMAI: &[u8] = include_bytes!("../../../tests/samples/simai/features/maidata.txt");
+const RPE: &[u8] = include_bytes!("../../../tests/samples/rpe/features/chart.json");
+
+#[test]
+fn formats_are_detected_from_bytes() {
+    assert_eq!(detect(SIMAI), Some(Format::Simai));
+    assert_eq!(detect(RPE), Some(Format::Rpe));
+    assert_eq!(detect(b"PK\x03\x04rest"), Some(Format::Urc));
+    assert_eq!(detect(b"hello"), None);
+    assert!(matches!(Chart::read(b"hello", None), Err(ApiError::UndetectedFormat)));
+    for format in [Format::Urc, Format::Simai, Format::Rpe] {
+        assert_eq!(Format::parse(format.name()).ok(), Some(format));
+    }
+    assert!(matches!(Format::parse("osu"), Err(ApiError::UnknownFormat(name)) if name == "osu"));
+    assert!(matches!(parse_target("taiko"), Err(ApiError::UnknownTarget(_))));
+}
+
+#[test]
+fn urc_reads_back_from_json_and_from_an_archive() {
+    let chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    let (json, diagnostics) = chart.export(Format::Urc, None).expect("URC exports");
+    assert!(diagnostics.is_empty());
+    let from_json = Chart::read(&json, None).expect("the URC JSON reads");
+    assert_eq!(
+        (from_json.format(), from_json.document()),
+        (Format::Urc, chart.document())
+    );
+
+    let mut archive = Cursor::new(Vec::new());
+    package::pack_to(chart.document(), Path::new("."), &mut archive).expect("the archive packs");
+    let from_archive = Chart::read(archive.get_ref(), None).expect("the archive reads");
+    assert_eq!(from_archive.document(), chart.document());
+}
+
+#[test]
+fn reports_point_back_into_the_source_text() {
+    let chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    let (lines, report) = chart
+        .convert(Target::Lines, &Options::default())
+        .expect("best effort converts");
+    assert!(
+        report
+            .entries
+            .iter()
+            .any(|entry| matches!(entry.diagnostic.location, Some(Location::Text { .. })))
+    );
+    let (rpe, _) = lines.export(Format::Rpe, None).expect("RPE exports");
+    assert_eq!(detect(&rpe), Some(Format::Rpe));
+}
+
+#[test]
+fn strict_conversion_stops() {
+    let chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    let strict = Options::from(Strategy::Strict);
+    assert!(matches!(
+        chart.convert(Target::Lines, &strict),
+        Err(ApiError::Conversion(ConversionError::NotExact(_)))
+    ));
+}
+
+#[test]
+fn options_read_from_partial_json() {
+    let options = parse_options(r#"{"flicks": "tap", "lane_width": 150}"#).expect("valid options");
+    assert_eq!(options.flicks, FlickMapping::Tap);
+    assert_eq!(options.lane_width, Some(150.0));
+    assert_eq!(options.strategy, Strategy::BestEffort);
+    assert_eq!(parse_options("  ").expect("defaults"), Options::default());
+    assert!(matches!(
+        parse_options(r#"{"flicks": "spin"}"#),
+        Err(ApiError::Options(_))
+    ));
+}
+
+#[test]
+fn problems_are_listed_rather_than_thrown() {
+    let broken = b"&title=Broken\n&inote_5=(120){4}1,%%,2,E\n";
+    let chart = Chart::read(broken, Some(Format::Simai)).expect("a damaged chart still reads");
+    assert!(
+        chart
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "simai.unreadable_note")
+    );
+    assert!(
+        chart
+            .validate()
+            .iter()
+            .all(|diagnostic| diagnostic.code.starts_with("urc."))
+    );
+    assert!(matches!(
+        Chart::read(b"{\"META\": ", Some(Format::Rpe)),
+        Err(ApiError::Format(_))
+    ));
+    assert!(matches!(chart.export(Format::Rpe, None), Err(ApiError::Format(_))));
+}
