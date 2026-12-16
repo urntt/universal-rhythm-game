@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 275fcd758bb1d466e513ba70c0a7b83d060d20758d61d5d2276821d127467607 # shrinks to (layers, notes) = ([[EventLayer { move_x: [], move_y: [], rotate: [], alpha: [Event { start: 1/4, end: 1/4, from: Number(0.0), to: Number(15.0), easing: Easing { curve: Linear, range: None, bezier: None }, extensions: Extensions({}) }], speed: [] }]], [[]]), second = None
+cc 1e33fb3e57d8fc2a2b9d383ee1b0cb44adc5efd7a36d09f3c9dd6a4549536fe1 # shrinks to (layers, notes) = ([[EventLayer { move_x: [], move_y: [], rotate: [], alpha: [Event { start: 1/4, end: 1/4, from: Number(60.0), to: Number(0.0), easing: Easing { curve: Linear, range: None, bezier: None }, extensions: Extensions({}) }], speed: [] }]], [[]])

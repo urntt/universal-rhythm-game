@@ -1706,6 +1706,7 @@ name = "urg-tests"
 version = "0.0.0"
 dependencies = [
  "jsonschema",
+ "proptest",
  "schemars",
  "serde",
  "serde_json",

@@ -80,6 +80,20 @@ fn sample(properties: &[Vec<&[Event]>], defaults: &[f64]) -> Steps {
     let mut steps = Vec::new();
     let mut approximated = false;
     let mut current: Option<Vec<f64>> = None;
+    // Before its first command a PEC value is that command's value, so a jump at the first breakpoint needs the
+    // value before it set at beat 0 first.
+    if let Some(&first) = breaks.first()
+        && first.is_positive()
+    {
+        let before = values(first, true);
+        if before != values(first, false) {
+            steps.push(Step::Set {
+                beat: Rational::ZERO,
+                values: before.clone(),
+            });
+            current = Some(before);
+        }
+    }
     for (index, &beat) in breaks.iter().enumerate() {
         let at = values(beat, false);
         if current.as_ref() != Some(&at) {

@@ -234,7 +234,8 @@ impl<'a> Track<'a> {
     /// exactly at `beat` does not count yet. `None` when there are no numeric events.
     pub fn value(&self, beat: Rational, before: bool) -> Option<f64> {
         let &(event, from, to) = self.current(beat, before)?;
-        if beat < event.start {
+        // An event that has not started gives its start value; with `before`, one starting at `beat` has not.
+        if beat < event.start || (before && beat == event.start) {
             return Some(from);
         }
         if beat >= event.end {
@@ -375,6 +376,26 @@ mod tests {
             notes: Vec::new(),
             extensions: Extensions::new(),
         }
+    }
+
+    #[test]
+    fn values_just_before_a_beat_ignore_events_starting_there() {
+        let events = [
+            event(2, 2, 5.0, 7.0, EasingCurve::Linear),
+            event(4, 6, 0.0, 10.0, EasingCurve::Linear),
+        ];
+        let track = Track::new(&events);
+        assert_eq!(track.events().len(), 2);
+        // A jump at the very first event: before it the value is its start, at it the end.
+        assert_eq!(track.value(beat(2), true), Some(5.0));
+        assert_eq!(track.value(beat(2), false), Some(7.0));
+        assert_eq!(track.value(beat(1), false), Some(5.0));
+        // Just before the second event the first one's end holds.
+        assert_eq!(track.value(beat(4), true), Some(7.0));
+        assert_eq!(track.value(beat(5), true), Some(5.0));
+        assert_eq!(track.value(beat(6), true), Some(10.0));
+        assert_eq!(number_at(&events, beat(3)), Some(7.0));
+        assert_eq!(Track::new(&[]).value(beat(0), true), None);
     }
 
     #[test]

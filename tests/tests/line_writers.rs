@@ -1,0 +1,281 @@
+//! Property tests for the PEC and official Phigros writers: whatever linear motion and notes a judgment line chart
+//! has, writing it and reading it back keeps every note and the value of every property at every moment.
+
+use proptest::prelude::*;
+use urg_core::{Rational, TempoChange, TempoMap};
+use urg_format_pec::Pec;
+use urg_format_pgr::Pgr;
+use urg_urc::animation::number_at;
+use urg_urc::line::{
+    Easing, Event, EventLayer, EventValue, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide,
+};
+use urg_urc::{Chart, ChartFormat, Document, ExportOptions, Extensions, ObjectId};
+
+/// Values may differ by this much after the unit conversions and rounding of the written numbers.
+const TOLERANCE: f64 = 1e-5;
+
+/// The last beat events and notes reach, in quarters.
+const QUARTERS: i128 = 64;
+
+fn quarters(value: i128) -> Rational {
+    Rational::new(value, 4).expect("a beat")
+}
+
+/// A linear event over whole quarter beats.
+fn event_strategy(values: std::ops::Range<i32>, scale: f64, constant: bool) -> impl Strategy<Value = Event> {
+    (0..QUARTERS, 0..16i128, values.clone(), values).prop_map(move |(start, length, from, to)| {
+        let to = if constant { from } else { to };
+        Event {
+            start: quarters(start),
+            end: quarters(start + length),
+            from: EventValue::Number(f64::from(from) * scale),
+            to: EventValue::Number(f64::from(to) * scale),
+            easing: Easing::LINEAR,
+            extensions: Extensions::new(),
+        }
+    })
+}
+
+fn events(values: std::ops::Range<i32>, scale: f64, constant: bool) -> impl Strategy<Value = Vec<Event>> {
+    proptest::collection::vec(event_strategy(values, scale, constant), 0..5)
+}
+
+fn layer_strategy() -> impl Strategy<Value = EventLayer> {
+    (
+        events(-20..20, 33.75, false),
+        events(-20..20, 22.5, false),
+        events(-36..36, 5.0, false),
+        events(0..18, 15.0, false),
+        events(0..12, 1.5, true),
+    )
+        .prop_map(|(move_x, move_y, rotate, alpha, speed)| EventLayer {
+            move_x,
+            move_y,
+            rotate,
+            alpha,
+            speed,
+        })
+}
+
+#[derive(Debug, Clone)]
+struct NoteSpec {
+    kind: LineNoteKind,
+    beat: i128,
+    length: i128,
+    x: i32,
+    above: bool,
+    fake: bool,
+    speed: u8,
+    big: bool,
+}
+
+fn note_strategy() -> impl Strategy<Value = NoteSpec> {
+    (
+        prop_oneof![
+            Just(LineNoteKind::Tap),
+            Just(LineNoteKind::Hold),
+            Just(LineNoteKind::Flick),
+            Just(LineNoteKind::Drag)
+        ],
+        0..QUARTERS * 2,
+        1..16i128,
+        -16..16,
+        any::<bool>(),
+        any::<bool>(),
+        1..5u8,
+        any::<bool>(),
+    )
+        .prop_map(|(kind, beat, length, x, above, fake, speed, big)| NoteSpec {
+            kind,
+            beat,
+            length,
+            x,
+            above,
+            fake,
+            speed,
+            big,
+        })
+}
+
+fn note(spec: &NoteSpec, id: u64, full: bool) -> LineNote {
+    let beat = Rational::new(spec.beat, 8).expect("a beat");
+    let end_beat = if spec.kind == LineNoteKind::Hold {
+        Rational::new(spec.beat + spec.length, 8).expect("a beat")
+    } else {
+        beat
+    };
+    LineNote {
+        id: ObjectId(id),
+        kind: spec.kind,
+        beat,
+        end_beat,
+        position_x: f64::from(spec.x) * 37.5,
+        side: if spec.above { LineSide::Above } else { LineSide::Below },
+        // Official charts have neither fake notes nor sizes, and keep holds at speed 1.
+        is_fake: full && spec.fake,
+        speed: if full || spec.kind != LineNoteKind::Hold {
+            f64::from(spec.speed) / 2.0
+        } else {
+            1.0
+        },
+        size: if full && spec.big { 1.5 } else { 1.0 },
+        judge_area: 1.0,
+        y_offset: 0.0,
+        visible_time: 999_999.0,
+        alpha: 255.0,
+        hitsound: None,
+        extensions: Extensions::new(),
+    }
+}
+
+fn chart(layers: Vec<Vec<EventLayer>>, notes: &[Vec<NoteSpec>], full: bool, tempo: TempoMap) -> Document {
+    let mut ids = 1..;
+    let lines = layers
+        .into_iter()
+        .zip(notes)
+        .map(|(layers, notes)| JudgeLine {
+            id: ObjectId(ids.next().expect("ids")),
+            name: String::new(),
+            texture: None,
+            parent: None,
+            rotate_with_parent: false,
+            z_order: 0,
+            is_cover: true,
+            bpm_factor: 1.0,
+            layers,
+            extended: Default::default(),
+            controls: Default::default(),
+            notes: notes
+                .iter()
+                .map(|spec| note(spec, ids.next().expect("ids"), full))
+                .collect(),
+            extensions: Extensions::new(),
+        })
+        .collect();
+    let mut chart = Chart::new("chart", Rational::from_integer(120));
+    chart.timing.tempo = tempo;
+    chart.lines = Some(LinePlayfield {
+        lines,
+        ..LinePlayfield::default()
+    });
+    let mut document = Document::new();
+    document.charts.push(chart);
+    document
+}
+
+type Property = fn(&EventLayer) -> &Vec<Event>;
+
+const PROPERTIES: [(&str, Property); 5] = [
+    ("x", |layer| &layer.move_x),
+    ("y", |layer| &layer.move_y),
+    ("rotate", |layer| &layer.rotate),
+    ("alpha", |layer| &layer.alpha),
+    ("speed", |layer| &layer.speed),
+];
+
+fn summed(line: &JudgeLine, beat: Rational, get: Property) -> f64 {
+    line.layers.iter().filter_map(|layer| number_at(get(layer), beat)).sum()
+}
+
+/// What identifies a note after a round trip, with the position in hundredths.
+fn note_key(note: &LineNote) -> (Rational, Rational, u8, bool, bool, i64, i64, i64) {
+    let kind = match note.kind {
+        LineNoteKind::Tap => 0,
+        LineNoteKind::Hold => 1,
+        LineNoteKind::Flick => 2,
+        LineNoteKind::Drag => 3,
+    };
+    #[expect(clippy::cast_possible_truncation, reason = "the values are small")]
+    let hundredths = |value: f64| (value * 100.0).round() as i64;
+    (
+        note.beat,
+        note.end_beat,
+        kind,
+        note.side == LineSide::Above,
+        note.is_fake,
+        hundredths(note.position_x),
+        hundredths(note.speed),
+        hundredths(note.size),
+    )
+}
+
+fn compare(written: &Document, read: &Document) -> Result<(), TestCaseError> {
+    let (a, b) = (&written.charts[0], &read.charts[0]);
+    prop_assert_eq!(&a.timing.tempo, &b.timing.tempo);
+    let (a, b) = (
+        &a.lines.as_ref().expect("lines").lines,
+        &b.lines.as_ref().expect("lines").lines,
+    );
+    prop_assert_eq!(a.len(), b.len());
+    for (index, (a, b)) in a.iter().zip(b).enumerate() {
+        let keys = |line: &JudgeLine| {
+            let mut keys: Vec<_> = line.notes.iter().map(note_key).collect();
+            keys.sort();
+            keys
+        };
+        prop_assert_eq!(keys(a), keys(b), "line {}", index);
+        // Every eighth of a beat and halfway between, past the last event.
+        for sixteenth in 0..=(QUARTERS + 20) * 4 {
+            let beat = Rational::new(sixteenth, 16).expect("a beat");
+            for (name, get) in PROPERTIES {
+                let (x, y) = (summed(a, beat, get), summed(b, beat, get));
+                prop_assert!(
+                    (x - y).abs() < TOLERANCE,
+                    "line {} {} at beat {}: wrote {}, read {}",
+                    index,
+                    name,
+                    beat,
+                    x,
+                    y
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn lines_strategy() -> impl Strategy<Value = (Vec<Vec<EventLayer>>, Vec<Vec<NoteSpec>>)> {
+    (1..4usize).prop_flat_map(|count| {
+        (
+            proptest::collection::vec(proptest::collection::vec(layer_strategy(), 1..3), count),
+            proptest::collection::vec(proptest::collection::vec(note_strategy(), 0..6), count),
+        )
+    })
+}
+
+fn tempo(second: Option<(i128, i64)>) -> TempoMap {
+    let mut changes = vec![TempoChange {
+        beat: Rational::ZERO,
+        bpm: Rational::from_integer(120),
+    }];
+    if let Some((beat, bpm)) = second {
+        changes.push(TempoChange {
+            beat: quarters(beat),
+            bpm: Rational::from_integer(bpm),
+        });
+    }
+    TempoMap::new(changes).expect("a tempo map")
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn pec_keeps_notes_and_motion(
+        (layers, notes) in lines_strategy(),
+        second in proptest::option::of((1..QUARTERS, 60..240i64)),
+    ) {
+        let document = chart(layers, &notes, true, tempo(second));
+        let written = Pec.export(&document, &ExportOptions::default()).expect("PEC writes");
+        let read = Pec.import(&written.bytes).expect("PEC reads back");
+        compare(&document, &read.document)?;
+    }
+
+    #[test]
+    fn official_charts_keep_notes_and_motion((layers, notes) in lines_strategy()) {
+        let document = chart(layers, &notes, false, tempo(None));
+        let written = Pgr.export(&document, &ExportOptions::default()).expect("the official chart writes");
+        let read = Pgr.import(&written.bytes).expect("the official chart reads back");
+        compare(&document, &read.document)?;
+    }
+}
