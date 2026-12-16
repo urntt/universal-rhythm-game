@@ -74,6 +74,33 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           cargo llvm-cov report --summary-only
+      - name: List uncovered lines
+        # The lcov artifact is not always reachable, so the run page also lists the uncovered lines of each file.
+        run: |
+          awk '
+            /^SF:/ { file = substr($0, 4); sub(".*/universal-rhythm-game/", "", file); start = ""; line = "" }
+            /^DA:/ {
+              split(substr($0, 4), field, ",")
+              if (field[2] == 0) {
+                if (start != "" && field[1] == last + 1) { last = field[1] } else { flush(); start = last = field[1] }
+              }
+            }
+            /^end_of_record/ { flush(); if (line != "") print file ": " line }
+            function flush() {
+              if (start == "") return
+              line = line (line == "" ? "" : ", ") (start == last ? start : start "-" last)
+              start = ""
+            }
+          ' lcov.info > uncovered.txt
+          cat uncovered.txt
+          {
+            echo '<details><summary>Uncovered lines</summary>'
+            echo
+            echo '```text'
+            cat uncovered.txt
+            echo '```'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: lcov
