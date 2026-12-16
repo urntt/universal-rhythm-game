@@ -1,8 +1,9 @@
 //! End-to-end tests that run the `urg` binary on the samples in `tests/samples`.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
@@ -15,6 +16,27 @@ fn urg(args: &[&str]) -> Output {
         .args(args)
         .output()
         .expect("the urg binary runs")
+}
+
+/// Runs `urg` with `input` on standard input.
+fn urg_with_stdin(args: &[&str], input: &[u8]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_urg"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the urg binary runs");
+    let mut stdin = child.stdin.take().expect("stdin is piped");
+    let input = input.to_vec();
+    // Write from another thread so a large output cannot block the child while it waits for more input.
+    let writer = std::thread::spawn(move || stdin.write_all(&input));
+    let output = child.wait_with_output().expect("urg finishes");
+    writer
+        .join()
+        .expect("the writer thread finishes")
+        .expect("stdin accepts the chart");
+    output
 }
 
 fn path(path: &Path) -> &str {
@@ -540,5 +562,82 @@ fn batch_fail_fast_stops_at_the_first_broken_chart() {
     assert_eq!(
         (value["totals"]["failed"].as_u64(), value["totals"]["not_run"].as_u64()),
         (Some(1), Some(1))
+    );
+}
+
+#[test]
+fn convert_reads_standard_input_and_writes_standard_output() {
+    let simai = fs::read(samples().join("simai/features/maidata.txt")).unwrap();
+    let output = urg_with_stdin(&["convert", "-", "--to", "rpe", "-o", "-"], &simai);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let chart: Value = serde_json::from_slice(&output.stdout).expect("standard output holds only the chart");
+    assert!(chart["judgeLineList"][0]["notes"].as_array().unwrap().len() > 30);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Converted"),
+        "the report still goes to standard error: {stderr}"
+    );
+    assert!(!stderr.contains("Wrote"));
+
+    // The RPE text read back from standard input converts to Simai on standard output.
+    let back = urg_with_stdin(&["convert", "-", "--to", "simai", "-o", "-"], &output.stdout);
+    assert!(back.status.success(), "{}", String::from_utf8_lossy(&back.stderr));
+    assert!(String::from_utf8_lossy(&back.stdout).contains("&inote_"));
+}
+
+#[test]
+fn a_urc_archive_on_standard_input_keeps_its_resources() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source");
+    fs::create_dir(&source).unwrap();
+    fs::copy(samples().join("rpe/features/chart.json"), source.join("chart.json")).unwrap();
+    fs::write(source.join("music.ogg"), b"not really audio").unwrap();
+    let archive = dir.path().join("features.urc");
+    let packed = urg(&["import", path(&source), "-o", path(&archive)]);
+    assert!(packed.status.success(), "{}", String::from_utf8_lossy(&packed.stderr));
+    let folder = dir.path().join("out");
+    let output = urg_with_stdin(
+        &["--json", "import", "-", "-o", path(&folder)],
+        &fs::read(&archive).unwrap(),
+    );
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(folder.join("urc.json").is_file());
+    assert_eq!(fs::read(folder.join("music.ogg")).unwrap(), b"not really audio");
+}
+
+#[test]
+fn standard_output_warns_about_resources_and_refuses_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = urg(&["import", path(&samples().join("rpe/features")), "-o", "-"]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let document: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(document["format"], "urc");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cli.resources_not_written"));
+
+    let refused = urg(&["--json", "import", path(&samples().join("rpe/features")), "-o", "-"]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert_eq!(json(&refused)["diagnostics"][0]["code"], "cli.failed");
+
+    let batch = urg(&["batch", "convert", "-", "--to", "urc", "-o", path(dir.path())]);
+    assert_eq!(batch.status.code(), Some(1));
+}
+
+#[test]
+fn completions_are_printed_for_each_shell() {
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        let output = urg(&["completions", shell]);
+        assert!(
+            output.status.success(),
+            "{shell}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let script = String::from_utf8_lossy(&output.stdout);
+        assert!(script.contains("urg"), "{shell}");
+        assert!(script.contains("convert"), "{shell} completes subcommands");
+    }
+    assert_eq!(
+        urg(&["completions", "tcsh"]).status.code(),
+        Some(2),
+        "usage errors exit with 2"
     );
 }

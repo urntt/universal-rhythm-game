@@ -1,6 +1,7 @@
 //! Finding, reading and writing chart files in any supported format.
 
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -50,6 +51,75 @@ pub struct Loaded {
     /// For a `.urc` archive, the archive itself.
     pub archive: Option<PathBuf>,
     pub format: Format,
+    /// Keeps a `.urc` archive read from standard input on disk while `archive` points at it.
+    _stdin_archive: Option<tempfile::TempPath>,
+}
+
+/// Whether a path argument is `-`, which stands for standard input or standard output.
+pub fn is_stdio(path: &Path) -> bool {
+    path.as_os_str() == "-"
+}
+
+/// How messages name a path argument.
+pub fn describe_path(path: &Path) -> String {
+    if is_stdio(path) {
+        "standard input".to_owned()
+    } else {
+        path.display().to_string()
+    }
+}
+
+/// Reads a chart from standard input. There is no folder around it, so Simai and RPE charts get no resources; a
+/// `.urc` archive keeps its own.
+fn load_stdin(format: Option<Format>) -> Result<Loaded> {
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .lock()
+        .read_to_end(&mut bytes)
+        .context("cannot read standard input")?;
+    let format = format
+        .or_else(|| detect_file(Path::new(""), &bytes))
+        .context("cannot tell the format of standard input; pass --format")?;
+    if format == Format::Urc {
+        let loaded = if bytes.starts_with(b"PK\x03\x04") {
+            // Resources are copied out of the archive by path, so it goes to a temporary file.
+            let mut file = tempfile::Builder::new().suffix(".urc").tempfile()?;
+            file.write_all(&bytes)?;
+            file.flush()?;
+            let path = file.into_temp_path();
+            let document = package::read_document(&path).context("cannot read standard input")?;
+            let mut loaded = stdin_loaded(document, format);
+            loaded.archive = Some(path.to_path_buf());
+            loaded._stdin_archive = Some(path);
+            loaded
+        } else {
+            stdin_loaded(
+                package::parse_document(&bytes).context("cannot read standard input")?,
+                format,
+            )
+        };
+        return Ok(loaded);
+    }
+    let adapter = format.adapter().context("no adapter")?;
+    let output = adapter
+        .import(&bytes)
+        .with_context(|| format!("cannot read standard input as {}", adapter.name()))?;
+    let mut loaded = stdin_loaded(output.document, format);
+    loaded.diagnostics = output.diagnostics;
+    loaded.source_map = output.source_map;
+    Ok(loaded)
+}
+
+fn stdin_loaded(document: Document, format: Format) -> Loaded {
+    Loaded {
+        document,
+        diagnostics: Vec::new(),
+        source_map: SourceMap::new(),
+        resource_root: None,
+        archive: None,
+        format,
+        _stdin_archive: None,
+    }
 }
 
 fn looks_like_urc(bytes: &[u8]) -> bool {
@@ -152,6 +222,9 @@ fn check_resources(document: &Document, root: &Path, diagnostics: &mut Vec<Diagn
 
 /// Reads any supported chart from a file or folder.
 pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
+    if is_stdio(path) {
+        return load_stdin(format);
+    }
     let (file, detected) = if path.is_dir() {
         find_in_folder(path)?
     } else {
@@ -183,6 +256,7 @@ pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
             resource_root: root,
             archive,
             format,
+            _stdin_archive: None,
         });
     }
 
@@ -204,6 +278,7 @@ pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
         resource_root: Some(folder),
         archive: None,
         format,
+        _stdin_archive: None,
     })
 }
 
@@ -272,8 +347,9 @@ fn extension_of(path: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Writes a document in `format` to `output`. A path ending in `.urc`, `.json` or `.txt` is a single file;
-/// anything else is a folder that also receives the resources.
+/// Writes a document in `format` to `output`. A path ending in `.urc`, `.json` or `.txt` is a single file; `-` is
+/// standard output, which gets the same text as a single file; anything else is a folder that also receives the
+/// resources.
 pub fn save(
     loaded: &Loaded,
     document: &Document,
@@ -282,6 +358,31 @@ pub fn save(
     chart: Option<String>,
 ) -> Result<Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
+    if is_stdio(output) {
+        let bytes = match format.adapter() {
+            None => package::document_to_json(document)?,
+            Some(adapter) => {
+                let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
+                diagnostics.extend(exported.diagnostics);
+                exported.bytes
+            }
+        };
+        if !document.resources.is_empty() {
+            diagnostics.push(Diagnostic::warning(
+                "cli.resources_not_written",
+                format!(
+                    "{} resource(s) are not written to standard output; write to a folder to keep them",
+                    document.resources.len()
+                ),
+            ));
+        }
+        let mut stdout = std::io::stdout().lock();
+        stdout
+            .write_all(&bytes)
+            .and_then(|()| stdout.flush())
+            .context("cannot write to standard output")?;
+        return Ok(diagnostics);
+    }
     let is_file = output
         .extension()
         .is_some_and(|ext| ["urc", "json", "txt"].iter().any(|e| ext == *e));

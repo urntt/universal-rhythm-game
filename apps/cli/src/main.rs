@@ -1,7 +1,8 @@
 //! `urg`, the command-line chart tool of Universal Rhythm Game.
 //!
 //! It reads URC, Simai and RPE charts, checks them, converts between them and packs URC archives. Problems are
-//! printed to standard error; `--json` prints machine-readable results to standard output.
+//! printed to standard error; `--json` prints machine-readable results to standard output. An input of `-` is read
+//! from standard input, and an output of `-` is written to standard output.
 
 mod batch;
 mod info;
@@ -12,13 +13,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use urg_converter::{DragMapping, FlickMapping, LaneSource, Options, Report, Strategy, Target};
 use urg_core::{Diagnostic, Severity};
 use urg_urc::{FormatError, package};
 
-use crate::load::{Format, Loaded, load, save};
+use crate::load::{Format, Loaded, describe_path, is_stdio, load, save};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -147,7 +148,7 @@ impl MappingArgs {
 enum Command {
     /// Show what a chart contains.
     Info {
-        /// A chart file or folder.
+        /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
         /// The input format, when it cannot be detected.
         #[arg(long)]
@@ -155,7 +156,7 @@ enum Command {
     },
     /// Check a chart and list every problem. Exits with status 1 when there are errors.
     Validate {
-        /// A chart file or folder.
+        /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
         /// The input format, when it cannot be detected.
         #[arg(long)]
@@ -163,9 +164,9 @@ enum Command {
     },
     /// Read a chart in any format and save it as URC.
     Import {
-        /// A chart file or folder.
+        /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
-        /// A `.urc` archive, a `.json` file or a folder.
+        /// A `.urc` archive, a `.json` file, a folder, or `-` for `urc.json` text on standard output.
         #[arg(short, long)]
         output: PathBuf,
         /// The input format, when it cannot be detected.
@@ -174,12 +175,12 @@ enum Command {
     },
     /// Write a URC document in another format, without changing its gameplay style.
     Export {
-        /// A URC archive, folder or `urc.json` file.
+        /// A URC archive, folder or `urc.json` file, or `-` for standard input.
         input: PathBuf,
         /// The format to write.
         #[arg(long)]
         to: Format,
-        /// The output file, or a folder that also receives the resources.
+        /// The output file, a folder that also receives the resources, or `-` for standard output.
         #[arg(short, long)]
         output: PathBuf,
         /// The chart to write, for formats that hold one chart per file.
@@ -188,12 +189,12 @@ enum Command {
     },
     /// Convert a chart to another format, changing its gameplay style when the target needs it.
     Convert {
-        /// A chart file or folder.
+        /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
         /// The format to write.
         #[arg(long)]
         to: Format,
-        /// The output file, or a folder that also receives the resources.
+        /// The output file, a folder that also receives the resources, or `-` for standard output.
         #[arg(short, long)]
         output: PathBuf,
         /// The input format, when it cannot be detected.
@@ -236,6 +237,11 @@ enum Command {
     Batch {
         #[command(subcommand)]
         command: BatchCommand,
+    },
+    /// Print a shell completion script, for example `urg completions bash > ~/.local/share/bash-completion/completions/urg`.
+    Completions {
+        /// The shell to write the script for.
+        shell: clap_complete::Shell,
     },
 }
 
@@ -314,7 +320,7 @@ fn finish(cli: &Cli, diagnostics: &[Diagnostic], report: Option<&Report>, output
         if let Some(report) = report {
             print_report(report);
         }
-        if let Some(output) = output {
+        if let Some(output) = output.filter(|output| output != "-") {
             eprintln!("Wrote {output}");
         }
     }
@@ -379,9 +385,11 @@ fn write_report(path: &Path, input: &Path, target: Target, report: &Report) -> R
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| extension.eq_ignore_ascii_case("html") || extension.eq_ignore_ascii_case("htm"));
     let bytes = if is_html {
-        let source = input
-            .file_name()
-            .map_or_else(|| input.to_string_lossy(), |name| name.to_string_lossy());
+        let source = match input.file_name() {
+            _ if is_stdio(input) => describe_path(input),
+            Some(name) => name.to_string_lossy().into_owned(),
+            None => input.display().to_string(),
+        };
         let page = urg_converter::html::ReportPage {
             source: &source,
             target,
@@ -391,6 +399,14 @@ fn write_report(path: &Path, input: &Path, target: Target, report: &Report) -> R
         serde_json::to_vec_pretty(report)?
     };
     std::fs::write(path, bytes).with_context(|| format!("cannot write {}", path.display()))
+}
+
+/// Refuses `--json` when the chart itself goes to standard output, since both would be mixed there.
+fn check_output(cli: &Cli, output: &Path) -> Result<()> {
+    if cli.json && is_stdio(output) {
+        bail!("--json and `-o -` both write to standard output; write the chart to a file instead");
+    }
+    Ok(())
 }
 
 fn run(cli: &Cli) -> Result<ExitCode> {
@@ -418,6 +434,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             finish(cli, &diagnostics, None, None)
         }
         Command::Import { input, output, format } => {
+            check_output(cli, output)?;
             let loaded = load(input, *format)?;
             let mut diagnostics = loaded.diagnostics.clone();
             diagnostics.extend(save(&loaded, &loaded.document, Format::Urc, output, None)?);
@@ -429,6 +446,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             output,
             chart,
         } => {
+            check_output(cli, output)?;
             let loaded =
                 load(input, Some(Format::Urc)).context("export reads URC; use `urg convert` for other formats")?;
             let mut diagnostics = loaded.diagnostics.clone();
@@ -446,6 +464,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             playfield,
             mapping,
         } => {
+            check_output(cli, output)?;
+            if report_path.as_deref().is_some_and(is_stdio) {
+                bail!("--report needs a file name");
+            }
             let loaded = load(input, *format)?;
             let options = mapping.options((*strategy).into());
             let (document, converted) = adapt(&loaded, *to, *playfield, &options)?;
@@ -470,10 +492,18 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             finish(cli, &[], None, Some(output.display().to_string()))
         }
         Command::Batch { command } => run_batch(cli, command),
+        Command::Completions { shell } => {
+            clap_complete::generate(*shell, &mut Cli::command(), "urg", &mut std::io::stdout());
+            Ok(ExitCode::SUCCESS)
+        }
     }
 }
 
 fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
+    let (BatchCommand::Validate { inputs, .. } | BatchCommand::Convert { inputs, .. }) = command;
+    if inputs.iter().any(|input| is_stdio(input)) {
+        bail!("batch commands read files and folders, not standard input");
+    }
     let outcome = match command {
         BatchCommand::Validate { inputs, fail_fast } => {
             let jobs = batch::discover(inputs, None)?;

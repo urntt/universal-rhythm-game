@@ -88,9 +88,11 @@ urg convert <输入> --to simai -o out/ --strategy strict   # 有近似或丢失
 urg convert <输入> --to urc --playfield ring -o out.urc   # URC 里同时保留源玩法与转换结果
 urg pack folder/ -o song.urc
 urg unpack song.urc -o folder/
+urg convert - --to rpe -o - < maidata.txt > chart.json  # 标准输入输出
+urg completions bash                  # 输出 Shell 补全脚本
 ```
 
-`<输入>` 可以是 `.urc` 文件、含 `urc.json` 的文件夹、含 `maidata.txt` 的文件夹、`maidata.txt` 或 RPE 的 `.json` 文件。加 `--json` 时结果以 JSON 输出到标准输出，诊断信息仍然完整。
+`<输入>` 可以是 `.urc` 文件、含 `urc.json` 的文件夹、含 `maidata.txt` 的文件夹、`maidata.txt` 或 RPE 的 `.json` 文件。输入写成 `-` 时读标准输入，`-o -` 写标准输出。加 `--json` 时结果以 JSON 输出到标准输出，诊断信息仍然完整。退出码 0 为成功，1 为出错，2 为参数有误。
 
 ## 提交前检查
 

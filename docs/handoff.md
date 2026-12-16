@@ -11,7 +11,7 @@
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[Simai](compatibility/simai.md) 和 [RPE](compatibility/rpe.md) 兼容说明 |
 | 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
 | 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21）；CI 中的 `cargo-llvm-cov` 覆盖率报告；`fuzz/` 中的 `cargo-fuzz` 目标与每周运行的 Fuzz 工作流 |
-| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31） |
+| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32） |
 
 ## 下一步从哪里继续
 
@@ -58,6 +58,7 @@
 | D29 | 批量处理做成 `urg batch validate` 和 `urg batch convert` 两个子命令：递归查找谱面，输出按输入的目录结构放进一个文件夹；已有输出默认算失败，可选跳过或覆盖同名文件（不删除其他文件）；默认遇错继续，`--fail-fast` 停止；`--dry-run` 在内存中导出检查但不写文件；转 RPE 时每张判定线谱面一个文件 | 对应 VISION M2 的“CLI 批量处理”和“CLI 输出控制”。覆盖时不清空文件夹，避免误删用户文件。暂缓：Windows 下自行展开通配符（Unix shell 已展开）、Ctrl+C 时停在两张谱面之间、批量打包解包、配置文件与转换预设、逐张写报告文件 |
 | D30 | WebAssembly 库为独立的 `urg-wasm`：本机上是普通 Rust 接口（便于测试），只在 `wasm32` 目标上通过 `wasm-bindgen` 导出 `Chart` 类、`detectFormat` 和 `version`；有结构的结果以 JSON 文本返回；`.urc` 只读 `urc.json`，不处理资源 | 对应 VISION M2 的 WebAssembly 谱面处理库。JSON 文本让接口不依赖 `wasm-bindgen` 的类型映射，以后的 JS / TS SDK 可以在其上封装。CI 用 Node.js 跑冒烟测试。npm 包、带资源打包和 Worker 示例暂缓 |
 | D31 | HTML 转换报告由 `urg_converter::html::render` 生成：单个文件，不含脚本和外部资源，英文文本并转义，按丢失、近似、外观分节，跟随浅色或深色外观；CLI 按 `--report` 的扩展名选 HTML 或 JSON，`urg-wasm` 提供 `reportHtml` | 对应 VISION M2“导出 JSON、HTML 报告”。离线可读、可附在反馈里；同一份报告总是得到同一个页面，便于对比。界面语言跟随的本地化留到有翻译框架时再做 |
+| D32 | CLI 的输入写成 `-` 时读标准输入，`-o -` 写标准输出（单个谱面文件，资源不写出并警告）；标准输入的 `.urc` 先存入临时文件以便复制资源；`-o -` 与 `--json` 冲突时报错；批量命令不读标准输入。`urg completions <shell>` 用 `clap_complete` 生成补全脚本。退出码：0 成功，1 出错，2 参数有误 | 对应 VISION M2“CLI 集成与维护”。`-` 是命令行工具的通行写法；JSON 结果和谱面混在标准输出里无法解析，所以直接拒绝。“检查更新”暂缓：目前没有发布渠道，且纯离线模式下不应主动联网，等有正式发布后再按隐私约定设计 |
 
 ## 参考项目
 

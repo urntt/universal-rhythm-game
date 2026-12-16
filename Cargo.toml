@@ -30,6 +30,7 @@ urg-urc = { path = "crates/urc", version = "0.1.0-alpha.1" }
 
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+clap_complete = "4"
 insta = { version = "1", features = ["json"] }
 proptest = "1"
 schemars = "1"
