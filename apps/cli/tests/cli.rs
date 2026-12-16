@@ -1,0 +1,255 @@
+//! End-to-end tests that run the `urg` binary on the samples in `tests/samples`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+fn samples() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/samples")
+}
+
+fn urg(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_urg"))
+        .args(args)
+        .output()
+        .expect("the urg binary runs")
+}
+
+fn path(path: &Path) -> &str {
+    path.to_str().expect("test paths are UTF-8")
+}
+
+fn json(output: &Output) -> Value {
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!(
+            "stdout is not JSON ({error}): {}",
+            String::from_utf8_lossy(&output.stdout)
+        )
+    })
+}
+
+fn codes(value: &Value) -> Vec<String> {
+    value["diagnostics"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item["code"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn info_counts_simai_notes() {
+    let output = urg(&["info", "--json", path(&samples().join("simai/features"))]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let info = json(&output);
+    assert_eq!(info["source_format"], "simai");
+    let chart = &info["charts"][0];
+    assert_eq!(chart["id"], "expert");
+    assert_eq!(chart["level"], "7");
+    assert_eq!(chart["ring"]["slides"], 5);
+    assert_eq!(chart["ring"]["touch_holds"], 1);
+    assert_eq!(chart["bpm_max"], "150");
+}
+
+#[test]
+fn info_counts_rpe_lines() {
+    let output = urg(&["info", "--json", path(&samples().join("rpe/features/chart.json"))]);
+    assert!(output.status.success());
+    let chart = &json(&output)["charts"][0];
+    assert_eq!(chart["lines"]["lines"], 2);
+    assert_eq!(chart["lines"]["fake"], 1);
+    assert_eq!(chart["offset_seconds"], "0.12");
+}
+
+#[test]
+fn validate_locates_broken_json_and_fails() {
+    let output = urg(&["validate", "--json", path(&samples().join("broken/truncated.json"))]);
+    assert_eq!(output.status.code(), Some(1));
+    let result = json(&output);
+    assert_eq!(result["ok"], false);
+    assert_eq!(codes(&result), ["format.unreadable"]);
+    assert!(result["diagnostics"][0]["location"].is_object());
+}
+
+#[test]
+fn validate_keeps_going_past_unreadable_simai_notes() {
+    let output = urg(&["validate", "--json", path(&samples().join("broken"))]);
+    assert!(output.status.success(), "unreadable notes are warnings");
+    let found = codes(&json(&output));
+    assert!(
+        found.iter().filter(|code| *code == "simai.unreadable_note").count() >= 2,
+        "{found:?}"
+    );
+}
+
+#[test]
+fn garbage_input_fails_without_crashing() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, bytes) in [
+        ("chart.json", &b"\xff\xfe\x00garbage{{{"[..]),
+        ("chart.urc", &b"PK\x03\x04not really a zip"[..]),
+        ("maidata.txt", &b"&inote_1=((((((((((((((((((({{{{{{{[[[[[[[[["[..]),
+    ] {
+        let file = dir.path().join(name);
+        fs::write(&file, bytes).unwrap();
+        let output = urg(&["validate", path(&file)]);
+        assert_ne!(
+            output.status.code(),
+            Some(101),
+            "{name} made urg panic: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn simai_to_rpe_report_points_back_to_the_slides() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out.json");
+    let report = dir.path().join("report.json");
+    let output = urg(&[
+        "convert",
+        path(&samples().join("simai/features")),
+        "--to",
+        "rpe",
+        "-o",
+        path(&out),
+        "--report",
+        path(&report),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let report: Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+    let slide = report["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["diagnostic"]["code"] == "convert.slide_to_drags")
+        .expect("a slide entry");
+    assert_eq!(slide["diagnostic"]["location"]["text"]["section"], "inote_4");
+    let chart: Value = serde_json::from_slice(&fs::read(out).unwrap()).unwrap();
+    assert!(chart["judgeLineList"][0]["notes"].as_array().unwrap().len() > 30);
+}
+
+#[test]
+fn rpe_to_simai_writes_a_folder_and_lists_lost_animation() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("simai");
+    let output = urg(&[
+        "convert",
+        "--json",
+        path(&samples().join("rpe/features")),
+        "--to",
+        "simai",
+        "-o",
+        path(&out),
+    ]);
+    assert!(output.status.success());
+    let result = json(&output);
+    let lost: Vec<&Value> = result["report"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["diagnostic"]["code"] == "convert.line_animation_lost")
+        .collect();
+    assert_eq!(lost.len(), 2, "one entry for each moving line");
+    let maidata = fs::read_to_string(out.join("maidata.txt")).unwrap();
+    assert!(maidata.contains("&inote_1="), "{maidata}");
+}
+
+#[test]
+fn strict_conversion_fails_on_approximation() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = urg(&[
+        "convert",
+        path(&samples().join("rpe/features")),
+        "--to",
+        "simai",
+        "--strategy",
+        "strict",
+        "-o",
+        path(&dir.path().join("out")),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("strict conversion stopped"));
+    assert!(
+        !dir.path().join("out").exists(),
+        "nothing is written when strict conversion stops"
+    );
+}
+
+#[test]
+fn rpe_round_trip_keeps_unknown_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let urc = dir.path().join("chart.urc");
+    let back = dir.path().join("back.json");
+    assert!(
+        urg(&["import", path(&samples().join("rpe/features")), "-o", path(&urc)])
+            .status
+            .success()
+    );
+    assert!(
+        urg(&["export", path(&urc), "--to", "rpe", "-o", path(&back)])
+            .status
+            .success()
+    );
+    let chart: Value = serde_json::from_slice(&fs::read(back).unwrap()).unwrap();
+    assert_eq!(chart["futureRootField"], serde_json::json!([1, 2, 3]));
+    assert_eq!(chart["judgeLineList"][1]["futureField"]["kept"], true);
+    assert_eq!(chart["BPMList"][1]["startTime"], serde_json::json!([16, 0, 1]));
+}
+
+#[test]
+fn resources_travel_through_pack_and_unpack() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("song");
+    fs::create_dir(&source).unwrap();
+    fs::copy(samples().join("simai/features/maidata.txt"), source.join("maidata.txt")).unwrap();
+    fs::write(source.join("track.mp3"), b"fake audio").unwrap();
+    fs::write(source.join("bg.png"), b"fake image").unwrap();
+
+    let urc = dir.path().join("song.urc");
+    let output = urg(&["import", "--json", path(&source), "-o", path(&urc)]);
+    assert!(output.status.success());
+    assert!(codes(&json(&output)).is_empty(), "{:?}", codes(&json(&output)));
+
+    let unpacked = dir.path().join("unpacked");
+    assert!(urg(&["unpack", path(&urc), "-o", path(&unpacked)]).status.success());
+    let document: Value = serde_json::from_slice(&fs::read(unpacked.join("urc.json")).unwrap()).unwrap();
+    for resource in document["resources"].as_array().unwrap() {
+        let file = unpacked.join(resource["path"].as_str().unwrap());
+        assert!(file.is_file(), "{} was packed", file.display());
+    }
+
+    let repacked = dir.path().join("again.urc");
+    assert!(urg(&["pack", path(&unpacked), "-o", path(&repacked)]).status.success());
+    let rpe = dir.path().join("rpe");
+    assert!(
+        urg(&["convert", path(&repacked), "--to", "rpe", "-o", path(&rpe)])
+            .status
+            .success()
+    );
+    let chart: Value = serde_json::from_slice(&fs::read(rpe.join("chart.json")).unwrap()).unwrap();
+    let song = chart["META"]["song"].as_str().unwrap();
+    assert_eq!(fs::read(rpe.join(song)).unwrap(), b"fake audio");
+}
+
+#[test]
+fn unpack_refuses_a_non_empty_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let urc = dir.path().join("a.urc");
+    assert!(
+        urg(&["import", path(&samples().join("simai/features")), "-o", path(&urc)])
+            .status
+            .success()
+    );
+    let target = dir.path().join("busy");
+    fs::create_dir(&target).unwrap();
+    fs::write(target.join("keep.txt"), b"mine").unwrap();
+    assert_eq!(urg(&["unpack", path(&urc), "-o", path(&target)]).status.code(), Some(1));
+    assert_eq!(fs::read(target.join("keep.txt")).unwrap(), b"mine");
+}

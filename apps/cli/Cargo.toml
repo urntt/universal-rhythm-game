@@ -18,9 +18,8 @@ urg-core.workspace = true
 urg-format-rpe.workspace = true
 urg-format-simai.workspace = true
 urg-urc.workspace = true
-
-[dev-dependencies]
 tempfile.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true

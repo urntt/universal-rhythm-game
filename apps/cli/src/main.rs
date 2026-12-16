@@ -1,1 +1,331 @@
-fn main() {}
+//! `urg`, the command-line chart tool of Universal Rhythm Game.
+//!
+//! It reads URC, Simai and RPE charts, checks them, converts between them and packs URC archives. Problems are
+//! printed to standard error; `--json` prints machine-readable results to standard output.
+
+mod info;
+mod load;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use anyhow::{Context, Result, bail};
+use clap::{Parser, Subcommand, ValueEnum};
+use serde::Serialize;
+use urg_converter::{Report, Strategy, Target};
+use urg_core::{Diagnostic, Severity};
+use urg_urc::{FormatError, package};
+
+use crate::load::{Format, Loaded, load, save};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "urg",
+    version,
+    about = "Inspect, validate, convert, pack and unpack rhythm game charts."
+)]
+struct Cli {
+    /// Print results as JSON on standard output.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum StrategyArg {
+    /// Stop at the first change that affects play.
+    Strict,
+    /// Convert what can be converted and report the rest.
+    BestEffort,
+}
+
+impl From<StrategyArg> for Strategy {
+    fn from(value: StrategyArg) -> Self {
+        match value {
+            StrategyArg::Strict => Self::Strict,
+            StrategyArg::BestEffort => Self::BestEffort,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Show what a chart contains.
+    Info {
+        /// A chart file or folder.
+        input: PathBuf,
+        /// The input format, when it cannot be detected.
+        #[arg(long)]
+        format: Option<Format>,
+    },
+    /// Check a chart and list every problem. Exits with status 1 when there are errors.
+    Validate {
+        /// A chart file or folder.
+        input: PathBuf,
+        /// The input format, when it cannot be detected.
+        #[arg(long)]
+        format: Option<Format>,
+    },
+    /// Read a chart in any format and save it as URC.
+    Import {
+        /// A chart file or folder.
+        input: PathBuf,
+        /// A `.urc` archive, a `.json` file or a folder.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// The input format, when it cannot be detected.
+        #[arg(long)]
+        format: Option<Format>,
+    },
+    /// Write a URC document in another format, without changing its gameplay style.
+    Export {
+        /// A URC archive, folder or `urc.json` file.
+        input: PathBuf,
+        /// The format to write.
+        #[arg(long)]
+        to: Format,
+        /// The output file, or a folder that also receives the resources.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// The chart to write, for formats that hold one chart per file.
+        #[arg(long)]
+        chart: Option<String>,
+    },
+    /// Convert a chart to another format, changing its gameplay style when the target needs it.
+    Convert {
+        /// A chart file or folder.
+        input: PathBuf,
+        /// The format to write.
+        #[arg(long)]
+        to: Format,
+        /// The output file, or a folder that also receives the resources.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// The input format, when it cannot be detected.
+        #[arg(long)]
+        format: Option<Format>,
+        /// What to do with content the target cannot hold exactly.
+        #[arg(long, value_enum, default_value = "best-effort")]
+        strategy: StrategyArg,
+        /// The chart to write, for formats that hold one chart per file.
+        #[arg(long)]
+        chart: Option<String>,
+        /// Also write the conversion report as JSON to this file.
+        #[arg(long)]
+        report: Option<PathBuf>,
+    },
+    /// Pack a URC folder into a `.urc` archive.
+    Pack {
+        /// A folder with `urc.json`.
+        input: PathBuf,
+        /// The `.urc` file to write.
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Unpack a `.urc` archive into a folder.
+    Unpack {
+        /// The `.urc` file.
+        input: PathBuf,
+        /// A folder that does not exist yet or is empty.
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+}
+
+#[derive(Serialize)]
+struct Outcome<'a> {
+    ok: bool,
+    diagnostics: &'a [Diagnostic],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    report: Option<&'a Report>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output: Option<String>,
+}
+
+fn print_diagnostics(diagnostics: &[Diagnostic]) {
+    for diagnostic in diagnostics {
+        eprintln!("{diagnostic}");
+    }
+}
+
+fn finish(cli: &Cli, diagnostics: &[Diagnostic], report: Option<&Report>, output: Option<String>) -> Result<ExitCode> {
+    let ok = !urg_core::diagnostics::has_errors(diagnostics);
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&Outcome {
+                ok,
+                diagnostics,
+                report,
+                output: output.clone()
+            })?
+        );
+    } else {
+        print_diagnostics(diagnostics);
+        if let Some(report) = report {
+            print_report(report);
+        }
+        if let Some(output) = output {
+            eprintln!("Wrote {output}");
+        }
+    }
+    Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+fn print_report(report: &Report) {
+    for entry in &report.entries {
+        let produced = if entry.produced.is_empty() {
+            String::new()
+        } else {
+            let ids: Vec<String> = entry.produced.iter().map(ToString::to_string).collect();
+            format!(" -> {}", ids.join(" "))
+        };
+        eprintln!("{}{produced}", entry.diagnostic);
+    }
+    let summary = &report.summary;
+    eprintln!(
+        "Converted {} object(s) into {}: {} exact, {} approximated, {} lost, {} cosmetic change(s).",
+        summary.source_objects,
+        summary.target_objects,
+        summary.exact,
+        summary.approximated,
+        summary.lost,
+        summary.cosmetic
+    );
+}
+
+/// Converts the gameplay style for the target format and locates the report entries in the source file.
+fn adapt(loaded: &Loaded, to: Format, strategy: Strategy) -> Result<(urg_urc::Document, Option<Report>)> {
+    let target = match to {
+        Format::Simai => Target::Ring,
+        Format::Rpe => Target::Lines,
+        Format::Urc => return Ok((loaded.document.clone(), None)),
+    };
+    let (document, mut report) = urg_converter::convert(&loaded.document, target, strategy).map_err(|error| {
+        let mut error_report = Report::default();
+        if let urg_converter::ConversionError::NotExact(entry) = &error {
+            error_report.entries.push((**entry).clone());
+            error_report.locate(&loaded.source_map);
+            if let Some(entry) = error_report.entries.first() {
+                return anyhow::anyhow!("strict conversion stopped: {}", entry.diagnostic);
+            }
+        }
+        anyhow::Error::new(error)
+    })?;
+    report.locate(&loaded.source_map);
+    Ok((document, Some(report)))
+}
+
+fn run(cli: &Cli) -> Result<ExitCode> {
+    match &cli.command {
+        Command::Info { input, format } => {
+            let loaded = load(input, *format)?;
+            let info = info::document_info(&loaded.document, loaded.format.name());
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&info)?);
+            } else {
+                print!("{}", info::render(&info));
+                print_diagnostics(&loaded.diagnostics);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Validate { input, format } => {
+            let loaded = load(input, *format)?;
+            let mut diagnostics = loaded.diagnostics.clone();
+            let mut checks = urg_urc::validate(&loaded.document);
+            loaded.source_map.locate(&mut checks);
+            diagnostics.extend(checks);
+            if !cli.json && diagnostics.is_empty() {
+                eprintln!("No problems found.");
+            }
+            finish(cli, &diagnostics, None, None)
+        }
+        Command::Import { input, output, format } => {
+            let loaded = load(input, *format)?;
+            let mut diagnostics = loaded.diagnostics.clone();
+            diagnostics.extend(save(&loaded, &loaded.document, Format::Urc, output, None)?);
+            finish(cli, &diagnostics, None, Some(output.display().to_string()))
+        }
+        Command::Export {
+            input,
+            to,
+            output,
+            chart,
+        } => {
+            let loaded =
+                load(input, Some(Format::Urc)).context("export reads URC; use `urg convert` for other formats")?;
+            let mut diagnostics = loaded.diagnostics.clone();
+            diagnostics.extend(save(&loaded, &loaded.document, *to, output, chart.clone())?);
+            finish(cli, &diagnostics, None, Some(output.display().to_string()))
+        }
+        Command::Convert {
+            input,
+            to,
+            output,
+            format,
+            strategy,
+            chart,
+            report: report_path,
+        } => {
+            let loaded = load(input, *format)?;
+            let (document, report) = adapt(&loaded, *to, (*strategy).into())?;
+            let mut diagnostics = loaded.diagnostics.clone();
+            diagnostics.extend(save(&loaded, &document, *to, output, chart.clone())?);
+            if let (Some(path), Some(report)) = (report_path, &report) {
+                std::fs::write(path, serde_json::to_vec_pretty(report)?)
+                    .with_context(|| format!("cannot write {}", path.display()))?;
+            }
+            finish(cli, &diagnostics, report.as_ref(), Some(output.display().to_string()))
+        }
+        Command::Pack { input, output } => {
+            if !input.is_dir() {
+                bail!("{} is not a folder", input.display());
+            }
+            let document = package::read_document(input)?;
+            let diagnostics = package::pack(&document, input, output)?;
+            finish(cli, &diagnostics, None, Some(output.display().to_string()))
+        }
+        Command::Unpack { input, output } => {
+            package::unpack(input, output, package::UnpackLimits::default())?;
+            finish(cli, &[], None, Some(output.display().to_string()))
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(&cli) {
+        Ok(code) => code,
+        Err(error) => {
+            let format_error = error.chain().find_map(|cause| cause.downcast_ref::<FormatError>());
+            if let Some(format_error) = format_error {
+                let diagnostic = format_error.to_diagnostic();
+                if cli.json {
+                    let outcome = Outcome {
+                        ok: false,
+                        diagnostics: std::slice::from_ref(&diagnostic),
+                        report: None,
+                        output: None,
+                    };
+                    println!("{}", serde_json::to_string_pretty(&outcome).unwrap_or_default());
+                } else {
+                    eprintln!("error: {error}");
+                    eprintln!("{diagnostic}");
+                }
+            } else if cli.json {
+                let diagnostic = Diagnostic::new(Severity::Error, "cli.failed", format!("{error:#}"));
+                let outcome = Outcome {
+                    ok: false,
+                    diagnostics: std::slice::from_ref(&diagnostic),
+                    report: None,
+                    output: None,
+                };
+                println!("{}", serde_json::to_string_pretty(&outcome).unwrap_or_default());
+            } else {
+                eprintln!("error: {error:#}");
+            }
+            ExitCode::FAILURE
+        }
+    }
+}

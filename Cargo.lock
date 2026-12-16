@@ -703,6 +703,7 @@ dependencies = [
  "urg-format-rpe",
  "urg-format-simai",
  "urg-urc",
+ "zip",
 ]
 
 [[package]]
