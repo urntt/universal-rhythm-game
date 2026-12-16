@@ -41,6 +41,11 @@ jobs:
         run: cargo nextest run --workspace --locked
       - name: Doc tests
         run: cargo test --workspace --doc --locked
+      - name: API docs
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
 
   msrv:
     name: Minimum supported Rust version

@@ -4,6 +4,31 @@
 //! (`judgeLineList`). This crate maps one RPE file to one URC chart with a judgment line playfield. Coordinates
 //! stay in RPE units: a 1350 by 900 canvas centered at the origin. Fields that URC has no place for are kept in
 //! the `rpe` extension namespace and written back on export. `docs/compatibility/rpe.md` lists what is supported.
+//!
+//! # Examples
+//!
+//! ```
+//! use urg_format_rpe::Rpe;
+//! use urg_urc::{ChartFormat, ExportOptions};
+//!
+//! let json = r#"{
+//!     "BPMList": [{"bpm": 120.0, "startTime": [0, 0, 1]}],
+//!     "META": {"RPEVersion": 150, "name": "Example", "offset": 0, "song": "song.ogg", "newField": 1},
+//!     "judgeLineList": [{
+//!         "eventLayers": [{"moveXEvents": [{"start": 0.0, "end": 100.0, "easingType": 2,
+//!                                           "startTime": [0, 0, 1], "endTime": [4, 0, 1]}]}],
+//!         "notes": [{"type": 1, "startTime": [1, 0, 1], "endTime": [1, 0, 1], "positionX": 0.0, "above": 1}]
+//!     }]
+//! }"#;
+//! let imported = Rpe.import(json.as_bytes())?;
+//! let lines = imported.document.charts[0].lines.as_ref().expect("a judgment line playfield");
+//! assert_eq!(lines.lines[0].notes.len(), 1);
+//!
+//! // Fields URC has no place for, such as `newField`, are written back.
+//! let exported = Rpe.export(&imported.document, &ExportOptions::default())?;
+//! assert!(String::from_utf8_lossy(&exported.bytes).contains("newField"));
+//! # Ok::<(), urg_urc::FormatError>(())
+//! ```
 
 mod easing;
 

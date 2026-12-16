@@ -16,7 +16,7 @@ pub const MAX_REPORTED_FIELDS: usize = 20;
 
 /// Warns with `urc.newer_version` when `document` was written for a newer minor version than this crate reads.
 ///
-/// A different major version is an error that [`validate`](crate::validate) reports instead.
+/// A different major version is an error that [`validate`](crate::validate()) reports instead.
 pub fn check_version(document: &Document) -> Vec<Diagnostic> {
     let version = document.version;
     if version.major == CURRENT_VERSION.major && version.minor > CURRENT_VERSION.minor {

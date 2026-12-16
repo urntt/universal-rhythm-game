@@ -8,6 +8,30 @@
 //! content. [`Strategy::BestEffort`] converts everything it can and reports the rest. [`Options`] picks between
 //! the reasonable answers of rules that have more than one, such as what a flick becomes on the ring. [`html`]
 //! writes a report as a page to read in a browser.
+//!
+//! # Examples
+//!
+//! ```
+//! use urg_converter::{FlickMapping, Options, Strategy, Target, convert, convert_with};
+//! use urg_format_simai::Simai;
+//! use urg_urc::ChartFormat;
+//!
+//! let imported = Simai.import(b"&inote_5=(120){4}1,2,3-7[8:1],E\n")?;
+//! let (converted, report) = convert(&imported.document, Target::Lines, Strategy::BestEffort)?;
+//! assert!(converted.charts[0].lines.is_some());
+//! // The slide became drags, and the report says so, pointing at its object ID.
+//! assert!(report.entries.iter().any(|entry| entry.diagnostic.code == "convert.slide_to_drags"));
+//! assert_eq!(report.summary.source_objects, 3);
+//!
+//! // Strict conversion stops instead of approximating.
+//! assert!(convert(&imported.document, Target::Lines, Strategy::Strict).is_err());
+//!
+//! // Options choose between reasonable rules, here for converting back.
+//! let options = Options { flicks: FlickMapping::Tap, ..Options::default() };
+//! let (round_trip, _) = convert_with(&converted, Target::Ring, &options)?;
+//! assert!(round_trip.charts[0].ring.is_some());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 pub mod html;
 mod lines_to_ring;

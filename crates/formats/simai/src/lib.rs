@@ -6,6 +6,25 @@
 //!
 //! Round trips are semantic: exporting an imported file gives the same notes, timing and metadata, written in a
 //! canonical layout.
+//!
+//! # Examples
+//!
+//! ```
+//! use urg_format_simai::Simai;
+//! use urg_urc::{ChartFormat, ExportOptions};
+//!
+//! let text = "&title=Example\n&inote_5=(120){4}1,2h[4:1],3-7[8:1],B2,E\n";
+//! let imported = Simai.import(text.as_bytes())?;
+//! assert!(imported.diagnostics.is_empty());
+//! let chart = imported.document.chart("master").expect("&inote_5 is the master chart");
+//! assert_eq!(chart.ring.as_ref().map(|ring| ring.notes.len()), Some(4));
+//!
+//! // Exporting writes the same notes back in a canonical layout.
+//! let exported = Simai.export(&imported.document, &ExportOptions::default())?;
+//! let again = Simai.import(&exported.bytes)?;
+//! assert_eq!(again.document.charts, imported.document.charts);
+//! # Ok::<(), urg_urc::FormatError>(())
+//! ```
 
 mod maidata;
 mod parse;
