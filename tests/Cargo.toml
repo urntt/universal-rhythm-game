@@ -20,6 +20,8 @@ jsonschema = { version = "0.66", default-features = false }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true

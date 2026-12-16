@@ -1170,11 +1170,13 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tempfile",
  "urg-converter",
  "urg-core",
  "urg-format-rpe",
  "urg-format-simai",
  "urg-urc",
+ "zip",
 ]
 
 [[package]]

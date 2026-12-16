@@ -162,3 +162,22 @@ fn simai_export_names_an_unknown_chart_and_an_inexact_offset() {
     document.charts[0].timing.offset = Rational::new(1, 3).expect("a fraction");
     assert!(has(export_codes(&Simai, &document), "simai.export.inexact_number"));
 }
+
+#[test]
+fn ring_to_lines_reports_mines_and_slide_speeds() {
+    let mut document = ring();
+    let ring = document.charts[0].ring.as_mut().expect("ring");
+    ring.notes[0].modifiers.is_mine = true;
+    ring.speed_changes.push(urg_urc::ring::SpeedChange {
+        beat: Rational::from(2),
+        target: urg_urc::ring::SpeedTarget::Slides,
+        multiplier: Rational::from(2),
+    });
+    let (_, report) = convert(&document, Target::Lines, Strategy::BestEffort).expect("converts");
+    let codes: Vec<String> = report.entries.into_iter().map(|entry| entry.diagnostic.code).collect();
+    assert!(has(codes.clone(), "convert.mine_dropped"), "{codes:?}");
+    assert!(has(codes.clone(), "convert.slide_speed_lost"), "{codes:?}");
+
+    let error = convert(&document, Target::Lines, Strategy::Strict).expect_err("a lost mine stops strict conversion");
+    assert!(error.to_string().contains("mine"), "{error}");
+}
