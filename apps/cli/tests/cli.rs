@@ -528,6 +528,62 @@ fn batch_convert_mirrors_folders_and_respects_existing_outputs() {
 }
 
 #[test]
+fn batch_convert_names_outputs_from_a_template_and_renames_on_conflict() {
+    let temp = tempfile::tempdir().expect("a temp folder");
+    let out = temp.path().join("out");
+    let samples = samples();
+    let run = |extra: &[&str]| {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&samples),
+            "--to",
+            "urc",
+            "-o",
+            path(&out),
+            "--name",
+            "{artist}/{title}",
+        ];
+        args.extend_from_slice(extra);
+        urg(&args)
+    };
+
+    let first = run(&[]);
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert!(out.join("URG contributors/URG Sample Features.urc").is_file());
+    assert!(out.join("URG contributors/URG Sample Lines.urc").is_file());
+    // The broken sample has a title and no artist, so `{artist}` falls back to its folder name.
+    assert!(out.join("broken/Broken.urc").is_file());
+
+    let renamed = run(&["--existing", "rename", "--playfield", "ring", "--reports", "json"]);
+    assert!(renamed.status.success(), "{}", String::from_utf8_lossy(&renamed.stderr));
+    assert_eq!(json(&renamed)["totals"]["written"], 3);
+    assert!(out.join("URG contributors/URG Sample Features (2).urc").is_file());
+    assert!(
+        out.join("URG contributors/URG Sample Lines (2).report.json").is_file(),
+        "the report follows the new name"
+    );
+
+    let bad = urg(&[
+        "batch",
+        "convert",
+        path(&samples),
+        "--to",
+        "urc",
+        "-o",
+        path(&out),
+        "--name",
+        "{nope}",
+    ]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("{title}"),
+        "the error lists the known values"
+    );
+}
+
+#[test]
 fn batch_convert_writes_a_report_per_converted_chart() {
     let temp = tempfile::tempdir().expect("a temp folder");
     let out = temp.path().join("out");

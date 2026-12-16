@@ -8,6 +8,7 @@ mod batch;
 mod config;
 mod info;
 mod load;
+mod naming;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use urg_core::{Diagnostic, Severity};
 use urg_urc::{FormatError, package};
 
 use crate::load::{Format, Loaded, describe_path, is_stdio, load, save};
+use crate::naming::NameTemplate;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -164,7 +166,7 @@ struct ConversionArgs {
 
 impl ConversionArgs {
     /// Layers the flags over the preset and the config file.
-    fn settings(&self, existing: Option<batch::Existing>) -> Result<config::Settings> {
+    fn settings(&self, existing: Option<batch::Existing>, name: Option<NameTemplate>) -> Result<config::Settings> {
         let flags = config::Settings {
             strategy: self.strategy,
             lanes: self.lanes,
@@ -175,6 +177,7 @@ impl ConversionArgs {
             stars: self.stars,
             fireworks: self.fireworks,
             existing,
+            name,
         };
         config::settings(self.config.as_deref(), self.preset.as_deref(), flags)
     }
@@ -316,6 +319,11 @@ enum BatchCommand {
         /// What to do when an output already exists. Default: error.
         #[arg(long, value_enum)]
         existing: Option<batch::Existing>,
+        /// How to name each output under the output folder, with `/` between folders: `{path}` (the default,
+        /// where the chart was found), `{dir}`, `{stem}`, `{title}`, `{artist}` and `{to}`. For example
+        /// `{artist}/{title}`.
+        #[arg(long, value_name = "TEMPLATE")]
+        name: Option<NameTemplate>,
         /// Read, convert and check every chart without writing anything.
         #[arg(long)]
         dry_run: bool,
@@ -546,7 +554,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 bail!("--report needs a file name");
             }
             let loaded = load(input, *format)?;
-            let options = conversion.settings(None)?.options();
+            let options = conversion.settings(None, None)?.options();
             let (document, converted) = adapt(&loaded, *to, *playfield, &options)?;
             let mut diagnostics = loaded.diagnostics.clone();
             diagnostics.extend(save(&loaded, &document, *to, output, chart.clone())?);
@@ -621,12 +629,13 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
             playfield,
             conversion,
             existing,
+            name,
             dry_run,
             reports,
             fail_fast,
         } => {
             check_output_folder(output)?;
-            let settings = conversion.settings(*existing)?;
+            let settings = conversion.settings(*existing, name.clone())?;
             let settings = batch::ConvertSettings {
                 to: *to,
                 output: output.clone(),
@@ -635,6 +644,7 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
                 existing: settings.existing.unwrap_or(batch::Existing::Error),
                 dry_run: *dry_run,
                 reports: *reports,
+                name: settings.name.clone().unwrap_or_default(),
             };
             let jobs = batch::discover(inputs, Some(output), batch::Select::Charts)?;
             let mut claimed = HashSet::new();

@@ -13,6 +13,7 @@ use urg_core::Diagnostic;
 use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
 
 use crate::load::{Format, Loaded, detect_file, load, save};
+use crate::naming::NameTemplate;
 use crate::{PlayfieldArg, adapt, describe, write_report};
 
 /// What to do when an output path already exists.
@@ -25,6 +26,9 @@ pub enum Existing {
     Skip,
     /// Write over files with the same names. Other files in an output folder stay.
     Overwrite,
+    /// Write next to it under a new name, adding ` (2)`, ` (3)` and so on. Charts in the same batch that would
+    /// share a name are told apart the same way.
+    Rename,
 }
 
 /// One chart found in the inputs.
@@ -264,6 +268,8 @@ pub struct ConvertSettings {
     pub existing: Existing,
     pub dry_run: bool,
     pub reports: Option<ReportKind>,
+    /// How outputs are named under `output`.
+    pub name: NameTemplate,
 }
 
 /// The kind of report file written next to each converted chart.
@@ -293,19 +299,13 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 impl ConvertSettings {
-    /// Where a job's output goes: a `.urc` archive for URC, and a folder with the chart and its resources for
-    /// Simai and RPE.
-    fn output_of(&self, job: &Job) -> PathBuf {
-        let path = self.output.join(&job.name);
+    /// What a job's output adds to its name: `.urc` for a URC archive, nothing for the folder that holds a Simai
+    /// or RPE chart and its resources.
+    fn output_suffix(&self) -> &'static str {
         match self.to {
-            Format::Urc => with_suffix(&path, ".urc"),
-            Format::Simai | Format::Rpe => path,
+            Format::Urc => ".urc",
+            Format::Simai | Format::Rpe => "",
         }
-    }
-
-    /// Where a job's report goes: next to its output, named after it.
-    fn report_of(&self, job: &Job, kind: ReportKind) -> PathBuf {
-        with_suffix(&self.output.join(&job.name), kind.suffix())
     }
 }
 
@@ -454,28 +454,60 @@ pub fn validate_job(job: &Job) -> JobResult {
     }
 }
 
-/// Claims `output` for `job`, and decides what an existing output means. Returns the job's result when it ends
-/// here: another job already writes there, or the output exists and is not to be overwritten.
+/// Where a job writes: `base` is its name under the output folder, used for the report too, and `output` is
+/// `base` with the output's suffix.
+struct Claimed {
+    base: PathBuf,
+    output: PathBuf,
+}
+
+/// Claims `base` plus `suffix` for `job`, and decides what an existing output means. Returns the job's result
+/// instead when it ends here: another job already writes there, or the output exists and is not to be
+/// overwritten. With [`Existing::Rename`], it moves on to ` (2)`, ` (3)` and so on until it finds a free name,
+/// in a dry run too, so that the run shows the names a real run would use.
 fn claim(
     job: &Job,
-    output: &Path,
+    base: &Path,
+    suffix: &str,
     existing: Existing,
     dry_run: bool,
     claimed: &mut HashSet<PathBuf>,
-) -> Option<JobResult> {
-    if !claimed.insert(output.to_owned()) {
-        let error = anyhow::anyhow!("another chart in this batch also writes {}", output.display());
-        return Some(failed(&job.input, Some(output), &error));
+) -> Result<Claimed, Box<JobResult>> {
+    let output = with_suffix(base, suffix);
+    if existing == Existing::Rename {
+        let mut target = Claimed {
+            base: base.to_owned(),
+            output,
+        };
+        let mut number = 2;
+        while claimed.contains(&target.output) || target.output.exists() {
+            target.base = with_suffix(base, &format!(" ({number})"));
+            target.output = with_suffix(&target.base, suffix);
+            number += 1;
+        }
+        claimed.insert(target.output.clone());
+        return Ok(target);
     }
+    if !claimed.insert(output.clone()) {
+        let error = anyhow::anyhow!("another chart in this batch also writes {}", output.display());
+        return Err(Box::new(failed(&job.input, Some(&output), &error)));
+    }
+    let free = Claimed {
+        base: base.to_owned(),
+        output: output.clone(),
+    };
     if !output.exists() || dry_run {
-        return None;
+        return Ok(free);
     }
     match existing {
         Existing::Error => {
-            let error = anyhow::anyhow!("{} already exists; pass --existing skip or overwrite", output.display());
-            Some(failed(&job.input, Some(output), &error))
+            let error = anyhow::anyhow!(
+                "{} already exists; pass --existing skip, overwrite or rename",
+                output.display()
+            );
+            Err(Box::new(failed(&job.input, Some(&output), &error)))
         }
-        Existing::Skip => Some(JobResult {
+        Existing::Skip => Err(Box::new(JobResult {
             input: job.input.display().to_string(),
             output: Some(output.display().to_string()),
             report: None,
@@ -483,37 +515,53 @@ fn claim(
             error: None,
             diagnostics: Vec::new(),
             conversion: None,
-        }),
-        Existing::Overwrite => None,
+        })),
+        Existing::Overwrite | Existing::Rename => Ok(free),
     }
 }
 
-/// Converts one chart, as `urg convert` does, into the output folder.
+/// Converts one chart, as `urg convert` does, into the output folder. The chart is read before its output is
+/// claimed, since the name template can use its metadata.
 pub fn convert_job(job: &Job, settings: &ConvertSettings, claimed: &mut HashSet<PathBuf>) -> JobResult {
-    let output = settings.output_of(job);
-    if let Some(result) = claim(job, &output, settings.existing, settings.dry_run, claimed) {
-        return result;
-    }
-    match convert_one(job, settings, &output) {
+    let loaded = match load(&job.input, None) {
+        Ok(loaded) => loaded,
+        Err(error) => return failed(&job.input, None, &error),
+    };
+    let base = match settings.name.render(&job.name, &loaded.document.metadata, settings.to) {
+        Ok(name) => settings.output.join(name),
+        Err(error) => return failed(&job.input, None, &error),
+    };
+    let target = match claim(
+        job,
+        &base,
+        settings.output_suffix(),
+        settings.existing,
+        settings.dry_run,
+        claimed,
+    ) {
+        Ok(target) => target,
+        Err(result) => return *result,
+    };
+    match convert_one(job, &loaded, settings, &target) {
         Ok(result) => result,
-        Err(error) => failed(&job.input, Some(&output), &error),
+        Err(error) => failed(&job.input, Some(&target.output), &error),
     }
 }
 
-fn convert_one(job: &Job, settings: &ConvertSettings, output: &Path) -> Result<JobResult> {
-    let loaded = load(&job.input, None)?;
-    let (document, report) = adapt(&loaded, settings.to, settings.playfield, &settings.options)?;
+fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &Claimed) -> Result<JobResult> {
+    let output = &target.output;
+    let (document, report) = adapt(loaded, settings.to, settings.playfield, &settings.options)?;
     let mut diagnostics = loaded.diagnostics.clone();
     let mut report_path = None;
     let done = if settings.dry_run {
         diagnostics.extend(check_export(&document, settings.to)?);
         Status::Checked
     } else {
-        diagnostics.extend(write(&loaded, &document, settings.to, output)?);
+        diagnostics.extend(write(loaded, &document, settings.to, output)?);
         // Only URC output without `--playfield` skips the converter, and so has no report to write.
-        if let (Some(kind), Some((target, report))) = (settings.reports, &report) {
-            let path = settings.report_of(job, kind);
-            write_report(&path, &job.input, *target, report)?;
+        if let (Some(kind), Some((target_style, report))) = (settings.reports, &report) {
+            let path = with_suffix(&target.base, kind.suffix());
+            write_report(&path, &job.input, *target_style, report)?;
             report_path = Some(path.display().to_string());
         }
         Status::Written
@@ -593,10 +641,11 @@ pub struct PackSettings {
 /// Packs one URC folder into `<name>.urc`, as `urg pack` does. A dry run reads the folder and checks that the
 /// resources it lists are there.
 pub fn pack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBuf>) -> JobResult {
-    let output = with_suffix(&settings.output.join(&job.name), ".urc");
-    if let Some(result) = claim(job, &output, settings.existing, settings.dry_run, claimed) {
-        return result;
-    }
+    let base = settings.output.join(&job.name);
+    let output = match claim(job, &base, ".urc", settings.existing, settings.dry_run, claimed) {
+        Ok(target) => target.output,
+        Err(result) => return *result,
+    };
     let run = || -> Result<(Vec<Diagnostic>, Status)> {
         let loaded = load(&job.input, Some(Format::Urc))?;
         if settings.dry_run {
@@ -614,10 +663,11 @@ pub fn pack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBu
 /// temporary folder first and then copies the files over, so files the archive does not hold stay. A dry run
 /// checks every entry without writing.
 pub fn unpack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBuf>) -> JobResult {
-    let output = settings.output.join(&job.name);
-    if let Some(result) = claim(job, &output, settings.existing, settings.dry_run, claimed) {
-        return result;
-    }
+    let base = settings.output.join(&job.name);
+    let output = match claim(job, &base, "", settings.existing, settings.dry_run, claimed) {
+        Ok(target) => target.output,
+        Err(result) => return *result,
+    };
     let run = || -> Result<(Vec<Diagnostic>, Status)> {
         let limits = UnpackLimits::default();
         if settings.dry_run {
@@ -709,22 +759,45 @@ mod tests {
 
     #[test]
     fn output_names_keep_dots_in_chart_names() {
-        let settings = ConvertSettings {
-            to: Format::Urc,
-            output: PathBuf::from("out"),
-            playfield: None,
-            options: Options::default(),
-            existing: Existing::Error,
-            dry_run: false,
-            reports: Some(ReportKind::Html),
-        };
-        let first = job("songs/a.b");
-        assert_eq!(settings.output_of(&first), Path::new("out/songs/a.b.urc"));
-        assert_ne!(settings.output_of(&first), settings.output_of(&job("songs/a.c")));
         assert_eq!(
-            settings.report_of(&first, ReportKind::Html),
-            Path::new("out/songs/a.b.report.html")
+            with_suffix(Path::new("out/songs/a.b"), ".urc"),
+            Path::new("out/songs/a.b.urc")
         );
+        assert_ne!(
+            with_suffix(Path::new("a.b"), ".urc"),
+            with_suffix(Path::new("a.c"), ".urc")
+        );
+        assert_eq!(
+            with_suffix(Path::new("out/a.b"), ReportKind::Html.suffix()),
+            Path::new("out/a.b.report.html")
+        );
+    }
+
+    #[test]
+    fn renaming_finds_a_free_name_for_existing_and_shared_outputs() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let base = dir.path().join("song");
+        fs::write(dir.path().join("song.urc"), b"")?;
+        fs::write(dir.path().join("song (2).urc"), b"")?;
+        let mut claimed = HashSet::new();
+        let first = claim(&job("a"), &base, ".urc", Existing::Rename, false, &mut claimed)
+            .map_err(|_| anyhow::anyhow!("renaming never fails"))?;
+        assert_eq!(first.output, dir.path().join("song (3).urc"));
+        assert_eq!(
+            first.base,
+            dir.path().join("song (3)"),
+            "the report follows the new name"
+        );
+        let second = claim(&job("b"), &base, ".urc", Existing::Rename, true, &mut claimed)
+            .map_err(|_| anyhow::anyhow!("renaming never fails"))?;
+        assert_eq!(second.output, dir.path().join("song (4).urc"));
+
+        let mut claimed = HashSet::new();
+        let fresh = dir.path().join("other");
+        assert!(claim(&job("a"), &fresh, "", Existing::Error, false, &mut claimed).is_ok());
+        let shared = claim(&job("b"), &fresh, "", Existing::Error, false, &mut claimed);
+        assert!(shared.is_err_and(|result| result.status == Status::Failed));
+        Ok(())
     }
 
     #[test]

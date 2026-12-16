@@ -13,10 +13,11 @@ use urg_converter::{
 };
 
 use crate::batch::Existing;
+use crate::naming::NameTemplate;
 use crate::{DragsArg, FireworksArg, FlicksArg, LanesArg, StarsArg, StrategyArg, TouchesArg};
 
 /// Conversion settings. A value that is not set falls back to the layer below.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Settings {
     pub strategy: Option<StrategyArg>,
@@ -29,6 +30,8 @@ pub struct Settings {
     pub fireworks: Option<FireworksArg>,
     /// Only used by `urg batch convert`.
     pub existing: Option<Existing>,
+    /// The output name template. Only used by `urg batch convert`.
+    pub name: Option<NameTemplate>,
 }
 
 impl Settings {
@@ -45,6 +48,7 @@ impl Settings {
             stars: self.stars.or(below.stars),
             fireworks: self.fireworks.or(below.fireworks),
             existing: self.existing.or(below.existing),
+            name: self.name.or(below.name),
         }
     }
 
@@ -134,7 +138,7 @@ impl Config {
         let preset = match preset {
             None => Settings::default(),
             Some(name) => match self.presets.get(name) {
-                Some(preset) => *preset,
+                Some(preset) => preset.clone(),
                 None if self.presets.is_empty() => bail!("unknown preset `{name}`: the config file has no presets"),
                 None => {
                     let names: Vec<&str> = self.presets.keys().map(String::as_str).collect();
@@ -142,7 +146,7 @@ impl Config {
                 }
             },
         };
-        Ok(flags.over(preset).over(self.convert))
+        Ok(flags.over(preset).over(self.convert.clone()))
     }
 }
 
@@ -169,6 +173,7 @@ lanes = "line"
 lane-width = 150
 flicks = "ex"
 existing = "skip"
+name = "{artist}/{title}"
 "#;
 
     #[test]
@@ -190,6 +195,10 @@ existing = "skip"
             "unset values keep the built-in default"
         );
         assert_eq!(settings.existing, Some(Existing::Skip));
+        assert_eq!(
+            settings.name.map(|name| name.to_string()).as_deref(),
+            Some("{artist}/{title}")
+        );
 
         let without_preset = config.resolve(None, Settings::default())?.options();
         assert_eq!(without_preset.flicks, FlickMapping::Tap);
@@ -225,6 +234,8 @@ existing = "skip"
         assert!(format!("{bad_value:#}").contains("slide"));
         let bad_width = Config::parse("[presets.wide]\nlane-width = -3\n").unwrap_err();
         assert!(format!("{bad_width:#}").contains("[presets.wide]"));
+        let bad_name = Config::parse("[convert]\nname = \"{nope}\"\n").unwrap_err();
+        assert!(format!("{bad_name:#}").contains("{nope}"));
     }
 
     #[test]
