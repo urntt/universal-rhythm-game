@@ -756,6 +756,12 @@ dependencies = [
 [[package]]
 name = "urg-tests"
 version = "0.0.0"
+dependencies = [
+ "urg-converter",
+ "urg-format-rpe",
+ "urg-format-simai",
+ "urg-urc",
+]
 
 [[package]]
 name = "urg-urc"
