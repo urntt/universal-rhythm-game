@@ -201,10 +201,10 @@ impl Writer<'_> {
         text
     }
 
-    fn track(&mut self, start: Key, track: &SlideTrack, beat: Rational, object: u64) -> String {
+    fn track(&mut self, start: Key, track: &SlideTrack, ignore_speed: bool, beat: Rational, object: u64) -> String {
         let mut text = String::new();
         let mut from = start;
-        let marks = Self::modifiers(track.modifiers, false);
+        let marks = Self::modifiers(track.modifiers, ignore_speed);
         let last = track.segments.len().saturating_sub(1);
         for (index, segment) in track.segments.iter().enumerate() {
             text.push_str(Self::shape(from, segment.shape));
@@ -257,6 +257,13 @@ impl Writer<'_> {
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
         let marks = Self::modifiers(note.modifiers, ignore_speed);
+        let ignore_speed_tracks: Vec<u64> = note
+            .extensions
+            .object(FORMAT_ID)
+            .and_then(|data| data.get("ignore_speed_tracks"))
+            .and_then(serde_json::Value::as_array)
+            .map(|tracks| tracks.iter().filter_map(serde_json::Value::as_u64).collect())
+            .unwrap_or_default();
         match &note.kind {
             RingNoteKind::Tap { key, style } => {
                 let style = match style {
@@ -288,7 +295,11 @@ impl Writer<'_> {
                 };
                 let tracks: Vec<String> = tracks
                     .iter()
-                    .map(|track| self.track(*key, track, note.beat, note.id.0))
+                    .enumerate()
+                    .map(|(index, track)| {
+                        let ignore_speed = ignore_speed_tracks.contains(&(index as u64));
+                        self.track(*key, track, ignore_speed, note.beat, note.id.0)
+                    })
                     .collect();
                 format!("{key}{head}{marks}{}", tracks.join("*"))
             }

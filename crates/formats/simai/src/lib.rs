@@ -454,6 +454,17 @@ mod tests {
     }
 
     #[test]
+    fn ignore_speed_marks_on_slide_tracks_survive_a_round_trip() {
+        let text = "&inote_1=(120){4}1c-5[8:1]*-3c[8:1],E\n";
+        let document = Simai.import(text.as_bytes()).unwrap().document;
+        let exported = Simai.export(&document, &ExportOptions::default()).unwrap();
+        let written = String::from_utf8(exported.bytes).unwrap();
+        assert!(written.contains("1c-5[8:1]*-3c[8:1]"), "{written}");
+        let (first, second) = round_trip(text);
+        assert_eq!(first, second);
+    }
+
+    #[test]
     fn fine_divisions_do_not_stretch_later_gaps() {
         let text = "&inote_1=(120){4}1,{1000000}2,{4}3,4,E\n";
         let document = Simai.import(text.as_bytes()).unwrap().document;

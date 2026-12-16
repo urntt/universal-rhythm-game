@@ -165,6 +165,8 @@ struct Draft {
     kind: RingNoteKind,
     modifiers: NoteModifiers,
     ignore_speed: bool,
+    /// The slide tracks, by index, that carry their own `c` mark.
+    ignore_speed_tracks: Vec<usize>,
 }
 
 struct PieceParser<'a> {
@@ -318,6 +320,7 @@ impl PieceParser<'_> {
                 kind: RingNoteKind::Hold { key, duration },
                 modifiers,
                 ignore_speed,
+                ignore_speed_tracks: Vec::new(),
             });
         }
         if head != SlideHead::Star {
@@ -327,6 +330,7 @@ impl PieceParser<'_> {
             kind: RingNoteKind::Tap { key, style },
             modifiers,
             ignore_speed,
+            ignore_speed_tracks: Vec::new(),
         })
     }
 
@@ -338,8 +342,13 @@ impl PieceParser<'_> {
         ignore_speed: bool,
     ) -> Result<Draft, String> {
         let mut tracks = Vec::new();
+        let mut ignore_speed_tracks = Vec::new();
         loop {
-            tracks.push(self.track(key)?);
+            let (track, ignored) = self.track(key)?;
+            if ignored {
+                ignore_speed_tracks.push(tracks.len());
+            }
+            tracks.push(track);
             match self.peek() {
                 Some('*') => self.index += 1,
                 None => break,
@@ -350,10 +359,12 @@ impl PieceParser<'_> {
             kind: RingNoteKind::Slide { key, head, tracks },
             modifiers,
             ignore_speed,
+            ignore_speed_tracks,
         })
     }
 
-    fn track(&mut self, start: Key) -> Result<SlideTrack, String> {
+    /// Parses one track of a slide, and whether it carries a `c` mark.
+    fn track(&mut self, start: Key) -> Result<(SlideTrack, bool), String> {
         let mut segments = Vec::new();
         let mut brackets: Vec<Option<String>> = Vec::new();
         let mut modifiers = NoteModifiers::default();
@@ -409,12 +420,15 @@ impl PieceParser<'_> {
         } else {
             return self.fail("a slide needs one length at its end or one length per segment");
         };
-        Ok(SlideTrack {
-            segments,
-            wait,
-            duration,
-            modifiers,
-        })
+        Ok((
+            SlideTrack {
+                segments,
+                wait,
+                duration,
+                modifiers,
+            },
+            ignored,
+        ))
     }
 
     fn touch_note(&mut self) -> Result<Draft, String> {
@@ -483,6 +497,7 @@ impl PieceParser<'_> {
             kind,
             modifiers,
             ignore_speed,
+            ignore_speed_tracks: Vec::new(),
         })
     }
 }
@@ -502,10 +517,16 @@ fn parse_piece(text: &str, bpm: Rational) -> Result<Draft, String> {
     .parse()
 }
 
-fn note_extensions(ignore_speed: bool, pseudo_each: usize) -> Extensions {
+fn note_extensions(draft: &Draft, pseudo_each: usize) -> Extensions {
     let mut data = Map::new();
-    if ignore_speed {
+    if draft.ignore_speed {
         data.insert("ignore_speed".into(), Value::Bool(true));
+    }
+    if !draft.ignore_speed_tracks.is_empty() {
+        data.insert(
+            "ignore_speed_tracks".into(),
+            Value::from(draft.ignore_speed_tracks.clone()),
+        );
     }
     if pseudo_each > 0 {
         data.insert("pseudo_each".into(), Value::from(pseudo_each));
@@ -585,6 +606,7 @@ impl State<'_> {
                             },
                             modifiers: NoteModifiers::default(),
                             ignore_speed: false,
+                            ignore_speed_tracks: Vec::new(),
                         })
                         .collect()
                 } else {
@@ -602,17 +624,19 @@ impl State<'_> {
                                 },
                                 modifiers: NoteModifiers::default(),
                                 ignore_speed: false,
+                                ignore_speed_tracks: Vec::new(),
                             }]
                         }
                     }
                 };
                 for draft in drafts {
+                    let extensions = note_extensions(&draft, part_index);
                     let note = RingNote {
                         id: self.ids.allocate(),
                         beat,
                         kind: draft.kind,
                         modifiers: draft.modifiers,
-                        extensions: note_extensions(draft.ignore_speed, part_index),
+                        extensions,
                     };
                     self.chart.notes.push((note, position));
                 }
