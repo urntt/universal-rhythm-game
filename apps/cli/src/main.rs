@@ -228,7 +228,7 @@ enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
-    /// Validate or convert every chart found in files and folders.
+    /// Validate, convert, pack or unpack every chart found in files and folders.
     Batch {
         #[command(subcommand)]
         command: BatchCommand,
@@ -274,6 +274,10 @@ enum BatchCommand {
         /// Read, convert and check every chart without writing anything.
         #[arg(long)]
         dry_run: bool,
+        /// Write a conversion report next to each output, as `<name>.report.json` or `<name>.report.html`. URC
+        /// output gets one only with `--playfield`.
+        #[arg(long, value_enum)]
+        reports: Option<batch::ReportKind>,
         /// Stop at the first chart that fails.
         #[arg(long)]
         fail_fast: bool,
@@ -408,7 +412,7 @@ fn adapt(
 }
 
 /// Writes a conversion report as a web page when the file name ends in `.html` or `.htm`, and as JSON otherwise.
-fn write_report(path: &Path, input: &Path, target: Target, report: &Report) -> Result<()> {
+pub(crate) fn write_report(path: &Path, input: &Path, target: Target, report: &Report) -> Result<()> {
     let is_html = path
         .extension()
         .and_then(|extension| extension.to_str())
@@ -573,6 +577,7 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
             conversion,
             existing,
             dry_run,
+            reports,
             fail_fast,
         } => {
             check_output_folder(output)?;
@@ -584,6 +589,7 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
                 options: settings.options(),
                 existing: settings.existing.unwrap_or(batch::Existing::Error),
                 dry_run: *dry_run,
+                reports: *reports,
             };
             let jobs = batch::discover(inputs, Some(output), batch::Select::Charts)?;
             let mut claimed = HashSet::new();

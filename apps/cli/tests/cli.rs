@@ -528,6 +528,49 @@ fn batch_convert_mirrors_folders_and_respects_existing_outputs() {
 }
 
 #[test]
+fn batch_convert_writes_a_report_per_converted_chart() {
+    let temp = tempfile::tempdir().expect("a temp folder");
+    let out = temp.path().join("out");
+    let samples = samples();
+    let run = |extra: &[&str]| {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&samples),
+            "--to",
+            "simai",
+            "-o",
+            path(&out),
+        ];
+        args.extend_from_slice(extra);
+        urg(&args)
+    };
+    let dry = run(&["--reports", "json", "--dry-run"]);
+    assert!(dry.status.success(), "{}", String::from_utf8_lossy(&dry.stderr));
+    assert!(!out.exists(), "a dry run writes no reports either");
+
+    let output = run(&["--reports", "json"]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let report = out.join("rpe/features/chart.report.json");
+    let written: Value = serde_json::from_slice(&fs::read(&report).expect("the report")).expect("JSON");
+    assert!(written["entries"].as_array().is_some_and(|entries| !entries.is_empty()));
+    let reported: Vec<_> = json(&output)["jobs"]
+        .as_array()
+        .expect("jobs")
+        .iter()
+        .filter_map(|job| job["report"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(
+        reported.len(),
+        3,
+        "every chart gets a report, even when nothing changed: {reported:?}"
+    );
+    assert!(reported.contains(&report.display().to_string()));
+    assert!(out.join("simai/features.report.json").is_file());
+}
+
+#[test]
 fn batch_convert_writes_one_rpe_file_per_chart() {
     let temp = tempfile::tempdir().expect("a temp folder");
     let song = temp.path().join("songs/two");

@@ -13,7 +13,7 @@ use urg_core::Diagnostic;
 use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
 
 use crate::load::{Format, Loaded, detect_file, load, save};
-use crate::{PlayfieldArg, adapt, describe};
+use crate::{PlayfieldArg, adapt, describe, write_report};
 
 /// What to do when an output path already exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, serde::Deserialize)]
@@ -212,6 +212,9 @@ pub struct JobResult {
     /// Where the output goes, for conversions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// The report file written next to the output, for conversions with `--reports`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
     /// How it went.
     pub status: Status,
     /// What went wrong when the chart could not be handled at all.
@@ -260,6 +263,33 @@ pub struct ConvertSettings {
     pub options: Options,
     pub existing: Existing,
     pub dry_run: bool,
+    pub reports: Option<ReportKind>,
+}
+
+/// The kind of report file written next to each converted chart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ReportKind {
+    /// The JSON report that `urg convert --report <file>.json` writes.
+    Json,
+    /// The page that `urg convert --report <file>.html` writes.
+    Html,
+}
+
+impl ReportKind {
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::Json => ".report.json",
+            Self::Html => ".report.html",
+        }
+    }
+}
+
+/// Appends `suffix` to the last part of `path`. Unlike [`Path::with_extension`], it keeps dots already in the name,
+/// so `a.b` and `a.c` do not both become `a.urc`.
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
 }
 
 impl ConvertSettings {
@@ -268,9 +298,14 @@ impl ConvertSettings {
     fn output_of(&self, job: &Job) -> PathBuf {
         let path = self.output.join(&job.name);
         match self.to {
-            Format::Urc => path.with_extension("urc"),
+            Format::Urc => with_suffix(&path, ".urc"),
             Format::Simai | Format::Rpe => path,
         }
+    }
+
+    /// Where a job's report goes: next to its output, named after it.
+    fn report_of(&self, job: &Job, kind: ReportKind) -> PathBuf {
+        with_suffix(&self.output.join(&job.name), kind.suffix())
     }
 }
 
@@ -353,6 +388,9 @@ fn print_job(number: usize, count: usize, result: &JobResult) {
             summary.cosmetic
         );
     }
+    if let Some(report) = &result.report {
+        eprintln!("    report: {report}");
+    }
 }
 
 fn print_totals(totals: &Totals, empty: bool) {
@@ -379,6 +417,7 @@ fn failed(input: &Path, output: Option<&Path>, error: &anyhow::Error) -> JobResu
     JobResult {
         input: input.display().to_string(),
         output: output.map(|path| path.display().to_string()),
+        report: None,
         status: Status::Failed,
         error: Some(describe(error)),
         diagnostics: Vec::new(),
@@ -407,6 +446,7 @@ pub fn validate_job(job: &Job) -> JobResult {
     JobResult {
         input: job.input.display().to_string(),
         output: None,
+        report: None,
         status: status_of(&diagnostics, Status::Checked),
         error: None,
         diagnostics,
@@ -438,6 +478,7 @@ fn claim(
         Existing::Skip => Some(JobResult {
             input: job.input.display().to_string(),
             output: Some(output.display().to_string()),
+            report: None,
             status: Status::Skipped,
             error: None,
             diagnostics: Vec::new(),
@@ -463,16 +504,24 @@ fn convert_one(job: &Job, settings: &ConvertSettings, output: &Path) -> Result<J
     let loaded = load(&job.input, None)?;
     let (document, report) = adapt(&loaded, settings.to, settings.playfield, &settings.options)?;
     let mut diagnostics = loaded.diagnostics.clone();
+    let mut report_path = None;
     let done = if settings.dry_run {
         diagnostics.extend(check_export(&document, settings.to)?);
         Status::Checked
     } else {
         diagnostics.extend(write(&loaded, &document, settings.to, output)?);
+        // Only URC output without `--playfield` skips the converter, and so has no report to write.
+        if let (Some(kind), Some((target, report))) = (settings.reports, &report) {
+            let path = settings.report_of(job, kind);
+            write_report(&path, &job.input, *target, report)?;
+            report_path = Some(path.display().to_string());
+        }
         Status::Written
     };
     Ok(JobResult {
         input: job.input.display().to_string(),
         output: Some(output.display().to_string()),
+        report: report_path,
         status: status_of(&diagnostics, done),
         error: None,
         diagnostics,
@@ -544,7 +593,7 @@ pub struct PackSettings {
 /// Packs one URC folder into `<name>.urc`, as `urg pack` does. A dry run reads the folder and checks that the
 /// resources it lists are there.
 pub fn pack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBuf>) -> JobResult {
-    let output = settings.output.join(&job.name).with_extension("urc");
+    let output = with_suffix(&settings.output.join(&job.name), ".urc");
     if let Some(result) = claim(job, &output, settings.existing, settings.dry_run, claimed) {
         return result;
     }
@@ -594,6 +643,7 @@ fn finish_job(job: &Job, output: &Path, result: Result<(Vec<Diagnostic>, Status)
         Ok((diagnostics, done)) => JobResult {
             input: job.input.display().to_string(),
             output: Some(output.display().to_string()),
+            report: None,
             status: status_of(&diagnostics, done),
             error: None,
             diagnostics,
@@ -649,11 +699,32 @@ mod tests {
         JobResult {
             input: job.input.display().to_string(),
             output: None,
+            report: None,
             status: Status::Checked,
             error: None,
             diagnostics: Vec::new(),
             conversion: None,
         }
+    }
+
+    #[test]
+    fn output_names_keep_dots_in_chart_names() {
+        let settings = ConvertSettings {
+            to: Format::Urc,
+            output: PathBuf::from("out"),
+            playfield: None,
+            options: Options::default(),
+            existing: Existing::Error,
+            dry_run: false,
+            reports: Some(ReportKind::Html),
+        };
+        let first = job("songs/a.b");
+        assert_eq!(settings.output_of(&first), Path::new("out/songs/a.b.urc"));
+        assert_ne!(settings.output_of(&first), settings.output_of(&job("songs/a.c")));
+        assert_eq!(
+            settings.report_of(&first, ReportKind::Html),
+            Path::new("out/songs/a.b.report.html")
+        );
     }
 
     #[test]
