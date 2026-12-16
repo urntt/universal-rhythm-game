@@ -12,6 +12,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 urg-converter = { path = "../crates/converter" }
+urg-format-pez = { path = "../crates/formats/pez" }
 urg-format-rpe = { path = "../crates/formats/rpe" }
 urg-format-simai = { path = "../crates/formats/simai" }
 urg-urc = { path = "../crates/urc" }
@@ -30,6 +31,13 @@ bench = false
 [[bin]]
 name = "rpe"
 path = "fuzz_targets/rpe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pez_info"
+path = "fuzz_targets/pez_info.rs"
 test = false
 doc = false
 bench = false

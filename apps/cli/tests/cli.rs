@@ -951,3 +951,90 @@ fn presentation_strategy_adds_effect_lines_and_flags_turn_them_off() {
         1
     );
 }
+
+/// The names of the files in a zip archive.
+fn zip_names(archive: &Path) -> Vec<String> {
+    let zip = zip::ZipArchive::new(fs::File::open(archive).expect("the archive opens")).expect("a zip archive");
+    let mut names: Vec<String> = zip.file_names().map(str::to_owned).collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn phira_packages_convert_in_and_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("Song");
+    fs::create_dir(&source).unwrap();
+    fs::copy(samples().join("rpe/features/chart.json"), source.join("chart.json")).unwrap();
+    fs::write(source.join("song.ogg"), b"audio").unwrap();
+    fs::write(
+        source.join("info.yml"),
+        "name: Packaged\ncomposer: Someone\nmusic: song.ogg\noffset: 0.5\npreviewStart: 12\n",
+    )
+    .unwrap();
+
+    // An unpacked folder reads as a package, and its offset adds to the chart's.
+    let output = urg(&["info", "--json", path(&source)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let info = json(&output);
+    assert_eq!(info["source_format"], "pez");
+    assert_eq!(info["charts"][0]["offset_seconds"], "0.62");
+
+    let archive = dir.path().join("packed.pez");
+    let output = urg(&["convert", path(&source), "--to", "pez", "-o", path(&archive)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(zip_names(&archive), ["chart.json", "info.yml", "song.ogg"]);
+
+    // The archive reads back by its extension and from standard input.
+    let output = urg(&["info", "--json", path(&archive)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(json(&output)["charts"][0]["offset_seconds"], "0.62");
+    let output = urg_with_stdin(&["info", "--json", "-"], &fs::read(&archive).unwrap());
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(json(&output)["source_format"], "pez");
+
+    // Writing to a folder unpacks the package, keeping fields URC has no place for.
+    let unpacked = dir.path().join("unpacked");
+    let output = urg(&["convert", path(&archive), "--to", "pez", "-o", path(&unpacked)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let info = fs::read_to_string(unpacked.join("info.yml")).unwrap();
+    assert!(
+        info.contains("name: Packaged") && info.contains("previewStart: 12"),
+        "{info}"
+    );
+    assert!(!info.contains("offset"), "{info}");
+    assert_eq!(fs::read(unpacked.join("song.ogg")).unwrap(), b"audio");
+
+    // A URC archive made from the package keeps the audio.
+    let urc = dir.path().join("song.urc");
+    let output = urg(&["convert", path(&archive), "--to", "urc", "-o", path(&urc)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(zip_names(&urc).contains(&"song.ogg".to_owned()));
+
+    // Batch conversion finds packages and names its outputs `.pez`.
+    let out = dir.path().join("batch");
+    let output = urg(&[
+        "batch",
+        "convert",
+        path(&source),
+        path(&archive),
+        "--to",
+        "pez",
+        "-o",
+        path(&out),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(out.join("Song.pez").is_file() && out.join("packed.pez").is_file());
+}
+
+#[test]
+fn phira_packages_with_other_chart_formats_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("Song");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("info.yml"), "chart: chart.pec\n").unwrap();
+    fs::write(source.join("chart.pec"), "bp 0.000 120.00\n").unwrap();
+    let output = urg(&["info", path(&source)]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("PEC"));
+}

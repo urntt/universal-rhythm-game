@@ -12,7 +12,7 @@ use urg_converter::{Options, Summary};
 use urg_core::Diagnostic;
 use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
 
-use crate::load::{Format, Loaded, detect_file, load, save};
+use crate::load::{Format, Loaded, detect_file, is_pez_folder, load, save};
 use crate::naming::NameTemplate;
 use crate::{PlayfieldArg, adapt, describe, write_report};
 
@@ -57,7 +57,9 @@ impl Select {
     /// Whether a folder is itself a job, rather than a folder to search.
     fn takes_folder(self, folder: &Path) -> bool {
         match self {
-            Self::Charts => folder.join(DOCUMENT_FILE).is_file() || folder.join("maidata.txt").is_file(),
+            Self::Charts => {
+                folder.join(DOCUMENT_FILE).is_file() || folder.join("maidata.txt").is_file() || is_pez_folder(folder)
+            }
             Self::UrcFolders => folder.join(DOCUMENT_FILE).is_file(),
             Self::UrcArchives => false,
         }
@@ -68,7 +70,7 @@ impl Select {
         let extension = path.extension().and_then(|ext| ext.to_str());
         match self {
             Self::Charts => match extension {
-                Some("urc") => true,
+                Some("urc" | "pez") => true,
                 Some("json") => fs::read(path)
                     .is_ok_and(|bytes| matches!(detect_file(path, &bytes), Some(Format::Urc | Format::Rpe))),
                 _ => false,
@@ -304,6 +306,7 @@ impl ConvertSettings {
     fn output_suffix(&self) -> &'static str {
         match self.to {
             Format::Urc => ".urc",
+            Format::Pez => ".pez",
             Format::Simai | Format::Rpe => "",
         }
     }
@@ -579,6 +582,9 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
 
 /// Exports in memory, so a dry run finds the same problems as a real run without writing anything.
 fn check_export(document: &urg_urc::Document, to: Format) -> Result<Vec<Diagnostic>> {
+    if to == Format::Pez {
+        return Ok(urg_format_pez::export(document, &urg_urc::ExportOptions::default())?.diagnostics);
+    }
     match to.adapter() {
         Some(adapter) => {
             let mut diagnostics = Vec::new();

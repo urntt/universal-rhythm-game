@@ -1,0 +1,19 @@
+[package]
+name = "urg-format-pez"
+version = "0.1.0-alpha.1"
+description = "Phira chart package (.pez) reader and writer for the Universal Rhythm Chart model."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+serde_norway.workspace = true
+urg-core.workspace = true
+urg-format-rpe.workspace = true
+urg-urc.workspace = true
+
+[lints]
+workspace = true

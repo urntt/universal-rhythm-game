@@ -1,0 +1,632 @@
+//! Reading and writing Phira chart packages (`.pez`).
+//!
+//! A `.pez` file is a zip archive that holds one chart, its audio and cover, and an information file. Phira reads
+//! `info.yml`, or the older `info.txt` or `info.csv`, and guesses the files when there is none. This crate follows
+//! that order and maps the package to a URC document. It reads the chart with [`urg_format_rpe`]; packages with
+//! PEC or official Phigros charts are refused for now. Information that URC has no field for is kept in the `pez`
+//! extension namespace and written back on export.
+//!
+//! The crate does no file or archive input and output itself, so callers can read packages from a folder, a zip
+//! archive or memory: [`import`] takes the list of file names and a function that reads one file, and [`export`]
+//! returns the two files to write next to the resources. `docs/compatibility/pez.md` lists what is supported.
+//!
+//! # Examples
+//!
+//! ```
+//! use std::collections::BTreeMap;
+//!
+//! let chart = r#"{"BPMList": [{"bpm": 120.0, "startTime": [0, 0, 1]}],
+//!                 "META": {"RPEVersion": 150, "offset": 0}, "judgeLineList": []}"#;
+//! let files = BTreeMap::from([
+//!     ("Song/info.yml".to_owned(), b"name: Example\nmusic: song.ogg\noffset: 0.25\n".to_vec()),
+//!     ("Song/chart.json".to_owned(), chart.as_bytes().to_vec()),
+//!     ("Song/song.ogg".to_owned(), Vec::new()),
+//! ]);
+//! let names: Vec<String> = files.keys().cloned().collect();
+//! let imported = urg_format_pez::import(&names, &mut |name| files.get(name).cloned())?;
+//! assert_eq!(imported.root, "Song/");
+//! assert_eq!(imported.output.document.metadata.title, "Example");
+//! assert_eq!(imported.output.document.resources[0].path, "song.ogg");
+//!
+//! let exported = urg_format_pez::export(&imported.output.document, &Default::default())?;
+//! assert!(String::from_utf8_lossy(&exported.info).contains("music: song.ogg"));
+//! # Ok::<(), urg_urc::FormatError>(())
+//! ```
+
+pub mod info;
+
+use std::path::Path;
+
+use serde_json::{Map, Value};
+use urg_core::{Diagnostic, Location, Rational};
+use urg_format_rpe::Rpe;
+use urg_urc::{ChartFormat, Document, ExportOptions, Extensions, FormatError, ImportOutput, Resource, ResourceKind};
+
+pub use info::INFO_FILES;
+
+/// The format ID, also used as the extension namespace for Phira-only information.
+pub const FORMAT_ID: &str = "pez";
+
+/// The version of the data this crate stores in the `pez` extension namespace.
+pub const EXTENSION_VERSION: u32 = 1;
+
+/// The file name of the chart that [`export`] writes.
+pub const CHART_FILE: &str = "chart.json";
+
+/// The file name of the information file that [`export`] writes.
+pub const INFO_FILE: &str = "info.yml";
+
+/// The resource ID of the video Phira plays when a chart is unlocked.
+pub const UNLOCK_VIDEO_ID: &str = "unlock_video";
+
+/// Audio file extensions Phira looks for when a package has no information file.
+const MUSIC_EXTENSIONS: [&str; 5] = ["mp3", "ogg", "wav", "flac", "aac"];
+
+/// Image file extensions Phira looks for when a package has no information file.
+const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "avif", "ppm"];
+
+/// What Phira uses when an information file names no audio.
+const DEFAULT_MUSIC: &str = "song.mp3";
+
+/// What Phira uses when an information file names no cover.
+const DEFAULT_ILLUSTRATION: &str = "background.png";
+
+/// A package read by [`import`].
+#[derive(Debug, Clone)]
+pub struct Imported {
+    /// The document, its diagnostics and its source map. Resource paths are relative to [`Self::root`].
+    pub output: ImportOutput,
+    /// The folder inside the package that holds the chart, such as `Song/`, or empty for the top level.
+    pub root: String,
+    /// The chart file, relative to [`Self::root`].
+    pub chart_file: String,
+}
+
+/// The files [`export`] makes. The caller writes them next to the document's resources.
+#[derive(Debug, Clone)]
+pub struct Exported {
+    /// The contents of [`INFO_FILE`].
+    pub info: Vec<u8>,
+    /// The contents of [`CHART_FILE`].
+    pub chart: Vec<u8>,
+    /// Problems found while writing.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// The folder inside a package that holds the chart: the only top-level folder when nothing else is at the top
+/// level, as Phira does for archives, and the top level otherwise.
+pub fn root_of(names: &[String]) -> String {
+    let mut folders = names.iter().map(|name| name.split_once('/').map(|(folder, _)| folder));
+    match folders.next() {
+        Some(Some(first)) if folders.all(|folder| folder == Some(first)) => format!("{first}/"),
+        _ => String::new(),
+    }
+}
+
+/// Whether a list of file names looks like a Phira package: it has an information file at its root.
+pub fn is_package(names: &[String]) -> bool {
+    let root = root_of(names);
+    INFO_FILES
+        .iter()
+        .any(|file| names.iter().any(|name| name.strip_prefix(&root) == Some(file)))
+}
+
+fn unreadable(message: impl Into<String>, file: &str) -> FormatError {
+    FormatError::Unreadable {
+        message: message.into(),
+        location: Some(Location::Path(file.to_owned())),
+    }
+}
+
+fn extension_of(name: &str) -> Option<String> {
+    Path::new(name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+}
+
+/// Takes a text value. Numbers count as text, because YAML reads `level: 13` as a number.
+fn take_text(map: &mut Map<String, Value>, key: &str, diagnostics: &mut Vec<Diagnostic>) -> Option<String> {
+    match map.remove(key)? {
+        Value::String(text) => Some(text),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(value) => Some(value.to_string()),
+        Value::Null => None,
+        other => {
+            diagnostics.push(
+                Diagnostic::warning("pez.invalid_info_value", format!("`{key}` is not text; ignored"))
+                    .at(Location::Path(key.to_owned())),
+            );
+            map.insert(key.to_owned(), other);
+            None
+        }
+    }
+}
+
+/// Reads a Phira package.
+///
+/// `names` lists every file in the package, with `/` between folders. `read` returns the contents of one of them,
+/// or `None` when it cannot be read. Only the information file and the chart are read; the audio and images become
+/// resources whose paths are relative to [`Imported::root`].
+///
+/// # Errors
+///
+/// Returns an error when the information file is broken, the chart is missing or not an RPE chart, or the chart
+/// cannot be read at all.
+pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<Imported, FormatError> {
+    let root = root_of(names);
+    let mut local: Vec<&str> = names.iter().filter_map(|name| name.strip_prefix(&root)).collect();
+    local.sort_unstable();
+    let mut diagnostics = Vec::new();
+
+    let info_file = INFO_FILES.into_iter().find(|file| local.contains(file));
+    let mut info = match info_file {
+        Some(file) => {
+            let bytes =
+                read(&format!("{root}{file}")).ok_or_else(|| unreadable(format!("cannot read {file}"), file))?;
+            info::parse(file, &bytes, &mut diagnostics)?
+        }
+        None => Map::new(),
+    };
+    let from_file = info_file.is_some();
+    let top_level = |extensions: &[&str]| {
+        local
+            .iter()
+            .find(|name| {
+                !name.contains('/') && extension_of(name).is_some_and(|ext| extensions.contains(&ext.as_str()))
+            })
+            .map(|name| (*name).to_owned())
+    };
+
+    let chart_file = match take_text(&mut info, "chart", &mut diagnostics) {
+        Some(file) => file,
+        None if from_file => CHART_FILE.to_owned(),
+        None => top_level(&["json", "pec"]).ok_or_else(|| unreadable("the package holds no chart", &root))?,
+    };
+    match take_text(&mut info, "format", &mut diagnostics).as_deref() {
+        None | Some("rpe") => {}
+        Some(format) => {
+            return Err(unreadable(
+                format!("{format} charts are not supported yet; only RPE charts are"),
+                &chart_file,
+            ));
+        }
+    }
+    let bytes = read(&format!("{root}{chart_file}"))
+        .ok_or_else(|| unreadable(format!("the chart file `{chart_file}` is missing"), &chart_file))?;
+    if !Rpe.detect(&bytes) {
+        let kind = if extension_of(&chart_file).as_deref() == Some("pec") {
+            "a PEC chart"
+        } else {
+            "not an RPE chart, such as an official Phigros chart"
+        };
+        return Err(unreadable(
+            format!("`{chart_file}` is {kind}; only RPE charts are supported yet"),
+            &chart_file,
+        ));
+    }
+    let mut output = Rpe.import(&bytes)?;
+    output.diagnostics.append(&mut diagnostics);
+    let diagnostics = &mut output.diagnostics;
+    let document = &mut output.document;
+
+    let [name, composer, illustrator, level, charter, unlock_video] =
+        ["name", "composer", "illustrator", "level", "charter", "unlockVideo"]
+            .map(|key| take_text(&mut info, key, diagnostics));
+    // A difficulty that the level already says is written again on export, so it is not kept.
+    if let Some(level) = &level
+        && info.get("difficulty").and_then(Value::as_f64).is_some()
+        && info.get("difficulty").and_then(Value::as_f64) == info::difficulty_of(level)
+    {
+        info.remove("difficulty");
+    }
+    if let Some(name) = name {
+        document.metadata.title = name;
+    }
+    if let Some(composer) = composer {
+        document.metadata.artist = composer;
+    }
+    if let Some(illustrator) = illustrator {
+        document.metadata.illustrator = illustrator;
+    }
+    match info.remove("tags") {
+        Some(Value::Array(tags)) => {
+            document.metadata.tags = tags
+                .into_iter()
+                .filter_map(|tag| tag.as_str().map(str::to_owned))
+                .collect();
+        }
+        Some(Value::Null) | None => {}
+        Some(other) => {
+            diagnostics.push(Diagnostic::warning(
+                "pez.invalid_info_value",
+                "`tags` is not a list; ignored",
+            ));
+            info.insert("tags".into(), other);
+        }
+    }
+    let offset = match info.remove("offset") {
+        Some(Value::Number(number)) => number.as_f64(),
+        Some(Value::Null) | None => None,
+        Some(other) => {
+            diagnostics.push(Diagnostic::warning(
+                "pez.invalid_info_value",
+                "`offset` is not a number; ignored",
+            ));
+            info.insert("offset".into(), other);
+            None
+        }
+    };
+
+    let illustration_given = info.get("illustration").is_some();
+    let music = take_text(&mut info, "music", diagnostics);
+    let illustration = take_text(&mut info, "illustration", diagnostics);
+    let meta_path = |document: &Document, id: &str| {
+        document
+            .resource(id)
+            .map(|resource| resource.path.clone())
+            .filter(|path| local.contains(&path.as_str()))
+    };
+    let (music, illustration) = if from_file {
+        (
+            Some(music.unwrap_or_else(|| DEFAULT_MUSIC.to_owned())),
+            Some(illustration.unwrap_or_else(|| DEFAULT_ILLUSTRATION.to_owned())),
+        )
+    } else {
+        // Without an information file, Phira takes the files the RPE chart names, then any audio and image.
+        (
+            meta_path(document, "music").or_else(|| top_level(&MUSIC_EXTENSIONS)),
+            meta_path(document, "illustration").or_else(|| top_level(&IMAGE_EXTENSIONS)),
+        )
+    };
+
+    let Some(chart) = document.charts.first_mut() else {
+        return Err(unreadable("the chart holds nothing", &chart_file));
+    };
+    if let Some(level) = level {
+        chart.level = level;
+    }
+    if let Some(charter) = charter {
+        chart.designer = charter;
+    }
+    if let Some(offset) = offset {
+        // Phira adds the package offset, in seconds, to the chart's own offset.
+        chart.timing.offset = Rational::from_f64_decimal(offset)
+            .and_then(|offset| chart.timing.offset.checked_add(offset))
+            .map_err(|error| FormatError::Overflow(format!("offset: {error}")))?;
+    }
+
+    let mut attach = Vec::new();
+    for (id, kind, path, warn) in [
+        ("music", ResourceKind::Music, music, true),
+        (
+            "illustration",
+            ResourceKind::Illustration,
+            illustration,
+            illustration_given,
+        ),
+        (UNLOCK_VIDEO_ID, ResourceKind::Video, unlock_video, true),
+    ] {
+        document.resources.retain(|resource| resource.id != id);
+        let Some(path) = path else {
+            if id == "music" {
+                diagnostics.push(Diagnostic::warning(
+                    "pez.missing_music",
+                    "the package holds no audio file",
+                ));
+            }
+            continue;
+        };
+        if !local.contains(&path.as_str()) {
+            if warn {
+                diagnostics.push(Diagnostic::warning(
+                    "pez.missing_resource",
+                    format!("the package has no file `{path}` for its {id}; it is skipped"),
+                ));
+            }
+            continue;
+        }
+        document.resources.push(Resource {
+            id: id.into(),
+            kind,
+            path,
+            extensions: Extensions::new(),
+        });
+        attach.push(id);
+    }
+    if let Some(chart) = document.charts.first_mut() {
+        chart.music = attach.contains(&"music").then(|| "music".into());
+        chart.illustration = attach.contains(&"illustration").then(|| "illustration".into());
+    }
+    if !info.is_empty() {
+        document
+            .metadata
+            .extensions
+            .insert_object(FORMAT_ID, EXTENSION_VERSION, info);
+    }
+    Ok(Imported {
+        output,
+        root,
+        chart_file,
+    })
+}
+
+/// Writes a document as the chart and information file of a Phira package.
+///
+/// The chart is written by [`urg_format_rpe`] and keeps the document's offset, so the information file has none.
+/// Resource paths stay as they are.
+///
+/// # Errors
+///
+/// Returns the errors of [`Rpe::export`]: no chart with a judgment line playfield, or an unknown chart ID.
+pub fn export(document: &Document, options: &ExportOptions) -> Result<Exported, FormatError> {
+    let exported = Rpe.export(document, options)?;
+    let mut diagnostics = exported.diagnostics;
+    let chart = match &options.chart {
+        Some(id) => document.chart(id),
+        None => document.charts.iter().find(|chart| chart.lines.is_some()),
+    }
+    .ok_or_else(|| FormatError::NothingToExport("no chart has a judgment line playfield".into()))?;
+    if document.charts.len() > 1 {
+        diagnostics.push(Diagnostic::warning(
+            "pez.export.one_chart",
+            format!("a .pez package holds one chart; only `{}` is written", chart.id),
+        ));
+    }
+    let path_of = |id: Option<&str>| {
+        id.and_then(|id| document.resource(id))
+            .map(|resource| Value::String(resource.path.clone()))
+    };
+    for resource in &document.resources {
+        if resource.path == CHART_FILE || INFO_FILES.contains(&resource.path.as_str()) {
+            diagnostics.push(Diagnostic::warning(
+                "pez.export.reserved_path",
+                format!(
+                    "resource `{}` has the name of a package file; it is replaced",
+                    resource.path
+                ),
+            ));
+        }
+    }
+    let saved = document
+        .metadata
+        .extensions
+        .object(FORMAT_ID)
+        .cloned()
+        .unwrap_or_default();
+
+    // The order Phira writes its fields in.
+    let mut info = Map::new();
+    info.insert("name".into(), document.metadata.title.clone().into());
+    if let Some(difficulty) = saved.get("difficulty").cloned().or_else(|| {
+        info::difficulty_of(&chart.level)
+            .and_then(serde_json::Number::from_f64)
+            .map(Value::Number)
+    }) {
+        info.insert("difficulty".into(), difficulty);
+    }
+    info.insert("level".into(), chart.level.clone().into());
+    info.insert("charter".into(), chart.designer.clone().into());
+    info.insert("composer".into(), document.metadata.artist.clone().into());
+    info.insert("illustrator".into(), document.metadata.illustrator.clone().into());
+    info.insert("chart".into(), CHART_FILE.into());
+    info.insert("format".into(), "rpe".into());
+    match path_of(chart.music.as_deref()) {
+        Some(path) => {
+            info.insert("music".into(), path);
+        }
+        None => diagnostics.push(Diagnostic::warning(
+            "pez.export.no_music",
+            "the chart has no audio; Phira cannot play the package",
+        )),
+    }
+    if let Some(path) = path_of(chart.illustration.as_deref()) {
+        info.insert("illustration".into(), path);
+    }
+    if let Some(path) = path_of(Some(UNLOCK_VIDEO_ID)) {
+        info.insert("unlockVideo".into(), path);
+    }
+    if !document.metadata.tags.is_empty() {
+        info.insert("tags".into(), document.metadata.tags.clone().into());
+    }
+    for (key, value) in saved {
+        if key != "offset" && !info.contains_key(&key) {
+            info.insert(key, value);
+        }
+    }
+    Ok(Exported {
+        info: info::to_yaml(&info)?,
+        chart: exported.bytes,
+        diagnostics,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    const CHART: &str = r#"{"BPMList": [{"bpm": 120.0, "startTime": [0, 0, 1]}],
+        "META": {"RPEVersion": 150, "offset": 100, "name": "Meta name", "song": "meta.ogg", "background": "meta.png"},
+        "judgeLineList": [{"notes": [{"type": 1, "startTime": [1, 0, 1], "endTime": [1, 0, 1], "positionX": 0.0,
+                                      "above": 1}]}]}"#;
+
+    fn package(files: &[(&str, &[u8])]) -> Result<Imported, FormatError> {
+        let files: BTreeMap<String, Vec<u8>> = files
+            .iter()
+            .map(|(name, bytes)| ((*name).to_owned(), bytes.to_vec()))
+            .collect();
+        let names: Vec<String> = files.keys().cloned().collect();
+        import(&names, &mut |name| files.get(name).cloned())
+    }
+
+    fn codes(imported: &Imported) -> Vec<&str> {
+        imported.output.diagnostics.iter().map(|d| d.code.as_str()).collect()
+    }
+
+    #[test]
+    fn info_yml_overrides_the_chart_and_adds_its_offset() {
+        let info = "name: Song\ncomposer: Artist\nlevel: IN Lv.13\ncharter: Me\nmusic: song.ogg\n\
+                    illustration: cover.jpg\noffset: -0.05\npreviewStart: 30\ntags: [a, b]\nid: 7\n";
+        let imported = package(&[
+            ("info.yml", info.as_bytes()),
+            ("chart.json", CHART.as_bytes()),
+            ("song.ogg", b""),
+            ("cover.jpg", b""),
+        ])
+        .unwrap();
+        let document = &imported.output.document;
+        assert_eq!(imported.root, "");
+        assert_eq!(document.metadata.title, "Song");
+        assert_eq!(document.metadata.artist, "Artist");
+        assert_eq!(document.metadata.tags, ["a", "b"]);
+        let chart = &document.charts[0];
+        assert_eq!(chart.level, "IN Lv.13");
+        assert_eq!(chart.designer, "Me");
+        assert_eq!(chart.timing.offset, Rational::new(1, 20).unwrap());
+        assert_eq!(document.resource("music").unwrap().path, "song.ogg");
+        assert_eq!(document.resource("illustration").unwrap().path, "cover.jpg");
+        assert_eq!(chart.music.as_deref(), Some("music"));
+        let saved = document.metadata.extensions.object(FORMAT_ID).unwrap();
+        assert_eq!(saved["previewStart"], 30);
+        assert_eq!(saved["id"], 7);
+        assert!(!saved.contains_key("offset") && !saved.contains_key("name"));
+        assert!(codes(&imported).is_empty(), "{:?}", imported.output.diagnostics);
+    }
+
+    #[test]
+    fn missing_info_falls_back_to_the_chart_and_found_files() {
+        let imported = package(&[
+            ("Pack/a.json", CHART.as_bytes()),
+            ("Pack/meta.ogg", b""),
+            ("Pack/z.png", b""),
+        ])
+        .unwrap();
+        let document = &imported.output.document;
+        assert_eq!(imported.root, "Pack/");
+        assert_eq!(imported.chart_file, "a.json");
+        assert_eq!(document.metadata.title, "Meta name");
+        assert_eq!(document.resource("music").unwrap().path, "meta.ogg");
+        // The chart names `meta.png`, which is missing, so any image is used.
+        assert_eq!(document.resource("illustration").unwrap().path, "z.png");
+        assert!(document.metadata.extensions.is_empty());
+    }
+
+    #[test]
+    fn default_and_missing_files_are_reported() {
+        let imported = package(&[("info.yml", b"name: Song\n"), ("chart.json", CHART.as_bytes())]).unwrap();
+        assert_eq!(codes(&imported), ["pez.missing_resource"]);
+        assert!(imported.output.document.resources.is_empty());
+        assert_eq!(imported.output.document.charts[0].music, None);
+        let imported = package(&[("chart.json", CHART.as_bytes())]).unwrap();
+        assert_eq!(codes(&imported), ["pez.missing_music"]);
+    }
+
+    #[test]
+    fn legacy_info_files_are_read() {
+        let text = "#\nName: Old\nSong: song.ogg\nChart: c.json\nLevel: HD Lv.9\n";
+        let imported = package(&[
+            ("info.txt", text.as_bytes()),
+            ("c.json", CHART.as_bytes()),
+            ("song.ogg", b""),
+        ])
+        .unwrap();
+        let document = &imported.output.document;
+        assert_eq!(document.metadata.title, "Old");
+        assert!(
+            document.metadata.extensions.is_empty(),
+            "the difficulty follows from the level"
+        );
+        let exported = export(document, &ExportOptions::default()).unwrap();
+        assert!(String::from_utf8_lossy(&exported.info).contains("difficulty: 9.0"));
+        let csv = "Chart,Music,Name\nc.json,song.ogg,From CSV\n";
+        let imported = package(&[
+            ("info.csv", csv.as_bytes()),
+            ("c.json", CHART.as_bytes()),
+            ("song.ogg", b""),
+        ])
+        .unwrap();
+        assert_eq!(imported.output.document.metadata.title, "From CSV");
+    }
+
+    #[test]
+    fn other_chart_formats_are_refused() {
+        let error = package(&[("info.yml", b"format: pec\n"), ("chart.json", CHART.as_bytes())]).unwrap_err();
+        assert!(error.to_string().contains("pec charts are not supported"), "{error}");
+        let error = package(&[("chart.pec", b"bp 0.000 120.00\n")]).unwrap_err();
+        assert!(error.to_string().contains("PEC"), "{error}");
+        let official = br#"{"formatVersion": 3, "offset": 0, "judgeLineList": []}"#;
+        let error = package(&[("info.yml", b"chart: c.json\n"), ("c.json", official)]).unwrap_err();
+        assert!(error.to_string().contains("official Phigros"), "{error}");
+        let error = package(&[("info.yml", b"name: x\n")]).unwrap_err();
+        assert!(error.to_string().contains("missing"), "{error}");
+        assert!(package(&[("song.ogg", b"")]).is_err());
+    }
+
+    #[test]
+    fn export_writes_info_that_reads_back_the_same() {
+        let info = "name: Song\nlevel: IN Lv.13\nmusic: song.ogg\noffset: 0.5\npreviewStart: 30\n\
+                    unlockVideo: unlock.mp4\nholdPartialCover: true\n";
+        let imported = package(&[
+            ("info.yml", info.as_bytes()),
+            ("chart.json", CHART.as_bytes()),
+            ("song.ogg", b""),
+            ("unlock.mp4", b""),
+        ])
+        .unwrap();
+        let exported = export(&imported.output.document, &ExportOptions::default()).unwrap();
+        let yaml = String::from_utf8(exported.info.clone()).unwrap();
+        assert!(yaml.starts_with("name: Song\ndifficulty: 13.0\n"), "{yaml}");
+        assert!(!yaml.contains("offset"), "{yaml}");
+        assert!(yaml.contains("unlockVideo: unlock.mp4"), "{yaml}");
+        let again = package(&[
+            ("info.yml", &exported.info),
+            ("chart.json", &exported.chart),
+            ("song.ogg", b""),
+            ("unlock.mp4", b""),
+        ])
+        .unwrap();
+        let (first, second) = (&imported.output.document, &again.output.document);
+        assert_eq!(second.metadata, first.metadata);
+        assert_eq!(second.resources, first.resources);
+        assert_eq!(second.charts[0].timing, first.charts[0].timing);
+        assert!(exported.diagnostics.is_empty(), "{:?}", exported.diagnostics);
+    }
+
+    #[test]
+    fn odd_values_are_kept_or_reported_and_still_read_back() {
+        let info = "name: 'yes'\nlevel: 13\nchart: [1]\nformat: rpe\ntags: 5\noffset: x\n'a: b': ~\n";
+        let imported = package(&[("info.yml", info.as_bytes()), ("chart.json", CHART.as_bytes())]).unwrap();
+        let document = &imported.output.document;
+        assert_eq!(document.metadata.title, "yes");
+        assert_eq!(document.charts[0].level, "13");
+        assert_eq!(document.charts[0].timing.offset, Rational::new(1, 10).unwrap());
+        let exported = export(document, &ExportOptions::default()).unwrap();
+        let again = package(&[("info.yml", &exported.info), ("chart.json", &exported.chart)]).unwrap();
+        assert_eq!(again.output.document.metadata.title, "yes");
+        assert_eq!(again.output.document.charts[0].level, "13");
+    }
+
+    #[test]
+    fn export_reports_what_a_package_cannot_hold() {
+        let mut document = package(&[("chart.json", CHART.as_bytes())]).unwrap().output.document;
+        let mut second = document.charts[0].clone();
+        second.id = "second".into();
+        document.charts.push(second);
+        let exported = export(&document, &ExportOptions::default()).unwrap();
+        let codes: Vec<&str> = exported.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["pez.export.one_chart", "pez.export.no_music"]);
+        assert!(export(&Document::new(), &ExportOptions::default()).is_err());
+    }
+
+    #[test]
+    fn package_roots_and_detection() {
+        let names = |list: &[&str]| list.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+        assert_eq!(root_of(&names(&["a/info.yml", "a/b/c.png"])), "a/");
+        assert_eq!(root_of(&names(&["a/info.yml", "b/info.yml"])), "");
+        assert_eq!(root_of(&names(&["a/info.yml", "x.png"])), "");
+        assert!(is_package(&names(&["a/info.txt", "a/chart.json"])));
+        assert!(!is_package(&names(&["urc.json"])));
+    }
+}

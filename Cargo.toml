@@ -5,6 +5,7 @@ members = [
     "crates/converter",
     "crates/core",
     "crates/editor",
+    "crates/formats/pez",
     "crates/formats/rpe",
     "crates/formats/simai",
     "crates/urc",
@@ -24,6 +25,7 @@ publish = false
 urg-converter = { path = "crates/converter", version = "0.1.0-alpha.1" }
 urg-core = { path = "crates/core", version = "0.1.0-alpha.1" }
 urg-editor = { path = "crates/editor", version = "0.1.0-alpha.1" }
+urg-format-pez = { path = "crates/formats/pez", version = "0.1.0-alpha.1" }
 urg-format-rpe = { path = "crates/formats/rpe", version = "0.1.0-alpha.1" }
 urg-format-simai = { path = "crates/formats/simai", version = "0.1.0-alpha.1" }
 urg-urc = { path = "crates/urc", version = "0.1.0-alpha.1" }
@@ -38,6 +40,7 @@ proptest = "1"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+serde_norway = "0.9"
 tempfile = "3"
 thiserror = "2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

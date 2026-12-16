@@ -289,6 +289,15 @@ type Plan = Vec<(usize, PathBuf)>;
 
 /// Opens an archive and checks every entry against `limits` without extracting anything.
 fn plan_unpack(archive: &Path, limits: UnpackLimits) -> Result<(zip::ZipArchive<fs::File>, Plan), PackageError> {
+    let (zip, plan) = plan_entries(archive, limits)?;
+    if !plan.iter().any(|(_, relative)| relative == Path::new(DOCUMENT_FILE)) {
+        return Err(PackageError::MissingDocument);
+    }
+    Ok((zip, plan))
+}
+
+/// Like [`plan_unpack`], for any archive, whether or not it holds a document.
+fn plan_entries(archive: &Path, limits: UnpackLimits) -> Result<(zip::ZipArchive<fs::File>, Plan), PackageError> {
     let file = fs::File::open(archive).map_err(io_error(archive))?;
     let mut zip = zip::ZipArchive::new(file)?;
     if zip.len() > limits.max_entries {
@@ -297,7 +306,6 @@ fn plan_unpack(archive: &Path, limits: UnpackLimits) -> Result<(zip::ZipArchive<
 
     let mut plan = Vec::with_capacity(zip.len());
     let mut total: u64 = 0;
-    let mut found_document = false;
     for index in 0..zip.len() {
         let entry = zip.by_index(index)?;
         let name = entry.name().to_owned();
@@ -323,11 +331,7 @@ fn plan_unpack(archive: &Path, limits: UnpackLimits) -> Result<(zip::ZipArchive<
         if total > limits.max_total_size {
             return Err(PackageError::TooLarge(format!("{total} bytes in total")));
         }
-        found_document |= name == DOCUMENT_FILE;
         plan.push((index, relative));
-    }
-    if !found_document {
-        return Err(PackageError::MissingDocument);
     }
     Ok((zip, plan))
 }
@@ -400,6 +404,39 @@ pub fn unpack(archive: &Path, target: &Path, limits: UnpackLimits) -> Result<Doc
         fs::write(&destination, &bytes).map_err(io_error(&destination))?;
     }
     document.ok_or(PackageError::MissingDocument)
+}
+
+/// Extracts every file of any zip archive into `target`, with the same checks as [`unpack`]. Other chart packages,
+/// such as Phira's `.pez`, are zip archives too. It returns the extracted files, with `/` between folders.
+///
+/// # Errors
+///
+/// Returns an error when `target` is not empty, or the archive is invalid, unsafe or too large. Nothing is written
+/// for an archive that fails the checks.
+pub fn extract(archive: &Path, target: &Path, limits: UnpackLimits) -> Result<Vec<String>, PackageError> {
+    if target.exists() {
+        let mut entries = fs::read_dir(target).map_err(io_error(target))?;
+        if entries.next().is_some() {
+            return Err(PackageError::TargetNotEmpty(target.to_owned()));
+        }
+    }
+    let (mut zip, plan) = plan_entries(archive, limits)?;
+    fs::create_dir_all(target).map_err(io_error(target))?;
+    let mut names = Vec::with_capacity(plan.len());
+    for (index, relative) in plan {
+        let destination = target.join(&relative);
+        if let Some(parent) = destination.parent() {
+            fs::create_dir_all(parent).map_err(io_error(parent))?;
+        }
+        let bytes = read_entry(&mut zip, index, &relative, limits)?;
+        fs::write(&destination, &bytes).map_err(io_error(&destination))?;
+        let parts: Vec<String> = relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        names.push(parts.join("/"));
+    }
+    Ok(names)
 }
 
 /// Writes a document as `urc.json` inside `folder`, creating the folder if needed.
@@ -488,7 +525,38 @@ mod tests {
             unpack(&archive, &target, UnpackLimits::default()),
             Err(PackageError::UnsafeEntry(_))
         ));
+        assert!(matches!(
+            extract(&archive, &target, UnpackLimits::default()),
+            Err(PackageError::UnsafeEntry(_))
+        ));
         assert!(!dir.path().join("escape.txt").exists());
+    }
+
+    #[test]
+    fn extracts_archives_without_a_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("song.pez");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.add_directory("Song/", options).unwrap();
+        zip.start_file("Song/info.yml", options).unwrap();
+        zip.write_all(b"name: x").unwrap();
+        zip.start_file("Song/res/song.ogg", options).unwrap();
+        zip.finish().unwrap();
+
+        let target = dir.path().join("out");
+        assert!(matches!(
+            unpack(&archive, &target, UnpackLimits::default()),
+            Err(PackageError::MissingDocument)
+        ));
+        assert!(!target.exists());
+        let names = extract(&archive, &target, UnpackLimits::default()).unwrap();
+        assert_eq!(names, ["Song/info.yml", "Song/res/song.ogg"]);
+        assert_eq!(fs::read(target.join("Song/info.yml")).unwrap(), b"name: x");
+        assert!(matches!(
+            extract(&archive, &target, UnpackLimits::default()),
+            Err(PackageError::TargetNotEmpty(_))
+        ));
     }
 
     #[test]

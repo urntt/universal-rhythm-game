@@ -10,6 +10,8 @@ apps/cli (urg-cli)
  │    └── crates/urc
  ├── crates/formats/simai (urg-format-simai)
  │    └── crates/urc
+ ├── crates/formats/pez (urg-format-pez)
+ │    └── crates/formats/rpe
  ├── crates/formats/rpe (urg-format-rpe)
  │    └── crates/urc
  └── crates/urc (urg-urc)
@@ -19,7 +21,7 @@ crates/editor (urg-editor)：制谱核心，依赖 crates/urc
 crates/wasm (urg-wasm)：网页用，依赖 converter、两个格式适配器和 crates/urc
 ```
 
-基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
+基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据；谱面包适配器例外，它调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面）。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
 
 ## 各层职责
 
@@ -44,6 +46,8 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、两个格式适配器和
 
 每个格式一个 crate，实现 `ChartFormat`。导入时尽量继续读取，把问题记为诊断，并为每个对象登记源位置；只有整个文件无法读取时才返回错误。源格式中 URC 不能表达的内容放进该格式自己的扩展命名空间，导出时写回。
 
+谱面包格式（目前是 Phira 的 `.pez`）不实现 `ChartFormat`，因为一个包除了谱面还有资源文件。`urg-format-pez` 自身不读写文件：`import` 接收包内的文件名列表和读取单个文件的函数，只读信息文件和谱面；`export` 返回 `info.yml` 和 `chart.json` 的内容。解压、写入资源和压缩由调用方完成，CLI 用 `urg_urc::package::extract` 安全地解压任意 zip。这样网页端以后也能从内存中的压缩包读取。
+
 ### urg-converter
 
 `convert(document, target, strategy)` 把每张谱面转换到目标玩法，返回新文档和报告。报告项记录变化类别（近似、丢失、外观）、诊断和生成的对象 ID；调用方用导入时的 `SourceMap` 把报告定位到原文件。`html::render` 把报告写成一个独立的网页，CLI 和 `urg-wasm` 都用它。规则见[跨玩法转换](../compatibility/conversion.md)。
@@ -65,7 +69,7 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、两个格式适配器和
 
 ### urg-cli
 
-命令行入口，负责识别输入（URC 文件或文件夹、Simai 文件夹、RPE JSON）、收集资源文件、选择输出形式（`.urc`、单个文件或带资源的文件夹）和打印诊断。`batch` 模块在此之上展开通配符、递归查找谱面（或 URC 文件夹、`.urc` 压缩包），逐张校验、转换、打包或解包，汇总每张的结果，按 `--existing` 处理已有输出或同批重名，并支持预演、遇错停止和 Ctrl+C 取消。`naming` 模块解析 `--name` 的输出命名模板，把谱面元数据清理成安全的路径。`update` 模块只在运行 `urg check-update` 时联网，读取 GitHub Releases 的版本列表。`config` 模块读取 TOML 配置文件，把命令行选项、预设和 `[convert]` 逐层合并成转换选项。错误处理用 `anyhow`，库内用 `thiserror`。
+命令行入口，负责识别输入（URC 文件或文件夹、Simai 文件夹、RPE JSON、Phira 谱面包或含信息文件的文件夹）、收集资源文件、选择输出形式（`.urc`、`.pez`、单个文件或带资源的文件夹）和打印诊断。`batch` 模块在此之上展开通配符、递归查找谱面（或 URC 文件夹、`.urc` 压缩包），逐张校验、转换、打包或解包，汇总每张的结果，按 `--existing` 处理已有输出或同批重名，并支持预演、遇错停止和 Ctrl+C 取消。`naming` 模块解析 `--name` 的输出命名模板，把谱面元数据清理成安全的路径。`update` 模块只在运行 `urg check-update` 时联网，读取 GitHub Releases 的版本列表。`config` 模块读取 TOML 配置文件，把命令行选项、预设和 `[convert]` 逐层合并成转换选项。错误处理用 `anyhow`，库内用 `thiserror`。
 
 ## 时间模型
 

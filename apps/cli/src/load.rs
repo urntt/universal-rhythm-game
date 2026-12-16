@@ -21,6 +21,8 @@ pub enum Format {
     Simai,
     /// Re:PhiEdit JSON.
     Rpe,
+    /// Phira chart package: a `.pez` archive, or a folder with `info.yml`, `info.txt` or `info.csv`.
+    Pez,
 }
 
 impl Format {
@@ -29,6 +31,7 @@ impl Format {
             Self::Urc => "urc",
             Self::Simai => "simai",
             Self::Rpe => "rpe",
+            Self::Pez => "pez",
         }
     }
 
@@ -37,6 +40,7 @@ impl Format {
             Self::Urc => None,
             Self::Simai => Some(&Simai),
             Self::Rpe => Some(&Rpe),
+            Self::Pez => None,
         }
     }
 }
@@ -53,6 +57,8 @@ pub struct Loaded {
     pub format: Format,
     /// Keeps a `.urc` archive read from standard input on disk while `archive` points at it.
     _stdin_archive: Option<tempfile::TempPath>,
+    /// Keeps the files of an extracted `.pez` archive on disk while `resource_root` points at them.
+    _package: Option<tempfile::TempDir>,
 }
 
 /// Whether a path argument is `-`, which stands for standard input or standard output.
@@ -80,6 +86,13 @@ fn load_stdin(format: Option<Format>) -> Result<Loaded> {
     let format = format
         .or_else(|| detect_file(Path::new(""), &bytes))
         .context("cannot tell the format of standard input; pass --format")?;
+    if format == Format::Pez {
+        // The archive is extracted to its own folder, so this copy is only needed while loading.
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("input.pez");
+        fs::write(&path, &bytes)?;
+        return load_pez(&path).context("cannot read standard input");
+    }
     if format == Format::Urc {
         let loaded = if bytes.starts_with(b"PK\x03\x04") {
             // Resources are copied out of the archive by path, so it goes to a temporary file.
@@ -124,6 +137,7 @@ fn stdin_loaded(parsed: package::Parsed, format: Format) -> Loaded {
         archive: None,
         format,
         _stdin_archive: None,
+        _package: None,
     }
 }
 
@@ -132,7 +146,23 @@ fn looks_like_urc(bytes: &[u8]) -> bool {
     start.trim_start().starts_with('{') && start.contains("\"format\"") && start.contains("\"urc\"")
 }
 
+/// The file names in a zip archive, or `None` when it cannot be read as one.
+fn zip_names(bytes: &[u8]) -> Option<Vec<String>> {
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    Some(archive.file_names().map(str::to_owned).collect())
+}
+
 pub fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
+    if path.extension().is_some_and(|ext| ext == "pez") {
+        return Some(Format::Pez);
+    }
+    if bytes.starts_with(b"PK\x03\x04")
+        && path.extension().is_none_or(|ext| ext != "urc")
+        && zip_names(bytes)
+            .is_some_and(|names| !names.iter().any(|name| name == DOCUMENT_FILE) && urg_format_pez::is_package(&names))
+    {
+        return Some(Format::Pez);
+    }
     if bytes.starts_with(b"PK\x03\x04") || path.extension().is_some_and(|ext| ext == "urc") || looks_like_urc(bytes) {
         return Some(Format::Urc);
     }
@@ -153,6 +183,9 @@ fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
     if folder.join("maidata.txt").is_file() {
         return Ok((folder.join("maidata.txt"), Format::Simai));
     }
+    if is_pez_folder(folder) {
+        return Ok((folder.to_owned(), Format::Pez));
+    }
     let mut entries: Vec<PathBuf> = fs::read_dir(folder)
         .with_context(|| format!("cannot read {}", folder.display()))?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
@@ -165,7 +198,69 @@ fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
             return Ok((path, Format::Rpe));
         }
     }
-    bail!("{} holds no urc.json, maidata.txt or RPE chart", folder.display())
+    bail!(
+        "{} holds no urc.json, maidata.txt, Phira info file or RPE chart",
+        folder.display()
+    )
+}
+
+/// Whether a folder is an unpacked Phira package: it holds `info.yml`, `info.txt` or `info.csv`.
+pub fn is_pez_folder(folder: &Path) -> bool {
+    urg_format_pez::INFO_FILES
+        .iter()
+        .any(|file| folder.join(file).is_file())
+}
+
+/// Lists the files under `folder`, sorted, with `/` between folders. Links are not followed.
+fn files_in(folder: &Path) -> Result<Vec<String>> {
+    fn walk(folder: &Path, prefix: &str, names: &mut Vec<String>) -> Result<()> {
+        for entry in fs::read_dir(folder).with_context(|| format!("cannot read {}", folder.display()))? {
+            let entry = entry?;
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                walk(&entry.path(), &format!("{prefix}{name}/"), names)?;
+            } else if kind.is_file() {
+                names.push(format!("{prefix}{name}"));
+            }
+        }
+        Ok(())
+    }
+    let mut names = Vec::new();
+    walk(folder, "", &mut names)?;
+    names.sort();
+    Ok(names)
+}
+
+/// Reads a Phira package from a `.pez` archive or an unpacked folder.
+fn load_pez(path: &Path) -> Result<Loaded> {
+    let (folder, temp) = if path.is_dir() {
+        (path.to_owned(), None)
+    } else {
+        let temp = tempfile::tempdir()?;
+        let folder = temp.path().join("package");
+        package::extract(path, &folder, package::UnpackLimits::default())
+            .with_context(|| format!("cannot extract {}", path.display()))?;
+        (folder, Some(temp))
+    };
+    let names = files_in(&folder)?;
+    let imported = urg_format_pez::import(&names, &mut |name| fs::read(folder.join(name)).ok())
+        .with_context(|| format!("cannot read {} as a Phira package", path.display()))?;
+    let root = folder.join(&imported.root);
+    let mut diagnostics = imported.output.diagnostics;
+    check_resources(&imported.output.document, &root, &mut diagnostics);
+    Ok(Loaded {
+        document: imported.output.document,
+        diagnostics,
+        source_map: imported.output.source_map,
+        resource_root: Some(root),
+        archive: None,
+        format: Format::Pez,
+        _stdin_archive: None,
+        _package: temp,
+    })
 }
 
 /// Adds the audio, cover and video files that Simai expects next to `maidata.txt`.
@@ -240,6 +335,9 @@ pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
         (path.to_owned(), detected)
     };
     let format = format.unwrap_or(detected);
+    if format == Format::Pez {
+        return load_pez(&file);
+    }
     let folder = if file.is_dir() {
         file.clone()
     } else {
@@ -265,6 +363,7 @@ pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
             archive,
             format,
             _stdin_archive: None,
+            _package: None,
         });
     }
 
@@ -287,6 +386,7 @@ pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
         archive: None,
         format,
         _stdin_archive: None,
+        _package: None,
     })
 }
 
@@ -365,6 +465,9 @@ pub fn save(
     output: &Path,
     chart: Option<String>,
 ) -> Result<Vec<Diagnostic>> {
+    if format == Format::Pez {
+        return save_pez(loaded, document, output, chart);
+    }
     let mut diagnostics = Vec::new();
     if is_stdio(output) {
         let bytes = match format.adapter() {
@@ -414,6 +517,7 @@ pub fn save(
                 copy_resources(loaded, document, output, |r| r.path.clone(), &mut diagnostics)?;
             }
         }
+        Format::Pez => unreachable!("written by save_pez"),
         Format::Simai | Format::Rpe => {
             let adapter = format.adapter().context("no adapter")?;
             let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
@@ -445,4 +549,56 @@ pub fn save(
         }
     }
     Ok(diagnostics)
+}
+
+/// Writes a Phira package: a `.pez` archive when `output` ends in `.pez` or is `-`, and an unpacked folder
+/// otherwise.
+fn save_pez(loaded: &Loaded, document: &Document, output: &Path, chart: Option<String>) -> Result<Vec<Diagnostic>> {
+    let exported = urg_format_pez::export(document, &urg_urc::ExportOptions { chart })?;
+    let mut diagnostics = exported.diagnostics;
+    let archive = is_stdio(output) || output.extension().is_some_and(|ext| ext == "pez");
+    let temp = tempfile::tempdir()?;
+    let folder = if archive {
+        temp.path().join("package")
+    } else {
+        output.to_owned()
+    };
+    fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
+    copy_resources(
+        loaded,
+        document,
+        &folder,
+        |resource| resource.path.clone(),
+        &mut diagnostics,
+    )?;
+    fs::write(folder.join(urg_format_pez::CHART_FILE), &exported.chart)?;
+    fs::write(folder.join(urg_format_pez::INFO_FILE), &exported.info)?;
+    if !archive {
+        return Ok(diagnostics);
+    }
+    let zipped = temp.path().join("package.pez");
+    zip_folder(&folder, fs::File::create(&zipped)?)?;
+    if is_stdio(output) {
+        let mut stdout = std::io::stdout().lock();
+        std::io::copy(&mut fs::File::open(&zipped)?, &mut stdout)
+            .and_then(|_| stdout.flush())
+            .context("cannot write to standard output")?;
+    } else {
+        fs::copy(&zipped, output).with_context(|| format!("cannot write {}", output.display()))?;
+    }
+    Ok(diagnostics)
+}
+
+/// Writes every file under `folder` into a zip archive, at the top level of the archive.
+fn zip_folder(folder: &Path, writer: impl Write + std::io::Seek) -> Result<()> {
+    let mut zip = zip::ZipWriter::new(writer);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .unix_permissions(0o644);
+    for name in files_in(folder)? {
+        zip.start_file(name.as_str(), options)?;
+        std::io::copy(&mut fs::File::open(folder.join(&name))?, &mut zip)?;
+    }
+    zip.finish()?;
+    Ok(())
 }
