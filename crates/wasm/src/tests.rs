@@ -12,6 +12,7 @@ const RPE: &[u8] = include_bytes!("../../../tests/samples/rpe/features/chart.jso
 const PEC: &[u8] = include_bytes!("../../../tests/samples/pec/features/chart.pec");
 const PGR: &[u8] = include_bytes!("../../../tests/samples/pgr/features/chart.json");
 const PBC: &[u8] = include_bytes!("../../../tests/samples/pbc/features/chart.pbc");
+const MA2: &[u8] = include_bytes!("../../../tests/samples/ma2/features/chart.ma2");
 
 #[test]
 fn formats_are_detected_from_bytes() {
@@ -20,12 +21,14 @@ fn formats_are_detected_from_bytes() {
     assert_eq!(detect(PEC), Some(Format::Pec));
     assert_eq!(detect(PGR), Some(Format::Pgr));
     assert_eq!(detect(PBC), Some(Format::Pbc));
+    assert_eq!(detect(MA2), Some(Format::Ma2));
     assert_eq!(detect(b"PK\x03\x04rest"), Some(Format::Urc));
     assert_eq!(detect(b"hello"), None);
     assert!(matches!(Chart::read(b"hello", None), Err(ApiError::UndetectedFormat)));
     for format in [
         Format::Urc,
         Format::Simai,
+        Format::Ma2,
         Format::Rpe,
         Format::Pec,
         Format::Pgr,
@@ -156,4 +159,15 @@ fn phira_binary_charts_read_and_export_as_rpe() {
         chart.export(Format::Pbc, None),
         Err(ApiError::Format(urg_urc::FormatError::NothingToExport(_)))
     ));
+}
+
+#[test]
+fn ma2_charts_read_and_write_back() {
+    let chart = Chart::read(MA2, None).expect("MA2 reads");
+    assert_eq!(chart.format(), Format::Ma2);
+    let (ma2, diagnostics) = chart.export(Format::Ma2, None).expect("MA2 exports");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(ma2, MA2);
+    let (simai, _) = chart.export(Format::Simai, None).expect("Simai exports");
+    assert_eq!(detect(&simai), Some(Format::Simai));
 }

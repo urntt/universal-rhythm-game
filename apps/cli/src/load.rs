@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use urg_core::Diagnostic;
+use urg_format_ma2::Ma2;
 use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
@@ -22,6 +23,8 @@ pub enum Format {
     Urc,
     /// Simai: `maidata.txt`.
     Simai,
+    /// maimai MA2 chart (`.ma2`).
+    Ma2,
     /// Re:PhiEdit JSON.
     Rpe,
     /// PhiEdit text (`.pec`). Read only.
@@ -41,6 +44,7 @@ impl Format {
         match self {
             Self::Urc => "urc",
             Self::Simai => "simai",
+            Self::Ma2 => "ma2",
             Self::Rpe => "rpe",
             Self::Pec => "pec",
             Self::Pgr => "pgr",
@@ -54,6 +58,7 @@ impl Format {
         match self {
             Self::Urc => None,
             Self::Simai => Some(&Simai),
+            Self::Ma2 => Some(&Ma2),
             Self::Rpe => Some(&Rpe),
             Self::Pec => Some(&Pec),
             Self::Pgr => Some(&Pgr),
@@ -185,6 +190,9 @@ pub fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
     if path.extension().is_some_and(|ext| ext == "pbc") {
         return Some(Format::Pbc);
     }
+    if path.extension().is_some_and(|ext| ext == "ma2") {
+        return Some(Format::Ma2);
+    }
     if bytes.starts_with(b"PK\x03\x04")
         && path.extension().is_none_or(|ext| ext != "urc")
         && zip_names(bytes)
@@ -204,6 +212,9 @@ pub fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
     }
     if Simai.detect(bytes) {
         return Some(Format::Simai);
+    }
+    if Ma2.detect(bytes) {
+        return Some(Format::Ma2);
     }
     if Rpe.detect(bytes) {
         return Some(Format::Rpe);
@@ -236,13 +247,14 @@ fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .filter(|path| {
             path.extension()
-                .is_some_and(|ext| ext == "json" || ext == "pec" || ext == "pbc")
+                .is_some_and(|ext| ext == "json" || ext == "pec" || ext == "pbc" || ext == "ma2")
         })
         .collect();
-    // JSON charts come first, then PEC charts, then Phira binary charts, each in name order.
+    // JSON charts come first, then PEC charts, then Phira binary charts, then MA2 charts, each in name order.
     let rank = |path: &Path| match path.extension().and_then(|ext| ext.to_str()) {
         Some("pec") => 1,
         Some("pbc") => 2,
+        Some("ma2") => 3,
         _ => 0,
     };
     entries.sort_by_key(|path| (rank(path), path.clone()));
@@ -260,9 +272,12 @@ fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
         if Pbc.detect(&bytes) {
             return Ok((path, Format::Pbc));
         }
+        if Ma2.detect(&bytes) {
+            return Ok((path, Format::Ma2));
+        }
     }
     bail!(
-        "{} holds no urc.json, maidata.txt, Phira info file, RPE, official Phigros, PEC or Phira binary chart",
+        "{} holds no urc.json, maidata.txt, Phira info file, RPE, official Phigros, PEC, Phira binary or MA2 chart",
         folder.display()
     )
 }
@@ -554,7 +569,7 @@ pub fn save(
     }
     let is_file = output
         .extension()
-        .is_some_and(|ext| ["urc", "json", "txt"].iter().any(|e| ext == *e));
+        .is_some_and(|ext| ["urc", "json", "txt", "ma2"].iter().any(|e| ext == *e));
     match format {
         Format::Urc => {
             if output.extension().is_some_and(|ext| ext == "urc") {
@@ -576,7 +591,7 @@ pub fn save(
             }
         }
         Format::Pez | Format::Adx => unreachable!("written by save_pez and save_adx"),
-        Format::Simai | Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc => {
+        Format::Simai | Format::Ma2 | Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc => {
             let adapter = format.adapter().context("no adapter")?;
             let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
             diagnostics.extend(exported.diagnostics);
@@ -584,10 +599,10 @@ pub fn save(
                 fs::write(output, &exported.bytes).with_context(|| format!("cannot write {}", output.display()))?;
             } else {
                 fs::create_dir_all(output)?;
-                let name = if format == Format::Simai {
-                    "maidata.txt"
-                } else {
-                    "chart.json"
+                let name = match format {
+                    Format::Simai => "maidata.txt",
+                    Format::Ma2 => "chart.ma2",
+                    _ => "chart.json",
                 };
                 fs::write(output.join(name), &exported.bytes)?;
                 let names = if format == Format::Simai {

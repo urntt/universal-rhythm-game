@@ -37,6 +37,8 @@ jobs:
             seeds: tests/samples/pgr/features/chart.json
           - target: pbc
             seeds: tests/samples/pbc/features/chart.pbc
+          - target: ma2
+            seeds: tests/samples/ma2/features/chart.ma2
           - target: urc
             seeds: ""
           - target: pez_info

@@ -450,7 +450,7 @@ fn adapt(
     options: &Options,
 ) -> Result<(urg_urc::Document, Option<(Target, Report)>)> {
     let target = match (to, playfield) {
-        (Format::Simai | Format::Adx, None | Some(PlayfieldArg::Ring)) => Target::Ring,
+        (Format::Simai | Format::Ma2 | Format::Adx, None | Some(PlayfieldArg::Ring)) => Target::Ring,
         (Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc | Format::Pez, None | Some(PlayfieldArg::Lines)) => {
             Target::Lines
         }

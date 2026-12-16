@@ -460,17 +460,18 @@ fn batch_validate_finds_every_sample() {
         .iter()
         .filter_map(|job| job["input"].as_str())
         .collect();
-    assert_eq!(inputs.len(), 6, "{inputs:?}");
+    assert_eq!(inputs.len(), 7, "{inputs:?}");
     assert!(inputs.iter().any(|input| input.ends_with("chart.json")));
     assert!(inputs.iter().any(|input| input.ends_with("chart.pec")));
     assert!(inputs.iter().any(|input| input.contains("pgr")));
     assert!(inputs.iter().any(|input| input.ends_with("chart.pbc")));
+    assert!(inputs.iter().any(|input| input.ends_with("chart.ma2")));
     assert!(
         inputs
             .iter()
             .any(|input| input.ends_with("features") && input.contains("simai"))
     );
-    assert_eq!(value["totals"]["checked"], 6);
+    assert_eq!(value["totals"]["checked"], 7);
 }
 
 #[test]
@@ -495,16 +496,17 @@ fn batch_convert_mirrors_folders_and_respects_existing_outputs() {
 
     let dry = run(&["--dry-run"]);
     assert!(dry.status.success(), "{}", String::from_utf8_lossy(&dry.stderr));
-    assert_eq!(json(&dry)["totals"]["checked"], 6);
+    assert_eq!(json(&dry)["totals"]["checked"], 7);
     assert!(!out.exists(), "a dry run writes nothing");
 
     let first = run(&[]);
     assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
-    assert_eq!(json(&first)["totals"]["written"], 6);
+    assert_eq!(json(&first)["totals"]["written"], 7);
     assert!(out.join("rpe/features/chart/maidata.txt").is_file());
     assert!(out.join("pec/features/chart/maidata.txt").is_file());
     assert!(out.join("pgr/features/chart/maidata.txt").is_file());
     assert!(out.join("pbc/features/chart/maidata.txt").is_file());
+    assert!(out.join("ma2/features/chart/maidata.txt").is_file());
     assert!(out.join("simai/features/maidata.txt").is_file());
     assert!(out.join("broken/maidata.txt").is_file());
     let rpe_job = json(&first)["jobs"]
@@ -522,15 +524,15 @@ fn batch_convert_mirrors_folders_and_respects_existing_outputs() {
 
     let again = run(&[]);
     assert!(!again.status.success(), "existing outputs fail by default");
-    assert_eq!(json(&again)["totals"]["failed"], 6);
+    assert_eq!(json(&again)["totals"]["failed"], 7);
 
     let skipped = run(&["--existing", "skip"]);
     assert!(skipped.status.success());
-    assert_eq!(json(&skipped)["totals"]["skipped"], 6);
+    assert_eq!(json(&skipped)["totals"]["skipped"], 7);
 
     let overwritten = run(&["--existing", "overwrite"]);
     assert!(overwritten.status.success());
-    assert_eq!(json(&overwritten)["totals"]["written"], 6);
+    assert_eq!(json(&overwritten)["totals"]["written"], 7);
 }
 
 #[test]
@@ -560,18 +562,18 @@ fn batch_convert_names_outputs_from_a_template_and_renames_on_conflict() {
     assert!(out.join("URG contributors/URG Sample Lines.urc").is_file());
     // The broken sample has a title and no artist, so `{artist}` falls back to its folder name.
     assert!(out.join("broken/Broken.urc").is_file());
-    // The PEC, official Phigros and Phira binary samples have neither, so all three fall back to `chart/chart`. The
-    // second and third fail without `--existing rename`.
+    // The PEC, official Phigros, Phira binary and MA2 samples have neither, so all four fall back to `chart/chart`.
+    // All but the first fail without `--existing rename`.
     assert_eq!(first.status.code(), Some(1));
     assert_eq!(json(&first)["totals"]["written"], 4);
-    assert_eq!(json(&first)["totals"]["failed"], 2);
+    assert_eq!(json(&first)["totals"]["failed"], 3);
     assert!(out.join("chart/chart.urc").is_file());
 
     let renamed = run(&["--existing", "rename", "--playfield", "ring", "--reports", "json"]);
     assert!(renamed.status.success(), "{}", String::from_utf8_lossy(&renamed.stderr));
-    assert_eq!(json(&renamed)["totals"]["written"], 6);
+    assert_eq!(json(&renamed)["totals"]["written"], 7);
     assert!(out.join("URG contributors/URG Sample Features (2).urc").is_file());
-    assert!(out.join("chart/chart (2).urc").is_file() && out.join("chart/chart (4).urc").is_file());
+    assert!(out.join("chart/chart (2).urc").is_file() && out.join("chart/chart (5).urc").is_file());
     assert!(
         out.join("URG contributors/URG Sample Lines (2).report.json").is_file(),
         "the report follows the new name"
@@ -631,7 +633,7 @@ fn batch_convert_writes_a_report_per_converted_chart() {
         .collect();
     assert_eq!(
         reported.len(),
-        6,
+        7,
         "every chart gets a report, even when nothing changed: {reported:?}"
     );
     // Paths compare by component, so `/` and `\` match on Windows.
@@ -1208,6 +1210,83 @@ fn phira_binary_charts_read_and_convert() {
     ]);
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("not supported"));
+}
+
+#[test]
+fn ma2_charts_read_convert_and_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = fs::read(samples().join("ma2/features/chart.ma2")).unwrap();
+    let chart = dir.path().join("chart.ma2");
+    fs::write(&chart, &bytes).unwrap();
+    // A different extension, a folder and standard input are told apart by content.
+    let renamed = dir.path().join("chart.txt");
+    fs::write(&renamed, &bytes).unwrap();
+    let folder = dir.path().join("folder");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("level.ma2"), &bytes).unwrap();
+    for input in [&chart, &renamed, &folder] {
+        let output = urg(&["info", "--json", path(input)]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(json(&output)["source_format"], "ma2");
+    }
+    let output = urg_with_stdin(&["info", "--json", "-"], &bytes);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(json(&output)["source_format"], "ma2");
+
+    let again = dir.path().join("again.ma2");
+    let output = urg(&["convert", path(&chart), "--to", "ma2", "-o", path(&again)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(fs::read(&again).unwrap(), bytes);
+
+    let simai = dir.path().join("simai");
+    let output = urg(&["convert", path(&chart), "--to", "simai", "-o", path(&simai)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let back = dir.path().join("back");
+    let output = urg(&[
+        "convert",
+        path(&simai.join("maidata.txt")),
+        "--to",
+        "ma2",
+        "-o",
+        path(&back),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let text = fs::read_to_string(back.join("chart.ma2")).unwrap();
+    assert!(
+        text.starts_with("VERSION\t") && text.contains("NMSTR\t3\t0\t0\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn batch_convert_writes_one_ma2_file_per_chart() {
+    let temp = tempfile::tempdir().expect("a temp folder");
+    let song = temp.path().join("songs/two");
+    fs::create_dir_all(&song).expect("folders");
+    fs::write(
+        song.join("maidata.txt"),
+        "&title=Two\n&first=0\n&inote_4=(120){4}1,2,3,4,E\n&inote_5=(120){4}5,6,7,8,E\n",
+    )
+    .expect("the chart");
+    let out = temp.path().join("out");
+    let output = urg(&[
+        "batch",
+        "convert",
+        path(&temp.path().join("songs")),
+        "--to",
+        "ma2",
+        "-o",
+        path(&out),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let mut files: Vec<String> = fs::read_dir(out.join("two"))
+        .expect("the output folder")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .collect();
+    files.sort();
+    assert_eq!(files, vec!["expert.ma2", "master.ma2"]);
+    let master = fs::read_to_string(out.join("two/master.ma2")).unwrap();
+    assert!(master.contains("NMTAP\t0\t0\t4\n"), "{master}");
 }
 
 #[test]

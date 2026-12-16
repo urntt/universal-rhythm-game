@@ -12,6 +12,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 urg-converter = { path = "../crates/converter" }
+urg-format-ma2 = { path = "../crates/formats/ma2" }
 urg-format-pbc = { path = "../crates/formats/pbc" }
 urg-format-pez = { path = "../crates/formats/pez" }
 urg-format-pec = { path = "../crates/formats/pec" }
@@ -55,6 +56,13 @@ bench = false
 [[bin]]
 name = "pbc"
 path = "fuzz_targets/pbc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ma2"
+path = "fuzz_targets/ma2.rs"
 test = false
 doc = false
 bench = false

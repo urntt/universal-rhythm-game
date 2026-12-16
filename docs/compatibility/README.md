@@ -1,6 +1,6 @@
 # 兼容性清单
 
-> 状态：M2 开发中，对应工具链 0.1.0-alpha.1（`urg-format-simai`、`urg-format-rpe`、`urg-format-pec`、`urg-format-pgr`、`urg-format-pbc`、`urg-format-pez`、`urg-format-adx`、`urg-converter`）。常规功能与复杂特性的划分是暂定决策 D37，见[项目交接](../handoff.md#暂定决策记录)。
+> 状态：M2 开发中，对应工具链 0.1.0-alpha.1（`urg-format-simai`、`urg-format-ma2`、`urg-format-rpe`、`urg-format-pec`、`urg-format-pgr`、`urg-format-pbc`、`urg-format-pez`、`urg-format-adx`、`urg-converter`）。常规功能与复杂特性的划分是暂定决策 D37，见[项目交接](../handoff.md#暂定决策记录)。
 
 本页按[兼容性与还原标准](../../VISION.md#兼容性与还原标准)列出工具链目前的支持情况。工具链只负责读取、写出和转换，所以这里评价两件事：
 
@@ -46,6 +46,22 @@ M2 要求常规功能达到完全支持，复杂特性可以有已知限制，�
 | 无法识别的音符写法 | 复杂 | 暂不支持：保留原文并写回 | 暂不支持：删除并报告 |
 
 细节见 [Simai 兼容说明](simai.md)。
+
+## MA2
+
+MA2 读入后按圆环式谱面处理，跨玩法转换与 Simai 相同。
+
+| 功能 | 类别 | 原格式往返 |
+| --- | --- | --- |
+| BPM 变化，Tap、星星、Hold、Touch、Touch Hold，绝赞与保护 | 常规 | 完全支持 |
+| 十三种滑动、共用星星头的多条滑动、无头星星、连接星星 | 常规 | 完全支持 |
+| 1.02、1.03 的旧版记录名 | 常规 | 完全支持读取；写出时改用 1.04 的记录名 |
+| 其他分辨率 | 常规 | 完全支持 |
+| 拍号、Touch 大小、节日模式 | 复杂 | 暂不支持：存入扩展字段 `ma2`，写出时原样写回 |
+| 统计行 | 复杂 | 暂不支持：读取时忽略，写出时不生成 |
+| 其他格式的地雷、旋转星星、变速和音频偏移 | 复杂 | 近似支持：写出时去掉或改写，并报告 |
+
+细节见 [MA2 谱面兼容说明](ma2.md)。
 
 ## RPE
 
@@ -140,12 +156,13 @@ PBC 只读不写。读入后按判定线谱面处理，可写成 RPE 或 Phira �
 
 ## 测试样谱与结果
 
-- 样谱都由贡献者手写，按 CC0-1.0 发布，见 [`tests/samples/`](../../tests/samples/README.md)。`simai/features/`、`rpe/features/`、`pec/features/`、`pgr/features/` 和 `pbc/features/` 覆盖上表的常规功能，`broken/` 用来确认损坏的文件只会报告问题。
+- 样谱都由贡献者手写，按 CC0-1.0 发布，见 [`tests/samples/`](../../tests/samples/README.md)。`simai/features/`、`ma2/features/`、`rpe/features/`、`pec/features/`、`pgr/features/` 和 `pbc/features/` 覆盖上表的常规功能，`broken/` 用来确认损坏的文件只会报告问题。
 - 原格式往返由各格式适配器的单元测试和 `tests/tests/edit_round_trip.rs` 检查；跨玩法转换由 [`crates/converter/tests/cross.rs`](../../crates/converter/tests/cross.rs) 和 CLI 测试检查，见[跨玩法转换的验证](conversion.md#验证)。
 - 每次推送都在 Windows、Linux 和 macOS 上运行全部测试，结果见 GitHub Actions 的 CI 工作流。Fuzz 工作流每周用随机输入检查读取器不会崩溃。
 
 ## 已知问题
 
+- MA2 第 0 小节对应的时间尚未用游戏实际数据核实，见 [MA2 谱面兼容说明](ma2.md#时间)。
 - 尚未用 Phira、MajdataPlay 等播放器逐项核对导出结果，也还没有真实的复杂样谱。表中的等级来自格式说明、参考播放器源码和自动化测试。
 - Simai 触摸区的坐标是估算值，只用于选择最近的轨道。
 - Simai 的 `c` 标记暂按“忽略变速”记录，含义还没有按 MajSimai 核实，所以跨玩法转换不处理它。

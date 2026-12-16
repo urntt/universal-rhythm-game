@@ -10,6 +10,8 @@ apps/cli (urg-cli)
  │    └── crates/urc
  ├── crates/formats/adx (urg-format-adx)
  │    └── crates/formats/simai
+ ├── crates/formats/ma2 (urg-format-ma2)
+ │    └── crates/urc
  ├── crates/formats/simai (urg-format-simai)
  │    └── crates/urc
  ├── crates/formats/pez (urg-format-pez)
@@ -26,7 +28,7 @@ apps/cli (urg-cli)
       └── crates/core (urg-core)
 
 crates/editor (urg-editor)：制谱核心，依赖 crates/urc
-crates/wasm (urg-wasm)：网页用，依赖 converter、Simai、RPE、PEC、官方谱面和 PBC 适配器以及 crates/urc
+crates/wasm (urg-wasm)：网页用，依赖 converter、Simai、MA2、RPE、PEC、官方谱面和 PBC 适配器以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。

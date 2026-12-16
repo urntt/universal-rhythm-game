@@ -1,0 +1,20 @@
+[package]
+name = "urg-format-ma2"
+version = "0.1.0-alpha.1"
+description = "maimai MA2 chart reader and writer for the Universal Rhythm Chart model."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+urg-core.workspace = true
+urg-urc.workspace = true
+
+[dev-dependencies]
+urg-format-simai.workspace = true
+
+[lints]
+workspace = true

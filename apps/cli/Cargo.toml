@@ -21,6 +21,7 @@ serde_json.workspace = true
 urg-converter.workspace = true
 urg-core.workspace = true
 urg-format-adx.workspace = true
+urg-format-ma2.workspace = true
 urg-format-pbc.workspace = true
 urg-format-pec.workspace = true
 urg-format-pgr.workspace = true

@@ -1,0 +1,382 @@
+use urg_core::{Rational, Severity, Span};
+use urg_format_simai::Simai;
+use urg_urc::ring::{
+    Key, RingNote, RingNoteKind, SlideDuration, SlideHead, SlideSegment, SlideShape, TapStyle, TouchArea, TouchGroup,
+};
+use urg_urc::{ChartFormat, Document, ExportOptions};
+
+use super::Ma2;
+
+/// A chart written exactly the way the writer writes it, so it must come back byte for byte.
+const CANONICAL: &str = "VERSION\t0.00.00\t1.04.00
+FES_MODE\t0
+BPM_DEF\t150.000\t150.000\t180.000\t150.000
+MET_DEF\t4\t4
+RESOLUTION\t384
+CLK_DEF\t384
+COMPATIBLE_CODE\tMA2
+
+BPM\t0\t0\t150.000
+BPM\t4\t0\t180.000
+MET\t0\t0\t4\t4
+
+NMTAP\t1\t0\t0
+BRTAP\t1\t96\t1
+EXTAP\t1\t192\t2
+BXSTR\t1\t288\t3
+NMHLD\t2\t0\t4\t192
+NMTTP\t2\t192\t0\tC\t1\tM1
+NMTHO\t2\t288\t3\t96\tB\t0\tM1
+NMSTR\t3\t0\t0
+NMSI_\t3\t0\t0\t96\t96\t4
+CNSCR\t3\t192\t4\t0\t96\t6
+NMTAP\t5\t0\t6
+BRSV_\t5\t0\t6\t96\t192\t2
+";
+
+fn key(number: u8) -> Key {
+    Key::new(number).unwrap()
+}
+
+fn beats(text: &str) -> Rational {
+    text.parse().unwrap()
+}
+
+fn import(text: &str) -> (Document, Vec<String>) {
+    let output = Ma2.import(text.as_bytes()).unwrap();
+    let codes = output.diagnostics.iter().map(|d| d.code.clone()).collect();
+    (output.document, codes)
+}
+
+fn notes(document: &Document) -> &[RingNote] {
+    &document.charts[0].ring.as_ref().unwrap().notes
+}
+
+fn export(document: &Document) -> (String, Vec<String>) {
+    let output = Ma2.export(document, &ExportOptions::default()).unwrap();
+    let codes = output.diagnostics.iter().map(|d| d.code.clone()).collect();
+    (String::from_utf8(output.bytes).unwrap(), codes)
+}
+
+/// A minimal file around some note lines.
+fn file(notes: &str) -> String {
+    format!("VERSION\t0.00.00\t1.04.00\nRESOLUTION\t384\n\nBPM\t0\t0\t120.000\n\n{notes}")
+}
+
+#[test]
+fn detects_by_version_line() {
+    assert!(Ma2.detect(CANONICAL.as_bytes()));
+    assert!(Ma2.detect(b"\xef\xbb\xbf\n\nVERSION\t0.00.00\t1.03.00\n"));
+    assert!(!Ma2.detect(b"&title=x\n&inote_1=1,E\n"));
+    assert!(!Ma2.detect(b"RESOLUTION\t384\nVERSION\t1\n"));
+}
+
+#[test]
+fn reads_tempo_notes_and_modifiers() {
+    let (document, codes) = import(CANONICAL);
+    assert!(codes.is_empty(), "{codes:?}");
+    let chart = &document.charts[0];
+    let changes = chart.timing.tempo.changes();
+    assert_eq!(changes.len(), 2);
+    assert_eq!((changes[1].beat, changes[1].bpm), (beats("16"), beats("180")));
+    assert!(chart.extensions.object("ma2").unwrap().get("version").is_some());
+
+    let notes = notes(&document);
+    assert_eq!(notes.len(), 9);
+    assert_eq!(notes[0].beat, beats("4"));
+    assert!(matches!(
+        notes[0].kind,
+        RingNoteKind::Tap {
+            style: TapStyle::Ring,
+            ..
+        }
+    ));
+    assert!(notes[1].modifiers.is_break && !notes[1].modifiers.is_ex);
+    assert!(notes[2].modifiers.is_ex && !notes[2].modifiers.is_break);
+    assert!(notes[3].modifiers.is_ex && notes[3].modifiers.is_break);
+    assert!(matches!(
+        notes[3].kind,
+        RingNoteKind::Tap {
+            style: TapStyle::Star,
+            ..
+        }
+    ));
+    assert_eq!(
+        notes[4].kind,
+        RingNoteKind::Hold {
+            key: key(5),
+            duration: Span::Beats(beats("2")),
+        }
+    );
+    assert_eq!(
+        notes[5].kind,
+        RingNoteKind::Touch {
+            area: TouchArea::CENTER,
+            firework: true,
+        }
+    );
+    assert_eq!(
+        notes[6].kind,
+        RingNoteKind::TouchHold {
+            area: TouchArea::new(TouchGroup::B, 4).unwrap(),
+            duration: Span::Beats(beats("1")),
+            firework: false,
+        }
+    );
+
+    let RingNoteKind::Slide {
+        key: start,
+        head,
+        tracks,
+    } = &notes[7].kind
+    else {
+        panic!("expected a slide: {:?}", notes[7]);
+    };
+    assert_eq!((*start, *head), (key(1), SlideHead::Star));
+    assert_eq!(tracks.len(), 1);
+    assert_eq!(tracks[0].wait, Span::Beats(beats("1")));
+    assert_eq!(
+        tracks[0].segments,
+        vec![
+            SlideSegment {
+                shape: SlideShape::Straight,
+                end: key(5),
+                via: None,
+            },
+            SlideSegment {
+                shape: SlideShape::Arc { clockwise: true },
+                end: key(7),
+                via: None,
+            },
+        ]
+    );
+    assert_eq!(
+        tracks[0].duration,
+        SlideDuration::PerSegment(vec![Span::Beats(beats("1")), Span::Beats(beats("1"))])
+    );
+
+    let RingNoteKind::Slide { head, tracks, .. } = &notes[8].kind else {
+        panic!("expected a slide: {:?}", notes[8]);
+    };
+    assert_eq!(*head, SlideHead::Tap);
+    assert!(tracks[0].modifiers.is_break);
+    assert!(notes[8].modifiers.is_empty());
+    assert_eq!(tracks[0].duration, SlideDuration::Total(Span::Beats(beats("2"))));
+}
+
+#[test]
+fn canonical_file_round_trips_byte_for_byte() {
+    let (document, _) = import(CANONICAL);
+    let (text, codes) = export(&document);
+    assert!(codes.is_empty(), "{codes:?}");
+    assert_eq!(text, CANONICAL);
+}
+
+#[test]
+fn reads_legacy_record_names() {
+    let text = "VERSION\t0.00.00\t1.03.00\nRESOLUTION\t384\nBPM\t0\t0\t120.000\n\
+        TAP\t0\t0\t0\nBRK\t0\t0\t1\nXTP\t0\t0\t2\nBST\t0\t0\t3\nXST\t0\t0\t4\nXHO\t0\t0\t5\t96\n\
+        STR\t1\t0\t6\nSI_\t1\t0\t6\t96\t96\t2\n";
+    let (document, codes) = import(text);
+    assert!(codes.is_empty(), "{codes:?}");
+    let notes = notes(&document);
+    assert_eq!(notes.len(), 7);
+    assert!(notes[1].modifiers.is_break);
+    assert!(notes[2].modifiers.is_ex);
+    assert!(
+        notes[3].modifiers.is_break
+            && matches!(
+                notes[3].kind,
+                RingNoteKind::Tap {
+                    style: TapStyle::Star,
+                    ..
+                }
+            )
+    );
+    assert!(notes[4].modifiers.is_ex);
+    assert!(notes[5].modifiers.is_ex && matches!(notes[5].kind, RingNoteKind::Hold { .. }));
+    assert!(matches!(
+        notes[6].kind,
+        RingNoteKind::Slide {
+            head: SlideHead::Star,
+            ..
+        }
+    ));
+
+    // The writer always uses the prefixed names of 1.04, but keeps the first version number.
+    let (text, _) = export(&document);
+    assert!(text.starts_with("VERSION\t0.00.00\t1.04.00\n"));
+    assert!(text.contains("BRSTR\t0\t0\t3\n") && text.contains("EXHLD\t0\t0\t5\t96\n"));
+}
+
+/// Every MA2 slide code reads as the same path as the Simai slide that MaiConverter writes for it.
+#[test]
+fn slide_codes_match_simai() {
+    let cases = [
+        ("SI_", 4, "1-5"),
+        ("SCL", 4, "1<5"),
+        ("SCR", 4, "1>5"),
+        ("SUL", 4, "1p5"),
+        ("SUR", 4, "1q5"),
+        ("SSL", 4, "1s5"),
+        ("SSR", 4, "1z5"),
+        ("SV_", 2, "1v3"),
+        ("SXL", 4, "1pp5"),
+        ("SXR", 4, "1qq5"),
+        ("SLL", 4, "1V75"),
+        ("SLR", 4, "1V35"),
+        ("SF_", 4, "1w5"),
+    ];
+    for (code, end, simai) in cases {
+        let (document, codes) = import(&file(&format!("NMSTR\t1\t0\t0\nNM{code}\t1\t0\t0\t96\t96\t{end}\n")));
+        assert!(codes.is_empty(), "{code}: {codes:?}");
+        let RingNoteKind::Slide { tracks, .. } = &notes(&document)[0].kind else {
+            panic!("{code}: not a slide");
+        };
+
+        let maidata = format!("&inote_5=(120){{1}}{simai}[4:1],E\n");
+        let simai_document = Simai.import(maidata.as_bytes()).unwrap().document;
+        let RingNoteKind::Slide { tracks: expected, .. } =
+            &simai_document.charts[0].ring.as_ref().unwrap().notes[0].kind
+        else {
+            panic!("{simai}: not a slide");
+        };
+        assert_eq!(tracks[0].segments, expected[0].segments, "{code} against {simai}");
+
+        let (text, codes) = export(&document);
+        assert!(codes.is_empty(), "{code}: {codes:?}");
+        assert!(
+            text.contains(&format!("NM{code}\t1\t0\t0\t96\t96\t{end}\n")),
+            "{code}: {text}"
+        );
+    }
+}
+
+#[test]
+fn slides_from_one_star_share_a_head() {
+    let (document, codes) = import(&file(
+        "NMSTR\t1\t0\t0\nNMSI_\t1\t0\t0\t96\t96\t4\nNMSCL\t1\t0\t0\t96\t192\t2\n",
+    ));
+    assert!(codes.is_empty(), "{codes:?}");
+    let notes = notes(&document);
+    assert_eq!(notes.len(), 1);
+    let RingNoteKind::Slide { tracks, .. } = &notes[0].kind else {
+        panic!("not a slide");
+    };
+    assert_eq!(tracks.len(), 2);
+}
+
+#[test]
+fn slide_without_a_head_fades_in() {
+    let (document, codes) = import(&file("NMSI_\t1\t0\t0\t96\t96\t4\n"));
+    assert!(codes.is_empty(), "{codes:?}");
+    assert!(matches!(
+        notes(&document)[0].kind,
+        RingNoteKind::Slide {
+            head: SlideHead::Hidden { fade_in: true },
+            ..
+        }
+    ));
+    let (text, codes) = export(&document);
+    assert!(codes.is_empty(), "{codes:?}");
+    assert!(!text.contains("STR"));
+}
+
+#[test]
+fn connection_that_continues_nothing_is_a_separate_slide() {
+    let (document, codes) = import(&file(
+        "NMSTR\t1\t0\t0\nNMSI_\t1\t0\t0\t96\t96\t4\nCNSI_\t1\t100\t4\t0\t96\t0\n",
+    ));
+    assert_eq!(codes, ["ma2.unattached_connection"]);
+    assert_eq!(notes(&document).len(), 2);
+}
+
+#[test]
+fn keeps_unknown_records_and_skips_bad_ones() {
+    let text = file(
+        "NMTAP\t1\t0\t9\nNMHLD\t1\t0\t0\nNMTTP\t1\t0\t0\tF\t0\tM1\nCNTAP\t1\t0\t0\nNMXYZ\t1\t0\t0\n\
+        T_REC_TAP\t1\nTTM_EACHPAIRS\t0\nNMTAP\t2\t0\t0\n",
+    );
+    let (document, codes) = import(&text);
+    assert_eq!(
+        codes,
+        [
+            "ma2.invalid_record",
+            "ma2.invalid_record",
+            "ma2.invalid_record",
+            "ma2.invalid_record",
+            "ma2.unknown_record",
+        ]
+    );
+    assert_eq!(notes(&document).len(), 1);
+    let (text, _) = export(&document);
+    assert!(text.ends_with("NMTAP\t2\t0\t0\n\nNMXYZ\t1\t0\t0\n"), "{text}");
+    assert!(!text.contains("T_REC_TAP"));
+}
+
+#[test]
+fn damaged_headers_fall_back() {
+    assert!(Ma2.import(b"NMTAP\t0\t0\t0\n").is_err());
+    let (document, codes) = import("VERSION\t0.00.00\t1.04.00\nRESOLUTION\t0\nNMTAP\t1\t0\t0\n");
+    assert_eq!(codes, ["ma2.invalid_resolution", "ma2.missing_bpm"]);
+    assert_eq!(document.charts[0].timing.tempo.changes()[0].bpm, beats("120"));
+    assert_eq!(notes(&document)[0].beat, beats("4"));
+
+    let (document, codes) = import("VERSION\t0\t1.04.00\nBPM\t1\t0\t90.5\nNMTAP\t1\t0\t0\n");
+    assert_eq!(codes, ["ma2.missing_resolution", "ma2.late_bpm"]);
+    assert_eq!(document.charts[0].timing.tempo.changes()[0].bpm, beats("90.5"));
+
+    let bytes = b"VERSION\t0\t1.04.00\nRESOLUTION\t384\nBPM\t0\t0\t120\n\xff\nNMTAP\t1\t0\t0\n";
+    let output = Ma2.import(bytes).unwrap();
+    assert_eq!(output.diagnostics[0].code, "ma2.invalid_utf8");
+    assert_eq!(output.diagnostics[0].severity, Severity::Warning);
+}
+
+#[test]
+fn other_resolutions_read_and_write_back() {
+    let text = "VERSION\t0.00.00\t1.04.00\nRESOLUTION\t1920\nBPM\t0\t0\t120.000\nNMTAP\t0\t480\t0\nNMTAP\t0\t1920\t1\n";
+    let (document, codes) = import(text);
+    assert!(codes.is_empty(), "{codes:?}");
+    // A tick equal to the resolution is the start of the next bar.
+    assert_eq!(notes(&document)[0].beat, beats("1"));
+    assert_eq!(notes(&document)[1].beat, beats("4"));
+    let (text, _) = export(&document);
+    assert!(text.contains("RESOLUTION\t1920\nCLK_DEF\t1920\n"));
+    assert!(text.contains("NMTAP\t0\t480\t0\nNMTAP\t1\t0\t1\n"));
+}
+
+#[test]
+fn writes_simai_charts_with_warnings() {
+    let maidata = "&inote_5=(120){4}1x-3-5[2:1],2$$,3m,4,<HS*2>5,{5}6,7,E\n";
+    let document = Simai.import(maidata.as_bytes()).unwrap().document;
+    let (text, codes) = export(&document);
+    for code in [
+        "ma2.export.split_duration",
+        "ma2.export.rotating_star",
+        "ma2.export.mine",
+        "ma2.export.speed_changes",
+        "ma2.export.rounded",
+    ] {
+        assert!(codes.iter().any(|c| c == code), "{code} missing from {codes:?}\n{text}");
+    }
+    // The two parts of the chained slide add up to its whole time: two beats are 192 ticks.
+    let slide = text.lines().find(|line| line.starts_with("NMSI_")).unwrap();
+    let connection = text.lines().find(|line| line.starts_with("CNSI_")).unwrap();
+    let length = |line: &str| line.split('\t').nth(5).unwrap().parse::<i128>().unwrap();
+    assert_eq!(length(slide) + length(connection), 192);
+    assert!(text.contains("EXSTR\t0\t0\t0\n"), "{text}");
+
+    let again = Ma2.import(text.as_bytes()).unwrap();
+    assert!(again.diagnostics.is_empty(), "{:?}", again.diagnostics);
+}
+
+#[test]
+fn export_needs_a_ring_chart() {
+    let document = Document::new();
+    assert!(Ma2.export(&document, &ExportOptions::default()).is_err());
+    let (document, _) = import(CANONICAL);
+    let options = ExportOptions {
+        chart: Some("missing".into()),
+    };
+    assert!(Ma2.export(&document, &options).is_err());
+}

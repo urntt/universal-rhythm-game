@@ -31,6 +31,7 @@ use std::io::Cursor;
 use thiserror::Error;
 use urg_converter::{ConversionError, Options, Report, Target};
 use urg_core::Diagnostic;
+use urg_format_ma2::Ma2;
 use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
@@ -46,6 +47,8 @@ pub enum Format {
     Urc,
     /// Simai: the text of `maidata.txt`.
     Simai,
+    /// maimai MA2: the text of a `.ma2` file.
+    Ma2,
     /// Re:PhiEdit JSON.
     Rpe,
     /// PhiEdit text. Read only: exporting it fails.
@@ -57,11 +60,12 @@ pub enum Format {
 }
 
 impl Format {
-    /// The name used in the JavaScript API and in the CLI: `urc`, `simai`, `rpe`, `pec`, `pgr` or `pbc`.
+    /// The name used in the JavaScript API and in the CLI: `urc`, `simai`, `ma2`, `rpe`, `pec`, `pgr` or `pbc`.
     pub fn name(self) -> &'static str {
         match self {
             Self::Urc => "urc",
             Self::Simai => "simai",
+            Self::Ma2 => "ma2",
             Self::Rpe => "rpe",
             Self::Pec => "pec",
             Self::Pgr => "pgr",
@@ -78,6 +82,7 @@ impl Format {
         match name {
             "urc" => Ok(Self::Urc),
             "simai" => Ok(Self::Simai),
+            "ma2" => Ok(Self::Ma2),
             "rpe" => Ok(Self::Rpe),
             "pec" => Ok(Self::Pec),
             "pgr" => Ok(Self::Pgr),
@@ -90,6 +95,7 @@ impl Format {
         match self {
             Self::Urc => None,
             Self::Simai => Some(&Simai),
+            Self::Ma2 => Some(&Ma2),
             Self::Rpe => Some(&Rpe),
             Self::Pec => Some(&Pec),
             Self::Pgr => Some(&Pgr),
@@ -114,8 +120,8 @@ pub fn parse_target(name: &str) -> Result<Target, ApiError> {
 /// Why a request failed.
 #[derive(Debug, Error)]
 pub enum ApiError {
-    /// The format name is not `urc`, `simai`, `rpe`, `pec`, `pgr` or `pbc`.
-    #[error("unknown format `{0}`; use urc, simai, rpe, pec, pgr or pbc")]
+    /// The format name is not `urc`, `simai`, `ma2`, `rpe`, `pec`, `pgr` or `pbc`.
+    #[error("unknown format `{0}`; use urc, simai, ma2, rpe, pec, pgr or pbc")]
     UnknownFormat(String),
     /// The playfield name is not `ring` or `lines`.
     #[error("unknown playfield `{0}`; use ring or lines")]
@@ -140,8 +146,8 @@ pub enum ApiError {
     Json(#[from] serde_json::Error),
 }
 
-/// Tells which format some bytes are in: a ZIP archive or JSON with `"format": "urc"` is URC, then Simai, RPE,
-/// official Phigros JSON, PEC and Phira's binary charts are tried in turn.
+/// Tells which format some bytes are in: a ZIP archive or JSON with `"format": "urc"` is URC, then Simai, MA2,
+/// RPE, official Phigros JSON, PEC and Phira's binary charts are tried in turn.
 pub fn detect(bytes: &[u8]) -> Option<Format> {
     let start = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
     let urc_json = start.trim_start().starts_with('{') && start.contains("\"format\"") && start.contains("\"urc\"");
@@ -149,6 +155,8 @@ pub fn detect(bytes: &[u8]) -> Option<Format> {
         Some(Format::Urc)
     } else if Simai.detect(bytes) {
         Some(Format::Simai)
+    } else if Ma2.detect(bytes) {
+        Some(Format::Ma2)
     } else if Rpe.detect(bytes) {
         Some(Format::Rpe)
     } else if Pgr.detect(bytes) {

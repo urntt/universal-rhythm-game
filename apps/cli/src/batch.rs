@@ -45,7 +45,7 @@ pub struct Job {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Select {
     /// Charts in any format: folders with `urc.json`, `maidata.txt` or a Phira information file; `.urc`, `.pez`,
-    /// `.adx`, `.pec` and `.pbc` files; and `.json` files that read as URC, RPE or official Phigros charts.
+    /// `.adx`, `.pec`, `.pbc` and `.ma2` files; and `.json` files that read as URC, RPE or official Phigros charts.
     Charts,
     /// URC folders, which hold `urc.json`.
     UrcFolders,
@@ -70,7 +70,7 @@ impl Select {
         let extension = path.extension().and_then(|ext| ext.to_str());
         match self {
             Self::Charts => match extension {
-                Some("urc" | "pez" | "adx" | "pec" | "pbc") => true,
+                Some("urc" | "pez" | "adx" | "pec" | "pbc" | "ma2") => true,
                 Some("json") => fs::read(path).is_ok_and(|bytes| {
                     matches!(detect_file(path, &bytes), Some(Format::Urc | Format::Rpe | Format::Pgr))
                 }),
@@ -309,7 +309,7 @@ impl ConvertSettings {
             Format::Urc => ".urc",
             Format::Pez => ".pez",
             Format::Adx => ".adx",
-            Format::Simai | Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc => "",
+            Format::Simai | Format::Ma2 | Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc => "",
         }
     }
 }
@@ -609,11 +609,17 @@ fn check_export(document: &urg_urc::Document, to: Format) -> Result<Vec<Diagnost
 /// The charts written for a document: Simai holds every chart in one file, and RPE gets one file per chart with
 /// judgment lines.
 fn charts_for(document: &urg_urc::Document, to: Format) -> Vec<Option<String>> {
-    if to == Format::Rpe {
+    if matches!(to, Format::Rpe | Format::Ma2) {
         let charts: Vec<Option<String>> = document
             .charts
             .iter()
-            .filter(|chart| chart.lines.is_some())
+            .filter(|chart| {
+                if to == Format::Rpe {
+                    chart.lines.is_some()
+                } else {
+                    chart.ring.is_some()
+                }
+            })
             .map(|chart| Some(chart.id.clone()))
             .collect();
         if !charts.is_empty() {
@@ -628,15 +634,21 @@ fn write(loaded: &Loaded, document: &urg_urc::Document, to: Format, output: &Pat
         fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
     }
     let charts = charts_for(document, to);
-    if to != Format::Rpe || charts.len() < 2 {
+    let extension = match to {
+        Format::Rpe => "json",
+        Format::Ma2 => "ma2",
+        _ => return save(loaded, document, to, output, charts.into_iter().next().flatten()),
+    };
+    if charts.len() < 2 {
         return save(loaded, document, to, output, charts.into_iter().next().flatten());
     }
-    // Several RPE charts: the first call writes the folder with the resources, then each chart gets a file named
-    // after its ID, and the generic `chart.json` from the first call goes.
+    // Several RPE or MA2 charts: the first call writes the folder with the resources, then each chart gets a file
+    // named after its ID, and the generic `chart.json` or `chart.ma2` from the first call goes.
     let mut diagnostics = save(loaded, document, to, output, None)?;
-    fs::remove_file(output.join("chart.json")).with_context(|| format!("cannot tidy {}", output.display()))?;
+    let generic = output.join(format!("chart.{extension}"));
+    fs::remove_file(&generic).with_context(|| format!("cannot tidy {}", output.display()))?;
     for chart in charts.into_iter().flatten() {
-        let file = output.join(format!("{}.json", safe_file_name(&chart)));
+        let file = output.join(format!("{}.{extension}", safe_file_name(&chart)));
         diagnostics.extend(save(loaded, document, to, &file, Some(chart))?);
     }
     Ok(diagnostics)
