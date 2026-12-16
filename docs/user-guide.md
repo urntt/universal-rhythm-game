@@ -40,6 +40,54 @@ cargo install --locked --path apps/cli
 
 每个命令加 `--json` 时以 JSON 输出结果。退出码：成功为 0；校验或转换出现错误、`urg diff` 发现差异、无法读写文件时为 1；命令行参数有误时为 2；批量任务被 Ctrl+C 取消时为 130。各格式支持到什么程度，见 [Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md)、[PEC](compatibility/pec.md)、[Phigros 官方谱面](compatibility/pgr.md)、[Phira 谱面包](compatibility/pez.md)、[AstroDX 谱面包](compatibility/adx.md)和[跨玩法转换](compatibility/conversion.md)说明。
 
+### 转换示例
+
+下面的命令用仓库 `tests/samples/` 里的样谱演示，换成自己的谱面路径即可。
+
+**把 Simai 谱面转成 RPE，并用浏览器查看报告。** 终端会逐项列出变化，最后一行是汇总，`report.html` 里有同样的内容和原谱中的位置：
+
+```bash
+urg convert tests/samples/simai/features --to rpe -o rpe-out --report report.html
+# Converted 32 object(s) into 119: 21 exact, 9 approximated, 2 lost, 1 cosmetic change(s).
+```
+
+**只在能准确转换时才写出。** 加 `--strategy strict` 后，第一处需要近似的内容会让转换停止，退出码为 1，不写任何文件：
+
+```bash
+urg convert tests/samples/simai/features --to rpe -o rpe-out --strategy strict
+# error: strict conversion stopped: warning [convert.break_lost] inote_4 9:1: ...
+```
+
+**检查往返有没有丢东西。** 先存成 URC，再导出回原格式，最后用 `urg diff` 比较。没有差异时输出 `No differences.`，退出码为 0：
+
+```bash
+urg import tests/samples/rpe/features -o song.urc
+urg export song.urc --to rpe -o back.json
+urg diff tests/samples/rpe/features back.json
+```
+
+**看转换改了哪些音符。** `urg diff` 也能比较不同格式和玩法的谱面。转回原玩法后再比较，能看到每个音符的变化：
+
+```bash
+urg convert tests/samples/simai/features --to rpe -o rpe-out
+urg convert rpe-out --to simai -o back
+urg diff tests/samples/simai/features back
+# ~ charts[expert->easy].ring.notes at beat 24 (11.900 s): duration {"seconds":"3/2"} -> ...
+```
+
+**做成 Phira 谱面包。** 输出名以 `.pez` 结尾时写成压缩包，`urg info` 可以直接读取：
+
+```bash
+urg convert tests/samples/rpe/features --to pez -o song.pez
+urg info song.pez
+```
+
+**先预演一批转换。** `--dry-run` 读取、转换并报告每张谱面，但不写入文件：
+
+```bash
+urg batch convert songs/ --to rpe -o out/ --dry-run
+```
+
 ## 打开一张谱面
 
 临时看谱时，直接打开本地谱面文件或谱面包即可。无需账号或上传文件。关闭后，URG 不会为这次预览保留文件副本。
@@ -205,7 +253,13 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 **macOS 提示无法验证 `urg` 的开发者怎么办？** 预编译版本目前没有经过 Apple 签名和公证。确认压缩包来自本项目的 GitHub Releases，并用 `SHA256SUMS` 核对过之后，在终端对解压出的程序执行 `xattr -d com.apple.quarantine urg` 再运行。
 
-**转换后的谱面和原谱不一样，怎么知道改了什么？** 加 `--report report.html` 再转换一次，用浏览器打开报告。报告逐项列出近似处理、丢失的内容和外观变化，并指出原谱中的位置。只想检查而不写出谱面时，批量转换可以加 `--dry-run`。
+**转换后的谱面和原谱不一样，怎么知道改了什么？** 加 `--report report.html` 再转换一次，用浏览器打开报告。报告逐项列出近似处理、丢失的内容和外观变化，并指出原谱中的位置。只想检查而不写出谱面时，批量转换可以加 `--dry-run`。想逐个音符核对，把结果转回原格式或玩法，再用 `urg diff` 和原谱比较，见[转换示例](#转换示例)。
+
+**为什么一条 Slide 变成了很多 Drag？** 判定线式谱面没有星星，转换时用一个 Tap 表示星星头，再沿路径每隔一段放一个 Drag，让手指跟着路径滑。报告里的 `convert.slide_to_drags` 指出原谱中的位置，并列出生成的音符。转回圆环式时，这些 Drag 会尽量合回一条 Slide。
+
+**`cargo install` 提示 Rust 版本太旧怎么办？** `urg` 需要 Rust 1.88 或更新版本。用 rustup 安装的，运行 `rustup update` 后重试。
+
+**Windows 上提示找不到 `urg` 命令怎么办？** `cargo install` 把程序装在 `%USERPROFILE%\.cargo\bin`，安装 Rust 时通常已加入 `PATH`，重新打开终端即可。下载的预编译版本需要把 `urg.exe` 所在的文件夹加入 `PATH`，或在该文件夹中运行。
 
 **怎样把谱面发给没有配套素材的人？** 打包 `.urc` 时选择内嵌外部资源。如果只保留相对路径，接收者也需要能通过这些路径访问对应文件。
 
@@ -248,6 +302,54 @@ cargo install --locked --path apps/cli
    ```
 
 Add `--json` to any command for JSON output. The exit status is 0 on success, 1 when validation or conversion finds errors, `urg diff` finds differences, or a file cannot be read or written, 2 when the command-line arguments are wrong, and 130 when a batch is cancelled with Ctrl+C. For how much of each format is supported, see the [Simai](compatibility/simai.md), [RPE](compatibility/rpe.md), [PEC](compatibility/pec.md), [official Phigros](compatibility/pgr.md), [Phira package](compatibility/pez.md), [AstroDX package](compatibility/adx.md) and [conversion](compatibility/conversion.md) notes (in Chinese).
+
+### Conversion examples
+
+The commands below use the sample charts in the repository's `tests/samples/`; replace the paths with your own charts.
+
+**Convert a Simai chart to RPE and read the report in a browser.** The terminal lists each change and ends with a summary; `report.html` holds the same entries with their places in the original chart:
+
+```bash
+urg convert tests/samples/simai/features --to rpe -o rpe-out --report report.html
+# Converted 32 object(s) into 119: 21 exact, 9 approximated, 2 lost, 1 cosmetic change(s).
+```
+
+**Write the result only if nothing has to be approximated.** With `--strategy strict`, the first approximation stops the conversion with exit status 1, and nothing is written:
+
+```bash
+urg convert tests/samples/simai/features --to rpe -o rpe-out --strategy strict
+# error: strict conversion stopped: warning [convert.break_lost] inote_4 9:1: ...
+```
+
+**Check that a round trip loses nothing.** Save as URC, export back to the original format, then compare with `urg diff`. It prints `No differences.` and exits with status 0 when the two match:
+
+```bash
+urg import tests/samples/rpe/features -o song.urc
+urg export song.urc --to rpe -o back.json
+urg diff tests/samples/rpe/features back.json
+```
+
+**See which notes a conversion changed.** `urg diff` also compares charts of different formats and gameplay styles. Convert back to the original style and compare to see every changed note:
+
+```bash
+urg convert tests/samples/simai/features --to rpe -o rpe-out
+urg convert rpe-out --to simai -o back
+urg diff tests/samples/simai/features back
+# ~ charts[expert->easy].ring.notes at beat 24 (11.900 s): duration {"seconds":"3/2"} -> ...
+```
+
+**Make a Phira package.** An output name ending in `.pez` gives an archive, which `urg info` reads directly:
+
+```bash
+urg convert tests/samples/rpe/features --to pez -o song.pez
+urg info song.pez
+```
+
+**Preview a batch first.** `--dry-run` reads, converts and reports on every chart without writing files:
+
+```bash
+urg batch convert songs/ --to rpe -o out/ --dry-run
+```
 
 ## Open a chart
 
@@ -414,6 +516,12 @@ Save or export results to compare devices and settings. Look for values marked a
 
 **macOS says it cannot verify the developer of `urg`. What now?** The prebuilt versions are not yet signed or notarized by Apple. Once you have checked that the archive comes from this project's GitHub Releases and matches `SHA256SUMS`, run `xattr -d com.apple.quarantine urg` on the unpacked program in Terminal, then run it.
 
-**The converted chart differs from the original. How do I see what changed?** Convert again with `--report report.html` and open the report in a browser. It lists every approximation, loss and change in looks, with where each one is in the original chart. To check without writing charts, add `--dry-run` to a batch conversion.
+**The converted chart differs from the original. How do I see what changed?** Convert again with `--report report.html` and open the report in a browser. It lists every approximation, loss and change in looks, with where each one is in the original chart. To check without writing charts, add `--dry-run` to a batch conversion. To check note by note, convert the result back to the original format or gameplay style and compare it with the original using `urg diff`; see the [conversion examples](#conversion-examples).
+
+**Why did one slide become many drags?** Judgment-line charts have no stars. The conversion marks the star's head with a tap and places drags along the path at short intervals, so the finger follows it. The `convert.slide_to_drags` entry in the report points at the slide in the original chart and lists the notes made from it. Converting back to the ring joins those drags into one slide where it can.
+
+**`cargo install` says my Rust is too old. What now?** `urg` needs Rust 1.88 or newer. If you installed Rust with rustup, run `rustup update` and try again.
+
+**Windows says it cannot find the `urg` command. What now?** `cargo install` puts the program in `%USERPROFILE%\.cargo\bin`, which the Rust installer usually adds to `PATH`; open a new terminal. For a downloaded prebuilt version, add the folder holding `urg.exe` to `PATH`, or run it from that folder.
 
 **How do I share a chart with someone who doesn't have the assets?** Include external assets when packaging the `.urc` file. If you keep only relative paths, the recipient needs access to the files at those paths.
