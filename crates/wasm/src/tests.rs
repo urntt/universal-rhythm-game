@@ -11,6 +11,7 @@ const SIMAI: &[u8] = include_bytes!("../../../tests/samples/simai/features/maida
 const RPE: &[u8] = include_bytes!("../../../tests/samples/rpe/features/chart.json");
 const PEC: &[u8] = include_bytes!("../../../tests/samples/pec/features/chart.pec");
 const PGR: &[u8] = include_bytes!("../../../tests/samples/pgr/features/chart.json");
+const PBC: &[u8] = include_bytes!("../../../tests/samples/pbc/features/chart.pbc");
 
 #[test]
 fn formats_are_detected_from_bytes() {
@@ -18,10 +19,18 @@ fn formats_are_detected_from_bytes() {
     assert_eq!(detect(RPE), Some(Format::Rpe));
     assert_eq!(detect(PEC), Some(Format::Pec));
     assert_eq!(detect(PGR), Some(Format::Pgr));
+    assert_eq!(detect(PBC), Some(Format::Pbc));
     assert_eq!(detect(b"PK\x03\x04rest"), Some(Format::Urc));
     assert_eq!(detect(b"hello"), None);
     assert!(matches!(Chart::read(b"hello", None), Err(ApiError::UndetectedFormat)));
-    for format in [Format::Urc, Format::Simai, Format::Rpe, Format::Pec, Format::Pgr] {
+    for format in [
+        Format::Urc,
+        Format::Simai,
+        Format::Rpe,
+        Format::Pec,
+        Format::Pgr,
+        Format::Pbc,
+    ] {
         assert_eq!(Format::parse(format.name()).ok(), Some(format));
     }
     assert!(matches!(Format::parse("osu"), Err(ApiError::UnknownFormat(name)) if name == "osu"));
@@ -133,6 +142,18 @@ fn pec_charts_read_and_export_as_rpe() {
     assert_eq!(detect(&rpe), Some(Format::Rpe));
     assert!(matches!(
         chart.export(Format::Pec, None),
+        Err(ApiError::Format(urg_urc::FormatError::NothingToExport(_)))
+    ));
+}
+
+#[test]
+fn phira_binary_charts_read_and_export_as_rpe() {
+    let chart = Chart::read(PBC, None).expect("PBC reads");
+    assert_eq!(chart.format(), Format::Pbc);
+    let (rpe, _) = chart.export(Format::Rpe, None).expect("RPE exports");
+    assert_eq!(detect(&rpe), Some(Format::Rpe));
+    assert!(matches!(
+        chart.export(Format::Pbc, None),
         Err(ApiError::Format(urg_urc::FormatError::NothingToExport(_)))
     ));
 }

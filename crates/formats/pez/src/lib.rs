@@ -3,9 +3,9 @@
 //! A `.pez` file is a zip archive that holds one chart, its audio and cover, and an information file. Phira reads
 //! `info.yml`, or the older `info.txt` or `info.csv`, and guesses the files when there is none. This crate follows
 //! that order and maps the package to a URC document. It reads RPE charts with [`urg_format_rpe`], PEC charts
-//! with [`urg_format_pec`] and official Phigros charts with [`urg_format_pgr`]; packages with PBC charts are refused
-//! for now. Information that URC has no field for is kept in the `pez` extension namespace and written back on
-//! export.
+//! with [`urg_format_pec`], official Phigros charts with [`urg_format_pgr`] and Phira's binary charts with
+//! [`urg_format_pbc`]. Information that URC has no field for is kept in the `pez` extension namespace and written
+//! back on export.
 //!
 //! The crate does no file or archive input and output itself, so callers can read packages from a folder, a zip
 //! archive or memory: [`import`] takes the list of file names and a function that reads one file, and [`export`]
@@ -40,6 +40,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 use urg_core::{Diagnostic, Location, Rational};
+use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
@@ -184,7 +185,7 @@ pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -
     let chart_file = match take_text(&mut info, "chart", &mut diagnostics) {
         Some(file) => file,
         None if from_file => CHART_FILE.to_owned(),
-        None => top_level(&["json", "pec"]).ok_or_else(|| unreadable("the package holds no chart", &root))?,
+        None => top_level(&["json", "pec", "pbc"]).ok_or_else(|| unreadable("the package holds no chart", &root))?,
     };
     let format = take_text(&mut info, "format", &mut diagnostics);
     let bytes = read(&format!("{root}{chart_file}"))
@@ -194,20 +195,20 @@ pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -
         Some("rpe") => &Rpe,
         Some("pec") => &Pec,
         Some("pgr") => &Pgr,
+        Some("pbc") => &Pbc,
         None if Rpe.detect(&bytes) => &Rpe,
         None if Pgr.detect(&bytes) => &Pgr,
         None if Pec.detect(&bytes) => &Pec,
+        None if Pbc.detect(&bytes) => &Pbc,
         None => {
             return Err(unreadable(
-                format!(
-                    "`{chart_file}` is not an RPE, official Phigros or PEC chart; PBC charts are not supported yet"
-                ),
+                format!("`{chart_file}` is not an RPE, official Phigros, PEC or Phira binary chart"),
                 &chart_file,
             ));
         }
         Some(format) => {
             return Err(unreadable(
-                format!("{format} charts are not supported yet; only RPE, PEC and official Phigros (pgr) charts are"),
+                format!("`{format}` is not a chart format Phira reads; it reads rpe, pec, pgr and pbc"),
                 &chart_file,
             ));
         }
@@ -603,9 +604,27 @@ mod tests {
     }
 
     #[test]
+    fn reads_phira_binary_charts() {
+        let pbc = include_bytes!("../../../../tests/samples/pbc/features/chart.pbc");
+        for info in [&b"chart: c.pbc\nformat: pbc\n"[..], b"chart: c.pbc\n"] {
+            let imported = package(&[("info.yml", info), ("c.pbc", pbc)]).unwrap();
+            let chart = &imported.output.document.charts[0];
+            assert_eq!(chart.lines.as_ref().unwrap().lines.len(), 3);
+            assert_eq!(chart.timing.offset, Rational::new(1, 4).unwrap());
+        }
+        let imported = package(&[("chart.pbc", pbc)]).unwrap();
+        assert_eq!(
+            imported.output.document.charts[0].lines.as_ref().unwrap().lines.len(),
+            3
+        );
+    }
+
+    #[test]
     fn other_chart_formats_are_refused() {
+        let error = package(&[("info.yml", b"format: osu\n"), ("chart.json", CHART.as_bytes())]).unwrap_err();
+        assert!(error.to_string().contains("`osu` is not a chart format"), "{error}");
         let error = package(&[("info.yml", b"format: pbc\n"), ("chart.json", CHART.as_bytes())]).unwrap_err();
-        assert!(error.to_string().contains("pbc charts are not supported"), "{error}");
+        assert!(error.to_string().contains("is not a valid easing"), "{error}");
         let error = package(&[
             ("info.yml", b"format: rpe\nchart: c.pec\n"),
             ("c.pec", b"0\nbp 0 120\n"),
@@ -616,7 +635,7 @@ mod tests {
         assert!(error.to_string().contains("offset"), "{error}");
         let pbc = b"\x00\x01binary";
         let error = package(&[("info.yml", b"chart: c.pbc\n"), ("c.pbc", pbc)]).unwrap_err();
-        assert!(error.to_string().contains("PBC"), "{error}");
+        assert!(error.to_string().contains("Phira binary chart"), "{error}");
         let error = package(&[("info.yml", b"name: x\n")]).unwrap_err();
         assert!(error.to_string().contains("missing"), "{error}");
         assert!(package(&[("song.ogg", b"")]).is_err());

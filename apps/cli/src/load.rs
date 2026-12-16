@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use urg_core::Diagnostic;
+use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
@@ -27,6 +28,8 @@ pub enum Format {
     Pec,
     /// Official Phigros JSON. Read only.
     Pgr,
+    /// Phira binary chart (`.pbc`). Read only.
+    Pbc,
     /// Phira chart package: a `.pez` archive, or a folder with `info.yml`, `info.txt` or `info.csv`.
     Pez,
     /// AstroDX level package: an `.adx` archive of Simai song folders.
@@ -41,6 +44,7 @@ impl Format {
             Self::Rpe => "rpe",
             Self::Pec => "pec",
             Self::Pgr => "pgr",
+            Self::Pbc => "pbc",
             Self::Pez => "pez",
             Self::Adx => "adx",
         }
@@ -53,6 +57,7 @@ impl Format {
             Self::Rpe => Some(&Rpe),
             Self::Pec => Some(&Pec),
             Self::Pgr => Some(&Pgr),
+            Self::Pbc => Some(&Pbc),
             Self::Pez | Self::Adx => None,
         }
     }
@@ -177,6 +182,9 @@ pub fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
     if path.extension().is_some_and(|ext| ext == "adx") {
         return Some(Format::Adx);
     }
+    if path.extension().is_some_and(|ext| ext == "pbc") {
+        return Some(Format::Pbc);
+    }
     if bytes.starts_with(b"PK\x03\x04")
         && path.extension().is_none_or(|ext| ext != "urc")
         && zip_names(bytes)
@@ -206,6 +214,9 @@ pub fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
     if Pec.detect(bytes) {
         return Some(Format::Pec);
     }
+    if Pbc.detect(bytes) {
+        return Some(Format::Pbc);
+    }
     None
 }
 
@@ -223,10 +234,18 @@ fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
     let mut entries: Vec<PathBuf> = fs::read_dir(folder)
         .with_context(|| format!("cannot read {}", folder.display()))?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|ext| ext == "json" || ext == "pec"))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext == "json" || ext == "pec" || ext == "pbc")
+        })
         .collect();
-    // RPE charts come first, then PEC charts, each in name order.
-    entries.sort_by_key(|path| (path.extension().is_some_and(|ext| ext == "pec"), path.clone()));
+    // JSON charts come first, then PEC charts, then Phira binary charts, each in name order.
+    let rank = |path: &Path| match path.extension().and_then(|ext| ext.to_str()) {
+        Some("pec") => 1,
+        Some("pbc") => 2,
+        _ => 0,
+    };
+    entries.sort_by_key(|path| (rank(path), path.clone()));
     for path in entries {
         let bytes = fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
         if Rpe.detect(&bytes) {
@@ -238,9 +257,12 @@ fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
         if Pec.detect(&bytes) {
             return Ok((path, Format::Pec));
         }
+        if Pbc.detect(&bytes) {
+            return Ok((path, Format::Pbc));
+        }
     }
     bail!(
-        "{} holds no urc.json, maidata.txt, Phira info file, RPE, official Phigros or PEC chart",
+        "{} holds no urc.json, maidata.txt, Phira info file, RPE, official Phigros, PEC or Phira binary chart",
         folder.display()
     )
 }
@@ -554,7 +576,7 @@ pub fn save(
             }
         }
         Format::Pez | Format::Adx => unreachable!("written by save_pez and save_adx"),
-        Format::Simai | Format::Rpe | Format::Pec | Format::Pgr => {
+        Format::Simai | Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc => {
             let adapter = format.adapter().context("no adapter")?;
             let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
             diagnostics.extend(exported.diagnostics);

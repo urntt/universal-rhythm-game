@@ -1,0 +1,758 @@
+//! Reading Phira's binary charts (PBC).
+//!
+//! A PBC file is the chart that the Phira player stores after it has read an RPE, PEC or official Phigros chart: a
+//! compact binary dump of its own judgment lines, in seconds and screen units. It has no header and no version. This
+//! crate reads it into a URC chart with a judgment line playfield in RPE units, at 60 BPM so that a beat is a second,
+//! so it converts and writes like an RPE chart. The meaning of every byte follows Phira's reader for this format; only
+//! its behavior is used, not its code. Writing PBC is not supported. `docs/compatibility/pbc.md` lists what is
+//! supported.
+//!
+//! # Examples
+//!
+//! ```
+//! use urg_format_pbc::Pbc;
+//! use urg_urc::ChartFormat;
+//!
+//! // An offset of 0 seconds, no lines and the default settings.
+//! let bytes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0x3f];
+//! assert!(Pbc.detect(&bytes));
+//! let imported = Pbc.import(&bytes)?;
+//! assert!(imported.document.charts[0].lines.as_ref().expect("a line playfield").lines.is_empty());
+//! # Ok::<(), urg_urc::FormatError>(())
+//! ```
+
+mod decode;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+
+use serde_json::{Map, Value};
+use urg_core::{Diagnostic, Location, Rational, TempoChange, TempoMap};
+use urg_urc::line::{
+    ControlPoint, Easing, EasingCurve, Event, EventLayer, EventValue, JudgeLine, LineControls, LineNote, LineNoteKind,
+    LinePlayfield, LineSide,
+};
+use urg_urc::{
+    Chart, ChartFormat, Document, ExportOptions, ExportOutput, Extensions, FormatError, IdAllocator, ImportOutput,
+    ObjectId, SourceMap, Timing,
+};
+
+use decode::{Anim, Keyframe, LineKind, NoteKind, Tween};
+
+/// The format ID.
+pub const FORMAT_ID: &str = "pbc";
+
+/// The version of the data this crate keeps in the `pbc` extension namespace.
+pub const EXTENSION_VERSION: u32 = 1;
+
+/// Phira plays every binary chart at this tempo, so a beat is a second.
+const BPM: i64 = 60;
+
+/// Phira measures positions in half screens; URC uses the RPE canvas.
+const HALF_WIDTH: f64 = urg_urc::line::DEFAULT_CANVAS_WIDTH / 2.0;
+const HALF_HEIGHT: f64 = urg_urc::line::DEFAULT_CANVAS_HEIGHT / 2.0;
+
+/// Phira opacity goes from 0 to 1, URC opacity from 0 to 255.
+const ALPHA: f64 = 255.0;
+
+/// Phira turns an RPE speed into height per second by this factor: `10 / 45` divided by its height ratio.
+const SPEED_RATIO: f64 = 10.0 / 45.0 / 0.831_75;
+
+/// How long before its time a note shows when nothing says otherwise, as in RPE.
+const ALWAYS_VISIBLE: f64 = 999_999.0;
+
+/// A single-precision number has about this many significant decimal digits.
+const F32_DIGITS: usize = 7;
+
+/// Speeds are differences of heights, which lose a digit.
+const SPEED_DIGITS: usize = 6;
+
+/// Phira's numbered curves 2 to 32, in order. 0 holds the start value and 1 jumps to the end value.
+const CURVES: [EasingCurve; 31] = [
+    EasingCurve::Linear,
+    EasingCurve::SineIn,
+    EasingCurve::SineOut,
+    EasingCurve::SineInOut,
+    EasingCurve::QuadIn,
+    EasingCurve::QuadOut,
+    EasingCurve::QuadInOut,
+    EasingCurve::CubicIn,
+    EasingCurve::CubicOut,
+    EasingCurve::CubicInOut,
+    EasingCurve::QuartIn,
+    EasingCurve::QuartOut,
+    EasingCurve::QuartInOut,
+    EasingCurve::QuintIn,
+    EasingCurve::QuintOut,
+    EasingCurve::QuintInOut,
+    EasingCurve::ExpoIn,
+    EasingCurve::ExpoOut,
+    EasingCurve::ExpoInOut,
+    EasingCurve::CircIn,
+    EasingCurve::CircOut,
+    EasingCurve::CircInOut,
+    EasingCurve::BackIn,
+    EasingCurve::BackOut,
+    EasingCurve::BackInOut,
+    EasingCurve::ElasticIn,
+    EasingCurve::ElasticOut,
+    EasingCurve::ElasticInOut,
+    EasingCurve::BounceIn,
+    EasingCurve::BounceOut,
+    EasingCurve::BounceInOut,
+];
+
+/// The curve numbers of a quadratic ease in and out, whose slope changes at a steady rate.
+const QUAD_IN: u8 = 6;
+const QUAD_OUT: u8 = 7;
+
+/// The names Phira and RPE give the interface elements a line can carry, by number from 1.
+const UI_ELEMENTS: [&str; 7] = ["pause", "combonumber", "combo", "score", "bar", "name", "level"];
+
+/// The Phira binary chart reader.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Pbc;
+
+/// How a value moves from one keyframe to the next.
+enum Shape {
+    /// It stays at the first value.
+    Hold,
+    /// It jumps to the second value at once.
+    Jump,
+    /// It moves along a curve.
+    Ease(Easing),
+}
+
+fn at(path: &str) -> Location {
+    Location::Path(path.to_owned())
+}
+
+fn overflow(what: &str) -> impl Fn(urg_core::RationalError) -> FormatError + '_ {
+    move |error| FormatError::Overflow(format!("{what}: {error}"))
+}
+
+fn seconds(milliseconds: u32) -> Result<Rational, FormatError> {
+    Rational::new(i128::from(milliseconds), 1000).map_err(overflow("time"))
+}
+
+/// Rounds to `digits` significant digits, which drops the noise that single precision adds to a decimal.
+fn rounded(value: f64, digits: usize) -> f64 {
+    if value == 0.0 || !value.is_finite() {
+        return 0.0;
+    }
+    format!("{value:.*e}", digits - 1).parse().unwrap_or(value)
+}
+
+/// The value of the first keyframe, and whether the animation holds only that value.
+fn constant(anim: &Anim<f32>) -> (Option<f32>, bool) {
+    let active = active(anim);
+    match active.first() {
+        None => (None, true),
+        Some((_, keyframes)) => (Some(keyframes[0].value), active.len() == 1 && keyframes.len() == 1),
+    }
+}
+
+/// The segments that Phira adds up: none when the first segment is empty, as Phira then uses its default.
+fn active<T>(anim: &Anim<T>) -> Vec<(usize, &[Keyframe<T>])> {
+    if anim.first().is_none_or(Option::is_none) {
+        return Vec::new();
+    }
+    anim.iter()
+        .enumerate()
+        .filter_map(|(index, segment)| segment.as_deref().map(|keyframes| (index, keyframes)))
+        .collect()
+}
+
+struct Converter {
+    diagnostics: Vec<Diagnostic>,
+    /// Warnings already given, so a long chart reports each problem once per line.
+    reported: BTreeSet<(&'static str, String)>,
+}
+
+impl Converter {
+    fn warn(&mut self, code: &'static str, message: &str, path: &str) {
+        if self.reported.insert((code, path.to_owned())) {
+            self.diagnostics.push(Diagnostic::warning(code, message).at(at(path)));
+        }
+    }
+
+    /// Converts a number to URC units.
+    fn number(&mut self, value: f32, factor: f64, path: &str) -> f64 {
+        if !value.is_finite() {
+            self.warn("pbc.invalid_number", "a number is not finite; 0 is used instead", path);
+            return 0.0;
+        }
+        rounded(f64::from(value) * factor, F32_DIGITS)
+    }
+
+    fn shape(&mut self, tween: Tween, path: &str) -> Shape {
+        let curve = |converter: &mut Self, id: u8| {
+            CURVES.get(usize::from(id).wrapping_sub(2)).copied().unwrap_or_else(|| {
+                converter.warn(
+                    "pbc.unknown_easing",
+                    "an easing number is unknown; it is read as linear",
+                    path,
+                );
+                EasingCurve::Linear
+            })
+        };
+        match tween {
+            Tween::Static(0) | Tween::Clamped(0, _) => Shape::Hold,
+            Tween::Static(1) | Tween::Clamped(1, _) => Shape::Jump,
+            Tween::Static(id) => Shape::Ease(Easing {
+                curve: curve(self, id),
+                range: None,
+                bezier: None,
+            }),
+            Tween::Clamped(id, [left, right]) => {
+                let range = [self.number(left, 1.0, path), self.number(right, 1.0, path)];
+                Shape::Ease(Easing {
+                    curve: curve(self, id),
+                    range: (range != [0.0, 1.0]).then_some(range),
+                    bezier: None,
+                })
+            }
+            Tween::Bezier(points) => Shape::Ease(Easing {
+                curve: EasingCurve::Linear,
+                range: None,
+                bezier: Some(points.map(|point| self.number(point, 1.0, path))),
+            }),
+        }
+    }
+
+    /// Turns keyframes into events. `held` is the value before the first event, which needs no event of its own.
+    fn events<T>(
+        &mut self,
+        keyframes: &[Keyframe<T>],
+        mut held: Option<EventValue>,
+        value: impl Fn(&mut Self, &T) -> EventValue,
+        path: &str,
+    ) -> Result<Vec<Event>, FormatError> {
+        let mut events = Vec::new();
+        let mut push = |start: u32, end: u32, from: EventValue, to: EventValue, easing: Easing| {
+            events.push(Event {
+                start: seconds(start)?,
+                end: seconds(end)?,
+                from,
+                to,
+                easing,
+                extensions: Extensions::new(),
+            });
+            Ok::<_, FormatError>(())
+        };
+        for (index, keyframe) in keyframes.iter().enumerate() {
+            let from = value(self, &keyframe.value);
+            let Some(next) = keyframes.get(index + 1) else {
+                // After the last keyframe its value stays.
+                if held.as_ref() != Some(&from) {
+                    push(keyframe.time, keyframe.time, from.clone(), from, Easing::LINEAR)?;
+                }
+                break;
+            };
+            if next.time <= keyframe.time {
+                continue;
+            }
+            let to = value(self, &next.value);
+            let (from, to, easing) = match self.shape(keyframe.tween, path) {
+                Shape::Hold => (from.clone(), from, Easing::LINEAR),
+                Shape::Jump => (to.clone(), to, Easing::LINEAR),
+                Shape::Ease(easing) => (from, to, easing),
+            };
+            if from == to && held.as_ref() == Some(&from) {
+                continue;
+            }
+            held = Some(to.clone());
+            push(keyframe.time, next.time, from, to, easing)?;
+        }
+        Ok(events)
+    }
+
+    fn numbers(
+        &mut self,
+        keyframes: &[Keyframe<f32>],
+        default: f64,
+        factor: f64,
+        path: &str,
+    ) -> Result<Vec<Event>, FormatError> {
+        self.events(
+            keyframes,
+            Some(EventValue::Number(default)),
+            |converter, value| EventValue::Number(converter.number(*value, factor, path)),
+            path,
+        )
+    }
+
+    /// The first segment of an animation that URC does not stack.
+    fn single<'a, T>(&mut self, anim: &'a Anim<T>, path: &str) -> Option<&'a [Keyframe<T>]> {
+        let active = active(anim);
+        if active.len() > 1 {
+            self.warn(
+                "pbc.extra_layers",
+                "an animation that does not stack has more than one layer; only the first is kept",
+                path,
+            );
+        }
+        active.first().map(|(_, keyframes)| *keyframes)
+    }
+
+    /// Speed events from the height a line's notes have travelled, which is the integral of the speed.
+    fn speeds(&mut self, keyframes: &[Keyframe<f32>], path: &str) -> Result<Vec<Event>, FormatError> {
+        let mut events = Vec::new();
+        for pair in keyframes.windows(2) {
+            let [start, end] = pair else { continue };
+            let height = f64::from(end.value) - f64::from(start.value);
+            if !height.is_finite() {
+                self.warn("pbc.invalid_number", "a number is not finite; 0 is used instead", path);
+                continue;
+            }
+            if end.time <= start.time {
+                if height != 0.0 {
+                    self.warn(
+                        "pbc.height_jump",
+                        "the notes jump closer to the line, which speed cannot do",
+                        path,
+                    );
+                }
+                continue;
+            }
+            let mean = height / (f64::from(end.time - start.time) / 1000.0);
+            // The speed is the mean times the slope of the easing, which changes at a steady rate for the quadratic
+            // curves Phira uses for speed changes.
+            let slopes = match start.tween {
+                Tween::Static(2) => Some((1.0, 1.0)),
+                Tween::Static(0 | 1) | Tween::Clamped(0 | 1, _) => {
+                    if height != 0.0 {
+                        self.warn(
+                            "pbc.height_jump",
+                            "the notes jump closer to the line, which speed cannot do",
+                            path,
+                        );
+                    }
+                    Some((0.0, 0.0))
+                }
+                Tween::Static(QUAD_IN) => Some((0.0, 2.0)),
+                Tween::Static(QUAD_OUT) => Some((2.0, 0.0)),
+                Tween::Clamped(QUAD_IN, [a, b]) => {
+                    let (a, b) = (f64::from(a), f64::from(b));
+                    (a + b != 0.0).then(|| (2.0 * a / (a + b), 2.0 * b / (a + b)))
+                }
+                Tween::Clamped(QUAD_OUT, [a, b]) => {
+                    let (a, b) = (f64::from(a), f64::from(b));
+                    let total = 2.0 - a - b;
+                    (total != 0.0).then(|| (2.0 * (1.0 - a) / total, 2.0 * (1.0 - b) / total))
+                }
+                _ => None,
+            };
+            let (from, to) = slopes.unwrap_or_else(|| {
+                self.warn(
+                    "pbc.approximate_speed",
+                    "a speed change follows a curve that speed events cannot follow; its mean speed is used",
+                    path,
+                );
+                (1.0, 1.0)
+            });
+            let speed = |slope: f64| EventValue::Number(rounded(mean * slope / SPEED_RATIO, SPEED_DIGITS));
+            events.push(Event {
+                start: seconds(start.time)?,
+                end: seconds(end.time)?,
+                from: speed(from),
+                to: speed(to),
+                easing: Easing::LINEAR,
+                extensions: Extensions::new(),
+            });
+        }
+        // After the last keyframe the height stays, so the notes stop.
+        if let (Some(last), Some(event)) = (keyframes.last(), events.last())
+            && event.to != EventValue::Number(0.0)
+        {
+            let end = seconds(last.time)?;
+            events.push(Event {
+                start: end,
+                end,
+                from: EventValue::Number(0.0),
+                to: EventValue::Number(0.0),
+                easing: Easing::LINEAR,
+                extensions: Extensions::new(),
+            });
+        }
+        Ok(events)
+    }
+
+    fn controls(&mut self, anim: &Anim<f32>, path: &str) -> Vec<ControlPoint> {
+        let Some(keyframes) = self.single(anim, path) else {
+            return Vec::new();
+        };
+        let last = keyframes.len() - 1;
+        keyframes
+            .iter()
+            .enumerate()
+            .map(|(index, keyframe)| {
+                let curve = match self.shape(keyframe.tween, path) {
+                    Shape::Ease(Easing {
+                        curve,
+                        range: None,
+                        bezier: None,
+                    }) => curve,
+                    // The last point's curve is never used.
+                    _ if index == last => EasingCurve::Linear,
+                    _ => {
+                        self.warn(
+                            "pbc.approximate_control",
+                            "a note control curve has an easing that RPE controls cannot hold; it is read as linear",
+                            path,
+                        );
+                        EasingCurve::Linear
+                    }
+                };
+                ControlPoint {
+                    distance: f64::from(keyframe.time) / 1000.0,
+                    value: self.number(keyframe.value, 1.0, path),
+                    curve,
+                }
+            })
+            .collect()
+    }
+
+    fn note(&mut self, note: &decode::Note, path: &str) -> Result<LineNote, FormatError> {
+        let object = &note.object;
+        let (x, x_constant) = constant(&object.x);
+        let (y, y_constant) = constant(&object.y);
+        let (size, size_constant) = constant(&object.scale_x);
+        let (height, height_constant) = constant(&object.scale_y);
+        let (rotation, rotation_constant) = constant(&object.rotation);
+        let beat = seconds(note.time)?;
+        let alpha = active(&object.alpha);
+        let (alpha, visible_time, alpha_animated) = match alpha.as_slice() {
+            [] => (ALPHA, ALWAYS_VISIBLE, false),
+            [(_, [only])] => (self.number(only.value, ALPHA, path), ALWAYS_VISIBLE, false),
+            // Phira shows a note `visibleTime` seconds early by turning it from invisible to visible then.
+            [(_, [hidden, shown])]
+                if hidden.value == 0.0 && hidden.tween == Tween::Static(0) && shown.time <= note.time =>
+            {
+                let visible_time = f64::from(note.time - shown.time) / 1000.0;
+                (self.number(shown.value, ALPHA, path), visible_time, false)
+            }
+            [.., (_, keyframes)] => {
+                let last = keyframes.last().map_or(1.0, |keyframe| keyframe.value);
+                (self.number(last, ALPHA, path), ALWAYS_VISIBLE, true)
+            }
+        };
+        let size = size.unwrap_or(1.0);
+        if alpha_animated
+            || !(x_constant && y_constant && size_constant && height_constant && rotation_constant)
+            || height.unwrap_or(1.0) != size
+            || rotation.unwrap_or(0.0) != 0.0
+        {
+            self.warn(
+                "pbc.note_animation",
+                "a note moves, turns or stretches on its own, which URC notes cannot do; its first values are kept",
+                path,
+            );
+        }
+        let speed = if note.speed.is_finite() {
+            rounded(f64::from(note.speed), F32_DIGITS)
+        } else {
+            self.warn("pbc.invalid_number", "a number is not finite; 0 is used instead", path);
+            0.0
+        };
+        // Phira moves a note away from the line by its offset times its speed.
+        let y_offset = self.number(y.unwrap_or(0.0), HALF_HEIGHT, path);
+        let y_offset = if speed == 0.0 {
+            y_offset
+        } else {
+            rounded(y_offset / speed, F32_DIGITS)
+        };
+        let (kind, end_beat) = match note.kind {
+            NoteKind::Tap => (LineNoteKind::Tap, beat),
+            NoteKind::Flick => (LineNoteKind::Flick, beat),
+            NoteKind::Drag => (LineNoteKind::Drag, beat),
+            NoteKind::Hold { end_time } => {
+                let end = Rational::from_f64_decimal(self.number(end_time, 1.0, path)).map_err(overflow("hold end"))?;
+                if end < beat {
+                    self.warn(
+                        "pbc.reversed_hold",
+                        "a hold ends before it starts; it is read as ending at once",
+                        path,
+                    );
+                }
+                (LineNoteKind::Hold, end.max(beat))
+            }
+        };
+        Ok(LineNote {
+            id: ObjectId(0),
+            kind,
+            beat,
+            end_beat,
+            position_x: self.number(x.unwrap_or(0.0), HALF_WIDTH, path),
+            side: if note.above { LineSide::Above } else { LineSide::Below },
+            is_fake: note.fake,
+            speed,
+            size: self.number(size, 1.0, path),
+            judge_area: 1.0,
+            y_offset,
+            visible_time,
+            alpha,
+            hitsound: None,
+            extensions: Extensions::new(),
+        })
+    }
+
+    fn line(&mut self, line: &decode::Line, path: &str, ids: &[ObjectId]) -> Result<JudgeLine, FormatError> {
+        let object = &line.object;
+        let layer_count = [&object.alpha, &object.rotation, &object.x, &object.y, &line.height]
+            .iter()
+            .filter_map(|anim| active(anim).last().map(|(index, _)| index + 1))
+            .max()
+            .unwrap_or(1);
+        let mut layers = vec![EventLayer::default(); layer_count];
+        for (index, keyframes) in active(&object.alpha) {
+            layers[index].alpha = self.numbers(keyframes, 0.0, ALPHA, path)?;
+        }
+        if active(&object.alpha).is_empty() {
+            // Phira draws a line without opacity keyframes fully opaque; RPE and URC would hide it.
+            layers[0].alpha = self.numbers(
+                &[Keyframe {
+                    time: 0,
+                    value: 1.0,
+                    tween: Tween::Static(0),
+                }],
+                0.0,
+                ALPHA,
+                path,
+            )?;
+        }
+        for (index, keyframes) in active(&object.rotation) {
+            layers[index].rotate = self.numbers(keyframes, 0.0, -1.0, path)?;
+        }
+        for (index, keyframes) in active(&object.x) {
+            layers[index].move_x = self.numbers(keyframes, 0.0, HALF_WIDTH, path)?;
+        }
+        for (index, keyframes) in active(&object.y) {
+            layers[index].move_y = self.numbers(keyframes, 0.0, HALF_HEIGHT, path)?;
+        }
+        for (index, keyframes) in active(&line.height) {
+            layers[index].speed = self.speeds(keyframes, path)?;
+        }
+
+        let mut extended = urg_urc::line::ExtendedEvents::default();
+        // Phira scales an image line by `2 / 1350` for every RPE unit, and a plain line by 1.
+        let scale_unit = if matches!(line.kind, LineKind::Texture(_)) {
+            1.0 / HALF_WIDTH
+        } else {
+            1.0
+        };
+        for (anim, events) in [
+            (&object.scale_x, &mut extended.scale_x),
+            (&object.scale_y, &mut extended.scale_y),
+        ] {
+            let default = [Keyframe {
+                time: 0,
+                value: 1.0,
+                tween: Tween::Static(0),
+            }];
+            let keyframes = self.single(anim, path).unwrap_or(&default);
+            *events = self.numbers(keyframes, 1.0, 1.0 / scale_unit, path)?;
+        }
+        if let Some(keyframes) = self.single(&line.color, path) {
+            extended.color = self.events(
+                keyframes,
+                Some(EventValue::Color([255; 3])),
+                |_, [red, green, blue, _]| EventValue::Color([*red, *green, *blue]),
+                path,
+            )?;
+        }
+        if let Some(keyframes) = self.single(&line.incline, path) {
+            extended.incline = self.numbers(keyframes, 0.0, 1.0, path)?;
+        }
+        let texture = match &line.kind {
+            LineKind::Normal => None,
+            LineKind::Texture(texture) => Some(texture.clone()),
+            LineKind::Text(text) => {
+                if let Some(keyframes) = self.single(text, path) {
+                    extended.text = self.events(keyframes, None, |_, text| EventValue::Text(text.clone()), path)?;
+                }
+                None
+            }
+            LineKind::Paint => {
+                self.warn("pbc.paint_line", "a line that paints is read as a plain line", path);
+                None
+            }
+        };
+
+        let controls = &line.controls;
+        let controls = LineControls {
+            alpha: self.controls(&controls.alpha, path),
+            position_x: self.controls(&controls.position, path),
+            size: self.controls(&controls.size, path),
+            y: self.controls(&controls.y, path),
+            skew: Vec::new(),
+        };
+
+        let parent = match line.parent {
+            None => None,
+            Some(index) => {
+                let parent = usize::try_from(index).ok().and_then(|index| ids.get(index)).copied();
+                if parent.is_none() {
+                    self.warn(
+                        "pbc.invalid_parent",
+                        "the parent line does not exist; it is ignored",
+                        path,
+                    );
+                }
+                parent
+            }
+        };
+        let mut extensions = Extensions::new();
+        if line.attach_ui != 0 {
+            match UI_ELEMENTS.get(usize::from(line.attach_ui) - 1) {
+                Some(name) => {
+                    let mut data = Map::new();
+                    data.insert("attachUi".into(), Value::from(*name));
+                    extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
+                }
+                None => self.warn(
+                    "pbc.unknown_ui",
+                    "the line carries an unknown interface element; it is ignored",
+                    path,
+                ),
+            }
+        }
+
+        let mut notes = Vec::with_capacity(line.notes.len());
+        for (index, note) in line.notes.iter().enumerate() {
+            notes.push(self.note(note, &format!("{path}.notes[{index}]"))?);
+        }
+        // The sort is stable, so notes at the same time keep their order, as the IDs given in `import` expect.
+        notes.sort_by_key(|note| note.beat);
+        Ok(JudgeLine {
+            id: ObjectId(0),
+            name: String::new(),
+            texture,
+            parent,
+            rotate_with_parent: line.rotate_with_parent,
+            z_order: line.z_index,
+            is_cover: !line.show_below,
+            bpm_factor: 1.0,
+            layers,
+            extended,
+            controls,
+            notes,
+            extensions,
+        })
+    }
+}
+
+impl ChartFormat for Pbc {
+    fn id(&self) -> &'static str {
+        FORMAT_ID
+    }
+
+    fn name(&self) -> &'static str {
+        "Phira binary chart (PBC)"
+    }
+
+    fn file_extensions(&self) -> &'static [&'static str] {
+        &["pbc"]
+    }
+
+    /// The format has no header, so this reads the whole file and accepts it only when it ends where the chart ends.
+    fn detect(&self, bytes: &[u8]) -> bool {
+        decode::chart(bytes).is_ok_and(|chart| chart.trailing == 0)
+    }
+
+    fn import(&self, bytes: &[u8]) -> Result<ImportOutput, FormatError> {
+        let raw = decode::chart(bytes).map_err(|error| FormatError::Unreadable {
+            message: format!("{} (at byte {})", error.message, error.offset),
+            location: None,
+        })?;
+        let mut converter = Converter {
+            diagnostics: Vec::new(),
+            reported: BTreeSet::new(),
+        };
+        if raw.trailing > 0 {
+            converter.diagnostics.push(Diagnostic::warning(
+                "pbc.trailing_data",
+                format!("{} bytes after the end of the chart are ignored", raw.trailing),
+            ));
+        }
+
+        let tempo = TempoMap::new(vec![TempoChange {
+            beat: Rational::ZERO,
+            bpm: Rational::from_integer(BPM),
+        }])
+        .map_err(|error| FormatError::Unreadable {
+            message: format!("invalid tempo: {error}"),
+            location: None,
+        })?;
+        let offset = converter.number(raw.offset, 1.0, "offset");
+        let offset = Rational::from_f64_decimal(offset).map_err(overflow("offset"))?;
+        let mut chart = Chart::new("chart", Rational::from_integer(BPM));
+        chart.timing = Timing { offset, tempo };
+
+        let mut ids = IdAllocator::new();
+        let mut source_map = SourceMap::new();
+        let line_ids: Vec<_> = raw.lines.iter().map(|_| ids.allocate()).collect();
+        let mut lines = Vec::with_capacity(raw.lines.len());
+        for (index, line) in raw.lines.iter().enumerate() {
+            let path = format!("lines[{index}]");
+            let mut judge_line = converter.line(line, &path, &line_ids)?;
+            judge_line.id = line_ids[index];
+            source_map.insert(chart.id.clone(), judge_line.id.0, at(&path));
+            lines.push(judge_line);
+        }
+        // Note IDs come after every line ID, in the order of the lines and of the notes' times.
+        for (index, line) in lines.iter_mut().enumerate() {
+            let mut order: Vec<_> = raw.lines[index]
+                .notes
+                .iter()
+                .enumerate()
+                .map(|(note, raw)| (raw.time, note))
+                .collect();
+            order.sort();
+            for (judge_note, (_, note)) in line.notes.iter_mut().zip(order) {
+                judge_note.id = ids.allocate();
+                source_map.insert(
+                    chart.id.clone(),
+                    judge_note.id.0,
+                    at(&format!("lines[{index}].notes[{note}]")),
+                );
+            }
+        }
+        chart.lines = Some(LinePlayfield {
+            lines,
+            ..LinePlayfield::default()
+        });
+
+        let settings = &raw.settings;
+        let mut data = Map::new();
+        for (key, value, default) in [
+            ("peAlphaExtension", settings.pe_alpha_extension, false),
+            ("holdPartialCover", settings.hold_partial_cover, false),
+            ("lineReferenceYAxis", settings.line_reference_y_axis, false),
+        ] {
+            if value != default {
+                data.insert(key.into(), Value::from(value));
+            }
+        }
+        if settings.line_length_scale != 1.0 {
+            let scale = converter.number(settings.line_length_scale, 1.0, "settings");
+            data.insert("lineLengthScale".into(), Value::from(scale));
+        }
+        chart.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
+
+        let mut document = Document::new();
+        document.charts.push(chart);
+        Ok(ImportOutput {
+            document,
+            diagnostics: converter.diagnostics,
+            source_map,
+        })
+    }
+
+    fn export(&self, _document: &Document, _options: &ExportOptions) -> Result<ExportOutput, FormatError> {
+        Err(FormatError::NothingToExport(
+            "writing Phira binary charts is not supported; write RPE or a Phira package instead".into(),
+        ))
+    }
+}

@@ -45,7 +45,7 @@ pub struct Job {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Select {
     /// Charts in any format: folders with `urc.json`, `maidata.txt` or a Phira information file; `.urc`, `.pez`,
-    /// `.adx` and `.pec` files; and `.json` files that read as URC, RPE or official Phigros charts.
+    /// `.adx`, `.pec` and `.pbc` files; and `.json` files that read as URC, RPE or official Phigros charts.
     Charts,
     /// URC folders, which hold `urc.json`.
     UrcFolders,
@@ -70,7 +70,7 @@ impl Select {
         let extension = path.extension().and_then(|ext| ext.to_str());
         match self {
             Self::Charts => match extension {
-                Some("urc" | "pez" | "adx" | "pec") => true,
+                Some("urc" | "pez" | "adx" | "pec" | "pbc") => true,
                 Some("json") => fs::read(path).is_ok_and(|bytes| {
                     matches!(detect_file(path, &bytes), Some(Format::Urc | Format::Rpe | Format::Pgr))
                 }),
@@ -309,7 +309,7 @@ impl ConvertSettings {
             Format::Urc => ".urc",
             Format::Pez => ".pez",
             Format::Adx => ".adx",
-            Format::Simai | Format::Rpe | Format::Pec | Format::Pgr => "",
+            Format::Simai | Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc => "",
         }
     }
 }

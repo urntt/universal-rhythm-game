@@ -10,6 +10,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use urg_converter::{Strategy, Target, convert};
+use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
@@ -153,10 +154,16 @@ fn damaged_official_phigros_charts_do_not_crash() {
 }
 
 #[test]
+fn damaged_phira_binary_charts_do_not_crash() {
+    fuzz(&Pbc, "pbc/features/chart.pbc", 1500);
+}
+
+#[test]
 fn the_samples_themselves_survive_the_pipeline() {
     assert!(!exercise(&Simai, &sample("simai/features/maidata.txt")));
     assert!(!exercise(&Pec, &sample("pec/features/chart.pec")));
     assert!(!exercise(&Pgr, &sample("pgr/features/chart.json")));
+    assert!(!exercise(&Pbc, &sample("pbc/features/chart.pbc")));
     assert!(!exercise(&Rpe, &sample("rpe/features/chart.json")));
     assert!(!exercise(&Simai, &sample("broken/maidata.txt")));
     assert!(!exercise(&Rpe, &sample("broken/truncated.json")));

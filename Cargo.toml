@@ -6,6 +6,7 @@ members = [
     "crates/core",
     "crates/editor",
     "crates/formats/adx",
+    "crates/formats/pbc",
     "crates/formats/pec",
     "crates/formats/pgr",
     "crates/formats/pez",
@@ -29,6 +30,7 @@ urg-converter = { path = "crates/converter", version = "0.1.0-alpha.1" }
 urg-core = { path = "crates/core", version = "0.1.0-alpha.1" }
 urg-editor = { path = "crates/editor", version = "0.1.0-alpha.1" }
 urg-format-adx = { path = "crates/formats/adx", version = "0.1.0-alpha.1" }
+urg-format-pbc = { path = "crates/formats/pbc", version = "0.1.0-alpha.1" }
 urg-format-pec = { path = "crates/formats/pec", version = "0.1.0-alpha.1" }
 urg-format-pgr = { path = "crates/formats/pgr", version = "0.1.0-alpha.1" }
 urg-format-pez = { path = "crates/formats/pez", version = "0.1.0-alpha.1" }

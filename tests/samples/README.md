@@ -9,6 +9,7 @@
 | `rpe/features/` | 一张 RPE 谱面，覆盖父子判定线、缓动事件、四种 Note、假 Note、下方 Note、BPM 变化和未知字段 |
 | `pec/features/` | 一张 PEC 谱面，覆盖两条判定线、瞬时与缓动事件、淡入淡出、变速、四种 Note、假 Note、下方 Note、同一行和单独一行的 `#` 与 `&`、BPM 变化 |
 | `pgr/features/` | 一张 Phigros 官方 JSON 谱面（`formatVersion` 3），覆盖两条 BPM 不同的判定线、移动、旋转、淡入、变速、四种 Note、上方与下方 Note |
+| `pbc/features/` | 一张 Phira 二进制谱面，由 `crates/formats/pbc` 的测试按 Phira 的写法生成（设置 `URG_WRITE_SAMPLES` 后运行测试即可重新生成），覆盖两层事件、截取区间与贝塞尔缓动、减速的流速、颜色、Tap、假 Hold、下方 Note、提前出现、音符控制曲线、图片线与父线、附着的界面元素、文字线和谱面设置 |
 | `broken/` | 故意写坏的文件，用来确认读取时报告问题而不崩溃 |
 
 样例没有附带音频和图片，读取时会提示缺少资源；需要资源的测试在临时目录里自己生成。

@@ -8,10 +8,10 @@
 | --- | --- |
 | [M1 功能范围](../VISION.md#m1-功能范围) | URC 模型与序列化、时间系统、Simai、RPE、资源打包解包、原格式往返、跨玩法转换（严格与尽力）、校验、错误定位、转换报告、CLI 的 `info`、`validate`、`import`、`export`、`convert`、`pack`、`unpack` 均已实现 |
 | [M1 验收的四条路径](../VISION.md#m1-验收标准) | 均有自动化测试，见[跨玩法转换](compatibility/conversion.md#验证) |
-| 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md)、[PEC](compatibility/pec.md)、[Phigros 官方谱面](compatibility/pgr.md)、[Phira 谱面包](compatibility/pez.md) 和 [AstroDX 谱面包](compatibility/adx.md)兼容说明 |
+| 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md)、[PEC](compatibility/pec.md)、[Phigros 官方谱面](compatibility/pgr.md)、[Phira 二进制谱面](compatibility/pbc.md)、[Phira 谱面包](compatibility/pez.md) 和 [AstroDX 谱面包](compatibility/adx.md)兼容说明 |
 | 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
 | 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21）；CI 中的 `cargo-llvm-cov` 覆盖率报告；`fuzz/` 中的 `cargo-fuzz` 目标与每周运行的 Fuzz 工作流 |
-| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39）；预编译 CLI 的构建与草稿发布流程（D40）；批量转换的输出命名模板与改名另存（D41）；RPE 控制曲线读作 URC 的 `controls`（D42）；CLI 手动检查更新（D43）；Phira `.pez` 谱面包读写（D44）；PEC 读取（D45）；Phigros 官方 JSON 读取（D46）；AstroDX `.adx` 谱面包读写（D47） |
+| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；CLI 批量校验与转换（D29）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39）；预编译 CLI 的构建与草稿发布流程（D40）；批量转换的输出命名模板与改名另存（D41）；RPE 控制曲线读作 URC 的 `controls`（D42）；CLI 手动检查更新（D43）；Phira `.pez` 谱面包读写（D44）；PEC 读取（D45）；Phigros 官方 JSON 读取（D46）；AstroDX `.adx` 谱面包读写（D47）；Phira 二进制谱面 PBC 读取（D48） |
 
 ## 下一步从哪里继续
 
@@ -20,6 +20,7 @@
 3. 用 Phira 和 MajdataPlay 等现有播放器打开 `urg convert` 的输出，核对时间、位置和动画。表现优先（D39）的汇聚、旋转和烟花参数沿用旧项目的试玩结果，在 URG 的输出上还没有实测。
 4. 处理 Fuzz 工作流发现的崩溃。CI 覆盖率任务在运行页面列出未覆盖的行，目前行覆盖约 92%，剩下的主要是溢出和 I/O 失败分支。
 5. 根据样谱结果修订 URC 0.1，再讨论 M2 常规功能与复杂特性的界线。
+6. 实现九项兼容目标中剩下的 MA2，并按 MajSimai 核对 Simai 语法的差异（如 `c` 标记）。
 
 ## 暂定决策记录
 
@@ -74,6 +75,7 @@
 | D45 | 新包 `urg-format-pec` 把 PhiEdit 的 PEC 读成判定线谱面，坐标换算为 RPE 单位，之后的转换和写出与 RPE 相同；暂不写出 PEC。命令和数值的含义按 Phira `prpr/src/parse/pec.rs` 核对：偏移提前 0.15 秒、`cv` 除以 5.85、重叠事件按结束拍排序后截断、`#`/`&` 可写在音符同一行、负不透明度原样保留。Phira 整张拒绝的情况（未知命令、参数错误、第一个事件就是动画）改为跳过该行或保持终值并逐项警告。缓动编号借用 `urg-format-rpe` 的表。`.pez` 按 `format` 或谱面内容选择 RPE 或 PEC；CLI、批量查找、`urg-wasm` 和 Fuzz 同步支持 | VISION 的 Phigros 系最低兼容目标包含 PEC，Phira 谱面包里也常见 PEC。写出 PEC 用处较小且会丢失 RPE 的扩展事件，暂缓；按“尽量读出并报告”的原则，坏行不让整张谱面失败 |
 | D46 | 新包 `urg-format-pgr` 把 Phigros 官方 JSON（`formatVersion` 1 和 3）读成判定线谱面，坐标换算为 RPE 单位；暂不写出。字段和数值按 Phira `prpr/src/parse/pgr.rs` 核对：时间为线自身 BPM 的 1/32 拍、版本 1 的打包坐标、旋转取反、流速乘 4.5、Hold 流速固定为 1、`floorPosition` 忽略。谱面 BPM 取第一条线，其他线的时间按 BPM 比例换算，避免 RPE 的 `bpmfactor`（Phira 忽略它）。Phira 整张拒绝的情况改为跳过并逐项警告。`.pez` 的 `format: pgr` 或内容为官方 JSON 时也能读取；CLI、批量查找、`urg-wasm` 和 Fuzz 同步支持 | VISION 的 Phigros 系最低兼容目标包含官方 JSON。写出官方格式需要把 RPE 的缓动、多层事件和父线烘焙成线性事件，工作量较大，暂缓 |
 | D47 | 新包 `urg-format-adx` 读写 AstroDX `.adx` 谱面包。包结构按 AstroDX 安装说明：zip 内一个或多个关卡文件夹，每个含 `maidata.txt`、`track.mp3`/`track.ogg`，可选 `bg.*` 和 `pv.mp4`。读取第一个关卡并报告其余关卡（库函数可指定关卡）；写出时只放一个以曲名命名的关卡文件夹，因为说明示例中压缩包包含关卡文件夹。Simai 文件夹的资源命名（`track`、`bg`、`pv`）移到 `urg_format_simai::folder` 统一定义，CLI 的 `cli.missing_music` 改为 `simai.missing_music`；同类资源多于一个时只改名第一个，其余保留原路径并报告 `simai.extra_resource`，避免互相覆盖。合集（`collections`、`manifest.json`）暂不处理 | 九项兼容目标之一；AstroDX 的详细包说明页面需要 JavaScript，没能读到，按安装说明的示例和旧项目的做法确定 |
+| D48 | 新包 `urg-format-pbc` 只读 Phira 二进制谱面（`.pbc`）。字节布局按 Phira `prpr/src/bin.rs` 核对，只参考行为。BPM 固定为 60，一拍即一秒；坐标、旋转、不透明度换算为 RPE 单位；流速由音符高度动画反推，线性和 Phira 由流速生成的二次缓动（含截取区间）准确还原，其他缓动用平均流速并报告；缩放、颜色、倾斜、文字和音符控制曲线只保留第一层；音符自身的动画只保留第一个值；`attachUi` 和谱面设置存入扩展字段 `pbc`。格式没有文件头，识别时完整解码且要求正好结束，命令行在其他格式之后才按内容尝试。`.pez` 中的 PBC 改为可读。写出 PBC 不支持 | 九项兼容目标之一。PBC 是 Phira 内部缓存的格式，写出它对其他播放器没有用处；需要给 Phira 用时写 RPE 或谱面包即可。样谱由测试中的写入器生成，尚未用 Phira 实际保存的文件核对 |
 
 ## 参考项目
 

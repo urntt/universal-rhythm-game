@@ -31,6 +31,7 @@ use std::io::Cursor;
 use thiserror::Error;
 use urg_converter::{ConversionError, Options, Report, Target};
 use urg_core::Diagnostic;
+use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
@@ -51,10 +52,12 @@ pub enum Format {
     Pec,
     /// Official Phigros JSON. Read only: exporting it fails.
     Pgr,
+    /// Phira binary chart. Read only: exporting it fails.
+    Pbc,
 }
 
 impl Format {
-    /// The name used in the JavaScript API and in the CLI: `urc`, `simai`, `rpe`, `pec` or `pgr`.
+    /// The name used in the JavaScript API and in the CLI: `urc`, `simai`, `rpe`, `pec`, `pgr` or `pbc`.
     pub fn name(self) -> &'static str {
         match self {
             Self::Urc => "urc",
@@ -62,6 +65,7 @@ impl Format {
             Self::Rpe => "rpe",
             Self::Pec => "pec",
             Self::Pgr => "pgr",
+            Self::Pbc => "pbc",
         }
     }
 
@@ -77,6 +81,7 @@ impl Format {
             "rpe" => Ok(Self::Rpe),
             "pec" => Ok(Self::Pec),
             "pgr" => Ok(Self::Pgr),
+            "pbc" => Ok(Self::Pbc),
             other => Err(ApiError::UnknownFormat(other.to_owned())),
         }
     }
@@ -88,6 +93,7 @@ impl Format {
             Self::Rpe => Some(&Rpe),
             Self::Pec => Some(&Pec),
             Self::Pgr => Some(&Pgr),
+            Self::Pbc => Some(&Pbc),
         }
     }
 }
@@ -108,8 +114,8 @@ pub fn parse_target(name: &str) -> Result<Target, ApiError> {
 /// Why a request failed.
 #[derive(Debug, Error)]
 pub enum ApiError {
-    /// The format name is not `urc`, `simai`, `rpe`, `pec` or `pgr`.
-    #[error("unknown format `{0}`; use urc, simai, rpe, pec or pgr")]
+    /// The format name is not `urc`, `simai`, `rpe`, `pec`, `pgr` or `pbc`.
+    #[error("unknown format `{0}`; use urc, simai, rpe, pec, pgr or pbc")]
     UnknownFormat(String),
     /// The playfield name is not `ring` or `lines`.
     #[error("unknown playfield `{0}`; use ring or lines")]
@@ -135,7 +141,7 @@ pub enum ApiError {
 }
 
 /// Tells which format some bytes are in: a ZIP archive or JSON with `"format": "urc"` is URC, then Simai, RPE,
-/// official Phigros JSON and PEC are tried in turn.
+/// official Phigros JSON, PEC and Phira's binary charts are tried in turn.
 pub fn detect(bytes: &[u8]) -> Option<Format> {
     let start = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
     let urc_json = start.trim_start().starts_with('{') && start.contains("\"format\"") && start.contains("\"urc\"");
@@ -149,6 +155,8 @@ pub fn detect(bytes: &[u8]) -> Option<Format> {
         Some(Format::Pgr)
     } else if Pec.detect(bytes) {
         Some(Format::Pec)
+    } else if Pbc.detect(bytes) {
+        Some(Format::Pbc)
     } else {
         None
     }

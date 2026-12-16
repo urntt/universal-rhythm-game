@@ -338,6 +338,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-format-pbc"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde_json",
+ "urg-core",
+ "urg-urc",
+]
+
+[[package]]
 name = "urg-format-pec"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -353,6 +362,7 @@ dependencies = [
  "serde_json",
  "serde_norway",
  "urg-core",
+ "urg-format-pbc",
  "urg-format-pec",
  "urg-format-pgr",
  "urg-format-rpe",
@@ -396,6 +406,7 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "urg-converter",
+ "urg-format-pbc",
  "urg-format-pec",
  "urg-format-pez",
  "urg-format-pgr",

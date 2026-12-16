@@ -1569,6 +1569,7 @@ dependencies = [
  "urg-converter",
  "urg-core",
  "urg-format-adx",
+ "urg-format-pbc",
  "urg-format-pec",
  "urg-format-pez",
  "urg-format-pgr",
@@ -1623,6 +1624,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-format-pbc"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde_json",
+ "urg-core",
+ "urg-format-rpe",
+ "urg-urc",
+]
+
+[[package]]
 name = "urg-format-pec"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -1638,6 +1649,7 @@ dependencies = [
  "serde_json",
  "serde_norway",
  "urg-core",
+ "urg-format-pbc",
  "urg-format-pec",
  "urg-format-pgr",
  "urg-format-rpe",
@@ -1690,6 +1702,7 @@ dependencies = [
  "urg-converter",
  "urg-core",
  "urg-editor",
+ "urg-format-pbc",
  "urg-format-pec",
  "urg-format-pgr",
  "urg-format-rpe",
@@ -1721,6 +1734,7 @@ dependencies = [
  "thiserror",
  "urg-converter",
  "urg-core",
+ "urg-format-pbc",
  "urg-format-pec",
  "urg-format-pgr",
  "urg-format-rpe",

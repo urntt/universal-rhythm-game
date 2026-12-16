@@ -1,6 +1,6 @@
 # 兼容性清单
 
-> 状态：M2 开发中，对应工具链 0.1.0-alpha.1（`urg-format-simai`、`urg-format-rpe`、`urg-format-pec`、`urg-format-pgr`、`urg-format-pez`、`urg-format-adx`、`urg-converter`）。常规功能与复杂特性的划分是暂定决策 D37，见[项目交接](../handoff.md#暂定决策记录)。
+> 状态：M2 开发中，对应工具链 0.1.0-alpha.1（`urg-format-simai`、`urg-format-rpe`、`urg-format-pec`、`urg-format-pgr`、`urg-format-pbc`、`urg-format-pez`、`urg-format-adx`、`urg-converter`）。常规功能与复杂特性的划分是暂定决策 D37，见[项目交接](../handoff.md#暂定决策记录)。
 
 本页按[兼容性与还原标准](../../VISION.md#兼容性与还原标准)列出工具链目前的支持情况。工具链只负责读取、写出和转换，所以这里评价两件事：
 
@@ -99,6 +99,23 @@ PEC 只读不写，所以没有原格式往返。读入后按判定线谱面处�
 
 细节见 [Phigros 官方谱面兼容说明](pgr.md)。
 
+## Phira 二进制谱面
+
+PBC 只读不写。读入后按判定线谱面处理，可写成 RPE 或 Phira 谱面包，跨玩法转换与 RPE 相同。
+
+| 功能 | 类别 | 读取 |
+| --- | --- | --- |
+| 偏移、判定线的移动、旋转、不透明度动画与多层事件 | 常规 | 完全支持：换算为 RPE 单位，60 BPM 下一拍为一秒 |
+| Tap、Drag、Hold、Flick，上方与下方音符，假音符，音符流速与提前出现时间 | 常规 | 完全支持 |
+| 流速（音符高度动画） | 常规 | 等效支持：线性与 Phira 生成的二次缓动准确还原，其他缓动报告 `pbc.approximate_speed` |
+| 缩放、颜色、倾斜、图片线、文字线、父线、层级、音符控制曲线 | 复杂 | 等效支持：不分层的动画有多层时只保留第一层，报告 `pbc.extra_layers` |
+| 附着的界面元素、谱面设置 | 复杂 | 暂不支持：存入扩展字段 `pbc`，写成 RPE 时不写回 |
+| 音符自身的动画、绘画线 | 复杂 | 近似支持：保留第一个值或读成普通线并报告 |
+| GIF 判定线 | 复杂 | 暂不支持：整张谱面无法读取，Phira 也不会把这种线写进 PBC |
+| 写出 PBC | 常规 | 暂不支持 |
+
+细节见 [Phira 二进制谱面兼容说明](pbc.md)。
+
 ## Phira 谱面包
 
 | 功能 | 类别 | 原格式往返 |
@@ -107,10 +124,9 @@ PEC 只读不写，所以没有原格式往返。读入后按判定线谱面处�
 | `info.yml` 的元数据、资源、偏移 | 常规 | 完全支持：偏移合并进谱面，写出时写在 `chart.json` 中 |
 | `info.txt`、`info.csv` 与无信息文件时的推断 | 常规 | 完全支持读取；写出时统一写 `info.yml` |
 | 预览区间、宽高比、背景暗度等 Phira 设置 | 复杂 | 暂不支持：原样写回 |
-| 包内的 PEC、Phigros 官方 JSON 谱面 | 常规 | 支持读取，写出时改为 RPE |
-| 包内的 PBC 谱面 | 常规 | 暂不支持：拒绝读取并说明原因 |
+| 包内的 PEC、Phigros 官方 JSON 和 PBC 谱面 | 常规 | 支持读取，写出时改为 RPE |
 
-包内的 RPE、PEC 和官方谱面按前几节处理，跨玩法转换与 RPE 相同。细节见 [Phira 谱面包兼容说明](pez.md)。
+包内的 RPE、PEC、官方谱面和 PBC 按前几节处理，跨玩法转换与 RPE 相同。细节见 [Phira 谱面包兼容说明](pez.md)。
 
 ## AstroDX 谱面包
 
@@ -124,7 +140,7 @@ PEC 只读不写，所以没有原格式往返。读入后按判定线谱面处�
 
 ## 测试样谱与结果
 
-- 样谱都由贡献者手写，按 CC0-1.0 发布，见 [`tests/samples/`](../../tests/samples/README.md)。`simai/features/`、`rpe/features/`、`pec/features/` 和 `pgr/features/` 覆盖上表的常规功能，`broken/` 用来确认损坏的文件只会报告问题。
+- 样谱都由贡献者手写，按 CC0-1.0 发布，见 [`tests/samples/`](../../tests/samples/README.md)。`simai/features/`、`rpe/features/`、`pec/features/`、`pgr/features/` 和 `pbc/features/` 覆盖上表的常规功能，`broken/` 用来确认损坏的文件只会报告问题。
 - 原格式往返由各格式适配器的单元测试和 `tests/tests/edit_round_trip.rs` 检查；跨玩法转换由 [`crates/converter/tests/cross.rs`](../../crates/converter/tests/cross.rs) 和 CLI 测试检查，见[跨玩法转换的验证](conversion.md#验证)。
 - 每次推送都在 Windows、Linux 和 macOS 上运行全部测试，结果见 GitHub Actions 的 CI 工作流。Fuzz 工作流每周用随机输入检查读取器不会崩溃。
 
