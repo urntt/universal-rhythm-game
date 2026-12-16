@@ -1,0 +1,749 @@
+//! Writing PEC text from a judgment line chart, the reverse of the reader in the crate root.
+//!
+//! PEC has one event layer per line and sets x and y together, so the writer reads the summed layers at every
+//! point where any event starts or ends, and writes the values in between as tweens. Splitting a tween this way is
+//! exact for linear easing; other easings are kept only when one event covers the whole stretch, and are otherwise
+//! written as linear and reported.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+use urg_core::{Diagnostic, Location, Rational};
+use urg_format_rpe::curve_to_id;
+use urg_urc::line::{Easing, EasingCurve, Event, EventLayer, EventValue, JudgeLine, LineNote, LineNoteKind, LineSide};
+use urg_urc::{Chart, FormatError};
+
+use crate::{NOTE_UNIT, OFFSET_SHIFT, Property, RPE_HALF_WIDTH};
+
+/// Digits after the decimal point in written numbers. Beats that need more are rounded and reported.
+const DECIMALS: i32 = 6;
+
+/// One stretch of a line's animation, as PEC writes it.
+#[derive(Debug, Clone, PartialEq)]
+enum Step {
+    /// Values set at a beat.
+    Set { beat: Rational, values: Vec<f64> },
+    /// Values reached at `end`, starting from the previous step's values at `start`.
+    Tween {
+        start: Rational,
+        end: Rational,
+        values: Vec<f64>,
+        curve: EasingCurve,
+    },
+}
+
+/// The result of sampling one or more properties.
+struct Steps {
+    steps: Vec<Step>,
+    /// Some stretch had an easing that PEC cannot write there, and was written as linear.
+    approximated: bool,
+}
+
+/// Whether an easing is a plain curve with no range or Bézier handles.
+fn plain(easing: &Easing) -> Option<EasingCurve> {
+    (easing.range.is_none() && easing.bezier.is_none()).then_some(easing.curve)
+}
+
+/// The numeric events of one layer of one property, sorted by start, read the way
+/// [`urg_urc::animation::number_at`] reads them: the latest event that has started decides the value.
+struct Track<'a> {
+    events: Vec<(&'a Event, f64, f64)>,
+}
+
+impl<'a> Track<'a> {
+    fn new(events: &'a [Event]) -> Self {
+        let mut events: Vec<(&Event, f64, f64)> = events
+            .iter()
+            .filter_map(|event| match (&event.from, &event.to) {
+                (EventValue::Number(from), EventValue::Number(to)) => Some((event, *from, *to)),
+                _ => None,
+            })
+            .collect();
+        events.sort_by_key(|(event, _, _)| event.start);
+        Self { events }
+    }
+
+    /// The event deciding the value at `beat`: the last one starting at or before it (strictly before it when
+    /// `before` is set), or the first event when none has started.
+    fn current(&self, beat: Rational, before: bool) -> Option<&(&'a Event, f64, f64)> {
+        let started = self.events.partition_point(|(event, _, _)| {
+            if before {
+                event.start < beat
+            } else {
+                event.start <= beat
+            }
+        });
+        match started {
+            0 => self.events.first(),
+            index => self.events.get(index - 1),
+        }
+    }
+
+    fn value(&self, beat: Rational, before: bool) -> Option<f64> {
+        let &(event, from, to) = self.current(beat, before)?;
+        if beat < event.start {
+            return Some(from);
+        }
+        if beat >= event.end {
+            return Some(to);
+        }
+        let progress = beat
+            .checked_sub(event.start)
+            .and_then(|elapsed| {
+                event
+                    .end
+                    .checked_sub(event.start)
+                    .and_then(|length| elapsed.checked_div(length))
+            })
+            .map_or(1.0, Rational::to_f64);
+        Some(from + (to - from) * event.easing.apply(progress))
+    }
+}
+
+/// Turns the summed event lists of each property into PEC steps.
+///
+/// `properties[i]` holds the event lists, one per layer, whose values add up to property `i`; `defaults[i]` is the
+/// property's value where it has no events. A stretch between two breakpoints keeps the curve of the events that
+/// cover exactly that stretch when they share a plain curve; otherwise it is linear, which is exact when the
+/// covering events are linear too.
+fn sample(properties: &[Vec<&[Event]>], defaults: &[f64]) -> Steps {
+    let tracks: Vec<Vec<Track<'_>>> = properties
+        .iter()
+        .map(|layers| layers.iter().map(|events| Track::new(events)).collect())
+        .collect();
+    let mut breaks: Vec<Rational> = tracks
+        .iter()
+        .flatten()
+        .flat_map(|track| track.events.iter().flat_map(|(event, _, _)| [event.start, event.end]))
+        .collect();
+    breaks.sort();
+    breaks.dedup();
+    let values = |beat: Rational, before: bool| -> Vec<f64> {
+        tracks
+            .iter()
+            .zip(defaults)
+            .map(|(layers, default)| {
+                let values: Vec<f64> = layers.iter().filter_map(|track| track.value(beat, before)).collect();
+                if values.is_empty() {
+                    *default
+                } else {
+                    values.iter().sum()
+                }
+            })
+            .collect()
+    };
+    let mut steps = Vec::new();
+    let mut approximated = false;
+    let mut current: Option<Vec<f64>> = None;
+    for (index, &beat) in breaks.iter().enumerate() {
+        let at = values(beat, false);
+        if current.as_ref() != Some(&at) {
+            steps.push(Step::Set {
+                beat,
+                values: at.clone(),
+            });
+            current = Some(at);
+        }
+        let Some(&next) = breaks.get(index + 1) else { break };
+        // The events that change a value between this breakpoint and the next.
+        let covering: Vec<&Event> = tracks
+            .iter()
+            .flatten()
+            .filter_map(|track| track.current(beat, false))
+            .filter(|(event, from, to)| event.start <= beat && event.end >= next && from != to)
+            .map(|(event, _, _)| *event)
+            .collect();
+        if covering.is_empty() {
+            continue;
+        }
+        // The values just before `next`: an event starting there jumps, which the next breakpoint writes.
+        let end = values(next, true);
+        let shared = covering
+            .iter()
+            .all(|event| event.start == beat && event.end == next)
+            .then(|| {
+                covering
+                    .iter()
+                    .map(|event| plain(&event.easing))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .flatten()
+            .filter(|curves| curves.iter().all(|curve| *curve == curves[0]))
+            .map(|curves| curves[0]);
+        let curve = shared.unwrap_or_else(|| {
+            if covering
+                .iter()
+                .any(|event| plain(&event.easing) != Some(EasingCurve::Linear))
+            {
+                approximated = true;
+            }
+            EasingCurve::Linear
+        });
+        steps.push(Step::Tween {
+            start: beat,
+            end: next,
+            values: end.clone(),
+            curve,
+        });
+        current = Some(end);
+    }
+    Steps { steps, approximated }
+}
+
+/// Formats a number with at most [`DECIMALS`] digits after the point, without trailing zeros.
+fn number(value: f64) -> String {
+    let scale = 10f64.powi(DECIMALS);
+    let rounded = (value * scale).round() / scale;
+    let text = format!("{rounded:.6}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0".to_owned() } else { text.to_owned() }
+}
+
+/// Turns an RPE-unit value back into the PEC value the reader turns into it.
+fn from_rpe(property: Property, value: f64) -> f64 {
+    match property {
+        Property::X => (value / crate::RPE_HALF_WIDTH + 1.0) * NOTE_UNIT,
+        Property::Y => (value / crate::RPE_HALF_HEIGHT + 1.0) * crate::CANVAS_HEIGHT / 2.0,
+        Property::Rotate => value,
+        Property::Alpha if value >= 0.0 => value,
+        Property::Alpha => value / 255.0,
+        Property::Speed => value / crate::SPEED_TO_RPE,
+    }
+}
+
+/// Counts of content that PEC cannot hold, reported once each after writing.
+#[derive(Default)]
+struct Losses {
+    counts: BTreeMap<&'static str, (usize, Option<u64>)>,
+}
+
+impl Losses {
+    fn add(&mut self, code: &'static str, object: u64) {
+        let entry = self.counts.entry(code).or_insert((0, Some(object)));
+        entry.0 += 1;
+    }
+}
+
+fn loss_message(code: &str, count: usize) -> String {
+    match code {
+        "pec.export.beat_rounded" => format!(
+            "{count} beat(s) have no decimal with {DECIMALS} digits and were rounded; write RPE to keep them exact"
+        ),
+        "pec.export.layers" => {
+            format!("{count} line(s) have several event layers; PEC has one, so their values were added together")
+        }
+        "pec.export.easing" => format!(
+            "{count} line animation(s) had easings that PEC cannot write where they overlap other events, or partial \
+             easings; they were written as linear"
+        ),
+        "pec.export.fade_curve" => {
+            format!("{count} opacity fade(s) had a curve; PEC fades are always linear")
+        }
+        "pec.export.speed_tween" => format!(
+            "{count} gradual speed change(s) became a step to the average speed, since PEC speed changes are instant"
+        ),
+        "pec.export.parent" => {
+            format!("{count} line(s) had a parent line; PEC lines move on their own, so they no longer follow it")
+        }
+        "pec.export.extended" => format!("{count} line(s) lost scale, color, text or incline events"),
+        "pec.export.controls" => format!("{count} line(s) lost their position-based note controls"),
+        "pec.export.line_looks" => {
+            format!("{count} line(s) lost their name, texture, drawing order, cover setting, BPM factor or extensions")
+        }
+        "pec.export.note_looks" => format!(
+            "{count} note(s) lost their judgment width, height offset, visible time, opacity, hit sound or extensions"
+        ),
+        _ => format!("{count} item(s) could not be written"),
+    }
+}
+
+/// Writes one chart as PEC text.
+pub(crate) fn write_chart(chart: &Chart) -> Result<(String, Vec<Diagnostic>), FormatError> {
+    let Some(playfield) = &chart.lines else {
+        return Err(FormatError::NothingToExport(format!(
+            "chart `{}` has no judgment line playfield",
+            chart.id
+        )));
+    };
+    let mut diagnostics = Vec::new();
+    let mut losses = Losses::default();
+    let mut text = String::new();
+    let shift =
+        Rational::new(OFFSET_SHIFT.0, OFFSET_SHIFT.1).map_err(|error| FormatError::Overflow(error.to_string()))?;
+    let offset = chart
+        .timing
+        .offset
+        .checked_add(shift)
+        .and_then(|seconds| seconds.checked_mul(Rational::from_integer(1000)))
+        .map_err(|error| FormatError::Overflow(format!("offset: {error}")))?;
+    let mut beats = Beats {
+        losses: &mut losses,
+        object: 0,
+    };
+    let _ = writeln!(text, "{}", number(offset.to_f64()));
+    for change in chart.timing.tempo.changes() {
+        let beat = beats.write(change.beat);
+        let _ = writeln!(text, "bp {beat} {}", number(change.bpm.to_f64()));
+    }
+    for (index, line) in playfield.lines.iter().enumerate() {
+        beats.object = line.id.0;
+        write_line(&mut text, index, line, &mut beats);
+    }
+    for (index, line) in playfield.lines.iter().enumerate() {
+        let mut notes: Vec<&LineNote> = line.notes.iter().collect();
+        notes.sort_by_key(|note| note.beat);
+        for note in notes {
+            beats.object = note.id.0;
+            write_note(&mut text, index, note, &mut beats);
+        }
+    }
+    for (code, (count, object)) in losses.counts {
+        let mut diagnostic = Diagnostic::warning(code, loss_message(code, count));
+        if let Some(object) = object {
+            diagnostic = diagnostic.at(Location::Object {
+                chart: chart.id.clone(),
+                object,
+            });
+        }
+        diagnostics.push(diagnostic);
+    }
+    Ok((text, diagnostics))
+}
+
+/// Writes beats, counting the ones that had to be rounded.
+struct Beats<'a> {
+    losses: &'a mut Losses,
+    /// The object the beats belong to, for the report.
+    object: u64,
+}
+
+impl Beats<'_> {
+    fn write(&mut self, beat: Rational) -> String {
+        let text = number(beat.to_f64());
+        let exact = Rational::parse_decimal(&text).is_ok_and(|read| read == beat);
+        if !exact {
+            self.losses.add("pec.export.beat_rounded", self.object);
+        }
+        text
+    }
+}
+
+fn write_line(text: &mut String, index: usize, line: &JudgeLine, beats: &mut Beats<'_>) {
+    let id = line.id.0;
+    let non_empty = line.layers.iter().filter(|layer| !is_empty(layer)).count();
+    if non_empty > 1 {
+        beats.losses.add("pec.export.layers", id);
+    }
+    if line.parent.is_some() {
+        beats.losses.add("pec.export.parent", id);
+    }
+    let extended = &line.extended;
+    if !(extended.scale_x.is_empty()
+        && extended.scale_y.is_empty()
+        && extended.color.is_empty()
+        && extended.text.is_empty()
+        && extended.incline.is_empty())
+    {
+        beats.losses.add("pec.export.extended", id);
+    }
+    if line.controls != Default::default() {
+        beats.losses.add("pec.export.controls", id);
+    }
+    if !line.name.is_empty()
+        || line.texture.is_some()
+        || line.z_order != 0
+        || !line.is_cover
+        || line.bpm_factor != 1.0
+        || !line.extensions.is_empty()
+    {
+        beats.losses.add("pec.export.line_looks", id);
+    }
+    let pick = |get: fn(&EventLayer) -> &Vec<Event>| -> Vec<&[Event]> {
+        line.layers.iter().map(|layer| get(layer).as_slice()).collect()
+    };
+
+    let position = sample(&[pick(|layer| &layer.move_x), pick(|layer| &layer.move_y)], &[0.0, 0.0]);
+    if position.approximated {
+        beats.losses.add("pec.export.easing", id);
+    }
+    let has = |get: fn(&EventLayer) -> &Vec<Event>| line.layers.iter().any(|layer| !get(layer).is_empty());
+    if has(|layer| &layer.move_x) || has(|layer| &layer.move_y) {
+        for step in position.steps {
+            match step {
+                Step::Set { beat, values } => {
+                    let beat = beats.write(beat);
+                    let (x, y) = (from_rpe(Property::X, values[0]), from_rpe(Property::Y, values[1]));
+                    let _ = writeln!(text, "cp {index} {beat} {} {}", number(x), number(y));
+                }
+                Step::Tween {
+                    start,
+                    end,
+                    values,
+                    curve,
+                } => {
+                    let (start, end) = (beats.write(start), beats.write(end));
+                    let (x, y) = (from_rpe(Property::X, values[0]), from_rpe(Property::Y, values[1]));
+                    let curve = curve_to_id(curve);
+                    let _ = writeln!(text, "cm {index} {start} {end} {} {} {curve}", number(x), number(y));
+                }
+            }
+        }
+    }
+
+    let single = [
+        (Property::Rotate, pick(|layer| &layer.rotate), "cd", "cr"),
+        (Property::Alpha, pick(|layer| &layer.alpha), "ca", "cf"),
+        (Property::Speed, pick(|layer| &layer.speed), "cv", "cv"),
+    ];
+    for (property, layers, set, tween) in single {
+        if layers.iter().all(|events| events.is_empty()) {
+            continue;
+        }
+        let sampled = sample(&[layers], &[0.0]);
+        if sampled.approximated && property == Property::Rotate {
+            beats.losses.add("pec.export.easing", id);
+        }
+        let mut last = None;
+        for step in sampled.steps {
+            match step {
+                Step::Set { beat, values } => {
+                    let beat = beats.write(beat);
+                    let _ = writeln!(text, "{set} {index} {beat} {}", number(from_rpe(property, values[0])));
+                    last = Some(values[0]);
+                }
+                Step::Tween {
+                    start,
+                    end,
+                    values,
+                    curve,
+                } => match property {
+                    Property::Rotate => {
+                        let (start, end) = (beats.write(start), beats.write(end));
+                        let value = number(from_rpe(property, values[0]));
+                        let _ = writeln!(text, "{tween} {index} {start} {end} {value} {}", curve_to_id(curve));
+                    }
+                    Property::Alpha => {
+                        if curve != EasingCurve::Linear || sampled.approximated {
+                            beats.losses.add("pec.export.fade_curve", id);
+                        }
+                        let (start, end) = (beats.write(start), beats.write(end));
+                        let value = number(from_rpe(property, values[0]));
+                        let _ = writeln!(text, "{tween} {index} {start} {end} {value}");
+                    }
+                    _ => {
+                        // PEC speed changes are instant: hold the average over the stretch, which covers the same
+                        // distance as a linear change. The next breakpoint sets the end value.
+                        beats.losses.add("pec.export.speed_tween", id);
+                        let average = (last.unwrap_or(values[0]) + values[0]) / 2.0;
+                        let start = beats.write(start);
+                        let _ = writeln!(text, "{set} {index} {start} {}", number(from_rpe(property, average)));
+                        let end = beats.write(end);
+                        let _ = writeln!(text, "{set} {index} {end} {}", number(from_rpe(property, values[0])));
+                        last = Some(values[0]);
+                    }
+                },
+            }
+        }
+    }
+}
+
+fn is_empty(layer: &EventLayer) -> bool {
+    layer.move_x.is_empty()
+        && layer.move_y.is_empty()
+        && layer.rotate.is_empty()
+        && layer.alpha.is_empty()
+        && layer.speed.is_empty()
+}
+
+fn write_note(text: &mut String, index: usize, note: &LineNote, beats: &mut Beats<'_>) {
+    let command = match note.kind {
+        LineNoteKind::Tap => "n1",
+        LineNoteKind::Hold => "n2",
+        LineNoteKind::Flick => "n3",
+        LineNoteKind::Drag => "n4",
+    };
+    let beat = beats.write(note.beat);
+    let end = if note.kind == LineNoteKind::Hold {
+        format!(" {}", beats.write(note.end_beat))
+    } else {
+        String::new()
+    };
+    let x = number(note.position_x / RPE_HALF_WIDTH * NOTE_UNIT);
+    let above = u8::from(note.side == LineSide::Above);
+    let fake = u8::from(note.is_fake);
+    let _ = writeln!(text, "{command} {index} {beat}{end} {x} {above} {fake}");
+    let _ = writeln!(text, "# {}", number(note.speed));
+    let _ = writeln!(text, "& {}", number(note.size));
+    if note.judge_area != 1.0
+        || note.y_offset != 0.0
+        || note.visible_time < 999_999.0
+        || note.alpha != 255.0
+        || note.hitsound.is_some()
+        || !note.extensions.is_empty()
+    {
+        beats.losses.add("pec.export.note_looks", note.id.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use urg_urc::line::LinePlayfield;
+    use urg_urc::{ChartFormat, Document, ExportOptions, Extensions, ObjectId};
+
+    use super::*;
+    use crate::Pec;
+
+    const SAMPLE: &str = include_str!("../../../../tests/samples/pec/features/chart.pec");
+
+    fn beat(value: i64) -> Rational {
+        Rational::from_integer(value)
+    }
+
+    fn event(start: i64, end: i64, from: f64, to: f64, curve: EasingCurve) -> Event {
+        Event {
+            start: beat(start),
+            end: beat(end),
+            from: EventValue::Number(from),
+            to: EventValue::Number(to),
+            easing: Easing {
+                curve,
+                range: None,
+                bezier: None,
+            },
+            extensions: Extensions::new(),
+        }
+    }
+
+    fn line(layers: Vec<EventLayer>) -> JudgeLine {
+        JudgeLine {
+            id: ObjectId(1),
+            name: String::new(),
+            texture: None,
+            parent: None,
+            rotate_with_parent: false,
+            z_order: 0,
+            is_cover: true,
+            bpm_factor: 1.0,
+            layers,
+            extended: Default::default(),
+            controls: Default::default(),
+            notes: Vec::new(),
+            extensions: Extensions::new(),
+        }
+    }
+
+    fn write(lines: Vec<JudgeLine>) -> (String, Vec<String>) {
+        let mut chart = Chart::new("chart", beat(120));
+        chart.lines = Some(LinePlayfield {
+            lines,
+            ..LinePlayfield::default()
+        });
+        let (text, diagnostics) = write_chart(&chart).expect("the chart writes");
+        (
+            text,
+            diagnostics.into_iter().map(|diagnostic| diagnostic.code).collect(),
+        )
+    }
+
+    /// The commands after the offset and BPM lines.
+    fn commands(text: &str) -> Vec<&str> {
+        text.lines().skip(2).collect()
+    }
+
+    #[test]
+    fn the_sample_reads_back_the_same_and_writes_the_same_text() {
+        let first = Pec.import(SAMPLE.as_bytes()).unwrap().document;
+        let written = Pec.export(&first, &ExportOptions::default()).unwrap();
+        assert!(written.diagnostics.is_empty(), "{:?}", written.diagnostics);
+        let second = Pec.import(&written.bytes).unwrap();
+        assert!(second.diagnostics.is_empty(), "{:?}", second.diagnostics);
+        let again = Pec.export(&second.document, &ExportOptions::default()).unwrap();
+        assert_eq!(
+            String::from_utf8(again.bytes).unwrap(),
+            String::from_utf8(written.bytes).unwrap()
+        );
+        let (a, b) = (&first.charts[0], &second.document.charts[0]);
+        assert_eq!(a.timing, b.timing);
+        let (a, b) = (&a.lines.as_ref().unwrap().lines, &b.lines.as_ref().unwrap().lines);
+        assert_eq!(a.len(), b.len());
+        for (a, b) in a.iter().zip(b) {
+            let ids = |line: &JudgeLine| -> Vec<LineNote> {
+                line.notes
+                    .iter()
+                    .map(|note| LineNote {
+                        id: ObjectId(0),
+                        ..note.clone()
+                    })
+                    .collect()
+            };
+            assert_eq!(ids(a), ids(b));
+            assert_eq!(a.layers, b.layers);
+        }
+    }
+
+    #[test]
+    fn offset_and_tempo_are_written_back() {
+        let mut chart = Chart::new("chart", beat(150));
+        chart.timing.offset = Rational::new(1, 4).unwrap();
+        chart.lines = Some(LinePlayfield::default());
+        let (text, _) = write_chart(&chart).unwrap();
+        // Phira plays PEC 0.15 seconds early, so 0.25 seconds is written as 400 milliseconds.
+        assert_eq!(text, "400\nbp 0 150\n");
+        assert!(write_chart(&Chart::new("ring", beat(120))).is_err());
+    }
+
+    #[test]
+    fn x_and_y_events_that_do_not_line_up_are_split() {
+        let layer = EventLayer {
+            move_x: vec![event(0, 4, 0.0, 675.0, EasingCurve::Linear)],
+            move_y: vec![event(2, 6, 0.0, 450.0, EasingCurve::Linear)],
+            ..EventLayer::default()
+        };
+        let (text, codes) = write(vec![line(vec![layer])]);
+        assert_eq!(
+            commands(&text),
+            [
+                "cp 0 0 1024 700",
+                "cm 0 0 2 1536 700 1",
+                "cm 0 2 4 2048 1050 1",
+                "cm 0 4 6 2048 1400 1"
+            ]
+        );
+        // Splitting linear changes is exact.
+        assert!(codes.is_empty(), "{codes:?}");
+    }
+
+    #[test]
+    fn curves_stay_when_one_event_covers_a_stretch_and_are_reported_when_split() {
+        let curved = |curve| EventLayer {
+            move_x: vec![event(0, 4, 0.0, 675.0, curve)],
+            move_y: vec![event(0, 4, 0.0, 450.0, curve)],
+            rotate: vec![event(0, 4, 0.0, 90.0, curve)],
+            ..EventLayer::default()
+        };
+        let (text, codes) = write(vec![line(vec![curved(EasingCurve::SineOut)])]);
+        let id = curve_to_id(EasingCurve::SineOut);
+        assert!(
+            commands(&text).contains(&format!("cm 0 0 4 2048 1400 {id}").as_str()),
+            "{text}"
+        );
+        assert!(
+            commands(&text).contains(&format!("cr 0 0 4 90 {id}").as_str()),
+            "{text}"
+        );
+        assert!(codes.is_empty(), "{codes:?}");
+
+        let mut split = curved(EasingCurve::SineOut);
+        split.move_y = vec![event(2, 4, 0.0, 450.0, EasingCurve::Linear)];
+        let (_, codes) = write(vec![line(vec![split])]);
+        assert_eq!(codes, ["pec.export.easing"]);
+    }
+
+    #[test]
+    fn layers_are_added_together() {
+        let first = EventLayer {
+            move_x: vec![event(0, 0, 100.0, 100.0, EasingCurve::Linear)],
+            alpha: vec![event(0, 0, 200.0, 200.0, EasingCurve::Linear)],
+            ..EventLayer::default()
+        };
+        let second = EventLayer {
+            move_x: vec![event(0, 0, 50.0, 50.0, EasingCurve::Linear)],
+            ..EventLayer::default()
+        };
+        let (text, codes) = write(vec![line(vec![first, second])]);
+        let x = number(from_rpe(Property::X, 150.0));
+        assert_eq!(commands(&text), [format!("cp 0 0 {x} 700").as_str(), "ca 0 0 200"]);
+        assert_eq!(codes, ["pec.export.layers"]);
+    }
+
+    #[test]
+    fn gradual_speed_and_curved_fades_are_approximated() {
+        let layer = EventLayer {
+            speed: vec![event(0, 2, 0.0, 10.0, EasingCurve::Linear)],
+            alpha: vec![event(0, 2, 0.0, 255.0, EasingCurve::QuadIn)],
+            ..EventLayer::default()
+        };
+        let (text, codes) = write(vec![line(vec![layer])]);
+        let speed = |value| number(from_rpe(Property::Speed, value));
+        let expected = [
+            "ca 0 0 0".to_owned(),
+            "cf 0 0 2 255".to_owned(),
+            format!("cv 0 0 {}", speed(0.0)),
+            format!("cv 0 0 {}", speed(5.0)),
+            format!("cv 0 2 {}", speed(10.0)),
+        ];
+        assert_eq!(commands(&text), expected);
+        assert_eq!(codes, ["pec.export.fade_curve", "pec.export.speed_tween"]);
+    }
+
+    #[test]
+    fn notes_are_written_after_the_lines_with_their_speed_and_size() {
+        let mut target = line(Vec::new());
+        let note = |id, kind, beat_value: Rational| LineNote {
+            id: ObjectId(id),
+            kind,
+            beat: beat_value,
+            end_beat: beat_value,
+            position_x: 337.5,
+            side: LineSide::Below,
+            is_fake: false,
+            speed: 1.5,
+            size: 1.0,
+            judge_area: 1.0,
+            y_offset: 0.0,
+            visible_time: 999_999.0,
+            alpha: 255.0,
+            hitsound: None,
+            extensions: Extensions::new(),
+        };
+        let mut hold = note(3, LineNoteKind::Hold, beat(1));
+        hold.end_beat = beat(2);
+        hold.is_fake = true;
+        hold.alpha = 0.0;
+        target.notes = vec![hold, note(2, LineNoteKind::Drag, Rational::new(1, 3).unwrap())];
+        let (text, codes) = write(vec![target]);
+        assert_eq!(
+            commands(&text),
+            [
+                "n4 0 0.333333 512 0 0",
+                "# 1.5",
+                "& 1",
+                "n2 0 1 2 512 0 1",
+                "# 1.5",
+                "& 1"
+            ]
+        );
+        assert_eq!(codes, ["pec.export.beat_rounded", "pec.export.note_looks"]);
+    }
+
+    #[test]
+    fn lost_line_features_are_reported() {
+        let mut child = line(Vec::new());
+        child.parent = Some(ObjectId(1));
+        child.name = "child".into();
+        child.extended.scale_x = vec![event(0, 1, 1.0, 2.0, EasingCurve::Linear)];
+        let (_, codes) = write(vec![line(Vec::new()), child]);
+        assert_eq!(
+            codes,
+            ["pec.export.extended", "pec.export.line_looks", "pec.export.parent"]
+        );
+    }
+
+    #[test]
+    fn numbers_have_at_most_six_decimals() {
+        assert_eq!(number(1_500.000_000_000_2), "1500");
+        assert_eq!(number(-0.000_000_1), "0");
+        assert_eq!(number(0.125), "0.125");
+        assert_eq!(number(-2.5), "-2.5");
+        assert_eq!(number(1.0 / 3.0), "0.333333");
+        let document = Document::new();
+        assert!(Pec.export(&document, &ExportOptions::default()).is_err());
+        let options = ExportOptions {
+            chart: Some("missing".into()),
+        };
+        assert!(matches!(
+            Pec.export(&document, &options),
+            Err(FormatError::UnknownChart(_))
+        ));
+    }
+}

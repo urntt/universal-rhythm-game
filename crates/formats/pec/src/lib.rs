@@ -1,11 +1,12 @@
-//! Reading PEC charts, the text format of PhiEdit.
+//! Reading and writing PEC charts, the text format of PhiEdit.
 //!
 //! A PEC file starts with an offset in milliseconds, followed by one command per line: `bp` for tempo changes,
 //! `n1` to `n4` for notes (with `#` for note speed and `&` for note size), and `cv`, `cp`, `cd`, `ca`, `cm`, `cr`
 //! and `cf` for judgment line speed, position, rotation and opacity. This crate reads it into a URC chart with a
 //! judgment line playfield in RPE units, so it converts and writes like an RPE chart. The meaning of every command
-//! and number follows Phira's PEC reader; only its behavior is used, not its code. Writing PEC is not supported
-//! yet. `docs/compatibility/pec.md` lists what is supported.
+//! and number follows Phira's PEC reader; only its behavior is used, not its code. Writing turns the chart back
+//! into these commands and reports what PEC cannot hold, such as parent lines or several event layers.
+//! `docs/compatibility/pec.md` lists what is supported.
 //!
 //! # Examples
 //!
@@ -24,6 +25,8 @@
 //! assert_eq!(chart.timing.offset.to_string(), "0");
 //! # Ok::<(), urg_urc::FormatError>(())
 //! ```
+
+mod write;
 
 use urg_core::{Diagnostic, Location, Rational, TempoChange, TempoMap, TextPosition};
 use urg_format_rpe::curve_from_id;
@@ -588,10 +591,24 @@ impl ChartFormat for Pec {
         })
     }
 
-    fn export(&self, _document: &Document, _options: &ExportOptions) -> Result<ExportOutput, FormatError> {
-        Err(FormatError::NothingToExport(
-            "writing PEC is not supported yet; write RPE or a Phira package instead".into(),
-        ))
+    fn export(&self, document: &Document, options: &ExportOptions) -> Result<ExportOutput, FormatError> {
+        let chart = match &options.chart {
+            Some(id) => document
+                .chart(id)
+                .ok_or_else(|| FormatError::UnknownChart(id.clone()))?,
+            None => document
+                .charts
+                .iter()
+                .find(|chart| chart.lines.is_some())
+                .ok_or_else(|| {
+                    FormatError::NothingToExport("no chart has a judgment line playfield; convert it first".into())
+                })?,
+        };
+        let (text, diagnostics) = write::write_chart(chart)?;
+        Ok(ExportOutput {
+            bytes: text.into_bytes(),
+            diagnostics,
+        })
     }
 }
 
@@ -785,14 +802,5 @@ mod tests {
         let output = read("0\nbp 0 120\n\nn1 0 1 0 1 0\n");
         let note = &lines(&output)[0].notes[0];
         assert_eq!(output.source_map.get("chart", note.id.0), Some(&at(4)));
-    }
-
-    #[test]
-    fn writing_is_not_supported() {
-        let output = read("0\nbp 0 120\n");
-        let error = Pec
-            .export(&output.document, &ExportOptions::default())
-            .expect_err("writing PEC fails");
-        assert!(matches!(error, FormatError::NothingToExport(_)));
     }
 }

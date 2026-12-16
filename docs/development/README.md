@@ -71,7 +71,7 @@ cargo +nightly fuzz run simai -- -max_total_time=60
 | `urg-format-simai` | `crates/formats/simai` | Simai（`maidata.txt`）读写 |
 | `urg-format-ma2` | `crates/formats/ma2` | maimai MA2（`.ma2`）读写 |
 | `urg-format-rpe` | `crates/formats/rpe` | Re:PhiEdit（RPE JSON）读写 |
-| `urg-format-pec` | `crates/formats/pec` | PhiEdit（PEC）读取 |
+| `urg-format-pec` | `crates/formats/pec` | PhiEdit（PEC）读写 |
 | `urg-format-pgr` | `crates/formats/pgr` | Phigros 官方 JSON 读取 |
 | `urg-format-pbc` | `crates/formats/pbc` | Phira 二进制谱面（PBC）读取 |
 | `urg-format-pez` | `crates/formats/pez` | Phira 谱面包（`.pez`）的信息文件与包内谱面读写 |

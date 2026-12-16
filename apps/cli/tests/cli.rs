@@ -1157,17 +1157,12 @@ fn pec_charts_read_and_convert() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(json(&output)["title"], "PEC song");
 
-    // Writing PEC is refused with a reason.
-    let output = urg(&[
-        "convert",
-        path(&chart),
-        "--to",
-        "pec",
-        "-o",
-        path(&dir.path().join("out.pec")),
-    ]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("writing PEC is not supported"));
+    // Writing PEC keeps every note and event.
+    let again = dir.path().join("out.pec");
+    let output = urg(&["convert", path(&chart), "--to", "pec", "-o", path(&again)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = urg(&["diff", path(&chart), path(&again)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
 }
 
 #[test]
@@ -1287,6 +1282,27 @@ fn batch_convert_writes_one_ma2_file_per_chart() {
     assert_eq!(files, vec!["expert.ma2", "master.ma2"]);
     let master = fs::read_to_string(out.join("two/master.ma2")).unwrap();
     assert!(master.contains("NMTAP\t0\t0\t4\n"), "{master}");
+}
+
+#[test]
+fn pec_charts_write_back_as_a_file_or_a_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let chart = samples().join("pec/features/chart.pec");
+    let file = dir.path().join("again.pec");
+    let output = urg(&["convert", path(&chart), "--to", "pec", "-o", path(&file)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = urg(&["diff", path(&chart), path(&file)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("No differences."));
+
+    // RPE has features PEC lacks: the chart is still written, with a warning for each kind of loss.
+    let folder = dir.path().join("folder");
+    let rpe = samples().join("rpe/features/chart.json");
+    let output = urg(&["convert", path(&rpe), "--to", "pec", "-o", path(&folder)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let text = fs::read_to_string(folder.join("chart.pec")).unwrap();
+    assert!(text.lines().any(|line| line.starts_with("bp ")), "{text}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("pec.export."));
 }
 
 #[test]

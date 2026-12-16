@@ -138,15 +138,14 @@ fn problems_are_listed_rather_than_thrown() {
 }
 
 #[test]
-fn pec_charts_read_and_export_as_rpe() {
+fn pec_charts_read_and_export_as_rpe_and_pec() {
     let chart = Chart::read(PEC, None).expect("PEC reads");
     assert_eq!(chart.format(), Format::Pec);
     let (rpe, _) = chart.export(Format::Rpe, None).expect("RPE exports");
     assert_eq!(detect(&rpe), Some(Format::Rpe));
-    assert!(matches!(
-        chart.export(Format::Pec, None),
-        Err(ApiError::Format(urg_urc::FormatError::NothingToExport(_)))
-    ));
+    let (pec, diagnostics) = chart.export(Format::Pec, None).expect("PEC exports");
+    assert_eq!(detect(&pec), Some(Format::Pec));
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
 
 #[test]

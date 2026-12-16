@@ -569,7 +569,7 @@ pub fn save(
     }
     let is_file = output
         .extension()
-        .is_some_and(|ext| ["urc", "json", "txt", "ma2"].iter().any(|e| ext == *e));
+        .is_some_and(|ext| ["urc", "json", "txt", "ma2", "pec"].iter().any(|e| ext == *e));
     match format {
         Format::Urc => {
             if output.extension().is_some_and(|ext| ext == "urc") {
@@ -602,6 +602,7 @@ pub fn save(
                 let name = match format {
                     Format::Simai => "maidata.txt",
                     Format::Ma2 => "chart.ma2",
+                    Format::Pec => "chart.pec",
                     _ => "chart.json",
                 };
                 fs::write(output.join(name), &exported.bytes)?;

@@ -1,8 +1,8 @@
 # PEC 兼容说明
 
-> 状态：M2，对应 `urg-format-pec` 0.1.0-alpha.1（暂定决策 D45）。每条命令和数值的含义参考 Phira 的 `prpr/src/parse/pec.rs`，只参考行为，不使用其代码。
+> 状态：M2，对应 `urg-format-pec` 0.1.0-alpha.1（读取为暂定决策 D45，写出为 D53）。每条命令和数值的含义参考 Phira 的 `prpr/src/parse/pec.rs`，只参考行为，不使用其代码。
 
-PEC 是 PhiEdit 的文本谱面格式。`urg-format-pec` 把它读成判定线玩法的 URC 谱面，坐标换算为 RPE 单位，所以之后的转换和写出与 RPE 谱面相同。写出 PEC 尚不支持，`--to pec` 会报错并建议写成 RPE 或 Phira 谱面包。
+PEC 是 PhiEdit 的文本谱面格式。`urg-format-pec` 把它读成判定线玩法的 URC 谱面，坐标换算为 RPE 单位，所以之后的转换和写出与 RPE 谱面相同。它也能把判定线谱面写回 PEC：PEC 谱面原样读回，RPE 等格式中 PEC 表达不了的内容逐项报告。
 
 ## 读取范围
 
@@ -46,12 +46,42 @@ PEC 是 PhiEdit 的文本谱面格式。`urg-format-pec` 把它读成判定线�
 
 Phira 遇到 `pec.invalid_command`、`pec.unknown_command` 和 `pec.tween_without_start` 的情况时整张谱面无法读取。URG 跳过出问题的行，尽量读出其余内容并逐项报告。
 
+## 写出
+
+写出是读取的逆过程，数值按上表反向换算，PEC 谱面写出后再读回与原谱面一致（`urg diff` 显示 `No differences.`）。
+
+- 第一行写偏移，即 `(偏移 + 0.15 秒) × 1000` 毫秒，随后是每个 BPM 的 `bp`。
+- 每条判定线依次写位置（`cp`/`cm`）、角度（`cd`/`cr`）、不透明度（`ca`/`cf`）和流速（`cv`），然后按拍位写这条线的音符，流速和大小不是 1 时在同一行加 `# 值` 和 `& 值`。
+- URC 的每个属性可能有多个事件层，PEC 只有一层，写出时把各层的值相加。x 和 y 的事件在 PEC 中写在同一条命令里：两者的事件起止不一致时，在所有起止拍处切开，每段各写一条。
+- 一段动画只由一个事件覆盖、且使用普通缓动时保留缓动编号；切开的动画、截取了一部分的缓动和贝塞尔缓动改为线性，并报告 `pec.export.easing`。`cf` 只能线性，带缓动的淡入淡出报告 `pec.export.fade_curve`。
+- PEC 的流速变化是瞬间的。渐变的流速改为在这一段保持平均值，走过的距离与线性渐变相同，并报告 `pec.export.speed_tween`。
+- 拍位和数值最多写 6 位小数。无法用 6 位小数准确表示的拍位（如三连音）四舍五入，并报告 `pec.export.beat_rounded`。
+- 一首曲子有多张判定线谱面时只写一张，用 `--chart` 选择，默认为第一张判定线谱面。没有判定线谱面时报错，先用 `--playfield lines` 转换。
+
+### 写出时的诊断代码
+
+以下代码都是警告。每种只报告一次，指向第一个受影响的对象，并给出数量。
+
+| 代码 | 含义 |
+| --- | --- |
+| `pec.export.beat_rounded` | 拍位无法用 6 位小数准确表示，已四舍五入 |
+| `pec.export.layers` | 判定线有多个事件层，已把值相加 |
+| `pec.export.easing` | 缓动无法保留，改为线性 |
+| `pec.export.fade_curve` | 淡入淡出带缓动，PEC 只能线性 |
+| `pec.export.speed_tween` | 渐变流速改为平均值 |
+| `pec.export.parent` | 判定线有父线，写出后不再跟随父线 |
+| `pec.export.extended` | 丢失缩放、颜色、文字或倾斜事件 |
+| `pec.export.controls` | 丢失按位置变化的音符控制曲线 |
+| `pec.export.line_looks` | 丢失判定线名称、贴图、绘制顺序、遮挡设置、BPM 倍率或扩展字段 |
+| `pec.export.note_looks` | 丢失音符的判定宽度、高度偏移、可见时间、不透明度、打击音效或扩展字段 |
+
 ## Phira 谱面包中的 PEC
 
 `info.yml` 的 `format` 为 `pec`，或没有写 `format` 而谱面内容是 PEC 时，[Phira 谱面包](pez.md)用本适配器读取谱面。信息文件的 `offset` 照常加到谱面偏移上。写回谱面包时谱面写成 RPE（`chart.json`、`format: rpe`）。
 
 ## 已知限制
 
-- 尚不支持写出 PEC。
+- 负不透明度按数值换算写出。读自 PEC 的值原样写回；RPE 中隐藏全部音符的负值（如 `-255`）写出后是 `-1`，但 `-100` 这样的值写出后只有约 `-0.39`，含义与 RPE 不同。
+- 写出时父线、扩展事件和控制曲线直接丢弃，尚不能像 RPE 转圆环式那样把父线的运动合并到子线上。
 - 负不透明度中隐藏下方音符（`-2`）和设定出现时间（`-100` 到 `-999`）的含义，转为 RPE 后会变成隐藏整条线的音符。
 - 尚未用 PhiEdit 导出的真实谱面逐项核对；样谱 `tests/samples/pec/features/chart.pec` 是手写的。
