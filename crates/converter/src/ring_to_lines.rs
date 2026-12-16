@@ -22,6 +22,8 @@ pub const LINE_Y: f64 = -250.0;
 const BASE_SPEED: f64 = 10.0;
 /// How many drags a slide gets per beat of movement.
 const DRAGS_PER_BEAT: i128 = 4;
+/// The most drags one slide track gets. Longer slides space their drags further apart.
+const MAX_DRAGS_PER_TRACK: i128 = 64;
 
 /// Returns the lane position of a key.
 pub fn lane_x(key: Key) -> f64 {
@@ -114,7 +116,7 @@ impl Context<'_> {
             .checked_mul(Rational::from_integer(DRAGS_PER_BEAT as i64))
             .map_err(|_| self.overflow())?
             .ceil()
-            .max(1);
+            .clamp(1, MAX_DRAGS_PER_TRACK);
         let path = geometry::slide_path(start_key, &track.segments);
         let mut ids = Vec::new();
         for index in i128::from(!from_zero)..=count {

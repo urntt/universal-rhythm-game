@@ -396,6 +396,9 @@ impl ChartFormat for Simai {
                 .and_then(Value::as_str)
                 .and_then(|text| text.parse::<Rational>().ok());
             let (text, chart_diagnostics) = write::write_chart(&chart.id, &chart.timing.tempo, ring, end);
+            if urg_core::diagnostics::has_errors(&chart_diagnostics) {
+                return Err(FormatError::Overflow(chart.id.clone()));
+            }
             diagnostics.extend(chart_diagnostics);
             push_line(&mut out, &format!("inote_{index}"), "");
             out.push_str(&text);
@@ -448,5 +451,27 @@ mod tests {
     fn semantic_round_trip() {
         let (first, second) = round_trip(SAMPLE);
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn fine_divisions_do_not_stretch_later_gaps() {
+        let text = "&inote_1=(120){4}1,{1000000}2,{4}3,4,E\n";
+        let document = Simai.import(text.as_bytes()).unwrap().document;
+        let exported = Simai.export(&document, &ExportOptions::default()).unwrap();
+        assert!(
+            exported.bytes.len() < 200,
+            "{}",
+            String::from_utf8_lossy(&exported.bytes)
+        );
+    }
+
+    #[test]
+    fn a_note_far_in_the_future_is_refused_instead_of_written() {
+        let text = "&inote_1=(120){1}1,{#100000000}2,E\n";
+        let document = Simai.import(text.as_bytes()).unwrap().document;
+        assert!(matches!(
+            Simai.export(&document, &ExportOptions::default()),
+            Err(FormatError::Overflow(_))
+        ));
     }
 }

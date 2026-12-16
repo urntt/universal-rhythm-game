@@ -25,7 +25,7 @@
 - 生成一条静止判定线，位于 y = -250。8 个按键映射为 8 条轨道，x = (按键 − 4.5) × 150。
 - Tap、Hold 保持类型和时间，属于精确转换。
 - Touch、Touch Hold 放到离触摸区角度最近的轨道，转为 Tap、Hold（近似，`convert.touch_to_line_note`）。
-- Slide 转为星星头位置的 Tap，加上沿轨迹每拍 4 个 Drag（近似，`convert.slide_to_drags`）。曲线轨迹按折线简化。
+- Slide 转为星星头位置的 Tap，加上沿轨迹每拍 4 个 Drag，每条轨迹最多 64 个（近似，`convert.slide_to_drags`）。曲线轨迹按折线简化。
 - 绝赞、保护（EX）标记丢失（`convert.break_lost`）；地雷删除（`convert.mine_dropped`）；烟花丢失。
 - `<HS*x>` 转为判定线流速事件，基础流速为 10（`convert.note_speed_mapped`）；`<SV*x>` 丢失。
 - 无法识别的原文音符删除（`convert.raw_dropped`）。

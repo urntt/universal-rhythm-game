@@ -139,3 +139,13 @@ fn strict_conversion_stops_at_the_first_approximation() {
     };
     assert_eq!(entry.diagnostic.code, "convert.slide_to_drags");
 }
+
+#[test]
+fn a_very_long_slide_gets_a_bounded_number_of_drags() {
+    let text = "&inote_1=(120){4}1-5[1:9999999999],E\n";
+    let imported = Simai.import(text.as_bytes()).unwrap();
+    let (converted, _) = convert(&imported.document, Target::Lines, Strategy::BestEffort).unwrap();
+    let lines = converted.charts[0].lines.as_ref().unwrap();
+    let notes = lines.lines[0].notes.len();
+    assert!(notes <= 66, "one tap and at most 65 drags, got {notes}");
+}

@@ -68,6 +68,7 @@
 | `simai.text_after_end` | 信息 | `E` 之后还有内容 |
 | `simai.duplicate_difficulty` | 警告 | 同一难度出现多次 |
 | `simai.overflow` | 错误 | 时间超出可精确表示的范围 |
-| `simai.export.*` | 各级 | 导出时的提示，见上文 |
+| `simai.export.too_long` | 错误 | 谱面需要超过 1048576 个逗号（通常是某个音符时间异常地晚），拒绝导出 |
+| `simai.export.*` | 各级 | 其他导出提示，见上文 |
 
 诊断中的位置写成 `inote_4 11:5`，即命令名加命令内的行和列。

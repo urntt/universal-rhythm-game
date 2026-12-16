@@ -300,6 +300,13 @@ fn pseudo_each(note: &RingNote) -> usize {
         .unwrap_or(0)
 }
 
+/// The longest run of commas the writer keeps in the current division before it switches to a coarser one.
+const MAX_GAP_COMMAS: i128 = 64;
+
+/// The most commas one chart may have. A chart that needs more is not written, so that a damaged chart with a note
+/// far in the future cannot make the writer run out of memory.
+pub const MAX_COMMAS: i128 = 1 << 20;
+
 /// Picks the division for a gap: the current one if it lands exactly, otherwise the coarsest that does.
 fn division_for(gap: Rational, current: i128) -> (i128, i128) {
     let fits = |division: i128| {
@@ -308,7 +315,7 @@ fn division_for(gap: Rational, current: i128) -> (i128, i128) {
             .ok()?;
         count.is_integer().then(|| count.numer())
     };
-    if let Some(count) = fits(current) {
+    if let Some(count) = fits(current).filter(|count| *count <= MAX_GAP_COMMAS) {
         return (current, count);
     }
     let (a, b) = (gap.numer(), gap.denom());
@@ -391,6 +398,7 @@ pub fn write_chart(
     let mut text = String::new();
     let mut division: i128 = 0;
     let mut cursor = Rational::ZERO;
+    let mut total: i128 = 0;
     let measure = Rational::from_integer(4);
     for (index, &position) in positions.iter().enumerate() {
         if let Some(bpm) = tempo_at.get(&position) {
@@ -423,6 +431,14 @@ pub fn write_chart(
         }
         if end_beat == Some(position) && next.is_none() {
             text.push('E');
+            break;
+        }
+        total = total.saturating_add(count);
+        if total > MAX_COMMAS {
+            writer.diagnostics.push(Diagnostic::error(
+                "simai.export.too_long",
+                format!("the chart would need more than {MAX_COMMAS} commas; a note or event is probably far too late"),
+            ));
             break;
         }
         let comma_step = Rational::from_integer(4)
