@@ -1,0 +1,66 @@
+//! URC format versions.
+
+use std::fmt;
+use std::str::FromStr;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use thiserror::Error;
+
+/// A `major.minor` URC format version.
+///
+/// A reader accepts any minor version of the major version it implements. Newer minor versions only add optional
+/// fields, which the reader keeps as unknown data. A different major version is rejected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FormatVersion {
+    /// Incremented for changes that older readers cannot read correctly.
+    pub major: u16,
+    /// Incremented for additions that older readers can safely ignore.
+    pub minor: u16,
+}
+
+/// The URC format version this crate writes.
+pub const CURRENT_VERSION: FormatVersion = FormatVersion { major: 0, minor: 1 };
+
+/// A format version that is not `major.minor`.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("`{0}` is not a URC format version such as `0.1`")]
+pub struct ParseVersionError(String);
+
+impl fmt::Display for FormatVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.major, self.minor)
+    }
+}
+
+impl FromStr for FormatVersion {
+    type Err = ParseVersionError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let error = || ParseVersionError(text.to_owned());
+        let (major, minor) = text.split_once('.').ok_or_else(error)?;
+        Ok(Self {
+            major: major.parse().map_err(|_| error())?,
+            minor: minor.parse().map_err(|_| error())?,
+        })
+    }
+}
+
+impl Serialize for FormatVersion {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for FormatVersion {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map_err(serde::de::Error::custom)
+    }
+}
+
+impl FormatVersion {
+    /// Returns `true` when this crate can read documents of `self`.
+    pub fn is_readable(self) -> bool {
+        self.major == CURRENT_VERSION.major
+    }
+}

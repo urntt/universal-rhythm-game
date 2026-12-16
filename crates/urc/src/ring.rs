@@ -1,0 +1,503 @@
+//! The ring playfield: eight keys around a circle and touch areas inside it.
+//!
+//! This is the gameplay object layer for ring-style charts such as Simai. Notes keep the structure chart authors
+//! edit (a slide keeps its head, path segments, wait and duration), while geometry such as the exact slide path is
+//! derived data computed by [`crate::geometry`].
+
+use std::fmt;
+use std::str::FromStr;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use thiserror::Error;
+use urg_core::{Rational, Span};
+
+use crate::extension::Extensions;
+use crate::id::ObjectId;
+
+/// One of the eight keys on the ring, numbered 1 to 8 clockwise from the top right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(transparent)]
+pub struct Key(u8);
+
+/// A key number outside 1 to 8.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("key {0} is not between 1 and 8")]
+pub struct InvalidKey(pub u8);
+
+impl Key {
+    /// Creates a key from its number.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidKey`] when `number` is not between 1 and 8.
+    pub fn new(number: u8) -> Result<Self, InvalidKey> {
+        if (1..=8).contains(&number) {
+            Ok(Self(number))
+        } else {
+            Err(InvalidKey(number))
+        }
+    }
+
+    /// Returns the key number, 1 to 8.
+    pub fn number(self) -> u8 {
+        self.0
+    }
+
+    /// Returns the key `steps` positions clockwise (negative values go counter-clockwise).
+    #[must_use]
+    pub fn rotate(self, steps: i32) -> Self {
+        let index = (i32::from(self.0) - 1 + steps).rem_euclid(8);
+        Self(u8::try_from(index + 1).unwrap_or(1))
+    }
+
+    /// Returns the number of clockwise steps from `self` to `other`, from 0 to 7.
+    pub fn clockwise_distance(self, other: Self) -> u8 {
+        (other.0 + 8 - self.0) % 8
+    }
+
+    /// Returns `true` for keys 1, 2, 7 and 8, the upper half of the ring.
+    pub fn is_upper_half(self) -> bool {
+        matches!(self.0, 1 | 2 | 7 | 8)
+    }
+}
+
+impl fmt::Display for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for Key {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::new(u8::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
+/// The ring of touch areas a touch note sits in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TouchGroup {
+    /// The outer ring next to the keys.
+    A,
+    /// The inner ring.
+    B,
+    /// The center.
+    C,
+    /// The outer ring between the keys.
+    D,
+    /// The ring between B and D.
+    E,
+}
+
+/// A touch area, such as `B3` or the center `C`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TouchArea {
+    group: TouchGroup,
+    index: u8,
+}
+
+/// A touch area name that is not one of `A1`–`A8`, `B1`–`B8`, `C`, `D1`–`D8` or `E1`–`E8`.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("`{0}` is not a touch area")]
+pub struct InvalidTouchArea(pub String);
+
+impl TouchArea {
+    /// The center area.
+    pub const CENTER: Self = Self {
+        group: TouchGroup::C,
+        index: 0,
+    };
+
+    /// Creates an area. The center ignores `index`; other groups need 1 to 8.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidTouchArea`] for an index outside 1 to 8.
+    pub fn new(group: TouchGroup, index: u8) -> Result<Self, InvalidTouchArea> {
+        match group {
+            TouchGroup::C => Ok(Self::CENTER),
+            _ if (1..=8).contains(&index) => Ok(Self { group, index }),
+            _ => Err(InvalidTouchArea(format!("{group:?}{index}"))),
+        }
+    }
+
+    /// Returns the group.
+    pub fn group(self) -> TouchGroup {
+        self.group
+    }
+
+    /// Returns the index, 1 to 8, or 0 for the center.
+    pub fn index(self) -> u8 {
+        self.index
+    }
+}
+
+impl fmt::Display for TouchArea {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.group {
+            TouchGroup::C => f.write_str("C"),
+            group => write!(f, "{group:?}{}", self.index),
+        }
+    }
+}
+
+impl FromStr for TouchArea {
+    type Err = InvalidTouchArea;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let invalid = || InvalidTouchArea(text.to_owned());
+        let mut chars = text.chars();
+        let group = match chars.next() {
+            Some('A') => TouchGroup::A,
+            Some('B') => TouchGroup::B,
+            Some('C') => {
+                return if chars.as_str().is_empty() {
+                    Ok(Self::CENTER)
+                } else {
+                    Err(invalid())
+                };
+            }
+            Some('D') => TouchGroup::D,
+            Some('E') => TouchGroup::E,
+            _ => return Err(invalid()),
+        };
+        let index: u8 = chars.as_str().parse().map_err(|_| invalid())?;
+        Self::new(group, index).map_err(|_| invalid())
+    }
+}
+
+impl Serialize for TouchArea {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for TouchArea {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer)?
+            .parse()
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+/// Flags that change how a note is judged or scored.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NoteModifiers {
+    /// A break note, worth more score and judged more strictly.
+    #[serde(skip_serializing_if = "is_false")]
+    pub is_break: bool,
+    /// An EX note, which turns any hit within the judgment window into the best judgment.
+    #[serde(skip_serializing_if = "is_false")]
+    pub is_ex: bool,
+    /// A mine that must not be touched (MajSimai `m`).
+    #[serde(skip_serializing_if = "is_false")]
+    pub is_mine: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+impl NoteModifiers {
+    /// Returns `true` when no flag is set.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// How a tap is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TapStyle {
+    /// A round tap.
+    #[default]
+    Ring,
+    /// A star, like a slide head without a slide (Simai `$`).
+    Star,
+    /// A spinning star (Simai `$$`).
+    RotatingStar,
+}
+
+/// What the player sees and hits at the start of a slide.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum SlideHead {
+    /// A star that is hit like a tap. This is the default.
+    #[default]
+    Star,
+    /// A round tap instead of a star (Simai `@`).
+    Tap,
+    /// No head. The slide fades in, or appears at once when `fade_in` is `false` (Simai `?` and `!`).
+    Hidden {
+        /// Whether the slide fades in before it starts.
+        fade_in: bool,
+    },
+}
+
+/// The shape of one segment of a slide path.
+///
+/// Directions are absolute (clockwise as seen by the player). Formats whose syntax depends on the start key, such
+/// as the Simai `<` and `>` arcs, translate to and from these values in their adapters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum SlideShape {
+    /// A straight line between the two keys (Simai `-`).
+    Straight,
+    /// Along the outer ring (Simai `^`, `<` and `>`). An arc that starts and ends on the same key is a full circle.
+    Arc {
+        /// Whether the arc goes clockwise.
+        clockwise: bool,
+    },
+    /// Into the center and back out (Simai `v`).
+    ThroughCenter,
+    /// Around the center on a small circle (Simai `p` and `q`).
+    CenterLoop {
+        /// Whether the loop goes clockwise.
+        clockwise: bool,
+    },
+    /// Around the center on a large circle (Simai `pp` and `qq`).
+    WideLoop {
+        /// Whether the loop goes clockwise.
+        clockwise: bool,
+    },
+    /// A zigzag through the center (Simai `s`, and `z` for the mirrored form).
+    Zigzag {
+        /// Whether this is the mirrored form.
+        mirrored: bool,
+    },
+    /// A straight line to the [`SlideSegment::via`] key, then another to the end key (Simai `V`).
+    ViaKey,
+    /// Three straight lines fanning out to the end key and its two neighbors (Simai `w`).
+    Fan,
+}
+
+/// One segment of a slide path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SlideSegment {
+    /// The shape of the segment.
+    #[serde(flatten)]
+    pub shape: SlideShape,
+    /// The key where the segment ends. The next segment starts here.
+    pub end: Key,
+    /// The intermediate key of a [`SlideShape::ViaKey`] segment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<Key>,
+}
+
+/// How long a slide takes to move along its path.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlideDuration {
+    /// One length for the whole path, shared by the segments in proportion to their lengths.
+    Total(Span),
+    /// One length per segment, in order.
+    PerSegment(Vec<Span>),
+}
+
+impl SlideDuration {
+    /// Returns the total length in seconds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the exact result does not fit.
+    pub fn total_seconds(&self, start: Rational, tempo: &urg_core::TempoMap) -> Result<Rational, urg_core::TempoError> {
+        match self {
+            Self::Total(span) => span.seconds_from(start, tempo),
+            Self::PerSegment(spans) => {
+                let mut total = Rational::ZERO;
+                for span in spans {
+                    total = total.checked_add(span.seconds_from(start, tempo)?)?;
+                }
+                Ok(total)
+            }
+        }
+    }
+}
+
+/// One path of a slide. Several tracks can share a head (Simai `*`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SlideTrack {
+    /// The path segments. The first starts at the slide's key.
+    pub segments: Vec<SlideSegment>,
+    /// The time between the head and the start of the movement.
+    pub wait: Span,
+    /// The time the movement takes.
+    pub duration: SlideDuration,
+    /// Flags of the path itself, such as a break slide.
+    #[serde(default, skip_serializing_if = "NoteModifiers::is_empty")]
+    pub modifiers: NoteModifiers,
+}
+
+/// The kind of a ring note and its kind-specific data.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "type")]
+pub enum RingNoteKind {
+    /// A tap on a key.
+    Tap {
+        /// The key.
+        key: Key,
+        /// How the tap is drawn.
+        #[serde(default, skip_serializing_if = "is_default_style")]
+        style: TapStyle,
+    },
+    /// A hold on a key.
+    Hold {
+        /// The key.
+        key: Key,
+        /// How long the key is held. A zero length is allowed and is drawn as a short hold.
+        duration: Span,
+    },
+    /// A tap in a touch area.
+    Touch {
+        /// The touch area.
+        area: TouchArea,
+        /// Whether a firework plays when the touch is hit.
+        #[serde(default, skip_serializing_if = "is_false")]
+        firework: bool,
+    },
+    /// A hold in a touch area.
+    TouchHold {
+        /// The touch area.
+        area: TouchArea,
+        /// How long the area is held.
+        duration: Span,
+        /// Whether a firework plays when the hold ends.
+        #[serde(default, skip_serializing_if = "is_false")]
+        firework: bool,
+    },
+    /// A head on a key with one or more paths to follow.
+    Slide {
+        /// The key where the head sits and every track starts.
+        key: Key,
+        /// What the head looks like.
+        #[serde(default)]
+        head: SlideHead,
+        /// The paths.
+        tracks: Vec<SlideTrack>,
+    },
+    /// Text in a source format that the importer could not model. The format it came from writes it back unchanged;
+    /// other formats skip it and say so in the conversion report.
+    Raw {
+        /// The format ID, such as `simai`.
+        format: String,
+        /// The original text.
+        text: String,
+    },
+}
+
+fn is_default_style(style: &TapStyle) -> bool {
+    *style == TapStyle::Ring
+}
+
+/// A note on the ring playfield.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RingNote {
+    /// The stable ID.
+    pub id: ObjectId,
+    /// The beat where the note is hit (for a slide, where its head is hit).
+    pub beat: Rational,
+    /// The kind of note.
+    #[serde(flatten)]
+    pub kind: RingNoteKind,
+    /// Flags of the note (for a slide, of its head).
+    #[serde(default, skip_serializing_if = "NoteModifiers::is_empty")]
+    pub modifiers: NoteModifiers,
+    /// Extension data.
+    #[serde(default, skip_serializing_if = "Extensions::is_empty")]
+    pub extensions: Extensions,
+}
+
+/// Which notes a scroll speed change applies to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeedTarget {
+    /// How fast notes approach (MajSimai `<HS*x>`).
+    Notes,
+    /// How fast slide paths appear (MajSimai `<SV*x>`).
+    Slides,
+}
+
+/// A visual speed multiplier that takes effect at a beat. It changes only how notes move, not when they are judged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SpeedChange {
+    /// Where the multiplier takes effect.
+    pub beat: Rational,
+    /// What the multiplier applies to.
+    pub target: SpeedTarget,
+    /// The multiplier. 1 is the player's chosen speed.
+    pub multiplier: Rational,
+}
+
+/// The ring playfield of a chart.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RingPlayfield {
+    /// The notes, sorted by beat. Notes on the same beat keep the order the author wrote them in.
+    pub notes: Vec<RingNote>,
+    /// Visual speed changes, sorted by beat.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub speed_changes: Vec<SpeedChange>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_rotate_around_the_ring() {
+        let key = Key::new(8).unwrap();
+        assert_eq!(key.rotate(1).number(), 1);
+        assert_eq!(key.rotate(-8).number(), 8);
+        assert_eq!(Key::new(1).unwrap().clockwise_distance(Key::new(8).unwrap()), 7);
+        assert!(Key::new(0).is_err());
+        assert!(Key::new(9).is_err());
+    }
+
+    #[test]
+    fn touch_areas_parse_and_print() {
+        for text in ["A1", "B8", "C", "D4", "E2"] {
+            assert_eq!(text.parse::<TouchArea>().unwrap().to_string(), text);
+        }
+        for text in ["A0", "A9", "C1", "F1", "", "B"] {
+            assert!(text.parse::<TouchArea>().is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn notes_serialize_with_a_type_tag() {
+        let note = RingNote {
+            id: ObjectId(3),
+            beat: Rational::from_integer(2),
+            kind: RingNoteKind::Hold {
+                key: Key::new(4).unwrap(),
+                duration: Span::FixedTempo {
+                    beats: Rational::from_integer(1),
+                    bpm: Rational::from_integer(120),
+                },
+            },
+            modifiers: NoteModifiers {
+                is_break: true,
+                ..NoteModifiers::default()
+            },
+            extensions: Extensions::new(),
+        };
+        let json = serde_json::to_string(&note).unwrap();
+        assert_eq!(
+            json,
+            r#"{"id":3,"beat":"2","type":"hold","key":4,"duration":{"fixed_tempo":{"beats":"1","bpm":"120"}},"modifiers":{"is_break":true}}"#
+        );
+        let back: RingNote = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, note);
+    }
+
+    #[test]
+    fn slide_segments_flatten_their_shape() {
+        let segment = SlideSegment {
+            shape: SlideShape::Arc { clockwise: true },
+            end: Key::new(5).unwrap(),
+            via: None,
+        };
+        let json = serde_json::to_string(&segment).unwrap();
+        assert_eq!(json, r#"{"kind":"arc","clockwise":true,"end":5}"#);
+        assert_eq!(serde_json::from_str::<SlideSegment>(&json).unwrap(), segment);
+    }
+}

@@ -1,0 +1,151 @@
+//! The interface every chart format adapter implements.
+
+use std::collections::BTreeMap;
+
+use thiserror::Error;
+use urg_core::{Diagnostic, Location};
+
+use crate::document::Document;
+
+/// Where each imported object came from in the source file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SourceMap {
+    entries: BTreeMap<(String, u64), Location>,
+}
+
+impl SourceMap {
+    /// Creates an empty map.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Records where an object came from.
+    pub fn insert(&mut self, chart: impl Into<String>, object: u64, location: Location) {
+        self.entries.insert((chart.into(), object), location);
+    }
+
+    /// Returns where an object came from.
+    pub fn get(&self, chart: &str, object: u64) -> Option<&Location> {
+        self.entries.get(&(chart.to_owned(), object))
+    }
+
+    /// Returns the number of recorded objects.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns `true` when nothing is recorded.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Replaces object locations in diagnostics with source locations where they are known.
+    pub fn locate(&self, diagnostics: &mut [Diagnostic]) {
+        for diagnostic in diagnostics {
+            if let Some(Location::Object { chart, object }) = &diagnostic.location
+                && let Some(source) = self.get(chart, *object)
+            {
+                diagnostic.location = Some(source.clone());
+            }
+        }
+    }
+}
+
+/// The result of reading a chart file.
+#[derive(Debug, Clone)]
+pub struct ImportOutput {
+    /// The document.
+    pub document: Document,
+    /// Problems found while reading. Warnings mean the document was read but something was skipped or guessed.
+    pub diagnostics: Vec<Diagnostic>,
+    /// Where each object came from.
+    pub source_map: SourceMap,
+}
+
+/// Choices for writing a chart file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExportOptions {
+    /// The ID of the chart to write, for formats that hold one chart per file. `None` picks the first chart the
+    /// format can write.
+    pub chart: Option<String>,
+}
+
+/// The result of writing a chart file.
+#[derive(Debug, Clone)]
+pub struct ExportOutput {
+    /// The file contents.
+    pub bytes: Vec<u8>,
+    /// Problems found while writing, such as content the format cannot hold.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Errors that stop a format adapter.
+#[derive(Debug, Error)]
+pub enum FormatError {
+    /// The input is not in this format at all, or is damaged beyond reading.
+    #[error("cannot read the file: {message}")]
+    Unreadable {
+        /// What went wrong.
+        message: String,
+        /// Where, if known.
+        location: Option<Location>,
+    },
+    /// The document has nothing this format can write.
+    #[error("nothing to export: {0}")]
+    NothingToExport(String),
+    /// The requested chart does not exist.
+    #[error("no chart with ID `{0}`")]
+    UnknownChart(String),
+    /// The exact arithmetic of a conversion overflowed.
+    #[error("number too large: {0}")]
+    Overflow(String),
+}
+
+impl FormatError {
+    /// Turns the error into a diagnostic for reports.
+    pub fn to_diagnostic(&self) -> Diagnostic {
+        let code = match self {
+            Self::Unreadable { .. } => "format.unreadable",
+            Self::NothingToExport(_) => "format.nothing_to_export",
+            Self::UnknownChart(_) => "format.unknown_chart",
+            Self::Overflow(_) => "format.overflow",
+        };
+        let diagnostic = Diagnostic::error(code, self.to_string());
+        match self {
+            Self::Unreadable {
+                location: Some(location),
+                ..
+            } => diagnostic.at(location.clone()),
+            _ => diagnostic,
+        }
+    }
+}
+
+/// A chart format that can be read into URC and written back.
+pub trait ChartFormat {
+    /// A short lowercase ID, such as `simai`.
+    fn id(&self) -> &'static str;
+
+    /// A human-readable name.
+    fn name(&self) -> &'static str;
+
+    /// File name extensions, without the dot, that usually hold this format.
+    fn file_extensions(&self) -> &'static [&'static str];
+
+    /// Returns `true` when `bytes` look like this format. This is a quick check, not a full parse.
+    fn detect(&self, bytes: &[u8]) -> bool;
+
+    /// Reads a file.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the file cannot be read at all. Problems in parts of the file are diagnostics instead.
+    fn import(&self, bytes: &[u8]) -> Result<ImportOutput, FormatError>;
+
+    /// Writes a file.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when there is nothing to write. Content the format cannot hold is reported as diagnostics.
+    fn export(&self, document: &Document, options: &ExportOptions) -> Result<ExportOutput, FormatError>;
+}

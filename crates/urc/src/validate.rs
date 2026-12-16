@@ -1,0 +1,317 @@
+//! Checks that a document is consistent beyond what its JSON shape guarantees.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use urg_core::{Diagnostic, Location, Rational};
+
+use crate::document::{Chart, Document};
+use crate::line::LineNoteKind;
+use crate::ring::{RingNoteKind, SlideShape};
+
+/// Checks a document and returns every problem found. Errors mean other tools may reject or misread the
+/// document; warnings point at content that is allowed but probably unintended.
+pub fn validate(document: &Document) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    if !document.version.is_readable() {
+        out.push(Diagnostic::error(
+            "urc.unsupported_version",
+            format!("format version {} is not supported by this tool", document.version),
+        ));
+    }
+
+    let mut resource_ids = BTreeSet::new();
+    for (index, resource) in document.resources.iter().enumerate() {
+        let location = Location::Path(format!("resources[{index}]"));
+        if !resource_ids.insert(resource.id.as_str()) {
+            out.push(
+                Diagnostic::error(
+                    "urc.duplicate_resource",
+                    format!("resource ID `{}` is used twice", resource.id),
+                )
+                .at(location.clone()),
+            );
+        }
+        if let Err(reason) = check_relative_path(&resource.path) {
+            out.push(
+                Diagnostic::error(
+                    "urc.unsafe_resource_path",
+                    format!("resource path `{}` {reason}", resource.path),
+                )
+                .at(location),
+            );
+        }
+    }
+
+    let mut chart_ids = BTreeSet::new();
+    for (index, chart) in document.charts.iter().enumerate() {
+        if !chart_ids.insert(chart.id.as_str()) {
+            out.push(
+                Diagnostic::error("urc.duplicate_chart", format!("chart ID `{}` is used twice", chart.id))
+                    .at(Location::Path(format!("charts[{index}]"))),
+            );
+        }
+        validate_chart(chart, index, &resource_ids, &mut out);
+    }
+    out
+}
+
+/// Checks that `path` is a relative path that stays inside its folder.
+///
+/// # Errors
+///
+/// Returns a short English reason when the path is absolute, empty, uses `\`, or contains `.` or `..` parts.
+pub fn check_relative_path(path: &str) -> Result<(), &'static str> {
+    if path.is_empty() {
+        return Err("is empty");
+    }
+    if path.contains('\\') {
+        return Err("uses `\\`; use `/` as the separator");
+    }
+    if path.starts_with('/') || path.as_bytes().get(1) == Some(&b':') {
+        return Err("is absolute");
+    }
+    if path
+        .split('/')
+        .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return Err("has an empty, `.` or `..` part");
+    }
+    Ok(())
+}
+
+fn object(chart: &Chart, id: u64) -> Location {
+    Location::Object {
+        chart: chart.id.clone(),
+        object: id,
+    }
+}
+
+fn validate_chart(chart: &Chart, index: usize, resources: &BTreeSet<&str>, out: &mut Vec<Diagnostic>) {
+    let path = |field: &str| Location::Path(format!("charts[{index}].{field}"));
+    for (field, value) in [
+        ("music", &chart.music),
+        ("illustration", &chart.illustration),
+        ("video", &chart.video),
+    ] {
+        if let Some(id) = value
+            && !resources.contains(id.as_str())
+        {
+            out.push(
+                Diagnostic::warning(
+                    "urc.unknown_resource",
+                    format!("chart `{}` refers to missing resource `{id}`", chart.id),
+                )
+                .at(path(field)),
+            );
+        }
+    }
+    if chart.ring.is_none() && chart.lines.is_none() {
+        out.push(Diagnostic::info("urc.empty_chart", format!("chart `{}` has no playfield", chart.id)).at(path("id")));
+    }
+
+    let mut ids = BTreeSet::new();
+    let mut check_id = |id: u64, out: &mut Vec<Diagnostic>| {
+        if !ids.insert(id) {
+            out.push(
+                Diagnostic::error("urc.duplicate_object", format!("object ID #{id} is used twice"))
+                    .at(object(chart, id)),
+            );
+        }
+    };
+
+    if let Some(ring) = &chart.ring {
+        let mut previous: Option<Rational> = None;
+        for note in &ring.notes {
+            check_id(note.id.0, out);
+            if note.beat.is_negative() {
+                out.push(
+                    Diagnostic::warning("urc.negative_beat", "the note is before beat 0").at(object(chart, note.id.0)),
+                );
+            }
+            if previous.is_some_and(|beat| note.beat < beat) {
+                out.push(
+                    Diagnostic::warning("urc.unsorted_notes", "the note comes before the note listed above it")
+                        .at(object(chart, note.id.0)),
+                );
+            }
+            previous = Some(note.beat);
+            if let RingNoteKind::Slide { tracks, .. } = &note.kind {
+                if tracks.is_empty() {
+                    out.push(
+                        Diagnostic::error("urc.empty_slide", "the slide has no track").at(object(chart, note.id.0)),
+                    );
+                }
+                for track in tracks {
+                    if track.segments.is_empty() {
+                        out.push(
+                            Diagnostic::error("urc.empty_slide", "a slide track has no segment")
+                                .at(object(chart, note.id.0)),
+                        );
+                    }
+                    if track
+                        .segments
+                        .iter()
+                        .any(|segment| segment.shape == SlideShape::ViaKey && segment.via.is_none())
+                    {
+                        out.push(
+                            Diagnostic::error("urc.missing_via_key", "a via-key slide segment has no via key")
+                                .at(object(chart, note.id.0)),
+                        );
+                    }
+                    if let crate::ring::SlideDuration::PerSegment(spans) = &track.duration
+                        && spans.len() != track.segments.len()
+                    {
+                        out.push(
+                            Diagnostic::error(
+                                "urc.slide_duration_count",
+                                "a slide track has a different number of durations and segments",
+                            )
+                            .at(object(chart, note.id.0)),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(lines) = &chart.lines {
+        let known: BTreeMap<u64, Option<u64>> = lines
+            .lines
+            .iter()
+            .map(|line| (line.id.0, line.parent.map(|parent| parent.0)))
+            .collect();
+        for line in &lines.lines {
+            check_id(line.id.0, out);
+            if let Some(parent) = line.parent {
+                if !known.contains_key(&parent.0) {
+                    out.push(
+                        Diagnostic::error("urc.unknown_parent", format!("the parent line {parent} does not exist"))
+                            .at(object(chart, line.id.0)),
+                    );
+                } else if has_cycle(line.id.0, &known) {
+                    out.push(
+                        Diagnostic::error("urc.parent_cycle", "the line is its own ancestor")
+                            .at(object(chart, line.id.0)),
+                    );
+                }
+            }
+            for event in line.events() {
+                if event.end < event.start {
+                    out.push(
+                        Diagnostic::error(
+                            "urc.reversed_event",
+                            format!("an event ends at beat {} before it starts", event.end),
+                        )
+                        .at(object(chart, line.id.0)),
+                    );
+                }
+            }
+            for note in &line.notes {
+                check_id(note.id.0, out);
+                if note.end_beat < note.beat {
+                    out.push(
+                        Diagnostic::error("urc.reversed_note", "the note ends before it starts")
+                            .at(object(chart, note.id.0)),
+                    );
+                } else if note.kind != LineNoteKind::Hold && note.end_beat != note.beat {
+                    out.push(
+                        Diagnostic::warning("urc.length_on_short_note", "only holds have a length; it is ignored")
+                            .at(object(chart, note.id.0)),
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn has_cycle(start: u64, parents: &BTreeMap<u64, Option<u64>>) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut current = Some(start);
+    while let Some(id) = current {
+        if !seen.insert(id) {
+            return true;
+        }
+        current = parents.get(&id).copied().flatten();
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::{Resource, ResourceKind};
+    use crate::extension::Extensions;
+    use crate::id::ObjectId;
+    use crate::line::{ExtendedEvents, JudgeLine, LinePlayfield};
+
+    fn line(id: u64, parent: Option<u64>) -> JudgeLine {
+        JudgeLine {
+            id: ObjectId(id),
+            name: String::new(),
+            texture: None,
+            parent: parent.map(ObjectId),
+            rotate_with_parent: false,
+            z_order: 0,
+            is_cover: true,
+            bpm_factor: 1.0,
+            layers: Vec::new(),
+            extended: ExtendedEvents::default(),
+            notes: Vec::new(),
+            extensions: Extensions::new(),
+        }
+    }
+
+    fn codes(document: &Document) -> Vec<String> {
+        validate(document).into_iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn paths_must_stay_inside_the_folder() {
+        assert!(check_relative_path("audio/song.ogg").is_ok());
+        for bad in ["", "/etc/passwd", "C:/x", "a/../b", "./a", "a//b", "a\\b"] {
+            assert!(check_relative_path(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn finds_duplicates_and_cycles() {
+        let mut document = Document::new();
+        document.resources = vec![
+            Resource {
+                id: "m".into(),
+                kind: ResourceKind::Music,
+                path: "a.ogg".into(),
+                extensions: Extensions::new(),
+            },
+            Resource {
+                id: "m".into(),
+                kind: ResourceKind::Music,
+                path: "../b.ogg".into(),
+                extensions: Extensions::new(),
+            },
+        ];
+        let mut chart = Chart::new("c", Rational::from_integer(120));
+        chart.music = Some("missing".into());
+        chart.lines = Some(LinePlayfield {
+            lines: vec![line(1, Some(2)), line(2, Some(1)), line(3, Some(9))],
+            ..LinePlayfield::default()
+        });
+        document.charts = vec![chart.clone(), chart];
+        let found = codes(&document);
+        for code in [
+            "urc.duplicate_resource",
+            "urc.unsafe_resource_path",
+            "urc.duplicate_chart",
+            "urc.unknown_resource",
+            "urc.parent_cycle",
+            "urc.unknown_parent",
+        ] {
+            assert!(found.iter().any(|found| found == code), "{code} not in {found:?}");
+        }
+    }
+
+    #[test]
+    fn empty_document_is_valid() {
+        assert!(validate(&Document::new()).is_empty());
+    }
+}

@@ -1,0 +1,397 @@
+//! Reading and writing URC documents on disk.
+//!
+//! A document can be stored three ways:
+//!
+//! - an unpacked folder holding `urc.json` and the resource files at the paths the document lists;
+//! - a packed `.urc` file, which is a ZIP archive with the same layout;
+//! - a bare `urc.json` file, when there are no resources to carry.
+
+use std::fs;
+use std::io::{self, Read, Seek, Write};
+use std::path::{Path, PathBuf};
+
+use thiserror::Error;
+use urg_core::{Diagnostic, Location};
+
+use crate::document::Document;
+use crate::validate::check_relative_path;
+
+/// The name of the document file inside a folder or archive.
+pub const DOCUMENT_FILE: &str = "urc.json";
+
+/// Limits that protect against archives that expand to more than a chart package plausibly needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnpackLimits {
+    /// The most entries an archive may have.
+    pub max_entries: usize,
+    /// The most bytes one entry may expand to.
+    pub max_entry_size: u64,
+    /// The most bytes all entries together may expand to.
+    pub max_total_size: u64,
+}
+
+impl Default for UnpackLimits {
+    fn default() -> Self {
+        Self {
+            max_entries: 10_000,
+            max_entry_size: 1 << 30,
+            max_total_size: 4 << 30,
+        }
+    }
+}
+
+/// Errors from reading or writing a stored document.
+#[derive(Debug, Error)]
+pub enum PackageError {
+    /// A file could not be read or written.
+    #[error("{path}: {source}")]
+    Io {
+        /// The file.
+        path: PathBuf,
+        /// The underlying error.
+        source: io::Error,
+    },
+    /// The archive is not a valid ZIP file.
+    #[error("invalid archive: {0}")]
+    Zip(#[from] zip::result::ZipError),
+    /// The document JSON could not be read.
+    #[error("invalid URC document: {0}")]
+    Json(#[from] serde_json::Error),
+    /// The folder or archive has no `urc.json`.
+    #[error("no {DOCUMENT_FILE} found")]
+    MissingDocument,
+    /// An archive entry would be written outside the target folder.
+    #[error("archive entry `{0}` points outside the target folder")]
+    UnsafeEntry(String),
+    /// An archive is larger than [`UnpackLimits`] allow.
+    #[error("archive exceeds the size limits: {0}")]
+    TooLarge(String),
+    /// The target folder exists and is not empty.
+    #[error("{0} already exists and is not empty")]
+    TargetNotEmpty(PathBuf),
+}
+
+fn io_error(path: &Path) -> impl FnOnce(io::Error) -> PackageError + '_ {
+    move |source| PackageError::Io {
+        path: path.to_owned(),
+        source,
+    }
+}
+
+/// Parses a document from JSON bytes.
+///
+/// # Errors
+///
+/// Returns [`PackageError::Json`] when the bytes are not a URC document.
+pub fn parse_document(bytes: &[u8]) -> Result<Document, PackageError> {
+    Ok(serde_json::from_slice(bytes)?)
+}
+
+/// Serializes a document as pretty-printed JSON with a trailing newline.
+///
+/// # Errors
+///
+/// Returns [`PackageError::Json`] when serialization fails, which only happens for non-finite numbers.
+pub fn document_to_json(document: &Document) -> Result<Vec<u8>, PackageError> {
+    let mut bytes = serde_json::to_vec_pretty(document)?;
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+fn is_zip(path: &Path) -> Result<bool, PackageError> {
+    let mut magic = [0_u8; 4];
+    let mut file = fs::File::open(path).map_err(io_error(path))?;
+    let read = file.read(&mut magic).map_err(io_error(path))?;
+    Ok(read == 4 && magic == *b"PK\x03\x04")
+}
+
+/// Reads a document from a folder, a `.urc` archive or a `urc.json` file.
+///
+/// # Errors
+///
+/// Returns an error when the path cannot be read or holds no valid document.
+pub fn read_document(path: &Path) -> Result<Document, PackageError> {
+    if path.is_dir() {
+        let file = path.join(DOCUMENT_FILE);
+        if !file.is_file() {
+            return Err(PackageError::MissingDocument);
+        }
+        return parse_document(&fs::read(&file).map_err(io_error(&file))?);
+    }
+    if is_zip(path)? {
+        let file = fs::File::open(path).map_err(io_error(path))?;
+        let mut archive = zip::ZipArchive::new(file)?;
+        let mut entry = match archive.by_name(DOCUMENT_FILE) {
+            Ok(entry) => entry,
+            Err(zip::result::ZipError::FileNotFound) => return Err(PackageError::MissingDocument),
+            Err(error) => return Err(error.into()),
+        };
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).map_err(io_error(path))?;
+        return parse_document(&bytes);
+    }
+    parse_document(&fs::read(path).map_err(io_error(path))?)
+}
+
+/// Returns the folder that resource paths of a document at `path` are relative to, or `None` for an archive.
+pub fn resource_root(path: &Path) -> Option<PathBuf> {
+    if path.is_dir() {
+        Some(path.to_owned())
+    } else if is_zip(path).unwrap_or(false) {
+        None
+    } else {
+        Some(path.parent().map_or_else(|| PathBuf::from("."), Path::to_owned))
+    }
+}
+
+/// Packs a document and the resources it lists into a `.urc` archive.
+///
+/// Resources are read from `resource_root`. A resource that is missing or has an unsafe path is left out of the
+/// archive and reported as a warning, so one missing file does not stop the whole package.
+///
+/// # Errors
+///
+/// Returns an error when the archive cannot be written.
+pub fn pack(document: &Document, resource_root: &Path, output: &Path) -> Result<Vec<Diagnostic>, PackageError> {
+    let file = fs::File::create(output).map_err(io_error(output))?;
+    let diagnostics = pack_to(document, resource_root, file)?;
+    Ok(diagnostics)
+}
+
+/// Like [`pack`], but writes the archive to any seekable writer.
+///
+/// # Errors
+///
+/// Returns an error when the archive cannot be written.
+pub fn pack_to<W: Write + Seek>(
+    document: &Document,
+    resource_root: &Path,
+    writer: W,
+) -> Result<Vec<Diagnostic>, PackageError> {
+    let mut diagnostics = Vec::new();
+    let mut zip = zip::ZipWriter::new(writer);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .unix_permissions(0o644);
+    zip.start_file(DOCUMENT_FILE, options)?;
+    zip.write_all(&document_to_json(document)?)
+        .map_err(io_error(Path::new(DOCUMENT_FILE)))?;
+
+    let mut written = std::collections::BTreeSet::new();
+    for (index, resource) in document.resources.iter().enumerate() {
+        let location = Location::Path(format!("resources[{index}]"));
+        if check_relative_path(&resource.path).is_err() {
+            diagnostics.push(
+                Diagnostic::warning(
+                    "urc.pack.unsafe_path",
+                    format!("skipped resource with unsafe path `{}`", resource.path),
+                )
+                .at(location),
+            );
+            continue;
+        }
+        if resource.path == DOCUMENT_FILE || !written.insert(resource.path.clone()) {
+            continue;
+        }
+        let source = resource_root.join(&resource.path);
+        match fs::read(&source) {
+            Ok(bytes) => {
+                zip.start_file(resource.path.as_str(), options)?;
+                zip.write_all(&bytes).map_err(io_error(&source))?;
+            }
+            Err(error) => diagnostics.push(
+                Diagnostic::warning(
+                    "urc.pack.missing_resource",
+                    format!("skipped resource `{}`: {error}", resource.path),
+                )
+                .at(location),
+            ),
+        }
+    }
+    zip.finish()?;
+    Ok(diagnostics)
+}
+
+/// Unpacks a `.urc` archive into `target`, which must not exist or be an empty folder.
+///
+/// Entries that would land outside `target`, symbolic links and archives beyond `limits` are rejected before
+/// anything is written. Entries with names that the document does not list are still extracted, so that tools can
+/// carry extra files.
+///
+/// # Errors
+///
+/// Returns an error when the archive is invalid, unsafe or too large, or the files cannot be written.
+pub fn unpack(archive: &Path, target: &Path, limits: UnpackLimits) -> Result<Document, PackageError> {
+    if target.exists() {
+        let mut entries = fs::read_dir(target).map_err(io_error(target))?;
+        if entries.next().is_some() {
+            return Err(PackageError::TargetNotEmpty(target.to_owned()));
+        }
+    }
+    let file = fs::File::open(archive).map_err(io_error(archive))?;
+    let mut zip = zip::ZipArchive::new(file)?;
+    if zip.len() > limits.max_entries {
+        return Err(PackageError::TooLarge(format!("{} entries", zip.len())));
+    }
+
+    let mut plan = Vec::with_capacity(zip.len());
+    let mut total: u64 = 0;
+    let mut found_document = false;
+    for index in 0..zip.len() {
+        let entry = zip.by_index(index)?;
+        let name = entry.name().to_owned();
+        if entry.is_symlink() {
+            return Err(PackageError::UnsafeEntry(name));
+        }
+        let Some(relative) = entry.enclosed_name() else {
+            return Err(PackageError::UnsafeEntry(name));
+        };
+        if entry.is_dir() {
+            continue;
+        }
+        if check_relative_path(&name).is_err() {
+            return Err(PackageError::UnsafeEntry(name));
+        }
+        if entry.size() > limits.max_entry_size {
+            return Err(PackageError::TooLarge(format!(
+                "entry `{name}` is {} bytes",
+                entry.size()
+            )));
+        }
+        total = total.saturating_add(entry.size());
+        if total > limits.max_total_size {
+            return Err(PackageError::TooLarge(format!("{total} bytes in total")));
+        }
+        found_document |= name == DOCUMENT_FILE;
+        plan.push((index, relative));
+    }
+    if !found_document {
+        return Err(PackageError::MissingDocument);
+    }
+
+    let mut document = None;
+    fs::create_dir_all(target).map_err(io_error(target))?;
+    for (index, relative) in plan {
+        let mut entry = zip.by_index(index)?;
+        let destination = target.join(&relative);
+        if let Some(parent) = destination.parent() {
+            fs::create_dir_all(parent).map_err(io_error(parent))?;
+        }
+        // The declared size can lie, so the copy is capped as well.
+        let mut bytes = Vec::new();
+        (&mut entry)
+            .take(limits.max_entry_size.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(io_error(&destination))?;
+        if bytes.len() as u64 > limits.max_entry_size {
+            return Err(PackageError::TooLarge(format!(
+                "entry `{}` expands beyond its declared size",
+                relative.display()
+            )));
+        }
+        if relative == Path::new(DOCUMENT_FILE) {
+            document = Some(parse_document(&bytes)?);
+        }
+        fs::write(&destination, &bytes).map_err(io_error(&destination))?;
+    }
+    document.ok_or(PackageError::MissingDocument)
+}
+
+/// Writes a document as `urc.json` inside `folder`, creating the folder if needed.
+///
+/// # Errors
+///
+/// Returns an error when the file cannot be written.
+pub fn write_folder(document: &Document, folder: &Path) -> Result<(), PackageError> {
+    fs::create_dir_all(folder).map_err(io_error(folder))?;
+    let file = folder.join(DOCUMENT_FILE);
+    fs::write(&file, document_to_json(document)?).map_err(io_error(&file))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::{Resource, ResourceKind};
+    use crate::extension::Extensions;
+
+    fn sample() -> Document {
+        let mut document = Document::new();
+        document.metadata.title = "Test".into();
+        document.resources = vec![
+            Resource {
+                id: "music".into(),
+                kind: ResourceKind::Music,
+                path: "audio/song.ogg".into(),
+                extensions: Extensions::new(),
+            },
+            Resource {
+                id: "cover".into(),
+                kind: ResourceKind::Illustration,
+                path: "cover.png".into(),
+                extensions: Extensions::new(),
+            },
+        ];
+        document
+    }
+
+    #[test]
+    fn pack_and_unpack_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        fs::create_dir_all(source.join("audio")).unwrap();
+        fs::write(source.join("audio/song.ogg"), b"not really audio").unwrap();
+        let document = sample();
+        write_folder(&document, &source).unwrap();
+
+        let archive = dir.path().join("song.urc");
+        let diagnostics = pack(&document, &source, &archive).unwrap();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, "urc.pack.missing_resource");
+        assert_eq!(read_document(&archive).unwrap(), document);
+
+        let target = dir.path().join("out");
+        let unpacked = unpack(&archive, &target, UnpackLimits::default()).unwrap();
+        assert_eq!(unpacked, document);
+        assert_eq!(fs::read(target.join("audio/song.ogg")).unwrap(), b"not really audio");
+        assert_eq!(read_document(&target).unwrap(), document);
+        assert!(matches!(
+            unpack(&archive, &target, UnpackLimits::default()),
+            Err(PackageError::TargetNotEmpty(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_entries_outside_the_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("evil.urc");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file(DOCUMENT_FILE, options).unwrap();
+        zip.write_all(&document_to_json(&Document::new()).unwrap()).unwrap();
+        zip.start_file("../escape.txt", options).unwrap();
+        zip.write_all(b"x").unwrap();
+        zip.finish().unwrap();
+
+        let target = dir.path().join("out");
+        assert!(matches!(
+            unpack(&archive, &target, UnpackLimits::default()),
+            Err(PackageError::UnsafeEntry(_))
+        ));
+        assert!(!dir.path().join("escape.txt").exists());
+    }
+
+    #[test]
+    fn enforces_size_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("big.urc");
+        pack(&Document::new(), dir.path(), &archive).unwrap();
+        let limits = UnpackLimits {
+            max_entry_size: 4,
+            ..UnpackLimits::default()
+        };
+        assert!(matches!(
+            unpack(&archive, &dir.path().join("out"), limits),
+            Err(PackageError::TooLarge(_))
+        ));
+    }
+}

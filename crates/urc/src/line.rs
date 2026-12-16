@@ -1,0 +1,313 @@
+//! The judgment line playfield: notes that fall onto moving lines.
+//!
+//! This is the gameplay object layer for line-style charts such as RPE. Coordinates use a canvas whose size is
+//! stored in [`LinePlayfield`]. The origin is the canvas center, `x` grows to the right and `y` grows upwards.
+//! Rotation is in degrees and positive values turn clockwise. Opacity goes from 0 (invisible) to 255 (opaque).
+
+use serde::{Deserialize, Serialize};
+use urg_core::Rational;
+
+use crate::extension::Extensions;
+use crate::id::ObjectId;
+
+/// A named easing curve that shapes how an animated value moves from its start to its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[allow(missing_docs)]
+pub enum EasingCurve {
+    Linear,
+    SineIn,
+    SineOut,
+    SineInOut,
+    QuadIn,
+    QuadOut,
+    QuadInOut,
+    CubicIn,
+    CubicOut,
+    CubicInOut,
+    QuartIn,
+    QuartOut,
+    QuartInOut,
+    QuintIn,
+    QuintOut,
+    QuintInOut,
+    ExpoIn,
+    ExpoOut,
+    ExpoInOut,
+    CircIn,
+    CircOut,
+    CircInOut,
+    BackIn,
+    BackOut,
+    BackInOut,
+    ElasticIn,
+    ElasticOut,
+    ElasticInOut,
+    BounceIn,
+    BounceOut,
+    BounceInOut,
+}
+
+/// How an event's value moves over time.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Easing {
+    /// The curve.
+    pub curve: EasingCurve,
+    /// Only this part of the curve is used, as fractions of its input from 0 to 1. `None` uses the whole curve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<[f64; 2]>,
+    /// A cubic Bézier curve that replaces `curve`, given as the two control points `[x1, y1, x2, y2]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bezier: Option<[f64; 4]>,
+}
+
+impl Easing {
+    /// A linear easing over the whole range.
+    pub const LINEAR: Self = Self {
+        curve: EasingCurve::Linear,
+        range: None,
+        bezier: None,
+    };
+}
+
+/// The value of an animation event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum EventValue {
+    /// A number, such as a position or an angle.
+    Number(f64),
+    /// An RGB color.
+    Color([u8; 3]),
+    /// Text shown on the line.
+    Text(String),
+}
+
+/// A value that changes from `from` to `to` between two beats.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Event {
+    /// The beat where the change starts.
+    pub start: Rational,
+    /// The beat where the change ends.
+    pub end: Rational,
+    /// The value at `start`.
+    pub from: EventValue,
+    /// The value at `end`.
+    pub to: EventValue,
+    /// How the value moves between the two.
+    pub easing: Easing,
+    /// Extension data, such as format-specific fields.
+    #[serde(default, skip_serializing_if = "Extensions::is_empty")]
+    pub extensions: Extensions,
+}
+
+/// One layer of basic line animations. The values of all layers add up.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EventLayer {
+    /// Horizontal position.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub move_x: Vec<Event>,
+    /// Vertical position.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub move_y: Vec<Event>,
+    /// Rotation.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rotate: Vec<Event>,
+    /// Opacity.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub alpha: Vec<Event>,
+    /// How fast notes approach the line.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub speed: Vec<Event>,
+}
+
+impl EventLayer {
+    /// Returns every event of the layer.
+    pub fn events(&self) -> impl Iterator<Item = &Event> {
+        self.move_x
+            .iter()
+            .chain(&self.move_y)
+            .chain(&self.rotate)
+            .chain(&self.alpha)
+            .chain(&self.speed)
+    }
+}
+
+/// Animations beyond the basic layers. They do not stack.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExtendedEvents {
+    /// Horizontal scale.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scale_x: Vec<Event>,
+    /// Vertical scale.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scale_y: Vec<Event>,
+    /// Line color.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub color: Vec<Event>,
+    /// Text drawn instead of the line.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub text: Vec<Event>,
+    /// Tilt towards the viewer.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub incline: Vec<Event>,
+}
+
+impl ExtendedEvents {
+    /// Returns every event.
+    pub fn events(&self) -> impl Iterator<Item = &Event> {
+        self.scale_x
+            .iter()
+            .chain(&self.scale_y)
+            .chain(&self.color)
+            .chain(&self.text)
+            .chain(&self.incline)
+    }
+}
+
+/// The kind of a line note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineNoteKind {
+    /// Hit when it reaches the line.
+    Tap,
+    /// Held from its start to its end.
+    Hold,
+    /// Swiped when it reaches the line.
+    Flick,
+    /// Touched or slid over when it reaches the line.
+    Drag,
+}
+
+/// Which side of the line a note falls from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineSide {
+    /// From above the line.
+    #[default]
+    Above,
+    /// From below the line.
+    Below,
+}
+
+/// A note attached to a judgment line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LineNote {
+    /// The stable ID.
+    pub id: ObjectId,
+    /// The kind of note.
+    pub kind: LineNoteKind,
+    /// The beat where the note reaches the line.
+    pub beat: Rational,
+    /// The beat where a hold ends. Equal to `beat` for other kinds.
+    pub end_beat: Rational,
+    /// The position along the line, in canvas units from the line's center.
+    pub position_x: f64,
+    /// Which side the note falls from.
+    #[serde(default)]
+    pub side: LineSide,
+    /// A fake note is drawn but never judged.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_fake: bool,
+    /// A multiplier on the line's speed.
+    pub speed: f64,
+    /// A multiplier on the note's width.
+    pub size: f64,
+    /// An offset away from the line, in canvas units.
+    pub y_offset: f64,
+    /// How many seconds before its beat the note becomes visible.
+    pub visible_time: f64,
+    /// Opacity from 0 to 255.
+    pub alpha: f64,
+    /// A custom hit sound, as a resource path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hitsound: Option<String>,
+    /// Extension data.
+    #[serde(default, skip_serializing_if = "Extensions::is_empty")]
+    pub extensions: Extensions,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// A judgment line with its animations and notes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JudgeLine {
+    /// The stable ID.
+    pub id: ObjectId,
+    /// A name shown in editors.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// An image drawn instead of the default line, as a resource path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texture: Option<String>,
+    /// The line whose position this line follows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ObjectId>,
+    /// Whether the line also follows its parent's rotation.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rotate_with_parent: bool,
+    /// Drawing order. Larger values are drawn on top.
+    #[serde(default)]
+    pub z_order: i32,
+    /// Whether notes are hidden while they are on the far side of the line.
+    #[serde(default)]
+    pub is_cover: bool,
+    /// A multiplier on the chart tempo for this line's beat positions. 1 uses the chart tempo.
+    #[serde(default = "one")]
+    pub bpm_factor: f64,
+    /// Basic animation layers whose values add up.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<EventLayer>,
+    /// Other animations.
+    #[serde(default)]
+    pub extended: ExtendedEvents,
+    /// The notes, sorted by beat.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<LineNote>,
+    /// Extension data.
+    #[serde(default, skip_serializing_if = "Extensions::is_empty")]
+    pub extensions: Extensions,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+impl JudgeLine {
+    /// Returns every animation event of the line.
+    pub fn events(&self) -> impl Iterator<Item = &Event> {
+        self.layers
+            .iter()
+            .flat_map(EventLayer::events)
+            .chain(self.extended.events())
+    }
+}
+
+/// The canvas width of RPE charts, also the default for new line playfields.
+pub const DEFAULT_CANVAS_WIDTH: f64 = 1350.0;
+/// The canvas height of RPE charts, also the default for new line playfields.
+pub const DEFAULT_CANVAS_HEIGHT: f64 = 900.0;
+
+/// The judgment line playfield of a chart.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LinePlayfield {
+    /// The canvas width in coordinate units.
+    pub canvas_width: f64,
+    /// The canvas height in coordinate units.
+    pub canvas_height: f64,
+    /// The judgment lines.
+    pub lines: Vec<JudgeLine>,
+}
+
+impl Default for LinePlayfield {
+    fn default() -> Self {
+        Self {
+            canvas_width: DEFAULT_CANVAS_WIDTH,
+            canvas_height: DEFAULT_CANVAS_HEIGHT,
+            lines: Vec::new(),
+        }
+    }
+}
