@@ -10,7 +10,7 @@ Universal Rhythm Game（URG）是一个开发中的跨平台谱面播放器与�
 
 ## 当前进度
 
-首个内部版本（M1）的功能已经完成，正在推进 M2，尚未发布可下载的版本。Cargo 工作区已经建立，命令行工具 `urg` 可以读取、校验、打包和批量转换 URC、Simai、RPE 谱面和 Phira 谱面包，安装方法见[用户手册](docs/user-guide.md#用命令行处理谱面)。构建和测试命令见[开发指南](docs/development/README.md)。
+首个内部版本（M1）的功能已经完成，正在推进 M2，尚未发布可下载的版本。Cargo 工作区已经建立，命令行工具 `urg` 可以读取、校验、打包和批量转换 URC、Simai、RPE 谱面和 Phira 谱面包，还能读取 PEC 谱面，安装方法见[用户手册](docs/user-guide.md#用命令行处理谱面)。构建和测试命令见[开发指南](docs/development/README.md)。
 
 按[开发路线](VISION.md#开发路线)，我们将先规划 URC 的完整架构。[首个内部版本（M1）](VISION.md#m1-功能范围)优先实现 Simai 和 RPE 所需的部分，用独立 Rust 库和命令行工具（CLI）离线验证原格式往返与双向转换，再用现有播放器核对导出结果。
 
@@ -89,7 +89,7 @@ Universal Rhythm Game (URG) is a cross-platform rhythm chart player and editor i
 
 ## Project status
 
-The features of the first internal milestone (M1) are done and work on M2 is under way. No downloadable release has been published yet. The Cargo workspace is in place, and the `urg` command-line tool can read, validate, pack and batch-convert URC, Simai and RPE charts and Phira packages. See the [user guide](docs/user-guide.md#work-with-charts-on-the-command-line) for installation. See the [development guide](docs/development/README.md) (in Chinese) for build and test commands.
+The features of the first internal milestone (M1) are done and work on M2 is under way. No downloadable release has been published yet. The Cargo workspace is in place, and the `urg` command-line tool can read, validate, pack and batch-convert URC, Simai and RPE charts and Phira packages, and read PEC charts. See the [user guide](docs/user-guide.md#work-with-charts-on-the-command-line) for installation. See the [development guide](docs/development/README.md) (in Chinese) for build and test commands.
 
 Our [roadmap](VISION.md#开发路线) (Simplified Chinese) starts with the overall URC architecture. The [first internal milestone (M1)](VISION.md#m1-功能范围) focuses on the features Simai and RPE need. We will use standalone Rust libraries and a command-line tool (CLI) to test round trips and two-way conversion offline, then check the exported charts in existing players.
 

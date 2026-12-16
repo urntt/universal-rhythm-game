@@ -70,6 +70,7 @@ cargo +nightly fuzz run simai -- -max_total_time=60
 | `urg-urc` | `crates/urc` | URC 数据模型、校验、JSON 序列化、`.urc` 打包与解包、格式适配器接口 |
 | `urg-format-simai` | `crates/formats/simai` | Simai（`maidata.txt`）读写 |
 | `urg-format-rpe` | `crates/formats/rpe` | Re:PhiEdit（RPE JSON）读写 |
+| `urg-format-pec` | `crates/formats/pec` | PhiEdit（PEC）读取 |
 | `urg-format-pez` | `crates/formats/pez` | Phira 谱面包（`.pez`）的信息文件与包内谱面读写 |
 | `urg-converter` | `crates/converter` | 圆环式与判定线玩法互转，生成可定位的转换报告 |
 | `urg-editor` | `crates/editor` | 按 ID 编辑谱面，整个工程共用的撤销与重做历史 |

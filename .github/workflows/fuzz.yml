@@ -31,6 +31,8 @@ jobs:
             seeds: tests/samples/simai/features/maidata.txt tests/samples/broken/maidata.txt
           - target: rpe
             seeds: tests/samples/rpe/features/chart.json tests/samples/broken/truncated.json
+          - target: pec
+            seeds: tests/samples/pec/features/chart.pec
           - target: urc
             seeds: ""
           - target: pez_info

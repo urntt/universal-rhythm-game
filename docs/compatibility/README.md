@@ -1,6 +1,6 @@
 # 兼容性清单
 
-> 状态：M2 开发中，对应工具链 0.1.0-alpha.1（`urg-format-simai`、`urg-format-rpe`、`urg-format-pez`、`urg-converter`）。常规功能与复杂特性的划分是暂定决策 D37，见[项目交接](../handoff.md#暂定决策记录)。
+> 状态：M2 开发中，对应工具链 0.1.0-alpha.1（`urg-format-simai`、`urg-format-rpe`、`urg-format-pec`、`urg-format-pez`、`urg-converter`）。常规功能与复杂特性的划分是暂定决策 D37，见[项目交接](../handoff.md#暂定决策记录)。
 
 本页按[兼容性与还原标准](../../VISION.md#兼容性与还原标准)列出工具链目前的支持情况。工具链只负责读取、写出和转换，所以这里评价两件事：
 
@@ -68,6 +68,21 @@ M2 要求常规功能达到完全支持，复杂特性可以有已知限制，�
 
 细节见 [RPE 兼容说明](rpe.md)。读取不限 `RPEVersion`，样谱为 150；新版 RPE 增加的字段同样原样保留。
 
+## PEC
+
+PEC 只读不写，所以没有原格式往返。读入后按判定线谱面处理，可写成 RPE 或 Phira 谱面包，跨玩法转换与 RPE 相同。
+
+| 功能 | 类别 | 读取 |
+| --- | --- | --- |
+| 偏移、`bp` | 常规 | 完全支持：偏移按 Phira 提前 0.15 秒 |
+| 音符 `n1`–`n4`、假音符、上下方、`#` 流速、`&` 大小 | 常规 | 完全支持 |
+| 判定线事件 `cv`、`cp`、`cd`、`ca`、`cm`、`cr`、`cf` 与缓动 | 常规 | 完全支持：换算为 RPE 单位 |
+| 重叠事件、第一个事件就是动画 | 复杂 | 等效支持：重叠按 Phira 截断；动画缺起始值时保持终值，Phira 拒绝读取 |
+| 负不透明度隐藏部分音符 | 复杂 | 近似支持：除 `-1` 外报告 `pec.alpha_extension` |
+| 写出 PEC | 常规 | 暂不支持 |
+
+细节见 [PEC 兼容说明](pec.md)。
+
 ## Phira 谱面包
 
 | 功能 | 类别 | 原格式往返 |
@@ -76,13 +91,14 @@ M2 要求常规功能达到完全支持，复杂特性可以有已知限制，�
 | `info.yml` 的元数据、资源、偏移 | 常规 | 完全支持：偏移合并进谱面，写出时写在 `chart.json` 中 |
 | `info.txt`、`info.csv` 与无信息文件时的推断 | 常规 | 完全支持读取；写出时统一写 `info.yml` |
 | 预览区间、宽高比、背景暗度等 Phira 设置 | 复杂 | 暂不支持：原样写回 |
-| 包内的 PEC、Phigros 官方 JSON、PBC 谱面 | 常规 | 暂不支持：拒绝读取并说明原因 |
+| 包内的 PEC 谱面 | 常规 | 支持读取，写出时改为 RPE |
+| 包内的 Phigros 官方 JSON、PBC 谱面 | 常规 | 暂不支持：拒绝读取并说明原因 |
 
-包内的 RPE 谱面按上一节处理，跨玩法转换与 RPE 相同。细节见 [Phira 谱面包兼容说明](pez.md)。
+包内的 RPE 和 PEC 谱面按前两节处理，跨玩法转换与 RPE 相同。细节见 [Phira 谱面包兼容说明](pez.md)。
 
 ## 测试样谱与结果
 
-- 样谱都由贡献者手写，按 CC0-1.0 发布，见 [`tests/samples/`](../../tests/samples/README.md)。`simai/features/` 和 `rpe/features/` 覆盖上表的常规功能，`broken/` 用来确认损坏的文件只会报告问题。
+- 样谱都由贡献者手写，按 CC0-1.0 发布，见 [`tests/samples/`](../../tests/samples/README.md)。`simai/features/`、`rpe/features/` 和 `pec/features/` 覆盖上表的常规功能，`broken/` 用来确认损坏的文件只会报告问题。
 - 原格式往返由各格式适配器的单元测试和 `tests/tests/edit_round_trip.rs` 检查；跨玩法转换由 [`crates/converter/tests/cross.rs`](../../crates/converter/tests/cross.rs) 和 CLI 测试检查，见[跨玩法转换的验证](conversion.md#验证)。
 - 每次推送都在 Windows、Linux 和 macOS 上运行全部测试，结果见 GitHub Actions 的 CI 工作流。Fuzz 工作流每周用随机输入检查读取器不会崩溃。
 

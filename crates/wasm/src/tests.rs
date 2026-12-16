@@ -9,15 +9,17 @@ use crate::{ApiError, Chart, Format, detect, parse_options, parse_target};
 
 const SIMAI: &[u8] = include_bytes!("../../../tests/samples/simai/features/maidata.txt");
 const RPE: &[u8] = include_bytes!("../../../tests/samples/rpe/features/chart.json");
+const PEC: &[u8] = include_bytes!("../../../tests/samples/pec/features/chart.pec");
 
 #[test]
 fn formats_are_detected_from_bytes() {
     assert_eq!(detect(SIMAI), Some(Format::Simai));
     assert_eq!(detect(RPE), Some(Format::Rpe));
+    assert_eq!(detect(PEC), Some(Format::Pec));
     assert_eq!(detect(b"PK\x03\x04rest"), Some(Format::Urc));
     assert_eq!(detect(b"hello"), None);
     assert!(matches!(Chart::read(b"hello", None), Err(ApiError::UndetectedFormat)));
-    for format in [Format::Urc, Format::Simai, Format::Rpe] {
+    for format in [Format::Urc, Format::Simai, Format::Rpe, Format::Pec] {
         assert_eq!(Format::parse(format.name()).ok(), Some(format));
     }
     assert!(matches!(Format::parse("osu"), Err(ApiError::UnknownFormat(name)) if name == "osu"));
@@ -119,4 +121,16 @@ fn problems_are_listed_rather_than_thrown() {
         Err(ApiError::Format(_))
     ));
     assert!(matches!(chart.export(Format::Rpe, None), Err(ApiError::Format(_))));
+}
+
+#[test]
+fn pec_charts_read_and_export_as_rpe() {
+    let chart = Chart::read(PEC, None).expect("PEC reads");
+    assert_eq!(chart.format(), Format::Pec);
+    let (rpe, _) = chart.export(Format::Rpe, None).expect("RPE exports");
+    assert_eq!(detect(&rpe), Some(Format::Rpe));
+    assert!(matches!(
+        chart.export(Format::Pec, None),
+        Err(ApiError::Format(urg_urc::FormatError::NothingToExport(_)))
+    ));
 }

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use urg_core::Diagnostic;
+use urg_format_pec::Pec;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::package::{self, DOCUMENT_FILE};
@@ -21,6 +22,8 @@ pub enum Format {
     Simai,
     /// Re:PhiEdit JSON.
     Rpe,
+    /// PhiEdit text (`.pec`). Read only.
+    Pec,
     /// Phira chart package: a `.pez` archive, or a folder with `info.yml`, `info.txt` or `info.csv`.
     Pez,
 }
@@ -31,6 +34,7 @@ impl Format {
             Self::Urc => "urc",
             Self::Simai => "simai",
             Self::Rpe => "rpe",
+            Self::Pec => "pec",
             Self::Pez => "pez",
         }
     }
@@ -40,6 +44,7 @@ impl Format {
             Self::Urc => None,
             Self::Simai => Some(&Simai),
             Self::Rpe => Some(&Rpe),
+            Self::Pec => Some(&Pec),
             Self::Pez => None,
         }
     }
@@ -172,6 +177,9 @@ pub fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
     if Rpe.detect(bytes) {
         return Some(Format::Rpe);
     }
+    if Pec.detect(bytes) {
+        return Some(Format::Pec);
+    }
     None
 }
 
@@ -189,17 +197,21 @@ fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
     let mut entries: Vec<PathBuf> = fs::read_dir(folder)
         .with_context(|| format!("cannot read {}", folder.display()))?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json" || ext == "pec"))
         .collect();
-    entries.sort();
+    // RPE charts come first, then PEC charts, each in name order.
+    entries.sort_by_key(|path| (path.extension().is_some_and(|ext| ext == "pec"), path.clone()));
     for path in entries {
         let bytes = fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
         if Rpe.detect(&bytes) {
             return Ok((path, Format::Rpe));
         }
+        if Pec.detect(&bytes) {
+            return Ok((path, Format::Pec));
+        }
     }
     bail!(
-        "{} holds no urc.json, maidata.txt, Phira info file or RPE chart",
+        "{} holds no urc.json, maidata.txt, Phira info file, RPE chart or PEC chart",
         folder.display()
     )
 }
@@ -518,7 +530,7 @@ pub fn save(
             }
         }
         Format::Pez => unreachable!("written by save_pez"),
-        Format::Simai | Format::Rpe => {
+        Format::Simai | Format::Rpe | Format::Pec => {
             let adapter = format.adapter().context("no adapter")?;
             let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
             diagnostics.extend(exported.diagnostics);

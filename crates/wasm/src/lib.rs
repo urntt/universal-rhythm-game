@@ -31,6 +31,7 @@ use std::io::Cursor;
 use thiserror::Error;
 use urg_converter::{ConversionError, Options, Report, Target};
 use urg_core::Diagnostic;
+use urg_format_pec::Pec;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::package::{self, PackageError, UnpackLimits};
@@ -45,15 +46,18 @@ pub enum Format {
     Simai,
     /// Re:PhiEdit JSON.
     Rpe,
+    /// PhiEdit text. Read only: exporting it fails.
+    Pec,
 }
 
 impl Format {
-    /// The name used in the JavaScript API and in the CLI: `urc`, `simai` or `rpe`.
+    /// The name used in the JavaScript API and in the CLI: `urc`, `simai`, `rpe` or `pec`.
     pub fn name(self) -> &'static str {
         match self {
             Self::Urc => "urc",
             Self::Simai => "simai",
             Self::Rpe => "rpe",
+            Self::Pec => "pec",
         }
     }
 
@@ -67,6 +71,7 @@ impl Format {
             "urc" => Ok(Self::Urc),
             "simai" => Ok(Self::Simai),
             "rpe" => Ok(Self::Rpe),
+            "pec" => Ok(Self::Pec),
             other => Err(ApiError::UnknownFormat(other.to_owned())),
         }
     }
@@ -76,6 +81,7 @@ impl Format {
             Self::Urc => None,
             Self::Simai => Some(&Simai),
             Self::Rpe => Some(&Rpe),
+            Self::Pec => Some(&Pec),
         }
     }
 }
@@ -96,8 +102,8 @@ pub fn parse_target(name: &str) -> Result<Target, ApiError> {
 /// Why a request failed.
 #[derive(Debug, Error)]
 pub enum ApiError {
-    /// The format name is not `urc`, `simai` or `rpe`.
-    #[error("unknown format `{0}`; use urc, simai or rpe")]
+    /// The format name is not `urc`, `simai`, `rpe` or `pec`.
+    #[error("unknown format `{0}`; use urc, simai, rpe or pec")]
     UnknownFormat(String),
     /// The playfield name is not `ring` or `lines`.
     #[error("unknown playfield `{0}`; use ring or lines")]
@@ -122,8 +128,8 @@ pub enum ApiError {
     Json(#[from] serde_json::Error),
 }
 
-/// Tells which format some bytes are in: a ZIP archive or JSON with `"format": "urc"` is URC, then Simai and RPE
-/// are tried in turn.
+/// Tells which format some bytes are in: a ZIP archive or JSON with `"format": "urc"` is URC, then Simai, RPE and
+/// PEC are tried in turn.
 pub fn detect(bytes: &[u8]) -> Option<Format> {
     let start = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
     let urc_json = start.trim_start().starts_with('{') && start.contains("\"format\"") && start.contains("\"urc\"");
@@ -133,6 +139,8 @@ pub fn detect(bytes: &[u8]) -> Option<Format> {
         Some(Format::Simai)
     } else if Rpe.detect(bytes) {
         Some(Format::Rpe)
+    } else if Pec.detect(bytes) {
+        Some(Format::Pec)
     } else {
         None
     }

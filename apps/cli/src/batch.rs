@@ -70,7 +70,7 @@ impl Select {
         let extension = path.extension().and_then(|ext| ext.to_str());
         match self {
             Self::Charts => match extension {
-                Some("urc" | "pez") => true,
+                Some("urc" | "pez" | "pec") => true,
                 Some("json") => fs::read(path)
                     .is_ok_and(|bytes| matches!(detect_file(path, &bytes), Some(Format::Urc | Format::Rpe))),
                 _ => false,
@@ -307,7 +307,7 @@ impl ConvertSettings {
         match self.to {
             Format::Urc => ".urc",
             Format::Pez => ".pez",
-            Format::Simai | Format::Rpe => "",
+            Format::Simai | Format::Rpe | Format::Pec => "",
         }
     }
 }

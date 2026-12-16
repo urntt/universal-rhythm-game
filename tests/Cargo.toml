@@ -14,6 +14,7 @@ path = "src/lib.rs"
 urg-converter.workspace = true
 urg-core.workspace = true
 urg-editor.workspace = true
+urg-format-pec.workspace = true
 urg-format-rpe.workspace = true
 urg-format-simai.workspace = true
 urg-urc = { workspace = true, features = ["schema"] }

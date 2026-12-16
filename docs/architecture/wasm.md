@@ -24,7 +24,7 @@ import init, { Chart, detectFormat, version } from "./pkg/urg_wasm.js";
 await init();
 const bytes = new Uint8Array(await file.arrayBuffer());
 
-detectFormat(bytes);              // "urc"、"simai"、"rpe" 或 undefined
+detectFormat(bytes);              // "urc"、"simai"、"rpe"、"pec" 或 undefined
 const chart = Chart.read(bytes);  // 可传第二个参数指定格式
 chart.format;                     // 读取时的格式，转换结果为 "urc"
 JSON.parse(chart.diagnostics());  // 读取时发现的问题，尽量定位到源文件的行列
@@ -43,12 +43,12 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 
 | 接口 | 说明 |
 | --- | --- |
-| `detectFormat(bytes)` | ZIP 或含 `"format": "urc"` 的 JSON 识别为 URC，其次依次尝试 Simai 和 RPE |
-| `Chart.read(bytes, format?)` | 读取 URC 文本或 `.urc` 压缩包（只读 `urc.json`）、Simai 或 RPE。Simai 和 RPE 中读不懂的部分记为诊断，URC 中不认识的字段和较新的次版本也记为诊断，不抛出异常；完全无法读取时抛出 `Error` |
+| `detectFormat(bytes)` | ZIP 或含 `"format": "urc"` 的 JSON 识别为 URC，其次依次尝试 Simai、RPE 和 PEC |
+| `Chart.read(bytes, format?)` | 读取 URC 文本或 `.urc` 压缩包（只读 `urc.json`）、Simai、RPE 或 PEC。Simai、RPE 和 PEC 中读不懂的部分记为诊断，URC 中不认识的字段和较新的次版本也记为诊断，不抛出异常；完全无法读取时抛出 `Error` |
 | `chart.convert(target, options?)` | `target` 为 `ring` 或 `lines`。`options` 是 JSON，字段与 Rust 的 `urg_converter::Options` 相同：`strategy`（`best_effort`、`strict`、`gameplay`、`presentation`）、`lanes`（`screen`、`line`）、`lane_width`、`drags`（`slide`、`tap`）、`flicks`（`break_ex`、`break`、`ex`、`tap`）、`touches`（`hover`、`line`、`converge`）、`stars`（`plain`、`spin`）、`fireworks`（`none`、`lines`），缺少的字段取所选策略的默认值。严格转换遇到无法准确表达的内容时抛出异常 |
 | `conversion.reportHtml(source)` | 转换报告写成独立的网页，与 `urg convert --report 报告.html` 相同；`source` 显示在标题中 |
 | `conversion.takeChart()` | 取出转换后的谱面，只能取一次 |
-| `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai` 和 `rpe` 写出对应文件 |
+| `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai` 和 `rpe` 写出对应文件；`pec` 只能读取，写出时抛出异常 |
 | `version()` | 库的版本号 |
 
 ## Rust 接口
