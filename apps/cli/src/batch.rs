@@ -390,7 +390,7 @@ fn convert_one(job: &Job, settings: &ConvertSettings, output: &Path) -> Result<J
         status: status_of(&diagnostics, done),
         error: None,
         diagnostics,
-        conversion: report.map(|report| report.summary),
+        conversion: report.map(|(_, report)| report.summary),
     })
 }
 

@@ -6,8 +6,10 @@
 //!
 //! Two strategies are available. [`Strategy::Strict`] stops at the first entry that loses or approximates gameplay
 //! content. [`Strategy::BestEffort`] converts everything it can and reports the rest. [`Options`] picks between
-//! the reasonable answers of rules that have more than one, such as what a flick becomes on the ring.
+//! the reasonable answers of rules that have more than one, such as what a flick becomes on the ring. [`html`]
+//! writes a report as a page to read in a browser.
 
+pub mod html;
 mod lines_to_ring;
 mod ring_to_lines;
 

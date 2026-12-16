@@ -33,6 +33,7 @@ JSON.parse(chart.toUrcJson());    // URC 文档
 
 const conversion = chart.convert("lines", JSON.stringify({ flicks: "tap" }));
 JSON.parse(conversion.report);    // 报告条目指回源文件位置
+conversion.reportHtml(file.name); // 同一份报告写成网页
 const converted = conversion.takeChart();
 
 const exported = converted.export("rpe");  // 第二个参数可按 ID 选谱面
@@ -45,6 +46,7 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 | `detectFormat(bytes)` | ZIP 或含 `"format": "urc"` 的 JSON 识别为 URC，其次依次尝试 Simai 和 RPE |
 | `Chart.read(bytes, format?)` | 读取 URC 文本或 `.urc` 压缩包（只读 `urc.json`）、Simai 或 RPE。Simai 和 RPE 中读不懂的部分记为诊断，不抛出异常；完全无法读取时抛出 `Error` |
 | `chart.convert(target, options?)` | `target` 为 `ring` 或 `lines`。`options` 是 JSON，字段与 Rust 的 `urg_converter::Options` 相同：`strategy`（`best_effort`、`strict`）、`lanes`（`screen`、`line`）、`lane_width`、`drags`（`slide`、`tap`）、`flicks`（`break_ex`、`break`、`ex`、`tap`），缺少的字段取默认值。严格转换遇到无法准确表达的内容时抛出异常 |
+| `conversion.reportHtml(source)` | 转换报告写成独立的网页，与 `urg convert --report 报告.html` 相同；`source` 显示在标题中 |
 | `conversion.takeChart()` | 取出转换后的谱面，只能取一次 |
 | `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai` 和 `rpe` 写出对应文件 |
 | `version()` | 库的版本号 |

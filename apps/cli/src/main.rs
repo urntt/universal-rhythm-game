@@ -8,7 +8,7 @@ mod info;
 mod load;
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
@@ -205,7 +205,8 @@ enum Command {
         /// The chart to write, for formats that hold one chart per file.
         #[arg(long)]
         chart: Option<String>,
-        /// Also write the conversion report as JSON to this file.
+        /// Also write the conversion report to this file: as a web page if the name ends in .html or .htm, and as
+        /// JSON otherwise.
         #[arg(long)]
         report: Option<PathBuf>,
         /// The gameplay style to add. Simai and RPE outputs pick it themselves; for URC output the converted
@@ -348,7 +349,7 @@ fn adapt(
     to: Format,
     playfield: Option<PlayfieldArg>,
     options: &Options,
-) -> Result<(urg_urc::Document, Option<Report>)> {
+) -> Result<(urg_urc::Document, Option<(Target, Report)>)> {
     let target = match (to, playfield) {
         (Format::Simai, None | Some(PlayfieldArg::Ring)) => Target::Ring,
         (Format::Rpe, None | Some(PlayfieldArg::Lines)) => Target::Lines,
@@ -368,7 +369,28 @@ fn adapt(
         anyhow::Error::new(error)
     })?;
     report.locate(&loaded.source_map);
-    Ok((document, Some(report)))
+    Ok((document, Some((target, report))))
+}
+
+/// Writes a conversion report as a web page when the file name ends in `.html` or `.htm`, and as JSON otherwise.
+fn write_report(path: &Path, input: &Path, target: Target, report: &Report) -> Result<()> {
+    let is_html = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("html") || extension.eq_ignore_ascii_case("htm"));
+    let bytes = if is_html {
+        let source = input
+            .file_name()
+            .map_or_else(|| input.to_string_lossy(), |name| name.to_string_lossy());
+        let page = urg_converter::html::ReportPage {
+            source: &source,
+            target,
+        };
+        urg_converter::html::render(report, &page).into_bytes()
+    } else {
+        serde_json::to_vec_pretty(report)?
+    };
+    std::fs::write(path, bytes).with_context(|| format!("cannot write {}", path.display()))
 }
 
 fn run(cli: &Cli) -> Result<ExitCode> {
@@ -426,14 +448,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         } => {
             let loaded = load(input, *format)?;
             let options = mapping.options((*strategy).into());
-            let (document, report) = adapt(&loaded, *to, *playfield, &options)?;
+            let (document, converted) = adapt(&loaded, *to, *playfield, &options)?;
             let mut diagnostics = loaded.diagnostics.clone();
             diagnostics.extend(save(&loaded, &document, *to, output, chart.clone())?);
-            if let (Some(path), Some(report)) = (report_path, &report) {
-                std::fs::write(path, serde_json::to_vec_pretty(report)?)
-                    .with_context(|| format!("cannot write {}", path.display()))?;
+            if let (Some(path), Some((target, report))) = (report_path, &converted) {
+                write_report(path, input, *target, report)?;
             }
-            finish(cli, &diagnostics, report.as_ref(), Some(output.display().to_string()))
+            let report = converted.as_ref().map(|(_, report)| report);
+            finish(cli, &diagnostics, report, Some(output.display().to_string()))
         }
         Command::Pack { input, output } => {
             if !input.is_dir() {

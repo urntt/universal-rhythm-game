@@ -136,6 +136,30 @@ fn simai_to_rpe_report_points_back_to_the_slides() {
 }
 
 #[test]
+fn report_named_html_is_written_as_a_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out.json");
+    let report = dir.path().join("Report.HTML");
+    let output = urg(&[
+        "convert",
+        path(&samples().join("simai/features")),
+        "--to",
+        "rpe",
+        "-o",
+        path(&out),
+        "--report",
+        path(&report),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let page = fs::read_to_string(report).unwrap();
+    assert!(page.starts_with("<!DOCTYPE html>"));
+    assert!(page.contains("<title>Conversion report: features</title>"));
+    assert!(page.contains("Converted to judgment lines"));
+    assert!(page.contains("<code>convert.slide_to_drags</code>"));
+    assert!(page.contains("inote_4"), "entries point back at the source");
+}
+
+#[test]
 fn rpe_to_simai_writes_a_folder_and_lists_lost_animation() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("simai");

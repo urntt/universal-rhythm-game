@@ -74,10 +74,12 @@ impl JsChart {
         let target = crate::parse_target(target).map_err(|error| js_error(&error))?;
         let options = crate::parse_options(options.as_deref().unwrap_or("")).map_err(|error| js_error(&error))?;
         let (chart, report) = self.0.convert(target, &options).map_err(|error| js_error(&error))?;
-        let report = serde_json::to_string(&report).map_err(|error| js_error(&error.into()))?;
+        let report_json = serde_json::to_string(&report).map_err(|error| js_error(&error.into()))?;
         Ok(Conversion {
             chart: Some(chart),
             report,
+            report_json,
+            target,
         })
     }
 
@@ -96,7 +98,9 @@ impl JsChart {
 #[wasm_bindgen]
 pub struct Conversion {
     chart: Option<crate::Chart>,
-    report: String,
+    report: urg_converter::Report,
+    report_json: String,
+    target: urg_converter::Target,
 }
 
 #[wasm_bindgen]
@@ -104,7 +108,17 @@ impl Conversion {
     /// The conversion report as JSON.
     #[wasm_bindgen(getter)]
     pub fn report(&self) -> String {
-        self.report.clone()
+        self.report_json.clone()
+    }
+
+    /// The conversion report as a self-contained web page. `source` names what was converted, such as a file name.
+    #[wasm_bindgen(js_name = reportHtml)]
+    pub fn report_html(&self, source: &str) -> String {
+        let page = urg_converter::html::ReportPage {
+            source,
+            target: self.target,
+        };
+        urg_converter::html::render(&self.report, &page)
     }
 
     /// Takes the converted chart. A second call fails.
