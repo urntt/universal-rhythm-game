@@ -65,6 +65,19 @@ pub fn search_library(cards: &str, query: &str, history: &History) -> Result<Str
     serde_json::to_string(&hits).map_err(|error| js_error(&error.into()))
 }
 
+/// The keys of the saved replays or recordings to delete, as a JSON array oldest first, under a cleanup policy at
+/// `now` in milliseconds since the Unix epoch. `files` is a JSON array of `{"key", "chart", "kind", "played_at",
+/// "bytes", "is_best", "is_pinned"}` of one kind, with `kind` `replay` or `video`; `policy` is JSON `{"keep_latest",
+/// "max_age", "max_bytes", "keep_bests"}` (a `null` limit is no limit, `max_age` in milliseconds), or `"replay"` or
+/// `"video"` for the default policy of that kind. Pinned files, and the files of personal bests when the policy
+/// keeps them, are never listed. Throws for JSON that is not such files or such a policy.
+#[wasm_bindgen(js_name = planCleanup)]
+pub fn plan_cleanup(files: &str, policy: &str, now: f64) -> Result<String, JsError> {
+    #[allow(clippy::cast_possible_truncation)]
+    let keys = crate::plan_cleanup(files, policy, now as i64).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&keys).map_err(|error| js_error(&error.into()))
+}
+
 /// One of `hits`, as `searchLibrary` returns them, picked from `seed` as JSON `{"card", "levels"}`, or `undefined`
 /// for no hits. The same seed and hits pick the same card everywhere. Throws for JSON that is not such hits.
 #[wasm_bindgen(js_name = pickCard)]

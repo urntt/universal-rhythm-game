@@ -26,6 +26,7 @@
 //! life bar, with the judgments of either judge.
 //!
 //! [`history`] keeps a chart's runs in order of play and works out the personal best from those that count.
+//! [`retention`] lists the saved replays and recordings to clean up under the player's policy.
 //!
 //! [`mods`] describes a combination of mods for a preset or a run's history, finds the ones that clash and tells
 //! which keep a run out of the personal best.
@@ -85,6 +86,7 @@ pub mod history;
 pub mod mods;
 pub mod practice;
 pub mod replay;
+pub mod retention;
 pub mod ring;
 
 /// Why an input or a setting was refused.

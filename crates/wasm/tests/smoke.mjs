@@ -253,6 +253,14 @@ assert.equal(JSON.parse(hits)[0].card, 0);
 assert.equal(JSON.parse(urg.pickCard(hits, 3)).card, 0);
 assert.equal(urg.pickCard("[]", 3), undefined);
 assert.throws(() => urg.searchLibrary(cards, JSON.stringify({ sort: "nope" }), history), /invalid library data/);
+const saved = JSON.stringify([
+    { key: "old", chart: "x", kind: "replay", played_at: 1, bytes: 10 },
+    { key: "new", chart: "x", kind: "replay", played_at: 2, bytes: 10 },
+]);
+assert.deepEqual(JSON.parse(urg.planCleanup(saved, JSON.stringify("replay"), 3)), []);
+const latest = { keep_latest: 1, max_age: null, max_bytes: null, keep_bests: true };
+assert.deepEqual(JSON.parse(urg.planCleanup(saved, JSON.stringify(latest), 3)), ["old"]);
+assert.throws(() => urg.planCleanup(saved, "{}", 3), /invalid cleanup data/);
 history.free();
 const notes = timed.notes();
 assert.equal(notes.count, 2);

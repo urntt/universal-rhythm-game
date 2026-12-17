@@ -242,6 +242,9 @@ pub enum ApiError {
     /// A mod's settings were refused.
     #[error(transparent)]
     ModSettings(#[from] urg_gameplay::mods::ModError),
+    /// The saved files or the cleanup policy are not JSON as `planCleanup` takes them.
+    #[error("invalid cleanup data: {0}")]
+    Cleanup(serde_json::Error),
     /// The library cards, a query or the hits are not JSON as `searchLibrary` and `pickCard` take them.
     #[error("invalid library data: {0}")]
     Library(serde_json::Error),
@@ -2004,6 +2007,22 @@ pub fn search_library(
     let cards: Vec<urg_library::Card> = serde_json::from_str(cards).map_err(ApiError::Library)?;
     let query: urg_library::Query = serde_json::from_str(query).map_err(ApiError::Library)?;
     Ok(urg_library::search(&cards, history, &query))
+}
+
+/// The keys of the saved files of `files`, a JSON array, to delete under `policy` at `now`, in milliseconds since
+/// the Unix epoch. `policy` is JSON for a policy, or `replay` or `video` (with the quotes) for the default one.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Cleanup`] for JSON that is not such files or such a policy.
+pub fn plan_cleanup(files: &str, policy: &str, now: i64) -> Result<Vec<String>, ApiError> {
+    use urg_gameplay::retention::{Kind, Policy, Saved};
+    let files: Vec<Saved> = serde_json::from_str(files).map_err(ApiError::Cleanup)?;
+    let policy = match serde_json::from_str::<Kind>(policy) {
+        Ok(kind) => Policy::default_for(kind),
+        Err(_) => serde_json::from_str::<Policy>(policy).map_err(ApiError::Cleanup)?,
+    };
+    Ok(urg_gameplay::retention::plan(&files, &policy, now))
 }
 
 /// One of `hits`, a JSON array of hits as [`search_library`] gives them, picked from `seed`.

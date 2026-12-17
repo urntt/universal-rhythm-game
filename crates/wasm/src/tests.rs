@@ -1216,6 +1216,25 @@ fn library_cards_search_and_pick() {
 }
 
 #[test]
+fn cleanup_takes_a_policy_or_a_default() {
+    let files = r#"[
+        {"key": "a", "chart": "x", "kind": "video", "played_at": 1, "bytes": 5},
+        {"key": "b", "chart": "x", "kind": "video", "played_at": 2, "bytes": 5},
+        {"key": "c", "chart": "x", "kind": "video", "played_at": 3, "bytes": 5, "is_best": true}
+    ]"#;
+    assert!(crate::plan_cleanup(files, r#""replay""#, 0).unwrap().is_empty());
+    assert!(crate::plan_cleanup(files, r#""video""#, 0).unwrap().is_empty());
+    let policy = r#"{"keep_latest": 1, "max_age": null, "max_bytes": null, "keep_bests": true}"#;
+    assert_eq!(crate::plan_cleanup(files, policy, 0).unwrap(), ["a"]);
+    let error = crate::plan_cleanup(files, "{}", 0).unwrap_err();
+    assert!(error.to_string().starts_with("invalid cleanup data"));
+    assert!(matches!(
+        crate::plan_cleanup("{}", r#""video""#, 0),
+        Err(ApiError::Cleanup(_))
+    ));
+}
+
+#[test]
 fn history_errors_are_history_errors() {
     let error = serde_json::from_str::<urg_gameplay::history::Record>("{}").map_err(ApiError::History);
     assert!(error.is_err_and(|error| error.to_string().starts_with("invalid play history")));
