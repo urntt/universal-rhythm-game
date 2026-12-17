@@ -243,6 +243,10 @@ assert.equal(history.best("hash", "lines", "million"), undefined);
 assert.deepEqual(JSON.parse(history.list(JSON.stringify({ with_mods: ["hidden"] }))).map((r) => r.score), [99.5]);
 assert.equal(new urg.History(history.toJson()).count, 2);
 assert.throws(() => history.best("hash", "disc", "achievement"), /invalid play history/);
+const historySummary = JSON.parse(history.summary("hash", "ring", "achievement"));
+assert.equal(historySummary.plays, 2);
+assert.deepEqual(historySummary.progress.map((point) => point.best), [99.5]);
+assert.throws(() => history.summary("hash", "ring", "points"), /invalid play history/);
 assert.throws(() => history.add("{}"), /invalid play history/);
 const results = JSON.parse(history.planResults(run(3000, 99.8, []), JSON.stringify({ video: "never" }), true, true));
 assert.deepEqual(results, {

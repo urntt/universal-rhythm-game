@@ -229,6 +229,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 播放倍率可在 0.25× 到 4× 之间调整。除了默认的保持音高，也可以让音高随速度变化（像放慢的唱片），或单独升降音高，最多上下 12 个半音。
 
+## 查看历史成绩和进步曲线
+
+谱面详情页的历史成绩区域按当前选择的玩法和计分体系显示个人最佳、游玩次数、最近 10 局，以及首次通过、首次 FC 和首次 AP 的时间。进步曲线画出每一局的成绩和逐步上升的个人最佳。开启自动演示等让谱面变简单的 Mod 时，这一局仍计入游玩次数和最近成绩，但不进入进步曲线。点击一条成绩可以查看详细判定和关联的回放。
+
 ## 导入 MajdataPlay 的成绩
 
 在 MajdataPlay 的“设置 → 备份”中选择 Export Backup，把 `ScoreBackups` 文件夹里的备份文件导入 URG。曲库里有对应谱面的成绩会加入游玩历史，并参与个人最佳统计，标注来自 MajdataPlay。下落式成绩归入判定线玩法。
@@ -646,6 +650,10 @@ For example, set points A and B around two intersecting Slides, loop the section
 Practice starts paused. Adjust the start, end, and speed, then resume. The countdown gives you time to prepare without judging your inputs. At the end of the section, the player returns to the start and pauses so you can make adjustments before trying again.
 
 Playback speed ranges from 0.25× to 4×. Besides keeping the pitch, which is the default, you can let the pitch follow the speed, like a slowed-down record, or raise or lower the pitch on its own by up to 12 semitones.
+
+## View past scores and the progress curve
+
+The history area of the chart details page shows, for the playfield and scoring system you picked, your personal best, how many times you played, your latest 10 runs, and when you first cleared, got a full combo and got an all perfect. The progress curve shows each run's score and your personal best rising over time. Runs with a mod that makes the chart easier, such as Auto Play, still count as plays and appear among the latest runs, but are left off the curve. Select a run to see its judgments and any saved replay.
 
 ## Import scores from MajdataPlay
 

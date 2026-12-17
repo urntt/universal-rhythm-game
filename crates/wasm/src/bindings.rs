@@ -2421,6 +2421,20 @@ impl History {
             .transpose()
     }
 
+    /// What the chart details page shows of a chart's history, by content hash, on `playfield` (`ring` or `lines`)
+    /// in `system` (`achievement` or `million`) (D174), as JSON `{plays, best, recent, progress, first_clear_at,
+    /// first_full_combo_at, first_all_perfect_at}`: every run counts as a play, `recent` lists the latest 10 runs
+    /// newest first, and `progress` has `{played_at, score, best, is_new_best}` for each run that counts toward the
+    /// best. Throws for another playfield or system.
+    pub fn summary(&self, chart: &str, playfield: &str, system: &str) -> Result<String, JsError> {
+        let parse = |name: &str| serde_json::Value::String(name.to_owned());
+        let playfield =
+            serde_json::from_value(parse(playfield)).map_err(|error| js_error(&ApiError::History(error)))?;
+        let system = serde_json::from_value(parse(system)).map_err(|error| js_error(&ApiError::History(error)))?;
+        let summary = urg_gameplay::progress::summary(&self.0, chart, playfield, system);
+        serde_json::to_string(&summary).map_err(|error| js_error(&error.into()))
+    }
+
     /// What the results screen does with a run that just ended (D163), given as JSON like `add` takes, before it
     /// is added: JSON `{is_new_best, score, replay, video}`, each of the last three `{choice: "save"}`,
     /// `{choice: "skip"}` or `{choice: "ask", suggested}`. `settings` is JSON `{score, replay, video}`, each part
