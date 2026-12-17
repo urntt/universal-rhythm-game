@@ -208,7 +208,7 @@ fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
 }
 
 #[test]
-fn packages_read_without_their_resources() {
+fn packages_read_with_their_resources() {
     let pez = zip_of(&[
         (
             "Song/info.yml",
@@ -261,18 +261,135 @@ fn packages_read_without_their_resources() {
     ));
     assert!(chart.package().is_some() && Chart::read(SIMAI, None).unwrap().package().is_none());
 
-    // Packages are read only, and a zip that is neither still reads as URC.
-    assert!(matches!(
-        first.export(Format::Adx, None),
-        Err(ApiError::ReadOnly("adx"))
-    ));
-    assert!(matches!(
-        chart.export(Format::Pez, None),
-        Err(ApiError::ReadOnly("pez"))
-    ));
+    // The resource files come with the chart, and a missing one is reported.
+    assert_eq!(chart.file_paths(), ["song.ogg"]);
+    assert_eq!(first.file_paths(), ["track.mp3"]);
+    assert!(picked.file_paths().is_empty());
+    assert!(picked.diagnostics().iter().all(|d| d.code != "wasm.missing_resource"));
+    let rpe = Chart::read(RPE, None).expect("the RPE sample reads");
+    assert!(!rpe.document().resources.is_empty());
+    let (urc, packed) = rpe.pack().expect("the archive packs without its files");
+    assert!(packed.iter().all(|d| d.code == "urc.pack.missing_resource"));
+    let without = Chart::read(&urc, None).expect("the archive reads without its files");
+    assert!(without.diagnostics().iter().any(|d| d.code == "wasm.missing_resource"));
+    assert!(without.file_paths().is_empty());
+
+    // A zip that is neither still reads as URC.
     let (rpe, _) = chart.export(Format::Rpe, None).expect("the chart writes as RPE");
     assert_eq!(detect(&rpe), Some(Format::Rpe));
     let other = zip_of(&[("notes.txt", b"hello")]);
     assert_eq!(detect(&other), Some(Format::Urc));
     assert!(matches!(Chart::read(&other, None), Err(ApiError::Package(_))));
+}
+
+fn names_in(archive: &[u8]) -> Vec<String> {
+    package::ArchiveFiles::open(Cursor::new(archive), package::UnpackLimits::default())
+        .expect("the archive opens")
+        .names()
+}
+
+fn file_in(archive: &[u8], name: &str) -> Vec<u8> {
+    package::ArchiveFiles::open(Cursor::new(archive), package::UnpackLimits::default())
+        .expect("the archive opens")
+        .read(name)
+        .expect("the file is in the archive")
+}
+
+#[test]
+fn packages_are_written_with_the_files_the_chart_holds() {
+    let adx = zip_of(&[("Song/maidata.txt", SIMAI), ("Song/track.mp3", b"audio")]);
+    let ring = Chart::read(&adx, None).expect("the package reads");
+    let (lines, _) = ring
+        .convert(Target::Lines, &Options::default())
+        .expect("the chart converts");
+    assert_eq!(lines.file_paths(), ["track.mp3"]);
+
+    let (pez, diagnostics) = lines.export(Format::Pez, None).expect("the Phira package writes");
+    assert!(
+        diagnostics.iter().all(|d| !d.code.starts_with("wasm.")),
+        "{diagnostics:?}"
+    );
+    let mut names = names_in(&pez);
+    names.sort();
+    assert_eq!(names, ["chart.json", "info.yml", "track.mp3"]);
+    assert_eq!(file_in(&pez, "track.mp3"), b"audio");
+    let back = Chart::read(&pez, None).expect("the written package reads");
+    assert_eq!(back.format(), Format::Pez);
+    assert_eq!(back.file_paths(), ["track.mp3"]);
+
+    let (written, diagnostics) = ring.export(Format::Adx, None).expect("the AstroDX package writes");
+    assert!(
+        diagnostics.iter().all(|d| !d.code.starts_with("wasm.")),
+        "{diagnostics:?}"
+    );
+    let level = Chart::read(&written, None).expect("the written AstroDX package reads");
+    assert_eq!(level.format(), Format::Adx);
+    let root = level.package().expect("read from a package").root.clone();
+    assert!(names_in(&written).contains(&format!("{root}track.mp3")));
+    assert_eq!(level.file_paths(), ["track.mp3"]);
+    assert_eq!(level.document().charts, ring.document().charts);
+
+    let (urc, diagnostics) = lines.pack().expect("the URC archive writes");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let unpacked = Chart::read(&urc, None).expect("the URC archive reads");
+    assert_eq!(unpacked.document(), lines.document());
+    assert_eq!(unpacked.file_paths(), ["track.mp3"]);
+}
+
+#[test]
+fn pages_give_text_charts_their_files() {
+    let mut chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    assert!(chart.document().resources.is_empty());
+    let (_, diagnostics) = chart.export(Format::Adx, None).expect("a package writes without audio");
+    assert!(diagnostics.iter().any(|d| d.code == "adx.export.missing_music"));
+
+    chart
+        .set_file("track.ogg", b"audio".to_vec())
+        .expect("the audio is taken");
+    chart.set_file("bg.png", b"cover".to_vec()).expect("the cover is taken");
+    let resources: Vec<_> = chart
+        .document()
+        .resources
+        .iter()
+        .map(|resource| (resource.id.as_str(), resource.path.as_str()))
+        .collect();
+    assert_eq!(resources, [("music", "track.ogg"), ("illustration", "bg.png")]);
+    assert!(
+        chart
+            .document()
+            .charts
+            .iter()
+            .all(|c| c.music.as_deref() == Some("music"))
+    );
+    assert!(matches!(
+        chart.set_file("track.mp3", Vec::new()),
+        Err(ApiError::UnusedFile(path)) if path == "track.mp3"
+    ));
+    assert!(matches!(
+        chart.set_file("notes.txt", Vec::new()),
+        Err(ApiError::UnusedFile(_))
+    ));
+    assert!(matches!(
+        chart.set_file("../track.ogg", Vec::new()),
+        Err(ApiError::UnsafePath(_))
+    ));
+    chart
+        .set_file("track.ogg", b"louder".to_vec())
+        .expect("a used path takes new bytes");
+
+    let (adx, diagnostics) = chart.export(Format::Adx, None).expect("the package writes");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let level = Chart::read(&adx, None).expect("the package reads");
+    let root = level.package().expect("read from a package").root.clone();
+    assert_eq!(file_in(&adx, &format!("{root}track.ogg")), b"louder");
+    assert_eq!(file_in(&adx, &format!("{root}bg.png")), b"cover");
+
+    assert!(chart.remove_file("bg.png"));
+    assert!(!chart.remove_file("bg.png"));
+    let (_, diagnostics) = chart
+        .export(Format::Adx, None)
+        .expect("the package writes without the cover");
+    assert!(diagnostics.iter().any(|d| d.code == "wasm.export.missing_resource"));
+    let (_, diagnostics) = chart.pack().expect("the archive writes without the cover");
+    assert!(diagnostics.iter().any(|d| d.code == "urc.pack.missing_resource"));
 }

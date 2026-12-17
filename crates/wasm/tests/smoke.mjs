@@ -52,7 +52,24 @@ assert.throws(() => urg.Chart.read(new TextEncoder().encode("hello")), /cannot t
 assert.equal(chart.packageRoot, undefined);
 assert.deepEqual(JSON.parse(chart.levels()), []);
 assert.throws(() => urg.Chart.read(simai, undefined, "Song"), /AstroDX package/);
-assert.throws(() => chart.export("pez"), /read only/);
+
+// Packages carry the resource files the chart holds, also through a conversion.
+const song = urg.Chart.read(simai);
+song.setFile("track.ogg", new TextEncoder().encode("audio"));
+assert.deepEqual(JSON.parse(song.files()), ["track.ogg"]);
+assert.throws(() => song.setFile("notes.txt", new Uint8Array()), /no resource uses/);
+const adx = song.export("adx");
+assert.equal(urg.detectFormat(adx.bytes), "adx");
+const level = urg.Chart.read(adx.bytes);
+assert.deepEqual(JSON.parse(level.files()), ["track.ogg"]);
+const pez = level.convert("lines").takeChart().export("pez");
+assert.equal(urg.detectFormat(pez.bytes), "pez");
+assert.deepEqual(JSON.parse(urg.Chart.read(pez.bytes).files()), ["track.ogg"]);
+const packed = level.pack();
+assert.deepEqual(JSON.parse(packed.diagnostics), []);
+assert.deepEqual(JSON.parse(urg.Chart.read(packed.bytes).files()), ["track.ogg"]);
+assert.equal(song.removeFile("track.ogg"), true);
+assert.match(song.export("adx").diagnostics, /wasm\.export\.missing_resource/);
 
 const again = urg.Chart.read(simai);
 assert.equal(JSON.parse(chart.diff(again)).entries.length, 0);

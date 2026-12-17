@@ -26,7 +26,9 @@
 #[cfg(target_arch = "wasm32")]
 mod bindings;
 
+use std::collections::BTreeMap;
 use std::io::Cursor;
+use std::path::Path;
 
 use thiserror::Error;
 use urg_converter::{ConversionError, Options, Report, Target};
@@ -38,7 +40,8 @@ use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::package::{self, ArchiveFiles, PackageError, UnpackLimits};
-use urg_urc::{ChartFormat, Document, ExportOptions, FormatError, SourceMap};
+use urg_urc::validate::check_relative_path;
+use urg_urc::{ChartFormat, Document, ExportOptions, FormatError, Resource, SourceMap};
 
 /// A chart format the library reads and writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -57,9 +60,9 @@ pub enum Format {
     Pgr,
     /// Phira binary chart.
     Pbc,
-    /// Phira package: a `.pez` archive. Read only.
+    /// Phira package: a `.pez` archive.
     Pez,
-    /// AstroDX package: an `.adx` archive. Read only.
+    /// AstroDX package: an `.adx` archive.
     Adx,
 }
 
@@ -132,9 +135,12 @@ pub enum ApiError {
     /// The format name is not `urc`, `simai`, `ma2`, `rpe`, `pec`, `pgr`, `pbc`, `pez` or `adx`.
     #[error("unknown format `{0}`; use urc, simai, ma2, rpe, pec, pgr, pbc, pez or adx")]
     UnknownFormat(String),
-    /// The format is read but not written here.
-    #[error("{0} packages are read only here; write the chart with `urg convert`, or export rpe or simai")]
-    ReadOnly(&'static str),
+    /// A file was given for a path no resource of the chart uses.
+    #[error("no resource uses `{0}`; a chart without resources takes track.*, bg.* and pv.* files")]
+    UnusedFile(String),
+    /// A file path is absolute, leaves its folder or is otherwise unsafe.
+    #[error("unsafe file path `{0}`")]
+    UnsafePath(String),
     /// A level was asked for in something that is not an AstroDX package.
     #[error("a level can only be picked in an AstroDX package, not in {0}")]
     LevelOutsidePackage(&'static str),
@@ -208,6 +214,7 @@ pub struct Chart {
     format: Format,
     diagnostics: Vec<Diagnostic>,
     package: Option<Package>,
+    files: BTreeMap<String, Vec<u8>>,
 }
 
 /// Where in a package the chart was read from.
@@ -236,8 +243,9 @@ impl Chart {
     /// Reads a chart like [`Chart::read`]. In an AstroDX package, `level` picks the level folder, such as `Song` or
     /// `Song/`, with an empty name for the top level; without it the first level is read.
     ///
-    /// Packages are read without their resources: the document names them by paths relative to
-    /// [`Package::root`], and the page reads those files from the archive itself.
+    /// The resource files a package or `.urc` archive holds for the chart are read with it, so that
+    /// [`Chart::export`] and [`Chart::pack`] can write them again; the document names them by paths relative to
+    /// [`Package::root`]. A resource the archive does not hold gives the warning `wasm.missing_resource`.
     ///
     /// # Errors
     ///
@@ -249,9 +257,9 @@ impl Chart {
             return Err(ApiError::LevelOutsidePackage(format.name()));
         }
         if matches!(format, Format::Pez | Format::Adx) {
-            let mut files = ArchiveFiles::open(Cursor::new(bytes), UnpackLimits::default())?;
-            let names = files.names();
-            let mut read = |name: &str| files.read(name).ok();
+            let mut archive = ArchiveFiles::open(Cursor::new(bytes), UnpackLimits::default())?;
+            let names = archive.names();
+            let mut read = |name: &str| archive.read(name).ok();
             let (output, root, levels) = if format == Format::Pez {
                 let imported = urg_format_pez::import(&names, &mut read)?;
                 (imported.output, imported.root, Vec::new())
@@ -259,21 +267,31 @@ impl Chart {
                 let imported = urg_format_adx::import(&names, &mut read, level)?;
                 (imported.output, imported.root, urg_format_adx::levels(&names))
             };
+            let mut diagnostics = output.diagnostics;
+            let files = resource_files(&output.document, &root, &mut archive, &mut diagnostics);
             return Ok(Self {
                 document: output.document,
                 source_map: output.source_map,
                 format,
-                diagnostics: output.diagnostics,
+                diagnostics,
                 package: Some(Package { root, levels }),
+                files,
             });
         }
         match format.adapter() {
+            None if bytes.starts_with(b"PK\x03\x04") => {
+                let parsed = package::read_archive_with_diagnostics(Cursor::new(bytes), UnpackLimits::default())?;
+                let mut diagnostics = parsed.diagnostics;
+                let mut archive = ArchiveFiles::open(Cursor::new(bytes), UnpackLimits::default())?;
+                let files = resource_files(&parsed.document, "", &mut archive, &mut diagnostics);
+                Ok(Self {
+                    diagnostics,
+                    files,
+                    ..Self::from_document(parsed.document)
+                })
+            }
             None => {
-                let parsed = if bytes.starts_with(b"PK\x03\x04") {
-                    package::read_archive_with_diagnostics(Cursor::new(bytes), UnpackLimits::default())?
-                } else {
-                    package::parse_document_with_diagnostics(bytes)?
-                };
+                let parsed = package::parse_document_with_diagnostics(bytes)?;
                 Ok(Self {
                     diagnostics: parsed.diagnostics,
                     ..Self::from_document(parsed.document)
@@ -287,6 +305,7 @@ impl Chart {
                     format,
                     diagnostics: output.diagnostics,
                     package: None,
+                    files: BTreeMap::new(),
                 })
             }
         }
@@ -300,6 +319,7 @@ impl Chart {
             format: Format::Urc,
             diagnostics: Vec::new(),
             package: None,
+            files: BTreeMap::new(),
         }
     }
 
@@ -343,27 +363,228 @@ impl Chart {
     pub fn convert(&self, target: Target, options: &Options) -> Result<(Self, Report), ApiError> {
         let (document, mut report) = urg_converter::convert_with(&self.document, target, options)?;
         report.locate(&self.source_map);
-        Ok((Self::from_document(document), report))
+        Ok((
+            Self {
+                files: self.files.clone(),
+                ..Self::from_document(document)
+            },
+            report,
+        ))
+    }
+
+    /// The paths of the resource files the chart holds, in sorted order, relative to the document as its
+    /// resources name them.
+    pub fn file_paths(&self) -> Vec<String> {
+        self.files.keys().cloned().collect()
+    }
+
+    /// Gives the chart the bytes of a resource file, such as the audio a page picked next to a `maidata.txt`,
+    /// replacing any it already holds for that path.
+    ///
+    /// The path is relative to the document, with `/` between folders. When no resource uses it, a file named
+    /// `track.*`, `bg.*` or `pv.*` becomes the chart's audio, cover or video, as in a Simai song folder, as long as
+    /// the document has no resource of that kind or with that ID yet; every chart without one links to it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnsafePath`] for a path that is absolute or leaves its folder, and
+    /// [`ApiError::UnusedFile`] when no resource uses the path and it is not such a file.
+    pub fn set_file(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), ApiError> {
+        if check_relative_path(path).is_err() {
+            return Err(ApiError::UnsafePath(path.to_owned()));
+        }
+        if !self.document.resources.iter().any(|resource| resource.path == path) {
+            self.add_song_resource(path)?;
+        }
+        self.files.insert(path.to_owned(), bytes);
+        Ok(())
+    }
+
+    /// Adds `path` as the audio, cover or video of a Simai song folder; see [`Chart::set_file`].
+    fn add_song_resource(&mut self, path: &str) -> Result<(), ApiError> {
+        let file = Path::new(path);
+        let slot = urg_format_simai::folder::RESOURCES.iter().find(|(stem, id, kind)| {
+            !path.contains('/')
+                && file.extension().is_some()
+                && file.file_stem().is_some_and(|name| name == *stem)
+                && !self
+                    .document
+                    .resources
+                    .iter()
+                    .any(|resource| resource.kind == *kind || resource.id == *id)
+        });
+        let Some((_, id, kind)) = slot else {
+            return Err(ApiError::UnusedFile(path.to_owned()));
+        };
+        self.document.resources.push(Resource {
+            id: (*id).into(),
+            kind: *kind,
+            path: path.to_owned(),
+            extensions: Default::default(),
+        });
+        for chart in &mut self.document.charts {
+            let link = match kind {
+                urg_urc::ResourceKind::Music => &mut chart.music,
+                urg_urc::ResourceKind::Illustration => &mut chart.illustration,
+                _ => &mut chart.video,
+            };
+            link.get_or_insert_with(|| (*id).into());
+        }
+        Ok(())
+    }
+
+    /// Drops the bytes held for a resource file. The resource stays in the document. Returns whether any were
+    /// held.
+    pub fn remove_file(&mut self, path: &str) -> bool {
+        self.files.remove(path).is_some()
     }
 
     /// Writes the chart in `format`. Simai and RPE write the chart with the ID `chart`, or the first chart with
     /// the playfield they need; URC writes `urc.json` text.
     ///
+    /// `pez` and `adx` write a package archive with the resource files the chart holds, laid out as `urg convert`
+    /// lays them out: a Phira package keeps the resource paths, and an AstroDX package puts everything in one
+    /// level folder named after the song, with the audio, cover and video named `track`, `bg` and `pv`. A
+    /// resource without bytes gives the warning `wasm.export.missing_resource` and one with an unsafe path
+    /// `wasm.export.unsafe_resource`; the package is written without them.
+    ///
     /// # Errors
     ///
-    /// Returns an error when no chart can be written in the format, and [`ApiError::ReadOnly`] for packages.
+    /// Returns an error when no chart can be written in the format.
     pub fn export(&self, format: Format, chart: Option<String>) -> Result<(Vec<u8>, Vec<Diagnostic>), ApiError> {
-        if matches!(format, Format::Pez | Format::Adx) {
-            return Err(ApiError::ReadOnly(format.name()));
+        let options = ExportOptions { chart };
+        match format {
+            Format::Pez => {
+                let exported = urg_format_pez::export(&self.document, &options)?;
+                let mut diagnostics = exported.diagnostics;
+                let mut entries = vec![
+                    (urg_format_pez::CHART_FILE.to_owned(), exported.chart),
+                    (urg_format_pez::INFO_FILE.to_owned(), exported.info),
+                ];
+                self.add_resources(&mut entries, "", |resource| resource.path.clone(), &mut diagnostics);
+                Ok((zip(&entries)?, diagnostics))
+            }
+            Format::Adx => {
+                let exported = urg_format_adx::export(&self.document, &options)?;
+                let mut diagnostics = exported.diagnostics;
+                let folder = format!("{}/", exported.folder);
+                let mut entries = vec![(
+                    format!("{folder}{}", urg_format_simai::folder::CHART_FILE),
+                    exported.maidata,
+                )];
+                let names = &exported.resource_names;
+                self.add_resources(
+                    &mut entries,
+                    &folder,
+                    |resource| {
+                        names
+                            .get(&resource.id)
+                            .cloned()
+                            .unwrap_or_else(|| resource.path.clone())
+                    },
+                    &mut diagnostics,
+                );
+                Ok((zip(&entries)?, diagnostics))
+            }
+            _ => match format.adapter() {
+                None => Ok((package::document_to_json(&self.document)?, Vec::new())),
+                Some(adapter) => {
+                    let output = adapter.export(&self.document, &options)?;
+                    Ok((output.bytes, output.diagnostics))
+                }
+            },
         }
-        match format.adapter() {
-            None => Ok((package::document_to_json(&self.document)?, Vec::new())),
-            Some(adapter) => {
-                let output = adapter.export(&self.document, &ExportOptions { chart })?;
-                Ok((output.bytes, output.diagnostics))
+    }
+
+    /// Writes the document and the resource files the chart holds as a `.urc` archive, as `urg pack` does. A
+    /// resource without bytes gives the warning `urc.pack.missing_resource`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the document cannot be written as JSON.
+    pub fn pack(&self) -> Result<(Vec<u8>, Vec<Diagnostic>), ApiError> {
+        let mut archive = Cursor::new(Vec::new());
+        let diagnostics = package::pack_with(
+            &self.document,
+            &mut |path| {
+                self.files
+                    .get(path)
+                    .cloned()
+                    .ok_or_else(|| "the chart holds no such file".to_owned())
+            },
+            &mut archive,
+        )?;
+        Ok((archive.into_inner(), diagnostics))
+    }
+
+    /// Adds the resource files of the document to a package's `entries`, each under `folder` with the name
+    /// `name_of` gives it, once per name.
+    fn add_resources(
+        &self,
+        entries: &mut Vec<(String, Vec<u8>)>,
+        folder: &str,
+        name_of: impl Fn(&Resource) -> String,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        for resource in &self.document.resources {
+            let name = name_of(resource);
+            if check_relative_path(&resource.path).is_err() || check_relative_path(&name).is_err() {
+                diagnostics.push(Diagnostic::warning(
+                    "wasm.export.unsafe_resource",
+                    format!("skipped resource with unsafe path `{}`", resource.path),
+                ));
+                continue;
+            }
+            let name = format!("{folder}{name}");
+            if entries.iter().any(|(written, _)| *written == name) {
+                continue;
+            }
+            match self.files.get(&resource.path) {
+                Some(bytes) => entries.push((name, bytes.clone())),
+                None => diagnostics.push(Diagnostic::warning(
+                    "wasm.export.missing_resource",
+                    format!(
+                        "resource `{}` is not in the package: the chart holds no such file",
+                        resource.path
+                    ),
+                )),
             }
         }
     }
+}
+
+/// Writes package entries into a zip archive in memory.
+fn zip(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, ApiError> {
+    let mut archive = Cursor::new(Vec::new());
+    package::write_entries(entries, &mut archive)?;
+    Ok(archive.into_inner())
+}
+
+/// Reads the resource files of `document` from a package, where they are relative to `root`. Resources with
+/// unsafe paths are left out, as the readers have already reported them, and missing ones give the warning
+/// `wasm.missing_resource`.
+fn resource_files(
+    document: &Document,
+    root: &str,
+    archive: &mut ArchiveFiles<Cursor<&[u8]>>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> BTreeMap<String, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    for resource in &document.resources {
+        if files.contains_key(&resource.path) || check_relative_path(&resource.path).is_err() {
+            continue;
+        }
+        match archive.read(&format!("{root}{}", resource.path)) {
+            Ok(bytes) => {
+                files.insert(resource.path.clone(), bytes);
+            }
+            Err(error) => diagnostics.push(Diagnostic::warning(
+                "wasm.missing_resource",
+                format!("resource `{}` is not in the package: {error}", resource.path),
+            )),
+        }
+    }
+    files
 }
 
 /// Reads conversion options from JSON, such as `{"strategy": "strict", "flicks": "tap"}`. Missing fields keep

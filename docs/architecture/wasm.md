@@ -2,7 +2,7 @@
 
 > 状态：**暂定**（D30）。接口随 M2 的网页转换工具和 JavaScript / TypeScript SDK 调整，尚未发布到 npm。
 
-`crates/wasm`（`urg-wasm`）把读取、校验、比较、跨玩法转换和导出提供给网页。它只处理内存中的字节和 JSON 文本，不访问文件系统和网络，资源文件由网页自己管理。
+`crates/wasm`（`urg-wasm`）把读取、校验、比较、跨玩法转换和导出提供给网页。它只处理内存中的字节和 JSON 文本，不访问文件系统和网络。资源文件（音频、曲绘、视频）随谱面包读入，或由网页用 `setFile` 交给库，写出谱面包时一并放入（D66）。
 
 ## 构建
 
@@ -49,12 +49,15 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 | 接口 | 说明 |
 | --- | --- |
 | `detectFormat(bytes)` | ZIP 压缩包中有 `urc.json` 时为 URC，否则含 Phira 谱面时为 `pez`、含 `maidata.txt` 时为 `adx`，都不是时仍按 URC 处理；含 `"format": "urc"` 的 JSON 为 URC，其次依次尝试 Simai、MA2、RPE、Phigros 官方 JSON、PEC 和 PBC |
-| `Chart.read(bytes, format?, level?)` | 读取 URC 文本或 `.urc` 压缩包（只读 `urc.json`）、Simai、MA2、RPE、PEC、Phigros 官方 JSON、PBC，以及 Phira（`.pez`）和 AstroDX（`.adx`）谱面包。谱面包只读谱面和信息文件，资源按相对 `packageRoot` 的路径列在文档中，由网页自己从压缩包取出，压缩包的检查与 CLI 解包相同。`level` 按文件夹名选 AstroDX 包里的关卡，规则同 `urg --level`，不给时读第一个；用在其他格式上时抛出异常。这六种格式中读不懂的部分记为诊断，URC 中不认识的字段和较新的次版本也记为诊断，不抛出异常；完全无法读取时抛出 `Error` |
+| `Chart.read(bytes, format?, level?)` | 读取 URC 文本或 `.urc` 压缩包、Simai、MA2、RPE、PEC、Phigros 官方 JSON、PBC，以及 Phira（`.pez`）和 AstroDX（`.adx`）谱面包。从压缩包读取时，文档列出的资源文件一并读入，路径相对于 `packageRoot`；压缩包里没有的资源报告 `wasm.missing_resource`，压缩包的检查与 CLI 解包相同。`level` 按文件夹名选 AstroDX 包里的关卡，规则同 `urg --level`，不给时读第一个；用在其他格式上时抛出异常。这六种格式中读不懂的部分记为诊断，URC 中不认识的字段和较新的次版本也记为诊断，不抛出异常；完全无法读取时抛出 `Error` |
 | `chart.convert(target, options?)` | `target` 为 `ring` 或 `lines`。`options` 是 JSON，字段与 Rust 的 `urg_converter::Options` 相同：`strategy`（`best_effort`、`strict`、`gameplay`、`presentation`）、`lanes`（`screen`、`line`）、`lane_width`、`drags`（`slide`、`tap`）、`flicks`（`break_ex`、`break`、`ex`、`tap`）、`touches`（`hover`、`line`、`converge`）、`stars`（`plain`、`spin`）、`fireworks`（`none`、`lines`），缺少的字段取所选策略的默认值。严格转换遇到无法准确表达的内容时抛出异常 |
 | `chart.diff(other)`、`chart.diffText(other)` | 列出从 `chart` 到 `other` 的差异，忽略对象 ID，规则见[用户手册](../user-guide.md#用命令行处理谱面)中的 `urg diff`。`diff` 返回含 `entries` 和 `summary` 的 JSON，与 `urg diff --json` 相同；`diffText` 返回与 `urg diff` 相同的文本 |
 | `conversion.reportHtml(source)` | 转换报告写成独立的网页，与 `urg convert --report 报告.html` 相同；`source` 显示在标题中 |
 | `conversion.takeChart()` | 取出转换后的谱面，只能取一次 |
-| `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai`、`ma2`、`rpe`、`pec`、`pgr` 和 `pbc` 写出对应文件。`pez` 和 `adx` 只读，写出时抛出异常 |
+| `chart.files()` | 谱面持有的资源文件路径，JSON 数组，如 `["track.mp3"]`。转换后的谱面沿用原谱面的文件 |
+| `chart.setFile(path, bytes)`、`chart.removeFile(path)` | 交给谱面某个资源的文件内容，或去掉已有的内容（`removeFile` 返回是否有过）。`path` 相对于文档、用 `/` 分隔，不能是绝对路径或跳出文件夹。文档中没有资源用这个路径时，`track.*`、`bg.*`、`pv.*` 按 Simai 歌曲文件夹的约定成为音频、曲绘和视频（文档里还没有同类或同 ID 的资源时），链接到每张还没有该资源的谱面；其他路径抛出异常。例如网页读入单独的 `maidata.txt` 后再交给库 `track.mp3` |
+| `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai`、`ma2`、`rpe`、`pec`、`pgr` 和 `pbc` 写出对应文件。`pez` 和 `adx` 写出谱面包，布局与 `urg convert` 相同：Phira 谱面包保留资源路径，AstroDX 谱面包只有一个以曲名命名的关卡文件夹，音频、曲绘和视频改名为 `track`、`bg`、`pv`。没有内容的资源报告 `wasm.export.missing_resource` 后跳过，路径不安全的报告 `wasm.export.unsafe_resource` |
+| `chart.pack()` | 把文档和持有的资源文件写成 `.urc` 压缩包，同 `urg pack`；没有内容的资源报告 `urc.pack.missing_resource`。结果与 `export` 一样有 `bytes` 和 `diagnostics` |
 | `version()` | 库的版本号 |
 
 ## Rust 接口
@@ -64,5 +67,5 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 ## 暂缓
 
 - 生成并发布 npm 包、TypeScript 类型说明。`wasm-bindgen` 已生成 `.d.ts`，打包方式随 JavaScript SDK 确定。
-- 带资源的 `.urc`、`.pez` 和 `.adx` 打包。网页需要先把资源交给库，接口待网页转换工具设计时确定（D59）。
+- 写出谱面包时随附转换前的 URC 数据（CLI 的 `--keep-source`，D55）。
 - 在 Web Worker 中运行大谱面转换的示例。

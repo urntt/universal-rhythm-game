@@ -240,15 +240,33 @@ pub fn pack_to<W: Write + Seek>(
     resource_root: &Path,
     writer: W,
 ) -> Result<Vec<Diagnostic>, PackageError> {
+    pack_with(
+        document,
+        &mut |path| fs::read(resource_root.join(path)).map_err(|error| error.to_string()),
+        writer,
+    )
+}
+
+/// Like [`pack_to`], but takes each resource file from `read`, which gets a resource path and returns the bytes or
+/// why there are none. Web pages use it to pack files held in memory.
+///
+/// Resources with unsafe paths are skipped with the warning `urc.pack.unsafe_path`, and those `read` cannot give
+/// with `urc.pack.missing_resource`. A path that several resources share is written once.
+///
+/// # Errors
+///
+/// Returns an error when the archive cannot be written.
+pub fn pack_with<W: Write + Seek>(
+    document: &Document,
+    read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+    writer: W,
+) -> Result<Vec<Diagnostic>, PackageError> {
     let mut diagnostics = Vec::new();
     let mut zip = zip::ZipWriter::new(writer);
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
-        .unix_permissions(0o644);
+    let options = archive_options();
     zip.start_file(DOCUMENT_FILE, options)?;
     zip.write_all(&document_to_json(document)?)
         .map_err(io_error(Path::new(DOCUMENT_FILE)))?;
-
     let mut written = std::collections::BTreeSet::new();
     for (index, resource) in document.resources.iter().enumerate() {
         let location = Location::Path(format!("resources[{index}]"));
@@ -265,11 +283,10 @@ pub fn pack_to<W: Write + Seek>(
         if resource.path == DOCUMENT_FILE || !written.insert(resource.path.clone()) {
             continue;
         }
-        let source = resource_root.join(&resource.path);
-        match fs::read(&source) {
+        match read(&resource.path) {
             Ok(bytes) => {
                 zip.start_file(resource.path.as_str(), options)?;
-                zip.write_all(&bytes).map_err(io_error(&source))?;
+                zip.write_all(&bytes).map_err(io_error(Path::new(&resource.path)))?;
             }
             Err(error) => diagnostics.push(
                 Diagnostic::warning(
@@ -282,6 +299,30 @@ pub fn pack_to<W: Write + Seek>(
     }
     zip.finish()?;
     Ok(diagnostics)
+}
+
+/// Writes files into a zip archive in the given order, compressed, with `/` between folders in their names. It
+/// writes what it is given and checks nothing, so callers check the names first.
+///
+/// # Errors
+///
+/// Returns an error when the archive cannot be written.
+pub fn write_entries<W: Write + Seek>(entries: &[(String, Vec<u8>)], writer: W) -> Result<(), PackageError> {
+    let mut zip = zip::ZipWriter::new(writer);
+    let options = archive_options();
+    for (name, bytes) in entries {
+        zip.start_file(name.as_str(), options)?;
+        zip.write_all(bytes).map_err(io_error(Path::new(name)))?;
+    }
+    zip.finish()?;
+    Ok(())
+}
+
+/// How [`pack_with`] and [`write_entries`] store files: compressed, readable by everyone after unpacking.
+fn archive_options() -> zip::write::SimpleFileOptions {
+    zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .unix_permissions(0o644)
 }
 
 /// The entries of an archive that passed every check, as `(index, relative path)` pairs.

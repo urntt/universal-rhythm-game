@@ -114,11 +114,38 @@ impl JsChart {
         })
     }
 
+    /// The paths of the resource files the chart holds, as a JSON array such as `["song.ogg"]`.
+    pub fn files(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.file_paths()).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Gives the chart the bytes of a resource file at `path`, relative to the document. A file named `track.*`,
+    /// `bg.*` or `pv.*` that no resource uses becomes the audio, cover or video of a chart without one.
+    #[wasm_bindgen(js_name = setFile)]
+    pub fn set_file(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), JsError> {
+        self.0.set_file(path, bytes).map_err(|error| js_error(&error))
+    }
+
+    /// Drops the bytes held for a resource file and returns whether there were any.
+    #[wasm_bindgen(js_name = removeFile)]
+    pub fn remove_file(&mut self, path: &str) -> bool {
+        self.0.remove_file(path)
+    }
+
     /// Writes the chart in a format such as `rpe`. `chart` picks a chart by ID for formats that hold one. Packages
-    /// (`pez`, `adx`) are read only.
+    /// (`pez`, `adx`) include the resource files the chart holds.
     pub fn export(&self, format: &str, chart: Option<String>) -> Result<Export, JsError> {
         let format = Format::parse(format).map_err(|error| js_error(&error))?;
         let (bytes, diagnostics) = self.0.export(format, chart).map_err(|error| js_error(&error))?;
+        Ok(Export {
+            bytes,
+            diagnostics: diagnostics_json(&diagnostics)?,
+        })
+    }
+
+    /// Writes the chart and the resource files it holds as a `.urc` archive.
+    pub fn pack(&self) -> Result<Export, JsError> {
+        let (bytes, diagnostics) = self.0.pack().map_err(|error| js_error(&error))?;
         Ok(Export {
             bytes,
             diagnostics: diagnostics_json(&diagnostics)?,
@@ -163,7 +190,7 @@ impl Conversion {
     }
 }
 
-/// The result of [`JsChart::export`].
+/// The result of [`JsChart::export`] and [`JsChart::pack`].
 #[wasm_bindgen]
 pub struct Export {
     bytes: Vec<u8>,
