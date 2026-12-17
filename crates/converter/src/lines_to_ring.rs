@@ -309,6 +309,9 @@ impl Item {
 }
 
 /// The keys in use over time.
+///
+/// Each key's spans are kept sorted, and they never overlap because a key is only claimed while it is free, so a
+/// lookup is a binary search: a chart's length does not slow each lookup down.
 #[derive(Default)]
 struct Busy {
     spans: [Vec<(Rational, Rational)>; 8],
@@ -316,15 +319,17 @@ struct Busy {
 
 impl Busy {
     fn is_free(&self, lane: u8, start: Rational, end: Rational) -> bool {
-        self.spans[usize::from(lane)]
-            .iter()
-            .all(|&(from, to)| to < start || end < from)
+        let spans = &self.spans[usize::from(lane)];
+        // The first span that has not ended before `start` is the only one that can reach into `start..=end`.
+        let first = spans.partition_point(|&(_, to)| to < start);
+        spans.get(first).is_none_or(|&(from, _)| end < from)
     }
 
     fn covers(&self, lane: u8, start: Rational, end: Rational) -> bool {
-        self.spans[usize::from(lane)]
-            .iter()
-            .any(|&(from, to)| from <= start && end <= to)
+        let spans = &self.spans[usize::from(lane)];
+        // Only the last span that starts by `start` can cover it.
+        let after = spans.partition_point(|&(from, _)| from <= start);
+        after > 0 && end <= spans[after - 1].1
     }
 
     /// Takes the free key nearest to row position `u` for `start..=end`, preferring the lane under `u`.
@@ -339,7 +344,9 @@ impl Busy {
             )
         });
         let lane = order.into_iter().find(|&lane| self.is_free(lane, start, end))?;
-        self.spans[usize::from(lane)].push((start, end));
+        let spans = &mut self.spans[usize::from(lane)];
+        let at = spans.partition_point(|&(from, _)| from < start);
+        spans.insert(at, (start, end));
         Some(lane)
     }
 }
@@ -374,10 +381,16 @@ fn chain_drags(placed: &[Placed<'_>], drags: &[usize]) -> Vec<Vec<usize>> {
 }
 
 /// Finds the tap where a path starts: the nearest one at most half a beat before it, or one at the same beat
-/// and close by.
+/// and close by. `taps` is sorted by beat, so only the taps in that half beat are looked at.
 fn head_of(placed: &[Placed<'_>], taps: &[usize], taken: &[bool], first: usize) -> Option<usize> {
     let start = &placed[first];
-    taps.iter()
+    let earliest = start.note.beat.checked_sub(half_beat()).ok();
+    let from = earliest.map_or(0, |earliest| {
+        taps.partition_point(|&tap| placed[tap].note.beat < earliest)
+    });
+    let to = taps.partition_point(|&tap| placed[tap].note.beat <= start.note.beat);
+    taps[from..to.max(from)]
+        .iter()
         .copied()
         .filter(|&tap| !taken[tap])
         .filter_map(|tap| {
@@ -462,6 +475,8 @@ fn items_of(placed: &[Placed<'_>], options: &Options) -> Vec<Item> {
         }
     }
     drags.sort_by_key(|&drag| placed[drag].note.beat);
+    // Sorting keeps taps at one beat in source order, which is how ties between equally good heads are settled.
+    taps.sort_by_key(|&tap| placed[tap].note.beat);
     let mut taken = vec![false; placed.len()];
     let chains = match options.drags {
         DragMapping::Slide => chain_drags(placed, &drags),
@@ -878,5 +893,33 @@ mod tests {
         assert!(busy.covers(4, beat(1), beat(2)));
         assert!(!busy.covers(4, beat(1), beat(3)));
         assert_eq!(busy.claim(4.5, beat(3), beat(3)), Some(4));
+    }
+
+    #[test]
+    fn key_lookups_match_a_scan_of_every_span() {
+        // Spans claimed out of order, so the sorted insertion and both binary searches are exercised.
+        let mut busy = Busy::default();
+        let mut state = 7_u32;
+        let mut next = |limit: u32| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            i64::from((state >> 16) % limit)
+        };
+        for _ in 0..400 {
+            let start = next(200);
+            let end = start + next(6);
+            let lane = u8::try_from(next(8)).unwrap();
+            let (start, end) = (beat(start), beat(end));
+            let spans = busy.spans[usize::from(lane)].clone();
+            let free = spans.iter().all(|&(from, to)| to < start || end < from);
+            let covered = spans.iter().any(|&(from, to)| from <= start && end <= to);
+            assert_eq!(busy.is_free(lane, start, end), free);
+            assert_eq!(busy.covers(lane, start, end), covered);
+            if free {
+                assert_eq!(busy.claim(f64::from(lane) + 0.5, start, end), Some(lane));
+            }
+        }
+        for spans in &busy.spans {
+            assert!(spans.windows(2).all(|pair| pair[0].1 < pair[1].0));
+        }
     }
 }

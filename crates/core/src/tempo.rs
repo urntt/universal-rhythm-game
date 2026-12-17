@@ -72,6 +72,10 @@ impl From<crate::RationalError> for TempoError {
 #[cfg_attr(feature = "schema", schemars(with = "Vec<TempoChange>"))]
 pub struct TempoMap {
     changes: Vec<TempoChange>,
+    /// The time in seconds at which each change takes effect, worked out once so that a lookup is a binary search
+    /// rather than a sum over every earlier change. It stops before the first start that does not fit, so it is
+    /// shorter than `changes` when the later changes are out of reach.
+    starts: Vec<Rational>,
 }
 
 const SECONDS_PER_MINUTE: Rational = Rational::from_integer(60);
@@ -101,7 +105,28 @@ impl TempoMap {
                 return Err(TempoError::Unordered(pair[1].beat));
             }
         }
-        Ok(Self { changes })
+        let mut starts = Vec::with_capacity(changes.len());
+        let mut elapsed = Rational::ZERO;
+        starts.push(elapsed);
+        for pair in changes.windows(2) {
+            let next = pair[1]
+                .beat
+                .checked_sub(pair[0].beat)
+                .map_err(TempoError::from)
+                .and_then(|beats| beats_to_seconds(beats, pair[0].bpm))
+                .and_then(|length| Ok(elapsed.checked_add(length)?));
+            let Ok(next) = next else {
+                break;
+            };
+            elapsed = next;
+            starts.push(elapsed);
+        }
+        Ok(Self { changes, starts })
+    }
+
+    /// The time at which the change at `index` takes effect.
+    fn start(&self, index: usize) -> Result<Rational, TempoError> {
+        self.starts.get(index).copied().ok_or(TempoError::Overflow)
     }
 
     /// Builds a map with one tempo for the whole chart.
@@ -140,14 +165,9 @@ impl TempoMap {
     /// Returns [`TempoError::Overflow`] when the exact result does not fit.
     pub fn seconds_at(&self, beat: Rational) -> Result<Rational, TempoError> {
         let index = self.segment_index(beat);
-        let mut seconds = Rational::ZERO;
-        for pair in self.changes[..=index].windows(2) {
-            let beats = pair[1].beat.checked_sub(pair[0].beat)?;
-            seconds = seconds.checked_add(beats_to_seconds(beats, pair[0].bpm)?)?;
-        }
         let segment = self.changes[index];
         let rest = beat.checked_sub(segment.beat)?;
-        Ok(seconds.checked_add(beats_to_seconds(rest, segment.bpm)?)?)
+        Ok(self.start(index)?.checked_add(beats_to_seconds(rest, segment.bpm)?)?)
     }
 
     /// Returns the beat at `seconds`, measured from beat 0. This is the inverse of [`TempoMap::seconds_at`].
@@ -156,21 +176,15 @@ impl TempoMap {
     ///
     /// Returns [`TempoError::Overflow`] when the exact result does not fit.
     pub fn beat_at(&self, seconds: Rational) -> Result<Rational, TempoError> {
-        let mut elapsed = Rational::ZERO;
-        for (index, change) in self.changes.iter().enumerate() {
-            let next = self.changes.get(index + 1);
-            if let Some(next) = next {
-                let length = beats_to_seconds(next.beat.checked_sub(change.beat)?, change.bpm)?;
-                let end = elapsed.checked_add(length)?;
-                if seconds >= end {
-                    elapsed = end;
-                    continue;
-                }
-            }
-            let rest = seconds.checked_sub(elapsed)?;
-            return Ok(change.beat.checked_add(seconds_to_beats(rest, change.bpm)?)?);
+        // Times before 0 use the first change, and a time on a boundary uses the change that starts there.
+        let index = self.starts.partition_point(|start| *start <= seconds).saturating_sub(1);
+        if index + 1 < self.changes.len() && index + 1 == self.starts.len() {
+            // The segment's end does not fit, so whether `seconds` falls in it or later cannot be told.
+            return Err(TempoError::Overflow);
         }
-        unreachable!("a tempo map always has a last segment")
+        let change = self.changes[index];
+        let rest = seconds.checked_sub(self.starts[index])?;
+        Ok(change.beat.checked_add(seconds_to_beats(rest, change.bpm)?)?)
     }
 }
 
@@ -258,6 +272,42 @@ mod tests {
         let tempo = map(&[("0", "120")]);
         let far = Rational::new(i128::MAX, 1).unwrap();
         assert_eq!(tempo.seconds_at(far), Err(TempoError::Overflow));
+    }
+
+    #[test]
+    fn changes_beyond_reach_only_fail_lookups_that_need_them() {
+        // The third change starts too late to be timed at 120 BPM, so it and every later change are out of reach.
+        let far = Rational::new(i128::MAX / 2, 1).unwrap();
+        let tempo = TempoMap::new(vec![
+            TempoChange {
+                beat: Rational::ZERO,
+                bpm: r("60"),
+            },
+            TempoChange {
+                beat: r("4"),
+                bpm: r("120"),
+            },
+            TempoChange {
+                beat: far,
+                bpm: r("240"),
+            },
+        ])
+        .unwrap();
+        assert_eq!(tempo.seconds_at(r("2")).unwrap(), r("2"));
+        assert_eq!(tempo.beat_at(r("3")).unwrap(), r("3"));
+        assert_eq!(tempo.seconds_at(r("6")).unwrap(), r("5"));
+        assert_eq!(tempo.seconds_at(far), Err(TempoError::Overflow));
+        // From 4 s on the time falls in the second segment or later, and the end of that segment does not fit.
+        assert_eq!(tempo.beat_at(r("4")), Err(TempoError::Overflow));
+        assert_eq!(tempo.bpm_at(far), r("240"));
+    }
+
+    #[test]
+    fn a_time_on_a_boundary_uses_the_change_that_starts_there() {
+        let tempo = map(&[("0", "120"), ("8", "240")]);
+        assert_eq!(tempo.beat_at(r("4")).unwrap(), r("8"));
+        assert_eq!(tempo.beat_at(r("4.5")).unwrap(), r("10"));
+        assert_eq!(tempo.beat_at(r("-1")).unwrap(), r("-2"));
     }
 
     #[test]
