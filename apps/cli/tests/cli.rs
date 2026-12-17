@@ -303,6 +303,47 @@ fn resources_travel_through_pack_and_unpack() {
 }
 
 #[test]
+fn resources_outside_the_chart_folder_are_not_copied() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("song");
+    fs::create_dir(&source).unwrap();
+    fs::copy(samples().join("simai/features/maidata.txt"), source.join("maidata.txt")).unwrap();
+    fs::write(source.join("track.mp3"), b"fake audio").unwrap();
+    let urc = dir.path().join("song.urc");
+    assert!(urg(&["import", path(&source), "-o", path(&urc)]).status.success());
+    let unpacked = dir.path().join("unpacked");
+    assert!(urg(&["unpack", path(&urc), "-o", path(&unpacked)]).status.success());
+
+    // A hand-edited document that points outside its folder, next to a file that really is there.
+    let document_path = unpacked.join("urc.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&document_path).unwrap()).unwrap();
+    document["resources"][0]["path"] = "../secret.mp3".into();
+    fs::write(&document_path, serde_json::to_vec(&document).unwrap()).unwrap();
+    fs::write(dir.path().join("secret.mp3"), b"not for the chart").unwrap();
+
+    let out = dir.path().join("out");
+    fs::create_dir(&out).unwrap();
+    let output = urg(&[
+        "convert",
+        "--json",
+        path(&unpacked),
+        "--to",
+        "rpe",
+        "-o",
+        path(&out.join("rpe")),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let codes = codes(&json(&output));
+    assert!(codes.iter().any(|code| code == "cli.unsafe_resource"), "{codes:?}");
+    assert!(!out.join("secret.mp3").exists());
+    let names: Vec<_> = fs::read_dir(out.join("rpe"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["chart.json"]);
+}
+
+#[test]
 fn unpack_refuses_a_non_empty_folder() {
     let dir = tempfile::tempdir().unwrap();
     let urc = dir.path().join("a.urc");
