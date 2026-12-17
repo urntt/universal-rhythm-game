@@ -617,6 +617,10 @@ assert.deepEqual(JSON.parse(urg.pluginUpdate("base", plugins, JSON.stringify([{ 
     is_breaking: true,
     breaks: ["extra"],
 });
+const falling = urg.notePalette("falling");
+assert.equal(JSON.parse(falling).flick, "#D55E00");
+assert.deepEqual(JSON.parse(urg.checkNoteColors(falling, "#000000")), []);
+assert.equal(JSON.parse(urg.checkNoteColors(falling, "#FFFFFF"))[0].problem, "low_contrast");
 const shortcuts = JSON.parse(urg.defaultShortcuts());
 assert.ok(shortcuts.some((shortcut) => shortcut.scene === "play" && shortcut.command === "pause"));
 assert.deepEqual(JSON.parse(urg.checkShortcuts(undefined, "ring_letters")), []);

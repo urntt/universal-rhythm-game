@@ -2,8 +2,11 @@
 //!
 //! - [`skin`] picks, for each component a skin can change, whether the chart's own resources, the player's preset or
 //!   the built-in default is used, and which preset applies to a chart.
+//! - [`colors`] checks that note colors stay apart for players with each kind of color vision, and gives
+//!   color-blind-friendly palettes.
 //!
 //! The host loads and draws the files; this crate decides which files to use, so that every platform chooses the
 //! same way.
 
+pub mod colors;
 pub mod skin;

@@ -221,6 +221,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 应用主题只来自你的设置，不受谱面影响。某个组件谱面和预设都没有提供，或预设里的资源包已被移除时，改用内置皮肤，谱面照常打开。
 
+### 音符配色与色觉辅助
+
+在皮肤设置中可以改用色盲友好配色，也可以为每种音符自选颜色。保存配色前，URG 会检查每种音符颜色在背景上是否足够清楚，并模拟红色盲、绿色盲和蓝色盲三种色觉，提示哪两种音符可能难以区分。这项检查只提示，不阻止你使用自选的颜色。
+
 ### 插件的权限与加载
 
 插件需要读取谱面、绘制、播放声音、获取输入或保存自身数据时，启用插件即可使用。修改制谱工程、访问你选择的文件、联网和连接外设需要你单独授予，未授予时插件不加载，其他插件照常运行。
@@ -569,6 +573,10 @@ When a chart includes its own resources, choose a priority in Settings:
 - **Custom priority.** Choose per component. For example, use your preset for regular notes and hit sounds, and the chart's resources for special notes and judgment lines.
 
 The app theme always comes from your settings, never from a chart. If neither the chart nor your preset provides a component, or a pack in your preset was removed, URG uses the built-in skin and the chart still opens.
+
+### Note colors and color vision
+
+In skin settings, you can switch to a color-blind-friendly palette or choose a color for each note type. Before you save, URG checks that each note color stands out against the background. It also simulates three kinds of color blindness (missing red, green, or blue cones) and warns you which note types might be hard to tell apart. The check only warns you, and you can still use the colors you chose.
 
 ### Plugin permissions and loading
 

@@ -1477,6 +1477,23 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn note_colors_stay_apart() {
+    let ring = serde_json::to_string(&crate::note_palette("ring").unwrap()).unwrap();
+    assert_eq!(crate::check_note_colors(&ring, "#000000").unwrap(), []);
+    let problems = crate::check_note_colors(r##"{"tap": "#101010"}"##, "#000000").unwrap();
+    assert!(matches!(
+        &problems[..],
+        [urg_resources::colors::Problem::LowContrast { .. }]
+    ));
+    assert!(matches!(
+        crate::note_palette("square"),
+        Err(crate::ApiError::NoteColors(_))
+    ));
+    assert!(crate::check_note_colors("{}", "black").is_err());
+    assert!(crate::check_note_colors("[]", "#000000").is_err());
+}
+
+#[test]
 fn shortcuts_are_checked_against_the_play_keys() {
     assert_eq!(crate::check_shortcuts(None, "ring_letters").unwrap(), []);
     let mine = r#"[{"scene": "play", "trigger": {"device": "keyboard", "code": "Escape"}, "command": "pause"}]"#;

@@ -40,7 +40,7 @@ crates/audio (urg-audio)：音频策略，目前是加载方式的选择、变�
 crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理、数据目录与便携模式、安全模式，不依赖其他包
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置，不依赖其他包
-crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级，不依赖其他包
+crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级、音符配色的色觉检查，不依赖其他包
 crates/plugin (urg-plugin)：插件系统，目前是插件包清单、权限授予、依赖检查与加载顺序、更新检查与版本回退，不依赖其他包
 crates/protocol (urg-protocol)：网络协议与共享数据类型，目前是外部制谱器实时预览的消息、版本协商与授权，不依赖其他包
 crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
@@ -210,6 +210,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `Assignments::preset_for(chart, playfield)` 按单张谱面、玩法、全局的顺序找出生效的预设。
 - `Priority` 是整体偏好（`chart` 或 `player`，默认谱面优先）加上按组件的例外；`strategy()` 给出设置界面显示的谱面优先、玩家优先或自定义。
 - `resolve(chart, preset, packs, priority)` 为每个组件给出 `Choice`：谱面资源、预设中的资源包或内置默认。预设指向未安装或不提供该组件的资源包时视为没有；应用主题不取自谱面；两边都没有时用内置默认，谱面照常打开。
+- `colors` 对应 VISION [无障碍与辅助设置](../../VISION.md#无障碍与辅助设置)中的色觉辅助（D160）。`Palette` 为每种音符指定 `#RRGGBB` 颜色。`check(palette, background)` 检查每种颜色与背景的 WCAG 对比度（低于 3:1 为 `low_contrast`），并按正常色觉和红色盲、绿色盲、蓝色盲三种全色盲模拟（Machado、Oliveira 与 Fernandes 2009 年的矩阵，在线性 RGB 中计算），用 CIELAB 中的 CIE76 色差比较每两种音符，低于 20 为 `too_similar`，每对只报告第一种分不清的色觉。`Palette::ring` 和 `Palette::falling` 是取自 Okabe–Ito 配色的色盲友好方案，在黑色背景上通过检查。
 - 皮肤编辑、`.urs` 格式和跨格式皮肤转换尚未实现，谱面里哪些资源对应哪个组件也还没有约定，由宿主传入。
 
 

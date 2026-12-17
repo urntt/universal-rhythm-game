@@ -133,6 +133,8 @@ JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"]
 | `directoryMoves(old, new)` | 目录变化后要移动的 `{kind, from, to}` 列表（D151），不含缓存 |
 | `resolveSkin(chart, preset?, packs, priority?)` | 每个皮肤组件的资源来源（D150），返回 `{组件: {source: "chart" \| "player" \| "default", pack?}}`。`chart` 是谱面自带资源的组件数组，`preset` 为 `{components: {组件: 资源包 ID}}`，`packs` 为 `{资源包 ID: {provides: [组件]}}`，`priority` 为 `{prefer, components}`，省略时谱面优先 |
 | `skinPresetFor(assignments, chart?, playfield)` | 一张谱面在某种玩法下生效的预设名（D150），按谱面、玩法、全局的顺序查找，都没有时返回 `undefined` |
+| `notePalette(style)` | 色盲友好的音符配色（D160），`style` 为 `ring` 或 `falling`，返回 `{kind: "#RRGGBB"}` |
+| `checkNoteColors(palette, background)` | 检查音符配色（D160）：`[{problem: "low_contrast", kind, contrast}]`（与背景对比度低于 3:1）或 `[{problem: "too_similar", first, second, vision, difference}]`（某种色觉下色差低于 20，`vision` 为 `normal`、`protanopia`、`deuteranopia` 或 `tritanopia`） |
 | `newFeedbackDraft(category, now)` | 新的私有反馈草稿 JSON（D149），`category` 为 `bug`、`feature`、`compatibility`、`translation` 或 `other`，`now` 为 Unix 毫秒时间 |
 | `checkFeedback(draft)` | 草稿不能提交时抛出错误（D149）：标题为空或超过 120 个字符、正文超过 20000 个字符、附件超过 10 个或合计超过 200 MB |
 | `setFeedbackAttachmentVisibility(draft, index, visibility, confirmed)` | 返回第 `index` 个附件改为 `public` 或 `private` 后的草稿 JSON（D149）；可能含个人信息的附件改为公开时，`confirmed` 不为 `true` 就抛出错误 |

@@ -294,6 +294,10 @@ pub enum ApiError {
     /// A video clip or sync thresholds are not JSON as `videoFrameAt` and `videoAction` take them.
     #[error("invalid video data: {0}")]
     Video(serde_json::Error),
+    /// A note palette or background color is not JSON as `checkNoteColors` takes it, or a palette name is unknown
+    /// (D160).
+    #[error("invalid note colors: {0}")]
+    NoteColors(String),
     /// Shortcuts are not a JSON array of shortcuts (D159).
     #[error("invalid shortcuts: {0}")]
     Shortcuts(serde_json::Error),
@@ -2538,6 +2542,33 @@ pub fn check_shortcuts(
         .map_err(ApiError::Shortcuts)?
         .unwrap_or_else(urg_input::shortcuts::Shortcuts::defaults);
     Ok(urg_input::shortcuts::check(&shortcuts, &key_bindings(bindings)?))
+}
+
+/// A color-blind-friendly note palette by play style, `ring` or `falling` (`urg_resources::colors`, D160).
+///
+/// # Errors
+///
+/// [`ApiError::NoteColors`] for another name.
+pub fn note_palette(style: &str) -> Result<urg_resources::colors::Palette, ApiError> {
+    match style {
+        "ring" => Ok(urg_resources::colors::Palette::ring()),
+        "falling" => Ok(urg_resources::colors::Palette::falling()),
+        _ => Err(ApiError::NoteColors(format!("`{style}` is neither ring nor falling"))),
+    }
+}
+
+/// Note colors in `palette` that are hard to see on `background` (`#RRGGBB`) or to tell apart with some color
+/// vision (D160).
+///
+/// # Errors
+///
+/// [`ApiError::NoteColors`] for a palette that is not such JSON or a background that is not `#RRGGBB`.
+pub fn check_note_colors(palette: &str, background: &str) -> Result<Vec<urg_resources::colors::Problem>, ApiError> {
+    use urg_resources::colors::{Palette, Rgb, check};
+    let palette: Palette = serde_json::from_str(palette).map_err(|error| ApiError::NoteColors(error.to_string()))?;
+    let background = Rgb::from_hex(background)
+        .ok_or_else(|| ApiError::NoteColors(format!("`{background}` is not a #RRGGBB color")))?;
+    Ok(check(&palette, background))
 }
 
 /// The options of an embedded `<urg-player>` from its attributes (`embed`, D158).

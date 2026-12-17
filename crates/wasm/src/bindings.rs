@@ -359,6 +359,24 @@ pub fn plugin_update(
     serde_json::to_string(&update).map_err(|error| js_error(&error.into()))
 }
 
+/// A color-blind-friendly note palette (D160) for `style`, `ring` or `falling`, as JSON `{kind: "#RRGGBB"}`.
+/// Throws for another style.
+#[wasm_bindgen(js_name = notePalette)]
+pub fn note_palette(style: &str) -> Result<String, JsError> {
+    let palette = crate::note_palette(style).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&palette).map_err(|error| js_error(&error.into()))
+}
+
+/// Note colors in `palette` (`{kind: "#RRGGBB"}`) that are hard to see on `background` or to tell apart (D160), as
+/// JSON `[{problem: "low_contrast", kind, contrast}]` (under 3:1) and `[{problem: "too_similar", first, second,
+/// vision, difference}]` (CIE76 under 20 with `normal`, `protanopia`, `deuteranopia` or `tritanopia` vision).
+/// Throws for colors that are not `#RRGGBB`.
+#[wasm_bindgen(js_name = checkNoteColors)]
+pub fn check_note_colors(palette: &str, background: &str) -> Result<String, JsError> {
+    let problems = crate::check_note_colors(palette, background).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&problems).map_err(|error| js_error(&error.into()))
+}
+
 /// The default interface shortcuts (D159) as a JSON array `[{scene, trigger, command}]`. `scene` is `navigation`,
 /// `preview`, `editor` or `play`; `trigger` is `{device: "keyboard", code, modifiers}` with modifiers `primary`
 /// (Command on Apple systems, Control elsewhere), `shift` and `alt`, `{device: "gamepad", button}` by the standard
