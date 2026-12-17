@@ -11,7 +11,10 @@
 //! - [`graphics`] is the quality presets, the frame rate caps per screen and the present mode for each vertical
 //!   sync choice.
 //! - [`network`] is whether a request may go out under offline mode and the switch for optional network features.
+//! - [`accessibility`] is the "reduce visual stimulation" switch with its per-effect choices, the visual aids and
+//!   the vibration settings.
 
+pub mod accessibility;
 pub mod background;
 pub mod fallback;
 pub mod graphics;

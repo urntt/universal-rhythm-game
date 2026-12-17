@@ -1477,6 +1477,21 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn accessibility_settings_resolve_their_effects() {
+    use urg_platform::accessibility::{Effect, Problem};
+    let result = crate::accessibility(
+        r#"{"comfort": {"reduce_stimulation": true, "exceptions": {"particles": true}}, "display": {"text_scale": 9}}"#,
+    )
+    .unwrap();
+    assert!(result.effects[&Effect::Particles] && !result.effects[&Effect::Flashes]);
+    assert_eq!(result.problems, [Problem::TextScale]);
+    assert!(matches!(
+        crate::accessibility("5"),
+        Err(crate::ApiError::Accessibility(_))
+    ));
+}
+
+#[test]
 fn note_colors_stay_apart() {
     let ring = serde_json::to_string(&crate::note_palette("ring").unwrap()).unwrap();
     assert_eq!(crate::check_note_colors(&ring, "#000000").unwrap(), []);

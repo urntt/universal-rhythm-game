@@ -359,6 +359,18 @@ pub fn plugin_update(
     serde_json::to_string(&update).map_err(|error| js_error(&error.into()))
 }
 
+/// Which effects accessibility settings allow and which settings are out of range (D161), as JSON `{effects,
+/// problems}`. `settings` is `{comfort: {reduce_stimulation, exceptions}, display: {text_scale, high_contrast,
+/// note_outline, background_brightness, note_shapes, beat_cue, sound_cues}, haptics: {strength, duration_ms, on}}`,
+/// each part optional. `effects` maps `flashes`, `color_changes`, `camera_shake`, `particles` and `animations` to
+/// whether they may be shown; each problem is `{problem}`: `text_scale`, `background_brightness`,
+/// `vibration_strength` or `vibration_length`. Throws for settings that are not such JSON.
+#[wasm_bindgen]
+pub fn accessibility(settings: &str) -> Result<String, JsError> {
+    let result = crate::accessibility(settings).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&result).map_err(|error| js_error(&error.into()))
+}
+
 /// A color-blind-friendly note palette (D160) for `style`, `ring` or `falling`, as JSON `{kind: "#RRGGBB"}`.
 /// Throws for another style.
 #[wasm_bindgen(js_name = notePalette)]

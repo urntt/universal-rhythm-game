@@ -298,6 +298,9 @@ pub enum ApiError {
     /// (D160).
     #[error("invalid note colors: {0}")]
     NoteColors(String),
+    /// Accessibility settings are not JSON as `accessibility` takes them (D161).
+    #[error("invalid accessibility settings: {0}")]
+    Accessibility(serde_json::Error),
     /// Shortcuts are not a JSON array of shortcuts (D159).
     #[error("invalid shortcuts: {0}")]
     Shortcuts(serde_json::Error),
@@ -2542,6 +2545,29 @@ pub fn check_shortcuts(
         .map_err(ApiError::Shortcuts)?
         .unwrap_or_else(urg_input::shortcuts::Shortcuts::defaults);
     Ok(urg_input::shortcuts::check(&shortcuts, &key_bindings(bindings)?))
+}
+
+/// Which effects accessibility settings allow and which settings are out of range (D161).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct AccessibilityJson {
+    /// Whether each effect may be shown.
+    pub effects: BTreeMap<urg_platform::accessibility::Effect, bool>,
+    /// The settings out of range.
+    pub problems: Vec<urg_platform::accessibility::Problem>,
+}
+
+/// Reads accessibility settings, the defaults for what they leave out (`urg_platform::accessibility`, D161).
+///
+/// # Errors
+///
+/// [`ApiError::Accessibility`] for settings that are not such JSON.
+pub fn accessibility(settings: &str) -> Result<AccessibilityJson, ApiError> {
+    let settings: urg_platform::accessibility::Settings =
+        serde_json::from_str(settings).map_err(ApiError::Accessibility)?;
+    Ok(AccessibilityJson {
+        effects: settings.comfort.effects(),
+        problems: settings.check(),
+    })
 }
 
 /// A color-blind-friendly note palette by play style, `ring` or `falling` (`urg_resources::colors`, D160).

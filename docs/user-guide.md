@@ -253,6 +253,16 @@ URG 会标记授权未知的素材，并列出潜在冲突及原因。提示不�
 
 如果发现侵权问题，可以向官方服举报。发生争议后，审核人员会核查相关素材的授权。你可以补充证明，也可以对下架等处理结果提出申诉。
 
+## 调整无障碍与辅助设置
+
+打开“减少视觉刺激”后，URG 会同时限制强闪光、快速颜色变化、镜头与屏幕震动、粒子特效和界面动画。之后可以逐项重新开启，例如保留粒子特效。再次切换总开关时，逐项选择会被清除，所有效果统一开启或限制。
+
+其他辅助设置包括：
+
+- **视觉。** 字体放大到最多 2 倍，高对比度界面，音符描边，背景亮度（默认 60%），用形状区分音符种类。
+- **听觉。** 在画面上提示节拍，为 Miss、倒计时等声音提供视觉提示。
+- **振动。** 调整强度和时长（5～100 毫秒），选择在击中、Miss、节拍或界面操作时振动。默认只在界面操作时振动。
+
 ## 管理隐私与数据
 
 URG 会询问你是否开启使用情况统计。**只有明确同意后才会开始收集。** 拒绝或关闭提示都会让统计保持关闭，URG 也不会再次弹出提示。你可以随时在“隐私与数据管理”中更改选择。纯离线模式下，即使已经同意，也不会上报统计。
@@ -605,6 +615,16 @@ URG flags assets with unknown terms and explains potential conflicts. Warnings d
 - **Self-hosted servers.** Follow the publishing and review rules of the server you choose.
 
 You can report suspected infringement to the official server. If a dispute arises, reviewers will check permissions for the assets in question. You can provide supporting documents or appeal a decision such as a takedown.
+
+## Adjust accessibility settings
+
+Turning on Reduce Visual Stimulation limits strong flashes, rapid color changes, camera and screen shake, particle effects, and interface animations all at once. You can then turn individual effects back on, such as particles. Switching the main toggle again clears those individual choices, so every effect is either on or limited.
+
+Other assistance settings include:
+
+- **Vision.** Text up to 2× larger, a high-contrast interface, note outlines, background brightness (60% by default), and different shapes for each note type.
+- **Hearing.** An on-screen beat cue and visual cues for sounds such as misses and countdowns.
+- **Vibration.** Adjust strength and length (5–100 ms), and choose whether to vibrate on hits, misses, beats, or interface actions. By default, only interface actions vibrate.
 
 ## Manage privacy and data
 

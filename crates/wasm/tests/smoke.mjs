@@ -617,6 +617,9 @@ assert.deepEqual(JSON.parse(urg.pluginUpdate("base", plugins, JSON.stringify([{ 
     is_breaking: true,
     breaks: ["extra"],
 });
+const comfort = JSON.parse(urg.accessibility(JSON.stringify({ comfort: { reduce_stimulation: true } })));
+assert.equal(comfort.effects.flashes, false);
+assert.deepEqual(comfort.problems, []);
 const falling = urg.notePalette("falling");
 assert.equal(JSON.parse(falling).flick, "#D55E00");
 assert.deepEqual(JSON.parse(urg.checkNoteColors(falling, "#000000")), []);
