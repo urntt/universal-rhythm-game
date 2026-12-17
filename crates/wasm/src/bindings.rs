@@ -510,6 +510,17 @@ pub fn compound_result(note: &str, results: &str) -> Result<String, JsError> {
     serde_json::to_string(&outcome).map_err(|error| js_error(&error.into()))
 }
 
+/// What is wrong with a note template (D206), as JSON `{problems: [{kind, ...}], stages, stage_of, beats}`.
+/// `template` is JSON `{name, steps: [{at, kind, after?, ...}], groups?, constraints?, scoring}`, with each step's
+/// `kind` a basic interaction such as `press`, `sustain` (with `beats`) or `direction` (with `angle` and
+/// `tolerance`), and `scoring` a compound note as `compoundResult` takes it, one stage for each step but the
+/// directions.
+#[wasm_bindgen(js_name = checkNoteTemplate)]
+pub fn check_note_template(template: &str) -> Result<String, JsError> {
+    let view = crate::check_note_template(template).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
 /// What `action` does about possible licensing conflicts (D203): `proceed`, `warn`, `confirm`, `review` or
 /// `server_rules`. `action` is `local`, `private_sync`, `export`, `share_by_link`, `submit_official` or
 /// `publish_self_hosted`.

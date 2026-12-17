@@ -14,6 +14,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 urg-core.workspace = true
+urg-gameplay.workspace = true
 urg-urc.workspace = true
 
 [features]

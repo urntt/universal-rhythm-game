@@ -263,6 +263,14 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 Slide 还可以按滑动的进度逐渐改变声音的音高（最多升降 12 个半音）、音量或左右声像。正解音不受这些设置影响，总在每个音符的理论时刻播放，供你对照自己的击打时机。
 
+## 用基础交互制作新音符
+
+谱师可以把几个基础交互组合成自己的音符模板。每一步是一种交互：按下、松开、保持、接触、跟随、轻扫、方向、重复、避开、模拟量或体感，并写明从音符开始算起的拍数和持续拍数。方向不单独判定，它给前一步的轻扫或跟随规定方向和允许的偏差。
+
+还可以给模板加上约束：全程用同一根手指、允许换手或每个动作用不同手指，限定左手、右手或输入设备；把几步编成一组，要求同时完成、依次完成或任选其一；让某一步等前面的步骤成功后才开始。模板列出所有问题后才能保存，例如方向前面没有轻扫或跟随、重复次数少于两次、某一步等待的是后面的步骤，或者判定设置的阶段数和步骤不一致。每一步（方向除外）就是复合音符的一个阶段，判定方式见下一节。
+
+例如，“按下后保持一拍，沿曲线跟随两拍，到终点向右轻扫”由五步组成，判定时是四个阶段。保存后可以在同一张谱或其他工程中再次放置，也可以分享给其他谱师。
+
 ## 设置复合音符的判定
 
 一个复合音符由几个阶段组成，例如“按下、保持、跟随、向右轻扫”。谱师可以选择六种方式得出它的结果：**独立判定**让每个阶段分别计分和计连击；**整体判定**取各阶段的平均；**最差判定**取最差的阶段，任一阶段漏掉就算漏掉；**加权判定**按你给的权重计算；**关键节点判定**要求指定的阶段必须完成，否则整个音符算漏掉，其余阶段参与评价；**自定义判定**可以组合“取最差”“取最好”（任选其一的动作）、“加权平均”和“必须完成”。
@@ -807,6 +815,14 @@ You can assign sounds from the song to notes as key sounds, so the backing track
 - **How long it lasts:** the whole sound plays (the default); or, on a Hold, the player controls it, and it stops with a short fade when they let go or the Hold ends.
 
 A Slide can also change the sound's pitch (up to 12 semitones up or down), volume or left-right pan as it moves along. The assist sound ignores these settings and always plays at each note's chart time, so you can compare it with your own timing.
+
+## Make new notes from basic interactions
+
+You can combine basic interactions into a note template of your own. Each step is one interaction: press, release, hold, contact, follow, flick, direction, repeat, avoid, analog or motion, with the beat it starts at from the note's start and how many beats it lasts. A direction isn't judged on its own. It gives the flick or follow before it a direction and how far off it may be.
+
+You can also add constraints: one finger throughout, changing hands allowed, or a different finger for each action, and the left hand, the right hand or a particular input device. Steps can be grouped to be done together, in order, or any one of them, and a step can wait until earlier steps succeed. A template lists every problem before it can be saved, such as a direction with no flick or follow before it, a repeat of fewer than two actions, a step waiting for a later one, or judgment settings whose stages don't match the steps. Each step except a direction is one stage of a compound note, judged as the next section describes.
+
+For example, "press, hold for one beat, follow a curve for two beats, then flick right at the end" has five steps and is judged as four stages. Once saved, you can place it again in the same chart or another project, or share it with other charters.
 
 ## Set how a compound note is judged
 

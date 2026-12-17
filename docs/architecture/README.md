@@ -104,6 +104,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `workbench` 模块对应[实时预览、试播与试玩](../../VISION.md#实时预览试播与试玩)中退出后恢复工作台的要求（D180）。`View` 记下打开的谱面、选中的对象（与 `clipboard::Selection` 相同）、时间轴光标（歌曲秒数）和缩放比例；`View::preview(mode, start)` 开始试播（`Playback`）或试玩（`Play`），从开头、光标或指定秒数（`Start`）开始，返回带原视图的 `Preview`。`Preview::leave(document)` 按当时的文档恢复视图：选中但已不存在的对象移出选择并列在 `dropped` 中，谱面已删除时不打开谱面（`chart_gone`）。光标为负、缩放不大于 0 或起点为负时报 `WorkbenchError`。
 
 - `templates` 对应[演出模板与导入素材](../../VISION.md#演出模板与导入素材)（D196）。`Template` 把一段动画、特效、判定线组合或演出片段保存为 JSON，并列出制作者开放的 `Param`：数值、整数、拍数、颜色、纹理、音效、文字和开关，各带默认值和可选范围。内容中的 `{"$param": 名称}` 在填写时换成选定的值，数值参数可加 `scale` 和 `offset`，让关键帧随持续时间按比例移动；`{"$literal": …}` 原样保留。`check` 列出版本、参数、占位符和未使用参数的问题，`instantiate` 校验选定的值、补上默认值并返回替换后的内容。占位符只替换整个值，不执行任何表达式。
+- `notes` 对应[基础交互与自定义音符](../../VISION.md#基础交互与自定义音符)（D206）。`NoteTemplate` 由若干 `Step` 组成，每步是一种 `Interaction`（Press、Release、Sustain、Contact、Follow、Flick、Direction、Repeat、Avoid、Analog、Motion），带起始拍和持续拍，`after` 列出必须先成功的前面步骤。`Constraints` 限定手指（任意、同一根、不同手指）、左右手和输入设备，`Group` 把两步以上组合为同时、依次或任选其一。Direction 只给前一步的 Flick 或 Follow 规定方向，与它同属一个阶段，其余每步各是一个阶段，`scoring` 是 `urg_gameplay::compound::Note`，阶段数必须一致。`check` 一次列出版本、名称、步数、时间、孤立的方向、角度、次数与模拟量范围、体感名称、触发条件、分组、阶段数和计分设置的问题。音符模板的外观、动画和音效沿用 `templates`，跨音符的约束和放置后的输入判定留待游玩界面。
 
 ### urg-playback
 

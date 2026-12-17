@@ -2312,3 +2312,22 @@ fn compound_notes_combine_their_stages() {
     assert!(matches!(compound_result(note, "[]"), Err(ApiError::CompoundNote(_))));
     assert!(matches!(compound_result("{}", "[]"), Err(ApiError::Compound(_))));
 }
+
+#[test]
+fn note_templates_list_their_problems_and_stages() {
+    use crate::check_note_template;
+    let template = r#"{"name": "Swipe", "steps": [
+        {"at": 0, "kind": "flick"},
+        {"at": 0, "kind": "direction", "angle": 0, "tolerance": 45}
+    ], "scoring": {"method": {"kind": "whole"}, "stages": [{}]}}"#;
+    let view = check_note_template(template).expect("the template reads");
+    assert!(view.problems.is_empty());
+    assert_eq!(view.stages, 1);
+    assert_eq!(view.stage_of, vec![Some(0), Some(0)]);
+    let empty = r#"{"name": "", "steps": [], "scoring": {"method": {"kind": "whole"}, "stages": []}}"#;
+    assert_eq!(
+        check_note_template(empty).expect("the template reads").problems.len(),
+        2
+    );
+    assert!(matches!(check_note_template("{}"), Err(ApiError::NoteTemplate(_))));
+}

@@ -447,6 +447,9 @@ pub enum ApiError {
     /// Skin parts, a playfield or conversion choices are not JSON as `convertSkin` takes them (D199).
     #[error("invalid skin conversion: {0}")]
     SkinConversion(serde_json::Error),
+    /// A note template is not JSON as `checkNoteTemplate` takes it (D206).
+    #[error("invalid note template: {0}")]
+    NoteTemplate(serde_json::Error),
     /// A compound note or its stage results are not JSON as `compoundResult` takes them (D205).
     #[error("invalid compound note: {0}")]
     Compound(serde_json::Error),
@@ -3547,6 +3550,34 @@ pub fn compound_result(note: &str, results: &str) -> Result<urg_gameplay::compou
     let note = serde_json::from_str(note).map_err(ApiError::Compound)?;
     let results: Vec<urg_gameplay::compound::Stage> = serde_json::from_str(results).map_err(ApiError::Compound)?;
     Ok(urg_gameplay::compound::evaluate(&note, &results)?)
+}
+
+/// What a note template made of basic interactions comes to (D206).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct NoteTemplateView {
+    /// Every problem with it; none for one that can be saved and placed.
+    pub problems: Vec<urg_editor::notes::Problem>,
+    /// How many stages its steps make, each judged and scored as a compound note's stage.
+    pub stages: usize,
+    /// The stage each step belongs to, in step order.
+    pub stage_of: Vec<Option<usize>>,
+    /// How long the note lasts, in beats.
+    pub beats: f64,
+}
+
+/// What is wrong with the note template `template`, JSON, and the stages its steps make (D206).
+///
+/// # Errors
+///
+/// [`ApiError::NoteTemplate`] for JSON that is not a note template.
+pub fn check_note_template(template: &str) -> Result<NoteTemplateView, ApiError> {
+    let template: urg_editor::notes::NoteTemplate = serde_json::from_str(template).map_err(ApiError::NoteTemplate)?;
+    Ok(NoteTemplateView {
+        problems: template.check(),
+        stages: template.stage_count(),
+        stage_of: (0..template.steps.len()).map(|step| template.stage_of(step)).collect(),
+        beats: template.beats(),
+    })
 }
 
 /// What `action` (such as `export` or `submit_official`) does about possible licensing conflicts (D203).

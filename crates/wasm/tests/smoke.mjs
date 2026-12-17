@@ -310,6 +310,12 @@ const compound = {
 };
 const stages = JSON.stringify([{ value: 1, is_hit: true }, { value: 0.5, is_hit: true }]);
 assert.equal(JSON.parse(urg.compoundResult(JSON.stringify(compound), stages)).parts[0].value, 0.5);
+const noteTemplate = {
+    name: "Swipe",
+    steps: [{ at: 0, kind: "flick" }, { at: 0, kind: "direction", angle: 0, tolerance: 45 }],
+    scoring: { method: { kind: "whole" }, stages: [{ is_scored: true, is_combo: true }] },
+};
+assert.deepEqual(JSON.parse(urg.checkNoteTemplate(JSON.stringify(noteTemplate))).problems, []);
 let dispute = JSON.parse(urg.stepDispute(undefined, JSON.stringify(["song"]), JSON.stringify({ kind: "review" })));
 const takeDown = JSON.stringify({ kind: "decide", decision: "take_down" });
 dispute = JSON.parse(urg.stepDispute(JSON.stringify(dispute.case), undefined, takeDown));
