@@ -1,6 +1,8 @@
 //! Audio policy for Universal Rhythm Game, as VISION's audio loading strategies, speed and pitch, and advanced audio
 //! settings describe them.
 //!
+//! - [`analysis`] turns decoded samples into a waveform to draw at any zoom, and into the loudness, frequency bands
+//!   and onsets that effects can follow.
 //! - [`devices`] picks the output device to play on and the settings saved for it, calibration included.
 //! - [`keysound`] decides when a note's key sound or assist sound starts and stops, from the hit or the chart time,
 //!   and how a slide's progress changes pitch, volume or pan.
@@ -13,6 +15,7 @@
 //!
 //! The host decodes and plays the sound; this crate decides how, so that every platform behaves the same way.
 
+pub mod analysis;
 pub mod devices;
 pub mod keysound;
 pub mod loading;

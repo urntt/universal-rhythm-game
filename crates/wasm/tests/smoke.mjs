@@ -959,6 +959,20 @@ assert.throws(() => urg.nextJudgeUpdate("{}", 0, undefined), /invalid judgment u
 assert.equal(JSON.parse(urg.sniffMedia(new TextEncoder().encode("OggS"), "song.mp3")).category, "audio");
 assert.equal(JSON.parse(urg.sniffMedia(new Uint8Array(4), "song.mp3")), null);
 assert.equal(JSON.parse(urg.expressionValue("p * 2", 0.25, 1, 4)).value, 0.5);
+{
+    const rate = 8000;
+    const samples = new Float32Array(rate).map((_, i) => 0.5 * Math.sin((2 * Math.PI * 1000 * i) / rate));
+    const analysis = new urg.AudioAnalysis(samples, 1, rate);
+    assert.equal(analysis.duration(), 1);
+    const columns = JSON.parse(analysis.columns(0, 1, 4));
+    assert.equal(columns.length, 4);
+    assert.ok(columns[1].max > 0.49);
+    const frame = JSON.parse(analysis.featuresAt(0.5));
+    assert.ok(frame.mid > frame.low && frame.mid > frame.high);
+    assert.ok(Array.isArray(Array.from(analysis.onsets(0.5))));
+    assert.equal(urg.audioLevel(-30, -60), 0.5);
+    analysis.free();
+}
 assert.match(JSON.parse(urg.expressionValue("sin(", 0, 0, 1)).error, /the end/);
 assert.deepEqual(Array.from(urg.fontSubsets("Café 音楽")), [0, 0x69, 0x97]);
 const syncSettings = JSON.stringify({ target: { kind: "official" }, categories: ["scores"], mode: "manual" });

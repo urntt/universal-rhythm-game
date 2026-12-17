@@ -1,0 +1,176 @@
+use super::*;
+
+const RATE: u32 = 48_000;
+
+fn tone(hz: f32, amplitude: f32, seconds: f32) -> Vec<f32> {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a short test sound"
+    )]
+    let length = (seconds * RATE as f32) as usize;
+    (0..length)
+        .map(|i| amplitude * (std::f32::consts::TAU * hz * i as f32 / RATE as f32).sin())
+        .collect()
+}
+
+#[test]
+fn the_fft_finds_a_pure_tone() {
+    let mut values: Vec<(f32, f32)> = (0..64)
+        .map(|i| ((std::f32::consts::TAU * 4.0 * i as f32 / 64.0).cos(), 0.0))
+        .collect();
+    fft(&mut values);
+    let magnitudes: Vec<f32> = values.iter().map(|(re, im)| (re * re + im * im).sqrt()).collect();
+    assert!((magnitudes[4] - 32.0).abs() < 1e-3);
+    assert!((magnitudes[60] - 32.0).abs() < 1e-3);
+    assert!(
+        magnitudes
+            .iter()
+            .enumerate()
+            .all(|(bin, m)| bin == 4 || bin == 60 || *m < 1e-3)
+    );
+}
+
+#[test]
+fn columns_show_the_loud_and_quiet_parts() {
+    let mut sound = tone(440.0, 0.8, 1.0);
+    sound.extend(std::iter::repeat_n(0.0, RATE as usize));
+    let waveform = Waveform::new(&sound, 1, RATE);
+    assert!((waveform.duration() - 2.0).abs() < 1e-9);
+    let columns = waveform.columns(0.0, 2.0, 4);
+    assert!(columns[0].max > 0.79 && columns[0].min < -0.79);
+    assert!((columns[0].rms - 0.8 / 2.0_f32.sqrt()).abs() < 0.01);
+    assert_eq!(columns[3], Peak::default());
+    // Outside the sound, and with nothing to draw.
+    assert_eq!(waveform.columns(-2.0, -1.0, 2), vec![Peak::default(); 2]);
+    assert_eq!(waveform.columns(1.0, 1.0, 3), vec![Peak::default(); 3]);
+    assert!(waveform.columns(0.0, 1.0, 0).is_empty());
+}
+
+#[test]
+fn any_zoom_gives_the_same_peaks() {
+    let sound = tone(100.0, 0.5, 4.0);
+    let waveform = Waveform::new(&sound, 1, RATE);
+    assert!(waveform.levels.len() > 3);
+    for columns in [1, 7, 100, 3000] {
+        let peaks = waveform.columns(0.0, 4.0, columns);
+        assert_eq!(peaks.len(), columns);
+        assert!(peaks.iter().all(|peak| peak.max <= 0.5 && peak.min >= -0.5));
+        if columns <= 100 {
+            assert!(peaks.iter().all(|peak| peak.max > 0.49), "{columns}");
+        }
+    }
+    // Columns narrower than a bucket repeat the bucket.
+    let fine = waveform.columns(0.0, 0.001, 4);
+    assert!(fine.iter().all(|peak| *peak == fine[0]));
+}
+
+#[test]
+fn stereo_buckets_take_both_channels() {
+    let left = tone(200.0, 0.2, 0.1);
+    let stereo: Vec<f32> = left.iter().flat_map(|sample| [*sample, -0.9]).collect();
+    let waveform = Waveform::new(&stereo, 2, RATE);
+    assert!((waveform.duration() - 0.1).abs() < 1e-6);
+    assert!(waveform.columns(0.0, 0.1, 1)[0].min <= -0.9);
+}
+
+#[test]
+fn bands_follow_the_pitch() {
+    for (hz, band) in [(80.0, 0), (1000.0, 1), (8000.0, 2)] {
+        let features = Features::new(&tone(hz, 0.5, 0.5), 1, RATE);
+        let frame = features.at(0.25);
+        let levels = [frame.low, frame.mid, frame.high];
+        let loudest = levels.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        assert_eq!(levels[band], loudest, "{hz} Hz: {levels:?}");
+        // Half of full scale is about -6 dB in its band, and its root mean square about -9 dB.
+        assert!((levels[band] + 6.0).abs() < 1.5, "{hz} Hz: {levels:?}");
+        assert!((frame.loudness + 9.0).abs() < 0.5, "{hz} Hz: {}", frame.loudness);
+    }
+}
+
+#[test]
+fn stereo_and_mono_give_the_same_features() {
+    let mono = tone(500.0, 0.3, 0.2);
+    let stereo: Vec<f32> = mono.iter().flat_map(|sample| [*sample, *sample]).collect();
+    assert_eq!(Features::new(&mono, 1, RATE), Features::new(&stereo, 2, RATE));
+}
+
+#[test]
+fn silence_reads_as_the_floor() {
+    let features = Features::new(&vec![0.0; 4096], 1, RATE);
+    assert_eq!(features.frames.len(), 8);
+    assert!(
+        features
+            .frames
+            .iter()
+            .all(|frame| frame.loudness == FLOOR_DB && frame.onset == 0.0)
+    );
+    assert!(features.onsets(0.1).is_empty());
+    let empty = Features::new(&[], 1, RATE);
+    assert_eq!(empty.at(1.0).loudness, FLOOR_DB);
+    assert!(empty.onsets(0.0).is_empty());
+}
+
+#[test]
+fn onsets_find_each_click() {
+    // A short burst every half second, with quiet noise between.
+    let mut sound = vec![0.0_f32; RATE as usize * 2];
+    for (i, sample) in sound.iter_mut().enumerate() {
+        let phase = i % (RATE as usize / 2);
+        #[expect(clippy::cast_precision_loss, reason = "a short test sound")]
+        let noise = ((i * 7919 % 1000) as f32 / 1000.0 - 0.5) * 0.002;
+        *sample = if phase < 480 {
+            if i % 2 == 0 { 0.9 } else { -0.9 }
+        } else {
+            noise
+        };
+    }
+    let features = Features::new(&sound, 1, RATE);
+    let onsets = features.onsets(0.3);
+    assert_eq!(onsets.len(), 4, "{onsets:?}");
+    for (onset, expected) in onsets.iter().zip([0.0, 0.5, 1.0, 1.5]) {
+        // The window that first takes in the burst is centred up to a window before it.
+        assert!((onset - expected).abs() <= 0.05, "{onsets:?}");
+    }
+    // The strongest start is 1.
+    let strongest = features.frames.iter().map(|frame| frame.onset).fold(0.0, f32::max);
+    assert!((strongest - 1.0).abs() < 1e-6);
+}
+
+#[test]
+fn features_between_frames_are_mixed() {
+    let mut sound = tone(1000.0, 0.5, 0.5);
+    sound.extend(tone(1000.0, 0.05, 0.5));
+    let features = Features::new(&sound, 1, RATE);
+    let (loud, quiet) = (features.at(0.2).loudness, features.at(0.8).loudness);
+    assert!(loud - quiet > 19.0, "{loud} {quiet}");
+    let between = features.at(features.first_seconds + features.hop_seconds * 10.5);
+    let (a, b) = (features.frames[10], features.frames[11]);
+    assert!((between.loudness - f32::midpoint(a.loudness, b.loudness)).abs() < 1e-4);
+    assert_eq!(features.at(-1.0), features.frames[0]);
+    assert_eq!(features.at(100.0), *features.frames.last().unwrap());
+}
+
+#[test]
+fn levels_become_shares() {
+    assert_eq!(level(0.0, -60.0), 1.0);
+    assert_eq!(level(-30.0, -60.0), 0.5);
+    assert_eq!(level(-90.0, -60.0), 0.0);
+    assert_eq!(level(6.0, -60.0), 1.0);
+    assert_eq!(level(-10.0, 0.0), 0.0);
+    assert_eq!(level(f32::NAN, -60.0), 0.0);
+}
+
+#[test]
+fn broken_samples_count_as_silence() {
+    let sound = vec![f32::NAN, f32::INFINITY, 0.5, -0.5];
+    let waveform = Waveform::new(&sound, 1, RATE);
+    let peak = waveform.columns(0.0, waveform.duration(), 1)[0];
+    assert_eq!((peak.min, peak.max), (-0.5, 0.5));
+    assert!(
+        Features::new(&sound, 1, RATE)
+            .frames
+            .iter()
+            .all(|frame| frame.loudness.is_finite())
+    );
+}

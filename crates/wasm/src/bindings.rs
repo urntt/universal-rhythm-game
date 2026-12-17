@@ -107,6 +107,58 @@ pub fn search_library(cards: &str, query: &str, history: &History) -> Result<Str
     serde_json::to_string(&hits).map_err(|error| js_error(&error.into()))
 }
 
+/// The waveform, loudness, frequency bands and onsets of a decoded sound (`urg_audio::analysis`, D221), for the
+/// timeline's waveform and for effects that follow the music.
+#[wasm_bindgen]
+pub struct AudioAnalysis {
+    waveform: urg_audio::analysis::Waveform,
+    features: urg_audio::analysis::Features,
+}
+
+#[wasm_bindgen]
+impl AudioAnalysis {
+    /// Analyses `samples`, floats from -1 to 1 interleaved over `channels` channels at `sample_rate` frames a
+    /// second, as an `AudioBuffer`'s channels interleaved give them.
+    #[wasm_bindgen(constructor)]
+    pub fn new(samples: &[f32], channels: u16, sample_rate: u32) -> AudioAnalysis {
+        Self {
+            waveform: urg_audio::analysis::Waveform::new(samples, channels, sample_rate),
+            features: urg_audio::analysis::Features::new(samples, channels, sample_rate),
+        }
+    }
+
+    /// The length of the sound in seconds.
+    pub fn duration(&self) -> f64 {
+        self.waveform.duration()
+    }
+
+    /// The waveform from `start` to `end` seconds as JSON `[{min, max, rms}]`, one entry for each of `columns`
+    /// columns of a drawing. Columns outside the sound are all 0.
+    pub fn columns(&self, start: f64, end: f64, columns: usize) -> Result<String, JsError> {
+        serde_json::to_string(&self.waveform.columns(start, end, columns)).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The sound at `seconds` as JSON `{loudness, low, mid, high, onset}`: loudness and the bands below 250 Hz, up
+    /// to 4 kHz and above in decibels from -90 to about 0, and `onset` from 0 to 1, where 1 is the strongest start
+    /// of new sound in the whole sound.
+    #[wasm_bindgen(js_name = featuresAt)]
+    pub fn features_at(&self, seconds: f64) -> Result<String, JsError> {
+        serde_json::to_string(&self.features.at(seconds)).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The times in seconds where new sound starts at least `threshold` strongly (0 to 1), at least 50 ms apart.
+    pub fn onsets(&self, threshold: f32) -> Vec<f64> {
+        self.features.onsets(threshold)
+    }
+}
+
+/// A level in decibels as a share from 0 at `floor` (such as -60) up to 1 at full scale, to drive an animation
+/// from `AudioAnalysis.featuresAt` (D221).
+#[wasm_bindgen(js_name = audioLevel)]
+pub fn audio_level(decibels: f32, floor: f32) -> f32 {
+    urg_audio::analysis::level(decibels, floor)
+}
+
 /// The frame timings behind the performance monitor (`urg_playback::monitor`, D136): the current and average frame
 /// rate, the 1% low, CPU and GPU frame times, stutters and the frame time curve.
 #[wasm_bindgen]
