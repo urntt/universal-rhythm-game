@@ -8,3 +8,4 @@ cc 0057d79090a6ded475c9300cca4906536516da45c83ec86362e732a1ba002517 # shrinks to
 cc 773d7a2909b21cccdb4df20278d2fafd9b2c7f01b3634374e8d684d67a4dfc35 # shrinks to text = "&title=Generated\n&inote_5=(120){4}1@-4[4:1],(60),E\n"
 cc 98e1a17726ae1c3bada6581748544e3511d5ce95b82dddc83e8be2169856d6c5 # shrinks to text = "&title=Generated\n&inote_5=(120){4}6@-1[4:1]/6@-1[4:1],E\n"
 cc 29c0eefd8aafa28bb12ef9d3ec004f55ca11afcef3d26a92d347387a6b6f9b49 # shrinks to text = "&title=Generated\n&inote_5=(120){4}{16},8@-3s7[8:1],3@s7[16:1]-2[4:1],E\n"
+cc 38782b16e5a6af04ff2bfb9dad6ad78edf8d153ba74fb3c9669ba5b12cfea250 # shrinks to text = "&title=Generated\n&inote_5=(120){4}{12},(83),6@-1^6[4:3],,,,,(146),(90),,,,(107),,7@-2[4:1],,E\n"

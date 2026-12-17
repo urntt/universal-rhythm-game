@@ -1,12 +1,18 @@
 //! Property tests for the ring formats: whatever taps, holds, slides and touches a Simai chart has, with tempo and
-//! division changes between them, writing it as Simai or MA2 and reading it back keeps every note.
+//! division changes between them, writing it as Simai or MA2 and reading it back keeps every note, and converting it
+//! to judgment lines and back gives charts that validate and that every format writes and reads.
 
 use proptest::prelude::*;
-use urg_core::{Rational, TempoMap};
+use urg_converter::{Strategy as Conversion, Target, convert};
+use urg_core::{Rational, Severity, TempoMap};
 use urg_format_ma2::Ma2;
+use urg_format_pbc::Pbc;
+use urg_format_pec::Pec;
+use urg_format_pgr::Pgr;
+use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::ring::{RingNote, RingNoteKind};
-use urg_urc::{Chart, ChartFormat, Document, ExportOptions};
+use urg_urc::{Chart, ChartFormat, Document, ExportOptions, validate};
 
 /// A key `steps` positions clockwise from `key`, both counted from 1.
 fn turn(key: u8, steps: u8) -> u8 {
@@ -167,6 +173,19 @@ fn read(format: &dyn ChartFormat, bytes: &[u8]) -> Result<Document, TestCaseErro
     Ok(output.document)
 }
 
+fn errors(diagnostics: &[urg_core::Diagnostic]) -> Vec<&urg_core::Diagnostic> {
+    diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.severity == Severity::Error)
+        .collect()
+}
+
+fn valid(document: &Document) -> Result<(), TestCaseError> {
+    let diagnostics = validate(document);
+    prop_assert!(errors(&diagnostics).is_empty(), "{:?}", diagnostics);
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
@@ -210,6 +229,43 @@ proptest! {
             prop_assert_eq!(notes(b), notes(&third.charts[0]), "{}", String::from_utf8_lossy(&again.bytes));
         } else {
             prop_assert_eq!(notes(a), notes(b), "{}", String::from_utf8_lossy(&written.bytes));
+        }
+    }
+
+    /// Converting is lossy by design, so this checks only that each step gives a chart that validates without errors
+    /// and that each format can write it and read it back.
+    #[test]
+    fn conversions_give_charts_every_format_reads(text in chart()) {
+        let first = read(&Simai, text.as_bytes())?;
+        let (lines, _) = convert(&first, Target::Lines, Conversion::BestEffort)
+            .map_err(|error| TestCaseError::fail(format!("does not convert to lines: {error}")))?;
+        valid(&lines)?;
+        let line_formats: [&dyn ChartFormat; 4] = [&Rpe, &Pec, &Pgr, &Pbc];
+        for format in line_formats {
+            let written = format
+                .export(&lines, &ExportOptions::default())
+                .map_err(|error| TestCaseError::fail(format!("{} does not write: {error}", format.name())))?;
+            let read = format
+                .import(&written.bytes)
+                .map_err(|error| TestCaseError::fail(format!("{} does not read: {error}", format.name())))?;
+            prop_assert!(errors(&read.diagnostics).is_empty(), "{}: {:?}", format.name(), read.diagnostics);
+        }
+
+        // Read the lines back from RPE, so the ring kept from the source (D21) is not simply restored.
+        let rpe = Rpe.export(&lines, &ExportOptions::default()).expect("RPE writes");
+        let lines = Rpe.import(&rpe.bytes).expect("RPE reads").document;
+        let (ring, _) = convert(&lines, Target::Ring, Conversion::BestEffort)
+            .map_err(|error| TestCaseError::fail(format!("does not convert to a ring: {error}")))?;
+        valid(&ring)?;
+        let ring_formats: [&dyn ChartFormat; 2] = [&Simai, &Ma2];
+        for format in ring_formats {
+            let written = format
+                .export(&ring, &ExportOptions::default())
+                .map_err(|error| TestCaseError::fail(format!("{} does not write: {error}", format.name())))?;
+            let read = format
+                .import(&written.bytes)
+                .map_err(|error| TestCaseError::fail(format!("{} does not read: {error}", format.name())))?;
+            prop_assert!(errors(&read.diagnostics).is_empty(), "{}: {:?}", format.name(), read.diagnostics);
         }
     }
 }
