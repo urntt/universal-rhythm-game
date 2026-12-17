@@ -1016,3 +1016,22 @@ fn pacers_read_their_pace_and_name_each_change() {
         Err(ApiError::Pace(urg_gameplay::practice::PaceError::OutOfOrder))
     ));
 }
+
+#[test]
+fn veils_are_named_and_their_ends_can_move() {
+    assert_eq!(
+        crate::veil("hidden", None, None).expect("a veil"),
+        urg_playback::Veil::HIDDEN
+    );
+    let moved = crate::veil("fade_in", Some(0.0), Some(0.5)).expect("a veil");
+    assert_eq!(moved.opacity(0.25), 0.5);
+    assert_eq!(crate::veil("sudden", None, Some(0.9)).expect("a veil").to, 0.9);
+    assert_eq!(
+        crate::veil("fade_out", None, None).expect("a veil"),
+        urg_playback::Veil::FADE_OUT
+    );
+    assert!(matches!(
+        crate::veil("flashlight", None, None),
+        Err(ApiError::UnknownVeil(_))
+    ));
+}

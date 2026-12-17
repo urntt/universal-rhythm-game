@@ -21,6 +21,17 @@ fn format_of(name: Option<String>) -> Result<Option<Format>, JsError> {
         .map_err(|error| js_error(&error))
 }
 
+/// The opacity, from 0 to 1, of a note `approach` of the way from coming into view (0) to its judgment point (1)
+/// under the veil `veil`: `hidden` and `fade_out` hide the end of the approach, `sudden` and `fade_in` the start.
+/// `from` and `to` move where along the approach the note's opacity starts and stops changing; when they are equal
+/// it changes at once.
+#[wasm_bindgen(js_name = veilOpacity)]
+pub fn veil_opacity(veil: &str, approach: f64, from: Option<f64>, to: Option<f64>) -> Result<f64, JsError> {
+    crate::veil(veil, from, to)
+        .map(|veil| veil.opacity(approach))
+        .map_err(|error| js_error(&error))
+}
+
 /// Returns the name of the format the bytes are in, such as `simai` or `pez`, or `undefined`.
 #[wasm_bindgen(js_name = detectFormat)]
 pub fn detect_format(bytes: &[u8]) -> Option<String> {

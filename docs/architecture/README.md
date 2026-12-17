@@ -87,6 +87,7 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、gameplay、playback、Si
 - `NoteIndex` 把一张谱面两种玩法的音符换算成歌曲秒数的起止时间：Hold 到松开为止，Slide 从星星头到最后一条路径走完；无法建模的原文音符没有时间，不列入。`overlapping(from, to)` 找出这段时间内的音符，包括之前开始、仍在持续的 Hold，供画面和判定取用；`density(bucket)` 统计每段时间开始的判定音符数，用于进度条上的密度曲线。它不记录已经画过或判过什么，所以定位后和连续播放到同一时刻得到相同的结果（D78）。
 - `AutoFingers` 给出自动演示中模拟手指在圆环上的位置（D100），供画面画出触摸轨迹：Tap、星星头和 Touch 在判定时按下 `PRESS_SECONDS`（0.1 秒），Hold 和 Touch Hold 按到结束，Slide 的每条路径在等待结束后由一根手指沿路径移动，逐段时长的路径每段按各自的时长匀速移动。位置只取决于所问的时刻，跳转到 Slide 中段和连续播放到那里得到同一位置。地雷、隐藏星星头和原文音符没有手指
 - `AutoFingers::crowded(limit)` 按指定手指数检查手法可行性（D103），找出同时需要超过 `limit` 根手指的时段：Tap、星星头和 Touch 只在判定时刻占一根手指（为画面显示而停留的 0.1 秒不算），Hold、Touch Hold 和移动中的每条 Slide 路径从开始占到结束；`most()` 给出同时需要的最多手指数。
+- `Veil` 给出 Hidden、Sudden、渐隐和渐显下音符的不透明度（D110）：接近进度从音符出现的 0 到到达判定点的 1，由宿主按自己的流速用 `approach(appear, judge, now)` 求出；`Cover::Late` 隐藏接近的后段，`Cover::Early` 隐藏前段，`from` 到 `to` 之间线性变化，两者相等时立即出现或消失。预设 `HIDDEN`、`SUDDEN`、`FADE_OUT`、`FADE_IN` 只是默认值，可由玩家调整。
 
 ### urg-gameplay
 

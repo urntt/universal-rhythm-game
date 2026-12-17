@@ -13,6 +13,8 @@
 //!   time, such as the ones on screen, and how many notes start in each part of the song.
 //! - [`AutoFingers`] knows where auto play's simulated fingers are on the ring at any moment, for drawing touch
 //!   trajectories, and finds the stretches that need more fingers at once than a player has to spare.
+//! - [`Veil`] says how visible a note is under Hidden, Sudden, fade out and fade in, from how far along its approach
+//!   it is.
 //!
 //! Positions are song seconds: the time in the audio, with beat 0 at the chart's offset. They can be negative when
 //! the chart starts before the audio.
@@ -39,12 +41,14 @@ mod fingers;
 mod notes;
 mod timeline;
 mod transport;
+mod veil;
 
 pub use fingers::{AutoFingers, Crowd, Finger, PRESS_SECONDS};
 pub use notes::{NoteIndex, NoteSpan, Place};
 
 pub use timeline::{Accent, Click, Location, MAX_CLICKS, Timeline, Unit};
 pub use transport::{LoopRange, Playhead, Transport};
+pub use veil::{Cover, Veil, approach};
 
 /// Why a playback setting was refused.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]

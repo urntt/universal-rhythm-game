@@ -209,6 +209,9 @@ pub enum ApiError {
     /// The challenge conditions are not a JSON array of conditions.
     #[error("invalid challenge conditions: {0}")]
     Conditions(serde_json::Error),
+    /// The name of a veil is not `hidden`, `sudden`, `fade_out` or `fade_in`.
+    #[error("unknown veil `{0}`; use hidden, sudden, fade_out or fade_in")]
+    UnknownVeil(String),
     /// The pace is not JSON for one.
     #[error("invalid pace: {0}")]
     PaceJson(serde_json::Error),
@@ -1245,6 +1248,27 @@ pub fn held_zones(counts: &[u32]) -> Vec<usize> {
 pub fn play_inputs<J: urg_gameplay::replay::KeyInput>(judge: &mut J, inputs: &str) -> Result<(), ApiError> {
     let inputs: Vec<urg_gameplay::replay::Input> = serde_json::from_str(inputs).map_err(ApiError::Inputs)?;
     Ok(urg_gameplay::replay::play(judge, &inputs)?)
+}
+
+/// The veil named `name` (`hidden`, `sudden`, `fade_out` or `fade_in`), with its ends moved to `from` and `to` where
+/// they are given.
+///
+/// # Errors
+///
+/// Returns [`ApiError::UnknownVeil`] for another name.
+pub fn veil(name: &str, from: Option<f64>, to: Option<f64>) -> Result<urg_playback::Veil, ApiError> {
+    let veil = match name {
+        "hidden" => urg_playback::Veil::HIDDEN,
+        "sudden" => urg_playback::Veil::SUDDEN,
+        "fade_out" => urg_playback::Veil::FADE_OUT,
+        "fade_in" => urg_playback::Veil::FADE_IN,
+        other => return Err(ApiError::UnknownVeil(other.to_owned())),
+    };
+    Ok(urg_playback::Veil {
+        from: from.unwrap_or(veil.from),
+        to: to.unwrap_or(veil.to),
+        ..veil
+    })
 }
 
 /// A practice pacer from `pace`, JSON for a [`urg_gameplay::practice::Pace`].
