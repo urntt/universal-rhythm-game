@@ -45,6 +45,13 @@ pub const MIN_DELAY: f64 = 0.001;
 /// The most an echo's feedback may be, so the echo always fades away.
 pub const MAX_FEEDBACK: f64 = 0.95;
 
+/// The highest sample rate a [`Chain`] takes, in frames a second: the highest that audio devices offer. Echo lines
+/// grow with the rate, so a limit keeps a chain from asking for more memory than any real stream needs.
+pub const MAX_SAMPLE_RATE: u32 = 768_000;
+
+/// The most channels a [`Chain`] takes, as many as a Web Audio `AudioBuffer` can have.
+pub const MAX_CHANNELS: u16 = 32;
+
 /// One effect, with its settings.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -234,12 +241,26 @@ pub struct Chain {
 }
 
 impl Chain {
-    /// Prepares `effects`, in order, for sound at `sample_rate` frames a second with `channels` channels.
+    /// Prepares `effects`, in order, for sound at `sample_rate` frames a second with `channels` channels. A rate or
+    /// channel count of 0 is taken as 1.
     ///
     /// # Errors
     ///
-    /// Returns the first effect setting that is out of range.
+    /// Returns the first effect setting that is out of range, or a `stream` setting when `sample_rate` is above
+    /// [`MAX_SAMPLE_RATE`] or `channels` above [`MAX_CHANNELS`].
     pub fn new(effects: &[Effect], sample_rate: u32, channels: u16) -> Result<Self, Invalid> {
+        if sample_rate > MAX_SAMPLE_RATE {
+            return Err(Invalid {
+                effect: "stream",
+                field: "sample rate",
+            });
+        }
+        if channels > MAX_CHANNELS {
+            return Err(Invalid {
+                effect: "stream",
+                field: "channel count",
+            });
+        }
         let sample_rate = sample_rate.max(1);
         let channels = usize::from(channels.max(1));
         let stretch = |samples: usize| {

@@ -53,6 +53,10 @@ jobs:
             seeds: ""
           - target: bundles
             seeds: ""
+          - target: expressions
+            seeds: ""
+          - target: audio
+            seeds: ""
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly

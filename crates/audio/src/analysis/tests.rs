@@ -174,3 +174,23 @@ fn broken_samples_count_as_silence() {
             .all(|frame| frame.loudness.is_finite())
     );
 }
+
+#[test]
+fn samples_far_beyond_full_scale_stay_finite() {
+    let loud: Vec<f32> = (0..8192).map(|i| if i % 2 == 0 { 3.0e38 } else { -3.0e38 }).collect();
+    let waveform = Waveform::new(&loud, 1, 8000);
+    for peak in waveform.columns(0.0, waveform.duration(), 3) {
+        assert!(peak.rms.is_finite() && peak.rms > 1.0e38, "{peak:?}");
+        assert_eq!((peak.min, peak.max), (-3.0e38, 3.0e38));
+    }
+    let features = Features::new(&loud, 1, 8000);
+    let frame = features.at(0.5);
+    for decibels in [frame.loudness, frame.low, frame.mid, frame.high] {
+        // A full-scale square wave carries a little more power than the full-scale sine that reads as 0 dB.
+        assert!(decibels.is_finite() && decibels <= 6.0, "{frame:?}");
+    }
+    // Clipped to full scale, the square wave is as loud as full-scale samples of ±1.
+    let clipped: Vec<f32> = loud.iter().map(|sample| sample.signum()).collect();
+    assert_eq!(Features::new(&clipped, 1, 8000).at(0.5), frame);
+    assert!((0.0..=1.0).contains(&frame.onset));
+}

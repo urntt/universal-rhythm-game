@@ -64,9 +64,14 @@ impl Peak {
         if peaks.is_empty() {
             return Peak::default();
         }
-        let squares: f32 = peaks.iter().map(|peak| peak.rms * peak.rms).sum();
-        #[expect(clippy::cast_precision_loss, reason = "bucket counts are small")]
-        let rms = (squares / peaks.len() as f32).sqrt();
+        // Squares are summed in double precision, so samples far outside -1 to 1 can't overflow to infinity.
+        let squares: f64 = peaks.iter().map(|peak| f64::from(peak.rms).powi(2)).sum();
+        #[expect(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            reason = "bucket counts are small, and a root mean square is no larger than the largest sample"
+        )]
+        let rms = (squares / peaks.len() as f64).sqrt() as f32;
         Peak {
             min: peaks.iter().map(|peak| peak.min).fold(f32::INFINITY, f32::min),
             max: peaks.iter().map(|peak| peak.max).fold(f32::NEG_INFINITY, f32::max),
@@ -97,14 +102,18 @@ impl Waveform {
                     .iter()
                     .copied()
                     .map(|sample| if sample.is_finite() { sample } else { 0.0 });
-                let (mut min, mut max, mut squares) = (f32::INFINITY, f32::NEG_INFINITY, 0.0_f32);
+                let (mut min, mut max, mut squares) = (f32::INFINITY, f32::NEG_INFINITY, 0.0_f64);
                 for sample in finite {
                     min = min.min(sample);
                     max = max.max(sample);
-                    squares += sample * sample;
+                    squares += f64::from(sample).powi(2);
                 }
-                #[expect(clippy::cast_precision_loss, reason = "bucket sizes are small")]
-                let rms = (squares / bucket.len() as f32).sqrt();
+                #[expect(
+                    clippy::cast_precision_loss,
+                    clippy::cast_possible_truncation,
+                    reason = "bucket sizes are small, and a root mean square is no larger than the largest sample"
+                )]
+                let rms = (squares / bucket.len() as f64).sqrt() as f32;
                 Peak { min, max, rms }
             })
             .collect();
@@ -211,6 +220,8 @@ pub struct Features {
 
 impl Features {
     /// Works out the features of `samples`, interleaved over `channels` channels at `sample_rate` frames a second.
+    /// Samples beyond -1 to 1 are clipped, as an output device clips them, and samples that aren't numbers are
+    /// silence, so every feature is a finite number.
     pub fn new(samples: &[f32], channels: u16, sample_rate: u32) -> Self {
         let channels = usize::from(channels.max(1));
         let sample_rate = sample_rate.max(1);
@@ -221,7 +232,13 @@ impl Features {
             .map(|frame| {
                 frame
                     .iter()
-                    .map(|sample| if sample.is_finite() { *sample } else { 0.0 })
+                    .map(|sample| {
+                        if sample.is_finite() {
+                            sample.clamp(-1.0, 1.0)
+                        } else {
+                            0.0
+                        }
+                    })
                     .sum::<f32>()
                     * scale
             })

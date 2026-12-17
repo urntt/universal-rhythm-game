@@ -532,6 +532,7 @@ dependencies = [
  "libfuzzer-sys",
  "serde_json",
  "urg-analyzer",
+ "urg-audio",
  "urg-converter",
  "urg-core",
  "urg-editor",

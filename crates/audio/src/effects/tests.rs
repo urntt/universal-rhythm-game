@@ -307,3 +307,18 @@ fn effects_read_and_write_as_tagged_json() {
         r#"{"kind":"high_pass","cutoff":80.0,"resonance":0.707}"#
     );
 }
+
+#[test]
+fn streams_beyond_any_device_are_refused() {
+    let echo = [Effect::Echo {
+        delay: MAX_DELAY,
+        feedback: 0.5,
+        mix: 0.5,
+    }];
+    assert!(Chain::new(&echo, MAX_SAMPLE_RATE, MAX_CHANNELS).is_ok());
+    let error = Chain::new(&echo, MAX_SAMPLE_RATE + 1, 2).unwrap_err();
+    assert_eq!(error.to_string(), "the stream sample rate is out of range");
+    let error = Chain::new(&echo, 48_000, MAX_CHANNELS + 1).unwrap_err();
+    assert_eq!(error.to_string(), "the stream channel count is out of range");
+    assert!(Chain::new(&echo, 0, 0).is_ok());
+}

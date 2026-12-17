@@ -25,7 +25,10 @@ fuzz_target!(|data: &[u8]| {
                 "chart.json" => Some(exported.chart.clone()),
                 _ => Some(exported.info.clone()),
             };
-            assert!(urg_format_pez::import(&names, read).is_ok(), "an exported package does not read back");
+            assert!(
+                urg_format_pez::import(&names, read).is_ok(),
+                "an exported package does not read back"
+            );
         }
         urg_fuzz::exercise_document(&imported.output.document);
     }

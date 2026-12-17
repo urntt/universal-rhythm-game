@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
-description = "cargo-fuzz targets for the URG chart readers, writers, converter, analyzer and judges."
+description = "cargo-fuzz targets for the URG chart readers, writers, converter, analyzer, judges, expressions and audio."
 
 [package.metadata]
 cargo-fuzz = true
@@ -13,6 +13,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 serde_json = "1"
 urg-analyzer = { path = "../crates/analyzer" }
+urg-audio = { path = "../crates/audio" }
 urg-converter = { path = "../crates/converter" }
 urg-core = { path = "../crates/core" }
 urg-editor = { path = "../crates/editor" }
@@ -127,3 +128,15 @@ path = "fuzz_targets/bundles.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "expressions"
+path = "fuzz_targets/expressions.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "audio"
+path = "fuzz_targets/audio.rs"
+test = false
+doc = false
