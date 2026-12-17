@@ -1333,4 +1333,35 @@ mod tests {
             assert_eq!(chart.diagnostics[0].code, "simai.unreadable_note", "{text}");
         }
     }
+
+    #[test]
+    fn unusable_divisions_keep_the_previous_step() {
+        for (text, message) in [
+            ("{0}", "not a division"),
+            ("{-4}", "not a positive division"),
+            ("{#0}", "not a positive division"),
+        ] {
+            let chart = parse(&format!("(120){{4}}1,{text}2,3,"));
+            let beats: Vec<_> = chart.notes.iter().map(|(note, _)| note.beat).collect();
+            assert_eq!(beats, [r(0, 1), r(1, 1), r(2, 1)], "{text}");
+            assert_eq!(chart.diagnostics.len(), 1, "{text}: {:?}", chart.diagnostics);
+            assert_eq!(chart.diagnostics[0].code, "simai.invalid_division", "{text}");
+            assert!(chart.diagnostics[0].message.contains(message), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_late_first_bpm_is_used_from_beat_0() {
+        let chart = parse("{4},,(150)1,");
+        let codes: Vec<&str> = chart.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["simai.late_first_bpm"]);
+        assert_eq!(
+            chart.tempo,
+            [TempoChange {
+                beat: Rational::ZERO,
+                bpm: r(150, 1)
+            }]
+        );
+        assert_eq!(chart.notes[0].0.beat, r(2, 1));
+    }
 }

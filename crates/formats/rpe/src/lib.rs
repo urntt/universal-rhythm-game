@@ -1267,4 +1267,27 @@ mod tests {
         );
         assert_eq!(fit_beat(Rational::from_integer(i64::from(i32::MAX) + 1)), None);
     }
+
+    #[test]
+    fn export_names_a_missing_or_unsuitable_chart() {
+        let document = Rpe.import(SAMPLE.as_bytes()).unwrap().document;
+        let unknown = ExportOptions {
+            chart: Some("missing".into()),
+        };
+        assert!(matches!(
+            Rpe.export(&document, &unknown),
+            Err(FormatError::UnknownChart(id)) if id == "missing"
+        ));
+        let mut ring = document.clone();
+        ring.charts[0].lines = None;
+        let named = ExportOptions {
+            chart: Some(ring.charts[0].id.clone()),
+        };
+        for options in [named, ExportOptions::default()] {
+            assert!(matches!(
+                Rpe.export(&ring, &options),
+                Err(FormatError::NothingToExport(_))
+            ));
+        }
+    }
 }
