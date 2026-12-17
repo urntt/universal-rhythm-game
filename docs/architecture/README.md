@@ -36,7 +36,8 @@ crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crate
 crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay 和 crates/urc
 crates/input (urg-input)：键盘绑定，不依赖其他包
 crates/storage (urg-storage)：本地数据存储、离线备份与安全模式，不依赖其他包
-crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、gameplay、input、library、playback、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
+crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，不依赖其他包
+crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、playback、storage、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -145,6 +146,15 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、gameplay、in
 本地数据存储（D135）。`backup` 模块对应 VISION 的[离线备份与恢复](../../VISION.md#离线备份与恢复)。宿主把数据文件列成 `Entry`：相对数据文件夹的路径、所属 `Category`（设置与设备配置、成绩与统计、曲库索引与曲单、谱面文件与素材、回放与录像、皮肤模板与插件、制谱工程，与 VISION 的七项对应）、内容哈希和大小。`plan_backup(id, now, files, categories, chain)` 在没有旧备份时规划完整备份，复制所选类别的全部文件；给出从完整备份开始的备份链时规划增量备份，只复制内容或类别变了的文件，并记下所选类别中已经不在的路径，没选的类别沿用链中的状态。增量备份不能加入完整备份没有的类别，要加就重新做完整备份。宿主复制文件后连同计划给出的 `Manifest` 一起保存。`restore(chain, categories, local)` 读出备份链最后的状态，列出所选类别中每个文件该从哪个备份取，本机已有相同哈希的文件跳过，所以可以只迁移成绩和曲单而保留新设备的校准。`is_due(last, every, now)` 判断定时自动备份是否到期，时钟被调回到上次备份之前也算到期。链的开头不是完整备份、中间断开、出现第二个完整备份或同一路径出现两次时返回 `BackupError`。
 
 `launch` 模块对应[错误恢复与崩溃报告](../../VISION.md#错误恢复与崩溃报告)中的异常退出提示和[安全模式](../../VISION.md#安全模式)（D139）。宿主在磁盘上保存 `Launches`，每次改动后写回：启动时调用 `start(now, version, safe_mode)`，启动过程中用 `reach(stage)` 记下到达的阶段，可以使用时调用 `ready()`，玩家退出时调用 `exit()`。没走到 `exit` 的运行算异常退出，没走到 `ready` 的算启动失败。`start` 返回的 `StartCheck` 说明上次是否异常退出、是否启动失败、停在哪个阶段、连续失败了几次、是否换了版本，启动失败时建议进入安全模式。安全模式下的 `SafeMode` 按顺序记下玩家重新启用的插件、皮肤和图形选项（`Item`），`filter` 从设置中启用的项目里挑出本次运行允许的部分，不改设置本身；安全模式下启动失败时，最后重新启用的一项就是 `suspect`。记录最多保留 20 次运行。
+
+### urg-logging
+
+运行日志（D140），对应 VISION 的[日志与诊断报告](../../VISION.md#日志与诊断报告)和[数据保留策略](../../VISION.md#数据保留策略)。宿主负责写文件，这个库决定写什么、显示什么、留多久。
+
+- `Level` 是 `Error`、`Warn`、`Info`、`Debug`、`Trace` 五级，每级包含更严重的级别；`default_level` 给出正式版 `Info`、开发版 `Debug`。
+- `Filter` 供日志查看器按最详细级别、模块（含子模块，`library` 也显示 `library::scan`）、时间段和文字（模块或消息，不分大小写）筛选 `Entry`。
+- `Redactor` 在写入、显示或导出前隐藏敏感数据：`/home/`、`/Users/`、`/var/mobile/` 和 Windows `X:\Users\` 后面的用户名换成 `<user>`（`Public`、`Default` 等公用目录不换；路径中间的用户名可含空格），电子邮件地址换成 `<email>`，`password`、`token`、`secret`、`api_key`、`authorization`、`session` 等键（含 `access_token` 这类带下划线的长键）后的值和 `Bearer` 后的令牌换成 `<redacted>`；宿主用 `hide(text, label)` 加入账号名等字符串，显示为 `<label>`，少于三个字符的不处理。结果再处理一次不变，由属性测试检查。
+- `retention::plan(files, now, retention)` 列出要删除的文件：运行日志超过 14 天、崩溃报告超过 90 天的删除，日志总量超过 100 MB 时从最旧的删起，正在写的最新日志不因大小删除；基准测试报告只由用户清理。日期晚于现在（时钟被调回）的文件算新文件。
 
 ### urg-wasm
 

@@ -113,6 +113,37 @@ impl PerformanceMonitor {
     }
 }
 
+/// The positions of the log entries a filter shows (`urg_logging`, D140), as a JSON array. `entries` is a JSON
+/// array of `{"at", "level", "module", "message"}`, with `at` in milliseconds since the Unix epoch and `level` one
+/// of `error`, `warn`, `info`, `debug` and `trace`; `filter` is JSON with any of `level` (the most detailed level
+/// shown), `modules` (each also shows the modules under it, as `library` shows `library::scan`), `from`, `to`
+/// and `text` (in the module or message, ignoring case). Throws for JSON that is not such entries or filter.
+#[wasm_bindgen(js_name = filterLog)]
+pub fn filter_log(entries: &str, filter: &str) -> Result<Vec<usize>, JsError> {
+    crate::filter_log(entries, filter).map_err(|error| js_error(&error))
+}
+
+/// `text` with the user name in file paths shown as `<user>`, e-mail addresses as `<email>` and the values of
+/// passwords, tokens and the like as `<redacted>` (D140), for log lines and reports. `hidden` is a JSON array of
+/// `{"text", "label"}`, such as the player's account names, each shown as `<label>`; texts shorter than three
+/// characters are left. Throws for JSON that is not such an array.
+#[wasm_bindgen(js_name = redactLog)]
+pub fn redact_log(text: &str, hidden: &str) -> Result<String, JsError> {
+    crate::redact_log(text, hidden).map_err(|error| js_error(&error))
+}
+
+/// The names of the files to delete at `now`, in milliseconds since the Unix epoch, as a JSON array oldest first.
+/// `files` is a JSON array of `{"name", "kind", "created_at", "bytes"}`, with `kind` `log`, `crash_report` or
+/// `benchmark`; `retention` is JSON `{"log_age", "log_bytes", "crash_report_age"}`, ages in milliseconds and
+/// `null` for no limit, and without it logs are kept 14 days and 100 MB, crash reports 90 days and benchmark
+/// reports until the player deletes them. Throws for JSON that is not such files or policy.
+#[wasm_bindgen(js_name = planLogCleanup)]
+pub fn plan_log_cleanup(files: &str, now: f64, retention: Option<String>) -> Result<String, JsError> {
+    #[allow(clippy::cast_possible_truncation)]
+    let names = crate::plan_log_cleanup(files, now as i64, retention.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&names).map_err(|error| js_error(&error.into()))
+}
+
 /// The record of the app's runs (`urg_storage::launch`, D139), for noticing that the page stopped unexpectedly or
 /// failed to start, and for safe mode. Save `toJson()` after every call, for example to `localStorage`.
 #[wasm_bindgen]

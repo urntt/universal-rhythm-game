@@ -491,4 +491,14 @@ assert.equal(JSON.parse(relaunched.start(2, "1", false)).suspect.id, "lyrics");
 assert.throws(() => relaunched.enable("theme", "x"), /invalid launch record/);
 relaunched.free();
 
+const logEntries = [
+    { at: 0, level: "warn", module: "renderer", message: "falling back" },
+    { at: 1, level: "trace", module: "renderer", message: "frame" },
+];
+assert.deepEqual(Array.from(urg.filterLog(JSON.stringify(logEntries), '{"level": "info"}')), [0]);
+assert.equal(urg.redactLog("token=abc for x@example.com", "[]"), "token=<redacted> for <email>");
+const logFiles = [{ name: "a.log", kind: "log", created_at: 0, bytes: 1 }];
+assert.deepEqual(JSON.parse(urg.planLogCleanup(JSON.stringify(logFiles), 30 * 86400000)), ["a.log"]);
+assert.throws(() => urg.filterLog("{}", "{}"), /invalid log data/);
+
 console.log("urg-wasm smoke test passed");

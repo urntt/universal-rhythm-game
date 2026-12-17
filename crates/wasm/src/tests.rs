@@ -1324,3 +1324,26 @@ fn launch_records_read_back_and_name_items() {
     ));
     assert!(matches!(crate::launches(Some("5")), Err(ApiError::Launches(_))));
 }
+
+#[test]
+fn logs_are_filtered_redacted_and_cleaned_up() {
+    let entries = r#"[{"at": 0, "level": "error", "module": "audio", "message": "lost"},
+        {"at": 1, "level": "debug", "module": "audio", "message": "buffer"}]"#;
+    assert_eq!(crate::filter_log(entries, r#"{"level": "info"}"#).unwrap(), [0]);
+    assert!(matches!(
+        crate::filter_log(entries, r#"{"level": "loud"}"#),
+        Err(ApiError::Log(_))
+    ));
+    let redacted = crate::redact_log("Mira at /home/mira", r#"[{"text": "Mira", "label": "account"}]"#).unwrap();
+    assert_eq!(redacted, "<account> at /home/<user>");
+    let files = r#"[{"name": "a.log", "kind": "log", "created_at": 0, "bytes": 1}]"#;
+    assert_eq!(
+        crate::plan_log_cleanup(files, 15 * 24 * 3_600_000, None).unwrap(),
+        ["a.log"]
+    );
+    assert!(
+        crate::plan_log_cleanup(files, 15 * 24 * 3_600_000, Some(r#"{"log_age": null}"#))
+            .unwrap()
+            .is_empty()
+    );
+}

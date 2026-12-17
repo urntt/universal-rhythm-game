@@ -251,6 +251,10 @@ pub enum ApiError {
     /// The backups cannot be planned or restored, such as a chain with a gap.
     #[error(transparent)]
     Backup(#[from] urg_storage::backup::BackupError),
+    /// Log entries, a log filter, the names to hide, log files or a retention policy are not JSON as `filterLog`,
+    /// `redactLog` and `planLogCleanup` take them.
+    #[error("invalid log data: {0}")]
+    Log(serde_json::Error),
     /// A saved launch record or a safe-mode item is not as `LaunchRecord` takes it.
     #[error("invalid launch record: {0}")]
     Launches(serde_json::Error),
@@ -2103,6 +2107,57 @@ pub fn plan_backup(
     let categories: Vec<Category> = serde_json::from_str(categories).map_err(ApiError::BackupData)?;
     let chain: Vec<Manifest> = serde_json::from_str(chain).map_err(ApiError::BackupData)?;
     Ok(urg_storage::backup::plan_backup(id, now, &files, &categories, &chain)?)
+}
+
+/// The positions in `entries`, a JSON array of log entries, of those `filter`, a JSON log filter, shows.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Log`] for JSON that is not such entries or filter.
+pub fn filter_log(entries: &str, filter: &str) -> Result<Vec<usize>, ApiError> {
+    let entries: Vec<urg_logging::Entry> = serde_json::from_str(entries).map_err(ApiError::Log)?;
+    let filter: urg_logging::Filter = serde_json::from_str(filter).map_err(ApiError::Log)?;
+    Ok(entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| filter.matches(entry))
+        .map(|(index, _)| index)
+        .collect())
+}
+
+/// `text` with user names in paths, e-mail addresses and secret values hidden, and each of `hidden`, a JSON
+/// array of `{"text", "label"}`, shown as `<label>`.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Log`] for JSON that is not such an array.
+pub fn redact_log(text: &str, hidden: &str) -> Result<String, ApiError> {
+    #[derive(serde::Deserialize)]
+    struct Hidden {
+        text: String,
+        label: String,
+    }
+    let hidden: Vec<Hidden> = serde_json::from_str(hidden).map_err(ApiError::Log)?;
+    let mut redactor = urg_logging::Redactor::new();
+    for item in &hidden {
+        redactor.hide(&item.text, &item.label);
+    }
+    Ok(redactor.redact(text))
+}
+
+/// The names of the log files and crash reports of `files`, a JSON array, to delete at `now` under `retention`, a
+/// JSON policy, or the default policy without it.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Log`] for JSON that is not such files or policy.
+pub fn plan_log_cleanup(files: &str, now: i64, retention: Option<&str>) -> Result<Vec<String>, ApiError> {
+    let files: Vec<urg_logging::retention::File> = serde_json::from_str(files).map_err(ApiError::Log)?;
+    let retention = match retention {
+        Some(retention) => serde_json::from_str(retention).map_err(ApiError::Log)?,
+        None => urg_logging::retention::Retention::default(),
+    };
+    Ok(urg_logging::retention::plan(&files, now, &retention))
 }
 
 /// The launch record saved as JSON, or a new one.
