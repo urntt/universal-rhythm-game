@@ -42,6 +42,7 @@
 
 pub mod clipboard;
 pub mod compare;
+pub mod overlay;
 pub mod stress;
 pub mod sync;
 pub mod versions;

@@ -205,6 +205,12 @@ pub enum ApiError {
     /// Copying or pasting notes and lines failed (D172).
     #[error(transparent)]
     Clip(#[from] urg_editor::clipboard::ClipError),
+    /// A beat of an overlay stretch is not a beat such as `"3/2"` (D176).
+    #[error("invalid overlay beat: {0}")]
+    OverlayBeat(urg_core::RationalError),
+    /// Placing other difficulties' notes over a chart failed (D176).
+    #[error(transparent)]
+    Overlay(#[from] urg_editor::overlay::OverlayError),
     /// No chart of the document has the ID asked for, or the document has no charts.
     #[error("no chart has the ID `{0}`")]
     UnknownChart(String),
@@ -738,6 +744,24 @@ impl Chart {
         let chart = self.chart(chart)?.id.clone();
         let edits = urg_editor::clipboard::paste(clip, &chart, line, offset)?;
         self.edit(label, edits)
+    }
+
+    /// The notes of the charts `others` from beat `from` up to beat `to` of the chart with the ID `chart`, or the
+    /// first chart, placed by the time they are heard (`urg_editor::overlay`, D176).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart being edited and [`ApiError::Overlay`] for an unknown
+    /// other chart or a stretch that does not fit in seconds.
+    pub fn overlay(
+        &self,
+        chart: Option<&str>,
+        others: &[&str],
+        from: urg_core::Rational,
+        to: urg_core::Rational,
+    ) -> Result<Vec<urg_editor::overlay::Layer>, ApiError> {
+        let chart = self.chart(chart)?.id.clone();
+        Ok(urg_editor::overlay::overlay(self.document(), &chart, others, from, to)?)
     }
 
     /// Mirrors or rotates the chart with the ID `chart`, or the first chart, as one undoable step called `label`, and

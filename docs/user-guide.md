@@ -214,6 +214,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 选中音符或判定线后复制，切到另一个难度，在光标处粘贴。整条判定线会连同它的动画和音符一起复制，单独复制的判定线音符会放到你选中的判定线上。粘贴的内容可以一步撤销，之后与原来的音符互不影响。复制的判定线不保留父线，工作台会列出这些判定线，你可以重新指定父线。新建难度时，也可以直接复制整个已有难度。
 
+## 对照其他难度编辑
+
+编辑一个难度时，可以叠加显示其他难度的音符，对照节奏和手法，比如检查 Expert 的配置是否沿着 Master 的节奏简化。叠加的音符只供参考，不能选中或修改。各难度通常共用 BPM 和时间偏移，音符叠在相同的拍位上；某个难度单独改过 BPM 或偏移时，按音频中实际听到的时间对齐。使用另一首音乐的难度会单独标出，因为它的音符与当前听到的音乐对不上。
+
 ## 用自动演示观察手法
 
 在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
@@ -639,6 +643,10 @@ Select two versions in the version history to see what was added, removed and ch
 ## Copy notes and judgment lines between difficulties
 
 Select notes or judgment lines, copy them, switch to another difficulty and paste at the cursor. A whole judgment line comes with its animations and notes, and line notes copied on their own go on the judgment line you pick. You can undo a paste in one step, and the pasted notes are edited independently of the originals from then on. Copied judgment lines lose their parent line, and the workbench lists them so you can assign a parent again. To start a new difficulty, you can also copy a whole existing one.
+
+## Edit against other difficulties
+
+While editing one difficulty, you can show the notes of other difficulties over it to compare rhythms and patterns, for example to check that Expert simplifies Master's rhythm. The overlaid notes are for reference only and cannot be selected or changed. Difficulties usually share the BPM and offset, so their notes sit on the same beats; a difficulty with its own BPM or offset is lined up by the time you hear in the audio. A difficulty that uses other music is marked, because its notes do not match the music you hear.
 
 ## Study a pattern with Auto Play
 

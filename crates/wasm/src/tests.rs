@@ -1522,6 +1522,27 @@ fn copied_notes_paste_as_one_step() {
 }
 
 #[test]
+fn other_difficulties_overlay_the_chart() {
+    let chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    let id = chart.chart(None).unwrap().id.clone();
+    let notes = chart.chart(None).unwrap().ring.as_ref().unwrap().notes.len();
+    let layers = chart
+        .overlay(
+            None,
+            &[&id],
+            urg_core::Rational::ZERO,
+            urg_core::Rational::from(100_000),
+        )
+        .unwrap();
+    assert_eq!(layers[0].notes.len(), notes);
+    assert!(layers[0].same_music);
+    assert!(matches!(
+        chart.overlay(None, &["none"], urg_core::Rational::ZERO, urg_core::Rational::ONE),
+        Err(ApiError::Overlay(urg_editor::overlay::OverlayError::UnknownChart(_)))
+    ));
+}
+
+#[test]
 fn versions_compare_by_object_id() {
     use urg_editor::compare::{Change, Item};
     let mut document = urg_urc::Document::new();

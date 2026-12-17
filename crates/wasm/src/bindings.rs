@@ -1098,6 +1098,24 @@ impl JsChart {
         serde_json::to_string(&ids).map_err(|error| js_error(&error.into()))
     }
 
+    /// The notes of the other difficulties `others`, chart IDs, from beat `from` up to beat `to` of the chart with the
+    /// ID `chart`, or the first chart, to show over it while editing (D176). Returns JSON
+    /// `[{chart, same_music, notes: [{id, line?, beat}]}]` in the order of `others`, with each note's beat in the chart
+    /// being edited: a chart with its own BPM or offset is placed by the time in the audio. `line` is the note's line
+    /// for a line note. Throws for a beat that cannot be read or an unknown chart.
+    pub fn overlay(&self, others: Vec<String>, from: &str, to: &str, chart: Option<String>) -> Result<String, JsError> {
+        let beat = |text: &str| {
+            text.parse()
+                .map_err(|error| js_error(&crate::ApiError::OverlayBeat(error)))
+        };
+        let others: Vec<&str> = others.iter().map(String::as_str).collect();
+        let layers = self
+            .0
+            .overlay(chart.as_deref(), &others, beat(from)?, beat(to)?)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&layers).map_err(|error| js_error(&error.into()))
+    }
+
     /// Mirrors or rotates the chart with the ID `chart`, or the first chart, as one undoable step called `label`. `transform` is JSON such as
     /// `{"kind": "mirror_left_right"}`, `{"kind": "mirror_up_down"}` or `{"kind": "rotate", "steps": 2}` (eighths of a
     /// circle clockwise; line charts take only half circles). Returns JSON `{"raw_notes"}`, the ring notes kept as
