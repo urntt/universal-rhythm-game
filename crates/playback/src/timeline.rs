@@ -31,6 +31,31 @@ pub struct Location {
     pub beat_in_measure: f64,
 }
 
+/// How loud a metronome click is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Accent {
+    /// The first beat of a measure.
+    Measure,
+    /// Any other whole beat.
+    Beat,
+    /// A click between two beats.
+    Subdivision,
+}
+
+/// A metronome click.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Click {
+    /// The song time, in seconds.
+    pub at: f64,
+    /// The beat, counted from beat 0 of the chart.
+    pub beat: Rational,
+    /// How loud it is.
+    pub accent: Accent,
+}
+
+/// The most clicks one call gives, so that a long span with many clicks to a beat stays bounded.
+pub const MAX_CLICKS: usize = 100_000;
+
 /// One tempo of the map, with its start already worked out as a float.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Segment {
@@ -149,6 +174,43 @@ impl Timeline {
             )
     }
 
+    /// The metronome clicks from `from` up to but not including `to`, in song seconds, with `per_beat` clicks to a
+    /// beat (1 when 0 is given): each measure line is accented, each other beat is a plain click and the clicks
+    /// between beats are subdivisions. Clicks fall on exact fractions of a beat, so they stay with the tempo through
+    /// tempo changes. At most [`MAX_CLICKS`] are given; a span that is not finite gives none.
+    pub fn clicks(&self, from: f64, to: f64, per_beat: u32) -> Vec<Click> {
+        if !from.is_finite() || !to.is_finite() || to <= from {
+            return Vec::new();
+        }
+        let per_beat = i128::from(per_beat.max(1));
+        let step = |beat: f64| beat * per_beat as f64;
+        // The float estimate may be a click off; the exact times below settle it.
+        let mut index = float_to_index(step(self.beat_at(from)).floor()) - 1;
+        let mut clicks = Vec::new();
+        while clicks.len() < MAX_CLICKS {
+            let Ok(beat) = Rational::new(i128::from(index), per_beat) else {
+                break;
+            };
+            let at = self.seconds_at(beat);
+            index += 1;
+            if at < from - SAME_LINE {
+                continue;
+            }
+            if at >= to - SAME_LINE {
+                break;
+            }
+            let accent = if !beat.is_integer() {
+                Accent::Subdivision
+            } else if beat.checked_div(self.beats_per_measure).is_ok_and(Rational::is_integer) {
+                Accent::Measure
+            } else {
+                Accent::Beat
+            };
+            clicks.push(Click { at, beat, accent });
+        }
+        clicks
+    }
+
     /// Steps `position` by `count` units: forward when `count` is positive and back when it is negative.
     ///
     /// Seconds move by whole seconds. Beats, measures and frames move to the next or previous line, so one step
@@ -240,6 +302,51 @@ mod tests {
     }
 
     #[test]
+    fn clicks_follow_the_beats_across_tempo_changes() {
+        let timeline = timeline();
+        // From beat -1 (1.0 s) to just past beat 9 (5.5 s + 1/3 s).
+        let clicks = timeline.clicks(1.0, 5.9, 1);
+        let beats: Vec<Rational> = clicks.iter().map(|click| click.beat).collect();
+        assert_eq!(beats, (-1..=9).map(r).collect::<Vec<_>>());
+        assert_eq!(clicks[0].at, 1.0);
+        assert_eq!(clicks[10].at, 5.5 + 1.0 / 3.0);
+        let accents: Vec<Accent> = clicks.iter().map(|click| click.accent).collect();
+        assert_eq!(
+            accents[..6],
+            [
+                Accent::Beat,
+                Accent::Measure,
+                Accent::Beat,
+                Accent::Beat,
+                Accent::Beat,
+                Accent::Measure
+            ]
+        );
+        assert_eq!(accents[9], Accent::Measure);
+        // The end is left out, the start is kept.
+        assert_eq!(timeline.clicks(1.5, 2.5, 1).len(), 2);
+        let halves = timeline.clone().with_beats_per_measure(r(3)).clicks(1.5, 3.0, 2);
+        let accents: Vec<Accent> = halves.iter().map(|click| click.accent).collect();
+        assert_eq!(
+            accents,
+            [
+                Accent::Measure,
+                Accent::Subdivision,
+                Accent::Beat,
+                Accent::Subdivision,
+                Accent::Beat,
+                Accent::Subdivision
+            ]
+        );
+        assert_eq!(halves[1].beat, Rational::new(1, 2).unwrap());
+        assert_eq!(halves[1].at, 1.75);
+        assert_eq!(timeline.clicks(1.0, 5.9, 0), clicks);
+        assert!(timeline.clicks(3.0, 3.0, 1).is_empty());
+        assert!(timeline.clicks(f64::NEG_INFINITY, 3.0, 1).is_empty());
+        assert_eq!(timeline.clicks(0.0, 1e9, 4).len(), MAX_CLICKS);
+    }
+
+    #[test]
     fn steps_land_on_the_next_or_previous_line() {
         let timeline = timeline();
         assert_eq!(timeline.step(2.0, Unit::Seconds, -3), -1.0);
@@ -270,6 +377,22 @@ mod tests {
     }
 
     proptest! {
+        /// Clicks are in order, inside the span, and as many as the beat lines in it.
+        #[test]
+        fn clicks_stay_inside_their_span(from in -10.0f64..30.0, length in 0.0f64..10.0, per_beat in 1u32..6) {
+            let timeline = timeline();
+            let clicks = timeline.clicks(from, from + length, per_beat);
+            for pair in clicks.windows(2) {
+                prop_assert!(pair[0].at < pair[1].at);
+            }
+            for click in &clicks {
+                prop_assert!(click.at >= from - SAME_LINE && click.at < from + length);
+            }
+            let count = |at: f64| (timeline.beat_at(at) * f64::from(per_beat)).floor();
+            let expected = count(from + length) - (count(from) - 1.0);
+            prop_assert!((clicks.len() as f64 - expected).abs() <= 1.0, "{} clicks, {expected} lines", clicks.len());
+        }
+
         /// One step forward and one back come back to the line, and every step moves the right way.
         #[test]
         fn steps_go_forward_and_back_to_the_same_line(position in -10.0f64..60.0, per_second in 1u32..240) {

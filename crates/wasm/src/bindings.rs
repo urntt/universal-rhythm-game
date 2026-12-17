@@ -413,6 +413,29 @@ impl Timeline {
         self.0.beat_at(seconds)
     }
 
+    /// The metronome clicks from `from` up to but not including `to`, in song seconds, with `perBeat` clicks to a
+    /// beat (1 unless given), as a JSON array `[{"at", "beat", "accent"}]`: `accent` is `measure` on a measure line,
+    /// `beat` on another beat and `subdivision` between beats. At most 100,000 clicks are given.
+    pub fn clicks(&self, from: f64, to: f64, #[wasm_bindgen(js_name = perBeat)] per_beat: Option<u32>) -> String {
+        let clicks: Vec<serde_json::Value> = self
+            .0
+            .clicks(from, to, per_beat.unwrap_or(1))
+            .iter()
+            .map(|click| {
+                serde_json::json!({
+                    "at": click.at,
+                    "beat": click.beat.to_f64(),
+                    "accent": match click.accent {
+                        urg_playback::Accent::Measure => "measure",
+                        urg_playback::Accent::Beat => "beat",
+                        urg_playback::Accent::Subdivision => "subdivision",
+                    },
+                })
+            })
+            .collect();
+        serde_json::Value::Array(clicks).to_string()
+    }
+
     /// Where a song time falls, as JSON `{"seconds", "beat", "measure", "beat_in_measure"}`. Measures count from 0
     /// at beat 0.
     pub fn locate(&self, seconds: f64) -> Result<String, JsError> {

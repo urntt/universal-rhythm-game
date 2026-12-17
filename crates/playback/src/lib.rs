@@ -43,7 +43,7 @@ mod transport;
 pub use fingers::{AutoFingers, Crowd, Finger, PRESS_SECONDS};
 pub use notes::{NoteIndex, NoteSpan, Place};
 
-pub use timeline::{Location, Timeline, Unit};
+pub use timeline::{Accent, Click, Location, MAX_CLICKS, Timeline, Unit};
 pub use transport::{LoopRange, Playhead, Transport};
 
 /// Why a playback setting was refused.
