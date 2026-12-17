@@ -1,0 +1,192 @@
+use urg_core::{Rational, Span, TempoChange, TempoMap};
+use urg_urc::line::LinePlayfield;
+use urg_urc::ring::{RingNoteKind, RingPlayfield, SlideDuration};
+use urg_urc::{Chart, Document, Timing};
+
+use super::*;
+use crate::{Edit, Project};
+
+fn r(text: &str) -> Rational {
+    text.parse().expect("a rational")
+}
+
+fn timing(offset: &str, bpm: i64) -> Timing {
+    Timing {
+        offset: r(offset),
+        tempo: TempoMap::constant(Rational::from(bpm)).expect("a tempo"),
+    }
+}
+
+/// A chart at 120 BPM with a tap and a hold at beat 8, a slide at beat 8 that waits one beat and moves for one
+/// second, a speed change at beat 4 and one line with a note and an event.
+fn chart() -> Chart {
+    let mut chart = Chart::new("master", Rational::from(120));
+    let ring: RingPlayfield = serde_json::from_str(
+        r#"{"notes": [
+            {"id": 1, "beat": "8", "type": "tap", "key": 1},
+            {"id": 2, "beat": "8", "type": "hold", "key": 2, "duration": {"beats": "2"}},
+            {"id": 3, "beat": "8", "type": "slide", "key": 3, "head": {"kind": "star"}, "tracks": [
+                {"segments": [{"kind": "straight", "end": 7}], "wait": {"beats": "1"},
+                 "duration": {"total": {"seconds": "1"}}}]}
+        ], "speed_changes": [{"beat": "4", "target": "notes", "multiplier": "2"}]}"#,
+    )
+    .expect("a ring playfield");
+    chart.ring = Some(ring);
+    let line = serde_json::from_str(
+        r#"{"id": 10, "layers": [{"move_x": [{"start": "2", "end": "6", "from": 0, "to": 100,
+                "easing": {"curve": "linear"}}]}],
+            "judge_layers": [{"rotate": [{"start": "4", "end": "8", "from": 0, "to": 90,
+                "easing": {"curve": "linear"}}]}],
+            "notes": [{"id": 11, "kind": "hold", "beat": "4", "end_beat": "6", "position_x": 0, "speed": 1,
+                "size": 1, "y_offset": 0, "visible_time": 999, "alpha": 255}]}"#,
+    )
+    .expect("a line");
+    chart.lines = Some(LinePlayfield {
+        lines: vec![line],
+        ..LinePlayfield::default()
+    });
+    chart
+}
+
+fn seconds(chart: &Chart, beat: Rational) -> Rational {
+    chart.timing.audio_seconds_at(beat).expect("a time")
+}
+
+#[test]
+fn keeping_beats_only_changes_the_timing() {
+    let before = chart();
+    let after = retime(&before, timing("0", 150), Retime::default()).expect("retimes");
+    assert_eq!(after.ring, before.ring);
+    assert_eq!(after.lines, before.lines);
+    assert_eq!(after.timing, timing("0", 150));
+    // VISION's example: the slide still starts on beat 8 (now at 3.2 seconds) and still moves for one second.
+    let RingNoteKind::Slide { tracks, .. } = &after.ring.as_ref().unwrap().notes[2].kind else {
+        panic!("a slide");
+    };
+    assert_eq!(seconds(&after, r("8")), r("16/5"));
+    assert_eq!(
+        tracks[0].duration,
+        SlideDuration::Total(Span::Seconds(Rational::from(1)))
+    );
+}
+
+#[test]
+fn keeping_seconds_moves_every_beat_to_the_same_time() {
+    let before = chart();
+    let rule = Retime {
+        keep: Keep::Seconds,
+        snap: None,
+    };
+    let after = retime(&before, timing("0", 150), rule).expect("retimes");
+    let ring = after.ring.as_ref().expect("ring");
+    // Beat 8 at 120 BPM is 4 seconds in: beat 10 at 150 BPM.
+    assert!(ring.notes.iter().all(|note| note.beat == r("10")));
+    let RingNoteKind::Hold { duration, .. } = &ring.notes[1].kind else {
+        panic!("a hold");
+    };
+    // Two beats at 120 BPM last a second: two and a half beats at 150 BPM.
+    assert_eq!(*duration, Span::Beats(r("5/2")));
+    let RingNoteKind::Slide { tracks, .. } = &ring.notes[2].kind else {
+        panic!("a slide");
+    };
+    assert_eq!(tracks[0].wait, Span::Beats(r("5/4")));
+    assert_eq!(
+        tracks[0].duration,
+        SlideDuration::Total(Span::Seconds(Rational::from(1)))
+    );
+    assert_eq!(ring.speed_changes[0].beat, r("5"));
+
+    let line = &after.lines.as_ref().expect("lines").lines[0];
+    assert_eq!((line.notes[0].beat, line.notes[0].end_beat), (r("5"), r("15/2")));
+    let moved = &line.layers[0].move_x[0];
+    assert_eq!((moved.start, moved.end), (r("5/2"), r("15/2")));
+    let turned = &line.judge_layers.as_ref().expect("judge layers")[0].rotate[0];
+    assert_eq!((turned.start, turned.end), (r("5"), r("10")));
+
+    // Each note still sounds when it did.
+    for (old, new) in before.ring.as_ref().unwrap().notes.iter().zip(&ring.notes) {
+        assert_eq!(seconds(&before, old.beat), seconds(&after, new.beat));
+    }
+}
+
+#[test]
+fn a_new_offset_moves_beats_and_lengths_follow_tempo_changes() {
+    let before = chart();
+    let rule = Retime {
+        keep: Keep::Seconds,
+        snap: None,
+    };
+    // Beat 0 now comes half a second into the audio, so 4 seconds is 3.5 seconds of tempo: beat 7.
+    let later = retime(&before, timing("1/2", 120), rule).expect("retimes");
+    assert_eq!(later.ring.as_ref().unwrap().notes[0].beat, r("7"));
+
+    // From beat 8.5 the tempo doubles, so the second the hold lasts is half a beat and then three beats.
+    let changing = Timing {
+        offset: Rational::ZERO,
+        tempo: TempoMap::new(vec![
+            TempoChange {
+                beat: Rational::ZERO,
+                bpm: Rational::from(120),
+            },
+            TempoChange {
+                beat: r("17/2"),
+                bpm: Rational::from(240),
+            },
+        ])
+        .expect("a tempo"),
+    };
+    let after = retime(&before, changing, rule).expect("retimes");
+    let ring = after.ring.as_ref().unwrap();
+    assert_eq!(ring.notes[1].beat, r("8"));
+    let RingNoteKind::Hold { duration, .. } = &ring.notes[1].kind else {
+        panic!("a hold");
+    };
+    assert_eq!(*duration, Span::Beats(r("7/2")));
+}
+
+#[test]
+fn snapping_rounds_moved_beats_to_the_grid() {
+    let rule = Retime {
+        keep: Keep::Seconds,
+        snap: Some(crate::snap::Grid::new(4).expect("a grid")),
+    };
+    // 4 seconds at 130 BPM is beat 26/3, about 8.667, which rounds to 8.75 on a quarter-beat grid.
+    let after = retime(&chart(), timing("0", 130), rule).expect("retimes");
+    assert_eq!(after.ring.as_ref().unwrap().notes[0].beat, r("35/4"));
+}
+
+#[test]
+fn a_retime_edit_is_one_undo_step() {
+    let mut document = Document::new();
+    document.charts.push(chart());
+    let mut project = Project::new(document.clone());
+    let rule = Retime {
+        keep: Keep::Seconds,
+        snap: None,
+    };
+    project
+        .apply(
+            "Change the tempo",
+            [Edit::Retime {
+                chart: "master".into(),
+                timing: timing("0", 150),
+                rule,
+            }],
+        )
+        .expect("the edit applies");
+    assert_eq!(
+        project.document().charts[0].ring.as_ref().unwrap().notes[0].beat,
+        r("10")
+    );
+    assert!(project.undo().is_some());
+    assert_eq!(project.document(), &document);
+    let missing = project.apply(
+        "Change the tempo",
+        [Edit::Retime {
+            chart: "basic".into(),
+            timing: timing("0", 150),
+            rule,
+        }],
+    );
+    assert!(missing.is_err());
+}

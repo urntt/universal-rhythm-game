@@ -46,6 +46,34 @@
                     "description": "Replaces the offset and tempo of a chart."
                 },
                 {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "retime"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "timing": {
+                            "$ref": "#/$defs/Timing",
+                            "description": "The new timing."
+                        },
+                        "rule": {
+                            "$ref": "#/$defs/Retime",
+                            "description": "What stays the same."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "timing",
+                        "rule"
+                    ],
+                    "description": "Replaces the offset and tempo of a chart and moves its notes and animations as `rule` says (D229): with\n`keep: seconds` they stay where they sound and move to new beats. See [`retime`]."
+                },
+                {
                     "$ref": "#/$defs/Chart",
                     "type": "object",
                     "properties": {
@@ -590,6 +618,51 @@
                 "bpm"
             ],
             "description": "A BPM value that takes effect at a beat position."
+        },
+        "Retime": {
+            "type": "object",
+            "properties": {
+                "keep": {
+                    "$ref": "#/$defs/Keep",
+                    "description": "What stays the same."
+                },
+                "snap": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/Grid"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "A grid to round moved beats to, in divisions per beat. Only used with [`Keep::Seconds`]."
+                }
+            },
+            "required": [
+                "keep"
+            ],
+            "description": "How [`retime`] moves a chart."
+        },
+        "Keep": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "beats",
+                    "description": "Notes and animations stay on their beats and move in time with the new tempo."
+                },
+                {
+                    "type": "string",
+                    "const": "seconds",
+                    "description": "Notes and animations stay at the same audio time, and move to new beats."
+                }
+            ],
+            "description": "What stays the same when a chart's timing changes."
+        },
+        "Grid": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "A grid of equal divisions of each beat, counted from beat 0."
         },
         "RingPlayfield": {
             "type": "object",

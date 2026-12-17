@@ -53,6 +53,7 @@ pub mod clipboard;
 pub mod compare;
 pub mod notes;
 pub mod overlay;
+pub mod retime;
 pub mod snap;
 pub mod stress;
 pub mod sync;
@@ -83,6 +84,16 @@ pub enum Edit {
         chart: String,
         /// The new timing.
         timing: Timing,
+    },
+    /// Replaces the offset and tempo of a chart and moves its notes and animations as `rule` says (D229): with
+    /// `keep: seconds` they stay where they sound and move to new beats. See [`retime`].
+    Retime {
+        /// The chart ID.
+        chart: String,
+        /// The new timing.
+        timing: Timing,
+        /// What stays the same.
+        rule: retime::Retime,
     },
     /// Adds a chart at the end, for example a copy of another difficulty. The object IDs inside it are kept.
     AddChart(Box<Chart>),
@@ -238,6 +249,9 @@ impl ChartInfo {
 /// Why an edit could not be applied. When one edit in a step fails, the project is left as it was before the step.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum EditError {
+    /// The chart's notes and animations could not be moved to the new timing (D229).
+    #[error(transparent)]
+    Retime(#[from] retime::RetimeError),
     /// No chart has the ID.
     #[error("there is no chart \"{0}\"")]
     ChartNotFound(String),
@@ -732,6 +746,18 @@ impl Project {
             Edit::SetTiming { chart, timing } => {
                 let chart = self.chart_index(&chart)?;
                 push(&mut self.document, Op::Timing { chart, timing });
+            }
+            Edit::Retime { chart, timing, rule } => {
+                let index = self.chart_index(&chart)?;
+                let moved = retime::retime(&self.document.charts[index], timing, rule)?;
+                push(&mut self.document, Op::RemoveChart { index });
+                push(
+                    &mut self.document,
+                    Op::InsertChart {
+                        index,
+                        chart: Box::new(moved),
+                    },
+                );
             }
             Edit::AddChart(chart) => {
                 if self.document.chart(&chart.id).is_some() {

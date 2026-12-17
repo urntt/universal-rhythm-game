@@ -84,6 +84,14 @@ fn every_edit() -> Vec<Edit> {
             chart: chart.clone(),
             timing: ring_chart.timing.clone(),
         },
+        Edit::Retime {
+            chart: chart.clone(),
+            timing: ring_chart.timing.clone(),
+            rule: urg_editor::retime::Retime {
+                keep: urg_editor::retime::Keep::Seconds,
+                snap: Some(urg_editor::snap::Grid::new(16).expect("a grid")),
+            },
+        },
         Edit::AddChart(Box::new(line_chart.clone())),
         Edit::RemoveChart { chart: chart.clone() },
         Edit::SetChartInfo {
@@ -183,8 +191,8 @@ fn the_schema_rejects_what_the_editor_rejects() {
         ("a missing chart ID", &|edits| {
             edits[1].as_object_mut().expect("an object").remove("chart");
         }),
-        ("a negative object ID", &|edits| edits[9]["id"] = (-1).into()),
-        ("a ring note on key 9", &|edits| edits[7]["note"]["key"] = 9.into()),
+        ("a negative object ID", &|edits| edits[10]["id"] = (-1).into()),
+        ("a ring note on key 9", &|edits| edits[8]["note"]["key"] = 9.into()),
         ("an edit that is not an object", &|edits| {
             edits[0] = "remove_chart".into()
         }),

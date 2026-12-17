@@ -48,6 +48,7 @@ pub enum SnapError {
 
 /// A grid of equal divisions of each beat, counted from beat 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(try_from = "u32", into = "u32")]
 pub struct Grid(u32);
 
