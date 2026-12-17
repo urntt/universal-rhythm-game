@@ -2007,6 +2007,27 @@ fn share_links_are_written_from_json() {
 }
 
 #[test]
+fn chart_access_follows_the_visibility_level() {
+    let unlisted = r#"{"owner": "rin", "visibility": "unlisted"}"#;
+    assert!(crate::chart_access(unlisted, None, true).unwrap().can_open);
+    assert!(!crate::chart_access(unlisted, None, false).unwrap().can_open);
+    assert!(!crate::chart_access(unlisted, Some("rin"), false).unwrap().is_listed);
+    let users = r#"{"owner": "rin", "visibility": "users", "granted": ["len"]}"#;
+    assert!(crate::chart_access(users, Some("len"), true).unwrap().can_open);
+    assert!(!crate::chart_access(users, Some("miku"), true).unwrap().can_open);
+    assert!(matches!(
+        crate::chart_access("{}", None, true),
+        Err(ApiError::Access(_))
+    ));
+    assert!(crate::needs_review("on_public", "unlisted", "public", false).unwrap());
+    assert!(!crate::needs_review("never", "private", "public", false).unwrap());
+    assert!(matches!(
+        crate::needs_review("sometimes", "private", "public", false),
+        Err(ApiError::Access(_))
+    ));
+}
+
+#[test]
 fn servers_sign_in_at_start_and_scores_go_to_the_source() {
     use urg_network::accounts::Session;
     let directory = r#"{"servers": [{"host": "a.example", "accounts": [{"name": "rin", "auto_login": true}],

@@ -453,6 +453,24 @@ pub fn resolve_theme(theme: &str, system: Option<String>, artwork: Option<Vec<u8
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// What a viewer may do with a chart (D194). `access` is JSON `{owner, visibility, granted}` with `visibility`
+/// `public`, `unlisted`, `users` or `private` and `granted` the account names given access; `viewer` is the
+/// account asking, or `undefined` for a guest; `viaLink` says whether they came from a share link. Returns JSON
+/// `{can_open, is_listed}`. Throws for access that cannot be read.
+#[wasm_bindgen(js_name = chartAccess)]
+pub fn chart_access(access: &str, viewer: Option<String>, via_link: bool) -> Result<String, JsError> {
+    let view = crate::chart_access(access, viewer.as_deref(), via_link).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
+/// Whether moving a chart from the visibility `from` to `to` waits for review (D194) under the server's `rule`:
+/// `on_public` (the official server's rule, only before public listing), `on_open` (before anyone else can open it)
+/// or `never`. `passed` says whether it already passed review. Throws for a name that is not one of these.
+#[wasm_bindgen(js_name = needsReview)]
+pub fn needs_review(rule: &str, from: &str, to: &str, passed: bool) -> Result<bool, JsError> {
+    crate::needs_review(rule, from, to, passed).map_err(|error| js_error(&error))
+}
+
 /// What a profile's servers do (D193). `directory` is JSON `{servers, default_server, sync_targets}`, each optional;
 /// a server is `{host, name, allows_guests, accounts, active}` and an account `{name, auto_login}`. Returns JSON
 /// `{sessions, problems}`: for each server its `host` and what it does at start, `{kind: "account", account}`,

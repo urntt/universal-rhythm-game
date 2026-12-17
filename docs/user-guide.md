@@ -351,6 +351,8 @@ Phira 资源包也可以作为资源包使用。URG 读取其中的 `info.yml`�
 
 分享链接可以指向歌曲、谱面、某种玩法、一段练习区间、回放、成绩、曲单或资源。每个链接有两种写法：`https://` 开头的网页地址可以在浏览器中打开，`urg://` 开头的地址直接打开客户端，两者路径相同。对方能否查看，由服务器在打开时按可见性设置决定，链接本身不带权限。
 
+发布谱面时可以选择四种可见性：**公开**的谱面出现在公开曲库中，所有人都能打开；**仅凭链接访问**的谱面不在曲库中列出，持有链接的人即使没有登录也能打开；**指定用户**的谱面只有你和你授权的用户能打开，转发链接不会让别人获得权限；**私有**的谱面只有你能打开。官方服务器只在谱面改为公开时审核，你可以先用链接邀请朋友试玩。已经通过审核的谱面临时收窄后再改回公开，不需要重新审核。自托管服务器的审核规则由服主决定。
+
 ## 首次发布作品
 
 新建工程时不会预选许可证。第一次发布谱面、皮肤或模板时，由你为自己创作的内容选择授权方式。
@@ -849,6 +851,8 @@ Scores upload only to the server the chart came from, with your current account 
 ## Share charts and scores
 
 A share link can point to a song, a chart, a way to play it, a practice section, a replay, a score, a playlist or a resource. Each link comes in two forms with the same path: an address starting with `https://` opens in a browser, and one starting with `urg://` opens the client. The server decides whether someone can view it when they open it, based on its visibility settings. The link itself carries no permissions.
+
+When you publish a chart, choose one of four visibility levels. **Public** charts are listed in the public library and anyone can open them. **Link only** charts aren't listed, and anyone with the link can open them, even without signing in. **Chosen users** charts open only for you and the users you grant access to, and forwarding the link gives no one else access. **Private** charts open only for you. The official server reviews a chart only when you make it public, so you can invite friends to try it by link first. If a chart already passed review and you narrow its visibility for a while, making it public again doesn't need another review. Self-hosted servers set their own review rules.
 
 ## Publish a work for the first time
 

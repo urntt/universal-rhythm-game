@@ -864,6 +864,11 @@ assert.deepEqual(
     ["example.org", true, "play", "c1"],
 );
 assert.throws(() => urg.openShareLink("https://example.org/s/room/a"), /unknown kind/);
+const chartAccess = JSON.stringify({ owner: "rin", visibility: "users", granted: ["len"] });
+assert.deepEqual(JSON.parse(urg.chartAccess(chartAccess, "len", true)), { can_open: true, is_listed: false });
+assert.equal(JSON.parse(urg.chartAccess(chartAccess, undefined, true)).can_open, false);
+assert.equal(urg.needsReview("on_public", "private", "public", false), true);
+assert.throws(() => urg.needsReview("sometimes", "private", "public", false), /invalid chart access/);
 const servers = JSON.stringify({ servers: [{ host: "a.example", allows_guests: true }], sync_targets: ["a.example"] });
 assert.deepEqual(JSON.parse(urg.checkServers(servers)).sessions, [{ host: "a.example", session: { kind: "guest" } }]);
 assert.deepEqual(

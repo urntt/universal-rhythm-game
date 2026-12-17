@@ -262,6 +262,8 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - WebSocket 服务、配对方式和 HTTP API 尚未实现。
 
 模块 `share` 对应 VISION 的[分享链接与谱面可见性](../../VISION.md#分享链接与谱面可见性)（D191）。`Link` 列出歌曲、谱面、游玩（可带玩法和规则名）、练习（起止秒数和可选倍率）、回放、成绩、曲单和资源八种链接；`web_address` 写成 `https://<服务器>/s/<类型>/<ID>?…`，`app_address` 写成同一路径的 `urg://` 地址，由系统交给客户端；`parse` 读回任一种，返回服务器、链接和是否为客户端地址。ID 和设置按 RFC 3986 百分号编码，读取时忽略不认识的设置和 `#` 之后的部分，便于新版本加设置。服务器只能是主机名加可选端口。链接只说明打开什么，能否查看由服务器按可见性决定。房间和协作链接暂缓，尚未加入。
+模块 `visibility` 对应同一节的谱面可见性（D194）。`Access` 记下谱师、`Visibility`（`public`、`unlisted`、`users`、`private`）和获授权的用户；`can_open(viewer, via_link)` 按 VISION 的表格判断：谱师总能打开，公开谁都能打开，仅凭链接需要从分享链接进入（游客也可以），指定用户只对获授权的已登录用户打开，私有只有谱师。`is_listed` 只对公开谱面为真。`Review` 是服务器的审核规则：`OnPublic`（默认，与官方服相同，只在改为公开时审核）、`OnOpen`（让其他人能打开之前审核）和 `Never`；`needs_review(from, to, passed)` 对收窄和已通过审核的谱面不要求审核。
+
 ### urg-network
 
 网络客户端（D193），对应 VISION 的[账号与多服务器管理](../../VISION.md#账号与多服务器管理)和[多服务器曲库与成绩上传](../../VISION.md#多服务器曲库与成绩上传)。

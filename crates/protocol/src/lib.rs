@@ -7,6 +7,10 @@
 //! [`share`] writes and reads share links (D191): a song, a chart, a way to play it, a practice stretch, a replay, a
 //! score, a playlist or a resource on a server, as a web address a browser opens and as an `urg://` address that
 //! opens the client.
+//!
+//! [`visibility`] decides who can open a chart on a server (D194): public, link-only, chosen users or private, and
+//! when the server reviews a chart before others can open it.
 
 pub mod preview;
 pub mod share;
+pub mod visibility;

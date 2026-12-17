@@ -246,6 +246,9 @@ pub enum ApiError {
     /// A share link could not be written or read (D191).
     #[error(transparent)]
     Share(#[from] urg_protocol::share::ShareError),
+    /// A chart's access or a visibility level cannot be read (D194).
+    #[error("invalid chart access: {0}")]
+    Access(serde_json::Error),
     /// A server directory is not JSON as `checkServers` takes it (D193).
     #[error("invalid server directory: {0}")]
     Servers(serde_json::Error),
@@ -3148,6 +3151,46 @@ pub fn resolve_theme(theme: &str, system: Option<&str>, artwork: Option<&[u8]>) 
         accent: theme.accent_color(artwork, shade),
         problems: theme.check(),
     })
+}
+
+/// What a viewer may do with a chart (`urg_protocol::visibility`, D194).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct AccessView {
+    /// Whether the viewer can open the chart.
+    pub can_open: bool,
+    /// Whether the chart is listed in the public library.
+    pub is_listed: bool,
+}
+
+/// Whether `viewer`, an account name or `None` for a guest, can open a chart with `access`, JSON `{owner,
+/// visibility, granted}`, coming `via_link` or not (D194).
+///
+/// # Errors
+///
+/// [`ApiError::Access`] for access that is not such JSON.
+pub fn chart_access(access: &str, viewer: Option<&str>, via_link: bool) -> Result<AccessView, ApiError> {
+    use urg_protocol::visibility::{Access, Viewer};
+    let access: Access = serde_json::from_str(access).map_err(ApiError::Access)?;
+    let viewer = viewer.map_or(Viewer::Guest, Viewer::User);
+    Ok(AccessView {
+        can_open: access.can_open(viewer, via_link),
+        is_listed: access.is_listed(),
+    })
+}
+
+/// Whether moving a chart from the visibility `from` to `to` waits for review under the server's `rule`
+/// (`on_public`, `on_open` or `never`), given whether it already `passed` review (D194).
+///
+/// # Errors
+///
+/// [`ApiError::Access`] for a rule or a visibility that is not one of those names.
+pub fn needs_review(rule: &str, from: &str, to: &str, passed: bool) -> Result<bool, ApiError> {
+    use urg_protocol::visibility::{Review, Visibility};
+    let name = |text: &str| serde_json::Value::String(text.to_owned());
+    let rule: Review = serde_json::from_value(name(rule)).map_err(ApiError::Access)?;
+    let from: Visibility = serde_json::from_value(name(from)).map_err(ApiError::Access)?;
+    let to: Visibility = serde_json::from_value(name(to)).map_err(ApiError::Access)?;
+    Ok(rule.needs_review(from, to, passed))
 }
 
 /// What a profile's servers do (`urg_network::accounts`, D193).
