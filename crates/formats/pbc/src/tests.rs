@@ -767,6 +767,91 @@ fn what_pbc_cannot_hold_is_reported() {
 }
 
 #[test]
+fn speeds_through_zero_colors_and_early_times_are_written() {
+    let mut document = imported(&sample()).document;
+    let lines = &mut document.charts[0].lines.as_mut().unwrap().lines;
+    // A speed that turns around: Phira's quadratic curves cannot cross zero, so it is cut where it stops.
+    lines[0].layers.truncate(1);
+    lines[0].layers[0].speed = vec![event(0, 1000, number(2.0), number(-2.0), Easing::LINEAR)];
+    // A color that starts late holds its first value before it.
+    lines[0].extended.color = vec![event(
+        1000,
+        2000,
+        EventValue::Color([255, 0, 0]),
+        EventValue::Color([0, 0, 255]),
+        Easing::LINEAR,
+    )];
+    lines[0].controls.skew = vec![ControlPoint {
+        distance: 0.0,
+        value: 1.0,
+        curve: EasingCurve::Linear,
+    }];
+    // An event before the chart starts is moved to 0 seconds.
+    lines[0].layers[0].move_x.insert(
+        0,
+        Event {
+            start: Rational::new(-1, 2).unwrap(),
+            ..event(0, 0, number(0.0), number(0.0), Easing::LINEAR)
+        },
+    );
+    // An image line has no room for text.
+    let hi = EventValue::Text("Hi".into());
+    lines[1].extended.text = vec![event(0, 0, hi.clone(), hi, Easing::LINEAR)];
+    let written = exported(&document);
+    assert_eq!(
+        export_codes(&written),
+        ["pbc.export.skew", "pbc.export.text", "pbc.export.time_range"]
+    );
+    let decoded = decode::chart(&written.bytes).expect("decodable");
+    let color = decoded.lines[0].color[0].as_ref().expect("keyframes");
+    assert_eq!((color[0].time, color[0].value), (0, [255, 0, 0, 255]));
+    let heights = decoded.lines[0].height[0].as_ref().expect("keyframes");
+    let times: Vec<_> = heights.iter().map(|keyframe| keyframe.time).collect();
+    // The last speed goes on until a second after the last note or motion.
+    assert_eq!(times, [0, 500, 1000, 3000]);
+    assert_eq!(decoded.lines[1].kind, LineKind::Texture("line2.png".into()));
+
+    let again = imported(&written.bytes);
+    let line = &again.document.charts[0].lines.as_ref().unwrap().lines[0];
+    let speed_at = |ms: i64| {
+        urg_urc::animation::number_at(&line.layers[0].speed, Rational::new(ms.into(), 1000).unwrap()).unwrap()
+    };
+    for (ms, expected) in [(250, 1.0), (500, 0.0), (750, -1.0)] {
+        assert!(
+            (speed_at(ms) - expected).abs() < 1e-3,
+            "speed at {ms} ms: {}",
+            speed_at(ms)
+        );
+    }
+}
+
+#[test]
+fn encoding_refuses_what_the_format_cannot_hold() {
+    let decoded = decode::chart(&sample()).expect("decodable");
+    assert_eq!(encode::chart(&decoded).expect("encodable"), sample());
+    let mut painted = decoded.clone();
+    painted.lines[0].kind = LineKind::Paint;
+    assert!(encode::chart(&painted).is_err());
+    let mut empty = decoded.clone();
+    empty.lines[0].object.alpha.clear();
+    assert!(encode::chart(&empty).is_err());
+    let mut backwards = decoded;
+    backwards.lines[0].height = vec![Some(vec![
+        Keyframe {
+            time: 1000,
+            value: 0.0,
+            tween: HOLD,
+        },
+        Keyframe {
+            time: 0,
+            value: 0.0,
+            tween: HOLD,
+        },
+    ])];
+    assert!(encode::chart(&backwards).is_err());
+}
+
+#[test]
 fn writing_needs_a_line_chart() {
     let mut document = imported(&sample()).document;
     let options = ExportOptions {

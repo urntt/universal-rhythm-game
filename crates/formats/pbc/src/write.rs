@@ -869,3 +869,44 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
         .collect();
     Ok((bytes, diagnostics))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tweens_are_evaluated_as_phira_does() {
+        assert_eq!(tween_value(HOLD, 0.5), 0.0);
+        assert_eq!(tween_value(Tween::Static(1), 0.5), 1.0);
+        assert_eq!(tween_value(Tween::Clamped(0, [0.0, 1.0]), 0.5), 0.0);
+        assert_eq!(tween_value(LINEAR, 0.25), 0.25);
+        assert!((tween_value(Tween::Static(QUAD_IN), 0.5) - 0.25).abs() < 1e-12);
+        // The second half of quadIn rises from 0.25 to 1, so its midpoint is (0.5625 - 0.25) / 0.75 of the way.
+        let clamped = tween_value(Tween::Clamped(QUAD_IN, [0.5, 1.0]), 0.5);
+        assert!((clamped - 0.3125 / 0.75).abs() < 1e-6, "{clamped}");
+        let straight = tween_value(Tween::Bezier([0.25, 0.25, 0.75, 0.75]), 0.5);
+        assert!((straight - 0.5).abs() < 1e-6, "{straight}");
+    }
+
+    #[test]
+    fn chained_animations_add_up() {
+        let anim = vec![
+            Some(vec![
+                Keyframe {
+                    time: 0,
+                    value: 0.0,
+                    tween: LINEAR,
+                },
+                Keyframe {
+                    time: 1000,
+                    value: 2.0,
+                    tween: HOLD,
+                },
+            ]),
+            None,
+            Some(constant(1.0)),
+        ];
+        assert_eq!(anim_value(&anim, 500), 2.0);
+        assert_eq!(anim_value(&anim, 2000), 3.0);
+    }
+}
