@@ -201,7 +201,7 @@ URG 会标记授权未知的素材，并列出潜在冲突及原因。提示不�
 
 ## 管理隐私与数据
 
-URG 会询问你是否开启使用情况统计。**只有明确同意后才会开始收集。** 拒绝或关闭提示都会让统计保持关闭。你可以随时在“隐私与数据管理”中更改选择。
+URG 会询问你是否开启使用情况统计。**只有明确同意后才会开始收集。** 拒绝或关闭提示都会让统计保持关闭，URG 也不会再次弹出提示。你可以随时在“隐私与数据管理”中更改选择。纯离线模式下，即使已经同意，也不会上报统计。
 
 统计包括操作系统、应用版本、硬件类别、常用玩法、功能使用频率、谱面格式使用比例及性能和兼容性信息。具体曲名、谱面内容、文件路径、输入记录和账号凭据均不纳入统计。
 
@@ -479,7 +479,7 @@ You can report suspected infringement to the official server. If a dispute arise
 
 ## Manage privacy and data
 
-URG asks whether you want to share usage statistics. **Collection starts only if you agree.** Declining or dismissing the prompt leaves collection off. You can change your choice at any time under Privacy and Data.
+URG asks whether you want to share usage statistics. **Collection starts only if you agree.** Declining or dismissing the prompt leaves collection off, and URG won't show the prompt again. You can change your choice at any time under Privacy and Data. In offline mode, URG sends no statistics even if you agreed.
 
 Statistics cover the operating system, app version, hardware category, common play modes, feature usage frequency, usage by chart format, performance, and compatibility. They exclude song titles, chart contents, file paths, input records, and account credentials.
 

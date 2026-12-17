@@ -100,7 +100,7 @@ cargo bench -p urg-tests --bench pipeline -- convert
 | `urg-analyzer` | `crates/analyzer` | 谱面分析：音符密度、多押、长音符、节奏和变速，汇总为难度雷达 |
 | `urg-input` | `crates/input` | 键盘绑定：预设、检查，并把按键事件换成游戏动作 |
 | `urg-library` | `crates/library` | 曲库：谱包卡片、文字搜索、筛选、排序和随机选曲 |
-| `urg-logging` | `crates/logging` | 运行日志：级别、筛选、隐藏用户名和密钥、崩溃与诊断报告的预览删减和导出、日志与报告的保留期限 |
+| `urg-logging` | `crates/logging` | 运行日志：级别、筛选、隐藏用户名和密钥、崩溃与诊断报告的预览删减和导出、日志与报告的保留期限、使用情况统计的同意与内容检查 |
 | `urg-platform` | `crates/platform` | 平台适配：兼容模式与设备不支持时的自动回退，切到后台和来电时暂停、保存与降帧 |
 | `urg-storage` | `crates/storage` | 本地数据存储：规划完整和增量的离线备份，以及全部或部分恢复；缓存的自动释放、失效与按类别清理；发现异常退出和启动失败，安全模式 |
 | `urg-gameplay` | `crates/gameplay` | 判定与计分：下落式全屏按键模式，按输入时间戳判定，与更新频率无关；圆环式的评价、计分与原谱键位模式的按键判定 |

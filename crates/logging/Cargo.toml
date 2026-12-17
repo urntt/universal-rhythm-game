@@ -1,7 +1,7 @@
 [package]
 name = "urg-logging"
 version = "0.1.0-alpha.1"
-description = "Run logs for Universal Rhythm Game: levels, filters, hiding user names and secrets, and how long logs are kept."
+description = "Run logs for Universal Rhythm Game: levels, filters, redaction, retention, reports and usage statistics."
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

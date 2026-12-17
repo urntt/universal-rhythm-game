@@ -6,6 +6,7 @@
 //! - [`Redactor`] hides the user name in file paths, e-mail addresses, the player's account names and values
 //!   that look like passwords or tokens, before a line is written, shown or exported.
 //! - [`report`] holds crash and diagnostic reports, to preview, trim and export before the player chooses to upload.
+//! - [`statistics`] keeps usage statistics off until the player agrees, and holds only what they may hold.
 //! - [`retention`] lists the old logs and crash reports to delete under VISION's data retention policy.
 //!
 //! The host writes the log files; this crate decides what goes in them, so that every platform logs the same way.
@@ -24,6 +25,7 @@
 
 pub mod report;
 pub mod retention;
+pub mod statistics;
 
 use serde::{Deserialize, Serialize};
 

@@ -172,6 +172,33 @@ pub fn plan_fallbacks(device: &str, choices: &str) -> Result<String, JsError> {
     serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
 }
 
+/// The usage statistics consent after the player answered (D145), as JSON to save: `{state: "not_asked"}`,
+/// `{state: "granted", at}`, `{state: "declined", at}` or `{state: "dismissed", at}`. `saved` is the consent saved
+/// before, or none; `answer` is `true`, `false` or `undefined` for closing the prompt. Throws for a saved consent
+/// that is not such JSON.
+#[wasm_bindgen(js_name = answerStatisticsPrompt)]
+pub fn answer_statistics_prompt(saved: Option<String>, answer: Option<bool>, now: f64) -> Result<String, JsError> {
+    #[allow(clippy::cast_possible_truncation)]
+    let consent =
+        crate::answer_statistics_prompt(saved.as_deref(), answer, now as i64).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&consent).map_err(|error| js_error(&error.into()))
+}
+
+/// Whether usage statistics may be collected and sent (D145): only after the player said yes, and never in offline
+/// mode. Throws for a saved consent that is not such JSON.
+#[wasm_bindgen(js_name = statisticsAllowed)]
+pub fn statistics_allowed(saved: Option<String>, is_offline: bool) -> Result<bool, JsError> {
+    crate::statistics_allowed(saved.as_deref(), is_offline).map_err(|error| js_error(&error))
+}
+
+/// Throws unless the statistics sample, JSON `{os, app_version, hardware_class, counts}`, holds only what
+/// statistics may hold (D145): counts keyed `playfield.`, `feature.`, `format.`, `performance.` or
+/// `compatibility.` and a short lower-case name.
+#[wasm_bindgen(js_name = checkStatistics)]
+pub fn check_statistics(sample: &str) -> Result<(), JsError> {
+    crate::check_statistics(sample).map_err(|error| js_error(&error))
+}
+
 /// The keys of the cached items to drop at `now`, in milliseconds since the Unix epoch (D144), as a JSON array in
 /// the order to drop them. `entries` is a JSON array of `{key, category, bytes, last_used, is_in_use,
 /// is_preloaded, is_derived, made_from}`; `limits` is `{bytes, idle}`, or no size limit and five minutes idle.

@@ -36,7 +36,7 @@ crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crate
 crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay 和 crates/urc
 crates/input (urg-input)：键盘绑定，不依赖其他包
 crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理与安全模式，不依赖其他包
-crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，不依赖其他包
+crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理，不依赖其他包
 crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、storage、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
@@ -158,6 +158,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `Filter` 供日志查看器按最详细级别、模块（含子模块，`library` 也显示 `library::scan`）、时间段和文字（模块或消息，不分大小写）筛选 `Entry`。
 - `Redactor` 在写入、显示或导出前隐藏敏感数据：`/home/`、`/Users/`、`/var/mobile/` 和 Windows `X:\Users\` 后面的用户名换成 `<user>`（`Public`、`Default` 等公用目录不换；路径中间的用户名可含空格），电子邮件地址换成 `<email>`，`password`、`token`、`secret`、`api_key`、`authorization`、`session` 等键（含 `access_token` 这类带下划线的长键）后的值和 `Bearer` 后的令牌换成 `<redacted>`；宿主用 `hide(text, label)` 加入账号名等字符串，显示为 `<label>`，少于三个字符的不处理。文字中已有的 `<user>` 等标签不会被再次替换，所以结果再处理一次不变，由属性测试和 `logs` 模糊测试目标检查。
 - `report::Report` 是崩溃报告和诊断报告（D142）：运行环境键值、崩溃堆栈、玩家写的描述和复现步骤、`attach_log` 按筛选条件附上的最近 500 条日志，以及上传状态（未上传、已上传及服务器编号、上传失败及原因）。`redacted` 用 `Redactor` 处理每段文字，`without` 删去玩家在预览中去掉的部分（某个环境项、堆栈、描述、步骤、某条或全部日志），`to_text` 给出导出用的纯文本。这个库不上传，只记录宿主在玩家选择上传后的结果。
+- `statistics` 对应[使用情况统计](../../VISION.md#使用情况统计)（D145）。`Consent` 记录玩家的选择：未询问、同意、拒绝或关闭了提示，只有未询问时才弹提示，关闭提示不算同意；`may_send` 只在同意且不在纯离线模式时为真。`Sample` 只含操作系统、应用版本、硬件类别和按键计数，`check` 只接受 `playfield.`、`feature.`、`format.`、`performance.`、`compatibility.` 开头加不超过 48 个字符的小写名称的键，曲名、路径和账号这类文字因此进不了统计。
 - `retention::plan(files, now, retention)` 列出要删除的文件：运行日志超过 14 天、崩溃报告超过 90 天的删除，日志总量超过 100 MB 时从最旧的删起，正在写的最新日志不因大小删除；基准测试报告只由用户清理。日期晚于现在（时钟被调回）的文件算新文件。
 
 ### urg-platform

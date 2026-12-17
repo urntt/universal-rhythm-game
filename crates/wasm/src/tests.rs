@@ -1398,3 +1398,18 @@ fn cache_helpers_take_entries_as_json() {
     assert_eq!(crate::clear_cache(entries, "[]").unwrap(), ["cover"]);
     assert!(crate::clear_cache("{}", "[]").is_err());
 }
+
+#[test]
+fn statistics_need_a_yes_and_allowed_keys() {
+    assert!(!crate::statistics_allowed(None, false).unwrap());
+    let consent = crate::answer_statistics_prompt(None, Some(true), 7).unwrap();
+    let saved = serde_json::to_string(&consent).unwrap();
+    assert!(crate::statistics_allowed(Some(&saved), false).unwrap());
+    assert!(!crate::statistics_allowed(Some(&saved), true).unwrap());
+    assert!(crate::check_statistics(r#"{"os": "web", "counts": {"format.simai": 2}}"#).is_ok());
+    assert!(matches!(
+        crate::check_statistics(r#"{"counts": {"song.title": 1}}"#),
+        Err(crate::ApiError::Statistics(_))
+    ));
+    assert!(crate::statistics_allowed(Some("5"), false).is_err());
+}

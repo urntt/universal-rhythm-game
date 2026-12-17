@@ -542,4 +542,14 @@ assert.deepEqual(JSON.parse(urg.cacheUsage(cached)).audio, { items: 1, bytes: 99
 assert.deepEqual(JSON.parse(urg.clearCache(cached, "[]")), ["cover"]);
 assert.throws(() => urg.clearCache("{}", "[]"));
 
+assert.equal(urg.statisticsAllowed(undefined, false), false);
+const dismissed = urg.answerStatisticsPrompt(undefined, undefined, 1);
+assert.equal(JSON.parse(dismissed).state, "dismissed");
+assert.equal(urg.statisticsAllowed(dismissed, false), false);
+const granted = urg.answerStatisticsPrompt(dismissed, true, 2);
+assert.equal(urg.statisticsAllowed(granted, false), true);
+assert.equal(urg.statisticsAllowed(granted, true), false);
+urg.checkStatistics(JSON.stringify({ os: "web", counts: { "playfield.ring": 1 } }));
+assert.throws(() => urg.checkStatistics(JSON.stringify({ counts: { "chart.My Song": 1 } })));
+
 console.log("urg-wasm smoke test passed");

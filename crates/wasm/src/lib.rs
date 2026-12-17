@@ -258,6 +258,13 @@ pub enum ApiError {
     /// The device's capabilities or the player's choices are not JSON as `planFallbacks` takes them.
     #[error("invalid fallback data: {0}")]
     Fallback(serde_json::Error),
+    /// A statistics consent or sample is not JSON as `answerStatisticsPrompt`, `statisticsAllowed` and
+    /// `checkStatistics` take them.
+    #[error("invalid statistics data: {0}")]
+    StatisticsData(serde_json::Error),
+    /// A statistics sample holds something statistics may not hold.
+    #[error(transparent)]
+    Statistics(#[from] urg_logging::statistics::Rejected),
     /// Cache entries, limits, versions or categories are not JSON as `releaseCache`, `staleCache`, `cacheUsage` and
     /// `clearCache` take them.
     #[error("invalid cache data: {0}")]
@@ -2205,6 +2212,48 @@ pub fn plan_fallbacks(device: &str, choices: &str) -> Result<urg_platform::fallb
     let device = serde_json::from_str(device).map_err(ApiError::Fallback)?;
     let choices = serde_json::from_str(choices).map_err(ApiError::Fallback)?;
     Ok(urg_platform::fallback::plan(&device, &choices))
+}
+
+fn consent(saved: Option<&str>) -> Result<urg_logging::statistics::Consent, ApiError> {
+    saved.map_or(Ok(urg_logging::statistics::Consent::default()), |saved| {
+        serde_json::from_str(saved).map_err(ApiError::StatisticsData)
+    })
+}
+
+/// The statistics consent after the player answered `answer` at `now` (`urg_logging::statistics`, D145), from the
+/// one saved as JSON or a new one.
+///
+/// # Errors
+///
+/// [`ApiError::StatisticsData`] for a saved consent that is not such JSON.
+pub fn answer_statistics_prompt(
+    saved: Option<&str>,
+    answer: Option<bool>,
+    now: i64,
+) -> Result<urg_logging::statistics::Consent, ApiError> {
+    let mut consent = consent(saved)?;
+    consent.answer(answer, now);
+    Ok(consent)
+}
+
+/// Whether statistics may be collected and sent under the saved consent (D145).
+///
+/// # Errors
+///
+/// [`ApiError::StatisticsData`] for a saved consent that is not such JSON.
+pub fn statistics_allowed(saved: Option<&str>, is_offline: bool) -> Result<bool, ApiError> {
+    Ok(urg_logging::statistics::may_send(&consent(saved)?, is_offline))
+}
+
+/// Checks that a statistics sample holds only what statistics may hold (D145).
+///
+/// # Errors
+///
+/// [`ApiError::StatisticsData`] for a sample that is not such JSON, and [`ApiError::Statistics`] for one that
+/// holds something else.
+pub fn check_statistics(sample: &str) -> Result<(), ApiError> {
+    let sample: urg_logging::statistics::Sample = serde_json::from_str(sample).map_err(ApiError::StatisticsData)?;
+    Ok(sample.check()?)
 }
 
 fn cache_entries(entries: &str) -> Result<Vec<urg_storage::cache::Entry>, ApiError> {
