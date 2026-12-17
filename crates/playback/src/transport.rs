@@ -36,6 +36,18 @@ impl LoopRange {
     }
 }
 
+/// What playback does when it reaches the end of the loop range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum RangeEnd {
+    /// Go back to the start and play on: the A-B loop of the preview.
+    #[default]
+    Repeat,
+    /// Go back to the start and hold there, as VISION's practice mode does at the end of the practice range, so the
+    /// player can go again or change the range or rate. The playhead shows the start with one lap; the host pauses
+    /// there, or plays to start the range again.
+    Rewind,
+}
+
 /// Where playback is at one moment.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Playhead {
@@ -70,6 +82,7 @@ pub struct Transport {
     anchor: Anchor,
     rate: f64,
     range: Option<LoopRange>,
+    range_end: RangeEnd,
     length: Option<f64>,
 }
 
@@ -86,6 +99,7 @@ impl Transport {
             anchor: Anchor::Paused { position: 0.0 },
             rate: 1.0,
             range: None,
+            range_end: RangeEnd::Repeat,
             length: None,
         }
     }
@@ -103,6 +117,11 @@ impl Transport {
     /// The loop, if one is set.
     pub const fn loop_range(&self) -> Option<LoopRange> {
         self.range
+    }
+
+    /// What playback does at the end of the loop range.
+    pub const fn range_end(&self) -> RangeEnd {
+        self.range_end
     }
 
     /// The length of the song in seconds, if known.
@@ -127,6 +146,13 @@ impl Transport {
         if let Some(range) = self.range {
             let end = self.length.map_or(range.end, |length| range.end.min(length));
             if from < end && raw >= end && end > range.start {
+                if self.range_end == RangeEnd::Rewind {
+                    return Playhead {
+                        position: range.start,
+                        laps: 1,
+                        has_ended: false,
+                    };
+                }
                 let span = end - range.start;
                 let past = raw - end;
                 let laps = (past / span).floor();
@@ -156,8 +182,11 @@ impl Transport {
     }
 
     /// Starts playback at `now` from the current position. At the end of the song it starts again from the loop's
-    /// start, or from 0 when there is no loop or the loop starts after the end. Starting while already playing changes nothing.
+    /// start, or from 0 when there is no loop or the loop starts after the end. Starting while already playing changes
+    /// nothing, except when playback is holding at the start of the range after [`RangeEnd::Rewind`], where it plays
+    /// the range again: every change counts that hold as a pause at the start.
     pub fn play(&mut self, now: f64) {
+        self.settle(now);
         if self.is_playing() {
             return;
         }
@@ -175,6 +204,7 @@ impl Transport {
 
     /// Pauses playback at `now`, keeping the position it reached.
     pub fn pause(&mut self, now: f64) {
+        self.settle(now);
         let position = self.position(now).position;
         self.anchor = Anchor::Paused { position };
     }
@@ -187,6 +217,7 @@ impl Transport {
     /// Returns [`PlaybackError::NotFinite`] when `position` is not finite.
     pub fn seek(&mut self, now: f64, position: f64) -> Result<(), PlaybackError> {
         finite(position)?;
+        self.settle(now);
         let position = self.length.map_or(position, |length| position.min(length));
         self.anchor = match self.anchor {
             Anchor::Paused { .. } => Anchor::Paused { position },
@@ -223,6 +254,12 @@ impl Transport {
         Ok(())
     }
 
+    /// Sets what playback does at the end of the loop range, at `now` and without moving the position.
+    pub fn set_range_end(&mut self, now: f64, range_end: RangeEnd) {
+        self.reanchor(now);
+        self.range_end = range_end;
+    }
+
     /// Sets or clears the length of the song at `now`. A position past the new end moves back to it.
     ///
     /// # Errors
@@ -240,6 +277,7 @@ impl Transport {
     /// Starts the current state again from the position at `now`, so that a change from now on does not alter where
     /// playback already went.
     fn reanchor(&mut self, now: f64) {
+        self.settle(now);
         let position = self.position(now).position;
         self.anchor = match self.anchor {
             Anchor::Paused { .. } => Anchor::Paused { position },
@@ -248,6 +286,18 @@ impl Transport {
                 from: position,
             },
         };
+    }
+}
+
+impl Transport {
+    /// Turns a hold at the start of the range after [`RangeEnd::Rewind`] into a pause there, so that a change from
+    /// now on starts from the hold rather than from where playback last started.
+    fn settle(&mut self, now: f64) {
+        if self.is_playing() && self.range_end == RangeEnd::Rewind && self.position(now).laps > 0 {
+            self.anchor = Anchor::Paused {
+                position: self.position(now).position,
+            };
+        }
     }
 }
 
@@ -427,6 +477,53 @@ mod tests {
         assert!(LoopRange::new(f64::NAN, 2.0).is_err());
         assert_eq!(float_to_laps(1e30), u64::MAX);
         assert_eq!(Transport::default(), Transport::new());
+    }
+
+    #[test]
+    fn a_practice_range_rewinds_and_holds_at_its_start() {
+        let mut transport = Transport::new();
+        transport
+            .set_loop(0.0, Some(LoopRange::new(2.0, 4.0).unwrap()))
+            .unwrap();
+        transport.set_range_end(0.0, RangeEnd::Rewind);
+        assert_eq!(transport.range_end(), RangeEnd::Rewind);
+        transport.seek(0.0, 1.0).unwrap();
+        transport.play(10.0);
+        assert_eq!(transport.position(12.5).position, 3.5);
+        // Past the end it holds at the start, however long the host waits.
+        for now in [13.0, 14.0, 100.0] {
+            let held = transport.position(now);
+            assert_eq!((held.position, held.laps, held.has_ended), (2.0, 1, false));
+        }
+        // A change counts the hold as a pause: a new rate keeps holding.
+        transport.set_rate(20.0, 0.5).unwrap();
+        assert!(!transport.is_playing());
+        assert_eq!(transport.position(30.0).position, 2.0);
+        // Playing again runs the range again from its start.
+        transport.play(30.0);
+        assert_eq!(transport.position(32.0).position, 3.0);
+        assert_eq!(transport.position(35.0).position, 2.0);
+        // Play while holding also starts it again, without a pause in between.
+        transport.play(40.0);
+        assert_eq!(transport.position(41.0).position, 2.5);
+        // Back to repeating: it plays on through the start.
+        transport.set_range_end(41.0, RangeEnd::Repeat);
+        assert_eq!(transport.position(45.0).position, 2.5);
+        assert_eq!(transport.position(45.0).laps, 1);
+    }
+
+    #[test]
+    fn a_rewinding_range_is_left_alone_from_past_its_end() {
+        let mut transport = Transport::new();
+        transport.set_range_end(0.0, RangeEnd::Rewind);
+        transport
+            .set_loop(0.0, Some(LoopRange::new(2.0, 4.0).unwrap()))
+            .unwrap();
+        transport.seek(0.0, 5.0).unwrap();
+        transport.play(0.0);
+        assert_eq!(transport.position(1.0).position, 6.0);
+        transport.pause(1.0);
+        assert_eq!(transport.position(9.0).position, 6.0);
     }
 
     proptest! {

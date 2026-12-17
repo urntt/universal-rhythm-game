@@ -57,7 +57,7 @@ pub use offsets::{MAX_OFFSET, Offsets};
 pub use resume::{Phase, Resume, ResumeRules};
 
 pub use timeline::{Accent, Click, Location, MAX_CLICKS, Timeline, Unit};
-pub use transport::{LoopRange, Playhead, Transport};
+pub use transport::{LoopRange, Playhead, RangeEnd, Transport};
 pub use veil::{Cover, Veil, approach};
 pub use waveform::{Peak, WAVEFORM_BLOCK, Waveform};
 

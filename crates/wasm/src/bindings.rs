@@ -694,6 +694,34 @@ impl Transport {
         self.0.set_loop(now, range).map_err(|error| js_error(&error.into()))
     }
 
+    /// What playback does at the end of the loop: `repeat` (the A-B loop, the default) goes back to the start and
+    /// plays on, and `rewind` (the practice range) goes back to the start and holds there with `laps` 1, until
+    /// `play` runs the range again. Throws for any other name.
+    #[wasm_bindgen(js_name = setRangeEnd)]
+    pub fn set_range_end(&mut self, now: f64, end: &str) -> Result<(), JsError> {
+        let end = match end {
+            "repeat" => urg_playback::RangeEnd::Repeat,
+            "rewind" => urg_playback::RangeEnd::Rewind,
+            other => {
+                return Err(JsError::new(&format!(
+                    "unknown range end `{other}`; use `repeat` or `rewind`"
+                )));
+            }
+        };
+        self.0.set_range_end(now, end);
+        Ok(())
+    }
+
+    /// What playback does at the end of the loop: `repeat` or `rewind`.
+    #[wasm_bindgen(getter, js_name = rangeEnd)]
+    pub fn range_end(&self) -> String {
+        match self.0.range_end() {
+            urg_playback::RangeEnd::Repeat => "repeat",
+            urg_playback::RangeEnd::Rewind => "rewind",
+        }
+        .to_owned()
+    }
+
     /// Sets the length of the song in seconds, where playback stops, or clears it when `undefined`.
     #[wasm_bindgen(js_name = setLength)]
     pub fn set_length(&mut self, now: f64, length: Option<f64>) -> Result<(), JsError> {
