@@ -304,6 +304,12 @@ assert.equal(JSON.parse(hits)[0].card, 0);
 assert.equal(JSON.parse(urg.pickCard(hits, 3)).card, 0);
 assert.equal(urg.pickCard("[]", 3), undefined);
 assert.equal(JSON.parse(urg.rightsHandling("share_by_link")), "confirm");
+const compound = {
+    method: { kind: "worst" },
+    stages: [{ is_scored: true, is_combo: true }, { is_scored: true, is_combo: true }],
+};
+const stages = JSON.stringify([{ value: 1, is_hit: true }, { value: 0.5, is_hit: true }]);
+assert.equal(JSON.parse(urg.compoundResult(JSON.stringify(compound), stages)).parts[0].value, 0.5);
 let dispute = JSON.parse(urg.stepDispute(undefined, JSON.stringify(["song"]), JSON.stringify({ kind: "review" })));
 const takeDown = JSON.stringify({ kind: "decide", decision: "take_down" });
 dispute = JSON.parse(urg.stepDispute(JSON.stringify(dispute.case), undefined, takeDown));

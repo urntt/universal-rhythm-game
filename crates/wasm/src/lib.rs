@@ -447,6 +447,12 @@ pub enum ApiError {
     /// Skin parts, a playfield or conversion choices are not JSON as `convertSkin` takes them (D199).
     #[error("invalid skin conversion: {0}")]
     SkinConversion(serde_json::Error),
+    /// A compound note or its stage results are not JSON as `compoundResult` takes them (D205).
+    #[error("invalid compound note: {0}")]
+    Compound(serde_json::Error),
+    /// A compound note's settings do not fit its stages (D205).
+    #[error(transparent)]
+    CompoundNote(#[from] urg_gameplay::compound::CompoundError),
     /// An action, a dispute or a step is not JSON as `rightsHandling` and `stepDispute` take them (D203).
     #[error("invalid dispute data: {0}")]
     Dispute(serde_json::Error),
@@ -3529,6 +3535,18 @@ pub fn catalog_support(query: &str, capabilities: Option<&str>) -> Result<Catalo
         unsupported: query.unsupported(&server),
         is_sort_supported: query.is_sort_supported(&server),
     })
+}
+
+/// What the stages `results` of a compound `note` come to (D205), both JSON.
+///
+/// # Errors
+///
+/// [`ApiError::Compound`] for JSON that is not a note or stage results, and [`ApiError::CompoundNote`] for a note
+/// whose settings do not fit its stages.
+pub fn compound_result(note: &str, results: &str) -> Result<urg_gameplay::compound::Outcome, ApiError> {
+    let note = serde_json::from_str(note).map_err(ApiError::Compound)?;
+    let results: Vec<urg_gameplay::compound::Stage> = serde_json::from_str(results).map_err(ApiError::Compound)?;
+    Ok(urg_gameplay::compound::evaluate(&note, &results)?)
 }
 
 /// What `action` (such as `export` or `submit_official`) does about possible licensing conflicts (D203).

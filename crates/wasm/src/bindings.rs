@@ -500,6 +500,16 @@ pub fn catalog_support(query: &str, capabilities: Option<String>) -> Result<Stri
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// What the stages of a compound note come to (D205), as JSON `{parts: [{stage, value, is_hit, is_combo}], bonus}`.
+/// `note` is JSON `{method, stages: [{is_scored, is_combo}], after_miss?, bonus?}`, with `method` such as `{"kind":
+/// "worst"}` or `{"kind": "key_nodes", "keys": [3]}`; `results` is a JSON array of `{value, is_hit}`, one for each
+/// stage.
+#[wasm_bindgen(js_name = compoundResult)]
+pub fn compound_result(note: &str, results: &str) -> Result<String, JsError> {
+    let outcome = crate::compound_result(note, results).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&outcome).map_err(|error| js_error(&error.into()))
+}
+
 /// What `action` does about possible licensing conflicts (D203): `proceed`, `warn`, `confirm`, `review` or
 /// `server_rules`. `action` is `local`, `private_sync`, `export`, `share_by_link`, `submit_official` or
 /// `publish_self_hosted`.

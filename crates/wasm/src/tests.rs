@@ -2298,3 +2298,17 @@ fn disputes_step_through_review_and_appeal() {
         Err(ApiError::DisputeStep(_))
     ));
 }
+
+#[test]
+fn compound_notes_combine_their_stages() {
+    use crate::compound_result;
+    let note = r#"{"method": {"kind": "whole"}, "stages": [{}, {}]}"#;
+    let outcome = compound_result(
+        note,
+        r#"[{"value": 1, "is_hit": true}, {"value": 0.5, "is_hit": true}]"#,
+    )
+    .expect("the note evaluates");
+    assert_eq!(outcome.parts[0].value, 0.75);
+    assert!(matches!(compound_result(note, "[]"), Err(ApiError::CompoundNote(_))));
+    assert!(matches!(compound_result("{}", "[]"), Err(ApiError::Compound(_))));
+}

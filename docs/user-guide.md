@@ -263,6 +263,12 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 Slide 还可以按滑动的进度逐渐改变声音的音高（最多升降 12 个半音）、音量或左右声像。正解音不受这些设置影响，总在每个音符的理论时刻播放，供你对照自己的击打时机。
 
+## 设置复合音符的判定
+
+一个复合音符由几个阶段组成，例如“按下、保持、跟随、向右轻扫”。谱师可以选择六种方式得出它的结果：**独立判定**让每个阶段分别计分和计连击；**整体判定**取各阶段的平均；**最差判定**取最差的阶段，任一阶段漏掉就算漏掉；**加权判定**按你给的权重计算；**关键节点判定**要求指定的阶段必须完成，否则整个音符算漏掉，其余阶段参与评价；**自定义判定**可以组合“取最差”“取最好”（任选其一的动作）、“加权平均”和“必须完成”。
+
+每个阶段可以设置是否计分、是否计入连击。不计分的阶段如果被设为关键节点，仍然必须完成。还可以选择某个阶段漏掉后，后面的阶段是继续判定还是一并算漏掉，以及所有阶段都完美完成时的额外奖励。例如，把最后的轻扫设为独立判定，漏掉轻扫时仍保留前三个阶段的分数。
+
 ## 用自动演示观察手法
 
 在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
@@ -801,6 +807,12 @@ You can assign sounds from the song to notes as key sounds, so the backing track
 - **How long it lasts:** the whole sound plays (the default); or, on a Hold, the player controls it, and it stops with a short fade when they let go or the Hold ends.
 
 A Slide can also change the sound's pitch (up to 12 semitones up or down), volume or left-right pan as it moves along. The assist sound ignores these settings and always plays at each note's chart time, so you can compare it with your own timing.
+
+## Set how a compound note is judged
+
+A compound note is made of stages, such as press, hold, follow and flick right. You can choose from six ways to get its result. **Independent** scores each stage on its own, with its own combo. **Whole** takes the average of the stages. **Worst** takes the worst stage, so missing any stage misses the note. **Weighted** uses weights you set. **Key nodes** requires the stages you choose, and the note is missed without them; the other stages count toward the result. **Custom** combines "worst of", "best of" (for a choice of actions), "weighted average" and "must be done".
+
+Each stage can count for score, for combo, or for neither. A key stage that doesn't count for score still has to be done. You can also choose whether the later stages are still judged after a missed stage or missed with it, and set a bonus for doing every stage perfectly. For example, if the final flick is judged on its own, missing it keeps the score from the first three stages.
 
 ## Study a pattern with Auto Play
 
