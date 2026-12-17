@@ -148,6 +148,7 @@ fn chart(layers: Vec<Vec<EventLayer>>, notes: &[Vec<NoteSpec>], full: bool, temp
             texture: None,
             parent: None,
             rotate_with_parent: false,
+            offset_axes: Default::default(),
             z_order: 0,
             is_cover: true,
             bpm_factor: 1.0,
@@ -452,6 +453,28 @@ fn writers_say_when_animation_followed_play() {
             .export(&document, &ExportOptions::default())
             .expect("the chart writes");
         let code = format!("{prefix}.export.reactive");
+        assert!(
+            written.diagnostics.iter().any(|diagnostic| diagnostic.code == code),
+            "{prefix}: {:?}",
+            written.diagnostics
+        );
+    }
+}
+
+#[test]
+fn writers_say_when_a_child_kept_screen_axes() {
+    let tempo = TempoMap::constant(Rational::from_integer(60)).expect("a tempo");
+    let mut document = chart(vec![Vec::new(), Vec::new()], &[Vec::new(), Vec::new()], true, tempo);
+    let lines = &mut document.charts[0].lines.as_mut().expect("lines").lines;
+    let parent = lines[0].id;
+    lines[1].parent = Some(parent);
+    lines[1].offset_axes = urg_urc::line::OffsetAxes::Screen;
+    let writers: [(&str, &dyn ChartFormat); 2] = [("rpe", &Rpe), ("pbc", &Pbc)];
+    for (prefix, format) in writers {
+        let written = format
+            .export(&document, &ExportOptions::default())
+            .expect("the chart writes");
+        let code = format!("{prefix}.export.offset_axes");
         assert!(
             written.diagnostics.iter().any(|diagnostic| diagnostic.code == code),
             "{prefix}: {:?}",

@@ -5,8 +5,9 @@
 //! - Before an animation's first event its value is that event's `from`. Between events it keeps the previous
 //!   event's `to`, and after the last event the last `to`. A property with no events is 0.
 //! - The values of all layers add up.
-//! - A child line sits at its parent's position plus its own position turned by the parent's rotation. It only
-//!   adds the parent's rotation to its own when `rotate_with_parent` is set.
+//! - A child line sits at its parent's position plus its own position turned by the parent's rotation, or plus its
+//!   own position unturned when its `offset_axes` is `screen`. It only adds the parent's rotation to its own when
+//!   `rotate_with_parent` is set.
 //! - `bpm_factor` is ignored, as Phira ignores it.
 //!
 //! Easing curves use the usual definitions: each `*_out` curve is `1 - in(1 - t)`, and each `*_in_out` curve runs
@@ -14,15 +15,39 @@
 
 use std::collections::BTreeMap;
 
-use urg_core::Rational;
+use urg_core::{Diagnostic, Rational};
 
+use crate::document::Chart;
 use crate::expression::{Inputs, Variables};
 use crate::id::ObjectId;
-use crate::line::{Easing, EasingCurve, Event, EventValue, JudgeLine, LinePlayfield};
+use crate::line::{Easing, EasingCurve, Event, EventValue, JudgeLine, LinePlayfield, OffsetAxes};
 
 mod bake;
 
 pub use bake::{BAKE_STEPS_PER_BEAT, bake_expressions, expression_loss, reactive_events, reactive_loss};
+
+/// Returns how many of `chart`'s lines follow a parent along the screen's axes ([`OffsetAxes::Screen`]). Formats
+/// that always turn a child's offset with its parent can't hold them.
+pub fn screen_offset_lines(chart: &Chart) -> usize {
+    chart
+        .lines
+        .iter()
+        .flat_map(|playfield| &playfield.lines)
+        .filter(|line| line.parent.is_some() && line.offset_axes == OffsetAxes::Screen)
+        .count()
+}
+
+/// The warning a writer adds when `count` lines follow their parent along the screen's axes
+/// ([`screen_offset_lines`]): code `{prefix}.export.offset_axes`, naming the format as `format`.
+pub fn screen_offset_loss(prefix: &str, format: &str, count: usize) -> Diagnostic {
+    Diagnostic::warning(
+        format!("{prefix}.export.offset_axes"),
+        format!(
+            "{count} line(s) keep their offset from the parent line along the screen's axes, which {format} can't; \
+             their offset now turns as the parent turns"
+        ),
+    )
+}
 
 /// How deep a chain of parent lines is followed. Deeper chains, and cycles, stop here.
 const MAX_PARENT_DEPTH: usize = 64;
@@ -391,7 +416,10 @@ impl<'a> Poser<'a> {
             Some(parent) if depth < MAX_PARENT_DEPTH && parent != index => {
                 let base = self.pose_at_depth(parent, beat, inputs, depth + 1);
                 let (x, y) = base.point_along(0.0);
-                let (dx, dy) = base.turn(own.x, own.y);
+                let (dx, dy) = match line.offset_axes {
+                    OffsetAxes::Parent => base.turn(own.x, own.y),
+                    OffsetAxes::Screen => (own.x, own.y),
+                };
                 LinePose {
                     x: x + dx,
                     y: y + dy,
@@ -436,6 +464,7 @@ mod tests {
             texture: None,
             parent: None,
             rotate_with_parent: false,
+            offset_axes: Default::default(),
             z_order: 0,
             is_cover: true,
             bpm_factor: 1.0,
@@ -609,5 +638,69 @@ mod tests {
         assert!((turning.rotation - 90.0).abs() < 1e-9);
         let (x, y) = turning.point_along(20.0);
         assert!((x - 150.0).abs() < 1e-9 && (y + 30.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn screen_axes_keep_the_offset_however_the_parent_turns() {
+        let parent = line(
+            1,
+            vec![EventLayer {
+                move_x: vec![event(0, 0, 100.0, 100.0, EasingCurve::Linear)],
+                rotate: vec![event(0, 4, 0.0, 360.0, EasingCurve::Linear)],
+                ..EventLayer::default()
+            }],
+        );
+        let mut child = line(
+            2,
+            vec![EventLayer {
+                move_x: vec![event(0, 0, 10.0, 10.0, EasingCurve::Linear)],
+                ..EventLayer::default()
+            }],
+        );
+        child.parent = Some(ObjectId(1));
+        child.offset_axes = OffsetAxes::Screen;
+        let mut turning = child.clone();
+        turning.id = ObjectId(3);
+        turning.rotate_with_parent = true;
+        let mut orphan = child.clone();
+        orphan.id = ObjectId(4);
+        orphan.parent = None;
+        let playfield = LinePlayfield {
+            lines: vec![parent, child, turning, orphan],
+            ..LinePlayfield::default()
+        };
+        let poser = Poser::new(&playfield);
+
+        for quarter in 0..4 {
+            let child = poser.pose(1, beat(quarter));
+            assert!(
+                (child.x - 110.0).abs() < 1e-9 && child.y.abs() < 1e-9,
+                "{quarter}: {child:?}"
+            );
+            assert!(child.rotation.abs() < 1e-9);
+        }
+        // Following the rotation turns the line itself, not where it sits.
+        let turning = poser.pose(2, beat(1));
+        assert!((turning.x - 110.0).abs() < 1e-9 && turning.y.abs() < 1e-9);
+        assert!((turning.rotation - 90.0).abs() < 1e-9);
+
+        let mut chart = Chart::new("lines", beat(120));
+        chart.lines = Some(playfield);
+        // The orphan has no parent, so its axes don't matter to a writer.
+        assert_eq!(screen_offset_lines(&chart), 2);
+        let loss = screen_offset_loss("rpe", "RPE", 2);
+        assert_eq!(loss.code, "rpe.export.offset_axes");
+    }
+
+    #[test]
+    fn offset_axes_are_left_out_of_json_unless_they_are_the_screens() {
+        let mut child = line(2, Vec::new());
+        let json = serde_json::to_value(&child).unwrap();
+        assert!(json.get("offset_axes").is_none());
+        child.offset_axes = OffsetAxes::Screen;
+        let json = serde_json::to_value(&child).unwrap();
+        assert_eq!(json["offset_axes"], "screen");
+        let back: JudgeLine = serde_json::from_value(json).unwrap();
+        assert_eq!(back.offset_axes, OffsetAxes::Screen);
     }
 }

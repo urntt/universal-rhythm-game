@@ -130,6 +130,7 @@ pub fn copy(chart: &Chart, selection: &Selection) -> Result<Clip, ClipError> {
         if line.parent.take().is_some() {
             clip.unparented.push(line.id);
             line.rotate_with_parent = false;
+            line.offset_axes = Default::default();
         }
         clip.lines.push(line);
     }
@@ -304,6 +305,7 @@ mod tests {
             texture: None,
             parent: parent.map(ObjectId),
             rotate_with_parent: parent.is_some(),
+            offset_axes: Default::default(),
             z_order: 0,
             is_cover: true,
             bpm_factor: 1.0,

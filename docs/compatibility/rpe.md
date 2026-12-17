@@ -36,7 +36,7 @@ Re:PhiEdit 导出的 JSON 谱面。
 | --- | --- | --- |
 | `META.offset` | 谱面时间 = 音乐时间 − `offset / 1000` | 与 URC 的 `timing.offset`（第 0 拍对应的音频时间）同号，直接换算 |
 | 旋转 | 读入时取反，即 RPE 中顺时针为正 | URC 沿用 RPE 的方向（顺时针为正） |
-| 父线 | 子线位置 = 父线位置 + 按父线角度旋转后的子线坐标；子线角度只在 `rotateWithFather` 为真时加上父线角度 | 判定线式转圆环式求屏幕位置时按此计算 |
+| 父线 | 子线位置 = 父线位置 + 按父线角度旋转后的子线坐标；子线角度只在 `rotateWithFather` 为真时加上父线角度 | 判定线式转圆环式求屏幕位置时按此计算。URC 中 `offset_axes` 为 `screen` 的子线（D226）RPE 表达不了，写出时仍按父线坐标轴写，并给出 `rpe.export.offset_axes` 警告 |
 | `bpmfactor` | 不处理（源码中为 TODO） | 读写时保留，计算位置时同样忽略 |
 | 判定宽度 | 按触点到音符沿判定线方向的距离判定，阈值约为 159.5 × `judgeArea` 个 RPE 单位，与音符大小 `size` 无关 | 见[跨玩法转换](conversion.md#圆环式--判定线式) |
 

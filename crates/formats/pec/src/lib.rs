@@ -569,6 +569,7 @@ impl ChartFormat for Pec {
                 texture: None,
                 parent: None,
                 rotate_with_parent: false,
+                offset_axes: Default::default(),
                 z_order: 0,
                 is_cover: true,
                 bpm_factor: 1.0,

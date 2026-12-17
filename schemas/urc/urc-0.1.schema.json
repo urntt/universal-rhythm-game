@@ -1161,6 +1161,10 @@
                     "type": "boolean",
                     "description": "Whether the line also follows its parent's rotation."
                 },
+                "offset_axes": {
+                    "$ref": "#/$defs/OffsetAxes",
+                    "description": "The axes the line's own position is measured along while it follows a parent."
+                },
                 "z_order": {
                     "type": "integer",
                     "format": "int32",
@@ -1210,6 +1214,21 @@
                 "id"
             ],
             "description": "A judgment line with its animations and notes."
+        },
+        "OffsetAxes": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "parent",
+                    "description": "Along the parent's axes: the offset turns as the parent turns, so the line circles the parent. RPE and Phira\nwork this way."
+                },
+                {
+                    "type": "string",
+                    "const": "screen",
+                    "description": "Along the screen's axes: the line keeps the same offset from the parent however the parent turns."
+                }
+            ],
+            "description": "The axes a child line's own position is measured along."
         },
         "EventLayer": {
             "type": "object",

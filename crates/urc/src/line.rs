@@ -316,6 +316,26 @@ fn is_one(value: &f64) -> bool {
     *value == 1.0
 }
 
+/// The axes a child line's own position is measured along.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum OffsetAxes {
+    /// Along the parent's axes: the offset turns as the parent turns, so the line circles the parent. RPE and Phira
+    /// work this way.
+    #[default]
+    Parent,
+    /// Along the screen's axes: the line keeps the same offset from the parent however the parent turns.
+    Screen,
+}
+
+impl OffsetAxes {
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    fn is_parent(&self) -> bool {
+        *self == Self::Parent
+    }
+}
+
 /// A judgment line with its animations and notes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -334,6 +354,9 @@ pub struct JudgeLine {
     /// Whether the line also follows its parent's rotation.
     #[serde(default, skip_serializing_if = "is_false")]
     pub rotate_with_parent: bool,
+    /// The axes the line's own position is measured along while it follows a parent.
+    #[serde(default, skip_serializing_if = "OffsetAxes::is_parent")]
+    pub offset_axes: OffsetAxes,
     /// Drawing order. Larger values are drawn on top.
     #[serde(default)]
     pub z_order: i32,

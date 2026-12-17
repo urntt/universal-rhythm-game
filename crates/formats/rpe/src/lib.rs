@@ -704,6 +704,7 @@ impl ChartFormat for Rpe {
                 parent,
                 rotate_with_parent: take(&mut map, "rotateWithFather")
                     .is_some_and(|v| v.as_bool().unwrap_or(v.as_i64() == Some(1))),
+                offset_axes: urg_urc::line::OffsetAxes::Parent,
                 z_order: take(&mut map, "zOrder")
                     .and_then(|v| v.as_i64())
                     .and_then(|v| i32::try_from(v).ok())
@@ -754,6 +755,7 @@ impl ChartFormat for Rpe {
                 })?,
         };
         let reactive = urg_urc::animation::reactive_events(chart);
+        let screen_offset = urg_urc::animation::screen_offset_lines(chart);
         let (chart, baked) = urg_urc::animation::bake_expressions(chart, urg_urc::animation::BAKE_STEPS_PER_BEAT);
         let chart = chart.as_ref();
         let Some(playfield) = &chart.lines else {
@@ -768,6 +770,9 @@ impl ChartFormat for Rpe {
         }
         if reactive > 0 {
             diagnostics.push(urg_urc::animation::reactive_loss("rpe", "RPE", reactive));
+        }
+        if screen_offset > 0 {
+            diagnostics.push(urg_urc::animation::screen_offset_loss("rpe", "RPE", screen_offset));
         }
         if (playfield.canvas_width, playfield.canvas_height)
             != (
@@ -962,6 +967,7 @@ fn empty_line(id: ObjectId) -> JudgeLine {
         texture: None,
         parent: None,
         rotate_with_parent: false,
+        offset_axes: Default::default(),
         z_order: 0,
         is_cover: true,
         bpm_factor: 1.0,

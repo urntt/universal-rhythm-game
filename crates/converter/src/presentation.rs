@@ -194,6 +194,7 @@ fn helper_line(id: ObjectId, name: String) -> JudgeLine {
         texture: None,
         parent: None,
         rotate_with_parent: false,
+        offset_axes: Default::default(),
         z_order: 0,
         is_cover: false,
         bpm_factor: 1.0,
