@@ -201,10 +201,88 @@ fn files_from_the_future_count_as_new() {
 }
 
 #[test]
+fn a_report_keeps_the_newest_matching_entries() {
+    use crate::report::{Kind, MAX_LOG_ENTRIES, Report};
+    let entries: Vec<Entry> = (0..700)
+        .rev()
+        .map(|at| entry(at, Level::Info, "audio", "tick"))
+        .collect();
+    let mut report = Report::new("r", Kind::Diagnostic, 0, "0.1.0");
+    report.attach_log(&entries, &Filter::default());
+    assert_eq!(report.log.len(), MAX_LOG_ENTRIES);
+    assert_eq!((report.log[0].at, report.log[MAX_LOG_ENTRIES - 1].at), (200, 699));
+    let errors = Filter {
+        level: Some(Level::Error),
+        ..Filter::default()
+    };
+    report.attach_log(&entries, &errors);
+    assert!(report.log.is_empty());
+}
+
+#[test]
+fn a_report_redacts_every_text_and_drops_what_the_player_removed() {
+    use crate::report::{Kind, Part, Report, Upload};
+    let mut report = Report::new("r", Kind::Crash, 5, "0.1.0");
+    report.environment.insert("os".into(), "Windows 11".into());
+    report.environment.insert("folder".into(), r"C:\Users\Shiro\URG".into());
+    report.description = "crashed while logged in as shiro@example.com".into();
+    report.steps = "open the library".into();
+    report.log = vec![
+        entry(1, Level::Info, "net", "token=abc123"),
+        entry(2, Level::Warn, "audio", "fell back to the default device"),
+        entry(3, Level::Error, "render", "lost the GPU"),
+    ];
+    let redacted = report.redacted(&Redactor::new());
+    assert_eq!(redacted.environment["folder"], r"C:\Users\<user>\URG");
+    assert_eq!(redacted.description, "crashed while logged in as <email>");
+    assert_eq!(redacted.log[0].message, "token=<redacted>");
+    assert_eq!((redacted.id.as_str(), redacted.created_at), ("r", 5));
+    let trimmed = redacted.without(&[
+        Part::Environment("os".into()),
+        Part::Steps,
+        Part::LogEntry(0),
+        Part::LogEntry(2),
+    ]);
+    assert!(!trimmed.environment.contains_key("os"));
+    assert!(trimmed.steps.is_empty());
+    assert_eq!(trimmed.log.iter().map(|entry| entry.at).collect::<Vec<_>>(), [2]);
+    assert!(redacted.without(&[Part::Log, Part::Stack]).log.is_empty());
+    assert_eq!(trimmed.upload, Upload::NotUploaded);
+}
+
+#[test]
+fn a_report_exports_as_text_and_reads_back_as_json() {
+    use crate::report::{Kind, Report, Upload};
+    let mut report = Report::new("r", Kind::Crash, 5, "0.1.0");
+    report.environment.insert("os".into(), "Linux".into());
+    report.stack = Some("panicked at main.rs:3".into());
+    report.log = vec![entry(1, Level::Error, "render", "lost the GPU")];
+    report.upload = Upload::Failed {
+        at: 9,
+        error: "offline".into(),
+    };
+    let text = report.to_text();
+    assert!(text.starts_with("URG crash report r\nversion: 0.1.0\n"));
+    assert!(text.contains("[environment]\nos: Linux\n"));
+    assert!(text.contains("[stack]\npanicked at main.rs:3\n"));
+    assert!(text.contains("1 Error render: lost the GPU"));
+    assert!(!text.contains("[steps]"));
+    let json = serde_json::to_string(&report).unwrap();
+    assert!(json.contains(r#""upload":{"state":"failed","at":9,"error":"offline"}"#));
+    assert_eq!(serde_json::from_str::<Report>(&json).unwrap(), report);
+    let minimal: Report =
+        serde_json::from_str(r#"{"id": "r", "kind": "diagnostic", "created_at": 0, "version": "1"}"#).unwrap();
+    assert_eq!(minimal.upload, Upload::NotUploaded);
+}
+
+#[test]
 fn an_address_after_a_wide_character_is_hidden() {
     let redactor = Redactor::new();
     assert_eq!(redactor.redact("\u{fffd}@d.kn"), "\u{fffd}@d.kn");
     assert_eq!(redactor.redact("邮箱：kim@example.com"), "邮箱：<email>");
     assert_eq!(redactor.redact("é@example.com"), "é@example.com");
-    assert_eq!(redactor.redact("\u{fffd}:\\Users\\kim\\a"), "\u{fffd}:\\Users\\<user>\\a");
+    assert_eq!(
+        redactor.redact("\u{fffd}:\\Users\\kim\\a"),
+        "\u{fffd}:\\Users\\<user>\\a"
+    );
 }

@@ -132,6 +132,25 @@ pub fn redact_log(text: &str, hidden: &str) -> Result<String, JsError> {
     crate::redact_log(text, hidden).map_err(|error| js_error(&error))
 }
 
+/// A crash or diagnostic report as the player previews it before exporting or uploading (D142), as JSON: every
+/// text redacted as `redactLog` does, with each of `hidden` hidden, and without the `removed` parts, a JSON array
+/// such as `[{"environment": "gpu"}, "stack", "description", "steps", {"log_entry": 3}, "log"]`. Throws for JSON
+/// that is not as the docs describe.
+#[wasm_bindgen(js_name = previewReport)]
+pub fn preview_report(report: &str, hidden: Option<String>, removed: Option<String>) -> Result<String, JsError> {
+    let report =
+        crate::preview_report(report, hidden.as_deref(), removed.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&report).map_err(|error| js_error(&error.into()))
+}
+
+/// A report as plain text, to export or copy (D142). Throws for JSON that is not a report.
+#[wasm_bindgen(js_name = reportText)]
+pub fn report_text(report: &str) -> Result<String, JsError> {
+    let report: urg_logging::report::Report =
+        serde_json::from_str(report).map_err(|error| js_error(&crate::ApiError::Log(error)))?;
+    Ok(report.to_text())
+}
+
 /// The names of the files to delete at `now`, in milliseconds since the Unix epoch, as a JSON array oldest first.
 /// `files` is a JSON array of `{"name", "kind", "created_at", "bytes"}`, with `kind` `log`, `crash_report` or
 /// `benchmark`; `retention` is JSON `{"log_age", "log_bytes", "crash_report_age"}`, ages in milliseconds and

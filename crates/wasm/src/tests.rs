@@ -1356,3 +1356,16 @@ fn plan_fallbacks_falls_back_to_webgl() {
     assert_eq!(plan.measures.len(), 1);
     assert!(crate::plan_fallbacks("5", "{}").is_err());
 }
+
+#[test]
+fn preview_report_redacts_and_removes_parts() {
+    let report = r#"{"id": "r", "kind": "crash", "created_at": 0, "version": "1", "stack": "at /Users/kim/a.rs",
+        "environment": {"gpu": "X", "os": "macOS"}, "description": "Kim saw it"}"#;
+    let hidden = r#"[{"text": "Kim", "label": "account"}]"#;
+    let preview = crate::preview_report(report, Some(hidden), Some(r#"[{"environment": "gpu"}]"#)).unwrap();
+    assert_eq!(preview.stack.as_deref(), Some("at /Users/<user>/a.rs"));
+    assert_eq!(preview.description, "<account> saw it");
+    assert_eq!(preview.environment.keys().collect::<Vec<_>>(), ["os"]);
+    assert!(crate::preview_report(report, None, None).is_ok());
+    assert!(crate::preview_report(report, None, Some("[\"everything\"]")).is_err());
+}

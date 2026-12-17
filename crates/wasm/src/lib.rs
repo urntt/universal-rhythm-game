@@ -251,8 +251,8 @@ pub enum ApiError {
     /// The backups cannot be planned or restored, such as a chain with a gap.
     #[error(transparent)]
     Backup(#[from] urg_storage::backup::BackupError),
-    /// Log entries, a log filter, the names to hide, log files or a retention policy are not JSON as `filterLog`,
-    /// `redactLog` and `planLogCleanup` take them.
+    /// Log entries, a log filter, the names to hide, log files, a retention policy or a report are not JSON as
+    /// `filterLog`, `redactLog`, `planLogCleanup`, `previewReport` and `reportText` take them.
     #[error("invalid log data: {0}")]
     Log(serde_json::Error),
     /// The device's capabilities or the player's choices are not JSON as `planFallbacks` takes them.
@@ -2128,13 +2128,8 @@ pub fn filter_log(entries: &str, filter: &str) -> Result<Vec<usize>, ApiError> {
         .collect())
 }
 
-/// `text` with user names in paths, e-mail addresses and secret values hidden, and each of `hidden`, a JSON
-/// array of `{"text", "label"}`, shown as `<label>`.
-///
-/// # Errors
-///
-/// Returns [`ApiError::Log`] for JSON that is not such an array.
-pub fn redact_log(text: &str, hidden: &str) -> Result<String, ApiError> {
+/// A redactor that also hides each of `hidden`, a JSON array of `{"text", "label"}`.
+fn redactor(hidden: &str) -> Result<urg_logging::Redactor, ApiError> {
     #[derive(serde::Deserialize)]
     struct Hidden {
         text: String,
@@ -2145,7 +2140,36 @@ pub fn redact_log(text: &str, hidden: &str) -> Result<String, ApiError> {
     for item in &hidden {
         redactor.hide(&item.text, &item.label);
     }
-    Ok(redactor.redact(text))
+    Ok(redactor)
+}
+
+/// `text` with user names in paths, e-mail addresses and secret values hidden, and each of `hidden`, a JSON
+/// array of `{"text", "label"}`, shown as `<label>`.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Log`] for JSON that is not such an array.
+pub fn redact_log(text: &str, hidden: &str) -> Result<String, ApiError> {
+    Ok(redactor(hidden)?.redact(text))
+}
+
+/// A crash or diagnostic report as the player previews it before exporting or uploading (D142): redacted as
+/// [`redact_log`] redacts, with each of `hidden` hidden, and without the `removed` parts.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Log`] when the report, `hidden` or `removed` is not JSON as
+/// [`urg_logging::report::Report`], [`redact_log`] and a list of [`urg_logging::report::Part`].
+pub fn preview_report(
+    report: &str,
+    hidden: Option<&str>,
+    removed: Option<&str>,
+) -> Result<urg_logging::report::Report, ApiError> {
+    let report: urg_logging::report::Report = serde_json::from_str(report).map_err(ApiError::Log)?;
+    let redactor = redactor(hidden.unwrap_or("[]"))?;
+    let removed: Vec<urg_logging::report::Part> =
+        serde_json::from_str(removed.unwrap_or("[]")).map_err(ApiError::Log)?;
+    Ok(report.redacted(&redactor).without(&removed))
 }
 
 /// The names of the log files and crash reports of `files`, a JSON array, to delete at `now` under `retention`, a

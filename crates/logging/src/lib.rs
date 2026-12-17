@@ -5,6 +5,7 @@
 //! - [`Filter`] picks the entries the log viewer shows, by level, module, time and text.
 //! - [`Redactor`] hides the user name in file paths, e-mail addresses, the player's account names and values
 //!   that look like passwords or tokens, before a line is written, shown or exported.
+//! - [`report`] holds crash and diagnostic reports, to preview, trim and export before the player chooses to upload.
 //! - [`retention`] lists the old logs and crash reports to delete under VISION's data retention policy.
 //!
 //! The host writes the log files; this crate decides what goes in them, so that every platform logs the same way.
@@ -21,6 +22,7 @@
 //! );
 //! ```
 
+pub mod report;
 pub mod retention;
 
 use serde::{Deserialize, Serialize};
@@ -230,9 +232,11 @@ fn next_home_folder(text: &str) -> Option<(usize, usize)> {
         .iter()
         .filter_map(|folder| text.find(folder).map(|at| (at, at + folder.len())));
     let lower = text.to_ascii_lowercase();
-    let windows = [":\\users\\", ":/users/"]
-        .into_iter()
-        .filter_map(|folder| lower.find(folder).map(|at| (drive_start(&lower, at), at + folder.len())));
+    let windows = [":\\users\\", ":/users/"].into_iter().filter_map(|folder| {
+        lower
+            .find(folder)
+            .map(|at| (drive_start(&lower, at), at + folder.len()))
+    });
     unix.chain(windows).min()
 }
 

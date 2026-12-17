@@ -511,4 +511,16 @@ assert.equal(fallbackPlan.video, "still_background");
 assert.deepEqual(fallbackPlan.measures.map((measure) => measure.area), ["renderer", "refresh_rate", "video"]);
 assert.throws(() => urg.planFallbacks("5", "{}"));
 
+const crash = JSON.stringify({
+    id: "r1", kind: "crash", created_at: 0, version: "0.1.0", stack: "at /home/kim/main.rs:3",
+    environment: { os: "Linux", gpu: "X" }, log: [{ at: 1, level: "error", module: "render", message: "lost GPU" }],
+});
+const crashPreview = JSON.parse(urg.previewReport(crash, undefined, JSON.stringify([{ environment: "gpu" }, "log"])));
+assert.equal(crashPreview.stack, "at /home/<user>/main.rs:3");
+assert.deepEqual(Object.keys(crashPreview.environment), ["os"]);
+assert.deepEqual(crashPreview.log, []);
+assert.equal(crashPreview.upload.state, "not_uploaded");
+assert.match(urg.reportText(crash), /^URG crash report r1\n/);
+assert.throws(() => urg.reportText("5"));
+
 console.log("urg-wasm smoke test passed");
