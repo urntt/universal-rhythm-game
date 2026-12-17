@@ -130,4 +130,30 @@ const failed = handle(urg, { bytes: new TextEncoder().encode("hello"), to: "rpe"
 assert.equal(failed.ok, false);
 assert.match(failed.error, /cannot tell/);
 
+// Playback timing: a timeline, note spans and a transport driven by a given clock.
+const timed = urg.Chart.read(new TextEncoder().encode("&first=1\n&inote_5=(120){4}1,2h[2:1],E\n"));
+const timeline = timed.timeline();
+assert.equal(timeline.secondsAt(2), 2);
+assert.equal(timeline.step(1.2, "beats", 1), 1.5);
+assert.equal(timeline.step(1, "frames", 1, 50), 1.02);
+assert.equal(JSON.parse(timeline.locate(3)).measure, 1);
+assert.throws(() => timeline.step(1, "bars", 1), /unknown unit/);
+const notes = timed.notes();
+assert.equal(notes.count, 2);
+assert.equal(notes.end, 2.5);
+assert.deepEqual(JSON.parse(notes.overlapping(2, 2)).map((span) => [span.start, span.end, span.line]), [[1.5, 2.5, null]]);
+assert.deepEqual(Array.from(notes.density(1)), [0, 2, 0]);
+assert.throws(() => timed.notes("nope"), /no chart/);
+const transport = new urg.Transport();
+transport.setLoop(0, 1, 2);
+transport.play(10);
+assert.equal(transport.position(12.5), 1.5);
+assert.equal(transport.laps(12.5), 1);
+assert.throws(() => transport.setRate(12.5, 0), /rate/);
+transport.pause(13);
+assert.equal(transport.isPlaying, false);
+transport.setLength(13, 1);
+assert.equal(transport.hasEnded(13), true);
+transport.free();
+
 console.log("urg-wasm smoke test passed");

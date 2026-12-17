@@ -188,6 +188,15 @@ pub enum ApiError {
     /// A result could not be turned into JSON.
     #[error("cannot write JSON: {0}")]
     Json(#[from] serde_json::Error),
+    /// No chart of the document has the ID asked for, or the document has no charts.
+    #[error("no chart has the ID `{0}`")]
+    UnknownChart(String),
+    /// The step unit is not `seconds`, `beats`, `measures` or `frames`.
+    #[error("unknown unit `{0}`; use seconds, beats, measures or frames")]
+    UnknownUnit(String),
+    /// A playback setting was refused.
+    #[error(transparent)]
+    Playback(#[from] urg_playback::PlaybackError),
 }
 
 /// Tells which format some bytes are in. A ZIP archive is a Phira package when it holds a Phira chart and no
@@ -453,6 +462,40 @@ impl Chart {
             undo: self.project.history().map(str::to_owned).collect(),
             redo: self.project.redo_history().map(str::to_owned).collect(),
         }
+    }
+
+    /// The chart with the ID `chart`, or the first chart when `chart` is `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] when no chart has that ID or the document has no charts.
+    pub fn chart(&self, chart: Option<&str>) -> Result<&urg_urc::Chart, ApiError> {
+        let charts = &self.document().charts;
+        match chart {
+            Some(id) => charts.iter().find(|candidate| candidate.id == id),
+            None => charts.first(),
+        }
+        .ok_or_else(|| ApiError::UnknownChart(chart.unwrap_or_default().to_owned()))
+    }
+
+    /// The timeline of a chart, for converting between seconds, beats and measures and stepping a position. See
+    /// [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`].
+    pub fn timeline(&self, chart: Option<&str>) -> Result<urg_playback::Timeline, ApiError> {
+        let timing = &self.chart(chart)?.timing;
+        Ok(urg_playback::Timeline::new(timing.tempo.clone(), timing.offset))
+    }
+
+    /// The time span of every note of a chart. See [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`].
+    pub fn notes(&self, chart: Option<&str>) -> Result<urg_playback::NoteIndex, ApiError> {
+        Ok(urg_playback::NoteIndex::new(self.chart(chart)?))
     }
 
     /// The paths of the resource files the chart holds, in sorted order, relative to the document as its
@@ -753,3 +796,51 @@ pub fn parse_edits(json: &str) -> Result<Vec<Edit>, ApiError> {
 
 #[cfg(test)]
 mod tests;
+
+/// Reads a step unit name: `seconds`, `beats`, `measures` or `frames`, the last at `frames_per_second`.
+///
+/// # Errors
+///
+/// Returns [`ApiError::UnknownUnit`] for any other name.
+pub fn parse_unit(name: &str, frames_per_second: u32) -> Result<urg_playback::Unit, ApiError> {
+    use urg_playback::Unit;
+    match name {
+        "seconds" => Ok(Unit::Seconds),
+        "beats" => Ok(Unit::Beats),
+        "measures" => Ok(Unit::Measures),
+        "frames" => Ok(Unit::Frames {
+            per_second: frames_per_second,
+        }),
+        other => Err(ApiError::UnknownUnit(other.to_owned())),
+    }
+}
+
+/// A note's time span as the JavaScript API returns it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct NoteSpanJson {
+    /// The note's ID.
+    pub id: ObjectId,
+    /// The index of the judgment line the note is on, or `None` for a note on the ring.
+    pub line: Option<usize>,
+    /// When the note is hit, in song seconds.
+    pub start: f64,
+    /// When the note is over, in song seconds.
+    pub end: f64,
+    /// Whether the note is judged.
+    pub judged: bool,
+}
+
+impl From<&urg_playback::NoteSpan> for NoteSpanJson {
+    fn from(span: &urg_playback::NoteSpan) -> Self {
+        Self {
+            id: span.id,
+            line: match span.place {
+                urg_playback::Place::Ring => None,
+                urg_playback::Place::Line(index) => Some(index),
+            },
+            start: span.start,
+            end: span.end,
+            judged: span.is_judged,
+        }
+    }
+}

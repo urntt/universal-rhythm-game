@@ -5,7 +5,9 @@ use urg_converter::{ConversionError, FlickMapping, Options, Strategy, Target};
 use urg_core::Location;
 use urg_urc::package;
 
-use crate::{ApiError, Chart, Format, History, detect, parse_edits, parse_options, parse_target};
+use crate::{
+    ApiError, Chart, Format, History, NoteSpanJson, detect, parse_edits, parse_options, parse_target, parse_unit,
+};
 
 const SIMAI: &[u8] = include_bytes!("../../../tests/samples/simai/features/maidata.txt");
 const RPE: &[u8] = include_bytes!("../../../tests/samples/rpe/features/chart.json");
@@ -512,4 +514,31 @@ fn a_file_that_becomes_a_resource_is_an_undoable_step() {
     assert!(chart.document().resources.is_empty());
     assert!(chart.document().charts.iter().all(|c| c.music.is_none()));
     assert_eq!(chart.file_paths(), ["track.ogg"]);
+}
+
+#[test]
+fn charts_give_their_timeline_and_note_times() {
+    let chart = Chart::read(b"&first=1\n&inote_5=(120){4}1,2h[2:1],E\n", None).expect("the chart reads");
+    let timeline = chart.timeline(None).expect("the first chart");
+    assert_eq!(timeline.seconds_at_f64(2.0), 2.0);
+    assert_eq!(timeline.step(1.2, parse_unit("beats", 60).expect("a unit"), 1), 1.5);
+    assert_eq!(timeline.step(1.0, parse_unit("frames", 50).expect("a unit"), 1), 1.02);
+    assert!(matches!(parse_unit("bars", 60), Err(ApiError::UnknownUnit(name)) if name == "bars"));
+    let id = chart.document().charts[0].id.clone();
+    assert!(chart.timeline(Some(&id)).is_ok());
+    assert!(matches!(chart.notes(Some("nope")), Err(ApiError::UnknownChart(name)) if name == "nope"));
+    let notes = chart.notes(None).expect("the first chart");
+    let spans: Vec<NoteSpanJson> = notes.overlapping(2.0, 2.0).into_iter().map(Into::into).collect();
+    assert_eq!(spans.len(), 1);
+    assert_eq!(
+        (spans[0].line, spans[0].start, spans[0].end, spans[0].judged),
+        (None, 1.5, 2.5, true)
+    );
+    let lines = Chart::read(RPE, None).expect("the sample reads");
+    let notes = lines.notes(None).expect("the first chart");
+    let first: NoteSpanJson = (&notes.spans()[0]).into();
+    assert!(first.line.is_some());
+    assert!(serde_json::to_string(&first).expect("JSON").contains("\"line\":"));
+    let empty = Chart::from_document(urg_urc::Document::new());
+    assert!(matches!(empty.timeline(None), Err(ApiError::UnknownChart(name)) if name.is_empty()));
 }

@@ -1,7 +1,7 @@
 [package]
 name = "urg-wasm"
 version = "0.1.0-alpha.1"
-description = "Chart reading, checking, conversion and export for web pages, as a WebAssembly library."
+description = "Chart reading, checking, conversion, export and playback timing for web pages, as a WebAssembly library."
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
@@ -26,6 +26,7 @@ urg-format-pez.workspace = true
 urg-format-pgr.workspace = true
 urg-format-rpe.workspace = true
 urg-format-simai.workspace = true
+urg-playback.workspace = true
 urg-urc.workspace = true
 
 [dev-dependencies]

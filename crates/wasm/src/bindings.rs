@@ -144,6 +144,23 @@ impl JsChart {
         serde_json::to_string(&self.0.history()).map_err(|error| js_error(&error.into()))
     }
 
+    /// The timeline of the chart with the ID `chart`, or of the first chart, for converting between song seconds,
+    /// beats and measures and for stepping a position.
+    pub fn timeline(&self, chart: Option<String>) -> Result<Timeline, JsError> {
+        self.0
+            .timeline(chart.as_deref())
+            .map(Timeline)
+            .map_err(|error| js_error(&error))
+    }
+
+    /// When each note of the chart with the ID `chart`, or of the first chart, starts and ends.
+    pub fn notes(&self, chart: Option<String>) -> Result<Notes, JsError> {
+        self.0
+            .notes(chart.as_deref())
+            .map(Notes)
+            .map_err(|error| js_error(&error))
+    }
+
     /// The paths of the resource files the chart holds, as a JSON array such as `["song.ogg"]`.
     pub fn files(&self) -> Result<String, JsError> {
         serde_json::to_string(&self.0.file_paths()).map_err(|error| js_error(&error.into()))
@@ -254,5 +271,177 @@ impl Export {
     #[wasm_bindgen(getter)]
     pub fn diagnostics(&self) -> String {
         self.diagnostics.clone()
+    }
+}
+
+/// Song seconds, beats and measures of one chart. Song seconds are the time in the audio, with beat 0 at the chart's
+/// offset.
+#[wasm_bindgen]
+pub struct Timeline(urg_playback::Timeline);
+
+#[wasm_bindgen]
+impl Timeline {
+    /// The song time in seconds of a beat.
+    #[wasm_bindgen(js_name = secondsAt)]
+    pub fn seconds_at(&self, beat: f64) -> f64 {
+        self.0.seconds_at_f64(beat)
+    }
+
+    /// The beat at a song time in seconds.
+    #[wasm_bindgen(js_name = beatAt)]
+    pub fn beat_at(&self, seconds: f64) -> f64 {
+        self.0.beat_at(seconds)
+    }
+
+    /// Where a song time falls, as JSON `{"seconds", "beat", "measure", "beat_in_measure"}`. Measures count from 0
+    /// at beat 0.
+    pub fn locate(&self, seconds: f64) -> Result<String, JsError> {
+        let location = self.0.locate(seconds);
+        serde_json::to_string(&serde_json::json!({
+            "seconds": location.seconds,
+            "beat": location.beat,
+            "measure": location.measure,
+            "beat_in_measure": location.beat_in_measure,
+        }))
+        .map_err(|error| js_error(&error.into()))
+    }
+
+    /// Sets the beats in a measure, 4 unless set. A count that is not above zero is ignored.
+    #[wasm_bindgen(js_name = setBeatsPerMeasure)]
+    pub fn set_beats_per_measure(&mut self, beats: u32) {
+        self.0 = self.0.clone().with_beats_per_measure(urg_core::Rational::from(beats));
+    }
+
+    /// Steps `position` by `count` units, back when `count` is negative. `unit` is `seconds`, `beats`, `measures` or
+    /// `frames`; frames use `framesPerSecond`, 60 unless given. Beats, measures and frames go to the next or previous
+    /// line.
+    pub fn step(
+        &self,
+        position: f64,
+        unit: &str,
+        count: i32,
+        #[wasm_bindgen(js_name = framesPerSecond)] frames_per_second: Option<u32>,
+    ) -> Result<f64, JsError> {
+        let unit = crate::parse_unit(unit, frames_per_second.unwrap_or(60)).map_err(|error| js_error(&error))?;
+        Ok(self.0.step(position, unit, count))
+    }
+}
+
+/// When each note of a chart starts and ends, in song seconds.
+#[wasm_bindgen]
+pub struct Notes(urg_playback::NoteIndex);
+
+#[wasm_bindgen]
+impl Notes {
+    /// The number of notes.
+    #[wasm_bindgen(getter)]
+    pub fn count(&self) -> usize {
+        self.0.spans().len()
+    }
+
+    /// When the last note is over, or `undefined` for a chart with no notes.
+    #[wasm_bindgen(getter)]
+    pub fn end(&self) -> Option<f64> {
+        self.0.end()
+    }
+
+    /// The notes that take any time from `from` to `to`, as a JSON array of `{"id", "line", "start", "end",
+    /// "judged"}` sorted by start. `line` is the index of the judgment line, or `null` on the ring.
+    pub fn overlapping(&self, from: f64, to: f64) -> Result<String, JsError> {
+        let spans: Vec<crate::NoteSpanJson> = self.0.overlapping(from, to).into_iter().map(Into::into).collect();
+        serde_json::to_string(&spans).map_err(|error| js_error(&error.into()))
+    }
+
+    /// How many judged notes start in each stretch of `bucket` seconds from 0 to the end of the last note.
+    pub fn density(&self, bucket: f64) -> Vec<u32> {
+        self.0.density(bucket)
+    }
+}
+
+/// Play, pause, seek, rate and an A-B loop. Every method takes `now`, the page's current time in seconds, such as
+/// `audioContext.currentTime` or `performance.now() / 1000`; the transport never reads a clock itself.
+#[wasm_bindgen]
+pub struct Transport(urg_playback::Transport);
+
+impl Default for Transport {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen]
+impl Transport {
+    /// A paused transport at position 0, at normal speed, with no loop and no length.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self(urg_playback::Transport::new())
+    }
+
+    /// Whether playback is running.
+    #[wasm_bindgen(getter, js_name = isPlaying)]
+    pub fn is_playing(&self) -> bool {
+        self.0.is_playing()
+    }
+
+    /// The playback rate.
+    #[wasm_bindgen(getter)]
+    pub fn rate(&self) -> f64 {
+        self.0.rate()
+    }
+
+    /// The song position in seconds at `now`.
+    pub fn position(&self, now: f64) -> f64 {
+        self.0.position(now).position
+    }
+
+    /// How many times playback has gone back to the loop's start by `now`, since it last started or changed.
+    pub fn laps(&self, now: f64) -> f64 {
+        // A count past 2^53 laps cannot happen in practice; JavaScript numbers hold every smaller count exactly.
+        self.0.position(now).laps as f64
+    }
+
+    /// Whether playback has reached the end of the song by `now`.
+    #[wasm_bindgen(js_name = hasEnded)]
+    pub fn has_ended(&self, now: f64) -> bool {
+        self.0.position(now).has_ended
+    }
+
+    /// Starts playback.
+    pub fn play(&mut self, now: f64) {
+        self.0.play(now);
+    }
+
+    /// Pauses playback.
+    pub fn pause(&mut self, now: f64) {
+        self.0.pause(now);
+    }
+
+    /// Moves to `position` seconds.
+    pub fn seek(&mut self, now: f64, position: f64) -> Result<(), JsError> {
+        self.0.seek(now, position).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Changes the rate, 1 being normal speed.
+    #[wasm_bindgen(js_name = setRate)]
+    pub fn set_rate(&mut self, now: f64, rate: f64) -> Result<(), JsError> {
+        self.0.set_rate(now, rate).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Loops from `start` to `end` seconds, or clears the loop when either is `undefined`.
+    #[wasm_bindgen(js_name = setLoop)]
+    pub fn set_loop(&mut self, now: f64, start: Option<f64>, end: Option<f64>) -> Result<(), JsError> {
+        let range = match (start, end) {
+            (Some(start), Some(end)) => {
+                Some(urg_playback::LoopRange::new(start, end).map_err(|error| js_error(&error.into()))?)
+            }
+            _ => None,
+        };
+        self.0.set_loop(now, range).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Sets the length of the song in seconds, where playback stops, or clears it when `undefined`.
+    #[wasm_bindgen(js_name = setLength)]
+    pub fn set_length(&mut self, now: f64, length: Option<f64>) -> Result<(), JsError> {
+        self.0.set_length(now, length).map_err(|error| js_error(&error.into()))
     }
 }

@@ -68,6 +68,9 @@ JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"]
 | `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai`、`ma2`、`rpe`、`pec`、`pgr` 和 `pbc` 写出对应文件。`pez` 和 `adx` 写出谱面包，布局与 `urg convert` 相同：Phira 谱面包保留资源路径，AstroDX 谱面包只有一个以曲名命名的关卡文件夹，音频、曲绘和视频改名为 `track`、`bg`、`pv`。没有内容的资源报告 `wasm.export.missing_resource` 后跳过，路径不安全的报告 `wasm.export.unsafe_resource` |
 | `chart.exportWithSource(format, source, chartId?)` | 与 `export` 相同，只用于 `pez` 和 `adx`：把 `source`（转换前的谱面）存进包里的 `urg-source.json`，同 `urg convert --keep-source`（D55）。包里的谱面没被改过时，再读取就恢复转换前的文档。其他格式抛出异常 |
 | `chart.pack()` | 把文档和持有的资源文件写成 `.urc` 压缩包，同 `urg pack`；没有内容的资源报告 `urc.pack.missing_resource`。结果与 `export` 一样有 `bytes` 和 `diagnostics` |
+| `chart.timeline(chartId?)` | 按 ID 或第一张谱面的时间轴（`urg_playback::Timeline`，D79）。`secondsAt(beat)` 和 `beatAt(seconds)` 在歌曲秒数与拍之间换算；`locate(seconds)` 返回 JSON `{"seconds", "beat", "measure", "beat_in_measure"}`，小节从第 0 拍起算，默认 4 拍一小节，可用 `setBeatsPerMeasure(n)` 修改；`step(position, unit, count, framesPerSecond?)` 按 `seconds`、`beats`、`measures` 或 `frames`（默认每秒 60 帧）前后移动，拍、小节和帧移到下一条或上一条线。谱面 ID 不存在时抛出异常 |
+| `chart.notes(chartId?)` | 每个音符的起止时间（`urg_playback::NoteIndex`，D78）。`count` 和 `end`（最后一个音符结束的时间）是属性；`overlapping(from, to)` 返回这段时间内的音符，JSON 数组，每项为 `{"id", "line", "start", "end", "judged"}`，`line` 是判定线序号，圆环式为 `null`；`density(bucket)` 返回每 `bucket` 秒开始的判定音符数（`Uint32Array`） |
+| `new Transport()` | 播放、暂停、定位、倍率和 A–B 循环（`urg_playback::Transport`，D77）。每个方法的第一个参数 `now` 是页面当前时间（秒），如 `audioContext.currentTime` 或 `performance.now() / 1000`，库本身不读时钟。`play(now)`、`pause(now)`、`seek(now, position)`、`setRate(now, rate)`、`setLoop(now, start?, end?)`（缺少任一端时取消循环）、`setLength(now, length?)`；`position(now)`、`laps(now)`、`hasEnded(now)` 读取状态，`isPlaying` 和 `rate` 是属性。无效的倍率、位置或循环抛出异常 |
 | `version()` | 库的版本号 |
 
 ## Web Worker 示例
