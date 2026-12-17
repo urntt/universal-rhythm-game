@@ -511,3 +511,23 @@ fn fans_spread_their_drags_and_touch_holds_float() {
     );
     assert!(holds[0].judge_area > holds[1].judge_area);
 }
+
+#[test]
+fn a_slide_whose_star_gives_way_to_its_own_end_key_becomes_a_lone_star() {
+    // Key 1 is held while a tap there starts drags into the next lane, so the star moves to key 2, where the path
+    // already ends.
+    let notes = [
+        r#"{"type":2,"startTime":[0,0,1],"endTime":[2,0,1],"positionX":-472.5}"#.to_string(),
+        r#"{"type":1,"startTime":[0,1,4],"endTime":[0,1,4],"positionX":-472.5}"#.to_string(),
+        drag("0,2,4", -337.5),
+        drag("0,3,4", -337.5),
+    ];
+    let (ring, codes) = rpe_to_ring(&rpe_line(&notes.join(","), ""));
+    assert!(codes.iter().any(|code| code == "convert.key_taken"), "{codes:?}");
+    assert_eq!(ring.len(), 2, "{ring:?}");
+    assert!(matches!(ring[0].kind, RingNoteKind::Hold { key, .. } if key.number() == 1));
+    assert!(matches!(
+        ring[1].kind,
+        RingNoteKind::Tap { key, style: urg_urc::ring::TapStyle::Star } if key.number() == 2
+    ));
+}
