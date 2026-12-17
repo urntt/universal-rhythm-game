@@ -113,6 +113,12 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 如果想下次从曲库打开，可以收藏谱面。URG 默认保留原始格式。桌面端还可以引用已有谱面目录，直接读取原文件。每张曲目卡对应一个谱包，点击卡片上的难度标签即可切换难度。
 
+## 切换曲库视图
+
+曲库有四种视图：列表每行显示一张曲目卡和各难度，网格突出曲绘，紧凑视图同屏显示更多曲目，表格可以在设置中自选列，默认显示曲名、曲师、难度、BPM、时长和最佳成绩。默认连续滚动，也可以在设置中改为分页，每页 10 到 500 张，默认 50 张。
+
+打开谱面再返回时，URG 会回到原来的位置。如果你改了排序，选中的谱面移到了别处，曲库会滚动到它，分页时会跳到它所在的页。
+
 ## 移出曲库或删除谱面
 
 **移出曲库**只把谱面从曲库列表中拿掉，文件保持原样。以引用方式加入的谱面移出后，刷新曲库时不会再被加回来。
@@ -524,6 +530,12 @@ After that, once URG has loaded it goes straight to the page you choose in Setti
 For a quick preview, open a local chart file or chart package. You won't need an account or have to upload anything. URG won't keep a copy of the file after you close the preview.
 
 To open the chart from your library later, save it to your collection. URG keeps the original format by default. On desktop, you can also link an existing chart folder and read its files in place. Each song card represents one package. Select a difficulty tag on the card to switch difficulties.
+
+## Switch the library view
+
+The library has four views. List shows one song card a row with its difficulties, Grid puts the illustrations first, Compact fits more songs on the screen, and Table shows the columns you pick in Settings: by default the title, artist, difficulties, BPM, length and best score. The library scrolls continuously by default. You can switch to pages of 10 to 500 songs in Settings, 50 by default.
+
+When you open a chart and come back, URG returns to where you were. If you changed the sort and the selected chart moved, the library scrolls to it, or opens its page when you use pages.
 
 ## Remove a chart from the library or delete it
 

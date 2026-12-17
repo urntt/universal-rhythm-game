@@ -47,6 +47,11 @@
 //! assert_eq!(hits.len(), 1);
 //! assert_eq!(hits[0].levels, [1]);
 //! ```
+//!
+//! [`browse`] lays the results out in the four library views, in pages or a virtual list, and finds the place to
+//! come back to.
+
+pub mod browse;
 
 use std::cmp::Ordering;
 use std::collections::HashMap;

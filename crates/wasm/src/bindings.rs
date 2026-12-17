@@ -888,6 +888,44 @@ pub fn pick_card(hits: &str, seed: u32) -> Result<Option<String>, JsError> {
         .transpose()
 }
 
+/// The cards to draw in the library (D173), as JSON `{per_row, first, end}`: cards `first` to `end` (exclusive)
+/// among `count` results, `per_row` to a row. `settings` is JSON `{view, paging, page_size, columns}`, with `view`
+/// `list`, `grid`, `compact` or `table` and `paging` `scroll` or `pages`, each optional; `viewport` is JSON `{width,
+/// height, scroll}`; `metrics` is JSON `{row_height, cell_width}`, or the view's default sizes when left out. Under
+/// pages, pass the cards of the page as `count` and add the page's start. Throws for JSON that cannot be read.
+#[wasm_bindgen(js_name = libraryWindow)]
+pub fn library_window(count: u32, settings: &str, viewport: &str, metrics: Option<String>) -> Result<String, JsError> {
+    let shown = crate::library_window(count as usize, settings, viewport, metrics.as_deref())
+        .map_err(|error| js_error(&error))?;
+    serde_json::to_string(&shown).map_err(|error| js_error(&error.into()))
+}
+
+/// Where to come back to in the library (D173), as JSON `{page, scroll}`. `place` is JSON `{page, scroll}` as the
+/// host saved it on leaving, `selected` the index of the selected card among the `count` results now, or
+/// `undefined` when the search no longer finds it; the rest as `libraryWindow` takes it. The saved place stays
+/// when it still shows the selected card, and moves as little as it must otherwise. Throws for JSON that cannot be
+/// read.
+#[wasm_bindgen(js_name = restoreLibraryPlace)]
+pub fn restore_library_place(
+    place: &str,
+    selected: Option<u32>,
+    count: u32,
+    settings: &str,
+    viewport: &str,
+    metrics: Option<String>,
+) -> Result<String, JsError> {
+    let restored = crate::restore_library_place(
+        place,
+        selected.map(|index| index as usize),
+        count as usize,
+        settings,
+        viewport,
+        metrics.as_deref(),
+    )
+    .map_err(|error| js_error(&error))?;
+    serde_json::to_string(&restored).map_err(|error| js_error(&error.into()))
+}
+
 /// An input offset suggestion from press `offsets` in seconds, negative when early, such as the `offset` of the
 /// judgments of earlier runs or a key judge's `pressOffsets()`, as `calibrateTaps` returns it.
 #[wasm_bindgen(js_name = calibrateOffsets)]

@@ -189,6 +189,10 @@ pub enum ApiError {
     /// A result could not be turned into JSON.
     #[error("cannot write JSON: {0}")]
     Json(#[from] serde_json::Error),
+    /// Library view settings, a viewport, sizes or a saved place are not JSON as `libraryWindow` and
+    /// `restoreLibraryPlace` take them (D173).
+    #[error("invalid library view: {0}")]
+    Browse(serde_json::Error),
     /// A selection or a clip is not JSON as `Chart.copy` and `Chart.paste` take them (D172).
     #[error("invalid selection or clip: {0}")]
     ClipJson(serde_json::Error),
@@ -3152,6 +3156,66 @@ pub fn plan_restore(chain: &str, categories: &str, local: &str) -> Result<Vec<ur
 pub fn pick_card(hits: &str, seed: u64) -> Result<Option<urg_library::Hit>, ApiError> {
     let hits: Vec<urg_library::Hit> = serde_json::from_str(hits).map_err(ApiError::Library)?;
     Ok(urg_library::pick(&hits, seed).cloned())
+}
+
+fn browse_inputs(
+    settings: &str,
+    viewport: &str,
+    metrics: Option<&str>,
+) -> Result<
+    (
+        urg_library::browse::Settings,
+        urg_library::browse::Viewport,
+        urg_library::browse::Metrics,
+    ),
+    ApiError,
+> {
+    let settings: urg_library::browse::Settings = serde_json::from_str(settings).map_err(ApiError::Browse)?;
+    let viewport = serde_json::from_str(viewport).map_err(ApiError::Browse)?;
+    let metrics = match metrics {
+        Some(metrics) => serde_json::from_str(metrics).map_err(ApiError::Browse)?,
+        None => urg_library::browse::Metrics::for_view(settings.view),
+    };
+    Ok((settings, viewport, metrics))
+}
+
+/// The cards to draw among `count` results for the library view `settings`, JSON `{view, paging, page_size,
+/// columns}`, and the visible part `viewport`, JSON `{width, height, scroll}`, with the card sizes `metrics`, JSON
+/// `{row_height, cell_width}`, or the view's defaults (`urg_library::browse`, D173).
+///
+/// # Errors
+///
+/// [`ApiError::Browse`] for settings, a viewport or sizes that are not such JSON.
+pub fn library_window(
+    count: usize,
+    settings: &str,
+    viewport: &str,
+    metrics: Option<&str>,
+) -> Result<urg_library::browse::Shown, ApiError> {
+    let (settings, viewport, metrics) = browse_inputs(settings, viewport, metrics)?;
+    Ok(urg_library::browse::window(count, &settings, &metrics, &viewport))
+}
+
+/// The page and scroll offset to come back to after leaving the library at `place`, JSON `{page, scroll}`, with the
+/// selected card at `selected` among `count` results, as [`library_window`] takes the rest (`urg_library::browse`,
+/// D173).
+///
+/// # Errors
+///
+/// [`ApiError::Browse`] for a place, settings, a viewport or sizes that are not such JSON.
+pub fn restore_library_place(
+    place: &str,
+    selected: Option<usize>,
+    count: usize,
+    settings: &str,
+    viewport: &str,
+    metrics: Option<&str>,
+) -> Result<urg_library::browse::Restored, ApiError> {
+    let place = serde_json::from_str(place).map_err(ApiError::Browse)?;
+    let (settings, viewport, metrics) = browse_inputs(settings, viewport, metrics)?;
+    Ok(urg_library::browse::restore(
+        &place, selected, count, &settings, &metrics, &viewport,
+    ))
 }
 
 /// Checks a JSON array of mods as `urg_gameplay::mods` describes them.

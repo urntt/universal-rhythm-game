@@ -1477,6 +1477,20 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn library_views_draw_and_restore() {
+    let viewport = r#"{"width": 800, "height": 600, "scroll": 0}"#;
+    let shown = crate::library_window(1000, r#"{"view": "grid"}"#, viewport, None).unwrap();
+    assert_eq!((shown.per_row, shown.end), (4, 20));
+    let sizes = r#"{"row_height": 100, "cell_width": 0}"#;
+    let back = crate::restore_library_place(r#"{"scroll": 50}"#, Some(20), 100, "{}", viewport, Some(sizes)).unwrap();
+    assert_eq!(back.scroll, 1500.0);
+    assert!(matches!(
+        crate::library_window(1, "5", viewport, None),
+        Err(ApiError::Browse(_))
+    ));
+}
+
+#[test]
 fn copied_notes_paste_as_one_step() {
     let mut chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
     let notes: Vec<_> = chart.chart(None).unwrap().ring.as_ref().unwrap().notes[..2]
