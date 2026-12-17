@@ -37,7 +37,7 @@
 - 保留原来的难度编号；没有编号的谱面依次分配空闲编号并报告 `simai.export.assigned_difficulty`。
 - 未知的 `&key=value` 命令原样写回。
 - 星星时值优先写成 `[B#d:n]` 等与原写法相同的形式；无法用有限小数写出的秒数报告 `simai.export.inexact_number`。
-- `{n}` 和 `[d:n]` 里的数不超过 2147483647。MajdataPlay 2.1 使用的 MajSimai 3.0 读不了更大的数，会不声不响地跳过整个音符（旧项目 [universal-rhythm-chart](https://github.com/urntt/universal-rhythm-chart) 按其源码核对）。需要更大的数时，时间和长度取到最近的 1/384 拍并报告 `simai.export.rounded`，误差不超过 1/768 拍。分母很大的拍位通常来自从 RPE 转换过来的谱面。
+- `{n}` 和 `[d:n]` 里的数不超过 2147483647。MajdataPlay 2.1 使用的 MajSimai 3.0 读不了更大的数，会不声不响地跳过整个音符（旧项目 [universal-rhythm-chart](https://github.com/urntt/universal-rhythm-chart) 按其源码核对）。需要更大的数时，时间和长度取到最近的 1/384 拍并报告 `simai.export.rounded`，误差不超过 1/768 拍。两个时间之间的间隔只能用比 1/384 拍更细的分音写准、又要写超过 64 个逗号时也这样取整，否则一个分母上百万的拍位就要写出上百万个逗号（暂定决策 D65）。分母很大的拍位通常来自从 RPE 转换过来的谱面。
 
 因此往返测试比较的是读取后的语义（音符、拍位、时值、修饰符），不比较文本。
 

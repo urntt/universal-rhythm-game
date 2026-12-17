@@ -503,7 +503,10 @@ pub fn write_chart(
         let mut gap = gap;
         // A rounded gap can overshoot the next timing point by a fraction of a step; the next gap then starts there.
         let overshot = next.is_some_and(|next| next > position) && !gap.is_positive();
-        if new_division > MAX_NUMBER || overshot {
+        // A gap that lands only on a grid finer than the rounding grid and still needs many commas, such as a
+        // time from an RPE chart with a denominator in the millions, would fill the chart with commas.
+        let crowded = count > MAX_GAP_COMMAS && new_division > 4 * ROUNDING_STEPS;
+        if new_division > MAX_NUMBER || overshot || crowded {
             let step = Rational::new(1, ROUNDING_STEPS).unwrap_or(Rational::ONE);
             gap = gap.round_to(ROUNDING_STEPS).unwrap_or(gap).max(step);
             (new_division, count) = division_for(gap, division.max(1));
@@ -551,8 +554,8 @@ pub fn write_chart(
         writer.diagnostics.push(Diagnostic::warning(
             "simai.export.rounded",
             format!(
-                "{} time(s) or length(s) needed numbers above 2147483647, which MajSimai skips, and were rounded to \
-                 the nearest 1/{ROUNDING_STEPS} beat",
+                "{} time(s) or length(s) needed numbers above 2147483647, which MajSimai skips, or many commas on a \
+                 grid finer than 1/{ROUNDING_STEPS} beat, and were rounded to the nearest 1/{ROUNDING_STEPS} beat",
                 writer.rounded
             ),
         ));

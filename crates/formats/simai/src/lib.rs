@@ -627,6 +627,27 @@ mod tests {
     }
 
     #[test]
+    fn a_fine_time_far_from_the_last_note_is_rounded_instead_of_filling_the_chart_with_commas() {
+        let text = "&inote_1=(120){4}1,2,E\n";
+        let mut document = Simai.import(text.as_bytes()).unwrap().document;
+        let ring = document.charts[0].ring.as_mut().unwrap();
+        // Exact, this needs a {6543720} division and more than a million commas.
+        ring.notes[1].beat = Rational::new(3_000_001, 1_635_930).unwrap();
+        let exported = Simai.export(&document, &ExportOptions::default()).unwrap();
+        let written = String::from_utf8(exported.bytes).unwrap();
+        assert!(
+            exported.diagnostics.iter().any(|d| d.code == "simai.export.rounded"),
+            "{:?}",
+            exported.diagnostics
+        );
+        assert!(written.len() < 2000, "{written}");
+        let back = Simai.import(written.as_bytes()).unwrap().document;
+        let beat = back.charts[0].ring.as_ref().unwrap().notes[1].beat;
+        let error = beat.checked_sub(Rational::new(3_000_001, 1_635_930).unwrap()).unwrap();
+        assert!(error.abs() <= Rational::new(1, 768).unwrap(), "{beat}");
+    }
+
+    #[test]
     fn numbers_beyond_majsimai_are_rounded() {
         let text = "&inote_1=(120){4}1,2h[4:1],3,E\n";
         let mut document = Simai.import(text.as_bytes()).unwrap().document;
