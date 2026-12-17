@@ -9,6 +9,7 @@
 //! - every object ID, with a line's parent given by the parent's place among the lines instead;
 //! - how a tap is drawn (round or star), whether a slide head is drawn as a star or a tap, and Touch fireworks;
 //! - line names, textures, draw order, colors, text events, and the drawn size and hit sound of line notes;
+//! - time signatures, which only decide where bar lines are drawn (D233);
 //! - extension data, which holds what URG does not model and so does not play, such as the difficulty number and
 //!   version a source format wrote.
 //!
@@ -68,6 +69,7 @@ fn playable(chart: &Chart) -> Value {
     chart.illustration = None;
     chart.video = None;
     chart.extensions = Extensions::default();
+    chart.timing.meters.clear();
     let tempo = chart.timing.tempo.clone();
     if let Some(ring) = &mut chart.ring {
         for note in &mut ring.notes {
@@ -278,6 +280,18 @@ mod tests {
                 "chart {index} hashes like an earlier one"
             );
         }
+    }
+
+    #[test]
+    fn time_signatures_do_not_count() {
+        let tap = ring("a", r#"{"id": 1, "beat": "0", "type": "tap", "key": 1}"#);
+        let mut waltz = tap.clone();
+        waltz.timing.meters.push(crate::meter::Meter {
+            beat: urg_core::Rational::from(4),
+            numerator: 3,
+            denominator: 4,
+        });
+        assert_eq!(waltz.content_hash(), tap.content_hash());
     }
 
     #[test]
