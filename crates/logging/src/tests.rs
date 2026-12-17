@@ -199,3 +199,12 @@ fn files_from_the_future_count_as_new() {
     let files = [file("a.log", Kind::Log, 30, 1)];
     assert!(plan(&files, 0, &Retention::default()).is_empty());
 }
+
+#[test]
+fn an_address_after_a_wide_character_is_hidden() {
+    let redactor = Redactor::new();
+    assert_eq!(redactor.redact("\u{fffd}@d.kn"), "\u{fffd}@d.kn");
+    assert_eq!(redactor.redact("邮箱：kim@example.com"), "邮箱：<email>");
+    assert_eq!(redactor.redact("é@example.com"), "é@example.com");
+    assert_eq!(redactor.redact("\u{fffd}:\\Users\\kim\\a"), "\u{fffd}:\\Users\\<user>\\a");
+}

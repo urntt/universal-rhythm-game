@@ -232,8 +232,17 @@ fn next_home_folder(text: &str) -> Option<(usize, usize)> {
     let lower = text.to_ascii_lowercase();
     let windows = [":\\users\\", ":/users/"]
         .into_iter()
-        .filter_map(|folder| lower.find(folder).map(|at| (at.saturating_sub(1), at + folder.len())));
+        .filter_map(|folder| lower.find(folder).map(|at| (drive_start(&lower, at), at + folder.len())));
     unix.chain(windows).min()
+}
+
+/// Where a Windows path whose `:` is at `colon` starts: at its drive letter, or at the `:` when the character before
+/// it is not one, which may take more than a byte.
+fn drive_start(text: &str, colon: usize) -> usize {
+    match text.as_bytes()[..colon].last() {
+        Some(letter) if letter.is_ascii_alphabetic() => colon - 1,
+        _ => colon,
+    }
 }
 
 fn is_email_local(c: char) -> bool {
@@ -251,9 +260,11 @@ fn hide_emails(text: &str) -> String {
         if at < copied {
             continue;
         }
+        // The address starts after the last character that cannot be in one, which may take more than a byte.
         let start = text[copied..at]
-            .rfind(|c: char| !is_email_local(c))
-            .map_or(copied, |end| copied + end + 1);
+            .char_indices()
+            .rfind(|&(_, c)| !is_email_local(c))
+            .map_or(copied, |(end, c)| copied + end + c.len_utf8());
         let domain_end = text[at + 1..]
             .find(|c: char| !is_email_domain(c))
             .map_or(text.len(), |end| at + 1 + end);
