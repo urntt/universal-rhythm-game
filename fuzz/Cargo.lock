@@ -424,6 +424,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-editor"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "urg-core",
+ "urg-gameplay",
+ "urg-urc",
+ "zip",
+]
+
+[[package]]
 name = "urg-format-adx"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -513,6 +526,7 @@ dependencies = [
  "urg-analyzer",
  "urg-converter",
  "urg-core",
+ "urg-editor",
  "urg-format-adx",
  "urg-format-ma2",
  "urg-format-pbc",

@@ -57,6 +57,7 @@ pub mod snap;
 pub mod stress;
 pub mod sync;
 pub mod templates;
+pub mod urt;
 pub mod versions;
 pub mod workbench;
 

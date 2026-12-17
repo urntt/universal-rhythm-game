@@ -15,6 +15,7 @@ serde_json = "1"
 urg-analyzer = { path = "../crates/analyzer" }
 urg-converter = { path = "../crates/converter" }
 urg-core = { path = "../crates/core" }
+urg-editor = { path = "../crates/editor" }
 urg-format-adx = { path = "../crates/formats/adx" }
 urg-format-ma2 = { path = "../crates/formats/ma2" }
 urg-format-pbc = { path = "../crates/formats/pbc" }

@@ -734,6 +734,7 @@ assert.deepEqual(JSON.parse(urg.pluginUpdate("base", plugins, JSON.stringify([{ 
 });
 assert.throws(() => urg.readPluginPackage(new Uint8Array()), /plugin package/);
 assert.throws(() => urg.readResourcePack(new Uint8Array()), /resource pack/);
+assert.throws(() => urg.readTemplatePackage(new Uint8Array()), /template package/);
 const hud = { id: "neon", name: "Neon", hud: { combo: { anchor: "top" } } };
 assert.deepEqual(JSON.parse(urg.hudLayout(JSON.stringify(hud), 200, 100)), { combo: [100, 0] });
 const markup = JSON.parse(urg.parseMarkup("[b]Hard[/b] [icon=star]"));

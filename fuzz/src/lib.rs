@@ -464,9 +464,23 @@ const BUNDLE_FILES: usize = 256;
 /// The most bytes a fuzzed bundle may unpack to.
 const BUNDLE_SIZE: u64 = 8 << 20;
 
-/// Reads `input` as a plugin package and as a `.urs` resource pack and checks them. A pack description that was
-/// read must also write out again and read back.
+/// Reads `input` as a plugin package, a `.urs` resource pack and a `.urt` template package and checks them. A pack
+/// or template description that was read must also write out again and read back.
 pub fn exercise_bundles(input: &[u8]) {
+    let template_limits = urg_urc::package::UnpackLimits {
+        max_entries: BUNDLE_FILES,
+        max_entry_size: BUNDLE_SIZE,
+        max_total_size: BUNDLE_SIZE,
+    };
+    if let Ok(contents) = urg_editor::urt::read_archive(std::io::Cursor::new(input), template_limits) {
+        let _ = contents.check();
+        let mut written = std::io::Cursor::new(Vec::new());
+        urg_editor::urt::write_archive(&contents.description, std::iter::empty::<(&str, &[u8])>(), &mut written)
+            .expect("a template description that was read writes out again");
+        written.set_position(0);
+        let back = urg_editor::urt::read_archive(written, template_limits).expect("a written template reads back");
+        assert_eq!(back.description.id, contents.description.id, "the template keeps its ID");
+    }
     let plugin_limits = urg_plugin::package::Limits {
         max_files: BUNDLE_FILES,
         max_total_size: BUNDLE_SIZE,

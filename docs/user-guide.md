@@ -253,6 +253,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 复用模板时，只需调整这些值，其余部分保持原样。例如，把副歌演出的持续时间从 8 拍改成 16 拍，原来在第 4 拍转到一半的判定线会改在第 8 拍转到一半。纹理和音效只能引用模板或工程内的文件。模板引用了不存在的参数、默认值超出范围或某个参数从未用到时，URG 会提示；只有从未用到的参数不影响使用。
 
+模板以 `.urt` 文件分享。一个 `.urt` 装一个模板：带可调参数的演出模板、用基础交互制作的新音符，或者从谱面复制的一组音符和判定线，以及它用到的纹理和音效，还写明名称、作者、版本和授权。导入前 URG 只读取说明和文件列表，列出缺少的文件和模板本身的问题；路径指向包外或体积过大的文件会被拒绝。
+
 ## 让音符演奏旋律
 
 可以把乐曲中的声音分配给音符，作为按键音：伴奏照常播放，旋律由玩家击打音符奏出。每个按键音可以分别设置：
@@ -817,6 +819,8 @@ From the workbench you can start a test playback (the chart plays itself and the
 You can save an animation, an effect, a group of judgment lines or a whole presentation section as a template, reuse it in this chart or in other projects, and share it with other charters. When you save it, you decide which values others can adjust, such as colors, durations in beats, repeat counts, textures and sounds, and give each a default and an allowed range.
 
 When you reuse a template, you only adjust those values, and everything else stays as it was. For example, if you change a chorus effect from 8 beats to 16, a judgment line that was halfway through its turn at beat 4 is now halfway at beat 8. Textures and sounds can only point to files inside the template or project. URG warns you when a template uses a value it doesn't define, has a default outside its range, or has a value it never uses. Only an unused value still lets you use the template.
+
+Templates are shared as `.urt` files. A `.urt` file holds one template: a presentation template with adjustable values, a new kind of note built from basic interactions, or a set of notes and judgment lines copied from a chart, together with the textures and sounds it uses and its name, author, version and licence. Before importing, URG only reads the description and the list of files, and lists missing files and problems with the template itself. Files whose paths point outside the package, or that are too large, are refused.
 
 ## Let notes play the melody
 

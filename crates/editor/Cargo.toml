@@ -16,6 +16,7 @@ thiserror.workspace = true
 urg-core.workspace = true
 urg-gameplay.workspace = true
 urg-urc.workspace = true
+zip.workspace = true
 
 [features]
 # Implements `schemars::JsonSchema` for `Edit` and `ChartInfo`, to generate the JSON Schema of the edits.

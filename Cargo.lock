@@ -1860,6 +1860,7 @@ dependencies = [
  "urg-core",
  "urg-gameplay",
  "urg-urc",
+ "zip",
 ]
 
 [[package]]

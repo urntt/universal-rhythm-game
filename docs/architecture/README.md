@@ -106,6 +106,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 - `templates` 对应[演出模板与导入素材](../../VISION.md#演出模板与导入素材)（D196）。`Template` 把一段动画、特效、判定线组合或演出片段保存为 JSON，并列出制作者开放的 `Param`：数值、整数、拍数、颜色、纹理、音效、文字和开关，各带默认值和可选范围。内容中的 `{"$param": 名称}` 在填写时换成选定的值，数值参数可加 `scale` 和 `offset`，让关键帧随持续时间按比例移动；`{"$literal": …}` 原样保留。`check` 列出版本、参数、占位符和未使用参数的问题，`instantiate` 校验选定的值、补上默认值并返回替换后的内容。占位符只替换整个值，不执行任何表达式。
 - `notes` 对应[基础交互与自定义音符](../../VISION.md#基础交互与自定义音符)（D206）。`NoteTemplate` 由若干 `Step` 组成，每步是一种 `Interaction`（Press、Release、Sustain、Contact、Follow、Flick、Direction、Repeat、Avoid、Analog、Motion），带起始拍和持续拍，`after` 列出必须先成功的前面步骤。`Constraints` 限定手指（任意、同一根、不同手指）、左右手和输入设备，`Group` 把两步以上组合为同时、依次或任选其一。Direction 只给前一步的 Flick 或 Follow 规定方向，与它同属一个阶段，其余每步各是一个阶段，`scoring` 是 `urg_gameplay::compound::Note`，阶段数必须一致。`check` 一次列出版本、名称、步数、时间、孤立的方向、角度、次数与模拟量范围、体感名称、触发条件、分组、阶段数和计分设置的问题。音符模板的外观、动画和音效沿用 `templates`，跨音符的约束和放置后的输入判定留待游玩界面。
+- `urt` 读写 `.urt` 模板包（D214），对应 VISION [原生文件格式与封装](../../VISION.md#原生文件格式与封装)。包是 ZIP，`template.json` 是 `Description`：格式版本、ID、名称、作者、版本、授权、来源，以及一个 `Item`——带参数的演出模板（`presentation`）、音符模板（`note`）或剪贴板片段（`clip`），按 `{"kind", "body"}` 标记。`read_archive` 经 `urg_urc::package::ArchiveFiles` 读取，与 `.urc` 一样拒绝不安全或超出限制的压缩包，`template.json` 最大 8 MiB；`Contents::check` 列出格式过新、名称为空、模板自身的问题，以及演出模板的纹理和音效参数默认值指向包里没有的文件。规范草案见 [URT 1](../specifications/urt/README.md)。
 
 ### urg-playback
 

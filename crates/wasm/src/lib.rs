@@ -267,6 +267,9 @@ pub enum ApiError {
     /// A Phira resource pack cannot be read (D192).
     #[error(transparent)]
     PhiraPack(#[from] urg_resources::phira::PackError),
+    /// A `.urt` template package cannot be read (D214).
+    #[error(transparent)]
+    TemplatePackage(#[from] urg_editor::urt::UrtError),
     /// A `.urs` resource pack cannot be read (D208).
     #[error(transparent)]
     ResourcePack(#[from] urg_resources::urs::PackError),
@@ -3567,6 +3570,30 @@ pub fn read_resource_pack(bytes: &[u8]) -> Result<ResourcePackView, ApiError> {
     Ok(ResourcePackView {
         problems: contents.check(),
         provides: contents.description.pack().provides.into_iter().collect(),
+        contents,
+    })
+}
+
+/// What a `.urt` template package holds (`urg_editor::urt`, D214).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TemplatePackageView {
+    /// Its description and files.
+    pub contents: urg_editor::urt::Contents,
+    /// What is wrong with it; none for one that can be imported.
+    pub problems: Vec<urg_editor::urt::Problem>,
+}
+
+/// Reads the `.urt` template package `bytes` without unpacking it (D214).
+///
+/// # Errors
+///
+/// [`ApiError::TemplatePackage`] for bytes that are not a template package, or one that is unsafe or larger than the
+/// default limits.
+pub fn read_template_package(bytes: &[u8]) -> Result<TemplatePackageView, ApiError> {
+    use urg_editor::urt;
+    let contents = urt::read_archive(std::io::Cursor::new(bytes), urg_urc::package::UnpackLimits::default())?;
+    Ok(TemplatePackageView {
+        problems: contents.check(),
         contents,
     })
 }

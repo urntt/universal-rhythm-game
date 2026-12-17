@@ -683,6 +683,16 @@ pub fn read_resource_pack(bytes: &[u8]) -> Result<String, JsError> {
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// Reads a `.urt` template package without unpacking it (D214), as JSON `{contents: {description, files}, problems}`.
+/// `description` is its `template.json`: `{format, id, name, author?, version?, license?, based_on?, item}`, with
+/// `item` `{"kind": "presentation", body}` for a template with parameters, `{"kind": "note", body}` for a note
+/// template or `{"kind": "clip", body}` for notes and lines to paste. Throws for bytes that are not such a package.
+#[wasm_bindgen(js_name = readTemplatePackage)]
+pub fn read_template_package(bytes: &[u8]) -> Result<String, JsError> {
+    let view = crate::read_template_package(bytes).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
 /// Rich text for display (D211), as JSON `{pieces, problems}`: each piece is `{"kind": "text", text, style}` or
 /// `{"kind": "icon", name, style}`, with `style` `{bold, italic, underline, color?, size}`. Tags are `[b]`, `[i]`,
 /// `[u]`, `[color=#RRGGBB]`, `[size=1.5]` and `[icon=name]`; `\[` writes a bracket. What cannot be read is shown as

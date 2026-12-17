@@ -2354,6 +2354,24 @@ fn plugin_packages_load_what_fits_the_platform() {
 }
 
 #[test]
+fn template_packages_read_with_their_problems() {
+    use crate::read_template_package;
+    let description = br#"{"id": "flash", "name": "Flash", "item": {"kind": "presentation", "body": {
+        "name": "Flash", "params": [{"name": "image", "kind": {"type": "texture", "default": "flash.png"}}],
+        "content": {"image": {"$param": "image"}}}}}"#;
+    let view = read_template_package(&zip_of(&[("template.json", description)])).expect("the package reads");
+    assert_eq!(
+        view.problems,
+        [urg_editor::urt::Problem::MissingFile {
+            path: "flash.png".to_owned()
+        }]
+    );
+    let view = read_template_package(&zip_of(&[("template.json", description), ("flash.png", b"png")])).unwrap();
+    assert!(view.problems.is_empty());
+    assert!(matches!(read_template_package(b""), Err(ApiError::TemplatePackage(_))));
+}
+
+#[test]
 fn resource_packs_read_and_lay_out_their_widgets() {
     use crate::{hud_layout, read_resource_pack};
     let description = br#"{"id": "neon", "name": "Neon",
