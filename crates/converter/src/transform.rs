@@ -5,7 +5,8 @@
 //! with the other hand or check how it reads the other way round. Ring charts can be mirrored either way and rotated
 //! by whole keys. Line charts can be mirrored either way and turned half a circle; other rotations would push lines
 //! off a canvas that is wider than it is tall. A [`NoteChange`] turns every ring note into a break, an EX note or a
-//! touch note, hides slide heads, or turns touches into taps. [`random`] picks a transform from a seed.
+//! touch note, hides slide heads, or turns touches into taps. [`random`] picks a transform from a seed, and [`shuffle`]
+//! moves each ring note on its own, as S-Random.
 //!
 //! # Examples
 //!
@@ -268,6 +269,117 @@ pub fn random(chart: &Chart, seed: u64) -> Vec<Transform> {
     transforms
 }
 
+/// The number of ring symmetries a shuffled note picks from: eight rotations, each with or without a mirror.
+const SYMMETRIES: u64 = 16;
+
+/// Moves each ring note of `chart` on its own, the S-Random of VISION's chart transforms: every tap, hold, slide and
+/// touch gets one of the ring's 16 mirrors and rotations, picked from `seed`, so a slide keeps its shape and a
+/// touch hold its area group while the chart as a whole loses its patterns.
+///
+/// Notes are moved in time order. A tap, hold or slide head avoids the keys that another note takes at the same
+/// beat or that a hold keeps down then, trying the symmetries in a random order; a note for which every key is
+/// taken stays where it is and is counted in [`Applied::skipped`]. Slides with a hidden head press no key and take
+/// none. Touches in the `C` area stay. Line charts have no S-Random and stay as they are. The same seed gives the
+/// same chart on every platform.
+///
+/// # Examples
+///
+/// ```
+/// use urg_converter::transform::shuffle;
+/// use urg_format_simai::Simai;
+/// use urg_urc::ChartFormat;
+/// use urg_urc::ring::RingNoteKind;
+///
+/// let mut document = Simai.import(b"&inote_5=(120){4}1/5,2,3,4\n")?.document;
+/// let chart = &mut document.charts[0];
+/// shuffle(chart, 7);
+/// let keys: Vec<u8> = chart.ring.as_ref().expect("a ring chart").notes.iter().filter_map(|note| match note.kind {
+///     RingNoteKind::Tap { key, .. } => Some(key.number()),
+///     _ => None,
+/// }).collect();
+/// // The two notes of the first beat still land on two different keys.
+/// assert_ne!(keys[0], keys[1]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn shuffle(chart: &mut Chart, seed: u64) -> Applied {
+    let mut applied = Applied::default();
+    let tempo = chart.timing.tempo.clone();
+    let Some(ring) = &mut chart.ring else {
+        return applied;
+    };
+    let mut order: Vec<usize> = (0..ring.notes.len()).collect();
+    order.sort_by_key(|&index| ring.notes[index].beat);
+    // The keys pressed at each beat, and the keys held down from a beat to an end beat.
+    let mut pressed: HashSet<(Rational, u8)> = HashSet::new();
+    let mut held: Vec<(u8, Rational, Rational)> = Vec::new();
+    let mut state = seed;
+    for index in order {
+        state = mix(state);
+        let note = &mut ring.notes[index];
+        let beat = note.beat;
+        let pressed_key = match &note.kind {
+            RingNoteKind::Raw { .. } => {
+                applied.raw_notes += 1;
+                continue;
+            }
+            RingNoteKind::Tap { key, .. } | RingNoteKind::Hold { key, .. } => Some(*key),
+            RingNoteKind::Slide { key, head, .. } => (!matches!(head, SlideHead::Hidden { .. })).then_some(*key),
+            RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. } => None,
+        };
+        let is_free = |key: Key| {
+            let number = key.number();
+            !pressed.contains(&(beat, number))
+                && !held
+                    .iter()
+                    .any(|&(held_key, from, to)| held_key == number && from <= beat && beat <= to)
+        };
+        let mut chosen = None;
+        for offset in 0..SYMMETRIES {
+            let map = symmetry((state + offset) % SYMMETRIES);
+            if pressed_key.is_none_or(|key| is_free(map.key(key))) {
+                chosen = Some(map);
+                break;
+            }
+        }
+        let Some(map) = chosen else {
+            applied.skipped += 1;
+            if let Some(key) = pressed_key {
+                pressed.insert((beat, key.number()));
+            }
+            continue;
+        };
+        map_ring_note(&mut note.kind, map);
+        if let Some(key) = pressed_key.map(|key| map.key(key)) {
+            pressed.insert((beat, key.number()));
+            if let RingNoteKind::Hold { duration, .. } = &note.kind
+                && let Ok(end) = duration.end_beat(beat, &tempo)
+            {
+                held.push((key.number(), beat, end));
+            }
+        }
+    }
+    applied
+}
+
+/// The ring symmetry numbered `index`, 0 to 15: a rotation by `index mod 8` keys, after a left and right mirror
+/// when `index >= 8`.
+fn symmetry(index: u64) -> RingMap {
+    let steps = i32::try_from(index % 8).unwrap_or(0);
+    if index >= 8 {
+        RingMap {
+            is_mirror: true,
+            key_offset: (steps - 1).rem_euclid(8),
+            edge_offset: steps,
+        }
+    } else {
+        RingMap {
+            is_mirror: false,
+            key_offset: steps,
+            edge_offset: steps,
+        }
+    }
+}
+
 /// SplitMix64's finalizer, which spreads nearby seeds over all of `u64`.
 fn mix(seed: u64) -> u64 {
     let mut z = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -432,21 +544,29 @@ fn touch_in_place(note: &mut RingNote) -> Option<TouchArea> {
 fn apply_ring(ring: &mut RingPlayfield, map: RingMap) -> usize {
     let mut raw_notes = 0;
     for note in &mut ring.notes {
-        match &mut note.kind {
-            RingNoteKind::Tap { key, .. } | RingNoteKind::Hold { key, .. } => *key = map.key(*key),
-            RingNoteKind::Touch { area, .. } | RingNoteKind::TouchHold { area, .. } => *area = map.area(*area),
-            RingNoteKind::Slide { key, tracks, .. } => {
-                *key = map.key(*key);
-                for segment in tracks.iter_mut().flat_map(|track| &mut track.segments) {
-                    segment.end = map.key(segment.end);
-                    segment.via = segment.via.map(|via| map.key(via));
-                    map.shape(&mut segment.shape);
-                }
-            }
-            RingNoteKind::Raw { .. } => raw_notes += 1,
+        if !map_ring_note(&mut note.kind, map) {
+            raw_notes += 1;
         }
     }
     raw_notes
+}
+
+/// Moves one ring note as `map` says, and returns whether it could: raw notes cannot be read and stay.
+fn map_ring_note(kind: &mut RingNoteKind, map: RingMap) -> bool {
+    match kind {
+        RingNoteKind::Tap { key, .. } | RingNoteKind::Hold { key, .. } => *key = map.key(*key),
+        RingNoteKind::Touch { area, .. } | RingNoteKind::TouchHold { area, .. } => *area = map.area(*area),
+        RingNoteKind::Slide { key, tracks, .. } => {
+            *key = map.key(*key);
+            for segment in tracks.iter_mut().flat_map(|track| &mut track.segments) {
+                segment.end = map.key(segment.end);
+                segment.via = segment.via.map(|via| map.key(via));
+                map.shape(&mut segment.shape);
+            }
+        }
+        RingNoteKind::Raw { .. } => return false,
+    }
+    true
 }
 
 /// Mirrors a line playfield left and right, or up and down when `is_vertical`.

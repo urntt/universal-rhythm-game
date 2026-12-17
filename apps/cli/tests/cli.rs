@@ -1950,6 +1950,12 @@ fn convert_mirrors_rotates_and_changes_notes() {
     assert_eq!(first.stdout, second.stdout, "the same seed picks the same way");
     assert_ne!(first.stdout, plain.stdout);
 
+    let shuffled = || urg(&["convert", path(&simai), "--to", "simai", "-o", "-", "--shuffle", "3"]);
+    let (first, second) = (shuffled(), shuffled());
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert_eq!(first.stdout, second.stdout, "the same seed shuffles the same way");
+    assert_ne!(first.stdout, plain.stdout);
+
     let rpe = samples().join("rpe/features/chart.json");
     for seed in ["1", "2", "3"] {
         let turned = urg(&["convert", path(&rpe), "--to", "rpe", "-o", "-", "--random", seed]);

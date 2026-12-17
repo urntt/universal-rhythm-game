@@ -41,6 +41,11 @@ pub enum Mod {
         /// The seed: the same seed picks the same one.
         seed: u64,
     },
+    /// Move each note on its own to a key picked from a seed, as S-Random.
+    Shuffle {
+        /// The seed: the same seed moves the notes the same way.
+        seed: u64,
+    },
     /// Play the song faster or slower. The pitch stays unless `nightcore` is set, as VISION's default.
     Rate {
         /// The playback rate, above zero.
@@ -114,9 +119,11 @@ impl Mod {
     /// The kind of mod.
     pub const fn category(&self) -> Category {
         match self {
-            Self::MirrorLeftRight | Self::MirrorUpDown | Self::Rotate { .. } | Self::Random { .. } => {
-                Category::Transform
-            }
+            Self::MirrorLeftRight
+            | Self::MirrorUpDown
+            | Self::Rotate { .. }
+            | Self::Random { .. }
+            | Self::Shuffle { .. } => Category::Transform,
             Self::Rate { .. } | Self::NoteSpeed { .. } => Category::Speed,
             Self::Hidden | Self::Sudden | Self::FadeOut | Self::FadeIn => Category::Visual,
             Self::Strict { .. } | Self::Windows { .. } => Category::Difficulty,
@@ -157,6 +164,7 @@ impl Mod {
             Self::MirrorUpDown => "mirror_up_down",
             Self::Rotate { .. } => "rotate",
             Self::Random { .. } => "random",
+            Self::Shuffle { .. } => "shuffle",
             Self::Rate { .. } => "rate",
             Self::NoteSpeed { .. } => "note_speed",
             Self::Hidden => "hidden",
@@ -367,6 +375,7 @@ mod tests {
         let mods = [
             Mod::MirrorUpDown,
             Mod::Random { seed: 7 },
+            Mod::Shuffle { seed: 7 },
             Mod::Sudden,
             Mod::NoteSpeed { scale: 3.0 },
             Mod::Rate {

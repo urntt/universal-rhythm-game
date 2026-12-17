@@ -39,6 +39,7 @@ pub struct Settings {
     pub mirror: Option<MirrorArg>,
     pub rotate: Option<i32>,
     pub random: Option<u64>,
+    pub shuffle: Option<u64>,
     pub notes: Option<NotesArg>,
 }
 
@@ -61,6 +62,7 @@ impl Settings {
             mirror: self.mirror.or(below.mirror),
             rotate: self.rotate.or(below.rotate),
             random: self.random.or(below.random),
+            shuffle: self.shuffle.or(below.shuffle),
             notes: self.notes.or(below.notes),
         }
     }
@@ -111,12 +113,13 @@ impl Settings {
         }
     }
 
-    /// The mirror, rotation, random transform and note change to make after converting.
+    /// The mirror, rotation, random transform, shuffle and note change to make after converting.
     pub fn mods(&self) -> Mods {
         Mods {
             mirror: self.mirror,
             rotate: self.rotate,
             random: self.random,
+            shuffle: self.shuffle,
             notes: self.notes,
         }
     }
@@ -283,8 +286,9 @@ name = "{artist}/{title}"
 
     #[test]
     fn presets_can_mirror_rotate_and_change_notes() -> Result<()> {
-        let config =
-            Config::parse("[presets.practice]\nmirror = \"up-down\"\nrotate = -1\nrandom = 7\nnotes = \"all-ex\"\n")?;
+        let config = Config::parse(
+            "[presets.practice]\nmirror = \"up-down\"\nrotate = -1\nrandom = 7\nshuffle = 9\nnotes = \"all-ex\"\n",
+        )?;
         let settings = config.resolve(Some("practice"), Settings::default())?;
         assert_eq!(
             settings.mods(),
@@ -292,6 +296,7 @@ name = "{artist}/{title}"
                 mirror: Some(MirrorArg::UpDown),
                 rotate: Some(-1),
                 random: Some(7),
+                shuffle: Some(9),
                 notes: Some(NotesArg::AllEx),
             }
         );

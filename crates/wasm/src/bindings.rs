@@ -1284,6 +1284,18 @@ impl JsChart {
         serde_json::to_string(&randomized).map_err(|error| js_error(&error.into()))
     }
 
+    /// Moves each ring note of the chart with the ID `chart`, or the first chart, on its own to a mirror or rotation
+    /// picked from `seed` (S-Random, D185), as one undoable step called `label`. Notes at the same beat, and notes
+    /// while a hold is down, keep to different keys. Returns JSON `{"raw_notes", "skipped"}`, with `skipped` the
+    /// notes left in place because every key was taken (left out when there are none). Line charts stay as they are.
+    pub fn shuffle(&mut self, label: &str, seed: u32, chart: Option<String>) -> Result<String, JsError> {
+        let applied = self
+            .0
+            .shuffle(label, chart.as_deref(), u64::from(seed))
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
+    }
+
     /// Changes every ring note of the chart with the ID `chart`, or the first chart, as one undoable step called
     /// `label`. `change` is JSON `{"kind": "all_break"}`, `{"kind": "all_ex"}` or `{"kind": "all_touch"}`. Returns
     /// JSON `{"raw_notes", "added"}` with the IDs of added notes (`added` is left out when there are none).

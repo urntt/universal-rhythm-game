@@ -152,6 +152,9 @@ const randomized = JSON.parse(turned.randomize("Random", 5));
 assert.deepEqual(randomized, JSON.parse(urg.Chart.read(simai).randomize("Random", 5)));
 assert.ok(randomized.transforms.length > 0);
 assert.equal(turned.undo(), "Random");
+const shuffled = JSON.parse(turned.shuffle("S-Random", 5));
+assert.deepEqual(shuffled, JSON.parse(urg.Chart.read(simai).shuffle("S-Random", 5)));
+assert.equal(shuffled.raw_notes, 0);
 turned.free();
 assert.throws(
     () => urg.Chart.read(rpe, "rpe").transform("Turn", JSON.stringify({ kind: "rotate", steps: 2 })),

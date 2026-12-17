@@ -168,15 +168,16 @@ pub(crate) struct Mods {
     mirror: Option<MirrorArg>,
     rotate: Option<i32>,
     random: Option<u64>,
+    shuffle: Option<u64>,
     notes: Option<NotesArg>,
 }
 
 impl Mods {
-    /// Applies the mods to every chart of `document`, mirror first, then the rotation, the random mirror or rotation
-    /// and the note change, and returns warnings for notes they left as they
-    /// were or removed, and for note changes when the output, written as `to`, keeps no ring notes.
+    /// Applies the mods to every chart of `document`, mirror first, then the rotation, the random mirror or rotation,
+    /// the S-Random shuffle and the note change, and returns warnings for notes they left as they were or removed,
+    /// and for note changes when the output, written as `to`, keeps no ring notes.
     pub(crate) fn apply(self, document: &mut urg_urc::Document, to: Format) -> Result<Vec<Diagnostic>> {
-        use urg_converter::transform::{NoteChange, Transform, apply, change_notes, random};
+        use urg_converter::transform::{NoteChange, Transform, apply, change_notes, random, shuffle};
         let transforms = [
             self.mirror.map(|mirror| match mirror {
                 MirrorArg::LeftRight => Transform::MirrorLeftRight,
@@ -199,6 +200,19 @@ impl Mods {
                 raw_notes = apply(chart, transform)
                     .with_context(|| format!("chart `{}`", chart.id))?
                     .raw_notes;
+            }
+            if let Some(seed) = self.shuffle {
+                let applied = shuffle(chart, seed);
+                raw_notes = raw_notes.max(applied.raw_notes);
+                if applied.skipped > 0 {
+                    diagnostics.push(Diagnostic::warning(
+                        "cli.mods.unshuffled_notes",
+                        format!(
+                            "chart `{}`: {} notes found every key taken and stayed where they were",
+                            chart.id, applied.skipped
+                        ),
+                    ));
+                }
             }
             if let Some(change) = change {
                 if !to.writes_ring() || chart.ring.as_ref().is_none_or(|ring| ring.notes.is_empty()) {
@@ -292,6 +306,9 @@ struct ConversionArgs {
     /// Mirror or turn the converted chart in a way picked from this seed; the same seed picks the same way.
     #[arg(long, value_name = "SEED")]
     random: Option<u64>,
+    /// Move each ring note of the converted chart on its own, as S-Random, in a way picked from this seed.
+    #[arg(long, value_name = "SEED")]
+    shuffle: Option<u64>,
     /// Change every ring note of the converted chart.
     #[arg(long, value_enum)]
     notes: Option<NotesArg>,
@@ -315,6 +332,7 @@ impl ConversionArgs {
             mirror: self.mirror,
             rotate: self.rotate,
             random: self.random,
+            shuffle: self.shuffle,
             notes: self.notes,
         };
         config::settings(self.config.as_deref(), self.preset.as_deref(), flags)

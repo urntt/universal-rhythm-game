@@ -473,3 +473,97 @@ fn random_picks_every_symmetry_but_the_chart_itself() {
     }
     assert_eq!(seen.len(), 3);
 }
+
+fn key_numbers_at(chart: &Chart) -> Vec<(urg_core::Rational, u8)> {
+    let ring = chart.ring.as_ref().expect("a ring chart");
+    ring.notes
+        .iter()
+        .filter_map(|note| match &note.kind {
+            RingNoteKind::Tap { key, .. } | RingNoteKind::Hold { key, .. } | RingNoteKind::Slide { key, .. } => {
+                Some((note.beat, key.number()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn shuffle_moves_notes_on_their_own_without_sharing_a_key() {
+    let original = ring_chart();
+    let mut moved_any = false;
+    for seed in 0..50 {
+        let mut chart = original.clone();
+        let applied = super::shuffle(&mut chart, seed);
+        let mut again = original.clone();
+        super::shuffle(&mut again, seed);
+        assert_eq!(chart, again, "the same seed gives the same chart");
+        assert_eq!(applied.skipped, 0);
+        let keys = key_numbers_at(&chart);
+        let distinct: std::collections::BTreeSet<_> = keys.iter().collect();
+        assert_eq!(
+            distinct.len(),
+            keys.len(),
+            "two notes share a key at one beat with seed {seed}"
+        );
+        moved_any |= keys != key_numbers_at(&original);
+        let document = Document {
+            charts: vec![chart],
+            ..sample("simai/features/maidata.txt", &Simai)
+        };
+        assert!(urg_urc::validate::validate(&document).is_empty());
+    }
+    assert!(moved_any);
+}
+
+#[test]
+fn shuffle_keeps_slide_shapes_valid() {
+    for seed in 0..20 {
+        let mut document = Simai.import(SHAPES).expect("the chart reads").document;
+        super::shuffle(&mut document.charts[0], seed);
+        assert!(urg_urc::validate::validate(&document).is_empty(), "seed {seed}");
+    }
+}
+
+#[test]
+fn shuffle_leaves_a_note_where_it_is_when_every_key_is_held() {
+    let source = b"&inote_5=(120){4}1h[1:1]/2h[1:1]/3h[1:1]/4h[1:1]/5h[1:1]/6h[1:1]/7h[1:1]/8h[1:1],3,E\n";
+    let mut document = Simai.import(source).expect("the chart reads").document;
+    let applied = super::shuffle(&mut document.charts[0], 3);
+    assert_eq!(applied.skipped, 1);
+    let ring = document.charts[0].ring.as_ref().expect("a ring chart");
+    let holds: std::collections::BTreeSet<u8> = ring
+        .notes
+        .iter()
+        .filter_map(|note| match &note.kind {
+            RingNoteKind::Hold { key, .. } => Some(key.number()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(holds.len(), 8);
+    assert!(
+        ring.notes
+            .iter()
+            .any(|note| matches!(&note.kind, RingNoteKind::Tap { key: k, .. } if *k == key(3)))
+    );
+}
+
+#[test]
+fn shuffle_symmetries_are_the_mirrors_and_rotations() {
+    for steps in 0..8 {
+        let mut plain = ring_chart();
+        let mut turned = plain.clone();
+        apply(&mut turned, Transform::MirrorLeftRight).unwrap();
+        apply(&mut turned, Transform::Rotate { steps }).unwrap();
+        let map = super::symmetry(8 + u64::try_from(steps).unwrap());
+        super::apply_ring(plain.ring.as_mut().unwrap(), map);
+        assert_eq!(plain, turned);
+    }
+}
+
+#[test]
+fn shuffle_leaves_line_charts_as_they_are() {
+    let mut chart = sample("rpe/features/chart.json", &Rpe).charts.remove(0);
+    let before = chart.clone();
+    assert_eq!(super::shuffle(&mut chart, 1), super::Applied::default());
+    assert_eq!(chart, before);
+}
