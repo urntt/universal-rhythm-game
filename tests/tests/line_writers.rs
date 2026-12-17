@@ -1,17 +1,21 @@
 //! Property tests for the RPE, PEC, official Phigros and PBC writers: whatever linear motion and notes a judgment
 //! line chart has, writing it and reading it back keeps every note and the value of every property at every moment.
+//! Converting such a chart to the ring gives a chart that validates and that Simai and MA2 write and read back.
 
 use proptest::prelude::*;
-use urg_core::{Rational, TempoChange, TempoMap};
+use urg_converter::{Strategy as Conversion, Target, convert};
+use urg_core::{Rational, Severity, TempoChange, TempoMap};
+use urg_format_ma2::Ma2;
 use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
+use urg_format_simai::Simai;
 use urg_urc::animation::number_at;
 use urg_urc::line::{
     Easing, Event, EventLayer, EventValue, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide,
 };
-use urg_urc::{Chart, ChartFormat, Document, ExportOptions, Extensions, ObjectId};
+use urg_urc::{Chart, ChartFormat, Document, ExportOptions, Extensions, ObjectId, validate};
 
 /// Values may differ by this much after the unit conversions and rounding of the written numbers.
 const TOLERANCE: f64 = 1e-5;
@@ -317,6 +321,35 @@ proptest! {
         let written = Pbc.export(&document, &ExportOptions::default()).expect("PBC writes");
         let read = Pbc.import(&written.bytes).expect("PBC reads back");
         compare_within(&document, &read.document, PBC_TOLERANCE, Some(speed_end(&document)))?;
+    }
+
+    /// Converting is lossy by design, so this checks only that the result validates without errors and that each
+    /// ring format writes it and reads it back without errors.
+    #[test]
+    fn converting_to_a_ring_gives_charts_every_ring_format_reads(
+        (layers, notes) in lines_strategy(),
+        second in proptest::option::of((1..QUARTERS, 60..240i64)),
+    ) {
+        let document = chart(layers, &notes, true, tempo(second));
+        let (ring, _) = convert(&document, Target::Ring, Conversion::BestEffort)
+            .map_err(|error| TestCaseError::fail(format!("does not convert to a ring: {error}")))?;
+        let problems = validate(&ring);
+        prop_assert!(problems.iter().all(|problem| problem.severity != Severity::Error), "{:?}", problems);
+        let formats: [&dyn ChartFormat; 2] = [&Simai, &Ma2];
+        for format in formats {
+            let written = format
+                .export(&ring, &ExportOptions::default())
+                .map_err(|error| TestCaseError::fail(format!("{} does not write: {error}", format.name())))?;
+            let read = format
+                .import(&written.bytes)
+                .map_err(|error| TestCaseError::fail(format!("{} does not read: {error}", format.name())))?;
+            prop_assert!(
+                read.diagnostics.iter().all(|problem| problem.severity != Severity::Error),
+                "{}: {:?}",
+                format.name(),
+                read.diagnostics
+            );
+        }
     }
 }
 
