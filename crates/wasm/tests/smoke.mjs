@@ -236,6 +236,14 @@ assert.equal(JSON.parse(resume.phase(2)).position, 8);
 assert.equal(resume.count(3.5), 1);
 assert.equal(resume.count(4), undefined);
 assert.throws(() => new urg.Resume(10, 1, -1), /rewind or countdown/);
+const device = new urg.Offsets(0.2, undefined, 0.01, 0.03);
+const adjusted = device.plus(new urg.Offsets(-0.05));
+assert.ok(Math.abs(adjusted.audio - 0.15) < 1e-12);
+assert.ok(Math.abs(device.inputAt(10, 1) - 9.79) < 1e-12);
+assert.ok(Math.abs(device.drawAt(10, 2) - 9.6) < 1e-12);
+assert.ok(Math.abs(device.hitsoundAt(12, 1) - 11.97) < 1e-12);
+assert.throws(() => new urg.Offsets(3), /calibration offset/);
+assert.throws(() => device.plus(new urg.Offsets(1.9)), /calibration offset/);
 resume.free();
 
 // Full-screen key judgment of a judgment-line chart.

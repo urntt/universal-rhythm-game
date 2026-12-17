@@ -15,6 +15,8 @@
 //!   trajectories, and finds the stretches that need more fingers at once than a player has to spare.
 //! - [`Veil`] says how visible a note is under Hidden, Sudden, fade out and fade in, from how far along its approach
 //!   it is.
+//! - [`Offsets`] holds the calibration center's audio, visual, input and hit sound offsets and says which song time
+//!   to hear, draw, judge an input at and start a hit sound at.
 //! - [`ResumeRules`] plans how play picks up after a pause: a countdown, a replay before the pause point and
 //!   judging again from it.
 //!
@@ -41,6 +43,7 @@
 
 mod fingers;
 mod notes;
+mod offsets;
 mod resume;
 mod timeline;
 mod transport;
@@ -48,6 +51,7 @@ mod veil;
 
 pub use fingers::{AutoFingers, Crowd, Finger, PRESS_SECONDS};
 pub use notes::{NoteIndex, NoteSpan, Place};
+pub use offsets::{MAX_OFFSET, Offsets};
 pub use resume::{Phase, Resume, ResumeRules};
 
 pub use timeline::{Accent, Click, Location, MAX_CLICKS, Timeline, Unit};
@@ -74,4 +78,7 @@ pub enum PlaybackError {
     /// A rewind or countdown must be a finite number of seconds, 0 or more.
     #[error("a rewind or countdown must be a finite number of seconds, 0 or more, not {0}")]
     InvalidWait(f64),
+    /// A calibration offset must be a finite number of seconds within [`MAX_OFFSET`] either way.
+    #[error("a calibration offset must be a finite number of seconds from -2 to 2, not {0}")]
+    InvalidOffset(f64),
 }

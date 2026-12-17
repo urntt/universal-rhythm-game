@@ -90,6 +90,7 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、gameplay、playback、Si
 - `AutoFingers::crowded(limit)` 按指定手指数检查手法可行性（D103），找出同时需要超过 `limit` 根手指的时段：Tap、星星头和 Touch 只在判定时刻占一根手指（为画面显示而停留的 0.1 秒不算），Hold、Touch Hold 和移动中的每条 Slide 路径从开始占到结束；`most()` 给出同时需要的最多手指数。
 - `Veil` 给出 Hidden、Sudden、渐隐和渐显下音符的不透明度（D110）：接近进度从音符出现的 0 到到达判定点的 1，由宿主按自己的流速用 `approach(appear, judge, now)` 求出；`Cover::Late` 隐藏接近的后段，`Cover::Early` 隐藏前段，`from` 到 `to` 之间线性变化，两者相等时立即出现或消失。预设 `HIDDEN`、`SUDDEN`、`FADE_OUT`、`FADE_IN` 只是默认值，可由玩家调整。
 - `ResumeRules { rewind, countdown }` 规划暂停后的恢复（D114）：先倒计时（画面停在回放起点），再从暂停点之前回放，到暂停点恢复判定。两段时长都按现实秒数计，变速练习时准备时间不变；`REPLAY`（回放 3 秒，VISION 的示例）为默认，另有 `COUNTDOWN`（只倒计时 3 秒）和 `IMMEDIATE`（直接继续）。`Resume::phase(elapsed)` 给出倒计时、回放或判定阶段与歌曲位置，`count(elapsed)` 给出要显示的倒计时数字。回放阶段只负责时间，按住的键在恢复判定时交给判定器的 `hold_keys`，不计分也不产生额外的 Miss。
+- `Offsets { audio, visual, input, hitsound }` 保存校准中心的四种偏移（D120），单位为真实秒，晚为正：声音晚多久被听到、画面晚多久被看到、输入晚多久到达游戏、打击音比音乐再晚多久被听到。歌曲按音频时钟播放，玩家听到的歌曲时间比播放头晚 `audio`；`heard`、`draw_at`、`input_at` 和 `hitsound_at` 按播放倍率换算成歌曲秒数，分别给出此刻听到的时间、这一帧应绘制的时间、输入交给判定的时间和打击音的开始位置。`plus` 叠加设备配置与单张谱面的调整，不影响其他歌曲和设备；`check` 拒绝非有限值和超过 `MAX_OFFSET`（2 秒）的值。校准建议（D113）的 `offset` 加到 `input` 上即可采纳。
 
 ### urg-gameplay
 

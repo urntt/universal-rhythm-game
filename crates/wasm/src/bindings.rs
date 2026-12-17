@@ -1139,3 +1139,87 @@ impl Resume {
         self.0.count(elapsed)
     }
 }
+
+/// The calibration center's offsets, as `urg_playback::Offsets` keeps them: how many real seconds late sound is
+/// heard (`audio`), frames are seen (`visual`), inputs arrive (`input`) and hit sounds are heard beyond the music
+/// (`hitsound`), each positive when late. Save them per device, and add a chart's own adjustment with `plus`.
+#[wasm_bindgen]
+pub struct Offsets(urg_playback::Offsets);
+
+#[wasm_bindgen]
+impl Offsets {
+    /// Offsets in real seconds, each 0 unless given and no further than 2 seconds either way.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        audio: Option<f64>,
+        visual: Option<f64>,
+        input: Option<f64>,
+        hitsound: Option<f64>,
+    ) -> Result<Offsets, JsError> {
+        urg_playback::Offsets {
+            audio: audio.unwrap_or(0.0),
+            visual: visual.unwrap_or(0.0),
+            input: input.unwrap_or(0.0),
+            hitsound: hitsound.unwrap_or(0.0),
+        }
+        .check()
+        .map(Self)
+        .map_err(|error| js_error(&error.into()))
+    }
+
+    /// How late sound is heard.
+    #[wasm_bindgen(getter)]
+    pub fn audio(&self) -> f64 {
+        self.0.audio
+    }
+
+    /// How late frames are seen.
+    #[wasm_bindgen(getter)]
+    pub fn visual(&self) -> f64 {
+        self.0.visual
+    }
+
+    /// How late inputs arrive. To take a calibration suggestion, add its `offset` to this.
+    #[wasm_bindgen(getter)]
+    pub fn input(&self) -> f64 {
+        self.0.input
+    }
+
+    /// How late hit sounds are heard, beyond the music.
+    #[wasm_bindgen(getter)]
+    pub fn hitsound(&self) -> f64 {
+        self.0.hitsound
+    }
+
+    /// These offsets and `other` together, such as a device's and a chart's own adjustment.
+    pub fn plus(&self, other: &Offsets) -> Result<Offsets, JsError> {
+        self.0
+            .plus(other.0)
+            .check()
+            .map(Self)
+            .map_err(|error| js_error(&error.into()))
+    }
+
+    /// The song time the player hears when the playhead is at `position`, playing at `rate`.
+    pub fn heard(&self, position: f64, rate: f64) -> f64 {
+        self.0.heard(position, rate)
+    }
+
+    /// The song time to draw the frame for at playhead `position`.
+    #[wasm_bindgen(js_name = drawAt)]
+    pub fn draw_at(&self, position: f64, rate: f64) -> f64 {
+        self.0.draw_at(position, rate)
+    }
+
+    /// The song time of an input that reached the game at playhead `position`, to give to a judge.
+    #[wasm_bindgen(js_name = inputAt)]
+    pub fn input_at(&self, position: f64, rate: f64) -> f64 {
+        self.0.input_at(position, rate)
+    }
+
+    /// The playhead position at which to start a hit sound so that it is heard with song time `at`.
+    #[wasm_bindgen(js_name = hitsoundAt)]
+    pub fn hitsound_at(&self, at: f64, rate: f64) -> f64 {
+        self.0.hitsound_at(at, rate)
+    }
+}
