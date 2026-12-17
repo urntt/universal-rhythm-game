@@ -1917,6 +1917,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-playback"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "proptest",
+ "thiserror",
+ "urg-core",
+]
+
+[[package]]
 name = "urg-tests"
 version = "0.0.0"
 dependencies = [

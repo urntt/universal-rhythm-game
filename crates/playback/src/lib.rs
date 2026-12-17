@@ -1,0 +1,57 @@
+//! Playback control and the timeline for Universal Rhythm Game.
+//!
+//! This crate holds the parts of a chart player that depend on nothing but time, so that they can be tested without
+//! a window, a GPU or a sound card:
+//!
+//! - [`Transport`] keeps the song position as playback starts, pauses, seeks, changes rate and loops between two
+//!   points. It never reads a clock itself. Every call takes the host's current time, so the same calls give the same
+//!   positions on any device, and a position is always worked out from the last change rather than added up frame by
+//!   frame. Playing on to a time and seeking straight to the position it reaches therefore agree.
+//! - [`Timeline`] converts between song seconds, beats and measures, and steps the position by seconds, beats,
+//!   measures or frames.
+//!
+//! Positions are song seconds: the time in the audio, with beat 0 at the chart's offset. They can be negative when
+//! the chart starts before the audio.
+//!
+//! ```
+//! use urg_core::{Rational, TempoMap};
+//! use urg_playback::{LoopRange, Timeline, Transport, Unit};
+//!
+//! let timeline = Timeline::new(TempoMap::constant(Rational::from_integer(120)).unwrap(), Rational::ZERO);
+//! let mut transport = Transport::new();
+//! transport.play(10.0);
+//! assert_eq!(transport.position(11.5).position, 1.5);
+//!
+//! // Loop from beat 1 to beat 4: 0.5 s to 2 s at 120 BPM.
+//! transport.set_loop(11.5, Some(LoopRange::new(0.5, 2.0).unwrap())).unwrap();
+//! let later = transport.position(12.25);
+//! assert_eq!((later.position, later.laps), (0.75, 1));
+//!
+//! // One beat forward from 0.75 s is the next beat line, at 1 s.
+//! assert_eq!(timeline.step(later.position, Unit::Beats, 1), 1.0);
+//! ```
+
+mod timeline;
+mod transport;
+
+pub use timeline::{Location, Timeline, Unit};
+pub use transport::{LoopRange, Playhead, Transport};
+
+/// Why a playback setting was refused.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+pub enum PlaybackError {
+    /// A rate must be a finite number above zero.
+    #[error("the playback rate must be a finite number above zero, not {0}")]
+    InvalidRate(f64),
+    /// A position or length must be a finite number.
+    #[error("{0} is not a finite position")]
+    NotFinite(f64),
+    /// A loop must end after it starts.
+    #[error("a loop must end after it starts, not run from {start} to {end}")]
+    EmptyLoop {
+        /// Where the loop was to start.
+        start: f64,
+        /// Where the loop was to end.
+        end: f64,
+    },
+}

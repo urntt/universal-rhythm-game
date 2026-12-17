@@ -28,6 +28,7 @@ apps/cli (urg-cli)
       └── crates/core (urg-core)
 
 crates/editor (urg-editor)：制谱核心，依赖 crates/urc
+crates/playback (urg-playback)：播放控制与时间轴，只依赖 crates/core
 crates/wasm (urg-wasm)：网页用，依赖 converter、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
@@ -75,6 +76,13 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、Simai、MA2、RPE、PEC�
 - 资源用 `SetResource`（按 ID 新增或替换）和 `RemoveResource` 编辑，谱面的名称、等级、谱师和所用音频、曲绘、视频用 `SetChartInfo` 一并替换。谱面只能指向已有的资源，仍被谱面使用的资源不能删除。圆环式的变速（`<HS*x>`、`<SV*x>`）用 `SetSpeedChanges` 整组替换，按拍位排序（D70）。
 - 每项编辑在内部拆成带列表位置的基本操作，执行后得到逆操作。撤销和重做都是倒序执行逆操作，因此不需要为每种编辑单独写撤销逻辑。
 - 历史条数上限可设置，超出时丢弃最早的步骤。关闭后保留历史、自动保存与版本对比尚未实现。
+
+### urg-playback
+
+播放器中只与时间有关的部分，不依赖窗口、图形和声卡，可以单独测试（D77）。
+
+- `Transport` 记录播放、暂停、定位、倍率和 A–B 循环。它不自己读时钟，每个方法都接收宿主当前的时间，只保存最近一次变化，每次按它算出位置，因此逐帧取位置不会累积误差，连续播放到某一时刻与直接定位到该位置一致。宿主时钟回退时位置不动。循环在位置到达终点时回到起点，并在 `Playhead::laps` 中计数，供判定区分第几遍，避免同一音符重复计分；变化时已经越过终点的位置继续播放。设置歌曲长度后，播放到末尾停住，再次播放从循环起点或开头开始。
+- `Timeline` 在歌曲秒数、拍和小节之间换算，并按秒、拍、小节或帧前后移动。拍线和小节线先用有理数精确算出再换成浮点数，所以从任意位置移动到同一条线得到同一个值；正好在线上时前进到下一条，后退到上一条。URC 0.1 没有拍号，小节默认 4 拍，可由调用方指定。
 
 ### urg-wasm
 

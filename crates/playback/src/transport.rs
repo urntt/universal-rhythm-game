@@ -1,0 +1,446 @@
+//! Play, pause, seek, rate and A-B loops.
+
+use crate::PlaybackError;
+
+/// The part of the song that playback repeats, from `start` to `end` in song seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LoopRange {
+    start: f64,
+    end: f64,
+}
+
+impl LoopRange {
+    /// Builds a loop from `start` to `end`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlaybackError::NotFinite`] when either end is not finite, and [`PlaybackError::EmptyLoop`] when
+    /// `end` is not after `start`.
+    pub fn new(start: f64, end: f64) -> Result<Self, PlaybackError> {
+        finite(start)?;
+        finite(end)?;
+        if end <= start {
+            return Err(PlaybackError::EmptyLoop { start, end });
+        }
+        Ok(Self { start, end })
+    }
+
+    /// Where the loop starts.
+    pub const fn start(self) -> f64 {
+        self.start
+    }
+
+    /// Where the loop ends and playback goes back to the start.
+    pub const fn end(self) -> f64 {
+        self.end
+    }
+}
+
+/// Where playback is at one moment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Playhead {
+    /// The song position in seconds.
+    pub position: f64,
+    /// How many times playback has gone back to the loop's start since it last started, sought or changed a
+    /// setting. A judge uses this to tell a second pass through the loop from the first, so that notes are not
+    /// scored twice for one pass.
+    pub laps: u64,
+    /// Whether playback has reached the end of the song and stopped there.
+    pub has_ended: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Anchor {
+    Paused { position: f64 },
+    Playing { since: f64, from: f64 },
+}
+
+/// The song position under play, pause, seek, rate changes and an A-B loop.
+///
+/// Every method takes `now`, the host's current time in seconds from any fixed point, such as the audio clock or a
+/// monotonic clock. The transport keeps only the last change and works each position out from it, so a position does
+/// not drift however many frames are drawn. When `now` goes backwards, as a clock read on another thread can,
+/// playback holds still rather than running backwards.
+///
+/// While playing, the position moves at the rate from where playback last changed. When a loop is set and the
+/// position reaches its end, it goes back to its start; a position that is already past the loop's end when playback
+/// changes plays on. With a length set, playback stops at the end of the song.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Transport {
+    anchor: Anchor,
+    rate: f64,
+    range: Option<LoopRange>,
+    length: Option<f64>,
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Transport {
+    /// A paused transport at position 0, at normal speed, with no loop and no length.
+    pub const fn new() -> Self {
+        Self {
+            anchor: Anchor::Paused { position: 0.0 },
+            rate: 1.0,
+            range: None,
+            length: None,
+        }
+    }
+
+    /// Whether playback is running. It stays true after the song ends; see [`Playhead::has_ended`].
+    pub const fn is_playing(&self) -> bool {
+        matches!(self.anchor, Anchor::Playing { .. })
+    }
+
+    /// The playback rate: 1 is normal speed and 0.5 is half speed.
+    pub const fn rate(&self) -> f64 {
+        self.rate
+    }
+
+    /// The loop, if one is set.
+    pub const fn loop_range(&self) -> Option<LoopRange> {
+        self.range
+    }
+
+    /// The length of the song in seconds, if known.
+    pub const fn length(&self) -> Option<f64> {
+        self.length
+    }
+
+    /// Where playback is at `now`.
+    pub fn position(&self, now: f64) -> Playhead {
+        let (since, from) = match self.anchor {
+            Anchor::Paused { position } => {
+                return Playhead {
+                    position,
+                    laps: 0,
+                    has_ended: self.length.is_some_and(|length| position >= length),
+                };
+            }
+            Anchor::Playing { since, from } => (since, from),
+        };
+        let elapsed = if now > since { now - since } else { 0.0 };
+        let raw = from + elapsed * self.rate;
+        if let Some(range) = self.range {
+            let end = self.length.map_or(range.end, |length| range.end.min(length));
+            if from < end && raw >= end && end > range.start {
+                let span = end - range.start;
+                let past = raw - end;
+                let laps = (past / span).floor();
+                let mut position = range.start + (past - laps * span);
+                if position >= end {
+                    position = range.start;
+                }
+                return Playhead {
+                    position,
+                    laps: float_to_laps(laps) + 1,
+                    has_ended: false,
+                };
+            }
+        }
+        match self.length {
+            Some(length) if raw >= length => Playhead {
+                position: length,
+                laps: 0,
+                has_ended: true,
+            },
+            _ => Playhead {
+                position: raw,
+                laps: 0,
+                has_ended: false,
+            },
+        }
+    }
+
+    /// Starts playback at `now` from the current position. At the end of the song it starts again from the loop's
+    /// start, or from 0 when there is no loop or the loop starts after the end. Starting while already playing changes nothing.
+    pub fn play(&mut self, now: f64) {
+        if self.is_playing() {
+            return;
+        }
+        let here = self.position(now);
+        let from = if here.has_ended {
+            self.range
+                .map(LoopRange::start)
+                .filter(|&start| self.length.is_none_or(|length| start < length))
+                .unwrap_or(0.0)
+        } else {
+            here.position
+        };
+        self.anchor = Anchor::Playing { since: now, from };
+    }
+
+    /// Pauses playback at `now`, keeping the position it reached.
+    pub fn pause(&mut self, now: f64) {
+        let position = self.position(now).position;
+        self.anchor = Anchor::Paused { position };
+    }
+
+    /// Moves to `position` at `now`, keeping playback running or paused. A position past the end of the song is
+    /// moved back to the end.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlaybackError::NotFinite`] when `position` is not finite.
+    pub fn seek(&mut self, now: f64, position: f64) -> Result<(), PlaybackError> {
+        finite(position)?;
+        let position = self.length.map_or(position, |length| position.min(length));
+        self.anchor = match self.anchor {
+            Anchor::Paused { .. } => Anchor::Paused { position },
+            Anchor::Playing { .. } => Anchor::Playing {
+                since: now,
+                from: position,
+            },
+        };
+        Ok(())
+    }
+
+    /// Changes the rate at `now` without moving the position.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlaybackError::InvalidRate`] when `rate` is not a finite number above zero.
+    pub fn set_rate(&mut self, now: f64, rate: f64) -> Result<(), PlaybackError> {
+        if !rate.is_finite() || rate <= 0.0 {
+            return Err(PlaybackError::InvalidRate(rate));
+        }
+        self.reanchor(now);
+        self.rate = rate;
+        Ok(())
+    }
+
+    /// Sets or clears the loop at `now` without moving the position.
+    ///
+    /// # Errors
+    ///
+    /// Never fails today; the `Result` leaves room for checks against the song's length.
+    pub fn set_loop(&mut self, now: f64, range: Option<LoopRange>) -> Result<(), PlaybackError> {
+        self.reanchor(now);
+        self.range = range;
+        Ok(())
+    }
+
+    /// Sets or clears the length of the song at `now`. A position past the new end moves back to it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlaybackError::NotFinite`] when `length` is not finite.
+    pub fn set_length(&mut self, now: f64, length: Option<f64>) -> Result<(), PlaybackError> {
+        if let Some(length) = length {
+            finite(length)?;
+        }
+        let position = self.position(now).position;
+        self.length = length;
+        self.seek(now, position)
+    }
+
+    /// Starts the current state again from the position at `now`, so that a change from now on does not alter where
+    /// playback already went.
+    fn reanchor(&mut self, now: f64) {
+        let position = self.position(now).position;
+        self.anchor = match self.anchor {
+            Anchor::Paused { .. } => Anchor::Paused { position },
+            Anchor::Playing { .. } => Anchor::Playing {
+                since: now,
+                from: position,
+            },
+        };
+    }
+}
+
+fn finite(value: f64) -> Result<f64, PlaybackError> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(PlaybackError::NotFinite(value))
+    }
+}
+
+/// Converts a whole, non-negative count of laps; a count too large to hold saturates.
+fn float_to_laps(laps: f64) -> u64 {
+    if laps <= 0.0 {
+        0
+    } else if laps >= u64::MAX as f64 {
+        u64::MAX
+    } else {
+        laps as u64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn a_paused_transport_stays_where_it_is() {
+        let mut transport = Transport::new();
+        assert_eq!(transport.position(5.0).position, 0.0);
+        transport.seek(5.0, 3.0).unwrap();
+        assert_eq!(transport.position(100.0).position, 3.0);
+        assert!(!transport.is_playing());
+    }
+
+    #[test]
+    fn playing_moves_at_the_rate_and_pausing_keeps_the_position() {
+        let mut transport = Transport::new();
+        transport.play(1.0);
+        transport.play(2.0);
+        assert_eq!(transport.position(3.0).position, 2.0);
+        transport.set_rate(3.0, 0.5).unwrap();
+        assert_eq!(transport.position(5.0).position, 3.0);
+        transport.pause(5.0);
+        assert_eq!(transport.position(9.0).position, 3.0);
+        assert_eq!(transport.position(4.0).position, 3.0);
+        transport.play(10.0);
+        assert_eq!(
+            transport.position(9.0).position,
+            3.0,
+            "a clock that goes back holds playback still"
+        );
+        assert_eq!(transport.position(12.0).position, 4.0);
+    }
+
+    #[test]
+    fn a_loop_goes_back_to_its_start_and_counts_laps() {
+        let mut transport = Transport::new();
+        transport
+            .set_loop(0.0, Some(LoopRange::new(2.0, 4.0).unwrap()))
+            .unwrap();
+        transport.play(0.0);
+        assert_eq!(
+            transport.position(3.0),
+            Playhead {
+                position: 3.0,
+                laps: 0,
+                has_ended: false
+            }
+        );
+        assert_eq!(
+            transport.position(4.0),
+            Playhead {
+                position: 2.0,
+                laps: 1,
+                has_ended: false
+            }
+        );
+        assert_eq!(
+            transport.position(9.5),
+            Playhead {
+                position: 3.5,
+                laps: 3,
+                has_ended: false
+            }
+        );
+        transport.seek(9.5, 6.0).unwrap();
+        assert_eq!(
+            transport.position(12.0).position,
+            8.5,
+            "a position past the loop plays on"
+        );
+        transport.set_loop(12.0, None).unwrap();
+        assert_eq!(transport.position(13.0).position, 9.5);
+    }
+
+    #[test]
+    fn playback_stops_at_the_end_and_starts_again_from_the_top() {
+        let mut transport = Transport::new();
+        transport.set_length(0.0, Some(10.0)).unwrap();
+        transport.play(0.0);
+        assert_eq!(
+            transport.position(12.0),
+            Playhead {
+                position: 10.0,
+                laps: 0,
+                has_ended: true
+            }
+        );
+        transport.pause(12.0);
+        assert!(transport.position(12.0).has_ended);
+        transport.play(13.0);
+        assert_eq!(transport.position(14.0).position, 1.0);
+        transport.seek(14.0, 99.0).unwrap();
+        assert_eq!(transport.position(14.0).position, 10.0);
+        transport
+            .set_loop(14.0, Some(LoopRange::new(4.0, 30.0).unwrap()))
+            .unwrap();
+        transport.seek(14.0, 5.0).unwrap();
+        assert_eq!(
+            transport.position(20.0).position,
+            5.0,
+            "a loop past the end wraps at the end"
+        );
+        transport.pause(20.0);
+        transport.set_length(20.0, Some(2.0)).unwrap();
+        assert!(transport.position(20.0).has_ended);
+        transport.play(20.0);
+        assert_eq!(
+            transport.position(20.0).position,
+            0.0,
+            "a loop that starts after the end is not used"
+        );
+        transport.pause(20.0);
+        transport.set_length(20.0, Some(8.0)).unwrap();
+        transport.seek(20.0, 8.0).unwrap();
+        transport.play(20.0);
+        assert_eq!(
+            transport.position(20.0).position,
+            4.0,
+            "the next play starts at the loop's start"
+        );
+    }
+
+    #[test]
+    fn bad_settings_are_refused_and_change_nothing() {
+        let mut transport = Transport::new();
+        let before = transport.clone();
+        assert_eq!(transport.set_rate(0.0, 0.0), Err(PlaybackError::InvalidRate(0.0)));
+        assert!(transport.set_rate(0.0, f64::NAN).is_err());
+        assert!(transport.seek(0.0, f64::INFINITY).is_err());
+        assert!(transport.set_length(0.0, Some(f64::NAN)).is_err());
+        assert_eq!(transport, before);
+        assert_eq!(
+            LoopRange::new(2.0, 2.0),
+            Err(PlaybackError::EmptyLoop { start: 2.0, end: 2.0 })
+        );
+        assert!(LoopRange::new(f64::NAN, 2.0).is_err());
+        assert_eq!(float_to_laps(1e30), u64::MAX);
+        assert_eq!(Transport::default(), Transport::new());
+    }
+
+    proptest! {
+        /// Changing nothing at any moment leaves where playback goes unchanged, so the position at a time is the
+        /// same whether the transport was touched on the way or not.
+        #[test]
+        fn touching_the_transport_on_the_way_changes_no_position(
+            rate in 0.25f64..4.0,
+            start in -5.0f64..20.0,
+            span in 0.5f64..10.0,
+            from in -5.0f64..40.0,
+            touches in proptest::collection::vec(0.0f64..60.0, 0..8),
+            at in 0.0f64..60.0,
+        ) {
+            let mut plain = Transport::new();
+            plain.set_rate(0.0, rate).unwrap();
+            plain.set_loop(0.0, Some(LoopRange::new(start, start + span).unwrap())).unwrap();
+            plain.seek(0.0, from).unwrap();
+            plain.play(0.0);
+            let mut touched = plain.clone();
+            let mut touches = touches;
+            touches.retain(|&touch| touch <= at);
+            touches.sort_by(f64::total_cmp);
+            for touch in touches {
+                touched.set_rate(touch, rate).unwrap();
+            }
+            let expected = plain.position(at).position;
+            let actual = touched.position(at).position;
+            prop_assert!((expected - actual).abs() < 1e-9, "{expected} against {actual}");
+            if from < start + span {
+                prop_assert!(actual < start + span);
+            }
+        }
+    }
+}

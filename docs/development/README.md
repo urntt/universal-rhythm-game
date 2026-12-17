@@ -96,6 +96,7 @@ cargo bench -p urg-tests --bench pipeline -- convert
 | `urg-format-adx` | `crates/formats/adx` | AstroDX 谱面包（`.adx`）的关卡文件夹读写 |
 | `urg-converter` | `crates/converter` | 圆环式与判定线玩法互转，生成可定位的转换报告 |
 | `urg-editor` | `crates/editor` | 按 ID 编辑谱面，整个工程共用的撤销与重做历史 |
+| `urg-playback` | `crates/playback` | 播放、暂停、定位、倍率和 A–B 循环，按秒、拍、小节或帧移动 |
 | `urg-wasm` | `crates/wasm` | 供网页调用的 WebAssembly 谱面处理库，见[接口说明](../architecture/wasm.md) |
 | `urg-cli` | `apps/cli` | 命令行工具 `urg` |
 | `urg-tests` | `tests` | 跨包集成测试、Schema 一致性和健壮性测试；手写的 CC0 样例在 `tests/samples` |
