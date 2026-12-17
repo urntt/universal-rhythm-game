@@ -273,6 +273,13 @@ pub enum ApiError {
     /// `skinPresetFor` take them.
     #[error("invalid skin data: {0}")]
     Skin(serde_json::Error),
+    /// Default directories, directory settings or layouts are not JSON as `directoryLayout` and `directoryMoves`
+    /// take them.
+    #[error("invalid directory data: {0}")]
+    DirectoryData(serde_json::Error),
+    /// The chosen directories cannot be used.
+    #[error(transparent)]
+    Directories(#[from] urg_storage::dirs::Problem),
     /// A feedback draft cannot be sent, or an attachment cannot be made public.
     #[error(transparent)]
     Feedback(#[from] urg_logging::feedback::Problem),
@@ -2309,6 +2316,38 @@ pub fn resolve_skin(
 pub fn skin_preset_for(assignments: &str, chart: Option<&str>, playfield: &str) -> Result<Option<String>, ApiError> {
     let assignments: urg_resources::skin::Assignments = serde_json::from_str(assignments).map_err(ApiError::Skin)?;
     Ok(assignments.preset_for(chart, playfield).map(str::to_owned))
+}
+
+/// The directories to use (`urg_storage::dirs`, D151), from the platform's defaults, the player's settings (none
+/// without them) and the program's directory, which portable mode needs.
+///
+/// # Errors
+///
+/// [`ApiError::DirectoryData`] for JSON that is not defaults or settings, and [`ApiError::Directories`] for
+/// directories that cannot be used.
+pub fn directory_layout(
+    defaults: &str,
+    settings: Option<&str>,
+    program: Option<&str>,
+) -> Result<urg_storage::dirs::Layout, ApiError> {
+    let defaults = serde_json::from_str(defaults).map_err(ApiError::DirectoryData)?;
+    let settings = settings
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(ApiError::DirectoryData)?
+        .unwrap_or_default();
+    Ok(urg_storage::dirs::layout(&defaults, &settings, program)?)
+}
+
+/// The directories to move from the `old` layout to the `new` one (D151).
+///
+/// # Errors
+///
+/// [`ApiError::DirectoryData`] for JSON that is not a layout.
+pub fn directory_moves(old: &str, new: &str) -> Result<Vec<urg_storage::dirs::Move>, ApiError> {
+    let old = serde_json::from_str(old).map_err(ApiError::DirectoryData)?;
+    let new = serde_json::from_str(new).map_err(ApiError::DirectoryData)?;
+    Ok(urg_storage::dirs::moves(&old, &new))
 }
 
 fn feedback_draft(draft: &str) -> Result<urg_logging::feedback::Draft, ApiError> {

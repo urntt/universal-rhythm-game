@@ -224,6 +224,26 @@ pub fn skin_preset_for(assignments: &str, chart: Option<String>, playfield: &str
     crate::skin_preset_for(assignments, chart.as_deref(), playfield).map_err(|error| js_error(&error))
 }
 
+/// The directories to use as JSON `{directories: {kind: path}, outside_program: [kind]}` (D151), with kinds
+/// `data`, `cache`, `recordings` and `backups`. `defaults` is `{directories: {kind: path}, is_case_insensitive}`,
+/// `settings` is `{is_portable, directories: {kind: path}}`, and `program` the program's directory, which portable
+/// mode needs. Throws for directories that cannot be used: portable mode without `program`, a path that is not
+/// full, two kinds sharing a directory, or a directory inside the cache.
+#[wasm_bindgen(js_name = directoryLayout)]
+pub fn directory_layout(defaults: &str, settings: Option<String>, program: Option<String>) -> Result<String, JsError> {
+    let layout =
+        crate::directory_layout(defaults, settings.as_deref(), program.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&layout).map_err(|error| js_error(&error.into()))
+}
+
+/// The directories to move from the `old` layout to the `new` one as a JSON array of `{kind, from, to}` (D151),
+/// leaving out the cache. Throws for JSON that is not a layout.
+#[wasm_bindgen(js_name = directoryMoves)]
+pub fn directory_moves(old: &str, new: &str) -> Result<String, JsError> {
+    let moves = crate::directory_moves(old, new).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&moves).map_err(|error| js_error(&error.into()))
+}
+
 /// An empty private feedback draft as JSON (D149), in `category` (`bug`, `feature`, `compatibility`,
 /// `translation` or `other`), saved at `now` in milliseconds since the Unix epoch. Throws for another category.
 #[wasm_bindgen(js_name = newFeedbackDraft)]

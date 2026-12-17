@@ -107,6 +107,12 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 如果想下次从曲库打开，可以收藏谱面。URG 默认保留原始格式。桌面端还可以引用已有谱面目录，直接读取原文件。每张曲目卡对应一个谱包，点击卡片上的难度标签即可切换难度。
 
+## 更改存储位置
+
+在桌面端，可以分别为数据、缓存、录像和备份选择目录。两类数据不能共用同一个目录，其他目录也不能放在缓存目录里，因为清理缓存会删除缓存目录下的全部内容。更改目录后，URG 会把数据、录像和备份移到新位置；缓存不移动，会在需要时重新生成。
+
+开启便携模式后，URG 管理的数据保存在程序所在目录下的 `data`、`cache`、`recordings` 和 `backups` 文件夹，复制整个程序目录就能迁移到另一台电脑。便携模式下可以填写相对路径，表示程序目录里的位置；如果某个目录选在程序目录之外，URG 会提示它不会随程序一起迁移。以引用方式加入曲库的谱面仍留在原处，迁移后需要能访问原来的路径。
+
 ## 在应用中转换谱面
 
 想生成另一种格式的独立谱面时，在桌面端或网页端打开转换页面。只想换个视角看谱时，直接[切换视图](#对照两种视图)即可。
@@ -398,6 +404,12 @@ Notes come at an even rate, and the notes of a chord are on different keys; on a
 For a quick preview, open a local chart file or chart package. You won't need an account or have to upload anything. URG won't keep a copy of the file after you close the preview.
 
 To open the chart from your library later, save it to your collection. URG keeps the original format by default. On desktop, you can also link an existing chart folder and read its files in place. Each song card represents one package. Select a difficulty tag on the card to switch difficulties.
+
+## Change where URG stores data
+
+On desktop, you can choose separate folders for data, cache, recordings and backups. Two kinds of data can't share a folder, and no other folder can be inside the cache folder, because clearing the cache deletes everything in it. When you change a folder, URG moves your data, recordings and backups to the new location. The cache isn't moved; URG rebuilds it as needed.
+
+In portable mode, URG keeps the data it manages in the `data`, `cache`, `recordings` and `backups` folders next to the program, so you can copy the whole program folder to another computer. In portable mode, a relative path means a location inside the program folder. If you choose a folder outside the program folder, URG tells you that it won't move with the program. Linked charts in your library stay where they are, so the original paths still need to be reachable after a move.
 
 ## Convert a chart in the app
 

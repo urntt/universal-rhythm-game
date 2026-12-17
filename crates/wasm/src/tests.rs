@@ -1415,6 +1415,28 @@ fn statistics_need_a_yes_and_allowed_keys() {
 }
 
 #[test]
+fn directories_lay_out_from_json() {
+    let defaults = r#"{"directories": {"data": "/d", "cache": "/c", "recordings": "/r", "backups": "/b"}}"#;
+    let old = crate::directory_layout(defaults, None, None).unwrap();
+    assert_eq!(old.directories[&urg_storage::dirs::Kind::Cache], "/c");
+    let new = crate::directory_layout(defaults, Some(r#"{"is_portable": true}"#), Some("/opt/urg")).unwrap();
+    let moves = crate::directory_moves(
+        &serde_json::to_string(&old).unwrap(),
+        &serde_json::to_string(&new).unwrap(),
+    );
+    assert_eq!(moves.unwrap().len(), 3);
+    assert!(matches!(
+        crate::directory_layout(defaults, Some(r#"{"is_portable": true}"#), None),
+        Err(crate::ApiError::Directories(_))
+    ));
+    assert!(matches!(
+        crate::directory_layout("[]", None, None),
+        Err(crate::ApiError::DirectoryData(_))
+    ));
+    assert!(crate::directory_moves("{}", "{}").is_err());
+}
+
+#[test]
 fn skins_resolve_from_json() {
     use urg_resources::skin::{Component, Source};
     let packs = r#"{"blue": {"provides": ["notes", "hud"]}}"#;

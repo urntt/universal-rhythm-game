@@ -566,6 +566,17 @@ assert.equal(urg.skinPresetFor(skinAssignments, undefined, "ring"), "r");
 assert.equal(urg.skinPresetFor("{}", "song", "ring"), undefined);
 assert.throws(() => urg.resolveSkin(JSON.stringify(["capes"]), undefined, "{}"));
 
+const dirDefaults = JSON.stringify({ directories: { data: "/d", cache: "/c", recordings: "/r", backups: "/b" } });
+const installed = urg.directoryLayout(dirDefaults);
+const portable = urg.directoryLayout(dirDefaults, JSON.stringify({ is_portable: true }), "/opt/urg");
+assert.equal(JSON.parse(portable).directories.data, "/opt/urg/data");
+assert.deepEqual(JSON.parse(urg.directoryMoves(installed, portable)).map((move) => move.kind), [
+    "data",
+    "recordings",
+    "backups",
+]);
+assert.throws(() => urg.directoryLayout(dirDefaults, JSON.stringify({ directories: { backups: "/c/b" } })));
+
 const feedback = JSON.parse(urg.newFeedbackDraft("bug", 0));
 assert.equal(feedback.visibility, "private");
 assert.throws(() => urg.checkFeedback(JSON.stringify(feedback)));
