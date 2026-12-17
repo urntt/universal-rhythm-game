@@ -10,6 +10,6 @@
 
 ## 检查清单 / Checklist
 
-- [ ] 已运行[提交前检查](docs/development/README.md#提交前检查)
+- [ ] 已运行[提交前检查](https://github.com/urntt/universal-rhythm-game/blob/main/docs/development/README.md#提交前检查)
 - [ ] 已同步更新受影响的文档和英文译本
 - [ ] 新增样谱已注明来源和授权
