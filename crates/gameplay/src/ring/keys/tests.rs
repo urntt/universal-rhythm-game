@@ -595,3 +595,44 @@ fn classic_slide_paths_have_fixed_windows() {
     // The modern Perfect window is wider.
     assert_eq!(play(JudgeMode::Modern, frames(15.0)), Grade::Perfect3);
 }
+
+#[test]
+fn resuming_after_a_pause_takes_the_keys_held_at_the_pause_point() {
+    // A Hold of key 1 from 0 s to 4 s and a Tap of key 2 at 2 s, paused at 1.8 s with key 1 down.
+    let notes = chart("1h[1:2],,,,2");
+    let resume = |mode, keys: &[u8]| {
+        let mut judge = KeyJudge::with_mode(&notes, 1.0, ANY, mode).unwrap();
+        judge.press(1, 0.0).unwrap();
+        judge.advance(1.8);
+        judge.hold_keys(1.8, keys).unwrap();
+        judge.finish();
+        judge
+            .judgments()
+            .iter()
+            .map(|judgment| (judgment.grade, judgment.timing))
+            .collect::<Vec<_>>()
+    };
+    // Key 1 caught again keeps the Hold; key 2 held on resuming is no press, so the Tap is missed.
+    assert_eq!(
+        resume(JudgeMode::Modern, &[1, 2]),
+        [(Grade::Miss, None), (Grade::CriticalPerfect, None)]
+    );
+    // Not caught, the Hold counts the time up, or in the classic mode ends early.
+    assert!(matches!(
+        resume(JudgeMode::Modern, &[])[1].0,
+        Grade::Great1 | Grade::Great2 | Grade::Great3
+    ));
+    assert_eq!(
+        resume(JudgeMode::Classic, &[]),
+        [(Grade::Good, Some(Timing::Fast)), (Grade::Miss, None)]
+    );
+    // A mine Hold whose key is down on resuming goes off.
+    let mine = chart("1mh[1:1]");
+    let mut judge = KeyJudge::new(&mine, 1.0, Schemes::AUTO).unwrap();
+    judge.advance(1.0);
+    judge.hold_keys(1.0, &[1]).unwrap();
+    judge.finish();
+    assert_eq!(judge.judgments()[0].grade, Grade::Miss);
+    assert!(judge.is_down(1));
+    assert!(matches!(judge.hold_keys(1.0, &[9]), Err(JudgeError::InvalidKey(9))));
+}

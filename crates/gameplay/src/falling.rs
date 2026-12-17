@@ -328,6 +328,37 @@ impl KeyJudge {
         Ok(())
     }
 
+    /// Sets how many keys are down at song time `at`, as when play picks up again after a pause.
+    ///
+    /// A pause stops the judge where it is: while the song is rewound and replayed up to the pause point, the inputs
+    /// are not given to the judge, so they score nothing and cause no Miss. When play reaches the pause point again,
+    /// this tells the judge which keys the player holds there. Keys that went down count as held, so a Hold or Drag
+    /// caught again goes on, but they are not presses and hit no Tap or Hold head; going from some keys to none is a
+    /// release. Judgments made before the pause stay as they were.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`KeyJudge::press`].
+    pub fn hold_keys(&mut self, at: f64, count: u32) -> Result<(), JudgeError> {
+        self.settle_before(at)?;
+        let was_down = self.keys_down > 0;
+        if count == 0 && was_down {
+            // Releasing the last key runs the release rules.
+            self.keys_down = 1;
+            return self.release(at);
+        }
+        self.keys_down = count;
+        if count > 0 && !was_down {
+            for &index in &self.holding {
+                if let State::Holding { released, .. } = &mut self.notes[index].state {
+                    *released = None;
+                }
+            }
+            self.catch_moving(at);
+        }
+        Ok(())
+    }
+
     /// Settles everything that happened before song time `now`. Calling it is optional between inputs; it only makes
     /// judgments appear sooner.
     pub fn advance(&mut self, now: f64) {
@@ -752,6 +783,34 @@ mod tests {
         assert_eq!(found[3].0, Grade::Miss);
         assert_eq!((found[4].0, found[4].1), (Grade::Perfect, 14.0));
         assert_eq!(found.len(), 5);
+    }
+
+    #[test]
+    fn resuming_after_a_pause_takes_the_keys_held_at_the_pause_point() {
+        // A Hold from 4 s to 6 s, paused at 5 s with the key down.
+        let hold = chart(&[(2, 8, 12, false)]);
+        let resume = |count: u32| {
+            let mut judge = KeyJudge::new(&hold, 1.0).unwrap();
+            judge.press(4.0).unwrap();
+            judge.advance(5.0);
+            judge.hold_keys(5.0, count).unwrap();
+            judge.finish();
+            grades(&judge)
+        };
+        // Caught again by the pause point, the Hold goes on; not caught, it breaks as after any release.
+        assert_eq!(resume(1), [(Grade::Perfect, 6.0)]);
+        assert_eq!(resume(0), [(Grade::Miss, 5.05)]);
+        // Keys held on resuming are not presses: the Tap at 5 s is not hit until a new press.
+        let taps = chart(&[(1, 10, 10, false), (4, 12, 12, false)]);
+        let mut judge = KeyJudge::new(&taps, 1.0).unwrap();
+        judge.hold_keys(4.98, 1).unwrap();
+        assert_eq!(judge.keys_down(), 1);
+        judge.press(5.03).unwrap();
+        // A Drag is caught by a key held from the resume on.
+        judge.hold_keys(5.9, 2).unwrap();
+        judge.finish();
+        assert_eq!(grades(&judge), [(Grade::Perfect, 5.03), (Grade::Perfect, 6.0)]);
+        assert!(judge.hold_keys(5.0, 0).is_err());
     }
 
     #[test]

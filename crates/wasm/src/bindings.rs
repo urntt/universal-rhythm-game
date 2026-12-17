@@ -491,6 +491,12 @@ impl KeyJudge {
         self.0.release(at).map_err(|error| js_error(&error.into()))
     }
 
+    /// Sets how many keys are held at `at` when play picks up again after a pause. Held keys are not presses.
+    #[wasm_bindgen(js_name = holdKeys)]
+    pub fn hold_keys(&mut self, at: f64, count: u32) -> Result<(), JsError> {
+        self.0.hold_keys(at, count).map_err(|error| js_error(&error.into()))
+    }
+
     /// Settles what happened before `now`, for example once a frame.
     pub fn advance(&mut self, now: f64) {
         self.0.advance(now);
@@ -550,6 +556,13 @@ impl RingJudge {
     /// Key `key` going up.
     pub fn release(&mut self, key: u8, at: f64) -> Result<(), JsError> {
         self.0.release(key, at).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Sets which keys (an array of 1 to 8) are held at `at` when play picks up again after a pause. Held keys are
+    /// not presses.
+    #[wasm_bindgen(js_name = holdKeys)]
+    pub fn hold_keys(&mut self, at: f64, keys: Vec<u8>) -> Result<(), JsError> {
+        self.0.hold_keys(at, &keys).map_err(|error| js_error(&error.into()))
     }
 
     /// Settles what happened before `now`, for example once a frame.

@@ -609,6 +609,52 @@ impl KeyJudge {
         Ok(())
     }
 
+    /// Sets which keys (1 to 8) are down at song time `at`, as when play picks up again after a pause.
+    ///
+    /// A pause stops the judge where it is: while the song is rewound and replayed up to the pause point, the inputs
+    /// are not given to the judge, so they score nothing and cause no Miss. When play reaches the pause point again,
+    /// this tells the judge which keys the player holds there. Keys that are no longer down are released. Keys that
+    /// went down count as held, so a Hold, Touch Hold or slide path caught again goes on and a mine Hold whose key is
+    /// down goes off, but they are not presses and hit no Tap, Hold head, slide head or Touch. Judgments made before
+    /// the pause stay as they were.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`KeyJudge::press`]; a key outside 1 to 8 gives [`JudgeError::InvalidKey`].
+    pub fn hold_keys(&mut self, at: f64, keys: &[u8]) -> Result<(), JudgeError> {
+        let mut held = [false; 8];
+        for &key in keys {
+            held[Self::key_index(key)?] = true;
+        }
+        self.settle_before(at)?;
+        // Keys go down before others go up, so that what any key holds is not let go in between.
+        for (key, &is_held) in held.iter().enumerate() {
+            if is_held && self.keys_down[key] == 0 {
+                let was_any_down = self.any_down();
+                self.keys_down[key] = 1;
+                self.went_down(key, at);
+                if !was_any_down {
+                    self.went_down(ANY_KEY, at);
+                }
+            }
+        }
+        for (key, &is_held) in held.iter().enumerate() {
+            if !is_held && self.keys_down[key] > 0 {
+                self.keys_down[key] = 0;
+                self.went_up(key, at);
+                if !self.any_down() {
+                    self.went_up(ANY_KEY, at);
+                }
+            }
+        }
+        for position in 0..self.open_traces.len() {
+            self.follow(self.open_traces[position], at);
+        }
+        let notes = &self.notes;
+        self.open_traces.retain(|&index| notes[index].state == State::Waiting);
+        Ok(())
+    }
+
     /// Settles everything that happened before song time `now`. Calling it is optional between inputs; it only makes
     /// judgments appear sooner.
     pub fn advance(&mut self, now: f64) {
