@@ -628,6 +628,30 @@ mod tests {
     }
 
     proptest! {
+        /// Measures found from floats agree with the exact bar positions of the time signatures.
+        #[test]
+        fn measures_agree_with_exact_bar_positions(
+            parts in prop::collection::vec((1i128..=32, 1u32..=16, 0u32..=4), 0..5),
+            quarters in -64i128..512,
+        ) {
+            let mut start = Rational::ZERO;
+            let meters: Vec<Meter> = parts
+                .into_iter()
+                .map(|(gap, numerator, power)| {
+                    start = start.checked_add(Rational::new(gap, 2).unwrap()).unwrap();
+                    Meter { beat: start, numerator, denominator: 1 << power }
+                })
+                .collect();
+            let timing = Timing { offset: Rational::ZERO, tempo: TempoMap::constant(r(120)).unwrap(), meters };
+            let timeline = Timeline::from_timing(&timing);
+            let beat = Rational::new(quarters, 4).unwrap();
+            let exact = meter::position(&timing.meters, beat).unwrap();
+            let place = timeline.locate(timeline.seconds_at(beat));
+            prop_assert_eq!(place.measure, exact.bar);
+            prop_assert!((place.beat_in_measure - exact.beat.to_f64()).abs() < 1e-9);
+            prop_assert_eq!(timeline.measure_seconds(exact.bar), timeline.seconds_at(beat) - exact.beat.to_f64() / 2.0);
+        }
+
         /// Clicks are in order, inside the span, and as many as the beat lines in it.
         #[test]
         fn clicks_stay_inside_their_span(from in -10.0f64..30.0, length in 0.0f64..10.0, per_beat in 1u32..6) {

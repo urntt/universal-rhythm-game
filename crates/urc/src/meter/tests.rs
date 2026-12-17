@@ -86,3 +86,73 @@ fn meters_read_and_write_as_json() {
         serde_json::from_str(r#"[{"beat": "16", "numerator": 3, "denominator": 4}]"#).expect("reads");
     assert_eq!(meters, [meter("16", 3, 4)]);
 }
+
+mod properties {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Valid signatures after beat 0, each 1 to 16 half beats after the one before.
+    fn meters() -> impl Strategy<Value = Vec<Meter>> {
+        prop::collection::vec((1i128..=32, 1u32..=16, 0u32..=4), 0..6).prop_map(|parts| {
+            let mut beat = Rational::ZERO;
+            parts
+                .into_iter()
+                .map(|(gap, numerator, power)| {
+                    beat = beat
+                        .checked_add(Rational::new(gap, 2).expect("a rational"))
+                        .expect("fits");
+                    Meter {
+                        beat,
+                        numerator,
+                        denominator: 1 << power,
+                    }
+                })
+                .collect()
+        })
+    }
+
+    fn beat() -> impl Strategy<Value = Rational> {
+        (-256i128..1024).prop_map(|quarters| Rational::new(quarters, 4).expect("a rational"))
+    }
+
+    proptest! {
+        #[test]
+        fn a_position_leads_back_to_its_beat(meters in meters(), beat in beat()) {
+            prop_assert!(problems(&meters).is_empty());
+            let place = position(&meters, beat).expect("fits");
+            prop_assert!(!place.beat.is_negative() && place.beat < place.length);
+            prop_assert_eq!(beat_at(&meters, place.bar, place.beat).expect("fits"), beat);
+        }
+
+        #[test]
+        fn bar_lines_start_each_bar_in_turn(meters in meters(), from in beat(), span in 0i64..256) {
+            let to = from.checked_add(Rational::from(span)).expect("fits");
+            let lines = bar_lines(&meters, from, to).expect("fits");
+            let mut last: Option<(Rational, i64)> = None;
+            for line in lines {
+                prop_assert!(from <= line && line <= to);
+                let place = position(&meters, line).expect("fits");
+                prop_assert!(place.beat.is_zero());
+                if let Some((beat, bar)) = last {
+                    prop_assert!(beat < line);
+                    prop_assert_eq!(place.bar, bar + 1);
+                }
+                last = Some((line, place.bar));
+            }
+            // No bar starts between `from` and the first line.
+            let first = position(&meters, from).expect("fits");
+            let next = beat_at(&meters, first.bar + 1, Rational::ZERO).expect("fits");
+            prop_assert!(next > to || last.is_some());
+        }
+
+        #[test]
+        fn every_signature_starts_a_bar(meters in meters()) {
+            for meter in &meters {
+                let place = position(&meters, meter.beat).expect("fits");
+                prop_assert!(place.beat.is_zero());
+                prop_assert_eq!(place.length, meter.bar_length());
+            }
+        }
+    }
+}
