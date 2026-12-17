@@ -2524,3 +2524,25 @@ fn effect_chains_run_or_say_what_is_wrong() {
         Err(crate::ApiError::Effects(_))
     ));
 }
+
+#[test]
+fn sound_cues_follow_beats_and_tagged_moments() {
+    let cues = r#"[{"sound": "tick", "trigger": {"kind": "beats", "every": 2, "from": 0}},
+        {"sound": "clap", "trigger": {"kind": "tags", "tags": ["note"]}, "db": -6}]"#;
+    let moments = r#"[{"beat": 3, "tag": "note.tap"}, {"beat": 3, "tag": "event.alpha"}]"#;
+    let plays = crate::audio_cues(cues, moments, 0.0, 4.0).expect("valid cues");
+    let heard: Vec<(f64, &str, f64)> = plays
+        .iter()
+        .map(|play| (play.beat, play.sound.as_str(), play.db))
+        .collect();
+    assert_eq!(heard, [(0.0, "tick", 0.0), (2.0, "tick", 0.0), (3.0, "clap", -6.0)]);
+    assert!(matches!(
+        crate::audio_cues("{", "[]", 0.0, 1.0),
+        Err(crate::ApiError::Cues(_))
+    ));
+    let fast = r#"[{"sound": "x", "trigger": {"kind": "beats", "every": 0, "from": 0}}]"#;
+    assert!(matches!(
+        crate::audio_cues(fast, "[]", 0.0, 1.0),
+        Err(crate::ApiError::Schedule(_))
+    ));
+}

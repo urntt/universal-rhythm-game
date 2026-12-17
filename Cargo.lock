@@ -2026,6 +2026,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "urg-audio",
  "urg-core",
  "urg-format-rpe",
  "urg-format-simai",

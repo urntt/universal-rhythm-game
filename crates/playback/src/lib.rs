@@ -24,6 +24,7 @@
 //!   judging again from it.
 //! - [`Monitor`] works out the performance monitor's frame rate, 1% low, frame times and stutters from frame
 //!   timings.
+//! - [`moments`] lists each note and animation start of a chart, tagged for the sound cues of `urg_audio::cues`.
 //! - [`sync_check`] sums up the latency and sync self-check of the calibration center, with the clock drift over a
 //!   long run.
 //!
@@ -51,6 +52,7 @@
 pub mod benchmark;
 mod bookmarks;
 mod fingers;
+pub mod moments;
 pub mod monitor;
 mod notes;
 mod offsets;

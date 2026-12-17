@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true
+urg-audio.workspace = true
 urg-core.workspace = true
 urg-urc.workspace = true
 

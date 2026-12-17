@@ -30,13 +30,13 @@ apps/cli (urg-cli)
       └── crates/core (urg-core)
 
 crates/editor (urg-editor)：制谱核心，依赖 crates/urc
-crates/playback (urg-playback)：播放控制、时间轴与音符时间，依赖 crates/urc
+crates/playback (urg-playback)：播放控制、时间轴与音符时间，依赖 crates/audio 和 crates/urc
 crates/gameplay (urg-gameplay)：判定与计分，依赖 crates/audio、crates/playback 和 crates/urc
 crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crates/urc
 crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay 和 crates/urc
 crates/input (urg-input)：键盘绑定、界面快捷键与手势，不依赖其他包
 crates/video (urg-video)：视频播放策略，目前是背景视频跟随音频时钟的取帧规则，不依赖其他包
-crates/audio (urg-audio)：音频策略，目前是加载方式的选择、变速变调的处理方式、输出设备设置、按键音的播放规则、多轨混音、音频效果和声音分析，不依赖其他包
+crates/audio (urg-audio)：音频策略，目前是加载方式的选择、变速变调的处理方式、输出设备设置、按键音的播放规则、多轨混音、音频效果、声音分析和音效提示，不依赖其他包
 crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理、数据目录与便携模式、安全模式，不依赖其他包
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置、无障碍设置、界面语言选择、启动页面，不依赖其他包
@@ -127,6 +127,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `Monitor` 从帧时间算出[内置性能监视器](../../VISION.md#内置性能监视器)的流畅度指标（D136）：宿主每帧调用 `record(at, cpu, gpu)`，给出呈现时刻和平台能取得的 CPU、GPU 耗时。`stats()` 给出最近 1 秒的实时 FPS 和平均帧时间、自开始以来的平均 FPS、1% Low（99% 的帧都不超过的帧时间换成的帧率，用 0.1 毫秒一格的直方图统计，超过 1 秒的帧合为一格）、最近帧的平均 CPU 和 GPU 耗时、最长一帧和卡顿次数；卡顿指比前 1 秒平均帧时间长一倍以上的帧，前 1 秒不足 10 帧时不判断。`curve()` 给出最近 10 秒的帧时间曲线。时钟倒退时重新计时并清空最近的帧和曲线，累计数值保留。
 - `benchmark` 保存和对比[开发者工具中的基准测试](../../VISION.md#开发者工具中的基准测试)结果（D138）。`Report` 记下场景、设备、版本、影响性能的设置和指标；每个指标标明数值越大还是越小越好，以及是实测还是估算。`Report::frames` 把 `Monitor` 的统计转成平均帧率、1% Low、最长帧、每千帧卡顿数和 CPU、GPU 耗时。`compare` 按名称逐项对比，相对变化在 5% 以内算持平，并列出取值不同的设置，避免把设置不同造成的差异当成版本差异。
 - `sync_check` 汇总[延迟与音画同步自检](../../VISION.md#延迟与音画同步自检)（D186）：`Summary::of` 按 `Measure` 给出样本的中位数、平均值、抖动（标准差）和范围，`Drift::fit` 对已播放时间和同步偏差做直线拟合，得出每分钟漂移和偏离直线的程度（不足 10 秒不给结果）。`Measure::is_physical` 标出软件无法单独测准的输入、视觉反馈和打击音延迟，默认记为估算。`metrics` 换成 `benchmark::Metric`，放进基准测试报告保存和对比。
+- `moments` 列出谱面中可供音效提示跟随的时刻（D225）：圆环式音符开始为 `note.<种类>`（`tap`、`hold`、`touch`、`touch_hold`、`slide`、`raw`），判定线音符到达判定线为 `note.<种类>`（`tap`、`hold`、`flick`、`drag`），判定线 Hold 结束为 `note_end.hold`，假音符为 `fake.<种类>`，判定线各层和扩展事件开始为 `event.<属性>`，按拍位排序。
 
 ### urg-gameplay
 
@@ -185,6 +186,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `devices::select(settings, outputs)` 对应[高级音频设置](../../VISION.md#高级音频设置)（D153）：玩家选择的设备连接时用它，否则用系统默认设备，再否则用第一个；返回该设备保存的 `Profile`（采样率、缓冲区帧数、最多同时发声数默认 64、低延迟模式、独占模式、音频与打击音校准偏移），设备不支持的独占、低延迟或采样率在这次关闭并列在 `dropped`，不改动保存的值；没有保存过的设备标为 `is_new`，供宿主提示校准。`Profile::check` 检查采样率非 0、缓冲区 16–16384 帧、发声数 1–256、偏移不超过 2 秒（与校准中心的上限相同）。
 - `keysound` 对应[多音轨与音频事件](../../VISION.md#多音轨与音频事件)中的交互式音乐（D197）：`Rule` 由谱师为每个声音设置，`trigger` 为 `Input`（跟随实际击打，默认）或 `Chart`（理论时刻），`on_miss` 为 `Silent`（默认）或 `Play`（仍在理论时刻播放），`length` 为 `Whole`（完整播放，默认）或 `Held`（Hold 上松手或结束时停下），`fade_out` 为提前停下时的淡出秒数（默认 0.05，最多 2）。`plan(rule, note, outcome)` 给出开始和停止时刻，不播放或时间不是有限数时为 `None`；`Rule::ASSIST` 是正解音，总在理论时刻播放。`Modulation` 按 Slide 进度在两端之间线性改变音高（±12 个半音）、音量（0–1）或声像（-1–1）。
 - `mix` 对应[多音轨与音频事件](../../VISION.md#多音轨与音频事件)中制谱工作台的多轨混音（D216）：`Mix` 由音轨、分组和总音量组成，`Track` 有音量、声像、静音、独奏和所属分组，`Clip` 把音源的一段放到时间轴上，带起点、裁剪偏移、长度、循环段、淡入淡出、音量、声像和按分贝直线变化的音量曲线。`voices(seconds)` 列出该时刻发声的片段、从音源的哪里读取，以及左右两侧的增益：音量按分贝把片段、曲线、音轨、分组和总音量相加，声像把片段和音轨相加后截到 -1 到 1，用等功率声像律；静音优先于独奏，只要有音轨或分组独奏，其余都不发声。`check()` 列出非数值或负的长度、超出 -60 到 12 dB 或 -1 到 1 的值、淡入淡出比片段长、过短的循环、乱序的音量曲线、同一音轨上重叠的片段（只是提示）、不存在或重名的分组。
+- `cues` 对应[多音轨与音频事件](../../VISION.md#多音轨与音频事件)中“音频事件可以跟随 BPM、音符或其他事件触发”（D225）：`Cue` 在 `Trigger` 触发时播放一个声音，可以每隔若干拍（`Beats`，最短 1/16 拍，可设起止拍）、在指定拍位（`At`）或在标签匹配的时刻（`Tags`）触发，另有偏移拍数、音量（-60 到 12 dB）和声像。标签是点分的词，`note` 匹配 `note.tap` 和 `note.hold`，`note.tap` 只匹配 Tap。`schedule(cues, moments, from, to)` 按拍位顺序列出从 `from` 到 `to`（不含）之间开始的声音，同拍按提示顺序，只取决于所求区间，拖动和循环结果相同；一次最多 65536 个。全部以拍为单位，变速时跟着音乐走，换算成秒由宿主按谱面计时完成。
 - `effects` 对应多音轨与音频事件中“滤波、混响和回声”（D222）：`Effect` 有低通、高通（截止频率 10 Hz–22 kHz，Q 值 0.1–20）、回声（延迟 1 ms–4 s、反馈 0–0.95、干湿比）和混响（房间大小、阻尼、干湿比，均为 0–1），`check` 检查范围。`Chain` 按顺序在交错采样上原地运行效果，并在两次调用之间保留状态：滤波器用 Audio EQ Cookbook 的二阶公式，混响按公有领域的 Freeverb 设计（每声道 8 个梳状滤波器和 4 个全通滤波器，延迟按采样率换算，右声道错开 23 个采样）。截止频率超过采样率一半时降到其下；非有限的采样当作静音。`Chain::new` 拒绝高于 `MAX_SAMPLE_RATE`（768 kHz）的采样率和多于 `MAX_CHANNELS`（32）的声道数（D224），以免回声缓冲随采样率无限增长。混音的片段和音轨各有 `effects` 列表，`Mix::check` 同时检查。由库而不是各平台自带的滤波器处理，保证各平台听起来一致。
 - `analysis` 分析宿主解码后的声音（D221），对应 VISION 播放与时间轴中的音乐波形，以及视觉效果与动画中“跟随音量、频谱和节拍变化”。`Waveform` 按每 256 个采样一格保存最小值、最大值和均方根，再每 4 格合并一层，`columns(start, end, n)` 从不比一列更粗的层取格，任意缩放都只读少量数据。`Features` 每 512 个采样取 2048 个采样加 Hann 窗做 FFT，给出响度（均方根，dBFS）、250 Hz 以下、250 Hz–4 kHz 和 4 kHz 以上三个频段的能量（满刻度正弦为 0 dB，按 Parseval 定理与频率落在哪个频点无关），以及按压缩幅度的频谱通量算出、以全曲最强处为 1 的起音强度；`at(seconds)` 在相邻两帧间插值，`onsets(threshold)` 取 50 ms 内最高且高于周围平均的帧。多声道先取平均，非有限的采样当作静音，超出 -1 到 1 的采样像输出设备那样截掉（D224），波形的均方根用双精度累加，再大的采样也不会变成无穷；`level(db, floor)` 把分贝换成 0–1 的比例。不依赖 FFT 库。
 - 解码、时间伸缩算法、混音的采样相加和设备枚举尚未实现，由宿主负责。

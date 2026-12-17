@@ -1222,6 +1222,17 @@ pub fn expression_value(source: &str, p: f64, t: f64, d: f64, inputs: Option<Str
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// The sounds that sound cues start from beat `from` up to beat `to` (`urg_audio::cues`, D225), as JSON
+/// `[{beat, sound, db, pan, cue}]` in order of beat. `cues` is a JSON list of `{sound, trigger, offset?, db?, pan?}`
+/// where `trigger` is `{kind: "beats", every, from, to?}`, `{kind: "at", beats}` or `{kind: "tags", tags}`, and
+/// `moments` is `[{beat, tag}]`, such as `moments` of a chart gives. Throws for JSON that can't be read, a cue out
+/// of range or more than 65536 sounds.
+#[wasm_bindgen(js_name = audioCues)]
+pub fn audio_cues(cues: &str, moments: &str, from: f64, to: f64) -> Result<String, JsError> {
+    let plays = crate::audio_cues(cues, moments, from, to).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&plays).map_err(|error| js_error(&error.into()))
+}
+
 /// A run's hits and misses by beat (`urg_gameplay::reactions`, D223), for animations that react to play. Seeking,
 /// rewinding and replaying count nothing twice.
 #[wasm_bindgen]
@@ -2011,6 +2022,15 @@ impl JsChart {
             .timeline(chart.as_deref())
             .map(Timeline)
             .map_err(|error| js_error(&error))
+    }
+
+    /// Each note and animation start of the chart with the ID `chart`, or of the first chart, as JSON
+    /// `[{beat, tag}]` in order of beat, for `audioCues` (D225). Tags are `note.<kind>` for played notes,
+    /// `note_end.hold` where a line Hold ends, `fake.<kind>` for fake line notes and `event.<property>` where a
+    /// line animation event starts.
+    pub fn moments(&self, chart: Option<String>) -> Result<String, JsError> {
+        let moments = self.0.moments(chart.as_deref()).map_err(|error| js_error(&error))?;
+        serde_json::to_string(&moments).map_err(|error| js_error(&error.into()))
     }
 
     /// When each note of the chart with the ID `chart`, or of the first chart, starts and ends.

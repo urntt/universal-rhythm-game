@@ -265,6 +265,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 Slide 还可以按滑动的进度逐渐改变声音的音高（最多升降 12 个半音）、音量或左右声像。正解音不受这些设置影响，总在每个音符的理论时刻播放，供你对照自己的击打时机。
 
+谱面还可以加入按节拍或事件触发的音效：每隔几拍响一次（例如每两拍一声牛铃，可以限定开始和结束的拍），在指定的拍上响，或者在每个音符、每个动画开始时响。按种类挑选音符时，“音符”包含所有音符，“Tap”只包含 Tap；假音符不算。每个音效可以提前或推后若干拍（例如让渐强音效正好在拍上结束），并单独设置音量和左右声像。音效以拍计时，BPM 变化时跟着音乐走，拖动进度或循环播放时也不会重复或漏掉。
+
 ## 用基础交互制作新音符
 
 谱师可以把几个基础交互组合成自己的音符模板。每一步是一种交互：按下、松开、保持、接触、跟随、轻扫、方向、重复、避开、模拟量或体感，并写明从音符开始算起的拍数和持续拍数。方向不单独判定，它给前一步的轻扫或跟随规定方向和允许的偏差。
@@ -831,6 +833,8 @@ You can assign sounds from the song to notes as key sounds, so the backing track
 - **How long it lasts:** the whole sound plays (the default); or, on a Hold, the player controls it, and it stops with a short fade when they let go or the Hold ends.
 
 A Slide can also change the sound's pitch (up to 12 semitones up or down), volume or left-right pan as it moves along. The assist sound ignores these settings and always plays at each note's chart time, so you can compare it with your own timing.
+
+A chart can also add sounds that follow the beat or events: every few beats (such as a cowbell every second beat, between a first and a last beat if you like), on given beats, or at each note or the start of each animation. When you pick notes by kind, "notes" covers every note and "Tap" only Taps; fake notes don't count. Each sound can come some beats early or late (so a riser ends right on the beat), with its own volume and left-right pan. These sounds are timed in beats, so they keep to the music when the BPM changes, and seeking or looping never repeats or skips one.
 
 ## Make new notes from basic interactions
 

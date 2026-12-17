@@ -418,6 +418,12 @@ pub enum ApiError {
     /// An audio effect setting is out of range (D222).
     #[error(transparent)]
     Effect(#[from] urg_audio::effects::Invalid),
+    /// A list of sound cues or moments is not JSON as `audioCues` takes it (D225).
+    #[error("the cues or moments are not JSON as audioCues reads them: {0}")]
+    Cues(serde_json::Error),
+    /// A sound cue is out of range, or too many sounds would play (D225).
+    #[error(transparent)]
+    Schedule(#[from] urg_audio::cues::ScheduleError),
     /// The state of play given to an expression is not JSON as expressions read it (D223).
     #[error("the inputs are not an object of b, combo, hit, miss, level, low, mid, high and onset: {0}")]
     PlayState(serde_json::Error),
@@ -1173,6 +1179,16 @@ impl Chart {
     pub fn timeline(&self, chart: Option<&str>) -> Result<urg_playback::Timeline, ApiError> {
         let timing = &self.chart(chart)?.timing;
         Ok(urg_playback::Timeline::new(timing.tempo.clone(), timing.offset))
+    }
+
+    /// Each note and animation start of a chart, tagged for sound cues (`urg_playback::moments`, D225). See
+    /// [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`].
+    pub fn moments(&self, chart: Option<&str>) -> Result<Vec<urg_audio::cues::Moment>, ApiError> {
+        Ok(urg_playback::moments::moments(self.chart(chart)?))
     }
 
     /// The time span of every note of a chart. See [`Chart::chart`] for how the chart is picked.
@@ -3449,6 +3465,19 @@ pub fn sniff_media(head: &[u8], name: &str) -> Option<MediaView> {
         category: format.category(),
         name: format.describe(),
     })
+}
+
+/// The sounds that `cues` start from beat `from` up to beat `to` (`urg_audio::cues`, D225). `cues` is JSON as
+/// `urg_audio::cues::Cue` lists write them and `moments` JSON `[{beat, tag}]`, such as [`Chart::moments`] gives.
+///
+/// # Errors
+///
+/// [`ApiError::Cues`] for JSON that can't be read and [`ApiError::Schedule`] for a cue out of range or a stretch
+/// with too many sounds.
+pub fn audio_cues(cues: &str, moments: &str, from: f64, to: f64) -> Result<Vec<urg_audio::cues::Play>, ApiError> {
+    let cues: Vec<urg_audio::cues::Cue> = serde_json::from_str(cues).map_err(ApiError::Cues)?;
+    let moments: Vec<urg_audio::cues::Moment> = serde_json::from_str(moments).map_err(ApiError::Cues)?;
+    Ok(urg_audio::cues::schedule(&cues, &moments, from, to)?)
 }
 
 /// The effects in `effects`, JSON as `urg_audio::effects::Effect` lists write them, ready to run over sound at

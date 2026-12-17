@@ -394,6 +394,7 @@ assert.equal(notes.end, 2.5);
 assert.deepEqual(JSON.parse(notes.overlapping(2, 2)).map((span) => [span.start, span.end, span.line]), [[1.5, 2.5, null]]);
 assert.deepEqual(Array.from(notes.density(1)), [0, 2, 0]);
 assert.throws(() => timed.notes("nope"), /no chart/);
+assert.deepEqual(JSON.parse(timed.moments()).map((moment) => moment.tag), ["note.tap", "note.hold"]);
 const fingers = urg.Chart.read(new TextEncoder().encode("&first=0\n&inote_5=(120){4}1-5[4:1],E\n")).fingers();
 assert.equal(fingers.end, 1);
 const middle = JSON.parse(fingers.at(0.75));
@@ -997,6 +998,15 @@ assert.match(JSON.parse(urg.expressionValue("sin(", 0, 0, 1)).error, /the end/);
     assert.equal(JSON.parse(reactions.inputsAt(5)).combo, 1);
     assert.throws(() => urg.expressionValue("p", 0, 0, 1, "{\"streak\": 1}"), /inputs are not/);
     reactions.free();
+}
+{
+    const cues = JSON.stringify([
+        { sound: "tick", trigger: { kind: "beats", every: 1, from: 0 } },
+        { sound: "clap", trigger: { kind: "tags", tags: ["note"] } },
+    ]);
+    const plays = JSON.parse(urg.audioCues(cues, '[{"beat": 0.5, "tag": "note.tap"}]', 0, 2));
+    assert.deepEqual(plays.map((play) => [play.beat, play.sound]), [[0, "tick"], [0.5, "clap"], [1, "tick"]]);
+    assert.throws(() => urg.audioCues("[]", "{", 0, 1), /audioCues/);
 }
 assert.deepEqual(Array.from(urg.fontSubsets("Café 音楽")), [0, 0x69, 0x97]);
 const syncSettings = JSON.stringify({ target: { kind: "official" }, categories: ["scores"], mode: "manual" });
