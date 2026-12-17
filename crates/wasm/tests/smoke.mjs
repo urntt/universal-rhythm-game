@@ -173,6 +173,7 @@ judge.free();
 
 assert.throws(() => urg.Chart.read(rpe, "rpe").ringJudge(1, "auto", "auto"), /ring notes/);
 assert.throws(() => urg.Chart.read(simai).ringJudge(1, "tap", "auto"), /touch scheme/);
+assert.ok(urg.Chart.read(simai).ringJudge(1, "any", "keys").partCount > 0);
 const ring = urg.Chart.read(simai).ringJudge(1, "keys", "hold");
 assert.ok(ring.partCount > 0);
 ring.press(1, 0);

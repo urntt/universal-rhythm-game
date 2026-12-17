@@ -873,7 +873,8 @@ pub fn parse_unit(name: &str, frames_per_second: u32) -> Result<urg_playback::Un
 }
 
 /// Reads the input schemes of a ring key judge: `touch` is `auto`, `any` (any key) or `keys` (the key of the
-/// area's number), and `slide` is `auto` or `hold` (hold any key while the star moves). There is no default,
+/// area's number), and `slide` is `auto`, `hold` (hold any key while the star moves) or `keys` (press the keys of
+/// the areas the path runs through in order). There is no default,
 /// since playing notes automatically must be the player's own choice.
 ///
 /// # Errors
@@ -896,11 +897,12 @@ pub fn parse_schemes(touch: &str, slide: &str) -> Result<urg_gameplay::ring::Sch
     let slide = match slide {
         "auto" => SlideScheme::Auto,
         "hold" => SlideScheme::HoldAnyKey,
+        "keys" => SlideScheme::Keys,
         other => {
             return Err(ApiError::UnknownScheme {
                 kind: "slide",
                 name: other.to_owned(),
-                expected: "auto or hold",
+                expected: "auto, hold or keys",
             });
         }
     };

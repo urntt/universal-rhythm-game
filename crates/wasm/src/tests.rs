@@ -585,7 +585,7 @@ fn ring_charts_give_a_ring_judge() {
         Err(ApiError::UnknownScheme { kind: "touch", .. })
     ));
     assert!(matches!(
-        ring.ring_judge(None, 1.0, "auto", "keys"),
+        ring.ring_judge(None, 1.0, "auto", "trace"),
         Err(ApiError::UnknownScheme { kind: "slide", .. })
     ));
     assert!(matches!(

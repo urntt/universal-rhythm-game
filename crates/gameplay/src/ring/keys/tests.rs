@@ -226,7 +226,7 @@ proptest! {
         random_updates in proptest::collection::vec(0.0f64..20.0, 0..30),
         rate in prop_oneof![Just(1.0), Just(0.5), Just(1.5)],
         touch in prop_oneof![Just(TouchScheme::Auto), Just(TouchScheme::AnyKey), Just(TouchScheme::Keys)],
-        slide in prop_oneof![Just(SlideScheme::Auto), Just(SlideScheme::HoldAnyKey)],
+        slide in prop_oneof![Just(SlideScheme::Auto), Just(SlideScheme::HoldAnyKey), Just(SlideScheme::Keys)],
     ) {
         let schemes = Schemes { touch, slide };
         let mut slots = vec![Vec::new(); 30];
@@ -241,7 +241,7 @@ proptest! {
                 6 => format!("B{key}"),
                 7 => format!("Ch[8:{length}]"),
                 8 => format!("E{key}m"),
-                9 => format!("{key}-{}[8:{length}]", key % 8 + 1),
+                9 => format!("{key}-{}[8:{length}]", (key + 3) % 8 + 1),
                 _ => format!("A{key}h[8:{length}]"),
             });
         }
@@ -402,4 +402,71 @@ fn slide_paths_are_held_with_any_key() {
     assert_eq!(play(&[(true, 0.5), (false, 0.8)]), (Grade::Great2, 1.0));
     assert_eq!(play(&[(true, 0.5), (false, 0.6)]), (Grade::Good, 1.0));
     assert_eq!(play(&[]), (Grade::Miss, 1.0));
+}
+
+#[test]
+fn slide_paths_are_followed_by_key() {
+    let trace = Schemes {
+        touch: TouchScheme::Keys,
+        slide: SlideScheme::Keys,
+    };
+    // A straight path from key 1 to key 5 needs key 1 and then key 5.
+    let slide = chart("1-5[4:1]");
+    let judge = KeyJudge::new(&slide, 1.0, trace).unwrap();
+    let path = judge
+        .notes
+        .iter()
+        .position(|note| note.sensor == Sensor::Trace)
+        .unwrap();
+    let keys = judge.traces[path].as_ref().unwrap().keys.clone();
+    assert_eq!(keys, [0, 4]);
+    let judge_at = judge.notes[path].time;
+    assert!(judge_at > 0.5 && judge_at < 1.0, "{judge_at}");
+    let play = |inputs: &[(u8, f64)]| {
+        let mut judge = KeyJudge::new(&slide, 1.0, trace).unwrap();
+        for &(key, at) in inputs {
+            judge.press(key, at).unwrap();
+        }
+        judge.finish();
+        let path = judge
+            .judgments()
+            .iter()
+            .find(|judgment| judgment.part == Part::Path(0))
+            .copied()
+            .unwrap();
+        (path.grade, path.timing)
+    };
+    // Key 1 held from the head counts, as does key 1 pressed again during the wait.
+    assert_eq!(play(&[(1, 0.0), (5, judge_at)]), (Grade::CriticalPerfect, None));
+    assert_eq!(
+        play(&[(1, 0.3), (5, judge_at + 0.2)]),
+        (Grade::Perfect3, Some(Timing::Late))
+    );
+    assert_eq!(
+        play(&[(1, 0.3), (5, judge_at + 0.3)]),
+        (Grade::Great1, Some(Timing::Late))
+    );
+    assert_eq!(play(&[(1, 0.0), (5, 0.1)]), (Grade::Good, Some(Timing::Fast)));
+    // Key 5 before key 1 does not count; only the last key left is a Good.
+    assert_eq!(play(&[(5, 0.5)]), (Grade::Miss, None));
+    assert_eq!(play(&[(1, 0.0)]), (Grade::Good, Some(Timing::Late)));
+    // Both keys down at the time of the slide finish it at once.
+    assert_eq!(play(&[(1, -0.5), (5, -0.5)]).0, Grade::Good);
+}
+
+#[test]
+fn paths_through_the_center_and_fans_take_the_ring_keys() {
+    assert_eq!(trace_keys(Key::new(1).unwrap(), &chart_track("1v5[4:1]")).0, [0, 4]);
+    let (keys, _) = trace_keys(Key::new(1).unwrap(), &chart_track("1w5[4:1]"));
+    assert_eq!(keys, [0, 4]);
+    let (keys, _) = trace_keys(Key::new(1).unwrap(), &chart_track("1>3[4:1]"));
+    assert_eq!(keys, [0, 1, 2]);
+}
+
+fn chart_track(slide: &str) -> Vec<urg_urc::ring::SlideSegment> {
+    let chart = chart(slide);
+    match &chart.ring.unwrap().notes[0].kind {
+        RingNoteKind::Slide { tracks, .. } => tracks[0].segments.clone(),
+        other => panic!("not a slide: {other:?}"),
+    }
 }

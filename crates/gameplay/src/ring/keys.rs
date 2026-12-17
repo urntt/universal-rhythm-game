@@ -5,7 +5,8 @@ use std::collections::BinaryHeap;
 
 use urg_core::Span;
 use urg_playback::Timeline;
-use urg_urc::ring::{Key, RingNoteKind, SlideHead, TouchArea};
+use urg_urc::geometry;
+use urg_urc::ring::{Key, RingNoteKind, SlideHead, SlideSegment, SlideShape, TouchArea, TouchGroup};
 use urg_urc::{Chart, ObjectId};
 
 use super::{FRAME, Grade, Group, Kind, Score, Timing};
@@ -29,6 +30,15 @@ const HOLD_TAIL_IGNORED: f64 = 12.0;
 const HOLD_RELEASE_FORGIVEN: f64 = 2.0;
 /// The lane of notes that any key plays.
 const ANY_KEY: usize = 8;
+/// The base of the 3rd Perfect window of a slide path followed by key, in frames, before it is widened by how long
+/// the star stays in its last area.
+const PATH_PERFECT_WINDOW: f64 = 14.0;
+/// The most the Perfect window of a slide path is widened by, in frames.
+const PATH_PERFECT_WIDENED: f64 = 22.0;
+/// The 1st, 2nd and 3rd Great windows of a slide path, in frames.
+const PATH_GREAT_WINDOWS: [f64; 3] = [21.0, 25.0, 29.0];
+/// How many frames after its judgment time a slide path followed by key runs out of time.
+const PATH_LATE_WINDOW: f64 = 36.0;
 
 /// How Touches and Touch Holds are played in [`KeyJudge`]. The player picks one; none is the default, since
 /// playing them automatically must be the player's own choice.
@@ -53,6 +63,12 @@ pub enum SlideScheme {
     /// Holding any key while the star moves completes the path; the share of the time a key was down grades it as
     /// it grades a Hold whose head was a Critical Perfect, and below 5% the path is a Miss.
     HoldAnyKey,
+    /// The keys of the areas the path runs through, A and B areas by their number, are pressed in order, or held
+    /// down as the path reaches them, from the time of the slide on. The center has no key and is skipped. The path
+    /// is graded by when its last key goes down against the time the star reaches its last area, and a path not
+    /// done 36 frames after that is a Good when only its last key is left and a Miss otherwise. A fan (Simai `w`)
+    /// is followed along its middle line.
+    Keys,
 }
 
 /// How [`KeyJudge`] plays the notes that have no key of their own.
@@ -113,6 +129,20 @@ enum Sensor {
     Touch,
     /// A slide path, held with any key.
     Path,
+    /// A slide path, followed by the keys of the areas it runs through.
+    Trace,
+}
+
+/// The keys a slide path followed by key still needs.
+#[derive(Debug, Clone, PartialEq)]
+struct Trace {
+    keys: Vec<usize>,
+    next: usize,
+    /// When the star reaches the last area.
+    judge_at: f64,
+    /// How many frames of real time the star stays in the last area, which widens the Perfect window.
+    stay: f64,
+    is_open: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -178,6 +208,8 @@ enum Event {
     End(usize),
     /// A part played for the player reaches its time.
     Auto(usize),
+    /// A slide path followed by key starts taking keys.
+    TraceOpen(usize),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -238,6 +270,9 @@ impl Ord for Timer {
 pub struct KeyJudge {
     notes: Vec<Note>,
     bodies: Vec<Option<Body>>,
+    traces: Vec<Option<Trace>>,
+    /// The slide paths followed by key that take keys now.
+    open_traces: Vec<usize>,
     autos: Vec<Auto>,
     /// The Taps, Holds and slide heads of each key in order, and how many of them are judged.
     buttons: [Vec<usize>; 8],
@@ -270,6 +305,7 @@ impl KeyJudge {
         let tempo = &chart.timing.tempo;
         let timeline = Timeline::new(tempo.clone(), chart.timing.offset);
         let mut notes = Vec::new();
+        let mut traces = Vec::new();
         let mut autos = Vec::new();
         for note in chart.ring.iter().flat_map(|ring| &ring.notes) {
             let time = timeline.seconds_at(note.beat);
@@ -350,6 +386,34 @@ impl KeyJudge {
                                 kind,
                                 at: end,
                             }),
+                            SlideScheme::Keys => {
+                                let (keys, judged) = trace_keys(*key, &track.segments);
+                                let judge_at = start + (end - start) * judged;
+                                notes.push(Note {
+                                    id: note.id,
+                                    part: Part::Path(index),
+                                    kind,
+                                    sensor: Sensor::Trace,
+                                    lane: ANY_KEY,
+                                    time: judge_at,
+                                    end: None,
+                                    is_ex: false,
+                                    is_mine: false,
+                                    state: State::Waiting,
+                                });
+                                let stay = (end - judge_at) / rate / FRAME;
+                                traces.push((
+                                    notes.len() - 1,
+                                    time,
+                                    Trace {
+                                        keys,
+                                        next: 0,
+                                        judge_at,
+                                        stay,
+                                        is_open: false,
+                                    },
+                                ));
+                            }
                             SlideScheme::HoldAnyKey => notes.push(Note {
                                 id: note.id,
                                 part: Part::Path(index),
@@ -379,6 +443,8 @@ impl KeyJudge {
             .collect();
         let mut judge = Self {
             bodies: vec![None; notes.len()],
+            traces: vec![None; notes.len()],
+            open_traces: Vec::new(),
             autos,
             buttons: Default::default(),
             button_fronts: [0; 8],
@@ -399,6 +465,10 @@ impl KeyJudge {
         order.sort_by(|&a, &b| judge.notes[a].time.total_cmp(&judge.notes[b].time));
         for index in order {
             judge.prepare(index);
+        }
+        for (index, opens, trace) in traces {
+            judge.traces[index] = Some(trace);
+            judge.schedule(opens, Event::TraceOpen(index));
         }
         for index in 0..judge.autos.len() {
             judge.schedule(judge.autos[index].at, Event::Auto(index));
@@ -453,6 +523,11 @@ impl KeyJudge {
         if !self.hit_button(key, at) && !self.hit_touch(key, at) {
             self.hit_touch(ANY_KEY, at);
         }
+        for position in 0..self.open_traces.len() {
+            self.follow(self.open_traces[position], at);
+        }
+        let notes = &self.notes;
+        self.open_traces.retain(|&index| notes[index].state == State::Waiting);
         Ok(())
     }
 
@@ -521,13 +596,14 @@ impl KeyJudge {
         match note.sensor {
             Sensor::Button => self.buttons[note.lane].push(index),
             Sensor::Touch => self.touches[note.lane].push(index),
-            Sensor::Path => {}
+            Sensor::Path | Sensor::Trace => {}
         }
         let late = match note.sensor {
             Sensor::Button if note.is_mine => BUTTON_MINE_WINDOW,
             Sensor::Button => BUTTON_WINDOW,
             Sensor::Touch if note.is_mine => 0.0,
             Sensor::Touch => TOUCH_LATE_WINDOW,
+            Sensor::Trace => PATH_LATE_WINDOW,
             Sensor::Path => 0.0,
         };
         if note.is_mine {
@@ -540,7 +616,7 @@ impl KeyJudge {
             let ignored = match note.sensor {
                 Sensor::Button => BUTTON_HOLD_IGNORED,
                 Sensor::Touch => TOUCH_HOLD_IGNORED,
-                Sensor::Path => 0.0,
+                Sensor::Path | Sensor::Trace => 0.0,
             };
             let tail = if note.sensor == Sensor::Path {
                 0.0
@@ -599,9 +675,29 @@ impl KeyJudge {
 
     fn run(&mut self, event: Event, at: f64) {
         match event {
+            Event::Miss(index) if self.notes[index].state != State::Waiting => {}
             Event::Miss(index) => {
-                if self.notes[index].state == State::Waiting {
+                if let Some(trace) = &self.traces[index] {
+                    let grade = if trace.next + 1 >= trace.keys.len() {
+                        Grade::Good
+                    } else {
+                        Grade::Miss
+                    };
+                    let timing = (grade == Grade::Good).then_some(Timing::Late);
+                    self.open_traces.retain(|&open| open != index);
+                    self.push(index, grade, timing, at, None);
+                } else {
                     self.judge_head(index, at, None);
+                }
+            }
+            Event::TraceOpen(index) => {
+                if let Some(trace) = &mut self.traces[index] {
+                    trace.is_open = true;
+                }
+                self.open_traces.push(index);
+                self.follow(index, at);
+                if self.notes[index].state != State::Waiting {
+                    self.open_traces.retain(|&open| open != index);
                 }
             }
             Event::MinePassed(index) => {
@@ -694,6 +790,29 @@ impl KeyJudge {
                 body.up_since = Some(at);
             }
         }
+    }
+
+    /// Moves a slide path followed by key on through every key it needs next that is down at `at`, and judges it when
+    /// none is left.
+    fn follow(&mut self, index: usize, at: f64) {
+        if self.notes[index].state != State::Waiting {
+            return;
+        }
+        let Some(trace) = &mut self.traces[index] else {
+            return;
+        };
+        if !trace.is_open {
+            return;
+        }
+        while trace.keys.get(trace.next).is_some_and(|&key| self.keys_down[key] > 0) {
+            trace.next += 1;
+        }
+        if trace.next < trace.keys.len() {
+            return;
+        }
+        let offset = (at - trace.judge_at) / self.rate;
+        let grade = path_timing_grade(offset, trace.stay);
+        self.push(index, grade, timing_of(Some(offset)), at, Some(offset));
     }
 
     /// Ends the time a Hold's key was up, if it was, at `at`.
@@ -898,6 +1017,61 @@ fn hold_grade(head: Grade, is_late: bool, share: f64) -> (Grade, Option<Timing>)
     };
     let timing = if grade == Grade::CriticalPerfect { None } else { side };
     (grade, timing)
+}
+
+/// The keys a slide path followed by key needs, in order, and the fraction of the path at which the star reaches
+/// its last area.
+fn trace_keys(start: Key, segments: &[SlideSegment]) -> (Vec<usize>, f64) {
+    let middle: Vec<SlideSegment> = segments
+        .iter()
+        .map(|segment| match segment.shape {
+            SlideShape::Fan => SlideSegment {
+                shape: SlideShape::Straight,
+                ..segment.clone()
+            },
+            _ => segment.clone(),
+        })
+        .collect();
+    let path = geometry::slide_path(start, &middle);
+    let mut keys: Vec<usize> = Vec::new();
+    let mut last = 1.0;
+    for visit in geometry::judgment_areas(&path) {
+        if visit.area.group() == TouchGroup::C {
+            continue;
+        }
+        let key = usize::from(visit.area.index() - 1);
+        if keys.last() != Some(&key) {
+            keys.push(key);
+        }
+        last = visit.enter;
+    }
+    if keys.is_empty() {
+        keys.push(lane(start));
+        last = 0.0;
+    }
+    (keys, last.clamp(0.0, 1.0))
+}
+
+/// The grade of a slide path followed by key that was done `offset` real seconds from its judgment time, when the
+/// star stays `stay` frames in its last area.
+fn path_timing_grade(offset: f64, stay: f64) -> Grade {
+    let frames = offset.abs() / FRAME;
+    let perfect = PATH_PERFECT_WINDOW + (stay / 4.0).clamp(0.0, PATH_PERFECT_WIDENED);
+    if frames <= perfect / 3.0 {
+        Grade::CriticalPerfect
+    } else if frames <= perfect * 2.0 / 3.0 {
+        Grade::Perfect2
+    } else if frames <= perfect {
+        Grade::Perfect3
+    } else if frames <= PATH_GREAT_WINDOWS[0] {
+        Grade::Great1
+    } else if frames <= PATH_GREAT_WINDOWS[1] {
+        Grade::Great2
+    } else if frames <= PATH_GREAT_WINDOWS[2] {
+        Grade::Great3
+    } else {
+        Grade::Good
+    }
 }
 
 /// The grade of a slide path held with any key, from the share of its travel that a key was down.
