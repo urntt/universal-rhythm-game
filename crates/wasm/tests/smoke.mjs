@@ -230,6 +230,20 @@ assert.deepEqual(modCheck.conflicts, [{ first: 1, second: 2, clash: "same_cover"
 assert.equal(modCheck.counts_for_best, true);
 assert.deepEqual(modCheck.categories, ["transform", "visual", "visual"]);
 assert.throws(() => urg.checkMods(JSON.stringify([{ mod: "windows", scale: 0 }])), /finite number above zero/);
+const run = (playedAt, score, mods) => JSON.stringify({
+    played_at: playedAt, chart: "hash", playfield: "ring", system: "achievement", score, mods,
+});
+const history = new urg.History();
+history.add(run(2000, 100.2, [{ mod: "auto_play" }]));
+history.add(run(1000, 99.5, [{ mod: "hidden" }]));
+assert.equal(history.count, 2);
+assert.equal(JSON.parse(history.best("hash", "ring", "achievement")).played_at, 1000);
+assert.equal(history.best("hash", "lines", "million"), undefined);
+assert.deepEqual(JSON.parse(history.list(JSON.stringify({ with_mods: ["hidden"] }))).map((r) => r.score), [99.5]);
+assert.equal(new urg.History(history.toJson()).count, 2);
+assert.throws(() => history.best("hash", "disc", "achievement"), /invalid play history/);
+assert.throws(() => history.add("{}"), /invalid play history/);
+history.free();
 const notes = timed.notes();
 assert.equal(notes.count, 2);
 assert.equal(notes.end, 2.5);

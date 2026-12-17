@@ -25,6 +25,8 @@
 //! [`challenge`] fails a run on a Miss, a broken combo, a grade below a chosen tier, too many misses or an empty
 //! life bar, with the judgments of either judge.
 //!
+//! [`history`] keeps a chart's runs in order of play and works out the personal best from those that count.
+//!
 //! [`mods`] describes a combination of mods for a preset or a run's history, finds the ones that clash and tells
 //! which keep a run out of the personal best.
 //!
@@ -79,6 +81,7 @@ pub mod calibration;
 pub mod challenge;
 pub mod cross;
 pub mod falling;
+pub mod history;
 pub mod mods;
 pub mod practice;
 pub mod replay;

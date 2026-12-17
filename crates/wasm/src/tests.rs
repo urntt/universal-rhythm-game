@@ -1167,3 +1167,9 @@ fn mods_are_checked_from_json() {
         Err(ApiError::ModSettings(_))
     ));
 }
+
+#[test]
+fn history_errors_are_history_errors() {
+    let error = serde_json::from_str::<urg_gameplay::history::Record>("{}").map_err(ApiError::History);
+    assert!(error.is_err_and(|error| error.to_string().starts_with("invalid play history")));
+}

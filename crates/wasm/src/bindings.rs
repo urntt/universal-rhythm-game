@@ -1407,3 +1407,69 @@ impl Bookmarks {
 fn one_bookmark(mark: &urg_playback::Bookmark) -> String {
     serde_json::to_string(&crate::BookmarkJson::from(mark)).unwrap_or_else(|_| "null".to_owned())
 }
+
+/// The runs of every chart in order of play, and the personal bests worked out from them, as
+/// `urg_gameplay::history` keeps them. Runs travel as JSON objects `{"played_at", "chart", "playfield", "system",
+/// "score", "full_combo", "all_perfect", "mods", "source"}`: `played_at` in milliseconds since the Unix epoch,
+/// `chart` the content hash of the chart before any mod, `playfield` `ring` or `lines`, `system` `achievement` or
+/// `million`, and `mods` as `checkMods` takes them.
+#[wasm_bindgen]
+pub struct History(urg_gameplay::history::History);
+
+#[wasm_bindgen]
+impl History {
+    /// No runs, or those of a saved JSON array in any order. Throws for JSON that is not such an array.
+    #[wasm_bindgen(constructor)]
+    pub fn new(saved: Option<String>) -> Result<History, JsError> {
+        let Some(json) = saved else {
+            return Ok(Self(urg_gameplay::history::History::new()));
+        };
+        serde_json::from_str::<Vec<urg_gameplay::history::Record>>(&json)
+            .map(|records| Self(urg_gameplay::history::History::from_records(records)))
+            .map_err(|error| js_error(&ApiError::History(error)))
+    }
+
+    /// Every run as a JSON array in order of play, for saving.
+    #[wasm_bindgen(js_name = toJson)]
+    pub fn to_json(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The number of runs.
+    #[wasm_bindgen(getter)]
+    pub fn count(&self) -> usize {
+        self.0.records().len()
+    }
+
+    /// Adds a run, given as JSON, in its place by `played_at`. Throws for JSON that is not a run.
+    pub fn add(&mut self, record: &str) -> Result<(), JsError> {
+        let record = serde_json::from_str(record).map_err(|error| js_error(&ApiError::History(error)))?;
+        self.0.add(record);
+        Ok(())
+    }
+
+    /// The runs a filter accepts, as a JSON array in order of play. The filter is JSON with any of `chart`,
+    /// `playfield`, `no_mods` (only runs without mods), `with_mods` (names of mods every run has on, such as
+    /// `["mirror_left_right"]`) and `best_only` (only runs that count toward the personal best); `{}` lists every
+    /// run. Throws for JSON that is not such a filter.
+    pub fn list(&self, filter: &str) -> Result<String, JsError> {
+        let filter: urg_gameplay::history::Filter =
+            serde_json::from_str(filter).map_err(|error| js_error(&ApiError::History(error)))?;
+        let records: Vec<_> = self.0.list(&filter).collect();
+        serde_json::to_string(&records).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The personal best of a chart, by content hash, on `playfield` (`ring` or `lines`) in `system`
+    /// (`achievement` or `million`), as JSON, or `undefined` before any run that counts. Throws for another
+    /// playfield or system.
+    pub fn best(&self, chart: &str, playfield: &str, system: &str) -> Result<Option<String>, JsError> {
+        let parse = |name: &str| serde_json::Value::String(name.to_owned());
+        let playfield =
+            serde_json::from_value(parse(playfield)).map_err(|error| js_error(&ApiError::History(error)))?;
+        let system = serde_json::from_value(parse(system)).map_err(|error| js_error(&ApiError::History(error)))?;
+        self.0
+            .best(chart, playfield, system)
+            .map(|record| serde_json::to_string(record).map_err(|error| js_error(&error.into())))
+            .transpose()
+    }
+}

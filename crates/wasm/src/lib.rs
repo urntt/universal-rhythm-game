@@ -233,6 +233,9 @@ pub enum ApiError {
     /// The check points are not a JSON array of note IDs.
     #[error("invalid check points: {0}")]
     CheckPoints(serde_json::Error),
+    /// The play history, a run or a history filter is not JSON as `History` takes it.
+    #[error("invalid play history: {0}")]
+    History(serde_json::Error),
     /// The mods are not a JSON array of mods.
     #[error("invalid mods: {0}")]
     Mods(serde_json::Error),
