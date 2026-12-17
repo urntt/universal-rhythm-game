@@ -162,6 +162,7 @@ assert.equal(timeline.secondsAt(2), 2);
 assert.equal(timeline.step(1.2, "beats", 1), 1.5);
 assert.equal(timeline.step(1, "frames", 1, 50), 1.02);
 assert.equal(JSON.parse(timeline.locate(3)).measure, 1);
+assert.deepEqual(Array.from(timeline.measuresAround(3.2, 3.4, 1)), [1, 5]);
 assert.equal(urg.veilOpacity("hidden", 0.5), 1);
 assert.equal(urg.veilOpacity("hidden", 0.7), 0);
 assert.equal(urg.veilOpacity("fade_in", 0.25, 0, 0.5), 0.5);

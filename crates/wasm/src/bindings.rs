@@ -466,6 +466,17 @@ impl Timeline {
         self.0 = self.0.clone().with_beats_per_measure(urg_core::Rational::from(beats));
     }
 
+    /// The measure lines around a stretch from `from` to `to`, with `before` and `after` more measures on either
+    /// side, as an array `[start, end]`: the last line at or before `from` and the first at or after `to`, at least
+    /// one measure later. Give it a stretch of mistakes to loop it from measure line to measure line.
+    #[wasm_bindgen(js_name = measuresAround)]
+    pub fn measures_around(&self, from: f64, to: f64, before: Option<u32>, after: Option<u32>) -> Vec<f64> {
+        let (start, end) = self
+            .0
+            .measures_around(from, to, before.unwrap_or(0), after.unwrap_or(0));
+        vec![start, end]
+    }
+
     /// Steps `position` by `count` units, back when `count` is negative. `unit` is `seconds`, `beats`, `measures` or
     /// `frames`; frames use `framesPerSecond`, 60 unless given. Beats, measures and frames go to the next or previous
     /// line.

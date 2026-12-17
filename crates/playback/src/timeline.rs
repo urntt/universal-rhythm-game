@@ -174,6 +174,38 @@ impl Timeline {
             )
     }
 
+    /// The measure lines around a stretch from `from` to `to`, in song seconds, with `before` more measures in
+    /// front and `after` more behind: the last measure line at or before `from`, and the first at or after `to`,
+    /// at least one measure later. A practice loop over a stretch of mistakes then starts and ends on the beat, with time to come in. Ends given
+    /// the wrong way round are taken in order; ends that are not finite come back as they were.
+    pub fn measures_around(&self, from: f64, to: f64, before: u32, after: u32) -> (f64, f64) {
+        if !from.is_finite() || !to.is_finite() {
+            return (from, to);
+        }
+        let (from, to) = if from <= to { (from, to) } else { (to, from) };
+        let mut first = self.locate(from).measure;
+        // The float location may be a line off either way.
+        while self.measure_seconds(first) > from + SAME_LINE {
+            first -= 1;
+        }
+        while self.measure_seconds(first + 1) <= from + SAME_LINE {
+            first += 1;
+        }
+        let mut last = self.locate(to).measure;
+        while self.measure_seconds(last) < to - SAME_LINE {
+            last += 1;
+        }
+        while self.measure_seconds(last - 1) >= to - SAME_LINE {
+            last -= 1;
+        }
+        // A stretch on a single line still gets the measure after it.
+        last = last.max(first + 1);
+        (
+            self.measure_seconds(first.saturating_sub(i64::from(before))),
+            self.measure_seconds(last.saturating_add(i64::from(after))),
+        )
+    }
+
     /// The metronome clicks from `from` up to but not including `to`, in song seconds, with `per_beat` clicks to a
     /// beat (1 when 0 is given): each measure line is accented, each other beat is a plain click and the clicks
     /// between beats are subdivisions. Clicks fall on exact fractions of a beat, so they stay with the tempo through
@@ -299,6 +331,20 @@ mod tests {
         assert_eq!((location.measure, location.beat_in_measure), (2, 3.0));
         assert_eq!(timeline.locate(0.5).measure, -1);
         assert_eq!(timeline.measure_seconds(3), timeline.seconds_at(r(12)));
+    }
+
+    #[test]
+    fn stretches_widen_to_the_measure_lines_around_them() {
+        // Measure lines at 1.5 s, 3.5 s, 5.5 s and then every 4/3 s.
+        let timeline = timeline();
+        assert_eq!(timeline.measures_around(2.0, 3.0, 0, 0), (1.5, 3.5));
+        assert_eq!(timeline.measures_around(3.5, 5.5, 0, 0), (3.5, 5.5));
+        assert_eq!(timeline.measures_around(3.5, 3.5, 0, 0), (3.5, 5.5));
+        assert_eq!(timeline.measures_around(3.0, 2.0, 1, 1), (-0.5, 5.5));
+        assert_eq!(timeline.measures_around(5.6, 5.7, 0, 1), (5.5, 5.5 + 8.0 / 3.0));
+        assert!(timeline.measures_around(f64::NAN, 3.0, 0, 0).0.is_nan());
+        let waltz = timeline.with_beats_per_measure(r(3));
+        assert_eq!(waltz.measures_around(2.0, 2.0, 0, 0), (1.5, 3.0));
     }
 
     #[test]
