@@ -528,6 +528,13 @@ fn charts_give_their_timeline_and_note_times() {
     let id = chart.document().charts[0].id.clone();
     assert!(chart.timeline(Some(&id)).is_ok());
     assert!(matches!(chart.notes(Some("nope")), Err(ApiError::UnknownChart(name)) if name == "nope"));
+    let old = Chart::read(b"&title=Song\n&inote_5=(120){4}1,E\n", None).expect("the chart reads");
+    let new = Chart::read(b"&title=Song\n&inote_5=(120){4}1,2,E\n", None).expect("the chart reads");
+    let found = old.compare_import(&new);
+    assert_eq!(found["case"], "same_title");
+    assert_eq!(found["charts"][0]["kind"], "changed");
+    assert_eq!(found["charts"][0]["incoming_id"], new.document().charts[0].id.as_str());
+    assert_eq!(chart.compare_import(&chart)["case"], "same_content");
     let analysis = chart.analyze(None).expect("the first chart");
     assert_eq!((analysis.analysis.notes, analysis.analysis.long_share), (2, 0.5));
     assert!(matches!(chart.analyze(Some("nope")), Err(ApiError::UnknownChart(name)) if name == "nope"));

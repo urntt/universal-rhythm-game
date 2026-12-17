@@ -645,6 +645,29 @@ impl Chart {
         .ok_or_else(|| ApiError::UnknownChart(chart.unwrap_or_default().to_owned()))
     }
 
+    /// How `incoming`, a package being imported, relates to this one, as JSON-ready
+    /// [`urg_urc::matching::ImportMatch`] with the ID of each chart a match names added as `existing_id` and
+    /// `incoming_id`.
+    pub fn compare_import(&self, incoming: &Chart) -> serde_json::Value {
+        let found = urg_urc::matching::compare(self.document(), incoming.document());
+        let mut value = serde_json::to_value(&found).unwrap_or(serde_json::Value::Null);
+        if let Some(charts) = value.get_mut("charts").and_then(serde_json::Value::as_array_mut) {
+            for entry in charts {
+                for (side, document) in [("existing", self.document()), ("incoming", incoming.document())] {
+                    let id = entry
+                        .get(side)
+                        .and_then(serde_json::Value::as_u64)
+                        .and_then(|index| document.charts.get(usize::try_from(index).ok()?))
+                        .map(|chart| chart.id.clone());
+                    if let (Some(id), Some(object)) = (id, entry.as_object_mut()) {
+                        object.insert(format!("{side}_id"), serde_json::Value::String(id));
+                    }
+                }
+            }
+        }
+        value
+    }
+
     /// What makes a chart hard, with its difficulty radar, as `urg analyze --json` lists it. See [`Chart::chart`]
     /// for how the chart is picked.
     ///

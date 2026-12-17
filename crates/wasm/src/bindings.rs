@@ -217,6 +217,15 @@ impl JsChart {
         serde_json::to_string(&self.0.history()).map_err(|error| js_error(&error.into()))
     }
 
+    /// How `incoming`, a package being imported, relates to this chart's package by the content hash of each chart,
+    /// as JSON `{"case", "charts", "metadata_differs", "resources_differ"}`. `case` is `same_content`,
+    /// `partly_changed`, `same_title` or `different`; each of `charts` has a `kind` of `same`, `changed`, `added`
+    /// or `removed`, with the `existing` and `incoming` chart indexes and IDs it pairs.
+    #[wasm_bindgen(js_name = compareImport)]
+    pub fn compare_import(&self, incoming: &JsChart) -> String {
+        self.0.compare_import(&incoming.0).to_string()
+    }
+
     /// What makes the chart with the ID `chart`, or the first chart, hard to play, as JSON the same as one entry of
     /// `urg analyze --json`: `{"chart", "analysis", "radar"}`, with the radar's six axes from 0 to 1.
     pub fn analyze(&self, chart: Option<String>) -> Result<String, JsError> {
