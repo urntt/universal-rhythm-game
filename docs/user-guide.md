@@ -367,6 +367,12 @@ Phira 资源包也可以作为资源包使用。URG 读取其中的 `info.yml`�
 
 成绩默认只上传到谱面来源的服务器，用你在那里的当前账号。你可以另外指定几个服务器同步成绩，它们使用各自的账号。默认服务器不会改变谱面来源；没有服务器来源的本地谱面只保存在本机，不会上传。还没有在某个服务器登录时，URG 会提示你先登录再上传。
 
+## 在线曲库中搜索谱面
+
+在在线曲库中可以按曲名、曲师、谱师和标签搜索，或直接输入谱面 ID。还可以按原始格式、玩法、等级、定数、BPM、时长、包含的音符类型和演出复杂度（0～5）筛选，按最新、热门、推荐、评分或随机排序。随机排序记住一个种子，翻页时顺序不变。搜索条件会写进页面地址，可以收藏或分享，打开后得到同样的搜索；较新版本加入的条件在较旧版本中会被忽略。
+
+第三方服务器可能只支持部分筛选或排序。URG 会把这台服务器不支持的条件显示为灰色，而不是悄悄忽略它们，避免你看到不符合条件的谱面。
+
 ## 分享谱面和成绩
 
 分享链接可以指向歌曲、谱面、某种玩法、一段练习区间、回放、成绩、曲单或资源。每个链接有两种写法：`https://` 开头的网页地址可以在浏览器中打开，`urg://` 开头的地址直接打开客户端，两者路径相同。对方能否查看，由服务器在打开时按可见性设置决定，链接本身不带权限。
@@ -895,6 +901,12 @@ Each local profile has its own list of servers, and keeps its scores, favorites 
 You can save several accounts on the same server and switch between them. Each account can sign in automatically. At startup, URG signs in with your current account if it signs in automatically. Otherwise it uses the first account on that server that does. If none does, a server that allows guests opens as a guest, and other servers stay signed out.
 
 Scores upload only to the server the chart came from, with your current account there. You can add other servers to sync scores to, each with its own account. Your default server doesn't change where a chart came from, and a local chart with no server source stays on your device. If you aren't signed in to a server yet, URG asks you to sign in before uploading.
+
+## Search the online library
+
+In the online library you can search by title, artist, charter and tag, or enter a chart ID directly. You can also filter by original format, playfield, level, chart constant, BPM, length, the note types a chart has and how elaborate its presentation is (0 to 5), and sort by latest, popular, recommended, rating or random. A random order keeps its seed, so the order stays the same as you turn pages. The search goes into the page address, so you can bookmark or share it and get the same search when you open it; conditions added in newer versions are ignored by older ones.
+
+Third-party servers may offer only some filters or orders. URG greys out the conditions a server doesn't support instead of quietly dropping them, so you don't see charts that don't match.
 
 ## Share charts and scores
 

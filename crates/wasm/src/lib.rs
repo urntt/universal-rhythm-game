@@ -437,6 +437,13 @@ pub enum ApiError {
     /// A mapped note, its mapping result or a resolution is not JSON as `syncNote` and `resolveNote` take them (D170).
     #[error("invalid synced note: {0}")]
     Sync(serde_json::Error),
+    /// A library search or a server's capabilities are not JSON as `catalogQueryString` and `catalogSupport` take
+    /// them (D200).
+    #[error("invalid library search: {0}")]
+    CatalogJson(serde_json::Error),
+    /// A library search cannot be sent or read back (D200).
+    #[error(transparent)]
+    Catalog(#[from] urg_protocol::catalog::QueryError),
     /// Skin parts, a playfield or conversion choices are not JSON as `convertSkin` takes them (D199).
     #[error("invalid skin conversion: {0}")]
     SkinConversion(serde_json::Error),
@@ -3425,6 +3432,45 @@ pub fn read_phira_pack(info: &[u8], files: &str) -> Result<PhiraPackView, ApiErr
         perfect_color: info.perfect_color(),
         good_color: info.good_color(),
         info,
+    })
+}
+
+/// The library search `query`, JSON, as the query of a web address (`urg_protocol::catalog`, D200).
+///
+/// # Errors
+///
+/// [`ApiError::CatalogJson`] for a search that is not such JSON, and [`ApiError::Catalog`] for one that cannot be
+/// sent.
+pub fn catalog_query_string(query: &str) -> Result<String, ApiError> {
+    let query: urg_protocol::catalog::Query = serde_json::from_str(query).map_err(ApiError::CatalogJson)?;
+    query.check()?;
+    Ok(query.to_query_string())
+}
+
+/// Which parts of a library search a server runs (D200).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct CatalogSupportView {
+    /// The filters the search uses that the server does not run.
+    pub unsupported: Vec<urg_protocol::catalog::Filter>,
+    /// Whether the server offers the search's order.
+    pub is_sort_supported: bool,
+}
+
+/// Which parts of the library search `query` the server with `capabilities` runs, both JSON; a missing
+/// `capabilities` is everything a URG server offers (D200).
+///
+/// # Errors
+///
+/// [`ApiError::CatalogJson`] for a search or capabilities that are not such JSON.
+pub fn catalog_support(query: &str, capabilities: Option<&str>) -> Result<CatalogSupportView, ApiError> {
+    let query: urg_protocol::catalog::Query = serde_json::from_str(query).map_err(ApiError::CatalogJson)?;
+    let server = match capabilities {
+        Some(capabilities) => serde_json::from_str(capabilities).map_err(ApiError::CatalogJson)?,
+        None => urg_protocol::catalog::Capabilities::full(),
+    };
+    Ok(CatalogSupportView {
+        unsupported: query.unsupported(&server),
+        is_sort_supported: query.is_sort_supported(&server),
     })
 }
 

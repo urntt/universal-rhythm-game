@@ -2027,6 +2027,28 @@ fn templates_are_checked_and_filled_from_json() {
 }
 
 #[test]
+fn library_searches_are_written_and_checked() {
+    use urg_protocol::catalog::Filter;
+    let query = r#"{"text": "sky", "bpm": {"max": 180}, "sort": {"kind": "popular"}}"#;
+    assert_eq!(
+        crate::catalog_query_string(query).unwrap(),
+        "q=sky&bpm=..180&sort=popular"
+    );
+    let support = crate::catalog_support(query, Some(r#"{"filters": ["text"]}"#)).unwrap();
+    assert_eq!(support.unsupported, [Filter::Bpm]);
+    assert!(!support.is_sort_supported);
+    assert!(crate::catalog_support(query, None).unwrap().unsupported.is_empty());
+    assert!(matches!(
+        crate::catalog_query_string(r#"{"page": 0}"#),
+        Err(ApiError::Catalog(urg_protocol::catalog::QueryError::BadPage))
+    ));
+    assert!(matches!(
+        crate::catalog_query_string("[1]"),
+        Err(ApiError::CatalogJson(_))
+    ));
+}
+
+#[test]
 fn skins_are_converted_from_json() {
     use urg_resources::conversion::{Fill, Part};
     let report = crate::convert_skin(

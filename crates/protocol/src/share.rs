@@ -316,7 +316,7 @@ fn check_server(server: &str) -> Result<(), ShareError> {
 }
 
 /// Appends `text` percent-encoded, keeping only the characters RFC 3986 leaves unreserved.
-fn encode_into(out: &mut String, text: &str) {
+pub(crate) fn encode_into(out: &mut String, text: &str) {
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
             out.push(char::from(byte));
@@ -327,7 +327,7 @@ fn encode_into(out: &mut String, text: &str) {
     }
 }
 
-fn decode(text: &str) -> Result<String, ShareError> {
+pub(crate) fn decode(text: &str) -> Result<String, ShareError> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;

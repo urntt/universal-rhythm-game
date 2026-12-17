@@ -1,5 +1,8 @@
 //! Message types that Universal Rhythm Game shares with other programs, as VISION's `crates/protocol` describes.
 //!
+//! [`catalog`] is a search of an online chart library (D200): text, filters, order and page as the query of a web
+//! address, and which filters a server runs.
+//!
 //! [`preview`] is the live preview link with external chart editors (D157): an editor connects, both sides agree on
 //! a protocol version and the features to use, and the editor then pushes unsaved changes and controls playback
 //! within the scopes the player granted it. The transport, a WebSocket on the local machine, is up to the host.
@@ -11,6 +14,7 @@
 //! [`visibility`] decides who can open a chart on a server (D194): public, link-only, chosen users or private, and
 //! when the server reviews a chart before others can open it.
 
+pub mod catalog;
 pub mod preview;
 pub mod share;
 pub mod visibility;

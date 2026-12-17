@@ -875,6 +875,14 @@ assert.deepEqual(JSON.parse(urg.instantiateTemplate(spinTemplate, JSON.stringify
     raw: { $param: "x" },
 });
 assert.throws(() => urg.instantiateTemplate(spinTemplate, JSON.stringify({ size: 1 })), /not a parameter/);
+const librarySearch = JSON.stringify({ text: "sky", playfields: ["ring"], constant: { min: 13 } });
+assert.equal(urg.catalogQueryString(librarySearch), "q=sky&playfield=ring&constant=13..");
+assert.deepEqual(JSON.parse(urg.parseCatalogQuery("?q=sky&sort=random:5")).sort, { kind: "random", seed: 5 });
+assert.deepEqual(JSON.parse(urg.catalogSupport(librarySearch, JSON.stringify({ filters: ["text"] }))), {
+    unsupported: ["playfield", "constant"],
+    is_sort_supported: true,
+});
+assert.throws(() => urg.parseCatalogQuery("page=0"), /page/);
 const clientReleases = JSON.stringify([{ version: "0.2.0" }, { version: "0.3.0-rc.1" }]);
 assert.deepEqual(JSON.parse(urg.checkUpdate("0.1.0", "stable", clientReleases)).status, {
     kind: "update",

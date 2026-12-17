@@ -475,6 +475,31 @@ pub fn instantiate_template(template: &str, values: &str) -> Result<String, JsEr
     serde_json::to_string(&content).map_err(|error| js_error(&error.into()))
 }
 
+/// Writes a library search as the query of a web address (D200). `query` is JSON `{text, chart_id, tags, formats,
+/// playfields, levels, constant, bpm, duration, note_kinds, complexity, sort, page, per_page}`, each optional:
+/// ranges are `{min, max}` with either end left out, and `sort` is `{kind}` with `kind` `latest`, `popular`,
+/// `recommended` or `rating`, or `{kind: "random", seed}`. Throws for a search that cannot be read or sent.
+#[wasm_bindgen(js_name = catalogQueryString)]
+pub fn catalog_query_string(query: &str) -> Result<String, JsError> {
+    crate::catalog_query_string(query).map_err(|error| js_error(&error))
+}
+
+/// Reads a library search back from the query of a web address, with or without its `?` (D200), as JSON in the
+/// shape `catalogQueryString` takes. Unknown names are ignored. Throws for a part that cannot be read.
+#[wasm_bindgen(js_name = parseCatalogQuery)]
+pub fn parse_catalog_query(text: &str) -> Result<String, JsError> {
+    let query = urg_protocol::catalog::Query::parse(text).map_err(|error| js_error(&error.into()))?;
+    serde_json::to_string(&query).map_err(|error| js_error(&error.into()))
+}
+
+/// Which parts of a library search a server runs (D200). `capabilities` is JSON `{filters, sorts}`, or left out
+/// for a URG server. Returns JSON `{unsupported, is_sort_supported}`, with `unsupported` the filters to grey out.
+#[wasm_bindgen(js_name = catalogSupport)]
+pub fn catalog_support(query: &str, capabilities: Option<String>) -> Result<String, JsError> {
+    let view = crate::catalog_support(query, capabilities.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
 /// What converting a skin for another playfield comes to (D199). `parts` is a JSON array of the parts the skin has,
 /// such as `readPhiraPack` gives: `tap`, `hold`, `slide`, `slide_path`, `touch`, `drag`, `flick`, `break`,
 /// `simultaneous`, `ring`, `judgement_line`, `judgement_text`, `hit_effect`, `tap_sound`, `drag_sound` and
