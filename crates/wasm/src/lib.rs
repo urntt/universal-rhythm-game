@@ -245,6 +245,12 @@ pub enum ApiError {
     /// The key bindings are not a JSON array of bindings or the name of a preset.
     #[error("invalid key bindings: {0}")]
     KeyBindings(String),
+    /// The data files, categories or backup manifests are not JSON as `planBackup` and `planRestore` take them.
+    #[error("invalid backup data: {0}")]
+    BackupData(serde_json::Error),
+    /// The backups cannot be planned or restored, such as a chain with a gap.
+    #[error(transparent)]
+    Backup(#[from] urg_storage::backup::BackupError),
     /// The saved files or the cleanup policy are not JSON as `planCleanup` takes them.
     #[error("invalid cleanup data: {0}")]
     Cleanup(serde_json::Error),
@@ -2052,6 +2058,42 @@ pub fn plan_cleanup(files: &str, policy: &str, now: i64) -> Result<Vec<String>, 
         Err(_) => serde_json::from_str::<Policy>(policy).map_err(ApiError::Cleanup)?,
     };
     Ok(urg_gameplay::retention::plan(&files, &policy, now))
+}
+
+/// The plan for a backup with the ID `id` at `now` of the data files `files` in `categories`, adding to the backups
+/// of `chain`: a full backup when it is an empty array. Each argument but the ID is JSON.
+///
+/// # Errors
+///
+/// Returns [`ApiError::BackupData`] for JSON that is not such files, categories or manifests, and
+/// [`ApiError::Backup`] when `urg_storage::backup::plan_backup` refuses them.
+pub fn plan_backup(
+    id: &str,
+    now: i64,
+    files: &str,
+    categories: &str,
+    chain: &str,
+) -> Result<urg_storage::backup::Plan, ApiError> {
+    use urg_storage::backup::{Category, Entry, Manifest};
+    let files: Vec<Entry> = serde_json::from_str(files).map_err(ApiError::BackupData)?;
+    let categories: Vec<Category> = serde_json::from_str(categories).map_err(ApiError::BackupData)?;
+    let chain: Vec<Manifest> = serde_json::from_str(chain).map_err(ApiError::BackupData)?;
+    Ok(urg_storage::backup::plan_backup(id, now, &files, &categories, &chain)?)
+}
+
+/// The files to restore from the backups of `chain` in `categories`, leaving out those `local` already has. Each
+/// argument is JSON.
+///
+/// # Errors
+///
+/// Returns [`ApiError::BackupData`] for JSON that is not such manifests, categories or files, and
+/// [`ApiError::Backup`] when `urg_storage::backup::restore` refuses them.
+pub fn plan_restore(chain: &str, categories: &str, local: &str) -> Result<Vec<urg_storage::backup::Step>, ApiError> {
+    use urg_storage::backup::{Category, Entry, Manifest};
+    let chain: Vec<Manifest> = serde_json::from_str(chain).map_err(ApiError::BackupData)?;
+    let categories: Vec<Category> = serde_json::from_str(categories).map_err(ApiError::BackupData)?;
+    let local: Vec<Entry> = serde_json::from_str(local).map_err(ApiError::BackupData)?;
+    Ok(urg_storage::backup::restore(&chain, &categories, &local)?)
 }
 
 /// One of `hits`, a JSON array of hits as [`search_library`] gives them, picked from `seed`.

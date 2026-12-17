@@ -1983,6 +1983,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-storage"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "urg-tests"
 version = "0.0.0"
 dependencies = [
@@ -2046,6 +2056,7 @@ dependencies = [
  "urg-input",
  "urg-library",
  "urg-playback",
+ "urg-storage",
  "urg-urc",
  "wasm-bindgen",
  "zip",

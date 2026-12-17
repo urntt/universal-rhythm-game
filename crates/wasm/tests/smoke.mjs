@@ -265,6 +265,12 @@ assert.deepEqual(JSON.parse(urg.planCleanup(saved, JSON.stringify("replay"), 3))
 const latest = { keep_latest: 1, max_age: null, max_bytes: null, keep_bests: true };
 assert.deepEqual(JSON.parse(urg.planCleanup(saved, JSON.stringify(latest), 3)), ["old"]);
 assert.throws(() => urg.planCleanup(saved, "{}", 3), /invalid cleanup data/);
+const data = JSON.stringify([{ path: "scores.json", category: "scores", hash: "a", bytes: 3 }]);
+const backup = JSON.parse(urg.planBackup("one", 1, data, JSON.stringify(["scores"]), "[]"));
+assert.deepEqual(backup.copy, ["scores.json"]);
+const fromBackup = JSON.parse(urg.planRestore(JSON.stringify([backup.manifest]), JSON.stringify(["scores"]), "[]"));
+assert.equal(fromBackup[0].backup, "one");
+assert.throws(() => urg.planRestore("[]", "[]", "[]"), /no backups/);
 const keys = new urg.KeyBindings("ring_letters");
 assert.deepEqual(JSON.parse(keys.press("KeyD")), { action: "ring", key: 3 });
 assert.equal(keys.press("KeyD"), undefined);

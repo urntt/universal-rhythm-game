@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc d4412b6d680b6da7a504e7dda95263d3dd3d4f16d77f9fd55f61ba2ff74f48e8 # shrinks to versions = [[Entry { path: "f2", category: Scores, hash: "h1", bytes: 100 }], [Entry { path: "f2", category: Settings, hash: "h1", bytes: 100 }]]

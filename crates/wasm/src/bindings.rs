@@ -154,6 +154,30 @@ fn action_json(action: &urg_input::Action) -> String {
     serde_json::to_string(action).unwrap_or_else(|_| "null".to_owned())
 }
 
+/// The plan for an offline backup (`urg_storage::backup`, D135) as JSON `{"copy", "bytes", "manifest"}`: the paths
+/// to copy, their total size and the manifest to save with them once copied. `files` is a JSON array of the data
+/// files as they are, each `{"path", "category", "hash", "bytes"}` with `category` one of `settings`, `scores`,
+/// `library`, `charts`, `recordings`, `skins` and `projects`; `categories` a JSON array of the categories to back
+/// up; `chain` the JSON array of the manifests of the backups so far, from the full one on, or `[]` for a full
+/// backup. `id` names the new backup and `now` is in milliseconds since the Unix epoch. Throws for JSON that is
+/// not such data and for a chain with a gap, two files with one path or a category the chain never backed up.
+#[wasm_bindgen(js_name = planBackup)]
+pub fn plan_backup(id: &str, now: f64, files: &str, categories: &str, chain: &str) -> Result<String, JsError> {
+    #[allow(clippy::cast_possible_truncation)]
+    let plan = crate::plan_backup(id, now as i64, files, categories, chain).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
+}
+
+/// The files to restore from the backups of `chain`, a JSON array of manifests as `planBackup` makes them, in
+/// order from the full backup, as a JSON array of `{"entry", "backup"}`: each file and the ID of the backup that
+/// holds it, sorted by path. Only `categories`, a JSON array, are restored, and files that `local`, a JSON array
+/// of the data files on this device, already has with the same hash are left out. Throws as `planBackup` does.
+#[wasm_bindgen(js_name = planRestore)]
+pub fn plan_restore(chain: &str, categories: &str, local: &str) -> Result<String, JsError> {
+    let steps = crate::plan_restore(chain, categories, local).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&steps).map_err(|error| js_error(&error.into()))
+}
+
 /// The keys of the saved replays or recordings to delete, as a JSON array oldest first, under a cleanup policy at
 /// `now` in milliseconds since the Unix epoch. `files` is a JSON array of `{"key", "chart", "kind", "played_at",
 /// "bytes", "is_best", "is_pinned"}` of one kind, with `kind` `replay` or `video`; `policy` is JSON `{"keep_latest",

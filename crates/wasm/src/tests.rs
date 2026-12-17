@@ -1258,6 +1258,24 @@ fn cleanup_takes_a_policy_or_a_default() {
 }
 
 #[test]
+fn backups_plan_and_restore_through_json() {
+    let files = r#"[{"path": "scores.json", "category": "scores", "hash": "a", "bytes": 3}]"#;
+    let full = crate::plan_backup("one", 1, files, r#"["scores"]"#, "[]").unwrap();
+    assert_eq!(full.copy, ["scores.json"]);
+    let chain = serde_json::to_string(&[full.manifest]).unwrap();
+    let steps = crate::plan_restore(&chain, r#"["scores"]"#, "[]").unwrap();
+    assert_eq!(steps[0].backup, "one");
+    assert!(crate::plan_restore(&chain, r#"["settings"]"#, "[]").unwrap().is_empty());
+    assert!(matches!(
+        crate::plan_backup("one", 1, files, r#"["nope"]"#, "[]"),
+        Err(ApiError::BackupData(_))
+    ));
+    let error = crate::plan_restore("[]", "[]", "[]").unwrap_err();
+    assert!(matches!(error, ApiError::Backup(_)));
+    assert_eq!(error.to_string(), "there are no backups to restore from");
+}
+
+#[test]
 fn history_errors_are_history_errors() {
     let error = serde_json::from_str::<urg_gameplay::history::Record>("{}").map_err(ApiError::History);
     assert!(error.is_err_and(|error| error.to_string().starts_with("invalid play history")));

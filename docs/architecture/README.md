@@ -35,6 +35,7 @@ crates/gameplay (urg-gameplay)：判定与计分，依赖 crates/playback 和 cr
 crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crates/urc
 crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay 和 crates/urc
 crates/input (urg-input)：键盘绑定，不依赖其他包
+crates/storage (urg-storage)：本地数据存储与离线备份，不依赖其他包
 crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、gameplay、input、library、playback、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
@@ -135,6 +136,10 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、gameplay、in
 ### urg-library
 
 曲库的检索、筛选、排序和随机选曲（D128），对应 VISION 的[曲库与选曲](../../VISION.md#曲库与选曲)。曲库按谱包组织：`Card` 是一个谱包，记下宿主给的 ID、曲名、曲师、来源、格式、文件夹、标签、是否收藏、添加时间和包内各难度；`Level` 记下内容哈希、难度名、等级原文、定数、谱师、原生玩法、BPM 范围和长度。`Card::of` 从文档生成卡片，等级是普通数字（如 `13.7`）时直接当作定数，`13+` 这类写法的定数由宿主补上。`Query` 组合文字搜索（每个词都要出现在曲名、曲师、来源、标签、难度名或谱师中，不分大小写，全角字母数字按半角算）、谱包条件（来源、格式、文件夹、全部标签、只看收藏、只看给定 ID 的谱包）和难度条件（原生玩法、定数范围、未达到的进度 `Goal`：未游玩、未通关、未 FC、未 AP），以及排序方式和方向；查询能整体存成 JSON，即筛选预设。`search(cards, history, query)` 返回找到的谱包和其中通过难度条件的难度，按难度排序时取通过条件的难度中排在最前的值，没有值的谱包（如从未游玩）不论升降序都排最后，同值按曲名再按曲库顺序。进度 `Progress` 从游玩历史现算：游玩次数和最近游玩时间计入所有记录，通关、FC、AP 和最佳成绩只看计入个人最佳的记录，只选一种玩法时只看这种玩法的记录。`pick(hits, seed)` 按种子随机选一张，相同种子在各平台结果相同。曲单由宿主存为谱包 ID 的有序列表（D134）：查询的 `cards` 只留下这些谱包，排序方式 `Listed` 按列表顺序排。`level_to_open(card, hit, last)` 在点开曲目卡时选难度：上次在这张卡选过的难度仍通过筛选时打开它，否则打开第一个，对应 VISION“应用记住上次选择”；`position(cards, hits, id)` 给出谱包在结果中的位置，返回曲库时用它滚动到原来选中的谱包或算出所在页。
+
+### urg-storage
+
+本地数据存储（D135），目前只有 `backup` 模块，对应 VISION 的[离线备份与恢复](../../VISION.md#离线备份与恢复)。宿主把数据文件列成 `Entry`：相对数据文件夹的路径、所属 `Category`（设置与设备配置、成绩与统计、曲库索引与曲单、谱面文件与素材、回放与录像、皮肤模板与插件、制谱工程，与 VISION 的七项对应）、内容哈希和大小。`plan_backup(id, now, files, categories, chain)` 在没有旧备份时规划完整备份，复制所选类别的全部文件；给出从完整备份开始的备份链时规划增量备份，只复制内容或类别变了的文件，并记下所选类别中已经不在的路径，没选的类别沿用链中的状态。增量备份不能加入完整备份没有的类别，要加就重新做完整备份。宿主复制文件后连同计划给出的 `Manifest` 一起保存。`restore(chain, categories, local)` 读出备份链最后的状态，列出所选类别中每个文件该从哪个备份取，本机已有相同哈希的文件跳过，所以可以只迁移成绩和曲单而保留新设备的校准。`is_due(last, every, now)` 判断定时自动备份是否到期，时钟被调回到上次备份之前也算到期。链的开头不是完整备份、中间断开、出现第二个完整备份或同一路径出现两次时返回 `BackupError`。
 
 ### urg-wasm
 

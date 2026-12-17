@@ -18,6 +18,7 @@ members = [
     "crates/input",
     "crates/library",
     "crates/playback",
+    "crates/storage",
     "crates/urc",
     "crates/wasm",
     "tests",
@@ -48,6 +49,7 @@ urg-gameplay = { path = "crates/gameplay", version = "0.1.0-alpha.1" }
 urg-input = { path = "crates/input", version = "0.1.0-alpha.1" }
 urg-library = { path = "crates/library", version = "0.1.0-alpha.1" }
 urg-playback = { path = "crates/playback", version = "0.1.0-alpha.1" }
+urg-storage = { path = "crates/storage", version = "0.1.0-alpha.1" }
 urg-urc = { path = "crates/urc", version = "0.1.0-alpha.1" }
 
 anyhow = "1"
