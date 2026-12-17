@@ -242,7 +242,7 @@ pub fn pack_to<W: Write + Seek>(
 ) -> Result<Vec<Diagnostic>, PackageError> {
     pack_with(
         document,
-        &mut |path| fs::read(resource_root.join(path)).map_err(|error| error.to_string()),
+        |path| fs::read(resource_root.join(path)).map_err(|error| error.to_string()),
         writer,
     )
 }
@@ -256,9 +256,9 @@ pub fn pack_to<W: Write + Seek>(
 /// # Errors
 ///
 /// Returns an error when the archive cannot be written.
-pub fn pack_with<W: Write + Seek>(
+pub fn pack_with<W: Write + Seek, B: AsRef<[u8]>>(
     document: &Document,
-    read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+    mut read: impl FnMut(&str) -> Result<B, String>,
     writer: W,
 ) -> Result<Vec<Diagnostic>, PackageError> {
     let mut diagnostics = Vec::new();
@@ -286,7 +286,8 @@ pub fn pack_with<W: Write + Seek>(
         match read(&resource.path) {
             Ok(bytes) => {
                 zip.start_file(resource.path.as_str(), options)?;
-                zip.write_all(&bytes).map_err(io_error(Path::new(&resource.path)))?;
+                zip.write_all(bytes.as_ref())
+                    .map_err(io_error(Path::new(&resource.path)))?;
             }
             Err(error) => diagnostics.push(
                 Diagnostic::warning(
@@ -307,12 +308,18 @@ pub fn pack_with<W: Write + Seek>(
 /// # Errors
 ///
 /// Returns an error when the archive cannot be written.
-pub fn write_entries<W: Write + Seek>(entries: &[(String, Vec<u8>)], writer: W) -> Result<(), PackageError> {
+pub fn write_entries<W, N, B>(entries: impl IntoIterator<Item = (N, B)>, writer: W) -> Result<(), PackageError>
+where
+    W: Write + Seek,
+    N: AsRef<str>,
+    B: AsRef<[u8]>,
+{
     let mut zip = zip::ZipWriter::new(writer);
     let options = archive_options();
     for (name, bytes) in entries {
-        zip.start_file(name.as_str(), options)?;
-        zip.write_all(bytes).map_err(io_error(Path::new(name)))?;
+        let name = name.as_ref();
+        zip.start_file(name, options)?;
+        zip.write_all(bytes.as_ref()).map_err(io_error(Path::new(name)))?;
     }
     zip.finish()?;
     Ok(())

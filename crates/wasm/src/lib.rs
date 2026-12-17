@@ -29,6 +29,7 @@ mod bindings;
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::path::Path;
+use std::sync::Arc;
 
 use thiserror::Error;
 use urg_converter::{ConversionError, Options, Report, Target};
@@ -217,7 +218,8 @@ pub struct Chart {
     format: Format,
     diagnostics: Vec<Diagnostic>,
     package: Option<Package>,
-    files: BTreeMap<String, Vec<u8>>,
+    /// Resource files by path. Shared, so that converting a chart does not copy its audio and video.
+    files: BTreeMap<String, Arc<[u8]>>,
 }
 
 /// Where in a package the chart was read from.
@@ -399,7 +401,7 @@ impl Chart {
         if !self.document.resources.iter().any(|resource| resource.path == path) {
             self.add_song_resource(path)?;
         }
-        self.files.insert(path.to_owned(), bytes);
+        self.files.insert(path.to_owned(), bytes.into());
         Ok(())
     }
 
@@ -481,8 +483,8 @@ impl Chart {
                 let exported = urg_format_pez::export(&self.document, &options)?;
                 let mut diagnostics = exported.diagnostics;
                 let mut entries = vec![
-                    (urg_format_pez::CHART_FILE.to_owned(), exported.chart),
-                    (urg_format_pez::INFO_FILE.to_owned(), exported.info),
+                    (urg_format_pez::CHART_FILE.to_owned(), exported.chart.into()),
+                    (urg_format_pez::INFO_FILE.to_owned(), exported.info.into()),
                 ];
                 self.add_resources(&mut entries, "", |resource| resource.path.clone(), &mut diagnostics);
                 if let Some(source) = source {
@@ -492,7 +494,7 @@ impl Chart {
                         Some(&exported.chart_id),
                         &entries[..2],
                     )?;
-                    entries.push((urg_urc::source::SOURCE_FILE.to_owned(), stored));
+                    entries.push((urg_urc::source::SOURCE_FILE.to_owned(), stored.into()));
                 }
                 Ok((zip(&entries)?, diagnostics))
             }
@@ -502,7 +504,7 @@ impl Chart {
                 let folder = format!("{}/", exported.folder);
                 let mut entries = vec![(
                     format!("{folder}{}", urg_format_simai::folder::CHART_FILE),
-                    exported.maidata,
+                    exported.maidata.into(),
                 )];
                 let names = &exported.resource_names;
                 let name_of = |resource: &Resource| {
@@ -515,7 +517,7 @@ impl Chart {
                 if let Some(source) = source {
                     let maidata = [(urg_format_simai::folder::CHART_FILE.to_owned(), entries[0].1.clone())];
                     let stored = self.stored_source(source, name_of, None, &maidata)?;
-                    entries.push((format!("{folder}{}", urg_urc::source::SOURCE_FILE), stored));
+                    entries.push((format!("{folder}{}", urg_urc::source::SOURCE_FILE), stored.into()));
                 }
                 Ok((zip(&entries)?, diagnostics))
             }
@@ -539,7 +541,7 @@ impl Chart {
         let mut archive = Cursor::new(Vec::new());
         let diagnostics = package::pack_with(
             &self.document,
-            &mut |path| {
+            |path| {
                 self.files
                     .get(path)
                     .cloned()
@@ -558,7 +560,7 @@ impl Chart {
         source: &Self,
         name_of: impl Fn(&Resource) -> String,
         chart: Option<&str>,
-        files: &[(String, Vec<u8>)],
+        files: &[(String, Arc<[u8]>)],
     ) -> Result<Vec<u8>, ApiError> {
         let mut original = source.document.clone();
         for resource in &mut original.resources {
@@ -566,10 +568,7 @@ impl Chart {
                 resource.path = name_of(written);
             }
         }
-        let files: Vec<(&str, &[u8])> = files
-            .iter()
-            .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
-            .collect();
+        let files: Vec<(&str, &[u8])> = files.iter().map(|(name, bytes)| (name.as_str(), &bytes[..])).collect();
         Ok(urg_urc::source::store(&original, chart, &files)?)
     }
 
@@ -577,7 +576,7 @@ impl Chart {
     /// `name_of` gives it, once per name.
     fn add_resources(
         &self,
-        entries: &mut Vec<(String, Vec<u8>)>,
+        entries: &mut Vec<(String, Arc<[u8]>)>,
         folder: &str,
         name_of: impl Fn(&Resource) -> String,
         diagnostics: &mut Vec<Diagnostic>,
@@ -610,9 +609,9 @@ impl Chart {
 }
 
 /// Writes package entries into a zip archive in memory.
-fn zip(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, ApiError> {
+fn zip(entries: &[(String, Arc<[u8]>)]) -> Result<Vec<u8>, ApiError> {
     let mut archive = Cursor::new(Vec::new());
-    package::write_entries(entries, &mut archive)?;
+    package::write_entries(entries.iter().map(|(name, bytes)| (name, &bytes[..])), &mut archive)?;
     Ok(archive.into_inner())
 }
 
@@ -624,7 +623,7 @@ fn resource_files(
     root: &str,
     archive: &mut ArchiveFiles<Cursor<&[u8]>>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> BTreeMap<String, Vec<u8>> {
+) -> BTreeMap<String, Arc<[u8]>> {
     let mut files = BTreeMap::new();
     for resource in &document.resources {
         if files.contains_key(&resource.path) || check_relative_path(&resource.path).is_err() {
@@ -632,7 +631,7 @@ fn resource_files(
         }
         match archive.read(&format!("{root}{}", resource.path)) {
             Ok(bytes) => {
-                files.insert(resource.path.clone(), bytes);
+                files.insert(resource.path.clone(), bytes.into());
             }
             Err(error) => diagnostics.push(Diagnostic::warning(
                 "wasm.missing_resource",

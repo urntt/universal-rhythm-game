@@ -102,7 +102,7 @@
 - [universal-rhythm-chart](https://github.com/urntt/universal-rhythm-chart)：作者的旧 TypeScript 项目，未附许可证，可参考。圆环式转判定线式的布局已按其实测参数修订（D23）。判定线式转圆环式的规则也已移植（D25）。其通用中间表示（trigger、contact、release、hold、follow 等交互部件）不取代 URC 的玩法原生存储，留作 M2–M4 玩法模块的派生交互层参考（D26）；其“等价”保真级别可在转换报告中考虑。
 - [mai-falling-mode](https://github.com/urntt/mai-falling-mode)：作者为 MajdataPlay 写的 Falling Mode 的干净代码（`new-files/`），未附许可证。`patches/` 是对 GPL 文件的修改，不参考。`docs/FALLING-MODE.md` 的 Touch 高度顺序与 D23 一致；按 Slide 判定点判定、按位置比例评级等规则留给以后的下落式玩法模块。
 - [MajdataPlay](https://github.com/urntt/MajdataPlay) 与 Phira：GPL-3.0，只参考行为，不复制代码。Phira 的偏移、旋转、父线和判定宽度已核对并写入 [RPE 兼容说明](compatibility/rpe.md#与-phira-行为的对照)。
-- 暂缓：汇聚型 Touch 的辅助判定线、星星头旋转线、烟花演出线，见[跨玩法转换](compatibility/conversion.md#暂缓的布局)。
+- 汇聚型 Touch、星星头旋转和烟花彩虹线已作为表现优先的演出选项实现（D39），参数沿用旧项目的试玩结果，尚未在 URG 的输出上实测。路径中途的缓动形状仍按直线处理，见[跨玩法转换](compatibility/conversion.md#暂缓的布局)。
 
 ## 需要用户处理
 
