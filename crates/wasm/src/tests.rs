@@ -1413,3 +1413,18 @@ fn statistics_need_a_yes_and_allowed_keys() {
     ));
     assert!(crate::statistics_allowed(Some("5"), false).is_err());
 }
+
+#[test]
+fn network_decisions_take_names_and_settings() {
+    use urg_platform::network::Decision;
+    assert_eq!(
+        crate::network_decision("update_check", None).unwrap(),
+        Decision::Allowed
+    );
+    let offline = Some(r#"{"is_offline": true}"#);
+    assert_eq!(
+        crate::network_decision("download", offline).unwrap(),
+        Decision::AskToGoOnline
+    );
+    assert!(crate::network_decision("telemetry", None).is_err());
+}

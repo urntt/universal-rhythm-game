@@ -269,8 +269,8 @@ pub enum ApiError {
     /// `clearCache` take them.
     #[error("invalid cache data: {0}")]
     Cache(serde_json::Error),
-    /// A scene, a way of leaving, an interruption or background settings are not as `respondToLeaving` and
-    /// `respondToInterruption` take them.
+    /// A scene, a way of leaving, an interruption, a network purpose or their settings are not as
+    /// `respondToLeaving`, `respondToInterruption` and `networkDecision` take them.
     #[error("invalid background data: {0}")]
     Background(serde_json::Error),
     /// A saved launch record or a safe-mode item is not as `LaunchRecord` takes it.
@@ -2344,6 +2344,21 @@ pub fn respond_to_interruption(
         background_name(scene)?,
         background_name(interruption)?,
     ))
+}
+
+/// Whether a request for `purpose` may go out (`urg_platform::network`, D146), with `settings` as JSON or the
+/// defaults.
+///
+/// # Errors
+///
+/// [`ApiError::Background`] for a purpose that is not one of the names, or settings that are not JSON as
+/// [`urg_platform::network::Settings`].
+pub fn network_decision(purpose: &str, settings: Option<&str>) -> Result<urg_platform::network::Decision, ApiError> {
+    let settings = match settings {
+        Some(settings) => serde_json::from_str(settings).map_err(ApiError::Background)?,
+        None => urg_platform::network::Settings::default(),
+    };
+    Ok(urg_platform::network::decide(background_name(purpose)?, &settings))
 }
 
 /// The launch record saved as JSON, or a new one.

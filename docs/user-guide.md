@@ -207,7 +207,7 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 - **报告与日志。** 开启统计不会自动上传崩溃报告或性能测试报告。上传前可预览并删减内容。本地诊断日志会自动隐藏敏感信息，你可以查看、清理或导出日志。
 - **个人数据。** 查看或撤销插件权限、导出个人数据、删除云端数据或注销账号。云同步与成绩上传分别设置。
-- **联网控制。** 可以关闭非必要联网功能，或开启纯离线模式，停止 URG 主动联网。使用网页端时，建议先[下载所需模块](#准备离线使用网页端)。
+- **联网控制。** 可以关闭非必要联网功能，或开启纯离线模式，停止 URG 主动联网。关闭非必要联网功能后，你自己发起的下载、登录和提交照常进行；纯离线模式下发起这类操作时，URG 会先问你是否为此联网。使用网页端时，建议先[下载所需模块](#准备离线使用网页端)。
 
 ### 查看日志与管理保留期限
 
@@ -485,7 +485,7 @@ Statistics cover the operating system, app version, hardware category, common pl
 
 - **Reports and logs.** Enabling statistics does not upload crash or benchmark reports. You can preview a report and remove details before sending it. URG automatically redacts sensitive information in local diagnostic logs. You can view, clear, or export them.
 - **Personal data.** Review or revoke plugin permissions, export personal data, delete cloud data, or close your account. Cloud sync and score uploads have separate controls.
-- **Network access.** Turn off optional network features or enable offline-only mode to stop URG from initiating network requests. On the web, [download the modules you need](#prepare-the-web-app-for-offline-use) first.
+- **Network access.** Turn off optional network features or enable offline-only mode to stop URG from initiating network requests. With optional features off, downloads, sign-ins, and submissions you start yourself still work. In offline-only mode, URG asks before going online for something you start. On the web, [download the modules you need](#prepare-the-web-app-for-offline-use) first.
 
 ### View logs and manage retention
 

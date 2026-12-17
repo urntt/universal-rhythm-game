@@ -37,7 +37,7 @@ crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay �
 crates/input (urg-input)：键盘绑定，不依赖其他包
 crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理与安全模式，不依赖其他包
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
-crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理，不依赖其他包
+crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制，不依赖其他包
 crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、storage、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
@@ -168,6 +168,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `fallback::plan(device, choices)` 根据 `Capabilities`（成功初始化的渲染后端、GPU 支持的图形特性、视频硬件和软件解码、显示器支持的刷新率、可用的音频后端）和玩家的 `Choices` 给出 `Plan`：所选渲染后端不可用时改用设备最好的一个（网页端 WebGPU 不可用即改用 WebGL 2）；兼容模式关闭标为要求较高的图形特性，设备不支持的特性也关闭；所选刷新率不可用时改用不高于它的最高刷新率，没有则用最低的，相差 0.5 Hz 以内视为相同；所选音频后端不可用时改用系统默认后端；背景视频依次尝试硬件解码、软件解码、静态背景，都不行就跳过。
 - 每项回退记为一条 `Measure`（方面、想要的、实际使用的、原因是设备不支持还是兼容模式），供设备兼容性报告和“当前生效的兼容措施”界面列出。
 - `background::respond(scene, away, settings)` 决定玩家离开时怎么做（D143），对应[后台运行与中断恢复](../../VISION.md#后台运行与中断恢复)：失焦、最小化、切到后台和锁屏可分别设为不算离开；离开后主界面只降帧，预览默认暂停（可设为继续播放），游玩、练习和制谱暂停，练习保留区间，制谱保存工程；只是失焦时照常渲染，其余情况按后台帧率（默认 10 帧，`None` 或 0 为停止渲染）；回来时主界面和预览自动恢复，其余由玩家继续，游玩走恢复倒计时。`background::interrupt` 处理来电和音频设备断开，不看设置，凡在播放的都暂停并在继续前重新同步。
+- `network::decide(purpose, settings)` 对应[联网控制](../../VISION.md#联网控制)（D146）：统计上报、检查更新、后台下载、定时云同步和游玩后的成绩上传是 URG 自己发起的请求，纯离线模式下一律不发，关闭非必要联网功能时也不发；玩家刚刚要求的下载、浏览在线曲库、登录、提交反馈或报告，以及网页端打开功能所需的模块，关闭非必要联网功能时照常进行，纯离线模式下返回 `AskToGoOnline`，由宿主先问玩家是否为此联网。统计是否同意、云同步和成绩上传是否开启仍由各自的设置决定。
 - 只处理无法使用的功能，不因帧率下降自动降低画质。没有任何渲染后端时 `renderer` 为空，宿主按启动失败处理，交给[安全模式](../../VISION.md#安全模式)的记录（`urg_storage::launch`）。
 
 ### urg-wasm

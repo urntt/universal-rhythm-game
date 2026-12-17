@@ -552,4 +552,11 @@ assert.equal(urg.statisticsAllowed(granted, true), false);
 urg.checkStatistics(JSON.stringify({ os: "web", counts: { "playfield.ring": 1 } }));
 assert.throws(() => urg.checkStatistics(JSON.stringify({ counts: { "chart.My Song": 1 } })));
 
+const offlineMode = JSON.stringify({ is_offline: true });
+const syncDecision = JSON.parse(urg.networkDecision("cloud_sync", offlineMode));
+assert.deepEqual(syncDecision, { decision: "blocked", reason: "offline_mode" });
+assert.deepEqual(JSON.parse(urg.networkDecision("download", offlineMode)), { decision: "ask_to_go_online" });
+assert.deepEqual(JSON.parse(urg.networkDecision("update_check")), { decision: "allowed" });
+assert.throws(() => urg.networkDecision("telemetry"));
+
 console.log("urg-wasm smoke test passed");

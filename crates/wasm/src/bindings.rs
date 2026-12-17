@@ -252,6 +252,17 @@ pub fn respond_to_interruption(scene: &str, interruption: &str) -> Result<String
     serde_json::to_string(&response).map_err(|error| js_error(&error.into()))
 }
 
+/// Whether a network request may go out (D146), as JSON `{decision: "allowed"}`, `{decision: "blocked", reason}`
+/// with `reason` `offline_mode` or `optional_off`, or `{decision: "ask_to_go_online"}`. `purpose` is `statistics`,
+/// `update_check`, `background_download`, `cloud_sync`, `score_upload`, `download` (anything the player asked for
+/// just now) or `web_module`; `settings` is `{is_offline, allows_optional}` or the defaults. Throws for other names
+/// or JSON.
+#[wasm_bindgen(js_name = networkDecision)]
+pub fn network_decision(purpose: &str, settings: Option<String>) -> Result<String, JsError> {
+    let decision = crate::network_decision(purpose, settings.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&decision).map_err(|error| js_error(&error.into()))
+}
+
 /// The record of the app's runs (`urg_storage::launch`, D139), for noticing that the page stopped unexpectedly or
 /// failed to start, and for safe mode. Save `toJson()` after every call, for example to `localStorage`.
 #[wasm_bindgen]
