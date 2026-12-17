@@ -1,7 +1,7 @@
 [package]
 name = "urg-analyzer"
 version = "0.1.0-alpha.1"
-description = "Chart analysis for Universal Rhythm Game: note density, chords, long notes, rhythm and tempo, summed up as a difficulty radar."
+description = "Chart analysis for Universal Rhythm Game: density, chords, long notes, rhythm and a difficulty radar."
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true

@@ -1,7 +1,7 @@
 [package]
 name = "urg-platform"
 version = "0.1.0-alpha.1"
-description = "Platform adaptation for Universal Rhythm Game: what a device can do, fallbacks, the background and network controls."
+description = "Platform adaptation for Universal Rhythm Game: device fallbacks, background, network and graphics."
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
