@@ -41,7 +41,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use urg_core::Rational;
 use urg_urc::line::{JudgeLine, LineNote, LinePlayfield};
-use urg_urc::ring::{RingNote, RingPlayfield};
+use urg_urc::ring::{RingNote, RingPlayfield, SpeedChange};
 use urg_urc::{Chart, Document, Metadata, ObjectId, Resource, Timing};
 
 /// One change to a project, addressed by chart ID and object ID.
@@ -99,6 +99,14 @@ pub enum Edit {
         chart: String,
         /// The note ID.
         id: ObjectId,
+    },
+    /// Replaces the visual speed changes of the ring playfield, creating the playfield if the chart has none. The
+    /// changes are kept in beat order; changes on the same beat keep the order given.
+    SetSpeedChanges {
+        /// The chart ID.
+        chart: String,
+        /// The new speed changes.
+        speed_changes: Vec<SpeedChange>,
     },
     /// Adds a judgment line at the end, with its notes. The chart must have a line playfield. The IDs in `line` and
     /// its notes are ignored; the line's fresh ID is returned first, then its notes' in order.
@@ -290,6 +298,10 @@ enum Op {
     Ring {
         chart: usize,
         ring: Option<RingPlayfield>,
+    },
+    SpeedChanges {
+        chart: usize,
+        changes: Vec<SpeedChange>,
     },
     InsertRingNote {
         chart: usize,
@@ -583,6 +595,29 @@ impl Project {
                 resources.remove(index);
                 push(&mut self.document, Op::Resources(resources));
             }
+            Edit::SetSpeedChanges {
+                chart,
+                mut speed_changes,
+            } => {
+                let chart = self.chart_index(&chart)?;
+                if self.document.charts[chart].ring.is_none() {
+                    push(
+                        &mut self.document,
+                        Op::Ring {
+                            chart,
+                            ring: Some(RingPlayfield::default()),
+                        },
+                    );
+                }
+                speed_changes.sort_by_key(|change| change.beat);
+                push(
+                    &mut self.document,
+                    Op::SpeedChanges {
+                        chart,
+                        changes: speed_changes,
+                    },
+                );
+            }
             Edit::AddRingNote { chart, mut note } => {
                 let chart = self.chart_index(&chart)?;
                 if self.document.charts[chart].ring.is_none() {
@@ -850,6 +885,10 @@ fn run(document: &mut Document, op: Op) -> Op {
         Op::Ring { chart, ring } => Op::Ring {
             chart,
             ring: std::mem::replace(&mut document.charts[chart].ring, ring),
+        },
+        Op::SpeedChanges { chart, changes } => Op::SpeedChanges {
+            chart,
+            changes: std::mem::replace(&mut ring_mut(document, chart).speed_changes, changes),
         },
         Op::InsertRingNote { chart, index, note } => {
             ring_mut(document, chart).notes.insert(index, note);

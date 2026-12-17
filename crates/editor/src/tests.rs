@@ -1,6 +1,6 @@
 use urg_core::Rational;
 use urg_urc::line::{ExtendedEvents, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide};
-use urg_urc::ring::{Key, NoteModifiers, RingNote, RingNoteKind};
+use urg_urc::ring::{Key, NoteModifiers, RingNote, RingNoteKind, SpeedChange, SpeedTarget};
 use urg_urc::{Chart, Document, Extensions, ObjectId, Resource, ResourceKind};
 
 use crate::{ChartInfo, Edit, EditError, Project};
@@ -704,4 +704,30 @@ fn a_resource_no_chart_uses_can_be_removed() {
     );
     project.undo();
     assert_eq!(project.document().resources, [audio("track.mp3")]);
+}
+
+#[test]
+fn speed_changes_are_sorted_and_undo_removes_the_playfield_they_created() {
+    let mut project = project();
+    let change = |beat: i64, multiplier: i64| SpeedChange {
+        beat: Rational::from(beat),
+        target: SpeedTarget::Notes,
+        multiplier: Rational::from(multiplier),
+    };
+    project
+        .apply(
+            "Speed",
+            [Edit::SetSpeedChanges {
+                chart: "ring".into(),
+                speed_changes: vec![change(8, 2), change(0, 1)],
+            }],
+        )
+        .expect("applies");
+    let ring = project.document().charts[0]
+        .ring
+        .as_ref()
+        .expect("the playfield was created");
+    assert_eq!(ring.speed_changes, [change(0, 1), change(8, 2)]);
+    project.undo();
+    assert!(project.document().charts[0].ring.is_none());
 }
