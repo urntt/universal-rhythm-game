@@ -236,6 +236,8 @@ assert.throws(() => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined
 assert.ok(urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, "classic").partCount > 0);
 assert.throws(() => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, "lanes"), /buttons scheme/);
 assert.ok(urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, "any").partCount > 0);
+assert.throws(() => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, "strict"), /strictness/);
+assert.ok(urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, "maji").partCount > 0);
 const ring = urg.Chart.read(simai).ringJudge(1, "keys", "hold");
 assert.ok(ring.partCount > 0);
 ring.press(1, 0);

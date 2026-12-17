@@ -6,8 +6,8 @@ use urg_core::Location;
 use urg_urc::package;
 
 use crate::{
-    ApiError, Chart, Format, History, JudgmentJson, MAX_HELD_KEYS, NoteSpanJson, RingJudgmentJson, RingScoreJson,
-    ScoreJson, detect, held_zones, parse_edits, parse_options, parse_target, parse_unit, play_inputs,
+    ApiError, Chart, Format, History, JudgmentJson, MAX_HELD_KEYS, NoteSpanJson, RingJudgmentJson, RingRules,
+    RingScoreJson, ScoreJson, detect, held_zones, parse_edits, parse_options, parse_target, parse_unit, play_inputs,
 };
 
 const SIMAI: &[u8] = include_bytes!("../../../tests/samples/simai/features/maidata.txt");
@@ -636,44 +636,108 @@ fn converted_charts_are_played_with_the_keys_of_their_source() {
 fn ring_charts_give_a_ring_judge() {
     let lines = Chart::read(RPE, None).expect("the sample reads");
     assert!(matches!(
-        lines.ring_judge(None, 1.0, "auto", "auto", None, None),
+        lines.ring_judge(None, 1.0, "auto", "auto", RingRules::default()),
         Err(ApiError::NoRing(_))
     ));
     let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,2h[4:1],3-7[4:1],B1,E\n", None).expect("the chart reads");
     assert!(matches!(
-        ring.ring_judge(None, 1.0, "tap", "auto", None, None),
+        ring.ring_judge(None, 1.0, "tap", "auto", RingRules::default()),
         Err(ApiError::UnknownScheme { kind: "touch", .. })
     ));
     assert!(matches!(
-        ring.ring_judge(None, 1.0, "auto", "trace", None, None),
+        ring.ring_judge(None, 1.0, "auto", "trace", RingRules::default()),
         Err(ApiError::UnknownScheme { kind: "slide", .. })
     ));
     assert!(matches!(
-        ring.ring_judge(None, 1.0, "auto", "auto", Some("arcade"), None),
+        ring.ring_judge(
+            None,
+            1.0,
+            "auto",
+            "auto",
+            RingRules {
+                mode: Some("arcade"),
+                ..RingRules::default()
+            }
+        ),
         Err(ApiError::UnknownJudgeMode(_))
     ));
     assert!(matches!(
-        ring.ring_judge(None, 1.0, "auto", "auto", None, Some("lanes")),
+        ring.ring_judge(
+            None,
+            1.0,
+            "auto",
+            "auto",
+            RingRules {
+                buttons: Some("lanes"),
+                ..RingRules::default()
+            }
+        ),
         Err(ApiError::UnknownScheme { kind: "buttons", .. })
     ));
+    assert!(matches!(
+        ring.ring_judge(
+            None,
+            1.0,
+            "auto",
+            "auto",
+            RingRules {
+                strictness: Some("strict"),
+                ..RingRules::default()
+            }
+        ),
+        Err(ApiError::UnknownStrictness(_))
+    ));
+    // Under GORI, a 2nd-band Perfect is a Miss.
+    let mut gori = ring
+        .ring_judge(
+            None,
+            1.0,
+            "keys",
+            "hold",
+            RingRules {
+                strictness: Some("gori"),
+                ..RingRules::default()
+            },
+        )
+        .expect("a GORI judge");
+    gori.press(1, 0.02).expect("a press");
+    assert_eq!(gori.judgments()[0].grade, urg_gameplay::ring::Grade::Miss);
     // In the full-screen key mode, key 5 hits the Tap of key 1.
     let mut any = ring
-        .ring_judge(None, 1.0, "auto", "auto", None, Some("any"))
+        .ring_judge(
+            None,
+            1.0,
+            "auto",
+            "auto",
+            RingRules {
+                buttons: Some("any"),
+                ..RingRules::default()
+            },
+        )
         .expect("a full-screen judge");
     any.press(5, 0.0).expect("a press");
     assert_eq!(any.judgments()[0].grade, urg_gameplay::ring::Grade::CriticalPerfect);
     assert_eq!(
-        ring.ring_judge(None, 1.0, "auto", "auto", Some("classic"), None)
-            .expect("a classic judge")
-            .part_count(),
+        ring.ring_judge(
+            None,
+            1.0,
+            "auto",
+            "auto",
+            RingRules {
+                mode: Some("classic"),
+                ..RingRules::default()
+            }
+        )
+        .expect("a classic judge")
+        .part_count(),
         5
     );
     assert!(matches!(
-        ring.ring_judge(None, -1.0, "keys", "hold", None, None),
+        ring.ring_judge(None, -1.0, "keys", "hold", RingRules::default()),
         Err(ApiError::Judge(_))
     ));
     let mut judge = ring
-        .ring_judge(None, 1.0, "keys", "hold", None, None)
+        .ring_judge(None, 1.0, "keys", "hold", RingRules::default())
         .expect("the chart has ring notes");
     assert_eq!(judge.part_count(), 5);
     judge.press(1, 0.02).expect("a press");
@@ -707,7 +771,7 @@ fn judges_replay_saved_inputs() {
     assert_eq!(held_zones(&[u32::MAX]).len(), MAX_HELD_KEYS as usize);
     let ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2,E\n", None).expect("the chart reads");
     let mut judge = ring
-        .ring_judge(None, 1.0, "auto", "auto", None, None)
+        .ring_judge(None, 1.0, "auto", "auto", RingRules::default())
         .expect("a ring judge");
     let inputs = r#"[{"kind": "press", "key": 1, "at": 1.0}, {"kind": "release", "key": 1, "at": 1.05},
         {"kind": "resume", "at": 1.2, "held": [2]}, {"kind": "press", "key": 9, "at": 1.3}]"#;
@@ -725,11 +789,11 @@ fn judges_replay_saved_inputs() {
 fn judges_give_auto_play_inputs() {
     let ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2h[4:1],E\n", None).expect("the chart reads");
     let auto = ring
-        .ring_judge(None, 1.0, "auto", "auto", None, None)
+        .ring_judge(None, 1.0, "auto", "auto", RingRules::default())
         .expect("a ring judge");
     let inputs = auto.auto_inputs();
     let mut judge = ring
-        .ring_judge(None, 1.0, "auto", "auto", None, None)
+        .ring_judge(None, 1.0, "auto", "auto", RingRules::default())
         .expect("a ring judge");
     let json = serde_json::to_string(&inputs).expect("inputs serialize");
     play_inputs(&mut judge, &json).expect("auto inputs play");

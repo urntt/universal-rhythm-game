@@ -51,6 +51,62 @@ fn taps_take_the_earliest_note_of_their_key() {
 }
 
 #[test]
+fn stricter_judges_lower_the_grades_they_do_not_keep() {
+    let expected = [
+        (Strictness::Normal, Grade::Perfect3, Grade::Great2),
+        (Strictness::Maji, Grade::Great1, Grade::Good),
+        (Strictness::Gachi, Grade::Good, Grade::Miss),
+        (Strictness::Gori, Grade::Miss, Grade::Miss),
+    ];
+    for (strictness, late, great) in expected {
+        let mut judge = KeyJudge::new(&chart("1,2,3"), 1.0, Schemes::AUTO)
+            .unwrap()
+            .with_strictness(strictness);
+        judge.press(1, 0.01).unwrap();
+        judge.press(2, 0.54).unwrap();
+        judge.press(3, 1.0 + 4.5 * FRAME).unwrap();
+        judge.finish();
+        assert_eq!(
+            grades(&judge),
+            [
+                (1, Part::Note, Grade::CriticalPerfect),
+                (2, Part::Note, late),
+                (3, Part::Note, great),
+            ],
+            "{strictness:?}"
+        );
+        // The offset and timing stay as the press gave them.
+        assert_eq!(judge.judgments()[1].timing, Some(Timing::Late));
+    }
+}
+
+#[test]
+fn grades_keep_fewer_bands_at_each_strictness() {
+    use Grade::*;
+    let grades = [CriticalPerfect, Perfect2, Perfect3, Great1, Great2, Great3, Good, Miss];
+    let table = [
+        (Strictness::Normal, grades),
+        (
+            Strictness::Maji,
+            [CriticalPerfect, Perfect2, Great1, Good, Good, Good, Miss, Miss],
+        ),
+        (
+            Strictness::Gachi,
+            [CriticalPerfect, Great1, Good, Miss, Miss, Miss, Miss, Miss],
+        ),
+        (
+            Strictness::Gori,
+            [CriticalPerfect, Miss, Miss, Miss, Miss, Miss, Miss, Miss],
+        ),
+    ];
+    for (strictness, under) in table {
+        for (grade, expected) in grades.iter().zip(under) {
+            assert_eq!(grade.under(strictness), expected, "{grade:?} under {strictness:?}");
+        }
+    }
+}
+
+#[test]
 fn ex_notes_hit_are_critical_and_presses_outside_the_window_miss() {
     let mut judge = KeyJudge::new(&chart("1x,2"), 1.0, Schemes::AUTO).unwrap();
     judge.press(1, 0.14).unwrap();

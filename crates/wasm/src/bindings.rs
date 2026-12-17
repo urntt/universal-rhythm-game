@@ -229,8 +229,13 @@ impl JsChart {
     /// A key judge for the ring chart with the ID `chart`, or the first chart, played at `rate`. `touch` is `auto`,
     /// `any` or `keys` and `slide` is `auto`, `hold` or `keys`, as the player picked them, `mode` is `modern` (the
     /// default) or `classic`, and `buttons` is `keys` (the default, each key plays the notes of its number) or `any`
-    /// (the full-screen key mode). The chart must have ring notes.
+    /// (the full-screen key mode), and `strictness` is `normal` (the default), `maji`, `gachi` or `gori`. The chart
+    /// must have ring notes.
     #[wasm_bindgen(js_name = ringJudge)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "JavaScript passes the optional rules by position, after those added before them"
+    )]
     pub fn ring_judge(
         &self,
         rate: f64,
@@ -239,6 +244,7 @@ impl JsChart {
         chart: Option<String>,
         mode: Option<String>,
         buttons: Option<String>,
+        strictness: Option<String>,
     ) -> Result<RingJudge, JsError> {
         self.0
             .ring_judge(
@@ -246,8 +252,11 @@ impl JsChart {
                 rate,
                 touch,
                 slide,
-                mode.as_deref(),
-                buttons.as_deref(),
+                crate::RingRules {
+                    mode: mode.as_deref(),
+                    buttons: buttons.as_deref(),
+                    strictness: strictness.as_deref(),
+                },
             )
             .map(|judge| RingJudge(Recorder::new(judge)))
             .map_err(|error| js_error(&error))

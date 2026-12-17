@@ -16,6 +16,8 @@
 //! [`Score`] counts each note as MajdataPlay does: a Tap or Touch is worth 500, a Hold or Touch Hold 1000, a slide
 //! path 1500 and a Break 2500 with a bonus of up to 100. A slide head is a Tap of its own, or a Break when the head
 //! is one, and a slide without a head counts only its paths.
+//!
+//! [`Strictness`] lowers grades as MajdataPlay's MAJI, GACHI and GORI judge styles do, with the same windows.
 
 use urg_urc::Chart;
 use urg_urc::ring::{RingNoteKind, SlideHead};
@@ -72,6 +74,34 @@ impl Grade {
         }
     }
 
+    /// The grade this one becomes under `strictness`. Each step down keeps fewer grades: [`Strictness::Maji`] lowers
+    /// a 3rd-band Perfect to a Great and every Great to a Good, [`Strictness::Gachi`] keeps only Critical Perfects and
+    /// lowers 2nd and 3rd-band Perfects to a Great and a Good, and [`Strictness::Gori`] keeps only Critical Perfects.
+    /// Grades they do not keep are Misses.
+    ///
+    /// ```
+    /// use urg_gameplay::ring::{Grade, Strictness};
+    ///
+    /// assert_eq!(Grade::Perfect3.under(Strictness::Maji), Grade::Great1);
+    /// assert_eq!(Grade::Perfect3.under(Strictness::Gachi), Grade::Good);
+    /// assert_eq!(Grade::Perfect2.under(Strictness::Gori), Grade::Miss);
+    /// ```
+    #[must_use]
+    pub const fn under(self, strictness: Strictness) -> Self {
+        match (strictness, self) {
+            (Strictness::Normal, grade)
+            | (_, grade @ (Self::CriticalPerfect | Self::Miss))
+            | (Strictness::Maji, grade @ Self::Perfect2) => grade,
+            (Strictness::Maji, Self::Perfect3) | (Strictness::Gachi, Self::Perfect2) => Self::Great1,
+            (Strictness::Maji, Self::Great1 | Self::Great2 | Self::Great3) | (Strictness::Gachi, Self::Perfect3) => {
+                Self::Good
+            }
+            (Strictness::Maji, Self::Good)
+            | (Strictness::Gachi, Self::Great1 | Self::Great2 | Self::Great3 | Self::Good)
+            | (Strictness::Gori, _) => Self::Miss,
+        }
+    }
+
     /// The grade of a Tap, Hold head or slide head hit `offset` real seconds from its time (negative when early),
     /// or `None` when the press is outside the 9-frame window and hits nothing.
     pub fn of_tap(offset: f64) -> Option<Self> {
@@ -106,6 +136,21 @@ impl Grade {
             _ => return None,
         })
     }
+}
+
+/// How strictly a [`KeyJudge`] grades, as MajdataPlay's judge styles and VISION's strict judgment presets: the
+/// windows stay the same and [`Grade::under`] lowers each grade the stricter levels do not keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
+pub enum Strictness {
+    /// Every grade as its window gives it.
+    #[default]
+    Normal,
+    /// MAJI: Perfects that are not in the 3rd band and Critical Perfects stay.
+    Maji,
+    /// GACHI: only Critical Perfects stay; 2nd and 3rd-band Perfects become a Great and a Good.
+    Gachi,
+    /// GORI: anything but a Critical Perfect is a Miss.
+    Gori,
 }
 
 /// The grade groups shown to players.

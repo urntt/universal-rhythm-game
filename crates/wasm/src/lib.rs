@@ -234,6 +234,9 @@ pub enum ApiError {
     /// The name of a judge mode is neither `modern` nor `classic`.
     #[error("unknown judge mode `{0}`; use modern or classic")]
     UnknownJudgeMode(String),
+    /// The name of a strictness is not `normal`, `maji`, `gachi` or `gori`.
+    #[error("unknown strictness `{0}`; use normal, maji, gachi or gori")]
+    UnknownStrictness(String),
 }
 
 /// Tells which format some bytes are in. A ZIP archive is a Phira package when it holds a Phira chart and no
@@ -273,6 +276,19 @@ pub fn detect(bytes: &[u8]) -> Option<Format> {
     } else {
         None
     }
+}
+
+/// The rules a player picks for a ring judge besides the Touch and slide schemes, by the names the page uses. Each
+/// one left out takes its default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RingRules<'a> {
+    /// The judge mode: `modern` (the default) or `classic`.
+    pub mode: Option<&'a str>,
+    /// The buttons scheme: `keys` (the default, each key plays the notes of its number) or `any` (the full-screen
+    /// key mode).
+    pub buttons: Option<&'a str>,
+    /// The strictness: `normal` (the default), `maji`, `gachi` or `gori` (see [`urg_gameplay::ring::Strictness`]).
+    pub strictness: Option<&'a str>,
 }
 
 /// A chart read into memory, with the problems found while reading it.
@@ -706,13 +722,13 @@ impl Chart {
     }
 
     /// A key judge for a ring chart played at `rate`, with Taps, Holds and slide heads, Touches and slide paths
-    /// played as `buttons`, `touch` and `slide` say (see [`parse_schemes`]), with the rules of the judge mode
-    /// `mode`: `modern` (the default) or `classic`. See [`Chart::chart`] for how the chart is picked.
+    /// played as the buttons scheme of `rules`, `touch` and `slide` say (see [`parse_schemes`]), and with the judge
+    /// mode and strictness of `rules`. See [`Chart::chart`] for how the chart is picked.
     ///
     /// # Errors
     ///
     /// Returns the errors of [`Chart::chart`] and [`parse_schemes`], [`ApiError::UnknownJudgeMode`] for another
-    /// mode, [`ApiError::NoRing`] for a chart without ring notes and [`ApiError::Judge`] for a rate that is not a
+    /// mode, [`ApiError::UnknownStrictness`] for another strictness, [`ApiError::NoRing`] for a chart without ring notes and [`ApiError::Judge`] for a rate that is not a
     /// finite number above zero.
     pub fn ring_judge(
         &self,
@@ -720,20 +736,26 @@ impl Chart {
         rate: f64,
         touch: &str,
         slide: &str,
-        mode: Option<&str>,
-        buttons: Option<&str>,
+        rules: RingRules<'_>,
     ) -> Result<urg_gameplay::ring::KeyJudge, ApiError> {
-        let schemes = parse_schemes(buttons, touch, slide)?;
-        let mode = match mode {
+        let schemes = parse_schemes(rules.buttons, touch, slide)?;
+        let mode = match rules.mode {
             None | Some("modern") => urg_gameplay::ring::JudgeMode::Modern,
             Some("classic") => urg_gameplay::ring::JudgeMode::Classic,
             Some(other) => return Err(ApiError::UnknownJudgeMode(other.to_owned())),
+        };
+        let strictness = match rules.strictness {
+            None | Some("normal") => urg_gameplay::ring::Strictness::Normal,
+            Some("maji") => urg_gameplay::ring::Strictness::Maji,
+            Some("gachi") => urg_gameplay::ring::Strictness::Gachi,
+            Some("gori") => urg_gameplay::ring::Strictness::Gori,
+            Some(other) => return Err(ApiError::UnknownStrictness(other.to_owned())),
         };
         let chart = self.chart(chart)?;
         if chart.ring.is_none() {
             return Err(ApiError::NoRing(chart.id.clone()));
         }
-        Ok(urg_gameplay::ring::KeyJudge::with_mode(chart, rate, schemes, mode)?)
+        Ok(urg_gameplay::ring::KeyJudge::with_mode(chart, rate, schemes, mode)?.with_strictness(strictness))
     }
 
     /// The paths of the resource files the chart holds, in sorted order, relative to the document as its

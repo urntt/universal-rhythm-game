@@ -9,7 +9,7 @@ use urg_urc::geometry;
 use urg_urc::ring::{Key, RingNoteKind, SlideHead, SlideSegment, SlideShape, TouchArea, TouchGroup};
 use urg_urc::{Chart, ObjectId};
 
-use super::{FRAME, Grade, Group, Kind, Score, Timing};
+use super::{FRAME, Grade, Group, Kind, Score, Strictness, Timing};
 use crate::JudgeError;
 
 /// How many frames from its time a press can hit a Tap, Hold or slide head.
@@ -363,6 +363,7 @@ pub struct KeyJudge {
     is_classic: bool,
     kinds: Vec<Kind>,
     judgments: Vec<Judgment>,
+    strictness: Strictness,
 }
 
 impl KeyJudge {
@@ -374,6 +375,13 @@ impl KeyJudge {
     /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero.
     pub fn new(chart: &Chart, rate: f64, schemes: Schemes) -> Result<Self, JudgeError> {
         Self::with_mode(chart, rate, schemes, JudgeMode::Modern)
+    }
+
+    /// The same judge, grading as strictly as `strictness` says from now on. Judgments already made keep their grades.
+    #[must_use]
+    pub fn with_strictness(mut self, strictness: Strictness) -> Self {
+        self.strictness = strictness;
+        self
     }
 
     /// A judge as [`KeyJudge::new`] gives, with the rules of `mode`.
@@ -551,6 +559,7 @@ impl KeyJudge {
             is_classic: mode == JudgeMode::Classic,
             kinds,
             judgments: Vec::new(),
+            strictness: Strictness::Normal,
             notes,
         };
         for (index, _, trace) in &traces {
@@ -1267,7 +1276,7 @@ impl KeyJudge {
             id: note.id,
             part: note.part,
             kind: note.kind,
-            grade,
+            grade: grade.under(self.strictness),
             timing,
             at,
             offset,
