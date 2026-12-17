@@ -48,6 +48,16 @@ pub fn exercise_document(document: &Document) {
             }
         }
     }
+    let flicks = urg_converter::Options {
+        breaks: urg_converter::BreakLayout::Flick,
+        stars: urg_converter::StarLayout::Spin,
+        ..urg_converter::Options::default()
+    };
+    if is_valid && let Ok((converted, _)) = urg_converter::convert_with(document, Target::Lines, &flicks) {
+        for writer in WRITERS {
+            write_and_read(writer, &converted, "Lines with flicks for breaks");
+        }
+    }
 }
 
 /// Asks where auto play's fingers are across each chart: every finger must be at a finite point.

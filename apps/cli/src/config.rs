@@ -9,13 +9,14 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use urg_converter::{
-    DragMapping, FireworkLayout, FlickMapping, LaneSource, Options, StarLayout, Strategy, TouchLayout,
+    BreakLayout, DragMapping, FireworkLayout, FlickMapping, LaneSource, Options, StarLayout, Strategy, TouchLayout,
 };
 
 use crate::batch::Existing;
 use crate::naming::NameTemplate;
 use crate::{
-    DragsArg, FireworksArg, FlicksArg, LanesArg, MirrorArg, Mods, NotesArg, StarsArg, StrategyArg, TouchesArg,
+    BreaksArg, DragsArg, FireworksArg, FlicksArg, LanesArg, MirrorArg, Mods, NotesArg, StarsArg, StrategyArg,
+    TouchesArg,
 };
 
 /// Conversion settings. A value that is not set falls back to the layer below.
@@ -30,6 +31,7 @@ pub struct Settings {
     pub touches: Option<TouchesArg>,
     pub stars: Option<StarsArg>,
     pub fireworks: Option<FireworksArg>,
+    pub breaks: Option<BreaksArg>,
     /// Only used by `urg batch convert`.
     pub existing: Option<Existing>,
     /// The output name template. Only used by `urg batch convert`.
@@ -53,6 +55,7 @@ impl Settings {
             touches: self.touches.or(below.touches),
             stars: self.stars.or(below.stars),
             fireworks: self.fireworks.or(below.fireworks),
+            breaks: self.breaks.or(below.breaks),
             existing: self.existing.or(below.existing),
             name: self.name.or(below.name),
             mirror: self.mirror.or(below.mirror),
@@ -100,6 +103,10 @@ impl Settings {
             fireworks: self.fireworks.map_or(defaults.fireworks, |fireworks| match fireworks {
                 FireworksArg::None => FireworkLayout::None,
                 FireworksArg::Lines => FireworkLayout::Lines,
+            }),
+            breaks: self.breaks.map_or(defaults.breaks, |breaks| match breaks {
+                BreaksArg::Marker => BreakLayout::Marker,
+                BreaksArg::Flick => BreakLayout::Flick,
             }),
         }
     }
@@ -238,6 +245,12 @@ name = "{artist}/{title}"
         );
         assert_eq!(options.touches, TouchLayout::Converge);
         assert_eq!(options.fireworks, FireworkLayout::Lines);
+        assert_eq!(options.breaks, BreakLayout::Marker);
+        let flicks = Config::parse("[convert]\nbreaks = \"flick\"\n")?;
+        assert_eq!(
+            flicks.resolve(None, Settings::default())?.options().breaks,
+            BreakLayout::Flick
+        );
         let gameplay = Settings {
             strategy: Some(StrategyArg::Gameplay),
             ..Settings::default()

@@ -122,6 +122,15 @@ enum StarsArg {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+enum BreaksArg {
+    /// A tap with a fake drag just above it.
+    Marker,
+    /// A flick.
+    Flick,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 enum FireworksArg {
     /// Nothing.
     None,
@@ -264,6 +273,9 @@ struct ConversionArgs {
     /// Ring to lines: what touches with fireworks add. Default: lines with presentation, else none.
     #[arg(long, value_enum)]
     fireworks: Option<FireworksArg>,
+    /// Ring to lines: what break taps and break slide heads become. Default: marker.
+    #[arg(long, value_enum)]
+    breaks: Option<BreaksArg>,
     /// A TOML file with default settings in `[convert]` and named presets in `[presets.<name>]`.
     #[arg(long, env = "URG_CONFIG")]
     config: Option<PathBuf>,
@@ -297,6 +309,7 @@ impl ConversionArgs {
             touches: self.touches,
             stars: self.stars,
             fireworks: self.fireworks,
+            breaks: self.breaks,
             existing,
             name,
             mirror: self.mirror,

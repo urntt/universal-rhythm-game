@@ -1,8 +1,8 @@
 //! Cross-gameplay conversions through real format adapters.
 
 use urg_converter::{
-    ChangeKind, ConversionError, DragMapping, FlickMapping, LANE_SPACING, Options, Strategy, Target, convert,
-    convert_with,
+    BreakLayout, ChangeKind, ConversionError, DragMapping, FlickMapping, LANE_SPACING, Options, Strategy, Target,
+    convert, convert_with,
 };
 use urg_core::{Location, TextPosition};
 use urg_format_rpe::Rpe;
@@ -260,6 +260,46 @@ fn conversion_keeps_the_source_animation_in_urc() {
     let rpe = Rpe.export(&converted, &ExportOptions::default()).unwrap();
     let back = Rpe.import(&rpe.bytes).unwrap().document;
     assert_eq!(back.charts[0].lines.as_ref().unwrap().lines.len(), 1);
+}
+
+#[test]
+fn breaks_can_become_flicks_without_a_marker() {
+    use urg_urc::line::LineNoteKind;
+    let simai = "&inote_5=(120){4}1b,3b-7[4:1],5bx,6,E\n";
+    let imported = Simai.import(simai.as_bytes()).unwrap();
+    for stars in [urg_converter::StarLayout::Plain, urg_converter::StarLayout::Spin] {
+        let options = Options {
+            breaks: BreakLayout::Flick,
+            stars,
+            ..Options::from(Strategy::BestEffort)
+        };
+        let (converted, report) = convert_with(&imported.document, Target::Lines, &options).unwrap();
+        let lines = &converted.charts[0].lines.as_ref().unwrap().lines;
+        let notes: Vec<_> = lines.iter().flat_map(|line| &line.notes).collect();
+        let has_marker = notes
+            .iter()
+            .any(|note| note.is_fake && note.kind == LineNoteKind::Drag && note.y_offset > 0.0);
+        assert!(!has_marker, "a flick needs no break marker");
+        let flicks = notes.iter().filter(|note| note.kind == LineNoteKind::Flick).count();
+        assert_eq!(
+            flicks, 3,
+            "the break tap, the break slide head and the break EX tap, with {stars:?}"
+        );
+        let codes: Vec<&str> = report
+            .entries
+            .iter()
+            .map(|entry| entry.diagnostic.code.as_str())
+            .collect();
+        assert_eq!(
+            codes.iter().filter(|code| **code == "convert.break_to_flick").count(),
+            3
+        );
+        // Only the EX flag of the break EX tap is lost.
+        assert_eq!(codes.iter().filter(|code| **code == "convert.break_lost").count(), 1);
+    }
+    let defaults: Options = serde_json::from_str(r#"{"breaks": "flick"}"#).unwrap();
+    assert_eq!(defaults.breaks, BreakLayout::Flick);
+    assert_eq!(Options::default().breaks, BreakLayout::Marker);
 }
 
 #[test]

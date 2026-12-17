@@ -19,8 +19,8 @@ use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
 use crate::presentation::{self, Burst, Star, Touch};
 use crate::{
-    ChangeKind, ConversionError, FireworkLayout, Options, Origin, Report, ReportEntry, StarLayout, Strategy,
-    TouchLayout, object,
+    BreakLayout, ChangeKind, ConversionError, FireworkLayout, Options, Origin, Report, ReportEntry, StarLayout,
+    Strategy, TouchLayout, object,
 };
 
 /// The distance between neighboring lanes, in canvas units. Eight lanes span 1080 of the canvas's 1350.
@@ -162,6 +162,16 @@ impl Context<'_> {
         let id = self.ids.allocate();
         self.notes.push(line_note(id, kind, beat, end_beat, x));
         id
+    }
+
+    /// Turns the tap `id`, on the judgment line or on a star's line, into a flick. Returns whether it found the tap.
+    fn flick(&mut self, id: ObjectId) -> bool {
+        let note = self
+            .notes
+            .iter_mut()
+            .chain(self.stars.iter_mut().map(|star| &mut star.note))
+            .find(|note| note.id == id && note.kind == LineNoteKind::Tap);
+        note.map(|note| note.kind = LineNoteKind::Flick).is_some()
     }
 
     /// Makes a note for a helper line, outside the notes of the judgment line.
@@ -536,28 +546,51 @@ pub fn ring_to_lines(
                         ..
                     }
                 );
-            let marker = match (&note.kind, marked) {
-                (RingNoteKind::Tap { key, .. } | RingNoteKind::Slide { key, .. }, true) => {
-                    let id = context.add(LineNoteKind::Drag, note.beat, note.beat, lane_x(*key));
-                    if let Some(added) = context.notes.last_mut() {
-                        added.is_fake = true;
-                        added.y_offset = BREAK_MARKER_OFFSET * NOTE_SIZE;
-                    }
-                    produced.push(id);
-                    ", so a fake drag above it marks it instead"
+            if marked && options.breaks == BreakLayout::Flick && context.flick(produced[0]) {
+                let what = if matches!(note.kind, RingNoteKind::Slide { .. }) {
+                    "the break head of a slide became a flick"
+                } else {
+                    "a break tap became a flick"
+                };
+                context.entry(
+                    ReportEntry::new(ChangeKind::Approximated, "convert.break_to_flick", what, source.clone())
+                        .produced(produced.clone()),
+                )?;
+                if note.modifiers.is_ex {
+                    context.entry(
+                        ReportEntry::new(
+                            ChangeKind::Lost,
+                            "convert.break_lost",
+                            "the EX flag has no judgment line equivalent",
+                            source.clone(),
+                        )
+                        .produced(produced.clone()),
+                    )?;
                 }
-                _ => "",
-            };
-            let what = if note.modifiers.is_break { "break" } else { "EX" };
-            context.entry(
-                ReportEntry::new(
-                    ChangeKind::Lost,
-                    "convert.break_lost",
-                    format!("the {what} flag has no judgment line equivalent{marker}"),
-                    source.clone(),
-                )
-                .produced(produced.clone()),
-            )?;
+            } else {
+                let marker = match (&note.kind, marked) {
+                    (RingNoteKind::Tap { key, .. } | RingNoteKind::Slide { key, .. }, true) => {
+                        let id = context.add(LineNoteKind::Drag, note.beat, note.beat, lane_x(*key));
+                        if let Some(added) = context.notes.last_mut() {
+                            added.is_fake = true;
+                            added.y_offset = BREAK_MARKER_OFFSET * NOTE_SIZE;
+                        }
+                        produced.push(id);
+                        ", so a fake drag above it marks it instead"
+                    }
+                    _ => "",
+                };
+                let what = if note.modifiers.is_break { "break" } else { "EX" };
+                context.entry(
+                    ReportEntry::new(
+                        ChangeKind::Lost,
+                        "convert.break_lost",
+                        format!("the {what} flag has no judgment line equivalent{marker}"),
+                        source.clone(),
+                    )
+                    .produced(produced.clone()),
+                )?;
+            }
         }
         context.report.origins.extend(produced.iter().map(|&id| Origin {
             chart: chart_id.to_owned(),

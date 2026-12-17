@@ -114,6 +114,17 @@ pub enum FlickMapping {
     Tap,
 }
 
+/// What break taps and break slide heads become on the judgment line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BreakLayout {
+    /// A tap, with a fake drag just above it to mark it.
+    #[default]
+    Marker,
+    /// A flick, which needs a flick to hit and stands out without a marker.
+    Flick,
+}
+
 /// Where touch notes go on the judgment line.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -172,6 +183,8 @@ pub struct Options {
     pub stars: StarLayout,
     /// Ring to judgment lines: what firework effects add.
     pub fireworks: FireworkLayout,
+    /// Ring to judgment lines: what break taps and break slide heads become.
+    pub breaks: BreakLayout,
 }
 
 impl From<Strategy> for Options {
@@ -190,6 +203,7 @@ impl From<Strategy> for Options {
             touches,
             stars,
             fireworks,
+            breaks: BreakLayout::default(),
         }
     }
 }
@@ -209,6 +223,7 @@ impl<'de> Deserialize<'de> for Options {
             touches: Option<TouchLayout>,
             stars: Option<StarLayout>,
             fireworks: Option<FireworkLayout>,
+            breaks: Option<BreakLayout>,
         }
         let partial = Partial::deserialize(deserializer)?;
         let defaults = Self::from(partial.strategy);
@@ -221,6 +236,7 @@ impl<'de> Deserialize<'de> for Options {
             touches: partial.touches.unwrap_or(defaults.touches),
             stars: partial.stars.unwrap_or(defaults.stars),
             fireworks: partial.fireworks.unwrap_or(defaults.fireworks),
+            breaks: partial.breaks.unwrap_or(defaults.breaks),
         })
     }
 }
