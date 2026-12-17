@@ -819,3 +819,51 @@ fn speed_changes_are_sorted_and_undo_removes_the_playfield_they_created() {
     project.undo();
     assert!(project.document().charts[0].ring.is_none());
 }
+
+/// Every JSON pointer to a whole number inside the saved steps, which are the list positions the operations keep.
+fn index_pointers(value: &serde_json::Value, pointer: String, found: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Number(number) if number.is_u64() => found.push(pointer),
+        serde_json::Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                index_pointers(item, format!("{pointer}/{index}"), found);
+            }
+        }
+        serde_json::Value::Object(fields) => {
+            for (name, field) in fields {
+                if matches!(name.as_str(), "index" | "chart" | "line") || field.is_object() || field.is_array() {
+                    index_pointers(field, format!("{pointer}/{name}"), found);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+proptest::proptest! {
+    /// A saved history with a list position changed is turned down when it is read, or else undoes and redoes
+    /// without a panic.
+    #[test]
+    fn a_damaged_history_never_panics(pick in proptest::prelude::any::<proptest::sample::Index>(), to in 0u64..4) {
+        let mut project = project();
+        let ids = project
+            .apply("Line", [Edit::AddLine { chart: "lines".into(), line: line(None, vec![line_note(1, 0.0)]) }])
+            .expect("applies");
+        project.apply("Taps", [add_tap("ring", 1, 2), add_tap("ring", 2, 1)]).expect("applies");
+        project
+            .apply("Note", [Edit::AddLineNote { chart: "lines".into(), line: ids[0], note: line_note(0, 1.0) }])
+            .expect("applies");
+        project.undo();
+        let mut json = serde_json::to_value(project.save_history()).unwrap();
+        let mut pointers = Vec::new();
+        index_pointers(&json["undo"], "/undo".to_owned(), &mut pointers);
+        index_pointers(&json["redo"], "/redo".to_owned(), &mut pointers);
+        let pointer = pick.get(&pointers);
+        *json.pointer_mut(pointer).unwrap() = to.into();
+        let saved: SavedHistory = serde_json::from_value(json).unwrap();
+        if let Ok(mut reopened) = Project::with_history(project.document().clone(), saved) {
+            reopened.go_to(0);
+            reopened.go_to(usize::MAX);
+        }
+    }
+}
