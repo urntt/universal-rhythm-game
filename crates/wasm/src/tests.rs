@@ -941,4 +941,13 @@ fn challenges_are_checked_against_the_judgments_so_far() {
         crate::check_challenge(r#"[{"kind": "perfect"}]"#, judge.judgments()),
         Err(ApiError::Conditions(_))
     ));
+    let mistakes = crate::find_mistakes(judge.judgments(), "miss", 0.5, 2).expect("a tier");
+    assert_eq!(mistakes.latest, Some(judge.judgments()[2].at));
+    assert_eq!(mistakes.stretches.len(), 1);
+    assert_eq!(mistakes.stretches[0].mistakes, 2);
+    assert!(crate::find_mistakes(judge.judgments(), "good", 0.4, 2).is_ok_and(|found| found.stretches.is_empty()));
+    assert!(matches!(
+        crate::find_mistakes(judge.judgments(), "ok", 1.0, 1),
+        Err(ApiError::UnknownTier(_))
+    ));
 }

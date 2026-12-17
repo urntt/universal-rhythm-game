@@ -20,6 +20,8 @@
 //! [`challenge`] fails a run on a Miss, a broken combo, a grade below a chosen tier, too many misses or an empty
 //! life bar, with the judgments of either judge.
 //!
+//! [`practice`] finds the latest mistake of a run and the stretches where mistakes crowd together, to practice them.
+//!
 //! [`replay`] records the inputs of a run and plays them into a judge again, to replay the run or judge it under
 //! other rules.
 //!
@@ -67,6 +69,7 @@
 
 pub mod challenge;
 pub mod falling;
+pub mod practice;
 pub mod replay;
 pub mod ring;
 

@@ -203,6 +203,9 @@ pub enum ApiError {
     /// The inputs are not a JSON array of replay inputs.
     #[error("invalid inputs: {0}")]
     Inputs(serde_json::Error),
+    /// The name of a tier is not `critical`, `perfect`, `great`, `good`, `bad` or `miss`.
+    #[error("unknown tier `{0}`; use critical, perfect, great, good, bad or miss")]
+    UnknownTier(String),
     /// The challenge conditions are not a JSON array of conditions.
     #[error("invalid challenge conditions: {0}")]
     Conditions(serde_json::Error),
@@ -1248,6 +1251,62 @@ pub fn check_challenge<J: urg_gameplay::challenge::Graded>(
         misses: challenge.misses(),
         life: challenge.life(),
     })
+}
+
+/// The mistakes of a run, judgments at or below the tier named `mistake`, as the JavaScript API returns them: the
+/// latest one and the stretches where at least `count` of them fall within `window` seconds (see
+/// [`urg_gameplay::practice`]).
+///
+/// # Errors
+///
+/// Returns [`ApiError::UnknownTier`] for a name that is not a tier.
+pub fn find_mistakes<J: urg_gameplay::challenge::Graded>(
+    judgments: &[J],
+    mistake: &str,
+    window: f64,
+    count: usize,
+) -> Result<MistakesJson, ApiError> {
+    use urg_gameplay::challenge::Tier;
+    let tier = match mistake {
+        "critical" => Tier::Critical,
+        "perfect" => Tier::Perfect,
+        "great" => Tier::Great,
+        "good" => Tier::Good,
+        "bad" => Tier::Bad,
+        "miss" => Tier::Miss,
+        other => return Err(ApiError::UnknownTier(other.to_owned())),
+    };
+    Ok(MistakesJson {
+        latest: urg_gameplay::practice::latest_mistake(judgments, tier),
+        stretches: urg_gameplay::practice::dense_mistakes(judgments, tier, window, count)
+            .into_iter()
+            .map(|stretch| StretchJson {
+                start: stretch.start,
+                end: stretch.end,
+                mistakes: stretch.mistakes,
+            })
+            .collect(),
+    })
+}
+
+/// The mistakes of a run, as the JavaScript API returns them.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct MistakesJson {
+    /// The song time of the latest mistake, or `None`.
+    pub latest: Option<f64>,
+    /// Where mistakes crowd together, in time order.
+    pub stretches: Vec<StretchJson>,
+}
+
+/// A stretch where mistakes crowd together, as the JavaScript API returns it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct StretchJson {
+    /// The song time of its first mistake.
+    pub start: f64,
+    /// The song time of its last mistake.
+    pub end: f64,
+    /// How many mistakes it holds.
+    pub mistakes: usize,
 }
 
 /// Where a challenge stands, as the JavaScript API returns it.

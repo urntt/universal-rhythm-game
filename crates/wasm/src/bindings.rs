@@ -736,6 +736,14 @@ impl KeyJudge {
             .and_then(|challenge| Ok(serde_json::to_string(&challenge)?))
             .map_err(|error| js_error(&error))
     }
+
+    /// The mistakes so far, as `ringJudge`'s `mistakes` finds them. Judgment-line charts have no Critical or Great
+    /// judgments, so `perfect` counts every judgment.
+    pub fn mistakes(&self, mistake: &str, window: f64, count: usize) -> Result<String, JsError> {
+        crate::find_mistakes(self.0.judge().judgments(), mistake, window, count)
+            .and_then(|mistakes| Ok(serde_json::to_string(&mistakes)?))
+            .map_err(|error| js_error(&error))
+    }
 }
 
 /// The key judge of a ring chart in the key mode that keeps the chart's keys (`urg_gameplay::ring::KeyJudge`). Keys
@@ -838,6 +846,16 @@ impl RingJudge {
     pub fn challenge(&self, conditions: &str) -> Result<String, JsError> {
         crate::check_challenge(conditions, self.0.judge().judgments())
             .and_then(|challenge| Ok(serde_json::to_string(&challenge)?))
+            .map_err(|error| js_error(&error))
+    }
+
+    /// The mistakes so far, judgments at or below the tier `mistake` (`critical`, `perfect`, `great`, `good`, `bad`
+    /// or `miss`), as JSON `{"latest", "stretches"}`: the song time of the latest mistake or `null`, and the
+    /// stretches where at least `count` mistakes fall within `window` seconds, as `{"start", "end", "mistakes"}` from
+    /// the first mistake to the last, joined where they overlap.
+    pub fn mistakes(&self, mistake: &str, window: f64, count: usize) -> Result<String, JsError> {
+        crate::find_mistakes(self.0.judge().judgments(), mistake, window, count)
+            .and_then(|mistakes| Ok(serde_json::to_string(&mistakes)?))
             .map_err(|error| js_error(&error))
     }
 }
