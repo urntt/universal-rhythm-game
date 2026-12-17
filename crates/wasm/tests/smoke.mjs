@@ -109,6 +109,18 @@ assert.equal(JSON.parse(edited.diff(again)).entries.length, 0);
 assert.equal(edited.redo(), "Remove a note");
 edited.free();
 
+// Mirrors and rotations are undoable steps too.
+const turned = urg.Chart.read(simai);
+assert.deepEqual(JSON.parse(turned.transform("Mirror", JSON.stringify({ kind: "mirror_left_right" }))), { raw_notes: 0 });
+assert.ok(JSON.parse(turned.diff(urg.Chart.read(simai))).entries.length > 0);
+assert.equal(turned.undo(), "Mirror");
+assert.throws(() => turned.transform("Bad", "{}"), /invalid transform/);
+turned.free();
+assert.throws(
+    () => urg.Chart.read(rpe, "rpe").transform("Turn", JSON.stringify({ kind: "rotate", steps: 2 })),
+    /half a circle/,
+);
+
 const back = urg.Chart.read(rpe, "rpe").convert("ring").takeChart().export("simai");
 assert.equal(urg.detectFormat(back.bytes), "simai");
 

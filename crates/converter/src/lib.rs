@@ -9,8 +9,8 @@
 //! keeping notes where players of the target expect them, and [`Strategy::Presentation`] adding helper lines and fake
 //! notes that recreate effects of the source, such as spinning stars. [`Options`] picks between the reasonable answers
 //! of rules that have more than one, such as what a flick becomes on the ring; each strategy has its own defaults for
-//! them. [`html`] writes a report as a page to read in a browser, and [`diff`] lists what differs between two
-//! documents.
+//! them. [`html`] writes a report as a page to read in a browser, [`diff`] lists what differs between two
+//! documents, and [`transform`] mirrors or rotates a chart.
 //!
 //! # Examples
 //!
@@ -41,6 +41,7 @@ pub mod html;
 mod lines_to_ring;
 mod presentation;
 mod ring_to_lines;
+pub mod transform;
 
 use std::collections::BTreeMap;
 

@@ -129,6 +129,20 @@ impl JsChart {
         serde_json::to_string(&ids).map_err(|error| js_error(&error.into()))
     }
 
+    /// Mirrors or rotates the chart with the ID `chart`, or the first chart, as one undoable step called `label`. `transform` is JSON such as
+    /// `{"kind": "mirror_left_right"}`, `{"kind": "mirror_up_down"}` or `{"kind": "rotate", "steps": 2}` (eighths of a
+    /// circle clockwise; line charts take only half circles). Returns JSON `{"raw_notes"}`, the ring notes kept as
+    /// source text that did not move.
+    pub fn transform(&mut self, label: &str, transform: &str, chart: Option<String>) -> Result<String, JsError> {
+        let transform =
+            serde_json::from_str(transform).map_err(|error| js_error(&crate::ApiError::TransformJson(error)))?;
+        let applied = self
+            .0
+            .transform(label, chart.as_deref(), transform)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
+    }
+
     /// Undoes the latest step and returns its label, or `undefined` when there is nothing to undo.
     pub fn undo(&mut self) -> Option<String> {
         self.0.undo()

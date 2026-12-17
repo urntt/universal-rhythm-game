@@ -32,6 +32,7 @@ pub fn exercise_document(document: &Document) {
     let is_valid = !urg_core::diagnostics::has_errors(&urg_urc::validate(document));
     let _ = urg_urc::package::document_to_json(document);
     let _ = urg_urc::summary::render(&urg_urc::summary::document_info(document, "fuzz"));
+    exercise_transforms(document, is_valid);
     for target in [Target::Ring, Target::Lines] {
         for strategy in [Strategy::BestEffort, Strategy::Strict, Strategy::Gameplay, Strategy::Presentation] {
             if let Ok((converted, _)) = convert(document, target, strategy) {
@@ -45,6 +46,29 @@ pub fn exercise_document(document: &Document) {
                 }
             }
         }
+    }
+}
+
+/// Mirrors and rotates every chart: a valid document stays valid, and the opposite transform gives it back.
+fn exercise_transforms(document: &Document, is_valid: bool) {
+    use urg_converter::transform::{Transform, apply};
+    let original = urg_urc::package::document_to_json(document).ok();
+    for (transform, opposite) in [
+        (Transform::MirrorLeftRight, Transform::MirrorLeftRight),
+        (Transform::MirrorUpDown, Transform::MirrorUpDown),
+        (Transform::Rotate { steps: 3 }, Transform::Rotate { steps: -3 }),
+        (Transform::Rotate { steps: 4 }, Transform::Rotate { steps: -4 }),
+    ] {
+        let mut turned = document.clone();
+        if turned.charts.iter_mut().any(|chart| apply(chart, transform).is_err()) {
+            continue;
+        }
+        let turned_is_valid = !urg_core::diagnostics::has_errors(&urg_urc::validate(&turned));
+        assert_eq!(turned_is_valid, is_valid, "{transform:?} keeps the document as valid as it was");
+        for chart in &mut turned.charts {
+            apply(chart, opposite).expect("the opposite transform applies");
+        }
+        assert_eq!(urg_urc::package::document_to_json(&turned).ok(), original, "{opposite:?} undoes {transform:?}");
     }
 }
 

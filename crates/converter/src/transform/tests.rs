@@ -1,0 +1,293 @@
+use std::path::Path;
+
+use urg_format_rpe::Rpe;
+use urg_format_simai::Simai;
+use urg_urc::geometry::{self, Point};
+use urg_urc::line::LineSide;
+use urg_urc::ring::{Key, RingNoteKind, TouchArea, TouchGroup};
+use urg_urc::{Chart, ChartFormat, Document};
+
+use super::{Transform, TransformError, apply};
+
+const TRANSFORMS: [Transform; 5] = [
+    Transform::MirrorLeftRight,
+    Transform::MirrorUpDown,
+    Transform::Rotate { steps: 1 },
+    Transform::Rotate { steps: -3 },
+    Transform::Rotate { steps: 12 },
+];
+
+fn sample(path: &str, format: &dyn ChartFormat) -> Document {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/samples")
+        .join(path);
+    let bytes = std::fs::read(file).expect("the sample exists");
+    format.import(&bytes).expect("the sample imports").document
+}
+
+fn ring_chart() -> Chart {
+    sample("simai/features/maidata.txt", &Simai).charts.remove(0)
+}
+
+/// Every slide shape, from several start keys, and slide code.
+const SHAPES: &[u8] = b"&first=0\n&inote_5=(120){4}1-5[8:1],1^3[8:1],7^4[8:1],1<3[8:1],6>2[8:1],3>3[8:1],1v4[8:1],\
+    1p5[8:1],5q2[8:1],1pp5[8:1],4qq8[8:1],1s5[8:1],2z6[8:1],1V35[8:1],8V64[8:1],1w5[8:1],3-6-1[8:1],\
+    1-5[8:1]*>8[8:1],1A357K1[2:1],D3,E6,B2h[4:1],E\n";
+
+fn shapes_chart() -> Chart {
+    let mut document = Simai.import(SHAPES).expect("the chart reads").document;
+    document.charts.remove(0)
+}
+
+fn line_chart() -> Chart {
+    sample("rpe/features/chart.json", &Rpe).charts.remove(0)
+}
+
+fn transformed(chart: &Chart, transform: Transform) -> Chart {
+    let mut chart = chart.clone();
+    apply(&mut chart, transform).expect("the transform applies");
+    chart
+}
+
+/// Where `transform` sends a point of the ring.
+fn moved(point: Point, transform: Transform) -> Point {
+    match transform {
+        Transform::MirrorLeftRight => Point {
+            x: -point.x,
+            y: point.y,
+        },
+        Transform::MirrorUpDown => Point {
+            x: point.x,
+            y: -point.y,
+        },
+        Transform::Rotate { steps } => {
+            let (sin, cos) = (-45.0 * f64::from(steps)).to_radians().sin_cos();
+            Point {
+                x: point.x * cos - point.y * sin,
+                y: point.x * sin + point.y * cos,
+            }
+        }
+    }
+}
+
+fn assert_near(actual: Point, expected: Point, what: &str) {
+    assert!(
+        (actual.x - expected.x).abs() < 1e-9 && (actual.y - expected.y).abs() < 1e-9,
+        "{what}: {actual:?} is not {expected:?}"
+    );
+}
+
+fn key(number: u8) -> Key {
+    Key::new(number).expect("a key")
+}
+
+#[test]
+fn mirrors_swap_the_keys_and_areas_a_player_expects() {
+    let left_right = super::RingMap::new(Transform::MirrorLeftRight);
+    let up_down = super::RingMap::new(Transform::MirrorUpDown);
+    let keys: Vec<_> = (1..=8).map(|number| left_right.key(key(number)).number()).collect();
+    assert_eq!(keys, [8, 7, 6, 5, 4, 3, 2, 1]);
+    let keys: Vec<_> = (1..=8).map(|number| up_down.key(key(number)).number()).collect();
+    assert_eq!(keys, [4, 3, 2, 1, 8, 7, 6, 5]);
+    let edge = |map: super::RingMap, index| map.area(TouchArea::new(TouchGroup::D, index).expect("an area")).index();
+    let edges: Vec<_> = (1..=8).map(|index| edge(left_right, index)).collect();
+    assert_eq!(edges, [1, 8, 7, 6, 5, 4, 3, 2]);
+    let edges: Vec<_> = (1..=8).map(|index| edge(up_down, index)).collect();
+    assert_eq!(edges, [5, 4, 3, 2, 1, 8, 7, 6]);
+    assert_eq!(left_right.area(TouchArea::CENTER), TouchArea::CENTER);
+}
+
+#[test]
+fn ring_transforms_move_every_area_and_slide_path_with_the_ring() {
+    for group in [
+        TouchGroup::A,
+        TouchGroup::B,
+        TouchGroup::C,
+        TouchGroup::D,
+        TouchGroup::E,
+    ] {
+        for index in 1..=8 {
+            let area = TouchArea::new(group, index).expect("an area");
+            for transform in TRANSFORMS {
+                let mapped = super::RingMap::new(transform).area(area);
+                let expected = moved(geometry::touch_position(area), transform);
+                assert_near(
+                    geometry::touch_position(mapped),
+                    expected,
+                    &format!("{area} under {transform:?}"),
+                );
+            }
+        }
+    }
+    let mut slides = 0;
+    for (chart, transform) in [ring_chart(), shapes_chart()]
+        .into_iter()
+        .flat_map(|chart| TRANSFORMS.map(|transform| (chart.clone(), transform)))
+    {
+        let ring = chart.ring.as_ref().expect("a ring chart");
+        assert!(
+            !ring
+                .notes
+                .iter()
+                .any(|note| matches!(note.kind, RingNoteKind::Raw { .. }))
+        );
+        let turned = transformed(&chart, transform);
+        let turned = turned.ring.as_ref().expect("still a ring chart");
+        assert_eq!(turned.notes.len(), ring.notes.len());
+        for (before, after) in ring.notes.iter().zip(&turned.notes) {
+            assert_eq!(before.beat, after.beat);
+            let (
+                RingNoteKind::Slide { key, tracks, .. },
+                RingNoteKind::Slide {
+                    key: new_key,
+                    tracks: new_tracks,
+                    ..
+                },
+            ) = (&before.kind, &after.kind)
+            else {
+                continue;
+            };
+            for (track, new_track) in tracks.iter().zip(new_tracks) {
+                slides += 1;
+                let path = geometry::slide_path(*key, &track.segments);
+                let new_path = geometry::slide_path(*new_key, &new_track.segments);
+                for step in 0..=20 {
+                    let fraction = f64::from(step) / 20.0;
+                    assert_near(
+                        new_path.point_at(fraction),
+                        moved(path.point_at(fraction), transform),
+                        &format!("slide {} at {fraction} under {transform:?}", before.id),
+                    );
+                }
+            }
+        }
+    }
+    assert!(slides > 0, "the sample has slides");
+}
+
+#[test]
+fn ring_transforms_undo_and_combine_like_turns_of_the_ring() {
+    for chart in [ring_chart(), shapes_chart()] {
+        undo_and_combine(&chart);
+    }
+}
+
+fn undo_and_combine(chart: &Chart) {
+    let chart = chart.clone();
+    let back = transformed(
+        &transformed(&chart, Transform::MirrorLeftRight),
+        Transform::MirrorLeftRight,
+    );
+    assert_eq!(back, chart);
+    let back = transformed(&transformed(&chart, Transform::MirrorUpDown), Transform::MirrorUpDown);
+    assert_eq!(back, chart);
+    let back = transformed(
+        &transformed(&chart, Transform::Rotate { steps: 3 }),
+        Transform::Rotate { steps: -3 },
+    );
+    assert_eq!(back, chart);
+    assert_eq!(transformed(&chart, Transform::Rotate { steps: 8 }), chart);
+    let both = transformed(
+        &transformed(&chart, Transform::MirrorLeftRight),
+        Transform::MirrorUpDown,
+    );
+    assert_eq!(both, transformed(&chart, Transform::Rotate { steps: 4 }));
+}
+
+#[test]
+fn transformed_ring_charts_stay_valid_and_survive_simai() {
+    let shapes = Simai.import(SHAPES).expect("the chart reads").document;
+    for document in [sample("simai/features/maidata.txt", &Simai), shapes] {
+        survive_simai(&document);
+    }
+}
+
+fn survive_simai(document: &Document) {
+    let before = urg_urc::validate::validate(document).len();
+    for transform in TRANSFORMS {
+        let mut turned = document.clone();
+        for chart in &mut turned.charts {
+            apply(chart, transform).expect("the transform applies");
+        }
+        assert_eq!(urg_urc::validate::validate(&turned).len(), before, "{transform:?}");
+        let written = Simai
+            .export(&turned, &urg_urc::ExportOptions::default())
+            .expect("the chart writes");
+        let read = Simai.import(&written.bytes).expect("the chart reads back").document;
+        let (turned_ring, read_ring) = (
+            turned.charts[0].ring.as_ref().expect("a ring chart"),
+            read.charts[0].ring.as_ref().expect("a ring chart"),
+        );
+        let kinds =
+            |ring: &urg_urc::ring::RingPlayfield| ring.notes.iter().map(|note| note.kind.clone()).collect::<Vec<_>>();
+        assert_eq!(kinds(read_ring), kinds(turned_ring), "{transform:?}");
+    }
+}
+
+#[test]
+fn line_mirrors_negate_positions_and_keep_or_flip_sides() {
+    let chart = line_chart();
+    let lines = chart.lines.as_ref().expect("a line chart");
+    let mirrored = transformed(&chart, Transform::MirrorLeftRight);
+    let mirrored_lines = mirrored.lines.as_ref().expect("still a line chart");
+    let flipped = transformed(&chart, Transform::MirrorUpDown);
+    let flipped_lines = flipped.lines.as_ref().expect("still a line chart");
+    let mut notes = 0;
+    for ((line, mirrored), flipped) in lines.lines.iter().zip(&mirrored_lines.lines).zip(&flipped_lines.lines) {
+        for ((note, mirrored), flipped) in line.notes.iter().zip(&mirrored.notes).zip(&flipped.notes) {
+            notes += 1;
+            assert!((note.position_x + mirrored.position_x).abs() < 1e-12);
+            assert_eq!(note.side, mirrored.side);
+            assert!((note.position_x - flipped.position_x).abs() < 1e-12);
+            assert_ne!(note.side, flipped.side);
+            assert!(matches!(flipped.side, LineSide::Above | LineSide::Below));
+        }
+        for (layer, mirrored) in line.layers.iter().zip(&mirrored.layers) {
+            assert_eq!(layer.move_y, mirrored.move_y);
+            assert_eq!(layer.alpha, mirrored.alpha);
+            assert_eq!(layer.move_x.len(), mirrored.move_x.len());
+        }
+        assert_eq!(line.extended, mirrored.extended);
+    }
+    assert!(notes > 0, "the sample has notes");
+    let back = transformed(&mirrored, Transform::MirrorLeftRight);
+    assert_eq!(back, chart);
+    let both = transformed(&mirrored, Transform::MirrorUpDown);
+    assert_eq!(both, transformed(&chart, Transform::Rotate { steps: 4 }));
+    assert_eq!(transformed(&chart, Transform::Rotate { steps: -8 }), chart);
+}
+
+#[test]
+fn line_charts_refuse_turns_other_than_half_circles() {
+    let mut chart = line_chart();
+    let before = chart.clone();
+    assert_eq!(
+        apply(&mut chart, Transform::Rotate { steps: 2 }),
+        Err(TransformError::LineRotation { steps: 2 })
+    );
+    assert_eq!(chart, before);
+    assert_eq!(
+        TransformError::LineRotation { steps: 2 }.to_string(),
+        "a line chart can only turn by half a circle, not by 2 eighths"
+    );
+}
+
+#[test]
+fn raw_ring_notes_stay_where_they_were() {
+    let mut document = Simai
+        .import(b"&first=0\n&inote_5=(120){4}1,?unknown?,E\n")
+        .expect("the chart reads")
+        .document;
+    let chart = &mut document.charts[0];
+    let raw = chart
+        .ring
+        .as_ref()
+        .expect("a ring chart")
+        .notes
+        .iter()
+        .filter(|note| matches!(note.kind, RingNoteKind::Raw { .. }))
+        .count();
+    assert!(raw > 0, "the chart keeps a raw note");
+    let applied = apply(chart, Transform::MirrorLeftRight).expect("the transform applies");
+    assert_eq!(applied.raw_notes, raw);
+}

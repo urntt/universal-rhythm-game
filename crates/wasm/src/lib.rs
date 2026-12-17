@@ -206,6 +206,12 @@ pub enum ApiError {
     /// A judge refused an input of a replay.
     #[error(transparent)]
     Replay(#[from] urg_gameplay::replay::ReplayError),
+    /// The transform is not a JSON transform.
+    #[error("invalid transform: {0}")]
+    TransformJson(serde_json::Error),
+    /// The chart cannot take the transform; it is left as it was.
+    #[error(transparent)]
+    Transform(#[from] urg_converter::transform::TransformError),
     /// The note zones are not a JSON array of IDs and zones.
     #[error("invalid note zones: {0}")]
     NoteZones(serde_json::Error),
@@ -473,6 +479,29 @@ impl Chart {
     /// Returns [`ApiError::Edit`] when an edit cannot be applied, leaving the chart and its history as they were.
     pub fn edit(&mut self, label: &str, edits: Vec<Edit>) -> Result<Vec<ObjectId>, ApiError> {
         Ok(self.project.apply(label, edits)?)
+    }
+
+    /// Mirrors or rotates the chart with the ID `chart`, or the first chart, as one undoable step called `label`, and
+    /// returns what the transform left as it was. Only notes and lines that change become edits.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart and [`ApiError::Transform`] for a transform the
+    /// chart cannot take.
+    pub fn transform(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        transform: urg_converter::transform::Transform,
+    ) -> Result<urg_converter::transform::Applied, ApiError> {
+        let source = self.chart(chart)?;
+        let mut turned = source.clone();
+        let applied = urg_converter::transform::apply(&mut turned, transform)?;
+        let edits = transform_edits(source, &turned);
+        if !edits.is_empty() {
+            self.project.apply(label, edits)?;
+        }
+        Ok(applied)
     }
 
     /// Undoes the latest step, an edit or a file that [`Chart::set_file`] added as a resource, and returns its
@@ -1280,4 +1309,43 @@ impl From<&urg_gameplay::ring::Score> for RingScoreJson {
             late,
         }
     }
+}
+
+/// The edits that turn `before` into `after`, two versions of a chart with the same notes and lines in the same
+/// order.
+fn transform_edits(before: &urg_urc::Chart, after: &urg_urc::Chart) -> Vec<Edit> {
+    let chart = || after.id.clone();
+    let mut edits = Vec::new();
+    if let (Some(before), Some(after)) = (&before.ring, &after.ring) {
+        for (old, new) in before.notes.iter().zip(&after.notes) {
+            if old != new {
+                edits.push(Edit::UpdateRingNote {
+                    chart: chart(),
+                    note: new.clone(),
+                });
+            }
+        }
+    }
+    if let (Some(before), Some(after)) = (&before.lines, &after.lines) {
+        for (old, new) in before.lines.iter().zip(&after.lines) {
+            let (mut old_line, mut new_line) = (old.clone(), new.clone());
+            old_line.notes.clear();
+            new_line.notes.clear();
+            if old_line != new_line {
+                edits.push(Edit::UpdateLine {
+                    chart: chart(),
+                    line: new_line,
+                });
+            }
+            for (old, new) in old.notes.iter().zip(&new.notes) {
+                if old != new {
+                    edits.push(Edit::UpdateLineNote {
+                        chart: chart(),
+                        note: new.clone(),
+                    });
+                }
+            }
+        }
+    }
+    edits
 }

@@ -742,3 +742,40 @@ fn judges_give_auto_play_inputs() {
             .all(|judgment| judgment.grade == urg_gameplay::ring::Grade::CriticalPerfect)
     );
 }
+
+#[test]
+fn charts_mirror_and_rotate_as_one_undoable_step() {
+    let mut ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2>4[8:1],C,?raw?,E\n", None).expect("the chart reads");
+    let before = ring.document().clone();
+    let applied = ring
+        .transform("mirror", None, urg_converter::transform::Transform::MirrorLeftRight)
+        .expect("a ring chart mirrors");
+    assert_eq!(applied.raw_notes, 1);
+    let notes = &ring.chart(None).expect("a chart").ring.as_ref().expect("a ring").notes;
+    assert!(matches!(notes[0].kind, urg_urc::ring::RingNoteKind::Tap { key, .. } if key.number() == 8));
+    assert_eq!(ring.history().undo, ["mirror"]);
+    assert_eq!(ring.undo().as_deref(), Some("mirror"));
+    assert_eq!(ring.document(), &before);
+    ring.transform("none", None, urg_converter::transform::Transform::Rotate { steps: 8 })
+        .expect("a full turn applies");
+    assert!(
+        ring.history().undo.is_empty(),
+        "a transform that changes nothing adds no step"
+    );
+
+    let mut lines = Chart::read(RPE, None).expect("the chart reads");
+    let before = lines.document().clone();
+    assert!(matches!(
+        lines.transform("turn", None, urg_converter::transform::Transform::Rotate { steps: 2 }),
+        Err(ApiError::Transform(_))
+    ));
+    lines
+        .transform("flip", None, urg_converter::transform::Transform::MirrorUpDown)
+        .expect("a line chart mirrors");
+    let mut expected = before.charts[0].clone();
+    urg_converter::transform::apply(&mut expected, urg_converter::transform::Transform::MirrorUpDown)
+        .expect("a line chart mirrors");
+    assert_eq!(lines.chart(None).expect("a chart"), &expected);
+    lines.undo();
+    assert_eq!(lines.document(), &before);
+}
