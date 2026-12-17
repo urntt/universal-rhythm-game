@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use urg_core::Rational;
 
+use crate::expression::Expression;
 use crate::extension::Extensions;
 use crate::id::ObjectId;
 
@@ -50,7 +51,7 @@ pub enum EasingCurve {
 }
 
 /// How an event's value moves over time.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Easing {
     /// The curve.
@@ -61,6 +62,12 @@ pub struct Easing {
     /// A cubic Bézier curve that replaces `curve`, given as the two control points `[x1, y1, x2, y2]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bezier: Option<[f64; 4]>,
+    /// A math expression of the event's progress that replaces `curve`, `range` and `bezier`, such as
+    /// `sin(p * tau * 2)` for two full swings. The `urg_urc::expression` module lists its variables and
+    /// functions. One that can't be read, or gives no finite number, falls back to the rest of the easing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
+    pub expression: Option<Expression>,
 }
 
 impl Easing {
@@ -69,6 +76,7 @@ impl Easing {
         curve: EasingCurve::Linear,
         range: None,
         bezier: None,
+        expression: None,
     };
 }
 

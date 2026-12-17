@@ -410,6 +410,7 @@ impl Reader {
                     curve: event.curve,
                     range: None,
                     bezier: None,
+                    expression: None,
                 },
                 extensions: Extensions::new(),
             });
@@ -604,7 +605,11 @@ impl ChartFormat for Pec {
                     FormatError::NothingToExport("no chart has a judgment line playfield; convert it first".into())
                 })?,
         };
-        let (text, diagnostics) = write::write_chart(chart)?;
+        let (chart, baked) = urg_urc::animation::bake_expressions(chart, urg_urc::animation::BAKE_STEPS_PER_BEAT);
+        let (text, mut diagnostics) = write::write_chart(&chart)?;
+        if baked > 0 {
+            diagnostics.push(urg_urc::animation::expression_loss("pec", "PEC", baked));
+        }
         Ok(ExportOutput {
             bytes: text.into_bytes(),
             diagnostics,

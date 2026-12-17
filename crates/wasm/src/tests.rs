@@ -2490,3 +2490,13 @@ fn media_files_are_told_by_their_first_bytes() {
     );
     assert_eq!(crate::sniff_media(b"plain", "a.txt"), None);
 }
+
+#[test]
+fn expression_values_and_errors_come_back() {
+    let wave = crate::expression_value("sin(p * tau) + d", 0.25, 1.0, 4.0);
+    assert_eq!(wave.value, Some(5.0));
+    assert_eq!(wave.error, None);
+    let broken = crate::expression_value("x", 0.0, 0.0, 1.0);
+    assert_eq!(broken.value, None);
+    assert_eq!(broken.error.as_deref(), Some("unknown name `x` at byte 0"));
+}

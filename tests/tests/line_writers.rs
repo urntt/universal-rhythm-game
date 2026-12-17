@@ -378,3 +378,49 @@ fn speed_end(document: &Document) -> Rational {
         .unwrap_or(Rational::ZERO);
     last.checked_add(Rational::ONE).expect("a beat")
 }
+
+/// Each writer turns an expression easing into steps that the format reads back, and says it did.
+#[test]
+fn writers_bake_expressions_into_steps() {
+    let swing = Event {
+        start: Rational::ZERO,
+        end: Rational::from_integer(4),
+        from: EventValue::Number(0.0),
+        to: EventValue::Number(100.0),
+        easing: Easing {
+            expression: Some(urg_urc::expression::Expression::parse("sin(p * tau) / 2 + p")),
+            ..Easing::LINEAR
+        },
+        extensions: Extensions::new(),
+    };
+    let layer = EventLayer {
+        move_x: vec![swing],
+        ..EventLayer::default()
+    };
+    let tempo = TempoMap::constant(Rational::from_integer(60)).expect("a tempo");
+    let document = chart(vec![vec![layer]], &[Vec::new()], true, tempo);
+    let mut baked = document.clone();
+    let (chart, count) = urg_urc::animation::bake_expressions(&document.charts[0], 16);
+    assert_eq!(count, 1);
+    baked.charts[0] = chart.into_owned();
+    let writers: [(&str, &dyn ChartFormat, f64); 4] = [
+        ("rpe", &Rpe, TOLERANCE),
+        ("pec", &Pec, TOLERANCE),
+        ("pgr", &Pgr, TOLERANCE),
+        // PBC keeps whole milliseconds, so steps that meet at 62.5 ms move by half a millisecond.
+        ("pbc", &Pbc, 0.02),
+    ];
+    for (prefix, format, tolerance) in writers {
+        let written = format
+            .export(&document, &ExportOptions::default())
+            .expect("the chart writes");
+        let code = format!("{prefix}.export.expression");
+        assert!(
+            written.diagnostics.iter().any(|diagnostic| diagnostic.code == code),
+            "{prefix}: {:?}",
+            written.diagnostics
+        );
+        let read = format.import(&written.bytes).expect("the chart reads back");
+        compare_within(&baked, &read.document, tolerance, None).unwrap_or_else(|error| panic!("{prefix}: {error}"));
+    }
+}

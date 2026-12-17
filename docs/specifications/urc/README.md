@@ -197,6 +197,7 @@
   ```
 
   `start` 和 `end` 是拍位，`end` 不小于 `start`。`from` 和 `to` 是数字、RGB 数组 `[r, g, b]` 或文本。`range` 截取缓动曲线的一段，`bezier` 存在时代替 `curve`，均可省略。
+- `expression`：可省略的数学表达式，存在时代替 `curve`、`range` 和 `bezier`，给出缓动后的进度，例如 `{"curve": "linear", "expression": "(1 - cos(p * tau * 4)) / 2"}` 在事件中来回四次。变量为 `p`（进度，0 到 1）、`t`（事件开始后的拍数）和 `d`（事件长度，拍）；常量为 `pi`、`tau` 和 `e`；运算符为 `+`、`-`、`*`、`/`、`%`（向下取整的余数）、`^`（乘方，右结合）以及 `<`、`<=`、`>`、`>=`、`==`、`!=`（成立为 1，否则为 0）；函数为 `sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2(y, x)`、`abs`、`sign`、`floor`、`ceil`、`round`、`fract`、`sqrt`、`exp`、`ln`、`log10`、`min`、`max`（一个或多个值）、`clamp(x, low, high)`、`lerp(a, b, f)`、`step(edge, x)`、`smoothstep(low, high, x)` 和 `if(条件, 成立时, 否则)`。表达式最长 1024 字节、最多嵌套 32 层、最多 256 个部分。读不懂或结果不是有限数时，读取器按其余缓动字段计算，并应提示谱师。事件开始之前取 `from`，结束之后取 `to`，与曲线缓动相同。不支持表达式的格式在导出时把事件拆成每拍 16 步的线性事件。
 - `curve`：`linear`，以及 `sine`、`quad`、`cubic`、`quart`、`quint`、`expo`、`circ`、`back`、`elastic`、`bounce` 各自的 `_in`、`_out`、`_in_out`。
 - `controls`：按音符到判定线的距离改变音符外观的控制曲线，对应 RPE 的 `alphaControl`、`posControl`、`sizeControl`、`yControl` 和 `skewControl`，分别为 `alpha`（透明度倍数）、`position_x`（沿判定线位置的倍数）、`size`（大小倍数）、`y`（到判定线距离的倍数）和 `skew`（倾斜）。每个点有 `distance`、`value` 和可省略的 `curve`（到下一个点的缓动，默认 `linear`），按 `distance` 排列。`distance` 沿用 RPE 的单位。空曲线和省略的曲线不改变外观；整个 `controls` 可以省略。
 - 音符：

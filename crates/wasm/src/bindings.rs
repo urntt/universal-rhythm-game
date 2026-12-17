@@ -1126,6 +1126,14 @@ pub fn sniff_media(head: &[u8], name: &str) -> Result<String, JsError> {
     serde_json::to_string(&crate::sniff_media(head, name)).map_err(|error| js_error(&error.into()))
 }
 
+/// The value of an easing expression (D220) at progress `p` (0 to 1), `t` beats into an event `d` beats long.
+/// Returns JSON `{value, error}`: `value` is `null` when the expression can't be read or gives no finite number,
+/// and `error` is `null` or an English message such as "unknown name `x` at byte 0".
+#[wasm_bindgen(js_name = expressionValue)]
+pub fn expression_value(source: &str, p: f64, t: f64, d: f64) -> Result<String, JsError> {
+    serde_json::to_string(&crate::expression_value(source, p, t, d)).map_err(|error| js_error(&error.into()))
+}
+
 /// When to update judgment next (D217). `mode` is JSON `{kind: "events"}`, `{kind: "fixed", rate}` or
 /// `{kind: "unlimited"}`; `now` is the song time and `next_event` the judge's `nextEvent()`. Returns JSON
 /// `{wake, at}`: `wake` is `at` (once the song passes `at`), `now` or `on_input`, and `at` is `null` unless `wake`

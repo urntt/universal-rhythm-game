@@ -3442,6 +3442,25 @@ pub fn sniff_media(head: &[u8], name: &str) -> Option<MediaView> {
     })
 }
 
+/// The value of an easing expression, as [`expression_value`] gives it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ExpressionView {
+    /// The value, or `None` when the expression can't be read or gives no finite number.
+    pub value: Option<f64>,
+    /// Why the expression can't be read, in English.
+    pub error: Option<String>,
+}
+
+/// The value of the easing expression `source` at progress `p`, `t` beats into an event `d` beats long
+/// (`urg_urc::expression`, D220), for an editor to preview and check what is typed.
+pub fn expression_value(source: &str, p: f64, t: f64, d: f64) -> ExpressionView {
+    let expression = urg_urc::expression::Expression::parse(source);
+    ExpressionView {
+        value: expression.eval(urg_urc::expression::Variables { p, t, d }),
+        error: expression.error().map(ToString::to_string),
+    }
+}
+
 /// When to update judgment next, as [`next_judge_update`] gives it.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct WakeView {

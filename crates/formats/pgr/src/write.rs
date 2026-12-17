@@ -638,6 +638,7 @@ mod tests {
                 curve,
                 range: None,
                 bezier: None,
+                expression: None,
             },
             extensions: Extensions::new(),
         }

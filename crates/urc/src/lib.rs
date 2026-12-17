@@ -38,6 +38,7 @@ pub mod bundle;
 pub mod compat;
 pub mod content;
 pub mod document;
+pub mod expression;
 pub mod extension;
 pub mod geometry;
 pub mod id;

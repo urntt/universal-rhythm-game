@@ -313,7 +313,12 @@ impl Importer {
             end,
             from,
             to,
-            easing: Easing { curve, range, bezier },
+            easing: Easing {
+                curve,
+                range,
+                bezier,
+                expression: None,
+            },
             extensions: extensions_from(map),
         })
     }
@@ -748,6 +753,8 @@ impl ChartFormat for Rpe {
                     FormatError::NothingToExport("no chart has a judgment line playfield; convert it first".into())
                 })?,
         };
+        let (chart, baked) = urg_urc::animation::bake_expressions(chart, urg_urc::animation::BAKE_STEPS_PER_BEAT);
+        let chart = chart.as_ref();
         let Some(playfield) = &chart.lines else {
             return Err(FormatError::NothingToExport(format!(
                 "chart `{}` has no judgment line playfield",
@@ -755,6 +762,9 @@ impl ChartFormat for Rpe {
             )));
         };
         let mut diagnostics = Vec::new();
+        if baked > 0 {
+            diagnostics.push(urg_urc::animation::expression_loss("rpe", "RPE", baked));
+        }
         if (playfield.canvas_width, playfield.canvas_height)
             != (
                 urg_urc::line::DEFAULT_CANVAS_WIDTH,

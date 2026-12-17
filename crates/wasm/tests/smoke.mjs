@@ -958,6 +958,8 @@ assert.equal(JSON.parse(urg.nextJudgeUpdate(JSON.stringify({ kind: "events" }), 
 assert.throws(() => urg.nextJudgeUpdate("{}", 0, undefined), /invalid judgment update mode/);
 assert.equal(JSON.parse(urg.sniffMedia(new TextEncoder().encode("OggS"), "song.mp3")).category, "audio");
 assert.equal(JSON.parse(urg.sniffMedia(new Uint8Array(4), "song.mp3")), null);
+assert.equal(JSON.parse(urg.expressionValue("p * 2", 0.25, 1, 4)).value, 0.5);
+assert.match(JSON.parse(urg.expressionValue("sin(", 0, 0, 1)).error, /the end/);
 assert.deepEqual(Array.from(urg.fontSubsets("Café 音楽")), [0, 0x69, 0x97]);
 const syncSettings = JSON.stringify({ target: { kind: "official" }, categories: ["scores"], mode: "manual" });
 assert.deepEqual(JSON.parse(urg.syncTiming(syncSettings, "wifi", true)), { timing: "now", problem: null });

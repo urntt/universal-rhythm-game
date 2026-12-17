@@ -228,6 +228,20 @@ fn validate_chart(chart: &Chart, index: usize, resources: &BTreeSet<&str>, out: 
                         .at(object(chart, line.id.0)),
                     );
                 }
+                if let Some(error) = event
+                    .easing
+                    .expression
+                    .as_ref()
+                    .and_then(|expression| expression.error())
+                {
+                    out.push(
+                        Diagnostic::warning(
+                            "urc.invalid_expression",
+                            format!("an easing expression can't be used, so its curve is used instead: {error}"),
+                        )
+                        .at(object(chart, line.id.0)),
+                    );
+                }
             }
             for note in &line.notes {
                 check_id(note.id.0, out);
@@ -319,7 +333,21 @@ mod tests {
         let mut chart = Chart::new("c", Rational::from_integer(120));
         chart.music = Some("missing".into());
         chart.lines = Some(LinePlayfield {
-            lines: vec![line(1, Some(2)), line(2, Some(1)), line(3, Some(9))],
+            lines: vec![line(1, Some(2)), line(2, Some(1)), line(3, Some(9)), {
+                let mut line = line(4, None);
+                line.extended.incline.push(crate::line::Event {
+                    start: Rational::ZERO,
+                    end: Rational::ONE,
+                    from: crate::line::EventValue::Number(0.0),
+                    to: crate::line::EventValue::Number(1.0),
+                    easing: crate::line::Easing {
+                        expression: Some(crate::expression::Expression::parse("sin(")),
+                        ..crate::line::Easing::LINEAR
+                    },
+                    extensions: Extensions::new(),
+                });
+                line
+            }],
             ..LinePlayfield::default()
         });
         document.charts = vec![chart.clone(), chart];
@@ -331,6 +359,7 @@ mod tests {
             "urc.unknown_resource",
             "urc.parent_cycle",
             "urc.unknown_parent",
+            "urc.invalid_expression",
         ] {
             assert!(found.iter().any(|found| found == code), "{code} not in {found:?}");
         }

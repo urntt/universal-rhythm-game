@@ -206,6 +206,7 @@ impl Converter {
                 curve: curve(self, id),
                 range: None,
                 bezier: None,
+                expression: None,
             }),
             Tween::Clamped(id, [left, right]) => {
                 let range = [self.number(left, 1.0, path), self.number(right, 1.0, path)];
@@ -213,12 +214,14 @@ impl Converter {
                     curve: curve(self, id),
                     range: (range != [0.0, 1.0]).then_some(range),
                     bezier: None,
+                    expression: None,
                 })
             }
             Tween::Bezier(points) => Shape::Ease(Easing {
                 curve: EasingCurve::Linear,
                 range: None,
                 bezier: Some(points.map(|point| self.number(point, 1.0, path))),
+                expression: None,
             }),
         }
     }
@@ -435,6 +438,7 @@ impl Converter {
                         curve,
                         range: None,
                         bezier: None,
+                        expression: None,
                     }) => curve,
                     // The last point's curve is never used.
                     _ if index == last => EasingCurve::Linear,
@@ -805,7 +809,11 @@ impl ChartFormat for Pbc {
                     FormatError::NothingToExport("no chart has a judgment line playfield; convert it first".into())
                 })?,
         };
-        let (bytes, diagnostics) = write::write_chart(chart)?;
+        let (chart, baked) = urg_urc::animation::bake_expressions(chart, urg_urc::animation::BAKE_STEPS_PER_BEAT);
+        let (bytes, mut diagnostics) = write::write_chart(&chart)?;
+        if baked > 0 {
+            diagnostics.push(urg_urc::animation::expression_loss("pbc", "PBC", baked));
+        }
         Ok(ExportOutput { bytes, diagnostics })
     }
 }

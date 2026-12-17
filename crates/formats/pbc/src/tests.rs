@@ -335,6 +335,7 @@ fn reads_line_animations_in_rpe_units() {
         curve: EasingCurve::SineOut,
         range: Some([0.2, 0.8]),
         bezier: None,
+        expression: None,
     };
     assert_eq!(layer.move_x, [event(0, 2000, number(-337.5), number(337.5), sine_out)]);
     assert!(layer.move_y.is_empty() && layer.rotate.is_empty());
@@ -721,7 +722,7 @@ fn curves_across_a_tempo_change_keep_their_shape() {
     };
     let line = &mut chart.lines.as_mut().unwrap().lines[0];
     line.layers.truncate(1);
-    line.layers[0].move_x = vec![event(0, 2000, number(0.0), number(675.0), sine_in)];
+    line.layers[0].move_x = vec![event(0, 2000, number(0.0), number(675.0), sine_in.clone())];
     let written = exported(&document);
     let decoded = decode::chart(&written.bytes).expect("decodable");
     let x = decoded.lines[0].object.x[0].as_ref().expect("keyframes");

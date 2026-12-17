@@ -16,8 +16,13 @@ use std::collections::BTreeMap;
 
 use urg_core::Rational;
 
+use crate::expression::Variables;
 use crate::id::ObjectId;
 use crate::line::{Easing, EasingCurve, Event, EventValue, JudgeLine, LinePlayfield};
+
+mod bake;
+
+pub use bake::{BAKE_STEPS_PER_BEAT, bake_expressions, expression_loss};
 
 /// How deep a chain of parent lines is followed. Deeper chains, and cycles, stop here.
 const MAX_PARENT_DEPTH: usize = 64;
@@ -135,9 +140,24 @@ fn bezier(points: [f64; 4], x: f64) -> f64 {
 }
 
 impl Easing {
-    /// Returns the eased progress at `t`, where `t` is clamped to 0–1.
+    /// Returns the eased progress at `t`, where `t` is clamped to 0–1, for an event one beat long. Use
+    /// [`Easing::apply_over`] when the event's length is known, since an [`Easing::expression`] can depend on it.
     pub fn apply(&self, t: f64) -> f64 {
+        self.apply_over(t, 1.0)
+    }
+
+    /// Returns the eased progress at `t`, where `t` is clamped to 0–1, for an event `length` beats long.
+    pub fn apply_over(&self, t: f64, length: f64) -> f64 {
         let t = t.clamp(0.0, 1.0);
+        if let Some(value) = self.expression.as_ref().and_then(|expression| {
+            expression.eval(Variables {
+                p: t,
+                t: t * length,
+                d: length,
+            })
+        }) {
+            return value;
+        }
         let curve = |x: f64| match self.bezier {
             Some(points) => bezier(points, x),
             None => ease(self.curve, x),
@@ -185,7 +205,7 @@ pub fn number_at(events: &[Event], beat: Rational) -> Option<f64> {
 ///     end: Rational::from_integer(2),
 ///     from: EventValue::Number(0.0),
 ///     to: EventValue::Number(10.0),
-///     easing: Easing { curve: EasingCurve::Linear, range: None, bezier: None },
+///     easing: Easing { curve: EasingCurve::Linear, range: None, bezier: None, expression: None },
 ///     extensions: Extensions::new(),
 /// }];
 /// let track = Track::new(&events);
@@ -241,16 +261,14 @@ impl<'a> Track<'a> {
         if beat >= event.end {
             return Some(to);
         }
+        let length = event.end.checked_sub(event.start).ok();
         let progress = beat
             .checked_sub(event.start)
-            .and_then(|elapsed| {
-                event
-                    .end
-                    .checked_sub(event.start)
-                    .and_then(|length| elapsed.checked_div(length))
-            })
+            .ok()
+            .and_then(|elapsed| length.and_then(|length| elapsed.checked_div(length).ok()))
             .map_or(1.0, Rational::to_f64);
-        Some(from + (to - from) * event.easing.apply(progress))
+        let length = length.map_or(1.0, Rational::to_f64);
+        Some(from + (to - from) * event.easing.apply_over(progress, length))
     }
 }
 
@@ -378,6 +396,7 @@ mod tests {
                 curve,
                 range: None,
                 bezier: None,
+                expression: None,
             },
             extensions: Extensions::new(),
         }
@@ -463,6 +482,7 @@ mod tests {
             curve: EasingCurve::QuadIn,
             range: Some([0.5, 1.0]),
             bezier: None,
+            expression: None,
         };
         // quad over 0.5..1 rescaled: (0.75² − 0.25) / 0.75 at the middle.
         assert!((half.apply(0.5) - (0.5625 - 0.25) / 0.75).abs() < 1e-12);
@@ -470,6 +490,7 @@ mod tests {
             curve: EasingCurve::Linear,
             range: None,
             bezier: Some([1.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0]),
+            expression: None,
         };
         assert!((straight.apply(0.3) - 0.3).abs() < 1e-9);
     }

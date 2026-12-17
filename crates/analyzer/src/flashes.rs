@@ -160,7 +160,8 @@ fn color_at(events: &[&Event], beat: Rational) -> Option<[f64; 3]> {
             })
             .map_or(1.0, Rational::to_f64)
     };
-    let eased = event.easing.apply(progress);
+    let length = event.end.checked_sub(event.start).map_or(1.0, Rational::to_f64);
+    let eased = event.easing.apply_over(progress, length);
     let mix = |channel: usize| {
         let (a, b) = (f64::from(from[channel]), f64::from(to[channel]));
         (a + (b - a) * eased).clamp(0.0, 255.0) / 255.0

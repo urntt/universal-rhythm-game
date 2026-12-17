@@ -572,12 +572,14 @@ fn tween_value(tween: Tween, x: f64) -> f64 {
             curve: curve(id).unwrap_or(EasingCurve::Linear),
             range: Some([f64::from(left), f64::from(right)]),
             bezier: None,
+            expression: None,
         }
         .apply(x),
         Tween::Bezier(points) => Easing {
             curve: EasingCurve::Linear,
             range: None,
             bezier: Some(points.map(f64::from)),
+            expression: None,
         }
         .apply(x),
     }

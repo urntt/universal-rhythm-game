@@ -1347,6 +1347,13 @@
                     "minItems": 4,
                     "maxItems": 4,
                     "description": "A cubic Bézier curve that replaces `curve`, given as the two control points `[x1, y1, x2, y2]`."
+                },
+                "expression": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A math expression of the event's progress that replaces `curve`, `range` and `bezier`, such as\n`sin(p * tau * 2)` for two full swings. The `urg_urc::expression` module lists its variables and\nfunctions. One that can't be read, or gives no finite number, falls back to the rest of the easing."
                 }
             },
             "required": [

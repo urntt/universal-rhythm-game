@@ -139,6 +139,7 @@ fn linear() -> Easing {
         curve: EasingCurve::Linear,
         range: None,
         bezier: None,
+        expression: None,
     }
 }
 
@@ -538,7 +539,15 @@ impl ChartFormat for Pgr {
                     FormatError::NothingToExport("no chart has a judgment line playfield; convert it first".into())
                 })?,
         };
-        let (bytes, diagnostics) = write::write_chart(chart)?;
+        let (chart, baked) = urg_urc::animation::bake_expressions(chart, urg_urc::animation::BAKE_STEPS_PER_BEAT);
+        let (bytes, mut diagnostics) = write::write_chart(&chart)?;
+        if baked > 0 {
+            diagnostics.push(urg_urc::animation::expression_loss(
+                "pgr",
+                "official Phigros charts",
+                baked,
+            ));
+        }
         Ok(ExportOutput { bytes, diagnostics })
     }
 }
