@@ -57,6 +57,7 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 | `chart.files()` | 谱面持有的资源文件路径，JSON 数组，如 `["track.mp3"]`。转换后的谱面沿用原谱面的文件 |
 | `chart.setFile(path, bytes)`、`chart.removeFile(path)` | 交给谱面某个资源的文件内容，或去掉已有的内容（`removeFile` 返回是否有过）。`path` 相对于文档、用 `/` 分隔，不能是绝对路径或跳出文件夹。文档中没有资源用这个路径时，`track.*`、`bg.*`、`pv.*` 按 Simai 歌曲文件夹的约定成为音频、曲绘和视频（文档里还没有同类或同 ID 的资源时），链接到每张还没有该资源的谱面；其他路径抛出异常。例如网页读入单独的 `maidata.txt` 后再交给库 `track.mp3` |
 | `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai`、`ma2`、`rpe`、`pec`、`pgr` 和 `pbc` 写出对应文件。`pez` 和 `adx` 写出谱面包，布局与 `urg convert` 相同：Phira 谱面包保留资源路径，AstroDX 谱面包只有一个以曲名命名的关卡文件夹，音频、曲绘和视频改名为 `track`、`bg`、`pv`。没有内容的资源报告 `wasm.export.missing_resource` 后跳过，路径不安全的报告 `wasm.export.unsafe_resource` |
+| `chart.exportWithSource(format, source, chartId?)` | 与 `export` 相同，只用于 `pez` 和 `adx`：把 `source`（转换前的谱面）存进包里的 `urg-source.json`，同 `urg convert --keep-source`（D55）。包里的谱面没被改过时，再读取就恢复转换前的文档。其他格式抛出异常 |
 | `chart.pack()` | 把文档和持有的资源文件写成 `.urc` 压缩包，同 `urg pack`；没有内容的资源报告 `urc.pack.missing_resource`。结果与 `export` 一样有 `bytes` 和 `diagnostics` |
 | `version()` | 库的版本号 |
 
@@ -67,5 +68,4 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 ## 暂缓
 
 - 生成并发布 npm 包、TypeScript 类型说明。`wasm-bindgen` 已生成 `.d.ts`，打包方式随 JavaScript SDK 确定。
-- 写出谱面包时随附转换前的 URC 数据（CLI 的 `--keep-source`，D55）。
 - 在 Web Worker 中运行大谱面转换的示例。

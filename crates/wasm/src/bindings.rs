@@ -143,6 +143,21 @@ impl JsChart {
         })
     }
 
+    /// Writes the chart as a `pez` or `adx` package like [`JsChart::export`], storing `source`, the chart before
+    /// conversion, in the package as `urg-source.json`, as `urg convert --keep-source` does.
+    #[wasm_bindgen(js_name = exportWithSource)]
+    pub fn export_with_source(&self, format: &str, source: &JsChart, chart: Option<String>) -> Result<Export, JsError> {
+        let format = Format::parse(format).map_err(|error| js_error(&error))?;
+        let (bytes, diagnostics) = self
+            .0
+            .export_with_source(format, chart, Some(&source.0))
+            .map_err(|error| js_error(&error))?;
+        Ok(Export {
+            bytes,
+            diagnostics: diagnostics_json(&diagnostics)?,
+        })
+    }
+
     /// Writes the chart and the resource files it holds as a `.urc` archive.
     pub fn pack(&self) -> Result<Export, JsError> {
         let (bytes, diagnostics) = self.0.pack().map_err(|error| js_error(&error))?;

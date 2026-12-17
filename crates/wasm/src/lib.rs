@@ -138,6 +138,9 @@ pub enum ApiError {
     /// A file was given for a path no resource of the chart uses.
     #[error("no resource uses `{0}`; a chart without resources takes track.*, bg.* and pv.* files")]
     UnusedFile(String),
+    /// Original data was given for a format that is not a package.
+    #[error("only pez and adx packages can carry the original chart, not {0}")]
+    SourceOutsidePackage(&'static str),
     /// A file path is absolute, leaves its folder or is otherwise unsafe.
     #[error("unsafe file path `{0}`")]
     UnsafePath(String),
@@ -452,6 +455,26 @@ impl Chart {
     ///
     /// Returns an error when no chart can be written in the format.
     pub fn export(&self, format: Format, chart: Option<String>) -> Result<(Vec<u8>, Vec<Diagnostic>), ApiError> {
+        self.export_with_source(format, chart, None)
+    }
+
+    /// Writes the chart like [`Chart::export`]. For a `pez` or `adx` package, `source` is the chart as it was before
+    /// conversion, stored in the package as `urg-source.json` the way `urg convert --keep-source` stores it, so that
+    /// reading the package back restores it as long as the package's chart is unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::export`], and [`ApiError::SourceOutsidePackage`] when `source` is given for
+    /// any other format.
+    pub fn export_with_source(
+        &self,
+        format: Format,
+        chart: Option<String>,
+        source: Option<&Self>,
+    ) -> Result<(Vec<u8>, Vec<Diagnostic>), ApiError> {
+        if source.is_some() && !matches!(format, Format::Pez | Format::Adx) {
+            return Err(ApiError::SourceOutsidePackage(format.name()));
+        }
         let options = ExportOptions { chart };
         match format {
             Format::Pez => {
@@ -462,6 +485,15 @@ impl Chart {
                     (urg_format_pez::INFO_FILE.to_owned(), exported.info),
                 ];
                 self.add_resources(&mut entries, "", |resource| resource.path.clone(), &mut diagnostics);
+                if let Some(source) = source {
+                    let stored = self.stored_source(
+                        source,
+                        |resource| resource.path.clone(),
+                        Some(&exported.chart_id),
+                        &entries[..2],
+                    )?;
+                    entries.push((urg_urc::source::SOURCE_FILE.to_owned(), stored));
+                }
                 Ok((zip(&entries)?, diagnostics))
             }
             Format::Adx => {
@@ -473,17 +505,18 @@ impl Chart {
                     exported.maidata,
                 )];
                 let names = &exported.resource_names;
-                self.add_resources(
-                    &mut entries,
-                    &folder,
-                    |resource| {
-                        names
-                            .get(&resource.id)
-                            .cloned()
-                            .unwrap_or_else(|| resource.path.clone())
-                    },
-                    &mut diagnostics,
-                );
+                let name_of = |resource: &Resource| {
+                    names
+                        .get(&resource.id)
+                        .cloned()
+                        .unwrap_or_else(|| resource.path.clone())
+                };
+                self.add_resources(&mut entries, &folder, name_of, &mut diagnostics);
+                if let Some(source) = source {
+                    let maidata = [(urg_format_simai::folder::CHART_FILE.to_owned(), entries[0].1.clone())];
+                    let stored = self.stored_source(source, name_of, None, &maidata)?;
+                    entries.push((format!("{folder}{}", urg_urc::source::SOURCE_FILE), stored));
+                }
                 Ok((zip(&entries)?, diagnostics))
             }
             _ => match format.adapter() {
@@ -515,6 +548,29 @@ impl Chart {
             &mut archive,
         )?;
         Ok((archive.into_inner(), diagnostics))
+    }
+
+    /// The original data for a package: `source`'s document with each resource pointing where the package holds
+    /// the resource of the same ID, as `name_of` names it, and the hashes of the package's chart `files`, by their
+    /// names inside the package folder.
+    fn stored_source(
+        &self,
+        source: &Self,
+        name_of: impl Fn(&Resource) -> String,
+        chart: Option<&str>,
+        files: &[(String, Vec<u8>)],
+    ) -> Result<Vec<u8>, ApiError> {
+        let mut original = source.document.clone();
+        for resource in &mut original.resources {
+            if let Some(written) = self.document.resource(&resource.id) {
+                resource.path = name_of(written);
+            }
+        }
+        let files: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+            .collect();
+        Ok(urg_urc::source::store(&original, chart, &files)?)
     }
 
     /// Adds the resource files of the document to a package's `entries`, each under `folder` with the name

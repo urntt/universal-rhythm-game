@@ -393,3 +393,40 @@ fn pages_give_text_charts_their_files() {
     let (_, diagnostics) = chart.pack().expect("the archive writes without the cover");
     assert!(diagnostics.iter().any(|d| d.code == "urc.pack.missing_resource"));
 }
+
+#[test]
+fn packages_carry_the_chart_before_conversion() {
+    let adx = zip_of(&[
+        ("Song/maidata.txt", SIMAI),
+        ("Song/bg.png", b"cover"),
+        ("Song/track.mp3", b"audio"),
+    ]);
+    let ring = Chart::read(&adx, None).expect("the package reads");
+    let (lines, _) = ring
+        .convert(Target::Lines, &Options::default())
+        .expect("the chart converts");
+    let (pez, _) = lines
+        .export_with_source(Format::Pez, None, Some(&ring))
+        .expect("the Phira package writes");
+    assert!(names_in(&pez).iter().any(|name| name == urg_urc::source::SOURCE_FILE));
+    let back = Chart::read(&pez, None).expect("the package reads back");
+    assert!(back.diagnostics().iter().any(|d| d.code == "urc.source.restored"));
+    assert!(back.document().charts.iter().all(|chart| chart.ring.is_some()));
+    assert_eq!(back.file_paths(), ["bg.png", "track.mp3"]);
+
+    let (written, _) = lines
+        .convert(Target::Ring, &Options::default())
+        .expect("the chart converts back")
+        .0
+        .export_with_source(Format::Adx, None, Some(&lines))
+        .expect("the AstroDX package writes");
+    let level = Chart::read(&written, None).expect("the AstroDX package reads back");
+    assert!(level.diagnostics().iter().any(|d| d.code == "urc.source.restored"));
+    assert_eq!(level.document().charts, lines.document().charts);
+    assert_eq!(level.file_paths(), ["bg.png", "track.mp3"]);
+
+    assert!(matches!(
+        lines.export_with_source(Format::Rpe, None, Some(&ring)),
+        Err(ApiError::SourceOutsidePackage("rpe"))
+    ));
+}
