@@ -1,5 +1,5 @@
 //! Damaged charts must be reported, never crash the reader, the writer or the converter, and what the writer makes
-//! from them must read back.
+//! from them must read back and, for text formats, settle.
 //!
 //! Each sample is mutated many times with a fixed-seed generator, so failures reproduce. A failing case prints its
 //! seed and the damaged input.
@@ -89,9 +89,24 @@ fn exercise(format: &dyn ChartFormat, input: &[u8]) -> bool {
         let document = output.document;
         let _ = urg_urc::validate(&document);
         let _ = urg_urc::package::document_to_json(&document);
-        // What URG writes it must be able to read again.
+        // What URG writes it must be able to read again. Text formats also settle after one write: writing what was
+        // read back gives the same file each time. The binary and official Phigros formats store floats, whose last
+        // digits may still move.
         if let Ok(written) = format.export(&document, &ExportOptions::default()) {
-            assert!(format.import(&written.bytes).is_ok(), "the written file reads back");
+            let read = format.import(&written.bytes).expect("the written file reads back");
+            if [Simai.name(), Ma2.name(), Rpe.name(), Pec.name()].contains(&format.name()) {
+                let write_again = |document: &urg_urc::Document| {
+                    let bytes = format
+                        .export(document, &ExportOptions::default())
+                        .expect("it writes again")
+                        .bytes;
+                    let read = format.import(&bytes).expect("it reads again").document;
+                    (bytes, read)
+                };
+                let (second, read) = write_again(&read.document);
+                let (third, _) = write_again(&read);
+                assert!(second == third, "the written file settles");
+            }
         }
         for target in [Target::Ring, Target::Lines] {
             for strategy in [Strategy::BestEffort, Strategy::Strict] {
@@ -131,7 +146,7 @@ fn fuzz(format: &dyn ChartFormat, path: &str, rounds: u64) {
     }
     assert!(
         failures.is_empty(),
-        "{} of {rounds} damaged copies of {path} crashed. First seed {}:\n{}",
+        "{} of {rounds} damaged copies of {path} crashed or did not read back. First seed {}:\n{}",
         failures.len(),
         failures[0].0,
         failures[0].1

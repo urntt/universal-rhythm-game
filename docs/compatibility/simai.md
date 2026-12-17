@@ -74,6 +74,7 @@
 | `simai.invalid_signature` | 警告 | `\|\|s` 后面不是 `3/4` 这样的拍号，读不出的部分按 4 处理 |
 | `simai.unreadable_note` / `simai.unknown_note` | 警告 | 音符无法读取，保留原文 |
 | `simai.unclosed` | 错误 | 括号未闭合 |
+| `simai.unclosed_bracket` | 警告 | `[` 在下一个逗号之前没有闭合，在逗号处结束；缺了 `]` 的音符通常按原文保留，后面的音符照常读取 |
 | `simai.text_after_end` | 信息 | `E` 之后还有内容 |
 | `simai.duplicate_difficulty` | 警告 | 同一难度出现多次 |
 | `simai.overflow` | 错误 | 时间超出可精确表示的范围 |

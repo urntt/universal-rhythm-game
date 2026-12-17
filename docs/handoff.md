@@ -101,6 +101,7 @@
 | D71 | 新增[播放器实测清单](compatibility/player-checks.md)：用样谱加静音音频生成原格式往返、三种跨玩法策略和其他判定线格式的输出，按判定线式、圆环式和跨玩法列出核对项目，结果写回兼容说明 | 播放器实测只能由维护者完成，事先写好命令和检查项可以缩短这一步，也让结果可比较。命令已在干净的目录中运行验证 |
 | D72 | WebAssembly 库用专门的构建配置 `wasm-release`（继承 `release`，`opt-level = "s"`、`lto = "fat"`、`codegen-units = 1`、`panic = "abort"`）；CLI 的发布构建不变。CI 在运行摘要中记录 `.wasm` 的大小 | 网页每次打开都要下载这个文件。实测 gzip 后由约 1.12 MB 降到约 0.88 MB；`opt-level = "z"` 没有更小，`3` 加 LTO 只到 1.05 MB。按体积优化可能稍慢，尚未在浏览器中测量，谱面处理的计算量一般不大。记录大小便于以后发现体积突然变大 |
 | D73 | 编辑步骤的 JSON Schema 由 `urg-editor` 的 `Edit` 生成（`schema` 功能），放在 `schemas/editor/edits.schema.json`，描述 `Edit` 列表并内嵌所需的 URC 定义；文件名不带版本号，随 `urg-editor` 的版本变化 | 网页和脚本调用 `chart.edit` 时可以先校验或生成类型；编辑接口还在 alpha，单独编号版本为时过早。URC 本身的 Schema 仍按格式版本命名 |
+| D74 | Simai 中没有闭合的 `[` 在下一个逗号处结束，报告 `simai.unclosed_bracket` 警告；原先一直读到 `]` 或文件末尾 | 时值里不会出现逗号。原先少写一个 `]` 会把后面整张谱面吞进一个原文音符，写出后逗号也被吞进去，每次读写原文都变长。Fuzz 新加的“写出后再读写结果不变”检查发现了这个问题 |
 
 ## 参考项目
 

@@ -929,10 +929,19 @@ pub fn parse_chart(
                 break;
             }
             '[' => {
-                // Brackets may hold characters that are separators elsewhere, so copy them whole.
+                // Brackets may hold characters that are separators elsewhere, so copy them whole. No duration holds
+                // a comma, so a bracket still open at the next comma ends there: a missing `]` then costs one note,
+                // not the rest of the chart, and the note's raw text writes back the same way.
                 token.push((c, position));
                 cursor.index += 1;
                 while let Some(inner) = cursor.peek(0) {
+                    if inner == ',' {
+                        state.chart.diagnostics.push(
+                            Diagnostic::warning("simai.unclosed_bracket", "`[` is not closed before the next `,`")
+                                .at(cursor.location(position)),
+                        );
+                        break;
+                    }
                     let inner_position = cursor.position();
                     cursor.index += 1;
                     if !inner.is_whitespace() {
@@ -1312,6 +1321,19 @@ mod tests {
         assert_eq!(segments[0].shape, SlideShape::Straight);
         assert_eq!(segments[2].shape, SlideShape::Code { steps: Vec::new() });
         assert_eq!(segments[2].end, key(2));
+    }
+
+    #[test]
+    fn an_unclosed_bracket_ends_at_the_next_comma() {
+        let chart = parse("(120){4}1h[4:1,2,3");
+        let beats: Vec<Rational> = chart.notes.iter().map(|(note, _)| note.beat).collect();
+        assert_eq!(beats, [Rational::ZERO, Rational::ONE, Rational::from(2)]);
+        assert!(
+            chart
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "simai.unclosed_bracket")
+        );
     }
 
     #[test]
