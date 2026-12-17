@@ -101,6 +101,12 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 音符按固定间隔出现，多押的音符分在不同的键上；判定线谱的音符依次分给各条判定线。键位、位置和判定线的动作由 `--seed` 决定，默认 0。一张压力测试谱最多 100 万个音符、1000 条判定线、400 万次判定线动作（每次移动、旋转和透明度变化各算一次）、1 小时，圆环谱每次最多八押。
 
+## 选择启动后的页面
+
+第一次打开 URG 且曲库还是空的时，会看到四个入口：打开文件、导入谱面、浏览在线曲库和新建工程。开启纯离线模式时不显示在线曲库。
+
+之后，URG 加载完成后直接进入你在设置中选择的页面：本地曲库（默认）、在线曲库、最近播放、制谱工作台，或上次退出时所在的页面。开启纯离线模式时，原本要打开在线曲库的会改为打开本地曲库。
+
 ## 打开一张谱面
 
 临时看谱时，直接打开本地谱面文件或谱面包即可。无需账号或上传文件。关闭后，URG 不会为这次预览保留文件副本。
@@ -486,6 +492,12 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 ```
 
 Notes come at an even rate, and the notes of a chord are on different keys; on a line chart the notes go to each line in turn. `--seed` picks the keys, positions and line movements, and is 0 by default. A stress-test chart can have up to a million notes, 1000 judgment lines and four million line events (each move, turn and fade counts once) and last up to an hour, with chords of up to eight notes on the ring.
+
+## Choose where URG opens
+
+The first time you open URG with an empty library, you'll see four ways to start: open a file, import charts, browse the online library, or create a project. Browse the online library isn't shown in offline mode.
+
+After that, once URG has loaded it goes straight to the page you choose in Settings: your local library (the default), the online library, recently played, the chart editor, or wherever you were when you last closed URG. In offline mode, URG opens your local library in place of the online one.
 
 ## Open a chart
 

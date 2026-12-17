@@ -1477,6 +1477,21 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn the_start_page_follows_the_setting() {
+    use urg_platform::start::{Page, Start};
+    assert_eq!(
+        crate::start_page("last", r#"{"last": "tools"}"#).unwrap(),
+        Start::Page(Page::Tools)
+    );
+    let welcome = crate::start_page("library", r#"{"is_first_launch": true, "is_library_empty": true}"#).unwrap();
+    assert!(matches!(welcome, Start::Welcome(entries) if entries.len() == 4));
+    assert!(matches!(
+        crate::start_page("title", "{}"),
+        Err(crate::ApiError::Start(_))
+    ));
+}
+
+#[test]
 fn library_removal_keeps_the_original() {
     let entry = r#"{"id": "a", "mode": "managed", "path": "/urg/a", "original": "/downloads/a.zip"}"#;
     let plan = crate::plan_removal(entry, "delete").unwrap();

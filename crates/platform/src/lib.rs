@@ -15,6 +15,7 @@
 //!   the vibration settings.
 //! - [`locale`] is the interface language from the player's choice and the system's languages, and where missing
 //!   translations come from.
+//! - [`start`] is the page URG opens on: the player's choice, the last page, or the welcome page of an empty library.
 
 pub mod accessibility;
 pub mod background;
@@ -22,3 +23,4 @@ pub mod fallback;
 pub mod graphics;
 pub mod locale;
 pub mod network;
+pub mod start;

@@ -332,6 +332,9 @@ pub enum ApiError {
     /// A library entry or an action is not JSON as `planRemoval` takes them (D167).
     #[error("invalid library removal: {0}")]
     Removal(serde_json::Error),
+    /// The start page setting or what the host knows at start is not JSON as `startPage` takes them (D168).
+    #[error("invalid start page: {0}")]
+    Start(serde_json::Error),
     /// Autosave state, versions or a backup policy are not JSON as `autosaveDue`, `cleanupVersions`,
     /// `isRepeatVersion` and `recoveryVersion` take them.
     #[error("invalid version history: {0}")]
@@ -2539,6 +2542,18 @@ pub fn plugin_update(
         &releases,
         &plugin_api(api)?,
     ))
+}
+
+/// The page URG opens on under the start page `setting` (`library`, `online`, `recent`, `editor` or `last`) and
+/// what the host knows, JSON `{last, is_first_launch, is_library_empty, is_offline}` (`urg_platform::start`, D168).
+///
+/// # Errors
+///
+/// [`ApiError::Start`] for a setting or a context that is not such JSON.
+pub fn start_page(setting: &str, context: &str) -> Result<urg_platform::start::Start, ApiError> {
+    let setting = serde_json::from_value(serde_json::Value::String(setting.to_owned())).map_err(ApiError::Start)?;
+    let context = serde_json::from_str(context).map_err(ApiError::Start)?;
+    Ok(urg_platform::start::start(setting, &context))
 }
 
 /// What taking the library `entry`, JSON `{id, mode, path, original}`, out of the library (`action` `unlist`) or

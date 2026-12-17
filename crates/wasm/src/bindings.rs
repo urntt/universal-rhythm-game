@@ -410,6 +410,17 @@ pub fn default_shortcuts() -> Result<String, JsError> {
     serde_json::to_string(&urg_input::shortcuts::Shortcuts::defaults()).map_err(|error| js_error(&error.into()))
 }
 
+/// The page URG opens on (D168), as JSON `{start: "page", with}` with a page (`library`, `online`, `recent`,
+/// `editor`, `tools`, `resources`, `profile` or `settings`) or `{start: "welcome", with}` with the welcome page's
+/// ways in (`open_file`, `import`, `browse_online` and `new_project`). `setting` is the player's start page,
+/// `library`, `online`, `recent`, `editor` or `last`; `context` is JSON `{last, is_first_launch, is_library_empty,
+/// is_offline}`, each optional. Throws for a setting or a context that cannot be read.
+#[wasm_bindgen(js_name = startPage)]
+pub fn start_page(setting: &str, context: &str) -> Result<String, JsError> {
+    let start = crate::start_page(setting, context).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&start).map_err(|error| js_error(&error.into()))
+}
+
 /// What taking a library entry out of the library or deleting its files does (D167), as JSON `{unlist, delete,
 /// keep, confirmations, exclude_from_scans}`. `entry` is JSON `{id, mode, path, original}`: `mode` is `managed`
 /// (copied into URG's folder) or `referenced` (indexed in the player's own folder), and `original` the file a

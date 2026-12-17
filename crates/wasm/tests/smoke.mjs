@@ -653,6 +653,10 @@ assert.equal(urg.focusStep(controls, "play", "right"), "edit");
 assert.equal(urg.focusStep(controls, "play", "down"), undefined);
 assert.deepEqual(JSON.parse(urg.tabOrder(controls)), ["play", "edit"]);
 assert.throws(() => urg.focusStep(controls, "play", "forward"), /invalid focus controls/);
+assert.deepEqual(JSON.parse(urg.startPage("online", JSON.stringify({ is_offline: true }))), {
+    start: "page",
+    with: "library",
+});
 const referenced = JSON.stringify({ id: "a", mode: "referenced", path: "/songs/a" });
 const removal = JSON.parse(urg.planRemoval(referenced, "unlist"));
 assert.deepEqual(removal.keep, ["/songs/a"]);
