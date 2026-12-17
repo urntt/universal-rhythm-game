@@ -37,7 +37,8 @@ const PATH_PERFECT_WINDOW: f64 = 14.0;
 const PATH_PERFECT_WIDENED: f64 = 22.0;
 /// The 1st, 2nd and 3rd Great windows of a slide path, in frames.
 const PATH_GREAT_WINDOWS: [f64; 3] = [21.0, 25.0, 29.0];
-/// How many frames after its judgment time a slide path followed by key runs out of time.
+/// How many frames after the star reaches the end of its path a slide path followed by key runs out of time, as
+/// MajdataPlay's `SLIDE_JUDGE_GOOD_AREA_MSEC`.
 const PATH_LATE_WINDOW: f64 = 36.0;
 
 /// How Touches and Touch Holds are played in [`KeyJudge`]. The player picks one; none is the default, since
@@ -66,7 +67,7 @@ pub enum SlideScheme {
     /// The keys of the areas the path runs through, A and B areas by their number, are pressed in order, or held
     /// down as the path reaches them, from the time of the slide on. The center has no key and is skipped. The path
     /// is graded by when its last key goes down against the time the star reaches its last area, and a path not
-    /// done 36 frames after that is a Good when only its last key is left and a Miss otherwise. A fan (Simai `w`)
+    /// done 36 frames after the star reaches its end is a Good when only its last key is left and a Miss otherwise. A fan (Simai `w`)
     /// that ends the slide is three lines, to the key before its end, its end and the key after, as MajdataPlay
     /// judges it: each line is followed on its own, the path is done when all three are, and it is a Good when
     /// late only if each line has at most its last key left. A fan earlier in a connected slide is followed along
@@ -145,6 +146,8 @@ struct Trace {
     next: Vec<usize>,
     /// When the star reaches the last area.
     judge_at: f64,
+    /// When the star reaches the end of the path.
+    until: f64,
     /// How many frames of real time the star stays in the last area, which widens the Perfect window.
     stay: f64,
     is_open: bool,
@@ -426,6 +429,7 @@ impl KeyJudge {
                                         next: vec![0; lanes.len()],
                                         lanes,
                                         judge_at,
+                                        until: end,
                                         stay,
                                         is_open: false,
                                     },
@@ -477,14 +481,16 @@ impl KeyJudge {
             judgments: Vec::new(),
             notes,
         };
+        for (index, _, trace) in &traces {
+            judge.traces[*index] = Some(trace.clone());
+        }
         let mut order: Vec<usize> = (0..judge.notes.len()).collect();
         // A stable sort keeps the order of the chart for notes at the same time.
         order.sort_by(|&a, &b| judge.notes[a].time.total_cmp(&judge.notes[b].time));
         for index in order {
             judge.prepare(index);
         }
-        for (index, opens, trace) in traces {
-            judge.traces[index] = Some(trace);
+        for (index, opens, _) in traces {
             judge.schedule(opens, Event::TraceOpen(index));
         }
         for index in 0..judge.autos.len() {
@@ -623,10 +629,12 @@ impl KeyJudge {
             Sensor::Trace => PATH_LATE_WINDOW,
             Sensor::Path => 0.0,
         };
+        // A path followed by key runs out of time counted from the end of the star's travel, not its judgment time.
+        let from = self.traces[index].as_ref().map_or(note.time, |trace| trace.until);
         if note.is_mine {
-            self.schedule(note.time + self.frames(late), Event::MinePassed(index));
+            self.schedule(from + self.frames(late), Event::MinePassed(index));
         } else if note.sensor != Sensor::Path {
-            self.schedule(note.time + self.frames(late), Event::Miss(index));
+            self.schedule(from + self.frames(late), Event::Miss(index));
         }
         if let Some(end) = note.end {
             self.schedule(end, Event::End(index));

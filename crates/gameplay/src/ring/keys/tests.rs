@@ -450,6 +450,10 @@ fn slide_paths_are_followed_by_key() {
     // Key 5 before key 1 does not count; only the last key left is a Good.
     assert_eq!(play(&[(5, 0.5)]), (Grade::Miss, None));
     assert_eq!(play(&[(1, 0.0)]), (Grade::Good, Some(Timing::Late)));
+    // Time runs out 36 frames after the star reaches the end of the path, not its judgment time.
+    assert!(judge_at + 0.6 < 1.55, "{judge_at}");
+    assert_eq!(play(&[(1, 1.55), (5, 1.55)]), (Grade::Good, Some(Timing::Late)));
+    assert_eq!(play(&[(1, 1.65), (5, 1.65)]), (Grade::Miss, None));
     // Both keys down at the time of the slide finish it at once.
     assert_eq!(play(&[(1, -0.5), (5, -0.5)]).0, Grade::Good);
 }
