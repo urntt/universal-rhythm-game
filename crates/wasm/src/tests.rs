@@ -1950,3 +1950,14 @@ fn a_theme_resolves_its_shade_and_accent() {
         Err(ApiError::Theme(_))
     ));
 }
+
+#[test]
+fn a_judgment_preset_reads_with_its_problems() {
+    let view = crate::read_judge_preset(r#"{"format":0,"name":"Mine","falling":{"windows":3}}"#).unwrap();
+    assert_eq!(view.preset.format, urg_gameplay::presets::FORMAT);
+    assert_eq!(view.problems, [urg_gameplay::presets::Problem::FallingWindows]);
+    assert!(matches!(
+        crate::read_judge_preset(r#"{"format":9}"#),
+        Err(ApiError::Preset(urg_gameplay::presets::PresetError::Newer(9)))
+    ));
+}

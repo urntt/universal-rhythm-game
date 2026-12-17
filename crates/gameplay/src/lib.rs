@@ -36,6 +36,8 @@
 //!
 //! [`practice`] finds the latest mistake of a run and the stretches where mistakes crowd together, to practice them.
 //!
+//! [`presets`] keeps a player's judgment preset: the rules of each playstyle under one name, saved and shared as JSON.
+//!
 //! [`replay`] records the inputs of a run and plays them into a judge again, to replay the run or judge it under
 //! other rules.
 //!
@@ -89,6 +91,7 @@ pub mod history;
 pub mod migrate;
 pub mod mods;
 pub mod practice;
+pub mod presets;
 pub mod progress;
 pub mod replay;
 pub mod results;

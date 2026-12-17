@@ -294,6 +294,17 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 制谱时切到后台，URG 会自动保存工程并保留编辑状态。制谱时默认每两分钟自动保存一次，没有改动时不保存；自动备份保留最近 20 个版本，你命名的快照不会被轮换清理。应用意外退出后，如果自动备份比你上次手动保存的更新，URG 会提示恢复。平台允许时，下载、转换和视频导出会继续运行，云同步遵循你的设置。应用意外退出后，可在重新启动时恢复未完成的任务。下载支持断点续传。
 
+## 保存和分享判定预设
+
+如果常用某种判定组合，可以把它存成预设。预设分别记录圆环式和判定线式的设置：判定模式、严格判定、判定窗口的宽窄，以及 Tap、Touch 和星星各自怎么游玩，还有 Touch 判定区域的大小。
+
+- **范围。** 判定窗口可以放宽到两倍或收紧到一半，Touch 判定区域可以在一半到两倍之间调整。名称不能为空，最多 64 个字符。超出范围的设置会标出来，改好后才能使用。
+- **新预设的默认值。** 新建的预设使用内置规则，Touch 和星星默认按键游玩。想让它们自动完成，需要你自己选择。
+- **与触摸校准的关系。** 预设里的 Touch 判定区域在设备的触摸校准基础上再放大或缩小，不会覆盖校准结果。换设备时，校准跟着设备，预设跟着你。
+- **分享。** 预设可以复制给其他玩家或导入到另一台设备。旧版本存的预设可以直接读取，缺少的设置按内置规则补齐。更新版本存的预设需要先升级 URG 才能读取。
+
+不用预设也可以自由组合各项判定设置。谱师在谱面里定义的判定方式不受预设影响。
+
 ## 混用皮肤与资源包
 
 可以整套应用一款皮肤，也可以按组件分别选用不同的资源包，例如音符和轨迹用一款皮肤，判定文字用另一款，打击音用音效包，再把这个组合保存为预设。可以为每种玩法和每张谱面分别指定预设。打开谱面时，URG 先用为这张谱面指定的预设，没有时用这种玩法的预设，再没有时用全局预设。
@@ -761,6 +772,17 @@ For example, suppose a Hold runs from 8 to 12 seconds. If you pause at 10 second
 To keep listening to a chart preview while using another app, enable background preview playback. You can choose separate behaviors for loss of window focus, minimizing, switching apps, and locking the screen. In the background, the main menu and library drop to 10 frames per second by default. You can pick another frame rate or stop rendering entirely. A window that has only lost focus keeps drawing normally. When you return, the main menu and previews pick up on their own, while gameplay, practice, and the editor wait for you to continue. On desktop, you can minimize URG to the system tray. On supported mobile devices, you can control playback from the notification panel.
 
 When you switch away from the editor, URG saves your project and keeps your editing session intact. While you edit, URG autosaves every two minutes by default, and only when something changed. It keeps the 20 most recent automatic backups. Named snapshots are never rotated out. If the app closes unexpectedly and an automatic backup is newer than your last manual save, URG offers to restore it. Where the platform allows, downloads, conversions, and video exports continue in the background. Cloud sync follows your settings. If the app closes unexpectedly, you can recover unfinished tasks when you reopen it. Interrupted downloads can resume where they left off.
+
+## Save and share judgment presets
+
+If you often play with the same judgment settings, save them as a preset. A preset keeps separate settings for ring and judgment-line play: the judge mode, strict judgment, how wide the judgment windows are, and how you play Taps, Touches, and slides. It also keeps the size of the Touch judgment areas.
+
+- **Ranges.** Judgment windows can be up to twice as wide or as narrow as half. Touch judgment areas can range from half to twice their size. A name can't be empty and can be up to 64 characters long. URG marks any setting that is out of range, and you need to fix it before using the preset.
+- **Defaults for a new preset.** A new preset starts with the built-in rules, and you play Touches and slides with keys. Letting URG complete them for you is your own choice.
+- **Touch calibration.** The preset's Touch area size scales the result of your device's touch calibration rather than replacing it. When you switch devices, the calibration stays with the device and the preset goes with you.
+- **Sharing.** You can copy a preset to other players or import it on another device. Presets saved by older versions open directly, with any missing settings filled in from the built-in rules. To open a preset saved by a newer version, update URG first.
+
+You can still combine judgment settings freely without a preset. Presets don't change the judgment rules that chart designers define in their charts.
 
 ## Mix skins and resource packs
 

@@ -55,39 +55,46 @@ const PATH_GREAT_WINDOWS: [f64; 3] = [21.0, 25.0, 29.0];
 const PATH_LATE_WINDOW: f64 = 36.0;
 
 /// How Taps, Holds and slide heads are played in [`KeyJudge`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
 pub enum ButtonScheme {
     /// Each is hit by the key of its number, as in the chart.
     #[default]
+    #[serde(rename = "keys")]
     Keys,
     /// The full-screen key mode: keys are not told apart. A new press of any key hits the earliest unjudged Tap,
     /// Hold or slide head of all keys that is in its window, so two notes at the same time take two presses, and
     /// holding any key holds every Hold whose head was hit.
+    #[serde(rename = "any")]
     AnyKey,
 }
 
 /// How Touches and Touch Holds are played in [`KeyJudge`]. The player picks one; none is the default, since
 /// playing them automatically must be the player's own choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TouchScheme {
     /// Touches are played for the player and are Critical Perfects.
+    #[serde(rename = "auto")]
     Auto,
     /// A new press of any key that hits no Tap, Hold or slide head of its own key hits the earliest Touch, and a
     /// Touch Hold is held by holding any key.
+    #[serde(rename = "any")]
     AnyKey,
     /// A Touch is hit by the key with the number of its area, as key 3 for `A3`, `B3`, `D3` and `E3`; the center
     /// area `C` has no number and is played by any key as in [`TouchScheme::AnyKey`].
+    #[serde(rename = "keys")]
     Keys,
 }
 
 /// How slide paths are played in [`KeyJudge`]. The player picks one; none is the default, since playing them
 /// automatically must be the player's own choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum SlideScheme {
     /// Paths are completed for the player and are Critical Perfects.
+    #[serde(rename = "auto")]
     Auto,
     /// Holding any key while the star moves completes the path; the share of the time a key was down grades it as
     /// it grades a Hold whose head was a Critical Perfect, and below 5% the path is a Miss.
+    #[serde(rename = "hold")]
     HoldAnyKey,
     /// The keys of the areas the path runs through, A and B areas by their number, are pressed in order, or held
     /// down as the path reaches them, from the time of the slide on. The center has no key and is skipped. The path
@@ -97,11 +104,13 @@ pub enum SlideScheme {
     /// judges it: each line is followed on its own, the path is done when all three are, and it is a Good when
     /// late only if each line has at most its last key left. A fan earlier in a connected slide is followed along
     /// its middle line.
+    #[serde(rename = "keys")]
     Keys,
 }
 
 /// Which judgment rules [`KeyJudge`] uses, as MajdataPlay's judge mode setting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum JudgeMode {
     /// The rules of the current games, described on [`KeyJudge`].
     #[default]

@@ -828,4 +828,24 @@ assert.equal(themeView.shade, "light");
 assert.deepEqual(JSON.parse(urg.resolveTheme(JSON.stringify({ blur: -1 }))).problems, ["blur"]);
 assert.throws(() => urg.resolveTheme("{}", "dim"), /invalid theme/);
 
+const presetView = JSON.parse(urg.readJudgePreset(JSON.stringify({ name: "Wide", ring: { windows: 1.5 } })));
+assert.equal(presetView.preset.format, 1);
+assert.equal(presetView.preset.ring.touch, "keys");
+assert.deepEqual(presetView.problems, []);
+const presetRing = presetView.preset.ring;
+assert.ok(
+    urg.Chart.read(simai).ringJudge(
+        1,
+        presetRing.touch,
+        presetRing.slide,
+        undefined,
+        presetRing.mode,
+        presetRing.buttons,
+        presetRing.strictness,
+        presetRing.windows,
+    ).partCount > 0,
+);
+assert.deepEqual(JSON.parse(urg.readJudgePreset(JSON.stringify({ touch_area: 3 }))).problems, ["name", "touch_area"]);
+assert.throws(() => urg.readJudgePreset(JSON.stringify({ format: 2 })), /newer/);
+
 console.log("urg-wasm smoke test passed");

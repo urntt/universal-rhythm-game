@@ -453,6 +453,17 @@ pub fn resolve_theme(theme: &str, system: Option<String>, artwork: Option<Vec<u8
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// Reads a saved or shared judgment preset (D184), as JSON `{preset, problems}`. `preset` has every setting filled
+/// in: `{format, name, ring: {mode, strictness, windows, buttons, touch, slide}, falling: {windows}, touch_area}`,
+/// with the names `ringJudge` takes, so a page passes `ring` to `ringJudge` and `falling.windows` to `keyJudge`.
+/// `problems` lists `name`, `ring_windows`, `falling_windows` and `touch_area` when they are out of range. Throws
+/// for text that is not a preset or a preset from a newer format.
+#[wasm_bindgen(js_name = readJudgePreset)]
+pub fn read_judge_preset(text: &str) -> Result<String, JsError> {
+    let view = crate::read_judge_preset(text).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
 /// The accent color of artwork given as RGBA pixels (D182), as `#RRGGBB`, or `undefined` when no pixel is colorful
 /// enough.
 #[wasm_bindgen(js_name = artworkColor)]

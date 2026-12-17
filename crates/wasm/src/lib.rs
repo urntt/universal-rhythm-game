@@ -237,6 +237,9 @@ pub enum ApiError {
     /// Touch samples or a touch calibration are not JSON as `fitTouch` and `correctTouch` take them (D183).
     #[error("invalid touch calibration: {0}")]
     Touch(serde_json::Error),
+    /// A judgment preset cannot be read as `readJudgePreset` takes it (D184).
+    #[error("invalid judgment preset: {0}")]
+    Preset(#[from] urg_gameplay::presets::PresetError),
     /// A use to check rights for is not JSON as `Chart.checkRights` takes it (D179).
     #[error("invalid use: {0}")]
     RightsUse(serde_json::Error),
@@ -2997,6 +3000,27 @@ pub fn resolve_theme(theme: &str, system: Option<&str>, artwork: Option<&[u8]>) 
         accent: theme.accent_color(artwork, shade),
         problems: theme.check(),
     })
+}
+
+/// A judgment preset as read, with the settings out of range (`readJudgePreset`, D184).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PresetView {
+    /// The preset with every setting filled in and the current format.
+    pub preset: urg_gameplay::presets::Preset,
+    /// The settings out of range.
+    pub problems: Vec<urg_gameplay::presets::Problem>,
+}
+
+/// Reads a saved or shared judgment preset (D184).
+///
+/// # Errors
+///
+/// [`ApiError::Preset`] for text that is not a preset or a preset from a newer format.
+pub fn read_judge_preset(text: &str) -> Result<PresetView, ApiError> {
+    let mut preset = urg_gameplay::presets::Preset::from_json(text)?;
+    preset.format = urg_gameplay::presets::FORMAT;
+    let problems = preset.check();
+    Ok(PresetView { preset, problems })
 }
 
 /// The options of an embedded `<urg-player>` from its attributes (`embed`, D158).
