@@ -4,7 +4,8 @@
 //! works with, the [`Permission`]s it asks for and the plugins it depends on. [`Installed`] adds what the player
 //! decided: whether it is enabled, whether its version is locked, and the permissions granted. [`check`] lists what
 //! keeps plugins from loading, and [`load_order`] gives the order to load the rest, each after its dependencies.
-//! [`versions`] checks for updates and keeps earlier versions to roll back to.
+//! [`versions`] checks for updates and keeps earlier versions to roll back to, and [`package`] reads a `.urp`
+//! package or an unpacked plugin folder and picks the entry points to load on each platform.
 //!
 //! Which runtimes plugins use and how they are isolated are still under discussion; this crate only reads what a
 //! package declares and what the player chose, so that the plugin manager and the loader agree.
@@ -24,6 +25,7 @@
 //! assert_eq!(load_order(&[base, extra], &API_VERSION).load, ["notes", "notes-extra"]);
 //! ```
 
+pub mod package;
 pub mod versions;
 
 use std::collections::{BTreeMap, BTreeSet};

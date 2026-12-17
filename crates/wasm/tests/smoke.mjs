@@ -731,6 +731,7 @@ assert.deepEqual(JSON.parse(urg.pluginUpdate("base", plugins, JSON.stringify([{ 
     is_breaking: true,
     breaks: ["extra"],
 });
+assert.throws(() => urg.readPluginPackage(new Uint8Array()), /plugin package/);
 const language = urg.chooseLanguage(undefined, JSON.stringify(["zh-CN"]), JSON.stringify(["en", "zh-Hans"]));
 assert.deepEqual(JSON.parse(language), {
     language: "zh-Hans",

@@ -424,6 +424,9 @@ pub enum ApiError {
     /// The plugin API version for a plugin check is not a semantic version (D155).
     #[error("invalid plugin API version: {0}")]
     PluginApi(#[from] urg_plugin::VersionError),
+    /// A plugin package cannot be read (D207).
+    #[error(transparent)]
+    PluginPackage(#[from] urg_plugin::package::PackageError),
     /// A feedback draft cannot be sent, or an attachment cannot be made public.
     #[error(transparent)]
     Feedback(#[from] urg_logging::feedback::Problem),
@@ -2976,6 +2979,34 @@ pub fn plugin_update(
         &releases,
         &plugin_api(api)?,
     ))
+}
+
+/// What a plugin package holds and what of it loads on one platform (D207).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PluginPackageView {
+    /// Its description and files.
+    pub contents: urg_plugin::package::Contents,
+    /// What is wrong with it; none for one that can be installed.
+    pub problems: Vec<urg_plugin::package::Problem>,
+    /// The entry points to load on the platform, in order.
+    pub load: Vec<urg_plugin::package::Entry>,
+}
+
+/// Reads the `.urp` package `bytes` without unpacking it, and picks what loads on `platform`, the web when left
+/// out (D207). Native libraries never load on the web.
+///
+/// # Errors
+///
+/// [`ApiError::PluginPackage`] for bytes that are not a plugin package or one larger than the default limits.
+pub fn read_plugin_package(bytes: &[u8], platform: Option<&str>) -> Result<PluginPackageView, ApiError> {
+    use urg_plugin::package;
+    let contents = package::read_archive(std::io::Cursor::new(bytes), package::Limits::default())?;
+    let platform = platform.unwrap_or(package::WEB);
+    Ok(PluginPackageView {
+        problems: contents.check(),
+        load: contents.entries_for(platform, true).into_iter().cloned().collect(),
+        contents,
+    })
 }
 
 /// What differs between two versions of a project, and how many items were added, removed and changed

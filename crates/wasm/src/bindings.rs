@@ -384,6 +384,16 @@ pub fn plugin_load_order(installed: &str, api_version: Option<String>) -> Result
     serde_json::to_string(&order).map_err(|error| js_error(&error.into()))
 }
 
+/// What a `.urp` plugin package holds (D207), read without unpacking it, as JSON `{contents: {description,
+/// files, skipped?}, problems, load}`. `description` is its `plugin.json`: the manifest with `entries: [{kind, path,
+/// platforms?}]`, each `lua`, `wasm` or `native`; `load` lists the entries for `platform` (such as `windows-x86_64`),
+/// the web when left out, where native libraries never load. Throws for bytes that are not a plugin package.
+#[wasm_bindgen(js_name = readPluginPackage)]
+pub fn read_plugin_package(bytes: &[u8], platform: Option<String>) -> Result<String, JsError> {
+    let view = crate::read_plugin_package(bytes, platform.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
 /// The update for the installed plugin `id` (D156), from `releases` (`[{version, api, is_withdrawn}]`) its source
 /// offers, as JSON: `{update: "up_to_date"}`, `{update: "available", version, is_breaking, breaks}` with the IDs of
 /// installed plugins it would break, `{update: "locked", version}` or `{update: "needs_newer_api", version}`. Throws

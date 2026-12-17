@@ -41,7 +41,7 @@ crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理�
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置、无障碍设置、界面语言选择、启动页面，不依赖其他包
 crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级、音符配色的色觉检查，不依赖其他包
-crates/plugin (urg-plugin)：插件系统，目前是插件包清单、权限授予、依赖检查与加载顺序、更新检查与版本回退，不依赖其他包
+crates/plugin (urg-plugin)：插件系统，目前是插件包的读取与清单、权限授予、依赖检查与加载顺序、更新检查与版本回退，不依赖其他项目包
 crates/protocol (urg-protocol)：网络协议与共享数据类型，目前是外部制谱器实时预览的消息、版本协商与授权，以及分享链接，不依赖其他包
 crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
@@ -257,13 +257,14 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 ### urg-plugin
 
-插件系统（D155），对应 VISION 的[插件与脚本系统](../../VISION.md#插件与脚本系统)和[扩展权限](../../VISION.md#扩展权限)。插件运行时和隔离机制仍待讨论，这个库只决定启用的插件哪些能加载、按什么顺序加载。
+插件系统（D155），对应 VISION 的[插件与脚本系统](../../VISION.md#插件与脚本系统)和[扩展权限](../../VISION.md#扩展权限)。插件运行时和隔离机制仍待讨论，这个库只读取插件包，决定启用的插件哪些能加载、按什么顺序加载。
 
 - `Permission` 对应 VISION 扩展权限表的九项。谱面修改、文件访问、网络访问和外设访问会影响游戏以外的内容，需要玩家单独授予（`needs_grant`）；其余随启用插件一起生效。
 - `Manifest` 是插件包声明的 ID、名称、语义化版本、适用的插件 API 版本范围（`api`，D156）、权限和依赖（ID 到版本范围）。插件 API 按 VISION 的版本管理独立于 URG 版本，当前为 `API_VERSION` 0.1.0。`Installed` 加上是否启用、是否锁定版本和已授予的权限。
 - `load_order(installed, app)` 返回 `LoadOrder`：可加载的插件按依赖先后排列，同层按 ID 排序；其余启用的插件各附一条 `Issue`。重复的 ID 全部不加载（`duplicate`）；插件 API 版本不符（`api`）、缺少授权（`ungranted`）、依赖未安装（`missing`）、依赖版本不符（`conflict`）、依赖被禁用或自身无法加载（`unavailable`），以及循环依赖（`cycle`，列出环上的全部插件）都不加载，依赖它们的插件随之不加载。`check` 只返回问题列表。禁用的插件不出现在两者中。
 - `versions` 对应 VISION 插件管理的版本管理（D156）。插件源列出 `Release`（版本、适用的插件 API 范围、是否已撤回）。`update(id, installed, releases, api)` 选出适用于当前插件 API 的最新未撤回版本：返回 `Available`，附 `is_breaking`（主版本变化，1.0 之前次版本变化）和 `breaks`（依赖要求不再满足的已安装插件）；锁定版本时返回 `Locked`；只有更新的插件 API 才能用的新版本时返回 `NeedsNewerApi`；否则 `UpToDate`。`History` 为每个插件保留最近 2 个离开的旧版本（`KEPT_VERSIONS`），超出的返回给宿主删除；`rollback_targets` 列出比当前旧的保留版本，`roll_back` 换回旧版本并锁定，避免下次检查又更新回去。
-- 插件包 `.urp` 的读取、插件源的协议、运行时和权限隔离尚未实现。
+- `package` 读取 `.urp` 插件包（ZIP）和结构相同的未打包插件文件夹（D207），不解包也不运行任何内容。`plugin.json`（`MANIFEST_FILE`，至多 1 MiB）是 `Description`：展开的 `Manifest` 加上 `entries`，每个 `Entry` 为 Lua 脚本、WebAssembly 模块或原生库，带包内路径和适用平台（`os-arch`，如 `windows-x86_64`，网页为 `web`，留空表示全部平台）。`read_archive` 和 `read_folder` 按 `Limits`（文件数和解包后总大小）读出 `Contents`：说明、全部文件和被跳过的文件（路径指向包外，或文件夹中的链接，不跟随）。`Contents::check` 列出没有入口、入口文件缺失、扩展名与种类不符（原生库按平台为 `.dll`、`.dylib` 或 `.so`）、原生库未写平台或写了网页，以及被跳过的文件；`entries_for(platform, allows_native)` 按顺序给出该平台要加载的入口，原生库只在宿主允许且不是网页时加载。`platform()` 给出当前平台名。
+- 插件源的协议、运行时和权限隔离尚未实现。
 
 ### urg-protocol
 

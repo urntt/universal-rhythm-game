@@ -1,7 +1,7 @@
 [package]
 name = "urg-plugin"
 version = "0.1.0-alpha.1"
-description = "Plugin packages for Universal Rhythm Game: manifests, permissions, dependencies and load order."
+description = "Plugin packages for Universal Rhythm Game: reading packages, manifests, permissions, dependencies and load order."
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
@@ -11,9 +11,12 @@ publish.workspace = true
 [dependencies]
 semver.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

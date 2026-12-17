@@ -2331,3 +2331,24 @@ fn note_templates_list_their_problems_and_stages() {
     );
     assert!(matches!(check_note_template("{}"), Err(ApiError::NoteTemplate(_))));
 }
+
+#[test]
+fn plugin_packages_load_what_fits_the_platform() {
+    use crate::read_plugin_package;
+    let description = br#"{"id": "pad", "version": "1.0.0", "entries": [
+        {"kind": "wasm", "path": "pad.wasm"},
+        {"kind": "native", "path": "pad.dll", "platforms": ["windows-x86_64"]}
+    ]}"#;
+    let bytes = zip_of(&[("plugin.json", description), ("pad.wasm", b""), ("pad.dll", b"")]);
+    let web = read_plugin_package(&bytes, None).expect("the package reads");
+    assert!(web.problems.is_empty());
+    assert_eq!(web.load.len(), 1);
+    assert_eq!(
+        read_plugin_package(&bytes, Some("windows-x86_64")).unwrap().load.len(),
+        2
+    );
+    assert!(matches!(
+        read_plugin_package(b"", None),
+        Err(ApiError::PluginPackage(_))
+    ));
+}

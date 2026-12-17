@@ -1,0 +1,153 @@
+use std::io::{Cursor, Write};
+
+use super::*;
+
+fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in files {
+        zip.start_file(*name, options).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+const DESCRIPTION: &[u8] = br#"{
+    "id": "pad",
+    "version": "0.2.0",
+    "permissions": ["devices"],
+    "entries": [
+        {"kind": "wasm", "path": "modules/pad.wasm"},
+        {"kind": "native", "path": "native/pad.dll", "platforms": ["windows-x86_64"]},
+        {"kind": "native", "path": "native/libpad.so", "platforms": ["linux-x86_64", "android-aarch64"]}
+    ]
+}"#;
+
+#[test]
+fn packages_list_their_files_and_entries_by_platform() {
+    let bytes = archive(&[
+        (MANIFEST_FILE, DESCRIPTION),
+        ("modules/pad.wasm", b"\0asm"),
+        ("native/pad.dll", b"MZ"),
+        ("native/libpad.so", b"ELF"),
+        ("resources/icon.png", b"png"),
+    ]);
+    let contents = read_archive(Cursor::new(bytes), Limits::default()).unwrap();
+    assert!(contents.check().is_empty());
+    assert_eq!(contents.files.len(), 5);
+    assert_eq!(contents.description.manifest.id, "pad");
+    let paths = |platform, allows_native| -> Vec<&str> {
+        contents
+            .entries_for(platform, allows_native)
+            .iter()
+            .map(|entry| entry.path.as_str())
+            .collect()
+    };
+    assert_eq!(paths("linux-x86_64", true), ["modules/pad.wasm", "native/libpad.so"]);
+    assert_eq!(paths("linux-x86_64", false), ["modules/pad.wasm"]);
+    assert_eq!(paths(WEB, true), ["modules/pad.wasm"]);
+    assert_eq!(paths("macos-aarch64", true), ["modules/pad.wasm"]);
+}
+
+#[test]
+fn problems_name_the_entries() {
+    let description = br#"{"id": "x", "version": "1.0.0", "entries": [
+        {"kind": "lua", "path": "main.luac"},
+        {"kind": "native", "path": "lib.so"},
+        {"kind": "native", "path": "lib.so", "platforms": ["web", "windows-x86_64"]}
+    ]}"#;
+    let bytes = archive(&[(MANIFEST_FILE, description), ("main.luac", b""), ("../evil.lua", b"")]);
+    let contents = read_archive(Cursor::new(bytes), Limits::default()).unwrap();
+    let path = |path: &str| path.to_owned();
+    assert_eq!(
+        contents.check(),
+        vec![
+            Problem::Extension {
+                path: path("main.luac")
+            },
+            Problem::MissingFile { path: path("lib.so") },
+            Problem::NativePlatform { path: path("lib.so") },
+            Problem::MissingFile { path: path("lib.so") },
+            Problem::NativePlatform { path: path("lib.so") },
+            Problem::Extension { path: path("lib.so") },
+            Problem::Skipped {
+                path: path("../evil.lua")
+            },
+        ]
+    );
+    let empty = br#"{"id": "x", "version": "1.0.0"}"#;
+    let contents = read_archive(Cursor::new(archive(&[(MANIFEST_FILE, empty)])), Limits::default()).unwrap();
+    assert_eq!(contents.check(), vec![Problem::NoEntry]);
+}
+
+#[test]
+fn bad_packages_are_refused() {
+    let read = |files: &[(&str, &[u8])], limits| read_archive(Cursor::new(archive(files)), limits);
+    assert!(matches!(
+        read(&[("main.lua", b"")], Limits::default()),
+        Err(PackageError::NoManifest)
+    ));
+    assert!(matches!(
+        read(&[(MANIFEST_FILE, b"{}")], Limits::default()),
+        Err(PackageError::Manifest(_))
+    ));
+    let small = Limits {
+        max_files: 1,
+        max_total_size: 1 << 20,
+    };
+    assert!(matches!(
+        read(&[(MANIFEST_FILE, DESCRIPTION), ("a", b"")], small),
+        Err(PackageError::TooLarge)
+    ));
+    let tiny = Limits {
+        max_files: 10,
+        max_total_size: 4,
+    };
+    assert!(matches!(
+        read(&[(MANIFEST_FILE, DESCRIPTION)], tiny),
+        Err(PackageError::TooLarge)
+    ));
+    let big = vec![b' '; MAX_MANIFEST_SIZE as usize + 1];
+    assert!(matches!(
+        read(&[(MANIFEST_FILE, &big)], Limits::default()),
+        Err(PackageError::ManifestSize)
+    ));
+}
+
+#[test]
+fn folders_read_like_packages() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(
+        folder.path().join(MANIFEST_FILE),
+        br#"{"id": "f", "version": "1.0.0", "entries": [
+        {"kind": "lua", "path": "scripts/main.lua"}
+    ]}"#,
+    )
+    .unwrap();
+    fs::create_dir(folder.path().join("scripts")).unwrap();
+    fs::write(folder.path().join("scripts/main.lua"), b"return {}").unwrap();
+    let contents = read_folder(folder.path(), Limits::default()).unwrap();
+    assert!(contents.check().is_empty());
+    assert_eq!(
+        contents.files.iter().collect::<Vec<_>>(),
+        [MANIFEST_FILE, "scripts/main.lua"]
+    );
+    let tight = Limits {
+        max_files: 1,
+        max_total_size: 1 << 20,
+    };
+    assert!(matches!(read_folder(folder.path(), tight), Err(PackageError::TooLarge)));
+    assert!(matches!(
+        read_folder(&folder.path().join("scripts"), Limits::default()),
+        Err(PackageError::NoManifest)
+    ));
+}
+
+#[test]
+fn this_platform_has_a_name() {
+    let name = platform();
+    assert!(name.contains('-'));
+    assert_eq!(native_extension("windows-x86_64"), "dll");
+    assert_eq!(native_extension("ios-aarch64"), "dylib");
+    assert_eq!(native_extension("android-aarch64"), "so");
+}

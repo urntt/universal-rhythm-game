@@ -369,6 +369,8 @@ Phira 资源包也可以作为资源包使用。URG 读取其中的 `info.yml`�
 
 ### 插件的权限与加载
 
+插件可以从 `.urp` 插件包或未打包的插件文件夹安装。安装前 URG 只读取包内的说明和文件列表，不运行其中的任何内容；包里缺少声明的脚本或模块、文件类型不对，或者有路径指向包外的文件时，会先列出这些问题。一个插件可以同时带 Lua 脚本、WebAssembly 模块和几个平台的原生库，URG 只加载适合当前设备的部分，网页版从不加载原生库。
+
 插件需要读取谱面、绘制、播放声音、获取输入或保存自身数据时，启用插件即可使用。修改制谱工程、访问你选择的文件、联网和连接外设需要你单独授予，未授予时插件不加载，其他插件照常运行。
 
 插件按依赖先后加载。依赖的插件未安装、版本不符或被禁用，插件不适用于当前版本的插件接口，两个插件使用相同的 ID，或几个插件互相依赖时，相关插件都不加载，资源页面会说明原因。
@@ -921,6 +923,8 @@ The app theme is set apart from the play skin. Choose light, dark or following t
 In skin settings, you can switch to a color-blind-friendly palette or choose a color for each note type. Before you save, URG checks that each note color stands out against the background. It also simulates three kinds of color blindness (missing red, green, or blue cones) and warns you which note types might be hard to tell apart. The check only warns you, and you can still use the colors you chose.
 
 ### Plugin permissions and loading
+
+You can install a plugin from a `.urp` package or from an unpacked plugin folder. Before installing, URG only reads the package's description and list of files and runs nothing in it. If a declared script or module is missing, a file has the wrong type, or a path points outside the package, URG lists these problems first. A plugin can carry Lua scripts, WebAssembly modules and native libraries for several platforms, and URG loads only the parts that suit your device. The web version never loads native libraries.
 
 Enabling a plugin lets it read the chart, draw, play sound, receive input, and keep its own data. Changing an editor project, opening files you choose, going online, and talking to devices each need a separate grant from you. Until you grant them, the plugin stays unloaded and other plugins keep running.
 
