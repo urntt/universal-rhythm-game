@@ -16,6 +16,8 @@
 //! - [`locale`] is the interface language from the player's choice and the system's languages, and where missing
 //!   translations come from.
 //! - [`start`] is the page URG opens on: the player's choice, the last page, or the welcome page of an empty library.
+//! - [`updates`] is the update channels, whether a newer release is offered, and the versions the player can go back
+//!   to.
 
 pub mod accessibility;
 pub mod background;
@@ -24,3 +26,4 @@ pub mod graphics;
 pub mod locale;
 pub mod network;
 pub mod start;
+pub mod updates;

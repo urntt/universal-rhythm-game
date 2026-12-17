@@ -191,6 +191,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 日常看谱和游玩可选 Stable。想参与新功能测试可选 Preview。开发测试可选 Nightly，有代码变更时每天自动构建。你可以检查更新、下载新版或回退到旧版。
 
+每个渠道也会收到更稳定渠道的版本：Preview 同样提供正式版，Nightly 提供所有版本。可以跳过某个版本，之后有更新的版本时再提示。从 Preview 换回 Stable 时，如果你用的版本比最新正式版还新，URG 不会提示更新，等正式版追上来；也可以回退到最新的正式版。回退列表中标出跨越兼容范围的版本（例如从 0.3 回到 0.2，或从同一版本的一个候选版回到更早的候选版），这些版本可能读不了你之后保存的数据，回退前建议先备份。已撤回的版本不会出现在更新和回退列表中。
+
 **在 Stable 中试用单项功能。** 打开设置，查看当前版本提供的实验性功能，只开启想试用的项目。若操作会改变数据格式，URG 会在写入前提示并提供备份选项。例如，用实验性制谱工作台打开旧工程时，如果提示升级格式，建议先备份原工程。
 
 如果设备需要长期使用同一版本，查看该版本是否标有 LTS（长期支持）及其维护期限。历史版本即使仍可下载，也可能已经停止维护。
@@ -715,6 +717,8 @@ You can review storage usage and clear cached data by category. Clearing removes
 ## Choose an update channel and try new features
 
 Choose Stable for everyday preview and play, Preview to test new features, or Nightly for development testing. Nightly builds run daily when the code changes. You can check for updates, download a new version, or roll back to an earlier one.
+
+Each channel also gets the releases of the steadier channels: Preview offers stable releases too, and Nightly offers everything. You can skip a version, and URG tells you again once a newer one is out. If you move from Preview back to Stable while running a version newer than the latest stable release, URG offers no update until a stable release catches up, and you can roll back to the latest stable release instead. The rollback list marks versions outside your version's compatibility range, such as going from 0.3 back to 0.2, or from one release candidate back to an earlier one of the same version. Those versions may not read data you saved since, so back up before rolling back. Withdrawn releases never appear in the update or rollback lists.
 
 **Try individual features on Stable.** Open Settings, review the experimental features available in your version, and enable the ones you want to try. If an action would change a data format, URG will warn you and offer a backup before writing the changes. For example, if the experimental chart editor asks to upgrade an older project, back up the original first.
 

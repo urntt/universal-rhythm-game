@@ -437,6 +437,9 @@ pub enum ApiError {
     /// A mapped note, its mapping result or a resolution is not JSON as `syncNote` and `resolveNote` take them (D170).
     #[error("invalid synced note: {0}")]
     Sync(serde_json::Error),
+    /// A version, a channel or the releases are not what `checkUpdate` and `updateRollbacks` take (D198).
+    #[error("invalid update data: {0}")]
+    Update(serde_json::Error),
     /// The start page setting or what the host knows at start is not JSON as `startPage` takes them (D168).
     #[error("invalid start page: {0}")]
     Start(serde_json::Error),
@@ -2971,6 +2974,66 @@ pub fn resolve_note(
         link.resolve(name, mapped, resolution);
     }
     Ok(link)
+}
+
+/// Reads the version, channel and releases that the update functions take.
+fn update_input(
+    current: &str,
+    channel: &str,
+    releases: &str,
+) -> Result<
+    (
+        urg_plugin::Version,
+        urg_platform::updates::Channel,
+        Vec<urg_platform::updates::Release>,
+    ),
+    ApiError,
+> {
+    let text = |text: &str| serde_json::Value::String(text.to_owned());
+    let current = serde_json::from_value(text(current)).map_err(ApiError::Update)?;
+    let channel = serde_json::from_value(text(channel)).map_err(ApiError::Update)?;
+    let releases = serde_json::from_str(releases).map_err(ApiError::Update)?;
+    Ok((current, channel, releases))
+}
+
+/// Whether the client version `current` is offered an update on `channel` (`stable`, `preview` or `nightly`) among
+/// `releases`, a JSON array of `{version, is_withdrawn}`, with `skipped` the version the player chose to skip
+/// (`urg_platform::updates`, D198).
+///
+/// # Errors
+///
+/// [`ApiError::Update`] for a version, channel or releases that cannot be read.
+pub fn check_update(
+    current: &str,
+    channel: &str,
+    releases: &str,
+    skipped: Option<&str>,
+) -> Result<urg_platform::updates::Check, ApiError> {
+    let (current, channel, releases) = update_input(current, channel, releases)?;
+    let skipped = skipped
+        .map(|skipped| serde_json::from_value(serde_json::Value::String(skipped.to_owned())))
+        .transpose()
+        .map_err(ApiError::Update)?;
+    Ok(urg_platform::updates::check(
+        &current,
+        channel,
+        &releases,
+        skipped.as_ref(),
+    ))
+}
+
+/// The versions older than `current` on `channel` that the player can go back to, newest first (D198).
+///
+/// # Errors
+///
+/// [`ApiError::Update`] for a version, channel or releases that cannot be read.
+pub fn update_rollbacks(
+    current: &str,
+    channel: &str,
+    releases: &str,
+) -> Result<Vec<urg_platform::updates::Rollback>, ApiError> {
+    let (current, channel, releases) = update_input(current, channel, releases)?;
+    Ok(urg_platform::updates::rollbacks(&current, channel, &releases))
 }
 
 /// The page URG opens on under the start page `setting` (`library`, `online`, `recent`, `editor` or `last`) and

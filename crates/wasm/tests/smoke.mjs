@@ -875,6 +875,16 @@ assert.deepEqual(JSON.parse(urg.instantiateTemplate(spinTemplate, JSON.stringify
     raw: { $param: "x" },
 });
 assert.throws(() => urg.instantiateTemplate(spinTemplate, JSON.stringify({ size: 1 })), /not a parameter/);
+const clientReleases = JSON.stringify([{ version: "0.2.0" }, { version: "0.3.0-rc.1" }]);
+assert.deepEqual(JSON.parse(urg.checkUpdate("0.1.0", "stable", clientReleases)).status, {
+    kind: "update",
+    version: "0.2.0",
+});
+assert.deepEqual(JSON.parse(urg.checkUpdate("0.3.0-rc.1", "stable", clientReleases)).status, { kind: "ahead" });
+assert.deepEqual(JSON.parse(urg.updateRollbacks("0.3.0-rc.1", "preview", clientReleases)), [
+    { version: "0.2.0", is_breaking: true },
+]);
+assert.throws(() => urg.checkUpdate("0.1.0", "weekly", "[]"), /invalid update data/);
 const keyHold = JSON.stringify({ time: 2, end: 3 });
 assert.deepEqual(
     JSON.parse(urg.planKeySound(JSON.stringify({ length: "held" }), keyHold, JSON.stringify({ kind: "hit", at: 2.5 }))),

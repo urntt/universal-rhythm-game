@@ -475,6 +475,27 @@ pub fn instantiate_template(template: &str, values: &str) -> Result<String, JsEr
     serde_json::to_string(&content).map_err(|error| js_error(&error.into()))
 }
 
+/// Whether a newer client is offered (D198). `current` is the running version, `channel` is `stable`, `preview` or
+/// `nightly`, `releases` is a JSON array of `{version, is_withdrawn}` and `skipped` is a version the player chose to
+/// skip. Returns JSON `{channel, latest, status}` with `status` `{kind: "update", version}`, `{kind: "skipped",
+/// version}`, `{kind: "up_to_date"}`, `{kind: "ahead"}` or `{kind: "no_release"}`. Throws for input that cannot be
+/// read.
+#[wasm_bindgen(js_name = checkUpdate)]
+pub fn check_update(current: &str, channel: &str, releases: &str, skipped: Option<String>) -> Result<String, JsError> {
+    let check =
+        crate::check_update(current, channel, releases, skipped.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&check).map_err(|error| js_error(&error.into()))
+}
+
+/// The older versions the player can go back to (D198), with the same arguments as `checkUpdate`. Returns a JSON
+/// array of `{version, is_breaking}`, newest first; `is_breaking` marks a version whose data formats may not read
+/// what was saved since.
+#[wasm_bindgen(js_name = updateRollbacks)]
+pub fn update_rollbacks(current: &str, channel: &str, releases: &str) -> Result<String, JsError> {
+    let rollbacks = crate::update_rollbacks(current, channel, releases).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&rollbacks).map_err(|error| js_error(&error.into()))
+}
+
 /// When a note's sound plays (D197). `rule` is JSON `{trigger, on_miss, length, fade_out}`, each optional, with
 /// `trigger` `input` or `chart`, `on_miss` `silent` or `play` and `length` `whole` or `held`; leave it out for the
 /// key-sound default. `note` is `{time, end?}` and `outcome` is `{kind: "hit", at, released?}` or `{kind: "miss"}`,

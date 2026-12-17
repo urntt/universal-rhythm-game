@@ -2027,6 +2027,26 @@ fn templates_are_checked_and_filled_from_json() {
 }
 
 #[test]
+fn updates_are_checked_from_json() {
+    let releases = r#"[{"version": "0.2.0"}, {"version": "0.3.0-beta.1"}, {"version": "0.2.1", "is_withdrawn": true}]"#;
+    let check = crate::check_update("0.1.0", "stable", releases, None).unwrap();
+    assert_eq!(check.latest.unwrap().to_string(), "0.2.0");
+    let skipped = crate::check_update("0.1.0", "preview", releases, Some("0.3.0-beta.1")).unwrap();
+    assert!(matches!(skipped.status, urg_platform::updates::Status::Skipped(_)));
+    let back = crate::update_rollbacks("0.3.0", "stable", releases).unwrap();
+    assert_eq!(back.len(), 1);
+    assert!(back[0].is_breaking);
+    assert!(matches!(
+        crate::check_update("one", "stable", "[]", None),
+        Err(ApiError::Update(_))
+    ));
+    assert!(matches!(
+        crate::check_update("0.1.0", "weekly", "[]", None),
+        Err(ApiError::Update(_))
+    ));
+}
+
+#[test]
 fn key_sounds_are_planned_from_json() {
     let hold = r#"{"time": 2.0, "end": 3.0}"#;
     let play = crate::plan_key_sound(
