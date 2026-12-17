@@ -385,6 +385,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b39abd59bf32521c7f2301b52d05a6a2c975b6003521cbd0c6dc1582f0a22104"
 
 [[package]]
+name = "urg-analyzer"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "urg-core",
+ "urg-playback",
+ "urg-urc",
+]
+
+[[package]]
 name = "urg-converter"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -489,6 +499,7 @@ name = "urg-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
+ "urg-analyzer",
  "urg-converter",
  "urg-core",
  "urg-format-adx",
@@ -500,6 +511,7 @@ dependencies = [
  "urg-format-rpe",
  "urg-format-simai",
  "urg-gameplay",
+ "urg-library",
  "urg-playback",
  "urg-urc",
 ]
@@ -512,6 +524,15 @@ dependencies = [
  "thiserror",
  "urg-core",
  "urg-playback",
+ "urg-urc",
+]
+
+[[package]]
+name = "urg-library"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "urg-gameplay",
  "urg-urc",
 ]
 

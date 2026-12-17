@@ -25,13 +25,18 @@ pub fn exercise_format(format: &dyn ChartFormat, input: &[u8]) {
     }
 }
 
-/// Validates, summarizes and serializes a document, asks where auto play's fingers are, and converts it with every
-/// strategy to both playfields. Each conversion is compared with the document and written to every format; when the
-/// document is valid, every file written must read back.
+/// Validates, summarizes, analyzes and serializes a document, asks where auto play's fingers are, and converts it
+/// with every strategy to both playfields. Each conversion is compared with the document and written to every
+/// format; when the document is valid, every file written must read back.
 pub fn exercise_document(document: &Document) {
     let is_valid = !urg_core::diagnostics::has_errors(&urg_urc::validate(document));
     let _ = urg_urc::package::document_to_json(document);
     let _ = urg_urc::summary::render(&urg_urc::summary::document_info(document, "fuzz"));
+    let _ = urg_library::Card::of("fuzz", document, "fuzz", 0);
+    for chart in &document.charts {
+        let _ = urg_analyzer::render(&urg_analyzer::ChartAnalysis::of(chart));
+        let _ = urg_analyzer::groups::groups(chart);
+    }
     exercise_transforms(document, is_valid);
     exercise_fingers(document);
     for target in [Target::Ring, Target::Lines] {

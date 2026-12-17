@@ -4,13 +4,14 @@ version = "0.0.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
-description = "cargo-fuzz targets for the URG chart readers, writers, converter and judges."
+description = "cargo-fuzz targets for the URG chart readers, writers, converter, analyzer and judges."
 
 [package.metadata]
 cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+urg-analyzer = { path = "../crates/analyzer" }
 urg-converter = { path = "../crates/converter" }
 urg-core = { path = "../crates/core" }
 urg-format-adx = { path = "../crates/formats/adx" }
@@ -22,6 +23,7 @@ urg-format-pgr = { path = "../crates/formats/pgr" }
 urg-format-rpe = { path = "../crates/formats/rpe" }
 urg-format-simai = { path = "../crates/formats/simai" }
 urg-gameplay = { path = "../crates/gameplay" }
+urg-library = { path = "../crates/library" }
 urg-playback = { path = "../crates/playback" }
 urg-urc = { path = "../crates/urc" }
 
