@@ -779,3 +779,27 @@ fn charts_mirror_and_rotate_as_one_undoable_step() {
     lines.undo();
     assert_eq!(lines.document(), &before);
 }
+
+#[test]
+fn note_changes_add_the_touches_of_slide_heads_as_one_step() {
+    let mut chart = Chart::read(b"&first=1\n&inote_5=(120){4}1,3-7[8:1],E\n", None).expect("the chart reads");
+    let applied = chart
+        .change_notes("all touch", None, urg_converter::transform::NoteChange::AllTouch)
+        .expect("the notes change");
+    assert_eq!(applied.added.len(), 1);
+    let ring = chart.chart(None).expect("a chart").ring.as_ref().expect("a ring");
+    assert!(ring.notes.iter().any(|note| note.id == applied.added[0]));
+    assert_eq!(ring.notes.len(), 3);
+    assert_eq!(chart.undo().as_deref(), Some("all touch"));
+    assert_eq!(
+        chart
+            .chart(None)
+            .expect("a chart")
+            .ring
+            .as_ref()
+            .expect("a ring")
+            .notes
+            .len(),
+        2
+    );
+}

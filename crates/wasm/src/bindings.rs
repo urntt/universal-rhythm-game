@@ -143,6 +143,19 @@ impl JsChart {
         serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
     }
 
+    /// Changes every ring note of the chart with the ID `chart`, or the first chart, as one undoable step called
+    /// `label`. `change` is JSON `{"kind": "all_break"}`, `{"kind": "all_ex"}` or `{"kind": "all_touch"}`. Returns
+    /// JSON `{"raw_notes", "added"}` with the IDs of added notes (`added` is left out when there are none).
+    #[wasm_bindgen(js_name = changeNotes)]
+    pub fn change_notes(&mut self, label: &str, change: &str, chart: Option<String>) -> Result<String, JsError> {
+        let change = serde_json::from_str(change).map_err(|error| js_error(&crate::ApiError::TransformJson(error)))?;
+        let applied = self
+            .0
+            .change_notes(label, chart.as_deref(), change)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
+    }
+
     /// Undoes the latest step and returns its label, or `undefined` when there is nothing to undo.
     pub fn undo(&mut self) -> Option<String> {
         self.0.undo()

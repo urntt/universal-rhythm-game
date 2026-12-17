@@ -206,7 +206,7 @@ pub enum ApiError {
     /// A judge refused an input of a replay.
     #[error(transparent)]
     Replay(#[from] urg_gameplay::replay::ReplayError),
-    /// The transform is not a JSON transform.
+    /// The transform or note change is not valid JSON for one.
     #[error("invalid transform: {0}")]
     TransformJson(serde_json::Error),
     /// The chart cannot take the transform; it is left as it was.
@@ -497,10 +497,41 @@ impl Chart {
         let source = self.chart(chart)?;
         let mut turned = source.clone();
         let applied = urg_converter::transform::apply(&mut turned, transform)?;
-        let edits = transform_edits(source, &turned);
-        if !edits.is_empty() {
-            self.project.apply(label, edits)?;
-        }
+        self.apply_changed(label, &turned, applied)
+    }
+
+    /// Applies a note change such as All Break to the chart with the ID `chart`, or the first chart, as one
+    /// undoable step called `label`, and returns what it left as it was and the IDs of the notes it added.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart.
+    pub fn change_notes(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        change: urg_converter::transform::NoteChange,
+    ) -> Result<urg_converter::transform::Applied, ApiError> {
+        let mut changed = self.chart(chart)?.clone();
+        let applied = urg_converter::transform::change_notes(&mut changed, change);
+        self.apply_changed(label, &changed, applied)
+    }
+
+    /// Records the edits that turn the chart with the ID of `after` into `after`, and gives `applied` the IDs the
+    /// project picked for added notes.
+    fn apply_changed(
+        &mut self,
+        label: &str,
+        after: &urg_urc::Chart,
+        mut applied: urg_converter::transform::Applied,
+    ) -> Result<urg_converter::transform::Applied, ApiError> {
+        let before = self.chart(Some(&after.id))?;
+        let edits = changed_edits(before, after);
+        applied.added = if edits.is_empty() {
+            Vec::new()
+        } else {
+            self.project.apply(label, edits)?
+        };
         Ok(applied)
     }
 
@@ -1311,18 +1342,24 @@ impl From<&urg_gameplay::ring::Score> for RingScoreJson {
     }
 }
 
-/// The edits that turn `before` into `after`, two versions of a chart with the same notes and lines in the same
-/// order.
-fn transform_edits(before: &urg_urc::Chart, after: &urg_urc::Chart) -> Vec<Edit> {
+/// The edits that turn `before` into `after`, two versions of a chart. Ring notes are matched by ID and notes new
+/// in `after` are added; lines and line notes are matched by position, as transforms keep them in order.
+fn changed_edits(before: &urg_urc::Chart, after: &urg_urc::Chart) -> Vec<Edit> {
     let chart = || after.id.clone();
     let mut edits = Vec::new();
     if let (Some(before), Some(after)) = (&before.ring, &after.ring) {
-        for (old, new) in before.notes.iter().zip(&after.notes) {
-            if old != new {
-                edits.push(Edit::UpdateRingNote {
+        let old: BTreeMap<_, _> = before.notes.iter().map(|note| (note.id, note)).collect();
+        for note in &after.notes {
+            match old.get(&note.id) {
+                Some(old) if *old == note => {}
+                Some(_) => edits.push(Edit::UpdateRingNote {
                     chart: chart(),
-                    note: new.clone(),
-                });
+                    note: note.clone(),
+                }),
+                None => edits.push(Edit::AddRingNote {
+                    chart: chart(),
+                    note: note.clone(),
+                }),
             }
         }
     }

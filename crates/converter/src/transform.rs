@@ -1,9 +1,11 @@
-//! Turning a whole chart over: the mirror and rotation mods of VISION's chart transforms.
+//! Turning a whole chart over, and changing every note of it: the mirror and rotation mods of VISION's chart
+//! transforms, and its All Break, All EX and All Touch note changes.
 //!
 //! A [`Transform`] changes where every note sits and leaves when it is hit alone, so a player can practise a chart
 //! with the other hand or check how it reads the other way round. Ring charts can be mirrored either way and rotated
 //! by whole keys. Line charts can be mirrored either way and turned half a circle; other rotations would push lines
-//! off a canvas that is wider than it is tall.
+//! off a canvas that is wider than it is tall. A [`NoteChange`] turns every ring note into a break, an EX note or a
+//! touch note.
 //!
 //! # Examples
 //!
@@ -24,9 +26,11 @@
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use urg_urc::Chart;
 use urg_urc::line::{Event, EventValue, LinePlayfield, LineSide};
-use urg_urc::ring::{Key, PathStep, RingNoteKind, RingPlayfield, SlideShape, TouchArea, TouchGroup};
+use urg_urc::ring::{
+    Key, PathStep, RingNote, RingNoteKind, RingPlayfield, SlideHead, SlideShape, TouchArea, TouchGroup,
+};
+use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
 /// A change to where every note of a chart sits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -55,12 +59,27 @@ pub enum TransformError {
     },
 }
 
-/// What a transform left as it was.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// A change to every ring note of a chart, like the note changes of MajdataPlay's mods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum NoteChange {
+    /// Makes every note, slide head and slide path a break.
+    AllBreak,
+    /// Makes every note and slide head an EX note.
+    AllEx,
+    /// Turns every tap and slide head into a touch in the `A` area of its key and every hold into a touch hold
+    /// there. Slides keep their paths with no head.
+    AllTouch,
+}
+
+/// What a transform or a note change left as it was or added.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Applied {
-    /// Ring notes kept as the text of their source format, which the transform cannot read and leaves where they
-    /// were.
+    /// Ring notes kept as the text of their source format, which the change cannot read and leaves as they were.
     pub raw_notes: usize,
+    /// The notes the change added, such as the touches that replace slide heads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<ObjectId>,
 }
 
 /// Where a ring transform sends things, as a map of the eight directions around the ring.
@@ -183,6 +202,92 @@ pub fn apply(chart: &mut Chart, transform: Transform) -> Result<Applied, Transfo
         }
     }
     Ok(applied)
+}
+
+/// Applies `change` to every ring note of `chart`. Line notes have no breaks, EX notes or touches and stay as they
+/// are, and so do mines, which are not hit.
+///
+/// [`NoteChange::AllTouch`] keeps a note's flags on its touch, replaces a slide's head with one that is hidden and
+/// fades in, and puts the touch that takes the head's place right after the slide, with a new ID. Slides whose head
+/// was hidden already get no touch.
+pub fn change_notes(chart: &mut Chart, change: NoteChange) -> Applied {
+    let mut ids = IdAllocator::after(chart.max_object_id());
+    let mut applied = Applied::default();
+    let Some(ring) = &mut chart.ring else {
+        return applied;
+    };
+    let mut notes = Vec::with_capacity(ring.notes.len());
+    for mut note in std::mem::take(&mut ring.notes) {
+        if matches!(note.kind, RingNoteKind::Raw { .. }) {
+            applied.raw_notes += 1;
+            notes.push(note);
+            continue;
+        }
+        if note.modifiers.is_mine {
+            notes.push(note);
+            continue;
+        }
+        let mut head_touch = None;
+        match change {
+            NoteChange::AllBreak => {
+                note.modifiers.is_break = true;
+                if let RingNoteKind::Slide { tracks, .. } = &mut note.kind {
+                    for track in tracks {
+                        track.modifiers.is_break = true;
+                    }
+                }
+            }
+            NoteChange::AllEx => note.modifiers.is_ex = true,
+            NoteChange::AllTouch => {
+                head_touch = touch_in_place(&mut note).map(|area| RingNote {
+                    id: ids.allocate(),
+                    beat: note.beat,
+                    kind: RingNoteKind::Touch { area, firework: false },
+                    modifiers: note.modifiers,
+                    extensions: Extensions::default(),
+                });
+            }
+        }
+        notes.push(note);
+        if let Some(touch) = head_touch {
+            applied.added.push(touch.id);
+            notes.push(touch);
+        }
+    }
+    ring.notes = notes;
+    applied
+}
+
+/// Turns a tap or hold into a touch of the `A` area of its key, or hides a slide's head and returns the area of the
+/// touch that replaces it.
+fn touch_in_place(note: &mut RingNote) -> Option<TouchArea> {
+    let area_of = |key: Key| TouchArea::new(TouchGroup::A, key.number()).ok();
+    match &mut note.kind {
+        RingNoteKind::Tap { key, .. } => {
+            if let Some(area) = area_of(*key) {
+                note.kind = RingNoteKind::Touch { area, firework: false };
+            }
+            None
+        }
+        RingNoteKind::Hold { key, duration } => {
+            if let Some(area) = area_of(*key) {
+                note.kind = RingNoteKind::TouchHold {
+                    area,
+                    duration: *duration,
+                    firework: false,
+                };
+            }
+            None
+        }
+        RingNoteKind::Slide { key, head, .. } => {
+            if matches!(head, SlideHead::Hidden { .. }) {
+                return None;
+            }
+            *head = SlideHead::Hidden { fade_in: true };
+            area_of(*key)
+        }
+        RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. } | RingNoteKind::Raw { .. } => None,
+    }
 }
 
 /// Moves every ring note and returns how many raw notes it left alone.

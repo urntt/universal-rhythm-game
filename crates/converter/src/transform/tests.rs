@@ -291,3 +291,88 @@ fn raw_ring_notes_stay_where_they_were() {
     let applied = apply(chart, Transform::MirrorLeftRight).expect("the transform applies");
     assert_eq!(applied.raw_notes, raw);
 }
+
+fn ring_kinds(chart: &Chart) -> Vec<RingNoteKind> {
+    let ring = chart.ring.as_ref().expect("a ring chart");
+    ring.notes.iter().map(|note| note.kind.clone()).collect()
+}
+
+#[test]
+fn all_break_and_all_ex_flag_every_note_but_mines() {
+    let mut document = Simai
+        .import(b"&first=0\n&inote_5=(120){4}1,2h[4:1],3-7[8:1],A4,C1h[4:1],5m,E\n")
+        .expect("the chart reads")
+        .document;
+    let chart = &mut document.charts[0];
+    let before = ring_kinds(chart);
+    let applied = super::change_notes(chart, super::NoteChange::AllBreak);
+    assert_eq!(applied, super::Applied::default());
+    super::change_notes(chart, super::NoteChange::AllEx);
+    assert_eq!(ring_kinds(chart).len(), before.len());
+    let ring = chart.ring.as_ref().expect("a ring chart");
+    for note in &ring.notes {
+        let flagged = !note.modifiers.is_mine;
+        assert_eq!(note.modifiers.is_break, flagged, "note {}", note.id);
+        assert_eq!(note.modifiers.is_ex, flagged, "note {}", note.id);
+        if let RingNoteKind::Slide { tracks, .. } = &note.kind {
+            assert!(
+                tracks
+                    .iter()
+                    .all(|track| track.modifiers.is_break && !track.modifiers.is_ex)
+            );
+        }
+    }
+    let lines = line_chart();
+    let mut changed = lines.clone();
+    super::change_notes(&mut changed, super::NoteChange::AllBreak);
+    assert_eq!(changed, lines, "line notes have no breaks");
+}
+
+#[test]
+fn all_touch_puts_every_button_note_on_its_a_area() {
+    let mut document = Simai
+        .import(b"&first=0\n&inote_5=(120){4}1b,2h[4:1],3-7[8:1],4?-8[8:1],D2,5m,E\n")
+        .expect("the chart reads")
+        .document;
+    let chart = &mut document.charts[0];
+    let last = chart.max_object_id();
+    let applied = super::change_notes(chart, super::NoteChange::AllTouch);
+    assert_eq!(applied.added.len(), 1, "one slide had a head");
+    assert!(applied.added.iter().all(|id| Some(*id) > last));
+    let ring = chart.ring.as_ref().expect("a ring chart");
+    let area = |name: &str| name.parse::<TouchArea>().expect("an area");
+    assert!(matches!(&ring.notes[0].kind, RingNoteKind::Touch { area: a, .. } if *a == area("A1")));
+    assert!(ring.notes[0].modifiers.is_break, "the touch keeps the break");
+    assert!(matches!(&ring.notes[1].kind, RingNoteKind::TouchHold { area: a, .. } if *a == area("A2")));
+    assert!(matches!(
+        &ring.notes[2].kind,
+        RingNoteKind::Slide {
+            head: urg_urc::ring::SlideHead::Hidden { fade_in: true },
+            ..
+        }
+    ));
+    assert_eq!(ring.notes[3].id, applied.added[0]);
+    assert_eq!(ring.notes[3].beat, ring.notes[2].beat);
+    assert!(matches!(&ring.notes[3].kind, RingNoteKind::Touch { area: a, .. } if *a == area("A3")));
+    assert!(
+        matches!(
+            &ring.notes[4].kind,
+            RingNoteKind::Slide {
+                head: urg_urc::ring::SlideHead::Hidden { .. },
+                ..
+            }
+        ),
+        "a hidden head stays hidden"
+    );
+    assert!(matches!(&ring.notes[5].kind, RingNoteKind::Touch { area: a, .. } if *a == area("D2")));
+    assert!(
+        matches!(&ring.notes[6].kind, RingNoteKind::Tap { .. }),
+        "mines are not hit"
+    );
+    assert!(urg_urc::validate::validate(&document).is_empty());
+    let written = Simai
+        .export(&document, &urg_urc::ExportOptions::default())
+        .expect("the chart writes");
+    let read = Simai.import(&written.bytes).expect("the chart reads back").document;
+    assert_eq!(ring_kinds(&read.charts[0]).len(), 7);
+}

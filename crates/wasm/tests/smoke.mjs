@@ -115,6 +115,8 @@ assert.deepEqual(JSON.parse(turned.transform("Mirror", JSON.stringify({ kind: "m
 assert.ok(JSON.parse(turned.diff(urg.Chart.read(simai))).entries.length > 0);
 assert.equal(turned.undo(), "Mirror");
 assert.throws(() => turned.transform("Bad", "{}"), /invalid transform/);
+assert.equal(JSON.parse(turned.changeNotes("All touch", JSON.stringify({ kind: "all_touch" }))).raw_notes, 0);
+assert.equal(turned.undo(), "All touch");
 turned.free();
 assert.throws(
     () => urg.Chart.read(rpe, "rpe").transform("Turn", JSON.stringify({ kind: "rotate", steps: 2 })),

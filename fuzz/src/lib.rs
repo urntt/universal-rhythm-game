@@ -49,9 +49,10 @@ pub fn exercise_document(document: &Document) {
     }
 }
 
-/// Mirrors and rotates every chart: a valid document stays valid, and the opposite transform gives it back.
+/// Mirrors and rotates every chart, and changes its notes: a valid document stays valid, and the opposite transform
+/// gives it back.
 fn exercise_transforms(document: &Document, is_valid: bool) {
-    use urg_converter::transform::{Transform, apply};
+    use urg_converter::transform::{NoteChange, Transform, apply, change_notes};
     let original = urg_urc::package::document_to_json(document).ok();
     for (transform, opposite) in [
         (Transform::MirrorLeftRight, Transform::MirrorLeftRight),
@@ -69,6 +70,16 @@ fn exercise_transforms(document: &Document, is_valid: bool) {
             apply(chart, opposite).expect("the opposite transform applies");
         }
         assert_eq!(urg_urc::package::document_to_json(&turned).ok(), original, "{opposite:?} undoes {transform:?}");
+    }
+    for change in [NoteChange::AllBreak, NoteChange::AllEx, NoteChange::AllTouch] {
+        let mut changed = document.clone();
+        for chart in &mut changed.charts {
+            let _ = change_notes(chart, change);
+        }
+        if is_valid {
+            let diagnostics = urg_urc::validate(&changed);
+            assert!(!urg_core::diagnostics::has_errors(&diagnostics), "{change:?} keeps the document valid");
+        }
     }
 }
 
