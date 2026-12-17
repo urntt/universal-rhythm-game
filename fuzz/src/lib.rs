@@ -1,6 +1,8 @@
 //! The pipeline every fuzz target runs: read, validate, summarize, write back and convert both ways. Errors are
 //! expected; a panic, a hang or running out of memory is a bug, and so is a file that URG writes from a valid
 //! document but cannot read again, or a text format whose output keeps changing when it is read and written again.
+//! The `judges` target plays charts with the key judges instead, where a result that depends on how often the judge
+//! is updated, or a part that is judged twice or never, is a bug too.
 
 use urg_converter::{Strategy, Target, convert};
 use urg_format_ma2::Ma2;
@@ -79,4 +81,108 @@ fn write_and_read(format: &dyn ChartFormat, document: &Document, what: &str) {
         String::from_utf8_lossy(&second.bytes),
         String::from_utf8_lossy(&third.bytes),
     );
+}
+
+/// The most inputs one run of [`exercise_judges`] plays.
+const MAX_INPUTS: usize = 512;
+
+/// Reads a Simai chart from `input` up to its first zero byte and plays every chart in it, as it is and converted to
+/// judgment lines, with the key inputs that the rest of `input` describes: two bytes each, the first giving the key
+/// (its low three bits) and whether it goes down (bit 3), the second the time since the input before in 1/64 s.
+///
+/// Every part must be judged exactly once after the judge finishes, and the judgments must not change when the
+/// judge is also updated between the inputs.
+pub fn exercise_judges(input: &[u8]) {
+    use urg_gameplay::ring::{Schemes, SlideScheme, TouchScheme};
+    let (text, events) = match input.iter().position(|&byte| byte == 0) {
+        Some(split) => (&input[..split], &input[split + 1..]),
+        None => (input, &[][..]),
+    };
+    let Ok(output) = Simai.import(text) else {
+        return;
+    };
+    let setting = events.first().copied().unwrap_or(0);
+    let rate = [1.0, 0.5, 1.5, 2.0][usize::from(setting & 3)];
+    let schemes = Schemes {
+        touch: [TouchScheme::Auto, TouchScheme::AnyKey, TouchScheme::Keys][usize::from(setting >> 2) % 3],
+        slide: [SlideScheme::Auto, SlideScheme::HoldAnyKey, SlideScheme::Keys][usize::from(setting >> 4) % 3],
+    };
+    let mut time = -1.0;
+    let inputs: Vec<(u8, bool, f64)> = events
+        .get(1..)
+        .unwrap_or_default()
+        .chunks_exact(2)
+        .take(MAX_INPUTS)
+        .map(|pair| {
+            time += f64::from(pair[1]) / 64.0;
+            ((pair[0] & 7) + 1, pair[0] & 8 != 0, time)
+        })
+        .collect();
+    for chart in &output.document.charts {
+        play_ring(chart, rate, schemes, &inputs);
+    }
+    if let Ok((lines, _)) = convert(&output.document, Target::Lines, Strategy::BestEffort) {
+        for chart in &lines.charts {
+            play_lines(chart, rate, &inputs);
+        }
+    }
+}
+
+/// The times at which a run that is updated between inputs also updates the judge: just before each input and
+/// halfway to the next.
+fn updates(inputs: &[(u8, bool, f64)]) -> Vec<f64> {
+    let mut updates: Vec<f64> = inputs
+        .windows(2)
+        .flat_map(|pair| [pair[1].2 - 1e-3, f64::midpoint(pair[0].2, pair[1].2)])
+        .collect();
+    updates.sort_by(f64::total_cmp);
+    updates
+}
+
+fn play_ring(chart: &urg_urc::Chart, rate: f64, schemes: urg_gameplay::ring::Schemes, inputs: &[(u8, bool, f64)]) {
+    let run = |updates: &[f64]| {
+        let mut judge = urg_gameplay::ring::KeyJudge::new(chart, rate, schemes).expect("a valid rate");
+        let mut next = 0;
+        for &(key, is_press, at) in inputs {
+            while next < updates.len() && updates[next] <= at {
+                judge.advance(updates[next]);
+                next += 1;
+            }
+            let played = if is_press { judge.press(key, at) } else { judge.release(key, at) };
+            played.expect("inputs in time order");
+        }
+        judge.finish();
+        judge
+    };
+    let plain = run(&[]);
+    assert_eq!(plain.judgments().len(), plain.part_count(), "every ring part is judged once");
+    let updated = run(&updates(inputs));
+    assert_eq!(plain.judgments(), updated.judgments(), "ring judgments do not depend on updates");
+    let score = plain.score();
+    assert!((0.0..=101.0 + 1e-9).contains(&score.achievement()), "the achievement is a percentage");
+    assert!(score.dx_score() <= score.max_dx_score(), "the DX score stays below its highest");
+}
+
+fn play_lines(chart: &urg_urc::Chart, rate: f64, inputs: &[(u8, bool, f64)]) {
+    if chart.lines.is_none() {
+        return;
+    }
+    let run = |updates: &[f64]| {
+        let mut judge = urg_gameplay::falling::KeyJudge::new(chart, rate).expect("a valid rate");
+        let mut next = 0;
+        for &(_, is_press, at) in inputs {
+            while next < updates.len() && updates[next] <= at {
+                judge.advance(updates[next]);
+                next += 1;
+            }
+            let played = if is_press { judge.press(at) } else { judge.release(at) };
+            played.expect("inputs in time order");
+        }
+        judge.finish();
+        judge
+    };
+    let plain = run(&[]);
+    assert_eq!(plain.judgments().len(), plain.note_count(), "every line note is judged once");
+    let updated = run(&updates(inputs));
+    assert_eq!(plain.judgments(), updated.judgments(), "line judgments do not depend on updates");
 }

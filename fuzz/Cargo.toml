@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
-description = "cargo-fuzz targets for the URG chart readers, writers and converter."
+description = "cargo-fuzz targets for the URG chart readers, writers, converter and judges."
 
 [package.metadata]
 cargo-fuzz = true
@@ -21,6 +21,7 @@ urg-format-pec = { path = "../crates/formats/pec" }
 urg-format-pgr = { path = "../crates/formats/pgr" }
 urg-format-rpe = { path = "../crates/formats/rpe" }
 urg-format-simai = { path = "../crates/formats/simai" }
+urg-gameplay = { path = "../crates/gameplay" }
 urg-urc = { path = "../crates/urc" }
 
 # Kept out of the main workspace: cargo-fuzz builds with nightly and sanitizer flags.
@@ -86,6 +87,13 @@ bench = false
 [[bin]]
 name = "packages"
 path = "fuzz_targets/packages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "judges"
+path = "fuzz_targets/judges.rs"
 test = false
 doc = false
 bench = false

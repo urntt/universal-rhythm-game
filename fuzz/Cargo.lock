@@ -499,6 +499,26 @@ dependencies = [
  "urg-format-pgr",
  "urg-format-rpe",
  "urg-format-simai",
+ "urg-gameplay",
+ "urg-urc",
+]
+
+[[package]]
+name = "urg-gameplay"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "thiserror",
+ "urg-core",
+ "urg-playback",
+ "urg-urc",
+]
+
+[[package]]
+name = "urg-playback"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "thiserror",
+ "urg-core",
  "urg-urc",
 ]
 

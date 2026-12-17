@@ -45,6 +45,8 @@ jobs:
             seeds: ""
           - target: packages
             seeds: ""
+          - target: judges
+            seeds: tests/samples/simai/features/maidata.txt
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly

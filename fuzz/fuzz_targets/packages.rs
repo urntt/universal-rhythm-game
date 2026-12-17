@@ -23,10 +23,10 @@ fuzz_target!(|data: &[u8]| {
     };
     let names = files.names();
     let read = &mut |name: &str| files.read(name).ok();
-    if urg_format_pez::is_package(&names) {
-        if let Ok(imported) = urg_format_pez::import(&names, read) {
-            urg_fuzz::exercise_document(&imported.output.document);
-        }
+    if urg_format_pez::is_package(&names)
+        && let Ok(imported) = urg_format_pez::import(&names, read)
+    {
+        urg_fuzz::exercise_document(&imported.output.document);
     }
     if urg_format_adx::is_package(&names) {
         for level in urg_format_adx::levels(&names) {
