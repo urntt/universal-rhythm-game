@@ -254,11 +254,29 @@ impl<'a> Track<'a> {
     }
 }
 
-fn layered(line: &JudgeLine, beat: Rational, pick: impl Fn(&crate::line::EventLayer) -> &[Event]) -> f64 {
-    line.layers
-        .iter()
-        .filter_map(|layer| number_at(pick(layer), beat))
-        .sum()
+/// The value of one property summed over a line's event layers, from tracks built once per line.
+fn layered(tracks: &[Track<'_>], beat: Rational) -> f64 {
+    tracks.iter().filter_map(|track| track.value(beat, false)).sum()
+}
+
+/// One line's position and rotation tracks, one of each per event layer.
+struct LineTracks<'a> {
+    move_x: Vec<Track<'a>>,
+    move_y: Vec<Track<'a>>,
+    rotate: Vec<Track<'a>>,
+}
+
+impl<'a> LineTracks<'a> {
+    fn new(line: &'a JudgeLine) -> Self {
+        let tracks = |pick: fn(&'a crate::line::EventLayer) -> &'a [Event]| {
+            line.layers.iter().map(|layer| Track::new(pick(layer))).collect()
+        };
+        Self {
+            move_x: tracks(|layer| &layer.move_x),
+            move_y: tracks(|layer| &layer.move_y),
+            rotate: tracks(|layer| &layer.rotate),
+        }
+    }
 }
 
 /// Where a line is and how it is turned.
@@ -287,9 +305,13 @@ impl LinePose {
 }
 
 /// Computes line poses, following parent lines.
+///
+/// The events of every line are sorted once, when the poser is made, so posing many notes does not sort them again
+/// for each note.
 pub struct Poser<'a> {
     lines: &'a LinePlayfield,
     by_id: BTreeMap<ObjectId, usize>,
+    tracks: Vec<LineTracks<'a>>,
 }
 
 impl<'a> Poser<'a> {
@@ -301,7 +323,8 @@ impl<'a> Poser<'a> {
             .enumerate()
             .map(|(index, line)| (line.id, index))
             .collect();
-        Self { lines, by_id }
+        let tracks = lines.lines.iter().map(LineTracks::new).collect();
+        Self { lines, by_id, tracks }
     }
 
     /// Returns the pose of the line at `index` at `beat`, or the default pose if there is no such line.
@@ -310,13 +333,13 @@ impl<'a> Poser<'a> {
     }
 
     fn pose_at_depth(&self, index: usize, beat: Rational, depth: usize) -> LinePose {
-        let Some(line) = self.lines.lines.get(index) else {
+        let (Some(line), Some(tracks)) = (self.lines.lines.get(index), self.tracks.get(index)) else {
             return LinePose::default();
         };
         let own = LinePose {
-            x: layered(line, beat, |layer| &layer.move_x),
-            y: layered(line, beat, |layer| &layer.move_y),
-            rotation: layered(line, beat, |layer| &layer.rotate),
+            x: layered(&tracks.move_x, beat),
+            y: layered(&tracks.move_y, beat),
+            rotation: layered(&tracks.rotate, beat),
         };
         let parent = line.parent.and_then(|id| self.by_id.get(&id).copied());
         match parent {

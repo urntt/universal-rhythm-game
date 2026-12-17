@@ -1,5 +1,5 @@
-//! Timing of the steps every conversion runs: reading Simai and RPE, converting between the two playfields, writing
-//! both formats back and storing URC JSON. The charts are generated, so the numbers compare commits on one machine;
+//! Timing of the steps every conversion runs: reading and writing Simai and the judgment line formats (RPE, PEC,
+//! official Phigros JSON and PBC), converting between the two playfields and storing URC JSON. The charts are generated, so the numbers compare commits on one machine;
 //! they say nothing about real charts or target devices.
 //!
 //! Run with `cargo bench -p urg-tests --bench pipeline`; add `-- simai` to run only the benchmarks whose name has
@@ -12,9 +12,15 @@ use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use urg_converter::{Strategy, Target, convert};
+use urg_format_pbc::Pbc;
+use urg_format_pec::Pec;
+use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::{ChartFormat, Document, ExportOptions};
+
+/// The judgment line formats, each read from what it writes for the converted chart.
+const LINE_FORMATS: [(&str, &dyn ChartFormat); 4] = [("rpe", &Rpe), ("pec", &Pec), ("pgr", &Pgr), ("pbc", &Pbc)];
 
 /// Chart sizes in measures of sixteenth notes. 200 measures is about a long song at 180 BPM with every slot filled.
 const MEASURES: [usize; 2] = [20, 200];
@@ -55,10 +61,64 @@ fn lines_document(measures: usize) -> Document {
         .0
 }
 
-fn rpe_chart(measures: usize) -> Vec<u8> {
-    Rpe.export(&lines_document(measures), &ExportOptions::default())
-        .unwrap_or_else(|error| panic!("the converted chart does not write as RPE: {error}"))
+fn line_chart(format: &dyn ChartFormat, measures: usize) -> Vec<u8> {
+    format
+        .export(&lines_document(measures), &ExportOptions::default())
+        .unwrap_or_else(|error| panic!("the converted chart does not write as {}: {error}", format.name()))
         .bytes
+}
+
+/// An RPE chart with two lines that move and turn every beat, the second following the first, and `measures`
+/// measures of sixteenth notes that alternate between taps, drags, holds and flicks across both lines.
+fn rpe_motion_chart(measures: usize) -> Vec<u8> {
+    let beats = measures * 4;
+    let time = |sixteenths: usize| format!("[{}, {}, 4]", sixteenths / 4, sixteenths % 4);
+    let events = |amplitude: f64| {
+        (0..beats)
+            .map(|beat| {
+                let value = |at: usize| amplitude * if at.is_multiple_of(2) { 1.0 } else { -1.0 };
+                format!(
+                    r#"{{"easingType": 2, "start": {}, "end": {}, "startTime": [{beat}, 0, 1], "endTime": [{}, 0, 1]}}"#,
+                    value(beat),
+                    value(beat + 1),
+                    beat + 1
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let notes = |line: usize| {
+        (0..measures * 16)
+            .filter(|slot| slot % 2 == line)
+            .map(|slot| {
+                let kind = [1, 4, 2, 3][slot / 2 % 4];
+                let end = if kind == 2 { slot + 2 } else { slot };
+                let x = (slot % 9) as f64 * 75.0 - 300.0;
+                format!(
+                    r#"{{"type": {kind}, "startTime": {}, "endTime": {}, "positionX": {x}, "above": 1}}"#,
+                    time(slot),
+                    time(end)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let line = |father: i32, notes: String| {
+        format!(
+            r#"{{"father": {father}, "eventLayers": [{{"moveXEvents": [{}], "moveYEvents": [{}], "rotateEvents": [{}],
+            "alphaEvents": [], "speedEvents": []}}], "notes": [{notes}]}}"#,
+            events(200.0),
+            events(50.0),
+            events(15.0)
+        )
+    };
+    format!(
+        r#"{{"BPMList": [{{"bpm": 180.0, "startTime": [0, 0, 1]}}], "META": {{"RPEVersion": 150, "offset": 0}},
+        "judgeLineList": [{}, {}]}}"#,
+        line(-1, notes(0)),
+        line(0, notes(1))
+    )
+    .into_bytes()
 }
 
 fn read(c: &mut Criterion) {
@@ -69,11 +129,22 @@ fn read(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("simai", measures), simai.as_bytes(), |b, input| {
             b.iter(|| Simai.import(black_box(input)));
         });
-        let rpe = rpe_chart(measures);
-        group.throughput(Throughput::Bytes(rpe.len() as u64));
-        group.bench_with_input(BenchmarkId::new("rpe", measures), rpe.as_slice(), |b, input| {
-            b.iter(|| Rpe.import(black_box(input)));
-        });
+        let moving = rpe_motion_chart(measures);
+        group.throughput(Throughput::Bytes(moving.len() as u64));
+        group.bench_with_input(
+            BenchmarkId::new("moving_rpe", measures),
+            moving.as_slice(),
+            |b, input| {
+                b.iter(|| Rpe.import(black_box(input)));
+            },
+        );
+        for (name, format) in LINE_FORMATS {
+            let bytes = line_chart(format, measures);
+            group.throughput(Throughput::Bytes(bytes.len() as u64));
+            group.bench_with_input(BenchmarkId::new(name, measures), bytes.as_slice(), |b, input| {
+                b.iter(|| format.import(black_box(input)));
+            });
+        }
     }
     group.finish();
 }
@@ -87,12 +158,23 @@ fn conversion(c: &mut Criterion) {
         });
         // Read back from RPE, so the conversion cannot restore the ring playfield kept from the Simai chart.
         let lines = Rpe
-            .import(&rpe_chart(measures))
+            .import(&line_chart(&Rpe, measures))
             .unwrap_or_else(|error| panic!("the written RPE chart does not read back: {error}"))
             .document;
         group.bench_with_input(BenchmarkId::new("lines_to_ring", measures), &lines, |b, document| {
             b.iter(|| convert(black_box(document), Target::Ring, Strategy::BestEffort));
         });
+        let moving = Rpe
+            .import(&rpe_motion_chart(measures))
+            .unwrap_or_else(|error| panic!("the generated RPE chart does not read: {error}"))
+            .document;
+        group.bench_with_input(
+            BenchmarkId::new("moving_lines_to_ring", measures),
+            &moving,
+            |b, document| {
+                b.iter(|| convert(black_box(document), Target::Ring, Strategy::BestEffort));
+            },
+        );
     }
     group.finish();
 }
@@ -105,9 +187,11 @@ fn write(c: &mut Criterion) {
             b.iter(|| Simai.export(black_box(document), &ExportOptions::default()));
         });
         let lines = lines_document(measures);
-        group.bench_with_input(BenchmarkId::new("rpe", measures), &lines, |b, document| {
-            b.iter(|| Rpe.export(black_box(document), &ExportOptions::default()));
-        });
+        for (name, format) in LINE_FORMATS {
+            group.bench_with_input(BenchmarkId::new(name, measures), &lines, |b, document| {
+                b.iter(|| format.export(black_box(document), &ExportOptions::default()));
+            });
+        }
     }
     group.finish();
 }

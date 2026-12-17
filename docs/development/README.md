@@ -64,7 +64,7 @@ cargo +nightly fuzz run simai -- -max_total_time=60
 
 ## 性能基准
 
-`tests/benches/pipeline.rs` 用 `criterion` 测量 Simai 与 RPE 的读写、两个方向的转换，以及 URC JSON 的序列化、读取和校验。谱面是生成的，每小节 16 个音符，含 Tap、双押、Hold、多种 Slide、Touch、绝赞和 EX，每 8 小节变一次 BPM；分 20 和 200 小节两种长度。结果只用来比较同一台机器上的不同提交，不代表真实谱面或目标设备。
+`tests/benches/pipeline.rs` 用 `criterion` 测量 Simai、RPE、PEC、官方谱面和 PBC 的读写、两个方向的转换，以及 URC JSON 的序列化、读取和校验。谱面是生成的：Simai 谱面每小节 16 个音符，含 Tap、双押、Hold、多种 Slide、Touch、绝赞和 EX，每 8 小节变一次 BPM；另有一张 RPE 谱面，两条判定线每拍都移动和旋转，第二条跟随第一条。都分 20 和 200 小节两种长度。结果只用来比较同一台机器上的不同提交，不代表真实谱面或目标设备。
 
 ```bash
 cargo bench -p urg-tests --bench pipeline
