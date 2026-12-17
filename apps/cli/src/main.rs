@@ -158,14 +158,16 @@ enum NotesArg {
 pub(crate) struct Mods {
     mirror: Option<MirrorArg>,
     rotate: Option<i32>,
+    random: Option<u64>,
     notes: Option<NotesArg>,
 }
 
 impl Mods {
-    /// Applies the mods to every chart of `document`, mirror first, and returns warnings for notes they left as they
+    /// Applies the mods to every chart of `document`, mirror first, then the rotation, the random mirror or rotation
+    /// and the note change, and returns warnings for notes they left as they
     /// were or removed, and for note changes when the output, written as `to`, keeps no ring notes.
     pub(crate) fn apply(self, document: &mut urg_urc::Document, to: Format) -> Result<Vec<Diagnostic>> {
-        use urg_converter::transform::{NoteChange, Transform, apply, change_notes};
+        use urg_converter::transform::{NoteChange, Transform, apply, change_notes, random};
         let transforms = [
             self.mirror.map(|mirror| match mirror {
                 MirrorArg::LeftRight => Transform::MirrorLeftRight,
@@ -183,7 +185,8 @@ impl Mods {
         let mut diagnostics = Vec::new();
         for chart in &mut document.charts {
             let mut raw_notes = 0;
-            for transform in transforms.into_iter().flatten() {
+            let picked = self.random.map(|seed| random(chart, seed)).unwrap_or_default();
+            for transform in transforms.into_iter().flatten().chain(picked) {
                 raw_notes = apply(chart, transform)
                     .with_context(|| format!("chart `{}`", chart.id))?
                     .raw_notes;
@@ -274,6 +277,9 @@ struct ConversionArgs {
     /// other way. Line charts only turn by half circles (4).
     #[arg(long, allow_negative_numbers = true)]
     rotate: Option<i32>,
+    /// Mirror or turn the converted chart in a way picked from this seed; the same seed picks the same way.
+    #[arg(long, value_name = "SEED")]
+    random: Option<u64>,
     /// Change every ring note of the converted chart.
     #[arg(long, value_enum)]
     notes: Option<NotesArg>,
@@ -295,6 +301,7 @@ impl ConversionArgs {
             name,
             mirror: self.mirror,
             rotate: self.rotate,
+            random: self.random,
             notes: self.notes,
         };
         config::settings(self.config.as_deref(), self.preset.as_deref(), flags)

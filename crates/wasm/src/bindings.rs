@@ -143,6 +143,17 @@ impl JsChart {
         serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
     }
 
+    /// Mirrors or rotates the chart with the ID `chart`, or the first chart, in a way picked from `seed`, as one
+    /// undoable step called `label`. The same seed picks the same way. Returns JSON `{"transforms", "raw_notes"}`
+    /// with the transforms applied, in order, in the form `transform` takes.
+    pub fn randomize(&mut self, label: &str, seed: u32, chart: Option<String>) -> Result<String, JsError> {
+        let randomized = self
+            .0
+            .randomize(label, chart.as_deref(), u64::from(seed))
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&randomized).map_err(|error| js_error(&error.into()))
+    }
+
     /// Changes every ring note of the chart with the ID `chart`, or the first chart, as one undoable step called
     /// `label`. `change` is JSON `{"kind": "all_break"}`, `{"kind": "all_ex"}` or `{"kind": "all_touch"}`. Returns
     /// JSON `{"raw_notes", "added"}` with the IDs of added notes (`added` is left out when there are none).

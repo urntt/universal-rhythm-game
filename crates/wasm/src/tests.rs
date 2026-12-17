@@ -744,6 +744,21 @@ fn judges_give_auto_play_inputs() {
 }
 
 #[test]
+fn charts_randomize_as_one_undoable_step() {
+    let mut ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2>4[8:1],C,E\n", None).expect("the chart reads");
+    let before = ring.document().clone();
+    let randomized = ring.randomize("random", None, 9).expect("a ring chart turns");
+    assert_eq!(
+        randomized.transforms,
+        urg_converter::transform::random(&before.charts[0], 9)
+    );
+    assert_ne!(ring.document(), &before);
+    assert_eq!(ring.history().undo, ["random"]);
+    assert_eq!(ring.undo().as_deref(), Some("random"));
+    assert_eq!(ring.document(), &before);
+}
+
+#[test]
 fn charts_mirror_and_rotate_as_one_undoable_step() {
     let mut ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2>4[8:1],C,?raw?,E\n", None).expect("the chart reads");
     let before = ring.document().clone();

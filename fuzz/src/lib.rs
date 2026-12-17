@@ -52,7 +52,7 @@ pub fn exercise_document(document: &Document) {
 /// Mirrors and rotates every chart, and changes its notes: a valid document stays valid, and the opposite transform
 /// gives it back.
 fn exercise_transforms(document: &Document, is_valid: bool) {
-    use urg_converter::transform::{NoteChange, Transform, apply, change_notes};
+    use urg_converter::transform::{NoteChange, Transform, apply, change_notes, random};
     let original = urg_urc::package::document_to_json(document).ok();
     for (transform, opposite) in [
         (Transform::MirrorLeftRight, Transform::MirrorLeftRight),
@@ -70,6 +70,18 @@ fn exercise_transforms(document: &Document, is_valid: bool) {
             apply(chart, opposite).expect("the opposite transform applies");
         }
         assert_eq!(urg_urc::package::document_to_json(&turned).ok(), original, "{opposite:?} undoes {transform:?}");
+    }
+    for seed in 0..3 {
+        let mut turned = document.clone();
+        for chart in &mut turned.charts {
+            for transform in random(chart, seed) {
+                apply(chart, transform).expect("random picks a transform the chart takes");
+            }
+        }
+        if is_valid {
+            let diagnostics = urg_urc::validate(&turned);
+            assert!(!urg_core::diagnostics::has_errors(&diagnostics), "random transforms keep the document valid");
+        }
     }
     for change in [
         NoteChange::AllBreak,

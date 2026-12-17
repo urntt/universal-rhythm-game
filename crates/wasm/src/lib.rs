@@ -288,6 +288,15 @@ pub struct Chart {
     files: BTreeMap<String, Arc<[u8]>>,
 }
 
+/// The transforms that [`Chart::randomize`] picked and applied, in order.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Randomized {
+    /// The mirror and rotation, in the order applied.
+    pub transforms: Vec<urg_converter::transform::Transform>,
+    /// Ring notes kept as source text, which did not move.
+    pub raw_notes: usize,
+}
+
 /// The undo and redo history of a chart, as [`Chart::history`] gives it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct History {
@@ -498,6 +507,28 @@ impl Chart {
         let mut turned = source.clone();
         let applied = urg_converter::transform::apply(&mut turned, transform)?;
         self.apply_changed(label, &turned, applied)
+    }
+
+    /// Mirrors or rotates the chart with the ID `chart`, or the first chart, in a way picked from `seed` by
+    /// [`urg_converter::transform::random`], as one undoable step called `label`, and returns the transforms it
+    /// picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart.
+    pub fn randomize(&mut self, label: &str, chart: Option<&str>, seed: u64) -> Result<Randomized, ApiError> {
+        let source = self.chart(chart)?;
+        let transforms = urg_converter::transform::random(source, seed);
+        let mut turned = source.clone();
+        let mut applied = urg_converter::transform::Applied::default();
+        for transform in &transforms {
+            applied.raw_notes = urg_converter::transform::apply(&mut turned, *transform)?.raw_notes;
+        }
+        let applied = self.apply_changed(label, &turned, applied)?;
+        Ok(Randomized {
+            transforms,
+            raw_notes: applied.raw_notes,
+        })
     }
 
     /// Applies a note change such as All Break to the chart with the ID `chart`, or the first chart, as one

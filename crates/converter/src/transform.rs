@@ -5,7 +5,7 @@
 //! with the other hand or check how it reads the other way round. Ring charts can be mirrored either way and rotated
 //! by whole keys. Line charts can be mirrored either way and turned half a circle; other rotations would push lines
 //! off a canvas that is wider than it is tall. A [`NoteChange`] turns every ring note into a break, an EX note or a
-//! touch note, hides slide heads, or turns touches into taps.
+//! touch note, hides slide heads, or turns touches into taps. [`random`] picks a transform from a seed.
 //!
 //! # Examples
 //!
@@ -221,6 +221,59 @@ pub fn apply(chart: &mut Chart, transform: Transform) -> Result<Applied, Transfo
         }
     }
     Ok(applied)
+}
+
+/// Picks a random mirror or rotation of `chart` from `seed`: the hand-feasible randomization of VISION's chart
+/// transforms, which keeps every pattern playable because the whole chart turns together.
+///
+/// A ring chart gets one of its 15 symmetries other than itself, a left and right mirror and a rotation by up to
+/// seven keys, with equal odds. A chart with lines gets one of the 3 that lines can take: either mirror or a half
+/// circle. The same seed gives the same transforms on every platform. Apply them in the order returned.
+///
+/// # Examples
+///
+/// ```
+/// use urg_converter::transform::{apply, random};
+/// use urg_format_simai::Simai;
+/// use urg_urc::ChartFormat;
+///
+/// let mut document = Simai.import(b"&inote_5=(120){4}1,2,3,E\n")?.document;
+/// let chart = &mut document.charts[0];
+/// let transforms = random(chart, 42);
+/// assert_eq!(transforms, random(chart, 42));
+/// for transform in transforms {
+///     apply(chart, transform)?;
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn random(chart: &Chart, seed: u64) -> Vec<Transform> {
+    let pick = mix(seed);
+    if chart.lines.is_some() {
+        return vec![match pick % 3 {
+            0 => Transform::MirrorLeftRight,
+            1 => Transform::MirrorUpDown,
+            _ => Transform::Rotate { steps: 4 },
+        }];
+    }
+    // 1 to 15: the rotation by `n mod 8` keys, after a mirror when `n >= 8`. Zero, the chart itself, is left out.
+    let symmetry = pick % 15 + 1;
+    let mut transforms = Vec::with_capacity(2);
+    if symmetry >= 8 {
+        transforms.push(Transform::MirrorLeftRight);
+    }
+    let steps = i32::try_from(symmetry % 8).unwrap_or(0);
+    if steps != 0 {
+        transforms.push(Transform::Rotate { steps });
+    }
+    transforms
+}
+
+/// SplitMix64's finalizer, which spreads nearby seeds over all of `u64`.
+fn mix(seed: u64) -> u64 {
+    let mut z = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
 }
 
 /// Applies `change` to every ring note of `chart`. Line notes have no breaks, EX notes or touches and stay as they

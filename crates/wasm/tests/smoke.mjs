@@ -117,6 +117,10 @@ assert.equal(turned.undo(), "Mirror");
 assert.throws(() => turned.transform("Bad", "{}"), /invalid transform/);
 assert.equal(JSON.parse(turned.changeNotes("All touch", JSON.stringify({ kind: "all_touch" }))).raw_notes, 0);
 assert.equal(turned.undo(), "All touch");
+const randomized = JSON.parse(turned.randomize("Random", 5));
+assert.deepEqual(randomized, JSON.parse(urg.Chart.read(simai).randomize("Random", 5)));
+assert.ok(randomized.transforms.length > 0);
+assert.equal(turned.undo(), "Random");
 turned.free();
 assert.throws(
     () => urg.Chart.read(rpe, "rpe").transform("Turn", JSON.stringify({ kind: "rotate", steps: 2 })),

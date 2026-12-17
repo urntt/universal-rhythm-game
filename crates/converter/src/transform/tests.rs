@@ -440,3 +440,36 @@ fn touch_to_tap_moves_touches_onto_free_keys() {
     assert!(matches!(&ring.notes[5].kind, RingNoteKind::Hold { key: k, .. } if *k == key(5)));
     assert!(urg_urc::validate::validate(&document).is_empty());
 }
+
+#[test]
+fn random_picks_every_symmetry_but_the_chart_itself() {
+    let ring = sample("simai/features/maidata.txt", &Simai);
+    let mut seen = std::collections::BTreeSet::new();
+    for seed in 0..2000 {
+        let transforms = super::random(&ring.charts[0], seed);
+        assert_eq!(
+            transforms,
+            super::random(&ring.charts[0], seed),
+            "the same seed gives the same transforms"
+        );
+        assert!(!transforms.is_empty());
+        let mut chart = ring.charts[0].clone();
+        for transform in &transforms {
+            apply(&mut chart, *transform).expect("ring charts take every transform");
+        }
+        seen.insert(format!("{transforms:?}"));
+    }
+    assert_eq!(seen.len(), 15);
+
+    let lines = sample("rpe/features/chart.json", &Rpe);
+    let mut seen = std::collections::BTreeSet::new();
+    for seed in 0..200 {
+        let transforms = super::random(&lines.charts[0], seed);
+        let mut chart = lines.charts[0].clone();
+        for transform in &transforms {
+            apply(&mut chart, *transform).expect("line charts take the picked transforms");
+        }
+        seen.insert(format!("{transforms:?}"));
+    }
+    assert_eq!(seen.len(), 3);
+}

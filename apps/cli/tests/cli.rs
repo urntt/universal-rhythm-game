@@ -1867,7 +1867,17 @@ fn convert_mirrors_rotates_and_changes_notes() {
     );
     assert_eq!(turned.stdout, both.stdout, "two mirrors make a half turn");
 
+    let random = || urg(&["convert", path(&simai), "--to", "simai", "-o", "-", "--random", "3"]);
+    let (first, second) = (random(), random());
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert_eq!(first.stdout, second.stdout, "the same seed picks the same way");
+    assert_ne!(first.stdout, plain.stdout);
+
     let rpe = samples().join("rpe/features/chart.json");
+    for seed in ["1", "2", "3"] {
+        let turned = urg(&["convert", path(&rpe), "--to", "rpe", "-o", "-", "--random", seed]);
+        assert!(turned.status.success(), "{}", String::from_utf8_lossy(&turned.stderr));
+    }
     let refused = urg(&["convert", path(&rpe), "--to", "rpe", "-o", "-", "--rotate", "2"]);
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("half a circle"));
