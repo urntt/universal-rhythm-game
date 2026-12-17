@@ -17,6 +17,7 @@
 //!   it is.
 //! - [`Offsets`] holds the calibration center's audio, visual, input and hit sound offsets and says which song time
 //!   to hear, draw, judge an input at and start a hit sound at.
+//! - [`Waveform`] sums up decoded audio so its waveform can be drawn along the timeline at any zoom.
 //! - [`ResumeRules`] plans how play picks up after a pause: a countdown, a replay before the pause point and
 //!   judging again from it.
 //!
@@ -48,6 +49,7 @@ mod resume;
 mod timeline;
 mod transport;
 mod veil;
+mod waveform;
 
 pub use fingers::{AutoFingers, Crowd, Finger, PRESS_SECONDS};
 pub use notes::{NoteIndex, NoteSpan, Place};
@@ -57,6 +59,7 @@ pub use resume::{Phase, Resume, ResumeRules};
 pub use timeline::{Accent, Click, Location, MAX_CLICKS, Timeline, Unit};
 pub use transport::{LoopRange, Playhead, Transport};
 pub use veil::{Cover, Veil, approach};
+pub use waveform::{Peak, WAVEFORM_BLOCK, Waveform};
 
 /// Why a playback setting was refused.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
@@ -81,4 +84,14 @@ pub enum PlaybackError {
     /// A calibration offset must be a finite number of seconds within [`MAX_OFFSET`] either way.
     #[error("a calibration offset must be a finite number of seconds from -2 to 2, not {0}")]
     InvalidOffset(f64),
+    /// Audio needs at least one channel and a sample rate that is a finite number above zero.
+    #[error(
+        "audio needs at least one channel and a sample rate above zero, not {channels} channels at {sample_rate} Hz"
+    )]
+    InvalidAudio {
+        /// The number of channels given.
+        channels: usize,
+        /// The sample rate given.
+        sample_rate: f64,
+    },
 }

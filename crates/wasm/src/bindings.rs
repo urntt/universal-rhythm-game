@@ -1223,3 +1223,41 @@ impl Offsets {
         self.0.hitsound_at(at, rate)
     }
 }
+
+/// The waveform of a song's decoded audio, as `urg_playback::Waveform` sums it up, for drawing along the timeline at
+/// any zoom. Decode the audio with the Web Audio API first.
+#[wasm_bindgen]
+pub struct Waveform(urg_playback::Waveform);
+
+#[wasm_bindgen]
+impl Waveform {
+    /// The waveform of `samples`, interleaved over `channels` channels, at `sampleRate` frames a second. One channel,
+    /// such as an `AudioBuffer`'s `getChannelData(0)`, is quickest to pass. Throws for no channels or a sample rate
+    /// that is not a finite number above zero.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        samples: &[f32],
+        channels: usize,
+        #[wasm_bindgen(js_name = sampleRate)] sample_rate: f64,
+    ) -> Result<Waveform, JsError> {
+        urg_playback::Waveform::new(samples, channels, sample_rate)
+            .map(Self)
+            .map_err(|error| js_error(&error.into()))
+    }
+
+    /// How long the audio lasts, in seconds.
+    #[wasm_bindgen(getter)]
+    pub fn duration(&self) -> f64 {
+        self.0.duration()
+    }
+
+    /// The lowest and highest sample of `buckets` equal stretches from `start` to `end` seconds, such as one for each
+    /// pixel column, as a `Float32Array` of `min, max` pairs. Stretches outside the audio are silent.
+    pub fn peaks(&self, start: f64, end: f64, buckets: usize) -> Vec<f32> {
+        self.0
+            .peaks(start, end, buckets)
+            .into_iter()
+            .flat_map(|peak| [peak.min, peak.max])
+            .collect()
+    }
+}

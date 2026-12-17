@@ -244,6 +244,10 @@ assert.ok(Math.abs(device.drawAt(10, 2) - 9.6) < 1e-12);
 assert.ok(Math.abs(device.hitsoundAt(12, 1) - 11.97) < 1e-12);
 assert.throws(() => new urg.Offsets(3), /calibration offset/);
 assert.throws(() => device.plus(new urg.Offsets(1.9)), /calibration offset/);
+const wave = new urg.Waveform(new Float32Array([0.5, -0.25, 0.75, -1]), 2, 2);
+assert.equal(wave.duration, 1);
+assert.deepEqual(Array.from(wave.peaks(0, 2, 2)), [-1, 0.75, 0, 0]);
+assert.throws(() => new urg.Waveform(new Float32Array(4), 0, 2), /channel/);
 resume.free();
 
 // Full-screen key judgment of a judgment-line chart.
