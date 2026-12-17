@@ -14,7 +14,7 @@ path = "src/lib.rs"
 criterion.workspace = true
 urg-converter.workspace = true
 urg-core.workspace = true
-urg-editor.workspace = true
+urg-editor = { workspace = true, features = ["schema"] }
 urg-format-ma2.workspace = true
 urg-format-pbc.workspace = true
 urg-format-pec.workspace = true

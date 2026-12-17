@@ -1,0 +1,1883 @@
+{
+    "type": "array",
+    "items": {
+        "$ref": "#/$defs/Edit"
+    },
+    "title": "Universal Rhythm Game editing step",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "Edit": {
+            "oneOf": [
+                {
+                    "$ref": "#/$defs/Metadata",
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "set_metadata"
+                        }
+                    },
+                    "required": [
+                        "edit"
+                    ],
+                    "description": "Replaces the song metadata shared by every chart."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "set_timing"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "timing": {
+                            "$ref": "#/$defs/Timing",
+                            "description": "The new timing."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "timing"
+                    ],
+                    "description": "Replaces the offset and tempo of a chart."
+                },
+                {
+                    "$ref": "#/$defs/Chart",
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "add_chart"
+                        }
+                    },
+                    "required": [
+                        "edit"
+                    ],
+                    "description": "Adds a chart at the end, for example a copy of another difficulty. The object IDs inside it are kept."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "remove_chart"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart"
+                    ],
+                    "description": "Removes a chart and everything in it."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "set_chart_info"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "info": {
+                            "$ref": "#/$defs/ChartInfo",
+                            "description": "The new values."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "info"
+                    ],
+                    "description": "Replaces a chart's name, level, designer and the resources it uses. Each resource it names must exist."
+                },
+                {
+                    "$ref": "#/$defs/Resource",
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "set_resource"
+                        }
+                    },
+                    "required": [
+                        "edit"
+                    ],
+                    "description": "Adds a resource, or replaces the one with the same ID."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "remove_resource"
+                        },
+                        "id": {
+                            "type": "string",
+                            "description": "The resource ID."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "id"
+                    ],
+                    "description": "Removes a resource. A resource that a chart uses cannot be removed; point the chart elsewhere first."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "add_ring_note"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "note": {
+                            "$ref": "#/$defs/RingNote",
+                            "description": "The note."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "note"
+                    ],
+                    "description": "Adds a note to the ring playfield, creating the playfield if the chart has none. The note's `id` is ignored\nand a fresh one is returned."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "update_ring_note"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "note": {
+                            "$ref": "#/$defs/RingNote",
+                            "description": "The new note."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "note"
+                    ],
+                    "description": "Replaces the ring note with the same `id`. A note whose beat changes moves to its new place in beat order."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "remove_ring_note"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "id": {
+                            "$ref": "#/$defs/ObjectId",
+                            "description": "The note ID."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "id"
+                    ],
+                    "description": "Removes a ring note."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "set_speed_changes"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "speed_changes": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/SpeedChange"
+                            },
+                            "description": "The new speed changes."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "speed_changes"
+                    ],
+                    "description": "Replaces the visual speed changes of the ring playfield, creating the playfield if the chart has none. The\nchanges are kept in beat order; changes on the same beat keep the order given."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "add_line"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "line": {
+                            "$ref": "#/$defs/JudgeLine",
+                            "description": "The line."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "line"
+                    ],
+                    "description": "Adds a judgment line at the end, with its notes. The chart must have a line playfield. The IDs in `line` and\nits notes are ignored; the line's fresh ID is returned first, then its notes' in order."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "update_line"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "line": {
+                            "$ref": "#/$defs/JudgeLine",
+                            "description": "The new line."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "line"
+                    ],
+                    "description": "Replaces the properties and animations of the line with the same `id`. The line keeps its own notes and the\nnotes in `line` are ignored; use the note edits to change them."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "remove_line"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "id": {
+                            "$ref": "#/$defs/ObjectId",
+                            "description": "The line ID."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "id"
+                    ],
+                    "description": "Removes a judgment line and its notes. A line that other lines follow as their parent cannot be removed."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "add_line_note"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "line": {
+                            "$ref": "#/$defs/ObjectId",
+                            "description": "The line ID."
+                        },
+                        "note": {
+                            "$ref": "#/$defs/LineNote",
+                            "description": "The note."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "line",
+                        "note"
+                    ],
+                    "description": "Adds a note to a judgment line. The note's `id` is ignored and a fresh one is returned."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "update_line_note"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "note": {
+                            "$ref": "#/$defs/LineNote",
+                            "description": "The new note."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "note"
+                    ],
+                    "description": "Replaces the line note with the same `id`. The note stays on its line; a note whose beat changes moves to its\nnew place in beat order."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "remove_line_note"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "id": {
+                            "$ref": "#/$defs/ObjectId",
+                            "description": "The note ID."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "id"
+                    ],
+                    "description": "Removes a line note."
+                }
+            ],
+            "description": "One change to a project, addressed by chart ID and object ID."
+        },
+        "Extensions": {
+            "type": "object",
+            "additionalProperties": {
+                "$ref": "#/$defs/Extension"
+            },
+            "description": "Extension data keyed by namespace.\n\nEvery format adapter, plugin and editor writes into its own namespace, so that two extensions never overwrite each\nother's fields. Programs keep namespaces they do not understand when they save a document again."
+        },
+        "Extension": {
+            "type": "object",
+            "properties": {
+                "version": {
+                    "type": "integer",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "description": "The version of the extension's own data layout. It changes independently of the URC format version."
+                },
+                "data": {
+                    "description": "The extension data. Readers that do not know the namespace keep it unchanged."
+                }
+            },
+            "required": [
+                "version",
+                "data"
+            ],
+            "description": "Extension data stored under one namespace, such as `simai` or `rpe`."
+        },
+        "Metadata": {
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "description": "The song title."
+                },
+                "artist": {
+                    "type": "string",
+                    "description": "The song artist."
+                },
+                "illustrator": {
+                    "type": "string",
+                    "description": "The artist of the cover image."
+                },
+                "display_bpm": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A tempo shown to players, such as `150` or `120-180`. It does not affect timing."
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Free-form tags."
+                },
+                "extensions": {
+                    "$ref": "#/$defs/Extensions",
+                    "description": "Extension data, such as source-format metadata that has no field here."
+                }
+            },
+            "description": "Information about the song and the people who made the charts."
+        },
+        "Timing": {
+            "type": "object",
+            "properties": {
+                "offset": {
+                    "$ref": "#/$defs/Rational",
+                    "description": "The time in the audio, in seconds, of beat 0. Negative values mean beat 0 comes before the audio starts.",
+                    "default": "0"
+                },
+                "tempo": {
+                    "$ref": "#/$defs/TempoMap",
+                    "description": "The tempo map."
+                }
+            },
+            "required": [
+                "tempo"
+            ],
+            "description": "How chart beats map to the song audio."
+        },
+        "Rational": {
+            "description": "An exact number: an integer (`\"3\"`), a fraction (`\"1/3\"`) or a finite decimal (`\"-0.25\"`).",
+            "type": "string",
+            "pattern": "^-?[0-9]+(/[0-9]+|\\.[0-9]+)?$"
+        },
+        "TempoMap": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/TempoChange"
+            },
+            "description": "A piecewise constant tempo, starting at beat 0.\n\nTimes before beat 0 extend the first tempo backwards, which is how lead-in notes and negative offsets work in\nmost formats. All conversions are exact.\n\nThe model only covers constant segments for now. Gradual tempo changes are reserved in the URC specification and\nwill extend this type without changing the meaning of existing data.\n\n# Examples\n\n```\nuse urg_core::{Rational, TempoChange, TempoMap};\n\nlet map = TempoMap::new(vec![\n    TempoChange { beat: Rational::ZERO, bpm: Rational::from_integer(120) },\n    TempoChange { beat: Rational::from_integer(8), bpm: Rational::from_integer(240) },\n])\n.unwrap();\nassert_eq!(map.seconds_at(Rational::from_integer(10)).unwrap(), Rational::new(9, 2).unwrap());\n```"
+        },
+        "TempoChange": {
+            "type": "object",
+            "properties": {
+                "beat": {
+                    "$ref": "#/$defs/Rational",
+                    "description": "The beat at which the tempo starts. Beat 0 is the chart's time origin."
+                },
+                "bpm": {
+                    "$ref": "#/$defs/Rational",
+                    "description": "Beats per minute from this beat until the next change. Always positive."
+                }
+            },
+            "required": [
+                "beat",
+                "bpm"
+            ],
+            "description": "A BPM value that takes effect at a beat position."
+        },
+        "RingPlayfield": {
+            "type": "object",
+            "properties": {
+                "notes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/RingNote"
+                    },
+                    "description": "The notes, sorted by beat. Notes on the same beat keep the order the author wrote them in."
+                },
+                "speed_changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/SpeedChange"
+                    },
+                    "description": "Visual speed changes, sorted by beat."
+                }
+            },
+            "required": [
+                "notes"
+            ],
+            "description": "The ring playfield of a chart."
+        },
+        "RingNote": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/ObjectId",
+                    "description": "The stable ID."
+                },
+                "beat": {
+                    "$ref": "#/$defs/Rational",
+                    "description": "The beat where the note is hit (for a slide, where its head is hit)."
+                },
+                "modifiers": {
+                    "$ref": "#/$defs/NoteModifiers",
+                    "description": "Flags of the note (for a slide, of its head)."
+                },
+                "extensions": {
+                    "$ref": "#/$defs/Extensions",
+                    "description": "Extension data."
+                }
+            },
+            "required": [
+                "id",
+                "beat"
+            ],
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "tap"
+                        },
+                        "key": {
+                            "$ref": "#/$defs/Key",
+                            "description": "The key."
+                        },
+                        "style": {
+                            "$ref": "#/$defs/TapStyle",
+                            "description": "How the tap is drawn."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "key"
+                    ],
+                    "description": "A tap on a key."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "hold"
+                        },
+                        "key": {
+                            "$ref": "#/$defs/Key",
+                            "description": "The key."
+                        },
+                        "duration": {
+                            "$ref": "#/$defs/Span",
+                            "description": "How long the key is held. A zero length is allowed and is drawn as a short hold."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "key",
+                        "duration"
+                    ],
+                    "description": "A hold on a key."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "touch"
+                        },
+                        "area": {
+                            "$ref": "#/$defs/TouchArea",
+                            "description": "The touch area."
+                        },
+                        "firework": {
+                            "type": "boolean",
+                            "description": "Whether a firework plays when the touch is hit."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "area"
+                    ],
+                    "description": "A tap in a touch area."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "touch_hold"
+                        },
+                        "area": {
+                            "$ref": "#/$defs/TouchArea",
+                            "description": "The touch area."
+                        },
+                        "duration": {
+                            "$ref": "#/$defs/Span",
+                            "description": "How long the area is held."
+                        },
+                        "firework": {
+                            "type": "boolean",
+                            "description": "Whether a firework plays when the hold ends."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "area",
+                        "duration"
+                    ],
+                    "description": "A hold in a touch area."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "slide"
+                        },
+                        "key": {
+                            "$ref": "#/$defs/Key",
+                            "description": "The key where the head sits and every track starts."
+                        },
+                        "head": {
+                            "$ref": "#/$defs/SlideHead",
+                            "description": "What the head looks like.",
+                            "default": {
+                                "kind": "star"
+                            }
+                        },
+                        "tracks": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/SlideTrack"
+                            },
+                            "description": "The paths."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "key",
+                        "tracks"
+                    ],
+                    "description": "A head on a key with one or more paths to follow."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "raw"
+                        },
+                        "format": {
+                            "type": "string",
+                            "description": "The format ID, such as `simai`."
+                        },
+                        "text": {
+                            "type": "string",
+                            "description": "The original text."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "format",
+                        "text"
+                    ],
+                    "description": "Text in a source format that the importer could not model. The format it came from writes it back unchanged;\nother formats skip it and say so in the conversion report."
+                }
+            ],
+            "description": "A note on the ring playfield."
+        },
+        "ObjectId": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The identifier of a note, judgment line or other object inside one chart.\n\nIDs are unique within a chart and stay the same when the chart is edited and saved again, so that conversion\nreports, undo history and editor selections can refer to an object across sessions. They are not reused after an\nobject is deleted within the same editing session."
+        },
+        "Key": {
+            "description": "An outer key, numbered 1 to 8 clockwise from the top right.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+        },
+        "TapStyle": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "ring",
+                    "description": "A round tap."
+                },
+                {
+                    "type": "string",
+                    "const": "star",
+                    "description": "A star, like a slide head without a slide (Simai `$`)."
+                },
+                {
+                    "type": "string",
+                    "const": "rotating_star",
+                    "description": "A spinning star (Simai `$$`)."
+                }
+            ],
+            "description": "How a tap is drawn."
+        },
+        "Span": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "beats": {
+                            "$ref": "#/$defs/Rational"
+                        }
+                    },
+                    "required": [
+                        "beats"
+                    ],
+                    "additionalProperties": false,
+                    "description": "A length in beats that follows the tempo map from the start beat."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "seconds": {
+                            "$ref": "#/$defs/Rational"
+                        }
+                    },
+                    "required": [
+                        "seconds"
+                    ],
+                    "additionalProperties": false,
+                    "description": "A length in seconds that ignores the tempo map."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "fixed_tempo": {
+                            "type": "object",
+                            "properties": {
+                                "beats": {
+                                    "description": "The length in beats at `bpm`.",
+                                    "$ref": "#/$defs/Rational"
+                                },
+                                "bpm": {
+                                    "description": "The BPM the beats are measured in.",
+                                    "$ref": "#/$defs/Rational"
+                                }
+                            },
+                            "required": [
+                                "beats",
+                                "bpm"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "fixed_tempo"
+                    ],
+                    "additionalProperties": false,
+                    "description": "A length in beats measured at a fixed BPM. It ignores the tempo map, so it is a length in seconds written as\nbeats."
+                }
+            ],
+            "description": "A length of time, such as the duration of a hold or the wait before a slide starts moving.\n\nThe variant records which value stays fixed when the tempo map is edited. A hold written as \"three eighth notes\nat 150 BPM\" keeps its length in seconds even if the chart's BPM later changes, while a length in\n[`Span::Beats`] stretches and shrinks with the tempo map.\n\n# Examples\n\n```\nuse urg_core::{Rational, Span, TempoMap};\n\nlet tempo = TempoMap::constant(Rational::from_integer(120)).unwrap();\nlet hold = Span::FixedTempo { beats: Rational::new(3, 2).unwrap(), bpm: Rational::from_integer(150) };\nassert_eq!(hold.seconds_from(Rational::ZERO, &tempo).unwrap(), Rational::new(3, 5).unwrap());\n```"
+        },
+        "TouchArea": {
+            "description": "A touch area: `A1`-`A8`, `B1`-`B8`, `C`, `D1`-`D8` or `E1`-`E8`.",
+            "type": "string",
+            "pattern": "^([ABDE][1-8]|C)$"
+        },
+        "SlideHead": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "star"
+                        }
+                    },
+                    "required": [
+                        "kind"
+                    ],
+                    "description": "A star that is hit like a tap. This is the default."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "tap"
+                        }
+                    },
+                    "required": [
+                        "kind"
+                    ],
+                    "description": "A round tap instead of a star (Simai `@`)."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "hidden"
+                        },
+                        "fade_in": {
+                            "type": "boolean",
+                            "description": "Whether the slide fades in before it starts."
+                        }
+                    },
+                    "required": [
+                        "kind",
+                        "fade_in"
+                    ],
+                    "description": "No head. The slide fades in, or appears at once when `fade_in` is `false` (Simai `?` and `!`)."
+                }
+            ],
+            "description": "What the player sees and hits at the start of a slide."
+        },
+        "SlideTrack": {
+            "type": "object",
+            "properties": {
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/SlideSegment"
+                    },
+                    "description": "The path segments. The first starts at the slide's key."
+                },
+                "wait": {
+                    "$ref": "#/$defs/Span",
+                    "description": "The time between the head and the start of the movement."
+                },
+                "duration": {
+                    "$ref": "#/$defs/SlideDuration",
+                    "description": "The time the movement takes."
+                },
+                "modifiers": {
+                    "$ref": "#/$defs/NoteModifiers",
+                    "description": "Flags of the path itself, such as a break slide."
+                }
+            },
+            "required": [
+                "segments",
+                "wait",
+                "duration"
+            ],
+            "description": "One path of a slide. Several tracks can share a head (Simai `*`)."
+        },
+        "SlideSegment": {
+            "type": "object",
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "straight"
+                        }
+                    },
+                    "required": [
+                        "kind"
+                    ],
+                    "description": "A straight line between the two keys (Simai `-`)."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "arc"
+                        },
+                        "clockwise": {
+                            "type": "boolean",
+                            "description": "Whether the arc goes clockwise."
+                        }
+                    },
+                    "required": [
+                        "kind",
+                        "clockwise"
+                    ],
+                    "description": "Along the outer ring (Simai `^`, `<` and `>`). An arc that starts and ends on the same key is a full circle."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "through_center"
+                        }
+                    },
+                    "required": [
+                        "kind"
+                    ],
+                    "description": "Into the center and back out (Simai `v`)."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "center_loop"
+                        },
+                        "clockwise": {
+                            "type": "boolean",
+                            "description": "Whether the loop goes clockwise."
+                        }
+                    },
+                    "required": [
+                        "kind",
+                        "clockwise"
+                    ],
+                    "description": "Around the center on a small circle (Simai `p` and `q`)."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "wide_loop"
+                        },
+                        "clockwise": {
+                            "type": "boolean",
+                            "description": "Whether the loop goes clockwise."
+                        }
+                    },
+                    "required": [
+                        "kind",
+                        "clockwise"
+                    ],
+                    "description": "Around the center on a large circle (Simai `pp` and `qq`)."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "zigzag"
+                        },
+                        "mirrored": {
+                            "type": "boolean",
+                            "description": "Whether this is the mirrored form."
+                        }
+                    },
+                    "required": [
+                        "kind",
+                        "mirrored"
+                    ],
+                    "description": "A zigzag through the center (Simai `s`, and `z` for the mirrored form)."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "via_key"
+                        }
+                    },
+                    "required": [
+                        "kind"
+                    ],
+                    "description": "A straight line to the [`SlideSegment::via`] key, then another to the end key (Simai `V`)."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "fan"
+                        }
+                    },
+                    "required": [
+                        "kind"
+                    ],
+                    "description": "Three straight lines fanning out to the end key and its two neighbors (Simai `w`)."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "code"
+                        },
+                        "steps": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/PathStep"
+                            },
+                            "description": "The steps between the start key and the end key, in order."
+                        }
+                    },
+                    "required": [
+                        "kind",
+                        "steps"
+                    ],
+                    "description": "A path made of [`PathStep`]s that runs from the start key to the end key (MajSimai Slide Code such as\n`1A357K1`)."
+                }
+            ],
+            "description": "One segment of a slide path.",
+            "properties": {
+                "end": {
+                    "$ref": "#/$defs/Key",
+                    "description": "The key where the segment ends. The next segment starts here."
+                },
+                "via": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/Key"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The intermediate key of a [`SlideShape::ViaKey`] segment."
+                }
+            },
+            "required": [
+                "end"
+            ]
+        },
+        "PathStep": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "step": {
+                            "type": "string",
+                            "const": "node"
+                        },
+                        "area": {
+                            "$ref": "#/$defs/TouchArea",
+                            "description": "The node, `A1` to `A8`, `B1` to `B8` or `C`."
+                        }
+                    },
+                    "required": [
+                        "step",
+                        "area"
+                    ],
+                    "description": "A straight line to an `A` or `B` area node, or to the center `C`."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "step": {
+                            "type": "string",
+                            "const": "turn"
+                        },
+                        "circle": {
+                            "type": "integer",
+                            "format": "uint8",
+                            "minimum": 0,
+                            "maximum": 9,
+                            "description": "The circle, 0 to 9."
+                        },
+                        "clockwise": {
+                            "type": "boolean",
+                            "description": "Whether the turn goes clockwise (Slide Code `Q`) rather than counterclockwise (`P`)."
+                        }
+                    },
+                    "required": [
+                        "step",
+                        "circle",
+                        "clockwise"
+                    ],
+                    "description": "Around a circle, from where the path reaches it to where it leaves toward the next step. Two turns around the\nsame circle in a row make a full circle."
+                }
+            ],
+            "description": "One step of a [`SlideShape::Code`] path.\n\nThe nodes and circles follow MajSimai's Slide Code. With the judgment line as radius 1, an `A` node is the key of\nthe same number, a `B` node lies at radius √2 − 1 in the direction of that key, and `C` is the center. Circle 0 is\nthe circle of radius cos 67.5° around the center, circle 9 is the judgment line, and circles 1 to 8 have radius\n(cos 22.5°) / 2 with their centers that far from the center, circle `n` at 45° × (`n` − 1) clockwise from the\ntop, so each passes through the center."
+        },
+        "SlideDuration": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "total": {
+                            "$ref": "#/$defs/Span"
+                        }
+                    },
+                    "required": [
+                        "total"
+                    ],
+                    "additionalProperties": false,
+                    "description": "One length for the whole path, shared by the segments in proportion to their lengths."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "per_segment": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/Span"
+                            }
+                        }
+                    },
+                    "required": [
+                        "per_segment"
+                    ],
+                    "additionalProperties": false,
+                    "description": "One length per segment, in order."
+                }
+            ],
+            "description": "How long a slide takes to move along its path."
+        },
+        "NoteModifiers": {
+            "type": "object",
+            "properties": {
+                "is_break": {
+                    "type": "boolean",
+                    "description": "A break note, worth more score and judged more strictly."
+                },
+                "is_ex": {
+                    "type": "boolean",
+                    "description": "An EX note, which turns any hit within the judgment window into the best judgment."
+                },
+                "is_mine": {
+                    "type": "boolean",
+                    "description": "A mine that must not be touched (MajSimai `m`)."
+                }
+            },
+            "description": "Flags that change how a note is judged or scored."
+        },
+        "SpeedChange": {
+            "type": "object",
+            "properties": {
+                "beat": {
+                    "$ref": "#/$defs/Rational",
+                    "description": "Where the multiplier takes effect."
+                },
+                "target": {
+                    "$ref": "#/$defs/SpeedTarget",
+                    "description": "What the multiplier applies to."
+                },
+                "multiplier": {
+                    "$ref": "#/$defs/Rational",
+                    "description": "The multiplier. 1 is the player's chosen speed."
+                }
+            },
+            "required": [
+                "beat",
+                "target",
+                "multiplier"
+            ],
+            "description": "A visual speed multiplier that takes effect at a beat. It changes only how notes move, not when they are judged."
+        },
+        "SpeedTarget": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "notes",
+                    "description": "How fast notes approach (MajSimai `<HS*x>`)."
+                },
+                {
+                    "type": "string",
+                    "const": "slides",
+                    "description": "How fast slide paths appear (MajSimai `<SV*x>`)."
+                }
+            ],
+            "description": "Which notes a scroll speed change applies to."
+        },
+        "LinePlayfield": {
+            "type": "object",
+            "properties": {
+                "canvas_width": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "The canvas width in coordinate units."
+                },
+                "canvas_height": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "The canvas height in coordinate units."
+                },
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/JudgeLine"
+                    },
+                    "description": "The judgment lines."
+                }
+            },
+            "required": [
+                "canvas_width",
+                "canvas_height",
+                "lines"
+            ],
+            "description": "The judgment line playfield of a chart."
+        },
+        "JudgeLine": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/ObjectId",
+                    "description": "The stable ID."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "A name shown in editors."
+                },
+                "texture": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "An image drawn instead of the default line, as a resource path."
+                },
+                "parent": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/ObjectId"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The line whose position this line follows."
+                },
+                "rotate_with_parent": {
+                    "type": "boolean",
+                    "description": "Whether the line also follows its parent's rotation."
+                },
+                "z_order": {
+                    "type": "integer",
+                    "format": "int32",
+                    "description": "Drawing order. Larger values are drawn on top.",
+                    "default": 0
+                },
+                "is_cover": {
+                    "type": "boolean",
+                    "description": "Whether notes are hidden while they are on the far side of the line.",
+                    "default": false
+                },
+                "bpm_factor": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "A multiplier on the chart tempo for this line's beat positions. 1 uses the chart tempo.",
+                    "default": 1.0
+                },
+                "layers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/EventLayer"
+                    },
+                    "description": "Basic animation layers whose values add up."
+                },
+                "extended": {
+                    "$ref": "#/$defs/ExtendedEvents",
+                    "description": "Other animations.",
+                    "default": {}
+                },
+                "controls": {
+                    "$ref": "#/$defs/LineControls",
+                    "description": "Curves that change how notes look by their distance from the line."
+                },
+                "notes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/LineNote"
+                    },
+                    "description": "The notes, sorted by beat."
+                },
+                "extensions": {
+                    "$ref": "#/$defs/Extensions",
+                    "description": "Extension data."
+                }
+            },
+            "required": [
+                "id"
+            ],
+            "description": "A judgment line with its animations and notes."
+        },
+        "EventLayer": {
+            "type": "object",
+            "properties": {
+                "move_x": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Event"
+                    },
+                    "description": "Horizontal position."
+                },
+                "move_y": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Event"
+                    },
+                    "description": "Vertical position."
+                },
+                "rotate": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Event"
+                    },
+                    "description": "Rotation."
+                },
+                "alpha": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Event"
+                    },
+                    "description": "Opacity."
+                },
+                "speed": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Event"
+                    },
+                    "description": "How fast notes approach the line."
+                }
+            },
+            "description": "One layer of basic line animations. The values of all layers add up."
+        },
+        "Event": {
+            "type": "object",
+            "properties": {
+                "start": {
+                    "$ref": "#/$defs/Rational",
+                    "description": "The beat where the change starts."
+                },
+                "end": {
+                    "$ref": "#/$defs/Rational",
+                    "description": "The beat where the change ends."
+                },
+                "from": {
+                    "$ref": "#/$defs/EventValue",
+                    "description": "The value at `start`."
+                },
+                "to": {
+                    "$ref": "#/$defs/EventValue",
+                    "description": "The value at `end`."
+                },
+                "easing": {
+                    "$ref": "#/$defs/Easing",
+                    "description": "How the value moves between the two."
+                },
+                "extensions": {
+                    "$ref": "#/$defs/Extensions",
+                    "description": "Extension data, such as format-specific fields."
+                }
+            },
+            "required": [
+                "start",
+                "end",
+                "from",
+                "to",
+                "easing"
+            ],
+            "description": "A value that changes from `from` to `to` between two beats."
+        },
+        "EventValue": {
+            "anyOf": [
+                {
+                    "type": "number",
+                    "format": "double",
+                    "description": "A number, such as a position or an angle."
+                },
+                {
+                    "type": "array",
+                    "items": {
+                        "type": "integer",
+                        "format": "uint8",
+                        "minimum": 0,
+                        "maximum": 255
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "An RGB color."
+                },
+                {
+                    "type": "string",
+                    "description": "Text shown on the line."
+                }
+            ],
+            "description": "The value of an animation event."
+        },
+        "Easing": {
+            "type": "object",
+            "properties": {
+                "curve": {
+                    "$ref": "#/$defs/EasingCurve",
+                    "description": "The curve."
+                },
+                "range": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "items": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "Only this part of the curve is used, as fractions of its input from 0 to 1. `None` uses the whole curve."
+                },
+                "bezier": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "items": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "description": "A cubic Bézier curve that replaces `curve`, given as the two control points `[x1, y1, x2, y2]`."
+                }
+            },
+            "required": [
+                "curve"
+            ],
+            "description": "How an event's value moves over time."
+        },
+        "EasingCurve": {
+            "type": "string",
+            "enum": [
+                "linear",
+                "sine_in",
+                "sine_out",
+                "sine_in_out",
+                "quad_in",
+                "quad_out",
+                "quad_in_out",
+                "cubic_in",
+                "cubic_out",
+                "cubic_in_out",
+                "quart_in",
+                "quart_out",
+                "quart_in_out",
+                "quint_in",
+                "quint_out",
+                "quint_in_out",
+                "expo_in",
+                "expo_out",
+                "expo_in_out",
+                "circ_in",
+                "circ_out",
+                "circ_in_out",
+                "back_in",
+                "back_out",
+                "back_in_out",
+                "elastic_in",
+                "elastic_out",
+                "elastic_in_out",
+                "bounce_in",
+                "bounce_out",
+                "bounce_in_out"
+            ],
+            "description": "A named easing curve that shapes how an animated value moves from its start to its end."
+        },
+        "ExtendedEvents": {
+            "type": "object",
+            "properties": {
+                "scale_x": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Event"
+                    },
+                    "description": "Horizontal scale."
+                },
+                "scale_y": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Event"
+                    },
+                    "description": "Vertical scale."
+                },
+                "color": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Event"
+                    },
+                    "description": "Line color."
+                },
+                "text": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Event"
+                    },
+                    "description": "Text drawn instead of the line."
+                },
+                "incline": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Event"
+                    },
+                    "description": "Tilt towards the viewer."
+                }
+            },
+            "description": "Animations beyond the basic layers. They do not stack."
+        },
+        "LineControls": {
+            "type": "object",
+            "properties": {
+                "alpha": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ControlPoint"
+                    },
+                    "description": "Multiplies the note's opacity."
+                },
+                "position_x": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ControlPoint"
+                    },
+                    "description": "Multiplies the note's position along the line."
+                },
+                "size": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ControlPoint"
+                    },
+                    "description": "Multiplies the note's size."
+                },
+                "y": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ControlPoint"
+                    },
+                    "description": "Multiplies the note's distance from the line."
+                },
+                "skew": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ControlPoint"
+                    },
+                    "description": "Skews the note."
+                }
+            },
+            "description": "Curves that change how a line's notes look by how far they are from the line, like RPE's `alphaControl`,\n`posControl`, `sizeControl`, `yControl` and `skewControl`. Points are in order of distance. An empty curve\nchanges nothing."
+        },
+        "ControlPoint": {
+            "type": "object",
+            "properties": {
+                "distance": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "How far a note is from the line, in the units RPE uses for it."
+                },
+                "value": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "The value at this distance: a multiplier, or the skew for [`LineControls::skew`]."
+                },
+                "curve": {
+                    "$ref": "#/$defs/EasingCurve",
+                    "description": "How the value moves from this point to the next."
+                }
+            },
+            "required": [
+                "distance",
+                "value"
+            ],
+            "description": "One point of a control curve."
+        },
+        "LineNote": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/ObjectId",
+                    "description": "The stable ID."
+                },
+                "kind": {
+                    "$ref": "#/$defs/LineNoteKind",
+                    "description": "The kind of note."
+                },
+                "beat": {
+                    "$ref": "#/$defs/Rational",
+                    "description": "The beat where the note reaches the line."
+                },
+                "end_beat": {
+                    "$ref": "#/$defs/Rational",
+                    "description": "The beat where a hold ends. Equal to `beat` for other kinds."
+                },
+                "position_x": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "The position along the line, in canvas units from the line's center."
+                },
+                "side": {
+                    "$ref": "#/$defs/LineSide",
+                    "description": "Which side the note falls from.",
+                    "default": "above"
+                },
+                "is_fake": {
+                    "type": "boolean",
+                    "description": "A fake note is drawn but never judged."
+                },
+                "speed": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "A multiplier on the line's speed."
+                },
+                "size": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "A multiplier on the note's width."
+                },
+                "judge_area": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "A multiplier on how far from the note, along the line, a touch still hits it. Independent of `size`; the\nsame as RPE's `judgeArea`."
+                },
+                "y_offset": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "An offset away from the line, in canvas units."
+                },
+                "visible_time": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "How many seconds before its beat the note becomes visible."
+                },
+                "alpha": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "Opacity from 0 to 255."
+                },
+                "hitsound": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A custom hit sound, as a resource path."
+                },
+                "extensions": {
+                    "$ref": "#/$defs/Extensions",
+                    "description": "Extension data."
+                }
+            },
+            "required": [
+                "id",
+                "kind",
+                "beat",
+                "end_beat",
+                "position_x",
+                "speed",
+                "size",
+                "y_offset",
+                "visible_time",
+                "alpha"
+            ],
+            "description": "A note attached to a judgment line."
+        },
+        "LineNoteKind": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "tap",
+                    "description": "Hit when it reaches the line."
+                },
+                {
+                    "type": "string",
+                    "const": "hold",
+                    "description": "Held from its start to its end."
+                },
+                {
+                    "type": "string",
+                    "const": "flick",
+                    "description": "Swiped when it reaches the line."
+                },
+                {
+                    "type": "string",
+                    "const": "drag",
+                    "description": "Touched or slid over when it reaches the line."
+                }
+            ],
+            "description": "The kind of a line note."
+        },
+        "LineSide": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "above",
+                    "description": "From above the line."
+                },
+                {
+                    "type": "string",
+                    "const": "below",
+                    "description": "From below the line."
+                }
+            ],
+            "description": "Which side of the line a note falls from."
+        },
+        "Chart": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "An ID unique within the document, such as `master`."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "The difficulty name shown to players, such as `Master`."
+                },
+                "level": {
+                    "type": "string",
+                    "description": "The level shown to players, such as `13+`. It is text because games write levels differently."
+                },
+                "designer": {
+                    "type": "string",
+                    "description": "Who made the chart."
+                },
+                "music": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The resource ID of the audio this chart is timed against."
+                },
+                "illustration": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The resource ID of the cover image."
+                },
+                "video": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The resource ID of a background video."
+                },
+                "timing": {
+                    "$ref": "#/$defs/Timing",
+                    "description": "How beats map to audio time."
+                },
+                "ring": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/RingPlayfield"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The ring playfield, for ring-style gameplay."
+                },
+                "lines": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/LinePlayfield"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The judgment line playfield, for line-style gameplay."
+                },
+                "extensions": {
+                    "$ref": "#/$defs/Extensions",
+                    "description": "Extension data."
+                }
+            },
+            "required": [
+                "id",
+                "timing"
+            ],
+            "description": "One playable chart of the song, such as one difficulty."
+        },
+        "ChartInfo": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "The difficulty name shown to players.",
+                    "default": ""
+                },
+                "level": {
+                    "type": "string",
+                    "description": "The level shown to players.",
+                    "default": ""
+                },
+                "designer": {
+                    "type": "string",
+                    "description": "Who made the chart.",
+                    "default": ""
+                },
+                "music": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The resource ID of the audio.",
+                    "default": null
+                },
+                "illustration": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The resource ID of the cover image.",
+                    "default": null
+                },
+                "video": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The resource ID of a background video.",
+                    "default": null
+                }
+            },
+            "description": "The properties of a chart that [`Edit::SetChartInfo`] replaces: everything but its ID, timing, playfields and\nextension data."
+        },
+        "ResourceKind": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "music",
+                    "description": "The song audio."
+                },
+                {
+                    "type": "string",
+                    "const": "illustration",
+                    "description": "The cover or background image."
+                },
+                {
+                    "type": "string",
+                    "const": "video",
+                    "description": "A background video."
+                },
+                {
+                    "type": "string",
+                    "const": "hitsound",
+                    "description": "A sound played when a note is hit."
+                },
+                {
+                    "type": "string",
+                    "const": "texture",
+                    "description": "An image used by a judgment line or a note."
+                },
+                {
+                    "type": "string",
+                    "const": "other",
+                    "description": "Anything else."
+                }
+            ],
+            "description": "What a resource is used for."
+        },
+        "Resource": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "The ID charts use to refer to this resource."
+                },
+                "kind": {
+                    "$ref": "#/$defs/ResourceKind",
+                    "description": "What the resource is used for."
+                },
+                "path": {
+                    "type": "string",
+                    "description": "The path relative to the document's folder, with `/` as the separator."
+                },
+                "extensions": {
+                    "$ref": "#/$defs/Extensions",
+                    "description": "Extension data."
+                }
+            },
+            "required": [
+                "id",
+                "kind",
+                "path"
+            ],
+            "description": "A file that charts refer to, stored next to the document."
+        }
+    },
+    "$id": "https://github.com/urntt/universal-rhythm-game/schemas/editor/edits.schema.json"
+}

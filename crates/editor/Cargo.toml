@@ -9,10 +9,15 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 thiserror.workspace = true
 urg-core.workspace = true
 urg-urc.workspace = true
+
+[features]
+# Implements `schemars::JsonSchema` for `Edit` and `ChartInfo`, to generate the JSON Schema of the edits.
+schema = ["urg-urc/schema", "dep:schemars"]
 
 [dev-dependencies]
 proptest.workspace = true

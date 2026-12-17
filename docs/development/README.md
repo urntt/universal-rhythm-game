@@ -46,6 +46,12 @@ git diff schemas/
 
 不更新时，`cargo test` 会因 Schema 与模型不一致而失败。同一测试还用 Schema 检查六个格式的样谱读入后的文档，以及它们按三种非严格策略转换到两种玩法后的结果。
 
+编辑步骤的 Schema `schemas/editor/edits.schema.json` 描述 `urg-editor` 的 `Edit` 列表，即 WebAssembly 库 `chart.edit` 接受的 JSON。它内嵌了 URC 的音符、判定线等定义，所以修改 `Edit` 或 URC 模型后都要重新生成：
+
+```bash
+URG_UPDATE_SCHEMA=1 cargo test -p urg-tests --test edit_schema
+```
+
 ## 健壮性测试
 
 `tests/tests/robustness.rs` 用固定种子随机损坏样谱，默认每种格式 1500 轮。可以用环境变量加大轮数或复现单个种子：

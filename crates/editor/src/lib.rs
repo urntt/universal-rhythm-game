@@ -46,6 +46,7 @@ use urg_urc::{Chart, Document, Metadata, ObjectId, Resource, Timing};
 
 /// One change to a project, addressed by chart ID and object ID.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "edit", rename_all = "snake_case")]
 pub enum Edit {
     /// Replaces the song metadata shared by every chart.
@@ -160,6 +161,7 @@ pub enum Edit {
 /// The properties of a chart that [`Edit::SetChartInfo`] replaces: everything but its ID, timing, playfields and
 /// extension data.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChartInfo {
     /// The difficulty name shown to players.
     #[serde(default)]

@@ -95,7 +95,7 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、Simai、MA2、RPE、PEC�
 | 单元测试 | 各 crate 的 `src` 内 `#[cfg(test)]` |
 | 跨格式转换 | `crates/converter/tests/cross.rs` |
 | 命令行端到端 | `apps/cli/tests/cli.rs`，使用 `tests/samples` 中手写的 CC0 样谱 |
-| Schema | `tests/tests/schema.rs`，检查 `schemas/urc/` 与模型一致，样谱和转换结果都符合 Schema |
+| Schema | `tests/tests/schema.rs`，检查 `schemas/urc/` 与模型一致，样谱和转换结果都符合 Schema；`tests/tests/edit_schema.rs` 检查 `schemas/editor/` 与 `Edit` 一致，用样谱中的音符、判定线和资源构造每一种编辑都符合 Schema，读不了的编辑 Schema 也不接受 |
 | 校验 | `tests/tests/validation.rs`，在样谱副本上逐项制造问题，确认 `validate` 报出对应代码并指向出错的对象 |
 | 边界情况 | `tests/tests/edge_cases.rs`，覆盖导出时跳过或近似的内容、损坏的判定线与父线、自定义画布、重叠音符和 BPM 为 0 等样谱碰不到的分支 |
 | 解包安全 | `tests/tests/unpack.rs`，确认越出目标文件夹的条目、超出条目数或大小上限的压缩包、缺少 `urc.json` 的压缩包在写入前就被拒绝 |
