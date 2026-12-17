@@ -1,0 +1,16 @@
+[package]
+name = "urg-protocol"
+version = "0.1.0-alpha.1"
+description = "Shared message types for Universal Rhythm Game: the live preview link with external chart editors."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -154,6 +154,18 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 例如，想看清一条 Slide，可以先在圆环式下暂停，拖到滑条中段，再切到下落式观察同一时刻的手法。遇到近似映射时，查看差异提示。切换视图不会改写原谱。
 
+## 用外部制谱器实时预览
+
+支持 URG 预览接口的制谱器可以把 URG 当作预览窗口：推送尚未保存的修改，从指定位置试播，控制播放、暂停、跳转和变速，切换玩法与皮肤预设。URG 只接受本机上的连接。
+
+制谱器第一次连接时，URG 会显示它的名称和申请的权限，由你决定授予哪些：
+
+- **读取。** 查看播放位置、判定结果、谱面分析和截图。
+- **控制。** 播放、暂停、跳转、变速，切换玩法和皮肤预设。
+- **编辑。** 打开本机文件，用制谱器推送的谱面替换当前预览。
+
+没有授予的操作不会执行，制谱器会收到原因。之后可以在设置中随时更改。
+
 ## 用自动演示观察手法
 
 在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
@@ -467,6 +479,18 @@ If your device needs to stay on a particular version, check whether it has long-
 Open the preview from the song details. You can switch views during playback or while paused. Ring arranges buttons and touch regions around a circle. Falling uses moving, rotating judgment lines. Switching views preserves both the current position and the playback state.
 
 To inspect a Slide, pause in Ring view, seek to the middle of the path, then switch to Falling to see how you would play it at the same instant. Check the mapping notice for any approximations. Switching views leaves the original chart intact.
+
+## Preview live from an external chart editor
+
+A chart editor that supports the URG preview link can use URG as its preview window. It can push unsaved changes, start playback from a chosen point, control playback, pausing, seeking, and speed, and switch play styles and skin presets. URG only accepts connections from the same computer.
+
+The first time an editor connects, URG shows its name and the permissions it asks for, and you choose which to grant:
+
+- **Read.** See the playback position, judgments, chart analysis, and screenshots.
+- **Control.** Play, pause, seek, change speed, and switch play styles and skin presets.
+- **Edit.** Open files on this computer and replace the current preview with the chart the editor pushes.
+
+URG doesn't carry out anything you haven't granted, and the editor is told why. You can change this later in Settings.
 
 ## Study a pattern with Auto Play
 

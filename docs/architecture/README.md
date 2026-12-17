@@ -42,6 +42,7 @@ crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留�
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置，不依赖其他包
 crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级，不依赖其他包
 crates/plugin (urg-plugin)：插件系统，目前是插件包清单、权限授予、依赖检查与加载顺序、更新检查与版本回退，不依赖其他包
+crates/protocol (urg-protocol)：网络协议与共享数据类型，目前是外部制谱器实时预览的消息、版本协商与授权，不依赖其他包
 crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
@@ -219,6 +220,15 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `load_order(installed, app)` 返回 `LoadOrder`：可加载的插件按依赖先后排列，同层按 ID 排序；其余启用的插件各附一条 `Issue`。重复的 ID 全部不加载（`duplicate`）；插件 API 版本不符（`api`）、缺少授权（`ungranted`）、依赖未安装（`missing`）、依赖版本不符（`conflict`）、依赖被禁用或自身无法加载（`unavailable`），以及循环依赖（`cycle`，列出环上的全部插件）都不加载，依赖它们的插件随之不加载。`check` 只返回问题列表。禁用的插件不出现在两者中。
 - `versions` 对应 VISION 插件管理的版本管理（D156）。插件源列出 `Release`（版本、适用的插件 API 范围、是否已撤回）。`update(id, installed, releases, api)` 选出适用于当前插件 API 的最新未撤回版本：返回 `Available`，附 `is_breaking`（主版本变化，1.0 之前次版本变化）和 `breaks`（依赖要求不再满足的已安装插件）；锁定版本时返回 `Locked`；只有更新的插件 API 才能用的新版本时返回 `NeedsNewerApi`；否则 `UpToDate`。`History` 为每个插件保留最近 2 个离开的旧版本（`KEPT_VERSIONS`），超出的返回给宿主删除；`rollback_targets` 列出比当前旧的保留版本，`roll_back` 换回旧版本并锁定，避免下次检查又更新回去。
 - 插件包 `.urp` 的读取、插件源的协议、运行时和权限隔离尚未实现。
+
+### urg-protocol
+
+网络协议与共享数据类型（D157）。模块 `preview` 对应 VISION 的[外部制谱器联动](../../VISION.md#外部制谱器联动)，规定 WebSocket API 上的消息，传输由宿主实现，只监听本机（默认端口 `DEFAULT_PORT` 47620）。
+
+- 制谱器先发 `Hello`：支持的协议版本、名称、想用的 `Feature`（推送、控制、状态、判定、分析、截图）和申请的 `Scope`（读取、控制、编辑）。`negotiate` 取双方都支持的最新版本（`VERSIONS`，现为 1）和功能交集，没有共同版本时返回 `Refusal`。协议版本按 VISION 的版本管理独立于 URG。
+- 玩家决定授予哪些 scope，URG 用 `Granted` 事件告知，可以随时再发。`authorize(request, welcome, granted)` 先查功能是否协商过，再查 scope 是否授予，不通过时返回 `Denied`。打开文件、重新加载和推送谱面需要编辑权限，播放控制和切换玩法、皮肤预设需要控制权限，其余只需读取。
+- 每条消息是带 `type` 字段的 JSON，`Envelope` 加上可选的 `id`，把 `Done` 和 `Failed` 等回复对应到请求；状态变化和判定等主动推送的事件不带 `id`。推送的谱面为 URC JSON，分析结果与 `urg analyze` 的 JSON 相同，截图为 base64 PNG。
+- WebSocket 服务、配对方式和 HTTP API 尚未实现。
 ### urg-wasm
 
 供网页使用的 WebAssembly 谱面处理库，依赖转换器和各格式适配器，CLI 不依赖它。接口见 [WebAssembly 谱面处理库](wasm.md)。
