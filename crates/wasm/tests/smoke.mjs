@@ -131,7 +131,7 @@ assert.equal(edited.goTo(0), 0);
 assert.equal(edited.goTo(5), 1);
 assert.ok(edited.historySize() > 0);
 const savedHistory = edited.saveHistory();
-const reopened = urg.Chart.read(edited.toUrcJson());
+const reopened = urg.Chart.read(new TextEncoder().encode(edited.toUrcJson()));
 reopened.restoreHistory(savedHistory);
 assert.equal(reopened.undo(), "Remove a note");
 assert.throws(() => reopened.restoreHistory(savedHistory), /document has changed/);
