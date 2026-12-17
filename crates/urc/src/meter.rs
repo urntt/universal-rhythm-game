@@ -83,23 +83,31 @@ pub struct BarPosition {
     pub length: Rational,
 }
 
-/// One stretch of equal bars.
-#[derive(Debug, Clone, Copy)]
-struct Segment {
-    start: Rational,
-    length: Rational,
-    first_bar: i64,
+/// One stretch of equal bars, from one signature to the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BarRun {
+    /// The beat the first bar starts on. The first run starts at beat 0 and also covers the beats before it.
+    pub start: Rational,
+    /// How many beats each bar lasts.
+    pub length: Rational,
+    /// The number of the first bar.
+    pub first_bar: i64,
 }
 
-/// The stretches of equal bars that `meters` makes, in order.
-fn segments(meters: &[Meter]) -> Result<Vec<Segment>, RationalError> {
+/// Returns the stretches of equal bars that `meters` makes, in order, for callers that look up many positions.
+/// There is always at least one.
+///
+/// # Errors
+///
+/// Returns [`RationalError::Overflow`] when a bar number does not fit.
+pub fn runs(meters: &[Meter]) -> Result<Vec<BarRun>, RationalError> {
     let first = meters
         .iter()
         .take_while(|meter| meter.beat <= Rational::ZERO)
         .last()
         .copied()
         .unwrap_or(Meter::COMMON);
-    let mut segments = vec![Segment {
+    let mut segments = vec![BarRun {
         start: Rational::ZERO,
         length: first.bar_length(),
         first_bar: 0,
@@ -111,7 +119,7 @@ fn segments(meters: &[Meter]) -> Result<Vec<Segment>, RationalError> {
         }
         let bars = meter.beat.checked_sub(last.start)?.checked_div(last.length)?.ceil();
         let bars = i64::try_from(bars).map_err(|_| RationalError::Overflow)?;
-        segments.push(Segment {
+        segments.push(BarRun {
             start: meter.beat,
             length: meter.bar_length(),
             first_bar: last.first_bar.checked_add(bars).ok_or(RationalError::Overflow)?,
@@ -126,7 +134,7 @@ fn segments(meters: &[Meter]) -> Result<Vec<Segment>, RationalError> {
 ///
 /// Returns [`RationalError::Overflow`] when the bar number or the beat does not fit.
 pub fn position(meters: &[Meter], beat: Rational) -> Result<BarPosition, RationalError> {
-    let segments = segments(meters)?;
+    let segments = runs(meters)?;
     let segment = segments
         .iter()
         .rev()
@@ -149,7 +157,7 @@ pub fn position(meters: &[Meter], beat: Rational) -> Result<BarPosition, Rationa
 ///
 /// Returns [`RationalError::Overflow`] when the result does not fit.
 pub fn beat_at(meters: &[Meter], bar: i64, beat: Rational) -> Result<Rational, RationalError> {
-    let segments = segments(meters)?;
+    let segments = runs(meters)?;
     let segment = segments
         .iter()
         .rev()

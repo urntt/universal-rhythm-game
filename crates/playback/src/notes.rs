@@ -65,7 +65,7 @@ pub struct NoteIndex {
 impl NoteIndex {
     /// Indexes the notes of `chart`, on both playfields.
     pub fn new(chart: &Chart) -> Self {
-        let timeline = Timeline::new(chart.timing.tempo.clone(), chart.timing.offset);
+        let timeline = Timeline::from_timing(&chart.timing);
         let tempo = &chart.timing.tempo;
         let offset = chart.timing.offset;
         let mut spans = Vec::new();

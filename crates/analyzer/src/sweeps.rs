@@ -173,7 +173,7 @@ pub fn presses(chart: &Chart) -> Vec<Press> {
     let Some(lines) = &chart.lines else {
         return Vec::new();
     };
-    let timeline = Timeline::new(chart.timing.tempo.clone(), chart.timing.offset);
+    let timeline = Timeline::from_timing(&chart.timing);
     let width = if lines.canvas_width > 0.0 {
         lines.canvas_width
     } else {

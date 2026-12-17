@@ -560,6 +560,10 @@ fn charts_give_their_timeline_and_note_times() {
     assert_eq!(timeline.step(1.2, parse_unit("beats", 60).expect("a unit"), 1), 1.5);
     assert_eq!(timeline.step(1.0, parse_unit("frames", 50).expect("a unit"), 1), 1.02);
     assert!(matches!(parse_unit("bars", 60), Err(ApiError::UnknownUnit(name)) if name == "bars"));
+    // Measures follow the chart's time signatures (D231): bars of 3/4 at 120 BPM last 1.5 seconds.
+    let waltz = Chart::read(b"&inote_5=(120){4}||s3/4\n1,2,3,4,E\n", None).expect("the chart reads");
+    let waltz = waltz.timeline(None).expect("the first chart");
+    assert_eq!(waltz.measure_lines(0.0, 3.5), [0.0, 1.5, 3.0]);
     let id = chart.document().charts[0].id.clone();
     assert!(chart.timeline(Some(&id)).is_ok());
     assert!(matches!(chart.notes(Some("nope")), Err(ApiError::UnknownChart(name)) if name == "nope"));

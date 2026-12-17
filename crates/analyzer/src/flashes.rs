@@ -65,7 +65,7 @@ pub fn flashes(chart: &Chart) -> Vec<FlashStretch> {
     let Some(lines) = &chart.lines else {
         return Vec::new();
     };
-    let timeline = Timeline::new(chart.timing.tempo.clone(), chart.timing.offset);
+    let timeline = Timeline::from_timing(&chart.timing);
     let mut found = Vec::new();
     let mut budget = MAX_SAMPLES;
     for (index, line) in lines.lines.iter().enumerate() {

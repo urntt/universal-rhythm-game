@@ -310,7 +310,7 @@ impl KeyJudge {
             return Err(JudgeError::InvalidZones(zones));
         }
         let zones = usize::from(zones);
-        let timeline = Timeline::new(chart.timing.tempo.clone(), chart.timing.offset);
+        let timeline = Timeline::from_timing(&chart.timing);
         let mut notes = Vec::new();
         if let Some(playfield) = &chart.lines {
             for (line, judge_line) in playfield.lines.iter().enumerate() {

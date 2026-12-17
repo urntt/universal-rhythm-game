@@ -1,6 +1,8 @@
 //! Song seconds, beats, measures and frames.
 
 use urg_core::{Rational, TempoMap};
+use urg_urc::Timing;
+use urg_urc::meter::{self, Meter};
 
 /// A unit to step the position by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,18 +77,41 @@ struct Segment {
     seconds_per_beat: f64,
 }
 
+/// A stretch of equal measures, with its start and length also kept as floats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Run {
+    start: Rational,
+    length: Rational,
+    first: i64,
+    start_f64: f64,
+    length_f64: f64,
+}
+
+impl Run {
+    fn new(run: meter::BarRun) -> Self {
+        Self {
+            start: run.start,
+            length: run.length,
+            first: run.first_bar,
+            start_f64: run.start.to_f64(),
+            length_f64: run.length.to_f64(),
+        }
+    }
+}
+
 /// Converts between song seconds, beats and measures for one chart, and steps a position by a [`Unit`].
 ///
 /// Beat and measure lines are worked out exactly from the tempo map and only then turned into floats, so stepping
 /// to a line always lands on the same position however the playhead got near it.
 ///
-/// URC 0.1 does not record a time signature yet, so a measure is four beats unless
-/// [`Timeline::with_beats_per_measure`] says otherwise.
+/// Measures follow the chart's time signatures (D231) when the timeline is made with [`Timeline::from_timing`] or
+/// [`Timeline::with_meters`], by the rules of [`urg_urc::meter`]. Otherwise, or after
+/// [`Timeline::with_beats_per_measure`], every measure has the same number of beats, four unless said otherwise.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Timeline {
     tempo: TempoMap,
     offset: Rational,
-    beats_per_measure: Rational,
+    runs: Vec<Run>,
     segments: Vec<Segment>,
 }
 
@@ -114,23 +139,69 @@ impl Timeline {
         Self {
             tempo,
             offset,
-            beats_per_measure: Rational::from_integer(DEFAULT_BEATS_PER_MEASURE),
+            runs: vec![Self::even(Rational::from_integer(DEFAULT_BEATS_PER_MEASURE))],
             segments,
         }
     }
 
-    /// The same timeline with `beats` beats in a measure. A count that is not positive is ignored.
+    /// A timeline for a chart's timing: its tempo map, offset and time signatures.
+    pub fn from_timing(timing: &Timing) -> Self {
+        Self::new(timing.tempo.clone(), timing.offset).with_meters(&timing.meters)
+    }
+
+    /// Measures of the same length from beat 0 in both directions.
+    fn even(length: Rational) -> Run {
+        Run::new(meter::BarRun {
+            start: Rational::ZERO,
+            length,
+            first_bar: 0,
+        })
+    }
+
+    /// The same timeline with `beats` beats in every measure, in place of any time signatures. A count that is not
+    /// positive is ignored.
     #[must_use]
     pub fn with_beats_per_measure(mut self, beats: Rational) -> Self {
         if beats.is_positive() {
-            self.beats_per_measure = beats;
+            self.runs = vec![Self::even(beats)];
         }
         self
     }
 
-    /// The beats in a measure.
-    pub const fn beats_per_measure(&self) -> Rational {
-        self.beats_per_measure
+    /// The same timeline with measures that follow these time signatures. Signatures whose bars cannot be counted
+    /// leave the measures as they were.
+    #[must_use]
+    pub fn with_meters(mut self, meters: &[Meter]) -> Self {
+        if let Ok(runs) = meter::runs(meters) {
+            self.runs = runs.into_iter().map(Run::new).collect();
+        }
+        self
+    }
+
+    /// The beats in the first measure, which is every measure when the chart has no time signatures.
+    pub fn beats_per_measure(&self) -> Rational {
+        self.runs[0].length
+    }
+
+    /// The run of measures that `beat` falls in.
+    fn run_at(&self, beat: f64) -> Run {
+        let index = self.runs.partition_point(|run| run.start_f64 <= beat).saturating_sub(1);
+        self.runs[index]
+    }
+
+    /// The run of measures that measure `index` belongs to.
+    fn run_of(&self, index: i64) -> Run {
+        let position = self.runs.partition_point(|run| run.first <= index).saturating_sub(1);
+        self.runs[position]
+    }
+
+    /// Whether an exact beat starts a measure.
+    fn is_measure_line(&self, beat: Rational) -> bool {
+        let index = self.runs.partition_point(|run| run.start <= beat).saturating_sub(1);
+        let run = self.runs[index];
+        beat.checked_sub(run.start)
+            .and_then(|since| since.checked_div(run.length))
+            .is_ok_and(Rational::is_integer)
     }
 
     /// The song time, in seconds, of `beat`. Beats too far out to hold exactly are worked out in floats.
@@ -165,22 +236,25 @@ impl Timeline {
     /// Where a song time falls in beats and measures.
     pub fn locate(&self, seconds: f64) -> Location {
         let beat = self.beat_at(seconds);
-        let per_measure = self.beats_per_measure.to_f64();
-        let measure = (beat / per_measure).floor();
+        let run = self.run_at(beat);
+        let measures = ((beat - run.start_f64) / run.length_f64).floor();
         Location {
             seconds,
             beat,
-            measure: float_to_index(measure),
-            beat_in_measure: beat - measure * per_measure,
+            measure: float_to_index(measures).saturating_add(run.first),
+            beat_in_measure: beat - run.start_f64 - measures * run.length_f64,
         }
     }
 
     /// The song time of measure line `index`.
     pub fn measure_seconds(&self, index: i64) -> f64 {
-        Rational::from_integer(index)
-            .checked_mul(self.beats_per_measure)
+        let run = self.run_of(index);
+        let since = i128::from(index) - i128::from(run.first);
+        Rational::new(since, 1)
+            .and_then(|since| since.checked_mul(run.length))
+            .and_then(|beats| run.start.checked_add(beats))
             .map_or_else(
-                |_| self.seconds_at_f64(index as f64 * self.beats_per_measure.to_f64()),
+                |_| self.seconds_at_f64(run.start_f64 + since as f64 * run.length_f64),
                 |beat| self.seconds_at(beat),
             )
     }
@@ -244,7 +318,7 @@ impl Timeline {
             }
             let accent = if !beat.is_integer() {
                 Accent::Subdivision
-            } else if beat.checked_div(self.beats_per_measure).is_ok_and(Rational::is_integer) {
+            } else if self.is_measure_line(beat) {
                 Accent::Measure
             } else {
                 Accent::Beat
@@ -309,7 +383,7 @@ impl Timeline {
                 self.seconds_at(Rational::from_integer(index))
             }),
             Unit::Measures => {
-                let estimate = (self.beat_at(position) / self.beats_per_measure.to_f64()).floor();
+                let estimate = self.locate(position).measure as f64;
                 step_grid(position, count, estimate, |index| self.measure_seconds(index))
             }
             Unit::Frames { per_second } if per_second > 0 => {
@@ -502,6 +576,47 @@ mod tests {
         assert_eq!(waltz.beats_per_measure(), r(3));
         assert_eq!(waltz.step(1.5, Unit::Measures, 1), 3.0);
         assert_eq!(waltz.clone().with_beats_per_measure(r(0)).beats_per_measure(), r(3));
+    }
+
+    #[test]
+    fn measures_follow_the_charts_time_signatures() {
+        // 120 BPM, so a beat is half a second. Bar 1 is cut short at beat 6, where 3/4 starts.
+        let timing = Timing {
+            offset: Rational::ZERO,
+            tempo: TempoMap::constant(r(120)).unwrap(),
+            meters: vec![Meter {
+                beat: r(6),
+                numerator: 3,
+                denominator: 4,
+            }],
+        };
+        let timeline = Timeline::from_timing(&timing);
+        assert_eq!(timeline.measure_lines(0.0, 6.0), [0.0, 2.0, 3.0, 4.5]);
+        let place = timeline.locate(4.0);
+        assert_eq!((place.measure, place.beat_in_measure), (2, 2.0));
+        assert_eq!(timeline.locate(-1.0).measure, -1);
+        assert_eq!(timeline.step(2.5, Unit::Measures, 1), 3.0);
+        assert_eq!(timeline.step(3.0, Unit::Measures, -2), 0.0);
+        assert_eq!(timeline.measures_around(3.2, 3.4, 0, 0), (3.0, 4.5));
+        let accents: Vec<(Rational, Accent)> = timeline
+            .clicks(2.0, 5.0, 1)
+            .into_iter()
+            .filter(|click| click.accent == Accent::Measure)
+            .map(|click| (click.beat, click.accent))
+            .collect();
+        assert_eq!(
+            accents,
+            [
+                (r(4), Accent::Measure),
+                (r(6), Accent::Measure),
+                (r(9), Accent::Measure)
+            ]
+        );
+        // Saying how long a measure is replaces the signatures.
+        assert_eq!(
+            timeline.with_beats_per_measure(r(2)).measure_lines(0.0, 3.0),
+            [0.0, 1.0, 2.0]
+        );
     }
 
     #[test]

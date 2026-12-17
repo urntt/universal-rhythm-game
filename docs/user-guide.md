@@ -241,7 +241,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 修改 BPM 或时间偏移时，可以让音符留在原来的拍位，随新的 BPM 提前或推后；也可以让音符留在原来的时刻，换到新的拍位，并可以同时吸附到网格。保留时刻时，按拍写的长度换算成新的拍数，按秒写的长度保持不变。整个修改是一步编辑，可以一次撤销。
 
-谱面可以记录拍号变化，例如从第 16 拍起改为 3/4。拍号只决定小节怎么划分，不改变音符的时间。每个拍号都从新的一小节开始。Simai 的 `||s3/4` 注释会读成谱面的拍号，写回 Simai 时保留在原来的拍位。
+谱面可以记录拍号变化，例如从第 16 拍起改为 3/4。拍号只决定小节怎么划分，不改变音符的时间。每个拍号都从新的一小节开始。时间轴上的小节线、节拍器每小节第一下的重音、按小节前后跳转和练习片段的小节边界都按拍号划分。Simai 的 `||s3/4` 注释会读成谱面的拍号，写回 Simai 时保留在原来的拍位。
 
 ## 对照其他难度编辑
 
@@ -814,7 +814,7 @@ When you drag with a finger, fine mode moves the note a quarter of the distance 
 
 When you change the BPM or the offset, you can keep notes on their beats, so they move earlier or later with the new BPM, or keep them at their times, so they move to new beats, which you can also snap to the grid. Keeping times turns lengths written in beats into the new number of beats, while lengths written in seconds stay as they are. The whole change is one step you can undo.
 
-A chart can record time signature changes, such as 3/4 from beat 16 on. Time signatures only decide how bars are divided and never move notes in time. Each one starts a new bar. Simai's `||s3/4` comments are read as the chart's time signatures and are written back at the same beats when you save to Simai.
+A chart can record time signature changes, such as 3/4 from beat 16 on. Time signatures only decide how bars are divided and never move notes in time. Each one starts a new bar. Bar lines on the timeline, the metronome's accent on the first click of each bar, stepping by bars and the bar edges of practice loops all follow them. Simai's `||s3/4` comments are read as the chart's time signatures and are written back at the same beats when you save to Simai.
 
 ## Edit against other difficulties
 

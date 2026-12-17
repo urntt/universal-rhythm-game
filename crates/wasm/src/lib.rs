@@ -1180,8 +1180,7 @@ impl Chart {
     ///
     /// Returns the errors of [`Chart::chart`].
     pub fn timeline(&self, chart: Option<&str>) -> Result<urg_playback::Timeline, ApiError> {
-        let timing = &self.chart(chart)?.timing;
-        Ok(urg_playback::Timeline::new(timing.tempo.clone(), timing.offset))
+        Ok(urg_playback::Timeline::from_timing(&self.chart(chart)?.timing))
     }
 
     /// Where each judgment line of a chart is drawn and where it is judged at `beat`, while the game is as `inputs`

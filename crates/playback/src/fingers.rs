@@ -102,7 +102,7 @@ pub struct AutoFingers {
 impl AutoFingers {
     /// Works out the fingers of every note of `chart`'s ring playfield.
     pub fn new(chart: &Chart) -> Self {
-        let timeline = Timeline::new(chart.timing.tempo.clone(), chart.timing.offset);
+        let timeline = Timeline::from_timing(&chart.timing);
         let tempo = &chart.timing.tempo;
         let mut strokes = Vec::new();
         if let Some(ring) = &chart.ring {

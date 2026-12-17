@@ -2364,7 +2364,8 @@ impl Timeline {
         .map_err(|error| js_error(&error.into()))
     }
 
-    /// Sets the beats in a measure, 4 unless set. A count that is not above zero is ignored.
+    /// Sets the beats in every measure, in place of the chart's time signatures (D231); measures follow them, or
+    /// are 4 beats when there are none, unless set. A count that is not above zero is ignored.
     #[wasm_bindgen(js_name = setBeatsPerMeasure)]
     pub fn set_beats_per_measure(&mut self, beats: u32) {
         self.0 = self.0.clone().with_beats_per_measure(urg_core::Rational::from(beats));
