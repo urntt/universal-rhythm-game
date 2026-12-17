@@ -1,11 +1,12 @@
-//! Property tests for the PEC, official Phigros and PBC writers: whatever linear motion and notes a judgment line
-//! chart has, writing it and reading it back keeps every note and the value of every property at every moment.
+//! Property tests for the RPE, PEC, official Phigros and PBC writers: whatever linear motion and notes a judgment
+//! line chart has, writing it and reading it back keeps every note and the value of every property at every moment.
 
 use proptest::prelude::*;
 use urg_core::{Rational, TempoChange, TempoMap};
 use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
+use urg_format_rpe::Rpe;
 use urg_urc::animation::number_at;
 use urg_urc::line::{
     Easing, Event, EventLayer, EventValue, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide,
@@ -277,6 +278,18 @@ fn tempo(second: Option<(i128, i64)>) -> TempoMap {
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn rpe_keeps_notes_and_motion(
+        (layers, notes) in lines_strategy(),
+        second in proptest::option::of((1..QUARTERS, 60..240i64)),
+    ) {
+        let document = chart(layers, &notes, true, tempo(second));
+        let written = Rpe.export(&document, &ExportOptions::default()).expect("RPE writes");
+        let read = Rpe.import(&written.bytes).expect("RPE reads back");
+        prop_assert!(read.diagnostics.is_empty(), "{:?}", read.diagnostics);
+        compare(&document, &read.document)?;
+    }
 
     #[test]
     fn pec_keeps_notes_and_motion(
