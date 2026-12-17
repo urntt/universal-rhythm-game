@@ -45,6 +45,8 @@ assert.match(page, /<title>Conversion report: &lt;maidata&gt;\.txt<\/title>/);
 const sourceKeys = conversion.sourceKeys();
 assert.ok(JSON.parse(sourceKeys).every((note) => note.zone === null || (note.zone >= 0 && note.zone < 8)));
 const slidePaths = JSON.parse(conversion.slidePoints());
+const scorePlan = conversion.scorePlan();
+assert.equal(JSON.parse(scorePlan).paths.length, slidePaths.length);
 assert.ok(slidePaths.every((path) => path.track >= 0 && path.points.length > 0));
 const lines = conversion.takeChart();
 assert.throws(() => conversion.takeChart(), /already taken/);
@@ -60,6 +62,11 @@ for (const path of slidePaths) {
     assert.equal(sliding.slideShare(JSON.stringify(path.points), 2), 0);
 }
 assert.throws(() => sliding.slideGrade("{"), /check points/);
+const sourceScore = JSON.parse(sliding.sourceScore(chart, scorePlan));
+assert.equal(sourceScore.achievement, 0);
+assert.ok(sourceScore.unplayed >= 0);
+assert.equal(JSON.parse(sliding.sourceScore(chart, scorePlan, 2)).max_combo, 0);
+assert.throws(() => sliding.sourceScore(chart, "{"), /score plan/);
 assert.deepEqual(Array.from(urg.checkPointWeights(4, 2)), [2, 1, 1, 2]);
 sliding.free();
 assert.equal(lines.format, "urc");

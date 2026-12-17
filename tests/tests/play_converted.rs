@@ -93,4 +93,33 @@ fn a_slide_converted_to_drags_is_graded_from_its_check_points() {
     assert_eq!(mixed(0.05).achievement(), 0.0);
     let partway = mixed(0.75).achievement();
     assert!(partway > 0.0 && partway < 100.0, "{partway}");
+
+    // The whole play against the source chart: the head and the path, by note or with the Drags sharing the path.
+    use urg_gameplay::cross::{Path, Scoring, source_score};
+    let origins: Vec<_> = report
+        .origins
+        .iter()
+        .map(|origin| (origin.note, origin.source))
+        .collect();
+    let paths = [Path {
+        source: path.source,
+        track: path.track,
+        points: &path.points,
+    }];
+    let played = |release: f64, scoring: Scoring| {
+        let mut judge = KeyJudge::new(chart, 1.0).unwrap();
+        judge.press(0.0).unwrap();
+        judge.release(release).unwrap();
+        judge.finish();
+        source_score(&source.charts[0], &origins, &paths, judge.judgments(), scoring)
+    };
+    let by_note = played(1.2, Scoring::Source);
+    assert_eq!(by_note.unplayed, 0);
+    assert_eq!((by_note.score.max_combo(), by_note.score.max_dx_score()), (2, 6));
+    assert_eq!(by_note.score.achievement(), 100.0);
+    let mixed = played(1.2, Scoring::Mixed { end_weight: 2 });
+    assert_eq!(mixed.score.max_combo() as usize, 1 + path.points.len());
+    assert_eq!(mixed.score.achievement(), 100.0);
+    let early = played(0.75, Scoring::Mixed { end_weight: 2 }).score.achievement();
+    assert!(early > 20.0 && early < 100.0, "{early}");
 }

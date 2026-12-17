@@ -233,6 +233,9 @@ pub enum ApiError {
     /// The check points are not a JSON array of note IDs.
     #[error("invalid check points: {0}")]
     CheckPoints(serde_json::Error),
+    /// The score plan is not JSON as `conversion.scorePlan()` returns it.
+    #[error("invalid score plan: {0}")]
+    ScorePlan(serde_json::Error),
     /// The note zones are not a JSON array of IDs and zones.
     #[error("invalid note zones: {0}")]
     NoteZones(serde_json::Error),
@@ -704,6 +707,35 @@ impl Chart {
     ) -> Result<Vec<&'report urg_converter::SlidePoints>, ApiError> {
         let id = &self.chart(chart)?.id;
         Ok(report.slide_points.iter().filter(|path| &path.chart == id).collect())
+    }
+
+    /// What `report`'s conversion made of the source notes of the chart with the ID `chart`, for scoring a play of
+    /// it against the source chart ([`source_score`]). See [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`].
+    pub fn score_plan(&self, report: &urg_converter::Report, chart: Option<&str>) -> Result<ScorePlanJson, ApiError> {
+        let id = &self.chart(chart)?.id;
+        Ok(ScorePlanJson {
+            chart: id.clone(),
+            origins: report
+                .origins
+                .iter()
+                .filter(|origin| &origin.chart == id)
+                .map(|origin| (origin.note, origin.source))
+                .collect(),
+            paths: report
+                .slide_points
+                .iter()
+                .filter(|path| &path.chart == id)
+                .map(|path| PathJson {
+                    source: path.source,
+                    track: path.track,
+                    points: path.points.clone(),
+                })
+                .collect(),
+        })
     }
 
     /// A key judge for a chart with judgment lines, played at `rate`: the full-screen key mode, or with `zones`
@@ -1391,6 +1423,72 @@ pub fn slide_share(
         score.add_check_points(Kind::Slide, &points);
         score.achievement() / 100.0
     }))
+}
+
+/// What a conversion made of the source notes of one chart, as `conversion.scorePlan()` returns it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ScorePlanJson {
+    /// The ID of the chart, the same in the source and the converted document.
+    pub chart: String,
+    /// Each note of the converted chart and the source note it was made from, in the order they were made.
+    pub origins: Vec<(ObjectId, ObjectId)>,
+    /// The Drags each slide path became.
+    pub paths: Vec<PathJson>,
+}
+
+/// The Drags one path of a source slide became, in [`ScorePlanJson`].
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PathJson {
+    /// The ID of the source slide.
+    pub source: ObjectId,
+    /// Which path of the slide, from 0.
+    pub track: usize,
+    /// The IDs of the Drags, in order along the path.
+    pub points: Vec<ObjectId>,
+}
+
+/// A play scored against its source chart, as the JavaScript API returns it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SourceScoreJson {
+    /// The score.
+    #[serde(flatten)]
+    pub score: RingScoreJson,
+    /// How many judged parts of the source chart made no judged note and are left out of the score.
+    pub unplayed: usize,
+}
+
+/// Scores `judge`'s play of a converted chart against `source`, the chart it was converted from, through `plan`,
+/// JSON as [`Chart::score_plan`] gives: by source note, or with `end_weight` in the mixed way, each Drag of a slide
+/// path in the combo on its own and the Drags sharing the path's score ([`urg_gameplay::cross`]).
+///
+/// # Errors
+///
+/// Returns [`ApiError::ScorePlan`] for JSON that is not such a plan and the errors of [`Chart::chart`] when
+/// `source` has no chart with the plan's ID.
+pub fn source_score(
+    source: &Chart,
+    judge: &urg_gameplay::falling::KeyJudge,
+    plan: &str,
+    end_weight: Option<u32>,
+) -> Result<SourceScoreJson, ApiError> {
+    use urg_gameplay::cross::{self, Path, Scoring};
+    let plan: ScorePlanJson = serde_json::from_str(plan).map_err(ApiError::ScorePlan)?;
+    let chart = source.chart(Some(&plan.chart))?;
+    let paths: Vec<Path<'_>> = plan
+        .paths
+        .iter()
+        .map(|path| Path {
+            source: path.source,
+            track: path.track,
+            points: &path.points,
+        })
+        .collect();
+    let scoring = end_weight.map_or(Scoring::Source, |end_weight| Scoring::Mixed { end_weight });
+    let played = cross::source_score(chart, &plan.origins, &paths, judge.judgments(), scoring);
+    Ok(SourceScoreJson {
+        score: RingScoreJson::from(&played.score),
+        unplayed: played.unplayed,
+    })
 }
 
 /// Checks the challenge `conditions`, a JSON array of [`urg_gameplay::challenge::Condition`], against `judgments`,

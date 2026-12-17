@@ -396,6 +396,21 @@ impl Conversion {
         serde_json::to_string(&keys).map_err(|error| js_error(&error.into()))
     }
 
+    /// What the conversion made of the source notes of the converted chart with the ID `chart`, or the first chart,
+    /// as JSON `{"chart", "origins", "paths"}`: `[note, source]` pairs of IDs and the Drags of each slide path, for
+    /// `keyJudge`'s `sourceScore`. Call it before [`Conversion::take_chart`].
+    #[wasm_bindgen(js_name = scorePlan)]
+    pub fn score_plan(&self, chart: Option<String>) -> Result<String, JsError> {
+        let converted = self
+            .chart
+            .as_ref()
+            .ok_or_else(|| JsError::new("the converted chart was already taken"))?;
+        let plan = converted
+            .score_plan(&self.report, chart.as_deref())
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
+    }
+
     /// The check points of each slide path that became Drags in the converted chart with the ID `chart`, or the
     /// first chart, as JSON `[{"chart", "source", "track", "points"}]`: the source slide's ID, which of its paths
     /// from 0, and the IDs of its Drags in order along the path, for `keyJudge`'s `slideGrade`. Call it before
@@ -830,6 +845,19 @@ impl KeyJudge {
     #[wasm_bindgen(js_name = slideShare)]
     pub fn slide_share(&self, points: &str, end_weight: Option<u32>) -> Result<Option<f64>, JsError> {
         crate::slide_share(self.0.judge(), points, end_weight.unwrap_or(1)).map_err(|error| js_error(&error))
+    }
+
+    /// The play so far scored against `source`, the chart this one was converted from, through `plan` from
+    /// `conversion.scorePlan()`, as JSON like `ringJudge`'s `score()` with `unplayed`, the source notes, slide heads
+    /// and paths that made no judged note and are left out. Without `endWeight` each source note counts once and a
+    /// slide path is graded from its Drags; with it each Drag counts in the combo on its own and the Drags share
+    /// the path's score, the two ends weighing `endWeight` and the others 1. The grades carry over: a Perfect is a
+    /// Critical Perfect, a Good a Great, a Bad a Good.
+    #[wasm_bindgen(js_name = sourceScore)]
+    pub fn source_score(&self, source: &JsChart, plan: &str, end_weight: Option<u32>) -> Result<String, JsError> {
+        let score =
+            crate::source_score(&source.0, self.0.judge(), plan, end_weight).map_err(|error| js_error(&error))?;
+        serde_json::to_string(&score).map_err(|error| js_error(&error.into()))
     }
 
     /// The offsets in seconds of the Taps and Hold heads hit so far, negative when early, without the Drags and

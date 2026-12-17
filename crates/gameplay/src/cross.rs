@@ -1,0 +1,330 @@
+//! Scores a play of a ring chart converted to judgment lines as the source ring chart, as VISION's cross-mode
+//! scoring describes.
+//!
+//! A converted chart is played with [`crate::falling::KeyJudge`], whose score is the target mode's. This module
+//! reads the same judgments again against the source chart, through what the conversion made of each source note,
+//! and gives a [`ring::Score`] of the source chart:
+//!
+//! - [`Scoring::Source`] counts each source note once: a Tap, Touch or Hold takes the grade of the note it became,
+//!   and each slide path the grade of its Drags ([`ring::Grade::of_check_points`]);
+//! - [`Scoring::Mixed`] counts each Drag of a slide path in the combo on its own, while the Drags share the path's
+//!   score ([`ring::Score::add_check_points`]).
+//!
+//! The judgments are carried over, not judged again, so the result is an actual score and not a simulated one. A
+//! judgment-line grade becomes the ring grade [`grade_of`] gives.
+
+use std::collections::{HashMap, HashSet};
+
+use urg_urc::ring::{RingNoteKind, SlideHead};
+use urg_urc::{Chart, ObjectId};
+
+use crate::{falling, ring};
+
+/// How a play of a converted chart is scored against its source chart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Scoring {
+    /// Each source note is one judgment, and a slide path is graded from its Drags as a whole.
+    #[default]
+    Source,
+    /// Each Drag of a slide path is a judgment of its own, and the Drags share the path's score: the two ends weigh
+    /// `end_weight` and every other Drag 1 ([`ring::check_point_weights`]).
+    Mixed {
+        /// The weight of each end of a path.
+        end_weight: u32,
+    },
+}
+
+/// The Drags one path of a source slide became, in order along the path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Path<'points> {
+    /// The ID of the source slide.
+    pub source: ObjectId,
+    /// Which path of the slide, from 0.
+    pub track: usize,
+    /// The IDs of the Drags.
+    pub points: &'points [ObjectId],
+}
+
+/// The score of a play against its source chart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceScore {
+    /// The score, out of the source parts that were played.
+    pub score: ring::Score,
+    /// How many judged parts of the source chart (notes, slide heads and paths) made no note that was judged, and
+    /// so are left out of the score, such as notes the conversion merged into others.
+    pub unplayed: usize,
+}
+
+/// The ring grade a judgment-line grade counts as: a Perfect as a Critical Perfect, a Good as a 1st-band Great, a
+/// Bad as a Good and a Miss as a Miss. The windows of the two modes do not line up, so this follows how much of a
+/// note's score each grade earns in its own mode.
+#[must_use]
+pub const fn grade_of(grade: falling::Grade) -> ring::Grade {
+    match grade {
+        falling::Grade::Perfect => ring::Grade::CriticalPerfect,
+        falling::Grade::Good => ring::Grade::Great1,
+        falling::Grade::Bad => ring::Grade::Good,
+        falling::Grade::Miss => ring::Grade::Miss,
+    }
+}
+
+/// Which way a press `offset` seconds from its note missed its time: early when negative, late when positive.
+#[must_use]
+pub fn timing_of(offset: Option<f64>) -> Option<ring::Timing> {
+    match offset? {
+        offset if offset < 0.0 => Some(ring::Timing::Fast),
+        offset if offset > 0.0 => Some(ring::Timing::Late),
+        _ => None,
+    }
+}
+
+/// One judged part of the source chart, at the song time it was settled.
+enum Part {
+    One(ring::Kind, ring::Grade, Option<ring::Timing>),
+    Points(ring::Kind, Vec<ring::CheckPoint>),
+}
+
+/// Scores `judgments` of the converted chart against the ring notes of `source`. `origins` pairs each note of the
+/// converted chart with the source note it was made from, in the order the conversion made them, and `paths` lists
+/// the Drags of each slide path. The first judged note a source note made that is not a Drag of a path is the note
+/// itself, or the slide's head. The parts are added in the order they were settled, so the combo follows play.
+///
+/// ```
+/// use urg_gameplay::cross::{Scoring, source_score};
+/// use urg_gameplay::falling::{Grade, Judgment};
+/// use urg_urc::{Chart, ObjectId};
+///
+/// let document = urg_urc::package::parse_document_with_diagnostics(
+///     br#"{"format": "urc", "version": "0.1", "metadata": {"title": "Test"}, "charts": [
+///         {"id": "c", "timing": {"tempo": [{"beat": "0", "bpm": "120"}]},
+///          "ring": {"notes": [{"id": 1, "beat": "0", "type": "tap", "key": 1}]}}
+///     ]}"#,
+/// )
+/// .unwrap()
+/// .document;
+/// let source: &Chart = &document.charts[0];
+/// let judgments = [Judgment { id: ObjectId(10), line: 0, grade: Grade::Good, at: 0.1, offset: Some(0.1) }];
+/// let played = source_score(source, &[(ObjectId(10), ObjectId(1))], &[], &judgments, Scoring::Source);
+/// assert_eq!(played.unplayed, 0);
+/// // A Good is a Great, which earns 80% of a Tap.
+/// assert!((played.score.achievement() - 80.0).abs() < 1e-9);
+/// assert_eq!(played.score.fast_late(), (0, 1));
+/// ```
+#[must_use]
+pub fn source_score(
+    source: &Chart,
+    origins: &[(ObjectId, ObjectId)],
+    paths: &[Path<'_>],
+    judgments: &[falling::Judgment],
+    scoring: Scoring,
+) -> SourceScore {
+    let judged: HashMap<ObjectId, &falling::Judgment> =
+        judgments.iter().map(|judgment| (judgment.id, judgment)).collect();
+    let drags: HashSet<ObjectId> = paths.iter().flat_map(|path| path.points.iter().copied()).collect();
+    let mut made: HashMap<ObjectId, Vec<ObjectId>> = HashMap::new();
+    for &(note, from) in origins {
+        made.entry(from).or_default().push(note);
+    }
+    let path_of: HashMap<(ObjectId, usize), &[ObjectId]> = paths
+        .iter()
+        .map(|path| ((path.source, path.track), path.points))
+        .collect();
+
+    let mut parts: Vec<(f64, Part)> = Vec::new();
+    let mut unplayed = 0;
+    let mut one = |id: ObjectId, kind: ring::Kind, parts: &mut Vec<(f64, Part)>| {
+        let judgment = made
+            .get(&id)
+            .into_iter()
+            .flatten()
+            .filter(|note| !drags.contains(note))
+            .find_map(|note| judged.get(note));
+        match judgment {
+            Some(judgment) => parts.push((
+                judgment.at,
+                Part::One(kind, grade_of(judgment.grade), timing_of(judgment.offset)),
+            )),
+            None => unplayed += 1,
+        }
+    };
+    let mut path_parts = Vec::new();
+    for note in source.ring.iter().flat_map(|ring| &ring.notes) {
+        let or_break = |kind: ring::Kind, is_break: bool| if is_break { ring::Kind::Break } else { kind };
+        let is_break = note.modifiers.is_break;
+        match &note.kind {
+            RingNoteKind::Tap { .. } => one(note.id, or_break(ring::Kind::Tap, is_break), &mut parts),
+            RingNoteKind::Touch { .. } => one(note.id, or_break(ring::Kind::Touch, is_break), &mut parts),
+            RingNoteKind::Hold { .. } | RingNoteKind::TouchHold { .. } => {
+                one(note.id, or_break(ring::Kind::Hold, is_break), &mut parts);
+            }
+            RingNoteKind::Slide { head, tracks, .. } => {
+                if !matches!(head, SlideHead::Hidden { .. }) {
+                    one(note.id, or_break(ring::Kind::Tap, is_break), &mut parts);
+                }
+                for (track, path) in tracks.iter().enumerate() {
+                    let kind = or_break(ring::Kind::Slide, path.modifiers.is_break);
+                    path_parts.push((kind, path_of.get(&(note.id, track)).copied()));
+                }
+            }
+            RingNoteKind::Raw { .. } => {}
+        }
+    }
+    for (kind, points) in path_parts {
+        let settled: Option<Vec<&falling::Judgment>> = points
+            .filter(|points| !points.is_empty())
+            .and_then(|points| points.iter().map(|point| judged.get(point).copied()).collect());
+        let Some(settled) = settled else {
+            unplayed += 1;
+            continue;
+        };
+        let at = settled
+            .iter()
+            .map(|judgment| judgment.at)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let hits: Vec<bool> = settled
+            .iter()
+            .map(|judgment| judgment.grade != falling::Grade::Miss)
+            .collect();
+        let part = match scoring {
+            Scoring::Source => Part::One(kind, ring::Grade::of_check_points(&hits), None),
+            Scoring::Mixed { end_weight } => {
+                let weights = ring::check_point_weights(hits.len(), end_weight);
+                let points = hits
+                    .iter()
+                    .zip(weights)
+                    .map(|(&is_hit, weight)| ring::CheckPoint {
+                        grade: if is_hit {
+                            ring::Grade::CriticalPerfect
+                        } else {
+                            ring::Grade::Miss
+                        },
+                        timing: None,
+                        weight,
+                    })
+                    .collect();
+                Part::Points(kind, points)
+            }
+        };
+        parts.push((at, part));
+    }
+
+    parts.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+    let kinds: Vec<ring::Kind> = parts
+        .iter()
+        .map(|(_, part)| match part {
+            Part::One(kind, ..) | Part::Points(kind, _) => *kind,
+        })
+        .collect();
+    let mut score = ring::Score::new(&kinds);
+    for (_, part) in parts {
+        match part {
+            Part::One(kind, grade, timing) => score.add(kind, grade, timing),
+            Part::Points(kind, points) => score.add_check_points(kind, &points),
+        }
+    }
+    SourceScore { score, unplayed }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn judgment(id: u64, grade: falling::Grade, at: f64) -> falling::Judgment {
+        falling::Judgment {
+            id: ObjectId(id),
+            line: 0,
+            grade,
+            at,
+            offset: (grade != falling::Grade::Miss).then_some(0.0),
+        }
+    }
+
+    #[test]
+    fn grades_and_timings_carry_over() {
+        assert_eq!(grade_of(falling::Grade::Bad), ring::Grade::Good);
+        assert_eq!(timing_of(Some(-0.01)), Some(ring::Timing::Fast));
+        assert_eq!(timing_of(Some(0.0)), None);
+        assert_eq!(timing_of(None), None);
+    }
+
+    fn slide_chart() -> Chart {
+        let document = br#"{"format": "urc", "version": "0.1", "metadata": {"title": "Test"}, "charts": [
+            {"id": "c", "timing": {"tempo": [{"beat": "0", "bpm": "120"}]}, "ring": {"notes": [
+                {"id": 1, "beat": "0", "type": "slide", "key": 1, "head": {"kind": "star"}, "tracks": [
+                    {"segments": [{"kind": "straight", "end": 5}],
+                     "wait": {"beats": "1"}, "duration": {"total": {"beats": "1"}}}
+                ]},
+                {"id": 2, "beat": "4", "type": "tap", "key": 3},
+                {"id": 3, "beat": "8", "type": "tap", "key": 4}
+            ]}}
+        ]}"#;
+        urg_urc::package::parse_document_with_diagnostics(document)
+            .expect("a ring chart")
+            .document
+            .charts
+            .remove(0)
+    }
+
+    #[test]
+    fn a_slide_path_is_one_judgment_by_source_and_many_mixed() {
+        let chart = slide_chart();
+        let points = [ObjectId(11), ObjectId(12), ObjectId(13), ObjectId(14)];
+        let origins = [
+            (ObjectId(10), ObjectId(1)),
+            (ObjectId(11), ObjectId(1)),
+            (ObjectId(12), ObjectId(1)),
+            (ObjectId(13), ObjectId(1)),
+            (ObjectId(14), ObjectId(1)),
+            (ObjectId(20), ObjectId(2)),
+        ];
+        let paths = [Path {
+            source: ObjectId(1),
+            track: 0,
+            points: &points,
+        }];
+        let perfect = falling::Grade::Perfect;
+        let judgments = [
+            judgment(10, perfect, 0.0),
+            judgment(11, perfect, 0.5),
+            judgment(12, falling::Grade::Miss, 0.6),
+            judgment(13, falling::Grade::Miss, 0.7),
+            judgment(14, perfect, 1.0),
+            judgment(20, perfect, 2.0),
+        ];
+
+        let by_source = source_score(&chart, &origins, &paths, &judgments, Scoring::Source);
+        // The Tap of beat 8 made no note.
+        assert_eq!(by_source.unplayed, 1);
+        let score = &by_source.score;
+        // Head, path and Tap: the path is a Perfect from its two ends.
+        assert_eq!(score.count(ring::Grade::CriticalPerfect), 2);
+        assert_eq!(score.count(ring::Grade::Perfect2), 1);
+        assert_eq!((score.combo(), score.max_dx_score()), (3, 9));
+        assert!((score.achievement() - 100.0).abs() < 1e-9);
+
+        let mixed = source_score(&chart, &origins, &paths, &judgments, Scoring::Mixed { end_weight: 2 });
+        let score = &mixed.score;
+        // Head, four Drags and the Tap; the Drags break the combo in the middle.
+        assert_eq!(score.count(ring::Grade::Miss), 2);
+        assert_eq!((score.combo(), score.max_combo()), (2, 2));
+        // The path earns 4 of 6 shares of 1500: 1000 of 2500 base in all, plus 1000 for the head and Tap.
+        assert!((score.achievement() - 2000.0 / 2500.0 * 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_path_with_an_unjudged_drag_is_unplayed() {
+        let chart = slide_chart();
+        let points = [ObjectId(11), ObjectId(12)];
+        let paths = [Path {
+            source: ObjectId(1),
+            track: 0,
+            points: &points,
+        }];
+        let origins = [(ObjectId(11), ObjectId(1)), (ObjectId(12), ObjectId(1))];
+        let judgments = [judgment(11, falling::Grade::Perfect, 0.5)];
+        let played = source_score(&chart, &origins, &paths, &judgments, Scoring::Source);
+        // The head made no note of its own, the path is not settled and the Taps made nothing.
+        assert_eq!(played.unplayed, 4);
+        assert_eq!(played.score.max_dx_score(), 0);
+    }
+}

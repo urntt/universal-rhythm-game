@@ -19,6 +19,9 @@
 //!
 //! [`calibration`] suggests an input offset from taps along with a beat or from the press offsets of earlier runs.
 //!
+//! [`cross`] scores a play of a ring chart converted to judgment lines as the source chart, by note or with each
+//! slide path's Drags sharing its score.
+//!
 //! [`challenge`] fails a run on a Miss, a broken combo, a grade below a chosen tier, too many misses or an empty
 //! life bar, with the judgments of either judge.
 //!
@@ -71,6 +74,7 @@
 
 pub mod calibration;
 pub mod challenge;
+pub mod cross;
 pub mod falling;
 pub mod practice;
 pub mod replay;

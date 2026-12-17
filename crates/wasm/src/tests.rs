@@ -1106,4 +1106,24 @@ fn converted_slides_are_graded_from_their_check_points() {
         crate::slide_share(&judge, "[", 1),
         Err(ApiError::CheckPoints(_))
     ));
+
+    let plan = serde_json::to_string(&lines.score_plan(&report, None).expect("the first chart")).expect("JSON");
+    let missed = crate::source_score(&ring, &judge, &plan, None).expect("a score");
+    assert_eq!((missed.unplayed, missed.score.achievement), (0, 0.0));
+    assert_eq!(missed.score.max_dx_score, 6);
+    let mixed = crate::source_score(&ring, &judge, &plan, Some(2)).expect("a score");
+    assert_eq!(mixed.score.counts["miss"] as usize, 1 + paths[0].points.len());
+    assert!(matches!(
+        crate::source_score(&ring, &judge, "{", None),
+        Err(ApiError::ScorePlan(_))
+    ));
+    let other = plan.replacen(
+        &format!("\"{}\"", lines.chart(None).expect("a chart").id),
+        "\"none\"",
+        1,
+    );
+    assert!(matches!(
+        crate::source_score(&ring, &judge, &other, None),
+        Err(ApiError::UnknownChart(_))
+    ));
 }
