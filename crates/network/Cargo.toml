@@ -1,0 +1,19 @@
+[package]
+name = "urg-network"
+version = "0.1.0-alpha.1"
+description = "Network client for Universal Rhythm Game: servers, accounts, sign-in at start and where scores go."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

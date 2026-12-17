@@ -864,6 +864,14 @@ assert.deepEqual(
     ["example.org", true, "play", "c1"],
 );
 assert.throws(() => urg.openShareLink("https://example.org/s/room/a"), /unknown kind/);
+const servers = JSON.stringify({ servers: [{ host: "a.example", allows_guests: true }], sync_targets: ["a.example"] });
+assert.deepEqual(JSON.parse(urg.checkServers(servers)).sessions, [{ host: "a.example", session: { kind: "guest" } }]);
+assert.deepEqual(
+    JSON.parse(urg.uploadTargets(servers, "b.example")).map((upload) => upload.host),
+    ["b.example", "a.example"],
+);
+assert.deepEqual(JSON.parse(urg.uploadTargets(servers)), []);
+assert.throws(() => urg.checkServers("[1]"), /invalid server directory/);
 const phiraInfo = new TextEncoder().encode("hitFx: [5, 6]\nholdAtlas: [50, 50]\nholdAtlasMH: [50, 110]\n");
 const phiraPack = JSON.parse(urg.readPhiraPack(phiraInfo, JSON.stringify(["drag.png", "hit_fx.png"])));
 assert.deepEqual(phiraPack.provides, ["notes", "effects"]);

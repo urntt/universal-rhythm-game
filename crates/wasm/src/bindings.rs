@@ -453,6 +453,26 @@ pub fn resolve_theme(theme: &str, system: Option<String>, artwork: Option<Vec<u8
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// What a profile's servers do (D193). `directory` is JSON `{servers, default_server, sync_targets}`, each optional;
+/// a server is `{host, name, allows_guests, accounts, active}` and an account `{name, auto_login}`. Returns JSON
+/// `{sessions, problems}`: for each server its `host` and what it does at start, `{kind: "account", account}`,
+/// `{kind: "guest"}` or `{kind: "signed_out"}`, then each problem as `{kind, host, account?}`. Throws for a
+/// directory that cannot be read.
+#[wasm_bindgen(js_name = checkServers)]
+pub fn check_servers(directory: &str) -> Result<String, JsError> {
+    let view = crate::check_servers(directory).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
+/// Where a score goes (D193): the server the chart came from, `source`, then each extra target in the directory,
+/// as JSON `[{host, account, is_source}]`, with `account` `null` where the player must sign in first. A chart with
+/// no `source` gives `[]`. Throws for a directory that cannot be read.
+#[wasm_bindgen(js_name = uploadTargets)]
+pub fn upload_targets(directory: &str, source: Option<String>) -> Result<String, JsError> {
+    let targets = crate::upload_targets(directory, source.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&targets).map_err(|error| js_error(&error.into()))
+}
+
 /// Reads a Phira resource pack (D192). `info` is the bytes of its `info.yml` and `files` a JSON array of the file
 /// names in the pack's root. Returns JSON `{info, provides, missing, perfect_color, good_color}`: the settings with
 /// Phira's defaults filled in (colours as `0xAARRGGBB`), the skin components the files provide, the note and hit

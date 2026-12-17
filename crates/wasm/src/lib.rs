@@ -246,6 +246,9 @@ pub enum ApiError {
     /// A share link could not be written or read (D191).
     #[error(transparent)]
     Share(#[from] urg_protocol::share::ShareError),
+    /// A server directory is not JSON as `checkServers` takes it (D193).
+    #[error("invalid server directory: {0}")]
+    Servers(serde_json::Error),
     /// A Phira resource pack cannot be read (D192).
     #[error(transparent)]
     PhiraPack(#[from] urg_resources::phira::PackError),
@@ -3145,6 +3148,39 @@ pub fn resolve_theme(theme: &str, system: Option<&str>, artwork: Option<&[u8]>) 
         accent: theme.accent_color(artwork, shade),
         problems: theme.check(),
     })
+}
+
+/// What a profile's servers do (`urg_network::accounts`, D193).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ServersView {
+    /// What each server does when the app starts.
+    pub sessions: Vec<urg_network::accounts::Start>,
+    /// What cannot be used as it is.
+    pub problems: Vec<urg_network::accounts::Problem>,
+}
+
+/// Reads a profile's server directory, JSON, and gives what each server does at start and its problems (D193).
+///
+/// # Errors
+///
+/// [`ApiError::Servers`] for a directory that is not such JSON.
+pub fn check_servers(directory: &str) -> Result<ServersView, ApiError> {
+    let directory: urg_network::accounts::Directory = serde_json::from_str(directory).map_err(ApiError::Servers)?;
+    Ok(ServersView {
+        sessions: directory.sessions(),
+        problems: directory.check(),
+    })
+}
+
+/// Where a score on a chart from the server `source` goes, by a profile's server directory, JSON (D193). A chart
+/// with no source server gives none.
+///
+/// # Errors
+///
+/// [`ApiError::Servers`] for a directory that is not such JSON.
+pub fn upload_targets(directory: &str, source: Option<&str>) -> Result<Vec<urg_network::accounts::Upload>, ApiError> {
+    let directory: urg_network::accounts::Directory = serde_json::from_str(directory).map_err(ApiError::Servers)?;
+    Ok(directory.upload_targets(source))
 }
 
 /// What a Phira resource pack holds (`urg_resources::phira`, D192).

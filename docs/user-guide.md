@@ -339,6 +339,18 @@ Phira 资源包也可以作为资源包使用。URG 读取其中的 `info.yml`�
 
 检查插件更新时，URG 只提供适用于当前版本的更新。新版本可能不兼容旧数据或其他插件时会特别标出，并列出会受影响的插件；只有更新 URG 后才能用的新版本会提示先更新 URG。锁定版本后不再提供更新。每个插件保留最近两个旧版本，更新后出现问题可以退回，退回后版本自动锁定，需要时再解锁。
 
+## 连接服务器与管理账号
+
+每个本地用户档案有自己的服务器列表，成绩、收藏和设置互不影响。添加服务器时填写它的主机名，需要时加上端口，例如 `urg.example.org` 或 `urg.example.org:8443`。可以同时连接多个服务器，并选择一个作为默认服务器。各服务器的账号彼此独立，使用自托管或社区服务器不需要先注册 URG 官方账号。
+
+同一服务器可以保存多个账号，随时切换。每个账号可以单独开启自动登录。启动时，URG 先用当前账号自动登录；当前账号没有开启自动登录时，改用这个服务器上第一个开启了自动登录的账号；都没有时，允许游客访问的服务器以游客身份打开，其他服务器保持未登录。
+
+成绩默认只上传到谱面来源的服务器，用你在那里的当前账号。你可以另外指定几个服务器同步成绩，它们使用各自的账号。默认服务器不会改变谱面来源；没有服务器来源的本地谱面只保存在本机，不会上传。还没有在某个服务器登录时，URG 会提示你先登录再上传。
+
+## 分享谱面和成绩
+
+分享链接可以指向歌曲、谱面、某种玩法、一段练习区间、回放、成绩、曲单或资源。每个链接有两种写法：`https://` 开头的网页地址可以在浏览器中打开，`urg://` 开头的地址直接打开客户端，两者路径相同。对方能否查看，由服务器在打开时按可见性设置决定，链接本身不带权限。
+
 ## 首次发布作品
 
 新建工程时不会预选许可证。第一次发布谱面、皮肤或模板时，由你为自己创作的内容选择授权方式。
@@ -825,6 +837,18 @@ Enabling a plugin lets it read the chart, draw, play sound, receive input, and k
 Plugins load after the plugins they depend on. A plugin stays unloaded when a plugin it needs is missing, the wrong version, or disabled, when it does not support this version of the plugin interface, when two plugins share the same ID, or when several plugins depend on each other in a loop. The Resources page says why.
 
 When you check for plugin updates, URG only offers updates that work with your current version. Updates that may not work with your old data or other plugins are marked, with a list of the plugins they affect. If a new version needs a newer URG, you're asked to update URG first. Locking a plugin's version stops update offers. URG keeps each plugin's two most recent earlier versions, so you can go back if an update causes problems. Going back locks the version until you unlock it.
+
+## Connect to servers and manage accounts
+
+Each local profile has its own list of servers, and keeps its scores, favorites and settings separate. To add a server, enter its host name, with a port if needed, such as `urg.example.org` or `urg.example.org:8443`. You can connect to several servers at once and choose one as your default. Accounts on different servers are independent, so you don't need an official URG account to use a self-hosted or community server.
+
+You can save several accounts on the same server and switch between them. Each account can sign in automatically. At startup, URG signs in with your current account if it signs in automatically. Otherwise it uses the first account on that server that does. If none does, a server that allows guests opens as a guest, and other servers stay signed out.
+
+Scores upload only to the server the chart came from, with your current account there. You can add other servers to sync scores to, each with its own account. Your default server doesn't change where a chart came from, and a local chart with no server source stays on your device. If you aren't signed in to a server yet, URG asks you to sign in before uploading.
+
+## Share charts and scores
+
+A share link can point to a song, a chart, a way to play it, a practice section, a replay, a score, a playlist or a resource. Each link comes in two forms with the same path: an address starting with `https://` opens in a browser, and one starting with `urg://` opens the client. The server decides whether someone can view it when they open it, based on its visibility settings. The link itself carries no permissions.
 
 ## Publish a work for the first time
 

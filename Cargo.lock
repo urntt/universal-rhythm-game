@@ -1995,6 +1995,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-network"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "urg-platform"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -2128,6 +2137,7 @@ dependencies = [
  "urg-input",
  "urg-library",
  "urg-logging",
+ "urg-network",
  "urg-platform",
  "urg-playback",
  "urg-plugin",

@@ -35,6 +35,7 @@ urg-logging.workspace = true
 urg-platform.workspace = true
 urg-playback.workspace = true
 urg-plugin.workspace = true
+urg-network.workspace = true
 urg-protocol.workspace = true
 urg-resources.workspace = true
 urg-storage.workspace = true

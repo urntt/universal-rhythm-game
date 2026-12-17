@@ -2007,6 +2007,22 @@ fn share_links_are_written_from_json() {
 }
 
 #[test]
+fn servers_sign_in_at_start_and_scores_go_to_the_source() {
+    use urg_network::accounts::Session;
+    let directory = r#"{"servers": [{"host": "a.example", "accounts": [{"name": "rin", "auto_login": true}],
+        "active": "rin"}, {"host": "b.example", "allows_guests": true}], "sync_targets": ["a.example"]}"#;
+    let view = crate::check_servers(directory).unwrap();
+    assert!(view.problems.is_empty());
+    assert_eq!(view.sessions[0].session, Session::Account("rin".into()));
+    assert_eq!(view.sessions[1].session, Session::Guest);
+    let targets = crate::upload_targets(directory, Some("b.example")).unwrap();
+    assert_eq!(targets.len(), 2);
+    assert_eq!(targets[1].account.as_deref(), Some("rin"));
+    assert!(crate::upload_targets(directory, None).unwrap().is_empty());
+    assert!(matches!(crate::check_servers("[1]"), Err(ApiError::Servers(_))));
+}
+
+#[test]
 fn a_phira_pack_reports_its_components_and_missing_images() {
     use urg_resources::skin::Component;
     let info = b"name: Demo\nhitFx: [5, 6]\nholdAtlas: [50, 50]\nholdAtlasMH: [50, 110]\ncolorGood: 0x80112233\n";
