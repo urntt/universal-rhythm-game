@@ -85,6 +85,14 @@ pub enum Mod {
     },
     /// The game plays itself.
     AutoPlay,
+    /// The game plays itself like a person, with each press off by a random offset, as
+    /// [`crate::replay::humanize`] makes it.
+    HumanPlay {
+        /// The seed: the same seed plays the same way.
+        seed: u64,
+        /// The normal spread of the offsets in song seconds, above zero.
+        spread: f64,
+    },
     /// Every ring note is a Break.
     AllBreak,
     /// Every ring note is an EX note.
@@ -135,7 +143,7 @@ impl Mod {
             Self::Rate { .. } | Self::NoteSpeed { .. } => Category::Speed,
             Self::Hidden | Self::Sudden | Self::FadeOut | Self::FadeIn => Category::Visual,
             Self::Strict { .. } | Self::Windows { .. } => Category::Difficulty,
-            Self::AutoPlay => Category::Auto,
+            Self::AutoPlay | Self::HumanPlay { .. } => Category::Auto,
             Self::AllBreak
             | Self::AllEx
             | Self::AllTouch
@@ -153,6 +161,7 @@ impl Mod {
     pub fn makes_easier(&self) -> bool {
         match self {
             Self::AutoPlay
+            | Self::HumanPlay { .. }
             | Self::Practice
             | Self::AllBreak
             | Self::AllEx
@@ -184,6 +193,7 @@ impl Mod {
             Self::Strict { .. } => "strict",
             Self::Windows { .. } => "windows",
             Self::AutoPlay => "auto_play",
+            Self::HumanPlay { .. } => "human_play",
             Self::AllBreak => "all_break",
             Self::AllEx => "all_ex",
             Self::AllTouch => "all_touch",
@@ -199,7 +209,7 @@ impl Mod {
 /// Why a mod's settings were refused.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
 pub enum ModError {
-    /// A rate, note speed or window scale must be a finite number above zero.
+    /// A rate, note speed, window scale or human play spread must be a finite number above zero.
     #[error("mod {index} ({name}) needs a finite number above zero, not {value}")]
     NotPositive {
         /// The place of the mod in the list.
@@ -219,7 +229,8 @@ pub enum Clash {
     Twice,
     /// Two veils hide the same end of the approach.
     SameCover,
-    /// One undoes the other, as All Touch and Touch to Tap, or random note types and All Break.
+    /// One undoes the other, as All Touch and Touch to Tap, random note types and All Break, or auto play and human
+    /// play.
     Opposite,
 }
 
@@ -238,13 +249,14 @@ pub struct Conflict {
 ///
 /// # Errors
 ///
-/// [`ModError::NotPositive`] for the first rate, note speed or window scale that is not a finite number above
-/// zero.
+/// [`ModError::NotPositive`] for the first rate, note speed, window scale or human play spread that is not a finite
+/// number above zero.
 pub fn check(mods: &[Mod]) -> Result<(), ModError> {
     for (index, item) in mods.iter().enumerate() {
         let value = match item {
             Mod::Rate { rate, .. } => *rate,
             Mod::NoteSpeed { scale } | Mod::Windows { scale } => *scale,
+            Mod::HumanPlay { spread, .. } => *spread,
             _ => continue,
         };
         if !value.is_finite() || value <= 0.0 {
@@ -294,7 +306,9 @@ fn clash(a: &Mod, b: &Mod) -> Option<Clash> {
     let pair = |x: &Mod, y: &Mod| {
         matches!(
             (x, y),
-            (Mod::AllTouch, Mod::TouchToTap) | (Mod::RandomTypes { .. }, Mod::AllBreak | Mod::AllEx)
+            (Mod::AllTouch, Mod::TouchToTap)
+                | (Mod::RandomTypes { .. }, Mod::AllBreak | Mod::AllEx)
+                | (Mod::AutoPlay, Mod::HumanPlay { .. })
         )
     };
     if pair(a, b) || pair(b, a) {
@@ -415,6 +429,10 @@ mod tests {
         assert_eq!(Mod::Hidden.category(), Category::Visual);
         assert_eq!(Mod::BreakFlick.category(), Category::Notes);
         assert_eq!(Mod::RandomTypes { seed: 1 }.category(), Category::Fun);
+        let human = Mod::HumanPlay { seed: 1, spread: 0.02 };
+        assert!(human.makes_easier());
+        assert_eq!(conflicts(&[human, Mod::AutoPlay])[0].clash, Clash::Opposite);
+        assert!(check(&[Mod::HumanPlay { seed: 1, spread: -1.0 }]).is_err());
         assert_eq!(
             conflicts(&[Mod::AllEx, Mod::RandomTypes { seed: 1 }])[0].clash,
             Clash::Opposite

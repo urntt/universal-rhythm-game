@@ -155,3 +155,94 @@ fn a_replay_stops_at_the_first_input_the_judge_refuses() {
     recorded.release_key(1, 1.3).expect("a release");
     assert_eq!(recorded.inputs().len(), 3);
 }
+
+/// Checks that each key's inputs never let go of a key that is not down and that the list is in time order.
+fn assert_well_formed(inputs: &[Input]) {
+    let mut down = std::collections::BTreeMap::<usize, i64>::new();
+    for pair in inputs.windows(2) {
+        assert!(pair[0].at() <= pair[1].at(), "{inputs:?}");
+    }
+    for input in inputs {
+        match input {
+            Input::Press { key, .. } => *down.entry(*key).or_default() += 1,
+            Input::Release { key, .. } => {
+                let count = down.entry(*key).or_default();
+                *count -= 1;
+                assert!(*count >= 0, "key {key} let go while up");
+            }
+            Input::Resume { .. } => {}
+        }
+    }
+}
+
+#[test]
+fn humanized_auto_play_still_clears_the_chart_with_some_grades_lost() {
+    let document = urg_format_simai::Simai
+        .import(b"&first=1\n&inote_5=(120){8}1,2,3,4,5,6,7,8,1h[4:1],5,4/6,E\n")
+        .expect("the chart reads")
+        .document;
+    let chart = &document.charts[0];
+    let auto = ring::KeyJudge::new(chart, 1.0, Schemes::AUTO).unwrap();
+    let inputs = auto.auto_inputs();
+    assert_eq!(humanize(&inputs, 3, 0.0), inputs);
+    assert_eq!(humanize(&inputs, 3, f64::NAN), inputs);
+    let mut lost_any = false;
+    for seed in 0..20 {
+        let human = humanize(&inputs, seed, 0.02);
+        assert_eq!(human, humanize(&inputs, seed, 0.02));
+        assert_eq!(human.len(), inputs.len());
+        assert_well_formed(&human);
+        let mut judge = ring::KeyJudge::new(chart, 1.0, Schemes::AUTO).unwrap();
+        play(&mut judge, &human).unwrap();
+        judge.finish();
+        let grades: Vec<_> = judge.judgments().iter().map(|judgment| judgment.grade).collect();
+        assert!(
+            grades.iter().all(|&grade| grade != ring::Grade::Miss),
+            "seed {seed}: {grades:?}"
+        );
+        lost_any |= grades.iter().any(|&grade| grade != ring::Grade::CriticalPerfect);
+    }
+    assert!(lost_any);
+}
+
+#[test]
+fn humanize_keeps_inputs_between_their_resumes() {
+    let inputs = [
+        Input::Press { key: 0, at: 1.0 },
+        Input::Release { key: 0, at: 1.0 },
+        Input::Resume { at: 1.0, held: vec![] },
+        Input::Press { key: 0, at: 1.0 },
+        Input::Press { key: 0, at: 1.5 },
+        Input::Release { key: 0, at: 2.0 },
+        Input::Release { key: 0, at: 2.5 },
+    ];
+    for seed in 0..50 {
+        let human = humanize(&inputs, seed, 0.2);
+        assert_well_formed(&human);
+        let resume = human
+            .iter()
+            .position(|input| matches!(input, Input::Resume { .. }))
+            .unwrap();
+        assert_eq!(resume, 2, "seed {seed}: {human:?}");
+        assert!(human[..2].iter().all(|input| input.at() <= 1.0));
+        assert!(human[3..].iter().all(|input| input.at() >= 1.0));
+    }
+}
+
+#[test]
+fn humanized_falling_auto_play_still_hits_every_note() {
+    let document = lines();
+    let chart = &document.charts[0];
+    let auto = falling::KeyJudge::new(chart, 1.0).unwrap();
+    let human = humanize(&auto.auto_inputs(), 5, 0.01);
+    assert_well_formed(&human);
+    let mut judge = falling::KeyJudge::new(chart, 1.0).unwrap();
+    play(&mut judge, &human).unwrap();
+    judge.finish();
+    assert!(
+        judge
+            .judgments()
+            .iter()
+            .all(|judgment| judgment.grade != falling::Grade::Miss)
+    );
+}

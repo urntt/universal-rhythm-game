@@ -249,6 +249,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
 
+想看接近真人的演示时，可以改用拟人自动游玩。它在自动演示的基础上让每次击打随机提前或推迟一点，偏差大小可以调整，同一个种子每次的结果相同。
+
 例如，想看清两条交叉的 Slide，可以在前后设置 A、B 两个端点，开启区间循环，再把播放倍率调到 0.75×。暂停后逐帧前进，观察两条轨迹何时交叉。
 
 ## 反复查看或练习难段
@@ -731,6 +733,8 @@ From the workbench you can start a test playback (the chart plays itself and the
 ## Study a pattern with Auto Play
 
 Turn on Auto Play in the preview to see automated hits, simulated touch paths, judgment text, and hit effects. The preview shows the demo's combo and score separately from your own results.
+
+For a demo closer to a real player, use human-like auto play instead. It moves each hit of Auto Play a little early or late at random. You can set how far, and the same seed always plays the same way.
 
 For example, set points A and B around two intersecting Slides, loop the section, and slow playback to 0.75×. Pause and step forward one frame at a time to see when the paths cross.
 

@@ -2065,6 +2065,15 @@ impl KeyJudge {
         serde_json::to_string(&self.0.judge().auto_inputs()).map_err(|error| js_error(&error.into()))
     }
 
+    /// The inputs of `autoInputs()` with each press and its release moved by a random offset of normal spread
+    /// `spread` song seconds, picked from `seed` (`urg_gameplay::replay::humanize`, D189), for auto play that plays
+    /// like a person. A spread that is not a finite number above zero moves nothing.
+    #[wasm_bindgen(js_name = humanInputs)]
+    pub fn human_inputs(&self, seed: u32, spread: f64) -> Result<String, JsError> {
+        let inputs = urg_gameplay::replay::humanize(&self.0.judge().auto_inputs(), u64::from(seed), spread);
+        serde_json::to_string(&inputs).map_err(|error| js_error(&error.into()))
+    }
+
     /// Plays `inputs`, JSON as [`KeyJudge::inputs`] gives, as if they had come one by one.
     pub fn replay(&mut self, inputs: &str) -> Result<(), JsError> {
         crate::play_inputs(&mut self.0, inputs).map_err(|error| js_error(&error))
@@ -2254,6 +2263,15 @@ impl RingJudge {
     #[wasm_bindgen(js_name = autoInputs)]
     pub fn auto_inputs(&self) -> Result<String, JsError> {
         serde_json::to_string(&self.0.judge().auto_inputs()).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The inputs of `autoInputs()` with each press and its release moved by a random offset of normal spread
+    /// `spread` song seconds, picked from `seed` (`urg_gameplay::replay::humanize`, D189), for auto play that plays
+    /// like a person. A spread that is not a finite number above zero moves nothing.
+    #[wasm_bindgen(js_name = humanInputs)]
+    pub fn human_inputs(&self, seed: u32, spread: f64) -> Result<String, JsError> {
+        let inputs = urg_gameplay::replay::humanize(&self.0.judge().auto_inputs(), u64::from(seed), spread);
+        serde_json::to_string(&inputs).map_err(|error| js_error(&error.into()))
     }
 
     /// Plays `inputs`, JSON as [`RingJudge::inputs`] gives, as if they had come one by one.

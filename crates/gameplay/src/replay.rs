@@ -268,5 +268,124 @@ fn ring_key(key: usize) -> u8 {
     u8::try_from(key).unwrap_or(u8::MAX)
 }
 
+/// How far [`humanize`] moves a press at most, in multiples of its spread.
+pub const HUMAN_LIMIT: f64 = 2.5;
+
+/// Moves each press of `inputs`, and the release that lets it go, by a random offset with a normal spread of
+/// `spread` song seconds, as VISION's human-like auto play: given [`crate::ring::KeyJudge::auto_inputs`] or
+/// [`crate::falling::KeyJudge::auto_inputs`], it plays the chart the way a good player would, with grades that are
+/// not all perfect.
+///
+/// Each press is paired with the next release of its key, and both move by the same offset, so a key is held as
+/// long as before. Offsets are cut at [`HUMAN_LIMIT`] times the spread. A key's presses keep their order, a release
+/// never comes before its press, and a release that came no later than the key's next press still does, so a key
+/// that was let go between two notes still is. Resume inputs stay where they are and nothing moves across one. A
+/// spread that is not a finite number above zero moves nothing.
+///
+/// The offsets depend only on `seed` and each press's place in the list, so the same seed gives the same inputs.
+///
+/// ```
+/// use urg_gameplay::replay::{Input, humanize};
+///
+/// let inputs = [Input::Press { key: 1, at: 1.0 }, Input::Release { key: 1, at: 1.05 }];
+/// let human = humanize(&inputs, 7, 0.01);
+/// let (Input::Press { at: down, .. }, Input::Release { at: up, .. }) = (&human[0], &human[1]) else {
+///     panic!("a press and its release");
+/// };
+/// assert!((down - 1.0).abs() <= 0.025 && (up - down - 0.05).abs() < 1e-9);
+/// assert_eq!(humanize(&inputs, 7, 0.01), human);
+/// ```
+#[must_use]
+pub fn humanize(inputs: &[Input], seed: u64, spread: f64) -> Vec<Input> {
+    let mut moved = inputs.to_vec();
+    if !(spread.is_finite() && spread > 0.0) {
+        return moved;
+    }
+    let mut start = 0;
+    let mut floor = f64::NEG_INFINITY;
+    while start < moved.len() {
+        let end = moved[start..]
+            .iter()
+            .position(|input| matches!(input, Input::Resume { .. }))
+            .map_or(moved.len(), |offset| start + offset);
+        let ceil = moved.get(end).map_or(f64::INFINITY, Input::at);
+        humanize_stretch(&mut moved[start..end], start, seed, spread, (floor, ceil));
+        floor = ceil;
+        start = end + 1;
+    }
+    // A stable sort keeps a press before its release, and a release before the next press, at the same time.
+    moved.sort_by(|a, b| a.at().total_cmp(&b.at()));
+    moved
+}
+
+/// Moves the presses and releases of one stretch between resumes, the first of which is input `first` of the list.
+fn humanize_stretch(inputs: &mut [Input], first: usize, seed: u64, spread: f64, (floor, ceil): (f64, f64)) {
+    use std::collections::{BTreeMap, VecDeque};
+    // Each key's presses in order, with the release that lets each go.
+    let mut pairs: BTreeMap<usize, Vec<(usize, Option<usize>)>> = BTreeMap::new();
+    let mut open: BTreeMap<usize, VecDeque<usize>> = BTreeMap::new();
+    for (index, input) in inputs.iter().enumerate() {
+        match *input {
+            Input::Press { key, .. } => {
+                let presses = pairs.entry(key).or_default();
+                open.entry(key).or_default().push_back(presses.len());
+                presses.push((index, None));
+            }
+            Input::Release { key, .. } => {
+                if let Some(pair) = open.get_mut(&key).and_then(VecDeque::pop_front) {
+                    pairs.get_mut(&key).expect("the key has presses")[pair].1 = Some(index);
+                }
+            }
+            Input::Resume { .. } => {}
+        }
+    }
+    let limit = HUMAN_LIMIT * spread;
+    for presses in pairs.values() {
+        let mut times: Vec<(f64, f64)> = Vec::with_capacity(presses.len());
+        let mut last = floor;
+        for &(press, _) in presses {
+            let offset = (normal(seed, first + press) * spread).clamp(-limit, limit);
+            let at = (inputs[press].at() + offset).clamp(last, ceil);
+            times.push((at, offset));
+            last = at;
+        }
+        for (place, &(press, release)) in presses.iter().enumerate() {
+            let (down, offset) = times[place];
+            set_at(&mut inputs[press], down);
+            let Some(release) = release else { continue };
+            let mut up = (inputs[release].at() + offset).clamp(down, ceil);
+            if let Some(&(next, _)) = presses.get(place + 1)
+                && inputs[release].at() <= inputs[next].at()
+            {
+                up = up.min(times[place + 1].0);
+            }
+            set_at(&mut inputs[release], up);
+        }
+    }
+}
+
+fn set_at(input: &mut Input, time: f64) {
+    match input {
+        Input::Press { at, .. } | Input::Release { at, .. } | Input::Resume { at, .. } => *at = time,
+    }
+}
+
+/// A standard normal number picked from `seed` and `index`, by the Box–Muller transform.
+fn normal(seed: u64, index: usize) -> f64 {
+    let bits = mix(seed ^ mix(index as u64));
+    // Two uniform numbers from the high and low halves, the first in (0, 1] so its logarithm is finite.
+    let first = (f64::from((bits >> 32) as u32) + 1.0) / 4_294_967_296.0;
+    let second = f64::from(bits as u32) / 4_294_967_296.0;
+    (-2.0 * first.ln()).sqrt() * (std::f64::consts::TAU * second).cos()
+}
+
+/// The SplitMix64 finalizer, which spreads nearby seeds far apart.
+fn mix(seed: u64) -> u64 {
+    let mut z = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
 #[cfg(test)]
 mod tests;
