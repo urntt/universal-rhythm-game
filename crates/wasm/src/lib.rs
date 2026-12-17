@@ -424,6 +424,9 @@ pub enum ApiError {
     /// A sound cue is out of range, or too many sounds would play (D225).
     #[error(transparent)]
     Schedule(#[from] urg_audio::cues::ScheduleError),
+    /// A beat to pose judgment lines at is not a finite number (D228).
+    #[error("invalid beat to pose the lines at: {0}")]
+    PoseBeat(urg_core::RationalError),
     /// The state of play given to an expression is not JSON as expressions read it (D223).
     #[error("the inputs are not an object of b, combo, hit, miss, level, low, mid, high and onset: {0}")]
     PlayState(serde_json::Error),
@@ -1179,6 +1182,52 @@ impl Chart {
     pub fn timeline(&self, chart: Option<&str>) -> Result<urg_playback::Timeline, ApiError> {
         let timing = &self.chart(chart)?.timing;
         Ok(urg_playback::Timeline::new(timing.tempo.clone(), timing.offset))
+    }
+
+    /// Where each judgment line of a chart is drawn and where it is judged at `beat`, while the game is as `inputs`
+    /// says (JSON as [`urg_urc::expression::Inputs`], D223; nothing hit and the music silent when `None`), in the
+    /// order of the chart's lines (D228). A chart without judgment lines gives none. See [`Chart::chart`] for how
+    /// the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`], [`ApiError::PoseBeat`] for a beat that is not a finite number and
+    /// [`ApiError::PlayState`] when `inputs` can't be read.
+    pub fn line_poses(
+        &self,
+        chart: Option<&str>,
+        beat: f64,
+        inputs: Option<&str>,
+    ) -> Result<Vec<LinePoseView>, ApiError> {
+        let chart = self.chart(chart)?;
+        let beat = urg_core::Rational::from_f64_decimal(beat).map_err(ApiError::PoseBeat)?;
+        let inputs = inputs
+            .map(serde_json::from_str::<urg_urc::expression::Inputs>)
+            .transpose()
+            .map_err(ApiError::PlayState)?
+            .unwrap_or_default();
+        let Some(playfield) = &chart.lines else {
+            return Ok(Vec::new());
+        };
+        let poser = urg_urc::animation::Poser::new(playfield);
+        Ok(playfield
+            .lines
+            .iter()
+            .enumerate()
+            .map(|(index, line)| {
+                let drawn = poser.pose_with(index, beat, inputs);
+                let judged = poser.judge_pose_with(index, beat, inputs);
+                LinePoseView {
+                    id: line.id.0,
+                    x: drawn.x,
+                    y: drawn.y,
+                    rotation: drawn.rotation,
+                    judge_x: judged.x,
+                    judge_y: judged.y,
+                    judge_rotation: judged.rotation,
+                }
+            })
+            .collect())
     }
 
     /// Each note and animation start of a chart, tagged for sound cues (`urg_playback::moments`, D225). See
@@ -3489,6 +3538,26 @@ pub fn audio_cues(cues: &str, moments: &str, from: f64, to: f64) -> Result<Vec<u
 pub fn effect_chain(effects: &str, sample_rate: u32, channels: u16) -> Result<urg_audio::effects::Chain, ApiError> {
     let effects: Vec<urg_audio::effects::Effect> = serde_json::from_str(effects).map_err(ApiError::Effects)?;
     Ok(urg_audio::effects::Chain::new(&effects, sample_rate, channels)?)
+}
+
+/// Where a judgment line is drawn and where it is judged at one beat, as [`Chart::line_poses`] gives it (D228).
+/// Positions are canvas pixels from the center, `x` to the right and `y` up; rotations are degrees clockwise.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct LinePoseView {
+    /// The line's ID.
+    pub id: u64,
+    /// Where the line is drawn, across.
+    pub x: f64,
+    /// Where the line is drawn, up.
+    pub y: f64,
+    /// How the drawn line is turned.
+    pub rotation: f64,
+    /// Where the line is judged, across: the same as `x` unless it has judgment layers (D227).
+    pub judge_x: f64,
+    /// Where the line is judged, up.
+    pub judge_y: f64,
+    /// How the line is turned for judgment.
+    pub judge_rotation: f64,
 }
 
 /// The value of an easing expression, as [`expression_value`] gives it.

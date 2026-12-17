@@ -2546,3 +2546,25 @@ fn sound_cues_follow_beats_and_tagged_moments() {
         Err(crate::ApiError::Schedule(_))
     ));
 }
+
+#[test]
+fn line_poses_say_where_lines_are_drawn_and_judged() {
+    let chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    let poses = chart.line_poses(None, 0.0, None).expect("the lines pose");
+    let places: Vec<(f64, f64, f64, f64)> = poses
+        .iter()
+        .map(|pose| (pose.x, pose.y, pose.judge_x, pose.judge_y))
+        .collect();
+    // The child sits 100 pixels above its parent.
+    assert_eq!(places, [(0.0, -250.0, 0.0, -250.0), (0.0, -150.0, 0.0, -150.0)]);
+    assert!(matches!(
+        chart.line_poses(None, f64::NAN, None),
+        Err(crate::ApiError::PoseBeat(_))
+    ));
+    assert!(matches!(
+        chart.line_poses(None, 0.0, Some("[")),
+        Err(crate::ApiError::PlayState(_))
+    ));
+    let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,E\n", None).expect("a Simai chart reads");
+    assert!(ring.line_poses(None, 0.0, None).expect("no lines").is_empty());
+}

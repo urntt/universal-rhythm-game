@@ -169,6 +169,14 @@ assert.throws(
     /half a circle/,
 );
 
+const posed = urg.Chart.read(rpe, "rpe");
+assert.deepEqual(
+    JSON.parse(posed.linePoses(0)).map((pose) => [pose.y, pose.judge_y]),
+    [[-250, -250], [-150, -150]],
+);
+assert.throws(() => posed.linePoses(Number.NaN), /beat to pose/);
+posed.free();
+
 const back = urg.Chart.read(rpe, "rpe").convert("ring").takeChart().export("simai");
 assert.equal(urg.detectFormat(back.bytes), "simai");
 

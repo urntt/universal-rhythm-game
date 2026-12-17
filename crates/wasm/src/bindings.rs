@@ -2024,6 +2024,20 @@ impl JsChart {
             .map_err(|error| js_error(&error))
     }
 
+    /// Where each judgment line of the chart with the ID `chart`, or of the first chart, is drawn and where it is
+    /// judged at `beat`, as JSON `[{id, x, y, rotation, judge_x, judge_y, judge_rotation}]` in the chart's order
+    /// (D228). Positions are canvas pixels from the center with `y` up, rotations degrees clockwise. `inputs` is the
+    /// state of play as `Reactions.inputsAt` gives it, for animations that react to play; leave it out for nothing
+    /// hit and the music silent. Throws for a beat that is not a finite number or `inputs` that can't be read.
+    #[wasm_bindgen(js_name = linePoses)]
+    pub fn line_poses(&self, beat: f64, chart: Option<String>, inputs: Option<String>) -> Result<String, JsError> {
+        let poses = self
+            .0
+            .line_poses(chart.as_deref(), beat, inputs.as_deref())
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&poses).map_err(|error| js_error(&error.into()))
+    }
+
     /// Each note and animation start of the chart with the ID `chart`, or of the first chart, as JSON
     /// `[{beat, tag}]` in order of beat, for `audioCues` (D225). Tags are `note.<kind>` for played notes,
     /// `note_end.hold` where a line Hold ends, `fake.<kind>` for fake line notes and `event.<property>` where a
