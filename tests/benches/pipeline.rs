@@ -1,5 +1,6 @@
 //! Timing of the steps every conversion runs: reading and writing Simai and the judgment line formats (RPE, PEC,
-//! official Phigros JSON and PBC), converting between the two playfields and storing URC JSON. The charts are
+//! official Phigros JSON and PBC), converting between the two playfields and storing URC JSON, and of playing a
+//! chart through the key judges. The charts are
 //! generated, so the numbers compare commits on one machine; they say nothing about real charts or target devices.
 //!
 //! Run with `cargo bench -p urg-tests --bench pipeline`; add `-- simai` to run only the benchmarks whose name has
@@ -243,5 +244,65 @@ fn urc(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, read, conversion, write, urc);
+/// Key inputs for a song of `measures` measures at 180 BPM: one press a frame, cycling through the eight keys, each
+/// let go a frame later.
+fn key_inputs(measures: usize) -> Vec<(u8, bool, f64)> {
+    let frames = measures * 4 * 60 * 60 / 180;
+    (0..frames)
+        .flat_map(|frame| {
+            let key = (frame % 8) as u8 + 1;
+            let at = frame as f64 / 60.0;
+            [(key, true, at), (key, false, at + 1.0 / 60.0)]
+        })
+        .collect()
+}
+
+fn judge(c: &mut Criterion) {
+    use urg_gameplay::ring::{Schemes, SlideScheme, TouchScheme};
+    let mut group = c.benchmark_group("judge");
+    let schemes = Schemes {
+        touch: TouchScheme::Keys,
+        slide: SlideScheme::Keys,
+    };
+    for measures in MEASURES {
+        let mut inputs = key_inputs(measures);
+        inputs.sort_by(|a, b| a.2.total_cmp(&b.2));
+        group.throughput(Throughput::Elements(inputs.len() as u64));
+        let ring = simai_document(measures);
+        group.bench_with_input(BenchmarkId::new("ring_keys", measures), &ring.charts[0], |b, chart| {
+            b.iter(|| {
+                let mut judge = urg_gameplay::ring::KeyJudge::new(chart, 1.0, schemes).expect("a valid rate");
+                for &(key, is_press, at) in &inputs {
+                    let played = if is_press {
+                        judge.press(key, at)
+                    } else {
+                        judge.release(key, at)
+                    };
+                    played.expect("inputs in time order");
+                }
+                judge.finish();
+                black_box(judge.score())
+            });
+        });
+        let lines = lines_document(measures);
+        group.bench_with_input(
+            BenchmarkId::new("lines_keys", measures),
+            &lines.charts[0],
+            |b, chart| {
+                b.iter(|| {
+                    let mut judge = urg_gameplay::falling::KeyJudge::new(chart, 1.0).expect("a valid rate");
+                    for &(_, is_press, at) in &inputs {
+                        let played = if is_press { judge.press(at) } else { judge.release(at) };
+                        played.expect("inputs in time order");
+                    }
+                    judge.finish();
+                    black_box(judge.score())
+                });
+            },
+        );
+    }
+    group.finish();
+}
+
+criterion_group!(benches, read, conversion, write, urc, judge);
 criterion_main!(benches);

@@ -21,6 +21,7 @@ urg-format-pec.workspace = true
 urg-format-pgr.workspace = true
 urg-format-rpe.workspace = true
 urg-format-simai.workspace = true
+urg-gameplay.workspace = true
 urg-urc = { workspace = true, features = ["schema"] }
 jsonschema = { version = "0.66", default-features = false }
 proptest.workspace = true

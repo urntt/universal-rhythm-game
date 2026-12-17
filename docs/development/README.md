@@ -70,7 +70,7 @@ cargo +nightly fuzz run simai -- -max_total_time=60
 
 ## 性能基准
 
-`tests/benches/pipeline.rs` 用 `criterion` 测量 Simai、RPE、PEC、官方谱面和 PBC 的读写、两个方向的转换，以及 URC JSON 的序列化、读取和校验。谱面是生成的：Simai 谱面每小节 16 个音符，含 Tap、双押、Hold、多种 Slide、Touch、绝赞和 EX，每 8 小节变一次 BPM；另有一张 RPE 谱面，两条判定线每拍都移动、旋转和变速，第二条跟随第一条。都分 20 和 200 小节两种长度。结果只用来比较同一台机器上的不同提交，不代表真实谱面或目标设备。
+`tests/benches/pipeline.rs` 用 `criterion` 测量 Simai、RPE、PEC、官方谱面和 PBC 的读写、两个方向的转换，URC JSON 的序列化、读取和校验，以及用两种按键判定游玩整张谱面（`judge` 组：每帧按下一个键，八个键轮流，圆环式用原谱键位的 Touch 和 Slide 方案）。谱面是生成的：Simai 谱面每小节 16 个音符，含 Tap、双押、Hold、多种 Slide、Touch、绝赞和 EX，每 8 小节变一次 BPM；另有一张 RPE 谱面，两条判定线每拍都移动、旋转和变速，第二条跟随第一条。都分 20 和 200 小节两种长度。结果只用来比较同一台机器上的不同提交，不代表真实谱面或目标设备。
 
 ```bash
 cargo bench -p urg-tests --bench pipeline
@@ -78,7 +78,7 @@ cargo bench -p urg-tests --bench pipeline
 cargo bench -p urg-tests --bench pipeline -- convert
 ```
 
-两种长度相差十倍，耗时也应大致相差十倍。明显多于十倍时，说明某一步的耗时随谱面变长而成倍增加，应当找出原因。CI 不测量耗时，只在 Linux 上用 `cargo test -p urg-tests --bench pipeline` 把每项运行一次，确认生成的谱面仍能读写和转换。
+两种长度相差十倍，耗时也应大致相差十倍。明显多于十倍时，说明某一步的耗时随谱面变长而成倍增加，应当找出原因。CI 不测量耗时，只在 Linux 上用 `cargo test -p urg-tests --bench pipeline` 把每项运行一次，确认生成的谱面仍能读写、转换和判定。
 
 ## 工作区结构
 
