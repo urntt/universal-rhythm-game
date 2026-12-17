@@ -588,6 +588,17 @@ assert.deepEqual(keptPitch, { tempo: 0.75, pitch_ratio: 1, needs_stretching: tru
 assert.equal(urg.audioCacheKey(JSON.stringify({ rate: 0.75 })), "tempo0.7500-pitch1.0000");
 assert.throws(() => urg.audioProcessing(JSON.stringify({ rate: 0.1 })));
 
+const audioOutputs = JSON.stringify([{ id: "speakers", is_system_default: true }, { id: "phones" }]);
+const audioSettings = JSON.stringify({ preferred: "phones", profiles: { phones: { audio_offset: 0.2 } } });
+const audioOutput = JSON.parse(urg.selectAudioOutput(audioSettings, audioOutputs));
+assert.equal(audioOutput.id, "phones");
+assert.equal(audioOutput.profile.audio_offset, 0.2);
+const speakersOnly = JSON.stringify([{ id: "speakers", is_system_default: true }]);
+assert.equal(JSON.parse(urg.selectAudioOutput(audioSettings, speakersOnly)).is_preferred, false);
+assert.equal(urg.selectAudioOutput(undefined, "[]"), undefined);
+assert.equal(JSON.parse(urg.checkAudioProfile("{}")).max_voices, 64);
+assert.throws(() => urg.checkAudioProfile(JSON.stringify({ audio_offset: 3 })));
+
 const feedback = JSON.parse(urg.newFeedbackDraft("bug", 0));
 assert.equal(feedback.visibility, "private");
 assert.throws(() => urg.checkFeedback(JSON.stringify(feedback)));

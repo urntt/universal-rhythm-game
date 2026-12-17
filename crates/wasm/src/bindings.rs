@@ -286,6 +286,28 @@ pub fn audio_cache_key(speed: &str) -> Result<Option<String>, JsError> {
     crate::audio_cache_key(speed).map_err(|error| js_error(&error))
 }
 
+/// The output device to play on (D153), as JSON `{id, is_preferred, is_new, profile, dropped}`, or `undefined` when
+/// no device is connected. `settings` is `{preferred, profiles: {id: profile}}` and `outputs` a JSON array of `{id,
+/// name, is_system_default, supports_exclusive, supports_low_latency, sample_rates}`. The preferred device wins
+/// while connected, then the system default, then the first; `dropped` lists `exclusive`, `low_latency` and
+/// `sample_rate` when the device cannot honour them. Throws for JSON that is not as described.
+#[wasm_bindgen(js_name = selectAudioOutput)]
+pub fn select_audio_output(settings: Option<String>, outputs: &str) -> Result<Option<String>, JsError> {
+    crate::select_audio_output(settings.as_deref(), outputs)
+        .map_err(|error| js_error(&error))?
+        .map(|selection| serde_json::to_string(&selection).map_err(|error| js_error(&error.into())))
+        .transpose()
+}
+
+/// The device profile as JSON with its defaults filled in (D153): `{sample_rate, buffer_frames, max_voices,
+/// is_low_latency, is_exclusive, audio_offset, hitsound_offset}`. Throws for a sample rate of 0, a buffer outside
+/// 16 to 16384 frames, 0 or more than 256 sounds at once, or an offset beyond 2 seconds.
+#[wasm_bindgen(js_name = checkAudioProfile)]
+pub fn check_audio_profile(profile: &str) -> Result<String, JsError> {
+    let profile = crate::check_audio_profile(profile).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&profile).map_err(|error| js_error(&error.into()))
+}
+
 /// An empty private feedback draft as JSON (D149), in `category` (`bug`, `feature`, `compatibility`,
 /// `translation` or `other`), saved at `now` in milliseconds since the Unix epoch. Throws for another category.
 #[wasm_bindgen(js_name = newFeedbackDraft)]

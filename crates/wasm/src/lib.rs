@@ -280,10 +280,13 @@ pub enum ApiError {
     /// The chosen directories cannot be used.
     #[error(transparent)]
     Directories(#[from] urg_storage::dirs::Problem),
-    /// A sound, a use, loading limits or a speed are not as `audioLoading`, `audioChunks`, `audioProcessing` and
-    /// `audioCacheKey` take them.
+    /// A sound, a use, loading limits, a speed, output settings or a device profile are not as `audioLoading`,
+    /// `audioChunks`, `audioProcessing`, `audioCacheKey`, `selectAudioOutput` and `checkAudioProfile` take them.
     #[error("invalid audio data: {0}")]
     Audio(serde_json::Error),
+    /// An audio device profile holds a value that cannot be used.
+    #[error(transparent)]
+    AudioProfile(#[from] urg_audio::devices::Invalid),
     /// A playback rate or pitch shift is out of range.
     #[error(transparent)]
     Speed(#[from] urg_audio::speed::Invalid),
@@ -2412,6 +2415,35 @@ pub fn audio_processing(speed: &str) -> Result<urg_audio::speed::Processing, Api
 pub fn audio_cache_key(speed: &str) -> Result<Option<String>, ApiError> {
     let speed: urg_audio::speed::Speed = serde_json::from_str(speed).map_err(ApiError::Audio)?;
     Ok(speed.cache_key())
+}
+
+/// The output device to play on and the settings to open it with (`urg_audio::devices`, D153), or `None` when no
+/// device is connected.
+///
+/// # Errors
+///
+/// [`ApiError::Audio`] for settings or devices that are not such JSON.
+pub fn select_audio_output(
+    settings: Option<&str>,
+    outputs: &str,
+) -> Result<Option<urg_audio::devices::Selection>, ApiError> {
+    let settings: urg_audio::devices::Settings = settings
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(ApiError::Audio)?
+        .unwrap_or_default();
+    let outputs: Vec<urg_audio::devices::Output> = serde_json::from_str(outputs).map_err(ApiError::Audio)?;
+    Ok(urg_audio::devices::select(&settings, &outputs))
+}
+
+/// A device profile with its defaults filled in, if its values can be used (D153).
+///
+/// # Errors
+///
+/// [`ApiError::Audio`] for JSON that is not a profile and [`ApiError::AudioProfile`] for a value out of range.
+pub fn check_audio_profile(profile: &str) -> Result<urg_audio::devices::Profile, ApiError> {
+    let profile: urg_audio::devices::Profile = serde_json::from_str(profile).map_err(ApiError::Audio)?;
+    Ok(profile.check()?)
 }
 
 fn feedback_draft(draft: &str) -> Result<urg_logging::feedback::Draft, ApiError> {

@@ -120,6 +120,8 @@ JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"]
 | `audioChunks(sound, start, end, margin, limits?)` | 从 `start` 到 `end` 秒、前后各多留 `margin` 秒需要的首末块号 `[first, last]`（D152），区间为空时返回 `undefined` |
 | `audioProcessing(speed)` | 某个倍率与音高设置下音频引擎要做的处理 `{tempo, pitch_ratio, needs_stretching}`（D152）。`speed` 为 `{rate, pitch}`，`pitch` 为 `{mode: "keep"}`（默认）、`{mode: "follow_speed"}` 或 `{mode: "shift", semitones}`；倍率不在 0.25–4 或升降超过 12 个半音时抛出错误 |
 | `audioCacheKey(speed)` | 预处理音频缓存的名称（D152），不需要处理或设置无效时返回 `undefined` |
+| `selectAudioOutput(settings?, outputs)` | 要使用的输出设备（D153），返回 `{id, is_preferred, is_new, profile, dropped}`，没有设备时返回 `undefined`。`settings` 为 `{preferred, profiles}`，`outputs` 为 `{id, name, is_system_default, supports_exclusive, supports_low_latency, sample_rates}` 数组；玩家选择的设备连接时优先，其次系统默认，再次第一个；设备不支持的设置列在 `dropped` |
+| `checkAudioProfile(profile)` | 补齐默认值后的设备设置（D153）；采样率为 0、缓冲区不在 16–16384 帧、同时发声数不在 1–256 或偏移超过 2 秒时抛出错误 |
 | `directoryLayout(defaults, settings?, program?)` | 数据、缓存、录像和备份目录（D151），返回 `{directories, outside_program}`。`defaults` 为 `{directories, is_case_insensitive}`，`settings` 为 `{is_portable, directories}`，便携模式需要程序目录 `program`；便携模式缺少程序目录、路径不完整、两类共用目录或目录在缓存目录里时抛出错误 |
 | `directoryMoves(old, new)` | 目录变化后要移动的 `{kind, from, to}` 列表（D151），不含缓存 |
 | `resolveSkin(chart, preset?, packs, priority?)` | 每个皮肤组件的资源来源（D150），返回 `{组件: {source: "chart" \| "player" \| "default", pack?}}`。`chart` 是谱面自带资源的组件数组，`preset` 为 `{components: {组件: 资源包 ID}}`，`packs` 为 `{资源包 ID: {provides: [组件]}}`，`priority` 为 `{prefer, components}`，省略时谱面优先 |

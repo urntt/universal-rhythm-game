@@ -260,6 +260,10 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 可以保存或导出结果，方便对比不同设备和设置。留意标为估算的数值。需要确认从按键到屏幕实际显示反馈的时间时，可用高速摄影同时记录按键和屏幕。
 
+### 输出设备与各自的设置
+
+每个输出设备分别保存采样率、缓冲区大小、最多同时发声数（默认 64）、低延迟模式、独占模式，以及音频和打击音的校准值。你选择的设备断开时，URG 改用系统默认设备，并换成那个设备保存的设置；设备重新连接后再换回来。设备不支持你为它开启的独占模式、低延迟模式或采样率时，这次会暂时关闭这些设置，但不改动保存的值。第一次使用某个设备时，URG 会建议你先校准。
+
 ## 排查显示和启动问题
 
 **应用能打开，但画面异常。** 查看设备不支持的功能和当前生效的兼容措施。可以手动开启兼容模式，或切换到另一个可用的渲染后端。设备用不了所选的渲染后端、刷新率、音频后端或背景视频时，URG 会自动改用可用的选项，并列在兼容措施中；帧率下降时不会自动降低画质。需要记录当前环境时，导出设备兼容性报告。
@@ -559,6 +563,10 @@ Open the calibration center in Settings and start a test manually. Tests leave y
 - **Audio and visuals drift apart.** Run the sync test and compare the offset at the start and end of a long playback session to check for clock drift.
 
 Save or export results to compare devices and settings. Look for values marked as estimates. To measure the time from a keypress to visible feedback, record the key and screen together using a high-speed camera.
+
+### Output devices and their settings
+
+Each output device keeps its own sample rate, buffer size, maximum simultaneous sounds (64 by default), low-latency mode, exclusive mode, and audio and hit sound calibration. If the device you chose disconnects, URG switches to the system default device and uses that device's saved settings. When your device reconnects, URG switches back. If a device doesn't support the exclusive mode, low-latency mode, or sample rate you set for it, URG turns that setting off for now without changing what's saved. The first time you use a device, URG suggests calibrating it.
 
 ## Troubleshoot display and startup issues
 

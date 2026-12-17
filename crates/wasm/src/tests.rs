@@ -1459,6 +1459,26 @@ fn audio_policy_reads_json() {
 }
 
 #[test]
+fn audio_outputs_keep_their_profiles() {
+    let outputs = r#"[{"id": "speakers", "is_system_default": true}, {"id": "phones"}]"#;
+    let settings = r#"{"preferred": "phones", "profiles": {"phones": {"audio_offset": 0.2, "is_exclusive": true}}}"#;
+    let chosen = crate::select_audio_output(Some(settings), outputs).unwrap().unwrap();
+    assert_eq!(chosen.id, "phones");
+    assert_eq!(chosen.profile.audio_offset, 0.2);
+    assert_eq!(chosen.dropped, [urg_audio::devices::Dropped::Exclusive]);
+    assert_eq!(crate::select_audio_output(None, "[]").unwrap(), None);
+    assert!(matches!(
+        crate::select_audio_output(None, "{}"),
+        Err(crate::ApiError::Audio(_))
+    ));
+    assert_eq!(crate::check_audio_profile("{}").unwrap().max_voices, 64);
+    assert!(matches!(
+        crate::check_audio_profile(r#"{"max_voices": 0}"#),
+        Err(crate::ApiError::AudioProfile(_))
+    ));
+}
+
+#[test]
 fn skins_resolve_from_json() {
     use urg_resources::skin::{Component, Source};
     let packs = r#"{"blue": {"provides": ["notes", "hud"]}}"#;

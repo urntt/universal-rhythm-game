@@ -1,7 +1,7 @@
 [package]
 name = "urg-audio"
 version = "0.1.0-alpha.1"
-description = "Audio policy for Universal Rhythm Game: how to load each sound and how speed and pitch combine."
+description = "Audio policy for Universal Rhythm Game: loading, speed and pitch, and output device settings."
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true

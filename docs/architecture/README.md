@@ -35,7 +35,7 @@ crates/gameplay (urg-gameplay)：判定与计分，依赖 crates/playback 和 cr
 crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crates/urc
 crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay 和 crates/urc
 crates/input (urg-input)：键盘绑定，不依赖其他包
-crates/audio (urg-audio)：音频策略，目前是加载方式的选择与变速变调的处理方式，不依赖其他包
+crates/audio (urg-audio)：音频策略，目前是加载方式的选择、变速变调的处理方式与输出设备设置，不依赖其他包
 crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理、数据目录与便携模式、安全模式，不依赖其他包
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置，不依赖其他包
@@ -148,7 +148,8 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `loading::choose(use, sound, limits)` 按用途和长度选择 `Decode`（完整解码）、`Stream`（流式解码）或 `Chunks`（分块缓存）：不超过 10 秒的声音一律完整解码；更长的音效完整解码，游玩和预览用的歌曲流式解码，制谱和练习分块缓存；按 32 位浮点估算的解码后大小超过 64 MiB 时改为流式解码，三个数值都在 `Limits` 里可调。
 - `loading::chunks(sound, start, end, margin, limits)` 给出 A-B 循环或制谱视图需要的块号范围（默认每块 2 秒），前后各多留 `margin` 秒，超出音频的部分截掉。
 - `speed::Speed` 是播放倍率（0.25–4）加音高设置：`Keep` 保持音高（默认）、`FollowSpeed` 随速度变化、`Shift(半音)` 单独升降（最多 ±12）。`processing()` 给出速度、音高比和是否需要时间伸缩：速度与音高比相同时只需重采样。`cache_key()` 给预处理缓存区分不同倍率与音高，不需处理时为 `None`。
-- 解码、时间伸缩算法、输出设备与延迟设置尚未实现。
+- `devices::select(settings, outputs)` 对应[高级音频设置](../../VISION.md#高级音频设置)（D153）：玩家选择的设备连接时用它，否则用系统默认设备，再否则用第一个；返回该设备保存的 `Profile`（采样率、缓冲区帧数、最多同时发声数默认 64、低延迟模式、独占模式、音频与打击音校准偏移），设备不支持的独占、低延迟或采样率在这次关闭并列在 `dropped`，不改动保存的值；没有保存过的设备标为 `is_new`，供宿主提示校准。`Profile::check` 检查采样率非 0、缓冲区 16–16384 帧、发声数 1–256、偏移不超过 2 秒（与校准中心的上限相同）。
+- 解码、时间伸缩算法和设备枚举尚未实现，由宿主负责。
 
 ### urg-library
 
