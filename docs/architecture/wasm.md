@@ -116,6 +116,10 @@ JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"]
 | `answerStatisticsPrompt(saved?, answer?, now)` | 记录玩家对使用情况统计的选择（D145），返回要保存的 JSON：`{state: "not_asked"}`、`{state: "granted", at}`、`{state: "declined", at}` 或 `{state: "dismissed", at}`。`answer` 为 `true`、`false`，不给表示关闭了提示；已作答后再关闭不改变选择 |
 | `statisticsAllowed(saved?, isOffline)` | 是否可以收集和上报统计（D145）：只有同意且不在纯离线模式时为 `true` |
 | `checkStatistics(sample)` | 检查统计样本 `{os, app_version, hardware_class, counts}` 是否只含允许的内容（D145），不符合时抛出错误 |
+| `audioLoading(use, sound, limits?)` | 声音的加载方式（D152）：`decode`、`stream` 或 `chunks`。`use` 为 `effect`、`play`、`preview`、`editor` 或 `practice`，`sound` 为 `{seconds, sample_rate, channels}`，`limits` 为 `{decode_seconds, decode_bytes, chunk_seconds}`，省略时为 10 秒、64 MiB 和 2 秒 |
+| `audioChunks(sound, start, end, margin, limits?)` | 从 `start` 到 `end` 秒、前后各多留 `margin` 秒需要的首末块号 `[first, last]`（D152），区间为空时返回 `undefined` |
+| `audioProcessing(speed)` | 某个倍率与音高设置下音频引擎要做的处理 `{tempo, pitch_ratio, needs_stretching}`（D152）。`speed` 为 `{rate, pitch}`，`pitch` 为 `{mode: "keep"}`（默认）、`{mode: "follow_speed"}` 或 `{mode: "shift", semitones}`；倍率不在 0.25–4 或升降超过 12 个半音时抛出错误 |
+| `audioCacheKey(speed)` | 预处理音频缓存的名称（D152），不需要处理或设置无效时返回 `undefined` |
 | `directoryLayout(defaults, settings?, program?)` | 数据、缓存、录像和备份目录（D151），返回 `{directories, outside_program}`。`defaults` 为 `{directories, is_case_insensitive}`，`settings` 为 `{is_portable, directories}`，便携模式需要程序目录 `program`；便携模式缺少程序目录、路径不完整、两类共用目录或目录在缓存目录里时抛出错误 |
 | `directoryMoves(old, new)` | 目录变化后要移动的 `{kind, from, to}` 列表（D151），不含缓存 |
 | `resolveSkin(chart, preset?, packs, priority?)` | 每个皮肤组件的资源来源（D150），返回 `{组件: {source: "chart" \| "player" \| "default", pack?}}`。`chart` 是谱面自带资源的组件数组，`preset` 为 `{components: {组件: 资源包 ID}}`，`packs` 为 `{资源包 ID: {provides: [组件]}}`，`priority` 为 `{prefer, components}`，省略时谱面优先 |

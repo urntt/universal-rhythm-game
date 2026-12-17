@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "apps/cli",
     "crates/analyzer",
+    "crates/audio",
     "crates/converter",
     "crates/core",
     "crates/editor",
@@ -37,6 +38,7 @@ publish = false
 
 [workspace.dependencies]
 urg-analyzer = { path = "crates/analyzer", version = "0.1.0-alpha.1" }
+urg-audio = { path = "crates/audio", version = "0.1.0-alpha.1" }
 urg-converter = { path = "crates/converter", version = "0.1.0-alpha.1" }
 urg-core = { path = "crates/core", version = "0.1.0-alpha.1" }
 urg-editor = { path = "crates/editor", version = "0.1.0-alpha.1" }

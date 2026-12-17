@@ -244,6 +244,48 @@ pub fn directory_moves(old: &str, new: &str) -> Result<String, JsError> {
     serde_json::to_string(&moves).map_err(|error| js_error(&error.into()))
 }
 
+/// How to load a sound (D152): `decode`, `stream` or `chunks`. `use` is `effect`, `play`, `preview`, `editor` or
+/// `practice`, `sound` is JSON `{seconds, sample_rate, channels}` and `limits` `{decode_seconds, decode_bytes,
+/// chunk_seconds}`, ten seconds, 64 MiB and two seconds without it. Throws for values that are not as described.
+#[wasm_bindgen(js_name = audioLoading)]
+pub fn audio_loading(use_: &str, sound: &str, limits: Option<String>) -> Result<String, JsError> {
+    let strategy = crate::audio_loading(use_, sound, limits.as_deref()).map_err(|error| js_error(&error))?;
+    let name = serde_json::to_value(strategy).map_err(|error| js_error(&error.into()))?;
+    Ok(name.as_str().unwrap_or_default().to_owned())
+}
+
+/// The first and last chunk, as a JSON array `[first, last]`, holding `start` to `end` seconds with `margin` more on
+/// each side (D152), or `undefined` for an empty range. Throws for a sound or limits that are not such JSON.
+#[wasm_bindgen(js_name = audioChunks)]
+pub fn audio_chunks(
+    sound: &str,
+    start: f64,
+    end: f64,
+    margin: f64,
+    limits: Option<String>,
+) -> Result<Option<String>, JsError> {
+    crate::audio_chunks(sound, start, end, margin, limits.as_deref())
+        .map_err(|error| js_error(&error))?
+        .map(|chunks| serde_json::to_string(&chunks).map_err(|error| js_error(&error.into())))
+        .transpose()
+}
+
+/// What the audio engine has to do for a speed (D152), as JSON `{tempo, pitch_ratio, needs_stretching}`. `speed` is
+/// `{rate, pitch}`, with `pitch` `{mode: "keep"}` (the default), `{mode: "follow_speed"}` or `{mode: "shift",
+/// semitones}`. Throws for a rate outside 0.25 to 4 or a shift beyond 12 semitones.
+#[wasm_bindgen(js_name = audioProcessing)]
+pub fn audio_processing(speed: &str) -> Result<String, JsError> {
+    let processing = crate::audio_processing(speed).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&processing).map_err(|error| js_error(&error.into()))
+}
+
+/// The cache name for audio rendered ahead at a speed, or `undefined` when it needs no processing or cannot be used
+/// (D152). Throws for a speed that is not such JSON.
+#[wasm_bindgen(js_name = audioCacheKey)]
+pub fn audio_cache_key(speed: &str) -> Result<Option<String>, JsError> {
+    crate::audio_cache_key(speed).map_err(|error| js_error(&error))
+}
+
 /// An empty private feedback draft as JSON (D149), in `category` (`bug`, `feature`, `compatibility`,
 /// `translation` or `other`), saved at `now` in milliseconds since the Unix epoch. Throws for another category.
 #[wasm_bindgen(js_name = newFeedbackDraft)]

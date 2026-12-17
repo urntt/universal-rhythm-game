@@ -280,6 +280,13 @@ pub enum ApiError {
     /// The chosen directories cannot be used.
     #[error(transparent)]
     Directories(#[from] urg_storage::dirs::Problem),
+    /// A sound, a use, loading limits or a speed are not as `audioLoading`, `audioChunks`, `audioProcessing` and
+    /// `audioCacheKey` take them.
+    #[error("invalid audio data: {0}")]
+    Audio(serde_json::Error),
+    /// A playback rate or pitch shift is out of range.
+    #[error(transparent)]
+    Speed(#[from] urg_audio::speed::Invalid),
     /// A feedback draft cannot be sent, or an attachment cannot be made public.
     #[error(transparent)]
     Feedback(#[from] urg_logging::feedback::Problem),
@@ -2348,6 +2355,63 @@ pub fn directory_moves(old: &str, new: &str) -> Result<Vec<urg_storage::dirs::Mo
     let old = serde_json::from_str(old).map_err(ApiError::DirectoryData)?;
     let new = serde_json::from_str(new).map_err(ApiError::DirectoryData)?;
     Ok(urg_storage::dirs::moves(&old, &new))
+}
+
+fn audio_limits(limits: Option<&str>) -> Result<urg_audio::loading::Limits, ApiError> {
+    Ok(limits
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(ApiError::Audio)?
+        .unwrap_or_default())
+}
+
+/// How to load `sound` for `use_` (`urg_audio::loading`, D152).
+///
+/// # Errors
+///
+/// [`ApiError::Audio`] for a use, sound or limits that are not as described.
+pub fn audio_loading(use_: &str, sound: &str, limits: Option<&str>) -> Result<urg_audio::loading::Strategy, ApiError> {
+    let use_ = serde_json::from_value(serde_json::Value::String(use_.to_owned())).map_err(ApiError::Audio)?;
+    let sound = serde_json::from_str(sound).map_err(ApiError::Audio)?;
+    Ok(urg_audio::loading::choose(use_, &sound, &audio_limits(limits)?))
+}
+
+/// The first and last chunk holding `start` to `end` seconds with `margin` on each side (D152), or `None` for an
+/// empty range.
+///
+/// # Errors
+///
+/// [`ApiError::Audio`] for a sound or limits that are not such JSON.
+pub fn audio_chunks(
+    sound: &str,
+    start: f64,
+    end: f64,
+    margin: f64,
+    limits: Option<&str>,
+) -> Result<Option<[u64; 2]>, ApiError> {
+    let sound = serde_json::from_str(sound).map_err(ApiError::Audio)?;
+    let chunks = urg_audio::loading::chunks(&sound, start, end, margin, &audio_limits(limits)?);
+    Ok(chunks.map(|range| [*range.start(), *range.end()]))
+}
+
+/// What the audio engine has to do for a speed (`urg_audio::speed`, D152).
+///
+/// # Errors
+///
+/// [`ApiError::Audio`] for a speed that is not such JSON and [`ApiError::Speed`] for one out of range.
+pub fn audio_processing(speed: &str) -> Result<urg_audio::speed::Processing, ApiError> {
+    let speed: urg_audio::speed::Speed = serde_json::from_str(speed).map_err(ApiError::Audio)?;
+    Ok(speed.processing()?)
+}
+
+/// The cache name for audio rendered ahead at a speed, or `None` when it needs no processing (D152).
+///
+/// # Errors
+///
+/// [`ApiError::Audio`] for a speed that is not such JSON.
+pub fn audio_cache_key(speed: &str) -> Result<Option<String>, ApiError> {
+    let speed: urg_audio::speed::Speed = serde_json::from_str(speed).map_err(ApiError::Audio)?;
+    Ok(speed.cache_key())
 }
 
 fn feedback_draft(draft: &str) -> Result<urg_logging::feedback::Draft, ApiError> {

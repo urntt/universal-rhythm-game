@@ -577,6 +577,17 @@ assert.deepEqual(JSON.parse(urg.directoryMoves(installed, portable)).map((move) 
 ]);
 assert.throws(() => urg.directoryLayout(dirDefaults, JSON.stringify({ directories: { backups: "/c/b" } })));
 
+const longSong = JSON.stringify({ seconds: 120, sample_rate: 48000, channels: 2 });
+assert.equal(urg.audioLoading("effect", JSON.stringify({ seconds: 0.2, sample_rate: 44100, channels: 1 })), "decode");
+assert.equal(urg.audioLoading("play", longSong), "stream");
+assert.equal(urg.audioLoading("editor", longSong), "chunks");
+assert.deepEqual(JSON.parse(urg.audioChunks(longSong, 10, 15, 1)), [4, 8]);
+assert.equal(urg.audioChunks(longSong, 15, 10, 0), undefined);
+const keptPitch = JSON.parse(urg.audioProcessing(JSON.stringify({ rate: 0.75 })));
+assert.deepEqual(keptPitch, { tempo: 0.75, pitch_ratio: 1, needs_stretching: true });
+assert.equal(urg.audioCacheKey(JSON.stringify({ rate: 0.75 })), "tempo0.7500-pitch1.0000");
+assert.throws(() => urg.audioProcessing(JSON.stringify({ rate: 0.1 })));
+
 const feedback = JSON.parse(urg.newFeedbackDraft("bug", 0));
 assert.equal(feedback.visibility, "private");
 assert.throws(() => urg.checkFeedback(JSON.stringify(feedback)));

@@ -1437,6 +1437,28 @@ fn directories_lay_out_from_json() {
 }
 
 #[test]
+fn audio_policy_reads_json() {
+    use urg_audio::loading::Strategy;
+    let song = r#"{"seconds": 120, "sample_rate": 48000, "channels": 2}"#;
+    assert_eq!(crate::audio_loading("play", song, None).unwrap(), Strategy::Stream);
+    assert_eq!(crate::audio_loading("practice", song, None).unwrap(), Strategy::Chunks);
+    assert!(matches!(
+        crate::audio_loading("radio", song, None),
+        Err(crate::ApiError::Audio(_))
+    ));
+    assert_eq!(crate::audio_chunks(song, 10.0, 15.0, 1.0, None).unwrap(), Some([4, 8]));
+    assert_eq!(crate::audio_chunks(song, 15.0, 10.0, 0.0, None).unwrap(), None);
+    let processing = crate::audio_processing(r#"{"rate": 0.5, "pitch": {"mode": "follow_speed"}}"#).unwrap();
+    assert!(!processing.needs_stretching);
+    assert!(matches!(
+        crate::audio_processing(r#"{"rate": 8}"#),
+        Err(crate::ApiError::Speed(_))
+    ));
+    assert_eq!(crate::audio_cache_key(r#"{"rate": 1}"#).unwrap(), None);
+    assert!(crate::audio_cache_key("[]").is_err());
+}
+
+#[test]
 fn skins_resolve_from_json() {
     use urg_resources::skin::{Component, Source};
     let packs = r#"{"blue": {"provides": ["notes", "hud"]}}"#;

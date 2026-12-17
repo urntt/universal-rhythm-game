@@ -1778,6 +1778,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-audio"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "urg-cli"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -2070,6 +2079,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "urg-analyzer",
+ "urg-audio",
  "urg-converter",
  "urg-core",
  "urg-editor",

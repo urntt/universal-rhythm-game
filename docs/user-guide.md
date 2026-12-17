@@ -171,6 +171,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 练习开始时处于暂停状态。调整起止时间和倍率后继续，倒数准备期间不计判定。练到终点时，播放器回到起点并暂停，方便调整后再来一次。
 
+播放倍率可在 0.25× 到 4× 之间调整。除了默认的保持音高，也可以让音高随速度变化（像放慢的唱片），或单独升降音高，最多上下 12 个半音。
+
 ## 暂停与恢复游玩
 
 **手动暂停和自动暂停都不影响个人最佳资格。** 其他 Mod 和游玩设置的计入条件仍然适用。保存输入回放时，暂停和恢复事件也会一并记录。
@@ -468,6 +470,8 @@ For example, set points A and B around two intersecting Slides, loop the section
 | Practice the section yourself | Enter practice at the current position or drag across the note density graph in song details to select a range. |
 
 Practice starts paused. Adjust the start, end, and speed, then resume. The countdown gives you time to prepare without judging your inputs. At the end of the section, the player returns to the start and pauses so you can make adjustments before trying again.
+
+Playback speed ranges from 0.25× to 4×. Besides keeping the pitch, which is the default, you can let the pitch follow the speed, like a slowed-down record, or raise or lower the pitch on its own by up to 12 semitones.
 
 ## Pause and resume a playthrough
 
