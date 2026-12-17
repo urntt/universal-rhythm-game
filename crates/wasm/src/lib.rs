@@ -1372,6 +1372,27 @@ pub fn slide_grade(judge: &urg_gameplay::falling::KeyJudge, points: &str) -> Res
     Ok(judge.slide_grade(&points).map(ring_grade_name))
 }
 
+/// The share of a slide path's score that its check points `points`, a JSON array of note IDs, earned as `judge`
+/// played them, from 0 to 1, in VISION's mixed scoring: the ends weigh `end_weight` and the other points 1
+/// ([`urg_gameplay::ring::Score::add_check_points`]). `None` until every point is judged.
+///
+/// # Errors
+///
+/// Returns [`ApiError::CheckPoints`] for JSON that is not such an array.
+pub fn slide_share(
+    judge: &urg_gameplay::falling::KeyJudge,
+    points: &str,
+    end_weight: u32,
+) -> Result<Option<f64>, ApiError> {
+    use urg_gameplay::ring::{Kind, Score};
+    let points: Vec<ObjectId> = serde_json::from_str(points).map_err(ApiError::CheckPoints)?;
+    Ok(judge.slide_check_points(&points, end_weight).map(|points| {
+        let mut score = Score::new(&[Kind::Slide]);
+        score.add_check_points(Kind::Slide, &points);
+        score.achievement() / 100.0
+    }))
+}
+
 /// Checks the challenge `conditions`, a JSON array of [`urg_gameplay::challenge::Condition`], against `judgments`,
 /// as the JavaScript API returns the result.
 ///

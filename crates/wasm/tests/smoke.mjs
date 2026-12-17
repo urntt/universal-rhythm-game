@@ -57,8 +57,10 @@ const sliding = lines.keyJudge(1);
 sliding.finish();
 for (const path of slidePaths) {
     assert.equal(sliding.slideGrade(JSON.stringify(path.points)), "miss");
+    assert.equal(sliding.slideShare(JSON.stringify(path.points), 2), 0);
 }
 assert.throws(() => sliding.slideGrade("{"), /check points/);
+assert.deepEqual(Array.from(urg.checkPointWeights(4, 2)), [2, 1, 1, 2]);
 sliding.free();
 assert.equal(lines.format, "urc");
 

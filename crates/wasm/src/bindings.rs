@@ -48,6 +48,13 @@ pub fn calibrate_offsets(offsets: Vec<f64>) -> String {
     crate::suggestion_json(urg_gameplay::calibration::from_offsets(offsets))
 }
 
+/// The weights of `count` check points along a slide path in mixed scoring: each end weighs `endWeight` and every
+/// other point 1, so ten points with ends of 2 make 12 shares, 2/12 for each end and 1/12 for the rest.
+#[wasm_bindgen(js_name = checkPointWeights)]
+pub fn check_point_weights(count: usize, end_weight: u32) -> Vec<u32> {
+    urg_gameplay::ring::check_point_weights(count, end_weight)
+}
+
 /// Returns the name of the format the bytes are in, such as `simai` or `pez`, or `undefined`.
 #[wasm_bindgen(js_name = detectFormat)]
 pub fn detect_format(bytes: &[u8]) -> Option<String> {
@@ -814,6 +821,15 @@ impl KeyJudge {
         crate::slide_grade(self.0.judge(), points)
             .map(|grade| grade.map(str::to_owned))
             .map_err(|error| js_error(&error))
+    }
+
+    /// The share of a slide path's score, from 0 to 1, that the Drags `points` of `conversion.slidePoints()` earned,
+    /// scored in the mixed way: each Drag counts in the combo on its own and the Drags share the slide's score, the
+    /// two ends weighing `endWeight` (1 when left out) and every other Drag 1. `undefined` until every point is
+    /// judged.
+    #[wasm_bindgen(js_name = slideShare)]
+    pub fn slide_share(&self, points: &str, end_weight: Option<u32>) -> Result<Option<f64>, JsError> {
+        crate::slide_share(self.0.judge(), points, end_weight.unwrap_or(1)).map_err(|error| js_error(&error))
     }
 
     /// The offsets in seconds of the Taps and Hold heads hit so far, negative when early, without the Drags and

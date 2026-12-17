@@ -405,6 +405,35 @@ impl KeyJudge {
         hits.map(|hits| crate::ring::Grade::of_check_points(&hits))
     }
 
+    /// The check points of a ring slide path that became the Drags `points` on a judgment line, for
+    /// [`crate::ring::Score::add_check_points`]: a point that was judged anything but a Miss is a Critical Perfect,
+    /// as in [`Self::slide_grade`], and the ends weigh `end_weight` ([`crate::ring::check_point_weights`]). `None`
+    /// until every point is judged, or when a point is not a note of this judge.
+    #[must_use]
+    pub fn slide_check_points(&self, points: &[ObjectId], end_weight: u32) -> Option<Vec<crate::ring::CheckPoint>> {
+        let grades: HashMap<ObjectId, Grade> = self
+            .judgments
+            .iter()
+            .map(|judgment| (judgment.id, judgment.grade))
+            .collect();
+        let weights = crate::ring::check_point_weights(points.len(), end_weight);
+        points
+            .iter()
+            .zip(weights)
+            .map(|(point, weight)| {
+                let grade = match grades.get(point)? {
+                    Grade::Miss => crate::ring::Grade::Miss,
+                    _ => crate::ring::Grade::CriticalPerfect,
+                };
+                Some(crate::ring::CheckPoint {
+                    grade,
+                    timing: None,
+                    weight,
+                })
+            })
+            .collect()
+    }
+
     /// The offsets of the judgments so far that came from a press, in the order they were made: Taps and Hold heads
     /// that were hit, and not the Drags and Flicks that a held key caught, whose offset is always 0. These are the
     /// Fast/Late samples for [`crate::calibration::from_offsets`].

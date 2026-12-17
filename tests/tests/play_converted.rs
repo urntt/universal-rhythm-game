@@ -72,4 +72,25 @@ fn a_slide_converted_to_drags_is_graded_from_its_check_points() {
     );
     let judge = KeyJudge::new(chart, 1.0).unwrap();
     assert_eq!(judge.slide_grade(&[urg_urc::ObjectId(u64::MAX)]), None);
+    assert_eq!(judge.slide_check_points(&[urg_urc::ObjectId(u64::MAX)], 2), None);
+
+    // Mixed scoring: the Drags each count in the combo and share the slide's score.
+    use urg_gameplay::ring::{Kind, Score};
+    let mixed = |release: f64| {
+        let mut judge = KeyJudge::new(chart, 1.0).unwrap();
+        judge.press(0.0).unwrap();
+        assert_eq!(judge.slide_check_points(&path.points, 2), None, "nothing is judged yet");
+        judge.release(release).unwrap();
+        judge.finish();
+        let points = judge.slide_check_points(&path.points, 2).unwrap();
+        let mut score = Score::new(&[Kind::Slide]);
+        score.add_check_points(Kind::Slide, &points);
+        score
+    };
+    let full = mixed(1.2);
+    assert_eq!(full.achievement(), 100.0);
+    assert_eq!(full.combo(), path.points.len() as u64);
+    assert_eq!(mixed(0.05).achievement(), 0.0);
+    let partway = mixed(0.75).achievement();
+    assert!(partway > 0.0 && partway < 100.0, "{partway}");
 }

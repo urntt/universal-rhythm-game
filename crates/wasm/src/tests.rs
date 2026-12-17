@@ -1101,4 +1101,9 @@ fn converted_slides_are_graded_from_their_check_points() {
     judge.finish();
     assert_eq!(crate::slide_grade(&judge, &points).expect("check points"), Some("miss"));
     assert!(matches!(crate::slide_grade(&judge, "{"), Err(ApiError::CheckPoints(_))));
+    assert_eq!(crate::slide_share(&judge, &points, 2).expect("check points"), Some(0.0));
+    assert!(matches!(
+        crate::slide_share(&judge, "[", 1),
+        Err(ApiError::CheckPoints(_))
+    ));
 }

@@ -337,6 +337,74 @@ impl Rank {
     }
 }
 
+/// The bonus of a Break that is a Critical Perfect.
+const BREAK_BONUS: u64 = 100;
+
+/// The DX score a grade loses.
+const fn dx_loss(grade: Grade) -> u64 {
+    match grade.group() {
+        Group::CriticalPerfect => 0,
+        Group::Perfect => 1,
+        Group::Great => 2,
+        Group::Good | Group::Miss => 3,
+    }
+}
+
+/// The base score, bonus and classic bonus a note of `kind` earns with `grade`.
+const fn points_of(kind: Kind, grade: Grade) -> (u64, u64, u64) {
+    if let Kind::Break = kind {
+        return match grade {
+            Grade::CriticalPerfect => (2500, BREAK_BONUS, 100),
+            Grade::Perfect2 => (2500, 75, 50),
+            Grade::Perfect3 => (2500, 50, 0),
+            Grade::Great1 => (2000, 40, 0),
+            Grade::Great2 => (1500, 40, 0),
+            Grade::Great3 => (1250, 40, 0),
+            Grade::Good => (1000, 30, 0),
+            Grade::Miss => (0, 0, 0),
+        };
+    }
+    let full = kind.base();
+    let base = match grade.group() {
+        Group::CriticalPerfect | Group::Perfect => full,
+        Group::Great => full * 4 / 5,
+        Group::Good => full / 2,
+        Group::Miss => 0,
+    };
+    (base, 0, 0)
+}
+
+/// One check point of a note played as several, for [`Score::add_check_points`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CheckPoint {
+    /// The point's grade.
+    pub grade: Grade,
+    /// Which way it missed its time, if it did.
+    pub timing: Option<Timing>,
+    /// The point's share of the note, against the other points' weights.
+    pub weight: u32,
+}
+
+/// The weights of `count` check points along a slide path, for [`Score::add_check_points`]: each end weighs
+/// `end_weight` and every other point 1, as in VISION's mixed scoring, where only the shares change and the slide
+/// keeps its whole score. With `end_weight` 1 the points share alike; a single point weighs 1.
+///
+/// ```
+/// use urg_gameplay::ring::check_point_weights;
+///
+/// assert_eq!(check_point_weights(5, 2), [2, 1, 1, 1, 2]);
+/// assert_eq!(check_point_weights(1, 3), [1]);
+/// ```
+#[must_use]
+pub fn check_point_weights(count: usize, end_weight: u32) -> Vec<u32> {
+    let mut weights = vec![1; count];
+    if count >= 2 {
+        weights[0] = end_weight;
+        weights[count - 1] = end_weight;
+    }
+    weights
+}
+
 /// How fully a chart was combo'd, from best to worst.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Combo {
@@ -405,6 +473,59 @@ impl Score {
     /// Adds the judgment of a note of `kind`. `timing` is which way it missed its time, if it did; only Greats and
     /// Goods are counted as fast or late.
     pub fn add(&mut self, kind: Kind, grade: Grade, timing: Option<Timing>) {
+        self.count_judgment(grade, timing);
+        self.lost_dx += dx_loss(grade);
+        let (base, bonus, classic) = points_of(kind, grade);
+        self.earn(kind, base, bonus, classic);
+    }
+
+    /// Adds a note of `kind` that was played as several check points, each judged on its own, such as a slide path
+    /// that became Drags on a judgment line, scored in VISION's mixed way: every point is a judgment of its own
+    /// and keeps the combo going or breaks it, while the points share the note's score by their weights (see
+    /// [`check_point_weights`]). The note earns the weighted share of what each point's grade would earn it,
+    /// rounded down, and loses the weighted share of DX score, rounded up, so it still counts as one note in the
+    /// highest DX score. Points whose weights are all 0 share alike; no points add nothing.
+    ///
+    /// ```
+    /// use urg_gameplay::ring::{CheckPoint, Grade, Kind, Score, check_point_weights};
+    ///
+    /// let mut score = Score::new(&[Kind::Slide]);
+    /// // Ten points with the ends twice as heavy; only the ends hit: 4 of 12 shares of 1500.
+    /// let weights = check_point_weights(10, 2);
+    /// let points: Vec<CheckPoint> = weights
+    ///     .iter()
+    ///     .enumerate()
+    ///     .map(|(index, &weight)| {
+    ///         let grade = if index == 0 || index == 9 { Grade::CriticalPerfect } else { Grade::Miss };
+    ///         CheckPoint { grade, timing: None, weight }
+    ///     })
+    ///     .collect();
+    /// score.add_check_points(Kind::Slide, &points);
+    /// assert_eq!(score.combo(), 1);
+    /// assert_eq!(score.max_combo(), 1);
+    /// assert!((score.achievement() - 100.0 / 3.0).abs() < 1e-9);
+    /// ```
+    pub fn add_check_points(&mut self, kind: Kind, points: &[CheckPoint]) {
+        if points.is_empty() {
+            return;
+        }
+        let total: u64 = points.iter().map(|point| u64::from(point.weight)).sum();
+        let weight = |point: &CheckPoint| if total == 0 { 1 } else { u64::from(point.weight) };
+        let total = if total == 0 { points.len() as u64 } else { total };
+        let (mut base, mut bonus, mut classic, mut dx) = (0, 0, 0, 0);
+        for point in points {
+            self.count_judgment(point.grade, point.timing);
+            let (point_base, point_bonus, point_classic) = points_of(kind, point.grade);
+            base += weight(point) * point_base;
+            bonus += weight(point) * point_bonus;
+            classic += weight(point) * point_classic;
+            dx += weight(point) * dx_loss(point.grade);
+        }
+        self.lost_dx += dx.div_ceil(total);
+        self.earn(kind, base / total, bonus / total, classic / total);
+    }
+
+    fn count_judgment(&mut self, grade: Grade, timing: Option<Timing>) {
         self.counts[grade as usize] += 1;
         self.judged += 1;
         if grade == Grade::Miss {
@@ -413,12 +534,6 @@ impl Score {
             self.combo += 1;
             self.max_combo = self.max_combo.max(self.combo);
         }
-        self.lost_dx += match grade.group() {
-            Group::CriticalPerfect => 0,
-            Group::Perfect => 1,
-            Group::Great => 2,
-            Group::Good | Group::Miss => 3,
-        };
         if matches!(grade.group(), Group::Great | Group::Good) {
             match timing {
                 Some(Timing::Fast) => self.fast += 1,
@@ -426,33 +541,15 @@ impl Score {
                 None => {}
             }
         }
+    }
+
+    fn earn(&mut self, kind: Kind, base: u64, bonus: u64, classic: u64) {
+        self.base += base;
+        self.bonus += bonus;
+        self.classic_bonus += classic;
+        self.lost_base += kind.base() - base;
         if kind == Kind::Break {
-            // Base, bonus and classic bonus of a Break.
-            let (base, bonus, classic) = match grade {
-                Grade::CriticalPerfect => (2500, 100, 100),
-                Grade::Perfect2 => (2500, 75, 50),
-                Grade::Perfect3 => (2500, 50, 0),
-                Grade::Great1 => (2000, 40, 0),
-                Grade::Great2 => (1500, 40, 0),
-                Grade::Great3 => (1250, 40, 0),
-                Grade::Good => (1000, 30, 0),
-                Grade::Miss => (0, 0, 0),
-            };
-            self.base += base;
-            self.bonus += bonus;
-            self.classic_bonus += classic;
-            self.lost_base += 2500 - base;
-            self.lost_bonus += 100 - bonus;
-        } else {
-            let full = kind.base();
-            let base = match grade.group() {
-                Group::CriticalPerfect | Group::Perfect => full,
-                Group::Great => full * 4 / 5,
-                Group::Good => full / 2,
-                Group::Miss => 0,
-            };
-            self.base += base;
-            self.lost_base += full - base;
+            self.lost_bonus += BREAK_BONUS - bonus;
         }
     }
 
@@ -703,5 +800,91 @@ mod tests {
         assert_eq!((empty.achievement(), empty.classic_achievement()), (0.0, 0.0));
         assert_eq!(Rank::of(49.9), Rank::D);
         assert_eq!(Rank::of(99.5), Rank::SSPlus);
+    }
+
+    fn check_points(grades: &[Grade], weights: &[u32]) -> Vec<CheckPoint> {
+        grades
+            .iter()
+            .zip(weights)
+            .map(|(&grade, &weight)| CheckPoint {
+                grade,
+                timing: None,
+                weight,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn check_points_that_are_all_critical_perfects_score_as_the_whole_note() {
+        for kind in [Kind::Slide, Kind::Break] {
+            let mut whole = Score::new(&[kind]);
+            whole.add(kind, Grade::CriticalPerfect, None);
+            let mut split = Score::new(&[kind]);
+            split.add_check_points(
+                kind,
+                &check_points(&[Grade::CriticalPerfect; 4], &check_point_weights(4, 3)),
+            );
+            assert_eq!(split.achievement(), whole.achievement());
+            assert_eq!(split.classic_achievement(), whole.classic_achievement());
+            assert_eq!(split.dx_score(), whole.dx_score());
+            assert_eq!(split.max_dx_score(), 3);
+            assert_eq!((split.combo(), split.count(Grade::CriticalPerfect)), (4, 4));
+            assert_eq!(split.full_combo(), Combo::AllPerfectPlus);
+        }
+    }
+
+    #[test]
+    fn check_points_share_the_note_by_weight() {
+        let mut score = Score::new(&[Kind::Slide]);
+        let grades = [
+            Grade::CriticalPerfect,
+            Grade::Miss,
+            Grade::Miss,
+            Grade::Great1,
+            Grade::CriticalPerfect,
+        ];
+        // 2 + 0 + 0 + 1 × 4/5 + 2 = 4.8 of 7 shares of 1500 earned, rounded down to 1028.
+        score.add_check_points(Kind::Slide, &check_points(&grades, &check_point_weights(5, 2)));
+        assert!(close(score.achievement(), 1028.0 / 1500.0 * 100.0));
+        assert!(close(score.achievement_left(), score.achievement()));
+        // DX: (0 + 3 + 3 + 2 + 0) / 7 rounded up loses 2.
+        assert_eq!(score.dx_score(), 1);
+        assert_eq!((score.combo(), score.max_combo()), (2, 2));
+        assert_eq!(score.full_combo(), Combo::None);
+    }
+
+    #[test]
+    fn check_points_with_no_weight_share_alike_and_no_points_add_nothing() {
+        let mut score = Score::new(&[Kind::Slide]);
+        score.add_check_points(Kind::Slide, &[]);
+        assert_eq!(score.combo(), 0);
+        assert!(close(score.achievement_left(), 100.0));
+        score.add_check_points(
+            Kind::Slide,
+            &check_points(&[Grade::CriticalPerfect, Grade::Miss], &[0, 0]),
+        );
+        assert!(close(score.achievement(), 50.0));
+    }
+
+    #[test]
+    fn break_check_points_share_the_bonus() {
+        let mut score = Score::new(&[Kind::Break]);
+        score.add_check_points(
+            Kind::Break,
+            &check_points(&[Grade::CriticalPerfect, Grade::Good], &[1, 1]),
+        );
+        // (2500 + 1000) / 2 base and (100 + 30) / 2 bonus.
+        assert!(close(score.achievement(), 1750.0 / 2500.0 * 100.0 + 0.65));
+        assert!(close(score.achievement_left(), score.achievement()));
+        assert!(close(score.classic_achievement(), (1750.0 + 50.0) / 2500.0 * 100.0));
+    }
+
+    #[test]
+    fn check_point_weights_weigh_the_ends() {
+        assert_eq!(check_point_weights(0, 2), Vec::<u32>::new());
+        assert_eq!(check_point_weights(2, 2), [2, 2]);
+        let weights = check_point_weights(10, 2);
+        assert_eq!(weights.iter().sum::<u32>(), 12);
+        assert_eq!(check_point_weights(3, 1), [1, 1, 1]);
     }
 }
