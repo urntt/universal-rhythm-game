@@ -224,6 +224,12 @@ assert.deepEqual(JSON.parse(bookmarks.toJson()), [{ position: 2, label: "intro" 
 assert.throws(() => bookmarks.add(NaN), /finite/);
 assert.throws(() => new urg.Bookmarks("{"), /invalid bookmarks/);
 bookmarks.free();
+const preset = [{ mod: "mirror_left_right" }, { mod: "sudden" }, { mod: "fade_in" }];
+const modCheck = JSON.parse(urg.checkMods(JSON.stringify(preset)));
+assert.deepEqual(modCheck.conflicts, [{ first: 1, second: 2, clash: "same_cover" }]);
+assert.equal(modCheck.counts_for_best, true);
+assert.deepEqual(modCheck.categories, ["transform", "visual", "visual"]);
+assert.throws(() => urg.checkMods(JSON.stringify([{ mod: "windows", scale: 0 }])), /finite number above zero/);
 const notes = timed.notes();
 assert.equal(notes.count, 2);
 assert.equal(notes.end, 2.5);

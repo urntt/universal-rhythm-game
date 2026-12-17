@@ -233,6 +233,12 @@ pub enum ApiError {
     /// The check points are not a JSON array of note IDs.
     #[error("invalid check points: {0}")]
     CheckPoints(serde_json::Error),
+    /// The mods are not a JSON array of mods.
+    #[error("invalid mods: {0}")]
+    Mods(serde_json::Error),
+    /// A mod's settings were refused.
+    #[error(transparent)]
+    ModSettings(#[from] urg_gameplay::mods::ModError),
     /// The bookmarks are not a JSON array of `{"position", "label"}` objects.
     #[error("invalid bookmarks: {0}")]
     Bookmarks(serde_json::Error),
@@ -1947,4 +1953,35 @@ pub fn bookmarks_from_json(json: &str) -> Result<urg_playback::Bookmarks, ApiErr
 pub fn bookmarks_json(marks: &[urg_playback::Bookmark]) -> String {
     let list: Vec<BookmarkJson> = marks.iter().map(BookmarkJson::from).collect();
     serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_owned())
+}
+
+/// What `checkMods` says of a combination of mods.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ModCheckJson {
+    /// Every pair of mods that cannot be on together.
+    pub conflicts: Vec<urg_gameplay::mods::Conflict>,
+    /// The places of the mods that keep a run out of the personal best.
+    pub blockers: Vec<usize>,
+    /// Whether a run with these mods counts toward the personal best: no blockers.
+    pub counts_for_best: bool,
+    /// The category of each mod, in list order.
+    pub categories: Vec<urg_gameplay::mods::Category>,
+}
+
+/// Checks a JSON array of mods as `urg_gameplay::mods` describes them.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Mods`] for JSON that is not such an array and [`ApiError::ModSettings`] for a rate, note
+/// speed or window scale that is not a finite number above zero.
+pub fn check_mods(json: &str) -> Result<ModCheckJson, ApiError> {
+    let mods: Vec<urg_gameplay::mods::Mod> = serde_json::from_str(json).map_err(ApiError::Mods)?;
+    urg_gameplay::mods::check(&mods)?;
+    let blockers = urg_gameplay::mods::best_blockers(&mods);
+    Ok(ModCheckJson {
+        conflicts: urg_gameplay::mods::conflicts(&mods),
+        counts_for_best: blockers.is_empty(),
+        blockers,
+        categories: mods.iter().map(urg_gameplay::mods::Mod::category).collect(),
+    })
 }

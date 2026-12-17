@@ -1151,3 +1151,19 @@ fn bookmarks_round_trip_through_json() {
         Err(ApiError::Bookmarks(_) | ApiError::Playback(_))
     ));
 }
+
+#[test]
+fn mods_are_checked_from_json() {
+    let checked = crate::check_mods(r#"[{"mod": "hidden"}, {"mod": "fade_out"}, {"mod": "auto_play"}]"#).expect("mods");
+    assert_eq!(checked.conflicts.len(), 1);
+    assert_eq!(checked.blockers, [2]);
+    assert!(!checked.counts_for_best);
+    assert!(matches!(
+        crate::check_mods(r#"[{"mod": "flashlight"}]"#),
+        Err(ApiError::Mods(_))
+    ));
+    assert!(matches!(
+        crate::check_mods(r#"[{"mod": "rate", "rate": -1}]"#),
+        Err(ApiError::ModSettings(_))
+    ));
+}

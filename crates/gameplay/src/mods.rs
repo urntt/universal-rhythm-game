@@ -1,0 +1,393 @@
+//! A combination of mods as one list, to save as a preset, check for options that clash and tell whether a run
+//! with it counts toward a personal best, as VISION's mod system and play history need.
+//!
+//! Each mod is applied where it lives: chart transforms and note changes by the converter, the rate by the
+//! transport, veils by the renderer through `urg_playback::Veil`, strictness and windows by the judge. This module
+//! only describes the combination, so a preset reads the same on every device and a run's history can say which
+//! mods were on.
+//!
+//! ```
+//! use urg_gameplay::mods::{self, Mod};
+//!
+//! let preset: Vec<Mod> = serde_json::from_str(
+//!     r#"[{"mod": "mirror_left_right"}, {"mod": "hidden"}, {"mod": "rate", "rate": 0.75}]"#,
+//! )
+//! .unwrap();
+//! mods::check(&preset).unwrap();
+//! assert!(mods::conflicts(&preset).is_empty());
+//! // A slower song makes the run easier, so it is kept in the history but is not a personal best.
+//! assert_eq!(mods::best_blockers(&preset), [2]);
+//! ```
+
+use serde::{Deserialize, Serialize};
+
+use crate::ring::Strictness;
+
+/// One mod with its settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "mod", rename_all = "snake_case")]
+pub enum Mod {
+    /// Mirror the chart left to right.
+    MirrorLeftRight,
+    /// Mirror the chart top to bottom.
+    MirrorUpDown,
+    /// Turn the chart clockwise by `steps` of 45 degrees, the other way when negative.
+    Rotate {
+        /// The steps of 45 degrees.
+        steps: i32,
+    },
+    /// Pick one of the chart's mirrors and turns from a seed.
+    Random {
+        /// The seed: the same seed picks the same one.
+        seed: u64,
+    },
+    /// Play the song faster or slower. The pitch stays unless `nightcore` is set, as VISION's default.
+    Rate {
+        /// The playback rate, above zero.
+        rate: f64,
+        /// Let the pitch follow the rate.
+        #[serde(default)]
+        nightcore: bool,
+    },
+    /// Make notes move faster or slower without changing the song.
+    NoteSpeed {
+        /// The multiplier on note speed, above zero.
+        scale: f64,
+    },
+    /// Notes disappear on the way.
+    Hidden,
+    /// Notes appear late on the way.
+    Sudden,
+    /// Notes fade out on the way.
+    FadeOut,
+    /// Notes fade in on the way.
+    FadeIn,
+    /// A strict judgment preset for ring charts.
+    Strict {
+        /// How strict.
+        level: Strictness,
+    },
+    /// Widen or narrow every judgment window.
+    Windows {
+        /// The multiplier on the windows, above zero: above 1 is looser.
+        scale: f64,
+    },
+    /// The game plays itself.
+    AutoPlay,
+    /// Every ring note is a Break.
+    AllBreak,
+    /// Every ring note is an EX note.
+    AllEx,
+    /// Every ring note is a Touch.
+    AllTouch,
+    /// Slides start without a star to tap.
+    NoSlideHeads,
+    /// Touches become taps on the key of the same number.
+    TouchToTap,
+    /// Break taps and break slide heads become flicks when played on judgment lines.
+    BreakFlick,
+    /// A practice run: a range, a slower pace or quick retries.
+    Practice,
+}
+
+/// The kinds of mod in VISION's mod table, for grouping them in menus and filtering a history by kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Category {
+    /// Mirrors, turns and random picks.
+    Transform,
+    /// Song rate and note speed.
+    Speed,
+    /// What is drawn.
+    Visual,
+    /// Stricter or looser judgment.
+    Difficulty,
+    /// Auto play.
+    Auto,
+    /// Changes of note kind.
+    Notes,
+    /// Practice help.
+    Practice,
+}
+
+impl Mod {
+    /// The kind of mod.
+    pub const fn category(&self) -> Category {
+        match self {
+            Self::MirrorLeftRight | Self::MirrorUpDown | Self::Rotate { .. } | Self::Random { .. } => {
+                Category::Transform
+            }
+            Self::Rate { .. } | Self::NoteSpeed { .. } => Category::Speed,
+            Self::Hidden | Self::Sudden | Self::FadeOut | Self::FadeIn => Category::Visual,
+            Self::Strict { .. } | Self::Windows { .. } => Category::Difficulty,
+            Self::AutoPlay => Category::Auto,
+            Self::AllBreak
+            | Self::AllEx
+            | Self::AllTouch
+            | Self::NoSlideHeads
+            | Self::TouchToTap
+            | Self::BreakFlick => Category::Notes,
+            Self::Practice => Category::Practice,
+        }
+    }
+
+    /// Whether a run with this mod is easier than without, so it is kept in the history but not as a personal
+    /// best: auto play, practice, a slower song, looser windows and note changes that make notes easier or worth
+    /// more.
+    pub fn makes_easier(&self) -> bool {
+        match self {
+            Self::AutoPlay
+            | Self::Practice
+            | Self::AllBreak
+            | Self::AllEx
+            | Self::AllTouch
+            | Self::NoSlideHeads
+            | Self::TouchToTap
+            | Self::BreakFlick => true,
+            Self::Rate { rate, .. } => *rate < 1.0,
+            Self::Windows { scale } => *scale > 1.0,
+            _ => false,
+        }
+    }
+
+    /// The name of the mod in `snake_case`, as presets write it.
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::MirrorLeftRight => "mirror_left_right",
+            Self::MirrorUpDown => "mirror_up_down",
+            Self::Rotate { .. } => "rotate",
+            Self::Random { .. } => "random",
+            Self::Rate { .. } => "rate",
+            Self::NoteSpeed { .. } => "note_speed",
+            Self::Hidden => "hidden",
+            Self::Sudden => "sudden",
+            Self::FadeOut => "fade_out",
+            Self::FadeIn => "fade_in",
+            Self::Strict { .. } => "strict",
+            Self::Windows { .. } => "windows",
+            Self::AutoPlay => "auto_play",
+            Self::AllBreak => "all_break",
+            Self::AllEx => "all_ex",
+            Self::AllTouch => "all_touch",
+            Self::NoSlideHeads => "no_slide_heads",
+            Self::TouchToTap => "touch_to_tap",
+            Self::BreakFlick => "break_flick",
+            Self::Practice => "practice",
+        }
+    }
+}
+
+/// Why a mod's settings were refused.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+pub enum ModError {
+    /// A rate, note speed or window scale must be a finite number above zero.
+    #[error("mod {index} ({name}) needs a finite number above zero, not {value}")]
+    NotPositive {
+        /// The place of the mod in the list.
+        index: usize,
+        /// The mod's name.
+        name: &'static str,
+        /// The value given.
+        value: f64,
+    },
+}
+
+/// Why two mods cannot be on together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Clash {
+    /// The same mod twice: only one setting can apply.
+    Twice,
+    /// Two veils hide the same end of the approach.
+    SameCover,
+    /// One undoes the other, as All Touch and Touch to Tap.
+    Opposite,
+}
+
+/// Two mods that cannot be on together, by their places in the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub struct Conflict {
+    /// The earlier mod.
+    pub first: usize,
+    /// The later mod.
+    pub second: usize,
+    /// Why.
+    pub clash: Clash,
+}
+
+/// Checks each mod's settings.
+///
+/// # Errors
+///
+/// [`ModError::NotPositive`] for the first rate, note speed or window scale that is not a finite number above
+/// zero.
+pub fn check(mods: &[Mod]) -> Result<(), ModError> {
+    for (index, item) in mods.iter().enumerate() {
+        let value = match item {
+            Mod::Rate { rate, .. } => *rate,
+            Mod::NoteSpeed { scale } | Mod::Windows { scale } => *scale,
+            _ => continue,
+        };
+        if !value.is_finite() || value <= 0.0 {
+            return Err(ModError::NotPositive {
+                index,
+                name: item.name(),
+                value,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Every pair of mods that cannot be on together, in list order. Hidden and Sudden hide different ends and can be
+/// on together; Hidden and fade out both hide the end and cannot.
+pub fn conflicts(mods: &[Mod]) -> Vec<Conflict> {
+    let mut found = Vec::new();
+    for (second, later) in mods.iter().enumerate() {
+        for (first, earlier) in mods[..second].iter().enumerate() {
+            if let Some(clash) = clash(earlier, later) {
+                found.push(Conflict { first, second, clash });
+            }
+        }
+    }
+    found
+}
+
+/// The places of the mods that keep a run out of the personal best, as [`Mod::makes_easier`] says. Pausing never
+/// does, as VISION says.
+pub fn best_blockers(mods: &[Mod]) -> Vec<usize> {
+    mods.iter()
+        .enumerate()
+        .filter(|(_, item)| item.makes_easier())
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn clash(a: &Mod, b: &Mod) -> Option<Clash> {
+    if a.name() == b.name() {
+        return Some(Clash::Twice);
+    }
+    let late = |item: &Mod| matches!(item, Mod::Hidden | Mod::FadeOut);
+    let early = |item: &Mod| matches!(item, Mod::Sudden | Mod::FadeIn);
+    if (late(a) && late(b)) || (early(a) && early(b)) {
+        return Some(Clash::SameCover);
+    }
+    let pair = |x: &Mod, y: &Mod| matches!((x, y), (Mod::AllTouch, Mod::TouchToTap));
+    if pair(a, b) || pair(b, a) {
+        return Some(Clash::Opposite);
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mods_read_and_write_as_tagged_json() {
+        let mods = vec![
+            Mod::Rate {
+                rate: 1.5,
+                nightcore: true,
+            },
+            Mod::Strict {
+                level: Strictness::Gachi,
+            },
+            Mod::Rotate { steps: -2 },
+        ];
+        let json = serde_json::to_string(&mods).expect("json");
+        assert_eq!(
+            json,
+            concat!(
+                r#"[{"mod":"rate","rate":1.5,"nightcore":true},"#,
+                r#"{"mod":"strict","level":"gachi"},{"mod":"rotate","steps":-2}]"#
+            )
+        );
+        assert_eq!(serde_json::from_str::<Vec<Mod>>(&json).expect("mods"), mods);
+        let rate: Mod = serde_json::from_str(r#"{"mod":"rate","rate":2}"#).expect("a rate");
+        assert_eq!(rate.name(), "rate");
+        assert!(!rate.makes_easier());
+    }
+
+    #[test]
+    fn check_refuses_rates_and_scales_that_are_not_positive() {
+        assert!(check(&[Mod::NoteSpeed { scale: 2.0 }, Mod::Windows { scale: 0.5 }]).is_ok());
+        assert_eq!(
+            check(&[Mod::Hidden, Mod::Windows { scale: 0.0 }]),
+            Err(ModError::NotPositive {
+                index: 1,
+                name: "windows",
+                value: 0.0
+            })
+        );
+        assert!(
+            check(&[Mod::Rate {
+                rate: f64::NAN,
+                nightcore: false
+            }])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn conflicts_name_both_mods() {
+        let mods = [
+            Mod::Hidden,
+            Mod::Sudden,
+            Mod::FadeOut,
+            Mod::AllTouch,
+            Mod::TouchToTap,
+            Mod::Windows { scale: 1.2 },
+            Mod::Windows { scale: 0.8 },
+        ];
+        assert_eq!(
+            conflicts(&mods),
+            [
+                Conflict {
+                    first: 0,
+                    second: 2,
+                    clash: Clash::SameCover
+                },
+                Conflict {
+                    first: 3,
+                    second: 4,
+                    clash: Clash::Opposite
+                },
+                Conflict {
+                    first: 5,
+                    second: 6,
+                    clash: Clash::Twice
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn only_easier_runs_are_kept_out_of_the_best() {
+        let mods = [
+            Mod::MirrorUpDown,
+            Mod::Random { seed: 7 },
+            Mod::Sudden,
+            Mod::NoteSpeed { scale: 3.0 },
+            Mod::Rate {
+                rate: 1.25,
+                nightcore: true,
+            },
+            Mod::Strict {
+                level: Strictness::Gori,
+            },
+            Mod::Windows { scale: 0.75 },
+        ];
+        assert!(best_blockers(&mods).is_empty());
+        let easier = [
+            Mod::AutoPlay,
+            Mod::Windows { scale: 1.5 },
+            Mod::AllEx,
+            Mod::Hidden,
+            Mod::Practice,
+        ];
+        assert_eq!(best_blockers(&easier), [0, 1, 2, 4]);
+        assert_eq!(Mod::Hidden.category(), Category::Visual);
+        assert_eq!(Mod::BreakFlick.category(), Category::Notes);
+    }
+}

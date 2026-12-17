@@ -57,6 +57,7 @@ JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"]
 | --- | --- |
 | `detectFormat(bytes)` | ZIP 压缩包中有 `urc.json` 时为 URC，否则含 Phira 谱面时为 `pez`、含 `maidata.txt` 时为 `adx`，都不是时仍按 URC 处理；含 `"format": "urc"` 的 JSON 为 URC，其次依次尝试 Simai、MA2、RPE、Phigros 官方 JSON、PEC 和 PBC |
 | `veilOpacity(veil, approach, from?, to?)` | 视觉 Mod 下音符的不透明度，0 到 1（`urg_playback::Veil`，D110）。`veil` 为 `hidden`（接近到 0.6 时立即消失）、`sudden`（接近到 0.4 时立即出现）、`fade_out`（0.4 到 0.8 间渐隐）或 `fade_in`（0.2 到 0.6 间渐显）；`approach` 为接近进度，音符出现时为 0，到达判定点时为 1；`from` 和 `to` 改变开始和结束变化的进度，相等时立即变化。未知名称抛出异常 |
+| `checkMods(mods)` | 检查一组 Mod（`urg_gameplay::mods`，D126），`mods` 为 `[{"mod": "hidden"}, {"mod": "rate", "rate": 1.5}]` 这样的 JSON 数组。返回 `{conflicts, blockers, counts_for_best, categories}`：`conflicts` 每项给出不能同时启用的两项的序号 `first`、`second` 和原因 `clash`（`twice`、`same_cover` 或 `opposite`），`blockers` 为让本局不计入个人最佳的 Mod 序号，`categories` 为每项的类别。不是这样的 JSON，或倍率、流速、窗口倍数不是大于 0 的有限数时抛出异常 |
 | `calibrateTaps(beats, taps)` | 跟拍校准的偏移建议（`urg_gameplay::calibration`，D113），两者都是歌曲秒数。每次点击与最近的节拍配对，同一节拍有多次点击时只取最近的一次，返回 JSON `{"offset", "spread", "count"}`：`offset` 为点击晚于节拍的秒数的中位数（早为负），`spread` 为各次偏差到它的距离的中位数，`count` 为参与计算的节拍数；没有可配对的点击时返回 `null`。节拍可取自 `timeline.clicks`。只给出建议，不修改任何设置 |
 | `checkPointWeights(count, endWeight)` | 混合计分时一条星星路径上 `count` 个检查点的权重（`Uint32Array`），首尾为 `endWeight`，其余为 1（D117） |
 | `calibrateOffsets(offsets)` | 从按键偏差（秒，早为负）给出偏移建议，如多次游玩判定的 `offset` 或 `keyJudge` 的 `pressOffsets()`，返回值同 `calibrateTaps`（D113） |

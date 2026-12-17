@@ -185,7 +185,8 @@ impl Grade {
 
 /// How strictly a [`KeyJudge`] grades, as MajdataPlay's judge styles and VISION's strict judgment presets: the
 /// windows stay the same and [`Grade::under`] lowers each grade the stricter levels do not keep.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Strictness {
     /// Every grade as its window gives it.
     #[default]

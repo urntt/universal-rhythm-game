@@ -25,6 +25,9 @@
 //! [`challenge`] fails a run on a Miss, a broken combo, a grade below a chosen tier, too many misses or an empty
 //! life bar, with the judgments of either judge.
 //!
+//! [`mods`] describes a combination of mods for a preset or a run's history, finds the ones that clash and tells
+//! which keep a run out of the personal best.
+//!
 //! [`practice`] finds the latest mistake of a run and the stretches where mistakes crowd together, to practice them.
 //!
 //! [`replay`] records the inputs of a run and plays them into a judge again, to replay the run or judge it under
@@ -76,6 +79,7 @@ pub mod calibration;
 pub mod challenge;
 pub mod cross;
 pub mod falling;
+pub mod mods;
 pub mod practice;
 pub mod replay;
 pub mod ring;

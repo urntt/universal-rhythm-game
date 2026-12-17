@@ -41,6 +41,17 @@ pub fn calibrate_taps(beats: Vec<f64>, taps: Vec<f64>) -> String {
     crate::suggestion_json(urg_gameplay::calibration::from_taps(&beats, &taps))
 }
 
+/// Checks a combination of mods, a JSON array such as `[{"mod": "hidden"}, {"mod": "rate", "rate": 1.5}]`, and
+/// gives JSON `{"conflicts", "blockers", "counts_for_best", "categories"}`: each conflict names the places of two
+/// mods that cannot be on together and why (`twice`, `same_cover` or `opposite`), `blockers` the places of the mods
+/// that keep a run out of the personal best. Throws for JSON that is not such an array or a rate, note speed or
+/// window scale that is not a finite number above zero.
+#[wasm_bindgen(js_name = checkMods)]
+pub fn check_mods(mods: &str) -> Result<String, JsError> {
+    let checked = crate::check_mods(mods).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&checked).map_err(|error| js_error(&error.into()))
+}
+
 /// An input offset suggestion from press `offsets` in seconds, negative when early, such as the `offset` of the
 /// judgments of earlier runs or a key judge's `pressOffsets()`, as `calibrateTaps` returns it.
 #[wasm_bindgen(js_name = calibrateOffsets)]
