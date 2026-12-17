@@ -271,6 +271,17 @@ assert.deepEqual(backup.copy, ["scores.json"]);
 const fromBackup = JSON.parse(urg.planRestore(JSON.stringify([backup.manifest]), JSON.stringify(["scores"]), "[]"));
 assert.equal(fromBackup[0].backup, "one");
 assert.throws(() => urg.planRestore("[]", "[]", "[]"), /no backups/);
+const monitor = new urg.PerformanceMonitor();
+for (let frame = 0; frame <= 60; frame += 1) {
+    monitor.record(frame / 60, 0.004, undefined);
+}
+const frames = JSON.parse(monitor.stats());
+assert.equal(frames.frames, 60);
+assert.equal(Math.round(frames.average_fps), 60);
+assert.equal(frames.gpu_time, null);
+assert.equal(monitor.curve().length, 60);
+monitor.reset();
+assert.equal(JSON.parse(monitor.stats()).frames, 0);
 const keys = new urg.KeyBindings("ring_letters");
 assert.deepEqual(JSON.parse(keys.press("KeyD")), { action: "ring", key: 3 });
 assert.equal(keys.press("KeyD"), undefined);

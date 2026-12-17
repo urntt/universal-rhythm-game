@@ -1975,6 +1975,7 @@ name = "urg-playback"
 version = "0.1.0-alpha.1"
 dependencies = [
  "proptest",
+ "serde",
  "thiserror",
  "urg-core",
  "urg-format-rpe",

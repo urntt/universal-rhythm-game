@@ -22,6 +22,8 @@
 //!   them.
 //! - [`ResumeRules`] plans how play picks up after a pause: a countdown, a replay before the pause point and
 //!   judging again from it.
+//! - [`Monitor`] works out the performance monitor's frame rate, 1% low, frame times and stutters from frame
+//!   timings.
 //!
 //! Positions are song seconds: the time in the audio, with beat 0 at the chart's offset. They can be negative when
 //! the chart starts before the audio.
@@ -46,6 +48,7 @@
 
 mod bookmarks;
 mod fingers;
+pub mod monitor;
 mod notes;
 mod offsets;
 mod resume;
@@ -56,6 +59,7 @@ mod waveform;
 
 pub use bookmarks::{Bookmark, Bookmarks, SAME_BOOKMARK};
 pub use fingers::{AutoFingers, Crowd, Finger, PRESS_SECONDS};
+pub use monitor::Monitor;
 pub use notes::{NoteIndex, NoteSpan, Place};
 pub use offsets::{MAX_OFFSET, Offsets};
 pub use resume::{Phase, Resume, ResumeRules};

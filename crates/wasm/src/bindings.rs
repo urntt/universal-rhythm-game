@@ -66,6 +66,45 @@ pub fn search_library(cards: &str, query: &str, history: &History) -> Result<Str
     serde_json::to_string(&hits).map_err(|error| js_error(&error.into()))
 }
 
+/// The frame timings behind the performance monitor (`urg_playback::monitor`, D136): the current and average frame
+/// rate, the 1% low, CPU and GPU frame times, stutters and the frame time curve.
+#[wasm_bindgen]
+pub struct PerformanceMonitor(urg_playback::Monitor);
+
+#[wasm_bindgen]
+impl PerformanceMonitor {
+    /// A monitor that has timed no frames.
+    #[wasm_bindgen(constructor)]
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> PerformanceMonitor {
+        Self(urg_playback::Monitor::new())
+    }
+
+    /// Notes a frame presented at `at` seconds, such as `performance.now() / 1000` in `requestAnimationFrame`, with
+    /// its CPU and GPU times in seconds where known. The first call only starts the clock, and a time earlier than
+    /// the last one starts it again.
+    pub fn record(&mut self, at: f64, cpu: Option<f64>, gpu: Option<f64>) {
+        self.0.record(at, cpu, gpu);
+    }
+
+    /// The figures as JSON `{"fps", "average_fps", "low_fps", "frame_time", "cpu_time", "gpu_time", "longest",
+    /// "stutters", "frames"}`, with times in seconds and `cpu_time` and `gpu_time` `null` when no recent frame had
+    /// one. A stutter is a frame over twice as long as the average of the second before it.
+    pub fn stats(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.stats()).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The frame times of the last ten seconds in seconds, oldest first, for drawing the frame time curve.
+    pub fn curve(&self) -> Vec<f64> {
+        self.0.curve().map(|frame| frame.time).collect()
+    }
+
+    /// Forgets every frame.
+    pub fn reset(&mut self) {
+        self.0.reset();
+    }
+}
+
 /// Key bindings and the keys held down, for turning the page's key events into game actions
 /// (`urg_input`). Keys are named as `KeyboardEvent.code` names them, such as `KeyW` or `Numpad8`. An action is JSON
 /// `{"action": "ring", "key"}` (ring key 1 to 8), `{"action": "zone", "zone"}` (from 0), `{"action": "any"}` (the
