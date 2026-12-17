@@ -886,3 +886,42 @@ impl RingJudge {
             .map_err(|error| js_error(&error))
     }
 }
+
+/// Changes the practice speed as the player passes or fails, as `urg_gameplay::practice::Pacer` does.
+#[wasm_bindgen]
+pub struct Pacer(urg_gameplay::practice::Pacer);
+
+#[wasm_bindgen]
+impl Pacer {
+    /// A pacer from JSON `{"start", "target", "step", "slowest", "passes"}`: the rate to start at and to reach, how
+    /// much each change moves it, the slowest rate a failure goes down to, and how many passes in a row speed up and
+    /// finish at the target.
+    #[wasm_bindgen(constructor)]
+    pub fn new(pace: &str) -> Result<Pacer, JsError> {
+        crate::pacer(pace).map(Self).map_err(|error| js_error(&error))
+    }
+
+    /// The rate to play the next attempt at.
+    #[wasm_bindgen(getter)]
+    pub fn rate(&self) -> f64 {
+        self.0.rate()
+    }
+
+    /// The passes in a row since the last change of rate or failure.
+    #[wasm_bindgen(getter)]
+    pub fn streak(&self) -> u32 {
+        self.0.streak()
+    }
+
+    /// Counts a passed attempt, and returns `same`, `faster` or `reached` (passed often enough at the target).
+    pub fn pass(&mut self) -> String {
+        let before = self.0.rate();
+        crate::change_name(self.0.pass(), before).to_owned()
+    }
+
+    /// Counts a failed attempt, and returns `same` (already at the slowest rate) or `slower`.
+    pub fn fail(&mut self) -> String {
+        let before = self.0.rate();
+        crate::change_name(self.0.fail(), before).to_owned()
+    }
+}

@@ -209,6 +209,12 @@ pub enum ApiError {
     /// The challenge conditions are not a JSON array of conditions.
     #[error("invalid challenge conditions: {0}")]
     Conditions(serde_json::Error),
+    /// The pace is not JSON for one.
+    #[error("invalid pace: {0}")]
+    PaceJson(serde_json::Error),
+    /// The pace was refused.
+    #[error(transparent)]
+    Pace(#[from] urg_gameplay::practice::PaceError),
     /// A judge refused an input of a replay.
     #[error(transparent)]
     Replay(#[from] urg_gameplay::replay::ReplayError),
@@ -1239,6 +1245,27 @@ pub fn held_zones(counts: &[u32]) -> Vec<usize> {
 pub fn play_inputs<J: urg_gameplay::replay::KeyInput>(judge: &mut J, inputs: &str) -> Result<(), ApiError> {
     let inputs: Vec<urg_gameplay::replay::Input> = serde_json::from_str(inputs).map_err(ApiError::Inputs)?;
     Ok(urg_gameplay::replay::play(judge, &inputs)?)
+}
+
+/// A practice pacer from `pace`, JSON for a [`urg_gameplay::practice::Pace`].
+///
+/// # Errors
+///
+/// Returns [`ApiError::PaceJson`] for JSON that is not a pace and [`ApiError::Pace`] for a pace that is refused.
+pub fn pacer(pace: &str) -> Result<urg_gameplay::practice::Pacer, ApiError> {
+    let pace = serde_json::from_str(pace).map_err(ApiError::PaceJson)?;
+    Ok(urg_gameplay::practice::Pacer::new(pace)?)
+}
+
+/// The name of `change` in the JavaScript API: `same`, `faster`, `slower` or `reached`.
+pub const fn change_name(change: urg_gameplay::practice::Change, before: f64) -> &'static str {
+    use urg_gameplay::practice::Change;
+    match change {
+        Change::Same => "same",
+        Change::Rate(rate) if rate > before => "faster",
+        Change::Rate(_) => "slower",
+        Change::Reached => "reached",
+    }
 }
 
 /// Checks the challenge `conditions`, a JSON array of [`urg_gameplay::challenge::Condition`], against `judgments`,

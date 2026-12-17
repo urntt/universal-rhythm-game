@@ -15,6 +15,21 @@
 //! assert_eq!(stretches, [Stretch { start: 10.0, end: 12.5, mistakes: 3 }]);
 //! assert_eq!(latest_mistake(&run, Tier::Good), Some(30.0));
 //! ```
+//!
+//! The same aid can change the speed as the player practices: a [`Pacer`] speeds up after a run of passes, slows
+//! down after a failure and says when the target speed was passed, so that the host can go back to the whole chart.
+//! The host decides what counts as a pass, for example a [`crate::challenge::Challenge`] that did not fail.
+//!
+//! ```
+//! use urg_gameplay::practice::{Change, Pace, Pacer};
+//!
+//! let mut pacer = Pacer::new(Pace { start: 0.5, target: 1.0, step: 0.25, slowest: 0.5, passes: 2 }).unwrap();
+//! assert_eq!(pacer.pass(), Change::Same);
+//! assert_eq!(pacer.pass(), Change::Rate(0.75));
+//! assert_eq!(pacer.fail(), Change::Rate(0.5));
+//! ```
+
+use serde::{Deserialize, Serialize};
 
 use crate::challenge::{Graded, Tier};
 
@@ -89,10 +104,184 @@ pub fn dense_mistakes<J: Graded>(judgments: &[J], mistake: Tier, window: f64, co
     stretches
 }
 
+/// How a [`Pacer`] changes the speed, as playback rates where 1 is normal speed.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Pace {
+    /// The rate to start at.
+    pub start: f64,
+    /// The rate to reach.
+    pub target: f64,
+    /// How much a change moves the rate.
+    pub step: f64,
+    /// The slowest rate a failure goes down to.
+    pub slowest: f64,
+    /// How many passes in a row speed up, and how many at the target finish; 0 counts as 1.
+    pub passes: u32,
+}
+
+/// Why a [`Pace`] was refused.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+pub enum PaceError {
+    /// A rate or the step is not a finite number above zero.
+    #[error("the rates and the step must be finite numbers above zero")]
+    NotPositive,
+    /// The rates are not in order: slowest, then start, then target.
+    #[error("the slowest rate must be at most the start, and the start at most the target")]
+    OutOfOrder,
+}
+
+/// What a pass or a failure did to the speed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Change {
+    /// The rate stays.
+    Same,
+    /// The rate is now this.
+    Rate(f64),
+    /// The player passed often enough at the target rate.
+    Reached,
+}
+
+/// Speeds practice up after passes in a row and down after a failure, as VISION's quick practice aid does.
+///
+/// Every [`Pace::passes`] passes in a row move the rate up by [`Pace::step`], never past the target; a failure
+/// starts the count again and moves the rate down by a step, never below [`Pace::slowest`]. Once the rate is at the
+/// target, that many passes in a row give [`Change::Reached`], and later passes give it again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pacer {
+    pace: Pace,
+    rate: f64,
+    streak: u32,
+}
+
+impl Pacer {
+    /// A pacer at the start rate of `pace`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PaceError::NotPositive`] when a rate or the step is not a finite number above zero, and
+    /// [`PaceError::OutOfOrder`] when the slowest rate is above the start or the start above the target.
+    pub fn new(pace: Pace) -> Result<Self, PaceError> {
+        let values = [pace.start, pace.target, pace.step, pace.slowest];
+        if !values.iter().all(|value| value.is_finite() && *value > 0.0) {
+            return Err(PaceError::NotPositive);
+        }
+        if pace.slowest > pace.start || pace.start > pace.target {
+            return Err(PaceError::OutOfOrder);
+        }
+        Ok(Self {
+            pace,
+            rate: pace.start,
+            streak: 0,
+        })
+    }
+
+    /// The rate to play the next attempt at.
+    pub const fn rate(&self) -> f64 {
+        self.rate
+    }
+
+    /// The passes in a row since the last change of rate or failure.
+    pub const fn streak(&self) -> u32 {
+        self.streak
+    }
+
+    /// The pace.
+    pub const fn pace(&self) -> Pace {
+        self.pace
+    }
+
+    /// Counts a passed attempt.
+    pub fn pass(&mut self) -> Change {
+        self.streak = self.streak.saturating_add(1);
+        if self.streak < self.pace.passes.max(1) {
+            return Change::Same;
+        }
+        if self.rate >= self.pace.target {
+            return Change::Reached;
+        }
+        self.streak = 0;
+        self.rate = (self.rate + self.pace.step).min(self.pace.target);
+        Change::Rate(self.rate)
+    }
+
+    /// Counts a failed attempt.
+    pub fn fail(&mut self) -> Change {
+        self.streak = 0;
+        let slower = (self.rate - self.pace.step).max(self.pace.slowest);
+        if slower == self.rate {
+            return Change::Same;
+        }
+        self.rate = slower;
+        Change::Rate(slower)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    fn pace() -> Pace {
+        Pace {
+            start: 0.75,
+            target: 1.0,
+            step: 0.125,
+            slowest: 0.5,
+            passes: 2,
+        }
+    }
+
+    #[test]
+    fn passes_speed_up_failures_slow_down_and_the_target_finishes() {
+        let mut pacer = Pacer::new(pace()).unwrap();
+        assert_eq!((pacer.rate(), pacer.pace()), (0.75, pace()));
+        assert_eq!(pacer.pass(), Change::Same);
+        assert_eq!(pacer.streak(), 1);
+        // A failure starts the count again.
+        assert_eq!(pacer.fail(), Change::Rate(0.625));
+        assert_eq!(pacer.fail(), Change::Rate(0.5));
+        assert_eq!(pacer.fail(), Change::Same);
+        for rate in [0.625, 0.75, 0.875, 1.0] {
+            assert_eq!(pacer.pass(), Change::Same);
+            assert_eq!(pacer.pass(), Change::Rate(rate));
+            assert_eq!(pacer.streak(), 0);
+        }
+        assert_eq!(pacer.pass(), Change::Same);
+        assert_eq!(pacer.pass(), Change::Reached);
+        assert_eq!(pacer.pass(), Change::Reached);
+        // A step past the target stops at it.
+        let mut pacer = Pacer::new(Pace {
+            step: 0.5,
+            passes: 0,
+            ..pace()
+        })
+        .unwrap();
+        assert_eq!(pacer.pass(), Change::Rate(1.0));
+        assert_eq!(pacer.pass(), Change::Reached);
+    }
+
+    #[test]
+    fn a_pace_needs_positive_rates_in_order() {
+        for pace in [
+            Pace { step: 0.0, ..pace() },
+            Pace {
+                slowest: f64::NAN,
+                ..pace()
+            },
+            Pace {
+                target: f64::INFINITY,
+                ..pace()
+            },
+        ] {
+            assert_eq!(Pacer::new(pace), Err(PaceError::NotPositive));
+        }
+        for pace in [Pace { start: 0.4, ..pace() }, Pace { start: 1.5, ..pace() }] {
+            assert_eq!(Pacer::new(pace), Err(PaceError::OutOfOrder));
+        }
+        let json = r#"{"start": 0.5, "target": 1, "step": 0.25, "slowest": 0.25, "passes": 3}"#;
+        let read: Pace = serde_json::from_str(json).unwrap();
+        assert_eq!(read.passes, 3);
+    }
 
     #[test]
     fn overlapping_groups_join_into_one_stretch() {

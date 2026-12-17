@@ -101,7 +101,7 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、gameplay、playback、Si
 - `ring::Strictness` 是圆环式按键判定的严格判定预设（D101），由 `KeyJudge::with_strictness` 设置：判定窗口不变，MAJI、GACHI、GORI 依次只保留更少的评价，`Grade::under` 把其余评价往下降，GORI 下除 Critical Perfect 外都是 Miss。
 - 判定窗口可以放宽或收紧（D107）：圆环式用 `ring::Rules`（判定模式、严格等级和窗口倍数）传给 `KeyJudge::with_rules`，偏差按除以倍数后的值评价，自动 Miss 等计时也按倍数伸缩，判定里记录的仍是实际偏差；下落式用 `falling::Limits::scaled` 伸缩 Perfect、Good 和 Bad 窗口，Hold 允许松开的时间不变。判定器会拒绝非有限、为负或前后颠倒的窗口（`JudgeError::InvalidWindows`、`JudgeError::InvalidLimits`）。
 - `challenge::Challenge` 检查挑战模式的失败条件（D102）：出现 Miss、断连、低于指定档位、断连次数超限和生命值耗尽。两种玩法的评价先放到同一组档位 `Tier` 上（Critical、Perfect、Great、Good、Bad、Miss），Bad 和 Miss 断连；逐条加入判定，记下最先失败的条件、判定序号和时刻，失败后生命值和断连次数照常更新，暂停回退后可用 `Challenge::of` 从判定列表重建。失败后的动作由宿主决定，评级、分数和个人最佳等目标在结束时从成绩读取。
-- `practice` 为练习辅助定位失误（D104）：`latest_mistake` 给出最近一次失误的时刻，`dense_mistakes` 找出指定秒数内至少有指定次数失误的密集段，重叠的合并。失误指不高于所选 `Tier` 的判定，两种玩法通用；宿主把时段交给 `urg_playback::Transport` 的 A-B 循环即可反复练习。
+- `practice` 为练习辅助定位失误（D104）：`latest_mistake` 给出最近一次失误的时刻，`dense_mistakes` 找出指定秒数内至少有指定次数失误的密集段，重叠的合并。失误指不高于所选 `Tier` 的判定，两种玩法通用；宿主把时段交给 `urg_playback::Transport` 的 A-B 循环即可反复练习。`practice::Pacer` 按 `Pace`（起始与目标倍率、步长、最慢倍率和连续通过次数）在连续通过时提速、失败时降速，在目标倍率下通过足够次数后给出 `Change::Reached`（D109），什么算通过由宿主决定，例如未失败的 `challenge::Challenge`。
 - 两种按键判定都提供 `hold_keys`，用于[暂停后的判定恢复](../../VISION.md#暂停后的判定恢复)（D89）：回退重播期间不把输入交给判定，回到暂停点时告诉判定此刻按住了哪些键。新按住的键算作按住，能接上 Hold、Drag 和星星路径，也会触发地雷 Hold，但不算新按下，不命中 Tap、Hold 头、星星头或 Touch；不再按住的键按松开处理。暂停前的判定保持不变。
 
 ### urg-wasm

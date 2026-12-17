@@ -997,3 +997,22 @@ fn every_rank_and_combo_has_a_name() {
         assert_eq!(crate::combo_name(combo), name);
     }
 }
+
+#[test]
+fn pacers_read_their_pace_and_name_each_change() {
+    let mut pacer =
+        crate::pacer(r#"{"start": 0.5, "target": 1, "step": 0.5, "slowest": 0.5, "passes": 1}"#).expect("a pace");
+    let before = pacer.rate();
+    assert_eq!(crate::change_name(pacer.pass(), before), "faster");
+    let before = pacer.rate();
+    assert_eq!(crate::change_name(pacer.pass(), before), "reached");
+    let before = pacer.rate();
+    assert_eq!(crate::change_name(pacer.fail(), before), "slower");
+    let before = pacer.rate();
+    assert_eq!(crate::change_name(pacer.fail(), before), "same");
+    assert!(matches!(crate::pacer("{"), Err(ApiError::PaceJson(_))));
+    assert!(matches!(
+        crate::pacer(r#"{"start": 2, "target": 1, "step": 0.5, "slowest": 0.5, "passes": 1}"#),
+        Err(ApiError::Pace(urg_gameplay::practice::PaceError::OutOfOrder))
+    ));
+}
