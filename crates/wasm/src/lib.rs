@@ -216,6 +216,9 @@ pub enum ApiError {
         /// The names that can be used.
         expected: &'static str,
     },
+    /// The name of a judge mode is neither `modern` nor `classic`.
+    #[error("unknown judge mode `{0}`; use modern or classic")]
+    UnknownJudgeMode(String),
 }
 
 /// Tells which format some bytes are in. A ZIP archive is a Phira package when it holds a Phira chart and no
@@ -533,26 +536,33 @@ impl Chart {
     }
 
     /// A key judge for a ring chart in the key mode that keeps the chart's keys, played at `rate`, with Touches
-    /// and slide paths played as `touch` and `slide` say (see [`parse_schemes`]). See [`Chart::chart`] for how the
-    /// chart is picked.
+    /// and slide paths played as `touch` and `slide` say (see [`parse_schemes`]), with the rules of the judge mode
+    /// `mode`: `modern` (the default) or `classic`. See [`Chart::chart`] for how the chart is picked.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Chart::chart`] and [`parse_schemes`], [`ApiError::NoRing`] for a chart without ring
-    /// notes and [`ApiError::Judge`] for a rate that is not a finite number above zero.
+    /// Returns the errors of [`Chart::chart`] and [`parse_schemes`], [`ApiError::UnknownJudgeMode`] for another
+    /// mode, [`ApiError::NoRing`] for a chart without ring notes and [`ApiError::Judge`] for a rate that is not a
+    /// finite number above zero.
     pub fn ring_judge(
         &self,
         chart: Option<&str>,
         rate: f64,
         touch: &str,
         slide: &str,
+        mode: Option<&str>,
     ) -> Result<urg_gameplay::ring::KeyJudge, ApiError> {
         let schemes = parse_schemes(touch, slide)?;
+        let mode = match mode {
+            None | Some("modern") => urg_gameplay::ring::JudgeMode::Modern,
+            Some("classic") => urg_gameplay::ring::JudgeMode::Classic,
+            Some(other) => return Err(ApiError::UnknownJudgeMode(other.to_owned())),
+        };
         let chart = self.chart(chart)?;
         if chart.ring.is_none() {
             return Err(ApiError::NoRing(chart.id.clone()));
         }
-        Ok(urg_gameplay::ring::KeyJudge::new(chart, rate, schemes)?)
+        Ok(urg_gameplay::ring::KeyJudge::with_mode(chart, rate, schemes, mode)?)
     }
 
     /// The paths of the resource files the chart holds, in sorted order, relative to the document as its

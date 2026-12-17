@@ -26,6 +26,15 @@ const BUTTON_HOLD_IGNORED: f64 = 6.0;
 const TOUCH_HOLD_IGNORED: f64 = 15.0;
 /// The end of a Hold or Touch Hold that is not checked, in frames.
 const HOLD_TAIL_IGNORED: f64 = 12.0;
+/// In the classic mode, how many frames before and after its end a Hold may be let go and keep its head's grade,
+/// as MajdataPlay's `HOLD_CLASSIC_END_JUDGE_PERFECT_FAST_AREA_MSEC` and `..._LATE_AREA_MSEC`.
+const CLASSIC_HOLD_RELEASE_WINDOWS: [f64; 2] = [9.0, 14.0];
+/// In the classic mode, how many frames past its end a Hold that is still held ends, as MajdataPlay's
+/// `CLASSIC_HOLD_ALLOW_OVER_LENGTH_SEC`.
+const CLASSIC_HOLD_OVERRUN: f64 = 20.0;
+/// In the classic mode, the 1st, 2nd and 3rd Perfect and Great windows of a slide path followed by key, in frames,
+/// as MajdataPlay's `SLIDE_JUDGE_CLASSIC_*_MSEC`.
+const CLASSIC_PATH_WINDOWS: [f64; 6] = [4.0, 8.0, 12.0, 16.0, 20.0, 24.0];
 /// How long a Hold key may be up without it counting, in frames.
 const HOLD_RELEASE_FORGIVEN: f64 = 2.0;
 /// The lane of notes that any key plays.
@@ -73,6 +82,20 @@ pub enum SlideScheme {
     /// late only if each line has at most its last key left. A fan earlier in a connected slide is followed along
     /// its middle line.
     Keys,
+}
+
+/// Which judgment rules [`KeyJudge`] uses, as MajdataPlay's judge mode setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum JudgeMode {
+    /// The rules of the current games, described on [`KeyJudge`].
+    #[default]
+    Modern,
+    /// The rules of the classic games. A Hold is graded by when its key is let go: from 9 frames before its end to
+    /// 14 frames after it keeps its head's grade, and earlier or later it is a Good unless its head was missed. A
+    /// Hold still held 20 frames past its end is let go then. A slide path followed by key has fixed windows of 4,
+    /// 8 and 12 frames for the three Perfects and 16, 20 and 24 frames for the three Greats around its judgment
+    /// time. Touch Holds, mines and everything else are judged as in the modern mode, as in MajdataPlay.
+    Classic,
 }
 
 /// How [`KeyJudge`] plays the notes that have no key of their own.
@@ -307,6 +330,7 @@ pub struct KeyJudge {
     timers_made: u64,
     reached: f64,
     rate: f64,
+    is_classic: bool,
     kinds: Vec<Kind>,
     judgments: Vec<Judgment>,
 }
@@ -319,6 +343,15 @@ impl KeyJudge {
     ///
     /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero.
     pub fn new(chart: &Chart, rate: f64, schemes: Schemes) -> Result<Self, JudgeError> {
+        Self::with_mode(chart, rate, schemes, JudgeMode::Modern)
+    }
+
+    /// A judge as [`KeyJudge::new`] gives, with the rules of `mode`.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`KeyJudge::new`].
+    pub fn with_mode(chart: &Chart, rate: f64, schemes: Schemes, mode: JudgeMode) -> Result<Self, JudgeError> {
         if !rate.is_finite() || rate <= 0.0 {
             return Err(JudgeError::InvalidRate(rate));
         }
@@ -477,6 +510,7 @@ impl KeyJudge {
             timers_made: 0,
             reached: f64::NEG_INFINITY,
             rate,
+            is_classic: mode == JudgeMode::Classic,
             kinds,
             judgments: Vec::new(),
             notes,
@@ -636,7 +670,12 @@ impl KeyJudge {
         } else if note.sensor != Sensor::Path {
             self.schedule(from + self.frames(late), Event::Miss(index));
         }
-        if let Some(end) = note.end {
+        if self.is_classic_hold(index) {
+            // A classic Hold ends when its key is let go, or at the latest a while past its end.
+            if let Some(end) = note.end {
+                self.schedule(end + self.frames(CLASSIC_HOLD_OVERRUN), Event::End(index));
+            }
+        } else if let Some(end) = note.end {
             self.schedule(end, Event::End(index));
             let ignored = match note.sensor {
                 Sensor::Button => BUTTON_HOLD_IGNORED,
@@ -808,13 +847,24 @@ impl KeyJudge {
         self.watched[lane].retain(|&index| notes[index].state != State::Done);
     }
 
-    /// The keys of `lane` went up at `at`: Holds start counting time up.
+    /// The keys of `lane` went up at `at`: Holds start counting time up, and classic Holds end.
     fn went_up(&mut self, lane: usize, at: f64) {
-        for &index in &self.watched[lane] {
-            if let Some(body) = &mut self.bodies[index] {
+        for position in 0..self.watched[lane].len() {
+            let index = self.watched[lane][position];
+            if self.is_classic_hold(index) {
+                self.finish_hold(index, at);
+            } else if let Some(body) = &mut self.bodies[index] {
                 body.up_since = Some(at);
             }
         }
+        let notes = &self.notes;
+        self.watched[lane].retain(|&index| notes[index].state != State::Done);
+    }
+
+    /// Whether the note at `index` is a Hold judged by the classic rules.
+    fn is_classic_hold(&self, index: usize) -> bool {
+        let note = &self.notes[index];
+        self.is_classic && note.sensor == Sensor::Button && note.end.is_some() && !note.is_mine
     }
 
     /// Moves a slide path followed by key on through every key it needs next that is down at `at`, and judges it when
@@ -838,7 +888,11 @@ impl KeyJudge {
             return;
         }
         let offset = (at - trace.judge_at) / self.rate;
-        let grade = path_timing_grade(offset, trace.stay);
+        let grade = if self.is_classic {
+            classic_path_grade(offset)
+        } else {
+            path_timing_grade(offset, trace.stay)
+        };
         self.push(index, grade, timing_of(Some(offset)), at, Some(offset));
     }
 
@@ -937,6 +991,18 @@ impl KeyJudge {
         };
         match note.end {
             None => self.push(index, grade, timing_of(offset), at, offset),
+            Some(_) if self.is_classic_hold(index) => {
+                if grade == Grade::Miss {
+                    self.push(index, grade, None, at, None);
+                } else {
+                    self.notes[index].state = State::Holding {
+                        grade,
+                        offset,
+                        judged_at: at,
+                    };
+                    self.watched[note.lane].push(index);
+                }
+            }
             Some(end) => {
                 self.notes[index].state = State::Holding {
                     grade,
@@ -965,6 +1031,20 @@ impl KeyJudge {
         let State::Holding { grade, offset, .. } = note.state else {
             return;
         };
+        if self.is_classic_hold(index) {
+            let end = note.end.unwrap_or(note.time);
+            let released = (at - end) / self.rate;
+            let frames = released.abs() / FRAME;
+            let window = CLASSIC_HOLD_RELEASE_WINDOWS[usize::from(released >= 0.0)];
+            let (grade, timing, offset) = if frames < window {
+                (grade, timing_of(offset), offset)
+            } else {
+                (Grade::Good, timing_of(Some(released)), Some(released))
+            };
+            self.watched[note.lane].retain(|&watched| watched != index);
+            self.push(index, grade, timing, at, offset);
+            return;
+        }
         // The checked stretch of a path ends with it.
         self.close_gap(index, at);
         let is_late = offset.is_none_or(|offset| offset >= 0.0);
@@ -1125,6 +1205,25 @@ fn path_timing_grade(offset: f64, stay: f64) -> Grade {
     } else {
         Grade::Good
     }
+}
+
+/// The grade of a slide path followed by key that was done `offset` real seconds from its judgment time, in the
+/// classic mode.
+fn classic_path_grade(offset: f64) -> Grade {
+    let frames = offset.abs() / FRAME;
+    const GRADES: [Grade; 6] = [
+        Grade::CriticalPerfect,
+        Grade::Perfect2,
+        Grade::Perfect3,
+        Grade::Great1,
+        Grade::Great2,
+        Grade::Great3,
+    ];
+    CLASSIC_PATH_WINDOWS
+        .iter()
+        .zip(GRADES)
+        .find(|(window, _)| frames <= **window)
+        .map_or(Grade::Good, |(_, grade)| grade)
 }
 
 /// The grade of a slide path held with any key, from the share of its travel that a key was down.

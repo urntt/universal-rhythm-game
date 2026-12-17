@@ -22,7 +22,7 @@ use urg_urc::ring::{RingNoteKind, SlideHead};
 
 mod keys;
 
-pub use keys::{Judgment, KeyJudge, Part, Schemes, SlideScheme, TouchScheme};
+pub use keys::{JudgeMode, Judgment, KeyJudge, Part, Schemes, SlideScheme, TouchScheme};
 
 /// The length of one frame of the windows, in seconds.
 pub const FRAME: f64 = 1.0 / 60.0;

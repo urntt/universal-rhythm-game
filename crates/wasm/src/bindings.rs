@@ -173,11 +173,18 @@ impl JsChart {
 
     /// A key judge for the ring chart with the ID `chart`, or the first chart, in the key mode that keeps the
     /// chart's keys, played at `rate`. `touch` is `auto`, `any` or `keys` and `slide` is `auto`, `hold` or `keys`, as the
-    /// player picked them. The chart must have ring notes.
+    /// player picked them, and `mode` is `modern` (the default) or `classic`. The chart must have ring notes.
     #[wasm_bindgen(js_name = ringJudge)]
-    pub fn ring_judge(&self, rate: f64, touch: &str, slide: &str, chart: Option<String>) -> Result<RingJudge, JsError> {
+    pub fn ring_judge(
+        &self,
+        rate: f64,
+        touch: &str,
+        slide: &str,
+        chart: Option<String>,
+        mode: Option<String>,
+    ) -> Result<RingJudge, JsError> {
         self.0
-            .ring_judge(chart.as_deref(), rate, touch, slide)
+            .ring_judge(chart.as_deref(), rate, touch, slide, mode.as_deref())
             .map(RingJudge)
             .map_err(|error| js_error(&error))
     }

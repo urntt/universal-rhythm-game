@@ -227,6 +227,7 @@ proptest! {
         rate in prop_oneof![Just(1.0), Just(0.5), Just(1.5)],
         touch in prop_oneof![Just(TouchScheme::Auto), Just(TouchScheme::AnyKey), Just(TouchScheme::Keys)],
         slide in prop_oneof![Just(SlideScheme::Auto), Just(SlideScheme::HoldAnyKey), Just(SlideScheme::Keys)],
+        mode in prop_oneof![Just(JudgeMode::Modern), Just(JudgeMode::Classic)],
     ) {
         let schemes = Schemes { touch, slide };
         let mut slots = vec![Vec::new(); 30];
@@ -256,7 +257,7 @@ proptest! {
         }
         inputs.sort_by(|a, b| a.0.total_cmp(&b.0));
         let play = |updates: &[f64]| {
-            let mut judge = KeyJudge::new(&chart, rate, schemes).unwrap();
+            let mut judge = KeyJudge::with_mode(&chart, rate, schemes, mode).unwrap();
             let mut updates = updates.to_vec();
             updates.sort_by(f64::total_cmp);
             let mut next = 0;
@@ -517,4 +518,80 @@ fn chart_track(slide: &str) -> Vec<urg_urc::ring::SlideSegment> {
         RingNoteKind::Slide { tracks, .. } => tracks[0].segments.clone(),
         other => panic!("not a slide: {other:?}"),
     }
+}
+
+#[test]
+fn classic_holds_are_graded_by_when_the_key_is_let_go() {
+    // A Hold from 0 s to 1 s.
+    let hold = chart("1h[2:1]");
+    let play = |press: f64, release: Option<f64>| {
+        let mut judge = KeyJudge::with_mode(&hold, 1.0, Schemes::AUTO, JudgeMode::Classic).unwrap();
+        judge.press(1, press).unwrap();
+        if let Some(release) = release {
+            judge.release(1, release).unwrap();
+        }
+        judge.finish();
+        let judgment = judge.judgments()[0];
+        (judgment.grade, judgment.timing, judgment.at)
+    };
+    // Let go within 9 frames before or 14 frames after the end keeps the head's grade.
+    assert_eq!(play(0.0, Some(1.0)), (Grade::CriticalPerfect, None, 1.0));
+    assert_eq!(play(0.0, Some(0.86)), (Grade::CriticalPerfect, None, 0.86));
+    assert_eq!(play(0.0, Some(1.2)), (Grade::CriticalPerfect, None, 1.2));
+    assert_eq!(play(0.03, Some(1.0)).0, Grade::Perfect2);
+    // Let go earlier or later is a Good; holding on ends the Hold 20 frames past its end.
+    assert_eq!(play(0.0, Some(0.8)), (Grade::Good, Some(Timing::Fast), 0.8));
+    assert_eq!(play(0.0, Some(1.25)), (Grade::Good, Some(Timing::Late), 1.25));
+    let (grade, timing, at) = play(0.0, None);
+    assert_eq!((grade, timing), (Grade::Good, Some(Timing::Late)));
+    assert!((at - (1.0 + 20.0 / 60.0)).abs() < 1e-9, "{at}");
+    // A missed head is a Miss, settled when the head is missed.
+    let mut judge = KeyJudge::with_mode(&hold, 1.0, Schemes::AUTO, JudgeMode::Classic).unwrap();
+    judge.finish();
+    assert_eq!(judge.judgments()[0].grade, Grade::Miss);
+    assert!(judge.judgments()[0].at < 0.2);
+    // The modern mode keeps the head's grade for a Hold held to the end and past it.
+    let mut judge = KeyJudge::new(&hold, 1.0, Schemes::AUTO).unwrap();
+    judge.press(1, 0.0).unwrap();
+    judge.finish();
+    assert_eq!(judge.judgments()[0].grade, Grade::CriticalPerfect);
+}
+
+#[test]
+fn classic_slide_paths_have_fixed_windows() {
+    let trace = Schemes {
+        touch: TouchScheme::Keys,
+        slide: SlideScheme::Keys,
+    };
+    let slide = chart("1-5[4:1]");
+    let judge_at = {
+        let judge = KeyJudge::new(&slide, 1.0, trace).unwrap();
+        let path = judge
+            .notes
+            .iter()
+            .position(|note| note.sensor == Sensor::Trace)
+            .unwrap();
+        judge.notes[path].time
+    };
+    let play = |mode, at: f64| {
+        let mut judge = KeyJudge::with_mode(&slide, 1.0, trace, mode).unwrap();
+        judge.press(1, 0.0).unwrap();
+        judge.press(5, at).unwrap();
+        judge.finish();
+        judge
+            .judgments()
+            .iter()
+            .find(|judgment| judgment.part == Part::Path(0))
+            .map(|judgment| judgment.grade)
+            .unwrap()
+    };
+    let frames = |count: f64| judge_at + count / 60.0;
+    assert_eq!(play(JudgeMode::Classic, frames(3.5)), Grade::CriticalPerfect);
+    assert_eq!(play(JudgeMode::Classic, frames(-7.5)), Grade::Perfect2);
+    assert_eq!(play(JudgeMode::Classic, frames(11.5)), Grade::Perfect3);
+    assert_eq!(play(JudgeMode::Classic, frames(15.0)), Grade::Great1);
+    assert_eq!(play(JudgeMode::Classic, frames(23.5)), Grade::Great3);
+    assert_eq!(play(JudgeMode::Classic, frames(25.0)), Grade::Good);
+    // The modern Perfect window is wider.
+    assert_eq!(play(JudgeMode::Modern, frames(15.0)), Grade::Perfect3);
 }

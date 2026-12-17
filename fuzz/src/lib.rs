@@ -89,11 +89,13 @@ const MAX_INPUTS: usize = 512;
 /// Reads a Simai chart from `input` up to its first zero byte and plays every chart in it, as it is and converted to
 /// judgment lines, with the key inputs that the rest of `input` describes: two bytes each, the first giving the key
 /// (its low three bits) and whether it goes down (bit 3), the second the time since the input before in 1/64 s.
+/// The byte after the zero, which comes before the inputs, picks the rate, the Touch and Slide schemes and the
+/// judge mode of the ring judge.
 ///
 /// Every part must be judged exactly once after the judge finishes, and the judgments must not change when the
 /// judge is also updated between the inputs.
 pub fn exercise_judges(input: &[u8]) {
-    use urg_gameplay::ring::{Schemes, SlideScheme, TouchScheme};
+    use urg_gameplay::ring::{JudgeMode, Schemes, SlideScheme, TouchScheme};
     let (text, events) = match input.iter().position(|&byte| byte == 0) {
         Some(split) => (&input[..split], &input[split + 1..]),
         None => (input, &[][..]),
@@ -107,6 +109,11 @@ pub fn exercise_judges(input: &[u8]) {
         touch: [TouchScheme::Auto, TouchScheme::AnyKey, TouchScheme::Keys][usize::from(setting >> 2) % 3],
         slide: [SlideScheme::Auto, SlideScheme::HoldAnyKey, SlideScheme::Keys][usize::from(setting >> 4) % 3],
     };
+    let mode = if setting & 0x80 == 0 {
+        JudgeMode::Modern
+    } else {
+        JudgeMode::Classic
+    };
     let mut time = -1.0;
     let inputs: Vec<(u8, bool, f64)> = events
         .get(1..)
@@ -119,7 +126,7 @@ pub fn exercise_judges(input: &[u8]) {
         })
         .collect();
     for chart in &output.document.charts {
-        play_ring(chart, rate, schemes, &inputs);
+        play_ring(chart, rate, schemes, mode, &inputs);
     }
     if let Ok((lines, _)) = convert(&output.document, Target::Lines, Strategy::BestEffort) {
         for chart in &lines.charts {
@@ -139,9 +146,15 @@ fn updates(inputs: &[(u8, bool, f64)]) -> Vec<f64> {
     updates
 }
 
-fn play_ring(chart: &urg_urc::Chart, rate: f64, schemes: urg_gameplay::ring::Schemes, inputs: &[(u8, bool, f64)]) {
+fn play_ring(
+    chart: &urg_urc::Chart,
+    rate: f64,
+    schemes: urg_gameplay::ring::Schemes,
+    mode: urg_gameplay::ring::JudgeMode,
+    inputs: &[(u8, bool, f64)],
+) {
     let run = |updates: &[f64]| {
-        let mut judge = urg_gameplay::ring::KeyJudge::new(chart, rate, schemes).expect("a valid rate");
+        let mut judge = urg_gameplay::ring::KeyJudge::with_mode(chart, rate, schemes, mode).expect("a valid rate");
         let mut next = 0;
         for &(key, is_press, at) in inputs {
             while next < updates.len() && updates[next] <= at {
