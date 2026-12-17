@@ -224,6 +224,13 @@ pub enum ApiError {
     /// A workbench view or a preview start cannot be used (D180).
     #[error(transparent)]
     Workbench(#[from] urg_editor::workbench::WorkbenchError),
+    /// A comparison, a conflict, a choice or a batch is not JSON or a name as `importConflict` and `ImportBatch` take
+    /// them (D181).
+    #[error("invalid import conflict: {0}")]
+    ImportJson(serde_json::Error),
+    /// A choice that the duplicate import does not offer (D181).
+    #[error(transparent)]
+    Import(#[from] urg_library::imports::ImportError),
     /// A use to check rights for is not JSON as `Chart.checkRights` takes it (D179).
     #[error("invalid use: {0}")]
     RightsUse(serde_json::Error),

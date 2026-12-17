@@ -184,6 +184,8 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 `select` 模块对应[曲目操作与返回](../../VISION.md#曲目操作与返回)中的多选（D175）。`Selection` 按卡片 ID 记下已选的卡片和范围选择的锚点，`click` 按文件管理器的惯例处理四种点击：普通点击只选这一张，切换（Ctrl 或 ⌘，或触屏选择模式下的轻点）加入或移除一张，范围（Shift）选中从锚点到这张的所有卡片并替换原有选择，追加范围（Shift 加 Ctrl 或 ⌘）把范围加进去；锚点是上次不按 Shift 点击的卡片。`retain` 在搜索或筛选变化后去掉不再显示的卡片，批量操作不会碰到玩家看不到的谱面；`in_order` 按显示顺序列出已选卡片。`favorite` 决定批量收藏按钮的效果：所选卡片都已收藏时取消收藏，否则收藏。导出、转换和删除等批量操作由宿主逐张调用对应功能，删除仍按 `urg-storage` 的 `removal` 确认。
 
+`imports` 模块对应[重复导入与版本管理](../../VISION.md#重复导入与版本管理)（D181）。`conflict(is_same_file, found)` 把宿主的文件哈希比较和 `urg_urc::matching::compare` 的结果转成要询问的 `Conflict`：文件完全相同，或谱面、元数据和资源都相同为 `SameFile`；谱面相同而元数据或资源不同为 `SameCharts`；部分改动为 `PartlyChanged`；只有曲名相同为 `SameTitle`；无关的谱包不询问，直接独立导入。`Conflict::choices` 按推荐顺序给出 `Choice`（`Skip`、`Update`、`KeepBoth`）：相同文件推荐跳过，相同谱面和部分改动推荐更新（成绩跟随内容哈希，未改动的难度保留成绩），同名谱包推荐两份都保留。`Batch` 记下玩家选了“应用于所有同类冲突”的回答，`remembered` 有值时不再询问；`answer` 拒绝该冲突不提供的选项。
+
 ### urg-storage
 
 本地数据存储（D135）。`backup` 模块对应 VISION 的[离线备份与恢复](../../VISION.md#离线备份与恢复)。宿主把数据文件列成 `Entry`：相对数据文件夹的路径、所属 `Category`（设置与设备配置、成绩与统计、曲库索引与曲单、谱面文件与素材、回放与录像、皮肤模板与插件、制谱工程，与 VISION 的七项对应）、内容哈希和大小。`plan_backup(id, now, files, categories, chain)` 在没有旧备份时规划完整备份，复制所选类别的全部文件；给出从完整备份开始的备份链时规划增量备份，只复制内容或类别变了的文件，并记下所选类别中已经不在的路径，没选的类别沿用链中的状态。增量备份不能加入完整备份没有的类别，要加就重新做完整备份。宿主复制文件后连同计划给出的 `Manifest` 一起保存。`restore(chain, categories, local)` 读出备份链最后的状态，列出所选类别中每个文件该从哪个备份取，本机已有相同哈希的文件跳过，所以可以只迁移成绩和曲单而保留新设备的校准。`is_due(last, every, now)` 判断定时自动备份是否到期，时钟被调回到上次备份之前也算到期。链的开头不是完整备份、中间断开、出现第二个完整备份或同一路径出现两次时返回 `BackupError`。

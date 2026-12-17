@@ -360,3 +360,61 @@ fn position_finds_a_card_among_the_hits() {
     assert_eq!(position(&cards, &hits, "b"), Some(1));
     assert_eq!(position(&cards, &hits, "missing"), None);
 }
+
+fn import_match(case: urg_urc::matching::ImportCase, differs: bool) -> urg_urc::matching::ImportMatch {
+    urg_urc::matching::ImportMatch {
+        case,
+        charts: Vec::new(),
+        metadata_differs: false,
+        resources_differ: differs,
+    }
+}
+
+#[test]
+fn duplicate_imports_name_the_conflict_to_ask_about() {
+    use crate::imports::{Choice, Conflict, conflict};
+    use urg_urc::matching::ImportCase;
+
+    assert_eq!(conflict(true, None), Some(Conflict::SameFile));
+    assert_eq!(conflict(false, None), None);
+    let same = import_match(ImportCase::SameContent, false);
+    assert_eq!(conflict(false, Some(&same)), Some(Conflict::SameFile));
+    let resources = import_match(ImportCase::SameContent, true);
+    assert_eq!(conflict(false, Some(&resources)), Some(Conflict::SameCharts));
+    let partly = import_match(ImportCase::PartlyChanged, false);
+    assert_eq!(conflict(false, Some(&partly)), Some(Conflict::PartlyChanged));
+    let title = import_match(ImportCase::SameTitle, false);
+    assert_eq!(conflict(false, Some(&title)), Some(Conflict::SameTitle));
+    assert_eq!(conflict(false, Some(&import_match(ImportCase::Different, true))), None);
+
+    assert_eq!(Conflict::SameFile.recommended(), Choice::Skip);
+    assert_eq!(Conflict::SameCharts.recommended(), Choice::Update);
+    assert_eq!(Conflict::PartlyChanged.recommended(), Choice::Update);
+    assert_eq!(Conflict::SameTitle.recommended(), Choice::KeepBoth);
+    assert!(!Conflict::SameFile.choices().contains(&Choice::Update));
+}
+
+#[test]
+fn a_batch_remembers_answers_given_for_all() {
+    use crate::imports::{Batch, Choice, Conflict, ImportError};
+
+    let mut batch = Batch::default();
+    assert_eq!(
+        batch.answer(Conflict::SameTitle, Choice::Update, false),
+        Ok(Choice::Update)
+    );
+    assert_eq!(batch.remembered(Conflict::SameTitle), None);
+    batch.answer(Conflict::SameTitle, Choice::KeepBoth, true).unwrap();
+    assert_eq!(batch.remembered(Conflict::SameTitle), Some(Choice::KeepBoth));
+    assert_eq!(
+        batch.answer(Conflict::SameFile, Choice::Update, true),
+        Err(ImportError {
+            conflict: Conflict::SameFile,
+            choice: Choice::Update,
+        })
+    );
+    assert_eq!(batch.remembered(Conflict::SameFile), None);
+    assert_eq!(serde_json::to_string(&batch).unwrap(), r#"{"same_title":"keep_both"}"#);
+    batch.forget(Conflict::SameTitle);
+    assert_eq!(batch, Batch::default());
+}

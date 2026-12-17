@@ -123,6 +123,19 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 按住 Ctrl（macOS 上为 ⌘）点击可以逐张选择曲目，按住 Shift 点击可以选中两张之间的所有曲目，同时按住两者则把这一段加进已选的曲目。触屏上长按一张曲目进入选择模式，之后轻点即可加选或取消。选好后可以批量收藏、分类、导出、转换或删除。如果所选曲目都已收藏，收藏按钮会改为取消收藏。更改搜索或筛选条件后，不再显示的曲目会自动取消选择，批量操作只作用于你看得到的曲目。
 
+## 再次导入已有的谱包
+
+导入的谱包已经在曲库中时，URG 会询问怎样处理，推荐的做法排在最前面。
+
+| 情况 | 可选的做法（推荐在前） |
+| --- | --- |
+| 文件完全相同，或谱面、曲目信息和资源都相同 | 跳过、两份都保留 |
+| 谱面相同，曲目信息或配套资源不同 | 更新、两份都保留、跳过 |
+| 只有部分难度改动、新增或删除 | 更新、两份都保留、跳过 |
+| 没有相同的谱面，但曲名相同 | 两份都保留、更新、跳过 |
+
+更新时，内容没有变化的难度继续关联原有成绩。曲名相同而谱面不同时默认作为独立谱包导入，只有你确认是同一谱包的新版本时才替换，避免同名的另一首曲子覆盖原来的。同一谱面来自不同来源时，各自保留来源信息，按难度共享成绩。批量导入时勾选“将此操作应用于所有同类冲突”，本批次中同一种情况不再询问。
+
 ## 移出曲库或删除谱面
 
 **移出曲库**只把谱面从曲库列表中拿掉，文件保持原样。以引用方式加入的谱面移出后，刷新曲库时不会再被加回来。
@@ -566,6 +579,19 @@ When you open a chart and come back, URG returns to where you were. If you chang
 ## Work on several songs at once
 
 Hold Ctrl (⌘ on macOS) and click to select songs one by one, or hold Shift and click to select every song between two. Hold both to add that run of songs to what you already selected. On a touch screen, long-press a song to start selecting, then tap to add or remove songs. You can then favorite, file, export, convert or delete them together. If every selected song is already a favorite, the favorite button removes them from your favorites instead. When you change the search or the filters, songs that are no longer shown are deselected, so a batch action only reaches songs you can see.
+
+## Import a package that is already in the library
+
+When a package you import is already in the library, URG asks what to do, with the recommended choice first.
+
+| What URG found | Choices, recommended first |
+| --- | --- |
+| The same file, or the same charts, song details and resources | Skip, keep both |
+| The same charts with other song details or resources | Update, keep both, skip |
+| Only some difficulties changed, were added or were removed | Update, keep both, skip |
+| No chart in common, but the same title | Keep both, update, skip |
+
+When you update, difficulties whose content did not change keep their scores. A package with the same title and other charts is imported on its own unless you confirm that it is a new version of the same package, so another song with the same name never replaces the old one. The same charts from different sources each keep their source and share scores by difficulty. In a batch import, tick "Apply this to all conflicts of the same kind" and URG stops asking about that situation for the rest of the batch.
 
 ## Remove a chart from the library or delete it
 

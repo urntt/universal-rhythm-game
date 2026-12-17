@@ -49,9 +49,11 @@
 //! ```
 //!
 //! [`browse`] lays the results out in the four library views, in pages or a virtual list, and finds the place to
-//! come back to, and [`select`] keeps the cards selected for a batch action.
+//! come back to, and [`select`] keeps the cards selected for a batch action. [`imports`] decides what to ask when an
+//! imported package is already in the library, and remembers the answers given for a whole batch.
 
 pub mod browse;
+pub mod imports;
 pub mod select;
 
 use std::cmp::Ordering;

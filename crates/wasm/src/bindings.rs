@@ -2726,3 +2726,83 @@ impl History {
         serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
     }
 }
+
+fn import_label<T: serde::Serialize>(value: &T) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(name)) => name,
+        _ => String::new(),
+    }
+}
+
+fn import_name<T: serde::de::DeserializeOwned>(name: &str) -> Result<T, JsError> {
+    serde_json::from_value(serde_json::Value::String(name.to_owned()))
+        .map_err(|error| js_error(&ApiError::ImportJson(error)))
+}
+
+/// The duplicate to ask about when importing a package (`urg_library::imports`, D181): `same_file`, `same_charts`,
+/// `partly_changed` or `same_title`, or `undefined` when the package imports on its own. `isSameFile` says whether
+/// the file is byte for byte one in the library; `found` is the JSON `Chart.compareImport` gave against the closest
+/// package, or `undefined` for none. Throws for a comparison that cannot be read.
+#[wasm_bindgen(js_name = importConflict)]
+pub fn import_conflict(is_same_file: bool, found: Option<String>) -> Result<Option<String>, JsError> {
+    let found: Option<urg_urc::matching::ImportMatch> = found
+        .map(|json| serde_json::from_str(&json).map_err(|error| js_error(&ApiError::ImportJson(error))))
+        .transpose()?;
+    let conflict = urg_library::imports::conflict(is_same_file, found.as_ref());
+    Ok(conflict.map(|conflict| import_label(&conflict)))
+}
+
+/// The choices a duplicate import offers, the recommended one first, as a JSON array of `skip`, `update` and
+/// `keep_both` (D181). Throws for an unknown conflict.
+#[wasm_bindgen(js_name = importChoices)]
+pub fn import_choices(conflict: &str) -> Result<String, JsError> {
+    let conflict: urg_library::imports::Conflict = import_name(conflict)?;
+    serde_json::to_string(conflict.choices()).map_err(|error| js_error(&error.into()))
+}
+
+/// The answers given for whole kinds of conflict in one batch import (`urg_library::imports::Batch`, D181).
+#[wasm_bindgen]
+pub struct ImportBatch(urg_library::imports::Batch);
+
+#[wasm_bindgen]
+impl ImportBatch {
+    /// No answers yet, or a batch saved as `toJson()` gave it. Throws for JSON that is not one.
+    #[wasm_bindgen(constructor)]
+    pub fn new(saved: Option<String>) -> Result<ImportBatch, JsError> {
+        match saved {
+            Some(json) => serde_json::from_str(&json)
+                .map(Self)
+                .map_err(|error| js_error(&ApiError::ImportJson(error))),
+            None => Ok(Self(urg_library::imports::Batch::default())),
+        }
+    }
+
+    /// The answers as JSON, for saving.
+    #[wasm_bindgen(js_name = toJson)]
+    pub fn to_json(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The choice given for every conflict of the kind `conflict`, or `undefined` to ask the player. Throws for an
+    /// unknown conflict.
+    pub fn remembered(&self, conflict: &str) -> Result<Option<String>, JsError> {
+        let conflict = import_name(conflict)?;
+        Ok(self.0.remembered(conflict).map(|choice| import_label(&choice)))
+    }
+
+    /// Takes the player's `choice` for one conflict, and for the rest of the batch when `forAll` is set. Throws for
+    /// an unknown name or a choice the conflict does not offer, which changes nothing.
+    pub fn answer(&mut self, conflict: &str, choice: &str, for_all: bool) -> Result<(), JsError> {
+        let (conflict, choice) = (import_name(conflict)?, import_name(choice)?);
+        self.0
+            .answer(conflict, choice, for_all)
+            .map_err(|error| js_error(&error.into()))?;
+        Ok(())
+    }
+
+    /// Forgets the answer for the kind `conflict`, to ask again. Throws for an unknown conflict.
+    pub fn forget(&mut self, conflict: &str) -> Result<(), JsError> {
+        self.0.forget(import_name(conflict)?);
+        Ok(())
+    }
+}

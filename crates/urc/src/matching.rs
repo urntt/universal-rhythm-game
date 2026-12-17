@@ -25,12 +25,12 @@
 //! # Ok::<(), serde_json::Error>(())
 //! ```
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{Document, Metadata, Resource};
 
 /// How one chart of the incoming package relates to the library's, by index into each document's charts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChartMatch {
     /// The same content, so the same score history, whatever the IDs.
@@ -60,7 +60,7 @@ pub enum ChartMatch {
 }
 
 /// What kind of duplicate an import is, which decides what the library offers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImportCase {
     /// Every chart has the same content. Only metadata or resources may differ, so the import can be skipped or
@@ -77,7 +77,7 @@ pub enum ImportCase {
 }
 
 /// How an incoming package relates to an existing one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportMatch {
     /// What kind of duplicate it is.
     pub case: ImportCase,
