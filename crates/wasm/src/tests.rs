@@ -1477,6 +1477,20 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn library_removal_keeps_the_original() {
+    let entry = r#"{"id": "a", "mode": "managed", "path": "/urg/a", "original": "/downloads/a.zip"}"#;
+    let plan = crate::plan_removal(entry, "delete").unwrap();
+    assert_eq!(
+        (plan.delete, plan.keep),
+        (vec!["/urg/a".to_owned()], vec!["/downloads/a.zip".to_owned()])
+    );
+    assert!(matches!(
+        crate::plan_removal(entry, "trash"),
+        Err(crate::ApiError::Removal(_))
+    ));
+}
+
+#[test]
 fn focus_moves_between_controls() {
     let controls = r#"[{"id": "a", "rect": {"x": 0, "y": 0, "width": 10, "height": 10}},
         {"id": "b", "rect": {"x": 20, "y": 0, "width": 10, "height": 10}}]"#;

@@ -410,6 +410,18 @@ pub fn default_shortcuts() -> Result<String, JsError> {
     serde_json::to_string(&urg_input::shortcuts::Shortcuts::defaults()).map_err(|error| js_error(&error.into()))
 }
 
+/// What taking a library entry out of the library or deleting its files does (D167), as JSON `{unlist, delete,
+/// keep, confirmations, exclude_from_scans}`. `entry` is JSON `{id, mode, path, original}`: `mode` is `managed`
+/// (copied into URG's folder) or `referenced` (indexed in the player's own folder), and `original` the file a
+/// managed chart was imported from, optional. `action` is `unlist` (keep the files) or `delete`. Ask every
+/// confirmation in order, `delete_files` and then `delete_outside_urg` for the player's own files, before deleting
+/// anything in `delete`. Throws for an entry or an action that cannot be read.
+#[wasm_bindgen(js_name = planRemoval)]
+pub fn plan_removal(entry: &str, action: &str) -> Result<String, JsError> {
+    let plan = crate::plan_removal(entry, action).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
+}
+
 /// The ID of the control the focus moves to from `current` in `direction` (`up`, `down`, `left` or `right`) among
 /// `controls`, a JSON array of `{id, rect: {x, y, width, height}, is_enabled}` (D165), or `undefined` at the edge of
 /// the screen. Among the controls ahead, those in line come first, then the nearest. Throws for controls or a

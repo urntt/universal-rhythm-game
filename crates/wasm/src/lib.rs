@@ -329,6 +329,9 @@ pub enum ApiError {
     /// `clearCache` take them.
     #[error("invalid cache data: {0}")]
     Cache(serde_json::Error),
+    /// A library entry or an action is not JSON as `planRemoval` takes them (D167).
+    #[error("invalid library removal: {0}")]
+    Removal(serde_json::Error),
     /// Autosave state, versions or a backup policy are not JSON as `autosaveDue`, `cleanupVersions`,
     /// `isRepeatVersion` and `recoveryVersion` take them.
     #[error("invalid version history: {0}")]
@@ -2536,6 +2539,18 @@ pub fn plugin_update(
         &releases,
         &plugin_api(api)?,
     ))
+}
+
+/// What taking the library `entry`, JSON `{id, mode, path, original}`, out of the library (`action` `unlist`) or
+/// deleting its files (`delete`) does (`urg_storage::removal`, D167).
+///
+/// # Errors
+///
+/// [`ApiError::Removal`] for an entry or an action that is not such JSON.
+pub fn plan_removal(entry: &str, action: &str) -> Result<urg_storage::removal::Plan, ApiError> {
+    let entry = serde_json::from_str(entry).map_err(ApiError::Removal)?;
+    let action = serde_json::from_value(serde_json::Value::String(action.to_owned())).map_err(ApiError::Removal)?;
+    Ok(urg_storage::removal::plan(&entry, action))
 }
 
 /// The control the focus moves to from `current` in `direction` (`up`, `down`, `left` or `right`) among `controls`,

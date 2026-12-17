@@ -107,6 +107,14 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 如果想下次从曲库打开，可以收藏谱面。URG 默认保留原始格式。桌面端还可以引用已有谱面目录，直接读取原文件。每张曲目卡对应一个谱包，点击卡片上的难度标签即可切换难度。
 
+## 移出曲库或删除谱面
+
+**移出曲库**只把谱面从曲库列表中拿掉，文件保持原样。以引用方式加入的谱面移出后，刷新曲库时不会再被加回来。
+
+**删除谱面文件**需要确认。收藏到曲库的谱面只删除 URG 保存的副本，你最初导入的文件不受影响。以引用方式加入的谱面会删除你文件夹里的原文件，URG 会再确认一次。应用内没有回收站；系统有回收站时，文件可能先移到那里。
+
+两种操作都会保留这张谱面的游玩历史和回放，以后重新导入时成绩仍然在。
+
 ## 更改存储位置
 
 在桌面端，可以分别为数据、缓存、录像和备份选择目录。两类数据不能共用同一个目录，其他目录也不能放在缓存目录里，因为清理缓存会删除缓存目录下的全部内容。更改目录后，URG 会把数据、录像和备份移到新位置；缓存不移动，会在需要时重新生成。
@@ -484,6 +492,14 @@ Notes come at an even rate, and the notes of a chord are on different keys; on a
 For a quick preview, open a local chart file or chart package. You won't need an account or have to upload anything. URG won't keep a copy of the file after you close the preview.
 
 To open the chart from your library later, save it to your collection. URG keeps the original format by default. On desktop, you can also link an existing chart folder and read its files in place. Each song card represents one package. Select a difficulty tag on the card to switch difficulties.
+
+## Remove a chart from the library or delete it
+
+**Remove from library** only takes the chart off your library list, and its files stay as they are. If you added the chart by reference, refreshing the library won't add it back.
+
+**Delete chart files** asks you to confirm first. For a chart you saved to the library, only URG's copy is deleted, and the file you imported stays. For a chart you added by reference, the original files in your own folder are deleted, so URG asks you to confirm a second time. There's no recycle bin in the app, but if your system has one, the files may go there first.
+
+Both keep the chart's play history and replays, so your scores come back if you import it again.
 
 ## Change where URG stores data
 
