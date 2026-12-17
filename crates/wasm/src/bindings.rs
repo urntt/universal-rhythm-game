@@ -161,6 +161,16 @@ impl JsChart {
             .map_err(|error| js_error(&error))
     }
 
+    /// A full-screen key judge for the chart with the ID `chart`, or the first chart, played at `rate`. The chart
+    /// must have judgment lines.
+    #[wasm_bindgen(js_name = keyJudge)]
+    pub fn key_judge(&self, rate: f64, chart: Option<String>) -> Result<KeyJudge, JsError> {
+        self.0
+            .key_judge(chart.as_deref(), rate)
+            .map(KeyJudge)
+            .map_err(|error| js_error(&error))
+    }
+
     /// The paths of the resource files the chart holds, as a JSON array such as `["song.ogg"]`.
     pub fn files(&self) -> Result<String, JsError> {
         serde_json::to_string(&self.0.file_paths()).map_err(|error| js_error(&error.into()))
@@ -443,5 +453,65 @@ impl Transport {
     #[wasm_bindgen(js_name = setLength)]
     pub fn set_length(&mut self, now: f64, length: Option<f64>) -> Result<(), JsError> {
         self.0.set_length(now, length).map_err(|error| js_error(&error.into()))
+    }
+}
+
+/// The full-screen key judge of a judgment-line chart (`urg_gameplay::falling::KeyJudge`). Every time is in song
+/// seconds, as the page reads it from its transport when the key event happened.
+#[wasm_bindgen]
+pub struct KeyJudge(urg_gameplay::falling::KeyJudge);
+
+#[wasm_bindgen]
+impl KeyJudge {
+    /// A new key press. Key repeats while a key is held are not new presses.
+    pub fn press(&mut self, at: f64) -> Result<(), JsError> {
+        self.0.press(at).map_err(|error| js_error(&error.into()))
+    }
+
+    /// A key going up.
+    pub fn release(&mut self, at: f64) -> Result<(), JsError> {
+        self.0.release(at).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Settles what happened before `now`, for example once a frame.
+    pub fn advance(&mut self, now: f64) {
+        self.0.advance(now);
+    }
+
+    /// Settles the rest of the chart.
+    pub fn finish(&mut self) {
+        self.0.finish();
+    }
+
+    /// How many notes are judged.
+    #[wasm_bindgen(getter, js_name = noteCount)]
+    pub fn note_count(&self) -> usize {
+        self.0.note_count()
+    }
+
+    /// How many judgments have been made.
+    #[wasm_bindgen(getter, js_name = judgedCount)]
+    pub fn judged_count(&self) -> usize {
+        self.0.judgments().len()
+    }
+
+    /// How many keys are down.
+    #[wasm_bindgen(getter, js_name = keysDown)]
+    pub fn keys_down(&self) -> u32 {
+        self.0.keys_down()
+    }
+
+    /// The judgments made since the first `from`, in order, as a JSON array of
+    /// `{"id", "line", "grade", "at", "offset"}`. Passing the previous `judgedCount` gives only the new ones.
+    pub fn judgments(&self, from: usize) -> Result<String, JsError> {
+        let judgments = self.0.judgments();
+        let new: Vec<crate::JudgmentJson> = judgments[from.min(judgments.len())..].iter().map(Into::into).collect();
+        serde_json::to_string(&new).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The score so far, as JSON `{"score", "accuracy", "combo", "max_combo", "perfect", "good", "bad", "miss",
+    /// "early", "late"}`.
+    pub fn score(&self) -> Result<String, JsError> {
+        serde_json::to_string(&crate::ScoreJson::from(&self.0.score())).map_err(|error| js_error(&error.into()))
     }
 }

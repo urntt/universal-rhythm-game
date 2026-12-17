@@ -1996,6 +1996,7 @@ dependencies = [
  "urg-format-pgr",
  "urg-format-rpe",
  "urg-format-simai",
+ "urg-gameplay",
  "urg-playback",
  "urg-urc",
  "wasm-bindgen",

@@ -197,6 +197,12 @@ pub enum ApiError {
     /// A playback setting was refused.
     #[error(transparent)]
     Playback(#[from] urg_playback::PlaybackError),
+    /// A judge setting or input was refused.
+    #[error(transparent)]
+    Judge(#[from] urg_gameplay::JudgeError),
+    /// The chart has no judgment lines to judge in key mode; a ring chart has to be converted first.
+    #[error("chart `{0}` has no judgment lines; convert it to judgment lines first")]
+    NoLines(String),
 }
 
 /// Tells which format some bytes are in. A ZIP archive is a Phira package when it holds a Phira chart and no
@@ -496,6 +502,21 @@ impl Chart {
     /// Returns the errors of [`Chart::chart`].
     pub fn notes(&self, chart: Option<&str>) -> Result<urg_playback::NoteIndex, ApiError> {
         Ok(urg_playback::NoteIndex::new(self.chart(chart)?))
+    }
+
+    /// A full-screen key judge for a chart with judgment lines, played at `rate`. See [`Chart::chart`] for how the
+    /// chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`], [`ApiError::NoLines`] for a chart without judgment lines and
+    /// [`ApiError::Judge`] for a rate that is not a finite number above zero.
+    pub fn key_judge(&self, chart: Option<&str>, rate: f64) -> Result<urg_gameplay::falling::KeyJudge, ApiError> {
+        let chart = self.chart(chart)?;
+        if chart.lines.is_none() {
+            return Err(ApiError::NoLines(chart.id.clone()));
+        }
+        Ok(urg_gameplay::falling::KeyJudge::new(chart, rate)?)
     }
 
     /// The paths of the resource files the chart holds, in sorted order, relative to the document as its
@@ -841,6 +862,83 @@ impl From<&urg_playback::NoteSpan> for NoteSpanJson {
             start: span.start,
             end: span.end,
             judged: span.is_judged,
+        }
+    }
+}
+
+/// A judgment as the JavaScript API returns it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct JudgmentJson {
+    /// The note's ID.
+    pub id: ObjectId,
+    /// The index of the note's judgment line.
+    pub line: usize,
+    /// `perfect`, `good`, `bad` or `miss`.
+    pub grade: &'static str,
+    /// When the judgment was made, in song seconds.
+    pub at: f64,
+    /// How far the press was from the note in real seconds, negative when early, or `None` for a Miss.
+    pub offset: Option<f64>,
+}
+
+impl From<&urg_gameplay::falling::Judgment> for JudgmentJson {
+    fn from(judgment: &urg_gameplay::falling::Judgment) -> Self {
+        use urg_gameplay::falling::Grade;
+        Self {
+            id: judgment.id,
+            line: judgment.line,
+            grade: match judgment.grade {
+                Grade::Perfect => "perfect",
+                Grade::Good => "good",
+                Grade::Bad => "bad",
+                Grade::Miss => "miss",
+            },
+            at: judgment.at,
+            offset: judgment.offset,
+        }
+    }
+}
+
+/// A score as the JavaScript API returns it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct ScoreJson {
+    /// The score, from 0 to 1 000 000.
+    pub score: u32,
+    /// The accuracy, from 0 to 1.
+    pub accuracy: f64,
+    /// The current combo.
+    pub combo: usize,
+    /// The longest combo.
+    pub max_combo: usize,
+    /// How many notes were Perfect.
+    pub perfect: usize,
+    /// How many notes were Good.
+    pub good: usize,
+    /// How many notes were Bad.
+    pub bad: usize,
+    /// How many notes were missed.
+    pub miss: usize,
+    /// How many Goods were early.
+    pub early: usize,
+    /// How many Goods were late.
+    pub late: usize,
+}
+
+impl From<&urg_gameplay::falling::Score> for ScoreJson {
+    fn from(score: &urg_gameplay::falling::Score) -> Self {
+        use urg_gameplay::falling::Grade;
+        let (early, late) = score.early_late();
+        Self {
+            score: score.score(),
+            accuracy: score.accuracy(),
+            combo: score.combo(),
+            max_combo: score.max_combo(),
+            perfect: score.count(Grade::Perfect),
+            good: score.count(Grade::Good),
+            bad: score.count(Grade::Bad),
+            miss: score.count(Grade::Miss),
+            early,
+            late,
         }
     }
 }

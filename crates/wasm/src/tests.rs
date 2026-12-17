@@ -6,7 +6,8 @@ use urg_core::Location;
 use urg_urc::package;
 
 use crate::{
-    ApiError, Chart, Format, History, NoteSpanJson, detect, parse_edits, parse_options, parse_target, parse_unit,
+    ApiError, Chart, Format, History, JudgmentJson, NoteSpanJson, ScoreJson, detect, parse_edits, parse_options,
+    parse_target, parse_unit,
 };
 
 const SIMAI: &[u8] = include_bytes!("../../../tests/samples/simai/features/maidata.txt");
@@ -541,4 +542,32 @@ fn charts_give_their_timeline_and_note_times() {
     assert!(serde_json::to_string(&first).expect("JSON").contains("\"line\":"));
     let empty = Chart::from_document(urg_urc::Document::new());
     assert!(matches!(empty.timeline(None), Err(ApiError::UnknownChart(name)) if name.is_empty()));
+}
+
+#[test]
+fn line_charts_give_a_key_judge() {
+    let ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2h[2:1],E\n", None).expect("the chart reads");
+    assert!(matches!(ring.key_judge(None, 1.0), Err(ApiError::NoLines(_))));
+    let lines = Chart::read(RPE, None).expect("the sample reads");
+    assert!(matches!(lines.key_judge(None, 0.0), Err(ApiError::Judge(_))));
+    let mut judge = lines.key_judge(None, 1.0).expect("the first chart");
+    assert!(judge.note_count() > 0);
+    judge.finish();
+    let score = ScoreJson::from(&judge.score());
+    assert_eq!((score.miss, score.score), (judge.note_count(), 0));
+    let first = JudgmentJson::from(&judge.judgments()[0]);
+    assert_eq!((first.grade, first.offset), ("miss", None));
+    let json = serde_json::to_string(&score).expect("JSON");
+    assert!(json.contains("\"max_combo\":0"));
+    for (grade, name) in [
+        (urg_gameplay::falling::Grade::Perfect, "perfect"),
+        (urg_gameplay::falling::Grade::Good, "good"),
+        (urg_gameplay::falling::Grade::Bad, "bad"),
+    ] {
+        let judgment = urg_gameplay::falling::Judgment {
+            grade,
+            ..judge.judgments()[0]
+        };
+        assert_eq!(JudgmentJson::from(&judgment).grade, name);
+    }
 }

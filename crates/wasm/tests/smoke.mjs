@@ -156,4 +156,19 @@ transport.setLength(13, 1);
 assert.equal(transport.hasEnded(13), true);
 transport.free();
 
+// Full-screen key judgment of a judgment-line chart.
+assert.throws(() => timed.keyJudge(1), /judgment lines/);
+const judge = urg.Chart.read(rpe, "rpe").keyJudge(1);
+assert.ok(judge.noteCount > 0);
+judge.press(0);
+assert.equal(judge.keysDown, 1);
+judge.release(0.01);
+assert.throws(() => judge.press(-1), /after the judge/);
+judge.finish();
+assert.equal(judge.judgedCount, judge.noteCount);
+assert.equal(JSON.parse(judge.judgments(judge.noteCount)).length, 0);
+const score = JSON.parse(judge.score());
+assert.equal(score.perfect + score.good + score.bad + score.miss, judge.noteCount);
+judge.free();
+
 console.log("urg-wasm smoke test passed");
