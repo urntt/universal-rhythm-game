@@ -499,6 +499,15 @@ enum Command {
         /// The `.urc` file to write.
         #[arg(short, long)]
         output: PathBuf,
+        /// Keep the resource with this ID out of the archive, so it is opened from next to the package; repeatable.
+        #[arg(long = "reference", value_name = "ID")]
+        references: Vec<String>,
+        /// Carry the resource with this ID even when `--keep-out` would leave it out; repeatable.
+        #[arg(long = "embed", value_name = "ID")]
+        embeds: Vec<String>,
+        /// Keep resources that may not be passed on as their rights stand out of the archive.
+        #[arg(long)]
+        keep_out: bool,
     },
     /// Unpack a `.urc` archive into a folder.
     Unpack {
@@ -977,12 +986,35 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let report = converted.as_ref().map(|(_, report)| report);
             finish(cli, &diagnostics, report, Some(output.display().to_string()))
         }
-        Command::Pack { input, output } => {
+        Command::Pack {
+            input,
+            output,
+            references,
+            embeds,
+            keep_out,
+        } => {
             if !input.is_dir() {
                 bail!("{} is not a folder", input.display());
             }
             let document = package::read_document(input)?;
-            let diagnostics = package::pack(&document, input, output)?;
+            let diagnostics = if references.is_empty() && embeds.is_empty() && !keep_out {
+                package::pack(&document, input, output)?
+            } else {
+                let choices = references
+                    .iter()
+                    .map(|id| (id.clone(), urg_urc::bundle::Placement::Reference))
+                    .chain(embeds.iter().map(|id| (id.clone(), urg_urc::bundle::Placement::Embed)))
+                    .collect();
+                let plan = urg_urc::bundle::plan(&document, &choices, *keep_out);
+                let file =
+                    std::fs::File::create(output).with_context(|| format!("cannot create {}", output.display()))?;
+                package::pack_planned(
+                    &document,
+                    &plan,
+                    |path| std::fs::read(input.join(path)).map_err(|error| error.to_string()),
+                    file,
+                )?
+            };
             finish(cli, &diagnostics, None, Some(output.display().to_string()))
         }
         Command::Unpack { input, output } => {

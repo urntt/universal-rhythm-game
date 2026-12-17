@@ -380,6 +380,60 @@ fn resources_travel_through_pack_and_unpack() {
 }
 
 #[test]
+fn packing_can_keep_resources_out_of_the_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("song");
+    fs::create_dir(&source).unwrap();
+    fs::copy(samples().join("simai/features/maidata.txt"), source.join("maidata.txt")).unwrap();
+    fs::write(source.join("track.mp3"), b"fake audio").unwrap();
+    fs::write(source.join("bg.png"), b"fake image").unwrap();
+    let folder = dir.path().join("folder");
+    assert!(urg(&["import", path(&source), "-o", path(&folder)]).status.success());
+    let document: Value = serde_json::from_slice(&fs::read(folder.join("urc.json")).unwrap()).unwrap();
+    let resources = document["resources"].as_array().unwrap();
+    let music = resources.iter().find(|resource| resource["kind"] == "music").unwrap();
+    let music_id = music["id"].as_str().unwrap();
+    let music_path = music["path"].as_str().unwrap();
+
+    // Imported resources have no rights yet, so `--keep-out` leaves them all for the receiver to provide, except
+    // the one the charter embeds.
+    let urc = dir.path().join("kept.urc");
+    let output = urg(&[
+        "pack",
+        "--json",
+        path(&folder),
+        "-o",
+        path(&urc),
+        "--keep-out",
+        "--embed",
+        music_id,
+        "--reference",
+        "nothing",
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let codes = codes(&json(&output));
+    assert!(codes.iter().any(|code| code == "urc.pack.kept_out"), "{codes:?}");
+    assert!(
+        codes.iter().any(|code| code == "urc.pack.embeds_not_distributable"),
+        "{codes:?}"
+    );
+    assert!(
+        codes.iter().any(|code| code == "urc.pack.unknown_resource"),
+        "{codes:?}"
+    );
+    let unpacked = dir.path().join("unpacked");
+    assert!(urg(&["unpack", path(&urc), "-o", path(&unpacked)]).status.success());
+    let mut names: Vec<_> = fs::read_dir(&unpacked)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    let mut expected = vec!["urc.json".to_owned(), music_path.to_owned()];
+    expected.sort();
+    assert_eq!(names, expected);
+}
+
+#[test]
 fn resources_outside_the_chart_folder_are_not_copied() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("song");

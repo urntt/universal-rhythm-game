@@ -105,6 +105,11 @@ assert.deepEqual(JSON.parse(packed.diagnostics), []);
 assert.deepEqual(JSON.parse(urg.Chart.read(packed.bytes).files()), ["track.ogg"]);
 assert.equal(song.removeFile("track.ogg"), true);
 assert.match(song.export("adx").diagnostics, /wasm\.export\.missing_resource/);
+const missing = JSON.parse(song.missingResources());
+assert.equal(missing.find((resource) => resource.path === "track.ogg").fallback, "silent");
+const keptOut = Object.fromEntries(missing.map((resource) => [resource.id, "reference"]));
+assert.doesNotMatch(song.packPlanned(JSON.stringify(keptOut), false).diagnostics, /missing_resource/);
+assert.equal(JSON.parse(song.planBundle(JSON.stringify(keptOut), false)).placements[missing[0].id], "reference");
 
 const again = urg.Chart.read(simai);
 assert.equal(JSON.parse(chart.diff(again)).entries.length, 0);

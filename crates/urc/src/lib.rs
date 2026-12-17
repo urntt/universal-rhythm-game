@@ -34,6 +34,7 @@
 
 pub mod adapter;
 pub mod animation;
+pub mod bundle;
 pub mod compat;
 pub mod content;
 pub mod document;

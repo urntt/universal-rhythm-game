@@ -85,7 +85,7 @@ cargo bench -p urg-tests --bench pipeline -- convert
 | 包 | 路径 | 作用 |
 | --- | --- | --- |
 | `urg-core` | `crates/core` | 精确有理数、BPM 与时间换算、诊断信息 |
-| `urg-urc` | `crates/urc` | URC 数据模型、校验、JSON 序列化、`.urc` 打包与解包、格式适配器接口、作品授权与署名清单 |
+| `urg-urc` | `crates/urc` | URC 数据模型、校验、JSON 序列化、`.urc` 打包与解包、打包时内嵌或保留引用与缺失资源的处理、格式适配器接口、作品授权与署名清单 |
 | `urg-format-simai` | `crates/formats/simai` | Simai（`maidata.txt`）读写 |
 | `urg-format-ma2` | `crates/formats/ma2` | maimai MA2（`.ma2`）读写 |
 | `urg-format-rpe` | `crates/formats/rpe` | Re:PhiEdit（RPE JSON）读写 |
@@ -126,6 +126,7 @@ urg convert <输入> --to rpe -o out/ --report report.json  # 跨格式、跨玩
 urg convert <输入> --to simai -o out/ --strategy strict   # 有近似或丢失即停止
 urg convert <输入> --to urc --playfield ring -o out.urc   # URC 里同时保留源玩法与转换结果
 urg pack folder/ -o song.urc
+urg pack folder/ -o song.urc --keep-out --embed music  # 授权不允许再分发的资源留在包外（D201）
 urg unpack song.urc -o folder/
 urg stress --chord 3 --notes-per-second 40 -o stress.urc  # 程序生成的压力测试谱（D137）
 urg convert - --to rpe -o - < maidata.txt > chart.json  # 标准输入输出

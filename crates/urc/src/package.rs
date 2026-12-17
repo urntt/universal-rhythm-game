@@ -258,6 +258,51 @@ pub fn pack_to<W: Write + Seek>(
 /// Returns an error when the archive cannot be written.
 pub fn pack_with<W: Write + Seek, B: AsRef<[u8]>>(
     document: &Document,
+    read: impl FnMut(&str) -> Result<B, String>,
+    writer: W,
+) -> Result<Vec<Diagnostic>, PackageError> {
+    pack_selected(document, |_| true, read, writer)
+}
+
+/// Like [`pack_with`], but carries only the resources `plan` embeds (D201). Resources kept as references stay in
+/// the document with their paths, so the package opens them from next to it, and `read` is not asked for them.
+/// The plan's warnings come first, as `urc.pack.embeds_not_distributable`, `urc.pack.kept_out` and
+/// `urc.pack.unknown_resource`.
+///
+/// # Errors
+///
+/// Returns an error when the archive cannot be written.
+pub fn pack_planned<W: Write + Seek, B: AsRef<[u8]>>(
+    document: &Document,
+    plan: &crate::bundle::Plan,
+    read: impl FnMut(&str) -> Result<B, String>,
+    writer: W,
+) -> Result<Vec<Diagnostic>, PackageError> {
+    use crate::bundle::Warning;
+    let mut diagnostics: Vec<Diagnostic> = plan
+        .warnings
+        .iter()
+        .map(|warning| match warning {
+            Warning::EmbedsNotDistributable(id) => Diagnostic::warning(
+                "urc.pack.embeds_not_distributable",
+                format!("resource `{id}` may not be passed on as its rights stand, but the package carries it"),
+            ),
+            Warning::KeptOut(id) => Diagnostic::warning(
+                "urc.pack.kept_out",
+                format!("resource `{id}` may not be passed on, so the receiver has to provide it"),
+            ),
+            Warning::UnknownResource(id) => {
+                Diagnostic::warning("urc.pack.unknown_resource", format!("no resource has the ID `{id}`"))
+            }
+        })
+        .collect();
+    diagnostics.extend(pack_selected(document, |id| plan.embeds(id), read, writer)?);
+    Ok(diagnostics)
+}
+
+fn pack_selected<W: Write + Seek, B: AsRef<[u8]>>(
+    document: &Document,
+    embeds: impl Fn(&str) -> bool,
     mut read: impl FnMut(&str) -> Result<B, String>,
     writer: W,
 ) -> Result<Vec<Diagnostic>, PackageError> {
@@ -269,6 +314,9 @@ pub fn pack_with<W: Write + Seek, B: AsRef<[u8]>>(
         .map_err(io_error(Path::new(DOCUMENT_FILE)))?;
     let mut written = std::collections::BTreeSet::new();
     for (index, resource) in document.resources.iter().enumerate() {
+        if !embeds(&resource.id) {
+            continue;
+        }
         let location = Location::Path(format!("resources[{index}]"));
         if check_relative_path(&resource.path).is_err() {
             diagnostics.push(
@@ -612,6 +660,34 @@ mod tests {
             unpack(&archive, &target, UnpackLimits::default()),
             Err(PackageError::TargetNotEmpty(_))
         ));
+    }
+
+    #[test]
+    fn planned_packages_leave_references_out() {
+        let document = sample();
+        let choices = std::collections::BTreeMap::from([("music".to_owned(), crate::bundle::Placement::Reference)]);
+        let plan = crate::bundle::plan(&document, &choices, false);
+        let mut asked = Vec::new();
+        let mut archive = io::Cursor::new(Vec::new());
+        let diagnostics = pack_planned(
+            &document,
+            &plan,
+            |path| {
+                asked.push(path.to_owned());
+                Ok::<_, String>(b"png".to_vec())
+            },
+            &mut archive,
+        )
+        .unwrap();
+        // Neither resource has rights, so the package warns about the cover it carries and the music it leaves.
+        let codes: Vec<&str> = diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["urc.pack.kept_out", "urc.pack.embeds_not_distributable"]);
+        assert_eq!(asked, ["cover.png"]);
+        let mut files = ArchiveFiles::open(io::Cursor::new(archive.into_inner()), UnpackLimits::default()).unwrap();
+        assert_eq!(files.names(), [DOCUMENT_FILE, "cover.png"]);
+        // The reference keeps its path in the document.
+        let packed = parse_document(&files.read(DOCUMENT_FILE).unwrap()).unwrap();
+        assert_eq!(packed.resource("music").unwrap().path, "audio/song.ogg");
     }
 
     #[test]

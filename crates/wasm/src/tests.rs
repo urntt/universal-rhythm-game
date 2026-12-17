@@ -395,6 +395,26 @@ fn pages_give_text_charts_their_files() {
     assert!(diagnostics.iter().any(|d| d.code == "wasm.export.missing_resource"));
     let (_, diagnostics) = chart.pack().expect("the archive writes without the cover");
     assert!(diagnostics.iter().any(|d| d.code == "urc.pack.missing_resource"));
+
+    let missing = chart.missing_resources();
+    assert_eq!(missing.len(), 1);
+    assert_eq!(missing[0].path, "bg.png");
+    assert_eq!(missing[0].fallback, urg_urc::bundle::Fallback::NoImage);
+    let cover = missing[0].id.clone();
+    let choices = format!(r#"{{"{cover}": "reference"}}"#);
+    let (urc, diagnostics, plan) = chart
+        .pack_planned(Some(&choices), false)
+        .expect("the planned archive writes");
+    assert!(!plan.embeds(&cover));
+    assert!(
+        diagnostics.iter().all(|d| d.code != "urc.pack.missing_resource"),
+        "{diagnostics:?}"
+    );
+    assert_eq!(file_in(&urc, "track.ogg"), b"louder");
+    assert!(matches!(
+        chart.plan_bundle(Some("[1]"), false),
+        Err(ApiError::Bundle(_))
+    ));
 }
 
 #[test]

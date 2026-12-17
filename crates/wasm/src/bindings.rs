@@ -1798,6 +1798,35 @@ impl JsChart {
             diagnostics: diagnostics_json(&diagnostics)?,
         })
     }
+
+    /// Which resources a package embeds and which it keeps as references, as JSON (D201).
+    #[wasm_bindgen(js_name = planBundle)]
+    pub fn plan_bundle(&self, choices: Option<String>, keep_out: bool) -> Result<String, JsError> {
+        let plan = self
+            .0
+            .plan_bundle(choices.as_deref(), keep_out)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Writes a `.urc` archive that carries only the resources [`Self::plan_bundle`] embeds (D201).
+    #[wasm_bindgen(js_name = packPlanned)]
+    pub fn pack_planned(&self, choices: Option<String>, keep_out: bool) -> Result<Export, JsError> {
+        let (bytes, diagnostics, _) = self
+            .0
+            .pack_planned(choices.as_deref(), keep_out)
+            .map_err(|error| js_error(&error))?;
+        Ok(Export {
+            bytes,
+            diagnostics: diagnostics_json(&diagnostics)?,
+        })
+    }
+
+    /// The resources the chart holds no bytes for, with what URG does without each, as JSON (D201).
+    #[wasm_bindgen(js_name = missingResources)]
+    pub fn missing_resources(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.missing_resources()).map_err(|error| js_error(&error.into()))
+    }
 }
 
 /// The result of [`JsChart::convert`].

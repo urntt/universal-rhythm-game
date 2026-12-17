@@ -447,6 +447,9 @@ pub enum ApiError {
     /// Skin parts, a playfield or conversion choices are not JSON as `convertSkin` takes them (D199).
     #[error("invalid skin conversion: {0}")]
     SkinConversion(serde_json::Error),
+    /// Packing choices are not JSON as `packPlanned` and `planBundle` take them (D201).
+    #[error("invalid packing choices: {0}")]
+    Bundle(serde_json::Error),
     /// A version, a channel or the releases are not what `checkUpdate` and `updateRollbacks` take (D198).
     #[error("invalid update data: {0}")]
     Update(serde_json::Error),
@@ -1486,6 +1489,53 @@ impl Chart {
             &mut archive,
         )?;
         Ok((archive.into_inner(), diagnostics))
+    }
+
+    /// Which resources a package embeds and which it keeps as references (D201), under `choices`, a JSON object
+    /// of resource IDs and `"embed"` or `"reference"`. With `keep_out`, resources that may not be passed on are
+    /// kept as references unless chosen.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Bundle`] for choices that are not such JSON.
+    pub fn plan_bundle(&self, choices: Option<&str>, keep_out: bool) -> Result<urg_urc::bundle::Plan, ApiError> {
+        let choices = match choices {
+            Some(choices) => serde_json::from_str(choices).map_err(ApiError::Bundle)?,
+            None => BTreeMap::new(),
+        };
+        Ok(urg_urc::bundle::plan(self.document(), &choices, keep_out))
+    }
+
+    /// Like [`Self::pack`], but carries only the resources [`Self::plan_bundle`] embeds, so the rest stay
+    /// references the package opens from next to it (D201).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for choices that are not JSON, or when the document cannot be written as JSON.
+    pub fn pack_planned(
+        &self,
+        choices: Option<&str>,
+        keep_out: bool,
+    ) -> Result<(Vec<u8>, Vec<Diagnostic>, urg_urc::bundle::Plan), ApiError> {
+        let plan = self.plan_bundle(choices, keep_out)?;
+        let mut archive = Cursor::new(Vec::new());
+        let diagnostics = package::pack_planned(
+            self.document(),
+            &plan,
+            |path| {
+                self.files
+                    .get(path)
+                    .cloned()
+                    .ok_or_else(|| "the chart holds no such file".to_owned())
+            },
+            &mut archive,
+        )?;
+        Ok((archive.into_inner(), diagnostics, plan))
+    }
+
+    /// The resources the chart holds no bytes for, each with what URG does without it (D201).
+    pub fn missing_resources(&self) -> Vec<urg_urc::bundle::Missing> {
+        urg_urc::bundle::missing(self.document(), |path| self.files.contains_key(path))
     }
 
     /// The original data for a package: `source`'s document with each resource pointing where the package holds
