@@ -258,6 +258,10 @@ pub enum ApiError {
     /// The device's capabilities or the player's choices are not JSON as `planFallbacks` takes them.
     #[error("invalid fallback data: {0}")]
     Fallback(serde_json::Error),
+    /// A scene, a way of leaving, an interruption or background settings are not as `respondToLeaving` and
+    /// `respondToInterruption` take them.
+    #[error("invalid background data: {0}")]
+    Background(serde_json::Error),
     /// A saved launch record or a safe-mode item is not as `LaunchRecord` takes it.
     #[error("invalid launch record: {0}")]
     Launches(serde_json::Error),
@@ -2197,6 +2201,48 @@ pub fn plan_fallbacks(device: &str, choices: &str) -> Result<urg_platform::fallb
     let device = serde_json::from_str(device).map_err(ApiError::Fallback)?;
     let choices = serde_json::from_str(choices).map_err(ApiError::Fallback)?;
     Ok(urg_platform::fallback::plan(&device, &choices))
+}
+
+fn background_name<T: serde::de::DeserializeOwned>(name: &str) -> Result<T, ApiError> {
+    serde_json::from_value(serde_json::Value::String(name.to_owned())).map_err(ApiError::Background)
+}
+
+/// What to do in `scene` when the player leaves by `away` (`urg_platform::background`, D143), with `settings` as
+/// JSON or the defaults.
+///
+/// # Errors
+///
+/// [`ApiError::Background`] for a scene or way of leaving that is not one of the names, or settings that are not
+/// JSON as [`urg_platform::background::Settings`].
+pub fn respond_to_leaving(
+    scene: &str,
+    away: &str,
+    settings: Option<&str>,
+) -> Result<urg_platform::background::Response, ApiError> {
+    let settings = match settings {
+        Some(settings) => serde_json::from_str(settings).map_err(ApiError::Background)?,
+        None => urg_platform::background::Settings::default(),
+    };
+    Ok(urg_platform::background::respond(
+        background_name(scene)?,
+        background_name(away)?,
+        &settings,
+    ))
+}
+
+/// What to do in `scene` when `interruption` happens (D143).
+///
+/// # Errors
+///
+/// [`ApiError::Background`] for a scene or interruption that is not one of the names.
+pub fn respond_to_interruption(
+    scene: &str,
+    interruption: &str,
+) -> Result<urg_platform::background::Response, ApiError> {
+    Ok(urg_platform::background::interrupt(
+        background_name(scene)?,
+        background_name(interruption)?,
+    ))
 }
 
 /// The launch record saved as JSON, or a new one.

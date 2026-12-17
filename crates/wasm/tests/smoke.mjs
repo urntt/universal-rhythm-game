@@ -523,4 +523,13 @@ assert.equal(crashPreview.upload.state, "not_uploaded");
 assert.match(urg.reportText(crash), /^URG crash report r1\n/);
 assert.throws(() => urg.reportText("5"));
 
+const leftPlay = JSON.parse(urg.respondToLeaving("play", "background"));
+assert.equal(leftPlay.pause, true);
+assert.equal(leftPlay.resumes_on_return, false);
+assert.deepEqual(JSON.parse(urg.respondToLeaving("menu", "minimized")).rendering, { mode: "limit", frame_rate: 10 });
+const noFocusRule = JSON.stringify({ on_focus_lost: false });
+assert.equal(JSON.parse(urg.respondToLeaving("play", "focus_lost", noFocusRule)).pause, false);
+assert.equal(JSON.parse(urg.respondToInterruption("practice", "audio_device_lost")).keep_practice_range, true);
+assert.throws(() => urg.respondToLeaving("lobby", "locked"));
+
 console.log("urg-wasm smoke test passed");

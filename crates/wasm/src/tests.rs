@@ -1369,3 +1369,14 @@ fn preview_report_redacts_and_removes_parts() {
     assert!(crate::preview_report(report, None, None).is_ok());
     assert!(crate::preview_report(report, None, Some("[\"everything\"]")).is_err());
 }
+
+#[test]
+fn background_responses_take_names_and_settings() {
+    let play = crate::respond_to_leaving("play", "minimized", None).unwrap();
+    assert!(play.pause);
+    let menu = crate::respond_to_leaving("menu", "locked", Some(r#"{"frame_rate": null}"#)).unwrap();
+    assert_eq!(menu.rendering, urg_platform::background::Rendering::Stopped);
+    assert!(crate::respond_to_interruption("editor", "call").unwrap().save_project);
+    assert!(crate::respond_to_leaving("lobby", "locked", None).is_err());
+    assert!(crate::respond_to_interruption("play", "storm").is_err());
+}

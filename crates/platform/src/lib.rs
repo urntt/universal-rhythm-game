@@ -1,7 +1,13 @@
 //! Platform adaptation for Universal Rhythm Game.
 //!
-//! For now this holds [`fallback`]: VISION's compatibility mode and automatic fallbacks. The host reports what the
-//! device can do and what the player chose; [`fallback::plan`] says what to use, and lists every compatibility
-//! measure in effect, for the settings page and the device compatibility report.
+//! The host reports what happened on the device; these modules decide what URG does about it, so that every platform
+//! behaves the same way.
+//!
+//! - [`fallback`] is VISION's compatibility mode and automatic fallbacks: [`fallback::plan`] says what to use for
+//!   what the device can do and what the player chose, and lists every compatibility measure in effect, for the
+//!   settings page and the device compatibility report.
+//! - [`background`] is what to do when the player leaves the app or a call interrupts it: pause, save the project,
+//!   keep the practice range, render slower or not at all, and resynchronise before going on.
 
+pub mod background;
 pub mod fallback;

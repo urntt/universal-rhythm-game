@@ -175,7 +175,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 例如，一条 Hold 从第 8 秒持续到第 12 秒。你在第 10 秒暂停并回退 3 秒，可以从第 8 秒起重新按住，确保第 10 秒恢复判定时已按住，再保持到第 12 秒。
 
-如果想在切换应用后继续听谱面预览，可开启后台预览播放。窗口失焦、最小化、切到后台和锁屏时的行为可以分别设置。桌面端可最小化到系统托盘，支持的移动设备可从通知栏控制播放。
+如果想在切换应用后继续听谱面预览，可开启后台预览播放。窗口失焦、最小化、切到后台和锁屏时的行为可以分别设置。主界面和曲库在后台默认降到每秒 10 帧，也可以改成其他帧率或完全停止渲染；窗口只是失去焦点时，画面照常绘制。回到 URG 时，主界面和预览自动恢复，正式游玩、练习和制谱由你自己继续。桌面端可最小化到系统托盘，支持的移动设备可从通知栏控制播放。
 
 制谱时切到后台，URG 会自动保存工程并保留编辑状态。平台允许时，下载、转换和视频导出会继续运行，云同步遵循你的设置。应用意外退出后，可在重新启动时恢复未完成的任务。下载支持断点续传。
 
@@ -453,7 +453,7 @@ By default, switching away pauses gameplay and practice, keeping your practice r
 
 For example, suppose a Hold runs from 8 to 12 seconds. If you pause at 10 seconds and rewind by 3 seconds, you can start holding again at 8 seconds. Make sure you're holding when judgment resumes at 10 seconds, then keep holding until 12 seconds.
 
-To keep listening to a chart preview while using another app, enable background preview playback. You can choose separate behaviors for loss of window focus, minimizing, switching apps, and locking the screen. On desktop, you can minimize URG to the system tray. On supported mobile devices, you can control playback from the notification panel.
+To keep listening to a chart preview while using another app, enable background preview playback. You can choose separate behaviors for loss of window focus, minimizing, switching apps, and locking the screen. In the background, the main menu and library drop to 10 frames per second by default. You can pick another frame rate or stop rendering entirely. A window that has only lost focus keeps drawing normally. When you return, the main menu and previews pick up on their own, while gameplay, practice, and the editor wait for you to continue. On desktop, you can minimize URG to the system tray. On supported mobile devices, you can control playback from the notification panel.
 
 When you switch away from the editor, URG saves your project and keeps your editing session intact. Where the platform allows, downloads, conversions, and video exports continue in the background. Cloud sync follows your settings. If the app closes unexpectedly, you can recover unfinished tasks when you reopen it. Interrupted downloads can resume where they left off.
 

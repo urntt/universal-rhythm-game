@@ -172,6 +172,24 @@ pub fn plan_fallbacks(device: &str, choices: &str) -> Result<String, JsError> {
     serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
 }
 
+/// What to do when the player leaves the page in `scene` (D143), as JSON `{pause, keep_practice_range,
+/// save_project, rendering, resumes_on_return, resync}`. `scene` is `menu`, `preview`, `play`, `practice` or
+/// `editor`; `away` is `focus_lost`, `minimized`, `background` or `locked`; `settings` is JSON as the docs describe,
+/// or the defaults. Throws for other names or JSON.
+#[wasm_bindgen(js_name = respondToLeaving)]
+pub fn respond_to_leaving(scene: &str, away: &str, settings: Option<String>) -> Result<String, JsError> {
+    let response = crate::respond_to_leaving(scene, away, settings.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&response).map_err(|error| js_error(&error.into()))
+}
+
+/// What to do when a call or a lost audio device interrupts `scene` (D143), as `respondToLeaving` answers.
+/// `interruption` is `call` or `audio_device_lost`. Throws for other names.
+#[wasm_bindgen(js_name = respondToInterruption)]
+pub fn respond_to_interruption(scene: &str, interruption: &str) -> Result<String, JsError> {
+    let response = crate::respond_to_interruption(scene, interruption).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&response).map_err(|error| js_error(&error.into()))
+}
+
 /// The record of the app's runs (`urg_storage::launch`, D139), for noticing that the page stopped unexpectedly or
 /// failed to start, and for safe mode. Save `toJson()` after every call, for example to `localStorage`.
 #[wasm_bindgen]
