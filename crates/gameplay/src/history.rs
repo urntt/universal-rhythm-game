@@ -18,6 +18,7 @@
 //!     score,
 //!     full_combo: false,
 //!     all_perfect: false,
+//!     cleared: true,
 //!     mods,
 //!     source: None,
 //! };
@@ -73,6 +74,10 @@ pub struct Record {
     /// Whether every note was a Perfect or better.
     #[serde(default)]
     pub all_perfect: bool,
+    /// Whether the run was a clear, as the host decides it: for example a challenge that never failed, or a score
+    /// at or over the clear line of the scoring system.
+    #[serde(default)]
+    pub cleared: bool,
     /// The mods that were on.
     #[serde(default)]
     pub mods: Vec<Mod>,
@@ -191,6 +196,7 @@ mod tests {
             score,
             full_combo: false,
             all_perfect: false,
+            cleared: false,
             mods,
             source: None,
         }

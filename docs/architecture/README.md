@@ -33,7 +33,8 @@ crates/editor (urg-editor)：制谱核心，依赖 crates/urc
 crates/playback (urg-playback)：播放控制、时间轴与音符时间，依赖 crates/urc
 crates/gameplay (urg-gameplay)：判定与计分，依赖 crates/playback 和 crates/urc
 crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crates/urc
-crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、gameplay、playback、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
+crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay 和 crates/urc
+crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、gameplay、library、playback、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -117,13 +118,17 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、gameplay、pl
 - 同一局可在另一种计分体系下并列展示（D119）：`cross::million_score(part_count, judgments)` 把圆环式游玩换算到百万分制，每个判定部分算一个音符，Critical Perfect 和 Perfect 为 Perfect，Great 和 Good 为 Good；`cross::achievement_score(note_count, judgments)` 把判定线游玩换算为达成率，每个音符按 Tap 计，等级按 `grade_of` 换算。`falling::Score::add_grade(grade, is_early)` 供不带判定线判定的换算使用。
 - `calibration` 给出校准中心的输入偏移建议（D113）：`from_taps(beats, taps)` 把跟拍点击与最近的节拍配对，同一节拍只取最近的一次点击；`from_offsets(offsets)` 用多次游玩的按键偏差做历史分析。建议取偏差的中位数，附带偏差到中位数距离的中位数作为离散程度和样本数，少数误点或失误不会明显拉偏结果。只给出建议，不修改设置，符合 VISION“只有玩家手动启动才执行自动校准”。判定线式用 `falling::KeyJudge::press_offsets()` 取样本，排除按住的键接到的 Drag 和 Flick（它们的偏差总是 0）。
 - `mods` 把一组 Mod 描述成一个列表（D126），用于保存和分享预设、记录每局启用的 Mod 和判断个人最佳资格。`Mod` 以 `{"mod": "hidden"}`、`{"mod": "rate", "rate": 1.5}` 这样的 JSON 读写，涵盖镜像、旋转、随机、音乐倍率（`nightcore` 让音高跟着变，默认保调）、音符流速、Hidden、Sudden、渐隐、渐显、严格判定、判定窗口倍数、Auto Play、各种音符变换和练习；`category` 按 VISION 的 Mod 表分类。`check` 拒绝不是大于 0 的有限数的倍率；`conflicts` 列出不能同时启用的两项：同一 Mod 两次、隐藏同一端的两个遮罩（Hidden 与渐隐、Sudden 与渐显），以及 All Touch 与 Touch 转 Tap。`best_blockers` 给出让本局不计入个人最佳的 Mod：Auto Play、练习、慢于原速、放宽判定窗口，以及让音符更容易或分值更高的音符变换；镜像、旋转、随机、视觉 Mod、加速、调流速和更严格的判定都计入，暂停不影响。各 Mod 仍由各自的模块执行。
-- `history` 保存游玩历史并算出个人最佳（D127）。`Record` 记下结束时刻（Unix 毫秒）、改动前谱面的内容哈希、玩法（`Playfield::Ring` 或 `Lines`）、计分体系（`System::Achievement` 或 `Million`）、分数、是否 FC 和 AP、启用的 Mod，以及从其他播放器导入时的来源。`History` 按游玩时间排列，`add` 把导入的旧成绩插到对应位置，新纪录不覆盖旧记录；`best(chart, playfield, system)` 只在同一谱面、同一玩法、同一计分体系中取 `counts_for_best` 的最高分，同分取最早的一次；`Filter` 按谱面、玩法、无 Mod、包含指定 Mod 和只看计入个人最佳的记录筛选。整个历史以 JSON 数组读写，存储位置由宿主决定。
+- `history` 保存游玩历史并算出个人最佳（D127）。`Record` 记下结束时刻（Unix 毫秒）、改动前谱面的内容哈希、玩法（`Playfield::Ring` 或 `Lines`）、计分体系（`System::Achievement` 或 `Million`）、分数、是否 FC 和 AP、是否通关（由宿主判断，D128）、启用的 Mod，以及从其他播放器导入时的来源。`History` 按游玩时间排列，`add` 把导入的旧成绩插到对应位置，新纪录不覆盖旧记录；`best(chart, playfield, system)` 只在同一谱面、同一玩法、同一计分体系中取 `counts_for_best` 的最高分，同分取最早的一次；`Filter` 按谱面、玩法、无 Mod、包含指定 Mod 和只看计入个人最佳的记录筛选。整个历史以 JSON 数组读写，存储位置由宿主决定。
 - `practice` 为练习辅助定位失误（D104）：`latest_mistake` 给出最近一次失误的时刻，`dense_mistakes` 找出指定秒数内至少有指定次数失误的密集段，重叠的合并。失误指不高于所选 `Tier` 的判定，两种玩法通用；宿主把时段交给 `urg_playback::Transport` 的 A-B 循环即可反复练习。`practice::Pacer` 按 `Pace`（起始与目标倍率、步长、最慢倍率和连续通过次数）在连续通过时提速、失败时降速，在目标倍率下通过足够次数后给出 `Change::Reached`（D109），什么算通过由宿主决定，例如未失败的 `challenge::Challenge`。
 - 两种按键判定都提供 `hold_keys`，用于[暂停后的判定恢复](../../VISION.md#暂停后的判定恢复)（D89）：回退重播期间不把输入交给判定，回到暂停点时告诉判定此刻按住了哪些键。新按住的键算作按住，能接上 Hold、Drag 和星星路径，也会触发地雷 Hold，但不算新按下，不命中 Tap、Hold 头、星星头或 Touch；不再按住的键按松开处理。暂停前的判定保持不变。
 
 ### urg-analyzer
 
 谱面分析（D124），供谱面详情页的难度雷达、命令行的 `urg analyze` 和服务端检查使用。`analyze(chart)` 只看判定的音符（判定线的假音符和保留原文的音符不算），给出 `Analysis`：音符数、从第一个音符开始到最后一个结束的时长、平均密度（每秒音符数，时长不足 1 秒按 1 秒算）、任意 `PEAK_WINDOW`（2 秒）内最多音符数折成的每秒峰值密度及其起点、开始时间相差不超过 `CHORD_GAP`（1 毫秒）的多押音符占比和最大多押数、Hold 与星星等长音符占比、不在整拍或半拍上的音符占比、BPM 范围，以及首个以外的变速和圆环式流速变化次数。`Analysis::radar` 把它们换成六个 0 到 1 的雷达轴：密度（平均每秒 8 个为满）、爆发（峰值每秒 16 个为满）、多押、长押和节奏（各占一半为满），以及变速（最低到最高 BPM 相差一倍为满）。切换玩法或 Mod 后传入换算后的谱面重新分析。`render` 给出 `urg analyze` 的文字输出。
+
+### urg-library
+
+曲库的检索、筛选、排序和随机选曲（D128），对应 VISION 的[曲库与选曲](../../VISION.md#曲库与选曲)。曲库按谱包组织：`Card` 是一个谱包，记下宿主给的 ID、曲名、曲师、来源、格式、文件夹、标签、是否收藏、添加时间和包内各难度；`Level` 记下内容哈希、难度名、等级原文、定数、谱师、原生玩法、BPM 范围和长度。`Card::of` 从文档生成卡片，等级是普通数字（如 `13.7`）时直接当作定数，`13+` 这类写法的定数由宿主补上。`Query` 组合文字搜索（每个词都要出现在曲名、曲师、来源、标签、难度名或谱师中，不分大小写，全角字母数字按半角算）、谱包条件（来源、格式、文件夹、全部标签、只看收藏）和难度条件（原生玩法、定数范围、未达到的进度 `Goal`：未游玩、未通关、未 FC、未 AP），以及排序方式和方向；查询能整体存成 JSON，即筛选预设。`search(cards, history, query)` 返回找到的谱包和其中通过难度条件的难度，按难度排序时取通过条件的难度中排在最前的值，没有值的谱包（如从未游玩）不论升降序都排最后，同值按曲名再按曲库顺序。进度 `Progress` 从游玩历史现算：游玩次数和最近游玩时间计入所有记录，通关、FC、AP 和最佳成绩只看计入个人最佳的记录，只选一种玩法时只看这种玩法的记录。`pick(hits, seed)` 按种子随机选一张，相同种子在各平台结果相同。
 
 ### urg-wasm
 

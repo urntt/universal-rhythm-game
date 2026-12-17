@@ -1388,6 +1388,7 @@ universal-rhythm-game/
 │   ├── ui/            通用 UI 组件
 │   ├── editor/        制谱核心
 │   ├── analyzer/      谱面分析
+│   ├── library/       曲库检索与选曲
 │   ├── resources/     资源与皮肤
 │   ├── storage/       数据存储
 │   ├── protocol/      网络协议与共享数据类型

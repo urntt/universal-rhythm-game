@@ -167,7 +167,8 @@ fn last_beat(chart: &Chart) -> Rational {
     last
 }
 
-fn chart_info(chart: &Chart) -> ChartInfo {
+/// Summarizes one chart.
+pub fn chart_info(chart: &Chart) -> ChartInfo {
     let tempo = &chart.timing.tempo;
     let bpms = tempo.changes().iter().map(|change| change.bpm);
     let bpm_min = bpms.clone().min().unwrap_or(Rational::ZERO);

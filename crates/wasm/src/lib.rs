@@ -242,6 +242,9 @@ pub enum ApiError {
     /// A mod's settings were refused.
     #[error(transparent)]
     ModSettings(#[from] urg_gameplay::mods::ModError),
+    /// The library cards, a query or the hits are not JSON as `searchLibrary` and `pickCard` take them.
+    #[error("invalid library data: {0}")]
+    Library(serde_json::Error),
     /// The bookmarks are not a JSON array of `{"position", "label"}` objects.
     #[error("invalid bookmarks: {0}")]
     Bookmarks(serde_json::Error),
@@ -685,6 +688,12 @@ impl Chart {
     /// Returns the errors of [`Chart::chart`].
     pub fn analyze(&self, chart: Option<&str>) -> Result<urg_analyzer::ChartAnalysis, ApiError> {
         Ok(urg_analyzer::ChartAnalysis::of(self.chart(chart)?))
+    }
+
+    /// The song library card of the document, as `urg_library::Card::of` makes it, under the host's `id` and with
+    /// `added_at` in milliseconds since the Unix epoch.
+    pub fn library_card(&self, id: &str, added_at: i64) -> urg_library::Card {
+        urg_library::Card::of(id, self.document(), self.format.name(), added_at)
     }
 
     /// The timeline of a chart, for converting between seconds, beats and measures and stepping a position. See
@@ -1969,6 +1978,32 @@ pub struct ModCheckJson {
     pub counts_for_best: bool,
     /// The category of each mod, in list order.
     pub categories: Vec<urg_gameplay::mods::Category>,
+}
+
+/// The cards of `cards`, a JSON array of library cards, that `query`, a JSON library query, finds in the play
+/// history `history`, in its order.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Library`] for JSON that is not such cards or such a query.
+pub fn search_library(
+    cards: &str,
+    query: &str,
+    history: &urg_gameplay::history::History,
+) -> Result<Vec<urg_library::Hit>, ApiError> {
+    let cards: Vec<urg_library::Card> = serde_json::from_str(cards).map_err(ApiError::Library)?;
+    let query: urg_library::Query = serde_json::from_str(query).map_err(ApiError::Library)?;
+    Ok(urg_library::search(&cards, history, &query))
+}
+
+/// One of `hits`, a JSON array of hits as [`search_library`] gives them, picked from `seed`.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Library`] for JSON that is not such hits.
+pub fn pick_card(hits: &str, seed: u64) -> Result<Option<urg_library::Hit>, ApiError> {
+    let hits: Vec<urg_library::Hit> = serde_json::from_str(hits).map_err(ApiError::Library)?;
+    Ok(urg_library::pick(&hits, seed).cloned())
 }
 
 /// Checks a JSON array of mods as `urg_gameplay::mods` describes them.

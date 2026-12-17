@@ -1,0 +1,313 @@
+use proptest::prelude::*;
+use urg_gameplay::history::{History, Playfield, Record, System};
+use urg_gameplay::mods::Mod;
+use urg_urc::ChartFormat;
+
+use super::*;
+
+fn level(hash: &str, name: &str, constant: Option<f64>, playfield: Playfield) -> Level {
+    Level {
+        hash: hash.to_owned(),
+        name: name.to_owned(),
+        level: String::new(),
+        constant,
+        designer: format!("{name} designer"),
+        playfields: vec![playfield],
+        bpm_min: 120.0,
+        bpm_max: 120.0,
+        length: 100.0,
+    }
+}
+
+fn card(id: &str, title: &str, levels: Vec<Level>) -> Card {
+    Card {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        levels,
+        ..Card::default()
+    }
+}
+
+fn run(chart: &str, played_at: i64, score: f64) -> Record {
+    Record {
+        played_at,
+        chart: chart.to_owned(),
+        playfield: Playfield::Ring,
+        system: System::Achievement,
+        score,
+        full_combo: false,
+        all_perfect: false,
+        cleared: false,
+        mods: Vec::new(),
+        source: None,
+    }
+}
+
+fn found(cards: &[Card], history: &History, query: &Query) -> Vec<String> {
+    search(cards, history, query)
+        .into_iter()
+        .map(|hit| cards[hit.card].id.clone())
+        .collect()
+}
+
+fn library() -> Vec<Card> {
+    vec![
+        card("b", "Beta", vec![level("b1", "Easy", Some(5.0), Playfield::Ring)]),
+        card(
+            "a",
+            "alpha",
+            vec![
+                level("a1", "Expert", Some(12.0), Playfield::Ring),
+                level("a2", "Master", Some(14.0), Playfield::Lines),
+            ],
+        ),
+        card("c", "Ｇａｍｍａ", vec![level("c1", "Hard", None, Playfield::Lines)]),
+    ]
+}
+
+#[test]
+fn an_empty_query_finds_every_card_by_title() {
+    let cards = library();
+    assert_eq!(found(&cards, &History::new(), &Query::default()), ["a", "b", "c"]);
+    let hits = search(&cards, &History::new(), &Query::default());
+    assert_eq!(hits[0].levels, [0, 1]);
+}
+
+#[test]
+fn text_matches_any_case_and_full_width_letters() {
+    let cards = library();
+    let query = |text: &str| Query {
+        text: text.to_owned(),
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &History::new(), &query("GAMMA")), ["c"]);
+    assert_eq!(found(&cards, &History::new(), &query("ｂｅｔａ")), ["b"]);
+    assert_eq!(found(&cards, &History::new(), &query("master designer")), ["a"]);
+    assert!(found(&cards, &History::new(), &query("alpha nothing")).is_empty());
+}
+
+#[test]
+fn card_filters_need_every_tag_and_one_of_each_list() {
+    let mut cards = library();
+    cards[0].tags = vec!["fav".to_owned(), "dx".to_owned()];
+    cards[0].format = "simai".to_owned();
+    cards[1].tags = vec!["dx".to_owned()];
+    cards[1].format = "rpe".to_owned();
+    cards[1].favorite = true;
+    cards[2].folder = Some("old".to_owned());
+    let history = History::new();
+    let tags = Query {
+        tags: vec!["dx".to_owned(), "fav".to_owned()],
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &history, &tags), ["b"]);
+    let formats = Query {
+        formats: vec!["simai".to_owned(), "rpe".to_owned()],
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &history, &formats), ["a", "b"]);
+    let favorites = Query {
+        favorites_only: true,
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &history, &favorites), ["a"]);
+    let folder = Query {
+        folder: Some("old".to_owned()),
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &history, &folder), ["c"]);
+}
+
+#[test]
+fn level_filters_list_the_levels_that_pass() {
+    let cards = library();
+    let history = History::new();
+    let hard = Query {
+        constant_min: Some(13.0),
+        ..Query::default()
+    };
+    let hits = search(&cards, &history, &hard);
+    assert_eq!(hits.len(), 1);
+    assert_eq!((hits[0].card, hits[0].levels.as_slice()), (1, [1].as_slice()));
+    // A level with no constant fails a range.
+    let up_to = Query {
+        constant_max: Some(100.0),
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &history, &up_to), ["a", "b"]);
+    let lines = Query {
+        playfields: vec![Playfield::Lines],
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &history, &lines), ["a", "c"]);
+}
+
+#[test]
+fn goals_read_the_runs_that_count_for_the_best() {
+    let cards = library();
+    let mut history = History::new();
+    let mut auto = run("a1", 1, 101.0);
+    auto.full_combo = true;
+    auto.cleared = true;
+    auto.mods = vec![Mod::AutoPlay];
+    history.add(auto);
+    let mut cleared = run("b1", 2, 97.0);
+    cleared.cleared = true;
+    history.add(cleared);
+    let goal = |goal| Query {
+        goal: Some(goal),
+        ..Query::default()
+    };
+    // The autoplay run is a play, but marks nothing.
+    assert_eq!(found(&cards, &history, &goal(Goal::Unplayed)), ["a", "c"]);
+    assert_eq!(search(&cards, &history, &goal(Goal::Unplayed))[0].levels, [1]);
+    assert_eq!(found(&cards, &history, &goal(Goal::Uncleared)), ["a", "c"]);
+    assert_eq!(found(&cards, &history, &goal(Goal::NoFullCombo)), ["a", "b", "c"]);
+}
+
+#[test]
+fn one_playfield_counts_only_its_runs() {
+    let cards = library();
+    let mut history = History::new();
+    history.add(run("a2", 1, 99.0));
+    let query = |playfields| Query {
+        playfields,
+        goal: Some(Goal::Unplayed),
+        ..Query::default()
+    };
+    // a2 was played on the ring, so on lines it is still unplayed.
+    assert_eq!(found(&cards, &history, &query(vec![Playfield::Lines])), ["a", "c"]);
+    assert_eq!(found(&cards, &history, &query(Vec::new())), ["a", "b", "c"]);
+    let hits = search(&cards, &history, &query(Vec::new()));
+    assert_eq!(hits[0].levels, [0]);
+}
+
+#[test]
+fn progress_keeps_scoring_systems_apart() {
+    let mut million = run("x", 5, 990_000.0);
+    million.system = System::Million;
+    let runs = [run("x", 1, 98.0), million, run("x", 3, 99.5)];
+    let progress = Progress::of(&runs, None, System::Achievement);
+    assert_eq!(progress.plays, 3);
+    assert_eq!(progress.best, Some(99.5));
+    assert_eq!(progress.last_played, Some(5));
+    assert_eq!(Progress::of(&runs, None, System::Million).best, Some(990_000.0));
+    assert_eq!(
+        Progress::of(&runs, Some(Playfield::Lines), System::Million),
+        Progress::default()
+    );
+}
+
+#[test]
+fn sorts_put_missing_values_last_either_way() {
+    let cards = library();
+    let mut history = History::new();
+    history.add(run("b1", 10, 95.0));
+    history.add(run("a2", 20, 99.0));
+    history.add(run("a1", 30, 97.0));
+    let sort = |sort, descending| Query {
+        sort,
+        descending,
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &history, &sort(Sort::Best, true)), ["a", "b", "c"]);
+    assert_eq!(found(&cards, &history, &sort(Sort::Best, false)), ["b", "a", "c"]);
+    assert_eq!(found(&cards, &history, &sort(Sort::LastPlayed, true)), ["a", "b", "c"]);
+    assert_eq!(found(&cards, &history, &sort(Sort::Level, false)), ["b", "a", "c"]);
+    assert_eq!(found(&cards, &history, &sort(Sort::Level, true)), ["a", "b", "c"]);
+    assert_eq!(found(&cards, &history, &sort(Sort::Plays, true)), ["a", "b", "c"]);
+    assert_eq!(found(&cards, &history, &sort(Sort::Title, true)), ["c", "b", "a"]);
+}
+
+#[test]
+fn ties_sort_by_title_then_library_order() {
+    let mut cards = library();
+    cards.push(card("d", "alpha", vec![level("d1", "Easy", None, Playfield::Ring)]));
+    for card in &mut cards {
+        card.added_at = 7;
+    }
+    let query = Query {
+        sort: Sort::Added,
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &History::new(), &query), ["a", "d", "b", "c"]);
+}
+
+#[test]
+fn a_query_saves_as_json() {
+    let query = Query {
+        text: "star".to_owned(),
+        playfields: vec![Playfield::Ring],
+        goal: Some(Goal::NoFullCombo),
+        sort: Sort::LastPlayed,
+        descending: true,
+        ..Query::default()
+    };
+    let json = serde_json::to_string(&query).unwrap();
+    assert!(json.contains(r#""goal":"no_full_combo""#));
+    assert_eq!(serde_json::from_str::<Query>(&json).unwrap(), query);
+    assert_eq!(serde_json::from_str::<Query>("{}").unwrap(), Query::default());
+}
+
+#[test]
+fn a_card_reads_a_document() {
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/samples/simai/features/maidata.txt"
+    ));
+    let document = urg_format_simai::Simai.import(&bytes.unwrap()).unwrap().document;
+    let card = Card::of("pack", &document, "simai", 42);
+    assert_eq!(card.id, "pack");
+    assert_eq!(card.format, "simai");
+    assert_eq!(card.added_at, 42);
+    assert_eq!(card.title, document.metadata.title);
+    assert_eq!(card.levels.len(), document.charts.len());
+    let first = &card.levels[0];
+    assert_eq!(first.hash, document.charts[0].content_hash());
+    assert_eq!(first.playfields, [Playfield::Ring]);
+    assert_eq!((first.bpm_min, first.bpm_max), (120.0, 150.0));
+    assert!(first.length > 0.0);
+}
+
+#[test]
+fn a_plain_number_level_is_the_constant() {
+    let mut chart = Chart::new("c", urg_core::Rational::from_integer(120));
+    chart.level = " 13.7 ".to_owned();
+    assert_eq!(Level::of(&chart).constant, Some(13.7));
+    chart.level = "13+".to_owned();
+    assert_eq!(Level::of(&chart).constant, None);
+    chart.level = "inf".to_owned();
+    assert_eq!(Level::of(&chart).constant, None);
+}
+
+#[test]
+fn pick_is_none_for_no_hits() {
+    assert_eq!(pick(&[], 3), None);
+}
+
+proptest! {
+    #[test]
+    fn pick_always_returns_a_hit(count in 1_usize..50, seed: u64) {
+        let hits: Vec<Hit> = (0..count).map(|card| Hit { card, levels: vec![0] }).collect();
+        let first = pick(&hits, seed).unwrap();
+        prop_assert!(first.card < count);
+        prop_assert_eq!(pick(&hits, seed), Some(first));
+    }
+
+    #[test]
+    fn search_never_finds_more_than_it_was_given(titles in proptest::collection::vec("[a-c ]{0,6}", 0..12),
+            text in "[a-c ]{0,3}", descending: bool) {
+        let cards: Vec<Card> = titles
+            .iter()
+            .enumerate()
+            .map(|(index, title)| card(&index.to_string(), title, vec![level("h", "L", None, Playfield::Ring)]))
+            .collect();
+        let query = Query { text, descending, ..Query::default() };
+        let hits = search(&cards, &History::new(), &query);
+        prop_assert!(hits.len() <= cards.len());
+        let mut seen: Vec<usize> = hits.iter().map(|hit| hit.card).collect();
+        seen.sort_unstable();
+        seen.dedup();
+        prop_assert_eq!(seen.len(), hits.len());
+    }
+}

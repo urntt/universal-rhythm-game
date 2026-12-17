@@ -52,6 +52,28 @@ pub fn check_mods(mods: &str) -> Result<String, JsError> {
     serde_json::to_string(&checked).map_err(|error| js_error(&error.into()))
 }
 
+/// The cards of `cards`, a JSON array of library cards as `chart.libraryCard` makes them, that `query` finds, read
+/// against the play history `history`, as a JSON array of `{"card", "levels"}`: the index of the card and those of
+/// its levels that passed the level filters. The query is JSON with any of `text`, `sources`, `formats`, `folder`,
+/// `tags`, `favorites_only`, `playfields`, `constant_min`, `constant_max`, `goal` (`unplayed`, `uncleared`,
+/// `no_full_combo` or `no_all_perfect`), `system`, `sort` (`title`, `artist`, `designer`, `level`, `bpm`,
+/// `length`, `added`, `last_played`, `plays` or `best`) and `descending`; `{}` finds every card by title. Throws for
+/// JSON that is not such cards or such a query.
+#[wasm_bindgen(js_name = searchLibrary)]
+pub fn search_library(cards: &str, query: &str, history: &History) -> Result<String, JsError> {
+    let hits = crate::search_library(cards, query, &history.0).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&hits).map_err(|error| js_error(&error.into()))
+}
+
+/// One of `hits`, as `searchLibrary` returns them, picked from `seed` as JSON `{"card", "levels"}`, or `undefined`
+/// for no hits. The same seed and hits pick the same card everywhere. Throws for JSON that is not such hits.
+#[wasm_bindgen(js_name = pickCard)]
+pub fn pick_card(hits: &str, seed: u32) -> Result<Option<String>, JsError> {
+    let hit = crate::pick_card(hits, u64::from(seed)).map_err(|error| js_error(&error))?;
+    hit.map(|hit| serde_json::to_string(&hit).map_err(|error| js_error(&error.into())))
+        .transpose()
+}
+
 /// An input offset suggestion from press `offsets` in seconds, negative when early, such as the `offset` of the
 /// judgments of earlier runs or a key judge's `pressOffsets()`, as `calibrateTaps` returns it.
 #[wasm_bindgen(js_name = calibrateOffsets)]
@@ -238,6 +260,18 @@ impl JsChart {
     }
 
     /// What makes the chart with the ID `chart`, or the first chart, hard to play, as JSON the same as one entry of
+    /// The song library card of the document as JSON, for `searchLibrary`: `{"id", "title", "artist", "source",
+    /// "format", "folder", "tags", "favorite", "added_at", "levels"}`, with each level as `{"hash", "name",
+    /// "level", "constant", "designer", "playfields", "bpm_min", "bpm_max", "length"}`. `id` is the host's ID for
+    /// the package and `addedAt` when it was added, in milliseconds since the Unix epoch; the host fills in the
+    /// source, folder, tags and favorite, and the constant when the level is not a plain number.
+    #[wasm_bindgen(js_name = libraryCard)]
+    pub fn library_card(&self, id: &str, added_at: f64) -> Result<String, JsError> {
+        #[allow(clippy::cast_possible_truncation)]
+        let card = self.0.library_card(id, added_at as i64);
+        serde_json::to_string(&card).map_err(|error| js_error(&error.into()))
+    }
+
     /// `urg analyze --json`: `{"chart", "analysis", "radar"}`, with the radar's six axes from 0 to 1.
     pub fn analyze(&self, chart: Option<String>) -> Result<String, JsError> {
         let analysis = self.0.analyze(chart.as_deref()).map_err(|error| js_error(&error))?;
@@ -1410,9 +1444,10 @@ fn one_bookmark(mark: &urg_playback::Bookmark) -> String {
 
 /// The runs of every chart in order of play, and the personal bests worked out from them, as
 /// `urg_gameplay::history` keeps them. Runs travel as JSON objects `{"played_at", "chart", "playfield", "system",
-/// "score", "full_combo", "all_perfect", "mods", "source"}`: `played_at` in milliseconds since the Unix epoch,
-/// `chart` the content hash of the chart before any mod, `playfield` `ring` or `lines`, `system` `achievement` or
-/// `million`, and `mods` as `checkMods` takes them.
+/// "score", "full_combo", "all_perfect", "cleared", "mods", "source"}`: `played_at` in milliseconds since the
+/// Unix epoch, `chart` the content hash of the chart before any mod, `playfield` `ring` or `lines`, `system`
+/// `achievement` or `million`, `cleared` whether the host counts the run as a clear, and `mods` as `checkMods`
+/// takes them.
 #[wasm_bindgen]
 pub struct History(urg_gameplay::history::History);
 

@@ -1169,6 +1169,47 @@ fn mods_are_checked_from_json() {
 }
 
 #[test]
+fn library_cards_search_and_pick() {
+    let chart = Chart::read(b"&title=Song\n&lv_5=13.7\n&inote_5=(120){4}1,E\n", None).expect("the chart reads");
+    let card = chart.library_card("pack", 9);
+    assert_eq!(
+        (card.title.as_str(), card.format.as_str(), card.added_at),
+        ("Song", "simai", 9)
+    );
+    assert_eq!(card.levels[0].constant, Some(13.7));
+    let cards = serde_json::to_string(&[card]).unwrap();
+    let mut history = urg_gameplay::history::History::new();
+    let unplayed = crate::search_library(&cards, r#"{"goal": "unplayed"}"#, &history).unwrap();
+    assert_eq!(unplayed.len(), 1);
+    history.add(urg_gameplay::history::Record {
+        played_at: 1,
+        chart: chart.document().charts[0].content_hash(),
+        playfield: urg_gameplay::history::Playfield::Ring,
+        system: urg_gameplay::history::System::Achievement,
+        score: 90.0,
+        full_combo: false,
+        all_perfect: false,
+        cleared: true,
+        mods: Vec::new(),
+        source: None,
+    });
+    assert!(
+        crate::search_library(&cards, r#"{"goal": "unplayed"}"#, &history)
+            .unwrap()
+            .is_empty()
+    );
+    let hits = serde_json::to_string(&unplayed).unwrap();
+    assert_eq!(crate::pick_card(&hits, 4).unwrap(), Some(unplayed[0].clone()));
+    assert_eq!(crate::pick_card("[]", 4).unwrap(), None);
+    let error = crate::search_library("{}", "{}", &history).unwrap_err();
+    assert!(error.to_string().starts_with("invalid library data"));
+    assert!(matches!(
+        crate::search_library(&cards, r#"{"sort": "nope"}"#, &history),
+        Err(ApiError::Library(_))
+    ));
+}
+
+#[test]
 fn history_errors_are_history_errors() {
     let error = serde_json::from_str::<urg_gameplay::history::Record>("{}").map_err(ApiError::History);
     assert!(error.is_err_and(|error| error.to_string().starts_with("invalid play history")));

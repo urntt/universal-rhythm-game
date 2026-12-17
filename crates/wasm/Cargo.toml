@@ -28,6 +28,7 @@ urg-format-pgr.workspace = true
 urg-format-rpe.workspace = true
 urg-format-simai.workspace = true
 urg-gameplay.workspace = true
+urg-library.workspace = true
 urg-playback.workspace = true
 urg-urc.workspace = true
 
