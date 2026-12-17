@@ -19,7 +19,7 @@
 
 use std::collections::VecDeque;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// How far back, in seconds, the current frame rate, the CPU and GPU times and stutter detection look.
 pub const RECENT_SECONDS: f64 = 1.0;
@@ -54,7 +54,7 @@ pub struct Frame {
 }
 
 /// The figures at one moment.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Stats {
     /// Frames presented in the last [`RECENT_SECONDS`], per second.
     pub fps: f64,

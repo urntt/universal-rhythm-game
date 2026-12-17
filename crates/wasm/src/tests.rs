@@ -1291,3 +1291,18 @@ fn stress_charts_take_only_the_settings_they_change() {
         Err(ApiError::StressData(_))
     ));
 }
+
+#[test]
+fn benchmarks_compare_figure_by_figure() {
+    let before = r#"{"scene": "s", "device": "d", "version": "1",
+        "metrics": [{"name": "average_fps", "value": 60, "unit": "fps", "higher_is_better": true}]}"#;
+    let after = r#"{"scene": "s", "device": "d", "version": "2", "settings": {"quality": "low"},
+        "metrics": [{"name": "average_fps", "value": 90, "unit": "fps", "higher_is_better": true}]}"#;
+    let comparison = crate::compare_benchmarks(before, after).unwrap();
+    assert_eq!(comparison.changes[0].verdict, urg_playback::benchmark::Verdict::Better);
+    assert_eq!(comparison.settings[0].name, "quality");
+    assert!(matches!(
+        crate::compare_benchmarks("{}", after),
+        Err(ApiError::Benchmark(_))
+    ));
+}

@@ -96,7 +96,7 @@ cargo bench -p urg-tests --bench pipeline -- convert
 | `urg-format-adx` | `crates/formats/adx` | AstroDX 谱面包（`.adx`）的关卡文件夹读写 |
 | `urg-converter` | `crates/converter` | 圆环式与判定线玩法互转，生成可定位的转换报告 |
 | `urg-editor` | `crates/editor` | 按 ID 编辑谱面，整个工程共用的撤销与重做历史 |
-| `urg-playback` | `crates/playback` | 播放、暂停、定位、倍率和 A–B 循环，按秒、拍、小节或帧移动，查找某段时间内的音符，性能监视器的帧率统计 |
+| `urg-playback` | `crates/playback` | 播放、暂停、定位、倍率和 A–B 循环，按秒、拍、小节或帧移动，查找某段时间内的音符，性能监视器的帧率统计，基准测试报告的保存与对比 |
 | `urg-analyzer` | `crates/analyzer` | 谱面分析：音符密度、多押、长音符、节奏和变速，汇总为难度雷达 |
 | `urg-input` | `crates/input` | 键盘绑定：预设、检查，并把按键事件换成游戏动作 |
 | `urg-library` | `crates/library` | 曲库：谱包卡片、文字搜索、筛选、排序和随机选曲 |

@@ -251,6 +251,9 @@ pub enum ApiError {
     /// The backups cannot be planned or restored, such as a chain with a gap.
     #[error(transparent)]
     Backup(#[from] urg_storage::backup::BackupError),
+    /// A benchmark report is not JSON as `compareBenchmarks` takes it.
+    #[error("invalid benchmark report: {0}")]
+    Benchmark(serde_json::Error),
     /// The stress chart settings are not JSON as `Chart.stress` takes them.
     #[error("invalid stress settings: {0}")]
     StressData(serde_json::Error),
@@ -2097,6 +2100,17 @@ pub fn plan_backup(
     let categories: Vec<Category> = serde_json::from_str(categories).map_err(ApiError::BackupData)?;
     let chain: Vec<Manifest> = serde_json::from_str(chain).map_err(ApiError::BackupData)?;
     Ok(urg_storage::backup::plan_backup(id, now, &files, &categories, &chain)?)
+}
+
+/// `after` against `before`, two benchmark reports as JSON.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Benchmark`] for JSON that is not such a report.
+pub fn compare_benchmarks(before: &str, after: &str) -> Result<urg_playback::benchmark::Comparison, ApiError> {
+    let before = serde_json::from_str(before).map_err(ApiError::Benchmark)?;
+    let after = serde_json::from_str(after).map_err(ApiError::Benchmark)?;
+    Ok(urg_playback::benchmark::compare(&before, &after))
 }
 
 /// The files to restore from the backups of `chain` in `categories`, leaving out those `local` already has. Each

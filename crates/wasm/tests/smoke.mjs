@@ -466,4 +466,16 @@ assert.equal(JSON.parse(stressChart.toUrcJson()).charts[0].lines.lines.length, 3
 stressChart.free();
 assert.throws(() => urg.Chart.stress('{"chord": 9}'), /chords must have 1 to 8 notes/);
 
+const benchMonitor = new urg.PerformanceMonitor();
+for (let frame = 0; frame <= 60; frame += 1) benchMonitor.record(frame / 60);
+const benchMetrics = JSON.parse(benchMonitor.metrics());
+assert.equal(benchMetrics[0].name, "average_fps");
+benchMonitor.free();
+const benchBefore = { scene: "s", device: "d", version: "1", metrics: benchMetrics };
+const benchAfter = { ...benchBefore, version: "2", settings: { vsync: "off" } };
+const benchComparison = JSON.parse(urg.compareBenchmarks(JSON.stringify(benchBefore), JSON.stringify(benchAfter)));
+assert.ok(benchComparison.changes.every((change) => change.verdict === "same" || change.verdict === "unknown"));
+assert.equal(benchComparison.settings[0].name, "vsync");
+assert.throws(() => urg.compareBenchmarks("{}", "{}"), /invalid benchmark report/);
+
 console.log("urg-wasm smoke test passed");

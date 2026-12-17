@@ -46,6 +46,7 @@
 //! assert_eq!(timeline.step(later.position, Unit::Beats, 1), 1.0);
 //! ```
 
+pub mod benchmark;
 mod bookmarks;
 mod fingers;
 pub mod monitor;

@@ -94,6 +94,14 @@ impl PerformanceMonitor {
         serde_json::to_string(&self.0.stats()).map_err(|error| js_error(&error.into()))
     }
 
+    /// The figures of a finished benchmark run as a JSON array of metrics `{"name", "value", "unit",
+    /// "higher_is_better", "is_estimate"}`, for the `metrics` of a report that `compareBenchmarks` takes: the
+    /// average and 1% low frame rates, the longest frame, stutters per 1000 frames and, where timed, CPU and GPU time.
+    pub fn metrics(&self) -> Result<String, JsError> {
+        let metrics = urg_playback::benchmark::Report::frames(&self.0.stats());
+        serde_json::to_string(&metrics).map_err(|error| js_error(&error.into()))
+    }
+
     /// The frame times of the last ten seconds in seconds, oldest first, for drawing the frame time curve.
     pub fn curve(&self) -> Vec<f64> {
         self.0.curve().map(|frame| frame.time).collect()
@@ -191,6 +199,18 @@ impl KeyBindings {
 
 fn action_json(action: &urg_input::Action) -> String {
     serde_json::to_string(action).unwrap_or_else(|_| "null".to_owned())
+}
+
+/// Two benchmark runs side by side (`urg_playback::benchmark`, D138). `before` and `after` are JSON reports
+/// `{"scene", "device", "version", "settings", "recorded_at", "metrics"}`, with `settings` an object of strings and
+/// `metrics` as `PerformanceMonitor.metrics` gives them, plus any of the host's own. Returns JSON `{"same_scene",
+/// "same_device", "changes", "settings"}`: each change `{"name", "unit", "before", "after", "relative", "verdict",
+/// "is_estimate"}`, with `verdict` `better`, `worse`, `same` (within 5%) or `unknown`, and each setting that differs
+/// `{"name", "before", "after"}`. Throws for JSON that is not such reports.
+#[wasm_bindgen(js_name = compareBenchmarks)]
+pub fn compare_benchmarks(before: &str, after: &str) -> Result<String, JsError> {
+    let comparison = crate::compare_benchmarks(before, after).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&comparison).map_err(|error| js_error(&error.into()))
 }
 
 /// The plan for an offline backup (`urg_storage::backup`, D135) as JSON `{"copy", "bytes", "manifest"}`: the paths
