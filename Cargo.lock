@@ -1923,6 +1923,9 @@ dependencies = [
  "proptest",
  "thiserror",
  "urg-core",
+ "urg-format-rpe",
+ "urg-format-simai",
+ "urg-urc",
 ]
 
 [[package]]

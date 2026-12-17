@@ -9,6 +9,8 @@
 //!   frame. Playing on to a time and seeking straight to the position it reaches therefore agree.
 //! - [`Timeline`] converts between song seconds, beats and measures, and steps the position by seconds, beats,
 //!   measures or frames.
+//! - [`NoteIndex`] knows when each note of a chart starts and ends, and finds the notes that fall in a stretch of
+//!   time, such as the ones on screen, and how many notes start in each part of the song.
 //!
 //! Positions are song seconds: the time in the audio, with beat 0 at the chart's offset. They can be negative when
 //! the chart starts before the audio.
@@ -31,8 +33,11 @@
 //! assert_eq!(timeline.step(later.position, Unit::Beats, 1), 1.0);
 //! ```
 
+mod notes;
 mod timeline;
 mod transport;
+
+pub use notes::{NoteIndex, NoteSpan, Place};
 
 pub use timeline::{Location, Timeline, Unit};
 pub use transport::{LoopRange, Playhead, Transport};

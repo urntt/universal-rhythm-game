@@ -1,7 +1,7 @@
 [package]
 name = "urg-playback"
 version = "0.1.0-alpha.1"
-description = "Playback control and timeline positions for Universal Rhythm Game: play, pause, seek, rate, A-B loops and stepping by seconds, beats, measures or frames."
+description = "Playback control, timeline positions and note timing for Universal Rhythm Game: play, pause, seek, rate, A-B loops, stepping by seconds, beats, measures or frames, and finding the notes in view."
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
@@ -11,9 +11,12 @@ publish.workspace = true
 [dependencies]
 thiserror.workspace = true
 urg-core.workspace = true
+urg-urc.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+urg-format-rpe.workspace = true
+urg-format-simai.workspace = true
 
 [lints]
 workspace = true
