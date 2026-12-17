@@ -320,6 +320,8 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 快捷键配置可以保存为预设，随时切换、导入、导出或恢复默认设置。
 
+用方向键或手柄的方向键移动焦点时，焦点会优先移到同一行或同一列中最近的按钮，到达边缘后停住。按 Tab 时，按钮按从上到下、每行从左到右的顺序依次获得焦点。暂时不能使用的按钮会被跳过。
+
 ## 检查延迟和音画同步
 
 在设置中打开校准中心，手动启动自检。自检不会自动更改校准值。
@@ -695,6 +697,8 @@ Before saving, URG checks for these problems:
 - A gameplay shortcut uses a key that's already bound for playing.
 
 You can save shortcut setups as presets, then switch, import, export, or restore the defaults at any time.
+
+When you move the focus with the arrow keys or a gamepad's directional pad, it goes to the nearest button in the same row or column first, and stops at the edge. With Tab, buttons take the focus from top to bottom, and left to right within each row. Buttons you can't use right now are skipped.
 
 ## Check latency and audio sync
 

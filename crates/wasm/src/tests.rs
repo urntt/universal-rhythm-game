@@ -1477,6 +1477,19 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn focus_moves_between_controls() {
+    let controls = r#"[{"id": "a", "rect": {"x": 0, "y": 0, "width": 10, "height": 10}},
+        {"id": "b", "rect": {"x": 20, "y": 0, "width": 10, "height": 10}}]"#;
+    assert_eq!(crate::focus_step(controls, "a", "right").unwrap().as_deref(), Some("b"));
+    assert_eq!(crate::focus_step(controls, "a", "left").unwrap(), None);
+    assert_eq!(crate::tab_order(controls).unwrap(), ["a", "b"]);
+    assert!(matches!(
+        crate::focus_step(controls, "a", "back"),
+        Err(crate::ApiError::Focus(_))
+    ));
+}
+
+#[test]
 fn interface_languages_follow_the_system() {
     let result = crate::choose_language(None, r#"["zh-HK", "en"]"#, r#"["zh-Hans", "zh-Hant", "en"]"#).unwrap();
     assert_eq!(result.language, "zh-Hant");

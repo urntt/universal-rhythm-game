@@ -410,6 +410,23 @@ pub fn default_shortcuts() -> Result<String, JsError> {
     serde_json::to_string(&urg_input::shortcuts::Shortcuts::defaults()).map_err(|error| js_error(&error.into()))
 }
 
+/// The ID of the control the focus moves to from `current` in `direction` (`up`, `down`, `left` or `right`) among
+/// `controls`, a JSON array of `{id, rect: {x, y, width, height}, is_enabled}` (D165), or `undefined` at the edge of
+/// the screen. Among the controls ahead, those in line come first, then the nearest. Throws for controls or a
+/// direction that cannot be read.
+#[wasm_bindgen(js_name = focusStep)]
+pub fn focus_step(controls: &str, current: &str, direction: &str) -> Result<Option<String>, JsError> {
+    crate::focus_step(controls, current, direction).map_err(|error| js_error(&error))
+}
+
+/// The IDs of the enabled controls, as `focusStep` takes them, in reading order, row by row and left to right
+/// (D165), as a JSON array. Throws for controls that cannot be read.
+#[wasm_bindgen(js_name = tabOrder)]
+pub fn tab_order(controls: &str) -> Result<String, JsError> {
+    let order = crate::tab_order(controls).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&order).map_err(|error| js_error(&error.into()))
+}
+
 /// What makes `shortcuts`, or the defaults without them, confusing or leaves a device stuck (D159), with the play
 /// keys `bindings` as `new KeyBindings` takes them, as JSON `[{problem, ...}]`: `conflict`, `unreachable`,
 /// `gesture_in_play` or `taken_by_play`. Throws for shortcuts or bindings that cannot be read.

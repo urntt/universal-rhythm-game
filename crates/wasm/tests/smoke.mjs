@@ -644,6 +644,15 @@ const shortcuts = JSON.parse(urg.defaultShortcuts());
 assert.ok(shortcuts.some((shortcut) => shortcut.scene === "play" && shortcut.command === "pause"));
 assert.deepEqual(JSON.parse(urg.checkShortcuts(undefined, "ring_letters")), []);
 assert.equal(JSON.parse(urg.checkShortcuts("[]", "ring_letters"))[0].problem, "unreachable");
+const controls = JSON.stringify([
+    { id: "play", rect: { x: 0, y: 0, width: 100, height: 40 } },
+    { id: "edit", rect: { x: 120, y: 0, width: 100, height: 40 } },
+    { id: "help", rect: { x: 0, y: 60, width: 100, height: 40 }, is_enabled: false },
+]);
+assert.equal(urg.focusStep(controls, "play", "right"), "edit");
+assert.equal(urg.focusStep(controls, "play", "down"), undefined);
+assert.deepEqual(JSON.parse(urg.tabOrder(controls)), ["play", "edit"]);
+assert.throws(() => urg.focusStep(controls, "play", "forward"), /invalid focus controls/);
 const attributes = JSON.stringify({ src: "song.urc", start: "30", rate: "fast", controls: "" });
 const embed = JSON.parse(urg.embedOptions(attributes));
 assert.equal(embed.options.start, 30);

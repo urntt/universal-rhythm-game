@@ -10,6 +10,8 @@
 //! held, since a held key is not a new press, and [`Keyboard::release_all`] lets go of every key when the window
 //! loses focus, so that no hold stays down without a key.
 //!
+//! [`focus`] moves the keyboard and gamepad focus between controls and lists them in reading order.
+//!
 //! [`shortcuts`] binds keys, gamepad buttons and touch gestures to interface commands per scene, and checks them.
 //!
 //! ```
@@ -23,6 +25,7 @@
 //! assert_eq!(keyboard.release(&bindings, "KeyD"), Some(Action::Ring { key: 3 }));
 //! ```
 
+pub mod focus;
 pub mod shortcuts;
 
 use std::collections::BTreeSet;

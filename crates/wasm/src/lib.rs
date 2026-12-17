@@ -310,6 +310,9 @@ pub enum ApiError {
     /// Shortcuts are not a JSON array of shortcuts (D159).
     #[error("invalid shortcuts: {0}")]
     Shortcuts(serde_json::Error),
+    /// Controls or a direction are not JSON as `focusStep` and `tabOrder` take them (D165).
+    #[error("invalid focus controls: {0}")]
+    Focus(serde_json::Error),
     /// The attributes of an embedded player are not a JSON object of strings (D158).
     #[error("invalid player attributes: {0}")]
     Embed(serde_json::Error),
@@ -2533,6 +2536,31 @@ pub fn plugin_update(
         &releases,
         &plugin_api(api)?,
     ))
+}
+
+/// The control the focus moves to from `current` in `direction` (`up`, `down`, `left` or `right`) among `controls`,
+/// a JSON array of `{id, rect: {x, y, width, height}, is_enabled}` (`urg_input::focus`, D165).
+///
+/// # Errors
+///
+/// [`ApiError::Focus`] for controls or a direction that are not such JSON.
+pub fn focus_step(controls: &str, current: &str, direction: &str) -> Result<Option<String>, ApiError> {
+    let controls: Vec<urg_input::focus::Control> = serde_json::from_str(controls).map_err(ApiError::Focus)?;
+    let direction = serde_json::from_value(serde_json::Value::String(direction.to_owned())).map_err(ApiError::Focus)?;
+    Ok(urg_input::focus::step(&controls, current, direction).map(str::to_owned))
+}
+
+/// The IDs of the enabled `controls`, as `focus_step` takes them, in reading order (`urg_input::focus`, D165).
+///
+/// # Errors
+///
+/// [`ApiError::Focus`] for controls that are not such JSON.
+pub fn tab_order(controls: &str) -> Result<Vec<String>, ApiError> {
+    let controls: Vec<urg_input::focus::Control> = serde_json::from_str(controls).map_err(ApiError::Focus)?;
+    Ok(urg_input::focus::tab_order(&controls)
+        .into_iter()
+        .map(str::to_owned)
+        .collect())
 }
 
 /// What makes the interface shortcuts `shortcuts`, or the defaults without them, confusing or leaves a device stuck,
