@@ -13,9 +13,12 @@
 //! - [`network`] is whether a request may go out under offline mode and the switch for optional network features.
 //! - [`accessibility`] is the "reduce visual stimulation" switch with its per-effect choices, the visual aids and
 //!   the vibration settings.
+//! - [`locale`] is the interface language from the player's choice and the system's languages, and where missing
+//!   translations come from.
 
 pub mod accessibility;
 pub mod background;
 pub mod fallback;
 pub mod graphics;
+pub mod locale;
 pub mod network;

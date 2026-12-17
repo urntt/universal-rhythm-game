@@ -298,6 +298,9 @@ pub enum ApiError {
     /// (D160).
     #[error("invalid note colors: {0}")]
     NoteColors(String),
+    /// Language lists are not JSON arrays of strings (D162).
+    #[error("invalid language list: {0}")]
+    Languages(serde_json::Error),
     /// Accessibility settings are not JSON as `accessibility` takes them (D161).
     #[error("invalid accessibility settings: {0}")]
     Accessibility(serde_json::Error),
@@ -2545,6 +2548,36 @@ pub fn check_shortcuts(
         .map_err(ApiError::Shortcuts)?
         .unwrap_or_else(urg_input::shortcuts::Shortcuts::defaults);
     Ok(urg_input::shortcuts::check(&shortcuts, &key_bindings(bindings)?))
+}
+
+/// The interface language and where its missing strings come from (D162).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct LanguageJson {
+    /// The language to show, as the available list writes it.
+    pub language: String,
+    /// Where strings missing from it come from, in order.
+    pub fallbacks: Vec<String>,
+}
+
+/// The interface language from the player's choice and the system's `preferred` languages among the `available`
+/// translations, both JSON arrays of tags (`urg_platform::locale`, D162).
+///
+/// # Errors
+///
+/// [`ApiError::Languages`] for lists that are not JSON arrays of strings.
+pub fn choose_language(chosen: Option<&str>, preferred: &str, available: &str) -> Result<LanguageJson, ApiError> {
+    let preferred: Vec<String> = serde_json::from_str(preferred).map_err(ApiError::Languages)?;
+    let available: Vec<String> = serde_json::from_str(available).map_err(ApiError::Languages)?;
+    let preferred: Vec<&str> = preferred.iter().map(String::as_str).collect();
+    let available: Vec<&str> = available.iter().map(String::as_str).collect();
+    let language = urg_platform::locale::choose(chosen, &preferred, &available);
+    Ok(LanguageJson {
+        language: language.to_owned(),
+        fallbacks: urg_platform::locale::fallbacks(language, &available)
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+    })
 }
 
 /// Which effects accessibility settings allow and which settings are out of range (D161).

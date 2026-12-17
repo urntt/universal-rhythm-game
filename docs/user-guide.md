@@ -263,6 +263,12 @@ URG 会标记授权未知的素材，并列出潜在冲突及原因。提示不�
 - **听觉。** 在画面上提示节拍，为 Miss、倒计时等声音提供视觉提示。
 - **振动。** 调整强度和时长（5～100 毫秒），选择在击中、Miss、节拍或界面操作时振动。默认只在界面操作时振动。
 
+## 选择界面语言
+
+URG 首批提供简体中文和英文界面。没有手动选择语言时，URG 按系统的偏好语言顺序选择最接近的译本，都不匹配时使用英文。繁体与简体中文算作不同的译本，系统为繁体中文而还没有繁体译本时，可以在设置中手动选择简体中文。
+
+某段文字还没有翻译时，URG 先用同一语言的其他版本（例如繁体与简体互相替代），然后用英文，最后用简体中文。`Tap`、`Slide`、`Flick`、`Perfect` 等音游术语在各种语言中默认保留原文。
+
 ## 管理隐私与数据
 
 URG 会询问你是否开启使用情况统计。**只有明确同意后才会开始收集。** 拒绝或关闭提示都会让统计保持关闭，URG 也不会再次弹出提示。你可以随时在“隐私与数据管理”中更改选择。纯离线模式下，即使已经同意，也不会上报统计。
@@ -625,6 +631,12 @@ Other assistance settings include:
 - **Vision.** Text up to 2× larger, a high-contrast interface, note outlines, background brightness (60% by default), and different shapes for each note type.
 - **Hearing.** An on-screen beat cue and visual cues for sounds such as misses and countdowns.
 - **Vibration.** Adjust strength and length (5–100 ms), and choose whether to vibrate on hits, misses, beats, or interface actions. By default, only interface actions vibrate.
+
+## Choose the interface language
+
+URG first ships in Simplified Chinese and English. If you haven't picked a language, URG follows your system's preferred languages in order and uses the closest translation, or English if none matches. Traditional and Simplified Chinese count as different translations, so if your system uses Traditional Chinese before a Traditional translation exists, you can pick Simplified Chinese in Settings.
+
+When a piece of text isn't translated yet, URG uses another form of the same language first (for example, Traditional and Simplified Chinese stand in for each other), then English, then Simplified Chinese. Rhythm game terms such as `Tap`, `Slide`, `Flick`, and `Perfect` stay in their original form in every language by default.
 
 ## Manage privacy and data
 

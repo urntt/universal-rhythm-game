@@ -359,6 +359,16 @@ pub fn plugin_update(
     serde_json::to_string(&update).map_err(|error| js_error(&error.into()))
 }
 
+/// The interface language (D162) from the player's `chosen` language, or else the system's `preferred` languages in
+/// order (`navigator.languages` as a JSON array), among the `available` translations (a JSON array of BCP 47 tags),
+/// as JSON `{language, fallbacks}`: `fallbacks` lists where missing strings come from, other forms of the same
+/// language first, then English, then Simplified Chinese. Throws for lists that are not JSON arrays of strings.
+#[wasm_bindgen(js_name = chooseLanguage)]
+pub fn choose_language(chosen: Option<String>, preferred: &str, available: &str) -> Result<String, JsError> {
+    let result = crate::choose_language(chosen.as_deref(), preferred, available).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&result).map_err(|error| js_error(&error.into()))
+}
+
 /// Which effects accessibility settings allow and which settings are out of range (D161), as JSON `{effects,
 /// problems}`. `settings` is `{comfort: {reduce_stimulation, exceptions}, display: {text_scale, high_contrast,
 /// note_outline, background_brightness, note_shapes, beat_cue, sound_cues}, haptics: {strength, duration_ms, on}}`,

@@ -1477,6 +1477,23 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn interface_languages_follow_the_system() {
+    let result = crate::choose_language(None, r#"["zh-HK", "en"]"#, r#"["zh-Hans", "zh-Hant", "en"]"#).unwrap();
+    assert_eq!(result.language, "zh-Hant");
+    assert_eq!(result.fallbacks, ["zh-Hans", "en"]);
+    assert_eq!(
+        crate::choose_language(Some("en"), "[]", r#"["zh-Hans", "en"]"#)
+            .unwrap()
+            .language,
+        "en"
+    );
+    assert!(matches!(
+        crate::choose_language(None, "{}", "[]"),
+        Err(crate::ApiError::Languages(_))
+    ));
+}
+
+#[test]
 fn accessibility_settings_resolve_their_effects() {
     use urg_platform::accessibility::{Effect, Problem};
     let result = crate::accessibility(

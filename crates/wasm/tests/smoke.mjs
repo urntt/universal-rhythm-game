@@ -617,6 +617,11 @@ assert.deepEqual(JSON.parse(urg.pluginUpdate("base", plugins, JSON.stringify([{ 
     is_breaking: true,
     breaks: ["extra"],
 });
+const language = urg.chooseLanguage(undefined, JSON.stringify(["zh-CN"]), JSON.stringify(["en", "zh-Hans"]));
+assert.deepEqual(JSON.parse(language), {
+    language: "zh-Hans",
+    fallbacks: ["en"],
+});
 const comfort = JSON.parse(urg.accessibility(JSON.stringify({ comfort: { reduce_stimulation: true } })));
 assert.equal(comfort.effects.flashes, false);
 assert.deepEqual(comfort.problems, []);
