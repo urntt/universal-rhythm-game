@@ -41,6 +41,10 @@ jobs:
         run: cargo nextest run --workspace --locked
       - name: Doc tests
         run: cargo test --workspace --doc --locked
+      - name: Benchmarks run once
+        if: matrix.os == 'ubuntu-latest'
+        # Criterion runs each benchmark a single time under `cargo test`, so the generated charts keep converting.
+        run: cargo test -p urg-tests --bench pipeline --locked
       - name: API docs
         if: matrix.os == 'ubuntu-latest'
         run: cargo doc --workspace --no-deps --locked

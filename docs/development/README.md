@@ -33,7 +33,7 @@ RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --locked
 cargo test --workspace --locked
 ```
 
-CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，在 Linux 上用 `RUSTDOCFLAGS=-D warnings` 生成 API 文档，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。`wasm` 任务把 `urg-wasm` 编译为 `wasm32-unknown-unknown`，用 `wasm-bindgen` 生成 Node.js 绑定，再运行冒烟测试。覆盖率任务用 `cargo-llvm-cov` 生成报告，摘要和每个文件未覆盖的行号写在 CI 运行页面和日志里，`lcov.info` 作为构件上传。覆盖率只用来找遗漏的分支，不阻止合并。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
+CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，在 Linux 上把[性能基准](#性能基准)各运行一次，用 `RUSTDOCFLAGS=-D warnings` 生成 API 文档，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。`wasm` 任务把 `urg-wasm` 编译为 `wasm32-unknown-unknown`，用 `wasm-bindgen` 生成 Node.js 绑定，再运行冒烟测试。覆盖率任务用 `cargo-llvm-cov` 生成报告，摘要和每个文件未覆盖的行号写在 CI 运行页面和日志里，`lcov.info` 作为构件上传。覆盖率只用来找遗漏的分支，不阻止合并。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
 
 ## 更新 URC Schema
 
@@ -72,7 +72,7 @@ cargo bench -p urg-tests --bench pipeline
 cargo bench -p urg-tests --bench pipeline -- convert
 ```
 
-两种长度相差十倍，耗时也应大致相差十倍。明显多于十倍时，说明某一步的耗时随谱面变长而成倍增加，应当找出原因。CI 不运行基准，但 Clippy 会编译它。
+两种长度相差十倍，耗时也应大致相差十倍。明显多于十倍时，说明某一步的耗时随谱面变长而成倍增加，应当找出原因。CI 不测量耗时，只在 Linux 上用 `cargo test -p urg-tests --bench pipeline` 把每项运行一次，确认生成的谱面仍能读写和转换。
 
 ## 工作区结构
 
