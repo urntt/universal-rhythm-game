@@ -1,4 +1,5 @@
-//! Damaged charts must be reported, never crash the reader, the writer or the converter.
+//! Damaged charts must be reported, never crash the reader, the writer or the converter, and what the writer makes
+//! from them must read back.
 //!
 //! Each sample is mutated many times with a fixed-seed generator, so failures reproduce. A failing case prints its
 //! seed and the damaged input.
@@ -88,7 +89,10 @@ fn exercise(format: &dyn ChartFormat, input: &[u8]) -> bool {
         let document = output.document;
         let _ = urg_urc::validate(&document);
         let _ = urg_urc::package::document_to_json(&document);
-        let _ = format.export(&document, &ExportOptions::default());
+        // What URG writes it must be able to read again.
+        if let Ok(written) = format.export(&document, &ExportOptions::default()) {
+            assert!(format.import(&written.bytes).is_ok(), "the written file reads back");
+        }
         for target in [Target::Ring, Target::Lines] {
             for strategy in [Strategy::BestEffort, Strategy::Strict] {
                 if let Ok((converted, _)) = convert(&document, target, strategy) {
