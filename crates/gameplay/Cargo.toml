@@ -1,0 +1,21 @@
+[package]
+name = "urg-gameplay"
+version = "0.1.0-alpha.1"
+description = "Judgment and scoring for Universal Rhythm Game, driven by timestamped input and independent of frame rate."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+urg-playback.workspace = true
+urg-urc.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+urg-format-rpe.workspace = true
+
+[lints]
+workspace = true

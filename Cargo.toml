@@ -13,6 +13,7 @@ members = [
     "crates/formats/pez",
     "crates/formats/rpe",
     "crates/formats/simai",
+    "crates/gameplay",
     "crates/playback",
     "crates/urc",
     "crates/wasm",
@@ -39,6 +40,7 @@ urg-format-pgr = { path = "crates/formats/pgr", version = "0.1.0-alpha.1" }
 urg-format-pez = { path = "crates/formats/pez", version = "0.1.0-alpha.1" }
 urg-format-rpe = { path = "crates/formats/rpe", version = "0.1.0-alpha.1" }
 urg-format-simai = { path = "crates/formats/simai", version = "0.1.0-alpha.1" }
+urg-gameplay = { path = "crates/gameplay", version = "0.1.0-alpha.1" }
 urg-playback = { path = "crates/playback", version = "0.1.0-alpha.1" }
 urg-urc = { path = "crates/urc", version = "0.1.0-alpha.1" }
 

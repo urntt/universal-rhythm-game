@@ -11,7 +11,7 @@
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md)、[PEC](compatibility/pec.md)、[Phigros 官方谱面](compatibility/pgr.md)、[Phira 二进制谱面](compatibility/pbc.md)、[MA2](compatibility/ma2.md)、[Phira 谱面包](compatibility/pez.md) 和 [AstroDX 谱面包](compatibility/adx.md)兼容说明 |
 | 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
 | 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)和[编辑步骤 JSON Schema](../schemas/editor/edits.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21）；CI 中的 `cargo-llvm-cov` 覆盖率报告；`fuzz/` 中的 `cargo-fuzz` 目标（含谱面包，D61）与每周运行的 Fuzz 工作流；`criterion` 性能基准（D62）；Simai、MA2 和 RPE 写出的属性测试（`tests/tests/ring_writers.rs`、`tests/tests/line_writers.rs`，D63–D65）；编辑历史的属性测试（`crates/editor/tests/history.rs`） |
-| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；播放控制、时间轴与音符时间 `urg-playback`（D77、D78）；CLI 批量校验与转换（D29）、批量处理时按关卡拆分 AstroDX 压缩包（D60）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39）；预编译 CLI 的构建与草稿发布流程（D40）；批量转换的输出命名模板与改名另存（D41）；RPE 控制曲线读作 URC 的 `controls`（D42）；CLI 手动检查更新（D43）；Phira `.pez` 谱面包读写（D44）；PEC 读取（D45）；Phigros 官方 JSON 读取（D46）；AstroDX `.adx` 谱面包读写（D47）；Phira 二进制谱面 PBC 读取（D48）；maimai MA2 读写（D49）；MajSimai 的 `c` 标记与 `||s` 拍号（D50）；MajSimai Slide Code（D51）；终端查看谱面差异 `urg diff`（D52）；PEC 写出（D53）；Phigros 官方谱面写出（D54）；谱面包随附转换前的 URC 数据（D55）；PBC 写出（D56）；命令行选择 AstroDX 包中的关卡（D57）；WebAssembly 库读取谱面包（D59）、写出带资源的谱面包（D66）、谱面概要（D67）、网页转换示例（D68）、编辑与撤销（D70）、播放时间轴与音符时间（D79）；用户手册的[转换示例](user-guide.md#转换示例)和命令行常见问题 |
+| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；播放控制、时间轴与音符时间 `urg-playback`（D77、D78）；下落式全屏按键模式的判定与计分 `urg-gameplay`（D80）；CLI 批量校验与转换（D29）、批量处理时按关卡拆分 AstroDX 压缩包（D60）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39）；预编译 CLI 的构建与草稿发布流程（D40）；批量转换的输出命名模板与改名另存（D41）；RPE 控制曲线读作 URC 的 `controls`（D42）；CLI 手动检查更新（D43）；Phira `.pez` 谱面包读写（D44）；PEC 读取（D45）；Phigros 官方 JSON 读取（D46）；AstroDX `.adx` 谱面包读写（D47）；Phira 二进制谱面 PBC 读取（D48）；maimai MA2 读写（D49）；MajSimai 的 `c` 标记与 `||s` 拍号（D50）；MajSimai Slide Code（D51）；终端查看谱面差异 `urg diff`（D52）；PEC 写出（D53）；Phigros 官方谱面写出（D54）；谱面包随附转换前的 URC 数据（D55）；PBC 写出（D56）；命令行选择 AstroDX 包中的关卡（D57）；WebAssembly 库读取谱面包（D59）、写出带资源的谱面包（D66）、谱面概要（D67）、网页转换示例（D68）、编辑与撤销（D70）、播放时间轴与音符时间（D79）；用户手册的[转换示例](user-guide.md#转换示例)和命令行常见问题 |
 
 ## 下一步从哪里继续
 
@@ -107,6 +107,7 @@
 | D77 | 新建 `urg-playback`（`crates/playback`）：`Transport` 管播放、暂停、定位、倍率、A–B 循环和歌曲长度，`Timeline` 管秒、拍、小节的换算和按秒、拍、小节、帧移动。位置用 `f64` 秒，由宿主传入当前时间；循环中越过终点回到起点并计圈；变化时已越过终点的位置继续播放；播放到末尾停住，再播放从循环起点或开头开始；小节默认 4 拍 | 对应 VISION M3“播放与时间轴”和“定位与同步”验收：位置总从最近一次变化算出，连续播放与直接定位一致，且不依赖图形和音频，可在 CLI 测试和网页中复用。音频时钟本身是浮点数，播放位置用 `f64`；拍线和小节线用有理数算出，保证落点稳定。URC 0.1 没有拍号，加入拍号需要修订规范，暂由调用方指定每小节拍数 |
 | D78 | `urg-playback` 的 `NoteIndex` 给出每个音符的起止时间（歌曲秒数）：Tap 和 Touch 起止相同，Hold 到结束，Slide 到最后一条路径走完；原文音符不列入；判定线的假音符列入但标为不判定。按时间段查询包括仍在持续的长条；密度曲线只数判定音符的开始 | VISION 的播放器示例“长按从第 8 秒到第 12 秒，拖到第 10 秒应看到剩余两秒”和“音符密度曲线”。无状态的查询让定位与连续播放天然一致，画面和判定可以共用。何时出现在屏幕上取决于流速和玩法，留给渲染决定，这里只给判定时刻 |
 | D79 | `urg-wasm` 新增 `chart.timeline()`、`chart.notes()` 和 `Transport` 类，直接包装 `urg-playback`；时间都是秒数，`now` 由页面传入；音符列表按 JSON 字符串返回，与其他接口一致 | M3 网页播放器原型需要同一套时间规则；在 Rust 中实现、网页只调用，桌面端和网页端的定位与循环结果就一致。查询每帧都会调用，`overlapping` 只返回当前时间段内的音符 |
+| D80 | 新增 `urg-gameplay`，先实现判定线谱面的全屏按键模式 `falling::KeyJudge` 和 Phira 计分公式 `falling::Score`。判定接收带歌曲秒数的按下与松开，Hold 断开、Drag 预判定和 Miss 截止都排成定时事件，只在判定越过该时刻后结算；同一时刻先处理输入再处理定时事件。窗口沿用 Phira 的 80、160、220 毫秒和 50 毫秒松手容差，容差像 Phira 一样按歌曲秒数计算 | VISION 要求该模式完整沿用 Phira 的键盘判定，并要求三种判定更新模式结果一致。Phira 按帧检查，结果随帧率略有不同；改为按时间戳推算后，属性测试确认只按输入、60 Hz、240 Hz 和随机时刻更新得到相同的判定。圆环式、分区与原谱键位模式、触屏判定以及游玩界面尚未开始，与 Phira 的实际手感需要用户试玩核对 |
 
 ## 参考项目
 
@@ -122,6 +123,7 @@
 - 在 GitHub 仓库设置中开启 Discussions（需要管理员权限）。
 - 逐项确认上面的暂定决策。
 - 提供或指定可以使用的真实样谱及其授权。
+- 等到有游玩界面后，对照 Phira 试玩全屏按键模式（D80），确认 Hold 松手容差与 Drag、Flick 的手感一致。
 
 ## 工作区与交接
 
