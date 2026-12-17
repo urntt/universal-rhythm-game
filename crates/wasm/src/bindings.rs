@@ -683,6 +683,32 @@ pub fn read_resource_pack(bytes: &[u8]) -> Result<String, JsError> {
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// Rich text for display (D211), as JSON `{pieces, problems}`: each piece is `{"kind": "text", text, style}` or
+/// `{"kind": "icon", name, style}`, with `style` `{bold, italic, underline, color?, size}`. Tags are `[b]`, `[i]`,
+/// `[u]`, `[color=#RRGGBB]`, `[size=1.5]` and `[icon=name]`; `\[` writes a bracket. What cannot be read is shown as
+/// written and listed in `problems` with `at`, the UTF-8 byte where it starts.
+#[wasm_bindgen(js_name = parseMarkup)]
+pub fn parse_markup(source: &str) -> Result<String, JsError> {
+    serde_json::to_string(&crate::parse_markup(source)).map_err(|error| js_error(&error.into()))
+}
+
+/// LRC lyrics (D211), as JSON `{lyrics, problems}`: `lyrics` is `{title?, artist?, album?, by?, lines}` with each
+/// line `{start, end?, words: [{start, text}]}` in song seconds, `offset` already applied. Word times written
+/// `<mm:ss.xx>` split a line into words. Lines that cannot be read are listed in `problems` by line number.
+#[wasm_bindgen(js_name = readLyrics)]
+pub fn read_lyrics(text: &str) -> Result<String, JsError> {
+    serde_json::to_string(&crate::read_lyrics(text)).map_err(|error| js_error(&error.into()))
+}
+
+/// The line of `lyrics`, JSON as `readLyrics` returns them in `lyrics`, sung at `seconds` (D211), as JSON
+/// `{line, lit}` with `lit` the characters lit so far, a fraction for the one being sung, or `null` between lines.
+/// Throws for lyrics that are not such JSON.
+#[wasm_bindgen(js_name = lyricsAt)]
+pub fn lyrics_at(lyrics: &str, seconds: f64) -> Result<String, JsError> {
+    let now = crate::lyrics_at(lyrics, seconds).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&now).map_err(|error| js_error(&error.into()))
+}
+
 /// Where each shown widget of a `.urs` pack description lands on a screen `width` by `height` (D208), as JSON
 /// mapping widgets to `[x, y]`, for the skin editor's preview.
 #[wasm_bindgen(js_name = hudLayout)]

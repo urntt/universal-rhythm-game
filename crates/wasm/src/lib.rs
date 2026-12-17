@@ -274,6 +274,9 @@ pub enum ApiError {
     /// them (D209).
     #[error("invalid skin edit: {0}")]
     SkinEdit(serde_json::Error),
+    /// Lyrics are not JSON as `lyricsAt` takes them (D211).
+    #[error("invalid lyrics: {0}")]
+    Lyrics(serde_json::Error),
     /// A `.urs` pack description is not JSON as `hudLayout` takes it (D208).
     #[error("invalid resource pack description: {0}")]
     ResourcePackJson(serde_json::Error),
@@ -3668,6 +3671,49 @@ pub fn drop_widget(
 ) -> Result<urg_resources::urs::Placement, ApiError> {
     let placement = serde_json::from_str(placement).map_err(ApiError::SkinEdit)?;
     Ok(urg_resources::skin_edit::drop_at(&placement, [x, y], width, height))
+}
+
+/// Rich text read for display (D211): what to draw and what was shown as written instead.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct MarkupView {
+    /// Pieces of styled text and icons, in order.
+    pub pieces: Vec<urg_ui::markup::Piece>,
+    /// Tags that were shown as written, with where they start.
+    pub problems: Vec<urg_ui::markup::Diagnostic>,
+}
+
+/// Reads rich text such as `[b]Hard[/b] [icon=star]` for display (D211). Never fails: what cannot be read is shown
+/// as written and listed in [`MarkupView::problems`].
+pub fn parse_markup(source: &str) -> MarkupView {
+    let (pieces, problems) = urg_ui::markup::parse(source);
+    MarkupView { pieces, problems }
+}
+
+/// Lyrics read from LRC (D211), with the lines that were left out.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct LyricsView {
+    /// The lyrics, lines sorted by start time.
+    pub lyrics: urg_ui::lyrics::Lyrics,
+    /// What was left out, by line number.
+    pub problems: Vec<urg_ui::lyrics::Problem>,
+}
+
+/// Reads LRC lyrics, word times included (D211). Never fails: lines that cannot be read are listed in
+/// [`LyricsView::problems`].
+pub fn read_lyrics(text: &str) -> LyricsView {
+    let (lyrics, problems) = urg_ui::lyrics::parse_lrc(text);
+    LyricsView { lyrics, problems }
+}
+
+/// The line of `lyrics`, JSON as [`read_lyrics`] returns them, sung at `seconds`, and how many of its characters are
+/// lit (D211); `None` between lines.
+///
+/// # Errors
+///
+/// [`ApiError::Lyrics`] for lyrics that are not such JSON.
+pub fn lyrics_at(lyrics: &str, seconds: f64) -> Result<Option<urg_ui::lyrics::Now>, ApiError> {
+    let lyrics: urg_ui::lyrics::Lyrics = serde_json::from_str(lyrics).map_err(ApiError::Lyrics)?;
+    Ok(lyrics.at(seconds))
 }
 
 /// The library search `query`, JSON, as the query of a web address (`urg_protocol::catalog`, D200).

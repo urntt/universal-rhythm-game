@@ -39,6 +39,7 @@ urg-network.workspace = true
 urg-protocol.workspace = true
 urg-resources.workspace = true
 urg-storage.workspace = true
+urg-ui.workspace = true
 urg-urc.workspace = true
 urg-video.workspace = true
 

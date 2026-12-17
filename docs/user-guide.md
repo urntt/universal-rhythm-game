@@ -367,6 +367,12 @@ URG 自己的资源包是 `.urs` 文件。包里的 `pack.json` 写明名称、�
 
 应用主题和游玩皮肤分开设置。可以选择浅色、深色或跟随系统，系统没有提供明暗设置时使用深色。主题色可以固定为一种颜色，也可以取自当前曲目的曲绘：URG 选取曲绘中占比最大的鲜艳色调，曲绘几乎没有彩色时使用默认的蓝色。主题色太浅或太深、在面板上看不清时，会自动调深或调浅一些。背景可以用默认背景、当前曲绘，或自选的图片或视频（视频静音循环播放）。还可以调整面板的不透明度、背景模糊程度、动画速度和界面缩放；文字大小在无障碍设置中单独调整。
 
+### 歌词与文字格式
+
+曲目可以附带 LRC 歌词。每行歌词随歌曲进度逐字点亮：歌词文件写了逐字时间（行内的 `<分:秒.百分秒>`）时按每个字的时间点亮，没写时这一行在下一行开始前均匀点亮。同一行写了几个时间时，在每个时间各显示一次；`[offset:毫秒]` 会把所有时间提前相应的毫秒数。读不懂的行会被跳过，URG 会列出它们的行号。
+
+谱面简介、曲目说明等文字可以用方括号标记格式：`[b]粗体[/b]`、`[i]斜体[/i]`、`[u]下划线[/u]`、`[color=#FF8800]颜色[/color]`、`[size=1.5]放大 1.5 倍[/size]`，以及插入图标的 `[icon=名称]`。标记可以嵌套，字号倍数会相乘，范围是 0.25 到 4 倍。要显示方括号本身，写 `\[`。写错的标记会原样显示，不会让其余文字消失。
+
 ### 音符配色与色觉辅助
 
 在皮肤设置中可以改用色盲友好配色，也可以为每种音符自选颜色。保存配色前，URG 会检查每种音符颜色在背景上是否足够清楚，并模拟红色盲、绿色盲和蓝色盲三种色觉，提示哪两种音符可能难以区分。这项检查只提示，不阻止你使用自选的颜色。
@@ -925,6 +931,12 @@ In the built-in skin editor, you can change the image or sound of each part, adj
 ### Adjust the app theme
 
 The app theme is set apart from the play skin. Choose light, dark or following the system; when the system has no brightness setting, URG uses dark. The accent color can be a color you pick or come from the current song's artwork: URG picks the colorful hue that covers the most of it, and uses the default blue when the artwork has hardly any color. An accent too pale or too dark to see on the panels is made a little darker or lighter. The background can be the default one, the current artwork, or an image or video you pick (videos play muted on a loop). You can also adjust how opaque panels are, how much the background is blurred, how fast animations run and how large the interface is; text size has its own setting under accessibility.
+
+### Lyrics and text formatting
+
+A song can come with LRC lyrics. Each line lights up word by word as the song plays: by each word's time when the file has word times (written `<minutes:seconds.hundredths>` inside the line), and evenly until the next line starts when it doesn't. A line with several times shows at each of them, and `[offset:milliseconds]` moves every time that many milliseconds earlier. Lines URG can't read are skipped and listed by line number.
+
+Text such as chart descriptions and song notes can be formatted with tags in square brackets: `[b]bold[/b]`, `[i]italic[/i]`, `[u]underline[/u]`, `[color=#FF8800]color[/color]`, `[size=1.5]1.5 times larger[/size]`, and `[icon=name]` to insert an icon. Tags can be nested, and sizes multiply, from 0.25 to 4 times. To show a bracket itself, write `\[`. A mistyped tag is shown as written and doesn't hide the rest of the text.
 
 ### Note colors and color vision
 

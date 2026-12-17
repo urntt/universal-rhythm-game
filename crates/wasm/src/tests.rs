@@ -2395,3 +2395,21 @@ fn the_skin_editor_undoes_and_places_widgets() {
         Err(ApiError::SkinEdit(_))
     ));
 }
+
+#[test]
+fn markup_and_lyrics_read_for_display() {
+    use crate::{ApiError, lyrics_at, parse_markup, read_lyrics};
+
+    let markup = parse_markup("[b]a[/b][x]");
+    assert_eq!(markup.pieces.len(), 2);
+    assert_eq!(markup.problems.len(), 1);
+    let read = read_lyrics("[00:01.00]abcd\n[00:03.00]efgh\nnot lyrics\n");
+    assert_eq!(read.lyrics.lines.len(), 2);
+    assert_eq!(read.problems, [urg_ui::lyrics::Problem::Line { number: 3 }]);
+    let json = serde_json::to_string(&read.lyrics).unwrap();
+    let now = lyrics_at(&json, 2.0).unwrap().unwrap();
+    assert_eq!(now.line, 0);
+    assert!((now.lit - 2.0).abs() < 1e-9);
+    assert_eq!(lyrics_at(&json, 0.5).unwrap(), None);
+    assert!(matches!(lyrics_at("1", 0.0), Err(ApiError::Lyrics(_))));
+}

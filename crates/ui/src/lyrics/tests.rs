@@ -1,0 +1,62 @@
+use super::*;
+
+#[test]
+fn plain_lines_light_up_until_the_next_line() {
+    let (lyrics, problems) = parse_lrc("[ti:Song]\n[00:10.00]abcd\n[00:12.00]efgh\n");
+    assert!(problems.is_empty());
+    assert_eq!(lyrics.title, "Song");
+    assert_eq!(lyrics.at(9.0), None);
+    let now = lyrics.at(11.0).unwrap();
+    assert_eq!(now.line, 0);
+    assert!((now.lit - 2.0).abs() < 1e-9);
+    assert_eq!(lyrics.at(13.0).unwrap().line, 1);
+    assert_eq!(lyrics.at(12.0 + LAST_LINE_SECONDS + 1.0), None);
+}
+
+#[test]
+fn repeated_times_and_offsets() {
+    let (lyrics, problems) = parse_lrc("[offset:500]\n[00:20.00][00:05.00]chorus\n[00:10.00]verse\n");
+    assert!(problems.is_empty());
+    let starts: Vec<_> = lyrics.lines.iter().map(|line| line.start).collect();
+    assert_eq!(starts, [4.5, 9.5, 19.5]);
+    assert_eq!(lyrics.lines[0].text(), "chorus");
+    assert_eq!(lyrics.lines[2].text(), "chorus");
+}
+
+#[test]
+fn word_times_end_the_line() {
+    let (lyrics, _) = parse_lrc("[00:01.00]<00:01.00>ab<00:02.00>cd<00:03.00>\n[00:05.00]next\n");
+    let line = &lyrics.lines[0];
+    assert_eq!(line.end, Some(3.0));
+    assert_eq!(line.words.len(), 2);
+    assert!((lyrics.at(2.5).unwrap().lit - 3.0).abs() < 1e-9);
+    assert!((lyrics.at(2.99).unwrap().lit - 3.98).abs() < 1e-6);
+    assert_eq!(lyrics.at(4.0), None);
+    assert_eq!(lyrics.at(5.0).unwrap().line, 1);
+}
+
+#[test]
+fn words_before_the_first_word_time_start_with_the_line() {
+    let (lyrics, _) = parse_lrc("[00:01.00]la <00:02.00>la\n");
+    let words = &lyrics.lines[0].words;
+    assert_eq!((words[0].start, words[0].text.as_str()), (1.0, "la "));
+    assert_eq!(words[1].start, 2.0);
+}
+
+#[test]
+fn problems_are_listed_by_line() {
+    let text = "just text\n[01:99.00]bad\n[00:02.00]a<00:01.00>b\n[00:03.00]<0x:00>c\n[offset:abc]\n[nope]\n";
+    let (lyrics, problems) = parse_lrc(text);
+    assert!(lyrics.lines.is_empty());
+    assert_eq!(
+        problems,
+        [
+            Problem::Line { number: 1 },
+            Problem::Time { number: 2 },
+            Problem::Order { number: 3 },
+            Problem::Time { number: 4 },
+            Problem::Time { number: 5 },
+            Problem::Line { number: 6 },
+        ]
+    );
+}

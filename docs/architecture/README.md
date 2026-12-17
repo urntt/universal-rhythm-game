@@ -43,7 +43,8 @@ crates/platform (urg-platform)：平台适配，目前是兼容模式与功能�
 crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级、音符配色的色觉检查、`.urs` 资源包的读写，不依赖其他项目包
 crates/plugin (urg-plugin)：插件系统，目前是插件包的读取与清单、权限授予、依赖检查与加载顺序、更新检查与版本回退，不依赖其他项目包
 crates/protocol (urg-protocol)：网络协议与共享数据类型，目前是外部制谱器实时预览的消息、版本协商与授权，以及分享链接，不依赖其他包
-crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
+crates/ui (urg-ui)：界面文字，目前是富文本标记与逐字歌词，不依赖其他项目包
+crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、ui、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -295,6 +296,14 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `sessions` 给出启动时每个服务器做什么：当前账号开启自动登录时用它，否则用第一个开启自动登录的账号，都没有时允许游客的服务器以游客打开，其他保持未登录。
 - `upload_targets(source)` 给出一局成绩上传到哪里：先是谱面来源服务器，再是每个额外目标，各用那里的当前账号，没有当前账号时为 `None`，由宿主提示先登录。没有来源服务器的本地谱面不上传，默认服务器不会因此收到成绩。
 - 传输、登录流程和服务器 API 尚未实现。
+
+### urg-ui
+
+界面文字（D211），对应 VISION [文字排版与字体渲染](../../VISION.md#文字排版与字体渲染)中富文本的局部样式和卡拉 OK 式歌词。排版、字形和绘制仍按 VISION 交给 cosmic-text 和 glyphon，这个包只决定画什么。
+
+- `markup::parse` 读取 `[b]`、`[i]`、`[u]`、`[color=#RRGGBB]`、`[size=倍数]` 和 `[icon=名称]` 标记，给出带 `Style`（粗体、斜体、下划线、颜色、字号倍数）的 `Piece::Text` 和 `Piece::Icon`。`\[` 和 `\\` 写出方括号和反斜杠。嵌套最多 16 层，字号倍数相乘并限制在 0.25 到 4。未知或取值不对的标记、不配对的结束标记和多余的 `[` 原样当作文字，同时以 `Diagnostic` 记下字节位置和原因，文末仍未结束的标记也会列出。`plain` 去掉标记只留文字。
+- `lyrics::parse_lrc` 读取 LRC：行首一个或多个 `[分:秒.百分秒]`，行内 `<分:秒.百分秒>` 逐字时间，以及 `ti`、`ar`、`al`、`by`、`offset` 标签。一行有几个时间时在每个时间各出现一次，`offset` 按 LRC 播放器的惯例把所有时间提前；逐字时间倒退的行、读不懂的时间和不带时间的行跳过并按行号列为 `Problem`，最多读 10000 行。行尾单独的 `<时间>` 是这一行的结束时间。
+- `Lyrics::at(秒)` 给出正在唱的行和已点亮的字符数（含正在唱的字的小数部分）。每个字唱到下一个字开始，最后一个字唱到行的结束时间、下一行开始，或者没有下一行时再唱 5 秒。写了结束时间的行在结束后到下一行之前不显示。
 
 ### urg-wasm
 
