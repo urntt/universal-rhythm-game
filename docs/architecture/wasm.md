@@ -63,6 +63,10 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 | `chart.pack()` | 把文档和持有的资源文件写成 `.urc` 压缩包，同 `urg pack`；没有内容的资源报告 `urc.pack.missing_resource`。结果与 `export` 一样有 `bytes` 和 `diagnostics` |
 | `version()` | 库的版本号 |
 
+## Web Worker 示例
+
+[`crates/wasm/examples/worker`](../../crates/wasm/examples/worker/README.md) 是一个静态网页示例：页面把谱面、可选的资源文件和转换设置发给 Web Worker，Worker 读取、转换、写出后把文件和报告传回，大谱面转换时页面不会卡住。请求和应答都是可以用 `postMessage` 复制的普通对象，格式写在 `convert.mjs` 开头；`to` 为 `urc-archive` 时写出 `.urc`，`keepSource` 对应 `exportWithSource`。`convert.mjs` 在用完后释放 `wasm-bindgen` 生成的对象，长时间运行的 Worker 不会累积占用 WebAssembly 内存。CI 的冒烟测试在 Node.js 中直接调用 `convert.mjs`，网页本身暂时没有浏览器中的自动测试。
+
 ## Rust 接口
 
 在非 WebAssembly 目标上，同样的功能以普通 Rust 接口 `urg_wasm::Chart` 提供，JavaScript 层只是它的薄封装。单元测试在本机运行这套接口，Node.js 冒烟测试检查生成的 JavaScript 绑定。
@@ -70,4 +74,4 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 ## 暂缓
 
 - 生成并发布 npm 包、TypeScript 类型说明。`wasm-bindgen` 已生成 `.d.ts`，打包方式随 JavaScript SDK 确定。
-- 在 Web Worker 中运行大谱面转换的示例。
+- 网页示例在浏览器中的自动测试。

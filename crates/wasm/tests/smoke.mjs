@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 
+import { handle } from "../examples/worker/convert.mjs";
+
 const [pkg, samples] = process.argv.slice(2).map((path) => resolve(path));
 const urg = createRequire(import.meta.url)(join(pkg, "urg_wasm.js"));
 
@@ -87,5 +89,30 @@ assert.match(chart.diffText(lines), /added, \d+ removed, \d+ changed\.$/);
 
 const back = urg.Chart.read(rpe, "rpe").convert("ring").takeChart().export("simai");
 assert.equal(urg.detectFormat(back.bytes), "simai");
+
+// The worker example's requests, run here without a worker.
+const answer = handle(urg, {
+    bytes: simai,
+    files: { "track.ogg": new TextEncoder().encode("audio") },
+    target: "lines",
+    options: { strategy: "gameplay" },
+    to: "pez",
+    keepSource: true,
+    name: "maidata.txt",
+});
+assert.equal(answer.ok, true, answer.error);
+assert.equal(answer.info.source_format, "simai");
+assert.ok(answer.report.summary.source_objects > 0);
+assert.match(answer.reportHtml, /maidata\.txt/);
+const reread = urg.Chart.read(answer.bytes);
+assert.equal(reread.format, "pez");
+assert.match(reread.diagnostics(), /urc\.source\.restored/);
+const archive = handle(urg, { bytes: rpe, to: "urc-archive" });
+assert.equal(archive.ok, true, archive.error);
+assert.equal(urg.detectFormat(archive.bytes), "urc");
+assert.equal(archive.report, undefined);
+const failed = handle(urg, { bytes: new TextEncoder().encode("hello"), to: "rpe" });
+assert.equal(failed.ok, false);
+assert.match(failed.error, /cannot tell/);
 
 console.log("urg-wasm smoke test passed");

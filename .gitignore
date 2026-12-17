@@ -1,2 +1,3 @@
 /temp/
 /target/
+/crates/wasm/examples/worker/pkg/

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>URG chart converter example</title>
+<style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 40rem; padding: 0 1rem; }
+    label { display: block; margin: 0.75rem 0; }
+    pre { white-space: pre-wrap; }
+    @media (prefers-color-scheme: dark) { body { background: #111; color: #eee; } }
+</style>
+</head>
+<body>
+<h1>Chart converter</h1>
+<p>Everything runs in this browser; no file leaves the page.</p>
+<form id="form">
+    <label>Chart file or package <input id="chart" type="file" required></label>
+    <label>Audio, cover or video for a chart file (optional) <input id="files" type="file" multiple></label>
+    <label>Playfield
+        <select id="target">
+            <option value="">Keep</option>
+            <option value="lines">Judgment lines</option>
+            <option value="ring">Ring</option>
+        </select>
+    </label>
+    <label>Write as
+        <select id="to">
+            <option value="pez">Phira package (.pez)</option>
+            <option value="adx">AstroDX package (.adx)</option>
+            <option value="urc-archive">URC archive (.urc)</option>
+            <option value="rpe">RPE</option>
+            <option value="simai">Simai</option>
+            <option value="ma2">MA2</option>
+            <option value="pec">PEC</option>
+            <option value="pgr">Phigros official JSON</option>
+            <option value="pbc">Phira binary chart</option>
+            <option value="urc">URC JSON</option>
+        </select>
+    </label>
+    <label><input id="keep" type="checkbox"> Keep the original chart in a package</label>
+    <button>Convert</button>
+</form>
+<p id="status"></p>
+<p><a id="download" hidden>Download</a> <a id="report" hidden target="_blank">Conversion report</a></p>
+<pre id="diagnostics"></pre>
+<script type="module">
+import { EXTENSIONS } from "./convert.mjs";
+
+const worker = new Worker("./worker.mjs", { type: "module" });
+const $ = (id) => document.getElementById(id);
+const bytesOf = async (file) => new Uint8Array(await file.arrayBuffer());
+
+$("form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const chart = $("chart").files[0];
+    const files = {};
+    for (const file of $("files").files) {
+        files[file.name] = await bytesOf(file);
+    }
+    $("status").textContent = "Converting…";
+    worker.postMessage({
+        bytes: await bytesOf(chart),
+        files,
+        target: $("target").value || undefined,
+        to: $("to").value,
+        keepSource: $("keep").checked,
+        name: chart.name,
+    });
+});
+
+worker.onmessage = ({ data }) => {
+    if (!data.ok) {
+        $("status").textContent = `Failed: ${data.error}`;
+        return;
+    }
+    const title = data.info.title || "chart";
+    $("status").textContent = `${title}: ${data.info.charts.length} chart(s) written.`;
+    const link = $("download");
+    URL.revokeObjectURL(link.href);
+    link.href = URL.createObjectURL(new Blob([data.bytes]));
+    link.download = `${title}.${EXTENSIONS[$("to").value]}`;
+    link.hidden = false;
+    const report = $("report");
+    report.hidden = !data.reportHtml;
+    if (data.reportHtml) {
+        URL.revokeObjectURL(report.href);
+        report.href = URL.createObjectURL(new Blob([data.reportHtml], { type: "text/html" }));
+    }
+    const problems = [...data.readDiagnostics, ...data.writeDiagnostics];
+    $("diagnostics").textContent = problems.map((d) => `${d.severity} ${d.code}: ${d.message}`).join("\n");
+};
+</script>
+</body>
+</html>
