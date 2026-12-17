@@ -16,13 +16,13 @@ use std::collections::BTreeMap;
 
 use urg_core::Rational;
 
-use crate::expression::Variables;
+use crate::expression::{Inputs, Variables};
 use crate::id::ObjectId;
 use crate::line::{Easing, EasingCurve, Event, EventValue, JudgeLine, LinePlayfield};
 
 mod bake;
 
-pub use bake::{BAKE_STEPS_PER_BEAT, bake_expressions, expression_loss};
+pub use bake::{BAKE_STEPS_PER_BEAT, bake_expressions, expression_loss, reactive_events, reactive_loss};
 
 /// How deep a chain of parent lines is followed. Deeper chains, and cycles, stop here.
 const MAX_PARENT_DEPTH: usize = 64;
@@ -146,14 +146,22 @@ impl Easing {
         self.apply_over(t, 1.0)
     }
 
-    /// Returns the eased progress at `t`, where `t` is clamped to 0–1, for an event `length` beats long.
+    /// Returns the eased progress at `t`, where `t` is clamped to 0–1, for an event `length` beats long, with the
+    /// default [`Inputs`]. Use [`Easing::apply_with`] when the song's beat and the state of play are known.
     pub fn apply_over(&self, t: f64, length: f64) -> f64 {
+        self.apply_with(t, length, Inputs::default())
+    }
+
+    /// Returns the eased progress at `t`, where `t` is clamped to 0–1, for an event `length` beats long, while the
+    /// song and the game are as `inputs` says. Only an [`Easing::expression`] reads `inputs`.
+    pub fn apply_with(&self, t: f64, length: f64, inputs: Inputs) -> f64 {
         let t = t.clamp(0.0, 1.0);
         if let Some(value) = self.expression.as_ref().and_then(|expression| {
             expression.eval(Variables {
                 p: t,
                 t: t * length,
                 d: length,
+                inputs,
             })
         }) {
             return value;
@@ -253,6 +261,12 @@ impl<'a> Track<'a> {
     /// The value at `beat`, or, when `before` is set, the value an instant before it, so that an event starting
     /// exactly at `beat` does not count yet. `None` when there are no numeric events.
     pub fn value(&self, beat: Rational, before: bool) -> Option<f64> {
+        self.value_with(beat, before, Inputs::default())
+    }
+
+    /// The value at `beat` as [`Track::value`] gives it, while the game is as `inputs` says. The song's beat in
+    /// `inputs` is replaced with `beat`.
+    pub fn value_with(&self, beat: Rational, before: bool, inputs: Inputs) -> Option<f64> {
         let &(event, from, to) = self.current(beat, before)?;
         // An event that has not started gives its start value; with `before`, one starting at `beat` has not.
         if beat < event.start || (before && beat == event.start) {
@@ -268,13 +282,20 @@ impl<'a> Track<'a> {
             .and_then(|elapsed| length.and_then(|length| elapsed.checked_div(length).ok()))
             .map_or(1.0, Rational::to_f64);
         let length = length.map_or(1.0, Rational::to_f64);
-        Some(from + (to - from) * event.easing.apply_over(progress, length))
+        let inputs = Inputs {
+            beat: beat.to_f64(),
+            ..inputs
+        };
+        Some(from + (to - from) * event.easing.apply_with(progress, length, inputs))
     }
 }
 
 /// The value of one property summed over a line's event layers, from tracks built once per line.
-fn layered(tracks: &[Track<'_>], beat: Rational) -> f64 {
-    tracks.iter().filter_map(|track| track.value(beat, false)).sum()
+fn layered(tracks: &[Track<'_>], beat: Rational, inputs: Inputs) -> f64 {
+    tracks
+        .iter()
+        .filter_map(|track| track.value_with(beat, false, inputs))
+        .sum()
 }
 
 /// One line's position and rotation tracks, one of each per event layer.
@@ -347,22 +368,28 @@ impl<'a> Poser<'a> {
 
     /// Returns the pose of the line at `index` at `beat`, or the default pose if there is no such line.
     pub fn pose(&self, index: usize, beat: Rational) -> LinePose {
-        self.pose_at_depth(index, beat, 0)
+        self.pose_with(index, beat, Inputs::default())
     }
 
-    fn pose_at_depth(&self, index: usize, beat: Rational, depth: usize) -> LinePose {
+    /// Returns the pose of the line at `index` at `beat` while the game is as `inputs` says, for lines whose easing
+    /// reacts to play.
+    pub fn pose_with(&self, index: usize, beat: Rational, inputs: Inputs) -> LinePose {
+        self.pose_at_depth(index, beat, inputs, 0)
+    }
+
+    fn pose_at_depth(&self, index: usize, beat: Rational, inputs: Inputs, depth: usize) -> LinePose {
         let (Some(line), Some(tracks)) = (self.lines.lines.get(index), self.tracks.get(index)) else {
             return LinePose::default();
         };
         let own = LinePose {
-            x: layered(&tracks.move_x, beat),
-            y: layered(&tracks.move_y, beat),
-            rotation: layered(&tracks.rotate, beat),
+            x: layered(&tracks.move_x, beat, inputs),
+            y: layered(&tracks.move_y, beat, inputs),
+            rotation: layered(&tracks.rotate, beat, inputs),
         };
         let parent = line.parent.and_then(|id| self.by_id.get(&id).copied());
         match parent {
             Some(parent) if depth < MAX_PARENT_DEPTH && parent != index => {
-                let base = self.pose_at_depth(parent, beat, depth + 1);
+                let base = self.pose_at_depth(parent, beat, inputs, depth + 1);
                 let (x, y) = base.point_along(0.0);
                 let (dx, dy) = base.turn(own.x, own.y);
                 LinePose {
@@ -493,6 +520,35 @@ mod tests {
             expression: None,
         };
         assert!((straight.apply(0.3) - 0.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn reactive_easings_follow_the_song_and_the_game() {
+        let mut shake = event(0, 8, 0.0, 10.0, EasingCurve::Linear);
+        shake.easing.expression = Some(crate::expression::Expression::parse("exp(-hit * 4) + b / 100"));
+        let parent = line(
+            1,
+            vec![EventLayer {
+                move_x: vec![shake],
+                ..EventLayer::default()
+            }],
+        );
+        let playfield = LinePlayfield {
+            lines: vec![parent],
+            ..LinePlayfield::default()
+        };
+        let poser = Poser::new(&playfield);
+        // With nothing hit only the song's beat moves it: beat 2 gives 0.02 of the way.
+        assert!((poser.pose(0, beat(2)).x - 0.2).abs() < 1e-9);
+        let just_hit = Inputs {
+            hit: 0.0,
+            // The beat is the one posed, whatever the inputs say.
+            beat: 99.0,
+            ..Inputs::default()
+        };
+        assert!((poser.pose_with(0, beat(2), just_hit).x - 10.2).abs() < 1e-9);
+        let track = Track::new(&playfield.lines[0].layers[0].move_x);
+        assert_eq!(track.value(beat(9), false), Some(10.0));
     }
 
     #[test]

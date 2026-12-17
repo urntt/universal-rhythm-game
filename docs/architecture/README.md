@@ -31,7 +31,7 @@ apps/cli (urg-cli)
 
 crates/editor (urg-editor)：制谱核心，依赖 crates/urc
 crates/playback (urg-playback)：播放控制、时间轴与音符时间，依赖 crates/urc
-crates/gameplay (urg-gameplay)：判定与计分，依赖 crates/playback 和 crates/urc
+crates/gameplay (urg-gameplay)：判定与计分，依赖 crates/audio、crates/playback 和 crates/urc
 crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crates/urc
 crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay 和 crates/urc
 crates/input (urg-input)：键盘绑定、界面快捷键与手势，不依赖其他包
@@ -72,8 +72,8 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `media`：按文件开头判断资源文件的格式（D218），对应[外部素材的长期支持范围](../../VISION.md#外部素材的长期支持范围)的 12 类素材。`sniff(head, name)` 按签名识别 PNG、APNG（IDAT 之前有 acTL）、JPEG、WebP 与动态 WebP（VP8X 的动画标志）、AVIF、GIF、MP4、MOV、M4A 等 MP4 音频（按 ftyp 品牌）、WebM（EBML 头且注明 webm）、WAV、Ogg、FLAC、MP3、AAC（ADTS）、GLB、TTF、OTF、WOFF2 和 Live2D 的 `.moc3`；文本格式按前 64 KiB 中的关键字段识别 SVG、glTF、Lottie、Spine、DragonBones 和 Live2D 的 `.model3.json`；WGSL、GLSL 和 Spine 二进制只按扩展名。`fits(kind, format)` 判断格式能否用作某种资源：音乐和打击音要音频（音乐还接受常只含音频的 WebM），曲绘和纹理要静态、矢量或动态图片，视频要视频，其他资源都可以。认不出的文件不算错误。CLI 读取谱面时，资源内容与用途不符给出 `cli.resource_content` 警告。
 - `source`：谱面包附带的原始 URC 数据 `urg-source.json`。`store` 记下写出文件的 SHA-256，`restore` 和 `restore_output` 只在这些文件未被改动时还原原文档，`.pez` 和 `.adx` 的读取函数都调用它。
 - `geometry`：圆环式按键、触摸区和星星路径的坐标，以及星星依次经过的判定区。
-- `animation`：缓动曲线和判定线在某一拍的位置与旋转（各层相加、跟随父线），规则与 Phira 一致。`bake_expressions` 把带数学表达式的事件换成每拍 16 步的线性事件（D220），保留后续事件接管、首个事件之前和最后事件之后的取值；RPE、PEC、官方 Phigros 和 PBC 写出器先调用它，并给出 `<格式>.export.expression` 警告。
-- `expression`：缓动用的数学表达式（D220），对应 VISION 视觉效果与动画中“用数学表达式生成周期运动”。变量 `p`（进度 0–1）、`t`（事件开始后的拍数）、`d`（事件长度，拍）；常量 `pi`、`tau`、`e`；运算符 `+ - * / % ^` 和比较（结果为 1 或 0），`%` 取向下取整的余数，`^` 右结合；函数为三角函数、取整与符号、开方与指数对数、`min`、`max`、`clamp`、`lerp`、`step`、`smoothstep` 和 `if`。没有循环、赋值和外部调用，长度、嵌套和节点数都有上限。读不懂的表达式也会保留，校验时给出 `urc.invalid_expression` 警告，播放时退回缓动曲线；结果不是有限数时同样退回。
+- `animation`：缓动曲线和判定线在某一拍的位置与旋转（各层相加、跟随父线），规则与 Phira 一致。`bake_expressions` 把带数学表达式的事件换成每拍 16 步的线性事件（D220），保留后续事件接管、首个事件之前和最后事件之后的取值；RPE、PEC、官方 Phigros 和 PBC 写出器先调用它，并给出 `<格式>.export.expression` 警告。`Easing::apply_with`、`Track::value_with` 和 `Poser::pose_with` 带上游玩状态 `Inputs` 计算（D223）；`reactive_events` 数出响应游玩的事件，写出器另给 `<格式>.export.reactive` 警告，这些事件按还没有命中、音乐无声时的样子拆分。
+- `expression`：缓动用的数学表达式（D220），对应 VISION 视觉效果与动画中“用数学表达式生成周期运动”。变量 `p`（进度 0–1）、`t`（事件开始后的拍数）、`d`（事件长度，拍）；常量 `pi`、`tau`、`e`；运算符 `+ - * / % ^` 和比较（结果为 1 或 0），`%` 取向下取整的余数，`^` 右结合；函数为三角函数、取整与符号、开方与指数对数、`min`、`max`、`clamp`、`lerp`、`step`、`smoothstep` 和 `if`。没有循环、赋值和外部调用，长度、嵌套和节点数都有上限。读不懂的表达式也会保留，校验时给出 `urc.invalid_expression` 警告，播放时退回缓动曲线；结果不是有限数时同样退回。D223 加入 `Inputs`，对应 VISION 视觉效果与动画中“动画既能响应命中、Miss 和连击等游玩事件，也能跟随音量、频谱和节拍变化”：`b`（歌曲拍位）、`combo`、`hit` 与 `miss`（距上一次的拍数，没有时为 `Inputs::NEVER`，即 1000000）、`level`、`low`、`mid`、`high`、`onset`（0–1）。默认值是还没有命中、音乐无声；`Expression::is_reactive` 判断表达式是否依赖游玩（`b` 不算，导出时可以算出）。
 - `adapter`：格式适配器接口 `ChartFormat`（`detect`、`import`、`export`），以及把对象 ID 映射回源文件位置的 `SourceMap`。
 
 ### 格式适配器
@@ -155,6 +155,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `updates` 对应[判定更新模式与频率](../../VISION.md#判定更新模式与频率)（D217）：`Mode` 为事件驱动（默认）、固定频率（每秒 60～8000 次，默认 1000）或不限频率，`next_wake(now, next_event)` 告诉宿主下一次何时更新：事件驱动在判定的下一个截止时刻（两个判定的 `next_event`，即计时器堆里最早的时刻），没有待结算的事时只等输入；固定频率从歌曲开头按周期对齐；不限频率立即更新。`next_event` 可能指向已无事可做的时刻，只会让宿主多醒一次，不会晚。回放测试在第七种更新方式下只在输入和截止时刻更新，核对判定与其他方式一致，并检查只在截止时刻醒来就能结算全部 Miss。
 - `retention` 按玩家的清理策略列出要删除的回放和录像（D130），删除由宿主执行，可先给玩家看清单。`Policy` 设每张谱面保留最近几份、最长保留时间、总大小上限和是否保留个人最佳那局的文件，`None` 为不限；玩家固定的文件从不删除。先删超龄的和超出每谱份数的，再从最旧的开始删到不超过总大小。默认策略：回放每谱保留最近 20 份、总计 500 MB；录像每谱保留最近 2 份、总计 20 GB；都保留个人最佳，不限时间。
 - `practice` 为练习辅助定位失误（D104）：`latest_mistake` 给出最近一次失误的时刻，`dense_mistakes` 找出指定秒数内至少有指定次数失误的密集段，重叠的合并。失误指不高于所选 `Tier` 的判定，两种玩法通用；宿主把时段交给 `urg_playback::Transport` 的 A-B 循环即可反复练习。`practice::Pacer` 按 `Pace`（起始与目标倍率、步长、最慢倍率和连续通过次数）在连续通过时提速、失败时降速，在目标倍率下通过足够次数后给出 `Change::Reached`（D109），什么算通过由宿主决定，例如未失败的 `challenge::Challenge`。
+- `reactions` 为响应游玩的动画提供输入（D223）。`Reactions` 按拍位记下一局的每次命中（`Outcome::Hit`）和 Miss（`Outcome::Miss`），可乱序记录，`inputs_at` 给出该拍的连击、距上一次命中和 Miss 的拍数，结果只取决于记录本身，拖动定位、暂停回退和回放都不会重复计数；`forget_after` 去掉某拍之后的记录，供从该处重来。`hear` 用 `urg_audio::analysis::Frame` 填上音乐的响度、频段和起始强度，以 `SOUND_FLOOR_DB`（-60 dB）为 0、满幅为 1。
 - `presets` 保存玩家的判定预设（D184），对应[玩家自定义判定预设](../../VISION.md#玩家自定义判定预设低优先级)。`Preset` 在一个名称下记录圆环式的判定模式、严格等级、窗口倍数和 Tap 类、Touch、星星各自的游玩方式，判定线式相对 Phira 窗口的倍数，以及 Touch 的空间容差 `touch_area`（与设备触摸校准的判定区域缩放相乘）。`RingRules::rules`、`RingRules::schemes` 和 `FallingRules::limits` 换成判定器的参数；`check` 列出超出范围的设置；`to_json` 与 `from_json` 以带格式号的 JSON 保存和分享，缺省的设置取内置规则，格式号更新时拒绝读取。
 - 两种按键判定都提供 `hold_keys`，用于[暂停后的判定恢复](../../VISION.md#暂停后的判定恢复)（D89）：回退重播期间不把输入交给判定，回到暂停点时告诉判定此刻按住了哪些键。新按住的键算作按住，能接上 Hold、Drag 和星星路径，也会触发地雷 Hold，但不算新按下，不命中 Tap、Hold 头、星星头或 Touch；不再按住的键按松开处理。暂停前的判定保持不变。
 

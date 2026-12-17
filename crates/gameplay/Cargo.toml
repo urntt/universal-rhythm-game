@@ -12,6 +12,7 @@ publish.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+urg-audio.workspace = true
 urg-core.workspace = true
 urg-playback.workspace = true
 urg-urc.workspace = true

@@ -424,3 +424,38 @@ fn writers_bake_expressions_into_steps() {
         compare_within(&baked, &read.document, tolerance, None).unwrap_or_else(|error| panic!("{prefix}: {error}"));
     }
 }
+
+/// An easing that follows play is written as it looks with nothing hit, and each writer says so.
+#[test]
+fn writers_say_when_animation_followed_play() {
+    let flash = Event {
+        start: Rational::ZERO,
+        end: Rational::from_integer(2),
+        from: EventValue::Number(0.0),
+        to: EventValue::Number(50.0),
+        easing: Easing {
+            expression: Some(urg_urc::expression::Expression::parse("p + exp(-hit * 8)")),
+            ..Easing::LINEAR
+        },
+        extensions: Extensions::new(),
+    };
+    let layer = EventLayer {
+        move_x: vec![flash],
+        ..EventLayer::default()
+    };
+    let tempo = TempoMap::constant(Rational::from_integer(60)).expect("a tempo");
+    let document = chart(vec![vec![layer]], &[Vec::new()], true, tempo);
+    assert_eq!(urg_urc::animation::reactive_events(&document.charts[0]), 1);
+    let writers: [(&str, &dyn ChartFormat); 4] = [("rpe", &Rpe), ("pec", &Pec), ("pgr", &Pgr), ("pbc", &Pbc)];
+    for (prefix, format) in writers {
+        let written = format
+            .export(&document, &ExportOptions::default())
+            .expect("the chart writes");
+        let code = format!("{prefix}.export.reactive");
+        assert!(
+            written.diagnostics.iter().any(|diagnostic| diagnostic.code == code),
+            "{prefix}: {:?}",
+            written.diagnostics
+        );
+    }
+}

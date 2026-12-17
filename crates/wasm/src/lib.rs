@@ -418,6 +418,9 @@ pub enum ApiError {
     /// An audio effect setting is out of range (D222).
     #[error(transparent)]
     Effect(#[from] urg_audio::effects::Invalid),
+    /// The state of play given to an expression is not JSON as expressions read it (D223).
+    #[error("the inputs are not an object of b, combo, hit, miss, level, low, mid, high and onset: {0}")]
+    PlayState(serde_json::Error),
     /// An audio device profile holds a value that cannot be used.
     #[error(transparent)]
     AudioProfile(#[from] urg_audio::devices::Invalid),
@@ -3466,16 +3469,35 @@ pub struct ExpressionView {
     pub value: Option<f64>,
     /// Why the expression can't be read, in English.
     pub error: Option<String>,
+    /// Whether the value depends on play, the combo, hits, misses or the music (D223).
+    pub reactive: bool,
 }
 
 /// The value of the easing expression `source` at progress `p`, `t` beats into an event `d` beats long
-/// (`urg_urc::expression`, D220), for an editor to preview and check what is typed.
-pub fn expression_value(source: &str, p: f64, t: f64, d: f64) -> ExpressionView {
+/// (`urg_urc::expression`, D220), for an editor to preview and check what is typed. `inputs` is the state of play
+/// as JSON `urg_urc::expression::Inputs` (D223), or `None` for nothing hit in silence.
+///
+/// # Errors
+///
+/// [`ApiError::PlayState`] when `inputs` can't be read.
+pub fn expression_value(
+    source: &str,
+    p: f64,
+    t: f64,
+    d: f64,
+    inputs: Option<&str>,
+) -> Result<ExpressionView, ApiError> {
+    let inputs = inputs
+        .map(serde_json::from_str::<urg_urc::expression::Inputs>)
+        .transpose()
+        .map_err(ApiError::PlayState)?
+        .unwrap_or_default();
     let expression = urg_urc::expression::Expression::parse(source);
-    ExpressionView {
-        value: expression.eval(urg_urc::expression::Variables { p, t, d }),
+    Ok(ExpressionView {
+        value: expression.eval(urg_urc::expression::Variables { p, t, d, inputs }),
         error: expression.error().map(ToString::to_string),
-    }
+        reactive: expression.is_reactive(),
+    })
 }
 
 /// When to update judgment next, as [`next_judge_update`] gives it.

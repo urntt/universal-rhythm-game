@@ -971,6 +971,9 @@ assert.equal(JSON.parse(urg.expressionValue("p * 2", 0.25, 1, 4)).value, 0.5);
     assert.ok(frame.mid > frame.low && frame.mid > frame.high);
     assert.ok(Array.isArray(Array.from(analysis.onsets(0.5))));
     assert.equal(urg.audioLevel(-30, -60), 0.5);
+    const heard = JSON.parse(analysis.hearAt('{"combo": 3}', 0.5));
+    assert.equal(heard.combo, 3);
+    assert.ok(heard.mid > heard.low && heard.level > 0);
     const effects = new urg.AudioEffects('[{"kind": "echo", "delay": 0.5, "feedback": 0.5, "mix": 1}]', 4, 1);
     const block = new Float32Array([1, 0, 0, 0]);
     effects.process(block);
@@ -980,6 +983,21 @@ assert.equal(JSON.parse(urg.expressionValue("p * 2", 0.25, 1, 4)).value, 0.5);
     analysis.free();
 }
 assert.match(JSON.parse(urg.expressionValue("sin(", 0, 0, 1)).error, /the end/);
+{
+    const reactions = new urg.Reactions();
+    reactions.hit(1);
+    reactions.hit(2);
+    reactions.miss(3);
+    const inputs = JSON.parse(reactions.inputsAt(2.5));
+    assert.deepEqual([inputs.b, inputs.combo, inputs.hit, inputs.miss], [2.5, 2, 0.5, 1000000]);
+    const flash = JSON.parse(urg.expressionValue("exp(-hit * 2)", 0, 0, 1, reactions.inputsAt(2.5)));
+    assert.ok(Math.abs(flash.value - Math.exp(-1)) < 1e-12);
+    assert.equal(flash.reactive, true);
+    reactions.forgetAfter(1);
+    assert.equal(JSON.parse(reactions.inputsAt(5)).combo, 1);
+    assert.throws(() => urg.expressionValue("p", 0, 0, 1, "{\"streak\": 1}"), /inputs are not/);
+    reactions.free();
+}
 assert.deepEqual(Array.from(urg.fontSubsets("Café 音楽")), [0, 0x69, 0x97]);
 const syncSettings = JSON.stringify({ target: { kind: "official" }, categories: ["scores"], mode: "manual" });
 assert.deepEqual(JSON.parse(urg.syncTiming(syncSettings, "wifi", true)), { timing: "now", problem: null });

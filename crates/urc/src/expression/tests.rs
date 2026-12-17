@@ -1,7 +1,12 @@
 use super::*;
 
 fn value(source: &str) -> Option<f64> {
-    Expression::parse(source).eval(Variables { p: 0.5, t: 2.0, d: 4.0 })
+    Expression::parse(source).eval(Variables {
+        p: 0.5,
+        t: 2.0,
+        d: 4.0,
+        ..Variables::default()
+    })
 }
 
 fn close(source: &str, expected: f64) {
@@ -185,4 +190,56 @@ fn an_expression_reads_and_writes_as_its_text() {
     let broken: Expression = serde_json::from_str(r#""sin(""#).unwrap();
     assert!(broken.error().is_some());
     assert_eq!(broken, Expression::parse("sin("));
+}
+
+#[test]
+fn reactive_names_read_the_song_and_the_game() {
+    let inputs = Inputs {
+        beat: 12.5,
+        combo: 30.0,
+        hit: 0.25,
+        miss: 3.0,
+        level: 0.5,
+        low: 0.75,
+        mid: 0.25,
+        high: 0.125,
+        onset: 1.0,
+    };
+    let variables = Variables {
+        inputs,
+        ..Variables::default()
+    };
+    let read = |source: &str| Expression::parse(source).eval(variables);
+    assert_eq!(read("b"), Some(12.5));
+    assert_eq!(read("combo"), Some(30.0));
+    assert_eq!(read("hit + miss"), Some(3.25));
+    assert_eq!(read("level + low + mid + high + onset"), Some(2.625));
+    // Before any hit, a fading flash is over.
+    assert!(Expression::parse("exp(-hit)").eval(Variables::default()).unwrap() < 1e-9);
+}
+
+#[test]
+fn only_play_makes_an_expression_reactive() {
+    for source in ["p", "sin(t * tau) * d", "b % 4", "sin("] {
+        assert!(!Expression::parse(source).is_reactive(), "{source}");
+    }
+    for source in [
+        "combo",
+        "-hit",
+        "1 + miss",
+        "max(p, level)",
+        "if(onset > 0.5, 1, 0)",
+        "low ^ 2",
+    ] {
+        assert!(Expression::parse(source).is_reactive(), "{source}");
+    }
+}
+
+#[test]
+fn inputs_read_from_json_with_defaults() {
+    let inputs: Inputs = serde_json::from_str(r#"{ "b": 4, "combo": 2 }"#).unwrap();
+    assert_eq!(inputs.beat, 4.0);
+    assert_eq!(inputs.combo, 2.0);
+    assert_eq!(inputs.hit, Inputs::NEVER);
+    assert!(serde_json::from_str::<Inputs>(r#"{ "beat": 4 }"#).is_err());
 }

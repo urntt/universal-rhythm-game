@@ -146,6 +146,16 @@ impl AudioAnalysis {
         serde_json::to_string(&self.features.at(seconds)).map_err(|error| js_error(&error.into()))
     }
 
+    /// The state of play `inputs` (JSON from `Reactions.inputsAt`) with the music's fields read at `seconds`: each
+    /// level from 0 at 60 dB below full scale to 1 at full scale, and the onset from 0 to 1 (D223). Throws for
+    /// `inputs` that can't be read.
+    #[wasm_bindgen(js_name = hearAt)]
+    pub fn hear_at(&self, inputs: &str, seconds: f64) -> Result<String, JsError> {
+        let inputs = serde_json::from_str(inputs).map_err(|error| js_error(&ApiError::PlayState(error)))?;
+        let heard = urg_gameplay::reactions::hear(inputs, &self.features.at(seconds));
+        serde_json::to_string(&heard).map_err(|error| js_error(&error.into()))
+    }
+
     /// The times in seconds where new sound starts at least `threshold` strongly (0 to 1), at least 50 ms apart.
     pub fn onsets(&self, threshold: f32) -> Vec<f64> {
         self.features.onsets(threshold)
@@ -1207,8 +1217,53 @@ pub fn sniff_media(head: &[u8], name: &str) -> Result<String, JsError> {
 /// Returns JSON `{value, error}`: `value` is `null` when the expression can't be read or gives no finite number,
 /// and `error` is `null` or an English message such as "unknown name `x` at byte 0".
 #[wasm_bindgen(js_name = expressionValue)]
-pub fn expression_value(source: &str, p: f64, t: f64, d: f64) -> Result<String, JsError> {
-    serde_json::to_string(&crate::expression_value(source, p, t, d)).map_err(|error| js_error(&error.into()))
+pub fn expression_value(source: &str, p: f64, t: f64, d: f64, inputs: Option<String>) -> Result<String, JsError> {
+    let view = crate::expression_value(source, p, t, d, inputs.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
+/// A run's hits and misses by beat (`urg_gameplay::reactions`, D223), for animations that react to play. Seeking,
+/// rewinding and replaying count nothing twice.
+#[wasm_bindgen]
+pub struct Reactions(urg_gameplay::reactions::Reactions);
+
+#[wasm_bindgen]
+impl Reactions {
+    /// No judgments yet.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Reactions {
+        Self(urg_gameplay::reactions::Reactions::new())
+    }
+
+    /// Records a judgment that keeps the combo at `beat`.
+    pub fn hit(&mut self, beat: f64) {
+        self.0.record(beat, urg_gameplay::reactions::Outcome::Hit);
+    }
+
+    /// Records a judgment that breaks the combo at `beat`.
+    pub fn miss(&mut self, beat: f64) {
+        self.0.record(beat, urg_gameplay::reactions::Outcome::Miss);
+    }
+
+    /// Forgets the judgments after `beat`, for a run that starts again from there.
+    #[wasm_bindgen(js_name = forgetAfter)]
+    pub fn forget_after(&mut self, beat: f64) {
+        self.0.forget_after(beat);
+    }
+
+    /// The state of play at `beat` as JSON `{b, combo, hit, miss, level, low, mid, high, onset}`, for
+    /// `expressionValue` and `AudioAnalysis.hearAt`. `hit` and `miss` are beats since the last one, or 1000000
+    /// before the first; the music's fields are 0.
+    #[wasm_bindgen(js_name = inputsAt)]
+    pub fn inputs_at(&self, beat: f64) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.inputs_at(beat)).map_err(|error| js_error(&error.into()))
+    }
+}
+
+impl Default for Reactions {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// When to update judgment next (D217). `mode` is JSON `{kind: "events"}`, `{kind: "fixed", rate}` or

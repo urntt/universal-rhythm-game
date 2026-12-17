@@ -2493,12 +2493,20 @@ fn media_files_are_told_by_their_first_bytes() {
 
 #[test]
 fn expression_values_and_errors_come_back() {
-    let wave = crate::expression_value("sin(p * tau) + d", 0.25, 1.0, 4.0);
+    let wave = crate::expression_value("sin(p * tau) + d", 0.25, 1.0, 4.0, None).expect("no inputs");
     assert_eq!(wave.value, Some(5.0));
     assert_eq!(wave.error, None);
-    let broken = crate::expression_value("x", 0.0, 0.0, 1.0);
+    assert!(!wave.reactive);
+    let broken = crate::expression_value("x", 0.0, 0.0, 1.0, None).expect("no inputs");
     assert_eq!(broken.value, None);
     assert_eq!(broken.error.as_deref(), Some("unknown name `x` at byte 0"));
+    let combo = crate::expression_value("combo / 10", 0.0, 0.0, 1.0, Some(r#"{"combo": 5}"#)).expect("inputs");
+    assert_eq!(combo.value, Some(0.5));
+    assert!(combo.reactive);
+    assert!(matches!(
+        crate::expression_value("p", 0.0, 0.0, 1.0, Some(r#"{"streak": 5}"#)),
+        Err(crate::ApiError::PlayState(_))
+    ));
 }
 
 #[test]

@@ -405,6 +405,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-audio"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "urg-converter"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -552,6 +560,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "urg-audio",
  "urg-core",
  "urg-playback",
  "urg-urc",

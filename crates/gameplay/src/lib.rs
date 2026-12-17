@@ -43,6 +43,9 @@
 //!
 //! [`presets`] keeps a player's judgment preset: the rules of each playstyle under one name, saved and shared as JSON.
 //!
+//! [`reactions`] turns a run's hits and misses, and the music's loudness, into what animations that react to play
+//! read (D223).
+//!
 //! [`replay`] records the inputs of a run and plays them into a judge again, to replay the run or judge it under
 //! other rules, and [`simulate`] lists the grades such a simulation changes.
 //!
@@ -99,6 +102,7 @@ pub mod mods;
 pub mod practice;
 pub mod presets;
 pub mod progress;
+pub mod reactions;
 pub mod replay;
 pub mod results;
 pub mod retention;

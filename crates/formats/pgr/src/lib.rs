@@ -539,6 +539,7 @@ impl ChartFormat for Pgr {
                     FormatError::NothingToExport("no chart has a judgment line playfield; convert it first".into())
                 })?,
         };
+        let reactive = urg_urc::animation::reactive_events(chart);
         let (chart, baked) = urg_urc::animation::bake_expressions(chart, urg_urc::animation::BAKE_STEPS_PER_BEAT);
         let (bytes, mut diagnostics) = write::write_chart(&chart)?;
         if baked > 0 {
@@ -546,6 +547,13 @@ impl ChartFormat for Pgr {
                 "pgr",
                 "official Phigros charts",
                 baked,
+            ));
+        }
+        if reactive > 0 {
+            diagnostics.push(urg_urc::animation::reactive_loss(
+                "pgr",
+                "official Phigros charts",
+                reactive,
             ));
         }
         Ok(ExportOutput { bytes, diagnostics })

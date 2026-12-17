@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use urg_core::{Diagnostic, Rational};
 
 use crate::document::Chart;
+use crate::expression::Inputs;
 use crate::line::{Easing, Event, EventValue, JudgeLine};
 
 /// How many linear steps [`bake_expressions`] writes for each beat of an expression event, as many as a 1/16 note
@@ -94,6 +95,37 @@ pub fn expression_loss(prefix: &str, format: &str, count: usize) -> Diagnostic {
     )
 }
 
+/// Returns how many of `chart`'s events have an expression that reacts to play (see
+/// [`Expression::is_reactive`](crate::expression::Expression::is_reactive)). [`bake_expressions`] writes them as
+/// they would look with nothing hit and the music silent.
+pub fn reactive_events(chart: &Chart) -> usize {
+    chart
+        .lines
+        .iter()
+        .flat_map(|playfield| &playfield.lines)
+        .flat_map(JudgeLine::events)
+        .filter(|event| {
+            event
+                .easing
+                .expression
+                .as_ref()
+                .is_some_and(|expression| expression.is_reactive())
+        })
+        .count()
+}
+
+/// The warning a writer adds when `count` events react to play ([`reactive_events`]): code
+/// `{prefix}.export.reactive`, naming the format as `format`.
+pub fn reactive_loss(prefix: &str, format: &str, count: usize) -> Diagnostic {
+    Diagnostic::warning(
+        format!("{prefix}.export.reactive"),
+        format!(
+            "{count} animation event(s) follow the combo, hits, misses or the music, which {format} can't; they were \
+             written as they look with nothing hit and the music silent"
+        ),
+    )
+}
+
 /// Bakes one animation's events in place and returns how many had an expression.
 fn bake_track(events: &mut Vec<Event>, steps_per_beat: u32) -> usize {
     if events.iter().all(|event| event.easing.expression.is_none()) {
@@ -152,9 +184,14 @@ fn hold(at: Rational, value: EventValue) -> Event {
     }
 }
 
-/// The value of `event` at progress `p`, or `None` for a text event.
+/// The value of `event` at progress `p`, or `None` for a text event. The song's beat follows the event, and the
+/// rest of play is as [`Inputs::default`] gives it.
 fn value_at(event: &Event, p: f64, length: f64) -> Option<EventValue> {
-    let eased = event.easing.apply_over(p, length);
+    let inputs = Inputs {
+        beat: event.start.to_f64() + p * length,
+        ..Inputs::default()
+    };
+    let eased = event.easing.apply_with(p, length, inputs);
     match (&event.from, &event.to) {
         (EventValue::Number(from), EventValue::Number(to)) => Some(EventValue::Number(from + (to - from) * eased)),
         (EventValue::Color(from), EventValue::Color(to)) => Some(EventValue::Color(std::array::from_fn(|channel| {

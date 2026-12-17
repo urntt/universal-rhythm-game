@@ -15,16 +15,31 @@
 //! | `clamp(x, low, high)`, `lerp(a, b, f)`, `step(edge, x)`, `smoothstep(low, high, x)` | Shaping |
 //! | `if(condition, then, else)` | `then` when `condition` is not 0 |
 //!
+//! Animations can also follow the song and the game (D223), as VISION asks of them: `b` is the song's beat, `combo`
+//! the current combo, `hit` and `miss` the beats since the last hit and the last miss ([`Inputs::NEVER`] before the
+//! first), and `level`, `low`, `mid`, `high` and `onset` the music's loudness, its three bands and how sharply a
+//! sound starts, each from 0 to 1. Anything without a game or a song to follow, such as a chart writer, sees
+//! [`Inputs::default`], where the music is silent and nothing has been hit or missed; [`Expression::is_reactive`]
+//! tells such places that the value will differ in play.
+//!
 //! There are no loops, assignments or calls out, and [`MAX_LENGTH`], [`MAX_DEPTH`] and [`MAX_NODES`] bound how long
 //! any expression takes.
 //!
 //! ```
-//! use urg_urc::expression::{Expression, Variables};
+//! use urg_urc::expression::{Expression, Inputs, Variables};
 //!
 //! // Swing between `from` and `to` four times over the event.
 //! let wave = Expression::parse("(1 - cos(p * tau * 4)) / 2");
-//! assert_eq!(wave.eval(Variables { p: 0.125, t: 0.5, d: 4.0 }), Some(1.0));
+//! let variables = Variables { p: 0.125, t: 0.5, d: 4.0, ..Variables::default() };
+//! assert_eq!(wave.eval(variables), Some(1.0));
 //! assert!(Expression::parse("sin(").error().is_some());
+//!
+//! // Flash when a note is hit, fading over a quarter beat.
+//! let flash = Expression::parse("exp(-hit * 16)");
+//! assert!(flash.is_reactive());
+//! let inputs = Inputs { hit: 0.0, ..Inputs::default() };
+//! assert_eq!(flash.eval(Variables { inputs, ..Variables::default() }), Some(1.0));
+//! assert!(flash.eval(Variables::default()).unwrap() < 1e-9);
 //! ```
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -47,6 +62,56 @@ pub struct Variables {
     pub t: f64,
     /// The event's length in beats.
     pub d: f64,
+    /// What the song and the game are doing.
+    pub inputs: Inputs,
+}
+
+/// What the song and the game are doing when an expression is evaluated, for animations that react to them.
+///
+/// The default is the song's first beat, in silence, with nothing hit or missed yet.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Inputs {
+    /// The song's beat, `b`.
+    #[serde(rename = "b")]
+    pub beat: f64,
+    /// The current combo.
+    pub combo: f64,
+    /// Beats since the last hit, or [`Inputs::NEVER`].
+    pub hit: f64,
+    /// Beats since the last miss, or [`Inputs::NEVER`].
+    pub miss: f64,
+    /// The music's loudness, from 0 (silent) to 1.
+    pub level: f64,
+    /// The level of the low band, below 250 Hz.
+    pub low: f64,
+    /// The level of the middle band, 250 Hz to 4 kHz.
+    pub mid: f64,
+    /// The level of the high band, above 4 kHz.
+    pub high: f64,
+    /// How sharply a sound starts, from 0 to 1.
+    pub onset: f64,
+}
+
+impl Inputs {
+    /// The value of `hit` and `miss` before the first hit or miss: far enough away that any fading effect is over.
+    pub const NEVER: f64 = 1.0e6;
+}
+
+impl Default for Inputs {
+    fn default() -> Self {
+        Self {
+            beat: 0.0,
+            combo: 0.0,
+            hit: Self::NEVER,
+            miss: Self::NEVER,
+            level: 0.0,
+            low: 0.0,
+            mid: 0.0,
+            high: 0.0,
+            onset: 0.0,
+        }
+    }
 }
 
 /// Why an expression can't be used.
@@ -94,6 +159,22 @@ enum Variable {
     P,
     T,
     D,
+    Beat,
+    Combo,
+    Hit,
+    Miss,
+    Level,
+    Low,
+    Mid,
+    High,
+    Onset,
+}
+
+impl Variable {
+    /// Whether the value comes from play, so it can't be known ahead of time.
+    fn is_reactive(self) -> bool {
+        !matches!(self, Self::P | Self::T | Self::D | Self::Beat)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,6 +290,12 @@ impl Expression {
         self.parsed.as_ref().err()
     }
 
+    /// Whether its value depends on play (the combo, hits, misses or the music), so that it can only be known while
+    /// the chart is played. A chart that didn't parse is not reactive.
+    pub fn is_reactive(&self) -> bool {
+        self.parsed.as_ref().is_ok_and(reacts)
+    }
+
     /// Its value with `variables`, or `None` when it didn't parse or its value is not a finite number.
     pub fn eval(&self, variables: Variables) -> Option<f64> {
         let value = evaluate(self.parsed.as_ref().ok()?, variables);
@@ -228,12 +315,31 @@ impl<'de> Deserialize<'de> for Expression {
     }
 }
 
+fn reacts(node: &Node) -> bool {
+    match node {
+        Node::Number(_) => false,
+        Node::Variable(variable) => variable.is_reactive(),
+        Node::Negate(inner) => reacts(inner),
+        Node::Binary(_, left, right) => reacts(left) || reacts(right),
+        Node::Call(_, arguments) => arguments.iter().any(reacts),
+    }
+}
+
 fn evaluate(node: &Node, variables: Variables) -> f64 {
     match node {
         Node::Number(value) => *value,
         Node::Variable(Variable::P) => variables.p,
         Node::Variable(Variable::T) => variables.t,
         Node::Variable(Variable::D) => variables.d,
+        Node::Variable(Variable::Beat) => variables.inputs.beat,
+        Node::Variable(Variable::Combo) => variables.inputs.combo,
+        Node::Variable(Variable::Hit) => variables.inputs.hit,
+        Node::Variable(Variable::Miss) => variables.inputs.miss,
+        Node::Variable(Variable::Level) => variables.inputs.level,
+        Node::Variable(Variable::Low) => variables.inputs.low,
+        Node::Variable(Variable::Mid) => variables.inputs.mid,
+        Node::Variable(Variable::High) => variables.inputs.high,
+        Node::Variable(Variable::Onset) => variables.inputs.onset,
         Node::Negate(inner) => -evaluate(inner, variables),
         Node::Binary(operator, left, right) => {
             let (a, b) = (evaluate(left, variables), evaluate(right, variables));
@@ -568,6 +674,15 @@ impl<'a> Parser<'a> {
             "p" => Node::Variable(Variable::P),
             "t" => Node::Variable(Variable::T),
             "d" => Node::Variable(Variable::D),
+            "b" => Node::Variable(Variable::Beat),
+            "combo" => Node::Variable(Variable::Combo),
+            "hit" => Node::Variable(Variable::Hit),
+            "miss" => Node::Variable(Variable::Miss),
+            "level" => Node::Variable(Variable::Level),
+            "low" => Node::Variable(Variable::Low),
+            "mid" => Node::Variable(Variable::Mid),
+            "high" => Node::Variable(Variable::High),
+            "onset" => Node::Variable(Variable::Onset),
             "pi" => Node::Number(std::f64::consts::PI),
             "tau" => Node::Number(std::f64::consts::TAU),
             "e" => Node::Number(std::f64::consts::E),
