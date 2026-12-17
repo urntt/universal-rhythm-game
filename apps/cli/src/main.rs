@@ -1219,7 +1219,25 @@ fn describe(error: &anyhow::Error) -> String {
     text
 }
 
+/// The stack the command runs on. Windows gives the main thread 1 MiB, an eighth of what Linux and macOS give, and
+/// debug builds of the argument parser and of `run`, one function for every command, need more than that: printing
+/// the bash completions overflowed it. Running on a thread of the same size everywhere makes Windows behave like the
+/// platforms the tests usually run on.
+const STACK_SIZE: usize = 8 * 1024 * 1024;
+
 fn main() -> ExitCode {
+    match std::thread::Builder::new()
+        .name("urg".to_owned())
+        .stack_size(STACK_SIZE)
+        .spawn(run_cli)
+    {
+        Ok(thread) => thread.join().unwrap_or(ExitCode::FAILURE),
+        // Without a thread, try on the main stack rather than not at all.
+        Err(_) => run_cli(),
+    }
+}
+
+fn run_cli() -> ExitCode {
     let cli = Cli::parse();
     match run(&cli) {
         Ok(code) => code,
