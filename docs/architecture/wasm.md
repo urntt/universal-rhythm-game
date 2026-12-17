@@ -2,7 +2,7 @@
 
 > 状态：**暂定**（D30）。接口随 M2 的网页转换工具和 JavaScript / TypeScript SDK 调整，尚未发布到 npm。
 
-`crates/wasm`（`urg-wasm`）把读取、校验、比较、跨玩法转换和导出提供给网页。它只处理内存中的字节和 JSON 文本，不访问文件系统和网络。资源文件（音频、曲绘、视频）随谱面包读入，或由网页用 `setFile` 交给库，写出谱面包时一并放入（D66）。
+`crates/wasm`（`urg-wasm`）把读取、校验、比较、编辑、跨玩法转换和导出提供给网页。它只处理内存中的字节和 JSON 文本，不访问文件系统和网络。资源文件（音频、曲绘、视频）随谱面包读入，或由网页用 `setFile` 交给库，写出谱面包时一并放入（D66）。
 
 ## 构建
 
@@ -45,6 +45,11 @@ const converted = conversion.takeChart();
 const exported = converted.export("rpe");  // 第二个参数可按 ID 选谱面
 exported.bytes;                            // Uint8Array
 JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
+
+const first = JSON.parse(chart.toUrcJson()).charts[0];
+chart.edit("删除音符", JSON.stringify([{ edit: "remove_ring_note", chart: first.id, id: first.ring.notes[0].id }]));
+chart.undo();                              // "删除音符"；之后 export 等写出的又是原来的谱面
+JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"] }
 ```
 
 | 接口 | 说明 |
