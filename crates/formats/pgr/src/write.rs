@@ -166,8 +166,9 @@ fn round(value: f64, decimals: i32) -> f64 {
 }
 
 /// The offset as the number to write: exact when its shortest decimal reads back as the same value, otherwise
-/// rounded to [`TIME_DECIMALS`] digits and reported. A tiny offset such as `1e-32` has a shortest decimal with more
-/// digits than the reader can hold exactly, so writing it unrounded would give a file that cannot be read back.
+/// rounded to [`TIME_DECIMALS`] digits and reported. An offset such as a third of a second has no exact decimal, and
+/// one far below a microsecond can have a shortest decimal with more digits than the reader holds, so writing either
+/// unrounded would give a file that reads back as another value or not at all.
 fn offset(exact: Rational, losses: &mut Losses) -> f64 {
     let value = exact.to_f64();
     if Rational::from_f64_decimal(value).is_ok_and(|read| read == exact) {
@@ -885,13 +886,18 @@ mod tests {
 
     #[test]
     fn an_offset_without_a_short_decimal_is_rounded_so_it_reads_back() {
+        let mut third = chart(Vec::new());
+        third.timing.offset = Rational::new(1, 3).unwrap();
+        let (written, codes) = write(&third);
+        assert_eq!(codes, ["pgr.export.offset_rounded"]);
+        assert_eq!(written["offset"], 0.333333);
         let mut tiny = chart(Vec::new());
         tiny.timing.offset = "246519/20000000000000000000000000000000000000"
             .parse()
             .expect("a rational");
         let (written, codes) = write(&tiny);
-        assert_eq!(codes, ["pgr.export.offset_rounded"]);
-        assert_eq!(written["offset"], 0.0);
+        assert!(codes.is_empty(), "a short decimal is written as it is");
+        assert_eq!(written["offset"], 1.232_595e-32);
         let mut exact = chart(Vec::new());
         exact.timing.offset = "-0.125".parse().expect("a rational");
         let (written, codes) = write(&exact);

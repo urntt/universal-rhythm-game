@@ -251,12 +251,14 @@ impl Rational {
         self.checked_mul(rhs.checked_recip()?)
     }
 
-    /// Converts to the nearest `f64`.
+    /// Converts to the nearest `f64`, rounding ties to even.
+    ///
+    /// The rounding is exact, so a decimal that is the shortest representation of some `f64`, such as the value
+    /// [`Rational::from_f64_decimal`] reads, converts back to that same `f64`. Writers rely on this to write back
+    /// the number they read.
     pub fn to_f64(self) -> f64 {
-        // Divide in integer space first so large numerators keep their fractional precision.
-        let whole = self.num.div_euclid(self.den);
-        let rest = self.num.rem_euclid(self.den);
-        whole as f64 + rest as f64 / self.den as f64
+        let magnitude = nearest_f64(self.num.unsigned_abs(), self.den.unsigned_abs());
+        if self.num < 0 { -magnitude } else { magnitude }
     }
 
     /// Converts an `f64` through its shortest round-trip decimal representation.
@@ -581,6 +583,61 @@ impl schemars::JsonSchema for Rational {
     }
 }
 
+/// The `f64` nearest to `num / den`, ties to even, for `den > 0`.
+///
+/// Both values are below 2^127, so the quotient lies between 2^-127 and 2^127, well inside the normal range of
+/// `f64`. Binary long division gives the 53 significant bits, the next bit and whether anything is left over, and
+/// the remainder always fits in a `u128` after doubling.
+fn nearest_f64(num: u128, den: u128) -> f64 {
+    const BITS: u32 = 53;
+    if num == 0 {
+        return 0.0;
+    }
+    let quotient = num / den;
+    let mut remainder = num % den;
+    // `mantissa` collects significant bits; `exponent` is the power of two of its lowest bit.
+    let (mut mantissa, mut exponent): (u128, i32) = (0, 0);
+    let mut length = 0;
+    if quotient > 0 {
+        length = 128 - quotient.leading_zeros();
+        mantissa = quotient;
+    }
+    // Keep two more bits than the mantissa needs (the rounding bit and one more) before folding the rest into
+    // `sticky`.
+    while length < BITS + 2 {
+        remainder <<= 1;
+        let bit = remainder >= den;
+        if bit {
+            remainder -= den;
+        }
+        mantissa = (mantissa << 1) | u128::from(bit);
+        exponent -= 1;
+        if mantissa > 0 {
+            length += 1;
+        }
+    }
+    let mut sticky = remainder != 0;
+    let extra = length - BITS;
+    if extra > 0 {
+        let mask = (1u128 << (extra - 1)) - 1;
+        sticky |= mantissa & mask != 0;
+        let round = (mantissa >> (extra - 1)) & 1 == 1;
+        mantissa >>= extra;
+        exponent += i32::try_from(extra).unwrap_or(0);
+        if round && (sticky || mantissa & 1 == 1) {
+            mantissa += 1;
+            if mantissa == 1u128 << BITS {
+                mantissa >>= 1;
+                exponent += 1;
+            }
+        }
+    }
+    // `mantissa` has at most 53 bits, so the conversion is exact, and so is the multiplication by a power of two in
+    // the normal range.
+    let scale = f64::from_bits(u64::try_from(1023 + exponent).unwrap_or(0) << 52);
+    mantissa as f64 * scale
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -734,6 +791,48 @@ mod tests {
         assert_eq!(value, Rational::from_integer(12));
     }
 
+    /// The exact value of a finite `f64`, when it fits.
+    fn exact(value: f64) -> Option<Rational> {
+        let bits = value.to_bits();
+        let sign = if bits >> 63 == 1 { -1 } else { 1 };
+        let biased = i32::try_from((bits >> 52) & 0x7ff).ok()?;
+        let fraction = i128::from(bits & ((1 << 52) - 1));
+        let (mantissa, exponent) = if biased == 0 {
+            (fraction, -1074)
+        } else {
+            (fraction | 1 << 52, biased - 1075)
+        };
+        let signed = sign * mantissa;
+        if exponent >= 0 {
+            let factor = 1i128.checked_shl(u32::try_from(exponent).ok()?).filter(|&f| f > 0)?;
+            Rational::new(signed.checked_mul(factor)?, 1).ok()
+        } else {
+            let factor = 1i128.checked_shl(u32::try_from(-exponent).ok()?).filter(|&f| f > 0)?;
+            Rational::new(signed, factor).ok()
+        }
+    }
+
+    #[test]
+    fn to_f64_rounds_ties_to_even_and_reads_back_shortest_decimals() {
+        let two_53 = 1i128 << 53;
+        assert_eq!(Rational::new(two_53 + 1, 1).unwrap().to_f64(), (1u64 << 53) as f64);
+        assert_eq!(
+            Rational::new(two_53 + 3, 1).unwrap().to_f64(),
+            ((1u64 << 53) + 4) as f64
+        );
+        assert_eq!(
+            Rational::new(-(two_53 + 3), 2).unwrap().to_f64(),
+            -(((1u64 << 53) + 4) as f64) / 2.0
+        );
+        assert_eq!(Rational::new(1, 3).unwrap().to_f64(), 1.0 / 3.0);
+        assert_eq!(Rational::new(i128::MAX, 1).unwrap().to_f64(), 2f64.powi(127));
+        assert_eq!(Rational::new(1, i128::MAX).unwrap().to_f64(), 2f64.powi(-127));
+        assert_eq!(Rational::ZERO.to_f64(), 0.0);
+        // The double rounding the old conversion did lost the last bit of this offset.
+        let read = Rational::from_f64_decimal(1.355_253_000_000_000_3e-17).unwrap();
+        assert_eq!(read.to_f64(), 1.355_253_000_000_000_3e-17);
+    }
+
     fn small() -> impl Strategy<Value = Rational> {
         (-10_000i128..10_000, 1i128..1_000).prop_map(|(n, d)| Rational::new(n, d).unwrap())
     }
@@ -763,6 +862,26 @@ mod tests {
             // The overflow-free comparison must agree with the plain one wherever the plain one fits.
             let expected = (a.num * b.den).cmp(&(b.num * a.den));
             prop_assert_eq!(compare_fractions(a.num, a.den, b.num, b.den), expected);
+        }
+
+        #[test]
+        fn to_f64_is_the_nearest_float(num in -1_000_000i128..1_000_000, den in 1i128..1_000_000) {
+            let value = Rational::new(num, den).unwrap();
+            let float = value.to_f64();
+            let distance = |other: f64| exact(other).and_then(|other| other.checked_sub(value).ok()).map(Rational::abs);
+            let (Some(here), Some(below), Some(above)) =
+                (distance(float), distance(float.next_down()), distance(float.next_up()))
+            else {
+                return Ok(());
+            };
+            prop_assert!(here <= below && here <= above, "{value} became {float}");
+        }
+
+        #[test]
+        fn shortest_decimals_convert_back_to_their_float(float in proptest::num::f64::NORMAL) {
+            if let Ok(read) = Rational::from_f64_decimal(float) {
+                prop_assert_eq!(read.to_f64(), float);
+            }
         }
 
         #[test]
