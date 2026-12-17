@@ -99,6 +99,21 @@ impl fmt::Display for Rgb {
     }
 }
 
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for Rgb {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Rgb".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "An sRGB color written `#RRGGBB`.",
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+        })
+    }
+}
+
 impl Serialize for Rgb {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(self)

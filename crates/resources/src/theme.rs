@@ -60,6 +60,7 @@ const SECTORS: usize = 12;
 const STEPS: u8 = 32;
 
 /// Light, dark or following the system.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Brightness {
@@ -93,6 +94,7 @@ impl Shade {
 }
 
 /// Where the accent color comes from.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "from", rename_all = "snake_case")]
 pub enum Accent {
@@ -107,6 +109,7 @@ pub enum Accent {
 }
 
 /// What is shown behind the interface.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Backdrop {
@@ -128,6 +131,7 @@ pub enum Backdrop {
 }
 
 /// The app theme.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Theme {

@@ -1,0 +1,532 @@
+{
+    "type": "object",
+    "properties": {
+        "format": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The format version, [`FORMAT_VERSION`].",
+            "default": 1
+        },
+        "id": {
+            "type": "string",
+            "description": "A name that stays the same across versions."
+        },
+        "name": {
+            "type": "string",
+            "description": "The name to show."
+        },
+        "author": {
+            "type": "string",
+            "description": "Who made it."
+        },
+        "version": {
+            "type": "string",
+            "description": "Its own version, as its maker numbers it."
+        },
+        "license": {
+            "type": [
+                "string",
+                "null"
+            ],
+            "description": "Its licence, as an SPDX expression or the maker's words."
+        },
+        "based_on": {
+            "type": "string",
+            "description": "Where it came from and what was changed, for a pack made from another."
+        },
+        "parts": {
+            "type": "object",
+            "propertyNames": {
+                "$ref": "#/$defs/Part"
+            },
+            "additionalProperties": {
+                "$ref": "#/$defs/Look"
+            },
+            "description": "The parts it changes."
+        },
+        "hud": {
+            "type": "object",
+            "propertyNames": {
+                "$ref": "#/$defs/Widget"
+            },
+            "additionalProperties": {
+                "$ref": "#/$defs/Placement"
+            },
+            "description": "Where the play screen's widgets go."
+        },
+        "theme": {
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/Theme"
+                },
+                {
+                    "type": "null"
+                }
+            ],
+            "description": "The app theme it brings."
+        }
+    },
+    "required": [
+        "id",
+        "name"
+    ],
+    "description": "What `pack.json` holds.",
+    "title": "Universal Rhythm Game resource pack description (pack.json)",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "Part": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "tap",
+                    "description": "The Tap note."
+                },
+                {
+                    "type": "string",
+                    "const": "hold",
+                    "description": "The Hold note."
+                },
+                {
+                    "type": "string",
+                    "const": "slide",
+                    "description": "The Slide's star, the note the player touches first."
+                },
+                {
+                    "type": "string",
+                    "const": "slide_path",
+                    "description": "The arrows or texture along a Slide's path."
+                },
+                {
+                    "type": "string",
+                    "const": "touch",
+                    "description": "The Touch note."
+                },
+                {
+                    "type": "string",
+                    "const": "drag",
+                    "description": "The Drag note."
+                },
+                {
+                    "type": "string",
+                    "const": "flick",
+                    "description": "The Flick note."
+                },
+                {
+                    "type": "string",
+                    "const": "break",
+                    "description": "The Break note."
+                },
+                {
+                    "type": "string",
+                    "const": "simultaneous",
+                    "description": "The look of notes that share their time with another note."
+                },
+                {
+                    "type": "string",
+                    "const": "ring",
+                    "description": "The ring and its buttons."
+                },
+                {
+                    "type": "string",
+                    "const": "judgement_line",
+                    "description": "The judgement line."
+                },
+                {
+                    "type": "string",
+                    "const": "judgement_text",
+                    "description": "The judgement text."
+                },
+                {
+                    "type": "string",
+                    "const": "hit_effect",
+                    "description": "The effect when a note is hit."
+                },
+                {
+                    "type": "string",
+                    "const": "tap_sound",
+                    "description": "The sound of a hit, as for Tap, Hold, Slide and Touch notes."
+                },
+                {
+                    "type": "string",
+                    "const": "drag_sound",
+                    "description": "The sound of a Drag note."
+                },
+                {
+                    "type": "string",
+                    "const": "flick_sound",
+                    "description": "The sound of a Flick note."
+                }
+            ],
+            "description": "One thing a skin draws or plays."
+        },
+        "Look": {
+            "type": "object",
+            "properties": {
+                "image": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The image in the pack, for a part that is drawn."
+                },
+                "sound": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The sound in the pack, for a part that is a sound."
+                },
+                "frames": {
+                    "type": "integer",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "description": "How many frames the image has side by side, 1 for a still image.",
+                    "default": 1
+                },
+                "scale": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "How large it is drawn, 1 for the default size.",
+                    "default": 1.0
+                },
+                "anchor": {
+                    "type": "array",
+                    "items": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "The point of the image placed on the note, from `[0, 0]` (top left) to `[1, 1]` (bottom right).",
+                    "default": [
+                        0.5,
+                        0.5
+                    ]
+                },
+                "tint": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/Rgb"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "A color the image is multiplied by."
+                },
+                "opacity": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "How opaque it is, from 0 to 1; for a sound, how loud.",
+                    "default": 1.0
+                }
+            },
+            "description": "How one skin part looks or sounds."
+        },
+        "Rgb": {
+            "description": "An sRGB color written `#RRGGBB`.",
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "Widget": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "score",
+                    "description": "The score."
+                },
+                {
+                    "type": "string",
+                    "const": "combo",
+                    "description": "The combo."
+                },
+                {
+                    "type": "string",
+                    "const": "accuracy",
+                    "description": "The accuracy."
+                },
+                {
+                    "type": "string",
+                    "const": "progress",
+                    "description": "How far into the song play is."
+                },
+                {
+                    "type": "string",
+                    "const": "title",
+                    "description": "The song's title and artist."
+                },
+                {
+                    "type": "string",
+                    "const": "level",
+                    "description": "The difficulty and level."
+                },
+                {
+                    "type": "string",
+                    "const": "pause",
+                    "description": "The pause button."
+                }
+            ],
+            "description": "Something shown on the play screen besides the notes."
+        },
+        "Placement": {
+            "type": "object",
+            "properties": {
+                "anchor": {
+                    "$ref": "#/$defs/Anchor",
+                    "description": "The point of the screen, and of the widget, it is placed at.",
+                    "default": "center"
+                },
+                "offset": {
+                    "type": "array",
+                    "items": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "How far it is moved from there, as shares of the screen's shorter side, right and down; from -1 to 1.",
+                    "default": [
+                        0.0,
+                        0.0
+                    ]
+                },
+                "scale": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "How large it is drawn, 1 for the default size.",
+                    "default": 1.0
+                },
+                "is_shown": {
+                    "type": "boolean",
+                    "description": "Whether it is shown.",
+                    "default": true
+                }
+            },
+            "description": "Where a widget goes on the play screen, so that the layout fits any screen shape."
+        },
+        "Anchor": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "top_left",
+                    "description": "The top left corner."
+                },
+                {
+                    "type": "string",
+                    "const": "top",
+                    "description": "The middle of the top edge."
+                },
+                {
+                    "type": "string",
+                    "const": "top_right",
+                    "description": "The top right corner."
+                },
+                {
+                    "type": "string",
+                    "const": "left",
+                    "description": "The middle of the left edge."
+                },
+                {
+                    "type": "string",
+                    "const": "center",
+                    "description": "The middle."
+                },
+                {
+                    "type": "string",
+                    "const": "right",
+                    "description": "The middle of the right edge."
+                },
+                {
+                    "type": "string",
+                    "const": "bottom_left",
+                    "description": "The bottom left corner."
+                },
+                {
+                    "type": "string",
+                    "const": "bottom",
+                    "description": "The middle of the bottom edge."
+                },
+                {
+                    "type": "string",
+                    "const": "bottom_right",
+                    "description": "The bottom right corner."
+                }
+            ],
+            "description": "A point of the screen or of a widget that placements are measured from."
+        },
+        "Theme": {
+            "type": "object",
+            "properties": {
+                "brightness": {
+                    "$ref": "#/$defs/Brightness",
+                    "description": "Light, dark or following the system.",
+                    "default": "system"
+                },
+                "accent": {
+                    "$ref": "#/$defs/Accent",
+                    "description": "Where the accent color comes from.",
+                    "default": {
+                        "from": "artwork"
+                    }
+                },
+                "backdrop": {
+                    "$ref": "#/$defs/Backdrop",
+                    "description": "What is shown behind the interface.",
+                    "default": {
+                        "kind": "default"
+                    }
+                },
+                "panel_opacity": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "How opaque panels are, from [`MIN_PANEL_OPACITY`] to 1.",
+                    "default": 0.85
+                },
+                "blur": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "How much the backdrop is blurred behind panels, from 0 to [`MAX_BLUR`].",
+                    "default": 16.0
+                },
+                "animation_speed": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "How fast interface animations run, from [`MIN_ANIMATION_SPEED`] to [`MAX_ANIMATION_SPEED`]. Turning\nanimations off belongs to the accessibility settings.",
+                    "default": 1.0
+                },
+                "ui_scale": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "How large the interface is drawn, from [`MIN_UI_SCALE`] to [`MAX_UI_SCALE`].",
+                    "default": 1.0
+                }
+            },
+            "description": "The app theme."
+        },
+        "Brightness": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "light",
+                    "description": "Always light."
+                },
+                {
+                    "type": "string",
+                    "const": "dark",
+                    "description": "Always dark."
+                },
+                {
+                    "type": "string",
+                    "const": "system",
+                    "description": "The system's choice."
+                }
+            ],
+            "description": "Light, dark or following the system."
+        },
+        "Accent": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "from": {
+                            "type": "string",
+                            "const": "artwork"
+                        }
+                    },
+                    "required": [
+                        "from"
+                    ],
+                    "description": "The current artwork, or [`DEFAULT_ACCENT`] when it gives none."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "from": {
+                            "type": "string",
+                            "const": "fixed"
+                        },
+                        "color": {
+                            "$ref": "#/$defs/Rgb",
+                            "description": "The color."
+                        }
+                    },
+                    "required": [
+                        "from",
+                        "color"
+                    ],
+                    "description": "A color the player picked."
+                }
+            ],
+            "description": "Where the accent color comes from."
+        },
+        "Backdrop": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "default"
+                        }
+                    },
+                    "required": [
+                        "kind"
+                    ],
+                    "description": "The theme's own background."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "artwork"
+                        }
+                    },
+                    "required": [
+                        "kind"
+                    ],
+                    "description": "The artwork of the current song."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "image"
+                        },
+                        "path": {
+                            "type": "string",
+                            "description": "The image, as the host names it."
+                        }
+                    },
+                    "required": [
+                        "kind",
+                        "path"
+                    ],
+                    "description": "An image the player picked."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "video"
+                        },
+                        "path": {
+                            "type": "string",
+                            "description": "The video, as the host names it."
+                        }
+                    },
+                    "required": [
+                        "kind",
+                        "path"
+                    ],
+                    "description": "A video the player picked, played muted on a loop."
+                }
+            ],
+            "description": "What is shown behind the interface."
+        }
+    },
+    "$id": "https://github.com/urntt/universal-rhythm-game/schemas/urs/pack-1.schema.json"
+}

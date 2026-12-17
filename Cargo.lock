@@ -2032,6 +2032,7 @@ dependencies = [
 name = "urg-plugin"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "schemars",
  "semver",
  "serde",
  "serde_json",
@@ -2054,6 +2055,7 @@ dependencies = [
 name = "urg-resources"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "schemars",
  "serde",
  "serde_json",
  "serde_norway",
@@ -2093,6 +2095,8 @@ dependencies = [
  "urg-format-simai",
  "urg-gameplay",
  "urg-playback",
+ "urg-plugin",
+ "urg-resources",
  "urg-urc",
  "zip",
 ]

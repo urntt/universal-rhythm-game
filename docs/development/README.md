@@ -52,6 +52,12 @@ git diff schemas/
 URG_UPDATE_SCHEMA=1 cargo test -p urg-tests --test edit_schema
 ```
 
+`.urs` 资源包说明的 Schema `schemas/urs/pack-1.schema.json` 和插件清单的 Schema `schemas/urp/plugin.schema.json` 分别由 `urg-resources` 和 `urg-plugin` 的 `schema` 功能生成（D213），规范正文见 [URS 1](../specifications/urs/README.md) 和 [URP](../specifications/urp/README.md)。测试还检查两份 Schema 接受读取器能读的说明、拒绝读取器拒绝的说明。修改 `urs::Description`、主题或 `package::Description` 后重新生成：
+
+```bash
+URG_UPDATE_SCHEMA=1 cargo test -p urg-tests --test pack_schemas
+```
+
 ## 健壮性测试
 
 `tests/tests/robustness.rs` 用固定种子随机损坏样谱，默认每种格式 1500 轮。可以用环境变量加大轮数或复现单个种子：

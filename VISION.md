@@ -2008,7 +2008,7 @@ M3 之后，各里程碑按交付目标划分，相关开发可以并行推进�
 
 | 位置 | 内容 | 现有文档 |
 | --- | --- | --- |
-| `docs/specifications/` | 分设 `urc/`、`urs/`、`urt/`、`urp/`，存放格式规范正文。机器可读的 Schema 放在仓库根目录的 `schemas/` | [URC 0.1 规范草案](docs/specifications/urc/README.md) |
+| `docs/specifications/` | 分设 `urc/`、`urs/`、`urt/`、`urp/`，存放格式规范正文。机器可读的 Schema 放在仓库根目录的 `schemas/` | [URC 0.1 规范草案](docs/specifications/urc/README.md)、[URS 1 规范草案](docs/specifications/urs/README.md)、[URP 规范草案](docs/specifications/urp/README.md) |
 | `docs/architecture/` | 模块接口、依赖关系与核心算法 | [M1 架构概览](docs/architecture/README.md) |
 | `docs/development/` | 开发环境、构建、调试、测试和发布流程 | [开发指南](docs/development/README.md) |
 | `docs/compatibility/` | 格式版本与样谱验证结果、平台和设备兼容性 | [Simai](docs/compatibility/simai.md)、[RPE](docs/compatibility/rpe.md)、[跨玩法转换](docs/compatibility/conversion.md) |

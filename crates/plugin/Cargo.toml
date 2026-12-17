@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 semver.workspace = true
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -17,6 +18,10 @@ zip.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[features]
+# Implements `schemars::JsonSchema` for `urg_plugin::package::Description`, to generate the JSON Schema of `plugin.json`.
+schema = ["dep:schemars"]
 
 [lints]
 workspace = true

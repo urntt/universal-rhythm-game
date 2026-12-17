@@ -38,6 +38,7 @@ pub const API_VERSION: Version = Version::new(0, 1, 0);
 use serde::{Deserialize, Serialize};
 
 /// What a plugin may do, as VISION's extension permissions list them.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Permission {
@@ -70,6 +71,7 @@ impl Permission {
 }
 
 /// What a plugin package declares.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
     /// A name that stays the same across versions, such as `notes-extra`.
@@ -78,15 +80,18 @@ pub struct Manifest {
     #[serde(default)]
     pub name: String,
     /// Its version.
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub version: Version,
     /// The plugin API versions it works with, or `None` for any.
     #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
     pub api: Option<VersionReq>,
     /// The permissions it asks for.
     #[serde(default)]
     pub permissions: BTreeSet<Permission>,
     /// The plugins it needs, by ID, with the versions it works with.
     #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(with = "BTreeMap<String, String>"))]
     pub dependencies: BTreeMap<String, VersionReq>,
 }
 

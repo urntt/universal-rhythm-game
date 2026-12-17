@@ -1,0 +1,156 @@
+{
+    "type": "object",
+    "properties": {
+        "id": {
+            "type": "string",
+            "description": "A name that stays the same across versions, such as `notes-extra`."
+        },
+        "name": {
+            "type": "string",
+            "description": "The name to show.",
+            "default": ""
+        },
+        "version": {
+            "type": "string",
+            "description": "Its version."
+        },
+        "api": {
+            "type": [
+                "string",
+                "null"
+            ],
+            "description": "The plugin API versions it works with, or `None` for any.",
+            "default": null
+        },
+        "permissions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+                "$ref": "#/$defs/Permission"
+            },
+            "description": "The permissions it asks for.",
+            "default": []
+        },
+        "dependencies": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
+            },
+            "description": "The plugins it needs, by ID, with the versions it works with.",
+            "default": {}
+        },
+        "entries": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/Entry"
+            },
+            "description": "What to load.",
+            "default": []
+        }
+    },
+    "required": [
+        "id",
+        "version"
+    ],
+    "description": "What `plugin.json` holds.",
+    "title": "Universal Rhythm Game plugin manifest (plugin.json)",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "Permission": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "chart_read",
+                    "description": "Read the current chart."
+                },
+                {
+                    "type": "string",
+                    "const": "chart_write",
+                    "description": "Change the project open in the editor."
+                },
+                {
+                    "type": "string",
+                    "const": "rendering",
+                    "description": "Draw shapes and effects."
+                },
+                {
+                    "type": "string",
+                    "const": "audio",
+                    "description": "Play and process sound."
+                },
+                {
+                    "type": "string",
+                    "const": "input",
+                    "description": "Receive play input."
+                },
+                {
+                    "type": "string",
+                    "const": "storage",
+                    "description": "Keep its own settings and data."
+                },
+                {
+                    "type": "string",
+                    "const": "files",
+                    "description": "Open files the player picks."
+                },
+                {
+                    "type": "string",
+                    "const": "network",
+                    "description": "Connect to other services."
+                },
+                {
+                    "type": "string",
+                    "const": "devices",
+                    "description": "Talk to a given device."
+                }
+            ],
+            "description": "What a plugin may do, as VISION's extension permissions list them."
+        },
+        "Entry": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "$ref": "#/$defs/Kind",
+                    "description": "What it is."
+                },
+                "path": {
+                    "type": "string",
+                    "description": "Where it is in the package, with `/` between folders."
+                },
+                "platforms": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "The platforms it is for, such as `windows-x86_64` or `web`, as [`platform`] names them; any when empty.\nA native library names the platforms it was built for."
+                }
+            },
+            "required": [
+                "kind",
+                "path"
+            ],
+            "description": "One entry point to load."
+        },
+        "Kind": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "lua",
+                    "description": "A Lua script, `.lua`."
+                },
+                {
+                    "type": "string",
+                    "const": "wasm",
+                    "description": "A WebAssembly module, `.wasm`."
+                },
+                {
+                    "type": "string",
+                    "const": "native",
+                    "description": "A native library: `.dll` on Windows, `.dylib` on macOS and iOS, `.so` elsewhere."
+                }
+            ],
+            "description": "What an entry point is."
+        }
+    },
+    "$id": "https://github.com/urntt/universal-rhythm-game/schemas/urp/plugin.schema.json"
+}

@@ -66,6 +66,7 @@ impl Default for Limits {
 }
 
 /// How one skin part looks or sounds.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Look {
     /// The image in the pack, for a part that is drawn.
@@ -128,6 +129,7 @@ impl Look {
 }
 
 /// Something shown on the play screen besides the notes.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Widget {
@@ -148,6 +150,7 @@ pub enum Widget {
 }
 
 /// A point of the screen or of a widget that placements are measured from.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Anchor {
@@ -190,6 +193,7 @@ impl Anchor {
 }
 
 /// Where a widget goes on the play screen, so that the layout fits any screen shape.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Placement {
     /// The point of the screen, and of the widget, it is placed at.
@@ -230,6 +234,7 @@ impl Placement {
 }
 
 /// What `pack.json` holds.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Description {
     /// The format version, [`FORMAT_VERSION`].
@@ -253,13 +258,27 @@ pub struct Description {
     pub based_on: String,
     /// The parts it changes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(schema_with = "keyed_map::<Part, Look>"))]
     pub parts: BTreeMap<Part, Look>,
     /// Where the play screen's widgets go.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(schema_with = "keyed_map::<Widget, Placement>"))]
     pub hud: BTreeMap<Widget, Placement>,
     /// The app theme it brings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<Theme>,
+}
+
+/// The schema of a map whose keys are only the names `K` allows, which schemars does not say by itself.
+#[cfg(feature = "schema")]
+fn keyed_map<K: schemars::JsonSchema, V: schemars::JsonSchema>(
+    generator: &mut schemars::SchemaGenerator,
+) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "object",
+        "propertyNames": generator.subschema_for::<K>(),
+        "additionalProperties": generator.subschema_for::<V>()
+    })
 }
 
 fn format_version() -> u32 {

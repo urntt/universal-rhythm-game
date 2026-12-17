@@ -65,6 +65,7 @@ impl Default for Limits {
 }
 
 /// What an entry point is.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
@@ -77,6 +78,7 @@ pub enum Kind {
 }
 
 /// One entry point to load.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// What it is.
@@ -90,6 +92,7 @@ pub struct Entry {
 }
 
 /// What `plugin.json` holds.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Description {
     /// What the plugin declares about itself.
