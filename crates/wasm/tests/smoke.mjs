@@ -287,6 +287,7 @@ const autoLines = urg.Chart.read(rpe, "rpe").keyJudge(1);
 autoLines.replay(autoLines.autoInputs());
 autoLines.finish();
 assert.equal(JSON.parse(autoLines.score()).perfect, autoLines.noteCount);
+assert.equal(JSON.parse(autoLines.achievementScore()).achievement, 100);
 assert.equal(autoLines.keysDown, 0);
 autoLines.free();
 
@@ -341,6 +342,8 @@ autoRing.replay(JSON.stringify(autoRingInputs));
 autoRing.finish();
 assert.equal(autoRing.judgedCount, autoRing.partCount);
 assert.ok(JSON.parse(autoRing.score()).counts.critical_perfect > 0);
+const ringMillion = JSON.parse(autoRing.millionScore());
+assert.equal(ringMillion.perfect + ringMillion.good + ringMillion.bad + ringMillion.miss, autoRing.partCount);
 autoRing.free();
 
 console.log("urg-wasm smoke test passed");

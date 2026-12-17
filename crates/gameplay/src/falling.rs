@@ -905,17 +905,23 @@ impl Score {
 
     /// Adds a judgment.
     pub fn add(&mut self, judgment: &Judgment) {
-        self.counts[judgment.grade as usize] += 1;
-        if matches!(judgment.grade, Grade::Perfect | Grade::Good) {
+        self.add_grade(judgment.grade, judgment.offset.map(|offset| offset < 0.0));
+    }
+
+    /// Adds a judgment of `grade`, early when `is_early` is `Some(true)` and late when `Some(false)`; only Goods
+    /// are counted as early or late.
+    pub fn add_grade(&mut self, grade: Grade, is_early: Option<bool>) {
+        self.counts[grade as usize] += 1;
+        if matches!(grade, Grade::Perfect | Grade::Good) {
             self.combo += 1;
             self.max_combo = self.max_combo.max(self.combo);
         } else {
             self.combo = 0;
         }
-        if judgment.grade == Grade::Good {
-            match judgment.offset {
-                Some(offset) if offset < 0.0 => self.early += 1,
-                Some(_) => self.late += 1,
+        if grade == Grade::Good {
+            match is_early {
+                Some(true) => self.early += 1,
+                Some(false) => self.late += 1,
                 None => {}
             }
         }

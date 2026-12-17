@@ -12,6 +12,9 @@
 //!
 //! The judgments are carried over, not judged again, so the result is an actual score and not a simulated one. A
 //! judgment-line grade becomes the ring grade [`grade_of`] gives.
+//!
+//! The same play can also be shown on the other scoring system: [`million_score`] puts a ring play on the
+//! 1 000 000 scale and [`achievement_score`] gives a judgment-line play an achievement.
 
 use std::collections::{HashMap, HashSet};
 
@@ -76,6 +79,62 @@ pub fn timing_of(offset: Option<f64>) -> Option<ring::Timing> {
         offset if offset > 0.0 => Some(ring::Timing::Late),
         _ => None,
     }
+}
+
+/// The judgment-line grade a ring grade counts as on the 1 000 000 scale: a Critical Perfect or Perfect as a
+/// Perfect, a Great or Good as a Good and a Miss as a Miss. A ring Good keeps the combo and earns half a note, so it
+/// is closer to a Good than to a Bad, which earns nothing and breaks the combo.
+#[must_use]
+pub const fn falling_grade_of(grade: ring::Grade) -> falling::Grade {
+    match grade.group() {
+        ring::Group::CriticalPerfect | ring::Group::Perfect => falling::Grade::Perfect,
+        ring::Group::Great | ring::Group::Good => falling::Grade::Good,
+        ring::Group::Miss => falling::Grade::Miss,
+    }
+}
+
+/// A ring play on the 1 000 000 scale of judgment-line charts, so a result can show it beside the achievement, as
+/// VISION's scoring systems describe: every judged part of the chart counts as one note out of `part_count`,
+/// whatever its kind, with its grade as [`falling_grade_of`] gives it.
+///
+/// ```
+/// use urg_gameplay::cross::million_score;
+/// use urg_gameplay::ring::{Grade, Judgment, Kind, Part};
+/// use urg_urc::ObjectId;
+///
+/// let judgment = |grade| Judgment {
+///     id: ObjectId(1),
+///     part: Part::Note,
+///     kind: Kind::Tap,
+///     grade,
+///     timing: None,
+///     at: 0.0,
+///     offset: None,
+/// };
+/// let score = million_score(2, &[judgment(Grade::Perfect2), judgment(Grade::Great1)]);
+/// // One Perfect and one Good, both in the combo.
+/// assert_eq!(score.score(), 1_000_000 * 9 / 10 * 165 / 200 + 100_000);
+/// ```
+#[must_use]
+pub fn million_score(part_count: usize, judgments: &[ring::Judgment]) -> falling::Score {
+    let mut score = falling::Score::new(part_count);
+    for judgment in judgments {
+        let is_early = judgment.timing.map(|timing| timing == ring::Timing::Fast);
+        score.add_grade(falling_grade_of(judgment.grade), is_early);
+    }
+    score
+}
+
+/// A judgment-line play as an achievement, the other way round from [`million_score`]: every note of the chart
+/// counts as a Tap out of `note_count`, with its grade as [`grade_of`] gives it, so the notes weigh alike as they
+/// do on the 1 000 000 scale.
+#[must_use]
+pub fn achievement_score(note_count: usize, judgments: &[falling::Judgment]) -> ring::Score {
+    let mut score = ring::Score::new(&vec![ring::Kind::Tap; note_count]);
+    for judgment in judgments {
+        score.add(ring::Kind::Tap, grade_of(judgment.grade), timing_of(judgment.offset));
+    }
+    score
 }
 
 /// One judged part of the source chart, at the song time it was settled.
@@ -237,6 +296,43 @@ mod tests {
             at,
             offset: (grade != falling::Grade::Miss).then_some(0.0),
         }
+    }
+
+    #[test]
+    fn a_play_shows_on_both_scoring_systems() {
+        let ring_judgment = |grade, timing| ring::Judgment {
+            id: ObjectId(1),
+            part: ring::Part::Note,
+            kind: ring::Kind::Break,
+            grade,
+            timing,
+            at: 0.0,
+            offset: None,
+        };
+        let million = million_score(
+            3,
+            &[
+                ring_judgment(ring::Grade::CriticalPerfect, None),
+                ring_judgment(ring::Grade::Good, Some(ring::Timing::Fast)),
+                ring_judgment(ring::Grade::Miss, None),
+            ],
+        );
+        assert_eq!(million.count(falling::Grade::Good), 1);
+        assert_eq!((million.max_combo(), million.early_late()), (2, (1, 0)));
+        let all = million_score(1, &[ring_judgment(ring::Grade::Perfect3, Some(ring::Timing::Late))]);
+        assert_eq!(all.score(), 1_000_000);
+
+        let falling_judgments = [
+            judgment(1, falling::Grade::Perfect, 0.0),
+            judgment(2, falling::Grade::Bad, 0.5),
+            judgment(3, falling::Grade::Miss, 1.0),
+            judgment(4, falling::Grade::Good, 1.5),
+        ];
+        let achievement = achievement_score(4, &falling_judgments);
+        // 500 + 250 + 0 + 400 of 2000, and no Breaks for a bonus.
+        assert!((achievement.achievement() - 57.5).abs() < 1e-9);
+        assert!((achievement.achievement_left() - 57.5).abs() < 1e-9);
+        assert_eq!(achievement.max_dx_score(), 12);
     }
 
     #[test]

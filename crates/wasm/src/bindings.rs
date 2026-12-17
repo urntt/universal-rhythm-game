@@ -873,6 +873,15 @@ impl KeyJudge {
         serde_json::to_string(&crate::ScoreJson::from(&self.0.judge().score())).map_err(|error| js_error(&error.into()))
     }
 
+    /// The play so far as an achievement, beside `score()`, as JSON like `ringJudge`'s `score()`: every note counts
+    /// as a Tap, and a Perfect, Good and Bad as a Critical Perfect, Great and Good.
+    #[wasm_bindgen(js_name = achievementScore)]
+    pub fn achievement_score(&self) -> Result<String, JsError> {
+        let judge = self.0.judge();
+        let score = urg_gameplay::cross::achievement_score(judge.note_count(), judge.judgments());
+        serde_json::to_string(&crate::RingScoreJson::from(&score)).map_err(|error| js_error(&error.into()))
+    }
+
     /// Whether the run so far met each of `goals`, as `ringJudge`'s `goals` says, with the score out of 1,000,000 as
     /// the score.
     pub fn goals(&self, goals: &str) -> Result<String, JsError> {
@@ -989,6 +998,15 @@ impl RingJudge {
     pub fn score(&self) -> Result<String, JsError> {
         serde_json::to_string(&crate::RingScoreJson::from(&self.0.judge().score()))
             .map_err(|error| js_error(&error.into()))
+    }
+
+    /// The play so far on the 1,000,000 scale, beside `score()`, as JSON like `keyJudge`'s `score()`: every judged
+    /// part counts as one note, a Critical Perfect or Perfect as a Perfect and a Great or Good as a Good.
+    #[wasm_bindgen(js_name = millionScore)]
+    pub fn million_score(&self) -> Result<String, JsError> {
+        let judge = self.0.judge();
+        let score = urg_gameplay::cross::million_score(judge.part_count(), judge.judgments());
+        serde_json::to_string(&crate::ScoreJson::from(&score)).map_err(|error| js_error(&error.into()))
     }
 
     /// Whether the run so far met each of `goals`, a JSON array such as `[{"kind": "full_combo"}, {"kind": "score",
