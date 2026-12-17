@@ -126,6 +126,18 @@ assert.equal(edited.undo(), "Remove a note");
 assert.equal(edited.undo(), undefined);
 assert.equal(JSON.parse(edited.diff(again)).entries.length, 0);
 assert.equal(edited.redo(), "Remove a note");
+assert.equal(edited.position(), 1);
+assert.equal(edited.goTo(0), 0);
+assert.equal(edited.goTo(5), 1);
+assert.ok(edited.historySize() > 0);
+const savedHistory = edited.saveHistory();
+const reopened = urg.Chart.read(edited.toUrcJson());
+reopened.restoreHistory(savedHistory);
+assert.equal(reopened.undo(), "Remove a note");
+assert.throws(() => reopened.restoreHistory(savedHistory), /document has changed/);
+assert.throws(() => reopened.restoreHistory("5"), /invalid saved history/);
+reopened.setHistoryLimits(0);
+reopened.free();
 edited.free();
 
 // Mirrors and rotations are undoable steps too.

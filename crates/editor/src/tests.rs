@@ -3,7 +3,7 @@ use urg_urc::line::{ExtendedEvents, JudgeLine, LineNote, LineNoteKind, LinePlayf
 use urg_urc::ring::{Key, NoteModifiers, RingNote, RingNoteKind, SpeedChange, SpeedTarget};
 use urg_urc::{Chart, Document, Extensions, ObjectId, Resource, ResourceKind};
 
-use crate::{ChartInfo, Edit, EditError, Project};
+use crate::{ChartInfo, Edit, EditError, HistoryError, Project, SavedHistory};
 
 fn tap(key: u8, beat: i64) -> RingNote {
     RingNote {
@@ -251,6 +251,94 @@ fn the_history_limit_drops_the_oldest_steps() {
     assert_eq!(project.history().collect::<Vec<_>>(), vec!["Tap 4", "Tap 5"]);
     while project.undo().is_some() {}
     assert_eq!(ring_beats(&project).len(), 4, "the dropped steps stay applied");
+}
+
+#[test]
+fn go_to_jumps_through_the_history() {
+    let mut project = project();
+    let start = project.document().clone();
+    for beat in 0..4 {
+        project
+            .apply(format!("Tap {beat}"), [add_tap("ring", 1, beat)])
+            .expect("applies");
+    }
+    let end = project.document().clone();
+    assert_eq!(project.position(), 4);
+    assert_eq!(project.go_to(1), 1);
+    assert_eq!(ring_beats(&project).len(), 1);
+    assert_eq!(project.redo_history().count(), 3);
+    assert_eq!(project.go_to(0), 0);
+    assert_eq!(project.document(), &start);
+    assert_eq!(project.go_to(10), 4, "a position past the end goes to the newest state");
+    assert_eq!(project.document(), &end);
+}
+
+#[test]
+fn the_size_limit_keeps_the_latest_step() {
+    let mut project = project();
+    for beat in 0..5 {
+        project
+            .apply(format!("Tap {beat}"), [add_tap("ring", 1, beat)])
+            .expect("applies");
+    }
+    let one = project.history_size() / 5;
+    project.set_history_size_limit(Some(one * 2 + one / 2));
+    assert_eq!(project.history().collect::<Vec<_>>(), vec!["Tap 3", "Tap 4"]);
+    project.set_history_size_limit(Some(0));
+    assert_eq!(project.history().collect::<Vec<_>>(), vec!["Tap 4"]);
+    assert!(project.history_size() > 0);
+}
+
+#[test]
+fn a_saved_history_undoes_after_reopening() {
+    let mut project = project();
+    let start = project.document().clone();
+    let ids = project
+        .apply(
+            "Line",
+            [Edit::AddLine {
+                chart: "lines".into(),
+                line: line(None, vec![line_note(1, 0.0)]),
+            }],
+        )
+        .expect("applies");
+    project.apply("Tap", [add_tap("ring", 1, 2)]).expect("applies");
+    project.apply("Tap again", [add_tap("ring", 2, 3)]).expect("applies");
+    project.undo();
+    let saved: SavedHistory = serde_json::from_str(&serde_json::to_string(&project.save_history()).unwrap()).unwrap();
+    assert_eq!(saved, project.save_history());
+
+    let document = project.document().clone();
+    let mut reopened = Project::with_history(document.clone(), saved.clone()).expect("the history fits");
+    assert_eq!(reopened.history().collect::<Vec<_>>(), vec!["Line", "Tap"]);
+    assert_eq!(reopened.redo().as_deref(), Some("Tap again"));
+    assert_eq!(reopened.go_to(0), 0);
+    assert_eq!(reopened.document(), &start);
+    reopened.go_to(2);
+    let added = reopened.apply("Tap 4", [add_tap("ring", 3, 4)]).expect("applies");
+    assert_eq!(added, [ObjectId(3)], "the undone tap's ID 2 is not handed out again");
+    assert!(reopened.line("lines", ids[0]).is_some());
+
+    let mut changed = document.clone();
+    changed.charts.pop();
+    assert_eq!(
+        Project::with_history(changed, saved.clone()).err(),
+        Some(HistoryError::DocumentChanged)
+    );
+    let mut json = serde_json::to_value(&saved).unwrap();
+    json["version"] = 2.into();
+    let other: SavedHistory = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        Project::with_history(document.clone(), other).err(),
+        Some(HistoryError::Version(2))
+    );
+    let mut json = serde_json::to_value(&saved).unwrap();
+    json["undo"][1]["inverse"][0]["remove_ring_note"]["index"] = 7.into();
+    let broken: SavedHistory = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        Project::with_history(document, broken).err(),
+        Some(HistoryError::Invalid("Tap".to_owned()))
+    );
 }
 
 #[test]

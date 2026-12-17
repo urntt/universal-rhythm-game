@@ -497,6 +497,21 @@ fn edits_change_what_is_written_and_undo() {
     assert_eq!(chart.redo().as_deref(), Some("Remove a note"));
     assert_eq!(chart.undo(), Some("Remove a note".into()));
     assert!(matches!(parse_edits("[{\"edit\": \"spin\"}]"), Err(ApiError::Edits(_))));
+
+    // The history goes with the chart when it is closed and opened again (D177).
+    assert_eq!(chart.go_to(1), 1);
+    assert_eq!(chart.position(), 1);
+    let saved = chart.save_history();
+    let json = urg_urc::package::document_to_json(chart.document()).expect("the chart writes");
+    let mut reopened = Chart::read(&json, None).expect("it reads back");
+    reopened.set_history_limits(Some(0), None);
+    assert_eq!(reopened.position(), 0);
+    reopened.restore_history(saved.clone()).expect("the history fits");
+    assert_eq!(reopened.undo().as_deref(), Some("Remove a note"));
+    assert!(matches!(
+        reopened.restore_history(saved),
+        Err(ApiError::SavedHistory(urg_editor::HistoryError::DocumentChanged))
+    ));
 }
 
 #[test]

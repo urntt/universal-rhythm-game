@@ -206,6 +206,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 如果原谱的路径也改了，工作台会标出冲突，先保留你的调整。你可以保留调整、按原谱重新生成、对比两个版本后再决定，或解除关联独立编辑。其他属性照常同步。随时可以查看调整过的属性，并把选定属性恢复为自动映射。删除原谱音符时，没有调整过的映射音符一并删除，调整过的会询问你一并删除还是保留为独立音符。
 
+## 查看操作历史并跳回之前的状态
+
+操作历史按顺序列出整个工程的每一步编辑，所有难度共用一份。点击其中一步，工程回到这一步完成时的样子；之后的步骤仍然保留，可以再跳回去，直到你做出新的编辑。关闭工程后，下次打开仍可接着撤销和重做；如果工程文件在 URG 之外被改动过，旧的历史与谱面对不上，URG 会从空历史开始。在设置中可以限制历史保留的步数和占用空间，超出时从最早的步骤删起，最近一步总会保留。
+
 ## 对比工程的两个版本
 
 在版本历史中选中两个版本，可以查看两者之间新增、删除和修改的内容：曲目信息、资源、各难度的设置，以及具体的音符和判定线。修改会注明改了哪一项，例如拍位或键位；点击一条差异可以跳到对应的音符或判定线。整张新增或删除的难度只显示一条。恢复历史版本时，可以选择覆盖当前工程，或另存为副本。
@@ -635,6 +639,10 @@ URG doesn't carry out anything you haven't granted, and the editor is told why. 
 When you adjust a note in Falling that was mapped from Ring, URG syncs each attribute on its own. For example, if you redraw only the Falling path of a Slide and later move the Slide half a beat earlier in the original chart, the Falling note also moves half a beat earlier and keeps your path.
 
 If the original path changes too, the workbench marks a conflict and keeps your adjustment for now. You can keep your adjustment, regenerate it from the original, compare both versions before deciding, or unlink the note to edit it on its own. Other attributes keep syncing. You can list the attributes you adjusted at any time and restore any of them to the automatic mapping. When you delete a note from the original chart, mapped notes you never adjusted are deleted too, and for adjusted ones URG asks whether to delete them or keep them as independent notes.
+
+## Browse the edit history and go back to an earlier state
+
+The edit history lists every edit of the project in order, one list for all difficulties. Select a step to bring the project back to how it was when that step was done; the later steps stay, so you can jump forward again until you make a new edit. When you close the project and open it again, you can keep undoing and redoing; if the project file was changed outside URG, the old history no longer fits the charts and URG starts with an empty history. In Settings you can limit how many steps the history keeps and how much space it takes. The oldest steps go first, and the latest step is always kept.
 
 ## Compare two versions of a project
 

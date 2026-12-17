@@ -37,8 +37,13 @@
 //!
 //! [`stress`] generates charts for benchmarks, and [`versions`] decides when to autosave, which automatic backups to
 //! rotate out and which version to offer for recovery. [`sync`] keeps a note mapped to another playfield in step
-//! with its source, one attribute at a time, [`compare`] lists what differs between two versions, and
-//! [`clipboard`] copies selected notes and lines from one chart into another.
+//! with its source, one attribute at a time, [`compare`] lists what differs between two versions,
+//! [`clipboard`] copies selected notes and lines from one chart into another, and [`overlay`] places the notes of
+//! other difficulties over the chart being edited.
+//!
+//! The history can be browsed and jumped through with [`Project::go_to`], kept within a number of steps and a size,
+//! and saved with [`Project::save_history`] to carry on undoing after the project is closed and opened again
+//! ([`Project::with_history`], D177).
 
 pub mod clipboard;
 pub mod compare;
@@ -47,7 +52,7 @@ pub mod stress;
 pub mod sync;
 pub mod versions;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -290,7 +295,8 @@ pub enum EditError {
 
 /// A primitive change with chart and list positions already resolved. Running one returns its inverse, so undo and
 /// redo are the same operation in opposite directions.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 enum Op {
     Metadata(Metadata),
     Resources(Vec<Resource>),
@@ -354,10 +360,67 @@ enum Op {
 }
 
 /// One undo step: the label it was applied with and the inverse operations, in the order they were run.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct Step {
     label: String,
     inverse: Vec<Op>,
+    /// About how many bytes the step takes, as its saved JSON. Worked out again when a history is read.
+    #[serde(skip)]
+    size: usize,
+}
+
+impl Step {
+    fn new(label: String, inverse: Vec<Op>) -> Self {
+        let mut step = Self {
+            label,
+            inverse,
+            size: 0,
+        };
+        step.size = serde_json::to_vec(&step).map_or(0, |json| json.len());
+        step
+    }
+}
+
+/// The version of the saved history format. A history saved in another version is not read.
+pub const HISTORY_VERSION: u32 = 1;
+
+/// An undo and redo history saved with [`Project::save_history`], to be read back with [`Project::with_history`]
+/// after the project is closed. It travels as JSON; what is inside is not meant to be read or changed by hand.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedHistory {
+    version: u32,
+    /// The SHA-256 of the document's JSON when the history was saved.
+    document: String,
+    undo: Vec<SavedStep>,
+    redo: Vec<SavedStep>,
+    last_ids: BTreeMap<String, u64>,
+}
+
+/// A step as it is saved. Kept apart from [`Step`] so that comparing saved histories ignores the cached size.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct SavedStep {
+    label: String,
+    inverse: serde_json::Value,
+}
+
+/// Why a saved history could not be read back.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum HistoryError {
+    /// The history was saved in another version of the format.
+    #[error("the history was saved in format version {0}, not {HISTORY_VERSION}")]
+    Version(u32),
+    /// The document changed after the history was saved, so the steps no longer fit it.
+    #[error("the document has changed since the history was saved")]
+    DocumentChanged,
+    /// A step cannot be undone or redone on the document.
+    #[error("step \"{0}\" of the saved history does not fit the document")]
+    Invalid(String),
+}
+
+/// The SHA-256 of a document's JSON, which [`SavedHistory`] keeps to tell whether it still fits.
+fn document_hash(document: &Document) -> String {
+    let json = serde_json::to_vec(document).expect("a document always turns into JSON");
+    urg_urc::source::sha256_hex(&json)
 }
 
 /// A document being edited, with its undo and redo history.
@@ -369,6 +432,7 @@ pub struct Project {
     /// The last object ID handed out in each chart, by chart ID. Kept after undo so that IDs are not reused.
     last_ids: HashMap<String, u64>,
     history_limit: Option<usize>,
+    size_limit: Option<usize>,
 }
 
 impl Project {
@@ -380,6 +444,75 @@ impl Project {
             redo: Vec::new(),
             last_ids: HashMap::new(),
             history_limit: None,
+            size_limit: None,
+        }
+    }
+
+    /// Starts editing `document` with the history saved from it, so that the steps made before it was closed can be
+    /// undone and redone again. The limits on the history are not saved; set them again.
+    ///
+    /// Each step is checked by undoing and redoing the whole history on a copy of the document first.
+    ///
+    /// # Errors
+    ///
+    /// [`HistoryError::Version`] for another format version, [`HistoryError::DocumentChanged`] when `document` is
+    /// not the one the history was saved with, and [`HistoryError::Invalid`] for a step that does not fit it.
+    pub fn with_history(document: Document, saved: SavedHistory) -> Result<Self, HistoryError> {
+        if saved.version != HISTORY_VERSION {
+            return Err(HistoryError::Version(saved.version));
+        }
+        if saved.document != document_hash(&document) {
+            return Err(HistoryError::DocumentChanged);
+        }
+        let read = |steps: Vec<SavedStep>| -> Result<Vec<Step>, HistoryError> {
+            steps
+                .into_iter()
+                .map(|step| match serde_json::from_value(step.inverse) {
+                    Ok(inverse) => Ok(Step::new(step.label, inverse)),
+                    Err(_) => Err(HistoryError::Invalid(step.label)),
+                })
+                .collect()
+        };
+        let undo = read(saved.undo)?;
+        let redo = read(saved.redo)?;
+        // Walk back to the oldest state and forward to the newest on a copy, so that a step that does not fit fails
+        // here instead of in the middle of an undo.
+        let mut copy = document.clone();
+        let mut redone = Vec::new();
+        for step in undo.iter().rev() {
+            redone.push(checked_replay(&mut copy, step.clone())?);
+        }
+        for step in redone.into_iter().rev().chain(redo.iter().rev().cloned()) {
+            checked_replay(&mut copy, step)?;
+        }
+        Ok(Self {
+            document,
+            undo,
+            redo,
+            last_ids: saved.last_ids.into_iter().collect(),
+            history_limit: None,
+            size_limit: None,
+        })
+    }
+
+    /// Saves the undo and redo history, to be read back with [`Project::with_history`] together with the document as
+    /// it is now.
+    pub fn save_history(&self) -> SavedHistory {
+        let save = |steps: &[Step]| {
+            steps
+                .iter()
+                .map(|step| SavedStep {
+                    label: step.label.clone(),
+                    inverse: serde_json::to_value(&step.inverse).expect("a step always turns into JSON"),
+                })
+                .collect()
+        };
+        SavedHistory {
+            version: HISTORY_VERSION,
+            document: document_hash(&self.document),
+            undo: save(&self.undo),
+            redo: save(&self.redo),
+            last_ids: self.last_ids.iter().map(|(chart, id)| (chart.clone(), *id)).collect(),
         }
     }
 
@@ -397,6 +530,37 @@ impl Project {
     pub fn set_history_limit(&mut self, limit: Option<usize>) {
         self.history_limit = limit;
         self.trim_history();
+    }
+
+    /// Keeps the undo steps within about `bytes` bytes, as saved JSON, dropping the oldest first. The latest step is
+    /// always kept, however large, so the last edit can be undone. `None` sets no limit on the size.
+    pub fn set_history_size_limit(&mut self, bytes: Option<usize>) {
+        self.size_limit = bytes;
+        self.trim_history();
+    }
+
+    /// About how many bytes the undo steps take, as saved JSON.
+    pub fn history_size(&self) -> usize {
+        self.undo.iter().map(|step| step.size).sum()
+    }
+
+    /// The number of steps that can be undone, which is where the project stands in its history: 0 is the oldest
+    /// state kept, and `position + redo steps` the newest.
+    pub fn position(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// Undoes or redoes steps until `position` steps can be undone, as [`Project::position`] counts them, and
+    /// returns the position reached. A position past the newest state goes to the newest state.
+    pub fn go_to(&mut self, position: usize) -> usize {
+        let target = position.min(self.undo.len() + self.redo.len());
+        while self.undo.len() > target {
+            self.undo();
+        }
+        while self.undo.len() < target {
+            self.redo();
+        }
+        target
     }
 
     /// Returns the labels of the steps that can be undone, oldest first.
@@ -479,10 +643,7 @@ impl Project {
             }
         }
         if !inverse.is_empty() {
-            self.undo.push(Step {
-                label: label.into(),
-                inverse,
-            });
+            self.undo.push(Step::new(label.into(), inverse));
             self.redo.clear();
             self.trim_history();
         }
@@ -515,10 +676,7 @@ impl Project {
             .rev()
             .map(|op| run(&mut self.document, op))
             .collect();
-        Step {
-            label: step.label,
-            inverse,
-        }
+        Step::new(step.label, inverse)
     }
 
     fn trim_history(&mut self) {
@@ -526,6 +684,15 @@ impl Project {
             && self.undo.len() > limit
         {
             let excess = self.undo.len() - limit;
+            self.undo.drain(..excess);
+        }
+        if let Some(limit) = self.size_limit {
+            let mut size = self.history_size();
+            let mut excess = 0;
+            while size > limit && excess + 1 < self.undo.len() {
+                size -= self.undo[excess].size;
+                excess += 1;
+            }
             self.undo.drain(..excess);
         }
     }
@@ -944,6 +1111,47 @@ fn run(document: &mut Document, op: Op) -> Op {
             index,
             note: lines_mut(document, chart).lines[line].notes.remove(index),
         },
+    }
+}
+
+/// Replays a step as [`Project::undo`] does, after checking that each operation fits the document, and returns the
+/// step that reverses it. On an error the document may be left part of the way through the step.
+fn checked_replay(document: &mut Document, step: Step) -> Result<Step, HistoryError> {
+    let mut inverse = Vec::new();
+    for op in step.inverse.into_iter().rev() {
+        if !fits(document, &op) {
+            return Err(HistoryError::Invalid(step.label));
+        }
+        inverse.push(run(document, op));
+    }
+    Ok(Step::new(step.label, inverse))
+}
+
+/// Whether running `op` stays within the document's lists, so that [`run`] does not panic.
+fn fits(document: &Document, op: &Op) -> bool {
+    let charts = &document.charts;
+    let ring = |chart: usize| charts[chart].ring.as_ref().map_or(0, |ring| ring.notes.len());
+    let lines = |chart: usize| charts[chart].lines.as_ref().map_or(&[][..], |lines| &lines.lines[..]);
+    match *op {
+        Op::Metadata(_) | Op::Resources(_) => true,
+        Op::InsertChart { index, .. } => index <= charts.len(),
+        Op::RemoveChart { index } => index < charts.len(),
+        Op::ChartInfo { chart, .. }
+        | Op::Timing { chart, .. }
+        | Op::Ring { chart, .. }
+        | Op::SpeedChanges { chart, .. } => chart < charts.len(),
+        Op::InsertRingNote { chart, index, .. } => chart < charts.len() && index <= ring(chart),
+        Op::RemoveRingNote { chart, index } => chart < charts.len() && index < ring(chart),
+        Op::InsertLine { chart, index, .. } => chart < charts.len() && index <= lines(chart).len(),
+        Op::RemoveLine { chart, index } | Op::LineProperties { chart, index, .. } => {
+            chart < charts.len() && index < lines(chart).len()
+        }
+        Op::InsertLineNote { chart, line, index, .. } => {
+            chart < charts.len() && lines(chart).get(line).is_some_and(|line| index <= line.notes.len())
+        }
+        Op::RemoveLineNote { chart, line, index } => {
+            chart < charts.len() && lines(chart).get(line).is_some_and(|line| index < line.notes.len())
+        }
     }
 }
 

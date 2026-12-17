@@ -1164,6 +1164,49 @@ impl JsChart {
         self.0.redo()
     }
 
+    /// The number of steps that can be undone, where the chart stands in its history: 0 is the oldest state kept
+    /// (D177).
+    pub fn position(&self) -> usize {
+        self.0.position()
+    }
+
+    /// Undoes or redoes steps until `position` steps can be undone, to jump to a state picked in the history list,
+    /// and returns the position reached (D177). A position past the newest state goes to the newest state.
+    #[wasm_bindgen(js_name = goTo)]
+    pub fn go_to(&mut self, position: usize) -> usize {
+        self.0.go_to(position)
+    }
+
+    /// Keeps at most `steps` undo steps and about `bytes` bytes of them, dropping the oldest first; leave either out
+    /// for no limit (D177). The latest step is always kept.
+    #[wasm_bindgen(js_name = setHistoryLimits)]
+    pub fn set_history_limits(&mut self, steps: Option<usize>, bytes: Option<usize>) {
+        self.0.set_history_limits(steps, bytes);
+    }
+
+    /// About how many bytes the undo steps take, as saved JSON (D177).
+    #[wasm_bindgen(js_name = historySize)]
+    pub fn history_size(&self) -> usize {
+        self.0.history_size()
+    }
+
+    /// The undo and redo history as JSON, to keep beside the saved chart and take up again with `restoreHistory`
+    /// after it is opened again (D177).
+    #[wasm_bindgen(js_name = saveHistory)]
+    pub fn save_history(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.save_history()).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Takes up a history from `saveHistory`, so the steps made before the chart was closed can be undone and redone
+    /// again (D177). The chart must be as it was when the history was saved. The limits are cleared; set them again.
+    /// Throws, leaving the history as it was, for JSON that cannot be read, a chart that has changed since, or a
+    /// step that does not fit it.
+    #[wasm_bindgen(js_name = restoreHistory)]
+    pub fn restore_history(&mut self, saved: &str) -> Result<(), JsError> {
+        let saved = serde_json::from_str(saved).map_err(|error| js_error(&crate::ApiError::SavedHistoryJson(error)))?;
+        self.0.restore_history(saved).map_err(|error| js_error(&error))
+    }
+
     /// The step labels that can be undone and redone, as JSON `{"undo": [...], "redo": [...]}`: oldest first for
     /// undo, the next one first for redo.
     pub fn history(&self) -> Result<String, JsError> {

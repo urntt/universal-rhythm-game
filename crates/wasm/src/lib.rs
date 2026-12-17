@@ -211,6 +211,12 @@ pub enum ApiError {
     /// Placing other difficulties' notes over a chart failed (D176).
     #[error(transparent)]
     Overlay(#[from] urg_editor::overlay::OverlayError),
+    /// A saved undo history is not JSON as `Chart.saveHistory` writes it (D177).
+    #[error("invalid saved history: {0}")]
+    SavedHistoryJson(serde_json::Error),
+    /// A saved undo history does not fit the chart (D177).
+    #[error(transparent)]
+    SavedHistory(#[from] urg_editor::HistoryError),
     /// No chart of the document has the ID asked for, or the document has no charts.
     #[error("no chart has the ID `{0}`")]
     UnknownChart(String),
@@ -849,6 +855,45 @@ impl Chart {
     /// Redoes the latest undone step and returns its label, or `None` when there is nothing to redo.
     pub fn redo(&mut self) -> Option<String> {
         self.project.redo()
+    }
+
+    /// The number of steps that can be undone, where the chart stands in its history (D177).
+    pub fn position(&self) -> usize {
+        self.project.position()
+    }
+
+    /// Undoes or redoes steps until `position` steps can be undone and returns the position reached (D177).
+    pub fn go_to(&mut self, position: usize) -> usize {
+        self.project.go_to(position)
+    }
+
+    /// Keeps at most `steps` undo steps and about `bytes` bytes of them, dropping the oldest first; `None` sets no
+    /// limit (D177).
+    pub fn set_history_limits(&mut self, steps: Option<usize>, bytes: Option<usize>) {
+        self.project.set_history_limit(steps);
+        self.project.set_history_size_limit(bytes);
+    }
+
+    /// About how many bytes the undo steps take (D177).
+    pub fn history_size(&self) -> usize {
+        self.project.history_size()
+    }
+
+    /// The undo and redo history, to keep after the chart is closed (`urg_editor::SavedHistory`, D177).
+    pub fn save_history(&self) -> urg_editor::SavedHistory {
+        self.project.save_history()
+    }
+
+    /// Takes up the history `saved` from [`Chart::save_history`], so its steps can be undone and redone again
+    /// (D177). The limits on the history are cleared; set them again.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::SavedHistory`] when the history was saved with another chart or does not fit, leaving the
+    /// history as it was.
+    pub fn restore_history(&mut self, saved: urg_editor::SavedHistory) -> Result<(), ApiError> {
+        self.project = Project::with_history(self.project.document().clone(), saved)?;
+        Ok(())
     }
 
     /// The labels of the steps that can be undone, oldest first, and of those that can be redone, the next one
