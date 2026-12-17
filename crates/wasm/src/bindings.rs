@@ -475,6 +475,17 @@ pub fn instantiate_template(template: &str, values: &str) -> Result<String, JsEr
     serde_json::to_string(&content).map_err(|error| js_error(&error.into()))
 }
 
+/// When a note's sound plays (D197). `rule` is JSON `{trigger, on_miss, length, fade_out}`, each optional, with
+/// `trigger` `input` or `chart`, `on_miss` `silent` or `play` and `length` `whole` or `held`; leave it out for the
+/// key-sound default. `note` is `{time, end?}` and `outcome` is `{kind: "hit", at, released?}` or `{kind: "miss"}`,
+/// in song seconds. Returns JSON `{start, stop, fade_out}` with `stop` null for the whole sample, or `null` when
+/// nothing plays. Throws for input that cannot be read.
+#[wasm_bindgen(js_name = planKeySound)]
+pub fn plan_key_sound(rule: Option<String>, note: &str, outcome: &str) -> Result<String, JsError> {
+    let play = crate::plan_key_sound(rule.as_deref(), note, outcome).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&play).map_err(|error| js_error(&error.into()))
+}
+
 /// What sync settings do now (D195). `settings` is JSON `{target, categories, mode, wifi_only}`, each optional:
 /// `target` is `{kind: "official"}`, `{kind: "server", host}`, `{kind: "web_dav", url}` or `{kind: "s3", endpoint,
 /// bucket, prefix}`, and `mode` is `automatic` or `manual`. `network` is `offline`, `wifi` or `metered`; `asked`

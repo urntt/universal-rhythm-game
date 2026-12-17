@@ -251,6 +251,16 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 复用模板时，只需调整这些值，其余部分保持原样。例如，把副歌演出的持续时间从 8 拍改成 16 拍，原来在第 4 拍转到一半的判定线会改在第 8 拍转到一半。纹理和音效只能引用模板或工程内的文件。模板引用了不存在的参数、默认值超出范围或某个参数从未用到时，URG 会提示；只有从未用到的参数不影响使用。
 
+## 让音符演奏旋律
+
+可以把乐曲中的声音分配给音符，作为按键音：伴奏照常播放，旋律由玩家击打音符奏出。每个按键音可以分别设置：
+
+- **触发时机：** 跟随玩家的实际击打（默认），早按早响、晚按晚响；或者按谱面上的理论时刻播放，节奏始终准确。
+- **漏击时：** 不播放（默认），漏掉的音符听起来是空的；或者仍在理论时刻播放，旋律保持完整。
+- **持续时间：** 播放完整的声音（默认）；或者在 Hold 上由玩家控制，松手或 Hold 结束时停下，并短暂淡出。
+
+Slide 还可以按滑动的进度逐渐改变声音的音高（最多升降 12 个半音）、音量或左右声像。正解音不受这些设置影响，总在每个音符的理论时刻播放，供你对照自己的击打时机。
+
 ## 用自动演示观察手法
 
 在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
@@ -765,6 +775,16 @@ From the workbench you can start a test playback (the chart plays itself and the
 You can save an animation, an effect, a group of judgment lines or a whole presentation section as a template, reuse it in this chart or in other projects, and share it with other charters. When you save it, you decide which values others can adjust, such as colors, durations in beats, repeat counts, textures and sounds, and give each a default and an allowed range.
 
 When you reuse a template, you only adjust those values, and everything else stays as it was. For example, if you change a chorus effect from 8 beats to 16, a judgment line that was halfway through its turn at beat 4 is now halfway at beat 8. Textures and sounds can only point to files inside the template or project. URG warns you when a template uses a value it doesn't define, has a default outside its range, or has a value it never uses. Only an unused value still lets you use the template.
+
+## Let notes play the melody
+
+You can assign sounds from the song to notes as key sounds, so the backing track plays as usual and the player's hits play the melody. Each key sound has its own settings:
+
+- **When it plays:** on the player's actual hit (the default), so early and late hits sound early and late; or at the note's time in the chart, so the rhythm always stays exact.
+- **On a miss:** nothing plays (the default), so a missed note is heard as a gap; or it plays at the chart time anyway, so the melody stays whole.
+- **How long it lasts:** the whole sound plays (the default); or, on a Hold, the player controls it, and it stops with a short fade when they let go or the Hold ends.
+
+A Slide can also change the sound's pitch (up to 12 semitones up or down), volume or left-right pan as it moves along. The assist sound ignores these settings and always plays at each note's chart time, so you can compare it with your own timing.
 
 ## Study a pattern with Auto Play
 

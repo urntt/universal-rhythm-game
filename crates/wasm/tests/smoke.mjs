@@ -875,6 +875,13 @@ assert.deepEqual(JSON.parse(urg.instantiateTemplate(spinTemplate, JSON.stringify
     raw: { $param: "x" },
 });
 assert.throws(() => urg.instantiateTemplate(spinTemplate, JSON.stringify({ size: 1 })), /not a parameter/);
+const keyHold = JSON.stringify({ time: 2, end: 3 });
+assert.deepEqual(
+    JSON.parse(urg.planKeySound(JSON.stringify({ length: "held" }), keyHold, JSON.stringify({ kind: "hit", at: 2.5 }))),
+    { start: 2.5, stop: 3, fade_out: 0.05 },
+);
+assert.equal(JSON.parse(urg.planKeySound(undefined, keyHold, JSON.stringify({ kind: "miss" }))), null);
+assert.throws(() => urg.planKeySound("[1]", keyHold, "{}"), /invalid key sound/);
 const syncSettings = JSON.stringify({ target: { kind: "official" }, categories: ["scores"], mode: "manual" });
 assert.deepEqual(JSON.parse(urg.syncTiming(syncSettings, "wifi", true)), { timing: "now", problem: null });
 assert.equal(JSON.parse(urg.syncTiming(syncSettings, "wifi", false)).timing, "idle");

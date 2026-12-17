@@ -252,6 +252,9 @@ pub enum ApiError {
     /// A presentation template cannot be filled in (D196).
     #[error(transparent)]
     Template(#[from] urg_editor::templates::TemplateError),
+    /// A key-sound rule, note or outcome is not JSON as `planKeySound` takes it (D197).
+    #[error("invalid key sound: {0}")]
+    KeySound(serde_json::Error),
     /// Sync settings, a network kind or a category cannot be read (D195).
     #[error("invalid sync settings: {0}")]
     CloudSync(serde_json::Error),
@@ -3183,6 +3186,26 @@ pub fn instantiate_template(template: &str, values: &str) -> Result<serde_json::
     let template: urg_editor::templates::Template = serde_json::from_str(template).map_err(ApiError::TemplateJson)?;
     let values: BTreeMap<String, serde_json::Value> = serde_json::from_str(values).map_err(ApiError::TemplateJson)?;
     Ok(template.instantiate(&values)?)
+}
+
+/// When the sound of `note` plays after `outcome` under `rule`, all JSON, or `None` when it stays silent
+/// (`urg_audio::keysound`, D197). A missing `rule` is the key-sound default.
+///
+/// # Errors
+///
+/// [`ApiError::KeySound`] for a rule, note or outcome that is not such JSON.
+pub fn plan_key_sound(
+    rule: Option<&str>,
+    note: &str,
+    outcome: &str,
+) -> Result<Option<urg_audio::keysound::Play>, ApiError> {
+    let rule = match rule {
+        Some(rule) => serde_json::from_str(rule).map_err(ApiError::KeySound)?,
+        None => urg_audio::keysound::Rule::default(),
+    };
+    let note = serde_json::from_str(note).map_err(ApiError::KeySound)?;
+    let outcome = serde_json::from_str(outcome).map_err(ApiError::KeySound)?;
+    Ok(urg_audio::keysound::plan(&rule, note, outcome))
 }
 
 /// What sync settings come to now (`urg_storage::sync`, D195).

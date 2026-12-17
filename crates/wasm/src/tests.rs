@@ -2027,6 +2027,24 @@ fn templates_are_checked_and_filled_from_json() {
 }
 
 #[test]
+fn key_sounds_are_planned_from_json() {
+    let hold = r#"{"time": 2.0, "end": 3.0}"#;
+    let play = crate::plan_key_sound(
+        Some(r#"{"length": "held"}"#),
+        hold,
+        r#"{"kind": "hit", "at": 2.01, "released": 2.5}"#,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!((play.start, play.stop), (2.01, Some(2.5)));
+    assert_eq!(crate::plan_key_sound(None, hold, r#"{"kind": "miss"}"#).unwrap(), None);
+    assert!(matches!(
+        crate::plan_key_sound(Some("[1]"), hold, r#"{"kind": "miss"}"#),
+        Err(ApiError::KeySound(_))
+    ));
+}
+
+#[test]
 fn sync_settings_decide_when_and_what_to_copy() {
     use urg_storage::sync::{Action, Problem, Timing};
     let settings = r#"{"target": {"kind": "web_dav", "url": "http://dav.example"}, "categories": ["scores"],
