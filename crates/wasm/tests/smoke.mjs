@@ -812,4 +812,12 @@ assert.equal(urg.isRepeatVersion(savedVersions, "2"), true);
 assert.equal(urg.recoveryVersion(savedVersions), "a");
 assert.throws(() => urg.recoveryVersion("{}"));
 
+const redArt = new Uint8Array(64).map((_, index) => [220, 30, 40, 255][index % 4]);
+assert.equal(urg.artworkColor(redArt), "#DC1E28");
+assert.equal(urg.artworkColor(new Uint8Array(8)), undefined);
+const themeView = JSON.parse(urg.resolveTheme("{}", "light", redArt));
+assert.equal(themeView.shade, "light");
+assert.deepEqual(JSON.parse(urg.resolveTheme(JSON.stringify({ blur: -1 }))).problems, ["blur"]);
+assert.throws(() => urg.resolveTheme("{}", "dim"), /invalid theme/);
+
 console.log("urg-wasm smoke test passed");

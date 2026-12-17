@@ -231,6 +231,9 @@ pub enum ApiError {
     /// A choice that the duplicate import does not offer (D181).
     #[error(transparent)]
     Import(#[from] urg_library::imports::ImportError),
+    /// A theme or a system brightness is not JSON or a name as `resolveTheme` takes them (D182).
+    #[error("invalid theme: {0}")]
+    Theme(serde_json::Error),
     /// A use to check rights for is not JSON as `Chart.checkRights` takes it (D179).
     #[error("invalid use: {0}")]
     RightsUse(serde_json::Error),
@@ -2957,6 +2960,40 @@ pub fn check_note_colors(palette: &str, background: &str) -> Result<Vec<urg_reso
     let background = Rgb::from_hex(background)
         .ok_or_else(|| ApiError::NoteColors(format!("`{background}` is not a #RRGGBB color")))?;
     Ok(check(&palette, background))
+}
+
+/// What a theme comes to on this device (`urg_resources::theme`, D182).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ThemeView {
+    /// The brightness shown.
+    pub shade: urg_resources::theme::Shade,
+    /// The color panels are drawn on.
+    pub surface: urg_resources::colors::Rgb,
+    /// The accent, readable on the surface.
+    pub accent: urg_resources::colors::Rgb,
+    /// The settings out of range.
+    pub problems: Vec<urg_resources::theme::Problem>,
+}
+
+/// What the theme `theme`, JSON, comes to with the system's brightness `system` (`light` or `dark`, or none when
+/// unknown) and the current artwork's RGBA pixels (D182).
+///
+/// # Errors
+///
+/// [`ApiError::Theme`] for a theme that is not such JSON or a brightness that is neither name.
+pub fn resolve_theme(theme: &str, system: Option<&str>, artwork: Option<&[u8]>) -> Result<ThemeView, ApiError> {
+    let theme: urg_resources::theme::Theme = serde_json::from_str(theme).map_err(ApiError::Theme)?;
+    let system = system
+        .map(|name| serde_json::from_value(serde_json::Value::String(name.to_owned())))
+        .transpose()
+        .map_err(ApiError::Theme)?;
+    let shade = theme.shade(system);
+    Ok(ThemeView {
+        shade,
+        surface: shade.surface(),
+        accent: theme.accent_color(artwork, shade),
+        problems: theme.check(),
+    })
 }
 
 /// The options of an embedded `<urg-player>` from its attributes (`embed`, D158).

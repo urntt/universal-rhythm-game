@@ -401,6 +401,24 @@ pub fn check_note_colors(palette: &str, background: &str) -> Result<String, JsEr
     serde_json::to_string(&problems).map_err(|error| js_error(&error.into()))
 }
 
+/// What the app theme `theme` comes to (D182), as JSON `{shade, surface, accent, problems}`: the brightness shown
+/// (`light` or `dark`), the panel color and the accent as `#RRGGBB`, and the settings out of range. `theme` is JSON
+/// `{brightness, accent, backdrop, panel_opacity, blur, animation_speed, ui_scale}`, each optional; `system` is the
+/// system's brightness, `light` or `dark`, or `undefined` when unknown, which shows dark; `artwork` is the current
+/// artwork's RGBA pixels, for an accent taken from it. Throws for a theme or a brightness that cannot be read.
+#[wasm_bindgen(js_name = resolveTheme)]
+pub fn resolve_theme(theme: &str, system: Option<String>, artwork: Option<Vec<u8>>) -> Result<String, JsError> {
+    let view = crate::resolve_theme(theme, system.as_deref(), artwork.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
+/// The accent color of artwork given as RGBA pixels (D182), as `#RRGGBB`, or `undefined` when no pixel is colorful
+/// enough.
+#[wasm_bindgen(js_name = artworkColor)]
+pub fn artwork_color(rgba: &[u8]) -> Option<String> {
+    urg_resources::theme::artwork_color(rgba).map(|color| color.to_string())
+}
+
 /// The default interface shortcuts (D159) as a JSON array `[{scene, trigger, command}]`. `scene` is `navigation`,
 /// `preview`, `editor` or `play`; `trigger` is `{device: "keyboard", code, modifiers}` with modifiers `primary`
 /// (Command on Apple systems, Control elsewhere), `shift` and `alt`, `{device: "gamepad", button}` by the standard

@@ -306,6 +306,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 应用主题只来自你的设置，不受谱面影响。某个组件谱面和预设都没有提供，或预设里的资源包已被移除时，改用内置皮肤，谱面照常打开。
 
+### 调整应用主题
+
+应用主题和游玩皮肤分开设置。可以选择浅色、深色或跟随系统，系统没有提供明暗设置时使用深色。主题色可以固定为一种颜色，也可以取自当前曲目的曲绘：URG 选取曲绘中占比最大的鲜艳色调，曲绘几乎没有彩色时使用默认的蓝色。主题色太浅或太深、在面板上看不清时，会自动调深或调浅一些。背景可以用默认背景、当前曲绘，或自选的图片或视频（视频静音循环播放）。还可以调整面板的不透明度、背景模糊程度、动画速度和界面缩放；文字大小在无障碍设置中单独调整。
+
 ### 音符配色与色觉辅助
 
 在皮肤设置中可以改用色盲友好配色，也可以为每种音符自选颜色。保存配色前，URG 会检查每种音符颜色在背景上是否足够清楚，并模拟红色盲、绿色盲和蓝色盲三种色觉，提示哪两种音符可能难以区分。这项检查只提示，不阻止你使用自选的颜色。
@@ -762,6 +766,10 @@ When a chart includes its own resources, choose a priority in Settings:
 - **Custom priority.** Choose per component. For example, use your preset for regular notes and hit sounds, and the chart's resources for special notes and judgment lines.
 
 The app theme always comes from your settings, never from a chart. If neither the chart nor your preset provides a component, or a pack in your preset was removed, URG uses the built-in skin and the chart still opens.
+
+### Adjust the app theme
+
+The app theme is set apart from the play skin. Choose light, dark or following the system; when the system has no brightness setting, URG uses dark. The accent color can be a color you pick or come from the current song's artwork: URG picks the colorful hue that covers the most of it, and uses the default blue when the artwork has hardly any color. An accent too pale or too dark to see on the panels is made a little darker or lighter. The background can be the default one, the current artwork, or an image or video you pick (videos play muted on a loop). You can also adjust how opaque panels are, how much the background is blurred, how fast animations run and how large the interface is; text size has its own setting under accessibility.
 
 ### Note colors and color vision
 

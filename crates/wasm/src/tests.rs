@@ -1934,3 +1934,19 @@ fn rights_list_credits_and_concerns() {
     assert_eq!(concerns[0], urg_urc::rights::Concern::ChartsUnlicensed);
     assert_eq!(chart.not_distributable().len(), chart.document().resources.len());
 }
+
+#[test]
+fn a_theme_resolves_its_shade_and_accent() {
+    let red: Vec<u8> = [220, 30, 40, 255].repeat(16);
+    let view = crate::resolve_theme("{}", Some("light"), Some(&red)).unwrap();
+    assert_eq!(view.shade, urg_resources::theme::Shade::Light);
+    assert!(view.accent.contrast(view.surface) >= urg_resources::colors::MIN_CONTRAST);
+    let unknown = crate::resolve_theme(r#"{"ui_scale": 9}"#, None, None).unwrap();
+    assert_eq!(unknown.shade, urg_resources::theme::Shade::Dark);
+    assert_eq!(unknown.accent, urg_resources::theme::DEFAULT_ACCENT);
+    assert_eq!(unknown.problems, [urg_resources::theme::Problem::UiScale]);
+    assert!(matches!(
+        crate::resolve_theme("{}", Some("dim"), None),
+        Err(ApiError::Theme(_))
+    ));
+}
