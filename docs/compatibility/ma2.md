@@ -55,6 +55,7 @@ MA2（`.ma2`）是 maimai 街机谱面使用的文本格式，每行一条记录
 - BPM 写三位小数；`BPM_DEF` 依次写第一个 BPM、持续最久的 BPM、最大值和最小值。
 - 一张谱面写成一个文件。`urg convert` 写 `--chart` 选中的谱面（默认第一张圆环式谱面）；`urg batch convert --to ma2` 遇到有多张谱面的曲子时，每张存为以谱面 ID 命名的 `.ma2`。
 - 只有总时长的多段星星（如 Simai 的 `1-3-5[2:1]`）按每段路径的长度分配时间，各段之和与原时长相等，并报告 `ma2.export.split_duration`。
+- MA2 不记录连接星星接在哪条滑动后面，读取时接到同一刻在同一键结束的滑动上。写出时若另有一段滑动恰好在连接星星开始的刻和键结束，读取方可能接错，报告 `ma2.export.ambiguous_connection`（暂定决策 D64）。
 
 ## 诊断代码
 
@@ -73,6 +74,7 @@ MA2（`.ma2`）是 maimai 街机谱面使用的文本格式，每行一条记录
 | `ma2.export.rounded` | 警告 | 有时间不在刻上；取最近的刻 |
 | `ma2.export.bpm_rounded` | 警告 | BPM 无法用三位小数准确写出；四舍五入 |
 | `ma2.export.split_duration` | 警告 | 多段星星只有总时长；按路径长度分配 |
+| `ma2.export.ambiguous_connection` | 警告 | 连接星星开始的刻和键上还有另一段滑动结束；读取时可能接到那段滑动上 |
 | `ma2.export.bend` | 警告 | 折线星星的拐点不在起点旁第二个键；写成两段直线 |
 | `ma2.export.slide_code` | 警告 | MA2 没有 Slide Code；按路径经过的 A 节点（即按键）写成几段直线，不经过其他按键又回到起点时写成一整圈 |
 | `ma2.export.mine` | 警告 | MA2 没有地雷音符；写成普通音符 |

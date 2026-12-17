@@ -379,6 +379,23 @@ fn writes_simai_charts_with_warnings() {
 }
 
 #[test]
+fn warns_when_a_connection_starts_where_another_slide_ends() {
+    // Both slides reach key 5 one beat after they start moving, and the first goes on from there.
+    let maidata = "&inote_5=(120){4}1-5[4:1]-1[4:1]/8-5[4:1],E\n";
+    let document = Simai.import(maidata.as_bytes()).unwrap().document;
+    let (text, codes) = export(&document);
+    assert!(
+        codes.iter().any(|code| code == "ma2.export.ambiguous_connection"),
+        "{codes:?}\n{text}"
+    );
+
+    let apart = "&inote_5=(120){4}1-5[4:1]-1[4:1]/8-5[8:1],E\n";
+    let document = Simai.import(apart.as_bytes()).unwrap().document;
+    let (text, codes) = export(&document);
+    assert!(codes.is_empty(), "{codes:?}\n{text}");
+}
+
+#[test]
 fn writes_slide_code_as_straight_segments() {
     let maidata = "&inote_5=(120){4}1A357K1[2:1],2CK2[2:1],E\n";
     let document = Simai.import(maidata.as_bytes()).unwrap().document;

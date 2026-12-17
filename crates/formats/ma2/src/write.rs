@@ -29,6 +29,10 @@ struct Writer<'a> {
     diagnostics: Vec<Diagnostic>,
     rounded: usize,
     lines: Vec<(i128, Order, String)>,
+    /// How many slide parts end at each tick and key, for finding connections a reader cannot place.
+    ends: BTreeMap<(i128, u8), usize>,
+    /// The tick, start key and note of each connection record.
+    connections: Vec<(i128, u8, u64)>,
 }
 
 fn overflow(error: impl std::fmt::Display) -> FormatError {
@@ -372,7 +376,11 @@ impl Writer<'_> {
                 segment.end.number() - 1,
             );
             self.push(tick, order, line);
+            if index > 0 {
+                self.connections.push((tick, from.number(), id));
+            }
             tick += wait + length;
+            *self.ends.entry((tick, segment.end.number())).or_default() += 1;
             wait = 0;
             from = segment.end;
         }
@@ -503,6 +511,8 @@ pub(crate) fn write(document: &Document, options: &ExportOptions) -> Result<Expo
         diagnostics: Vec::new(),
         rounded: 0,
         lines: Vec::new(),
+        ends: BTreeMap::new(),
+        connections: Vec::new(),
     };
     if !chart.timing.offset.is_zero() {
         writer.warn(
@@ -528,6 +538,20 @@ pub(crate) fn write(document: &Document, options: &ExportOptions) -> Result<Expo
     for note in &notes {
         writer.note(note)?;
         end = end.max(note.beat);
+    }
+    let mut ambiguous: Vec<u64> = std::mem::take(&mut writer.connections)
+        .into_iter()
+        .filter(|(tick, key, _)| writer.ends.get(&(*tick, *key)).is_some_and(|count| *count > 1))
+        .map(|(.., id)| id)
+        .collect();
+    ambiguous.dedup();
+    for id in ambiguous {
+        writer.warn(
+            "ma2.export.ambiguous_connection",
+            "another slide part ends on the key and tick where this chained slide continues, so a reader may join \
+             the next part to the wrong slide",
+            Some(id),
+        );
     }
     let mut lines = std::mem::take(&mut writer.lines);
     lines.sort_by_key(|(tick, order, _)| (*tick, *order));
