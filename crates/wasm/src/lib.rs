@@ -251,6 +251,9 @@ pub enum ApiError {
     /// The backups cannot be planned or restored, such as a chain with a gap.
     #[error(transparent)]
     Backup(#[from] urg_storage::backup::BackupError),
+    /// A saved launch record or a safe-mode item is not as `LaunchRecord` takes it.
+    #[error("invalid launch record: {0}")]
+    Launches(serde_json::Error),
     /// A benchmark report is not JSON as `compareBenchmarks` takes it.
     #[error("invalid benchmark report: {0}")]
     Benchmark(serde_json::Error),
@@ -2100,6 +2103,28 @@ pub fn plan_backup(
     let categories: Vec<Category> = serde_json::from_str(categories).map_err(ApiError::BackupData)?;
     let chain: Vec<Manifest> = serde_json::from_str(chain).map_err(ApiError::BackupData)?;
     Ok(urg_storage::backup::plan_backup(id, now, &files, &categories, &chain)?)
+}
+
+/// The launch record saved as JSON, or a new one.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Launches`] for JSON that is not such a record.
+pub fn launches(saved: Option<&str>) -> Result<urg_storage::launch::Launches, ApiError> {
+    saved.map_or_else(
+        || Ok(Default::default()),
+        |saved| serde_json::from_str(saved).map_err(ApiError::Launches),
+    )
+}
+
+/// The safe-mode item of `kind`, `plugin`, `skin` or `graphics`, with `id`.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Launches`] for another kind.
+pub fn safe_mode_item(kind: &str, id: &str) -> Result<urg_storage::launch::Item, ApiError> {
+    let kind = serde_json::from_value(serde_json::Value::String(kind.to_owned())).map_err(ApiError::Launches)?;
+    Ok(urg_storage::launch::Item::new(kind, id))
 }
 
 /// `after` against `before`, two benchmark reports as JSON.

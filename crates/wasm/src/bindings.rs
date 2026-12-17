@@ -113,6 +113,62 @@ impl PerformanceMonitor {
     }
 }
 
+/// The record of the app's runs (`urg_storage::launch`, D139), for noticing that the page stopped unexpectedly or
+/// failed to start, and for safe mode. Save `toJson()` after every call, for example to `localStorage`.
+#[wasm_bindgen]
+pub struct LaunchRecord(urg_storage::launch::Launches);
+
+#[wasm_bindgen]
+impl LaunchRecord {
+    /// The record saved as `toJson()` gave it, or a new one without `saved`. Throws for JSON that is not a record.
+    #[wasm_bindgen(constructor)]
+    pub fn new(saved: Option<String>) -> Result<LaunchRecord, JsError> {
+        crate::launches(saved.as_deref())
+            .map(Self)
+            .map_err(|error| js_error(&error))
+    }
+
+    /// Starts a run at `now`, in milliseconds since the Unix epoch, of `version`, in safe mode when `safe` is true,
+    /// and returns how the last run ended as JSON `{"stopped_unexpectedly", "failed_to_start", "stage",
+    /// "failed_starts_in_a_row", "offer_safe_mode", "suspect", "version_changed"}`. `suspect` is `{"kind", "id"}`
+    /// or `null`: the item turned back on last in a safe-mode run that failed to start.
+    pub fn start(&mut self, now: f64, version: &str, safe: bool) -> Result<String, JsError> {
+        let safe_mode = safe.then(urg_storage::launch::SafeMode::default);
+        #[allow(clippy::cast_possible_truncation)]
+        let check = self.0.start(now as i64, version, safe_mode);
+        serde_json::to_string(&check).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Notes that the current run reached the start-up stage `stage`, such as `settings` or `renderer`.
+    pub fn reach(&mut self, stage: &str) {
+        self.0.reach(stage);
+    }
+
+    /// Notes that the current run got through start-up.
+    pub fn ready(&mut self) {
+        self.0.ready();
+    }
+
+    /// Notes that the player quit the current run.
+    pub fn exit(&mut self) {
+        self.0.exit();
+    }
+
+    /// Turns an item back on in the current safe-mode run: `kind` is `plugin`, `skin` or `graphics`. Does nothing
+    /// outside safe mode. Throws for another kind.
+    pub fn enable(&mut self, kind: &str, id: &str) -> Result<(), JsError> {
+        let item = crate::safe_mode_item(kind, id).map_err(|error| js_error(&error))?;
+        self.0.enable(item);
+        Ok(())
+    }
+
+    /// The record as JSON, for saving.
+    #[wasm_bindgen(js_name = toJson)]
+    pub fn to_json(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0).map_err(|error| js_error(&error.into()))
+    }
+}
+
 /// Key bindings and the keys held down, for turning the page's key events into game actions
 /// (`urg_input`). Keys are named as `KeyboardEvent.code` names them, such as `KeyW` or `Numpad8`. An action is JSON
 /// `{"action": "ring", "key"}` (ring key 1 to 8), `{"action": "zone", "zone"}` (from 0), `{"action": "any"}` (the

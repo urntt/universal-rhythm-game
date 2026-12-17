@@ -1,7 +1,9 @@
 //! Local data storage for Universal Rhythm Game.
 //!
 //! For now this holds [`backup`]: planning VISION's offline backups, full or incremental, of the data a player
-//! picks, and restoring all or part of them on this device or another. The host reads and writes the files; this
-//! crate decides which ones, so that every platform backs up and restores the same way.
+//! picks, and restoring all or part of them on this device or another; and [`launch`]: noticing that the last run
+//! stopped unexpectedly or failed to start, and VISION's safe mode. The host reads and writes the files; this crate
+//! decides what goes in them, so that every platform behaves the same way.
 
 pub mod backup;
+pub mod launch;

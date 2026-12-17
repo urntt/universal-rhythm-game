@@ -478,4 +478,17 @@ assert.ok(benchComparison.changes.every((change) => change.verdict === "same" ||
 assert.equal(benchComparison.settings[0].name, "vsync");
 assert.throws(() => urg.compareBenchmarks("{}", "{}"), /invalid benchmark report/);
 
+const launches = new urg.LaunchRecord();
+launches.start(0, "1", false);
+launches.reach("renderer");
+const relaunched = new urg.LaunchRecord(launches.toJson());
+launches.free();
+const launchCheck = JSON.parse(relaunched.start(1, "1", true));
+assert.equal(launchCheck.offer_safe_mode, true);
+assert.equal(launchCheck.stage, "renderer");
+relaunched.enable("plugin", "lyrics");
+assert.equal(JSON.parse(relaunched.start(2, "1", false)).suspect.id, "lyrics");
+assert.throws(() => relaunched.enable("theme", "x"), /invalid launch record/);
+relaunched.free();
+
 console.log("urg-wasm smoke test passed");

@@ -248,6 +248,8 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 2. 每次只恢复一个插件、一款皮肤或一个图形选项，再重复之前触发故障的操作。
 3. 如果故障重现，记下最后启用的项目。必要时再次进入安全模式，禁用该项，查看日志并复测。
 
+上次启动没有完成时，URG 下次启动会说明停在了哪一步，并提出进入安全模式。如果是在安全模式中重新启用某项后启动失败，URG 会指出最后启用的那一项。
+
 ## 常见问题
 
 **旧设备或未验证的浏览器能用吗？** 可以尝试运行。先在官网查看设备与浏览器兼容性列表，遇到显示问题时可试用兼容模式。你可以主动提交测试结果。如果新版无法运行，可以下载与设备兼容的历史版本。项目会提前公告停止官方维护的计划。
@@ -523,6 +525,8 @@ Save or export results to compare devices and settings. Look for values marked a
 1. Confirm that the app opens in Safe Mode.
 2. Re-enable one plugin, skin, or graphics option at a time. Repeat the steps that triggered the problem after each change.
 3. If the problem returns, note the last item you enabled. Return to Safe Mode if needed, disable that item, check the logs, and test again.
+
+When the last start did not finish, URG says at the next start which step it stopped at and offers Safe Mode. If a start fails after you re-enabled something in Safe Mode, URG names the item you enabled last.
 
 ## Frequently asked questions
 

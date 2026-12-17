@@ -1,7 +1,7 @@
 [package]
 name = "urg-storage"
 version = "0.1.0-alpha.1"
-description = "Local data storage for Universal Rhythm Game: planning full and incremental offline backups and restores."
+description = "Local data storage for Universal Rhythm Game: offline backups and restores, and noticing failed starts for safe mode."
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true

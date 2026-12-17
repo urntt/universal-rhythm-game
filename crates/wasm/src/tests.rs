@@ -1306,3 +1306,21 @@ fn benchmarks_compare_figure_by_figure() {
         Err(ApiError::Benchmark(_))
     ));
 }
+
+#[test]
+fn launch_records_read_back_and_name_items() {
+    let mut launches = crate::launches(None).unwrap();
+    launches.start(0, "1", None);
+    let saved = serde_json::to_string(&launches).unwrap();
+    let mut launches = crate::launches(Some(&saved)).unwrap();
+    assert!(launches.start(1, "1", None).failed_to_start);
+    assert_eq!(
+        crate::safe_mode_item("skin", "neon").unwrap().kind,
+        urg_storage::launch::ItemKind::Skin
+    );
+    assert!(matches!(
+        crate::safe_mode_item("theme", "x"),
+        Err(ApiError::Launches(_))
+    ));
+    assert!(matches!(crate::launches(Some("5")), Err(ApiError::Launches(_))));
+}
