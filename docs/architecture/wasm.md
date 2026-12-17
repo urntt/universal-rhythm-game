@@ -116,6 +116,10 @@ JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"]
 | `answerStatisticsPrompt(saved?, answer?, now)` | 记录玩家对使用情况统计的选择（D145），返回要保存的 JSON：`{state: "not_asked"}`、`{state: "granted", at}`、`{state: "declined", at}` 或 `{state: "dismissed", at}`。`answer` 为 `true`、`false`，不给表示关闭了提示；已作答后再关闭不改变选择 |
 | `statisticsAllowed(saved?, isOffline)` | 是否可以收集和上报统计（D145）：只有同意且不在纯离线模式时为 `true` |
 | `checkStatistics(sample)` | 检查统计样本 `{os, app_version, hardware_class, counts}` 是否只含允许的内容（D145），不符合时抛出错误 |
+| `newFeedbackDraft(category, now)` | 新的私有反馈草稿 JSON（D149），`category` 为 `bug`、`feature`、`compatibility`、`translation` 或 `other`，`now` 为 Unix 毫秒时间 |
+| `checkFeedback(draft)` | 草稿不能提交时抛出错误（D149）：标题为空或超过 120 个字符、正文超过 20000 个字符、附件超过 10 个或合计超过 200 MB |
+| `setFeedbackAttachmentVisibility(draft, index, visibility, confirmed)` | 返回第 `index` 个附件改为 `public` 或 `private` 后的草稿 JSON（D149）；可能含个人信息的附件改为公开时，`confirmed` 不为 `true` 就抛出错误 |
+| `publicFeedback(draft)` | 其他玩家可以看到的内容（D149），去掉私有附件；私有反馈返回 `undefined` |
 | `previewReport(report, hidden?, removed?)` | 玩家导出或上传前预览的崩溃或诊断报告（D142）。`report` 为 `{id, kind, created_at, version, environment, stack, description, steps, log, upload}`，`kind` 为 `crash` 或 `diagnostic`，`log` 是 `filterLog` 所用的日志条目，`upload` 为 `{state: "not_uploaded"}`、`{state: "uploaded", at, id}` 或 `{state: "failed", at, error}`。每段文字按 `redactLog` 脱敏，`hidden` 同 `redactLog`；`removed` 是要删去的部分，如 `[{"environment": "gpu"}, "stack", "description", "steps", {"log_entry": 3}, "log"]`。返回处理后的报告 JSON |
 | `reportText(report)` | 报告的纯文本，用于导出或复制（D142） |
 | `planFallbacks(device, choices)` | 按设备能力和玩家选择给出实际使用的设置（D141）。`device` 为 `{renderers, features, hardware_video, software_video, refresh_rates, audio_backends}`，渲染后端写作 `webgpu`、`webgl2`、`vulkan`、`metal`、`d3d12` 或 `opengl`，好的在前；`choices` 为 `{renderer, compatibility_mode, features: [{name, is_demanding}], refresh_rate, audio_backend, background_video, has_still_background}`，缺省的项按默认处理。返回 `{renderer, features, refresh_rate, audio_backend, video, measures}`，`video` 为 `hardware`、`software`、`still_background` 或 `none`，`measures` 为 `{area, wanted, used, reason}` 数组，`reason` 为 `unavailable` 或 `compatibility_mode` |

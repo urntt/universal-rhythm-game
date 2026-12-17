@@ -199,6 +199,46 @@ pub fn check_statistics(sample: &str) -> Result<(), JsError> {
     crate::check_statistics(sample).map_err(|error| js_error(&error))
 }
 
+/// An empty private feedback draft as JSON (D149), in `category` (`bug`, `feature`, `compatibility`,
+/// `translation` or `other`), saved at `now` in milliseconds since the Unix epoch. Throws for another category.
+#[wasm_bindgen(js_name = newFeedbackDraft)]
+pub fn new_feedback_draft(category: &str, now: f64) -> Result<String, JsError> {
+    #[allow(clippy::cast_possible_truncation)]
+    let draft = crate::new_feedback_draft(category, now as i64).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&draft).map_err(|error| js_error(&error.into()))
+}
+
+/// Throws unless the feedback draft can be sent (D149): a title of at most 120 characters, text of at most 20000,
+/// and at most 10 attachments of 200 MB together.
+#[wasm_bindgen(js_name = checkFeedback)]
+pub fn check_feedback(draft: &str) -> Result<(), JsError> {
+    crate::check_feedback(draft).map_err(|error| js_error(&error))
+}
+
+/// The feedback draft as JSON with the attachment at `index` readable by `visibility` (`public` or `private`)
+/// (D149). Throws when making an attachment that may hold personal information public without `confirmed`.
+#[wasm_bindgen(js_name = setFeedbackAttachmentVisibility)]
+pub fn set_feedback_attachment_visibility(
+    draft: &str,
+    index: usize,
+    visibility: &str,
+    confirmed: bool,
+) -> Result<String, JsError> {
+    let draft = crate::set_feedback_attachment_visibility(draft, index, visibility, confirmed)
+        .map_err(|error| js_error(&error))?;
+    serde_json::to_string(&draft).map_err(|error| js_error(&error.into()))
+}
+
+/// What other players may read of the feedback draft, as JSON without its private attachments, or `undefined` for
+/// private feedback (D149). Throws for JSON that is not a draft.
+#[wasm_bindgen(js_name = publicFeedback)]
+pub fn public_feedback(draft: &str) -> Result<Option<String>, JsError> {
+    crate::public_feedback(draft)
+        .map_err(|error| js_error(&error))?
+        .map(|view| serde_json::to_string(&view).map_err(|error| js_error(&error.into())))
+        .transpose()
+}
+
 /// The keys of the cached items to drop at `now`, in milliseconds since the Unix epoch (D144), as a JSON array in
 /// the order to drop them. `entries` is a JSON array of `{key, category, bytes, last_used, is_in_use,
 /// is_preloaded, is_derived, made_from}`; `limits` is `{bytes, idle}`, or no size limit and five minutes idle.

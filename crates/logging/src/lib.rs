@@ -6,6 +6,7 @@
 //! - [`Redactor`] hides the user name in file paths, e-mail addresses, the player's account names and values
 //!   that look like passwords or tokens, before a line is written, shown or exported.
 //! - [`report`] holds crash and diagnostic reports, to preview, trim and export before the player chooses to upload.
+//! - [`feedback`] holds feedback drafts, with attachments that stay private while they may hold personal information.
 //! - [`statistics`] keeps usage statistics off until the player agrees, and holds only what they may hold.
 //! - [`retention`] lists the old logs and crash reports to delete under VISION's data retention policy.
 //!
@@ -23,6 +24,7 @@
 //! );
 //! ```
 
+pub mod feedback;
 pub mod report;
 pub mod retention;
 pub mod statistics;

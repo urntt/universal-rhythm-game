@@ -224,7 +224,9 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 1. **选择接收方。** 在反馈中心选择 URG 官方或提供反馈服务的自托管服务器。搜索相似问题，查看已知问题及临时解决方案。
 2. **描述问题。** 选择 Bug 报告、功能建议、兼容性问题、翻译纠错或其他反馈。报告 Bug 时写明复现步骤、预期行为和实际结果。可以修改或删除自动填写的应用版本、操作系统等信息。
 3. **选择附件。** 可附上日志、诊断报告、截图、录像、输入回放或谱面文件。诊断报告可一键生成。预览运行环境和崩溃堆栈，删减不想分享的信息，再决定是否上传。也可离线导出。
-4. **选择可见性。** 公开反馈可供其他用户查看。私有反馈仅你和负责处理的维护者可见。含个人信息的附件默认私有，即使正文公开，也需要你单独确认才会公开这些附件。
+4. **选择可见性。** 新反馈默认私有，需要时再改为公开。公开反馈可供其他用户查看。私有反馈仅你和负责处理的维护者可见。日志、诊断报告、截图和录像可能含个人信息，默认私有，即使正文公开，也需要你对每个附件单独确认才会公开；输入回放和谱面文件跟随反馈的可见性。
+
+标题最多 120 个字符，正文最多 20000 个字符，每条反馈最多 10 个附件，合计不超过 200 MB。
 
 提交后，在反馈历史中查看进度、订阅通知、回复维护者、补充信息或重新开启问题。维护者可以把问题同步到 GitHub Issues，私有内容不会随之公开。历史崩溃报告的上传状态可单独查看。
 
@@ -502,7 +504,9 @@ You can submit feedback without signing in or creating a GitHub account. If you'
 1. **Choose a recipient.** Select URG or a self-hosted server that accepts feedback. Search for similar reports and check known issues for workarounds.
 2. **Describe the issue.** Report a bug, suggest a feature, flag a compatibility problem, correct a translation, or send other feedback. For bugs, include the steps to reproduce, expected behavior, and actual result. You can edit or remove prefilled details such as app version and operating system.
 3. **Choose attachments.** You can include logs, diagnostic reports, screenshots, videos, input replays, or chart files. Generate a diagnostic report in one step, review the system information and available crash stack trace, and remove details before deciding whether to upload it. You can also export it offline.
-4. **Choose visibility.** Other users can read public feedback. Only you and the maintainers handling your report can see private feedback. Attachments containing personal information stay private by default. Sharing them publicly requires separate confirmation, even for a public report.
+4. **Choose visibility.** Other users can read public feedback. Only you and the maintainers handling your report can see private feedback. New feedback starts private, and you can make it public. Logs, diagnostic reports, screenshots and recordings may contain personal information, so they stay private by default. Sharing one publicly requires a separate confirmation for that attachment, even for a public report. Input replays and chart files follow the report's visibility.
+
+A title can be up to 120 characters and the text up to 20,000. Each report can carry up to 10 attachments, 200 MB in total.
 
 Open your feedback history to check progress, subscribe to updates, reply to maintainers, add details, or reopen an issue. Maintainers can sync issues to GitHub Issues without making private content public. You can check the upload status of past crash reports separately.
 

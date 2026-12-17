@@ -1415,6 +1415,43 @@ fn statistics_need_a_yes_and_allowed_keys() {
 }
 
 #[test]
+fn feedback_keeps_personal_attachments_private() {
+    let mut draft = crate::new_feedback_draft("bug", 3).unwrap();
+    assert!(matches!(
+        crate::check_feedback(&serde_json::to_string(&draft).unwrap()),
+        Err(crate::ApiError::Feedback(_))
+    ));
+    draft.title = "Seek".into();
+    draft.visibility = urg_logging::feedback::Visibility::Public;
+    draft.attachments.push(urg_logging::feedback::Attachment::new(
+        "urg.log",
+        urg_logging::feedback::AttachmentKind::Log,
+        1,
+    ));
+    let saved = serde_json::to_string(&draft).unwrap();
+    assert!(crate::check_feedback(&saved).is_ok());
+    assert!(crate::public_feedback(&saved).unwrap().unwrap().attachments.is_empty());
+    assert!(matches!(
+        crate::set_feedback_attachment_visibility(&saved, 0, "public", false),
+        Err(crate::ApiError::Feedback(_))
+    ));
+    let confirmed = crate::set_feedback_attachment_visibility(&saved, 0, "public", true).unwrap();
+    let confirmed = serde_json::to_string(&confirmed).unwrap();
+    assert_eq!(
+        crate::public_feedback(&confirmed).unwrap().unwrap().attachments.len(),
+        1
+    );
+    assert!(matches!(
+        crate::new_feedback_draft("praise", 0),
+        Err(crate::ApiError::FeedbackData(_))
+    ));
+    assert!(matches!(
+        crate::set_feedback_attachment_visibility(&saved, 0, "friends", true),
+        Err(crate::ApiError::FeedbackData(_))
+    ));
+}
+
+#[test]
 fn network_decisions_take_names_and_settings() {
     use urg_platform::network::Decision;
     assert_eq!(

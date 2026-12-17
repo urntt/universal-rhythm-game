@@ -265,6 +265,13 @@ pub enum ApiError {
     /// A statistics sample holds something statistics may not hold.
     #[error(transparent)]
     Statistics(#[from] urg_logging::statistics::Rejected),
+    /// A feedback draft, category or visibility is not as `newFeedbackDraft`, `checkFeedback`,
+    /// `setFeedbackAttachmentVisibility` and `publicFeedback` take them.
+    #[error("invalid feedback draft: {0}")]
+    FeedbackData(serde_json::Error),
+    /// A feedback draft cannot be sent, or an attachment cannot be made public.
+    #[error(transparent)]
+    Feedback(#[from] urg_logging::feedback::Problem),
     /// Cache entries, limits, versions or categories are not JSON as `releaseCache`, `staleCache`, `cacheUsage` and
     /// `clearCache` take them.
     #[error("invalid cache data: {0}")]
@@ -2262,6 +2269,59 @@ pub fn statistics_allowed(saved: Option<&str>, is_offline: bool) -> Result<bool,
 pub fn check_statistics(sample: &str) -> Result<(), ApiError> {
     let sample: urg_logging::statistics::Sample = serde_json::from_str(sample).map_err(ApiError::StatisticsData)?;
     Ok(sample.check()?)
+}
+
+fn feedback_draft(draft: &str) -> Result<urg_logging::feedback::Draft, ApiError> {
+    serde_json::from_str(draft).map_err(ApiError::FeedbackData)
+}
+
+fn feedback_name<T: serde::de::DeserializeOwned>(name: &str) -> Result<T, ApiError> {
+    serde_json::from_value(serde_json::Value::String(name.to_owned())).map_err(ApiError::FeedbackData)
+}
+
+/// An empty private feedback draft in `category`, saved at `now` (`urg_logging::feedback`, D149).
+///
+/// # Errors
+///
+/// [`ApiError::FeedbackData`] for a name that is not a category.
+pub fn new_feedback_draft(category: &str, now: i64) -> Result<urg_logging::feedback::Draft, ApiError> {
+    Ok(urg_logging::feedback::Draft::new(feedback_name(category)?, now))
+}
+
+/// Checks that a feedback draft can be sent (D149).
+///
+/// # Errors
+///
+/// [`ApiError::FeedbackData`] for JSON that is not a draft, and [`ApiError::Feedback`] for one that cannot be sent.
+pub fn check_feedback(draft: &str) -> Result<(), ApiError> {
+    Ok(feedback_draft(draft)?.check()?)
+}
+
+/// The draft with the attachment at `index` readable by `visibility`; making an attachment with personal
+/// information public needs `is_confirmed` (D149).
+///
+/// # Errors
+///
+/// [`ApiError::FeedbackData`] for JSON that is not a draft or a name that is not a visibility, and
+/// [`ApiError::Feedback`] for an index past the end or a personal attachment made public without confirmation.
+pub fn set_feedback_attachment_visibility(
+    draft: &str,
+    index: usize,
+    visibility: &str,
+    is_confirmed: bool,
+) -> Result<urg_logging::feedback::Draft, ApiError> {
+    let mut draft = feedback_draft(draft)?;
+    draft.set_attachment_visibility(index, feedback_name(visibility)?, is_confirmed)?;
+    Ok(draft)
+}
+
+/// What other players may read of a feedback draft, or `None` for private feedback (D149).
+///
+/// # Errors
+///
+/// [`ApiError::FeedbackData`] for JSON that is not a draft.
+pub fn public_feedback(draft: &str) -> Result<Option<urg_logging::feedback::Draft>, ApiError> {
+    Ok(feedback_draft(draft)?.public_view())
 }
 
 fn cache_entries(entries: &str) -> Result<Vec<urg_storage::cache::Entry>, ApiError> {

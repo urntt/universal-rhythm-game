@@ -552,6 +552,19 @@ assert.equal(urg.statisticsAllowed(granted, true), false);
 urg.checkStatistics(JSON.stringify({ os: "web", counts: { "playfield.ring": 1 } }));
 assert.throws(() => urg.checkStatistics(JSON.stringify({ counts: { "chart.My Song": 1 } })));
 
+const feedback = JSON.parse(urg.newFeedbackDraft("bug", 0));
+assert.equal(feedback.visibility, "private");
+assert.throws(() => urg.checkFeedback(JSON.stringify(feedback)));
+feedback.title = "Holds end early";
+feedback.visibility = "public";
+feedback.attachments = [{ name: "urg.log", kind: "log", bytes: 1, has_personal_info: true, visibility: "private" }];
+urg.checkFeedback(JSON.stringify(feedback));
+assert.deepEqual(JSON.parse(urg.publicFeedback(JSON.stringify(feedback))).attachments, []);
+assert.throws(() => urg.setFeedbackAttachmentVisibility(JSON.stringify(feedback), 0, "public", false));
+const shared = urg.setFeedbackAttachmentVisibility(JSON.stringify(feedback), 0, "public", true);
+assert.equal(JSON.parse(urg.publicFeedback(shared)).attachments.length, 1);
+assert.equal(urg.publicFeedback(urg.newFeedbackDraft("other", 0)), undefined);
+
 const offlineMode = JSON.stringify({ is_offline: true });
 const syncDecision = JSON.parse(urg.networkDecision("cloud_sync", offlineMode));
 assert.deepEqual(syncDecision, { decision: "blocked", reason: "offline_mode" });
