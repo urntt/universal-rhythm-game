@@ -1190,6 +1190,45 @@ fn astrodx_levels_are_listed_and_picked_by_folder() {
     let output = urg(&["--json", "info", path(&samples().join("simai/features/maidata.txt"))]);
     assert!(json(&output).get("package_levels").is_none());
 
+    // Batch jobs take each level of an archive on its own, named after its folder.
+    let out = dir.path().join("batch");
+    let output = urg(&[
+        "--json",
+        "batch",
+        "convert",
+        path(&archive),
+        "--to",
+        "simai",
+        "-o",
+        path(&out),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let result = json(&output);
+    let levels: Vec<&str> = result["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|job| job["level"].as_str().unwrap())
+        .collect();
+    assert_eq!(levels, ["First/", "Second/"]);
+    assert!(
+        result["jobs"].as_array().unwrap().iter().all(|job| job["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| d["code"] != "adx.more_levels")),
+        "{result}"
+    );
+    let second = fs::read_to_string(out.join("collection/Second/maidata.txt")).unwrap();
+    assert!(second.contains("&title=Second"), "{second}");
+    assert!(out.join("collection/First/maidata.txt").is_file());
+    let output = urg(&["batch", "validate", path(&archive)]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("collection.adx (level Second/): ok"), "{stderr}");
+    // A package with one level stays one job with no level.
+    let output = urg(&["--json", "batch", "validate", path(&dir.path().join("second.adx"))]);
+    assert!(json(&output)["jobs"][0].get("level").is_none());
+
     // A level that is not there is named with the ones that are, and `--level` needs a package.
     let output = urg(&["info", "--level", ".", path(&archive)]);
     assert!(!output.status.success());

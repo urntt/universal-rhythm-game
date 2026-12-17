@@ -12,7 +12,7 @@ use urg_converter::{Options, Summary};
 use urg_core::Diagnostic;
 use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
 
-use crate::load::{Format, Loaded, detect_file, is_pez_folder, load, save};
+use crate::load::{Format, Loaded, detect_file, is_pez_folder, load, load_level, save};
 use crate::naming::NameTemplate;
 use crate::{PlayfieldArg, adapt, describe, write_report};
 
@@ -39,6 +39,9 @@ pub struct Job {
     /// The output name, relative to the output folder and without an extension. It mirrors where the chart was
     /// found under the folder given on the command line.
     pub name: PathBuf,
+    /// For an AstroDX package with several levels, the level folder this job reads, such as `Song/`. Each level
+    /// is a job of its own, named after its folder inside the package's name.
+    pub level: Option<String>,
 }
 
 /// What a search collects.
@@ -121,6 +124,7 @@ pub fn discover(inputs: &[PathBuf], exclude: Option<&Path>, select: Select) -> R
                 jobs.push(Job {
                     input: input.clone(),
                     name: base,
+                    level: None,
                 });
             } else {
                 walk(input, Path::new(""), exclude.as_deref(), select, &mut jobs)?;
@@ -129,15 +133,60 @@ pub fn discover(inputs: &[PathBuf], exclude: Option<&Path>, select: Select) -> R
             if select == Select::UrcFolders {
                 bail!("{} is a file; batch pack takes URC folders", input.display());
             }
-            jobs.push(Job {
-                input: input.clone(),
-                name: base,
-            });
+            push_file(splits_levels(select), input.clone(), base, &mut jobs);
         } else {
             bail!("{} does not exist", input.display());
         }
     }
     Ok(jobs)
+}
+
+/// Whether the files a search finds are charts, whose AstroDX packages split into one job per level.
+fn splits_levels(select: Select) -> bool {
+    select == Select::Charts
+}
+
+/// Adds the job for one file. An AstroDX package with several levels becomes one job for each level, named after
+/// the level folder inside the package's name; its top level, if it has a chart, keeps the package's name.
+fn push_file(split_levels: bool, input: PathBuf, name: PathBuf, jobs: &mut Vec<Job>) {
+    let levels = if split_levels && input.extension().is_some_and(|ext| ext == "adx") {
+        package_levels(&input)
+    } else {
+        Vec::new()
+    };
+    if levels.len() < 2 {
+        jobs.push(Job {
+            input,
+            name,
+            level: None,
+        });
+        return;
+    }
+    for level in levels {
+        let folder = level.trim_end_matches('/');
+        jobs.push(Job {
+            input: input.clone(),
+            name: if folder.is_empty() {
+                name.clone()
+            } else {
+                name.join(folder)
+            },
+            level: Some(if folder.is_empty() {
+                ".".to_owned()
+            } else {
+                level.clone()
+            }),
+        });
+    }
+}
+
+/// The level folders of an AstroDX archive, or none when it cannot be opened; reading it later reports why.
+fn package_levels(path: &Path) -> Vec<String> {
+    fs::File::open(path)
+        .ok()
+        .and_then(|file| package::ArchiveFiles::open(file, UnpackLimits::default()).ok())
+        .map(|files| urg_format_adx::levels(&files.names()))
+        .unwrap_or_default()
 }
 
 /// The output name of a chart: a folder's name, or a file's name without its extension. `.` and `..` use the name
@@ -183,15 +232,18 @@ fn walk(folder: &Path, relative: &Path, exclude: Option<&Path>, select: Select, 
                 jobs.push(Job {
                     input: path,
                     name: relative,
+                    level: None,
                 });
             } else {
                 walk(&path, &relative, exclude, select, jobs)?;
             }
         } else if kind.is_file() && select.takes_file(&path) {
-            jobs.push(Job {
-                input: path.clone(),
-                name: relative.join(file_stem(&path)),
-            });
+            push_file(
+                splits_levels(select),
+                path.clone(),
+                relative.join(file_stem(&path)),
+                jobs,
+            );
         }
     }
     Ok(())
@@ -216,6 +268,9 @@ pub enum Status {
 pub struct JobResult {
     /// The chart file or folder.
     pub input: String,
+    /// The level folder read from an AstroDX package with several levels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
     /// Where the output goes, for conversions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
@@ -334,7 +389,8 @@ pub fn run_jobs(
             totals.not_run = jobs.len() - index;
             break;
         }
-        let result = step(job);
+        let mut result = step(job);
+        result.level.clone_from(&job.level);
         match result.status {
             Status::Written => totals.written += 1,
             Status::Checked => totals.checked += 1,
@@ -377,7 +433,12 @@ fn print_job(number: usize, count: usize, result: &JobResult) {
         .as_ref()
         .map(|output| format!(" -> {output}"))
         .unwrap_or_default();
-    eprintln!("[{number}/{count}] {}{target}: {status}", result.input);
+    let level = result
+        .level
+        .as_ref()
+        .map(|level| format!(" (level {level})"))
+        .unwrap_or_default();
+    eprintln!("[{number}/{count}] {}{level}{target}: {status}", result.input);
     if let Some(error) = &result.error {
         eprintln!("    error: {error}");
     }
@@ -423,6 +484,7 @@ fn print_totals(totals: &Totals, empty: bool) {
 fn failed(input: &Path, output: Option<&Path>, error: &anyhow::Error) -> JobResult {
     JobResult {
         input: input.display().to_string(),
+        level: None,
         output: output.map(|path| path.display().to_string()),
         report: None,
         status: Status::Failed,
@@ -442,7 +504,7 @@ fn status_of(diagnostics: &[Diagnostic], done: Status) -> Status {
 
 /// Reads and checks one chart, as `urg validate` does.
 pub fn validate_job(job: &Job) -> JobResult {
-    let loaded = match load(&job.input, None) {
+    let loaded = match load_level(&job.input, None, job.level.as_deref()) {
         Ok(loaded) => loaded,
         Err(error) => return failed(&job.input, None, &error),
     };
@@ -452,6 +514,7 @@ pub fn validate_job(job: &Job) -> JobResult {
     diagnostics.extend(checks);
     JobResult {
         input: job.input.display().to_string(),
+        level: None,
         output: None,
         report: None,
         status: status_of(&diagnostics, Status::Checked),
@@ -516,6 +579,7 @@ fn claim(
         }
         Existing::Skip => Err(Box::new(JobResult {
             input: job.input.display().to_string(),
+            level: None,
             output: Some(output.display().to_string()),
             report: None,
             status: Status::Skipped,
@@ -530,7 +594,7 @@ fn claim(
 /// Converts one chart, as `urg convert` does, into the output folder. The chart is read before its output is
 /// claimed, since the name template can use its metadata.
 pub fn convert_job(job: &Job, settings: &ConvertSettings, claimed: &mut HashSet<PathBuf>) -> JobResult {
-    let loaded = match load(&job.input, None) {
+    let loaded = match load_level(&job.input, None, job.level.as_deref()) {
         Ok(loaded) => loaded,
         Err(error) => return failed(&job.input, None, &error),
     };
@@ -576,6 +640,7 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
     };
     Ok(JobResult {
         input: job.input.display().to_string(),
+        level: None,
         output: Some(output.display().to_string()),
         report: report_path,
         status: status_of(&diagnostics, done),
@@ -742,6 +807,7 @@ fn finish_job(job: &Job, output: &Path, result: Result<(Vec<Diagnostic>, Status)
     match result {
         Ok((diagnostics, done)) => JobResult {
             input: job.input.display().to_string(),
+            level: None,
             output: Some(output.display().to_string()),
             report: None,
             status: status_of(&diagnostics, done),
@@ -792,12 +858,14 @@ mod tests {
         Job {
             input: PathBuf::from(name),
             name: PathBuf::from(name),
+            level: None,
         }
     }
 
     fn checked(job: &Job) -> JobResult {
         JobResult {
             input: job.input.display().to_string(),
+            level: None,
             output: None,
             report: None,
             status: Status::Checked,
