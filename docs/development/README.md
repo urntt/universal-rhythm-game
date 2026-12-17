@@ -119,6 +119,7 @@ urg convert <输入> --to simai -o out/ --strategy strict   # 有近似或丢失
 urg convert <输入> --to urc --playfield ring -o out.urc   # URC 里同时保留源玩法与转换结果
 urg pack folder/ -o song.urc
 urg unpack song.urc -o folder/
+urg stress --chord 3 --notes-per-second 40 -o stress.urc  # 程序生成的压力测试谱（D137）
 urg convert - --to rpe -o - < maidata.txt > chart.json  # 标准输入输出
 urg completions bash                  # 输出 Shell 补全脚本
 urg batch pack songs/ -o archives/     # 把找到的每个 URC 文件夹打包

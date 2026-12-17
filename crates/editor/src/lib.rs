@@ -35,6 +35,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+pub mod stress;
+
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};

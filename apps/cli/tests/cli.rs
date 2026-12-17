@@ -91,6 +91,35 @@ fn info_counts_rpe_lines() {
 }
 
 #[test]
+fn stress_writes_a_chart_that_reads_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let chart = dir.path().join("stress.json");
+    let output = urg(&[
+        "stress",
+        "--playfield",
+        "lines",
+        "--seconds",
+        "5",
+        "--notes-per-second",
+        "40",
+        "--lines",
+        "8",
+        "--moves-per-beat",
+        "2",
+        "-o",
+        path(&chart),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = urg(&["info", "--json", path(&chart)]);
+    assert!(output.status.success());
+    assert_eq!(json(&output)["charts"][0]["lines"]["lines"], 8);
+
+    let output = urg(&["stress", "--chord", "9", "-o", path(&dir.path().join("refused.json"))]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("chords must have 1 to 8 notes"));
+}
+
+#[test]
 fn validate_locates_broken_json_and_fails() {
     let output = urg(&["validate", "--json", path(&samples().join("broken/truncated.json"))]);
     assert_eq!(output.status.code(), Some(1));

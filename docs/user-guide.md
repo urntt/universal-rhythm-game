@@ -88,6 +88,19 @@ urg info song.pez
 urg batch convert songs/ --to rpe -o out/ --dry-run
 ```
 
+## 生成压力测试谱
+
+想看设备在多少音符、多少判定线时开始掉帧，可以用 `urg stress` 生成一张没有音乐的压力测试谱，再拿去游玩或预览，同时打开性能监视器。相同的设置在任何设备上都生成完全相同的谱面，便于对比不同设备和版本。
+
+```bash
+# 圆环谱：每秒 40 个音符，三押，三成是 Hold，共 2 分钟
+urg stress --notes-per-second 40 --chord 3 --holds 0.3 --seconds 120 -o ring-stress.urc
+# 判定线谱：200 条判定线，每拍各移动、旋转、改变透明度 4 次
+urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 60 -o lines-stress.urc
+```
+
+音符按固定间隔出现，多押的音符分在不同的键上；判定线谱的音符依次分给各条判定线。键位、位置和判定线的动作由 `--seed` 决定，默认 0。一张压力测试谱最多 100 万个音符、1000 条判定线、400 万次判定线动作（每次移动、旋转和透明度变化各算一次）、1 小时，圆环谱每次最多八押。
+
 ## 打开一张谱面
 
 临时看谱时，直接打开本地谱面文件或谱面包即可。无需账号或上传文件。关闭后，URG 不会为这次预览保留文件副本。
@@ -350,6 +363,19 @@ urg info song.pez
 ```bash
 urg batch convert songs/ --to rpe -o out/ --dry-run
 ```
+
+## Make a stress-test chart
+
+To find how many notes or judgment lines a device can take before frames drop, make a stress-test chart with `urg stress`. It has no music. Play or preview it with the performance monitor on. The same settings make exactly the same chart on every device, so you can compare devices and versions.
+
+```bash
+# A ring chart: 40 notes a second in chords of three, three in ten of them holds, for 2 minutes
+urg stress --notes-per-second 40 --chord 3 --holds 0.3 --seconds 120 -o ring-stress.urc
+# A line chart: 200 judgment lines, each moving, turning and fading 4 times a beat
+urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 60 -o lines-stress.urc
+```
+
+Notes come at an even rate, and the notes of a chord are on different keys; on a line chart the notes go to each line in turn. `--seed` picks the keys, positions and line movements, and is 0 by default. A stress-test chart can have up to a million notes, 1000 judgment lines and four million line events (each move, turn and fade counts once) and last up to an hour, with chords of up to eight notes on the ring.
 
 ## Open a chart
 

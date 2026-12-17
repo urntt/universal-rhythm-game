@@ -1280,3 +1280,14 @@ fn history_errors_are_history_errors() {
     let error = serde_json::from_str::<urg_gameplay::history::Record>("{}").map_err(ApiError::History);
     assert!(error.is_err_and(|error| error.to_string().starts_with("invalid play history")));
 }
+
+#[test]
+fn stress_charts_take_only_the_settings_they_change() {
+    let chart = Chart::stress(r#"{"seconds": 2, "notes_per_second": 8, "chord": 2}"#).unwrap();
+    assert_eq!(chart.document().charts[0].ring.as_ref().unwrap().notes.len(), 16);
+    assert!(matches!(Chart::stress(r#"{"chord": 9}"#), Err(ApiError::Stress(_))));
+    assert!(matches!(
+        Chart::stress(r#"{"chord": "two"}"#),
+        Err(ApiError::StressData(_))
+    ));
+}

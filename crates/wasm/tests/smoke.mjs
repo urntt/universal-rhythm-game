@@ -461,4 +461,9 @@ const ringMillion = JSON.parse(autoRing.millionScore());
 assert.equal(ringMillion.perfect + ringMillion.good + ringMillion.bad + ringMillion.miss, autoRing.partCount);
 autoRing.free();
 
+const stressChart = urg.Chart.stress('{"playfield": "lines", "seconds": 2, "lines": 3, "moves_per_beat": 1}');
+assert.equal(JSON.parse(stressChart.toUrcJson()).charts[0].lines.lines.length, 3);
+stressChart.free();
+assert.throws(() => urg.Chart.stress('{"chord": 9}'), /chords must have 1 to 8 notes/);
+
 console.log("urg-wasm smoke test passed");

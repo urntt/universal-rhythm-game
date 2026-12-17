@@ -165,6 +165,17 @@ fn load_stdin(format: Option<Format>, level: Option<&str>) -> Result<Loaded> {
     Ok(loaded)
 }
 
+/// A document made by `urg` itself, such as a stress chart, saved as if it had been read as URC.
+pub fn generated(document: Document) -> Loaded {
+    stdin_loaded(
+        package::Parsed {
+            document,
+            diagnostics: Vec::new(),
+        },
+        Format::Urc,
+    )
+}
+
 fn stdin_loaded(parsed: package::Parsed, format: Format) -> Loaded {
     Loaded {
         document: parsed.document,

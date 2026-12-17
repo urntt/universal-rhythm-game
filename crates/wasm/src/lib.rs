@@ -251,6 +251,12 @@ pub enum ApiError {
     /// The backups cannot be planned or restored, such as a chain with a gap.
     #[error(transparent)]
     Backup(#[from] urg_storage::backup::BackupError),
+    /// The stress chart settings are not JSON as `Chart.stress` takes them.
+    #[error("invalid stress settings: {0}")]
+    StressData(serde_json::Error),
+    /// The stress chart cannot be built from these settings.
+    #[error(transparent)]
+    Stress(#[from] urg_editor::stress::StressError),
     /// The saved files or the cleanup policy are not JSON as `planCleanup` takes them.
     #[error("invalid cleanup data: {0}")]
     Cleanup(serde_json::Error),
@@ -467,6 +473,18 @@ impl Chart {
                 })
             }
         }
+    }
+
+    /// A stress-test chart (`urg_editor::stress`, D137) from `settings`, a JSON object with any of the fields of
+    /// [`urg_editor::stress::Stress`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::StressData`] for JSON that is not such settings and [`ApiError::Stress`] for settings out
+    /// of range.
+    pub fn stress(settings: &str) -> Result<Self, ApiError> {
+        let settings: urg_editor::stress::Stress = serde_json::from_str(settings).map_err(ApiError::StressData)?;
+        Ok(Self::from_document(urg_editor::stress::stress(&settings)?))
     }
 
     /// Wraps a URC document.

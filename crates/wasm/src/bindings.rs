@@ -279,6 +279,16 @@ impl JsChart {
             .map_err(|error| js_error(&error))
     }
 
+    /// A stress-test chart with no music, to measure how a device copes (D137). `settings` is a JSON object with any
+    /// of `playfield` (`ring` or `lines`), `seconds`, `bpm`, `notes_per_second`, `chord`, `holds` (the share of
+    /// holds, 0 to 1), `lines`, `moves_per_beat` and `seed`; the rest keep their defaults. The same settings give
+    /// the same chart everywhere. Throws for settings out of range, such as a chart of more than a million notes.
+    pub fn stress(settings: &str) -> Result<JsChart, JsError> {
+        crate::Chart::stress(settings)
+            .map(JsChart)
+            .map_err(|error| js_error(&error))
+    }
+
     /// The format the chart was read from, such as `simai` or `pez`. Converted charts are `urc`.
     #[wasm_bindgen(getter)]
     pub fn format(&self) -> String {

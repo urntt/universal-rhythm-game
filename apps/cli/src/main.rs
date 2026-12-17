@@ -463,6 +463,40 @@ enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Make a stress-test chart to measure how a device copes: notes at an even rate, in chords, with holds and
+    /// moving judgment lines as asked. The same settings give the same chart everywhere. It has no music.
+    Stress {
+        /// A `.urc` archive, a `.json` file, a folder, or `-` for `urc.json` text on standard output.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// The playfield.
+        #[arg(long, value_enum, default_value = "ring")]
+        playfield: PlayfieldArg,
+        /// The length in seconds.
+        #[arg(long, default_value_t = 60)]
+        seconds: u32,
+        /// The tempo the notes are placed on.
+        #[arg(long, default_value_t = 120)]
+        bpm: u32,
+        /// Notes each second, counting each note of a chord.
+        #[arg(long, default_value_t = 10)]
+        notes_per_second: u32,
+        /// Notes on each moment, from 1; at most 8 on the ring.
+        #[arg(long, default_value_t = 1)]
+        chord: u32,
+        /// The share of notes that are holds, from 0 to 1.
+        #[arg(long, default_value_t = 0.0)]
+        holds: f64,
+        /// Judgment lines in a line chart.
+        #[arg(long, default_value_t = 1)]
+        lines: u32,
+        /// Moves, turns and opacity changes each line makes each beat. 0 keeps them still.
+        #[arg(long, default_value_t = 0)]
+        moves_per_beat: u32,
+        /// The seed for keys, positions and movements.
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+    },
     /// Validate, convert, pack or unpack every chart found in files and folders.
     Batch {
         #[command(subcommand)]
@@ -881,6 +915,37 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Unpack { input, output } => {
             package::unpack(input, output, package::UnpackLimits::default())?;
             finish(cli, &[], None, Some(output.display().to_string()))
+        }
+        Command::Stress {
+            output,
+            playfield,
+            seconds,
+            bpm,
+            notes_per_second,
+            chord,
+            holds,
+            lines,
+            moves_per_beat,
+            seed,
+        } => {
+            check_output(cli, output)?;
+            let settings = urg_editor::stress::Stress {
+                playfield: match playfield {
+                    PlayfieldArg::Ring => urg_editor::stress::StressPlayfield::Ring,
+                    PlayfieldArg::Lines => urg_editor::stress::StressPlayfield::Lines,
+                },
+                seconds: *seconds,
+                bpm: *bpm,
+                notes_per_second: *notes_per_second,
+                chord: *chord,
+                holds: *holds,
+                lines: *lines,
+                moves_per_beat: *moves_per_beat,
+                seed: *seed,
+            };
+            let loaded = load::generated(urg_editor::stress::stress(&settings)?);
+            let diagnostics = save(&loaded, &loaded.document, Format::Urc, output, None, None)?;
+            finish(cli, &diagnostics, None, Some(output.display().to_string()))
         }
         Command::Batch { command } => run_batch(cli, command),
         Command::Completions { shell } => {
