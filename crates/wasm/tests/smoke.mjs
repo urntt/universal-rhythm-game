@@ -659,6 +659,12 @@ assert.equal(urg.focusStep(controls, "play", "right"), "edit");
 assert.equal(urg.focusStep(controls, "play", "down"), undefined);
 assert.deepEqual(JSON.parse(urg.tabOrder(controls)), ["play", "edit"]);
 assert.throws(() => urg.focusStep(controls, "play", "forward"), /invalid focus controls/);
+const mappedNote = JSON.stringify({ attributes: { path: { synced: "arc", value: "custom" } } });
+const syncedNote = JSON.parse(urg.syncNote(mappedNote, JSON.stringify({ path: "line" })));
+assert.deepEqual(syncedNote.outcomes.path, { outcome: "conflict", manual: "custom", mapped: "line" });
+const regenerated = JSON.parse(urg.resolveNote(JSON.stringify(syncedNote.link), "path", '"line"', "regenerate"));
+assert.equal(regenerated.attributes.path.value, "line");
+assert.throws(() => urg.syncNote("5", "{}"), /invalid synced note/);
 assert.deepEqual(JSON.parse(urg.startPage("online", JSON.stringify({ is_offline: true }))), {
     start: "page",
     with: "library",

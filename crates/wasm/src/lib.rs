@@ -338,6 +338,9 @@ pub enum ApiError {
     /// A library entry or an action is not JSON as `planRemoval` takes them (D167).
     #[error("invalid library removal: {0}")]
     Removal(serde_json::Error),
+    /// A mapped note, its mapping result or a resolution is not JSON as `syncNote` and `resolveNote` take them (D170).
+    #[error("invalid synced note: {0}")]
+    Sync(serde_json::Error),
     /// The start page setting or what the host knows at start is not JSON as `startPage` takes them (D168).
     #[error("invalid start page: {0}")]
     Start(serde_json::Error),
@@ -2548,6 +2551,56 @@ pub fn plugin_update(
         &releases,
         &plugin_api(api)?,
     ))
+}
+
+/// A mapped note after syncing it with a new mapping result, and what happened to the attributes that changed or
+/// conflict (`urg_editor::sync`, D170).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SyncedNote {
+    /// The note after the sync.
+    pub link: urg_editor::sync::Link<serde_json::Value>,
+    /// The attributes that changed or conflict, by name.
+    pub outcomes: std::collections::BTreeMap<String, urg_editor::sync::Outcome<serde_json::Value>>,
+}
+
+/// Syncs the mapped note `link`, JSON `{attributes: {name: {synced, value}}, is_unlinked}`, with the mapping result
+/// `mapped`, JSON `{name: value}` (`urg_editor::sync`, D170). Values can be any JSON.
+///
+/// # Errors
+///
+/// [`ApiError::Sync`] for a note or a mapping result that is not such JSON.
+pub fn sync_note(link: &str, mapped: &str) -> Result<SyncedNote, ApiError> {
+    let mut link: urg_editor::sync::Link<serde_json::Value> = serde_json::from_str(link).map_err(ApiError::Sync)?;
+    let mapped: std::collections::BTreeMap<String, serde_json::Value> =
+        serde_json::from_str(mapped).map_err(ApiError::Sync)?;
+    let outcomes = link.sync(mapped);
+    Ok(SyncedNote { link, outcomes })
+}
+
+/// Settles the conflict on the attribute `name` of the mapped note `link` with the mapping result `mapped`, JSON,
+/// keeping the adjustment (`resolution` `keep_manual`) or regenerating it (`regenerate`), or with `resolution`
+/// `restore` drops the adjustment and ignores `mapped` (`urg_editor::sync`, D170). An attribute the note does not
+/// have leaves it as it is.
+///
+/// # Errors
+///
+/// [`ApiError::Sync`] for a note, a value or a resolution that is not such JSON.
+pub fn resolve_note(
+    link: &str,
+    name: &str,
+    mapped: &str,
+    resolution: &str,
+) -> Result<urg_editor::sync::Link<serde_json::Value>, ApiError> {
+    let mut link: urg_editor::sync::Link<serde_json::Value> = serde_json::from_str(link).map_err(ApiError::Sync)?;
+    if resolution == "restore" {
+        link.restore(name);
+    } else {
+        let resolution =
+            serde_json::from_value(serde_json::Value::String(resolution.to_owned())).map_err(ApiError::Sync)?;
+        let mapped = serde_json::from_str(mapped).map_err(ApiError::Sync)?;
+        link.resolve(name, mapped, resolution);
+    }
+    Ok(link)
 }
 
 /// The page URG opens on under the start page `setting` (`library`, `online`, `recent`, `editor` or `last`) and

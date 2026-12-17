@@ -410,6 +410,25 @@ pub fn default_shortcuts() -> Result<String, JsError> {
     serde_json::to_string(&urg_input::shortcuts::Shortcuts::defaults()).map_err(|error| js_error(&error.into()))
 }
 
+/// Syncs a note mapped to another playfield with a new mapping result (D170), as JSON `{link, outcomes}`. `link` is
+/// JSON `{attributes: {name: {synced, value}}, is_unlinked}`, `mapped` is JSON `{name: value}` and values can be any
+/// JSON. `outcomes` lists the attributes that changed or conflict, `{outcome: "updated"}` or `{outcome: "conflict",
+/// manual, mapped}`. Throws for a note or a mapping result that cannot be read.
+#[wasm_bindgen(js_name = syncNote)]
+pub fn sync_note(link: &str, mapped: &str) -> Result<String, JsError> {
+    let synced = crate::sync_note(link, mapped).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&synced).map_err(|error| js_error(&error.into()))
+}
+
+/// Settles a conflict on the attribute `name` of a mapped note (D170) and returns the note as JSON. `mapped` is the
+/// new mapping result as JSON, and `resolution` is `keep_manual`, `regenerate`, or `restore` to drop the
+/// adjustment, which ignores `mapped`. Throws for a note, a value or a resolution that cannot be read.
+#[wasm_bindgen(js_name = resolveNote)]
+pub fn resolve_note(link: &str, name: &str, mapped: &str, resolution: &str) -> Result<String, JsError> {
+    let link = crate::resolve_note(link, name, mapped, resolution).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&link).map_err(|error| js_error(&error.into()))
+}
+
 /// The page URG opens on (D168), as JSON `{start: "page", with}` with a page (`library`, `online`, `recent`,
 /// `editor`, `tools`, `resources`, `profile` or `settings`) or `{start: "welcome", with}` with the welcome page's
 /// ways in (`open_file`, `import`, `browse_online` and `new_project`). `setting` is the player's start page,

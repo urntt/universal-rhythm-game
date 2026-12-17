@@ -1477,6 +1477,26 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn synced_notes_keep_adjustments() {
+    use urg_editor::sync::Outcome;
+    let link = r#"{"attributes": {"beat": {"synced": 8, "value": 8}, "path": {"synced": "arc", "value": "custom"}}}"#;
+    let synced = crate::sync_note(link, r#"{"beat": 7, "path": "line"}"#).unwrap();
+    assert_eq!(synced.outcomes["beat"], Outcome::Updated);
+    assert!(matches!(synced.outcomes["path"], Outcome::Conflict { .. }));
+    let link = serde_json::to_string(&synced.link).unwrap();
+    let kept = crate::resolve_note(&link, "path", r#""line""#, "keep_manual").unwrap();
+    assert_eq!(kept.attributes["path"].synced, "line");
+    assert_eq!(
+        crate::resolve_note(&link, "path", "", "restore").unwrap().manual(),
+        Vec::<&str>::new()
+    );
+    assert!(matches!(
+        crate::resolve_note(&link, "path", "1", "merge"),
+        Err(crate::ApiError::Sync(_))
+    ));
+}
+
+#[test]
 fn the_start_page_follows_the_setting() {
     use urg_platform::start::{Page, Start};
     assert_eq!(

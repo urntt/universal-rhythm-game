@@ -190,6 +190,12 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 没有授予的操作不会执行，制谱器会收到原因。之后可以在设置中随时更改。
 
+## 跨玩法编辑时同步属性
+
+在下落式中调整从圆环式映射来的音符后，URG 按属性分别同步。例如只改了 Slide 的下落式路径，之后在原谱中把它提前半拍，下落式也提前半拍，路径保持你的调整。
+
+如果原谱的路径也改了，工作台会标出冲突，先保留你的调整。你可以保留调整、按原谱重新生成、对比两个版本后再决定，或解除关联独立编辑。其他属性照常同步。随时可以查看调整过的属性，并把选定属性恢复为自动映射。删除原谱音符时，没有调整过的映射音符一并删除，调整过的会询问你一并删除还是保留为独立音符。
+
 ## 用自动演示观察手法
 
 在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
@@ -587,6 +593,12 @@ The first time an editor connects, URG shows its name and the permissions it ask
 - **Edit.** Open files on this computer and replace the current preview with the chart the editor pushes.
 
 URG doesn't carry out anything you haven't granted, and the editor is told why. You can change this later in Settings.
+
+## Keep attributes in sync across playfields
+
+When you adjust a note in Falling that was mapped from Ring, URG syncs each attribute on its own. For example, if you redraw only the Falling path of a Slide and later move the Slide half a beat earlier in the original chart, the Falling note also moves half a beat earlier and keeps your path.
+
+If the original path changes too, the workbench marks a conflict and keeps your adjustment for now. You can keep your adjustment, regenerate it from the original, compare both versions before deciding, or unlink the note to edit it on its own. Other attributes keep syncing. You can list the attributes you adjusted at any time and restore any of them to the automatic mapping. When you delete a note from the original chart, mapped notes you never adjusted are deleted too, and for adjusted ones URG asks whether to delete them or keep them as independent notes.
 
 ## Study a pattern with Auto Play
 

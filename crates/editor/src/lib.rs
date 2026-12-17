@@ -36,9 +36,11 @@
 //! ```
 //!
 //! [`stress`] generates charts for benchmarks, and [`versions`] decides when to autosave, which automatic backups to
-//! rotate out and which version to offer for recovery.
+//! rotate out and which version to offer for recovery. [`sync`] keeps a note mapped to another playfield in step
+//! with its source, one attribute at a time.
 
 pub mod stress;
+pub mod sync;
 pub mod versions;
 
 use std::collections::HashMap;
