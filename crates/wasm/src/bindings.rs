@@ -41,6 +41,47 @@ pub fn calibrate_taps(beats: Vec<f64>, taps: Vec<f64>) -> String {
     crate::suggestion_json(urg_gameplay::calibration::from_taps(&beats, &taps))
 }
 
+/// A visual offset suggestion from a silent test (D183): taps at `taps` to cues drawn at `cues`, playhead seconds
+/// with no offsets applied, less the device's input offset `input` in real seconds. JSON `{"offset", "spread",
+/// "count"}` as `calibrateTaps` gives, positive when frames are seen late, or `null` when no tap is near a cue.
+#[wasm_bindgen(js_name = calibrateVisual)]
+pub fn calibrate_visual(cues: Vec<f64>, taps: Vec<f64>, input: f64) -> String {
+    let seen = urg_gameplay::calibration::from_taps(&cues, &taps);
+    crate::suggestion_json(seen.map(|seen| urg_gameplay::calibration::visual(seen, input)))
+}
+
+/// The touch offset and scale that best explain `samples`, a JSON array `[{target: {x, y}, touch: {x, y}}]` in CSS
+/// pixels (D183), as JSON `{offset_x, offset_y, scale_x, scale_y, error, count}` with `error` the root mean square
+/// distance left after correcting, or `null` for no samples or a position that is not a number. Throws for JSON
+/// that cannot be read.
+#[wasm_bindgen(js_name = fitTouch)]
+pub fn fit_touch(samples: &str) -> Result<String, JsError> {
+    let samples: Vec<urg_input::touch::Sample> =
+        serde_json::from_str(samples).map_err(|error| js_error(&ApiError::Touch(error)))?;
+    serde_json::to_string(&urg_input::touch::fit(&samples)).map_err(|error| js_error(&error.into()))
+}
+
+/// A touch calibration's settings out of range (D183), a JSON array of `offset`, `scale`, `area_scale` and
+/// `border`. `calibration` is JSON `{offset_x, offset_y, scale_x, scale_y, area_scale, border}`, each optional.
+/// Throws for JSON that cannot be read.
+#[wasm_bindgen(js_name = checkTouchCalibration)]
+pub fn check_touch_calibration(calibration: &str) -> Result<String, JsError> {
+    let calibration = touch_calibration(calibration)?;
+    serde_json::to_string(&calibration.check()).map_err(|error| js_error(&error.into()))
+}
+
+/// Where a touch at `x`, `y` (CSS pixels) was meant to land under `calibration` (D183), as JSON `{x, y}`. Throws
+/// for a calibration that cannot be read.
+#[wasm_bindgen(js_name = correctTouch)]
+pub fn correct_touch(calibration: &str, x: f64, y: f64) -> Result<String, JsError> {
+    let corrected = touch_calibration(calibration)?.correct(urg_input::touch::Point { x, y });
+    serde_json::to_string(&corrected).map_err(|error| js_error(&error.into()))
+}
+
+fn touch_calibration(json: &str) -> Result<urg_input::touch::Calibration, JsError> {
+    serde_json::from_str(json).map_err(|error| js_error(&ApiError::Touch(error)))
+}
+
 /// Checks a combination of mods, a JSON array such as `[{"mod": "hidden"}, {"mod": "rate", "rate": 1.5}]`, and
 /// gives JSON `{"conflicts", "blockers", "counts_for_best", "categories"}`: each conflict names the places of two
 /// mods that cannot be on together and why (`twice`, `same_cover` or `opposite`), `blockers` the places of the mods

@@ -234,6 +234,9 @@ pub enum ApiError {
     /// A theme or a system brightness is not JSON or a name as `resolveTheme` takes them (D182).
     #[error("invalid theme: {0}")]
     Theme(serde_json::Error),
+    /// Touch samples or a touch calibration are not JSON as `fitTouch` and `correctTouch` take them (D183).
+    #[error("invalid touch calibration: {0}")]
+    Touch(serde_json::Error),
     /// A use to check rights for is not JSON as `Chart.checkRights` takes it (D179).
     #[error("invalid use: {0}")]
     RightsUse(serde_json::Error),

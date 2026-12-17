@@ -14,6 +14,9 @@
 //!
 //! [`shortcuts`] binds keys, gamepad buttons and touch gestures to interface commands per scene, and checks them.
 //!
+//! [`touch`] corrects where touches land and how far judgment areas reach, per device, and fits the correction to
+//! targets the player touched.
+//!
 //! ```
 //! use urg_input::{Action, Bindings, Keyboard};
 //!
@@ -27,6 +30,7 @@
 
 pub mod focus;
 pub mod shortcuts;
+pub mod touch;
 
 use std::collections::BTreeSet;
 

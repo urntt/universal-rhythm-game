@@ -415,6 +415,13 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 可以保存或导出结果，方便对比不同设备和设置。留意标为估算的数值。需要确认从按键到屏幕实际显示反馈的时间时，可用高速摄影同时记录按键和屏幕。
 
+### 校准画面和触摸
+
+校准中心还提供两种手动启动的校准，结果只作建议，确认后才保存。
+
+- **画面偏移。** 关掉声音，跟随画面上的提示点击。先用跟拍校准设好输入偏移，再做这一项，URG 会从点击的延迟中扣掉输入偏移，得出画面偏移。
+- **触摸位置。** 依次点击屏幕上出现的目标。URG 根据实际触点算出触摸的整体偏移和缩放，并显示修正后仍剩多少误差。也可以调整判定区域的大小，以及最外圈判定区域外多远的触摸仍然有效。每台触摸设备分别保存。
+
 ### 输出设备与各自的设置
 
 每个输出设备分别保存采样率、缓冲区大小、最多同时发声数（默认 64）、低延迟模式、独占模式，以及音频和打击音的校准值。你选择的设备断开时，URG 改用系统默认设备，并换成那个设备保存的设置；设备重新连接后再换回来。设备不支持你为它开启的独占模式、低延迟模式或采样率时，这次会暂时关闭这些设置，但不改动保存的值。第一次使用某个设备时，URG 会建议你先校准。
@@ -875,6 +882,13 @@ Open the calibration center in Settings and start a test manually. Tests leave y
 - **Audio and visuals drift apart.** Run the sync test and compare the offset at the start and end of a long playback session to check for clock drift.
 
 Save or export results to compare devices and settings. Look for values marked as estimates. To measure the time from a keypress to visible feedback, record the key and screen together using a high-speed camera.
+
+### Calibrate the picture and touches
+
+The calibration center also has two calibrations you start yourself. Their results are suggestions, saved only when you confirm them.
+
+- **Picture offset.** With the sound off, tap along with a cue on screen. Set the input offset with tap-along calibration first; URG takes it away from how late your taps land to find the picture offset.
+- **Touch position.** Tap each target that appears on screen. From where your touches land, URG works out how far and how much touches are shifted and stretched, and shows how far off they still are after the correction. You can also change how large the judgment areas are and how far outside the outermost ones a touch still counts. Each touch device keeps its own settings.
 
 ### Output devices and their settings
 

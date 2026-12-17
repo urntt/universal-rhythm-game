@@ -74,6 +74,22 @@ pub fn from_offsets(offsets: impl IntoIterator<Item = f64>) -> Option<Suggestion
     Some(Suggestion { offset, spread, count })
 }
 
+/// The visual offset from a silent test where the player taps to a cue seen on screen (D183), as VISION's visual
+/// calibration needs: `seen` is [`from_taps`] with the playhead times the cue frames were drawn and the playhead times
+/// the taps arrived, no offsets applied, and `input` is the device's input offset in real seconds, as
+/// `urg_playback::Offsets` keeps it. Taps to a seen cue land late by the visual offset plus the input offset, so the
+/// visual offset is what is left after taking `input` away. Spread and count are those of `seen`.
+///
+/// When the input offset came from taps to sound alone with no audio offset set, it holds the audio delay too, and
+/// the result is then the visual offset relative to sound, which is what lines frames up with what is heard.
+#[must_use]
+pub fn visual(seen: Suggestion, input: f64) -> Suggestion {
+    Suggestion {
+        offset: seen.offset - input,
+        ..seen
+    }
+}
+
 /// The median of `values`, sorting them.
 fn median(values: &mut [f64]) -> Option<f64> {
     values.sort_by(f64::total_cmp);
@@ -105,6 +121,14 @@ mod tests {
         assert_eq!(from_offsets([f64::INFINITY]), None);
         let one = from_offsets([-0.01]).unwrap();
         assert_eq!((one.offset, one.spread, one.count), (-0.01, 0.0, 1));
+    }
+
+    #[test]
+    fn the_visual_offset_is_what_the_input_offset_leaves() {
+        let seen = from_taps(&[1.0, 2.0, 3.0], &[1.07, 2.07, 3.07]).unwrap();
+        let shown = visual(seen, 0.03);
+        assert!(close(shown.offset, 0.04));
+        assert_eq!((shown.spread, shown.count), (seen.spread, 3));
     }
 
     #[test]
