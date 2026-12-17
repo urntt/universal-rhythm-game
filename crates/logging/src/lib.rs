@@ -144,14 +144,40 @@ impl Redactor {
     /// `text` with private data replaced by `<user>`, `<email>`, `<redacted>` or the labels given to
     /// [`Redactor::hide`].
     pub fn redact(&self, text: &str) -> String {
+        // Labels already in the text are left alone, so that a name such as `user` does not turn `<user>` into
+        // `<<account>>` when a redacted line is redacted again.
+        let mut labels: Vec<String> = ["user", "email", "redacted"]
+            .iter()
+            .map(|label| format!("<{label}>"))
+            .collect();
+        labels.extend(self.secrets.iter().map(|(_, label)| format!("<{label}>")));
         let mut text = text.to_owned();
         for (secret, label) in &self.secrets {
-            text = text.replace(secret.as_str(), &format!("<{label}>"));
+            text = replace_outside(&text, secret, &format!("<{label}>"), &labels);
         }
         let text = hide_home_folders(&text);
         let text = hide_emails(&text);
         hide_secret_values(&text)
     }
+}
+
+/// `text` with each `secret` outside the `labels` replaced by `label`.
+fn replace_outside(text: &str, secret: &str, label: &str, labels: &[String]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut plain = 0;
+    let mut index = 0;
+    while index < text.len() {
+        if let Some(found) = labels.iter().find(|known| text[index..].starts_with(known.as_str())) {
+            out.push_str(&text[plain..index].replace(secret, label));
+            out.push_str(found);
+            index += found.len();
+            plain = index;
+        } else {
+            index += text[index..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    out.push_str(&text[plain..].replace(secret, label));
+    out
 }
 
 /// Whether `c` ends a user name in a path, which may hold spaces, as `C:\Users\Bob Smith\` does.

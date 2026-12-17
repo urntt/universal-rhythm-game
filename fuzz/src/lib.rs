@@ -393,3 +393,32 @@ fn play_lines(
     auto.finish();
     assert_eq!(auto.judgments().len(), auto.note_count(), "auto play judges every line note once");
 }
+
+/// Redacts and filters a log line. The input is text; its first line, when there is another after it, is a name to
+/// hide.
+///
+/// Redacting must not panic, must hide the name, and must give the same text when run again on its own result. A
+/// filter by the text of the line must show the entry.
+pub fn exercise_logs(input: &[u8]) {
+    let text = String::from_utf8_lossy(input);
+    let (name, line) = text.split_once('\n').unwrap_or(("", &text));
+    let mut redactor = urg_logging::Redactor::new();
+    redactor.hide(name, "account");
+    let redacted = redactor.redact(line);
+    assert_eq!(redactor.redact(&redacted), redacted, "redacting again changes nothing");
+    let in_label = ["<user>", "<email>", "<redacted>", "<account>"].iter().any(|label| label.contains(name));
+    if name.chars().count() >= 3 && !name.contains(['<', '>']) && !in_label {
+        assert!(!redacted.contains(name), "the hidden name is gone");
+    }
+    let entry = urg_logging::Entry {
+        at: 0,
+        level: urg_logging::Level::Info,
+        module: "fuzz".to_owned(),
+        message: redacted.clone(),
+    };
+    let filter = urg_logging::Filter {
+        text: Some(redacted),
+        ..urg_logging::Filter::default()
+    };
+    assert!(filter.matches(&entry), "an entry matches its own text");
+}

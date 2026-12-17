@@ -24,6 +24,7 @@ urg-format-rpe = { path = "../crates/formats/rpe" }
 urg-format-simai = { path = "../crates/formats/simai" }
 urg-gameplay = { path = "../crates/gameplay" }
 urg-library = { path = "../crates/library" }
+urg-logging = { path = "../crates/logging" }
 urg-playback = { path = "../crates/playback" }
 urg-urc = { path = "../crates/urc" }
 
@@ -97,6 +98,13 @@ bench = false
 [[bin]]
 name = "judges"
 path = "fuzz_targets/judges.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "logs"
+path = "fuzz_targets/logs.rs"
 test = false
 doc = false
 bench = false

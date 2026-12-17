@@ -140,6 +140,7 @@ proptest! {
     fn redacting_never_panics_and_is_stable(text in "\\PC{0,80}") {
         let mut redactor = Redactor::new();
         redactor.hide("secret", "account");
+        redactor.hide("count", "name");
         let once = redactor.redact(&text);
         prop_assert_eq!(redactor.redact(&once), once.clone());
     }

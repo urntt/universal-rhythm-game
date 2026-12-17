@@ -512,6 +512,7 @@ dependencies = [
  "urg-format-simai",
  "urg-gameplay",
  "urg-library",
+ "urg-logging",
  "urg-playback",
  "urg-urc",
 ]
@@ -534,6 +535,13 @@ dependencies = [
  "serde",
  "urg-gameplay",
  "urg-urc",
+]
+
+[[package]]
+name = "urg-logging"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
