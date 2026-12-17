@@ -342,6 +342,24 @@ enum Command {
         #[arg(long)]
         level: Option<String>,
     },
+    /// Print the credits of the chart data and each resource, with their licences, and list possible licensing
+    /// problems for the use given. The problems are only hints and do not change the exit status.
+    Credits {
+        /// A chart file or folder, or `-` for standard input.
+        input: PathBuf,
+        /// The input format, when it cannot be detected.
+        #[arg(long)]
+        format: Option<Format>,
+        /// The level folder to read from an AstroDX package that holds several.
+        #[arg(long)]
+        level: Option<String>,
+        /// Check for a use that earns money.
+        #[arg(long)]
+        commercial: bool,
+        /// Check for passing the files on to others, as sharing a package does.
+        #[arg(long)]
+        redistribute: bool,
+    },
     /// Measure what makes each chart hard: note density, chords, long notes, rhythm and tempo, with a difficulty
     /// radar, and list where a judgment line flashes too fast.
     Analyze {
@@ -776,6 +794,34 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Credits {
+            input,
+            format,
+            level,
+            commercial,
+            redistribute,
+        } => {
+            let loaded = load_level(input, *format, level.as_deref())?;
+            let use_ = urg_urc::rights::Use {
+                commercial: *commercial,
+                redistribute: *redistribute,
+            };
+            let concerns = urg_urc::rights::check(&loaded.document, use_);
+            if cli.json {
+                let report = serde_json::json!({
+                    "credits": urg_urc::rights::credits(&loaded.document),
+                    "concerns": concerns,
+                    "not_distributable": urg_urc::rights::not_distributable(&loaded.document),
+                });
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print!("{}", urg_urc::rights::credits_text(&loaded.document));
+                for concern in &concerns {
+                    println!("note: {}", describe_concern(concern));
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Analyze {
             input,
             format,
@@ -1148,5 +1194,29 @@ fn main() -> ExitCode {
             }
             ExitCode::FAILURE
         }
+    }
+}
+
+/// One line on a licensing concern for `urg credits`.
+fn describe_concern(concern: &urg_urc::rights::Concern) -> String {
+    use urg_urc::rights::{Concern, Item};
+    match concern {
+        Concern::ChartsUnlicensed => "the chart data has no licence yet".to_owned(),
+        Concern::Unknown { resource } => format!("nothing is known about the rights of `{resource}`"),
+        Concern::OnlyDefault { resource } => {
+            format!("`{resource}` only has the project default licence; check that it is really yours")
+        }
+        Concern::ChangedNoDerivatives { resource } => {
+            format!("`{resource}` was changed, but its licence allows no changed versions")
+        }
+        Concern::ShareAlike { resource } => {
+            format!("`{resource}` was changed, and its licence asks changed versions to keep the same licence")
+        }
+        Concern::NonCommercial { item: Item::Charts } => "the chart data may not be used commercially".to_owned(),
+        Concern::NonCommercial {
+            item: Item::Resource { id },
+        } => format!("`{id}` may not be used commercially"),
+        Concern::NotDistributable { resource } => format!("`{resource}` may not be passed on"),
+        Concern::CustomTerms { resource } => format!("`{resource}` has custom terms to read"),
     }
 }

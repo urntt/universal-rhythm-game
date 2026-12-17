@@ -2030,3 +2030,38 @@ fn analyze_measures_each_chart() {
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("nope"));
 }
+
+#[test]
+fn credits_list_licences_and_concerns() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let mut document = urg_urc::Document::new();
+    document
+        .charts
+        .push(urg_urc::Chart::new("master", urg_core::Rational::from(120)));
+    let mut rights = urg_urc::rights::Rights::new(urg_urc::rights::License::CcBy);
+    rights.authors = vec!["Mapper".into()];
+    document.metadata.rights = Some(rights);
+    document.resources.push(urg_urc::Resource {
+        id: "music".into(),
+        kind: urg_urc::ResourceKind::Music,
+        path: "track.ogg".into(),
+        rights: Some(urg_urc::rights::Rights::new(
+            urg_urc::rights::License::AllRightsReserved,
+        )),
+        extensions: Default::default(),
+    });
+    let file = dir.path().join("song.json");
+    fs::write(&file, urg_urc::package::document_to_json(&document).unwrap()).unwrap();
+
+    let text = urg(&["credits", "--redistribute", path(&file)]);
+    assert!(text.status.success(), "{}", String::from_utf8_lossy(&text.stderr));
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    assert!(
+        stdout.contains("Charts\n  Authors: Mapper\n  License: CC BY https://creativecommons.org/licenses/by/4.0/")
+    );
+    assert!(stdout.contains("note: `music` may not be passed on"));
+    let report = json(&urg(&["--json", "credits", path(&file)]));
+    assert_eq!(report["credits"][1]["id"], "music");
+    assert_eq!(report["concerns"].as_array().map(Vec::len), Some(0));
+    assert_eq!(report["not_distributable"], serde_json::json!(["music"]));
+}
