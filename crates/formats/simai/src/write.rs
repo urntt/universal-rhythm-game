@@ -235,6 +235,8 @@ impl Writer<'_> {
         let mut from = start;
         let marks = Self::modifiers(track.modifiers, ignore_speed);
         let last = track.segments.len().saturating_sub(1);
+        let wait = self.normalize(track.wait, beat);
+        let mut segment_start = wait.end_beat(beat, self.tempo).unwrap_or(beat);
         for (index, segment) in track.segments.iter().enumerate() {
             text.push_str(&Self::shape(from, &segment.shape));
             if let Some(via) = segment.via {
@@ -250,11 +252,13 @@ impl Writer<'_> {
                 }
                 SlideDuration::PerSegment(spans) => {
                     let span = spans.get(index).copied().unwrap_or(Span::ZERO);
+                    let start = segment_start;
+                    segment_start = span.end_beat(start, self.tempo).unwrap_or(start);
                     if index == 0 {
                         text.push_str(&self.slide_bracket(track.wait, span, beat, object));
                     } else {
                         let here = self.tempo.bpm_at(beat);
-                        let span = self.normalize(span, beat);
+                        let span = self.normalize(span, start);
                         let bracket = match span {
                             Span::FixedTempo { beats, bpm } if bpm == here => self.ratio(beats),
                             Span::FixedTempo { beats, bpm } => {

@@ -209,10 +209,8 @@ impl Context<'_> {
     ) -> Result<Vec<ObjectId>, ConversionError> {
         let tempo = self.tempo;
         let hit = tempo.seconds_at(beat).map_err(|_| self.overflow())?;
-        let begin = hit
-            .checked_add(track.wait.seconds_from(beat, tempo).map_err(|_| self.overflow())?)
-            .map_err(|_| self.overflow())?;
-        let length = track.duration.total_seconds(beat, tempo).map_err(|_| self.overflow())?;
+        let (wait, length) = track.seconds(beat, tempo).map_err(|_| self.overflow())?;
+        let begin = hit.checked_add(wait).map_err(|_| self.overflow())?;
         let finish = begin.checked_add(length).map_err(|_| self.overflow())?;
         let first_beat = tempo.beat_at(begin).map_err(|_| self.overflow())?;
         let last_beat = tempo.beat_at(finish).map_err(|_| self.overflow())?;

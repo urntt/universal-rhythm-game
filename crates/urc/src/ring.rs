@@ -350,7 +350,10 @@ pub enum SlideDuration {
 }
 
 impl SlideDuration {
-    /// Returns the total length in seconds.
+    /// Returns the total length in seconds when the movement starts at beat `start`.
+    ///
+    /// Each per-segment span starts where the previous one ends, so a length in beats follows the tempo changes
+    /// that fall inside its own segment.
     ///
     /// # Errors
     ///
@@ -360,8 +363,10 @@ impl SlideDuration {
             Self::Total(span) => span.seconds_from(start, tempo),
             Self::PerSegment(spans) => {
                 let mut total = Rational::ZERO;
+                let mut from = start;
                 for span in spans {
-                    total = total.checked_add(span.seconds_from(start, tempo)?)?;
+                    total = total.checked_add(span.seconds_from(from, tempo)?)?;
+                    from = span.end_beat(from, tempo)?;
                 }
                 Ok(total)
             }
@@ -382,6 +387,25 @@ pub struct SlideTrack {
     /// Flags of the path itself, such as a break slide.
     #[serde(default, skip_serializing_if = "NoteModifiers::is_empty")]
     pub modifiers: NoteModifiers,
+}
+
+impl SlideTrack {
+    /// Returns the wait and the movement in seconds for a head at beat `head`.
+    ///
+    /// The wait starts at the head and the movement starts where the wait ends.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the exact result does not fit.
+    pub fn seconds(
+        &self,
+        head: Rational,
+        tempo: &urg_core::TempoMap,
+    ) -> Result<(Rational, Rational), urg_core::TempoError> {
+        let wait = self.wait.seconds_from(head, tempo)?;
+        let moving = self.wait.end_beat(head, tempo)?;
+        Ok((wait, self.duration.total_seconds(moving, tempo)?))
+    }
 }
 
 /// The kind of a ring note and its kind-specific data.
@@ -533,6 +557,51 @@ impl schemars::JsonSchema for TouchArea {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slide_lengths_in_beats_start_where_the_movement_starts() {
+        // 120 BPM until beat 2, then 60 BPM: a beat lasts 1/2 s before the change and 1 s after it.
+        let tempo = urg_core::TempoMap::new(vec![
+            urg_core::TempoChange {
+                beat: Rational::ZERO,
+                bpm: Rational::from_integer(120),
+            },
+            urg_core::TempoChange {
+                beat: Rational::from_integer(2),
+                bpm: Rational::from_integer(60),
+            },
+        ])
+        .unwrap();
+        let segment = SlideSegment {
+            shape: SlideShape::Straight,
+            end: Key::new(5).unwrap(),
+            via: None,
+        };
+        let beats = |count| Span::Beats(Rational::from_integer(count));
+        let track = |duration| SlideTrack {
+            segments: vec![segment.clone(), segment.clone()],
+            wait: beats(1),
+            duration,
+            modifiers: NoteModifiers::default(),
+        };
+        // The movement starts at beat 2, after the change, so its two beats take 2 s.
+        let total = track(SlideDuration::Total(beats(2)));
+        assert_eq!(
+            total.seconds(Rational::ONE, &tempo).unwrap(),
+            (Rational::new(1, 2).unwrap(), Rational::from_integer(2))
+        );
+        // From a head at beat 0 the movement starts at beat 1: one beat before the change and one after it.
+        assert_eq!(
+            total.seconds(Rational::ZERO, &tempo).unwrap().1,
+            Rational::new(3, 2).unwrap()
+        );
+        // Each segment starts where the one before it ends.
+        let per_segment = track(SlideDuration::PerSegment(vec![beats(1), beats(1)]));
+        assert_eq!(
+            per_segment.seconds(Rational::ZERO, &tempo).unwrap().1,
+            Rational::new(3, 2).unwrap()
+        );
+    }
 
     #[test]
     fn keys_rotate_around_the_ring() {

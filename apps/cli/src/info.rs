@@ -85,12 +85,13 @@ fn last_beat(chart: &Chart) -> Rational {
                 RingNoteKind::Slide { tracks, .. } => tracks
                     .iter()
                     .filter_map(|track| {
+                        let (wait, length) = track.seconds(note.beat, tempo).ok()?;
                         let seconds = tempo
                             .seconds_at(note.beat)
                             .ok()?
-                            .checked_add(track.wait.seconds_from(note.beat, tempo).ok()?)
+                            .checked_add(wait)
                             .ok()?
-                            .checked_add(track.duration.total_seconds(note.beat, tempo).ok()?)
+                            .checked_add(length)
                             .ok()?;
                         tempo.beat_at(seconds).ok()
                     })
