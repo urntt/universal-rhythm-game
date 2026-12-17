@@ -165,6 +165,19 @@ fn round(value: f64, decimals: i32) -> f64 {
     if rounded == 0.0 { 0.0 } else { rounded }
 }
 
+/// The offset as the number to write: exact when its shortest decimal reads back as the same value, otherwise
+/// rounded to [`TIME_DECIMALS`] digits and reported. A tiny offset such as `1e-32` has a shortest decimal with more
+/// digits than the reader can hold exactly, so writing it unrounded would give a file that cannot be read back.
+fn offset(exact: Rational, losses: &mut Losses) -> f64 {
+    let value = exact.to_f64();
+    if Rational::from_f64_decimal(value).is_ok_and(|read| read == exact) {
+        value
+    } else {
+        losses.add("pgr.export.offset_rounded", None);
+        round(value, TIME_DECIMALS)
+    }
+}
+
 /// Counts of content that official charts cannot hold, reported once each after writing.
 #[derive(Default)]
 struct Losses {
@@ -187,6 +200,10 @@ fn loss_message(code: &str, count: usize) -> String {
         "pgr.export.time_rounded" => format!(
             "{count} time(s) are not exact decimals in 1/32 beats and were rounded to {TIME_DECIMALS} digits; write \
              RPE to keep them exact"
+        ),
+        "pgr.export.offset_rounded" => format!(
+            "the offset is not an exact decimal and was rounded to {TIME_DECIMALS} digits of a second; write RPE to \
+             keep it exact"
         ),
         "pgr.export.layers" => {
             format!("{count} line(s) have several event layers; official charts have one, so the values were added")
@@ -541,9 +558,10 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
         .iter()
         .filter_map(|line| line.get("numOfNotes").and_then(Value::as_u64))
         .sum();
+    let offset = offset(chart.timing.offset, &mut clock.losses);
     let root = json!({
         "formatVersion": 3,
-        "offset": chart.timing.offset.to_f64(),
+        "offset": offset,
         "numOfNotes": total,
         "judgeLineList": lines,
     });
@@ -863,6 +881,26 @@ mod tests {
         assert_eq!(line["judgeLineMoveEvents"][0]["start"], 0.7);
         assert_eq!(line["notesAbove"].as_array().unwrap().len(), 1);
         assert_eq!(line["notesAbove"][0]["type"], 4);
+    }
+
+    #[test]
+    fn an_offset_without_a_short_decimal_is_rounded_so_it_reads_back() {
+        let mut tiny = chart(Vec::new());
+        tiny.timing.offset = "246519/20000000000000000000000000000000000000"
+            .parse()
+            .expect("a rational");
+        let (written, codes) = write(&tiny);
+        assert_eq!(codes, ["pgr.export.offset_rounded"]);
+        assert_eq!(written["offset"], 0.0);
+        let mut exact = chart(Vec::new());
+        exact.timing.offset = "-0.125".parse().expect("a rational");
+        let (written, codes) = write(&exact);
+        assert!(codes.is_empty());
+        assert_eq!(written["offset"], -0.125);
+        let mut huge = chart(Vec::new());
+        huge.timing.offset = i128::MAX.to_string().parse().expect("a rational");
+        let bytes = write_chart(&huge).expect("the chart writes").0;
+        assert!(Pgr.import(&bytes).is_ok(), "the largest offset reads back");
     }
 
     #[test]

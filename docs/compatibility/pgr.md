@@ -52,7 +52,7 @@ Phira 遇到不认识的音符种类、字段缺失或类型不对时整张谱�
 - 官方事件都是线性的。带缓动的事件切成 16 段直线，并报告 `pgr.export.easing`。
 - 官方流速事件在区间内不变。渐变的流速改为这一段的平均值，走过的距离与线性渐变相同，并报告 `pgr.export.speed_tween`。
 - 音符和流速事件的 `floorPosition` 按写出的流速事件重新计算，即从 0 秒起流速对秒数的累积，官方游戏用它定位音符。`numOfNotes`、`numOfNotesAbove` 和 `numOfNotesBelow` 按写出的音符计数。
-- 时间写成小数。无法用有限小数准确表示的时间（如三连音）保留 6 位小数，并报告 `pgr.export.time_rounded`。
+- 时间写成小数。无法用有限小数准确表示的时间（如三连音）保留 6 位小数，并报告 `pgr.export.time_rounded`。偏移同样处理：写出后读不回原值的偏移（如 1/3 秒，或小到写成小数后位数太多的值）保留 6 位小数，并报告 `pgr.export.offset_rounded`。
 - 官方谱面只有谱面本身，曲名、曲师等信息和音乐、曲绘不写入其中；`urg convert` 写成文件夹时资源文件放在旁边。需要保留信息时写成 Phira 谱面包。
 - 一首曲子有多张判定线谱面时只写一张，用 `--chart` 选择，默认为第一张判定线谱面。没有判定线谱面时报错，先用 `--playfield lines` 转换。
 
@@ -64,6 +64,7 @@ Phira 遇到不认识的音符种类、字段缺失或类型不对时整张谱�
 | --- | --- |
 | `pgr.export.tempo` | 谱面有 BPM 变化，时间按秒换算为第一个 BPM 下的时间 |
 | `pgr.export.time_rounded` | 时间无法用有限小数准确表示，已保留 6 位小数 |
+| `pgr.export.offset_rounded` | 偏移写出后读不回原值，已保留 6 位小数 |
 | `pgr.export.layers` | 判定线有多个事件层，已把值相加 |
 | `pgr.export.easing` | 带缓动的事件切成了直线段 |
 | `pgr.export.speed_tween` | 渐变流速改为平均值 |
