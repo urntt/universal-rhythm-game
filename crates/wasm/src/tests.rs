@@ -2007,6 +2007,26 @@ fn share_links_are_written_from_json() {
 }
 
 #[test]
+fn templates_are_checked_and_filled_from_json() {
+    let template = r#"{"name": "Spin", "params": [{"name": "beats", "kind": {"type": "beats", "default": 8}}],
+        "content": {"end": {"$param": "beats", "scale": 0.5}}}"#;
+    assert!(crate::check_template(template).unwrap().is_empty());
+    assert_eq!(
+        crate::instantiate_template(template, r#"{"beats": 16}"#).unwrap(),
+        serde_json::json!({"end": 8.0})
+    );
+    assert!(matches!(
+        crate::instantiate_template(template, r#"{"beats": -1}"#),
+        Err(ApiError::Template(urg_editor::templates::TemplateError::BadValue(_)))
+    ));
+    assert!(matches!(
+        crate::instantiate_template(template, "[]"),
+        Err(ApiError::TemplateJson(_))
+    ));
+    assert!(matches!(crate::check_template("{}"), Err(ApiError::TemplateJson(_))));
+}
+
+#[test]
 fn sync_settings_decide_when_and_what_to_copy() {
     use urg_storage::sync::{Action, Problem, Timing};
     let settings = r#"{"target": {"kind": "web_dav", "url": "http://dav.example"}, "categories": ["scores"],

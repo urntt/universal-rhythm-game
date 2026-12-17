@@ -41,7 +41,8 @@
 //! [`clipboard`] copies selected notes and lines from one chart into another, and [`overlay`] places the notes of
 //! other difficulties over the chart being edited. [`snap`] keeps placed and dragged notes on a grid of beat
 //! divisions. [`workbench`] brings back the selection, the cursor and the zoom after a test playback or a test
-//! play.
+//! play. [`templates`] keeps animations, effects and presentation sections for reuse, with the parameters their
+//! maker lets others choose.
 //!
 //! The history can be browsed and jumped through with [`Project::go_to`], kept within a number of steps and a size,
 //! and saved with [`Project::save_history`] to carry on undoing after the project is closed and opened again
@@ -53,6 +54,7 @@ pub mod overlay;
 pub mod snap;
 pub mod stress;
 pub mod sync;
+pub mod templates;
 pub mod versions;
 pub mod workbench;
 

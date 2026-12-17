@@ -453,6 +453,28 @@ pub fn resolve_theme(theme: &str, system: Option<String>, artwork: Option<Vec<u8
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// What is wrong with a presentation template (D196). `template` is JSON `{format, name, description, params,
+/// content}`: each parameter is `{name, label, kind}` with `kind` `{type, default}` and `type` one of `number` and
+/// `integer` (with optional `min` and `max`), `beats`, `color`, `texture`, `sound`, `text` or `toggle`; the content
+/// holds placeholders `{"$param": name}`, optionally with numeric `scale` and `offset`. Returns a JSON array of
+/// `{kind, ...}` problems, where `unused` alone still lets the template be filled in. Throws for a template that
+/// cannot be read.
+#[wasm_bindgen(js_name = checkTemplate)]
+pub fn check_template(template: &str) -> Result<String, JsError> {
+    let problems = crate::check_template(template).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&problems).map_err(|error| js_error(&error.into()))
+}
+
+/// Fills in a presentation template (D196): `values` is a JSON object from parameter names to the chosen values,
+/// and parameters left out take their defaults. Returns the content as JSON with every placeholder replaced. Throws
+/// for a template with a problem other than an unused parameter, an unknown name or a value its parameter does not
+/// take.
+#[wasm_bindgen(js_name = instantiateTemplate)]
+pub fn instantiate_template(template: &str, values: &str) -> Result<String, JsError> {
+    let content = crate::instantiate_template(template, values).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&content).map_err(|error| js_error(&error.into()))
+}
+
 /// What sync settings do now (D195). `settings` is JSON `{target, categories, mode, wifi_only}`, each optional:
 /// `target` is `{kind: "official"}`, `{kind: "server", host}`, `{kind: "web_dav", url}` or `{kind: "s3", endpoint,
 /// bucket, prefix}`, and `mode` is `automatic` or `manual`. `network` is `offline`, `wifi` or `metered`; `asked`

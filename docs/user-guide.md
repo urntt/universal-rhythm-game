@@ -245,6 +245,12 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 在工作台中可以随时试播（自动播放，隐藏编辑工具）或试玩（亲自操作音符），使用尚未保存的修改。可以从歌曲开头、时间轴光标处或输入的时间开始。退出后，工作台回到进入前打开的难度、选中的对象、光标位置和缩放比例。试播期间如果在别处删除了选中的音符或判定线，这些对象不再选中，工作台会列出它们；整个难度被删除时，工作台不打开任何难度。
 
+## 保存和复用演出模板
+
+可以把一段动画、特效、判定线组合或完整的演出片段保存为模板，在当前谱面或其他工程中复用，也可以分享给其他谱师。保存时，你决定哪些值可以由使用者调整，例如颜色、持续拍数、重复次数、纹理和音效，并为每一项设置默认值和允许的范围。
+
+复用模板时，只需调整这些值，其余部分保持原样。例如，把副歌演出的持续时间从 8 拍改成 16 拍，原来在第 4 拍转到一半的判定线会改在第 8 拍转到一半。纹理和音效只能引用模板或工程内的文件。模板引用了不存在的参数、默认值超出范围或某个参数从未用到时，URG 会提示；只有从未用到的参数不影响使用。
+
 ## 用自动演示观察手法
 
 在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
@@ -753,6 +759,12 @@ While editing one difficulty, you can show the notes of other difficulties over 
 ## Test playback and test play
 
 From the workbench you can start a test playback (the chart plays itself and the editing tools are hidden) or a test play (you play the notes) at any time, with your unsaved changes. Start from the beginning of the song, from the timeline cursor or from a time you enter. When you leave, the workbench goes back to the difficulty, the selected objects, the cursor position and the zoom from before. If selected notes or judgment lines were deleted elsewhere meanwhile, they are no longer selected and the workbench lists them; if the whole difficulty was deleted, no difficulty is open.
+
+## Save and reuse presentation templates
+
+You can save an animation, an effect, a group of judgment lines or a whole presentation section as a template, reuse it in this chart or in other projects, and share it with other charters. When you save it, you decide which values others can adjust, such as colors, durations in beats, repeat counts, textures and sounds, and give each a default and an allowed range.
+
+When you reuse a template, you only adjust those values, and everything else stays as it was. For example, if you change a chorus effect from 8 beats to 16, a judgment line that was halfway through its turn at beat 4 is now halfway at beat 8. Textures and sounds can only point to files inside the template or project. URG warns you when a template uses a value it doesn't define, has a default outside its range, or has a value it never uses. Only an unused value still lets you use the template.
 
 ## Study a pattern with Auto Play
 

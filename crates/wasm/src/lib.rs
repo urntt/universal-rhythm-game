@@ -246,6 +246,12 @@ pub enum ApiError {
     /// A share link could not be written or read (D191).
     #[error(transparent)]
     Share(#[from] urg_protocol::share::ShareError),
+    /// A presentation template or its values are not JSON as `instantiateTemplate` takes them (D196).
+    #[error("invalid template: {0}")]
+    TemplateJson(serde_json::Error),
+    /// A presentation template cannot be filled in (D196).
+    #[error(transparent)]
+    Template(#[from] urg_editor::templates::TemplateError),
     /// Sync settings, a network kind or a category cannot be read (D195).
     #[error("invalid sync settings: {0}")]
     CloudSync(serde_json::Error),
@@ -3154,6 +3160,29 @@ pub fn resolve_theme(theme: &str, system: Option<&str>, artwork: Option<&[u8]>) 
         accent: theme.accent_color(artwork, shade),
         problems: theme.check(),
     })
+}
+
+/// What is wrong with the presentation template `template`, JSON (`urg_editor::templates`, D196).
+///
+/// # Errors
+///
+/// [`ApiError::TemplateJson`] for a template that is not such JSON.
+pub fn check_template(template: &str) -> Result<Vec<urg_editor::templates::Problem>, ApiError> {
+    let template: urg_editor::templates::Template = serde_json::from_str(template).map_err(ApiError::TemplateJson)?;
+    Ok(template.check())
+}
+
+/// The content of the presentation template `template`, JSON, filled in with `values`, a JSON object from
+/// parameter names to values (D196).
+///
+/// # Errors
+///
+/// [`ApiError::TemplateJson`] for a template or values that are not such JSON, and [`ApiError::Template`] when the
+/// template has a problem or a value is not one its parameter takes.
+pub fn instantiate_template(template: &str, values: &str) -> Result<serde_json::Value, ApiError> {
+    let template: urg_editor::templates::Template = serde_json::from_str(template).map_err(ApiError::TemplateJson)?;
+    let values: BTreeMap<String, serde_json::Value> = serde_json::from_str(values).map_err(ApiError::TemplateJson)?;
+    Ok(template.instantiate(&values)?)
 }
 
 /// What sync settings come to now (`urg_storage::sync`, D195).

@@ -864,6 +864,17 @@ assert.deepEqual(
     ["example.org", true, "play", "c1"],
 );
 assert.throws(() => urg.openShareLink("https://example.org/s/room/a"), /unknown kind/);
+const spinTemplate = JSON.stringify({
+    name: "Spin",
+    params: [{ name: "color", kind: { type: "color", default: "#FFFFFF" } }],
+    content: { line: { $param: "color" }, raw: { $literal: { $param: "x" } } },
+});
+assert.deepEqual(JSON.parse(urg.checkTemplate(spinTemplate)), []);
+assert.deepEqual(JSON.parse(urg.instantiateTemplate(spinTemplate, JSON.stringify({ color: "#FF0000" }))), {
+    line: "#FF0000",
+    raw: { $param: "x" },
+});
+assert.throws(() => urg.instantiateTemplate(spinTemplate, JSON.stringify({ size: 1 })), /not a parameter/);
 const syncSettings = JSON.stringify({ target: { kind: "official" }, categories: ["scores"], mode: "manual" });
 assert.deepEqual(JSON.parse(urg.syncTiming(syncSettings, "wifi", true)), { timing: "now", problem: null });
 assert.equal(JSON.parse(urg.syncTiming(syncSettings, "wifi", false)).timing, "idle");
