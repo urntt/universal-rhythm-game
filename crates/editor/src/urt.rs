@@ -128,27 +128,32 @@ pub struct Contents {
 }
 
 /// Something wrong with a package.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Error)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Problem {
     /// It is newer than this reads.
+    #[error("template package format {format} is newer than this version reads")]
     Format {
         /// Its format version.
         format: u32,
     },
     /// The ID or the name is empty.
+    #[error("the template package has no ID or no name")]
     Name,
     /// A file the item names is not in the package, or is not a path inside it.
+    #[error("{path} is not in the package")]
     MissingFile {
         /// The path.
         path: String,
     },
     /// The presentation template has a problem.
+    #[error("{problem}")]
     Presentation {
         /// The problem.
         problem: crate::templates::Problem,
     },
     /// The note template has a problem.
+    #[error("{problem}")]
     Note {
         /// The problem.
         problem: crate::notes::Problem,

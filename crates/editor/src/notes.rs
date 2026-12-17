@@ -215,54 +215,65 @@ fn format_version() -> u32 {
 }
 
 /// A problem with a template.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Problem {
     /// The template is newer than this reads.
+    #[error("note template version {version} is newer than this version reads")]
     Version {
         /// Its version.
         version: u32,
     },
     /// The name is empty or longer than [`MAX_NAME`].
+    #[error("the note template has no name, or a name that is too long")]
     Name,
     /// No steps, or more than [`MAX_STEPS`].
+    #[error("the note template has no steps, or too many")]
     StepCount,
     /// A step's beat or length is negative or not finite.
+    #[error("step {step} has a beat or length that is negative or not finite")]
     Time {
         /// The step.
         step: usize,
     },
     /// A direction comes first, or after something other than a flick or a follow.
+    #[error("step {step} gives a direction to nothing: it must follow a flick or a follow")]
     LoneDirection {
         /// The step.
         step: usize,
     },
     /// A direction's angle is not finite, or its tolerance is not above 0 and at most 180.
+    #[error("step {step} has an angle that is not finite or a tolerance outside 0 to 180")]
     Angle {
         /// The step.
         step: usize,
     },
     /// A repeat asks for fewer than two actions, or an analog value is outside -1 to 1.
+    #[error("step {step} repeats fewer than two times, or has an analog value outside -1 to 1")]
     Amount {
         /// The step.
         step: usize,
     },
     /// A motion has no name.
+    #[error("step {step} is a motion with no name")]
     Motion {
         /// The step.
         step: usize,
     },
     /// A step waits for itself, a later step or one that does not exist.
+    #[error("step {step} waits for itself, a later step or a step that does not exist")]
     Trigger {
         /// The step.
         step: usize,
     },
     /// A group has fewer than two steps, names one twice or one that does not exist.
+    #[error("group {group} has fewer than two steps, or names a step twice or one that does not exist")]
     Group {
         /// The group.
         group: usize,
     },
     /// The scoring does not have one stage for each step that is one.
+    #[error("the scoring has {got} stages, but the steps make {expected}")]
     Stages {
         /// The stages the steps make.
         expected: usize,
@@ -270,6 +281,7 @@ pub enum Problem {
         got: usize,
     },
     /// The scoring cannot be evaluated, such as weights that do not fit; the text says why.
+    #[error("the scoring cannot be evaluated: {reason}")]
     Scoring {
         /// Why.
         reason: String,

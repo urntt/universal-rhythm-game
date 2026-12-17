@@ -2143,3 +2143,44 @@ fn credits_list_licences_and_concerns() {
     assert_eq!(report["concerns"].as_array().map(Vec::len), Some(0));
     assert_eq!(report["not_distributable"], serde_json::json!(["music"]));
 }
+
+#[test]
+fn inspect_lists_package_problems_and_exits_with_their_status() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let write = |name: &str, files: &[(&str, &[u8])]| {
+        let path = folder.path().join(name);
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).expect("the package is writable"));
+        for (file, bytes) in files {
+            zip.start_file(*file, zip::write::SimpleFileOptions::default())
+                .expect("the entry starts");
+            zip.write_all(bytes).expect("the entry is written");
+        }
+        zip.finish().expect("the package is written");
+        path
+    };
+    let good = write(
+        "good.urt",
+        &[(
+            "template.json",
+            br#"{"id": "intro", "name": "Intro", "item": {"kind": "clip", "body": {
+            "ring_notes": [], "lines": [], "line_notes": [], "start": "0", "unparented": []
+        }}}"#,
+        )],
+    );
+    let output = urg(&["inspect", path(&good)]);
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).starts_with("Template package intro (Intro)"));
+
+    let bad = write(
+        "bad.urs",
+        &[(
+            "pack.json",
+            br#"{"id": "neon", "name": "Neon", "parts": {"tap": {"image": "tap.png"}}}"#,
+        )],
+    );
+    let output = urg(&["--json", "inspect", path(&bad)]);
+    assert_eq!(output.status.code(), Some(1));
+    let value = json(&output);
+    assert_eq!(value["kind"], "resource_pack");
+    assert_eq!(value["problems"][0]["message"], "tap.png is not in the pack");
+}

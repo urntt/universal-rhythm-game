@@ -116,27 +116,32 @@ pub struct Contents {
 }
 
 /// Something wrong with a package.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Error)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Problem {
     /// It has nothing to load.
+    #[error("the plugin has nothing to load")]
     NoEntry,
     /// An entry's file is not in the package.
+    #[error("entry {path} is not in the package")]
     MissingFile {
         /// The entry's path.
         path: String,
     },
     /// An entry's file does not end the way its kind does.
+    #[error("entry {path} does not end the way its kind does")]
     Extension {
         /// The entry's path.
         path: String,
     },
     /// A native library names no platform it was built for, or the web.
+    #[error("native library {path} names no platform, or names the web")]
     NativePlatform {
         /// The entry's path.
         path: String,
     },
     /// A file was left out, because its path leaves the package or it is a link.
+    #[error("{path} was left out because its path leaves the package or it is a link")]
     Skipped {
         /// Its path.
         path: String,

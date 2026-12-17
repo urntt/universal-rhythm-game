@@ -345,43 +345,59 @@ pub struct Contents {
 }
 
 /// Something wrong with a pack.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Error)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Problem {
     /// It is newer than this reads.
+    #[error("pack format {format} is newer than this version reads")]
     Format {
         /// Its format version.
         format: u32,
     },
     /// The ID or the name is empty.
+    #[error("the pack has no ID or no name")]
     Name,
     /// A part's image or sound is not in the pack.
+    #[error("{path} is not in the pack")]
     MissingFile {
         /// The path.
         path: String,
     },
     /// A sound part has an image, a drawn part has a sound, or a part has neither.
+    #[error("part `{}` needs an image if it is drawn, or a sound if it is a sound, and not both", key(.part))]
     WrongKind {
         /// The part.
         part: Part,
     },
     /// A part's frames, scale, anchor or opacity is out of range.
+    #[error("part `{}` has frames, a scale, an anchor or an opacity out of range", key(.part))]
     Look {
         /// The part.
         part: Part,
     },
     /// A widget's offset or scale is out of range.
+    #[error("widget `{}` has an offset or a scale out of range", key(.widget))]
     Placement {
         /// The widget.
         widget: Widget,
     },
     /// The theme has settings out of range.
+    #[error("the theme has settings out of range")]
     Theme,
     /// A file was left out because its path leaves the pack.
+    #[error("{path} was left out because its path leaves the pack")]
     Skipped {
         /// Its path.
         path: String,
     },
+}
+
+/// The name `pack.json` gives a part or a widget.
+fn key<T: Serialize>(value: &T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 /// Errors from reading or writing a pack.

@@ -6,6 +6,7 @@
 
 mod batch;
 mod config;
+mod inspect;
 mod load;
 mod naming;
 mod update;
@@ -562,6 +563,12 @@ enum Command {
         /// The shell to write the script for.
         shell: clap_complete::Shell,
     },
+    /// Read a `.urs` resource pack, a `.urp` plugin package or plugin folder, or a `.urt` template package without
+    /// unpacking or running it, and list what is wrong with it. Exits with status 1 when anything is.
+    Inspect {
+        /// The package file or plugin folder.
+        input: PathBuf,
+    },
     /// Ask GitHub Releases whether a newer urg has been published. This is the only command that goes online.
     CheckUpdate {
         /// Which releases count. Default: preview for a preview build, stable otherwise.
@@ -1056,6 +1063,22 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Completions { shell } => {
             clap_complete::generate(*shell, &mut Cli::command(), "urg", &mut std::io::stdout());
             Ok(ExitCode::SUCCESS)
+        }
+        Command::Inspect { input } => {
+            let inspection = inspect::inspect(input)?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&inspection)?);
+            } else {
+                print!("{}", inspect::render(&inspection));
+                if inspection.problems.is_empty() {
+                    eprintln!("No problems found.");
+                }
+            }
+            Ok(if inspection.problems.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
         }
         Command::CheckUpdate { channel } => {
             let found = update::check(*channel)?;

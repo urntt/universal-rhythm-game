@@ -1820,6 +1820,8 @@ dependencies = [
  "urg-format-rpe",
  "urg-format-simai",
  "urg-playback",
+ "urg-plugin",
+ "urg-resources",
  "urg-urc",
  "zip",
 ]
