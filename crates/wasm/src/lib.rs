@@ -267,6 +267,12 @@ pub enum ApiError {
     /// A Phira resource pack cannot be read (D192).
     #[error(transparent)]
     PhiraPack(#[from] urg_resources::phira::PackError),
+    /// A `.urs` resource pack cannot be read (D208).
+    #[error(transparent)]
+    ResourcePack(#[from] urg_resources::urs::PackError),
+    /// A `.urs` pack description is not JSON as `hudLayout` takes it (D208).
+    #[error("invalid resource pack description: {0}")]
+    ResourcePackJson(serde_json::Error),
     /// The file list of a Phira resource pack is not a JSON array of names (D192).
     #[error("invalid pack file list: {0}")]
     PackFiles(serde_json::Error),
@@ -3530,6 +3536,53 @@ pub fn read_phira_pack(info: &[u8], files: &str) -> Result<PhiraPackView, ApiErr
         good_color: info.good_color(),
         info,
     })
+}
+
+/// What a `.urs` resource pack holds (`urg_resources::urs`, D208).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ResourcePackView {
+    /// Its description and files.
+    pub contents: urg_resources::urs::Contents,
+    /// What is wrong with it; none for one that can be installed and edited.
+    pub problems: Vec<urg_resources::urs::Problem>,
+    /// The skin components it provides.
+    pub provides: Vec<urg_resources::skin::Component>,
+}
+
+/// Reads the `.urs` resource pack `bytes` without unpacking it (D208).
+///
+/// # Errors
+///
+/// [`ApiError::ResourcePack`] for bytes that are not a resource pack or one larger than the default limits.
+pub fn read_resource_pack(bytes: &[u8]) -> Result<ResourcePackView, ApiError> {
+    use urg_resources::urs;
+    let contents = urs::read_archive(std::io::Cursor::new(bytes), urs::Limits::default())?;
+    Ok(ResourcePackView {
+        problems: contents.check(),
+        provides: contents.description.pack().provides.into_iter().collect(),
+        contents,
+    })
+}
+
+/// Where each shown widget of the `.urs` description `description`, JSON, lands on a screen `width` by `height`
+/// (D208).
+///
+/// # Errors
+///
+/// [`ApiError::ResourcePackJson`] for JSON that is not a pack description.
+pub fn hud_layout(
+    description: &str,
+    width: f64,
+    height: f64,
+) -> Result<std::collections::BTreeMap<urg_resources::urs::Widget, [f64; 2]>, ApiError> {
+    let description: urg_resources::urs::Description =
+        serde_json::from_str(description).map_err(ApiError::ResourcePackJson)?;
+    Ok(description
+        .hud
+        .iter()
+        .filter(|(_, placement)| placement.is_shown)
+        .map(|(&widget, placement)| (widget, placement.position(width, height)))
+        .collect())
 }
 
 /// The library search `query`, JSON, as the query of a web address (`urg_protocol::catalog`, D200).

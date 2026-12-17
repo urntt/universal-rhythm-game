@@ -10,6 +10,8 @@
 //!   their hold and hit effect images.
 //! - [`conversion`] converts a skin for another playfield: which parts carry over, which the default skin fills in
 //!   and which are left over, and how frames are laid out as sprite sheets.
+//! - [`urs`] reads and writes `.urs` resource packs: who made them and under what licence, how each skin part looks
+//!   or sounds, where the play screen's widgets go, and the app theme they bring.
 //!
 //! The host loads and draws the files; this crate decides which files to use, so that every platform chooses the
 //! same way.
@@ -19,3 +21,4 @@ pub mod conversion;
 pub mod phira;
 pub mod skin;
 pub mod theme;
+pub mod urs;

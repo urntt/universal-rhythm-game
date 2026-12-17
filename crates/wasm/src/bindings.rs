@@ -672,6 +672,25 @@ pub fn upload_targets(directory: &str, source: Option<String>) -> Result<String,
     serde_json::to_string(&targets).map_err(|error| js_error(&error.into()))
 }
 
+/// Reads a `.urs` resource pack without unpacking it (D208), as JSON `{contents: {description, files, skipped?},
+/// problems, provides}`. `description` is its `pack.json`: `{format, id, name, author?, version?, license?,
+/// based_on?, parts?, hud?, theme?}`, with `parts` mapping skin parts such as `tap` to `{image?, sound?, frames,
+/// scale, anchor, tint?, opacity}` and `hud` mapping widgets such as `combo` to `{anchor, offset, scale, is_shown}`.
+/// Throws for bytes that are not a resource pack.
+#[wasm_bindgen(js_name = readResourcePack)]
+pub fn read_resource_pack(bytes: &[u8]) -> Result<String, JsError> {
+    let view = crate::read_resource_pack(bytes).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
+/// Where each shown widget of a `.urs` pack description lands on a screen `width` by `height` (D208), as JSON
+/// mapping widgets to `[x, y]`, for the skin editor's preview.
+#[wasm_bindgen(js_name = hudLayout)]
+pub fn hud_layout(description: &str, width: f64, height: f64) -> Result<String, JsError> {
+    let layout = crate::hud_layout(description, width, height).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&layout).map_err(|error| js_error(&error.into()))
+}
+
 /// Reads a Phira resource pack (D192). `info` is the bytes of its `info.yml` and `files` a JSON array of the file
 /// names in the pack's root. Returns JSON `{info, provides, missing, perfect_color, good_color}`: the settings with
 /// Phira's defaults filled in (colours as `0xAARRGGBB`), the skin components the files provide, the note and hit

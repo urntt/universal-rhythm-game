@@ -40,7 +40,7 @@ crates/audio (urg-audio)：音频策略，目前是加载方式的选择、变�
 crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理、数据目录与便携模式、安全模式，不依赖其他包
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置、无障碍设置、界面语言选择、启动页面，不依赖其他包
-crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级、音符配色的色觉检查，不依赖其他包
+crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级、音符配色的色觉检查、`.urs` 资源包的读写，不依赖其他项目包
 crates/plugin (urg-plugin)：插件系统，目前是插件包的读取与清单、权限授予、依赖检查与加载顺序、更新检查与版本回退，不依赖其他项目包
 crates/protocol (urg-protocol)：网络协议与共享数据类型，目前是外部制谱器实时预览的消息、版本协商与授权，以及分享链接，不依赖其他包
 crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
@@ -252,7 +252,8 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `theme` 对应[应用主题与游玩皮肤](../../VISION.md#应用主题与游玩皮肤)中的应用主题（D182），与皮肤分开保存。`Theme` 记下明暗（浅色、深色或跟随系统，默认跟随系统）、主题色（固定颜色或取自当前曲绘，默认取自曲绘）、背景（默认、当前曲绘、自选图片或视频）、面板不透明度（0.3～1，默认 0.85）、背景模糊（0～64 像素，默认 16）、动画速度（0.5～2 倍）和界面缩放（0.75～1.5，文字另有无障碍设置中的缩放），`check` 报告超出范围的值和空路径。`shade` 在系统明暗未知时用深色。`artwork_color` 从曲绘 RGBA 像素取色：跳过半透明、灰和暗的像素，其余按色相分进 12 个 30° 的扇区，按饱和度乘亮度加权，取最重扇区的加权平均色，避免整图平均得到灰褐色；没有这样的像素时用 `DEFAULT_ACCENT`。`readable` 把主题色向白或黑逐步混合，直到与面板底色的对比度达到 3:1。
 - `phira` 读取 Phira 资源包（D192），是[跨格式皮肤转换](../../VISION.md#跨格式皮肤转换)的第一步。`Info::parse` 按 Phira 文档读取 `info.yml`：`hitFx`（打击特效的列数和行数）、`holdAtlas` 和 `holdAtlasMH`（Hold 图片尾部和头部的高度）必需，其余键缺少时取文档的默认值，不认识的键忽略；颜色 `Tint` 按 `0xAARRGGBB` 读写。`hold_parts` 把 Hold 图片按尾部在上、头部在下切成三段，`hit_fx_frame` 给出打击后某一时刻要画的帧（先行后列，在 `hitFxDuration` 内均匀推进，除不尽的像素不画）。`missing` 列出缺少的音符图片和 `hit_fx.png`；`provides` 按资源包里的文件给出 `Pack`：音符图片对应音符，`hit_fx.png` 对应特效，音效对应打击音，`info.yml` 设置了判定线颜色时还对应判定区域。结算音乐 `ending.ogg` 不属于游玩皮肤，由宿主处理。
 - `conversion` 是[跨格式皮肤转换](../../VISION.md#跨格式皮肤转换)的组件匹配与素材布局（D199）。`Part` 比预设的 `Component` 更细，区分 Tap、Hold、Slide、Slide 轨迹、Touch、Drag、Flick、Break、同时音符外观、圆环、判定线、判定文字、打击特效和三种打击音，`component()` 给出所属组件。`Playfield::needs` 列出圆环式和下落式各需要哪些部分。`convert(source, target, choices)` 让每个需要的部分默认取原皮肤的同一部分，没有时用默认皮肤补齐；`choices` 可改为取原皮肤的另一部分、用默认皮肤或留空。为不需要的部分做的选择、取原皮肤没有的部分、用声音代替图片或反过来，都记入 `problems` 并改回自动匹配。`Report` 列出已转换、补齐（含补齐方式）和用不上的部分。`Sheet::pack` 按最大宽度把序列帧排成尽量方正的 Sprite Sheet，`Sheet::cut` 按网格切分图片，`cell` 给出第几帧的位置。`phira::parts` 按 Phira 资源包的文件给出它有哪些部分。
-- 皮肤编辑、`.urs` 格式和写出其他格式的皮肤尚未实现，谱面里哪些资源对应哪个组件也还没有约定，由宿主传入。
+- `urs` 是 `.urs` 资源包（D208），对应[皮肤与资源包](../../VISION.md#皮肤与资源包)和[原生文件格式与封装](../../VISION.md#原生文件格式与封装)。ZIP 或同结构文件夹中的 `pack.json`（`DESCRIPTION_FILE`，格式版本 1，至多 1 MiB）是 `Description`：ID、名称、作者、版本、授权、来源（`based_on`）、按 `conversion::Part` 记录的 `Look`（图片或音效、帧数、缩放、锚点、着色、不透明度）、按 `Widget`（分数、连击、准确率、进度、曲名、难度、暂停）记录的 `Placement`（九个基准点之一、以屏幕短边为单位的偏移、缩放、是否显示），以及可选的 `Theme`。`pack()` 由内容推出提供的组件，`copy_as` 生成新 ID 的副本，保留作者与授权并在 `based_on` 中记下来源。`read_archive` 按 `Limits` 只读说明和文件列表，跳过指向包外的路径；`Contents::check` 列出格式版本、名称、缺失文件、图片与音效用错部件、外观数值、组件位置、主题设置和被跳过的文件。`write_archive` 先写 `pack.json` 再写文件，拒绝空路径、包外路径和重名的 `pack.json`。
+- 皮肤编辑器的编辑操作、写出其他格式的皮肤尚未实现，谱面里哪些资源对应哪个组件也还没有约定，由宿主传入。
 
 
 ### urg-plugin

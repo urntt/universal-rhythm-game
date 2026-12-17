@@ -1,0 +1,548 @@
+//! The `.urs` resource pack (D208), as VISION's skins and resource packs and native file formats describe it.
+//!
+//! A pack is a ZIP archive, or a folder with the same layout, whose `pack.json` ([`DESCRIPTION_FILE`]) is a
+//! [`Description`]: who made it, under what licence, the [`Look`] of each skin [`Part`] it changes (an image or a
+//! sound, its size, anchor, tint and opacity), where each [`Widget`] of the play screen goes and, optionally, an app
+//! [`Theme`]. The skin editor reads a pack, edits a copy of its description and writes it back with
+//! [`write_archive`]; which components it provides follows from what it describes ([`Description::pack`]), so a
+//! player can apply all of it or a part.
+//!
+//! ```
+//! use std::io::Cursor;
+//! use urg_resources::conversion::Part;
+//! use urg_resources::skin::Component;
+//! use urg_resources::urs::{Description, Limits, Look, read_archive, write_archive};
+//!
+//! let mut description = Description::new("neon", "Neon");
+//! description.parts.insert(Part::Tap, Look::image("notes/tap.png"));
+//! let mut bytes = Cursor::new(Vec::new());
+//! write_archive(&description, [("notes/tap.png", b"png".as_slice())], &mut bytes)?;
+//!
+//! let contents = read_archive(Cursor::new(bytes.into_inner()), Limits::default())?;
+//! assert!(contents.check().is_empty());
+//! assert!(contents.description.pack().provides.contains(&Component::Notes));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Seek, Write};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::colors::Rgb;
+use crate::conversion::{MAX_FRAMES, Part};
+use crate::skin::{Component, Pack};
+use crate::theme::Theme;
+
+/// The file in a pack that describes it.
+pub const DESCRIPTION_FILE: &str = "pack.json";
+
+/// The format version of `pack.json`.
+pub const FORMAT_VERSION: u32 = 1;
+
+/// The largest `pack.json` read, in bytes.
+pub const MAX_DESCRIPTION_SIZE: u64 = 1 << 20;
+
+/// The largest a part or widget may be scaled.
+pub const MAX_SCALE: f64 = 8.0;
+
+/// How much of a pack is read before it is refused, against archives built to exhaust memory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limits {
+    /// The most files.
+    pub max_files: usize,
+    /// The most bytes all files together may take once unpacked.
+    pub max_total_size: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_files: 10_000,
+            max_total_size: 1 << 30,
+        }
+    }
+}
+
+/// How one skin part looks or sounds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Look {
+    /// The image in the pack, for a part that is drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// The sound in the pack, for a part that is a sound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<String>,
+    /// How many frames the image has side by side, 1 for a still image.
+    #[serde(default = "one_frame")]
+    pub frames: u32,
+    /// How large it is drawn, 1 for the default size.
+    #[serde(default = "one")]
+    pub scale: f64,
+    /// The point of the image placed on the note, from `[0, 0]` (top left) to `[1, 1]` (bottom right).
+    #[serde(default = "middle")]
+    pub anchor: [f64; 2],
+    /// A color the image is multiplied by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint: Option<Rgb>,
+    /// How opaque it is, from 0 to 1; for a sound, how loud.
+    #[serde(default = "one")]
+    pub opacity: f64,
+}
+
+fn one_frame() -> u32 {
+    1
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn middle() -> [f64; 2] {
+    [0.5, 0.5]
+}
+
+impl Look {
+    /// The image at `path`, at the default size, anchored in its middle.
+    pub fn image(path: &str) -> Self {
+        Self {
+            image: Some(path.to_owned()),
+            sound: None,
+            ..Self::sound("")
+        }
+    }
+
+    /// The sound at `path`, at full volume.
+    pub fn sound(path: &str) -> Self {
+        Self {
+            image: None,
+            sound: Some(path.to_owned()),
+            frames: 1,
+            scale: 1.0,
+            anchor: middle(),
+            tint: None,
+            opacity: 1.0,
+        }
+    }
+}
+
+/// Something shown on the play screen besides the notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Widget {
+    /// The score.
+    Score,
+    /// The combo.
+    Combo,
+    /// The accuracy.
+    Accuracy,
+    /// How far into the song play is.
+    Progress,
+    /// The song's title and artist.
+    Title,
+    /// The difficulty and level.
+    Level,
+    /// The pause button.
+    Pause,
+}
+
+/// A point of the screen or of a widget that placements are measured from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Anchor {
+    /// The top left corner.
+    TopLeft,
+    /// The middle of the top edge.
+    Top,
+    /// The top right corner.
+    TopRight,
+    /// The middle of the left edge.
+    Left,
+    /// The middle.
+    #[default]
+    Center,
+    /// The middle of the right edge.
+    Right,
+    /// The bottom left corner.
+    BottomLeft,
+    /// The middle of the bottom edge.
+    Bottom,
+    /// The bottom right corner.
+    BottomRight,
+}
+
+impl Anchor {
+    /// Where it is, from `[0, 0]` (top left) to `[1, 1]` (bottom right).
+    pub const fn point(self) -> [f64; 2] {
+        match self {
+            Self::TopLeft => [0.0, 0.0],
+            Self::Top => [0.5, 0.0],
+            Self::TopRight => [1.0, 0.0],
+            Self::Left => [0.0, 0.5],
+            Self::Center => [0.5, 0.5],
+            Self::Right => [1.0, 0.5],
+            Self::BottomLeft => [0.0, 1.0],
+            Self::Bottom => [0.5, 1.0],
+            Self::BottomRight => [1.0, 1.0],
+        }
+    }
+}
+
+/// Where a widget goes on the play screen, so that the layout fits any screen shape.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Placement {
+    /// The point of the screen, and of the widget, it is placed at.
+    #[serde(default)]
+    pub anchor: Anchor,
+    /// How far it is moved from there, as shares of the screen's shorter side, right and down; from -1 to 1.
+    #[serde(default)]
+    pub offset: [f64; 2],
+    /// How large it is drawn, 1 for the default size.
+    #[serde(default = "one")]
+    pub scale: f64,
+    /// Whether it is shown.
+    #[serde(default = "shown")]
+    pub is_shown: bool,
+}
+
+fn shown() -> bool {
+    true
+}
+
+impl Placement {
+    /// The widget at `anchor`, not moved, at the default size.
+    pub const fn at(anchor: Anchor) -> Self {
+        Self {
+            anchor,
+            offset: [0.0, 0.0],
+            scale: 1.0,
+            is_shown: true,
+        }
+    }
+
+    /// Where its anchor point lands on a screen `width` by `height`, in the same unit.
+    pub fn position(&self, width: f64, height: f64) -> [f64; 2] {
+        let [x, y] = self.anchor.point();
+        let unit = width.min(height);
+        [x * width + self.offset[0] * unit, y * height + self.offset[1] * unit]
+    }
+}
+
+/// What `pack.json` holds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Description {
+    /// The format version, [`FORMAT_VERSION`].
+    #[serde(default = "format_version")]
+    pub format: u32,
+    /// A name that stays the same across versions.
+    pub id: String,
+    /// The name to show.
+    pub name: String,
+    /// Who made it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    /// Its own version, as its maker numbers it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub version: String,
+    /// Its licence, as an SPDX expression or the maker's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    /// Where it came from and what was changed, for a pack made from another.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub based_on: String,
+    /// The parts it changes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parts: BTreeMap<Part, Look>,
+    /// Where the play screen's widgets go.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub hud: BTreeMap<Widget, Placement>,
+    /// The app theme it brings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Theme>,
+}
+
+fn format_version() -> u32 {
+    FORMAT_VERSION
+}
+
+impl Description {
+    /// A pack that changes nothing yet.
+    pub fn new(id: &str, name: &str) -> Self {
+        Self {
+            format: FORMAT_VERSION,
+            id: id.to_owned(),
+            name: name.to_owned(),
+            author: String::new(),
+            version: String::new(),
+            license: None,
+            based_on: String::new(),
+            parts: BTreeMap::new(),
+            hud: BTreeMap::new(),
+            theme: None,
+        }
+    }
+
+    /// The components it provides, for skin presets: those of its parts, the HUD when it places a widget and the
+    /// theme when it has one.
+    pub fn pack(&self) -> Pack {
+        let parts = self.parts.keys().map(|part| part.component());
+        let hud = (!self.hud.is_empty()).then_some(Component::Hud);
+        let theme = self.theme.is_some().then_some(Component::Theme);
+        Pack::new(parts.chain(hud).chain(theme))
+    }
+
+    /// A copy to edit, under a new ID and name, that keeps who made the original and its licence and says where it
+    /// came from, as VISION asks when a skin is imported and edited.
+    pub fn copy_as(&self, id: &str, name: &str) -> Self {
+        let mut copy = self.clone();
+        copy.id = id.to_owned();
+        copy.name = name.to_owned();
+        copy.version = String::new();
+        let origin = if self.version.is_empty() {
+            format!("{} ({})", self.name, self.id)
+        } else {
+            format!("{} {} ({})", self.name, self.version, self.id)
+        };
+        copy.based_on = if self.based_on.is_empty() {
+            origin
+        } else {
+            format!("{origin}, based on {}", self.based_on)
+        };
+        copy
+    }
+}
+
+/// What a pack holds, read without unpacking it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Contents {
+    /// Its `pack.json`.
+    pub description: Description,
+    /// Every file, sorted, with `/` between folders; `pack.json` included.
+    pub files: BTreeSet<String>,
+    /// Files left out because their path leaves the pack.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<String>,
+}
+
+/// Something wrong with a pack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum Problem {
+    /// It is newer than this reads.
+    Format {
+        /// Its format version.
+        format: u32,
+    },
+    /// The ID or the name is empty.
+    Name,
+    /// A part's image or sound is not in the pack.
+    MissingFile {
+        /// The path.
+        path: String,
+    },
+    /// A sound part has an image, a drawn part has a sound, or a part has neither.
+    WrongKind {
+        /// The part.
+        part: Part,
+    },
+    /// A part's frames, scale, anchor or opacity is out of range.
+    Look {
+        /// The part.
+        part: Part,
+    },
+    /// A widget's offset or scale is out of range.
+    Placement {
+        /// The widget.
+        widget: Widget,
+    },
+    /// The theme has settings out of range.
+    Theme,
+    /// A file was left out because its path leaves the pack.
+    Skipped {
+        /// Its path.
+        path: String,
+    },
+}
+
+/// Errors from reading or writing a pack.
+#[derive(Debug, Error)]
+pub enum PackError {
+    /// The archive could not be read or written.
+    #[error("cannot read the resource pack: {0}")]
+    Zip(#[from] zip::result::ZipError),
+    /// A file could not be read or written.
+    #[error("cannot read the resource pack: {0}")]
+    Io(#[from] std::io::Error),
+    /// There is no `pack.json`.
+    #[error("the resource pack has no pack.json")]
+    NoDescription,
+    /// `pack.json` is larger than [`MAX_DESCRIPTION_SIZE`].
+    #[error("pack.json is larger than {MAX_DESCRIPTION_SIZE} bytes")]
+    DescriptionSize,
+    /// `pack.json` is not a description.
+    #[error("invalid pack.json: {0}")]
+    Description(#[from] serde_json::Error),
+    /// The pack has more files or bytes than [`Limits`] allow.
+    #[error("the resource pack is larger than allowed")]
+    TooLarge,
+    /// A file to write has a path that is empty, leaves the pack or is `pack.json`.
+    #[error("cannot put {0:?} in a resource pack")]
+    Path(String),
+}
+
+/// Reads a `.urs` pack without unpacking it.
+///
+/// # Errors
+///
+/// [`PackError`] when the archive cannot be read, is larger than `limits` allow, or its `pack.json` is missing, too
+/// large or not a description.
+pub fn read_archive<R: Read + Seek>(reader: R, limits: Limits) -> Result<Contents, PackError> {
+    let mut archive = zip::ZipArchive::new(reader)?;
+    if archive.len() > limits.max_files {
+        return Err(PackError::TooLarge);
+    }
+    let mut files = BTreeSet::new();
+    let mut skipped = Vec::new();
+    let mut total: u64 = 0;
+    let mut description = None;
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index)?;
+        if file.is_dir() {
+            continue;
+        }
+        total = total.saturating_add(file.size());
+        if total > limits.max_total_size {
+            return Err(PackError::TooLarge);
+        }
+        let Some(path) = file.enclosed_name().and_then(|path| relative_name(&path)) else {
+            skipped.push(file.name().to_owned());
+            continue;
+        };
+        if path == DESCRIPTION_FILE {
+            let mut bytes = Vec::new();
+            (&mut file).take(MAX_DESCRIPTION_SIZE + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > MAX_DESCRIPTION_SIZE {
+                return Err(PackError::DescriptionSize);
+            }
+            description = Some(serde_json::from_slice(&bytes)?);
+        }
+        files.insert(path);
+    }
+    Ok(Contents {
+        description: description.ok_or(PackError::NoDescription)?,
+        files,
+        skipped,
+    })
+}
+
+fn relative_name(path: &std::path::Path) -> Option<String> {
+    let parts: Vec<_> = path
+        .components()
+        .map(|part| match part {
+            std::path::Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// Writes a pack: `pack.json` first, then `files` as `(path, bytes)` with `/` between folders.
+///
+/// # Errors
+///
+/// [`PackError::Path`] for a file whose path is empty, leaves the pack or is `pack.json`, and other [`PackError`]s
+/// when writing fails.
+pub fn write_archive<W, N, B>(
+    description: &Description,
+    files: impl IntoIterator<Item = (N, B)>,
+    writer: W,
+) -> Result<(), PackError>
+where
+    W: Write + Seek,
+    N: AsRef<str>,
+    B: AsRef<[u8]>,
+{
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut zip = zip::ZipWriter::new(writer);
+    zip.start_file(DESCRIPTION_FILE, options)?;
+    zip.write_all(&serde_json::to_vec_pretty(description)?)?;
+    for (name, bytes) in files {
+        let name = name.as_ref();
+        let is_bad = name == DESCRIPTION_FILE
+            || name.is_empty()
+            || name.starts_with('/')
+            || name.contains('\\')
+            || name
+                .split('/')
+                .any(|part| part.is_empty() || part == "." || part == "..");
+        if is_bad {
+            return Err(PackError::Path(name.to_owned()));
+        }
+        zip.start_file(name, options)?;
+        zip.write_all(bytes.as_ref())?;
+    }
+    zip.finish()?;
+    Ok(())
+}
+
+impl Contents {
+    /// Everything wrong with the pack, in the order of its description and then the skipped files; none for one
+    /// that can be installed and edited.
+    pub fn check(&self) -> Vec<Problem> {
+        let description = &self.description;
+        let mut problems = Vec::new();
+        if description.format > FORMAT_VERSION {
+            problems.push(Problem::Format {
+                format: description.format,
+            });
+        }
+        if description.id.trim().is_empty() || description.name.trim().is_empty() {
+            problems.push(Problem::Name);
+        }
+        for (&part, look) in &description.parts {
+            for path in look.image.iter().chain(&look.sound) {
+                if !self.files.contains(path) {
+                    problems.push(Problem::MissingFile { path: path.clone() });
+                }
+            }
+            let fits = if part.is_sound() {
+                look.image.is_none() && look.sound.is_some()
+            } else {
+                look.sound.is_none() && look.image.is_some()
+            };
+            if !fits {
+                problems.push(Problem::WrongKind { part });
+            }
+            let is_share = |value: f64| (0.0..=1.0).contains(&value);
+            let in_range = (1..=MAX_FRAMES).contains(&look.frames)
+                && look.scale > 0.0
+                && look.scale <= MAX_SCALE
+                && look.anchor.iter().all(|&value| is_share(value))
+                && is_share(look.opacity);
+            if !in_range {
+                problems.push(Problem::Look { part });
+            }
+        }
+        for (&widget, placement) in &description.hud {
+            let in_range = placement.offset.iter().all(|value| (-1.0..=1.0).contains(value))
+                && placement.scale > 0.0
+                && placement.scale <= MAX_SCALE;
+            if !in_range {
+                problems.push(Problem::Placement { widget });
+            }
+        }
+        if description
+            .theme
+            .as_ref()
+            .is_some_and(|theme| !theme.check().is_empty())
+        {
+            problems.push(Problem::Theme);
+        }
+        problems.extend(self.skipped.iter().map(|path| Problem::Skipped { path: path.clone() }));
+        problems
+    }
+}
+
+#[cfg(test)]
+mod tests;

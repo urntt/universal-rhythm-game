@@ -1,0 +1,120 @@
+use std::io::Cursor;
+
+use super::*;
+
+fn neon() -> Description {
+    let mut description = Description::new("neon", "Neon");
+    description.author = "Ada".to_owned();
+    description.version = "2.1".to_owned();
+    description.license = Some("CC-BY-4.0".to_owned());
+    let mut tap = Look::image("notes/tap.png");
+    tap.frames = 4;
+    tap.tint = Some(Rgb::new(255, 0, 128));
+    description.parts.insert(Part::Tap, tap);
+    description.parts.insert(Part::TapSound, Look::sound("sounds/tap.ogg"));
+    description.hud.insert(Widget::Combo, Placement::at(Anchor::Top));
+    description
+}
+
+fn packed(description: &Description, files: &[(&str, &[u8])]) -> Contents {
+    let mut bytes = Cursor::new(Vec::new());
+    write_archive(description, files.iter().copied(), &mut bytes).unwrap();
+    read_archive(Cursor::new(bytes.into_inner()), Limits::default()).unwrap()
+}
+
+#[test]
+fn packs_round_trip_and_say_what_they_provide() {
+    let description = neon();
+    let contents = packed(&description, &[("notes/tap.png", b"png"), ("sounds/tap.ogg", b"ogg")]);
+    assert_eq!(contents.description, description);
+    assert!(contents.check().is_empty());
+    assert_eq!(contents.files.len(), 3);
+    let provides: Vec<_> = description.pack().provides.into_iter().collect();
+    assert_eq!(provides, [Component::Notes, Component::HitSounds, Component::Hud]);
+    let text = serde_json::to_string(&description).unwrap();
+    assert!(text.contains(r##""tint":"#FF0080""##) || text.contains(r##""tint":"#ff0080""##));
+}
+
+#[test]
+fn problems_name_the_part_or_widget() {
+    let mut description = neon();
+    description.format = FORMAT_VERSION + 1;
+    description.name = String::new();
+    description.parts.insert(Part::FlickSound, Look::image("x.png"));
+    description.parts.get_mut(&Part::Tap).unwrap().anchor = [1.5, 0.0];
+    let mut combo = Placement::at(Anchor::Top);
+    combo.scale = 0.0;
+    description.hud.insert(Widget::Combo, combo);
+    description.theme = Some(Theme {
+        blur: -1.0,
+        ..Theme::default()
+    });
+    let contents = packed(&description, &[("notes/tap.png", b"png")]);
+    assert_eq!(
+        contents.check(),
+        vec![
+            Problem::Format {
+                format: FORMAT_VERSION + 1
+            },
+            Problem::Name,
+            Problem::Look { part: Part::Tap },
+            Problem::MissingFile {
+                path: "sounds/tap.ogg".to_owned()
+            },
+            Problem::MissingFile {
+                path: "x.png".to_owned()
+            },
+            Problem::WrongKind { part: Part::FlickSound },
+            Problem::Placement { widget: Widget::Combo },
+            Problem::Theme,
+        ]
+    );
+}
+
+#[test]
+fn copies_keep_the_credit() {
+    let copy = neon().copy_as("neon-pink", "Neon Pink");
+    assert_eq!(copy.id, "neon-pink");
+    assert_eq!(copy.author, "Ada");
+    assert_eq!(copy.license.as_deref(), Some("CC-BY-4.0"));
+    assert_eq!(copy.based_on, "Neon 2.1 (neon)");
+    assert!(copy.version.is_empty());
+    let again = copy.copy_as("neon-pinker", "Pinker");
+    assert_eq!(again.based_on, "Neon Pink (neon-pink), based on Neon 2.1 (neon)");
+}
+
+#[test]
+fn widgets_land_on_any_screen() {
+    let mut score = Placement::at(Anchor::TopRight);
+    score.offset = [-0.05, 0.05];
+    let [x, y] = score.position(1920.0, 1080.0);
+    assert!((x - (1920.0 - 54.0)).abs() < 1e-9 && (y - 54.0).abs() < 1e-9);
+    assert_eq!(Placement::at(Anchor::BottomLeft).position(100.0, 200.0), [0.0, 200.0]);
+}
+
+#[test]
+fn bad_packs_and_paths_are_refused() {
+    let mut bytes = Cursor::new(Vec::new());
+    for name in ["", "pack.json", "../x", "a//b", "/abs", "a\\b"] {
+        let result = write_archive(&neon(), [(name, b"".as_slice())], &mut bytes);
+        assert!(matches!(result, Err(PackError::Path(_))), "{name}");
+    }
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file("tap.png", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    let empty = zip.finish().unwrap().into_inner();
+    assert!(matches!(
+        read_archive(Cursor::new(empty), Limits::default()),
+        Err(PackError::NoDescription)
+    ));
+    let mut bytes = Cursor::new(Vec::new());
+    write_archive(&neon(), [("a", b"1".as_slice()), ("b", b"2".as_slice())], &mut bytes).unwrap();
+    let small = Limits {
+        max_files: 2,
+        max_total_size: 1 << 20,
+    };
+    assert!(matches!(
+        read_archive(Cursor::new(bytes.into_inner()), small),
+        Err(PackError::TooLarge)
+    ));
+}

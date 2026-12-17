@@ -2352,3 +2352,20 @@ fn plugin_packages_load_what_fits_the_platform() {
         Err(ApiError::PluginPackage(_))
     ));
 }
+
+#[test]
+fn resource_packs_read_and_lay_out_their_widgets() {
+    use crate::{hud_layout, read_resource_pack};
+    let description = br#"{"id": "neon", "name": "Neon",
+        "parts": {"tap": {"image": "tap.png"}},
+        "hud": {"score": {"anchor": "top_right", "offset": [-0.1, 0]}, "pause": {"is_shown": false}}}"#;
+    let bytes = zip_of(&[("pack.json", description), ("tap.png", b"png")]);
+    let view = read_resource_pack(&bytes).expect("the pack reads");
+    assert!(view.problems.is_empty());
+    assert_eq!(view.provides.len(), 2);
+    let layout = hud_layout(std::str::from_utf8(description).unwrap(), 200.0, 100.0).unwrap();
+    assert_eq!(layout.len(), 1);
+    assert_eq!(layout[&urg_resources::urs::Widget::Score], [190.0, 0.0]);
+    assert!(matches!(read_resource_pack(b""), Err(ApiError::ResourcePack(_))));
+    assert!(matches!(hud_layout("{}", 1.0, 1.0), Err(ApiError::ResourcePackJson(_))));
+}

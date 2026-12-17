@@ -2057,6 +2057,7 @@ dependencies = [
  "serde_json",
  "serde_norway",
  "thiserror",
+ "zip",
 ]
 
 [[package]]

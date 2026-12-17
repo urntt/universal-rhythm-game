@@ -359,6 +359,8 @@ Phira 资源包也可以作为资源包使用。URG 读取其中的 `info.yml`�
 
 还可以把一套皮肤转换给其他玩法使用，例如把 Phira 资源包用在圆环式玩法上。URG 自动沿用两边都有的部分，如 Tap、Hold、打击特效和打击音，并列出目标玩法需要而原皮肤没有的部分，如 Slide 和 Touch。你可以为每个缺少的部分改用原皮肤里的另一张图（例如 Touch 也用 Tap 的图片）、用默认皮肤补齐，或者留空。声音只能用声音代替，图片只能用图片代替。导出前的兼容性报告会列出哪些部分已转换、哪些是补齐的、哪些原皮肤里有但用不上。转换时也会按需在序列帧与 Sprite Sheet 之间拆分或合并图片。补齐只用于转换皮肤；打开谱面时，缺少的资源仍按组件改用其他资源包或内置皮肤。
 
+URG 自己的资源包是 `.urs` 文件。包里的 `pack.json` 写明名称、作者、版本和授权，每个皮肤部件用哪张图片或哪段音效，图片的帧数、缩放、锚点、着色和不透明度，分数、连击、准确率、进度条、曲名、难度和暂停按钮放在屏幕的哪个位置，以及可选的应用主题。组件位置按屏幕的九个基准点加偏移记录，偏移以屏幕短边为单位，所以同一套布局在横屏、竖屏和不同比例的屏幕上都能放对。安装前 URG 只读取说明和文件列表，列出缺少的文件、把图片用在音效部件上之类的问题和超出范围的数值。基于别人的资源包制作新包时，副本保留原作者和授权，并记下它来自哪个包。
+
 ### 调整应用主题
 
 应用主题和游玩皮肤分开设置。可以选择浅色、深色或跟随系统，系统没有提供明暗设置时使用深色。主题色可以固定为一种颜色，也可以取自当前曲目的曲绘：URG 选取曲绘中占比最大的鲜艳色调，曲绘几乎没有彩色时使用默认的蓝色。主题色太浅或太深、在面板上看不清时，会自动调深或调浅一些。背景可以用默认背景、当前曲绘，或自选的图片或视频（视频静音循环播放）。还可以调整面板的不透明度、背景模糊程度、动画速度和界面缩放；文字大小在无障碍设置中单独调整。
@@ -913,6 +915,8 @@ The app theme always comes from your settings, never from a chart. If neither th
 You can also use a Phira resource pack as a resource pack. URG reads its `info.yml` and works out from the pack's files which components it provides: note images give notes, `hit_fx.png` gives the hit effect, sounds such as `click.ogg` give hit sounds, and a judgment line color set in the pack gives the judgment line. If a note image or the hit effect image is missing, URG lists the missing files, and those parts come from another pack or the built-in skin. The results music `ending.ogg` isn't part of the play skin.
 
 You can also convert a skin for another playfield, for example to use a Phira resource pack on the ring playfield. URG keeps the parts both have, such as Tap, Hold, the hit effect and hit sounds, and lists the parts the target playfield needs that the skin lacks, such as Slide and Touch. For each missing part, you can use another image from the same skin (for example the Tap image for Touch notes too), fill it from the default skin, or leave it out. Sounds can only stand in for sounds, and images for images. The compatibility report before export lists which parts were converted, which were filled in and which the skin has but the target can't use. Conversion also splits or joins images between frame sequences and sprite sheets as needed. Filling in is only for converting skins; when a chart opens, missing resources still come from another pack or the built-in skin, component by component.
+
+URG's own resource packs are `.urs` files. The `pack.json` inside names the pack, its author, version and licence, the image or sound each skin part uses, each image's frames, scale, anchor, tint and opacity, where the score, combo, accuracy, progress bar, title, difficulty and pause button go on screen, and optionally an app theme. Each position is one of nine points of the screen plus an offset measured in the screen's shorter side, so one layout fits landscape, portrait and any screen shape. Before installing, URG only reads the description and the list of files, and lists missing files, problems such as an image used for a sound part, and values out of range. When you make a pack from someone else's, the copy keeps the original author and licence and records which pack it came from.
 
 ### Adjust the app theme
 

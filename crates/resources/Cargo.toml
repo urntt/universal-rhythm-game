@@ -1,7 +1,7 @@
 [package]
 name = "urg-resources"
 version = "0.1.0-alpha.1"
-description = "Skins and resource packs for Universal Rhythm Game: presets, priority, colors, themes and Phira packs."
+description = "Skins and resource packs for Universal Rhythm Game: presets, priority, colors, themes, `.urs` and Phira packs."
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
@@ -10,11 +10,10 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
+serde_json.workspace = true
 serde_norway.workspace = true
 thiserror.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true
