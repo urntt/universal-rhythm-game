@@ -1989,3 +1989,33 @@ fn a_self_check_marks_physical_measures_as_estimates_unless_timed() {
         Err(ApiError::SyncCheck(_))
     ));
 }
+
+#[test]
+fn a_comparison_names_the_grades_a_simulation_changed() {
+    use urg_gameplay::falling::{Grade, Judgment};
+    use urg_urc::ObjectId;
+    let judgment = |id, grade| Judgment {
+        id: ObjectId(id),
+        line: 0,
+        grade,
+        at: 0.0,
+        offset: None,
+    };
+    let comparison = crate::compare_falling(
+        &[judgment(1, Grade::Perfect), judgment(2, Grade::Good)],
+        &[
+            judgment(1, Grade::Good),
+            judgment(2, Grade::Good),
+            judgment(3, Grade::Miss),
+        ],
+    );
+    assert_eq!((comparison.better, comparison.worse), (0, 1));
+    let json = serde_json::to_value(&comparison.changes).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!([
+            {"id": 1, "actual": "perfect", "simulated": "good"},
+            {"id": 3, "actual": null, "simulated": "miss"},
+        ])
+    );
+}

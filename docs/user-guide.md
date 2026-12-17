@@ -280,6 +280,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 输入回放和录像分开处理，默认在结算时询问是否保留。刷新个人最佳或 Full Combo 时，结算画面会预先选中“保留”。也可以设为总是保留、总是不保留，或者只自动保留刷新个人最佳和 Full Combo 的那几局。Auto Play 的游玩没有可保存的输入回放。
 
+保存了输入回放的那一局可以按另一套判定规则重新判定，例如收紧判定窗口，看看哪些音符的评级会变好或变差。重新判定的结果单独标为模拟成绩，注明所用规则，不会覆盖实际成绩。
+
 ## 暂停与恢复游玩
 
 **手动暂停和自动暂停都不影响个人最佳资格。** 其他 Mod 和游玩设置的计入条件仍然适用。保存输入回放时，暂停和恢复事件也会一并记录。
@@ -760,6 +762,8 @@ Each difficulty imports as one score with your best achievement, FC/AP, and the 
 By default, every run's score goes into your play history, including runs with Auto Play, practice and other mods that don't count toward your personal best. You can choose to be asked first when such a mod is on, or to keep only scores that count toward your personal best.
 
 Input replays and recordings are handled separately. By default, the results screen asks whether to keep each one, with Keep selected first when you set a new personal best or a Full Combo. You can also always keep them, never keep them, or keep them automatically only for new personal bests and Full Combos. Runs with Auto Play have no input replay to save.
+
+A run with a saved input replay can be judged again under other judgment rules, for example with narrower windows, to see which notes would get a better or worse grade. The result is shown separately as a simulated score that names the rules it used, and never replaces the real score.
 
 ## Pause and resume a playthrough
 

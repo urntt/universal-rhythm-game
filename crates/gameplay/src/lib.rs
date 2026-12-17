@@ -39,7 +39,7 @@
 //! [`presets`] keeps a player's judgment preset: the rules of each playstyle under one name, saved and shared as JSON.
 //!
 //! [`replay`] records the inputs of a run and plays them into a judge again, to replay the run or judge it under
-//! other rules.
+//! other rules, and [`simulate`] lists the grades such a simulation changes.
 //!
 //! ```
 //! use urg_gameplay::falling::{Grade, KeyJudge};
@@ -97,6 +97,7 @@ pub mod replay;
 pub mod results;
 pub mod retention;
 pub mod ring;
+pub mod simulate;
 
 /// Why an input or a setting was refused.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]

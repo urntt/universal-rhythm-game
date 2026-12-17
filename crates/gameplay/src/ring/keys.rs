@@ -167,7 +167,7 @@ impl Schemes {
 }
 
 /// Which part of a note a judgment is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Part {
     /// The whole note: a Tap, Hold, Touch or Touch Hold.
     Note,

@@ -2111,6 +2111,15 @@ impl KeyJudge {
         serde_json::to_string(&new).map_err(|error| js_error(&error.into()))
     }
 
+    /// How the judgments of `simulated`, another judge given this run's inputs under other rules, differ from this
+    /// one's, as JSON `{"changes": [{"id", "actual", "simulated"}], "better", "worse"}`. Grades are named as in
+    /// `judgments()`, and a note only one judge judged has `null` on the other side. This judge stays the actual score.
+    #[wasm_bindgen(js_name = compareWith)]
+    pub fn compare_with(&self, simulated: &KeyJudge) -> Result<String, JsError> {
+        let comparison = crate::compare_falling(self.0.judge().judgments(), simulated.0.judge().judgments());
+        serde_json::to_string(&comparison).map_err(|error| js_error(&error.into()))
+    }
+
     /// The grade of a ring slide path from its check points, a JSON array of the IDs of the Drags it became, such as
     /// the `points` of `conversion.slidePoints()`: `critical_perfect` to `miss` as `ringJudge` names them, or
     /// `undefined` until every point is judged. The better of a grade by which points were hit and one by how many,
@@ -2275,6 +2284,15 @@ impl RingJudge {
         let judgments = self.0.judge().judgments();
         let new: Vec<crate::RingJudgmentJson> = judgments[from.min(judgments.len())..].iter().map(Into::into).collect();
         serde_json::to_string(&new).map_err(|error| js_error(&error.into()))
+    }
+
+    /// How the judgments of `simulated`, another judge given this run's inputs under other rules, differ from this
+    /// one's, as JSON `{"changes": [{"id", "part", "path", "actual", "simulated"}], "better", "worse"}`, like
+    /// `keyJudge`'s `compareWith`. Each judged part counts on its own.
+    #[wasm_bindgen(js_name = compareWith)]
+    pub fn compare_with(&self, simulated: &RingJudge) -> Result<String, JsError> {
+        let comparison = crate::compare_ring(self.0.judge().judgments(), simulated.0.judge().judgments());
+        serde_json::to_string(&comparison).map_err(|error| js_error(&error.into()))
     }
 
     /// The score so far, as JSON `{"achievement", "achievement_left", "classic_achievement", "dx_score",

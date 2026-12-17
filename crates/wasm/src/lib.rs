@@ -2015,19 +2015,107 @@ pub struct JudgmentJson {
 
 impl From<&urg_gameplay::falling::Judgment> for JudgmentJson {
     fn from(judgment: &urg_gameplay::falling::Judgment) -> Self {
-        use urg_gameplay::falling::Grade;
         Self {
             id: judgment.id,
             line: judgment.line,
-            grade: match judgment.grade {
-                Grade::Perfect => "perfect",
-                Grade::Good => "good",
-                Grade::Bad => "bad",
-                Grade::Miss => "miss",
-            },
+            grade: falling_grade_name(judgment.grade),
             at: judgment.at,
             offset: judgment.offset,
         }
+    }
+}
+
+/// The name of a falling grade in the JavaScript API.
+pub fn falling_grade_name(grade: urg_gameplay::falling::Grade) -> &'static str {
+    use urg_gameplay::falling::Grade;
+    match grade {
+        Grade::Perfect => "perfect",
+        Grade::Good => "good",
+        Grade::Bad => "bad",
+        Grade::Miss => "miss",
+    }
+}
+
+/// A note whose grade a simulation changed, as the JavaScript API returns it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ChangeJson {
+    /// The note's ID.
+    pub id: u64,
+    /// For a ring judgment, `note`, `head` or `path`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<&'static str>,
+    /// For a ring slide path, its index.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<usize>,
+    /// The grade in the run as played, or `None` when the run never judged it.
+    pub actual: Option<&'static str>,
+    /// The grade in the simulation, or `None` when the simulation never judged it.
+    pub simulated: Option<&'static str>,
+}
+
+/// How a simulated run differs from the run as played, as the JavaScript API returns it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ComparisonJson {
+    /// Every note whose grade changed, in ID order.
+    pub changes: Vec<ChangeJson>,
+    /// How many grades the simulation improved.
+    pub better: usize,
+    /// How many grades the simulation lowered.
+    pub worse: usize,
+}
+
+/// Compares the judgments of a falling run with a simulation of it, such as the same inputs under stricter windows.
+pub fn compare_falling(
+    actual: &[urg_gameplay::falling::Judgment],
+    simulated: &[urg_gameplay::falling::Judgment],
+) -> ComparisonJson {
+    let comparison = urg_gameplay::simulate::falling(actual, simulated);
+    ComparisonJson {
+        changes: comparison
+            .changes
+            .iter()
+            .map(|change| ChangeJson {
+                id: change.key.0,
+                part: None,
+                path: None,
+                actual: change.actual.map(falling_grade_name),
+                simulated: change.simulated.map(falling_grade_name),
+            })
+            .collect(),
+        better: comparison.better,
+        worse: comparison.worse,
+    }
+}
+
+/// Compares the judgments of a ring run with a simulation of it, part by part.
+pub fn compare_ring(
+    actual: &[urg_gameplay::ring::Judgment],
+    simulated: &[urg_gameplay::ring::Judgment],
+) -> ComparisonJson {
+    use urg_gameplay::ring::Part;
+    let comparison = urg_gameplay::simulate::ring(actual, simulated);
+    ComparisonJson {
+        changes: comparison
+            .changes
+            .iter()
+            .map(|change| {
+                let (id, part) = change.key;
+                let (part, path) = match part {
+                    Part::Note => ("note", None),
+                    Part::Head => ("head", None),
+                    Part::Path(index) => ("path", Some(index)),
+                };
+                ChangeJson {
+                    id: id.0,
+                    part: Some(part),
+                    path,
+                    actual: change.actual.map(ring_grade_name),
+                    simulated: change.simulated.map(ring_grade_name),
+                }
+            })
+            .collect(),
+        better: comparison.better,
+        worse: comparison.worse,
     }
 }
 
