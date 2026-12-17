@@ -712,6 +712,7 @@ impl ChartFormat for Rpe {
                 is_cover: take(&mut map, "isCover").and_then(|v| v.as_i64()).unwrap_or(1) != 0,
                 bpm_factor: take_f64(&mut map, "bpmfactor", 1.0),
                 layers,
+                judge_layers: None,
                 extended,
                 controls,
                 notes,
@@ -755,6 +756,7 @@ impl ChartFormat for Rpe {
                 })?,
         };
         let reactive = urg_urc::animation::reactive_events(chart);
+        let judge_motion = urg_urc::animation::judge_motion_lines(chart);
         let screen_offset = urg_urc::animation::screen_offset_lines(chart);
         let (chart, baked) = urg_urc::animation::bake_expressions(chart, urg_urc::animation::BAKE_STEPS_PER_BEAT);
         let chart = chart.as_ref();
@@ -773,6 +775,9 @@ impl ChartFormat for Rpe {
         }
         if screen_offset > 0 {
             diagnostics.push(urg_urc::animation::screen_offset_loss("rpe", "RPE", screen_offset));
+        }
+        if judge_motion > 0 {
+            diagnostics.push(urg_urc::animation::judge_motion_loss("rpe", "RPE", judge_motion));
         }
         if (playfield.canvas_width, playfield.canvas_height)
             != (
@@ -972,6 +977,7 @@ fn empty_line(id: ObjectId) -> JudgeLine {
         is_cover: true,
         bpm_factor: 1.0,
         layers: Vec::new(),
+        judge_layers: None,
         extended: ExtendedEvents::default(),
         controls: Default::default(),
         notes: Vec::new(),

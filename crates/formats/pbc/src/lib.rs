@@ -682,6 +682,7 @@ impl Converter {
             is_cover: !line.show_below,
             bpm_factor: 1.0,
             layers,
+            judge_layers: None,
             extended,
             controls,
             notes,
@@ -811,6 +812,7 @@ impl ChartFormat for Pbc {
                 })?,
         };
         let reactive = urg_urc::animation::reactive_events(chart);
+        let judge_motion = urg_urc::animation::judge_motion_lines(chart);
         let screen_offset = urg_urc::animation::screen_offset_lines(chart);
         let (chart, baked) = urg_urc::animation::bake_expressions(chart, urg_urc::animation::BAKE_STEPS_PER_BEAT);
         let (bytes, mut diagnostics) = write::write_chart(&chart)?;
@@ -822,6 +824,9 @@ impl ChartFormat for Pbc {
         }
         if screen_offset > 0 {
             diagnostics.push(urg_urc::animation::screen_offset_loss("pbc", "PBC", screen_offset));
+        }
+        if judge_motion > 0 {
+            diagnostics.push(urg_urc::animation::judge_motion_loss("pbc", "PBC", judge_motion));
         }
         Ok(ExportOutput { bytes, diagnostics })
     }

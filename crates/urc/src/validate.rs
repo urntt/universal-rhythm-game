@@ -293,6 +293,7 @@ mod tests {
             is_cover: true,
             bpm_factor: 1.0,
             layers: Vec::new(),
+            judge_layers: None,
             extended: ExtendedEvents::default(),
             controls: Default::default(),
             notes: Vec::new(),

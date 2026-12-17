@@ -1189,6 +1189,16 @@
                     },
                     "description": "Basic animation layers whose values add up."
                 },
+                "judge_layers": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "items": {
+                        "$ref": "#/$defs/EventLayer"
+                    },
+                    "description": "Where the line is for judgment, when that differs from where it is drawn. Only `move_x`, `move_y` and\n`rotate` are read, and their layers add up as in `layers`. Without it, notes are judged where the line is\ndrawn."
+                },
                 "extended": {
                     "$ref": "#/$defs/ExtendedEvents",
                     "description": "Other animations.",

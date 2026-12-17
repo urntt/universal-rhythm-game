@@ -508,6 +508,7 @@ impl ChartFormat for Pgr {
                 is_cover: true,
                 bpm_factor: 1.0,
                 layers: vec![layer],
+                judge_layers: None,
                 extended: Default::default(),
                 controls: Default::default(),
                 notes,
@@ -541,6 +542,7 @@ impl ChartFormat for Pgr {
                 })?,
         };
         let reactive = urg_urc::animation::reactive_events(chart);
+        let judge_motion = urg_urc::animation::judge_motion_lines(chart);
         let (chart, baked) = urg_urc::animation::bake_expressions(chart, urg_urc::animation::BAKE_STEPS_PER_BEAT);
         let (bytes, mut diagnostics) = write::write_chart(&chart)?;
         if baked > 0 {
@@ -555,6 +557,13 @@ impl ChartFormat for Pgr {
                 "pgr",
                 "official Phigros charts",
                 reactive,
+            ));
+        }
+        if judge_motion > 0 {
+            diagnostics.push(urg_urc::animation::judge_motion_loss(
+                "pgr",
+                "official Phigros charts",
+                judge_motion,
             ));
         }
         Ok(ExportOutput { bytes, diagnostics })

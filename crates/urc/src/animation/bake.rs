@@ -58,7 +58,7 @@ pub fn bake_expressions(chart: &Chart, steps_per_beat: u32) -> (Cow<'_, Chart>, 
     let mut chart = chart.clone();
     let mut count = 0;
     for line in chart.lines.iter_mut().flat_map(|playfield| playfield.lines.iter_mut()) {
-        for layer in &mut line.layers {
+        for layer in line.layers.iter_mut().chain(line.judge_layers.iter_mut().flatten()) {
             for events in [
                 &mut layer.move_x,
                 &mut layer.move_y,

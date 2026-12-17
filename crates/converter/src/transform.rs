@@ -633,7 +633,7 @@ fn map_ring_note(kind: &mut RingNoteKind, map: RingMap) -> bool {
 /// `u` and the side flips. Skew shifts a note along the line by its distance from it, so it flips with `u` alone.
 fn mirror_lines(lines: &mut LinePlayfield, is_vertical: bool) {
     for line in &mut lines.lines {
-        for layer in &mut line.layers {
+        for layer in line.layers.iter_mut().chain(line.judge_layers.iter_mut().flatten()) {
             let moved = if is_vertical {
                 &mut layer.move_y
             } else {

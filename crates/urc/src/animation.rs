@@ -20,7 +20,7 @@ use urg_core::{Diagnostic, Rational};
 use crate::document::Chart;
 use crate::expression::{Inputs, Variables};
 use crate::id::ObjectId;
-use crate::line::{Easing, EasingCurve, Event, EventValue, JudgeLine, LinePlayfield, OffsetAxes};
+use crate::line::{Easing, EasingCurve, Event, EventLayer, EventValue, JudgeLine, LinePlayfield, OffsetAxes};
 
 mod bake;
 
@@ -45,6 +45,29 @@ pub fn screen_offset_loss(prefix: &str, format: &str, count: usize) -> Diagnosti
         format!(
             "{count} line(s) keep their offset from the parent line along the screen's axes, which {format} can't; \
              their offset now turns as the parent turns"
+        ),
+    )
+}
+
+/// Returns how many of `chart`'s lines are judged somewhere other than where they are drawn (they have
+/// `judge_layers`). Formats with one motion per line can't hold them.
+pub fn judge_motion_lines(chart: &Chart) -> usize {
+    chart
+        .lines
+        .iter()
+        .flat_map(|playfield| &playfield.lines)
+        .filter(|line| line.judge_layers.is_some())
+        .count()
+}
+
+/// The warning a writer adds when `count` lines move differently for judgment ([`judge_motion_lines`]): code
+/// `{prefix}.export.judge_motion`, naming the format as `format`.
+pub fn judge_motion_loss(prefix: &str, format: &str, count: usize) -> Diagnostic {
+    Diagnostic::warning(
+        format!("{prefix}.export.judge_motion"),
+        format!(
+            "{count} line(s) are judged somewhere other than where they are drawn, which {format} can't hold; they \
+             were written as drawn, so notes are judged there"
         ),
     )
 }
@@ -323,22 +346,44 @@ fn layered(tracks: &[Track<'_>], beat: Rational, inputs: Inputs) -> f64 {
         .sum()
 }
 
-/// One line's position and rotation tracks, one of each per event layer.
-struct LineTracks<'a> {
+/// One set of position and rotation tracks, one of each per event layer.
+struct MotionTracks<'a> {
     move_x: Vec<Track<'a>>,
     move_y: Vec<Track<'a>>,
     rotate: Vec<Track<'a>>,
 }
 
-impl<'a> LineTracks<'a> {
-    fn new(line: &'a JudgeLine) -> Self {
-        let tracks = |pick: fn(&'a crate::line::EventLayer) -> &'a [Event]| {
-            line.layers.iter().map(|layer| Track::new(pick(layer))).collect()
-        };
+impl<'a> MotionTracks<'a> {
+    fn new(layers: &'a [EventLayer]) -> Self {
+        let tracks =
+            |pick: fn(&'a EventLayer) -> &'a [Event]| layers.iter().map(|layer| Track::new(pick(layer))).collect();
         Self {
             move_x: tracks(|layer| &layer.move_x),
             move_y: tracks(|layer| &layer.move_y),
             rotate: tracks(|layer| &layer.rotate),
+        }
+    }
+
+    fn pose(&self, beat: Rational, inputs: Inputs) -> LinePose {
+        LinePose {
+            x: layered(&self.move_x, beat, inputs),
+            y: layered(&self.move_y, beat, inputs),
+            rotation: layered(&self.rotate, beat, inputs),
+        }
+    }
+}
+
+/// One line's tracks: where it is drawn, and where it is judged when that differs.
+struct LineTracks<'a> {
+    drawn: MotionTracks<'a>,
+    judged: Option<MotionTracks<'a>>,
+}
+
+impl<'a> LineTracks<'a> {
+    fn new(line: &'a JudgeLine) -> Self {
+        Self {
+            drawn: MotionTracks::new(&line.layers),
+            judged: line.judge_layers.as_deref().map(MotionTracks::new),
         }
     }
 }
@@ -399,22 +444,33 @@ impl<'a> Poser<'a> {
     /// Returns the pose of the line at `index` at `beat` while the game is as `inputs` says, for lines whose easing
     /// reacts to play.
     pub fn pose_with(&self, index: usize, beat: Rational, inputs: Inputs) -> LinePose {
-        self.pose_at_depth(index, beat, inputs, 0)
+        self.pose_at_depth(index, beat, inputs, false, 0)
     }
 
-    fn pose_at_depth(&self, index: usize, beat: Rational, inputs: Inputs, depth: usize) -> LinePose {
+    /// Returns where the line at `index` is for judgment at `beat`: its `judge_layers` when it has them, otherwise
+    /// where it is drawn. A child follows where its parent is judged.
+    pub fn judge_pose(&self, index: usize, beat: Rational) -> LinePose {
+        self.judge_pose_with(index, beat, Inputs::default())
+    }
+
+    /// Returns where the line at `index` is for judgment at `beat` while the game is as `inputs` says.
+    pub fn judge_pose_with(&self, index: usize, beat: Rational, inputs: Inputs) -> LinePose {
+        self.pose_at_depth(index, beat, inputs, true, 0)
+    }
+
+    fn pose_at_depth(&self, index: usize, beat: Rational, inputs: Inputs, judged: bool, depth: usize) -> LinePose {
         let (Some(line), Some(tracks)) = (self.lines.lines.get(index), self.tracks.get(index)) else {
             return LinePose::default();
         };
-        let own = LinePose {
-            x: layered(&tracks.move_x, beat, inputs),
-            y: layered(&tracks.move_y, beat, inputs),
-            rotation: layered(&tracks.rotate, beat, inputs),
+        let motion = match &tracks.judged {
+            Some(judged_tracks) if judged => judged_tracks,
+            _ => &tracks.drawn,
         };
+        let own = motion.pose(beat, inputs);
         let parent = line.parent.and_then(|id| self.by_id.get(&id).copied());
         match parent {
             Some(parent) if depth < MAX_PARENT_DEPTH && parent != index => {
-                let base = self.pose_at_depth(parent, beat, inputs, depth + 1);
+                let base = self.pose_at_depth(parent, beat, inputs, judged, depth + 1);
                 let (x, y) = base.point_along(0.0);
                 let (dx, dy) = match line.offset_axes {
                     OffsetAxes::Parent => base.turn(own.x, own.y),
@@ -469,6 +525,7 @@ mod tests {
             is_cover: true,
             bpm_factor: 1.0,
             layers,
+            judge_layers: None,
             extended: ExtendedEvents::default(),
             controls: Default::default(),
             notes: Vec::new(),
@@ -690,6 +747,56 @@ mod tests {
         assert_eq!(screen_offset_lines(&chart), 2);
         let loss = screen_offset_loss("rpe", "RPE", 2);
         assert_eq!(loss.code, "rpe.export.offset_axes");
+    }
+
+    #[test]
+    fn judgment_can_move_apart_from_what_is_drawn() {
+        let mut spinning = line(
+            1,
+            vec![EventLayer {
+                move_x: vec![event(0, 0, 100.0, 100.0, EasingCurve::Linear)],
+                rotate: vec![event(0, 4, 0.0, 360.0, EasingCurve::Linear)],
+                ..EventLayer::default()
+            }],
+        );
+        // Judged level and 50 pixels further right, however the drawn line spins.
+        spinning.judge_layers = Some(vec![EventLayer {
+            move_x: vec![event(0, 0, 150.0, 150.0, EasingCurve::Linear)],
+            alpha: vec![event(0, 0, 0.0, 0.0, EasingCurve::Linear)],
+            ..EventLayer::default()
+        }]);
+        let mut child = line(
+            2,
+            vec![EventLayer {
+                move_y: vec![event(0, 0, 10.0, 10.0, EasingCurve::Linear)],
+                ..EventLayer::default()
+            }],
+        );
+        child.parent = Some(ObjectId(1));
+        let plain = line(3, Vec::new());
+        let playfield = LinePlayfield {
+            lines: vec![spinning, child, plain],
+            ..LinePlayfield::default()
+        };
+        let poser = Poser::new(&playfield);
+
+        let drawn = poser.pose(0, beat(1));
+        assert!((drawn.x - 100.0).abs() < 1e-9 && (drawn.rotation - 90.0).abs() < 1e-9);
+        let judged = poser.judge_pose(0, beat(1));
+        assert!((judged.x - 150.0).abs() < 1e-9 && judged.y.abs() < 1e-9 && judged.rotation.abs() < 1e-9);
+        // A child is drawn by the drawn parent and judged by the judged one.
+        let child_drawn = poser.pose(1, beat(1));
+        assert!((child_drawn.x - 110.0).abs() < 1e-9 && child_drawn.y.abs() < 1e-9);
+        let child_judged = poser.judge_pose(1, beat(1));
+        assert!((child_judged.x - 150.0).abs() < 1e-9 && (child_judged.y - 10.0).abs() < 1e-9);
+        // Without judgment layers a line is judged where it is drawn.
+        assert_eq!(poser.judge_pose(2, beat(1)), poser.pose(2, beat(1)));
+
+        let mut chart = Chart::new("lines", beat(120));
+        chart.lines = Some(playfield);
+        assert_eq!(judge_motion_lines(&chart), 1);
+        assert_eq!(judge_motion_loss("pec", "PEC", 1).code, "pec.export.judge_motion");
+        assert_eq!(chart.lines.as_ref().unwrap().lines[0].events().count(), 4);
     }
 
     #[test]

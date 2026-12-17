@@ -128,15 +128,19 @@ fn playable(chart: &Chart) -> Value {
             line.extended.text.clear();
             line.extensions = Extensions::default();
             let extended = &mut line.extended;
-            let events = line.layers.iter_mut().flat_map(|layer| {
-                [
-                    &mut layer.move_x,
-                    &mut layer.move_y,
-                    &mut layer.rotate,
-                    &mut layer.alpha,
-                    &mut layer.speed,
-                ]
-            });
+            let events = line
+                .layers
+                .iter_mut()
+                .chain(line.judge_layers.iter_mut().flatten())
+                .flat_map(|layer| {
+                    [
+                        &mut layer.move_x,
+                        &mut layer.move_y,
+                        &mut layer.rotate,
+                        &mut layer.alpha,
+                        &mut layer.speed,
+                    ]
+                });
             for event in events
                 .chain([&mut extended.scale_x, &mut extended.scale_y, &mut extended.incline])
                 .flatten()

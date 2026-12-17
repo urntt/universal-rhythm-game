@@ -486,6 +486,7 @@ mod tests {
             is_cover: true,
             bpm_factor: 1.0,
             layers,
+            judge_layers: None,
             extended: Default::default(),
             controls: Default::default(),
             notes: Vec::new(),

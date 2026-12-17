@@ -706,6 +706,7 @@ pub fn ring_to_lines(
             alpha: vec![constant(Rational::ZERO, one, 255.0)],
             speed,
         }],
+        judge_layers: None,
         extended: ExtendedEvents::default(),
         controls: Default::default(),
         notes,

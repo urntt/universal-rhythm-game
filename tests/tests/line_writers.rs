@@ -153,6 +153,7 @@ fn chart(layers: Vec<Vec<EventLayer>>, notes: &[Vec<NoteSpec>], full: bool, temp
             is_cover: true,
             bpm_factor: 1.0,
             layers,
+            judge_layers: None,
             extended: Default::default(),
             controls: Default::default(),
             notes: notes
@@ -475,6 +476,26 @@ fn writers_say_when_a_child_kept_screen_axes() {
             .export(&document, &ExportOptions::default())
             .expect("the chart writes");
         let code = format!("{prefix}.export.offset_axes");
+        assert!(
+            written.diagnostics.iter().any(|diagnostic| diagnostic.code == code),
+            "{prefix}: {:?}",
+            written.diagnostics
+        );
+    }
+}
+
+#[test]
+fn writers_say_when_judgment_moved_apart_from_the_line() {
+    let tempo = TempoMap::constant(Rational::from_integer(60)).expect("a tempo");
+    let mut document = chart(vec![Vec::new()], &[Vec::new()], true, tempo);
+    let line = &mut document.charts[0].lines.as_mut().expect("lines").lines[0];
+    line.judge_layers = Some(vec![EventLayer::default()]);
+    let writers: [(&str, &dyn ChartFormat); 4] = [("rpe", &Rpe), ("pec", &Pec), ("pgr", &Pgr), ("pbc", &Pbc)];
+    for (prefix, format) in writers {
+        let written = format
+            .export(&document, &ExportOptions::default())
+            .expect("the chart writes");
+        let code = format!("{prefix}.export.judge_motion");
         assert!(
             written.diagnostics.iter().any(|diagnostic| diagnostic.code == code),
             "{prefix}: {:?}",

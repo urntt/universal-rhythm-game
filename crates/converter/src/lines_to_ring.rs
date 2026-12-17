@@ -678,7 +678,7 @@ pub fn lines_to_ring(
                 continue;
             }
             let x = match options.lanes {
-                LaneSource::Screen => poser.pose(index, note.beat).point_along(note.position_x).0,
+                LaneSource::Screen => poser.judge_pose(index, note.beat).point_along(note.position_x).0,
                 LaneSource::Line => note.position_x,
             };
             screen.push((index, note, x));

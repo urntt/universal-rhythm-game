@@ -225,19 +225,14 @@ fn line_beats(line: &JudgeLine) -> impl Iterator<Item = Rational> + '_ {
     line.notes
         .iter()
         .map(|note| note.beat)
-        .chain(
-            line.layers
-                .iter()
-                .flat_map(|layer| layer.events())
-                .map(|event| event.start),
-        )
-        .chain(line.extended.events().map(|event| event.start))
+        .chain(line.events().map(|event| event.start))
 }
 
 fn events_mut(line: &mut JudgeLine) -> impl Iterator<Item = &mut Event> {
     let extended = &mut line.extended;
     line.layers
         .iter_mut()
+        .chain(line.judge_layers.iter_mut().flatten())
         .flat_map(|layer| {
             layer
                 .move_x
@@ -320,6 +315,7 @@ mod tests {
                 }],
                 ..Default::default()
             }],
+            judge_layers: None,
             extended: ExtendedEvents::default(),
             controls: Default::default(),
             notes,

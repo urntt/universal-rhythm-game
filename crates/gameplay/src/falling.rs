@@ -269,7 +269,7 @@ impl KeyJudge {
             let Some(poser) = &poser else {
                 return Some(0);
             };
-            let x = poser.pose(line, note.beat).point_along(note.position_x).0;
+            let x = poser.judge_pose(line, note.beat).point_along(note.position_x).0;
             let place = ((x / width + 0.5) * count).floor();
             Some(if place.is_finite() {
                 // The cast saturates at 0 and 255, and the strips end at the edges.

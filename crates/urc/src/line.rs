@@ -369,6 +369,11 @@ pub struct JudgeLine {
     /// Basic animation layers whose values add up.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<EventLayer>,
+    /// Where the line is for judgment, when that differs from where it is drawn. Only `move_x`, `move_y` and
+    /// `rotate` are read, and their layers add up as in `layers`. Without it, notes are judged where the line is
+    /// drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judge_layers: Option<Vec<EventLayer>>,
     /// Other animations.
     #[serde(default)]
     pub extended: ExtendedEvents,
@@ -392,6 +397,7 @@ impl JudgeLine {
     pub fn events(&self) -> impl Iterator<Item = &Event> {
         self.layers
             .iter()
+            .chain(self.judge_layers.iter().flatten())
             .flat_map(EventLayer::events)
             .chain(self.extended.events())
     }

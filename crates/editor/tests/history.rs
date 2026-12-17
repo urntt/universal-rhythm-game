@@ -93,6 +93,7 @@ fn line(parent: Option<ObjectId>, notes: u8) -> JudgeLine {
         is_cover: true,
         bpm_factor: 1.0,
         layers: Vec::new(),
+        judge_layers: None,
         extended: ExtendedEvents::default(),
         controls: Default::default(),
         notes: (0..notes).map(|beat| line_note(i64::from(beat))).collect(),
