@@ -605,6 +605,12 @@ assert.deepEqual(JSON.parse(urg.videoFrameAt(backgroundClip, 9)), { frame: "afte
 assert.deepEqual(JSON.parse(urg.videoAction(2.5, 2.5, 1 / 30)), { action: "show" });
 assert.deepEqual(JSON.parse(urg.videoAction(0, 2.5, 1 / 30)), { action: "seek", to: 2.5 });
 
+const plugins = JSON.stringify([
+    { manifest: { id: "extra", name: "Extra", version: "1.0.0", dependencies: { base: "^1" } }, is_enabled: true },
+    { manifest: { id: "base", name: "Base", version: "1.2.0" }, is_enabled: true },
+]);
+assert.deepEqual(JSON.parse(urg.pluginLoadOrder(plugins, "0.1.0")), { load: ["base", "extra"], issues: [] });
+assert.throws(() => urg.pluginLoadOrder("[]", "one"), /app version/);
 const feedback = JSON.parse(urg.newFeedbackDraft("bug", 0));
 assert.equal(feedback.visibility, "private");
 assert.throws(() => urg.checkFeedback(JSON.stringify(feedback)));

@@ -332,6 +332,16 @@ pub fn video_action(
     serde_json::to_string(&action).map_err(|error| js_error(&error.into()))
 }
 
+/// Which enabled plugins load and in what order (D155), as JSON `{load, issues}`: `load` lists plugin IDs, each after
+/// its dependencies, and each issue says why a plugin stays unloaded (`duplicate`, `app_version`, `ungranted`,
+/// `missing`, `conflict`, `unavailable` or `cycle`). `installed` is `[{manifest, is_enabled, is_locked, grants}]`.
+/// Throws for a list that is not such JSON or an app version that is not a semantic version.
+#[wasm_bindgen(js_name = pluginLoadOrder)]
+pub fn plugin_load_order(installed: &str, app_version: &str) -> Result<String, JsError> {
+    let order = crate::plugin_load_order(installed, app_version).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&order).map_err(|error| js_error(&error.into()))
+}
+
 /// An empty private feedback draft as JSON (D149), in `category` (`bug`, `feature`, `compatibility`,
 /// `translation` or `other`), saved at `now` in milliseconds since the Unix epoch. Throws for another category.
 #[wasm_bindgen(js_name = newFeedbackDraft)]

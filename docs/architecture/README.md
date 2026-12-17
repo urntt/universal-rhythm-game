@@ -41,7 +41,8 @@ crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理�
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置，不依赖其他包
 crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级，不依赖其他包
-crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、audio、video、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
+crates/plugin (urg-plugin)：插件系统，目前是插件包清单、权限授予、依赖检查与加载顺序，不依赖其他包
+crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -208,6 +209,15 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `resolve(chart, preset, packs, priority)` 为每个组件给出 `Choice`：谱面资源、预设中的资源包或内置默认。预设指向未安装或不提供该组件的资源包时视为没有；应用主题不取自谱面；两边都没有时用内置默认，谱面照常打开。
 - 皮肤编辑、`.urs` 格式和跨格式皮肤转换尚未实现，谱面里哪些资源对应哪个组件也还没有约定，由宿主传入。
 
+
+### urg-plugin
+
+插件系统（D155），对应 VISION 的[插件与脚本系统](../../VISION.md#插件与脚本系统)和[扩展权限](../../VISION.md#扩展权限)。插件运行时和隔离机制仍待讨论，这个库只决定启用的插件哪些能加载、按什么顺序加载。
+
+- `Permission` 对应 VISION 扩展权限表的九项。谱面修改、文件访问、网络访问和外设访问会影响游戏以外的内容，需要玩家单独授予（`needs_grant`）；其余随启用插件一起生效。
+- `Manifest` 是插件包声明的 ID、名称、语义化版本、适用的 URG 版本范围、权限和依赖（ID 到版本范围）。`Installed` 加上是否启用、是否锁定版本和已授予的权限。
+- `load_order(installed, app)` 返回 `LoadOrder`：可加载的插件按依赖先后排列，同层按 ID 排序；其余启用的插件各附一条 `Issue`。重复的 ID 全部不加载（`duplicate`）；URG 版本不符（`app_version`）、缺少授权（`ungranted`）、依赖未安装（`missing`）、依赖版本不符（`conflict`）、依赖被禁用或自身无法加载（`unavailable`），以及循环依赖（`cycle`，列出环上的全部插件）都不加载，依赖它们的插件随之不加载。`check` 只返回问题列表。禁用的插件不出现在两者中。
+- 插件包 `.urp` 的读取、版本锁定后的回滚、运行时和权限隔离尚未实现。
 ### urg-wasm
 
 供网页使用的 WebAssembly 谱面处理库，依赖转换器和各格式适配器，CLI 不依赖它。接口见 [WebAssembly 谱面处理库](wasm.md)。

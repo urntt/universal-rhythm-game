@@ -293,6 +293,12 @@ pub enum ApiError {
     /// A video clip or sync thresholds are not JSON as `videoFrameAt` and `videoAction` take them.
     #[error("invalid video data: {0}")]
     Video(serde_json::Error),
+    /// The installed plugins are not such JSON (D155).
+    #[error("invalid plugin list: {0}")]
+    Plugin(serde_json::Error),
+    /// The app version for the plugin check is not a semantic version (D155).
+    #[error("invalid app version: {0}")]
+    AppVersion(#[from] urg_plugin::VersionError),
     /// A feedback draft cannot be sent, or an attachment cannot be made public.
     #[error(transparent)]
     Feedback(#[from] urg_logging::feedback::Problem),
@@ -2476,6 +2482,17 @@ pub fn video_action(
         .map_err(ApiError::Video)?
         .unwrap_or_default();
     Ok(urg_video::sync::action(frame, target, frame_duration, &thresholds))
+}
+
+/// Which enabled plugins load, in what order, and why the others stay unloaded (`urg_plugin`, D155).
+///
+/// # Errors
+///
+/// [`ApiError::Plugin`] for a list that is not such JSON and [`ApiError::AppVersion`] for a bad app version.
+pub fn plugin_load_order(installed: &str, app_version: &str) -> Result<urg_plugin::LoadOrder, ApiError> {
+    let installed: Vec<urg_plugin::Installed> = serde_json::from_str(installed).map_err(ApiError::Plugin)?;
+    let app: urg_plugin::Version = app_version.parse()?;
+    Ok(urg_plugin::load_order(&installed, &app))
 }
 
 fn feedback_draft(draft: &str) -> Result<urg_logging::feedback::Draft, ApiError> {

@@ -199,6 +199,12 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 应用主题只来自你的设置，不受谱面影响。某个组件谱面和预设都没有提供，或预设里的资源包已被移除时，改用内置皮肤，谱面照常打开。
 
+### 插件的权限与加载
+
+插件需要读取谱面、绘制、播放声音、获取输入或保存自身数据时，启用插件即可使用。修改制谱工程、访问你选择的文件、联网和连接外设需要你单独授予，未授予时插件不加载，其他插件照常运行。
+
+插件按依赖先后加载。依赖的插件未安装、版本不符或被禁用，插件不适用于当前 URG 版本，两个插件使用相同的 ID，或几个插件互相依赖时，相关插件都不加载，资源页面会说明原因。
+
 ## 首次发布作品
 
 新建工程时不会预选许可证。第一次发布谱面、皮肤或模板时，由你为自己创作的内容选择授权方式。
@@ -504,6 +510,12 @@ When a chart includes its own resources, choose a priority in Settings:
 - **Custom priority.** Choose per component. For example, use your preset for regular notes and hit sounds, and the chart's resources for special notes and judgment lines.
 
 The app theme always comes from your settings, never from a chart. If neither the chart nor your preset provides a component, or a pack in your preset was removed, URG uses the built-in skin and the chart still opens.
+
+### Plugin permissions and loading
+
+Enabling a plugin lets it read the chart, draw, play sound, receive input, and keep its own data. Changing an editor project, opening files you choose, going online, and talking to devices each need a separate grant from you. Until you grant them, the plugin stays unloaded and other plugins keep running.
+
+Plugins load after the plugins they depend on. A plugin stays unloaded when a plugin it needs is missing, the wrong version, or disabled, when it does not support this URG version, when two plugins share the same ID, or when several plugins depend on each other in a loop. The Resources page says why.
 
 ## Publish a work for the first time
 

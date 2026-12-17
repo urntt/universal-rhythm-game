@@ -1477,6 +1477,27 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn plugins_load_after_their_dependencies() {
+    let installed = r#"[
+        {"manifest": {"id": "extra", "name": "Extra", "version": "1.0.0", "dependencies": {"base": "^1"}},
+         "is_enabled": true},
+        {"manifest": {"id": "base", "name": "Base", "version": "1.2.0"}, "is_enabled": true},
+        {"manifest": {"id": "net", "name": "Net", "version": "1.0.0", "permissions": ["network"]}, "is_enabled": true}
+    ]"#;
+    let order = crate::plugin_load_order(installed, "0.1.0").unwrap();
+    assert_eq!(order.load, ["base", "extra"]);
+    assert!(matches!(&order.issues[..], [urg_plugin::Issue::Ungranted { plugin, .. }] if plugin == "net"));
+    assert!(matches!(
+        crate::plugin_load_order("{}", "0.1.0"),
+        Err(crate::ApiError::Plugin(_))
+    ));
+    assert!(matches!(
+        crate::plugin_load_order("[]", "one"),
+        Err(crate::ApiError::AppVersion(_))
+    ));
+}
+
+#[test]
 fn audio_outputs_keep_their_profiles() {
     let outputs = r#"[{"id": "speakers", "is_system_default": true}, {"id": "phones"}]"#;
     let settings = r#"{"preferred": "phones", "profiles": {"phones": {"audio_offset": 0.2, "is_exclusive": true}}}"#;

@@ -124,6 +124,7 @@ JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"]
 | `checkAudioProfile(profile)` | 补齐默认值后的设备设置（D153）；采样率为 0、缓冲区不在 16–16384 帧、同时发声数不在 1–256 或偏移超过 2 秒时抛出错误 |
 | `videoFrameAt(clip, songTime)` | 某个歌曲时间对应的视频位置（D154）：`{frame: "before"}`、`{frame: "at", at}` 或 `{frame: "after"}`。`clip` 为 `{start, duration, loops}`，`start` 是第一帧出现的歌曲时间 |
 | `videoAction(frame, target, frameDuration, thresholds?)` | 解码好的帧该怎么处理（D154）：`{action: "show" \| "wait" \| "drop"}` 或 `{action: "seek", to}`；`thresholds` 为 `{seek_after}`，省略时为 0.5 秒 |
+| `pluginLoadOrder(installed, appVersion)` | 启用的插件哪些能加载、按什么顺序（D155）：`{load, issues}`，`load` 为依赖在前的插件 ID，`issues` 说明其余插件为何不加载（`duplicate`、`app_version`、`ungranted`、`missing`、`conflict`、`unavailable`、`cycle`）；`installed` 为 `[{manifest, is_enabled, is_locked, grants}]` |
 | `directoryLayout(defaults, settings?, program?)` | 数据、缓存、录像和备份目录（D151），返回 `{directories, outside_program}`。`defaults` 为 `{directories, is_case_insensitive}`，`settings` 为 `{is_portable, directories}`，便携模式需要程序目录 `program`；便携模式缺少程序目录、路径不完整、两类共用目录或目录在缓存目录里时抛出错误 |
 | `directoryMoves(old, new)` | 目录变化后要移动的 `{kind, from, to}` 列表（D151），不含缓存 |
 | `resolveSkin(chart, preset?, packs, priority?)` | 每个皮肤组件的资源来源（D150），返回 `{组件: {source: "chart" \| "player" \| "default", pack?}}`。`chart` 是谱面自带资源的组件数组，`preset` 为 `{components: {组件: 资源包 ID}}`，`packs` 为 `{资源包 ID: {provides: [组件]}}`，`priority` 为 `{prefer, components}`，省略时谱面优先 |
