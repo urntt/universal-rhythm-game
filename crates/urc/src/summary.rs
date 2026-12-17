@@ -80,6 +80,9 @@ pub struct ChartInfo {
     pub bpm_max: String,
     /// The entries of the tempo map, the first BPM included.
     pub tempo_changes: usize,
+    /// The chart's time signatures (D234), left out when it has none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub meters: Vec<crate::meter::Meter>,
     /// The beat where the last note ends, as a fraction.
     pub last_beat: String,
     /// The time from beat 0 to [`Self::last_beat`].
@@ -225,6 +228,7 @@ pub fn chart_info(chart: &Chart) -> ChartInfo {
         bpm_min: decimal(bpm_min),
         bpm_max: decimal(bpm_max),
         tempo_changes: tempo.changes().len(),
+        meters: chart.timing.meters.clone(),
         last_beat: last.to_string(),
         length_seconds: tempo.seconds_at(last).map_or(0.0, Rational::to_f64),
         content_hash: chart.content_hash(),
@@ -318,6 +322,14 @@ pub fn render(info: &DocumentInfo) -> String {
             chart.offset_seconds,
             chart.length_seconds
         );
+        if !chart.meters.is_empty() {
+            let meters: Vec<String> = chart
+                .meters
+                .iter()
+                .map(|meter| format!("{}/{} from beat {}", meter.numerator, meter.denominator, meter.beat))
+                .collect();
+            let _ = writeln!(out, "  Time signatures: {}", meters.join(", "));
+        }
         let _ = writeln!(out, "  Content hash: {}", chart.content_hash);
         if let Some(ring) = &chart.ring {
             let _ = writeln!(
@@ -345,4 +357,32 @@ pub fn render(info: &DocumentInfo) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use urg_core::Rational;
+
+    use super::*;
+    use crate::meter::Meter;
+
+    #[test]
+    fn time_signatures_are_listed_only_when_there_are_some() {
+        let mut document = Document::new();
+        document.charts.push(Chart::new("plain", Rational::from(120)));
+        let mut waltz = Chart::new("waltz", Rational::from(120));
+        waltz.timing.meters.push(Meter {
+            beat: Rational::from(16),
+            numerator: 3,
+            denominator: 4,
+        });
+        document.charts.push(waltz);
+        let info = document_info(&document, "urc");
+        let json = serde_json::to_value(&info).expect("JSON");
+        assert!(json["charts"][0].get("meters").is_none());
+        assert_eq!(json["charts"][1]["meters"][0]["beat"], "16");
+        let text = render(&info);
+        assert_eq!(text.matches("Time signatures").count(), 1);
+        assert!(text.contains("  Time signatures: 3/4 from beat 16\n"), "{text}");
+    }
 }

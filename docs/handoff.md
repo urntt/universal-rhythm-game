@@ -261,6 +261,7 @@
 | D231 | `urg_playback::Timeline::from_timing` 按谱面拍号划分小节：`locate`、小节线、按小节跳转、`measures_around` 和节拍器的小节重音都跟随拍号；`with_beats_per_measure` 改为整首固定拍数，代替拍号；播放、分析、下落式和 wasm 的 `chart.timeline()` 都改用它。`urg_urc::meter::runs` 公开每段等长小节，供逐帧换算 | 拍号只有在时间轴、节拍器和练习片段都用上时才有意义；按段预先算好起点和长度，逐帧换算不必每次重算拍号表；保留 `setBeatsPerMeasure`，免得现有调用方失效 |
 | D232 | MA2 的 `MET` 也读入 `timing.meters`，取代 D230 中留在扩展字段 `ma2.meters` 的做法：只有开头一行 4/4 时不记拍号；写出按拍号表，第一个拍号不在开头时先写一行 4/4；没有拍号表时仍读取旧文件的 `ma2.meters` | MA2 的位置按每小节 4 拍写，与 `MET` 无关，`MET` 和 Simai 的 `\|\|s` 一样只决定小节怎么划分，读成拍号表不改变任何时间，还能让 MA2 与 Simai 互转时保留拍号；MA2 文件通常以一行 `MET 0 0 4 4` 开头 |
 | D233 | 谱面内容哈希不计入拍号 `timing.meters` | 拍号只决定小节线画在哪里，不影响游玩；D230 之前 Simai 的拍号存在扩展字段里，本来就不计入，计入会让带 `\|\|s` 的谱面在 D230 后换一个哈希，与本地成绩历史断开 |
+| D234 | `urg info` 和 `chart.info()` 的谱面概要列出拍号：JSON 的 `meters` 与 URC 同形，没有拍号时省略；文字输出加一行 `Time signatures: 3/4 from beat 16` | 拍号读入原生字段后，查看谱面时应能看到；省略空列表，原有输出不变 |
 
 ## 参考项目
 
