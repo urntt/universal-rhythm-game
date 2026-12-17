@@ -118,3 +118,21 @@ proptest! {
         prop_assert_eq!(at.is_some(), !starts.is_empty());
     }
 }
+
+#[test]
+fn render_lists_flashing_stretches() {
+    let document = urg_format_simai::Simai
+        .import(b"&inote_5=(120){4}1,2,E\n")
+        .unwrap()
+        .document;
+    let mut analysis = ChartAnalysis::of(&document.charts[0]);
+    assert!(analysis.flashes.is_empty());
+    assert!(!render(&analysis).contains("Flashes"));
+    analysis.flashes.push(flashes::FlashStretch {
+        line: 3,
+        start: 1.0,
+        end: 2.5,
+        flashes: 5,
+    });
+    assert!(render(&analysis).contains("  Flashes:  line 3 from 1.00 s to 2.50 s, up to 5 a second\n"));
+}

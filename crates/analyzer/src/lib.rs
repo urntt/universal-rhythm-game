@@ -7,7 +7,8 @@
 //! mechanism or changed by a mod is analysed again by passing the new chart.
 //!
 //! Only judged notes count: fake judgment line notes and notes the importer kept as source text are left out.
-//! [`groups`] lists the notes of each kind by ID, so that a host can highlight them.
+//! [`groups`] lists the notes of each kind by ID, so that a host can highlight them, and [`flashes`] finds where
+//! judgment lines flash faster than is safe to look at.
 //!
 //! ```
 //! use urg_urc::ChartFormat;
@@ -20,6 +21,7 @@
 //! assert!(analysis.radar().chords > 0.0);
 //! ```
 
+pub mod flashes;
 pub mod groups;
 
 use serde::Serialize;
@@ -120,6 +122,8 @@ pub struct ChartAnalysis {
     pub analysis: Analysis,
     /// The difficulty radar.
     pub radar: Radar,
+    /// Where judgment lines flash faster than is safe to look at ([`flashes::flashes`]).
+    pub flashes: Vec<flashes::FlashStretch>,
 }
 
 impl ChartAnalysis {
@@ -130,6 +134,7 @@ impl ChartAnalysis {
             chart: chart.id.clone(),
             radar: analysis.radar(),
             analysis,
+            flashes: flashes::flashes(chart),
         }
     }
 }
@@ -173,6 +178,13 @@ pub fn render(analysis: &ChartAnalysis) -> String {
         "  Radar:    stream {:.2}, burst {:.2}, chords {:.2}, holds {:.2}, rhythm {:.2}, tempo {:.2}",
         r.stream, r.burst, r.chords, r.holds, r.rhythm, r.tempo
     );
+    for stretch in &analysis.flashes {
+        let _ = writeln!(
+            out,
+            "  Flashes:  line {} from {:.2} s to {:.2} s, up to {} a second",
+            stretch.line, stretch.start, stretch.end, stretch.flashes
+        );
+    }
     out
 }
 

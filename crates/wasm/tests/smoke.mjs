@@ -181,6 +181,7 @@ const analysis = JSON.parse(timed.analyze());
 assert.equal(analysis.analysis.notes, 2);
 assert.equal(analysis.analysis.long_share, 0.5);
 assert.ok(analysis.radar.holds > 0 && analysis.radar.holds <= 1);
+assert.ok(Array.isArray(analysis.flashes));
 assert.throws(() => timed.analyze("missing"), /missing/);
 const same = JSON.parse(timed.compareImport(timed));
 assert.equal(same.case, "same_content");

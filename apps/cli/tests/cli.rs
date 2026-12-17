@@ -1994,6 +1994,7 @@ fn analyze_measures_each_chart() {
     assert_eq!(charts[0]["analysis"]["notes"], 32);
     assert_eq!(charts[0]["analysis"]["bpm_max"], 150.0);
     assert!(charts[0]["radar"]["holds"].as_f64().is_some_and(|holds| holds > 0.0));
+    assert!(charts[0]["flashes"].as_array().is_some_and(Vec::is_empty));
     let text = urg(&["analyze", path(&samples().join("simai/features"))]);
     assert!(String::from_utf8_lossy(&text.stdout).contains("Radar:"));
     let missing = urg(&["analyze", "--chart", "nope", path(&samples().join("simai/features"))]);
