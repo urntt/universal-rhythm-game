@@ -6,8 +6,8 @@ use urg_core::Location;
 use urg_urc::package;
 
 use crate::{
-    ApiError, Chart, Format, History, JudgmentJson, NoteSpanJson, RingJudgmentJson, RingScoreJson, ScoreJson, detect,
-    parse_edits, parse_options, parse_target, parse_unit,
+    ApiError, Chart, Format, History, JudgmentJson, MAX_HELD_KEYS, NoteSpanJson, RingJudgmentJson, RingScoreJson,
+    ScoreJson, detect, held_zones, parse_edits, parse_options, parse_target, parse_unit, play_inputs,
 };
 
 const SIMAI: &[u8] = include_bytes!("../../../tests/samples/simai/features/maidata.txt");
@@ -699,4 +699,24 @@ fn ring_charts_give_a_ring_judge() {
     for grade in urg_gameplay::ring::Grade::ALL {
         assert!(!crate::ring_grade_name(grade).is_empty());
     }
+}
+
+#[test]
+fn judges_replay_saved_inputs() {
+    assert_eq!(held_zones(&[2, 0, 1]), [0, 0, 2]);
+    assert_eq!(held_zones(&[u32::MAX]).len(), MAX_HELD_KEYS as usize);
+    let ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2,E\n", None).expect("the chart reads");
+    let mut judge = ring
+        .ring_judge(None, 1.0, "auto", "auto", None, None)
+        .expect("a ring judge");
+    let inputs = r#"[{"kind": "press", "key": 1, "at": 1.0}, {"kind": "release", "key": 1, "at": 1.05},
+        {"kind": "resume", "at": 1.2, "held": [2]}, {"kind": "press", "key": 9, "at": 1.3}]"#;
+    let error = play_inputs(&mut judge, inputs).expect_err("there is no key 9");
+    assert!(matches!(&error, ApiError::Replay(replay) if replay.index == 3));
+    assert!(error.to_string().starts_with("input 3 of the replay"));
+    assert!(judge.is_down(2));
+    assert!(matches!(
+        play_inputs(&mut judge, "[{\"kind\": \"tap\"}]"),
+        Err(ApiError::Inputs(_))
+    ));
 }

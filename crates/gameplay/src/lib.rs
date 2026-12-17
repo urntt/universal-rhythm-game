@@ -17,6 +17,9 @@
 //! Both take the keys held when play picks up after a pause (`hold_keys`), so a pause can rewind and replay the song
 //! without scoring anything twice.
 //!
+//! [`replay`] records the inputs of a run and plays them into a judge again, to replay the run or judge it under
+//! other rules.
+//!
 //! ```
 //! use urg_gameplay::falling::{Grade, KeyJudge};
 //! use urg_urc::ChartFormat;
@@ -60,6 +63,7 @@
 //! ```
 
 pub mod falling;
+pub mod replay;
 pub mod ring;
 
 /// Why an input or a setting was refused.

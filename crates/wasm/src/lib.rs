@@ -200,6 +200,12 @@ pub enum ApiError {
     /// A judge setting or input was refused.
     #[error(transparent)]
     Judge(#[from] urg_gameplay::JudgeError),
+    /// The inputs are not a JSON array of replay inputs.
+    #[error("invalid inputs: {0}")]
+    Inputs(serde_json::Error),
+    /// A judge refused an input of a replay.
+    #[error(transparent)]
+    Replay(#[from] urg_gameplay::replay::ReplayError),
     /// The note zones are not a JSON array of IDs and zones.
     #[error("invalid note zones: {0}")]
     NoteZones(serde_json::Error),
@@ -1023,6 +1029,31 @@ impl From<&urg_playback::NoteSpan> for NoteSpanJson {
             judged: span.is_judged,
         }
     }
+}
+
+/// The most keys of one zone that a resume counts, so that a huge count cannot fill memory.
+pub const MAX_HELD_KEYS: u32 = 256;
+
+/// The zones of the keys held after a pause, from how many keys of each zone are held: each zone is listed once for
+/// each key, and at most [`MAX_HELD_KEYS`] keys of a zone count.
+#[must_use]
+pub fn held_zones(counts: &[u32]) -> Vec<usize> {
+    counts
+        .iter()
+        .enumerate()
+        .flat_map(|(zone, &count)| std::iter::repeat_n(zone, count.min(MAX_HELD_KEYS) as usize))
+        .collect()
+}
+
+/// Plays `inputs`, a JSON array of [`urg_gameplay::replay::Input`], into `judge`.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Inputs`] for JSON that is not such an array, without playing anything, and
+/// [`ApiError::Replay`] for the first input the judge refuses, after playing the ones before it.
+pub fn play_inputs<J: urg_gameplay::replay::KeyInput>(judge: &mut J, inputs: &str) -> Result<(), ApiError> {
+    let inputs: Vec<urg_gameplay::replay::Input> = serde_json::from_str(inputs).map_err(ApiError::Inputs)?;
+    Ok(urg_gameplay::replay::play(judge, &inputs)?)
 }
 
 /// The zone of a note as the JavaScript API returns and takes it.

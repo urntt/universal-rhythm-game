@@ -177,9 +177,25 @@ fn play_ring(
     assert_eq!(plain.judgments().len(), plain.part_count(), "every ring part is judged once");
     let updated = run(&updates(inputs));
     assert_eq!(plain.judgments(), updated.judgments(), "ring judgments do not depend on updates");
+    let mut replayed = urg_gameplay::ring::KeyJudge::with_mode(chart, rate, schemes, mode).expect("a valid rate");
+    urg_gameplay::replay::play(&mut replayed, &replay_inputs(inputs, usize::from)).expect("a replay");
+    replayed.finish();
+    assert_eq!(plain.judgments(), replayed.judgments(), "a replay gives the ring judgments of the run");
     let score = plain.score();
     assert!((0.0..=101.0 + 1e-9).contains(&score.achievement()), "the achievement is a percentage");
     assert!(score.dx_score() <= score.max_dx_score(), "the DX score stays below its highest");
+}
+
+/// The fuzzed inputs as replay inputs, with keys numbered by `key_of`.
+fn replay_inputs(inputs: &[(u8, bool, f64)], key_of: impl Fn(u8) -> usize) -> Vec<urg_gameplay::replay::Input> {
+    use urg_gameplay::replay::Input;
+    inputs
+        .iter()
+        .map(|&(key, is_press, at)| {
+            let key = key_of(key);
+            if is_press { Input::Press { key, at } } else { Input::Release { key, at } }
+        })
+        .collect()
 }
 
 /// How [`play_lines`] gives notes to keys.
@@ -199,15 +215,18 @@ fn play_lines(chart: &urg_urc::Chart, rate: f64, zones: LineZones<'_>, inputs: &
         LineZones::Strips(count) => count,
         LineZones::SourceKeys(_) => 8,
     };
-    let run = |updates: &[f64]| {
+    let judge_of = |zones: &LineZones<'_>| {
         let limits = urg_gameplay::falling::Limits::PHIRA;
         let judge = match zones {
-            LineZones::Strips(count) => KeyJudge::with_zones(chart, rate, limits, count),
+            LineZones::Strips(count) => KeyJudge::with_zones(chart, rate, limits, *count),
             LineZones::SourceKeys(keys) => KeyJudge::with_custom_zones(chart, rate, limits, count, |_, note| {
                 keys.get(&note.id).copied().flatten()
             }),
         };
-        let mut judge = judge.expect("a valid rate and keys of the ring");
+        judge.expect("a valid rate and keys of the ring")
+    };
+    let run = |updates: &[f64]| {
+        let mut judge = judge_of(&zones);
         let mut next = 0;
         for &(key, is_press, at) in inputs {
             let zone = usize::from((key - 1) % count);
@@ -229,4 +248,9 @@ fn play_lines(chart: &urg_urc::Chart, rate: f64, zones: LineZones<'_>, inputs: &
     assert_eq!(plain.judgments().len(), plain.note_count(), "every line note is judged once");
     let updated = run(&updates(inputs));
     assert_eq!(plain.judgments(), updated.judgments(), "line judgments do not depend on updates");
+    let mut replayed = judge_of(&zones);
+    let zone_of = |key: u8| usize::from((key - 1) % count);
+    urg_gameplay::replay::play(&mut replayed, &replay_inputs(inputs, zone_of)).expect("a replay");
+    replayed.finish();
+    assert_eq!(plain.judgments(), replayed.judgments(), "a replay gives the line judgments of the run");
 }

@@ -2,6 +2,7 @@
 //! the page decides how to parse them and the API stays the same across `wasm-bindgen` versions.
 
 use urg_core::Diagnostic;
+use urg_gameplay::replay::Recorder;
 use wasm_bindgen::prelude::*;
 
 use crate::{ApiError, Format};
@@ -175,7 +176,7 @@ impl JsChart {
     ) -> Result<KeyJudge, JsError> {
         self.0
             .key_judge(chart.as_deref(), rate, zones, note_zones.as_deref())
-            .map(KeyJudge)
+            .map(|judge| KeyJudge(Recorder::new(judge)))
             .map_err(|error| js_error(&error))
     }
 
@@ -202,7 +203,7 @@ impl JsChart {
                 mode.as_deref(),
                 buttons.as_deref(),
             )
-            .map(RingJudge)
+            .map(|judge| RingJudge(Recorder::new(judge)))
             .map_err(|error| js_error(&error))
     }
 
@@ -507,75 +508,98 @@ impl Transport {
 }
 
 /// The full-screen key judge of a judgment-line chart (`urg_gameplay::falling::KeyJudge`). Every time is in song
-/// seconds, as the page reads it from its transport when the key event happened.
+/// seconds, as the page reads it from its transport when the key event happened. It keeps every input it accepted,
+/// for saving the run as a replay.
 #[wasm_bindgen]
-pub struct KeyJudge(urg_gameplay::falling::KeyJudge);
+pub struct KeyJudge(Recorder<urg_gameplay::falling::KeyJudge>);
 
 #[wasm_bindgen]
 impl KeyJudge {
     /// A new key press. Key repeats while a key is held are not new presses.
     pub fn press(&mut self, at: f64) -> Result<(), JsError> {
-        self.0.press(at).map_err(|error| js_error(&error.into()))
+        self.0.press(0, at).map_err(|error| js_error(&error.into()))
     }
 
     /// A key going up.
     pub fn release(&mut self, at: f64) -> Result<(), JsError> {
-        self.0.release(at).map_err(|error| js_error(&error.into()))
+        self.0.release(0, at).map_err(|error| js_error(&error.into()))
     }
 
-    /// Sets how many keys are held at `at` when play picks up again after a pause. Held keys are not presses.
+    /// Sets how many keys are held at `at` when play picks up again after a pause. Held keys are not presses. At
+    /// most 256 keys count.
     #[wasm_bindgen(js_name = holdKeys)]
     pub fn hold_keys(&mut self, at: f64, count: u32) -> Result<(), JsError> {
-        self.0.hold_keys(at, count).map_err(|error| js_error(&error.into()))
+        self.hold_zone_keys(at, vec![count])
     }
 
     /// A new key press of zone `zone`, numbered from 0 on the left, in the zone mode.
     #[wasm_bindgen(js_name = pressZone)]
     pub fn press_zone(&mut self, zone: usize, at: f64) -> Result<(), JsError> {
-        self.0.press_zone(zone, at).map_err(|error| js_error(&error.into()))
+        self.0.press(zone, at).map_err(|error| js_error(&error.into()))
     }
 
     /// A key of zone `zone` going up.
     #[wasm_bindgen(js_name = releaseZone)]
     pub fn release_zone(&mut self, zone: usize, at: f64) -> Result<(), JsError> {
-        self.0.release_zone(zone, at).map_err(|error| js_error(&error.into()))
+        self.0.release(zone, at).map_err(|error| js_error(&error.into()))
     }
 
     /// Sets how many keys of each zone are held at `at` when play picks up again after a pause, as `[1, 0, 2]`;
-    /// zones after the end have none.
+    /// zones after the end have none. At most 256 keys of a zone count.
     #[wasm_bindgen(js_name = holdZoneKeys)]
     pub fn hold_zone_keys(&mut self, at: f64, counts: Vec<u32>) -> Result<(), JsError> {
+        let zones = self.0.judge().zone_count();
+        if counts.len() > zones {
+            let error = urg_gameplay::JudgeError::InvalidZone {
+                zone: counts.len() - 1,
+                zones,
+            };
+            return Err(js_error(&error.into()));
+        }
         self.0
-            .hold_zone_keys(at, &counts)
+            .resume(at, crate::held_zones(&counts))
             .map_err(|error| js_error(&error.into()))
+    }
+
+    /// The inputs this judge accepted, in order, as a JSON array of `{"kind": "press", "key", "at"}`,
+    /// `{"kind": "release", "key", "at"}` and `{"kind": "resume", "at", "held"}`, where a key is a zone and `held`
+    /// lists a zone once for each key held there. Save it to replay the run or judge it again.
+    pub fn inputs(&self) -> Result<String, JsError> {
+        serde_json::to_string(self.0.inputs()).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Plays `inputs`, JSON as [`KeyJudge::inputs`] gives, as if they had come one by one.
+    pub fn replay(&mut self, inputs: &str) -> Result<(), JsError> {
+        crate::play_inputs(&mut self.0, inputs).map_err(|error| js_error(&error))
     }
 
     /// Settles what happened before `now`, for example once a frame.
     pub fn advance(&mut self, now: f64) {
-        self.0.advance(now);
+        self.0.with_judge(|judge| judge.advance(now));
     }
 
     /// Settles the rest of the chart.
     pub fn finish(&mut self) {
-        self.0.finish();
+        self.0.with_judge(urg_gameplay::falling::KeyJudge::finish);
     }
 
     /// How many notes are judged.
     #[wasm_bindgen(getter, js_name = noteCount)]
     pub fn note_count(&self) -> usize {
-        self.0.note_count()
+        self.0.judge().note_count()
     }
 
     /// How many zones the screen is split into: 1 in the full-screen mode.
     #[wasm_bindgen(getter, js_name = zoneCount)]
     pub fn zone_count(&self) -> usize {
-        self.0.zone_count()
+        self.0.judge().zone_count()
     }
 
     /// The zone of each judged note in time order, as a JSON array of `{"id", "zone"}`.
     pub fn zones(&self) -> Result<String, JsError> {
         let zones: Vec<crate::NoteZoneJson> = self
             .0
+            .judge()
             .zones()
             .map(|(id, zone)| crate::NoteZoneJson { id, zone })
             .collect();
@@ -585,19 +609,19 @@ impl KeyJudge {
     /// How many judgments have been made.
     #[wasm_bindgen(getter, js_name = judgedCount)]
     pub fn judged_count(&self) -> usize {
-        self.0.judgments().len()
+        self.0.judge().judgments().len()
     }
 
     /// How many keys are down.
     #[wasm_bindgen(getter, js_name = keysDown)]
     pub fn keys_down(&self) -> u32 {
-        self.0.keys_down()
+        self.0.judge().keys_down()
     }
 
     /// The judgments made since the first `from`, in order, as a JSON array of
     /// `{"id", "line", "grade", "at", "offset"}`. Passing the previous `judgedCount` gives only the new ones.
     pub fn judgments(&self, from: usize) -> Result<String, JsError> {
-        let judgments = self.0.judgments();
+        let judgments = self.0.judge().judgments();
         let new: Vec<crate::JudgmentJson> = judgments[from.min(judgments.len())..].iter().map(Into::into).collect();
         serde_json::to_string(&new).map_err(|error| js_error(&error.into()))
     }
@@ -605,68 +629,84 @@ impl KeyJudge {
     /// The score so far, as JSON `{"score", "accuracy", "combo", "max_combo", "perfect", "good", "bad", "miss",
     /// "early", "late"}`.
     pub fn score(&self) -> Result<String, JsError> {
-        serde_json::to_string(&crate::ScoreJson::from(&self.0.score())).map_err(|error| js_error(&error.into()))
+        serde_json::to_string(&crate::ScoreJson::from(&self.0.judge().score())).map_err(|error| js_error(&error.into()))
     }
 }
 
 /// The key judge of a ring chart in the key mode that keeps the chart's keys (`urg_gameplay::ring::KeyJudge`). Keys
 /// are numbered 1 to 8, and every time is in song seconds, as the page reads it from its transport when the key event
-/// happened.
+/// happened. It keeps every input it accepted, for saving the run as a replay.
 #[wasm_bindgen]
-pub struct RingJudge(urg_gameplay::ring::KeyJudge);
+pub struct RingJudge(Recorder<urg_gameplay::ring::KeyJudge>);
 
 #[wasm_bindgen]
 impl RingJudge {
     /// Key `key` going down. Key repeats while a key is held are not new presses.
     pub fn press(&mut self, key: u8, at: f64) -> Result<(), JsError> {
-        self.0.press(key, at).map_err(|error| js_error(&error.into()))
+        self.0
+            .press(usize::from(key), at)
+            .map_err(|error| js_error(&error.into()))
     }
 
     /// Key `key` going up.
     pub fn release(&mut self, key: u8, at: f64) -> Result<(), JsError> {
-        self.0.release(key, at).map_err(|error| js_error(&error.into()))
+        self.0
+            .release(usize::from(key), at)
+            .map_err(|error| js_error(&error.into()))
     }
 
     /// Sets which keys (an array of 1 to 8) are held at `at` when play picks up again after a pause. Held keys are
     /// not presses.
     #[wasm_bindgen(js_name = holdKeys)]
     pub fn hold_keys(&mut self, at: f64, keys: Vec<u8>) -> Result<(), JsError> {
-        self.0.hold_keys(at, &keys).map_err(|error| js_error(&error.into()))
+        self.0
+            .resume(at, keys.into_iter().map(usize::from).collect())
+            .map_err(|error| js_error(&error.into()))
+    }
+
+    /// The inputs this judge accepted, in order, as JSON like [`KeyJudge::inputs`], with keys 1 to 8.
+    pub fn inputs(&self) -> Result<String, JsError> {
+        serde_json::to_string(self.0.inputs()).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Plays `inputs`, JSON as [`RingJudge::inputs`] gives, as if they had come one by one.
+    pub fn replay(&mut self, inputs: &str) -> Result<(), JsError> {
+        crate::play_inputs(&mut self.0, inputs).map_err(|error| js_error(&error))
     }
 
     /// Settles what happened before `now`, for example once a frame.
     pub fn advance(&mut self, now: f64) {
-        self.0.advance(now);
+        self.0.with_judge(|judge| judge.advance(now));
     }
 
     /// Settles the rest of the chart.
     pub fn finish(&mut self) {
-        self.0.finish();
+        self.0.with_judge(urg_gameplay::ring::KeyJudge::finish);
     }
 
     /// Whether key `key` is down.
     #[wasm_bindgen(js_name = isDown)]
     pub fn is_down(&self, key: u8) -> bool {
-        self.0.is_down(key)
+        self.0.judge().is_down(key)
     }
 
     /// How many parts are judged: every Tap, Hold, Touch, Touch Hold, slide head and slide path.
     #[wasm_bindgen(getter, js_name = partCount)]
     pub fn part_count(&self) -> usize {
-        self.0.part_count()
+        self.0.judge().part_count()
     }
 
     /// How many judgments have been made.
     #[wasm_bindgen(getter, js_name = judgedCount)]
     pub fn judged_count(&self) -> usize {
-        self.0.judgments().len()
+        self.0.judge().judgments().len()
     }
 
     /// The judgments made since the first `from`, in order, as a JSON array of
     /// `{"id", "part", "path", "kind", "grade", "timing", "at", "offset"}`. Passing the previous `judgedCount` gives
     /// only the new ones.
     pub fn judgments(&self, from: usize) -> Result<String, JsError> {
-        let judgments = self.0.judgments();
+        let judgments = self.0.judge().judgments();
         let new: Vec<crate::RingJudgmentJson> = judgments[from.min(judgments.len())..].iter().map(Into::into).collect();
         serde_json::to_string(&new).map_err(|error| js_error(&error.into()))
     }
@@ -674,6 +714,7 @@ impl RingJudge {
     /// The score so far, as JSON `{"achievement", "achievement_left", "classic_achievement", "dx_score",
     /// "max_dx_score", "combo", "max_combo", "rank", "full_combo", "counts", "fast", "late"}`.
     pub fn score(&self) -> Result<String, JsError> {
-        serde_json::to_string(&crate::RingScoreJson::from(&self.0.score())).map_err(|error| js_error(&error.into()))
+        serde_json::to_string(&crate::RingScoreJson::from(&self.0.judge().score()))
+            .map_err(|error| js_error(&error.into()))
     }
 }
