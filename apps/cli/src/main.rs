@@ -340,6 +340,10 @@ enum Command {
         /// level. `urg info` lists them.
         #[arg(long)]
         level: Option<String>,
+        /// Also warn about each stretch of a ring chart that needs more than this many fingers at once: a tap,
+        /// slide head or touch needs one at its time, and a hold or moving slide path from its start to its end.
+        #[arg(long, value_name = "COUNT")]
+        fingers: Option<usize>,
     },
     /// List what differs between two charts, ignoring object IDs. Exits with status 1 when they differ.
     Diff {
@@ -661,6 +665,36 @@ fn check_output(cli: &Cli, output: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A warning for each stretch of a ring chart in `document` that needs more than `limit` fingers at once, placed at
+/// the stretch's first note.
+fn crowded_fingers(document: &urg_urc::Document, limit: usize) -> Vec<Diagnostic> {
+    let mut warnings = Vec::new();
+    for chart in &document.charts {
+        for crowd in urg_playback::AutoFingers::new(chart).crowded(limit) {
+            let mut warning = Diagnostic::warning(
+                "cli.fingers.crowded",
+                if crowd.start == crowd.end {
+                    format!(
+                        "chart `{}` needs {} fingers at once at {:.3} s",
+                        chart.id, crowd.fingers, crowd.start
+                    )
+                } else {
+                    format!(
+                        "chart `{}` needs {} fingers at once from {:.3} s to {:.3} s",
+                        chart.id, crowd.fingers, crowd.start, crowd.end
+                    )
+                },
+            );
+            warning.location = crowd.notes.first().map(|note| urg_core::Location::Object {
+                chart: chart.id.clone(),
+                object: note.0,
+            });
+            warnings.push(warning);
+        }
+    }
+    warnings
+}
+
 fn run(cli: &Cli) -> Result<ExitCode> {
     match &cli.command {
         Command::Info { input, format, level } => {
@@ -676,10 +710,18 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Validate { input, format, level } => {
+        Command::Validate {
+            input,
+            format,
+            level,
+            fingers,
+        } => {
             let loaded = load_level(input, *format, level.as_deref())?;
             let mut diagnostics = loaded.diagnostics.clone();
             let mut checks = urg_urc::validate(&loaded.document);
+            if let Some(limit) = fingers {
+                checks.extend(crowded_fingers(&loaded.document, *limit));
+            }
             loaded.source_map.locate(&mut checks);
             diagnostics.extend(checks);
             if !cli.json && diagnostics.is_empty() {

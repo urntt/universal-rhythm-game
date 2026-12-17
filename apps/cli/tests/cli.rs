@@ -128,6 +128,25 @@ fn validate_warns_about_newer_versions_and_unknown_fields() {
 }
 
 #[test]
+fn validate_warns_about_stretches_that_need_more_fingers() {
+    // A hold on key 1 for a whole note while three taps are hit together.
+    let chart = b"&first=0\n&inote_5=(120){4}1h[1:1],2/3/4,,,,5/6,E\n";
+    let output = urg_with_stdin(&["validate", "--json", "--fingers", "3", "-"], chart);
+    assert!(output.status.success(), "a crowded stretch is only a warning");
+    let result = json(&output);
+    assert_eq!(codes(&result), ["cli.fingers.crowded"]);
+    assert_eq!(
+        result["diagnostics"][0]["message"],
+        "chart `master` needs 4 fingers at once at 0.500 s"
+    );
+    assert_eq!(result["diagnostics"][0]["location"]["text"]["section"], "inote_5");
+    let output = urg_with_stdin(&["validate", "--json", "--fingers", "1", "-"], chart);
+    assert_eq!(codes(&json(&output)), ["cli.fingers.crowded", "cli.fingers.crowded"]);
+    let output = urg_with_stdin(&["validate", "--json", "--fingers", "4", "-"], chart);
+    assert!(codes(&json(&output)).is_empty());
+}
+
+#[test]
 fn garbage_input_fails_without_crashing() {
     let dir = tempfile::tempdir().unwrap();
     for (name, bytes) in [

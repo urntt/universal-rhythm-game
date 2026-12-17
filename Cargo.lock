@@ -1789,6 +1789,7 @@ dependencies = [
  "urg-format-pgr",
  "urg-format-rpe",
  "urg-format-simai",
+ "urg-playback",
  "urg-urc",
  "zip",
 ]
