@@ -74,7 +74,32 @@
 
 - `format` 固定为 `"urc"`。`version` 为 `主版本.次版本`，读取规则见[版本兼容](#版本兼容)。
 - `resources[].kind`：`music`、`illustration`、`video`、`hitsound`、`texture`、`other`。资源 ID 在文件内唯一。
+- `metadata.rights` 与 `resources[].rights`：可选的授权与署名，见[授权与署名](#授权与署名)。
 - 空字符串和空数组字段在写出时省略。
+
+## 授权与署名
+
+`metadata.rights` 是谱面数据的授权，同时是没有 `rights` 的资源的默认授权；资源自己的 `rights` 总是优先。新建的文档两者都省略，由创作者首次发布时选择。
+
+```json
+{
+  "license": "cc_by",
+  "version": "4.0",
+  "authors": ["Painter"],
+  "source": "Album booklet",
+  "link": "https://example.org/cover",
+  "changes": "cropped",
+  "permission": ""
+}
+```
+
+- `license`：`cc0`、`cc_by`、`cc_by_sa`、`cc_by_nc`、`cc_by_nc_sa`、`cc_by_nd`、`cc_by_nc_nd`、`all_rights_reserved`、`custom`。
+- `version`：Creative Commons 许可的版本，省略时为 `4.0`；CC0 固定为 1.0。
+- `terms`：`custom` 的名称或条款文字。
+- `authors`、`source`、`link`、`changes`：署名清单列出的作者、来源、原始链接和修改说明，`changes` 为空表示未修改。
+- `permission`：在许可证之外另行取得的许可说明，例如作曲者的书面同意。
+
+授权检查只给出提示，不影响读取、校验和游玩。
 
 ## 谱面（chart）
 

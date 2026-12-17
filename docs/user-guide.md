@@ -306,7 +306,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 新建工程时不会预选许可证。第一次发布谱面、皮肤或模板时，由你为自己创作的内容选择授权方式。
 
 1. **选择作品授权。** 可选 CC0、六种 Creative Commons 许可、保留所有权利或自定义授权协议。另行设置谁可以访问作品。
-2. **核对素材。** 可以设置工程默认授权，也可以逐项指定。导入的音乐、曲绘等保留原授权。检查作者、来源链接、修改说明，以及是否允许修改、再发行和商业使用。
+2. **核对素材。** 可以设置工程默认授权，也可以逐项指定。没有单独指定的素材沿用工程默认授权；音乐、曲绘和视频通常来自他人，只有默认授权时 URG 会提醒你确认。导入的音乐、曲绘等保留原授权。检查作者、来源链接、修改说明，以及是否允许修改、再发行和商业使用。另行取得的许可可以记在素材的许可说明里，相应的提示随之消失。
 3. **检查署名清单。** 打包和导出时，URG 会自动生成清单并提示潜在冲突。发布后，分享页面分别展示作品和各项资源的授权信息。
 
 例如，使用官方 CC0 动画模板时，你仍可为原创谱面选择“保留所有权利”。如果还使用了 CC BY 4.0 曲绘，请核对清单中的署名、许可链接和修改说明。
@@ -746,7 +746,7 @@ When you check for plugin updates, URG only offers updates that work with your c
 New projects start with no license selected. When you first publish a chart, skin, or template, you choose the terms for the content you created.
 
 1. **Choose the terms for your work.** Select CC0, one of the six Creative Commons licenses, All Rights Reserved, or custom terms. Choose who can access the work separately.
-2. **Check each asset.** You can set project defaults and specify terms for individual assets. Imported music and artwork keep their original terms. Review the credits, source links, changes, and permissions for modification, redistribution, and commercial use.
+2. **Check each asset.** You can set project defaults and specify terms for individual assets. Assets without their own terms use the project defaults; music, artwork, and videos usually come from others, so URG asks you to confirm them when they only have the defaults. Imported music and artwork keep their original terms. Review the credits, source links, changes, and permissions for modification, redistribution, and commercial use. You can note permission you obtained separately on the asset, and the warnings it answers go away.
 3. **Review the credits.** URG generates a credits list when you package or export a work and flags potential conflicts. After publication, the sharing page shows the terms for your work and for each included asset.
 
 For example, you can choose All Rights Reserved for your original chart even if you used an official CC0 animation template. If you also included CC BY 4.0 artwork, check the attribution, license link, and description of any changes.

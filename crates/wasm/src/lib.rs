@@ -217,6 +217,9 @@ pub enum ApiError {
     /// A saved undo history does not fit the chart (D177).
     #[error(transparent)]
     SavedHistory(#[from] urg_editor::HistoryError),
+    /// A use to check rights for is not JSON as `Chart.checkRights` takes it (D179).
+    #[error("invalid use: {0}")]
+    RightsUse(serde_json::Error),
     /// A beat to snap is not a beat such as `"3/2"` (D178).
     #[error("invalid beat to snap: {0}")]
     SnapBeat(urg_core::RationalError),
@@ -866,6 +869,26 @@ impl Chart {
         self.project.redo()
     }
 
+    /// The attribution list of the chart data and every resource (`urg_urc::rights::credits`, D179).
+    pub fn credits(&self) -> Vec<urg_urc::rights::Credit> {
+        urg_urc::rights::credits(self.document())
+    }
+
+    /// The attribution list as plain text, as a package carries it (D179).
+    pub fn credits_text(&self) -> String {
+        urg_urc::rights::credits_text(self.document())
+    }
+
+    /// The possible licensing problems for `use_` (`urg_urc::rights::check`, D179).
+    pub fn check_rights(&self, use_: urg_urc::rights::Use) -> Vec<urg_urc::rights::Concern> {
+        urg_urc::rights::check(self.document(), use_)
+    }
+
+    /// The IDs of the resources to leave out of a package passed on to others (D179).
+    pub fn not_distributable(&self) -> Vec<String> {
+        urg_urc::rights::not_distributable(self.document())
+    }
+
     /// The number of steps that can be undone, where the chart stands in its history (D177).
     pub fn position(&self) -> usize {
         self.project.position()
@@ -1215,6 +1238,7 @@ impl Chart {
             return Err(ApiError::UnusedFile(path.to_owned()));
         };
         let mut edits = vec![Edit::SetResource(Resource {
+            rights: None,
             id: (*id).into(),
             kind: *kind,
             path: path.to_owned(),

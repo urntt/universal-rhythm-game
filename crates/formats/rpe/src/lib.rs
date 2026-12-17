@@ -542,6 +542,7 @@ impl ChartFormat for Rpe {
                 continue;
             }
             document.resources.push(Resource {
+                rights: None,
                 id: id.into(),
                 kind,
                 path,

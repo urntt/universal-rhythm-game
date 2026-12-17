@@ -85,7 +85,7 @@ cargo bench -p urg-tests --bench pipeline -- convert
 | 包 | 路径 | 作用 |
 | --- | --- | --- |
 | `urg-core` | `crates/core` | 精确有理数、BPM 与时间换算、诊断信息 |
-| `urg-urc` | `crates/urc` | URC 数据模型、校验、JSON 序列化、`.urc` 打包与解包、格式适配器接口 |
+| `urg-urc` | `crates/urc` | URC 数据模型、校验、JSON 序列化、`.urc` 打包与解包、格式适配器接口、作品授权与署名清单 |
 | `urg-format-simai` | `crates/formats/simai` | Simai（`maidata.txt`）读写 |
 | `urg-format-ma2` | `crates/formats/ma2` | maimai MA2（`.ma2`）读写 |
 | `urg-format-rpe` | `crates/formats/rpe` | Re:PhiEdit（RPE JSON）读写 |

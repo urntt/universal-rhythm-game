@@ -345,6 +345,7 @@ pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -
             continue;
         }
         document.resources.push(Resource {
+            rights: None,
             id: id.into(),
             kind,
             path,

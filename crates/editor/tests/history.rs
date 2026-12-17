@@ -101,6 +101,7 @@ fn line(parent: Option<ObjectId>, notes: u8) -> JudgeLine {
 
 fn resource(music: bool, path: u8) -> Resource {
     Resource {
+        rights: None,
         id: if music { "music" } else { "cover" }.into(),
         kind: if music {
             ResourceKind::Music

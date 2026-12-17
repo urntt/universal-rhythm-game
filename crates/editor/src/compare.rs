@@ -415,6 +415,7 @@ mod tests {
         new.charts.remove(0);
         new.charts.push(Chart::new("basic", Rational::from(120)));
         new.resources.push(Resource {
+            rights: None,
             id: "song".into(),
             kind: urg_urc::ResourceKind::Music,
             path: "song.ogg".into(),

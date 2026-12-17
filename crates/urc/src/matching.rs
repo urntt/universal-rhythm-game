@@ -257,6 +257,7 @@ mod tests {
         let existing = document("Song", &[]);
         let mut incoming = existing.clone();
         incoming.resources.push(Resource {
+            rights: None,
             id: "music".to_owned(),
             kind: crate::ResourceKind::Music,
             path: "track.ogg".to_owned(),

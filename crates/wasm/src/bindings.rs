@@ -1210,6 +1210,39 @@ impl JsChart {
         self.0.redo()
     }
 
+    /// The attribution list as JSON (D179): the chart data first (`{item: "charts"}`), then each resource
+    /// (`{item: "resource", id, kind}`), each with `origin` (`own`, `default` for the project default or `unknown`),
+    /// `rights` (`{license, version, terms, authors, source, link, changes, permission}`, left out when unknown)
+    /// and `license_url`. Rights are edited with `edit`: `set_metadata` for the project default and
+    /// `set_resource` for a resource.
+    pub fn credits(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.credits()).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The attribution list as plain text, to put in a package as its credits file (D179).
+    #[wasm_bindgen(js_name = creditsText)]
+    pub fn credits_text(&self) -> String {
+        self.0.credits_text()
+    }
+
+    /// The possible licensing problems as a JSON array (D179), for `use` JSON `{commercial, redistribute}` (both
+    /// optional, false by default). Each is `{concern, resource}` or, for `non_commercial`, `{concern, item, id}`;
+    /// `concern` is `charts_unlicensed`, `unknown`, `only_default`, `changed_no_derivatives`, `share_alike`,
+    /// `non_commercial`, `not_distributable` or `custom_terms`. They are only hints. Throws for a use that cannot be
+    /// read.
+    #[wasm_bindgen(js_name = checkRights)]
+    pub fn check_rights(&self, r#use: &str) -> Result<String, JsError> {
+        let use_ = serde_json::from_str(r#use).map_err(|error| js_error(&crate::ApiError::RightsUse(error)))?;
+        serde_json::to_string(&self.0.check_rights(use_)).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The IDs of the resources to leave out of a package passed on to others, as a JSON array (D179): those with
+    /// unknown rights and those that may not be passed on without a permission note.
+    #[wasm_bindgen(js_name = notDistributable)]
+    pub fn not_distributable(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.not_distributable()).map_err(|error| js_error(&error.into()))
+    }
+
     /// The number of steps that can be undone, where the chart stands in its history: 0 is the oldest state kept
     /// (D177).
     pub fn position(&self) -> usize {

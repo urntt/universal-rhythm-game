@@ -302,12 +302,14 @@ mod tests {
         let mut document = Document::new();
         document.resources = vec![
             Resource {
+                rights: None,
                 id: "m".into(),
                 kind: ResourceKind::Music,
                 path: "a.ogg".into(),
                 extensions: Extensions::new(),
             },
             Resource {
+                rights: None,
                 id: "m".into(),
                 kind: ResourceKind::Music,
                 path: "../b.ogg".into(),

@@ -569,12 +569,14 @@ mod tests {
         document.metadata.title = "Test".into();
         document.resources = vec![
             Resource {
+                rights: None,
                 id: "music".into(),
                 kind: ResourceKind::Music,
                 path: "audio/song.ogg".into(),
                 extensions: Extensions::new(),
             },
             Resource {
+                rights: None,
                 id: "cover".into(),
                 kind: ResourceKind::Illustration,
                 path: "cover.png".into(),

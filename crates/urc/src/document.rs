@@ -32,6 +32,10 @@ pub struct Metadata {
     /// Free-form tags.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// The licence of the chart data and the default for resources without rights of their own
+    /// ([`rights`](crate::rights), D179). A new project has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rights: Option<crate::rights::Rights>,
     /// Extension data, such as source-format metadata that has no field here.
     #[serde(skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,
@@ -66,6 +70,9 @@ pub struct Resource {
     pub kind: ResourceKind,
     /// The path relative to the document's folder, with `/` as the separator.
     pub path: String,
+    /// Who made the file and on what terms it may be shared ([`rights`](crate::rights), D179).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rights: Option<crate::rights::Rights>,
     /// Extension data.
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,

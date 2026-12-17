@@ -373,6 +373,103 @@
             ],
             "description": "One change to a project, addressed by chart ID and object ID."
         },
+        "Rights": {
+            "type": "object",
+            "properties": {
+                "license": {
+                    "$ref": "#/$defs/License",
+                    "description": "The licence."
+                },
+                "version": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The licence version, such as `3.0`, for Creative Commons licences. [`DEFAULT_CC_VERSION`] when not given."
+                },
+                "terms": {
+                    "type": "string",
+                    "description": "The name or text of custom terms."
+                },
+                "authors": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "The authors to credit."
+                },
+                "source": {
+                    "type": "string",
+                    "description": "Where the work came from, such as an album or a site."
+                },
+                "link": {
+                    "type": "string",
+                    "description": "A link to the original."
+                },
+                "changes": {
+                    "type": "string",
+                    "description": "What was changed, such as `cropped and recoloured`. Empty for an unchanged work."
+                },
+                "permission": {
+                    "type": "string",
+                    "description": "A note on permission obtained apart from the licence, such as the composer's written consent."
+                }
+            },
+            "required": [
+                "license"
+            ],
+            "description": "Who made a work, on what terms it may be shared, and where it came from."
+        },
+        "License": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "cc0",
+                    "description": "CC0: no rights reserved."
+                },
+                {
+                    "type": "string",
+                    "const": "cc_by",
+                    "description": "Creative Commons Attribution."
+                },
+                {
+                    "type": "string",
+                    "const": "cc_by_sa",
+                    "description": "Creative Commons Attribution-ShareAlike."
+                },
+                {
+                    "type": "string",
+                    "const": "cc_by_nc",
+                    "description": "Creative Commons Attribution-NonCommercial."
+                },
+                {
+                    "type": "string",
+                    "const": "cc_by_nc_sa",
+                    "description": "Creative Commons Attribution-NonCommercial-ShareAlike."
+                },
+                {
+                    "type": "string",
+                    "const": "cc_by_nd",
+                    "description": "Creative Commons Attribution-NoDerivatives."
+                },
+                {
+                    "type": "string",
+                    "const": "cc_by_nc_nd",
+                    "description": "Creative Commons Attribution-NonCommercial-NoDerivatives."
+                },
+                {
+                    "type": "string",
+                    "const": "all_rights_reserved",
+                    "description": "All rights reserved: nothing may be passed on without permission."
+                },
+                {
+                    "type": "string",
+                    "const": "custom",
+                    "description": "Terms of their own, named in [`Rights::terms`]."
+                }
+            ],
+            "description": "The licence of a work."
+        },
         "Extensions": {
             "type": "object",
             "additionalProperties": {
@@ -427,6 +524,17 @@
                         "type": "string"
                     },
                     "description": "Free-form tags."
+                },
+                "rights": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/Rights"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The licence of the chart data and the default for resources without rights of their own\n([`rights`](crate::rights), D179). A new project has none."
                 },
                 "extensions": {
                     "$ref": "#/$defs/Extensions",
@@ -1865,6 +1973,17 @@
                 "path": {
                     "type": "string",
                     "description": "The path relative to the document's folder, with `/` as the separator."
+                },
+                "rights": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/Rights"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "Who made the file and on what terms it may be shared ([`rights`](crate::rights), D179)."
                 },
                 "extensions": {
                     "$ref": "#/$defs/Extensions",

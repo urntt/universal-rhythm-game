@@ -46,6 +46,7 @@ pub fn attach_resources(document: &mut Document, names: &[String], diagnostics: 
             continue;
         };
         document.resources.push(Resource {
+            rights: None,
             id: id.into(),
             kind,
             path: (*name).clone(),
@@ -143,6 +144,7 @@ mod tests {
     #[test]
     fn resources_are_renamed_by_kind() {
         let resource = |id: &str, kind, path: &str| Resource {
+            rights: None,
             id: id.into(),
             kind,
             path: path.into(),

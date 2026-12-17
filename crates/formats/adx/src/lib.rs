@@ -416,6 +416,7 @@ mod tests {
         assert_eq!(codes(&exported.diagnostics), ["adx.export.missing_music"]);
 
         document.resources.push(Resource {
+            rights: None,
             id: "music".into(),
             kind: ResourceKind::Music,
             path: "song.flac".into(),

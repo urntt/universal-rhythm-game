@@ -61,6 +61,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 - 数据模型：文档、元数据、资源、谱面、圆环式与判定线式两种玩法区域、扩展字段。见 [URC 0.1 规范草案](../specifications/urc/README.md)。
 - `validate`：结构校验，不修改文档。
+- `rights`：作品授权与署名（D179），对应[作品授权与署名](../../VISION.md#作品授权与署名)和[授权检查与争议处理](../../VISION.md#授权检查与争议处理)。`Rights` 记录许可证（CC0、六种 CC、保留所有权利、自定义）、CC 版本、自定义条款、作者、来源、原始链接、修改说明和另行取得的许可，可设在 `Metadata.rights`（谱面数据的授权，同时是没有单独授权的资源的默认值）和每个 `Resource.rights` 上；新文档两者都为空。`credits` 与 `credits_text` 生成署名清单；`check(document, Use)` 按用途（是否商用、是否再分发）列出提示：谱面数据未选授权、资源授权未知、音乐曲绘视频只有工程默认授权、修改了禁止演绎的素材、修改了相同方式共享的素材而工程授权不同、商用非商用素材、再分发保留所有权利的素材、需要阅读的自定义条款；有许可说明的素材不再提示相应问题。`not_distributable` 列出打包分享时应排除、改由玩家自备的资源。检查结果只是提示，不阻止任何操作。
 - `package`：`urc.json` 读写，`.urc`（ZIP）打包与带安全限制的解包；`pack_with` 从函数取资源，供内存中的打包使用。带 `_with_diagnostics` 的读取函数另外报告较新的次版本和未知字段。
 - `compat`：把读入的 JSON 和重新写出的文档对比，找出被忽略的字段及其 JSON 路径。
 - `summary`：文档概要，即元数据、资源，以及每张谱面的 BPM、长度、各类音符数量和内容哈希。`urg info` 打印它，`urg-wasm` 的 `chart.info()` 返回同样的 JSON（D67）。

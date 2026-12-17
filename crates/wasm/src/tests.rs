@@ -1901,3 +1901,15 @@ fn beats_snap_to_the_grid() {
     assert!(matches!(crate::snap_beat("1", 0), Err(ApiError::Snap(_))));
     assert!(matches!(crate::drag_beat("5", 1.0, false), Err(ApiError::SnapDrag(_))));
 }
+
+#[test]
+fn rights_list_credits_and_concerns() {
+    let chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    let credits = chart.credits();
+    assert_eq!(credits[0].item, urg_urc::rights::Item::Charts);
+    assert_eq!(credits[0].origin, urg_urc::rights::Origin::Unknown);
+    assert!(chart.credits_text().starts_with("Charts\n  License: unknown\n"));
+    let concerns = chart.check_rights(urg_urc::rights::Use::default());
+    assert_eq!(concerns[0], urg_urc::rights::Concern::ChartsUnlicensed);
+    assert_eq!(chart.not_distributable().len(), chart.document().resources.len());
+}

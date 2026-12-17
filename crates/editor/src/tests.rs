@@ -723,6 +723,7 @@ fn edits_on_missing_objects_report_what_is_missing() {
 
 fn audio(path: &str) -> Resource {
     Resource {
+        rights: None,
         id: "music".into(),
         kind: ResourceKind::Music,
         path: path.into(),
