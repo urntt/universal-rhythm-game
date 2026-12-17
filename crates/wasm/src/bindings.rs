@@ -1109,6 +1109,16 @@ pub fn match_quality_preset(quality: &str) -> Result<String, JsError> {
         .map_err(|error| js_error(&error.into()))
 }
 
+/// When to update judgment next (D217). `mode` is JSON `{kind: "events"}`, `{kind: "fixed", rate}` or
+/// `{kind: "unlimited"}`; `now` is the song time and `next_event` the judge's `nextEvent()`. Returns JSON
+/// `{wake, at}`: `wake` is `at` (once the song passes `at`), `now` or `on_input`, and `at` is `null` unless `wake`
+/// is `at`. Throws for a mode that cannot be read.
+#[wasm_bindgen(js_name = nextJudgeUpdate)]
+pub fn next_judge_update(mode: &str, now: f64, next_event: Option<f64>) -> Result<String, JsError> {
+    let wake = crate::next_judge_update(mode, now, next_event).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&wake).map_err(|error| js_error(&error.into()))
+}
+
 /// The frame rate cap on `screen` (`menu`, `library`, `preview`, `play` or `editor`) under `caps`, JSON
 /// `{global, menu, library, preview, play, editor}` (D147). Returns the frames per second, or `null` for no cap.
 /// Throws for other names or JSON.
@@ -2486,6 +2496,13 @@ impl KeyJudge {
         self.0.with_judge(|judge| judge.advance(now));
     }
 
+    /// When the judge next settles something with no new input, such as a Miss deadline, in song seconds, or
+    /// `undefined` when nothing is pending (D217). `advance` with any later time settles it.
+    #[wasm_bindgen(js_name = nextEvent)]
+    pub fn next_event(&self) -> Option<f64> {
+        urg_gameplay::replay::KeyInput::next_event(&self.0)
+    }
+
     /// Settles the rest of the chart.
     pub fn finish(&mut self) {
         self.0.with_judge(urg_gameplay::falling::KeyJudge::finish);
@@ -2685,6 +2702,13 @@ impl RingJudge {
     /// Settles what happened before `now`, for example once a frame.
     pub fn advance(&mut self, now: f64) {
         self.0.with_judge(|judge| judge.advance(now));
+    }
+
+    /// When the judge next settles something with no new input, such as a Miss deadline, in song seconds, or
+    /// `undefined` when nothing is pending (D217). `advance` with any later time settles it.
+    #[wasm_bindgen(js_name = nextEvent)]
+    pub fn next_event(&self) -> Option<f64> {
+        urg_gameplay::replay::KeyInput::next_event(&self.0)
     }
 
     /// Settles the rest of the chart.

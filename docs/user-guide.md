@@ -543,7 +543,7 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 **垂直同步怎么选？** 希望按顺序显示画面并避免撕裂时选“开启”。渲染帧率高于屏幕刷新率，又希望每次刷新都看到最新画面时选“快速”。可以接受偶尔撕裂时，可试试“自适应”。希望新帧一就绪就显示时选“关闭”。可用选项取决于设备和图形后端。设备不支持所选模式时，“快速”和“自适应”改用“开启”以免撕裂，“关闭”先尝试“快速”以保持低延迟。
 
-**判定更新模式怎么选？** 日常游玩建议保留默认的“事件驱动”。URG 收到输入就处理，长按检查和漏击判定也会按时进行。想自己设置更新频率，可选“固定频率”。高级选项中的“不限频率”会持续检查，即使没有输入也可能增加耗电和发热。三种模式都按输入发生的时间判定，无需提高画面帧率。
+**判定更新模式怎么选？** 日常游玩建议保留默认的“事件驱动”。URG 收到输入就处理，长按检查和漏击判定也会按时进行。想自己设置更新频率，可选“固定频率”，范围为每秒 60 到 8000 次，默认 1000 次。高级选项中的“不限频率”会持续检查，即使没有输入也可能增加耗电和发热。三种模式都按输入发生的时间判定，无需提高画面帧率。
 
 **应用意外退出后怎么办？** 重新打开 URG，按提示恢复可用的未保存工作。崩溃报告会自动保存在本机。你可以离线导出报告、诊断日志和运行环境信息，也可以主动将报告上传到 URG 官方服务器。恢复工作或导出文件都不会自动上传报告。导出或上传前，报告中路径里的用户名、电子邮件地址和密码等内容已经隐藏，你还可以删去运行环境中的某一项、崩溃堆栈、问题描述或其中几条日志。报告最多附带最近 500 条日志。
 
@@ -1110,7 +1110,7 @@ When the last start did not finish, URG says at the next start which step it sto
 
 **Which VSync mode should I choose?** Choose On to show frames in order without tearing. If the app renders faster than your display refreshes, choose Fast to show the newest frame at each refresh. Try Adaptive if you can tolerate occasional tearing. Choose Off to present frames as soon as they are ready. Available modes depend on your device and graphics backend. If your device lacks the chosen mode, Fast and Adaptive fall back to On to avoid tearing, and Off tries Fast first to keep latency low.
 
-**Which judgment update mode should I use?** For everyday play, keep the default Event-driven mode. URG processes inputs as they arrive and checks holds and missed notes on schedule. Choose Fixed rate to set the update frequency yourself. The advanced Unlimited mode checks continuously, which can increase power use and heat even when you're idle. All three modes use the time of each input for judgment. You don't need to raise the frame rate.
+**Which judgment update mode should I use?** For everyday play, keep the default Event-driven mode. URG processes inputs as they arrive and checks holds and missed notes on schedule. Choose Fixed rate to set the update frequency yourself, from 60 to 8000 times a second; it starts at 1000. The advanced Unlimited mode checks continuously, which can increase power use and heat even when you're idle. All three modes use the time of each input for judgment. You don't need to raise the frame rate.
 
 **What should I do if the app closes unexpectedly?** Reopen URG and follow the prompt to recover any available unsaved work. URG saves the crash report on your device. You can export the report, diagnostic logs, and system information offline. You can also choose to send the report to the official URG server. Recovering your work or exporting files won't upload the report. Before you export or upload a report, URG hides user names in file paths, email addresses, passwords, and similar details. You can also remove any system detail, the crash stack, your description, or individual log entries. A report includes at most the 500 most recent log entries.
 

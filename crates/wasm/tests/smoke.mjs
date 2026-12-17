@@ -953,6 +953,9 @@ assert.deepEqual(JSON.parse(urg.checkMix(JSON.stringify({ tracks: [{ group: "dru
     "track 0: there is no group called drums",
 ]);
 assert.throws(() => urg.mixVoices("[1]", 0), /invalid mix/);
+assert.deepEqual(JSON.parse(urg.nextJudgeUpdate(JSON.stringify({ kind: "events" }), 1, 1.5)), { wake: "at", at: 1.5 });
+assert.equal(JSON.parse(urg.nextJudgeUpdate(JSON.stringify({ kind: "events" }), 1, undefined)).wake, "on_input");
+assert.throws(() => urg.nextJudgeUpdate("{}", 0, undefined), /invalid judgment update mode/);
 const syncSettings = JSON.stringify({ target: { kind: "official" }, categories: ["scores"], mode: "manual" });
 assert.deepEqual(JSON.parse(urg.syncTiming(syncSettings, "wifi", true)), { timing: "now", problem: null });
 assert.equal(JSON.parse(urg.syncTiming(syncSettings, "wifi", false)).timing, "idle");

@@ -277,6 +277,9 @@ pub enum ApiError {
     /// them (D209).
     #[error("invalid skin edit: {0}")]
     SkinEdit(serde_json::Error),
+    /// A judgment update mode is not JSON as `nextJudgeUpdate` takes it (D217).
+    #[error("invalid judgment update mode: {0}")]
+    UpdateMode(serde_json::Error),
     /// A mix is not JSON as `mixVoices` and `checkMix` take it (D216).
     #[error("invalid mix: {0}")]
     Mix(serde_json::Error),
@@ -3416,6 +3419,37 @@ pub fn mix_voices(mix: &str, seconds: f64) -> Result<serde_json::Value, ApiError
 pub fn check_mix(mix: &str) -> Result<Vec<String>, ApiError> {
     let mix: urg_audio::mix::Mix = serde_json::from_str(mix).map_err(ApiError::Mix)?;
     Ok(mix.check().iter().map(ToString::to_string).collect())
+}
+
+/// When to update judgment next, as [`next_judge_update`] gives it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct WakeView {
+    /// `at`, `now` or `on_input`.
+    pub wake: &'static str,
+    /// The song time to wake after, when `wake` is `at`.
+    pub at: Option<f64>,
+}
+
+/// When to update judgment next under `mode`, JSON as `urg_gameplay::updates::Mode` writes it, at song time `now`,
+/// given the judge's next deadline (D217).
+///
+/// # Errors
+///
+/// [`ApiError::UpdateMode`] for a mode that is not such JSON.
+pub fn next_judge_update(mode: &str, now: f64, next_event: Option<f64>) -> Result<WakeView, ApiError> {
+    use urg_gameplay::updates::{Mode, Wake};
+    let mode: Mode = serde_json::from_str(mode).map_err(ApiError::UpdateMode)?;
+    Ok(match mode.next_wake(now, next_event) {
+        Wake::At(at) => WakeView {
+            wake: "at",
+            at: Some(at),
+        },
+        Wake::Now => WakeView { wake: "now", at: None },
+        Wake::OnInput => WakeView {
+            wake: "on_input",
+            at: None,
+        },
+    })
 }
 
 /// What sync settings come to now (`urg_storage::sync`, D195).

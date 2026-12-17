@@ -14,6 +14,9 @@
 //!   Touches and slide paths played as the player picks ([`ring::Schemes`]) and the modern or classic rules
 //!   ([`ring::JudgeMode`]). [`ring`] also grades ring notes and scores ring charts.
 //!
+//! Both say when they next have something to settle with no new input (`next_event`), and [`updates`] turns that and
+//! the player's update mode into when the host updates next.
+//!
 //! Both take the keys held when play picks up after a pause (`hold_keys`), so a pause can rewind and replay the song
 //! without scoring anything twice.
 //!
@@ -101,6 +104,7 @@ pub mod results;
 pub mod retention;
 pub mod ring;
 pub mod simulate;
+pub mod updates;
 
 /// Why an input or a setting was refused.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]

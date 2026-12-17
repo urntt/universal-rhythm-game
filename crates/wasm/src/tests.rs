@@ -2448,3 +2448,33 @@ fn mixes_give_voices_and_problems_from_json() {
     );
     assert!(matches!(crate::check_mix("[1]"), Err(crate::ApiError::Mix(_))));
 }
+
+#[test]
+fn judgment_updates_wake_by_mode() {
+    let wake = crate::next_judge_update(r#"{"kind": "events"}"#, 1.0, Some(1.5)).unwrap();
+    assert_eq!(
+        wake,
+        crate::WakeView {
+            wake: "at",
+            at: Some(1.5)
+        }
+    );
+    assert_eq!(
+        crate::next_judge_update(r#"{"kind": "events"}"#, 1.0, None)
+            .unwrap()
+            .wake,
+        "on_input"
+    );
+    assert_eq!(
+        crate::next_judge_update(r#"{"kind": "unlimited"}"#, 1.0, None)
+            .unwrap()
+            .wake,
+        "now"
+    );
+    let fixed = crate::next_judge_update(r#"{"kind": "fixed", "rate": 100}"#, 1.004, None).unwrap();
+    assert_eq!(fixed.at, Some(1.01));
+    assert!(matches!(
+        crate::next_judge_update("{}", 0.0, None),
+        Err(crate::ApiError::UpdateMode(_))
+    ));
+}

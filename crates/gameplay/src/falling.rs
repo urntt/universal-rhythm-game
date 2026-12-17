@@ -705,6 +705,14 @@ impl KeyJudge {
         }
     }
 
+    /// When the judge next has something to settle with no new input, such as a Miss deadline or the end of a Hold,
+    /// or `None` when nothing is pending. Calling [`Self::advance`] with any later song time settles it, so a host in
+    /// the event-driven update mode wakes once the song passes this time (D217). Some of these times turn out to
+    /// need nothing, such as the deadline of a note that was hit; the host wakes for nothing then, never too late.
+    pub fn next_event(&self) -> Option<f64> {
+        self.timers.peek().map(|timer| timer.at)
+    }
+
     /// Settles everything that happened before song time `now`. Calling it is optional between inputs; it only makes
     /// judgments appear sooner.
     pub fn advance(&mut self, now: f64) {

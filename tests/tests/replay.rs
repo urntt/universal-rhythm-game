@@ -16,12 +16,16 @@ enum Update {
     Events,
     /// Updates this many times a second, each one first giving the inputs that came since the last.
     Fixed(f64),
+    /// Each input as it comes, and an update just after each of the judge's deadlines in between, as a host in
+    /// the event-driven mode does with `next_event`.
+    Wakes,
 }
 
 /// The updates of the modes VISION names, with fixed rates for common frame rates and a 1 ms rate standing in for
 /// the mode without a limit.
-const UPDATES: [Update; 6] = [
+const UPDATES: [Update; 7] = [
     Update::Events,
+    Update::Wakes,
     Update::Fixed(30.0),
     Update::Fixed(60.0),
     Update::Fixed(144.0),
@@ -67,6 +71,14 @@ fn run<J: KeyInput>(judge: &mut J, inputs: &[Input], update: Update, advance: fn
                 play(judge, &inputs[given..given + waiting]).expect("the inputs play");
                 given += waiting;
                 advance(judge, now);
+            }
+        }
+        Update::Wakes => {
+            for input in inputs {
+                while let Some(at) = judge.next_event().filter(|&at| at < input.at()) {
+                    advance(judge, (at + 1e-9).min(input.at()));
+                }
+                judge.take(input).expect("the input plays");
             }
         }
     }
@@ -379,4 +391,39 @@ fn auto_play_hits_every_ring_part_critical_perfect() {
             }
         }
     }
+}
+
+/// Waking just after each deadline the judge names settles everything that finishing does, with no input at all:
+/// the event-driven mode needs no other updates to show every Miss on time.
+#[test]
+fn waking_at_each_deadline_settles_what_finishing_does() {
+    fn wake_through<J: KeyInput>(judge: &mut J) -> usize {
+        let mut wakes = 0;
+        while let Some(at) = judge.next_event() {
+            judge.advance_to(at + 1e-9);
+            wakes += 1;
+            assert!(
+                judge.next_event().is_none_or(|next| next >= at),
+                "deadlines only move forward"
+            );
+        }
+        wakes
+    }
+
+    let document = rpe();
+    let chart = &document.charts[0];
+    let mut woken = falling::KeyJudge::new(chart, 1.0).expect("the chart can be judged");
+    let mut finished = woken.clone();
+    assert!(wake_through(&mut woken) > 0);
+    finished.finish();
+    assert_eq!(woken.judgments(), finished.judgments());
+    assert!(!woken.judgments().is_empty());
+
+    let document = simai();
+    let chart = &document.charts[0];
+    let mut woken = ring::KeyJudge::with_mode(chart, 1.0, Schemes::AUTO, JudgeMode::Modern).expect("a judge");
+    let mut finished = woken.clone();
+    assert!(wake_through(&mut woken) > 0);
+    finished.finish();
+    assert_eq!(woken.judgments(), finished.judgments());
 }

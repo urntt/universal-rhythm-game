@@ -97,6 +97,12 @@ pub trait KeyInput {
     /// The same as [`KeyInput::press_key`].
     fn resume(&mut self, at: f64, held: &[usize]) -> Result<(), JudgeError>;
 
+    /// When the judge next settles something without new input, as the judge's own `next_event` says.
+    fn next_event(&self) -> Option<f64>;
+
+    /// Settles everything before song time `now`, as the judge's own `advance` does.
+    fn advance_to(&mut self, now: f64);
+
     /// Gives `input` to the judge.
     ///
     /// # Errors
@@ -225,6 +231,14 @@ impl<J: KeyInput> KeyInput for Recorder<J> {
     fn resume(&mut self, at: f64, held: &[usize]) -> Result<(), JudgeError> {
         Recorder::resume(self, at, held.to_vec())
     }
+
+    fn next_event(&self) -> Option<f64> {
+        self.judge.next_event()
+    }
+
+    fn advance_to(&mut self, now: f64) {
+        self.judge.advance_to(now);
+    }
 }
 
 /// Keys are zones, numbered from 0; a zone listed twice in a resume counts as two keys down there.
@@ -246,6 +260,14 @@ impl KeyInput for crate::falling::KeyJudge {
         }
         self.hold_zone_keys(at, &counts)
     }
+
+    fn next_event(&self) -> Option<f64> {
+        crate::falling::KeyJudge::next_event(self)
+    }
+
+    fn advance_to(&mut self, now: f64) {
+        self.advance(now);
+    }
 }
 
 /// Keys are numbered 1 to 8; a number above 255 is refused as key 255.
@@ -261,6 +283,14 @@ impl KeyInput for crate::ring::KeyJudge {
     fn resume(&mut self, at: f64, held: &[usize]) -> Result<(), JudgeError> {
         let keys: Vec<u8> = held.iter().map(|&key| ring_key(key)).collect();
         self.hold_keys(at, &keys)
+    }
+
+    fn next_event(&self) -> Option<f64> {
+        crate::ring::KeyJudge::next_event(self)
+    }
+
+    fn advance_to(&mut self, now: f64) {
+        self.advance(now);
     }
 }
 
