@@ -779,6 +779,15 @@ impl KeyJudge {
         serde_json::to_string(&crate::ScoreJson::from(&self.0.judge().score())).map_err(|error| js_error(&error.into()))
     }
 
+    /// Whether the run so far met each of `goals`, as `ringJudge`'s `goals` says, with the score out of 1,000,000 as
+    /// the score.
+    pub fn goals(&self, goals: &str) -> Result<String, JsError> {
+        let judge = self.0.judge();
+        crate::check_goals(goals, judge.judgments(), f64::from(judge.score().score()))
+            .and_then(|met| Ok(serde_json::to_string(&met)?))
+            .map_err(|error| js_error(&error))
+    }
+
     /// Checks challenge `conditions` against the judgments so far, as `ringJudge`'s `challenge` does.
     pub fn challenge(&self, conditions: &str) -> Result<String, JsError> {
         crate::check_challenge(conditions, self.0.judge().judgments())
@@ -886,6 +895,17 @@ impl RingJudge {
     pub fn score(&self) -> Result<String, JsError> {
         serde_json::to_string(&crate::RingScoreJson::from(&self.0.judge().score()))
             .map_err(|error| js_error(&error.into()))
+    }
+
+    /// Whether the run so far met each of `goals`, a JSON array such as `[{"kind": "full_combo"}, {"kind": "score",
+    /// "at_least": 100.5}]`, as a JSON array of booleans. The kinds are `full_combo`, `all_perfect` (a Perfect or
+    /// better everywhere), `all_critical` (every note a Critical Perfect) and `score`, compared with the achievement
+    /// in percent. Ask once the run is over.
+    pub fn goals(&self, goals: &str) -> Result<String, JsError> {
+        let judge = self.0.judge();
+        crate::check_goals(goals, judge.judgments(), judge.score().achievement())
+            .and_then(|met| Ok(serde_json::to_string(&met)?))
+            .map_err(|error| js_error(&error))
     }
 
     /// Checks challenge `conditions`, a JSON array such as `[{"kind": "no_miss"}, {"kind": "life"}]`, against the

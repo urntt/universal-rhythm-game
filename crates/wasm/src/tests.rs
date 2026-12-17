@@ -1035,3 +1035,19 @@ fn veils_are_named_and_their_ends_can_move() {
         Err(ApiError::UnknownVeil(_))
     ));
 }
+
+#[test]
+fn goals_are_checked_against_the_run() {
+    let judgments = [(urg_gameplay::challenge::Tier::Perfect, 1.0)];
+    let met = crate::check_goals(
+        r#"[{"kind": "full_combo"}, {"kind": "all_critical"}, {"kind": "score", "at_least": 50}]"#,
+        &judgments,
+        60.0,
+    )
+    .expect("goals");
+    assert_eq!(met, [true, false, true]);
+    assert!(matches!(
+        crate::check_goals("{", &judgments, 0.0),
+        Err(ApiError::Goals(_))
+    ));
+}

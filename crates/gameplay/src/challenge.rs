@@ -3,8 +3,8 @@
 //! VISION's challenge mode lets the player fail a run on a Miss, a broken combo, a grade below a chosen tier, too
 //! many misses or an empty life bar, and pick what happens then. A [`Challenge`] takes the judgments of either judge
 //! as they come and tells when the first condition fails; what the game does next (end, pause, retry, keep playing
-//! and mark the run) is the host's choice. Targets that are only known at the end, such as a rank or a score, are
-//! read from the score when the run ends.
+//! and mark the run) is the host's choice. Targets that are only known at the end, such as a full combo, a rank or
+//! a score, are [`Goal`]s, checked when the run ends.
 //!
 //! Grades of both kinds of chart are put on one ladder of [`Tier`]s, best first, so one set of conditions works for
 //! either:
@@ -180,6 +180,42 @@ pub enum Condition {
     Life(Life),
 }
 
+/// A target of a challenge that is only known to be met when the run ends: the AP, FC, rank, score and personal
+/// best of VISION's challenge mode.
+///
+/// A rank or a personal best is a [`Goal::Score`] with that rank's floor or the best score; the score is the one the
+/// mode shows, such as a ring chart's achievement in percent or a judgment-line chart's score.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Goal {
+    /// Nothing broke the combo.
+    FullCombo,
+    /// Every judgment is a Perfect or better.
+    AllPerfect,
+    /// Every judgment is a Critical: a ring chart's AP+. Judgment-line charts have no Criticals, so only a run with
+    /// no judgments meets it there.
+    AllCritical,
+    /// The score is at least this.
+    Score {
+        /// The lowest score that meets the goal.
+        at_least: f64,
+    },
+}
+
+impl Goal {
+    /// Whether a run with these `judgments` and this `score` met the goal. Judgments still to come are not
+    /// counted, so ask once the run is over.
+    pub fn is_met<J: Graded>(&self, judgments: &[J], score: f64) -> bool {
+        let all_at_least = |tier: Tier| judgments.iter().all(|judgment| judgment.tier() <= tier);
+        match *self {
+            Self::FullCombo => judgments.iter().all(|judgment| !judgment.tier().breaks_combo()),
+            Self::AllPerfect => all_at_least(Tier::Perfect),
+            Self::AllCritical => all_at_least(Tier::Critical),
+            Self::Score { at_least } => score >= at_least,
+        }
+    }
+}
+
 /// When and why a challenge failed.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Failure {
@@ -340,6 +376,28 @@ mod tests {
         assert_eq!(tiers, [Tier::Perfect, Tier::Good, Tier::Bad, Tier::Miss]);
         let conditions = vec![Condition::NoMiss, Condition::MaxMisses { count: 3 }];
         assert_eq!(Challenge::new(conditions.clone()).conditions(), conditions.as_slice());
+    }
+
+    #[test]
+    fn goals_are_met_by_the_whole_run() {
+        let clean = [(Tier::Critical, 1.0), (Tier::Perfect, 2.0)];
+        let good = [(Tier::Critical, 1.0), (Tier::Good, 2.0)];
+        let missed = [(Tier::Critical, 1.0), (Tier::Miss, 2.0)];
+        let cases = [
+            (Goal::FullCombo, [true, true, false]),
+            (Goal::AllPerfect, [true, false, false]),
+            (Goal::AllCritical, [false, false, false]),
+            (Goal::Score { at_least: 97.0 }, [true, true, true]),
+            (Goal::Score { at_least: 99.0 }, [false, false, false]),
+        ];
+        for (goal, expected) in cases {
+            let met = [&clean[..], &good, &missed].map(|run| goal.is_met(run, 98.0));
+            assert_eq!(met, expected, "{goal:?}");
+        }
+        assert!(Goal::AllCritical.is_met::<(Tier, f64)>(&[], 0.0));
+        let read: Vec<Goal> =
+            serde_json::from_str(r#"[{"kind": "all_perfect"}, {"kind": "score", "at_least": 100.5}]"#).expect("goals");
+        assert_eq!(read, [Goal::AllPerfect, Goal::Score { at_least: 100.5 }]);
     }
 
     #[test]

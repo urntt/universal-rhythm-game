@@ -218,6 +218,9 @@ pub enum ApiError {
     /// The pace was refused.
     #[error(transparent)]
     Pace(#[from] urg_gameplay::practice::PaceError),
+    /// The goals are not a JSON array of goals.
+    #[error("invalid goals: {0}")]
+    Goals(serde_json::Error),
     /// A judge refused an input of a replay.
     #[error(transparent)]
     Replay(#[from] urg_gameplay::replay::ReplayError),
@@ -1290,6 +1293,21 @@ pub const fn change_name(change: urg_gameplay::practice::Change, before: f64) ->
         Change::Rate(_) => "slower",
         Change::Reached => "reached",
     }
+}
+
+/// Whether a run with `judgments` and `score` met each of `goals`, a JSON array of
+/// [`urg_gameplay::challenge::Goal`].
+///
+/// # Errors
+///
+/// Returns [`ApiError::Goals`] for JSON that is not such an array.
+pub fn check_goals<J: urg_gameplay::challenge::Graded>(
+    goals: &str,
+    judgments: &[J],
+    score: f64,
+) -> Result<Vec<bool>, ApiError> {
+    let goals: Vec<urg_gameplay::challenge::Goal> = serde_json::from_str(goals).map_err(ApiError::Goals)?;
+    Ok(goals.iter().map(|goal| goal.is_met(judgments, score)).collect())
 }
 
 /// Checks the challenge `conditions`, a JSON array of [`urg_gameplay::challenge::Condition`], against `judgments`,
