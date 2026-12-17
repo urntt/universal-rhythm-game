@@ -10,3 +10,5 @@ cc 98e1a17726ae1c3bada6581748544e3511d5ce95b82dddc83e8be2169856d6c5 # shrinks to
 cc 29c0eefd8aafa28bb12ef9d3ec004f55ca11afcef3d26a92d347387a6b6f9b49 # shrinks to text = "&title=Generated\n&inote_5=(120){4}{16},8@-3s7[8:1],3@s7[16:1]-2[4:1],E\n"
 cc 38782b16e5a6af04ff2bfb9dad6ad78edf8d153ba74fb3c9669ba5b12cfea250 # shrinks to text = "&title=Generated\n&inote_5=(120){4}{12},(83),6@-1^6[4:3],,,,,(146),(90),,,,(107),,7@-2[4:1],,E\n"
 cc 03b66046f10ba9a4fbac498c8ee8c8e312662895ade6acdf62f98058a75be061 # shrinks to text = "&title=Generated\n&inote_5=(120){4},,,3-6[2##0.25]-1[4:1]/6h[4:1],(116),,,,7qq1-4[71#0.5]/8h,E\n"
+cc 43ffc868da786cacdf29162a94bac8c2d07dd6b22ace933fb1f5b5813043fc19 # shrinks to text = "&title=Generated\n&inote_5=(120){4}5-8-3[0.25##0.25],E\n"
+cc 5392a913e0b792510b1d6927e6f32963545377ae636707223bb84fe345ae780c # shrinks to text = "&title=Generated\n&inote_5=(120){4}<HS*2>6/7?<4[8:1]^6[16:2],E\n"

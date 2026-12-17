@@ -32,6 +32,7 @@ assert.ok(Array.isArray(JSON.parse(chart.validate())));
 const info = JSON.parse(chart.info());
 assert.equal(info.source_format, "simai");
 assert.ok(info.charts.length > 0 && info.charts.every((entry) => entry.ring));
+assert.ok(info.charts.every((entry) => /^[0-9a-f]{64}$/.test(entry.content_hash)));
 const document = JSON.parse(chart.toUrcJson());
 assert.equal(document.format, "urc");
 

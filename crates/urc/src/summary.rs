@@ -84,6 +84,8 @@ pub struct ChartInfo {
     pub last_beat: String,
     /// The time from beat 0 to [`Self::last_beat`].
     pub length_seconds: f64,
+    /// The content hash that local score history is kept under ([`Chart::content_hash`]).
+    pub content_hash: String,
     /// The note counts of a ring playfield.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ring: Option<RingCounts>,
@@ -224,6 +226,7 @@ fn chart_info(chart: &Chart) -> ChartInfo {
         tempo_changes: tempo.changes().len(),
         last_beat: last.to_string(),
         length_seconds: tempo.seconds_at(last).map_or(0.0, Rational::to_f64),
+        content_hash: chart.content_hash(),
         ring,
         lines,
     }
@@ -314,6 +317,7 @@ pub fn render(info: &DocumentInfo) -> String {
             chart.offset_seconds,
             chart.length_seconds
         );
+        let _ = writeln!(out, "  Content hash: {}", chart.content_hash);
         if let Some(ring) = &chart.ring {
             let _ = writeln!(
                 out,

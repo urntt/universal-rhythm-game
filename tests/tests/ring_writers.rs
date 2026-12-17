@@ -361,6 +361,11 @@ proptest! {
         } else {
             prop_assert_eq!(&a.timing, &b.timing);
             same_notes(a, b, Rational::ZERO)?;
+            // A write with any warning may have changed how the chart plays, such as dropping a speed change or
+            // sharing one length among the parts of a chained slide; one without keeps the content hash.
+            if written.diagnostics.is_empty() {
+                prop_assert_eq!(a.content_hash(), b.content_hash(), "MA2 keeps the content hash");
+            }
         }
     }
 

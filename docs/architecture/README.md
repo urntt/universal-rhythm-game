@@ -50,7 +50,8 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、gameplay、playback、Si
 - `validate`：结构校验，不修改文档。
 - `package`：`urc.json` 读写，`.urc`（ZIP）打包与带安全限制的解包；`pack_with` 从函数取资源，供内存中的打包使用。带 `_with_diagnostics` 的读取函数另外报告较新的次版本和未知字段。
 - `compat`：把读入的 JSON 和重新写出的文档对比，找出被忽略的字段及其 JSON 路径。
-- `summary`：文档概要，即元数据、资源，以及每张谱面的 BPM、长度和各类音符数量。`urg info` 打印它，`urg-wasm` 的 `chart.info()` 返回同样的 JSON（D67）。
+- `summary`：文档概要，即元数据、资源，以及每张谱面的 BPM、长度、各类音符数量和内容哈希。`urg info` 打印它，`urg-wasm` 的 `chart.info()` 返回同样的 JSON（D67）。
+- `content`：谱面内容哈希 `Chart::content_hash()`（D115），按 VISION 的谱面识别规则关联本地成绩。对去掉非游玩内容后的谱面做规范 JSON（键排序、音符排序、对象 ID 换成判定线的位置），前缀版本 `urg-content-1` 后取 SHA-256。不计入：谱面 ID、名称、等级、谱师、音乐、曲绘和视频；对象 ID；Tap 画成圆或星、星星头画成 Tap、Touch 烟花；判定线名称、贴图、绘制顺序、颜色、文字事件，以及判定线音符的显示大小和打击音；扩展数据。Hold 和星星的时长统一换算成秒。其余内容（含判定线运动、音符速度和可见性）都计入，宁可让成绩历史多分一份，也不把两张不同谱面的历史合并。
 - `source`：谱面包附带的原始 URC 数据 `urg-source.json`。`store` 记下写出文件的 SHA-256，`restore` 和 `restore_output` 只在这些文件未被改动时还原原文档，`.pez` 和 `.adx` 的读取函数都调用它。
 - `geometry`：圆环式按键、触摸区和星星路径的坐标，以及星星依次经过的判定区。
 - `animation`：缓动曲线和判定线在某一拍的位置与旋转（各层相加、跟随父线），规则与 Phira 一致。
