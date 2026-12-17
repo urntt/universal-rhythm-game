@@ -109,6 +109,12 @@ pub enum Mod {
     BreakFlick,
     /// A practice run: a range, a slower pace or quick retries.
     Practice,
+    /// A mod of another player that URG has no counterpart for, kept on a run migrated from there (D204). URG
+    /// cannot tell whether it made the chart easier, so the run is kept but does not count toward the best.
+    Unknown {
+        /// The mod's name in that player, as its data writes it.
+        name: String,
+    },
 }
 
 /// The kinds of mod in VISION's mod table, for grouping them in menus and filtering a history by kind.
@@ -131,6 +137,8 @@ pub enum Category {
     Practice,
     /// Play for fun, such as random note types.
     Fun,
+    /// A mod of another player URG does not know (D204).
+    Unknown,
 }
 
 impl Mod {
@@ -154,12 +162,13 @@ impl Mod {
             | Self::BreakFlick => Category::Notes,
             Self::Practice => Category::Practice,
             Self::RandomTypes { .. } => Category::Fun,
+            Self::Unknown { .. } => Category::Unknown,
         }
     }
 
     /// Whether a run with this mod is easier than without, so it is kept in the history but not as a personal
-    /// best: auto play, practice, a slower song, looser windows and note changes that make notes easier or worth
-    /// more.
+    /// best: auto play, practice, a slower song, looser windows, note changes that make notes easier or worth
+    /// more, and mods of other players URG does not know.
     pub fn makes_easier(&self) -> bool {
         match self {
             Self::AutoPlay
@@ -171,7 +180,8 @@ impl Mod {
             | Self::NoSlideHeads
             | Self::TouchToTap
             | Self::BreakFlick
-            | Self::RandomTypes { .. } => true,
+            | Self::RandomTypes { .. }
+            | Self::Unknown { .. } => true,
             Self::Rate { rate, .. } => *rate < 1.0,
             Self::Windows { scale } => *scale > 1.0,
             _ => false,
@@ -205,6 +215,7 @@ impl Mod {
             Self::BreakFlick => "break_flick",
             Self::Practice => "practice",
             Self::RandomTypes { .. } => "random_types",
+            Self::Unknown { .. } => "unknown",
         }
     }
 }
@@ -298,6 +309,9 @@ pub fn best_blockers(mods: &[Mod]) -> Vec<usize> {
 }
 
 fn clash(a: &Mod, b: &Mod) -> Option<Clash> {
+    if let (Mod::Unknown { name: a }, Mod::Unknown { name: b }) = (a, b) {
+        return (a == b).then_some(Clash::Twice);
+    }
     if a.name() == b.name() {
         return Some(Clash::Twice);
     }

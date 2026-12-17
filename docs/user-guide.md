@@ -294,6 +294,8 @@ Slide 还可以按滑动的进度逐渐改变声音的音高（最多升降 12 �
 
 每个难度导入一条成绩，包含最高达成率、FC/AP 和最后一次游玩的时间。曲库里还没有的谱面、从没玩过的难度，以及已经导入过的成绩会被跳过，导入结束时会说明原因，所以可以放心重复导入。旧版 MajdataPlay 导出的备份无法匹配谱面，请在新版 MajdataPlay 中重新导出。
 
+从其他播放器迁移时，URG 只把内容相同或导入时已对应好的谱面直接对上；只有曲名、曲师和难度名相同的谱面会先请你确认，避免把成绩记到重名的谱面上。收藏只会增加，不会删除。设置只覆盖你在 URG 中还没改过的项，其余保留 URG 的设置，并在报告中列出原播放器的值。URG 没有对应项的 Mod 会记下原名，这些成绩照常保存，但不计入个人最佳。
+
 ## 结算时保存成绩、回放和录像
 
 每局的成绩默认自动加入游玩历史，包括 Auto Play 和练习等不计入个人最佳的游玩。也可以改为在启用这类 Mod 时先询问，或者只保存计入个人最佳的成绩。
@@ -830,6 +832,8 @@ The history area of the chart details page shows, for the playfield and scoring 
 In MajdataPlay, choose Export Backup under Settings → Backup, then import the backup file from the `ScoreBackups` folder into URG. Scores for charts in your library go into your play history, count toward your personal bests, and are marked as coming from MajdataPlay. Falling mode scores count as judgment line play.
 
 Each difficulty imports as one score with your best achievement, FC/AP, and the time of your last play. Scores for charts not in your library yet, difficulties you never played, and scores you've already imported are skipped, and URG tells you why when it's done, so importing again is safe. Backups from older versions of MajdataPlay can't be matched to charts, so export them again from a current version.
+
+When you migrate from another player, URG only links a chart directly when its content is the same or it was linked when you imported it. A chart that only has the same title, artist and difficulty name is shown to you to confirm first, so scores don't go to another chart with the same name. Favourites are only added, never removed. Settings only replace the ones you haven't changed in URG; the rest keep URG's values, and the report lists the other player's values. Mods that URG has no counterpart for keep their original names. Those scores are saved as usual but don't count toward your personal best.
 
 ## Save scores, replays and recordings at the results screen
 

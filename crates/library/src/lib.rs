@@ -51,11 +51,14 @@
 //! [`browse`] lays the results out in the four library views, in pages or a virtual list, and finds the place to
 //! come back to, and [`select`] keeps the cards selected for a batch action. [`imports`] decides what to ask when an
 //! imported package is already in the library, and remembers the answers given for a whole batch. [`identity`]
-//! says which scores two charts share and remembers which chart a changed conversion came from.
+//! says which scores two charts share and remembers which chart a changed conversion came from. [`migration`] holds
+//! the rules shared by every player URG migrates from: what comes over, how items find their charts and how they
+//! merge.
 
 pub mod browse;
 pub mod identity;
 pub mod imports;
+pub mod migration;
 pub mod select;
 
 use std::cmp::Ordering;
