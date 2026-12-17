@@ -418,8 +418,8 @@ fn slide_paths_are_followed_by_key() {
         .iter()
         .position(|note| note.sensor == Sensor::Trace)
         .unwrap();
-    let keys = judge.traces[path].as_ref().unwrap().keys.clone();
-    assert_eq!(keys, [0, 4]);
+    let lanes = judge.traces[path].as_ref().unwrap().lanes.clone();
+    assert_eq!(lanes, [vec![0, 4]]);
     let judge_at = judge.notes[path].time;
     assert!(judge_at > 0.5 && judge_at < 1.0, "{judge_at}");
     let play = |inputs: &[(u8, f64)]| {
@@ -456,11 +456,55 @@ fn slide_paths_are_followed_by_key() {
 
 #[test]
 fn paths_through_the_center_and_fans_take_the_ring_keys() {
-    assert_eq!(trace_keys(Key::new(1).unwrap(), &chart_track("1v5[4:1]")).0, [0, 4]);
-    let (keys, _) = trace_keys(Key::new(1).unwrap(), &chart_track("1w5[4:1]"));
-    assert_eq!(keys, [0, 4]);
-    let (keys, _) = trace_keys(Key::new(1).unwrap(), &chart_track("1>3[4:1]"));
-    assert_eq!(keys, [0, 1, 2]);
+    assert_eq!(
+        trace_keys(Key::new(1).unwrap(), &chart_track("1v5[4:1]")).0,
+        [vec![0, 4]]
+    );
+    let (lanes, _) = trace_keys(Key::new(1).unwrap(), &chart_track("1>3[4:1]"));
+    assert_eq!(lanes, [vec![0, 1, 2]]);
+    // A fan is three lines, as MajdataPlay's wifi table has them: through B2 and B3 to A4, through B1 and the
+    // center to A5, and through B8 and B7 to A6.
+    let (lanes, _) = trace_keys(Key::new(1).unwrap(), &chart_track("1w5[4:1]"));
+    assert_eq!(lanes, [vec![0, 1, 2, 3], vec![0, 4], vec![0, 7, 6, 5]]);
+    // A fan earlier in a connected slide is followed along its middle line.
+    let (lanes, _) = trace_keys(Key::new(1).unwrap(), &chart_track("1w5-1[4:1]"));
+    assert_eq!(lanes.len(), 1);
+}
+
+#[test]
+fn fans_need_all_three_lines() {
+    let trace = Schemes {
+        touch: TouchScheme::Keys,
+        slide: SlideScheme::Keys,
+    };
+    let slide = chart("1w5[4:1]");
+    let play = |inputs: &[u8], at: f64| {
+        let mut judge = KeyJudge::new(&slide, 1.0, trace).unwrap();
+        for &key in inputs {
+            judge.press(key, at).unwrap();
+            judge.release(key, at).unwrap();
+        }
+        judge.finish();
+        judge
+            .judgments()
+            .iter()
+            .find(|judgment| judgment.part == Part::Path(0))
+            .map(|judgment| judgment.grade)
+            .unwrap()
+    };
+    let all = [1, 2, 3, 4, 5, 8, 7, 6];
+    assert!(
+        matches!(
+            play(&all, 0.9),
+            Grade::CriticalPerfect | Grade::Perfect2 | Grade::Perfect3
+        ),
+        "{:?}",
+        play(&all, 0.9)
+    );
+    // The middle line alone is not enough, and each outer line left with more than its last key is a Miss.
+    assert_eq!(play(&[1, 5], 0.9), Grade::Miss);
+    // With only the last key of the outer lines left, the late fan is a Good.
+    assert_eq!(play(&[1, 2, 3, 5, 8, 7], 0.9), Grade::Good);
 }
 
 fn chart_track(slide: &str) -> Vec<urg_urc::ring::SlideSegment> {

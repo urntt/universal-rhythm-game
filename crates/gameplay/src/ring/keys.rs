@@ -67,7 +67,10 @@ pub enum SlideScheme {
     /// down as the path reaches them, from the time of the slide on. The center has no key and is skipped. The path
     /// is graded by when its last key goes down against the time the star reaches its last area, and a path not
     /// done 36 frames after that is a Good when only its last key is left and a Miss otherwise. A fan (Simai `w`)
-    /// is followed along its middle line.
+    /// that ends the slide is three lines, to the key before its end, its end and the key after, as MajdataPlay
+    /// judges it: each line is followed on its own, the path is done when all three are, and it is a Good when
+    /// late only if each line has at most its last key left. A fan earlier in a connected slide is followed along
+    /// its middle line.
     Keys,
 }
 
@@ -136,13 +139,27 @@ enum Sensor {
 /// The keys a slide path followed by key still needs.
 #[derive(Debug, Clone, PartialEq)]
 struct Trace {
-    keys: Vec<usize>,
-    next: usize,
+    /// The keys of each line of the path, in order: one line, or three for a fan.
+    lanes: Vec<Vec<usize>>,
+    /// How many keys of each line are done.
+    next: Vec<usize>,
     /// When the star reaches the last area.
     judge_at: f64,
     /// How many frames of real time the star stays in the last area, which widens the Perfect window.
     stay: f64,
     is_open: bool,
+}
+
+impl Trace {
+    /// The most keys any line still needs.
+    fn remaining(&self) -> usize {
+        self.lanes
+            .iter()
+            .zip(&self.next)
+            .map(|(keys, next)| keys.len() - next)
+            .max()
+            .unwrap_or(0)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -387,7 +404,7 @@ impl KeyJudge {
                                 at: end,
                             }),
                             SlideScheme::Keys => {
-                                let (keys, judged) = trace_keys(*key, &track.segments);
+                                let (lanes, judged) = trace_keys(*key, &track.segments);
                                 let judge_at = start + (end - start) * judged;
                                 notes.push(Note {
                                     id: note.id,
@@ -406,8 +423,8 @@ impl KeyJudge {
                                     notes.len() - 1,
                                     time,
                                     Trace {
-                                        keys,
-                                        next: 0,
+                                        next: vec![0; lanes.len()],
+                                        lanes,
                                         judge_at,
                                         stay,
                                         is_open: false,
@@ -678,7 +695,7 @@ impl KeyJudge {
             Event::Miss(index) if self.notes[index].state != State::Waiting => {}
             Event::Miss(index) => {
                 if let Some(trace) = &self.traces[index] {
-                    let grade = if trace.next + 1 >= trace.keys.len() {
+                    let grade = if trace.remaining() <= 1 {
                         Grade::Good
                     } else {
                         Grade::Miss
@@ -804,10 +821,12 @@ impl KeyJudge {
         if !trace.is_open {
             return;
         }
-        while trace.keys.get(trace.next).is_some_and(|&key| self.keys_down[key] > 0) {
-            trace.next += 1;
+        for (keys, next) in trace.lanes.iter().zip(&mut trace.next) {
+            while keys.get(*next).is_some_and(|&key| self.keys_down[key] > 0) {
+                *next += 1;
+            }
         }
-        if trace.next < trace.keys.len() {
+        if trace.remaining() > 0 {
             return;
         }
         let offset = (at - trace.judge_at) / self.rate;
@@ -1019,9 +1038,9 @@ fn hold_grade(head: Grade, is_late: bool, share: f64) -> (Grade, Option<Timing>)
     (grade, timing)
 }
 
-/// The keys a slide path followed by key needs, in order, and the fraction of the path at which the star reaches
-/// its last area.
-fn trace_keys(start: Key, segments: &[SlideSegment]) -> (Vec<usize>, f64) {
+/// The keys each line of a slide path followed by key needs, in order, and the fraction of the path at which the
+/// star reaches the last area of its latest line.
+fn trace_keys(start: Key, segments: &[SlideSegment]) -> (Vec<Vec<usize>>, f64) {
     let middle: Vec<SlideSegment> = segments
         .iter()
         .map(|segment| match segment.shape {
@@ -1032,7 +1051,33 @@ fn trace_keys(start: Key, segments: &[SlideSegment]) -> (Vec<usize>, f64) {
             _ => segment.clone(),
         })
         .collect();
-    let path = geometry::slide_path(start, &middle);
+    let lines: Vec<Vec<SlideSegment>> = match segments.last() {
+        Some(last) if last.shape == SlideShape::Fan => [-1, 0, 1]
+            .into_iter()
+            .map(|steps| {
+                let mut line = middle.clone();
+                if let Some(end) = line.last_mut() {
+                    end.end = last.end.rotate(steps);
+                }
+                line
+            })
+            .collect(),
+        _ => vec![middle],
+    };
+    let mut lanes = Vec::with_capacity(lines.len());
+    let mut judged: f64 = 0.0;
+    for line in &lines {
+        let (keys, enter) = line_keys(start, line);
+        lanes.push(keys);
+        judged = judged.max(enter);
+    }
+    (lanes, judged.clamp(0.0, 1.0))
+}
+
+/// The keys one line of a slide path needs, in order, and the fraction of the line at which it reaches its last
+/// area.
+fn line_keys(start: Key, segments: &[SlideSegment]) -> (Vec<usize>, f64) {
+    let path = geometry::slide_path(start, segments);
     let mut keys: Vec<usize> = Vec::new();
     let mut last = 1.0;
     for visit in geometry::judgment_areas(&path) {
@@ -1049,7 +1094,7 @@ fn trace_keys(start: Key, segments: &[SlideSegment]) -> (Vec<usize>, f64) {
         keys.push(lane(start));
         last = 0.0;
     }
-    (keys, last.clamp(0.0, 1.0))
+    (keys, last)
 }
 
 /// The grade of a slide path followed by key that was done `offset` real seconds from its judgment time, when the
