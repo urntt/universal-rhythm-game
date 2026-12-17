@@ -1477,6 +1477,18 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn embedded_players_read_their_attributes() {
+    let embed = crate::embed_options(r#"{"src": "a.urc", "rate": "2", "autoplay": "", "muted": ""}"#).unwrap();
+    let options = embed.options.unwrap();
+    assert_eq!(options.rate, 2.0);
+    assert!(options.autoplay && options.muted && !options.controls);
+    assert!(matches!(
+        crate::embed_options(r#"{"start": 1}"#),
+        Err(crate::ApiError::Embed(_))
+    ));
+}
+
+#[test]
 fn plugins_load_after_their_dependencies() {
     let installed = r#"[
         {"manifest": {"id": "extra", "name": "Extra", "version": "1.0.0", "dependencies": {"base": "^1"}},

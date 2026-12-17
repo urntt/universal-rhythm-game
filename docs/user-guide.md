@@ -130,6 +130,16 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 3. **处理差异。** 希望遇到无法准确表达的内容就停止时，选“严格转换”。接受近似处理时，可以选“尽可能还原”。
 4. **执行转换。** 确认输出目录、文件命名和同名冲突处理方式，关闭预演后执行。可选择跳过出错文件并继续处理，或取消任务。需要留存结果时，导出 JSON 或 HTML 报告。
 
+## 在网页中嵌入播放器
+
+网站可以用 `<urg-player>` 标签嵌入 URG 播放器，例如：
+
+```html
+<urg-player src="song.urc" gameplay="falling" start="30" end="60" controls loop></urg-player>
+```
+
+默认用自动演示播放谱面；`mode="play"` 让访客自己游玩，显示判定，但成绩不会保存。`autoplay`、`muted`、`loop` 和 `controls` 的用法与 `<video>` 相同。浏览器通常只允许静音的页面自动播放，需要自动播放时请同时加上 `muted`。写错的属性会被忽略，播放器照常显示，浏览器控制台列出被忽略的属性。全部属性见 [WebAssembly 库说明](architecture/wasm.md#网页嵌入)。播放器组件将在渲染器完成后提供。
+
 ## 准备离线使用网页端
 
 网页端默认按需下载，第一次使用某项功能时才获取相应模块。如果准备断网使用，请先联网打开 URG，等应用本体缓存完成。在支持的平台上，也可以将 URG 安装到桌面或手机主屏幕，以独立窗口或全屏运行。
@@ -455,6 +465,16 @@ Use the command-line tool (CLI) to check a batch conversion before writing files
 2. **Run a dry run.** Check the terminal for changes to notes, timing, or effects. A dry run writes no files. For example, when converting Simai to RPE, check which Slides would become sequences of Drags.
 3. **Review the differences.** Choose strict conversion to stop when the target format cannot represent something accurately. If approximations are acceptable, you can choose best-effort conversion.
 4. **Convert the files.** Confirm the output directory, naming pattern, and how to handle name conflicts. Turn off the dry run and start the conversion. You can skip failed files and continue or cancel the task. Export a JSON or HTML report to keep a record.
+
+## Embed the player in a web page
+
+Websites can embed the URG player with the `<urg-player>` tag, for example:
+
+```html
+<urg-player src="song.urc" gameplay="falling" start="30" end="60" controls loop></urg-player>
+```
+
+By default, the chart plays as Auto Play. With `mode="play"`, visitors play it themselves and see their judgments, but no score is saved. `autoplay`, `muted`, `loop`, and `controls` work as they do on `<video>`. Browsers usually allow autoplay only while muted, so add `muted` if you need autoplay. Attributes with invalid values are ignored, the player still shows, and the browser console lists what was ignored. For every attribute, see the [WebAssembly library notes](architecture/wasm.md#网页嵌入). The player component will be available once the renderer is ready.
 
 ## Prepare the web app for offline use
 

@@ -25,6 +25,7 @@
 
 #[cfg(target_arch = "wasm32")]
 mod bindings;
+pub mod embed;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
@@ -293,6 +294,9 @@ pub enum ApiError {
     /// A video clip or sync thresholds are not JSON as `videoFrameAt` and `videoAction` take them.
     #[error("invalid video data: {0}")]
     Video(serde_json::Error),
+    /// The attributes of an embedded player are not a JSON object of strings (D158).
+    #[error("invalid player attributes: {0}")]
+    Embed(serde_json::Error),
     /// The installed plugins or a source's releases are not such JSON (D155, D156).
     #[error("invalid plugin list: {0}")]
     Plugin(serde_json::Error),
@@ -2513,6 +2517,16 @@ pub fn plugin_update(
         &releases,
         &plugin_api(api)?,
     ))
+}
+
+/// The options of an embedded `<urg-player>` from its attributes (`embed`, D158).
+///
+/// # Errors
+///
+/// [`ApiError::Embed`] for attributes that are not a JSON object of strings.
+pub fn embed_options(attributes: &str) -> Result<embed::Embed, ApiError> {
+    let attributes: BTreeMap<String, String> = serde_json::from_str(attributes).map_err(ApiError::Embed)?;
+    Ok(embed::options(&attributes))
 }
 
 fn plugin_api(api: Option<&str>) -> Result<urg_plugin::Version, ApiError> {

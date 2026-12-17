@@ -617,6 +617,11 @@ assert.deepEqual(JSON.parse(urg.pluginUpdate("base", plugins, JSON.stringify([{ 
     is_breaking: true,
     breaks: ["extra"],
 });
+const attributes = JSON.stringify({ src: "song.urc", start: "30", rate: "fast", controls: "" });
+const embed = JSON.parse(urg.embedOptions(attributes));
+assert.equal(embed.options.start, 30);
+assert.equal(embed.options.controls, true);
+assert.deepEqual(embed.warnings, [{ attribute: "rate", reason: "not a rate from 0.25 to 4" }]);
 const feedback = JSON.parse(urg.newFeedbackDraft("bug", 0));
 assert.equal(feedback.visibility, "private");
 assert.throws(() => urg.checkFeedback(JSON.stringify(feedback)));

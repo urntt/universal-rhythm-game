@@ -359,6 +359,16 @@ pub fn plugin_update(
     serde_json::to_string(&update).map_err(|error| js_error(&error.into()))
 }
 
+/// The options of an embedded `<urg-player>` (D158) from its attributes as a JSON object of strings, as JSON
+/// `{options, warnings}`: `options` is `{src, chart, gameplay, mode, start, end, rate, autoplay, muted, is_looping,
+/// controls}`, or `null` without `src`, and each warning is `{attribute, reason}` for an attribute ignored. Throws for
+/// attributes that are not such JSON.
+#[wasm_bindgen(js_name = embedOptions)]
+pub fn embed_options(attributes: &str) -> Result<String, JsError> {
+    let embed = crate::embed_options(attributes).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&embed).map_err(|error| js_error(&error.into()))
+}
+
 /// An empty private feedback draft as JSON (D149), in `category` (`bug`, `feature`, `compatibility`,
 /// `translation` or `other`), saved at `now` in milliseconds since the Unix epoch. Throws for another category.
 #[wasm_bindgen(js_name = newFeedbackDraft)]
