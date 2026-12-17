@@ -1764,6 +1764,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-analyzer"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "urg-core",
+ "urg-format-rpe",
+ "urg-format-simai",
+ "urg-playback",
+ "urg-urc",
+]
+
+[[package]]
 name = "urg-cli"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -1779,6 +1793,7 @@ dependencies = [
  "tempfile",
  "toml",
  "ureq",
+ "urg-analyzer",
  "urg-converter",
  "urg-core",
  "urg-format-adx",
@@ -1992,6 +2007,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "urg-analyzer",
  "urg-converter",
  "urg-core",
  "urg-editor",

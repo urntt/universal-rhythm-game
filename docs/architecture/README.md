@@ -6,6 +6,8 @@
 
 ```text
 apps/cli (urg-cli)
+ ├── crates/analyzer (urg-analyzer)
+ │    └── crates/playback
  ├── crates/converter (urg-converter)
  │    └── crates/urc
  ├── crates/formats/adx (urg-format-adx)
@@ -30,7 +32,8 @@ apps/cli (urg-cli)
 crates/editor (urg-editor)：制谱核心，依赖 crates/urc
 crates/playback (urg-playback)：播放控制、时间轴与音符时间，依赖 crates/urc
 crates/gameplay (urg-gameplay)：判定与计分，依赖 crates/playback 和 crates/urc
-crates/wasm (urg-wasm)：网页用，依赖 converter、gameplay、playback、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
+crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crates/urc
+crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、gameplay、playback、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -115,13 +118,17 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、gameplay、playback、Si
 - `practice` 为练习辅助定位失误（D104）：`latest_mistake` 给出最近一次失误的时刻，`dense_mistakes` 找出指定秒数内至少有指定次数失误的密集段，重叠的合并。失误指不高于所选 `Tier` 的判定，两种玩法通用；宿主把时段交给 `urg_playback::Transport` 的 A-B 循环即可反复练习。`practice::Pacer` 按 `Pace`（起始与目标倍率、步长、最慢倍率和连续通过次数）在连续通过时提速、失败时降速，在目标倍率下通过足够次数后给出 `Change::Reached`（D109），什么算通过由宿主决定，例如未失败的 `challenge::Challenge`。
 - 两种按键判定都提供 `hold_keys`，用于[暂停后的判定恢复](../../VISION.md#暂停后的判定恢复)（D89）：回退重播期间不把输入交给判定，回到暂停点时告诉判定此刻按住了哪些键。新按住的键算作按住，能接上 Hold、Drag 和星星路径，也会触发地雷 Hold，但不算新按下，不命中 Tap、Hold 头、星星头或 Touch；不再按住的键按松开处理。暂停前的判定保持不变。
 
+### urg-analyzer
+
+谱面分析（D124），供谱面详情页的难度雷达、命令行的 `urg analyze` 和服务端检查使用。`analyze(chart)` 只看判定的音符（判定线的假音符和保留原文的音符不算），给出 `Analysis`：音符数、从第一个音符开始到最后一个结束的时长、平均密度（每秒音符数，时长不足 1 秒按 1 秒算）、任意 `PEAK_WINDOW`（2 秒）内最多音符数折成的每秒峰值密度及其起点、开始时间相差不超过 `CHORD_GAP`（1 毫秒）的多押音符占比和最大多押数、Hold 与星星等长音符占比、不在整拍或半拍上的音符占比、BPM 范围，以及首个以外的变速和圆环式流速变化次数。`Analysis::radar` 把它们换成六个 0 到 1 的雷达轴：密度（平均每秒 8 个为满）、爆发（峰值每秒 16 个为满）、多押、长押和节奏（各占一半为满），以及变速（最低到最高 BPM 相差一倍为满）。切换玩法或 Mod 后传入换算后的谱面重新分析。`render` 给出 `urg analyze` 的文字输出。
+
 ### urg-wasm
 
 供网页使用的 WebAssembly 谱面处理库，依赖转换器和各格式适配器，CLI 不依赖它。接口见 [WebAssembly 谱面处理库](wasm.md)。
 
 ### urg-cli
 
-命令行入口，负责识别输入（URC 文件或文件夹、Simai 文件夹、RPE JSON、PEC、Phigros 官方 JSON、Phira 谱面包或含信息文件的文件夹、AstroDX 谱面包）、收集资源文件、选择输出形式（`.urc`、`.pez`、`.adx`、单个文件或带资源的文件夹）和打印诊断。`batch` 模块在此之上展开通配符、递归查找谱面（或 URC 文件夹、`.urc` 压缩包），逐张校验、转换、打包或解包，汇总每张的结果，按 `--existing` 处理已有输出或同批重名，并支持预演、遇错停止和 Ctrl+C 取消。`naming` 模块解析 `--name` 的输出命名模板，把谱面元数据清理成安全的路径。`update` 模块只在运行 `urg check-update` 时联网，读取 GitHub Releases 的版本列表。`config` 模块读取 TOML 配置文件，把命令行选项、预设和 `[convert]` 逐层合并成转换选项。错误处理用 `anyhow`，库内用 `thiserror`。
+命令行入口，`urg analyze` 打印 `urg-analyzer` 的分析结果。负责识别输入（URC 文件或文件夹、Simai 文件夹、RPE JSON、PEC、Phigros 官方 JSON、Phira 谱面包或含信息文件的文件夹、AstroDX 谱面包）、收集资源文件、选择输出形式（`.urc`、`.pez`、`.adx`、单个文件或带资源的文件夹）和打印诊断。`batch` 模块在此之上展开通配符、递归查找谱面（或 URC 文件夹、`.urc` 压缩包），逐张校验、转换、打包或解包，汇总每张的结果，按 `--existing` 处理已有输出或同批重名，并支持预演、遇错停止和 Ctrl+C 取消。`naming` 模块解析 `--name` 的输出命名模板，把谱面元数据清理成安全的路径。`update` 模块只在运行 `urg check-update` 时联网，读取 GitHub Releases 的版本列表。`config` 模块读取 TOML 配置文件，把命令行选项、预设和 `[convert]` 逐层合并成转换选项。错误处理用 `anyhow`，库内用 `thiserror`。
 
 ## 时间模型
 

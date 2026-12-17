@@ -177,6 +177,11 @@ assert.match(failed.error, /cannot tell/);
 // Playback timing: a timeline, note spans and a transport driven by a given clock.
 const timed = urg.Chart.read(new TextEncoder().encode("&first=1\n&inote_5=(120){4}1,2h[2:1],E\n"));
 const timeline = timed.timeline();
+const analysis = JSON.parse(timed.analyze());
+assert.equal(analysis.analysis.notes, 2);
+assert.equal(analysis.analysis.long_share, 0.5);
+assert.ok(analysis.radar.holds > 0 && analysis.radar.holds <= 1);
+assert.throws(() => timed.analyze("missing"), /missing/);
 assert.equal(timeline.secondsAt(2), 2);
 assert.equal(timeline.step(1.2, "beats", 1), 1.5);
 assert.equal(timeline.step(1, "frames", 1, 50), 1.02);

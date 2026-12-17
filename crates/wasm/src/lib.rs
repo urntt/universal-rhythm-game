@@ -645,6 +645,16 @@ impl Chart {
         .ok_or_else(|| ApiError::UnknownChart(chart.unwrap_or_default().to_owned()))
     }
 
+    /// What makes a chart hard, with its difficulty radar, as `urg analyze --json` lists it. See [`Chart::chart`]
+    /// for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`].
+    pub fn analyze(&self, chart: Option<&str>) -> Result<urg_analyzer::ChartAnalysis, ApiError> {
+        Ok(urg_analyzer::ChartAnalysis::of(self.chart(chart)?))
+    }
+
     /// The timeline of a chart, for converting between seconds, beats and measures and stepping a position. See
     /// [`Chart::chart`] for how the chart is picked.
     ///

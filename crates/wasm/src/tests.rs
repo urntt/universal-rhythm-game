@@ -528,6 +528,9 @@ fn charts_give_their_timeline_and_note_times() {
     let id = chart.document().charts[0].id.clone();
     assert!(chart.timeline(Some(&id)).is_ok());
     assert!(matches!(chart.notes(Some("nope")), Err(ApiError::UnknownChart(name)) if name == "nope"));
+    let analysis = chart.analyze(None).expect("the first chart");
+    assert_eq!((analysis.analysis.notes, analysis.analysis.long_share), (2, 0.5));
+    assert!(matches!(chart.analyze(Some("nope")), Err(ApiError::UnknownChart(name)) if name == "nope"));
     let notes = chart.notes(None).expect("the first chart");
     let spans: Vec<NoteSpanJson> = notes.overlapping(2.0, 2.0).into_iter().map(Into::into).collect();
     assert_eq!(spans.len(), 1);

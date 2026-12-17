@@ -217,6 +217,13 @@ impl JsChart {
         serde_json::to_string(&self.0.history()).map_err(|error| js_error(&error.into()))
     }
 
+    /// What makes the chart with the ID `chart`, or the first chart, hard to play, as JSON the same as one entry of
+    /// `urg analyze --json`: `{"chart", "analysis", "radar"}`, with the radar's six axes from 0 to 1.
+    pub fn analyze(&self, chart: Option<String>) -> Result<String, JsError> {
+        let analysis = self.0.analyze(chart.as_deref()).map_err(|error| js_error(&error))?;
+        serde_json::to_string(&analysis).map_err(|error| js_error(&error.into()))
+    }
+
     /// The timeline of the chart with the ID `chart`, or of the first chart, for converting between song seconds,
     /// beats and measures and for stepping a position.
     pub fn timeline(&self, chart: Option<String>) -> Result<Timeline, JsError> {

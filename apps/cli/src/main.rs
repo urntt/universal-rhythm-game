@@ -342,6 +342,21 @@ enum Command {
         #[arg(long)]
         level: Option<String>,
     },
+    /// Measure what makes each chart hard: note density, chords, long notes, rhythm and tempo, with a difficulty
+    /// radar.
+    Analyze {
+        /// A chart file or folder, or `-` for standard input.
+        input: PathBuf,
+        /// The input format, when it cannot be detected.
+        #[arg(long)]
+        format: Option<Format>,
+        /// The level folder to read from an AstroDX package that holds several.
+        #[arg(long)]
+        level: Option<String>,
+        /// Analyse only the chart with this ID.
+        #[arg(long)]
+        chart: Option<String>,
+    },
     /// Check a chart and list every problem. Exits with status 1 when there are errors.
     Validate {
         /// A chart file or folder, or `-` for standard input.
@@ -723,6 +738,35 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 println!("{}", serde_json::to_string_pretty(&info)?);
             } else {
                 print!("{}", urg_urc::summary::render(&info));
+                print_diagnostics(&loaded.diagnostics);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Analyze {
+            input,
+            format,
+            level,
+            chart,
+        } => {
+            let loaded = load_level(input, *format, level.as_deref())?;
+            let charts: Vec<_> = loaded
+                .document
+                .charts
+                .iter()
+                .filter(|candidate| chart.as_ref().is_none_or(|id| &candidate.id == id))
+                .map(urg_analyzer::ChartAnalysis::of)
+                .collect();
+            if let Some(id) = chart
+                && charts.is_empty()
+            {
+                anyhow::bail!("no chart has the ID `{id}`");
+            }
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&charts)?);
+            } else {
+                for analysis in &charts {
+                    print!("{}", urg_analyzer::render(analysis));
+                }
                 print_diagnostics(&loaded.diagnostics);
             }
             Ok(ExitCode::SUCCESS)

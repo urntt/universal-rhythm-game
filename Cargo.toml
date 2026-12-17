@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "apps/cli",
+    "crates/analyzer",
     "crates/converter",
     "crates/core",
     "crates/editor",
@@ -29,6 +30,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+urg-analyzer = { path = "crates/analyzer", version = "0.1.0-alpha.1" }
 urg-converter = { path = "crates/converter", version = "0.1.0-alpha.1" }
 urg-core = { path = "crates/core", version = "0.1.0-alpha.1" }
 urg-editor = { path = "crates/editor", version = "0.1.0-alpha.1" }
