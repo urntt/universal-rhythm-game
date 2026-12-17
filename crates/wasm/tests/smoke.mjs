@@ -243,6 +243,8 @@ assert.deepEqual(JSON.parse(history.list(JSON.stringify({ with_mods: ["hidden"] 
 assert.equal(new urg.History(history.toJson()).count, 2);
 assert.throws(() => history.best("hash", "disc", "achievement"), /invalid play history/);
 assert.throws(() => history.add("{}"), /invalid play history/);
+const groups = JSON.parse(chart.noteGroups());
+assert.ok(groups.length > 0 && groups.every((group) => group.notes.every((id) => typeof id === "string")));
 const card = JSON.parse(chart.libraryCard("pack", 5));
 assert.equal(card.levels.length, info.charts.length);
 const cards = JSON.stringify([card]);

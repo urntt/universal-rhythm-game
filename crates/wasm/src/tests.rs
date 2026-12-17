@@ -535,6 +535,12 @@ fn charts_give_their_timeline_and_note_times() {
     assert_eq!(found["charts"][0]["kind"], "changed");
     assert_eq!(found["charts"][0]["incoming_id"], new.document().charts[0].id.as_str());
     assert_eq!(chart.compare_import(&chart)["case"], "same_content");
+    let groups = chart.note_groups(None).expect("the first chart");
+    assert_eq!(serde_json::to_value(&groups).unwrap()[0]["kind"], "tap");
+    assert!(matches!(
+        chart.note_groups(Some("nope")),
+        Err(ApiError::UnknownChart(_))
+    ));
     let analysis = chart.analyze(None).expect("the first chart");
     assert_eq!((analysis.analysis.notes, analysis.analysis.long_share), (2, 0.5));
     assert!(matches!(chart.analyze(Some("nope")), Err(ApiError::UnknownChart(name)) if name == "nope"));

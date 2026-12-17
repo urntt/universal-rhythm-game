@@ -690,6 +690,16 @@ impl Chart {
         Ok(urg_analyzer::ChartAnalysis::of(self.chart(chart)?))
     }
 
+    /// The notes of a chart grouped by kind, for highlighting one kind in a preview. See [`Chart::chart`] for how
+    /// the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`].
+    pub fn note_groups(&self, chart: Option<&str>) -> Result<Vec<urg_analyzer::groups::Group>, ApiError> {
+        Ok(urg_analyzer::groups::groups(self.chart(chart)?))
+    }
+
     /// The song library card of the document, as `urg_library::Card::of` makes it, under the host's `id` and with
     /// `added_at` in milliseconds since the Unix epoch.
     pub fn library_card(&self, id: &str, added_at: i64) -> urg_library::Card {

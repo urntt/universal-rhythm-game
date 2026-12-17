@@ -260,6 +260,16 @@ impl JsChart {
     }
 
     /// What makes the chart with the ID `chart`, or the first chart, hard to play, as JSON the same as one entry of
+    /// The notes of a chart grouped by kind, as a JSON array `[{"kind", "notes"}]` with the note IDs by beat, for
+    /// highlighting one kind in a preview. `kind` is `tap`, `hold`, `slide`, `touch`, `touch_hold`, `flick`, `drag`,
+    /// `break`, `ex`, `mine` or `fake`; a note is in the group of its kind and in those of its flags, fake line notes
+    /// only under `fake`, and kinds with no notes are left out.
+    #[wasm_bindgen(js_name = noteGroups)]
+    pub fn note_groups(&self, chart: Option<String>) -> Result<String, JsError> {
+        let groups = self.0.note_groups(chart.as_deref()).map_err(|error| js_error(&error))?;
+        serde_json::to_string(&groups).map_err(|error| js_error(&error.into()))
+    }
+
     /// The song library card of the document as JSON, for `searchLibrary`: `{"id", "title", "artist", "source",
     /// "format", "folder", "tags", "favorite", "added_at", "levels"}`, with each level as `{"hash", "name",
     /// "level", "constant", "designer", "playfields", "bpm_min", "bpm_max", "length"}`. `id` is the host's ID for

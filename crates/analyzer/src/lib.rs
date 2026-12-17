@@ -7,6 +7,7 @@
 //! mechanism or changed by a mod is analysed again by passing the new chart.
 //!
 //! Only judged notes count: fake judgment line notes and notes the importer kept as source text are left out.
+//! [`groups`] lists the notes of each kind by ID, so that a host can highlight them.
 //!
 //! ```
 //! use urg_urc::ChartFormat;
@@ -18,6 +19,8 @@
 //! assert_eq!(analysis.long_share, 0.2);
 //! assert!(analysis.radar().chords > 0.0);
 //! ```
+
+pub mod groups;
 
 use serde::Serialize;
 use urg_core::Rational;

@@ -293,7 +293,8 @@ pub struct Hit {
 }
 
 /// The cards in `cards` that `query` finds, in its order. A card is found when it passes the card filters and at
-/// least one of its levels passes the level filters; [`Hit::levels`] lists those levels. Ties sort by title and then keep library order.
+/// least one of its levels passes the level filters; [`Hit::levels`] lists those levels. Ties sort by title and
+/// then keep library order.
 pub fn search(cards: &[Card], history: &History, query: &Query) -> Vec<Hit> {
     let mut runs: HashMap<&str, Vec<&Record>> = HashMap::new();
     for record in history.records() {
