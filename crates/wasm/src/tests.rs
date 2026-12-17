@@ -744,6 +744,17 @@ fn judges_give_auto_play_inputs() {
 }
 
 #[test]
+fn charts_give_the_fingers_of_auto_play() {
+    let chart = Chart::read(b"&first=0\n&inote_5=(120){4}1-5[4:1],E\n", None).expect("the chart reads");
+    let fingers = chart.fingers(None).expect("a chart");
+    let middle = crate::FingerJson::from(fingers.at(0.75)[0]);
+    assert_eq!(middle.track, Some(0));
+    assert!(middle.x.abs() < 1e-9 && middle.y.abs() < 1e-9);
+    assert_eq!(fingers.end(), Some(1.0));
+    assert!(chart.fingers(Some("nope")).is_err());
+}
+
+#[test]
 fn charts_randomize_as_one_undoable_step() {
     let mut ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2>4[8:1],C,E\n", None).expect("the chart reads");
     let before = ring.document().clone();

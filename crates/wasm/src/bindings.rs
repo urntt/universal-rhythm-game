@@ -200,6 +200,14 @@ impl JsChart {
             .map_err(|error| js_error(&error))
     }
 
+    /// Where auto play's simulated fingers are on the ring of the chart with the ID `chart`, or of the first chart.
+    pub fn fingers(&self, chart: Option<String>) -> Result<Fingers, JsError> {
+        self.0
+            .fingers(chart.as_deref())
+            .map(Fingers)
+            .map_err(|error| js_error(&error))
+    }
+
     /// A key judge for the chart with the ID `chart`, or the first chart, played at `rate`: the full-screen key
     /// mode, or with `zones` (1 to 16) the zone mode with the screen split into that many strips. With
     /// `noteZones`, JSON such as [`Conversion::source_keys`] gives, the notes are given to those zones instead, and
@@ -454,6 +462,27 @@ impl Notes {
     /// How many judged notes start in each stretch of `bucket` seconds from 0 to the end of the last note.
     pub fn density(&self, bucket: f64) -> Vec<u32> {
         self.0.density(bucket)
+    }
+}
+
+/// Where auto play's simulated fingers are on the ring at any moment.
+#[wasm_bindgen]
+pub struct Fingers(urg_playback::AutoFingers);
+
+#[wasm_bindgen]
+impl Fingers {
+    /// When the last finger lifts, or `undefined` for a chart with no fingers.
+    #[wasm_bindgen(getter)]
+    pub fn end(&self) -> Option<f64> {
+        self.0.end()
+    }
+
+    /// The fingers down at `seconds`, as a JSON array of `{"note", "track", "x", "y"}` in the order their notes
+    /// start. `track` is the index of the slide path the finger follows, or `null`; `x` and `y` run from -1 to 1 with
+    /// `y` up and the ring as the unit circle.
+    pub fn at(&self, seconds: f64) -> Result<String, JsError> {
+        let fingers: Vec<crate::FingerJson> = self.0.at(seconds).into_iter().map(Into::into).collect();
+        serde_json::to_string(&fingers).map_err(|error| js_error(&error.into()))
     }
 }
 

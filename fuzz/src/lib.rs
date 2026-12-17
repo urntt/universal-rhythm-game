@@ -25,14 +25,15 @@ pub fn exercise_format(format: &dyn ChartFormat, input: &[u8]) {
     }
 }
 
-/// Validates, summarizes and serializes a document, and converts it with every strategy to both playfields. Each
-/// conversion is compared with the document and written to every format; when the document is valid, every file
-/// written must read back.
+/// Validates, summarizes and serializes a document, asks where auto play's fingers are, and converts it with every
+/// strategy to both playfields. Each conversion is compared with the document and written to every format; when the
+/// document is valid, every file written must read back.
 pub fn exercise_document(document: &Document) {
     let is_valid = !urg_core::diagnostics::has_errors(&urg_urc::validate(document));
     let _ = urg_urc::package::document_to_json(document);
     let _ = urg_urc::summary::render(&urg_urc::summary::document_info(document, "fuzz"));
     exercise_transforms(document, is_valid);
+    exercise_fingers(document);
     for target in [Target::Ring, Target::Lines] {
         for strategy in [Strategy::BestEffort, Strategy::Strict, Strategy::Gameplay, Strategy::Presentation] {
             if let Ok((converted, _)) = convert(document, target, strategy) {
@@ -44,6 +45,22 @@ pub fn exercise_document(document: &Document) {
                         let _ = writer.export(&converted, &ExportOptions::default());
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Asks where auto play's fingers are across each chart: every finger must be at a finite point.
+fn exercise_fingers(document: &Document) {
+    for chart in &document.charts {
+        let fingers = urg_playback::AutoFingers::new(chart);
+        let Some(end) = fingers.end() else {
+            continue;
+        };
+        for step in 0..=16_u32 {
+            let seconds = end * f64::from(step) / 16.0;
+            for finger in fingers.at(seconds) {
+                assert!(finger.point.x.is_finite() && finger.point.y.is_finite(), "fingers are on the playfield");
             }
         }
     }

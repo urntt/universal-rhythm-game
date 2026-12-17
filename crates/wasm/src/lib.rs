@@ -620,6 +620,16 @@ impl Chart {
         Ok(urg_playback::NoteIndex::new(self.chart(chart)?))
     }
 
+    /// Where auto play's simulated fingers are on the ring of a chart. See [`Chart::chart`] for how the chart is
+    /// picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`].
+    pub fn fingers(&self, chart: Option<&str>) -> Result<urg_playback::AutoFingers, ApiError> {
+        Ok(urg_playback::AutoFingers::new(self.chart(chart)?))
+    }
+
     /// The key of the source ring that plays each note of this chart, converted by the conversion that gave
     /// `report`, as [`NoteZoneJson`] entries for [`Chart::key_judge`]: see [`urg_converter::Report::source_keys`].
     /// See [`Chart::chart`] for how the chart is picked.
@@ -1118,6 +1128,30 @@ impl From<&urg_playback::NoteSpan> for NoteSpanJson {
             start: span.start,
             end: span.end,
             judged: span.is_judged,
+        }
+    }
+}
+
+/// A simulated finger of auto play as the JavaScript API returns it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct FingerJson {
+    /// The note the finger plays.
+    pub note: ObjectId,
+    /// The index of the slide path the finger follows, or `None`.
+    pub track: Option<usize>,
+    /// Horizontal position, from -1 at the left of the ring to 1 at the right.
+    pub x: f64,
+    /// Vertical position, from -1 at the bottom of the ring to 1 at the top.
+    pub y: f64,
+}
+
+impl From<urg_playback::Finger> for FingerJson {
+    fn from(finger: urg_playback::Finger) -> Self {
+        Self {
+            note: finger.note,
+            track: finger.track,
+            x: finger.point.x,
+            y: finger.point.y,
         }
     }
 }

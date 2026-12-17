@@ -22,6 +22,7 @@ urg-format-pgr = { path = "../crates/formats/pgr" }
 urg-format-rpe = { path = "../crates/formats/rpe" }
 urg-format-simai = { path = "../crates/formats/simai" }
 urg-gameplay = { path = "../crates/gameplay" }
+urg-playback = { path = "../crates/playback" }
 urg-urc = { path = "../crates/urc" }
 
 # Kept out of the main workspace: cargo-fuzz builds with nightly and sanitizer flags.
