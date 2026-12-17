@@ -188,7 +188,7 @@ const MAX_INPUTS: usize = 512;
 /// Every part must be judged exactly once after the judge finishes, and the judgments must not change when the
 /// judge is also updated between the inputs.
 pub fn exercise_judges(input: &[u8]) {
-    use urg_gameplay::ring::{ButtonScheme, JudgeMode, Schemes, SlideScheme, TouchScheme};
+    use urg_gameplay::ring::{ButtonScheme, JudgeMode, Rules, Schemes, SlideScheme, Strictness, TouchScheme};
     let (text, events) = match input.iter().position(|&byte| byte == 0) {
         Some(split) => (&input[..split], &input[split + 1..]),
         None => (input, &[][..]),
@@ -212,6 +212,12 @@ pub fn exercise_judges(input: &[u8]) {
     } else {
         JudgeMode::Classic
     };
+    // The setting byte is full, so the length of the events picks the window scale and the strictness.
+    let rules = Rules {
+        mode,
+        strictness: [Strictness::Normal, Strictness::Maji, Strictness::Gachi, Strictness::Gori][(events.len() / 4) % 4],
+        windows: [1.0, 0.5, 1.5, 2.0][events.len() % 4],
+    };
     let mut time = -1.0;
     let inputs: Vec<(u8, bool, f64)> = events
         .get(1..)
@@ -224,12 +230,13 @@ pub fn exercise_judges(input: &[u8]) {
         })
         .collect();
     for chart in &output.document.charts {
-        play_ring(chart, rate, schemes, mode, &inputs);
+        play_ring(chart, rate, schemes, rules, &inputs);
     }
     if let Ok((lines, report)) = convert(&output.document, Target::Lines, Strategy::BestEffort) {
         for chart in &lines.charts {
-            play_lines(chart, rate, LineZones::Strips(1 + ((setting >> 2) & 3)), &inputs);
-            play_lines(chart, rate, LineZones::SourceKeys(&report.source_keys(chart)), &inputs);
+            let limits = urg_gameplay::falling::Limits::PHIRA.scaled(rules.windows);
+            play_lines(chart, rate, limits, LineZones::Strips(1 + ((setting >> 2) & 3)), &inputs);
+            play_lines(chart, rate, limits, LineZones::SourceKeys(&report.source_keys(chart)), &inputs);
         }
     }
 }
@@ -249,11 +256,13 @@ fn play_ring(
     chart: &urg_urc::Chart,
     rate: f64,
     schemes: urg_gameplay::ring::Schemes,
-    mode: urg_gameplay::ring::JudgeMode,
+    rules: urg_gameplay::ring::Rules,
     inputs: &[(u8, bool, f64)],
 ) {
+    use urg_gameplay::ring::KeyJudge;
+    let judge = || KeyJudge::with_rules(chart, rate, schemes, rules).expect("a valid rate and window scale");
     let run = |updates: &[f64]| {
-        let mut judge = urg_gameplay::ring::KeyJudge::with_mode(chart, rate, schemes, mode).expect("a valid rate");
+        let mut judge = judge();
         let mut next = 0;
         for &(key, is_press, at) in inputs {
             while next < updates.len() && updates[next] <= at {
@@ -270,15 +279,31 @@ fn play_ring(
     assert_eq!(plain.judgments().len(), plain.part_count(), "every ring part is judged once");
     let updated = run(&updates(inputs));
     assert_eq!(plain.judgments(), updated.judgments(), "ring judgments do not depend on updates");
-    let mut replayed = urg_gameplay::ring::KeyJudge::with_mode(chart, rate, schemes, mode).expect("a valid rate");
+    let mut replayed = judge();
     urg_gameplay::replay::play(&mut replayed, &replay_inputs(inputs, usize::from)).expect("a replay");
     replayed.finish();
     assert_eq!(plain.judgments(), replayed.judgments(), "a replay gives the ring judgments of the run");
-    let mut auto = urg_gameplay::ring::KeyJudge::with_mode(chart, rate, schemes, mode).expect("a valid rate");
+    let mut auto = judge();
     let auto_inputs = auto.auto_inputs();
     urg_gameplay::replay::play(&mut auto, &auto_inputs).expect("auto inputs are in time order on keys 1 to 8");
     auto.finish();
     assert_eq!(auto.judgments().len(), auto.part_count(), "auto play judges every ring part once");
+    // A stricter judge with the same windows lowers each grade the way the strictness says, and nothing else.
+    let lenient = urg_gameplay::ring::Rules {
+        strictness: urg_gameplay::ring::Strictness::Normal,
+        ..rules
+    };
+    let mut normal = KeyJudge::with_rules(chart, rate, schemes, lenient).expect("a valid rate and window scale");
+    urg_gameplay::replay::play(&mut normal, &replay_inputs(inputs, usize::from)).expect("a replay");
+    normal.finish();
+    assert_eq!(normal.judgments().len(), plain.judgments().len(), "strictness keeps every judgment");
+    for (lenient, strict) in normal.judgments().iter().zip(plain.judgments()) {
+        let lowered = urg_gameplay::ring::Judgment {
+            grade: lenient.grade.under(rules.strictness),
+            ..*lenient
+        };
+        assert_eq!(&lowered, strict, "strictness only lowers grades");
+    }
     let score = plain.score();
     assert!((0.0..=101.0 + 1e-9).contains(&score.achievement()), "the achievement is a percentage");
     assert!(score.dx_score() <= score.max_dx_score(), "the DX score stays below its highest");
@@ -304,7 +329,13 @@ enum LineZones<'a> {
     SourceKeys(&'a std::collections::BTreeMap<urg_urc::ObjectId, Option<u8>>),
 }
 
-fn play_lines(chart: &urg_urc::Chart, rate: f64, zones: LineZones<'_>, inputs: &[(u8, bool, f64)]) {
+fn play_lines(
+    chart: &urg_urc::Chart,
+    rate: f64,
+    limits: urg_gameplay::falling::Limits,
+    zones: LineZones<'_>,
+    inputs: &[(u8, bool, f64)],
+) {
     use urg_gameplay::falling::KeyJudge;
     if chart.lines.is_none() {
         return;
@@ -314,7 +345,6 @@ fn play_lines(chart: &urg_urc::Chart, rate: f64, zones: LineZones<'_>, inputs: &
         LineZones::SourceKeys(_) => 8,
     };
     let judge_of = |zones: &LineZones<'_>| {
-        let limits = urg_gameplay::falling::Limits::PHIRA;
         let judge = match zones {
             LineZones::Strips(count) => KeyJudge::with_zones(chart, rate, limits, *count),
             LineZones::SourceKeys(keys) => KeyJudge::with_custom_zones(chart, rate, limits, count, |_, note| {
