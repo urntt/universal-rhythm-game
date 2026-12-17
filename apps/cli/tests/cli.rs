@@ -1484,3 +1484,141 @@ fn packages_can_carry_the_original_chart() {
     ]);
     assert!(codes(&json(&output)).contains(&"cli.source_not_kept".to_owned()));
 }
+
+#[test]
+fn folders_are_searched_by_kind_and_refused_when_they_hold_no_chart() {
+    let dir = tempfile::tempdir().unwrap();
+    // JSON that is no chart is passed over, and PEC comes before Phira binary and MA2 charts.
+    let mixed = dir.path().join("mixed");
+    fs::create_dir(&mixed).unwrap();
+    fs::write(mixed.join("notes.json"), b"{}").unwrap();
+    fs::copy(samples().join("ma2/features/chart.ma2"), mixed.join("a.ma2")).unwrap();
+    fs::copy(samples().join("pbc/features/chart.pbc"), mixed.join("b.pbc")).unwrap();
+    fs::copy(samples().join("pec/features/chart.pec"), mixed.join("c.pec")).unwrap();
+    let official = dir.path().join("official");
+    fs::create_dir(&official).unwrap();
+    fs::copy(samples().join("pgr/features/chart.json"), official.join("level.json")).unwrap();
+    for (folder, format) in [(&mixed, "pec"), (&official, "pgr")] {
+        let output = urg(&["info", "--json", path(folder)]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(json(&output)["source_format"], format);
+    }
+    let empty = dir.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    fs::write(empty.join("notes.json"), b"[]").unwrap();
+    let output = urg(&["info", path(&empty)]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("holds no urc.json"));
+}
+
+#[test]
+fn urc_documents_and_packages_pass_through_standard_streams_and_archives() {
+    let dir = tempfile::tempdir().unwrap();
+    let document = urg(&["import", path(&samples().join("rpe/features")), "-o", "-"]);
+    assert!(
+        document.status.success(),
+        "{}",
+        String::from_utf8_lossy(&document.stderr)
+    );
+    let output = urg_with_stdin(&["info", "--json", "-"], &document.stdout);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(json(&output)["source_format"], "urc");
+
+    let chart = samples().join("rpe/features/chart.json");
+    let package = urg(&["convert", path(&chart), "--to", "pez", "-o", "-"]);
+    assert!(package.status.success(), "{}", String::from_utf8_lossy(&package.stderr));
+    assert!(package.stdout.starts_with(b"PK\x03\x04"));
+
+    // A URC archive written again as an archive keeps its resources.
+    let source = dir.path().join("source");
+    fs::create_dir(&source).unwrap();
+    fs::copy(&chart, source.join("chart.json")).unwrap();
+    fs::write(source.join("music.ogg"), b"not really audio").unwrap();
+    let first = dir.path().join("first.urc");
+    let output = urg(&["import", path(&source), "-o", path(&first)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let second = dir.path().join("second.urc");
+    let output = urg(&["convert", path(&first), "--to", "urc", "-o", path(&second)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let unpacked = dir.path().join("unpacked");
+    let output = urg(&["unpack", path(&second), "-o", path(&unpacked)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(fs::read(unpacked.join("music.ogg")).unwrap(), b"not really audio");
+}
+
+#[test]
+fn batch_progress_names_each_outcome() {
+    let dir = tempfile::tempdir().unwrap();
+    let songs = dir.path().join("songs");
+    fs::create_dir(&songs).unwrap();
+    fs::copy(samples().join("pec/features/chart.pec"), songs.join("good.pec")).unwrap();
+    fs::write(songs.join("bad.pec"), b"not a chart").unwrap();
+    let stderr = |output: &Output| String::from_utf8_lossy(&output.stderr).into_owned();
+
+    let output = urg(&["batch", "validate", path(&songs)]);
+    assert_eq!(output.status.code(), Some(1));
+    let text = stderr(&output);
+    assert!(
+        text.contains("[1/2]") && text.contains(": failed") && text.contains("    error:"),
+        "{text}"
+    );
+    assert!(text.contains(": ok"), "{text}");
+
+    fs::remove_file(songs.join("bad.pec")).unwrap();
+    let out = dir.path().join("out");
+    let convert = |existing: &str| {
+        urg(&[
+            "batch",
+            "convert",
+            path(&songs),
+            "--to",
+            "rpe",
+            "-o",
+            path(&out),
+            "--existing",
+            existing,
+            "--reports",
+            "json",
+        ])
+    };
+    let output = convert("error");
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stderr(&output).contains("    report: "), "{}", stderr(&output));
+    let output = convert("skip");
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("skipped, output exists"),
+        "{}",
+        stderr(&output)
+    );
+
+    let empty = dir.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    let output = urg(&["batch", "validate", path(&empty)]);
+    assert!(stderr(&output).contains("No charts found."), "{}", stderr(&output));
+}
+
+#[test]
+fn batch_paths_must_exist_and_patterns_must_be_valid() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = urg(&["batch", "validate", path(&dir.path().join("missing"))]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("does not exist"));
+    let output = urg(&["batch", "validate", path(&dir.path().join("[*.urc"))]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("is not a valid pattern"));
+
+    // `.` is named after the folder it stands for.
+    let song = dir.path().join("song");
+    fs::create_dir(&song).unwrap();
+    fs::copy(samples().join("simai/features/maidata.txt"), song.join("maidata.txt")).unwrap();
+    let out = dir.path().join("out");
+    let output = Command::new(env!("CARGO_BIN_EXE_urg"))
+        .args(["--json", "batch", "convert", ".", "--to", "urc", "-o", path(&out)])
+        .current_dir(&song)
+        .env_remove("URG_CONFIG")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(out.join("song.urc").is_file());
+}
