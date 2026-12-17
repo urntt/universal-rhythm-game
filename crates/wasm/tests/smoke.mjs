@@ -569,4 +569,16 @@ assert.equal(urg.frameCap(caps, "play"), undefined);
 assert.equal(urg.presentMode("adaptive", JSON.stringify(["fifo", "fifo_relaxed"])), "fifo_relaxed");
 assert.throws(() => urg.qualityPreset("extreme"));
 
+const editState = JSON.stringify({ last_saved_at: 0, first_unsaved_edit_at: 5 });
+assert.equal(urg.autosaveDue(editState, 120000), true);
+assert.equal(urg.autosaveDue(editState, 60000), false);
+const savedVersions = JSON.stringify([
+    { id: "m", saved_at: 10, kind: "manual", content_hash: "1" },
+    { id: "a", saved_at: 20, kind: "auto", content_hash: "2" },
+]);
+assert.deepEqual(JSON.parse(urg.cleanupVersions(savedVersions, JSON.stringify({ keep_auto: 0 }))), ["a"]);
+assert.equal(urg.isRepeatVersion(savedVersions, "2"), true);
+assert.equal(urg.recoveryVersion(savedVersions), "a");
+assert.throws(() => urg.recoveryVersion("{}"));
+
 console.log("urg-wasm smoke test passed");

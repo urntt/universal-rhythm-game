@@ -34,8 +34,12 @@
 //! assert!(project.ring_note("master", ids[0]).is_some());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! [`stress`] generates charts for benchmarks, and [`versions`] decides when to autosave, which automatic backups to
+//! rotate out and which version to offer for recovery.
 
 pub mod stress;
+pub mod versions;
 
 use std::collections::HashMap;
 

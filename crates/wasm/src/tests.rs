@@ -1441,3 +1441,19 @@ fn graphics_settings_take_names_and_json() {
     assert!(crate::quality_preset("extreme").is_err());
     assert!(crate::present_mode("fast", r#"["triple"]"#).is_err());
 }
+
+#[test]
+fn version_history_takes_json() {
+    let state = r#"{"last_saved_at": 0, "first_unsaved_edit_at": 10}"#;
+    assert!(crate::autosave_due(state, 120_000, None).unwrap());
+    assert!(!crate::autosave_due(state, 119_999, None).unwrap());
+    let versions = r#"[{"id": "a1", "saved_at": 1}, {"id": "a2", "saved_at": 2, "content_hash": "h"},
+        {"id": "s", "saved_at": 0, "kind": "snapshot", "name": "first"}]"#;
+    assert_eq!(
+        crate::cleanup_versions(versions, Some(r#"{"keep_auto": 1}"#)).unwrap(),
+        ["a1"]
+    );
+    assert!(crate::is_repeat_version(versions, "h").unwrap());
+    assert_eq!(crate::recovery_version(versions).unwrap().as_deref(), Some("a2"));
+    assert!(crate::recovery_version("{}").is_err());
+}

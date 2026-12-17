@@ -303,6 +303,38 @@ pub fn present_mode(vsync: &str, supported: &str) -> Result<String, JsError> {
         .map_err(|error| js_error(&error.into()))
 }
 
+/// Whether to autosave the project at `now`, in milliseconds since the Unix epoch (D148). `state` is JSON
+/// `{last_saved_at, first_unsaved_edit_at}`; `policy` is `{interval, keep_auto}` or the defaults, autosave every
+/// two minutes and keep 20 backups. Throws for JSON that is not as the docs describe.
+#[wasm_bindgen(js_name = autosaveDue)]
+pub fn autosave_due(state: &str, now: f64, policy: Option<String>) -> Result<bool, JsError> {
+    #[allow(clippy::cast_possible_truncation)]
+    crate::autosave_due(state, now as i64, policy.as_deref()).map_err(|error| js_error(&error))
+}
+
+/// The ids of the automatic backups to delete, oldest first (D148), as a JSON array. `versions` is a JSON array of
+/// `{id, saved_at, kind, name, content_hash}` with `kind` `auto`, `manual` or `snapshot`; snapshots and manual saves
+/// are never deleted. Throws for JSON that is not as the docs describe.
+#[wasm_bindgen(js_name = cleanupVersions)]
+pub fn cleanup_versions(versions: &str, policy: Option<String>) -> Result<String, JsError> {
+    let ids = crate::cleanup_versions(versions, policy.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&ids).map_err(|error| js_error(&error.into()))
+}
+
+/// Whether a backup with `contentHash` would only repeat the newest version (D148). Throws for JSON that is not
+/// versions.
+#[wasm_bindgen(js_name = isRepeatVersion)]
+pub fn is_repeat_version(versions: &str, content_hash: &str) -> Result<bool, JsError> {
+    crate::is_repeat_version(versions, content_hash).map_err(|error| js_error(&error))
+}
+
+/// The id of the automatic backup to offer after the app stopped unexpectedly, or `undefined` when the last save is
+/// the newest work (D148). Throws for JSON that is not versions.
+#[wasm_bindgen(js_name = recoveryVersion)]
+pub fn recovery_version(versions: &str) -> Result<Option<String>, JsError> {
+    crate::recovery_version(versions).map_err(|error| js_error(&error))
+}
+
 /// The record of the app's runs (`urg_storage::launch`, D139), for noticing that the page stopped unexpectedly or
 /// failed to start, and for safe mode. Save `toJson()` after every call, for example to `localStorage`.
 #[wasm_bindgen]

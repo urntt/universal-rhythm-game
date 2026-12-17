@@ -269,6 +269,10 @@ pub enum ApiError {
     /// `clearCache` take them.
     #[error("invalid cache data: {0}")]
     Cache(serde_json::Error),
+    /// Autosave state, versions or a backup policy are not JSON as `autosaveDue`, `cleanupVersions`,
+    /// `isRepeatVersion` and `recoveryVersion` take them.
+    #[error("invalid version history: {0}")]
+    Versions(serde_json::Error),
     /// A quality preset, quality settings, frame caps, a screen or a vertical sync choice are not as
     /// `qualityPreset`, `matchQualityPreset`, `frameCap` and `presentMode` take them.
     #[error("invalid graphics settings: {0}")]
@@ -2363,6 +2367,56 @@ pub fn network_decision(purpose: &str, settings: Option<&str>) -> Result<urg_pla
         None => urg_platform::network::Settings::default(),
     };
     Ok(urg_platform::network::decide(background_name(purpose)?, &settings))
+}
+
+fn version_policy(policy: Option<&str>) -> Result<urg_editor::versions::Policy, ApiError> {
+    policy.map_or(Ok(urg_editor::versions::Policy::default()), |policy| {
+        serde_json::from_str(policy).map_err(ApiError::Versions)
+    })
+}
+
+fn versions(versions: &str) -> Result<Vec<urg_editor::versions::Version>, ApiError> {
+    serde_json::from_str(versions).map_err(ApiError::Versions)
+}
+
+/// Whether to autosave at `now` (`urg_editor::versions`, D148).
+///
+/// # Errors
+///
+/// [`ApiError::Versions`] for state or a policy that is not such JSON.
+pub fn autosave_due(state: &str, now: i64, policy: Option<&str>) -> Result<bool, ApiError> {
+    let state: urg_editor::versions::Autosave = serde_json::from_str(state).map_err(ApiError::Versions)?;
+    Ok(state.is_due(now, &version_policy(policy)?))
+}
+
+/// The ids of the automatic backups to delete (D148).
+///
+/// # Errors
+///
+/// [`ApiError::Versions`] for versions or a policy that are not such JSON.
+pub fn cleanup_versions(list: &str, policy: Option<&str>) -> Result<Vec<String>, ApiError> {
+    Ok(urg_editor::versions::cleanup(
+        &versions(list)?,
+        &version_policy(policy)?,
+    ))
+}
+
+/// Whether a backup of `content_hash` would only repeat the newest version (D148).
+///
+/// # Errors
+///
+/// [`ApiError::Versions`] for versions that are not such JSON.
+pub fn is_repeat_version(list: &str, content_hash: &str) -> Result<bool, ApiError> {
+    Ok(urg_editor::versions::is_repeat(&versions(list)?, content_hash))
+}
+
+/// The id of the version to offer after an unexpected stop, if any (D148).
+///
+/// # Errors
+///
+/// [`ApiError::Versions`] for versions that are not such JSON.
+pub fn recovery_version(list: &str) -> Result<Option<String>, ApiError> {
+    Ok(urg_editor::versions::recovery(&versions(list)?).map(|version| version.id.clone()))
 }
 
 fn graphics_name<T: serde::de::DeserializeOwned>(name: &str) -> Result<T, ApiError> {

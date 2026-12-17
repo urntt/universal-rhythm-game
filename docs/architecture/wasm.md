@@ -108,6 +108,10 @@ JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"]
 | `staleCache(entries, current)` | 列出生成依据已变的派生缓存（D144）。`current` 是从生成依据（如 `chart:<id>`）到当前版本的对象 |
 | `cacheUsage(entries)` | 按类别统计缓存（D144），返回从类别到 `{items, bytes, clearable_bytes}` 的对象 |
 | `clearCache(entries, categories)` | 清理所选类别（`[]` 为全部）时要删除的键（D144），只含不在使用中的派生数据 |
+| `autosaveDue(state, now, policy?)` | 是否该自动保存工程（D148）。`state` 为 `{last_saved_at, first_unsaved_edit_at}`，`policy` 为 `{interval, keep_auto}`，`interval` 为 `null` 表示关闭自动保存，不给时每 2 分钟保存、保留 20 个自动备份 |
+| `cleanupVersions(versions, policy?)` | 要删除的自动备份 ID，从旧到新（D148）。`versions` 为 `{id, saved_at, kind, name, content_hash}` 数组，`kind` 为 `auto`、`manual` 或 `snapshot`，手动保存和快照不删 |
+| `isRepeatVersion(versions, contentHash)` | 新备份是否与最新版本内容相同，相同时可以跳过（D148） |
+| `recoveryVersion(versions)` | 意外退出后要提示恢复的自动备份 ID，上次保存已是最新时返回 `undefined`（D148） |
 | `planLogCleanup(files, now, retention?)` | 按保留策略列出要删除的日志和报告（D140）。`files` 是 `{name, kind, created_at, bytes}` 数组，`kind` 为 `log`、`crash_report` 或 `benchmark`；`retention` 为 `{log_age, log_bytes, crash_report_age}`，`null` 表示不限，不给时日志保留 14 天和 100 MB，崩溃报告 90 天，基准测试报告不自动删除。返回按时间从旧到新的文件名数组 |
 | `answerStatisticsPrompt(saved?, answer?, now)` | 记录玩家对使用情况统计的选择（D145），返回要保存的 JSON：`{state: "not_asked"}`、`{state: "granted", at}`、`{state: "declined", at}` 或 `{state: "dismissed", at}`。`answer` 为 `true`、`false`，不给表示关闭了提示；已作答后再关闭不改变选择 |
 | `statisticsAllowed(saved?, isOffline)` | 是否可以收集和上报统计（D145）：只有同意且不在纯离线模式时为 `true` |
