@@ -1228,6 +1228,44 @@ fn astrodx_levels_are_listed_and_picked_by_folder() {
     // A package with one level stays one job with no level.
     let output = urg(&["--json", "batch", "validate", path(&dir.path().join("second.adx"))]);
     assert!(json(&output)["jobs"][0].get("level").is_none());
+    // A level at the top of the package keeps the package's own name, and `.` reads it back.
+    let mixed = dir.path().join("mixed.adx");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&mixed).unwrap());
+    for (name, text) in [("maidata.txt", &chart), ("Extra/maidata.txt", &second)] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut zip, text.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    let out = dir.path().join("mixed-out");
+    let output = urg(&[
+        "--json",
+        "batch",
+        "convert",
+        path(&mixed),
+        "--to",
+        "simai",
+        "-o",
+        path(&out),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let result = json(&output);
+    let levels: Vec<&str> = result["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|job| job["level"].as_str().unwrap())
+        .collect();
+    assert_eq!(levels, [".", "Extra/"]);
+    assert!(
+        !fs::read_to_string(out.join("mixed/maidata.txt"))
+            .unwrap()
+            .contains("&title=Second")
+    );
+    assert!(
+        fs::read_to_string(out.join("mixed/Extra/maidata.txt"))
+            .unwrap()
+            .contains("&title=Second")
+    );
 
     // A level that is not there is named with the ones that are, and `--level` needs a package.
     let output = urg(&["info", "--level", ".", path(&archive)]);
