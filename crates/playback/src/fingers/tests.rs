@@ -109,3 +109,33 @@ fn seeking_gives_the_positions_that_playing_reaches() {
         seconds += 1.0 / 60.0;
     }
 }
+
+#[test]
+fn crowded_stretches_need_more_fingers_than_the_limit() {
+    // 120 BPM in quarter notes: a hold on key 1 from 0 s to 1 s, a pair of taps on keys 2 and 3 at 0.5 s, and a tap
+    // stream that never needs a second finger.
+    let fingers = AutoFingers::new(&chart("&first=0\n&inote_5=(120){4}1h[2:1],2/3,,{16}4,5,6,7,E\n"));
+    assert_eq!(fingers.most(), 3);
+    let crowds = fingers.crowded(2);
+    assert_eq!(crowds.len(), 1);
+    let crowd = &crowds[0];
+    assert_eq!((crowd.start, crowd.end, crowd.fingers), (0.5, 0.5, 3));
+    assert_eq!(crowd.notes.len(), 3);
+    let pairs = fingers.crowded(1);
+    assert_eq!(pairs.len(), 1);
+    assert_eq!((pairs[0].start, pairs[0].end), (0.5, 0.5));
+    // The finger shown resting on each tap of the stream does not count as a second finger.
+    assert!(fingers.crowded(1).iter().all(|crowd| crowd.end < 1.0));
+    assert!(fingers.crowded(3).is_empty());
+    assert_eq!(AutoFingers::new(&chart("&first=0\n&inote_5=E\n")).most(), 0);
+}
+
+#[test]
+fn a_slide_path_needs_a_finger_while_it_moves() {
+    // The head of key 1 at 0 s, its star moving from 0.5 s to 1 s, while a hold on key 3 lasts from 0.75 s to 1.25 s.
+    let fingers = AutoFingers::new(&chart("&first=0\n&inote_5=(120){8}1-5[4:1],,,3h[4:1],E\n"));
+    let crowds = fingers.crowded(1);
+    assert_eq!(crowds.len(), 1);
+    assert_eq!((crowds[0].start, crowds[0].end, crowds[0].fingers), (0.75, 1.0, 2));
+    assert_eq!(fingers.most(), 2);
+}

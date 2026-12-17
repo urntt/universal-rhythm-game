@@ -493,6 +493,21 @@ impl Fingers {
         let fingers: Vec<crate::FingerJson> = self.0.at(seconds).into_iter().map(Into::into).collect();
         serde_json::to_string(&fingers).map_err(|error| js_error(&error.into()))
     }
+
+    /// The most fingers the chart needs at once. A tap, slide head or touch needs one only at its time, and a hold,
+    /// touch hold or moving slide path from its start to its end.
+    #[wasm_bindgen(getter)]
+    pub fn most(&self) -> usize {
+        self.0.most()
+    }
+
+    /// The stretches that need more than `limit` fingers at once, counted as `most` counts them, as a JSON array of
+    /// `{"start", "end", "fingers", "notes"}`: when the count goes over `limit` and when it is back, the most fingers
+    /// within, and the IDs of the notes played.
+    pub fn crowded(&self, limit: usize) -> Result<String, JsError> {
+        let crowds: Vec<crate::CrowdJson> = self.0.crowded(limit).into_iter().map(Into::into).collect();
+        serde_json::to_string(&crowds).map_err(|error| js_error(&error.into()))
+    }
 }
 
 /// Play, pause, seek, rate and an A-B loop. Every method takes `now`, the page's current time in seconds, such as

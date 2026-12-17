@@ -816,6 +816,10 @@ fn charts_give_the_fingers_of_auto_play() {
     assert!(middle.x.abs() < 1e-9 && middle.y.abs() < 1e-9);
     assert_eq!(fingers.end(), Some(1.0));
     assert!(chart.fingers(Some("nope")).is_err());
+    let crowds: Vec<crate::CrowdJson> = fingers.crowded(0).into_iter().map(Into::into).collect();
+    assert_eq!(crowds.len(), 2);
+    let json = serde_json::to_string(&crowds[1]).expect("JSON");
+    assert!(json.starts_with(r#"{"start":0.5,"end":1.0,"fingers":1,"notes":["#));
 }
 
 #[test]

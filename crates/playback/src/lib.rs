@@ -12,7 +12,7 @@
 //! - [`NoteIndex`] knows when each note of a chart starts and ends, and finds the notes that fall in a stretch of
 //!   time, such as the ones on screen, and how many notes start in each part of the song.
 //! - [`AutoFingers`] knows where auto play's simulated fingers are on the ring at any moment, for drawing touch
-//!   trajectories.
+//!   trajectories, and finds the stretches that need more fingers at once than a player has to spare.
 //!
 //! Positions are song seconds: the time in the audio, with beat 0 at the chart's offset. They can be negative when
 //! the chart starts before the audio.
@@ -40,7 +40,7 @@ mod notes;
 mod timeline;
 mod transport;
 
-pub use fingers::{AutoFingers, Finger, PRESS_SECONDS};
+pub use fingers::{AutoFingers, Crowd, Finger, PRESS_SECONDS};
 pub use notes::{NoteIndex, NoteSpan, Place};
 
 pub use timeline::{Location, Timeline, Unit};

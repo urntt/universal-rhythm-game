@@ -44,6 +44,9 @@ struct Stroke {
     track: Option<usize>,
     start: f64,
     end: f64,
+    /// Whether the note needs the finger only at its start, as a tap, slide head or touch does; the finger then stays
+    /// down a moment only to be seen.
+    is_instant: bool,
     motion: Motion,
 }
 
@@ -143,37 +146,106 @@ impl AutoFingers {
     pub fn end(&self) -> Option<f64> {
         self.reach.last().copied()
     }
+
+    /// The stretches of the chart that need more than `limit` fingers at once, in time order, to check whether a
+    /// chart can be played with that many fingers.
+    ///
+    /// A tap, slide head or touch needs a finger only at its time, and a hold, touch hold or moving slide path from
+    /// its start to its end, both included; the moment a finger is shown resting on a tap does not count. Each slide
+    /// path is a finger of its own, apart from the head's. A stretch runs from the time the count first goes over
+    /// `limit` to the time it is back at `limit` or below, which are the same for notes hit together.
+    pub fn crowded(&self, limit: usize) -> Vec<Crowd> {
+        let mut events: Vec<(f64, bool, usize)> = Vec::with_capacity(self.strokes.len() * 2);
+        for (index, stroke) in self.strokes.iter().enumerate() {
+            let end = if stroke.is_instant { stroke.start } else { stroke.end };
+            events.push((stroke.start, true, index));
+            events.push((end, false, index));
+        }
+        // At the same time, fingers go down before others lift, since both ends of a stroke are included.
+        events.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+        let mut active: Vec<usize> = Vec::new();
+        let mut crowds = Vec::new();
+        let mut open: Option<Crowd> = None;
+        for (time, is_start, index) in events {
+            if is_start {
+                active.push(index);
+                if active.len() > limit {
+                    let crowd = open.get_or_insert_with(|| Crowd {
+                        start: time,
+                        end: time,
+                        fingers: 0,
+                        notes: Vec::new(),
+                    });
+                    crowd.fingers = crowd.fingers.max(active.len());
+                    for stroke in &active {
+                        let note = self.strokes[*stroke].note;
+                        if !crowd.notes.contains(&note) {
+                            crowd.notes.push(note);
+                        }
+                    }
+                }
+            } else {
+                if let Some(position) = active.iter().position(|stroke| *stroke == index) {
+                    active.swap_remove(position);
+                }
+                if active.len() <= limit
+                    && let Some(mut crowd) = open.take()
+                {
+                    crowd.end = time;
+                    crowds.push(crowd);
+                }
+            }
+        }
+        crowds
+    }
+
+    /// The most fingers the chart needs at once, counted as [`AutoFingers::crowded`] counts them.
+    pub fn most(&self) -> usize {
+        self.crowded(0).iter().map(|crowd| crowd.fingers).max().unwrap_or(0)
+    }
+}
+
+/// A stretch of a chart that needs more fingers at once than a limit, from [`AutoFingers::crowded`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Crowd {
+    /// When the count first goes over the limit, in song seconds.
+    pub start: f64,
+    /// When it is back at the limit or below.
+    pub end: f64,
+    /// The most fingers needed at once within the stretch.
+    pub fingers: usize,
+    /// The notes played within the stretch, in the order their fingers go down.
+    pub notes: Vec<ObjectId>,
 }
 
 fn push_strokes(note: &RingNote, timeline: &Timeline, tempo: &TempoMap, strokes: &mut Vec<Stroke>) {
     let start = timeline.seconds_at(note.beat);
-    let press = |point: Point, end: f64| Stroke {
+    let press = |point: Point, end: Option<f64>| Stroke {
         note: note.id,
         track: None,
         start,
-        end: end.max(start),
+        end: end.unwrap_or(start + PRESS_SECONDS).max(start),
+        is_instant: end.is_none(),
         motion: Motion::Still(point),
     };
     match &note.kind {
-        RingNoteKind::Tap { key, .. } => strokes.push(press(geometry::key_position(*key), start + PRESS_SECONDS)),
-        RingNoteKind::Touch { area, .. } => {
-            strokes.push(press(geometry::touch_position(*area), start + PRESS_SECONDS));
-        }
+        RingNoteKind::Tap { key, .. } => strokes.push(press(geometry::key_position(*key), None)),
+        RingNoteKind::Touch { area, .. } => strokes.push(press(geometry::touch_position(*area), None)),
         RingNoteKind::Hold { key, duration } => {
             let end = duration
                 .end_beat(note.beat, tempo)
                 .map_or(start, |end| timeline.seconds_at(end));
-            strokes.push(press(geometry::key_position(*key), end));
+            strokes.push(press(geometry::key_position(*key), Some(end)));
         }
         RingNoteKind::TouchHold { area, duration, .. } => {
             let end = duration
                 .end_beat(note.beat, tempo)
                 .map_or(start, |end| timeline.seconds_at(end));
-            strokes.push(press(geometry::touch_position(*area), end));
+            strokes.push(press(geometry::touch_position(*area), Some(end)));
         }
         RingNoteKind::Slide { key, head, tracks } => {
             if !matches!(head, SlideHead::Hidden { .. }) {
-                strokes.push(press(geometry::key_position(*key), start + PRESS_SECONDS));
+                strokes.push(press(geometry::key_position(*key), None));
             }
             for (index, track) in tracks.iter().enumerate() {
                 if let Some(stroke) = slide_stroke(note, *key, index, track, timeline, tempo) {
@@ -219,6 +291,7 @@ fn slide_stroke(
         track: Some(index),
         start,
         end,
+        is_instant: false,
         motion: Motion::Along(paths),
     })
 }

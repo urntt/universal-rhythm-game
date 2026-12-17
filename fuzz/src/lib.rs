@@ -63,6 +63,19 @@ fn exercise_fingers(document: &Document) {
                 assert!(finger.point.x.is_finite() && finger.point.y.is_finite(), "fingers are on the playfield");
             }
         }
+        let most = fingers.most();
+        assert!(fingers.crowded(most).is_empty(), "no stretch needs more than the most fingers");
+        for limit in [0, 1, 2] {
+            let crowds = fingers.crowded(limit);
+            assert_eq!(crowds.is_empty(), most <= limit, "a stretch needs more than {limit} fingers");
+            for pair in crowds.windows(2) {
+                assert!(pair[0].end <= pair[1].start, "stretches come in time order");
+            }
+            for crowd in crowds {
+                assert!(crowd.start <= crowd.end && crowd.fingers > limit && crowd.fingers <= most);
+                assert!(!crowd.notes.is_empty(), "a stretch has notes");
+            }
+        }
     }
 }
 

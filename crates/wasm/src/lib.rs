@@ -1181,6 +1181,30 @@ impl From<urg_playback::Finger> for FingerJson {
     }
 }
 
+/// A stretch of a chart that needs more fingers at once than a limit, as the JavaScript API returns it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct CrowdJson {
+    /// When the count first goes over the limit, in song seconds.
+    pub start: f64,
+    /// When it is back at the limit or below.
+    pub end: f64,
+    /// The most fingers needed at once within the stretch.
+    pub fingers: usize,
+    /// The notes played within the stretch.
+    pub notes: Vec<ObjectId>,
+}
+
+impl From<urg_playback::Crowd> for CrowdJson {
+    fn from(crowd: urg_playback::Crowd) -> Self {
+        Self {
+            start: crowd.start,
+            end: crowd.end,
+            fingers: crowd.fingers,
+            notes: crowd.notes,
+        }
+    }
+}
+
 /// The most keys of one zone that a resume counts, so that a huge count cannot fill memory.
 pub const MAX_HELD_KEYS: u32 = 256;
 
