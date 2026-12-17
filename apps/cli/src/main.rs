@@ -268,6 +268,10 @@ enum Command {
         /// playfield is stored next to the original one.
         #[arg(long, value_enum)]
         playfield: Option<PlayfieldArg>,
+        /// Store the original chart as URC data in a `.pez` or `.adx` output, so that reading the package back
+        /// restores what the target format cannot hold, as long as no other tool has changed the package's chart.
+        #[arg(long)]
+        keep_source: bool,
         #[command(flatten)]
         conversion: ConversionArgs,
     },
@@ -331,6 +335,9 @@ enum BatchCommand {
         /// The gameplay style to add, for URC output.
         #[arg(long, value_enum)]
         playfield: Option<PlayfieldArg>,
+        /// Store each original chart as URC data in its `.pez` or `.adx` output, as `urg convert --keep-source` does.
+        #[arg(long)]
+        keep_source: bool,
         #[command(flatten)]
         conversion: ConversionArgs,
         /// What to do when an output already exists. Default: error.
@@ -562,7 +569,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             check_output(cli, output)?;
             let loaded = load(input, *format)?;
             let mut diagnostics = loaded.diagnostics.clone();
-            diagnostics.extend(save(&loaded, &loaded.document, Format::Urc, output, None)?);
+            diagnostics.extend(save(&loaded, &loaded.document, Format::Urc, output, None, None)?);
             finish(cli, &diagnostics, None, Some(output.display().to_string()))
         }
         Command::Export {
@@ -575,7 +582,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let loaded =
                 load(input, Some(Format::Urc)).context("export reads URC; use `urg convert` for other formats")?;
             let mut diagnostics = loaded.diagnostics.clone();
-            diagnostics.extend(save(&loaded, &loaded.document, *to, output, chart.clone())?);
+            diagnostics.extend(save(&loaded, &loaded.document, *to, output, chart.clone(), None)?);
             finish(cli, &diagnostics, None, Some(output.display().to_string()))
         }
         Command::Convert {
@@ -586,6 +593,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             chart,
             report: report_path,
             playfield,
+            keep_source,
             conversion,
         } => {
             check_output(cli, output)?;
@@ -596,7 +604,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let options = conversion.settings(None, None)?.options();
             let (document, converted) = adapt(&loaded, *to, *playfield, &options)?;
             let mut diagnostics = loaded.diagnostics.clone();
-            diagnostics.extend(save(&loaded, &document, *to, output, chart.clone())?);
+            diagnostics.extend(save(
+                &loaded,
+                &document,
+                *to,
+                output,
+                chart.clone(),
+                keep_source.then_some(&loaded.document),
+            )?);
             if let (Some(path), Some((target, report))) = (report_path, &converted) {
                 write_report(path, input, *target, report)?;
             }
@@ -675,6 +690,7 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
             to,
             output,
             playfield,
+            keep_source,
             conversion,
             existing,
             name,
@@ -693,6 +709,7 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
                 dry_run: *dry_run,
                 reports: *reports,
                 name: settings.name.clone().unwrap_or_default(),
+                keep_source: *keep_source,
             };
             let jobs = batch::discover(inputs, Some(output), batch::Select::Charts)?;
             let mut claimed = HashSet::new();

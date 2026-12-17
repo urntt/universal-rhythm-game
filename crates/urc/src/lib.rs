@@ -42,6 +42,7 @@ pub mod id;
 pub mod line;
 pub mod package;
 pub mod ring;
+pub mod source;
 pub mod validate;
 pub mod version;
 

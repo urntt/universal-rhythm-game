@@ -273,6 +273,8 @@ pub struct ConvertSettings {
     pub reports: Option<ReportKind>,
     /// How outputs are named under `output`.
     pub name: NameTemplate,
+    /// Store the original document in `.pez` and `.adx` outputs.
+    pub keep_source: bool,
 }
 
 /// The kind of report file written next to each converted chart.
@@ -562,7 +564,8 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
         diagnostics.extend(check_export(&document, settings.to)?);
         Status::Checked
     } else {
-        diagnostics.extend(write(loaded, &document, settings.to, output)?);
+        let source = settings.keep_source.then_some(&loaded.document);
+        diagnostics.extend(write(loaded, &document, settings.to, output, source)?);
         // Only URC output without `--playfield` skips the converter, and so has no report to write.
         if let (Some(kind), Some((target_style, report))) = (settings.reports, &report) {
             let path = with_suffix(&target.base, kind.suffix());
@@ -629,7 +632,13 @@ fn charts_for(document: &urg_urc::Document, to: Format) -> Vec<Option<String>> {
     vec![None]
 }
 
-fn write(loaded: &Loaded, document: &urg_urc::Document, to: Format, output: &Path) -> Result<Vec<Diagnostic>> {
+fn write(
+    loaded: &Loaded,
+    document: &urg_urc::Document,
+    to: Format,
+    output: &Path,
+    source: Option<&urg_urc::Document>,
+) -> Result<Vec<Diagnostic>> {
     if let Some(parent) = output.parent() {
         fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
     }
@@ -638,19 +647,35 @@ fn write(loaded: &Loaded, document: &urg_urc::Document, to: Format, output: &Pat
         Format::Rpe | Format::Pgr => "json",
         Format::Ma2 => "ma2",
         Format::Pec => "pec",
-        _ => return save(loaded, document, to, output, charts.into_iter().next().flatten()),
+        _ => {
+            return save(
+                loaded,
+                document,
+                to,
+                output,
+                charts.into_iter().next().flatten(),
+                source,
+            );
+        }
     };
     if charts.len() < 2 {
-        return save(loaded, document, to, output, charts.into_iter().next().flatten());
+        return save(
+            loaded,
+            document,
+            to,
+            output,
+            charts.into_iter().next().flatten(),
+            source,
+        );
     }
     // Several charts: the first call writes the folder with the resources, then each chart gets a file named after
     // its ID, and the generic `chart.json`, `chart.pec` or `chart.ma2` from the first call goes.
-    let mut diagnostics = save(loaded, document, to, output, None)?;
+    let mut diagnostics = save(loaded, document, to, output, None, source)?;
     let generic = output.join(format!("chart.{extension}"));
     fs::remove_file(&generic).with_context(|| format!("cannot tidy {}", output.display()))?;
     for chart in charts.into_iter().flatten() {
         let file = output.join(format!("{}.{extension}", safe_file_name(&chart)));
-        diagnostics.extend(save(loaded, document, to, &file, Some(chart))?);
+        diagnostics.extend(save(loaded, document, to, &file, Some(chart), None)?);
     }
     Ok(diagnostics)
 }

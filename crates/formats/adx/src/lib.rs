@@ -36,7 +36,7 @@ use std::path::Path;
 use urg_core::{Diagnostic, Location};
 use urg_format_simai::Simai;
 use urg_format_simai::folder::{self, CHART_FILE};
-use urg_urc::{ChartFormat, Document, ExportOptions, FormatError, ImportOutput, Resource, ResourceKind};
+use urg_urc::{ChartFormat, Document, ExportOptions, FormatError, ImportOutput, Resource, ResourceKind, source};
 
 /// The format ID.
 pub const FORMAT_ID: &str = "adx";
@@ -176,7 +176,7 @@ pub fn import(
     let siblings: Vec<String> = names
         .iter()
         .filter_map(|name| name.strip_prefix(&root))
-        .filter(|name| !name.is_empty() && !name.contains('/') && *name != CHART_FILE)
+        .filter(|name| !name.is_empty() && !name.contains('/') && *name != CHART_FILE && *name != source::SOURCE_FILE)
         .map(str::to_owned)
         .collect();
     folder::attach_resources(&mut output.document, &siblings, &mut output.diagnostics);
@@ -188,6 +188,7 @@ pub fn import(
             ));
         }
     }
+    source::restore_output(&mut output, &root, read);
     Ok(Imported { output, root })
 }
 
@@ -416,5 +417,20 @@ mod tests {
         assert_eq!(folder_name(" ..hidden. "), "hidden");
         assert_eq!(folder_name("..."), DEFAULT_FOLDER);
         assert_eq!(folder_name(&"x".repeat(300)).chars().count(), MAX_FOLDER_CHARS);
+    }
+
+    #[test]
+    fn stored_source_is_no_resource() {
+        let mut original = Document::new();
+        original.metadata.title = "Original".into();
+        let stored = source::store(&original, None, &[(CHART_FILE, b"changed later")]).unwrap();
+        let stored = String::from_utf8(stored).unwrap();
+        let imported = import_files(&[("Song/maidata.txt", CHART), ("Song/urg-source.json", &stored)], None).unwrap();
+        assert!(imported.output.document.resources.is_empty());
+        assert_eq!(imported.output.document.metadata.title, "Song");
+        assert_eq!(
+            codes(&imported.output.diagnostics),
+            ["simai.missing_music", "urc.source.outdated"]
+        );
     }
 }

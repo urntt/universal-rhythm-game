@@ -41,6 +41,7 @@ Phira 播放时把谱面偏移（RPE 的 `META.offset` 除以 1000）与信息�
 - `info.yml` 按 Phira 的字段顺序写出，固定写 `chart: chart.json` 和 `format: rpe`。没有音频时报告 `pez.export.no_music`，Phira 无法播放这样的包。
 - 一个谱面包只放一张谱面。文档有多张谱面时写第一张有判定线玩法的谱面（或 `--chart` 指定的那张），并报告 `pez.export.one_chart`。
 - 资源名与 `chart.json` 或信息文件重名时报告 `pez.export.reserved_path`，该资源被覆盖。
+- 加 `--keep-source` 时，包内另有 `urg-source.json`，保存转换前的 URC 文档和 `chart.json`、`info.yml` 的哈希，格式见 [URC 规范](../specifications/urc/README.md#随其他格式的谱面包附带)。再次读取时，这两个文件都没变就恢复原文档（报告 `urc.source.restored`），例如 Simai 转来的谱面包读回后仍是圆环式谱面；任何一个被改过时照常读取包内的谱面，报告 `urc.source.outdated`。Phira 只读信息文件指定的文件，多出的 `urg-source.json` 不影响游玩，但还没有用 Phira 实际验证。
 
 ## 扩展字段
 
@@ -57,6 +58,8 @@ Phira 播放时把谱面偏移（RPE 的 `META.offset` 除以 1000）与信息�
 | `pez.invalid_info_value` | 警告 | 字段类型不对，如 `offset` 不是数字；该字段不使用，原值保留在扩展字段 |
 | `pez.ignored_info_key` | 警告 | `info.txt` 或 `info.csv` 中有不认识的键 |
 | `pez.export.no_music` / `pez.export.one_chart` / `pez.export.reserved_path` | 警告 | 见“写出” |
+| `urc.source.restored` | 提示 | 包里附带的原始 URC 数据已恢复 |
+| `urc.source.outdated` / `urc.source.invalid` | 警告 | 附带的原始 URC 数据已过期或无法读取，照常读取包内的谱面 |
 
 ## 已知限制
 

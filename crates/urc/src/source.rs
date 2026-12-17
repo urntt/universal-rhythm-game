@@ -1,0 +1,239 @@
+//! The original URC data that a chart package can carry next to a converted chart.
+//!
+//! A converted chart often cannot hold everything its source had. When a target player lets a package hold extra
+//! files, URG can store the source document there as [`SOURCE_FILE`]. [`store`] records a SHA-256 hash of each
+//! file URG wrote for the target chart, and [`restore`] gives the source back only while those files are unchanged,
+//! so an edit made in another tool is never silently replaced by the older source.
+//!
+//! # Examples
+//!
+//! ```
+//! use urg_urc::{Document, source};
+//!
+//! let mut original = Document::new();
+//! original.metadata.title = "Example".into();
+//! let chart = b"converted chart".to_vec();
+//! let stored = source::store(&original, None, &[("chart.json", &chart)])?;
+//!
+//! // While the chart is unchanged, the original comes back.
+//! let restored = source::restore(&stored, &mut |_| Some(chart.clone())).expect("the chart is unchanged");
+//! assert_eq!(restored.document, original);
+//!
+//! // After another tool edits the chart, it does not.
+//! let outdated = source::restore(&stored, &mut |_| Some(b"edited".to_vec())).unwrap_err();
+//! assert_eq!(outdated.code, "urc.source.outdated");
+//! # Ok::<(), urg_urc::package::PackageError>(())
+//! ```
+
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+use urg_core::Diagnostic;
+
+use crate::Document;
+use crate::adapter::{ImportOutput, SourceMap};
+use crate::package::{self, PackageError, Parsed};
+
+/// The name of the file that holds the original data, next to the converted chart in its package.
+pub const SOURCE_FILE: &str = "urg-source.json";
+
+/// The value of the `format` field of [`SOURCE_FILE`].
+const FORMAT: &str = "urg-source";
+
+/// The version of [`SOURCE_FILE`] this module writes and reads.
+const VERSION: u64 = 1;
+
+/// Returns the SHA-256 hash of `bytes` as lowercase hexadecimal.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::with_capacity(64), |mut text, byte| {
+            use std::fmt::Write;
+            let _ = write!(text, "{byte:02x}");
+            text
+        })
+}
+
+/// Makes the contents of [`SOURCE_FILE`]: `source`, the ID of the chart that was written, if the target holds one
+/// chart, and the hash of each written file, given by its name relative to the folder that holds [`SOURCE_FILE`].
+///
+/// # Errors
+///
+/// Returns an error when the document cannot be serialized.
+pub fn store(source: &Document, chart: Option<&str>, files: &[(&str, &[u8])]) -> Result<Vec<u8>, PackageError> {
+    let document: Value = serde_json::from_slice(&package::document_to_json(source)?)?;
+    let hashes: Map<String, Value> = files
+        .iter()
+        .map(|(name, bytes)| ((*name).to_owned(), Value::String(sha256_hex(bytes))))
+        .collect();
+    let mut stored = Map::new();
+    stored.insert("format".into(), FORMAT.into());
+    stored.insert("version".into(), VERSION.into());
+    if let Some(chart) = chart {
+        stored.insert("chart".into(), chart.into());
+    }
+    stored.insert("files".into(), Value::Object(hashes));
+    stored.insert("document".into(), document);
+    let mut bytes = serde_json::to_vec_pretty(&Value::Object(stored))?;
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+/// Reads the contents of [`SOURCE_FILE`] and returns the original document when every file it recorded still has
+/// the same hash. `read` gets a recorded file name and returns its contents. When the stored data names the chart
+/// that was written, that chart comes first, so that tools that pick the first chart pick it again.
+///
+/// # Errors
+///
+/// Returns a warning to show instead: `urc.source.outdated` when a recorded file changed or is missing, and
+/// `urc.source.invalid` when the stored data cannot be read.
+pub fn restore(stored: &[u8], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<Parsed, Diagnostic> {
+    let invalid = |why: String| {
+        Diagnostic::warning(
+            "urc.source.invalid",
+            format!("cannot read the original URC data in {SOURCE_FILE} ({why}); the package is read as it is"),
+        )
+    };
+    let value: Value = serde_json::from_slice(stored).map_err(|error| invalid(error.to_string()))?;
+    if value.get("format").and_then(Value::as_str) != Some(FORMAT) {
+        return Err(invalid(format!("its `format` is not `{FORMAT}`")));
+    }
+    match value.get("version").and_then(Value::as_u64) {
+        Some(VERSION) => {}
+        _ => return Err(invalid(format!("only version {VERSION} is supported"))),
+    }
+    let files = value
+        .get("files")
+        .and_then(Value::as_object)
+        .filter(|files| !files.is_empty())
+        .ok_or_else(|| invalid("it records no files".into()))?;
+    for (name, hash) in files {
+        let unchanged = read(name).is_some_and(|bytes| Some(sha256_hex(&bytes).as_str()) == hash.as_str());
+        if !unchanged {
+            return Err(Diagnostic::warning(
+                "urc.source.outdated",
+                format!(
+                    "`{name}` changed after URG wrote the package, so the original URC data in {SOURCE_FILE} is \
+                     ignored; delete {SOURCE_FILE} to stop this warning"
+                ),
+            ));
+        }
+    }
+    let document = value
+        .get("document")
+        .ok_or_else(|| invalid("it holds no document".into()))?;
+    let bytes = serde_json::to_vec(document).map_err(|error| invalid(error.to_string()))?;
+    let mut parsed = package::parse_document_with_diagnostics(&bytes).map_err(|error| invalid(error.to_string()))?;
+    if let Some(chart) = value.get("chart").and_then(Value::as_str)
+        && let Some(index) = parsed
+            .document
+            .charts
+            .iter()
+            .position(|candidate| candidate.id == chart)
+    {
+        let written = parsed.document.charts.remove(index);
+        parsed.document.charts.insert(0, written);
+    }
+    parsed.diagnostics.insert(
+        0,
+        Diagnostic::info(
+            "urc.source.restored",
+            format!("read the original URC data that URG stored in {SOURCE_FILE}; the converted chart is unchanged"),
+        ),
+    );
+    Ok(parsed)
+}
+
+/// Reads [`SOURCE_FILE`] in the package folder `folder` (empty, or ending in `/`) and, while the files it recorded
+/// are unchanged, replaces `output` with the original document and the diagnostics of [`restore`]. Otherwise it adds
+/// the warning that says why the stored data is not used. Nothing changes when the folder has no [`SOURCE_FILE`].
+///
+/// Format adapters for packages call this after reading the converted chart.
+pub fn restore_output(output: &mut ImportOutput, folder: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
+    let Some(stored) = read(&format!("{folder}{SOURCE_FILE}")) else {
+        return;
+    };
+    match restore(&stored, &mut |name| read(&format!("{folder}{name}"))) {
+        Ok(parsed) => {
+            *output = ImportOutput {
+                document: parsed.document,
+                diagnostics: parsed.diagnostics,
+                source_map: SourceMap::default(),
+            };
+        }
+        Err(diagnostic) => output.diagnostics.push(diagnostic),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Chart;
+    use urg_core::Rational;
+
+    fn sample() -> Document {
+        let mut document = Document::new();
+        document.metadata.title = "Original".into();
+        document.charts.push(Chart::new("easy", Rational::from(120)));
+        document.charts.push(Chart::new("master", Rational::from(150)));
+        document
+    }
+
+    #[test]
+    fn hashes_match_known_values() {
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn the_written_chart_comes_first() {
+        let stored = store(&sample(), Some("master"), &[("chart.json", b"x"), ("info.yml", b"y")]).unwrap();
+        let mut read = |name: &str| {
+            Some(if name == "chart.json" {
+                b"x".to_vec()
+            } else {
+                b"y".to_vec()
+            })
+        };
+        let parsed = restore(&stored, &mut read).unwrap();
+        let ids: Vec<&str> = parsed.document.charts.iter().map(|chart| chart.id.as_str()).collect();
+        assert_eq!(ids, ["master", "easy"]);
+        assert_eq!(parsed.diagnostics[0].code, "urc.source.restored");
+    }
+
+    #[test]
+    fn any_changed_or_missing_file_keeps_the_package() {
+        let stored = store(&sample(), None, &[("chart.json", b"x"), ("info.yml", b"y")]).unwrap();
+        let changed = restore(&stored, &mut |name| {
+            Some(if name == "info.yml" {
+                b"z".to_vec()
+            } else {
+                b"x".to_vec()
+            })
+        });
+        assert!(changed.unwrap_err().message.contains("info.yml"));
+        let missing = restore(&stored, &mut |name| (name == "chart.json").then(|| b"x".to_vec()));
+        assert_eq!(missing.unwrap_err().code, "urc.source.outdated");
+    }
+
+    #[test]
+    fn unreadable_data_is_reported() {
+        // The hash of an empty file, which `read` returns for every name.
+        let empty = sha256_hex(b"");
+        let mut read = |_: &str| Some(Vec::new());
+        for stored in [
+            "not json".to_owned(),
+            r#"{"format": "other"}"#.to_owned(),
+            r#"{"format": "urg-source", "version": 2}"#.to_owned(),
+            r#"{"format": "urg-source", "version": 1, "files": {}}"#.to_owned(),
+            format!(r#"{{"format": "urg-source", "version": 1, "files": {{"a": "{empty}"}}}}"#),
+            format!(r#"{{"format": "urg-source", "version": 1, "files": {{"a": "{empty}"}}, "document": 3}}"#),
+        ] {
+            assert_eq!(
+                restore(stored.as_bytes(), &mut read).unwrap_err().code,
+                "urc.source.invalid"
+            );
+        }
+    }
+}

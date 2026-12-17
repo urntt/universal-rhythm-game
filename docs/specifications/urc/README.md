@@ -19,6 +19,29 @@
 
 解包时拒绝绝对路径、`..`、符号链接和超出限制的压缩包（默认最多 10000 个条目、单个文件 1 GiB、合计 4 GiB），目标文件夹必须不存在或为空。资源路径只能是使用 `/` 分隔的相对路径。
 
+### 随其他格式的谱面包附带
+
+`.pez` 和 `.adx` 这类允许包含额外文件的谱面包，可以在谱面旁边放一个 `urg-source.json`，保存转换前的 URC 文档，重新导入时恢复目标格式表达不了的内容。它不是 URC 容器，而是包装：
+
+```json
+{
+    "format": "urg-source",
+    "version": 1,
+    "chart": "master",
+    "files": {"chart.json": "<SHA-256>", "info.yml": "<SHA-256>"},
+    "document": {"format": "urc", "version": "0.1", "...": "..."}
+}
+```
+
+| 字段 | 含义 |
+| --- | --- |
+| `format`、`version` | 固定为 `urg-source` 和 `1`，其他值视为无法读取 |
+| `chart` | 可选。目标格式一个包只放一张谱面时，写出的是哪一张；恢复时这张谱面排到最前，使默认选第一张的工具再次选中它 |
+| `files` | 写出这个包时 URG 生成的每个文件（相对于 `urg-source.json` 所在文件夹）及其 SHA-256，小写十六进制 |
+| `document` | 完整的 URC 文档。资源路径已改为这些资源在包内的位置 |
+
+读取时，`files` 中的文件全部存在且哈希不变才使用 `document`，并报告 `urc.source.restored`（提示）；有文件被其他工具改过或缺失时照常读取包内的谱面，报告 `urc.source.outdated`；无法读取时报告 `urc.source.invalid`。如何合并外部工具的修改仍待讨论。
+
 ## 数值约定
 
 - **有理数**写成字符串：整数 `"120"`、分数 `"1/3"`，或有限小数 `"0.12"`、`"-1.5"`。分母为正，读取后约分。
@@ -194,6 +217,7 @@ M1 使用的命名空间见 [Simai 兼容说明](../../compatibility/simai.md#�
 | `urc.unsupported_version` | 主版本不受支持 |
 | `urc.newer_version` | 次版本比读取器更高，较新的字段被忽略（读取时报告） |
 | `urc.unknown_field` | 不认识的字段，重新保存时会丢弃（读取时报告） |
+| `urc.source.restored` / `urc.source.outdated` / `urc.source.invalid` | 谱面包附带的原始 URC 数据已恢复、已过期或无法读取，见[随其他格式的谱面包附带](#随其他格式的谱面包附带)（读取时报告） |
 | `urc.duplicate_resource` / `urc.duplicate_chart` / `urc.duplicate_object` | ID 重复 |
 | `urc.unsafe_resource_path` | 资源路径不是安全的相对路径 |
 | `urc.unknown_resource` | 引用了不存在的资源 |

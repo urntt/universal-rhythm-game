@@ -44,7 +44,9 @@ use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
-use urg_urc::{ChartFormat, Document, ExportOptions, Extensions, FormatError, ImportOutput, Resource, ResourceKind};
+use urg_urc::{
+    ChartFormat, Document, ExportOptions, Extensions, FormatError, ImportOutput, Resource, ResourceKind, source,
+};
 
 pub use info::INFO_FILES;
 
@@ -93,6 +95,8 @@ pub struct Exported {
     pub info: Vec<u8>,
     /// The contents of [`CHART_FILE`].
     pub chart: Vec<u8>,
+    /// The ID of the chart that was written.
+    pub chart_id: String,
     /// Problems found while writing.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -358,6 +362,9 @@ pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -
             .extensions
             .insert_object(FORMAT_ID, EXTENSION_VERSION, info);
     }
+    if local.contains(&source::SOURCE_FILE) {
+        source::restore_output(&mut output, &root, read);
+    }
     Ok(Imported {
         output,
         root,
@@ -451,6 +458,7 @@ pub fn export(document: &Document, options: &ExportOptions) -> Result<Exported, 
     Ok(Exported {
         info: info::to_yaml(&info)?,
         chart: exported.bytes,
+        chart_id: chart.id.clone(),
         diagnostics,
     })
 }
@@ -705,5 +713,30 @@ mod tests {
         assert_eq!(root_of(&names(&["a/info.yml", "x.png"])), "");
         assert!(is_package(&names(&["a/info.txt", "a/chart.json"])));
         assert!(!is_package(&names(&["urc.json"])));
+    }
+
+    #[test]
+    fn stored_source_replaces_an_unchanged_chart() {
+        let mut original = Document::new();
+        original.metadata.title = "Original".into();
+        let stored = source::store(&original, None, &[(CHART_FILE, CHART.as_bytes())]).unwrap();
+        let imported = package(&[
+            ("info.yml", b"chart: chart.json\n"),
+            (CHART_FILE, CHART.as_bytes()),
+            (source::SOURCE_FILE, &stored),
+        ])
+        .unwrap();
+        assert_eq!(imported.output.document, original);
+        assert_eq!(codes(&imported), ["urc.source.restored"]);
+
+        let edited = format!("{CHART}\n");
+        let imported = package(&[
+            ("info.yml", b"chart: chart.json\n"),
+            (CHART_FILE, edited.as_bytes()),
+            (source::SOURCE_FILE, &stored),
+        ])
+        .unwrap();
+        assert_eq!(imported.output.document.metadata.title, "Meta name");
+        assert!(codes(&imported).contains(&"urc.source.outdated"));
     }
 }

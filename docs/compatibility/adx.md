@@ -29,6 +29,7 @@ AstroDX 的谱面包（`.adx`）是改了扩展名的 zip 压缩包，里面放�
 - 每张圆环式谱面写进 `maidata.txt`，写法与 [Simai 写出](simai.md#写出)相同；判定线式谱面先按[跨玩法转换](conversion.md)转成圆环式。
 - 第一个音频、曲绘和视频改名为 `track`、`bg`、`pv`，保留原扩展名。一首歌只能有一个，后面的同类资源保留原路径并报告 `simai.extra_resource`。其他资源保留原路径。
 - 文档没有音频时报告 `adx.export.missing_music`；音频不是 mp3 或 ogg、视频不是 mp4 时报告 `adx.export.unsupported_file`，文件照常写出，需要自己转换格式。
+- 加 `--keep-source` 时，关卡文件夹中另有 `urg-source.json`，保存转换前的 URC 文档和 `maidata.txt` 的哈希，格式见 [URC 规范](../specifications/urc/README.md#随其他格式的谱面包附带)。再次读取时 `maidata.txt` 没变就恢复原文档（报告 `urc.source.restored`），例如 RPE 转来的关卡读回后仍是判定线谱面；改过时照常读取，报告 `urc.source.outdated`。这个文件不算资源。AstroDX 是否会忽略它还没有实际验证。
 
 ## 已知限制
 
@@ -47,3 +48,5 @@ AstroDX 的谱面包（`.adx`）是改了扩展名的 zip 压缩包，里面放�
 | `adx.export.reserved_path` | 警告 | 某个资源名为 `maidata.txt`，会被谱面覆盖 |
 | `simai.missing_music` | 警告 | 关卡或 Simai 文件夹里没有 `track.*` |
 | `simai.extra_resource` | 警告 | 同类资源多于一个，多出的保留原路径 |
+| `urc.source.restored` | 提示 | 关卡附带的原始 URC 数据已恢复 |
+| `urc.source.outdated` / `urc.source.invalid` | 警告 | 附带的原始 URC 数据已过期或无法读取，照常读取 `maidata.txt` |

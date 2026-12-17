@@ -534,14 +534,21 @@ pub fn save(
     format: Format,
     output: &Path,
     chart: Option<String>,
+    source: Option<&Document>,
 ) -> Result<Vec<Diagnostic>> {
     if format == Format::Pez {
-        return save_pez(loaded, document, output, chart);
+        return save_pez(loaded, document, output, chart, source);
     }
     if format == Format::Adx {
-        return save_adx(loaded, document, output, chart);
+        return save_adx(loaded, document, output, chart, source);
     }
     let mut diagnostics = Vec::new();
+    if source.is_some() {
+        diagnostics.push(Diagnostic::warning(
+            "cli.source_not_kept",
+            "only .pez and .adx packages can carry the original URC data; it is not written",
+        ));
+    }
     if is_stdio(output) {
         let bytes = match format.adapter() {
             None => package::document_to_json(document)?,
@@ -631,7 +638,13 @@ pub fn save(
 
 /// Writes a Phira package: a `.pez` archive when `output` ends in `.pez` or is `-`, and an unpacked folder
 /// otherwise.
-fn save_pez(loaded: &Loaded, document: &Document, output: &Path, chart: Option<String>) -> Result<Vec<Diagnostic>> {
+fn save_pez(
+    loaded: &Loaded,
+    document: &Document,
+    output: &Path,
+    chart: Option<String>,
+    source: Option<&Document>,
+) -> Result<Vec<Diagnostic>> {
     let exported = urg_format_pez::export(document, &urg_urc::ExportOptions { chart })?;
     let mut diagnostics = exported.diagnostics;
     let archive = is_stdio(output) || output.extension().is_some_and(|ext| ext == "pez");
@@ -651,6 +664,19 @@ fn save_pez(loaded: &Loaded, document: &Document, output: &Path, chart: Option<S
     )?;
     fs::write(folder.join(urg_format_pez::CHART_FILE), &exported.chart)?;
     fs::write(folder.join(urg_format_pez::INFO_FILE), &exported.info)?;
+    if let Some(source) = source {
+        let stored = stored_source(
+            source,
+            document,
+            |resource| resource.path.clone(),
+            Some(&exported.chart_id),
+            &[
+                (urg_format_pez::CHART_FILE, &exported.chart),
+                (urg_format_pez::INFO_FILE, &exported.info),
+            ],
+        )?;
+        fs::write(folder.join(urg_urc::source::SOURCE_FILE), stored)?;
+    }
     if archive {
         write_archive(&folder, &temp, output)?;
     }
@@ -659,7 +685,13 @@ fn save_pez(loaded: &Loaded, document: &Document, output: &Path, chart: Option<S
 
 /// Writes an AstroDX package: an `.adx` archive when `output` ends in `.adx` or is `-`, and otherwise a folder
 /// that holds the level folder.
-fn save_adx(loaded: &Loaded, document: &Document, output: &Path, chart: Option<String>) -> Result<Vec<Diagnostic>> {
+fn save_adx(
+    loaded: &Loaded,
+    document: &Document,
+    output: &Path,
+    chart: Option<String>,
+    source: Option<&Document>,
+) -> Result<Vec<Diagnostic>> {
     let exported = urg_format_adx::export(document, &urg_urc::ExportOptions { chart })?;
     let mut diagnostics = exported.diagnostics;
     let archive = is_stdio(output) || output.extension().is_some_and(|ext| ext == "adx");
@@ -685,10 +717,44 @@ fn save_adx(loaded: &Loaded, document: &Document, output: &Path, chart: Option<S
         &mut diagnostics,
     )?;
     fs::write(level.join(urg_format_simai::folder::CHART_FILE), &exported.maidata)?;
+    if let Some(source) = source {
+        let stored = stored_source(
+            source,
+            document,
+            |resource| {
+                exported
+                    .resource_names
+                    .get(&resource.id)
+                    .cloned()
+                    .unwrap_or_else(|| resource.path.clone())
+            },
+            None,
+            &[(urg_format_simai::folder::CHART_FILE, &exported.maidata)],
+        )?;
+        fs::write(level.join(urg_urc::source::SOURCE_FILE), stored)?;
+    }
     if archive {
         write_archive(&folder, &temp, output)?;
     }
     Ok(diagnostics)
+}
+
+/// Makes the original URC data for a package: `source` with each resource pointing where the package holds it,
+/// that is where `path_of` put the resource of the same ID in the written `document`, and the hashes of `files`.
+fn stored_source(
+    source: &Document,
+    document: &Document,
+    path_of: impl Fn(&urg_urc::Resource) -> String,
+    chart: Option<&str>,
+    files: &[(&str, &[u8])],
+) -> Result<Vec<u8>> {
+    let mut source = source.clone();
+    for resource in &mut source.resources {
+        if let Some(written) = document.resource(&resource.id) {
+            resource.path = path_of(written);
+        }
+    }
+    Ok(urg_urc::source::store(&source, chart, files)?)
 }
 
 /// Zips `folder` into `output`, or to standard output when `output` is `-`, going through a file in `temp`.

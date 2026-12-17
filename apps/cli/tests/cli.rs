@@ -1369,3 +1369,111 @@ fn diff_finds_nothing_after_a_round_trip_and_lists_a_moved_note() {
     let both = urg(&["diff", "-", "-"]);
     assert_eq!(both.status.code(), Some(1));
 }
+
+#[test]
+fn packages_can_carry_the_original_chart() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("Song");
+    fs::create_dir(&source).unwrap();
+    fs::copy(samples().join("simai/features/maidata.txt"), source.join("maidata.txt")).unwrap();
+    fs::write(source.join("track.mp3"), b"audio").unwrap();
+
+    // A Simai song converted to a Phira package keeps its ring charts next to the converted chart.
+    let archive = dir.path().join("song.pez");
+    let output = urg(&[
+        "convert",
+        path(&source),
+        "--to",
+        "pez",
+        "--keep-source",
+        "-o",
+        path(&archive),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(zip_names(&archive).contains(&"urg-source.json".to_owned()));
+    let output = urg(&["--json", "validate", path(&archive)]);
+    let result = json(&output);
+    assert_eq!(codes(&result), ["urc.source.restored"], "{result}");
+    let output = urg(&["diff", path(&archive), path(&source)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+
+    // Once another tool edits the chart, the package reads as it is.
+    let folder = dir.path().join("song");
+    let output = urg(&[
+        "convert",
+        path(&source),
+        "--to",
+        "pez",
+        "--keep-source",
+        "-o",
+        path(&folder),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let mut chart = fs::read(folder.join("chart.json")).unwrap();
+    chart.push(b'\n');
+    fs::write(folder.join("chart.json"), chart).unwrap();
+    let output = urg(&["--json", "validate", path(&folder)]);
+    let result = json(&output);
+    assert!(codes(&result).contains(&"urc.source.outdated".to_owned()), "{result}");
+    let output = urg(&["info", "--json", path(&folder)]);
+    assert!(
+        json(&output)["charts"][0]["lines"].is_object(),
+        "the converted chart is read"
+    );
+
+    // AstroDX levels carry it too, and batch conversion writes it on request.
+    let level = dir.path().join("song.adx");
+    let output = urg(&[
+        "convert",
+        path(&samples().join("rpe/features/chart.json")),
+        "--to",
+        "adx",
+        "--keep-source",
+        "-o",
+        path(&level),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    // The RPE sample names audio and a cover that it does not ship, so the package has neither.
+    let output = urg(&["--json", "validate", path(&level)]);
+    assert_eq!(
+        codes(&json(&output)),
+        ["urc.source.restored", "cli.missing_resource", "cli.missing_resource"]
+    );
+    // Only the resource names differ: AstroDX levels name them `track` and `bg`.
+    let output = urg(&["diff", path(&level), path(&samples().join("rpe/features/chart.json"))]);
+    let differences = String::from_utf8_lossy(&output.stdout);
+    assert!(differences.contains("2 changed"), "{differences}");
+    assert!(
+        differences
+            .lines()
+            .filter(|line| line.starts_with('~'))
+            .all(|line| line.starts_with("~ resources.")),
+        "{differences}"
+    );
+    let out = dir.path().join("batch");
+    let output = urg(&[
+        "batch",
+        "convert",
+        path(&source),
+        "--to",
+        "pez",
+        "--keep-source",
+        "-o",
+        path(&out),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(zip_names(&out.join("Song.pez")).contains(&"urg-source.json".to_owned()));
+
+    // Other formats cannot hold it.
+    let output = urg(&[
+        "--json",
+        "convert",
+        path(&source),
+        "--to",
+        "rpe",
+        "--keep-source",
+        "-o",
+        path(&dir.path().join("chart.json")),
+    ]);
+    assert!(codes(&json(&output)).contains(&"cli.source_not_kept".to_owned()));
+}
