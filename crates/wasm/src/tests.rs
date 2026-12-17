@@ -158,15 +158,14 @@ fn official_charts_read_and_export_as_official_charts() {
 }
 
 #[test]
-fn phira_binary_charts_read_and_export_as_rpe() {
+fn phira_binary_charts_read_and_write_back() {
     let chart = Chart::read(PBC, None).expect("PBC reads");
     assert_eq!(chart.format(), Format::Pbc);
     let (rpe, _) = chart.export(Format::Rpe, None).expect("RPE exports");
     assert_eq!(detect(&rpe), Some(Format::Rpe));
-    assert!(matches!(
-        chart.export(Format::Pbc, None),
-        Err(ApiError::Format(urg_urc::FormatError::NothingToExport(_)))
-    ));
+    let (pbc, diagnostics) = chart.export(Format::Pbc, None).expect("PBC exports");
+    assert_eq!(detect(&pbc), Some(Format::Pbc));
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
 
 #[test]

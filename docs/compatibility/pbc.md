@@ -1,8 +1,8 @@
 # Phira 二进制谱面兼容说明
 
-> 状态：M2，对应 `urg-format-pbc` 0.1.0-alpha.1（暂定决策 D48）。每个字节的含义参考 Phira 的 `prpr/src/bin.rs`，单位和默认值参考 `prpr/src/core/` 与 `prpr/src/parse/rpe.rs`，只参考行为，不使用其代码。
+> 状态：M2，对应 `urg-format-pbc` 0.1.0-alpha.1（暂定决策 D48、D56）。每个字节的含义参考 Phira 的 `prpr/src/bin.rs`，单位和默认值参考 `prpr/src/core/` 与 `prpr/src/parse/rpe.rs`，只参考行为，不使用其代码。
 
-PBC（`.pbc`）是 Phira 读入 RPE、PEC 或官方谱面后保存的二进制谱面，直接记录播放器内部的判定线，时间以秒为单位，坐标以半个屏幕为单位。文件没有文件头和版本号。`urg-format-pbc` 把它读成判定线玩法的 URC 谱面，坐标换算为 RPE 单位，BPM 固定为 60（一拍就是一秒），所以之后的转换和写出与 RPE 谱面相同。写出 PBC 尚不支持，`--to pbc` 会报错并建议写成 RPE 或 Phira 谱面包。
+PBC（`.pbc`）是 Phira 读入 RPE、PEC 或官方谱面后保存的二进制谱面，直接记录播放器内部的判定线，时间以秒为单位，坐标以半个屏幕为单位。文件没有文件头和版本号。`urg-format-pbc` 把它读成判定线玩法的 URC 谱面，坐标换算为 RPE 单位，BPM 固定为 60（一拍就是一秒），所以之后的转换和写出与 RPE 谱面相同。写出时按 Phira 读入 RPE 谱面的方式把判定线谱面换算回播放器的单位，见[写出](#写出)。
 
 ## 识别
 
@@ -29,11 +29,12 @@ PBC（`.pbc`）是 Phira 读入 RPE、PEC 或官方谱面后保存的二进制�
 | 音符 | Tap、Hold、Flick、Drag，上方或下方，是否假音符，流速 | 同名种类和字段；Hold 的结束时间直接是秒 |
 | 音符位置与大小 | 音符自身的 `translation` 与 `scale` | x 乘以 675；`y_offset` = y × 450 / 流速（Phira 读入时乘上了流速）；大小取 `scale.x` |
 | 音符提前出现 | 不透明度动画“从 0 开始、在 `time − visibleTime` 变为可见” | `visible_time` |
-| 谱面设置 | 文件末尾的 `pe_alpha_extension`、`hold_partial_cover`、`line_reference_y_axis`、`line_length_scale` | 与默认值不同的写入谱面的扩展字段 `pbc`（`peAlphaExtension`、`holdPartialCover`、`lineReferenceYAxis`、`lineLengthScale`） |
+| 谱面设置 | 文件末尾的 `pe_alpha_extension`、`hold_partial_cover`、`line_reference_y_axis`、`line_length_scale` | 与默认值不同的写入谱面的扩展字段 `pbc`（`peAlphaExtension`、`holdPartialCover`、`lineReferenceYAxis`、`lineLengthScale`）。`line_length_scale` 的默认值取 Phira 给 RPE 谱面用的 4000 / 1350 / 6，因为读入后谱面按 RPE 单位处理 |
 
 - 缓动编号 0 保持起始值、1 立即跳到终值，2–32 依次是线性和 sine…bounce 的 in、out、inout，对应 URC 的缓动曲线。截取区间写入 `range`，贝塞尔曲线写入 `bezier`。
 - 一段动画可以有多层（RPE 的事件层）。移动、旋转、不透明度和流速按层读取；缩放、颜色、倾斜、文字和音符控制曲线在 URC 中不分层，只读第一层。
 - 同一判定线的音符按时间排序，时间相同时保持原顺序。来源映射的路径是 `lines[i]` 和 `lines[i].notes[j]`，`j` 是文件中的顺序。
+- 动画开头保持不变的一段与随后第一个事件的起始值相同时省略，因为 URC 在第一个事件之前本来就取它的起始值。
 
 ## 诊断代码
 
@@ -55,14 +56,41 @@ PBC（`.pbc`）是 Phira 读入 RPE、PEC 或官方谱面后保存的二进制�
 
 GIF 判定线的数据 Phira 本身无法写入 PBC，遇到这种线种类时整张谱面无法读取。
 
+## 写出
+
+`--to pbc` 写出判定线玩法的谱面：输出名以 `.pbc` 结尾时写成单个文件，否则写成含 `chart.pbc` 的文件夹。一次只写一张谱面，可用 `--chart` 选择，批量转换时每张判定线谱面各写一个文件。写出的数值与 Phira 读入同一张 RPE 谱面后生成的一致：
+
+| URC | PBC |
+| --- | --- |
+| 拍 | 按谱面的 BPM 表换算为毫秒。不是整毫秒的时间四舍五入 |
+| 移动、旋转、不透明度 | 换算单位后每个事件层写成动画的一段，各段相加；中间没有事件的层写成一个 0，因为 Phira 不接受中间的空段 |
+| 缓动 | 写成同号的 Phira 缓动，截取区间写成 Clamped，整段贝塞尔写成 Bezier。跨过 BPM 变化的事件在变化处切开，每一段用截取区间保留曲线对应的部分，所以按拍计算的数值不变 |
+| 流速 | 与 Phira 读 RPE 时一样，换算成音符已经走过的高度：恒定流速写成线性，线性变化的流速写成 quadIn 或 quadOut 的截取区间，流速经过 0 时在该处切开。曲线变化的流速切成 16 段直线。最后一个流速延续到最后一个音符或动画结束后 1 秒 |
+| 音符 | 时间、高度、流速、上下方、假音符、位置、大小和提前出现时间；Hold 的结束时间以秒写出，并附上结束时的高度 |
+| 缩放、颜色、倾斜、文字、控制曲线 | 只有一层，取 URC 中的扩展事件和 `controls` |
+| 图片线、文字线、父线、随父线旋转、显示线下方的音符、层级、`attachUi`、谱面设置 | 写回对应字段；谱面设置取扩展字段 `pbc`，没有时用 Phira 给 RPE 谱面的值 |
+
+PBC 表达不了的内容每种只报告一次：
+
+| 代码 | 含义 |
+| --- | --- |
+| `pbc.export.time_rounded` | 有不是整毫秒的时间，已四舍五入 |
+| `pbc.export.time_range` | 有早于 0 秒或超出格式范围的时间，已移到边界 |
+| `pbc.export.easing` | 跨过 BPM 变化的事件用了贝塞尔，或用了截取区间的贝塞尔，切成 16 段直线 |
+| `pbc.export.speed_curve` | 流速按曲线变化，切成 16 段直线 |
+| `pbc.export.skew` | 判定线有 `skew` 控制曲线，PBC 没有，丢弃 |
+| `pbc.export.text` | 判定线同时有图片和文字，只写图片 |
+| `pbc.export.line_looks` | 判定线的名称、BPM 系数或其他扩展字段丢弃 |
+| `pbc.export.note_looks` | 音符的判定宽度、打击音或扩展字段丢弃 |
+
 ## Phira 谱面包中的 PBC
 
 `info.yml` 的 `format` 为 `pbc`，或没有写 `format` 而谱面内容是 PBC 时，[Phira 谱面包](pez.md)用本适配器读取谱面。写回谱面包时谱面写成 RPE。
 
 ## 已知限制
 
-- 尚不支持写出 PBC。
+- 写出的文件尚未用 Phira 实际打开核对；测试只确认它能按 Phira 的读法读回同一张谱面，见 `tests/tests/line_writers.rs`。
 - 音符自身的动画（RPE 中很少见，主要来自 PEC 的特殊写法）只保留第一个值。
 - 第一个关键帧不在 0 秒时，开头一小段的值可能与 Phira 不同。
-- `attachUi` 只保存在 `pbc` 扩展中，写成 RPE 时不写回。
+- `attachUi` 只保存在 `pbc` 扩展中，写成 RPE 时不写回，写回 PBC 时保留。
 - 尚未用 Phira 实际保存的文件逐项核对；样谱 `tests/samples/pbc/features/chart.pbc` 由测试中按 Phira 写法实现的写入器生成。

@@ -53,6 +53,8 @@ pub(crate) enum NoteKind {
     /// The end is in seconds, not a millisecond delta.
     Hold {
         end_time: f32,
+        /// The line's height when the hold ends, which follows from its speed.
+        end_height: f32,
     },
     Flick,
     Drag,
@@ -63,6 +65,8 @@ pub(crate) struct Note {
     pub(crate) object: Object,
     pub(crate) kind: NoteKind,
     pub(crate) time: u32,
+    /// The line's height when the note arrives, which follows from its speed.
+    pub(crate) height: f32,
     pub(crate) speed: f32,
     pub(crate) above: bool,
     pub(crate) fake: bool,
@@ -120,11 +124,11 @@ pub(crate) struct DecodeError {
 }
 
 /// The tag that ends an animation chain.
-const END_OF_CHAIN: u8 = 0;
+pub(crate) const END_OF_CHAIN: u8 = 0;
 /// The tag of a segment without keyframes.
-const EMPTY_SEGMENT: u8 = 1;
+pub(crate) const EMPTY_SEGMENT: u8 = 1;
 /// The byte that starts every control object.
-const CONTROLS_TAG: u8 = 8;
+pub(crate) const CONTROLS_TAG: u8 = 8;
 
 struct Reader<'a> {
     bytes: &'a [u8],
@@ -313,9 +317,8 @@ impl<'a> Reader<'a> {
             0 => NoteKind::Tap,
             1 => {
                 let end_time = f32::read(self)?;
-                // The height where the hold ends follows from the line's speed.
-                f32::read(self)?;
-                NoteKind::Hold { end_time }
+                let end_height = f32::read(self)?;
+                NoteKind::Hold { end_time, end_height }
             }
             2 => NoteKind::Flick,
             3 => NoteKind::Drag,
@@ -327,13 +330,13 @@ impl<'a> Reader<'a> {
             }
         };
         let time = self.time()?;
-        // The height of the line when the note arrives also follows from the line's speed.
-        f32::read(self)?;
+        let height = f32::read(self)?;
         let speed = if self.flag()? { f32::read(self)? } else { 1.0 };
         Ok(Note {
             object,
             kind,
             time,
+            height,
             speed,
             above: self.flag()?,
             fake: self.flag()?,

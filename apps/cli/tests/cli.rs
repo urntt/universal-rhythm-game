@@ -1200,16 +1200,22 @@ fn phira_binary_charts_read_and_convert() {
     assert_eq!(written["judgeLineList"].as_array().unwrap().len(), 3);
     assert_eq!(written["judgeLineList"][0]["notes"].as_array().unwrap().len(), 2);
 
-    let output = urg(&[
-        "convert",
-        path(&chart),
-        "--to",
-        "pbc",
-        "-o",
-        path(&dir.path().join("out.pbc")),
-    ]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("not supported"));
+    // Writing PBC again keeps the notes and the motion.
+    let again = dir.path().join("out.pbc");
+    let output = urg(&["convert", path(&chart), "--to", "pbc", "-o", path(&again)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = urg(&["info", "--json", path(&again)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(json(&output)["source_format"], "pbc");
+    let output = urg(&["diff", path(&chart), path(&again)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+
+    // An RPE chart writes as PBC into a folder too.
+    let folder = dir.path().join("written");
+    let rpe = samples().join("rpe/features/chart.json");
+    let output = urg(&["convert", path(&rpe), "--to", "pbc", "-o", path(&folder)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(folder.join("chart.pbc").is_file());
 }
 
 #[test]

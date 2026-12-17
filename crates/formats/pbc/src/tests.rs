@@ -153,7 +153,7 @@ fn note(writer: &mut Writer, object: [Frames; 6], kind: NoteKind, time: u32, spe
     writer.object(object);
     match kind {
         NoteKind::Tap => writer.byte(0),
-        NoteKind::Hold { end_time } => writer.byte(1).f32(end_time).f32(0.0),
+        NoteKind::Hold { end_time, end_height } => writer.byte(1).f32(end_time).f32(end_height),
         NoteKind::Flick => writer.byte(2),
         NoteKind::Drag => writer.byte(3),
     };
@@ -245,7 +245,10 @@ fn sample() -> Vec<u8> {
     note(
         &mut writer,
         hold,
-        NoteKind::Hold { end_time: 1.5 },
+        NoteKind::Hold {
+            end_time: 1.5,
+            end_height: 0.0,
+        },
         500,
         1.0,
         false,
@@ -588,7 +591,10 @@ fn unusual_values_are_reported() {
         note(
             writer,
             plain_object(),
-            NoteKind::Hold { end_time: 0.5 },
+            NoteKind::Hold {
+                end_time: 0.5,
+                end_height: 0.0,
+            },
             1000,
             f32::NAN,
             true,
@@ -643,10 +649,135 @@ fn lines_with_unknown_links_or_paint_are_reported() {
     assert_eq!((line.parent, line.controls.size.len()), (None, 2));
 }
 
+fn exported(document: &Document) -> ExportOutput {
+    Pbc.export(document, &ExportOptions::default()).expect("a PBC chart")
+}
+
+fn export_codes(output: &ExportOutput) -> Vec<&str> {
+    output
+        .diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.code.as_str())
+        .collect()
+}
+
 #[test]
-fn writing_is_not_supported() {
+fn writes_charts_that_read_back_the_same() {
     let output = imported(&sample());
-    let error = Pbc.export(&output.document, &ExportOptions::default()).unwrap_err();
+    let written = exported(&output.document);
+    assert_eq!(export_codes(&written), Vec::<&str>::new());
+    assert!(Pbc.detect(&written.bytes));
+    let again = imported(&written.bytes);
+    assert_eq!(codes(&again), Vec::<&str>::new());
+    let (before, after) = (&output.document.charts[0], &again.document.charts[0]);
+    assert_eq!(after.lines, before.lines);
+    assert_eq!(after.timing, before.timing);
+    assert_eq!(after.extensions, before.extensions);
+}
+
+#[test]
+fn writes_rpe_charts_with_their_losses() {
+    let rpe = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/samples/rpe/features/chart.json"),
+    )
+    .expect("the RPE sample exists");
+    let source = urg_format_rpe::Rpe.import(&rpe).expect("a readable RPE chart");
+    let written = exported(&source.document);
+    assert_eq!(
+        export_codes(&written),
+        ["pbc.export.line_looks", "pbc.export.time_rounded"]
+    );
+    let again = imported(&written.bytes);
+    let notes = |document: &Document| -> Vec<usize> {
+        let lines = &document.charts[0].lines.as_ref().expect("lines").lines;
+        lines.iter().map(|line| line.notes.len()).collect()
+    };
+    assert_eq!(notes(&again.document), notes(&source.document));
+    // An RPE chart plays with RPE's line length, which is the length that needs no setting.
+    let settings = again.document.charts[0].extensions.object(FORMAT_ID);
+    assert!(settings.is_none_or(|settings| !settings.contains_key("lineLengthScale")));
+    let decoded = decode::chart(&written.bytes).expect("decodable");
+    assert_eq!(decoded.settings.line_length_scale, write::RPE_LINE_LENGTH);
+}
+
+#[test]
+fn curves_across_a_tempo_change_keep_their_shape() {
+    let mut document = imported(&sample()).document;
+    let chart = &mut document.charts[0];
+    chart.timing.tempo = TempoMap::new(vec![
+        TempoChange {
+            beat: Rational::ZERO,
+            bpm: Rational::from_integer(60),
+        },
+        TempoChange {
+            beat: Rational::ONE,
+            bpm: Rational::from_integer(120),
+        },
+    ])
+    .unwrap();
+    let sine_in = Easing {
+        curve: EasingCurve::SineIn,
+        ..Easing::LINEAR
+    };
+    let line = &mut chart.lines.as_mut().unwrap().lines[0];
+    line.layers.truncate(1);
+    line.layers[0].move_x = vec![event(0, 2000, number(0.0), number(675.0), sine_in)];
+    let written = exported(&document);
+    let decoded = decode::chart(&written.bytes).expect("decodable");
+    let x = decoded.lines[0].object.x[0].as_ref().expect("keyframes");
+    let times: Vec<_> = x.iter().map(|keyframe| keyframe.time).collect();
+    assert_eq!(times, [0, 1000, 1500]);
+    assert_eq!(x[0].tween, Tween::Clamped(3, [0.0, 0.5]));
+    assert_eq!(x[1].tween, Tween::Clamped(3, [0.5, 1.0]));
+    assert_eq!((x[1].value, x[2].value), (sine_in.apply(0.5) as f32, 1.0));
+    assert_eq!(export_codes(&written), Vec::<&str>::new());
+}
+
+#[test]
+fn what_pbc_cannot_hold_is_reported() {
+    let mut document = imported(&sample()).document;
+    let line = &mut document.charts[0].lines.as_mut().unwrap().lines[0];
+    line.name = "named".into();
+    line.notes[0].judge_area = 2.0;
+    // Part of a Bézier curve has no PBC tween, and speeds can only change linearly.
+    let part = Easing {
+        range: Some([0.25, 1.0]),
+        bezier: Some([0.1, 0.2, 0.3, 0.4]),
+        ..Easing::LINEAR
+    };
+    let quad_in = Easing {
+        curve: EasingCurve::QuadIn,
+        ..Easing::LINEAR
+    };
+    line.layers[0].move_y = vec![event(0, 1000, number(0.0), number(10.0), part)];
+    line.layers[0].speed = vec![event(0, 1000, number(1.0), number(9.0), quad_in)];
+    let written = exported(&document);
+    assert_eq!(
+        export_codes(&written),
+        [
+            "pbc.export.easing",
+            "pbc.export.line_looks",
+            "pbc.export.note_looks",
+            "pbc.export.speed_curve",
+            // The speed is cut into 16 straight pieces of 62.5 milliseconds.
+            "pbc.export.time_rounded"
+        ]
+    );
+    imported(&written.bytes);
+}
+
+#[test]
+fn writing_needs_a_line_chart() {
+    let mut document = imported(&sample()).document;
+    let options = ExportOptions {
+        chart: Some("missing".into()),
+    };
+    assert!(matches!(
+        Pbc.export(&document, &options),
+        Err(FormatError::UnknownChart(_))
+    ));
+    document.charts[0].lines = None;
+    let error = Pbc.export(&document, &ExportOptions::default()).unwrap_err();
     assert!(matches!(error, FormatError::NothingToExport(_)));
 }
 

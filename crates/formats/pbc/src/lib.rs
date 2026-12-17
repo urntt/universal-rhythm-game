@@ -1,11 +1,11 @@
-//! Reading Phira's binary charts (PBC).
+//! Reading and writing Phira's binary charts (PBC).
 //!
 //! A PBC file is the chart that the Phira player stores after it has read an RPE, PEC or official Phigros chart: a
 //! compact binary dump of its own judgment lines, in seconds and screen units. It has no header and no version. This
 //! crate reads it into a URC chart with a judgment line playfield in RPE units, at 60 BPM so that a beat is a second,
 //! so it converts and writes like an RPE chart. The meaning of every byte follows Phira's reader for this format; only
-//! its behavior is used, not its code. Writing PBC is not supported. `docs/compatibility/pbc.md` lists what is
-//! supported.
+//! its behavior is used, not its code. Writing turns a judgment line chart back into Phira's units, the way Phira
+//! reads an RPE chart, and reports what PBC cannot hold. `docs/compatibility/pbc.md` lists what is supported.
 //!
 //! # Examples
 //!
@@ -22,8 +22,10 @@
 //! ```
 
 mod decode;
+mod encode;
 #[cfg(test)]
 mod tests;
+mod write;
 
 use std::collections::BTreeSet;
 
@@ -221,7 +223,8 @@ impl Converter {
         }
     }
 
-    /// Turns keyframes into events. `held` is the value before the first event, which needs no event of its own.
+    /// Turns keyframes into events. `held` is the value before the first keyframe, which needs no event of its own
+    /// as long as the first event starts from it: URC gives the first event's start value before it begins.
     fn events<T>(
         &mut self,
         keyframes: &[Keyframe<T>],
@@ -230,7 +233,28 @@ impl Converter {
         path: &str,
     ) -> Result<Vec<Event>, FormatError> {
         let mut events = Vec::new();
-        let mut push = |start: u32, end: u32, from: EventValue, to: EventValue, easing: Easing| {
+        // A steady stretch at the start, left out unless the first event starts from another value.
+        let mut leading: Option<(u32, u32, EventValue)> = None;
+        let push = |events: &mut Vec<Event>,
+                    leading: &mut Option<(u32, u32, EventValue)>,
+                    start: u32,
+                    end: u32,
+                    from: EventValue,
+                    to: EventValue,
+                    easing: Easing| {
+            if events.is_empty()
+                && let Some((lead_start, lead_end, lead)) = leading.take()
+                && lead != from
+            {
+                events.push(Event {
+                    start: seconds(lead_start)?,
+                    end: seconds(lead_end)?,
+                    from: lead.clone(),
+                    to: lead,
+                    easing: Easing::LINEAR,
+                    extensions: Extensions::new(),
+                });
+            }
             events.push(Event {
                 start: seconds(start)?,
                 end: seconds(end)?,
@@ -241,12 +265,21 @@ impl Converter {
             });
             Ok::<_, FormatError>(())
         };
+        let mut pushed = false;
         for (index, keyframe) in keyframes.iter().enumerate() {
             let from = value(self, &keyframe.value);
             let Some(next) = keyframes.get(index + 1) else {
                 // After the last keyframe its value stays.
-                if held.as_ref() != Some(&from) {
-                    push(keyframe.time, keyframe.time, from.clone(), from, Easing::LINEAR)?;
+                if held.as_ref() != Some(&from) || leading.as_ref().is_some_and(|(_, _, lead)| *lead != from) {
+                    push(
+                        &mut events,
+                        &mut leading,
+                        keyframe.time,
+                        keyframe.time,
+                        from.clone(),
+                        from,
+                        Easing::LINEAR,
+                    )?;
                 }
                 break;
             };
@@ -259,11 +292,20 @@ impl Converter {
                 Shape::Jump => (to.clone(), to, Easing::LINEAR),
                 Shape::Ease(easing) => (from, to, easing),
             };
-            if from == to && held.as_ref() == Some(&from) {
-                continue;
+            if from == to {
+                // URC holds the first event's start value before it, so a steady stretch at the start can go.
+                if !pushed && leading.as_ref().is_none_or(|(_, _, lead)| *lead == from) {
+                    let start = leading.as_ref().map_or(keyframe.time, |(start, _, _)| *start);
+                    leading = Some((start, next.time, from));
+                    continue;
+                }
+                if pushed && held.as_ref() == Some(&from) {
+                    continue;
+                }
             }
             held = Some(to.clone());
-            push(keyframe.time, next.time, from, to, easing)?;
+            pushed = true;
+            push(&mut events, &mut leading, keyframe.time, next.time, from, to, easing)?;
         }
         Ok(events)
     }
@@ -467,7 +509,7 @@ impl Converter {
             NoteKind::Tap => (LineNoteKind::Tap, beat),
             NoteKind::Flick => (LineNoteKind::Flick, beat),
             NoteKind::Drag => (LineNoteKind::Drag, beat),
-            NoteKind::Hold { end_time } => {
+            NoteKind::Hold { end_time, .. } => {
                 let end = Rational::from_f64_decimal(self.number(end_time, 1.0, path)).map_err(overflow("hold end"))?;
                 if end < beat {
                     self.warn(
@@ -735,7 +777,7 @@ impl ChartFormat for Pbc {
                 data.insert(key.into(), Value::from(value));
             }
         }
-        if settings.line_length_scale != 1.0 {
+        if settings.line_length_scale != write::RPE_LINE_LENGTH {
             let scale = converter.number(settings.line_length_scale, 1.0, "settings");
             data.insert("lineLengthScale".into(), Value::from(scale));
         }
@@ -750,9 +792,20 @@ impl ChartFormat for Pbc {
         })
     }
 
-    fn export(&self, _document: &Document, _options: &ExportOptions) -> Result<ExportOutput, FormatError> {
-        Err(FormatError::NothingToExport(
-            "writing Phira binary charts is not supported; write RPE or a Phira package instead".into(),
-        ))
+    fn export(&self, document: &Document, options: &ExportOptions) -> Result<ExportOutput, FormatError> {
+        let chart = match &options.chart {
+            Some(id) => document
+                .chart(id)
+                .ok_or_else(|| FormatError::UnknownChart(id.clone()))?,
+            None => document
+                .charts
+                .iter()
+                .find(|chart| chart.lines.is_some())
+                .ok_or_else(|| {
+                    FormatError::NothingToExport("no chart has a judgment line playfield; convert it first".into())
+                })?,
+        };
+        let (bytes, diagnostics) = write::write_chart(chart)?;
+        Ok(ExportOutput { bytes, diagnostics })
     }
 }

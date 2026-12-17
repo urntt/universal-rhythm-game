@@ -609,10 +609,10 @@ fn check_export(document: &urg_urc::Document, to: Format) -> Result<Vec<Diagnost
     }
 }
 
-/// The charts written for a document: Simai holds every chart in one file, RPE, PEC and official Phigros charts get
-/// one file per chart with judgment lines, and MA2 one file per ring chart.
+/// The charts written for a document: Simai holds every chart in one file, RPE, PEC, official Phigros and Phira binary
+/// charts get one file per chart with judgment lines, and MA2 one file per ring chart.
 fn charts_for(document: &urg_urc::Document, to: Format) -> Vec<Option<String>> {
-    if matches!(to, Format::Rpe | Format::Pec | Format::Pgr | Format::Ma2) {
+    if matches!(to, Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc | Format::Ma2) {
         let charts: Vec<Option<String>> = document
             .charts
             .iter()
@@ -647,6 +647,7 @@ fn write(
         Format::Rpe | Format::Pgr => "json",
         Format::Ma2 => "ma2",
         Format::Pec => "pec",
+        Format::Pbc => "pbc",
         _ => {
             return save(
                 loaded,
@@ -669,7 +670,7 @@ fn write(
         );
     }
     // Several charts: the first call writes the folder with the resources, then each chart gets a file named after
-    // its ID, and the generic `chart.json`, `chart.pec` or `chart.ma2` from the first call goes.
+    // its ID, and the generic `chart.json`, `chart.pec`, `chart.pbc` or `chart.ma2` from the first call goes.
     let mut diagnostics = save(loaded, document, to, output, None, source)?;
     let generic = output.join(format!("chart.{extension}"));
     fs::remove_file(&generic).with_context(|| format!("cannot tidy {}", output.display()))?;

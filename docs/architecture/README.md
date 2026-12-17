@@ -99,6 +99,6 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、Simai、MA2、RPE、PEC�
 | 解包安全 | `tests/tests/unpack.rs`，确认越出目标文件夹的条目、超出条目数或大小上限的压缩包、缺少 `urc.json` 的压缩包在写入前就被拒绝 |
 | 编辑核心 | `crates/editor/src/tests.rs`，撤销与重做、ID 不复用、失败步骤不留痕迹、跨谱面的历史顺序、历史上限、父线与判定线音符 |
 | 编辑后往返 | `tests/tests/edit_round_trip.rs`，通过 Rust API 或 `urg-editor` 按 ID 改一个 Tap 或判定线音符与事件，撤销再重做后导出读回，修改生效且其余内容（含相邻 Slide、父线、未知字段）不变 |
-| 判定线格式写出 | `tests/tests/line_writers.rs`，用 `proptest` 随机生成线性动画、多个事件层和各种音符的判定线谱面，写成 PEC 和官方谱面再读回，确认音符不变，每个属性在每个时刻的值不变 |
+| 判定线格式写出 | `tests/tests/line_writers.rs`，用 `proptest` 随机生成线性动画、多个事件层和各种音符的判定线谱面，写成 PEC、官方谱面和 PBC 再读回，确认音符不变，每个属性在每个时刻的值不变（PBC 的数值是 32 位浮点数，允许千分之一的相对误差） |
 | 健壮性 | `tests/tests/robustness.rs`，用固定种子随机损坏样谱，确认读取、校验、导出和转换都不崩溃 |
 | 模糊测试 | `fuzz/`，`cargo-fuzz` 目标 `simai`、`rpe`、`pec`、`pgr`、`pbc`、`ma2`、`urc` 和 `pez_info`，由每周的 Fuzz 工作流运行 |

@@ -1,8 +1,9 @@
-//! Property tests for the PEC and official Phigros writers: whatever linear motion and notes a judgment line chart
-//! has, writing it and reading it back keeps every note and the value of every property at every moment.
+//! Property tests for the PEC, official Phigros and PBC writers: whatever linear motion and notes a judgment line
+//! chart has, writing it and reading it back keeps every note and the value of every property at every moment.
 
 use proptest::prelude::*;
 use urg_core::{Rational, TempoChange, TempoMap};
+use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
 use urg_urc::animation::number_at;
@@ -13,6 +14,9 @@ use urg_urc::{Chart, ChartFormat, Document, ExportOptions, Extensions, ObjectId}
 
 /// Values may differ by this much after the unit conversions and rounding of the written numbers.
 const TOLERANCE: f64 = 1e-5;
+
+/// PBC keeps single-precision numbers, and speeds come back from differences of heights.
+const PBC_TOLERANCE: f64 = 1e-3;
 
 /// The last beat events and notes reach, in quarters.
 const QUARTERS: i128 = 64;
@@ -200,6 +204,17 @@ fn note_key(note: &LineNote) -> (Rational, Rational, u8, bool, bool, i64, i64, i
 }
 
 fn compare(written: &Document, read: &Document) -> Result<(), TestCaseError> {
+    compare_within(written, read, TOLERANCE, None)
+}
+
+/// Compares like [`compare`], allowing `tolerance`, and the speed only before `speed_until` when it is set: PBC
+/// stops the notes a second after the last event or note.
+fn compare_within(
+    written: &Document,
+    read: &Document,
+    tolerance: f64,
+    speed_until: Option<Rational>,
+) -> Result<(), TestCaseError> {
     let (a, b) = (&written.charts[0], &read.charts[0]);
     prop_assert_eq!(&a.timing.tempo, &b.timing.tempo);
     let (a, b) = (
@@ -218,9 +233,12 @@ fn compare(written: &Document, read: &Document) -> Result<(), TestCaseError> {
         for sixteenth in 0..=(QUARTERS + 20) * 4 {
             let beat = Rational::new(sixteenth, 16).expect("a beat");
             for (name, get) in PROPERTIES {
+                if name == "speed" && speed_until.is_some_and(|until| beat >= until) {
+                    continue;
+                }
                 let (x, y) = (summed(a, beat, get), summed(b, beat, get));
                 prop_assert!(
-                    (x - y).abs() < TOLERANCE,
+                    (x - y).abs() < tolerance * x.abs().max(1.0),
                     "line {} {} at beat {}: wrote {}, read {}",
                     index,
                     name,
@@ -278,4 +296,39 @@ proptest! {
         let read = Pgr.import(&written.bytes).expect("the official chart reads back");
         compare(&document, &read.document)?;
     }
+
+    #[test]
+    fn pbc_keeps_notes_and_motion((layers, notes) in lines_strategy()) {
+        // At 60 BPM every quarter and eighth of a beat is a whole number of milliseconds.
+        let document = chart(layers, &notes, true, TempoMap::constant(Rational::from_integer(60)).expect("a tempo"));
+        let written = Pbc.export(&document, &ExportOptions::default()).expect("PBC writes");
+        let read = Pbc.import(&written.bytes).expect("PBC reads back");
+        compare_within(&document, &read.document, PBC_TOLERANCE, Some(speed_end(&document)))?;
+    }
+}
+
+/// Where PBC stops the speed: a second after the last motion or note, here at 60 BPM where a beat is a second.
+fn speed_end(document: &Document) -> Rational {
+    let lines = &document.charts[0].lines.as_ref().expect("lines").lines;
+    let last = lines
+        .iter()
+        .flat_map(|line| {
+            let notes = line.notes.iter().map(|note| note.end_beat);
+            let events = line
+                .layers
+                .iter()
+                .flat_map(|layer| {
+                    layer
+                        .alpha
+                        .iter()
+                        .chain(&layer.move_x)
+                        .chain(&layer.move_y)
+                        .chain(&layer.rotate)
+                })
+                .map(|event| event.end);
+            notes.chain(events).collect::<Vec<_>>()
+        })
+        .max()
+        .unwrap_or(Rational::ZERO);
+    last.checked_add(Rational::ONE).expect("a beat")
 }

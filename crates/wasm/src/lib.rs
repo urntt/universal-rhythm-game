@@ -51,11 +51,11 @@ pub enum Format {
     Ma2,
     /// Re:PhiEdit JSON.
     Rpe,
-    /// PhiEdit text. Read only: exporting it fails.
+    /// PhiEdit text.
     Pec,
-    /// Official Phigros JSON. Read only: exporting it fails.
+    /// Official Phigros JSON.
     Pgr,
-    /// Phira binary chart. Read only: exporting it fails.
+    /// Phira binary chart.
     Pbc,
 }
 

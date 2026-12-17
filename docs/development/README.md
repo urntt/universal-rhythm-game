@@ -55,7 +55,7 @@ URG_FUZZ_ROUNDS=40000 cargo test -p urg-tests --test robustness
 URG_FUZZ_SEED=520 URG_FUZZ_TRACE=1 cargo test -p urg-tests --test robustness -- --nocapture
 ```
 
-长时间模糊测试在 `fuzz/` 中，用 `cargo-fuzz` 和 nightly 工具链运行，不属于主工作区。目标有 `simai`、`rpe`、`pec`、`pgr`、`pbc`、`ma2`、`urc`（URC JSON）和 `pez_info`（Phira 谱面包的信息文件），每个都走完读取、校验、导出和双向转换，转换结果再写成 Simai、RPE、PEC 和官方谱面。GitHub 上的 Fuzz 工作流每周一运行，也可以手动运行并指定时长；发现崩溃时，输入作为构件上传。本地运行：
+长时间模糊测试在 `fuzz/` 中，用 `cargo-fuzz` 和 nightly 工具链运行，不属于主工作区。目标有 `simai`、`rpe`、`pec`、`pgr`、`pbc`、`ma2`、`urc`（URC JSON）和 `pez_info`（Phira 谱面包的信息文件），每个都走完读取、校验、导出和双向转换，转换结果再写成 Simai、RPE、PEC、官方谱面和 PBC。GitHub 上的 Fuzz 工作流每周一运行，也可以手动运行并指定时长；发现崩溃时，输入作为构件上传。本地运行：
 
 ```bash
 cd fuzz
@@ -73,7 +73,7 @@ cargo +nightly fuzz run simai -- -max_total_time=60
 | `urg-format-rpe` | `crates/formats/rpe` | Re:PhiEdit（RPE JSON）读写 |
 | `urg-format-pec` | `crates/formats/pec` | PhiEdit（PEC）读写 |
 | `urg-format-pgr` | `crates/formats/pgr` | Phigros 官方 JSON 读写 |
-| `urg-format-pbc` | `crates/formats/pbc` | Phira 二进制谱面（PBC）读取 |
+| `urg-format-pbc` | `crates/formats/pbc` | Phira 二进制谱面（PBC）读写 |
 | `urg-format-pez` | `crates/formats/pez` | Phira 谱面包（`.pez`）的信息文件与包内谱面读写 |
 | `urg-format-adx` | `crates/formats/adx` | AstroDX 谱面包（`.adx`）的关卡文件夹读写 |
 | `urg-converter` | `crates/converter` | 圆环式与判定线玩法互转，生成可定位的转换报告 |

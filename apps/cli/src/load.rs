@@ -27,11 +27,11 @@ pub enum Format {
     Ma2,
     /// Re:PhiEdit JSON.
     Rpe,
-    /// PhiEdit text (`.pec`). Read only.
+    /// PhiEdit text (`.pec`).
     Pec,
-    /// Official Phigros JSON. Read only.
+    /// Official Phigros JSON.
     Pgr,
-    /// Phira binary chart (`.pbc`). Read only.
+    /// Phira binary chart (`.pbc`).
     Pbc,
     /// Phira chart package: a `.pez` archive, or a folder with `info.yml`, `info.txt` or `info.csv`.
     Pez,
@@ -576,7 +576,7 @@ pub fn save(
     }
     let is_file = output
         .extension()
-        .is_some_and(|ext| ["urc", "json", "txt", "ma2", "pec"].iter().any(|e| ext == *e));
+        .is_some_and(|ext| ["urc", "json", "txt", "ma2", "pec", "pbc"].iter().any(|e| ext == *e));
     match format {
         Format::Urc => {
             if output.extension().is_some_and(|ext| ext == "urc") {
@@ -610,6 +610,7 @@ pub fn save(
                     Format::Simai => "maidata.txt",
                     Format::Ma2 => "chart.ma2",
                     Format::Pec => "chart.pec",
+                    Format::Pbc => "chart.pbc",
                     _ => "chart.json",
                 };
                 fs::write(output.join(name), &exported.bytes)?;

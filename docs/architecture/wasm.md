@@ -52,7 +52,7 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 | `chart.diff(other)`、`chart.diffText(other)` | 列出从 `chart` 到 `other` 的差异，忽略对象 ID，规则见[用户手册](../user-guide.md#用命令行处理谱面)中的 `urg diff`。`diff` 返回含 `entries` 和 `summary` 的 JSON，与 `urg diff --json` 相同；`diffText` 返回与 `urg diff` 相同的文本 |
 | `conversion.reportHtml(source)` | 转换报告写成独立的网页，与 `urg convert --report 报告.html` 相同；`source` 显示在标题中 |
 | `conversion.takeChart()` | 取出转换后的谱面，只能取一次 |
-| `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai`、`ma2`、`rpe`、`pec` 和 `pgr` 写出对应文件；`pbc` 只能读取，写出时抛出异常 |
+| `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai`、`ma2`、`rpe`、`pec`、`pgr` 和 `pbc` 写出对应文件 |
 | `version()` | 库的版本号 |
 
 ## Rust 接口
