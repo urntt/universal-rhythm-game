@@ -189,6 +189,9 @@ pub enum ApiError {
     /// A result could not be turned into JSON.
     #[error("cannot write JSON: {0}")]
     Json(#[from] serde_json::Error),
+    /// A saved selection, a click or library cards are not JSON as `LibrarySelection` takes them (D175).
+    #[error("invalid library selection: {0}")]
+    Selection(serde_json::Error),
     /// Library view settings, a viewport, sizes or a saved place are not JSON as `libraryWindow` and
     /// `restoreLibraryPlace` take them (D173).
     #[error("invalid library view: {0}")]

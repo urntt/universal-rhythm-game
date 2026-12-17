@@ -119,6 +119,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 打开谱面再返回时，URG 会回到原来的位置。如果你改了排序，选中的谱面移到了别处，曲库会滚动到它，分页时会跳到它所在的页。
 
+## 一次处理多首曲目
+
+按住 Ctrl（macOS 上为 ⌘）点击可以逐张选择曲目，按住 Shift 点击可以选中两张之间的所有曲目，同时按住两者则把这一段加进已选的曲目。触屏上长按一张曲目进入选择模式，之后轻点即可加选或取消。选好后可以批量收藏、分类、导出、转换或删除。如果所选曲目都已收藏，收藏按钮会改为取消收藏。更改搜索或筛选条件后，不再显示的曲目会自动取消选择，批量操作只作用于你看得到的曲目。
+
 ## 移出曲库或删除谱面
 
 **移出曲库**只把谱面从曲库列表中拿掉，文件保持原样。以引用方式加入的谱面移出后，刷新曲库时不会再被加回来。
@@ -540,6 +544,10 @@ To open the chart from your library later, save it to your collection. URG keeps
 The library has four views. List shows one song card a row with its difficulties, Grid puts the illustrations first, Compact fits more songs on the screen, and Table shows the columns you pick in Settings: by default the title, artist, difficulties, BPM, length and best score. The library scrolls continuously by default. You can switch to pages of 10 to 500 songs in Settings, 50 by default.
 
 When you open a chart and come back, URG returns to where you were. If you changed the sort and the selected chart moved, the library scrolls to it, or opens its page when you use pages.
+
+## Work on several songs at once
+
+Hold Ctrl (⌘ on macOS) and click to select songs one by one, or hold Shift and click to select every song between two. Hold both to add that run of songs to what you already selected. On a touch screen, long-press a song to start selecting, then tap to add or remove songs. You can then favorite, file, export, convert or delete them together. If every selected song is already a favorite, the favorite button removes them from your favorites instead. When you change the search or the filters, songs that are no longer shown are deselected, so a batch action only reaches songs you can see.
 
 ## Remove a chart from the library or delete it
 

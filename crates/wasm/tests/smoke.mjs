@@ -271,6 +271,16 @@ const hits = urg.searchLibrary(cards, JSON.stringify({ goal: "unplayed", sort: "
 assert.equal(JSON.parse(hits)[0].card, 0);
 assert.equal(JSON.parse(urg.pickCard(hits, 3)).card, 0);
 assert.equal(urg.pickCard("[]", 3), undefined);
+const librarySelection = new urg.LibrarySelection();
+const shownCards = ["a", "b", "c", "d"];
+librarySelection.click(shownCards, "b", "only");
+librarySelection.click(shownCards, "d", "range");
+assert.deepEqual(librarySelection.selected(shownCards), ["b", "c", "d"]);
+const selectedCards = JSON.stringify(["b", "c", "d"].map((id) => ({ id, favorite: id !== "c" })));
+assert.equal(librarySelection.favorite(selectedCards), true);
+librarySelection.retain(["a", "b"]);
+assert.equal(new urg.LibrarySelection(librarySelection.toJson()).count, 1);
+assert.throws(() => librarySelection.click(shownCards, "a", "double"), /invalid library selection/);
 const libraryViewport = JSON.stringify({ width: 800, height: 600, scroll: 0 });
 assert.deepEqual(JSON.parse(urg.libraryWindow(1000, JSON.stringify({ view: "grid" }), libraryViewport)), {
     per_row: 4,

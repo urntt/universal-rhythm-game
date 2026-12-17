@@ -2355,6 +2355,85 @@ fn one_bookmark(mark: &urg_playback::Bookmark) -> String {
     serde_json::to_string(&crate::BookmarkJson::from(mark)).unwrap_or_else(|_| "null".to_owned())
 }
 
+/// The library cards selected for a batch action (`urg_library::select`, D175). Cards are named by their IDs, and
+/// `shown` is a JS array of the IDs of the cards the library shows, in the order it shows them.
+#[wasm_bindgen]
+pub struct LibrarySelection(urg_library::select::Selection);
+
+#[wasm_bindgen]
+impl LibrarySelection {
+    /// Nothing selected, or a selection saved as `toJson()` gave it. Throws for JSON that is not a selection.
+    #[wasm_bindgen(constructor)]
+    pub fn new(saved: Option<String>) -> Result<LibrarySelection, JsError> {
+        match saved {
+            Some(json) => serde_json::from_str(&json)
+                .map(Self)
+                .map_err(|error| js_error(&ApiError::Selection(error))),
+            None => Ok(Self(urg_library::select::Selection::default())),
+        }
+    }
+
+    /// The selection as JSON, for saving.
+    #[wasm_bindgen(js_name = toJson)]
+    pub fn to_json(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Clicks the card `id`. `click` is `only` (a plain click), `toggle` (Ctrl or ⌘, or a tap while selecting),
+    /// `range` (Shift: the cards from the last card clicked without Shift to this one) or `add_range` (Shift with
+    /// Ctrl or ⌘). Throws for another click.
+    pub fn click(&mut self, shown: Vec<String>, id: &str, click: &str) -> Result<(), JsError> {
+        let click = serde_json::from_value(serde_json::Value::String(click.to_owned()))
+            .map_err(|error| js_error(&ApiError::Selection(error)))?;
+        let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
+        self.0.click(&shown, id, click);
+        Ok(())
+    }
+
+    /// Selects every card shown.
+    #[wasm_bindgen(js_name = selectAll)]
+    pub fn select_all(&mut self, shown: Vec<String>) {
+        let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
+        self.0.select_all(&shown);
+    }
+
+    /// Selects nothing.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Keeps only the cards still shown, after the search or the filters changed.
+    pub fn retain(&mut self, shown: Vec<String>) {
+        let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
+        self.0.retain(&shown);
+    }
+
+    /// The selected IDs among the cards shown, in the order shown.
+    pub fn selected(&self, shown: Vec<String>) -> Vec<String> {
+        let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
+        self.0.in_order(&shown).into_iter().map(str::to_owned).collect()
+    }
+
+    /// How many cards are selected.
+    #[wasm_bindgen(getter)]
+    pub fn count(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether the card `id` is selected.
+    pub fn has(&self, id: &str) -> bool {
+        self.0.contains(id)
+    }
+
+    /// What the favorite button sets on the selected cards of `cards`, a JSON array of library cards: `false` when
+    /// every selected card is a favorite already, `true` otherwise. Throws for JSON that is not such cards.
+    pub fn favorite(&self, cards: &str) -> Result<bool, JsError> {
+        let cards: Vec<urg_library::Card> =
+            serde_json::from_str(cards).map_err(|error| js_error(&ApiError::Selection(error)))?;
+        Ok(urg_library::select::favorite(&cards, &self.0))
+    }
+}
+
 /// The runs of every chart in order of play, and the personal bests worked out from them, as
 /// `urg_gameplay::history` keeps them. Runs travel as JSON objects `{"played_at", "chart", "playfield", "system",
 /// "score", "full_combo", "all_perfect", "cleared", "mods", "source"}`: `played_at` in milliseconds since the

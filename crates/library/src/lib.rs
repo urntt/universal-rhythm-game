@@ -49,9 +49,10 @@
 //! ```
 //!
 //! [`browse`] lays the results out in the four library views, in pages or a virtual list, and finds the place to
-//! come back to.
+//! come back to, and [`select`] keeps the cards selected for a batch action.
 
 pub mod browse;
+pub mod select;
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
