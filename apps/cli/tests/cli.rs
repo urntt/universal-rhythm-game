@@ -1833,3 +1833,63 @@ fn batch_paths_must_exist_and_patterns_must_be_valid() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(out.join("song.urc").is_file());
 }
+
+#[test]
+fn convert_mirrors_rotates_and_changes_notes() {
+    let simai = samples().join("simai/features/maidata.txt");
+    let plain = urg(&["convert", path(&simai), "--to", "simai", "-o", "-"]);
+    assert!(plain.status.success(), "{}", String::from_utf8_lossy(&plain.stderr));
+    let mirrored = urg(&[
+        "convert",
+        path(&simai),
+        "--to",
+        "simai",
+        "-o",
+        "-",
+        "--mirror",
+        "left-right",
+    ]);
+    assert!(
+        mirrored.status.success(),
+        "{}",
+        String::from_utf8_lossy(&mirrored.stderr)
+    );
+    assert_ne!(mirrored.stdout, plain.stdout);
+    let back = urg_with_stdin(
+        &["convert", "-", "--to", "simai", "-o", "-", "--mirror", "left-right"],
+        &mirrored.stdout,
+    );
+    assert_eq!(back.stdout, plain.stdout, "mirroring twice gives the chart back");
+    let turned = urg(&["convert", path(&simai), "--to", "simai", "-o", "-", "--rotate", "-4"]);
+    let both = urg_with_stdin(
+        &["convert", "-", "--to", "simai", "-o", "-", "--mirror", "up-down"],
+        &mirrored.stdout,
+    );
+    assert_eq!(turned.stdout, both.stdout, "two mirrors make a half turn");
+
+    let rpe = samples().join("rpe/features/chart.json");
+    let refused = urg(&["convert", path(&rpe), "--to", "rpe", "-o", "-", "--rotate", "2"]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("half a circle"));
+
+    let dir = tempfile::tempdir().expect("a temp folder");
+    let output = dir.path().join("broken.urc.json");
+    let changed = urg_with_stdin(
+        &[
+            "--json",
+            "convert",
+            "-",
+            "--to",
+            "urc",
+            "-o",
+            path(&output),
+            "--notes",
+            "all-break",
+        ],
+        b"&first=0\n&inote_5=(120){4}1,?raw?,E\n",
+    );
+    assert!(changed.status.success(), "{}", String::from_utf8_lossy(&changed.stderr));
+    assert!(codes(&json(&changed)).contains(&"cli.mods.raw_notes".to_owned()));
+    let document: Value = serde_json::from_slice(&fs::read(&output).expect("the output")).expect("JSON");
+    assert_eq!(document["charts"][0]["ring"]["notes"][0]["modifiers"]["is_break"], true);
+}

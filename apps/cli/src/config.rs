@@ -14,7 +14,9 @@ use urg_converter::{
 
 use crate::batch::Existing;
 use crate::naming::NameTemplate;
-use crate::{DragsArg, FireworksArg, FlicksArg, LanesArg, StarsArg, StrategyArg, TouchesArg};
+use crate::{
+    DragsArg, FireworksArg, FlicksArg, LanesArg, MirrorArg, Mods, NotesArg, StarsArg, StrategyArg, TouchesArg,
+};
 
 /// Conversion settings. A value that is not set falls back to the layer below.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -32,6 +34,9 @@ pub struct Settings {
     pub existing: Option<Existing>,
     /// The output name template. Only used by `urg batch convert`.
     pub name: Option<NameTemplate>,
+    pub mirror: Option<MirrorArg>,
+    pub rotate: Option<i32>,
+    pub notes: Option<NotesArg>,
 }
 
 impl Settings {
@@ -49,6 +54,9 @@ impl Settings {
             fireworks: self.fireworks.or(below.fireworks),
             existing: self.existing.or(below.existing),
             name: self.name.or(below.name),
+            mirror: self.mirror.or(below.mirror),
+            rotate: self.rotate.or(below.rotate),
+            notes: self.notes.or(below.notes),
         }
     }
 
@@ -91,6 +99,15 @@ impl Settings {
                 FireworksArg::None => FireworkLayout::None,
                 FireworksArg::Lines => FireworkLayout::Lines,
             }),
+        }
+    }
+
+    /// The mirror, rotation and note change to make after converting.
+    pub fn mods(&self) -> Mods {
+        Mods {
+            mirror: self.mirror,
+            rotate: self.rotate,
+            notes: self.notes,
         }
     }
 
@@ -246,5 +263,21 @@ name = "{artist}/{title}"
         assert!(error.to_string().contains("phira"));
         let error = settings(None, Some("phira"), Settings::default()).unwrap_err();
         assert!(error.to_string().contains("--config"));
+    }
+
+    #[test]
+    fn presets_can_mirror_rotate_and_change_notes() -> Result<()> {
+        let config = Config::parse("[presets.practice]\nmirror = \"up-down\"\nrotate = -1\nnotes = \"all-ex\"\n")?;
+        let settings = config.resolve(Some("practice"), Settings::default())?;
+        assert_eq!(
+            settings.mods(),
+            Mods {
+                mirror: Some(MirrorArg::UpDown),
+                rotate: Some(-1),
+                notes: Some(NotesArg::AllEx),
+            }
+        );
+        assert_eq!(Settings::default().mods(), Mods::default());
+        Ok(())
     }
 }

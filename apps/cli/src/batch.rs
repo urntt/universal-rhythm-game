@@ -323,6 +323,8 @@ pub struct ConvertSettings {
     pub output: PathBuf,
     pub playfield: Option<PlayfieldArg>,
     pub options: Options,
+    /// Mirrors, rotations and note changes made before writing.
+    pub mods: crate::Mods,
     pub existing: Existing,
     pub dry_run: bool,
     pub reports: Option<ReportKind>,
@@ -621,8 +623,9 @@ pub fn convert_job(job: &Job, settings: &ConvertSettings, claimed: &mut HashSet<
 
 fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &Claimed) -> Result<JobResult> {
     let output = &target.output;
-    let (document, report) = adapt(loaded, settings.to, settings.playfield, &settings.options)?;
+    let (mut document, report) = adapt(loaded, settings.to, settings.playfield, &settings.options)?;
     let mut diagnostics = loaded.diagnostics.clone();
+    diagnostics.extend(settings.mods.apply(&mut document)?);
     let mut report_path = None;
     let done = if settings.dry_run {
         diagnostics.extend(check_export(&document, settings.to)?);

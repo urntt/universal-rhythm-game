@@ -129,6 +129,80 @@ enum FireworksArg {
     Lines,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum MirrorArg {
+    /// Swap left and right.
+    LeftRight,
+    /// Swap top and bottom; line notes fall from the other side of their line.
+    UpDown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "the values are named after the All Break, All EX and All Touch mods"
+)]
+enum NotesArg {
+    /// Every ring note, slide head and slide path becomes a break.
+    AllBreak,
+    /// Every ring note and slide head becomes an EX note.
+    AllEx,
+    /// Taps, holds and slide heads become touches in the A area of their key.
+    AllTouch,
+}
+
+/// Mirrors, rotations and note changes made to the converted chart before it is written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Mods {
+    mirror: Option<MirrorArg>,
+    rotate: Option<i32>,
+    notes: Option<NotesArg>,
+}
+
+impl Mods {
+    /// Applies the mods to every chart of `document`, mirror first, and returns warnings for ring notes kept as
+    /// source text, which they leave as they were.
+    pub(crate) fn apply(self, document: &mut urg_urc::Document) -> Result<Vec<Diagnostic>> {
+        use urg_converter::transform::{NoteChange, Transform, apply, change_notes};
+        let transforms = [
+            self.mirror.map(|mirror| match mirror {
+                MirrorArg::LeftRight => Transform::MirrorLeftRight,
+                MirrorArg::UpDown => Transform::MirrorUpDown,
+            }),
+            self.rotate.map(|steps| Transform::Rotate { steps }),
+        ];
+        let change = self.notes.map(|notes| match notes {
+            NotesArg::AllBreak => NoteChange::AllBreak,
+            NotesArg::AllEx => NoteChange::AllEx,
+            NotesArg::AllTouch => NoteChange::AllTouch,
+        });
+        let mut diagnostics = Vec::new();
+        for chart in &mut document.charts {
+            let mut raw_notes = 0;
+            for transform in transforms.into_iter().flatten() {
+                raw_notes = apply(chart, transform)
+                    .with_context(|| format!("chart `{}`", chart.id))?
+                    .raw_notes;
+            }
+            if let Some(change) = change {
+                raw_notes = change_notes(chart, change).raw_notes;
+            }
+            if raw_notes > 0 {
+                diagnostics.push(Diagnostic::warning(
+                    "cli.mods.raw_notes",
+                    format!(
+                        "chart `{}`: {raw_notes} notes kept as source text were left as they were",
+                        chart.id
+                    ),
+                ));
+            }
+        }
+        Ok(diagnostics)
+    }
+}
+
 /// How to convert, from flags, a config file and a preset.
 #[derive(Debug, Clone, clap::Args)]
 struct ConversionArgs {
@@ -162,6 +236,16 @@ struct ConversionArgs {
     /// Use the settings of this preset from the config file. Flags given on the command line still win.
     #[arg(long)]
     preset: Option<String>,
+    /// Mirror the converted chart.
+    #[arg(long, value_enum)]
+    mirror: Option<MirrorArg>,
+    /// Turn the converted chart clockwise by this many eighths of a circle, one key on the ring; negative turns the
+    /// other way. Line charts only turn by half circles (4).
+    #[arg(long, allow_negative_numbers = true)]
+    rotate: Option<i32>,
+    /// Change every ring note of the converted chart.
+    #[arg(long, value_enum)]
+    notes: Option<NotesArg>,
 }
 
 impl ConversionArgs {
@@ -178,6 +262,9 @@ impl ConversionArgs {
             fireworks: self.fireworks,
             existing,
             name,
+            mirror: self.mirror,
+            rotate: self.rotate,
+            notes: self.notes,
         };
         config::settings(self.config.as_deref(), self.preset.as_deref(), flags)
     }
@@ -624,9 +711,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 bail!("--report needs a file name");
             }
             let loaded = load_level(input, *format, level.as_deref())?;
-            let options = conversion.settings(None, None)?.options();
-            let (document, converted) = adapt(&loaded, *to, *playfield, &options)?;
+            let settings = conversion.settings(None, None)?;
+            let (mut document, converted) = adapt(&loaded, *to, *playfield, &settings.options())?;
             let mut diagnostics = loaded.diagnostics.clone();
+            diagnostics.extend(settings.mods().apply(&mut document)?);
             diagnostics.extend(save(
                 &loaded,
                 &document,
@@ -728,6 +816,7 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
                 output: output.clone(),
                 playfield: *playfield,
                 options: settings.options(),
+                mods: settings.mods(),
                 existing: settings.existing.unwrap_or(batch::Existing::Error),
                 dry_run: *dry_run,
                 reports: *reports,
