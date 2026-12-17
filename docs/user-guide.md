@@ -424,7 +424,9 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 - **换耳机后打击音变晚。** 查看音频缓冲区和预计输出延迟。切换输出设备后，手动再测一次。
 - **越播越不同步。** 运行音画同步测试，比较长时间播放前后的偏差，检查时钟漂移。
 
-可以保存或导出结果，方便对比不同设备和设置。留意标为估算的数值。需要确认从按键到屏幕实际显示反馈的时间时，可用高速摄影同时记录按键和屏幕。
+每项结果显示中位数、平均值、抖动（多次测量的波动）和范围。时钟漂移按每分钟偏差多少显示，并标出偏差在这条趋势线上下晃动的幅度，至少需要连续播放 10 秒。
+
+可以保存或导出结果，方便对比不同设备和设置。留意标为估算的数值。输入延迟、视觉反馈延迟和打击音延迟从你的实际操作算起，软件无法单独测准，默认标为估算；用麦克风或高速摄影等方式在应用外测得时，可以改为实测。需要确认从按键到屏幕实际显示反馈的时间时，可用高速摄影同时记录按键和屏幕。
 
 ### 校准画面和触摸
 
@@ -903,7 +905,9 @@ Open the calibration center in Settings and start a test manually. Tests leave y
 - **Hit sounds seem late after switching headphones.** Check the audio buffer and estimated output latency. Run the test again manually after switching outputs.
 - **Audio and visuals drift apart.** Run the sync test and compare the offset at the start and end of a long playback session to check for clock drift.
 
-Save or export results to compare devices and settings. Look for values marked as estimates. To measure the time from a keypress to visible feedback, record the key and screen together using a high-speed camera.
+Each result shows the median, the mean, the jitter (how much repeated measurements vary) and the range. Clock drift shows how far audio and visuals move apart each minute, and how much they wander around that trend. It needs at least 10 seconds of continuous playback.
+
+Save or export results to compare devices and settings. Look for values marked as estimates. Input latency, visual feedback latency and hit sound latency start from your actual action, so software alone can't measure them exactly. They're marked as estimates unless you measured them outside the app, such as with a microphone or a high-speed camera. To measure the time from a keypress to visible feedback, record the key and screen together using a high-speed camera.
 
 ### Calibrate the picture and touches
 

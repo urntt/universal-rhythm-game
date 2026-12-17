@@ -24,6 +24,8 @@
 //!   judging again from it.
 //! - [`Monitor`] works out the performance monitor's frame rate, 1% low, frame times and stutters from frame
 //!   timings.
+//! - [`sync_check`] sums up the latency and sync self-check of the calibration center, with the clock drift over a
+//!   long run.
 //!
 //! Positions are song seconds: the time in the audio, with beat 0 at the chart's offset. They can be negative when
 //! the chart starts before the audio.
@@ -53,6 +55,7 @@ pub mod monitor;
 mod notes;
 mod offsets;
 mod resume;
+pub mod sync_check;
 mod timeline;
 mod transport;
 mod veil;

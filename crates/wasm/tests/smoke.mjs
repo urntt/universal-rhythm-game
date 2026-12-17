@@ -831,6 +831,17 @@ assert.equal(themeView.shade, "light");
 assert.deepEqual(JSON.parse(urg.resolveTheme(JSON.stringify({ blur: -1 }))).problems, ["blur"]);
 assert.throws(() => urg.resolveTheme("{}", "dim"), /invalid theme/);
 
+const drifting = Array.from({ length: 31 }, (_, second) => [second, second * 0.0001]);
+const selfCheck = JSON.parse(urg.syncCheck(JSON.stringify({ visual: [0.05, 0.07], drift: drifting })));
+assert.equal(selfCheck.summaries[0].measure, "visual");
+assert.equal(selfCheck.summaries[0].is_estimate, true);
+assert.ok(Math.abs(selfCheck.drift.per_minute - 0.006) < 1e-9);
+assert.deepEqual(
+    selfCheck.metrics.map((metric) => metric.name),
+    ["visual_latency", "visual_latency_jitter", "clock_drift", "clock_wander"],
+);
+assert.throws(() => urg.syncCheck(JSON.stringify({ late: [1] })), /invalid self-check/);
+
 const presetView = JSON.parse(urg.readJudgePreset(JSON.stringify({ name: "Wide", ring: { windows: 1.5 } })));
 assert.equal(presetView.preset.format, 1);
 assert.equal(presetView.preset.ring.touch, "keys");

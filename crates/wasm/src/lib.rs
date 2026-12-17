@@ -237,6 +237,9 @@ pub enum ApiError {
     /// Touch samples or a touch calibration are not JSON as `fitTouch` and `correctTouch` take them (D183).
     #[error("invalid touch calibration: {0}")]
     Touch(serde_json::Error),
+    /// Self-check samples are not JSON as `syncCheck` takes them (D186).
+    #[error("invalid self-check samples: {0}")]
+    SyncCheck(serde_json::Error),
     /// A judgment preset cannot be read as `readJudgePreset` takes it (D184).
     #[error("invalid judgment preset: {0}")]
     Preset(#[from] urg_gameplay::presets::PresetError),
@@ -3017,6 +3020,70 @@ pub fn resolve_theme(theme: &str, system: Option<&str>, artwork: Option<&[u8]>) 
         surface: shade.surface(),
         accent: theme.accent_color(artwork, shade),
         problems: theme.check(),
+    })
+}
+
+/// The samples a latency and sync self-check took (`syncCheck`, D186), in seconds.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SyncSamples {
+    /// From the player's action to the input event.
+    pub input: Vec<f64>,
+    /// From the input event to the judgment.
+    pub judge: Vec<f64>,
+    /// From the player's action to the feedback on screen.
+    pub visual: Vec<f64>,
+    /// From the player's action to the hitsound.
+    pub hitsound: Vec<f64>,
+    /// The sync offset at moments of the run, later picture positive.
+    pub sync: Vec<f64>,
+    /// `[seconds played, sync offset]` pairs over a long run, for the drift.
+    pub drift: Vec<(f64, f64)>,
+    /// The physical measures the host timed outside the app, such as with a microphone, so they are not estimates.
+    pub timed: Vec<urg_playback::sync_check::Measure>,
+}
+
+/// What a self-check comes to (`syncCheck`, D186).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SyncView {
+    /// A summary for each measure with samples, in the order of VISION's table.
+    pub summaries: Vec<urg_playback::sync_check::Summary>,
+    /// The drift, when the run was long enough.
+    pub drift: Option<urg_playback::sync_check::Drift>,
+    /// Every figure as a benchmark metric, to put into a report.
+    pub metrics: Vec<urg_playback::benchmark::Metric>,
+}
+
+/// Sums up the samples of a latency and sync self-check (D186): the physical measures are estimates unless
+/// `timed` names them.
+///
+/// # Errors
+///
+/// [`ApiError::SyncCheck`] for samples that are not such JSON.
+pub fn sync_check(samples: &str) -> Result<SyncView, ApiError> {
+    use urg_playback::sync_check::{Drift, Measure, Summary};
+    let samples: SyncSamples = serde_json::from_str(samples).map_err(ApiError::SyncCheck)?;
+    let summaries: Vec<Summary> = Measure::ALL
+        .into_iter()
+        .filter_map(|measure| {
+            let values = match measure {
+                Measure::Input => &samples.input,
+                Measure::Judge => &samples.judge,
+                Measure::Visual => &samples.visual,
+                Measure::Hitsound => &samples.hitsound,
+                Measure::Sync => &samples.sync,
+            };
+            let is_estimate = measure.is_physical() && !samples.timed.contains(&measure);
+            Summary::of(measure, values, is_estimate)
+        })
+        .collect();
+    let drift = Drift::fit(&samples.drift);
+    let mut metrics: Vec<_> = summaries.iter().flat_map(Summary::metrics).collect();
+    metrics.extend(drift.iter().flat_map(Drift::metrics));
+    Ok(SyncView {
+        summaries,
+        drift,
+        metrics,
     })
 }
 

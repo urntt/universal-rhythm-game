@@ -453,6 +453,18 @@ pub fn resolve_theme(theme: &str, system: Option<String>, artwork: Option<Vec<u8
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// Sums up a latency and sync self-check (D186). `samples` is JSON `{input, judge, visual, hitsound, sync, drift,
+/// timed}`, each optional: the first five are arrays of seconds, `drift` is `[[seconds played, sync offset]]` over a
+/// long run and `timed` names the physical measures (`input`, `visual`, `hitsound`) the host timed outside the app.
+/// Returns JSON `{summaries, drift, metrics}`: a `{measure, is_estimate, count, median, mean, jitter, min, max}` for
+/// each measure with samples, the drift `{per_minute, start, wander, span, count}` or `null` for a run under 10
+/// seconds, and every figure as benchmark metrics. Throws for samples that cannot be read.
+#[wasm_bindgen(js_name = syncCheck)]
+pub fn sync_check(samples: &str) -> Result<String, JsError> {
+    let view = crate::sync_check(samples).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
 /// Reads a saved or shared judgment preset (D184), as JSON `{preset, problems}`. `preset` has every setting filled
 /// in: `{format, name, ring: {mode, strictness, windows, buttons, touch, slide}, falling: {windows}, touch_area}`,
 /// with the names `ringJudge` takes, so a page passes `ring` to `ringJudge` and `falling.windows` to `keyJudge`.

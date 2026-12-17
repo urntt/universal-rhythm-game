@@ -1975,3 +1975,17 @@ fn a_judgment_preset_reads_with_its_problems() {
         Err(ApiError::Preset(urg_gameplay::presets::PresetError::Newer(9)))
     ));
 }
+
+#[test]
+fn a_self_check_marks_physical_measures_as_estimates_unless_timed() {
+    let view =
+        crate::sync_check(r#"{"input":[0.01,0.02],"judge":[0.001],"hitsound":[0.03],"timed":["hitsound"]}"#).unwrap();
+    let estimates: Vec<_> = view.summaries.iter().map(|summary| summary.is_estimate).collect();
+    assert_eq!(estimates, [true, false, false]);
+    assert!(view.drift.is_none());
+    assert_eq!(view.metrics.len(), 6);
+    assert!(matches!(
+        crate::sync_check(r#"{"late":[1]}"#),
+        Err(ApiError::SyncCheck(_))
+    ));
+}
