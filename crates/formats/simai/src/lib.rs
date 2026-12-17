@@ -41,7 +41,7 @@ use urg_urc::{
     Timing,
 };
 
-pub use parse::{ParsedChart, Signature, parse_chart};
+pub use parse::{Comment, ParsedChart, Signature, parse_chart};
 pub use write::write_chart;
 
 /// The format ID, also used as the extension namespace for Simai-only data.
@@ -305,6 +305,14 @@ impl ChartFormat for Simai {
                     .collect();
                 data.insert("signatures".into(), Value::Array(signatures));
             }
+            if !parsed.comments.is_empty() {
+                let comments = parsed
+                    .comments
+                    .iter()
+                    .map(|comment| serde_json::json!({ "beat": comment.beat.to_string(), "text": comment.text }))
+                    .collect();
+                data.insert("comments".into(), Value::Array(comments));
+            }
             chart.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
             document.charts.push(chart);
         }
@@ -433,7 +441,12 @@ impl ChartFormat for Simai {
                 .and_then(|data| data.get("signatures"))
                 .map(signatures_from)
                 .unwrap_or_default();
-            let (text, chart_diagnostics) = write::write_chart(&chart.id, &chart.timing.tempo, ring, end, &signatures);
+            let comments = chart_extension(chart)
+                .and_then(|data| data.get("comments"))
+                .map(comments_from)
+                .unwrap_or_default();
+            let (text, chart_diagnostics) =
+                write::write_chart(&chart.id, &chart.timing.tempo, ring, end, &signatures, &comments);
             if urg_core::diagnostics::has_errors(&chart_diagnostics) {
                 return Err(FormatError::Overflow(chart.id.clone()));
             }
@@ -466,6 +479,21 @@ fn signatures_from(value: &Value) -> Vec<Signature> {
                 beat: entry.get("beat")?.as_str()?.parse().ok()?,
                 numerator: part(entry, "numerator")?,
                 denominator: part(entry, "denominator")?,
+            })
+        })
+        .collect()
+}
+
+/// Reads the `comments` extension field, skipping entries that are not well formed.
+fn comments_from(value: &Value) -> Vec<Comment> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            Some(Comment {
+                beat: entry.get("beat")?.as_str()?.parse().ok()?,
+                text: entry.get("text")?.as_str()?.to_owned(),
             })
         })
         .collect()
@@ -602,6 +630,47 @@ mod tests {
         assert!(written.contains("||s5/8\n"), "{written}");
         let (first, second) = round_trip(text);
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn comments_are_written_back_at_their_beats() {
+        let text = "&inote_1=(120){4}|| intro\n1,2,||chorus starts\n3,4, ||  two spaces\n5,E\n";
+        let document = Simai.import(text.as_bytes()).unwrap().document;
+        let exported = Simai.export(&document, &ExportOptions::default()).unwrap();
+        let written = String::from_utf8(exported.bytes).unwrap();
+        assert!(written.contains("|| intro\n(120)"), "{written}");
+        assert!(written.contains("||chorus starts\n3"), "{written}");
+        assert!(written.contains("||  two spaces\n5"), "{written}");
+        let (first, second) = round_trip(text);
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn a_comment_is_never_written_as_a_signature_or_across_lines() {
+        let mut document = Simai.import(b"&inote_1=(120){4}1,2,E\n").unwrap().document;
+        let comments = serde_json::json!([
+            { "beat": "1", "text": "see the chorus" },
+            { "beat": "1", "text": "two\nlines" },
+            { "beat": "-1", "text": "before the chart" },
+            { "beat": "x", "text": "unreadable beat" },
+        ]);
+        let mut data = chart_extension(&document.charts[0]).cloned().unwrap_or_default();
+        data.insert("comments".into(), comments);
+        document.charts[0]
+            .extensions
+            .insert_object(FORMAT_ID, EXTENSION_VERSION, data);
+        let written = String::from_utf8(Simai.export(&document, &ExportOptions::default()).unwrap().bytes).unwrap();
+        assert!(written.contains("|| see the chorus\n||two lines\n2"), "{written}");
+        assert!(
+            !written.contains("before") && !written.contains("unreadable"),
+            "{written}"
+        );
+        let read = Simai.import(written.as_bytes()).unwrap();
+        assert!(
+            read.diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.code != "simai.invalid_signature")
+        );
     }
 
     #[test]

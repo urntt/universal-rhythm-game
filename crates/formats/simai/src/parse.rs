@@ -33,6 +33,8 @@ pub struct ParsedChart {
     pub end_beat: Option<Rational>,
     /// Time signatures from `||s3/4` comments, in text order.
     pub signatures: Vec<Signature>,
+    /// Other `||` comments, in text order.
+    pub comments: Vec<Comment>,
     /// Problems found.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -46,6 +48,16 @@ pub struct Signature {
     pub numerator: u32,
     /// The note value of one beat.
     pub denominator: u32,
+}
+
+/// A `||` comment other than a time signature. It is kept so that writing the chart back does not drop the author's
+/// notes; it has no effect on play.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comment {
+    /// The beat the text has reached where the comment starts.
+    pub beat: Rational,
+    /// What follows `||` up to the end of the line, without trailing whitespace.
+    pub text: String,
 }
 
 /// The value MajSimai uses for a part of a `||s` signature that cannot be read.
@@ -819,6 +831,11 @@ pub fn parse_chart(
                         beat: state.beat,
                         numerator,
                         denominator,
+                    });
+                } else if let Some(text) = comment.strip_prefix("||") {
+                    state.chart.comments.push(Comment {
+                        beat: state.beat,
+                        text: text.trim_end().to_owned(),
                     });
                 }
             }

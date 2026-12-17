@@ -14,7 +14,7 @@ use urg_urc::ring::{
 };
 
 use crate::FORMAT_ID;
-use crate::parse::Signature;
+use crate::parse::{Comment, Signature};
 
 fn gcd(mut a: i128, mut b: i128) -> i128 {
     a = a.abs();
@@ -393,6 +393,7 @@ pub fn write_chart(
     ring: &RingPlayfield,
     end_beat: Option<Rational>,
     signatures: &[Signature],
+    comments: &[Comment],
 ) -> (String, Vec<Diagnostic>) {
     let mut writer = Writer {
         tempo,
@@ -463,6 +464,14 @@ pub fn write_chart(
         signature_at.insert(signature.beat, *signature);
     }
     positions.extend(signature_at.keys().copied());
+    let mut comments_at: BTreeMap<Rational, Vec<&str>> = BTreeMap::new();
+    for comment in comments
+        .iter()
+        .filter(|comment| !comment.beat.is_negative() && end_beat.is_none_or(|end| comment.beat <= end))
+    {
+        comments_at.entry(comment.beat).or_default().push(&comment.text);
+    }
+    positions.extend(comments_at.keys().copied());
     if let Some(end) = end_beat {
         positions.insert(end);
     }
@@ -482,6 +491,15 @@ pub fn write_chart(
                 text.push('\n');
             }
             let _ = writeln!(text, "||s{}/{}", signature.numerator, signature.denominator);
+        }
+        for comment in comments_at.get(&position).into_iter().flatten() {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            // A comment runs to the end of its line, and one that starts with `s` would be read as a signature.
+            let comment = comment.replace(['\r', '\n'], " ");
+            let space = if comment.starts_with('s') { " " } else { "" };
+            let _ = writeln!(text, "||{space}{comment}");
         }
         if let Some(bpm) = tempo_at.get(&position) {
             let bpm = writer.decimal("BPM", *bpm, None);
