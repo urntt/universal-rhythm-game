@@ -1964,6 +1964,7 @@ dependencies = [
  "urg-format-rpe",
  "urg-format-simai",
  "urg-gameplay",
+ "urg-playback",
  "urg-urc",
  "zip",
 ]
