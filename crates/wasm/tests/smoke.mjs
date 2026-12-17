@@ -532,4 +532,14 @@ assert.equal(JSON.parse(urg.respondToLeaving("play", "focus_lost", noFocusRule))
 assert.equal(JSON.parse(urg.respondToInterruption("practice", "audio_device_lost")).keep_practice_range, true);
 assert.throws(() => urg.respondToLeaving("lobby", "locked"));
 
+const cached = JSON.stringify([
+    { key: "cover", category: "cover", bytes: 10, last_used: 0, is_derived: true, made_from: { "chart:a": "h0" } },
+    { key: "playing", category: "audio", bytes: 99, last_used: 0, is_in_use: true, is_derived: true },
+]);
+assert.deepEqual(JSON.parse(urg.releaseCache(cached, 600000)), ["cover"]);
+assert.deepEqual(JSON.parse(urg.staleCache(cached, JSON.stringify({ "chart:a": "h1" }))), ["cover"]);
+assert.deepEqual(JSON.parse(urg.cacheUsage(cached)).audio, { items: 1, bytes: 99, clearable_bytes: 0 });
+assert.deepEqual(JSON.parse(urg.clearCache(cached, "[]")), ["cover"]);
+assert.throws(() => urg.clearCache("{}", "[]"));
+
 console.log("urg-wasm smoke test passed");

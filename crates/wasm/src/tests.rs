@@ -1380,3 +1380,21 @@ fn background_responses_take_names_and_settings() {
     assert!(crate::respond_to_leaving("lobby", "locked", None).is_err());
     assert!(crate::respond_to_interruption("play", "storm").is_err());
 }
+
+#[test]
+fn cache_helpers_take_entries_as_json() {
+    let entries = r#"[
+        {"key": "cover", "category": "cover", "bytes": 10, "last_used": 0, "is_derived": true,
+         "made_from": {"chart:a": "h0"}},
+        {"key": "chart", "category": "chart", "bytes": 50, "last_used": 900000}
+    ]"#;
+    assert_eq!(crate::release_cache(entries, 900_000, None).unwrap(), ["cover"]);
+    assert_eq!(
+        crate::release_cache(entries, 900_000, Some(r#"{"bytes": 20, "idle": null}"#)).unwrap(),
+        ["cover", "chart"]
+    );
+    assert_eq!(crate::stale_cache(entries, r#"{"chart:a": "h1"}"#).unwrap(), ["cover"]);
+    assert_eq!(crate::cache_usage(entries).unwrap()["cover"].clearable_bytes, 10);
+    assert_eq!(crate::clear_cache(entries, "[]").unwrap(), ["cover"]);
+    assert!(crate::clear_cache("{}", "[]").is_err());
+}

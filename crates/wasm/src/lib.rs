@@ -258,6 +258,10 @@ pub enum ApiError {
     /// The device's capabilities or the player's choices are not JSON as `planFallbacks` takes them.
     #[error("invalid fallback data: {0}")]
     Fallback(serde_json::Error),
+    /// Cache entries, limits, versions or categories are not JSON as `releaseCache`, `staleCache`, `cacheUsage` and
+    /// `clearCache` take them.
+    #[error("invalid cache data: {0}")]
+    Cache(serde_json::Error),
     /// A scene, a way of leaving, an interruption or background settings are not as `respondToLeaving` and
     /// `respondToInterruption` take them.
     #[error("invalid background data: {0}")]
@@ -2201,6 +2205,54 @@ pub fn plan_fallbacks(device: &str, choices: &str) -> Result<urg_platform::fallb
     let device = serde_json::from_str(device).map_err(ApiError::Fallback)?;
     let choices = serde_json::from_str(choices).map_err(ApiError::Fallback)?;
     Ok(urg_platform::fallback::plan(&device, &choices))
+}
+
+fn cache_entries(entries: &str) -> Result<Vec<urg_storage::cache::Entry>, ApiError> {
+    serde_json::from_str(entries).map_err(ApiError::Cache)
+}
+
+/// The keys of the cached items to drop at `now` (`urg_storage::cache::release`, D144), with `limits` as JSON or
+/// the memory cache's defaults.
+///
+/// # Errors
+///
+/// [`ApiError::Cache`] for entries or limits that are not JSON as [`urg_storage::cache::Entry`] and
+/// [`urg_storage::cache::Limits`].
+pub fn release_cache(entries: &str, now: i64, limits: Option<&str>) -> Result<Vec<String>, ApiError> {
+    let limits = match limits {
+        Some(limits) => serde_json::from_str(limits).map_err(ApiError::Cache)?,
+        None => urg_storage::cache::Limits::default(),
+    };
+    Ok(urg_storage::cache::release(&cache_entries(entries)?, now, &limits))
+}
+
+/// The keys of the derived items that no longer match `current`, a JSON object of versions (D144).
+///
+/// # Errors
+///
+/// [`ApiError::Cache`] for entries or versions that are not such JSON.
+pub fn stale_cache(entries: &str, current: &str) -> Result<Vec<String>, ApiError> {
+    let current = serde_json::from_str(current).map_err(ApiError::Cache)?;
+    Ok(urg_storage::cache::stale(&cache_entries(entries)?, &current))
+}
+
+/// How much each category of `entries` takes (D144).
+///
+/// # Errors
+///
+/// [`ApiError::Cache`] for entries that are not such JSON.
+pub fn cache_usage(entries: &str) -> Result<BTreeMap<String, urg_storage::cache::Usage>, ApiError> {
+    Ok(urg_storage::cache::usage(&cache_entries(entries)?))
+}
+
+/// The keys of the items that clearing `categories`, a JSON array of names, removes (D144).
+///
+/// # Errors
+///
+/// [`ApiError::Cache`] for entries or categories that are not such JSON.
+pub fn clear_cache(entries: &str, categories: &str) -> Result<Vec<String>, ApiError> {
+    let categories: Vec<String> = serde_json::from_str(categories).map_err(ApiError::Cache)?;
+    Ok(urg_storage::cache::clear(&cache_entries(entries)?, &categories))
 }
 
 fn background_name<T: serde::de::DeserializeOwned>(name: &str) -> Result<T, ApiError> {

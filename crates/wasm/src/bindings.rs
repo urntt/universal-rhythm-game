@@ -172,6 +172,41 @@ pub fn plan_fallbacks(device: &str, choices: &str) -> Result<String, JsError> {
     serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
 }
 
+/// The keys of the cached items to drop at `now`, in milliseconds since the Unix epoch (D144), as a JSON array in
+/// the order to drop them. `entries` is a JSON array of `{key, category, bytes, last_used, is_in_use,
+/// is_preloaded, is_derived, made_from}`; `limits` is `{bytes, idle}`, or no size limit and five minutes idle.
+/// Throws for JSON that is not as the docs describe.
+#[wasm_bindgen(js_name = releaseCache)]
+pub fn release_cache(entries: &str, now: f64, limits: Option<String>) -> Result<String, JsError> {
+    #[allow(clippy::cast_possible_truncation)]
+    let keys = crate::release_cache(entries, now as i64, limits.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&keys).map_err(|error| js_error(&error.into()))
+}
+
+/// The keys of the derived cached items that no longer match `current`, a JSON object from what items are made
+/// from to its version now (D144), as a JSON array. Throws for JSON that is not as the docs describe.
+#[wasm_bindgen(js_name = staleCache)]
+pub fn stale_cache(entries: &str, current: &str) -> Result<String, JsError> {
+    let keys = crate::stale_cache(entries, current).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&keys).map_err(|error| js_error(&error.into()))
+}
+
+/// How much each category of cached items takes (D144), as a JSON object from category to `{items, bytes,
+/// clearable_bytes}`. Throws for JSON that is not as the docs describe.
+#[wasm_bindgen(js_name = cacheUsage)]
+pub fn cache_usage(entries: &str) -> Result<String, JsError> {
+    let usage = crate::cache_usage(entries).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&usage).map_err(|error| js_error(&error.into()))
+}
+
+/// The keys of the cached items that clearing `categories`, a JSON array of names or `[]` for all, removes: only
+/// derived items not in use (D144). Throws for JSON that is not as the docs describe.
+#[wasm_bindgen(js_name = clearCache)]
+pub fn clear_cache(entries: &str, categories: &str) -> Result<String, JsError> {
+    let keys = crate::clear_cache(entries, categories).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&keys).map_err(|error| js_error(&error.into()))
+}
+
 /// What to do when the player leaves the page in `scene` (D143), as JSON `{pause, keep_practice_range,
 /// save_project, rendering, resumes_on_return, resync}`. `scene` is `menu`, `preview`, `play`, `practice` or
 /// `editor`; `away` is `focus_lost`, `minimized`, `background` or `locked`; `settings` is JSON as the docs describe,

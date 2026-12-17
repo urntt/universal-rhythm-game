@@ -132,7 +132,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 2. **准备谱面。** 完整应用包含所有内置功能。要用的谱面和配套素材需另行下载，也可以直接准备本地谱面包。
 3. **验证离线使用。** 断网后重新打开 URG，试着打开目标谱面并使用需要的功能。缺少模块或素材时，联网补齐。
 
-可在网页端查看存储占用并按类别清理缓存。新版本可以在后台下载，由你决定何时更新。
+可在网页端查看存储占用并按类别清理缓存。清理只删除可以重新生成的数据，如预编译谱面和解码后的封面，不会删除原始谱面、素材和你的编辑内容；正在使用的项目也会保留。新版本可以在后台下载，由你决定何时更新。
 
 ## 选择更新渠道和试用新功能
 
@@ -410,7 +410,7 @@ By default, URG downloads each module when you first use its features. Before go
 2. **Prepare your charts.** The full app includes all built-in features. Download charts and their assets separately or bring local chart packages.
 3. **Check your setup.** Disconnect, reopen URG, and try the features you need with your chosen chart. Reconnect to download any missing modules or assets.
 
-You can review storage usage and clear cached data by category. Updates can download in the background. You choose when to apply them.
+You can review storage usage and clear cached data by category. Clearing removes only data URG can rebuild, such as precompiled charts and decoded covers. Your original charts, assets, and edits stay, and so does anything in use. Updates can download in the background. You choose when to apply them.
 
 ## Choose an update channel and try new features
 

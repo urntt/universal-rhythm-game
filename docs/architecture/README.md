@@ -35,7 +35,7 @@ crates/gameplay (urg-gameplay)：判定与计分，依赖 crates/playback 和 cr
 crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crates/urc
 crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay 和 crates/urc
 crates/input (urg-input)：键盘绑定，不依赖其他包
-crates/storage (urg-storage)：本地数据存储、离线备份与安全模式，不依赖其他包
+crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理与安全模式，不依赖其他包
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理，不依赖其他包
 crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、storage、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
@@ -145,6 +145,8 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 ### urg-storage
 
 本地数据存储（D135）。`backup` 模块对应 VISION 的[离线备份与恢复](../../VISION.md#离线备份与恢复)。宿主把数据文件列成 `Entry`：相对数据文件夹的路径、所属 `Category`（设置与设备配置、成绩与统计、曲库索引与曲单、谱面文件与素材、回放与录像、皮肤模板与插件、制谱工程，与 VISION 的七项对应）、内容哈希和大小。`plan_backup(id, now, files, categories, chain)` 在没有旧备份时规划完整备份，复制所选类别的全部文件；给出从完整备份开始的备份链时规划增量备份，只复制内容或类别变了的文件，并记下所选类别中已经不在的路径，没选的类别沿用链中的状态。增量备份不能加入完整备份没有的类别，要加就重新做完整备份。宿主复制文件后连同计划给出的 `Manifest` 一起保存。`restore(chain, categories, local)` 读出备份链最后的状态，列出所选类别中每个文件该从哪个备份取，本机已有相同哈希的文件跳过，所以可以只迁移成绩和曲单而保留新设备的校准。`is_due(last, every, now)` 判断定时自动备份是否到期，时钟被调回到上次备份之前也算到期。链的开头不是完整备份、中间断开、出现第二个完整备份或同一路径出现两次时返回 `BackupError`。
+
+`cache` 模块对应[资源加载与内存管理](../../VISION.md#资源加载与内存管理)和[预编译与缓存](../../VISION.md#预编译与缓存)（D144）。宿主把内存或磁盘缓存中的项目列成 `Entry`：类别、大小、上次使用时间、是否正在使用、是否手动预加载、是否为可重新生成的派生数据，以及它由什么生成（如 `chart:<id>` 对应内容哈希、`algorithm:timing` 对应算法版本）。`release(entries, now, limits)` 先释放超过闲置时长（默认 5 分钟）的项目，再在超过容量上限时从最久未用的开始释放，预加载的项目最后才释放，正在使用的不释放；`stale(entries, current)` 只挑出生成依据变了或已不存在的派生项目；`usage` 按类别统计项目数、总大小和可清理的大小；`clear(entries, categories)` 只清除不在使用中的派生数据，原始谱面、素材和编辑内容不受影响。
 
 `launch` 模块对应[错误恢复与崩溃报告](../../VISION.md#错误恢复与崩溃报告)中的异常退出提示和[安全模式](../../VISION.md#安全模式)（D139）。宿主在磁盘上保存 `Launches`，每次改动后写回：启动时调用 `start(now, version, safe_mode)`，启动过程中用 `reach(stage)` 记下到达的阶段，可以使用时调用 `ready()`，玩家退出时调用 `exit()`。没走到 `exit` 的运行算异常退出，没走到 `ready` 的算启动失败。`start` 返回的 `StartCheck` 说明上次是否异常退出、是否启动失败、停在哪个阶段、连续失败了几次、是否换了版本，启动失败时建议进入安全模式。安全模式下的 `SafeMode` 按顺序记下玩家重新启用的插件、皮肤和图形选项（`Item`），`filter` 从设置中启用的项目里挑出本次运行允许的部分，不改设置本身；安全模式下启动失败时，最后重新启用的一项就是 `suspect`。记录最多保留 20 次运行。
 
