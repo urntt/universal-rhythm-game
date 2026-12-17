@@ -1020,6 +1020,46 @@ impl JsChart {
         serde_json::to_string(&ids).map_err(|error| js_error(&error.into()))
     }
 
+    /// Copies notes and judgment lines out of the chart with the ID `chart`, or the first chart (D172), and returns
+    /// the clip as JSON `{ring_notes, lines, line_notes, start, unparented}` for `paste`. `selection` is JSON
+    /// `{ring_notes, lines, line_notes}`, each a list of object IDs and each optional; a selected line comes with its
+    /// notes. `start` is the earliest beat in the clip and `unparented` lists the copied lines that lost their
+    /// parent. Throws for a selection that cannot be read or an ID the chart does not have.
+    pub fn copy(&self, selection: &str, chart: Option<String>) -> Result<String, JsError> {
+        let selection = serde_json::from_str(selection).map_err(|error| js_error(&crate::ApiError::ClipJson(error)))?;
+        let clip = self
+            .0
+            .copy(chart.as_deref(), &selection)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&clip).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Pastes a clip from `copy` into the chart with the ID `chart`, or the first chart, as one undoable step called
+    /// `label` (D172), and returns the IDs of the notes and lines it created as a JSON array. Every beat moves by
+    /// `offset`, a beat such as `"2"` or `"-3/2"`; to paste at the cursor, pass the cursor minus the clip's `start`.
+    /// Line notes copied on their own go on the line `line`. Pasted notes and lines get fresh IDs and are edited on
+    /// their own. Throws for a clip or an offset that cannot be read, line notes without a line, a paste before beat
+    /// 0, or an edit that cannot be applied, leaving the chart as it was.
+    pub fn paste(
+        &mut self,
+        label: &str,
+        clip: &str,
+        offset: &str,
+        chart: Option<String>,
+        line: Option<u32>,
+    ) -> Result<String, JsError> {
+        let clip = serde_json::from_str(clip).map_err(|error| js_error(&crate::ApiError::ClipJson(error)))?;
+        let offset = offset
+            .parse()
+            .map_err(|error| js_error(&crate::ApiError::Offset(error)))?;
+        let line = line.map(|line| urg_urc::ObjectId(line.into()));
+        let ids = self
+            .0
+            .paste(label, chart.as_deref(), &clip, line, offset)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&ids).map_err(|error| js_error(&error.into()))
+    }
+
     /// Mirrors or rotates the chart with the ID `chart`, or the first chart, as one undoable step called `label`. `transform` is JSON such as
     /// `{"kind": "mirror_left_right"}`, `{"kind": "mirror_up_down"}` or `{"kind": "rotate", "steps": 2}` (eighths of a
     /// circle clockwise; line charts take only half circles). Returns JSON `{"raw_notes"}`, the ring notes kept as

@@ -1477,6 +1477,37 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn copied_notes_paste_as_one_step() {
+    let mut chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    let notes: Vec<_> = chart.chart(None).unwrap().ring.as_ref().unwrap().notes[..2]
+        .iter()
+        .map(|note| note.id)
+        .collect();
+    let selection = urg_editor::clipboard::Selection {
+        ring_notes: notes,
+        ..Default::default()
+    };
+    let clip = chart.copy(None, &selection).unwrap();
+    let before = chart.chart(None).unwrap().ring.as_ref().unwrap().notes.len();
+    let ids = chart
+        .paste("Paste", None, &clip, None, urg_core::Rational::from(400))
+        .unwrap();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(
+        chart.chart(None).unwrap().ring.as_ref().unwrap().notes.len(),
+        before + 2
+    );
+    assert!(matches!(
+        chart.paste("Paste", None, &clip, None, urg_core::Rational::from(-100_000)),
+        Err(ApiError::Clip(urg_editor::clipboard::ClipError::BeforeStart))
+    ));
+    assert!(matches!(
+        chart.copy(Some("none"), &selection),
+        Err(ApiError::UnknownChart(_))
+    ));
+}
+
+#[test]
 fn versions_compare_by_object_id() {
     use urg_editor::compare::{Change, Item};
     let mut document = urg_urc::Document::new();

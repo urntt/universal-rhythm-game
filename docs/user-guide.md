@@ -200,6 +200,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 在版本历史中选中两个版本，可以查看两者之间新增、删除和修改的内容：曲目信息、资源、各难度的设置，以及具体的音符和判定线。修改会注明改了哪一项，例如拍位或键位；点击一条差异可以跳到对应的音符或判定线。整张新增或删除的难度只显示一条。恢复历史版本时，可以选择覆盖当前工程，或另存为副本。
 
+## 在难度之间复制音符和判定线
+
+选中音符或判定线后复制，切到另一个难度，在光标处粘贴。整条判定线会连同它的动画和音符一起复制，单独复制的判定线音符会放到你选中的判定线上。粘贴的内容可以一步撤销，之后与原来的音符互不影响。复制的判定线不保留父线，工作台会列出这些判定线，你可以重新指定父线。新建难度时，也可以直接复制整个已有难度。
+
 ## 用自动演示观察手法
 
 在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
@@ -607,6 +611,10 @@ If the original path changes too, the workbench marks a conflict and keeps your 
 ## Compare two versions of a project
 
 Select two versions in the version history to see what was added, removed and changed between them: the song details, resources, each difficulty's settings, and the individual notes and judgment lines. A change says what was changed, such as the beat or the key, and selecting it takes you to that note or line. A difficulty added or removed as a whole shows as one entry. When you restore an older version, you can replace the current project or save it as a copy.
+
+## Copy notes and judgment lines between difficulties
+
+Select notes or judgment lines, copy them, switch to another difficulty and paste at the cursor. A whole judgment line comes with its animations and notes, and line notes copied on their own go on the judgment line you pick. You can undo a paste in one step, and the pasted notes are edited independently of the originals from then on. Copied judgment lines lose their parent line, and the workbench lists them so you can assign a parent again. To start a new difficulty, you can also copy a whole existing one.
 
 ## Study a pattern with Auto Play
 

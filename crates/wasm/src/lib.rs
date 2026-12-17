@@ -189,6 +189,15 @@ pub enum ApiError {
     /// A result could not be turned into JSON.
     #[error("cannot write JSON: {0}")]
     Json(#[from] serde_json::Error),
+    /// A selection or a clip is not JSON as `Chart.copy` and `Chart.paste` take them (D172).
+    #[error("invalid selection or clip: {0}")]
+    ClipJson(serde_json::Error),
+    /// A paste offset is not a beat such as `"-3/2"` (D172).
+    #[error("invalid paste offset: {0}")]
+    Offset(urg_core::RationalError),
+    /// Copying or pasting notes and lines failed (D172).
+    #[error(transparent)]
+    Clip(#[from] urg_editor::clipboard::ClipError),
     /// No chart of the document has the ID asked for, or the document has no charts.
     #[error("no chart has the ID `{0}`")]
     UnknownChart(String),
@@ -686,6 +695,42 @@ impl Chart {
     /// Returns [`ApiError::Edit`] when an edit cannot be applied, leaving the chart and its history as they were.
     pub fn edit(&mut self, label: &str, edits: Vec<Edit>) -> Result<Vec<ObjectId>, ApiError> {
         Ok(self.project.apply(label, edits)?)
+    }
+
+    /// Copies the `selection` out of the chart with the ID `chart`, or the first chart (`urg_editor::clipboard`,
+    /// D172).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart and [`ApiError::Clip`] for a selected ID the chart
+    /// does not have.
+    pub fn copy(
+        &self,
+        chart: Option<&str>,
+        selection: &urg_editor::clipboard::Selection,
+    ) -> Result<urg_editor::clipboard::Clip, ApiError> {
+        Ok(urg_editor::clipboard::copy(self.chart(chart)?, selection)?)
+    }
+
+    /// Pastes `clip` into the chart with the ID `chart`, or the first chart, with every beat moved by `offset` and
+    /// line notes copied on their own put on `line`, as one undoable step called `label`, and returns the IDs of the
+    /// notes and lines it created, in order (`urg_editor::clipboard`, D172).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart, [`ApiError::Clip`] when the clip cannot be pasted
+    /// so, and [`ApiError::Edit`] when an edit cannot be applied, leaving the chart as it was.
+    pub fn paste(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        clip: &urg_editor::clipboard::Clip,
+        line: Option<ObjectId>,
+        offset: urg_core::Rational,
+    ) -> Result<Vec<ObjectId>, ApiError> {
+        let chart = self.chart(chart)?.id.clone();
+        let edits = urg_editor::clipboard::paste(clip, &chart, line, offset)?;
+        self.edit(label, edits)
     }
 
     /// Mirrors or rotates the chart with the ID `chart`, or the first chart, as one undoable step called `label`, and

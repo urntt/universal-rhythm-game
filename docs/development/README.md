@@ -95,7 +95,7 @@ cargo bench -p urg-tests --bench pipeline -- convert
 | `urg-format-pez` | `crates/formats/pez` | Phira 谱面包（`.pez`）的信息文件与包内谱面读写 |
 | `urg-format-adx` | `crates/formats/adx` | AstroDX 谱面包（`.adx`）的关卡文件夹读写 |
 | `urg-converter` | `crates/converter` | 圆环式与判定线玩法互转，生成可定位的转换报告 |
-| `urg-editor` | `crates/editor` | 按 ID 编辑谱面，整个工程共用的撤销与重做历史，自动保存、备份轮换与恢复，压力测试谱生成，跨玩法属性同步，版本对比 |
+| `urg-editor` | `crates/editor` | 按 ID 编辑谱面，整个工程共用的撤销与重做历史，自动保存、备份轮换与恢复，压力测试谱生成，跨玩法属性同步，版本对比，跨难度复制与粘贴 |
 | `urg-playback` | `crates/playback` | 播放、暂停、定位、倍率和 A–B 循环，按秒、拍、小节或帧移动，查找某段时间内的音符，性能监视器的帧率统计，基准测试报告的保存与对比 |
 | `urg-analyzer` | `crates/analyzer` | 谱面分析：音符密度、多押、长音符、节奏和变速，汇总为难度雷达 |
 | `urg-video` | `crates/video` | 视频播放策略：背景视频在歌曲时间轴上的位置、循环与结束，以及解码帧显示、等待、丢弃或重新定位的规则 |
