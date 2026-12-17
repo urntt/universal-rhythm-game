@@ -1,0 +1,913 @@
+//! The key judge of ring charts.
+
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+use urg_core::Span;
+use urg_playback::Timeline;
+use urg_urc::ring::{Key, RingNoteKind, SlideHead, TouchArea};
+use urg_urc::{Chart, ObjectId};
+
+use super::{FRAME, Grade, Group, Kind, Score, Timing};
+use crate::JudgeError;
+
+/// How many frames from its time a press can hit a Tap, Hold or slide head.
+const BUTTON_WINDOW: f64 = 9.0;
+/// How many frames early a press can hit a Touch or Touch Hold.
+const TOUCH_EARLY_WINDOW: f64 = 9.0;
+/// How many frames late a press can hit a Touch or Touch Hold.
+const TOUCH_LATE_WINDOW: f64 = 18.0;
+/// How many frames from its time a press sets off a Tap or Hold mine.
+const BUTTON_MINE_WINDOW: f64 = 3.0;
+/// The start of a Hold that is not checked, in frames.
+const BUTTON_HOLD_IGNORED: f64 = 6.0;
+/// The start of a Touch Hold that is not checked, in frames.
+const TOUCH_HOLD_IGNORED: f64 = 15.0;
+/// The end of a Hold or Touch Hold that is not checked, in frames.
+const HOLD_TAIL_IGNORED: f64 = 12.0;
+/// How long a Hold key may be up without it counting, in frames.
+const HOLD_RELEASE_FORGIVEN: f64 = 2.0;
+/// The lane of notes that any key plays.
+const ANY_KEY: usize = 8;
+
+/// How Touches and Touch Holds are played in [`KeyJudge`]. The player picks one; none is the default, since
+/// playing them automatically must be the player's own choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TouchScheme {
+    /// Touches are played for the player and are Critical Perfects.
+    Auto,
+    /// A new press of any key that hits no Tap, Hold or slide head of its own key hits the earliest Touch, and a
+    /// Touch Hold is held by holding any key.
+    AnyKey,
+    /// A Touch is hit by the key with the number of its area, as key 3 for `A3`, `B3`, `D3` and `E3`; the center
+    /// area `C` has no number and is played by any key as in [`TouchScheme::AnyKey`].
+    Keys,
+}
+
+/// How slide paths are played in [`KeyJudge`]. The player picks one; none is the default, since playing them
+/// automatically must be the player's own choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SlideScheme {
+    /// Paths are completed for the player and are Critical Perfects.
+    Auto,
+    /// Holding any key while the star moves completes the path; the share of the time a key was down grades it as
+    /// it grades a Hold whose head was a Critical Perfect, and below 5% the path is a Miss.
+    HoldAnyKey,
+}
+
+/// How [`KeyJudge`] plays the notes that have no key of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Schemes {
+    /// How Touches and Touch Holds are played.
+    pub touch: TouchScheme,
+    /// How slide paths are played.
+    pub slide: SlideScheme,
+}
+
+impl Schemes {
+    /// Touches and slide paths are both played for the player.
+    pub const AUTO: Self = Self {
+        touch: TouchScheme::Auto,
+        slide: SlideScheme::Auto,
+    };
+}
+
+/// Which part of a note a judgment is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Part {
+    /// The whole note: a Tap, Hold, Touch or Touch Hold.
+    Note,
+    /// The head of a slide.
+    Head,
+    /// A path of a slide, by its index.
+    Path(usize),
+}
+
+/// The judgment of one part of a ring note.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Judgment {
+    /// The note's ID.
+    pub id: ObjectId,
+    /// Which part of the note.
+    pub part: Part,
+    /// What the part counts as in the score.
+    pub kind: Kind,
+    /// The grade.
+    pub grade: Grade,
+    /// Which way the judgment missed its time: the side of the press for a Tap, Touch or head, and for a Hold the
+    /// side of its head (late when the head was missed). `None` for a Critical Perfect, a press exactly on time and
+    /// a part where nothing was pressed in time.
+    pub timing: Option<Timing>,
+    /// The song time at which the judgment was made.
+    pub at: f64,
+    /// For a note or head that was pressed, how far the press was from the note in real seconds: negative when
+    /// early.
+    pub offset: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sensor {
+    /// A key on the ring.
+    Button,
+    /// A touch area.
+    Touch,
+    /// A slide path, held with any key.
+    Path,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum State {
+    Waiting,
+    /// A Hold whose head was judged, waiting for its end.
+    Holding {
+        grade: Grade,
+        offset: Option<f64>,
+        judged_at: f64,
+    },
+    Done,
+}
+
+/// A note that is played with keys.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Note {
+    id: ObjectId,
+    part: Part,
+    kind: Kind,
+    sensor: Sensor,
+    /// The key that plays it, 0 to 7, or [`ANY_KEY`].
+    lane: usize,
+    time: f64,
+    /// The end of a Hold, Touch Hold or path.
+    end: Option<f64>,
+    is_ex: bool,
+    is_mine: bool,
+    state: State,
+}
+
+/// How long the key of a Hold was up during its checked stretch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Body {
+    start: f64,
+    end: f64,
+    up: f64,
+    /// When the key went up, while it is up inside the checked stretch.
+    up_since: Option<f64>,
+    is_open: bool,
+}
+
+/// A part played for the player.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Auto {
+    id: ObjectId,
+    part: Part,
+    kind: Kind,
+    at: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Event {
+    /// An unhit note runs out of time.
+    Miss(usize),
+    /// A mine that was not set off is passed.
+    MinePassed(usize),
+    /// The checked stretch of a Hold starts.
+    BodyStart(usize),
+    /// The checked stretch of a Hold ends.
+    BodyEnd(usize),
+    /// A Hold reaches its end.
+    End(usize),
+    /// A part played for the player reaches its time.
+    Auto(usize),
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Timer {
+    at: f64,
+    order: u64,
+    event: Event,
+}
+
+impl PartialEq for Timer {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Timer {}
+
+impl PartialOrd for Timer {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Timer {
+    /// Reversed, so that the heap gives the earliest timer first.
+    fn cmp(&self, other: &Self) -> Ordering {
+        other.at.total_cmp(&self.at).then(other.order.cmp(&self.order))
+    }
+}
+
+/// The key judge of a ring chart, with one key for each of the eight positions on the ring, as in the key mode
+/// that keeps the chart's keys.
+///
+/// Its rules follow MajdataPlay's button play (checked against `TapDrop.cs`, `HoldDrop.cs`, `TouchDrop.cs`,
+/// `TouchHoldDrop.cs`, `NoteLongDrop.cs` and `NoteManager.cs` of the `urntt/MajdataPlay` fork, GPL-3.0; only the
+/// behavior is followed, no code is used), with times taken from each input:
+///
+/// - The Taps, Holds and slide heads of each key are judged in order. A new press of a key tries the earliest one
+///   that is not judged; within 9 frames it is graded by [`Grade::of_tap`], and further away the press hits
+///   nothing. An EX note that is hit is a Critical Perfect. A note that is not hit 9 frames after its time is a Miss.
+/// - Unless [`TouchScheme::Auto`] is picked, a press that hits none of those tries the Touches of its key, then the
+///   Touches any key plays, from 9 frames early to 18 frames late, graded by [`Grade::of_touch`]. A Touch that is
+///   not hit 18 frames after its time is a Miss.
+/// - A Hold or Touch Hold is judged at its end. Its head is graded as a Tap or Touch, and from 6 frames (15 for a
+///   Touch Hold) after its time to 12 frames before its end the judge adds up how long its key was up; a time up of
+///   2 frames or less is not counted once the head is judged. The share of that stretch the key was down lowers
+///   the head's grade: all of it keeps the head's grade (Greats and Goods become a Great), from 67% a Critical
+///   Perfect becomes a Perfect, from 33% a Perfect or better becomes a Great, and below that every grade becomes a
+///   Good. A Hold whose head was missed is a Good when the key was down for at least 5% of the stretch.
+/// - A Tap or Hold mine is a Miss when its key is pressed within 3 frames of its time, and a Touch mine when it is
+///   pressed from 9 frames early to its time; a mine Hold or mine Touch Hold is also a Miss when its key is down
+///   after that and before its end. Otherwise a mine is a Critical Perfect.
+/// - Slide paths follow the [`SlideScheme`].
+///
+/// Frames are 1/60 s of real time, so at half speed they cover half as much song time. Inputs must come in time
+/// order; what happens at a time is settled once the judge moves past it, as for [`crate::falling::KeyJudge`].
+#[derive(Debug, Clone)]
+pub struct KeyJudge {
+    notes: Vec<Note>,
+    bodies: Vec<Option<Body>>,
+    autos: Vec<Auto>,
+    /// The Taps, Holds and slide heads of each key in order, and how many of them are judged.
+    buttons: [Vec<usize>; 8],
+    button_fronts: [usize; 8],
+    /// The Touches of each key and of any key in order, and how many of them are judged.
+    touches: [Vec<usize>; 9],
+    touch_fronts: [usize; 9],
+    /// The Holds whose checked stretch has started and not ended, and the mine Holds being watched, by key.
+    watched: [Vec<usize>; 9],
+    keys_down: [u32; 8],
+    timers: BinaryHeap<Timer>,
+    timers_made: u64,
+    reached: f64,
+    rate: f64,
+    kinds: Vec<Kind>,
+    judgments: Vec<Judgment>,
+}
+
+impl KeyJudge {
+    /// A judge for the ring notes of `chart` played at `rate`, with Touches and slide paths played as `schemes`
+    /// says. Raw notes are not judged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero.
+    pub fn new(chart: &Chart, rate: f64, schemes: Schemes) -> Result<Self, JudgeError> {
+        if !rate.is_finite() || rate <= 0.0 {
+            return Err(JudgeError::InvalidRate(rate));
+        }
+        let tempo = &chart.timing.tempo;
+        let timeline = Timeline::new(tempo.clone(), chart.timing.offset);
+        let mut notes = Vec::new();
+        let mut autos = Vec::new();
+        for note in chart.ring.iter().flat_map(|ring| &ring.notes) {
+            let time = timeline.seconds_at(note.beat);
+            let modifiers = note.modifiers;
+            let or_break = |kind: Kind, is_break: bool| if is_break { Kind::Break } else { kind };
+            let end_of = |duration: &Span| {
+                duration
+                    .end_beat(note.beat, tempo)
+                    .map_or(time, |end| timeline.seconds_at(end))
+                    .max(time)
+            };
+            let played = |part, kind, sensor, lane, end| Note {
+                id: note.id,
+                part,
+                kind: or_break(kind, modifiers.is_break),
+                sensor,
+                lane,
+                time,
+                end,
+                is_ex: modifiers.is_ex,
+                is_mine: modifiers.is_mine,
+                state: State::Waiting,
+            };
+            let touch_lane = |area: TouchArea| match (schemes.touch, area.index()) {
+                (TouchScheme::Keys, 1..=8) => usize::from(area.index() - 1),
+                _ => ANY_KEY,
+            };
+            let auto = |part, kind, at| Auto {
+                id: note.id,
+                part,
+                kind: or_break(kind, modifiers.is_break),
+                at,
+            };
+            match &note.kind {
+                RingNoteKind::Tap { key, .. } => {
+                    notes.push(played(Part::Note, Kind::Tap, Sensor::Button, lane(*key), None));
+                }
+                RingNoteKind::Hold { key, duration } => {
+                    let end = Some(end_of(duration));
+                    notes.push(played(Part::Note, Kind::Hold, Sensor::Button, lane(*key), end));
+                }
+                RingNoteKind::Touch { area, .. } => match schemes.touch {
+                    TouchScheme::Auto => autos.push(auto(Part::Note, Kind::Touch, time)),
+                    _ => notes.push(played(Part::Note, Kind::Touch, Sensor::Touch, touch_lane(*area), None)),
+                },
+                RingNoteKind::TouchHold { area, duration, .. } => {
+                    let end = end_of(duration);
+                    match schemes.touch {
+                        TouchScheme::Auto => autos.push(auto(Part::Note, Kind::Hold, end)),
+                        _ => notes.push(played(
+                            Part::Note,
+                            Kind::Hold,
+                            Sensor::Touch,
+                            touch_lane(*area),
+                            Some(end),
+                        )),
+                    }
+                }
+                RingNoteKind::Slide { key, head, tracks } => {
+                    if !matches!(head, SlideHead::Hidden { .. }) {
+                        notes.push(played(Part::Head, Kind::Tap, Sensor::Button, lane(*key), None));
+                    }
+                    for (index, track) in tracks.iter().enumerate() {
+                        let (wait, moving) = track
+                            .seconds(note.beat, tempo)
+                            .map_or((0.0, 0.0), |(wait, moving)| (wait.to_f64(), moving.to_f64()));
+                        let start = time + wait.max(0.0);
+                        let end = start + moving.max(0.0);
+                        let kind = if track.modifiers.is_break {
+                            Kind::Break
+                        } else {
+                            Kind::Slide
+                        };
+                        match schemes.slide {
+                            SlideScheme::Auto => autos.push(Auto {
+                                id: note.id,
+                                part: Part::Path(index),
+                                kind,
+                                at: end,
+                            }),
+                            SlideScheme::HoldAnyKey => notes.push(Note {
+                                id: note.id,
+                                part: Part::Path(index),
+                                kind,
+                                sensor: Sensor::Path,
+                                lane: ANY_KEY,
+                                time: start,
+                                end: Some(end),
+                                is_ex: false,
+                                is_mine: false,
+                                state: State::Holding {
+                                    grade: Grade::CriticalPerfect,
+                                    offset: None,
+                                    judged_at: start,
+                                },
+                            }),
+                        }
+                    }
+                }
+                RingNoteKind::Raw { .. } => {}
+            }
+        }
+        let kinds = notes
+            .iter()
+            .map(|note| note.kind)
+            .chain(autos.iter().map(|auto| auto.kind))
+            .collect();
+        let mut judge = Self {
+            bodies: vec![None; notes.len()],
+            autos,
+            buttons: Default::default(),
+            button_fronts: [0; 8],
+            touches: Default::default(),
+            touch_fronts: [0; 9],
+            watched: Default::default(),
+            keys_down: [0; 8],
+            timers: BinaryHeap::new(),
+            timers_made: 0,
+            reached: f64::NEG_INFINITY,
+            rate,
+            kinds,
+            judgments: Vec::new(),
+            notes,
+        };
+        let mut order: Vec<usize> = (0..judge.notes.len()).collect();
+        // A stable sort keeps the order of the chart for notes at the same time.
+        order.sort_by(|&a, &b| judge.notes[a].time.total_cmp(&judge.notes[b].time));
+        for index in order {
+            judge.prepare(index);
+        }
+        for index in 0..judge.autos.len() {
+            judge.schedule(judge.autos[index].at, Event::Auto(index));
+        }
+        Ok(judge)
+    }
+
+    /// How many parts are judged: every Tap, Hold, Touch, Touch Hold, slide head and slide path.
+    pub fn part_count(&self) -> usize {
+        self.kinds.len()
+    }
+
+    /// The judgments made so far, in the order they were made.
+    pub fn judgments(&self) -> &[Judgment] {
+        &self.judgments
+    }
+
+    /// Whether key `key` (1 to 8) is down.
+    pub fn is_down(&self, key: u8) -> bool {
+        Self::key_index(key).is_ok_and(|index| self.keys_down[index] > 0)
+    }
+
+    /// The score of the judgments so far.
+    pub fn score(&self) -> Score {
+        let mut score = Score::new(&self.kinds);
+        for judgment in &self.judgments {
+            score.add(judgment.kind, judgment.grade, judgment.timing);
+        }
+        score
+    }
+
+    /// Key `key` (1 to 8) goes down at song time `at`. Pressing a key that is already down, for example through a
+    /// second binding, is not a new press.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JudgeError::InvalidKey`] for a key outside 1 to 8, [`JudgeError::NotFinite`] for a time that is not
+    /// finite and [`JudgeError::InputInThePast`] for a time before the last input or the last [`KeyJudge::advance`];
+    /// the judge is left as it was.
+    pub fn press(&mut self, key: u8, at: f64) -> Result<(), JudgeError> {
+        let key = Self::key_index(key)?;
+        self.settle_before(at)?;
+        let was_any_down = self.any_down();
+        self.keys_down[key] = self.keys_down[key].saturating_add(1);
+        if self.keys_down[key] > 1 {
+            return Ok(());
+        }
+        self.went_down(key, at);
+        if !was_any_down {
+            self.went_down(ANY_KEY, at);
+        }
+        if !self.hit_button(key, at) && !self.hit_touch(key, at) {
+            self.hit_touch(ANY_KEY, at);
+        }
+        Ok(())
+    }
+
+    /// Key `key` (1 to 8) goes up at song time `at`. Releasing a key that is not down is ignored.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`KeyJudge::press`].
+    pub fn release(&mut self, key: u8, at: f64) -> Result<(), JudgeError> {
+        let key = Self::key_index(key)?;
+        self.settle_before(at)?;
+        if self.keys_down[key] == 0 {
+            return Ok(());
+        }
+        self.keys_down[key] -= 1;
+        if self.keys_down[key] == 0 {
+            self.went_up(key, at);
+            if !self.any_down() {
+                self.went_up(ANY_KEY, at);
+            }
+        }
+        Ok(())
+    }
+
+    /// Settles everything that happened before song time `now`. Calling it is optional between inputs; it only makes
+    /// judgments appear sooner.
+    pub fn advance(&mut self, now: f64) {
+        if now.is_finite() && now > self.reached {
+            self.run_timers_before(now);
+            self.reached = now;
+        }
+    }
+
+    /// Settles the rest of the chart, as if playback went on with the keys as they are.
+    pub fn finish(&mut self) {
+        self.run_timers_before(f64::INFINITY);
+    }
+
+    fn key_index(key: u8) -> Result<usize, JudgeError> {
+        if (1..=8).contains(&key) {
+            Ok(usize::from(key - 1))
+        } else {
+            Err(JudgeError::InvalidKey(key))
+        }
+    }
+
+    /// `count` frames of real time in song seconds.
+    fn frames(&self, count: f64) -> f64 {
+        count * FRAME * self.rate
+    }
+
+    fn any_down(&self) -> bool {
+        self.keys_down.iter().any(|&down| down > 0)
+    }
+
+    fn is_lane_down(&self, lane: usize) -> bool {
+        match self.keys_down.get(lane) {
+            Some(&down) => down > 0,
+            None => self.any_down(),
+        }
+    }
+
+    /// Queues a note and schedules its timers.
+    fn prepare(&mut self, index: usize) {
+        let note = self.notes[index];
+        match note.sensor {
+            Sensor::Button => self.buttons[note.lane].push(index),
+            Sensor::Touch => self.touches[note.lane].push(index),
+            Sensor::Path => {}
+        }
+        let late = match note.sensor {
+            Sensor::Button if note.is_mine => BUTTON_MINE_WINDOW,
+            Sensor::Button => BUTTON_WINDOW,
+            Sensor::Touch if note.is_mine => 0.0,
+            Sensor::Touch => TOUCH_LATE_WINDOW,
+            Sensor::Path => 0.0,
+        };
+        if note.is_mine {
+            self.schedule(note.time + self.frames(late), Event::MinePassed(index));
+        } else if note.sensor != Sensor::Path {
+            self.schedule(note.time + self.frames(late), Event::Miss(index));
+        }
+        if let Some(end) = note.end {
+            self.schedule(end, Event::End(index));
+            let ignored = match note.sensor {
+                Sensor::Button => BUTTON_HOLD_IGNORED,
+                Sensor::Touch => TOUCH_HOLD_IGNORED,
+                Sensor::Path => 0.0,
+            };
+            let tail = if note.sensor == Sensor::Path {
+                0.0
+            } else {
+                HOLD_TAIL_IGNORED
+            };
+            let start = note.time + self.frames(ignored);
+            let body_end = end - self.frames(tail);
+            if !note.is_mine && body_end > start {
+                self.bodies[index] = Some(Body {
+                    start,
+                    end: body_end,
+                    up: 0.0,
+                    up_since: None,
+                    is_open: false,
+                });
+                self.schedule(start, Event::BodyStart(index));
+                self.schedule(body_end, Event::BodyEnd(index));
+            }
+        }
+    }
+
+    fn schedule(&mut self, at: f64, event: Event) {
+        self.timers_made += 1;
+        self.timers.push(Timer {
+            at,
+            order: self.timers_made,
+            event,
+        });
+    }
+
+    fn settle_before(&mut self, at: f64) -> Result<(), JudgeError> {
+        if !at.is_finite() {
+            return Err(JudgeError::NotFinite(at));
+        }
+        if at < self.reached {
+            return Err(JudgeError::InputInThePast {
+                at,
+                reached: self.reached,
+            });
+        }
+        self.run_timers_before(at);
+        self.reached = at;
+        Ok(())
+    }
+
+    fn run_timers_before(&mut self, now: f64) {
+        while let Some(timer) = self.timers.peek().copied() {
+            if timer.at >= now {
+                break;
+            }
+            self.timers.pop();
+            self.run(timer.event, timer.at);
+        }
+    }
+
+    fn run(&mut self, event: Event, at: f64) {
+        match event {
+            Event::Miss(index) => {
+                if self.notes[index].state == State::Waiting {
+                    self.judge_head(index, at, None);
+                }
+            }
+            Event::MinePassed(index) => {
+                let note = self.notes[index];
+                if note.state != State::Waiting {
+                    return;
+                }
+                match note.end {
+                    None => self.judge_mine(index, at, None),
+                    Some(end) => {
+                        self.notes[index].state = State::Holding {
+                            grade: Grade::CriticalPerfect,
+                            offset: None,
+                            judged_at: at,
+                        };
+                        if self.is_lane_down(note.lane) {
+                            self.judge_mine(index, at, Some(Timing::Late));
+                        } else if at >= end {
+                            // A mine Hold shorter than its window has already ended.
+                            self.judge_mine(index, at, None);
+                        } else {
+                            self.watched[note.lane].push(index);
+                        }
+                    }
+                }
+            }
+            Event::BodyStart(index) => {
+                let lane = self.notes[index].lane;
+                let is_up = !self.is_lane_down(lane);
+                if let Some(body) = &mut self.bodies[index] {
+                    body.is_open = true;
+                    body.up_since = is_up.then_some(at);
+                }
+                self.watched[lane].push(index);
+            }
+            Event::BodyEnd(index) => {
+                self.close_gap(index, at);
+                if let Some(body) = &mut self.bodies[index] {
+                    body.is_open = false;
+                }
+                let lane = self.notes[index].lane;
+                self.watched[lane].retain(|&watched| watched != index);
+            }
+            Event::End(index) => {
+                let note = self.notes[index];
+                if let State::Holding { .. } = note.state {
+                    if note.is_mine {
+                        self.watched[note.lane].retain(|&watched| watched != index);
+                        self.judge_mine(index, at, None);
+                    } else {
+                        self.finish_hold(index, at);
+                    }
+                }
+            }
+            Event::Auto(index) => {
+                let auto = self.autos[index];
+                self.judgments.push(Judgment {
+                    id: auto.id,
+                    part: auto.part,
+                    kind: auto.kind,
+                    grade: Grade::CriticalPerfect,
+                    timing: None,
+                    at,
+                    offset: None,
+                });
+            }
+        }
+    }
+
+    /// The keys of `lane` went down at `at`: watched mine Holds go off and Holds stop counting time up.
+    fn went_down(&mut self, lane: usize, at: f64) {
+        for position in 0..self.watched[lane].len() {
+            let index = self.watched[lane][position];
+            if self.notes[index].is_mine {
+                if matches!(self.notes[index].state, State::Holding { .. }) {
+                    self.judge_mine(index, at, Some(Timing::Late));
+                }
+            } else {
+                self.close_gap(index, at);
+            }
+        }
+        let notes = &self.notes;
+        self.watched[lane].retain(|&index| notes[index].state != State::Done);
+    }
+
+    /// The keys of `lane` went up at `at`: Holds start counting time up.
+    fn went_up(&mut self, lane: usize, at: f64) {
+        for &index in &self.watched[lane] {
+            if let Some(body) = &mut self.bodies[index] {
+                body.up_since = Some(at);
+            }
+        }
+    }
+
+    /// Ends the time a Hold's key was up, if it was, at `at`.
+    fn close_gap(&mut self, index: usize, at: f64) {
+        let forgiven = self.frames(HOLD_RELEASE_FORGIVEN);
+        let judged_at = match self.notes[index].state {
+            State::Holding { judged_at, .. } => judged_at,
+            State::Waiting => f64::INFINITY,
+            State::Done => return,
+        };
+        if let Some(body) = &mut self.bodies[index]
+            && body.is_open
+            && let Some(since) = body.up_since.take()
+        {
+            let length = at.min(body.end) - since;
+            // A short time up is forgiven only when the head had already been judged as it started.
+            if length > forgiven || judged_at > since {
+                body.up += length.max(0.0);
+            }
+        }
+    }
+
+    /// Tries the earliest unjudged Tap, Hold or slide head of `key` against a press at `at`.
+    fn hit_button(&mut self, key: usize, at: f64) -> bool {
+        let Some(index) = self.front(true, key) else {
+            return false;
+        };
+        let note = self.notes[index];
+        let window = self.frames(if note.is_mine {
+            BUTTON_MINE_WINDOW
+        } else {
+            BUTTON_WINDOW
+        });
+        if (at - note.time).abs() > window {
+            return false;
+        }
+        self.hit(index, at);
+        true
+    }
+
+    /// Tries the earliest unjudged Touch of `lane` against a press at `at`.
+    fn hit_touch(&mut self, lane: usize, at: f64) -> bool {
+        let Some(index) = self.front(false, lane) else {
+            return false;
+        };
+        let note = self.notes[index];
+        let late = if note.is_mine { 0.0 } else { TOUCH_LATE_WINDOW };
+        let offset = at - note.time;
+        if offset < -self.frames(TOUCH_EARLY_WINDOW) || offset > self.frames(late) {
+            return false;
+        }
+        self.hit(index, at);
+        true
+    }
+
+    /// The earliest unjudged note of a queue.
+    fn front(&mut self, is_button: bool, lane: usize) -> Option<usize> {
+        let (queue, front) = if is_button {
+            (&self.buttons[lane], &mut self.button_fronts[lane])
+        } else {
+            (&self.touches[lane], &mut self.touch_fronts[lane])
+        };
+        while queue
+            .get(*front)
+            .is_some_and(|&index| self.notes[index].state != State::Waiting)
+        {
+            *front += 1;
+        }
+        queue.get(*front).copied()
+    }
+
+    /// A press at `at` hits a note.
+    fn hit(&mut self, index: usize, at: f64) {
+        let note = self.notes[index];
+        let offset = (at - note.time) / self.rate;
+        if note.is_mine {
+            let timing = if offset <= 0.0 { Timing::Fast } else { Timing::Late };
+            self.judge_mine(index, at, Some(timing));
+        } else {
+            self.judge_head(index, at, Some(offset));
+        }
+    }
+
+    /// Judges the head of a note at `at`: pressed `offset` real seconds from its time, or missed.
+    fn judge_head(&mut self, index: usize, at: f64, offset: Option<f64>) {
+        let note = self.notes[index];
+        let grade = match offset {
+            None => Grade::Miss,
+            Some(_) if note.is_ex => Grade::CriticalPerfect,
+            Some(offset) => match note.sensor {
+                Sensor::Touch => Grade::of_touch(offset),
+                _ => Grade::of_tap(offset),
+            }
+            .unwrap_or(Grade::Good),
+        };
+        match note.end {
+            None => self.push(index, grade, timing_of(offset), at, offset),
+            Some(end) => {
+                self.notes[index].state = State::Holding {
+                    grade,
+                    offset,
+                    judged_at: at,
+                };
+                // A Hold shorter than its head's window can end before its head is judged.
+                if at >= end {
+                    self.finish_hold(index, at);
+                }
+            }
+        }
+    }
+
+    fn judge_mine(&mut self, index: usize, at: f64, set_off: Option<Timing>) {
+        let grade = if set_off.is_some() {
+            Grade::Miss
+        } else {
+            Grade::CriticalPerfect
+        };
+        self.push(index, grade, set_off, at, None);
+    }
+
+    fn finish_hold(&mut self, index: usize, at: f64) {
+        let note = self.notes[index];
+        let State::Holding { grade, offset, .. } = note.state else {
+            return;
+        };
+        // The checked stretch of a path ends with it.
+        self.close_gap(index, at);
+        let is_late = offset.is_none_or(|offset| offset >= 0.0);
+        let (grade, timing) = match self.bodies[index] {
+            Some(body) => {
+                let length = body.end - body.start;
+                let share = ((length - body.up) / length).clamp(0.0, 1.0);
+                if note.sensor == Sensor::Path {
+                    (path_grade(share), None)
+                } else {
+                    hold_grade(grade, is_late, share)
+                }
+            }
+            None => (grade, timing_of(offset)),
+        };
+        self.watched[note.lane].retain(|&watched| watched != index);
+        self.push(index, grade, timing, at, offset);
+    }
+
+    fn push(&mut self, index: usize, grade: Grade, timing: Option<Timing>, at: f64, offset: Option<f64>) {
+        let note = &mut self.notes[index];
+        note.state = State::Done;
+        self.judgments.push(Judgment {
+            id: note.id,
+            part: note.part,
+            kind: note.kind,
+            grade,
+            timing,
+            at,
+            offset,
+        });
+    }
+}
+
+fn lane(key: Key) -> usize {
+    usize::from(key.number() - 1)
+}
+
+fn timing_of(offset: Option<f64>) -> Option<Timing> {
+    match offset {
+        Some(offset) if offset < 0.0 => Some(Timing::Fast),
+        Some(offset) if offset > 0.0 => Some(Timing::Late),
+        _ => None,
+    }
+}
+
+/// The grade of a Hold from the grade of its head, the side of its head and the share of its checked stretch that
+/// its key was down.
+fn hold_grade(head: Grade, is_late: bool, share: f64) -> (Grade, Option<Timing>) {
+    let side = Some(if is_late { Timing::Late } else { Timing::Fast });
+    if head == Grade::Miss {
+        return if share >= 0.05 {
+            (Grade::Good, Some(Timing::Late))
+        } else {
+            (Grade::Miss, None)
+        };
+    }
+    let group = head.group();
+    let grade = if share >= 1.0 {
+        match group {
+            Group::CriticalPerfect | Group::Perfect => head,
+            _ => Grade::Great1,
+        }
+    } else if share >= 0.67 {
+        match group {
+            Group::CriticalPerfect => Grade::Perfect2,
+            Group::Perfect => head,
+            _ => Grade::Great1,
+        }
+    } else if share >= 0.33 {
+        match group {
+            Group::CriticalPerfect => Grade::Great2,
+            _ => Grade::Great1,
+        }
+    } else {
+        Grade::Good
+    };
+    let timing = if grade == Grade::CriticalPerfect { None } else { side };
+    (grade, timing)
+}
+
+/// The grade of a slide path held with any key, from the share of its travel that a key was down.
+fn path_grade(share: f64) -> Grade {
+    if share < 0.05 {
+        Grade::Miss
+    } else {
+        hold_grade(Grade::CriticalPerfect, true, share).0
+    }
+}
+
+#[cfg(test)]
+mod tests;

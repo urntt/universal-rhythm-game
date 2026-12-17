@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+urg-core.workspace = true
 urg-playback.workspace = true
 urg-urc.workspace = true
 

@@ -97,7 +97,7 @@ cargo bench -p urg-tests --bench pipeline -- convert
 | `urg-converter` | `crates/converter` | 圆环式与判定线玩法互转，生成可定位的转换报告 |
 | `urg-editor` | `crates/editor` | 按 ID 编辑谱面，整个工程共用的撤销与重做历史 |
 | `urg-playback` | `crates/playback` | 播放、暂停、定位、倍率和 A–B 循环，按秒、拍、小节或帧移动，查找某段时间内的音符 |
-| `urg-gameplay` | `crates/gameplay` | 判定与计分：下落式全屏按键模式，按输入时间戳判定，与更新频率无关；圆环式的评价与计分 |
+| `urg-gameplay` | `crates/gameplay` | 判定与计分：下落式全屏按键模式，按输入时间戳判定，与更新频率无关；圆环式的评价、计分与原谱键位模式的按键判定 |
 | `urg-wasm` | `crates/wasm` | 供网页调用的 WebAssembly 谱面处理库，见[接口说明](../architecture/wasm.md) |
 | `urg-cli` | `apps/cli` | 命令行工具 `urg` |
 | `urg-tests` | `tests` | 跨包集成测试、Schema 一致性和健壮性测试；手写的 CC0 样例在 `tests/samples` |

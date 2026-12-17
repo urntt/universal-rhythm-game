@@ -1922,6 +1922,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "proptest",
  "thiserror",
+ "urg-core",
  "urg-format-rpe",
  "urg-format-simai",
  "urg-playback",

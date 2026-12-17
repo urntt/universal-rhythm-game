@@ -11,7 +11,7 @@
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md)、[PEC](compatibility/pec.md)、[Phigros 官方谱面](compatibility/pgr.md)、[Phira 二进制谱面](compatibility/pbc.md)、[MA2](compatibility/ma2.md)、[Phira 谱面包](compatibility/pez.md) 和 [AstroDX 谱面包](compatibility/adx.md)兼容说明 |
 | 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
 | 其他已完成 | 由模型生成的 [URC JSON Schema](../schemas/urc/urc-0.1.schema.json)和[编辑步骤 JSON Schema](../schemas/editor/edits.schema.json)；固定种子的随机损坏测试（`tests/tests/robustness.rs`）；编辑后往返测试（`tests/tests/edit_round_trip.rs`）；转换后 URC 保留源玩法（D21）；CI 中的 `cargo-llvm-cov` 覆盖率报告；`fuzz/` 中的 `cargo-fuzz` 目标（含谱面包，D61）与每周运行的 Fuzz 工作流；`criterion` 性能基准（D62）；Simai、MA2 和 RPE 写出的属性测试（`tests/tests/ring_writers.rs`、`tests/tests/line_writers.rs`，D63–D65）；编辑历史的属性测试（`crates/editor/tests/history.rs`） |
-| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；播放控制、时间轴与音符时间 `urg-playback`（D77、D78）；下落式全屏按键模式的判定与计分 `urg-gameplay`（D80）、圆环式的评价与计分（D82）；CLI 批量校验与转换（D29）、批量处理时按关卡拆分 AstroDX 压缩包（D60）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39）；预编译 CLI 的构建与草稿发布流程（D40）；批量转换的输出命名模板与改名另存（D41）；RPE 控制曲线读作 URC 的 `controls`（D42）；CLI 手动检查更新（D43）；Phira `.pez` 谱面包读写（D44）；PEC 读取（D45）；Phigros 官方 JSON 读取（D46）；AstroDX `.adx` 谱面包读写（D47）；Phira 二进制谱面 PBC 读取（D48）；maimai MA2 读写（D49）；MajSimai 的 `c` 标记与 `||s` 拍号（D50）；MajSimai Slide Code（D51）；终端查看谱面差异 `urg diff`（D52）；PEC 写出（D53）；Phigros 官方谱面写出（D54）；谱面包随附转换前的 URC 数据（D55）；PBC 写出（D56）；命令行选择 AstroDX 包中的关卡（D57）；WebAssembly 库读取谱面包（D59）、写出带资源的谱面包（D66）、谱面概要（D67）、网页转换示例（D68）、编辑与撤销（D70）、播放时间轴与音符时间（D79）、全屏按键判定（D81）；用户手册的[转换示例](user-guide.md#转换示例)和命令行常见问题 |
+| M2 已开始的部分 | 判定线式转圆环式的转换选项（D27）；制谱核心 `urg-editor`，按 ID 编辑并提供工程级撤销与重做（D28）；播放控制、时间轴与音符时间 `urg-playback`（D77、D78）；下落式全屏按键模式的判定与计分 `urg-gameplay`（D80）、圆环式的评价与计分（D82）和原谱键位模式的按键判定（D83）；CLI 批量校验与转换（D29）、批量处理时按关卡拆分 AstroDX 压缩包（D60）；WebAssembly 谱面处理库 `urg-wasm`（D30）；HTML 转换报告（D31）；CLI 标准输入输出、Shell 补全与退出码约定（D32）；CLI 配置文件与转换预设（D33）；批量打包解包、通配符与 Ctrl+C 取消（D34）；URC 版本兼容规则与未知字段警告（D35）；批量转换逐张写报告（D36）；兼容性清单与常规功能、复杂特性的暂定划分（D37）；库的可运行示例与 API 文档检查（D38）；玩法优先与表现优先两种转换策略（D39）；预编译 CLI 的构建与草稿发布流程（D40）；批量转换的输出命名模板与改名另存（D41）；RPE 控制曲线读作 URC 的 `controls`（D42）；CLI 手动检查更新（D43）；Phira `.pez` 谱面包读写（D44）；PEC 读取（D45）；Phigros 官方 JSON 读取（D46）；AstroDX `.adx` 谱面包读写（D47）；Phira 二进制谱面 PBC 读取（D48）；maimai MA2 读写（D49）；MajSimai 的 `c` 标记与 `||s` 拍号（D50）；MajSimai Slide Code（D51）；终端查看谱面差异 `urg diff`（D52）；PEC 写出（D53）；Phigros 官方谱面写出（D54）；谱面包随附转换前的 URC 数据（D55）；PBC 写出（D56）；命令行选择 AstroDX 包中的关卡（D57）；WebAssembly 库读取谱面包（D59）、写出带资源的谱面包（D66）、谱面概要（D67）、网页转换示例（D68）、编辑与撤销（D70）、播放时间轴与音符时间（D79）、全屏按键判定（D81）；用户手册的[转换示例](user-guide.md#转换示例)和命令行常见问题 |
 
 ## 下一步从哪里继续
 
@@ -110,6 +110,7 @@
 | D80 | 新增 `urg-gameplay`，先实现判定线谱面的全屏按键模式 `falling::KeyJudge` 和 Phira 计分公式 `falling::Score`。判定接收带歌曲秒数的按下与松开，Hold 断开、Drag 预判定和 Miss 截止都排成定时事件，只在判定越过该时刻后结算；同一时刻先处理输入再处理定时事件。窗口沿用 Phira 的 80、160、220 毫秒和 50 毫秒松手容差，容差像 Phira 一样按歌曲秒数计算 | VISION 要求该模式完整沿用 Phira 的键盘判定，并要求三种判定更新模式结果一致。Phira 按帧检查，结果随帧率略有不同；改为按时间戳推算后，属性测试确认只按输入、60 Hz、240 Hz 和随机时刻更新得到相同的判定。圆环式、分区与原谱键位模式、触屏判定以及游玩界面尚未开始，与 Phira 的实际手感需要用户试玩核对 |
 | D81 | `urg-wasm` 新增 `chart.keyJudge(rate, chartId?)`，包装 `urg-gameplay` 的全屏按键判定；判定按 JSON 返回，`judgments(from)` 只取新增部分；没有判定线的谱面直接报错，不返回空判定 | 网页播放器原型可以用页面的键盘事件和 `Transport` 的位置驱动同一套判定。每帧只取新增判定，避免重复序列化整局结果；圆环谱静默得到 0 个音符容易误以为判定正常，因此提示先转换 |
 | D82 | `urg-gameplay::ring` 先实现圆环式的评价档位和计分，沿用 MajdataPlay：帧窗口、Tap 500、Hold 1000、Slide 1500、Break 2500 加最多 100 的奖励分、DX 分数每个音符 3 分，评级界线 100.5% 为 SSS+ 等。分数用整数累加，判定顺序不影响结果。评级名称和档位沿用玩家熟悉的叫法 | 自动演示和成绩显示都需要分数；输入判定（按键对应、Hold 中途松开、星星路径与 Touch 区域）细节更多，按 MajdataPlay 的 `TapDrop`、`HoldDrop`、`SlideBase` 和 `TouchDrop` 逐项对照后另做。计分与判定分开，判定规则以后改动时分数部分不用跟着改 |
+| D83 | `urg-gameplay::ring::KeyJudge` 实现圆环式原谱键位模式的按键判定，按 MajdataPlay 按键游玩的规则：每键音符严格排队，9 帧（地雷 3 帧）内的新按下才命中；Hold 尾部按头部后 6 帧到尾部前 12 帧的按住比例降档，2 帧内的短暂松开不计；地雷按 Tap 和 Hold 分别处理。Touch 与 Slide 的输入方案由调用方用 `Schemes` 选择，不设默认值：Touch 有自动、任意键（`AnyKey`）和按区号对应键（`Keys`，C 区接受任意键），Slide 有自动和按住任意键（`HoldAnyKey`，按住比例像 Critical Perfect 头部的 Hold 一样降档，不足 5% 记 Miss）。Touch 和 Touch Hold 的窗口、15 帧起始忽略段和 Touch 地雷沿用 MajdataPlay 的 `TouchDrop` 与 `TouchHoldDrop` | VISION 规定 Touch 与 Slide 可分别选择自动处理、简化操作或原谱键位，且自动处理由玩家主动选择，因此不提供默认方案。一次新按下只命中一个音符，先试本键的 Tap 和星星头，再试 Touch，避免一键两用。MajdataPlay 只规定 A 区 Touch 可用按键判定，C 区没有编号，按任意键处理最接近“简化操作”。按住任意键完成星星没有现成规则，借用 Hold 的降档表，便于玩家理解。沿路径依次按键的星星方案需要路径经过的键位，尚未实现；与 MajdataPlay 的实际手感需要用户试玩核对 |
 
 ## 参考项目
 
@@ -126,6 +127,7 @@
 - 逐项确认上面的暂定决策。
 - 提供或指定可以使用的真实样谱及其授权。
 - 等到有游玩界面后，对照 Phira 试玩全屏按键模式（D80），确认 Hold 松手容差与 Drag、Flick 的手感一致。
+- 等到有游玩界面后，对照 MajdataPlay 的按键游玩试玩圆环式原谱键位模式（D83），确认 Hold 松手、地雷和 Touch 的手感一致，并决定按住任意键完成星星的降档规则是否合适。
 
 ## 工作区与交接
 

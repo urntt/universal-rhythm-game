@@ -1,0 +1,405 @@
+use proptest::prelude::*;
+use urg_urc::ChartFormat;
+
+use super::*;
+
+/// A ring chart from the notes of a Simai chart at 120 BPM in quarter notes, so that each comma is 0.5 s.
+fn chart(notes: &str) -> Chart {
+    urg_format_simai::Simai
+        .import(format!("&first=0\n&inote_5=(120){{4}}{notes},E\n").as_bytes())
+        .expect("the chart reads")
+        .document
+        .charts
+        .remove(0)
+}
+
+fn grades(judge: &KeyJudge) -> Vec<(u64, Part, Grade)> {
+    judge
+        .judgments()
+        .iter()
+        .map(|judgment| (judgment.id.0, judgment.part, judgment.grade))
+        .collect()
+}
+
+#[test]
+fn taps_take_the_earliest_note_of_their_key() {
+    let mut judge = KeyJudge::new(&chart("1,1,2"), 1.0, Schemes::AUTO).unwrap();
+    // Far from every note, a press hits nothing.
+    judge.press(1, -1.0).unwrap();
+    judge.release(1, -0.9).unwrap();
+    judge.press(1, 0.01).unwrap();
+    // A key that is already down does not press again.
+    judge.press(1, 0.02).unwrap();
+    judge.release(1, 0.03).unwrap();
+    judge.release(1, 0.04).unwrap();
+    judge.press(1, 0.54).unwrap();
+    judge.release(1, 0.6).unwrap();
+    assert!(!judge.is_down(1));
+    judge.finish();
+    assert_eq!(
+        grades(&judge),
+        [
+            (1, Part::Note, Grade::CriticalPerfect),
+            (2, Part::Note, Grade::Perfect3),
+            (3, Part::Note, Grade::Miss),
+        ]
+    );
+    let early = judge.judgments()[1];
+    assert_eq!(early.timing, Some(Timing::Late));
+    assert!((early.offset.unwrap() - 0.04).abs() < 1e-9);
+    assert!((judge.judgments()[2].at - (1.0 + 9.0 * FRAME)).abs() < 1e-9);
+}
+
+#[test]
+fn ex_notes_hit_are_critical_and_presses_outside_the_window_miss() {
+    let mut judge = KeyJudge::new(&chart("1x,2"), 1.0, Schemes::AUTO).unwrap();
+    judge.press(1, 0.14).unwrap();
+    judge.press(2, 0.5 - 0.16).unwrap();
+    judge.finish();
+    assert_eq!(
+        grades(&judge),
+        [(1, Part::Note, Grade::CriticalPerfect), (2, Part::Note, Grade::Miss)]
+    );
+}
+
+#[test]
+fn holds_are_graded_by_how_long_the_key_was_down() {
+    // Each Hold lasts 0.5 s, so the key is checked from 0.1 s to 0.3 s after its start.
+    let hold = chart("1h[4:1]");
+    let play = |inputs: &[(bool, f64)]| {
+        let mut judge = KeyJudge::new(&hold, 1.0, Schemes::AUTO).unwrap();
+        for &(is_press, at) in inputs {
+            if is_press {
+                judge.press(1, at).unwrap();
+            } else {
+                judge.release(1, at).unwrap();
+            }
+        }
+        judge.finish();
+        let judgment = judge.judgments()[0];
+        (judgment.grade, judgment.timing)
+    };
+    assert_eq!(play(&[(true, 0.0)]), (Grade::CriticalPerfect, None));
+    assert_eq!(play(&[(true, 0.0), (false, 0.31)]), (Grade::CriticalPerfect, None));
+    // Up for 2 frames or less is forgiven.
+    assert_eq!(
+        play(&[(true, 0.0), (false, 0.15), (true, 0.18)]),
+        (Grade::CriticalPerfect, None)
+    );
+    assert_eq!(
+        play(&[(true, 0.0), (false, 0.15), (true, 0.25)]),
+        (Grade::Great2, Some(Timing::Late))
+    );
+    assert_eq!(
+        play(&[(true, 0.0), (false, 0.12), (true, 0.165)]),
+        (Grade::Perfect2, Some(Timing::Late))
+    );
+    assert_eq!(play(&[(true, 0.0), (false, 0.2)]), (Grade::Great2, Some(Timing::Late)));
+    assert_eq!(play(&[(true, 0.0), (false, 0.1)]), (Grade::Good, Some(Timing::Late)));
+    // An early Great head is held to the end.
+    assert_eq!(play(&[(true, -0.08)]), (Grade::Great1, Some(Timing::Fast)));
+    // A missed head held for long enough is a Good.
+    assert_eq!(play(&[(true, 0.2)]), (Grade::Good, Some(Timing::Late)));
+    assert_eq!(play(&[(true, 0.295)]), (Grade::Miss, None));
+    assert_eq!(play(&[]), (Grade::Miss, None));
+}
+
+#[test]
+fn a_hold_is_judged_at_its_end() {
+    let mut judge = KeyJudge::new(&chart("1h[4:1]"), 1.0, Schemes::AUTO).unwrap();
+    judge.press(1, 0.0).unwrap();
+    judge.advance(0.49);
+    assert!(judge.judgments().is_empty());
+    judge.advance(0.51);
+    assert_eq!(judge.judgments()[0].at, 0.5);
+}
+
+#[test]
+fn short_holds_take_the_grade_of_their_head() {
+    let mut judge = KeyJudge::new(&chart("{32}1h[32:1],,,,,,,,2h[32:1]"), 1.0, Schemes::AUTO).unwrap();
+    judge.press(1, 0.03).unwrap();
+    judge.finish();
+    // The second Hold ends before its head can miss.
+    assert_eq!(
+        grades(&judge),
+        [(1, Part::Note, Grade::Perfect2), (2, Part::Note, Grade::Miss)]
+    );
+}
+
+#[test]
+fn mines_must_not_be_pressed() {
+    let mut judge = KeyJudge::new(&chart("1m,2m,3mh[4:1],4mh[4:1]"), 1.0, Schemes::AUTO).unwrap();
+    judge.press(1, 0.02).unwrap();
+    // Pressed 4 frames early, the mine is not set off.
+    judge.press(2, 0.5 - 4.0 * FRAME).unwrap();
+    // Pressed after its window, a mine Hold is set off while it lasts.
+    judge.press(3, 1.2).unwrap();
+    judge.finish();
+    assert_eq!(
+        grades(&judge),
+        [
+            (1, Part::Note, Grade::Miss),
+            (2, Part::Note, Grade::CriticalPerfect),
+            (3, Part::Note, Grade::Miss),
+            (4, Part::Note, Grade::CriticalPerfect),
+        ]
+    );
+    let score = judge.score();
+    assert_eq!(score.count(Grade::Miss), 2);
+}
+
+#[test]
+fn touches_and_slide_paths_are_played_for_the_player() {
+    let mut judge = KeyJudge::new(&chart("1-5[4:1],C"), 1.0, Schemes::AUTO).unwrap();
+    judge.press(1, 0.0).unwrap();
+    judge.finish();
+    let judged: Vec<_> = judge
+        .judgments()
+        .iter()
+        .map(|judgment| (judgment.part, judgment.grade, judgment.at))
+        .collect();
+    assert_eq!(
+        judged,
+        [
+            (Part::Head, Grade::CriticalPerfect, 0.0),
+            (Part::Note, Grade::CriticalPerfect, 0.5),
+            (Part::Path(0), Grade::CriticalPerfect, 1.0),
+        ]
+    );
+}
+
+#[test]
+fn every_part_is_judged_once_and_scored() {
+    let chart = chart("1,2b,3h[4:1],1-5[4:1],2?-6[4:1],3b-7[4:1]b,Ch[4:1],B1");
+    let mut judge = KeyJudge::new(&chart, 1.0, Schemes::AUTO).unwrap();
+    let mut kinds = Kind::of_chart(&chart);
+    assert_eq!(judge.part_count(), kinds.len());
+    judge.finish();
+    assert_eq!(judge.judgments().len(), kinds.len());
+    let mut judged: Vec<_> = judge.judgments().iter().map(|judgment| judgment.kind).collect();
+    let key = |kind: &Kind| kind.base();
+    kinds.sort_by_key(key);
+    judged.sort_by_key(key);
+    assert_eq!(judged, kinds);
+    let score = judge.score();
+    assert_eq!(score.count(Grade::Miss), 5);
+    assert_eq!(score.count(Grade::CriticalPerfect), 5);
+}
+
+#[test]
+fn windows_are_in_real_seconds() {
+    let tap = chart("1");
+    let grade_at = |rate: f64, at: f64| {
+        let mut judge = KeyJudge::new(&tap, rate, Schemes::AUTO).unwrap();
+        judge.press(1, at).unwrap();
+        judge.finish();
+        judge.judgments()[0].grade
+    };
+    assert_eq!(grade_at(1.0, 0.03), Grade::Perfect2);
+    assert_eq!(grade_at(0.5, 0.03), Grade::Great1);
+    assert_eq!(grade_at(2.0, 0.25), Grade::Good);
+}
+
+#[test]
+fn bad_inputs_are_errors() {
+    assert!(matches!(
+        KeyJudge::new(&chart("1"), 0.0, Schemes::AUTO),
+        Err(JudgeError::InvalidRate(_))
+    ));
+    let mut judge = KeyJudge::new(&chart("1"), 1.0, Schemes::AUTO).unwrap();
+    assert!(matches!(judge.press(0, 0.0), Err(JudgeError::InvalidKey(0))));
+    assert!(matches!(judge.release(9, 0.0), Err(JudgeError::InvalidKey(9))));
+    assert!(matches!(judge.press(1, f64::NAN), Err(JudgeError::NotFinite(_))));
+    judge.advance(1.0);
+    assert!(matches!(judge.press(1, 0.5), Err(JudgeError::InputInThePast { .. })));
+    assert!(!judge.is_down(1));
+    assert!(!judge.is_down(9));
+}
+
+proptest! {
+    /// The same inputs give the same judgments however often the judge is updated in between, and every part is
+    /// judged once.
+    #[test]
+    fn judgments_do_not_depend_on_when_the_judge_updates(
+        notes in proptest::collection::vec((0u32..30, 1u8..=8, 0u8..11, 1u32..4), 1..24),
+        presses in proptest::collection::vec((1u8..=8, 0.0f64..0.4, 0.0f64..0.6), 0..60),
+        random_updates in proptest::collection::vec(0.0f64..20.0, 0..30),
+        rate in prop_oneof![Just(1.0), Just(0.5), Just(1.5)],
+        touch in prop_oneof![Just(TouchScheme::Auto), Just(TouchScheme::AnyKey), Just(TouchScheme::Keys)],
+        slide in prop_oneof![Just(SlideScheme::Auto), Just(SlideScheme::HoldAnyKey)],
+    ) {
+        let schemes = Schemes { touch, slide };
+        let mut slots = vec![Vec::new(); 30];
+        for (slot, key, kind, length) in notes {
+            slots[slot as usize].push(match kind {
+                0 => format!("{key}"),
+                1 => format!("{key}b"),
+                2 => format!("{key}h[8:{length}]"),
+                3 => format!("{key}m"),
+                4 => format!("{key}mh[8:{length}]"),
+                5 => format!("{key}x"),
+                6 => format!("B{key}"),
+                7 => format!("Ch[8:{length}]"),
+                8 => format!("E{key}m"),
+                9 => format!("{key}-{}[8:{length}]", key % 8 + 1),
+                _ => format!("A{key}h[8:{length}]"),
+            });
+        }
+        let text: Vec<String> = slots.iter().map(|notes| notes.join("/")).collect();
+        let chart = chart(&text.join(","));
+        let mut inputs = Vec::new();
+        let mut time = 0.0;
+        for (key, gap, held) in presses {
+            time += gap;
+            inputs.push((time, key, true));
+            inputs.push((time + held, key, false));
+        }
+        inputs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let play = |updates: &[f64]| {
+            let mut judge = KeyJudge::new(&chart, rate, schemes).unwrap();
+            let mut updates = updates.to_vec();
+            updates.sort_by(f64::total_cmp);
+            let mut next = 0;
+            for &(at, key, is_press) in &inputs {
+                while next < updates.len() && updates[next] <= at {
+                    judge.advance(updates[next]);
+                    next += 1;
+                }
+                if is_press {
+                    judge.press(key, at).unwrap();
+                } else {
+                    judge.release(key, at).unwrap();
+                }
+            }
+            for &update in &updates[next..] {
+                judge.advance(update);
+            }
+            judge.finish();
+            (judge.part_count(), judge.judgments().to_vec())
+        };
+        let (parts, expected) = play(&[]);
+        prop_assert_eq!(expected.len(), parts);
+        let frames = |per_second: u32| {
+            (0..20 * per_second).map(|frame| f64::from(frame) / f64::from(per_second)).collect::<Vec<_>>()
+        };
+        prop_assert_eq!(&play(&frames(60)).1, &expected);
+        prop_assert_eq!(&play(&frames(240)).1, &expected);
+        prop_assert_eq!(&play(&random_updates).1, &expected);
+    }
+}
+
+const ANY: Schemes = Schemes {
+    touch: TouchScheme::AnyKey,
+    slide: SlideScheme::HoldAnyKey,
+};
+
+const KEYS: Schemes = Schemes {
+    touch: TouchScheme::Keys,
+    slide: SlideScheme::HoldAnyKey,
+};
+
+#[test]
+fn touches_take_presses_that_hit_no_key_note() {
+    let touches = chart("1/B3,C");
+    let mut judge = KeyJudge::new(&touches, 1.0, ANY).unwrap();
+    // The first press hits the Tap, the second the Touch.
+    judge.press(1, 0.0).unwrap();
+    judge.press(5, 0.19).unwrap();
+    // A Touch can be hit up to 18 frames late, but only 9 frames early.
+    judge.press(2, 0.5 - 0.16).unwrap();
+    judge.press(3, 0.5 + 0.29).unwrap();
+    judge.finish();
+    assert_eq!(
+        grades(&judge),
+        [
+            (1, Part::Note, Grade::CriticalPerfect),
+            (2, Part::Note, Grade::Perfect3),
+            (3, Part::Note, Grade::Good),
+        ]
+    );
+    // By key, B3 takes only key 3, and the center any key.
+    let mut judge = KeyJudge::new(&touches, 1.0, KEYS).unwrap();
+    judge.press(5, 0.0).unwrap();
+    judge.press(3, 0.01).unwrap();
+    judge.press(6, 0.5).unwrap();
+    judge.finish();
+    assert_eq!(
+        grades(&judge),
+        [
+            (2, Part::Note, Grade::CriticalPerfect),
+            (1, Part::Note, Grade::Miss),
+            (3, Part::Note, Grade::CriticalPerfect),
+        ]
+    );
+}
+
+#[test]
+fn touch_holds_are_held_with_their_key() {
+    // The checked stretch of a 0.5 s Touch Hold runs from 0.25 s to 0.3 s.
+    let hold = chart("A2h[4:1]");
+    let play = |schemes: Schemes, inputs: &[(u8, bool, f64)]| {
+        let mut judge = KeyJudge::new(&hold, 1.0, schemes).unwrap();
+        for &(key, is_press, at) in inputs {
+            if is_press {
+                judge.press(key, at).unwrap();
+            } else {
+                judge.release(key, at).unwrap();
+            }
+        }
+        judge.finish();
+        judge.judgments()[0].grade
+    };
+    assert_eq!(play(KEYS, &[(2, true, 0.0)]), Grade::CriticalPerfect);
+    assert_eq!(play(KEYS, &[(2, true, 0.0), (2, false, 0.2)]), Grade::Good);
+    // Another key held does not hold it by key, but does with any key.
+    assert_eq!(
+        play(KEYS, &[(2, true, 0.0), (5, true, 0.1), (2, false, 0.2)]),
+        Grade::Good
+    );
+    assert_eq!(
+        play(ANY, &[(2, true, 0.0), (5, true, 0.1), (2, false, 0.2)]),
+        Grade::CriticalPerfect
+    );
+    assert_eq!(play(ANY, &[(2, true, 0.19)]), Grade::Perfect3);
+}
+
+#[test]
+fn touch_mines_go_off_until_their_time() {
+    let mut judge = KeyJudge::new(&chart("B1m,B2m"), 1.0, KEYS).unwrap();
+    judge.press(1, -0.1).unwrap();
+    judge.release(1, -0.05).unwrap();
+    judge.press(2, 0.51).unwrap();
+    judge.finish();
+    assert_eq!(
+        grades(&judge),
+        [(1, Part::Note, Grade::Miss), (2, Part::Note, Grade::CriticalPerfect)]
+    );
+}
+
+#[test]
+fn slide_paths_are_held_with_any_key() {
+    // The path moves from 0.5 s to 1 s.
+    let slide = chart("1-5[4:1]");
+    let play = |inputs: &[(bool, f64)]| {
+        let mut judge = KeyJudge::new(&slide, 1.0, ANY).unwrap();
+        for &(is_press, at) in inputs {
+            if is_press {
+                judge.press(7, at).unwrap();
+            } else {
+                judge.release(7, at).unwrap();
+            }
+        }
+        judge.finish();
+        let path = judge
+            .judgments()
+            .iter()
+            .find(|judgment| judgment.part == Part::Path(0))
+            .unwrap();
+        (path.grade, path.at)
+    };
+    assert_eq!(play(&[(true, 0.4)]), (Grade::CriticalPerfect, 1.0));
+    assert_eq!(play(&[(true, 0.5), (false, 0.9)]), (Grade::Perfect2, 1.0));
+    assert_eq!(play(&[(true, 0.5), (false, 0.8)]), (Grade::Great2, 1.0));
+    assert_eq!(play(&[(true, 0.5), (false, 0.6)]), (Grade::Good, 1.0));
+    assert_eq!(play(&[]), (Grade::Miss, 1.0));
+}

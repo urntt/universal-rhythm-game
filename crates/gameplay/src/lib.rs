@@ -46,4 +46,7 @@ pub enum JudgeError {
     /// The playback rate must be a finite number above zero.
     #[error("the playback rate must be a finite number above zero, not {0}")]
     InvalidRate(f64),
+    /// Ring keys are numbered 1 to 8.
+    #[error("there is no key {0}; ring keys are numbered 1 to 8")]
+    InvalidKey(u8),
 }
