@@ -32,6 +32,22 @@ pub fn veil_opacity(veil: &str, approach: f64, from: Option<f64>, to: Option<f64
         .map_err(|error| js_error(&error))
 }
 
+/// An input offset suggestion from `taps` along with `beats`, in song seconds, as JSON `{"offset", "spread",
+/// "count"}`, or `null` when no tap is near a beat. `offset` is the median of how late each tap was after its
+/// nearest beat (negative when early), `spread` the median distance from it and `count` the number of beats tapped.
+/// A beat tapped twice counts its nearest tap. The beats can come from `timeline.clicks`. Nothing is changed.
+#[wasm_bindgen(js_name = calibrateTaps)]
+pub fn calibrate_taps(beats: Vec<f64>, taps: Vec<f64>) -> String {
+    crate::suggestion_json(urg_gameplay::calibration::from_taps(&beats, &taps))
+}
+
+/// An input offset suggestion from press `offsets` in seconds, negative when early, such as the `offset` of the
+/// judgments of earlier runs or a key judge's `pressOffsets()`, as `calibrateTaps` returns it.
+#[wasm_bindgen(js_name = calibrateOffsets)]
+pub fn calibrate_offsets(offsets: Vec<f64>) -> String {
+    crate::suggestion_json(urg_gameplay::calibration::from_offsets(offsets))
+}
+
 /// Returns the name of the format the bytes are in, such as `simai` or `pez`, or `undefined`.
 #[wasm_bindgen(js_name = detectFormat)]
 pub fn detect_format(bytes: &[u8]) -> Option<String> {
@@ -771,6 +787,13 @@ impl KeyJudge {
         let judgments = self.0.judge().judgments();
         let new: Vec<crate::JudgmentJson> = judgments[from.min(judgments.len())..].iter().map(Into::into).collect();
         serde_json::to_string(&new).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The offsets in seconds of the Taps and Hold heads hit so far, negative when early, without the Drags and
+    /// Flicks that a held key caught. Give them to `calibrateOffsets`.
+    #[wasm_bindgen(js_name = pressOffsets)]
+    pub fn press_offsets(&self) -> Vec<f64> {
+        self.0.judge().press_offsets()
     }
 
     /// The score so far, as JSON `{"score", "accuracy", "combo", "max_combo", "perfect", "good", "bad", "miss",

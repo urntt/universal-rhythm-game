@@ -223,6 +223,8 @@ pub struct KeyJudge {
     rate: f64,
     limits: Limits,
     judgments: Vec<Judgment>,
+    /// For each judgment, whether it came from a press rather than a held key or a miss.
+    pressed: Vec<bool>,
 }
 
 impl KeyJudge {
@@ -357,6 +359,7 @@ impl KeyJudge {
             rate,
             limits,
             judgments: Vec::with_capacity(notes.len()),
+            pressed: Vec::with_capacity(notes.len()),
             notes,
         };
         let bad = judge.window(limits.bad);
@@ -383,6 +386,17 @@ impl KeyJudge {
     /// The judgments made so far, in the order they were made.
     pub fn judgments(&self) -> &[Judgment] {
         &self.judgments
+    }
+
+    /// The offsets of the judgments so far that came from a press, in the order they were made: Taps and Hold heads
+    /// that were hit, and not the Drags and Flicks that a held key caught, whose offset is always 0. These are the
+    /// Fast/Late samples for [`crate::calibration::from_offsets`].
+    pub fn press_offsets(&self) -> Vec<f64> {
+        self.judgments
+            .iter()
+            .zip(&self.pressed)
+            .filter_map(|(judgment, &is_pressed)| judgment.offset.filter(|_| is_pressed))
+            .collect()
     }
 
     /// How many keys are down, in all zones.
@@ -803,6 +817,8 @@ impl KeyJudge {
         if matches!(note.kind, Kind::Hold { .. }) {
             self.holding.retain(|&holding| holding != index);
         }
+        self.pressed
+            .push(offset.is_some() && matches!(note.kind, Kind::Tap | Kind::Hold { .. }));
         self.judgments.push(Judgment {
             id: note.id,
             line: note.line,
@@ -1012,6 +1028,9 @@ mod tests {
         assert_eq!(judgments[3].offset, None);
         assert!(close(judgments[1].offset.unwrap(), -0.1));
         assert_eq!(judge.note_count(), 5);
+        let offsets = judge.press_offsets();
+        assert_eq!(offsets.len(), 4, "the missed tap has no offset");
+        assert!(offsets.iter().zip([0.05, -0.1, -0.2, 0.2]).all(|(&a, b)| close(a, b)));
     }
 
     #[test]
@@ -1054,6 +1073,7 @@ mod tests {
         );
         assert_eq!(judge.note_count(), 3, "the fake tap is not judged");
         assert_eq!(judge.judgments()[1].offset, Some(0.0));
+        assert!(judge.press_offsets().is_empty(), "drags and flicks are not presses");
     }
 
     #[test]

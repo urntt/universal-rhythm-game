@@ -1310,6 +1310,23 @@ pub fn check_goals<J: urg_gameplay::challenge::Graded>(
     Ok(goals.iter().map(|goal| goal.is_met(judgments, score)).collect())
 }
 
+/// An input offset suggestion as the JavaScript API returns it: `null` when there was nothing to work it out from.
+///
+/// # Panics
+///
+/// Never: a suggestion always turns into JSON.
+#[must_use]
+pub fn suggestion_json(suggestion: Option<urg_gameplay::calibration::Suggestion>) -> String {
+    let json = suggestion.map(|suggestion| {
+        serde_json::json!({
+            "offset": suggestion.offset,
+            "spread": suggestion.spread,
+            "count": suggestion.count,
+        })
+    });
+    serde_json::to_string(&json).expect("a suggestion turns into JSON")
+}
+
 /// Checks the challenge `conditions`, a JSON array of [`urg_gameplay::challenge::Condition`], against `judgments`,
 /// as the JavaScript API returns the result.
 ///

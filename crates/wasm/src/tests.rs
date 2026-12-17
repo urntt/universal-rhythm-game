@@ -1051,3 +1051,13 @@ fn goals_are_checked_against_the_run() {
         Err(ApiError::Goals(_))
     ));
 }
+
+#[test]
+fn suggestions_turn_into_json_or_null() {
+    assert_eq!(crate::suggestion_json(None), "null");
+    let suggestion = urg_gameplay::calibration::from_offsets([0.02, 0.04]);
+    let json: serde_json::Value = serde_json::from_str(&crate::suggestion_json(suggestion)).expect("JSON");
+    assert_eq!(json["count"], 2);
+    assert!((json["offset"].as_f64().expect("an offset") - 0.03).abs() < 1e-9);
+    assert!((json["spread"].as_f64().expect("a spread") - 0.01).abs() < 1e-9);
+}

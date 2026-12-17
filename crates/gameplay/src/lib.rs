@@ -17,6 +17,8 @@
 //! Both take the keys held when play picks up after a pause (`hold_keys`), so a pause can rewind and replay the song
 //! without scoring anything twice.
 //!
+//! [`calibration`] suggests an input offset from taps along with a beat or from the press offsets of earlier runs.
+//!
 //! [`challenge`] fails a run on a Miss, a broken combo, a grade below a chosen tier, too many misses or an empty
 //! life bar, with the judgments of either judge.
 //!
@@ -67,6 +69,7 @@
 //! assert_eq!(judge.score().achievement(), 100.0);
 //! ```
 
+pub mod calibration;
 pub mod challenge;
 pub mod falling;
 pub mod practice;
