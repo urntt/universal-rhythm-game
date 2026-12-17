@@ -1774,8 +1774,9 @@ impl JsChart {
         serde_json::to_string(&card).map_err(|error| js_error(&error.into()))
     }
 
-    /// `urg analyze --json`: `{"chart", "analysis", "radar", "flashes"}`, with the radar's six axes from 0 to 1
-    /// and the stretches where a judgment line flashes more than three times a second.
+    /// `urg analyze --json`: `{"chart", "analysis", "radar", "flashes", "sweeps"}`, with the radar's six axes from 0
+    /// to 1, the stretches where a judgment line flashes more than three times a second, and the moves where one hand
+    /// has to cross half a judgment line or more faster than three widths a second (D210).
     pub fn analyze(&self, chart: Option<String>) -> Result<String, JsError> {
         let analysis = self.0.analyze(chart.as_deref()).map_err(|error| js_error(&error))?;
         serde_json::to_string(&analysis).map_err(|error| js_error(&error.into()))

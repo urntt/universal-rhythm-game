@@ -8,7 +8,8 @@
 //!
 //! Only judged notes count: fake judgment line notes and notes the importer kept as source text are left out.
 //! [`groups`] lists the notes of each kind by ID, so that a host can highlight them, and [`flashes`] finds where
-//! judgment lines flash faster than is safe to look at.
+//! judgment lines flash faster than is safe to look at. [`sweeps`] finds where one hand has to cross a judgment line
+//! faster than is comfortable, as after converting keys that are neighbours on the ring.
 //!
 //! ```
 //! use urg_urc::ChartFormat;
@@ -23,6 +24,7 @@
 
 pub mod flashes;
 pub mod groups;
+pub mod sweeps;
 
 use serde::Serialize;
 use urg_core::Rational;
@@ -124,6 +126,8 @@ pub struct ChartAnalysis {
     pub radar: Radar,
     /// Where judgment lines flash faster than is safe to look at ([`flashes::flashes`]).
     pub flashes: Vec<flashes::FlashStretch>,
+    /// Where one hand has to cross a judgment line faster than the default limits ([`sweeps::sweeps`]).
+    pub sweeps: Vec<sweeps::Sweep>,
 }
 
 impl ChartAnalysis {
@@ -135,6 +139,7 @@ impl ChartAnalysis {
             radar: analysis.radar(),
             analysis,
             flashes: flashes::flashes(chart),
+            sweeps: sweeps::sweeps(chart, sweeps::Limits::default()),
         }
     }
 }
@@ -183,6 +188,21 @@ pub fn render(analysis: &ChartAnalysis) -> String {
             out,
             "  Flashes:  line {} from {:.2} s to {:.2} s, up to {} a second",
             stretch.line, stretch.start, stretch.end, stretch.flashes
+        );
+    }
+    for sweep in &analysis.sweeps {
+        let busy = if sweep.is_other_hand_busy {
+            ", while the other hand is busy"
+        } else {
+            ""
+        };
+        let _ = writeln!(
+            out,
+            "  Sweep:    line {} from {:.2} s, {} of the line in {:.3} s{busy}",
+            sweep.line,
+            sweep.start,
+            percent(sweep.distance),
+            sweep.end - sweep.start
         );
     }
     out

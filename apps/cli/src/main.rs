@@ -388,7 +388,7 @@ enum Command {
         redistribute: bool,
     },
     /// Measure what makes each chart hard: note density, chords, long notes, rhythm and tempo, with a difficulty
-    /// radar, and list where a judgment line flashes too fast.
+    /// radar, and list where a judgment line flashes too fast or one hand has to cross it too fast.
     Analyze {
         /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
