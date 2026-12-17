@@ -54,6 +54,7 @@ pub mod compare;
 pub mod notes;
 pub mod overlay;
 pub mod retime;
+pub mod shared;
 pub mod snap;
 pub mod stress;
 pub mod sync;
@@ -78,12 +79,16 @@ use urg_urc::{Chart, Document, Metadata, ObjectId, Resource, Timing};
 pub enum Edit {
     /// Replaces the song metadata shared by every chart.
     SetMetadata(Metadata),
-    /// Replaces the offset and tempo of a chart.
+    /// Replaces the offset, tempo and time signatures of a chart.
     SetTiming {
         /// The chart ID.
         chart: String,
         /// The new timing.
         timing: Timing,
+        /// Whether the other charts take the change too, for each property they share with this chart (D235). See
+        /// [`shared`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shared: bool,
     },
     /// Replaces the offset and tempo of a chart and moves its notes and animations as `rule` says (D229): with
     /// `keep: seconds` they stay where they sound and move to new beats. See [`retime`].
@@ -94,6 +99,10 @@ pub enum Edit {
         timing: Timing,
         /// What stays the same.
         rule: retime::Retime,
+        /// Whether the other charts take the change too, each moved by the same rule, for each property they share
+        /// with this chart (D235). See [`shared`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shared: bool,
     },
     /// Adds a chart at the end, for example a copy of another difficulty. The object IDs inside it are kept.
     AddChart(Box<Chart>),
@@ -738,26 +747,55 @@ impl Project {
             .ok_or_else(|| EditError::ChartNotFound(id.to_owned()))
     }
 
+    /// The charts a timing change reaches, by index, with the timing each one takes: the chart itself first, then,
+    /// when `shared` is set, each other chart that shares a property it changes (D235).
+    fn timings(&self, id: &str, timing: Timing, shared: bool) -> Result<Vec<(usize, Timing)>, EditError> {
+        let index = self.chart_index(id)?;
+        let old = &self.document.charts[index].timing;
+        let mut timings = Vec::new();
+        if shared {
+            for (other, chart) in self.document.charts.iter().enumerate() {
+                let followed = shared::follow(old, &timing, &chart.timing);
+                if other != index && followed != chart.timing {
+                    timings.push((other, followed));
+                }
+            }
+        }
+        timings.insert(0, (index, timing));
+        Ok(timings)
+    }
+
     /// Resolves one edit into operations, runs them and collects their inverses.
     fn plan(&mut self, edit: Edit, inverse: &mut Vec<Op>, created: &mut Vec<ObjectId>) -> Result<(), EditError> {
         let mut push = |document: &mut Document, op: Op| inverse.push(run(document, op));
         match edit {
             Edit::SetMetadata(metadata) => push(&mut self.document, Op::Metadata(metadata)),
-            Edit::SetTiming { chart, timing } => {
-                let chart = self.chart_index(&chart)?;
-                push(&mut self.document, Op::Timing { chart, timing });
+            Edit::SetTiming { chart, timing, shared } => {
+                for (chart, timing) in self.timings(&chart, timing, shared)? {
+                    push(&mut self.document, Op::Timing { chart, timing });
+                }
             }
-            Edit::Retime { chart, timing, rule } => {
-                let index = self.chart_index(&chart)?;
-                let moved = retime::retime(&self.document.charts[index], timing, rule)?;
-                push(&mut self.document, Op::RemoveChart { index });
-                push(
-                    &mut self.document,
-                    Op::InsertChart {
-                        index,
-                        chart: Box::new(moved),
-                    },
-                );
+            Edit::Retime {
+                chart,
+                timing,
+                rule,
+                shared,
+            } => {
+                // Every chart is moved before any is replaced, so a failure leaves the document as it was.
+                let mut moved = Vec::new();
+                for (index, timing) in self.timings(&chart, timing, shared)? {
+                    moved.push((index, retime::retime(&self.document.charts[index], timing, rule)?));
+                }
+                for (index, chart) in moved {
+                    push(&mut self.document, Op::RemoveChart { index });
+                    push(
+                        &mut self.document,
+                        Op::InsertChart {
+                            index,
+                            chart: Box::new(chart),
+                        },
+                    );
+                }
             }
             Edit::AddChart(chart) => {
                 if self.document.chart(&chart.id).is_some() {

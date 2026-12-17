@@ -36,6 +36,10 @@
                         "timing": {
                             "$ref": "#/$defs/Timing",
                             "description": "The new timing."
+                        },
+                        "shared": {
+                            "type": "boolean",
+                            "description": "Whether the other charts take the change too, for each property they share with this chart (D235). See\n[`shared`]."
                         }
                     },
                     "required": [
@@ -43,7 +47,7 @@
                         "chart",
                         "timing"
                     ],
-                    "description": "Replaces the offset and tempo of a chart."
+                    "description": "Replaces the offset, tempo and time signatures of a chart."
                 },
                 {
                     "type": "object",
@@ -63,6 +67,10 @@
                         "rule": {
                             "$ref": "#/$defs/Retime",
                             "description": "What stays the same."
+                        },
+                        "shared": {
+                            "type": "boolean",
+                            "description": "Whether the other charts take the change too, each moved by the same rule, for each property they share\nwith this chart (D235). See [`shared`]."
                         }
                     },
                     "required": [

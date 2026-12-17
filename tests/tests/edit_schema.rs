@@ -83,6 +83,7 @@ fn every_edit() -> Vec<Edit> {
         Edit::SetTiming {
             chart: chart.clone(),
             timing: ring_chart.timing.clone(),
+            shared: true,
         },
         Edit::Retime {
             chart: chart.clone(),
@@ -91,6 +92,7 @@ fn every_edit() -> Vec<Edit> {
                 keep: urg_editor::retime::Keep::Seconds,
                 snap: Some(urg_editor::snap::Grid::new(16).expect("a grid")),
             },
+            shared: true,
         },
         Edit::AddChart(Box::new(line_chart.clone())),
         Edit::RemoveChart { chart: chart.clone() },

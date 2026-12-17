@@ -173,6 +173,7 @@ fn a_retime_edit_is_one_undo_step() {
                 chart: "master".into(),
                 timing: timing("0", 150),
                 rule,
+                shared: false,
             }],
         )
         .expect("the edit applies");
@@ -188,6 +189,7 @@ fn a_retime_edit_is_one_undo_step() {
             chart: "basic".into(),
             timing: timing("0", 150),
             rule,
+            shared: false,
         }],
     );
     assert!(missing.is_err());

@@ -620,6 +620,7 @@ fn timing_edits_undo() {
             [Edit::SetTiming {
                 chart: "ring".into(),
                 timing: timing.clone(),
+                shared: false,
             }],
         )
         .expect("applies");
