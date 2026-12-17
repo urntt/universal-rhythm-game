@@ -821,6 +821,7 @@ assert.equal(JSON.parse(chart.credits())[0].item, "charts");
 assert.match(chart.creditsText(), /^Charts\n {2}License: unknown\n/);
 assert.equal(JSON.parse(chart.checkRights("{}"))[0].concern, "charts_unlicensed");
 assert.ok(Array.isArray(JSON.parse(chart.notDistributable())));
+assert.deepEqual(JSON.parse(chart.timingSharedWith("no such chart")), []);
 assert.throws(() => chart.checkRights("5"), /invalid use/);
 const olderVersion = JSON.parse(chart.toUrcJson());
 const newerVersion = structuredClone(olderVersion);

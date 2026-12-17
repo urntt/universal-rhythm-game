@@ -2572,3 +2572,16 @@ fn line_poses_say_where_lines_are_drawn_and_judged() {
     let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,E\n", None).expect("a Simai chart reads");
     assert!(ring.line_poses(None, 0.0, None).expect("no lines").is_empty());
 }
+
+#[test]
+fn charts_say_which_others_share_their_timing() {
+    let chart = Chart::read(
+        b"&inote_2=(120){4}1,E\n&inote_5=(120){4}2,E\n&inote_6=(90){4}3,E\n",
+        None,
+    )
+    .expect("the chart reads");
+    let ids: Vec<String> = chart.document().charts.iter().map(|chart| chart.id.clone()).collect();
+    // All three share the offset and the (empty) time signatures; only the first two share the tempo.
+    assert_eq!(chart.timing_shared_with(&ids[0]), ids[1..]);
+    assert!(chart.timing_shared_with("nope").is_empty());
+}

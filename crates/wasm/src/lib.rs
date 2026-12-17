@@ -1062,6 +1062,12 @@ impl Chart {
         urg_urc::rights::not_distributable(self.document())
     }
 
+    /// The IDs of the other charts that share at least one timing property with `chart` and so would take a shared
+    /// timing change (`urg_editor::shared::sharing`, D236). A chart that is not in the document shares with none.
+    pub fn timing_shared_with(&self, chart: &str) -> Vec<String> {
+        urg_editor::shared::sharing(self.document(), chart)
+    }
+
     /// The number of steps that can be undone, where the chart stands in its history (D177).
     pub fn position(&self) -> usize {
         self.project.position()

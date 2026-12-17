@@ -1926,6 +1926,13 @@ impl JsChart {
         serde_json::to_string(&self.0.not_distributable()).map_err(|error| js_error(&error.into()))
     }
 
+    /// The IDs of the other charts that share the offset, the tempo or the time signatures with `chartId`, as a JSON
+    /// array (D236): the charts an edit with `shared: true` would reach, for an "apply to other difficulties" choice.
+    #[wasm_bindgen(js_name = timingSharedWith)]
+    pub fn timing_shared_with(&self, chart_id: &str) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.timing_shared_with(chart_id)).map_err(|error| js_error(&error.into()))
+    }
+
     /// The number of steps that can be undone, where the chart stands in its history: 0 is the oldest state kept
     /// (D177).
     pub fn position(&self) -> usize {
