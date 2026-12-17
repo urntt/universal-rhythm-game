@@ -447,6 +447,12 @@ pub enum ApiError {
     /// Skin parts, a playfield or conversion choices are not JSON as `convertSkin` takes them (D199).
     #[error("invalid skin conversion: {0}")]
     SkinConversion(serde_json::Error),
+    /// An action, a dispute or a step is not JSON as `rightsHandling` and `stepDispute` take them (D203).
+    #[error("invalid dispute data: {0}")]
+    Dispute(serde_json::Error),
+    /// A dispute step does not fit where the case stands (D203).
+    #[error(transparent)]
+    DisputeStep(#[from] urg_protocol::disputes::DisputeError),
     /// Packing choices are not JSON as `packPlanned` and `planBundle` take them (D201).
     #[error("invalid packing choices: {0}")]
     Bundle(serde_json::Error),
@@ -3523,6 +3529,48 @@ pub fn catalog_support(query: &str, capabilities: Option<&str>) -> Result<Catalo
         unsupported: query.unsupported(&server),
         is_sort_supported: query.is_sort_supported(&server),
     })
+}
+
+/// What `action` (such as `export` or `submit_official`) does about possible licensing conflicts (D203).
+///
+/// # Errors
+///
+/// [`ApiError::Dispute`] for an action URG does not know.
+pub fn rights_handling(action: &str) -> Result<urg_protocol::disputes::Handling, ApiError> {
+    let action = serde_json::from_value(serde_json::Value::String(action.to_owned())).map_err(ApiError::Dispute)?;
+    Ok(urg_protocol::disputes::handling(action))
+}
+
+/// A dispute after the step `event`, both JSON, and whether the chart is listed and can still be appealed (D203).
+/// A `case` left out is a new report against `resources`.
+///
+/// # Errors
+///
+/// [`ApiError::Dispute`] for JSON that is not a case or a step, and [`ApiError::DisputeStep`] for a step that does
+/// not fit where the case stands.
+pub fn step_dispute(case: Option<&str>, resources: &[String], event: &str) -> Result<DisputeView, ApiError> {
+    let mut case = match case {
+        Some(case) => serde_json::from_str(case).map_err(ApiError::Dispute)?,
+        None => urg_protocol::disputes::Case::new(resources.to_vec()),
+    };
+    let event = serde_json::from_str(event).map_err(ApiError::Dispute)?;
+    case.apply(event)?;
+    Ok(DisputeView {
+        is_listed: case.is_listed(),
+        can_appeal: case.can_appeal(),
+        case,
+    })
+}
+
+/// What [`step_dispute`] returns.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct DisputeView {
+    /// The case after the step.
+    pub case: urg_protocol::disputes::Case,
+    /// Whether the chart is listed.
+    pub is_listed: bool,
+    /// Whether the charter can still appeal.
+    pub can_appeal: bool,
 }
 
 /// What converting a skin with `parts`, a JSON array of part names, for `target` (`ring` or `falling`) comes

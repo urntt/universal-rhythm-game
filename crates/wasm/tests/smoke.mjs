@@ -303,6 +303,12 @@ const hits = urg.searchLibrary(cards, JSON.stringify({ goal: "unplayed", sort: "
 assert.equal(JSON.parse(hits)[0].card, 0);
 assert.equal(JSON.parse(urg.pickCard(hits, 3)).card, 0);
 assert.equal(urg.pickCard("[]", 3), undefined);
+assert.equal(JSON.parse(urg.rightsHandling("share_by_link")), "confirm");
+let dispute = JSON.parse(urg.stepDispute(undefined, JSON.stringify(["song"]), JSON.stringify({ kind: "review" })));
+const takeDown = JSON.stringify({ kind: "decide", decision: "take_down" });
+dispute = JSON.parse(urg.stepDispute(JSON.stringify(dispute.case), undefined, takeDown));
+assert.deepEqual([dispute.is_listed, dispute.can_appeal], [false, true]);
+assert.throws(() => urg.stepDispute(JSON.stringify(dispute.case), undefined, takeDown), /cannot/);
 const local = JSON.stringify({ content: "a", file: "f" });
 const online = JSON.stringify({ content: "a", remote: { server: "urg.example", chart: "1" } });
 assert.deepEqual(JSON.parse(urg.sharedScores(local, online)), { history: true, online: false, file: false });

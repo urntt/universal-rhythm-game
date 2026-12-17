@@ -3,6 +3,9 @@
 //! [`catalog`] is a search of an online chart library (D200): text, filters, order and page as the query of a web
 //! address, and which filters a server runs.
 //!
+//! [`disputes`] says what each action does about a possible licensing conflict, and follows a report against a
+//! listed chart through review, the decision and one appeal (D203).
+//!
 //! [`preview`] is the live preview link with external chart editors (D157): an editor connects, both sides agree on
 //! a protocol version and the features to use, and the editor then pushes unsaved changes and controls playback
 //! within the scopes the player granted it. The transport, a WebSocket on the local machine, is up to the host.
@@ -15,6 +18,7 @@
 //! when the server reviews a chart before others can open it.
 
 pub mod catalog;
+pub mod disputes;
 pub mod preview;
 pub mod share;
 pub mod visibility;

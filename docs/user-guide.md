@@ -397,7 +397,7 @@ URG 会标记授权未知的素材，并列出潜在冲突及原因。提示不�
 - **公开上架官方曲库。** 声明你有权发布谱面及随包素材，提交审核。默认无需逐项上传授权证明，审核通过后上架。
 - **自托管服务器。** 按所选服务器的发布与审核规则操作。
 
-如果发现侵权问题，可以向官方服举报。发生争议后，审核人员会核查相关素材的授权。你可以补充证明，也可以对下架等处理结果提出申诉。
+如果发现侵权问题，可以向官方服举报。发生争议后，审核人员会核查相关素材的授权。你可以补充证明，也可以对下架等处理结果提出申诉。核查期间谱面照常上架，只有审核人员决定下架时才会撤下。每个处理结果可以申诉一次，申诉期间原结果继续有效；申诉后的结果是最终结果。
 
 ## 调整无障碍与辅助设置
 
@@ -934,7 +934,7 @@ URG flags assets with unknown terms and explains potential conflicts. Warnings d
 - **Public listing on the official server.** Confirm that you have permission to publish the chart and distribute the bundled assets, then submit it for review. You normally do not need to upload proof for each asset. The chart appears in the public library after approval.
 - **Self-hosted servers.** Follow the publishing and review rules of the server you choose.
 
-You can report suspected infringement to the official server. If a dispute arises, reviewers will check permissions for the assets in question. You can provide supporting documents or appeal a decision such as a takedown.
+You can report suspected infringement to the official server. If a dispute arises, reviewers will check permissions for the assets in question. You can provide supporting documents or appeal a decision such as a takedown. The chart stays listed while it is checked and comes down only if the reviewers decide to take it down. You can appeal each decision once. The decision stays in effect during the appeal, and the result of the appeal is final.
 
 ## Adjust accessibility settings
 

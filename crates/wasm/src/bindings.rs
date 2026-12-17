@@ -500,6 +500,28 @@ pub fn catalog_support(query: &str, capabilities: Option<String>) -> Result<Stri
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// What `action` does about possible licensing conflicts (D203): `proceed`, `warn`, `confirm`, `review` or
+/// `server_rules`. `action` is `local`, `private_sync`, `export`, `share_by_link`, `submit_official` or
+/// `publish_self_hosted`.
+#[wasm_bindgen(js_name = rightsHandling)]
+pub fn rights_handling(action: &str) -> Result<String, JsError> {
+    let handling = crate::rights_handling(action).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&handling).map_err(|error| js_error(&error.into()))
+}
+
+/// A dispute after one step (D203), as JSON `{case, is_listed, can_appeal}`. `case` is the JSON a previous call
+/// returned, or left out for a new report against the JSON array of resource IDs `resources`; `event` is JSON such
+/// as `{"kind": "review"}` or `{"kind": "decide", "decision": "take_down"}`.
+#[wasm_bindgen(js_name = stepDispute)]
+pub fn step_dispute(case: Option<String>, resources: Option<String>, event: &str) -> Result<String, JsError> {
+    let resources: Vec<String> = match resources {
+        Some(resources) => serde_json::from_str(&resources).map_err(|error| js_error(&error.into()))?,
+        None => Vec::new(),
+    };
+    let view = crate::step_dispute(case.as_deref(), &resources, event).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
 /// What converting a skin for another playfield comes to (D199). `parts` is a JSON array of the parts the skin has,
 /// such as `readPhiraPack` gives: `tap`, `hold`, `slide`, `slide_path`, `touch`, `drag`, `flick`, `break`,
 /// `simultaneous`, `ring`, `judgement_line`, `judgement_text`, `hit_effect`, `tap_sound`, `drag_sound` and

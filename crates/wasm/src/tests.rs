@@ -2281,3 +2281,20 @@ fn chart_identities_share_history_and_links_point_to_the_source() {
         Err(ApiError::Library(_))
     ));
 }
+
+#[test]
+fn disputes_step_through_review_and_appeal() {
+    use crate::{rights_handling, step_dispute};
+    assert_eq!(
+        rights_handling("export").unwrap(),
+        urg_protocol::disputes::Handling::Warn
+    );
+    assert!(matches!(rights_handling("print"), Err(ApiError::Dispute(_))));
+    let view = step_dispute(None, &["song".to_owned()], r#"{"kind": "review"}"#).expect("a report is reviewed");
+    assert!(view.is_listed && !view.can_appeal);
+    let case = serde_json::to_string(&view.case).unwrap();
+    assert!(matches!(
+        step_dispute(Some(&case), &[], r#"{"kind": "appeal"}"#),
+        Err(ApiError::DisputeStep(_))
+    ));
+}
