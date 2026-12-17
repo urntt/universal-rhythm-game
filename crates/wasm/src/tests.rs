@@ -2260,3 +2260,24 @@ fn a_comparison_names_the_grades_a_simulation_changed() {
         ])
     );
 }
+
+#[test]
+fn chart_identities_share_history_and_links_point_to_the_source() {
+    use crate::{add_chart_link, chart_links, shared_scores};
+    let shared = shared_scores(
+        r#"{"content": "a"}"#,
+        r#"{"content": "a", "remote": {"server": "s", "chart": "1"}}"#,
+    )
+    .expect("identities read");
+    assert!(shared.history && !shared.online && !shared.file);
+    let (links, is_added) = add_chart_link("[]", "a", "b", "converted").expect("the link adds");
+    assert!(is_added);
+    let json = serde_json::to_string(&links).unwrap();
+    let found = chart_links(&json, "b").expect("links read");
+    assert_eq!(found.sources.len(), 1);
+    assert_eq!(found.related, ["a"]);
+    assert!(matches!(
+        add_chart_link("[]", "a", "b", "copied"),
+        Err(ApiError::Library(_))
+    ));
+}

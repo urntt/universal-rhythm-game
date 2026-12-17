@@ -194,6 +194,8 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 `imports` 模块对应[重复导入与版本管理](../../VISION.md#重复导入与版本管理)（D181）。`conflict(is_same_file, found)` 把宿主的文件哈希比较和 `urg_urc::matching::compare` 的结果转成要询问的 `Conflict`：文件完全相同，或谱面、元数据和资源都相同为 `SameFile`；谱面相同而元数据或资源不同为 `SameCharts`；部分改动为 `PartlyChanged`；只有曲名相同为 `SameTitle`；无关的谱包不询问，直接独立导入。`Conflict::choices` 按推荐顺序给出 `Choice`（`Skip`、`Update`、`KeepBoth`）：相同文件推荐跳过，相同谱面和部分改动推荐更新（成绩跟随内容哈希，未改动的难度保留成绩），同名谱包推荐两份都保留。`Batch` 记下玩家选了“应用于所有同类冲突”的回答，`remembered` 有值时不再询问；`answer` 拒绝该冲突不提供的选项。
 
+`identity` 模块对应[谱面识别与成绩关联](../../VISION.md#谱面识别与成绩关联)（D202）。`Identity` 记下一个难度的谱包 ID、内容哈希、文件哈希和在线来源（服务器与远端谱面 ID）：`shares_history` 只比较内容哈希，`shares_online_scores` 只在同一服务器上的同一谱面时成立，`is_same_file` 比较文件哈希。`Links` 保存“目标谱由源谱生成”的关联（转换或编辑），按内容哈希记录，存为 JSON 数组；内容哈希相同的两张谱共享历史，不加关联。`sources`、`derived` 和 `related` 列出来源、派生谱面和经由关联可达的全部谱面，`retain` 去掉已不保留的谱面的关联。
+
 ### urg-storage
 
 本地数据存储（D135）。`backup` 模块对应 VISION 的[离线备份与恢复](../../VISION.md#离线备份与恢复)。宿主把数据文件列成 `Entry`：相对数据文件夹的路径、所属 `Category`（设置与设备配置、成绩与统计、曲库索引与曲单、谱面文件与素材、回放与录像、皮肤模板与插件、制谱工程，与 VISION 的七项对应）、内容哈希和大小。`plan_backup(id, now, files, categories, chain)` 在没有旧备份时规划完整备份，复制所选类别的全部文件；给出从完整备份开始的备份链时规划增量备份，只复制内容或类别变了的文件，并记下所选类别中已经不在的路径，没选的类别沿用链中的状态。增量备份不能加入完整备份没有的类别，要加就重新做完整备份。宿主复制文件后连同计划给出的 `Manifest` 一起保存。`restore(chain, categories, local)` 读出备份链最后的状态，列出所选类别中每个文件该从哪个备份取，本机已有相同哈希的文件跳过，所以可以只迁移成绩和曲单而保留新设备的校准。`is_due(last, every, now)` 判断定时自动备份是否到期，时钟被调回到上次备份之前也算到期。链的开头不是完整备份、中间断开、出现第二个完整备份或同一路径出现两次时返回 `BackupError`。

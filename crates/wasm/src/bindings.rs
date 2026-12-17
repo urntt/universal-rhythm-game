@@ -1215,6 +1215,30 @@ pub fn pick_card(hits: &str, seed: u32) -> Result<Option<String>, JsError> {
         .transpose()
 }
 
+/// Which scores two levels share (D202), from two JSON identities `{package?, content, file?, remote?: {server,
+/// chart}}`, as JSON `{history, online, file}`.
+#[wasm_bindgen(js_name = sharedScores)]
+pub fn shared_scores(a: &str, b: &str) -> Result<String, JsError> {
+    let shared = crate::shared_scores(a, b).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&shared).map_err(|error| js_error(&error.into()))
+}
+
+/// `links` with the link from `source` to `target` added (D202), as JSON `{links, added}`; charts of the same
+/// content get no link. `relation` is `converted` or `edited`.
+#[wasm_bindgen(js_name = addChartLink)]
+pub fn add_chart_link(links: &str, source: &str, target: &str, relation: &str) -> Result<String, JsError> {
+    let (links, added) = crate::add_chart_link(links, source, target, relation).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&serde_json::json!({ "links": links, "added": added }))
+        .map_err(|error| js_error(&error.into()))
+}
+
+/// The links to and from `hash` and every chart related to it (D202), as JSON `{sources, derived, related}`.
+#[wasm_bindgen(js_name = chartLinks)]
+pub fn chart_links(links: &str, hash: &str) -> Result<String, JsError> {
+    let found = crate::chart_links(links, hash).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&found).map_err(|error| js_error(&error.into()))
+}
+
 /// The cards to draw in the library (D173), as JSON `{per_row, first, end}`: cards `first` to `end` (exclusive)
 /// among `count` results, `per_row` to a row. `settings` is JSON `{view, paging, page_size, columns}`, with `view`
 /// `list`, `grid`, `compact` or `table` and `paging` `scroll` or `pages`, each optional; `viewport` is JSON `{width,

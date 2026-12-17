@@ -303,6 +303,13 @@ const hits = urg.searchLibrary(cards, JSON.stringify({ goal: "unplayed", sort: "
 assert.equal(JSON.parse(hits)[0].card, 0);
 assert.equal(JSON.parse(urg.pickCard(hits, 3)).card, 0);
 assert.equal(urg.pickCard("[]", 3), undefined);
+const local = JSON.stringify({ content: "a", file: "f" });
+const online = JSON.stringify({ content: "a", remote: { server: "urg.example", chart: "1" } });
+assert.deepEqual(JSON.parse(urg.sharedScores(local, online)), { history: true, online: false, file: false });
+const linked = JSON.parse(urg.addChartLink("[]", "a", "b", "converted"));
+assert.equal(linked.added, true);
+assert.equal(JSON.parse(urg.addChartLink("[]", "a", "a", "converted")).added, false);
+assert.deepEqual(JSON.parse(urg.chartLinks(JSON.stringify(linked.links), "b")).related, ["a"]);
 const librarySelection = new urg.LibrarySelection();
 const shownCards = ["a", "b", "c", "d"];
 librarySelection.click(shownCards, "b", "only");

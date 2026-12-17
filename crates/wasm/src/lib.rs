@@ -483,7 +483,8 @@ pub enum ApiError {
     /// The saved files or the cleanup policy are not JSON as `planCleanup` takes them.
     #[error("invalid cleanup data: {0}")]
     Cleanup(serde_json::Error),
-    /// The library cards, a query or the hits are not JSON as `searchLibrary` and `pickCard` take them.
+    /// The library cards, a query, the hits, chart identities or links are not JSON as `searchLibrary`, `pickCard`,
+    /// `sharedScores`, `addChartLink` and `chartLinks` take them.
     #[error("invalid library data: {0}")]
     Library(serde_json::Error),
     /// The bookmarks are not a JSON array of `{"position", "label"}` objects.
@@ -3970,6 +3971,76 @@ pub fn plan_restore(chain: &str, categories: &str, local: &str) -> Result<Vec<ur
 pub fn pick_card(hits: &str, seed: u64) -> Result<Option<urg_library::Hit>, ApiError> {
     let hits: Vec<urg_library::Hit> = serde_json::from_str(hits).map_err(ApiError::Library)?;
     Ok(urg_library::pick(&hits, seed).cloned())
+}
+
+/// Which scores two levels share (D202), from two JSON identities `{package?, content, file?, remote?: {server,
+/// chart}}`, as `{history, online, file}`.
+///
+/// # Errors
+///
+/// [`ApiError::Library`] for identities that are not such JSON.
+pub fn shared_scores(a: &str, b: &str) -> Result<SharedScores, ApiError> {
+    let a: urg_library::identity::Identity = serde_json::from_str(a).map_err(ApiError::Library)?;
+    let b: urg_library::identity::Identity = serde_json::from_str(b).map_err(ApiError::Library)?;
+    Ok(SharedScores {
+        history: a.shares_history(&b),
+        online: a.shares_online_scores(&b),
+        file: a.is_same_file(&b),
+    })
+}
+
+/// What [`shared_scores`] finds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct SharedScores {
+    /// The two share their local play history.
+    pub history: bool,
+    /// The two share online scores, as the same chart on the same server.
+    pub online: bool,
+    /// The two were read from the same file.
+    pub file: bool,
+}
+
+/// `links`, a JSON array of chart links, with the link from `source` to `target` added (D202), and whether it was
+/// new. Charts of the same content share their history and get no link. `relation` is `converted` or `edited`.
+///
+/// # Errors
+///
+/// [`ApiError::Library`] for links or a relation that are not such JSON.
+pub fn add_chart_link(
+    links: &str,
+    source: &str,
+    target: &str,
+    relation: &str,
+) -> Result<(urg_library::identity::Links, bool), ApiError> {
+    let mut links: urg_library::identity::Links = serde_json::from_str(links).map_err(ApiError::Library)?;
+    let relation = serde_json::from_value(serde_json::Value::String(relation.to_owned())).map_err(ApiError::Library)?;
+    let is_added = links.add(source, target, relation);
+    Ok((links, is_added))
+}
+
+/// The links to and from `hash` and every chart related to it through links (D202), from a JSON array of links.
+///
+/// # Errors
+///
+/// [`ApiError::Library`] for links that are not such JSON.
+pub fn chart_links(links: &str, hash: &str) -> Result<ChartLinks, ApiError> {
+    let links: urg_library::identity::Links = serde_json::from_str(links).map_err(ApiError::Library)?;
+    Ok(ChartLinks {
+        sources: links.sources(hash).into_iter().cloned().collect(),
+        derived: links.derived(hash).into_iter().cloned().collect(),
+        related: links.related(hash),
+    })
+}
+
+/// What [`chart_links`] finds.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ChartLinks {
+    /// The links to the charts it was made from.
+    pub sources: Vec<urg_library::identity::Link>,
+    /// The links to the charts made from it.
+    pub derived: Vec<urg_library::identity::Link>,
+    /// Every chart linked to it through any number of links, in hash order.
+    pub related: Vec<String>,
 }
 
 fn browse_inputs(

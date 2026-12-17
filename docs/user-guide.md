@@ -535,6 +535,8 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 **怎样把谱面发给没有配套素材的人？** 打包 `.urc` 时选择内嵌外部资源，这也是默认做法。如果只保留相对路径，接收者需要把对应文件放在压缩包旁边的同一路径上。URG 打开谱面时先在压缩包里找，再到压缩包或工程所在的文件夹里找，不会到这个文件夹以外查找。找不到的资源会逐项提示：缺少音乐时静音播放，缺少曲绘或视频时不显示，缺少音效或贴图时改用皮肤自带的，其余资源跳过，谱面照常打开。
 
+**转换或重新打包后，原来的成绩还在吗？** 本地成绩按每个难度的谱面内容记录。移动文件夹、重新打包、从另一个服务器取得同一张谱，或者无损转换格式后，游玩内容不变，成绩照常共享。如果转换改变了实际操作，例如把星星拆成多个独立判定的 Drag，新谱面单独记录成绩，详情页会注明它由哪张谱面转换而来，可以查看原谱的成绩。在线成绩始终按服务器分开，共享本地成绩不会改变成绩上传到哪里。
+
 ## English
 
 [中文](#中文) | English | [Project overview](../README.md#english)
@@ -1069,3 +1071,5 @@ When the last start did not finish, URG says at the next start which step it sto
 **Windows says it cannot find the `urg` command. What now?** `cargo install` puts the program in `%USERPROFILE%\.cargo\bin`, which the Rust installer usually adds to `PATH`; open a new terminal. For a downloaded prebuilt version, add the folder holding `urg.exe` to `PATH`, or run it from that folder.
 
 **How do I share a chart with someone who doesn't have the assets?** Include external assets when packaging the `.urc` file, which is the default. If you keep only relative paths, the recipient needs to put each file at the same path next to the package. When URG opens the chart, it looks inside the package first and then in the folder that holds the package or project, and never outside that folder. Each missing resource is reported: without the music the chart plays silently, without artwork or video nothing is shown, without sound effects or textures the skin's own are used, and other resources are skipped. The chart still opens.
+
+**Do my scores stay after converting or repacking a chart?** Local scores are kept for the content of each level. If you move the folder, repack the chart, get the same chart from another server, or convert it without loss, it plays the same and shares its scores. If a conversion changes how the chart plays, for example by splitting a slide into Drags judged one by one, the new chart keeps its own scores, and its details page says which chart it was converted from so you can see that chart's scores. Online scores always stay separate for each server, and sharing local scores never changes where scores are uploaded.
