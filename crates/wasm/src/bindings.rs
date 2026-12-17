@@ -1109,6 +1109,13 @@ pub fn match_quality_preset(quality: &str) -> Result<String, JsError> {
         .map_err(|error| js_error(&error.into()))
 }
 
+/// The web font subsets that `text` needs, by number, in order (D219): subset `n` covers code points `n * 256` up
+/// to `(n + 1) * 256`, so the page loads only those parts of a large font.
+#[wasm_bindgen(js_name = fontSubsets)]
+pub fn font_subsets(text: &str) -> Vec<u32> {
+    urg_ui::fonts::subsets(text).into_iter().collect()
+}
+
 /// What a media file holds, from its first bytes (D218): give at least the first 64 KiB of the file, or all of it
 /// when shorter, and its name, which decides shaders. Returns JSON `{format, category, name}` with `format` such as
 /// `png`, `apng`, `mp3` or `gltf`, `category` one of `image`, `vector`, `animated_image`, `video`,
