@@ -147,6 +147,35 @@ fn validate_warns_about_stretches_that_need_more_fingers() {
 }
 
 #[test]
+fn batch_validate_warns_about_stretches_that_need_more_fingers() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = dir.path().join("song");
+    fs::create_dir(&song).unwrap();
+    fs::write(
+        song.join("maidata.txt"),
+        "&first=0\n&inote_5=(120){4}1h[1:1],2/3/4,,,,5/6,E\n",
+    )
+    .unwrap();
+    let output = urg(&["--json", "batch", "validate", "--fingers", "3", path(dir.path())]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let value = json(&output);
+    let crowded = |value: &serde_json::Value| -> Vec<serde_json::Value> {
+        value["jobs"][0]["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .filter(|diagnostic| diagnostic["code"] == "cli.fingers.crowded")
+            .cloned()
+            .collect()
+    };
+    let found = crowded(&value);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["location"]["text"]["section"], "inote_5");
+    let output = urg(&["--json", "batch", "validate", path(dir.path())]);
+    assert!(crowded(&json(&output)).is_empty());
+}
+
+#[test]
 fn garbage_input_fails_without_crashing() {
     let dir = tempfile::tempdir().unwrap();
     for (name, bytes) in [

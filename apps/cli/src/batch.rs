@@ -505,13 +505,16 @@ fn status_of(diagnostics: &[Diagnostic], done: Status) -> Status {
 }
 
 /// Reads and checks one chart, as `urg validate` does.
-pub fn validate_job(job: &Job) -> JobResult {
+pub fn validate_job(job: &Job, fingers: Option<usize>) -> JobResult {
     let loaded = match load_level(&job.input, None, job.level.as_deref()) {
         Ok(loaded) => loaded,
         Err(error) => return failed(&job.input, None, &error),
     };
     let mut diagnostics = loaded.diagnostics.clone();
     let mut checks = urg_urc::validate(&loaded.document);
+    if let Some(limit) = fingers {
+        checks.extend(crate::crowded_fingers(&loaded.document, limit));
+    }
     loaded.source_map.locate(&mut checks);
     diagnostics.extend(checks);
     JobResult {

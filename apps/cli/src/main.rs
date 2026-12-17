@@ -477,6 +477,10 @@ enum BatchCommand {
         /// Stop at the first chart that fails.
         #[arg(long)]
         fail_fast: bool,
+        /// Also warn about each stretch of a ring chart that needs more than this many fingers at once, as
+        /// `urg validate --fingers` does.
+        #[arg(long, value_name = "COUNT")]
+        fingers: Option<usize>,
     },
     /// Convert every chart into one output folder, mirroring where each chart was found.
     Convert {
@@ -885,9 +889,15 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
     handle_ctrl_c(cli.json);
     let cancel = &CANCELLED;
     let outcome = match command {
-        BatchCommand::Validate { inputs, fail_fast } => {
+        BatchCommand::Validate {
+            inputs,
+            fail_fast,
+            fingers,
+        } => {
             let jobs = batch::discover(inputs, None, batch::Select::Charts)?;
-            batch::run_jobs(&jobs, cli.json, *fail_fast, cancel, batch::validate_job)
+            batch::run_jobs(&jobs, cli.json, *fail_fast, cancel, |job| {
+                batch::validate_job(job, *fingers)
+            })
         }
         BatchCommand::Convert {
             inputs,
