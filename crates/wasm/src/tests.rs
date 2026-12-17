@@ -1127,3 +1127,17 @@ fn converted_slides_are_graded_from_their_check_points() {
         Err(ApiError::UnknownChart(_))
     ));
 }
+
+#[test]
+fn bookmarks_round_trip_through_json() {
+    let marks = crate::bookmarks_from_json(r#"[{"position": 3, "label": "b"}, {"position": 1}]"#).expect("bookmarks");
+    assert_eq!(
+        crate::bookmarks_json(marks.list()),
+        r#"[{"position":1.0,"label":""},{"position":3.0,"label":"b"}]"#
+    );
+    assert!(matches!(crate::bookmarks_from_json("{"), Err(ApiError::Bookmarks(_))));
+    assert!(matches!(
+        crate::bookmarks_from_json(r#"[{"position": 1e999}]"#),
+        Err(ApiError::Bookmarks(_) | ApiError::Playback(_))
+    ));
+}

@@ -53,6 +53,17 @@ pub struct Click {
     pub accent: Accent,
 }
 
+/// A tempo change as the progress bar marks it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TempoMark {
+    /// The song time, in seconds.
+    pub at: f64,
+    /// The beat the change is on.
+    pub beat: Rational,
+    /// The beats per minute from here on.
+    pub bpm: Rational,
+}
+
 /// The most clicks one call gives, so that a long span with many clicks to a beat stays bounded.
 pub const MAX_CLICKS: usize = 100_000;
 
@@ -243,6 +254,50 @@ impl Timeline {
         clicks
     }
 
+    /// The tempo changes from `from` up to but not including `to`, in song seconds, for marking BPM changes on the
+    /// progress bar. The first tempo of the chart counts as a change at beat 0. A span that is not finite gives none.
+    pub fn tempo_marks(&self, from: f64, to: f64) -> Vec<TempoMark> {
+        if !from.is_finite() || !to.is_finite() {
+            return Vec::new();
+        }
+        self.tempo
+            .changes()
+            .iter()
+            .map(|change| TempoMark {
+                at: self.seconds_at(change.beat),
+                beat: change.beat,
+                bpm: change.bpm,
+            })
+            .filter(|mark| mark.at >= from - SAME_LINE && mark.at < to - SAME_LINE)
+            .collect()
+    }
+
+    /// The measure lines from `from` up to but not including `to`, in song seconds, for drawing them on the progress
+    /// bar or the editor timeline. At most [`MAX_CLICKS`] are given; a span that is not finite gives none.
+    pub fn measure_lines(&self, from: f64, to: f64) -> Vec<f64> {
+        if !from.is_finite() || !to.is_finite() || to <= from {
+            return Vec::new();
+        }
+        let mut index = self.locate(from).measure;
+        // The float location may be a line off either way.
+        while index > i64::MIN && self.measure_seconds(index) >= from - SAME_LINE {
+            index -= 1;
+        }
+        let mut lines = Vec::new();
+        while lines.len() < MAX_CLICKS && index < i64::MAX {
+            let at = self.measure_seconds(index);
+            index += 1;
+            if at < from - SAME_LINE {
+                continue;
+            }
+            if at >= to - SAME_LINE {
+                break;
+            }
+            lines.push(at);
+        }
+        lines
+    }
+
     /// Steps `position` by `count` units: forward when `count` is positive and back when it is negative.
     ///
     /// Seconds move by whole seconds. Beats, measures and frames move to the next or previous line, so one step
@@ -296,6 +351,41 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
     use urg_core::TempoChange;
+
+    fn two_tempos() -> Timeline {
+        let tempo = TempoMap::new(vec![
+            TempoChange {
+                beat: Rational::ZERO,
+                bpm: Rational::from_integer(120),
+            },
+            TempoChange {
+                beat: Rational::from_integer(4),
+                bpm: Rational::from_integer(60),
+            },
+        ])
+        .unwrap();
+        Timeline::new(tempo, Rational::from_integer(1))
+    }
+
+    #[test]
+    fn tempo_marks_fall_in_the_span() {
+        let timeline = two_tempos();
+        let marks = timeline.tempo_marks(0.0, 10.0);
+        assert_eq!(marks.iter().map(|mark| mark.at).collect::<Vec<_>>(), [1.0, 3.0]);
+        assert_eq!(marks[1].bpm, Rational::from_integer(60));
+        assert_eq!(timeline.tempo_marks(1.0, 3.0).len(), 1);
+        assert!(timeline.tempo_marks(f64::NAN, 3.0).is_empty());
+    }
+
+    #[test]
+    fn measure_lines_follow_the_tempo() {
+        let timeline = two_tempos();
+        // Measure 0 at 1 s lasts 2 s at 120 BPM, then measures last 4 s at 60 BPM.
+        assert_eq!(timeline.measure_lines(0.5, 12.0), [1.0, 3.0, 7.0, 11.0]);
+        assert_eq!(timeline.measure_lines(3.0, 7.0), [3.0]);
+        assert_eq!(timeline.measure_lines(-3.5, 1.0), [-3.0, -1.0]);
+        assert!(timeline.measure_lines(5.0, 5.0).is_empty());
+    }
 
     fn r(value: i64) -> Rational {
         Rational::from_integer(value)

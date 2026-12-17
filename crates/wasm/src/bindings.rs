@@ -531,6 +531,27 @@ impl Timeline {
         vec![start, end]
     }
 
+    /// The tempo changes from `from` up to but not including `to`, in song seconds, as a JSON array
+    /// `[{"at", "beat", "bpm"}]` for marking BPM changes on the progress bar. The first tempo counts as a change at
+    /// beat 0.
+    #[wasm_bindgen(js_name = tempoMarks)]
+    pub fn tempo_marks(&self, from: f64, to: f64) -> String {
+        let marks: Vec<serde_json::Value> = self
+            .0
+            .tempo_marks(from, to)
+            .iter()
+            .map(|mark| serde_json::json!({ "at": mark.at, "beat": mark.beat.to_f64(), "bpm": mark.bpm.to_f64() }))
+            .collect();
+        serde_json::Value::Array(marks).to_string()
+    }
+
+    /// The measure lines from `from` up to but not including `to`, in song seconds, for the progress bar. At most
+    /// 100,000 are given.
+    #[wasm_bindgen(js_name = measureLines)]
+    pub fn measure_lines(&self, from: f64, to: f64) -> Vec<f64> {
+        self.0.measure_lines(from, to)
+    }
+
     /// Steps `position` by `count` units, back when `count` is negative. `unit` is `seconds`, `beats`, `measures` or
     /// `frames`; frames use `framesPerSecond`, 60 unless given. Beats, measures and frames go to the next or previous
     /// line.
@@ -1288,4 +1309,74 @@ impl Waveform {
             .flat_map(|peak| [peak.min, peak.max])
             .collect()
     }
+}
+
+/// The bookmarks of one chart, in order of position, as `urg_playback::Bookmarks` keeps them. Bookmarks travel as
+/// JSON objects `{"position", "label"}`, positions in song seconds.
+#[wasm_bindgen]
+pub struct Bookmarks(urg_playback::Bookmarks);
+
+#[wasm_bindgen]
+impl Bookmarks {
+    /// No bookmarks, or those of a saved JSON array in any order. Throws for JSON that is not such an array or a
+    /// position that is not a finite number.
+    #[wasm_bindgen(constructor)]
+    pub fn new(saved: Option<String>) -> Result<Bookmarks, JsError> {
+        saved
+            .map_or_else(
+                || Ok(urg_playback::Bookmarks::new()),
+                |json| crate::bookmarks_from_json(&json),
+            )
+            .map(Self)
+            .map_err(|error| js_error(&error))
+    }
+
+    /// All bookmarks, as a JSON array in order of position, for saving with the practice record.
+    #[wasm_bindgen(js_name = toJson)]
+    pub fn to_json(&self) -> String {
+        crate::bookmarks_json(self.0.list())
+    }
+
+    /// The number of bookmarks.
+    #[wasm_bindgen(getter)]
+    pub fn count(&self) -> usize {
+        self.0.list().len()
+    }
+
+    /// Adds a bookmark at `position`, or renames the one within a millisecond of it, and gives whether a new one was
+    /// added. Throws for a position that is not a finite number.
+    pub fn add(&mut self, position: f64, label: Option<String>) -> Result<bool, JsError> {
+        self.0
+            .add(position, label.unwrap_or_default())
+            .map_err(|error| js_error(&error.into()))
+    }
+
+    /// Removes the bookmark nearest `position` within `tolerance` seconds and gives it as JSON, or `undefined` when
+    /// none is that close.
+    #[wasm_bindgen(js_name = removeNear)]
+    pub fn remove_near(&mut self, position: f64, tolerance: f64) -> Option<String> {
+        self.0.remove_near(position, tolerance).map(|mark| one_bookmark(&mark))
+    }
+
+    /// The first bookmark after `position`, past one at `position` itself, as JSON, or `undefined`.
+    #[wasm_bindgen(js_name = nextAfter)]
+    pub fn next_after(&self, position: f64) -> Option<String> {
+        self.0.next_after(position).map(one_bookmark)
+    }
+
+    /// The last bookmark before `position`, past one at `position` itself, as JSON, or `undefined`.
+    #[wasm_bindgen(js_name = previousBefore)]
+    pub fn previous_before(&self, position: f64) -> Option<String> {
+        self.0.previous_before(position).map(one_bookmark)
+    }
+
+    /// The bookmarks from `start` up to but not including `end`, as a JSON array.
+    #[wasm_bindgen(js_name = inRange)]
+    pub fn in_range(&self, start: f64, end: f64) -> String {
+        crate::bookmarks_json(self.0.in_range(start, end))
+    }
+}
+
+fn one_bookmark(mark: &urg_playback::Bookmark) -> String {
+    serde_json::to_string(&crate::BookmarkJson::from(mark)).unwrap_or_else(|_| "null".to_owned())
 }

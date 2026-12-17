@@ -233,6 +233,9 @@ pub enum ApiError {
     /// The check points are not a JSON array of note IDs.
     #[error("invalid check points: {0}")]
     CheckPoints(serde_json::Error),
+    /// The bookmarks are not a JSON array of `{"position", "label"}` objects.
+    #[error("invalid bookmarks: {0}")]
+    Bookmarks(serde_json::Error),
     /// The score plan is not JSON as `conversion.scorePlan()` returns it.
     #[error("invalid score plan: {0}")]
     ScorePlan(serde_json::Error),
@@ -1870,4 +1873,45 @@ fn changed_edits(before: &urg_urc::Chart, after: &urg_urc::Chart) -> Vec<Edit> {
         }
     }
     edits
+}
+
+/// A bookmark as JSON: its song position in seconds and its label, which may be left out when empty.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BookmarkJson {
+    /// The song position in seconds.
+    pub position: f64,
+    /// The name the player gave it.
+    #[serde(default)]
+    pub label: String,
+}
+
+impl From<&urg_playback::Bookmark> for BookmarkJson {
+    fn from(mark: &urg_playback::Bookmark) -> Self {
+        Self {
+            position: mark.position,
+            label: mark.label.clone(),
+        }
+    }
+}
+
+/// Bookmarks read back from a JSON array of [`BookmarkJson`], in any order.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Bookmarks`] for JSON that is not such an array and [`ApiError::Playback`] for a position
+/// that is not a finite number.
+pub fn bookmarks_from_json(json: &str) -> Result<urg_playback::Bookmarks, ApiError> {
+    let list: Vec<BookmarkJson> = serde_json::from_str(json).map_err(ApiError::Bookmarks)?;
+    Ok(urg_playback::Bookmarks::from_list(list.into_iter().map(|mark| {
+        urg_playback::Bookmark {
+            position: mark.position,
+            label: mark.label,
+        }
+    }))?)
+}
+
+/// Bookmarks as a JSON array of [`BookmarkJson`], in order of position.
+pub fn bookmarks_json(marks: &[urg_playback::Bookmark]) -> String {
+    let list: Vec<BookmarkJson> = marks.iter().map(BookmarkJson::from).collect();
+    serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_owned())
 }

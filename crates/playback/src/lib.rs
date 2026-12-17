@@ -18,6 +18,8 @@
 //! - [`Offsets`] holds the calibration center's audio, visual, input and hit sound offsets and says which song time
 //!   to hear, draw, judge an input at and start a hit sound at.
 //! - [`Waveform`] sums up decoded audio so its waveform can be drawn along the timeline at any zoom.
+//! - [`Bookmarks`] keeps a chart's named spots in order, for marking them on the progress bar and jumping between
+//!   them.
 //! - [`ResumeRules`] plans how play picks up after a pause: a countdown, a replay before the pause point and
 //!   judging again from it.
 //!
@@ -42,6 +44,7 @@
 //! assert_eq!(timeline.step(later.position, Unit::Beats, 1), 1.0);
 //! ```
 
+mod bookmarks;
 mod fingers;
 mod notes;
 mod offsets;
@@ -51,12 +54,13 @@ mod transport;
 mod veil;
 mod waveform;
 
+pub use bookmarks::{Bookmark, Bookmarks, SAME_BOOKMARK};
 pub use fingers::{AutoFingers, Crowd, Finger, PRESS_SECONDS};
 pub use notes::{NoteIndex, NoteSpan, Place};
 pub use offsets::{MAX_OFFSET, Offsets};
 pub use resume::{Phase, Resume, ResumeRules};
 
-pub use timeline::{Accent, Click, Location, MAX_CLICKS, Timeline, Unit};
+pub use timeline::{Accent, Click, Location, MAX_CLICKS, TempoMark, Timeline, Unit};
 pub use transport::{LoopRange, Playhead, RangeEnd, Transport};
 pub use veil::{Cover, Veil, approach};
 pub use waveform::{Peak, WAVEFORM_BLOCK, Waveform};
