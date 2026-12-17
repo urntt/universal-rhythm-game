@@ -144,6 +144,15 @@ pub fn plan_log_cleanup(files: &str, now: f64, retention: Option<String>) -> Res
     serde_json::to_string(&names).map_err(|error| js_error(&error.into()))
 }
 
+/// What to use on this device for the player's choices (D141): the renderer, graphics features, refresh rate, audio
+/// back end and background video, each falling back when the device cannot do what was chosen or compatibility mode
+/// turns it off, with every measure in effect. Throws for JSON that is not as the docs describe.
+#[wasm_bindgen(js_name = planFallbacks)]
+pub fn plan_fallbacks(device: &str, choices: &str) -> Result<String, JsError> {
+    let plan = crate::plan_fallbacks(device, choices).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
+}
+
 /// The record of the app's runs (`urg_storage::launch`, D139), for noticing that the page stopped unexpectedly or
 /// failed to start, and for safe mode. Save `toJson()` after every call, for example to `localStorage`.
 #[wasm_bindgen]

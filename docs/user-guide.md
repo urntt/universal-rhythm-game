@@ -240,7 +240,7 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 ## 排查显示和启动问题
 
-**应用能打开，但画面异常。** 查看设备不支持的功能和当前生效的兼容措施。可以手动开启兼容模式，或切换到另一个可用的渲染后端。需要记录当前环境时，导出设备兼容性报告。
+**应用能打开，但画面异常。** 查看设备不支持的功能和当前生效的兼容措施。可以手动开启兼容模式，或切换到另一个可用的渲染后端。设备用不了所选的渲染后端、刷新率、音频后端或背景视频时，URG 会自动改用可用的选项，并列在兼容措施中；帧率下降时不会自动降低画质。需要记录当前环境时，导出设备兼容性报告。
 
 **应用无法启动。** 选择安全模式启动。URG 会暂时禁用第三方插件、自定义皮肤和高级图形选项，保留原有配置。
 
@@ -518,7 +518,7 @@ Save or export results to compare devices and settings. Look for values marked a
 
 ## Troubleshoot display and startup issues
 
-**The app opens, but the graphics look wrong.** Check which features your device lacks and which fallbacks are active. Try enabling Compatibility Mode or switching to another available rendering backend. Export a device compatibility report to keep a record of your setup.
+**The app opens, but the graphics look wrong.** Check which features your device lacks and which fallbacks are active. Try enabling Compatibility Mode or switching to another available rendering backend. When your device cannot use the chosen rendering backend, refresh rate, audio backend, or background video, URG switches to one that works and lists it among the active fallbacks. URG does not lower your graphics quality on its own when the frame rate drops. Export a device compatibility report to keep a record of your setup.
 
 **The app won't start.** Start in Safe Mode. URG temporarily disables third-party plugins, custom skins, and advanced graphics options while preserving your settings.
 

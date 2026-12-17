@@ -1347,3 +1347,12 @@ fn logs_are_filtered_redacted_and_cleaned_up() {
             .is_empty()
     );
 }
+
+#[test]
+fn plan_fallbacks_falls_back_to_webgl() {
+    let device = r#"{"renderers": ["webgl2"], "audio_backends": ["web_audio"]}"#;
+    let plan = crate::plan_fallbacks(device, r#"{"renderer": "webgpu"}"#).unwrap();
+    assert_eq!(plan.renderer, Some(urg_platform::fallback::Renderer::WebGl2));
+    assert_eq!(plan.measures.len(), 1);
+    assert!(crate::plan_fallbacks("5", "{}").is_err());
+}

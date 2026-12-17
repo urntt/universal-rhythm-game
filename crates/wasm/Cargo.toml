@@ -31,6 +31,7 @@ urg-gameplay.workspace = true
 urg-input.workspace = true
 urg-library.workspace = true
 urg-logging.workspace = true
+urg-platform.workspace = true
 urg-playback.workspace = true
 urg-storage.workspace = true
 urg-urc.workspace = true

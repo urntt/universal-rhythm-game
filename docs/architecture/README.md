@@ -37,7 +37,8 @@ crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay �
 crates/input (urg-input)：键盘绑定，不依赖其他包
 crates/storage (urg-storage)：本地数据存储、离线备份与安全模式，不依赖其他包
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，不依赖其他包
-crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、playback、storage、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
+crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退，不依赖其他包
+crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、storage、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -155,6 +156,14 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `Filter` 供日志查看器按最详细级别、模块（含子模块，`library` 也显示 `library::scan`）、时间段和文字（模块或消息，不分大小写）筛选 `Entry`。
 - `Redactor` 在写入、显示或导出前隐藏敏感数据：`/home/`、`/Users/`、`/var/mobile/` 和 Windows `X:\Users\` 后面的用户名换成 `<user>`（`Public`、`Default` 等公用目录不换；路径中间的用户名可含空格），电子邮件地址换成 `<email>`，`password`、`token`、`secret`、`api_key`、`authorization`、`session` 等键（含 `access_token` 这类带下划线的长键）后的值和 `Bearer` 后的令牌换成 `<redacted>`；宿主用 `hide(text, label)` 加入账号名等字符串，显示为 `<label>`，少于三个字符的不处理。文字中已有的 `<user>` 等标签不会被再次替换，所以结果再处理一次不变，由属性测试和 `logs` 模糊测试目标检查。
 - `retention::plan(files, now, retention)` 列出要删除的文件：运行日志超过 14 天、崩溃报告超过 90 天的删除，日志总量超过 100 MB 时从最旧的删起，正在写的最新日志不因大小删除；基准测试报告只由用户清理。日期晚于现在（时钟被调回）的文件算新文件。
+
+### urg-platform
+
+平台适配接口（D141），对应 VISION 的[兼容模式与功能回退](../../VISION.md#兼容模式与功能回退)。宿主在启动时探测设备能力，这个库决定用什么，各平台的实际渲染、音频和视频实现以后放在这里或各平台宿主中。
+
+- `fallback::plan(device, choices)` 根据 `Capabilities`（成功初始化的渲染后端、GPU 支持的图形特性、视频硬件和软件解码、显示器支持的刷新率、可用的音频后端）和玩家的 `Choices` 给出 `Plan`：所选渲染后端不可用时改用设备最好的一个（网页端 WebGPU 不可用即改用 WebGL 2）；兼容模式关闭标为要求较高的图形特性，设备不支持的特性也关闭；所选刷新率不可用时改用不高于它的最高刷新率，没有则用最低的，相差 0.5 Hz 以内视为相同；所选音频后端不可用时改用系统默认后端；背景视频依次尝试硬件解码、软件解码、静态背景，都不行就跳过。
+- 每项回退记为一条 `Measure`（方面、想要的、实际使用的、原因是设备不支持还是兼容模式），供设备兼容性报告和“当前生效的兼容措施”界面列出。
+- 只处理无法使用的功能，不因帧率下降自动降低画质。没有任何渲染后端时 `renderer` 为空，宿主按启动失败处理，交给[安全模式](../../VISION.md#安全模式)的记录（`urg_storage::launch`）。
 
 ### urg-wasm
 

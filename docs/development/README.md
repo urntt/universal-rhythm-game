@@ -101,6 +101,7 @@ cargo bench -p urg-tests --bench pipeline -- convert
 | `urg-input` | `crates/input` | 键盘绑定：预设、检查，并把按键事件换成游戏动作 |
 | `urg-library` | `crates/library` | 曲库：谱包卡片、文字搜索、筛选、排序和随机选曲 |
 | `urg-logging` | `crates/logging` | 运行日志：级别、筛选、隐藏用户名和密钥、日志与崩溃报告的保留期限 |
+| `urg-platform` | `crates/platform` | 平台适配：兼容模式与设备不支持时的自动回退 |
 | `urg-storage` | `crates/storage` | 本地数据存储：规划完整和增量的离线备份，以及全部或部分恢复；发现异常退出和启动失败，安全模式 |
 | `urg-gameplay` | `crates/gameplay` | 判定与计分：下落式全屏按键模式，按输入时间戳判定，与更新频率无关；圆环式的评价、计分与原谱键位模式的按键判定 |
 | `urg-wasm` | `crates/wasm` | 供网页调用的 WebAssembly 谱面处理库，见[接口说明](../architecture/wasm.md) |

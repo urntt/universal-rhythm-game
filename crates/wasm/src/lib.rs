@@ -255,6 +255,9 @@ pub enum ApiError {
     /// `redactLog` and `planLogCleanup` take them.
     #[error("invalid log data: {0}")]
     Log(serde_json::Error),
+    /// The device's capabilities or the player's choices are not JSON as `planFallbacks` takes them.
+    #[error("invalid fallback data: {0}")]
+    Fallback(serde_json::Error),
     /// A saved launch record or a safe-mode item is not as `LaunchRecord` takes it.
     #[error("invalid launch record: {0}")]
     Launches(serde_json::Error),
@@ -2158,6 +2161,18 @@ pub fn plan_log_cleanup(files: &str, now: i64, retention: Option<&str>) -> Resul
         None => urg_logging::retention::Retention::default(),
     };
     Ok(urg_logging::retention::plan(&files, now, &retention))
+}
+
+/// What to use on a device for the player's choices (`urg_platform::fallback`, D141).
+///
+/// # Errors
+///
+/// [`ApiError::Fallback`] when `device` or `choices` is not JSON as [`urg_platform::fallback::Capabilities`] and
+/// [`urg_platform::fallback::Choices`].
+pub fn plan_fallbacks(device: &str, choices: &str) -> Result<urg_platform::fallback::Plan, ApiError> {
+    let device = serde_json::from_str(device).map_err(ApiError::Fallback)?;
+    let choices = serde_json::from_str(choices).map_err(ApiError::Fallback)?;
+    Ok(urg_platform::fallback::plan(&device, &choices))
 }
 
 /// The launch record saved as JSON, or a new one.

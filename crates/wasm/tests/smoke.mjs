@@ -501,4 +501,14 @@ const logFiles = [{ name: "a.log", kind: "log", created_at: 0, bytes: 1 }];
 assert.deepEqual(JSON.parse(urg.planLogCleanup(JSON.stringify(logFiles), 30 * 86400000)), ["a.log"]);
 assert.throws(() => urg.filterLog("{}", "{}"), /invalid log data/);
 
+const fallbackPlan = JSON.parse(urg.planFallbacks(
+    JSON.stringify({ renderers: ["webgl2"], refresh_rates: [60], audio_backends: ["web_audio"] }),
+    JSON.stringify({ renderer: "webgpu", refresh_rate: 144, background_video: true, has_still_background: true }),
+));
+assert.equal(fallbackPlan.renderer, "webgl2");
+assert.equal(fallbackPlan.refresh_rate, 60);
+assert.equal(fallbackPlan.video, "still_background");
+assert.deepEqual(fallbackPlan.measures.map((measure) => measure.area), ["renderer", "refresh_rate", "video"]);
+assert.throws(() => urg.planFallbacks("5", "{}"));
+
 console.log("urg-wasm smoke test passed");
