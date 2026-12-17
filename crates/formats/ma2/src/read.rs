@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 use urg_core::{Diagnostic, Location, Rational, Span, TempoChange, TempoMap, TextPosition};
+use urg_urc::meter::Meter;
 use urg_urc::ring::{
     Key, NoteModifiers, RingNote, RingNoteKind, RingPlayfield, SlideDuration, SlideHead, SlideSegment, SlideTrack,
     TapStyle, TouchArea, TouchGroup,
@@ -386,11 +387,12 @@ pub(crate) fn read(text: &str, mut diagnostics: Vec<Diagnostic>) -> Result<Impor
                 Reader::count(record, 4).filter(|n| *n > 0),
             ) {
                 (Some(tick), Some(numerator), Some(denominator)) => {
-                    let mut meter = Map::new();
-                    meter.insert("beat".into(), Value::from(reader.beats(tick)?.to_string()));
-                    meter.insert("numerator".into(), Value::from(numerator as u64));
-                    meter.insert("denominator".into(), Value::from(denominator as u64));
-                    meters.push(Value::Object(meter));
+                    // `count` reads a `u32`, so both parts fit.
+                    meters.push(Meter {
+                        beat: reader.beats(tick)?,
+                        numerator: u32::try_from(numerator).unwrap_or(u32::MAX),
+                        denominator: u32::try_from(denominator).unwrap_or(u32::MAX),
+                    });
                 }
                 _ => reader.invalid(record, "a missing or invalid value"),
             },
@@ -420,10 +422,9 @@ pub(crate) fn read(text: &str, mut diagnostics: Vec<Diagnostic>) -> Result<Impor
             },
         }
     }
-    let default_meter =
-        meters.len() == 1 && meters[0] == serde_json::json!({ "beat": "0", "numerator": 4, "denominator": 4 });
-    if !meters.is_empty() && !default_meter {
-        data.insert("meters".into(), Value::Array(meters));
+    // Meter lines become the chart's time signatures (D232); a lone 4/4 at the start says no more than none.
+    if meters == [Meter::COMMON] {
+        meters.clear();
     }
     if !unknown.is_empty() {
         data.insert("records".into(), Value::Array(unknown));
@@ -432,6 +433,7 @@ pub(crate) fn read(text: &str, mut diagnostics: Vec<Diagnostic>) -> Result<Impor
     let tempo = tempo_map(tempo, &mut reader)?;
     let mut chart = Chart::new("chart", tempo.changes()[0].bpm);
     chart.timing.tempo = tempo;
+    chart.timing.meters = meters;
     let (notes, source_map) = notes(&mut reader, placed, &chart.id)?;
     chart.ring = Some(RingPlayfield {
         notes,

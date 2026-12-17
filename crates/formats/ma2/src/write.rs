@@ -605,24 +605,19 @@ pub(crate) fn write(document: &Document, options: &ExportOptions) -> Result<Expo
             None,
         );
     }
-    let meters = data
-        .and_then(|data| data.get("meters"))
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
     let mut wrote_meter = false;
-    for meter in &meters {
-        let beat = meter
-            .get("beat")
-            .and_then(Value::as_str)
-            .and_then(|beat| beat.parse::<Rational>().ok());
-        let numerator = meter.get("numerator").and_then(Value::as_u64);
-        let denominator = meter.get("denominator").and_then(Value::as_u64);
-        if let (Some(beat), Some(numerator), Some(denominator)) = (beat, numerator, denominator) {
-            let tick = writer.tick(beat)?;
-            let _ = writeln!(text, "MET\t{}\t{numerator}\t{denominator}", writer.place(tick));
-            wrote_meter = true;
+    for (beat, numerator, denominator) in meters_of(chart, data) {
+        // MA2 has no time before bar 0, and a part of 0 does not read back.
+        if beat.is_negative() || numerator == 0 || denominator == 0 {
+            continue;
         }
+        let tick = writer.tick(beat)?;
+        // MA2 files start with a meter line; a chart in 4/4 until its first signature says so.
+        if !wrote_meter && tick > 0 {
+            text.push_str("MET\t0\t0\t4\t4\n");
+        }
+        let _ = writeln!(text, "MET\t{}\t{numerator}\t{denominator}", writer.place(tick));
+        wrote_meter = true;
     }
     if !wrote_meter {
         text.push_str("MET\t0\t0\t4\t4\n");
@@ -657,4 +652,29 @@ pub(crate) fn write(document: &Document, options: &ExportOptions) -> Result<Expo
         bytes: text.into_bytes(),
         diagnostics: writer.diagnostics,
     })
+}
+
+/// The chart's time signatures as beat, numerator and denominator. Files written before D232 kept MA2 meter lines in
+/// the `meters` extension field, which is read when the chart has none of its own.
+fn meters_of(chart: &Chart, data: Option<&Map<String, Value>>) -> Vec<(Rational, u64, u64)> {
+    if !chart.timing.meters.is_empty() {
+        return chart
+            .timing
+            .meters
+            .iter()
+            .map(|meter| (meter.beat, u64::from(meter.numerator), u64::from(meter.denominator)))
+            .collect();
+    }
+    data.and_then(|data| data.get("meters"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|meter| {
+            Some((
+                meter.get("beat")?.as_str()?.parse().ok()?,
+                meter.get("numerator")?.as_u64()?,
+                meter.get("denominator")?.as_u64()?,
+            ))
+        })
+        .collect()
 }

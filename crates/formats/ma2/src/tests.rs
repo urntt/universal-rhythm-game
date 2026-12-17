@@ -379,6 +379,56 @@ fn writes_simai_charts_with_warnings() {
 }
 
 #[test]
+fn meter_lines_become_time_signatures_and_carry_over_to_simai() {
+    let (document, codes) = import(&format!(
+        "{}MET\t0\t0\t4\t4\nMET\t2\t0\t3\t4\n\nNMTAP\t3\t0\t0\n",
+        file("")
+    ));
+    assert!(codes.is_empty(), "{codes:?}");
+    let chart = &document.charts[0];
+    let meters: Vec<(Rational, u32, u32)> = chart
+        .timing
+        .meters
+        .iter()
+        .map(|meter| (meter.beat, meter.numerator, meter.denominator))
+        .collect();
+    assert_eq!(meters, [(beats("0"), 4, 4), (beats("8"), 3, 4)]);
+    assert!(
+        chart
+            .extensions
+            .object("ma2")
+            .is_none_or(|data| !data.contains_key("meters"))
+    );
+    let (text, _) = export(&document);
+    assert!(text.contains("MET\t0\t0\t4\t4\nMET\t2\t0\t3\t4\n"), "{text}");
+    let simai = Simai.export(&document, &ExportOptions::default()).unwrap().bytes;
+    let simai = String::from_utf8(simai).unwrap();
+    assert!(simai.contains("||s3/4"), "{simai}");
+
+    let maidata = Simai
+        .import(b"&inote_5=(120){4}1,2,3,4,||s3/4\n5,E\n")
+        .unwrap()
+        .document;
+    let (text, _) = export(&maidata);
+    assert!(text.contains("MET\t0\t0\t4\t4\nMET\t1\t0\t3\t4\n"), "{text}");
+
+    // A lone 4/4 at the start is the same as no signature at all.
+    let (plain, _) = import(&format!("{}MET\t0\t0\t4\t4\n\nNMTAP\t1\t0\t0\n", file("")));
+    assert!(plain.charts[0].timing.meters.is_empty());
+}
+
+#[test]
+fn meters_kept_in_the_extension_by_older_files_are_still_written() {
+    let (mut document, _) = import(&file("NMTAP\t1\t0\t0\n"));
+    let data = serde_json::json!({ "meters": [{ "beat": "4", "numerator": 7, "denominator": 8 }] });
+    document.charts[0]
+        .extensions
+        .insert_object("ma2", 1, data.as_object().unwrap().clone());
+    let (text, _) = export(&document);
+    assert!(text.contains("MET\t1\t0\t7\t8\n"), "{text}");
+}
+
+#[test]
 fn warns_when_a_connection_starts_where_another_slide_ends() {
     // Both slides reach key 5 one beat after they start moving, and the first goes on from there.
     let maidata = "&inote_5=(120){4}1-5[4:1]-1[4:1]/8-5[4:1],E\n";

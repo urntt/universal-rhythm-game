@@ -13,7 +13,7 @@ MA2（`.ma2`）是 maimai 街机谱面使用的文本格式，每行一条记录
 - 位置写成“小节、刻”。一小节有 `RESOLUTION` 刻（通常是 384），无论拍号是什么都等于 4 拍，所以拍位 = (小节 × 分辨率 + 刻) × 4 / 分辨率。刻等于分辨率时算作下一小节的开头。
 - 第 0 小节第 0 刻是谱面的第 0 拍，与 MaiLib 一致。MaiConverter 写 Simai 时把第 1 小节作为开头，两者差一小节；这一点尚未用游戏实际数据核实。
 - 时值（Hold 长度、星星等待和滑动时间）同样按刻记录，随谱面的 BPM 变化，读成以拍计的时长。
-- `MET` 拍号行不影响时间，读取后存入谱面的扩展字段 `ma2.meters`，写出时原样写回。
+- `MET` 拍号行不影响时间，读入谱面的拍号表 `timing.meters`（D232），所以与 Simai 互转时拍号随之保留；只有一行开头的 4/4 时等于没有拍号。写出时按拍号表写 `MET`，第一个拍号不在第 0 小节开头时先写一行 4/4。D232 之前的文件把拍号存在扩展字段 `ma2.meters`，谱面没有拍号表时仍读取它写出。
 
 ## 读取范围
 
@@ -23,6 +23,7 @@ MA2（`.ma2`）是 maimai 街机谱面使用的文本格式，每行一条记录
 | 节日模式 | `FES_MODE` 为 1 | 扩展字段 `ma2.fesMode` |
 | 分辨率、时钟、兼容代码、默认拍号 | `RESOLUTION`、`CLK_DEF`、`COMPATIBLE_CODE`、`MET_DEF` | 与默认值不同时存入 `ma2.resolution`、`ma2.clock`、`ma2.compatibleCode`、`ma2.meterDefault` |
 | BPM | `BPM 小节 刻 数值` | 速度表 |
+| 拍号 | `MET 小节 刻 分子 分母` | 拍号表 |
 | Tap、星星 | `TAP`、`STR` | Tap，星星为 `star` 样式 |
 | Hold | `HLD` | Hold |
 | Touch、Touch Hold | `TTP`、`THO` 的区域、烟花和大小 | Touch、TouchHold；区域 A–E 与编号对应，C 区不看编号；大小不是 `M1` 时存入音符的扩展字段 `ma2.size` |
