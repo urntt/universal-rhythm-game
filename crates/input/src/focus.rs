@@ -4,7 +4,8 @@
 //! [`step`] moves the focus from one control to the nearest in a direction, the way the `FocusUp`, `FocusDown`,
 //! `FocusLeft` and `FocusRight` commands of [`crate::shortcuts`] need it. [`tab_order`] lists the controls in reading
 //! order, row by row and left to right, for Tab and for a screen reader that walks the screen. Disabled controls are
-//! skipped by both.
+//! skipped by both. [`check`] finds what a screen reader or a finger would trip on (D166): a control without a role
+//! or a label, an ID used twice, or a target too small to tap.
 //!
 //! ```
 //! use urg_input::focus::{step, tab_order, Control, Direction, Rect};
@@ -46,6 +47,32 @@ impl Rect {
     }
 }
 
+/// What kind of control it is, for a screen reader to announce (D166).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// A button.
+    Button,
+    /// A switch that is on or off.
+    Toggle,
+    /// A slider or a stepper for a number.
+    Slider,
+    /// A text field.
+    TextField,
+    /// A link to another screen.
+    Link,
+    /// A tab of a tab bar.
+    Tab,
+    /// An item of a menu.
+    MenuItem,
+    /// An item of a list, such as a song.
+    ListItem,
+}
+
+/// The smallest width and height of a control in CSS pixels that a finger can tap reliably, WCAG 2.2's minimum
+/// target size.
+pub const MIN_TARGET_SIZE: f64 = 24.0;
+
 /// A control that can take the focus.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Control {
@@ -56,6 +83,13 @@ pub struct Control {
     /// Whether it can take the focus now.
     #[serde(default = "enabled")]
     pub is_enabled: bool,
+    /// What kind of control it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<Role>,
+    /// What a screen reader reads for it, in the interface language, such as "Play" for a button that shows only a
+    /// triangle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 const fn enabled() -> bool {
@@ -69,8 +103,72 @@ impl Control {
             id: id.into(),
             rect,
             is_enabled: true,
+            role: None,
+            label: None,
         }
     }
+
+    /// The control with a role and a label.
+    pub fn labeled(mut self, role: Role, label: impl Into<String>) -> Self {
+        self.role = Some(role);
+        self.label = Some(label.into());
+        self
+    }
+}
+
+/// Something about a control that a screen reader or a finger would trip on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "problem")]
+pub enum Problem {
+    /// Two controls on the screen share an ID, so the focus cannot tell them apart.
+    DuplicateId {
+        /// The ID.
+        id: String,
+    },
+    /// A control has no role, so a screen reader cannot say what it is.
+    NoRole {
+        /// The control.
+        id: String,
+    },
+    /// A control has no label, or only white space, so a screen reader has nothing to read.
+    NoLabel {
+        /// The control.
+        id: String,
+    },
+    /// A control is narrower or lower than [`MIN_TARGET_SIZE`].
+    TooSmall {
+        /// The control.
+        id: String,
+    },
+}
+
+/// What a screen reader or a finger would trip on among `controls`, with sizes in CSS pixels, in the order of the
+/// controls. Disabled controls are checked too, since a screen reader still reads them.
+pub fn check(controls: &[Control]) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for control in controls {
+        let id = || control.id.clone();
+        if !seen.insert(control.id.as_str()) {
+            problems.push(Problem::DuplicateId { id: id() });
+        }
+        if control.role.is_none() {
+            problems.push(Problem::NoRole { id: id() });
+        }
+        if control.label.as_deref().is_none_or(|label| label.trim().is_empty()) {
+            problems.push(Problem::NoLabel { id: id() });
+        }
+        if control
+            .rect
+            .width
+            .min(control.rect.height)
+            .total_cmp(&MIN_TARGET_SIZE)
+            .is_lt()
+        {
+            problems.push(Problem::TooSmall { id: id() });
+        }
+    }
+    problems
 }
 
 /// A direction to move the focus in.
@@ -219,10 +317,40 @@ mod tests {
     }
 
     #[test]
+    fn unlabeled_duplicate_and_tiny_controls_are_found() {
+        let controls = [
+            control("play", 0.0, 0.0, 100.0, 40.0).labeled(Role::Button, "Play"),
+            control("play", 0.0, 60.0, 100.0, 40.0).labeled(Role::Button, "Play again"),
+            control("close", 200.0, 0.0, 16.0, 16.0).labeled(Role::Button, " "),
+            control("volume", 0.0, 120.0, 200.0, 30.0),
+        ];
+        let id = |id: &str| id.to_owned();
+        assert_eq!(
+            check(&controls),
+            [
+                Problem::DuplicateId { id: id("play") },
+                Problem::NoLabel { id: id("close") },
+                Problem::TooSmall { id: id("close") },
+                Problem::NoRole { id: id("volume") },
+                Problem::NoLabel { id: id("volume") },
+            ]
+        );
+        assert_eq!(check(&controls[..1]), []);
+    }
+
+    #[test]
     fn controls_read_from_json() {
         let control: Control =
             serde_json::from_str(r#"{"id": "play", "rect": {"x": 0, "y": 0, "width": 10, "height": 10}}"#).unwrap();
-        assert!(control.is_enabled);
+        assert!(control.is_enabled && control.role.is_none());
+        let control: Control = serde_json::from_str(
+            r#"{"id": "a", "rect": {"x": 0, "y": 0, "width": 10, "height": 10}, "role": "list_item", "label": "Song"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (control.role, control.label.as_deref()),
+            (Some(Role::ListItem), Some("Song"))
+        );
         assert_eq!(serde_json::to_string(&Direction::Left).unwrap(), r#""left""#);
     }
 }

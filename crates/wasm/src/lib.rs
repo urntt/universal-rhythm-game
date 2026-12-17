@@ -2550,6 +2550,17 @@ pub fn focus_step(controls: &str, current: &str, direction: &str) -> Result<Opti
     Ok(urg_input::focus::step(&controls, current, direction).map(str::to_owned))
 }
 
+/// What a screen reader or a finger would trip on among `controls`, as `focus_step` takes them with an optional
+/// `role` and `label` each (`urg_input::focus::check`, D166).
+///
+/// # Errors
+///
+/// [`ApiError::Focus`] for controls that are not such JSON.
+pub fn check_controls(controls: &str) -> Result<Vec<urg_input::focus::Problem>, ApiError> {
+    let controls: Vec<urg_input::focus::Control> = serde_json::from_str(controls).map_err(ApiError::Focus)?;
+    Ok(urg_input::focus::check(&controls))
+}
+
 /// The IDs of the enabled `controls`, as `focus_step` takes them, in reading order (`urg_input::focus`, D165).
 ///
 /// # Errors

@@ -1487,6 +1487,9 @@ fn focus_moves_between_controls() {
         crate::focus_step(controls, "a", "back"),
         Err(crate::ApiError::Focus(_))
     ));
+    let problems = serde_json::to_value(crate::check_controls(controls).unwrap()).unwrap();
+    assert_eq!(problems[0], serde_json::json!({"problem": "no_role", "id": "a"}));
+    assert_eq!(problems.as_array().unwrap().len(), 6);
 }
 
 #[test]

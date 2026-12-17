@@ -419,6 +419,16 @@ pub fn focus_step(controls: &str, current: &str, direction: &str) -> Result<Opti
     crate::focus_step(controls, current, direction).map_err(|error| js_error(&error))
 }
 
+/// What a screen reader or a finger would trip on among `controls` (D166), as `focusStep` takes them with an
+/// optional `role` (`button`, `toggle`, `slider`, `text_field`, `link`, `tab`, `menu_item` or `list_item`) and
+/// `label` each, sizes in CSS pixels, as JSON `[{problem, id}]`: `duplicate_id`, `no_role`, `no_label` or
+/// `too_small` (under 24 pixels wide or high). Throws for controls that cannot be read.
+#[wasm_bindgen(js_name = checkControls)]
+pub fn check_controls(controls: &str) -> Result<String, JsError> {
+    let problems = crate::check_controls(controls).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&problems).map_err(|error| js_error(&error.into()))
+}
+
 /// The IDs of the enabled controls, as `focusStep` takes them, in reading order, row by row and left to right
 /// (D165), as a JSON array. Throws for controls that cannot be read.
 #[wasm_bindgen(js_name = tabOrder)]
