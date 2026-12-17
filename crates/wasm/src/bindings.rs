@@ -55,10 +55,11 @@ pub fn check_mods(mods: &str) -> Result<String, JsError> {
 /// The cards of `cards`, a JSON array of library cards as `chart.libraryCard` makes them, that `query` finds, read
 /// against the play history `history`, as a JSON array of `{"card", "levels"}`: the index of the card and those of
 /// its levels that passed the level filters. The query is JSON with any of `text`, `sources`, `formats`, `folder`,
-/// `tags`, `favorites_only`, `playfields`, `constant_min`, `constant_max`, `goal` (`unplayed`, `uncleared`,
-/// `no_full_combo` or `no_all_perfect`), `system`, `sort` (`title`, `artist`, `designer`, `level`, `bpm`,
-/// `length`, `added`, `last_played`, `plays` or `best`) and `descending`; `{}` finds every card by title. Throws for
-/// JSON that is not such cards or such a query.
+/// `tags`, `favorites_only`, `cards` (card IDs, such as a playlist's), `playfields`, `constant_min`,
+/// `constant_max`, `goal` (`unplayed`, `uncleared`, `no_full_combo` or `no_all_perfect`), `system`, `sort`
+/// (`title`, `artist`, `designer`, `level`, `bpm`, `length`, `added`, `last_played`, `plays`, `best` or `listed`,
+/// the order of `cards`) and `descending`; `{}` finds every card by title. Throws for JSON that is not such cards
+/// or such a query.
 #[wasm_bindgen(js_name = searchLibrary)]
 pub fn search_library(cards: &str, query: &str, history: &History) -> Result<String, JsError> {
     let hits = crate::search_library(cards, query, &history.0).map_err(|error| js_error(&error))?;

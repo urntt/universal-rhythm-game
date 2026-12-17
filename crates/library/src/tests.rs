@@ -311,3 +311,52 @@ proptest! {
         prop_assert_eq!(seen.len(), hits.len());
     }
 }
+
+#[test]
+fn a_playlist_finds_only_its_cards_in_its_order() {
+    let cards = library();
+    let mut query = Query {
+        cards: Some(vec!["c".to_owned(), "b".to_owned(), "missing".to_owned()]),
+        sort: Sort::Listed,
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &History::new(), &query), ["c", "b"]);
+    query.descending = true;
+    assert_eq!(found(&cards, &History::new(), &query), ["b", "c"]);
+    query.cards = Some(Vec::new());
+    assert!(found(&cards, &History::new(), &query).is_empty());
+    let unlisted = Query {
+        sort: Sort::Listed,
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &History::new(), &unlisted), ["a", "b", "c"]);
+}
+
+#[test]
+fn the_last_level_chosen_opens_while_it_is_found() {
+    let cards = library();
+    let hits = search(&cards, &History::new(), &Query::default());
+    let alpha = &hits[0];
+    assert_eq!(level_to_open(&cards[alpha.card], alpha, Some("a2")), Some(1));
+    assert_eq!(level_to_open(&cards[alpha.card], alpha, Some("gone")), Some(0));
+    assert_eq!(level_to_open(&cards[alpha.card], alpha, None), Some(0));
+    let ring = Query {
+        playfields: vec![Playfield::Ring],
+        ..Query::default()
+    };
+    let hits = search(&cards, &History::new(), &ring);
+    assert_eq!(level_to_open(&cards[hits[0].card], &hits[0], Some("a2")), Some(0));
+    let empty = Hit {
+        card: 0,
+        levels: Vec::new(),
+    };
+    assert_eq!(level_to_open(&cards[0], &empty, Some("b1")), None);
+}
+
+#[test]
+fn position_finds_a_card_among_the_hits() {
+    let cards = library();
+    let hits = search(&cards, &History::new(), &Query::default());
+    assert_eq!(position(&cards, &hits, "b"), Some(1));
+    assert_eq!(position(&cards, &hits, "missing"), None);
+}

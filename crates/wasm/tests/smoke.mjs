@@ -253,6 +253,9 @@ const hits = urg.searchLibrary(cards, JSON.stringify({ goal: "unplayed", sort: "
 assert.equal(JSON.parse(hits)[0].card, 0);
 assert.equal(JSON.parse(urg.pickCard(hits, 3)).card, 0);
 assert.equal(urg.pickCard("[]", 3), undefined);
+const listed = (ids) => JSON.parse(urg.searchLibrary(cards, JSON.stringify({ cards: ids, sort: "listed" }), history));
+assert.equal(listed(["pack"]).length, 1);
+assert.equal(listed([]).length, 0);
 assert.throws(() => urg.searchLibrary(cards, JSON.stringify({ sort: "nope" }), history), /invalid library data/);
 const saved = JSON.stringify([
     { key: "old", chart: "x", kind: "replay", played_at: 1, bytes: 10 },

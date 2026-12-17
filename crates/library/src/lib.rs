@@ -195,6 +195,9 @@ pub enum Sort {
     Plays,
     /// The personal best in the query's scoring system.
     Best,
+    /// The order of [`Query::cards`], as a playlist keeps it. Without that list, every card ties and sorts by
+    /// title.
+    Listed,
 }
 
 /// A search with filters and a sort, saved as a preset by saving its JSON. Every field left at its default
@@ -215,6 +218,9 @@ pub struct Query {
     pub tags: Vec<String>,
     /// Only favorite cards.
     pub favorites_only: bool,
+    /// Only the cards with these IDs, such as the cards of a playlist; [`Sort::Listed`] keeps this order. `None`
+    /// filters nothing, and an empty list finds nothing.
+    pub cards: Option<Vec<String>>,
     /// Only levels written for one of these playfields. With one playfield, progress also counts only runs on it.
     pub playfields: Vec<Playfield>,
     /// Only levels at or over this constant.
@@ -332,6 +338,28 @@ pub fn search(cards: &[Card], history: &History, query: &Query) -> Vec<Hit> {
     found.into_iter().map(|(hit, _)| hit).collect()
 }
 
+/// The level of `hit` to open when the player picks its card: `last`, the hash of the level they chose on this card
+/// before, when it is still among the levels the query found, and otherwise the first of them. VISION has the
+/// library remember the last choice instead of a global difficulty switch, so the host keeps `last` per card. An
+/// index into `card.levels`, or `None` for a hit with no levels.
+pub fn level_to_open(card: &Card, hit: &Hit, last: Option<&str>) -> Option<usize> {
+    last.and_then(|hash| {
+        hit.levels
+            .iter()
+            .copied()
+            .find(|&level| card.levels.get(level).is_some_and(|level| level.hash == hash))
+    })
+    .or_else(|| hit.levels.first().copied())
+}
+
+/// Where the card with the ID `id` stands in `hits`, the result of searching `cards`, so that a host coming back
+/// to the library can scroll to the card or open its page (the position divided by the page size). `None` when
+/// the search no longer finds it.
+pub fn position(cards: &[Card], hits: &[Hit], id: &str) -> Option<usize> {
+    hits.iter()
+        .position(|hit| cards.get(hit.card).is_some_and(|card| card.id == id))
+}
+
 /// One of `hits`, picked from `seed`: the same seed and hits give the same card on every platform. `None` when
 /// there are no hits. Pass the hits of an empty query to pick from the whole library.
 pub fn pick(hits: &[Hit], seed: u64) -> Option<&Hit> {
@@ -357,6 +385,7 @@ fn card_passes(card: &Card, query: &Query) -> bool {
             .is_none_or(|folder| card.folder.as_ref() == Some(folder))
         && query.tags.iter().all(|tag| card.tags.contains(tag))
         && (!query.favorites_only || card.favorite)
+        && query.cards.as_ref().is_none_or(|ids| ids.contains(&card.id))
 }
 
 fn level_passes(level: &Level, progress: &Progress, query: &Query) -> bool {
@@ -442,6 +471,11 @@ fn key(card: &Card, levels: &[usize], progress: &[Progress], query: &Query) -> K
             levels.iter().map(|&index| progress[index].plays as f64).sum(),
         )),
         Sort::Best => numbers(&|index| progress[index].best),
+        Sort::Listed => query
+            .cards
+            .as_ref()
+            .and_then(|ids| ids.iter().position(|id| *id == card.id))
+            .map(|position| Value::Number(position as f64)),
     };
     Key {
         value,
