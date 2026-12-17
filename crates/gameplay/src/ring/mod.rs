@@ -371,7 +371,8 @@ impl Score {
         self.percent(self.base, self.bonus)
     }
 
-    /// The highest achievement still possible, in percent, which starts at 101 and only falls.
+    /// The highest achievement still possible, in percent, which starts at 101 (100 for a chart without Breaks) and
+    /// only falls.
     pub fn achievement_left(&self) -> f64 {
         self.percent(
             self.total_base.saturating_sub(self.lost_base),
