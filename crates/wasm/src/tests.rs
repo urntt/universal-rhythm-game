@@ -6,8 +6,8 @@ use urg_core::Location;
 use urg_urc::package;
 
 use crate::{
-    ApiError, Chart, Format, History, JudgmentJson, NoteSpanJson, ScoreJson, detect, parse_edits, parse_options,
-    parse_target, parse_unit,
+    ApiError, Chart, Format, History, JudgmentJson, NoteSpanJson, RingJudgmentJson, RingScoreJson, ScoreJson, detect,
+    parse_edits, parse_options, parse_target, parse_unit,
 };
 
 const SIMAI: &[u8] = include_bytes!("../../../tests/samples/simai/features/maidata.txt");
@@ -569,5 +569,54 @@ fn line_charts_give_a_key_judge() {
             ..judge.judgments()[0]
         };
         assert_eq!(JudgmentJson::from(&judgment).grade, name);
+    }
+}
+
+#[test]
+fn ring_charts_give_a_ring_judge() {
+    let lines = Chart::read(RPE, None).expect("the sample reads");
+    assert!(matches!(
+        lines.ring_judge(None, 1.0, "auto", "auto"),
+        Err(ApiError::NoRing(_))
+    ));
+    let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,2h[4:1],3-7[4:1],B1,E\n", None).expect("the chart reads");
+    assert!(matches!(
+        ring.ring_judge(None, 1.0, "tap", "auto"),
+        Err(ApiError::UnknownScheme { kind: "touch", .. })
+    ));
+    assert!(matches!(
+        ring.ring_judge(None, 1.0, "auto", "keys"),
+        Err(ApiError::UnknownScheme { kind: "slide", .. })
+    ));
+    assert!(matches!(
+        ring.ring_judge(None, -1.0, "keys", "hold"),
+        Err(ApiError::Judge(_))
+    ));
+    let mut judge = ring
+        .ring_judge(None, 1.0, "keys", "hold")
+        .expect("the chart has ring notes");
+    assert_eq!(judge.part_count(), 5);
+    judge.press(1, 0.02).expect("a press");
+    judge.finish();
+    let judgments: Vec<RingJudgmentJson> = judge.judgments().iter().map(Into::into).collect();
+    let first = judgments[0];
+    assert_eq!(
+        (first.part, first.kind, first.grade, first.timing),
+        ("note", "tap", "perfect_2", Some("late"))
+    );
+    assert!(
+        judgments
+            .iter()
+            .any(|judgment| judgment.part == "path" && judgment.path == Some(0))
+    );
+    let score = RingScoreJson::from(&judge.score());
+    assert_eq!((score.counts["miss"], score.counts["perfect_2"]), (3, 1));
+    // Key 1 is still down while the star moves, so the path is held.
+    assert_eq!(score.counts["critical_perfect"], 1);
+    assert_eq!((score.rank, score.full_combo), ("c", None));
+    let json = serde_json::to_string(&score).expect("JSON");
+    assert!(json.contains("\"great_1\":0"));
+    for grade in urg_gameplay::ring::Grade::ALL {
+        assert!(!crate::ring_grade_name(grade).is_empty());
     }
 }

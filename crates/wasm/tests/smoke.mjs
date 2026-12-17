@@ -171,4 +171,21 @@ const score = JSON.parse(judge.score());
 assert.equal(score.perfect + score.good + score.bad + score.miss, judge.noteCount);
 judge.free();
 
+assert.throws(() => urg.Chart.read(rpe, "rpe").ringJudge(1, "auto", "auto"), /ring notes/);
+assert.throws(() => urg.Chart.read(simai).ringJudge(1, "tap", "auto"), /touch scheme/);
+const ring = urg.Chart.read(simai).ringJudge(1, "keys", "hold");
+assert.ok(ring.partCount > 0);
+ring.press(1, 0);
+assert.ok(ring.isDown(1));
+ring.release(1, 0.01);
+assert.throws(() => ring.press(9, 0.02), /key 9/);
+ring.finish();
+assert.equal(ring.judgedCount, ring.partCount);
+const ringJudgments = JSON.parse(ring.judgments(0));
+assert.equal(ringJudgments.length, ring.partCount);
+assert.ok(["critical_perfect", "miss", "good"].includes(ringJudgments[0].grade));
+const ringScore = JSON.parse(ring.score());
+assert.equal(Object.values(ringScore.counts).reduce((sum, count) => sum + count, 0), ring.partCount);
+ring.free();
+
 console.log("urg-wasm smoke test passed");

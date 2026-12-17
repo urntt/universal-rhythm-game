@@ -171,6 +171,17 @@ impl JsChart {
             .map_err(|error| js_error(&error))
     }
 
+    /// A key judge for the ring chart with the ID `chart`, or the first chart, in the key mode that keeps the
+    /// chart's keys, played at `rate`. `touch` is `auto`, `any` or `keys` and `slide` is `auto` or `hold`, as the
+    /// player picked them. The chart must have ring notes.
+    #[wasm_bindgen(js_name = ringJudge)]
+    pub fn ring_judge(&self, rate: f64, touch: &str, slide: &str, chart: Option<String>) -> Result<RingJudge, JsError> {
+        self.0
+            .ring_judge(chart.as_deref(), rate, touch, slide)
+            .map(RingJudge)
+            .map_err(|error| js_error(&error))
+    }
+
     /// The paths of the resource files the chart holds, as a JSON array such as `["song.ogg"]`.
     pub fn files(&self) -> Result<String, JsError> {
         serde_json::to_string(&self.0.file_paths()).map_err(|error| js_error(&error.into()))
@@ -513,5 +524,67 @@ impl KeyJudge {
     /// "early", "late"}`.
     pub fn score(&self) -> Result<String, JsError> {
         serde_json::to_string(&crate::ScoreJson::from(&self.0.score())).map_err(|error| js_error(&error.into()))
+    }
+}
+
+/// The key judge of a ring chart in the key mode that keeps the chart's keys (`urg_gameplay::ring::KeyJudge`). Keys
+/// are numbered 1 to 8, and every time is in song seconds, as the page reads it from its transport when the key event
+/// happened.
+#[wasm_bindgen]
+pub struct RingJudge(urg_gameplay::ring::KeyJudge);
+
+#[wasm_bindgen]
+impl RingJudge {
+    /// Key `key` going down. Key repeats while a key is held are not new presses.
+    pub fn press(&mut self, key: u8, at: f64) -> Result<(), JsError> {
+        self.0.press(key, at).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Key `key` going up.
+    pub fn release(&mut self, key: u8, at: f64) -> Result<(), JsError> {
+        self.0.release(key, at).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Settles what happened before `now`, for example once a frame.
+    pub fn advance(&mut self, now: f64) {
+        self.0.advance(now);
+    }
+
+    /// Settles the rest of the chart.
+    pub fn finish(&mut self) {
+        self.0.finish();
+    }
+
+    /// Whether key `key` is down.
+    #[wasm_bindgen(js_name = isDown)]
+    pub fn is_down(&self, key: u8) -> bool {
+        self.0.is_down(key)
+    }
+
+    /// How many parts are judged: every Tap, Hold, Touch, Touch Hold, slide head and slide path.
+    #[wasm_bindgen(getter, js_name = partCount)]
+    pub fn part_count(&self) -> usize {
+        self.0.part_count()
+    }
+
+    /// How many judgments have been made.
+    #[wasm_bindgen(getter, js_name = judgedCount)]
+    pub fn judged_count(&self) -> usize {
+        self.0.judgments().len()
+    }
+
+    /// The judgments made since the first `from`, in order, as a JSON array of
+    /// `{"id", "part", "path", "kind", "grade", "timing", "at", "offset"}`. Passing the previous `judgedCount` gives
+    /// only the new ones.
+    pub fn judgments(&self, from: usize) -> Result<String, JsError> {
+        let judgments = self.0.judgments();
+        let new: Vec<crate::RingJudgmentJson> = judgments[from.min(judgments.len())..].iter().map(Into::into).collect();
+        serde_json::to_string(&new).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The score so far, as JSON `{"achievement", "achievement_left", "classic_achievement", "dx_score",
+    /// "max_dx_score", "combo", "max_combo", "rank", "full_combo", "counts", "fast", "late"}`.
+    pub fn score(&self) -> Result<String, JsError> {
+        serde_json::to_string(&crate::RingScoreJson::from(&self.0.score())).map_err(|error| js_error(&error.into()))
     }
 }

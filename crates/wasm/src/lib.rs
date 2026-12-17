@@ -203,6 +203,19 @@ pub enum ApiError {
     /// The chart has no judgment lines to judge in key mode; a ring chart has to be converted first.
     #[error("chart `{0}` has no judgment lines; convert it to judgment lines first")]
     NoLines(String),
+    /// The chart has no ring to judge in the key mode that keeps the chart's keys.
+    #[error("chart `{0}` has no ring notes; convert it to the ring first")]
+    NoRing(String),
+    /// The name of a Touch or Slide input scheme is not one of those listed.
+    #[error("unknown {kind} scheme `{name}`; use {expected}")]
+    UnknownScheme {
+        /// `touch` or `slide`.
+        kind: &'static str,
+        /// The name that was given.
+        name: String,
+        /// The names that can be used.
+        expected: &'static str,
+    },
 }
 
 /// Tells which format some bytes are in. A ZIP archive is a Phira package when it holds a Phira chart and no
@@ -517,6 +530,29 @@ impl Chart {
             return Err(ApiError::NoLines(chart.id.clone()));
         }
         Ok(urg_gameplay::falling::KeyJudge::new(chart, rate)?)
+    }
+
+    /// A key judge for a ring chart in the key mode that keeps the chart's keys, played at `rate`, with Touches
+    /// and slide paths played as `touch` and `slide` say (see [`parse_schemes`]). See [`Chart::chart`] for how the
+    /// chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`] and [`parse_schemes`], [`ApiError::NoRing`] for a chart without ring
+    /// notes and [`ApiError::Judge`] for a rate that is not a finite number above zero.
+    pub fn ring_judge(
+        &self,
+        chart: Option<&str>,
+        rate: f64,
+        touch: &str,
+        slide: &str,
+    ) -> Result<urg_gameplay::ring::KeyJudge, ApiError> {
+        let schemes = parse_schemes(touch, slide)?;
+        let chart = self.chart(chart)?;
+        if chart.ring.is_none() {
+            return Err(ApiError::NoRing(chart.id.clone()));
+        }
+        Ok(urg_gameplay::ring::KeyJudge::new(chart, rate, schemes)?)
     }
 
     /// The paths of the resource files the chart holds, in sorted order, relative to the document as its
@@ -836,6 +872,41 @@ pub fn parse_unit(name: &str, frames_per_second: u32) -> Result<urg_playback::Un
     }
 }
 
+/// Reads the input schemes of a ring key judge: `touch` is `auto`, `any` (any key) or `keys` (the key of the
+/// area's number), and `slide` is `auto` or `hold` (hold any key while the star moves). There is no default,
+/// since playing notes automatically must be the player's own choice.
+///
+/// # Errors
+///
+/// Returns [`ApiError::UnknownScheme`] for any other name.
+pub fn parse_schemes(touch: &str, slide: &str) -> Result<urg_gameplay::ring::Schemes, ApiError> {
+    use urg_gameplay::ring::{SlideScheme, TouchScheme};
+    let touch = match touch {
+        "auto" => TouchScheme::Auto,
+        "any" => TouchScheme::AnyKey,
+        "keys" => TouchScheme::Keys,
+        other => {
+            return Err(ApiError::UnknownScheme {
+                kind: "touch",
+                name: other.to_owned(),
+                expected: "auto, any or keys",
+            });
+        }
+    };
+    let slide = match slide {
+        "auto" => SlideScheme::Auto,
+        "hold" => SlideScheme::HoldAnyKey,
+        other => {
+            return Err(ApiError::UnknownScheme {
+                kind: "slide",
+                name: other.to_owned(),
+                expected: "auto or hold",
+            });
+        }
+    };
+    Ok(urg_gameplay::ring::Schemes { touch, slide })
+}
+
 /// A note's time span as the JavaScript API returns it.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct NoteSpanJson {
@@ -938,6 +1009,146 @@ impl From<&urg_gameplay::falling::Score> for ScoreJson {
             bad: score.count(Grade::Bad),
             miss: score.count(Grade::Miss),
             early,
+            late,
+        }
+    }
+}
+
+/// A ring judgment as the JavaScript API returns it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct RingJudgmentJson {
+    /// The note's ID.
+    pub id: ObjectId,
+    /// `note` for a whole Tap, Hold, Touch or Touch Hold, `head` for a slide head and `path` for a slide path.
+    pub part: &'static str,
+    /// The index of the slide path, for a path.
+    pub path: Option<usize>,
+    /// What the part counts as: `tap`, `touch`, `hold`, `slide` or `break`.
+    pub kind: &'static str,
+    /// `critical_perfect`, `perfect_2`, `perfect_3`, `great_1`, `great_2`, `great_3`, `good` or `miss`.
+    pub grade: &'static str,
+    /// `fast`, `late`, or `None`.
+    pub timing: Option<&'static str>,
+    /// When the judgment was made, in song seconds.
+    pub at: f64,
+    /// How far the press was from the note in real seconds, negative when early, when it was pressed.
+    pub offset: Option<f64>,
+}
+
+/// The name of a ring grade in the JavaScript API.
+pub fn ring_grade_name(grade: urg_gameplay::ring::Grade) -> &'static str {
+    use urg_gameplay::ring::Grade;
+    match grade {
+        Grade::CriticalPerfect => "critical_perfect",
+        Grade::Perfect2 => "perfect_2",
+        Grade::Perfect3 => "perfect_3",
+        Grade::Great1 => "great_1",
+        Grade::Great2 => "great_2",
+        Grade::Great3 => "great_3",
+        Grade::Good => "good",
+        Grade::Miss => "miss",
+    }
+}
+
+impl From<&urg_gameplay::ring::Judgment> for RingJudgmentJson {
+    fn from(judgment: &urg_gameplay::ring::Judgment) -> Self {
+        use urg_gameplay::ring::{Kind, Part, Timing};
+        let (part, path) = match judgment.part {
+            Part::Note => ("note", None),
+            Part::Head => ("head", None),
+            Part::Path(index) => ("path", Some(index)),
+        };
+        Self {
+            id: judgment.id,
+            part,
+            path,
+            kind: match judgment.kind {
+                Kind::Tap => "tap",
+                Kind::Touch => "touch",
+                Kind::Hold => "hold",
+                Kind::Slide => "slide",
+                Kind::Break => "break",
+            },
+            grade: ring_grade_name(judgment.grade),
+            timing: judgment.timing.map(|timing| match timing {
+                Timing::Fast => "fast",
+                Timing::Late => "late",
+            }),
+            at: judgment.at,
+            offset: judgment.offset,
+        }
+    }
+}
+
+/// A ring score as the JavaScript API returns it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RingScoreJson {
+    /// The achievement so far in percent, from 0 to 101.
+    pub achievement: f64,
+    /// The highest achievement still possible in percent.
+    pub achievement_left: f64,
+    /// The classic achievement in percent.
+    pub classic_achievement: f64,
+    /// The DX score so far.
+    pub dx_score: u64,
+    /// The highest DX score.
+    pub max_dx_score: u64,
+    /// The current combo.
+    pub combo: u64,
+    /// The longest combo.
+    pub max_combo: u64,
+    /// `sss_plus`, `sss`, `ss_plus`, `ss`, `s_plus`, `s`, `aaa`, `aa`, `a`, `bbb`, `bb`, `b`, `c` or `d`.
+    pub rank: &'static str,
+    /// `all_perfect_plus`, `all_perfect`, `full_combo_plus`, `full_combo` or `None`.
+    pub full_combo: Option<&'static str>,
+    /// How many judgments have each grade, by the names of [`RingJudgmentJson::grade`].
+    pub counts: std::collections::BTreeMap<&'static str, u64>,
+    /// How many Greats and Goods were early.
+    pub fast: u64,
+    /// How many Greats and Goods were late.
+    pub late: u64,
+}
+
+impl From<&urg_gameplay::ring::Score> for RingScoreJson {
+    fn from(score: &urg_gameplay::ring::Score) -> Self {
+        use urg_gameplay::ring::{Combo, Grade, Rank};
+        let (fast, late) = score.fast_late();
+        Self {
+            achievement: score.achievement(),
+            achievement_left: score.achievement_left(),
+            classic_achievement: score.classic_achievement(),
+            dx_score: score.dx_score(),
+            max_dx_score: score.max_dx_score(),
+            combo: score.combo(),
+            max_combo: score.max_combo(),
+            rank: match score.rank() {
+                Rank::SSSPlus => "sss_plus",
+                Rank::SSS => "sss",
+                Rank::SSPlus => "ss_plus",
+                Rank::SS => "ss",
+                Rank::SPlus => "s_plus",
+                Rank::S => "s",
+                Rank::AAA => "aaa",
+                Rank::AA => "aa",
+                Rank::A => "a",
+                Rank::BBB => "bbb",
+                Rank::BB => "bb",
+                Rank::B => "b",
+                Rank::C => "c",
+                Rank::D => "d",
+            },
+            full_combo: match score.full_combo() {
+                Combo::AllPerfectPlus => Some("all_perfect_plus"),
+                Combo::AllPerfect => Some("all_perfect"),
+                Combo::FullComboPlus => Some("full_combo_plus"),
+                Combo::FullCombo => Some("full_combo"),
+                Combo::None => None,
+            },
+            counts: Grade::ALL
+                .iter()
+                .map(|&grade| (ring_grade_name(grade), score.count(grade)))
+                .collect(),
+            fast,
             late,
         }
     }
