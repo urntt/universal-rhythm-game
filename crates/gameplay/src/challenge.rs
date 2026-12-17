@@ -327,6 +327,22 @@ mod tests {
     }
 
     #[test]
+    fn falling_grades_take_their_tiers_and_the_conditions_read_back() {
+        let tiers: Vec<Tier> = [
+            falling::Grade::Perfect,
+            falling::Grade::Good,
+            falling::Grade::Bad,
+            falling::Grade::Miss,
+        ]
+        .into_iter()
+        .map(Tier::from)
+        .collect();
+        assert_eq!(tiers, [Tier::Perfect, Tier::Good, Tier::Bad, Tier::Miss]);
+        let conditions = vec![Condition::NoMiss, Condition::MaxMisses { count: 3 }];
+        assert_eq!(Challenge::new(conditions.clone()).conditions(), conditions.as_slice());
+    }
+
+    #[test]
     fn the_first_condition_to_fail_is_kept() {
         let mut challenge = Challenge::new(vec![Condition::NoMiss, Condition::NoComboBreak]);
         assert_eq!(challenge.add(Tier::Perfect, 0.5), None);

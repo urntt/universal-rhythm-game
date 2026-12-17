@@ -276,6 +276,24 @@ mod tests {
     use proptest::prelude::*;
 
     #[test]
+    fn settings_read_back_as_they_were_set() {
+        let mut transport = Transport::default();
+        assert_eq!(transport.rate(), 1.0);
+        assert_eq!(transport.loop_range(), None);
+        assert_eq!(transport.length(), None);
+        let range = LoopRange::new(2.0, 4.5).unwrap();
+        transport.set_rate(0.0, 1.5).unwrap();
+        transport.set_loop(0.0, Some(range)).unwrap();
+        transport.set_length(0.0, Some(90.0)).unwrap();
+        assert_eq!(transport.rate(), 1.5);
+        assert_eq!(
+            transport.loop_range().map(|range| (range.start(), range.end())),
+            Some((2.0, 4.5))
+        );
+        assert_eq!(transport.length(), Some(90.0));
+    }
+
+    #[test]
     fn a_paused_transport_stays_where_it_is() {
         let mut transport = Transport::new();
         assert_eq!(transport.position(5.0).position, 0.0);

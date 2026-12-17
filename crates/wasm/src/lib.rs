@@ -1511,9 +1511,42 @@ pub struct RingScoreJson {
     pub late: u64,
 }
 
+/// The name of `rank` in [`RingScoreJson::rank`].
+const fn rank_name(rank: urg_gameplay::ring::Rank) -> &'static str {
+    use urg_gameplay::ring::Rank;
+    match rank {
+        Rank::SSSPlus => "sss_plus",
+        Rank::SSS => "sss",
+        Rank::SSPlus => "ss_plus",
+        Rank::SS => "ss",
+        Rank::SPlus => "s_plus",
+        Rank::S => "s",
+        Rank::AAA => "aaa",
+        Rank::AA => "aa",
+        Rank::A => "a",
+        Rank::BBB => "bbb",
+        Rank::BB => "bb",
+        Rank::B => "b",
+        Rank::C => "c",
+        Rank::D => "d",
+    }
+}
+
+/// The name of `combo` in [`RingScoreJson::full_combo`].
+const fn combo_name(combo: urg_gameplay::ring::Combo) -> Option<&'static str> {
+    use urg_gameplay::ring::Combo;
+    match combo {
+        Combo::AllPerfectPlus => Some("all_perfect_plus"),
+        Combo::AllPerfect => Some("all_perfect"),
+        Combo::FullComboPlus => Some("full_combo_plus"),
+        Combo::FullCombo => Some("full_combo"),
+        Combo::None => None,
+    }
+}
+
 impl From<&urg_gameplay::ring::Score> for RingScoreJson {
     fn from(score: &urg_gameplay::ring::Score) -> Self {
-        use urg_gameplay::ring::{Combo, Grade, Rank};
+        use urg_gameplay::ring::Grade;
         let (fast, late) = score.fast_late();
         Self {
             achievement: score.achievement(),
@@ -1523,29 +1556,8 @@ impl From<&urg_gameplay::ring::Score> for RingScoreJson {
             max_dx_score: score.max_dx_score(),
             combo: score.combo(),
             max_combo: score.max_combo(),
-            rank: match score.rank() {
-                Rank::SSSPlus => "sss_plus",
-                Rank::SSS => "sss",
-                Rank::SSPlus => "ss_plus",
-                Rank::SS => "ss",
-                Rank::SPlus => "s_plus",
-                Rank::S => "s",
-                Rank::AAA => "aaa",
-                Rank::AA => "aa",
-                Rank::A => "a",
-                Rank::BBB => "bbb",
-                Rank::BB => "bb",
-                Rank::B => "b",
-                Rank::C => "c",
-                Rank::D => "d",
-            },
-            full_combo: match score.full_combo() {
-                Combo::AllPerfectPlus => Some("all_perfect_plus"),
-                Combo::AllPerfect => Some("all_perfect"),
-                Combo::FullComboPlus => Some("full_combo_plus"),
-                Combo::FullCombo => Some("full_combo"),
-                Combo::None => None,
-            },
+            rank: rank_name(score.rank()),
+            full_combo: combo_name(score.full_combo()),
             counts: Grade::ALL
                 .iter()
                 .map(|&grade| (ring_grade_name(grade), score.count(grade)))

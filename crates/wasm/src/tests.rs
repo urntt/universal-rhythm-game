@@ -963,3 +963,37 @@ fn challenges_are_checked_against_the_judgments_so_far() {
         Err(ApiError::UnknownTier(_))
     ));
 }
+
+#[test]
+fn every_rank_and_combo_has_a_name() {
+    use urg_gameplay::ring::{Combo, Rank};
+    let ranks = [
+        (0.0, "d"),
+        (55.0, "c"),
+        (65.0, "b"),
+        (72.0, "bb"),
+        (77.0, "bbb"),
+        (85.0, "a"),
+        (92.0, "aa"),
+        (95.0, "aaa"),
+        (97.5, "s"),
+        (98.5, "s_plus"),
+        (99.2, "ss"),
+        (99.7, "ss_plus"),
+        (100.2, "sss"),
+        (101.0, "sss_plus"),
+    ];
+    for (achievement, name) in ranks {
+        assert_eq!(crate::rank_name(Rank::of(achievement)), name);
+    }
+    let combos = [
+        (Combo::AllPerfectPlus, Some("all_perfect_plus")),
+        (Combo::AllPerfect, Some("all_perfect")),
+        (Combo::FullComboPlus, Some("full_combo_plus")),
+        (Combo::FullCombo, Some("full_combo")),
+        (Combo::None, None),
+    ];
+    for (combo, name) in combos {
+        assert_eq!(crate::combo_name(combo), name);
+    }
+}
