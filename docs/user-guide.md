@@ -195,6 +195,12 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 播放倍率可在 0.25× 到 4× 之间调整。除了默认的保持音高，也可以让音高随速度变化（像放慢的唱片），或单独升降音高，最多上下 12 个半音。
 
+## 结算时保存成绩、回放和录像
+
+每局的成绩默认自动加入游玩历史，包括 Auto Play 和练习等不计入个人最佳的游玩。也可以改为在启用这类 Mod 时先询问，或者只保存计入个人最佳的成绩。
+
+输入回放和录像分开处理，默认在结算时询问是否保留。刷新个人最佳或 Full Combo 时，结算画面会预先选中“保留”。也可以设为总是保留、总是不保留，或者只自动保留刷新个人最佳和 Full Combo 的那几局。Auto Play 的游玩没有可保存的输入回放。
+
 ## 暂停与恢复游玩
 
 **手动暂停和自动暂停都不影响个人最佳资格。** 其他 Mod 和游玩设置的计入条件仍然适用。保存输入回放时，暂停和恢复事件也会一并记录。
@@ -563,6 +569,12 @@ For example, set points A and B around two intersecting Slides, loop the section
 Practice starts paused. Adjust the start, end, and speed, then resume. The countdown gives you time to prepare without judging your inputs. At the end of the section, the player returns to the start and pauses so you can make adjustments before trying again.
 
 Playback speed ranges from 0.25× to 4×. Besides keeping the pitch, which is the default, you can let the pitch follow the speed, like a slowed-down record, or raise or lower the pitch on its own by up to 12 semitones.
+
+## Save scores, replays and recordings at the results screen
+
+By default, every run's score goes into your play history, including runs with Auto Play, practice and other mods that don't count toward your personal best. You can choose to be asked first when such a mod is on, or to keep only scores that count toward your personal best.
+
+Input replays and recordings are handled separately. By default, the results screen asks whether to keep each one, with Keep selected first when you set a new personal best or a Full Combo. You can also always keep them, never keep them, or keep them automatically only for new personal bests and Full Combos. Runs with Auto Play have no input replay to save.
 
 ## Pause and resume a playthrough
 

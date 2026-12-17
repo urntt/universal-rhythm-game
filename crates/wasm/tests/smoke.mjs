@@ -244,6 +244,14 @@ assert.deepEqual(JSON.parse(history.list(JSON.stringify({ with_mods: ["hidden"] 
 assert.equal(new urg.History(history.toJson()).count, 2);
 assert.throws(() => history.best("hash", "disc", "achievement"), /invalid play history/);
 assert.throws(() => history.add("{}"), /invalid play history/);
+const results = JSON.parse(history.planResults(run(3000, 99.8, []), JSON.stringify({ video: "never" }), true, true));
+assert.deepEqual(results, {
+    is_new_best: true,
+    score: { choice: "save" },
+    replay: { choice: "ask", suggested: true },
+    video: { choice: "skip" },
+});
+assert.throws(() => history.planResults(run(3000, 99.8, []), "5", true, false), /invalid results settings/);
 const groups = JSON.parse(chart.noteGroups());
 assert.ok(groups.length > 0 && groups.every((group) => group.notes.every((id) => Number.isInteger(id))));
 const card = JSON.parse(chart.libraryCard("pack", 5));

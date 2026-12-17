@@ -237,6 +237,9 @@ pub enum ApiError {
     /// The play history, a run or a history filter is not JSON as `History` takes it.
     #[error("invalid play history: {0}")]
     History(serde_json::Error),
+    /// Results settings are not JSON as `History.planResults` takes them (D163).
+    #[error("invalid results settings: {0}")]
+    Results(serde_json::Error),
     /// The mods are not a JSON array of mods.
     #[error("invalid mods: {0}")]
     Mods(serde_json::Error),

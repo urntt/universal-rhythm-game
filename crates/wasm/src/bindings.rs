@@ -2259,4 +2259,29 @@ impl History {
             .map(|record| serde_json::to_string(record).map_err(|error| js_error(&error.into())))
             .transpose()
     }
+
+    /// What the results screen does with a run that just ended (D163), given as JSON like `add` takes, before it
+    /// is added: JSON `{is_new_best, score, replay, video}`, each of the last three `{choice: "save"}`,
+    /// `{choice: "skip"}` or `{choice: "ask", suggested}`. `settings` is JSON `{score, replay, video}`, each part
+    /// optional: `score` is `always` (the default), `ask_with_easier_mods` or `only_counting`, and `replay` and
+    /// `video` are `ask` (the default), `always`, `always_for_highlights` or `never`. Throws for JSON that is not
+    /// a run or such settings.
+    #[wasm_bindgen(js_name = planResults)]
+    pub fn plan_results(
+        &self,
+        record: &str,
+        settings: &str,
+        has_replay: bool,
+        has_video: bool,
+    ) -> Result<String, JsError> {
+        let record = serde_json::from_str(record).map_err(|error| js_error(&ApiError::History(error)))?;
+        let settings = serde_json::from_str(settings).map_err(|error| js_error(&ApiError::Results(error)))?;
+        let run = urg_gameplay::results::Run {
+            record: &record,
+            has_replay,
+            has_video,
+        };
+        let plan = urg_gameplay::results::plan(&settings, &self.0, &run);
+        serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
+    }
 }
