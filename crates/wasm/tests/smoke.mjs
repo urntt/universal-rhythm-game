@@ -864,6 +864,12 @@ assert.deepEqual(
     ["example.org", true, "play", "c1"],
 );
 assert.throws(() => urg.openShareLink("https://example.org/s/room/a"), /unknown kind/);
+const phiraInfo = new TextEncoder().encode("hitFx: [5, 6]\nholdAtlas: [50, 50]\nholdAtlasMH: [50, 110]\n");
+const phiraPack = JSON.parse(urg.readPhiraPack(phiraInfo, JSON.stringify(["drag.png", "hit_fx.png"])));
+assert.deepEqual(phiraPack.provides, ["notes", "effects"]);
+assert.equal(phiraPack.info.hitFxDuration, 0.5);
+assert.equal(phiraPack.perfect_color, "0xe1ffec9f");
+assert.throws(() => urg.readPhiraPack(new TextEncoder().encode("name: x"), "[]"), /info.yml/);
 
 const presetView = JSON.parse(urg.readJudgePreset(JSON.stringify({ name: "Wide", ring: { windows: 1.5 } })));
 assert.equal(presetView.preset.format, 1);

@@ -238,7 +238,8 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `resolve(chart, preset, packs, priority)` 为每个组件给出 `Choice`：谱面资源、预设中的资源包或内置默认。预设指向未安装或不提供该组件的资源包时视为没有；应用主题不取自谱面；两边都没有时用内置默认，谱面照常打开。
 - `colors` 对应 VISION [无障碍与辅助设置](../../VISION.md#无障碍与辅助设置)中的色觉辅助（D160）。`Palette` 为每种音符指定 `#RRGGBB` 颜色。`check(palette, background)` 检查每种颜色与背景的 WCAG 对比度（低于 3:1 为 `low_contrast`），并按正常色觉和红色盲、绿色盲、蓝色盲三种全色盲模拟（Machado、Oliveira 与 Fernandes 2009 年的矩阵，在线性 RGB 中计算），用 CIELAB 中的 CIE76 色差比较每两种音符，低于 20 为 `too_similar`，每对只报告第一种分不清的色觉。`Palette::ring` 和 `Palette::falling` 是取自 Okabe–Ito 配色的色盲友好方案，在黑色背景上通过检查。
 - `theme` 对应[应用主题与游玩皮肤](../../VISION.md#应用主题与游玩皮肤)中的应用主题（D182），与皮肤分开保存。`Theme` 记下明暗（浅色、深色或跟随系统，默认跟随系统）、主题色（固定颜色或取自当前曲绘，默认取自曲绘）、背景（默认、当前曲绘、自选图片或视频）、面板不透明度（0.3～1，默认 0.85）、背景模糊（0～64 像素，默认 16）、动画速度（0.5～2 倍）和界面缩放（0.75～1.5，文字另有无障碍设置中的缩放），`check` 报告超出范围的值和空路径。`shade` 在系统明暗未知时用深色。`artwork_color` 从曲绘 RGBA 像素取色：跳过半透明、灰和暗的像素，其余按色相分进 12 个 30° 的扇区，按饱和度乘亮度加权，取最重扇区的加权平均色，避免整图平均得到灰褐色；没有这样的像素时用 `DEFAULT_ACCENT`。`readable` 把主题色向白或黑逐步混合，直到与面板底色的对比度达到 3:1。
-- 皮肤编辑、`.urs` 格式和跨格式皮肤转换尚未实现，谱面里哪些资源对应哪个组件也还没有约定，由宿主传入。
+- `phira` 读取 Phira 资源包（D192），是[跨格式皮肤转换](../../VISION.md#跨格式皮肤转换)的第一步。`Info::parse` 按 Phira 文档读取 `info.yml`：`hitFx`（打击特效的列数和行数）、`holdAtlas` 和 `holdAtlasMH`（Hold 图片尾部和头部的高度）必需，其余键缺少时取文档的默认值，不认识的键忽略；颜色 `Tint` 按 `0xAARRGGBB` 读写。`hold_parts` 把 Hold 图片按尾部在上、头部在下切成三段，`hit_fx_frame` 给出打击后某一时刻要画的帧（先行后列，在 `hitFxDuration` 内均匀推进，除不尽的像素不画）。`missing` 列出缺少的音符图片和 `hit_fx.png`；`provides` 按资源包里的文件给出 `Pack`：音符图片对应音符，`hit_fx.png` 对应特效，音效对应打击音，`info.yml` 设置了判定线颜色时还对应判定区域。结算音乐 `ending.ogg` 不属于游玩皮肤，由宿主处理。
+- 皮肤编辑、`.urs` 格式和与其他格式之间的皮肤转换尚未实现，谱面里哪些资源对应哪个组件也还没有约定，由宿主传入。
 
 
 ### urg-plugin

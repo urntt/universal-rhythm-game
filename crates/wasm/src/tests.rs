@@ -2007,6 +2007,34 @@ fn share_links_are_written_from_json() {
 }
 
 #[test]
+fn a_phira_pack_reports_its_components_and_missing_images() {
+    use urg_resources::skin::Component;
+    let info = b"name: Demo\nhitFx: [5, 6]\nholdAtlas: [50, 50]\nholdAtlasMH: [50, 110]\ncolorGood: 0x80112233\n";
+    let view = crate::read_phira_pack(info, r#"["click.png", "hit_fx.png", "click.ogg"]"#).unwrap();
+    assert_eq!(view.info.name, "Demo");
+    assert_eq!(
+        view.provides,
+        [
+            Component::Notes,
+            Component::JudgementAreas,
+            Component::Effects,
+            Component::HitSounds
+        ]
+    );
+    assert_eq!(view.missing.len(), 7);
+    assert_eq!(view.good_color.to_string(), "0x80112233");
+    assert_eq!(view.perfect_color.to_string(), "0xe1ffec9f");
+    assert!(matches!(
+        crate::read_phira_pack(b"name: x", "[]"),
+        Err(ApiError::PhiraPack(_))
+    ));
+    assert!(matches!(
+        crate::read_phira_pack(info, "{}"),
+        Err(ApiError::PackFiles(_))
+    ));
+}
+
+#[test]
 fn a_self_check_marks_physical_measures_as_estimates_unless_timed() {
     let view =
         crate::sync_check(r#"{"input":[0.01,0.02],"judge":[0.001],"hitsound":[0.03],"timed":["hitsound"]}"#).unwrap();

@@ -6,10 +6,13 @@
 //!   color-blind-friendly palettes.
 //! - [`theme`] keeps the app theme apart from the play skin: brightness, accent color (fixed or from the artwork),
 //!   background, panel opacity, blur, animation speed and interface scale.
+//! - [`phira`] reads Phira resource packs: their `info.yml`, which components their files provide, and how to cut
+//!   their hold and hit effect images.
 //!
 //! The host loads and draws the files; this crate decides which files to use, so that every platform chooses the
 //! same way.
 
 pub mod colors;
+pub mod phira;
 pub mod skin;
 pub mod theme;

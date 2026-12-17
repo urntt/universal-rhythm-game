@@ -321,6 +321,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 应用主题只来自你的设置，不受谱面影响。某个组件谱面和预设都没有提供，或预设里的资源包已被移除时，改用内置皮肤，谱面照常打开。
 
+Phira 资源包也可以作为资源包使用。URG 读取其中的 `info.yml`，按包里的文件判断它提供了哪些组件：音符图片对应音符，`hit_fx.png` 对应打击特效，`click.ogg` 等音效对应打击音，写明了判定线颜色时还对应判定线。缺少某张音符图片或打击特效图片时，URG 会列出缺少的文件，这些部分改用其他资源包或内置皮肤。结算界面音乐 `ending.ogg` 不属于游玩皮肤。
+
 ### 调整应用主题
 
 应用主题和游玩皮肤分开设置。可以选择浅色、深色或跟随系统，系统没有提供明暗设置时使用深色。主题色可以固定为一种颜色，也可以取自当前曲目的曲绘：URG 选取曲绘中占比最大的鲜艳色调，曲绘几乎没有彩色时使用默认的蓝色。主题色太浅或太深、在面板上看不清时，会自动调深或调浅一些。背景可以用默认背景、当前曲绘，或自选的图片或视频（视频静音循环播放）。还可以调整面板的不透明度、背景模糊程度、动画速度和界面缩放；文字大小在无障碍设置中单独调整。
@@ -805,6 +807,8 @@ When a chart includes its own resources, choose a priority in Settings:
 - **Custom priority.** Choose per component. For example, use your preset for regular notes and hit sounds, and the chart's resources for special notes and judgment lines.
 
 The app theme always comes from your settings, never from a chart. If neither the chart nor your preset provides a component, or a pack in your preset was removed, URG uses the built-in skin and the chart still opens.
+
+You can also use a Phira resource pack as a resource pack. URG reads its `info.yml` and works out from the pack's files which components it provides: note images give notes, `hit_fx.png` gives the hit effect, sounds such as `click.ogg` give hit sounds, and a judgment line color set in the pack gives the judgment line. If a note image or the hit effect image is missing, URG lists the missing files, and those parts come from another pack or the built-in skin. The results music `ending.ogg` isn't part of the play skin.
 
 ### Adjust the app theme
 

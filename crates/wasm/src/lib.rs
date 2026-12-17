@@ -246,6 +246,12 @@ pub enum ApiError {
     /// A share link could not be written or read (D191).
     #[error(transparent)]
     Share(#[from] urg_protocol::share::ShareError),
+    /// A Phira resource pack cannot be read (D192).
+    #[error(transparent)]
+    PhiraPack(#[from] urg_resources::phira::PackError),
+    /// The file list of a Phira resource pack is not a JSON array of names (D192).
+    #[error("invalid pack file list: {0}")]
+    PackFiles(serde_json::Error),
     /// A judgment preset cannot be read as `readJudgePreset` takes it (D184).
     #[error("invalid judgment preset: {0}")]
     Preset(#[from] urg_gameplay::presets::PresetError),
@@ -3138,6 +3144,41 @@ pub fn resolve_theme(theme: &str, system: Option<&str>, artwork: Option<&[u8]>) 
         surface: shade.surface(),
         accent: theme.accent_color(artwork, shade),
         problems: theme.check(),
+    })
+}
+
+/// What a Phira resource pack holds (`urg_resources::phira`, D192).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PhiraPackView {
+    /// Its `info.yml`, with Phira's defaults filled in.
+    pub info: urg_resources::phira::Info,
+    /// The skin components its files provide.
+    pub provides: Vec<urg_resources::skin::Component>,
+    /// The images Phira expects that the pack lacks.
+    pub missing: Vec<&'static str>,
+    /// The judgement line's colour while every judgement is Perfect, defaults filled in.
+    pub perfect_color: urg_resources::phira::Tint,
+    /// The judgement line's colour while the combo is unbroken, defaults filled in.
+    pub good_color: urg_resources::phira::Tint,
+}
+
+/// Reads a Phira resource pack from its `info.yml` and `files`, a JSON array of the file names in its root (D192).
+///
+/// # Errors
+///
+/// [`ApiError::PhiraPack`] for an `info.yml` that cannot be read or drawn, and [`ApiError::PackFiles`] for a file
+/// list that is not an array of names.
+pub fn read_phira_pack(info: &[u8], files: &str) -> Result<PhiraPackView, ApiError> {
+    use urg_resources::phira;
+    let info = phira::Info::parse(info)?;
+    let files: Vec<String> = serde_json::from_str(files).map_err(ApiError::PackFiles)?;
+    let names = || files.iter().map(String::as_str);
+    Ok(PhiraPackView {
+        provides: phira::provides(&info, names()).provides.into_iter().collect(),
+        missing: phira::missing(names()),
+        perfect_color: info.perfect_color(),
+        good_color: info.good_color(),
+        info,
     })
 }
 

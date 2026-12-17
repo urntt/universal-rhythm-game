@@ -453,6 +453,17 @@ pub fn resolve_theme(theme: &str, system: Option<String>, artwork: Option<Vec<u8
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// Reads a Phira resource pack (D192). `info` is the bytes of its `info.yml` and `files` a JSON array of the file
+/// names in the pack's root. Returns JSON `{info, provides, missing, perfect_color, good_color}`: the settings with
+/// Phira's defaults filled in (colours as `0xAARRGGBB`), the skin components the files provide, the note and hit
+/// effect images the pack lacks, and the judgement line's two colours. Throws for an `info.yml` without `hitFx`,
+/// `holdAtlas` or `holdAtlasMH`, a setting that cannot be drawn, or a file list that is not an array of names.
+#[wasm_bindgen(js_name = readPhiraPack)]
+pub fn read_phira_pack(info: &[u8], files: &str) -> Result<String, JsError> {
+    let view = crate::read_phira_pack(info, files).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
 /// Sums up a latency and sync self-check (D186). `samples` is JSON `{input, judge, visual, hitsound, sync, drift,
 /// timed}`, each optional: the first five are arrays of seconds, `drift` is `[[seconds played, sync offset]]` over a
 /// long run and `timed` names the physical measures (`input`, `visual`, `hitsound`) the host timed outside the app.
