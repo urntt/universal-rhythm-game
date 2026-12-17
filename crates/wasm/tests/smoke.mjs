@@ -252,6 +252,12 @@ assert.deepEqual(results, {
     video: { choice: "skip" },
 });
 assert.throws(() => history.planResults(run(3000, 99.8, []), "5", true, false), /invalid results settings/);
+const majScore = { LevelHash: "m", Acc: { DX: 98 }, PlayCount: 2, Timestamp: "2026-01-01T00:00:00Z" };
+const majBackup = JSON.stringify([majScore]);
+const migrated = JSON.parse(history.importMajdataPlay(majBackup, JSON.stringify({ m: "hash" }), 0));
+assert.equal(migrated.scores[0].record.source, "majdataplay");
+assert.equal(migrated.scores[0].plays, 2);
+assert.throws(() => history.importMajdataPlay("5", "{}", 0), /MajdataPlay score backup/);
 const groups = JSON.parse(chart.noteGroups());
 assert.ok(groups.length > 0 && groups.every((group) => group.notes.every((id) => Number.isInteger(id))));
 const card = JSON.parse(chart.libraryCard("pack", 5));

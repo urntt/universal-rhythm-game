@@ -209,6 +209,12 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 播放倍率可在 0.25× 到 4× 之间调整。除了默认的保持音高，也可以让音高随速度变化（像放慢的唱片），或单独升降音高，最多上下 12 个半音。
 
+## 导入 MajdataPlay 的成绩
+
+在 MajdataPlay 的“设置 → 备份”中选择 Export Backup，把 `ScoreBackups` 文件夹里的备份文件导入 URG。曲库里有对应谱面的成绩会加入游玩历史，并参与个人最佳统计，标注来自 MajdataPlay。下落式成绩归入判定线玩法。
+
+每个难度导入一条成绩，包含最高达成率、FC/AP 和最后一次游玩的时间。曲库里还没有的谱面、从没玩过的难度，以及已经导入过的成绩会被跳过，导入结束时会说明原因，所以可以放心重复导入。旧版 MajdataPlay 导出的备份无法匹配谱面，请在新版 MajdataPlay 中重新导出。
+
 ## 结算时保存成绩、回放和录像
 
 每局的成绩默认自动加入游玩历史，包括 Auto Play 和练习等不计入个人最佳的游玩。也可以改为在启用这类 Mod 时先询问，或者只保存计入个人最佳的成绩。
@@ -600,6 +606,12 @@ For example, set points A and B around two intersecting Slides, loop the section
 Practice starts paused. Adjust the start, end, and speed, then resume. The countdown gives you time to prepare without judging your inputs. At the end of the section, the player returns to the start and pauses so you can make adjustments before trying again.
 
 Playback speed ranges from 0.25× to 4×. Besides keeping the pitch, which is the default, you can let the pitch follow the speed, like a slowed-down record, or raise or lower the pitch on its own by up to 12 semitones.
+
+## Import scores from MajdataPlay
+
+In MajdataPlay, choose Export Backup under Settings → Backup, then import the backup file from the `ScoreBackups` folder into URG. Scores for charts in your library go into your play history, count toward your personal bests, and are marked as coming from MajdataPlay. Falling mode scores count as judgment line play.
+
+Each difficulty imports as one score with your best achievement, FC/AP, and the time of your last play. Scores for charts not in your library yet, difficulties you never played, and scores you've already imported are skipped, and URG tells you why when it's done, so importing again is safe. Backups from older versions of MajdataPlay can't be matched to charts, so export them again from a current version.
 
 ## Save scores, replays and recordings at the results screen
 

@@ -27,6 +27,7 @@
 //!
 //! [`history`] keeps a chart's runs in order of play and works out the personal best from those that count.
 //! [`results`] decides whether the results screen saves a run's score, input replay and video recording or asks.
+//! [`migrate`] reads score backups from other players, for now MajdataPlay's, as runs for the history.
 //! [`retention`] lists the saved replays and recordings to clean up under the player's policy.
 //!
 //! [`mods`] describes a combination of mods for a preset or a run's history, finds the ones that clash and tells
@@ -84,6 +85,7 @@ pub mod challenge;
 pub mod cross;
 pub mod falling;
 pub mod history;
+pub mod migrate;
 pub mod mods;
 pub mod practice;
 pub mod replay;

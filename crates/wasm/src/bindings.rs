@@ -2318,6 +2318,26 @@ impl History {
     /// optional: `score` is `always` (the default), `ask_with_easier_mods` or `only_counting`, and `replay` and
     /// `video` are `ask` (the default), `always`, `always_for_highlights` or `never`. Throws for JSON that is not
     /// a run or such settings.
+    /// Reads a MajdataPlay score backup (D169) without adding it, as JSON `{scores, skipped}`: each score is
+    /// `{record, plays, dx_score}` with a run to `add`, each skipped one `{hash, reason}` with `reason` `legacy` (an
+    /// older backup: export it again from a current MajdataPlay), `unmatched`, `not_played`, `unreadable` or
+    /// `duplicate` (already in this history). `matches` is a JSON object from MajdataPlay's hash of each difficulty,
+    /// without the `falling:` prefix, to the content hash of the same chart; `localOffsetMinutes` is the offset from
+    /// UTC for times written without one. Throws for a file that is not a MajdataPlay backup, one newer than version
+    /// 2, or matches that are not such JSON.
+    #[wasm_bindgen(js_name = importMajdataPlay)]
+    pub fn import_majdataplay(
+        &self,
+        backup: &str,
+        matches: &str,
+        local_offset_minutes: i32,
+    ) -> Result<String, JsError> {
+        let matches = serde_json::from_str(matches).map_err(|error| js_error(&ApiError::Matches(error)))?;
+        let import = urg_gameplay::migrate::majdataplay(backup, &matches, &self.0, local_offset_minutes)
+            .map_err(|error| js_error(&error.into()))?;
+        serde_json::to_string(&import).map_err(|error| js_error(&error.into()))
+    }
+
     #[wasm_bindgen(js_name = planResults)]
     pub fn plan_results(
         &self,

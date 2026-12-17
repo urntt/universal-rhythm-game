@@ -240,6 +240,12 @@ pub enum ApiError {
     /// Results settings are not JSON as `History.planResults` takes them (D163).
     #[error("invalid results settings: {0}")]
     Results(serde_json::Error),
+    /// A score backup from another player cannot be read (D169).
+    #[error(transparent)]
+    Migrate(#[from] urg_gameplay::migrate::MigrateError),
+    /// Chart matches for a migration are not a JSON object of strings (D169).
+    #[error("invalid chart matches: {0}")]
+    Matches(serde_json::Error),
     /// The mods are not a JSON array of mods.
     #[error("invalid mods: {0}")]
     Mods(serde_json::Error),
