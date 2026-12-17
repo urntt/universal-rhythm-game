@@ -49,6 +49,10 @@ jobs:
             seeds: tests/samples/simai/features/maidata.txt
           - target: logs
             seeds: ""
+          - target: text
+            seeds: ""
+          - target: bundles
+            seeds: ""
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly

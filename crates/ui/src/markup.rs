@@ -199,6 +199,19 @@ fn read_tag(body: &str) -> Result<Tag, Problem> {
     }
 }
 
+/// `text` written so that [`parse`] shows it exactly as it is, with no tags: for putting a player's name or a song
+/// title into markup.
+pub fn escape(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        if matches!(character, '[' | '\\') {
+            escaped.push('\\');
+        }
+        escaped.push(character);
+    }
+    escaped
+}
+
 /// The pieces of `source` and what could not be read as markup.
 pub fn parse(source: &str) -> (Vec<Piece>, Vec<Diagnostic>) {
     let mut pieces: Vec<Piece> = Vec::new();

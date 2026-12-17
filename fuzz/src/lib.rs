@@ -424,3 +424,74 @@ pub fn exercise_logs(input: &[u8]) {
     };
     assert!(filter.matches(&entry), "an entry matches its own text");
 }
+
+/// Reads `input` as rich text and as LRC lyrics. Text escaped for markup must read back unchanged and with no tags,
+/// lyrics come out sorted, and the characters lit at any moment stay within the line.
+pub fn exercise_text(input: &[u8]) {
+    let text = String::from_utf8_lossy(input);
+    let (pieces, diagnostics) = urg_ui::markup::parse(&text);
+    for diagnostic in &diagnostics {
+        assert!(text.is_char_boundary(diagnostic.at), "a problem starts on a character");
+    }
+    for piece in &pieces {
+        let (urg_ui::markup::Piece::Text { style, .. } | urg_ui::markup::Piece::Icon { style, .. }) = piece;
+        let (smallest, largest) = urg_ui::markup::SIZE_RANGE;
+        assert!((smallest..=largest).contains(&style.size), "sizes stay in range");
+    }
+    let escaped = urg_ui::markup::escape(&text);
+    let (_, problems) = urg_ui::markup::parse(&escaped);
+    assert!(problems.is_empty(), "escaped text has no tags");
+    assert_eq!(urg_ui::markup::plain(&escaped), text, "escaped text reads back unchanged");
+
+    let (lyrics, _) = urg_ui::lyrics::parse_lrc(&text);
+    assert!(lyrics.lines.is_sorted_by(|a, b| a.start <= b.start), "lines are sorted");
+    for line in &lyrics.lines {
+        for seconds in [line.start, line.start + 0.25, line.end.unwrap_or(line.start) - 0.001] {
+            if let Some(now) = lyrics.at(seconds) {
+                let sung = &lyrics.lines[now.line];
+                let most = sung.text().chars().count() as f64;
+                assert!((0.0..=most + 1e-9).contains(&now.lit), "lit characters stay within the line");
+            }
+        }
+    }
+    let json = serde_json::to_string(&lyrics).expect("lyrics are JSON");
+    let back: urg_ui::lyrics::Lyrics = serde_json::from_str(&json).expect("lyrics read back");
+    assert_eq!(back.lines.len(), lyrics.lines.len(), "every line reads back");
+}
+
+/// Tighter than the default limits, so a small input cannot expand past the fuzzer's memory limit.
+const BUNDLE_FILES: usize = 256;
+/// The most bytes a fuzzed bundle may unpack to.
+const BUNDLE_SIZE: u64 = 8 << 20;
+
+/// Reads `input` as a plugin package and as a `.urs` resource pack and checks them. A pack description that was
+/// read must also write out again and read back.
+pub fn exercise_bundles(input: &[u8]) {
+    let plugin_limits = urg_plugin::package::Limits {
+        max_files: BUNDLE_FILES,
+        max_total_size: BUNDLE_SIZE,
+    };
+    if let Ok(contents) = urg_plugin::package::read_archive(std::io::Cursor::new(input), plugin_limits) {
+        let _ = contents.check();
+        let _ = contents.entries_for("linux-x86_64", true);
+        let _ = contents.entries_for("web", false);
+    }
+    let pack_limits = urg_resources::urs::Limits {
+        max_files: BUNDLE_FILES,
+        max_total_size: BUNDLE_SIZE,
+    };
+    let Ok(contents) = urg_resources::urs::read_archive(std::io::Cursor::new(input), pack_limits) else {
+        return;
+    };
+    let _ = contents.check();
+    for placement in contents.description.hud.values() {
+        let _ = placement.position(1920.0, 1080.0);
+    }
+    let mut written = std::io::Cursor::new(Vec::new());
+    urg_resources::urs::write_archive(&contents.description, std::iter::empty::<(&str, &[u8])>(), &mut written)
+        .expect("a pack description that was read writes out again");
+    written.set_position(0);
+    let back = urg_resources::urs::read_archive(written, pack_limits).expect("a written pack reads back");
+    assert_eq!(back.description.id, contents.description.id, "the pack keeps its ID");
+    assert_eq!(back.description.name, contents.description.name, "the pack keeps its name");
+}

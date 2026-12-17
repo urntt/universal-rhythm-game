@@ -255,6 +255,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
+name = "semver"
+version = "1.0.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
+dependencies = [
+ "serde",
+ "serde_core",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -499,6 +509,7 @@ name = "urg-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
+ "serde_json",
  "urg-analyzer",
  "urg-converter",
  "urg-core",
@@ -514,6 +525,9 @@ dependencies = [
  "urg-library",
  "urg-logging",
  "urg-playback",
+ "urg-plugin",
+ "urg-resources",
+ "urg-ui",
  "urg-urc",
 ]
 
@@ -554,6 +568,35 @@ dependencies = [
  "thiserror",
  "urg-core",
  "urg-urc",
+]
+
+[[package]]
+name = "urg-plugin"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "semver",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "zip",
+]
+
+[[package]]
+name = "urg-resources"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "thiserror",
+ "zip",
+]
+
+[[package]]
+name = "urg-ui"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

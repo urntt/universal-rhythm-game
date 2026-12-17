@@ -72,6 +72,16 @@ fn what_cannot_be_read_stays_as_text() {
 }
 
 #[test]
+fn escaped_text_reads_back_as_it_was() {
+    for text in ["[b]x[/b]", "a\\[b]", "\\", "plain", "[icon=star] \\\\[", ""] {
+        let (pieces, problems) = parse(&escape(text));
+        assert!(problems.is_empty(), "{text}");
+        assert!(pieces.len() <= 1);
+        assert_eq!(plain(&escape(text)), text);
+    }
+}
+
+#[test]
 fn nesting_is_bounded() {
     let deep = "[b]".repeat(MAX_DEPTH + 1);
     let (_, problems) = parse(&deep);
