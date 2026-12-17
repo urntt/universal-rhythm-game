@@ -1,0 +1,578 @@
+//! Grades and scores of ring charts.
+//!
+//! The windows and the score follow MajdataPlay (checked against `NoteDrop.cs`, `TouchDrop.cs` and
+//! `ObjectCounter.cs` of its `urntt/MajdataPlay` fork, GPL-3.0; only the behavior is followed, no code is used).
+//! Windows are counted in frames of 1/60 s of real time:
+//!
+//! | Offset | Tap, Hold head and slide head | Touch and Touch Hold head |
+//! | --- | --- | --- |
+//! | Critical Perfect | 1 frame either way | up to 9 frames early, or up to 9 late |
+//! | Perfect (2nd, 3rd) | 2, 3 | 10.5, 12 late |
+//! | Great (1st, 2nd, 3rd) | 4, 5, 6 | 13, 14, 15 late |
+//! | Good | up to 9 | up to 18 late |
+//!
+//! A Touch pressed more than 9 frames early is not judged. An EX note that is hit is always a Critical Perfect.
+//!
+//! [`Score`] counts each note as MajdataPlay does: a Tap or Touch is worth 500, a Hold or Touch Hold 1000, a slide
+//! path 1500 and a Break 2500 with a bonus of up to 100. A slide head is a Tap of its own, or a Break when the head
+//! is one, and a slide without a head counts only its paths.
+
+use urg_urc::Chart;
+use urg_urc::ring::{RingNoteKind, SlideHead};
+
+/// The length of one frame of the windows, in seconds.
+pub const FRAME: f64 = 1.0 / 60.0;
+
+/// How well a ring note was played, from best to worst.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Grade {
+    /// Critical Perfect.
+    CriticalPerfect,
+    /// Perfect, in its 2nd band.
+    Perfect2,
+    /// Perfect, in its 3rd band.
+    Perfect3,
+    /// Great, in its 1st band.
+    Great1,
+    /// Great, in its 2nd band.
+    Great2,
+    /// Great, in its 3rd band.
+    Great3,
+    /// Good.
+    Good,
+    /// Not hit, or a mine that was hit.
+    Miss,
+}
+
+impl Grade {
+    /// Every grade, from best to worst.
+    pub const ALL: [Self; 8] = [
+        Self::CriticalPerfect,
+        Self::Perfect2,
+        Self::Perfect3,
+        Self::Great1,
+        Self::Great2,
+        Self::Great3,
+        Self::Good,
+        Self::Miss,
+    ];
+
+    /// The grade group shown to players: Critical Perfect, Perfect, Great, Good or Miss.
+    pub const fn group(self) -> Group {
+        match self {
+            Self::CriticalPerfect => Group::CriticalPerfect,
+            Self::Perfect2 | Self::Perfect3 => Group::Perfect,
+            Self::Great1 | Self::Great2 | Self::Great3 => Group::Great,
+            Self::Good => Group::Good,
+            Self::Miss => Group::Miss,
+        }
+    }
+
+    /// The grade of a Tap, Hold head or slide head hit `offset` real seconds from its time (negative when early),
+    /// or `None` when the press is outside the 9-frame window and hits nothing.
+    pub fn of_tap(offset: f64) -> Option<Self> {
+        let frames = offset.abs() / FRAME;
+        Some(match frames {
+            _ if frames <= 1.0 => Self::CriticalPerfect,
+            _ if frames <= 2.0 => Self::Perfect2,
+            _ if frames <= 3.0 => Self::Perfect3,
+            _ if frames <= 4.0 => Self::Great1,
+            _ if frames <= 5.0 => Self::Great2,
+            _ if frames <= 6.0 => Self::Great3,
+            _ if frames <= 9.0 => Self::Good,
+            _ => return None,
+        })
+    }
+
+    /// The grade of a Touch or Touch Hold head hit `offset` real seconds from its time, or `None` when the press is
+    /// more than 9 frames early or more than 18 frames late.
+    pub fn of_touch(offset: f64) -> Option<Self> {
+        let frames = offset.abs() / FRAME;
+        if offset < 0.0 {
+            return (frames <= 9.0).then_some(Self::CriticalPerfect);
+        }
+        Some(match frames {
+            _ if frames <= 9.0 => Self::CriticalPerfect,
+            _ if frames <= 10.5 => Self::Perfect2,
+            _ if frames <= 12.0 => Self::Perfect3,
+            _ if frames <= 13.0 => Self::Great1,
+            _ if frames <= 14.0 => Self::Great2,
+            _ if frames <= 15.0 => Self::Great3,
+            _ if frames <= 18.0 => Self::Good,
+            _ => return None,
+        })
+    }
+}
+
+/// The grade groups shown to players.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Group {
+    /// Critical Perfect.
+    CriticalPerfect,
+    /// Perfect.
+    Perfect,
+    /// Great.
+    Great,
+    /// Good.
+    Good,
+    /// Miss.
+    Miss,
+}
+
+/// What a judged note counts as in the score.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// A Tap or a slide head, worth 500.
+    Tap,
+    /// A Touch, worth 500.
+    Touch,
+    /// A Hold or a Touch Hold, worth 1000.
+    Hold,
+    /// A slide path, worth 1500.
+    Slide,
+    /// A Break of any shape, worth 2500 and a bonus of up to 100.
+    Break,
+}
+
+impl Kind {
+    /// The base score of a note of this kind that is a Critical Perfect.
+    pub const fn base(self) -> u64 {
+        match self {
+            Self::Tap | Self::Touch => 500,
+            Self::Hold => 1000,
+            Self::Slide => 1500,
+            Self::Break => 2500,
+        }
+    }
+
+    /// What every judged part of a ring chart counts as, in the order of the chart: each note, and for a slide its
+    /// head (unless it has none) and then each of its paths. Raw notes are not judged.
+    pub fn of_chart(chart: &Chart) -> Vec<Self> {
+        let mut kinds = Vec::new();
+        let notes = chart.ring.iter().flat_map(|ring| &ring.notes);
+        for note in notes {
+            let or_break = |kind: Self, is_break: bool| if is_break { Self::Break } else { kind };
+            let is_break = note.modifiers.is_break;
+            match &note.kind {
+                RingNoteKind::Tap { .. } => kinds.push(or_break(Self::Tap, is_break)),
+                RingNoteKind::Touch { .. } => kinds.push(or_break(Self::Touch, is_break)),
+                RingNoteKind::Hold { .. } | RingNoteKind::TouchHold { .. } => {
+                    kinds.push(or_break(Self::Hold, is_break));
+                }
+                RingNoteKind::Slide { head, tracks, .. } => {
+                    if !matches!(head, SlideHead::Hidden { .. }) {
+                        kinds.push(or_break(Self::Tap, is_break));
+                    }
+                    kinds.extend(
+                        tracks
+                            .iter()
+                            .map(|track| or_break(Self::Slide, track.modifiers.is_break)),
+                    );
+                }
+                RingNoteKind::Raw { .. } => {}
+            }
+        }
+        kinds
+    }
+}
+
+/// Which way a judgment missed its time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Timing {
+    /// Early.
+    Fast,
+    /// Late.
+    Late,
+}
+
+/// The rank shown for an achievement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Rank {
+    /// Below 50%.
+    D,
+    /// From 50%.
+    C,
+    /// From 60%.
+    B,
+    /// From 70%.
+    BB,
+    /// From 75%.
+    BBB,
+    /// From 80%.
+    A,
+    /// From 90%.
+    AA,
+    /// From 94%.
+    AAA,
+    /// From 97%.
+    S,
+    /// From 98%.
+    SPlus,
+    /// From 99%.
+    SS,
+    /// From 99.5%.
+    SSPlus,
+    /// From 100%.
+    SSS,
+    /// From 100.5%.
+    SSSPlus,
+}
+
+impl Rank {
+    /// The rank of an achievement in percent.
+    pub fn of(achievement: f64) -> Self {
+        const STEPS: [(f64, Rank); 13] = [
+            (100.5, Rank::SSSPlus),
+            (100.0, Rank::SSS),
+            (99.5, Rank::SSPlus),
+            (99.0, Rank::SS),
+            (98.0, Rank::SPlus),
+            (97.0, Rank::S),
+            (94.0, Rank::AAA),
+            (90.0, Rank::AA),
+            (80.0, Rank::A),
+            (75.0, Rank::BBB),
+            (70.0, Rank::BB),
+            (60.0, Rank::B),
+            (50.0, Rank::C),
+        ];
+        STEPS
+            .iter()
+            .find(|(floor, _)| achievement >= *floor)
+            .map_or(Self::D, |&(_, rank)| rank)
+    }
+}
+
+/// How fully a chart was combo'd, from best to worst.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Combo {
+    /// Every note is a Critical Perfect.
+    AllPerfectPlus,
+    /// Every note is a Perfect or better.
+    AllPerfect,
+    /// No Good or Miss.
+    FullComboPlus,
+    /// No Miss.
+    FullCombo,
+    /// At least one Miss, or nothing judged yet.
+    None,
+}
+
+/// Achievement, DX score and combo from judgments, as MajdataPlay counts them.
+///
+/// Integer points are kept, so the order of the judgments never changes the result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Score {
+    total_base: u64,
+    total_bonus: u64,
+    notes: u64,
+    base: u64,
+    bonus: u64,
+    classic_bonus: u64,
+    lost_base: u64,
+    lost_bonus: u64,
+    lost_dx: u64,
+    counts: [u64; 8],
+    judged: u64,
+    combo: u64,
+    max_combo: u64,
+    fast: u64,
+    late: u64,
+}
+
+impl Score {
+    /// No judgments yet, out of notes of the given kinds.
+    pub fn new(kinds: &[Kind]) -> Self {
+        let breaks = kinds.iter().filter(|kind| **kind == Kind::Break).count() as u64;
+        Self {
+            total_base: kinds.iter().map(|kind| kind.base()).sum(),
+            total_bonus: breaks * 100,
+            notes: kinds.len() as u64,
+            base: 0,
+            bonus: 0,
+            classic_bonus: 0,
+            lost_base: 0,
+            lost_bonus: 0,
+            lost_dx: 0,
+            counts: [0; 8],
+            judged: 0,
+            combo: 0,
+            max_combo: 0,
+            fast: 0,
+            late: 0,
+        }
+    }
+
+    /// No judgments yet, out of the notes of a ring chart. See [`Kind::of_chart`].
+    pub fn of_chart(chart: &Chart) -> Self {
+        Self::new(&Kind::of_chart(chart))
+    }
+
+    /// Adds the judgment of a note of `kind`. `timing` is which way it missed its time, if it did; only Greats and
+    /// Goods are counted as fast or late.
+    pub fn add(&mut self, kind: Kind, grade: Grade, timing: Option<Timing>) {
+        self.counts[grade as usize] += 1;
+        self.judged += 1;
+        if grade == Grade::Miss {
+            self.combo = 0;
+        } else {
+            self.combo += 1;
+            self.max_combo = self.max_combo.max(self.combo);
+        }
+        self.lost_dx += match grade.group() {
+            Group::CriticalPerfect => 0,
+            Group::Perfect => 1,
+            Group::Great => 2,
+            Group::Good | Group::Miss => 3,
+        };
+        if matches!(grade.group(), Group::Great | Group::Good) {
+            match timing {
+                Some(Timing::Fast) => self.fast += 1,
+                Some(Timing::Late) => self.late += 1,
+                None => {}
+            }
+        }
+        if kind == Kind::Break {
+            // Base, bonus and classic bonus of a Break.
+            let (base, bonus, classic) = match grade {
+                Grade::CriticalPerfect => (2500, 100, 100),
+                Grade::Perfect2 => (2500, 75, 50),
+                Grade::Perfect3 => (2500, 50, 0),
+                Grade::Great1 => (2000, 40, 0),
+                Grade::Great2 => (1500, 40, 0),
+                Grade::Great3 => (1250, 40, 0),
+                Grade::Good => (1000, 30, 0),
+                Grade::Miss => (0, 0, 0),
+            };
+            self.base += base;
+            self.bonus += bonus;
+            self.classic_bonus += classic;
+            self.lost_base += 2500 - base;
+            self.lost_bonus += 100 - bonus;
+        } else {
+            let full = kind.base();
+            let base = match grade.group() {
+                Group::CriticalPerfect | Group::Perfect => full,
+                Group::Great => full * 4 / 5,
+                Group::Good => full / 2,
+                Group::Miss => 0,
+            };
+            self.base += base;
+            self.lost_base += full - base;
+        }
+    }
+
+    /// The achievement in percent so far, from 0 to 101, counting only what has been earned.
+    pub fn achievement(&self) -> f64 {
+        self.percent(self.base, self.bonus)
+    }
+
+    /// The highest achievement still possible, in percent, which starts at 101 and only falls.
+    pub fn achievement_left(&self) -> f64 {
+        self.percent(
+            self.total_base.saturating_sub(self.lost_base),
+            self.total_bonus.saturating_sub(self.lost_bonus),
+        )
+    }
+
+    /// The classic achievement in percent, where a Break's bonus is 100 for a Critical Perfect, 50 for a Perfect in
+    /// its 2nd band and nothing otherwise, and counts in the main score, so the highest is above 100.
+    pub fn classic_achievement(&self) -> f64 {
+        if self.total_base == 0 {
+            return 0.0;
+        }
+        (self.base + self.classic_bonus) as f64 / self.total_base as f64 * 100.0
+    }
+
+    fn percent(&self, base: u64, bonus: u64) -> f64 {
+        let main = if self.total_base == 0 {
+            0.0
+        } else {
+            base as f64 / self.total_base as f64 * 100.0
+        };
+        // MajdataPlay divides by at least 1 so that a chart without Breaks has no bonus.
+        main + bonus as f64 / self.total_bonus.max(1) as f64
+    }
+
+    /// The DX score so far, counting down from the highest: 3 for each note, less 1 for a Perfect, 2 for a Great and
+    /// 3 for a Good or Miss.
+    pub fn dx_score(&self) -> u64 {
+        (self.notes * 3).saturating_sub(self.lost_dx)
+    }
+
+    /// The highest DX score of the chart.
+    pub const fn max_dx_score(&self) -> u64 {
+        self.notes * 3
+    }
+
+    /// How many judgments have each grade.
+    pub const fn count(&self, grade: Grade) -> u64 {
+        self.counts[grade as usize]
+    }
+
+    /// How many judgments are in a grade group.
+    pub fn count_group(&self, group: Group) -> u64 {
+        Grade::ALL
+            .iter()
+            .filter(|grade| grade.group() == group)
+            .map(|&grade| self.count(grade))
+            .sum()
+    }
+
+    /// The current combo.
+    pub const fn combo(&self) -> u64 {
+        self.combo
+    }
+
+    /// The longest combo.
+    pub const fn max_combo(&self) -> u64 {
+        self.max_combo
+    }
+
+    /// How many Greats and Goods were early and late.
+    pub const fn fast_late(&self) -> (u64, u64) {
+        (self.fast, self.late)
+    }
+
+    /// How fully the judgments so far were combo'd.
+    pub fn full_combo(&self) -> Combo {
+        let count = |group| self.count_group(group);
+        if self.judged == 0 || count(Group::Miss) > 0 {
+            Combo::None
+        } else if count(Group::Good) > 0 {
+            Combo::FullCombo
+        } else if count(Group::Great) > 0 {
+            Combo::FullComboPlus
+        } else if count(Group::Perfect) > 0 {
+            Combo::AllPerfect
+        } else {
+            Combo::AllPerfectPlus
+        }
+    }
+
+    /// The rank of the achievement so far.
+    pub fn rank(&self) -> Rank {
+        Rank::of(self.achievement())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use urg_urc::ChartFormat;
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn taps_are_graded_by_frames() {
+        let cases = [
+            (0.0, Some(Grade::CriticalPerfect)),
+            (-FRAME, Some(Grade::CriticalPerfect)),
+            (1.5 * FRAME, Some(Grade::Perfect2)),
+            (-3.0 * FRAME, Some(Grade::Perfect3)),
+            (3.5 * FRAME, Some(Grade::Great1)),
+            (-5.0 * FRAME, Some(Grade::Great2)),
+            (6.0 * FRAME, Some(Grade::Great3)),
+            (-9.0 * FRAME, Some(Grade::Good)),
+            (9.5 * FRAME, None),
+        ];
+        for (offset, grade) in cases {
+            assert_eq!(Grade::of_tap(offset), grade, "{offset}");
+        }
+    }
+
+    #[test]
+    fn touches_are_graded_late_only() {
+        let cases = [
+            (-9.0 * FRAME, Some(Grade::CriticalPerfect)),
+            (-9.5 * FRAME, None),
+            (9.0 * FRAME, Some(Grade::CriticalPerfect)),
+            (10.5 * FRAME, Some(Grade::Perfect2)),
+            (11.0 * FRAME, Some(Grade::Perfect3)),
+            (13.0 * FRAME, Some(Grade::Great1)),
+            (14.0 * FRAME, Some(Grade::Great2)),
+            (15.0 * FRAME, Some(Grade::Great3)),
+            (18.0 * FRAME, Some(Grade::Good)),
+            (18.5 * FRAME, None),
+        ];
+        for (offset, grade) in cases {
+            assert_eq!(Grade::of_touch(offset), grade, "{offset}");
+        }
+        assert_eq!(Grade::Great2.group(), Group::Great);
+    }
+
+    #[test]
+    fn charts_count_slide_heads_and_paths() {
+        let chart = urg_format_simai::Simai
+            .import(b"&first=0\n&inote_5=(120){4}1,2b,3h[4:1],1-5[4:1],2?-6[4:1],3b-7[4:1]b,Ch[4:1],B1,E\n")
+            .expect("the chart reads")
+            .document
+            .charts
+            .remove(0);
+        let kinds = Kind::of_chart(&chart);
+        use Kind::{Break, Hold, Slide, Tap, Touch};
+        assert_eq!(kinds, [Tap, Break, Hold, Tap, Slide, Slide, Break, Break, Hold, Touch]);
+        let score = Score::of_chart(&chart);
+        assert_eq!(score.max_dx_score(), 30);
+        assert_eq!(score.total_base, 500 * 3 + 1000 * 2 + 1500 * 2 + 2500 * 3);
+    }
+
+    #[test]
+    fn scores_follow_the_formula() {
+        let kinds = [Kind::Tap, Kind::Hold, Kind::Break, Kind::Slide];
+        let mut score = Score::new(&kinds);
+        assert_eq!(score.achievement(), 0.0);
+        assert!(close(score.achievement_left(), 101.0));
+        assert_eq!(score.full_combo(), Combo::None);
+        score.add(Kind::Tap, Grade::CriticalPerfect, None);
+        score.add(Kind::Hold, Grade::Great1, Some(Timing::Late));
+        assert_eq!(score.full_combo(), Combo::FullComboPlus);
+        score.add(Kind::Break, Grade::Perfect2, Some(Timing::Fast));
+        score.add(Kind::Slide, Grade::Good, Some(Timing::Fast));
+        // 500 + 800 + 2500 + 750 out of 5500, and a bonus of 75 out of 100.
+        assert!(close(score.achievement(), 4550.0 / 5500.0 * 100.0 + 0.75));
+        assert!(close(score.achievement_left(), score.achievement()));
+        assert!(close(score.classic_achievement(), 4600.0 / 5500.0 * 100.0));
+        assert_eq!(score.dx_score(), 12 - 2 - 1 - 3);
+        assert_eq!(score.fast_late(), (1, 1));
+        assert_eq!((score.combo(), score.max_combo()), (4, 4));
+        assert_eq!(score.full_combo(), Combo::FullCombo);
+        assert_eq!(score.count_group(Group::Perfect), 1);
+        assert_eq!(score.rank(), Rank::A);
+        score.add(Kind::Tap, Grade::Miss, None);
+        assert_eq!((score.combo(), score.full_combo()), (0, Combo::None));
+    }
+
+    #[test]
+    fn breaks_and_perfect_plays() {
+        let mut all = Score::new(&[Kind::Break, Kind::Touch]);
+        all.add(Kind::Break, Grade::CriticalPerfect, None);
+        all.add(Kind::Touch, Grade::CriticalPerfect, None);
+        assert!(close(all.achievement(), 101.0));
+        assert_eq!((all.rank(), all.full_combo()), (Rank::SSSPlus, Combo::AllPerfectPlus));
+        let mut perfect = Score::new(&[Kind::Tap]);
+        perfect.add(Kind::Tap, Grade::Perfect3, Some(Timing::Late));
+        assert_eq!(perfect.full_combo(), Combo::AllPerfect);
+        assert_eq!(perfect.fast_late(), (0, 0), "a Perfect is not counted as late");
+        // A chart without Breaks has no bonus, so its highest achievement is 100.
+        assert!(close(perfect.achievement(), 100.0));
+        for (grade, base) in [
+            (Grade::Perfect3, 2500),
+            (Grade::Great1, 2000),
+            (Grade::Great2, 1500),
+            (Grade::Great3, 1250),
+            (Grade::Good, 1000),
+            (Grade::Miss, 0),
+        ] {
+            let mut score = Score::new(&[Kind::Break]);
+            score.add(Kind::Break, grade, None);
+            assert_eq!(score.base, base, "{grade:?}");
+        }
+        let empty = Score::new(&[]);
+        assert_eq!((empty.achievement(), empty.classic_achievement()), (0.0, 0.0));
+        assert_eq!(Rank::of(49.9), Rank::D);
+        assert_eq!(Rank::of(99.5), Rank::SSPlus);
+    }
+}

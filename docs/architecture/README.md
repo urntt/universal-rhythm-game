@@ -92,6 +92,7 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、gameplay、playback、Si
 
 - `falling::KeyJudge` 是判定线谱面的[全屏按键模式](../../VISION.md#全屏按键模式)，按 Phira 的键盘判定实现：每次新按键尝试命中所有判定线上最早、尚未判定的 Tap 或 Hold 头部，超出窗口则什么也不命中；按住任意键时，±220 毫秒内的 Drag 和 Flick 进入预判定，到时刻按 Perfect 结算；Hold 头部在 ±160 毫秒内触发后，只要有一个键按下即可维持，全部松开超过 50 毫秒且不在最后 220 毫秒内时断开。窗口按真实秒数计算，倍率为 0.5 时覆盖两倍的歌曲时间。假音符不判定。圆环式谱面需先转换为判定线玩法。
 - `falling::Score` 按 Phira 的公式计算连击、准确率（Perfect 记 1，Good 记 0.65）和分数（全 Perfect 为 1 000 000，否则为 900 000 乘准确率加 100 000 乘最大连击占比），并统计 Good 的早晚。
+- `ring` 按 MajdataPlay 的规则评价圆环式音符并计分（D82）。`Grade::of_tap` 和 `Grade::of_touch` 按 1/60 秒的帧数分档：Tap、Hold 和星星头在 1、2、3、4、5、6、9 帧内依次为 Critical Perfect、两档 Perfect、三档 Great 和 Good；Touch 提前不超过 9 帧或延后不超过 9 帧为 Critical Perfect，延后依次到 10.5、12、13、14、15、18 帧。`Score` 计算达成率（累计值、从 101% 往下掉的剩余值和旧版达成率）、DX 分数、连击、AP+、AP、FC+、FC 和 Great、Good 的早晚，`Rank` 给出 SSS+ 到 D 的评级。每个星星头算一个 Tap（绝赞头算 Break），每条路径算一个 Slide，无头星星只算路径。圆环式的输入判定尚未实现。
 
 ### urg-wasm
 

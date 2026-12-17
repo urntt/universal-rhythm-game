@@ -6,7 +6,7 @@
 //!
 //! The first judge is [`falling::KeyJudge`], the full-screen key mode of judgment-line charts: every new key press
 //! tries to hit the earliest Tap or Hold head, and holding any key catches Drags and Flicks, as in Phira's keyboard
-//! play.
+//! play. [`ring`] grades ring notes and scores ring charts as MajdataPlay does; its input judge is still to come.
 //!
 //! ```
 //! use urg_gameplay::falling::{Grade, KeyJudge};
@@ -27,6 +27,7 @@
 //! ```
 
 pub mod falling;
+pub mod ring;
 
 /// Why an input or a setting was refused.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
