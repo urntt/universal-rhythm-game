@@ -29,6 +29,7 @@ use std::fmt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::colors::Rgb;
+use crate::conversion::Part;
 use crate::skin::{Component, Pack};
 
 #[cfg(test)]
@@ -381,6 +382,31 @@ pub fn missing<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<&'static str
         .chain([&HIT_FX_IMAGE])
         .filter(|name| !present.contains(**name))
         .copied()
+        .collect()
+}
+
+/// The skin parts a pack has, for converting it, for a pack whose root holds `files`: a note for each note image,
+/// the simultaneous look for any `_mh` image, the hit effect and each hit sound.
+pub fn parts<'a>(files: impl IntoIterator<Item = &'a str>) -> BTreeSet<Part> {
+    let present: BTreeSet<&str> = files.into_iter().collect();
+    let table = [
+        ("click.png", Part::Tap),
+        ("drag.png", Part::Drag),
+        ("flick.png", Part::Flick),
+        ("hold.png", Part::Hold),
+        ("click_mh.png", Part::Simultaneous),
+        ("drag_mh.png", Part::Simultaneous),
+        ("flick_mh.png", Part::Simultaneous),
+        ("hold_mh.png", Part::Simultaneous),
+        (HIT_FX_IMAGE, Part::HitEffect),
+        ("click.ogg", Part::TapSound),
+        ("drag.ogg", Part::DragSound),
+        ("flick.ogg", Part::FlickSound),
+    ];
+    table
+        .iter()
+        .filter(|(name, _)| present.contains(name))
+        .map(|(_, part)| *part)
         .collect()
 }
 

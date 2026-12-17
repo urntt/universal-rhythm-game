@@ -187,3 +187,13 @@ fn provides_maps_files_to_skin_components() {
     info.color_perfect = Some(Tint::from_argb(0xffff_ffff));
     assert!(provides(&info, []).provides.contains(&Component::JudgementAreas));
 }
+
+#[test]
+fn parts_follow_the_files_for_converting() {
+    use crate::conversion::Part;
+    let parts = parts(["click.png", "hold_mh.png", "hit_fx.png", "flick.ogg", "ending.ogg"]);
+    assert_eq!(
+        parts.into_iter().collect::<Vec<_>>(),
+        [Part::Tap, Part::Simultaneous, Part::HitEffect, Part::FlickSound]
+    );
+}

@@ -437,6 +437,9 @@ pub enum ApiError {
     /// A mapped note, its mapping result or a resolution is not JSON as `syncNote` and `resolveNote` take them (D170).
     #[error("invalid synced note: {0}")]
     Sync(serde_json::Error),
+    /// Skin parts, a playfield or conversion choices are not JSON as `convertSkin` takes them (D199).
+    #[error("invalid skin conversion: {0}")]
+    SkinConversion(serde_json::Error),
     /// A version, a channel or the releases are not what `checkUpdate` and `updateRollbacks` take (D198).
     #[error("invalid update data: {0}")]
     Update(serde_json::Error),
@@ -3394,6 +3397,8 @@ pub struct PhiraPackView {
     pub info: urg_resources::phira::Info,
     /// The skin components its files provide.
     pub provides: Vec<urg_resources::skin::Component>,
+    /// The skin parts its files have, for converting it to another playfield (D199).
+    pub parts: Vec<urg_resources::conversion::Part>,
     /// The images Phira expects that the pack lacks.
     pub missing: Vec<&'static str>,
     /// The judgement line's colour while every judgement is Perfect, defaults filled in.
@@ -3415,11 +3420,35 @@ pub fn read_phira_pack(info: &[u8], files: &str) -> Result<PhiraPackView, ApiErr
     let names = || files.iter().map(String::as_str);
     Ok(PhiraPackView {
         provides: phira::provides(&info, names()).provides.into_iter().collect(),
+        parts: phira::parts(names()).into_iter().collect(),
         missing: phira::missing(names()),
         perfect_color: info.perfect_color(),
         good_color: info.good_color(),
         info,
     })
+}
+
+/// What converting a skin with `parts`, a JSON array of part names, for `target` (`ring` or `falling`) comes
+/// to, with `choices`, a JSON object from needed parts to `{kind: "from", part}`, `{kind: "default"}` or
+/// `{kind: "leave"}` (`urg_resources::conversion`, D199).
+///
+/// # Errors
+///
+/// [`ApiError::SkinConversion`] for parts, a target or choices that are not such JSON.
+pub fn convert_skin(
+    parts: &str,
+    target: &str,
+    choices: Option<&str>,
+) -> Result<urg_resources::conversion::Report, ApiError> {
+    let parts = serde_json::from_str(parts).map_err(ApiError::SkinConversion)?;
+    let target =
+        serde_json::from_value(serde_json::Value::String(target.to_owned())).map_err(ApiError::SkinConversion)?;
+    let choices = choices
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(ApiError::SkinConversion)?
+        .unwrap_or_default();
+    Ok(urg_resources::conversion::convert(&parts, target, &choices))
 }
 
 /// The samples a latency and sync self-check took (`syncCheck`, D186), in seconds.

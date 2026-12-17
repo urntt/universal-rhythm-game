@@ -2027,6 +2027,24 @@ fn templates_are_checked_and_filled_from_json() {
 }
 
 #[test]
+fn skins_are_converted_from_json() {
+    use urg_resources::conversion::{Fill, Part};
+    let report = crate::convert_skin(
+        r#"["tap", "hold", "drag"]"#,
+        "ring",
+        Some(r#"{"touch": {"kind": "from", "part": "tap"}}"#),
+    )
+    .unwrap();
+    assert!(report.converted.contains(&Part::Tap));
+    assert_eq!(report.filled[&Part::Touch], Fill::From(Part::Tap));
+    assert!(report.unused.contains(&Part::Drag));
+    assert!(matches!(
+        crate::convert_skin("[]", "circle", None),
+        Err(ApiError::SkinConversion(_))
+    ));
+}
+
+#[test]
 fn updates_are_checked_from_json() {
     let releases = r#"[{"version": "0.2.0"}, {"version": "0.3.0-beta.1"}, {"version": "0.2.1", "is_withdrawn": true}]"#;
     let check = crate::check_update("0.1.0", "stable", releases, None).unwrap();
@@ -2144,6 +2162,7 @@ fn a_phira_pack_reports_its_components_and_missing_images() {
         ]
     );
     assert_eq!(view.missing.len(), 7);
+    assert_eq!(view.parts.len(), 3);
     assert_eq!(view.good_color.to_string(), "0x80112233");
     assert_eq!(view.perfect_color.to_string(), "0xe1ffec9f");
     assert!(matches!(

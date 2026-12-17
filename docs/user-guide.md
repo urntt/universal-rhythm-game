@@ -341,6 +341,8 @@ Slide 还可以按滑动的进度逐渐改变声音的音高（最多升降 12 �
 
 Phira 资源包也可以作为资源包使用。URG 读取其中的 `info.yml`，按包里的文件判断它提供了哪些组件：音符图片对应音符，`hit_fx.png` 对应打击特效，`click.ogg` 等音效对应打击音，写明了判定线颜色时还对应判定线。缺少某张音符图片或打击特效图片时，URG 会列出缺少的文件，这些部分改用其他资源包或内置皮肤。结算界面音乐 `ending.ogg` 不属于游玩皮肤。
 
+还可以把一套皮肤转换给其他玩法使用，例如把 Phira 资源包用在圆环式玩法上。URG 自动沿用两边都有的部分，如 Tap、Hold、打击特效和打击音，并列出目标玩法需要而原皮肤没有的部分，如 Slide 和 Touch。你可以为每个缺少的部分改用原皮肤里的另一张图（例如 Touch 也用 Tap 的图片）、用默认皮肤补齐，或者留空。声音只能用声音代替，图片只能用图片代替。导出前的兼容性报告会列出哪些部分已转换、哪些是补齐的、哪些原皮肤里有但用不上。转换时也会按需在序列帧与 Sprite Sheet 之间拆分或合并图片。补齐只用于转换皮肤；打开谱面时，缺少的资源仍按组件改用其他资源包或内置皮肤。
+
 ### 调整应用主题
 
 应用主题和游玩皮肤分开设置。可以选择浅色、深色或跟随系统，系统没有提供明暗设置时使用深色。主题色可以固定为一种颜色，也可以取自当前曲目的曲绘：URG 选取曲绘中占比最大的鲜艳色调，曲绘几乎没有彩色时使用默认的蓝色。主题色太浅或太深、在面板上看不清时，会自动调深或调浅一些。背景可以用默认背景、当前曲绘，或自选的图片或视频（视频静音循环播放）。还可以调整面板的不透明度、背景模糊程度、动画速度和界面缩放；文字大小在无障碍设置中单独调整。
@@ -867,6 +869,8 @@ When a chart includes its own resources, choose a priority in Settings:
 The app theme always comes from your settings, never from a chart. If neither the chart nor your preset provides a component, or a pack in your preset was removed, URG uses the built-in skin and the chart still opens.
 
 You can also use a Phira resource pack as a resource pack. URG reads its `info.yml` and works out from the pack's files which components it provides: note images give notes, `hit_fx.png` gives the hit effect, sounds such as `click.ogg` give hit sounds, and a judgment line color set in the pack gives the judgment line. If a note image or the hit effect image is missing, URG lists the missing files, and those parts come from another pack or the built-in skin. The results music `ending.ogg` isn't part of the play skin.
+
+You can also convert a skin for another playfield, for example to use a Phira resource pack on the ring playfield. URG keeps the parts both have, such as Tap, Hold, the hit effect and hit sounds, and lists the parts the target playfield needs that the skin lacks, such as Slide and Touch. For each missing part, you can use another image from the same skin (for example the Tap image for Touch notes too), fill it from the default skin, or leave it out. Sounds can only stand in for sounds, and images for images. The compatibility report before export lists which parts were converted, which were filled in and which the skin has but the target can't use. Conversion also splits or joins images between frame sequences and sprite sheets as needed. Filling in is only for converting skins; when a chart opens, missing resources still come from another pack or the built-in skin, component by component.
 
 ### Adjust the app theme
 

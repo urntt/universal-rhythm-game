@@ -917,6 +917,14 @@ assert.deepEqual(phiraPack.provides, ["notes", "effects"]);
 assert.equal(phiraPack.info.hitFxDuration, 0.5);
 assert.equal(phiraPack.perfect_color, "0xe1ffec9f");
 assert.throws(() => urg.readPhiraPack(new TextEncoder().encode("name: x"), "[]"), /info.yml/);
+assert.deepEqual(phiraPack.parts, ["drag", "hit_effect"]);
+const skinReport = JSON.parse(urg.convertSkin(JSON.stringify(phiraPack.parts), "ring"));
+assert.deepEqual(skinReport.converted, ["hit_effect"]);
+assert.deepEqual(skinReport.filled.tap, { kind: "default" });
+assert.deepEqual(skinReport.unused, ["drag"]);
+assert.throws(() => urg.convertSkin("[]", "circle"), /invalid skin conversion/);
+assert.deepEqual(JSON.parse(urg.packSheet(16, 64, 64, 4096)), { columns: 4, rows: 4, frame: [64, 64] });
+assert.equal(JSON.parse(urg.packSheet(0, 64, 64, 4096)), null);
 
 const presetView = JSON.parse(urg.readJudgePreset(JSON.stringify({ name: "Wide", ring: { windows: 1.5 } })));
 assert.equal(presetView.preset.format, 1);

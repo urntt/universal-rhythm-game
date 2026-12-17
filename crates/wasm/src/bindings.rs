@@ -475,6 +475,26 @@ pub fn instantiate_template(template: &str, values: &str) -> Result<String, JsEr
     serde_json::to_string(&content).map_err(|error| js_error(&error.into()))
 }
 
+/// What converting a skin for another playfield comes to (D199). `parts` is a JSON array of the parts the skin has,
+/// such as `readPhiraPack` gives: `tap`, `hold`, `slide`, `slide_path`, `touch`, `drag`, `flick`, `break`,
+/// `simultaneous`, `ring`, `judgement_line`, `judgement_text`, `hit_effect`, `tap_sound`, `drag_sound` and
+/// `flick_sound`. `target` is `ring` or `falling`, and `choices` is an optional JSON object from needed
+/// parts to `{kind: "from", part}`, `{kind: "default"}` or `{kind: "leave"}`. Returns JSON `{converted, filled,
+/// unused, problems}`. Throws for input that cannot be read.
+#[wasm_bindgen(js_name = convertSkin)]
+pub fn convert_skin(parts: &str, target: &str, choices: Option<String>) -> Result<String, JsError> {
+    let report = crate::convert_skin(parts, target, choices.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&report).map_err(|error| js_error(&error.into()))
+}
+
+/// How to lay out `count` frames of `width` by `height` pixels in a sprite sheet at most `max_width` pixels wide
+/// (D199): JSON `{columns, rows, frame: [width, height]}`, or `null` when they do not fit.
+#[wasm_bindgen(js_name = packSheet)]
+pub fn pack_sheet(count: u32, width: u32, height: u32, max_width: u32) -> String {
+    let sheet = urg_resources::conversion::Sheet::pack(count, (width, height), max_width);
+    serde_json::to_string(&sheet).unwrap_or_else(|_| "null".to_owned())
+}
+
 /// Whether a newer client is offered (D198). `current` is the running version, `channel` is `stable`, `preview` or
 /// `nightly`, `releases` is a JSON array of `{version, is_withdrawn}` and `skipped` is a version the player chose to
 /// skip. Returns JSON `{channel, latest, status}` with `status` `{kind: "update", version}`, `{kind: "skipped",

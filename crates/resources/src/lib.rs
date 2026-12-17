@@ -8,11 +8,14 @@
 //!   background, panel opacity, blur, animation speed and interface scale.
 //! - [`phira`] reads Phira resource packs: their `info.yml`, which components their files provide, and how to cut
 //!   their hold and hit effect images.
+//! - [`conversion`] converts a skin for another playfield: which parts carry over, which the default skin fills in
+//!   and which are left over, and how frames are laid out as sprite sheets.
 //!
 //! The host loads and draws the files; this crate decides which files to use, so that every platform chooses the
 //! same way.
 
 pub mod colors;
+pub mod conversion;
 pub mod phira;
 pub mod skin;
 pub mod theme;
