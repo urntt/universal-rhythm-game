@@ -27,6 +27,9 @@ const chart = urg.Chart.read(simai);
 assert.equal(chart.format, "simai");
 assert.ok(Array.isArray(JSON.parse(chart.diagnostics())));
 assert.ok(Array.isArray(JSON.parse(chart.validate())));
+const info = JSON.parse(chart.info());
+assert.equal(info.source_format, "simai");
+assert.ok(info.charts.length > 0 && info.charts.every((entry) => entry.ring));
 const document = JSON.parse(chart.toUrcJson());
 assert.equal(document.format, "urc");
 

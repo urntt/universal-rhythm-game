@@ -1,69 +1,124 @@
-//! A summary of a document for `urg info`.
+//! A summary of a document: its metadata, resources, and the tempo, length and note counts of each chart. `urg info`
+//! prints it, and the WebAssembly library returns it as JSON.
+//!
+//! ```
+//! use urg_urc::summary;
+//!
+//! let document: urg_urc::Document = serde_json::from_str(
+//!     r#"{"format":"urc","version":"0.1","metadata":{"title":"Demo"},"charts":[]}"#,
+//! )?;
+//! let info = summary::document_info(&document, "urc");
+//! assert_eq!(info.title, "Demo");
+//! assert!(summary::render(&info).starts_with("Title:  Demo\n"));
+//! # Ok::<(), serde_json::Error>(())
+//! ```
 
 use std::fmt::Write as _;
 
+use crate::line::LineNoteKind;
+use crate::ring::RingNoteKind;
+use crate::{Chart, Document};
 use serde::Serialize;
 use urg_core::Rational;
-use urg_urc::line::LineNoteKind;
-use urg_urc::ring::RingNoteKind;
-use urg_urc::{Chart, Document};
 
-#[derive(Debug, Default, Serialize)]
+/// How many notes of each kind a ring playfield has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct RingCounts {
+    /// Taps, stars included.
     pub taps: usize,
+    /// Holds.
     pub holds: usize,
+    /// Touches.
     pub touches: usize,
+    /// Touch holds.
     pub touch_holds: usize,
+    /// Slides, each with all its tracks.
     pub slides: usize,
+    /// Notes kept as unreadable source text.
     pub raw: usize,
+    /// Notes of any kind that are breaks.
     pub breaks: usize,
+    /// Changes of note speed.
     pub speed_changes: usize,
 }
 
-#[derive(Debug, Default, Serialize)]
+/// How many lines, events and notes of each kind a judgment line playfield has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct LineCounts {
+    /// Judgment lines.
     pub lines: usize,
+    /// Taps that are not fake.
     pub taps: usize,
+    /// Holds that are not fake.
     pub holds: usize,
+    /// Flicks that are not fake.
     pub flicks: usize,
+    /// Drags that are not fake.
     pub drags: usize,
+    /// Fake notes of any kind.
     pub fake: usize,
+    /// Animation events on all lines.
     pub events: usize,
 }
 
-#[derive(Debug, Serialize)]
+/// A summary of one chart.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ChartInfo {
+    /// The chart ID.
     pub id: String,
+    /// The chart's display name.
     pub name: String,
+    /// The level as the chart gives it.
     pub level: String,
+    /// The chart designer.
     pub designer: String,
+    /// The audio time of beat 0, as a decimal.
     pub offset_seconds: String,
+    /// The lowest BPM, as a decimal.
     pub bpm_min: String,
+    /// The highest BPM, as a decimal.
     pub bpm_max: String,
+    /// The entries of the tempo map, the first BPM included.
     pub tempo_changes: usize,
+    /// The beat where the last note ends, as a fraction.
     pub last_beat: String,
+    /// The time from beat 0 to [`Self::last_beat`].
     pub length_seconds: f64,
+    /// The note counts of a ring playfield.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ring: Option<RingCounts>,
+    /// The counts of a judgment line playfield.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lines: Option<LineCounts>,
 }
 
-#[derive(Debug, Serialize)]
+/// A resource of the document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ResourceInfo {
+    /// The resource ID.
     pub id: String,
+    /// The kind as URC writes it, such as `music`.
     pub kind: String,
+    /// The path relative to the document.
     pub path: String,
 }
 
-#[derive(Debug, Serialize)]
+/// A summary of a document.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DocumentInfo {
+    /// The format the document was read from, such as `simai`.
     pub source_format: String,
+    /// The URC version of the document.
     pub urc_version: String,
+    /// The song title.
     pub title: String,
+    /// The song artist.
     pub artist: String,
+    /// The illustrator of the cover.
     pub illustrator: String,
+    /// Every resource, in document order.
     pub resources: Vec<ResourceInfo>,
+    /// Every chart, in document order.
     pub charts: Vec<ChartInfo>,
     /// For an AstroDX package, every level folder in it, with `.` for the top level.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -180,6 +235,7 @@ fn decimal(value: Rational) -> String {
         .unwrap_or_else(|| format!("{:.6}", value.to_f64()))
 }
 
+/// Summarizes a document read from `source_format`. The package fields are left empty for the caller to fill.
 pub fn document_info(document: &Document, source_format: &str) -> DocumentInfo {
     DocumentInfo {
         source_format: source_format.to_owned(),
@@ -205,6 +261,7 @@ pub fn document_info(document: &Document, source_format: &str) -> DocumentInfo {
     }
 }
 
+/// Writes a summary as the text `urg info` prints, one line per fact and a block per chart.
 pub fn render(info: &DocumentInfo) -> String {
     let mut out = String::new();
     let or_dash = |text: &str| {

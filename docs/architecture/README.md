@@ -46,8 +46,9 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、Simai、MA2、RPE、PEC�
 
 - 数据模型：文档、元数据、资源、谱面、圆环式与判定线式两种玩法区域、扩展字段。见 [URC 0.1 规范草案](../specifications/urc/README.md)。
 - `validate`：结构校验，不修改文档。
-- `package`：`urc.json` 读写，`.urc`（ZIP）打包与带安全限制的解包。带 `_with_diagnostics` 的读取函数另外报告较新的次版本和未知字段。
+- `package`：`urc.json` 读写，`.urc`（ZIP）打包与带安全限制的解包；`pack_with` 从函数取资源，供内存中的打包使用。带 `_with_diagnostics` 的读取函数另外报告较新的次版本和未知字段。
 - `compat`：把读入的 JSON 和重新写出的文档对比，找出被忽略的字段及其 JSON 路径。
+- `summary`：文档概要，即元数据、资源，以及每张谱面的 BPM、长度和各类音符数量。`urg info` 打印它，`urg-wasm` 的 `chart.info()` 返回同样的 JSON（D67）。
 - `source`：谱面包附带的原始 URC 数据 `urg-source.json`。`store` 记下写出文件的 SHA-256，`restore` 和 `restore_output` 只在这些文件未被改动时还原原文档，`.pez` 和 `.adx` 的读取函数都调用它。
 - `geometry`：圆环式按键、触摸区和星星路径的坐标，以及星星依次经过的判定区。
 - `animation`：缓动曲线和判定线在某一拍的位置与旋转（各层相加、跟随父线），规则与 Phira 一致。

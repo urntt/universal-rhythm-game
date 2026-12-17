@@ -430,3 +430,23 @@ fn packages_carry_the_chart_before_conversion() {
         Err(ApiError::SourceOutsidePackage("rpe"))
     ));
 }
+
+#[test]
+fn info_summarizes_the_chart_as_the_cli_does() {
+    let chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    let info = chart.info();
+    assert_eq!(info.source_format, "simai");
+    assert_eq!(info.charts.len(), chart.document().charts.len());
+    assert!(
+        info.charts
+            .iter()
+            .all(|chart| chart.ring.is_some() && chart.lines.is_none())
+    );
+    assert!(info.package_levels.is_empty() && info.package_level.is_none());
+
+    let adx = zip_of(&[("maidata.txt", SIMAI), ("B/maidata.txt", SIMAI)]);
+    let info = Chart::read(&adx, None).expect("the package reads").info();
+    assert_eq!(info.source_format, "adx");
+    assert_eq!(info.package_levels, [".", "B/"]);
+    assert_eq!(info.package_level.as_deref(), Some("."));
+}

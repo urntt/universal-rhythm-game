@@ -43,6 +43,7 @@ pub mod line;
 pub mod package;
 pub mod ring;
 pub mod source;
+pub mod summary;
 pub mod validate;
 pub mod version;
 

@@ -6,7 +6,6 @@
 
 mod batch;
 mod config;
-mod info;
 mod load;
 mod naming;
 mod update;
@@ -541,13 +540,13 @@ fn run(cli: &Cli) -> Result<ExitCode> {
     match &cli.command {
         Command::Info { input, format, level } => {
             let loaded = load_level(input, *format, level.as_deref())?;
-            let mut info = info::document_info(&loaded.document, loaded.format.name());
+            let mut info = urg_urc::summary::document_info(&loaded.document, loaded.format.name());
             info.package_levels.clone_from(&loaded.levels);
             info.package_level.clone_from(&loaded.level);
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&info)?);
             } else {
-                print!("{}", info::render(&info));
+                print!("{}", urg_urc::summary::render(&info));
                 print_diagnostics(&loaded.diagnostics);
             }
             Ok(ExitCode::SUCCESS)

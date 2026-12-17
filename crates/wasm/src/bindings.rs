@@ -75,6 +75,11 @@ impl JsChart {
         diagnostics_json(self.0.diagnostics())
     }
 
+    /// A summary of the chart as JSON, the same as `urg info --json`.
+    pub fn info(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.info()).map_err(|error| js_error(&error.into()))
+    }
+
     /// The chart as URC JSON text.
     #[wasm_bindgen(js_name = toUrcJson)]
     pub fn to_urc_json(&self) -> Result<String, JsError> {

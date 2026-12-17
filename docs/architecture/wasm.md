@@ -31,6 +31,7 @@ chart.packageRoot;                // 谱面包中谱面所在的文件夹，如 
 JSON.parse(chart.levels());       // AstroDX 包中的全部关卡文件夹，如 ["A/", "B/"]
 JSON.parse(chart.diagnostics());  // 读取时发现的问题，尽量定位到源文件的行列
 JSON.parse(chart.validate());     // 结构校验
+JSON.parse(chart.info());         // 谱面概要，同 urg info --json
 JSON.parse(chart.toUrcJson());    // URC 文档
 
 JSON.parse(chart.diff(other));    // 与另一张谱面比较，同 urg diff --json
@@ -50,6 +51,7 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 | --- | --- |
 | `detectFormat(bytes)` | ZIP 压缩包中有 `urc.json` 时为 URC，否则含 Phira 谱面时为 `pez`、含 `maidata.txt` 时为 `adx`，都不是时仍按 URC 处理；含 `"format": "urc"` 的 JSON 为 URC，其次依次尝试 Simai、MA2、RPE、Phigros 官方 JSON、PEC 和 PBC |
 | `Chart.read(bytes, format?, level?)` | 读取 URC 文本或 `.urc` 压缩包、Simai、MA2、RPE、PEC、Phigros 官方 JSON、PBC，以及 Phira（`.pez`）和 AstroDX（`.adx`）谱面包。从压缩包读取时，文档列出的资源文件一并读入，路径相对于 `packageRoot`；压缩包里没有的资源报告 `wasm.missing_resource`，压缩包的检查与 CLI 解包相同。`level` 按文件夹名选 AstroDX 包里的关卡，规则同 `urg --level`，不给时读第一个；用在其他格式上时抛出异常。这六种格式中读不懂的部分记为诊断，URC 中不认识的字段和较新的次版本也记为诊断，不抛出异常；完全无法读取时抛出 `Error` |
+| `chart.info()` | 谱面概要，JSON 与 `urg info --json` 相同：曲名、曲师、资源，以及每张谱面的 BPM、偏移、长度和各类音符数量；AstroDX 包另有 `package_levels` 和 `package_level`，顶层关卡写作 `.` |
 | `chart.convert(target, options?)` | `target` 为 `ring` 或 `lines`。`options` 是 JSON，字段与 Rust 的 `urg_converter::Options` 相同：`strategy`（`best_effort`、`strict`、`gameplay`、`presentation`）、`lanes`（`screen`、`line`）、`lane_width`、`drags`（`slide`、`tap`）、`flicks`（`break_ex`、`break`、`ex`、`tap`）、`touches`（`hover`、`line`、`converge`）、`stars`（`plain`、`spin`）、`fireworks`（`none`、`lines`），缺少的字段取所选策略的默认值。严格转换遇到无法准确表达的内容时抛出异常 |
 | `chart.diff(other)`、`chart.diffText(other)` | 列出从 `chart` 到 `other` 的差异，忽略对象 ID，规则见[用户手册](../user-guide.md#用命令行处理谱面)中的 `urg diff`。`diff` 返回含 `entries` 和 `summary` 的 JSON，与 `urg diff --json` 相同；`diffText` 返回与 `urg diff` 相同的文本 |
 | `conversion.reportHtml(source)` | 转换报告写成独立的网页，与 `urg convert --report 报告.html` 相同；`source` 显示在标题中 |

@@ -348,6 +348,24 @@ impl Chart {
         &self.diagnostics
     }
 
+    /// Summarizes the chart as `urg info --json` does: metadata, resources, and the tempo, length and note counts
+    /// of each chart. For an AstroDX package it also lists the levels, with `.` for the top level.
+    pub fn info(&self) -> urg_urc::summary::DocumentInfo {
+        let mut info = urg_urc::summary::document_info(&self.document, self.format.name());
+        if let (Format::Adx, Some(package)) = (self.format, &self.package) {
+            let name = |root: &str| {
+                if root.is_empty() {
+                    ".".to_owned()
+                } else {
+                    root.to_owned()
+                }
+            };
+            info.package_levels = package.levels.iter().map(|root| name(root)).collect();
+            info.package_level = Some(name(&package.root));
+        }
+        info
+    }
+
     /// Checks the document's structure and returns every problem, located in the source text where possible.
     pub fn validate(&self) -> Vec<Diagnostic> {
         let mut diagnostics = urg_urc::validate(&self.document);
