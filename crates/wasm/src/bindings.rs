@@ -714,6 +714,13 @@ impl KeyJudge {
     pub fn score(&self) -> Result<String, JsError> {
         serde_json::to_string(&crate::ScoreJson::from(&self.0.judge().score())).map_err(|error| js_error(&error.into()))
     }
+
+    /// Checks challenge `conditions` against the judgments so far, as `ringJudge`'s `challenge` does.
+    pub fn challenge(&self, conditions: &str) -> Result<String, JsError> {
+        crate::check_challenge(conditions, self.0.judge().judgments())
+            .and_then(|challenge| Ok(serde_json::to_string(&challenge)?))
+            .map_err(|error| js_error(&error))
+    }
 }
 
 /// The key judge of a ring chart in the key mode that keeps the chart's keys (`urg_gameplay::ring::KeyJudge`). Keys
@@ -807,5 +814,15 @@ impl RingJudge {
     pub fn score(&self) -> Result<String, JsError> {
         serde_json::to_string(&crate::RingScoreJson::from(&self.0.judge().score()))
             .map_err(|error| js_error(&error.into()))
+    }
+
+    /// Checks challenge `conditions`, a JSON array such as `[{"kind": "no_miss"}, {"kind": "life"}]`, against the
+    /// judgments so far, and returns JSON `{"failure", "judged", "misses", "life"}`: `failure` is `null` or
+    /// `{"condition", "judgment", "at"}`, the index of the condition that failed first, the index of the judgment
+    /// that failed it and its song time, and `life` is `null` without a life bar.
+    pub fn challenge(&self, conditions: &str) -> Result<String, JsError> {
+        crate::check_challenge(conditions, self.0.judge().judgments())
+            .and_then(|challenge| Ok(serde_json::to_string(&challenge)?))
+            .map_err(|error| js_error(&error))
     }
 }

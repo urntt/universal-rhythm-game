@@ -17,6 +17,9 @@
 //! Both take the keys held when play picks up after a pause (`hold_keys`), so a pause can rewind and replay the song
 //! without scoring anything twice.
 //!
+//! [`challenge`] fails a run on a Miss, a broken combo, a grade below a chosen tier, too many misses or an empty
+//! life bar, with the judgments of either judge.
+//!
 //! [`replay`] records the inputs of a run and plays them into a judge again, to replay the run or judge it under
 //! other rules.
 //!
@@ -62,6 +65,7 @@
 //! assert_eq!(judge.score().achievement(), 100.0);
 //! ```
 
+pub mod challenge;
 pub mod falling;
 pub mod replay;
 pub mod ring;

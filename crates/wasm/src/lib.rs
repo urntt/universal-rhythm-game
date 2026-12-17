@@ -203,6 +203,9 @@ pub enum ApiError {
     /// The inputs are not a JSON array of replay inputs.
     #[error("invalid inputs: {0}")]
     Inputs(serde_json::Error),
+    /// The challenge conditions are not a JSON array of conditions.
+    #[error("invalid challenge conditions: {0}")]
+    Conditions(serde_json::Error),
     /// A judge refused an input of a replay.
     #[error(transparent)]
     Replay(#[from] urg_gameplay::replay::ReplayError),
@@ -1201,6 +1204,39 @@ pub fn held_zones(counts: &[u32]) -> Vec<usize> {
 pub fn play_inputs<J: urg_gameplay::replay::KeyInput>(judge: &mut J, inputs: &str) -> Result<(), ApiError> {
     let inputs: Vec<urg_gameplay::replay::Input> = serde_json::from_str(inputs).map_err(ApiError::Inputs)?;
     Ok(urg_gameplay::replay::play(judge, &inputs)?)
+}
+
+/// Checks the challenge `conditions`, a JSON array of [`urg_gameplay::challenge::Condition`], against `judgments`,
+/// as the JavaScript API returns the result.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Conditions`] for JSON that is not such an array.
+pub fn check_challenge<J: urg_gameplay::challenge::Graded>(
+    conditions: &str,
+    judgments: &[J],
+) -> Result<ChallengeJson, ApiError> {
+    let conditions = serde_json::from_str(conditions).map_err(ApiError::Conditions)?;
+    let challenge = urg_gameplay::challenge::Challenge::of(conditions, judgments);
+    Ok(ChallengeJson {
+        failure: challenge.failure(),
+        judged: challenge.judged(),
+        misses: challenge.misses(),
+        life: challenge.life(),
+    })
+}
+
+/// Where a challenge stands, as the JavaScript API returns it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct ChallengeJson {
+    /// The first failure, or `null` while the challenge holds.
+    pub failure: Option<urg_gameplay::challenge::Failure>,
+    /// How many judgments were checked.
+    pub judged: usize,
+    /// How many of them broke the combo.
+    pub misses: u32,
+    /// The life left, or `null` without a life bar.
+    pub life: Option<f64>,
 }
 
 /// The zone of a note as the JavaScript API returns and takes it.

@@ -917,3 +917,24 @@ fn note_changes_add_the_touches_of_slide_heads_as_one_step() {
         2
     );
 }
+
+#[test]
+fn challenges_are_checked_against_the_judgments_so_far() {
+    let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,2,3,E\n", None).expect("the chart reads");
+    let mut judge = ring
+        .ring_judge(None, 1.0, "auto", "auto", RingRules::default())
+        .expect("a judge");
+    judge.press(1, 0.0).expect("a press");
+    judge.finish();
+    let conditions = r#"[{"kind": "max_misses", "count": 1}, {"kind": "life", "start": 15}]"#;
+    let challenge = crate::check_challenge(conditions, judge.judgments()).expect("the conditions read");
+    let failure = challenge.failure.expect("two misses fail");
+    assert_eq!((failure.condition, failure.judgment), (0, 2));
+    assert_eq!((challenge.judged, challenge.misses, challenge.life), (3, 2, Some(0.0)));
+    let json = serde_json::to_string(&challenge).expect("JSON");
+    assert!(json.contains(r#""failure":{"condition":0,"judgment":2,"at":"#));
+    assert!(matches!(
+        crate::check_challenge(r#"[{"kind": "perfect"}]"#, judge.judgments()),
+        Err(ApiError::Conditions(_))
+    ));
+}
