@@ -268,6 +268,7 @@ URG 会标记授权未知的素材，并列出潜在冲突及原因。提示不�
 - **视觉。** 字体放大到最多 2 倍，高对比度界面，音符描边，背景亮度（默认 60%），用形状区分音符种类。
 - **听觉。** 在画面上提示节拍，为 Miss、倒计时等声音提供视觉提示。
 - **振动。** 调整强度和时长（5～100 毫秒），选择在击中、Miss、节拍或界面操作时振动。默认只在界面操作时振动。
+- **操作。** 单手操作会把常用按钮集中到一侧，方便用一只手的拇指够到；可选左手或右手布局（默认右手）。开启“长按代替连续点击”后，按住偏移、倍率等调整按钮 0.5 秒开始连续调整，每 0.1 秒调整一次，等待和间隔都可以修改。
 
 ## 选择界面语言
 
@@ -643,6 +644,7 @@ Other assistance settings include:
 - **Vision.** Text up to 2× larger, a high-contrast interface, note outlines, background brightness (60% by default), and different shapes for each note type.
 - **Hearing.** An on-screen beat cue and visual cues for sounds such as misses and countdowns.
 - **Vibration.** Adjust strength and length (5–100 ms), and choose whether to vibrate on hits, misses, beats, or interface actions. By default, only interface actions vibrate.
+- **Operation.** One-handed mode gathers the most-used buttons on one side, within reach of one thumb. Choose a left- or right-handed layout (right-handed by default). With Hold Instead of Repeated Taps on, holding a button that steps a value, such as the offset or rate, starts repeating after 0.5 seconds and then steps every 0.1 seconds. You can change both times.
 
 ## Choose the interface language
 

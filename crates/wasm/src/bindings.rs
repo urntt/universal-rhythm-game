@@ -371,10 +371,12 @@ pub fn choose_language(chosen: Option<String>, preferred: &str, available: &str)
 
 /// Which effects accessibility settings allow and which settings are out of range (D161), as JSON `{effects,
 /// problems}`. `settings` is `{comfort: {reduce_stimulation, exceptions}, display: {text_scale, high_contrast,
-/// note_outline, background_brightness, note_shapes, beat_cue, sound_cues}, haptics: {strength, duration_ms, on}}`,
-/// each part optional. `effects` maps `flashes`, `color_changes`, `camera_shake`, `particles` and `animations` to
-/// whether they may be shown; each problem is `{problem}`: `text_scale`, `background_brightness`,
-/// `vibration_strength` or `vibration_length`. Throws for settings that are not such JSON.
+/// note_outline, background_brightness, note_shapes, beat_cue, sound_cues}, haptics: {strength, duration_ms, on},
+/// operation: {one_handed, hand, hold_to_repeat, repeat_delay_ms, repeat_interval_ms}}`, each part optional (the
+/// operation aids are D164). `effects` maps `flashes`, `color_changes`, `camera_shake`, `particles` and `animations`
+/// to whether they may be shown; each problem is `{problem}`: `text_scale`, `background_brightness`,
+/// `vibration_strength`, `vibration_length`, `repeat_delay` or `repeat_interval`. Throws for settings that are not
+/// such JSON.
 #[wasm_bindgen]
 pub fn accessibility(settings: &str) -> Result<String, JsError> {
     let result = crate::accessibility(settings).map_err(|error| js_error(&error))?;

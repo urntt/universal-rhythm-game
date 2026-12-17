@@ -633,6 +633,9 @@ assert.deepEqual(JSON.parse(language), {
 const comfort = JSON.parse(urg.accessibility(JSON.stringify({ comfort: { reduce_stimulation: true } })));
 assert.equal(comfort.effects.flashes, false);
 assert.deepEqual(comfort.problems, []);
+const aids = JSON.stringify({ operation: { hand: "left", repeat_interval_ms: 10 } });
+const operation = JSON.parse(urg.accessibility(aids));
+assert.deepEqual(operation.problems, [{ problem: "repeat_interval" }]);
 const falling = urg.notePalette("falling");
 assert.equal(JSON.parse(falling).flick, "#D55E00");
 assert.deepEqual(JSON.parse(urg.checkNoteColors(falling, "#000000")), []);

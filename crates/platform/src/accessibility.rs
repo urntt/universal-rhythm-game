@@ -2,8 +2,9 @@
 //!
 //! [`Comfort`] is the "reduce visual stimulation" switch with per-effect choices: the switch limits every
 //! [`Effect`] at once, and the player can then allow some again, such as keeping particles while flashes and camera
-//! shake stay off. [`Display`] holds the visual aids and [`Haptics`] the vibration settings; [`Settings::check`]
-//! finds values out of range before they are saved.
+//! shake stay off. [`Display`] holds the visual aids, [`Haptics`] the vibration settings and [`Operation`] the
+//! operation aids (D164): one-handed use, a left- or right-handed layout and holding a control in place of pressing
+//! it again and again. [`Settings::check`] finds values out of range before they are saved.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -161,6 +162,69 @@ impl Default for Haptics {
     }
 }
 
+/// The hand the interface is laid out for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hand {
+    /// The left hand: controls that sit on one side move to the left.
+    Left,
+    /// The right hand, the default.
+    #[default]
+    Right,
+}
+
+/// The shortest wait in milliseconds before a held control starts repeating.
+pub const MIN_REPEAT_DELAY_MS: u32 = 200;
+/// The longest wait in milliseconds before a held control starts repeating.
+pub const MAX_REPEAT_DELAY_MS: u32 = 2_000;
+/// The shortest time in milliseconds between repeats of a held control.
+pub const MIN_REPEAT_INTERVAL_MS: u32 = 50;
+/// The longest time in milliseconds between repeats of a held control.
+pub const MAX_REPEAT_INTERVAL_MS: u32 = 1_000;
+
+/// Operation aids (D164).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Operation {
+    /// Gather the controls the interface needs most within reach of one thumb, on the side of [`Operation::hand`].
+    pub one_handed: bool,
+    /// The hand the layout is for: controls that sit on one side, such as the pause button and sliders, go on its
+    /// side.
+    pub hand: Hand,
+    /// Holding a control that steps a value, such as an offset or a rate, repeats it in place of pressing again and
+    /// again.
+    pub hold_to_repeat: bool,
+    /// How long a control is held before it starts repeating, from [`MIN_REPEAT_DELAY_MS`] to
+    /// [`MAX_REPEAT_DELAY_MS`].
+    pub repeat_delay_ms: u32,
+    /// The time between repeats, from [`MIN_REPEAT_INTERVAL_MS`] to [`MAX_REPEAT_INTERVAL_MS`].
+    pub repeat_interval_ms: u32,
+}
+
+impl Default for Operation {
+    fn default() -> Self {
+        Self {
+            one_handed: false,
+            hand: Hand::Right,
+            hold_to_repeat: false,
+            repeat_delay_ms: 500,
+            repeat_interval_ms: 100,
+        }
+    }
+}
+
+impl Operation {
+    /// How many times a control held for `held_ms` has repeated, not counting the first press: none before the
+    /// delay or with [`Operation::hold_to_repeat`] off, then one at the delay and one more every interval.
+    pub fn repeats(&self, held_ms: u64) -> u64 {
+        let delay = u64::from(self.repeat_delay_ms);
+        if !self.hold_to_repeat || held_ms < delay {
+            return 0;
+        }
+        1 + (held_ms - delay) / u64::from(self.repeat_interval_ms.max(1))
+    }
+}
+
 /// Every accessibility setting.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -171,6 +235,8 @@ pub struct Settings {
     pub display: Display,
     /// Vibration.
     pub haptics: Haptics,
+    /// Operation aids.
+    pub operation: Operation,
 }
 
 /// A setting out of range.
@@ -185,6 +251,10 @@ pub enum Problem {
     VibrationStrength,
     /// The vibration length is not from [`MIN_VIBRATION_MS`] to [`MAX_VIBRATION_MS`].
     VibrationLength,
+    /// The wait before a held control repeats is not from [`MIN_REPEAT_DELAY_MS`] to [`MAX_REPEAT_DELAY_MS`].
+    RepeatDelay,
+    /// The time between repeats is not from [`MIN_REPEAT_INTERVAL_MS`] to [`MAX_REPEAT_INTERVAL_MS`].
+    RepeatInterval,
 }
 
 impl Settings {
@@ -202,6 +272,12 @@ impl Settings {
         }
         if !(MIN_VIBRATION_MS..=MAX_VIBRATION_MS).contains(&self.haptics.duration_ms) {
             problems.push(Problem::VibrationLength);
+        }
+        if !(MIN_REPEAT_DELAY_MS..=MAX_REPEAT_DELAY_MS).contains(&self.operation.repeat_delay_ms) {
+            problems.push(Problem::RepeatDelay);
+        }
+        if !(MIN_REPEAT_INTERVAL_MS..=MAX_REPEAT_INTERVAL_MS).contains(&self.operation.repeat_interval_ms) {
+            problems.push(Problem::RepeatInterval);
         }
         problems
     }
@@ -237,15 +313,32 @@ mod tests {
         settings.display.background_brightness = f64::NAN;
         settings.haptics.strength = -0.1;
         settings.haptics.duration_ms = 1;
+        settings.operation.repeat_delay_ms = 10_000;
+        settings.operation.repeat_interval_ms = 0;
         assert_eq!(
             settings.check(),
             [
                 Problem::TextScale,
                 Problem::BackgroundBrightness,
                 Problem::VibrationStrength,
-                Problem::VibrationLength
+                Problem::VibrationLength,
+                Problem::RepeatDelay,
+                Problem::RepeatInterval
             ]
         );
+    }
+
+    #[test]
+    fn held_controls_repeat_after_the_delay() {
+        let mut operation = Operation::default();
+        assert_eq!(operation.repeats(5_000), 0);
+        operation.hold_to_repeat = true;
+        assert_eq!(operation.repeats(499), 0);
+        assert_eq!(operation.repeats(500), 1);
+        assert_eq!(operation.repeats(699), 2);
+        assert_eq!(operation.repeats(700), 3);
+        operation.repeat_interval_ms = 0;
+        assert_eq!(operation.repeats(502), 3);
     }
 
     #[test]
@@ -258,5 +351,9 @@ mod tests {
         assert!(settings.comfort.allows(Effect::Particles));
         assert!(settings.haptics.on.is_empty());
         assert_eq!(settings.display, Display::default());
+        let settings: Settings =
+            serde_json::from_str(r#"{"operation": {"one_handed": true, "hand": "left"}}"#).unwrap();
+        assert!(settings.operation.one_handed && settings.operation.hand == Hand::Left);
+        assert!(!settings.operation.hold_to_repeat);
     }
 }
