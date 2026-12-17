@@ -609,8 +609,14 @@ const plugins = JSON.stringify([
     { manifest: { id: "extra", name: "Extra", version: "1.0.0", dependencies: { base: "^1" } }, is_enabled: true },
     { manifest: { id: "base", name: "Base", version: "1.2.0" }, is_enabled: true },
 ]);
-assert.deepEqual(JSON.parse(urg.pluginLoadOrder(plugins, "0.1.0")), { load: ["base", "extra"], issues: [] });
-assert.throws(() => urg.pluginLoadOrder("[]", "one"), /app version/);
+assert.deepEqual(JSON.parse(urg.pluginLoadOrder(plugins)), { load: ["base", "extra"], issues: [] });
+assert.throws(() => urg.pluginLoadOrder("[]", "one"), /plugin API version/);
+assert.deepEqual(JSON.parse(urg.pluginUpdate("base", plugins, JSON.stringify([{ version: "2.0.0" }]))), {
+    update: "available",
+    version: "2.0.0",
+    is_breaking: true,
+    breaks: ["extra"],
+});
 const feedback = JSON.parse(urg.newFeedbackDraft("bug", 0));
 assert.equal(feedback.visibility, "private");
 assert.throws(() => urg.checkFeedback(JSON.stringify(feedback)));

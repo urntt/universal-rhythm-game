@@ -203,7 +203,9 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 插件需要读取谱面、绘制、播放声音、获取输入或保存自身数据时，启用插件即可使用。修改制谱工程、访问你选择的文件、联网和连接外设需要你单独授予，未授予时插件不加载，其他插件照常运行。
 
-插件按依赖先后加载。依赖的插件未安装、版本不符或被禁用，插件不适用于当前 URG 版本，两个插件使用相同的 ID，或几个插件互相依赖时，相关插件都不加载，资源页面会说明原因。
+插件按依赖先后加载。依赖的插件未安装、版本不符或被禁用，插件不适用于当前版本的插件接口，两个插件使用相同的 ID，或几个插件互相依赖时，相关插件都不加载，资源页面会说明原因。
+
+检查插件更新时，URG 只提供适用于当前版本的更新。新版本可能不兼容旧数据或其他插件时会特别标出，并列出会受影响的插件；只有更新 URG 后才能用的新版本会提示先更新 URG。锁定版本后不再提供更新。每个插件保留最近两个旧版本，更新后出现问题可以退回，退回后版本自动锁定，需要时再解锁。
 
 ## 首次发布作品
 
@@ -515,7 +517,9 @@ The app theme always comes from your settings, never from a chart. If neither th
 
 Enabling a plugin lets it read the chart, draw, play sound, receive input, and keep its own data. Changing an editor project, opening files you choose, going online, and talking to devices each need a separate grant from you. Until you grant them, the plugin stays unloaded and other plugins keep running.
 
-Plugins load after the plugins they depend on. A plugin stays unloaded when a plugin it needs is missing, the wrong version, or disabled, when it does not support this URG version, when two plugins share the same ID, or when several plugins depend on each other in a loop. The Resources page says why.
+Plugins load after the plugins they depend on. A plugin stays unloaded when a plugin it needs is missing, the wrong version, or disabled, when it does not support this version of the plugin interface, when two plugins share the same ID, or when several plugins depend on each other in a loop. The Resources page says why.
+
+When you check for plugin updates, URG only offers updates that work with your current version. Updates that may not work with your old data or other plugins are marked, with a list of the plugins they affect. If a new version needs a newer URG, you're asked to update URG first. Locking a plugin's version stops update offers. URG keeps each plugin's two most recent earlier versions, so you can go back if an update causes problems. Going back locks the version until you unlock it.
 
 ## Publish a work for the first time
 

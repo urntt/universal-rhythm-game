@@ -41,7 +41,7 @@ crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理�
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置，不依赖其他包
 crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级，不依赖其他包
-crates/plugin (urg-plugin)：插件系统，目前是插件包清单、权限授予、依赖检查与加载顺序，不依赖其他包
+crates/plugin (urg-plugin)：插件系统，目前是插件包清单、权限授予、依赖检查与加载顺序、更新检查与版本回退，不依赖其他包
 crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
@@ -215,9 +215,10 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 插件系统（D155），对应 VISION 的[插件与脚本系统](../../VISION.md#插件与脚本系统)和[扩展权限](../../VISION.md#扩展权限)。插件运行时和隔离机制仍待讨论，这个库只决定启用的插件哪些能加载、按什么顺序加载。
 
 - `Permission` 对应 VISION 扩展权限表的九项。谱面修改、文件访问、网络访问和外设访问会影响游戏以外的内容，需要玩家单独授予（`needs_grant`）；其余随启用插件一起生效。
-- `Manifest` 是插件包声明的 ID、名称、语义化版本、适用的 URG 版本范围、权限和依赖（ID 到版本范围）。`Installed` 加上是否启用、是否锁定版本和已授予的权限。
-- `load_order(installed, app)` 返回 `LoadOrder`：可加载的插件按依赖先后排列，同层按 ID 排序；其余启用的插件各附一条 `Issue`。重复的 ID 全部不加载（`duplicate`）；URG 版本不符（`app_version`）、缺少授权（`ungranted`）、依赖未安装（`missing`）、依赖版本不符（`conflict`）、依赖被禁用或自身无法加载（`unavailable`），以及循环依赖（`cycle`，列出环上的全部插件）都不加载，依赖它们的插件随之不加载。`check` 只返回问题列表。禁用的插件不出现在两者中。
-- 插件包 `.urp` 的读取、版本锁定后的回滚、运行时和权限隔离尚未实现。
+- `Manifest` 是插件包声明的 ID、名称、语义化版本、适用的插件 API 版本范围（`api`，D156）、权限和依赖（ID 到版本范围）。插件 API 按 VISION 的版本管理独立于 URG 版本，当前为 `API_VERSION` 0.1.0。`Installed` 加上是否启用、是否锁定版本和已授予的权限。
+- `load_order(installed, app)` 返回 `LoadOrder`：可加载的插件按依赖先后排列，同层按 ID 排序；其余启用的插件各附一条 `Issue`。重复的 ID 全部不加载（`duplicate`）；插件 API 版本不符（`api`）、缺少授权（`ungranted`）、依赖未安装（`missing`）、依赖版本不符（`conflict`）、依赖被禁用或自身无法加载（`unavailable`），以及循环依赖（`cycle`，列出环上的全部插件）都不加载，依赖它们的插件随之不加载。`check` 只返回问题列表。禁用的插件不出现在两者中。
+- `versions` 对应 VISION 插件管理的版本管理（D156）。插件源列出 `Release`（版本、适用的插件 API 范围、是否已撤回）。`update(id, installed, releases, api)` 选出适用于当前插件 API 的最新未撤回版本：返回 `Available`，附 `is_breaking`（主版本变化，1.0 之前次版本变化）和 `breaks`（依赖要求不再满足的已安装插件）；锁定版本时返回 `Locked`；只有更新的插件 API 才能用的新版本时返回 `NeedsNewerApi`；否则 `UpToDate`。`History` 为每个插件保留最近 2 个离开的旧版本（`KEPT_VERSIONS`），超出的返回给宿主删除；`rollback_targets` 列出比当前旧的保留版本，`roll_back` 换回旧版本并锁定，避免下次检查又更新回去。
+- 插件包 `.urp` 的读取、插件源的协议、运行时和权限隔离尚未实现。
 ### urg-wasm
 
 供网页使用的 WebAssembly 谱面处理库，依赖转换器和各格式适配器，CLI 不依赖它。接口见 [WebAssembly 谱面处理库](wasm.md)。

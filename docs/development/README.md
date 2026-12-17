@@ -99,7 +99,7 @@ cargo bench -p urg-tests --bench pipeline -- convert
 | `urg-playback` | `crates/playback` | 播放、暂停、定位、倍率和 A–B 循环，按秒、拍、小节或帧移动，查找某段时间内的音符，性能监视器的帧率统计，基准测试报告的保存与对比 |
 | `urg-analyzer` | `crates/analyzer` | 谱面分析：音符密度、多押、长音符、节奏和变速，汇总为难度雷达 |
 | `urg-video` | `crates/video` | 视频播放策略：背景视频在歌曲时间轴上的位置、循环与结束，以及解码帧显示、等待、丢弃或重新定位的规则 |
-| `urg-plugin` | `crates/plugin` | 插件系统：插件包清单、需要单独授予的权限、依赖版本检查与加载顺序 |
+| `urg-plugin` | `crates/plugin` | 插件系统：插件包清单、需要单独授予的权限、依赖版本检查与加载顺序、更新检查、版本锁定与回退 |
 | `urg-audio` | `crates/audio` | 音频策略：按用途和长度选择完整解码、流式解码或分块缓存，循环区间需要的块，变速保调、音高随速度或单独升降时引擎要做的处理，输出设备的选择和每个设备各自的设置与校准 |
 | `urg-input` | `crates/input` | 键盘绑定：预设、检查，并把按键事件换成游戏动作 |
 | `urg-library` | `crates/library` | 曲库：谱包卡片、文字搜索、筛选、排序和随机选曲 |

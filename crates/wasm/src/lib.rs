@@ -293,12 +293,12 @@ pub enum ApiError {
     /// A video clip or sync thresholds are not JSON as `videoFrameAt` and `videoAction` take them.
     #[error("invalid video data: {0}")]
     Video(serde_json::Error),
-    /// The installed plugins are not such JSON (D155).
+    /// The installed plugins or a source's releases are not such JSON (D155, D156).
     #[error("invalid plugin list: {0}")]
     Plugin(serde_json::Error),
-    /// The app version for the plugin check is not a semantic version (D155).
-    #[error("invalid app version: {0}")]
-    AppVersion(#[from] urg_plugin::VersionError),
+    /// The plugin API version for a plugin check is not a semantic version (D155).
+    #[error("invalid plugin API version: {0}")]
+    PluginApi(#[from] urg_plugin::VersionError),
     /// A feedback draft cannot be sent, or an attachment cannot be made public.
     #[error(transparent)]
     Feedback(#[from] urg_logging::feedback::Problem),
@@ -2488,11 +2488,35 @@ pub fn video_action(
 ///
 /// # Errors
 ///
-/// [`ApiError::Plugin`] for a list that is not such JSON and [`ApiError::AppVersion`] for a bad app version.
-pub fn plugin_load_order(installed: &str, app_version: &str) -> Result<urg_plugin::LoadOrder, ApiError> {
+/// [`ApiError::Plugin`] for a list that is not such JSON and [`ApiError::PluginApi`] for a bad API version.
+pub fn plugin_load_order(installed: &str, api: Option<&str>) -> Result<urg_plugin::LoadOrder, ApiError> {
     let installed: Vec<urg_plugin::Installed> = serde_json::from_str(installed).map_err(ApiError::Plugin)?;
-    let app: urg_plugin::Version = app_version.parse()?;
-    Ok(urg_plugin::load_order(&installed, &app))
+    Ok(urg_plugin::load_order(&installed, &plugin_api(api)?))
+}
+
+/// The update for the installed plugin `id` from the releases its source offers (`urg_plugin::versions`, D156).
+///
+/// # Errors
+///
+/// [`ApiError::Plugin`] for a list that is not such JSON and [`ApiError::PluginApi`] for a bad API version.
+pub fn plugin_update(
+    id: &str,
+    installed: &str,
+    releases: &str,
+    api: Option<&str>,
+) -> Result<urg_plugin::versions::Update, ApiError> {
+    let installed: Vec<urg_plugin::Installed> = serde_json::from_str(installed).map_err(ApiError::Plugin)?;
+    let releases: Vec<urg_plugin::versions::Release> = serde_json::from_str(releases).map_err(ApiError::Plugin)?;
+    Ok(urg_plugin::versions::update(
+        id,
+        &installed,
+        &releases,
+        &plugin_api(api)?,
+    ))
+}
+
+fn plugin_api(api: Option<&str>) -> Result<urg_plugin::Version, ApiError> {
+    Ok(api.map(str::parse).transpose()?.unwrap_or(urg_plugin::API_VERSION))
 }
 
 fn feedback_draft(draft: &str) -> Result<urg_logging::feedback::Draft, ApiError> {

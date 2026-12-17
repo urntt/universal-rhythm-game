@@ -333,13 +333,30 @@ pub fn video_action(
 }
 
 /// Which enabled plugins load and in what order (D155), as JSON `{load, issues}`: `load` lists plugin IDs, each after
-/// its dependencies, and each issue says why a plugin stays unloaded (`duplicate`, `app_version`, `ungranted`,
+/// its dependencies, and each issue says why a plugin stays unloaded (`duplicate`, `api`, `ungranted`,
 /// `missing`, `conflict`, `unavailable` or `cycle`). `installed` is `[{manifest, is_enabled, is_locked, grants}]`.
-/// Throws for a list that is not such JSON or an app version that is not a semantic version.
+/// `apiVersion` is the plugin API version to check against, this library's without it. Throws for a list that is not
+/// such JSON or an API version that is not a semantic version.
 #[wasm_bindgen(js_name = pluginLoadOrder)]
-pub fn plugin_load_order(installed: &str, app_version: &str) -> Result<String, JsError> {
-    let order = crate::plugin_load_order(installed, app_version).map_err(|error| js_error(&error))?;
+pub fn plugin_load_order(installed: &str, api_version: Option<String>) -> Result<String, JsError> {
+    let order = crate::plugin_load_order(installed, api_version.as_deref()).map_err(|error| js_error(&error))?;
     serde_json::to_string(&order).map_err(|error| js_error(&error.into()))
+}
+
+/// The update for the installed plugin `id` (D156), from `releases` (`[{version, api, is_withdrawn}]`) its source
+/// offers, as JSON: `{update: "up_to_date"}`, `{update: "available", version, is_breaking, breaks}` with the IDs of
+/// installed plugins it would break, `{update: "locked", version}` or `{update: "needs_newer_api", version}`. Throws
+/// as `pluginLoadOrder` does.
+#[wasm_bindgen(js_name = pluginUpdate)]
+pub fn plugin_update(
+    id: &str,
+    installed: &str,
+    releases: &str,
+    api_version: Option<String>,
+) -> Result<String, JsError> {
+    let update =
+        crate::plugin_update(id, installed, releases, api_version.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&update).map_err(|error| js_error(&error.into()))
 }
 
 /// An empty private feedback draft as JSON (D149), in `category` (`bug`, `feature`, `compatibility`,

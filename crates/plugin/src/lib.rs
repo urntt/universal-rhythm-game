@@ -1,15 +1,16 @@
 //! Plugin packages for Universal Rhythm Game, as VISION's plugin and script system describes them.
 //!
-//! A [`Manifest`] is what a `.urp` package declares about itself: its ID, version, the URG versions it works with,
-//! the [`Permission`]s it asks for and the plugins it depends on. [`Installed`] adds what the player decided: whether
-//! it is enabled, whether its version is locked, and the permissions granted. [`check`] lists what keeps plugins
-//! from loading, and [`load_order`] gives the order to load the rest, each after its dependencies.
+//! A [`Manifest`] is what a `.urp` package declares about itself: its ID, version, the plugin API versions it
+//! works with, the [`Permission`]s it asks for and the plugins it depends on. [`Installed`] adds what the player
+//! decided: whether it is enabled, whether its version is locked, and the permissions granted. [`check`] lists what
+//! keeps plugins from loading, and [`load_order`] gives the order to load the rest, each after its dependencies.
+//! [`versions`] checks for updates and keeps earlier versions to roll back to.
 //!
 //! Which runtimes plugins use and how they are isolated are still under discussion; this crate only reads what a
 //! package declares and what the player chose, so that the plugin manager and the loader agree.
 //!
 //! ```
-//! use urg_plugin::{Installed, Manifest, Permission, Version, load_order};
+//! use urg_plugin::{API_VERSION, Installed, Manifest, Permission, Version, load_order};
 //!
 //! let base = Installed::enabled(Manifest::new("notes", Version::new(1, 2, 0)));
 //! let mut extra = Manifest::new("notes-extra", Version::new(0, 3, 0));
@@ -17,16 +18,21 @@
 //! extra.permissions.insert(Permission::Network);
 //! let mut extra = Installed::enabled(extra);
 //!
-//! let app = Version::new(0, 1, 0);
-//! let order = load_order(&[base.clone(), extra.clone()], &app);
+//! let order = load_order(&[base.clone(), extra.clone()], &API_VERSION);
 //! assert_eq!(order.load, ["notes"]); // Network access is not granted yet.
 //! extra.grants.insert(Permission::Network);
-//! assert_eq!(load_order(&[base, extra], &app).load, ["notes", "notes-extra"]);
+//! assert_eq!(load_order(&[base, extra], &API_VERSION).load, ["notes", "notes-extra"]);
 //! ```
+
+pub mod versions;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use semver::{Error as VersionError, Version, VersionReq};
+
+/// The version of the plugin API this crate describes. Plugins declare the API versions they work with, and the API
+/// keeps its own version apart from URG's, as VISION's version management says.
+pub const API_VERSION: Version = Version::new(0, 1, 0);
 use serde::{Deserialize, Serialize};
 
 /// What a plugin may do, as VISION's extension permissions list them.
@@ -71,9 +77,9 @@ pub struct Manifest {
     pub name: String,
     /// Its version.
     pub version: Version,
-    /// The URG versions it works with, or `None` for any.
+    /// The plugin API versions it works with, or `None` for any.
     #[serde(default)]
-    pub urg: Option<VersionReq>,
+    pub api: Option<VersionReq>,
     /// The permissions it asks for.
     #[serde(default)]
     pub permissions: BTreeSet<Permission>,
@@ -89,7 +95,7 @@ impl Manifest {
             id: id.to_owned(),
             name: id.to_owned(),
             version,
-            urg: None,
+            api: None,
             permissions: BTreeSet::new(),
             dependencies: BTreeMap::new(),
         }
@@ -143,8 +149,8 @@ pub enum Issue {
         /// The ID.
         plugin: String,
     },
-    /// It does not work with this URG version.
-    AppVersion {
+    /// It does not work with this version of the plugin API.
+    Api {
         /// The plugin's ID.
         plugin: String,
         /// The versions it works with.
@@ -196,7 +202,7 @@ impl Issue {
     pub fn plugin(&self) -> &str {
         match self {
             Self::Duplicate { plugin }
-            | Self::AppVersion { plugin, .. }
+            | Self::Api { plugin, .. }
             | Self::Ungranted { plugin, .. }
             | Self::Missing { plugin, .. }
             | Self::Conflict { plugin, .. }
@@ -215,15 +221,15 @@ pub struct LoadOrder {
     pub issues: Vec<Issue>,
 }
 
-/// Everything that keeps enabled plugins from loading with URG `app`. Disabled plugins are not checked, but an
-/// enabled plugin that needs one gets [`Issue::Unavailable`].
-pub fn check(installed: &[Installed], app: &Version) -> Vec<Issue> {
-    load_order(installed, app).issues
+/// Everything that keeps enabled plugins from loading with plugin API version `api`. Disabled plugins are not
+/// checked, but an enabled plugin that needs one gets [`Issue::Unavailable`].
+pub fn check(installed: &[Installed], api: &Version) -> Vec<Issue> {
+    load_order(installed, api).issues
 }
 
-/// The enabled plugins to load with URG `app`, dependencies first, and the issues that keep the others back. A
-/// plugin is left out when it has an issue of its own or needs a plugin that is left out.
-pub fn load_order(installed: &[Installed], app: &Version) -> LoadOrder {
+/// The enabled plugins to load with plugin API version `api`, dependencies first, and the issues that keep the
+/// others back. A plugin is left out when it has an issue of its own or needs a plugin that is left out.
+pub fn load_order(installed: &[Installed], api: &Version) -> LoadOrder {
     let mut issues = Vec::new();
     let mut by_id: BTreeMap<&str, &Installed> = BTreeMap::new();
     let mut duplicates = BTreeSet::new();
@@ -246,8 +252,8 @@ pub fn load_order(installed: &[Installed], app: &Version) -> LoadOrder {
     for (&id, plugin) in &enabled {
         let manifest = &plugin.manifest;
         let before = issues.len();
-        if let Some(requirement) = manifest.urg.as_ref().filter(|requirement| !requirement.matches(app)) {
-            issues.push(Issue::AppVersion {
+        if let Some(requirement) = manifest.api.as_ref().filter(|requirement| !requirement.matches(api)) {
+            issues.push(Issue::Api {
                 plugin: id.to_owned(),
                 requirement: requirement.clone(),
             });
@@ -327,7 +333,7 @@ pub fn load_order(installed: &[Installed], app: &Version) -> LoadOrder {
 mod tests {
     use super::*;
 
-    fn app() -> Version {
+    fn api() -> Version {
         Version::new(0, 2, 0)
     }
 
@@ -346,7 +352,7 @@ mod tests {
             needing("b", "a", "^1.0"),
             Installed::enabled(Manifest::new("a", Version::new(1, 4, 0))),
         ];
-        let order = load_order(&plugins, &app());
+        let order = load_order(&plugins, &api());
         assert_eq!(order.load, ["a", "b", "c"]);
         assert!(order.issues.is_empty());
     }
@@ -358,7 +364,7 @@ mod tests {
             Installed::enabled(Manifest::new("a", Version::new(1, 4, 0))),
             needing("c", "z", "*"),
         ];
-        let order = load_order(&plugins, &app());
+        let order = load_order(&plugins, &api());
         assert_eq!(order.load, ["a"]);
         let conflict = &order.issues[0];
         assert!(matches!(conflict, Issue::Conflict { installed, .. } if installed.major == 1));
@@ -373,14 +379,14 @@ mod tests {
         let mut disabled = Installed::enabled(Manifest::new("a", Version::new(1, 0, 0)));
         disabled.is_enabled = false;
         let mut old = Manifest::new("x", Version::new(1, 0, 0));
-        old.urg = Some("^0.1".parse().unwrap());
+        old.api = Some("^0.1".parse().unwrap());
         let plugins = [
             disabled,
             needing("b", "a", "*"),
             Installed::enabled(old),
             needing("y", "x", "*"),
         ];
-        let order = load_order(&plugins, &app());
+        let order = load_order(&plugins, &api());
         assert!(order.load.is_empty());
         assert_eq!(
             order.issues.iter().map(Issue::plugin).collect::<Vec<_>>(),
@@ -397,7 +403,7 @@ mod tests {
             .permissions
             .extend([Permission::Rendering, Permission::Network, Permission::Files]);
         let mut plugin = Installed::enabled(manifest);
-        let order = load_order(std::slice::from_ref(&plugin), &app());
+        let order = load_order(std::slice::from_ref(&plugin), &api());
         assert_eq!(
             order.issues,
             [Issue::Ungranted {
@@ -406,7 +412,7 @@ mod tests {
             }]
         );
         plugin.grants.extend([Permission::Files, Permission::Network]);
-        assert_eq!(load_order(std::slice::from_ref(&plugin), &app()).load, ["net"]);
+        assert_eq!(load_order(std::slice::from_ref(&plugin), &api()).load, ["net"]);
         let mut update = plugin.manifest.clone();
         update.permissions.insert(Permission::Devices);
         assert_eq!(update.ungranted(&plugin.grants), BTreeSet::from([Permission::Devices]));
@@ -420,7 +426,7 @@ mod tests {
             needing("c", "a", "*"),
             Installed::enabled(Manifest::new("d", Version::new(1, 0, 0))),
         ];
-        let order = load_order(&plugins, &app());
+        let order = load_order(&plugins, &api());
         assert_eq!(order.load, ["d"]);
         assert_eq!(
             order.issues,
@@ -432,7 +438,7 @@ mod tests {
             Installed::enabled(Manifest::new("d", Version::new(1, 0, 0))),
             Installed::enabled(Manifest::new("d", Version::new(2, 0, 0))),
         ];
-        let order = load_order(&twice, &app());
+        let order = load_order(&twice, &api());
         assert!(order.load.is_empty());
         assert_eq!(order.issues, [Issue::Duplicate { plugin: "d".into() }]);
     }
@@ -440,7 +446,7 @@ mod tests {
     #[test]
     fn manifests_read_as_json() {
         let plugin: Installed = serde_json::from_str(
-            r#"{"manifest": {"id": "a", "version": "1.0.0", "urg": ">=0.1", "permissions": ["audio"],
+            r#"{"manifest": {"id": "a", "version": "1.0.0", "api": ">=0.1", "permissions": ["audio"],
                 "dependencies": {"b": "^2"}}, "is_enabled": true}"#,
         )
         .unwrap();

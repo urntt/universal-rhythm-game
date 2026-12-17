@@ -1484,16 +1484,29 @@ fn plugins_load_after_their_dependencies() {
         {"manifest": {"id": "base", "name": "Base", "version": "1.2.0"}, "is_enabled": true},
         {"manifest": {"id": "net", "name": "Net", "version": "1.0.0", "permissions": ["network"]}, "is_enabled": true}
     ]"#;
-    let order = crate::plugin_load_order(installed, "0.1.0").unwrap();
+    let order = crate::plugin_load_order(installed, None).unwrap();
     assert_eq!(order.load, ["base", "extra"]);
     assert!(matches!(&order.issues[..], [urg_plugin::Issue::Ungranted { plugin, .. }] if plugin == "net"));
     assert!(matches!(
-        crate::plugin_load_order("{}", "0.1.0"),
+        crate::plugin_load_order("{}", None),
         Err(crate::ApiError::Plugin(_))
     ));
     assert!(matches!(
-        crate::plugin_load_order("[]", "one"),
-        Err(crate::ApiError::AppVersion(_))
+        crate::plugin_load_order("[]", Some("one")),
+        Err(crate::ApiError::PluginApi(_))
+    ));
+    let releases = r#"[{"version": "1.3.0"}, {"version": "2.0.0", "api": "^9"}]"#;
+    assert_eq!(
+        crate::plugin_update("base", installed, releases, None).unwrap(),
+        urg_plugin::versions::Update::Available {
+            version: urg_plugin::Version::new(1, 3, 0),
+            is_breaking: false,
+            breaks: vec![]
+        }
+    );
+    assert!(matches!(
+        crate::plugin_update("base", installed, "{}", None),
+        Err(crate::ApiError::Plugin(_))
     ));
 }
 
