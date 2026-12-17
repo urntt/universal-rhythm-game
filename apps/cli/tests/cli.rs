@@ -1398,7 +1398,8 @@ fn packages_can_carry_the_original_chart() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
 
     // Once another tool edits the chart, the package reads as it is.
-    let folder = dir.path().join("song");
+    // Not `song`: on case-insensitive file systems that is the source folder `Song`.
+    let folder = dir.path().join("edited");
     let output = urg(&[
         "convert",
         path(&source),
