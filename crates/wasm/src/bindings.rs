@@ -162,12 +162,19 @@ impl JsChart {
     }
 
     /// A key judge for the chart with the ID `chart`, or the first chart, played at `rate`: the full-screen key
-    /// mode, or with `zones` (1 to 16) the zone mode with the screen split into that many strips. The chart must
-    /// have judgment lines.
+    /// mode, or with `zones` (1 to 16) the zone mode with the screen split into that many strips. With
+    /// `noteZones`, JSON such as [`Conversion::source_keys`] gives, the notes are given to those zones instead, and
+    /// notes left out or with a `null` zone are played by any key. The chart must have judgment lines.
     #[wasm_bindgen(js_name = keyJudge)]
-    pub fn key_judge(&self, rate: f64, chart: Option<String>, zones: Option<u8>) -> Result<KeyJudge, JsError> {
+    pub fn key_judge(
+        &self,
+        rate: f64,
+        chart: Option<String>,
+        zones: Option<u8>,
+        #[wasm_bindgen(js_name = noteZones)] note_zones: Option<String>,
+    ) -> Result<KeyJudge, JsError> {
         self.0
-            .key_judge(chart.as_deref(), rate, zones)
+            .key_judge(chart.as_deref(), rate, zones, note_zones.as_deref())
             .map(KeyJudge)
             .map_err(|error| js_error(&error))
     }
@@ -278,6 +285,21 @@ impl Conversion {
             target: self.target,
         };
         urg_converter::html::render(&self.report, &page)
+    }
+
+    /// The key of the source ring that plays each note of the converted chart with the ID `chart`, or the first
+    /// chart, as JSON `[{"id", "zone"}]` for the `noteZones` of [`JsChart::key_judge`]: keys from 0, with `null`
+    /// for a Touch in the center. Call it before [`Conversion::take_chart`].
+    #[wasm_bindgen(js_name = sourceKeys)]
+    pub fn source_keys(&self, chart: Option<String>) -> Result<String, JsError> {
+        let converted = self
+            .chart
+            .as_ref()
+            .ok_or_else(|| JsError::new("the converted chart was already taken"))?;
+        let keys = converted
+            .source_keys(&self.report, chart.as_deref())
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&keys).map_err(|error| js_error(&error.into()))
     }
 
     /// Takes the converted chart. A second call fails.

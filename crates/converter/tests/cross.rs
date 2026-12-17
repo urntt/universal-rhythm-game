@@ -110,6 +110,64 @@ fn rpe_to_simai_reports_lost_line_events() {
 }
 
 #[test]
+fn every_converted_note_knows_its_source_note() {
+    let imported = Simai.import(SIMAI.as_bytes()).unwrap();
+    let (lines, report) = convert(&imported.document, Target::Lines, Strategy::BestEffort).unwrap();
+    let chart = &lines.charts[0];
+    let made: Vec<_> = chart
+        .lines
+        .as_ref()
+        .unwrap()
+        .lines
+        .iter()
+        .flat_map(|line| &line.notes)
+        .map(|note| note.id)
+        .collect();
+    let mut named: Vec<_> = report.origins.iter().map(|origin| origin.note).collect();
+    let (mut sorted, ring_ids) = (
+        made.clone(),
+        chart
+            .ring
+            .as_ref()
+            .unwrap()
+            .notes
+            .iter()
+            .map(|note| note.id)
+            .collect::<Vec<_>>(),
+    );
+    sorted.sort_unstable();
+    named.sort_unstable();
+    assert_eq!(named, sorted, "each note of the lines has one origin");
+    assert!(
+        report
+            .origins
+            .iter()
+            .all(|origin| ring_ids.contains(&origin.source) && origin.chart == chart.id)
+    );
+    // The origins stay out of the JSON report.
+    assert!(!serde_json::to_string(&report).unwrap().contains("origins"));
+
+    let (ring, back) = convert(&imported_lines(), Target::Ring, Strategy::BestEffort).unwrap();
+    let ring_chart = &ring.charts[0];
+    let notes = ring_chart.ring.as_ref().unwrap().notes.len();
+    assert_eq!(back.origins.len(), notes);
+    let line_ids: Vec<_> = ring_chart
+        .lines
+        .as_ref()
+        .unwrap()
+        .lines
+        .iter()
+        .flat_map(|line| &line.notes)
+        .map(|note| note.id)
+        .collect();
+    assert!(back.origins.iter().all(|origin| line_ids.contains(&origin.source)));
+}
+
+fn imported_lines() -> urg_urc::Document {
+    Rpe.import(RPE.as_bytes()).expect("the RPE sample reads").document
+}
+
+#[test]
 fn ring_round_trip_through_lines_keeps_taps_and_holds() {
     let text = "&title=T\n&inote_1=(120){4}1,2h[4:1],3,8,E\n";
     let imported = Simai.import(text.as_bytes()).unwrap();

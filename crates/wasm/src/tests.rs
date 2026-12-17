@@ -547,16 +547,25 @@ fn charts_give_their_timeline_and_note_times() {
 #[test]
 fn line_charts_give_a_key_judge() {
     let ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2h[2:1],E\n", None).expect("the chart reads");
-    assert!(matches!(ring.key_judge(None, 1.0, None), Err(ApiError::NoLines(_))));
+    assert!(matches!(
+        ring.key_judge(None, 1.0, None, None),
+        Err(ApiError::NoLines(_))
+    ));
     let lines = Chart::read(RPE, None).expect("the sample reads");
-    assert!(matches!(lines.key_judge(None, 0.0, None), Err(ApiError::Judge(_))));
-    assert!(matches!(lines.key_judge(None, 1.0, Some(0)), Err(ApiError::Judge(_))));
-    let mut zoned = lines.key_judge(None, 1.0, Some(4)).expect("a zone judge");
+    assert!(matches!(
+        lines.key_judge(None, 0.0, None, None),
+        Err(ApiError::Judge(_))
+    ));
+    assert!(matches!(
+        lines.key_judge(None, 1.0, Some(0), None),
+        Err(ApiError::Judge(_))
+    ));
+    let mut zoned = lines.key_judge(None, 1.0, Some(4), None).expect("a zone judge");
     assert_eq!(zoned.zone_count(), 4);
-    assert!(zoned.zones().all(|(_, zone)| zone < 4));
+    assert!(zoned.zones().all(|(_, zone)| zone.is_some_and(|zone| zone < 4)));
     assert!(zoned.press_zone(4, 0.0).is_err());
     zoned.press_zone(3, 0.0).expect("a press");
-    let mut judge = lines.key_judge(None, 1.0, None).expect("the first chart");
+    let mut judge = lines.key_judge(None, 1.0, None, None).expect("the first chart");
     assert_eq!(judge.zone_count(), 1);
     assert!(judge.note_count() > 0);
     judge.finish();
@@ -577,6 +586,50 @@ fn line_charts_give_a_key_judge() {
         };
         assert_eq!(JudgmentJson::from(&judgment).grade, name);
     }
+}
+
+#[test]
+fn converted_charts_are_played_with_the_keys_of_their_source() {
+    // Taps of keys 1 and 3 at 1 s and 1.5 s, and a Touch in the center at 2 s.
+    let ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,3,C,E\n", None).expect("the chart reads");
+    let (lines, report) = ring.convert(Target::Lines, &Options::default()).expect("it converts");
+    let keys = lines.source_keys(&report, None).expect("the first chart");
+    let mut zones: Vec<_> = keys.iter().map(|note| note.zone).collect();
+    zones.sort_unstable();
+    assert_eq!(zones, [None, Some(0), Some(2)]);
+    assert!(matches!(
+        lines.source_keys(&report, Some("none")),
+        Err(ApiError::UnknownChart(_))
+    ));
+    let json = serde_json::to_string(&keys).expect("JSON");
+    let mut judge = lines
+        .key_judge(None, 1.0, None, Some(&json))
+        .expect("a judge with the source keys");
+    assert_eq!(judge.zone_count(), 3);
+    // Key 3 misses the Tap of key 1, plays its own Tap and also plays the center Touch.
+    judge.press_zone(2, 1.0).expect("a press");
+    judge.release_zone(2, 1.1).expect("a release");
+    judge.press_zone(2, 1.5).expect("a press");
+    judge.release_zone(2, 1.6).expect("a release");
+    judge.press_zone(2, 2.0).expect("a press");
+    judge.finish();
+    let grades: Vec<_> = judge.judgments().iter().map(|judgment| judgment.grade).collect();
+    use urg_gameplay::falling::Grade;
+    assert_eq!(grades, [Grade::Miss, Grade::Perfect, Grade::Perfect]);
+    let one = format!(r#"[{{"id":{},"zone":20}}]"#, keys[0].id.0);
+    assert!(matches!(
+        lines.key_judge(None, 1.0, Some(4), Some(&one)),
+        Err(ApiError::Judge(_))
+    ));
+    assert!(matches!(
+        lines.key_judge(None, 1.0, None, Some("{")),
+        Err(ApiError::NoteZones(_))
+    ));
+    assert!(
+        lines
+            .key_judge(None, 1.0, None, Some("[]"))
+            .is_ok_and(|judge| judge.zone_count() == 1)
+    );
 }
 
 #[test]

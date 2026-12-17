@@ -133,9 +133,10 @@ pub fn exercise_judges(input: &[u8]) {
     for chart in &output.document.charts {
         play_ring(chart, rate, schemes, mode, &inputs);
     }
-    if let Ok((lines, _)) = convert(&output.document, Target::Lines, Strategy::BestEffort) {
+    if let Ok((lines, report)) = convert(&output.document, Target::Lines, Strategy::BestEffort) {
         for chart in &lines.charts {
-            play_lines(chart, rate, 1 + ((setting >> 2) & 3), &inputs);
+            play_lines(chart, rate, LineZones::Strips(1 + ((setting >> 2) & 3)), &inputs);
+            play_lines(chart, rate, LineZones::SourceKeys(&report.source_keys(chart)), &inputs);
         }
     }
 }
@@ -181,16 +182,35 @@ fn play_ring(
     assert!(score.dx_score() <= score.max_dx_score(), "the DX score stays below its highest");
 }
 
-fn play_lines(chart: &urg_urc::Chart, rate: f64, zones: u8, inputs: &[(u8, bool, f64)]) {
+/// How [`play_lines`] gives notes to keys.
+enum LineZones<'a> {
+    /// The screen is split into this many strips.
+    Strips(u8),
+    /// Each note takes the key of its source ring note, from the conversion report.
+    SourceKeys(&'a std::collections::BTreeMap<urg_urc::ObjectId, Option<u8>>),
+}
+
+fn play_lines(chart: &urg_urc::Chart, rate: f64, zones: LineZones<'_>, inputs: &[(u8, bool, f64)]) {
+    use urg_gameplay::falling::KeyJudge;
     if chart.lines.is_none() {
         return;
     }
+    let count = match zones {
+        LineZones::Strips(count) => count,
+        LineZones::SourceKeys(_) => 8,
+    };
     let run = |updates: &[f64]| {
         let limits = urg_gameplay::falling::Limits::PHIRA;
-        let mut judge = urg_gameplay::falling::KeyJudge::with_zones(chart, rate, limits, zones).expect("a valid rate");
+        let judge = match zones {
+            LineZones::Strips(count) => KeyJudge::with_zones(chart, rate, limits, count),
+            LineZones::SourceKeys(keys) => KeyJudge::with_custom_zones(chart, rate, limits, count, |_, note| {
+                keys.get(&note.id).copied().flatten()
+            }),
+        };
+        let mut judge = judge.expect("a valid rate and keys of the ring");
         let mut next = 0;
         for &(key, is_press, at) in inputs {
-            let zone = usize::from((key - 1) % zones);
+            let zone = usize::from((key - 1) % count);
             while next < updates.len() && updates[next] <= at {
                 judge.advance(updates[next]);
                 next += 1;

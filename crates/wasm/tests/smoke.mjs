@@ -41,8 +41,15 @@ assert.ok(report.summary.source_objects > 0);
 const page = conversion.reportHtml("<maidata>.txt");
 assert.match(page, /^<!DOCTYPE html>/);
 assert.match(page, /<title>Conversion report: &lt;maidata&gt;\.txt<\/title>/);
+const sourceKeys = conversion.sourceKeys();
+assert.ok(JSON.parse(sourceKeys).every((note) => note.zone === null || (note.zone >= 0 && note.zone < 8)));
 const lines = conversion.takeChart();
 assert.throws(() => conversion.takeChart(), /already taken/);
+assert.throws(() => conversion.sourceKeys(), /already taken/);
+const keyed = lines.keyJudge(1, undefined, 8, sourceKeys);
+assert.equal(keyed.zoneCount, 8);
+keyed.free();
+assert.throws(() => lines.keyJudge(1, undefined, undefined, "{"), /note zones/);
 assert.equal(lines.format, "urc");
 
 const exported = lines.export("rpe");

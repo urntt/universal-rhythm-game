@@ -200,6 +200,9 @@ pub enum ApiError {
     /// A judge setting or input was refused.
     #[error(transparent)]
     Judge(#[from] urg_gameplay::JudgeError),
+    /// The note zones are not a JSON array of IDs and zones.
+    #[error("invalid note zones: {0}")]
+    NoteZones(serde_json::Error),
     /// The chart has no judgment lines to judge in key mode; a ring chart has to be converted first.
     #[error("chart `{0}` has no judgment lines; convert it to judgment lines first")]
     NoLines(String),
@@ -520,29 +523,78 @@ impl Chart {
         Ok(urg_playback::NoteIndex::new(self.chart(chart)?))
     }
 
-    /// A key judge for a chart with judgment lines, played at `rate`: the full-screen key mode, or with `zones`
-    /// the zone mode with the screen split into that many strips. See [`Chart::chart`] for how the chart is picked.
+    /// The key of the source ring that plays each note of this chart, converted by the conversion that gave
+    /// `report`, as [`NoteZoneJson`] entries for [`Chart::key_judge`]: see [`urg_converter::Report::source_keys`].
+    /// See [`Chart::chart`] for how the chart is picked.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Chart::chart`], [`ApiError::NoLines`] for a chart without judgment lines and
-    /// [`ApiError::Judge`] for a rate that is not a finite number above zero or a zone count outside 1 to 16.
+    /// Returns the errors of [`Chart::chart`].
+    pub fn source_keys(
+        &self,
+        report: &urg_converter::Report,
+        chart: Option<&str>,
+    ) -> Result<Vec<NoteZoneJson>, ApiError> {
+        Ok(report
+            .source_keys(self.chart(chart)?)
+            .into_iter()
+            .map(|(id, key)| NoteZoneJson {
+                id,
+                zone: key.map(usize::from),
+            })
+            .collect())
+    }
+
+    /// A key judge for a chart with judgment lines, played at `rate`: the full-screen key mode, or with `zones`
+    /// the zone mode with the screen split into that many strips. With `note_zones`, a JSON array of
+    /// [`NoteZoneJson`] as [`Chart::source_keys`] gives, the notes are given to those zones instead: notes the
+    /// array leaves out, and notes with a `null` zone, are played by a key of any zone, and `zones` defaults to one
+    /// more than the highest zone named. See [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`], [`ApiError::NoLines`] for a chart without judgment lines,
+    /// [`ApiError::NoteZones`] for `note_zones` that are not such an array, and [`ApiError::Judge`] for a rate that
+    /// is not a finite number above zero, a zone count outside 1 to 16 or a zone outside the count.
     pub fn key_judge(
         &self,
         chart: Option<&str>,
         rate: f64,
         zones: Option<u8>,
+        note_zones: Option<&str>,
     ) -> Result<urg_gameplay::falling::KeyJudge, ApiError> {
         let chart = self.chart(chart)?;
         if chart.lines.is_none() {
             return Err(ApiError::NoLines(chart.id.clone()));
         }
         let limits = urg_gameplay::falling::Limits::PHIRA;
-        Ok(urg_gameplay::falling::KeyJudge::with_zones(
+        let Some(note_zones) = note_zones else {
+            return Ok(urg_gameplay::falling::KeyJudge::with_zones(
+                chart,
+                rate,
+                limits,
+                zones.unwrap_or(1),
+            )?);
+        };
+        let note_zones: Vec<NoteZoneJson> = serde_json::from_str(note_zones).map_err(ApiError::NoteZones)?;
+        // A zone above 255 is out of range whatever the count, and 255 stands for it as the count is at most 16.
+        let zone_of: BTreeMap<ObjectId, Option<u8>> = note_zones
+            .iter()
+            .map(|note| (note.id, note.zone.map(|zone| u8::try_from(zone).unwrap_or(u8::MAX))))
+            .collect();
+        let count = zones.unwrap_or_else(|| {
+            zone_of
+                .values()
+                .flatten()
+                .max()
+                .map_or(1, |&highest| highest.saturating_add(1))
+        });
+        Ok(urg_gameplay::falling::KeyJudge::with_custom_zones(
             chart,
             rate,
             limits,
-            zones.unwrap_or(1),
+            count,
+            |_, note| zone_of.get(&note.id).copied().flatten(),
         )?)
     }
 
@@ -973,13 +1025,13 @@ impl From<&urg_playback::NoteSpan> for NoteSpanJson {
     }
 }
 
-/// The zone of a note as the JavaScript API returns it.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+/// The zone of a note as the JavaScript API returns and takes it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NoteZoneJson {
     /// The note's ID.
     pub id: ObjectId,
-    /// The zone, numbered from 0 on the left.
-    pub zone: usize,
+    /// The zone, numbered from 0 on the left, or `null` for a note that a key of any zone plays.
+    pub zone: Option<usize>,
 }
 
 /// A judgment as the JavaScript API returns it.

@@ -42,6 +42,8 @@ mod lines_to_ring;
 mod presentation;
 mod ring_to_lines;
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use urg_core::{Diagnostic, Location, Severity};
@@ -273,6 +275,17 @@ pub struct Summary {
     pub cosmetic: usize,
 }
 
+/// A note of a converted playfield and the note of the source playfield it was made from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Origin {
+    /// The ID of the chart.
+    pub chart: String,
+    /// The note made by the conversion.
+    pub note: ObjectId,
+    /// The source note it was made from. A note made from several merged source notes names the first.
+    pub source: ObjectId,
+}
+
 /// Everything a conversion changed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Report {
@@ -280,6 +293,11 @@ pub struct Report {
     pub entries: Vec<ReportEntry>,
     /// Totals.
     pub summary: Summary,
+    /// Where every note of the converted playfields came from, fake ones included, in the order they were made.
+    /// A player can use it to play a converted chart with the keys of the source chart. It is left out of the JSON
+    /// report, which would otherwise grow by an entry for every note.
+    #[serde(skip)]
+    pub origins: Vec<Origin>,
 }
 
 impl ReportEntry {
@@ -319,6 +337,38 @@ impl Report {
         Ok(())
     }
 
+    /// The key of the source ring that plays each note of `chart`, a judgment-line chart converted from a ring
+    /// chart, for the key mode that keeps a chart's keys. Keys are numbered from 0. A Touch or Touch Hold takes the
+    /// key of its area's number, as key 2 for `A3`, and one in the center area `C` gives `None`, a note that any key
+    /// plays. Notes this conversion did not make from a note of `chart`'s ring are left out.
+    pub fn source_keys(&self, chart: &urg_urc::Chart) -> BTreeMap<ObjectId, Option<u8>> {
+        use urg_urc::ring::RingNoteKind;
+        let Some(ring) = &chart.ring else {
+            return BTreeMap::new();
+        };
+        let keys: BTreeMap<_, _> = ring
+            .notes
+            .iter()
+            .filter_map(|note| {
+                let key = match &note.kind {
+                    RingNoteKind::Tap { key, .. }
+                    | RingNoteKind::Hold { key, .. }
+                    | RingNoteKind::Slide { key, .. } => Some(key.number() - 1),
+                    RingNoteKind::Touch { area, .. } | RingNoteKind::TouchHold { area, .. } => {
+                        (1..=8).contains(&area.index()).then(|| area.index() - 1)
+                    }
+                    RingNoteKind::Raw { .. } => return None,
+                };
+                Some((note.id, key))
+            })
+            .collect();
+        self.origins
+            .iter()
+            .filter(|origin| origin.chart == chart.id)
+            .filter_map(|origin| Some((origin.note, *keys.get(&origin.source)?)))
+            .collect()
+    }
+
     /// Replaces source object locations with positions in the source file where `source_map` knows them.
     pub fn locate(&mut self, source_map: &SourceMap) {
         for entry in &mut self.entries {
@@ -328,6 +378,7 @@ impl Report {
 
     fn merge(&mut self, other: Self) {
         self.entries.extend(other.entries);
+        self.origins.extend(other.origins);
         let (a, b) = (&mut self.summary, other.summary);
         a.source_objects += b.source_objects;
         a.target_objects += b.target_objects;

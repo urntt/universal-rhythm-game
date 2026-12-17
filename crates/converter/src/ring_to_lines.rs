@@ -19,8 +19,8 @@ use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
 use crate::presentation::{self, Burst, Star, Touch};
 use crate::{
-    ChangeKind, ConversionError, FireworkLayout, Options, Report, ReportEntry, StarLayout, Strategy, TouchLayout,
-    object,
+    ChangeKind, ConversionError, FireworkLayout, Options, Origin, Report, ReportEntry, StarLayout, Strategy,
+    TouchLayout, object,
 };
 
 /// The distance between neighboring lanes, in canvas units. Eight lanes span 1080 of the canvas's 1350.
@@ -559,6 +559,11 @@ pub fn ring_to_lines(
                 .produced(produced.clone()),
             )?;
         }
+        context.report.origins.extend(produced.iter().map(|&id| Origin {
+            chart: chart_id.to_owned(),
+            note: id,
+            source: note.id,
+        }));
         if let RingNoteKind::Touch { firework: true, .. } | RingNoteKind::TouchHold { firework: true, .. } = note.kind {
             let (code, message) = match options.fireworks {
                 FireworkLayout::None => ("convert.firework_lost", "the firework effect was dropped"),

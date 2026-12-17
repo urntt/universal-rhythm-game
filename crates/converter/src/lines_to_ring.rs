@@ -29,7 +29,8 @@ use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
 use crate::ring_to_lines::LANE_SPACING;
 use crate::{
-    ChangeKind, ConversionError, DragMapping, FlickMapping, LaneSource, Options, Report, ReportEntry, Strategy, object,
+    ChangeKind, ConversionError, DragMapping, FlickMapping, LaneSource, Options, Origin, Report, ReportEntry, Strategy,
+    object,
 };
 
 /// The farthest apart two consecutive drags of one path can be, in lanes.
@@ -797,6 +798,11 @@ pub fn lines_to_ring(
             }
         }
 
+        report.origins.extend(produced.iter().map(|&id| Origin {
+            chart: chart_id.to_owned(),
+            note: id,
+            source: first.note.id,
+        }));
         let mut exact = item.code.is_none() && !moved;
         if let Some(code) = item.code {
             for &source in &item.sources {

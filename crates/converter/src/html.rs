@@ -155,6 +155,7 @@ mod tests {
                 exact: 3,
                 ..Summary::default()
             },
+            origins: Vec::new(),
         };
         let html = render(&report, &page());
         assert!(html.contains("3 object(s) became 3"));
