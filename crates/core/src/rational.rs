@@ -687,7 +687,7 @@ mod tests {
         let huge = Rational::new(i128::MAX, i128::MAX - 1).unwrap();
         assert_eq!(huge.cmp(&huge), Ordering::Equal);
         // Both are q + a fraction, with q near i128::MAX / 6, so the cross products overflow: q + 1/2 > q + 2/5.
-        let n = i128::MAX / 3 | 1;
+        let n = (i128::MAX / 3) | 1;
         let half = Rational::new(n, 2).unwrap();
         let two_fifths = Rational::new(5 * (n / 2) + 2, 5).unwrap();
         assert_eq!(half.cmp(&two_fifths), Ordering::Greater);
