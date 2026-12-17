@@ -1,6 +1,6 @@
 //! Property tests for the ring formats: whatever taps, holds, slides and touches a Simai chart has, with tempo and
 //! division changes between them, writing it as Simai or MA2 and reading it back keeps every note, and converting it
-//! to judgment lines and back gives charts that validate and that every format writes and reads.
+//! to judgment lines and back gives charts that validate, survive URC JSON, and that every format writes and reads.
 
 use proptest::prelude::*;
 use urg_converter::{Strategy as Conversion, Target, convert};
@@ -11,7 +11,7 @@ use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
-use urg_urc::ring::{RingNote, RingNoteKind};
+use urg_urc::ring::{RingNote, RingNoteKind, SlideHead, TapStyle};
 use urg_urc::{Chart, ChartFormat, Document, ExportOptions, validate};
 
 /// A key `steps` positions clockwise from `key`, both counted from 1.
@@ -39,20 +39,28 @@ fn segment(key: u8) -> BoxedStrategy<(String, u8)> {
     .boxed()
 }
 
-/// A slide path from `key` with its lengths: one segment, or two with one length for both or one each.
+/// A slide path from `key` with its timing: one segment, or two with one bracket for both or one each, and
+/// sometimes a second path from the same head (`*`).
 fn slide(key: u8) -> BoxedStrategy<String> {
-    prop_oneof![
-        (segment(key), length()).prop_map(|((path, _), length)| format!("{path}{length}")),
-        segment(key).prop_flat_map(|(first, end)| {
-            (segment(end), length(), proptest::option::of(length())).prop_map(move |((second, _), last, each)| {
-                match each {
-                    Some(each) => format!("{first}{each}{second}{last}"),
-                    None => format!("{first}{second}{last}"),
-                }
-            })
-        }),
-    ]
-    .boxed()
+    let path = move |key| {
+        prop_oneof![
+            (segment(key), slide_length()).prop_map(|((path, _), length)| format!("{path}{length}")),
+            segment(key).prop_flat_map(|(first, end)| {
+                (segment(end), slide_length()).prop_map(move |((second, _), whole)| format!("{first}{second}{whole}"))
+            }),
+            segment(key).prop_flat_map(|(first, end)| {
+                // A later bracket gives only that segment's length.
+                (segment(end), slide_length(), length())
+                    .prop_map(move |((second, _), each, last)| format!("{first}{each}{second}{last}"))
+            }),
+        ]
+    };
+    (path(key), proptest::option::weighted(0.2, path(key)))
+        .prop_map(|(first, second)| match second {
+            Some(second) => format!("{first}*{second}"),
+            None => first,
+        })
+        .boxed()
 }
 
 /// A length such as `[8:3]`.
@@ -60,24 +68,57 @@ fn length() -> impl Strategy<Value = String> {
     (prop_oneof![Just(4u8), Just(8), Just(16)], 1..4u8).prop_map(|(division, count)| format!("[{division}:{count}]"))
 }
 
+/// A time in seconds as Simai writes it.
+fn seconds() -> impl Strategy<Value = &'static str> {
+    prop_oneof![Just("0.25"), Just("0.5"), Just("1"), Just("1.25"), Just("2")]
+}
+
+/// A hold length: in beats, in seconds or none.
+fn hold_length() -> impl Strategy<Value = String> {
+    prop_oneof![
+        3 => length().boxed(),
+        1 => seconds().prop_map(|seconds| format!("[#{seconds}]")).boxed(),
+        1 => Just(String::new()).boxed(),
+    ]
+}
+
+/// The timing of a slide in each form Simai has: with the default wait of one beat at the current or another BPM,
+/// or with the wait in seconds.
+fn slide_length() -> impl Strategy<Value = String> {
+    let bpm = 60..240u16;
+    let parts = (prop_oneof![Just(4u8), Just(8), Just(16)], 1..4u8);
+    prop_oneof![
+        4 => length().boxed(),
+        1 => (bpm.clone(), parts.clone()).prop_map(|(bpm, (d, n))| format!("[{bpm}#{d}:{n}]")).boxed(),
+        1 => (bpm.clone(), seconds()).prop_map(|(bpm, seconds)| format!("[{bpm}#{seconds}]")).boxed(),
+        1 => (seconds(), seconds()).prop_map(|(wait, seconds)| format!("[{wait}##{seconds}]")).boxed(),
+        1 => (seconds(), parts.clone()).prop_map(|(wait, (d, n))| format!("[{wait}##{d}:{n}]")).boxed(),
+        1 => (seconds(), bpm, parts).prop_map(|(wait, bpm, (d, n))| format!("[{wait}##{bpm}#{d}:{n}]")).boxed(),
+    ]
+}
+
 /// One note on or near `key`, as Simai writes it.
 fn note(key: u8) -> BoxedStrategy<String> {
-    {
+    prop_oneof![
         prop_oneof![
-            prop_oneof![Just(""), Just("b"), Just("x"), Just("bx"), Just("$")]
-                .prop_map(move |marks| format!("{key}{marks}")),
-            length().prop_map(move |length| format!("{key}h{length}")),
-            (slide(key), any::<bool>()).prop_map(move |(path, star)| {
-                let head = if star { "" } else { "@" };
-                format!("{key}{head}{path}")
-            }),
-            (prop_oneof![Just("A"), Just("B"), Just("D"), Just("E")], any::<bool>())
-                .prop_map(move |(group, firework)| format!("{group}{key}{}", if firework { "f" } else { "" })),
-            Just("C".to_owned()),
-            length().prop_map(|length| format!("Ch{length}")),
+            Just(""),
+            Just("b"),
+            Just("x"),
+            Just("bx"),
+            Just("$"),
+            Just("$$"),
+            Just("m")
         ]
-        .boxed()
-    }
+        .prop_map(move |marks| format!("{key}{marks}")),
+        hold_length().prop_map(move |length| format!("{key}h{length}")),
+        (slide(key), prop_oneof![Just(""), Just("@"), Just("?"), Just("!")])
+            .prop_map(move |(path, head)| format!("{key}{head}{path}")),
+        (prop_oneof![Just("A"), Just("B"), Just("D"), Just("E")], any::<bool>())
+            .prop_map(move |(group, firework)| format!("{group}{key}{}", if firework { "f" } else { "" })),
+        Just("C".to_owned()),
+        hold_length().prop_map(|length| format!("Ch{length}")),
+    ]
+    .boxed()
 }
 
 /// Up to two notes on different keys. Two notes on one key at one time are not told apart in MA2, which pairs a
@@ -87,22 +128,39 @@ fn notes_at_once() -> impl Strategy<Value = Vec<String>> {
         .prop_flat_map(|keys| keys.into_iter().map(note).collect::<Vec<_>>())
 }
 
-/// One slot: nothing, one note or a pair, sometimes after a tempo or division change.
+/// One slot: nothing, one note or a pair (sometimes a pseudo pair with `` ` ``), sometimes after a tempo, division
+/// or speed change.
 fn slot() -> impl Strategy<Value = String> {
+    let division = prop_oneof![
+        Just("{4}"),
+        Just("{8}"),
+        Just("{12}"),
+        Just("{16}"),
+        Just("{#0.25}"),
+        Just("{#0.5}")
+    ];
+    let speed = prop_oneof![Just("<HS*2>"), Just("<HS*0.5>"), Just("<SV*1.5>")];
     (
         proptest::option::weighted(0.1, 60..240u16),
-        proptest::option::weighted(0.1, prop_oneof![Just(4u8), Just(8), Just(12), Just(16)]),
+        proptest::option::weighted(0.1, division),
+        proptest::option::weighted(0.05, speed),
         notes_at_once(),
+        proptest::bool::weighted(0.1),
     )
-        .prop_map(|(bpm, division, notes)| {
+        .prop_map(|(bpm, division, speed, notes, pseudo)| {
             let mut text = String::new();
             if let Some(bpm) = bpm {
                 text.push_str(&format!("({bpm})"));
             }
             if let Some(division) = division {
-                text.push_str(&format!("{{{division}}}"));
+                text.push_str(division);
             }
-            text.push_str(&notes.join("/"));
+            if let Some(speed) = speed
+                && !notes.is_empty()
+            {
+                text.push_str(speed);
+            }
+            text.push_str(&notes.join(if pseudo { "`" } else { "/" }));
             text
         })
 }
@@ -112,57 +170,78 @@ fn chart() -> impl Strategy<Value = String> {
         .prop_map(|slots| format!("&title=Generated\n&inote_5=(120){{4}}{},E\n", slots.join(",")))
 }
 
-/// What a note is and when, with every time in seconds, so that the same note written with another kind of length
-/// compares equal.
-fn timed(note: &RingNote, tempo: &TempoMap) -> String {
-    let at = |beat: Rational| {
-        tempo
-            .seconds_at(beat)
-            .map_or_else(|_| "overflow".to_owned(), |s| s.to_string())
-    };
-    let start = at(note.beat);
+/// What a note is, and its times in seconds: the start, the end of a hold, and the wait and movement of each slide
+/// track. The same note written with another kind of length gives the same times.
+fn timed(note: &RingNote, tempo: &TempoMap) -> (String, Vec<Rational>) {
+    let at = |beat: Rational| tempo.seconds_at(beat).expect("the time fits");
+    let mut times = vec![at(note.beat)];
     let what = match &note.kind {
         RingNoteKind::Hold { key, duration } => {
-            format!(
-                "hold {key:?} until {}",
-                duration.end_beat(note.beat, tempo).map_or_else(|_| "?".into(), at)
-            )
+            times.push(at(duration.end_beat(note.beat, tempo).expect("the end fits")));
+            format!("hold {key:?}")
         }
         RingNoteKind::TouchHold {
             area,
             duration,
             firework,
-        } => format!(
-            "touch hold {area} {firework} until {}",
-            duration.end_beat(note.beat, tempo).map_or_else(|_| "?".into(), at)
-        ),
+        } => {
+            times.push(at(duration.end_beat(note.beat, tempo).expect("the end fits")));
+            format!("touch hold {area} {firework}")
+        }
         RingNoteKind::Slide { key, head, tracks } => {
             let tracks: Vec<String> = tracks
                 .iter()
                 .map(|track| {
-                    let timing = track
-                        .seconds(note.beat, tempo)
-                        .map_or_else(|_| "?".into(), |(wait, length)| format!("wait {wait} for {length}"));
-                    format!("{:?} {:?} {timing}", track.segments, track.modifiers)
+                    let (wait, length) = track.seconds(note.beat, tempo).expect("the slide fits");
+                    times.extend([wait, length]);
+                    format!("{:?} {:?}", track.segments, track.modifiers)
                 })
                 .collect();
             format!("slide {key:?} {head:?} {tracks:?}")
         }
         other => format!("{other:?}"),
     };
-    format!("{start} {what} {:?}", note.modifiers)
+    (format!("{what} {:?}", note.modifiers), times)
 }
 
 /// Every note of a ring chart by [`timed`], in order.
-fn notes(chart: &Chart) -> Vec<String> {
-    let mut notes: Vec<String> = chart
+fn notes(chart: &Chart) -> Vec<(String, Vec<Rational>)> {
+    let mut notes: Vec<_> = chart
         .ring
         .iter()
         .flat_map(|ring| &ring.notes)
         .map(|note| timed(note, &chart.timing.tempo))
         .collect();
-    notes.sort();
+    notes.sort_by(|a, b| {
+        a.1[0]
+            .cmp(&b.1[0])
+            .then_with(|| a.0.cmp(&b.0))
+            .then_with(|| a.1.cmp(&b.1))
+    });
     notes
+}
+
+/// Checks that two charts have the same notes, with each time within `tolerance` seconds.
+fn same_notes(a: &Chart, b: &Chart, tolerance: Rational) -> Result<(), TestCaseError> {
+    let (a, b) = (notes(a), notes(b));
+    prop_assert_eq!(a.len(), b.len());
+    for (a, b) in a.iter().zip(&b) {
+        prop_assert_eq!(&a.0, &b.0);
+        prop_assert_eq!(a.1.len(), b.1.len());
+        for (x, y) in a.1.iter().zip(&b.1) {
+            let error = x.checked_sub(*y).expect("the difference fits").abs();
+            prop_assert!(
+                error <= tolerance,
+                "{} and {} are {} apart: {:?} {:?}",
+                x,
+                y,
+                error,
+                a,
+                b
+            );
+        }
+    }
+    Ok(())
 }
 
 fn read(format: &dyn ChartFormat, bytes: &[u8]) -> Result<Document, TestCaseError> {
@@ -173,6 +252,46 @@ fn read(format: &dyn ChartFormat, bytes: &[u8]) -> Result<Document, TestCaseErro
     Ok(output.document)
 }
 
+/// MA2 warnings that leave every note's kind and times as they were, apart from rounding to ticks.
+const KEEPS_NOTES: [&str; 3] = [
+    "ma2.export.rounded",
+    "ma2.export.split_duration",
+    "ma2.export.speed_changes",
+];
+
+/// MA2 warnings for notes it has no way to write, which [`as_ma2_writes`] changes the same way.
+const CHANGES_NOTES: [&str; 3] = ["ma2.export.mine", "ma2.export.rotating_star", "ma2.export.hidden_head"];
+
+/// The warning for a chained slide that a reader may join to another slide, after which the slides differ.
+const AMBIGUOUS: &str = "ma2.export.ambiguous_connection";
+
+/// `document` with what MA2 cannot write changed the way the writer warns it does: mines become ordinary notes,
+/// rotating stars become stars, and slides without a head fade in.
+fn as_ma2_writes(document: &Document) -> Document {
+    let mut document = document.clone();
+    for note in document
+        .charts
+        .iter_mut()
+        .flat_map(|chart| &mut chart.ring)
+        .flat_map(|ring| &mut ring.notes)
+    {
+        note.modifiers.is_mine = false;
+        match &mut note.kind {
+            RingNoteKind::Tap { style, .. } if *style == TapStyle::RotatingStar => *style = TapStyle::Star,
+            RingNoteKind::Slide { head, tracks, .. } => {
+                if matches!(head, SlideHead::Hidden { .. }) {
+                    *head = SlideHead::Hidden { fade_in: true };
+                }
+                for track in tracks {
+                    track.modifiers.is_mine = false;
+                }
+            }
+            _ => {}
+        }
+    }
+    document
+}
+
 fn errors(diagnostics: &[urg_core::Diagnostic]) -> Vec<&urg_core::Diagnostic> {
     diagnostics
         .iter()
@@ -180,9 +299,14 @@ fn errors(diagnostics: &[urg_core::Diagnostic]) -> Vec<&urg_core::Diagnostic> {
         .collect()
 }
 
+/// Checks that `document` validates without errors and comes back the same from URC JSON, with nothing unknown.
 fn valid(document: &Document) -> Result<(), TestCaseError> {
     let diagnostics = validate(document);
     prop_assert!(errors(&diagnostics).is_empty(), "{:?}", diagnostics);
+    let json = urg_urc::package::document_to_json(document).expect("URC JSON writes");
+    let parsed = urg_urc::package::parse_document_with_diagnostics(&json).expect("URC JSON reads");
+    prop_assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    prop_assert_eq!(&parsed.document, document);
     Ok(())
 }
 
@@ -200,35 +324,43 @@ proptest! {
 
     /// MA2 counts time in ticks, so a time between ticks is rounded with a warning. A chart that needs no rounding
     /// comes back the same; one that does comes back on the tick grid, and writing that again changes nothing. MA2
-    /// also times each part of a chained slide, so one length for the whole path is split, which keeps its total. A
-    /// chained slide whose next part starts where another slide ends cannot be told apart, which the writer reports.
+    /// also times each part of a chained slide, so one length for the whole path is split, which keeps its total.
+    /// Notes that MA2 cannot write as they are must come with a warning that names them.
     #[test]
     fn ma2_keeps_every_note(text in chart()) {
         let first = read(&Simai, text.as_bytes())?;
         let written = Ma2.export(&first, &ExportOptions::default()).expect("MA2 writes");
         let warned = |code: &str| written.diagnostics.iter().any(|diagnostic| diagnostic.code == code);
         prop_assert!(
-            written.diagnostics.iter().all(|diagnostic| {
-                ["ma2.export.rounded", "ma2.export.split_duration", "ma2.export.ambiguous_connection"]
-                    .contains(&diagnostic.code.as_str())
-            }),
+            written
+                .diagnostics
+                .iter()
+                .all(|diagnostic| [&KEEPS_NOTES[..], &CHANGES_NOTES, &[AMBIGUOUS]]
+                    .concat()
+                    .contains(&diagnostic.code.as_str())),
             "{:?}",
             written.diagnostics
         );
-        let second = read(&Ma2, &written.bytes)?;
-        let (a, b) = (&first.charts[0], &second.charts[0]);
-        prop_assert_eq!(&a.timing, &b.timing);
-        if warned("ma2.export.ambiguous_connection") {
-            // The warning names the slide whose parts the reader may join to another slide.
+        if warned(AMBIGUOUS) {
             return Ok(());
         }
+        let second = read(&Ma2, &written.bytes)?;
+        let expected = as_ma2_writes(&first);
+        let (a, b) = (&expected.charts[0], &second.charts[0]);
         if warned("ma2.export.rounded") {
+            // A time is off by at most half a tick, 1/192 beat, and so is each tempo change before it, which moves
+            // what follows. A length has two rounded ends. At 60 BPM, the slowest here, 1/96 beat is 1/96 s.
+            let changes = i128::try_from(a.timing.tempo.changes().len()).expect("a count");
+            let tolerance = Rational::new(changes + 2, 96).expect("a tolerance");
+            same_notes(a, b, tolerance)?;
             let again = Ma2.export(&second, &ExportOptions::default()).expect("MA2 writes");
             prop_assert!(again.diagnostics.is_empty(), "{:?}", again.diagnostics);
             let third = read(&Ma2, &again.bytes)?;
-            prop_assert_eq!(notes(b), notes(&third.charts[0]), "{}", String::from_utf8_lossy(&again.bytes));
+            prop_assert_eq!(&b.timing, &third.charts[0].timing);
+            same_notes(b, &third.charts[0], Rational::ZERO)?;
         } else {
-            prop_assert_eq!(notes(a), notes(b), "{}", String::from_utf8_lossy(&written.bytes));
+            prop_assert_eq!(&a.timing, &b.timing);
+            same_notes(a, b, Rational::ZERO)?;
         }
     }
 
@@ -237,6 +369,7 @@ proptest! {
     #[test]
     fn conversions_give_charts_every_format_reads(text in chart()) {
         let first = read(&Simai, text.as_bytes())?;
+        valid(&first)?;
         let (lines, _) = convert(&first, Target::Lines, Conversion::BestEffort)
             .map_err(|error| TestCaseError::fail(format!("does not convert to lines: {error}")))?;
         valid(&lines)?;
