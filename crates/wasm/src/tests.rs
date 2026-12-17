@@ -2007,6 +2007,33 @@ fn share_links_are_written_from_json() {
 }
 
 #[test]
+fn sync_settings_decide_when_and_what_to_copy() {
+    use urg_storage::sync::{Action, Problem, Timing};
+    let settings = r#"{"target": {"kind": "web_dav", "url": "http://dav.example"}, "categories": ["scores"],
+        "wifi_only": true}"#;
+    let view = crate::sync_timing(settings, "metered", false).unwrap();
+    assert_eq!(view.timing, Timing::WaitForWifi);
+    assert_eq!(view.problem, Some(Problem::NotHttps));
+    assert_eq!(crate::sync_timing("{}", "wifi", true).unwrap().timing, Timing::Idle);
+    assert!(matches!(
+        crate::sync_timing("{}", "5g", true),
+        Err(ApiError::CloudSync(_))
+    ));
+    assert_eq!(
+        crate::reconcile_sync("scores", Some("a"), Some("b"), Some("c")).unwrap(),
+        Action::Merge
+    );
+    assert_eq!(
+        crate::reconcile_sync("library", None, None, Some("c")).unwrap(),
+        Action::Download
+    );
+    assert!(matches!(
+        crate::reconcile_sync("photos", None, None, None),
+        Err(ApiError::CloudSync(_))
+    ));
+}
+
+#[test]
 fn chart_access_follows_the_visibility_level() {
     let unlisted = r#"{"owner": "rin", "visibility": "unlisted"}"#;
     assert!(crate::chart_access(unlisted, None, true).unwrap().can_open);

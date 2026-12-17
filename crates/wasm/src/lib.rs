@@ -246,6 +246,9 @@ pub enum ApiError {
     /// A share link could not be written or read (D191).
     #[error(transparent)]
     Share(#[from] urg_protocol::share::ShareError),
+    /// Sync settings, a network kind or a category cannot be read (D195).
+    #[error("invalid sync settings: {0}")]
+    CloudSync(serde_json::Error),
     /// A chart's access or a visibility level cannot be read (D194).
     #[error("invalid chart access: {0}")]
     Access(serde_json::Error),
@@ -3151,6 +3154,49 @@ pub fn resolve_theme(theme: &str, system: Option<&str>, artwork: Option<&[u8]>) 
         accent: theme.accent_color(artwork, shade),
         problems: theme.check(),
     })
+}
+
+/// What sync settings come to now (`urg_storage::sync`, D195).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct CloudSyncView {
+    /// Whether to sync now, wait or do nothing.
+    pub timing: urg_storage::sync::Timing,
+    /// What keeps the target from being used, if anything.
+    pub problem: Option<urg_storage::sync::Problem>,
+}
+
+/// What the sync settings `settings`, JSON, do on `network` (`offline`, `wifi` or `metered`), `asked` when the
+/// player pressed sync (D195).
+///
+/// # Errors
+///
+/// [`ApiError::CloudSync`] for settings or a network name that cannot be read.
+pub fn sync_timing(settings: &str, network: &str, asked: bool) -> Result<CloudSyncView, ApiError> {
+    use urg_storage::sync::{Network, Settings};
+    let settings: Settings = serde_json::from_str(settings).map_err(ApiError::CloudSync)?;
+    let network: Network =
+        serde_json::from_value(serde_json::Value::String(network.to_owned())).map_err(ApiError::CloudSync)?;
+    Ok(CloudSyncView {
+        timing: settings.when(network, asked),
+        problem: settings.target.as_ref().and_then(urg_storage::sync::Target::check),
+    })
+}
+
+/// What to do with one synced item of `category`, given its content hash when both sides last agreed, on this
+/// device and on the target, each `None` when absent (D195).
+///
+/// # Errors
+///
+/// [`ApiError::CloudSync`] for a category that is not one of the ten names.
+pub fn reconcile_sync(
+    category: &str,
+    base: Option<&str>,
+    local: Option<&str>,
+    remote: Option<&str>,
+) -> Result<urg_storage::sync::Action, ApiError> {
+    let category =
+        serde_json::from_value(serde_json::Value::String(category.to_owned())).map_err(ApiError::CloudSync)?;
+    Ok(urg_storage::sync::reconcile(category, base, local, remote))
 }
 
 /// What a viewer may do with a chart (`urg_protocol::visibility`, D194).

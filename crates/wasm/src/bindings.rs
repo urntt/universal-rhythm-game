@@ -453,6 +453,35 @@ pub fn resolve_theme(theme: &str, system: Option<String>, artwork: Option<Vec<u8
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// What sync settings do now (D195). `settings` is JSON `{target, categories, mode, wifi_only}`, each optional:
+/// `target` is `{kind: "official"}`, `{kind: "server", host}`, `{kind: "web_dav", url}` or `{kind: "s3", endpoint,
+/// bucket, prefix}`, and `mode` is `automatic` or `manual`. `network` is `offline`, `wifi` or `metered`; `asked`
+/// says the player pressed sync. Returns JSON `{timing, problem}`: `now`, `wait_for_connection`, `wait_for_wifi`
+/// or `idle`, and `bad_host`, `not_https`, `missing_bucket` or `null`. Throws for settings that cannot be read.
+#[wasm_bindgen(js_name = syncTiming)]
+pub fn sync_timing(settings: &str, network: &str, asked: bool) -> Result<String, JsError> {
+    let view = crate::sync_timing(settings, network, asked).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
+/// What to do with one synced item (D195): `category` is one of `settings`, `input`, `scores`, `library`,
+/// `charts`, `practice`, `recordings`, `presets`, `resources` or `projects`; `base`, `local` and `remote` are its
+/// content hash when both sides last agreed, here and on the target, or `undefined` when absent. Returns `nothing`,
+/// `upload`, `download`, `delete_remote`, `delete_local`, `merge` or `conflict`. Throws for an unknown category.
+#[wasm_bindgen(js_name = reconcileSync)]
+pub fn reconcile_sync(
+    category: &str,
+    base: Option<String>,
+    local: Option<String>,
+    remote: Option<String>,
+) -> Result<String, JsError> {
+    let action = crate::reconcile_sync(category, base.as_deref(), local.as_deref(), remote.as_deref())
+        .map_err(|error| js_error(&error))?;
+    serde_json::to_value(action)
+        .map(|value| value.as_str().unwrap_or_default().to_owned())
+        .map_err(|error| js_error(&error.into()))
+}
+
 /// What a viewer may do with a chart (D194). `access` is JSON `{owner, visibility, granted}` with `visibility`
 /// `public`, `unlisted`, `users` or `private` and `granted` the account names given access; `viewer` is the
 /// account asking, or `undefined` for a guest; `viaLink` says whether they came from a share link. Returns JSON

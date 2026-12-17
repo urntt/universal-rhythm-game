@@ -864,6 +864,12 @@ assert.deepEqual(
     ["example.org", true, "play", "c1"],
 );
 assert.throws(() => urg.openShareLink("https://example.org/s/room/a"), /unknown kind/);
+const syncSettings = JSON.stringify({ target: { kind: "official" }, categories: ["scores"], mode: "manual" });
+assert.deepEqual(JSON.parse(urg.syncTiming(syncSettings, "wifi", true)), { timing: "now", problem: null });
+assert.equal(JSON.parse(urg.syncTiming(syncSettings, "wifi", false)).timing, "idle");
+assert.equal(urg.reconcileSync("library", "a", "a", "b"), "download");
+assert.equal(urg.reconcileSync("scores", undefined, "b", "c"), "merge");
+assert.throws(() => urg.reconcileSync("photos"), /invalid sync settings/);
 const chartAccess = JSON.stringify({ owner: "rin", visibility: "users", granted: ["len"] });
 assert.deepEqual(JSON.parse(urg.chartAccess(chartAccess, "len", true)), { can_open: true, is_listed: false });
 assert.equal(JSON.parse(urg.chartAccess(chartAccess, undefined, true)).can_open, false);
