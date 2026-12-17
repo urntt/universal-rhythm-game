@@ -116,6 +116,8 @@ JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"]
 | `answerStatisticsPrompt(saved?, answer?, now)` | 记录玩家对使用情况统计的选择（D145），返回要保存的 JSON：`{state: "not_asked"}`、`{state: "granted", at}`、`{state: "declined", at}` 或 `{state: "dismissed", at}`。`answer` 为 `true`、`false`，不给表示关闭了提示；已作答后再关闭不改变选择 |
 | `statisticsAllowed(saved?, isOffline)` | 是否可以收集和上报统计（D145）：只有同意且不在纯离线模式时为 `true` |
 | `checkStatistics(sample)` | 检查统计样本 `{os, app_version, hardware_class, counts}` 是否只含允许的内容（D145），不符合时抛出错误 |
+| `resolveSkin(chart, preset?, packs, priority?)` | 每个皮肤组件的资源来源（D150），返回 `{组件: {source: "chart" \| "player" \| "default", pack?}}`。`chart` 是谱面自带资源的组件数组，`preset` 为 `{components: {组件: 资源包 ID}}`，`packs` 为 `{资源包 ID: {provides: [组件]}}`，`priority` 为 `{prefer, components}`，省略时谱面优先 |
+| `skinPresetFor(assignments, chart?, playfield)` | 一张谱面在某种玩法下生效的预设名（D150），按谱面、玩法、全局的顺序查找，都没有时返回 `undefined` |
 | `newFeedbackDraft(category, now)` | 新的私有反馈草稿 JSON（D149），`category` 为 `bug`、`feature`、`compatibility`、`translation` 或 `other`，`now` 为 Unix 毫秒时间 |
 | `checkFeedback(draft)` | 草稿不能提交时抛出错误（D149）：标题为空或超过 120 个字符、正文超过 20000 个字符、附件超过 10 个或合计超过 200 MB |
 | `setFeedbackAttachmentVisibility(draft, index, visibility, confirmed)` | 返回第 `index` 个附件改为 `public` 或 `private` 后的草稿 JSON（D149）；可能含个人信息的附件改为公开时，`confirmed` 不为 `true` 就抛出错误 |

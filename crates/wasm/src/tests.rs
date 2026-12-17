@@ -1415,6 +1415,35 @@ fn statistics_need_a_yes_and_allowed_keys() {
 }
 
 #[test]
+fn skins_resolve_from_json() {
+    use urg_resources::skin::{Component, Source};
+    let packs = r#"{"blue": {"provides": ["notes", "hud"]}}"#;
+    let preset = r#"{"components": {"notes": "blue", "hud": "blue"}}"#;
+    let choices = crate::resolve_skin(r#"["notes"]"#, Some(preset), packs, None).unwrap();
+    assert_eq!(choices[&Component::Notes].source, Source::Chart);
+    assert_eq!(choices[&Component::Hud].source, Source::Player);
+    let choices = crate::resolve_skin(r#"["notes"]"#, Some(preset), packs, Some(r#"{"prefer": "player"}"#)).unwrap();
+    assert_eq!(choices[&Component::Notes].pack.as_deref(), Some("blue"));
+    assert!(matches!(
+        crate::resolve_skin(r#"["capes"]"#, None, "{}", None),
+        Err(crate::ApiError::Skin(_))
+    ));
+    let assignments = r#"{"global": "g", "charts": {"song": "s"}}"#;
+    assert_eq!(
+        crate::skin_preset_for(assignments, Some("song"), "ring")
+            .unwrap()
+            .as_deref(),
+        Some("s")
+    );
+    assert_eq!(
+        crate::skin_preset_for(assignments, None, "ring").unwrap().as_deref(),
+        Some("g")
+    );
+    assert_eq!(crate::skin_preset_for("{}", None, "ring").unwrap(), None);
+    assert!(crate::skin_preset_for("5", None, "ring").is_err());
+}
+
+#[test]
 fn feedback_keeps_personal_attachments_private() {
     let mut draft = crate::new_feedback_draft("bug", 3).unwrap();
     assert!(matches!(

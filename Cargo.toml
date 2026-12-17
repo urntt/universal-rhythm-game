@@ -20,6 +20,7 @@ members = [
     "crates/logging",
     "crates/platform",
     "crates/playback",
+    "crates/resources",
     "crates/storage",
     "crates/urc",
     "crates/wasm",
@@ -53,6 +54,7 @@ urg-library = { path = "crates/library", version = "0.1.0-alpha.1" }
 urg-logging = { path = "crates/logging", version = "0.1.0-alpha.1" }
 urg-platform = { path = "crates/platform", version = "0.1.0-alpha.1" }
 urg-playback = { path = "crates/playback", version = "0.1.0-alpha.1" }
+urg-resources = { path = "crates/resources", version = "0.1.0-alpha.1" }
 urg-storage = { path = "crates/storage", version = "0.1.0-alpha.1" }
 urg-urc = { path = "crates/urc", version = "0.1.0-alpha.1" }
 

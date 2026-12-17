@@ -179,6 +179,18 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 制谱时切到后台，URG 会自动保存工程并保留编辑状态。制谱时默认每两分钟自动保存一次，没有改动时不保存；自动备份保留最近 20 个版本，你命名的快照不会被轮换清理。应用意外退出后，如果自动备份比你上次手动保存的更新，URG 会提示恢复。平台允许时，下载、转换和视频导出会继续运行，云同步遵循你的设置。应用意外退出后，可在重新启动时恢复未完成的任务。下载支持断点续传。
 
+## 混用皮肤与资源包
+
+可以整套应用一款皮肤，也可以按组件分别选用不同的资源包，例如音符和轨迹用一款皮肤，判定文字用另一款，打击音用音效包，再把这个组合保存为预设。可以为每种玩法和每张谱面分别指定预设。打开谱面时，URG 先用为这张谱面指定的预设，没有时用这种玩法的预设，再没有时用全局预设。
+
+谱面自带资源时，在设置中选择优先级：
+
+- **谱面优先。** 默认选项。优先使用谱师随谱面提供的资源，保留原有演出。
+- **玩家优先。** 优先使用你的预设，保持熟悉的手感和画面。
+- **自定义优先级。** 按组件分别选择，例如普通音符和打击音用你的预设，特殊音符和判定线用谱面资源。
+
+应用主题只来自你的设置，不受谱面影响。某个组件谱面和预设都没有提供，或预设里的资源包已被移除时，改用内置皮肤，谱面照常打开。
+
 ## 首次发布作品
 
 新建工程时不会预选许可证。第一次发布谱面、皮肤或模板时，由你为自己创作的内容选择授权方式。
@@ -458,6 +470,18 @@ For example, suppose a Hold runs from 8 to 12 seconds. If you pause at 10 second
 To keep listening to a chart preview while using another app, enable background preview playback. You can choose separate behaviors for loss of window focus, minimizing, switching apps, and locking the screen. In the background, the main menu and library drop to 10 frames per second by default. You can pick another frame rate or stop rendering entirely. A window that has only lost focus keeps drawing normally. When you return, the main menu and previews pick up on their own, while gameplay, practice, and the editor wait for you to continue. On desktop, you can minimize URG to the system tray. On supported mobile devices, you can control playback from the notification panel.
 
 When you switch away from the editor, URG saves your project and keeps your editing session intact. While you edit, URG autosaves every two minutes by default, and only when something changed. It keeps the 20 most recent automatic backups. Named snapshots are never rotated out. If the app closes unexpectedly and an automatic backup is newer than your last manual save, URG offers to restore it. Where the platform allows, downloads, conversions, and video exports continue in the background. Cloud sync follows your settings. If the app closes unexpectedly, you can recover unfinished tasks when you reopen it. Interrupted downloads can resume where they left off.
+
+## Mix skins and resource packs
+
+You can apply a whole skin or mix resource packs by component. For example, take the notes and tracks from one skin, the judgment text from another, and the hit sounds from a sound pack. Save the combination as a preset. You can assign presets to each play style and to individual charts. When you open a chart, URG uses the preset assigned to that chart, then the one for its play style, then your global preset.
+
+When a chart includes its own resources, choose a priority in Settings:
+
+- **Chart first.** The default. Uses the resources the charter included, keeping the original presentation.
+- **Player first.** Uses your preset, keeping the look and feel you're used to.
+- **Custom priority.** Choose per component. For example, use your preset for regular notes and hit sounds, and the chart's resources for special notes and judgment lines.
+
+The app theme always comes from your settings, never from a chart. If neither the chart nor your preset provides a component, or a pack in your preset was removed, URG uses the built-in skin and the chart still opens.
 
 ## Publish a work for the first time
 

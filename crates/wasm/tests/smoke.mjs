@@ -552,6 +552,20 @@ assert.equal(urg.statisticsAllowed(granted, true), false);
 urg.checkStatistics(JSON.stringify({ os: "web", counts: { "playfield.ring": 1 } }));
 assert.throws(() => urg.checkStatistics(JSON.stringify({ counts: { "chart.My Song": 1 } })));
 
+const skinPacks = JSON.stringify({ blue: { provides: ["notes", "hit_sounds"] } });
+const skinPreset = JSON.stringify({ components: { notes: "blue", hit_sounds: "blue" } });
+const skin = JSON.parse(urg.resolveSkin(JSON.stringify(["notes"]), skinPreset, skinPacks));
+assert.deepEqual(skin.notes, { source: "chart" });
+assert.deepEqual(skin.hit_sounds, { source: "player", pack: "blue" });
+assert.deepEqual(skin.theme, { source: "default" });
+const playerFirst = JSON.stringify({ prefer: "player" });
+const playerSkin = JSON.parse(urg.resolveSkin(JSON.stringify(["notes"]), skinPreset, skinPacks, playerFirst));
+assert.equal(playerSkin.notes.source, "player");
+const skinAssignments = JSON.stringify({ global: "g", playfields: { ring: "r" } });
+assert.equal(urg.skinPresetFor(skinAssignments, undefined, "ring"), "r");
+assert.equal(urg.skinPresetFor("{}", "song", "ring"), undefined);
+assert.throws(() => urg.resolveSkin(JSON.stringify(["capes"]), undefined, "{}"));
+
 const feedback = JSON.parse(urg.newFeedbackDraft("bug", 0));
 assert.equal(feedback.visibility, "private");
 assert.throws(() => urg.checkFeedback(JSON.stringify(feedback)));

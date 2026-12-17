@@ -269,6 +269,10 @@ pub enum ApiError {
     /// `setFeedbackAttachmentVisibility` and `publicFeedback` take them.
     #[error("invalid feedback draft: {0}")]
     FeedbackData(serde_json::Error),
+    /// Skin components, a preset, packs, a priority or preset assignments are not JSON as `resolveSkin` and
+    /// `skinPresetFor` take them.
+    #[error("invalid skin data: {0}")]
+    Skin(serde_json::Error),
     /// A feedback draft cannot be sent, or an attachment cannot be made public.
     #[error(transparent)]
     Feedback(#[from] urg_logging::feedback::Problem),
@@ -2269,6 +2273,42 @@ pub fn statistics_allowed(saved: Option<&str>, is_offline: bool) -> Result<bool,
 pub fn check_statistics(sample: &str) -> Result<(), ApiError> {
     let sample: urg_logging::statistics::Sample = serde_json::from_str(sample).map_err(ApiError::StatisticsData)?;
     Ok(sample.check()?)
+}
+
+/// Where each skin component's resources come from (`urg_resources::skin`, D150): `chart` is a JSON array of the
+/// components the chart has resources for, `preset` the player's preset, `packs` the installed packs by ID, and
+/// `priority` the resource priority, the chart first without it.
+///
+/// # Errors
+///
+/// [`ApiError::Skin`] for JSON that is not as these take it.
+pub fn resolve_skin(
+    chart: &str,
+    preset: Option<&str>,
+    packs: &str,
+    priority: Option<&str>,
+) -> Result<std::collections::BTreeMap<urg_resources::skin::Component, urg_resources::skin::Choice>, ApiError> {
+    let chart = serde_json::from_str(chart).map_err(ApiError::Skin)?;
+    let preset: Option<urg_resources::skin::Preset> =
+        preset.map(serde_json::from_str).transpose().map_err(ApiError::Skin)?;
+    let packs = serde_json::from_str(packs).map_err(ApiError::Skin)?;
+    let priority = priority
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(ApiError::Skin)?
+        .unwrap_or_default();
+    Ok(urg_resources::skin::resolve(&chart, preset.as_ref(), &packs, &priority))
+}
+
+/// The name of the preset for a chart played on `playfield` under `assignments`, or `None` for the built-in skin
+/// (D150).
+///
+/// # Errors
+///
+/// [`ApiError::Skin`] for assignments that are not such JSON.
+pub fn skin_preset_for(assignments: &str, chart: Option<&str>, playfield: &str) -> Result<Option<String>, ApiError> {
+    let assignments: urg_resources::skin::Assignments = serde_json::from_str(assignments).map_err(ApiError::Skin)?;
+    Ok(assignments.preset_for(chart, playfield).map(str::to_owned))
 }
 
 fn feedback_draft(draft: &str) -> Result<urg_logging::feedback::Draft, ApiError> {

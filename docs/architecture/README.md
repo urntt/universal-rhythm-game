@@ -38,7 +38,8 @@ crates/input (urg-input)：键盘绑定，不依赖其他包
 crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理与安全模式，不依赖其他包
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置，不依赖其他包
-crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、storage、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
+crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级，不依赖其他包
+crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -173,6 +174,17 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `graphics` 对应[画质与帧率设置](../../VISION.md#画质与帧率设置)和[垂直同步模式](../../VISION.md#垂直同步模式)（D147）。`Quality::preset` 给出低、中、高、极高四档的渲染缩放、抗锯齿、纹理过滤、粒子、特效、视频和界面效果，`preset_name` 判断设置属于哪一档，都不符合时为自定义；`clamped` 把渲染缩放限制在 0.25–2，多重采样取 2、4 或 8。`FrameCaps` 有全局上限和主界面、曲库、预览、游玩、制谱各自的上限，没有单独设置的场景用全局值，“不限”表示 URG 不限帧。`present_mode` 把开启、关闭、自适应和快速映射到 wgpu 的 `Fifo`、`Immediate`、`FifoRelaxed` 和 `Mailbox`，设备不支持时自适应和快速改用 `Fifo` 以免撕裂，关闭先试 `Mailbox` 以保持低延迟。画质只由玩家手动选择，运行中不自动调整。
 - `network::decide(purpose, settings)` 对应[联网控制](../../VISION.md#联网控制)（D146）：统计上报、检查更新、后台下载、定时云同步和游玩后的成绩上传是 URG 自己发起的请求，纯离线模式下一律不发，关闭非必要联网功能时也不发；玩家刚刚要求的下载、浏览在线曲库、登录、提交反馈或报告，以及网页端打开功能所需的模块，关闭非必要联网功能时照常进行，纯离线模式下返回 `AskToGoOnline`，由宿主先问玩家是否为此联网。统计是否同意、云同步和成绩上传是否开启仍由各自的设置决定。
 - 只处理无法使用的功能，不因帧率下降自动降低画质。没有任何渲染后端时 `renderer` 为空，宿主按启动失败处理，交给[安全模式](../../VISION.md#安全模式)的记录（`urg_storage::launch`）。
+
+### urg-resources
+
+资源与皮肤（D150），对应 VISION 的[皮肤与资源包](../../VISION.md#皮肤与资源包)和[资源优先级](../../VISION.md#资源优先级)。宿主负责读取和绘制文件，这个库决定每个组件用哪里的资源。
+
+- `skin::Component` 是皮肤可以替换的十个组件：音符、特殊音符（如 Break、EX）、轨迹、判定区域、判定文字、特效、打击音、HUD、字体和应用主题。
+- `Preset` 按组件记录取自哪个资源包，`Preset::whole` 把一个资源包提供的组件全部选上；`Pack` 只记录资源包提供哪些组件。
+- `Assignments::preset_for(chart, playfield)` 按单张谱面、玩法、全局的顺序找出生效的预设。
+- `Priority` 是整体偏好（`chart` 或 `player`，默认谱面优先）加上按组件的例外；`strategy()` 给出设置界面显示的谱面优先、玩家优先或自定义。
+- `resolve(chart, preset, packs, priority)` 为每个组件给出 `Choice`：谱面资源、预设中的资源包或内置默认。预设指向未安装或不提供该组件的资源包时视为没有；应用主题不取自谱面；两边都没有时用内置默认，谱面照常打开。
+- 皮肤编辑、`.urs` 格式和跨格式皮肤转换尚未实现，谱面里哪些资源对应哪个组件也还没有约定，由宿主传入。
 
 ### urg-wasm
 

@@ -199,6 +199,31 @@ pub fn check_statistics(sample: &str) -> Result<(), JsError> {
     crate::check_statistics(sample).map_err(|error| js_error(&error))
 }
 
+/// Where each skin component's resources come from (D150), as a JSON object from component to
+/// `{source: "chart" | "player" | "default", pack?}`. `chart` is a JSON array of the components the chart has
+/// resources for, `preset` is `{components: {component: packId}}`, `packs` is `{packId: {provides: [component]}}`
+/// and `priority` is `{prefer: "chart" | "player", components: {component: "chart" | "player"}}`, the chart first
+/// without it. Throws for JSON that is not as described.
+#[wasm_bindgen(js_name = resolveSkin)]
+pub fn resolve_skin(
+    chart: &str,
+    preset: Option<String>,
+    packs: &str,
+    priority: Option<String>,
+) -> Result<String, JsError> {
+    let choices =
+        crate::resolve_skin(chart, preset.as_deref(), packs, priority.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&choices).map_err(|error| js_error(&error.into()))
+}
+
+/// The name of the preset for a chart played on `playfield`, or `undefined` for the built-in skin (D150).
+/// `assignments` is JSON `{global, playfields: {playfield: name}, charts: {chartId: name}}`; a chart's own preset
+/// comes first, then its playfield's, then the global one. Throws for JSON that is not such assignments.
+#[wasm_bindgen(js_name = skinPresetFor)]
+pub fn skin_preset_for(assignments: &str, chart: Option<String>, playfield: &str) -> Result<Option<String>, JsError> {
+    crate::skin_preset_for(assignments, chart.as_deref(), playfield).map_err(|error| js_error(&error))
+}
+
 /// An empty private feedback draft as JSON (D149), in `category` (`bug`, `feature`, `compatibility`,
 /// `translation` or `other`), saved at `now` in milliseconds since the Unix epoch. Throws for another category.
 #[wasm_bindgen(js_name = newFeedbackDraft)]
