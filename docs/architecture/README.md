@@ -28,7 +28,7 @@ apps/cli (urg-cli)
       └── crates/core (urg-core)
 
 crates/editor (urg-editor)：制谱核心，依赖 crates/urc
-crates/wasm (urg-wasm)：网页用，依赖 converter、Simai、MA2、RPE、PEC、官方谱面和 PBC 适配器以及 crates/urc
+crates/wasm (urg-wasm)：网页用，依赖 converter、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -76,7 +76,7 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、Simai、MA2、RPE、PEC�
 
 ### urg-wasm
 
-供网页使用的 WebAssembly 谱面处理库，依赖转换器和两个格式适配器，CLI 不依赖它。接口见 [WebAssembly 谱面处理库](wasm.md)。
+供网页使用的 WebAssembly 谱面处理库，依赖转换器和各格式适配器，CLI 不依赖它。接口见 [WebAssembly 谱面处理库](wasm.md)。
 
 ### urg-cli
 

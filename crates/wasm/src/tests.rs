@@ -33,6 +33,8 @@ fn formats_are_detected_from_bytes() {
         Format::Pec,
         Format::Pgr,
         Format::Pbc,
+        Format::Pez,
+        Format::Adx,
     ] {
         assert_eq!(Format::parse(format.name()).ok(), Some(format));
     }
@@ -193,4 +195,84 @@ fn diff_ignores_ids_and_lists_converted_content() {
             .iter()
             .any(|entry| entry.path.ends_with(".lines") && entry.change == urg_converter::diff::Change::Added)
     );
+}
+
+fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, bytes) in files {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default())
+            .expect("the entry starts");
+        std::io::Write::write_all(&mut zip, bytes).expect("the entry is written");
+    }
+    zip.finish().expect("the archive is finished").into_inner()
+}
+
+#[test]
+fn packages_read_without_their_resources() {
+    let pez = zip_of(&[
+        (
+            "Song/info.yml",
+            b"name: Packed\nchart: chart.pec\nformat: pec\nmusic: song.ogg\n",
+        ),
+        ("Song/chart.pec", PEC),
+        ("Song/song.ogg", b"audio"),
+    ]);
+    assert_eq!(detect(&pez), Some(Format::Pez));
+    let chart = Chart::read(&pez, None).expect("the package reads");
+    assert_eq!(chart.format(), Format::Pez);
+    assert_eq!(chart.document().metadata.title, "Packed");
+    let package = chart.package().expect("read from a package");
+    assert_eq!((package.root.as_str(), package.levels.len()), ("Song/", 0));
+    assert_eq!(chart.document().resources[0].path, "song.ogg");
+    assert!(chart.document().charts[0].lines.is_some());
+
+    let second = SIMAI
+        .split(|byte| *byte == b'\n')
+        .map(|line| {
+            if line.starts_with(b"&title=") {
+                &b"&title=Second"[..]
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(&b'\n');
+    let adx = zip_of(&[
+        ("A/maidata.txt", SIMAI),
+        ("A/track.mp3", b"audio"),
+        ("B/maidata.txt", &second),
+    ]);
+    assert_eq!(detect(&adx), Some(Format::Adx));
+    let first = Chart::read(&adx, None).expect("the first level reads");
+    assert!(first.diagnostics().iter().any(|d| d.code == "adx.more_levels"));
+    let package = first.package().expect("read from a package");
+    assert_eq!(package.root, "A/");
+    assert_eq!(package.levels, ["A/", "B/"]);
+    let picked = Chart::read_level(&adx, None, Some("B")).expect("the second level reads");
+    assert_eq!(picked.document().metadata.title, "Second");
+    assert!(picked.diagnostics().iter().all(|d| d.code != "adx.more_levels"));
+    assert!(matches!(
+        Chart::read_level(&adx, None, Some("C")),
+        Err(ApiError::Format(_))
+    ));
+    assert!(matches!(
+        Chart::read_level(SIMAI, None, Some("A")),
+        Err(ApiError::LevelOutsidePackage("simai"))
+    ));
+    assert!(chart.package().is_some() && Chart::read(SIMAI, None).unwrap().package().is_none());
+
+    // Packages are read only, and a zip that is neither still reads as URC.
+    assert!(matches!(
+        first.export(Format::Adx, None),
+        Err(ApiError::ReadOnly("adx"))
+    ));
+    assert!(matches!(
+        chart.export(Format::Pez, None),
+        Err(ApiError::ReadOnly("pez"))
+    ));
+    let (rpe, _) = chart.export(Format::Rpe, None).expect("the chart writes as RPE");
+    assert_eq!(detect(&rpe), Some(Format::Rpe));
+    let other = zip_of(&[("notes.txt", b"hello")]);
+    assert_eq!(detect(&other), Some(Format::Urc));
+    assert!(matches!(Chart::read(&other, None), Err(ApiError::Package(_))));
 }

@@ -20,7 +20,7 @@ fn format_of(name: Option<String>) -> Result<Option<Format>, JsError> {
         .map_err(|error| js_error(&error))
 }
 
-/// Returns `urc`, `simai` or `rpe` for the format the bytes are in, or `undefined`.
+/// Returns the name of the format the bytes are in, such as `simai` or `pez`, or `undefined`.
 #[wasm_bindgen(js_name = detectFormat)]
 pub fn detect_format(bytes: &[u8]) -> Option<String> {
     crate::detect(bytes).map(|format| format.name().to_owned())
@@ -38,17 +38,36 @@ pub struct JsChart(crate::Chart);
 
 #[wasm_bindgen(js_class = Chart)]
 impl JsChart {
-    /// Reads a chart from bytes. `format` is `urc`, `simai` or `rpe`; without it the format is detected.
-    pub fn read(bytes: &[u8], format: Option<String>) -> Result<JsChart, JsError> {
-        crate::Chart::read(bytes, format_of(format)?)
+    /// Reads a chart from bytes. `format` is a format name such as `simai`; without it the format is detected.
+    /// `level` picks a level folder in an AstroDX package, such as `Song`; without it the first level is read.
+    pub fn read(bytes: &[u8], format: Option<String>, level: Option<String>) -> Result<JsChart, JsError> {
+        crate::Chart::read_level(bytes, format_of(format)?, level.as_deref())
             .map(JsChart)
             .map_err(|error| js_error(&error))
     }
 
-    /// The format the chart was read from: `urc`, `simai` or `rpe`. Converted charts are `urc`.
+    /// The format the chart was read from, such as `simai` or `pez`. Converted charts are `urc`.
     #[wasm_bindgen(getter)]
     pub fn format(&self) -> String {
         self.0.format().name().to_owned()
+    }
+
+    /// For a chart read from a package, the folder in the archive that holds it, such as `Song/`, or an empty
+    /// string for the top level. Resource paths in the document are relative to it. `undefined` otherwise.
+    #[wasm_bindgen(getter, js_name = packageRoot)]
+    pub fn package_root(&self) -> Option<String> {
+        self.0.package().map(|package| package.root.clone())
+    }
+
+    /// For a chart read from an AstroDX package, every level folder in it as a JSON array, such as
+    /// `["A/", "B/"]`. An empty array otherwise.
+    pub fn levels(&self) -> Result<String, JsError> {
+        let levels = self
+            .0
+            .package()
+            .map(|package| package.levels.as_slice())
+            .unwrap_or_default();
+        serde_json::to_string(levels).map_err(|error| js_error(&error.into()))
     }
 
     /// The problems found while reading, as a JSON array of diagnostics.
@@ -95,7 +114,8 @@ impl JsChart {
         })
     }
 
-    /// Writes the chart as `urc`, `simai` or `rpe`. `chart` picks a chart by ID for formats that hold one.
+    /// Writes the chart in a format such as `rpe`. `chart` picks a chart by ID for formats that hold one. Packages
+    /// (`pez`, `adx`) are read only.
     pub fn export(&self, format: &str, chart: Option<String>) -> Result<Export, JsError> {
         let format = Format::parse(format).map_err(|error| js_error(&error))?;
         let (bytes, diagnostics) = self.0.export(format, chart).map_err(|error| js_error(&error))?;

@@ -299,7 +299,14 @@ fn plan_unpack(archive: &Path, limits: UnpackLimits) -> Result<(zip::ZipArchive<
 /// Like [`plan_unpack`], for any archive, whether or not it holds a document.
 fn plan_entries(archive: &Path, limits: UnpackLimits) -> Result<(zip::ZipArchive<fs::File>, Plan), PackageError> {
     let file = fs::File::open(archive).map_err(io_error(archive))?;
-    let mut zip = zip::ZipArchive::new(file)?;
+    plan_zip(zip::ZipArchive::new(file)?, limits)
+}
+
+/// Checks every entry of an open archive against `limits` and lists the files in it.
+fn plan_zip<R: Read + Seek>(
+    mut zip: zip::ZipArchive<R>,
+    limits: UnpackLimits,
+) -> Result<(zip::ZipArchive<R>, Plan), PackageError> {
     if zip.len() > limits.max_entries {
         return Err(PackageError::TooLarge(format!("{} entries", zip.len())));
     }
@@ -337,8 +344,8 @@ fn plan_entries(archive: &Path, limits: UnpackLimits) -> Result<(zip::ZipArchive
 }
 
 /// Reads one planned entry, capped at `limits.max_entry_size` because the declared size can lie.
-fn read_entry(
-    zip: &mut zip::ZipArchive<fs::File>,
+fn read_entry<R: Read + Seek>(
+    zip: &mut zip::ZipArchive<R>,
     index: usize,
     relative: &Path,
     limits: UnpackLimits,
@@ -437,6 +444,59 @@ pub fn extract(archive: &Path, target: &Path, limits: UnpackLimits) -> Result<Ve
         names.push(parts.join("/"));
     }
     Ok(names)
+}
+
+/// The files of any zip archive, such as a `.pez` or `.adx` package held in memory, checked like [`extract`] checks
+/// them but read one at a time.
+#[derive(Debug)]
+pub struct ArchiveFiles<R> {
+    zip: zip::ZipArchive<R>,
+    files: Vec<(String, usize, PathBuf)>,
+    limits: UnpackLimits,
+}
+
+impl<R: Read + Seek> ArchiveFiles<R> {
+    /// Opens an archive and checks every entry, without reading any.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the archive is invalid, unsafe or too large, as [`extract`] would.
+    pub fn open(reader: R, limits: UnpackLimits) -> Result<Self, PackageError> {
+        let (zip, plan) = plan_zip(zip::ZipArchive::new(reader)?, limits)?;
+        let files = plan
+            .into_iter()
+            .map(|(index, relative)| {
+                let parts: Vec<String> = relative
+                    .components()
+                    .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                (parts.join("/"), index, relative)
+            })
+            .collect();
+        Ok(Self { zip, files, limits })
+    }
+
+    /// The files in the archive, with `/` between folders, in the order the archive stores them.
+    pub fn names(&self) -> Vec<String> {
+        self.files.iter().map(|(name, _, _)| name.clone()).collect()
+    }
+
+    /// Reads one file by the name [`Self::names`] gives it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PackageError::Io`] for a name the archive does not hold, and an error when the file cannot be
+    /// read or expands beyond `limits.max_entry_size`.
+    pub fn read(&mut self, name: &str) -> Result<Vec<u8>, PackageError> {
+        let Some((_, index, relative)) = self.files.iter().find(|(file, _, _)| file == name) else {
+            return Err(PackageError::Io {
+                path: PathBuf::from(name),
+                source: io::Error::from(io::ErrorKind::NotFound),
+            });
+        };
+        let (index, relative) = (*index, relative.clone());
+        read_entry(&mut self.zip, index, &relative, self.limits)
+    }
 }
 
 /// Writes a document as `urc.json` inside `folder`, creating the folder if needed.
@@ -556,6 +616,39 @@ mod tests {
         assert!(matches!(
             extract(&archive, &target, UnpackLimits::default()),
             Err(PackageError::TargetNotEmpty(_))
+        ));
+    }
+
+    #[test]
+    fn archive_files_are_checked_and_read_one_at_a_time() {
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.add_directory("Song/", options).unwrap();
+        zip.start_file("Song/info.yml", options).unwrap();
+        zip.write_all(b"name: x").unwrap();
+        zip.start_file("Song/res/song.ogg", options).unwrap();
+        zip.write_all(b"audio").unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+
+        let mut files = ArchiveFiles::open(io::Cursor::new(&bytes), UnpackLimits::default()).unwrap();
+        assert_eq!(files.names(), ["Song/info.yml", "Song/res/song.ogg"]);
+        assert_eq!(files.read("Song/res/song.ogg").unwrap(), b"audio");
+        assert!(matches!(files.read("Song/"), Err(PackageError::Io { .. })));
+        let tight = UnpackLimits {
+            max_entries: 1,
+            ..UnpackLimits::default()
+        };
+        assert!(matches!(
+            ArchiveFiles::open(io::Cursor::new(&bytes), tight),
+            Err(PackageError::TooLarge(_))
+        ));
+
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        zip.start_file("../escape.txt", options).unwrap();
+        let evil = zip.finish().unwrap().into_inner();
+        assert!(matches!(
+            ArchiveFiles::open(io::Cursor::new(&evil), UnpackLimits::default()),
+            Err(PackageError::UnsafeEntry(_))
         ));
     }
 

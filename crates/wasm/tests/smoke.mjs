@@ -48,6 +48,11 @@ assert.ok(Array.isArray(JSON.parse(exported.diagnostics)));
 assert.throws(() => chart.convert("lines", JSON.stringify({ strategy: "strict" })), /strict|exact/i);
 assert.throws(() => chart.export("osu"), /unknown format/);
 assert.throws(() => urg.Chart.read(new TextEncoder().encode("hello")), /cannot tell/);
+// Only charts read from packages have a package folder and levels; the Rust tests read the packages themselves.
+assert.equal(chart.packageRoot, undefined);
+assert.deepEqual(JSON.parse(chart.levels()), []);
+assert.throws(() => urg.Chart.read(simai, undefined, "Song"), /AstroDX package/);
+assert.throws(() => chart.export("pez"), /read only/);
 
 const again = urg.Chart.read(simai);
 assert.equal(JSON.parse(chart.diff(again)).entries.length, 0);

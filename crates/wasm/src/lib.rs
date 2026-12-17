@@ -37,7 +37,7 @@ use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
-use urg_urc::package::{self, PackageError, UnpackLimits};
+use urg_urc::package::{self, ArchiveFiles, PackageError, UnpackLimits};
 use urg_urc::{ChartFormat, Document, ExportOptions, FormatError, SourceMap};
 
 /// A chart format the library reads and writes.
@@ -57,10 +57,15 @@ pub enum Format {
     Pgr,
     /// Phira binary chart.
     Pbc,
+    /// Phira package: a `.pez` archive. Read only.
+    Pez,
+    /// AstroDX package: an `.adx` archive. Read only.
+    Adx,
 }
 
 impl Format {
-    /// The name used in the JavaScript API and in the CLI: `urc`, `simai`, `ma2`, `rpe`, `pec`, `pgr` or `pbc`.
+    /// The name used in the JavaScript API and in the CLI: `urc`, `simai`, `ma2`, `rpe`, `pec`, `pgr`, `pbc`, `pez`
+    /// or `adx`.
     pub fn name(self) -> &'static str {
         match self {
             Self::Urc => "urc",
@@ -70,6 +75,8 @@ impl Format {
             Self::Pec => "pec",
             Self::Pgr => "pgr",
             Self::Pbc => "pbc",
+            Self::Pez => "pez",
+            Self::Adx => "adx",
         }
     }
 
@@ -87,13 +94,15 @@ impl Format {
             "pec" => Ok(Self::Pec),
             "pgr" => Ok(Self::Pgr),
             "pbc" => Ok(Self::Pbc),
+            "pez" => Ok(Self::Pez),
+            "adx" => Ok(Self::Adx),
             other => Err(ApiError::UnknownFormat(other.to_owned())),
         }
     }
 
     fn adapter(self) -> Option<&'static dyn ChartFormat> {
         match self {
-            Self::Urc => None,
+            Self::Urc | Self::Pez | Self::Adx => None,
             Self::Simai => Some(&Simai),
             Self::Ma2 => Some(&Ma2),
             Self::Rpe => Some(&Rpe),
@@ -120,9 +129,15 @@ pub fn parse_target(name: &str) -> Result<Target, ApiError> {
 /// Why a request failed.
 #[derive(Debug, Error)]
 pub enum ApiError {
-    /// The format name is not `urc`, `simai`, `ma2`, `rpe`, `pec`, `pgr` or `pbc`.
-    #[error("unknown format `{0}`; use urc, simai, ma2, rpe, pec, pgr or pbc")]
+    /// The format name is not `urc`, `simai`, `ma2`, `rpe`, `pec`, `pgr`, `pbc`, `pez` or `adx`.
+    #[error("unknown format `{0}`; use urc, simai, ma2, rpe, pec, pgr, pbc, pez or adx")]
     UnknownFormat(String),
+    /// The format is read but not written here.
+    #[error("{0} packages are read only here; write the chart with `urg convert`, or export rpe or simai")]
+    ReadOnly(&'static str),
+    /// A level was asked for in something that is not an AstroDX package.
+    #[error("a level can only be picked in an AstroDX package, not in {0}")]
+    LevelOutsidePackage(&'static str),
     /// The playfield name is not `ring` or `lines`.
     #[error("unknown playfield `{0}`; use ring or lines")]
     UnknownTarget(String),
@@ -146,12 +161,27 @@ pub enum ApiError {
     Json(#[from] serde_json::Error),
 }
 
-/// Tells which format some bytes are in: a ZIP archive or JSON with `"format": "urc"` is URC, then Simai, MA2,
-/// RPE, official Phigros JSON, PEC and Phira's binary charts are tried in turn.
+/// Tells which format some bytes are in. A ZIP archive is a Phira package when it holds a Phira chart and no
+/// `urc.json`, an AstroDX package when it holds `maidata.txt` and no `urc.json`, and URC otherwise. JSON with
+/// `"format": "urc"` is URC, then Simai, MA2, RPE, official Phigros JSON, PEC and Phira's binary charts are tried in
+/// turn.
 pub fn detect(bytes: &[u8]) -> Option<Format> {
     let start = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
     let urc_json = start.trim_start().starts_with('{') && start.contains("\"format\"") && start.contains("\"urc\"");
-    if bytes.starts_with(b"PK\x03\x04") || urc_json {
+    if bytes.starts_with(b"PK\x03\x04") {
+        let names = ArchiveFiles::open(Cursor::new(bytes), UnpackLimits::default())
+            .map(|files| files.names())
+            .unwrap_or_default();
+        Some(if names.iter().any(|name| name == package::DOCUMENT_FILE) {
+            Format::Urc
+        } else if urg_format_pez::is_package(&names) {
+            Format::Pez
+        } else if urg_format_adx::is_package(&names) {
+            Format::Adx
+        } else {
+            Format::Urc
+        })
+    } else if urc_json {
         Some(Format::Urc)
     } else if Simai.detect(bytes) {
         Some(Format::Simai)
@@ -177,6 +207,17 @@ pub struct Chart {
     source_map: SourceMap,
     format: Format,
     diagnostics: Vec<Diagnostic>,
+    package: Option<Package>,
+}
+
+/// Where in a package the chart was read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Package {
+    /// The folder that holds the chart, such as `Song/`, or empty for the top level. Resource paths are relative
+    /// to it.
+    pub root: String,
+    /// For an AstroDX package, every level folder in it, in the same form.
+    pub levels: Vec<String>,
 }
 
 impl Chart {
@@ -189,7 +230,43 @@ impl Chart {
     ///
     /// Returns an error when the format cannot be detected or the bytes cannot be read at all.
     pub fn read(bytes: &[u8], format: Option<Format>) -> Result<Self, ApiError> {
+        Self::read_level(bytes, format, None)
+    }
+
+    /// Reads a chart like [`Chart::read`]. In an AstroDX package, `level` picks the level folder, such as `Song` or
+    /// `Song/`, with an empty name for the top level; without it the first level is read.
+    ///
+    /// Packages are read without their resources: the document names them by paths relative to
+    /// [`Package::root`], and the page reads those files from the archive itself.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::read`], and [`ApiError::LevelOutsidePackage`] when `level` is given for any
+    /// other format.
+    pub fn read_level(bytes: &[u8], format: Option<Format>, level: Option<&str>) -> Result<Self, ApiError> {
         let format = format.or_else(|| detect(bytes)).ok_or(ApiError::UndetectedFormat)?;
+        if level.is_some() && format != Format::Adx {
+            return Err(ApiError::LevelOutsidePackage(format.name()));
+        }
+        if matches!(format, Format::Pez | Format::Adx) {
+            let mut files = ArchiveFiles::open(Cursor::new(bytes), UnpackLimits::default())?;
+            let names = files.names();
+            let mut read = |name: &str| files.read(name).ok();
+            let (output, root, levels) = if format == Format::Pez {
+                let imported = urg_format_pez::import(&names, &mut read)?;
+                (imported.output, imported.root, Vec::new())
+            } else {
+                let imported = urg_format_adx::import(&names, &mut read, level)?;
+                (imported.output, imported.root, urg_format_adx::levels(&names))
+            };
+            return Ok(Self {
+                document: output.document,
+                source_map: output.source_map,
+                format,
+                diagnostics: output.diagnostics,
+                package: Some(Package { root, levels }),
+            });
+        }
         match format.adapter() {
             None => {
                 let parsed = if bytes.starts_with(b"PK\x03\x04") {
@@ -209,6 +286,7 @@ impl Chart {
                     source_map: output.source_map,
                     format,
                     diagnostics: output.diagnostics,
+                    package: None,
                 })
             }
         }
@@ -221,7 +299,13 @@ impl Chart {
             source_map: SourceMap::new(),
             format: Format::Urc,
             diagnostics: Vec::new(),
+            package: None,
         }
+    }
+
+    /// For a chart read from a package, where in the package it was.
+    pub fn package(&self) -> Option<&Package> {
+        self.package.as_ref()
     }
 
     /// Returns the chart as a URC document.
@@ -267,8 +351,11 @@ impl Chart {
     ///
     /// # Errors
     ///
-    /// Returns an error when no chart can be written in the format.
+    /// Returns an error when no chart can be written in the format, and [`ApiError::ReadOnly`] for packages.
     pub fn export(&self, format: Format, chart: Option<String>) -> Result<(Vec<u8>, Vec<Diagnostic>), ApiError> {
+        if matches!(format, Format::Pez | Format::Adx) {
+            return Err(ApiError::ReadOnly(format.name()));
+        }
         match format.adapter() {
             None => Ok((package::document_to_json(&self.document)?, Vec::new())),
             Some(adapter) => {

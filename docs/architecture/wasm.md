@@ -24,9 +24,11 @@ import init, { Chart, detectFormat, version } from "./pkg/urg_wasm.js";
 await init();
 const bytes = new Uint8Array(await file.arrayBuffer());
 
-detectFormat(bytes);              // "urc"、"simai"、"ma2"、"rpe"、"pec"、"pgr"、"pbc" 或 undefined
-const chart = Chart.read(bytes);  // 可传第二个参数指定格式
+detectFormat(bytes);              // "urc"、"simai"、"ma2"、"rpe"、"pec"、"pgr"、"pbc"、"pez"、"adx" 或 undefined
+const chart = Chart.read(bytes);  // 第二个参数可指定格式，第三个参数可选 AstroDX 包中的关卡
 chart.format;                     // 读取时的格式，转换结果为 "urc"
+chart.packageRoot;                // 谱面包中谱面所在的文件夹，如 "Song/"；不是谱面包时为 undefined
+JSON.parse(chart.levels());       // AstroDX 包中的全部关卡文件夹，如 ["A/", "B/"]
 JSON.parse(chart.diagnostics());  // 读取时发现的问题，尽量定位到源文件的行列
 JSON.parse(chart.validate());     // 结构校验
 JSON.parse(chart.toUrcJson());    // URC 文档
@@ -46,13 +48,13 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 
 | 接口 | 说明 |
 | --- | --- |
-| `detectFormat(bytes)` | ZIP 或含 `"format": "urc"` 的 JSON 识别为 URC，其次依次尝试 Simai、MA2、RPE、Phigros 官方 JSON、PEC 和 PBC |
-| `Chart.read(bytes, format?)` | 读取 URC 文本或 `.urc` 压缩包（只读 `urc.json`）、Simai、MA2、RPE、PEC、Phigros 官方 JSON 或 PBC。这六种格式中读不懂的部分记为诊断，URC 中不认识的字段和较新的次版本也记为诊断，不抛出异常；完全无法读取时抛出 `Error` |
+| `detectFormat(bytes)` | ZIP 压缩包中有 `urc.json` 时为 URC，否则含 Phira 谱面时为 `pez`、含 `maidata.txt` 时为 `adx`，都不是时仍按 URC 处理；含 `"format": "urc"` 的 JSON 为 URC，其次依次尝试 Simai、MA2、RPE、Phigros 官方 JSON、PEC 和 PBC |
+| `Chart.read(bytes, format?, level?)` | 读取 URC 文本或 `.urc` 压缩包（只读 `urc.json`）、Simai、MA2、RPE、PEC、Phigros 官方 JSON、PBC，以及 Phira（`.pez`）和 AstroDX（`.adx`）谱面包。谱面包只读谱面和信息文件，资源按相对 `packageRoot` 的路径列在文档中，由网页自己从压缩包取出，压缩包的检查与 CLI 解包相同。`level` 按文件夹名选 AstroDX 包里的关卡，规则同 `urg --level`，不给时读第一个；用在其他格式上时抛出异常。这六种格式中读不懂的部分记为诊断，URC 中不认识的字段和较新的次版本也记为诊断，不抛出异常；完全无法读取时抛出 `Error` |
 | `chart.convert(target, options?)` | `target` 为 `ring` 或 `lines`。`options` 是 JSON，字段与 Rust 的 `urg_converter::Options` 相同：`strategy`（`best_effort`、`strict`、`gameplay`、`presentation`）、`lanes`（`screen`、`line`）、`lane_width`、`drags`（`slide`、`tap`）、`flicks`（`break_ex`、`break`、`ex`、`tap`）、`touches`（`hover`、`line`、`converge`）、`stars`（`plain`、`spin`）、`fireworks`（`none`、`lines`），缺少的字段取所选策略的默认值。严格转换遇到无法准确表达的内容时抛出异常 |
 | `chart.diff(other)`、`chart.diffText(other)` | 列出从 `chart` 到 `other` 的差异，忽略对象 ID，规则见[用户手册](../user-guide.md#用命令行处理谱面)中的 `urg diff`。`diff` 返回含 `entries` 和 `summary` 的 JSON，与 `urg diff --json` 相同；`diffText` 返回与 `urg diff` 相同的文本 |
 | `conversion.reportHtml(source)` | 转换报告写成独立的网页，与 `urg convert --report 报告.html` 相同；`source` 显示在标题中 |
 | `conversion.takeChart()` | 取出转换后的谱面，只能取一次 |
-| `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai`、`ma2`、`rpe`、`pec`、`pgr` 和 `pbc` 写出对应文件 |
+| `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai`、`ma2`、`rpe`、`pec`、`pgr` 和 `pbc` 写出对应文件。`pez` 和 `adx` 只读，写出时抛出异常 |
 | `version()` | 库的版本号 |
 
 ## Rust 接口
@@ -62,5 +64,5 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 ## 暂缓
 
 - 生成并发布 npm 包、TypeScript 类型说明。`wasm-bindgen` 已生成 `.d.ts`，打包方式随 JavaScript SDK 确定。
-- 带资源的 `.urc` 打包。网页需要先把资源交给库，接口待网页转换工具设计时确定。
+- 带资源的 `.urc`、`.pez` 和 `.adx` 打包。网页需要先把资源交给库，接口待网页转换工具设计时确定（D59）。
 - 在 Web Worker 中运行大谱面转换的示例。
