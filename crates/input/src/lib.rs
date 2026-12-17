@@ -10,6 +10,8 @@
 //! held, since a held key is not a new press, and [`Keyboard::release_all`] lets go of every key when the window
 //! loses focus, so that no hold stays down without a key.
 //!
+//! [`shortcuts`] binds keys, gamepad buttons and touch gestures to interface commands per scene, and checks them.
+//!
 //! ```
 //! use urg_input::{Action, Bindings, Keyboard};
 //!
@@ -20,6 +22,8 @@
 //! assert_eq!(keyboard.press(&bindings, "KeyD"), None);
 //! assert_eq!(keyboard.release(&bindings, "KeyD"), Some(Action::Ring { key: 3 }));
 //! ```
+
+pub mod shortcuts;
 
 use std::collections::BTreeSet;
 

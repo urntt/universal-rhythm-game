@@ -359,6 +359,24 @@ pub fn plugin_update(
     serde_json::to_string(&update).map_err(|error| js_error(&error.into()))
 }
 
+/// The default interface shortcuts (D159) as a JSON array `[{scene, trigger, command}]`. `scene` is `navigation`,
+/// `preview`, `editor` or `play`; `trigger` is `{device: "keyboard", code, modifiers}` with modifiers `primary`
+/// (Command on Apple systems, Control elsewhere), `shift` and `alt`, `{device: "gamepad", button}` by the standard
+/// gamepad layout, or `{device: "touch", gesture}`.
+#[wasm_bindgen(js_name = defaultShortcuts)]
+pub fn default_shortcuts() -> Result<String, JsError> {
+    serde_json::to_string(&urg_input::shortcuts::Shortcuts::defaults()).map_err(|error| js_error(&error.into()))
+}
+
+/// What makes `shortcuts`, or the defaults without them, confusing or leaves a device stuck (D159), with the play
+/// keys `bindings` as `new KeyBindings` takes them, as JSON `[{problem, ...}]`: `conflict`, `unreachable`,
+/// `gesture_in_play` or `taken_by_play`. Throws for shortcuts or bindings that cannot be read.
+#[wasm_bindgen(js_name = checkShortcuts)]
+pub fn check_shortcuts(shortcuts: Option<String>, bindings: &str) -> Result<String, JsError> {
+    let problems = crate::check_shortcuts(shortcuts.as_deref(), bindings).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&problems).map_err(|error| js_error(&error.into()))
+}
+
 /// The options of an embedded `<urg-player>` (D158) from its attributes as a JSON object of strings, as JSON
 /// `{options, warnings}`: `options` is `{src, chart, gameplay, mode, start, end, rate, autoplay, muted, is_looping,
 /// controls}`, or `null` without `src`, and each warning is `{attribute, reason}` for an attribute ignored. Throws for

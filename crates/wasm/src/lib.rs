@@ -294,6 +294,9 @@ pub enum ApiError {
     /// A video clip or sync thresholds are not JSON as `videoFrameAt` and `videoAction` take them.
     #[error("invalid video data: {0}")]
     Video(serde_json::Error),
+    /// Shortcuts are not a JSON array of shortcuts (D159).
+    #[error("invalid shortcuts: {0}")]
+    Shortcuts(serde_json::Error),
     /// The attributes of an embedded player are not a JSON object of strings (D158).
     #[error("invalid player attributes: {0}")]
     Embed(serde_json::Error),
@@ -2517,6 +2520,24 @@ pub fn plugin_update(
         &releases,
         &plugin_api(api)?,
     ))
+}
+
+/// What makes the interface shortcuts `shortcuts`, or the defaults without them, confusing or leaves a device stuck,
+/// with the play keys `bindings` as [`key_bindings`] reads them (`urg_input::shortcuts`, D159).
+///
+/// # Errors
+///
+/// [`ApiError::Shortcuts`] for shortcuts that are not such JSON and [`ApiError::KeyBindings`] for bad bindings.
+pub fn check_shortcuts(
+    shortcuts: Option<&str>,
+    bindings: &str,
+) -> Result<Vec<urg_input::shortcuts::Problem>, ApiError> {
+    let shortcuts = shortcuts
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(ApiError::Shortcuts)?
+        .unwrap_or_else(urg_input::shortcuts::Shortcuts::defaults);
+    Ok(urg_input::shortcuts::check(&shortcuts, &key_bindings(bindings)?))
 }
 
 /// The options of an embedded `<urg-player>` from its attributes (`embed`, D158).

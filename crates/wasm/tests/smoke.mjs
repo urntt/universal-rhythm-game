@@ -617,6 +617,10 @@ assert.deepEqual(JSON.parse(urg.pluginUpdate("base", plugins, JSON.stringify([{ 
     is_breaking: true,
     breaks: ["extra"],
 });
+const shortcuts = JSON.parse(urg.defaultShortcuts());
+assert.ok(shortcuts.some((shortcut) => shortcut.scene === "play" && shortcut.command === "pause"));
+assert.deepEqual(JSON.parse(urg.checkShortcuts(undefined, "ring_letters")), []);
+assert.equal(JSON.parse(urg.checkShortcuts("[]", "ring_letters"))[0].problem, "unreachable");
 const attributes = JSON.stringify({ src: "song.urc", start: "30", rate: "fast", controls: "" });
 const embed = JSON.parse(urg.embedOptions(attributes));
 assert.equal(embed.options.start, 30);

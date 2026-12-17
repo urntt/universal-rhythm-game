@@ -1477,6 +1477,21 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn shortcuts_are_checked_against_the_play_keys() {
+    assert_eq!(crate::check_shortcuts(None, "ring_letters").unwrap(), []);
+    let mine = r#"[{"scene": "play", "trigger": {"device": "keyboard", "code": "Escape"}, "command": "pause"}]"#;
+    let problems = crate::check_shortcuts(Some(mine), "full_screen").unwrap();
+    assert_eq!(
+        problems.last(),
+        Some(&urg_input::shortcuts::Problem::TakenByPlay { code: "Escape".into() })
+    );
+    assert!(matches!(
+        crate::check_shortcuts(Some("{}"), "full_screen"),
+        Err(crate::ApiError::Shortcuts(_))
+    ));
+}
+
+#[test]
 fn embedded_players_read_their_attributes() {
     let embed = crate::embed_options(r#"{"src": "a.urc", "rate": "2", "autoplay": "", "muted": ""}"#).unwrap();
     let options = embed.options.unwrap();

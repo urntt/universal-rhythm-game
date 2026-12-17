@@ -280,6 +280,19 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 提交后，在反馈历史中查看进度、订阅通知、回复维护者、补充信息或重新开启问题。维护者可以把问题同步到 GitHub Issues，私有内容不会随之公开。历史崩溃报告的上传状态可单独查看。
 
+## 自定义快捷键和手势
+
+在设置中可以按场景分别更改快捷键和手势：界面导航、谱面预览、制谱工作台和正式游玩。键盘、手柄和街机控制器都能单独操作整个界面，默认用方向键或十字键移动焦点，`Enter` 或 A 键确认，`Esc` 或 B 键返回，`M` 或 Start 键打开菜单。制谱快捷键在 macOS 上用 Command，在其他系统上用 Ctrl，例如撤销为 Command+Z 或 Ctrl+Z。
+
+保存前，URG 会检查以下问题：
+
+- 同一场景中一个按键、按钮或手势对应两种操作。
+- 键盘或手柄缺少移动焦点、确认、返回或打开菜单的操作，只用这种设备时无法走完界面。
+- 正式游玩中绑定了暂停以外的手势，可能干扰音符判定。
+- 游玩时的快捷键与游玩键位重复。
+
+快捷键配置可以保存为预设，随时切换、导入、导出或恢复默认设置。
+
 ## 检查延迟和音画同步
 
 在设置中打开校准中心，手动启动自检。自检不会自动更改校准值。
@@ -615,6 +628,19 @@ You can submit feedback without signing in or creating a GitHub account. If you'
 A title can be up to 120 characters and the text up to 20,000. Each report can carry up to 10 attachments, 200 MB in total.
 
 Open your feedback history to check progress, subscribe to updates, reply to maintainers, add details, or reopen an issue. Maintainers can sync issues to GitHub Issues without making private content public. You can check the upload status of past crash reports separately.
+
+## Customize shortcuts and gestures
+
+In Settings, you can change shortcuts and gestures separately for each scene: interface navigation, chart preview, the chart editor, and gameplay. A keyboard, a gamepad, or an arcade controller can each operate the whole interface on its own. By default, the arrow keys or D-pad move the focus, `Enter` or A confirms, `Esc` or B goes back, and `M` or Start opens the menu. Editor shortcuts use Command on macOS and Ctrl elsewhere, so Undo is Command+Z or Ctrl+Z.
+
+Before saving, URG checks for these problems:
+
+- One key, button, or gesture does two things in the same scene.
+- The keyboard or gamepad can't move the focus, confirm, go back, or open the menu, so you couldn't get around with that device alone.
+- A gesture other than Pause is bound during gameplay, where it could get in the way of notes.
+- A gameplay shortcut uses a key that's already bound for playing.
+
+You can save shortcut setups as presets, then switch, import, export, or restore the defaults at any time.
 
 ## Check latency and audio sync
 
