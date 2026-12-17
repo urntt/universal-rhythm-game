@@ -422,6 +422,52 @@ pub fn compare_versions(older: &str, newer: &str) -> Result<String, JsError> {
     serde_json::to_string(&changes).map_err(|error| js_error(&error.into()))
 }
 
+/// `beat`, such as `"0.3"` or `"5/3"`, moved to the nearest line of a grid of `divisions` parts per beat (D178),
+/// as a beat string such as `"1/4"`. 4 is sixteenth notes in 4/4 and 3 eighth-note triplets; a beat halfway
+/// between two lines goes to the later one and a beat before 0 goes to 0. Throws for a beat that cannot be read
+/// or `divisions` outside 1 to 1920.
+#[wasm_bindgen(js_name = snapBeat)]
+pub fn snap_beat(beat: &str, divisions: u32) -> Result<String, JsError> {
+    Ok(crate::snap_beat(beat, divisions)
+        .map_err(|error| js_error(&error))?
+        .to_string())
+}
+
+/// `beat` moved by `steps` grid steps of `divisions` parts per beat, later for positive steps (D178), for arrow
+/// keys and nudge buttons. A beat between lines first goes to the line on the side it moves to. Throws as
+/// `snapBeat` does.
+#[wasm_bindgen(js_name = stepBeat)]
+pub fn step_beat(beat: &str, divisions: u32, steps: i32) -> Result<String, JsError> {
+    Ok(crate::step_beat(beat, divisions, steps.into())
+        .map_err(|error| js_error(&error))?
+        .to_string())
+}
+
+/// The beat a dragged note goes to (D178). `drag` is JSON `{origin, units_per_beat, grid}`: the held note's beat
+/// when the drag started, how many screen units one beat takes and the grid's divisions, or `null` to place
+/// freely. `distance` is how far the pointer has moved along the timeline. With `fine`, the note moves a quarter as
+/// far and snaps to a grid four times as fine, for precise touch editing. Throws for a drag that cannot be read or
+/// a distance that does not fit.
+#[wasm_bindgen(js_name = dragBeat)]
+pub fn drag_beat(drag: &str, distance: f64, fine: bool) -> Result<String, JsError> {
+    Ok(crate::drag_beat(drag, distance, fine)
+        .map_err(|error| js_error(&error))?
+        .to_string())
+}
+
+/// The coarsest grid, in divisions per beat, that all of `beats` are on, or `undefined` when it would need more
+/// than 1920 (D178), to show which grid an imported chart was written in. Throws for a beat that cannot be read.
+#[wasm_bindgen(js_name = finestDivision)]
+pub fn finest_division(beats: Vec<String>) -> Result<Option<u32>, JsError> {
+    crate::finest_division(&beats).map_err(|error| js_error(&error))
+}
+
+/// The divisions per beat the editor offers first, as an array from 1 to 64, triplets included (D178).
+#[wasm_bindgen(js_name = commonDivisions)]
+pub fn common_divisions() -> Vec<u32> {
+    urg_editor::snap::COMMON_DIVISIONS.to_vec()
+}
+
 /// Syncs a note mapped to another playfield with a new mapping result (D170), as JSON `{link, outcomes}`. `link` is
 /// JSON `{attributes: {name: {synced, value}}, is_unlinked}`, `mapped` is JSON `{name: value}` and values can be any
 /// JSON. `outcomes` lists the attributes that changed or conflict, `{outcome: "updated"}` or `{outcome: "conflict",

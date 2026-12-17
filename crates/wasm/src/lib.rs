@@ -217,6 +217,15 @@ pub enum ApiError {
     /// A saved undo history does not fit the chart (D177).
     #[error(transparent)]
     SavedHistory(#[from] urg_editor::HistoryError),
+    /// A beat to snap is not a beat such as `"3/2"` (D178).
+    #[error("invalid beat to snap: {0}")]
+    SnapBeat(urg_core::RationalError),
+    /// A drag is not JSON as `dragBeat` takes it (D178).
+    #[error("invalid drag: {0}")]
+    SnapDrag(serde_json::Error),
+    /// Snapping a beat to the grid failed (D178).
+    #[error(transparent)]
+    Snap(#[from] urg_editor::snap::SnapError),
     /// No chart of the document has the ID asked for, or the document has no charts.
     #[error("no chart has the ID `{0}`")]
     UnknownChart(String),
@@ -3306,4 +3315,52 @@ pub fn check_mods(json: &str) -> Result<ModCheckJson, ApiError> {
         blockers,
         categories: mods.iter().map(urg_gameplay::mods::Mod::category).collect(),
     })
+}
+
+fn snap_beat_text(beat: &str) -> Result<urg_core::Rational, ApiError> {
+    beat.parse().map_err(ApiError::SnapBeat)
+}
+
+/// `beat`, such as `"3/2"`, moved to the nearest line of a grid of `divisions` parts per beat
+/// (`urg_editor::snap`, D178).
+///
+/// # Errors
+///
+/// [`ApiError::SnapBeat`] for a beat that cannot be read and [`ApiError::Snap`] for a grid that cannot be made or a
+/// beat too large to snap.
+pub fn snap_beat(beat: &str, divisions: u32) -> Result<urg_core::Rational, ApiError> {
+    Ok(urg_editor::snap::Grid::new(divisions)?.snap(snap_beat_text(beat)?)?)
+}
+
+/// `beat` moved by `steps` steps of a grid of `divisions` parts per beat (`urg_editor::snap`, D178).
+///
+/// # Errors
+///
+/// As [`snap_beat`].
+pub fn step_beat(beat: &str, divisions: u32, steps: i64) -> Result<urg_core::Rational, ApiError> {
+    Ok(urg_editor::snap::Grid::new(divisions)?.step(snap_beat_text(beat)?, steps)?)
+}
+
+/// Where the drag `drag`, JSON `{origin, units_per_beat, grid}`, puts the held note after the pointer moved
+/// `distance` units (`urg_editor::snap::Drag`, D178).
+///
+/// # Errors
+///
+/// [`ApiError::SnapDrag`] for a drag that cannot be read and [`ApiError::Snap`] for a distance that does not fit.
+pub fn drag_beat(drag: &str, distance: f64, fine: bool) -> Result<urg_core::Rational, ApiError> {
+    let drag: urg_editor::snap::Drag = serde_json::from_str(drag).map_err(ApiError::SnapDrag)?;
+    Ok(drag.beat(distance, fine)?)
+}
+
+/// The coarsest grid, in divisions per beat, that every one of `beats` is on (`urg_editor::snap`, D178).
+///
+/// # Errors
+///
+/// [`ApiError::SnapBeat`] for a beat that cannot be read.
+pub fn finest_division(beats: &[String]) -> Result<Option<u32>, ApiError> {
+    let beats = beats
+        .iter()
+        .map(|beat| snap_beat_text(beat))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(urg_editor::snap::finest_division(beats).map(urg_editor::snap::Grid::divisions))
 }

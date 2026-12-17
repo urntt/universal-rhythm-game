@@ -39,7 +39,8 @@
 //! rotate out and which version to offer for recovery. [`sync`] keeps a note mapped to another playfield in step
 //! with its source, one attribute at a time, [`compare`] lists what differs between two versions,
 //! [`clipboard`] copies selected notes and lines from one chart into another, and [`overlay`] places the notes of
-//! other difficulties over the chart being edited.
+//! other difficulties over the chart being edited. [`snap`] keeps placed and dragged notes on a grid of beat
+//! divisions.
 //!
 //! The history can be browsed and jumped through with [`Project::go_to`], kept within a number of steps and a size,
 //! and saved with [`Project::save_history`] to carry on undoing after the project is closed and opened again
@@ -48,6 +49,7 @@
 pub mod clipboard;
 pub mod compare;
 pub mod overlay;
+pub mod snap;
 pub mod stress;
 pub mod sync;
 pub mod versions;

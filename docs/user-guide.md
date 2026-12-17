@@ -218,6 +218,12 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 选中音符或判定线后复制，切到另一个难度，在光标处粘贴。整条判定线会连同它的动画和音符一起复制，单独复制的判定线音符会放到你选中的判定线上。粘贴的内容可以一步撤销，之后与原来的音符互不影响。复制的判定线不保留父线，工作台会列出这些判定线，你可以重新指定父线。新建难度时，也可以直接复制整个已有难度。
 
+## 把音符放在节拍网格上
+
+放置和拖动音符时，音符会吸附到节拍网格上。网格把每拍等分，可在常用的 1、2、3、4、6、8、12、16、24、32、48、64 分之间切换，也可以输入任意细分，例如三连音用 3，十六分音符用 4，五连音用 5。拍位按精确分数保存，不会因为反复移动而偏离。用方向键或微调按钮可以把选中的音符前后移动一格；不在网格上的音符第一下先移到这一侧最近的网格线。
+
+用手指拖动时，打开精细模式后音符只移动手指距离的四分之一，并吸附到细四倍的网格，便于在小屏幕上准确放置。关闭吸附时，音符按 1/1920 拍放置。打开导入的谱面时，工作台会按谱面中所有音符的拍位推荐最合适的网格。
+
 ## 对照其他难度编辑
 
 编辑一个难度时，可以叠加显示其他难度的音符，对照节奏和手法，比如检查 Expert 的配置是否沿着 Master 的节奏简化。叠加的音符只供参考，不能选中或修改。各难度通常共用 BPM 和时间偏移，音符叠在相同的拍位上；某个难度单独改过 BPM 或偏移时，按音频中实际听到的时间对齐。使用另一首音乐的难度会单独标出，因为它的音符与当前听到的音乐对不上。
@@ -651,6 +657,12 @@ Select two versions in the version history to see what was added, removed and ch
 ## Copy notes and judgment lines between difficulties
 
 Select notes or judgment lines, copy them, switch to another difficulty and paste at the cursor. A whole judgment line comes with its animations and notes, and line notes copied on their own go on the judgment line you pick. You can undo a paste in one step, and the pasted notes are edited independently of the originals from then on. Copied judgment lines lose their parent line, and the workbench lists them so you can assign a parent again. To start a new difficulty, you can also copy a whole existing one.
+
+## Place notes on the beat grid
+
+Notes snap to the beat grid while you place and drag them. The grid divides each beat into equal parts; you can switch between the common 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48 and 64 divisions or enter any other, such as 3 for triplets, 4 for sixteenth notes or 5 for quintuplets. Beats are kept as exact fractions, so notes do not drift however often you move them. The arrow keys or the nudge buttons move the selected notes one grid step; a note off the grid first moves to the nearest line on that side.
+
+When you drag with a finger, fine mode moves the note a quarter of the distance your finger moves and snaps to a grid four times as fine, so you can place notes precisely on a small screen. With snapping turned off, notes are placed on 1/1920 beats. When you open an imported chart, the workbench suggests the grid that fits all its notes.
 
 ## Edit against other difficulties
 

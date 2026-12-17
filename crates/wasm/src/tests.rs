@@ -1886,3 +1886,18 @@ fn version_history_takes_json() {
     assert_eq!(crate::recovery_version(versions).unwrap().as_deref(), Some("a2"));
     assert!(crate::recovery_version("{}").is_err());
 }
+
+#[test]
+fn beats_snap_to_the_grid() {
+    let r = |text: &str| text.parse::<urg_core::Rational>().unwrap();
+    assert_eq!(crate::snap_beat("0.3", 4).unwrap(), r("1/4"));
+    assert_eq!(crate::step_beat("1/3", 3, 2).unwrap(), r("1"));
+    assert_eq!(
+        crate::drag_beat(r#"{"origin": "2", "units_per_beat": 100, "grid": 4}"#, 60.0, false).unwrap(),
+        r("5/2")
+    );
+    assert_eq!(crate::finest_division(&["1/2".into(), "1/3".into()]).unwrap(), Some(6));
+    assert!(matches!(crate::snap_beat("x", 4), Err(ApiError::SnapBeat(_))));
+    assert!(matches!(crate::snap_beat("1", 0), Err(ApiError::Snap(_))));
+    assert!(matches!(crate::drag_beat("5", 1.0, false), Err(ApiError::SnapDrag(_))));
+}

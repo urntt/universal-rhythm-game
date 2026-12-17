@@ -709,6 +709,14 @@ assert.equal(layers[0].notes.length, JSON.parse(overlaid.toUrcJson()).charts[0].
 assert.equal(layers[0].same_music, true);
 assert.throws(() => overlaid.overlay([overlaidId], "x", "1"), /invalid overlay beat/);
 assert.throws(() => overlaid.overlay(["none"], "0", "1"), /no chart has the ID/);
+assert.equal(urg.snapBeat("0.3", 4), "1/4");
+assert.equal(urg.stepBeat("0.3", 4, -1), "1/4");
+assert.equal(urg.dragBeat(JSON.stringify({ origin: "2", units_per_beat: 100, grid: 4 }), 60, true), "17/8");
+assert.equal(urg.finestDivision(["1/2", "1/3"]), 6);
+assert.equal(urg.finestDivision(["1/1921"]), undefined);
+assert.deepEqual(Array.from(urg.commonDivisions()).slice(0, 4), [1, 2, 3, 4]);
+assert.throws(() => urg.snapBeat("1", 0), /1 to 1920 divisions/);
+assert.throws(() => urg.dragBeat("5", 1, false), /invalid drag/);
 const olderVersion = JSON.parse(chart.toUrcJson());
 const newerVersion = structuredClone(olderVersion);
 newerVersion.charts[0].ring.notes.shift();
