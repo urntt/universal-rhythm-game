@@ -18,15 +18,23 @@
 //!
 //! The windows are in real seconds, so at half speed they cover twice the song time. Fake notes are not judged.
 //! Ring charts have no judgment lines; convert them first.
+//!
+//! [`KeyJudge::with_zones`] makes the zone mode of VISION from the same rules: the screen is split into strips of
+//! equal width from left to right, each note belongs to the strip where it meets its line at its time, and the keys
+//! of each strip play only its notes, each strip as one full-screen judge of its own.
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 use urg_playback::Timeline;
+use urg_urc::animation::Poser;
 use urg_urc::line::LineNoteKind;
 use urg_urc::{Chart, ObjectId};
 
 use crate::JudgeError;
+
+/// The most zones a screen can be split into.
+pub const MAX_ZONES: u8 = 16;
 
 /// The judgment windows, in real seconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -112,6 +120,7 @@ enum State {
 struct Note {
     id: ObjectId,
     line: usize,
+    zone: usize,
     kind: Kind,
     time: f64,
     state: State,
@@ -171,16 +180,18 @@ impl Ord for Timer {
 pub struct KeyJudge {
     /// Sorted by time, then by line, then by place in the line.
     notes: Vec<Note>,
-    /// Taps and Holds in order. Judging is always in this order, so those before `next_head` are all judged.
-    heads: Vec<usize>,
-    next_head: usize,
-    /// Drags and Flicks in order, for finding the ones a new press catches.
-    moving: Vec<usize>,
+    /// The Taps and Holds of each zone in order. Judging is always in this order, so those before `next_head` are
+    /// all judged.
+    heads: Vec<Vec<usize>>,
+    next_head: Vec<usize>,
+    /// The Drags and Flicks of each zone in order, for finding the ones a new press catches.
+    moving: Vec<Vec<usize>>,
     /// Holds whose head was hit and that are not judged yet.
     holding: Vec<usize>,
     timers: BinaryHeap<Timer>,
     timers_made: u64,
-    keys_down: u32,
+    /// How many keys of each zone are down.
+    keys_down: Vec<u32>,
     reached: f64,
     rate: f64,
     limits: Limits,
@@ -203,41 +214,77 @@ impl KeyJudge {
     ///
     /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero.
     pub fn with_limits(chart: &Chart, rate: f64, limits: Limits) -> Result<Self, JudgeError> {
+        Self::with_zones(chart, rate, limits, 1)
+    }
+
+    /// A judge for the zone mode, with the screen split into `zones` strips of equal width, numbered from 0 on the
+    /// left. A note belongs to the strip where it meets its line at its time; notes off the screen belong to the
+    /// strip at that edge. Each strip is judged as the full-screen mode judges the whole screen, with its own keys:
+    /// [`KeyJudge::press_zone`] and the other zone inputs say which strip a key plays. One zone is the full-screen
+    /// mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero, and
+    /// [`JudgeError::InvalidZones`] when `zones` is not from 1 to [`MAX_ZONES`].
+    pub fn with_zones(chart: &Chart, rate: f64, limits: Limits, zones: u8) -> Result<Self, JudgeError> {
         if !rate.is_finite() || rate <= 0.0 {
             return Err(JudgeError::InvalidRate(rate));
         }
+        if !(1..=MAX_ZONES).contains(&zones) {
+            return Err(JudgeError::InvalidZones(zones));
+        }
+        let zones = usize::from(zones);
         let timeline = Timeline::new(chart.timing.tempo.clone(), chart.timing.offset);
         let mut notes = Vec::new();
-        for (line, judge_line) in chart.lines.iter().flat_map(|lines| lines.lines.iter().enumerate()) {
-            for note in judge_line.notes.iter().filter(|note| !note.is_fake) {
-                let time = timeline.seconds_at(note.beat);
-                let kind = match note.kind {
-                    LineNoteKind::Tap => Kind::Tap,
-                    LineNoteKind::Drag => Kind::Drag,
-                    LineNoteKind::Flick => Kind::Flick,
-                    LineNoteKind::Hold => Kind::Hold {
-                        end: timeline.seconds_at(note.end_beat).max(time),
-                    },
+        if let Some(playfield) = &chart.lines {
+            let poser = (zones > 1).then(|| Poser::new(playfield));
+            let width = playfield.canvas_width;
+            let zone_of = |line: usize, note: &urg_urc::line::LineNote| {
+                let Some(poser) = &poser else {
+                    return 0;
                 };
-                notes.push(Note {
-                    id: note.id,
-                    line,
-                    kind,
-                    time,
-                    state: State::Waiting,
-                });
+                let x = poser.pose(line, note.beat).point_along(note.position_x).0;
+                let place = (x / width + 0.5) * zones as f64;
+                if place.is_finite() {
+                    // The cast saturates, and a NaN is caught above.
+                    (place.floor().max(0.0) as usize).min(zones - 1)
+                } else {
+                    0
+                }
+            };
+            for (line, judge_line) in playfield.lines.iter().enumerate() {
+                for note in judge_line.notes.iter().filter(|note| !note.is_fake) {
+                    let time = timeline.seconds_at(note.beat);
+                    let kind = match note.kind {
+                        LineNoteKind::Tap => Kind::Tap,
+                        LineNoteKind::Drag => Kind::Drag,
+                        LineNoteKind::Flick => Kind::Flick,
+                        LineNoteKind::Hold => Kind::Hold {
+                            end: timeline.seconds_at(note.end_beat).max(time),
+                        },
+                    };
+                    notes.push(Note {
+                        id: note.id,
+                        line,
+                        zone: zone_of(line, note),
+                        kind,
+                        time,
+                        state: State::Waiting,
+                    });
+                }
             }
         }
         // A stable sort keeps line order, then the order within each line, for notes at the same time.
         notes.sort_by(|a, b| a.time.total_cmp(&b.time));
         let mut judge = Self {
-            heads: Vec::new(),
-            next_head: 0,
-            moving: Vec::new(),
+            heads: vec![Vec::new(); zones],
+            next_head: vec![0; zones],
+            moving: vec![Vec::new(); zones],
             holding: Vec::new(),
             timers: BinaryHeap::new(),
             timers_made: 0,
-            keys_down: 0,
+            keys_down: vec![0; zones],
             reached: f64::NEG_INFINITY,
             rate,
             limits,
@@ -248,9 +295,9 @@ impl KeyJudge {
         for index in 0..judge.notes.len() {
             let note = judge.notes[index];
             match note.kind {
-                Kind::Tap | Kind::Hold { .. } => judge.heads.push(index),
+                Kind::Tap | Kind::Hold { .. } => judge.heads[note.zone].push(index),
                 Kind::Drag | Kind::Flick => {
-                    judge.moving.push(index);
+                    judge.moving[note.zone].push(index);
                     judge.schedule(note.time - bad, index, TimerKind::Open);
                     judge.schedule(note.time, index, TimerKind::Hit);
                 }
@@ -270,9 +317,19 @@ impl KeyJudge {
         &self.judgments
     }
 
-    /// How many keys are down.
-    pub const fn keys_down(&self) -> u32 {
-        self.keys_down
+    /// How many keys are down, in all zones.
+    pub fn keys_down(&self) -> u32 {
+        self.keys_down.iter().sum()
+    }
+
+    /// How many zones the screen is split into: 1 in the full-screen mode.
+    pub fn zone_count(&self) -> usize {
+        self.keys_down.len()
+    }
+
+    /// The zone of each judged note, by its ID, in time order.
+    pub fn zones(&self) -> impl Iterator<Item = (ObjectId, usize)> + '_ {
+        self.notes.iter().map(|note| (note.id, note.zone))
     }
 
     /// The score of the judgments so far.
@@ -284,51 +341,28 @@ impl KeyJudge {
         score
     }
 
-    /// A new key press at song time `at`. A key that repeats while held is not a new press.
+    /// A new key press at song time `at`, in zone 0, which is the whole screen in the full-screen mode. A key that
+    /// repeats while held is not a new press.
     ///
     /// # Errors
     ///
     /// Returns [`JudgeError::NotFinite`] for a time that is not finite and [`JudgeError::InputInThePast`] for a time
     /// before the last input or the last [`KeyJudge::advance`]; the judge is left as it was.
     pub fn press(&mut self, at: f64) -> Result<(), JudgeError> {
-        self.settle_before(at)?;
-        self.keys_down = self.keys_down.saturating_add(1);
-        for &index in &self.holding {
-            if let State::Holding { released, .. } = &mut self.notes[index].state {
-                *released = None;
-            }
-        }
-        self.hit_head(at);
-        self.catch_moving(at);
-        Ok(())
+        self.press_zone(0, at)
     }
 
-    /// A key going up at song time `at`. Going up with no key down is ignored.
+    /// A key going up at song time `at`, in zone 0. Going up with no key down is ignored.
     ///
     /// # Errors
     ///
     /// The same as [`KeyJudge::press`].
     pub fn release(&mut self, at: f64) -> Result<(), JudgeError> {
-        self.settle_before(at)?;
-        self.keys_down = self.keys_down.saturating_sub(1);
-        if self.keys_down > 0 {
-            return Ok(());
-        }
-        let tolerance = self.limits.release_tolerance;
-        for position in 0..self.holding.len() {
-            let index = self.holding[position];
-            let safe_from = self.safe_from(self.notes[index]);
-            if let State::Holding { released, .. } = &mut self.notes[index].state
-                && at < safe_from
-            {
-                *released = Some(at);
-                self.schedule(at + tolerance, index, TimerKind::Release);
-            }
-        }
-        Ok(())
+        self.release_zone(0, at)
     }
 
-    /// Sets how many keys are down at song time `at`, as when play picks up again after a pause.
+    /// Sets how many keys are down at song time `at`, as when play picks up again after a pause, in zone 0; in the
+    /// zone mode no key of the other zones is down after it.
     ///
     /// A pause stops the judge where it is: while the song is rewound and replayed up to the pause point, the inputs
     /// are not given to the judge, so they score nothing and cause no Miss. When play reaches the pause point again,
@@ -340,23 +374,108 @@ impl KeyJudge {
     ///
     /// The same as [`KeyJudge::press`].
     pub fn hold_keys(&mut self, at: f64, count: u32) -> Result<(), JudgeError> {
+        self.hold_zone_keys(at, &[count])
+    }
+
+    /// A new key press of zone `zone` at song time `at`: it tries the earliest unjudged Tap or Hold head of that zone
+    /// and catches the Drags and Flicks of that zone within reach.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JudgeError::InvalidZone`] for a zone the screen does not have, and otherwise the errors of
+    /// [`KeyJudge::press`].
+    pub fn press_zone(&mut self, zone: usize, at: f64) -> Result<(), JudgeError> {
+        self.check_zone(zone)?;
         self.settle_before(at)?;
-        let was_down = self.keys_down > 0;
-        if count == 0 && was_down {
-            // Releasing the last key runs the release rules.
-            self.keys_down = 1;
-            return self.release(at);
-        }
-        self.keys_down = count;
-        if count > 0 && !was_down {
-            for &index in &self.holding {
-                if let State::Holding { released, .. } = &mut self.notes[index].state {
-                    *released = None;
-                }
-            }
-            self.catch_moving(at);
+        self.keys_down[zone] = self.keys_down[zone].saturating_add(1);
+        self.catch_holds(zone);
+        self.hit_head(zone, at);
+        self.catch_moving(zone, at);
+        Ok(())
+    }
+
+    /// A key of zone `zone` going up at song time `at`. Going up with no key of the zone down is ignored.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`KeyJudge::press_zone`].
+    pub fn release_zone(&mut self, zone: usize, at: f64) -> Result<(), JudgeError> {
+        self.check_zone(zone)?;
+        self.settle_before(at)?;
+        self.keys_down[zone] = self.keys_down[zone].saturating_sub(1);
+        if self.keys_down[zone] == 0 {
+            self.let_go(zone, at);
         }
         Ok(())
+    }
+
+    /// Sets how many keys of each zone are down at song time `at`, as [`KeyJudge::hold_keys`] does for one zone;
+    /// zones after the end of `counts` have none down.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JudgeError::InvalidZone`] when `counts` names more zones than the screen has, and otherwise the
+    /// errors of [`KeyJudge::press`].
+    pub fn hold_zone_keys(&mut self, at: f64, counts: &[u32]) -> Result<(), JudgeError> {
+        if counts.len() > self.zone_count() {
+            return Err(JudgeError::InvalidZone {
+                zone: counts.len() - 1,
+                zones: self.zone_count(),
+            });
+        }
+        self.settle_before(at)?;
+        for zone in 0..self.zone_count() {
+            let count = counts.get(zone).copied().unwrap_or(0);
+            let was_down = self.keys_down[zone] > 0;
+            self.keys_down[zone] = count;
+            if count == 0 && was_down {
+                self.let_go(zone, at);
+            } else if count > 0 && !was_down {
+                self.catch_holds(zone);
+                self.catch_moving(zone, at);
+            }
+        }
+        Ok(())
+    }
+
+    fn check_zone(&self, zone: usize) -> Result<(), JudgeError> {
+        if zone < self.zone_count() {
+            Ok(())
+        } else {
+            Err(JudgeError::InvalidZone {
+                zone,
+                zones: self.zone_count(),
+            })
+        }
+    }
+
+    /// A key of `zone` is down: its Holds are held again.
+    fn catch_holds(&mut self, zone: usize) {
+        for &index in &self.holding {
+            let note = &mut self.notes[index];
+            if note.zone == zone
+                && let State::Holding { released, .. } = &mut note.state
+            {
+                *released = None;
+            }
+        }
+    }
+
+    /// The last key of `zone` went up at `at`: its Holds start to run out of time.
+    fn let_go(&mut self, zone: usize, at: f64) {
+        let tolerance = self.limits.release_tolerance;
+        for position in 0..self.holding.len() {
+            let index = self.holding[position];
+            let safe_from = self.safe_from(self.notes[index]);
+            let note = &mut self.notes[index];
+            if note.zone == zone
+                && let State::Holding { released, .. } = &mut note.state
+                && at < safe_from
+            {
+                *released = Some(at);
+                self.schedule(at + tolerance, index, TimerKind::Release);
+            }
+        }
     }
 
     /// Settles everything that happened before song time `now`. Calling it is optional between inputs; it only makes
@@ -424,7 +543,7 @@ impl KeyJudge {
     fn run(&mut self, timer: Timer) {
         let note = self.notes[timer.note];
         match (timer.kind, note.state) {
-            (TimerKind::Open, State::Waiting) if self.keys_down > 0 => self.catch(timer.note, timer.at),
+            (TimerKind::Open, State::Waiting) if self.keys_down[note.zone] > 0 => self.catch(timer.note, timer.at),
             (TimerKind::Hit, State::Caught) => self.judge(timer.note, Grade::Perfect, timer.at, Some(0.0)),
             (TimerKind::Miss, State::Waiting) => self.judge(timer.note, Grade::Miss, timer.at, None),
             (
@@ -433,7 +552,7 @@ impl KeyJudge {
                     released: Some(released),
                     ..
                 },
-            ) if self.keys_down == 0
+            ) if self.keys_down[note.zone] == 0
                 && released + self.limits.release_tolerance == timer.at
                 && timer.at < self.safe_from(note) =>
             {
@@ -447,16 +566,17 @@ impl KeyJudge {
         }
     }
 
-    /// Tries the earliest unjudged Tap or Hold head against a press at `at`.
-    fn hit_head(&mut self, at: f64) {
-        while self
-            .heads
-            .get(self.next_head)
+    /// Tries the earliest unjudged Tap or Hold head of `zone` against a press at `at`.
+    fn hit_head(&mut self, zone: usize, at: f64) {
+        let heads = &self.heads[zone];
+        let next = &mut self.next_head[zone];
+        while heads
+            .get(*next)
             .is_some_and(|&index| self.notes[index].state != State::Waiting)
         {
-            self.next_head += 1;
+            *next += 1;
         }
-        let Some(&index) = self.heads.get(self.next_head) else {
+        let Some(&index) = heads.get(*next) else {
             return;
         };
         let note = self.notes[index];
@@ -486,13 +606,14 @@ impl KeyJudge {
         }
     }
 
-    /// Catches every Drag and Flick within reach of a press at `at`.
-    fn catch_moving(&mut self, at: f64) {
+    /// Catches every Drag and Flick of `zone` within reach of a press at `at`.
+    fn catch_moving(&mut self, zone: usize, at: f64) {
         let bad = self.window(self.limits.bad);
-        let first = self.moving.partition_point(|&index| self.notes[index].time < at - bad);
-        let last = self.moving.partition_point(|&index| self.notes[index].time <= at + bad);
+        let moving = &self.moving[zone];
+        let first = moving.partition_point(|&index| self.notes[index].time < at - bad);
+        let last = moving.partition_point(|&index| self.notes[index].time <= at + bad);
         for position in first..last {
-            let index = self.moving[position];
+            let index = self.moving[zone][position];
             if self.notes[index].state == State::Waiting {
                 self.catch(index, at);
             }
@@ -640,6 +761,22 @@ mod tests {
             .document
             .charts
             .remove(0)
+    }
+
+    /// A chart as [`chart`] gives, with each note at the canvas position `x` of its line, which stays at the
+    /// center of the screen.
+    fn placed(notes: &[(u8, u32, u32, f64)]) -> Chart {
+        let mut chart = chart(
+            &notes
+                .iter()
+                .map(|&(kind, beat, end, _)| (kind, beat, end, false))
+                .collect::<Vec<_>>(),
+        );
+        let line = &mut chart.lines.as_mut().expect("the chart has lines").lines[0];
+        for (note, &(.., x)) in line.notes.iter_mut().zip(notes) {
+            note.position_x = x;
+        }
+        chart
     }
 
     fn grades(judge: &KeyJudge) -> Vec<(Grade, f64)> {
@@ -900,43 +1037,135 @@ mod tests {
         assert_eq!(Score::new(0).score(), 1_000_000);
     }
 
+    #[test]
+    fn zones_split_the_screen_and_take_their_own_keys() {
+        // Taps at 0.5 s in zones 0 and 3, a Hold from 1 s to 2 s in zone 1, a Drag at 1.5 s in zone 2 and a Tap at
+        // 2.5 s off the right edge, in zone 3.
+        let notes = placed(&[
+            (1, 1, 1, -500.0),
+            (1, 1, 1, 500.0),
+            (2, 2, 4, -100.0),
+            (4, 3, 3, 100.0),
+            (1, 5, 5, 2000.0),
+        ]);
+        let mut judge = KeyJudge::with_zones(&notes, 1.0, Limits::PHIRA, 4).unwrap();
+        assert_eq!(judge.zone_count(), 4);
+        let zones: Vec<usize> = judge.zones().map(|(_, zone)| zone).collect();
+        assert_eq!(zones, [0, 3, 1, 2, 3]);
+        judge.press_zone(3, 0.5).unwrap();
+        judge.press_zone(0, 0.5).unwrap();
+        assert_eq!(judge.keys_down(), 2);
+        judge.release_zone(3, 0.55).unwrap();
+        judge.release_zone(0, 0.55).unwrap();
+        // A key of zone 2 neither hits the Hold head of zone 1 nor holds it, but it catches the Drag of its zone.
+        judge.press_zone(2, 1.0).unwrap();
+        judge.release_zone(2, 1.6).unwrap();
+        judge.press_zone(3, 2.5).unwrap();
+        judge.finish();
+        assert_eq!(
+            grades(&judge).iter().map(|&(grade, _)| grade).collect::<Vec<_>>(),
+            [
+                Grade::Perfect,
+                Grade::Perfect,
+                Grade::Miss,
+                Grade::Perfect,
+                Grade::Perfect
+            ]
+        );
+
+        // The Hold breaks when its own zone lets go, though a key of another zone is down.
+        let mut judge = KeyJudge::with_zones(&notes, 1.0, Limits::PHIRA, 4).unwrap();
+        judge.press_zone(1, 1.0).unwrap();
+        judge.press_zone(0, 1.1).unwrap();
+        judge.release_zone(1, 1.2).unwrap();
+        judge.advance(1.3);
+        assert!(
+            grades(&judge)
+                .iter()
+                .any(|&(grade, at)| grade == Grade::Miss && close(at, 1.25))
+        );
+
+        // Back at a pause point, the keys held in zone 1 hold the Hold again.
+        let mut judge = KeyJudge::with_zones(&notes, 1.0, Limits::PHIRA, 4).unwrap();
+        judge.press_zone(1, 1.0).unwrap();
+        judge.hold_zone_keys(1.2, &[0, 1]).unwrap();
+        judge.hold_zone_keys(1.21, &[]).unwrap();
+        judge.hold_zone_keys(1.23, &[0, 2]).unwrap();
+        judge.release_zone(1, 2.0).unwrap();
+        judge.finish();
+        let hold = judge
+            .judgments()
+            .iter()
+            .find(|judgment| judgment.id == notes_id(&notes, 2));
+        assert_eq!(hold.map(|judgment| judgment.grade), Some(Grade::Perfect));
+    }
+
+    fn notes_id(chart: &Chart, index: usize) -> ObjectId {
+        chart.lines.as_ref().expect("the chart has lines").lines[0].notes[index].id
+    }
+
+    #[test]
+    fn zones_must_be_on_the_screen() {
+        let notes = placed(&[(1, 1, 1, 0.0)]);
+        for zones in [0, MAX_ZONES + 1] {
+            assert!(matches!(
+                KeyJudge::with_zones(&notes, 1.0, Limits::PHIRA, zones),
+                Err(JudgeError::InvalidZones(count)) if count == zones
+            ));
+        }
+        let mut judge = KeyJudge::with_zones(&notes, 1.0, Limits::PHIRA, 2).unwrap();
+        assert!(matches!(
+            judge.press_zone(2, 0.5),
+            Err(JudgeError::InvalidZone { zone: 2, zones: 2 })
+        ));
+        assert!(judge.release_zone(5, 0.5).is_err());
+        assert!(judge.hold_zone_keys(0.5, &[1, 1, 1]).is_err());
+        // The note at the center is on the right half.
+        assert_eq!(judge.zones().next().map(|(_, zone)| zone), Some(1));
+        // In one zone every note is in zone 0, as in the full-screen mode.
+        let judge = KeyJudge::new(&placed(&[(1, 1, 1, 600.0)]), 1.0).unwrap();
+        assert_eq!(judge.zones().next().map(|(_, zone)| zone), Some(0));
+    }
+
     proptest! {
         /// The same inputs give the same judgments however often the judge is updated in between: on inputs only,
         /// at 60 or 240 updates a second, or at random moments.
         #[test]
         fn judgments_do_not_depend_on_when_the_judge_updates(
-            notes in proptest::collection::vec((1u8..=4, 0u32..40, 1u32..6), 1..24),
-            gaps in proptest::collection::vec((0.0f64..0.6, 0.0f64..0.5), 0..40),
+            notes in proptest::collection::vec((1u8..=4, 0u32..40, 1u32..6, -700.0f64..700.0), 1..24),
+            gaps in proptest::collection::vec((0.0f64..0.6, 0.0f64..0.5, 0usize..4), 0..40),
             random_updates in proptest::collection::vec(0.0f64..25.0, 0..30),
             rate in prop_oneof![Just(1.0), Just(0.5), Just(1.5)],
+            zones in 1u8..=4,
         ) {
-            let notes: Vec<(u8, u32, u32, bool)> = notes
+            let notes: Vec<(u8, u32, u32, f64)> = notes
                 .into_iter()
-                .map(|(kind, beat, length)| (kind, beat, beat + if kind == 2 { length } else { 0 }, false))
+                .map(|(kind, beat, length, x)| (kind, beat, beat + if kind == 2 { length } else { 0 }, x))
                 .collect();
-            let chart = chart(&notes);
+            let chart = placed(&notes);
             let mut inputs = Vec::new();
             let mut time = 0.0;
-            for (gap, held) in gaps {
+            for (gap, held, zone) in gaps {
+                let zone = zone % usize::from(zones);
                 time += gap;
-                inputs.push((time, true));
-                inputs.push((time + held, false));
+                inputs.push((time, true, zone));
+                inputs.push((time + held, false, zone));
             }
             inputs.sort_by(|a, b| a.0.total_cmp(&b.0));
             let play = |updates: &[f64]| {
-                let mut judge = KeyJudge::new(&chart, rate).unwrap();
+                let mut judge = KeyJudge::with_zones(&chart, rate, Limits::PHIRA, zones).unwrap();
                 let mut updates = updates.to_vec();
                 updates.sort_by(f64::total_cmp);
                 let mut next = 0;
-                for &(at, is_press) in &inputs {
+                for &(at, is_press, zone) in &inputs {
                     while next < updates.len() && updates[next] <= at {
                         judge.advance(updates[next]);
                         next += 1;
                     }
                     if is_press {
-                        judge.press(at).unwrap();
+                        judge.press_zone(zone, at).unwrap();
                     } else {
-                        judge.release(at).unwrap();
+                        judge.release_zone(zone, at).unwrap();
                     }
                 }
                 for &update in &updates[next..] {

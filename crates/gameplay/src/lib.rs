@@ -7,7 +7,8 @@
 //! There are two judges:
 //!
 //! - [`falling::KeyJudge`] is the full-screen key mode of judgment-line charts: every new key press tries to hit the
-//!   earliest Tap or Hold head, and holding any key catches Drags and Flicks, as in Phira's keyboard play.
+//!   earliest Tap or Hold head, and holding any key catches Drags and Flicks, as in Phira's keyboard play. With
+//!   zones, the screen is split into strips that each play this way with keys of their own.
 //! - [`ring::KeyJudge`] plays ring charts with eight keys, one for each position on the ring, as MajdataPlay's
 //!   button play does, or with keys not told apart in the full-screen key mode ([`ring::ButtonScheme`]), with
 //!   Touches and slide paths played as the player picks ([`ring::Schemes`]) and the modern or classic rules
@@ -81,4 +82,15 @@ pub enum JudgeError {
     /// Ring keys are numbered 1 to 8.
     #[error("there is no key {0}; ring keys are numbered 1 to 8")]
     InvalidKey(u8),
+    /// A screen is split into 1 to [`falling::MAX_ZONES`] zones.
+    #[error("a screen cannot be split into {0} zones; use 1 to 16")]
+    InvalidZones(u8),
+    /// Zones are numbered from 0 to one less than their count.
+    #[error("there is no zone {zone}; the screen has {zones} zones, numbered from 0")]
+    InvalidZone {
+        /// The zone that was given.
+        zone: usize,
+        /// How many zones there are.
+        zones: usize,
+    },
 }

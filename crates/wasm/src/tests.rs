@@ -547,10 +547,17 @@ fn charts_give_their_timeline_and_note_times() {
 #[test]
 fn line_charts_give_a_key_judge() {
     let ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2h[2:1],E\n", None).expect("the chart reads");
-    assert!(matches!(ring.key_judge(None, 1.0), Err(ApiError::NoLines(_))));
+    assert!(matches!(ring.key_judge(None, 1.0, None), Err(ApiError::NoLines(_))));
     let lines = Chart::read(RPE, None).expect("the sample reads");
-    assert!(matches!(lines.key_judge(None, 0.0), Err(ApiError::Judge(_))));
-    let mut judge = lines.key_judge(None, 1.0).expect("the first chart");
+    assert!(matches!(lines.key_judge(None, 0.0, None), Err(ApiError::Judge(_))));
+    assert!(matches!(lines.key_judge(None, 1.0, Some(0)), Err(ApiError::Judge(_))));
+    let mut zoned = lines.key_judge(None, 1.0, Some(4)).expect("a zone judge");
+    assert_eq!(zoned.zone_count(), 4);
+    assert!(zoned.zones().all(|(_, zone)| zone < 4));
+    assert!(zoned.press_zone(4, 0.0).is_err());
+    zoned.press_zone(3, 0.0).expect("a press");
+    let mut judge = lines.key_judge(None, 1.0, None).expect("the first chart");
+    assert_eq!(judge.zone_count(), 1);
     assert!(judge.note_count() > 0);
     judge.finish();
     let score = ScoreJson::from(&judge.score());

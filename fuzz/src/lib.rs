@@ -90,7 +90,7 @@ const MAX_INPUTS: usize = 512;
 /// judgment lines, with the key inputs that the rest of `input` describes: two bytes each, the first giving the key
 /// (its low three bits) and whether it goes down (bit 3), the second the time since the input before in 1/64 s.
 /// The byte after the zero, which comes before the inputs, picks the rate, the button, Touch and Slide schemes and
-/// the judge mode of the ring judge.
+/// the judge mode of the ring judge, and the number of zones of the line judge, each key playing a zone.
 ///
 /// Every part must be judged exactly once after the judge finishes, and the judgments must not change when the
 /// judge is also updated between the inputs.
@@ -135,7 +135,7 @@ pub fn exercise_judges(input: &[u8]) {
     }
     if let Ok((lines, _)) = convert(&output.document, Target::Lines, Strategy::BestEffort) {
         for chart in &lines.charts {
-            play_lines(chart, rate, &inputs);
+            play_lines(chart, rate, 1 + ((setting >> 2) & 3), &inputs);
         }
     }
 }
@@ -181,19 +181,25 @@ fn play_ring(
     assert!(score.dx_score() <= score.max_dx_score(), "the DX score stays below its highest");
 }
 
-fn play_lines(chart: &urg_urc::Chart, rate: f64, inputs: &[(u8, bool, f64)]) {
+fn play_lines(chart: &urg_urc::Chart, rate: f64, zones: u8, inputs: &[(u8, bool, f64)]) {
     if chart.lines.is_none() {
         return;
     }
     let run = |updates: &[f64]| {
-        let mut judge = urg_gameplay::falling::KeyJudge::new(chart, rate).expect("a valid rate");
+        let limits = urg_gameplay::falling::Limits::PHIRA;
+        let mut judge = urg_gameplay::falling::KeyJudge::with_zones(chart, rate, limits, zones).expect("a valid rate");
         let mut next = 0;
-        for &(_, is_press, at) in inputs {
+        for &(key, is_press, at) in inputs {
+            let zone = usize::from((key - 1) % zones);
             while next < updates.len() && updates[next] <= at {
                 judge.advance(updates[next]);
                 next += 1;
             }
-            let played = if is_press { judge.press(at) } else { judge.release(at) };
+            let played = if is_press {
+                judge.press_zone(zone, at)
+            } else {
+                judge.release_zone(zone, at)
+            };
             played.expect("inputs in time order");
         }
         judge.finish();

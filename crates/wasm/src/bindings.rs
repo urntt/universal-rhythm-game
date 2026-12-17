@@ -161,12 +161,13 @@ impl JsChart {
             .map_err(|error| js_error(&error))
     }
 
-    /// A full-screen key judge for the chart with the ID `chart`, or the first chart, played at `rate`. The chart
-    /// must have judgment lines.
+    /// A key judge for the chart with the ID `chart`, or the first chart, played at `rate`: the full-screen key
+    /// mode, or with `zones` (1 to 16) the zone mode with the screen split into that many strips. The chart must
+    /// have judgment lines.
     #[wasm_bindgen(js_name = keyJudge)]
-    pub fn key_judge(&self, rate: f64, chart: Option<String>) -> Result<KeyJudge, JsError> {
+    pub fn key_judge(&self, rate: f64, chart: Option<String>, zones: Option<u8>) -> Result<KeyJudge, JsError> {
         self.0
-            .key_judge(chart.as_deref(), rate)
+            .key_judge(chart.as_deref(), rate, zones)
             .map(KeyJudge)
             .map_err(|error| js_error(&error))
     }
@@ -506,6 +507,27 @@ impl KeyJudge {
         self.0.hold_keys(at, count).map_err(|error| js_error(&error.into()))
     }
 
+    /// A new key press of zone `zone`, numbered from 0 on the left, in the zone mode.
+    #[wasm_bindgen(js_name = pressZone)]
+    pub fn press_zone(&mut self, zone: usize, at: f64) -> Result<(), JsError> {
+        self.0.press_zone(zone, at).map_err(|error| js_error(&error.into()))
+    }
+
+    /// A key of zone `zone` going up.
+    #[wasm_bindgen(js_name = releaseZone)]
+    pub fn release_zone(&mut self, zone: usize, at: f64) -> Result<(), JsError> {
+        self.0.release_zone(zone, at).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Sets how many keys of each zone are held at `at` when play picks up again after a pause, as `[1, 0, 2]`;
+    /// zones after the end have none.
+    #[wasm_bindgen(js_name = holdZoneKeys)]
+    pub fn hold_zone_keys(&mut self, at: f64, counts: Vec<u32>) -> Result<(), JsError> {
+        self.0
+            .hold_zone_keys(at, &counts)
+            .map_err(|error| js_error(&error.into()))
+    }
+
     /// Settles what happened before `now`, for example once a frame.
     pub fn advance(&mut self, now: f64) {
         self.0.advance(now);
@@ -520,6 +542,22 @@ impl KeyJudge {
     #[wasm_bindgen(getter, js_name = noteCount)]
     pub fn note_count(&self) -> usize {
         self.0.note_count()
+    }
+
+    /// How many zones the screen is split into: 1 in the full-screen mode.
+    #[wasm_bindgen(getter, js_name = zoneCount)]
+    pub fn zone_count(&self) -> usize {
+        self.0.zone_count()
+    }
+
+    /// The zone of each judged note in time order, as a JSON array of `{"id", "zone"}`.
+    pub fn zones(&self) -> Result<String, JsError> {
+        let zones: Vec<crate::NoteZoneJson> = self
+            .0
+            .zones()
+            .map(|(id, zone)| crate::NoteZoneJson { id, zone })
+            .collect();
+        serde_json::to_string(&zones).map_err(|error| js_error(&error.into()))
     }
 
     /// How many judgments have been made.

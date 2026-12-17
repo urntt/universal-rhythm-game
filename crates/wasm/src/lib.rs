@@ -520,19 +520,30 @@ impl Chart {
         Ok(urg_playback::NoteIndex::new(self.chart(chart)?))
     }
 
-    /// A full-screen key judge for a chart with judgment lines, played at `rate`. See [`Chart::chart`] for how the
-    /// chart is picked.
+    /// A key judge for a chart with judgment lines, played at `rate`: the full-screen key mode, or with `zones`
+    /// the zone mode with the screen split into that many strips. See [`Chart::chart`] for how the chart is picked.
     ///
     /// # Errors
     ///
     /// Returns the errors of [`Chart::chart`], [`ApiError::NoLines`] for a chart without judgment lines and
-    /// [`ApiError::Judge`] for a rate that is not a finite number above zero.
-    pub fn key_judge(&self, chart: Option<&str>, rate: f64) -> Result<urg_gameplay::falling::KeyJudge, ApiError> {
+    /// [`ApiError::Judge`] for a rate that is not a finite number above zero or a zone count outside 1 to 16.
+    pub fn key_judge(
+        &self,
+        chart: Option<&str>,
+        rate: f64,
+        zones: Option<u8>,
+    ) -> Result<urg_gameplay::falling::KeyJudge, ApiError> {
         let chart = self.chart(chart)?;
         if chart.lines.is_none() {
             return Err(ApiError::NoLines(chart.id.clone()));
         }
-        Ok(urg_gameplay::falling::KeyJudge::new(chart, rate)?)
+        let limits = urg_gameplay::falling::Limits::PHIRA;
+        Ok(urg_gameplay::falling::KeyJudge::with_zones(
+            chart,
+            rate,
+            limits,
+            zones.unwrap_or(1),
+        )?)
     }
 
     /// A key judge for a ring chart played at `rate`, with Taps, Holds and slide heads, Touches and slide paths
@@ -960,6 +971,15 @@ impl From<&urg_playback::NoteSpan> for NoteSpanJson {
             judged: span.is_judged,
         }
     }
+}
+
+/// The zone of a note as the JavaScript API returns it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct NoteZoneJson {
+    /// The note's ID.
+    pub id: ObjectId,
+    /// The zone, numbered from 0 on the left.
+    pub zone: usize,
 }
 
 /// A judgment as the JavaScript API returns it.

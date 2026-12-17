@@ -172,6 +172,16 @@ assert.equal(JSON.parse(judge.judgments(judge.noteCount)).length, 0);
 const score = JSON.parse(judge.score());
 assert.equal(score.perfect + score.good + score.bad + score.miss, judge.noteCount);
 judge.free();
+const zoned = urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, 4);
+assert.equal(zoned.zoneCount, 4);
+assert.ok(JSON.parse(zoned.zones()).every((note) => note.zone >= 0 && note.zone < 4));
+assert.throws(() => zoned.pressZone(4, 0), /no zone 4/);
+zoned.pressZone(1, 0);
+zoned.releaseZone(1, 0.01);
+zoned.holdZoneKeys(0.02, [0, 1]);
+assert.equal(zoned.keysDown, 1);
+assert.throws(() => urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, 17), /17 zones/);
+zoned.free();
 
 assert.throws(() => urg.Chart.read(rpe, "rpe").ringJudge(1, "auto", "auto"), /ring notes/);
 assert.throws(() => urg.Chart.read(simai).ringJudge(1, "tap", "auto"), /touch scheme/);
