@@ -196,6 +196,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 如果原谱的路径也改了，工作台会标出冲突，先保留你的调整。你可以保留调整、按原谱重新生成、对比两个版本后再决定，或解除关联独立编辑。其他属性照常同步。随时可以查看调整过的属性，并把选定属性恢复为自动映射。删除原谱音符时，没有调整过的映射音符一并删除，调整过的会询问你一并删除还是保留为独立音符。
 
+## 对比工程的两个版本
+
+在版本历史中选中两个版本，可以查看两者之间新增、删除和修改的内容：曲目信息、资源、各难度的设置，以及具体的音符和判定线。修改会注明改了哪一项，例如拍位或键位；点击一条差异可以跳到对应的音符或判定线。整张新增或删除的难度只显示一条。恢复历史版本时，可以选择覆盖当前工程，或另存为副本。
+
 ## 用自动演示观察手法
 
 在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
@@ -599,6 +603,10 @@ URG doesn't carry out anything you haven't granted, and the editor is told why. 
 When you adjust a note in Falling that was mapped from Ring, URG syncs each attribute on its own. For example, if you redraw only the Falling path of a Slide and later move the Slide half a beat earlier in the original chart, the Falling note also moves half a beat earlier and keeps your path.
 
 If the original path changes too, the workbench marks a conflict and keeps your adjustment for now. You can keep your adjustment, regenerate it from the original, compare both versions before deciding, or unlink the note to edit it on its own. Other attributes keep syncing. You can list the attributes you adjusted at any time and restore any of them to the automatic mapping. When you delete a note from the original chart, mapped notes you never adjusted are deleted too, and for adjusted ones URG asks whether to delete them or keep them as independent notes.
+
+## Compare two versions of a project
+
+Select two versions in the version history to see what was added, removed and changed between them: the song details, resources, each difficulty's settings, and the individual notes and judgment lines. A change says what was changed, such as the beat or the key, and selecting it takes you to that note or line. A difficulty added or removed as a whole shows as one entry. When you restore an older version, you can replace the current project or save it as a copy.
 
 ## Study a pattern with Auto Play
 

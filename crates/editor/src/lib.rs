@@ -37,8 +37,9 @@
 //!
 //! [`stress`] generates charts for benchmarks, and [`versions`] decides when to autosave, which automatic backups to
 //! rotate out and which version to offer for recovery. [`sync`] keeps a note mapped to another playfield in step
-//! with its source, one attribute at a time.
+//! with its source, one attribute at a time, and [`compare`] lists what differs between two versions.
 
+pub mod compare;
 pub mod stress;
 pub mod sync;
 pub mod versions;

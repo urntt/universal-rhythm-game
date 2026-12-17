@@ -410,6 +410,18 @@ pub fn default_shortcuts() -> Result<String, JsError> {
     serde_json::to_string(&urg_input::shortcuts::Shortcuts::defaults()).map_err(|error| js_error(&error.into()))
 }
 
+/// What differs between two saved versions of the same project (D171), as JSON `{differences, counts}`. `older`
+/// and `newer` are URC JSON text, as `toUrcJson` writes it. Unlike `Chart.diff`, notes and lines are matched by
+/// their object IDs, which stay the same while a project is edited, so each difference names the object it is
+/// about: `{item, chart, id, line, change, fields}`, where `item` is `metadata`, `extensions`, `resource`, `chart`,
+/// `ring_note`, `line` or `line_note` and `change` is `added`, `removed` or `modified` with the changed `fields`.
+/// `counts` is `{added, removed, modified}`. Throws for a version that is not a URC document.
+#[wasm_bindgen(js_name = compareVersions)]
+pub fn compare_versions(older: &str, newer: &str) -> Result<String, JsError> {
+    let changes = crate::compare_versions(older, newer).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&changes).map_err(|error| js_error(&error.into()))
+}
+
 /// Syncs a note mapped to another playfield with a new mapping result (D170), as JSON `{link, outcomes}`. `link` is
 /// JSON `{attributes: {name: {synced, value}}, is_unlinked}`, `mapped` is JSON `{name: value}` and values can be any
 /// JSON. `outcomes` lists the attributes that changed or conflict, `{outcome: "updated"}` or `{outcome: "conflict",

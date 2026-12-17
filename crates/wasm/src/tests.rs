@@ -1477,6 +1477,31 @@ fn videos_follow_the_song_clock() {
 }
 
 #[test]
+fn versions_compare_by_object_id() {
+    use urg_editor::compare::{Change, Item};
+    let mut document = urg_urc::Document::new();
+    document
+        .charts
+        .push(urg_urc::Chart::new("master", urg_core::Rational::from(120)));
+    let older = String::from_utf8(urg_urc::package::document_to_json(&document).unwrap()).unwrap();
+    document.charts[0].designer = "Someone".into();
+    let newer = String::from_utf8(urg_urc::package::document_to_json(&document).unwrap()).unwrap();
+    let changes = crate::compare_versions(&older, &newer).unwrap();
+    assert_eq!(changes.differences[0].item, Item::Chart { chart: "master".into() });
+    assert_eq!(
+        changes.differences[0].change,
+        Change::Modified {
+            fields: vec!["designer".into()]
+        }
+    );
+    assert_eq!(changes.counts.modified, 1);
+    assert!(matches!(
+        crate::compare_versions("5", &newer),
+        Err(crate::ApiError::Package(_))
+    ));
+}
+
+#[test]
 fn synced_notes_keep_adjustments() {
     use urg_editor::sync::Outcome;
     let link = r#"{"attributes": {"beat": {"synced": 8, "value": 8}, "path": {"synced": "arc", "value": "custom"}}}"#;

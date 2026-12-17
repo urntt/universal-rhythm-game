@@ -2553,6 +2553,30 @@ pub fn plugin_update(
     ))
 }
 
+/// What differs between two versions of a project, and how many items were added, removed and changed
+/// (`urg_editor::compare`, D171).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct VersionChanges {
+    /// The differences, sorted by item.
+    pub differences: Vec<urg_editor::compare::Difference>,
+    /// How many items were added, removed and changed.
+    pub counts: urg_editor::compare::Counts,
+}
+
+/// Compares two saved versions of the same project, URC JSON text, matching notes and lines by their object IDs
+/// (`urg_editor::compare`, D171).
+///
+/// # Errors
+///
+/// [`ApiError::Package`] for a version that is not a URC document.
+pub fn compare_versions(older: &str, newer: &str) -> Result<VersionChanges, ApiError> {
+    let older = urg_urc::package::parse_document(older.as_bytes())?;
+    let newer = urg_urc::package::parse_document(newer.as_bytes())?;
+    let differences = urg_editor::compare::compare(&older, &newer);
+    let counts = urg_editor::compare::count(&differences);
+    Ok(VersionChanges { differences, counts })
+}
+
 /// A mapped note after syncing it with a new mapping result, and what happened to the attributes that changed or
 /// conflict (`urg_editor::sync`, D170).
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
