@@ -44,6 +44,18 @@ use urg_urc::package::{self, ArchiveFiles, PackageError, UnpackLimits};
 use urg_urc::validate::check_relative_path;
 use urg_urc::{ChartFormat, Document, ExportOptions, FormatError, Resource, SourceMap};
 
+/// The limits for archives read here. A WebAssembly module has at most 4 GiB of memory, and browsers often give it
+/// less, while the archive itself and the resource files read from it are held there too. A package that expands
+/// past these limits is refused with an error instead of stopping the module when memory runs out.
+pub const LIMITS: UnpackLimits = UnpackLimits {
+    max_entries: 10_000,
+    max_entry_size: 512 << 20,
+    max_total_size: 1 << 30,
+};
+
+// The archive and the files read from it, both at most `max_total_size`, must fit in 4 GiB with room to spare.
+const _: () = assert!(LIMITS.max_entry_size <= LIMITS.max_total_size && 2 * LIMITS.max_total_size < 4 << 30);
+
 /// A chart format the library reads and writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Format {
@@ -179,7 +191,7 @@ pub fn detect(bytes: &[u8]) -> Option<Format> {
     let start = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
     let urc_json = start.trim_start().starts_with('{') && start.contains("\"format\"") && start.contains("\"urc\"");
     if bytes.starts_with(b"PK\x03\x04") {
-        let names = ArchiveFiles::open(Cursor::new(bytes), UnpackLimits::default())
+        let names = ArchiveFiles::open(Cursor::new(bytes), LIMITS)
             .map(|files| files.names())
             .unwrap_or_default();
         Some(if names.iter().any(|name| name == package::DOCUMENT_FILE) {
@@ -262,7 +274,7 @@ impl Chart {
             return Err(ApiError::LevelOutsidePackage(format.name()));
         }
         if matches!(format, Format::Pez | Format::Adx) {
-            let mut archive = ArchiveFiles::open(Cursor::new(bytes), UnpackLimits::default())?;
+            let mut archive = ArchiveFiles::open(Cursor::new(bytes), LIMITS)?;
             let names = archive.names();
             let mut read = |name: &str| archive.read(name).ok();
             let (output, root, levels) = if format == Format::Pez {
@@ -285,9 +297,9 @@ impl Chart {
         }
         match format.adapter() {
             None if bytes.starts_with(b"PK\x03\x04") => {
-                let parsed = package::read_archive_with_diagnostics(Cursor::new(bytes), UnpackLimits::default())?;
+                let parsed = package::read_archive_with_diagnostics(Cursor::new(bytes), LIMITS)?;
                 let mut diagnostics = parsed.diagnostics;
-                let mut archive = ArchiveFiles::open(Cursor::new(bytes), UnpackLimits::default())?;
+                let mut archive = ArchiveFiles::open(Cursor::new(bytes), LIMITS)?;
                 let files = resource_files(&parsed.document, "", &mut archive, &mut diagnostics);
                 Ok(Self {
                     diagnostics,

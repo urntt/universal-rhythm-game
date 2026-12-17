@@ -96,6 +96,7 @@
 | D66 | `urg-wasm` 写出带资源的谱面包：读取 `.pez`、`.adx` 和 `.urc` 压缩包时把文档列出的资源文件一并读入（缺少的报告 `wasm.missing_resource`），转换后的谱面沿用；`chart.setFile`、`chart.removeFile` 和 `chart.files()` 让网页交给库或去掉资源文件，文档中没有资源用该路径时，`track.*`、`bg.*`、`pv.*` 按 Simai 歌曲文件夹的约定加为资源，其他路径报错；`export("pez")`、`export("adx")` 按 CLI 的布局写出谱面包，`chart.pack()` 写出 `.urc`，`chart.exportWithSource` 与 `--keep-source`（D55）一样随包存入转换前的谱面。`urg_urc::package` 为此新增 `pack_with`（从函数取资源）和 `write_entries`。修订 D59 中“暂不写出” | 网页转换工具最常见的用途是谱面包互转（如 `.adx` 转 `.pez`），没有资源的谱面包无法游玩。资源由库持有，网页不必自己从压缩包取出再放回；只认 Simai 的三种文件名，避免猜测其他格式的资源种类 |
 | D67 | `urg info` 的谱面概要从 CLI 移到库中的 `urg_urc::summary`（`document_info`、`render`），`urg-wasm` 新增 `chart.info()`，返回与 `urg info --json` 相同的 JSON；AstroDX 包的关卡同样以 `.` 表示顶层。CLI 的输出不变 | 网页转换工具在转换前需要显示谱面概要；放进库中，两端结果一致，不必在 JavaScript 里重写计数规则。概要只依赖 URC 模型，所以放在 `urg-urc` 而不是转换器 |
 | D68 | 新增网页转换示例 `crates/wasm/examples/worker`：静态页面加模块 Web Worker，不依赖框架和打包工具；处理逻辑放在 `convert.mjs`，请求和应答是可复制的普通对象，用完即释放 `wasm-bindgen` 对象；CI 冒烟测试在 Node.js 中直接调用它。浏览器中的自动测试暂缓 | 补齐 D30 暂缓的 Worker 示例，作为 M3 图形化转换工具和 JavaScript SDK 的起点。把逻辑和 Worker 分开，无需浏览器也能在 CI 中验证；浏览器测试需要额外安装浏览器，暂不引入 |
+| D69 | `urg-wasm` 读取压缩包时用自己的上限 `LIMITS`：最多 10000 个文件，单个解压后 512 MiB，合计 1 GiB；CLI 仍用默认的 1 GiB 与 4 GiB | WebAssembly 最多 4 GiB 内存，浏览器常给得更少，压缩包本身和读出的资源（D66）都在其中。按默认上限，一个小小的压缩炸弹就能让模块因内存耗尽而中止，整个页面的库随之失效；收紧后改为普通的错误。上限覆盖带视频的谱面包 |
 
 ## 参考项目
 
