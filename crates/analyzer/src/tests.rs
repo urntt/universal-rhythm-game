@@ -132,6 +132,7 @@ fn render_lists_flashing_stretches() {
         line: 3,
         start: 1.0,
         end: 2.5,
+        steady_at: 0.9,
         flashes: 5,
     });
     assert!(render(&analysis).contains("  Flashes:  line 3 from 1.00 s to 2.50 s, up to 5 a second\n"));

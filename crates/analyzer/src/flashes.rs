@@ -1,5 +1,6 @@
 //! Where a chart's judgment lines flash faster than is safe to look at, for VISION's "reduce visual stimulation"
-//! setting: a detail page can warn before play, and a host can turn the setting on for those stretches.
+//! setting: a detail page can warn before play, and with the setting on a host draws each such line with the
+//! opacity and color it had just before the stretch, as [`steady_at`] says.
 //!
 //! The test follows the general flash threshold of WCAG 2.3.1: a flash is a pair of opposing changes in relative
 //! luminance of at least a tenth, with the darker side below 0.8, and more than three flashes in any one second is
@@ -51,6 +52,9 @@ pub struct FlashStretch {
     pub start: f64,
     /// The last change of the stretch, in song seconds.
     pub end: f64,
+    /// The time of the last sample before the first change, in song seconds: the look to keep through the
+    /// stretch when flashing is limited, as [`steady_at`] gives it.
+    pub steady_at: f64,
     /// The most flashes in one second within the stretch.
     pub flashes: usize,
 }
@@ -176,9 +180,10 @@ fn relative_luminance(color: [f64; 3]) -> f64 {
     0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2])
 }
 
-/// The times of the changes in luminance that count toward a flash: each moves at least [`LUMINANCE_STEP`] the
-/// other way from the extreme reached since the last, with the darker side below [`DARK_BELOW`].
-fn changes(samples: &[(f64, f64)]) -> Vec<f64> {
+/// The changes in luminance that count toward a flash, each as the time of the sample before it and its own time:
+/// each moves at least [`LUMINANCE_STEP`] the other way from the extreme reached since the last, with the darker
+/// side below [`DARK_BELOW`].
+fn changes(samples: &[(f64, f64)]) -> Vec<(f64, f64)> {
     let Some(&(_, first)) = samples.first() else {
         return Vec::new();
     };
@@ -187,6 +192,7 @@ fn changes(samples: &[(f64, f64)]) -> Vec<f64> {
     // and whether that change went up.
     let (mut low, mut high) = (first, first);
     let mut last: Option<(bool, f64)> = None;
+    let mut before = samples[0].0;
     for &(at, value) in samples {
         let next = match last {
             None => {
@@ -213,20 +219,21 @@ fn changes(samples: &[(f64, f64)]) -> Vec<f64> {
             Some(_) => None,
         };
         if let Some(change) = next {
-            times.push(at);
+            times.push((before, at));
             last = Some(change);
         }
+        before = at;
     }
     times
 }
 
 /// The stretches of `line` where more than [`MAX_FLASHES`] flashes, two changes each, fall within one second.
-fn stretches(line: usize, changes: &[f64]) -> Vec<FlashStretch> {
+fn stretches(line: usize, changes: &[(f64, f64)]) -> Vec<FlashStretch> {
     let limit = MAX_FLASHES * 2;
     let mut found: Vec<FlashStretch> = Vec::new();
     let mut start = 0;
     for end in 0..changes.len() {
-        while changes[end] - changes[start] >= 1.0 {
+        while changes[end].1 - changes[start].1 >= 1.0 {
             start += 1;
         }
         let count = end + 1 - start;
@@ -235,19 +242,33 @@ fn stretches(line: usize, changes: &[f64]) -> Vec<FlashStretch> {
         }
         let flashes = count / 2;
         match found.last_mut() {
-            Some(last) if changes[start] <= last.end => {
-                last.end = changes[end];
+            Some(last) if changes[start].1 <= last.end => {
+                last.end = changes[end].1;
                 last.flashes = last.flashes.max(flashes);
             }
             _ => found.push(FlashStretch {
                 line,
-                start: changes[start],
-                end: changes[end],
+                start: changes[start].1,
+                end: changes[end].1,
+                steady_at: changes[start].0,
                 flashes,
             }),
         }
     }
     found
+}
+
+/// The song time whose opacity and color line `line` should keep at `seconds` when the player has asked for less
+/// visual stimulation: [`FlashStretch::steady_at`] of the stretch that covers `seconds`, or `None` outside every
+/// stretch, where the line is drawn as the chart says. `stretches` is what [`flashes`] found for the chart.
+///
+/// Holding one look for a whole stretch keeps the time stateless, so seeking needs nothing extra, and keeps the
+/// line's position, rotation and notes as they are.
+pub fn steady_at(stretches: &[FlashStretch], line: usize, seconds: f64) -> Option<f64> {
+    stretches
+        .iter()
+        .find(|stretch| stretch.line == line && stretch.start <= seconds && seconds <= stretch.end)
+        .map(|stretch| stretch.steady_at)
 }
 
 #[cfg(test)]
@@ -283,6 +304,10 @@ mod tests {
         assert_eq!(found[0].line, 2);
         assert!(found[0].flashes >= 4);
         assert!(found[0].start < 0.2 && found[0].end > 2.7);
+        assert!(found[0].steady_at < found[0].start);
+        assert_eq!(steady_at(&found, 2, 1.0), Some(found[0].steady_at));
+        assert_eq!(steady_at(&found, 1, 1.0), None);
+        assert_eq!(steady_at(&found, 2, 3.5), None);
     }
 
     #[test]
