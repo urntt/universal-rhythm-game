@@ -1109,6 +1109,16 @@ pub fn match_quality_preset(quality: &str) -> Result<String, JsError> {
         .map_err(|error| js_error(&error.into()))
 }
 
+/// What a media file holds, from its first bytes (D218): give at least the first 64 KiB of the file, or all of it
+/// when shorter, and its name, which decides shaders. Returns JSON `{format, category, name}` with `format` such as
+/// `png`, `apng`, `mp3` or `gltf`, `category` one of `image`, `vector`, `animated_image`, `video`,
+/// `vector_animation`, `skeleton`, `live2d`, `model`, `font`, `shader` or `audio`, and `name` a description such as
+/// "PNG image"; or `null` when the file isn't recognised.
+#[wasm_bindgen(js_name = sniffMedia)]
+pub fn sniff_media(head: &[u8], name: &str) -> Result<String, JsError> {
+    serde_json::to_string(&crate::sniff_media(head, name)).map_err(|error| js_error(&error.into()))
+}
+
 /// When to update judgment next (D217). `mode` is JSON `{kind: "events"}`, `{kind: "fixed", rate}` or
 /// `{kind: "unlimited"}`; `now` is the song time and `next_event` the judge's `nextEvent()`. Returns JSON
 /// `{wake, at}`: `wake` is `at` (once the song passes `at`), `now` or `on_input`, and `at` is `null` unless `wake`

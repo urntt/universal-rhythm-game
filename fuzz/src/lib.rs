@@ -465,8 +465,17 @@ const BUNDLE_FILES: usize = 256;
 const BUNDLE_SIZE: u64 = 8 << 20;
 
 /// Reads `input` as a plugin package, a `.urs` resource pack and a `.urt` template package and checks them. A pack
-/// or template description that was read must also write out again and read back.
+/// or template description that was read must also write out again and read back. It also tells what kind of
+/// media file `input` is, which must not depend on bytes past the part that is looked at.
 pub fn exercise_bundles(input: &[u8]) {
+    for name in ["a", "a.wgsl", "a.model3.json"] {
+        let format = urg_urc::media::sniff(input, name);
+        if input.len() >= urg_urc::media::SNIFF_LENGTH {
+            let mut longer = input.to_vec();
+            longer.push(b'x');
+            assert_eq!(urg_urc::media::sniff(&longer, name), format, "only the start is looked at");
+        }
+    }
     let template_limits = urg_urc::package::UnpackLimits {
         max_entries: BUNDLE_FILES,
         max_entry_size: BUNDLE_SIZE,

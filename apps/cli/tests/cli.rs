@@ -2184,3 +2184,32 @@ fn inspect_lists_package_problems_and_exits_with_their_status() {
     assert_eq!(value["kind"], "resource_pack");
     assert_eq!(value["problems"][0]["message"], "tap.png is not in the pack");
 }
+
+#[test]
+fn validate_warns_when_a_resource_holds_the_wrong_kind_of_file() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    fs::write(
+        folder.path().join("maidata.txt"),
+        "&title=Wrong\n&inote_1=(120){4}1,2,3,4,E\n",
+    )
+    .unwrap();
+    fs::write(folder.path().join("track.mp3"), b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+    fs::write(folder.path().join("bg.png"), b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+    let output = urg(&["--json", "validate", path(folder.path())]);
+    let result = json(&output);
+    let warnings: Vec<_> = result["diagnostics"]
+        .as_array()
+        .expect("a list of diagnostics")
+        .iter()
+        .filter(|diagnostic| diagnostic["code"] == "cli.resource_content")
+        .collect();
+    assert_eq!(warnings.len(), 1, "{result}");
+    assert!(
+        warnings[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("holds PNG image data"),
+        "{result}"
+    );
+    assert!(output.status.success(), "a warning keeps the exit status");
+}

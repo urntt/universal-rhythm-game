@@ -43,6 +43,7 @@ pub mod geometry;
 pub mod id;
 pub mod line;
 pub mod matching;
+pub mod media;
 pub mod package;
 pub mod rights;
 pub mod ring;

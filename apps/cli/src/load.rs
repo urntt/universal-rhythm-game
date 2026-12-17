@@ -435,7 +435,11 @@ fn add_simai_resources(document: &mut Document, folder: &Path, diagnostics: &mut
 
 fn check_resources(document: &Document, root: &Path, diagnostics: &mut Vec<Diagnostic>) {
     for resource in &document.resources {
-        if urg_urc::validate::check_relative_path(&resource.path).is_ok() && !root.join(&resource.path).is_file() {
+        if urg_urc::validate::check_relative_path(&resource.path).is_err() {
+            continue;
+        }
+        let path = root.join(&resource.path);
+        if !path.is_file() {
             diagnostics.push(Diagnostic::warning(
                 "cli.missing_resource",
                 format!(
@@ -443,7 +447,41 @@ fn check_resources(document: &Document, root: &Path, diagnostics: &mut Vec<Diagn
                     resource.id, resource.path
                 ),
             ));
+        } else if let Some(format) = sniff_file(&path, &resource.path)
+            && !urg_urc::media::fits(resource.kind, format)
+        {
+            diagnostics.push(Diagnostic::warning(
+                "cli.resource_content",
+                format!(
+                    "resource `{}` ({}) holds {} data, which doesn't fit its use as {}",
+                    resource.id,
+                    resource.path,
+                    format.describe(),
+                    kind_name(resource.kind)
+                ),
+            ));
         }
+    }
+}
+
+/// What the file at `path` holds, from its first bytes (D218), or `None` when it can't be read or isn't recognised.
+fn sniff_file(path: &Path, name: &str) -> Option<urg_urc::media::Format> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    let length = u64::try_from(urg_urc::media::SNIFF_LENGTH).unwrap_or(u64::MAX);
+    fs::File::open(path).ok()?.take(length).read_to_end(&mut head).ok()?;
+    urg_urc::media::sniff(&head, name)
+}
+
+fn kind_name(kind: urg_urc::document::ResourceKind) -> &'static str {
+    use urg_urc::document::ResourceKind;
+    match kind {
+        ResourceKind::Music => "music",
+        ResourceKind::Illustration => "an illustration",
+        ResourceKind::Video => "a video",
+        ResourceKind::Hitsound => "a hit sound",
+        ResourceKind::Texture => "a texture",
+        ResourceKind::Other => "another file",
     }
 }
 

@@ -2478,3 +2478,15 @@ fn judgment_updates_wake_by_mode() {
         Err(crate::ApiError::UpdateMode(_))
     ));
 }
+
+#[test]
+fn media_files_are_told_by_their_first_bytes() {
+    let png = crate::sniff_media(b"\x89PNG\r\n\x1a\n", "a.mp3").unwrap();
+    assert_eq!(png.format, urg_urc::media::Format::Png);
+    let json = serde_json::to_value(png).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({"format": "png", "category": "image", "name": "PNG image"})
+    );
+    assert_eq!(crate::sniff_media(b"plain", "a.txt"), None);
+}

@@ -3421,6 +3421,27 @@ pub fn check_mix(mix: &str) -> Result<Vec<String>, ApiError> {
     Ok(mix.check().iter().map(ToString::to_string).collect())
 }
 
+/// What a media file holds, as [`sniff_media`] tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct MediaView {
+    /// The format.
+    pub format: urg_urc::media::Format,
+    /// The kind of material.
+    pub category: urg_urc::media::Category,
+    /// Its name for messages, such as "PNG image".
+    pub name: &'static str,
+}
+
+/// What `head`, the start of a file called `name`, holds, or `None` when it isn't recognised (`urg_urc::media`,
+/// D218).
+pub fn sniff_media(head: &[u8], name: &str) -> Option<MediaView> {
+    urg_urc::media::sniff(head, name).map(|format| MediaView {
+        format,
+        category: format.category(),
+        name: format.describe(),
+    })
+}
+
 /// When to update judgment next, as [`next_judge_update`] gives it.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct WakeView {
