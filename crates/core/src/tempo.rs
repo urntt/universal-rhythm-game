@@ -254,6 +254,13 @@ mod tests {
     }
 
     #[test]
+    fn conversions_that_do_not_fit_are_overflows() {
+        let tempo = map(&[("0", "120")]);
+        let far = Rational::new(i128::MAX, 1).unwrap();
+        assert_eq!(tempo.seconds_at(far), Err(TempoError::Overflow));
+    }
+
+    #[test]
     fn rejects_invalid_maps() {
         assert_eq!(TempoMap::new(vec![]), Err(TempoError::Empty));
         assert!(matches!(

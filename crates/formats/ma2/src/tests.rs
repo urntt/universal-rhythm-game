@@ -64,6 +64,14 @@ fn file(notes: &str) -> String {
 }
 
 #[test]
+fn describes_itself() {
+    assert_eq!(
+        (Ma2.id(), Ma2.name(), Ma2.file_extensions()),
+        ("ma2", "maimai MA2 chart", &["ma2"][..])
+    );
+}
+
+#[test]
 fn detects_by_version_line() {
     assert!(Ma2.detect(CANONICAL.as_bytes()));
     assert!(Ma2.detect(b"\xef\xbb\xbf\n\nVERSION\t0.00.00\t1.03.00\n"));

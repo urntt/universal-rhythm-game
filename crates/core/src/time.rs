@@ -123,6 +123,19 @@ mod tests {
     }
 
     #[test]
+    fn any_length_can_be_measured_at_a_fixed_bpm() {
+        // Four beats from beat 2 take 1.5 seconds, which is three beats at 120 BPM.
+        assert_eq!(
+            Span::Beats(r("4")).beats_at_bpm(r("2"), &tempo(), r("120")).unwrap(),
+            r("3")
+        );
+        assert_eq!(
+            Span::Seconds(r("1")).beats_at_bpm(r("0"), &tempo(), r("60")).unwrap(),
+            r("1")
+        );
+    }
+
+    #[test]
     fn fixed_lengths_ignore_tempo_changes() {
         let span = Span::FixedTempo {
             beats: r("4"),

@@ -168,4 +168,14 @@ mod tests {
         );
         assert!(!has_errors(&[diagnostic]));
     }
+
+    #[test]
+    fn locations_without_a_section_or_in_an_object_read_plainly() {
+        let text = Location::Text {
+            section: None,
+            position: TextPosition { line: 1, column: 2 },
+        };
+        assert_eq!(text.to_string(), "1:2");
+        assert_eq!(Location::Path("lines[0]".into()).to_string(), "lines[0]");
+    }
 }

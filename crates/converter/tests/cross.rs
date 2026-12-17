@@ -1,6 +1,9 @@
 //! Cross-gameplay conversions through real format adapters.
 
-use urg_converter::{ChangeKind, ConversionError, LANE_SPACING, Strategy, Target, convert};
+use urg_converter::{
+    ChangeKind, ConversionError, DragMapping, FlickMapping, LANE_SPACING, Options, Strategy, Target, convert,
+    convert_with,
+};
 use urg_core::{Location, TextPosition};
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
@@ -305,6 +308,77 @@ fn lone_drags_become_ex_taps_unless_their_key_is_already_held() {
     assert_eq!(ring.len(), 2);
     assert!(ring[1].modifiers.is_ex);
     assert!(matches!(ring[1].kind, RingNoteKind::Tap { key, .. } if key.number() == 8));
+}
+
+fn drag(beat: &str, x: f64) -> String {
+    format!(r#"{{"type":4,"startTime":[{beat}],"endTime":[{beat}],"positionX":{x}}}"#)
+}
+
+#[test]
+fn drags_that_stay_in_one_lane_become_holds_or_taps() {
+    // A long run of drags in lane 1, then a short one in lane 8.
+    let notes = [
+        drag("0,0,1", -472.5),
+        drag("0,1,2", -472.5),
+        drag("1,0,1", -472.5),
+        drag("4,0,1", 472.5),
+        drag("4,1,8", 472.5),
+    ];
+    let (ring, codes) = rpe_to_ring(&rpe_line(&notes.join(","), ""));
+    assert!(codes.iter().any(|code| code == "convert.drags_to_hold"), "{codes:?}");
+    assert_eq!(ring.len(), 2);
+    assert!(matches!(
+        ring[0].kind,
+        RingNoteKind::Hold { key, duration: urg_core::Span::Beats(length) }
+            if key.number() == 1 && length == urg_core::Rational::ONE
+    ));
+    assert!(matches!(ring[1].kind, RingNoteKind::Tap { key, .. } if key.number() == 8));
+    assert!(ring.iter().all(|note| note.modifiers.is_ex));
+}
+
+#[test]
+fn a_ninth_note_at_once_has_no_key_left() {
+    let notes: Vec<String> = (0..9)
+        .map(|index| {
+            let x = -540.0 + f64::from(index) * 135.0;
+            format!(r#"{{"type":1,"startTime":[0,0,1],"endTime":[0,0,1],"positionX":{x}}}"#)
+        })
+        .collect();
+    let (ring, codes) = rpe_to_ring(&rpe_line(&notes.join(","), ""));
+    assert_eq!(ring.len(), 8);
+    assert!(codes.iter().any(|code| code == "convert.no_free_key"), "{codes:?}");
+    assert!(codes.iter().any(|code| code == "convert.key_taken"), "{codes:?}");
+}
+
+#[test]
+fn flick_and_drag_choices_are_named_in_the_report() {
+    let notes = [
+        r#"{"type":3,"startTime":[0,0,1],"endTime":[0,0,1],"positionX":0.0}"#.to_owned(),
+        drag("2,0,1", 0.0),
+    ];
+    let imported = Rpe.import(rpe_line(&notes.join(","), "").as_bytes()).unwrap();
+    for (flicks, words) in [
+        (FlickMapping::Break, "became break taps"),
+        (FlickMapping::Ex, "became EX taps"),
+        (FlickMapping::Tap, "became taps"),
+    ] {
+        let options = Options {
+            flicks,
+            drags: DragMapping::Tap,
+            ..Options::default()
+        };
+        let (_, report) = convert_with(&imported.document, Target::Ring, &options).unwrap();
+        let messages: Vec<_> = report
+            .entries
+            .iter()
+            .map(|entry| entry.diagnostic.message.clone())
+            .collect();
+        assert!(messages.iter().any(|message| message.contains(words)), "{messages:?}");
+        assert!(
+            messages.iter().any(|message| message.contains("1 drag(s) on line")),
+            "{messages:?}"
+        );
+    }
 }
 
 #[test]

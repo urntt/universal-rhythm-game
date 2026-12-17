@@ -683,6 +683,35 @@ mod tests {
     }
 
     #[test]
+    fn ordering_of_huge_fractions_follows_their_expansions() {
+        let huge = Rational::new(i128::MAX, i128::MAX - 1).unwrap();
+        assert_eq!(huge.cmp(&huge), Ordering::Equal);
+        // Both are q + a fraction, with q near i128::MAX / 6, so the cross products overflow: q + 1/2 > q + 2/5.
+        let n = i128::MAX / 3 | 1;
+        let half = Rational::new(n, 2).unwrap();
+        let two_fifths = Rational::new(5 * (n / 2) + 2, 5).unwrap();
+        assert_eq!(half.cmp(&two_fifths), Ordering::Greater);
+        assert_eq!(two_fifths.cmp(&half), Ordering::Less);
+    }
+
+    #[test]
+    fn operators_and_conversions_agree_with_checked_ones() {
+        let mut value = Rational::from(3u32);
+        value += r("1/2");
+        value -= Rational::ONE;
+        assert_eq!(value, r("5/2"));
+        assert_eq!(-value, r("-5/2"));
+        assert_eq!((-value).abs(), value);
+        assert_eq!(
+            [r("1/3"), r("2/3"), Rational::ONE].into_iter().sum::<Rational>(),
+            r("2")
+        );
+        assert_eq!(format!("{:?} {:?}", value, Rational::ONE), "5/2 1");
+        let value: Rational = serde_json::from_str("-3").unwrap();
+        assert_eq!(value, Rational::from_integer(-3));
+    }
+
+    #[test]
     #[should_panic(expected = "rational overflow in add")]
     fn operators_panic_on_overflow() {
         let _ = Rational::new(i128::MAX, 1).unwrap() + Rational::ONE;
