@@ -5,7 +5,7 @@
 //! with the other hand or check how it reads the other way round. Ring charts can be mirrored either way and rotated
 //! by whole keys. Line charts can be mirrored either way and turned half a circle; other rotations would push lines
 //! off a canvas that is wider than it is tall. A [`NoteChange`] turns every ring note into a break, an EX note or a
-//! touch note.
+//! touch note, hides slide heads, or turns touches into taps.
 //!
 //! # Examples
 //!
@@ -24,11 +24,14 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use urg_core::Rational;
 use urg_urc::line::{Event, EventValue, LinePlayfield, LineSide};
 use urg_urc::ring::{
-    Key, PathStep, RingNote, RingNoteKind, RingPlayfield, SlideHead, SlideShape, TouchArea, TouchGroup,
+    Key, PathStep, RingNote, RingNoteKind, RingPlayfield, SlideHead, SlideShape, TapStyle, TouchArea, TouchGroup,
 };
 use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
@@ -70,6 +73,12 @@ pub enum NoteChange {
     /// Turns every tap and slide head into a touch in the `A` area of its key and every hold into a touch hold
     /// there. Slides keep their paths with no head.
     AllTouch,
+    /// Hides the head of every slide, which then fades in with no tap to hit (Simai `?`).
+    NoSlideHeads,
+    /// Turns every touch into a tap and every touch hold into a hold on the key of the same number, as
+    /// MajdataPlay's falling mode does. Touches in the `C` area have no key and stay as they are, and touches that
+    /// would land on a key that a tap, hold, slide head or another turned touch takes at the same beat are removed.
+    TouchToTap,
 }
 
 /// What a transform or a note change left as it was or added.
@@ -80,6 +89,16 @@ pub struct Applied {
     /// The notes the change added, such as the touches that replace slide heads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub added: Vec<ObjectId>,
+    /// The notes the change removed, such as touches that would land on a key already taken.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<ObjectId>,
+    /// Notes the change could not turn and left as they were, such as touches in the `C` area.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub skipped: usize,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 /// Where a ring transform sends things, as a map of the eight directions around the ring.
@@ -209,13 +228,18 @@ pub fn apply(chart: &mut Chart, transform: Transform) -> Result<Applied, Transfo
 ///
 /// [`NoteChange::AllTouch`] keeps a note's flags on its touch, replaces a slide's head with one that is hidden and
 /// fades in, and puts the touch that takes the head's place right after the slide, with a new ID. Slides whose head
-/// was hidden already get no touch.
+/// was hidden already get no touch. [`NoteChange::TouchToTap`] lists the touches it removes in
+/// [`Applied::removed`] and counts the `C` touches it keeps in [`Applied::skipped`].
 pub fn change_notes(chart: &mut Chart, change: NoteChange) -> Applied {
     let mut ids = IdAllocator::after(chart.max_object_id());
     let mut applied = Applied::default();
     let Some(ring) = &mut chart.ring else {
         return applied;
     };
+    if change == NoteChange::TouchToTap {
+        touch_to_tap(ring, &mut applied);
+        return applied;
+    }
     let mut notes = Vec::with_capacity(ring.notes.len());
     for mut note in std::mem::take(&mut ring.notes) {
         if matches!(note.kind, RingNoteKind::Raw { .. }) {
@@ -238,6 +262,12 @@ pub fn change_notes(chart: &mut Chart, change: NoteChange) -> Applied {
                 }
             }
             NoteChange::AllEx => note.modifiers.is_ex = true,
+            NoteChange::NoSlideHeads => {
+                if let RingNoteKind::Slide { head, .. } = &mut note.kind {
+                    *head = SlideHead::Hidden { fade_in: true };
+                }
+            }
+            NoteChange::TouchToTap => {}
             NoteChange::AllTouch => {
                 head_touch = touch_in_place(&mut note).map(|area| RingNote {
                     id: ids.allocate(),
@@ -256,6 +286,61 @@ pub fn change_notes(chart: &mut Chart, change: NoteChange) -> Applied {
     }
     ring.notes = notes;
     applied
+}
+
+/// Turns the touches of `ring` into taps and holds, as [`NoteChange::TouchToTap`] describes.
+fn touch_to_tap(ring: &mut RingPlayfield, applied: &mut Applied) {
+    // Keys that keyed notes take at each beat, before any touch is turned. A slide with a hidden head has nothing to
+    // hit at its start and takes no key.
+    let mut taken: HashSet<(Rational, u8)> = ring
+        .notes
+        .iter()
+        .filter_map(|note| match &note.kind {
+            RingNoteKind::Tap { key, .. } | RingNoteKind::Hold { key, .. } => Some((note.beat, key.number())),
+            RingNoteKind::Slide { key, head, .. } if !matches!(head, SlideHead::Hidden { .. }) => {
+                Some((note.beat, key.number()))
+            }
+            _ => None,
+        })
+        .collect();
+    let mut notes = Vec::with_capacity(ring.notes.len());
+    for mut note in std::mem::take(&mut ring.notes) {
+        let (area, duration) = match &note.kind {
+            RingNoteKind::Touch { area, .. } => (*area, None),
+            RingNoteKind::TouchHold { area, duration, .. } => (*area, Some(*duration)),
+            RingNoteKind::Raw { .. } => {
+                applied.raw_notes += 1;
+                notes.push(note);
+                continue;
+            }
+            _ => {
+                notes.push(note);
+                continue;
+            }
+        };
+        let key = match area.group() {
+            TouchGroup::C => None,
+            TouchGroup::A | TouchGroup::B | TouchGroup::D | TouchGroup::E => Key::new(area.index()).ok(),
+        };
+        let Some(key) = key else {
+            applied.skipped += 1;
+            notes.push(note);
+            continue;
+        };
+        if !taken.insert((note.beat, key.number())) {
+            applied.removed.push(note.id);
+            continue;
+        }
+        note.kind = match duration {
+            Some(duration) => RingNoteKind::Hold { key, duration },
+            None => RingNoteKind::Tap {
+                key,
+                style: TapStyle::default(),
+            },
+        };
+        notes.push(note);
+    }
+    ring.notes = notes;
 }
 
 /// Turns a tap or hold into a touch of the `A` area of its key, or hides a slide's head and returns the area of the

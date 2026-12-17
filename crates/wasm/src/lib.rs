@@ -26,7 +26,7 @@
 #[cfg(target_arch = "wasm32")]
 mod bindings;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
@@ -1349,6 +1349,15 @@ fn changed_edits(before: &urg_urc::Chart, after: &urg_urc::Chart) -> Vec<Edit> {
     let mut edits = Vec::new();
     if let (Some(before), Some(after)) = (&before.ring, &after.ring) {
         let old: BTreeMap<_, _> = before.notes.iter().map(|note| (note.id, note)).collect();
+        let kept: BTreeSet<_> = after.notes.iter().map(|note| note.id).collect();
+        for note in &before.notes {
+            if !kept.contains(&note.id) {
+                edits.push(Edit::RemoveRingNote {
+                    chart: chart(),
+                    id: note.id,
+                });
+            }
+        }
         for note in &after.notes {
             match old.get(&note.id) {
                 Some(old) if *old == note => {}

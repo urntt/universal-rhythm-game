@@ -376,3 +376,67 @@ fn all_touch_puts_every_button_note_on_its_a_area() {
     let read = Simai.import(&written.bytes).expect("the chart reads back").document;
     assert_eq!(ring_kinds(&read.charts[0]).len(), 7);
 }
+
+#[test]
+fn no_slide_heads_hides_every_slide_head() {
+    let mut document = Simai
+        .import(b"&first=0\n&inote_5=(120){4}1,3-7[8:1],4@-8[8:1],5m-1[8:1],E\n")
+        .expect("the chart reads")
+        .document;
+    let chart = &mut document.charts[0];
+    let applied = super::change_notes(chart, super::NoteChange::NoSlideHeads);
+    assert_eq!(applied, super::Applied::default());
+    let heads: Vec<_> = chart
+        .ring
+        .as_ref()
+        .expect("a ring chart")
+        .notes
+        .iter()
+        .filter_map(|note| match &note.kind {
+            RingNoteKind::Slide { head, .. } => Some(*head),
+            _ => None,
+        })
+        .collect();
+    use urg_urc::ring::SlideHead;
+    assert_eq!(
+        heads,
+        [
+            SlideHead::Hidden { fade_in: true },
+            SlideHead::Hidden { fade_in: true },
+            SlideHead::Star
+        ],
+        "the mine slide keeps its head"
+    );
+    assert!(urg_urc::validate::validate(&document).is_empty());
+}
+
+#[test]
+fn touch_to_tap_moves_touches_onto_free_keys() {
+    let mut document = Simai
+        .import(b"&first=0\n&inote_5=(120){4}1/A1,B2b,Ch[4:1],D4/E4,3-7[8:1]/A3,E5h[4:1],E\n")
+        .expect("the chart reads")
+        .document;
+    let chart = &mut document.charts[0];
+    let ids: Vec<_> = chart
+        .ring
+        .as_ref()
+        .expect("a ring chart")
+        .notes
+        .iter()
+        .map(|note| note.id)
+        .collect();
+    let applied = super::change_notes(chart, super::NoteChange::TouchToTap);
+    let ring = chart.ring.as_ref().expect("a ring chart");
+    // A1, E4 and A3 land on keys that a tap, a turned touch and a slide head take.
+    assert_eq!(applied.removed, [ids[1], ids[5], ids[7]]);
+    assert_eq!(applied.skipped, 1, "the C touch hold has no key");
+    let kinds = ring_kinds(chart);
+    assert_eq!(kinds.len(), 6);
+    let key = |number| Key::new(number).expect("a key");
+    assert!(matches!(&ring.notes[1].kind, RingNoteKind::Tap { key: k, .. } if *k == key(2)));
+    assert!(ring.notes[1].modifiers.is_break, "the tap keeps the break");
+    assert!(matches!(&ring.notes[2].kind, RingNoteKind::TouchHold { .. }));
+    assert!(matches!(&ring.notes[3].kind, RingNoteKind::Tap { key: k, .. } if *k == key(4)));
+    assert!(matches!(&ring.notes[5].kind, RingNoteKind::Hold { key: k, .. } if *k == key(5)));
+    assert!(urg_urc::validate::validate(&document).is_empty());
+}

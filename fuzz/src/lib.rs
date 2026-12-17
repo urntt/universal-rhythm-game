@@ -71,7 +71,13 @@ fn exercise_transforms(document: &Document, is_valid: bool) {
         }
         assert_eq!(urg_urc::package::document_to_json(&turned).ok(), original, "{opposite:?} undoes {transform:?}");
     }
-    for change in [NoteChange::AllBreak, NoteChange::AllEx, NoteChange::AllTouch] {
+    for change in [
+        NoteChange::AllBreak,
+        NoteChange::AllEx,
+        NoteChange::AllTouch,
+        NoteChange::NoSlideHeads,
+        NoteChange::TouchToTap,
+    ] {
         let mut changed = document.clone();
         for chart in &mut changed.charts {
             let _ = change_notes(chart, change);

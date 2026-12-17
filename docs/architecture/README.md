@@ -64,7 +64,7 @@ crates/wasm (urg-wasm)：网页用，依赖 converter、gameplay、playback、Si
 
 ### urg-converter
 
-`convert(document, target, strategy)` 把每张谱面转换到目标玩法，返回新文档和报告。报告项记录变化类别（近似、丢失、外观）、诊断和生成的对象 ID；报告的 `origins` 记录每个生成的音符来自源玩法的哪个音符（合并的取第一个，D92），不写入 JSON；调用方用导入时的 `SourceMap` 把报告定位到原文件。`html::render` 把报告写成一个独立的网页，CLI 和 `urg-wasm` 都用它。`diff::diff` 忽略对象 ID 比较两份文档，列出新增、删除和改变的条目，供 `urg diff` 使用。`transform::apply` 对谱面做 VISION 谱面变换中的左右镜像、上下镜像和旋转（D95）：圆环式按 45° 一步旋转，镜像时弧线、绕圈、折线和 Slide Code 的转向随之反转；判定线谱面支持两种镜像和半圈旋转，镜像时位置与角度取反，上下镜像把音符移到判定线另一侧。`transform::change_notes` 做 VISION 音符变换中的 All Break、All EX 和 All Touch（D96），只改圆环式音符。规则见[跨玩法转换](../compatibility/conversion.md)。
+`convert(document, target, strategy)` 把每张谱面转换到目标玩法，返回新文档和报告。报告项记录变化类别（近似、丢失、外观）、诊断和生成的对象 ID；报告的 `origins` 记录每个生成的音符来自源玩法的哪个音符（合并的取第一个，D92），不写入 JSON；调用方用导入时的 `SourceMap` 把报告定位到原文件。`html::render` 把报告写成一个独立的网页，CLI 和 `urg-wasm` 都用它。`diff::diff` 忽略对象 ID 比较两份文档，列出新增、删除和改变的条目，供 `urg diff` 使用。`transform::apply` 对谱面做 VISION 谱面变换中的左右镜像、上下镜像和旋转（D95）：圆环式按 45° 一步旋转，镜像时弧线、绕圈、折线和 Slide Code 的转向随之反转；判定线谱面支持两种镜像和半圈旋转，镜像时位置与角度取反，上下镜像把音符移到判定线另一侧。`transform::change_notes` 做 VISION 音符变换中的 All Break、All EX、All Touch（D96）、无头 Slide 和 Touch 转 Tap（D98），只改圆环式音符。规则见[跨玩法转换](../compatibility/conversion.md)。
 
 ### urg-editor
 

@@ -625,7 +625,7 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
     let output = &target.output;
     let (mut document, report) = adapt(loaded, settings.to, settings.playfield, &settings.options)?;
     let mut diagnostics = loaded.diagnostics.clone();
-    diagnostics.extend(settings.mods.apply(&mut document)?);
+    diagnostics.extend(settings.mods.apply(&mut document, settings.to)?);
     let mut report_path = None;
     let done = if settings.dry_run {
         diagnostics.extend(check_export(&document, settings.to)?);

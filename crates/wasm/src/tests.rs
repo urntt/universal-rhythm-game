@@ -781,6 +781,30 @@ fn charts_mirror_and_rotate_as_one_undoable_step() {
 }
 
 #[test]
+fn touch_to_tap_removes_touches_on_taken_keys_as_one_step() {
+    let mut chart = Chart::read(b"&first=1\n&inote_5=(120){4}1/A1,B2,C,E\n", None).expect("the chart reads");
+    let before = chart
+        .chart(None)
+        .expect("a chart")
+        .ring
+        .as_ref()
+        .expect("a ring")
+        .notes
+        .clone();
+    let applied = chart
+        .change_notes("touch to tap", None, urg_converter::transform::NoteChange::TouchToTap)
+        .expect("the notes change");
+    assert_eq!(applied.removed, [before[1].id]);
+    assert_eq!(applied.skipped, 1);
+    let ring = chart.chart(None).expect("a chart").ring.as_ref().expect("a ring");
+    assert_eq!(ring.notes.len(), 3);
+    assert!(matches!(ring.notes[1].kind, urg_urc::ring::RingNoteKind::Tap { .. }));
+    assert_eq!(chart.undo().as_deref(), Some("touch to tap"));
+    let ring = chart.chart(None).expect("a chart").ring.as_ref().expect("a ring");
+    assert_eq!(ring.notes, before);
+}
+
+#[test]
 fn note_changes_add_the_touches_of_slide_heads_as_one_step() {
     let mut chart = Chart::read(b"&first=1\n&inote_5=(120){4}1,3-7[8:1],E\n", None).expect("the chart reads");
     let applied = chart

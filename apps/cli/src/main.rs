@@ -140,10 +140,6 @@ enum MirrorArg {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[expect(
-    clippy::enum_variant_names,
-    reason = "the values are named after the All Break, All EX and All Touch mods"
-)]
 enum NotesArg {
     /// Every ring note, slide head and slide path becomes a break.
     AllBreak,
@@ -151,6 +147,10 @@ enum NotesArg {
     AllEx,
     /// Taps, holds and slide heads become touches in the A area of their key.
     AllTouch,
+    /// Every slide loses its head and fades in.
+    NoSlideHeads,
+    /// Touches become taps and holds on the key of the same number; C touches stay.
+    TouchToTap,
 }
 
 /// Mirrors, rotations and note changes made to the converted chart before it is written.
@@ -162,9 +162,9 @@ pub(crate) struct Mods {
 }
 
 impl Mods {
-    /// Applies the mods to every chart of `document`, mirror first, and returns warnings for ring notes kept as
-    /// source text, which they leave as they were.
-    pub(crate) fn apply(self, document: &mut urg_urc::Document) -> Result<Vec<Diagnostic>> {
+    /// Applies the mods to every chart of `document`, mirror first, and returns warnings for notes they left as they
+    /// were or removed, and for note changes when the output, written as `to`, keeps no ring notes.
+    pub(crate) fn apply(self, document: &mut urg_urc::Document, to: Format) -> Result<Vec<Diagnostic>> {
         use urg_converter::transform::{NoteChange, Transform, apply, change_notes};
         let transforms = [
             self.mirror.map(|mirror| match mirror {
@@ -177,6 +177,8 @@ impl Mods {
             NotesArg::AllBreak => NoteChange::AllBreak,
             NotesArg::AllEx => NoteChange::AllEx,
             NotesArg::AllTouch => NoteChange::AllTouch,
+            NotesArg::NoSlideHeads => NoteChange::NoSlideHeads,
+            NotesArg::TouchToTap => NoteChange::TouchToTap,
         });
         let mut diagnostics = Vec::new();
         for chart in &mut document.charts {
@@ -187,7 +189,36 @@ impl Mods {
                     .raw_notes;
             }
             if let Some(change) = change {
-                raw_notes = change_notes(chart, change).raw_notes;
+                if !to.writes_ring() || chart.ring.as_ref().is_none_or(|ring| ring.notes.is_empty()) {
+                    diagnostics.push(Diagnostic::warning(
+                        "cli.mods.no_ring_notes",
+                        format!(
+                            "chart `{}`: --notes only changes ring notes, and the output keeps none",
+                            chart.id
+                        ),
+                    ));
+                }
+                let applied = change_notes(chart, change);
+                raw_notes = applied.raw_notes;
+                if !applied.removed.is_empty() {
+                    diagnostics.push(Diagnostic::warning(
+                        "cli.mods.removed_notes",
+                        format!(
+                            "chart `{}`: {} touches landed on keys already taken and were removed",
+                            chart.id,
+                            applied.removed.len()
+                        ),
+                    ));
+                }
+                if applied.skipped > 0 {
+                    diagnostics.push(Diagnostic::warning(
+                        "cli.mods.skipped_notes",
+                        format!(
+                            "chart `{}`: {} touches in the C area have no key and stayed touches",
+                            chart.id, applied.skipped
+                        ),
+                    ));
+                }
             }
             if raw_notes > 0 {
                 diagnostics.push(Diagnostic::warning(
@@ -714,7 +745,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let settings = conversion.settings(None, None)?;
             let (mut document, converted) = adapt(&loaded, *to, *playfield, &settings.options())?;
             let mut diagnostics = loaded.diagnostics.clone();
-            diagnostics.extend(settings.mods().apply(&mut document)?);
+            diagnostics.extend(settings.mods().apply(&mut document, *to)?);
             diagnostics.extend(save(
                 &loaded,
                 &document,

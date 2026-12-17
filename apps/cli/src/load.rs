@@ -40,6 +40,11 @@ pub enum Format {
 }
 
 impl Format {
+    /// Whether charts written in this format keep ring notes.
+    pub fn writes_ring(self) -> bool {
+        matches!(self, Self::Urc | Self::Simai | Self::Ma2 | Self::Adx)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Urc => "urc",

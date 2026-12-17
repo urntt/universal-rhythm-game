@@ -1892,4 +1892,37 @@ fn convert_mirrors_rotates_and_changes_notes() {
     assert!(codes(&json(&changed)).contains(&"cli.mods.raw_notes".to_owned()));
     let document: Value = serde_json::from_slice(&fs::read(&output).expect("the output")).expect("JSON");
     assert_eq!(document["charts"][0]["ring"]["notes"][0]["modifiers"]["is_break"], true);
+
+    let tapped = urg_with_stdin(
+        &[
+            "--json",
+            "convert",
+            "-",
+            "--to",
+            "simai",
+            "-o",
+            path(&dir.path().join("tapped.txt")),
+            "--notes",
+            "touch-to-tap",
+        ],
+        b"&first=0\n&inote_5=(120){4}1/A1,B2,C,E\n",
+    );
+    assert!(tapped.status.success(), "{}", String::from_utf8_lossy(&tapped.stderr));
+    let tapped = codes(&json(&tapped));
+    assert!(tapped.contains(&"cli.mods.removed_notes".to_owned()));
+    assert!(tapped.contains(&"cli.mods.skipped_notes".to_owned()));
+    let lines = dir.path().join("lines.json");
+    let none = urg(&[
+        "--json",
+        "convert",
+        path(&simai),
+        "--to",
+        "rpe",
+        "-o",
+        path(&lines),
+        "--notes",
+        "no-slide-heads",
+    ]);
+    assert!(none.status.success(), "{}", String::from_utf8_lossy(&none.stderr));
+    assert!(codes(&json(&none)).contains(&"cli.mods.no_ring_notes".to_owned()));
 }
