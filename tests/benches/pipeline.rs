@@ -1,6 +1,6 @@
 //! Timing of the steps every conversion runs: reading and writing Simai and the judgment line formats (RPE, PEC,
-//! official Phigros JSON and PBC), converting between the two playfields and storing URC JSON. The charts are generated, so the numbers compare commits on one machine;
-//! they say nothing about real charts or target devices.
+//! official Phigros JSON and PBC), converting between the two playfields and storing URC JSON. The charts are
+//! generated, so the numbers compare commits on one machine; they say nothing about real charts or target devices.
 //!
 //! Run with `cargo bench -p urg-tests --bench pipeline`; add `-- simai` to run only the benchmarks whose name has
 //! `simai` in it.
@@ -68,7 +68,8 @@ fn line_chart(format: &dyn ChartFormat, measures: usize) -> Vec<u8> {
         .bytes
 }
 
-/// An RPE chart with two lines that move and turn every beat, the second following the first, and `measures`
+/// An RPE chart with two lines that move, turn and change speed every beat, the second following the first, and
+/// `measures`
 /// measures of sixteenth notes that alternate between taps, drags, holds and flicks across both lines.
 fn rpe_motion_chart(measures: usize) -> Vec<u8> {
     let beats = measures * 4;
@@ -78,7 +79,8 @@ fn rpe_motion_chart(measures: usize) -> Vec<u8> {
             .map(|beat| {
                 let value = |at: usize| amplitude * if at.is_multiple_of(2) { 1.0 } else { -1.0 };
                 format!(
-                    r#"{{"easingType": 2, "start": {}, "end": {}, "startTime": [{beat}, 0, 1], "endTime": [{}, 0, 1]}}"#,
+                    r#"{{"easingType": 2, "start": {}, "end": {}, "startTime": [{beat}, 0, 1],
+                    "endTime": [{}, 0, 1]}}"#,
                     value(beat),
                     value(beat + 1),
                     beat + 1
@@ -103,13 +105,27 @@ fn rpe_motion_chart(measures: usize) -> Vec<u8> {
             .collect::<Vec<_>>()
             .join(", ")
     };
+    // Speed changes every beat, so note heights depend on every earlier speed event.
+    let speeds = || {
+        (0..beats)
+            .map(|beat| {
+                let speed = if beat % 3 == 0 { 12.0 } else { 7.0 };
+                format!(
+                    r#"{{"start": {speed}, "end": {speed}, "startTime": [{beat}, 0, 1], "endTime": [{}, 0, 1]}}"#,
+                    beat + 1
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let line = |father: i32, notes: String| {
         format!(
             r#"{{"father": {father}, "eventLayers": [{{"moveXEvents": [{}], "moveYEvents": [{}], "rotateEvents": [{}],
-            "alphaEvents": [], "speedEvents": []}}], "notes": [{notes}]}}"#,
+            "alphaEvents": [], "speedEvents": [{}]}}], "notes": [{notes}]}}"#,
             events(200.0),
             events(50.0),
-            events(15.0)
+            events(15.0),
+            speeds()
         )
     };
     format!(
@@ -187,10 +203,21 @@ fn write(c: &mut Criterion) {
             b.iter(|| Simai.export(black_box(document), &ExportOptions::default()));
         });
         let lines = lines_document(measures);
+        let moving = Rpe
+            .import(&rpe_motion_chart(measures))
+            .unwrap_or_else(|error| panic!("the generated RPE chart does not read: {error}"))
+            .document;
         for (name, format) in LINE_FORMATS {
             group.bench_with_input(BenchmarkId::new(name, measures), &lines, |b, document| {
                 b.iter(|| format.export(black_box(document), &ExportOptions::default()));
             });
+            group.bench_with_input(
+                BenchmarkId::new(format!("moving_{name}"), measures),
+                &moving,
+                |b, document| {
+                    b.iter(|| format.export(black_box(document), &ExportOptions::default()));
+                },
+            );
         }
     }
     group.finish();
