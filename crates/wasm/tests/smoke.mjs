@@ -856,6 +856,14 @@ assert.deepEqual(
     ["visual_latency", "visual_latency_jitter", "clock_drift", "clock_wander"],
 );
 assert.throws(() => urg.syncCheck(JSON.stringify({ late: [1] })), /invalid self-check/);
+const shareLink = urg.shareAddress("example.org", JSON.stringify({ kind: "play", chart: "c1", playfield: "ring" }));
+assert.equal(shareLink, "https://example.org/s/play/c1?playfield=ring");
+const openedLink = JSON.parse(urg.openShareLink(shareLink.replace("https", "urg")));
+assert.deepEqual(
+    [openedLink.server, openedLink.is_app, openedLink.link.kind, openedLink.link.chart],
+    ["example.org", true, "play", "c1"],
+);
+assert.throws(() => urg.openShareLink("https://example.org/s/room/a"), /unknown kind/);
 
 const presetView = JSON.parse(urg.readJudgePreset(JSON.stringify({ name: "Wide", ring: { windows: 1.5 } })));
 assert.equal(presetView.preset.format, 1);

@@ -42,7 +42,7 @@ crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留�
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置、无障碍设置、界面语言选择、启动页面，不依赖其他包
 crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级、音符配色的色觉检查，不依赖其他包
 crates/plugin (urg-plugin)：插件系统，目前是插件包清单、权限授予、依赖检查与加载顺序、更新检查与版本回退，不依赖其他包
-crates/protocol (urg-protocol)：网络协议与共享数据类型，目前是外部制谱器实时预览的消息、版本协商与授权，不依赖其他包
+crates/protocol (urg-protocol)：网络协议与共享数据类型，目前是外部制谱器实时预览的消息、版本协商与授权，以及分享链接，不依赖其他包
 crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
@@ -259,6 +259,8 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - 玩家决定授予哪些 scope，URG 用 `Granted` 事件告知，可以随时再发。`authorize(request, welcome, granted)` 先查功能是否协商过，再查 scope 是否授予，不通过时返回 `Denied`。打开文件、重新加载和推送谱面需要编辑权限，播放控制和切换玩法、皮肤预设需要控制权限，其余只需读取。
 - 每条消息是带 `type` 字段的 JSON，`Envelope` 加上可选的 `id`，把 `Done` 和 `Failed` 等回复对应到请求；状态变化和判定等主动推送的事件不带 `id`。推送的谱面为 URC JSON，分析结果与 `urg analyze` 的 JSON 相同，截图为 base64 PNG。
 - WebSocket 服务、配对方式和 HTTP API 尚未实现。
+
+模块 `share` 对应 VISION 的[分享链接与谱面可见性](../../VISION.md#分享链接与谱面可见性)（D191）。`Link` 列出歌曲、谱面、游玩（可带玩法和规则名）、练习（起止秒数和可选倍率）、回放、成绩、曲单和资源八种链接；`web_address` 写成 `https://<服务器>/s/<类型>/<ID>?…`，`app_address` 写成同一路径的 `urg://` 地址，由系统交给客户端；`parse` 读回任一种，返回服务器、链接和是否为客户端地址。ID 和设置按 RFC 3986 百分号编码，读取时忽略不认识的设置和 `#` 之后的部分，便于新版本加设置。服务器只能是主机名加可选端口。链接只说明打开什么，能否查看由服务器按可见性决定。房间和协作链接暂缓，尚未加入。
 ### urg-wasm
 
 供网页使用的 WebAssembly 谱面处理库，依赖转换器和各格式适配器，CLI 不依赖它。接口见 [WebAssembly 谱面处理库](wasm.md)。

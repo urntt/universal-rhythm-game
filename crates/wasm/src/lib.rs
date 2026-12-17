@@ -240,6 +240,12 @@ pub enum ApiError {
     /// Self-check samples are not JSON as `syncCheck` takes them (D186).
     #[error("invalid self-check samples: {0}")]
     SyncCheck(serde_json::Error),
+    /// A share link is not JSON as `shareAddress` takes it (D191).
+    #[error("invalid share link: {0}")]
+    ShareJson(serde_json::Error),
+    /// A share link could not be written or read (D191).
+    #[error(transparent)]
+    Share(#[from] urg_protocol::share::ShareError),
     /// A judgment preset cannot be read as `readJudgePreset` takes it (D184).
     #[error("invalid judgment preset: {0}")]
     Preset(#[from] urg_gameplay::presets::PresetError),
@@ -3164,6 +3170,22 @@ pub struct SyncView {
     pub drift: Option<urg_playback::sync_check::Drift>,
     /// Every figure as a benchmark metric, to put into a report.
     pub metrics: Vec<urg_playback::benchmark::Metric>,
+}
+
+/// The address of the share link `link`, JSON as [`urg_protocol::share::Link`] reads, on `server` (D191): a web
+/// address, or with `is_app` an `urg://` one that opens the client.
+///
+/// # Errors
+///
+/// [`ApiError::ShareJson`] for a link that is not such JSON, and [`ApiError::Share`] for a bad server or setting.
+pub fn share_address(server: &str, link: &str, is_app: bool) -> Result<String, ApiError> {
+    let link: urg_protocol::share::Link = serde_json::from_str(link).map_err(ApiError::ShareJson)?;
+    let address = if is_app {
+        urg_protocol::share::app_address(server, &link)?
+    } else {
+        urg_protocol::share::web_address(server, &link)?
+    };
+    Ok(address)
 }
 
 /// Sums up the samples of a latency and sync self-check (D186): the physical measures are estimates unless

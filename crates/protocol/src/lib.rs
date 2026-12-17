@@ -3,5 +3,10 @@
 //! [`preview`] is the live preview link with external chart editors (D157): an editor connects, both sides agree on
 //! a protocol version and the features to use, and the editor then pushes unsaved changes and controls playback
 //! within the scopes the player granted it. The transport, a WebSocket on the local machine, is up to the host.
+//!
+//! [`share`] writes and reads share links (D191): a song, a chart, a way to play it, a practice stretch, a replay, a
+//! score, a playlist or a resource on a server, as a web address a browser opens and as an `urg://` address that
+//! opens the client.
 
 pub mod preview;
+pub mod share;

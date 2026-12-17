@@ -465,6 +465,28 @@ pub fn sync_check(samples: &str) -> Result<String, JsError> {
     serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
 }
 
+/// The address of a share link (D191). `link` is JSON with a `kind` of `song`, `chart`, `play`, `practice`, `replay`,
+/// `score`, `playlist` or `resource` and the ID under the kind's name, such as `{"kind": "song", "song": "abc"}`;
+/// `play` also takes `playfield` and `rules`, and `practice` takes `from` and `to` in song seconds and `rate`.
+/// Gives `https://<server>/s/<kind>/<id>?…`, or with `isApp` the same with `urg://`, which opens the client. Throws
+/// for a link that cannot be read, a server that is not a host name, an empty ID or a setting out of range.
+#[wasm_bindgen(js_name = shareAddress)]
+pub fn share_address(
+    server: &str,
+    link: &str,
+    #[wasm_bindgen(js_name = isApp)] is_app: Option<bool>,
+) -> Result<String, JsError> {
+    crate::share_address(server, link, is_app.unwrap_or(false)).map_err(|error| js_error(&error))
+}
+
+/// Reads a share link, web or `urg://` (D191), as JSON `{server, link, is_app}`, with `link` as `shareAddress` takes
+/// it. Settings the link does not use are left out. Throws for an address that is not a share link or has a bad part.
+#[wasm_bindgen(js_name = openShareLink)]
+pub fn open_share_link(address: &str) -> Result<String, JsError> {
+    let opened = urg_protocol::share::parse(address).map_err(|error| js_error(&crate::ApiError::from(error)))?;
+    serde_json::to_string(&opened).map_err(|error| js_error(&error.into()))
+}
+
 /// Reads a saved or shared judgment preset (D184), as JSON `{preset, problems}`. `preset` has every setting filled
 /// in: `{format, name, ring: {mode, strictness, windows, buttons, touch, slide}, falling: {windows}, touch_area}`,
 /// with the names `ringJudge` takes, so a page passes `ring` to `ringJudge` and `falling.windows` to `keyJudge`.

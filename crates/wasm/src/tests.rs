@@ -1990,6 +1990,23 @@ fn a_judgment_preset_reads_with_its_problems() {
 }
 
 #[test]
+fn share_links_are_written_from_json() {
+    let link = r#"{"kind": "practice", "chart": "c 1", "from": 2, "to": 5}"#;
+    assert_eq!(
+        crate::share_address("example.org", link, true).unwrap(),
+        "urg://example.org/s/practice/c%201?from=2&to=5"
+    );
+    assert!(matches!(
+        crate::share_address("example.org", r#"{"kind": "room"}"#, false),
+        Err(ApiError::ShareJson(_))
+    ));
+    assert!(matches!(
+        crate::share_address("", r#"{"kind": "song", "song": "a"}"#, false),
+        Err(ApiError::Share(urg_protocol::share::ShareError::BadServer(_)))
+    ));
+}
+
+#[test]
 fn a_self_check_marks_physical_measures_as_estimates_unless_timed() {
     let view =
         crate::sync_check(r#"{"input":[0.01,0.02],"judge":[0.001],"hitsound":[0.03],"timed":["hitsound"]}"#).unwrap();
