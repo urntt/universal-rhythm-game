@@ -226,7 +226,7 @@ impl Theme {
 /// is colorful enough. A trailing partial pixel is ignored.
 pub fn artwork_color(rgba: &[u8]) -> Option<Rgb> {
     let mut sectors = [[0.0_f64; 4]; SECTORS];
-    for pixel in rgba.chunks_exact(4) {
+    for pixel in rgba.as_chunks::<4>().0 {
         if pixel[3] < MIN_ALPHA {
             continue;
         }

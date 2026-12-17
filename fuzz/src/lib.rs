@@ -227,7 +227,9 @@ pub fn exercise_judges(input: &[u8]) {
     let inputs: Vec<(u8, bool, f64)> = events
         .get(1..)
         .unwrap_or_default()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .take(MAX_INPUTS)
         .map(|pair| {
             time += f64::from(pair[1]) / 64.0;
