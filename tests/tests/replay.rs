@@ -269,3 +269,114 @@ fn a_line_hold_picked_up_at_the_pause_point_scores_as_if_play_had_not_stopped() 
             .any(|judgment| judgment.grade == falling::Grade::Miss)
     );
 }
+
+/// VISION's auto play on the sample charts: the auto inputs of a judge play every note Perfect, in the full-screen
+/// mode, in zones, and with the keys of the source of a converted chart, at every rate.
+#[test]
+fn auto_play_hits_every_line_note_perfect() {
+    let (converted, report) = urg_converter::convert(
+        &simai(),
+        urg_converter::Target::Lines,
+        urg_converter::Strategy::BestEffort,
+    )
+    .expect("the sample converts");
+    let keys = report.source_keys(&converted.charts[0]);
+    for document in [rpe(), converted.clone()] {
+        let chart = &document.charts[0];
+        for rate in [0.5, 1.0, 2.0] {
+            let mut judges = vec![
+                falling::KeyJudge::new(chart, rate).expect("a judge"),
+                falling::KeyJudge::with_zones(chart, rate, falling::Limits::PHIRA, 4).expect("a judge"),
+            ];
+            if chart.ring.is_some() {
+                judges.push(
+                    falling::KeyJudge::with_custom_zones(chart, rate, falling::Limits::PHIRA, 8, |_, note| {
+                        keys.get(&note.id).copied().flatten()
+                    })
+                    .expect("a judge"),
+                );
+            }
+            for mut judge in judges {
+                let inputs = judge.auto_inputs();
+                play(&mut judge, &inputs).expect("the auto inputs play");
+                judge.finish();
+                assert_eq!(judge.judgments().len(), judge.note_count());
+                let misses: Vec<_> = judge
+                    .judgments()
+                    .iter()
+                    .filter(|judgment| judgment.grade != falling::Grade::Perfect)
+                    .collect();
+                assert!(misses.is_empty(), "{misses:?} at rate {rate}");
+            }
+        }
+    }
+}
+
+/// VISION's auto play on the ring sample: the auto inputs play every part that keys can play Critical Perfect,
+/// under both rule sets, with each scheme of buttons and Touches, and with slide paths held or played for the
+/// player, at every rate. The one exception is a Hold whose key another note needs before the Hold ends, as key 5
+/// of the sample is needed by `1/5` during `5h[2:1]`.
+#[test]
+fn auto_play_hits_every_ring_part_critical_perfect() {
+    use urg_urc::ring::RingNoteKind;
+    let document = simai();
+    let chart = &document.charts[0];
+    let ring_notes = &chart.ring.as_ref().expect("a ring chart").notes;
+    let spans = urg_playback::NoteIndex::new(chart);
+    let key_of = |id| {
+        ring_notes
+            .iter()
+            .find(|note| note.id == id)
+            .and_then(|note| match note.kind {
+                RingNoteKind::Tap { key, .. } | RingNoteKind::Hold { key, .. } | RingNoteKind::Slide { key, .. } => {
+                    Some(key)
+                }
+                _ => None,
+            })
+    };
+    let crowded: Vec<_> = spans
+        .spans()
+        .iter()
+        .filter(|hold| {
+            let is_hold = ring_notes
+                .iter()
+                .any(|note| note.id == hold.id && matches!(note.kind, RingNoteKind::Hold { .. }));
+            is_hold
+                && key_of(hold.id).is_some_and(|key| {
+                    spans.spans().iter().any(|other| {
+                        other.id != hold.id
+                            && key_of(other.id) == Some(key)
+                            && other.start > hold.start
+                            && other.start < hold.end
+                    })
+                })
+        })
+        .map(|hold| hold.id)
+        .collect();
+    assert_eq!(crowded.len(), 1);
+    for mode in [JudgeMode::Modern, JudgeMode::Classic] {
+        for buttons in [ring::ButtonScheme::Keys, ring::ButtonScheme::AnyKey] {
+            for touch in [TouchScheme::Auto, TouchScheme::AnyKey, TouchScheme::Keys] {
+                for slide in [SlideScheme::Auto, SlideScheme::HoldAnyKey] {
+                    for rate in [0.5, 1.0, 2.0] {
+                        let schemes = Schemes { buttons, touch, slide };
+                        let mut judge = ring::KeyJudge::with_mode(chart, rate, schemes, mode).expect("a judge");
+                        let inputs = judge.auto_inputs();
+                        play(&mut judge, &inputs).expect("the auto inputs play");
+                        judge.finish();
+                        assert_eq!(judge.judgments().len(), judge.part_count());
+                        let others: Vec<_> = judge
+                            .judgments()
+                            .iter()
+                            .filter(|judgment| judgment.grade != ring::Grade::CriticalPerfect)
+                            .collect();
+                        assert!(
+                            others.iter().all(|judgment| crowded.contains(&judgment.id)),
+                            "{others:#?} with {schemes:?}, {mode:?} at {rate}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

@@ -568,6 +568,13 @@ impl KeyJudge {
         serde_json::to_string(self.0.inputs()).map_err(|error| js_error(&error.into()))
     }
 
+    /// Inputs that hit every note at its time, JSON as [`KeyJudge::inputs`] gives, for an auto play demo. Pass
+    /// them to [`KeyJudge::replay`] on a new judge of the same chart.
+    #[wasm_bindgen(js_name = autoInputs)]
+    pub fn auto_inputs(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.judge().auto_inputs()).map_err(|error| js_error(&error.into()))
+    }
+
     /// Plays `inputs`, JSON as [`KeyJudge::inputs`] gives, as if they had come one by one.
     pub fn replay(&mut self, inputs: &str) -> Result<(), JsError> {
         crate::play_inputs(&mut self.0, inputs).map_err(|error| js_error(&error))
@@ -667,6 +674,14 @@ impl RingJudge {
     /// The inputs this judge accepted, in order, as JSON like [`KeyJudge::inputs`], with keys 1 to 8.
     pub fn inputs(&self) -> Result<String, JsError> {
         serde_json::to_string(self.0.inputs()).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Inputs that hit every key note at its time, JSON as [`RingJudge::inputs`] gives, for an auto play demo.
+    /// Slide paths are left to the judge's slide scheme. Pass them to [`RingJudge::replay`] on a new judge of the
+    /// same chart.
+    #[wasm_bindgen(js_name = autoInputs)]
+    pub fn auto_inputs(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.judge().auto_inputs()).map_err(|error| js_error(&error.into()))
     }
 
     /// Plays `inputs`, JSON as [`RingJudge::inputs`] gives, as if they had come one by one.

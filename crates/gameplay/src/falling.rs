@@ -40,6 +40,9 @@ use crate::JudgeError;
 /// The most zones a screen can be split into.
 pub const MAX_ZONES: u8 = 16;
 
+/// How long [`KeyJudge::auto_inputs`] keeps a key down for a Tap, in real seconds.
+const AUTO_TAP_LENGTH: f64 = 0.03;
+
 /// The judgment windows, in real seconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Limits {
@@ -364,6 +367,73 @@ impl KeyJudge {
     /// How many zones the screen is split into: 1 in the full-screen mode.
     pub fn zone_count(&self) -> usize {
         self.keys_down.len()
+    }
+
+    /// Inputs that play every judged note Perfect, for VISION's auto play, given as a replay to a judge made the same
+    /// way, such as with [`crate::replay::play`] into a new judge or one step at a time as the song plays.
+    ///
+    /// Each zone that has notes gets a key that goes down before the first note of the chart, far enough that the
+    /// press hits nothing, and stays down until after the last one: it catches every Drag and Flick and holds every
+    /// Hold. Each
+    /// Tap and Hold head gets a press of another key of its zone at its time; the key goes up soon after a Tap and at
+    /// the end of a Hold. A head of any zone is pressed in a zone with no head of its own within reach, or in zone 0.
+    #[must_use]
+    pub fn auto_inputs(&self) -> Vec<crate::replay::Input> {
+        use crate::replay::Input;
+        // How far a press reaches, and how long a Tap's key stays down, in song seconds.
+        let reach = self.limits.bad * self.rate;
+        let tap_length = AUTO_TAP_LENGTH * self.rate;
+        let count = self.zone_count();
+        let has_head_near = |zone: usize, time: f64| {
+            let heads = &self.heads[zone];
+            let from = heads.partition_point(|&index| self.notes[index].time < time - reach);
+            heads
+                .get(from)
+                .is_some_and(|&index| self.notes[index].time <= time + reach)
+        };
+        let mut is_used = vec![false; count];
+        let mut span: Option<(f64, f64)> = None;
+        let mut inputs: Vec<Input> = Vec::new();
+        for note in &self.notes {
+            let zone = if note.zone < count {
+                note.zone
+            } else if matches!(note.kind, Kind::Tap | Kind::Hold { .. }) {
+                (0..count).find(|&zone| !has_head_near(zone, note.time)).unwrap_or(0)
+            } else {
+                0
+            };
+            let end = match note.kind {
+                Kind::Tap => note.time + tap_length,
+                Kind::Hold { end } => end,
+                Kind::Drag | Kind::Flick => note.time,
+            };
+            if matches!(note.kind, Kind::Tap | Kind::Hold { .. }) {
+                inputs.push(Input::Press {
+                    key: zone,
+                    at: note.time,
+                });
+                inputs.push(Input::Release { key: zone, at: end });
+            }
+            is_used[zone] = true;
+            let span = span.get_or_insert((note.time, end));
+            span.0 = span.0.min(note.time);
+            span.1 = span.1.max(end);
+        }
+        if let Some((first, last)) = span {
+            for zone in (0..count).filter(|&zone| is_used[zone]) {
+                inputs.push(Input::Press {
+                    key: zone,
+                    at: first - reach - tap_length,
+                });
+                inputs.push(Input::Release {
+                    key: zone,
+                    at: last + reach,
+                });
+            }
+        }
+        // A stable sort keeps a press before the release of a key at the same time.
+        inputs.sort_by(|a, b| a.at().total_cmp(&b.at()));
+        inputs
     }
 
     /// The zone of each judged note, by its ID, in time order: `None` for a note of any zone.
@@ -1310,6 +1380,39 @@ mod tests {
             prop_assert_eq!(&play(&frames(60)), &expected);
             prop_assert_eq!(&play(&frames(240)), &expected);
             prop_assert_eq!(&play(&random_updates), &expected);
+        }
+
+        /// The auto play inputs play every note Perfect, in zones by position or picked by the caller, with notes of
+        /// any zone among them, at every rate.
+        #[test]
+        fn auto_inputs_play_every_note_perfect(
+            notes in proptest::collection::vec((1u8..=4, 0u32..40, 1u32..6, -700.0f64..700.0), 1..32),
+            rate in prop_oneof![Just(1.0), Just(0.5), Just(2.0)],
+            zones in 1u8..=4,
+            is_custom: bool,
+        ) {
+            let notes: Vec<(u8, u32, u32, f64)> = notes
+                .into_iter()
+                .map(|(kind, beat, length, x)| (kind, beat, beat + if kind == 2 { length } else { 0 }, x))
+                .collect();
+            let chart = placed(&notes);
+            let make = || if is_custom {
+                // Notes far left are of any zone; the rest go to zones by how far right they are, wrapping round.
+                KeyJudge::with_custom_zones(&chart, rate, Limits::PHIRA, zones, |_, note| {
+                    (note.position_x > -500.0).then(|| (note.position_x.abs() as u8) % zones)
+                })
+            } else {
+                KeyJudge::with_zones(&chart, rate, Limits::PHIRA, zones)
+            }
+            .unwrap();
+            let inputs = make().auto_inputs();
+            prop_assert!(inputs.windows(2).all(|pair| pair[0].at() <= pair[1].at()));
+            let mut judge = make();
+            crate::replay::play(&mut judge, &inputs).unwrap();
+            prop_assert_eq!(judge.keys_down(), 0);
+            judge.finish();
+            prop_assert_eq!(judge.judgments().len(), notes.len());
+            prop_assert!(judge.judgments().iter().all(|judgment| judgment.grade == Grade::Perfect));
         }
     }
 }

@@ -181,6 +181,11 @@ fn play_ring(
     urg_gameplay::replay::play(&mut replayed, &replay_inputs(inputs, usize::from)).expect("a replay");
     replayed.finish();
     assert_eq!(plain.judgments(), replayed.judgments(), "a replay gives the ring judgments of the run");
+    let mut auto = urg_gameplay::ring::KeyJudge::with_mode(chart, rate, schemes, mode).expect("a valid rate");
+    let auto_inputs = auto.auto_inputs();
+    urg_gameplay::replay::play(&mut auto, &auto_inputs).expect("auto inputs are in time order on keys 1 to 8");
+    auto.finish();
+    assert_eq!(auto.judgments().len(), auto.part_count(), "auto play judges every ring part once");
     let score = plain.score();
     assert!((0.0..=101.0 + 1e-9).contains(&score.achievement()), "the achievement is a percentage");
     assert!(score.dx_score() <= score.max_dx_score(), "the DX score stays below its highest");
@@ -253,4 +258,10 @@ fn play_lines(chart: &urg_urc::Chart, rate: f64, zones: LineZones<'_>, inputs: &
     urg_gameplay::replay::play(&mut replayed, &replay_inputs(inputs, zone_of)).expect("a replay");
     replayed.finish();
     assert_eq!(plain.judgments(), replayed.judgments(), "a replay gives the line judgments of the run");
+    let mut auto = judge_of(&zones);
+    let auto_inputs = auto.auto_inputs();
+    urg_gameplay::replay::play(&mut auto, &auto_inputs).expect("auto inputs are in time order in the zones");
+    assert_eq!(auto.keys_down(), 0, "auto play lets go of every key");
+    auto.finish();
+    assert_eq!(auto.judgments().len(), auto.note_count(), "auto play judges every line note once");
 }

@@ -197,6 +197,12 @@ zoned.holdZoneKeys(0.02, [0, 1]);
 assert.equal(zoned.keysDown, 1);
 assert.throws(() => urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, 17), /17 zones/);
 zoned.free();
+const autoLines = urg.Chart.read(rpe, "rpe").keyJudge(1);
+autoLines.replay(autoLines.autoInputs());
+autoLines.finish();
+assert.equal(JSON.parse(autoLines.score()).perfect, autoLines.noteCount);
+assert.equal(autoLines.keysDown, 0);
+autoLines.free();
 
 assert.throws(() => urg.Chart.read(rpe, "rpe").ringJudge(1, "auto", "auto"), /ring notes/);
 assert.throws(() => urg.Chart.read(simai).ringJudge(1, "tap", "auto"), /touch scheme/);
@@ -228,5 +234,13 @@ assert.ok(["critical_perfect", "miss", "good"].includes(ringJudgments[0].grade))
 const ringScore = JSON.parse(ring.score());
 assert.equal(Object.values(ringScore.counts).reduce((sum, count) => sum + count, 0), ring.partCount);
 ring.free();
+const autoRing = urg.Chart.read(simai).ringJudge(1, "keys", "auto");
+const autoRingInputs = JSON.parse(autoRing.autoInputs());
+assert.ok(autoRingInputs.every((input) => input.key >= 1 && input.key <= 8));
+autoRing.replay(JSON.stringify(autoRingInputs));
+autoRing.finish();
+assert.equal(autoRing.judgedCount, autoRing.partCount);
+assert.ok(JSON.parse(autoRing.score()).counts.critical_perfect > 0);
+autoRing.free();
 
 console.log("urg-wasm smoke test passed");

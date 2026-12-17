@@ -39,6 +39,10 @@ const CLASSIC_PATH_WINDOWS: [f64; 6] = [4.0, 8.0, 12.0, 16.0, 20.0, 24.0];
 const HOLD_RELEASE_FORGIVEN: f64 = 2.0;
 /// The lane of notes that any key plays.
 const ANY_KEY: usize = 8;
+/// How many frames [`KeyJudge::auto_inputs`] keeps a key down for a note that is not held.
+const AUTO_TAP_FRAMES: f64 = 2.0;
+/// How long before a key is needed again [`KeyJudge::auto_inputs`] lets go of it, in real seconds.
+const AUTO_GAP: f64 = 1e-3;
 /// The base of the 3rd Perfect window of a slide path followed by key, in frames, before it is widened by how long
 /// the star stays in its last area.
 const PATH_PERFECT_WINDOW: f64 = 14.0;
@@ -575,6 +579,72 @@ impl KeyJudge {
     /// The judgments made so far, in the order they were made.
     pub fn judgments(&self) -> &[Judgment] {
         &self.judgments
+    }
+
+    /// Inputs that play every Tap, Hold, slide head and Touch, and every slide path held with any key, as well as
+    /// keys can, for VISION's auto play, given as a replay to a judge made the same way, such as with
+    /// [`crate::replay::play`] into a new judge or one step at a time as the song plays. Keys are numbered 1 to 8.
+    ///
+    /// Each note is pressed on its key at its time; the key goes up soon after, or at the end of a Hold or Touch
+    /// Hold. A note that any key plays, and a slide path held with any key, take the first key with nothing of its
+    /// own nearby, or key 1. Mines are not pressed, and slide paths followed by key are left to
+    /// [`SlideScheme::Auto`]. Where the chart needs one key twice at once, the earlier note lets go of the key just
+    /// before the later one is pressed, so it may not be a Critical Perfect.
+    #[must_use]
+    pub fn auto_inputs(&self) -> Vec<crate::replay::Input> {
+        use crate::replay::Input;
+        let reach = self.frames(BUTTON_WINDOW);
+        let tap_length = self.frames(AUTO_TAP_FRAMES);
+        // What each note needs: its lane, when its key goes down and when it goes up.
+        let wanted: Vec<(usize, f64, f64)> = self
+            .notes
+            .iter()
+            .filter(|note| !note.is_mine && note.sensor != Sensor::Trace)
+            .map(|note| (note.lane, note.time, note.end.unwrap_or(note.time + tap_length)))
+            .collect();
+        let mut keys: [Vec<(f64, f64)>; 8] = Default::default();
+        for &(lane, start, end) in &wanted {
+            if lane < ANY_KEY {
+                keys[lane].push((start, end));
+            }
+        }
+        for key in &mut keys {
+            key.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
+        let mut any: Vec<(f64, f64)> = wanted
+            .iter()
+            .filter(|&&(lane, ..)| lane == ANY_KEY)
+            .map(|&(_, start, end)| (start, end))
+            .collect();
+        any.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (start, end) in any {
+            let is_free = |key: &Vec<(f64, f64)>| {
+                key.iter()
+                    .all(|&(other_start, other_end)| other_end < start - reach || other_start > end + reach)
+            };
+            let key = keys.iter().position(is_free).unwrap_or(0);
+            let at = keys[key].partition_point(|&(other_start, _)| other_start <= start);
+            keys[key].insert(at, (start, end));
+        }
+        let mut inputs = Vec::new();
+        for (key, spans) in keys.iter().enumerate() {
+            for (index, &(start, end)) in spans.iter().enumerate() {
+                // Let go just before the key is needed again.
+                let next = spans.get(index + 1).map_or(f64::INFINITY, |&(next, _)| next);
+                let release = end.min(next - AUTO_GAP * self.rate).max(start);
+                inputs.push(Input::Press {
+                    key: key + 1,
+                    at: start,
+                });
+                inputs.push(Input::Release {
+                    key: key + 1,
+                    at: release,
+                });
+            }
+        }
+        // A stable sort keeps each press before its release at the same time.
+        inputs.sort_by(|a, b| a.at().total_cmp(&b.at()));
+        inputs
     }
 
     /// Whether key `key` (1 to 8) is down.

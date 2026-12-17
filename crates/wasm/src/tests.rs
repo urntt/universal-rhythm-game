@@ -720,3 +720,25 @@ fn judges_replay_saved_inputs() {
         Err(ApiError::Inputs(_))
     ));
 }
+
+#[test]
+fn judges_give_auto_play_inputs() {
+    let ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2h[4:1],E\n", None).expect("the chart reads");
+    let auto = ring
+        .ring_judge(None, 1.0, "auto", "auto", None, None)
+        .expect("a ring judge");
+    let inputs = auto.auto_inputs();
+    let mut judge = ring
+        .ring_judge(None, 1.0, "auto", "auto", None, None)
+        .expect("a ring judge");
+    let json = serde_json::to_string(&inputs).expect("inputs serialize");
+    play_inputs(&mut judge, &json).expect("auto inputs play");
+    judge.finish();
+    assert_eq!(judge.judgments().len(), judge.part_count());
+    assert!(
+        judge
+            .judgments()
+            .iter()
+            .all(|judgment| judgment.grade == urg_gameplay::ring::Grade::CriticalPerfect)
+    );
+}
