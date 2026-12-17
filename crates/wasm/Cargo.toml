@@ -37,6 +37,7 @@ urg-playback.workspace = true
 urg-resources.workspace = true
 urg-storage.workspace = true
 urg-urc.workspace = true
+urg-video.workspace = true
 
 [dev-dependencies]
 zip.workspace = true

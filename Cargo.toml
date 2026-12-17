@@ -24,6 +24,7 @@ members = [
     "crates/resources",
     "crates/storage",
     "crates/urc",
+    "crates/video",
     "crates/wasm",
     "tests",
 ]
@@ -59,6 +60,7 @@ urg-playback = { path = "crates/playback", version = "0.1.0-alpha.1" }
 urg-resources = { path = "crates/resources", version = "0.1.0-alpha.1" }
 urg-storage = { path = "crates/storage", version = "0.1.0-alpha.1" }
 urg-urc = { path = "crates/urc", version = "0.1.0-alpha.1" }
+urg-video = { path = "crates/video", version = "0.1.0-alpha.1" }
 
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }

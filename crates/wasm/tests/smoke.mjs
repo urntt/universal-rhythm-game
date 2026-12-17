@@ -599,6 +599,12 @@ assert.equal(urg.selectAudioOutput(undefined, "[]"), undefined);
 assert.equal(JSON.parse(urg.checkAudioProfile("{}")).max_voices, 64);
 assert.throws(() => urg.checkAudioProfile(JSON.stringify({ audio_offset: 3 })));
 
+const backgroundClip = JSON.stringify({ start: 2, duration: 5 });
+assert.deepEqual(JSON.parse(urg.videoFrameAt(backgroundClip, 4.5)), { frame: "at", at: 2.5 });
+assert.deepEqual(JSON.parse(urg.videoFrameAt(backgroundClip, 9)), { frame: "after" });
+assert.deepEqual(JSON.parse(urg.videoAction(2.5, 2.5, 1 / 30)), { action: "show" });
+assert.deepEqual(JSON.parse(urg.videoAction(0, 2.5, 1 / 30)), { action: "seek", to: 2.5 });
+
 const feedback = JSON.parse(urg.newFeedbackDraft("bug", 0));
 assert.equal(feedback.visibility, "private");
 assert.throws(() => urg.checkFeedback(JSON.stringify(feedback)));

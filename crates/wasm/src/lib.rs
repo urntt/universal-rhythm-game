@@ -290,6 +290,9 @@ pub enum ApiError {
     /// A playback rate or pitch shift is out of range.
     #[error(transparent)]
     Speed(#[from] urg_audio::speed::Invalid),
+    /// A video clip or sync thresholds are not JSON as `videoFrameAt` and `videoAction` take them.
+    #[error("invalid video data: {0}")]
+    Video(serde_json::Error),
     /// A feedback draft cannot be sent, or an attachment cannot be made public.
     #[error(transparent)]
     Feedback(#[from] urg_logging::feedback::Problem),
@@ -2444,6 +2447,35 @@ pub fn select_audio_output(
 pub fn check_audio_profile(profile: &str) -> Result<urg_audio::devices::Profile, ApiError> {
     let profile: urg_audio::devices::Profile = serde_json::from_str(profile).map_err(ApiError::Audio)?;
     Ok(profile.check()?)
+}
+
+/// The point of a video for a song time (`urg_video::sync`, D154).
+///
+/// # Errors
+///
+/// [`ApiError::Video`] for a clip that is not such JSON.
+pub fn video_frame_at(clip: &str, song_time: f64) -> Result<urg_video::sync::Frame, ApiError> {
+    let clip: urg_video::sync::Clip = serde_json::from_str(clip).map_err(ApiError::Video)?;
+    Ok(clip.frame_at(song_time))
+}
+
+/// What to do with a decoded frame stamped `frame` when the video should be at `target` (D154).
+///
+/// # Errors
+///
+/// [`ApiError::Video`] for thresholds that are not such JSON.
+pub fn video_action(
+    frame: f64,
+    target: f64,
+    frame_duration: f64,
+    thresholds: Option<&str>,
+) -> Result<urg_video::sync::Action, ApiError> {
+    let thresholds = thresholds
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(ApiError::Video)?
+        .unwrap_or_default();
+    Ok(urg_video::sync::action(frame, target, frame_duration, &thresholds))
 }
 
 fn feedback_draft(draft: &str) -> Result<urg_logging::feedback::Draft, ApiError> {

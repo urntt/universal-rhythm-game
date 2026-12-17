@@ -290,6 +290,8 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 **没有音乐或背景视频，还能看谱吗？** 可以。URG 会跳过缺失的素材。缺少音乐时仍可拖动时间轴查看音符。
 
+**背景视频什么时候播放？** 视频按谱面指定的歌曲时间开始，跟随音乐暂停、拖动和变速。开始前显示静态背景；视频比歌曲短且不循环时，结束后停在最后一帧。
+
 **校验时出现 `urc.unknown_field` 是什么意思？** URG 读到了它不认识的字段，通常是字段名拼错，或者文件由更新版本的 URG 写出（这时还会出现 `urc.newer_version`）。警告里的路径指向该字段。目前重新保存会丢弃这些字段，所以先改正拼写，或用更新版本的 URG 编辑该文件。
 
 **macOS 提示无法验证 `urg` 的开发者怎么办？** 预编译版本目前没有经过 Apple 签名和公证。确认压缩包来自本项目的 GitHub Releases，并用 `SHA256SUMS` 核对过之后，在终端对解压出的程序执行 `xattr -d com.apple.quarantine urg` 再运行。
@@ -593,6 +595,8 @@ When the last start did not finish, URG says at the next start which step it sto
 **What should I do if the app closes unexpectedly?** Reopen URG and follow the prompt to recover any available unsaved work. URG saves the crash report on your device. You can export the report, diagnostic logs, and system information offline. You can also choose to send the report to the official URG server. Recovering your work or exporting files won't upload the report. Before you export or upload a report, URG hides user names in file paths, email addresses, passwords, and similar details. You can also remove any system detail, the crash stack, your description, or individual log entries. A report includes at most the 500 most recent log entries.
 
 **Can I preview a chart without its music or background video?** Yes. URG skips missing assets. You can still scrub through the chart without audio.
+
+**When does the background video play?** The video starts at the song time the chart sets and follows the music when you pause, seek, or change speed. Before it starts, URG shows the static background. If the video is shorter than the song and doesn't loop, it holds its last frame after it ends.
 
 **What does `urc.unknown_field` mean when I validate a chart?** URG found a field it does not know. Usually the field name is misspelled, or the file was written by a newer version of URG, in which case `urc.newer_version` appears too. The path in the warning points at the field. Saving the file currently drops these fields, so fix the spelling first, or edit the file with a newer version of URG.
 

@@ -1459,6 +1459,24 @@ fn audio_policy_reads_json() {
 }
 
 #[test]
+fn videos_follow_the_song_clock() {
+    use urg_video::sync::{Action, Frame};
+    let clip = r#"{"start": 2, "duration": 5, "loops": true}"#;
+    assert_eq!(crate::video_frame_at(clip, 8.0).unwrap(), Frame::At(1.0));
+    assert_eq!(crate::video_frame_at(clip, 1.0).unwrap(), Frame::Before);
+    assert!(matches!(
+        crate::video_frame_at("{}", 1.0),
+        Err(crate::ApiError::Video(_))
+    ));
+    assert_eq!(crate::video_action(1.0, 1.0, 0.04, None).unwrap(), Action::Show);
+    assert_eq!(
+        crate::video_action(1.0, 3.0, 0.04, Some(r#"{"seek_after": 5}"#)).unwrap(),
+        Action::Drop
+    );
+    assert!(crate::video_action(1.0, 1.0, 0.04, Some("[]")).is_err());
+}
+
+#[test]
 fn audio_outputs_keep_their_profiles() {
     let outputs = r#"[{"id": "speakers", "is_system_default": true}, {"id": "phones"}]"#;
     let settings = r#"{"preferred": "phones", "profiles": {"phones": {"audio_offset": 0.2, "is_exclusive": true}}}"#;

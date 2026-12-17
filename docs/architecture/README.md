@@ -35,12 +35,13 @@ crates/gameplay (urg-gameplay)：判定与计分，依赖 crates/playback 和 cr
 crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crates/urc
 crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay 和 crates/urc
 crates/input (urg-input)：键盘绑定，不依赖其他包
+crates/video (urg-video)：视频播放策略，目前是背景视频跟随音频时钟的取帧规则，不依赖其他包
 crates/audio (urg-audio)：音频策略，目前是加载方式的选择、变速变调的处理方式与输出设备设置，不依赖其他包
 crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理、数据目录与便携模式、安全模式，不依赖其他包
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置，不依赖其他包
 crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级，不依赖其他包
-crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、audio、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
+crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、audio、video、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -150,6 +151,14 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `speed::Speed` 是播放倍率（0.25–4）加音高设置：`Keep` 保持音高（默认）、`FollowSpeed` 随速度变化、`Shift(半音)` 单独升降（最多 ±12）。`processing()` 给出速度、音高比和是否需要时间伸缩：速度与音高比相同时只需重采样。`cache_key()` 给预处理缓存区分不同倍率与音高，不需处理时为 `None`。
 - `devices::select(settings, outputs)` 对应[高级音频设置](../../VISION.md#高级音频设置)（D153）：玩家选择的设备连接时用它，否则用系统默认设备，再否则用第一个；返回该设备保存的 `Profile`（采样率、缓冲区帧数、最多同时发声数默认 64、低延迟模式、独占模式、音频与打击音校准偏移），设备不支持的独占、低延迟或采样率在这次关闭并列在 `dropped`，不改动保存的值；没有保存过的设备标为 `is_new`，供宿主提示校准。`Profile::check` 检查采样率非 0、缓冲区 16–16384 帧、发声数 1–256、偏移不超过 2 秒（与校准中心的上限相同）。
 - 解码、时间伸缩算法和设备枚举尚未实现，由宿主负责。
+
+### urg-video
+
+视频播放策略（D154），对应 VISION 的[视频播放技术](../../VISION.md#视频播放技术)。各平台的解码后端由宿主接入，这个库决定显示哪一帧。
+
+- `sync::Clip` 用歌曲时间 `start` 表示视频第一帧出现的时刻（可为负），加上时长和是否循环。`frame_at(song_time)` 返回 `Before`（尚未开始，显示静态背景或不显示）、`At(视频内秒数)` 或 `After`（不循环时停在最后一帧）；时长不是正数或时间不是有限数时视为不显示。歌曲时间来自音频时钟，所以暂停、拖动和变速时视频自动跟随。
+- `sync::action(frame, target, frame_duration, thresholds)` 比较解码器准备好的帧与应显示的位置：早于目标超过半帧时 `Wait`（保留当前画面），晚于目标一帧及以上时 `Drop`（丢弃取下一帧），相差超过 `seek_after`（默认 0.5 秒，至少一帧长）时 `Seek`，其余 `Show`。帧长不是正数时按 1/30 秒。
+- 解码后端、硬件解码回退和纹理上传尚未实现。
 
 ### urg-library
 

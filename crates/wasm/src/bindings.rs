@@ -308,6 +308,30 @@ pub fn check_audio_profile(profile: &str) -> Result<String, JsError> {
     serde_json::to_string(&profile).map_err(|error| js_error(&error.into()))
 }
 
+/// The point of a video for a song time (D154), as JSON `{frame: "before"}`, `{frame: "at", at}` (seconds into the
+/// video) or `{frame: "after"}` (keep the last frame). `clip` is `{start, duration, loops}`, with `start` the song
+/// time at which the first frame shows. Throws for a clip that is not such JSON.
+#[wasm_bindgen(js_name = videoFrameAt)]
+pub fn video_frame_at(clip: &str, song_time: f64) -> Result<String, JsError> {
+    let frame = crate::video_frame_at(clip, song_time).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&frame).map_err(|error| js_error(&error.into()))
+}
+
+/// What to do with a decoded frame stamped `frame` when the video should be at `target` (D154), as JSON `{action:
+/// "show" | "wait" | "drop"}` or `{action: "seek", to}`. `thresholds` is `{seek_after}`, half a second without it.
+/// Throws for thresholds that are not such JSON.
+#[wasm_bindgen(js_name = videoAction)]
+pub fn video_action(
+    frame: f64,
+    target: f64,
+    frame_duration: f64,
+    thresholds: Option<String>,
+) -> Result<String, JsError> {
+    let action =
+        crate::video_action(frame, target, frame_duration, thresholds.as_deref()).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&action).map_err(|error| js_error(&error.into()))
+}
+
 /// An empty private feedback draft as JSON (D149), in `category` (`bug`, `feature`, `compatibility`,
 /// `translation` or `other`), saved at `now` in milliseconds since the Unix epoch. Throws for another category.
 #[wasm_bindgen(js_name = newFeedbackDraft)]

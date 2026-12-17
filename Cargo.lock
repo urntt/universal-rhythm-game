@@ -2072,6 +2072,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-video"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "urg-wasm"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -2100,6 +2108,7 @@ dependencies = [
  "urg-resources",
  "urg-storage",
  "urg-urc",
+ "urg-video",
  "wasm-bindgen",
  "zip",
 ]
