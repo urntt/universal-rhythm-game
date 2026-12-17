@@ -89,13 +89,13 @@ const MAX_INPUTS: usize = 512;
 /// Reads a Simai chart from `input` up to its first zero byte and plays every chart in it, as it is and converted to
 /// judgment lines, with the key inputs that the rest of `input` describes: two bytes each, the first giving the key
 /// (its low three bits) and whether it goes down (bit 3), the second the time since the input before in 1/64 s.
-/// The byte after the zero, which comes before the inputs, picks the rate, the Touch and Slide schemes and the
-/// judge mode of the ring judge.
+/// The byte after the zero, which comes before the inputs, picks the rate, the button, Touch and Slide schemes and
+/// the judge mode of the ring judge.
 ///
 /// Every part must be judged exactly once after the judge finishes, and the judgments must not change when the
 /// judge is also updated between the inputs.
 pub fn exercise_judges(input: &[u8]) {
-    use urg_gameplay::ring::{JudgeMode, Schemes, SlideScheme, TouchScheme};
+    use urg_gameplay::ring::{ButtonScheme, JudgeMode, Schemes, SlideScheme, TouchScheme};
     let (text, events) = match input.iter().position(|&byte| byte == 0) {
         Some(split) => (&input[..split], &input[split + 1..]),
         None => (input, &[][..]),
@@ -106,6 +106,11 @@ pub fn exercise_judges(input: &[u8]) {
     let setting = events.first().copied().unwrap_or(0);
     let rate = [1.0, 0.5, 1.5, 2.0][usize::from(setting & 3)];
     let schemes = Schemes {
+        buttons: if setting & 0x40 != 0 {
+            ButtonScheme::AnyKey
+        } else {
+            ButtonScheme::Keys
+        },
         touch: [TouchScheme::Auto, TouchScheme::AnyKey, TouchScheme::Keys][usize::from(setting >> 2) % 3],
         slide: [SlideScheme::Auto, SlideScheme::HoldAnyKey, SlideScheme::Keys][usize::from(setting >> 4) % 3],
     };

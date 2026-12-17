@@ -9,8 +9,9 @@
 //! - [`falling::KeyJudge`] is the full-screen key mode of judgment-line charts: every new key press tries to hit the
 //!   earliest Tap or Hold head, and holding any key catches Drags and Flicks, as in Phira's keyboard play.
 //! - [`ring::KeyJudge`] plays ring charts with eight keys, one for each position on the ring, as MajdataPlay's
-//!   button play does, with Touches and slide paths played as the player picks ([`ring::Schemes`]) and the modern
-//!   or classic rules ([`ring::JudgeMode`]). [`ring`] also grades ring notes and scores ring charts.
+//!   button play does, or with keys not told apart in the full-screen key mode ([`ring::ButtonScheme`]), with
+//!   Touches and slide paths played as the player picks ([`ring::Schemes`]) and the modern or classic rules
+//!   ([`ring::JudgeMode`]). [`ring`] also grades ring notes and scores ring charts.
 //!
 //! Both take the keys held when play picks up after a pause (`hold_keys`), so a pause can rewind and replay the song
 //! without scoring anything twice.
@@ -36,14 +37,14 @@
 //! A ring chart, read from Simai:
 //!
 //! ```
-//! use urg_gameplay::ring::{Grade, KeyJudge, Schemes, SlideScheme, TouchScheme};
+//! use urg_gameplay::ring::{ButtonScheme, Grade, KeyJudge, Schemes, SlideScheme, TouchScheme};
 //! use urg_urc::ChartFormat;
 //!
 //! // At 120 BPM in quarter notes: a Tap of key 1 at 0 s and a slide from key 3 to key 7 at 1 s, whose star waits a
 //! // beat and moves from 1.5 s to 2 s.
 //! let bytes = b"&first=0\n&inote_5=(120){4}1,,3-7[4:1],E\n";
 //! let chart = &urg_format_simai::Simai.import(bytes).unwrap().document.charts[0];
-//! let schemes = Schemes { touch: TouchScheme::AnyKey, slide: SlideScheme::HoldAnyKey };
+//! let schemes = Schemes { buttons: ButtonScheme::Keys, touch: TouchScheme::AnyKey, slide: SlideScheme::HoldAnyKey };
 //! let mut judge = KeyJudge::new(chart, 1.0, schemes).unwrap();
 //! judge.press(1, 0.0).unwrap();
 //! judge.release(1, 0.1).unwrap();

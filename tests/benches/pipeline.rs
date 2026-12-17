@@ -258,9 +258,10 @@ fn key_inputs(measures: usize) -> Vec<(u8, bool, f64)> {
 }
 
 fn judge(c: &mut Criterion) {
-    use urg_gameplay::ring::{Schemes, SlideScheme, TouchScheme};
+    use urg_gameplay::ring::{ButtonScheme, Schemes, SlideScheme, TouchScheme};
     let mut group = c.benchmark_group("judge");
     let schemes = Schemes {
+        buttons: ButtonScheme::Keys,
         touch: TouchScheme::Keys,
         slide: SlideScheme::Keys,
     };

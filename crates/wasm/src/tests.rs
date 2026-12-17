@@ -576,34 +576,44 @@ fn line_charts_give_a_key_judge() {
 fn ring_charts_give_a_ring_judge() {
     let lines = Chart::read(RPE, None).expect("the sample reads");
     assert!(matches!(
-        lines.ring_judge(None, 1.0, "auto", "auto", None),
+        lines.ring_judge(None, 1.0, "auto", "auto", None, None),
         Err(ApiError::NoRing(_))
     ));
     let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,2h[4:1],3-7[4:1],B1,E\n", None).expect("the chart reads");
     assert!(matches!(
-        ring.ring_judge(None, 1.0, "tap", "auto", None),
+        ring.ring_judge(None, 1.0, "tap", "auto", None, None),
         Err(ApiError::UnknownScheme { kind: "touch", .. })
     ));
     assert!(matches!(
-        ring.ring_judge(None, 1.0, "auto", "trace", None),
+        ring.ring_judge(None, 1.0, "auto", "trace", None, None),
         Err(ApiError::UnknownScheme { kind: "slide", .. })
     ));
     assert!(matches!(
-        ring.ring_judge(None, 1.0, "auto", "auto", Some("arcade")),
+        ring.ring_judge(None, 1.0, "auto", "auto", Some("arcade"), None),
         Err(ApiError::UnknownJudgeMode(_))
     ));
+    assert!(matches!(
+        ring.ring_judge(None, 1.0, "auto", "auto", None, Some("lanes")),
+        Err(ApiError::UnknownScheme { kind: "buttons", .. })
+    ));
+    // In the full-screen key mode, key 5 hits the Tap of key 1.
+    let mut any = ring
+        .ring_judge(None, 1.0, "auto", "auto", None, Some("any"))
+        .expect("a full-screen judge");
+    any.press(5, 0.0).expect("a press");
+    assert_eq!(any.judgments()[0].grade, urg_gameplay::ring::Grade::CriticalPerfect);
     assert_eq!(
-        ring.ring_judge(None, 1.0, "auto", "auto", Some("classic"))
+        ring.ring_judge(None, 1.0, "auto", "auto", Some("classic"), None)
             .expect("a classic judge")
             .part_count(),
         5
     );
     assert!(matches!(
-        ring.ring_judge(None, -1.0, "keys", "hold", None),
+        ring.ring_judge(None, -1.0, "keys", "hold", None, None),
         Err(ApiError::Judge(_))
     ));
     let mut judge = ring
-        .ring_judge(None, 1.0, "keys", "hold", None)
+        .ring_judge(None, 1.0, "keys", "hold", None, None)
         .expect("the chart has ring notes");
     assert_eq!(judge.part_count(), 5);
     judge.press(1, 0.02).expect("a press");

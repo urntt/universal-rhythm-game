@@ -206,10 +206,10 @@ pub enum ApiError {
     /// The chart has no ring to judge in the key mode that keeps the chart's keys.
     #[error("chart `{0}` has no ring notes; convert it to the ring first")]
     NoRing(String),
-    /// The name of a Touch or Slide input scheme is not one of those listed.
+    /// The name of a button, Touch or Slide input scheme is not one of those listed.
     #[error("unknown {kind} scheme `{name}`; use {expected}")]
     UnknownScheme {
-        /// `touch` or `slide`.
+        /// `buttons`, `touch` or `slide`.
         kind: &'static str,
         /// The name that was given.
         name: String,
@@ -535,8 +535,8 @@ impl Chart {
         Ok(urg_gameplay::falling::KeyJudge::new(chart, rate)?)
     }
 
-    /// A key judge for a ring chart in the key mode that keeps the chart's keys, played at `rate`, with Touches
-    /// and slide paths played as `touch` and `slide` say (see [`parse_schemes`]), with the rules of the judge mode
+    /// A key judge for a ring chart played at `rate`, with Taps, Holds and slide heads, Touches and slide paths
+    /// played as `buttons`, `touch` and `slide` say (see [`parse_schemes`]), with the rules of the judge mode
     /// `mode`: `modern` (the default) or `classic`. See [`Chart::chart`] for how the chart is picked.
     ///
     /// # Errors
@@ -551,8 +551,9 @@ impl Chart {
         touch: &str,
         slide: &str,
         mode: Option<&str>,
+        buttons: Option<&str>,
     ) -> Result<urg_gameplay::ring::KeyJudge, ApiError> {
-        let schemes = parse_schemes(touch, slide)?;
+        let schemes = parse_schemes(buttons, touch, slide)?;
         let mode = match mode {
             None | Some("modern") => urg_gameplay::ring::JudgeMode::Modern,
             Some("classic") => urg_gameplay::ring::JudgeMode::Classic,
@@ -882,16 +883,28 @@ pub fn parse_unit(name: &str, frames_per_second: u32) -> Result<urg_playback::Un
     }
 }
 
-/// Reads the input schemes of a ring key judge: `touch` is `auto`, `any` (any key) or `keys` (the key of the
-/// area's number), and `slide` is `auto`, `hold` (hold any key while the star moves) or `keys` (press the keys of
-/// the areas the path runs through in order). There is no default,
-/// since playing notes automatically must be the player's own choice.
+/// Reads the input schemes of a ring key judge: `buttons` is `keys` (each key plays the notes of its number, the
+/// default) or `any` (the full-screen key mode, where any key plays the earliest Tap, Hold or slide head), `touch` is
+/// `auto`, `any` (any key) or `keys` (the key of the area's number), and `slide` is `auto`, `hold` (hold any key
+/// while the star moves) or `keys` (press the keys of the areas the path runs through in order). Touches and slides
+/// have no default, since playing notes automatically must be the player's own choice.
 ///
 /// # Errors
 ///
 /// Returns [`ApiError::UnknownScheme`] for any other name.
-pub fn parse_schemes(touch: &str, slide: &str) -> Result<urg_gameplay::ring::Schemes, ApiError> {
-    use urg_gameplay::ring::{SlideScheme, TouchScheme};
+pub fn parse_schemes(buttons: Option<&str>, touch: &str, slide: &str) -> Result<urg_gameplay::ring::Schemes, ApiError> {
+    use urg_gameplay::ring::{ButtonScheme, SlideScheme, TouchScheme};
+    let buttons = match buttons {
+        None | Some("keys") => ButtonScheme::Keys,
+        Some("any") => ButtonScheme::AnyKey,
+        Some(other) => {
+            return Err(ApiError::UnknownScheme {
+                kind: "buttons",
+                name: other.to_owned(),
+                expected: "keys or any",
+            });
+        }
+    };
     let touch = match touch {
         "auto" => TouchScheme::Auto,
         "any" => TouchScheme::AnyKey,
@@ -916,7 +929,7 @@ pub fn parse_schemes(touch: &str, slide: &str) -> Result<urg_gameplay::ring::Sch
             });
         }
     };
-    Ok(urg_gameplay::ring::Schemes { touch, slide })
+    Ok(urg_gameplay::ring::Schemes { buttons, touch, slide })
 }
 
 /// A note's time span as the JavaScript API returns it.

@@ -228,8 +228,9 @@ proptest! {
         touch in prop_oneof![Just(TouchScheme::Auto), Just(TouchScheme::AnyKey), Just(TouchScheme::Keys)],
         slide in prop_oneof![Just(SlideScheme::Auto), Just(SlideScheme::HoldAnyKey), Just(SlideScheme::Keys)],
         mode in prop_oneof![Just(JudgeMode::Modern), Just(JudgeMode::Classic)],
+        buttons in prop_oneof![Just(ButtonScheme::Keys), Just(ButtonScheme::AnyKey)],
     ) {
-        let schemes = Schemes { touch, slide };
+        let schemes = Schemes { buttons, touch, slide };
         let mut slots = vec![Vec::new(); 30];
         for (slot, key, kind, length) in notes {
             slots[slot as usize].push(match kind {
@@ -290,11 +291,13 @@ proptest! {
 }
 
 const ANY: Schemes = Schemes {
+    buttons: ButtonScheme::Keys,
     touch: TouchScheme::AnyKey,
     slide: SlideScheme::HoldAnyKey,
 };
 
 const KEYS: Schemes = Schemes {
+    buttons: ButtonScheme::Keys,
     touch: TouchScheme::Keys,
     slide: SlideScheme::HoldAnyKey,
 };
@@ -408,6 +411,7 @@ fn slide_paths_are_held_with_any_key() {
 #[test]
 fn slide_paths_are_followed_by_key() {
     let trace = Schemes {
+        buttons: ButtonScheme::Keys,
         touch: TouchScheme::Keys,
         slide: SlideScheme::Keys,
     };
@@ -479,6 +483,7 @@ fn paths_through_the_center_and_fans_take_the_ring_keys() {
 #[test]
 fn fans_need_all_three_lines() {
     let trace = Schemes {
+        buttons: ButtonScheme::Keys,
         touch: TouchScheme::Keys,
         slide: SlideScheme::Keys,
     };
@@ -560,6 +565,7 @@ fn classic_holds_are_graded_by_when_the_key_is_let_go() {
 #[test]
 fn classic_slide_paths_have_fixed_windows() {
     let trace = Schemes {
+        buttons: ButtonScheme::Keys,
         touch: TouchScheme::Keys,
         slide: SlideScheme::Keys,
     };
@@ -635,4 +641,71 @@ fn resuming_after_a_pause_takes_the_keys_held_at_the_pause_point() {
     assert_eq!(judge.judgments()[0].grade, Grade::Miss);
     assert!(judge.is_down(1));
     assert!(matches!(judge.hold_keys(1.0, &[9]), Err(JudgeError::InvalidKey(9))));
+}
+
+const FULL_SCREEN: Schemes = Schemes {
+    buttons: ButtonScheme::AnyKey,
+    touch: TouchScheme::AnyKey,
+    slide: SlideScheme::HoldAnyKey,
+};
+
+#[test]
+fn full_screen_presses_hit_the_earliest_note_of_any_key() {
+    // Taps of keys 1 and 2 at 0 s, a Hold of key 3 from 0.5 s to 1.5 s and a Tap of key 4 at 2 s.
+    let mut judge = KeyJudge::new(&chart("1/2,3h[2:1],,,4"), 1.0, FULL_SCREEN).unwrap();
+    // Two notes at the same time take two new presses, of any keys.
+    judge.press(8, 0.0).unwrap();
+    judge.press(7, 0.0).unwrap();
+    judge.release(8, 0.1).unwrap();
+    judge.release(7, 0.1).unwrap();
+    judge.press(5, 0.5).unwrap();
+    // Another key keeps the Hold held when the first is let go.
+    judge.press(6, 1.0).unwrap();
+    judge.release(5, 1.1).unwrap();
+    judge.release(6, 1.7).unwrap();
+    judge.press(1, 2.0).unwrap();
+    judge.finish();
+    let mut grades = grades(&judge);
+    grades.sort_by_key(|&(id, ..)| id);
+    assert_eq!(
+        grades,
+        [
+            (1, Part::Note, Grade::CriticalPerfect),
+            (2, Part::Note, Grade::CriticalPerfect),
+            (3, Part::Note, Grade::CriticalPerfect),
+            (4, Part::Note, Grade::CriticalPerfect),
+        ]
+    );
+}
+
+#[test]
+fn full_screen_mines_go_off_only_on_presses_that_hit_nothing() {
+    // A Hold of key 1 and a mine Hold of key 2 from 0 s to 1 s, and a mine of key 3 at 0.5 s.
+    let notes = chart("1h[2:1]/2mh[2:1],3m");
+    let play = |stray: bool| {
+        let mut judge = KeyJudge::new(&notes, 1.0, FULL_SCREEN).unwrap();
+        judge.press(1, 0.0).unwrap();
+        if stray {
+            judge.press(4, 0.5).unwrap();
+        }
+        judge.release(1, 1.2).unwrap();
+        judge.finish();
+        let mut grades = grades(&judge);
+        grades.sort_by_key(|&(id, ..)| id);
+        grades.into_iter().map(|(.., grade)| grade).collect::<Vec<_>>()
+    };
+    // Holding a key for the Hold sets off neither mine, and the press for the Hold head does not set off the mine
+    // Hold that starts with it.
+    assert_eq!(play(false), [Grade::CriticalPerfect; 3]);
+    // A press that hits nothing sets off the mine in its window and the mine Hold that lasts.
+    assert_eq!(play(true), [Grade::CriticalPerfect, Grade::Miss, Grade::Miss]);
+    // A mine at 0 s does not stand in the way of a Tap 3.75 frames after it: a press 4 frames before the mine is
+    // outside the mine's window and hits the Tap.
+    let mut judge = KeyJudge::new(&chart("{32}1m,2"), 1.0, FULL_SCREEN).unwrap();
+    judge.press(3, -4.0 * FRAME).unwrap();
+    judge.finish();
+    let grades = grades(&judge);
+    assert_eq!(grades[1], (1, Part::Note, Grade::CriticalPerfect));
+    assert_eq!((grades[0].0, grades[0].1), (2, Part::Note));
+    assert_ne!(grades[0].2, Grade::Miss);
 }

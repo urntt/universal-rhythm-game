@@ -178,6 +178,8 @@ assert.throws(() => urg.Chart.read(simai).ringJudge(1, "tap", "auto"), /touch sc
 assert.ok(urg.Chart.read(simai).ringJudge(1, "any", "keys").partCount > 0);
 assert.throws(() => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, "arcade"), /judge mode/);
 assert.ok(urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, "classic").partCount > 0);
+assert.throws(() => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, "lanes"), /buttons scheme/);
+assert.ok(urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, "any").partCount > 0);
 const ring = urg.Chart.read(simai).ringJudge(1, "keys", "hold");
 assert.ok(ring.partCount > 0);
 ring.press(1, 0);

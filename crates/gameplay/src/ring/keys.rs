@@ -50,6 +50,18 @@ const PATH_GREAT_WINDOWS: [f64; 3] = [21.0, 25.0, 29.0];
 /// MajdataPlay's `SLIDE_JUDGE_GOOD_AREA_MSEC`.
 const PATH_LATE_WINDOW: f64 = 36.0;
 
+/// How Taps, Holds and slide heads are played in [`KeyJudge`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ButtonScheme {
+    /// Each is hit by the key of its number, as in the chart.
+    #[default]
+    Keys,
+    /// The full-screen key mode: keys are not told apart. A new press of any key hits the earliest unjudged Tap,
+    /// Hold or slide head of all keys that is in its window, so two notes at the same time take two presses, and
+    /// holding any key holds every Hold whose head was hit.
+    AnyKey,
+}
+
 /// How Touches and Touch Holds are played in [`KeyJudge`]. The player picks one; none is the default, since
 /// playing them automatically must be the player's own choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -98,9 +110,11 @@ pub enum JudgeMode {
     Classic,
 }
 
-/// How [`KeyJudge`] plays the notes that have no key of their own.
+/// How [`KeyJudge`] plays each kind of note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Schemes {
+    /// How Taps, Holds and slide heads are played.
+    pub buttons: ButtonScheme,
     /// How Touches and Touch Holds are played.
     pub touch: TouchScheme,
     /// How slide paths are played.
@@ -108,8 +122,9 @@ pub struct Schemes {
 }
 
 impl Schemes {
-    /// Touches and slide paths are both played for the player.
+    /// Taps, Holds and slide heads are hit by their own keys, and Touches and slide paths are played for the player.
     pub const AUTO: Self = Self {
+        buttons: ButtonScheme::Keys,
         touch: TouchScheme::Auto,
         slide: SlideScheme::Auto,
     };
@@ -284,7 +299,8 @@ impl Ord for Timer {
 }
 
 /// The key judge of a ring chart, with one key for each of the eight positions on the ring, as in the key mode
-/// that keeps the chart's keys.
+/// that keeps the chart's keys, or with keys not told apart, as in the full-screen key mode
+/// ([`ButtonScheme::AnyKey`]).
 ///
 /// Its rules follow MajdataPlay's button play (checked against `TapDrop.cs`, `HoldDrop.cs`, `TouchDrop.cs`,
 /// `TouchHoldDrop.cs`, `NoteLongDrop.cs` and `NoteManager.cs` of the `urntt/MajdataPlay` fork, GPL-3.0; only the
@@ -304,7 +320,11 @@ impl Ord for Timer {
 ///   Good. A Hold whose head was missed is a Good when the key was down for at least 5% of the stretch.
 /// - A Tap or Hold mine is a Miss when its key is pressed within 3 frames of its time, and a Touch mine when it is
 ///   pressed from 9 frames early to its time; a mine Hold or mine Touch Hold is also a Miss when its key is down
-///   after that and before its end. Otherwise a mine is a Critical Perfect.
+///   after that and before its end. Otherwise a mine is a Critical Perfect. A mine that any key plays, as every
+///   button mine with [`ButtonScheme::AnyKey`] and every Touch mine with [`TouchScheme::AnyKey`] or in the center
+///   area, is set off only by a new press that hits no note and moves no slide path on, within the same window or,
+///   for a mine Hold or mine Touch Hold, before its end; keys held for other notes do not set it off, and it does
+///   not stand in the way of the notes after it.
 /// - Slide paths follow the [`SlideScheme`].
 ///
 /// Frames are 1/60 s of real time, so at half speed they cover half as much song time. Inputs must come in time
@@ -317,19 +337,25 @@ pub struct KeyJudge {
     /// The slide paths followed by key that take keys now.
     open_traces: Vec<usize>,
     autos: Vec<Auto>,
-    /// The Taps, Holds and slide heads of each key in order, and how many of them are judged.
-    buttons: [Vec<usize>; 8],
-    button_fronts: [usize; 8],
+    /// The Taps, Holds and slide heads of each key and of any key in order, and how many of them are judged.
+    buttons: [Vec<usize>; 9],
+    button_fronts: [usize; 9],
     /// The Touches of each key and of any key in order, and how many of them are judged.
     touches: [Vec<usize>; 9],
     touch_fronts: [usize; 9],
     /// The Holds whose checked stretch has started and not ended, and the mine Holds being watched, by key.
     watched: [Vec<usize>; 9],
+    /// The mines of any key in order: a press that hits nothing else sets off those whose window it is in.
+    stray_mines: Vec<usize>,
+    stray_front: usize,
+    /// The mine Holds of any key past their window: a press that hits nothing else while they last sets them off.
+    stray_watched: Vec<usize>,
     keys_down: [u32; 8],
     timers: BinaryHeap<Timer>,
     timers_made: u64,
     reached: f64,
     rate: f64,
+    is_any_button: bool,
     is_classic: bool,
     kinds: Vec<Kind>,
     judgments: Vec<Judgment>,
@@ -382,6 +408,10 @@ impl KeyJudge {
                 is_mine: modifiers.is_mine,
                 state: State::Waiting,
             };
+            let button_lane = |key: Key| match schemes.buttons {
+                ButtonScheme::Keys => lane(key),
+                ButtonScheme::AnyKey => ANY_KEY,
+            };
             let touch_lane = |area: TouchArea| match (schemes.touch, area.index()) {
                 (TouchScheme::Keys, 1..=8) => usize::from(area.index() - 1),
                 _ => ANY_KEY,
@@ -394,11 +424,11 @@ impl KeyJudge {
             };
             match &note.kind {
                 RingNoteKind::Tap { key, .. } => {
-                    notes.push(played(Part::Note, Kind::Tap, Sensor::Button, lane(*key), None));
+                    notes.push(played(Part::Note, Kind::Tap, Sensor::Button, button_lane(*key), None));
                 }
                 RingNoteKind::Hold { key, duration } => {
                     let end = Some(end_of(duration));
-                    notes.push(played(Part::Note, Kind::Hold, Sensor::Button, lane(*key), end));
+                    notes.push(played(Part::Note, Kind::Hold, Sensor::Button, button_lane(*key), end));
                 }
                 RingNoteKind::Touch { area, .. } => match schemes.touch {
                     TouchScheme::Auto => autos.push(auto(Part::Note, Kind::Touch, time)),
@@ -419,7 +449,7 @@ impl KeyJudge {
                 }
                 RingNoteKind::Slide { key, head, tracks } => {
                     if !matches!(head, SlideHead::Hidden { .. }) {
-                        notes.push(played(Part::Head, Kind::Tap, Sensor::Button, lane(*key), None));
+                        notes.push(played(Part::Head, Kind::Tap, Sensor::Button, button_lane(*key), None));
                     }
                     for (index, track) in tracks.iter().enumerate() {
                         let (wait, moving) = track
@@ -501,15 +531,19 @@ impl KeyJudge {
             open_traces: Vec::new(),
             autos,
             buttons: Default::default(),
-            button_fronts: [0; 8],
+            button_fronts: [0; 9],
             touches: Default::default(),
             touch_fronts: [0; 9],
             watched: Default::default(),
+            stray_mines: Vec::new(),
+            stray_front: 0,
+            stray_watched: Vec::new(),
             keys_down: [0; 8],
             timers: BinaryHeap::new(),
             timers_made: 0,
             reached: f64::NEG_INFINITY,
             rate,
+            is_any_button: schemes.buttons == ButtonScheme::AnyKey,
             is_classic: mode == JudgeMode::Classic,
             kinds,
             judgments: Vec::new(),
@@ -577,14 +611,16 @@ impl KeyJudge {
         if !was_any_down {
             self.went_down(ANY_KEY, at);
         }
-        if !self.hit_button(key, at) && !self.hit_touch(key, at) {
-            self.hit_touch(ANY_KEY, at);
-        }
+        let button_lane = if self.is_any_button { ANY_KEY } else { key };
+        let mut is_hit = self.hit_button(button_lane, at) || self.hit_touch(key, at) || self.hit_touch(ANY_KEY, at);
         for position in 0..self.open_traces.len() {
-            self.follow(self.open_traces[position], at);
+            is_hit |= self.follow(self.open_traces[position], at);
         }
         let notes = &self.notes;
         self.open_traces.retain(|&index| notes[index].state == State::Waiting);
+        if !is_hit {
+            self.set_off_stray_mines(at);
+        }
         Ok(())
     }
 
@@ -615,7 +651,7 @@ impl KeyJudge {
     /// are not given to the judge, so they score nothing and cause no Miss. When play reaches the pause point again,
     /// this tells the judge which keys the player holds there. Keys that are no longer down are released. Keys that
     /// went down count as held, so a Hold, Touch Hold or slide path caught again goes on and a mine Hold whose key is
-    /// down goes off, but they are not presses and hit no Tap, Hold head, slide head or Touch. Judgments made before
+    /// down goes off (a mine that any key plays goes off only on a press), but they are not presses and hit no Tap, Hold head, slide head or Touch. Judgments made before
     /// the pause stay as they were.
     ///
     /// # Errors
@@ -697,6 +733,7 @@ impl KeyJudge {
     fn prepare(&mut self, index: usize) {
         let note = self.notes[index];
         match note.sensor {
+            Sensor::Button | Sensor::Touch if note.is_mine && note.lane == ANY_KEY => self.stray_mines.push(index),
             Sensor::Button => self.buttons[note.lane].push(index),
             Sensor::Touch => self.touches[note.lane].push(index),
             Sensor::Path | Sensor::Trace => {}
@@ -823,11 +860,15 @@ impl KeyJudge {
                             offset: None,
                             judged_at: at,
                         };
-                        if self.is_lane_down(note.lane) {
+                        let is_stray = note.lane == ANY_KEY;
+                        if !is_stray && self.is_lane_down(note.lane) {
                             self.judge_mine(index, at, Some(Timing::Late));
                         } else if at >= end {
                             // A mine Hold shorter than its window has already ended.
                             self.judge_mine(index, at, None);
+                        } else if is_stray {
+                            // Keys held for other notes do not set off a mine Hold of any key.
+                            self.stray_watched.push(index);
                         } else {
                             self.watched[note.lane].push(index);
                         }
@@ -856,6 +897,7 @@ impl KeyJudge {
                 if let State::Holding { .. } = note.state {
                     if note.is_mine {
                         self.watched[note.lane].retain(|&watched| watched != index);
+                        self.stray_watched.retain(|&watched| watched != index);
                         self.judge_mine(index, at, None);
                     } else {
                         self.finish_hold(index, at);
@@ -895,8 +937,8 @@ impl KeyJudge {
 
     /// The keys of `lane` went up at `at`: Holds start counting time up, and classic Holds end.
     fn went_up(&mut self, lane: usize, at: f64) {
-        for position in 0..self.watched[lane].len() {
-            let index = self.watched[lane][position];
+        // Ending a classic Hold takes it off the list, so the list is walked as it was.
+        for index in self.watched[lane].clone() {
             if self.is_classic_hold(index) {
                 self.finish_hold(index, at);
             } else if let Some(body) = &mut self.bodies[index] {
@@ -914,24 +956,26 @@ impl KeyJudge {
     }
 
     /// Moves a slide path followed by key on through every key it needs next that is down at `at`, and judges it when
-    /// none is left.
-    fn follow(&mut self, index: usize, at: f64) {
+    /// none is left. Returns whether the path moved on.
+    fn follow(&mut self, index: usize, at: f64) -> bool {
         if self.notes[index].state != State::Waiting {
-            return;
+            return false;
         }
         let Some(trace) = &mut self.traces[index] else {
-            return;
+            return false;
         };
         if !trace.is_open {
-            return;
+            return false;
         }
+        let mut has_moved = false;
         for (keys, next) in trace.lanes.iter().zip(&mut trace.next) {
             while keys.get(*next).is_some_and(|&key| self.keys_down[key] > 0) {
                 *next += 1;
+                has_moved = true;
             }
         }
         if trace.remaining() > 0 {
-            return;
+            return has_moved;
         }
         let offset = (at - trace.judge_at) / self.rate;
         let grade = if self.is_classic {
@@ -940,6 +984,7 @@ impl KeyJudge {
             path_timing_grade(offset, trace.stay)
         };
         self.push(index, grade, timing_of(Some(offset)), at, Some(offset));
+        true
     }
 
     /// Ends the time a Hold's key was up, if it was, at `at`.
@@ -958,6 +1003,41 @@ impl KeyJudge {
             // A short time up is forgiven only when the head had already been judged as it started.
             if length > forgiven || judged_at > since {
                 body.up += length.max(0.0);
+            }
+        }
+    }
+
+    /// A press at `at` that hit nothing sets off every mine of any key whose window it is in and every mine Hold of
+    /// any key that lasts.
+    fn set_off_stray_mines(&mut self, at: f64) {
+        for position in 0..self.stray_watched.len() {
+            let index = self.stray_watched[position];
+            if matches!(self.notes[index].state, State::Holding { .. }) {
+                self.judge_mine(index, at, Some(Timing::Late));
+            }
+        }
+        self.stray_watched.clear();
+        while self
+            .stray_mines
+            .get(self.stray_front)
+            .is_some_and(|&index| self.notes[index].state != State::Waiting)
+        {
+            self.stray_front += 1;
+        }
+        let latest = at + self.frames(BUTTON_MINE_WINDOW.max(TOUCH_EARLY_WINDOW));
+        for position in self.stray_front..self.stray_mines.len() {
+            let index = self.stray_mines[position];
+            let note = self.notes[index];
+            if note.time > latest {
+                break;
+            }
+            let (early, late) = match note.sensor {
+                Sensor::Touch => (TOUCH_EARLY_WINDOW, 0.0),
+                _ => (BUTTON_MINE_WINDOW, BUTTON_MINE_WINDOW),
+            };
+            let offset = at - note.time;
+            if note.state == State::Waiting && offset >= -self.frames(early) && offset <= self.frames(late) {
+                self.hit(index, at);
             }
         }
     }
