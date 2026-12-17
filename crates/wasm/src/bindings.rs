@@ -605,6 +605,25 @@ pub fn plan_key_sound(rule: Option<String>, note: &str, outcome: &str) -> Result
     serde_json::to_string(&play).map_err(|error| js_error(&error.into()))
 }
 
+/// The clips of a multitrack mix sounding at `seconds` (D216). `mix` is JSON `{tracks, groups, db}`: each track is
+/// `{name, clips, db, pan, muted, solo, group}` and each clip `{source, at, offset, length, looped, fade_in,
+/// fade_out, db, pan, curve}`, every field optional, with volumes in decibels, pans from -1 to 1 and times in
+/// seconds. Returns a JSON array of `{track, clip, source, source_time, left, right}`, where `left` and `right` are
+/// the gains on each side. Throws for a mix that cannot be read.
+#[wasm_bindgen(js_name = mixVoices)]
+pub fn mix_voices(mix: &str, seconds: f64) -> Result<String, JsError> {
+    let voices = crate::mix_voices(mix, seconds).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&voices).map_err(|error| js_error(&error.into()))
+}
+
+/// What is wrong or odd in a multitrack mix, JSON as `mixVoices` takes it (D216). Returns a JSON array of English
+/// messages, empty when there is nothing to report. Throws for a mix that cannot be read.
+#[wasm_bindgen(js_name = checkMix)]
+pub fn check_mix(mix: &str) -> Result<String, JsError> {
+    let problems = crate::check_mix(mix).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&problems).map_err(|error| js_error(&error.into()))
+}
+
 /// What sync settings do now (D195). `settings` is JSON `{target, categories, mode, wifi_only}`, each optional:
 /// `target` is `{kind: "official"}`, `{kind: "server", host}`, `{kind: "web_dav", url}` or `{kind: "s3", endpoint,
 /// bucket, prefix}`, and `mode` is `automatic` or `manual`. `network` is `offline`, `wifi` or `metered`; `asked`

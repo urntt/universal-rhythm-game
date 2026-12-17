@@ -277,6 +277,9 @@ pub enum ApiError {
     /// them (D209).
     #[error("invalid skin edit: {0}")]
     SkinEdit(serde_json::Error),
+    /// A mix is not JSON as `mixVoices` and `checkMix` take it (D216).
+    #[error("invalid mix: {0}")]
+    Mix(serde_json::Error),
     /// Lyrics are not JSON as `lyricsAt` takes them (D211).
     #[error("invalid lyrics: {0}")]
     Lyrics(serde_json::Error),
@@ -3392,6 +3395,27 @@ pub fn plan_key_sound(
     let note = serde_json::from_str(note).map_err(ApiError::KeySound)?;
     let outcome = serde_json::from_str(outcome).map_err(ApiError::KeySound)?;
     Ok(urg_audio::keysound::plan(&rule, note, outcome))
+}
+
+/// The clips of `mix`, JSON as `urg_audio::mix::Mix` writes it, sounding at `seconds`, with where to read each and
+/// how loud on each side (D216).
+///
+/// # Errors
+///
+/// [`ApiError::Mix`] for a mix that is not such JSON.
+pub fn mix_voices(mix: &str, seconds: f64) -> Result<serde_json::Value, ApiError> {
+    let mix: urg_audio::mix::Mix = serde_json::from_str(mix).map_err(ApiError::Mix)?;
+    serde_json::to_value(mix.voices(seconds)).map_err(ApiError::Mix)
+}
+
+/// What is wrong or odd in `mix`, JSON as [`mix_voices`] takes it, as English messages (D216).
+///
+/// # Errors
+///
+/// [`ApiError::Mix`] for a mix that is not such JSON.
+pub fn check_mix(mix: &str) -> Result<Vec<String>, ApiError> {
+    let mix: urg_audio::mix::Mix = serde_json::from_str(mix).map_err(ApiError::Mix)?;
+    Ok(mix.check().iter().map(ToString::to_string).collect())
 }
 
 /// What sync settings come to now (`urg_storage::sync`, D195).

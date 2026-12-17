@@ -4,6 +4,8 @@
 //! - [`devices`] picks the output device to play on and the settings saved for it, calibration included.
 //! - [`keysound`] decides when a note's key sound or assist sound starts and stops, from the hit or the chart time,
 //!   and how a slide's progress changes pitch, volume or pan.
+//! - [`mix`] arranges clips on tracks for the editor's multitrack mix and says which play at a moment, how loud and
+//!   where.
 //! - [`loading`] picks whether a sound is decoded whole, streamed or decoded in cached chunks, and which chunks a
 //!   practice loop or the editor's view needs.
 //! - [`speed`] turns the playback rate and the pitch setting into what the audio engine has to do: change tempo
@@ -14,4 +16,5 @@
 pub mod devices;
 pub mod keysound;
 pub mod loading;
+pub mod mix;
 pub mod speed;

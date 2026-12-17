@@ -2431,3 +2431,20 @@ fn markup_and_lyrics_read_for_display() {
     assert_eq!(lyrics_at(&json, 0.5).unwrap(), None);
     assert!(matches!(lyrics_at("1", 0.0), Err(ApiError::Lyrics(_))));
 }
+
+#[test]
+fn mixes_give_voices_and_problems_from_json() {
+    let mix = r#"{"tracks": [{"name": "a", "pan": -1, "clips": [{"source": "a.ogg", "at": 1, "length": 2}]}]}"#;
+    let voices = crate::mix_voices(mix, 1.5).unwrap();
+    assert_eq!(voices[0]["source"], "a.ogg");
+    assert_eq!(voices[0]["source_time"], 0.5);
+    assert_eq!(voices[0]["left"], 1.0);
+    assert_eq!(crate::mix_voices(mix, 3.0).unwrap(), serde_json::json!([]));
+    assert!(crate::check_mix(mix).unwrap().is_empty());
+    let odd = r#"{"tracks": [{"group": "drums"}]}"#;
+    assert_eq!(
+        crate::check_mix(odd).unwrap(),
+        vec!["track 0: there is no group called drums".to_owned()]
+    );
+    assert!(matches!(crate::check_mix("[1]"), Err(crate::ApiError::Mix(_))));
+}

@@ -947,6 +947,12 @@ assert.deepEqual(
 );
 assert.equal(JSON.parse(urg.planKeySound(undefined, keyHold, JSON.stringify({ kind: "miss" }))), null);
 assert.throws(() => urg.planKeySound("[1]", keyHold, "{}"), /invalid key sound/);
+const mix = JSON.stringify({ tracks: [{ name: "a", clips: [{ source: "a.ogg", at: 1, length: 2 }] }] });
+assert.equal(JSON.parse(urg.mixVoices(mix, 1.5))[0].source_time, 0.5);
+assert.deepEqual(JSON.parse(urg.checkMix(JSON.stringify({ tracks: [{ group: "drums" }] }))), [
+    "track 0: there is no group called drums",
+]);
+assert.throws(() => urg.mixVoices("[1]", 0), /invalid mix/);
 const syncSettings = JSON.stringify({ target: { kind: "official" }, categories: ["scores"], mode: "manual" });
 assert.deepEqual(JSON.parse(urg.syncTiming(syncSettings, "wifi", true)), { timing: "now", problem: null });
 assert.equal(JSON.parse(urg.syncTiming(syncSettings, "wifi", false)).timing, "idle");
