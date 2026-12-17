@@ -43,6 +43,8 @@ jobs:
             seeds: ""
           - target: pez_info
             seeds: ""
+          - target: packages
+            seeds: ""
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
@@ -59,6 +61,11 @@ jobs:
           if [ "${{ matrix.target }}" = urc ]; then
             cargo run -q --locked -p urg-cli -- import tests/samples/simai/features/maidata.txt -o fuzz/corpus/urc/simai.json
             cargo run -q --locked -p urg-cli -- import tests/samples/rpe/features/chart.json -o fuzz/corpus/urc/rpe.json
+          fi
+          if [ "${{ matrix.target }}" = packages ]; then
+            cargo run -q --locked -p urg-cli -- convert tests/samples/simai/features/maidata.txt --to adx -o fuzz/corpus/packages/chart.adx
+            cargo run -q --locked -p urg-cli -- convert tests/samples/rpe/features/chart.json --to pez -o fuzz/corpus/packages/chart.pez
+            cargo run -q --locked -p urg-cli -- convert tests/samples/simai/features/maidata.txt --to urc -o fuzz/corpus/packages/chart.urc
           fi
       - name: Fuzz
         working-directory: fuzz

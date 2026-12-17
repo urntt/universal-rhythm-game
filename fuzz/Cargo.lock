@@ -404,6 +404,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-format-adx"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "urg-core",
+ "urg-format-simai",
+ "urg-urc",
+]
+
+[[package]]
 name = "urg-format-ma2"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -481,6 +490,7 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "urg-converter",
+ "urg-format-adx",
  "urg-format-ma2",
  "urg-format-pbc",
  "urg-format-pec",
