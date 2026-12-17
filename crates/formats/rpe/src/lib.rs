@@ -783,6 +783,7 @@ impl ChartFormat for Rpe {
         if judge_motion > 0 {
             diagnostics.push(urg_urc::animation::judge_motion_loss("rpe", "RPE", judge_motion));
         }
+        diagnostics.extend(urg_urc::meter::loss("rpe", "RPE", chart));
         if (playfield.canvas_width, playfield.canvas_height)
             != (
                 urg_urc::line::DEFAULT_CANVAS_WIDTH,

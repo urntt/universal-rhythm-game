@@ -832,6 +832,7 @@ impl ChartFormat for Pbc {
         if judge_motion > 0 {
             diagnostics.push(urg_urc::animation::judge_motion_loss("pbc", "PBC", judge_motion));
         }
+        diagnostics.extend(urg_urc::meter::loss("pbc", "PBC", &chart));
         Ok(ExportOutput { bytes, diagnostics })
     }
 }

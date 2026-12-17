@@ -503,3 +503,36 @@ fn writers_say_when_judgment_moved_apart_from_the_line() {
         );
     }
 }
+
+#[test]
+fn writers_say_when_time_signatures_are_left_out() {
+    let tempo = TempoMap::constant(Rational::from_integer(60)).expect("a tempo");
+    let mut document = chart(vec![Vec::new()], &[Vec::new()], true, tempo);
+    let writers: [(&str, &dyn ChartFormat); 4] = [("rpe", &Rpe), ("pec", &Pec), ("pgr", &Pgr), ("pbc", &Pbc)];
+    let codes = |document: &urg_urc::Document, format: &dyn ChartFormat| -> Vec<String> {
+        let written = format
+            .export(document, &ExportOptions::default())
+            .expect("the chart writes");
+        written
+            .diagnostics
+            .into_iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect()
+    };
+    // 4/4 from the start is what every chart is in anyway.
+    document.charts[0].timing.meters.push(urg_urc::meter::Meter::COMMON);
+    for (prefix, format) in writers {
+        assert!(!codes(&document, format).contains(&format!("{prefix}.export.meters")));
+    }
+    document.charts[0].timing.meters.push(urg_urc::meter::Meter {
+        beat: Rational::from_integer(8),
+        numerator: 3,
+        denominator: 4,
+    });
+    for (prefix, format) in writers {
+        assert!(
+            codes(&document, format).contains(&format!("{prefix}.export.meters")),
+            "{prefix}"
+        );
+    }
+}

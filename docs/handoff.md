@@ -264,6 +264,7 @@
 | D234 | `urg info` 和 `chart.info()` 的谱面概要列出拍号：JSON 的 `meters` 与 URC 同形，没有拍号时省略；文字输出加一行 `Time signatures: 3/4 from beat 16` | 拍号读入原生字段后，查看谱面时应能看到；省略空列表，原有输出不变 |
 | D235 | 跨难度共享时间设置 `urg_editor::shared`：不改 URC 的存储，每张谱面仍各存一份；按属性判断共享（偏移、BPM 表、拍号表分别相同即共享）；`Edit::SetTiming` 与 `Edit::Retime` 加 `shared`（默认假，JSON 中省略），为真时把改动按属性带到其他谱面，`Retime` 对每张谱面用同一规则，整体一步撤销 | VISION 要求各难度默认共享时间轴、可单独覆盖任意一项；按属性比较不需要新的数据结构，现有谱面和格式都不受影响；默认不共享，保持已有编辑步骤的含义 |
 | D236 | `urg-wasm` 的 `chart.timingSharedWith(chartId)` 返回会随共享改动一起变化的谱面 ID | 网页编辑器给出“应用到其他难度”选项时需要先告诉谱师会影响哪些难度 |
+| D237 | RPE、PEC、官方 Phigros 和 PBC 的写出器在谱面有拍号时给出 `<格式>.export.meters` 警告（`urg_urc::meter::loss`），只有开头一个 4/4 时不报告 | M2 验收要求转换报告能指出受影响的内容；拍号读入原生字段后，Simai 或 MA2 转成判定线式格式时会丢失，以前存在扩展字段里同样丢失却没有提示 |
 
 ## 参考项目
 

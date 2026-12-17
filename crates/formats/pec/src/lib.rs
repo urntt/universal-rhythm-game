@@ -624,6 +624,7 @@ impl ChartFormat for Pec {
         if judge_motion > 0 {
             diagnostics.push(urg_urc::animation::judge_motion_loss("pec", "PEC", judge_motion));
         }
+        diagnostics.extend(urg_urc::meter::loss("pec", "PEC", &chart));
         Ok(ExportOutput {
             bytes: text.into_bytes(),
             diagnostics,

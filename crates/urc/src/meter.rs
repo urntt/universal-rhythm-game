@@ -26,7 +26,9 @@
 //! ```
 
 use serde::{Deserialize, Serialize};
-use urg_core::{Rational, RationalError};
+use urg_core::{Diagnostic, Rational, RationalError};
+
+use crate::document::Chart;
 
 /// The most bar lines [`bar_lines`] lists at once.
 pub const MAX_BAR_LINES: usize = 100_000;
@@ -189,6 +191,28 @@ pub fn bar_lines(meters: &[Meter], from: Rational, to: Rational) -> Result<Vec<R
         bar = bar.checked_add(1).ok_or(RationalError::Overflow)?;
     }
     Ok(lines)
+}
+
+/// Returns the warning a writer for a format without time signatures gives when `chart` has some (D237), with
+/// the code `{prefix}.export.meters`, or `None` when it has none or only 4/4 from the start. Only bar lines are lost;
+/// no note moves.
+pub fn loss(prefix: &str, format: &str, chart: &Chart) -> Option<Diagnostic> {
+    let meters = &chart.timing.meters;
+    if meters.is_empty() || meters.as_slice() == [Meter::COMMON] {
+        return None;
+    }
+    Some(Diagnostic::warning(
+        format!("{prefix}.export.meters"),
+        format!(
+            "{format} has no time signatures, so the {} of chart `{}` are left out; only bar lines change",
+            if meters.len() == 1 {
+                "time signature"
+            } else {
+                "time signatures"
+            },
+            chart.id
+        ),
+    ))
 }
 
 /// Returns the indexes of `meters` that are invalid or not after the signature before them, for validation.

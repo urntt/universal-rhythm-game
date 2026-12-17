@@ -570,6 +570,7 @@ impl ChartFormat for Pgr {
                 judge_motion,
             ));
         }
+        diagnostics.extend(urg_urc::meter::loss("pgr", "official Phigros charts", &chart));
         Ok(ExportOutput { bytes, diagnostics })
     }
 }
