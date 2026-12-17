@@ -1558,6 +1558,27 @@ fn other_difficulties_overlay_the_chart() {
 }
 
 #[test]
+fn leaving_a_preview_drops_what_is_gone() {
+    use urg_editor::clipboard::Selection;
+    use urg_editor::workbench::{Mode, Start, View};
+    let chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    let first = chart.chart(None).unwrap();
+    let kept = first.ring.as_ref().unwrap().notes[0].id;
+    let view = View {
+        chart: Some(first.id.clone()),
+        selection: Selection {
+            ring_notes: vec![kept, urg_urc::ObjectId(9999)],
+            ..Default::default()
+        },
+        cursor: 1.0,
+        zoom: 1.0,
+    };
+    let restored = chart.leave_preview(view.preview(Mode::Playback, Start::Cursor).unwrap());
+    assert_eq!(restored.view.selection.ring_notes, vec![kept]);
+    assert_eq!(restored.dropped.ring_notes, vec![urg_urc::ObjectId(9999)]);
+}
+
+#[test]
 fn versions_compare_by_object_id() {
     use urg_editor::compare::{Change, Item};
     let mut document = urg_urc::Document::new();

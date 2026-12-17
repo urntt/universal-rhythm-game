@@ -228,6 +228,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 编辑一个难度时，可以叠加显示其他难度的音符，对照节奏和手法，比如检查 Expert 的配置是否沿着 Master 的节奏简化。叠加的音符只供参考，不能选中或修改。各难度通常共用 BPM 和时间偏移，音符叠在相同的拍位上；某个难度单独改过 BPM 或偏移时，按音频中实际听到的时间对齐。使用另一首音乐的难度会单独标出，因为它的音符与当前听到的音乐对不上。
 
+## 试播和试玩
+
+在工作台中可以随时试播（自动播放，隐藏编辑工具）或试玩（亲自操作音符），使用尚未保存的修改。可以从歌曲开头、时间轴光标处或输入的时间开始。退出后，工作台回到进入前打开的难度、选中的对象、光标位置和缩放比例。试播期间如果在别处删除了选中的音符或判定线，这些对象不再选中，工作台会列出它们；整个难度被删除时，工作台不打开任何难度。
+
 ## 用自动演示观察手法
 
 在预览中开启自动演示（Auto Play），观察自动击打、模拟触摸轨迹、判定文字和打击特效。画面中的 Combo 和分数来自演示，与自己的游玩成绩分开显示。
@@ -667,6 +671,10 @@ When you drag with a finger, fine mode moves the note a quarter of the distance 
 ## Edit against other difficulties
 
 While editing one difficulty, you can show the notes of other difficulties over it to compare rhythms and patterns, for example to check that Expert simplifies Master's rhythm. The overlaid notes are for reference only and cannot be selected or changed. Difficulties usually share the BPM and offset, so their notes sit on the same beats; a difficulty with its own BPM or offset is lined up by the time you hear in the audio. A difficulty that uses other music is marked, because its notes do not match the music you hear.
+
+## Test playback and test play
+
+From the workbench you can start a test playback (the chart plays itself and the editing tools are hidden) or a test play (you play the notes) at any time, with your unsaved changes. Start from the beginning of the song, from the timeline cursor or from a time you enter. When you leave, the workbench goes back to the difficulty, the selected objects, the cursor position and the zoom from before. If selected notes or judgment lines were deleted elsewhere meanwhile, they are no longer selected and the workbench lists them; if the whole difficulty was deleted, no difficulty is open.
 
 ## Study a pattern with Auto Play
 

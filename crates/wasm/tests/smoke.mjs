@@ -709,6 +709,15 @@ assert.equal(layers[0].notes.length, JSON.parse(overlaid.toUrcJson()).charts[0].
 assert.equal(layers[0].same_music, true);
 assert.throws(() => overlaid.overlay([overlaidId], "x", "1"), /invalid overlay beat/);
 assert.throws(() => overlaid.overlay(["none"], "0", "1"), /no chart has the ID/);
+const benchView = JSON.stringify({ chart: overlaidId, selection: { ring_notes: [999] }, cursor: 8, zoom: 2 });
+const benchPreview = overlaid.preview(benchView, "play");
+assert.equal(JSON.parse(benchPreview).start, 8);
+const benchBack = JSON.parse(overlaid.leavePreview(benchPreview));
+assert.deepEqual(benchBack.dropped.ring_notes, [999]);
+assert.equal(benchBack.view.zoom, 2);
+assert.equal(JSON.parse(overlaid.preview(benchView, "playback", JSON.stringify({ from: "beginning" }))).start, 0);
+assert.throws(() => overlaid.preview(benchView, "watch"), /invalid workbench view/);
+assert.throws(() => overlaid.preview(benchView, "play", JSON.stringify({ from: "at", seconds: -1 })), /preview start/);
 assert.equal(urg.snapBeat("0.3", 4), "1/4");
 assert.equal(urg.stepBeat("0.3", 4, -1), "1/4");
 assert.equal(urg.dragBeat(JSON.stringify({ origin: "2", units_per_beat: 100, grid: 4 }), 60, true), "17/8");

@@ -868,3 +868,147 @@ proptest::proptest! {
         }
     }
 }
+
+fn view(chart: &str, selection: crate::clipboard::Selection) -> crate::workbench::View {
+    crate::workbench::View {
+        chart: Some(chart.into()),
+        selection,
+        cursor: 12.5,
+        zoom: 3.0,
+    }
+}
+
+#[test]
+fn leaving_a_preview_keeps_the_view_and_drops_what_is_gone() {
+    use crate::clipboard::Selection;
+    use crate::workbench::{Mode, Start};
+
+    let mut project = project();
+    let taps = project
+        .apply("Taps", [add_tap("ring", 1, 0), add_tap("ring", 2, 1)])
+        .expect("taps");
+    let before = view(
+        "ring",
+        Selection {
+            ring_notes: taps.clone(),
+            ..Default::default()
+        },
+    );
+    let preview = before.preview(Mode::Playback, Start::Beginning).expect("a preview");
+    assert_eq!(preview.start, 0.0);
+    assert_eq!(preview.mode, Mode::Playback);
+    project
+        .apply(
+            "Remove a tap",
+            [Edit::RemoveRingNote {
+                chart: "ring".into(),
+                id: taps[1],
+            }],
+        )
+        .expect("a removal");
+
+    let restored = preview.leave(project.document());
+    assert!(!restored.chart_gone);
+    assert_eq!(restored.view.selection.ring_notes, vec![taps[0]]);
+    assert_eq!(restored.dropped.ring_notes, vec![taps[1]]);
+    assert_eq!((restored.view.cursor, restored.view.zoom), (12.5, 3.0));
+}
+
+#[test]
+fn leaving_a_preview_checks_lines_and_line_notes() {
+    use crate::clipboard::Selection;
+    use crate::workbench::{Mode, Start};
+
+    let mut project = project();
+    let ids = project
+        .apply(
+            "A line",
+            [Edit::AddLine {
+                chart: "lines".into(),
+                line: line(None, vec![line_note(0, 0.0), line_note(1, 0.0)]),
+            }],
+        )
+        .expect("a line");
+    let (line_id, notes) = (ids[0], &ids[1..]);
+    let selection = Selection {
+        ring_notes: vec![ObjectId(99)],
+        lines: vec![line_id, ObjectId(98)],
+        line_notes: notes.to_vec(),
+    };
+    let preview = view("lines", selection)
+        .preview(Mode::Play, Start::At { seconds: 3.0 })
+        .expect("a preview");
+    assert_eq!(preview.start, 3.0);
+    project
+        .apply(
+            "Remove a note",
+            [Edit::RemoveLineNote {
+                chart: "lines".into(),
+                id: notes[0],
+            }],
+        )
+        .expect("a removal");
+
+    let restored = preview.leave(project.document());
+    assert_eq!(restored.view.selection.lines, vec![line_id]);
+    assert_eq!(restored.view.selection.line_notes, vec![notes[1]]);
+    assert_eq!(
+        restored.dropped,
+        Selection {
+            ring_notes: vec![ObjectId(99)],
+            lines: vec![ObjectId(98)],
+            line_notes: vec![notes[0]],
+        }
+    );
+}
+
+#[test]
+fn leaving_a_preview_of_a_removed_chart_opens_nothing() {
+    use crate::clipboard::Selection;
+    use crate::workbench::{Mode, Start};
+
+    let mut project = project();
+    let taps = project.apply("A tap", [add_tap("ring", 1, 0)]).expect("a tap");
+    let preview = view(
+        "ring",
+        Selection {
+            ring_notes: taps.clone(),
+            ..Default::default()
+        },
+    )
+    .preview(Mode::Play, Start::Cursor)
+    .expect("a preview");
+    assert_eq!(preview.start, 12.5);
+    project
+        .apply("Remove the chart", [Edit::RemoveChart { chart: "ring".into() }])
+        .expect("a removal");
+
+    let restored = preview.leave(project.document());
+    assert!(restored.chart_gone);
+    assert_eq!(restored.view.chart, None);
+    assert_eq!(restored.view.selection, Selection::default());
+    assert_eq!(restored.dropped.ring_notes, taps);
+}
+
+#[test]
+fn a_preview_needs_a_view_it_can_show_and_a_real_start() {
+    use crate::clipboard::Selection;
+    use crate::workbench::{Mode, Start, WorkbenchError};
+
+    let good = view("ring", Selection::default());
+    let mut bad = good.clone();
+    bad.cursor = -1.0;
+    assert_eq!(
+        bad.preview(Mode::Play, Start::Beginning),
+        Err(WorkbenchError::Cursor(-1.0))
+    );
+    let mut bad = good.clone();
+    bad.zoom = 0.0;
+    assert_eq!(bad.check(), Err(WorkbenchError::Zoom(0.0)));
+    assert!(matches!(
+        good.preview(Mode::Play, Start::At { seconds: f64::NAN }),
+        Err(WorkbenchError::Start(_))
+    ));
+    let json = serde_json::to_string(&Start::At { seconds: 2.0 }).expect("json");
+    assert_eq!(json, r#"{"from":"at","seconds":2.0}"#);
+}

@@ -217,6 +217,13 @@ pub enum ApiError {
     /// A saved undo history does not fit the chart (D177).
     #[error(transparent)]
     SavedHistory(#[from] urg_editor::HistoryError),
+    /// A workbench view, a preview start or a preview is not JSON as `Chart.preview` and `Chart.leavePreview` take
+    /// them (D180).
+    #[error("invalid workbench view: {0}")]
+    WorkbenchJson(serde_json::Error),
+    /// A workbench view or a preview start cannot be used (D180).
+    #[error(transparent)]
+    Workbench(#[from] urg_editor::workbench::WorkbenchError),
     /// A use to check rights for is not JSON as `Chart.checkRights` takes it (D179).
     #[error("invalid use: {0}")]
     RightsUse(serde_json::Error),
@@ -780,6 +787,12 @@ impl Chart {
     ) -> Result<Vec<urg_editor::overlay::Layer>, ApiError> {
         let chart = self.chart(chart)?.id.clone();
         Ok(urg_editor::overlay::overlay(self.document(), &chart, others, from, to)?)
+    }
+
+    /// Leaves a test playback or a test play started with [`urg_editor::workbench::View::preview`] and returns the
+    /// view from before, keeping only the selected objects the document still has (`urg_editor::workbench`, D180).
+    pub fn leave_preview(&self, preview: urg_editor::workbench::Preview) -> urg_editor::workbench::Restored {
+        preview.leave(self.document())
     }
 
     /// Mirrors or rotates the chart with the ID `chart`, or the first chart, as one undoable step called `label`, and

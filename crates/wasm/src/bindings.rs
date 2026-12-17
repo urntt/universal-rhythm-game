@@ -1162,6 +1162,33 @@ impl JsChart {
         serde_json::to_string(&layers).map_err(|error| js_error(&error.into()))
     }
 
+    /// Starts a test playback (`mode` `"playback"`) or a test play (`"play"`) from the workbench `view`, JSON
+    /// `{chart, selection, cursor, zoom}` with the selection as `copy` takes it, the cursor in song seconds and the
+    /// zoom more than 0 (D180). `start` is JSON `{"from": "beginning"}`, `{"from": "cursor"}` (the default) or
+    /// `{"from": "at", "seconds"}`. Returns the preview as JSON `{view, mode, start}`, with `start` in song seconds, to
+    /// pass to `leavePreview`. Throws for JSON that cannot be read, a negative cursor or start, or a zoom of 0 or less.
+    pub fn preview(&self, view: &str, mode: &str, start: Option<String>) -> Result<String, JsError> {
+        let json = |error| js_error(&crate::ApiError::WorkbenchJson(error));
+        let view: urg_editor::workbench::View = serde_json::from_str(view).map_err(json)?;
+        let mode = serde_json::from_value(serde_json::Value::String(mode.into())).map_err(json)?;
+        let start = match start {
+            Some(start) => serde_json::from_str(&start).map_err(json)?,
+            None => urg_editor::workbench::Start::Cursor,
+        };
+        let preview = view.preview(mode, start).map_err(|error| js_error(&error.into()))?;
+        serde_json::to_string(&preview).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Leaves a preview from `preview` and returns JSON `{view, dropped, chart_gone}` (D180): the view from before,
+    /// with only the selected objects the chart still has, the selected objects that are gone, and whether the chart
+    /// being edited is gone, which leaves `view.chart` empty. Throws for a preview that cannot be read.
+    #[wasm_bindgen(js_name = leavePreview)]
+    pub fn leave_preview(&self, preview: &str) -> Result<String, JsError> {
+        let preview =
+            serde_json::from_str(preview).map_err(|error| js_error(&crate::ApiError::WorkbenchJson(error)))?;
+        serde_json::to_string(&self.0.leave_preview(preview)).map_err(|error| js_error(&error.into()))
+    }
+
     /// Mirrors or rotates the chart with the ID `chart`, or the first chart, as one undoable step called `label`. `transform` is JSON such as
     /// `{"kind": "mirror_left_right"}`, `{"kind": "mirror_up_down"}` or `{"kind": "rotate", "steps": 2}` (eighths of a
     /// circle clockwise; line charts take only half circles). Returns JSON `{"raw_notes"}`, the ring notes kept as
