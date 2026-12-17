@@ -5,8 +5,8 @@
 //! with the other hand or check how it reads the other way round. Ring charts can be mirrored either way and rotated
 //! by whole keys. Line charts can be mirrored either way and turned half a circle; other rotations would push lines
 //! off a canvas that is wider than it is tall. A [`NoteChange`] turns every ring note into a break, an EX note or a
-//! touch note, hides slide heads, or turns touches into taps. [`random`] picks a transform from a seed, and [`shuffle`]
-//! moves each ring note on its own, as S-Random.
+//! touch note, hides slide heads, or turns touches into taps. [`random`] picks a transform from a seed, [`shuffle`]
+//! moves each ring note on its own, as S-Random, and [`random_types`] gives each note a kind picked from a seed.
 //!
 //! # Examples
 //!
@@ -30,7 +30,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use urg_core::Rational;
-use urg_urc::line::{Event, EventValue, LinePlayfield, LineSide};
+use urg_urc::line::{Event, EventValue, LineNoteKind, LinePlayfield, LineSide};
 use urg_urc::ring::{
     Key, PathStep, RingNote, RingNoteKind, RingPlayfield, SlideHead, SlideShape, TapStyle, TouchArea, TouchGroup,
 };
@@ -386,6 +386,61 @@ fn mix(seed: u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     z ^ (z >> 31)
+}
+
+/// Gives each note a kind picked from `seed`, as the random note types mod of VISION's fun play: on a ring chart each
+/// note, slide head and touch is a break or not and an EX note or not, each even odds; on a line chart each Tap, Drag
+/// and Flick becomes one of the three. Holds keep their kind, as their length has no Tap, Drag or Flick to match, and
+/// slide paths keep their own break flag. Mines and fake notes are never hit and stay as they are, and ring notes
+/// kept as source text are counted in [`Applied::raw_notes`].
+///
+/// A note's pick depends only on the seed and its ID, so the same seed gives the same chart and editing one note does
+/// not change the others.
+///
+/// # Examples
+///
+/// ```
+/// use urg_converter::transform::random_types;
+/// use urg_format_simai::Simai;
+/// use urg_urc::ChartFormat;
+///
+/// let mut document = Simai.import(b"&inote_5=(120){4}1,2,3,4,5,6,7,8\n")?.document;
+/// let chart = &mut document.charts[0];
+/// let mut again = chart.clone();
+/// random_types(chart, 5);
+/// random_types(&mut again, 5);
+/// assert_eq!(*chart, again);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn random_types(chart: &mut Chart, seed: u64) -> Applied {
+    let mut applied = Applied::default();
+    let pick = |id: ObjectId| mix(seed ^ mix(id.0));
+    if let Some(ring) = &mut chart.ring {
+        for note in &mut ring.notes {
+            if matches!(note.kind, RingNoteKind::Raw { .. }) {
+                applied.raw_notes += 1;
+                continue;
+            }
+            if note.modifiers.is_mine {
+                continue;
+            }
+            let bits = pick(note.id);
+            note.modifiers.is_break = bits & 1 == 1;
+            note.modifiers.is_ex = bits & 2 == 2;
+        }
+    }
+    if let Some(lines) = &mut chart.lines {
+        const KINDS: [LineNoteKind; 3] = [LineNoteKind::Tap, LineNoteKind::Drag, LineNoteKind::Flick];
+        for line in &mut lines.lines {
+            for note in &mut line.notes {
+                if note.is_fake || note.kind == LineNoteKind::Hold {
+                    continue;
+                }
+                note.kind = KINDS[(pick(note.id) % 3) as usize];
+            }
+        }
+    }
+    applied
 }
 
 /// Applies `change` to every ring note of `chart`. Line notes have no breaks, EX notes or touches and stay as they

@@ -895,6 +895,19 @@ fn charts_shuffle_as_one_undoable_step() {
 }
 
 #[test]
+fn charts_take_random_note_types_as_one_undoable_step() {
+    let mut lines = Chart::read(RPE, None).expect("the chart reads");
+    let before = lines.document().clone();
+    let mut expected = before.charts[0].clone();
+    urg_converter::transform::random_types(&mut expected, 2);
+    assert_ne!(expected, before.charts[0], "seed 2 changes a note");
+    lines.random_types("types", None, 2).expect("the chart changes");
+    assert_eq!(lines.document().charts[0], expected);
+    assert_eq!(lines.undo().as_deref(), Some("types"));
+    assert_eq!(lines.document(), &before);
+}
+
+#[test]
 fn charts_mirror_and_rotate_as_one_undoable_step() {
     let mut ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2>4[8:1],C,?raw?,E\n", None).expect("the chart reads");
     let before = ring.document().clone();

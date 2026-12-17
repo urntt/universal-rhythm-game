@@ -567,3 +567,56 @@ fn shuffle_leaves_line_charts_as_they_are() {
     assert_eq!(super::shuffle(&mut chart, 1), super::Applied::default());
     assert_eq!(chart, before);
 }
+
+#[test]
+fn random_types_change_kinds_but_not_times_or_places() {
+    let original = ring_chart();
+    let mut seen = std::collections::BTreeSet::new();
+    for seed in 0..20 {
+        let mut chart = original.clone();
+        super::random_types(&mut chart, seed);
+        let (before, after) = (original.ring.as_ref().unwrap(), chart.ring.as_ref().unwrap());
+        for (old, new) in before.notes.iter().zip(&after.notes) {
+            assert_eq!((old.id, old.beat, &old.kind), (new.id, new.beat, &new.kind));
+            assert_eq!(old.modifiers.is_mine, new.modifiers.is_mine);
+            if !new.modifiers.is_mine {
+                seen.insert((new.modifiers.is_break, new.modifiers.is_ex));
+            }
+        }
+        let document = Document {
+            charts: vec![chart],
+            ..sample("simai/features/maidata.txt", &Simai)
+        };
+        assert!(urg_urc::validate::validate(&document).is_empty(), "seed {seed}");
+    }
+    assert_eq!(seen.len(), 4, "every mix of break and EX comes up");
+}
+
+#[test]
+fn random_types_keep_line_holds_and_fake_notes() {
+    use urg_urc::line::LineNoteKind;
+    let original = sample("rpe/features/chart.json", &Rpe).charts.remove(0);
+    let mut chart = original.clone();
+    super::random_types(&mut chart, 11);
+    let notes = |chart: &Chart| -> Vec<_> {
+        chart
+            .lines
+            .as_ref()
+            .unwrap()
+            .lines
+            .iter()
+            .flat_map(|line| line.notes.clone())
+            .collect()
+    };
+    let mut changed = false;
+    for (old, new) in notes(&original).iter().zip(notes(&chart)) {
+        assert_eq!((old.id, old.beat, old.position_x), (new.id, new.beat, new.position_x));
+        if old.kind == LineNoteKind::Hold || old.is_fake {
+            assert_eq!(old.kind, new.kind);
+        } else {
+            assert_ne!(new.kind, LineNoteKind::Hold);
+            changed |= old.kind != new.kind;
+        }
+    }
+    assert!(changed);
+}

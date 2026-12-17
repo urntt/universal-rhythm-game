@@ -46,6 +46,12 @@ pub enum Mod {
         /// The seed: the same seed moves the notes the same way.
         seed: u64,
     },
+    /// Give each note a kind picked from a seed: a break or EX note or neither on a ring chart, a Tap, Drag or Flick
+    /// on a line chart, as VISION's random note types.
+    RandomTypes {
+        /// The seed: the same seed picks the same kinds.
+        seed: u64,
+    },
     /// Play the song faster or slower. The pitch stays unless `nightcore` is set, as VISION's default.
     Rate {
         /// The playback rate, above zero.
@@ -113,6 +119,8 @@ pub enum Category {
     Notes,
     /// Practice help.
     Practice,
+    /// Play for fun, such as random note types.
+    Fun,
 }
 
 impl Mod {
@@ -135,6 +143,7 @@ impl Mod {
             | Self::TouchToTap
             | Self::BreakFlick => Category::Notes,
             Self::Practice => Category::Practice,
+            Self::RandomTypes { .. } => Category::Fun,
         }
     }
 
@@ -150,7 +159,8 @@ impl Mod {
             | Self::AllTouch
             | Self::NoSlideHeads
             | Self::TouchToTap
-            | Self::BreakFlick => true,
+            | Self::BreakFlick
+            | Self::RandomTypes { .. } => true,
             Self::Rate { rate, .. } => *rate < 1.0,
             Self::Windows { scale } => *scale > 1.0,
             _ => false,
@@ -181,6 +191,7 @@ impl Mod {
             Self::TouchToTap => "touch_to_tap",
             Self::BreakFlick => "break_flick",
             Self::Practice => "practice",
+            Self::RandomTypes { .. } => "random_types",
         }
     }
 }
@@ -208,7 +219,7 @@ pub enum Clash {
     Twice,
     /// Two veils hide the same end of the approach.
     SameCover,
-    /// One undoes the other, as All Touch and Touch to Tap.
+    /// One undoes the other, as All Touch and Touch to Tap, or random note types and All Break.
     Opposite,
 }
 
@@ -280,7 +291,12 @@ fn clash(a: &Mod, b: &Mod) -> Option<Clash> {
     if (late(a) && late(b)) || (early(a) && early(b)) {
         return Some(Clash::SameCover);
     }
-    let pair = |x: &Mod, y: &Mod| matches!((x, y), (Mod::AllTouch, Mod::TouchToTap));
+    let pair = |x: &Mod, y: &Mod| {
+        matches!(
+            (x, y),
+            (Mod::AllTouch, Mod::TouchToTap) | (Mod::RandomTypes { .. }, Mod::AllBreak | Mod::AllEx)
+        )
+    };
     if pair(a, b) || pair(b, a) {
         return Some(Clash::Opposite);
     }
@@ -398,5 +414,11 @@ mod tests {
         assert_eq!(best_blockers(&easier), [0, 1, 2, 4]);
         assert_eq!(Mod::Hidden.category(), Category::Visual);
         assert_eq!(Mod::BreakFlick.category(), Category::Notes);
+        assert_eq!(Mod::RandomTypes { seed: 1 }.category(), Category::Fun);
+        assert_eq!(
+            conflicts(&[Mod::AllEx, Mod::RandomTypes { seed: 1 }])[0].clash,
+            Clash::Opposite
+        );
+        assert!(Mod::RandomTypes { seed: 1 }.makes_easier());
     }
 }

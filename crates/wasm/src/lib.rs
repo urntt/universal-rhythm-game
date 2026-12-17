@@ -873,6 +873,24 @@ impl Chart {
         self.apply_changed(label, &shuffled, applied)
     }
 
+    /// Gives each note of the chart with the ID `chart`, or the first chart, a kind picked from `seed`
+    /// (`urg_converter::transform::random_types`, D188), as one undoable step called `label`, and returns what it
+    /// left as it was.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart.
+    pub fn random_types(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        seed: u64,
+    ) -> Result<urg_converter::transform::Applied, ApiError> {
+        let mut typed = self.chart(chart)?.clone();
+        let applied = urg_converter::transform::random_types(&mut typed, seed);
+        self.apply_changed(label, &typed, applied)
+    }
+
     /// Applies a note change such as All Break to the chart with the ID `chart`, or the first chart, as one
     /// undoable step called `label`, and returns what it left as it was and the IDs of the notes it added.
     ///

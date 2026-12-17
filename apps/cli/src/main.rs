@@ -170,14 +170,15 @@ pub(crate) struct Mods {
     random: Option<u64>,
     shuffle: Option<u64>,
     notes: Option<NotesArg>,
+    random_types: Option<u64>,
 }
 
 impl Mods {
     /// Applies the mods to every chart of `document`, mirror first, then the rotation, the random mirror or rotation,
-    /// the S-Random shuffle and the note change, and returns warnings for notes they left as they were or removed,
-    /// and for note changes when the output, written as `to`, keeps no ring notes.
+    /// the S-Random shuffle, the note change and the random note types, and returns warnings for notes they left as
+    /// they were or removed, and for note changes when the output, written as `to`, keeps no ring notes.
     pub(crate) fn apply(self, document: &mut urg_urc::Document, to: Format) -> Result<Vec<Diagnostic>> {
-        use urg_converter::transform::{NoteChange, Transform, apply, change_notes, random, shuffle};
+        use urg_converter::transform::{NoteChange, Transform, apply, change_notes, random, random_types, shuffle};
         let transforms = [
             self.mirror.map(|mirror| match mirror {
                 MirrorArg::LeftRight => Transform::MirrorLeftRight,
@@ -246,6 +247,9 @@ impl Mods {
                     ));
                 }
             }
+            if let Some(seed) = self.random_types {
+                raw_notes = raw_notes.max(random_types(chart, seed).raw_notes);
+            }
             if raw_notes > 0 {
                 diagnostics.push(Diagnostic::warning(
                     "cli.mods.raw_notes",
@@ -312,6 +316,10 @@ struct ConversionArgs {
     /// Change every ring note of the converted chart.
     #[arg(long, value_enum)]
     notes: Option<NotesArg>,
+    /// Give each note of the converted chart a kind picked from this seed: a break or EX note or neither on the
+    /// ring, a Tap, Drag or Flick on judgment lines. Holds keep their kind.
+    #[arg(long, value_name = "SEED")]
+    random_types: Option<u64>,
 }
 
 impl ConversionArgs {
@@ -334,6 +342,7 @@ impl ConversionArgs {
             random: self.random,
             shuffle: self.shuffle,
             notes: self.notes,
+            random_types: self.random_types,
         };
         config::settings(self.config.as_deref(), self.preset.as_deref(), flags)
     }
