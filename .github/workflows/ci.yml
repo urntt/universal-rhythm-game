@@ -74,7 +74,7 @@ jobs:
       - name: Clippy
         run: cargo clippy -p urg-wasm --target wasm32-unknown-unknown --locked
       - name: Build
-        run: cargo build -p urg-wasm --target wasm32-unknown-unknown --release --locked
+        run: cargo build -p urg-wasm --target wasm32-unknown-unknown --profile wasm-release --locked
       - name: Find the wasm-bindgen version
         id: bindgen
         # The CLI must match the version of the wasm-bindgen crate in Cargo.lock.
@@ -87,7 +87,12 @@ jobs:
       - name: Generate the JavaScript bindings
         run: >-
           wasm-bindgen --target nodejs --out-dir target/wasm-pkg
-          target/wasm32-unknown-unknown/release/urg_wasm.wasm
+          target/wasm32-unknown-unknown/wasm-release/urg_wasm.wasm
+      - name: Report the size
+        run: |
+          wasm=target/wasm-pkg/urg_wasm_bg.wasm
+          echo "urg_wasm_bg.wasm: $(wc -c < "$wasm") bytes, $(gzip -9c "$wasm" | wc -c) bytes gzipped" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@v4
         with:
           node-version: 22

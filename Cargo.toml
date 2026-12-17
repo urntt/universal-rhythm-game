@@ -72,3 +72,12 @@ unwrap_used = "warn"
 
 [profile.dev.package.proptest]
 opt-level = 3
+
+# Web pages download the WebAssembly library, so its builds trade some speed for size (D72):
+# cargo build -p urg-wasm --target wasm32-unknown-unknown --profile wasm-release
+[profile.wasm-release]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"

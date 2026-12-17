@@ -11,9 +11,9 @@
 在仓库根目录构建并启动任意静态文件服务器：
 
 ```bash
-cargo build -p urg-wasm --target wasm32-unknown-unknown --release
+cargo build -p urg-wasm --target wasm32-unknown-unknown --profile wasm-release
 wasm-bindgen --target web --out-dir crates/wasm/examples/worker/pkg \
-    target/wasm32-unknown-unknown/release/urg_wasm.wasm
+    target/wasm32-unknown-unknown/wasm-release/urg_wasm.wasm
 python3 -m http.server --directory crates/wasm/examples/worker 8000
 ```
 

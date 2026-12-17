@@ -8,11 +8,11 @@
 
 ```bash
 rustup target add wasm32-unknown-unknown
-cargo build -p urg-wasm --target wasm32-unknown-unknown --release
-wasm-bindgen --target web --out-dir pkg target/wasm32-unknown-unknown/release/urg_wasm.wasm
+cargo build -p urg-wasm --target wasm32-unknown-unknown --profile wasm-release
+wasm-bindgen --target web --out-dir pkg target/wasm32-unknown-unknown/wasm-release/urg_wasm.wasm
 ```
 
-`wasm-bindgen` 命令行工具（`wasm-bindgen-cli`）的版本必须与 `Cargo.lock` 中 `wasm-bindgen` 库的版本一致。在 Node.js 中使用时把 `--target web` 换成 `--target nodejs`。CI 的 `wasm` 任务按这个流程构建，再用 Node.js 运行 `crates/wasm/tests/smoke.mjs`。
+`wasm-bindgen` 命令行工具（`wasm-bindgen-cli`）的版本必须与 `Cargo.lock` 中 `wasm-bindgen` 库的版本一致。在 Node.js 中使用时把 `--target web` 换成 `--target nodejs`。`wasm-release` 是工作区为网页准备的构建配置：在 `release` 的基础上按体积优化，并做整体链接时优化，gzip 压缩后比 `--release` 小约五分之一（D72）。CI 的 `wasm` 任务按这个流程构建，在运行摘要中记下 `.wasm` 文件压缩前后的大小，再用 Node.js 运行 `crates/wasm/tests/smoke.mjs`。
 
 ## JavaScript 接口
 

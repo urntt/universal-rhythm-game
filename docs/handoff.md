@@ -99,6 +99,7 @@
 | D69 | `urg-wasm` 读取压缩包时用自己的上限 `LIMITS`：最多 10000 个文件，单个解压后 512 MiB，合计 1 GiB；CLI 仍用默认的 1 GiB 与 4 GiB | WebAssembly 最多 4 GiB 内存，浏览器常给得更少，压缩包本身和读出的资源（D66）都在其中。按默认上限，一个小小的压缩炸弹就能让模块因内存耗尽而中止，整个页面的库随之失效；收紧后改为普通的错误。上限覆盖带视频的谱面包 |
 | D70 | `urg-wasm` 的 `Chart` 改为持有 `urg_editor::Project`：新增 `chart.edit(label, edits)`（JSON 形式的 `Edit` 列表）、`undo()`、`redo()` 和 `history()`；`setFile` 新增资源时也记为可撤销的一步。`urg-editor` 补上 `SetResource`、`RemoveResource`、`SetChartInfo`（名称、等级、谱师和所用资源）和 `SetSpeedChanges`（圆环式变速），谱面只能指向已有资源，被使用的资源不能删除 | 对应 VISION M2 的 Web SDK 与“编辑核心”，为 M3 网页工作台原型准备。复用编辑核心而不是在网页库里另写一套修改接口，撤销规则只有一份。`Edit` 原本就能序列化，JSON 形式与 Rust 类型一一对应。资源、谱面信息和变速原先无法通过编辑核心修改，网页添加音频时必须绕过历史，现在补齐；资源少，整表替换作为逆操作足够简单。文件内容不进历史，避免撤销时复制大文件 |
 | D71 | 新增[播放器实测清单](compatibility/player-checks.md)：用样谱加静音音频生成原格式往返、三种跨玩法策略和其他判定线格式的输出，按判定线式、圆环式和跨玩法列出核对项目，结果写回兼容说明 | 播放器实测只能由维护者完成，事先写好命令和检查项可以缩短这一步，也让结果可比较。命令已在干净的目录中运行验证 |
+| D72 | WebAssembly 库用专门的构建配置 `wasm-release`（继承 `release`，`opt-level = "s"`、`lto = "fat"`、`codegen-units = 1`、`panic = "abort"`）；CLI 的发布构建不变。CI 在运行摘要中记录 `.wasm` 的大小 | 网页每次打开都要下载这个文件。实测 gzip 后由约 1.12 MB 降到约 0.88 MB；`opt-level = "z"` 没有更小，`3` 加 LTO 只到 1.05 MB。按体积优化可能稍慢，尚未在浏览器中测量，谱面处理的计算量一般不大。记录大小便于以后发现体积突然变大 |
 
 ## 参考项目
 
