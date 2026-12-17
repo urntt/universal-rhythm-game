@@ -268,7 +268,9 @@ impl ChartFormat for Simai {
             let offset = values
                 .offset(&format!("first_{index}"), &mut diagnostics)
                 .unwrap_or(global_offset);
-            chart.timing = Timing { offset, tempo };
+            // `||s3/4` comments become the chart's own time signatures (D230).
+            let meters = parsed.signatures.iter().map(|signature| signature.meter()).collect();
+            chart.timing = Timing { offset, tempo, meters };
 
             let mut notes = parsed.notes;
             notes.sort_by_key(|(note, _)| note.beat);
@@ -290,20 +292,6 @@ impl ChartFormat for Simai {
             data.insert("difficulty".into(), Value::from(index));
             if let Some(end) = parsed.end_beat {
                 data.insert("end_beat".into(), Value::String(end.to_string()));
-            }
-            if !parsed.signatures.is_empty() {
-                let signatures = parsed
-                    .signatures
-                    .iter()
-                    .map(|signature| {
-                        serde_json::json!({
-                            "beat": signature.beat.to_string(),
-                            "numerator": signature.numerator,
-                            "denominator": signature.denominator,
-                        })
-                    })
-                    .collect();
-                data.insert("signatures".into(), Value::Array(signatures));
             }
             if !parsed.comments.is_empty() {
                 let comments = parsed
@@ -437,10 +425,7 @@ impl ChartFormat for Simai {
                 .and_then(|data| data.get("end_beat"))
                 .and_then(Value::as_str)
                 .and_then(|text| text.parse::<Rational>().ok());
-            let signatures = chart_extension(chart)
-                .and_then(|data| data.get("signatures"))
-                .map(signatures_from)
-                .unwrap_or_default();
+            let signatures = signatures_of(chart);
             let comments = chart_extension(chart)
                 .and_then(|data| data.get("comments"))
                 .map(comments_from)
@@ -459,6 +444,26 @@ impl ChartFormat for Simai {
             diagnostics,
         })
     }
+}
+
+/// The chart's time signatures. Files written before D230 kept them in the `signatures` extension field, which is
+/// read when the chart has none of its own.
+fn signatures_of(chart: &Chart) -> Vec<Signature> {
+    if !chart.timing.meters.is_empty() {
+        // A part of 0 cannot be written as a signature Simai reads back.
+        return chart
+            .timing
+            .meters
+            .iter()
+            .filter(|meter| meter.numerator > 0 && meter.denominator > 0)
+            .copied()
+            .map(Signature::from)
+            .collect();
+    }
+    chart_extension(chart)
+        .and_then(|data| data.get("signatures"))
+        .map(signatures_from)
+        .unwrap_or_default()
 }
 
 /// Reads the `signatures` extension field, skipping entries that are not well formed.
@@ -630,6 +635,36 @@ mod tests {
         assert!(written.contains("||s5/8\n"), "{written}");
         let (first, second) = round_trip(text);
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn time_signatures_become_the_charts_own_meters() {
+        let text = "&inote_1=(120){4}||s3/4\n1,2,3,{8}4,||s5/8\n5,,6,E\n";
+        let chart = &Simai.import(text.as_bytes()).unwrap().document.charts[0];
+        let meters: Vec<(String, u32, u32)> = chart
+            .timing
+            .meters
+            .iter()
+            .map(|meter| (meter.beat.to_string(), meter.numerator, meter.denominator))
+            .collect();
+        assert_eq!(meters, [("0".to_owned(), 3, 4), ("7/2".to_owned(), 5, 8)]);
+        assert!(chart_extension(chart).is_none_or(|data| !data.contains_key("signatures")));
+        assert_eq!(chart.timing.bar_position(Rational::from(3)).unwrap().bar, 1);
+    }
+
+    #[test]
+    fn signatures_kept_in_the_extension_by_older_files_are_still_written() {
+        let mut document = Simai.import(b"&inote_1=(120){4}1,2,3,4,E\n").unwrap().document;
+        let mut data = chart_extension(&document.charts[0]).cloned().unwrap_or_default();
+        data.insert(
+            "signatures".into(),
+            serde_json::json!([{ "beat": "2", "numerator": 3, "denominator": 4 }]),
+        );
+        document.charts[0]
+            .extensions
+            .insert_object(FORMAT_ID, EXTENSION_VERSION, data);
+        let written = String::from_utf8(Simai.export(&document, &ExportOptions::default()).unwrap().bytes).unwrap();
+        assert!(written.contains("||s3/4\n3"), "{written}");
     }
 
     #[test]

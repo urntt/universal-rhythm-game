@@ -535,7 +535,11 @@ impl ChartFormat for Rpe {
         document.metadata.artist = take_string(&mut meta, "composer");
         document.metadata.illustrator = take_string(&mut meta, "illustration");
         let mut chart = Chart::new(importer.chart_id.clone(), Rational::ONE);
-        chart.timing = Timing { offset, tempo };
+        chart.timing = Timing {
+            offset,
+            tempo,
+            meters: Vec::new(),
+        };
         chart.level = take_string(&mut meta, "level");
         chart.designer = take_string(&mut meta, "charter");
         for (key, id, kind) in [

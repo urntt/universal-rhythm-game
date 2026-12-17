@@ -12,7 +12,7 @@
 | 难度 | `&inote_1` 至 `&inote_7`，`&lv_N`、`&des_N` | 谱面 ID 依次为 `easy`、`basic`、`advanced`、`expert`、`master`、`remaster`、`original` |
 | 偏移 | `&first`、`&first_N` | 秒，`&first_N` 优先 |
 | 注释 | `\|\|` 到行尾 | 记下所在拍位和内容，写出时在该拍位前另起一行写回 |
-| 拍号注释 | `\|\|s3/4` | MajSimai 的写法，只影响编辑器画小节线，不影响时间；读不出的部分按 4 处理并报告 `simai.invalid_signature` |
+| 拍号注释 | `\|\|s3/4` | MajSimai 的写法，只影响编辑器画小节线，不影响时间；读入谱面的拍号表 `timing.meters`（D230），写出时在对应拍位前另起一行写回；读不出的部分按 4 处理并报告 `simai.invalid_signature` |
 | 拍号与 BPM | `(bpm)`、`{n}`、`{#秒}` | `{#秒}` 按秒推进，换算成有理数拍位 |
 | 分隔 | `,`、`E` | `E` 之后的文本报告 `simai.text_after_end`；`E` 后面跳过空白和换行仍是数字时（如 `E 3`）读作触摸区 E3，与 MajSimai 相同 |
 | 双押 | `/`，以及两位数简写如 `15` | |
@@ -59,7 +59,7 @@
 | 文档 | `commands` | 未识别的 `&key=value` 命令，按原顺序 |
 | 谱面 | `difficulty` | 原难度编号 1–7 |
 | 谱面 | `end_beat` | `E` 所在拍位 |
-| 谱面 | `signatures` | `\|\|s` 拍号，按出现顺序，每项含 `beat`（拍位）、`numerator`、`denominator`；写出时在对应拍位前另起一行写回 |
+| 谱面 | `signatures` | D230 之前存放 `\|\|s` 拍号的位置，每项含 `beat`（拍位）、`numerator`、`denominator`。现在读入 `timing.meters`，不再写这个字段；谱面没有拍号表时，写出仍读取旧文件里的这个字段 |
 | 谱面 | `comments` | 其他 `\|\|` 注释，按出现顺序，每项含 `beat`（拍位）和 `text`（`\|\|` 之后到行尾的内容，去掉行尾空白）；写出时在拍号之后、同一拍位的音符之前各占一行，换行换成空格，以 `s` 开头的内容前加一个空格，免得被读成拍号 |
 | 音符 | `pseudo_each` | 伪双押中的序号 |
 | 音符 | `ignore_speed` | 音符本身的 `c` 标记，即不跟随 `<SV*x>` |

@@ -449,7 +449,11 @@ impl ChartFormat for Pgr {
         let offset = Rational::from_f64_decimal(offset).map_err(overflow("offset"))?;
 
         let mut chart = Chart::new("chart", Rational::ONE);
-        chart.timing = Timing { offset, tempo };
+        chart.timing = Timing {
+            offset,
+            tempo,
+            meters: Vec::new(),
+        };
         let mut ids = IdAllocator::new();
         let mut source_map = SourceMap::new();
         let mut judge_lines = Vec::with_capacity(lines.len());

@@ -14,6 +14,7 @@ fn timing(offset: &str, bpm: i64) -> Timing {
     Timing {
         offset: r(offset),
         tempo: TempoMap::constant(Rational::from(bpm)).expect("a tempo"),
+        meters: Vec::new(),
     }
 }
 
@@ -134,6 +135,7 @@ fn a_new_offset_moves_beats_and_lengths_follow_tempo_changes() {
             },
         ])
         .expect("a tempo"),
+        meters: Vec::new(),
     };
     let after = retime(&before, changing, rule).expect("retimes");
     let ring = after.ring.as_ref().unwrap();

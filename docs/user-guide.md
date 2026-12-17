@@ -241,6 +241,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 修改 BPM 或时间偏移时，可以让音符留在原来的拍位，随新的 BPM 提前或推后；也可以让音符留在原来的时刻，换到新的拍位，并可以同时吸附到网格。保留时刻时，按拍写的长度换算成新的拍数，按秒写的长度保持不变。整个修改是一步编辑，可以一次撤销。
 
+谱面可以记录拍号变化，例如从第 16 拍起改为 3/4。拍号只决定小节怎么划分，不改变音符的时间。每个拍号都从新的一小节开始。Simai 的 `||s3/4` 注释会读成谱面的拍号，写回 Simai 时保留在原来的拍位。
+
 ## 对照其他难度编辑
 
 编辑一个难度时，可以叠加显示其他难度的音符，对照节奏和手法，比如检查 Expert 的配置是否沿着 Master 的节奏简化。叠加的音符只供参考，不能选中或修改。各难度通常共用 BPM 和时间偏移，音符叠在相同的拍位上；某个难度单独改过 BPM 或偏移时，按音频中实际听到的时间对齐。使用另一首音乐的难度会单独标出，因为它的音符与当前听到的音乐对不上。
@@ -811,6 +813,8 @@ Notes snap to the beat grid while you place and drag them. The grid divides each
 When you drag with a finger, fine mode moves the note a quarter of the distance your finger moves and snaps to a grid four times as fine, so you can place notes precisely on a small screen. With snapping turned off, notes are placed on 1/1920 beats. When you open an imported chart, the workbench suggests the grid that fits all its notes.
 
 When you change the BPM or the offset, you can keep notes on their beats, so they move earlier or later with the new BPM, or keep them at their times, so they move to new beats, which you can also snap to the grid. Keeping times turns lengths written in beats into the new number of beats, while lengths written in seconds stay as they are. The whole change is one step you can undo.
+
+A chart can record time signature changes, such as 3/4 from beat 16 on. Time signatures only decide how bars are divided and never move notes in time. Each one starts a new bar. Simai's `||s3/4` comments are read as the chart's time signatures and are written back at the same beats when you save to Simai.
 
 ## Edit against other difficulties
 

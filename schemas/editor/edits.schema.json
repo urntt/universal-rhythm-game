@@ -582,6 +582,13 @@
                 "tempo": {
                     "$ref": "#/$defs/TempoMap",
                     "description": "The tempo map."
+                },
+                "meters": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Meter"
+                    },
+                    "description": "Time signatures, in order of beat (D230). Without any, the chart is in 4/4. See [`crate::meter`]."
                 }
             },
             "required": [
@@ -618,6 +625,33 @@
                 "bpm"
             ],
             "description": "A BPM value that takes effect at a beat position."
+        },
+        "Meter": {
+            "type": "object",
+            "properties": {
+                "beat": {
+                    "$ref": "#/$defs/Rational",
+                    "description": "The beat it starts on, which also starts a bar."
+                },
+                "numerator": {
+                    "type": "integer",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "description": "Beats in a bar, counted in `denominator` notes: 3 in 3/4."
+                },
+                "denominator": {
+                    "type": "integer",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "description": "The note value of one counted beat, a power of two: 4 in 3/4."
+                }
+            },
+            "required": [
+                "beat",
+                "numerator",
+                "denominator"
+            ],
+            "description": "A time signature, from one beat on."
         },
         "Retime": {
             "type": "object",

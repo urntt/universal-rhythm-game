@@ -736,7 +736,11 @@ impl ChartFormat for Pbc {
         let offset = converter.number(raw.offset, 1.0, "offset");
         let offset = Rational::from_f64_decimal(offset).map_err(overflow("offset"))?;
         let mut chart = Chart::new("chart", Rational::from_integer(BPM));
-        chart.timing = Timing { offset, tempo };
+        chart.timing = Timing {
+            offset,
+            tempo,
+            meters: Vec::new(),
+        };
 
         let mut ids = IdAllocator::new();
         let mut source_map = SourceMap::new();

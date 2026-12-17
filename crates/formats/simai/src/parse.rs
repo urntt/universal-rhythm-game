@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 use urg_core::{Diagnostic, Location, Rational, Span, TempoChange, TextPosition};
 use urg_urc::geometry::code_problem;
+use urg_urc::meter::Meter;
 use urg_urc::ring::{
     Key, NoteModifiers, PathStep, RingNote, RingNoteKind, SlideDuration, SlideHead, SlideSegment, SlideShape,
     SlideTrack, SpeedChange, SpeedTarget, TapStyle, TouchArea, TouchGroup,
@@ -48,6 +49,27 @@ pub struct Signature {
     pub numerator: u32,
     /// The note value of one beat.
     pub denominator: u32,
+}
+
+impl Signature {
+    /// The signature as a URC time signature.
+    pub fn meter(&self) -> Meter {
+        Meter {
+            beat: self.beat,
+            numerator: self.numerator,
+            denominator: self.denominator,
+        }
+    }
+}
+
+impl From<Meter> for Signature {
+    fn from(meter: Meter) -> Self {
+        Self {
+            beat: meter.beat,
+            numerator: meter.numerator,
+            denominator: meter.denominator,
+        }
+    }
 }
 
 /// A `||` comment other than a time signature. It is kept so that writing the chart back does not drop the author's

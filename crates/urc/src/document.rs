@@ -87,6 +87,9 @@ pub struct Timing {
     pub offset: Rational,
     /// The tempo map.
     pub tempo: TempoMap,
+    /// Time signatures, in order of beat (D230). Without any, the chart is in 4/4. See [`crate::meter`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meters: Vec<crate::meter::Meter>,
 }
 
 impl Timing {
@@ -97,6 +100,24 @@ impl Timing {
     /// Returns an error when the exact result does not fit.
     pub fn audio_seconds_at(&self, beat: Rational) -> Result<Rational, urg_core::TempoError> {
         Ok(self.tempo.seconds_at(beat)?.checked_add(self.offset)?)
+    }
+
+    /// Returns where `beat` falls in its bar under [`Timing::meters`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the bar number or the beat does not fit.
+    pub fn bar_position(&self, beat: Rational) -> Result<crate::meter::BarPosition, urg_core::RationalError> {
+        crate::meter::position(&self.meters, beat)
+    }
+
+    /// Returns the beat `beat` beats into `bar`, both counted from 0, under [`Timing::meters`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the result does not fit.
+    pub fn beat_at_bar(&self, bar: i64, beat: Rational) -> Result<Rational, urg_core::RationalError> {
+        crate::meter::beat_at(&self.meters, bar, beat)
     }
 }
 
@@ -157,6 +178,7 @@ impl Chart {
             timing: Timing {
                 offset: Rational::ZERO,
                 tempo,
+                meters: Vec::new(),
             },
             ring: None,
             lines: None,

@@ -536,7 +536,11 @@ impl ChartFormat for Pec {
             .map_err(|error| FormatError::Overflow(format!("offset: {error}")))?;
 
         let mut chart = Chart::new("chart", Rational::ONE);
-        chart.timing = Timing { offset, tempo };
+        chart.timing = Timing {
+            offset,
+            tempo,
+            meters: Vec::new(),
+        };
         let mut ids = IdAllocator::new();
         let mut source_map = SourceMap::new();
         let mut lines = Vec::with_capacity(reader.lines.len());

@@ -7,6 +7,8 @@
 //! given in seconds or at a fixed tempo ([`Span::Seconds`] and [`Span::FixedTempo`]) already keep their length in
 //! time either way; lengths in beats are changed so that they still end at the same time.
 //!
+//! Time signatures belong to the timing: the ones in the new timing are used as they are, in the new beats (D230).
+//!
 //! With [`Retime::snap`], every moved beat is rounded to the nearest line of a grid, so the chart stays readable;
 //! the notes then move by up to half a grid step.
 //!
@@ -21,6 +23,7 @@
 //! let faster = Timing {
 //!     offset: Rational::ZERO,
 //!     tempo: TempoMap::constant(Rational::from(150)).unwrap(),
+//!     meters: Vec::new(),
 //! };
 //! let rule = Retime { keep: Keep::Seconds, snap: None };
 //! let moved = retime(&chart, faster, rule).unwrap();

@@ -1,0 +1,88 @@
+use super::*;
+
+fn r(text: &str) -> Rational {
+    text.parse().expect("a rational")
+}
+
+fn meter(beat: &str, numerator: u32, denominator: u32) -> Meter {
+    Meter {
+        beat: r(beat),
+        numerator,
+        denominator,
+    }
+}
+
+#[test]
+fn bars_are_common_time_without_signatures() {
+    let place = position(&[], r("9")).expect("fits");
+    assert_eq!((place.bar, place.beat, place.length), (2, r("1"), r("4")));
+    // Before beat 0 the first bar length counts back.
+    let lead_in = position(&[], r("-1")).expect("fits");
+    assert_eq!((lead_in.bar, lead_in.beat), (-1, r("3")));
+    assert_eq!(beat_at(&[], -1, r("3")).expect("fits"), r("-1"));
+}
+
+#[test]
+fn a_signature_starts_a_new_bar_even_mid_bar() {
+    // 4/4 from 0, 6/8 from beat 6 (in the middle of bar 1), 7/8 from beat 12.
+    let meters = [meter("6", 6, 8), meter("12", 7, 8)];
+    assert_eq!(position(&meters, r("5")).expect("fits").bar, 1);
+    let six_eight = position(&meters, r("6")).expect("fits");
+    assert_eq!((six_eight.bar, six_eight.beat, six_eight.length), (2, r("0"), r("3")));
+    let seven_eight = position(&meters, r("13")).expect("fits");
+    assert_eq!(
+        (seven_eight.bar, seven_eight.beat, seven_eight.length),
+        (4, r("1"), r("7/2"))
+    );
+    for beat in ["0", "5/2", "6", "31/4", "12", "40"] {
+        let place = position(&meters, r(beat)).expect("fits");
+        assert_eq!(
+            beat_at(&meters, place.bar, place.beat).expect("fits"),
+            r(beat),
+            "{beat}"
+        );
+    }
+    assert_eq!(
+        bar_lines(&meters, r("1"), r("16")).expect("fits"),
+        [r("4"), r("6"), r("9"), r("12"), r("31/2")]
+    );
+}
+
+#[test]
+fn a_signature_at_beat_zero_sets_the_first_bars() {
+    let meters = [meter("0", 3, 4)];
+    assert_eq!(position(&meters, r("7")).expect("fits").bar, 2);
+    assert_eq!(beat_at(&meters, 7, r("2")).expect("fits"), r("23"));
+}
+
+#[test]
+fn validation_finds_bad_and_out_of_order_signatures() {
+    let meters = [
+        meter("4", 3, 4),
+        meter("4", 5, 4),
+        meter("2", 3, 4),
+        meter("8", 3, 6),
+        meter("-1", 4, 4),
+        meter("12", 0, 4),
+    ];
+    assert_eq!(problems(&meters), [1, 2, 3, 4, 5]);
+    // Signatures out of order are skipped. A bad one still starts a bar, which counts as 4/4: 3/4 from beat 4
+    // makes beat 7 bar 2, so beat 8 starts bar 3 and beat 10 is in it.
+    let place = position(&meters, r("10")).expect("fits");
+    assert_eq!((place.bar, place.beat, place.length), (3, r("2"), r("4")));
+    assert_eq!(meter("0", 3, 6).bar_length(), r("4"));
+    assert!(problems(&[meter("0", 4, 4), meter("4", 7, 8)]).is_empty());
+}
+
+#[test]
+fn bar_lines_stop_at_the_limit() {
+    let lines = bar_lines(&[meter("0", 1, 64)], r("0"), r("1000000")).expect("fits");
+    assert_eq!(lines.len(), MAX_BAR_LINES);
+}
+
+#[test]
+fn meters_read_and_write_as_json() {
+    let meters: Vec<Meter> =
+        serde_json::from_str(r#"[{"beat": "16", "numerator": 3, "denominator": 4}]"#).expect("reads");
+    assert_eq!(meters, [meter("16", 3, 4)]);
+}

@@ -108,6 +108,20 @@ fn validate_chart(chart: &Chart, index: usize, resources: &BTreeSet<&str>, out: 
     if chart.ring.is_none() && chart.lines.is_none() {
         out.push(Diagnostic::info("urc.empty_chart", format!("chart `{}` has no playfield", chart.id)).at(path("id")));
     }
+    for problem in crate::meter::problems(&chart.timing.meters) {
+        let meter = chart.timing.meters[problem];
+        out.push(
+            Diagnostic::warning(
+                "urc.invalid_meter",
+                format!(
+                    "the time signature {}/{} at beat {} is not 1 to 64 over a power of two up to 64, is before beat \
+                     0, or is not after the signature before it; bars count it as described in the specification",
+                    meter.numerator, meter.denominator, meter.beat
+                ),
+            )
+            .at(path(&format!("timing.meters[{problem}]"))),
+        );
+    }
 
     let mut ids = BTreeSet::new();
     let mut check_id = |id: u64, out: &mut Vec<Diagnostic>| {
@@ -334,6 +348,11 @@ mod tests {
         ];
         let mut chart = Chart::new("c", Rational::from_integer(120));
         chart.music = Some("missing".into());
+        chart.timing.meters.push(crate::meter::Meter {
+            beat: Rational::from_integer(4),
+            numerator: 3,
+            denominator: 5,
+        });
         chart.lines = Some(LinePlayfield {
             lines: vec![line(1, Some(2)), line(2, Some(1)), line(3, Some(9)), {
                 let mut line = line(4, None);
@@ -362,6 +381,7 @@ mod tests {
             "urc.parent_cycle",
             "urc.unknown_parent",
             "urc.invalid_expression",
+            "urc.invalid_meter",
         ] {
             assert!(found.iter().any(|found| found == code), "{code} not in {found:?}");
         }
