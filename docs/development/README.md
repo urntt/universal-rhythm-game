@@ -44,7 +44,7 @@ URG_UPDATE_SCHEMA=1 cargo test -p urg-tests --test schema
 git diff schemas/
 ```
 
-不更新时，`cargo test` 会因 Schema 与模型不一致而失败。
+不更新时，`cargo test` 会因 Schema 与模型不一致而失败。同一测试还用 Schema 检查六个格式的样谱读入后的文档，以及它们按三种非严格策略转换到两种玩法后的结果。
 
 ## 健壮性测试
 

@@ -7,6 +7,11 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use urg_converter::{Strategy, Target, convert};
+use urg_format_ma2::Ma2;
+use urg_format_pbc::Pbc;
+use urg_format_pec::Pec;
+use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::{ChartFormat, Document};
@@ -73,25 +78,27 @@ fn assert_valid(validator: &jsonschema::Validator, document: &Document, what: &s
 #[test]
 fn imported_and_converted_documents_match_the_schema() {
     let validator = jsonschema::validator_for(&committed()).expect("the schema is valid");
-    let simai = Simai
-        .import(&sample("simai/features/maidata.txt"))
-        .expect("the sample reads")
-        .document;
-    let rpe = Rpe
-        .import(&sample("rpe/features/chart.json"))
-        .expect("the sample reads")
-        .document;
-    assert_valid(&validator, &simai, "the Simai sample");
-    assert_valid(&validator, &rpe, "the RPE sample");
-    for (name, document) in [("Simai", &simai), ("RPE", &rpe)] {
-        for target in [urg_converter::Target::Ring, urg_converter::Target::Lines] {
-            let (converted, _) = urg_converter::convert(document, target, urg_converter::Strategy::BestEffort)
-                .expect("best-effort conversion succeeds");
-            assert_valid(
-                &validator,
-                &converted,
-                &format!("the {name} sample converted to {target:?}"),
-            );
+    let readers: [(&str, &dyn ChartFormat, &str); 6] = [
+        ("Simai", &Simai, "simai/features/maidata.txt"),
+        ("RPE", &Rpe, "rpe/features/chart.json"),
+        ("PEC", &Pec, "pec/features/chart.pec"),
+        ("Phigros", &Pgr, "pgr/features/chart.json"),
+        ("PBC", &Pbc, "pbc/features/chart.pbc"),
+        ("MA2", &Ma2, "ma2/features/chart.ma2"),
+    ];
+    for (name, reader, path) in readers {
+        let document = reader.import(&sample(path)).expect("the sample reads").document;
+        assert_valid(&validator, &document, &format!("the {name} sample"));
+        // The strategies differ in what they add: presentation-first adds helper lines and fake notes.
+        for strategy in [Strategy::BestEffort, Strategy::Gameplay, Strategy::Presentation] {
+            for target in [Target::Ring, Target::Lines] {
+                let (converted, _) = convert(&document, target, strategy).expect("conversion succeeds");
+                assert_valid(
+                    &validator,
+                    &converted,
+                    &format!("the {name} sample converted to {target:?} with {strategy:?}"),
+                );
+            }
         }
     }
 }
