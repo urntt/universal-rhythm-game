@@ -243,6 +243,8 @@ struct Clock<'a> {
     losses: Losses,
     /// The object the times belong to, for the report.
     object: Option<u64>,
+    /// The first object, if any, with a time too large for the reader to take back.
+    unreadable: Option<Option<u64>>,
 }
 
 impl Clock<'_> {
@@ -260,14 +262,29 @@ impl Clock<'_> {
     fn write(&mut self, exact: Option<Rational>, fallback: f64) -> f64 {
         let Some(exact) = exact else {
             self.losses.add("pgr.export.time_rounded", self.object);
-            return round(fallback, TIME_DECIMALS);
+            let value = round(fallback, TIME_DECIMALS);
+            self.check(value);
+            return value;
         };
         let value = exact.to_f64();
-        if Rational::from_f64_decimal(value).is_ok_and(|read| read == exact) {
+        let value = if Rational::from_f64_decimal(value).is_ok_and(|read| read == exact) {
             value
         } else {
             self.losses.add("pgr.export.time_rounded", self.object);
             round(value, TIME_DECIMALS)
+        };
+        self.check(value);
+        value
+    }
+
+    /// Notes the current object when the reader could not turn `units` back into beats: a time past about 10^38
+    /// units, which only a crafted chart reaches, has no exact decimal that fits the reader's numbers.
+    fn check(&mut self, units: f64) {
+        let readable = Rational::from_f64_decimal(units)
+            .and_then(|units| units.checked_div(Rational::from_integer(UNITS_PER_BEAT)))
+            .is_ok();
+        if !readable && self.unreadable.is_none() {
+            self.unreadable = Some(self.object);
         }
     }
 
@@ -493,6 +510,8 @@ fn write_line(line: &JudgeLine, clock: &mut Clock<'_>, bpm: f64) -> Value {
         } else {
             0.0
         };
+        // The reader adds the two before turning them into beats.
+        clock.check(time + hold_time);
         let speed = if note.kind == LineNoteKind::Hold {
             1.0
         } else {
@@ -544,6 +563,7 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
         bpm,
         losses: Losses::default(),
         object: None,
+        unreadable: None,
     };
     let changes = tempo.changes().len() - 1;
     for _ in 0..changes {
@@ -559,6 +579,12 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
         .iter()
         .filter_map(|line| line.get("numOfNotes").and_then(Value::as_u64))
         .sum();
+    if let Some(object) = clock.unreadable {
+        let at = object.map_or_else(String::new, |id| format!(" (object {id})"));
+        return Err(FormatError::Overflow(format!(
+            "a time{at} is too far into the chart for an official chart to hold"
+        )));
+    }
     let offset = offset(chart.timing.offset, &mut clock.losses);
     let root = json!({
         "formatVersion": 3,
@@ -907,6 +933,27 @@ mod tests {
         huge.timing.offset = i128::MAX.to_string().parse().expect("a rational");
         let bytes = write_chart(&huge).expect("the chart writes").0;
         assert!(Pgr.import(&bytes).is_ok(), "the largest offset reads back");
+    }
+
+    #[test]
+    fn times_too_large_to_read_back_are_refused() {
+        let far = |beat: i128, length: i128| {
+            let mut far = note(LineNoteKind::Hold, 0, 0);
+            far.beat = Rational::new(beat, 1).unwrap();
+            far.end_beat = Rational::new(beat + length, 1).unwrap();
+            chart(vec![line(Vec::new(), vec![far])])
+        };
+        // Beyond i128 once in 1/32 beats, and a hold whose end only overflows when the reader adds its length.
+        for chart in [far(i128::MAX / 16, 0), far(i128::MAX / 64, i128::MAX / 64)] {
+            match write_chart(&chart) {
+                Ok((bytes, _)) => assert!(Pgr.import(&bytes).is_ok(), "what is written reads back"),
+                Err(error) => assert!(matches!(error, FormatError::Overflow(_)), "{error}"),
+            }
+        }
+        assert!(matches!(
+            write_chart(&far(i128::MAX / 16, 0)),
+            Err(FormatError::Overflow(_))
+        ));
     }
 
     #[test]
