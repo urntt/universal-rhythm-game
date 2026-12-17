@@ -1962,6 +1962,7 @@ dependencies = [
  "thiserror",
  "urg-converter",
  "urg-core",
+ "urg-editor",
  "urg-format-adx",
  "urg-format-ma2",
  "urg-format-pbc",

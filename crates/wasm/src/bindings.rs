@@ -119,6 +119,31 @@ impl JsChart {
         })
     }
 
+    /// Applies `edits`, a JSON array such as `[{"edit": "remove_ring_note", "chart": "master", "id": 3}]`, as one
+    /// undoable step called `label`, and returns the IDs of the notes and lines they created as a JSON array. When
+    /// an edit fails, nothing changes.
+    pub fn edit(&mut self, label: &str, edits: &str) -> Result<String, JsError> {
+        let edits = crate::parse_edits(edits).map_err(|error| js_error(&error))?;
+        let ids = self.0.edit(label, edits).map_err(|error| js_error(&error))?;
+        serde_json::to_string(&ids).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Undoes the latest step and returns its label, or `undefined` when there is nothing to undo.
+    pub fn undo(&mut self) -> Option<String> {
+        self.0.undo()
+    }
+
+    /// Redoes the latest undone step and returns its label, or `undefined` when there is nothing to redo.
+    pub fn redo(&mut self) -> Option<String> {
+        self.0.redo()
+    }
+
+    /// The step labels that can be undone and redone, as JSON `{"undo": [...], "redo": [...]}`: oldest first for
+    /// undo, the next one first for redo.
+    pub fn history(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.history()).map_err(|error| js_error(&error.into()))
+    }
+
     /// The paths of the resource files the chart holds, as a JSON array such as `["song.ogg"]`.
     pub fn files(&self) -> Result<String, JsError> {
         serde_json::to_string(&self.0.file_paths()).map_err(|error| js_error(&error.into()))

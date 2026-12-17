@@ -87,6 +87,21 @@ const differences = JSON.parse(chart.diff(lines));
 assert.ok(differences.summary.added > 0);
 assert.match(chart.diffText(lines), /added, \d+ removed, \d+ changed\.$/);
 
+// Edits are one undoable step each, and what is written follows them.
+const edited = urg.Chart.read(simai);
+const master = JSON.parse(edited.toUrcJson()).charts[0];
+const first = master.ring.notes[0];
+assert.equal(edited.edit("Remove a note", JSON.stringify([{ edit: "remove_ring_note", chart: master.id, id: first.id }])), "[]");
+assert.equal(JSON.parse(edited.toUrcJson()).charts[0].ring.notes.length, master.ring.notes.length - 1);
+assert.throws(() => edited.edit("Again", JSON.stringify([{ edit: "remove_ring_note", chart: master.id, id: first.id }])), /no ring note/);
+assert.throws(() => edited.edit("Bad", "[{}]"), /invalid edits/);
+assert.deepEqual(JSON.parse(edited.history()), { undo: ["Remove a note"], redo: [] });
+assert.equal(edited.undo(), "Remove a note");
+assert.equal(edited.undo(), undefined);
+assert.equal(JSON.parse(edited.diff(again)).entries.length, 0);
+assert.equal(edited.redo(), "Remove a note");
+edited.free();
+
 const back = urg.Chart.read(rpe, "rpe").convert("ring").takeChart().export("simai");
 assert.equal(urg.detectFormat(back.bytes), "simai");
 

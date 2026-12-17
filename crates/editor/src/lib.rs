@@ -42,7 +42,7 @@ use thiserror::Error;
 use urg_core::Rational;
 use urg_urc::line::{JudgeLine, LineNote, LinePlayfield};
 use urg_urc::ring::{RingNote, RingPlayfield};
-use urg_urc::{Chart, Document, Metadata, ObjectId, Timing};
+use urg_urc::{Chart, Document, Metadata, ObjectId, Resource, Timing};
 
 /// One change to a project, addressed by chart ID and object ID.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,6 +63,20 @@ pub enum Edit {
     RemoveChart {
         /// The chart ID.
         chart: String,
+    },
+    /// Replaces a chart's name, level, designer and the resources it uses. Each resource it names must exist.
+    SetChartInfo {
+        /// The chart ID.
+        chart: String,
+        /// The new values.
+        info: ChartInfo,
+    },
+    /// Adds a resource, or replaces the one with the same ID.
+    SetResource(Resource),
+    /// Removes a resource. A resource that a chart uses cannot be removed; point the chart elsewhere first.
+    RemoveResource {
+        /// The resource ID.
+        id: String,
     },
     /// Adds a note to the ring playfield, creating the playfield if the chart has none. The note's `id` is ignored
     /// and a fresh one is returned.
@@ -135,6 +149,56 @@ pub enum Edit {
     },
 }
 
+/// The properties of a chart that [`Edit::SetChartInfo`] replaces: everything but its ID, timing, playfields and
+/// extension data.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartInfo {
+    /// The difficulty name shown to players.
+    #[serde(default)]
+    pub name: String,
+    /// The level shown to players.
+    #[serde(default)]
+    pub level: String,
+    /// Who made the chart.
+    #[serde(default)]
+    pub designer: String,
+    /// The resource ID of the audio.
+    #[serde(default)]
+    pub music: Option<String>,
+    /// The resource ID of the cover image.
+    #[serde(default)]
+    pub illustration: Option<String>,
+    /// The resource ID of a background video.
+    #[serde(default)]
+    pub video: Option<String>,
+}
+
+impl ChartInfo {
+    /// The current values of `chart`.
+    pub fn of(chart: &Chart) -> Self {
+        Self {
+            name: chart.name.clone(),
+            level: chart.level.clone(),
+            designer: chart.designer.clone(),
+            music: chart.music.clone(),
+            illustration: chart.illustration.clone(),
+            video: chart.video.clone(),
+        }
+    }
+
+    /// Writes the values into `chart` and returns the ones it had.
+    fn swap_into(self, chart: &mut Chart) -> Self {
+        let old = Self::of(chart);
+        chart.name = self.name;
+        chart.level = self.level;
+        chart.designer = self.designer;
+        chart.music = self.music;
+        chart.illustration = self.illustration;
+        chart.video = self.video;
+        old
+    }
+}
+
 /// Why an edit could not be applied. When one edit in a step fails, the project is left as it was before the step.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum EditError {
@@ -181,6 +245,17 @@ pub enum EditError {
         /// A line that follows it.
         child: ObjectId,
     },
+    /// No resource has the ID.
+    #[error("there is no resource \"{0}\"")]
+    ResourceNotFound(String),
+    /// A chart still uses the resource.
+    #[error("chart \"{chart}\" still uses resource \"{resource}\"")]
+    ResourceInUse {
+        /// The resource ID.
+        resource: String,
+        /// The chart that uses it.
+        chart: String,
+    },
     /// The parent would make the line follow itself.
     #[error("line {line} in chart \"{chart}\" would end up following itself")]
     ParentCycle {
@@ -196,6 +271,11 @@ pub enum EditError {
 #[derive(Debug, Clone)]
 enum Op {
     Metadata(Metadata),
+    Resources(Vec<Resource>),
+    ChartInfo {
+        chart: usize,
+        info: ChartInfo,
+    },
     Timing {
         chart: usize,
         timing: Timing,
@@ -468,6 +548,41 @@ impl Project {
                 let index = self.chart_index(&chart)?;
                 push(&mut self.document, Op::RemoveChart { index });
             }
+            Edit::SetChartInfo { chart, info } => {
+                let chart = self.chart_index(&chart)?;
+                for id in [&info.music, &info.illustration, &info.video].into_iter().flatten() {
+                    if !self.document.resources.iter().any(|resource| resource.id == *id) {
+                        return Err(EditError::ResourceNotFound(id.clone()));
+                    }
+                }
+                push(&mut self.document, Op::ChartInfo { chart, info });
+            }
+            Edit::SetResource(resource) => {
+                let mut resources = self.document.resources.clone();
+                match resources.iter_mut().find(|old| old.id == resource.id) {
+                    Some(old) => *old = resource,
+                    None => resources.push(resource),
+                }
+                push(&mut self.document, Op::Resources(resources));
+            }
+            Edit::RemoveResource { id } => {
+                let Some(index) = self.document.resources.iter().position(|resource| resource.id == id) else {
+                    return Err(EditError::ResourceNotFound(id));
+                };
+                if let Some(chart) = self.document.charts.iter().find(|chart| {
+                    [&chart.music, &chart.illustration, &chart.video]
+                        .into_iter()
+                        .any(|link| link.as_deref() == Some(id.as_str()))
+                }) {
+                    return Err(EditError::ResourceInUse {
+                        resource: id,
+                        chart: chart.id.clone(),
+                    });
+                }
+                let mut resources = self.document.resources.clone();
+                resources.remove(index);
+                push(&mut self.document, Op::Resources(resources));
+            }
             Edit::AddRingNote { chart, mut note } => {
                 let chart = self.chart_index(&chart)?;
                 if self.document.charts[chart].ring.is_none() {
@@ -715,6 +830,11 @@ fn insertion_point<T>(notes: &[T], beat_of: impl Fn(&T) -> Rational, beat: Ratio
 fn run(document: &mut Document, op: Op) -> Op {
     match op {
         Op::Metadata(metadata) => Op::Metadata(std::mem::replace(&mut document.metadata, metadata)),
+        Op::Resources(resources) => Op::Resources(std::mem::replace(&mut document.resources, resources)),
+        Op::ChartInfo { chart, info } => Op::ChartInfo {
+            chart,
+            info: info.swap_into(&mut document.charts[chart]),
+        },
         Op::Timing { chart, timing } => Op::Timing {
             chart,
             timing: std::mem::replace(&mut document.charts[chart].timing, timing),

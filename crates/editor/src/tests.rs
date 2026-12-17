@@ -1,9 +1,9 @@
 use urg_core::Rational;
 use urg_urc::line::{ExtendedEvents, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide};
 use urg_urc::ring::{Key, NoteModifiers, RingNote, RingNoteKind};
-use urg_urc::{Chart, Document, Extensions, ObjectId};
+use urg_urc::{Chart, Document, Extensions, ObjectId, Resource, ResourceKind};
 
-use crate::{Edit, EditError, Project};
+use crate::{ChartInfo, Edit, EditError, Project};
 
 fn tap(key: u8, beat: i64) -> RingNote {
     RingNote {
@@ -631,4 +631,77 @@ fn edits_on_missing_objects_report_what_is_missing() {
     assert!(project.line("ring", missing).is_none());
     assert!(project.line_note("missing", missing).is_none());
     assert_eq!(project.into_document().charts.len(), 2);
+}
+
+fn audio(path: &str) -> Resource {
+    Resource {
+        id: "music".into(),
+        kind: ResourceKind::Music,
+        path: path.into(),
+        extensions: Extensions::new(),
+    }
+}
+
+#[test]
+fn resources_and_chart_info_change_in_one_step() {
+    let mut project = project();
+    let info = ChartInfo {
+        name: "Master".into(),
+        level: "13+".into(),
+        designer: "Alice".into(),
+        music: Some("music".into()),
+        ..ChartInfo::default()
+    };
+    let set_info = Edit::SetChartInfo {
+        chart: "ring".into(),
+        info: info.clone(),
+    };
+    // A chart cannot point at a resource that is not there yet.
+    assert_eq!(
+        project.apply("Info", [set_info.clone()]),
+        Err(EditError::ResourceNotFound("music".into()))
+    );
+    project
+        .apply("Add audio", [Edit::SetResource(audio("track.mp3")), set_info])
+        .expect("applies");
+    assert_eq!(project.document().resources, [audio("track.mp3")]);
+    assert_eq!(ChartInfo::of(&project.document().charts[0]), info);
+
+    project
+        .apply("Rename audio", [Edit::SetResource(audio("song.ogg"))])
+        .expect("applies");
+    assert_eq!(project.document().resources, [audio("song.ogg")]);
+    assert_eq!(
+        project.apply("Remove", [Edit::RemoveResource { id: "music".into() }]),
+        Err(EditError::ResourceInUse {
+            resource: "music".into(),
+            chart: "ring".into()
+        })
+    );
+
+    assert_eq!(project.undo().as_deref(), Some("Rename audio"));
+    assert_eq!(project.document().resources, [audio("track.mp3")]);
+    assert_eq!(project.undo().as_deref(), Some("Add audio"));
+    assert!(project.document().resources.is_empty());
+    assert_eq!(ChartInfo::of(&project.document().charts[0]), ChartInfo::default());
+    project.redo();
+    assert_eq!(ChartInfo::of(&project.document().charts[0]), info);
+}
+
+#[test]
+fn a_resource_no_chart_uses_can_be_removed() {
+    let mut project = project();
+    project
+        .apply("Add", [Edit::SetResource(audio("track.mp3"))])
+        .expect("applies");
+    project
+        .apply("Remove", [Edit::RemoveResource { id: "music".into() }])
+        .expect("applies");
+    assert!(project.document().resources.is_empty());
+    assert_eq!(
+        project.apply("Remove", [Edit::RemoveResource { id: "music".into() }]),
+        Err(EditError::ResourceNotFound("music".into()))
+    );
+    project.undo();
+    assert_eq!(project.document().resources, [audio("track.mp3")]);
 }

@@ -5,7 +5,7 @@ use urg_converter::{ConversionError, FlickMapping, Options, Strategy, Target};
 use urg_core::Location;
 use urg_urc::package;
 
-use crate::{ApiError, Chart, Format, detect, parse_options, parse_target};
+use crate::{ApiError, Chart, Format, History, detect, parse_edits, parse_options, parse_target};
 
 const SIMAI: &[u8] = include_bytes!("../../../tests/samples/simai/features/maidata.txt");
 const RPE: &[u8] = include_bytes!("../../../tests/samples/rpe/features/chart.json");
@@ -449,4 +449,67 @@ fn info_summarizes_the_chart_as_the_cli_does() {
     assert_eq!(info.source_format, "adx");
     assert_eq!(info.package_levels, [".", "B/"]);
     assert_eq!(info.package_level.as_deref(), Some("."));
+}
+
+#[test]
+fn edits_change_what_is_written_and_undo() {
+    let mut chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    let master = &chart.document().charts[0];
+    let (id, before) = {
+        let note = &master.ring.as_ref().expect("a ring chart").notes[0];
+        (note.id.0, note.beat)
+    };
+    let edits = parse_edits(&format!(
+        r#"[{{"edit": "remove_ring_note", "chart": "{}", "id": {id}}}]"#,
+        master.id
+    ))
+    .expect("the edits parse");
+    let count = |chart: &Chart| {
+        chart.document().charts[0]
+            .ring
+            .as_ref()
+            .map_or(0, |ring| ring.notes.len())
+    };
+    let notes = count(&chart);
+    let created = chart.edit("Remove a note", edits.clone()).expect("the edit applies");
+    assert!(created.is_empty());
+    assert_eq!(count(&chart), notes - 1);
+    let (simai, _) = chart.export(Format::Simai, None).expect("the edited chart writes");
+    let back = Chart::read(&simai, None).expect("it reads back");
+    assert_eq!(count(&back), notes - 1);
+
+    // The same note is gone, so the same step fails and changes nothing.
+    assert!(matches!(chart.edit("Again", edits), Err(ApiError::Edit(_))));
+    assert_eq!(
+        chart.history(),
+        History {
+            undo: vec!["Remove a note".into()],
+            redo: Vec::new()
+        }
+    );
+    assert_eq!(chart.undo().as_deref(), Some("Remove a note"));
+    assert_eq!(count(&chart), notes);
+    assert_eq!(chart.document().charts[0].ring.as_ref().unwrap().notes[0].beat, before);
+    assert_eq!(chart.history().redo, ["Remove a note"]);
+    assert_eq!(chart.redo().as_deref(), Some("Remove a note"));
+    assert_eq!(chart.undo(), Some("Remove a note".into()));
+    assert!(matches!(parse_edits("[{\"edit\": \"spin\"}]"), Err(ApiError::Edits(_))));
+}
+
+#[test]
+fn a_file_that_becomes_a_resource_is_an_undoable_step() {
+    let mut chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    chart
+        .set_file("track.ogg", b"audio".to_vec())
+        .expect("the audio is taken");
+    assert_eq!(chart.history().undo, ["Add track.ogg"]);
+    // New bytes for a path a resource already uses change no resource, so they add no step.
+    chart
+        .set_file("track.ogg", b"louder".to_vec())
+        .expect("new bytes are taken");
+    assert_eq!(chart.history().undo.len(), 1);
+    chart.undo();
+    assert!(chart.document().resources.is_empty());
+    assert!(chart.document().charts.iter().all(|c| c.music.is_none()));
+    assert_eq!(chart.file_paths(), ["track.ogg"]);
 }

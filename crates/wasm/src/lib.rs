@@ -34,6 +34,7 @@ use std::sync::Arc;
 use thiserror::Error;
 use urg_converter::{ConversionError, Options, Report, Target};
 use urg_core::Diagnostic;
+use urg_editor::{ChartInfo, Edit, EditError, Project};
 use urg_format_ma2::Ma2;
 use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
@@ -42,7 +43,7 @@ use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::package::{self, ArchiveFiles, PackageError, UnpackLimits};
 use urg_urc::validate::check_relative_path;
-use urg_urc::{ChartFormat, Document, ExportOptions, FormatError, Resource, SourceMap};
+use urg_urc::{ChartFormat, Document, ExportOptions, FormatError, ObjectId, Resource, SourceMap};
 
 /// The limits for archives read here. A WebAssembly module has at most 4 GiB of memory, and browsers often give it
 /// less, while the archive itself and the resource files read from it are held there too. A package that expands
@@ -169,6 +170,12 @@ pub enum ApiError {
     /// The conversion options are not valid JSON options.
     #[error("invalid conversion options: {0}")]
     Options(serde_json::Error),
+    /// The edits are not valid JSON edits.
+    #[error("invalid edits: {0}")]
+    Edits(serde_json::Error),
+    /// An edit could not be applied; the chart is left as it was.
+    #[error(transparent)]
+    Edit(#[from] EditError),
     /// A Simai or RPE chart could not be read or written.
     #[error(transparent)]
     Format(#[from] FormatError),
@@ -225,13 +232,23 @@ pub fn detect(bytes: &[u8]) -> Option<Format> {
 /// A chart read into memory, with the problems found while reading it.
 #[derive(Debug, Clone)]
 pub struct Chart {
-    document: Document,
+    /// The document and its undo history.
+    project: Project,
     source_map: SourceMap,
     format: Format,
     diagnostics: Vec<Diagnostic>,
     package: Option<Package>,
     /// Resource files by path. Shared, so that converting a chart does not copy its audio and video.
     files: BTreeMap<String, Arc<[u8]>>,
+}
+
+/// The undo and redo history of a chart, as [`Chart::history`] gives it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct History {
+    /// The labels of the steps that can be undone, oldest first.
+    pub undo: Vec<String>,
+    /// The labels of the steps that can be redone, the next one first.
+    pub redo: Vec<String>,
 }
 
 /// Where in a package the chart was read from.
@@ -287,7 +304,7 @@ impl Chart {
             let mut diagnostics = output.diagnostics;
             let files = resource_files(&output.document, &root, &mut archive, &mut diagnostics);
             return Ok(Self {
-                document: output.document,
+                project: Project::new(output.document),
                 source_map: output.source_map,
                 format,
                 diagnostics,
@@ -317,7 +334,7 @@ impl Chart {
             Some(adapter) => {
                 let output = adapter.import(bytes)?;
                 Ok(Self {
-                    document: output.document,
+                    project: Project::new(output.document),
                     source_map: output.source_map,
                     format,
                     diagnostics: output.diagnostics,
@@ -331,7 +348,7 @@ impl Chart {
     /// Wraps a URC document.
     pub fn from_document(document: Document) -> Self {
         Self {
-            document,
+            project: Project::new(document),
             source_map: SourceMap::new(),
             format: Format::Urc,
             diagnostics: Vec::new(),
@@ -347,7 +364,7 @@ impl Chart {
 
     /// Returns the chart as a URC document.
     pub fn document(&self) -> &Document {
-        &self.document
+        self.project.document()
     }
 
     /// Returns the format the chart was read from. A converted chart is URC.
@@ -363,7 +380,7 @@ impl Chart {
     /// Summarizes the chart as `urg info --json` does: metadata, resources, and the tempo, length and note counts
     /// of each chart. For an AstroDX package it also lists the levels, with `.` for the top level.
     pub fn info(&self) -> urg_urc::summary::DocumentInfo {
-        let mut info = urg_urc::summary::document_info(&self.document, self.format.name());
+        let mut info = urg_urc::summary::document_info(self.document(), self.format.name());
         if let (Format::Adx, Some(package)) = (self.format, &self.package) {
             let name = |root: &str| {
                 if root.is_empty() {
@@ -380,14 +397,14 @@ impl Chart {
 
     /// Checks the document's structure and returns every problem, located in the source text where possible.
     pub fn validate(&self) -> Vec<Diagnostic> {
-        let mut diagnostics = urg_urc::validate(&self.document);
+        let mut diagnostics = urg_urc::validate(self.document());
         self.source_map.locate(&mut diagnostics);
         diagnostics
     }
 
     /// Lists what differs from this chart to `other`, ignoring object IDs, as [`urg_converter::diff::diff`] does.
     pub fn diff(&self, other: &Self) -> urg_converter::diff::Diff {
-        urg_converter::diff::diff(&self.document, &other.document)
+        urg_converter::diff::diff(self.document(), other.document())
     }
 
     /// Converts every chart to `target`. The report points back into the source text where possible.
@@ -396,7 +413,7 @@ impl Chart {
     ///
     /// Returns [`ApiError::Conversion`] when a strict conversion meets content it cannot carry over exactly.
     pub fn convert(&self, target: Target, options: &Options) -> Result<(Self, Report), ApiError> {
-        let (document, mut report) = urg_converter::convert_with(&self.document, target, options)?;
+        let (document, mut report) = urg_converter::convert_with(self.document(), target, options)?;
         report.locate(&self.source_map);
         Ok((
             Self {
@@ -405,6 +422,37 @@ impl Chart {
             },
             report,
         ))
+    }
+
+    /// Applies `edits` as one undoable step called `label` and returns the IDs of the notes and lines they created,
+    /// in order. See `urg_editor::Edit` for the edits. Everything else on the chart, such as [`Chart::export`],
+    /// sees the edited document; [`Chart::diagnostics`] stay as they were when the chart was read.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Edit`] when an edit cannot be applied, leaving the chart and its history as they were.
+    pub fn edit(&mut self, label: &str, edits: Vec<Edit>) -> Result<Vec<ObjectId>, ApiError> {
+        Ok(self.project.apply(label, edits)?)
+    }
+
+    /// Undoes the latest step, an edit or a file that [`Chart::set_file`] added as a resource, and returns its
+    /// label, or `None` when there is nothing to undo. The bytes of an undone file stay in [`Chart::file_paths`].
+    pub fn undo(&mut self) -> Option<String> {
+        self.project.undo()
+    }
+
+    /// Redoes the latest undone step and returns its label, or `None` when there is nothing to redo.
+    pub fn redo(&mut self) -> Option<String> {
+        self.project.redo()
+    }
+
+    /// The labels of the steps that can be undone, oldest first, and of those that can be redone, the next one
+    /// first.
+    pub fn history(&self) -> History {
+        History {
+            undo: self.project.history().map(str::to_owned).collect(),
+            redo: self.project.redo_history().map(str::to_owned).collect(),
+        }
     }
 
     /// The paths of the resource files the chart holds, in sorted order, relative to the document as its
@@ -428,22 +476,23 @@ impl Chart {
         if check_relative_path(path).is_err() {
             return Err(ApiError::UnsafePath(path.to_owned()));
         }
-        if !self.document.resources.iter().any(|resource| resource.path == path) {
+        if !self.document().resources.iter().any(|resource| resource.path == path) {
             self.add_song_resource(path)?;
         }
         self.files.insert(path.to_owned(), bytes.into());
         Ok(())
     }
 
-    /// Adds `path` as the audio, cover or video of a Simai song folder; see [`Chart::set_file`].
+    /// Adds `path` as the audio, cover or video of a Simai song folder, as one undoable step; see
+    /// [`Chart::set_file`].
     fn add_song_resource(&mut self, path: &str) -> Result<(), ApiError> {
         let file = Path::new(path);
+        let document = self.project.document();
         let slot = urg_format_simai::folder::RESOURCES.iter().find(|(stem, id, kind)| {
             !path.contains('/')
                 && file.extension().is_some()
                 && file.file_stem().is_some_and(|name| name == *stem)
-                && !self
-                    .document
+                && !document
                     .resources
                     .iter()
                     .any(|resource| resource.kind == *kind || resource.id == *id)
@@ -451,20 +500,28 @@ impl Chart {
         let Some((_, id, kind)) = slot else {
             return Err(ApiError::UnusedFile(path.to_owned()));
         };
-        self.document.resources.push(Resource {
+        let mut edits = vec![Edit::SetResource(Resource {
             id: (*id).into(),
             kind: *kind,
             path: path.to_owned(),
             extensions: Default::default(),
-        });
-        for chart in &mut self.document.charts {
+        })];
+        for chart in &document.charts {
+            let mut info = ChartInfo::of(chart);
             let link = match kind {
-                urg_urc::ResourceKind::Music => &mut chart.music,
-                urg_urc::ResourceKind::Illustration => &mut chart.illustration,
-                _ => &mut chart.video,
+                urg_urc::ResourceKind::Music => &mut info.music,
+                urg_urc::ResourceKind::Illustration => &mut info.illustration,
+                _ => &mut info.video,
             };
-            link.get_or_insert_with(|| (*id).into());
+            if link.is_none() {
+                *link = Some((*id).into());
+                edits.push(Edit::SetChartInfo {
+                    chart: chart.id.clone(),
+                    info,
+                });
+            }
         }
+        self.project.apply(format!("Add {path}"), edits)?;
         Ok(())
     }
 
@@ -510,7 +567,7 @@ impl Chart {
         let options = ExportOptions { chart };
         match format {
             Format::Pez => {
-                let exported = urg_format_pez::export(&self.document, &options)?;
+                let exported = urg_format_pez::export(self.document(), &options)?;
                 let mut diagnostics = exported.diagnostics;
                 let mut entries = vec![
                     (urg_format_pez::CHART_FILE.to_owned(), exported.chart.into()),
@@ -529,7 +586,7 @@ impl Chart {
                 Ok((zip(&entries)?, diagnostics))
             }
             Format::Adx => {
-                let exported = urg_format_adx::export(&self.document, &options)?;
+                let exported = urg_format_adx::export(self.document(), &options)?;
                 let mut diagnostics = exported.diagnostics;
                 let folder = format!("{}/", exported.folder);
                 let mut entries = vec![(
@@ -552,9 +609,9 @@ impl Chart {
                 Ok((zip(&entries)?, diagnostics))
             }
             _ => match format.adapter() {
-                None => Ok((package::document_to_json(&self.document)?, Vec::new())),
+                None => Ok((package::document_to_json(self.document())?, Vec::new())),
                 Some(adapter) => {
-                    let output = adapter.export(&self.document, &options)?;
+                    let output = adapter.export(self.document(), &options)?;
                     Ok((output.bytes, output.diagnostics))
                 }
             },
@@ -570,7 +627,7 @@ impl Chart {
     pub fn pack(&self) -> Result<(Vec<u8>, Vec<Diagnostic>), ApiError> {
         let mut archive = Cursor::new(Vec::new());
         let diagnostics = package::pack_with(
-            &self.document,
+            self.document(),
             |path| {
                 self.files
                     .get(path)
@@ -592,9 +649,9 @@ impl Chart {
         chart: Option<&str>,
         files: &[(String, Arc<[u8]>)],
     ) -> Result<Vec<u8>, ApiError> {
-        let mut original = source.document.clone();
+        let mut original = source.document().clone();
         for resource in &mut original.resources {
-            if let Some(written) = self.document.resource(&resource.id) {
+            if let Some(written) = self.document().resource(&resource.id) {
                 resource.path = name_of(written);
             }
         }
@@ -611,7 +668,7 @@ impl Chart {
         name_of: impl Fn(&Resource) -> String,
         diagnostics: &mut Vec<Diagnostic>,
     ) {
-        for resource in &self.document.resources {
+        for resource in &self.document().resources {
             let name = name_of(resource);
             if check_relative_path(&resource.path).is_err() || check_relative_path(&name).is_err() {
                 diagnostics.push(Diagnostic::warning(
@@ -683,6 +740,15 @@ pub fn parse_options(json: &str) -> Result<Options, ApiError> {
         return Ok(Options::default());
     }
     serde_json::from_str(json).map_err(ApiError::Options)
+}
+
+/// Reads a list of edits from JSON, such as `[{"edit": "remove_ring_note", "chart": "master", "id": 3}]`.
+///
+/// # Errors
+///
+/// Returns [`ApiError::Edits`] when the JSON is not a list of valid edits.
+pub fn parse_edits(json: &str) -> Result<Vec<Edit>, ApiError> {
+    serde_json::from_str(json).map_err(ApiError::Edits)
 }
 
 #[cfg(test)]

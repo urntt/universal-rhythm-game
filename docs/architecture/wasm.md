@@ -57,7 +57,9 @@ JSON.parse(exported.diagnostics);          // 导出时跳过或近似的内容
 | `conversion.reportHtml(source)` | 转换报告写成独立的网页，与 `urg convert --report 报告.html` 相同；`source` 显示在标题中 |
 | `conversion.takeChart()` | 取出转换后的谱面，只能取一次 |
 | `chart.files()` | 谱面持有的资源文件路径，JSON 数组，如 `["track.mp3"]`。转换后的谱面沿用原谱面的文件 |
-| `chart.setFile(path, bytes)`、`chart.removeFile(path)` | 交给谱面某个资源的文件内容，或去掉已有的内容（`removeFile` 返回是否有过）。`path` 相对于文档、用 `/` 分隔，不能是绝对路径或跳出文件夹。文档中没有资源用这个路径时，`track.*`、`bg.*`、`pv.*` 按 Simai 歌曲文件夹的约定成为音频、曲绘和视频（文档里还没有同类或同 ID 的资源时），链接到每张还没有该资源的谱面；其他路径抛出异常。例如网页读入单独的 `maidata.txt` 后再交给库 `track.mp3` |
+| `chart.setFile(path, bytes)`、`chart.removeFile(path)` | 交给谱面某个资源的文件内容，或去掉已有的内容（`removeFile` 返回是否有过）。`path` 相对于文档、用 `/` 分隔，不能是绝对路径或跳出文件夹。文档中没有资源用这个路径时，`track.*`、`bg.*`、`pv.*` 按 Simai 歌曲文件夹的约定成为音频、曲绘和视频（文档里还没有同类或同 ID 的资源时），链接到每张还没有该资源的谱面；其他路径抛出异常。例如网页读入单独的 `maidata.txt` 后再交给库 `track.mp3`。这样新增资源算一步编辑，可以撤销，撤销后文件内容仍在 `files()` 中 |
+| `chart.edit(label, edits)` | 把 `edits` 作为名为 `label` 的一步编辑执行，返回新建音符和判定线的 ID（JSON 数组）。`edits` 是 JSON 数组，每项是 `urg_editor::Edit` 的序列化形式，如 `[{"edit": "remove_ring_note", "chart": "master", "id": 3}]`；任何一项失败时抛出异常，谱面不变。此后 `export`、`info`、`convert` 等都使用编辑后的文档，`diagnostics()` 仍是读取时的结果（D70） |
+| `chart.undo()`、`chart.redo()`、`chart.history()` | 撤销或重做一步，返回它的名称，没有可撤销或重做的步骤时返回 `undefined`。`history()` 返回 JSON `{"undo": [...], "redo": [...]}`，撤销列表从最早的一步开始，重做列表从下一步开始。转换得到的谱面从空历史开始 |
 | `chart.export(format, chartId?)` | `urc` 写出 `urc.json` 文本，`simai`、`ma2`、`rpe`、`pec`、`pgr` 和 `pbc` 写出对应文件。`pez` 和 `adx` 写出谱面包，布局与 `urg convert` 相同：Phira 谱面包保留资源路径，AstroDX 谱面包只有一个以曲名命名的关卡文件夹，音频、曲绘和视频改名为 `track`、`bg`、`pv`。没有内容的资源报告 `wasm.export.missing_resource` 后跳过，路径不安全的报告 `wasm.export.unsafe_resource` |
 | `chart.exportWithSource(format, source, chartId?)` | 与 `export` 相同，只用于 `pez` 和 `adx`：把 `source`（转换前的谱面）存进包里的 `urg-source.json`，同 `urg convert --keep-source`（D55）。包里的谱面没被改过时，再读取就恢复转换前的文档。其他格式抛出异常 |
 | `chart.pack()` | 把文档和持有的资源文件写成 `.urc` 压缩包，同 `urg pack`；没有内容的资源报告 `urc.pack.missing_resource`。结果与 `export` 一样有 `bytes` 和 `diagnostics` |
