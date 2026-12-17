@@ -19,8 +19,8 @@ use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
 use crate::presentation::{self, Burst, Star, Touch};
 use crate::{
-    BreakLayout, ChangeKind, ConversionError, FireworkLayout, Options, Origin, Report, ReportEntry, StarLayout,
-    Strategy, TouchLayout, object,
+    BreakLayout, ChangeKind, ConversionError, FireworkLayout, Options, Origin, Report, ReportEntry, SlidePoints,
+    StarLayout, Strategy, TouchLayout, object,
 };
 
 /// The distance between neighboring lanes, in canvas units. Eight lanes span 1080 of the canvas's 1350.
@@ -489,9 +489,15 @@ pub fn ring_to_lines(
                     }
                 }
                 let mut approximate_shape = false;
-                for track in tracks {
+                for (index, track) in tracks.iter().enumerate() {
                     approximate_shape |= geometry::slide_path(*key, &track.segments).approximate;
                     let drags = context.slide_drags(*key, note.beat, track, head_point)?;
+                    context.report.slide_points.push(SlidePoints {
+                        chart: chart_id.to_owned(),
+                        source: note.id,
+                        track: index,
+                        points: drags.clone(),
+                    });
                     produced.extend(drags);
                     if track.modifiers.is_break || track.modifiers.is_ex {
                         context.entry(ReportEntry::new(

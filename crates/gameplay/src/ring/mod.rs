@@ -118,6 +118,51 @@ impl Grade {
         })
     }
 
+    /// The grade of a slide played as a row of check points, such as the Drags a slide becomes on a judgment line,
+    /// from whether each point was hit, in order along the path. It is the better of two grades, as in Falling
+    /// Mode:
+    ///
+    /// - by position: every point hit is a Critical Perfect, the first and the last a 2nd-band Perfect, the first and
+    ///   at least one more a 1st-band Great, any point a Good, and none a Miss;
+    /// - by share: of `x` points, at least `max(1, ⌊x⌋)` hits is a Critical Perfect, `max(1, ⌊0.75x⌋)` a 2nd-band
+    ///   Perfect, `max(1, ⌊0.5x⌋)` a 1st-band Great and `max(1, ⌊0.25x⌋)` a Good.
+    ///
+    /// A slide with no check points is a Critical Perfect.
+    ///
+    /// ```
+    /// use urg_gameplay::ring::Grade;
+    ///
+    /// // Only the ends of five points: a Perfect by position.
+    /// assert_eq!(Grade::of_check_points(&[true, false, false, false, true]), Grade::Perfect2);
+    /// // Six of eight without the first: a Perfect by share.
+    /// let hits = [false, true, true, true, true, true, true, false];
+    /// assert_eq!(Grade::of_check_points(&hits), Grade::Perfect2);
+    /// ```
+    #[must_use]
+    pub fn of_check_points(hits: &[bool]) -> Self {
+        let total = hits.len();
+        let hit = hits.iter().filter(|&&is_hit| is_hit).count();
+        let (first, last) = (hits.first() == Some(&true), hits.last() == Some(&true));
+        let by_position = match () {
+            () if hit == total => Self::CriticalPerfect,
+            () if first && last => Self::Perfect2,
+            () if first && hit >= 2 => Self::Great1,
+            () if hit > 0 => Self::Good,
+            () => Self::Miss,
+        };
+        // max(1, ⌊x × quarters / 4⌋) in whole numbers, so no rounding moves a threshold.
+        let needs = |quarters: usize| (total * quarters / 4).max(1);
+        let by_share = match hit {
+            0 => Self::Miss,
+            _ if hit >= needs(4) => Self::CriticalPerfect,
+            _ if hit >= needs(3) => Self::Perfect2,
+            _ if hit >= needs(2) => Self::Great1,
+            _ if hit >= needs(1) => Self::Good,
+            _ => Self::Miss,
+        };
+        by_position.min(by_share)
+    }
+
     /// The grade of a Touch or Touch Hold head hit `offset` real seconds from its time, or `None` when the press is
     /// more than 9 frames early or more than 18 frames late.
     pub fn of_touch(offset: f64) -> Option<Self> {
@@ -513,6 +558,40 @@ mod tests {
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-9
+    }
+
+    /// `count` points with those at `hit` hit.
+    fn points(count: usize, hit: &[usize]) -> Vec<bool> {
+        (0..count).map(|index| hit.contains(&index)).collect()
+    }
+
+    #[test]
+    fn check_points_take_the_better_of_position_and_share() {
+        let cases = [
+            (points(5, &[0, 1, 2, 3, 4]), Grade::CriticalPerfect),
+            (points(5, &[0, 4]), Grade::Perfect2),
+            (points(5, &[1, 2, 3, 4]), Grade::Perfect2),
+            (points(8, &[0, 3, 5]), Grade::Great1),
+            (points(8, &[1, 2, 3, 4, 5, 6]), Grade::Perfect2),
+            (points(8, &[3]), Grade::Good),
+            (points(8, &[]), Grade::Miss),
+            (points(2, &[0]), Grade::Perfect2),
+            (points(0, &[]), Grade::CriticalPerfect),
+            // By share alone, for eight points.
+            (points(8, &[1, 2, 3, 4, 5, 6, 7]), Grade::Perfect2),
+            (points(8, &[1, 2, 3, 4, 5]), Grade::Great1),
+            (points(8, &[1, 2, 3, 4]), Grade::Great1),
+            (points(8, &[1, 2, 3]), Grade::Good),
+            (points(8, &[1, 2]), Grade::Good),
+            // Few points still need at least one hit, and a share is rounded down.
+            (points(3, &[1]), Grade::Great1),
+            (points(3, &[1, 2]), Grade::Perfect2),
+            (points(1, &[0]), Grade::CriticalPerfect),
+            (points(1, &[]), Grade::Miss),
+        ];
+        for (hits, grade) in cases {
+            assert_eq!(Grade::of_check_points(&hits), grade, "{hits:?}");
+        }
     }
 
     #[test]

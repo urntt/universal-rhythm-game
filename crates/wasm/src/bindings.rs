@@ -389,6 +389,22 @@ impl Conversion {
         serde_json::to_string(&keys).map_err(|error| js_error(&error.into()))
     }
 
+    /// The check points of each slide path that became Drags in the converted chart with the ID `chart`, or the
+    /// first chart, as JSON `[{"chart", "source", "track", "points"}]`: the source slide's ID, which of its paths
+    /// from 0, and the IDs of its Drags in order along the path, for `keyJudge`'s `slideGrade`. Call it before
+    /// [`Conversion::take_chart`].
+    #[wasm_bindgen(js_name = slidePoints)]
+    pub fn slide_points(&self, chart: Option<String>) -> Result<String, JsError> {
+        let converted = self
+            .chart
+            .as_ref()
+            .ok_or_else(|| JsError::new("the converted chart was already taken"))?;
+        let points = converted
+            .slide_points(&self.report, chart.as_deref())
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&points).map_err(|error| js_error(&error.into()))
+    }
+
     /// Takes the converted chart. A second call fails.
     #[wasm_bindgen(js_name = takeChart)]
     pub fn take_chart(&mut self) -> Result<JsChart, JsError> {
@@ -787,6 +803,17 @@ impl KeyJudge {
         let judgments = self.0.judge().judgments();
         let new: Vec<crate::JudgmentJson> = judgments[from.min(judgments.len())..].iter().map(Into::into).collect();
         serde_json::to_string(&new).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The grade of a ring slide path from its check points, a JSON array of the IDs of the Drags it became, such as
+    /// the `points` of `conversion.slidePoints()`: `critical_perfect` to `miss` as `ringJudge` names them, or
+    /// `undefined` until every point is judged. The better of a grade by which points were hit and one by how many,
+    /// as Falling Mode grades slides.
+    #[wasm_bindgen(js_name = slideGrade)]
+    pub fn slide_grade(&self, points: &str) -> Result<Option<String>, JsError> {
+        crate::slide_grade(self.0.judge(), points)
+            .map(|grade| grade.map(str::to_owned))
+            .map_err(|error| js_error(&error))
     }
 
     /// The offsets in seconds of the Taps and Hold heads hit so far, negative when early, without the Drags and

@@ -28,7 +28,7 @@
 //! any zone: the earliest one is hit by a press that hits nothing in its own zone, and any key catches and holds it.
 
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 
 use urg_playback::Timeline;
 use urg_urc::animation::Poser;
@@ -386,6 +386,23 @@ impl KeyJudge {
     /// The judgments made so far, in the order they were made.
     pub fn judgments(&self) -> &[Judgment] {
         &self.judgments
+    }
+
+    /// The grade of a ring slide path that became the Drags `points` on a judgment line, as the source chart grades
+    /// it ([`crate::ring::Grade::of_check_points`]): a point is hit when it was judged anything but a Miss. `None`
+    /// until every point is judged, or when a point is not a note of this judge.
+    #[must_use]
+    pub fn slide_grade(&self, points: &[ObjectId]) -> Option<crate::ring::Grade> {
+        let grades: HashMap<ObjectId, Grade> = self
+            .judgments
+            .iter()
+            .map(|judgment| (judgment.id, judgment.grade))
+            .collect();
+        let hits: Option<Vec<bool>> = points
+            .iter()
+            .map(|point| grades.get(point).map(|&grade| grade != Grade::Miss))
+            .collect();
+        hits.map(|hits| crate::ring::Grade::of_check_points(&hits))
     }
 
     /// The offsets of the judgments so far that came from a press, in the order they were made: Taps and Hold heads

@@ -39,3 +39,37 @@ fn a_simai_chart_converted_to_lines_is_played_with_its_own_keys() {
     );
     assert_eq!(judge.judgments().len(), 5);
 }
+
+/// VISION's scoring by the source chart: the Drags a slide path became are its check points, and the path is
+/// graded from which of them were caught, as Falling Mode does.
+#[test]
+fn a_slide_converted_to_drags_is_graded_from_its_check_points() {
+    // A slide from key 1 to key 5: its head at 0 s, moving from 0.5 s to 1 s.
+    let text = "&first=0\n&inote_5=(120){4}1-5[4:1],E\n";
+    let source = Simai.import(text.as_bytes()).unwrap().document;
+    let (lines, report) = convert(&source, Target::Lines, Strategy::BestEffort).unwrap();
+    let chart = &lines.charts[0];
+    assert_eq!(report.slide_points.len(), 1);
+    let path = &report.slide_points[0];
+    assert_eq!((path.chart.as_str(), path.track), (chart.id.as_str(), 0));
+    assert_eq!(path.source, source.charts[0].ring.as_ref().unwrap().notes[0].id);
+    assert!(path.points.len() >= 4, "{} check points", path.points.len());
+    let grade = |release: f64| {
+        let mut judge = KeyJudge::new(chart, 1.0).unwrap();
+        judge.press(0.0).unwrap();
+        assert_eq!(judge.slide_grade(&path.points), None, "nothing is judged yet");
+        judge.release(release).unwrap();
+        judge.finish();
+        judge.slide_grade(&path.points).unwrap()
+    };
+    use urg_gameplay::ring::Grade as RingGrade;
+    assert_eq!(grade(1.2), RingGrade::CriticalPerfect);
+    assert_eq!(grade(0.05), RingGrade::Miss);
+    let partway = grade(0.75);
+    assert!(
+        partway > RingGrade::CriticalPerfect && partway < RingGrade::Miss,
+        "{partway:?}"
+    );
+    let judge = KeyJudge::new(chart, 1.0).unwrap();
+    assert_eq!(judge.slide_grade(&[urg_urc::ObjectId(u64::MAX)]), None);
+}

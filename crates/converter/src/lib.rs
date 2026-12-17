@@ -303,6 +303,20 @@ pub struct Origin {
     pub source: ObjectId,
 }
 
+/// The Drags that one path of a ring slide became on a judgment line, in order along the path: its check points,
+/// for grading the slide as the source chart does, as `urg_gameplay::ring::Grade::of_check_points` does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SlidePoints {
+    /// The ID of the chart.
+    pub chart: String,
+    /// The source slide.
+    pub source: ObjectId,
+    /// Which path of the slide, from 0.
+    pub track: usize,
+    /// The Drags, in order along the path.
+    pub points: Vec<ObjectId>,
+}
+
 /// Everything a conversion changed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Report {
@@ -315,6 +329,10 @@ pub struct Report {
     /// report, which would otherwise grow by an entry for every note.
     #[serde(skip)]
     pub origins: Vec<Origin>,
+    /// The check points of every slide path that became Drags, for grading slides as the source chart does. Like
+    /// [`Self::origins`], it is left out of the JSON report.
+    #[serde(skip)]
+    pub slide_points: Vec<SlidePoints>,
 }
 
 impl ReportEntry {
@@ -396,6 +414,7 @@ impl Report {
     fn merge(&mut self, other: Self) {
         self.entries.extend(other.entries);
         self.origins.extend(other.origins);
+        self.slide_points.extend(other.slide_points);
         let (a, b) = (&mut self.summary, other.summary);
         a.source_objects += b.source_objects;
         a.target_objects += b.target_objects;

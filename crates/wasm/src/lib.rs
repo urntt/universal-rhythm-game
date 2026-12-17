@@ -230,6 +230,9 @@ pub enum ApiError {
     /// The chart cannot take the transform; it is left as it was.
     #[error(transparent)]
     Transform(#[from] urg_converter::transform::TransformError),
+    /// The check points are not a JSON array of note IDs.
+    #[error("invalid check points: {0}")]
+    CheckPoints(serde_json::Error),
     /// The note zones are not a JSON array of IDs and zones.
     #[error("invalid note zones: {0}")]
     NoteZones(serde_json::Error),
@@ -686,6 +689,21 @@ impl Chart {
                 zone: key.map(usize::from),
             })
             .collect())
+    }
+
+    /// The check points of each slide path of the chart with the ID `chart` that `report`'s conversion turned into
+    /// Drags. See [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`].
+    pub fn slide_points<'report>(
+        &self,
+        report: &'report urg_converter::Report,
+        chart: Option<&str>,
+    ) -> Result<Vec<&'report urg_converter::SlidePoints>, ApiError> {
+        let id = &self.chart(chart)?.id;
+        Ok(report.slide_points.iter().filter(|path| &path.chart == id).collect())
     }
 
     /// A key judge for a chart with judgment lines, played at `rate`: the full-screen key mode, or with `zones`
@@ -1341,6 +1359,17 @@ pub fn phase_json(phase: urg_playback::Phase) -> String {
     };
     serde_json::to_string(&serde_json::json!({ "phase": name, "position": position, "left": left }))
         .expect("a phase turns into JSON")
+}
+
+/// The grade of a slide path from its check points `points`, a JSON array of note IDs, as `judge` played them: the
+/// name [`ring_grade_name`] gives, or `None` until every point is judged.
+///
+/// # Errors
+///
+/// Returns [`ApiError::CheckPoints`] for JSON that is not such an array.
+pub fn slide_grade(judge: &urg_gameplay::falling::KeyJudge, points: &str) -> Result<Option<&'static str>, ApiError> {
+    let points: Vec<ObjectId> = serde_json::from_str(points).map_err(ApiError::CheckPoints)?;
+    Ok(judge.slide_grade(&points).map(ring_grade_name))
 }
 
 /// Checks the challenge `conditions`, a JSON array of [`urg_gameplay::challenge::Condition`], against `judgments`,

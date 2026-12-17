@@ -44,6 +44,8 @@ assert.match(page, /^<!DOCTYPE html>/);
 assert.match(page, /<title>Conversion report: &lt;maidata&gt;\.txt<\/title>/);
 const sourceKeys = conversion.sourceKeys();
 assert.ok(JSON.parse(sourceKeys).every((note) => note.zone === null || (note.zone >= 0 && note.zone < 8)));
+const slidePaths = JSON.parse(conversion.slidePoints());
+assert.ok(slidePaths.every((path) => path.track >= 0 && path.points.length > 0));
 const lines = conversion.takeChart();
 assert.throws(() => conversion.takeChart(), /already taken/);
 assert.throws(() => conversion.sourceKeys(), /already taken/);
@@ -51,6 +53,13 @@ const keyed = lines.keyJudge(1, undefined, 8, sourceKeys);
 assert.equal(keyed.zoneCount, 8);
 keyed.free();
 assert.throws(() => lines.keyJudge(1, undefined, undefined, "{"), /note zones/);
+const sliding = lines.keyJudge(1);
+sliding.finish();
+for (const path of slidePaths) {
+    assert.equal(sliding.slideGrade(JSON.stringify(path.points)), "miss");
+}
+assert.throws(() => sliding.slideGrade("{"), /check points/);
+sliding.free();
 assert.equal(lines.format, "urc");
 
 const exported = lines.export("rpe");

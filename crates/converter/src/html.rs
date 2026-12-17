@@ -156,6 +156,7 @@ mod tests {
                 ..Summary::default()
             },
             origins: Vec::new(),
+            slide_points: Vec::new(),
         };
         let html = render(&report, &page());
         assert!(html.contains("3 object(s) became 3"));

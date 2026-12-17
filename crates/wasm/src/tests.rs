@@ -1084,3 +1084,21 @@ fn resume_phases_turn_into_json() {
         serde_json::json!({"phase": "judging", "position": 10.0, "left": null})
     );
 }
+
+#[test]
+fn converted_slides_are_graded_from_their_check_points() {
+    let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1-5[4:1],E\n", None).expect("the chart reads");
+    let (lines, report) = ring.convert(Target::Lines, &Options::default()).expect("it converts");
+    let paths = lines.slide_points(&report, None).expect("the first chart");
+    assert_eq!(paths.len(), 1);
+    assert!(matches!(
+        lines.slide_points(&report, Some("none")),
+        Err(ApiError::UnknownChart(_))
+    ));
+    let points = serde_json::to_string(&paths[0].points).expect("JSON");
+    let mut judge = lines.key_judge(None, 1.0, None, None, None).expect("a judge");
+    assert_eq!(crate::slide_grade(&judge, &points).expect("check points"), None);
+    judge.finish();
+    assert_eq!(crate::slide_grade(&judge, &points).expect("check points"), Some("miss"));
+    assert!(matches!(crate::slide_grade(&judge, "{"), Err(ApiError::CheckPoints(_))));
+}
