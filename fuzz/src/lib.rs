@@ -1,7 +1,9 @@
-//! The pipeline every fuzz target runs: read, validate, write back and convert both ways. Errors are expected; only
-//! a panic, a hang or running out of memory is a bug.
+//! The pipeline every fuzz target runs: read, validate, summarize, write back and convert both ways. Errors are
+//! expected; a panic, a hang or running out of memory is a bug, and so is a file that URG writes from a valid
+//! document but cannot read again.
 
 use urg_converter::{Strategy, Target, convert};
+use urg_format_ma2::Ma2;
 use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
@@ -9,29 +11,46 @@ use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::{ChartFormat, Document, ExportOptions};
 
+/// Every format a converted document is written to.
+const WRITERS: [&dyn ChartFormat; 6] = [&Simai, &Ma2, &Rpe, &Pec, &Pgr, &Pbc];
+
 /// Reads `input` with `format` and runs the rest of the pipeline on whatever it reads.
 pub fn exercise_format(format: &dyn ChartFormat, input: &[u8]) {
     let _ = format.detect(input);
     if let Ok(output) = format.import(input) {
-        let _ = format.export(&output.document, &ExportOptions::default());
+        write_and_read(format, &output.document, "the document it read");
         exercise_document(&output.document);
     }
 }
 
-/// Validates, serializes and converts a document, and exports each conversion to Simai, RPE, PEC, official Phigros
-/// JSON and PBC.
+/// Validates, summarizes and serializes a document, and converts it with every strategy to both playfields. Each
+/// conversion is compared with the document and written to every format; when the document is valid, every file
+/// written must read back.
 pub fn exercise_document(document: &Document) {
-    let _ = urg_urc::validate(document);
+    let is_valid = !urg_core::diagnostics::has_errors(&urg_urc::validate(document));
     let _ = urg_urc::package::document_to_json(document);
+    let _ = urg_urc::summary::render(&urg_urc::summary::document_info(document, "fuzz"));
     for target in [Target::Ring, Target::Lines] {
-        for strategy in [Strategy::BestEffort, Strategy::Strict] {
+        for strategy in [Strategy::BestEffort, Strategy::Strict, Strategy::Gameplay, Strategy::Presentation] {
             if let Ok((converted, _)) = convert(document, target, strategy) {
-                let _ = Simai.export(&converted, &ExportOptions::default());
-                let _ = Rpe.export(&converted, &ExportOptions::default());
-                let _ = Pec.export(&converted, &ExportOptions::default());
-                let _ = Pgr.export(&converted, &ExportOptions::default());
-                let _ = Pbc.export(&converted, &ExportOptions::default());
+                let _ = urg_converter::diff::diff(document, &converted);
+                for writer in WRITERS {
+                    if is_valid {
+                        write_and_read(writer, &converted, &format!("{target:?} with {strategy:?}"));
+                    } else {
+                        let _ = writer.export(&converted, &ExportOptions::default());
+                    }
+                }
             }
         }
+    }
+}
+
+/// Writes `document` with `format` and reads the file back, which must work whenever writing does.
+fn write_and_read(format: &dyn ChartFormat, document: &Document, what: &str) {
+    if let Ok(written) = format.export(document, &ExportOptions::default())
+        && let Err(error) = format.import(&written.bytes)
+    {
+        panic!("{} cannot read what it wrote for {what}: {error}", format.name());
     }
 }

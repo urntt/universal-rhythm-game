@@ -61,7 +61,7 @@ URG_FUZZ_ROUNDS=40000 cargo test -p urg-tests --test robustness
 URG_FUZZ_SEED=520 URG_FUZZ_TRACE=1 cargo test -p urg-tests --test robustness -- --nocapture
 ```
 
-长时间模糊测试在 `fuzz/` 中，用 `cargo-fuzz` 和 nightly 工具链运行，不属于主工作区。目标有 `simai`、`rpe`、`pec`、`pgr`、`pbc`、`ma2`、`urc`（URC JSON）、`pez_info`（Phira 谱面包的信息文件）和 `packages`（`.urc`、`.pez` 和 `.adx` 压缩包），每个都走完读取、校验、导出和双向转换，转换结果再写成 Simai、RPE、PEC、官方谱面和 PBC。GitHub 上的 Fuzz 工作流每周一运行，也可以手动运行并指定时长；发现崩溃时，输入作为构件上传。本地运行：
+长时间模糊测试在 `fuzz/` 中，用 `cargo-fuzz` 和 nightly 工具链运行，不属于主工作区。目标有 `simai`、`rpe`、`pec`、`pgr`、`pbc`、`ma2`、`urc`（URC JSON）、`pez_info`（Phira 谱面包的信息文件）和 `packages`（`.urc`、`.pez` 和 `.adx` 压缩包），每个都走完读取、校验、概要、导出和按四种策略的双向转换，转换结果与原文档比较差异，再写成 Simai、MA2、RPE、PEC、官方谱面和 PBC。除了崩溃、卡死和耗尽内存，写出的文件读不回来也算缺陷：读取得到的文档按原格式写出后，以及通过校验的文档转换后写成各格式后，都必须能用同一格式再读取。GitHub 上的 Fuzz 工作流每周一运行，也可以手动运行并指定时长；发现崩溃时，输入作为构件上传。本地运行：
 
 ```bash
 cd fuzz

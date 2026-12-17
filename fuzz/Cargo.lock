@@ -490,6 +490,7 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "urg-converter",
+ "urg-core",
  "urg-format-adx",
  "urg-format-ma2",
  "urg-format-pbc",
