@@ -65,6 +65,12 @@ pub struct DocumentInfo {
     pub illustrator: String,
     pub resources: Vec<ResourceInfo>,
     pub charts: Vec<ChartInfo>,
+    /// For an AstroDX package, every level folder in it, with `.` for the top level.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub package_levels: Vec<String>,
+    /// For an AstroDX package, the level folder that was read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package_level: Option<String>,
 }
 
 fn last_beat(chart: &Chart) -> Rational {
@@ -193,6 +199,8 @@ pub fn document_info(document: &Document, source_format: &str) -> DocumentInfo {
             })
             .collect(),
         charts: document.charts.iter().map(chart_info).collect(),
+        package_levels: Vec::new(),
+        package_level: None,
     }
 }
 
@@ -211,6 +219,14 @@ pub fn render(info: &DocumentInfo) -> String {
         let _ = writeln!(out, "Illustrator: {}", info.illustrator);
     }
     let _ = writeln!(out, "Format: {} (URC {})", info.source_format, info.urc_version);
+    if info.package_levels.len() > 1 {
+        let _ = writeln!(
+            out,
+            "Package levels: {} (reading {}; pick one with --level)",
+            info.package_levels.join(", "),
+            info.package_level.as_deref().unwrap_or("-")
+        );
+    }
     for resource in &info.resources {
         let _ = writeln!(out, "Resource {}: {} ({})", resource.id, resource.path, resource.kind);
     }

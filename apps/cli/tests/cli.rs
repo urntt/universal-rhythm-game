@@ -1114,6 +1114,99 @@ fn astrodx_packages_convert_in_and_out() {
 }
 
 #[test]
+fn astrodx_levels_are_listed_and_picked_by_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let unpacked = dir.path().join("collection");
+    let chart = fs::read_to_string(samples().join("simai/features/maidata.txt")).unwrap();
+    let second: String = chart
+        .lines()
+        .map(|line| {
+            if line.starts_with("&title=") {
+                "&title=Second"
+            } else {
+                line
+            }
+        })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    for (folder, text) in [("First", &chart), ("Second", &second)] {
+        fs::create_dir_all(unpacked.join(folder)).unwrap();
+        fs::write(unpacked.join(folder).join("maidata.txt"), text).unwrap();
+    }
+    let archive = dir.path().join("collection.adx");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+    for (folder, text) in [("First", &chart), ("Second", &second)] {
+        zip.start_file(
+            format!("{folder}/maidata.txt"),
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        std::io::Write::write_all(&mut zip, text.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+
+    // Both the archive and the unpacked folder read the first level and name the others.
+    for package in [&archive, &unpacked] {
+        let output = urg(&["info", path(package)]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains("Title:  URG Sample Features"), "{text}");
+        assert!(
+            text.contains("Package levels: First/, Second/ (reading First/; pick one with --level)"),
+            "{text}"
+        );
+        assert!(String::from_utf8_lossy(&output.stderr).contains("adx.more_levels"));
+        let output = urg(&["--json", "info", "--level", "Second", path(package)]);
+        let info = json(&output);
+        assert_eq!(info["title"], "Second");
+        assert_eq!(info["package_levels"], serde_json::json!(["First/", "Second/"]));
+        assert_eq!(info["package_level"], "Second/");
+    }
+
+    // Picking a level silences the warning, and conversion writes only that level.
+    let output = urg(&["--json", "validate", "--level", "Second/", path(&archive)]);
+    assert!(!codes(&json(&output)).contains(&"adx.more_levels".to_owned()));
+    let out = dir.path().join("second.adx");
+    let output = urg(&[
+        "convert",
+        path(&archive),
+        "--level",
+        "Second",
+        "--to",
+        "adx",
+        "-o",
+        path(&out),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(zip_names(&out), ["Second/maidata.txt"]);
+    let imported = dir.path().join("second.urc");
+    let output = urg(&["import", "--level", "Second", path(&archive), "-o", path(&imported)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(json(&urg(&["--json", "info", path(&imported)]))["title"], "Second");
+
+    // A package with one level prints no level line, and the JSON leaves the list out for other formats.
+    let output = urg(&["info", path(&out)]);
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("Package levels"));
+    let output = urg(&["--json", "info", path(&samples().join("simai/features/maidata.txt"))]);
+    assert!(json(&output).get("package_levels").is_none());
+
+    // A level that is not there is named with the ones that are, and `--level` needs a package.
+    let output = urg(&["info", "--level", ".", path(&archive)]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("no level `.`; it has `First/`, `Second/`"), "{stderr}");
+    let output = urg(&[
+        "info",
+        "--level",
+        "First",
+        path(&samples().join("simai/features/maidata.txt")),
+    ]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--level only applies to AstroDX packages"), "{stderr}");
+}
+
+#[test]
 fn phira_packages_with_unreadable_charts_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("Song");

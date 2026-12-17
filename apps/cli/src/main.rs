@@ -23,7 +23,7 @@ use urg_converter::{Options, Report, Target};
 use urg_core::{Diagnostic, Severity};
 use urg_urc::{FormatError, package};
 
-use crate::load::{Format, Loaded, describe_path, is_stdio, load, save};
+use crate::load::{Format, Loaded, describe_path, is_stdio, load, load_level, save};
 use crate::naming::NameTemplate;
 
 #[derive(Debug, Parser)]
@@ -200,6 +200,10 @@ enum Command {
         /// The input format, when it cannot be detected.
         #[arg(long)]
         format: Option<Format>,
+        /// The level folder to read from an AstroDX package that holds several, such as `Song`, or `.` for the top
+        /// level. `urg info` lists them.
+        #[arg(long)]
+        level: Option<String>,
     },
     /// Check a chart and list every problem. Exits with status 1 when there are errors.
     Validate {
@@ -208,6 +212,10 @@ enum Command {
         /// The input format, when it cannot be detected.
         #[arg(long)]
         format: Option<Format>,
+        /// The level folder to read from an AstroDX package that holds several, such as `Song`, or `.` for the top
+        /// level. `urg info` lists them.
+        #[arg(long)]
+        level: Option<String>,
     },
     /// List what differs between two charts, ignoring object IDs. Exits with status 1 when they differ.
     Diff {
@@ -229,6 +237,10 @@ enum Command {
         /// The input format, when it cannot be detected.
         #[arg(long)]
         format: Option<Format>,
+        /// The level folder to read from an AstroDX package that holds several, such as `Song`, or `.` for the top
+        /// level. `urg info` lists them.
+        #[arg(long)]
+        level: Option<String>,
     },
     /// Write a URC document in another format, without changing its gameplay style.
     Export {
@@ -257,6 +269,10 @@ enum Command {
         /// The input format, when it cannot be detected.
         #[arg(long)]
         format: Option<Format>,
+        /// The level folder to read from an AstroDX package that holds several, such as `Song`, or `.` for the top
+        /// level. `urg info` lists them.
+        #[arg(long)]
+        level: Option<String>,
         /// The chart to write, for formats that hold one chart per file.
         #[arg(long)]
         chart: Option<String>,
@@ -523,9 +539,11 @@ fn check_output(cli: &Cli, output: &Path) -> Result<()> {
 
 fn run(cli: &Cli) -> Result<ExitCode> {
     match &cli.command {
-        Command::Info { input, format } => {
-            let loaded = load(input, *format)?;
-            let info = info::document_info(&loaded.document, loaded.format.name());
+        Command::Info { input, format, level } => {
+            let loaded = load_level(input, *format, level.as_deref())?;
+            let mut info = info::document_info(&loaded.document, loaded.format.name());
+            info.package_levels.clone_from(&loaded.levels);
+            info.package_level.clone_from(&loaded.level);
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&info)?);
             } else {
@@ -534,8 +552,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Validate { input, format } => {
-            let loaded = load(input, *format)?;
+        Command::Validate { input, format, level } => {
+            let loaded = load_level(input, *format, level.as_deref())?;
             let mut diagnostics = loaded.diagnostics.clone();
             let mut checks = urg_urc::validate(&loaded.document);
             loaded.source_map.locate(&mut checks);
@@ -565,9 +583,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 ExitCode::FAILURE
             })
         }
-        Command::Import { input, output, format } => {
+        Command::Import {
+            input,
+            output,
+            format,
+            level,
+        } => {
             check_output(cli, output)?;
-            let loaded = load(input, *format)?;
+            let loaded = load_level(input, *format, level.as_deref())?;
             let mut diagnostics = loaded.diagnostics.clone();
             diagnostics.extend(save(&loaded, &loaded.document, Format::Urc, output, None, None)?);
             finish(cli, &diagnostics, None, Some(output.display().to_string()))
@@ -590,6 +613,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             to,
             output,
             format,
+            level,
             chart,
             report: report_path,
             playfield,
@@ -600,7 +624,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             if report_path.as_deref().is_some_and(is_stdio) {
                 bail!("--report needs a file name");
             }
-            let loaded = load(input, *format)?;
+            let loaded = load_level(input, *format, level.as_deref())?;
             let options = conversion.settings(None, None)?.options();
             let (document, converted) = adapt(&loaded, *to, *playfield, &options)?;
             let mut diagnostics = loaded.diagnostics.clone();

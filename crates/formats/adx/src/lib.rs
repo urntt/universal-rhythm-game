@@ -116,6 +116,11 @@ fn is_playable(resource: &Resource) -> bool {
     }
 }
 
+/// How messages name a level folder: `.` stands for the top level.
+fn shown(root: &str) -> &str {
+    if root.is_empty() { "." } else { root }
+}
+
 /// Reads one level of an AstroDX package.
 ///
 /// `names` lists every file in the package, with `/` between folders. `read` returns the contents of one of them,
@@ -146,10 +151,11 @@ pub fn import(
                 .cloned()
                 .ok_or_else(|| FormatError::Unreadable {
                     message: format!(
-                        "the package has no level `{wanted}`; it has {}",
+                        "the package has no level `{}`; it has {}",
+                        shown(&wanted),
                         levels
                             .iter()
-                            .map(|root| format!("`{root}`"))
+                            .map(|root| format!("`{}`", shown(root)))
                             .collect::<Vec<_>>()
                             .join(", ")
                     ),
@@ -170,7 +176,11 @@ pub fn import(
     if level.is_none() && levels.len() > 1 {
         output.diagnostics.push(Diagnostic::warning(
             "adx.more_levels",
-            format!("the package holds {} levels; only `{root}` is read", levels.len()),
+            format!(
+                "the package holds {} levels; only `{}` is read",
+                levels.len(),
+                shown(&root)
+            ),
         ));
     }
     let siblings: Vec<String> = names
@@ -350,6 +360,11 @@ mod tests {
             import_files(&list, Some("C")),
             Err(FormatError::Unreadable { .. })
         ));
+        // The top level is shown as `.`, since an empty name would read as nothing.
+        let Err(FormatError::Unreadable { message, .. }) = import_files(&list, Some("")) else {
+            panic!("the package has no top-level chart");
+        };
+        assert_eq!(message, "the package has no level `.`; it has `A/`, `B/`");
     }
 
     #[test]

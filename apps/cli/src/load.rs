@@ -78,6 +78,10 @@ pub struct Loaded {
     /// For a `.urc` archive, the archive itself.
     pub archive: Option<PathBuf>,
     pub format: Format,
+    /// For an AstroDX package, every level folder in it, such as `Song/`, with `.` for the top level.
+    pub levels: Vec<String>,
+    /// For an AstroDX package, the level folder that was read.
+    pub level: Option<String>,
     /// Keeps a `.urc` archive read from standard input on disk while `archive` points at it.
     _stdin_archive: Option<tempfile::TempPath>,
     /// Keeps the files of an extracted `.pez` or `.adx` archive on disk while `resource_root` points at them.
@@ -100,7 +104,7 @@ pub fn describe_path(path: &Path) -> String {
 
 /// Reads a chart from standard input. There is no folder around it, so Simai and RPE charts get no resources; a
 /// `.urc` archive keeps its own.
-fn load_stdin(format: Option<Format>) -> Result<Loaded> {
+fn load_stdin(format: Option<Format>, level: Option<&str>) -> Result<Loaded> {
     let mut bytes = Vec::new();
     std::io::stdin()
         .lock()
@@ -117,7 +121,7 @@ fn load_stdin(format: Option<Format>) -> Result<Loaded> {
         let loaded = if format == Format::Pez {
             load_pez(&path)
         } else {
-            load_adx(&path)
+            load_adx(&path, level)
         };
         return loaded.context("cannot read standard input");
     }
@@ -164,6 +168,8 @@ fn stdin_loaded(parsed: package::Parsed, format: Format) -> Loaded {
         resource_root: None,
         archive: None,
         format,
+        levels: Vec::new(),
+        level: None,
         _stdin_archive: None,
         _package: None,
     }
@@ -276,10 +282,23 @@ fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
             return Ok((path, Format::Ma2));
         }
     }
+    if is_adx_folder(folder) {
+        return Ok((folder.to_owned(), Format::Adx));
+    }
     bail!(
-        "{} holds no urc.json, maidata.txt, Phira info file, RPE, official Phigros, PEC, Phira binary or MA2 chart",
+        "{} holds no urc.json, maidata.txt, Phira info file, RPE, official Phigros, PEC, Phira binary or MA2 chart, \
+         and none of its folders holds maidata.txt",
         folder.display()
     )
+}
+
+/// Whether a folder is an unpacked AstroDX package: one of the folders directly inside it holds `maidata.txt`.
+fn is_adx_folder(folder: &Path) -> bool {
+    fs::read_dir(folder).into_iter().flatten().flatten().any(|entry| {
+        entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && entry.file_name() != "__MACOSX"
+            && entry.path().join(urg_format_simai::folder::CHART_FILE).is_file()
+    })
 }
 
 /// Whether a folder is an unpacked Phira package: it holds `info.yml`, `info.txt` or `info.csv`.
@@ -328,6 +347,8 @@ fn load_pez(path: &Path) -> Result<Loaded> {
         resource_root: Some(root),
         archive: None,
         format: Format::Pez,
+        levels: Vec::new(),
+        level: None,
         _stdin_archive: None,
         _package: temp,
     })
@@ -345,11 +366,22 @@ fn unpacked(path: &Path) -> Result<(PathBuf, Option<tempfile::TempDir>)> {
     Ok((folder, Some(temp)))
 }
 
-/// Reads the first level of an AstroDX package from an `.adx` archive or an unpacked folder.
-fn load_adx(path: &Path) -> Result<Loaded> {
+/// How the CLI names a level folder: the folder name with its trailing `/`, or `.` for the top level.
+fn level_name(root: &str) -> String {
+    if root.is_empty() {
+        ".".to_owned()
+    } else {
+        root.to_owned()
+    }
+}
+
+/// Reads one level of an AstroDX package from an `.adx` archive or an unpacked folder: the one `level` names, as
+/// `Song`, `Song/` or `.` for the top level, or the first.
+fn load_adx(path: &Path, level: Option<&str>) -> Result<Loaded> {
     let (folder, temp) = unpacked(path)?;
     let names = files_in(&folder)?;
-    let imported = urg_format_adx::import(&names, &mut |name| fs::read(folder.join(name)).ok(), None)
+    let wanted = level.map(|level| if level == "." { "" } else { level });
+    let imported = urg_format_adx::import(&names, &mut |name| fs::read(folder.join(name)).ok(), wanted)
         .with_context(|| format!("cannot read {} as an AstroDX package", path.display()))?;
     let root = folder.join(&imported.root);
     let mut diagnostics = imported.output.diagnostics;
@@ -361,6 +393,11 @@ fn load_adx(path: &Path) -> Result<Loaded> {
         resource_root: Some(root),
         archive: None,
         format: Format::Adx,
+        levels: urg_format_adx::levels(&names)
+            .iter()
+            .map(|root| level_name(root))
+            .collect(),
+        level: Some(level_name(&imported.root)),
         _stdin_archive: None,
         _package: temp,
     })
@@ -396,8 +433,30 @@ fn check_resources(document: &Document, root: &Path, diagnostics: &mut Vec<Diagn
 
 /// Reads any supported chart from a file or folder.
 pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
+    load_level(path, format, None)
+}
+
+/// Like [`load`], reading the level folder `level` names when the chart is an AstroDX package.
+///
+/// # Errors
+///
+/// Returns an error when `level` is given for anything but an AstroDX package, or names none of its levels, and
+/// whenever [`load`] does.
+pub fn load_level(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<Loaded> {
+    let loaded = load_any(path, format, level)?;
+    if level.is_some() && loaded.format != Format::Adx {
+        bail!(
+            "--level only applies to AstroDX packages, and {} is {}",
+            describe_path(path),
+            loaded.format.name()
+        );
+    }
+    Ok(loaded)
+}
+
+fn load_any(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<Loaded> {
     if is_stdio(path) {
-        return load_stdin(format);
+        return load_stdin(format, level);
     }
     let (file, detected) = if path.is_dir() {
         find_in_folder(path)?
@@ -413,7 +472,7 @@ pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
         return load_pez(&file);
     }
     if format == Format::Adx {
-        return load_adx(&file);
+        return load_adx(&file, level);
     }
     let folder = if file.is_dir() {
         file.clone()
@@ -439,6 +498,8 @@ pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
             resource_root: root,
             archive,
             format,
+            levels: Vec::new(),
+            level: None,
             _stdin_archive: None,
             _package: None,
         });
@@ -462,6 +523,8 @@ pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
         resource_root: Some(folder),
         archive: None,
         format,
+        levels: Vec::new(),
+        level: None,
         _stdin_archive: None,
         _package: None,
     })
