@@ -481,6 +481,8 @@ const autoLines = urg.Chart.read(rpe, "rpe").keyJudge(1);
 autoLines.replay(autoLines.autoInputs());
 autoLines.finish();
 assert.equal(JSON.parse(autoLines.score()).perfect, autoLines.noteCount);
+assert.equal(JSON.parse(autoLines.score()).status, "all_perfect");
+assert.deepEqual(JSON.parse(autoLines.score()).line_color, [254, 255, 169]);
 assert.equal(JSON.parse(autoLines.achievementScore()).achievement, 100);
 assert.equal(autoLines.keysDown, 0);
 autoLines.free();

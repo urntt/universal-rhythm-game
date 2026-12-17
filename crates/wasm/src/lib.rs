@@ -2160,6 +2160,10 @@ pub struct ScoreJson {
     pub early: usize,
     /// How many Goods were late.
     pub late: usize,
+    /// How the run stands: `all_perfect`, `full_combo` or `broken`.
+    pub status: urg_gameplay::falling::Status,
+    /// The color judgment lines take for `status`, as `[red, green, blue]`.
+    pub line_color: [u8; 3],
 }
 
 impl From<&urg_gameplay::falling::Score> for ScoreJson {
@@ -2177,6 +2181,8 @@ impl From<&urg_gameplay::falling::Score> for ScoreJson {
             miss: score.count(Grade::Miss),
             early,
             late,
+            status: score.status(),
+            line_color: score.status().line_color(),
         }
     }
 }

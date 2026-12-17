@@ -2182,7 +2182,8 @@ impl KeyJudge {
     }
 
     /// The score so far, as JSON `{"score", "accuracy", "combo", "max_combo", "perfect", "good", "bad", "miss",
-    /// "early", "late"}`.
+    /// "early", "late", "status", "line_color"}`: `status` is `all_perfect`, `full_combo` or `broken`, and
+    /// `line_color` the `[red, green, blue]` judgment lines take for it.
     pub fn score(&self) -> Result<String, JsError> {
         serde_json::to_string(&crate::ScoreJson::from(&self.0.judge().score())).map_err(|error| js_error(&error.into()))
     }

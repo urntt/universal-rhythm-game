@@ -875,6 +875,31 @@ impl KeyJudge {
     }
 }
 
+/// How a run stands so far, which judgment lines show by their color as Phigros does, and VISION's mod that colors
+/// the lines by the play.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    /// Every note so far is Perfect, including when none is judged yet.
+    AllPerfect,
+    /// Some notes are Good, and none is Bad or missed.
+    FullCombo,
+    /// A note was Bad or missed.
+    Broken,
+}
+
+impl Status {
+    /// The color judgment lines take, as red, green and blue: the pale yellow of an all perfect run, the pale blue of
+    /// a full combo, and white otherwise, the colors Phigros and Phira use.
+    pub const fn line_color(self) -> [u8; 3] {
+        match self {
+            Self::AllPerfect => [0xfe, 0xff, 0xa9],
+            Self::FullCombo => [0xa2, 0xee, 0xff],
+            Self::Broken => [0xff, 0xff, 0xff],
+        }
+    }
+}
+
 /// Combo, accuracy and score from judgments, by Phira's formula.
 ///
 /// Perfect and Good keep the combo going and Bad and Miss break it. Accuracy counts a Perfect as 1 and a Good as
@@ -945,6 +970,17 @@ impl Score {
     /// How many Goods were early and late.
     pub const fn early_late(&self) -> (usize, usize) {
         (self.early, self.late)
+    }
+
+    /// How the run stands so far.
+    pub const fn status(&self) -> Status {
+        if self.counts[Grade::Bad as usize] > 0 || self.counts[Grade::Miss as usize] > 0 {
+            Status::Broken
+        } else if self.counts[Grade::Good as usize] > 0 {
+            Status::FullCombo
+        } else {
+            Status::AllPerfect
+        }
     }
 
     /// Accuracy over every note of the chart, from 0 to 1. A chart without notes has 1.
@@ -1288,12 +1324,15 @@ mod tests {
         };
         let mut score = Score::new(4);
         assert_eq!(score.accuracy(), 0.0);
+        assert_eq!(score.status(), Status::AllPerfect);
         score.add(&perfect);
+        assert_eq!(score.status().line_color(), [0xfe, 0xff, 0xa9]);
         score.add(&Judgment {
             grade: Grade::Good,
             offset: Some(-0.1),
             ..perfect
         });
+        assert_eq!(score.status(), Status::FullCombo);
         score.add(&Judgment {
             grade: Grade::Miss,
             offset: None,
@@ -1305,6 +1344,7 @@ mod tests {
             ..perfect
         });
         assert_eq!((score.combo(), score.max_combo()), (1, 2));
+        assert_eq!(score.status(), Status::Broken);
         assert_eq!(score.count(Grade::Good), 2);
         assert_eq!(score.early_late(), (1, 1));
         assert!(close(score.accuracy(), 2.3 / 4.0));

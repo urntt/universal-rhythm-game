@@ -83,6 +83,8 @@ pub enum Mod {
         /// The multiplier on the windows, above zero: above 1 is looser.
         scale: f64,
     },
+    /// Judgment lines take the color of how the run stands, as [`crate::falling::Status::line_color`] gives.
+    LineColor,
     /// The game plays itself.
     AutoPlay,
     /// The game plays itself like a person, with each press off by a random offset, as
@@ -141,7 +143,7 @@ impl Mod {
             | Self::Random { .. }
             | Self::Shuffle { .. } => Category::Transform,
             Self::Rate { .. } | Self::NoteSpeed { .. } => Category::Speed,
-            Self::Hidden | Self::Sudden | Self::FadeOut | Self::FadeIn => Category::Visual,
+            Self::Hidden | Self::Sudden | Self::FadeOut | Self::FadeIn | Self::LineColor => Category::Visual,
             Self::Strict { .. } | Self::Windows { .. } => Category::Difficulty,
             Self::AutoPlay | Self::HumanPlay { .. } => Category::Auto,
             Self::AllBreak
@@ -192,6 +194,7 @@ impl Mod {
             Self::FadeIn => "fade_in",
             Self::Strict { .. } => "strict",
             Self::Windows { .. } => "windows",
+            Self::LineColor => "line_color",
             Self::AutoPlay => "auto_play",
             Self::HumanPlay { .. } => "human_play",
             Self::AllBreak => "all_break",
