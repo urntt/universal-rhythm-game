@@ -1948,6 +1948,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-input"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "urg-library"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -2033,6 +2043,7 @@ dependencies = [
  "urg-format-rpe",
  "urg-format-simai",
  "urg-gameplay",
+ "urg-input",
  "urg-library",
  "urg-playback",
  "urg-urc",

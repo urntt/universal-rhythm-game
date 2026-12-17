@@ -65,6 +65,94 @@ pub fn search_library(cards: &str, query: &str, history: &History) -> Result<Str
     serde_json::to_string(&hits).map_err(|error| js_error(&error.into()))
 }
 
+/// Key bindings and the keys held down, for turning the page's key events into game actions
+/// (`urg_input`). Keys are named as `KeyboardEvent.code` names them, such as `KeyW` or `Numpad8`. An action is JSON
+/// `{"action": "ring", "key"}` (ring key 1 to 8), `{"action": "zone", "zone"}` (from 0), `{"action": "any"}` (the
+/// full-screen key mode), `{"action": "pause"}` or `{"action": "retry"}`.
+#[wasm_bindgen]
+pub struct KeyBindings {
+    bindings: urg_input::Bindings,
+    keyboard: urg_input::Keyboard,
+}
+
+#[wasm_bindgen]
+impl KeyBindings {
+    /// Bindings from a preset, `ring_letters` (`W E D C X Z A Q`), `ring_numpad` (`8 9 6 3 2 1 4 7`), `full_screen`
+    /// (the space bar and `D F J K`) or `zones:N` for N zones from 1 to 9 on the home row, each with `Escape` to
+    /// pause and the backquote to retry; or from a saved JSON array of `{"code", "action", ...}`. Throws for anything
+    /// else.
+    #[wasm_bindgen(constructor)]
+    pub fn new(preset: &str) -> Result<KeyBindings, JsError> {
+        let bindings = crate::key_bindings(preset).map_err(|error| js_error(&error))?;
+        Ok(Self {
+            bindings,
+            keyboard: urg_input::Keyboard::new(),
+        })
+    }
+
+    /// Every binding as a JSON array, for saving.
+    #[wasm_bindgen(js_name = toJson)]
+    pub fn to_json(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.bindings).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Binds `code` to `action`, an action as JSON, and returns its old action as JSON or `undefined`. Throws for
+    /// JSON that is not an action.
+    pub fn bind(&mut self, code: &str, action: &str) -> Result<Option<String>, JsError> {
+        let action =
+            serde_json::from_str(action).map_err(|error| js_error(&crate::ApiError::KeyBindings(error.to_string())))?;
+        Ok(self.bindings.bind(code, action).map(|old| action_json(&old)))
+    }
+
+    /// Takes the binding off `code`, and returns its action as JSON or `undefined`.
+    pub fn unbind(&mut self, code: &str) -> Option<String> {
+        self.bindings.unbind(code).map(|old| action_json(&old))
+    }
+
+    /// What `code` does, as JSON, or `undefined`.
+    pub fn action(&self, code: &str) -> Option<String> {
+        self.bindings.action(code).map(|action| action_json(&action))
+    }
+
+    /// What would make a chart unplayable, as a JSON array of `{"problem", ...}`: `no_such_ring_key` and
+    /// `no_such_zone` (with `code` and `key` or `zone`), and `ring_key_unbound` and `zone_unbound` (with `key` or
+    /// `zone`). Empty when the bindings are fine.
+    pub fn check(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.bindings.check()).map_err(|error| js_error(&error.into()))
+    }
+
+    /// A key press: its action as JSON, or `undefined` for a key the system repeats while it is held, or one with
+    /// no binding.
+    pub fn press(&mut self, code: &str) -> Option<String> {
+        self.keyboard
+            .press(&self.bindings, code)
+            .map(|action| action_json(&action))
+    }
+
+    /// A key release: its action as JSON, or `undefined` for a key that was not down.
+    pub fn release(&mut self, code: &str) -> Option<String> {
+        self.keyboard
+            .release(&self.bindings, code)
+            .map(|action| action_json(&action))
+    }
+
+    /// Lets go of every key, as when the page loses focus, and returns the actions released as a JSON array.
+    #[wasm_bindgen(js_name = releaseAll)]
+    pub fn release_all(&mut self) -> Result<String, JsError> {
+        serde_json::to_string(&self.keyboard.release_all(&self.bindings)).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The ring keys held now, each once, such as `[1, 5]`, for a ring judge's `holdKeys` when play resumes.
+    #[wasm_bindgen(js_name = ringKeysDown)]
+    pub fn ring_keys_down(&self) -> Vec<u8> {
+        self.keyboard.ring_keys_down(&self.bindings)
+    }
+}
+
+fn action_json(action: &urg_input::Action) -> String {
+    serde_json::to_string(action).unwrap_or_else(|_| "null".to_owned())
+}
+
 /// The keys of the saved replays or recordings to delete, as a JSON array oldest first, under a cleanup policy at
 /// `now` in milliseconds since the Unix epoch. `files` is a JSON array of `{"key", "chart", "kind", "played_at",
 /// "bytes", "is_best", "is_pinned"}` of one kind, with `kind` `replay` or `video`; `policy` is JSON `{"keep_latest",

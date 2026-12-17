@@ -1,0 +1,20 @@
+[package]
+name = "urg-input"
+version = "0.1.0-alpha.1"
+description = "Keyboard bindings for Universal Rhythm Game: presets, checks, and turning key events into game actions."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

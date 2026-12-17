@@ -261,6 +261,16 @@ assert.deepEqual(JSON.parse(urg.planCleanup(saved, JSON.stringify("replay"), 3))
 const latest = { keep_latest: 1, max_age: null, max_bytes: null, keep_bests: true };
 assert.deepEqual(JSON.parse(urg.planCleanup(saved, JSON.stringify(latest), 3)), ["old"]);
 assert.throws(() => urg.planCleanup(saved, "{}", 3), /invalid cleanup data/);
+const keys = new urg.KeyBindings("ring_letters");
+assert.deepEqual(JSON.parse(keys.press("KeyD")), { action: "ring", key: 3 });
+assert.equal(keys.press("KeyD"), undefined);
+assert.deepEqual(Array.from(keys.ringKeysDown()), [3]);
+assert.deepEqual(JSON.parse(keys.releaseAll()), [{ action: "ring", key: 3 }]);
+assert.deepEqual(JSON.parse(keys.bind("KeyW", JSON.stringify({ action: "ring", key: 2 }))), { action: "ring", key: 1 });
+assert.deepEqual(JSON.parse(keys.check()), [{ problem: "ring_key_unbound", key: 1 }]);
+assert.equal(new urg.KeyBindings(keys.toJson()).action("KeyW"), JSON.stringify({ action: "ring", key: 2 }));
+assert.throws(() => new urg.KeyBindings("piano"), /invalid key bindings/);
+keys.free();
 history.free();
 const notes = timed.notes();
 assert.equal(notes.count, 2);

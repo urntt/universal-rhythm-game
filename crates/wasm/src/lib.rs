@@ -242,6 +242,9 @@ pub enum ApiError {
     /// A mod's settings were refused.
     #[error(transparent)]
     ModSettings(#[from] urg_gameplay::mods::ModError),
+    /// The key bindings are not a JSON array of bindings or the name of a preset.
+    #[error("invalid key bindings: {0}")]
+    KeyBindings(String),
     /// The saved files or the cleanup policy are not JSON as `planCleanup` takes them.
     #[error("invalid cleanup data: {0}")]
     Cleanup(serde_json::Error),
@@ -2007,6 +2010,32 @@ pub fn search_library(
     let cards: Vec<urg_library::Card> = serde_json::from_str(cards).map_err(ApiError::Library)?;
     let query: urg_library::Query = serde_json::from_str(query).map_err(ApiError::Library)?;
     Ok(urg_library::search(&cards, history, &query))
+}
+
+/// Key bindings from a preset name, `ring_letters`, `ring_numpad`, `full_screen` or `zones:N` for N zones, or from a
+/// saved JSON array of bindings.
+///
+/// # Errors
+///
+/// Returns [`ApiError::KeyBindings`] for anything else.
+pub fn key_bindings(preset: &str) -> Result<urg_input::Bindings, ApiError> {
+    use urg_input::Bindings;
+    let preset = preset.trim();
+    if preset.starts_with('[') {
+        let list = serde_json::from_str(preset).map_err(|error| ApiError::KeyBindings(error.to_string()))?;
+        return Ok(Bindings::from_list(list));
+    }
+    match preset {
+        "ring_letters" => Ok(Bindings::ring_letters()),
+        "ring_numpad" => Ok(Bindings::ring_numpad()),
+        "full_screen" => Ok(Bindings::full_screen()),
+        _ => preset
+            .strip_prefix("zones:")
+            .and_then(|count| count.parse::<u16>().ok())
+            .filter(|count| (1..=urg_input::MAX_PRESET_ZONES).contains(count))
+            .map(Bindings::zones)
+            .ok_or_else(|| ApiError::KeyBindings(format!("`{preset}` is not a preset"))),
+    }
 }
 
 /// The keys of the saved files of `files`, a JSON array, to delete under `policy` at `now`, in milliseconds since

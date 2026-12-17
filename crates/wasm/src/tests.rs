@@ -1216,6 +1216,29 @@ fn library_cards_search_and_pick() {
 }
 
 #[test]
+fn key_bindings_come_from_presets_or_json() {
+    assert_eq!(
+        crate::key_bindings("ring_letters").unwrap(),
+        urg_input::Bindings::ring_letters()
+    );
+    assert_eq!(
+        crate::key_bindings("ring_numpad").unwrap(),
+        urg_input::Bindings::ring_numpad()
+    );
+    assert_eq!(
+        crate::key_bindings("full_screen").unwrap(),
+        urg_input::Bindings::full_screen()
+    );
+    assert_eq!(crate::key_bindings(" zones:4 ").unwrap(), urg_input::Bindings::zones(4));
+    let saved = serde_json::to_string(&urg_input::Bindings::zones(3)).unwrap();
+    assert_eq!(crate::key_bindings(&saved).unwrap(), urg_input::Bindings::zones(3));
+    for wrong in ["zones:0", "zones:10", "zones:x", "piano", "[1]"] {
+        let error = crate::key_bindings(wrong).unwrap_err();
+        assert!(error.to_string().starts_with("invalid key bindings"), "{wrong}");
+    }
+}
+
+#[test]
 fn cleanup_takes_a_policy_or_a_default() {
     let files = r#"[
         {"key": "a", "chart": "x", "kind": "video", "played_at": 1, "bytes": 5},

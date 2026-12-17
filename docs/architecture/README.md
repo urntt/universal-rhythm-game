@@ -34,7 +34,8 @@ crates/playback (urg-playback)：播放控制、时间轴与音符时间，依�
 crates/gameplay (urg-gameplay)：判定与计分，依赖 crates/playback 和 crates/urc
 crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crates/urc
 crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay 和 crates/urc
-crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、gameplay、library、playback、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
+crates/input (urg-input)：键盘绑定，不依赖其他包
+crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、gameplay、input、library、playback、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -126,6 +127,10 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、gameplay、li
 ### urg-analyzer
 
 谱面分析（D124），供谱面详情页的难度雷达、命令行的 `urg analyze` 和服务端检查使用。`analyze(chart)` 只看判定的音符（判定线的假音符和保留原文的音符不算），给出 `Analysis`：音符数、从第一个音符开始到最后一个结束的时长、平均密度（每秒音符数，时长不足 1 秒按 1 秒算）、任意 `PEAK_WINDOW`（2 秒）内最多音符数折成的每秒峰值密度及其起点、开始时间相差不超过 `CHORD_GAP`（1 毫秒）的多押音符占比和最大多押数、Hold 与星星等长音符占比、不在整拍或半拍上的音符占比、BPM 范围，以及首个以外的变速和圆环式流速变化次数。`Analysis::radar` 把它们换成六个 0 到 1 的雷达轴：密度（平均每秒 8 个为满）、爆发（峰值每秒 16 个为满）、多押、长押和节奏（各占一半为满），以及变速（最低到最高 BPM 相差一倍为满）。切换玩法或 Mod 后传入换算后的谱面重新分析。`render` 给出 `urg analyze` 的文字输出。`groups` 模块按种类列出音符 ID（D129），对应详情页“点击某类音符的统计数量，在预览中突出显示该类音符”：音符同时列在本身种类和所带标记（绝赞、保护、地雷）的组中，判定线的假音符只列在“假音符”组，保留原文的音符不列出。
+
+### urg-input
+
+键盘绑定（D131），对应 VISION 的[键盘输入](../../VISION.md#键盘输入)。键名按物理键位（Web 的 `KeyboardEvent.code`，如 `KeyW`），换键盘布局也不变。`Bindings` 让每个键对应一个 `Action`：圆环的 1～8 号键、分区模式的分区、全屏按键模式的任意键、暂停或重开；一个动作可以绑多个键，判定会把它们当作不同的手指。预设有 `ring_letters`（`W E D C X Z A Q`，圆环模拟器常见的键位）、`ring_numpad`（小键盘 `8 9 6 3 2 1 4 7`）、`full_screen`（空格和 `D F J K`）和 `zones(n)`（最多 9 个分区，从主键盘行中间向两边排开），都带 `Escape` 暂停和反引号重开。`check` 找出不存在的键号或分区，以及在绑了圆环键或分区时没有绑键的圆环键和中间缺的分区。`Keyboard` 把宿主的按键事件换成动作：按住时系统重复发出的按下不算新按键，`release_all` 在窗口失去焦点时松开所有键，`ring_keys_down` 供暂停恢复时传给判定的 `hold_keys`。为触摸区和星星路径单独绑键要等判定支持后再加。
 
 ### urg-library
 
