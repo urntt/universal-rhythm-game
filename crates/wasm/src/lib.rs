@@ -412,6 +412,12 @@ pub enum ApiError {
     /// `audioChunks`, `audioProcessing`, `audioCacheKey`, `selectAudioOutput` and `checkAudioProfile` take them.
     #[error("invalid audio data: {0}")]
     Audio(serde_json::Error),
+    /// A list of audio effects is not JSON as `AudioEffects` takes it (D222).
+    #[error("the effects are not a list of filters, echoes and reverbs: {0}")]
+    Effects(serde_json::Error),
+    /// An audio effect setting is out of range (D222).
+    #[error(transparent)]
+    Effect(#[from] urg_audio::effects::Invalid),
     /// An audio device profile holds a value that cannot be used.
     #[error(transparent)]
     AudioProfile(#[from] urg_audio::devices::Invalid),
@@ -3440,6 +3446,17 @@ pub fn sniff_media(head: &[u8], name: &str) -> Option<MediaView> {
         category: format.category(),
         name: format.describe(),
     })
+}
+
+/// The effects in `effects`, JSON as `urg_audio::effects::Effect` lists write them, ready to run over sound at
+/// `sample_rate` frames a second with `channels` channels (D222).
+///
+/// # Errors
+///
+/// [`ApiError::Effects`] for JSON that is not a list of effects, and [`ApiError::Effect`] for a setting out of range.
+pub fn effect_chain(effects: &str, sample_rate: u32, channels: u16) -> Result<urg_audio::effects::Chain, ApiError> {
+    let effects: Vec<urg_audio::effects::Effect> = serde_json::from_str(effects).map_err(ApiError::Effects)?;
+    Ok(urg_audio::effects::Chain::new(&effects, sample_rate, channels)?)
 }
 
 /// The value of an easing expression, as [`expression_value`] gives it.

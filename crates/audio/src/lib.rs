@@ -4,6 +4,7 @@
 //! - [`analysis`] turns decoded samples into a waveform to draw at any zoom, and into the loudness, frequency bands
 //!   and onsets that effects can follow.
 //! - [`devices`] picks the output device to play on and the settings saved for it, calibration included.
+//! - [`effects`] runs filters, echo and reverb over a stream the same way on every platform.
 //! - [`keysound`] decides when a note's key sound or assist sound starts and stops, from the hit or the chart time,
 //!   and how a slide's progress changes pitch, volume or pan.
 //! - [`mix`] arranges clips on tracks for the editor's multitrack mix and says which play at a moment, how loud and
@@ -17,6 +18,7 @@
 
 pub mod analysis;
 pub mod devices;
+pub mod effects;
 pub mod keysound;
 pub mod loading;
 pub mod mix;

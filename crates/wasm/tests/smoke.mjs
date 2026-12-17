@@ -971,6 +971,12 @@ assert.equal(JSON.parse(urg.expressionValue("p * 2", 0.25, 1, 4)).value, 0.5);
     assert.ok(frame.mid > frame.low && frame.mid > frame.high);
     assert.ok(Array.isArray(Array.from(analysis.onsets(0.5))));
     assert.equal(urg.audioLevel(-30, -60), 0.5);
+    const effects = new urg.AudioEffects('[{"kind": "echo", "delay": 0.5, "feedback": 0.5, "mix": 1}]', 4, 1);
+    const block = new Float32Array([1, 0, 0, 0]);
+    effects.process(block);
+    assert.deepEqual(Array.from(block), [0, 0, 1, 0]);
+    effects.free();
+    assert.throws(() => new urg.AudioEffects('[{"kind": "echo", "delay": 9, "feedback": 0, "mix": 1}]', 48000, 2));
     analysis.free();
 }
 assert.match(JSON.parse(urg.expressionValue("sin(", 0, 0, 1)).error, /the end/);

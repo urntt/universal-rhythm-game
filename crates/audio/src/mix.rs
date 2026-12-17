@@ -1,6 +1,6 @@
 //! The editor's multitrack mix (D216), as VISION's multiple tracks and audio events scope the workspace: clips
 //! arranged on tracks, trimmed, looped and faded, with volume and pan per clip, track, group and the whole mix,
-//! mute and solo, and volume curves.
+//! mute and solo, volume curves, and filters, echo and reverb on clips and tracks ([`crate::effects`]).
 //!
 //! [`Mix::voices`] says which clips sound at a moment, from where in their source and how loud on each side, so the
 //! host only has to read samples and add them up. [`Mix::check`] lists what makes a mix wrong or odd before it is
@@ -21,6 +21,8 @@
 //! ```
 
 use serde::{Deserialize, Serialize};
+
+use crate::effects::{Effect, Invalid};
 
 #[cfg(test)]
 mod tests;
@@ -69,6 +71,9 @@ pub struct Clip {
     /// A volume curve on top of `db`, in timeline order. Before the first point and after the last, the nearest
     /// point holds; between points the decibels change in a straight line.
     pub curve: Vec<Point>,
+    /// Filters, echo and reverb on this clip alone, in order (D222), before its volume and pan.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
 }
 
 impl Clip {
@@ -85,6 +90,7 @@ impl Clip {
             db: 0.0,
             pan: 0.0,
             curve: Vec::new(),
+            effects: Vec::new(),
         }
     }
 
@@ -138,6 +144,10 @@ pub struct Track {
     pub solo: bool,
     /// The name of the group it belongs to, if any.
     pub group: Option<String>,
+    /// Filters, echo and reverb on the track's clips mixed together, in order (D222), before the track's volume and
+    /// pan.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
 }
 
 impl Track {
@@ -151,6 +161,7 @@ impl Track {
             muted: false,
             solo: false,
             group: None,
+            effects: Vec::new(),
         }
     }
 }
@@ -272,6 +283,14 @@ pub enum Problem {
     /// Two groups share a name, so tracks use the first.
     #[error("there are two groups called {0}")]
     DuplicateGroup(String),
+    /// An effect setting is out of range.
+    #[error("{place}: {error}")]
+    Effect {
+        /// Where, such as "track 2" or "track 2, clip 0".
+        place: String,
+        /// Which setting.
+        error: Invalid,
+    },
 }
 
 impl Mix {
@@ -345,6 +364,7 @@ impl Mix {
             let place = format!("track {index}");
             range(&mut problems, &place, "db", track.db, SILENT_DB, MAX_DB);
             range(&mut problems, &place, "pan", track.pan, -1.0, 1.0);
+            effects(&mut problems, &place, &track.effects);
             if let Some(group) = &track.group
                 && self.group(Some(group)).is_none()
             {
@@ -436,6 +456,7 @@ fn check_clip(problems: &mut Vec<Problem>, track: usize, index: usize, clip: &Cl
             field: "curve",
         });
     }
+    effects(problems, &place, &clip.effects);
     if clip.fade_in + clip.fade_out > clip.length {
         problems.push(Problem::Fades { track, clip: index });
     }
@@ -444,6 +465,17 @@ fn check_clip(problems: &mut Vec<Problem>, track: usize, index: usize, clip: &Cl
     }
     if clip.curve.windows(2).any(|pair| pair[1].at < pair[0].at) {
         problems.push(Problem::Curve { track, clip: index });
+    }
+}
+
+fn effects(problems: &mut Vec<Problem>, place: &str, effects: &[Effect]) {
+    for effect in effects {
+        if let Err(error) = effect.check() {
+            problems.push(Problem::Effect {
+                place: place.to_owned(),
+                error,
+            });
+        }
     }
 }
 

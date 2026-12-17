@@ -259,3 +259,61 @@ fn mix_round_trips_through_json_with_defaults() {
     let text = serde_json::to_string(&mix).expect("the mix writes");
     assert_eq!(serde_json::from_str::<Mix>(&text).expect("and reads back"), mix);
 }
+
+#[test]
+fn check_lists_effects_out_of_range() {
+    use crate::effects::{Effect, Invalid};
+    let mut track = Track {
+        effects: vec![Effect::Reverb {
+            size: 2.0,
+            damping: 0.5,
+            mix: 0.5,
+        }],
+        ..Track::new("a")
+    };
+    track.clips.push(Clip {
+        effects: vec![
+            Effect::LowPass {
+                cutoff: 800.0,
+                resonance: 0.707,
+            },
+            Effect::Echo {
+                delay: 0.2,
+                feedback: 1.2,
+                mix: 0.5,
+            },
+        ],
+        ..Clip::new("a.ogg")
+    });
+    let mix = Mix {
+        tracks: vec![track],
+        ..Mix::default()
+    };
+    let problems = mix.check();
+    assert_eq!(
+        problems,
+        vec![
+            Problem::Effect {
+                place: "track 0".into(),
+                error: Invalid {
+                    effect: "reverb",
+                    field: "size"
+                },
+            },
+            Problem::Effect {
+                place: "track 0, clip 0".into(),
+                error: Invalid {
+                    effect: "echo",
+                    field: "feedback"
+                },
+            },
+        ]
+    );
+    assert_eq!(
+        problems[1].to_string(),
+        "track 0, clip 0: the echo feedback is out of range"
+    );
+    let json = serde_json::to_value(&mix).unwrap();
+    assert_eq!(json["tracks"][0]["clips"][0]["effects"][0]["kind"], "low_pass");
+    assert!(serde_json::to_value(Mix::default()).unwrap().get("effects").is_none());
+}

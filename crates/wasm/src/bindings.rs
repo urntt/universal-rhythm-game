@@ -152,6 +152,31 @@ impl AudioAnalysis {
     }
 }
 
+/// Filters, echo and reverb run over a stream of sound (`urg_audio::effects`, D222), the same on every platform, such
+/// as inside an `AudioWorkletProcessor`.
+#[wasm_bindgen]
+pub struct AudioEffects(urg_audio::effects::Chain);
+
+#[wasm_bindgen]
+impl AudioEffects {
+    /// The effects in `effects`, a JSON list such as `[{"kind": "low_pass", "cutoff": 800, "resonance": 0.707},
+    /// {"kind": "echo", "delay": 0.25, "feedback": 0.4, "mix": 0.3}]` (kinds `low_pass`, `high_pass`, `echo` and
+    /// `reverb` with `size`, `damping` and `mix`), for sound at `sample_rate` frames a second with `channels`
+    /// channels. Throws for JSON that is not such a list, or a setting out of range.
+    #[wasm_bindgen(constructor)]
+    pub fn new(effects: &str, sample_rate: u32, channels: u16) -> Result<AudioEffects, JsError> {
+        crate::effect_chain(effects, sample_rate, channels)
+            .map(Self)
+            .map_err(|error| js_error(&error))
+    }
+
+    /// Runs the effects over `samples`, interleaved by channel, in place. Call it with each block of the stream in
+    /// order; echoes and reverb carry on from one block to the next.
+    pub fn process(&mut self, samples: &mut [f32]) {
+        self.0.process(samples);
+    }
+}
+
 /// A level in decibels as a share from 0 at `floor` (such as -60) up to 1 at full scale, to drive an animation
 /// from `AudioAnalysis.featuresAt` (D221).
 #[wasm_bindgen(js_name = audioLevel)]

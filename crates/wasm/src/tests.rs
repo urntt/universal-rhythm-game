@@ -2500,3 +2500,19 @@ fn expression_values_and_errors_come_back() {
     assert_eq!(broken.value, None);
     assert_eq!(broken.error.as_deref(), Some("unknown name `x` at byte 0"));
 }
+
+#[test]
+fn effect_chains_run_or_say_what_is_wrong() {
+    let mut chain = crate::effect_chain(r#"[{"kind": "echo", "delay": 0.5, "feedback": 0.5, "mix": 1.0}]"#, 4, 1)
+        .expect("valid effects");
+    let mut samples = [1.0, 0.0, 0.0, 0.0];
+    chain.process(&mut samples);
+    assert_eq!(samples, [0.0, 0.0, 1.0, 0.0]);
+    let error =
+        crate::effect_chain(r#"[{"kind": "reverb", "size": 3, "damping": 0, "mix": 1}]"#, 48_000, 2).unwrap_err();
+    assert_eq!(error.to_string(), "the reverb size is out of range");
+    assert!(matches!(
+        crate::effect_chain("[{\"kind\": \"chorus\"}]", 48_000, 2),
+        Err(crate::ApiError::Effects(_))
+    ));
+}
