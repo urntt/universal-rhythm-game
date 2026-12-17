@@ -263,6 +263,46 @@ pub fn network_decision(purpose: &str, settings: Option<String>) -> Result<Strin
     serde_json::to_string(&decision).map_err(|error| js_error(&error.into()))
 }
 
+/// The settings of a quality preset, `low`, `medium`, `high` or `ultra` (D147), as JSON `{render_scale,
+/// anti_aliasing, texture_filtering, particles, effects, video, blur, shadows, transparency}`. Throws for other
+/// names.
+#[wasm_bindgen(js_name = qualityPreset)]
+pub fn quality_preset(name: &str) -> Result<String, JsError> {
+    let quality = crate::quality_preset(name).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&quality).map_err(|error| js_error(&error.into()))
+}
+
+/// The name of the preset that quality settings match, or `custom` (D147). Throws for JSON that is not quality
+/// settings.
+#[wasm_bindgen(js_name = matchQualityPreset)]
+pub fn match_quality_preset(quality: &str) -> Result<String, JsError> {
+    let preset = crate::match_quality_preset(quality).map_err(|error| js_error(&error))?;
+    serde_json::to_value(preset)
+        .map(|value| value.as_str().unwrap_or_default().to_owned())
+        .map_err(|error| js_error(&error.into()))
+}
+
+/// The frame rate cap on `screen` (`menu`, `library`, `preview`, `play` or `editor`) under `caps`, JSON
+/// `{global, menu, library, preview, play, editor}` (D147). Returns the frames per second, or `null` for no cap.
+/// Throws for other names or JSON.
+#[wasm_bindgen(js_name = frameCap)]
+pub fn frame_cap(caps: &str, screen: &str) -> Result<Option<f64>, JsError> {
+    match crate::frame_cap(caps, screen).map_err(|error| js_error(&error))? {
+        urg_platform::graphics::Cap::Limit(rate) => Ok(Some(rate)),
+        urg_platform::graphics::Cap::Unlimited => Ok(None),
+    }
+}
+
+/// The present mode (`fifo`, `fifo_relaxed`, `immediate` or `mailbox`) for the vertical sync choice (`on`, `off`,
+/// `adaptive` or `fast`) among the `supported` modes, a JSON array (D147). Throws for other names.
+#[wasm_bindgen(js_name = presentMode)]
+pub fn present_mode(vsync: &str, supported: &str) -> Result<String, JsError> {
+    let mode = crate::present_mode(vsync, supported).map_err(|error| js_error(&error))?;
+    serde_json::to_value(mode)
+        .map(|value| value.as_str().unwrap_or_default().to_owned())
+        .map_err(|error| js_error(&error.into()))
+}
+
 /// The record of the app's runs (`urg_storage::launch`, D139), for noticing that the page stopped unexpectedly or
 /// failed to start, and for safe mode. Save `toJson()` after every call, for example to `localStorage`.
 #[wasm_bindgen]

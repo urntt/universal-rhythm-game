@@ -1428,3 +1428,16 @@ fn network_decisions_take_names_and_settings() {
     );
     assert!(crate::network_decision("telemetry", None).is_err());
 }
+
+#[test]
+fn graphics_settings_take_names_and_json() {
+    use urg_platform::graphics::{Cap, PresentMode, Preset};
+    let high = serde_json::to_string(&crate::quality_preset("high").unwrap()).unwrap();
+    assert_eq!(crate::match_quality_preset(&high).unwrap(), Preset::High);
+    let caps = r#"{"global": {"limit": 60}, "play": "unlimited"}"#;
+    assert_eq!(crate::frame_cap(caps, "library").unwrap(), Cap::Limit(60.0));
+    assert_eq!(crate::frame_cap(caps, "play").unwrap(), Cap::Unlimited);
+    assert_eq!(crate::present_mode("fast", r#"["fifo"]"#).unwrap(), PresentMode::Fifo);
+    assert!(crate::quality_preset("extreme").is_err());
+    assert!(crate::present_mode("fast", r#"["triple"]"#).is_err());
+}

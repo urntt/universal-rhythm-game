@@ -8,8 +8,11 @@
 //!   settings page and the device compatibility report.
 //! - [`background`] is what to do when the player leaves the app or a call interrupts it: pause, save the project,
 //!   keep the practice range, render slower or not at all, and resynchronise before going on.
+//! - [`graphics`] is the quality presets, the frame rate caps per screen and the present mode for each vertical
+//!   sync choice.
 //! - [`network`] is whether a request may go out under offline mode and the switch for optional network features.
 
 pub mod background;
 pub mod fallback;
+pub mod graphics;
 pub mod network;

@@ -269,6 +269,10 @@ pub enum ApiError {
     /// `clearCache` take them.
     #[error("invalid cache data: {0}")]
     Cache(serde_json::Error),
+    /// A quality preset, quality settings, frame caps, a screen or a vertical sync choice are not as
+    /// `qualityPreset`, `matchQualityPreset`, `frameCap` and `presentMode` take them.
+    #[error("invalid graphics settings: {0}")]
+    Graphics(serde_json::Error),
     /// A scene, a way of leaving, an interruption, a network purpose or their settings are not as
     /// `respondToLeaving`, `respondToInterruption` and `networkDecision` take them.
     #[error("invalid background data: {0}")]
@@ -2359,6 +2363,50 @@ pub fn network_decision(purpose: &str, settings: Option<&str>) -> Result<urg_pla
         None => urg_platform::network::Settings::default(),
     };
     Ok(urg_platform::network::decide(background_name(purpose)?, &settings))
+}
+
+fn graphics_name<T: serde::de::DeserializeOwned>(name: &str) -> Result<T, ApiError> {
+    serde_json::from_value(serde_json::Value::String(name.to_owned())).map_err(ApiError::Graphics)
+}
+
+/// The settings of a quality preset (`urg_platform::graphics`, D147).
+///
+/// # Errors
+///
+/// [`ApiError::Graphics`] for a name that is not a preset.
+pub fn quality_preset(name: &str) -> Result<urg_platform::graphics::Quality, ApiError> {
+    Ok(urg_platform::graphics::Quality::preset(graphics_name(name)?))
+}
+
+/// The preset that `quality`, JSON, matches after clamping, or custom (D147).
+///
+/// # Errors
+///
+/// [`ApiError::Graphics`] for JSON that is not quality settings.
+pub fn match_quality_preset(quality: &str) -> Result<urg_platform::graphics::Preset, ApiError> {
+    let quality: urg_platform::graphics::Quality = serde_json::from_str(quality).map_err(ApiError::Graphics)?;
+    Ok(quality.clamped().preset_name())
+}
+
+/// The frame rate cap on `screen` under `caps`, JSON (D147).
+///
+/// # Errors
+///
+/// [`ApiError::Graphics`] for caps that are not such JSON or a screen that is not one of the names.
+pub fn frame_cap(caps: &str, screen: &str) -> Result<urg_platform::graphics::Cap, ApiError> {
+    let caps: urg_platform::graphics::FrameCaps = serde_json::from_str(caps).map_err(ApiError::Graphics)?;
+    Ok(caps.cap(graphics_name(screen)?))
+}
+
+/// The present mode for the vertical sync choice among the `supported` ones, a JSON array (D147).
+///
+/// # Errors
+///
+/// [`ApiError::Graphics`] for a choice or modes that are not the names.
+pub fn present_mode(vsync: &str, supported: &str) -> Result<urg_platform::graphics::PresentMode, ApiError> {
+    let supported: Vec<urg_platform::graphics::PresentMode> =
+        serde_json::from_str(supported).map_err(ApiError::Graphics)?;
+    Ok(urg_platform::graphics::present_mode(graphics_name(vsync)?, &supported))
 }
 
 /// The launch record saved as JSON, or a new one.

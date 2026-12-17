@@ -559,4 +559,14 @@ assert.deepEqual(JSON.parse(urg.networkDecision("download", offlineMode)), { dec
 assert.deepEqual(JSON.parse(urg.networkDecision("update_check")), { decision: "allowed" });
 assert.throws(() => urg.networkDecision("telemetry"));
 
+const lowQuality = JSON.parse(urg.qualityPreset("low"));
+assert.equal(lowQuality.anti_aliasing, "off");
+assert.equal(urg.matchQualityPreset(JSON.stringify(lowQuality)), "low");
+assert.equal(urg.matchQualityPreset(JSON.stringify({ ...lowQuality, blur: true })), "custom");
+const caps = JSON.stringify({ global: { limit: 60 }, play: "unlimited" });
+assert.equal(urg.frameCap(caps, "menu"), 60);
+assert.equal(urg.frameCap(caps, "play"), undefined);
+assert.equal(urg.presentMode("adaptive", JSON.stringify(["fifo", "fifo_relaxed"])), "fifo_relaxed");
+assert.throws(() => urg.qualityPreset("extreme"));
+
 console.log("urg-wasm smoke test passed");
