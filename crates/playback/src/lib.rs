@@ -15,6 +15,8 @@
 //!   trajectories, and finds the stretches that need more fingers at once than a player has to spare.
 //! - [`Veil`] says how visible a note is under Hidden, Sudden, fade out and fade in, from how far along its approach
 //!   it is.
+//! - [`ResumeRules`] plans how play picks up after a pause: a countdown, a replay before the pause point and
+//!   judging again from it.
 //!
 //! Positions are song seconds: the time in the audio, with beat 0 at the chart's offset. They can be negative when
 //! the chart starts before the audio.
@@ -39,12 +41,14 @@
 
 mod fingers;
 mod notes;
+mod resume;
 mod timeline;
 mod transport;
 mod veil;
 
 pub use fingers::{AutoFingers, Crowd, Finger, PRESS_SECONDS};
 pub use notes::{NoteIndex, NoteSpan, Place};
+pub use resume::{Phase, Resume, ResumeRules};
 
 pub use timeline::{Accent, Click, Location, MAX_CLICKS, Timeline, Unit};
 pub use transport::{LoopRange, Playhead, Transport};
@@ -67,4 +71,7 @@ pub enum PlaybackError {
         /// Where the loop was to end.
         end: f64,
     },
+    /// A rewind or countdown must be a finite number of seconds, 0 or more.
+    #[error("a rewind or countdown must be a finite number of seconds, 0 or more, not {0}")]
+    InvalidWait(f64),
 }

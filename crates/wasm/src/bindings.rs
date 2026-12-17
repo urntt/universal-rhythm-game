@@ -990,3 +990,63 @@ impl Pacer {
         crate::change_name(self.0.fail(), before).to_owned()
     }
 }
+
+/// How play picks up after a pause, as `urg_playback::Resume` plans it: a countdown with the song held, then a replay
+/// before the pause point without judging, then judging again from the pause point.
+#[wasm_bindgen]
+pub struct Resume(urg_playback::Resume);
+
+#[wasm_bindgen]
+impl Resume {
+    /// The resume from a pause at song position `pausedAt`, playing at `rate`, with `rewind` real seconds of replay
+    /// (3 unless given) after `countdown` real seconds of countdown (0 unless given). The replay starts no earlier
+    /// than `earliest` (0 unless given), unless the pause point itself is earlier.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        #[wasm_bindgen(js_name = pausedAt)] paused_at: f64,
+        rate: f64,
+        rewind: Option<f64>,
+        countdown: Option<f64>,
+        earliest: Option<f64>,
+    ) -> Result<Resume, JsError> {
+        let defaults = urg_playback::ResumeRules::default();
+        urg_playback::ResumeRules {
+            rewind: rewind.unwrap_or(defaults.rewind),
+            countdown: countdown.unwrap_or(defaults.countdown),
+        }
+        .resume(paused_at, rate, earliest.unwrap_or(0.0))
+        .map(Self)
+        .map_err(|error| js_error(&error.into()))
+    }
+
+    /// The song position the replay starts from, where the song is held during the countdown.
+    #[wasm_bindgen(getter)]
+    pub fn from(&self) -> f64 {
+        self.0.from()
+    }
+
+    /// The pause point, where judging picks up.
+    #[wasm_bindgen(getter, js_name = pausedAt)]
+    pub fn paused_at(&self) -> f64 {
+        self.0.paused_at()
+    }
+
+    /// How long the resume lasts in real seconds, until judging picks up.
+    #[wasm_bindgen(getter)]
+    pub fn length(&self) -> f64 {
+        self.0.length()
+    }
+
+    /// Where the resume is `elapsed` real seconds after the player chose to go on, as JSON `{"phase", "position",
+    /// "left"}`: `phase` is `countdown` (the song held at `position`), `replay` (playing without judging) or
+    /// `judging`, and `left` is the real seconds until judging picks up, `null` once it has.
+    pub fn phase(&self, elapsed: f64) -> String {
+        crate::phase_json(self.0.phase(elapsed))
+    }
+
+    /// The whole seconds left until judging picks up, rounded up, to show as the countdown, or `undefined` once it
+    /// has. Play a tick each time it changes.
+    pub fn count(&self, elapsed: f64) -> Option<u32> {
+        self.0.count(elapsed)
+    }
+}

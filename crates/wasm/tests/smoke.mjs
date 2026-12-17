@@ -209,6 +209,15 @@ assert.equal(transport.isPlaying, false);
 transport.setLength(13, 1);
 assert.equal(transport.hasEnded(13), true);
 transport.free();
+const resume = new urg.Resume(10, 1, 3, 1);
+assert.equal(resume.from, 7);
+assert.equal(resume.length, 4);
+assert.equal(JSON.parse(resume.phase(0.5)).phase, "countdown");
+assert.equal(JSON.parse(resume.phase(2)).position, 8);
+assert.equal(resume.count(3.5), 1);
+assert.equal(resume.count(4), undefined);
+assert.throws(() => new urg.Resume(10, 1, -1), /rewind or countdown/);
+resume.free();
 
 // Full-screen key judgment of a judgment-line chart.
 assert.throws(() => timed.keyJudge(1), /judgment lines/);

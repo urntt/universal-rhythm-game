@@ -1061,3 +1061,26 @@ fn suggestions_turn_into_json_or_null() {
     assert!((json["offset"].as_f64().expect("an offset") - 0.03).abs() < 1e-9);
     assert!((json["spread"].as_f64().expect("a spread") - 0.01).abs() < 1e-9);
 }
+
+#[test]
+fn resume_phases_turn_into_json() {
+    let resume = urg_playback::ResumeRules {
+        rewind: 2.0,
+        countdown: 1.0,
+    }
+    .resume(10.0, 1.0, 0.0)
+    .expect("a resume");
+    let phase = |elapsed| serde_json::from_str::<serde_json::Value>(&crate::phase_json(resume.phase(elapsed)));
+    assert_eq!(
+        phase(0.0).expect("JSON"),
+        serde_json::json!({"phase": "countdown", "position": 8.0, "left": 3.0})
+    );
+    assert_eq!(
+        phase(2.0).expect("JSON"),
+        serde_json::json!({"phase": "replay", "position": 9.0, "left": 1.0})
+    );
+    assert_eq!(
+        phase(3.0).expect("JSON"),
+        serde_json::json!({"phase": "judging", "position": 10.0, "left": null})
+    );
+}

@@ -1327,6 +1327,22 @@ pub fn suggestion_json(suggestion: Option<urg_gameplay::calibration::Suggestion>
     serde_json::to_string(&json).expect("a suggestion turns into JSON")
 }
 
+/// A resume phase as the JavaScript API returns it: `{"phase", "position", "left"}`.
+///
+/// # Panics
+///
+/// Never: a phase always turns into JSON.
+#[must_use]
+pub fn phase_json(phase: urg_playback::Phase) -> String {
+    let (name, position, left) = match phase {
+        urg_playback::Phase::Countdown { position, left } => ("countdown", position, Some(left)),
+        urg_playback::Phase::Replay { position, left } => ("replay", position, Some(left)),
+        urg_playback::Phase::Judging { position } => ("judging", position, None),
+    };
+    serde_json::to_string(&serde_json::json!({ "phase": name, "position": position, "left": left }))
+        .expect("a phase turns into JSON")
+}
+
 /// Checks the challenge `conditions`, a JSON array of [`urg_gameplay::challenge::Condition`], against `judgments`,
 /// as the JavaScript API returns the result.
 ///
