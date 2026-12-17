@@ -548,24 +548,28 @@ fn charts_give_their_timeline_and_note_times() {
 fn line_charts_give_a_key_judge() {
     let ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2h[2:1],E\n", None).expect("the chart reads");
     assert!(matches!(
-        ring.key_judge(None, 1.0, None, None),
+        ring.key_judge(None, 1.0, None, None, None),
         Err(ApiError::NoLines(_))
     ));
     let lines = Chart::read(RPE, None).expect("the sample reads");
     assert!(matches!(
-        lines.key_judge(None, 0.0, None, None),
+        lines.key_judge(None, 0.0, None, None, None),
         Err(ApiError::Judge(_))
     ));
     assert!(matches!(
-        lines.key_judge(None, 1.0, Some(0), None),
+        lines.key_judge(None, 1.0, Some(0), None, None),
         Err(ApiError::Judge(_))
     ));
-    let mut zoned = lines.key_judge(None, 1.0, Some(4), None).expect("a zone judge");
+    assert!(matches!(
+        lines.key_judge(None, 1.0, None, None, Some(-1.0)),
+        Err(ApiError::Judge(urg_gameplay::JudgeError::InvalidLimits))
+    ));
+    let mut zoned = lines.key_judge(None, 1.0, Some(4), None, None).expect("a zone judge");
     assert_eq!(zoned.zone_count(), 4);
     assert!(zoned.zones().all(|(_, zone)| zone.is_some_and(|zone| zone < 4)));
     assert!(zoned.press_zone(4, 0.0).is_err());
     zoned.press_zone(3, 0.0).expect("a press");
-    let mut judge = lines.key_judge(None, 1.0, None, None).expect("the first chart");
+    let mut judge = lines.key_judge(None, 1.0, None, None, None).expect("the first chart");
     assert_eq!(judge.zone_count(), 1);
     assert!(judge.note_count() > 0);
     judge.finish();
@@ -603,7 +607,7 @@ fn converted_charts_are_played_with_the_keys_of_their_source() {
     ));
     let json = serde_json::to_string(&keys).expect("JSON");
     let mut judge = lines
-        .key_judge(None, 1.0, None, Some(&json))
+        .key_judge(None, 1.0, None, Some(&json), None)
         .expect("a judge with the source keys");
     assert_eq!(judge.zone_count(), 3);
     // Key 3 misses the Tap of key 1, plays its own Tap and also plays the center Touch.
@@ -618,16 +622,16 @@ fn converted_charts_are_played_with_the_keys_of_their_source() {
     assert_eq!(grades, [Grade::Miss, Grade::Perfect, Grade::Perfect]);
     let one = format!(r#"[{{"id":{},"zone":20}}]"#, keys[0].id.0);
     assert!(matches!(
-        lines.key_judge(None, 1.0, Some(4), Some(&one)),
+        lines.key_judge(None, 1.0, Some(4), Some(&one), None),
         Err(ApiError::Judge(_))
     ));
     assert!(matches!(
-        lines.key_judge(None, 1.0, None, Some("{")),
+        lines.key_judge(None, 1.0, None, Some("{"), None),
         Err(ApiError::NoteZones(_))
     ));
     assert!(
         lines
-            .key_judge(None, 1.0, None, Some("[]"))
+            .key_judge(None, 1.0, None, Some("[]"), None)
             .is_ok_and(|judge| judge.zone_count() == 1)
     );
 }
@@ -735,6 +739,14 @@ fn ring_charts_give_a_ring_judge() {
     assert!(matches!(
         ring.ring_judge(None, -1.0, "keys", "hold", RingRules::default()),
         Err(ApiError::Judge(_))
+    ));
+    let narrow = RingRules {
+        windows: Some(0.0),
+        ..RingRules::default()
+    };
+    assert!(matches!(
+        ring.ring_judge(None, 1.0, "keys", "hold", narrow),
+        Err(ApiError::Judge(urg_gameplay::JudgeError::InvalidWindows(_)))
     ));
     let mut judge = ring
         .ring_judge(None, 1.0, "keys", "hold", RingRules::default())

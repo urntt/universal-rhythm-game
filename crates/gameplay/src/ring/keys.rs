@@ -114,6 +114,29 @@ pub enum JudgeMode {
     Classic,
 }
 
+/// The rules of a [`KeyJudge`] besides how each kind of note is played.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rules {
+    /// The judge mode.
+    pub mode: JudgeMode,
+    /// How strictly grades are kept.
+    pub strictness: Strictness,
+    /// How wide every window is against MajdataPlay's: 1 keeps them, 1.5 makes them half as wide again and 0.5 halves
+    /// them. Offsets are graded as if they were this many times smaller, so the grade bands keep their shares of the
+    /// window, and judgments still give the real offset.
+    pub windows: f64,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            mode: JudgeMode::Modern,
+            strictness: Strictness::Normal,
+            windows: 1.0,
+        }
+    }
+}
+
 /// How [`KeyJudge`] plays each kind of note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Schemes {
@@ -364,6 +387,7 @@ pub struct KeyJudge {
     kinds: Vec<Kind>,
     judgments: Vec<Judgment>,
     strictness: Strictness,
+    windows: f64,
 }
 
 impl KeyJudge {
@@ -390,8 +414,34 @@ impl KeyJudge {
     ///
     /// The same as [`KeyJudge::new`].
     pub fn with_mode(chart: &Chart, rate: f64, schemes: Schemes, mode: JudgeMode) -> Result<Self, JudgeError> {
+        Self::with_rules(
+            chart,
+            rate,
+            schemes,
+            Rules {
+                mode,
+                ..Rules::default()
+            },
+        )
+    }
+
+    /// A judge as [`KeyJudge::new`] gives, with `rules`.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`KeyJudge::new`], and [`JudgeError::InvalidWindows`] when `rules.windows` is not a finite number
+    /// above zero.
+    pub fn with_rules(chart: &Chart, rate: f64, schemes: Schemes, rules: Rules) -> Result<Self, JudgeError> {
+        let Rules {
+            mode,
+            strictness,
+            windows,
+        } = rules;
         if !rate.is_finite() || rate <= 0.0 {
             return Err(JudgeError::InvalidRate(rate));
+        }
+        if !windows.is_finite() || windows <= 0.0 {
+            return Err(JudgeError::InvalidWindows(windows));
         }
         let tempo = &chart.timing.tempo;
         let timeline = Timeline::new(tempo.clone(), chart.timing.offset);
@@ -559,7 +609,8 @@ impl KeyJudge {
             is_classic: mode == JudgeMode::Classic,
             kinds,
             judgments: Vec::new(),
-            strictness: Strictness::Normal,
+            strictness,
+            windows,
             notes,
         };
         for (index, _, trace) in &traces {
@@ -794,7 +845,7 @@ impl KeyJudge {
 
     /// `count` frames of real time in song seconds.
     fn frames(&self, count: f64) -> f64 {
-        count * FRAME * self.rate
+        count * FRAME * self.rate * self.windows
     }
 
     fn any_down(&self) -> bool {
@@ -1057,10 +1108,11 @@ impl KeyJudge {
             return has_moved;
         }
         let offset = (at - trace.judge_at) / self.rate;
+        let graded = offset / self.windows;
         let grade = if self.is_classic {
-            classic_path_grade(offset)
+            classic_path_grade(graded)
         } else {
-            path_timing_grade(offset, trace.stay)
+            path_timing_grade(graded, trace.stay)
         };
         self.push(index, grade, timing_of(Some(offset)), at, Some(offset));
         true
@@ -1189,8 +1241,8 @@ impl KeyJudge {
             None => Grade::Miss,
             Some(_) if note.is_ex => Grade::CriticalPerfect,
             Some(offset) => match note.sensor {
-                Sensor::Touch => Grade::of_touch(offset),
-                _ => Grade::of_tap(offset),
+                Sensor::Touch => Grade::of_touch(offset / self.windows),
+                _ => Grade::of_tap(offset / self.windows),
             }
             .unwrap_or(Grade::Good),
         };
@@ -1239,7 +1291,7 @@ impl KeyJudge {
         if self.is_classic_hold(index) {
             let end = note.end.unwrap_or(note.time);
             let released = (at - end) / self.rate;
-            let frames = released.abs() / FRAME;
+            let frames = released.abs() / FRAME / self.windows;
             let window = CLASSIC_HOLD_RELEASE_WINDOWS[usize::from(released >= 0.0)];
             let (grade, timing, offset) = if frames < window {
                 (grade, timing_of(offset), offset)

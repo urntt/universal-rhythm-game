@@ -211,7 +211,8 @@ impl JsChart {
     /// A key judge for the chart with the ID `chart`, or the first chart, played at `rate`: the full-screen key
     /// mode, or with `zones` (1 to 16) the zone mode with the screen split into that many strips. With
     /// `noteZones`, JSON such as [`Conversion::source_keys`] gives, the notes are given to those zones instead, and
-    /// notes left out or with a `null` zone are played by any key. The chart must have judgment lines.
+    /// notes left out or with a `null` zone are played by any key. `windows` makes every window that many times as
+    /// wide (1 by default). The chart must have judgment lines.
     #[wasm_bindgen(js_name = keyJudge)]
     pub fn key_judge(
         &self,
@@ -219,9 +220,10 @@ impl JsChart {
         chart: Option<String>,
         zones: Option<u8>,
         #[wasm_bindgen(js_name = noteZones)] note_zones: Option<String>,
+        windows: Option<f64>,
     ) -> Result<KeyJudge, JsError> {
         self.0
-            .key_judge(chart.as_deref(), rate, zones, note_zones.as_deref())
+            .key_judge(chart.as_deref(), rate, zones, note_zones.as_deref(), windows)
             .map(|judge| KeyJudge(Recorder::new(judge)))
             .map_err(|error| js_error(&error))
     }
@@ -229,8 +231,8 @@ impl JsChart {
     /// A key judge for the ring chart with the ID `chart`, or the first chart, played at `rate`. `touch` is `auto`,
     /// `any` or `keys` and `slide` is `auto`, `hold` or `keys`, as the player picked them, `mode` is `modern` (the
     /// default) or `classic`, and `buttons` is `keys` (the default, each key plays the notes of its number) or `any`
-    /// (the full-screen key mode), and `strictness` is `normal` (the default), `maji`, `gachi` or `gori`. The chart
-    /// must have ring notes.
+    /// (the full-screen key mode), `strictness` is `normal` (the default), `maji`, `gachi` or `gori`, and `windows`
+    /// makes every window that many times as wide (1 by default). The chart must have ring notes.
     #[wasm_bindgen(js_name = ringJudge)]
     #[expect(
         clippy::too_many_arguments,
@@ -245,6 +247,7 @@ impl JsChart {
         mode: Option<String>,
         buttons: Option<String>,
         strictness: Option<String>,
+        windows: Option<f64>,
     ) -> Result<RingJudge, JsError> {
         self.0
             .ring_judge(
@@ -256,6 +259,7 @@ impl JsChart {
                     mode: mode.as_deref(),
                     buttons: buttons.as_deref(),
                     strictness: strictness.as_deref(),
+                    windows,
                 },
             )
             .map(|judge| RingJudge(Recorder::new(judge)))

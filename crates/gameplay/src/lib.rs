@@ -90,6 +90,12 @@ pub enum JudgeError {
     /// The playback rate must be a finite number above zero.
     #[error("the playback rate must be a finite number above zero, not {0}")]
     InvalidRate(f64),
+    /// The falling judge's limits are finite, not below zero, and each window is inside the next.
+    #[error("the judgment windows must be finite, not below zero, and each inside the next")]
+    InvalidLimits,
+    /// Judgment windows are scaled by a finite number above zero.
+    #[error("windows must be scaled by a finite number above zero, not {0}")]
+    InvalidWindows(f64),
     /// Ring keys are numbered 1 to 8.
     #[error("there is no key {0}; ring keys are numbered 1 to 8")]
     InvalidKey(u8),

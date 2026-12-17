@@ -81,6 +81,49 @@ fn stricter_judges_lower_the_grades_they_do_not_keep() {
 }
 
 #[test]
+fn wider_windows_grade_offsets_as_if_they_were_smaller() {
+    for (windows, close, late) in [(2.0, 0.02, 0.08), (0.5, 0.005, 0.02)] {
+        let rules = Rules {
+            windows,
+            ..Rules::default()
+        };
+        let mut judge = KeyJudge::with_rules(&chart("1,2,3"), 1.0, Schemes::AUTO, rules).unwrap();
+        judge.press(1, close).unwrap();
+        judge.press(2, 0.5 + late).unwrap();
+        judge.finish();
+        assert_eq!(
+            grades(&judge),
+            [
+                (1, Part::Note, Grade::CriticalPerfect),
+                (2, Part::Note, Grade::Perfect3),
+                (3, Part::Note, Grade::Miss),
+            ],
+            "{windows}"
+        );
+        // Offsets stay real, and the missed note waits as long as its scaled window.
+        assert!((judge.judgments()[1].offset.unwrap() - late).abs() < 1e-9);
+        assert!((judge.judgments()[2].at - (1.0 + 9.0 * FRAME * windows)).abs() < 1e-9);
+    }
+    let strict = Rules {
+        strictness: Strictness::Gori,
+        ..Rules::default()
+    };
+    let mut judge = KeyJudge::with_rules(&chart("1"), 1.0, Schemes::AUTO, strict).unwrap();
+    judge.press(1, 0.04).unwrap();
+    assert_eq!(grades(&judge), [(1, Part::Note, Grade::Miss)]);
+    for windows in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let rules = Rules {
+            windows,
+            ..Rules::default()
+        };
+        assert!(matches!(
+            KeyJudge::with_rules(&chart("1"), 1.0, Schemes::AUTO, rules),
+            Err(JudgeError::InvalidWindows(_))
+        ));
+    }
+}
+
+#[test]
 fn grades_keep_fewer_bands_at_each_strictness() {
     use Grade::*;
     let grades = [CriticalPerfect, Perfect2, Perfect3, Great1, Great2, Great3, Good, Miss];

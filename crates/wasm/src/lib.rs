@@ -286,7 +286,7 @@ pub fn detect(bytes: &[u8]) -> Option<Format> {
 
 /// The rules a player picks for a ring judge besides the Touch and slide schemes, by the names the page uses. Each
 /// one left out takes its default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RingRules<'a> {
     /// The judge mode: `modern` (the default) or `classic`.
     pub mode: Option<&'a str>,
@@ -295,6 +295,8 @@ pub struct RingRules<'a> {
     pub buttons: Option<&'a str>,
     /// The strictness: `normal` (the default), `maji`, `gachi` or `gori` (see [`urg_gameplay::ring::Strictness`]).
     pub strictness: Option<&'a str>,
+    /// How many times as wide every window is (see [`urg_gameplay::ring::Rules::windows`]); 1 when `None`.
+    pub windows: Option<f64>,
 }
 
 /// A chart read into memory, with the problems found while reading it.
@@ -691,12 +693,13 @@ impl Chart {
         rate: f64,
         zones: Option<u8>,
         note_zones: Option<&str>,
+        windows: Option<f64>,
     ) -> Result<urg_gameplay::falling::KeyJudge, ApiError> {
         let chart = self.chart(chart)?;
         if chart.lines.is_none() {
             return Err(ApiError::NoLines(chart.id.clone()));
         }
-        let limits = urg_gameplay::falling::Limits::PHIRA;
+        let limits = urg_gameplay::falling::Limits::PHIRA.scaled(windows.unwrap_or(1.0));
         let Some(note_zones) = note_zones else {
             return Ok(urg_gameplay::falling::KeyJudge::with_zones(
                 chart,
@@ -734,8 +737,8 @@ impl Chart {
     /// # Errors
     ///
     /// Returns the errors of [`Chart::chart`] and [`parse_schemes`], [`ApiError::UnknownJudgeMode`] for another
-    /// mode, [`ApiError::UnknownStrictness`] for another strictness, [`ApiError::NoRing`] for a chart without ring notes and [`ApiError::Judge`] for a rate that is not a
-    /// finite number above zero.
+    /// mode, [`ApiError::UnknownStrictness`] for another strictness, [`ApiError::NoRing`] for a chart without ring
+    /// notes and [`ApiError::Judge`] for a rate or a window scale that is not a finite number above zero.
     pub fn ring_judge(
         &self,
         chart: Option<&str>,
@@ -761,7 +764,12 @@ impl Chart {
         if chart.ring.is_none() {
             return Err(ApiError::NoRing(chart.id.clone()));
         }
-        Ok(urg_gameplay::ring::KeyJudge::with_mode(chart, rate, schemes, mode)?.with_strictness(strictness))
+        let rules = urg_gameplay::ring::Rules {
+            mode,
+            strictness,
+            windows: rules.windows.unwrap_or(1.0),
+        };
+        Ok(urg_gameplay::ring::KeyJudge::with_rules(chart, rate, schemes, rules)?)
     }
 
     /// The paths of the resource files the chart holds, in sorted order, relative to the document as its

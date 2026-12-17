@@ -64,6 +64,26 @@ impl Limits {
         bad: 0.22,
         release_tolerance: 0.05,
     };
+
+    /// Whether every limit is a finite number of seconds, none below zero, with the Perfect window inside the Good
+    /// window and that inside the Bad window.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        let all = [self.perfect, self.good, self.bad, self.release_tolerance];
+        all.iter().all(|limit| limit.is_finite() && *limit >= 0.0) && self.perfect <= self.good && self.good <= self.bad
+    }
+
+    /// These limits with the Perfect, Good and Bad windows `factor` times as wide, to loosen or tighten the judge.
+    /// The release tolerance stays, because it is how long a key may be lifted rather than how far a press may miss.
+    #[must_use]
+    pub fn scaled(self, factor: f64) -> Self {
+        Self {
+            perfect: self.perfect * factor,
+            good: self.good * factor,
+            bad: self.bad * factor,
+            ..self
+        }
+    }
 }
 
 impl Default for Limits {
@@ -219,7 +239,8 @@ impl KeyJudge {
     ///
     /// # Errors
     ///
-    /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero.
+    /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero, and
+    /// [`JudgeError::InvalidLimits`] when [`Limits::is_valid`] is false.
     pub fn with_limits(chart: &Chart, rate: f64, limits: Limits) -> Result<Self, JudgeError> {
         Self::with_zones(chart, rate, limits, 1)
     }
@@ -232,8 +253,9 @@ impl KeyJudge {
     ///
     /// # Errors
     ///
-    /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero, and
-    /// [`JudgeError::InvalidZones`] when `zones` is not from 1 to [`MAX_ZONES`].
+    /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero,
+    /// [`JudgeError::InvalidLimits`] when [`Limits::is_valid`] is false and [`JudgeError::InvalidZones`] when `zones`
+    /// is not from 1 to [`MAX_ZONES`].
     pub fn with_zones(chart: &Chart, rate: f64, limits: Limits, zones: u8) -> Result<Self, JudgeError> {
         if !(1..=MAX_ZONES).contains(&zones) {
             return Err(JudgeError::InvalidZones(zones));
@@ -266,6 +288,7 @@ impl KeyJudge {
     /// # Errors
     ///
     /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero,
+    /// [`JudgeError::InvalidLimits`] when [`Limits::is_valid`] is false,
     /// [`JudgeError::InvalidZones`] when `zones` is not from 1 to [`MAX_ZONES`] and [`JudgeError::InvalidZone`] when
     /// `zone_of` returns a zone outside them.
     pub fn with_custom_zones(
@@ -277,6 +300,9 @@ impl KeyJudge {
     ) -> Result<Self, JudgeError> {
         if !rate.is_finite() || rate <= 0.0 {
             return Err(JudgeError::InvalidRate(rate));
+        }
+        if !limits.is_valid() {
+            return Err(JudgeError::InvalidLimits);
         }
         if !(1..=MAX_ZONES).contains(&zones) {
             return Err(JudgeError::InvalidZones(zones));
@@ -940,6 +966,25 @@ mod tests {
     }
 
     #[test]
+    fn scaled_limits_widen_or_narrow_every_window() {
+        let notes = [(1, 2, 2, false), (1, 4, 4, false), (1, 6, 6, false)];
+        let wide = Limits::PHIRA.scaled(1.5);
+        assert!(close(wide.bad, 0.33) && close(wide.release_tolerance, 0.05));
+        let mut judge = KeyJudge::with_limits(&chart(&notes), 1.0, wide).unwrap();
+        tap(&mut judge, 1.1);
+        tap(&mut judge, 2.2);
+        tap(&mut judge, 3.3);
+        judge.finish();
+        let found: Vec<Grade> = judge.judgments().iter().map(|judgment| judgment.grade).collect();
+        assert_eq!(found, [Grade::Perfect, Grade::Good, Grade::Bad]);
+        let mut judge = KeyJudge::with_limits(&chart(&notes), 1.0, Limits::PHIRA.scaled(0.5)).unwrap();
+        tap(&mut judge, 1.05);
+        judge.finish();
+        let found: Vec<Grade> = judge.judgments().iter().map(|judgment| judgment.grade).collect();
+        assert_eq!(found, [Grade::Good, Grade::Miss, Grade::Miss]);
+    }
+
+    #[test]
     fn taps_are_graded_by_how_far_the_press_is() {
         // Taps at 1 s, 2 s, 3 s, 4 s and 5 s.
         let notes = [
@@ -1135,6 +1180,26 @@ mod tests {
         judge.release(2.5).unwrap();
         assert_eq!(judge.keys_down(), 0);
         assert_eq!(Limits::default(), Limits::PHIRA);
+        for limits in [
+            Limits {
+                bad: f64::NAN,
+                ..Limits::PHIRA
+            },
+            Limits {
+                perfect: -0.01,
+                ..Limits::PHIRA
+            },
+            Limits {
+                good: 0.3,
+                ..Limits::PHIRA
+            },
+            Limits::PHIRA.scaled(-1.0),
+        ] {
+            assert!(matches!(
+                KeyJudge::with_limits(&chart, 1.0, limits),
+                Err(JudgeError::InvalidLimits)
+            ));
+        }
         let mut without_lines = chart.clone();
         without_lines.lines = None;
         assert_eq!(KeyJudge::new(&without_lines, 1.0).unwrap().note_count(), 0);
