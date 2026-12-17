@@ -221,7 +221,7 @@ impl ChartFormat for Simai {
             .get("wholebpm")
             .and_then(|value| Rational::parse_decimal(value).ok())
             .filter(|bpm| bpm.is_positive())
-            .unwrap_or_else(|| Rational::from_integer(120));
+            .unwrap_or_else(|| Rational::from_integer(parse::FALLBACK_BPM));
 
         let mut source_map = SourceMap::new();
         let mut seen = BTreeSet::new();
@@ -241,7 +241,7 @@ impl ChartFormat for Simai {
             }
             let section = format!("inote_{index}");
             let mut ids = IdAllocator::new();
-            let parsed = parse::parse_chart(&command.value, command.position, &section, &mut ids);
+            let parsed = parse::parse_chart(&command.value, command.position, &section, &mut ids, fallback_bpm);
             diagnostics.extend(parsed.diagnostics);
             let tempo = if parsed.tempo.is_empty() {
                 TempoMap::constant(fallback_bpm)
@@ -506,6 +506,60 @@ mod tests {
         assert_eq!(document.charts[1].designer, "Bob");
         assert_eq!(expert.timing.offset, Rational::new(1, 4).unwrap());
         assert_eq!(output.source_map.len(), 7 + 9);
+    }
+
+    #[test]
+    fn describes_itself() {
+        assert_eq!(
+            (Simai.id(), Simai.name(), Simai.file_extensions()),
+            ("simai", "Simai (maidata.txt)", &["txt"][..])
+        );
+    }
+
+    #[test]
+    fn whole_bpm_starts_a_chart_without_its_own() {
+        let output = Simai.import(b"&title=T\n&wholebpm=180\n&inote_1={4}1,2,E\n").unwrap();
+        let tempo = &output.document.charts[0].timing.tempo;
+        assert_eq!(tempo.changes()[0].bpm, Rational::from_integer(180));
+        assert_eq!(
+            output.diagnostics[0].message,
+            "notes come before the first `(bpm)`; assuming 180 BPM"
+        );
+        // A difficulty with no notes and no `(bpm)` gets it too.
+        let output = Simai.import(b"&title=T\n&wholebpm=90\n&inote_1=E\n").unwrap();
+        assert_eq!(
+            output.document.charts[0].timing.tempo.changes()[0].bpm,
+            Rational::from_integer(90)
+        );
+        let output = Simai.import(b"&title=T\n&wholebpm=fast\n&inote_1={4}1,2,E\n").unwrap();
+        let tempo = &output.document.charts[0].timing.tempo;
+        assert_eq!(tempo.changes()[0].bpm, Rational::from_integer(120));
+    }
+
+    #[test]
+    fn charts_beyond_seven_difficulties_are_skipped() {
+        let mut document = Simai.import(b"&title=T\n&inote_1=(120){4}1,E\n").unwrap().document;
+        let chart = document.charts[0].clone();
+        document.charts = (0..8)
+            .map(|index| {
+                let mut chart = chart.clone();
+                chart.id = format!("extra{index}");
+                chart.extensions = urg_urc::Extensions::new();
+                chart
+            })
+            .collect();
+        let exported = Simai.export(&document, &ExportOptions::default()).unwrap();
+        let codes: Vec<&str> = exported.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(
+            codes
+                .iter()
+                .filter(|code| **code == "simai.export.assigned_difficulty")
+                .count(),
+            7
+        );
+        assert_eq!(codes.last(), Some(&"simai.export.too_many_charts"));
+        let text = String::from_utf8(exported.bytes).unwrap();
+        assert!(text.contains("&inote_7=") && !text.contains("&inote_8="), "{text}");
     }
 
     #[test]

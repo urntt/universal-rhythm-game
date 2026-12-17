@@ -68,7 +68,7 @@
 
 | 代码 | 级别 | 含义 |
 | --- | --- | --- |
-| `simai.missing_bpm` / `simai.late_first_bpm` | 警告 | 缺少 BPM，或第一个 BPM 出现在音符之后 |
+| `simai.missing_bpm` / `simai.late_first_bpm` | 警告 | 第一个 `(bpm)` 之前就有音符，这些音符按 `&wholebpm` 的数值计（没有或无法读取时按 120）；或第一个 BPM 出现在音符之后 |
 | `simai.invalid_bpm` / `simai.invalid_division` / `simai.invalid_speed` | 错误 | BPM、拍号或变速数值无法读取 |
 | `simai.invalid_offset` | 警告 | `&first` 无法读取，按 0 处理 |
 | `simai.invalid_signature` | 警告 | `\|\|s` 后面不是 `3/4` 这样的拍号，读不出的部分按 4 处理 |

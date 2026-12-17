@@ -17,8 +17,8 @@ use urg_urc::{Extensions, IdAllocator};
 
 use crate::{EXTENSION_VERSION, FORMAT_ID};
 
-/// The fallback tempo when a chart has notes before its first `(bpm)`.
-const FALLBACK_BPM: i64 = 120;
+/// The tempo for notes before a chart's first `(bpm)` when the file has no usable `&wholebpm` either.
+pub(crate) const FALLBACK_BPM: i64 = 120;
 
 /// A parsed difficulty.
 #[derive(Debug, Clone, Default)]
@@ -651,6 +651,7 @@ struct State<'a> {
     step: Rational,
     chart: ParsedChart,
     ids: &'a mut IdAllocator,
+    fallback_bpm: Rational,
     warned_missing_bpm: bool,
 }
 
@@ -664,12 +665,15 @@ impl State<'_> {
             self.chart.diagnostics.push(
                 Diagnostic::warning(
                     "simai.missing_bpm",
-                    format!("notes come before the first `(bpm)`; assuming {FALLBACK_BPM} BPM"),
+                    format!(
+                        "notes come before the first `(bpm)`; assuming {} BPM",
+                        self.fallback_bpm
+                    ),
                 )
                 .at(position),
             );
         }
-        let bpm = Rational::from_integer(FALLBACK_BPM);
+        let bpm = self.fallback_bpm;
         self.set_bpm(bpm);
         bpm
     }
@@ -748,8 +752,15 @@ impl State<'_> {
     }
 }
 
-/// Parses the text of one difficulty. `start` is where the text begins in the file, used for diagnostics.
-pub fn parse_chart(text: &str, start: TextPosition, section: &str, ids: &mut IdAllocator) -> ParsedChart {
+/// Parses the text of one difficulty. `start` is where the text begins in the file, used for diagnostics, and
+/// `fallback_bpm` is the tempo of notes that come before the first `(bpm)`.
+pub fn parse_chart(
+    text: &str,
+    start: TextPosition,
+    section: &str,
+    ids: &mut IdAllocator,
+    fallback_bpm: Rational,
+) -> ParsedChart {
     let mut chars = Vec::with_capacity(text.len());
     let mut position = start;
     for c in text.chars() {
@@ -774,6 +785,7 @@ pub fn parse_chart(text: &str, start: TextPosition, section: &str, ids: &mut IdA
         step: Rational::ONE,
         chart: ParsedChart::default(),
         ids,
+        fallback_bpm,
         warned_missing_bpm: false,
     };
     let mut token: Vec<(char, TextPosition)> = Vec::new();
@@ -969,7 +981,13 @@ mod tests {
 
     fn parse(text: &str) -> ParsedChart {
         let mut ids = IdAllocator::new();
-        parse_chart(text, TextPosition { line: 1, column: 1 }, "inote_1", &mut ids)
+        parse_chart(
+            text,
+            TextPosition { line: 1, column: 1 },
+            "inote_1",
+            &mut ids,
+            Rational::from_integer(FALLBACK_BPM),
+        )
     }
 
     fn r(num: i128, den: i128) -> Rational {

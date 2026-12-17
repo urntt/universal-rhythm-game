@@ -1160,6 +1160,61 @@ mod tests {
     }
 
     #[test]
+    fn broken_parts_are_skipped_with_warnings() {
+        let chart = r#"{
+  "BPMList": [{"bpm": 100, "startTime": [2, 0, 1]}],
+  "judgeLineList": [{"eventLayers": [{"moveXEvents": [
+      5,
+      {"startTime": [0, 0, 1]},
+      {"startTime": [0, 0, 1], "endTime": [1, 0, 1], "start": "far", "end": 1},
+      {"startTime": [0, 0, 1], "endTime": [1, 0, 1], "start": 0, "end": 1, "easingType": 99},
+      {"startTime": [1.5, 0, 1], "endTime": [2, 0, 1], "start": 1, "end": 2}
+    ]}],
+    "notes": [3, {"type": 1}, {"startTime": [1, 0, 1], "type": 9}]}]
+}"#;
+        let output = Rpe.import(chart.as_bytes()).expect("reads");
+        let mut codes: Vec<&str> = output.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        codes.sort_unstable();
+        assert_eq!(
+            codes,
+            [
+                "rpe.invalid_event",
+                "rpe.invalid_event_value",
+                "rpe.invalid_note",
+                "rpe.invalid_time",
+                "rpe.invalid_time",
+                "rpe.late_first_bpm",
+                "rpe.missing_meta",
+                "rpe.unknown_easing",
+                "rpe.unknown_note_type",
+            ]
+        );
+        let chart = &output.document.charts[0];
+        assert_eq!(chart.timing.tempo.changes()[0].beat, Rational::ZERO);
+        let line = &chart.lines.as_ref().expect("lines").lines[0];
+        // The unknown easing reads as linear, and a fractional whole part of a time is kept.
+        let starts: Vec<Rational> = line.layers[0].move_x.iter().map(|event| event.start).collect();
+        assert_eq!(starts, [Rational::ZERO, Rational::new(3, 2).unwrap()]);
+        assert_eq!(line.notes.len(), 1);
+        assert_eq!(line.notes[0].kind, LineNoteKind::Tap);
+        // Both unknown numbers are written back as they were.
+        let exported = Rpe.export(&output.document, &ExportOptions::default()).expect("writes");
+        let text = String::from_utf8(exported.bytes).expect("UTF-8");
+        assert!(text.contains("\"easingType\":99"), "{text}");
+        assert!(text.contains("\"type\":9,"), "{text}");
+
+        let output = Rpe.import(br#"{"BPMList": [], "META": {}}"#).expect("reads");
+        let codes: Vec<&str> = output.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert!(codes.contains(&"rpe.missing_lines"), "{codes:?}");
+        assert!(
+            output.document.charts[0]
+                .lines
+                .as_ref()
+                .is_none_or(|lines| lines.lines.is_empty())
+        );
+    }
+
+    #[test]
     fn invalid_json_reports_a_position() {
         let Err(FormatError::Unreadable {
             location: Some(Location::Text { position, .. }),
