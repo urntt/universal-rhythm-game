@@ -12,6 +12,7 @@
 //!   and which are left over, and how frames are laid out as sprite sheets.
 //! - [`urs`] reads and writes `.urs` resource packs: who made them and under what licence, how each skin part looks
 //!   or sounds, where the play screen's widgets go, and the app theme they bring.
+//! - [`skin_edit`] makes the skin editor's edits to a `.urs` pack, with undo and redo, and places dragged widgets.
 //!
 //! The host loads and draws the files; this crate decides which files to use, so that every platform chooses the
 //! same way.
@@ -20,5 +21,6 @@ pub mod colors;
 pub mod conversion;
 pub mod phira;
 pub mod skin;
+pub mod skin_edit;
 pub mod theme;
 pub mod urs;

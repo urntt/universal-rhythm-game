@@ -735,6 +735,9 @@ assert.throws(() => urg.readPluginPackage(new Uint8Array()), /plugin package/);
 assert.throws(() => urg.readResourcePack(new Uint8Array()), /resource pack/);
 const hud = { id: "neon", name: "Neon", hud: { combo: { anchor: "top" } } };
 assert.deepEqual(JSON.parse(urg.hudLayout(JSON.stringify(hud), 200, 100)), { combo: [100, 0] });
+const skinStep = JSON.stringify({ kind: "edit", edit: { kind: "theme", theme: null } });
+assert.equal(JSON.parse(urg.skinEditorStep(undefined, JSON.stringify(hud), skinStep)).changed, false);
+assert.equal(JSON.parse(urg.dropWidget(JSON.stringify({ anchor: "center" }), 90, 90, 100, 100)).anchor, "bottom_right");
 const language = urg.chooseLanguage(undefined, JSON.stringify(["zh-CN"]), JSON.stringify(["en", "zh-Hans"]));
 assert.deepEqual(JSON.parse(language), {
     language: "zh-Hans",

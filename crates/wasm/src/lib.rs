@@ -270,6 +270,10 @@ pub enum ApiError {
     /// A `.urs` resource pack cannot be read (D208).
     #[error(transparent)]
     ResourcePack(#[from] urg_resources::urs::PackError),
+    /// A skin editing session, a pack, a step or a placement is not JSON as `skinEditorStep` and `dropWidget` take
+    /// them (D209).
+    #[error("invalid skin edit: {0}")]
+    SkinEdit(serde_json::Error),
     /// A `.urs` pack description is not JSON as `hudLayout` takes it (D208).
     #[error("invalid resource pack description: {0}")]
     ResourcePackJson(serde_json::Error),
@@ -3583,6 +3587,87 @@ pub fn hud_layout(
         .filter(|(_, placement)| placement.is_shown)
         .map(|(&widget, placement)| (widget, placement.position(width, height)))
         .collect())
+}
+
+/// One step of the skin editor (D209).
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum SkinEditorStep {
+    /// Make an edit.
+    Edit {
+        /// The edit.
+        edit: urg_resources::skin_edit::Edit,
+    },
+    /// Undo the last edit.
+    Undo,
+    /// Redo the last undone edit.
+    Redo,
+}
+
+/// A skin editing session after a step, and how many edits can be undone and redone (D209).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SkinEditorView {
+    /// The session, to pass to the next step; its `description` is the pack as it stands.
+    pub session: urg_resources::skin_edit::Session,
+    /// How many edits can be undone.
+    pub undo: usize,
+    /// How many undone edits can be redone.
+    pub redo: usize,
+    /// Whether the step did anything: an undo or a redo with nothing to undo or redo does not.
+    pub changed: bool,
+}
+
+/// The skin editing session `session`, JSON, after `step`; a session left out starts editing the `.urs`
+/// description `description` (D209).
+///
+/// # Errors
+///
+/// [`ApiError::SkinEdit`] for a session, a description or a step that is not such JSON.
+pub fn skin_editor_step(
+    session: Option<&str>,
+    description: Option<&str>,
+    step: &str,
+) -> Result<SkinEditorView, ApiError> {
+    use urg_resources::skin_edit::Session;
+    let mut session: Session = match (session, description) {
+        (Some(session), _) => serde_json::from_str(session).map_err(ApiError::SkinEdit)?,
+        (None, Some(description)) => Session::new(serde_json::from_str(description).map_err(ApiError::SkinEdit)?),
+        (None, None) => Session::new(serde_json::from_str("{}").map_err(ApiError::SkinEdit)?),
+    };
+    let step: SkinEditorStep = serde_json::from_str(step).map_err(ApiError::SkinEdit)?;
+    let before = session.counts();
+    let changed = match step {
+        SkinEditorStep::Edit { edit } => {
+            session.apply(edit);
+            session.counts() != before
+        }
+        SkinEditorStep::Undo => session.undo(),
+        SkinEditorStep::Redo => session.redo(),
+    };
+    let (undo, redo) = session.counts();
+    Ok(SkinEditorView {
+        session,
+        undo,
+        redo,
+        changed,
+    })
+}
+
+/// Where a widget placed as `placement`, JSON, goes when dropped with its anchor point at `x`, `y` on a screen
+/// `width` by `height` (D209).
+///
+/// # Errors
+///
+/// [`ApiError::SkinEdit`] for a placement that is not such JSON.
+pub fn drop_widget(
+    placement: &str,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<urg_resources::urs::Placement, ApiError> {
+    let placement = serde_json::from_str(placement).map_err(ApiError::SkinEdit)?;
+    Ok(urg_resources::skin_edit::drop_at(&placement, [x, y], width, height))
 }
 
 /// The library search `query`, JSON, as the query of a web address (`urg_protocol::catalog`, D200).

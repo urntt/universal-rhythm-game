@@ -691,6 +691,28 @@ pub fn hud_layout(description: &str, width: f64, height: f64) -> Result<String, 
     serde_json::to_string(&layout).map_err(|error| js_error(&error.into()))
 }
 
+/// The skin editor after one step (D209), as JSON `{session, undo, redo, changed}`. `session` is the one a previous
+/// call returned, or left out to start editing the `.urs` pack description `description`; `session.description` is
+/// the pack as it stands. `step` is `{"kind": "undo"}`, `{"kind": "redo"}` or `{"kind": "edit", edit}`, with `edit`
+/// such as `{"kind": "look", "part": "tap", "look": {"image": "tap.png"}}`, `{"kind": "placement", "widget":
+/// "combo", "placement": null}`, `{"kind": "theme", "theme": null}` or `{"kind": "details", "details": {name,
+/// author, version, license}}`. Throws for JSON that is not such a session, description or step.
+#[wasm_bindgen(js_name = skinEditorStep)]
+pub fn skin_editor_step(session: Option<String>, description: Option<String>, step: &str) -> Result<String, JsError> {
+    let view =
+        crate::skin_editor_step(session.as_deref(), description.as_deref(), step).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&view).map_err(|error| js_error(&error.into()))
+}
+
+/// Where a widget goes when dragged and dropped with its anchor point at `x`, `y` on a screen `width` by `height`
+/// (D209), as JSON `{anchor, offset, scale, is_shown}`: measured from the nearest of the screen's nine points, with
+/// the scale and whether it is shown kept from `placement`.
+#[wasm_bindgen(js_name = dropWidget)]
+pub fn drop_widget(placement: &str, x: f64, y: f64, width: f64, height: f64) -> Result<String, JsError> {
+    let placement = crate::drop_widget(placement, x, y, width, height).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&placement).map_err(|error| js_error(&error.into()))
+}
+
 /// Reads a Phira resource pack (D192). `info` is the bytes of its `info.yml` and `files` a JSON array of the file
 /// names in the pack's root. Returns JSON `{info, provides, missing, perfect_color, good_color}`: the settings with
 /// Phira's defaults filled in (colours as `0xAARRGGBB`), the skin components the files provide, the note and hit

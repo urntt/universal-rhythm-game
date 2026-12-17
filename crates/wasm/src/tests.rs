@@ -2369,3 +2369,29 @@ fn resource_packs_read_and_lay_out_their_widgets() {
     assert!(matches!(read_resource_pack(b""), Err(ApiError::ResourcePack(_))));
     assert!(matches!(hud_layout("{}", 1.0, 1.0), Err(ApiError::ResourcePackJson(_))));
 }
+
+#[test]
+fn the_skin_editor_undoes_and_places_widgets() {
+    use crate::{drop_widget, skin_editor_step};
+    let description = r#"{"id": "neon", "name": "Neon"}"#;
+    let edit = r#"{"kind": "edit", "edit": {"kind": "look", "part": "tap", "look": {"image": "tap.png"}}}"#;
+    let view = skin_editor_step(None, Some(description), edit).expect("the edit applies");
+    assert!(view.changed);
+    assert_eq!((view.undo, view.redo), (1, 0));
+    let session = serde_json::to_string(&view.session).unwrap();
+    let view = skin_editor_step(Some(&session), None, r#"{"kind": "undo"}"#).unwrap();
+    assert!(view.changed && view.session.description().parts.is_empty());
+    let session = serde_json::to_string(&view.session).unwrap();
+    assert!(
+        !skin_editor_step(Some(&session), None, r#"{"kind": "undo"}"#)
+            .unwrap()
+            .changed
+    );
+    assert!(matches!(skin_editor_step(None, None, "{}"), Err(ApiError::SkinEdit(_))));
+    let placed = drop_widget(r#"{"anchor": "center"}"#, 10.0, 10.0, 100.0, 100.0).unwrap();
+    assert_eq!(placed.anchor, urg_resources::urs::Anchor::TopLeft);
+    assert!(matches!(
+        drop_widget("1", 0.0, 0.0, 1.0, 1.0),
+        Err(ApiError::SkinEdit(_))
+    ));
+}
