@@ -106,6 +106,8 @@ fn volumes_add_up_and_pans_add_and_clamp() {
     assert!(close(voice.right, amplitude(-20.0)), "fully right at -20 dB");
     assert!(close(voice.left, 0.0));
     assert_eq!(pan_law(-1.0), (1.0, 0.0));
+    assert_eq!(pan_law(f64::NAN), pan_law(0.0));
+    assert_eq!(pan_law(f64::INFINITY), pan_law(1.0));
     assert_eq!(amplitude(SILENT_DB), 0.0);
     assert_eq!(amplitude(f64::NAN), 0.0);
     assert!(close(amplitude(-20.0), 0.1));
@@ -316,4 +318,17 @@ fn check_lists_effects_out_of_range() {
     let json = serde_json::to_value(&mix).unwrap();
     assert_eq!(json["tracks"][0]["clips"][0]["effects"][0]["kind"], "low_pass");
     assert!(serde_json::to_value(Mix::default()).unwrap().get("effects").is_none());
+}
+
+proptest::proptest! {
+    /// The equal-power law keeps the total power of a pan at that of one side fully panned, and moves sound from
+    /// left to right as the pan goes up.
+    #[test]
+    fn panning_keeps_the_power_and_moves_the_sound(pan in -1.0f64..=1.0, more in 0.0f64..=1.0) {
+        let (left, right) = pan_law(pan);
+        proptest::prop_assert!((left * left + right * right - 1.0).abs() < 1e-12);
+        proptest::prop_assert!(left >= -1e-12 && right >= -1e-12);
+        let (further_left, further_right) = pan_law((pan + more).min(1.0));
+        proptest::prop_assert!(further_left <= left + 1e-12 && further_right >= right - 1e-12);
+    }
 }

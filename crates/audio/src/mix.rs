@@ -497,9 +497,12 @@ pub fn amplitude(db: f64) -> f64 {
     }
 }
 
-/// The left and right gains of a pan from −1 to 1, by the equal-power law.
+/// The left and right gains of a pan from −1 to 1, by the equal-power law. A pan that isn't a number is taken as
+/// the centre, as [`amplitude`] takes such a volume as silence, so that one bad setting can't turn the whole mix
+/// into noise that isn't a number.
 pub fn pan_law(pan: f64) -> (f64, f64) {
-    let angle = (pan.clamp(-1.0, 1.0) + 1.0) * std::f64::consts::FRAC_PI_4;
+    let pan = if pan.is_nan() { 0.0 } else { pan.clamp(-1.0, 1.0) };
+    let angle = (pan + 1.0) * std::f64::consts::FRAC_PI_4;
     (angle.cos(), angle.sin())
 }
 
