@@ -3461,3 +3461,60 @@ fn a_copied_chart_shares_its_lines_until_one_changes() {
         chart.document().charts[0].lines.as_ref().expect("lines").lines[0].z_order
     );
 }
+
+#[test]
+fn line_frames_say_what_is_drawn_as_the_notes_are_played() {
+    let chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    let scene = chart.line_scene(None).expect("the sample has lines");
+    let auto = crate::line_frame(&scene, 0.0, None).expect("a frame");
+    let places: Vec<(u64, f64, f64)> = auto.lines.iter().map(|line| (line.id, line.x, line.y)).collect();
+    assert_eq!(
+        places,
+        [(1, 0.0, -250.0), (2, 0.0, -150.0)],
+        "lines are where linePoses puts them"
+    );
+    let note = |frame: &crate::LineFrameView, id: u64| frame.notes.iter().find(|note| note.id == id).cloned();
+    let tap = note(&auto, 3).expect("the first Tap is coming");
+    assert_eq!((tap.line, tap.x, tap.is_mirrored, tap.opacity), (1, -375.0, false, 1.0));
+    assert!(
+        tap.y > -250.0 && tap.hold.is_none(),
+        "it comes down from above its line"
+    );
+    let hold = note(&auto, 5).and_then(|note| note.hold).expect("the Hold is coming");
+    assert!(hold.has_head);
+
+    assert_eq!(
+        crate::line_frame(&scene, 0.0, Some("{}")).expect("a frame"),
+        auto,
+        "before any note's time, auto play and nothing played look the same"
+    );
+    let played = crate::line_frame(&scene, 0.0, Some(r#"{"3": "hit", "5": "missed"}"#)).expect("a frame");
+    assert!(note(&played, 3).is_none(), "a Tap that was hit is not drawn");
+    assert_eq!(
+        note(&played, 5).map(|note| note.opacity),
+        Some(0.5),
+        "a missed Hold is drawn faded"
+    );
+    assert_eq!(
+        crate::line_frame(&scene, 0.5, None)
+            .expect("a frame")
+            .notes
+            .iter()
+            .find(|note| note.id == 3),
+        None,
+        "auto play has hit the first Tap by then"
+    );
+
+    assert!(matches!(
+        crate::line_frame(&scene, f64::NAN, None),
+        Err(crate::ApiError::FrameTime(_))
+    ));
+    for played in ["[", r#"{"3": "played"}"#] {
+        assert!(matches!(
+            crate::line_frame(&scene, 0.0, Some(played)),
+            Err(crate::ApiError::NotesPlayed(_))
+        ));
+    }
+    let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,E\n", None).expect("a Simai chart reads");
+    assert!(matches!(ring.line_scene(None), Err(crate::ApiError::NoLines(_))));
+}

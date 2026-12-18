@@ -2178,6 +2178,7 @@ dependencies = [
  "urg-playback",
  "urg-plugin",
  "urg-protocol",
+ "urg-renderer",
  "urg-resources",
  "urg-storage",
  "urg-ui",

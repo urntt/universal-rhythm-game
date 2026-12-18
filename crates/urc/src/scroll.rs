@@ -39,7 +39,7 @@ use urg_core::{Rational, TempoMap};
 
 use crate::animation::Track;
 use crate::expression::Inputs;
-use crate::line::{DEFAULT_CANVAS_HEIGHT, EventLayer};
+use crate::line::{DEFAULT_CANVAS_HEIGHT, Easing, EventLayer};
 
 /// How far a note travels per second at speed 1, in canvas units: Phira's ratio between RPE speed and its screen,
 /// on the default canvas, [`DEFAULT_CANVAS_HEIGHT`] units high (from prpr's `SPEED_RATIO`).
@@ -74,22 +74,58 @@ const TOUCH: f64 = 1e-9;
 const BISECTIONS: u32 = 60;
 
 /// The distance a judgment line has scrolled, for one line and one tempo map.
+///
+/// It keeps its own copy of the speed events and the tempo, with their beats as floats, so it can be kept apart from
+/// the chart, such as by a renderer that a web page holds on to, and reads them without converting beats on every
+/// step of the integration (D296).
 #[derive(Debug, Clone)]
-pub struct Scroll<'a> {
-    tracks: Vec<Track<'a>>,
+pub struct Scroll {
+    /// Each layer's numeric speed events, sorted by start.
+    tracks: Vec<Vec<Speed>>,
     /// The beats where the speed curve or the tempo may change, sorted, with the distance scrolled at each.
     knots: Vec<(f64, f64)>,
-    tempo: &'a TempoMap,
+    /// The beat of each tempo change, sorted, with the seconds per beat from it on.
+    tempo: Vec<(f64, f64)>,
 }
 
-impl<'a> Scroll<'a> {
+/// A speed event, with its beats as floats.
+#[derive(Debug, Clone)]
+struct Speed {
+    start: f64,
+    end: f64,
+    from: f64,
+    to: f64,
+    easing: Easing,
+}
+
+impl Scroll {
     /// Reads the speed events of `layers` under `tempo`.
-    pub fn new(layers: &'a [EventLayer], tempo: &'a TempoMap) -> Self {
-        let tracks: Vec<Track<'a>> = layers.iter().map(|layer| Track::new(&layer.speed)).collect();
+    pub fn new(layers: &[EventLayer], tempo: &TempoMap) -> Self {
+        let tracks: Vec<Vec<Speed>> = layers
+            .iter()
+            .map(|layer| {
+                Track::new(&layer.speed)
+                    .events()
+                    .iter()
+                    .map(|&(event, from, to)| Speed {
+                        start: event.start.to_f64(),
+                        end: event.end.to_f64(),
+                        from,
+                        to,
+                        easing: event.easing.clone(),
+                    })
+                    .collect()
+            })
+            .collect();
+        let tempo: Vec<(f64, f64)> = tempo
+            .changes()
+            .iter()
+            .map(|change| (change.beat.to_f64(), 60.0 / change.bpm.to_f64()))
+            .collect();
         let mut beats: Vec<f64> = vec![0.0];
         for track in &tracks {
-            for (event, _, _) in track.events() {
-                let (start, end) = (event.start.to_f64(), event.end.to_f64());
+            for event in track {
+                let (start, end) = (event.start, event.end);
                 beats.extend([start, end]);
                 // Integration needs a smooth curve between knots, so the curve's sharp bends are knots too.
                 beats.extend(
@@ -101,7 +137,7 @@ impl<'a> Scroll<'a> {
                 );
             }
         }
-        beats.extend(tempo.changes().iter().map(|change| change.beat.to_f64()));
+        beats.extend(tempo.iter().map(|&(beat, _)| beat));
         beats.retain(|beat| beat.is_finite());
         beats.sort_by(f64::total_cmp);
         beats.dedup();
@@ -268,25 +304,19 @@ impl<'a> Scroll<'a> {
     }
 
     fn seconds_per_beat(&self, beat: f64) -> f64 {
-        let changes = self.tempo.changes();
-        let index = changes.partition_point(|change| change.beat.to_f64() <= beat);
-        let change = match index {
-            0 => &changes[0],
-            index => &changes[index - 1],
-        };
-        60.0 / change.bpm.to_f64()
+        let index = self.tempo.partition_point(|&(change, _)| change <= beat);
+        self.tempo[index.saturating_sub(1)].1
     }
 }
 
-/// The value of `track` at `beat`, as [`Track::value`] gives it for a rational beat.
-fn value(track: &Track<'_>, beat: f64) -> Option<f64> {
-    let events = track.events();
-    let started = events.partition_point(|(event, _, _)| event.start.to_f64() <= beat);
-    let &(event, from, to) = match started {
+/// The value of a layer's speed `events` at `beat`, as [`Track::value`] gives it for a rational beat.
+fn value(events: &[Speed], beat: f64) -> Option<f64> {
+    let started = events.partition_point(|event| event.start <= beat);
+    let event = match started {
         0 => events.first()?,
         index => &events[index - 1],
     };
-    let (start, end) = (event.start.to_f64(), event.end.to_f64());
+    let (start, end, from, to) = (event.start, event.end, event.from, event.to);
     if beat < start {
         return Some(from);
     }

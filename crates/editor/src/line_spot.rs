@@ -62,7 +62,7 @@ pub fn nearest_line(poses: &[LinePose], x: f64, y: f64) -> Option<LineSpot> {
 /// spot's line, has scrolled `spot.height` further, or `None` when it never does.
 ///
 /// Notes on either side come towards the line as it scrolls forward, so the side does not change the beat.
-pub fn spot_beat(scroll: &Scroll<'_>, spot: &LineSpot, now: Rational) -> Option<f64> {
+pub fn spot_beat(scroll: &Scroll, spot: &LineSpot, now: Rational) -> Option<f64> {
     scroll.beat_at(scroll.distance(now) + spot.height, now)
 }
 

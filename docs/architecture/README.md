@@ -45,7 +45,7 @@ crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资
 crates/plugin (urg-plugin)：插件系统，目前是插件包的读取与清单、权限授予、依赖检查与加载顺序、更新检查与版本回退，不依赖其他项目包
 crates/protocol (urg-protocol)：网络协议与共享数据类型，目前是外部制谱器实时预览的消息、版本协商与授权，以及分享链接，不依赖其他包
 crates/ui (urg-ui)：界面文字，目前是富文本标记、逐字歌词和字体回退，不依赖其他项目包
-crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、ui、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器以及 crates/urc
+crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、ui、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器、renderer 以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -220,7 +220,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `lines::LineScene` 按 Phira 绘制判定线谱面的行为实现（只参照行为，不使用其代码）。`frame(时刻, 音符状态)` 给出每条判定线的位置、角度和外观，以及每个音符在屏幕上的中心、角度、是否在线下翻转、宽度、不透明度和 Hold 的长度；`auto_frame` 按自动演示的状态给出。
 - 音符离线的距离为线从现在卷动到音符拍位的距离乘音符速度和 `y` 控制曲线，加上 `y_offset` 乘速度；控制曲线按卷动到音符的距离加 `y_offset` 读取。沿线位置为 `position_x` 乘 `position_x` 控制曲线和倾斜系数；宽度为画布宽度的 `NOTE_WIDTH` 倍乘 `size` 与 `size` 控制曲线。
 - 不透明度为音符 `alpha` 乘 `alpha` 控制曲线，`visible_time` 秒前为 0。遮挡线下方的音符隐藏；未击打的 Tap、Drag、Flick 在其时刻后 0.16 秒内淡出，假音符在其时刻消失；已击打的不再画出；Hold 从线开始画到结束，漏掉的 Hold 半透明。判定线不透明度小于 0 时不画它的音符。音符按 Hold、Drag、Tap、Flick 的顺序再按线的 `z_order` 排列。
-- 一帧只由时刻决定，连续播放和拖动定位到同一时刻得到同一帧，渲染测试无需显卡就能对比。`skew` 控制曲线和 PE 的特殊不透明度代码尚未处理；圆环式谱面、图形后端和贴图尚未实现。
+- 一帧只由时刻决定，连续播放和拖动定位到同一时刻得到同一帧，渲染测试无需显卡就能对比。`LineScene` 保存判定线的副本，不借用谱面，网页库的 `chart.lineScene()` 直接持有它（D296）。`skew` 控制曲线和 PE 的特殊不透明度代码尚未处理；圆环式谱面、图形后端和贴图尚未实现。
 
 ### urg-video
 

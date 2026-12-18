@@ -55,19 +55,21 @@ pub enum Played {
 }
 
 /// The judgment lines of a chart, ready to say what is drawn at each moment.
+///
+/// It keeps its own copy of the lines, so it can be kept apart from the chart, such as by a web page (D296).
 #[derive(Debug, Clone)]
-pub struct LineScene<'a> {
-    playfield: &'a LinePlayfield,
+pub struct LineScene {
+    playfield: LinePlayfield,
     poser: Poser,
     timeline: Timeline,
-    lines: Vec<SceneLine<'a>>,
+    lines: Vec<SceneLine>,
     /// Line indices by `z_order`, keeping chart order for equal ones.
     order: Vec<usize>,
 }
 
 #[derive(Debug, Clone)]
-struct SceneLine<'a> {
-    scroll: Scroll<'a>,
+struct SceneLine {
+    scroll: Scroll,
     notes: Vec<SceneNote>,
 }
 
@@ -146,10 +148,10 @@ pub struct HoldShape {
     pub has_head: bool,
 }
 
-impl<'a> LineScene<'a> {
+impl LineScene {
     /// The scene of the judgment lines of `chart`, or `None` when it has none.
     #[must_use]
-    pub fn new(chart: &'a Chart) -> Option<Self> {
+    pub fn new(chart: &Chart) -> Option<Self> {
         let playfield = chart.lines.as_ref()?;
         let timeline = Timeline::from_timing(&chart.timing);
         let lines = playfield
@@ -175,12 +177,17 @@ impl<'a> LineScene<'a> {
         let mut order: Vec<usize> = (0..playfield.lines.len()).collect();
         order.sort_by_key(|&index| playfield.lines[index].z_order);
         Some(Self {
-            playfield,
             poser: Poser::new(playfield),
+            playfield: playfield.clone(),
             timeline,
             lines,
             order,
         })
+    }
+
+    /// The IDs of the chart's lines, in the chart's order, as [`DrawnLine::line`] and [`DrawnNote::line`] count them.
+    pub fn line_ids(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.playfield.lines.iter().map(|line| line.id)
     }
 
     /// What is drawn at song time `at` while each note has been played as `played` says.

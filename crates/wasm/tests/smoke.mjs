@@ -84,6 +84,15 @@ assert.equal(JSON.parse(touching.compareWith(strictTouch)).worse, 0);
 assert.throws(() => lines.touchJudge(1, undefined, undefined, "{"), /auto/);
 strictTouch.free();
 touching.free();
+const scene = lines.lineScene();
+const autoFrame = JSON.parse(scene.frame(0));
+assert.equal(autoFrame.lines.length, JSON.parse(lines.linePoses(0)).length);
+assert.ok(autoFrame.notes.every((note) => note.opacity > 0 && note.opacity <= 1 && note.width > 0));
+assert.deepEqual(JSON.parse(scene.frame(0, "{}")).lines, autoFrame.lines);
+assert.throws(() => scene.frame(Number.NaN), /time to draw/);
+assert.throws(() => scene.frame(0, "["), /notes played/);
+assert.throws(() => chart.lineScene(), /no judgment lines/);
+scene.free();
 assert.equal(lines.format, "urc");
 
 const exported = lines.export("rpe");

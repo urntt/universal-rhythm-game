@@ -2555,6 +2555,16 @@ impl JsChart {
         serde_json::to_string(&poses).map_err(|error| js_error(&error.into()))
     }
 
+    /// The judgment lines of the chart with the ID `chart`, or of the first chart, ready to say what is drawn at each
+    /// moment (D296). Throws for a chart without judgment lines.
+    #[wasm_bindgen(js_name = lineScene)]
+    pub fn line_scene(&self, chart: Option<String>) -> Result<LineScene, JsError> {
+        self.0
+            .line_scene(chart.as_deref())
+            .map(LineScene)
+            .map_err(|error| js_error(&error))
+    }
+
     /// How each judgment line of the chart with the ID `chart`, or of the first chart, looks at `beat`, as JSON
     /// `[{id, alpha, scale_x, scale_y, color, text, incline}]` in the chart's order (D261). `alpha` is the opacity
     /// summed over the layers, 255 for opaque and 0 with no opacity events, not clamped; `color` is `[r, g, b]` or
@@ -3497,6 +3507,26 @@ impl KeyJudge {
         crate::find_mistakes(self.0.judge().judgments(), mistake, window, count)
             .and_then(|mistakes| Ok(serde_json::to_string(&mistakes)?))
             .map_err(|error| js_error(&error))
+    }
+}
+
+/// What a judgment-line chart draws at each moment, as Phira draws it (`urg_renderer::lines::LineScene`, D293,
+/// D296). It keeps its own copy of the lines, so edits to the chart afterwards do not change it.
+#[wasm_bindgen]
+pub struct LineScene(urg_renderer::lines::LineScene);
+
+#[wasm_bindgen]
+impl LineScene {
+    /// What is drawn at song time `at` (seconds), as JSON `{lines, notes}`. `lines` are by `z_order`, each
+    /// `{id, x, y, rotation, alpha, scale_x, scale_y, color, text, incline}` as `linePoses` and `lineLooks` give
+    /// them. `notes` are in the order they are drawn, each `{id, line, kind, x, y, rotation, is_mirrored, width,
+    /// opacity, hold}`: `x`, `y` is the center, or for a Hold the bottom of its body, `width` is in canvas pixels,
+    /// `opacity` from 0 to 1, and `hold` is `{top_x, top_y, has_head}` for a Hold, `null` otherwise. `played` is a JSON
+    /// object of note IDs and `holding`, `hit` or `missed`, from the judge's judgments; leave it out for auto play.
+    /// Throws for a time that is not a finite number or `played` that can't be read.
+    pub fn frame(&self, at: f64, played: Option<String>) -> Result<String, JsError> {
+        let frame = crate::line_frame(&self.0, at, played.as_deref()).map_err(|error| js_error(&error))?;
+        serde_json::to_string(&frame).map_err(|error| js_error(&error.into()))
     }
 }
 

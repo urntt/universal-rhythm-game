@@ -496,6 +496,12 @@ pub enum ApiError {
     /// A chart has no judgment line at this index (D245).
     #[error("the chart has no judgment line {0}")]
     UnknownLine(usize),
+    /// A song time to draw a frame at is not a finite number (D296).
+    #[error("invalid time to draw a frame at: {0}")]
+    FrameTime(f64),
+    /// What has happened to the notes is not a JSON object of note IDs and `holding`, `hit` or `missed` (D296).
+    #[error("the notes played are not an object of note IDs and holding, hit or missed: {0}")]
+    NotesPlayed(serde_json::Error),
     /// The state of play given to an expression is not JSON as expressions read it (D223).
     #[error("the inputs are not an object of b, combo, hit, miss, level, low, mid, high and onset: {0}")]
     PlayState(serde_json::Error),
@@ -1844,6 +1850,17 @@ impl Chart {
                 }
             })
             .collect())
+    }
+
+    /// The judgment lines of a chart ready to say what is drawn at each moment (`urg_renderer::lines::LineScene`,
+    /// D293, D296), for [`line_frame`]. See [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`] and [`ApiError::NoLines`] for a chart without judgment lines.
+    pub fn line_scene(&self, chart: Option<&str>) -> Result<urg_renderer::lines::LineScene, ApiError> {
+        let chart = self.chart(chart)?;
+        urg_renderer::lines::LineScene::new(chart).ok_or_else(|| ApiError::NoLines(chart.id.clone()))
     }
 
     /// How each judgment line of a chart looks at `beat` (`urg_urc::animation::look`, D261): its opacity, scale,
@@ -4387,6 +4404,142 @@ pub struct LineSpotView {
     pub id: u64,
     /// The beat the line scrolls to at that height, `None` when it never does.
     pub beat: Option<f64>,
+}
+
+/// What `scene` draws at song time `at` (D296): every line by its `z_order`, and every note in the order it is drawn.
+/// `played` is a JSON object of note IDs, as strings, and what has happened to them: `holding`, `hit` or `missed`;
+/// the other notes have not been played. Without `played` the frame is as auto play draws it.
+///
+/// # Errors
+///
+/// Returns [`ApiError::FrameTime`] for a time that is not a finite number and [`ApiError::NotesPlayed`] when
+/// `played` can't be read.
+pub fn line_frame(
+    scene: &urg_renderer::lines::LineScene,
+    at: f64,
+    played: Option<&str>,
+) -> Result<LineFrameView, ApiError> {
+    use urg_renderer::lines::Played;
+    if !at.is_finite() {
+        return Err(ApiError::FrameTime(at));
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum State {
+        Holding,
+        Hit,
+        Missed,
+    }
+    let frame = match played {
+        None => scene.auto_frame(at),
+        Some(played) => {
+            let played: std::collections::HashMap<u64, State> =
+                serde_json::from_str(played).map_err(ApiError::NotesPlayed)?;
+            scene.frame(at, |id| match played.get(&id.0) {
+                None => Played::Waiting,
+                Some(State::Holding) => Played::Holding,
+                Some(State::Hit) => Played::Hit,
+                Some(State::Missed) => Played::Missed,
+            })
+        }
+    };
+    let ids: Vec<u64> = scene.line_ids().map(|id| id.0).collect();
+    Ok(LineFrameView {
+        lines: frame
+            .lines
+            .into_iter()
+            .map(|line| DrawnLineView {
+                id: ids[line.line],
+                x: line.pose.x,
+                y: line.pose.y,
+                rotation: line.pose.rotation,
+                look: line.look,
+            })
+            .collect(),
+        notes: frame
+            .notes
+            .into_iter()
+            .map(|note| DrawnNoteView {
+                id: note.id.0,
+                line: ids[note.line],
+                kind: note.kind,
+                x: note.x,
+                y: note.y,
+                rotation: note.rotation,
+                is_mirrored: note.is_mirrored,
+                width: note.width,
+                opacity: note.opacity,
+                hold: note.hold.map(|hold| HoldView {
+                    top_x: hold.top_x,
+                    top_y: hold.top_y,
+                    has_head: hold.has_head,
+                }),
+            })
+            .collect(),
+    })
+}
+
+/// What a judgment-line chart draws at one moment, as [`line_frame`] gives it (D296). Positions are canvas pixels
+/// from the center, `x` to the right and `y` up, as [`Chart::line_poses`] gives them; rotations are degrees
+/// clockwise.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct LineFrameView {
+    /// The lines, by `z_order`.
+    pub lines: Vec<DrawnLineView>,
+    /// The notes, in the order they are drawn.
+    pub notes: Vec<DrawnNoteView>,
+}
+
+/// A judgment line as it is drawn, in a [`LineFrameView`].
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DrawnLineView {
+    /// The line's ID.
+    pub id: u64,
+    /// Where the line's center is, across.
+    pub x: f64,
+    /// Where the line's center is, up.
+    pub y: f64,
+    /// How the line is turned.
+    pub rotation: f64,
+    /// Its opacity, scale, color, text and incline, as [`Chart::line_looks`] gives them.
+    #[serde(flatten)]
+    pub look: urg_urc::animation::LineLook,
+}
+
+/// A note as it is drawn, in a [`LineFrameView`].
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DrawnNoteView {
+    /// The note's ID.
+    pub id: u64,
+    /// The ID of its line.
+    pub line: u64,
+    /// The kind of note: `tap`, `drag`, `hold` or `flick`.
+    pub kind: urg_urc::line::LineNoteKind,
+    /// Where the note's center is, or for a Hold the bottom of its body, across.
+    pub x: f64,
+    /// See [`DrawnNoteView::x`], up.
+    pub y: f64,
+    /// How the note's image is turned, with its line.
+    pub rotation: f64,
+    /// Whether the note comes from below its line, which mirrors its image across the line.
+    pub is_mirrored: bool,
+    /// The width in canvas pixels.
+    pub width: f64,
+    /// The opacity from 0 to 1.
+    pub opacity: f64,
+    /// The rest of a Hold, `null` for other notes.
+    pub hold: Option<HoldView>,
+}
+
+/// The body of a Hold as it is drawn, in a [`DrawnNoteView`].
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct HoldView {
+    /// Where the end of the body is, across.
+    pub top_x: f64,
+    /// Where the end of the body is, up.
+    pub top_y: f64,
+    /// Whether the head is drawn: only before the Hold's time.
+    pub has_head: bool,
 }
 
 /// Where a judgment line is drawn and where it is judged at one beat, as [`Chart::line_poses`] gives it (D228).
