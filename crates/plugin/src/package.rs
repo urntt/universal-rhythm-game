@@ -210,7 +210,7 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: Limits) -> Result<Content
         if total > limits.max_total_size {
             return Err(PackageError::TooLarge);
         }
-        let Some(path) = archive_name(file.name()) else {
+        let Some(path) = std::str::from_utf8(file.name_raw()).ok().and_then(archive_name) else {
             skipped.push(file.name().to_owned());
             continue;
         };
@@ -283,8 +283,10 @@ pub fn read_folder(folder: &Path, limits: Limits) -> Result<Contents, PackageErr
 }
 
 /// The name of an archive entry with `/` between folders, or `None` when it is empty, absolute, or has an empty,
-/// `.` or `..` part. Windows tools may write `\` between folders, which reads as `/` on every system, as it does in
-/// chart packages (D372, D379).
+/// `.` or `..` part. Callers pass the entry's bytes read as UTF-8 whether or not the archive marks them as UTF-8, as
+/// most tools write them, where the zip library would read an unmarked name as code page 437; a name that is not
+/// UTF-8 is skipped rather than guessed (D383). Windows tools may write `\` between folders, which reads as `/` on
+/// every system, as it does in chart packages (D372, D379).
 fn archive_name(raw: &str) -> Option<String> {
     let name = raw.replace('\\', "/");
     let is_absolute = name.starts_with('/') || name.as_bytes().get(1) == Some(&b':');

@@ -49,6 +49,39 @@ fn packages_list_their_files_and_entries_by_platform() {
     assert_eq!(paths("macos-aarch64", true), ["modules/pad.wasm"]);
 }
 
+/// Replaces each placeholder name, which the zip library writes without the UTF-8 mark, by the bytes given.
+fn renamed(mut bytes: Vec<u8>, names: &[(&str, &[u8])]) -> Vec<u8> {
+    for (placeholder, name) in names {
+        assert_eq!(placeholder.len(), name.len());
+        let mut at = 0;
+        while let Some(found) = bytes[at..]
+            .windows(name.len())
+            .position(|window| window == placeholder.as_bytes())
+        {
+            bytes[at + found..at + found + name.len()].copy_from_slice(name);
+            at += found + name.len();
+        }
+    }
+    bytes
+}
+
+#[test]
+fn unmarked_names_are_read_as_utf8_and_other_names_are_skipped() {
+    let bytes = archive(&[
+        (MANIFEST_FILE, DESCRIPTION),
+        ("QQQQQQ/pad.wasm", b"\0asm"),
+        ("ZZZZ.lua", b""),
+    ]);
+    let bytes = renamed(bytes, &[("QQQQQQ", "模块".as_bytes()), ("ZZZZ", b"\xc4\xa3\xbf\xe9")]);
+    let contents = read_archive(Cursor::new(bytes), Limits::default()).unwrap();
+    assert_eq!(
+        contents.files.iter().collect::<Vec<_>>(),
+        [MANIFEST_FILE, "模块/pad.wasm"]
+    );
+    assert_eq!(contents.skipped.len(), 1);
+    assert!(contents.skipped[0].ends_with(".lua"));
+}
+
 #[test]
 fn backslashes_separate_folders_and_clashing_files_are_refused() {
     let bytes = archive(&[

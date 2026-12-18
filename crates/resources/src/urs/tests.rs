@@ -36,6 +36,38 @@ fn packs_round_trip_and_say_what_they_provide() {
 }
 
 #[test]
+fn unmarked_names_are_read_as_utf8_and_other_names_are_skipped() {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file(DESCRIPTION_FILE, options).unwrap();
+    zip.write_all(&serde_json::to_vec(&neon()).unwrap()).unwrap();
+    for name in ["QQQQQQ/tap.png", "ZZZZ.png"] {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(b"png").unwrap();
+    }
+    let mut bytes = zip.finish().unwrap().into_inner();
+    // The zip library writes ASCII names without the UTF-8 mark, so the names put in their place are unmarked: one
+    // in UTF-8, as most tools write it, and one in GBK.
+    for (placeholder, name) in [(&b"QQQQQQ"[..], "音符".as_bytes()), (b"ZZZZ", b"\xd2\xf4\xb7\xfb")] {
+        let mut at = 0;
+        while let Some(found) = bytes[at..].windows(name.len()).position(|window| window == placeholder) {
+            bytes[at + found..at + found + name.len()].copy_from_slice(name);
+            at += found + name.len();
+        }
+    }
+    let contents = read_archive(Cursor::new(bytes), Limits::default()).unwrap();
+    assert!(contents.files.contains("音符/tap.png"), "{:?}", contents.files);
+    assert_eq!(contents.skipped.len(), 1);
+    assert!(
+        contents.check().contains(&Problem::Skipped {
+            path: contents.skipped[0].clone()
+        }),
+        "{:?}",
+        contents.check()
+    );
+}
+
+#[test]
 fn backslashes_separate_folders_and_clashing_files_are_refused() {
     let archive = |files: &[(&str, &[u8])]| {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
