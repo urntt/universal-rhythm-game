@@ -400,6 +400,55 @@ fn resources_travel_through_pack_and_unpack() {
 }
 
 #[test]
+fn resources_named_in_a_legacy_code_page_are_read_from_a_urc_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("song");
+    fs::create_dir(&source).unwrap();
+    fs::copy(samples().join("simai/features/maidata.txt"), source.join("maidata.txt")).unwrap();
+    fs::write(source.join("track.mp3"), b"fake audio").unwrap();
+    let folder = dir.path().join("folder");
+    assert!(urg(&["import", path(&source), "-o", path(&folder)]).status.success());
+    let mut document: Value = serde_json::from_slice(&fs::read(folder.join("urc.json")).unwrap()).unwrap();
+    let music = document["resources"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|resource| resource["kind"] == "music")
+        .unwrap();
+    music["path"] = Value::from("曲.mp3");
+
+    // A tool on a Chinese system stores the name 曲.mp3 in GBK without the UTF-8 flag. The entry is written under a
+    // placeholder of the same length, which is then replaced by those bytes.
+    let placeholder = b"QZXQZX";
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    writer.start_file("urc.json", options).unwrap();
+    writer.write_all(&serde_json::to_vec(&document).unwrap()).unwrap();
+    writer
+        .start_file(std::str::from_utf8(placeholder).unwrap(), options)
+        .unwrap();
+    writer.write_all(b"fake audio").unwrap();
+    let mut bytes = writer.finish().unwrap().into_inner();
+    let mut at = 0;
+    while let Some(found) = bytes[at..]
+        .windows(placeholder.len())
+        .position(|window| window == placeholder)
+    {
+        bytes[at + found..at + found + placeholder.len()].copy_from_slice(b"\xc7\xfa.mp3");
+        at += found + placeholder.len();
+    }
+    let urc = dir.path().join("legacy.urc");
+    fs::write(&urc, bytes).unwrap();
+
+    let rpe = dir.path().join("rpe");
+    let output = urg(&["convert", "--json", path(&urc), "--to", "rpe", "-o", path(&rpe)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let chart: Value = serde_json::from_slice(&fs::read(rpe.join("chart.json")).unwrap()).unwrap();
+    let song = chart["META"]["song"].as_str().unwrap();
+    assert_eq!(fs::read(rpe.join(song)).unwrap(), b"fake audio");
+}
+
+#[test]
 fn packing_can_keep_resources_out_of_the_archive() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("song");

@@ -612,16 +612,19 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<
 /// The bytes of the resource at `path` in what `loaded` was read from, or `None` when the path is unsafe or there is
 /// no such file. Images of a few megabytes are read whole.
 pub fn resource_bytes(loaded: &Loaded, path: &str) -> Option<Vec<u8>> {
-    use std::io::Read as _;
     urg_urc::validate::check_relative_path(path).ok()?;
     if let Some(archive) = &loaded.archive {
-        let mut archive = zip::ZipArchive::new(fs::File::open(archive).ok()?).ok()?;
-        let mut entry = archive.by_name(path).ok()?;
-        let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes).ok()?;
-        return Some(bytes);
+        return open_archive(archive).ok()?.read(path).ok();
     }
     fs::read(loaded.resource_root.as_ref()?.join(path)).ok()
+}
+
+/// Opens a `.urc` archive to read its files by the names [`package::unpack`] gives them, so that a resource is
+/// found whatever code page the archive stored its name in (D371).
+fn open_archive(path: &Path) -> Result<package::ArchiveFiles<fs::File>> {
+    let file = fs::File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
+    package::ArchiveFiles::open(file, package::UnpackLimits::default())
+        .with_context(|| format!("cannot read {}", path.display()))
 }
 
 /// Copies the resources a document lists from `loaded` into `folder`, renaming them where `rename` says.
@@ -632,10 +635,7 @@ fn copy_resources(
     rename: impl Fn(&Resource) -> String,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<()> {
-    let mut archive = match &loaded.archive {
-        Some(path) => Some(zip::ZipArchive::new(fs::File::open(path)?)?),
-        None => None,
-    };
+    let mut archive = loaded.archive.as_deref().map(open_archive).transpose()?;
     for resource in &document.resources {
         if urg_urc::validate::check_relative_path(&resource.path).is_err() {
             diagnostics.push(Diagnostic::warning(
@@ -650,10 +650,9 @@ fn copy_resources(
             fs::create_dir_all(parent)?;
         }
         let copied = if let Some(archive) = archive.as_mut() {
-            match archive.by_name(&resource.path) {
-                Ok(mut entry) => {
-                    let mut out = fs::File::create(&target)?;
-                    std::io::copy(&mut entry, &mut out)?;
+            match archive.read(&resource.path) {
+                Ok(bytes) => {
+                    fs::write(&target, bytes).with_context(|| format!("cannot write {}", target.display()))?;
                     true
                 }
                 Err(_) => false,

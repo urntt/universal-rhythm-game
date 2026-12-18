@@ -398,6 +398,7 @@
 | D368 | Simai 的 `maidata.txt` 不是 UTF-8 时按 MajdataPlay 的规则改用旧编码读取（GPL，只参考行为）：能被 Shift-JIS 无错读通、含平假名或全角片假名且不含半角片假名时按 Shift-JIS，否则能被 GBK 读通时按 GBK，再否则按 Shift-JIS，都不行才照旧替换无效字节；用旧编码时报告 `simai.legacy_encoding` 并注明编码，写出时改为 UTF-8。新增依赖 `encoding_rs`（MIT 或 Apache-2.0，另含 BSD-3-Clause 的数据），网页库同样启用 | 早年的中文和日文谱面大多是 GBK 或 Shift-JIS，原实现把曲名、曲师和注释读成替换字符，往返后原文就丢了。照用 MajdataPlay 的判断，同一个文件在两个播放器里读出相同的文字。网页库也内置而不是交给浏览器的 `TextDecoder`，让所有平台读法一致；实测 `wasm-release` 构建 gzip 后多约 125 KB（约 5%）。只有汉字的 Shift-JIS 曲名会被读成 GBK，这与 MajdataPlay 相同，警告提示用户检查 | 已实现 |
 | D369 | 读取 zip 压缩包（`.urc`、`.pez`、`.adx`、资源包等）时，非 ASCII、且 zip 库没有按 UTF-8 读出（没有 UTF-8 标记）或字节不是 UTF-8 的文件名放在一起判断：都是有效 UTF-8 就按 UTF-8，否则按 `urg_urc::text::pick_legacy` 选出的 GBK 或 Shift-JIS，都读不通才保留 zip 库按 CP437 读出的名字。改读的名字自己检查 NUL、绝对路径和 `..`，与 zip 库的 `enclosed_name` 相同。Simai 的选法移到 `urg_urc::text`，两处共用 | MajdataPlay 导入压缩包时这样读文件名（GPL，只参考行为）。中文和日文 Windows 自带的压缩工具不写 UTF-8 标记，原实现把关卡文件夹名读成乱码；Shift-JIS 中“ソ”“表”等字的第二个字节就是 `\` 的编码，CP437 读出反斜杠后整个包被当成不安全而拒绝读取。有些工具不加标记却写 UTF-8，也一并按 UTF-8 读回 | 已实现 |
 | D370 | 曲库搜索和按名称排序把半角片假名当作全角片假名（再按平假名算），假名后面单独的浊点、半浊点（半角的，或 macOS 文件名里分解出的组合符号）与前面的假名合成一个字 | D361 留下的空白：旧的日文谱面和输入法常用半角片假名，macOS 把文件名里的 `が` 存成 `か` 加组合浊点，原实现两种都匹配不上。对照表按 Unicode 的兼容映射自行整理，不引入 Unicode 规范化库以免网页库变大 | 已实现 |
+| D371 | 命令行从 `.urc` 压缩包直接取资源（转换为文件夹或其他格式、`urg frame` 读判定线贴图）时改用 `urg_urc::package::ArchiveFiles`，按解包时解码出的文件名查找，不再用 zip 库原样读出的名字 | D369 让解包按 GBK、Shift-JIS 或未标记的 UTF-8 读文件名，但命令行这条路径仍按 zip 库的名字查找，同一个压缩包解包能找到的资源，转换时却报缺失。两条路径共用同一份名字和同样的安全检查 | 已实现 |
 
 ## 参考项目
 
