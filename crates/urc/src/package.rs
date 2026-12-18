@@ -6,6 +6,7 @@
 //! - a packed `.urc` file, which is a ZIP archive with the same layout;
 //! - a bare `urc.json` file, when there are no resources to carry.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -67,6 +68,10 @@ pub enum PackageError {
     /// An archive is larger than [`UnpackLimits`] allow.
     #[error("archive exceeds the size limits: {0}")]
     TooLarge(String),
+    /// Two archive entries would be the same file, or one would be a folder of the other, when extracted. Names
+    /// that differ only in letter case count as the same, because they are on Windows and macOS (D377).
+    #[error("archive entries `{0}` and `{1}` would be the same file")]
+    ClashingEntries(String, String),
     /// The target folder exists and is not empty.
     #[error("{0} already exists and is not empty")]
     TargetNotEmpty(PathBuf),
@@ -409,6 +414,7 @@ fn plan_zip<R: Read + Seek>(
 
     let names = entry_names(&mut zip)?;
     let mut plan = Vec::with_capacity(zip.len());
+    let mut named = Vec::with_capacity(zip.len());
     let mut total: u64 = 0;
     for (index, name) in names.into_iter().enumerate() {
         let entry = zip.by_index(index)?;
@@ -441,8 +447,35 @@ fn plan_zip<R: Read + Seek>(
             return Err(PackageError::TooLarge(format!("{total} bytes in total")));
         }
         plan.push((index, relative));
+        named.push(name);
     }
+    check_clashes(&named)?;
     Ok((zip, plan))
+}
+
+/// Refuses entries that would overwrite one another or need a file to also be a folder, compared without letter
+/// case, so that an archive extracts the same on every system and a name finds one file (D377).
+fn check_clashes(names: &[String]) -> Result<(), PackageError> {
+    let mut files: HashMap<String, &str> = HashMap::new();
+    let mut folders: HashMap<String, &str> = HashMap::new();
+    for name in names {
+        let folded = name.to_lowercase();
+        let mut end = 0;
+        while let Some(slash) = folded[end..].find('/') {
+            end += slash;
+            let folder = &folded[..end];
+            if let Some(file) = files.get(folder) {
+                return Err(PackageError::ClashingEntries((*file).to_owned(), name.clone()));
+            }
+            folders.entry(folder.to_owned()).or_insert(name);
+            end += 1;
+        }
+        if let Some(other) = files.get(&folded).or_else(|| folders.get(&folded)) {
+            return Err(PackageError::ClashingEntries((*other).to_owned(), name.clone()));
+        }
+        files.insert(folded, name);
+    }
+    Ok(())
 }
 
 /// The name of every entry, in order. Zip archives mark names as UTF-8 with a flag, and the zip library reads
@@ -818,6 +851,37 @@ mod tests {
             ArchiveFiles::open(io::Cursor::new(&evil), UnpackLimits::default()),
             Err(PackageError::UnsafeEntry(_))
         ));
+    }
+
+    #[test]
+    fn entries_that_would_be_the_same_file_are_refused_before_anything_is_written() {
+        let options = zip::write::SimpleFileOptions::default();
+        for (first, second) in [
+            ("a\\b.txt", "a/b.txt"),
+            ("c", "c/d"),
+            ("e/f", "E"),
+            ("Song.mp3", "song.MP3"),
+        ] {
+            let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+            zip.start_file("keep.txt", options).unwrap();
+            zip.start_file(first, options).unwrap();
+            zip.start_file(second, options).unwrap();
+            let bytes = zip.finish().unwrap().into_inner();
+            let error = ArchiveFiles::open(io::Cursor::new(&bytes), UnpackLimits::default()).unwrap_err();
+            assert!(
+                matches!(error, PackageError::ClashingEntries(..)),
+                "{first}, {second}: {error}"
+            );
+            let dir = tempfile::tempdir().unwrap();
+            let archive = dir.path().join("clash.zip");
+            fs::write(&archive, &bytes).unwrap();
+            let target = dir.path().join("out");
+            assert!(matches!(
+                extract(&archive, &target, UnpackLimits::default()),
+                Err(PackageError::ClashingEntries(..))
+            ));
+            assert!(!target.exists(), "{first}, {second}");
+        }
     }
 
     #[test]

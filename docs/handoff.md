@@ -21,7 +21,7 @@
 4. 处理 Fuzz 工作流发现的崩溃。2026-12-17 的 `pbc` 目标发现官方谱面写出了读不回的超大时间，已改为写出时报错；`logs` 目标发现脱敏在多字节字符旁边按字节切分会出错，已修复。CI 覆盖率任务在运行页面列出未覆盖的行，2026-12-18 行覆盖约 97.5%（区域覆盖约 96%），剩下的主要是溢出和 I/O 失败分支。
 5. 根据样谱结果修订 URC 0.1，再讨论 M2 常规功能与复杂特性的界线。
 6. MajSimai 的 `c` 标记、`||s` 拍号（D50，D230 起读入拍号表）和 Slide Code（D51）已经支持。普通星星的 `p`、`q`、`pp`、`qq`、`s`、`z` 已按 MajdataPlay 的星星路径逐个核对（D300）；Slide Code 的路径按 MajdataPlay 的构造规则计算（D303），还没有用 MajdataPlay 的实际画面核对。MA2 第 0 小节对应的时间（D49）待用游戏实际数据核实。
-7. `.urs` 资源包和 `.urp` 插件包的读取仍按 zip 库读出的文件名列出文件，不处理旧编码和 `\` 分隔符（D369、D372 只覆盖 `.urc`、`.pez`、`.adx` 等谱面包）。这两个包按约定不依赖其他项目包，是否把 `urg_urc::package` 的文件名规则移到可共用的位置待定；宿主也要用同样的规则解压，名单才对得上。
+7. `.urs` 资源包和 `.urp` 插件包的读取仍按 zip 库读出的文件名列出文件，不处理旧编码和 `\` 分隔符，也不拒绝忽略大小写后同名的条目（D369、D372、D377 只覆盖 `.urc`、`.pez`、`.adx` 等谱面包）。这两个包按约定不依赖其他项目包，是否把 `urg_urc::package` 的文件名规则移到可共用的位置待定；宿主也要用同样的规则解压，名单才对得上。
 
 ## 暂定决策记录
 
@@ -405,6 +405,7 @@
 | D374 | RPE 的 Hold 结束早于开始时报告 `rpe.reversed_hold`，仍按立即结束读取 | 原实现悄悄把结束时间改成开始时间，导出后原值丢失却没有提示；PEC、PGR 和 PBC 读取同样的情况时都会警告，RPE 补上同样的提示 | 已实现 |
 | D375 | Phira 谱面包的 `info.yml`、`info.txt`、`info.csv` 按 `urg_urc::text::read` 解码：以 BOM 开头的 UTF-16、UTF-8，否则按 Simai 的规则选 GBK 或 Shift-JIS 并报告 `pez.legacy_encoding`，都不行时替换无效字节并报告 `pez.invalid_info_text`；Simai 的解码也改用同一函数 | Phira 用编码检测读取这三种文件，原来 GBK 的 `info.yml` 直接无法导入，`info.txt` 和 `info.csv` 读成乱码；共用一个函数让两种格式的规则一致。Phira 用 chardetng 猜测，个别文件可能与它选得不同 | 已实现 |
 | D376 | RPE 谱面不是 UTF-8 时用 `urg_urc::text::read` 解码后再解析，报告 `rpe.legacy_encoding`（GBK 或 Shift-JIS）或 `rpe.invalid_utf8` / `rpe.invalid_utf16`（替换无效字节），不再整张拒绝 | Phira 用 `from_utf8_lossy` 读取 RPE，曲名等字符串里有 GBK 字节的谱面在 Phira 里照常能玩；原来 `serde_json` 遇到无效 UTF-8 直接报错无法导入。按旧编码读出比 Phira 的乱码更好，结构不受影响 | 已实现 |
+| D377 | 读取或解开压缩包时，两个条目忽略大小写后同名，或一个文件名同时是另一个条目的文件夹，整包以 `PackageError::ClashingEntries` 拒绝，什么都不写 | 原来 `a\b.txt` 与 `a/b.txt`（D372 之后）或 `Song.mp3` 与 `song.mp3` 会在列表里重复，按名查找只取其一，解包时后者覆盖前者；文件 `c` 与 `c/d` 并存时解到一半因 I/O 错误中断，违背“检查不通过就不写入”。Windows 和 macOS 不分大小写，按不分大小写判断让各平台结果一致，也与 D358、D365 的大小写无关查找一致 | 已实现 |
 
 ## 参考项目
 
