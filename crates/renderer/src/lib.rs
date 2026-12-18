@@ -9,6 +9,48 @@
 //! What is drawn at a moment is worked out from that moment alone, so a frame after playing on and the same frame
 //! after seeking there are the same, and rendering tests can compare frames without a graphics device. A graphics
 //! backend draws the frames with the skin's textures.
+//!
+//! # Examples
+//!
+//! Where the notes of a Simai chart are 0.4 seconds in, and the same moment as a picture:
+//!
+//! ```
+//! use urg_renderer::ring::{RingPart, RingScene, RingSettings};
+//! use urg_urc::ChartFormat;
+//!
+//! let document = urg_format_simai::Simai.import(b"&inote_5=(120){4}1,2,E\n")?.document;
+//! let scene = RingScene::new(&document.charts[0], RingSettings::default()).expect("the chart has ring notes");
+//! let frame = scene.auto_frame(0.4);
+//! let tap = frame
+//!     .notes
+//!     .iter()
+//!     .find(|note| matches!(note.part, RingPart::Tap { .. }))
+//!     .expect("the Tap on key 2 is on its way");
+//! assert!(tap.x > 0.0 && tap.y > 0.0, "key 2 is up and to the right");
+//! let picture = urg_renderer::svg::ring_svg(&scene, &frame, 540.0);
+//! assert!(picture.starts_with("<svg "));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A judgment line is drawn where its animation puts it, and played notes leave hit effects:
+//!
+//! ```
+//! use urg_renderer::lines::LineScene;
+//! use urg_urc::ChartFormat;
+//!
+//! let json = r#"{"META": {"RPEVersion": 150, "offset": 0}, "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
+//!     "judgeLineList": [{"notes": [{"type": 1, "startTime": [2, 0, 1], "endTime": [2, 0, 1], "positionX": 0,
+//!         "above": 1, "isFake": 0, "speed": 1, "size": 1, "yOffset": 0, "visibleTime": 999, "alpha": 255}],
+//!     "eventLayers": [{"moveYEvents": [{"start": -300, "end": -300, "startTime": [0, 0, 1],
+//!         "endTime": [0, 0, 1]}]}]}]}"#;
+//! let chart = urg_format_rpe::Rpe.import(json.as_bytes())?.document.charts.remove(0);
+//! let scene = LineScene::new(&chart).expect("the chart has judgment lines");
+//! let frame = scene.auto_frame(0.5);
+//! assert_eq!(frame.lines[0].pose.y, -300.0);
+//! assert!(scene.auto_effects(0.5, 1.0).is_empty(), "nothing is hit before the note's time");
+//! assert_eq!(scene.auto_effects(1.2, 1.0).len(), 1, "the Tap was hit at one second");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 pub mod lines;
 pub mod ring;
