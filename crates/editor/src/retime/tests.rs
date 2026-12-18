@@ -328,3 +328,32 @@ fn keeping_seconds_moves_the_simai_marks_and_leaves_unreadable_beats() {
     assert_eq!(data["signatures"][0]["beat"], "1");
     assert_eq!(after.extensions.get("simai").expect("the extension").version, 1);
 }
+
+proptest::proptest! {
+    /// Keeping seconds under a new tempo and offset, then going back to the old timing, puts every beat and length
+    /// back where it was.
+    #[test]
+    fn keeping_seconds_there_and_back_restores_the_chart(
+        changes in proptest::collection::vec((1i64..24, 1i64..4, 60i64..300, 1i64..4), 0..4),
+        bpm in (60i64..300, 1i64..4),
+        offset in (-4i64..4, 1i64..8),
+    ) {
+        let rational = |(num, den): (i64, i64)| Rational::new(num.into(), den.into()).expect("a fraction");
+        let mut tempo = vec![TempoChange { beat: Rational::ZERO, bpm: rational(bpm) }];
+        let mut beat = Rational::ZERO;
+        for (step, steps, bpm, den) in changes {
+            beat = beat + rational((step, steps));
+            tempo.push(TempoChange { beat, bpm: rational((bpm, den)) });
+        }
+        let new = Timing {
+            offset: rational(offset),
+            tempo: TempoMap::new(tempo).expect("a tempo"),
+            meters: Vec::new(),
+        };
+        let before = chart();
+        let rule = Retime { keep: Keep::Seconds, snap: None };
+        let there = retime(&before, new, rule).expect("the new timing");
+        let back = retime(&there, before.timing.clone(), rule).expect("the way back");
+        proptest::prop_assert_eq!(back, before);
+    }
+}
