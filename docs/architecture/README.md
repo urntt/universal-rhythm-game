@@ -194,7 +194,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 ### urg-input
 
-键盘绑定（D131），对应 VISION 的[键盘输入](../../VISION.md#键盘输入)。键名按物理键位（Web 的 `KeyboardEvent.code`，如 `KeyW`），换键盘布局也不变。`Bindings` 让每个键对应一个 `Action`：圆环的 1～8 号键、分区模式的分区、全屏按键模式的任意键、暂停或重开；一个动作可以绑多个键，判定会把它们当作不同的手指。预设有 `ring_letters`（`W E D C X Z A Q`，圆环模拟器常见的键位）、`ring_numpad`（小键盘 `8 9 6 3 2 1 4 7`）、`full_screen`（空格和 `D F J K`）和 `zones(n)`（最多 9 个分区，从主键盘行中间向两边排开），都带 `Escape` 暂停和反引号重开。`check` 找出不存在的键号或分区，以及在绑了圆环键或分区时没有绑键的圆环键和中间缺的分区。`Keyboard` 把宿主的按键事件换成动作：按住时系统重复发出的按下不算新按键，`release_all` 在窗口失去焦点时松开所有键，`ring_keys_down` 供暂停恢复时传给判定的 `hold_keys`。为触摸区和星星路径单独绑键要等判定支持后再加。
+键盘绑定（D131），对应 VISION 的[键盘输入](../../VISION.md#键盘输入)。键名按物理键位（Web 的 `KeyboardEvent.code`，如 `KeyW`），换键盘布局也不变。`Bindings` 让每个键对应一个 `Action`：圆环的 1～8 号键、分区模式的分区、全屏按键模式的任意键、暂停或重开；一个动作可以绑多个键，判定会把它们当作不同的手指。预设有 `ring_letters`（`W E D C X Z A Q`，圆环模拟器常见的键位）、`ring_numpad`（小键盘 `8 9 6 3 2 1 4 7`）、`full_screen`（空格和 `D F J K`）和 `zones(n)`（最多 9 个分区，从主键盘行中间向两边排开），都带 `Escape` 暂停和反引号重开。`check` 找出不存在的键号或分区，以及在绑了圆环键或分区时没有绑键的圆环键和中间缺的分区。`Keyboard` 把宿主的按键事件换成动作：按住时系统重复发出的按下不算新按键；每个键记住按下时的动作，松开时返回它，按住期间改绑定也不会让原来的动作一直按着（D363）；`release_all` 在窗口失去焦点时松开所有键，`ring_keys_down` 供暂停恢复时传给判定的 `hold_keys`。为触摸区和星星路径单独绑键要等判定支持后再加。
 
 `shortcuts` 模块对应 VISION 的[手势、快捷键与全界面操作](../../VISION.md#手势快捷键与全界面操作)（D159）。`Shortcut` 把一个 `Trigger`（带修饰键的键盘按键、标准手柄布局的按钮或触摸手势）绑到某个 `Scene`（界面导航、谱面预览、制谱工作台、正式游玩）中的一个 `Command`。修饰键 `primary` 在 Apple 系统上是 Command，其他系统上是 Control。街机控制器在系统中表现为键盘或手柄，沿用这两类触发方式。`Shortcuts::defaults` 让每个场景在键盘和手柄上都有完整的操作，预览和制谱另有触摸手势；正式游玩只给手柄的 Start 绑定暂停，键盘暂停沿用 `Bindings` 的 `Escape`。`check(shortcuts, play)` 找出同一场景中一个触发对应两个命令（`conflict`），键盘或手柄缺少界面导航必需的命令（`unreachable`，即上下左右、确认、返回和菜单），游玩中除暂停以外的手势（`gesture_in_play`），以及游玩场景中与游玩键位重复的按键（`taken_by_play`）。
 

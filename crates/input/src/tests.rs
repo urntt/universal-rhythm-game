@@ -109,8 +109,8 @@ fn keyboard_ignores_repeats_and_unbound_keys() {
     let mut keyboard = Keyboard::new();
     assert_eq!(keyboard.press(&bindings, "KeyP"), None);
     assert!(keyboard.is_down("KeyP"));
-    assert_eq!(keyboard.release(&bindings, "KeyP"), None);
-    assert_eq!(keyboard.release(&bindings, "KeyW"), None);
+    assert_eq!(keyboard.release("KeyP"), None);
+    assert_eq!(keyboard.release("KeyW"), None);
     assert_eq!(keyboard.press(&bindings, "KeyW"), Some(Action::Ring { key: 1 }));
     assert_eq!(keyboard.press(&bindings, "KeyW"), None);
 }
@@ -122,12 +122,32 @@ fn losing_focus_lets_go_of_every_key() {
     keyboard.press(&bindings, "KeyA");
     keyboard.press(&bindings, "KeyW");
     keyboard.press(&bindings, "Escape");
-    assert_eq!(keyboard.ring_keys_down(&bindings), [1, 7]);
-    let released = keyboard.release_all(&bindings);
+    assert_eq!(keyboard.ring_keys_down(), [1, 7]);
+    let released = keyboard.release_all();
     assert_eq!(released.len(), 3);
     assert!(released.contains(&Action::Pause));
-    assert!(keyboard.ring_keys_down(&bindings).is_empty());
+    assert!(keyboard.ring_keys_down().is_empty());
     assert_eq!(keyboard.press(&bindings, "KeyA"), Some(Action::Ring { key: 7 }));
+}
+
+#[test]
+fn a_key_rebound_while_held_releases_what_it_pressed() {
+    let mut bindings = Bindings::ring_letters();
+    let mut keyboard = Keyboard::new();
+    assert_eq!(keyboard.press(&bindings, "KeyD"), Some(Action::Ring { key: 3 }));
+    assert_eq!(keyboard.press(&bindings, "KeyP"), None);
+    bindings.bind("KeyD", Action::Ring { key: 5 });
+    bindings.bind("KeyP", Action::Pause);
+    assert_eq!(keyboard.ring_keys_down(), [3]);
+    assert_eq!(keyboard.release("KeyD"), Some(Action::Ring { key: 3 }));
+    assert_eq!(
+        keyboard.release("KeyP"),
+        None,
+        "a key that pressed nothing releases nothing"
+    );
+    assert_eq!(keyboard.press(&bindings, "KeyD"), Some(Action::Ring { key: 5 }));
+    bindings.unbind("KeyD");
+    assert_eq!(keyboard.release_all(), [Action::Ring { key: 5 }]);
 }
 
 proptest! {
@@ -141,12 +161,12 @@ proptest! {
         let mut held = 0_i32;
         for (code, is_press) in events {
             let code = CODES[code];
-            let action = if is_press { keyboard.press(&bindings, code) } else { keyboard.release(&bindings, code) };
+            let action = if is_press { keyboard.press(&bindings, code) } else { keyboard.release(code) };
             if action.is_some() {
                 held += if is_press { 1 } else { -1 };
             }
             prop_assert!(held >= 0);
         }
-        prop_assert_eq!(keyboard.release_all(&bindings).len(), usize::try_from(held).unwrap());
+        prop_assert_eq!(keyboard.release_all().len(), usize::try_from(held).unwrap());
     }
 }

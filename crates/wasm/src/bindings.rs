@@ -1543,23 +1543,22 @@ impl KeyBindings {
             .map(|action| action_json(&action))
     }
 
-    /// A key release: its action as JSON, or `undefined` for a key that was not down.
+    /// A key release: the action it pressed as JSON, even if `code` was bound to something else while it was held
+    /// (D363), or `undefined` for a key that was not down or pressed nothing.
     pub fn release(&mut self, code: &str) -> Option<String> {
-        self.keyboard
-            .release(&self.bindings, code)
-            .map(|action| action_json(&action))
+        self.keyboard.release(code).map(|action| action_json(&action))
     }
 
     /// Lets go of every key, as when the page loses focus, and returns the actions released as a JSON array.
     #[wasm_bindgen(js_name = releaseAll)]
     pub fn release_all(&mut self) -> Result<String, JsError> {
-        serde_json::to_string(&self.keyboard.release_all(&self.bindings)).map_err(|error| js_error(&error.into()))
+        serde_json::to_string(&self.keyboard.release_all()).map_err(|error| js_error(&error.into()))
     }
 
     /// The ring keys held now, each once, such as `[1, 5]`, for a ring judge's `holdKeys` when play resumes.
     #[wasm_bindgen(js_name = ringKeysDown)]
     pub fn ring_keys_down(&self) -> Vec<u8> {
-        self.keyboard.ring_keys_down(&self.bindings)
+        self.keyboard.ring_keys_down()
     }
 }
 

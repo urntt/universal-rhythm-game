@@ -25,14 +25,14 @@
 //! assert_eq!(keyboard.press(&bindings, "KeyD"), Some(Action::Ring { key: 3 }));
 //! // The system repeats the held key: not a new press.
 //! assert_eq!(keyboard.press(&bindings, "KeyD"), None);
-//! assert_eq!(keyboard.release(&bindings, "KeyD"), Some(Action::Ring { key: 3 }));
+//! assert_eq!(keyboard.release("KeyD"), Some(Action::Ring { key: 3 }));
 //! ```
 
 pub mod focus;
 pub mod shortcuts;
 pub mod touch;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -272,54 +272,54 @@ impl Bindings {
     }
 }
 
-/// Which keys are down, for turning key events into actions.
+/// Which keys are down, for turning key events into actions. Each key keeps the action it pressed, so that a key
+/// bound to something else while it is held still lets go of what it pressed (D363).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Keyboard {
-    down: BTreeSet<String>,
+    down: BTreeMap<String, Option<Action>>,
 }
 
 impl Keyboard {
     /// No key down.
     pub const fn new() -> Self {
-        Self { down: BTreeSet::new() }
+        Self { down: BTreeMap::new() }
     }
 
     /// A press of `code`: the action of a key that was up, or `None` for a key the system repeats while it is held
     /// and for a key with no binding.
     pub fn press(&mut self, bindings: &Bindings, code: &str) -> Option<Action> {
-        if !self.down.insert(code.to_owned()) {
+        if self.down.contains_key(code) {
             return None;
         }
-        bindings.action(code)
+        let action = bindings.action(code);
+        self.down.insert(code.to_owned(), action);
+        action
     }
 
-    /// A release of `code`: the action of a key that was down, or `None`.
-    pub fn release(&mut self, bindings: &Bindings, code: &str) -> Option<Action> {
-        if !self.down.remove(code) {
-            return None;
-        }
-        bindings.action(code)
+    /// A release of `code`: the action the key pressed when it went down, or `None` for a key that was not down or
+    /// pressed nothing.
+    pub fn release(&mut self, code: &str) -> Option<Action> {
+        self.down.remove(code).flatten()
     }
 
     /// Lets go of every key, as when the window loses focus and stops sending key releases, and returns the
-    /// action of each one that was down.
-    pub fn release_all(&mut self, bindings: &Bindings) -> Vec<Action> {
-        let down = std::mem::take(&mut self.down);
-        down.iter().filter_map(|code| bindings.action(code)).collect()
+    /// action each one that was down pressed.
+    pub fn release_all(&mut self) -> Vec<Action> {
+        std::mem::take(&mut self.down).into_values().flatten().collect()
     }
 
     /// Whether `code` is down.
     pub fn is_down(&self, code: &str) -> bool {
-        self.down.contains(code)
+        self.down.contains_key(code)
     }
 
-    /// The ring keys held down now, each once, for a judge's `hold_keys` when play resumes.
-    pub fn ring_keys_down(&self, bindings: &Bindings) -> Vec<u8> {
+    /// The ring keys the keys held down now pressed, each once, for a judge's `hold_keys` when play resumes.
+    pub fn ring_keys_down(&self) -> Vec<u8> {
         let keys: BTreeSet<u8> = self
             .down
-            .iter()
-            .filter_map(|code| match bindings.action(code) {
-                Some(Action::Ring { key }) => Some(key),
+            .values()
+            .filter_map(|action| match action {
+                Some(Action::Ring { key }) => Some(*key),
                 _ => None,
             })
             .collect();
