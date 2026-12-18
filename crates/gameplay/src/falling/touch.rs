@@ -5,7 +5,8 @@
 //! along each note's line: the touch is carried into the line's frame as the line stands at the time of the touch,
 //! and how far above or below the line it is does not count, as VISION's vertical judging has it. A touch is
 //! near a note when its distance along the line, as a share of the canvas width over the note's
-//! [`judge_area`](urg_urc::line::LineNote::judge_area), is at most [`TOUCH_REACH`].
+//! [`judge_area`](urg_urc::line::LineNote::judge_area), is at most [`TOUCH_REACH`]. A judge preset can make every area
+//! larger or smaller with [`TouchJudge::with_area_scale`] (D315).
 //!
 //! - A new touch picks one note: of the notes near it and in time, the one with the smallest time difference, where
 //!   a touch late by up to [`LATE_ALLOWANCE`] counts as on time and a later one as that much less late, a Drag or
@@ -180,6 +181,8 @@ pub struct TouchJudge {
     poser: Option<Poser>,
     timeline: Timeline,
     width: f64,
+    /// How many times as large every note's touch area is, from the judge preset (D315).
+    area_scale: f64,
     /// Sorted by time, then by line, then by place in the line.
     notes: Vec<Note>,
     /// The Drags in order, for finding the ones a touch catches.
@@ -266,6 +269,7 @@ impl TouchJudge {
             poser: chart.lines.as_ref().map(Poser::new),
             timeline,
             width: chart.lines.as_ref().map_or(1.0, |lines| lines.canvas_width),
+            area_scale: 1.0,
             drags: Vec::new(),
             holding: Vec::new(),
             fingers: BTreeMap::new(),
@@ -305,6 +309,23 @@ impl TouchJudge {
             judge.last = judge.last.max(end + bad);
         }
         Ok(judge)
+    }
+
+    /// The same judge with every note's touch area `scale` times as large (D315), as the judge preset's
+    /// [`area_scale`](crate::presets::Preset::area_scale) gives it: a touch is near a note when its distance over the
+    /// note's `judge_area` times `scale` is at most [`TOUCH_REACH`], and the distance a touch picks notes by shrinks
+    /// the same way. A scale that is not a finite number above zero leaves the areas as they are. Give it to a judge
+    /// before any input.
+    #[must_use]
+    pub fn with_area_scale(mut self, scale: f64) -> Self {
+        self.area_scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+        self
+    }
+
+    /// How many times as large every note's touch area is.
+    #[must_use]
+    pub fn area_scale(&self) -> f64 {
+        self.area_scale
     }
 
     /// The same judge with the notes of `kinds` played for the player, as [`super::KeyJudge::with_auto`] does (D290):
@@ -781,10 +802,10 @@ impl TouchJudge {
     }
 
     /// How far the canvas point `x`, `y` is from `note` along its line at song time `at`, as a share of the canvas
-    /// width over the note's `judge_area`.
+    /// width over the note's `judge_area` and the judge's area scale.
     fn distance(&self, note: Note, at: f64, x: f64, y: f64) -> f64 {
         let along = self.pose(note, at).local(x, y).0;
-        let distance = (note.x - along).abs() / self.width / note.area;
+        let distance = (note.x - along).abs() / self.width / (note.area * self.area_scale);
         if distance.is_nan() { f64::INFINITY } else { distance }
     }
 

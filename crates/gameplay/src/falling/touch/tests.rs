@@ -53,6 +53,27 @@ fn touches_play_notes_along_their_line_whatever_the_height() {
 }
 
 #[test]
+fn the_area_scale_widens_how_far_a_touch_reaches() {
+    let chart = chart("", &[(1, 200, 200, 0.0)]);
+    // 240 of the 1350 units across is beyond the reach of a note of area 1, and within that of area 2.
+    let play = |judge: TouchJudge| {
+        let mut judge = judge;
+        tap(&mut judge, 1, 1.0, 240.0, 0.0);
+        judge.finish();
+        grades(&judge)[0].0
+    };
+    assert_eq!(play(TouchJudge::new(&chart, 1.0).unwrap()), Grade::Miss);
+    let wide = TouchJudge::new(&chart, 1.0).unwrap().with_area_scale(2.0);
+    assert!((wide.area_scale() - 2.0).abs() < 1e-12);
+    assert_eq!(play(wide), Grade::Perfect);
+    for scale in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let judge = TouchJudge::new(&chart, 1.0).unwrap().with_area_scale(scale);
+        assert!((judge.area_scale() - 1.0).abs() < 1e-12);
+        assert_eq!(play(judge), Grade::Miss);
+    }
+}
+
+#[test]
 fn a_turned_line_carries_touches_into_its_frame() {
     let turned = r#""rotateEvents": [{"start": 90.0, "end": 90.0, "startTime": [0, 0, 1], "endTime": [1, 0, 1]}]"#;
     let chart = chart(turned, &[(1, 200, 200, 300.0), (1, 400, 400, 300.0)]);

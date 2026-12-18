@@ -695,6 +695,14 @@ assert.equal(typeof JSON.parse(touchJudge.score()).score, "number");
 assert.throws(() => touchJudge.touchUp(1, -1), /came after/);
 assert.throws(() => urg.Chart.read(rpe, "rpe").touchJudge(0), /playback rate/);
 assert.deepEqual(JSON.parse(touchJudge.touches()).map((touch) => touch.kind), ["down", "move"]);
+assert.equal(touchJudge.areaScale, 1);
+const wideTouch = urg.Chart.read(rpe, "rpe").touchJudge(1, undefined, undefined, undefined, 1.5);
+assert.equal(wideTouch.areaScale, 1.5);
+wideTouch.replay(wideTouch.autoTouches());
+wideTouch.finish();
+assert.equal(wideTouch.judgedCount, wideTouch.noteCount);
+wideTouch.free();
+assert.equal(urg.Chart.read(rpe, "rpe").touchJudge(1, undefined, undefined, undefined, -1).areaScale, 1);
 const autoTouches = urg.Chart.read(rpe, "rpe").touchJudge(1);
 autoTouches.replay(autoTouches.autoTouches());
 autoTouches.finish();
@@ -1390,6 +1398,9 @@ assert.equal(presetView.finger_radius, 0.05);
 assert.ok(
     Math.abs(JSON.parse(urg.readJudgePreset(JSON.stringify({ touch_area: 1.5 }))).finger_radius - 0.075) < 1e-12,
 );
+assert.deepEqual(JSON.parse(urg.readJudgePreset(JSON.stringify({ touch_area: 1.5 }))).lines_mods, [
+    { mod: "touch_area", scale: 1.5 },
+]);
 const presetRing = presetView.preset.ring;
 assert.ok(
     urg.Chart.read(simai).ringJudge(

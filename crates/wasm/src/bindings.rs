@@ -2762,7 +2762,9 @@ impl JsChart {
 
     /// A touch judge for the chart with the ID `chart`, or the first chart, played at `rate`, as Phira judges
     /// touches (D286, D287). `windows` makes every window that many times as wide (1 by default), and `auto` names
-    /// the kinds of notes played for the player, as in `keyJudge` (D290). The chart must have judgment lines.
+    /// the kinds of notes played for the player, as in `keyJudge` (D290). `areaScale` makes every note's touch area
+    /// that many times as wide (1 by default, D315): a judge preset's `touch_area` times the device calibration's
+    /// `area_scale`. The chart must have judgment lines.
     #[wasm_bindgen(js_name = touchJudge)]
     pub fn touch_judge(
         &self,
@@ -2770,11 +2772,12 @@ impl JsChart {
         chart: Option<String>,
         windows: Option<f64>,
         auto: Option<String>,
+        #[wasm_bindgen(js_name = areaScale)] area_scale: Option<f64>,
     ) -> Result<TouchJudge, JsError> {
         let auto = crate::auto_kinds(auto.as_deref()).map_err(|error| js_error(&error))?;
         self.0
             .touch_judge(chart.as_deref(), rate, windows)
-            .map(|judge| TouchJudge::new(judge.with_auto(auto)))
+            .map(|judge| TouchJudge::new(judge.with_auto(auto).with_area_scale(area_scale.unwrap_or(1.0))))
             .map_err(|error| js_error(&error))
     }
 
@@ -3660,6 +3663,12 @@ impl TouchJudge {
 
 #[wasm_bindgen]
 impl TouchJudge {
+    /// How many times as wide every note's touch area is (D315).
+    #[wasm_bindgen(getter, js_name = areaScale)]
+    pub fn area_scale(&self) -> f64 {
+        self.judge.area_scale()
+    }
+
     /// A new touch `id` at the canvas point `x`, `y`.
     #[wasm_bindgen(js_name = touchDown)]
     pub fn touch_down(&mut self, id: u32, at: f64, x: f64, y: f64) -> Result<(), JsError> {

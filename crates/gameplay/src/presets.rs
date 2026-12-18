@@ -251,6 +251,10 @@ impl Preset {
                         scale: self.falling.windows,
                     });
                 }
+                // The touch judge of judgment lines takes the area scale too (D315).
+                if (self.touch_area - 1.0).abs() > f64::EPSILON {
+                    mods.push(Mod::TouchArea { scale: self.touch_area });
+                }
                 if !self.falling.auto.is_none() {
                     mods.push(Mod::AutoNotes {
                         kinds: self.falling.auto,
@@ -331,8 +335,9 @@ mod tests {
         assert_eq!(mods::best_blockers(&ring), [1, 2]);
         assert!(mods::plays_slides(&ring) && !mods::plays_touches(&ring));
         let lines = preset.mods(Playfield::Lines);
+        assert_eq!(lines[0], Mod::TouchArea { scale: 1.5 });
         assert_eq!(mods::auto_kinds(&lines), preset.falling.auto);
-        assert_eq!(mods::best_blockers(&lines), [0]);
+        assert_eq!(mods::best_blockers(&lines), [0, 1]);
     }
 
     #[test]
