@@ -227,7 +227,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 ## 对比工程的两个版本
 
-在版本历史中选中两个版本，可以查看两者之间新增、删除和修改的内容：曲目信息、资源、各难度的设置，以及具体的音符和判定线。修改会注明改了哪一项，例如拍位或键位；点击一条差异可以跳到对应的音符或判定线。整张新增或删除的难度只显示一条。恢复历史版本时，可以选择覆盖当前工程，或另存为副本。
+在版本历史中选中两个版本，可以查看两者之间新增、删除和修改的内容：曲目信息、资源、难度的排列顺序、各难度的设置，以及具体的音符和判定线。修改会注明改了哪一项，例如拍位或键位；点击一条差异可以跳到对应的音符或判定线。整张新增或删除的难度只显示一条。恢复历史版本时，可以选择覆盖当前工程，或另存为副本。
 
 ## 在难度之间复制音符和判定线
 
@@ -858,7 +858,7 @@ The edit history lists every edit of the project in order, one list for all diff
 
 ## Compare two versions of a project
 
-Select two versions in the version history to see what was added, removed and changed between them: the song details, resources, each difficulty's settings, and the individual notes and judgment lines. A change says what was changed, such as the beat or the key, and selecting it takes you to that note or line. A difficulty added or removed as a whole shows as one entry. When you restore an older version, you can replace the current project or save it as a copy.
+Select two versions in the version history to see what was added, removed and changed between them: the song details, resources, the order of the difficulties, each difficulty's settings, and the individual notes and judgment lines. A change says what was changed, such as the beat or the key, and selecting it takes you to that note or line. A difficulty added or removed as a whole shows as one entry. When you restore an older version, you can replace the current project or save it as a copy.
 
 ## Copy notes and judgment lines between difficulties
 

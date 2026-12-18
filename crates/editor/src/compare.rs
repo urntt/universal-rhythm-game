@@ -1,10 +1,10 @@
 //! Comparing two versions of a project (D171), as VISION's version comparison and recovery describes it.
 //!
-//! [`compare`] lists what was added, removed and changed from an older document to a newer one: the song
-//! metadata, each resource, each chart's own settings (its name, level, designer, resources, timing and playfield
-//! settings), and each note and judgment line by its stable [`ObjectId`]. A chart added or removed as a whole is one
-//! difference, not one per note in it. A changed item also names the fields that differ, such as `beat` or `kind`,
-//! so the version history can say "moved 3 notes" rather than only "changed 3 notes".
+//! [`compare`] lists what was added, removed and changed from an older document to a newer one: the song metadata, each
+//! resource, the order of the charts, each chart's own settings (its name, level, designer, resources, timing and
+//! playfield settings), and each note and judgment line by its stable [`ObjectId`]. A chart added or removed as a whole
+//! is one difference, not one per note in it. A changed item also names the fields that differ, such as `beat` or
+//! `kind`, so the version history can say "moved 3 notes" rather than only "changed 3 notes".
 //!
 //! Line notes are matched by their ID within the chart, which is unique there, so a note moved to another judgment
 //! line is a change of its `line`, not a removal and an addition.
@@ -42,6 +42,9 @@ pub enum Item {
     Metadata,
     /// The document's own extension data.
     Extensions,
+    /// The order of the charts, which is the order the difficulties are shown in (D275). Its change lists, as its
+    /// fields, the IDs of the charts in both versions in their newer order.
+    ChartOrder,
     /// A resource.
     Resource {
         /// Its ID.
@@ -140,6 +143,21 @@ pub fn compare(old: &Document, new: &Document) -> Vec<Difference> {
     diff_maps(&mut differences, resources(old), resources(new), |id| Item::Resource {
         id,
     });
+    let in_both = |document: &Document, other: &Document| -> Vec<String> {
+        document
+            .charts
+            .iter()
+            .filter(|chart| other.chart(&chart.id).is_some())
+            .map(|chart| chart.id.clone())
+            .collect()
+    };
+    let newer_order = in_both(new, old);
+    if in_both(old, new) != newer_order {
+        differences.push(Difference {
+            item: Item::ChartOrder,
+            change: Change::Modified { fields: newer_order },
+        });
+    }
     let old_charts: BTreeMap<_, _> = old.charts.iter().map(|chart| (chart.id.as_str(), chart)).collect();
     let new_charts: BTreeMap<_, _> = new.charts.iter().map(|chart| (chart.id.as_str(), chart)).collect();
     for (&id, &chart) in &old_charts {
@@ -359,6 +377,37 @@ mod tests {
         document.charts.push(chart);
         document.charts.push(Chart::new("expert", Rational::from(120)));
         document
+    }
+
+    #[test]
+    fn moving_a_difficulty_is_a_change_of_the_chart_order() {
+        let old = document();
+        let mut new = old.clone();
+        new.charts.swap(0, 1);
+        assert_eq!(
+            compare(&old, &new),
+            vec![Difference {
+                item: Item::ChartOrder,
+                change: Change::Modified {
+                    fields: vec!["expert".into(), "master".into()],
+                },
+            }]
+        );
+        // Adding or removing a chart alone leaves the order of the others as it was.
+        let mut added = old.clone();
+        added.charts.insert(0, Chart::new("basic", Rational::from(120)));
+        assert!(
+            compare(&old, &added)
+                .iter()
+                .all(|difference| difference.item != Item::ChartOrder)
+        );
+        let mut removed = old.clone();
+        removed.charts.remove(0);
+        assert!(
+            compare(&old, &removed)
+                .iter()
+                .all(|difference| difference.item != Item::ChartOrder)
+        );
     }
 
     #[test]
