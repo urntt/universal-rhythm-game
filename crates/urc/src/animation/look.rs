@@ -10,8 +10,13 @@
 //!   events. When the first event starts after beat 0, the value before it is white, empty text and no tilt, as
 //!   Phira adds such a start; when it starts at or before beat 0, that event's `from`.
 //!
-//! A color moves channel by channel along the event's easing. Text does not move: it is the event's `from` until
-//! the event ends and its `to` from then on.
+//! A color moves channel by channel along the event's easing. Text changes as Phira tweens it ([`tween_text`],
+//! D263): typed out, erased or counted mid-event where its ends allow, and otherwise the event's `from` until the
+//! event ends and its `to` from then on.
+//!
+//! A line with a [`texture`](JudgeLine::texture) draws the image centered on the line's position, one canvas unit
+//! per pixel, times the scale ([`LineLook::texture_size`], D267). This is how Phira draws an RPE texture on RPE's
+//! 1350 × 900 canvas: the image's own size times `2 / 1350` of the screen width per scale unit.
 //!
 //! ```
 //! use urg_core::Rational;
@@ -64,6 +69,13 @@ impl LineLook {
     /// The opacity as a share from 0 to 1, as it is drawn.
     pub fn opacity(&self) -> f64 {
         (self.alpha / 255.0).clamp(0.0, 1.0)
+    }
+
+    /// The width and height in canvas units of a line texture `width` × `height` pixels in size (D267): one canvas
+    /// unit per pixel, times the scale. The texture is centered on the line's position and turns with it. A negative
+    /// scale gives a negative size, which draws the image mirrored.
+    pub fn texture_size(&self, width: f64, height: f64) -> (f64, f64) {
+        (width * self.scale_x, height * self.scale_y)
     }
 }
 

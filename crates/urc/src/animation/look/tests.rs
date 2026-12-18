@@ -147,3 +147,12 @@ fn text_events_type_out_and_hold_between_events() {
     let counted = [text(0, 1, "%P%0", "%P%5"), text(4, 5, "%P%5", "%P%9")];
     assert_eq!(TextTrack::new(&counted).value(Rational::from(2)).as_deref(), Some("5"));
 }
+
+#[test]
+fn textures_are_drawn_a_canvas_unit_per_pixel_times_the_scale() {
+    let mut line = plain();
+    assert_eq!(look(&line, Rational::ZERO).texture_size(200.0, 40.0), (200.0, 40.0));
+    line.extended.scale_x = vec![number(0, 2, 1.0, 3.0)];
+    line.extended.scale_y = vec![number(0, 2, -0.5, -0.5)];
+    assert_eq!(look(&line, Rational::ONE).texture_size(200.0, 40.0), (400.0, -20.0));
+}
