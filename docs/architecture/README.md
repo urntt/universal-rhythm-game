@@ -380,7 +380,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 | Schema | `tests/tests/schema.rs`，检查 `schemas/urc/` 与模型一致，样谱和转换结果都符合 Schema；`tests/tests/edit_schema.rs` 检查 `schemas/editor/` 与 `Edit` 一致，用样谱中的音符、判定线和资源构造每一种编辑都符合 Schema，读不了的编辑 Schema 也不接受 |
 | 校验 | `tests/tests/validation.rs`，在样谱副本上逐项制造问题，确认 `validate` 报出对应代码并指向出错的对象 |
 | 边界情况 | `tests/tests/edge_cases.rs`，覆盖导出时跳过或近似的内容、损坏的判定线与父线、自定义画布、重叠音符和 BPM 为 0 等样谱碰不到的分支 |
-| 列表顺序 | `tests/tests/order.rs`，把样谱中应按拍位排序的音符、变速和事件列表打乱（同一拍位的项目保持原有先后），确认每半秒的画面和自动演示的判定与原谱相同，按原格式写出再读回后也与样谱写出读回的结果相同（D351、D352） |
+| 列表顺序 | `tests/tests/order.rs`，把样谱中应按拍位排序的音符、变速和事件列表打乱（同一拍位的项目保持原有先后），确认每半秒的画面和自动演示的判定与原谱相同，按原格式写出再读回、转换到另一种玩法后也与样谱的结果相同（D351、D352） |
 | 解包安全 | `tests/tests/unpack.rs`，确认越出目标文件夹的条目、超出条目数或大小上限的压缩包、缺少 `urc.json` 的压缩包在写入前就被拒绝 |
 | 编辑核心 | `crates/editor/src/tests.rs`，撤销与重做、ID 不复用、失败步骤不留痕迹、跨谱面的历史顺序、历史上限、父线与判定线音符、资源与谱面信息；`crates/editor/src/stress.rs` 检查压力测试谱的音符间隔、多押分键、Hold 比例、判定线动作、种子决定结果和超范围设置 |
 | 编辑后往返 | `tests/tests/edit_round_trip.rs`，通过 Rust API 或 `urg-editor` 按 ID 改一个 Tap 或判定线音符与事件，撤销再重做后导出读回，修改生效且其余内容（含相邻 Slide、父线、未知字段）不变 |

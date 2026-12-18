@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use urg_converter::{Strategy, Target, convert};
 use urg_format_ma2::Ma2;
 use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
@@ -207,6 +208,18 @@ fn check(format: &dyn ChartFormat, path: &str) {
         for (chart, other) in sample_written.charts.iter().zip(&listed_written.charts) {
             same_pictures(chart, other);
             same_auto_play(chart, other);
+        }
+        for target in [Target::Ring, Target::Lines] {
+            let (Ok((converted, _)), Ok((other, _))) = (
+                convert(&document, target, Strategy::BestEffort),
+                convert(&listed, target, Strategy::BestEffort),
+            ) else {
+                continue;
+            };
+            for (chart, other) in converted.charts.iter().zip(&other.charts) {
+                same_pictures(chart, other);
+                same_auto_play(chart, other);
+            }
         }
     }
 }
