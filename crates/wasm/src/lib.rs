@@ -217,6 +217,15 @@ pub enum ApiError {
     /// The selection cannot be deleted so (D253).
     #[error(transparent)]
     Delete(#[from] urg_editor::delete::DeleteError),
+    /// An area of the timeline is not JSON as `urg_editor::area::Area` (D254).
+    #[error("invalid selection area: {0}")]
+    AreaJson(serde_json::Error),
+    /// The notes in an area cannot be listed (D254).
+    #[error(transparent)]
+    Area(#[from] urg_editor::area::AreaError),
+    /// How to combine two selections is not `add`, `remove` or `toggle` (D254).
+    #[error("unknown way to combine selections `{0}`: use add, remove or toggle")]
+    Combine(String),
     /// A beat of an overlay stretch is not a beat such as `"3/2"` (D176).
     #[error("invalid overlay beat: {0}")]
     OverlayBeat(urg_core::RationalError),
@@ -1015,6 +1024,20 @@ impl Chart {
         self.project
             .apply(label, [Edit::ReplaceChart(Box::new(edited.chart))])?;
         Ok(edited.diagnostics)
+    }
+
+    /// The notes of the chart with the ID `chart`, or the first chart, in `area` (`urg_editor::area`, D254).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart and [`ApiError::Area`] for an area that ends before
+    /// it starts, a line the chart does not have, or a note whose end does not fit.
+    pub fn select_area(
+        &self,
+        chart: Option<&str>,
+        area: &urg_editor::area::Area,
+    ) -> Result<urg_editor::clipboard::Selection, ApiError> {
+        Ok(urg_editor::area::select(self.chart(chart)?, area)?)
     }
 
     /// Copies the `selection` out of the chart with the ID `chart`, or the first chart (`urg_editor::clipboard`,

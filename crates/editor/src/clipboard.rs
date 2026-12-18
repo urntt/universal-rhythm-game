@@ -61,6 +61,51 @@ pub struct Selection {
     pub line_notes: Vec<ObjectId>,
 }
 
+impl Selection {
+    /// Whether nothing is selected.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.ring_notes.is_empty() && self.lines.is_empty() && self.line_notes.is_empty()
+    }
+
+    /// Adds what `other` selects, after what is already selected, as a click with Shift does.
+    pub fn add(&mut self, other: &Self) {
+        self.combine(other, |_| true);
+    }
+
+    /// Takes out what `other` selects.
+    pub fn remove(&mut self, other: &Self) {
+        self.combine(other, |_| false);
+    }
+
+    /// Takes out what `other` selects that is already selected and adds the rest, as a click with Ctrl or ⌘ does.
+    pub fn toggle(&mut self, other: &Self) {
+        self.combine(other, |is_selected| !is_selected);
+    }
+
+    /// Sets each ID of `other` to `keep(whether it is selected now)`, keeping the order of the rest.
+    fn combine(&mut self, other: &Self, keep: impl Fn(bool) -> bool) {
+        for (mine, theirs) in [
+            (&mut self.ring_notes, &other.ring_notes),
+            (&mut self.lines, &other.lines),
+            (&mut self.line_notes, &other.line_notes),
+        ] {
+            let mut added = Vec::new();
+            let mut dropped = Vec::new();
+            for &id in theirs {
+                let is_selected = mine.contains(&id);
+                match (is_selected, keep(is_selected)) {
+                    (false, true) if !added.contains(&id) => added.push(id),
+                    (true, false) => dropped.push(id),
+                    _ => {}
+                }
+            }
+            mine.retain(|id| !dropped.contains(id));
+            mine.extend(added);
+        }
+    }
+}
+
 /// What was copied.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Clip {

@@ -43,6 +43,25 @@ pub fn veil_opacity(veil: &str, approach: f64, from: Option<f64>, to: Option<f64
         .map_err(|error| js_error(&error))
 }
 
+/// Combines two selections in the JSON that `copy` takes and returns the result in the same JSON (D254). `how` is
+/// `add` (what `other` selects joins `selection`, as a click with Shift does), `remove` (it leaves), or `toggle`
+/// (what is already selected leaves and the rest joins, as a click with Ctrl or ⌘ does). Throws for JSON that cannot
+/// be read or another `how`.
+#[wasm_bindgen(js_name = combineSelections)]
+pub fn combine_selections(selection: &str, other: &str, how: &str) -> Result<String, JsError> {
+    let read = |json: &str| -> Result<urg_editor::clipboard::Selection, JsError> {
+        serde_json::from_str(json).map_err(|error| js_error(&crate::ApiError::ClipJson(error)))
+    };
+    let (mut selection, other) = (read(selection)?, read(other)?);
+    match how {
+        "add" => selection.add(&other),
+        "remove" => selection.remove(&other),
+        "toggle" => selection.toggle(&other),
+        _ => return Err(js_error(&crate::ApiError::Combine(how.to_owned()))),
+    }
+    serde_json::to_string(&selection).map_err(|error| js_error(&error.into()))
+}
+
 /// An input offset suggestion from `taps` along with `beats`, in song seconds, as JSON `{"offset", "spread",
 /// "count"}`, or `null` when no tap is near a beat. `offset` is the median of how late each tap was after its
 /// nearest beat (negative when early), `spread` the median distance from it and `count` the number of beats tapped.
@@ -1894,6 +1913,23 @@ impl JsChart {
             .transform(label, chart.as_deref(), transform)
             .map_err(|error| js_error(&error))?;
         serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The notes of the chart with the ID `chart`, or the first chart, in an area of the timeline (D254), as a
+    /// selection in the JSON that `copy` takes, in beat order. `area` is JSON `{from, to, reach?, ring_notes?,
+    /// lines?}`: beats such as `"3/2"` from `from` up to but not including `to`; `reach` `"starts"` (the default)
+    /// takes the notes that start there and `"overlaps"` also holds and slides still going; `ring_notes` (true by
+    /// default) whether to take ring notes; `lines` the IDs of the judgment lines whose notes to take, every line
+    /// when omitted. Lines themselves are never selected. Throws for JSON that cannot be read, an area that ends
+    /// before it starts or a line the chart does not have.
+    #[wasm_bindgen(js_name = selectArea)]
+    pub fn select_area(&self, area: &str, chart: Option<String>) -> Result<String, JsError> {
+        let area = serde_json::from_str(area).map_err(|error| js_error(&crate::ApiError::AreaJson(error)))?;
+        let selection = self
+            .0
+            .select_area(chart.as_deref(), &area)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&selection).map_err(|error| js_error(&error.into()))
     }
 
     /// Deletes the selected notes and judgment lines of the chart with the ID `chart`, or the first chart, as one

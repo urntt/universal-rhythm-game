@@ -166,6 +166,18 @@ assert.throws(() => turned.moveSelection("Bad", onlyFirst, "x"), /invalid move o
 turned.deleteSelection("Delete", onlyFirst);
 assert.equal(turned.undo(), "Delete");
 assert.throws(() => turned.deleteSelection("Bad", onlyFirst, "{}"), /invalid followers choice/);
+const boxed = urg.Chart.read(new TextEncoder().encode("&first=0\n&inote_5=(120){4}1,2h[2:1],3,E\n"));
+const boxedIds = JSON.parse(boxed.toUrcJson()).charts[0].ring.notes.map((note) => note.id);
+const held = JSON.parse(boxed.selectArea(JSON.stringify({ from: "3/2", to: "3", reach: "overlaps" })));
+assert.deepEqual(held.ring_notes, [boxedIds[1], boxedIds[2]]);
+assert.deepEqual(JSON.parse(boxed.selectArea(JSON.stringify({ from: "0", to: "1" }))).ring_notes, [boxedIds[0]]);
+assert.throws(() => boxed.selectArea(JSON.stringify({ from: "2", to: "1" })), /before it starts/);
+assert.throws(() => boxed.selectArea("{}"), /invalid selection area/);
+const clicked = JSON.stringify({ ring_notes: [boxedIds[1], boxedIds[0]] });
+const toggled = JSON.parse(urg.combineSelections(JSON.stringify(held), clicked, "toggle"));
+assert.deepEqual(toggled.ring_notes, [boxedIds[2], boxedIds[0]]);
+assert.throws(() => urg.combineSelections("{}", "{}", "merge"), /unknown way to combine/);
+boxed.free();
 assert.equal(JSON.parse(turned.changeNotes("All touch", JSON.stringify({ kind: "all_touch" }))).raw_notes, 0);
 assert.equal(turned.undo(), "All touch");
 const randomized = JSON.parse(turned.randomize("Random", 5));

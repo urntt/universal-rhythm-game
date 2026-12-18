@@ -2937,3 +2937,33 @@ fn a_selection_is_deleted_as_one_step() {
         .expect("nothing to delete");
     assert!(chart.history().undo.is_empty());
 }
+
+#[test]
+fn the_notes_in_an_area_are_selected_and_combined() {
+    let chart = Chart::read(b"&first=0\n&inote_5=(120){4}1,2h[2:1],3,E\n", None).expect("the chart reads");
+    let ids: Vec<_> = chart
+        .chart(None)
+        .expect("the chart")
+        .ring
+        .as_ref()
+        .expect("a ring")
+        .notes
+        .iter()
+        .map(|note| note.id)
+        .collect();
+    let starts = urg_editor::area::Area::new(urg_core::Rational::ONE, urg_core::Rational::from(2));
+    assert_eq!(chart.select_area(None, &starts).expect("the area").ring_notes, [ids[1]]);
+    let overlaps = urg_editor::area::Area {
+        reach: urg_editor::area::Reach::Overlaps,
+        ..urg_editor::area::Area::new(
+            urg_core::Rational::new(3, 2).expect("a beat"),
+            urg_core::Rational::from(3),
+        )
+    };
+    assert_eq!(
+        chart.select_area(None, &overlaps).expect("the area").ring_notes,
+        [ids[1], ids[2]]
+    );
+    let backwards = urg_editor::area::Area::new(urg_core::Rational::from(2), urg_core::Rational::ONE);
+    assert!(matches!(chart.select_area(None, &backwards), Err(ApiError::Area(_))));
+}

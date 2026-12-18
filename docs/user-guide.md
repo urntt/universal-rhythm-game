@@ -233,6 +233,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 选中音符或判定线后复制，切到另一个难度，在光标处粘贴。整条判定线会连同它的动画和音符一起复制，单独复制的判定线音符会放到你选中的判定线上。粘贴的内容可以一步撤销，之后与原来的音符互不影响。复制的判定线不保留父线，工作台会列出这些判定线，你可以重新指定父线。新建难度时，也可以直接复制整个已有难度。
 
+## 框选一段时间里的音符
+
+在时间轴上拖出一个框，可以选中这段时间里的音符：默认只选在框内开始的音符，也可以改为连同框开始时还在持续的 Hold 和 Slide 一起选中。框画在某条判定线的轨道上时，只选这条线上的音符；也可以只选圆环式音符或只选判定线音符。判定线本身不会被框选，要选整条线请直接点它。按住 Shift 框选会加入已有的选择，按住 Ctrl（macOS 上是 ⌘）框选会反选框内的音符：已选中的取消，没选中的加入。
+
 ## 镜像或旋转选中的部分
 
 选中音符或判定线后，可以只对它们左右镜像、上下镜像或旋转，不影响谱面的其他部分。圆环式音符按键位旋转，每步八分之一圈。判定线会连同所有跟随它的判定线一起镜像，整组保持原有的形状；如果它的父线没有选中，就以父线为轴镜像。单独选中的判定线音符在自己的线上镜像：左右镜像换到线的另一端，上下镜像换到线的另一侧。判定线只能转半圈。保留原文、无法读懂的音符不会移动，工作台会列出它们。整次操作是一步编辑，可以撤销。
@@ -841,6 +845,10 @@ Select two versions in the version history to see what was added, removed and ch
 ## Copy notes and judgment lines between difficulties
 
 Select notes or judgment lines, copy them, switch to another difficulty and paste at the cursor. A whole judgment line comes with its animations and notes, and line notes copied on their own go on the judgment line you pick. You can undo a paste in one step, and the pasted notes are edited independently of the originals from then on. Copied judgment lines lose their parent line, and the workbench lists them so you can assign a parent again. To start a new difficulty, you can also copy a whole existing one.
+
+## Select the notes in a stretch of time
+
+Drag a box on the timeline to select the notes in that stretch of time. By default only notes that start inside the box are selected; you can also include holds and slides that are still going when the box begins. A box drawn on one judgment line's lane selects only that line's notes, and you can choose to select only ring notes or only line notes. Judgment lines themselves are never selected by a box; click a line to select it. Hold Shift while drawing the box to add to the selection, or Ctrl (⌘ on macOS) to flip the notes in the box: selected ones are deselected and the rest are added.
 
 ## Mirror or turn a selection
 
