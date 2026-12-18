@@ -461,3 +461,41 @@ fn a_batch_remembers_answers_given_for_all() {
     batch.forget(Conflict::SameTitle);
     assert_eq!(batch, Batch::default());
 }
+
+#[test]
+fn spaces_around_a_name_do_not_move_it_in_a_name_sort() {
+    let level = |designer: &str| Level {
+        designer: designer.to_owned(),
+        ..level("h", "L", None, Playfield::Ring)
+    };
+    let cards = vec![
+        card("zeta", " Zeta", vec![level(" Zed")]),
+        card("alpha", "Alpha", vec![level("Ann")]),
+        card("beta", "Beta ", vec![level("Bea\t")]),
+    ];
+    for sort in [Sort::Title, Sort::Designer] {
+        let query = Query {
+            sort,
+            ..Query::default()
+        };
+        assert_eq!(
+            found(&cards, &History::new(), &query),
+            ["alpha", "beta", "zeta"],
+            "{sort:?}"
+        );
+    }
+    // Ties go by the title without its spaces too.
+    let cards = vec![card("second", " B", Vec::new()), card("first", "A", Vec::new())];
+    let cards: Vec<Card> = cards
+        .into_iter()
+        .map(|mut card| {
+            card.levels = vec![level("x")];
+            card
+        })
+        .collect();
+    let by_level = Query {
+        sort: Sort::Level,
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &History::new(), &by_level), ["first", "second"]);
+}

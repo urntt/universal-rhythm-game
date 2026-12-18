@@ -189,7 +189,8 @@ pub enum Goal {
 
 /// What a query sorts by. Sorts by something that is a level's go by the matching level that ranks first, and
 /// cards that have none of it, such as a card never played under [`Sort::LastPlayed`] or one with no artist under
-/// [`Sort::Artist`] (or no title under [`Sort::Title`]), come last either way.
+/// [`Sort::Artist`] (or no title under [`Sort::Title`]), come last either way. Names sort without the spaces around
+/// them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sort {
@@ -468,7 +469,8 @@ fn key(card: &Card, levels: &[usize], progress: &[Progress], query: &Query) -> K
         best.map(Value::Number)
     };
     let level = |index: usize| &card.levels[index];
-    let text = |text: &str| (!text.trim().is_empty()).then(|| Value::Text(fold(text)));
+    // Names sort without the spaces around them, which a player never sees (D353).
+    let text = |text: &str| (!text.trim().is_empty()).then(|| Value::Text(fold(text.trim())));
     let value = match query.sort {
         // A card with no title or artist, or with no designer on its matching levels, has none of it and comes last
         // (D338).
@@ -479,7 +481,7 @@ fn key(card: &Card, levels: &[usize], progress: &[Progress], query: &Query) -> K
                 .iter()
                 .map(|&index| &level(index).designer)
                 .filter(|designer| !designer.trim().is_empty())
-                .map(|designer| fold(designer))
+                .map(|designer| fold(designer.trim()))
                 .collect();
             names.sort();
             let name = if query.descending {
@@ -506,7 +508,7 @@ fn key(card: &Card, levels: &[usize], progress: &[Progress], query: &Query) -> K
     };
     Key {
         value,
-        title: fold(&card.title),
+        title: fold(card.title.trim()),
     }
 }
 
