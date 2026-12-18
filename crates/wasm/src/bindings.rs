@@ -2802,6 +2802,49 @@ impl JsChart {
             .map_err(|error| js_error(&error))
     }
 
+    /// A touch judge for the ring chart with the ID `chart`, or the first chart, played on a touch screen at `rate`
+    /// (D306, D307). `touch` and `slide` are the schemes `ringJudge` takes, or `areas` (the default for both): a Touch
+    /// is played by its own area and a slide path by touching the areas it runs through in order. `mode`, `buttons`,
+    /// `strictness` and `windows` are as in `ringJudge`, and `fingerRadius` is how far from its center a finger
+    /// reaches, in units of the ring's radius (0.05 by default). The chart must have ring notes.
+    #[wasm_bindgen(js_name = ringTouchJudge)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "JavaScript passes the optional rules by position, as ringJudge takes them"
+    )]
+    pub fn ring_touch_judge(
+        &self,
+        rate: f64,
+        chart: Option<String>,
+        touch: Option<String>,
+        slide: Option<String>,
+        mode: Option<String>,
+        buttons: Option<String>,
+        strictness: Option<String>,
+        windows: Option<f64>,
+        #[wasm_bindgen(js_name = fingerRadius)] finger_radius: Option<f64>,
+    ) -> Result<RingTouchJudge, JsError> {
+        self.0
+            .ring_touch_judge(
+                chart.as_deref(),
+                rate,
+                touch.as_deref(),
+                slide.as_deref(),
+                crate::RingRules {
+                    mode: mode.as_deref(),
+                    buttons: buttons.as_deref(),
+                    strictness: strictness.as_deref(),
+                    windows,
+                },
+                finger_radius,
+            )
+            .map(|judge| RingTouchJudge {
+                judge,
+                touches: Vec::new(),
+            })
+            .map_err(|error| js_error(&error))
+    }
+
     /// The paths of the resource files the chart holds, as a JSON array such as `["song.ogg"]`.
     pub fn files(&self) -> Result<String, JsError> {
         serde_json::to_string(&self.0.file_paths()).map_err(|error| js_error(&error.into()))
@@ -3918,6 +3961,202 @@ impl RingJudge {
     /// the first mistake to the last, joined where they overlap.
     pub fn mistakes(&self, mistake: &str, window: f64, count: usize) -> Result<String, JsError> {
         crate::find_mistakes(self.0.judge().judgments(), mistake, window, count)
+            .and_then(|mistakes| Ok(serde_json::to_string(&mistakes)?))
+            .map_err(|error| js_error(&error))
+    }
+}
+
+/// The touch judge of a ring chart (`urg_gameplay::ring::TouchJudge`, D307). Every time is in song seconds, as the
+/// page reads it from its transport when the pointer event happened, and every position is a point of the ring
+/// playfield, from its center with `y` up and the ring's radius as 1, as `RingScene.frame` places notes. A touch is
+/// named by a number, such as the pointer's `pointerId`. It keeps every touch it accepted, for saving the run as a
+/// replay.
+#[wasm_bindgen]
+pub struct RingTouchJudge {
+    judge: urg_gameplay::ring::TouchJudge,
+    /// The touch inputs the judge accepted, in order.
+    touches: Vec<urg_gameplay::replay::Touch>,
+}
+
+impl RingTouchJudge {
+    /// Gives `touch` to the judge and keeps it if the judge accepts it.
+    fn record(&mut self, touch: urg_gameplay::replay::Touch) -> Result<(), JsError> {
+        self.judge.take(&touch).map_err(|error| js_error(&error.into()))?;
+        self.touches.push(touch);
+        Ok(())
+    }
+}
+
+#[wasm_bindgen]
+impl RingTouchJudge {
+    /// A new touch `id` at the playfield point `x`, `y`: every area it covers that no other touch covers is touched.
+    #[wasm_bindgen(js_name = touchDown)]
+    pub fn touch_down(&mut self, id: u32, at: f64, x: f64, y: f64) -> Result<(), JsError> {
+        let id = u64::from(id);
+        self.record(urg_gameplay::replay::Touch::Down { id, at, x, y })
+    }
+
+    /// Touch `id` moving to the playfield point `x`, `y`: areas it slides onto are touched. A touch that is not down
+    /// starts to be held there without a new touch, as when play picks up again after a pause.
+    #[wasm_bindgen(js_name = touchMove)]
+    pub fn touch_move(&mut self, id: u32, at: f64, x: f64, y: f64) -> Result<(), JsError> {
+        let id = u64::from(id);
+        self.record(urg_gameplay::replay::Touch::Move { id, at, x, y })
+    }
+
+    /// Touch `id` leaving the screen.
+    #[wasm_bindgen(js_name = touchUp)]
+    pub fn touch_up(&mut self, id: u32, at: f64) -> Result<(), JsError> {
+        self.record(urg_gameplay::replay::Touch::Up { id: u64::from(id), at })
+    }
+
+    /// The touch inputs this judge accepted, in order, JSON as `touchJudge`'s `touches` gives.
+    pub fn touches(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.touches).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Touches that play every note as well as fingers can, JSON as [`RingTouchJudge::touches`] gives, for an auto
+    /// play demo: Taps and Touches are touched at their time, and slide paths followed area by area are traced along
+    /// their path. Pass them to [`RingTouchJudge::replay`] on a new judge of the same chart at the same rate.
+    #[wasm_bindgen(js_name = autoTouches)]
+    pub fn auto_touches(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.judge.auto_touches()).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The touches of `autoTouches()` with each touch moved as a whole by a random offset of normal spread `spread`
+    /// song seconds, picked from `seed`, as `touchJudge`'s `humanTouches` gives them.
+    #[wasm_bindgen(js_name = humanTouches)]
+    pub fn human_touches(&self, seed: u32, spread: f64) -> Result<String, JsError> {
+        let touches = urg_gameplay::replay::humanize_touches(&self.judge.auto_touches(), u64::from(seed), spread);
+        serde_json::to_string(&touches).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Plays `touches`, JSON as [`RingTouchJudge::touches`] gives, as if they had come one by one. The touches before
+    /// one the judge refuses are played and kept.
+    pub fn replay(&mut self, touches: &str) -> Result<(), JsError> {
+        let touches: Vec<urg_gameplay::replay::Touch> =
+            serde_json::from_str(touches).map_err(|error| js_error(&crate::ApiError::Inputs(error)))?;
+        for (index, touch) in touches.into_iter().enumerate() {
+            self.judge
+                .take(&touch)
+                .map_err(|source| js_error(&urg_gameplay::replay::ReplayError { index, source }.into()))?;
+            self.touches.push(touch);
+        }
+        Ok(())
+    }
+
+    /// Settles what happened before `now`, for example once a frame. The result does not depend on how often it is
+    /// called.
+    pub fn advance(&mut self, now: f64) {
+        self.judge.advance(now);
+    }
+
+    /// When the judge next settles something with no new input, in song seconds, or `undefined` when nothing is
+    /// pending, as `ringJudge`'s `nextEvent` says.
+    #[wasm_bindgen(js_name = nextEvent)]
+    pub fn next_event(&self) -> Option<f64> {
+        self.judge.next_event()
+    }
+
+    /// Settles the rest of the chart.
+    pub fn finish(&mut self) {
+        self.judge.finish();
+    }
+
+    /// The touch areas a finger at `x`, `y` covers, as a JSON array of names such as `["A1", "A2"]`.
+    #[wasm_bindgen(js_name = areasAt)]
+    pub fn areas_at(&self, x: f64, y: f64) -> Result<String, JsError> {
+        let areas: Vec<String> = self.judge.areas_at(x, y).iter().map(ToString::to_string).collect();
+        serde_json::to_string(&areas).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Whether touch area `area`, such as `B3`, is down. Throws for a name that is not a touch area.
+    #[wasm_bindgen(js_name = isAreaDown)]
+    pub fn is_area_down(&self, area: &str) -> Result<bool, JsError> {
+        let area: urg_urc::ring::TouchArea = area
+            .parse()
+            .map_err(|error: urg_urc::ring::InvalidTouchArea| JsError::new(&error.to_string()))?;
+        Ok(self.judge.key_judge().is_area_down(area))
+    }
+
+    /// How many touches are on the screen.
+    #[wasm_bindgen(getter, js_name = touchesDown)]
+    pub fn touches_down(&self) -> usize {
+        self.judge.touches_down()
+    }
+
+    /// How far from its center a finger reaches, in units of the ring's radius.
+    #[wasm_bindgen(getter, js_name = fingerRadius)]
+    pub fn finger_radius(&self) -> f64 {
+        self.judge.finger_radius()
+    }
+
+    /// How many parts are judged, as `ringJudge`'s `partCount` counts them.
+    #[wasm_bindgen(getter, js_name = partCount)]
+    pub fn part_count(&self) -> usize {
+        self.judge.key_judge().part_count()
+    }
+
+    /// How many judgments have been made.
+    #[wasm_bindgen(getter, js_name = judgedCount)]
+    pub fn judged_count(&self) -> usize {
+        self.judge.judgments().len()
+    }
+
+    /// The judgments made since the first `from`, in order, JSON as `ringJudge`'s `judgments` gives.
+    pub fn judgments(&self, from: usize) -> Result<String, JsError> {
+        let judgments = self.judge.judgments();
+        let new: Vec<crate::RingJudgmentJson> = judgments[from.min(judgments.len())..].iter().map(Into::into).collect();
+        serde_json::to_string(&new).map_err(|error| js_error(&error.into()))
+    }
+
+    /// How the judgments of `simulated`, another touch judge given this run's touches under other rules, differ from
+    /// this one's, as `ringJudge`'s `compareWith` gives it.
+    #[wasm_bindgen(js_name = compareWith)]
+    pub fn compare_with(&self, simulated: &RingTouchJudge) -> Result<String, JsError> {
+        let comparison = crate::compare_ring(self.judge.judgments(), simulated.judge.judgments());
+        serde_json::to_string(&comparison).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The score so far, JSON as `ringJudge`'s `score` gives.
+    pub fn score(&self) -> Result<String, JsError> {
+        serde_json::to_string(&crate::RingScoreJson::from(&self.judge.score())).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The play so far scored against `source`, the judgment-line chart this one was converted from, as `ringJudge`'s
+    /// `sourceScore` gives it.
+    #[wasm_bindgen(js_name = sourceScore)]
+    pub fn source_score(&self, source: &JsChart, plan: &str) -> Result<String, JsError> {
+        let score =
+            crate::line_source_score(&source.0, self.judge.key_judge(), plan).map_err(|error| js_error(&error))?;
+        serde_json::to_string(&score).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The play so far on the 1,000,000 scale, as `ringJudge`'s `millionScore` gives it.
+    #[wasm_bindgen(js_name = millionScore)]
+    pub fn million_score(&self) -> Result<String, JsError> {
+        let judge = self.judge.key_judge();
+        let score = urg_gameplay::cross::million_score(judge.part_count(), judge.judgments());
+        serde_json::to_string(&crate::ScoreJson::from(&score)).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Whether the run so far met each of `goals`, as `ringJudge`'s `goals` says.
+    pub fn goals(&self, goals: &str) -> Result<String, JsError> {
+        crate::check_goals(goals, self.judge.judgments(), self.judge.score().achievement())
+            .and_then(|met| Ok(serde_json::to_string(&met)?))
+            .map_err(|error| js_error(&error))
+    }
+
+    /// Checks challenge `conditions` against the judgments so far, as `ringJudge`'s `challenge` does.
+    pub fn challenge(&self, conditions: &str) -> Result<String, JsError> {
+        crate::check_challenge(conditions, self.judge.judgments())
+            .and_then(|challenge| Ok(serde_json::to_string(&challenge)?))
+            .map_err(|error| js_error(&error))
+    }
+
+    /// The mistakes so far, as `ringJudge`'s `mistakes` finds them.
+    pub fn mistakes(&self, mistake: &str, window: f64, count: usize) -> Result<String, JsError> {
+        crate::find_mistakes(self.judge.judgments(), mistake, window, count)
             .and_then(|mistakes| Ok(serde_json::to_string(&mistakes)?))
             .map_err(|error| js_error(&error))
     }

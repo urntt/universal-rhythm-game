@@ -2201,29 +2201,46 @@ impl Chart {
         slide: &str,
         rules: RingRules<'_>,
     ) -> Result<urg_gameplay::ring::KeyJudge, ApiError> {
-        let schemes = parse_schemes(rules.buttons, touch, slide)?;
-        let mode = match rules.mode {
-            None | Some("modern") => urg_gameplay::ring::JudgeMode::Modern,
-            Some("classic") => urg_gameplay::ring::JudgeMode::Classic,
-            Some(other) => return Err(ApiError::UnknownJudgeMode(other.to_owned())),
-        };
-        let strictness = match rules.strictness {
-            None | Some("normal") => urg_gameplay::ring::Strictness::Normal,
-            Some("maji") => urg_gameplay::ring::Strictness::Maji,
-            Some("gachi") => urg_gameplay::ring::Strictness::Gachi,
-            Some("gori") => urg_gameplay::ring::Strictness::Gori,
-            Some(other) => return Err(ApiError::UnknownStrictness(other.to_owned())),
-        };
+        let schemes = parse_schemes(rules.buttons, touch, slide, false)?;
+        let chart = self.ring_chart(chart)?;
+        Ok(urg_gameplay::ring::KeyJudge::with_rules(
+            chart,
+            rate,
+            schemes,
+            ring_rules(rules)?,
+        )?)
+    }
+
+    /// A touch judge for a ring chart played on a touch screen at `rate` (D307): each finger covers the touch areas
+    /// within `finger_radius` of it ([`urg_gameplay::ring::touch::FINGER_RADIUS`] when `None`). Touches and slide
+    /// paths are played as `touch` and `slide` say ([`parse_schemes`] with areas; `areas` when `None`), with the
+    /// buttons scheme, judge mode and strictness of `rules`. See [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Chart::ring_judge`].
+    pub fn ring_touch_judge(
+        &self,
+        chart: Option<&str>,
+        rate: f64,
+        touch: Option<&str>,
+        slide: Option<&str>,
+        rules: RingRules<'_>,
+        finger_radius: Option<f64>,
+    ) -> Result<urg_gameplay::ring::TouchJudge, ApiError> {
+        let schemes = parse_schemes(rules.buttons, touch.unwrap_or("areas"), slide.unwrap_or("areas"), true)?;
+        let chart = self.ring_chart(chart)?;
+        let judge = urg_gameplay::ring::TouchJudge::with_rules(chart, rate, schemes, ring_rules(rules)?)?;
+        Ok(judge.with_finger_radius(finger_radius.unwrap_or(urg_gameplay::ring::touch::FINGER_RADIUS)))
+    }
+
+    /// The chart that [`Chart::chart`] picks, which must have ring notes.
+    fn ring_chart(&self, chart: Option<&str>) -> Result<&urg_urc::Chart, ApiError> {
         let chart = self.chart(chart)?;
         if chart.ring.is_none() {
             return Err(ApiError::NoRing(chart.id.clone()));
         }
-        let rules = urg_gameplay::ring::Rules {
-            mode,
-            strictness,
-            windows: rules.windows.unwrap_or(1.0),
-        };
-        Ok(urg_gameplay::ring::KeyJudge::with_rules(chart, rate, schemes, rules)?)
+        Ok(chart)
     }
 
     /// The paths of the resource files the chart holds, in sorted order, relative to the document as its
@@ -2594,13 +2611,20 @@ pub fn parse_unit(name: &str, frames_per_second: u32) -> Result<urg_playback::Un
 /// Reads the input schemes of a ring key judge: `buttons` is `keys` (each key plays the notes of its number, the
 /// default) or `any` (the full-screen key mode, where any key plays the earliest Tap, Hold or slide head), `touch` is
 /// `auto`, `any` (any key) or `keys` (the key of the area's number), and `slide` is `auto`, `hold` (hold any key
-/// while the star moves) or `keys` (press the keys of the areas the path runs through in order). Touches and slides
-/// have no default, since playing notes automatically must be the player's own choice.
+/// while the star moves) or `keys` (press the keys of the areas the path runs through in order). With `with_areas`,
+/// for a touch screen, `touch` and `slide` may also be `areas`: a Touch is played by its own area and a path by the
+/// areas it runs through (D307). Touches and slides have no default, since playing notes automatically must be the
+/// player's own choice.
 ///
 /// # Errors
 ///
 /// Returns [`ApiError::UnknownScheme`] for any other name.
-pub fn parse_schemes(buttons: Option<&str>, touch: &str, slide: &str) -> Result<urg_gameplay::ring::Schemes, ApiError> {
+pub fn parse_schemes(
+    buttons: Option<&str>,
+    touch: &str,
+    slide: &str,
+    with_areas: bool,
+) -> Result<urg_gameplay::ring::Schemes, ApiError> {
     use urg_gameplay::ring::{ButtonScheme, SlideScheme, TouchScheme};
     let buttons = match buttons {
         None | Some("keys") => ButtonScheme::Keys,
@@ -2617,11 +2641,16 @@ pub fn parse_schemes(buttons: Option<&str>, touch: &str, slide: &str) -> Result<
         "auto" => TouchScheme::Auto,
         "any" => TouchScheme::AnyKey,
         "keys" => TouchScheme::Keys,
+        "areas" if with_areas => TouchScheme::Areas,
         other => {
             return Err(ApiError::UnknownScheme {
                 kind: "touch",
                 name: other.to_owned(),
-                expected: "auto, any or keys",
+                expected: if with_areas {
+                    "auto, any, keys or areas"
+                } else {
+                    "auto, any or keys"
+                },
             });
         }
     };
@@ -2629,15 +2658,46 @@ pub fn parse_schemes(buttons: Option<&str>, touch: &str, slide: &str) -> Result<
         "auto" => SlideScheme::Auto,
         "hold" => SlideScheme::HoldAnyKey,
         "keys" => SlideScheme::Keys,
+        "areas" if with_areas => SlideScheme::Areas,
         other => {
             return Err(ApiError::UnknownScheme {
                 kind: "slide",
                 name: other.to_owned(),
-                expected: "auto, hold or keys",
+                expected: if with_areas {
+                    "auto, hold, keys or areas"
+                } else {
+                    "auto, hold or keys"
+                },
             });
         }
     };
     Ok(urg_gameplay::ring::Schemes { buttons, touch, slide })
+}
+
+/// Reads the judge mode, strictness and window scale of `rules`.
+///
+/// # Errors
+///
+/// Returns [`ApiError::UnknownJudgeMode`] for a mode other than `modern` or `classic` and
+/// [`ApiError::UnknownStrictness`] for a strictness other than `normal`, `maji`, `gachi` or `gori`.
+pub fn ring_rules(rules: RingRules<'_>) -> Result<urg_gameplay::ring::Rules, ApiError> {
+    let mode = match rules.mode {
+        None | Some("modern") => urg_gameplay::ring::JudgeMode::Modern,
+        Some("classic") => urg_gameplay::ring::JudgeMode::Classic,
+        Some(other) => return Err(ApiError::UnknownJudgeMode(other.to_owned())),
+    };
+    let strictness = match rules.strictness {
+        None | Some("normal") => urg_gameplay::ring::Strictness::Normal,
+        Some("maji") => urg_gameplay::ring::Strictness::Maji,
+        Some("gachi") => urg_gameplay::ring::Strictness::Gachi,
+        Some("gori") => urg_gameplay::ring::Strictness::Gori,
+        Some(other) => return Err(ApiError::UnknownStrictness(other.to_owned())),
+    };
+    Ok(urg_gameplay::ring::Rules {
+        mode,
+        strictness,
+        windows: rules.windows.unwrap_or(1.0),
+    })
 }
 
 /// A note's time span as the JavaScript API returns it.

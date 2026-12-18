@@ -317,7 +317,9 @@ impl TouchJudge {
     /// Touches of [`TouchScheme::Auto`] and paths of [`SlideScheme::Auto`] and [`SlideScheme::Keys`] get none. Where
     /// a touch would come down on an area that an earlier touch resting there still covers, the earlier touch goes up
     /// just before, so that the later one touches the area again, and the later one takes the earlier one's ID, so
-    /// that [`crate::replay::humanize_touches`] keeps them in order. Times of frames are real seconds, scaled by the
+    /// that [`crate::replay::humanize_touches`] keeps them in order; the earlier note may then not be a Critical
+    /// Perfect. A slide path that runs where the finger of an earlier path runs, while it already takes areas, is done
+    /// by that finger, early, as it would be for a player. Times of frames are real seconds, scaled by the
     /// rate.
     #[must_use]
     pub fn auto_touches(&self) -> Vec<Touch> {

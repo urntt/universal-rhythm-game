@@ -738,6 +738,72 @@ fn converted_charts_are_played_with_the_keys_of_their_source() {
 }
 
 #[test]
+fn ring_charts_give_a_touch_judge() {
+    let lines = Chart::read(RPE, None).expect("the sample reads");
+    assert!(matches!(
+        lines.ring_touch_judge(None, 1.0, None, None, RingRules::default(), None),
+        Err(ApiError::NoRing(_))
+    ));
+    let ring =
+        Chart::read(b"&first=0\n&inote_5=(120){4}1,2h[4:1],3-7[4:1],B1,1w5[4:1],E\n", None).expect("the chart reads");
+    // Areas take a touch screen.
+    assert!(matches!(
+        ring.ring_judge(None, 1.0, "areas", "auto", RingRules::default()),
+        Err(ApiError::UnknownScheme { kind: "touch", .. })
+    ));
+    assert!(matches!(
+        ring.ring_touch_judge(None, 1.0, None, Some("trace"), RingRules::default(), None),
+        Err(ApiError::UnknownScheme {
+            kind: "slide",
+            expected: "auto, hold, keys or areas",
+            ..
+        })
+    ));
+    let mut judge = ring
+        .ring_touch_judge(None, 1.0, None, None, RingRules::default(), Some(0.1))
+        .expect("a judge");
+    assert!((judge.finger_radius() - 0.1).abs() < 1e-12);
+    let auto = judge.auto_touches();
+    urg_gameplay::replay::play_touches(&mut judge, &auto).expect("the touches play");
+    judge.finish();
+    assert_eq!(judge.judgments().len(), judge.key_judge().part_count());
+    assert!(
+        judge
+            .judgments()
+            .iter()
+            .all(|judgment| judgment.grade == urg_gameplay::ring::Grade::CriticalPerfect)
+    );
+    // Auto play plays the sample of every Simai feature through. Two notes lose a little: the sample holds key 5
+    // while a Tap needs it, and the finger of a slide from 1 to 5 also does the next slide from 1 to 5, which takes
+    // areas from its own head on, early.
+    let features = Chart::read(SIMAI, None).expect("the sample reads");
+    let mut judge = features
+        .ring_touch_judge(None, 1.0, None, None, RingRules::default(), None)
+        .expect("a judge");
+    let auto = judge.auto_touches();
+    urg_gameplay::replay::play_touches(&mut judge, &auto).expect("the touches play");
+    judge.finish();
+    assert_eq!(judge.judgments().len(), judge.key_judge().part_count());
+    let lower: Vec<_> = judge
+        .judgments()
+        .iter()
+        .filter(|judgment| judgment.grade != urg_gameplay::ring::Grade::CriticalPerfect)
+        .map(|judgment| (judgment.part, judgment.grade))
+        .collect();
+    assert_eq!(
+        lower,
+        [
+            (urg_gameplay::ring::Part::Note, urg_gameplay::ring::Grade::Great2),
+            (urg_gameplay::ring::Part::Path(0), urg_gameplay::ring::Grade::Good)
+        ]
+    );
+    let keys = ring
+        .ring_touch_judge(None, 1.0, Some("keys"), Some("hold"), RingRules::default(), None)
+        .expect("a judge");
+    assert_eq!(keys.finger_radius(), urg_gameplay::ring::touch::FINGER_RADIUS);
+}
+
+#[test]
 fn ring_charts_give_a_ring_judge() {
     let lines = Chart::read(RPE, None).expect("the sample reads");
     assert!(matches!(
