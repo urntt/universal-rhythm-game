@@ -2566,10 +2566,15 @@ impl JsChart {
     /// judgment lines.
     #[wasm_bindgen(js_name = lineScene)]
     pub fn line_scene(&self, chart: Option<String>, mods: Option<String>) -> Result<LineScene, JsError> {
-        self.0
+        let scene = self
+            .0
             .line_scene(chart.as_deref(), mods.as_deref())
-            .map(LineScene)
-            .map_err(|error| js_error(&error))
+            .map_err(|error| js_error(&error))?;
+        let textures = self
+            .0
+            .line_textures(chart.as_deref())
+            .map_err(|error| js_error(&error))?;
+        Ok(LineScene(scene, textures))
     }
 
     /// The ring notes of the chart with the ID `chart`, or of the first chart, ready to say what is drawn at each
@@ -3591,7 +3596,7 @@ impl KeyJudge {
 /// What a judgment-line chart draws at each moment, as Phira draws it (`urg_renderer::lines::LineScene`, D293,
 /// D296). It keeps its own copy of the lines, so edits to the chart afterwards do not change it.
 #[wasm_bindgen]
-pub struct LineScene(urg_renderer::lines::LineScene);
+pub struct LineScene(urg_renderer::lines::LineScene, Vec<Option<urg_renderer::svg::Texture>>);
 
 #[wasm_bindgen]
 impl LineScene {
@@ -3635,6 +3640,7 @@ impl LineScene {
             &self.0.auto_effects(at, 1.0),
             width,
             height,
+            &self.1,
         ))
     }
 }

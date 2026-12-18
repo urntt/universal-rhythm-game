@@ -1098,13 +1098,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     .with_partial_hold_cover(urg_format_pez::has_partial_hold_cover(document, picked))
                     .with_visuals(visuals);
                 let (width, height) = scene.canvas_size();
+                let textures = urg_renderer::svg::line_textures(picked, |path| load::resource_bytes(&loaded, path));
                 let frames: Vec<_> = times
                     .iter()
                     .map(|&time| (scene.auto_frame(time), scene.auto_effects(time, 1.0)))
                     .collect();
                 match frames.as_slice() {
-                    [(frame, effects)] => urg_renderer::svg::lines_svg(frame, effects, width, height),
-                    _ => urg_renderer::svg::lines_animation(&frames, width, height, *fps),
+                    [(frame, effects)] => urg_renderer::svg::lines_svg(frame, effects, width, height, &textures),
+                    _ => urg_renderer::svg::lines_animation(&frames, width, height, *fps, &textures),
                 }
             } else if let Some(scene) = (*playfield != Some(PlayfieldArg::Lines))
                 .then(|| {

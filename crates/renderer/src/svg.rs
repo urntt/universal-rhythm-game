@@ -18,6 +18,7 @@
 
 use std::fmt::Write as _;
 
+use urg_urc::Chart;
 use urg_urc::geometry::{Path, Point};
 use urg_urc::line::{LineNoteKind, NOTE_WIDTH};
 use urg_urc::ring::{Key, TapStyle};
@@ -42,15 +43,22 @@ const LINE_COLOR: [u8; 3] = [0xfe, 0xff, 0xa9];
 /// A picture of the judgment lines and notes of `frame` on a `width` × `height` canvas, with the hit effects
 /// `effects` on top.
 #[must_use]
-pub fn lines_svg(frame: &Frame, effects: &[DrawnEffect], width: f64, height: f64) -> String {
-    let mut svg = lines_open(width, height);
-    lines_frame(&mut svg, frame, effects, width, height);
+pub fn lines_svg(
+    frame: &Frame,
+    effects: &[DrawnEffect],
+    width: f64,
+    height: f64,
+    textures: &[Option<Texture>],
+) -> String {
+    let mut svg = lines_open(width, height, textures);
+    lines_frame(&mut svg, frame, effects, width, height, textures);
     svg.push_str(CLOSE);
     svg
 }
 
-/// The start of a judgment-line picture of a `width` × `height` canvas: the background, with `y` turned up.
-fn lines_open(width: f64, height: f64) -> String {
+/// The start of a judgment-line picture of a `width` × `height` canvas: the background and the line textures, with
+/// `y` turned up.
+fn lines_open(width: f64, height: f64, textures: &[Option<Texture>]) -> String {
     let mut svg = String::new();
     let _ = write!(
         svg,
@@ -64,18 +72,48 @@ fn lines_open(width: f64, height: f64) -> String {
     );
     let _ = write!(
         svg,
-        r#"<rect x="{}" y="{}" width="{}" height="{}" fill="black"/><g transform="scale(1,-1)">"#,
+        r#"<rect x="{}" y="{}" width="{}" height="{}" fill="black"/>"#,
         number(-width / 2.0),
         number(-height / 2.0),
         number(width),
         number(height),
     );
+    if textures.iter().any(Option::is_some) {
+        svg.push_str("<defs>");
+        for (line, texture) in textures.iter().enumerate() {
+            let Some(texture) = texture else {
+                continue;
+            };
+            let _ = write!(
+                svg,
+                concat!(
+                    r#"<image id="texture-{line}" href="{}" x="{}" y="{}" width="{}" height="{}" "#,
+                    r#"preserveAspectRatio="none"/>"#
+                ),
+                escape(&texture.href),
+                number(-texture.width / 2.0),
+                number(-texture.height / 2.0),
+                number(texture.width),
+                number(texture.height),
+                line = line,
+            );
+        }
+        svg.push_str("</defs>");
+    }
+    svg.push_str(r#"<g transform="scale(1,-1)">"#);
     svg
 }
 
 /// Writes the lines, notes and effects of one frame of a `width` × `height` canvas. Notes wholly outside the canvas
 /// are left out, which keeps pictures of charts with many notes far along their lines small.
-fn lines_frame(svg: &mut String, frame: &Frame, effects: &[DrawnEffect], width: f64, height: f64) {
+fn lines_frame(
+    svg: &mut String,
+    frame: &Frame,
+    effects: &[DrawnEffect],
+    width: f64,
+    height: f64,
+    textures: &[Option<Texture>],
+) {
     for line in &frame.lines {
         if line.opacity <= 0.0 {
             continue;
@@ -90,7 +128,17 @@ fn lines_frame(svg: &mut String, frame: &Frame, effects: &[DrawnEffect], width: 
             number(-pose.rotation),
             number(line.opacity),
         );
+        let has_texture = textures.get(line.line).is_some_and(Option::is_some);
         match &line.look.text {
+            None if has_texture => {
+                let _ = write!(
+                    svg,
+                    r##"<use href="#texture-{}" transform="scale({},{})"/>"##,
+                    line.line,
+                    number(line.look.scale_x),
+                    number(-line.look.scale_y),
+                );
+            }
             Some(text) => {
                 let _ = write!(
                     svg,
@@ -452,6 +500,75 @@ fn rest_of(path: &Path, from: f64) -> Vec<Point> {
     points
 }
 
+/// An image drawn in place of a judgment line (D324), as [`lines_svg`] takes it for each line that has one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Texture {
+    /// Where the picture loads the image from: a file name next to it, or a `data:` address that holds the image.
+    pub href: String,
+    /// The image's width in pixels.
+    pub width: f64,
+    /// The image's height in pixels.
+    pub height: f64,
+}
+
+impl Texture {
+    /// The PNG, JPEG, GIF or WebP image `bytes` held in the picture itself as a `data:` address, so the picture
+    /// shows it wherever it is opened, or `None` when it is no such image or its size can't be read.
+    #[must_use]
+    pub fn embedded(bytes: &[u8]) -> Option<Self> {
+        use urg_urc::media::{Format, image_size, sniff};
+        let media_type = match sniff(bytes, "")? {
+            Format::Png | Format::Apng => "image/png",
+            Format::Jpeg => "image/jpeg",
+            Format::Gif => "image/gif",
+            Format::Webp | Format::AnimatedWebp => "image/webp",
+            _ => return None,
+        };
+        let (width, height) = image_size(bytes)?;
+        Some(Self {
+            href: format!("data:{media_type};base64,{}", base64(bytes)),
+            width: f64::from(width),
+            height: f64::from(height),
+        })
+    }
+}
+
+/// The textures of the judgment lines of `chart`, by their place in its lines, for [`lines_svg`] (D324): each line's
+/// image as `read` gives the bytes of its resource path, or `None` for a line without one, or whose image `read`
+/// can't find or [`Texture::embedded`] can't read.
+pub fn line_textures<Bytes: AsRef<[u8]>>(chart: &Chart, read: impl Fn(&str) -> Option<Bytes>) -> Vec<Option<Texture>> {
+    let Some(playfield) = &chart.lines else {
+        return Vec::new();
+    };
+    playfield
+        .lines
+        .iter()
+        .map(|line| {
+            let bytes = read(line.texture.as_deref()?)?;
+            Texture::embedded(bytes.as_ref())
+        })
+        .collect()
+}
+
+/// `bytes` in standard Base64 with padding.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for group in bytes.chunks(3) {
+        let value = group.iter().enumerate().fold(0u32, |value, (place, &byte)| {
+            value | u32::from(byte) << (16 - 8 * place)
+        });
+        for place in 0..4 {
+            if place <= group.len() {
+                text.push(char::from(ALPHABET[(value >> (18 - 6 * place) & 0x3f) as usize]));
+            } else {
+                text.push('=');
+            }
+        }
+    }
+    text
+}
+
 /// The most frames an animated picture holds (D323): two minutes at 30 frames per second.
 pub const MAX_ANIMATION_FRAMES: usize = 3600;
 
@@ -459,11 +576,17 @@ pub const MAX_ANIMATION_FRAMES: usize = 3600;
 /// (D323). The frames show one after another, `fps` each second, and start over after the last; a viewer that does
 /// not play SVG animations shows the first.
 #[must_use]
-pub fn lines_animation(frames: &[(Frame, Vec<DrawnEffect>)], width: f64, height: f64, fps: f64) -> String {
-    let mut svg = lines_open(width, height);
+pub fn lines_animation(
+    frames: &[(Frame, Vec<DrawnEffect>)],
+    width: f64,
+    height: f64,
+    fps: f64,
+    textures: &[Option<Texture>],
+) -> String {
+    let mut svg = lines_open(width, height, textures);
     for (index, (frame, effects)) in frames.iter().enumerate() {
         open_step(&mut svg, index, frames.len(), fps);
-        lines_frame(&mut svg, frame, effects, width, height);
+        lines_frame(&mut svg, frame, effects, width, height, textures);
         svg.push_str("</g>");
     }
     svg.push_str(CLOSE);
@@ -553,6 +676,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn textures_are_held_in_the_picture() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"M"), "TQ==");
+        assert_eq!(base64(b"Ma"), "TWE=");
+        assert_eq!(base64(b"Man"), "TWFu");
+        assert_eq!(base64(b"Many"), "TWFueQ==");
+        assert!(Texture::embedded(b"not an image").is_none());
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&[3, 0, 2, 0]);
+        let texture = Texture::embedded(&gif).expect("a GIF texture");
+        assert_eq!((texture.width, texture.height), (3.0, 2.0));
+        assert!(
+            texture.href.starts_with("data:image/gif;base64,R0lGODlh"),
+            "{}",
+            texture.href
+        );
+    }
+
+    #[test]
     fn numbers_are_short() {
         assert_eq!(number(1.0), "1");
         assert_eq!(number(-0.001), "0");
@@ -584,7 +726,13 @@ mod tests {
             .remove(0);
         let scene = crate::lines::LineScene::new(&chart).expect("the chart has lines");
         let (width, height) = scene.canvas_size();
-        let before = lines_svg(&scene.auto_frame(0.5), &scene.auto_effects(0.5, 1.0), width, height);
+        let before = lines_svg(
+            &scene.auto_frame(0.5),
+            &scene.auto_effects(0.5, 1.0),
+            width,
+            height,
+            &[],
+        );
         assert!(before.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-675 -450 1350 900""#));
         assert_eq!(
             before.matches("<rect").count(),
@@ -597,13 +745,19 @@ mod tests {
             "the two notes share their time: {before}"
         );
         assert!(before.contains("A &lt; B"), "the second line shows its text: {before}");
-        let early = lines_svg(&scene.auto_frame(-100.0), &[], width, height);
+        let early = lines_svg(&scene.auto_frame(-100.0), &[], width, height, &[]);
         assert_eq!(
             early.matches("<rect").count(),
             2,
             "notes far off the canvas are left out: {early}"
         );
-        let after = lines_svg(&scene.auto_frame(1.1), &scene.auto_effects(1.1, 1.0), width, height);
+        let after = lines_svg(
+            &scene.auto_frame(1.1),
+            &scene.auto_effects(1.1, 1.0),
+            width,
+            height,
+            &[],
+        );
         assert_eq!(
             after.matches("<circle").count(),
             2,

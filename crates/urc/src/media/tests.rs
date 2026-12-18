@@ -180,3 +180,44 @@ fn every_format_has_a_kind_and_a_name_of_that_kind() {
         assert!(names.insert(format.describe()), "{format:?} shares its name");
     }
 }
+
+#[test]
+fn image_sizes_are_read_from_their_headers() {
+    let mut png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+    png.extend_from_slice(&640u32.to_be_bytes());
+    png.extend_from_slice(&360u32.to_be_bytes());
+    assert_eq!(image_size(&png), Some((640, 360)));
+    assert_eq!(image_size(&png[..20]), None, "a cut header");
+    assert_eq!(image_size(b"GIF89a\x40\x01\xf0\x00"), Some((320, 240)));
+    let riff = |chunk: &[u8], body: &[u8]| {
+        let mut file = b"RIFF\x00\x00\x00\x00WEBP".to_vec();
+        file.extend_from_slice(chunk);
+        file.extend_from_slice(&[0; 4]);
+        file.extend_from_slice(body);
+        file
+    };
+    let lossy = riff(b"VP8 ", b"\x00\x00\x00\x9d\x01\x2a\x00\x04\x00\x03");
+    assert_eq!(image_size(&lossy), Some((1024, 768)));
+    let bits: u32 = 99 | 49 << 14;
+    let mut body = vec![0x2f];
+    body.extend_from_slice(&bits.to_le_bytes());
+    assert_eq!(image_size(&riff(b"VP8L", &body)), Some((100, 50)));
+    let extended = riff(b"VP8X", b"\x10\x00\x00\x00\xff\x07\x00\x37\x04\x00");
+    assert_eq!(image_size(&extended), Some((2048, 1080)));
+    assert_eq!(image_size(&riff(b"ALPH", b"")), None);
+    let mut jpeg = b"\xff\xd8\xff\xe0\x00\x10".to_vec();
+    jpeg.extend_from_slice(&[0; 14]);
+    jpeg.extend_from_slice(b"\xff\xff\xc2\x00\x11\x08\x02\xd0\x05\x00");
+    assert_eq!(
+        image_size(&jpeg),
+        Some((1280, 720)),
+        "a progressive JPEG after a fill byte"
+    );
+    assert_eq!(
+        image_size(b"\xff\xd8\xff\xd0\xff\xda\x00\x02"),
+        None,
+        "image data before any frame header"
+    );
+    assert_eq!(image_size(b"\xff\xd8\x00"), None);
+    assert_eq!(image_size(b"<svg></svg>"), None);
+}

@@ -2323,6 +2323,40 @@ fn frame_draws_an_animation_from_one_moment_to_another() {
 }
 
 #[test]
+fn frame_draws_line_textures_from_the_chart_folder() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let rpe = fs::read_to_string(samples().join("rpe/features/chart.json")).expect("the sample is read");
+    let chart = dir.path().join("chart.json");
+    fs::write(
+        &chart,
+        rpe.replace(r#""Texture": "line.png""#, r#""Texture": "glow.png""#),
+    )
+    .expect("the chart is written");
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend_from_slice(&64u32.to_be_bytes());
+    png.extend_from_slice(&8u32.to_be_bytes());
+    png.extend_from_slice(&[8, 6, 0, 0, 0]);
+    let draw = || {
+        let output = urg(&["frame", path(&chart), "--at", "1.5", "-o", "-"]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let missing = draw();
+    assert!(
+        !missing.contains("<image"),
+        "a missing texture falls back to the bar: {missing}"
+    );
+    fs::write(dir.path().join("glow.png"), &png).expect("the texture is written");
+    let svg = draw();
+    assert!(
+        svg.contains(r#"<image id="texture-0" href="data:image/png;base64,iVBORw0KGgo"#),
+        "{svg}"
+    );
+    assert!(svg.contains(r#"x="-32" y="-4" width="64" height="8""#), "{svg}");
+    assert!(svg.contains(r##"<use href="#texture-0""##), "{svg}");
+}
+
+#[test]
 fn frame_draws_a_chart_in_the_other_playfield() {
     let simai = samples().join("simai/features");
     let falling = urg(&["frame", path(&simai), "--at", "1", "-o", "-", "--playfield", "lines"]);

@@ -584,6 +584,21 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<
     })
 }
 
+/// The bytes of the resource at `path` in what `loaded` was read from, or `None` when the path is unsafe or there is
+/// no such file. Images of a few megabytes are read whole.
+pub fn resource_bytes(loaded: &Loaded, path: &str) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    urg_urc::validate::check_relative_path(path).ok()?;
+    if let Some(archive) = &loaded.archive {
+        let mut archive = zip::ZipArchive::new(fs::File::open(archive).ok()?).ok()?;
+        let mut entry = archive.by_name(path).ok()?;
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).ok()?;
+        return Some(bytes);
+    }
+    fs::read(loaded.resource_root.as_ref()?.join(path)).ok()
+}
+
 /// Copies the resources a document lists from `loaded` into `folder`, renaming them where `rename` says.
 fn copy_resources(
     loaded: &Loaded,

@@ -316,5 +316,71 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|window| window == needle)
 }
 
+/// The width and height in pixels of a PNG (animated or not), JPEG, GIF or WebP image, read from its header (D324),
+/// or `None` for anything else or a header too short to tell. SVG and AVIF images are not measured.
+pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let at = |offset: usize, signature: &[u8]| bytes.get(offset..offset + signature.len()) == Some(signature);
+    let be16 = |offset: usize| {
+        Some(u32::from(u16::from_be_bytes(
+            bytes.get(offset..offset + 2)?.try_into().ok()?,
+        )))
+    };
+    let le16 = |offset: usize| {
+        Some(u32::from(u16::from_le_bytes(
+            bytes.get(offset..offset + 2)?.try_into().ok()?,
+        )))
+    };
+    let le24 = |offset: usize| {
+        let three = bytes.get(offset..offset + 3)?;
+        Some(u32::from(three[0]) | u32::from(three[1]) << 8 | u32::from(three[2]) << 16)
+    };
+    let size = if at(0, b"\x89PNG\r\n\x1a\n") && at(12, b"IHDR") {
+        let be32 = |offset: usize| Some(u32::from_be_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?));
+        (be32(16)?, be32(20)?)
+    } else if at(0, b"GIF87a") || at(0, b"GIF89a") {
+        (le16(6)?, le16(8)?)
+    } else if at(0, b"RIFF") && at(8, b"WEBP") {
+        if at(12, b"VP8 ") && at(23, b"\x9d\x01\x2a") {
+            (le16(26)? & 0x3fff, le16(28)? & 0x3fff)
+        } else if at(12, b"VP8L") && at(20, b"\x2f") {
+            let bits = u32::from_le_bytes(bytes.get(21..25)?.try_into().ok()?);
+            ((bits & 0x3fff) + 1, (bits >> 14 & 0x3fff) + 1)
+        } else if at(12, b"VP8X") {
+            (le24(24)? + 1, le24(27)? + 1)
+        } else {
+            return None;
+        }
+    } else if at(0, b"\xff\xd8") {
+        jpeg_size(bytes, be16)?
+    } else {
+        return None;
+    };
+    Some(size)
+}
+
+/// The size in the first frame header (SOF) of a JPEG, found by walking its segments.
+fn jpeg_size(bytes: &[u8], be16: impl Fn(usize) -> Option<u32>) -> Option<(u32, u32)> {
+    let mut offset = 2;
+    loop {
+        if *bytes.get(offset)? != 0xff {
+            return None;
+        }
+        let marker = *bytes.get(offset + 1)?;
+        match marker {
+            // Fill bytes before a marker.
+            0xff => offset += 1,
+            // Markers without a segment: TEM and the restart markers.
+            0x01 | 0xd0..=0xd7 => offset += 2,
+            // Start of a frame, other than DHT (C4), JPG (C8) and DAC (CC).
+            0xc0..=0xcf if !matches!(marker, 0xc4 | 0xc8 | 0xcc) => {
+                return Some((be16(offset + 7)?, be16(offset + 5)?));
+            }
+            // The image data starts or ends before any frame header.
+            0xd9 | 0xda => return None,
+            _ => offset += 2 + usize::try_from(be16(offset + 2)?).ok()?,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

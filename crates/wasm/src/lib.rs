@@ -1899,6 +1899,19 @@ impl Chart {
             .ok_or_else(|| ApiError::NoLines(chart.id.clone()))
     }
 
+    /// The images the judgment lines of a chart are drawn with in pictures (`urg_renderer::svg::line_textures`,
+    /// D324), from the package's files. See [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`].
+    pub fn line_textures(&self, chart: Option<&str>) -> Result<Vec<Option<urg_renderer::svg::Texture>>, ApiError> {
+        let chart = self.chart(chart)?;
+        Ok(urg_renderer::svg::line_textures(chart, |path| {
+            self.files.get(path).cloned()
+        }))
+    }
+
     /// The ring notes of a chart ready to say what is drawn at each moment (`urg_renderer::ring::RingScene`, D297,
     /// D298), for [`ring_frame`]. `settings` is a JSON object of the player's `tap_speed`, `touch_speed`,
     /// `appear_rate`, `slide_fade_in_offset` and `is_star_rotation`, each optional, with MajdataPlay's defaults for
