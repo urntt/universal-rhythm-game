@@ -1933,6 +1933,37 @@ impl JsChart {
         serde_json::to_string(&self.0.timing_shared_with(chart_id)).map_err(|error| js_error(&error.into()))
     }
 
+    /// `beat` moved to the nearest line of a grid of `divisions` parts per beat, as `snapBeat` does, but with the
+    /// lines counted from each bar line under the time signatures of the chart with the ID `chart`, or the first
+    /// chart (D238): in 7/8 a quarter-note grid starts again at every bar line, and the end of a bar is always a
+    /// line. Throws for an unknown chart and as `snapBeat` does.
+    #[wasm_bindgen(js_name = snapBeatInBars)]
+    pub fn snap_beat_in_bars(&self, beat: &str, divisions: u32, chart: Option<String>) -> Result<String, JsError> {
+        Ok(self
+            .0
+            .snap_beat_in_bars(chart.as_deref(), beat, divisions)
+            .map_err(|error| js_error(&error))?
+            .to_string())
+    }
+
+    /// `beat` moved by `steps` grid steps, as `stepBeat` does, but with the lines counted from each bar line under
+    /// the time signatures of the chart with the ID `chart`, or the first chart (D238). Each bar line is one step.
+    /// Throws as `snapBeatInBars` does.
+    #[wasm_bindgen(js_name = stepBeatInBars)]
+    pub fn step_beat_in_bars(
+        &self,
+        beat: &str,
+        divisions: u32,
+        steps: i32,
+        chart: Option<String>,
+    ) -> Result<String, JsError> {
+        Ok(self
+            .0
+            .step_beat_in_bars(chart.as_deref(), beat, divisions, steps.into())
+            .map_err(|error| js_error(&error))?
+            .to_string())
+    }
+
     /// The number of steps that can be undone, where the chart stands in its history: 0 is the oldest state kept
     /// (D177).
     pub fn position(&self) -> usize {

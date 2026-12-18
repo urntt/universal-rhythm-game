@@ -158,6 +158,23 @@ fn snapping_rounds_moved_beats_to_the_grid() {
 }
 
 #[test]
+fn snapping_counts_the_grid_from_the_new_bar_lines() {
+    let rule = Retime {
+        keep: Keep::Seconds,
+        snap: Some(crate::snap::Grid::new(1).expect("a grid")),
+    };
+    let mut new = timing("0", 66);
+    new.meters = vec![urg_urc::meter::Meter {
+        beat: Rational::ZERO,
+        numerator: 7,
+        denominator: 8,
+    }];
+    // 4 seconds at 66 BPM is beat 4.4, in the 7/8 bar from beat 3.5, whose quarter-note lines are 3.5 and 4.5.
+    let after = retime(&chart(), new, rule).expect("retimes");
+    assert_eq!(after.ring.as_ref().unwrap().notes[0].beat, r("9/2"));
+}
+
+#[test]
 fn a_retime_edit_is_one_undo_step() {
     let mut document = Document::new();
     document.charts.push(chart());

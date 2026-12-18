@@ -2585,3 +2585,20 @@ fn charts_say_which_others_share_their_timing() {
     assert_eq!(chart.timing_shared_with(&ids[0]), ids[1..]);
     assert!(chart.timing_shared_with("nope").is_empty());
 }
+
+#[test]
+fn grid_lines_restart_at_the_charts_bar_lines() {
+    let chart = Chart::read(b"&inote_5=(120){4}||s7/8\n1,1,1,1,1,1,1,E\n", None).expect("the chart reads");
+    let beat = |text: &str| text.parse::<urg_core::Rational>().expect("a beat");
+    assert_eq!(chart.snap_beat_in_bars(None, "4.4", 1).expect("snaps"), beat("4.5"));
+    assert_eq!(chart.step_beat_in_bars(None, "3", 1, 1).expect("steps"), beat("3.5"));
+    assert_eq!(chart.step_beat_in_bars(None, "3.5", 1, -2).expect("steps"), beat("2"));
+    assert!(matches!(
+        chart.snap_beat_in_bars(Some("nope"), "1", 1),
+        Err(ApiError::UnknownChart(_))
+    ));
+    assert!(matches!(
+        chart.snap_beat_in_bars(None, "x", 1),
+        Err(ApiError::SnapBeat(_))
+    ));
+}

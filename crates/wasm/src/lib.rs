@@ -1068,6 +1068,41 @@ impl Chart {
         urg_editor::shared::sharing(self.document(), chart)
     }
 
+    /// `beat`, such as `"3/2"`, moved to the nearest line of a grid of `divisions` parts per beat counted from each
+    /// bar line under the time signatures of the chart with the ID `chart`, or the first chart
+    /// (`urg_editor::snap::Grid::snap_in_bars`, D238).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart, and the errors of [`snap_beat`].
+    pub fn snap_beat_in_bars(
+        &self,
+        chart: Option<&str>,
+        beat: &str,
+        divisions: u32,
+    ) -> Result<urg_core::Rational, ApiError> {
+        let meters = &self.chart(chart)?.timing.meters;
+        Ok(urg_editor::snap::Grid::new(divisions)?.snap_in_bars(meters, snap_beat_text(beat)?)?)
+    }
+
+    /// `beat` moved by `steps` steps of a grid of `divisions` parts per beat counted from each bar line under the
+    /// time signatures of the chart with the ID `chart`, or the first chart (`urg_editor::snap::Grid::step_in_bars`,
+    /// D238).
+    ///
+    /// # Errors
+    ///
+    /// As [`Chart::snap_beat_in_bars`].
+    pub fn step_beat_in_bars(
+        &self,
+        chart: Option<&str>,
+        beat: &str,
+        divisions: u32,
+        steps: i64,
+    ) -> Result<urg_core::Rational, ApiError> {
+        let meters = &self.chart(chart)?.timing.meters;
+        Ok(urg_editor::snap::Grid::new(divisions)?.step_in_bars(meters, snap_beat_text(beat)?, steps)?)
+    }
+
     /// The number of steps that can be undone, where the chart stands in its history (D177).
     pub fn position(&self) -> usize {
         self.project.position()

@@ -235,11 +235,11 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 ## 把音符放在节拍网格上
 
-放置和拖动音符时，音符会吸附到节拍网格上。网格把每拍等分，可在常用的 1、2、3、4、6、8、12、16、24、32、48、64 分之间切换，也可以输入任意细分，例如三连音用 3，十六分音符用 4，五连音用 5。拍位按精确分数保存，不会因为反复移动而偏离。用方向键或微调按钮可以把选中的音符前后移动一格；不在网格上的音符第一下先移到这一侧最近的网格线。
+放置和拖动音符时，音符会吸附到节拍网格上。网格把每拍等分，可在常用的 1、2、3、4、6、8、12、16、24、32、48、64 分之间切换，也可以输入任意细分，例如三连音用 3，十六分音符用 4，五连音用 5。拍位按精确分数保存，不会因为反复移动而偏离。用方向键或微调按钮可以把选中的音符前后移动一格；不在网格上的音符第一下先移到这一侧最近的网格线。谱面有拍号时，网格从每条小节线重新数起：例如 7/8 拍中按四分音符吸附，网格线落在小节线之后每隔一拍处，小节线本身也是一格，按格移动不会跳过小节线。
 
 用手指拖动时，打开精细模式后音符只移动手指距离的四分之一，并吸附到细四倍的网格，便于在小屏幕上准确放置。关闭吸附时，音符按 1/1920 拍放置。打开导入的谱面时，工作台会按谱面中所有音符的拍位推荐最合适的网格。
 
-修改 BPM 或时间偏移时，可以让音符留在原来的拍位，随新的 BPM 提前或推后；也可以让音符留在原来的时刻，换到新的拍位，并可以同时吸附到网格。保留时刻时，按拍写的长度换算成新的拍数，按秒写的长度保持不变。整个修改是一步编辑，可以一次撤销。
+修改 BPM 或时间偏移时，可以让音符留在原来的拍位，随新的 BPM 提前或推后；也可以让音符留在原来的时刻，换到新的拍位，并可以同时吸附到网格（有拍号时网格从新的小节线数起）。保留时刻时，按拍写的长度换算成新的拍数，按秒写的长度保持不变。整个修改是一步编辑，可以一次撤销。
 
 修改时间设置时，可以选择同时应用到其他难度。偏移、BPM 和拍号分别处理：其他难度原来与这张谱面相同的那一项会一起改，单独改过的那一项保持不变。例如某个难度单独调过偏移，改 BPM 时它的 BPM 跟着改，偏移仍是它自己的。
 
@@ -810,11 +810,11 @@ Select notes or judgment lines, copy them, switch to another difficulty and past
 
 ## Place notes on the beat grid
 
-Notes snap to the beat grid while you place and drag them. The grid divides each beat into equal parts; you can switch between the common 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48 and 64 divisions or enter any other, such as 3 for triplets, 4 for sixteenth notes or 5 for quintuplets. Beats are kept as exact fractions, so notes do not drift however often you move them. The arrow keys or the nudge buttons move the selected notes one grid step; a note off the grid first moves to the nearest line on that side.
+Notes snap to the beat grid while you place and drag them. The grid divides each beat into equal parts; you can switch between the common 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48 and 64 divisions or enter any other, such as 3 for triplets, 4 for sixteenth notes or 5 for quintuplets. Beats are kept as exact fractions, so notes do not drift however often you move them. The arrow keys or the nudge buttons move the selected notes one grid step; a note off the grid first moves to the nearest line on that side. When the chart has time signatures, the grid starts again at every bar line: in 7/8 with a quarter-note grid, the lines fall one beat apart from each bar line, the bar line itself is always a line, and grid steps never skip a bar line.
 
 When you drag with a finger, fine mode moves the note a quarter of the distance your finger moves and snaps to a grid four times as fine, so you can place notes precisely on a small screen. With snapping turned off, notes are placed on 1/1920 beats. When you open an imported chart, the workbench suggests the grid that fits all its notes.
 
-When you change the BPM or the offset, you can keep notes on their beats, so they move earlier or later with the new BPM, or keep them at their times, so they move to new beats, which you can also snap to the grid. Keeping times turns lengths written in beats into the new number of beats, while lengths written in seconds stay as they are. The whole change is one step you can undo.
+When you change the BPM or the offset, you can keep notes on their beats, so they move earlier or later with the new BPM, or keep them at their times, so they move to new beats, which you can also snap to the grid (counted from the new bar lines when there are time signatures). Keeping times turns lengths written in beats into the new number of beats, while lengths written in seconds stay as they are. The whole change is one step you can undo.
 
 When you change the timing, you can apply it to the other difficulties too. The offset, the BPM and the time signatures are handled one by one: whatever another difficulty had in common with this chart changes with it, and whatever it set on its own stays. For example, if one difficulty has its own offset, changing the BPM changes its BPM too while its offset stays its own.
 

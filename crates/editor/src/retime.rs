@@ -9,8 +9,9 @@
 //!
 //! Time signatures belong to the timing: the ones in the new timing are used as they are, in the new beats (D230).
 //!
-//! With [`Retime::snap`], every moved beat is rounded to the nearest line of a grid, so the chart stays readable;
-//! the notes then move by up to half a grid step.
+//! With [`Retime::snap`], every moved beat is rounded to the nearest line of a grid, counted from each bar line
+//! under the new time signatures ([`Grid::snap_in_bars`], D238), so the chart stays readable; the notes then move
+//! by up to half a grid step.
 //!
 //! ```
 //! use urg_core::{Rational, TempoMap};
@@ -193,7 +194,7 @@ impl Mover<'_> {
         let moved = self.new.tempo.beat_at(tempo_seconds).map_err(time)?;
         match self.snap {
             Some(grid) => grid
-                .snap(moved)
+                .snap_in_bars(&self.new.meters, moved)
                 .map_err(|source| RetimeError::Snap { what: what(), source }),
             None => Ok(moved),
         }
