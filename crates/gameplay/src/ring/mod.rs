@@ -942,4 +942,94 @@ mod tests {
         assert_eq!(weights.iter().sum::<u32>(), 12);
         assert_eq!(check_point_weights(3, 1), [1, 1, 1]);
     }
+
+    fn kind_and_grade() -> impl proptest::strategy::Strategy<Value = (Kind, Grade)> {
+        let kinds = [Kind::Tap, Kind::Touch, Kind::Hold, Kind::Slide, Kind::Break];
+        (
+            proptest::sample::select(kinds.to_vec()),
+            proptest::sample::select(Grade::ALL.to_vec()),
+        )
+    }
+
+    fn scored(judged: &[(Kind, Grade)]) -> Score {
+        let kinds: Vec<Kind> = judged.iter().map(|&(kind, _)| kind).collect();
+        let mut score = Score::new(&kinds);
+        for &(kind, grade) in judged {
+            score.add(kind, grade, None);
+        }
+        score
+    }
+
+    proptest::proptest! {
+        /// A better grade never lowers any score, the order of the judgments changes no score, what is earned never
+        /// passes what is still possible, and once every note is judged the two meet.
+        #[test]
+        fn scores_only_rise_with_better_grades(
+            judged in proptest::collection::vec(kind_and_grade(), 1..20),
+            pick in proptest::prelude::any::<proptest::sample::Index>(),
+            better in proptest::prelude::any::<proptest::sample::Index>(),
+        ) {
+            let score = scored(&judged);
+            proptest::prop_assert!(score.achievement() <= score.achievement_left() + 1e-9);
+            proptest::prop_assert!(close(score.achievement(), score.achievement_left()));
+            let mut reversed = judged.clone();
+            reversed.reverse();
+            let other = scored(&reversed);
+            proptest::prop_assert_eq!(
+                (other.achievement(), other.classic_achievement(), other.dx_score(), other.max_combo() > 0),
+                (score.achievement(), score.classic_achievement(), score.dx_score(), score.max_combo() > 0)
+            );
+            let index = pick.index(judged.len());
+            let mut improved = judged.clone();
+            let grade = judged[index].1;
+            improved[index].1 = Grade::ALL[better.index(grade as usize + 1)];
+            let higher = scored(&improved);
+            proptest::prop_assert!(higher.achievement() >= score.achievement() - 1e-9);
+            proptest::prop_assert!(higher.classic_achievement() >= score.classic_achievement() - 1e-9);
+            proptest::prop_assert!(higher.dx_score() >= score.dx_score());
+            proptest::prop_assert!(higher.rank() >= score.rank());
+            let mut partial = Score::new(&judged.iter().map(|&(kind, _)| kind).collect::<Vec<_>>());
+            for &(kind, grade) in &judged[..index] {
+                partial.add(kind, grade, None);
+                proptest::prop_assert!(partial.achievement() <= partial.achievement_left() + 1e-9);
+            }
+        }
+
+        /// A note played as check points that all take one grade scores as that grade, and a better point never
+        /// lowers the note's score.
+        #[test]
+        fn check_points_share_a_note_score(
+            kind in proptest::sample::select(vec![Kind::Tap, Kind::Hold, Kind::Slide, Kind::Break]),
+            points in proptest::collection::vec(
+                (proptest::sample::select(Grade::ALL.to_vec()), 0u32..4),
+                1..12,
+            ),
+            pick in proptest::prelude::any::<proptest::sample::Index>(),
+        ) {
+            let checked = |points: &[(Grade, u32)]| {
+                let mut score = Score::new(&[kind]);
+                let points: Vec<CheckPoint> = points
+                    .iter()
+                    .map(|&(grade, weight)| CheckPoint { grade, timing: None, weight })
+                    .collect();
+                score.add_check_points(kind, &points);
+                score
+            };
+            let score = checked(&points);
+            proptest::prop_assert!(close(score.achievement(), score.achievement_left()));
+            let same: Vec<(Grade, u32)> = points.iter().map(|&(_, weight)| (points[0].0, weight)).collect();
+            let alike = checked(&same);
+            let whole = scored(&[(kind, points[0].0)]);
+            proptest::prop_assert_eq!(
+                (alike.achievement(), alike.classic_achievement(), alike.dx_score()),
+                (whole.achievement(), whole.classic_achievement(), whole.dx_score())
+            );
+            let index = pick.index(points.len());
+            let mut improved = points.clone();
+            improved[index].0 = Grade::CriticalPerfect;
+            let higher = checked(&improved);
+            proptest::prop_assert!(higher.achievement() >= score.achievement() - 1e-9);
+            proptest::prop_assert!(higher.dx_score() >= score.dx_score());
+        }
+    }
 }

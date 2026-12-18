@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc e6244504f45d2b0b31bc7b5de59b3f0052a5a8c1f1cbd8e42418ec6f8acf9a92 # shrinks to judged = [(Tap, CriticalPerfect), (Tap, CriticalPerfect), (Tap, Miss)], pick = Index(0), better = Index(0)
