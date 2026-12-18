@@ -905,6 +905,39 @@ proptest::proptest! {
     }
 }
 
+proptest::proptest! {
+    /// A step records an undo step exactly when it changes the document, and undoing it brings the document back
+    /// (D337).
+    #[test]
+    fn a_step_is_recorded_only_when_it_changes_something(
+        changes in proptest::collection::vec((0usize..3, 0i64..3, proptest::prelude::any::<bool>()), 0..6),
+    ) {
+        let mut project = project();
+        let ids = project
+            .apply("Taps", [add_tap("ring", 1, 1), add_tap("ring", 2, 2), add_tap("ring", 3, 2)])
+            .expect("applies");
+        let before = project.document().clone();
+        let edits: Vec<Edit> = changes
+            .iter()
+            .map(|&(pick, beat, is_moved)| {
+                let mut note = project.ring_note("ring", ids[pick]).expect("the tap").clone();
+                note.beat = Rational::from(beat);
+                if is_moved {
+                    note.kind = tap(8, beat).kind;
+                }
+                Edit::UpdateRingNote { chart: "ring".into(), note }
+            })
+            .collect();
+        project.apply("Change", edits).expect("applies");
+        let is_changed = project.document() != &before;
+        let undone = project.undo();
+        proptest::prop_assert_eq!(undone.as_deref(), Some(if is_changed { "Change" } else { "Taps" }));
+        if is_changed {
+            proptest::prop_assert_eq!(project.document(), &before);
+        }
+    }
+}
+
 fn view(chart: &str, selection: crate::clipboard::Selection) -> crate::workbench::View {
     crate::workbench::View {
         chart: Some(chart.into()),
@@ -1198,4 +1231,29 @@ fn empty_speed_changes_on_a_chart_without_a_ring_still_record_the_ring() {
     assert!(project.document().charts[1].ring.is_some());
     assert_eq!(project.undo().as_deref(), Some("Speed"));
     assert_eq!(project.document(), &before);
+}
+
+#[test]
+fn a_step_that_puts_things_back_records_nothing() {
+    let mut project = project();
+    let ids = project.apply("Add", [add_tap("ring", 1, 1)]).expect("applies");
+    let before = project.document().clone();
+    let mut renamed = before.metadata.clone();
+    renamed.title = "Renamed".into();
+    project
+        .apply(
+            "Back and forth",
+            [
+                Edit::SetMetadata(renamed),
+                Edit::SetMetadata(before.metadata.clone()),
+                add_tap("ring", 2, 3),
+                Edit::RemoveRingNote {
+                    chart: "ring".into(),
+                    id: ObjectId(ids[0].0 + 1),
+                },
+            ],
+        )
+        .expect("applies");
+    assert_eq!(project.document(), &before);
+    assert_eq!(project.undo().as_deref(), Some("Add"));
 }

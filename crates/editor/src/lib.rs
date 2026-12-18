@@ -743,7 +743,8 @@ impl Project {
                 return Err(error);
             }
         }
-        if !inverse.is_empty() {
+        // A step that edits one thing more than once may have put it back as it was (D337).
+        if !inverse.is_empty() && !(touches_twice(&inverse) && undoes_to(&self.document, &inverse)) {
             self.undo.push(Step::new(label.into(), inverse));
             self.redo.clear();
             self.trim_history();
@@ -1281,7 +1282,8 @@ fn insertion_point<T>(notes: &[T], beat_of: impl Fn(&T) -> Rational, beat: Ratio
 /// Runs `op` and keeps its inverse in `inverse`, unless the op left the document as it was (D337).
 ///
 /// An edit that changes nothing, such as setting a value to the one it has or updating a note to itself, then adds
-/// nothing to the step, so a step made only of such edits records no undo step.
+/// nothing to the step, so a step made only of such edits records no undo step. [`Project::apply`] also checks a step
+/// that changes one thing more than once, which may have put it back.
 fn record(document: &mut Document, inverse: &mut Vec<Op>, op: Op) {
     if inverse.last().is_some_and(|last| restores(last, &op)) {
         // The op puts back exactly what the previous op took out, at the same place, so the pair changed nothing.
@@ -1301,9 +1303,21 @@ fn record(document: &mut Document, inverse: &mut Vec<Op>, op: Op) {
     }
 }
 
-/// Whether `op` inserts what the inverse `last` would insert, at the same place.
+/// Whether `op` inserts what the inverse `last` would insert, at the same place, or removes what the op before it
+/// inserted there.
 fn restores(last: &Op, op: &Op) -> bool {
     match (last, op) {
+        (Op::RemoveChart { index }, Op::RemoveChart { index: at }) => index == at,
+        (Op::RemoveRingNote { chart, index }, Op::RemoveRingNote { chart: on, index: at })
+        | (Op::RemoveLine { chart, index }, Op::RemoveLine { chart: on, index: at }) => chart == on && index == at,
+        (
+            Op::RemoveLineNote { chart, line, index },
+            Op::RemoveLineNote {
+                chart: on,
+                line: of,
+                index: at,
+            },
+        ) => chart == on && line == of && index == at,
         (Op::InsertChart { index, chart }, Op::InsertChart { index: at, chart: new }) => index == at && chart == new,
         (
             Op::InsertRingNote { chart, index, note },
@@ -1337,6 +1351,54 @@ fn restores(last: &Op, op: &Op) -> bool {
         ) => chart == on && line == of && index == at && note == new,
         _ => false,
     }
+}
+
+/// Whether the inverses of a step change one value, or take out one object, more than once, so that the step may
+/// have put it back as it was.
+fn touches_twice(inverse: &[Op]) -> bool {
+    #[derive(PartialEq, Eq, Hash)]
+    enum Touched<'a> {
+        Metadata,
+        Resources,
+        Info(usize),
+        Timing(usize),
+        Ring(usize),
+        Speed(usize),
+        Chart(&'a str),
+        RingNote(usize, ObjectId),
+        Line(usize, ObjectId),
+        LineNote(usize, ObjectId),
+    }
+    let mut seen = std::collections::HashSet::new();
+    inverse
+        .iter()
+        .filter_map(|op| match op {
+            Op::Metadata(_) => Some(Touched::Metadata),
+            Op::Resources(_) => Some(Touched::Resources),
+            Op::ChartInfo { chart, .. } => Some(Touched::Info(*chart)),
+            Op::Timing { chart, .. } => Some(Touched::Timing(*chart)),
+            Op::Ring { chart, .. } => Some(Touched::Ring(*chart)),
+            Op::SpeedChanges { chart, .. } => Some(Touched::Speed(*chart)),
+            Op::InsertChart { chart, .. } => Some(Touched::Chart(&chart.id)),
+            Op::InsertRingNote { chart, note, .. } => Some(Touched::RingNote(*chart, note.id)),
+            Op::InsertLine { chart, line, .. } | Op::LineProperties { chart, line, .. } => {
+                Some(Touched::Line(*chart, line.id))
+            }
+            Op::InsertLineNote { chart, note, .. } => Some(Touched::LineNote(*chart, note.id)),
+            Op::RemoveChart { .. } | Op::RemoveRingNote { .. } | Op::RemoveLine { .. } | Op::RemoveLineNote { .. } => {
+                None
+            }
+        })
+        .any(|touched| !seen.insert(touched))
+}
+
+/// Whether undoing the step whose inverses are `inverse` would give `document` back as it is.
+fn undoes_to(document: &Document, inverse: &[Op]) -> bool {
+    let mut before = document.clone();
+    for op in inverse.iter().rev() {
+        run(&mut before, op.clone());
+    }
+    before == *document
 }
 
 /// Whether the inverse `undo` of an op that replaced a value holds the value the document has now, so the op changed
