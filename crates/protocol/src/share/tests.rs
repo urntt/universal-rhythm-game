@@ -93,6 +93,32 @@ fn addresses_that_are_not_share_links_are_refused() {
     );
 }
 
+#[test]
+fn servers_are_host_names_kept_in_lower_case() {
+    let song = Link::Song { song: "a".into() };
+    assert_eq!(
+        web_address("URG.Example.org:8443", &song).unwrap(),
+        "https://urg.example.org:8443/s/song/a"
+    );
+    assert_eq!(parse("urg://Example.ORG/s/song/a").unwrap().server, "example.org");
+    assert_eq!(
+        parse("https://[fe80::1]:8080/s/song/a").unwrap().server,
+        "[fe80::1]:8080"
+    );
+    for server in ["example..org", "-example.org", "example.org:0", "a:b:c", "[1:2]", ""] {
+        assert_eq!(
+            web_address(server, &song),
+            Err(ShareError::BadServer(server.into())),
+            "{server}"
+        );
+        assert_eq!(
+            parse(&format!("https://{server}/s/song/a")),
+            Err(ShareError::BadServer(server.into())),
+            "{server}"
+        );
+    }
+}
+
 proptest! {
     #[test]
     fn any_id_and_rules_survive_the_trip(id in ".{1,24}", rules in proptest::option::of(".{0,12}")) {

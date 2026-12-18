@@ -40,14 +40,15 @@ crates/input (urg-input)：键盘绑定、界面快捷键与手势，不依赖�
 crates/renderer (urg-renderer)：图形渲染，目前是判定线谱面在某一时刻画出的判定线与音符，依赖 crates/playback 和 crates/urc
 crates/video (urg-video)：视频播放策略，目前是背景视频跟随音频时钟的取帧规则，不依赖其他包
 crates/audio (urg-audio)：音频策略，目前是加载方式的选择、变速变调的处理方式、输出设备设置、按键音的播放规则、多轨混音、音频效果、声音分析和音效提示，不依赖其他包
-crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理、数据目录与便携模式、安全模式，不依赖其他包
+crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理、数据目录与便携模式、安全模式、云同步设置，依赖 crates/protocol（主机名格式，D347）
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置、无障碍设置、界面语言选择、启动页面，不依赖其他包
 crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级、音符配色的色觉检查、`.urs` 资源包的读写，不依赖其他项目包
 crates/plugin (urg-plugin)：插件系统，目前是插件包的读取与清单、权限授予、依赖检查与加载顺序、更新检查与版本回退，不依赖其他项目包
-crates/protocol (urg-protocol)：网络协议与共享数据类型，目前是外部制谱器实时预览的消息、版本协商与授权，以及分享链接，不依赖其他包
+crates/protocol (urg-protocol)：网络协议与共享数据类型，目前是外部制谱器实时预览的消息、版本协商与授权、分享链接、谱面可见性、在线曲库搜索、授权争议流程和服务器主机名格式，不依赖其他包
+crates/network (urg-network)：网络客户端，目前是服务器与账号、启动时登录和成绩上传目标，依赖 crates/protocol（主机名格式，D347）
 crates/ui (urg-ui)：界面文字，目前是富文本标记、逐字歌词和字体回退，不依赖其他项目包
-crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、platform、playback、resources、storage、ui、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器、renderer 以及 crates/urc
+crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、gameplay、input、library、logging、network、platform、playback、protocol、resources、storage、ui、audio、video、plugin、Simai、MA2、RPE、PEC、官方谱面、PBC、Phira 谱面包和 AstroDX 谱面包适配器、renderer 以及 crates/urc
 ```
 
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表，并用 `urg-format-pbc` 在扩展字段 `pbc` 中标记 PhiEditor 的负不透明度代码，因为这是 Phira 的同一项谱面设置（D314）。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
@@ -261,7 +262,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 `launch` 模块对应[错误恢复与崩溃报告](../../VISION.md#错误恢复与崩溃报告)中的异常退出提示和[安全模式](../../VISION.md#安全模式)（D139）。宿主在磁盘上保存 `Launches`，每次改动后写回：启动时调用 `start(now, version, safe_mode)`，启动过程中用 `reach(stage)` 记下到达的阶段，可以使用时调用 `ready()`，玩家退出时调用 `exit()`。没走到 `exit` 的运行算异常退出，没走到 `ready` 的算启动失败。`start` 返回的 `StartCheck` 说明上次是否异常退出、是否启动失败、停在哪个阶段、连续失败了几次、是否换了版本，启动失败时建议进入安全模式。安全模式下的 `SafeMode` 按顺序记下玩家重新启用的插件、皮肤和图形选项（`Item`），`filter` 从设置中启用的项目里挑出本次运行允许的部分，不改设置本身；安全模式下启动失败时，最后重新启用的一项就是 `suspect`。记录最多保留 20 次运行。
 - `removal::plan` 对应[移出曲库与删除文件](../../VISION.md#移出曲库与删除文件)（D167）。移出曲库只删除索引条目、保留文件；引用模式的条目还会标记为扫描时跳过，避免下次刷新又把它加回来。删除托管模式的谱面只删除 URG 管理的副本，保留导入时的原文件，需要确认一次；删除引用模式的谱面会删除玩家自己文件夹里的原文件，先确认删除、再确认这些文件不在 URG 管理的目录里。两种操作都不碰游玩历史和回放，应用内没有回收站，宿主可以改用系统的回收站。
-- `sync` 对应[云同步与备份](../../VISION.md#云同步与备份)（D195）。`Target` 为官方服务、自托管或其他同步服务器、WebDAV 或 S3 兼容存储，`check` 要求 WebDAV 和 S3 地址使用 `https://`、S3 填写存储桶。`Category` 是 VISION 列出的十类数据；`Settings::new` 默认同步设置、输入配置、成绩、曲库、练习记录和自定义配置，谱面文件、回放与录像、资源和制谱工程留在本机。`Settings::when(network, asked)` 决定现在同步、等待联网、等待 Wi-Fi 还是不动：手动模式只在玩家按下同步时进行，“仅 Wi-Fi”下玩家主动同步仍可使用移动数据。`is_device_setting` 把音频延迟、校准、屏幕参数和硬件等设置留给各设备。`reconcile(category, base, local, remote)` 按双方上次一致时的内容哈希逐项比较：只有一边改动时复制过去，删除对改动时保留改动，两边改得不同时成绩、回放与录像这类只会增加记录的类别合并，其他类别交给玩家选择。向谱面服务器提交成绩由 `urg-network` 另行决定。
+- `sync` 对应[云同步与备份](../../VISION.md#云同步与备份)（D195）。`Target` 为官方服务、自托管或其他同步服务器、WebDAV 或 S3 兼容存储，`check` 要求同步服务器是 `urg_protocol::host::is_host` 认可的主机名（不分大小写），WebDAV 和 S3 地址使用 `https://`，S3 填写存储桶。`Category` 是 VISION 列出的十类数据；`Settings::new` 默认同步设置、输入配置、成绩、曲库、练习记录和自定义配置，谱面文件、回放与录像、资源和制谱工程留在本机。`Settings::when(network, asked)` 决定现在同步、等待联网、等待 Wi-Fi 还是不动：手动模式只在玩家按下同步时进行，“仅 Wi-Fi”下玩家主动同步仍可使用移动数据。`is_device_setting` 把音频延迟、校准、屏幕参数和硬件等设置留给各设备。`reconcile(category, base, local, remote)` 按双方上次一致时的内容哈希逐项比较：只有一边改动时复制过去，删除对改动时保留改动，两边改得不同时成绩、回放与录像这类只会增加记录的类别合并，其他类别交给玩家选择。向谱面服务器提交成绩由 `urg-network` 另行决定。
 
 ### urg-logging
 
@@ -328,7 +329,10 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - 每条消息是带 `type` 字段的 JSON，`Envelope` 加上可选的 `id`，把 `Done` 和 `Failed` 等回复对应到请求；状态变化和判定等主动推送的事件不带 `id`。推送的谱面为 URC JSON，分析结果与 `urg analyze` 的 JSON 相同，截图为 base64 PNG。
 - WebSocket 服务、配对方式和 HTTP API 尚未实现。
 
-模块 `share` 对应 VISION 的[分享链接与谱面可见性](../../VISION.md#分享链接与谱面可见性)（D191）。`Link` 列出歌曲、谱面、游玩（可带玩法和规则名）、练习（起止秒数和可选倍率）、回放、成绩、曲单和资源八种链接；`web_address` 写成 `https://<服务器>/s/<类型>/<ID>?…`，`app_address` 写成同一路径的 `urg://` 地址，由系统交给客户端；`parse` 读回任一种，返回服务器、链接和是否为客户端地址。ID 和设置按 RFC 3986 百分号编码，读取时忽略不认识的设置和 `#` 之后的部分，便于新版本加设置。服务器只能是主机名加可选端口。链接只说明打开什么，能否查看由服务器按可见性决定。房间和协作链接暂缓，尚未加入。
+模块 `share` 对应 VISION 的[分享链接与谱面可见性](../../VISION.md#分享链接与谱面可见性)（D191）。`Link` 列出歌曲、谱面、游玩（可带玩法和规则名）、练习（起止秒数和可选倍率）、回放、成绩、曲单和资源八种链接；`web_address` 写成 `https://<服务器>/s/<类型>/<ID>?…`，`app_address` 写成同一路径的 `urg://` 地址，由系统交给客户端；`parse` 读回任一种，返回服务器、链接和是否为客户端地址。ID 和设置按 RFC 3986 百分号编码，读取时忽略不认识的设置和 `#` 之后的部分，便于新版本加设置。服务器只能是 `host` 模块认可的主机名加可选端口，写出和读回时都转成小写（D347）。链接只说明打开什么，能否查看由服务器按可见性决定。房间和协作链接暂缓，尚未加入。
+
+模块 `host` 是全项目唯一的服务器主机名格式（D347），分享链接、账号目录和同步目标都用它检查：`is_host` 接受小写字母、数字和 `-` 组成的标签以 `.` 相连（标签非空、不以 `-` 开头或结尾、最长 63 个字符，全名最长 253 个字符），或方括号中标准库能读取的小写 IPv6 地址，后面可带 1～65535 的端口；`normalize_host` 去空白并转小写。
+
 模块 `visibility` 对应同一节的谱面可见性（D194）。`Access` 记下谱师、`Visibility`（`public`、`unlisted`、`users`、`private`）和获授权的用户；`can_open(viewer, via_link)` 按 VISION 的表格判断：谱师总能打开，公开谁都能打开，仅凭链接需要从分享链接进入（游客也可以），指定用户只对获授权的已登录用户打开，私有只有谱师。`is_listed` 只对公开谱面为真。`Review` 是服务器的审核规则：`OnPublic`（默认，与官方服相同，只在改为公开时审核）、`OnOpen`（让其他人能打开之前审核）和 `Never`；`needs_review(from, to, passed)` 对收窄和已通过审核的谱面不要求审核。
 
 `catalog` 对应[在线谱面库](../../VISION.md#在线谱面库)的搜索与筛选（D200）。`Query` 包含搜索文字（最多 200 个字符）、谱面 ID、标签、原始格式、玩法、等级、定数、BPM、时长、音符类型、演出复杂度（0–5）、排序（最新、热门、推荐、评分或带种子的随机）和分页（每页最多 100 条，默认 20）。`to_query_string` 与 `parse` 在搜索和网址查询串之间转换：列表重复参数名，范围写作 `min..max`，留空表示不设限，默认值省略，不认识的参数忽略。`check` 检查文字长度、范围、分页和列表数量。`Capabilities` 列出服务器支持的筛选和排序，`unsupported` 给出搜索中这台服务器不支持的筛选，供界面置灰。
@@ -339,7 +343,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 网络客户端（D193），对应 VISION 的[账号与多服务器管理](../../VISION.md#账号与多服务器管理)和[多服务器曲库与成绩上传](../../VISION.md#多服务器曲库与成绩上传)。
 
-- `accounts::Directory` 是一个本地档案的服务器列表：`Server` 记下小写的主机名（可带端口，`is_host` 检查格式，`normalize_host` 去空白并转小写）、显示名称、是否允许游客、保存的 `Account`（名称和是否自动登录）和当前账号；`default_server` 是默认服务器，`sync_targets` 是额外接收成绩的服务器。各服务器的账号互不关联。
+- `accounts::Directory` 是一个本地档案的服务器列表：`Server` 记下小写的主机名（可带端口，用 `urg-protocol` 的 `is_host` 检查格式、`normalize_host` 去空白并转小写，`accounts` 重新导出这两个函数）、显示名称、是否允许游客、保存的 `Account`（名称和是否自动登录）和当前账号；`default_server` 是默认服务器，`sync_targets` 是额外接收成绩的服务器。各服务器的账号互不关联。
 - `add_server`、`remove_server`、`add_account`、`remove_account` 和 `switch_account` 修改列表并保持一致：第一个保存的账号成为当前账号，删除当前账号后没有当前账号，删除服务器时同时从默认服务器和同步目标中去掉。`check` 列出手动编辑后可能出现的问题。
 - `sessions` 给出启动时每个服务器做什么：当前账号开启自动登录时用它，否则用第一个开启自动登录的账号，都没有时允许游客的服务器以游客打开，其他保持未登录。
 - `upload_targets(source)` 给出一局成绩上传到哪里：先是谱面来源服务器，再是每个额外目标，各用那里的当前账号，没有当前账号时为 `None`，由宿主提示先登录。没有来源服务器的本地谱面不上传，默认服务器不会因此收到成绩。

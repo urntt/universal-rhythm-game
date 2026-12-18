@@ -53,6 +53,20 @@ fn targets_need_https_and_a_bucket() {
     assert_eq!(Target::Server { host: "".into() }.check(), Some(Problem::BadHost));
     assert_eq!(Target::Server { host: "a/b".into() }.check(), Some(Problem::BadHost));
     assert_eq!(
+        Target::Server {
+            host: "Sync.Example".into()
+        }
+        .check(),
+        None
+    );
+    for host in ["sync..example", "sync.example:0", " sync.example", "[1:2]"] {
+        assert_eq!(
+            Target::Server { host: host.into() }.check(),
+            Some(Problem::BadHost),
+            "{host}"
+        );
+    }
+    assert_eq!(
         Target::WebDav {
             url: "https://dav.example/urg".into()
         }

@@ -2022,6 +2022,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "urg-protocol",
 ]
 
 [[package]]
@@ -2106,6 +2107,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "urg-protocol",
 ]
 
 [[package]]

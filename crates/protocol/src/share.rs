@@ -218,7 +218,7 @@ pub fn app_address(server: &str, link: &Link) -> Result<String, ShareError> {
 }
 
 fn address(scheme: &str, server: &str, link: &Link) -> Result<String, ShareError> {
-    check_server(server)?;
+    let server = check_server(server)?;
     link.check()?;
     let mut text = format!("{scheme}://{server}/{PREFIX}/{}/", link.kind());
     encode_into(&mut text, link.id());
@@ -251,7 +251,7 @@ pub fn parse(address: &str) -> Result<Opened, ShareError> {
     let rest = rest.split_once('#').map_or(rest, |(before, _)| before);
     let (rest, query) = rest.split_once('?').unwrap_or((rest, ""));
     let (server, path) = rest.split_once('/').ok_or(ShareError::NotShareLink)?;
-    check_server(server)?;
+    let server = check_server(server)?;
     let mut parts = path.split('/');
     if parts.next() != Some(PREFIX) {
         return Err(ShareError::NotShareLink);
@@ -299,20 +299,17 @@ pub fn parse(address: &str) -> Result<Opened, ShareError> {
         other => return Err(ShareError::UnknownKind(decode(other)?)),
     };
     link.check()?;
-    Ok(Opened {
-        server: server.to_owned(),
-        link,
-        is_app,
-    })
+    Ok(Opened { server, link, is_app })
 }
 
-/// Refuses a server that is empty or has anything but a host name and a port: no user, path, query or space.
-fn check_server(server: &str) -> Result<(), ShareError> {
-    let is_host = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | ':' | '[' | ']');
-    if server.is_empty() || !server.chars().all(is_host) {
+/// The server in lower case, as hosts compare, or [`ShareError::BadServer`] when it is not a host name with an
+/// optional port as [`crate::host::is_host`] reads one (D347): no user, path, query or space.
+fn check_server(server: &str) -> Result<String, ShareError> {
+    let lower = server.to_ascii_lowercase();
+    if !crate::host::is_host(&lower) {
         return Err(ShareError::BadServer(server.to_owned()));
     }
-    Ok(())
+    Ok(lower)
 }
 
 /// Appends `text` percent-encoded, keeping only the characters RFC 3986 leaves unreserved.

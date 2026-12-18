@@ -205,34 +205,7 @@ pub enum Problem {
     },
 }
 
-/// Whether `host` is a host name in lower case, with an optional port: letters, digits, `-` and `.`, or an IPv6
-/// address in brackets, then `:` and digits.
-pub fn is_host(host: &str) -> bool {
-    let (name, port) = match host.rfind(':') {
-        Some(colon) if !host.ends_with(']') => (&host[..colon], Some(&host[colon + 1..])),
-        _ => (host, None),
-    };
-    let is_name = if let Some(inner) = name.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
-        !inner.is_empty()
-            && inner.chars().all(|c| c.is_ascii_hexdigit() || c == ':')
-            && !inner.contains(char::is_uppercase)
-    } else {
-        !name.is_empty()
-            && !name.starts_with(['.', '-'])
-            && !name.ends_with(['.', '-'])
-            && !name.contains("..")
-            && name
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.'))
-    };
-    let is_port = port.is_none_or(|port| port.parse::<u16>().is_ok_and(|port| port > 0) && !port.starts_with('+'));
-    is_name && is_port
-}
-
-/// The host in the form a directory keeps: trimmed and in lower case.
-pub fn normalize_host(host: &str) -> String {
-    host.trim().to_ascii_lowercase()
-}
+pub use urg_protocol::host::{is_host, normalize_host};
 
 fn check_account_name(host: &str, name: &str) -> Result<(), Problem> {
     let length = name.chars().count();

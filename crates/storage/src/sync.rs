@@ -122,7 +122,7 @@ pub enum Target {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(rename_all = "snake_case")]
 pub enum Problem {
-    /// The server host is empty or holds more than a host name and port.
+    /// The server host is not a host name with an optional port, as `urg_protocol::host::is_host` reads one.
     #[error("the sync server must be a host name")]
     BadHost,
     /// A WebDAV or S3 address does not start with `https://` or has nothing after it.
@@ -140,9 +140,9 @@ impl Target {
         let is_https = |url: &str| url.strip_prefix("https://").is_some_and(|rest| !rest.trim().is_empty());
         match self {
             Self::Official => None,
+            // Hosts compare in lower case, so a host typed in capitals is still one (D347).
             Self::Server { host } => {
-                let is_host = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | ':' | '[' | ']');
-                (host.is_empty() || !host.chars().all(is_host)).then_some(Problem::BadHost)
+                (!urg_protocol::host::is_host(&host.to_ascii_lowercase())).then_some(Problem::BadHost)
             }
             Self::WebDav { url } => (!is_https(url)).then_some(Problem::NotHttps),
             Self::S3 { endpoint, bucket, .. } => {

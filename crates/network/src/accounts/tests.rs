@@ -20,40 +20,6 @@ fn directory() -> Directory {
 }
 
 #[test]
-fn hosts_are_lower_case_names_with_optional_ports() {
-    for host in [
-        "example.org",
-        "a-b.example",
-        "localhost",
-        "example.org:443",
-        "[::1]",
-        "[fe80::1]:8080",
-        "10.0.0.1",
-    ] {
-        assert!(is_host(host), "{host}");
-    }
-    for host in [
-        "",
-        "Example.org",
-        "example.org:",
-        "example.org:0",
-        "example.org:70000",
-        "example.org:+80",
-        "https://example.org",
-        "example.org/path",
-        "user@example.org",
-        "-example.org",
-        "example..org",
-        "[]",
-        "::1",
-        "exa mple.org",
-    ] {
-        assert!(!is_host(host), "{host}");
-    }
-    assert_eq!(normalize_host("  URG.Example.org "), "urg.example.org");
-}
-
-#[test]
 fn adding_servers_normalizes_and_refuses_duplicates() {
     let mut directory = directory();
     assert_eq!(
