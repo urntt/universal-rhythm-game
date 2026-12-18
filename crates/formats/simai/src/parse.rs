@@ -172,7 +172,7 @@ fn ratio(text: &str) -> Result<Rational, String> {
 /// Parses the length of a hold, such as `8:3`, `#1.5` or `150#8:3`.
 fn hold_span(text: &str, bpm: Rational) -> Result<Span, String> {
     match text.split_once('#') {
-        Some(("", seconds)) => Ok(Span::Seconds(number(seconds)?)),
+        Some(("", seconds)) => Ok(Span::Seconds(length_seconds(seconds)?)),
         Some((custom, length)) => Ok(Span::FixedTempo {
             beats: ratio(length)?,
             bpm: positive_bpm(custom)?,
@@ -182,6 +182,15 @@ fn hold_span(text: &str, bpm: Rational) -> Result<Span, String> {
             bpm,
         }),
     }
+}
+
+/// A length in seconds, which cannot be negative, as a `division:count` length cannot (D373).
+fn length_seconds(text: &str) -> Result<Rational, String> {
+    let seconds = number(text)?;
+    if seconds.is_negative() {
+        return Err(format!("`{text}` is not a valid length"));
+    }
+    Ok(seconds)
 }
 
 fn positive_bpm(text: &str) -> Result<Rational, String> {
@@ -200,18 +209,18 @@ fn slide_spans(text: &str, bpm: Rational) -> Result<(Span, Span), String> {
         bpm,
     };
     if let Some((wait, rest)) = text.split_once("##") {
-        let wait = Span::Seconds(number(wait)?);
+        let wait = Span::Seconds(length_seconds(wait)?);
         let duration = match rest.split_once('#') {
             Some((custom, length)) if length.contains(':') => Span::FixedTempo {
                 beats: ratio(length)?,
                 bpm: positive_bpm(custom)?,
             },
-            Some((_, seconds)) => Span::Seconds(number(seconds)?),
+            Some((_, seconds)) => Span::Seconds(length_seconds(seconds)?),
             None if rest.contains(':') => Span::FixedTempo {
                 beats: ratio(rest)?,
                 bpm,
             },
-            None => Span::Seconds(number(rest)?),
+            None => Span::Seconds(length_seconds(rest)?),
         };
         return Ok((wait, duration));
     }
@@ -223,7 +232,7 @@ fn slide_spans(text: &str, bpm: Rational) -> Result<(Span, Span), String> {
                 bpm: custom,
             }
         } else {
-            Span::Seconds(number(rest)?)
+            Span::Seconds(length_seconds(rest)?)
         };
         return Ok((one_beat(custom), duration));
     }
@@ -1393,6 +1402,26 @@ mod tests {
             );
             assert_eq!(chart.diagnostics[0].code, "simai.unreadable_note", "{text}");
         }
+    }
+
+    #[test]
+    fn lengths_in_seconds_below_zero_are_kept_as_raw_text() {
+        for text in ["1h[#-1]", "Ch[#-0.5]", "1-5[-1##0.5]", "1-5[1##-0.5]", "1-5[120#-2]"] {
+            let chart = parse(&format!("(120){{4}}{text},E"));
+            assert!(
+                matches!(chart.notes[0].0.kind, RingNoteKind::Raw { .. }),
+                "{text}: {:?}",
+                chart.notes[0].0.kind
+            );
+            assert!(chart.diagnostics[0].message.contains("not a valid length"), "{text}");
+        }
+        let chart = parse("(120){4}1h[#0],1-5[0##0.5],E");
+        assert!(
+            chart
+                .notes
+                .iter()
+                .all(|(note, _)| !matches!(note.kind, RingNoteKind::Raw { .. }))
+        );
     }
 
     #[test]

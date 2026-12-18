@@ -83,6 +83,14 @@ impl Span {
         seconds_to_beats(self.seconds_from(start, tempo)?, bpm)
     }
 
+    /// Returns `true` when the length is below zero, which ends it before it starts.
+    pub fn is_negative(&self) -> bool {
+        match *self {
+            Self::Beats(value) | Self::Seconds(value) => value.is_negative(),
+            Self::FixedTempo { beats, bpm } => !beats.is_zero() && beats.is_negative() != bpm.is_negative(),
+        }
+    }
+
     /// Returns `true` when the length is zero.
     pub fn is_zero(&self) -> bool {
         match *self {
@@ -120,6 +128,18 @@ mod tests {
         // Two beats at 120 BPM, then two at 240 BPM.
         assert_eq!(Span::Beats(r("4")).seconds_from(r("2"), &tempo()).unwrap(), r("3/2"));
         assert_eq!(Span::Beats(r("4")).end_beat(r("2"), &tempo()).unwrap(), r("6"));
+    }
+
+    #[test]
+    fn a_length_is_negative_when_it_ends_before_it_starts() {
+        assert!(Span::Seconds(r("-1/2")).is_negative() && Span::Beats(r("-1")).is_negative());
+        let fixed = |beats: &str, bpm: &str| Span::FixedTempo {
+            beats: r(beats),
+            bpm: r(bpm),
+        };
+        assert!(fixed("-1", "120").is_negative() && fixed("1", "-120").is_negative());
+        assert!(!fixed("-1", "-120").is_negative() && !fixed("0", "-120").is_negative());
+        assert!(!Span::ZERO.is_negative() && !Span::Seconds(r("1")).is_negative());
     }
 
     #[test]

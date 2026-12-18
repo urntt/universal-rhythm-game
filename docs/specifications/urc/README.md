@@ -260,7 +260,7 @@ M1 使用的命名空间见 [Simai 兼容说明](../../compatibility/simai.md#�
 | `urc.invalid_path_step` | `code` 段的节点不是 A、B、C，或圆号大于 9 |
 | `urc.impossible_path`（警告） | `code` 段从圆内的节点进出该圆、相邻两次绕圆方向相反、或圆 0 与圆 9 相邻；MajdataPlay 画不出这样的路径 |
 | `urc.unknown_parent` / `urc.parent_cycle` | 父判定线不存在或成环 |
-| `urc.reversed_event` / `urc.reversed_note` / `urc.length_on_short_note` | 时间区间颠倒，或非 Hold 音符带了长度 |
+| `urc.reversed_event` / `urc.reversed_note` / `urc.length_on_short_note` | 时间区间颠倒（包括圆环式 Hold、Touch Hold 的长度和星星的等待、移动时间为负），或非 Hold 音符带了长度 |
 
 ## 待讨论
 

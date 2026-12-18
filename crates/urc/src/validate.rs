@@ -149,6 +149,14 @@ fn validate_chart(chart: &Chart, index: usize, resources: &BTreeSet<&str>, out: 
                 );
             }
             previous = Some(note.beat);
+            if let RingNoteKind::Hold { duration, .. } | RingNoteKind::TouchHold { duration, .. } = &note.kind
+                && duration.is_negative()
+            {
+                out.push(
+                    Diagnostic::error("urc.reversed_note", "the hold ends before it starts")
+                        .at(object(chart, note.id.0)),
+                );
+            }
             if let RingNoteKind::Slide { key, tracks, .. } = &note.kind {
                 if tracks.is_empty() {
                     out.push(
@@ -194,6 +202,19 @@ fn validate_chart(chart: &Chart, index: usize, resources: &BTreeSet<&str>, out: 
                             }
                         }
                         from = segment.end;
+                    }
+                    let durations = match &track.duration {
+                        crate::ring::SlideDuration::Total(span) => std::slice::from_ref(span),
+                        crate::ring::SlideDuration::PerSegment(spans) => spans.as_slice(),
+                    };
+                    if track.wait.is_negative() || durations.iter().any(urg_core::Span::is_negative) {
+                        out.push(
+                            Diagnostic::error(
+                                "urc.reversed_note",
+                                "a slide track waits or moves for less than no time",
+                            )
+                            .at(object(chart, note.id.0)),
+                        );
                     }
                     if let crate::ring::SlideDuration::PerSegment(spans) = &track.duration
                         && spans.len() != track.segments.len()
@@ -386,6 +407,32 @@ mod tests {
         ] {
             assert!(found.iter().any(|found| found == code), "{code} not in {found:?}");
         }
+    }
+
+    #[test]
+    fn ring_lengths_below_zero_are_reversed_notes() {
+        let mut chart = Chart::new("c", Rational::from_integer(120));
+        chart.ring = Some(
+            serde_json::from_str(
+                r#"{"notes": [
+                    {"id": 1, "beat": "0", "type": "hold", "key": 1, "duration": {"seconds": "-1"}},
+                    {"id": 2, "beat": "1", "type": "touch_hold", "area": "C", "duration": {"beats": "0"}},
+                    {"id": 3, "beat": "2", "type": "slide", "key": 1, "tracks": [{"segments": [{"kind": "straight",
+                        "end": 5}], "wait": {"beats": "1"}, "duration": {"total": {"fixed_tempo": {"beats": "-1",
+                        "bpm": "120"}}}}]}
+                ]}"#,
+            )
+            .unwrap(),
+        );
+        let mut document = Document::new();
+        document.charts = vec![chart];
+        let reversed: Vec<_> = validate(&document)
+            .into_iter()
+            .filter(|diagnostic| diagnostic.code == "urc.reversed_note")
+            .map(|diagnostic| diagnostic.location)
+            .collect();
+        let at = |id| Some(object(&document.charts[0], id));
+        assert_eq!(reversed, [at(1), at(3)]);
     }
 
     #[test]
