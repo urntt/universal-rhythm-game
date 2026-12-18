@@ -223,3 +223,64 @@ fn directories_round_trip_through_json() {
         serde_json::json!({"kind": "guest"})
     );
 }
+
+#[derive(Debug, Clone)]
+enum Step {
+    AddServer(usize, bool),
+    RemoveServer(usize),
+    AddAccount(usize, usize, bool),
+    RemoveAccount(usize, usize),
+    Switch(usize, Option<usize>),
+}
+
+const HOSTS: [&str; 3] = ["a.example", "b.example:8443", "[::1]"];
+const NAMES: [&str; 3] = ["rin", "len", " "];
+
+fn steps() -> impl proptest::strategy::Strategy<Value = Step> {
+    use proptest::prelude::*;
+    prop_oneof![
+        (0..HOSTS.len(), any::<bool>()).prop_map(|(host, upper)| Step::AddServer(host, upper)),
+        (0..HOSTS.len()).prop_map(Step::RemoveServer),
+        (0..HOSTS.len(), 0..NAMES.len(), any::<bool>())
+            .prop_map(|(host, name, auto)| Step::AddAccount(host, name, auto)),
+        (0..HOSTS.len(), 0..NAMES.len()).prop_map(|(host, name)| Step::RemoveAccount(host, name)),
+        (0..HOSTS.len(), proptest::option::of(0..NAMES.len())).prop_map(|(host, name)| Step::Switch(host, name)),
+    ]
+}
+
+proptest::proptest! {
+    #[test]
+    fn any_edits_keep_the_directory_usable(steps in proptest::collection::vec(steps(), 0..40)) {
+        let mut directory = Directory::default();
+        for step in steps {
+            // A refused edit changes nothing.
+            let before = directory.clone();
+            let result = match step {
+                Step::AddServer(host, upper) => {
+                    let host = if upper { HOSTS[host].to_ascii_uppercase() } else { HOSTS[host].to_owned() };
+                    directory.add_server(Server::new(host))
+                }
+                Step::RemoveServer(host) => directory.remove_server(HOSTS[host]).map(drop),
+                Step::AddAccount(host, name, auto) => {
+                    directory.add_account(HOSTS[host], Account::new(NAMES[name], auto))
+                }
+                Step::RemoveAccount(host, name) => directory.remove_account(HOSTS[host], NAMES[name]).map(drop),
+                Step::Switch(host, name) => directory.switch_account(HOSTS[host], name.map(|name| NAMES[name])),
+            };
+            if result.is_err() {
+                proptest::prop_assert_eq!(&directory, &before);
+            }
+            proptest::prop_assert_eq!(directory.check(), Vec::new());
+            let json = serde_json::to_string(&directory).unwrap();
+            proptest::prop_assert_eq!(serde_json::from_str::<Directory>(&json).unwrap(), directory.clone());
+            let sessions = directory.sessions();
+            proptest::prop_assert_eq!(sessions.len(), directory.servers.len());
+            for (start, server) in sessions.iter().zip(&directory.servers) {
+                proptest::prop_assert_eq!(&start.host, &server.host);
+                if let Session::Account(name) = &start.session {
+                    proptest::prop_assert!(server.account(name).is_some_and(|account| account.auto_login));
+                }
+            }
+        }
+    }
+}
