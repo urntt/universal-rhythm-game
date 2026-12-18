@@ -114,3 +114,67 @@ fn searches_read_from_json() {
     let server: Capabilities = serde_json::from_str(r#"{"filters": ["bpm"]}"#).unwrap();
     assert!(server.filters.contains(&Filter::Bpm) && server.sorts.is_empty());
 }
+
+fn ranges() -> impl proptest::strategy::Strategy<Value = Range> {
+    use proptest::prelude::*;
+    let end = || proptest::option::of(any::<f64>().prop_filter("finite", |value| value.is_finite()));
+    (end(), end()).prop_map(|(a, b)| match (a, b) {
+        (Some(a), Some(b)) => Range {
+            min: Some(a.min(b)),
+            max: Some(a.max(b)),
+        },
+        (min, max) => Range { min, max },
+    })
+}
+
+fn lists() -> impl proptest::strategy::Strategy<Value = BTreeSet<String>> {
+    proptest::collection::btree_set("\\PC{1,8}", 0..4)
+}
+
+fn sorts() -> impl proptest::strategy::Strategy<Value = Sort> {
+    use proptest::prelude::*;
+    prop_oneof![
+        Just(Sort::Latest),
+        Just(Sort::Popular),
+        Just(Sort::Recommended),
+        Just(Sort::Rating),
+        any::<u64>().prop_map(Sort::Random),
+    ]
+}
+
+proptest::proptest! {
+    /// Any search that can be sent reads back from its query string unchanged, whatever its text and values hold.
+    #[test]
+    fn any_search_round_trips_through_its_query_string(
+        text in "\\PC{0,40}",
+        chart_id in proptest::option::of("\\PC{0,12}"),
+        lists in (lists(), lists(), lists(), lists(), lists()),
+        ranges in (ranges(), ranges(), ranges(), ranges()),
+        sort in sorts(),
+        page in 1u32..1000,
+        per_page in 1..=MAX_PER_PAGE,
+    ) {
+        let (tags, formats, playfields, levels, note_kinds) = lists;
+        let (constant, bpm, duration, complexity) = ranges;
+        let query = Query {
+            text,
+            chart_id,
+            tags,
+            formats,
+            playfields,
+            levels,
+            constant,
+            bpm,
+            duration,
+            note_kinds,
+            complexity,
+            sort,
+            page,
+            per_page,
+        };
+        proptest::prop_assert_eq!(query.check(), Ok(()));
+        let written = query.to_query_string();
+        proptest::prop_assert_eq!(Query::parse(&written), Ok(query.clone()), "{}", written);
+        proptest::prop_assert_eq!(Query::parse(&format!("?{written}")), Ok(query));
+    }
+}
