@@ -2849,3 +2849,51 @@ fn strokes_become_slide_segments() {
     assert!(matches!(crate::fit_slide(9, stroke), Err(ApiError::Key(_))));
     assert!(matches!(crate::fit_slide(1, "[1, 2]"), Err(ApiError::Stroke(_))));
 }
+
+#[test]
+fn a_selection_moves_and_snaps_as_one_step() {
+    let mut chart = Chart::read(b"&first=0\n&inote_5=(120){4}1,{5}2,E\n", None).expect("the chart reads");
+    let notes = &chart.chart(None).expect("a chart").ring.as_ref().expect("a ring").notes;
+    let selection = urg_editor::clipboard::Selection {
+        ring_notes: notes.iter().map(|note| note.id).collect(),
+        ..Default::default()
+    };
+    let beats = |chart: &Chart| -> Vec<urg_core::Rational> {
+        let ring = chart.chart(None).expect("a chart").ring.as_ref().expect("a ring");
+        ring.notes.iter().map(|note| note.beat).collect()
+    };
+    assert_eq!(
+        beats(&chart),
+        ["0".parse().expect("a beat"), "1".parse().expect("a beat")]
+    );
+    chart
+        .move_selection("Later", None, &selection, "1/5".parse().expect("a beat"))
+        .expect("the move");
+    assert_eq!(
+        beats(&chart),
+        ["1/5".parse().expect("a beat"), "6/5".parse().expect("a beat")]
+    );
+    assert_eq!(
+        chart.quantize_selection("Snap", None, &selection, 2).expect("the snap"),
+        2
+    );
+    assert_eq!(
+        beats(&chart),
+        ["0".parse().expect("a beat"), "1".parse().expect("a beat")]
+    );
+    assert_eq!(
+        chart
+            .quantize_selection("Again", None, &selection, 2)
+            .expect("nothing moves"),
+        0
+    );
+    assert_eq!(chart.history().undo, ["Later", "Snap"]);
+    assert!(matches!(
+        chart.move_selection("Early", None, &selection, "-1".parse().expect("a beat")),
+        Err(ApiError::Nudge(urg_editor::nudge::NudgeError::BeforeStart))
+    ));
+    assert!(matches!(
+        chart.quantize_selection("Bad", None, &selection, 0),
+        Err(ApiError::Snap(_))
+    ));
+}

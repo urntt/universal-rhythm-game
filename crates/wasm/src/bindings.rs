@@ -1896,6 +1896,47 @@ impl JsChart {
         serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
     }
 
+    /// Moves the selected notes and judgment lines of the chart with the ID `chart`, or the first chart, by `offset`
+    /// beats, written as a fraction such as `"-1/4"`, as one undoable step called `label` (D252). `selection` is JSON
+    /// as `copy` takes it; a selected line moves with its animations and notes. Throws for JSON or an offset that
+    /// cannot be read, an ID the chart does not have or a move before beat 0.
+    #[wasm_bindgen(js_name = moveSelection)]
+    pub fn move_selection(
+        &mut self,
+        label: &str,
+        selection: &str,
+        offset: &str,
+        chart: Option<String>,
+    ) -> Result<(), JsError> {
+        let selection = serde_json::from_str(selection).map_err(|error| js_error(&crate::ApiError::ClipJson(error)))?;
+        let offset = offset
+            .parse()
+            .map_err(|error| js_error(&crate::ApiError::MoveOffset(error)))?;
+        self.0
+            .move_selection(label, chart.as_deref(), &selection, offset)
+            .map_err(|error| js_error(&error))
+    }
+
+    /// Snaps the selected notes of the chart with the ID `chart`, or the first chart, to a grid of `divisions` per
+    /// beat counted from the start of each bar, as one undoable step called `label` (D252), and returns how many
+    /// notes moved. The notes of a selected line snap too, but not its animations. Throws for JSON that cannot be
+    /// read, a grid out of range or an ID the chart does not have.
+    #[wasm_bindgen(js_name = quantizeSelection)]
+    pub fn quantize_selection(
+        &mut self,
+        label: &str,
+        selection: &str,
+        divisions: u32,
+        chart: Option<String>,
+    ) -> Result<u32, JsError> {
+        let selection = serde_json::from_str(selection).map_err(|error| js_error(&crate::ApiError::ClipJson(error)))?;
+        let moved = self
+            .0
+            .quantize_selection(label, chart.as_deref(), &selection, divisions)
+            .map_err(|error| js_error(&error))?;
+        Ok(u32::try_from(moved).unwrap_or(u32::MAX))
+    }
+
     /// Mirrors or rotates the selected notes and judgment lines of the chart with the ID `chart`, or the first chart,
     /// as one undoable step called `label` (D250). `selection` is JSON as `copy` takes it and `transform` JSON as
     /// `transform` takes it; a selected line takes the lines that follow it, and lines turn only by half circles.

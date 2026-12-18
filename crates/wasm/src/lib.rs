@@ -205,6 +205,12 @@ pub enum ApiError {
     /// Copying or pasting notes and lines failed (D172).
     #[error(transparent)]
     Clip(#[from] urg_editor::clipboard::ClipError),
+    /// A move offset is not a beat such as `"-1/4"` (D252).
+    #[error("invalid move offset: {0}")]
+    MoveOffset(urg_core::RationalError),
+    /// Moving or snapping the selection failed (D252).
+    #[error(transparent)]
+    Nudge(#[from] urg_editor::nudge::NudgeError),
     /// A beat of an overlay stretch is not a beat such as `"3/2"` (D176).
     #[error("invalid overlay beat: {0}")]
     OverlayBeat(urg_core::RationalError),
@@ -1082,6 +1088,53 @@ impl Chart {
         let mut turned = source.clone();
         let applied = urg_converter::transform::apply(&mut turned, transform)?;
         self.apply_changed(label, &turned, applied)
+    }
+
+    /// Moves the `selection` of the chart with the ID `chart`, or the first chart, by `offset` beats as one undoable
+    /// step called `label` (`urg_editor::nudge::move_by`, D252). A zero offset adds no step.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart, [`ApiError::Nudge`] for a selected ID the chart does
+    /// not have or a move before beat 0, and [`ApiError::Edit`] when an edit cannot be applied, leaving the chart as
+    /// it was.
+    pub fn move_selection(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        selection: &urg_editor::clipboard::Selection,
+        offset: urg_core::Rational,
+    ) -> Result<(), ApiError> {
+        let edits = urg_editor::nudge::move_by(self.chart(chart)?, selection, offset)?;
+        if !edits.is_empty() {
+            self.edit(label, edits)?;
+        }
+        Ok(())
+    }
+
+    /// Snaps the selected notes of the chart with the ID `chart`, or the first chart, to a grid of `divisions` per
+    /// beat counted from each bar, as one undoable step called `label`, and returns how many notes moved
+    /// (`urg_editor::nudge::quantize`, D252). When none moves, no step is added.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart, [`ApiError::Snap`] for a grid out of range,
+    /// [`ApiError::Nudge`] for a selected ID the chart does not have, and [`ApiError::Edit`] when an edit cannot be
+    /// applied, leaving the chart as it was.
+    pub fn quantize_selection(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        selection: &urg_editor::clipboard::Selection,
+        divisions: u32,
+    ) -> Result<usize, ApiError> {
+        let grid = urg_editor::snap::Grid::new(divisions)?;
+        let edits = urg_editor::nudge::quantize(self.chart(chart)?, selection, grid)?;
+        let moved = edits.len();
+        if moved > 0 {
+            self.edit(label, edits)?;
+        }
+        Ok(moved)
     }
 
     /// Mirrors or rotates the `selection` of the chart with the ID `chart`, or the first chart, as one undoable step

@@ -237,6 +237,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 选中音符或判定线后，可以只对它们左右镜像、上下镜像或旋转，不影响谱面的其他部分。圆环式音符按键位旋转，每步八分之一圈。判定线会连同所有跟随它的判定线一起镜像，整组保持原有的形状；如果它的父线没有选中，就以父线为轴镜像。单独选中的判定线音符在自己的线上镜像：左右镜像换到线的另一端，上下镜像换到线的另一侧。判定线只能转半圈。保留原文、无法读懂的音符不会移动，工作台会列出它们。整次操作是一步编辑，可以撤销。
 
+## 移动选中的部分或把它们对齐网格
+
+选中音符或判定线后，可以把它们一起提前或推后若干拍，例如拖动选区或按微调键。判定线会连同它的动画和音符一起移动，Hold 和 Slide 的长度不变；任何内容都不能移到第 0 拍之前。也可以把选中的音符对齐到当前网格，网格从每小节的开头数起：音符移到最近的网格线，判定线上的 Hold 结尾单独对齐，但不会早于开头；选中判定线时，线上的音符对齐，动画保持不动。已经在网格上的音符不受影响。每次操作是一步编辑，可以撤销。
+
 ## 把音符放在节拍网格上
 
 放置和拖动音符时，音符会吸附到节拍网格上。网格把每拍等分，可在常用的 1、2、3、4、6、8、12、16、24、32、48、64 分之间切换，也可以输入任意细分，例如三连音用 3，十六分音符用 4，五连音用 5。拍位按精确分数保存，不会因为反复移动而偏离。用方向键或微调按钮可以把选中的音符前后移动一格；不在网格上的音符第一下先移到这一侧最近的网格线。谱面有拍号时，网格从每条小节线重新数起：例如 7/8 拍中按四分音符吸附，网格线落在小节线之后每隔一拍处，小节线本身也是一格，按格移动不会跳过小节线。
@@ -837,6 +841,10 @@ Select notes or judgment lines, copy them, switch to another difficulty and past
 ## Mirror or turn a selection
 
 With notes or judgment lines selected, you can mirror them left and right or up and down, or turn them, leaving the rest of the chart as it is. Ring notes turn by keys, an eighth of a circle at a time. A judgment line is mirrored together with every line that follows it, so the group keeps its shape; if its parent line is not selected, it is mirrored across that parent. Line notes selected on their own are mirrored on their own line: left and right sends them to the other end of the line, up and down to the other side. Judgment lines only turn by half circles. Notes kept as their original text, which cannot be read, do not move, and the workbench lists them. The whole change is one edit that you can undo.
+
+## Move a selection or line it up with the grid
+
+With notes or judgment lines selected, you can move them all earlier or later by a number of beats, as when you drag the selection or press the nudge keys. A judgment line moves with its animations and notes, and hold and slide lengths stay the same; nothing can move before beat 0. You can also line the selected notes up with the current grid, counted from the start of each bar: each note moves to the nearest grid line, and the end of a hold on a judgment line lines up on its own but never before its start. When a judgment line is selected, its notes line up and its animations stay as they are. Notes already on the grid are left alone. Each change is one edit that you can undo.
 
 ## Place notes on the beat grid
 

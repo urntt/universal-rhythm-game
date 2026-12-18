@@ -228,7 +228,8 @@ fn line_beats(line: &JudgeLine) -> impl Iterator<Item = Rational> + '_ {
         .chain(line.events().map(|event| event.start))
 }
 
-fn events_mut(line: &mut JudgeLine) -> impl Iterator<Item = &mut Event> {
+/// Every animation event of `line`, in its drawn and judge layers and its extended animations.
+pub(crate) fn events_mut(line: &mut JudgeLine) -> impl Iterator<Item = &mut Event> {
     let extended = &mut line.extended;
     line.layers
         .iter_mut()

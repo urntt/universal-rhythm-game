@@ -56,6 +56,7 @@ pub mod flip;
 pub mod keyframes;
 pub mod line_spot;
 pub mod notes;
+pub mod nudge;
 pub mod overlay;
 pub mod reparent;
 pub mod retime;
