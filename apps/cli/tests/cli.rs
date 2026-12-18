@@ -2248,6 +2248,44 @@ fn frame_draws_a_moment_of_a_chart_as_svg() {
 }
 
 #[test]
+fn frame_draws_with_visual_mods_and_ring_speeds() {
+    let rpe = samples().join("rpe/features/chart.json");
+    let draw = |extra: &[&str]| {
+        let mut arguments = vec!["frame", path(&rpe), "--at", "1.5", "-o", "-"];
+        arguments.extend_from_slice(extra);
+        let output = urg(&arguments);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    assert!(draw(&[]).contains(r#"width="4000""#));
+    let hidden = draw(&["--mods", r#"[{"mod": "hide_lines"}]"#]);
+    assert!(!hidden.contains(r#"width="4000""#), "the lines are left out: {hidden}");
+    let bad = urg(&["frame", path(&rpe), "--at", "1", "-o", "-", "--mods", "hidden"]);
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("--mods"));
+    let zero = urg(&[
+        "frame",
+        path(&rpe),
+        "--at",
+        "1",
+        "-o",
+        "-",
+        "--mods",
+        r#"[{"mod": "note_size", "scale": 0}]"#,
+    ]);
+    assert!(!zero.status.success());
+    let simai = samples().join("simai/features");
+    let ring = |speed: &str| {
+        let output = urg(&["frame", path(&simai), "--at", "0.9", "-o", "-", "--tap-speed", speed]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    assert_ne!(ring("2"), ring("9"), "the tap speed moves the notes");
+    let slow = urg(&["frame", path(&simai), "--at", "1", "-o", "-", "--touch-speed", "0"]);
+    assert!(!slow.status.success());
+}
+
+#[test]
 fn credits_list_licences_and_concerns() {
     let dir = tempfile::tempdir().expect("a temporary folder");
     let mut document = urg_urc::Document::new();

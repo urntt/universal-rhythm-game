@@ -6173,12 +6173,11 @@ pub fn scene_visuals(mods: Option<&str>) -> Result<urg_renderer::Visuals, ApiErr
     };
     let mods: Vec<urg_gameplay::mods::Mod> = serde_json::from_str(mods).map_err(ApiError::Mods)?;
     urg_gameplay::mods::check(&mods)?;
-    let has = |wanted: &urg_gameplay::mods::Mod| mods.iter().any(|item| item == wanted);
     Ok(urg_renderer::Visuals {
         veils: urg_gameplay::mods::veils(&mods),
         note_size: urg_gameplay::mods::note_size(&mods),
-        hides_slide_tracks: has(&urg_gameplay::mods::Mod::HideSlideTracks),
-        hides_lines: has(&urg_gameplay::mods::Mod::HideLines),
+        hides_slide_tracks: urg_gameplay::mods::hides_slide_tracks(&mods),
+        hides_lines: urg_gameplay::mods::hides_lines(&mods),
     })
 }
 

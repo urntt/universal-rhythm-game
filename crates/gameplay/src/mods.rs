@@ -485,6 +485,16 @@ pub fn note_size(mods: &[Mod]) -> f64 {
         .product()
 }
 
+/// Whether the mods leave slide tracks out of the drawing (D312): with [`Mod::HideSlideTracks`].
+pub fn hides_slide_tracks(mods: &[Mod]) -> bool {
+    mods.contains(&Mod::HideSlideTracks)
+}
+
+/// Whether the mods leave judgment lines out of the drawing (D312): with [`Mod::HideLines`].
+pub fn hides_lines(mods: &[Mod]) -> bool {
+    mods.contains(&Mod::HideLines)
+}
+
 fn clash(a: &Mod, b: &Mod) -> Option<Clash> {
     if let (Mod::Unknown { name: a }, Mod::Unknown { name: b }) = (a, b) {
         return (a == b).then_some(Clash::Twice);
@@ -515,6 +525,15 @@ fn clash(a: &Mod, b: &Mod) -> Option<Clash> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hiding_mods_say_what_they_leave_out() {
+        let mods = [Mod::HideLines, Mod::Hidden];
+        assert!(hides_lines(&mods));
+        assert!(!hides_slide_tracks(&mods));
+        assert!(hides_slide_tracks(&[Mod::HideSlideTracks]));
+        assert!(!hides_lines(&[]));
+    }
 
     #[test]
     fn visual_mods_give_veils_and_a_note_size() {

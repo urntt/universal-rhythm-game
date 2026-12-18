@@ -509,6 +509,17 @@ enum Command {
         /// Draw the chart with this ID instead of the first one with judgment lines or ring notes.
         #[arg(long)]
         chart: Option<String>,
+        /// The visual mods to draw with, as the web library takes them: a JSON array such as
+        /// `[{"mod": "hidden"}, {"mod": "note_size", "scale": 1.5}]`. Only Hidden, Sudden, Fade Out, Fade In, the note
+        /// size and hiding slide tracks or lines change the picture.
+        #[arg(long, value_name = "JSON")]
+        mods: Option<String>,
+        /// The tap speed to draw a ring chart at, as MajdataPlay's setting.
+        #[arg(long, default_value_t = 7.5, allow_negative_numbers = true)]
+        tap_speed: f64,
+        /// The touch speed to draw a ring chart at, as MajdataPlay's setting.
+        #[arg(long, default_value_t = 7.5)]
+        touch_speed: f64,
     },
     /// List what differs between two charts, ignoring object IDs. Exits with status 1 when they differ.
     Diff {
@@ -1015,11 +1026,18 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             format,
             level,
             chart,
+            mods,
+            tap_speed,
+            touch_speed,
         } => {
             check_output(cli, output)?;
             if !at.is_finite() {
                 bail!("--at must be a number of seconds");
             }
+            if !(tap_speed.is_finite() && touch_speed.is_finite() && *touch_speed > 0.0) {
+                bail!("--tap-speed must be a number and --touch-speed a number above zero");
+            }
+            let visuals = frame_visuals(mods.as_deref())?;
             let loaded = load_level(input, *format, level.as_deref())?;
             let document = &loaded.document;
             let picked = match chart {
@@ -1037,12 +1055,19 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let svg = if let Some(scene) = urg_renderer::lines::LineScene::new(picked) {
                 let scene = scene
                     .with_alpha_codes(urg_format_pbc::has_alpha_codes(picked))
-                    .with_partial_hold_cover(urg_format_pez::has_partial_hold_cover(document, picked));
+                    .with_partial_hold_cover(urg_format_pez::has_partial_hold_cover(document, picked))
+                    .with_visuals(visuals);
                 let (width, height) = scene.canvas_size();
                 urg_renderer::svg::lines_svg(&scene.auto_frame(*at), &scene.auto_effects(*at, 1.0), width, height)
-            } else if let Some(scene) =
-                urg_renderer::ring::RingScene::new(picked, urg_renderer::ring::RingSettings::default())
-            {
+            } else if let Some(scene) = urg_renderer::ring::RingScene::new(
+                picked,
+                urg_renderer::ring::RingSettings {
+                    tap_speed: *tap_speed,
+                    touch_speed: *touch_speed,
+                    ..urg_renderer::ring::RingSettings::default()
+                },
+            ) {
+                let scene = scene.with_visuals(visuals);
                 urg_renderer::svg::ring_svg(&scene, &scene.auto_frame(*at), RING_PICTURE_SIZE)
             } else {
                 bail!("chart `{}` has no judgment lines or ring notes", picked.id);
@@ -1241,6 +1266,22 @@ const CANCELLED_EXIT_STATUS: u8 = 130;
 
 /// How wide and high `urg frame` draws a ring chart, in pixels.
 const RING_PICTURE_SIZE: f64 = 1080.0;
+
+/// The visual mods `urg frame --mods` asks for (D321), read as the web library reads them.
+fn frame_visuals(mods: Option<&str>) -> Result<urg_renderer::Visuals> {
+    let Some(mods) = mods else {
+        return Ok(urg_renderer::Visuals::default());
+    };
+    let mods: Vec<urg_gameplay::mods::Mod> =
+        serde_json::from_str(mods).context("--mods is not a JSON array of mods such as [{\"mod\": \"hidden\"}]")?;
+    urg_gameplay::mods::check(&mods).context("--mods has a setting that is out of range")?;
+    Ok(urg_renderer::Visuals {
+        veils: urg_gameplay::mods::veils(&mods),
+        note_size: urg_gameplay::mods::note_size(&mods),
+        hides_slide_tracks: urg_gameplay::mods::hides_slide_tracks(&mods),
+        hides_lines: urg_gameplay::mods::hides_lines(&mods),
+    })
+}
 
 /// Makes the first Ctrl+C stop the batch between two charts, and a second one end the program at once.
 fn handle_ctrl_c(quiet: bool) {
