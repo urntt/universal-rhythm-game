@@ -2724,13 +2724,20 @@ impl JsChart {
     }
 
     /// A touch judge for the chart with the ID `chart`, or the first chart, played at `rate`, as Phira judges
-    /// touches (D286, D287). `windows` makes every window that many times as wide (1 by default). The chart must
-    /// have judgment lines.
+    /// touches (D286, D287). `windows` makes every window that many times as wide (1 by default), and `auto` names
+    /// the kinds of notes played for the player, as in `keyJudge` (D290). The chart must have judgment lines.
     #[wasm_bindgen(js_name = touchJudge)]
-    pub fn touch_judge(&self, rate: f64, chart: Option<String>, windows: Option<f64>) -> Result<TouchJudge, JsError> {
+    pub fn touch_judge(
+        &self,
+        rate: f64,
+        chart: Option<String>,
+        windows: Option<f64>,
+        auto: Option<String>,
+    ) -> Result<TouchJudge, JsError> {
+        let auto = crate::auto_kinds(auto.as_deref()).map_err(|error| js_error(&error))?;
         self.0
             .touch_judge(chart.as_deref(), rate, windows)
-            .map(TouchJudge::new)
+            .map(|judge| TouchJudge::new(judge.with_auto(auto)))
             .map_err(|error| js_error(&error))
     }
 
@@ -3417,7 +3424,7 @@ impl KeyJudge {
     /// as Falling Mode grades slides.
     #[wasm_bindgen(js_name = slideGrade)]
     pub fn slide_grade(&self, points: &str) -> Result<Option<String>, JsError> {
-        crate::slide_grade(self.0.judge(), points)
+        crate::slide_grade(self.0.judge().judgments(), points)
             .map(|grade| grade.map(str::to_owned))
             .map_err(|error| js_error(&error))
     }
@@ -3428,7 +3435,8 @@ impl KeyJudge {
     /// judged.
     #[wasm_bindgen(js_name = slideShare)]
     pub fn slide_share(&self, points: &str, end_weight: Option<u32>) -> Result<Option<f64>, JsError> {
-        crate::slide_share(self.0.judge(), points, end_weight.unwrap_or(1)).map_err(|error| js_error(&error))
+        crate::slide_share(self.0.judge().judgments(), points, end_weight.unwrap_or(1))
+            .map_err(|error| js_error(&error))
     }
 
     /// The play so far scored against `source`, the chart this one was converted from, through `plan` from
@@ -3439,8 +3447,8 @@ impl KeyJudge {
     /// Critical Perfect, a Good a Great, a Bad a Good.
     #[wasm_bindgen(js_name = sourceScore)]
     pub fn source_score(&self, source: &JsChart, plan: &str, end_weight: Option<u32>) -> Result<String, JsError> {
-        let score =
-            crate::source_score(&source.0, self.0.judge(), plan, end_weight).map_err(|error| js_error(&error))?;
+        let score = crate::source_score(&source.0, self.0.judge().judgments(), plan, end_weight)
+            .map_err(|error| js_error(&error))?;
         serde_json::to_string(&score).map_err(|error| js_error(&error.into()))
     }
 
@@ -3627,6 +3635,37 @@ impl TouchJudge {
     #[wasm_bindgen(js_name = pressOffsets)]
     pub fn press_offsets(&self) -> Vec<f64> {
         self.judge.press_offsets()
+    }
+
+    /// How the judgments of `simulated`, another touch judge given this run's touches under other rules, such as
+    /// other windows, differ from this one's, as `keyJudge`'s `compareWith` gives it (D290).
+    #[wasm_bindgen(js_name = compareWith)]
+    pub fn compare_with(&self, simulated: &TouchJudge) -> Result<String, JsError> {
+        let comparison = crate::compare_falling(self.judge.judgments(), simulated.judge.judgments());
+        serde_json::to_string(&comparison).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The grade of a ring slide path from the Drags it became, as `keyJudge`'s `slideGrade` gives it (D290).
+    #[wasm_bindgen(js_name = slideGrade)]
+    pub fn slide_grade(&self, points: &str) -> Result<Option<String>, JsError> {
+        crate::slide_grade(self.judge.judgments(), points)
+            .map(|grade| grade.map(str::to_owned))
+            .map_err(|error| js_error(&error))
+    }
+
+    /// The share of a slide path's score that its Drags earned, as `keyJudge`'s `slideShare` gives it (D290).
+    #[wasm_bindgen(js_name = slideShare)]
+    pub fn slide_share(&self, points: &str, end_weight: Option<u32>) -> Result<Option<f64>, JsError> {
+        crate::slide_share(self.judge.judgments(), points, end_weight.unwrap_or(1)).map_err(|error| js_error(&error))
+    }
+
+    /// The play so far scored against `source`, the ring chart this one was converted from, as `keyJudge`'s
+    /// `sourceScore` gives it (D290).
+    #[wasm_bindgen(js_name = sourceScore)]
+    pub fn source_score(&self, source: &JsChart, plan: &str, end_weight: Option<u32>) -> Result<String, JsError> {
+        let score = crate::source_score(&source.0, self.judge.judgments(), plan, end_weight)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&score).map_err(|error| js_error(&error.into()))
     }
 
     /// The score so far, JSON as `keyJudge`'s `score` gives.

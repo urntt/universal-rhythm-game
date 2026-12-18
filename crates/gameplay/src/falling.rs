@@ -53,8 +53,8 @@ pub const MAX_ZONES: u8 = 16;
 /// How long [`KeyJudge::auto_inputs`] keeps a key down for a Tap, in real seconds.
 const AUTO_TAP_LENGTH: f64 = 0.03;
 
-/// The kinds of notes [`KeyJudge::with_auto`] plays for the player. In JSON each kind is a `true` or `false` field,
-/// and a kind left out is played by the player, such as `{"drag": true, "flick": true}`.
+/// The kinds of notes [`KeyJudge::with_auto`] and [`TouchJudge::with_auto`] play for the player. In JSON each kind is a
+/// `true` or `false` field, and a kind left out is played by the player, such as `{"drag": true, "flick": true}`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct AutoKinds {
@@ -475,16 +475,7 @@ impl KeyJudge {
     /// until every point is judged, or when a point is not a note of this judge.
     #[must_use]
     pub fn slide_grade(&self, points: &[ObjectId]) -> Option<crate::ring::Grade> {
-        let grades: HashMap<ObjectId, Grade> = self
-            .judgments
-            .iter()
-            .map(|judgment| (judgment.id, judgment.grade))
-            .collect();
-        let hits: Option<Vec<bool>> = points
-            .iter()
-            .map(|point| grades.get(point).map(|&grade| grade != Grade::Miss))
-            .collect();
-        hits.map(|hits| crate::ring::Grade::of_check_points(&hits))
+        slide_grade(&self.judgments, points)
     }
 
     /// The check points of a ring slide path that became the Drags `points` on a judgment line, for
@@ -493,27 +484,7 @@ impl KeyJudge {
     /// until every point is judged, or when a point is not a note of this judge.
     #[must_use]
     pub fn slide_check_points(&self, points: &[ObjectId], end_weight: u32) -> Option<Vec<crate::ring::CheckPoint>> {
-        let grades: HashMap<ObjectId, Grade> = self
-            .judgments
-            .iter()
-            .map(|judgment| (judgment.id, judgment.grade))
-            .collect();
-        let weights = crate::ring::check_point_weights(points.len(), end_weight);
-        points
-            .iter()
-            .zip(weights)
-            .map(|(point, weight)| {
-                let grade = match grades.get(point)? {
-                    Grade::Miss => crate::ring::Grade::Miss,
-                    _ => crate::ring::Grade::CriticalPerfect,
-                };
-                Some(crate::ring::CheckPoint {
-                    grade,
-                    timing: None,
-                    weight,
-                })
-            })
-            .collect()
+        slide_check_points(&self.judgments, points, end_weight)
     }
 
     /// The offsets of the judgments so far that came from a press, in the order they were made: Taps and Hold heads
@@ -964,6 +935,47 @@ impl KeyJudge {
             offset,
         });
     }
+}
+
+/// The grade of a ring slide path that became the Drags `points` on a judgment line, from the `judgments` of a play,
+/// as [`KeyJudge::slide_grade`] and [`TouchJudge::slide_grade`] give it: a point is hit when it was judged anything
+/// but a Miss. `None` until every point is judged.
+#[must_use]
+pub fn slide_grade(judgments: &[Judgment], points: &[ObjectId]) -> Option<crate::ring::Grade> {
+    let grades: HashMap<ObjectId, Grade> = judgments.iter().map(|judgment| (judgment.id, judgment.grade)).collect();
+    let hits: Option<Vec<bool>> = points
+        .iter()
+        .map(|point| grades.get(point).map(|&grade| grade != Grade::Miss))
+        .collect();
+    hits.map(|hits| crate::ring::Grade::of_check_points(&hits))
+}
+
+/// The check points of a ring slide path that became the Drags `points` on a judgment line, from the `judgments` of
+/// a play, as [`KeyJudge::slide_check_points`] and [`TouchJudge::slide_check_points`] give them. `None` until every
+/// point is judged.
+#[must_use]
+pub fn slide_check_points(
+    judgments: &[Judgment],
+    points: &[ObjectId],
+    end_weight: u32,
+) -> Option<Vec<crate::ring::CheckPoint>> {
+    let grades: HashMap<ObjectId, Grade> = judgments.iter().map(|judgment| (judgment.id, judgment.grade)).collect();
+    let weights = crate::ring::check_point_weights(points.len(), end_weight);
+    points
+        .iter()
+        .zip(weights)
+        .map(|(point, weight)| {
+            let grade = match grades.get(point)? {
+                Grade::Miss => crate::ring::Grade::Miss,
+                _ => crate::ring::Grade::CriticalPerfect,
+            };
+            Some(crate::ring::CheckPoint {
+                grade,
+                timing: None,
+                weight,
+            })
+        })
+        .collect()
 }
 
 /// How a run stands so far, which judgment lines show by their color as Phigros does, and VISION's mod that colors

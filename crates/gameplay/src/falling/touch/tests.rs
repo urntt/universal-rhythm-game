@@ -358,3 +358,59 @@ fn humanized_strokes_of_one_touch_keep_their_order() {
         assert!((human[4].at() - human[2].at() - 0.02).abs() < 1e-9);
     }
 }
+
+#[test]
+fn auto_kinds_are_played_for_the_player_and_touches_pass_them_by() {
+    // A Tap and a Hold at the same time and place, and a Drag on its own.
+    let chart = chart("", &[(1, 200, 200, 0.0), (2, 200, 300, 0.0), (4, 400, 400, 300.0)]);
+    let kinds = AutoKinds {
+        tap: true,
+        drag: true,
+        ..AutoKinds::NONE
+    };
+    let mut judge = TouchJudge::new(&chart, 1.0).unwrap().with_auto(kinds);
+    // The touch passes the Tap by and holds the Hold, then lifts early, so the Hold breaks.
+    judge.touch_down(1, 1.03, 0.0, 0.0).unwrap();
+    judge.touch_up(1, 1.2).unwrap();
+    judge.finish();
+    assert_eq!(
+        grades(&judge),
+        [(Grade::Perfect, 1.0), (Grade::Miss, 1.25), (Grade::Perfect, 2.0)]
+    );
+    // Auto play touches only what is left, and its own judgments give no Fast/Late samples.
+    let auto = TouchJudge::new(&chart, 1.0).unwrap().with_auto(kinds).auto_touches();
+    assert!(auto.iter().all(|touch| touch.id() == 1), "{auto:?}");
+    let mut played = TouchJudge::new(&chart, 1.0).unwrap().with_auto(kinds);
+    crate::replay::play_touches(&mut played, &auto).unwrap();
+    played.finish();
+    assert!(
+        played
+            .judgments()
+            .iter()
+            .all(|judgment| judgment.grade == Grade::Perfect)
+    );
+    assert_eq!(played.press_offsets(), [0.0]);
+}
+
+#[test]
+fn slides_turned_into_drags_are_graded_as_the_source_grades_them() {
+    let chart = chart("", &[(4, 200, 200, 0.0), (4, 250, 250, 0.0), (4, 400, 400, 0.0)]);
+    let ids: Vec<ObjectId> = chart.lines.as_ref().unwrap().lines[0]
+        .notes
+        .iter()
+        .map(|note| note.id)
+        .collect();
+    let mut judge = TouchJudge::new(&chart, 1.0).unwrap();
+    assert_eq!(judge.slide_grade(&ids), None);
+    // Held through the first two points only.
+    judge.touch_down(1, 0.9, 0.0, 0.0).unwrap();
+    judge.touch_up(1, 1.3).unwrap();
+    judge.finish();
+    assert_eq!(
+        judge.slide_grade(&ids),
+        Some(crate::ring::Grade::of_check_points(&[true, true, false]))
+    );
+    let points = judge.slide_check_points(&ids, 1).unwrap();
+    assert_eq!(points.len(), 3);
+    assert_eq!(points[2].grade, crate::ring::Grade::Miss);
+}

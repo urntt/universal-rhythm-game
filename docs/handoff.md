@@ -317,6 +317,7 @@
 | D287 | `urg_urc::animation::Poser` 改为保存自己的一份动画事件，不再借用判定线谱面，`falling::TouchJudge` 因而不带生命周期；网页库新增 `chart.touchJudge(rate, chartId?, windows?)`，提供 `touchDown`、`touchMove`、`touchUp`、`advance`、`finish`、`judgments`、`score`、`goals`、`challenge` 和 `pressOffsets`。`TouchJudge::press_offsets` 只取新触摸命中的 Tap 和 Hold 头。顺带修正了按键判定文档中“倍率 0.5 时覆盖两倍歌曲时间”的说法（实际为一半） | 网页库的判定对象要长期持有谱面位置计算，借用会形成自引用；复制动画事件的内存开销与谱面本身相当，构建时本来就要排序一次，比每次调用重建或使用不安全代码更简单可靠。触屏输入的录制与重放需要新的输入格式（触点编号与坐标），待游玩界面确定后再定，暂不提供 |
 | D288 | 新增 `tests/tests/style.rs`，检查手写代码文件符合 `.editorconfig`（行宽 120 字符、LF、无 BOM、无制表符和行尾空白、末尾换行），并修正仓库中已有的超宽行：长文档注释重新换行，长字符串用 `concat!` 或续行拆开，Cargo 描述改用多行 TOML 字符串（内容不变），模糊测试工作流的长命令改用变量和折叠块 | 规范只写在文档里就会慢慢走样；rustfmt 不管注释和字符串，所以由测试兜底，CI 每次都会检查 |
 | D289 | 触屏输入可以记录和重放：`replay::Touch`（`down`、`move`、`up`）、`TouchJudge::take`、`replay::play_touches`；`TouchJudge::auto_touches` 给出全 Perfect 的自动演示触点，`replay::humanize_touches` 按笔整体平移得到拟人版本；网页库 `touchJudge` 增加 `touches()`、`replay()`、`autoTouches()` 和 `humanTouches()` | 回放、重新判定和自动演示是 VISION 对所有玩法的要求，按键判定已有，触屏判定补齐；Drag 用“未按下即移动”接住，避免新触摸按 Phira 规则抢到附近的 Tap；以整笔为单位平移，保证一笔之内的移动轨迹和按住时长不变 |
+| D290 | 触屏判定补齐按键判定已有的功能：`TouchJudge::with_auto`（指定种类自动判 Perfect，触点越过它们）、`slide_grade`、`slide_check_points`；星星评级的计算提为 `falling::slide_grade` 和 `falling::slide_check_points`，网页库的 `slideGrade`、`slideShare` 和 `sourceScore` 改为按判定结果计算；网页库 `touchJudge` 增加 `auto` 参数和 `compareWith`、`slideGrade`、`slideShare`、`sourceScore` | 触屏是判定线谱面的主要操作方式，转换来的圆环式谱面用触屏游玩时也应能按原谱结算、使用辅助 Mod 和重新判定；按判定结果计算使两种判定共用同一套规则，避免分叉 |
 
 ## 参考项目
 

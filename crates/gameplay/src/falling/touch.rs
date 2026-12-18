@@ -37,7 +37,7 @@ use urg_urc::animation::{LinePose, Poser};
 use urg_urc::line::LineNoteKind;
 use urg_urc::{Chart, ObjectId};
 
-use super::{Grade, Judgment, Limits, Score};
+use super::{AutoKinds, Grade, Judgment, Limits, Score};
 use crate::JudgeError;
 use crate::replay::Touch;
 
@@ -109,6 +109,8 @@ struct Note {
     /// The note's `judge_area`.
     area: f64,
     state: State,
+    /// Whether the note is played for the player ([`TouchJudge::with_auto`]): touches pass it by.
+    is_auto: bool,
 }
 
 /// A touch on the screen, in canvas units of the chart's lines.
@@ -243,6 +245,7 @@ impl TouchJudge {
                         x: note.position_x,
                         area: note.judge_area,
                         state: State::Waiting,
+                        is_auto: false,
                     });
                 }
             }
@@ -289,6 +292,44 @@ impl TouchJudge {
         Ok(judge)
     }
 
+    /// The same judge with the notes of `kinds` played for the player, as [`super::KeyJudge::with_auto`] does (D290):
+    /// a Tap, Drag or Flick is judged Perfect at its time and a Hold Perfect at its end, whatever the touches do, and
+    /// touches pass them by and pick other notes. Give it to a judge before any input; notes already judged stay as
+    /// they were.
+    #[must_use]
+    pub fn with_auto(mut self, kinds: AutoKinds) -> Self {
+        for index in 0..self.notes.len() {
+            let note = self.notes[index];
+            let is_auto = match note.kind {
+                Kind::Tap => kinds.tap,
+                Kind::Hold { .. } => kinds.hold,
+                Kind::Drag => kinds.drag,
+                Kind::Flick => kinds.flick,
+            };
+            if note.state != State::Waiting || !is_auto {
+                continue;
+            }
+            self.notes[index].is_auto = true;
+            match note.kind {
+                Kind::Hold { end } => {
+                    self.notes[index].state = State::Holding {
+                        is_perfect: true,
+                        offset: 0.0,
+                        up_since: None,
+                    };
+                    self.schedule(end, index, Due::End);
+                }
+                Kind::Tap => {
+                    self.notes[index].state = State::Caught;
+                    self.schedule(note.time, index, Due::Hit);
+                }
+                // Drags and Flicks already have a timer at their time.
+                Kind::Drag | Kind::Flick => self.notes[index].state = State::Caught,
+            }
+        }
+        self
+    }
+
     /// How many notes are judged: the notes that are not fake.
     pub fn note_count(&self) -> usize {
         self.notes.len()
@@ -297,6 +338,20 @@ impl TouchJudge {
     /// The judgments made so far, in the order they were made.
     pub fn judgments(&self) -> &[Judgment] {
         &self.judgments
+    }
+
+    /// The grade of a ring slide path that became the Drags `points` on a judgment line, as
+    /// [`super::KeyJudge::slide_grade`] gives it (D290).
+    #[must_use]
+    pub fn slide_grade(&self, points: &[ObjectId]) -> Option<crate::ring::Grade> {
+        super::slide_grade(&self.judgments, points)
+    }
+
+    /// The check points of a ring slide path that became the Drags `points` on a judgment line, as
+    /// [`super::KeyJudge::slide_check_points`] gives them (D290).
+    #[must_use]
+    pub fn slide_check_points(&self, points: &[ObjectId], end_weight: u32) -> Option<Vec<crate::ring::CheckPoint>> {
+        super::slide_check_points(&self.judgments, points, end_weight)
     }
 
     /// The score of the judgments so far.
@@ -419,16 +474,16 @@ impl TouchJudge {
     /// chart, such as with [`crate::replay::play_touches`] or one step at a time as the song plays (D289).
     ///
     /// Each note gets a touch of its own, numbered by the note's place in time order, at the canvas point of the note
-    /// as its line stands for judgment. A Tap or a Hold head is touched down at its time; the touch goes up
-    /// [`AUTO_LIFT`] later from a Tap and at the end of a Hold, and follows the note every [`AUTO_FOLLOW`] while it
-    /// holds. A Drag is not touched down, so that its touch picks no Tap near it: a touch moves onto it at its time,
-    /// as one held there already, and catches it. A Flick is moved onto in the same way and then twice more across
-    /// its line, [`AUTO_FLICK_STEP`] at a time, fast enough to flick it. Times of [`AUTO_LIFT`], [`AUTO_FOLLOW`] and
-    /// the flick's moves are real seconds, scaled by the rate.
+    /// as its line stands for judgment; the notes that [`TouchJudge::with_auto`] plays get none. A Tap or a Hold head
+    /// is touched down at its time; the touch goes up [`AUTO_LIFT`] later from a Tap and at the end of a Hold, and
+    /// follows the note every [`AUTO_FOLLOW`] while it holds. A Drag is not touched down, so that its touch picks no
+    /// Tap near it: a touch moves onto it at its time, as one held there already, and catches it. A Flick is moved onto
+    /// in the same way and then twice more across its line, [`AUTO_FLICK_STEP`] at a time, fast enough to flick it.
+    /// Times of [`AUTO_LIFT`], [`AUTO_FOLLOW`] and the flick's moves are real seconds, scaled by the rate.
     #[must_use]
     pub fn auto_touches(&self) -> Vec<Touch> {
         let mut touches = Vec::new();
-        for (index, &note) in self.notes.iter().enumerate() {
+        for (index, &note) in self.notes.iter().enumerate().filter(|(_, note)| !note.is_auto) {
             let id = index as u64;
             let point = |at: f64, across: f64| {
                 let pose = self.pose(note, at);
@@ -645,7 +700,8 @@ impl TouchJudge {
             if difference >= bound {
                 break;
             }
-            if !matches!(note.state, State::Waiting | State::Caught)
+            if note.is_auto
+                || !matches!(note.state, State::Waiting | State::Caught)
                 || (!is_click && matches!(note.kind, Kind::Tap | Kind::Hold { .. }))
             {
                 continue;
@@ -781,7 +837,7 @@ impl TouchJudge {
             self.holding.retain(|&holding| holding != index);
         }
         self.pressed
-            .push(offset.is_some() && matches!(note.kind, Kind::Tap | Kind::Hold { .. }));
+            .push(offset.is_some() && !note.is_auto && matches!(note.kind, Kind::Tap | Kind::Hold { .. }));
         self.judgments.push(Judgment {
             id: note.id,
             line: note.line,

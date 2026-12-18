@@ -2803,36 +2803,41 @@ pub fn auto_kinds(json: Option<&str>) -> Result<urg_gameplay::falling::AutoKinds
     })
 }
 
-/// The grade of a slide path from its check points `points`, a JSON array of note IDs, as `judge` played them: the
-/// name [`ring_grade_name`] gives, or `None` until every point is judged.
+/// The grade of a slide path from its check points `points`, a JSON array of note IDs, in a play with `judgments`,
+/// of a key judge or a touch judge: the name [`ring_grade_name`] gives, or `None` until every point is judged.
 ///
 /// # Errors
 ///
 /// Returns [`ApiError::CheckPoints`] for JSON that is not such an array.
-pub fn slide_grade(judge: &urg_gameplay::falling::KeyJudge, points: &str) -> Result<Option<&'static str>, ApiError> {
+pub fn slide_grade(
+    judgments: &[urg_gameplay::falling::Judgment],
+    points: &str,
+) -> Result<Option<&'static str>, ApiError> {
     let points: Vec<ObjectId> = serde_json::from_str(points).map_err(ApiError::CheckPoints)?;
-    Ok(judge.slide_grade(&points).map(ring_grade_name))
+    Ok(urg_gameplay::falling::slide_grade(judgments, &points).map(ring_grade_name))
 }
 
-/// The share of a slide path's score that its check points `points`, a JSON array of note IDs, earned as `judge`
-/// played them, from 0 to 1, in VISION's mixed scoring: the ends weigh `end_weight` and the other points 1
+/// The share of a slide path's score that its check points `points`, a JSON array of note IDs, earned in a play
+/// with `judgments`, from 0 to 1, in VISION's mixed scoring: the ends weigh `end_weight` and the other points 1
 /// ([`urg_gameplay::ring::Score::add_check_points`]). `None` until every point is judged.
 ///
 /// # Errors
 ///
 /// Returns [`ApiError::CheckPoints`] for JSON that is not such an array.
 pub fn slide_share(
-    judge: &urg_gameplay::falling::KeyJudge,
+    judgments: &[urg_gameplay::falling::Judgment],
     points: &str,
     end_weight: u32,
 ) -> Result<Option<f64>, ApiError> {
     use urg_gameplay::ring::{Kind, Score};
     let points: Vec<ObjectId> = serde_json::from_str(points).map_err(ApiError::CheckPoints)?;
-    Ok(judge.slide_check_points(&points, end_weight).map(|points| {
-        let mut score = Score::new(&[Kind::Slide]);
-        score.add_check_points(Kind::Slide, &points);
-        score.achievement() / 100.0
-    }))
+    Ok(
+        urg_gameplay::falling::slide_check_points(judgments, &points, end_weight).map(|points| {
+            let mut score = Score::new(&[Kind::Slide]);
+            score.add_check_points(Kind::Slide, &points);
+            score.achievement() / 100.0
+        }),
+    )
 }
 
 /// What a conversion made of the source notes of one chart, as `conversion.scorePlan()` returns it.
@@ -2868,9 +2873,10 @@ pub struct SourceScoreJson {
     pub unplayed: usize,
 }
 
-/// Scores `judge`'s play of a converted chart against `source`, the chart it was converted from, through `plan`,
-/// JSON as [`Chart::score_plan`] gives: by source note, or with `end_weight` in the mixed way, each Drag of a slide
-/// path in the combo on its own and the Drags sharing the path's score ([`urg_gameplay::cross`]).
+/// Scores a play of a converted chart with `judgments`, of a key judge or a touch judge, against `source`, the chart it
+/// was converted from, through `plan`, JSON as [`Chart::score_plan`] gives: by source note, or with `end_weight` in the
+/// mixed way, each Drag of a slide path in the combo on its own and the Drags sharing the path's score
+/// ([`urg_gameplay::cross`]).
 ///
 /// # Errors
 ///
@@ -2878,7 +2884,7 @@ pub struct SourceScoreJson {
 /// `source` has no chart with the plan's ID.
 pub fn source_score(
     source: &Chart,
-    judge: &urg_gameplay::falling::KeyJudge,
+    judgments: &[urg_gameplay::falling::Judgment],
     plan: &str,
     end_weight: Option<u32>,
 ) -> Result<SourceScoreJson, ApiError> {
@@ -2895,7 +2901,7 @@ pub fn source_score(
         })
         .collect();
     let scoring = end_weight.map_or(Scoring::Source, |end_weight| Scoring::Mixed { end_weight });
-    let played = cross::source_score(chart, &plan.origins, &paths, judge.judgments(), scoring);
+    let played = cross::source_score(chart, &plan.origins, &paths, judgments, scoring);
     Ok(SourceScoreJson {
         score: RingScoreJson::from(&played.score),
         unplayed: played.unplayed,

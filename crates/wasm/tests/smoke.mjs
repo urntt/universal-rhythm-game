@@ -69,6 +69,21 @@ assert.equal(JSON.parse(sliding.sourceScore(chart, scorePlan, 2)).max_combo, 0);
 assert.throws(() => sliding.sourceScore(chart, "{"), /score plan/);
 assert.deepEqual(Array.from(urg.checkPointWeights(4, 2)), [2, 1, 1, 2]);
 sliding.free();
+const touching = lines.touchJudge(1, undefined, undefined, JSON.stringify({ flick: true }));
+touching.replay(touching.autoTouches());
+touching.finish();
+for (const path of slidePaths) {
+    assert.equal(touching.slideGrade(JSON.stringify(path.points)), "critical_perfect");
+    assert.equal(touching.slideShare(JSON.stringify(path.points)), 1);
+}
+assert.ok(JSON.parse(touching.sourceScore(chart, scorePlan)).achievement > 100);
+const strictTouch = lines.touchJudge(1, undefined, 0.5);
+strictTouch.replay(touching.touches());
+strictTouch.finish();
+assert.equal(JSON.parse(touching.compareWith(strictTouch)).worse, 0);
+assert.throws(() => lines.touchJudge(1, undefined, undefined, "{"), /auto/);
+strictTouch.free();
+touching.free();
 assert.equal(lines.format, "urc");
 
 const exported = lines.export("rpe");

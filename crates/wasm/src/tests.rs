@@ -1300,24 +1300,36 @@ fn converted_slides_are_graded_from_their_check_points() {
     ));
     let points = serde_json::to_string(&paths[0].points).expect("JSON");
     let mut judge = lines.key_judge(None, 1.0, None, None, None).expect("a judge");
-    assert_eq!(crate::slide_grade(&judge, &points).expect("check points"), None);
+    assert_eq!(
+        crate::slide_grade(judge.judgments(), &points).expect("check points"),
+        None
+    );
     judge.finish();
-    assert_eq!(crate::slide_grade(&judge, &points).expect("check points"), Some("miss"));
-    assert!(matches!(crate::slide_grade(&judge, "{"), Err(ApiError::CheckPoints(_))));
-    assert_eq!(crate::slide_share(&judge, &points, 2).expect("check points"), Some(0.0));
+    assert_eq!(
+        crate::slide_grade(judge.judgments(), &points).expect("check points"),
+        Some("miss")
+    );
     assert!(matches!(
-        crate::slide_share(&judge, "[", 1),
+        crate::slide_grade(judge.judgments(), "{"),
+        Err(ApiError::CheckPoints(_))
+    ));
+    assert_eq!(
+        crate::slide_share(judge.judgments(), &points, 2).expect("check points"),
+        Some(0.0)
+    );
+    assert!(matches!(
+        crate::slide_share(judge.judgments(), "[", 1),
         Err(ApiError::CheckPoints(_))
     ));
 
     let plan = serde_json::to_string(&lines.score_plan(&report, None).expect("the first chart")).expect("JSON");
-    let missed = crate::source_score(&ring, &judge, &plan, None).expect("a score");
+    let missed = crate::source_score(&ring, judge.judgments(), &plan, None).expect("a score");
     assert_eq!((missed.unplayed, missed.score.achievement), (0, 0.0));
     assert_eq!(missed.score.max_dx_score, 6);
-    let mixed = crate::source_score(&ring, &judge, &plan, Some(2)).expect("a score");
+    let mixed = crate::source_score(&ring, judge.judgments(), &plan, Some(2)).expect("a score");
     assert_eq!(mixed.score.counts["miss"] as usize, 1 + paths[0].points.len());
     assert!(matches!(
-        crate::source_score(&ring, &judge, "{", None),
+        crate::source_score(&ring, judge.judgments(), "{", None),
         Err(ApiError::ScorePlan(_))
     ));
     let other = plan.replacen(
@@ -1326,9 +1338,21 @@ fn converted_slides_are_graded_from_their_check_points() {
         1,
     );
     assert!(matches!(
-        crate::source_score(&ring, &judge, &other, None),
+        crate::source_score(&ring, judge.judgments(), &other, None),
         Err(ApiError::UnknownChart(_))
     ));
+
+    // Auto play's touches on the converted chart hit every check point, so the source scores in full.
+    let auto = lines.touch_judge(None, 1.0, None).expect("a judge").auto_touches();
+    let mut touched = lines.touch_judge(None, 1.0, None).expect("a judge");
+    urg_gameplay::replay::play_touches(&mut touched, &auto).expect("the touches play");
+    touched.finish();
+    assert_eq!(
+        crate::slide_grade(touched.judgments(), &points).expect("check points"),
+        Some("critical_perfect")
+    );
+    let full = crate::source_score(&ring, touched.judgments(), &plan, None).expect("a score");
+    assert_eq!(full.score.dx_score, full.score.max_dx_score);
 }
 
 #[test]
