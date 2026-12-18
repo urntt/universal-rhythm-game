@@ -21,6 +21,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::falling::AutoKinds;
 use crate::ring::Strictness;
 
 /// One mod with its settings.
@@ -111,6 +112,13 @@ pub enum Mod {
         /// The normal spread of the offsets in song seconds, above zero.
         spread: f64,
     },
+    /// The chosen kinds of judgment-line notes are played for the player, as
+    /// [`crate::falling::KeyJudge::with_auto`] does (D280). A judgment preset that plays some kinds records this mod
+    /// on the run, so the run does not count toward the best.
+    AutoNotes {
+        /// The kinds played for the player.
+        kinds: AutoKinds,
+    },
     /// Every ring note is a Break.
     AllBreak,
     /// Every ring note is an EX note.
@@ -175,7 +183,7 @@ impl Mod {
             Self::Rate { .. } | Self::NoteSpeed { .. } => Category::Speed,
             Self::Hidden | Self::Sudden | Self::FadeOut | Self::FadeIn | Self::LineColor => Category::Visual,
             Self::Strict { .. } | Self::Windows { .. } => Category::Difficulty,
-            Self::AutoPlay | Self::HumanPlay { .. } => Category::Auto,
+            Self::AutoPlay | Self::HumanPlay { .. } | Self::AutoNotes { .. } => Category::Auto,
             Self::AllBreak
             | Self::AllEx
             | Self::AllTouch
@@ -190,8 +198,8 @@ impl Mod {
     }
 
     /// Whether a run with this mod is easier than without, so it is kept in the history but not as a personal
-    /// best: auto play, practice, a slower song, looser windows, note changes that make notes easier or worth
-    /// more, and mods of other players URG does not know.
+    /// best: auto play, notes played for the player, practice, a slower song, looser windows, note changes that make
+    /// notes easier or worth more, and mods of other players URG does not know.
     pub fn makes_easier(&self) -> bool {
         match self {
             Self::AutoPlay
@@ -208,6 +216,7 @@ impl Mod {
             | Self::Unknown { .. } => true,
             Self::Rate { rate, .. } => *rate < 1.0,
             Self::Windows { scale } => *scale > 1.0,
+            Self::AutoNotes { kinds } => !kinds.is_none(),
             _ => false,
         }
     }
@@ -232,6 +241,7 @@ impl Mod {
             Self::LineColor => "line_color",
             Self::AutoPlay => "auto_play",
             Self::HumanPlay { .. } => "human_play",
+            Self::AutoNotes { .. } => "auto_notes",
             Self::AllBreak => "all_break",
             Self::AllEx => "all_ex",
             Self::AllTouch => "all_touch",
@@ -511,5 +521,11 @@ mod tests {
             (speed.category(), speed.name(), speed.makes_easier()),
             (Category::Fun, "dynamic_speed", false)
         );
+        let moving: Mod = serde_json::from_str(r#"{"mod": "auto_notes", "kinds": {"drag": true, "flick": true}}"#)
+            .expect("auto notes");
+        assert_eq!((moving.category(), moving.name()), (Category::Auto, "auto_notes"));
+        assert_eq!(best_blockers(&[Mod::Hidden, moving]), [1]);
+        let none = Mod::AutoNotes { kinds: AutoKinds::NONE };
+        assert!(!none.makes_easier());
     }
 }
