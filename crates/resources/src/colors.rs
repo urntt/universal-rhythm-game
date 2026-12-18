@@ -289,6 +289,27 @@ pub fn check(palette: &Palette, background: Rgb) -> Vec<Problem> {
 mod tests {
     use super::*;
 
+    fn rgb() -> impl proptest::strategy::Strategy<Value = Rgb> {
+        use proptest::strategy::Strategy;
+        proptest::array::uniform3(0_u8..=255).prop_map(|[r, g, b]| Rgb::new(r, g, b))
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn colors_compare_the_same_both_ways(a in rgb(), b in rgb()) {
+            proptest::prop_assert_eq!(Rgb::from_hex(&a.to_string()), Some(a));
+            let contrast = a.contrast(b);
+            proptest::prop_assert!((1.0..=21.0 + 1e-9).contains(&contrast), "{}", contrast);
+            proptest::prop_assert!((contrast - b.contrast(a)).abs() < 1e-12);
+            for vision in Vision::ALL {
+                let difference = a.difference(b, vision);
+                proptest::prop_assert!(difference.is_finite() && difference >= 0.0);
+                proptest::prop_assert!((difference - b.difference(a, vision)).abs() < 1e-9);
+                proptest::prop_assert_eq!(a.difference(a, vision), 0.0);
+            }
+        }
+    }
+
     #[test]
     fn hex_colors_read_and_write() {
         assert_eq!(Rgb::from_hex("#0072b2"), Some(Rgb::new(0, 0x72, 0xB2)));
