@@ -73,6 +73,23 @@ fn missing_characters_form_runs_without_a_face() {
 }
 
 #[test]
+fn a_space_after_a_missing_character_is_drawn_by_a_face() {
+    let faces = [face("Latin", Origin::BuiltIn, &[(' ', '~')])];
+    let chain = order(&faces, Use::Interface);
+    let text = "\u{1f600} ok";
+    assert_eq!(
+        pieces(text, &runs(text, &faces, &chain)),
+        vec![("\u{1f600}", None), (" ok", Some(0))]
+    );
+    let accented = "\u{1f600}\u{0301} ok";
+    assert_eq!(
+        pieces(accented, &runs(accented, &faces, &chain)),
+        vec![("\u{1f600}\u{0301}", None), (" ok", Some(0))],
+        "a mark still stays with its missing character"
+    );
+}
+
+#[test]
 fn joining_characters_stay_with_the_one_before() {
     let faces = [
         face("Latin", Origin::BuiltIn, &[('a', 'z')]),

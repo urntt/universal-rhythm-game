@@ -167,13 +167,17 @@ pub struct Run {
 ///
 /// A character that joins or changes the one before it, such as a combining accent, a variation selector, a
 /// zero-width joiner or an emoji skin tone, stays with that character's face, so it is never drawn apart from it;
-/// so does whitespace, which nearly every face has. Adjacent runs with the same face are merged.
+/// so does whitespace, which nearly every face has, unless no face has the character before it (D362). Adjacent runs
+/// with the same face are merged.
 pub fn runs(text: &str, faces: &[Face], chain: &[usize]) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     let mut previous_joins = false;
     for (start, character) in text.char_indices() {
         let end = start + character.len_utf8();
-        let stays = !runs.is_empty() && (previous_joins || joins_previous(character) || character.is_whitespace());
+        // Whitespace stays only with a face that draws it: after a missing character it would show as a box too.
+        let after_face = runs.last().is_some_and(|run| run.face.is_some());
+        let stays = !runs.is_empty()
+            && (previous_joins || joins_previous(character) || (character.is_whitespace() && after_face));
         previous_joins = character == '\u{200d}';
         let face = if stays {
             runs.last().and_then(|run| run.face)
