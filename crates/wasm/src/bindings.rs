@@ -1896,6 +1896,33 @@ impl JsChart {
         serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
     }
 
+    /// Deletes the selected notes and judgment lines of the chart with the ID `chart`, or the first chart, as one
+    /// undoable step called `label` (D253). `selection` is JSON as `copy` takes it; a line goes with its notes.
+    /// `followers` says what happens to lines that follow a deleted line but are not selected: JSON
+    /// `{"followers": "refuse"}` (the default when omitted) throws and deletes nothing, `{"followers": "remove"}`
+    /// deletes them too, and `{"followers": "release", "keep_at": "4"}` keeps them, following the nearest ancestor
+    /// that stays and in place at the given beat. Throws for JSON that cannot be read or an ID the chart does not
+    /// have.
+    #[wasm_bindgen(js_name = deleteSelection)]
+    pub fn delete_selection(
+        &mut self,
+        label: &str,
+        selection: &str,
+        followers: Option<String>,
+        chart: Option<String>,
+    ) -> Result<(), JsError> {
+        let selection = serde_json::from_str(selection).map_err(|error| js_error(&crate::ApiError::ClipJson(error)))?;
+        let followers = match followers {
+            Some(followers) => {
+                serde_json::from_str(&followers).map_err(|error| js_error(&crate::ApiError::FollowersJson(error)))?
+            }
+            None => urg_editor::delete::Followers::Refuse,
+        };
+        self.0
+            .delete_selection(label, chart.as_deref(), &selection, followers)
+            .map_err(|error| js_error(&error))
+    }
+
     /// Moves the selected notes and judgment lines of the chart with the ID `chart`, or the first chart, by `offset`
     /// beats, written as a fraction such as `"-1/4"`, as one undoable step called `label` (D252). `selection` is JSON
     /// as `copy` takes it; a selected line moves with its animations and notes. Throws for JSON or an offset that

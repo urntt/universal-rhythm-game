@@ -241,6 +241,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 选中音符或判定线后，可以把它们一起提前或推后若干拍，例如拖动选区或按微调键。判定线会连同它的动画和音符一起移动，Hold 和 Slide 的长度不变；任何内容都不能移到第 0 拍之前。也可以把选中的音符对齐到当前网格，网格从每小节的开头数起：音符移到最近的网格线，判定线上的 Hold 结尾单独对齐，但不会早于开头；选中判定线时，线上的音符对齐，动画保持不动。已经在网格上的音符不受影响。每次操作是一步编辑，可以撤销。
 
+## 删除选中的部分
+
+选中的音符和判定线可以一次删除，判定线上的音符随线一起删除。如果某条被删除的判定线还有没选中的子线，工作台会询问怎么处理：取消删除、把子线一起删除，或者保留子线。保留时，子线改为跟随最近一条没被删除的上级判定线（没有就不再跟随），并在当前时刻保持原来的位置和角度。删除是一步编辑，可以撤销。
+
 ## 把音符放在节拍网格上
 
 放置和拖动音符时，音符会吸附到节拍网格上。网格把每拍等分，可在常用的 1、2、3、4、6、8、12、16、24、32、48、64 分之间切换，也可以输入任意细分，例如三连音用 3，十六分音符用 4，五连音用 5。拍位按精确分数保存，不会因为反复移动而偏离。用方向键或微调按钮可以把选中的音符前后移动一格；不在网格上的音符第一下先移到这一侧最近的网格线。谱面有拍号时，网格从每条小节线重新数起：例如 7/8 拍中按四分音符吸附，网格线落在小节线之后每隔一拍处，小节线本身也是一格，按格移动不会跳过小节线。
@@ -845,6 +849,10 @@ With notes or judgment lines selected, you can mirror them left and right or up 
 ## Move a selection or line it up with the grid
 
 With notes or judgment lines selected, you can move them all earlier or later by a number of beats, as when you drag the selection or press the nudge keys. A judgment line moves with its animations and notes, and hold and slide lengths stay the same; nothing can move before beat 0. You can also line the selected notes up with the current grid, counted from the start of each bar: each note moves to the nearest grid line, and the end of a hold on a judgment line lines up on its own but never before its start. When a judgment line is selected, its notes line up and its animations stay as they are. Notes already on the grid are left alone. Each change is one edit that you can undo.
+
+## Delete a selection
+
+Selected notes and judgment lines can be deleted at once, and the notes on a judgment line go with it. If a deleted judgment line has child lines that are not selected, the workbench asks what to do: cancel, delete the child lines too, or keep them. Kept child lines follow the nearest line above them that is not deleted, or no line, and keep their position and angle at the current moment. Deleting is one edit that you can undo.
 
 ## Place notes on the beat grid
 

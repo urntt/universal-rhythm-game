@@ -211,6 +211,12 @@ pub enum ApiError {
     /// Moving or snapping the selection failed (D252).
     #[error(transparent)]
     Nudge(#[from] urg_editor::nudge::NudgeError),
+    /// What to do with the followers of deleted lines is not JSON as `urg_editor::delete::Followers` (D253).
+    #[error("invalid followers choice: {0}")]
+    FollowersJson(serde_json::Error),
+    /// The selection cannot be deleted so (D253).
+    #[error(transparent)]
+    Delete(#[from] urg_editor::delete::DeleteError),
     /// A beat of an overlay stretch is not a beat such as `"3/2"` (D176).
     #[error("invalid overlay beat: {0}")]
     OverlayBeat(urg_core::RationalError),
@@ -1088,6 +1094,29 @@ impl Chart {
         let mut turned = source.clone();
         let applied = urg_converter::transform::apply(&mut turned, transform)?;
         self.apply_changed(label, &turned, applied)
+    }
+
+    /// Deletes the `selection` of the chart with the ID `chart`, or the first chart, as one undoable step called
+    /// `label`, doing with lines that follow a deleted line what `followers` says (`urg_editor::delete`, D253). An
+    /// empty selection adds no step.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart, [`ApiError::Delete`] for a selected ID the chart
+    /// does not have or a followed line under `Followers::Refuse`, and [`ApiError::Edit`] when an edit cannot be
+    /// applied, leaving the chart as it was.
+    pub fn delete_selection(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        selection: &urg_editor::clipboard::Selection,
+        followers: urg_editor::delete::Followers,
+    ) -> Result<(), ApiError> {
+        let edits = urg_editor::delete::delete(self.chart(chart)?, selection, followers)?;
+        if !edits.is_empty() {
+            self.edit(label, edits)?;
+        }
+        Ok(())
     }
 
     /// Moves the `selection` of the chart with the ID `chart`, or the first chart, by `offset` beats as one undoable

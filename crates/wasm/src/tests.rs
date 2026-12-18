@@ -2897,3 +2897,43 @@ fn a_selection_moves_and_snaps_as_one_step() {
         Err(ApiError::Snap(_))
     ));
 }
+
+#[test]
+fn a_selection_is_deleted_as_one_step() {
+    let mut chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    let lines = &chart
+        .chart(None)
+        .expect("the chart")
+        .lines
+        .as_ref()
+        .expect("lines")
+        .lines;
+    let ids: Vec<_> = lines.iter().map(|line| line.id).collect();
+    let followed = lines.iter().find_map(|line| line.parent);
+    let selection = urg_editor::clipboard::Selection {
+        lines: vec![ids[0]],
+        ..Default::default()
+    };
+    assert_eq!(followed, Some(ids[0]), "the second line follows the first");
+    assert!(matches!(
+        chart.delete_selection("Refused", None, &selection, urg_editor::delete::Followers::Refuse),
+        Err(ApiError::Delete(urg_editor::delete::DeleteError::Followed { .. }))
+    ));
+    chart
+        .delete_selection("Delete", None, &selection, urg_editor::delete::Followers::Remove)
+        .expect("the delete");
+    let left = &chart
+        .chart(None)
+        .expect("the chart")
+        .lines
+        .as_ref()
+        .expect("lines")
+        .lines;
+    assert!(left.iter().all(|line| line.id != ids[0]));
+    assert_eq!(chart.undo().as_deref(), Some("Delete"));
+    let empty = urg_editor::clipboard::Selection::default();
+    chart
+        .delete_selection("Nothing", None, &empty, urg_editor::delete::Followers::Refuse)
+        .expect("nothing to delete");
+    assert!(chart.history().undo.is_empty());
+}
