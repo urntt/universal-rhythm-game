@@ -15,9 +15,9 @@ AstroDX 的谱面包（`.adx`）是改了扩展名的 zip 压缩包，里面放�
 
 ## 读取
 
-1. 包内每个含 `maidata.txt` 的文件夹都算一个关卡，按路径排序。压缩工具生成的 `__MACOSX/` 文件夹不算。
+1. 包内每个含 `maidata.txt` 的文件夹都算一个关卡，按路径排序。文件名不分 ASCII 大小写，`MAIDATA.TXT` 也算（D365）。压缩工具生成的 `__MACOSX/` 文件夹不算。
 2. 默认读取第一个关卡；包里还有其他关卡时报告 `adx.more_levels`。库函数 `urg_format_adx::import` 和命令行的 `--level <文件夹名>`（`urg info`、`validate`、`import`、`convert`）按文件夹名指定关卡，`.` 表示包的顶层，末尾的 `/` 可省略；指定的关卡不存在时报错并列出已有的关卡。`urg info` 在包里有多个关卡时列出全部关卡和正在读取的那个，JSON 输出中为 `package_levels` 和 `package_level`。`urg batch` 把有多个关卡的 `.adx` 压缩包拆成每个关卡一项，输出以包名下的关卡文件夹命名；解包后的文件夹本来就按关卡文件夹逐个查找。
-3. 关卡文件夹中直接放着的 `track.*`、`bg.*`、`pv.*` 成为资源，同名多个时取名称排序最前的一个；子文件夹里的文件不读。找不到 `track.*` 时报告 `simai.missing_music`。
+3. 关卡文件夹中直接放着的 `track.*`、`bg.*`、`pv.*` 成为资源，同样不分大小写；同名多个时优先取大小写完全一致的，再取名称排序最前的一个；子文件夹里的文件不读。找不到 `track.*` 时报告 `simai.missing_music`。
 4. 音频不是 mp3 或 ogg、视频不是 mp4 时报告 `adx.unsupported_file`，资源照常读入。
 
 命令行按扩展名 `.adx` 识别谱面包，也会把不含 `urc.json` 和 Phira 信息文件、但含 `maidata.txt` 的 zip 压缩包（如 `.adx.zip`）当作谱面包。文件夹本身没有可识别的谱面、但直接包含的某个子文件夹里有 `maidata.txt` 时，按解包后的谱面包读取，例如 `-o` 为文件夹时写出的结构。

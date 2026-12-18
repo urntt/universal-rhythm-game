@@ -12,7 +12,7 @@ use urg_converter::{Options, Summary};
 use urg_core::Diagnostic;
 use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
 
-use crate::load::{Format, Loaded, detect_file, is_pez_folder, load, load_level, save};
+use crate::load::{Format, Loaded, detect_file, is_pez_folder, load, load_level, save, simai_chart_in};
 use crate::naming::NameTemplate;
 use crate::{PlayfieldArg, adapt, describe, write_report};
 
@@ -61,7 +61,7 @@ impl Select {
     fn takes_folder(self, folder: &Path) -> bool {
         match self {
             Self::Charts => {
-                folder.join(DOCUMENT_FILE).is_file() || folder.join("maidata.txt").is_file() || is_pez_folder(folder)
+                folder.join(DOCUMENT_FILE).is_file() || simai_chart_in(folder).is_some() || is_pez_folder(folder)
             }
             Self::UrcFolders => folder.join(DOCUMENT_FILE).is_file(),
             Self::UrcArchives => false,

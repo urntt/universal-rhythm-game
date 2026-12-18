@@ -258,8 +258,8 @@ fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
     if folder.join(DOCUMENT_FILE).is_file() {
         return Ok((folder.to_owned(), Format::Urc));
     }
-    if folder.join("maidata.txt").is_file() {
-        return Ok((folder.join("maidata.txt"), Format::Simai));
+    if let Some(chart) = simai_chart_in(folder) {
+        return Ok((chart, Format::Simai));
     }
     if is_pez_folder(folder) {
         return Ok((folder.to_owned(), Format::Pez));
@@ -313,8 +313,23 @@ fn is_adx_folder(folder: &Path) -> bool {
     fs::read_dir(folder).into_iter().flatten().flatten().any(|entry| {
         entry.file_type().is_ok_and(|kind| kind.is_dir())
             && entry.file_name() != "__MACOSX"
-            && entry.path().join(urg_format_simai::folder::CHART_FILE).is_file()
+            && simai_chart_in(&entry.path()).is_some()
     })
+}
+
+/// The Simai chart file in a folder: `maidata.txt` in any ASCII case, as [`urg_format_simai::folder::chart_file`]
+/// picks it.
+pub fn simai_chart_in(folder: &Path) -> Option<PathBuf> {
+    let names: Vec<String> = fs::read_dir(folder)
+        .ok()?
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            entry.path().is_file().then_some(())?;
+            entry.file_name().into_string().ok()
+        })
+        .collect();
+    let chart = urg_format_simai::folder::chart_file(names.iter().map(String::as_str))?;
+    Some(folder.join(chart))
 }
 
 /// Whether a folder is an unpacked Phira package: it holds `info.yml`, `info.txt` or `info.csv`.

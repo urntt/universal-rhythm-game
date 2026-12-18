@@ -78,15 +78,23 @@ pub struct Exported {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// Splits a path into its folder, with a trailing `/` or empty for the top level, and its file name.
+fn split_path(name: &str) -> (&str, &str) {
+    match name.rfind('/') {
+        Some(at) => name.split_at(at + 1),
+        None => ("", name),
+    }
+}
+
 /// The level folders in a package: every folder that holds [`CHART_FILE`], in name order, with a trailing `/`, or
-/// empty for the top level.
+/// empty for the top level. The chart file is found in any ASCII case, as [`folder::chart_file`] does.
 pub fn levels(names: &[String]) -> Vec<String> {
     let mut levels: Vec<String> = names
         .iter()
         .filter(|name| !IGNORED_FOLDERS.iter().any(|folder| name.starts_with(folder)))
         .filter_map(|name| {
-            let root = name.strip_suffix(CHART_FILE)?;
-            (root.is_empty() || root.ends_with('/')).then(|| root.to_owned())
+            let (root, file) = split_path(name);
+            file.eq_ignore_ascii_case(CHART_FILE).then(|| root.to_owned())
         })
         .collect();
     levels.sort();
@@ -167,7 +175,13 @@ pub fn import(
             location: None,
         })?,
     };
-    let chart_path = format!("{root}{CHART_FILE}");
+    let files: Vec<&str> = names
+        .iter()
+        .filter_map(|name| name.strip_prefix(root.as_str()))
+        .filter(|name| !name.is_empty() && !name.contains('/'))
+        .collect();
+    let chart = folder::chart_file(files.iter().copied()).unwrap_or(CHART_FILE);
+    let chart_path = format!("{root}{chart}");
     let bytes = read(&chart_path).ok_or_else(|| FormatError::Unreadable {
         message: format!("cannot read {chart_path}"),
         location: Some(Location::Path(chart_path.clone())),
@@ -183,11 +197,10 @@ pub fn import(
             ),
         ));
     }
-    let siblings: Vec<String> = names
+    let siblings: Vec<String> = files
         .iter()
-        .filter_map(|name| name.strip_prefix(&root))
-        .filter(|name| !name.is_empty() && !name.contains('/') && *name != CHART_FILE && *name != source::SOURCE_FILE)
-        .map(str::to_owned)
+        .filter(|name| **name != chart && **name != source::SOURCE_FILE)
+        .map(|name| (*name).to_owned())
         .collect();
     folder::attach_resources(&mut output.document, &siblings, &mut output.diagnostics);
     for resource in &output.document.resources {
@@ -340,6 +353,23 @@ mod tests {
             .collect();
         assert_eq!(paths, ["track.mp3", "bg.jpg", "pv.mp4"]);
         assert_eq!(imported.output.document.charts[0].music.as_deref(), Some("music"));
+    }
+
+    #[test]
+    fn reads_a_chart_file_named_in_another_case() {
+        assert_eq!(
+            levels(&names(&["B/Maidata.TXT", "a/MAIDATA.txt", "c/maidata.txt.bak"])),
+            ["B/", "a/"]
+        );
+        let imported = import_files(&[("Song/MAIDATA.TXT", CHART), ("Song/Track.MP3", "")], None).expect("reads");
+        assert_eq!(imported.root, "Song/");
+        assert!(
+            imported.output.diagnostics.is_empty(),
+            "{:?}",
+            imported.output.diagnostics
+        );
+        assert_eq!(imported.output.document.metadata.title, "Song");
+        assert_eq!(imported.output.document.resources[0].path, "Track.MP3");
     }
 
     #[test]

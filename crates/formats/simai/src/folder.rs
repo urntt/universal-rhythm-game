@@ -14,6 +14,18 @@ use urg_urc::{Document, Resource, ResourceKind};
 /// The file that holds the charts.
 pub const CHART_FILE: &str = "maidata.txt";
 
+/// Picks the chart file among the file names in one song folder.
+///
+/// [`CHART_FILE`] itself wins; otherwise the first name in sorted order that differs from it only in ASCII case is
+/// used. MajdataPlay finds the chart file this way, because Windows and Android shared storage ignore case and
+/// charts are often shared as `Maidata.txt` or `MAIDATA.TXT`.
+pub fn chart_file<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    names
+        .into_iter()
+        .filter(|name| name.eq_ignore_ascii_case(CHART_FILE))
+        .min_by_key(|name| (*name != CHART_FILE, *name))
+}
+
 /// The file stem, resource ID and kind of each file next to [`CHART_FILE`], in the order they are looked for.
 pub const RESOURCES: [(&str, &str, ResourceKind); 3] = [
     ("track", "music", ResourceKind::Music),
@@ -23,8 +35,9 @@ pub const RESOURCES: [(&str, &str, ResourceKind); 3] = [
 
 /// Adds the audio, cover and video among `names` to `document` and links them to every chart.
 ///
-/// `names` are the file names in the song folder, without folders. For each kind, the first name in sorted order
-/// whose stem matches and that has an extension is used. A missing `track.*` gives the warning
+/// `names` are the file names in the song folder, without folders. For each kind, a name whose stem matches and
+/// that has an extension is used, as MajdataPlay does without regard to ASCII case: the first in sorted order among
+/// those whose stem matches exactly, otherwise the first among the others. A missing `track.*` gives the warning
 /// `simai.missing_music`.
 pub fn attach_resources(document: &mut Document, names: &[String], diagnostics: &mut Vec<Diagnostic>) {
     for (stem, id, kind) in RESOURCES {
@@ -32,10 +45,13 @@ pub fn attach_resources(document: &mut Document, names: &[String], diagnostics: 
             .iter()
             .filter(|name| {
                 let path = Path::new(name.as_str());
-                path.file_stem().is_some_and(|s| s == stem) && path.extension().is_some()
+                path.file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| s.eq_ignore_ascii_case(stem))
+                    && path.extension().is_some()
             })
             .collect();
-        matching.sort();
+        matching.sort_by_key(|name| (!name.starts_with(&format!("{stem}.")), *name));
         let Some(name) = matching.first() else {
             if kind == ResourceKind::Music {
                 diagnostics.push(Diagnostic::warning(
@@ -107,6 +123,29 @@ mod tests {
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_chart_file_and_resources_are_found_in_any_case() {
+        assert_eq!(
+            chart_file(["MAIDATA.TXT", "maidata.txt", "Maidata.txt"]),
+            Some("maidata.txt")
+        );
+        assert_eq!(
+            chart_file(["track.mp3", "Maidata.TXT", "MAIDATA.txt"]),
+            Some("MAIDATA.txt")
+        );
+        assert_eq!(chart_file(["track.mp3", "maidata.txt.bak", "notmaidata.txt"]), None);
+        let mut document = Simai.import(b"&inote_5=(120)1,E\n").expect("reads").document;
+        let mut diagnostics = Vec::new();
+        attach_resources(
+            &mut document,
+            &names(&["BG.JPG", "Track.MP3", "bg.png", "PV.mp4", "trackless.mp3"]),
+            &mut diagnostics,
+        );
+        assert!(diagnostics.is_empty());
+        let paths: Vec<&str> = document.resources.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(paths, ["Track.MP3", "bg.png", "PV.mp4"]);
     }
 
     #[test]

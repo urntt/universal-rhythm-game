@@ -176,6 +176,26 @@ fn validate_warns_about_stretches_that_need_more_fingers() {
 }
 
 #[test]
+fn a_simai_folder_is_read_whatever_the_case_of_its_chart_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = dir.path().join("packs").join("Song");
+    fs::create_dir_all(&song).unwrap();
+    fs::write(song.join("Maidata.TXT"), "&title=Case\n&inote_5=(120){4}1,E\n").unwrap();
+    fs::write(song.join("Track.MP3"), "").unwrap();
+    let output = urg(&["info", "--json", path(&song)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let value = json(&output);
+    assert_eq!(value["title"], "Case");
+    assert_eq!(value["resources"][0]["path"], "Track.MP3");
+    // The packs folder reads as an unpacked AstroDX package, and a batch search finds the song.
+    let output = urg(&["info", "--json", path(&dir.path().join("packs"))]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = urg(&["--json", "batch", "validate", path(dir.path())]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(json(&output)["jobs"].as_array().map(Vec::len), Some(1));
+}
+
+#[test]
 fn batch_validate_warns_about_stretches_that_need_more_fingers() {
     let dir = tempfile::tempdir().unwrap();
     let song = dir.path().join("song");
