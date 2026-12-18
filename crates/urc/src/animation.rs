@@ -406,6 +406,42 @@ fn value_with<E: Borrow<Event>>(events: &[(E, f64, f64)], beat: Rational, before
     Some(from + (to - from) * event.easing.apply_with(progress, length, inputs))
 }
 
+/// The first beat after `beat` at which the value of `events`, sorted by start, may differ from its value at `beat`:
+/// `beat` itself while an event is changing the value there, and `None` when the value never changes again. The
+/// value is the same at every beat from `beat` up to, but not including, the beat returned.
+fn still_until<E: Borrow<Event>>(events: &[(E, f64, f64)], beat: Rational) -> Option<Rational> {
+    let started = events.partition_point(|(event, _, _)| event.borrow().start <= beat);
+    let (value, next) = match started {
+        0 => (events.first()?.1, 0),
+        index => {
+            let (event, from, to) = &events[index - 1];
+            let event = event.borrow();
+            if beat < event.end {
+                // An event whose ends differ is changing the value; one whose ends are equal holds it, unless an
+                // expression eases it, which may give a value that is not a number.
+                if from != to || event.easing.expression.is_some() {
+                    return Some(beat);
+                }
+                (*from, index)
+            } else {
+                (*to, index)
+            }
+        }
+    };
+    // Exactly equal values: an event from and to the value held keeps it, whatever its easing.
+    #[expect(
+        clippy::float_cmp,
+        reason = "an event that keeps the value has exactly the value at both ends"
+    )]
+    let changes = |&&(ref event, from, to): &&(E, f64, f64)| {
+        from != value || to != value || event.borrow().easing.expression.is_some()
+    };
+    events[next..]
+        .iter()
+        .find(changes)
+        .map(|(event, _, _)| event.borrow().start)
+}
+
 /// A [`Track`] that keeps its own copy of the events, so that a [`Poser`] does not borrow the playfield it poses.
 #[derive(Debug, Clone)]
 struct OwnedTrack {
@@ -456,6 +492,15 @@ impl MotionTracks {
             y: layered(&self.move_y, beat, inputs),
             rotation: layered(&self.rotate, beat, inputs),
         }
+    }
+
+    /// The first beat after `beat` at which any of the tracks may change, as [`still_until`] gives it.
+    fn still_until(&self, beat: Rational) -> Option<Rational> {
+        [&self.move_x, &self.move_y, &self.rotate]
+            .into_iter()
+            .flatten()
+            .filter_map(|track| still_until(&track.events, beat))
+            .min()
     }
 }
 
@@ -559,6 +604,28 @@ impl Poser {
     /// Returns where the line at `index` is for judgment at `beat` while the game is as `inputs` says.
     pub fn judge_pose_with(&self, index: usize, beat: Rational, inputs: Inputs) -> LinePose {
         self.pose_at_depth(index, beat, inputs, true, 0)
+    }
+
+    /// The first beat after `beat` at which the line at `index` may be judged somewhere else than at `beat`, through
+    /// its own motion or a parent's (D291): `beat` itself while it is moving, and `None` when it stays where it is.
+    /// [`Poser::judge_pose`] gives the same pose at every beat from `beat` up to, but not including, the beat returned,
+    /// so a judge can skip checks of touches held still on a line that does not move.
+    #[must_use]
+    pub fn judge_pose_still_until(&self, index: usize, beat: Rational) -> Option<Rational> {
+        let mut until: Option<Rational> = None;
+        let mut index = Some(index);
+        for _ in 0..=MAX_PARENT_DEPTH {
+            let Some(tracks) = index.and_then(|index| self.tracks.get(index)) else {
+                break;
+            };
+            let motion = tracks.judged.as_ref().unwrap_or(&tracks.drawn);
+            until = match (until, motion.still_until(beat)) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            index = tracks.parent.filter(|&parent| Some(parent) != index);
+        }
+        until
     }
 
     fn pose_at_depth(&self, index: usize, beat: Rational, inputs: Inputs, judged: bool, depth: usize) -> LinePose {
@@ -849,6 +916,61 @@ mod tests {
         assert_eq!(screen_offset_lines(&chart), 2);
         let loss = screen_offset_loss("rpe", "RPE", 2);
         assert_eq!(loss.code, "rpe.export.offset_axes");
+    }
+
+    #[test]
+    fn stillness_ends_where_a_track_next_changes() {
+        let events = [
+            event(0, 2, 5.0, 5.0, EasingCurve::QuadIn),
+            event(4, 6, 5.0, 9.0, EasingCurve::Linear),
+            event(8, 8, 9.0, 9.0, EasingCurve::Linear),
+            event(10, 10, 9.0, 3.0, EasingCurve::Linear),
+        ];
+        let track = Track::new(&events);
+        let events = track.events();
+        assert_eq!(still_until(events, beat(-3)), Some(beat(4)));
+        assert_eq!(still_until(events, beat(1)), Some(beat(4)));
+        // Moving now, so the line may differ at once.
+        assert_eq!(still_until(events, beat(5)), Some(beat(5)));
+        // An event that keeps the value is passed over.
+        assert_eq!(still_until(events, beat(6)), Some(beat(10)));
+        assert_eq!(still_until(events, beat(10)), None);
+        assert_eq!(still_until::<&Event>(&[], beat(0)), None);
+        // A jump at the very first event: the value before it is its start.
+        let jump = [event(3, 3, 1.0, 2.0, EasingCurve::Linear)];
+        assert_eq!(still_until(Track::new(&jump).events(), beat(0)), Some(beat(3)));
+
+        let mut parent = line(
+            1,
+            vec![EventLayer {
+                rotate: vec![event(20, 24, 0.0, 90.0, EasingCurve::Linear)],
+                ..EventLayer::default()
+            }],
+        );
+        parent.judge_layers = Some(vec![EventLayer {
+            move_x: vec![event(30, 30, 0.0, 1.0, EasingCurve::Linear)],
+            ..EventLayer::default()
+        }]);
+        let mut child = line(
+            2,
+            vec![EventLayer {
+                move_y: vec![event(12, 14, 0.0, 10.0, EasingCurve::Linear)],
+                ..EventLayer::default()
+            }],
+        );
+        child.parent = Some(ObjectId(1));
+        let still = line(3, Vec::new());
+        let playfield = LinePlayfield {
+            lines: vec![parent, child, still],
+            ..LinePlayfield::default()
+        };
+        let poser = Poser::new(&playfield);
+        // The judged parent moves at 30; what is drawn turning at 20 is not judged.
+        assert_eq!(poser.judge_pose_still_until(0, beat(0)), Some(beat(30)));
+        assert_eq!(poser.judge_pose_still_until(1, beat(0)), Some(beat(12)));
+        assert_eq!(poser.judge_pose_still_until(1, beat(15)), Some(beat(30)));
+        assert_eq!(poser.judge_pose_still_until(2, beat(0)), None);
+        assert_eq!(poser.judge_pose(1, beat(15)), poser.judge_pose(1, beat(29)));
     }
 
     #[test]

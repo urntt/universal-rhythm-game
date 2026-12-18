@@ -25,7 +25,9 @@
 //! Lines move, so whether a touch held still is near a Drag or a Hold changes between inputs. Phira checks this once
 //! a frame, which makes the result depend on the frame rate; this judge checks at each input and, while a touch is
 //! down, every [`CHECK_INTERVAL`] of real time on a grid of its own, so the same inputs give the same judgments
-//! however often the host calls [`TouchJudge::advance`]. The windows are in real seconds, as in
+//! however often the host calls [`TouchJudge::advance`]. Points of the grid where a check would change nothing, such
+//! as while the lines under the touches stand still, are left out (D291), so a long Hold held on a still line costs
+//! no more than a short one. The windows are in real seconds, as in
 //! [`super::KeyJudge`], and a flick's speed is measured in real seconds too.
 
 use std::cmp::Ordering;
@@ -191,6 +193,14 @@ pub struct TouchJudge {
     reached: f64,
     /// The song time of the last check of the touches, at an input or on the grid.
     checked: f64,
+    /// The song time of the last input or timer: the grid goes on at or after it.
+    settled: f64,
+    /// Whether to check at every point of the grid, for tests that the points left out change nothing.
+    #[cfg(test)]
+    is_dense: bool,
+    /// How many checks were made, for tests that points are left out.
+    #[cfg(test)]
+    checks: usize,
     /// When nothing can be judged any more: after this the grid of checks stops.
     last: f64,
     rate: f64,
@@ -263,6 +273,11 @@ impl TouchJudge {
             timers_made: 0,
             reached: f64::NEG_INFINITY,
             checked: f64::NEG_INFINITY,
+            settled: f64::NEG_INFINITY,
+            #[cfg(test)]
+            is_dense: false,
+            #[cfg(test)]
+            checks: 0,
             last: f64::NEG_INFINITY,
             rate,
             limits,
@@ -511,13 +526,18 @@ impl TouchJudge {
                         y,
                     });
                     let step = self.window(AUTO_FOLLOW);
-                    for count in 1_u32.. {
-                        let at = note.time + f64::from(count) * step;
+                    let mut count = 1.0_f64;
+                    loop {
+                        let at = note.time + count * step;
                         if at >= end {
                             break;
                         }
                         let (x, y) = point(at, 0.0);
                         touches.push(Touch::Move { id, at, x, y });
+                        // While the line stands still the touch stays (D291), and moves again one step before the
+                        // line does, so that how fast it then moves is measured over one step as before.
+                        let still = ((self.still_until(note.line, at) - note.time) / step).floor() - 1.0;
+                        count = if still > count + 1.0 { still } else { count + 1.0 };
                     }
                     touches.push(Touch::Up { id, at: end });
                 }
@@ -592,6 +612,7 @@ impl TouchJudge {
         }
         self.run_before(at);
         self.reached = at;
+        self.settled = self.settled.max(at);
         Ok(())
     }
 
@@ -613,21 +634,109 @@ impl TouchJudge {
         }
     }
 
-    /// The next time on the grid of checks after the last check, or infinity while no touch is down or once nothing
-    /// can be judged any more.
+    /// The next time on the grid of checks after the last check, at or after the last input or timer, that may change
+    /// something, or infinity while no touch is down or once nothing can be judged any more.
+    ///
+    /// Points of the grid where a check would change nothing are left out (D291), so that a touch held on a line
+    /// standing still costs nothing however long it stays: checks are needed only while a line that a Hold or a
+    /// Drag in its window is on moves, while a flicked touch may pick a Drag or Flick, and when what a check would
+    /// find differs from the state of a Hold or Drag. Timers and inputs come in between in time order, and the
+    /// state is the same at every point left out, so the judgments are the same as with every point checked.
     fn next_check(&self) -> f64 {
         if self.fingers.is_empty() || self.checked >= self.last {
             return f64::INFINITY;
         }
         let step = self.window(CHECK_INTERVAL);
-        let mut next = ((self.checked / step).floor() + 1.0) * step;
+        let mut next = lattice_at_or_after(self.settled, step);
         if next <= self.checked {
-            next += step;
+            next = ((self.checked / step).floor() + 1.0) * step;
+            if next <= self.checked {
+                next += step;
+            }
         }
-        next
+        #[cfg(test)]
+        if self.is_dense {
+            return next;
+        }
+        let busy = self.busy_from(next);
+        if busy <= next {
+            return next;
+        }
+        // One point early, so that rounding between song seconds and beats never leaves out a check that counts.
+        lattice_at_or_after(busy - step, step).max(next)
+    }
+
+    /// The earliest song time from `from` on at which a check of the touches may change something, as things stand.
+    fn busy_from(&self, from: f64) -> f64 {
+        let mut busy = f64::INFINITY;
+        let bad = self.window(self.limits.bad);
+        if self.fingers.values().any(|finger| finger.is_flicked) {
+            // A flicked touch may pick a Drag or Flick as soon as one comes into what a touch picks among.
+            let reach = self.window(self.limits.bad + beyond_edge(TOUCH_REACH));
+            let first = self.notes.partition_point(|note| note.time < from - bad);
+            let candidate = self.notes[first..].iter().find(|note| {
+                !note.is_auto
+                    && matches!(note.state, State::Waiting | State::Caught)
+                    && matches!(note.kind, Kind::Drag | Kind::Flick)
+            });
+            if let Some(note) = candidate {
+                busy = busy.min(note.time - reach);
+            }
+        }
+        for &index in &self.holding {
+            let note = self.notes[index];
+            let State::Holding { up_since, .. } = note.state else {
+                continue;
+            };
+            let safe_from = self.safe_from(note);
+            if from >= safe_from {
+                continue;
+            }
+            if self.is_held(note, from) != up_since.is_none() {
+                return from;
+            }
+            let still = self.still_until(note.line, from);
+            if still < safe_from {
+                busy = busy.min(still);
+            }
+        }
+        let first = self.drags.partition_point(|&index| self.notes[index].time < from - bad);
+        for &index in &self.drags[first..] {
+            let note = self.notes[index];
+            if note.state != State::Waiting {
+                continue;
+            }
+            if note.time > from + bad {
+                // Its window opens with a timer; until then it is not checked.
+                busy = busy.min(note.time - bad);
+                break;
+            }
+            if self.is_held(note, from) {
+                return from;
+            }
+            busy = busy.min(self.still_until(note.line, from));
+        }
+        busy
+    }
+
+    /// The song time from `at` on until which the line `line` stands still for judgment: `at` while it moves, and
+    /// infinity when it never moves again.
+    fn still_until(&self, line: usize, at: f64) -> f64 {
+        let Some(poser) = &self.poser else {
+            return f64::INFINITY;
+        };
+        let Ok(beat) = Rational::from_f64_decimal(self.timeline.beat_at(at)) else {
+            return at;
+        };
+        match poser.judge_pose_still_until(line, beat) {
+            None => f64::INFINITY,
+            Some(until) if until <= beat => at,
+            Some(until) => self.timeline.seconds_at(until).max(at),
+        }
     }
 
     fn run(&mut self, timer: Timer) {
+        self.settled = self.settled.max(timer.at);
         let note = self.notes[timer.note];
         match (timer.due, note.state) {
             (Due::Open, State::Waiting) if self.is_held(note, timer.at) => self.catch(timer.note, timer.at),
@@ -689,7 +798,6 @@ impl TouchJudge {
     /// The note that a touch at the canvas point `x`, `y` at song time `at` picks, with its time difference as the
     /// rules count it: among every note when `is_click`, and among the Drags and Flicks otherwise.
     fn pick(&self, at: f64, x: f64, y: f64, is_click: bool) -> Option<(usize, f64)> {
-        let beyond_edge = |distance: f64| (distance / NOTE_HALF_WIDTH - 1.0).max(0.0) * DISTANCE_PENALTY;
         let mut bound = self.limits.bad + beyond_edge(TOUCH_REACH);
         let mut picked = None;
         let first = self
@@ -768,6 +876,10 @@ impl TouchJudge {
     /// Checks the touches against the lines as they stand at song time `at`: flicks, Holds and Drags.
     fn check(&mut self, at: f64) {
         self.checked = self.checked.max(at);
+        #[cfg(test)]
+        {
+            self.checks += 1;
+        }
         let flicked: Vec<(u64, Finger)> = self
             .fingers
             .iter()
@@ -846,6 +958,20 @@ impl TouchJudge {
             offset,
         });
     }
+}
+
+/// How many seconds a touch `distance` from a note adds when it picks a note, for being beyond the note's edge.
+fn beyond_edge(distance: f64) -> f64 {
+    (distance / NOTE_HALF_WIDTH - 1.0).max(0.0) * DISTANCE_PENALTY
+}
+
+/// The first point of the grid of `step` at or after `at`.
+fn lattice_at_or_after(at: f64, step: f64) -> f64 {
+    let mut point = (at / step).ceil() * step;
+    if point < at {
+        point += step;
+    }
+    point
 }
 
 fn check_point(x: f64, y: f64) -> Result<(), JudgeError> {

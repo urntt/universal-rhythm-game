@@ -414,3 +414,108 @@ fn slides_turned_into_drags_are_graded_as_the_source_grades_them() {
     assert_eq!(points.len(), 3);
     assert_eq!(points[2].grade, crate::ring::Grade::Miss);
 }
+
+#[test]
+fn a_hold_on_a_line_standing_still_costs_nothing_however_long() {
+    // Ten million beats is over a month of holding at 120 BPM: checked every 1/240 s, it would never finish.
+    let notes = [(2, 100, 1_000_000_000, 0.0), (4, 1_000_000_100, 1_000_000_100, 0.0)];
+    let chart = chart(r#""moveXEvents": []"#, &notes);
+    let mut judge = TouchJudge::new(&chart, 1.0).unwrap();
+    let auto = judge.auto_touches();
+    assert!(auto.len() < 10, "{auto:?}");
+    judge.touch_down(1, 0.5, 0.0, 0.0).unwrap();
+    judge.finish();
+    let grades: Vec<Grade> = judge.judgments().iter().map(|judgment| judgment.grade).collect();
+    // The touch stays, so it holds the Hold to its end and catches the Drag after it.
+    assert_eq!(grades, [Grade::Perfect, Grade::Perfect]);
+    let mut judge = TouchJudge::new(&chart, 1.0).unwrap();
+    crate::replay::play_touches(&mut judge, &auto).unwrap();
+    judge.finish();
+    assert!(
+        judge
+            .judgments()
+            .iter()
+            .all(|judgment| judgment.grade == Grade::Perfect)
+    );
+}
+
+/// A line that stands still, slides, stands still, turns and stands still again, with notes in each stretch.
+fn resting_chart() -> Chart {
+    let events = concat!(
+        r#""moveXEvents": [{"start": 0.0, "end": 0.0, "startTime": [0, 0, 1], "endTime": [2, 0, 1]},"#,
+        r#"{"start": 0.0, "end": 300.0, "startTime": [2, 0, 1], "endTime": [3, 0, 1]},"#,
+        r#"{"start": 300.0, "end": 300.0, "startTime": [5, 0, 1], "endTime": [6, 0, 1]}],"#,
+        r#""rotateEvents": [{"start": 0.0, "end": 45.0, "startTime": [6, 0, 1], "endTime": [7, 0, 1]}]"#,
+    );
+    let notes = [
+        (1, 50, 50, 0.0),
+        (2, 100, 350, 100.0),
+        (4, 150, 150, -100.0),
+        (4, 200, 200, 100.0),
+        (3, 260, 260, 0.0),
+        (2, 300, 650, 0.0),
+        (4, 400, 400, 150.0),
+        (3, 500, 500, -150.0),
+        (4, 690, 690, 0.0),
+        (2, 700, 900, 50.0),
+        (4, 800, 800, -50.0),
+        (1, 850, 850, 100.0),
+    ];
+    chart(events, &notes)
+}
+
+#[test]
+fn checks_left_out_while_lines_stand_still_change_nothing() {
+    use crate::replay::{Touch, humanize_touches};
+    let (mut is_imperfect, mut checks, mut dense_checks) = (false, 0, 0);
+    for chart in [resting_chart(), busy_chart()] {
+        for rate in [1.0, 0.75, 1.25] {
+            let auto = TouchJudge::new(&chart, rate).unwrap().auto_touches();
+            for seed in 0..8 {
+                let mut touches = humanize_touches(&auto, seed, 0.08);
+                // Touches that wander off the notes, to break Holds and miss Drags.
+                let strays: Vec<Touch> = auto
+                    .iter()
+                    .map(|touch| match *touch {
+                        Touch::Down { id, at, x, y } => Touch::Down {
+                            id: id + 1000,
+                            at,
+                            x: -x,
+                            y,
+                        },
+                        Touch::Move { id, at, x, y } => Touch::Move {
+                            id: id + 1000,
+                            at,
+                            x: -x,
+                            y,
+                        },
+                        Touch::Up { id, at } => Touch::Up { id: id + 1000, at },
+                    })
+                    .collect();
+                touches.extend(humanize_touches(&strays, seed + 100, 0.3));
+                touches.sort_by(|a, b| a.at().total_cmp(&b.at()));
+                let play = |is_dense: bool| {
+                    let mut judge = TouchJudge::new(&chart, rate).unwrap();
+                    judge.is_dense = is_dense;
+                    crate::replay::play_touches(&mut judge, &touches).unwrap();
+                    judge.finish();
+                    (judge.judgments().to_vec(), judge.checks)
+                };
+                let (dense, dense_count) = play(true);
+                let (sparse, count) = play(false);
+                assert_eq!(sparse, dense, "rate {rate}, seed {seed}");
+                assert_eq!(dense.len(), chart_notes(&chart));
+                is_imperfect |= dense.iter().any(|judgment| judgment.grade != Grade::Perfect);
+                checks += count;
+                dense_checks += dense_count;
+            }
+        }
+    }
+    assert!(is_imperfect);
+    // The busy chart's line never rests, so only the resting chart leaves checks out.
+    assert!(checks < dense_checks, "{checks} of {dense_checks}");
+}
+
+fn chart_notes(chart: &Chart) -> usize {
+    TouchJudge::new(chart, 1.0).unwrap().note_count()
+}
