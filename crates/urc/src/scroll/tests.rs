@@ -152,3 +152,18 @@ fn a_bend_near_a_piece_end_is_integrated_exactly() {
         .expect("it gets there");
     assert!(found <= 1.0 + 1e-9 && found > 0.9, "{found}");
 }
+
+#[test]
+fn a_distance_reached_only_where_the_line_turns_back_is_found() {
+    // Elastic in dips below zero before it rises, so the distance falls, turns back at a beat inside a scan step
+    // and only touches the distance it had there.
+    let tempo = tempo(120);
+    let mut elastic = event(0, 3, 0.0, 1.0, EasingCurve::ElasticIn);
+    elastic.start = Rational::new(1, 4).expect("a valid beat");
+    elastic.end = Rational::new(13, 4).expect("a valid beat");
+    let layers = [layer(vec![elastic])];
+    let scroll = Scroll::new(&layers, &tempo);
+    let distance = scroll.distance(Rational::from(3));
+    let found = scroll.beat_at(distance, Rational::ZERO).expect("the line gets there");
+    close(scroll.distance_f64(found), distance);
+}

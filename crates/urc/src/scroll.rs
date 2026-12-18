@@ -66,6 +66,10 @@ const GAUSS: [(f64, f64); 3] = [
 /// piece and the line then passes a distance twice between two knots.
 const SCAN: u32 = 32;
 
+/// How close, relative to the distance and at least in canvas units, a turning point of the distance counts as
+/// reaching it in [`Scroll::beat_at`].
+const TOUCH: f64 = 1e-9;
+
 /// How many halvings [`Scroll::beat_at`] makes; 60 bring any interval of beats well below `f64` precision.
 const BISECTIONS: u32 = 60;
 
@@ -154,8 +158,20 @@ impl<'a> Scroll<'a> {
                 } else {
                     low + step * f64::from(index)
                 };
+                let before = high - step;
                 if reached(self.distance_f64(high)) {
-                    return Some(self.bisect(high - step, high, distance));
+                    return Some(self.bisect(before, high, distance));
+                }
+                // Where the speed changes sign inside the step, the distance turns back there, and may reach
+                // `distance` and leave it again between two scanned beats, or only just touch it.
+                if let Some(turn) = self.turn(before, high) {
+                    let turned = self.distance_f64(turn);
+                    if reached(turned) {
+                        return Some(self.bisect(before, turn, distance));
+                    }
+                    if (turned - distance).abs() <= TOUCH * distance.abs().max(1.0) {
+                        return Some(turn);
+                    }
                 }
             }
             low = knot;
@@ -167,6 +183,26 @@ impl<'a> Scroll<'a> {
             return None;
         }
         Some(low + left / speed)
+    }
+
+    /// The beat between `low` and `high`, two beats with no knot strictly between them, where the speed changes
+    /// sign, if it has opposite signs just inside the two ends.
+    fn turn(&self, low: f64, high: f64) -> Option<f64> {
+        let inset = (high - low) * 1e-9;
+        let (mut low, mut high) = (low + inset, high - inset);
+        let below = self.speed(low) < 0.0;
+        if below == (self.speed(high) < 0.0) || self.speed(low) == 0.0 || self.speed(high) == 0.0 {
+            return None;
+        }
+        for _ in 0..BISECTIONS {
+            let middle = f64::midpoint(low, high);
+            if (self.speed(middle) < 0.0) == below {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        Some(f64::midpoint(low, high))
     }
 
     fn bisect(&self, mut low: f64, mut high: f64, distance: f64) -> f64 {
