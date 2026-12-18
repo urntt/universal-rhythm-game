@@ -263,3 +263,37 @@ fn a_line_note_on_the_mirror_gives_no_edit() {
     let flipped = flip(&chart, &selection, Transform::MirrorLeftRight).expect("mirrors");
     assert!(flipped.edits.is_empty(), "{:?}", flipped.edits);
 }
+
+#[test]
+fn a_whole_turn_of_lines_and_a_note_picked_twice_give_one_edit_at_most() {
+    let chart = chart();
+    let selection = Selection {
+        lines: vec![ObjectId(1), ObjectId(3)],
+        ..Selection::default()
+    };
+    // Eight steps of a ring are a whole turn, which leaves every line where it was.
+    let flipped = flip(&chart, &selection, Transform::Rotate { steps: -8 }).expect("turns");
+    assert!(flipped.edits.is_empty(), "{:?}", flipped.edits);
+
+    let mut ring = Chart::new("master", Rational::from(120));
+    let tap = RingNote {
+        id: ObjectId(1),
+        beat: Rational::ZERO,
+        kind: RingNoteKind::Tap {
+            key: Key::new(1).expect("a key"),
+            style: Default::default(),
+        },
+        modifiers: NoteModifiers::default(),
+        extensions: Extensions::new(),
+    };
+    ring.ring = Some(RingPlayfield {
+        notes: vec![tap],
+        ..RingPlayfield::default()
+    });
+    let twice = Selection {
+        ring_notes: vec![ObjectId(1), ObjectId(1)],
+        ..Selection::default()
+    };
+    let flipped = flip(&ring, &twice, Transform::MirrorLeftRight).expect("mirrors");
+    assert_eq!(flipped.edits.len(), 1, "{:?}", flipped.edits);
+}

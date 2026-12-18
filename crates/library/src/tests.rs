@@ -120,6 +120,7 @@ fn half_width_katakana_and_separate_voicing_marks_match_whole_kana() {
             "\u{306f}\u{309a}んだ",
             vec![level("p1", "Easy", None, Playfield::Ring)],
         ),
+        card("d", "つづき", vec![level("d1", "Easy", None, Playfield::Ring)]),
     ];
     let query = |text: &str| Query {
         text: text.to_owned(),
@@ -130,6 +131,9 @@ fn half_width_katakana_and_separate_voicing_marks_match_whole_kana() {
     assert_eq!(found(&cards, &History::new(), &query("パンダ")), ["p"]);
     assert_eq!(found(&cards, &History::new(), &query("ﾊﾟﾝﾀﾞ")), ["p"]);
     assert!(found(&cards, &History::new(), &query("はん")).is_empty());
+    // つ to と have small っ before them, so their voiced kana are counted from つ.
+    assert_eq!(found(&cards, &History::new(), &query("ﾂﾂﾞｷ")), ["d"]);
+    assert!(found(&cards, &History::new(), &query("ｯﾂﾞ")).is_empty());
 }
 
 #[test]
