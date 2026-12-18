@@ -483,32 +483,72 @@ pub struct AreaVisit {
     pub leave: f64,
 }
 
-/// How many points along a path are tested when finding the areas it passes through.
-const AREA_SAMPLES: u32 = 256;
+/// The radius of the C area, inside which a point is in C.
+const C_RADIUS: f64 = 0.25;
+/// The radius that separates the B areas from the A areas.
+const B_OUTER_RADIUS: f64 = 0.6;
+/// The distance from the center of each E area, a diamond on the border of the A and B areas between two keys.
+const E_CENTER_RADIUS: f64 = 0.6;
+/// Half the diagonals of an E area, along and across its radius.
+const E_HALF_DIAGONAL: f64 = 0.15;
+/// The radius beyond which a point between two keys is in a D area.
+const D_INNER_RADIUS: f64 = 0.85;
+/// How many degrees either side of the line between two keys a D area reaches.
+const D_HALF_WIDTH: f64 = 8.0;
+/// The most distance between two points along a path that are tested when finding the areas it passes through.
+const AREA_STEP: f64 = 0.002;
+
+/// Returns the touch area that a point of the playfield is in.
+///
+/// The areas tile the playfield: C is a circle in the middle, the eight B areas surround it, and the eight A areas
+/// lie beyond them out to the edge of the screen, each in the sector of its key. E areas are diamonds on the border
+/// of the A and B areas between two keys, and D areas are thin wedges between two A areas near the ring. The sizes
+/// are URG's own, chosen so that every standard slide passes the A, B and C areas that MajdataPlay's judge tables
+/// list for it; they are not the shapes of any cabinet's touch sensors.
+pub fn touch_area_at(point: Point) -> TouchArea {
+    let radius = point.x.hypot(point.y);
+    let make = |group, index: usize| {
+        // Indices are always 1 to 8, so the area exists.
+        TouchArea::new(group, u8::try_from(index % 8 + 1).unwrap_or(1)).unwrap_or(TouchArea::CENTER)
+    };
+    if radius < C_RADIUS {
+        return TouchArea::CENTER;
+    }
+    let degrees = point.x.atan2(point.y).to_degrees().rem_euclid(360.0);
+    let border = (degrees / 45.0).round();
+    let from_border = (degrees - 45.0 * border).to_radians();
+    let border = border as usize;
+    let along = radius * from_border.cos() - E_CENTER_RADIUS;
+    let across = radius * from_border.sin();
+    if (along.abs() + across.abs()) / E_HALF_DIAGONAL <= 1.0 {
+        return make(TouchGroup::E, border);
+    }
+    let sector = (degrees / 45.0) as usize;
+    if radius < B_OUTER_RADIUS {
+        make(TouchGroup::B, sector)
+    } else if radius > D_INNER_RADIUS && from_border.to_degrees().abs() < D_HALF_WIDTH {
+        make(TouchGroup::D, border)
+    } else {
+        make(TouchGroup::A, sector)
+    }
+}
 
 /// Returns the A, B and C areas that a path passes through, in order.
 ///
-/// Each point of the path belongs to the nearest area center. This is an approximation of a slide's judgment areas,
-/// not the table of any particular game: `1-5` passes A1, B1, C, B5 and A5, and `2^4` passes A2, A3 and A4.
+/// The areas are those of [`touch_area_at`]. Points in D and E areas are skipped, so a path that crosses an E area
+/// between two A or B areas goes straight from one to the other, and an area that the path leaves for an E area and
+/// then enters again is visited once. With these areas each standard slide passes the areas of MajdataPlay's judge
+/// tables: `1-5` passes A1, B1, C, B5 and A5, `1-4` passes A1, B2, B3 and A4, and `2^4` passes A2, A3 and A4. Where
+/// those tables accept either of two areas the path runs along their border, and this returns one of them.
 pub fn judgment_areas(path: &Path) -> Vec<AreaVisit> {
-    let candidates: Vec<(TouchArea, Point)> = [TouchGroup::A, TouchGroup::B, TouchGroup::C]
-        .into_iter()
-        .flat_map(|group| {
-            let count = if group == TouchGroup::C { 1 } else { 8 };
-            (1..=count).filter_map(move |index| TouchArea::new(group, index).ok())
-        })
-        .map(|area| (area, touch_position(area)))
-        .collect();
+    let samples = ((path.length() / AREA_STEP).ceil() as u32).max(256);
     let mut visits: Vec<AreaVisit> = Vec::new();
-    for step in 0..=AREA_SAMPLES {
-        let fraction = f64::from(step) / f64::from(AREA_SAMPLES);
-        let point = path.point_at(fraction);
-        let Some(&(area, _)) = candidates
-            .iter()
-            .min_by(|a, b| a.1.distance(point).total_cmp(&b.1.distance(point)))
-        else {
+    for step in 0..=samples {
+        let fraction = f64::from(step) / f64::from(samples);
+        let area = touch_area_at(path.point_at(fraction));
+        if matches!(area.group(), TouchGroup::D | TouchGroup::E) {
             continue;
-        };
+        }
         match visits.last_mut() {
             Some(last) if last.area == area => last.leave = fraction,
             _ => visits.push(AreaVisit {
@@ -592,6 +632,99 @@ mod tests {
         assert_eq!(visits[0].enter, 0.0);
         assert_eq!(visits[4].leave, 1.0);
         assert!((visits[2].enter + visits[2].leave - 1.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn standard_slides_pass_the_areas_majdataplay_judges() {
+        // Where MajdataPlay accepts either of two areas (A2 or B2 for `1-3`, C or B8 and B7 or B6 for `1pp6`, A8
+        // or B8 and A6 or B6 for `1V75`), the path runs along their border and one of them is returned.
+        let cases: [(u8, SlideShape, u8, &[&str]); 10] = [
+            (1, SlideShape::Straight, 3, &["A1", "A2", "A3"]),
+            (1, SlideShape::Straight, 4, &["A1", "B2", "B3", "A4"]),
+            (1, SlideShape::Straight, 6, &["A1", "B8", "B7", "A6"]),
+            (1, SlideShape::Arc { clockwise: true }, 2, &["A1", "A2"]),
+            (
+                1,
+                SlideShape::CenterLoop { clockwise: false },
+                5,
+                &["A1", "B8", "B7", "B6", "A5"],
+            ),
+            (
+                1,
+                SlideShape::WideLoop { clockwise: false },
+                6,
+                &["A1", "B1", "C", "B4", "A3", "A2", "B1", "C", "B7", "B6", "A6"],
+            ),
+            (
+                1,
+                SlideShape::WideLoop { clockwise: false },
+                8,
+                &["A1", "B1", "C", "B4", "A3", "A2", "A1", "A8"],
+            ),
+            (
+                1,
+                SlideShape::Zigzag { mirrored: false },
+                5,
+                &["A1", "B8", "B7", "C", "B3", "B4", "A5"],
+            ),
+            (1, SlideShape::Fan, 5, &["A1", "B1", "C", "B5", "A5"]),
+            (2, SlideShape::Arc { clockwise: true }, 4, &["A2", "A3", "A4"]),
+        ];
+        for (start, shape, end, expected) in cases {
+            assert_eq!(areas(start, shape.clone(), end), expected, "{start} {shape:?} {end}");
+        }
+        let grand_v = [SlideSegment {
+            shape: SlideShape::ViaKey,
+            end: key(2),
+            via: Some(key(7)),
+        }];
+        let visits: Vec<String> = judgment_areas(&slide_path(key(1), &grand_v))
+            .iter()
+            .map(|visit| visit.area.to_string())
+            .collect();
+        assert_eq!(visits, ["A1", "A8", "A7", "B8", "B1", "A2"]);
+    }
+
+    #[test]
+    fn judgment_areas_turn_with_the_slide() {
+        let shapes = [
+            SlideShape::Straight,
+            SlideShape::CenterLoop { clockwise: true },
+            SlideShape::WideLoop { clockwise: false },
+            SlideShape::Zigzag { mirrored: true },
+            SlideShape::ThroughCenter,
+        ];
+        for shape in shapes {
+            for end in 2..=8 {
+                let first = areas(1, shape.clone(), end);
+                for start in 2..=8 {
+                    let turned: Vec<String> = first
+                        .iter()
+                        .map(|name| {
+                            let area: TouchArea = name.parse().unwrap();
+                            match area.group() {
+                                TouchGroup::C => area,
+                                group => TouchArea::new(group, (area.index() - 1 + start - 1) % 8 + 1).unwrap(),
+                            }
+                            .to_string()
+                        })
+                        .collect();
+                    let end = (end - 1 + start - 1) % 8 + 1;
+                    assert_eq!(areas(start, shape.clone(), end), turned, "{start} {shape:?} {end}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn touch_areas_tile_the_playfield() {
+        assert_eq!(touch_area_at(Point::CENTER), TouchArea::CENTER);
+        assert_eq!(touch_area_at(Point::polar(0.4, 22.5)).to_string(), "B1");
+        assert_eq!(touch_area_at(Point::polar(0.9, 22.5)).to_string(), "A1");
+        assert_eq!(touch_area_at(Point::polar(0.6, 0.0)).to_string(), "E1");
+        assert_eq!(touch_area_at(Point::polar(0.95, 90.0)).to_string(), "D3");
+        assert_eq!(touch_area_at(Point::polar(0.95, 359.9)).to_string(), "D1");
+        assert_eq!(touch_area_at(Point::polar(0.7, 315.0)).to_string(), "E8");
     }
 
     fn shape_path(start: u8, shape: SlideShape, end: u8) -> Path {
