@@ -246,3 +246,35 @@ fn humanized_falling_auto_play_still_hits_every_note() {
             .all(|judgment| judgment.grade != falling::Grade::Miss)
     );
 }
+
+#[test]
+fn a_touch_judge_and_a_recorder_take_key_replays_and_settle_time() {
+    let document = ring_chart();
+    let chart = &document.charts[0];
+    let inputs = [
+        Input::Press { key: 1, at: 1.0 },
+        Input::Release { key: 1, at: 1.05 },
+        Input::Resume { at: 1.4, held: vec![2] },
+        Input::Release { key: 2, at: 2.0 },
+    ];
+    let mut touch = ring::TouchJudge::new(chart, 1.0).expect("a judge");
+    play(&mut touch, &inputs).expect("the replay plays");
+    let mut keys = ring::KeyJudge::new(chart, 1.0, Schemes::AUTO).expect("a judge");
+    play(&mut keys, &inputs).expect("the replay plays");
+    assert_eq!(touch.judgments(), keys.judgments());
+    assert_eq!(KeyInput::next_event(&touch), keys.next_event());
+
+    // Settling the time judges what is left: the Hold let go of and the Tap on key 3, missed once its window has
+    // passed, whichever judge is asked.
+    let mut recorded = Recorder::new(ring::TouchJudge::new(chart, 1.0).expect("a judge"));
+    play(&mut recorded, &inputs).expect("the replay plays");
+    let next = KeyInput::next_event(&recorded).expect("the Tap is still to come");
+    assert_eq!(Some(next), KeyInput::next_event(&touch));
+    KeyInput::advance_to(&mut recorded, 10.0);
+    KeyInput::advance_to(&mut touch, 10.0);
+    let judgments = recorded.judge().judgments();
+    assert_eq!(judgments.len(), 3);
+    assert_eq!(judgments[2].grade, ring::Grade::Miss);
+    assert_eq!(recorded.judge().judgments(), touch.judgments());
+    assert_eq!(KeyInput::next_event(&touch), None);
+}

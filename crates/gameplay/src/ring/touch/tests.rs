@@ -257,3 +257,32 @@ fn humanized_auto_touches_judge_every_part() {
         .collect();
     assert!(missed.is_empty(), "{missed:?}");
 }
+
+#[test]
+fn a_slide_with_no_star_is_followed_without_touching_its_key() {
+    let mut judge = TouchJudge::new(&chart("1?-5[4:1]"), 1.0).unwrap();
+    let auto = judge.auto_touches();
+    // A finger follows the path; nothing taps the hidden head on key 1 when the slide appears.
+    let first = auto.first().expect("touches");
+    assert!(matches!(*first, Touch::Down { at, .. } if at > 0.0), "{first:?}");
+    crate::replay::play_touches(&mut judge, &auto).unwrap();
+    let id = judge.paths_passed()[0].id;
+    assert_eq!(judge.path_passed(id, 0), Some(1.0));
+    assert_eq!(judge.paths_passed()[0].passed, 1.0);
+    judge.finish();
+    assert_all_critical(&judge);
+    assert_eq!(judge.score(), judge.key_judge().score());
+}
+
+#[test]
+fn a_touch_that_comes_down_again_is_lifted_first() {
+    let (b3, b5) = (at("B3"), at("B5"));
+    let mut judge = TouchJudge::new(&chart("B3,B5"), 1.0).unwrap();
+    judge.touch_down(1, 0.0, b3.x, b3.y).unwrap();
+    judge.touch_down(1, 0.5, b5.x, b5.y).unwrap();
+    assert_eq!(judge.touches_down(), 1);
+    assert_eq!(judge.areas_of(1), Some([area("B5")].as_slice()));
+    assert!(!judge.key_judge().is_area_down(area("B3")));
+    judge.finish();
+    assert_all_critical(&judge);
+}
