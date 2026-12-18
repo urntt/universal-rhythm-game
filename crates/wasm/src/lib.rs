@@ -5532,6 +5532,9 @@ pub struct PresetView {
     pub ring_mods: Vec<urg_gameplay::mods::Mod>,
     /// The mods a run with the preset records on judgment lines.
     pub lines_mods: Vec<urg_gameplay::mods::Mod>,
+    /// The finger radius for `ring::TouchJudge` on a device whose calibration leaves the area scale at 1, as
+    /// `Preset::finger_radius` gives it (D308); a page multiplies it by its calibration's `area_scale`.
+    pub finger_radius: f64,
 }
 
 /// Reads a saved or shared judgment preset (D184).
@@ -5545,11 +5548,13 @@ pub fn read_judge_preset(text: &str) -> Result<PresetView, ApiError> {
     let problems = preset.check();
     let ring_mods = preset.mods(urg_gameplay::history::Playfield::Ring);
     let lines_mods = preset.mods(urg_gameplay::history::Playfield::Lines);
+    let finger_radius = preset.finger_radius(1.0);
     Ok(PresetView {
         preset,
         problems,
         ring_mods,
         lines_mods,
+        finger_radius,
     })
 }
 

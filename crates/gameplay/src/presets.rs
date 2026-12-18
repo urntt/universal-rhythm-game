@@ -58,7 +58,7 @@ pub struct Preset {
     pub falling: FallingRules,
     /// How large each touch area is against its drawn size, the spatial tolerance of Touches. It multiplies the
     /// area scale of the device's touch calibration, so the calibration fits the screen and the preset sets the
-    /// rule.
+    /// rule. On the ring it scales the finger radius ([`Preset::finger_radius`]).
     pub touch_area: f64,
 }
 
@@ -262,6 +262,14 @@ impl Preset {
         calibrated * self.touch_area
     }
 
+    /// The finger radius to judge ring charts played on a touch screen with (D308), on a device whose touch
+    /// calibration has `calibrated`: [`FINGER_RADIUS`](crate::ring::touch::FINGER_RADIUS) scaled by
+    /// [`Preset::area_scale`], so a larger area lets a finger reach areas further from its center.
+    #[must_use]
+    pub fn finger_radius(&self, calibrated: f64) -> f64 {
+        crate::ring::touch::FINGER_RADIUS * self.area_scale(calibrated)
+    }
+
     /// The preset as JSON to save or share, with [`FORMAT`] as its format.
     #[must_use]
     pub fn to_json(&self) -> String {
@@ -331,6 +339,12 @@ mod tests {
         assert_eq!(preset.ring.schemes().slide, SlideScheme::Keys);
         assert_eq!(preset.falling.limits(), Limits::PHIRA);
         assert!((preset.area_scale(1.2) - 1.2).abs() < 1e-12);
+        assert!((preset.finger_radius(1.0) - crate::ring::touch::FINGER_RADIUS).abs() < 1e-12);
+        let wide = Preset {
+            touch_area: 1.5,
+            ..preset
+        };
+        assert!((wide.finger_radius(2.0) - crate::ring::touch::FINGER_RADIUS * 3.0).abs() < 1e-12);
     }
 
     #[test]

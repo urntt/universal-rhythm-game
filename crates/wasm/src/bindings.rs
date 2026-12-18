@@ -952,13 +952,16 @@ pub fn open_share_link(address: &str) -> Result<String, JsError> {
     serde_json::to_string(&opened).map_err(|error| js_error(&error.into()))
 }
 
-/// Reads a saved or shared judgment preset (D184), as JSON `{preset, problems, ring_mods, lines_mods}`. `preset` has
+/// Reads a saved or shared judgment preset (D184), as JSON `{preset, problems, ring_mods, lines_mods,
+/// finger_radius}`. `preset` has
 /// every setting filled in: `{format, name, ring: {mode, strictness, windows, buttons, touch, slide}, falling:
 /// {windows, auto}, touch_area}`, with the names `ringJudge` takes, so a page passes `ring` to `ringJudge` and
 /// `falling.windows` and `falling.auto` to `keyJudge`; `auto` is left out when no kind is played for the player.
 /// `problems` lists `name`, `ring_windows`, `falling_windows` and `touch_area` when they are out of range.
 /// `ring_mods` and `lines_mods` are the mods a run with the preset records on each playfield, as `checkMods` takes
-/// them (D283). Throws for text that is not a preset or a preset from a newer format.
+/// them (D283). `finger_radius` is what `ringTouchJudge` takes on a device with an area scale of 1; a page
+/// multiplies it by its touch calibration's `area_scale` (D308). Throws for text that is not a preset or a preset
+/// from a newer format.
 #[wasm_bindgen(js_name = readJudgePreset)]
 pub fn read_judge_preset(text: &str) -> Result<String, JsError> {
     let view = crate::read_judge_preset(text).map_err(|error| js_error(&error))?;

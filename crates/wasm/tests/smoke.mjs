@@ -1352,6 +1352,10 @@ assert.equal(presetView.preset.ring.touch, "keys");
 assert.deepEqual(presetView.problems, []);
 assert.deepEqual(presetView.ring_mods, [{ mod: "windows", scale: 1.5 }]);
 assert.deepEqual(presetView.lines_mods, []);
+assert.equal(presetView.finger_radius, 0.05);
+assert.ok(
+    Math.abs(JSON.parse(urg.readJudgePreset(JSON.stringify({ touch_area: 1.5 }))).finger_radius - 0.075) < 1e-12,
+);
 const presetRing = presetView.preset.ring;
 assert.ok(
     urg.Chart.read(simai).ringJudge(
