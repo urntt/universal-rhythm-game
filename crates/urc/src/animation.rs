@@ -26,7 +26,7 @@ mod bake;
 mod look;
 
 pub use bake::{BAKE_STEPS_PER_BEAT, bake_expressions, expression_loss, reactive_events, reactive_loss};
-pub use look::{ColorTrack, LineLook, TextTrack, look, look_with};
+pub use look::{ColorTrack, LineLook, TextTrack, look, look_with, tween_text};
 
 /// Returns how many of `chart`'s lines follow a parent along the screen's axes ([`OffsetAxes::Screen`]). Formats
 /// that always turn a child's offset with its parent can't hold them.

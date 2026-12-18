@@ -30,9 +30,11 @@
 //! let colors = [event(EventValue::Color([0, 0, 0]), EventValue::Color([255, 255, 255]))];
 //! assert_eq!(ColorTrack::new(&colors).value(Rational::ONE), Some([127.5, 127.5, 127.5]));
 //! let texts = [event(EventValue::Text("3".into()), EventValue::Text("2".into()))];
-//! assert_eq!(TextTrack::new(&texts).value(Rational::ONE), Some("3"));
-//! assert_eq!(TextTrack::new(&texts).value(Rational::from(2)), Some("2"));
+//! assert_eq!(TextTrack::new(&texts).value(Rational::ONE).as_deref(), Some("3"));
+//! assert_eq!(TextTrack::new(&texts).value(Rational::from(2)).as_deref(), Some("2"));
 //! ```
+
+use std::borrow::Cow;
 
 use serde::Serialize;
 use urg_core::Rational;
@@ -97,7 +99,7 @@ pub fn look_with(line: &JudgeLine, beat: Rational, inputs: Inputs) -> LineLook {
             )]
             color.map(|channel| channel.round() as u8)
         }),
-        text: TextTrack::new(&extended.text).value(beat).map(str::to_owned),
+        text: TextTrack::new(&extended.text).value(beat).map(Cow::into_owned),
         incline,
     }
 }
@@ -177,23 +179,129 @@ impl<'a> TextTrack<'a> {
         Self { events }
     }
 
-    /// The text at `beat`, or `None` with no text events. Before a first event that starts after beat 0, empty.
-    pub fn value(&self, beat: Rational) -> Option<&'a str> {
-        let event = current(&self.events, beat)?;
+    /// The text at `beat`, or `None` with no text events, as Phira shows RPE text events. Before a first event
+    /// that starts after beat 0, empty. During an event the text changes from `from` towards `to` as
+    /// [`tween_text`] says, with the event's easing; between events the last event's `to` holds as `tween_text`
+    /// gives it at the start, so without the `%P%` markers, and after the last event its `to` holds as written.
+    pub fn value(&self, beat: Rational) -> Option<Cow<'a, str>> {
+        let started = self.events.partition_point(|event| event.start <= beat);
+        let index = started.saturating_sub(1);
+        let event = *self.events.get(index)?;
         if before_late_start(event, beat) {
-            return Some("");
+            return Some(Cow::Borrowed(""));
         }
-        // An event with no length has changed as soon as it starts.
-        let value = if beat >= event.end && beat >= event.start {
-            &event.to
-        } else {
-            &event.from
+        let (EventValue::Text(from), EventValue::Text(to)) = (&event.from, &event.to) else {
+            return None;
         };
-        match value {
-            EventValue::Text(text) => Some(text),
-            _ => None,
+        // An event with no length has changed as soon as it starts.
+        if beat >= event.end && beat >= event.start {
+            return Some(match self.events.get(index + 1) {
+                Some(next) => match &next.from {
+                    EventValue::Text(next) => tween_text(to, next, 0.0),
+                    _ => Cow::Borrowed(to.as_str()),
+                },
+                None => Cow::Borrowed(to.as_str()),
+            });
         }
+        let length = event.end.checked_sub(event.start).ok();
+        let progress = beat
+            .checked_sub(event.start)
+            .ok()
+            .and_then(|elapsed| length.and_then(|length| elapsed.checked_div(length).ok()))
+            .map_or(0.0, Rational::to_f64)
+            .max(0.0);
+        let eased = event.easing.apply_over(progress, length.map_or(1.0, Rational::to_f64));
+        #[expect(clippy::cast_possible_truncation, reason = "Phira tweens text with an f32 progress")]
+        Some(tween_text(from, to, eased as f32))
     }
+}
+
+/// The text marker that makes a text event count between two numbers.
+const NUMBER_MARKER: &str = "%P%";
+
+/// The text `t` of the way from `from` to `to`, as Phira's RPE player tweens text:
+///
+/// - when both contain `%P%`, the numbers they hold without the markers count from one to the other, shown whole
+///   when both are whole and to three decimals otherwise (text that is not a number counts as 0);
+/// - when `from` is empty, `to` types out from its first character, and when `to` is empty, `from` (without
+///   `%P%`) is erased from its end;
+/// - when one starts with the other, the longer types out or is erased down to the shorter;
+/// - otherwise `from` holds, without `%P%`.
+///
+/// `t` is not clamped: a progress outside 0–1 goes on counting numbers, while typing never goes past the whole text.
+///
+/// ```
+/// use urg_urc::animation::tween_text;
+///
+/// assert_eq!(tween_text("", "Hello", 0.4), "He");
+/// assert_eq!(tween_text("Hello", "Hello world", 0.5), "Hello wo");
+/// assert_eq!(tween_text("%P%0", "%P%100", 0.25), "25");
+/// assert_eq!(tween_text("%P%0", "%P%1.5", 0.5), "0.750");
+/// assert_eq!(tween_text("left", "right", 0.9), "left");
+/// ```
+pub fn tween_text<'a>(from: &'a str, to: &'a str, t: f32) -> Cow<'a, str> {
+    if from.contains(NUMBER_MARKER) && to.contains(NUMBER_MARKER) {
+        let (from, to) = (from.replace(NUMBER_MARKER, ""), to.replace(NUMBER_MARKER, ""));
+        if t >= 1.0 {
+            return Cow::Owned(to);
+        }
+        if t <= 0.0 {
+            return Cow::Owned(from);
+        }
+        let (a, b): (f32, f32) = (from.parse().unwrap_or(0.0), to.parse().unwrap_or(0.0));
+        let value = a + t * (b - a);
+        return Cow::Owned(if a.fract() == 0.0 && b.fract() == 0.0 {
+            format!("{value:.0}")
+        } else {
+            format!("{value:.3}")
+        });
+    }
+    if from.is_empty() && to.is_empty() {
+        return Cow::Borrowed("");
+    }
+    if to.is_empty() {
+        let from = from.replace(NUMBER_MARKER, "");
+        return Cow::Owned(prefix(&from, from.chars().count(), 1.0 - t, f32::round).into_owned());
+    }
+    if from.is_empty() {
+        return prefix(to, to.chars().count(), t, f32::round);
+    }
+    let (from_length, to_length) = (from.chars().count(), to.chars().count());
+    if to.starts_with(from) {
+        return Cow::Borrowed(take(to, from_length + scaled(to_length - from_length, t, f32::floor)));
+    }
+    if from.starts_with(to) {
+        return Cow::Borrowed(take(
+            from,
+            to_length + scaled(from_length - to_length, 1.0 - t, f32::round),
+        ));
+    }
+    if from.contains(NUMBER_MARKER) {
+        return Cow::Owned(from.replace(NUMBER_MARKER, ""));
+    }
+    Cow::Borrowed(from)
+}
+
+/// The first `share` of `text`, `length` characters long, with the character count rounded by `round`.
+fn prefix(text: &str, length: usize, share: f32, round: fn(f32) -> f32) -> Cow<'_, str> {
+    Cow::Borrowed(take(text, scaled(length, share, round)))
+}
+
+/// `count` times `share`, rounded by `round`, and 0 when that is negative.
+fn scaled(count: usize, share: f32, round: fn(f32) -> f32) -> usize {
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "texts are short, and Phira counts their characters in f32 and casts back the same way"
+    )]
+    let scaled = round(count as f32 * share) as usize;
+    scaled
+}
+
+/// The first `count` characters of `text`, or all of it when it is shorter.
+fn take(text: &str, count: usize) -> &str {
+    text.char_indices().nth(count).map_or(text, |(end, _)| &text[..end])
 }
 
 /// Whether `beat` comes before `first`, the first event of an animation, and that event starts after beat 0, so

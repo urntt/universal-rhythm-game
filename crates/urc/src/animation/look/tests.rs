@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use urg_core::Rational;
 
 use super::*;
@@ -110,4 +112,38 @@ fn opacity_is_kept_as_summed_and_clamped_when_drawn() {
     let look = look(&line, Rational::ZERO);
     assert_eq!(look.alpha, -50.0);
     assert_eq!(look.opacity(), 0.0);
+}
+
+#[test]
+fn text_tweens_as_phira_shows_it() {
+    assert_eq!(tween_text("Hello", "", 0.4), "Hel");
+    assert_eq!(tween_text("%P%Hi", "", 0.0), "Hi");
+    assert_eq!(tween_text("Hello world", "Hello", 0.5), "Hello wo");
+    assert_eq!(tween_text("", "", 0.5), "");
+    assert_eq!(tween_text("%P%left", "right", 0.5), "left");
+    // Characters, not bytes, and never past the whole text.
+    assert_eq!(tween_text("", "判定线", 0.34), "判");
+    assert_eq!(tween_text("", "判定线", 2.0), "判定线");
+    assert_eq!(tween_text("", "判定线", -1.0), "");
+    // Numbers go on counting past the ends of the progress only inside it; at or past an end they are the end.
+    assert_eq!(tween_text("%P%10", "%P%x", 0.5), "5");
+    assert_eq!(tween_text("%P%1", "%P%3", 1.0), "3");
+    assert_eq!(tween_text("%P%1", "%P%3", -0.5), "1");
+}
+
+#[test]
+fn text_events_type_out_and_hold_between_events() {
+    let track_events = [text(0, 4, "", "Ready"), text(6, 8, "%P%3", "%P%1")];
+    let track = TextTrack::new(&track_events);
+    let at = |beat: Rational| track.value(beat).map(Cow::into_owned);
+    assert_eq!(at(Rational::ZERO).as_deref(), Some(""));
+    assert_eq!(at(Rational::from(2)).as_deref(), Some("Rea"));
+    assert_eq!(at(Rational::from(5)).as_deref(), Some("Ready"));
+    assert_eq!(at(Rational::from(7)).as_deref(), Some("2"));
+    // After the last event its end holds as written, as Phira's last keyframe does.
+    assert_eq!(at(Rational::from(9)).as_deref(), Some("%P%1"));
+
+    // Between events the end of the first holds without its markers.
+    let counted = [text(0, 1, "%P%0", "%P%5"), text(4, 5, "%P%5", "%P%9")];
+    assert_eq!(TextTrack::new(&counted).value(Rational::from(2)).as_deref(), Some("5"));
 }
