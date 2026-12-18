@@ -22,6 +22,8 @@
 //! ```
 
 use crate::falling::{AutoKinds, Limits};
+use crate::history::Playfield;
+use crate::mods::Mod;
 use crate::ring::{ButtonScheme, JudgeMode, Rules, Schemes, SlideScheme, Strictness, TouchScheme};
 
 /// The format number written into every preset. A preset with a higher number comes from a newer URG.
@@ -210,6 +212,50 @@ impl Preset {
         problems
     }
 
+    /// The mods a run with this preset on `playfield` records in its history (D283), so whether it counts toward
+    /// the personal best follows from the mod list alone: on the ring, a stricter level, windows and touch areas
+    /// that are not 1 and the Touches or slide paths played for the player; on judgment lines, windows that are not
+    /// 1 and the kinds of notes played for the player. A built-in preset records none.
+    #[must_use]
+    pub fn mods(&self, playfield: Playfield) -> Vec<Mod> {
+        let mut mods = Vec::new();
+        match playfield {
+            Playfield::Ring => {
+                if self.ring.strictness != Strictness::Normal {
+                    mods.push(Mod::Strict {
+                        level: self.ring.strictness,
+                    });
+                }
+                if (self.ring.windows - 1.0).abs() > f64::EPSILON {
+                    mods.push(Mod::Windows {
+                        scale: self.ring.windows,
+                    });
+                }
+                if (self.touch_area - 1.0).abs() > f64::EPSILON {
+                    mods.push(Mod::TouchArea { scale: self.touch_area });
+                }
+                let touches = self.ring.touch == TouchScheme::Auto;
+                let slides = self.ring.slide == SlideScheme::Auto;
+                if touches || slides {
+                    mods.push(Mod::RingAuto { touches, slides });
+                }
+            }
+            Playfield::Lines => {
+                if (self.falling.windows - 1.0).abs() > f64::EPSILON {
+                    mods.push(Mod::Windows {
+                        scale: self.falling.windows,
+                    });
+                }
+                if !self.falling.auto.is_none() {
+                    mods.push(Mod::AutoNotes {
+                        kinds: self.falling.auto,
+                    });
+                }
+            }
+        }
+        mods
+    }
+
     /// The area scale to judge Touches with on a device whose touch calibration has `calibrated`.
     #[must_use]
     pub fn area_scale(&self, calibrated: f64) -> f64 {
@@ -245,6 +291,36 @@ impl Preset {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mods;
+
+    #[test]
+    fn a_preset_records_its_rules_as_mods() {
+        let mut preset = Preset::named("Mine");
+        assert!(preset.mods(Playfield::Ring).is_empty() && preset.mods(Playfield::Lines).is_empty());
+        preset.ring.strictness = Strictness::Gachi;
+        preset.ring.slide = SlideScheme::Auto;
+        preset.touch_area = 1.5;
+        preset.falling.auto.drag = true;
+        let ring = preset.mods(Playfield::Ring);
+        assert_eq!(
+            ring,
+            [
+                Mod::Strict {
+                    level: Strictness::Gachi
+                },
+                Mod::TouchArea { scale: 1.5 },
+                Mod::RingAuto {
+                    touches: false,
+                    slides: true
+                },
+            ]
+        );
+        assert_eq!(mods::best_blockers(&ring), [1, 2]);
+        assert!(mods::plays_slides(&ring) && !mods::plays_touches(&ring));
+        let lines = preset.mods(Playfield::Lines);
+        assert_eq!(mods::auto_kinds(&lines), preset.falling.auto);
+        assert_eq!(mods::best_blockers(&lines), [0]);
+    }
 
     #[test]
     fn a_new_preset_has_the_built_in_rules_and_plays_by_key() {

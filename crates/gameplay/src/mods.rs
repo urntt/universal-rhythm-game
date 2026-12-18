@@ -95,6 +95,11 @@ pub enum Mod {
         /// How strict.
         level: Strictness,
     },
+    /// Make every touch area larger or smaller, the spatial tolerance of Touches (D283).
+    TouchArea {
+        /// The multiplier on the touch areas, above zero: above 1 is looser.
+        scale: f64,
+    },
     /// Widen or narrow every judgment window.
     Windows {
         /// The multiplier on the windows, above zero: above 1 is looser.
@@ -133,6 +138,14 @@ pub enum Mod {
     AutoNotes {
         /// The kinds played for the player.
         kinds: AutoKinds,
+    },
+    /// Ring Touches, slide paths or both are played for the player, as [`crate::ring::TouchScheme::Auto`] and
+    /// [`crate::ring::SlideScheme::Auto`] do (D283). A judgment preset that plays them records this mod on the run.
+    RingAuto {
+        /// Whether Touches and Touch Holds are played for the player.
+        touches: bool,
+        /// Whether slide paths are completed for the player.
+        slides: bool,
     },
     /// The game does the moving and the player does the pressing (D281): ring slide paths are completed for the
     /// player, as [`crate::ring::SlideScheme::Auto`] does, and judgment-line Drags and Flicks are played for the
@@ -212,8 +225,12 @@ impl Mod {
             | Self::HideLines
             | Self::HideSlideTracks
             | Self::TouchHighlight => Category::Visual,
-            Self::Strict { .. } | Self::Windows { .. } => Category::Difficulty,
-            Self::AutoPlay | Self::HumanPlay { .. } | Self::AutoNotes { .. } | Self::AutoPilot => Category::Auto,
+            Self::Strict { .. } | Self::Windows { .. } | Self::TouchArea { .. } => Category::Difficulty,
+            Self::AutoPlay
+            | Self::HumanPlay { .. }
+            | Self::AutoNotes { .. }
+            | Self::RingAuto { .. }
+            | Self::AutoPilot => Category::Auto,
             Self::AllBreak
             | Self::AllEx
             | Self::AllTouch
@@ -248,6 +265,8 @@ impl Mod {
             Self::Rate { rate, .. } => *rate < 1.0,
             Self::Windows { scale } => *scale > 1.0,
             Self::AutoNotes { kinds } => !kinds.is_none(),
+            Self::RingAuto { touches, slides } => *touches || *slides,
+            Self::TouchArea { scale } => *scale > 1.0,
             _ => false,
         }
     }
@@ -269,6 +288,7 @@ impl Mod {
             Self::FadeIn => "fade_in",
             Self::Strict { .. } => "strict",
             Self::Windows { .. } => "windows",
+            Self::TouchArea { .. } => "touch_area",
             Self::LineColor => "line_color",
             Self::NoteSize { .. } => "note_size",
             Self::Rainbow => "rainbow",
@@ -280,6 +300,7 @@ impl Mod {
             Self::HumanPlay { .. } => "human_play",
             Self::AutoNotes { .. } => "auto_notes",
             Self::AutoPilot => "auto_pilot",
+            Self::RingAuto { .. } => "ring_auto",
             Self::AllBreak => "all_break",
             Self::AllEx => "all_ex",
             Self::AllTouch => "all_touch",
@@ -299,7 +320,8 @@ impl Mod {
 /// Why a mod's settings were refused.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
 pub enum ModError {
-    /// A rate, note speed, window scale, note size or human play spread must be a finite number above zero.
+    /// A rate, note speed, window scale, touch area scale, note size or human play spread must be a finite number
+    /// above zero.
     #[error("mod {index} ({name}) needs a finite number above zero, not {value}")]
     NotPositive {
         /// The place of the mod in the list.
@@ -349,13 +371,15 @@ pub struct Conflict {
 ///
 /// # Errors
 ///
-/// [`ModError::NotPositive`] for the first rate, note speed, window scale, note size or human play spread that is
-/// not a finite number above zero.
+/// [`ModError::NotPositive`] for the first rate, note speed, window scale, touch area scale, note size or human
+/// play spread that is not a finite number above zero.
 pub fn check(mods: &[Mod]) -> Result<(), ModError> {
     for (index, item) in mods.iter().enumerate() {
         let value = match item {
             Mod::Rate { rate, .. } => *rate,
-            Mod::NoteSpeed { scale } | Mod::Windows { scale } | Mod::NoteSize { scale } => *scale,
+            Mod::NoteSpeed { scale } | Mod::Windows { scale } | Mod::NoteSize { scale } | Mod::TouchArea { scale } => {
+                *scale
+            }
             Mod::HumanPlay { spread, .. } => *spread,
             _ => continue,
         };
@@ -418,9 +442,17 @@ pub fn auto_kinds(mods: &[Mod]) -> AutoKinds {
 }
 
 /// Whether the mods complete ring slide paths for the player, so the ring judge takes
-/// [`crate::ring::SlideScheme::Auto`]: with [`Mod::AutoPilot`].
+/// [`crate::ring::SlideScheme::Auto`]: with [`Mod::AutoPilot`] or a [`Mod::RingAuto`] for slides.
 pub fn plays_slides(mods: &[Mod]) -> bool {
-    mods.iter().any(|item| matches!(item, Mod::AutoPilot))
+    mods.iter()
+        .any(|item| matches!(item, Mod::AutoPilot | Mod::RingAuto { slides: true, .. }))
+}
+
+/// Whether the mods play ring Touches for the player, so the ring judge takes
+/// [`crate::ring::TouchScheme::Auto`]: with a [`Mod::RingAuto`] for Touches.
+pub fn plays_touches(mods: &[Mod]) -> bool {
+    mods.iter()
+        .any(|item| matches!(item, Mod::RingAuto { touches: true, .. }))
 }
 
 fn clash(a: &Mod, b: &Mod) -> Option<Clash> {
@@ -639,5 +671,15 @@ mod tests {
             }
         );
         assert!(auto_kinds(&[Mod::AutoPlay, Mod::Hidden]).is_none());
+        let touches = Mod::RingAuto {
+            touches: true,
+            slides: false,
+        };
+        assert!(plays_touches(std::slice::from_ref(&touches)) && !plays_slides(std::slice::from_ref(&touches)));
+        assert_eq!((touches.name(), touches.makes_easier()), ("ring_auto", true));
+        let area = Mod::TouchArea { scale: 1.5 };
+        assert_eq!((area.category(), area.makes_easier()), (Category::Difficulty, true));
+        assert!(!Mod::TouchArea { scale: 0.8 }.makes_easier());
+        assert!(check(&[Mod::TouchArea { scale: 0.0 }]).is_err());
     }
 }

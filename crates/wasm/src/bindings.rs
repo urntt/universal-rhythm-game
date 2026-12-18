@@ -123,11 +123,12 @@ fn touch_calibration(json: &str) -> Result<urg_input::touch::Calibration, JsErro
 }
 
 /// Checks a combination of mods, a JSON array such as `[{"mod": "hidden"}, {"mod": "rate", "rate": 1.5}]`, and
-/// gives JSON `{"conflicts", "blockers", "counts_for_best", "categories", "auto_kinds", "plays_slides"}`: each
-/// conflict names the places of two mods that cannot be on together and why (`twice`, `same_cover` or `opposite`),
-/// `blockers` the places of the mods that keep a run out of the personal best, `auto_kinds` the kinds of
-/// judgment-line notes played for the player, to pass to `keyJudge`, and `plays_slides` whether ring slide paths
-/// are completed for the player. Throws for JSON that is not such an array or a rate, note speed, window scale,
+/// gives JSON `{"conflicts", "blockers", "counts_for_best", "categories", "auto_kinds", "plays_slides",
+/// "plays_touches"}`: each conflict names the places of two mods that cannot be on together and why (`twice`,
+/// `same_cover` or `opposite`), `blockers` the places of the mods that keep a run out of the personal best,
+/// `auto_kinds` the kinds of judgment-line notes played for the player, to pass to `keyJudge`, and `plays_slides`
+/// and `plays_touches` whether ring slide paths and Touches are played for the player, to pick the `auto` schemes
+/// of `ringJudge`. Throws for JSON that is not such an array or a rate, note speed, window scale, touch area scale,
 /// note size or human play spread that is not a finite number above zero.
 #[wasm_bindgen(js_name = checkMods)]
 pub fn check_mods(mods: &str) -> Result<String, JsError> {
@@ -951,11 +952,13 @@ pub fn open_share_link(address: &str) -> Result<String, JsError> {
     serde_json::to_string(&opened).map_err(|error| js_error(&error.into()))
 }
 
-/// Reads a saved or shared judgment preset (D184), as JSON `{preset, problems}`. `preset` has every setting filled
-/// in: `{format, name, ring: {mode, strictness, windows, buttons, touch, slide}, falling: {windows}, touch_area}`,
-/// with the names `ringJudge` takes, so a page passes `ring` to `ringJudge` and `falling.windows` to `keyJudge`.
-/// `problems` lists `name`, `ring_windows`, `falling_windows` and `touch_area` when they are out of range. Throws
-/// for text that is not a preset or a preset from a newer format.
+/// Reads a saved or shared judgment preset (D184), as JSON `{preset, problems, ring_mods, lines_mods}`. `preset` has
+/// every setting filled in: `{format, name, ring: {mode, strictness, windows, buttons, touch, slide}, falling:
+/// {windows, auto}, touch_area}`, with the names `ringJudge` takes, so a page passes `ring` to `ringJudge` and
+/// `falling.windows` and `falling.auto` to `keyJudge`; `auto` is left out when no kind is played for the player.
+/// `problems` lists `name`, `ring_windows`, `falling_windows` and `touch_area` when they are out of range.
+/// `ring_mods` and `lines_mods` are the mods a run with the preset records on each playfield, as `checkMods` takes
+/// them (D283). Throws for text that is not a preset or a preset from a newer format.
 #[wasm_bindgen(js_name = readJudgePreset)]
 pub fn read_judge_preset(text: &str) -> Result<String, JsError> {
     let view = crate::read_judge_preset(text).map_err(|error| js_error(&error))?;

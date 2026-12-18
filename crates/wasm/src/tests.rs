@@ -1348,7 +1348,7 @@ fn mods_are_checked_from_json() {
     assert!(checked.auto_kinds.is_none() && !checked.plays_slides);
     let pilot = crate::check_mods(r#"[{"mod": "auto_pilot"}]"#).expect("auto pilot");
     assert!(pilot.auto_kinds.drag && pilot.auto_kinds.flick && !pilot.auto_kinds.tap);
-    assert!(pilot.plays_slides);
+    assert!(pilot.plays_slides && !pilot.plays_touches);
     assert!(matches!(
         crate::check_mods(r#"[{"mod": "flashlight"}]"#),
         Err(ApiError::Mods(_))
@@ -2126,6 +2126,8 @@ fn a_judgment_preset_reads_with_its_problems() {
     let view = crate::read_judge_preset(r#"{"format":0,"name":"Mine","falling":{"windows":3}}"#).unwrap();
     assert_eq!(view.preset.format, urg_gameplay::presets::FORMAT);
     assert_eq!(view.problems, [urg_gameplay::presets::Problem::FallingWindows]);
+    assert!(view.ring_mods.is_empty());
+    assert_eq!(view.lines_mods, [urg_gameplay::mods::Mod::Windows { scale: 3.0 }]);
     assert!(matches!(
         crate::read_judge_preset(r#"{"format":9}"#),
         Err(ApiError::Preset(urg_gameplay::presets::PresetError::Newer(9)))

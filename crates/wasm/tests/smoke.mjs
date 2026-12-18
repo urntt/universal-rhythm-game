@@ -402,6 +402,7 @@ assert.equal(modCheck.plays_slides, false);
 const pilotCheck = JSON.parse(urg.checkMods(JSON.stringify([{ mod: "auto_pilot" }])));
 assert.deepEqual(pilotCheck.auto_kinds, { tap: false, hold: false, drag: true, flick: true });
 assert.equal(pilotCheck.plays_slides, true);
+assert.equal(pilotCheck.plays_touches, false);
 assert.throws(() => urg.checkMods(JSON.stringify([{ mod: "windows", scale: 0 }])), /finite number above zero/);
 const run = (playedAt, score, mods) => JSON.stringify({
     played_at: playedAt, chart: "hash", playfield: "ring", system: "achievement", score, mods,
@@ -1243,6 +1244,8 @@ const presetView = JSON.parse(urg.readJudgePreset(JSON.stringify({ name: "Wide",
 assert.equal(presetView.preset.format, 1);
 assert.equal(presetView.preset.ring.touch, "keys");
 assert.deepEqual(presetView.problems, []);
+assert.deepEqual(presetView.ring_mods, [{ mod: "windows", scale: 1.5 }]);
+assert.deepEqual(presetView.lines_mods, []);
 const presetRing = presetView.preset.ring;
 assert.ok(
     urg.Chart.read(simai).ringJudge(

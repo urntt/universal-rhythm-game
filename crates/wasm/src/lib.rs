@@ -3452,6 +3452,8 @@ pub struct ModCheckJson {
     pub auto_kinds: urg_gameplay::falling::AutoKinds,
     /// Whether the mods complete ring slide paths for the player, as `urg_gameplay::mods::plays_slides` says.
     pub plays_slides: bool,
+    /// Whether the mods play ring Touches for the player, as `urg_gameplay::mods::plays_touches` says (D283).
+    pub plays_touches: bool,
 }
 
 /// The cards of `cards`, a JSON array of library cards, that `query`, a JSON library query, finds in the play
@@ -5039,6 +5041,10 @@ pub struct PresetView {
     pub preset: urg_gameplay::presets::Preset,
     /// The settings out of range.
     pub problems: Vec<urg_gameplay::presets::Problem>,
+    /// The mods a run with the preset records on the ring, as `Preset::mods` gives them (D283).
+    pub ring_mods: Vec<urg_gameplay::mods::Mod>,
+    /// The mods a run with the preset records on judgment lines.
+    pub lines_mods: Vec<urg_gameplay::mods::Mod>,
 }
 
 /// Reads a saved or shared judgment preset (D184).
@@ -5050,7 +5056,14 @@ pub fn read_judge_preset(text: &str) -> Result<PresetView, ApiError> {
     let mut preset = urg_gameplay::presets::Preset::from_json(text)?;
     preset.format = urg_gameplay::presets::FORMAT;
     let problems = preset.check();
-    Ok(PresetView { preset, problems })
+    let ring_mods = preset.mods(urg_gameplay::history::Playfield::Ring);
+    let lines_mods = preset.mods(urg_gameplay::history::Playfield::Lines);
+    Ok(PresetView {
+        preset,
+        problems,
+        ring_mods,
+        lines_mods,
+    })
 }
 
 /// The options of an embedded `<urg-player>` from its attributes (`embed`, D158).
@@ -5512,7 +5525,7 @@ pub fn restore_library_place(
 /// # Errors
 ///
 /// Returns [`ApiError::Mods`] for JSON that is not such an array and [`ApiError::ModSettings`] for a rate, note
-/// speed, window scale, note size or human play spread that is not a finite number above zero.
+/// speed, window scale, touch area scale, note size or human play spread that is not a finite number above zero.
 pub fn check_mods(json: &str) -> Result<ModCheckJson, ApiError> {
     let mods: Vec<urg_gameplay::mods::Mod> = serde_json::from_str(json).map_err(ApiError::Mods)?;
     urg_gameplay::mods::check(&mods)?;
@@ -5524,6 +5537,7 @@ pub fn check_mods(json: &str) -> Result<ModCheckJson, ApiError> {
         categories: mods.iter().map(urg_gameplay::mods::Mod::category).collect(),
         auto_kinds: urg_gameplay::mods::auto_kinds(&mods),
         plays_slides: urg_gameplay::mods::plays_slides(&mods),
+        plays_touches: urg_gameplay::mods::plays_touches(&mods),
     })
 }
 
