@@ -319,6 +319,7 @@
 | D289 | 触屏输入可以记录和重放：`replay::Touch`（`down`、`move`、`up`）、`TouchJudge::take`、`replay::play_touches`；`TouchJudge::auto_touches` 给出全 Perfect 的自动演示触点，`replay::humanize_touches` 按笔整体平移得到拟人版本；网页库 `touchJudge` 增加 `touches()`、`replay()`、`autoTouches()` 和 `humanTouches()` | 回放、重新判定和自动演示是 VISION 对所有玩法的要求，按键判定已有，触屏判定补齐；Drag 用“未按下即移动”接住，避免新触摸按 Phira 规则抢到附近的 Tap；以整笔为单位平移，保证一笔之内的移动轨迹和按住时长不变 |
 | D290 | 触屏判定补齐按键判定已有的功能：`TouchJudge::with_auto`（指定种类自动判 Perfect，触点越过它们）、`slide_grade`、`slide_check_points`；星星评级的计算提为 `falling::slide_grade` 和 `falling::slide_check_points`，网页库的 `slideGrade`、`slideShare` 和 `sourceScore` 改为按判定结果计算；网页库 `touchJudge` 增加 `auto` 参数和 `compareWith`、`slideGrade`、`slideShare`、`sourceScore` | 触屏是判定线谱面的主要操作方式，转换来的圆环式谱面用触屏游玩时也应能按原谱结算、使用辅助 Mod 和重新判定；按判定结果计算使两种判定共用同一套规则，避免分叉 |
 | D291 | 触屏判定的固定网格只在检查可能改变结果的时刻进行：有 Hold 按住或 Drag 在窗口内时，只在其判定线运动期间、或触点状态与音符状态不一致时检查；有滑动中的触点时，只在可能被它选中的 Drag 或 Flick 进入范围后检查；判定线是否静止由 `Poser::judge_pose_still_until` 按事件给出（含父线链和判定专用运动）。自动演示的 Hold 跟随触点也跳过判定线静止的时段 | 每秒 240 次的网格在超长 Hold（或较远的音符）按住到结束时会让 `finish` 的耗时与谱面长度成正比；跳过的检查都不改变状态，计时器和输入仍按时间顺序穿插，因此判定结果与逐点检查完全相同，测试中对比了逐点检查与跳过后的结果 |
+| D292 | 模糊测试 `judges` 目标同时运行触屏判定：同一组按键输入转成触点（每个键对应画布上八个竖条之一，按下即落指，已按下时再按则移到下一条，松开即抬起），要求每个音符恰好判定一次、在输入之间更新不改变结果，自动演示和拟人化自动演示都能判定每个音符且抬起所有触点 | 触屏判定的状态和定时器比按键判定更多，D291 的跳过检查也需要在任意谱面上验证；沿用已有的输入编码，旧种子仍然有效 |
 
 ## 参考项目
 

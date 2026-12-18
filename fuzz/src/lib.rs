@@ -221,6 +221,10 @@ const MAX_INPUTS: usize = 512;
 /// The byte after the zero, which comes before the inputs, picks the rate, the button, Touch and Slide schemes and
 /// the judge mode of the ring judge, and the number of zones of the line judge, each key playing a zone.
 ///
+/// The touch judge of the judgment lines gets the same inputs as touches: each key is a touch across one of eight
+/// strips of the canvas, going down where its key is pressed, moving one strip over when its key is pressed again
+/// while it is down, and going up where its key is released.
+///
 /// Every part must be judged exactly once after the judge finishes, and the judgments must not change when the
 /// judge is also updated between the inputs.
 pub fn exercise_judges(input: &[u8]) {
@@ -292,6 +296,7 @@ pub fn exercise_judges(input: &[u8]) {
                 LineZones::SourceKeys(&report.source_keys(chart)),
                 &inputs,
             );
+            play_touches(chart, rate, limits, &inputs);
         }
     }
 }
@@ -491,6 +496,96 @@ fn play_lines(
         auto.judgments().len(),
         auto.note_count(),
         "auto play judges every line note once"
+    );
+}
+
+/// Plays the judgment lines of `chart` with the touch judge, the key inputs being touches as [`exercise_judges`]
+/// says.
+fn play_touches(chart: &urg_urc::Chart, rate: f64, limits: urg_gameplay::falling::Limits, inputs: &[(u8, bool, f64)]) {
+    use urg_gameplay::falling::TouchJudge;
+    use urg_gameplay::replay::Touch;
+    let Some(lines) = &chart.lines else {
+        return;
+    };
+    let strip = |strip: u8| (f64::from(strip % 8) + 0.5) / 8.0 - 0.5;
+    let mut down = std::collections::BTreeMap::new();
+    let touches: Vec<Touch> = inputs
+        .iter()
+        .filter_map(|&(key, is_press, at)| {
+            let id = u64::from(key);
+            let place = |strip_index: u8| strip(strip_index) * lines.canvas_width;
+            match (is_press, down.get(&key).copied()) {
+                (true, None) => {
+                    down.insert(key, key);
+                    Some(Touch::Down {
+                        id,
+                        at,
+                        x: place(key),
+                        y: 0.0,
+                    })
+                }
+                (true, Some(on)) => {
+                    let next = on.wrapping_add(1);
+                    down.insert(key, next);
+                    Some(Touch::Move {
+                        id,
+                        at,
+                        x: place(next),
+                        y: 0.0,
+                    })
+                }
+                (false, Some(_)) => {
+                    down.remove(&key);
+                    Some(Touch::Up { id, at })
+                }
+                (false, None) => None,
+            }
+        })
+        .collect();
+    let judge = || TouchJudge::with_limits(chart, rate, limits).expect("a valid rate and windows");
+    let run = |updates: &[f64]| {
+        let mut judge = judge();
+        let mut next = 0;
+        for touch in &touches {
+            while next < updates.len() && updates[next] <= touch.at() {
+                judge.advance(updates[next]);
+                next += 1;
+            }
+            judge.take(touch).expect("touches in time order");
+        }
+        judge.finish();
+        judge
+    };
+    let plain = run(&[]);
+    assert_eq!(
+        plain.judgments().len(),
+        plain.note_count(),
+        "every line note is judged once by touch"
+    );
+    let updated = run(&updates(inputs));
+    assert_eq!(
+        plain.judgments(),
+        updated.judgments(),
+        "touch judgments do not depend on updates"
+    );
+    let mut auto = judge();
+    let auto_touches = auto.auto_touches();
+    urg_gameplay::replay::play_touches(&mut auto, &auto_touches).expect("auto touches are in time order");
+    assert_eq!(auto.touches_down(), 0, "auto play lifts every touch");
+    auto.finish();
+    assert_eq!(
+        auto.judgments().len(),
+        auto.note_count(),
+        "auto play judges every line note once by touch"
+    );
+    let human = urg_gameplay::replay::humanize_touches(&auto_touches, 1, 0.05);
+    let mut humanized = judge();
+    urg_gameplay::replay::play_touches(&mut humanized, &human).expect("humanized touches are in time order");
+    humanized.finish();
+    assert_eq!(
+        humanized.judgments().len(),
+        humanized.note_count(),
+        "humanized auto play judges every line note once by touch"
     );
 }
 
