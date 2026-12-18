@@ -273,6 +273,18 @@ fn a_report_exports_as_text_and_reads_back_as_json() {
     let minimal: Report =
         serde_json::from_str(r#"{"id": "r", "kind": "diagnostic", "created_at": 0, "version": "1"}"#).unwrap();
     assert_eq!(minimal.upload, Upload::NotUploaded);
+    let mut told = minimal;
+    told.description = "the song stopped".into();
+    told.steps = "play any song".into();
+    let text = told.to_text();
+    assert!(text.starts_with("URG diagnostic report r\n"), "{text}");
+    assert!(
+        text.contains("\n[description]\nthe song stopped\n\n[steps]\nplay any song\n"),
+        "{text}"
+    );
+    assert!(!text.contains("[environment]") && !text.contains("[log]"), "{text}");
+    let text = told.without(&[crate::report::Part::Description]).to_text();
+    assert!(!text.contains("[description]") && text.contains("[steps]"), "{text}");
 }
 
 #[test]

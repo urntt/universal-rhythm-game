@@ -310,6 +310,44 @@ mod tests {
     }
 
     #[test]
+    fn info_files_of_the_wrong_shape_are_refused_and_odd_lines_are_skipped() {
+        let codes = |diagnostics: &[Diagnostic]| diagnostics.iter().map(|d| d.code.clone()).collect::<Vec<_>>();
+        assert!(parse("info.yml", b"~\n", &mut Vec::new()).unwrap().is_empty());
+        for (name, text) in [
+            ("info.yml", &b"- a list\n"[..]),
+            ("info.yml", b"name: [unclosed\n"),
+            ("info.txt", b"Name: no header\n"),
+            ("info.csv", b"\n,\n"),
+            ("info.csv", b"Name\n"),
+            ("info.json", b"{}"),
+        ] {
+            assert!(
+                matches!(parse(name, text, &mut Vec::new()), Err(FormatError::Unreadable { .. })),
+                "{name}: {}",
+                String::from_utf8_lossy(text)
+            );
+        }
+        let mut diagnostics = Vec::new();
+        let map = parse(
+            "info.txt",
+            b"#\n\nName: Song\nno colon\nAspectRatio: wide\n",
+            &mut diagnostics,
+        )
+        .unwrap();
+        assert_eq!(map.len(), 1);
+        assert_eq!(map["name"], "Song");
+        assert_eq!(codes(&diagnostics), ["pez.invalid_info_line", "pez.invalid_info_value"]);
+        // A last record with no line break after it is read.
+        let map = parse("info.csv", b"Name,BackgroundDim\nSong,0.5", &mut Vec::new()).unwrap();
+        assert_eq!(map["backgroundDim"], 0.5);
+        // A lone surrogate in UTF-16 is replaced.
+        let utf16: Vec<u8> = [0xff, 0xfe, b'a', 0, b':', 0, b' ', 0, b'b', 0, 0x00, 0xd8, b'\n', 0].to_vec();
+        let mut diagnostics = Vec::new();
+        assert_eq!(parse("info.yml", &utf16, &mut diagnostics).unwrap()["a"], "b\u{fffd}");
+        assert_eq!(codes(&diagnostics), ["pez.invalid_info_text"]);
+    }
+
+    #[test]
     fn difficulty_comes_from_the_trailing_number() {
         assert_eq!(difficulty_of("IN Lv.13"), Some(13.0));
         assert_eq!(difficulty_of("15.7"), Some(15.7));

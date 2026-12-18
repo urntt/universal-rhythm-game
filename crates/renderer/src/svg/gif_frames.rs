@@ -102,6 +102,16 @@ pub(super) mod tests {
     /// A 2 × 1 GIF of three frames: red on the left, then green on the right over it, then blue on the left after
     /// the green frame is cleared.
     pub(crate) fn three_frames() -> Vec<u8> {
+        gif_of(&[
+            (0, 0, DisposalMethod::Keep),
+            (1, 1, DisposalMethod::Background),
+            (0, 2, DisposalMethod::Keep),
+        ])
+    }
+
+    /// A 2 × 1 GIF of one-pixel frames, each at its left edge, in its palette color (red, green, blue), and with
+    /// its disposal; the delays are 10, 20, 30 and so on hundredths of a second.
+    fn gif_of(frames: &[(u16, u8, DisposalMethod)]) -> Vec<u8> {
         let mut gif = Vec::new();
         {
             let palette = [255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0];
@@ -115,17 +125,33 @@ pub(super) mod tests {
                 buffer: std::borrow::Cow::Owned(vec![index]),
                 ..gif::Frame::default()
             };
-            encoder
-                .write_frame(&frame(0, 0, 10, DisposalMethod::Keep))
-                .expect("a frame");
-            encoder
-                .write_frame(&frame(1, 1, 20, DisposalMethod::Background))
-                .expect("a frame");
-            encoder
-                .write_frame(&frame(0, 2, 30, DisposalMethod::Keep))
-                .expect("a frame");
+            for (delay, &(left, index, dispose)) in (10..).step_by(10).zip(frames) {
+                encoder
+                    .write_frame(&frame(left, index, delay, dispose))
+                    .expect("a frame");
+            }
         }
         gif
+    }
+
+    /// The RGBA rows of `png`, each after its filter byte.
+    fn pixels(png: &[u8]) -> Vec<u8> {
+        let length = u32::from_be_bytes(png[33..37].try_into().expect("four bytes")) as usize;
+        assert_eq!(&png[37..41], b"IDAT");
+        miniz_oxide::inflate::decompress_to_vec_zlib(&png[41..41 + length]).expect("the pixels")
+    }
+
+    #[test]
+    fn a_frame_to_be_restored_leaves_what_was_below_it() {
+        // Red on the left; green over it, to be taken away again; then blue on the right.
+        let gif = gif_of(&[
+            (0, 0, DisposalMethod::Keep),
+            (0, 1, DisposalMethod::Previous),
+            (1, 2, DisposalMethod::Keep),
+        ]);
+        let frames = frames(&gif).expect("the frames");
+        assert_eq!(pixels(&frames[1].png), [0, 0, 255, 0, 255, 0, 0, 0, 0]);
+        assert_eq!(pixels(&frames[2].png), [0, 255, 0, 0, 255, 0, 0, 255, 255]);
     }
 
     #[test]
@@ -137,11 +163,6 @@ pub(super) mod tests {
         );
         assert!(frames.iter().all(|frame| frame.png.starts_with(b"\x89PNG\r\n\x1a\n")));
         assert_eq!(&frames[0].png[12..16], b"IHDR");
-        let pixels = |png: &[u8]| {
-            let length = u32::from_be_bytes(png[33..37].try_into().expect("four bytes")) as usize;
-            assert_eq!(&png[37..41], b"IDAT");
-            miniz_oxide::inflate::decompress_to_vec_zlib(&png[41..41 + length]).expect("the pixels")
-        };
         assert_eq!(pixels(&frames[0].png), [0, 255, 0, 0, 255, 0, 0, 0, 0]);
         assert_eq!(pixels(&frames[1].png), [0, 255, 0, 0, 255, 0, 255, 0, 255]);
         // The green frame was cleared before the blue one was drawn.

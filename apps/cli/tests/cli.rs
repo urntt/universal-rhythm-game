@@ -138,6 +138,16 @@ fn validate_keeps_going_past_unreadable_simai_notes() {
         found.iter().filter(|code| *code == "simai.unreadable_note").count() >= 2,
         "{found:?}"
     );
+    // The notes kept as raw text are counted apart from the notes that were read.
+    let info = urg(&["info", path(&samples().join("broken"))]);
+    assert!(info.status.success());
+    let text = String::from_utf8_lossy(&info.stdout);
+    assert!(
+        text.contains("  Ring: 2 tap, 0 hold, 0 touch, 0 touch hold, 0 slide (0 break), 4 unreadable\n"),
+        "{text}"
+    );
+    let info = json(&urg(&["info", "--json", path(&samples().join("broken"))]));
+    assert_eq!(info["charts"][0]["ring"]["raw"], 4);
 }
 
 #[test]
