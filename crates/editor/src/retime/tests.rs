@@ -342,7 +342,7 @@ proptest::proptest! {
         let mut tempo = vec![TempoChange { beat: Rational::ZERO, bpm: rational(bpm) }];
         let mut beat = Rational::ZERO;
         for (step, steps, bpm, den) in changes {
-            beat = beat + rational((step, steps));
+            beat += rational((step, steps));
             tempo.push(TempoChange { beat, bpm: rational((bpm, den)) });
         }
         let new = Timing {
