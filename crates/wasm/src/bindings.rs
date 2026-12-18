@@ -2423,6 +2423,20 @@ impl JsChart {
         serde_json::to_string(&poses).map_err(|error| js_error(&error.into()))
     }
 
+    /// How each judgment line of the chart with the ID `chart`, or of the first chart, looks at `beat`, as JSON
+    /// `[{id, alpha, scale_x, scale_y, color, text, incline}]` in the chart's order (D261). `alpha` is the opacity
+    /// summed over the layers, 255 for opaque and 255 with no opacity events, not clamped; `color` is `[r, g, b]` or
+    /// `null` for the player's own line color; `text` is the text drawn instead of the line or `null`. `inputs` is as
+    /// `linePoses` takes it. Throws for a beat that is not a finite number or `inputs` that can't be read.
+    #[wasm_bindgen(js_name = lineLooks)]
+    pub fn line_looks(&self, beat: f64, chart: Option<String>, inputs: Option<String>) -> Result<String, JsError> {
+        let looks = self
+            .0
+            .line_looks(chart.as_deref(), beat, inputs.as_deref())
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&looks).map_err(|error| js_error(&error.into()))
+    }
+
     /// How far each judgment line of the chart with the ID `chart`, or of the first chart, has scrolled from beat 0
     /// to `beat`, in canvas units, as a JSON array in the chart's order of lines (D245). A note is drawn above its
     /// line by the difference between the distance at its beat and now. Throws for a beat that is not a finite number.

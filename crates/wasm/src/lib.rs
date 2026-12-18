@@ -1703,6 +1703,38 @@ impl Chart {
             .collect())
     }
 
+    /// How each judgment line of a chart looks at `beat` (`urg_urc::animation::look`, D261): its opacity, scale,
+    /// color, text and tilt, while the game is as `inputs` says (as for [`Chart::line_poses`]), in the order of the
+    /// chart's lines. A chart without judgment lines gives none. See [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`], [`ApiError::PoseBeat`] for a beat that is not a finite number and
+    /// [`ApiError::PlayState`] when `inputs` can't be read.
+    pub fn line_looks(
+        &self,
+        chart: Option<&str>,
+        beat: f64,
+        inputs: Option<&str>,
+    ) -> Result<Vec<LineLookView>, ApiError> {
+        let chart = self.chart(chart)?;
+        let beat = urg_core::Rational::from_f64_decimal(beat).map_err(ApiError::PoseBeat)?;
+        let inputs = inputs
+            .map(serde_json::from_str::<urg_urc::expression::Inputs>)
+            .transpose()
+            .map_err(ApiError::PlayState)?
+            .unwrap_or_default();
+        Ok(chart
+            .lines
+            .iter()
+            .flat_map(|playfield| &playfield.lines)
+            .map(|line| LineLookView {
+                id: line.id.0,
+                look: urg_urc::animation::look_with(line, beat, inputs),
+            })
+            .collect())
+    }
+
     /// How far each judgment line of a chart has scrolled from beat 0 to `beat`, in canvas units, in the order of the
     /// chart's lines (`urg_urc::scroll`, D245). A note on a line is drawn above it by the difference between this
     /// distance at the note's beat and now. A chart without judgment lines gives none. See [`Chart::chart`] for how
@@ -4145,6 +4177,16 @@ pub struct LinePoseView {
     pub judge_y: f64,
     /// How the line is turned for judgment.
     pub judge_rotation: f64,
+}
+
+/// How a judgment line looks at one beat, as [`Chart::line_looks`] gives it (D261).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct LineLookView {
+    /// The line's ID.
+    pub id: u64,
+    /// The look.
+    #[serde(flatten)]
+    pub look: urg_urc::animation::LineLook,
 }
 
 /// The value of an easing expression, as [`expression_value`] gives it.

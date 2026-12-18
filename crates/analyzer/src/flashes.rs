@@ -22,8 +22,8 @@ use serde::Serialize;
 use urg_core::Rational;
 use urg_playback::Timeline;
 use urg_urc::Chart;
-use urg_urc::animation::Track;
-use urg_urc::line::{Event, EventValue, JudgeLine};
+use urg_urc::animation::{ColorTrack, Track};
+use urg_urc::line::JudgeLine;
 
 /// How often a line is sampled, in beats: 1/64 of a beat is about 1/43 of a second at 90 BPM and finer at any
 /// faster tempo.
@@ -83,18 +83,12 @@ pub fn flashes(chart: &Chart) -> Vec<FlashStretch> {
 fn samples(line: &JudgeLine, timeline: &Timeline, budget: &mut usize) -> Vec<(f64, f64)> {
     let alpha: Vec<Track<'_>> = line.layers.iter().map(|layer| Track::new(&layer.alpha)).collect();
     let has_alpha = line.layers.iter().any(|layer| !layer.alpha.is_empty());
-    let mut colors: Vec<&Event> = line
-        .extended
-        .color
-        .iter()
-        .filter(|event| matches!((&event.from, &event.to), (EventValue::Color(_), EventValue::Color(_))))
-        .collect();
-    colors.sort_by_key(|event| event.start);
+    let colors = ColorTrack::new(&line.extended.color);
     let mut spans: Vec<(Rational, Rational)> = line
         .layers
         .iter()
         .flat_map(|layer| &layer.alpha)
-        .chain(colors.iter().copied())
+        .chain(colors.events().iter().copied())
         .map(|event| (event.start, event.end.max(event.start)))
         .collect();
     spans.sort_unstable();
@@ -106,7 +100,9 @@ fn samples(line: &JudgeLine, timeline: &Timeline, budget: &mut usize) -> Vec<(f6
         } else {
             1.0
         };
-        let luminance = color_at(&colors, beat).map_or(1.0, relative_luminance);
+        let luminance = colors
+            .value(beat)
+            .map_or(1.0, |color| relative_luminance(color.map(|channel| channel / 255.0)));
         out.push((timeline.seconds_at(beat), opacity * luminance));
     };
     // The last beat sampled, so that overlapping events are not sampled twice.
@@ -137,36 +133,6 @@ fn samples(line: &JudgeLine, timeline: &Timeline, budget: &mut usize) -> Vec<(f6
         }
     }
     out
-}
-
-/// The color at `beat` from color events sorted by start, or `None` without any.
-fn color_at(events: &[&Event], beat: Rational) -> Option<[f64; 3]> {
-    let started = events.partition_point(|event| event.start <= beat);
-    let event = events.get(started.saturating_sub(1))?;
-    let (EventValue::Color(from), EventValue::Color(to)) = (&event.from, &event.to) else {
-        return None;
-    };
-    let progress = if beat <= event.start {
-        0.0
-    } else if beat >= event.end {
-        1.0
-    } else {
-        beat.checked_sub(event.start)
-            .and_then(|elapsed| {
-                event
-                    .end
-                    .checked_sub(event.start)
-                    .and_then(|length| elapsed.checked_div(length))
-            })
-            .map_or(1.0, Rational::to_f64)
-    };
-    let length = event.end.checked_sub(event.start).map_or(1.0, Rational::to_f64);
-    let eased = event.easing.apply_over(progress, length);
-    let mix = |channel: usize| {
-        let (a, b) = (f64::from(from[channel]), f64::from(to[channel]));
-        (a + (b - a) * eased).clamp(0.0, 255.0) / 255.0
-    };
-    Some([mix(0), mix(1), mix(2)])
 }
 
 /// The relative luminance of an sRGB color with channels from 0 to 1, as WCAG defines it.
@@ -275,6 +241,7 @@ pub fn steady_at(stretches: &[FlashStretch], line: usize, seconds: f64) -> Optio
 #[cfg(test)]
 mod tests {
     use urg_urc::ChartFormat;
+    use urg_urc::line::{Event, EventValue};
 
     use super::*;
 

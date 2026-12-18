@@ -222,6 +222,11 @@ assert.deepEqual(
     [[-250, -250], [-150, -150]],
 );
 assert.throws(() => posed.linePoses(Number.NaN), /beat to pose/);
+const looks = JSON.parse(posed.lineLooks(0));
+assert.equal(looks.length, 2);
+assert.ok(looks.every((look) => typeof look.alpha === "number" && "color" in look && "text" in look));
+assert.deepEqual(JSON.parse(urg.Chart.read(simai).lineLooks(0)), []);
+assert.throws(() => posed.lineLooks(Number.NaN), /beat to pose/);
 const scrolled = JSON.parse(posed.lineDistances(2));
 assert.equal(scrolled.length, 2);
 assert.ok(Math.abs(posed.lineBeatAt(0, scrolled[0], 0) - 2) < 1e-6);

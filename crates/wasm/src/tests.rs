@@ -3119,3 +3119,22 @@ fn selected_line_notes_are_adjusted_as_one_step() {
         Err(ApiError::Properties(_))
     ));
 }
+
+#[test]
+fn line_looks_give_each_line_its_look() {
+    let chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    let looks = chart.line_looks(None, 0.0, None).expect("the looks");
+    let lines = chart.chart(None).expect("the chart").lines.as_ref().expect("lines");
+    assert_eq!(
+        looks.iter().map(|look| look.id).collect::<Vec<_>>(),
+        lines.lines.iter().map(|line| line.id.0).collect::<Vec<_>>()
+    );
+    let json = serde_json::to_value(&looks[0]).expect("JSON");
+    assert!(json.get("alpha").is_some() && json.get("id").is_some());
+    assert!(matches!(
+        chart.line_looks(None, f64::NAN, None),
+        Err(ApiError::PoseBeat(_))
+    ));
+    let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,E\n", None).expect("the chart reads");
+    assert!(ring.line_looks(None, 0.0, None).expect("no lines").is_empty());
+}
