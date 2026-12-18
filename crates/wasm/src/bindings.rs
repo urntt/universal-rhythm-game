@@ -200,6 +200,15 @@ impl AudioAnalysis {
     pub fn onsets(&self, threshold: f32) -> Vec<f64> {
         self.features.onsets(threshold)
     }
+
+    /// The steady beat heard from `start` to `end` seconds, searched from `slowest` beats a minute up to twice that
+    /// (D259), as JSON `{bpm, offset, first, strength}` or `null` when the stretch is shorter than 8 beats of
+    /// `slowest` or has no onsets. `offset` is where beat 0 would fall, from 0 up to one beat, `first` the first beat
+    /// in the stretch, and `strength` how much stronger the onsets are on the beats than on average, about 1 with no
+    /// steady beat. The tempo may be half or double what a charter would write.
+    pub fn tempo(&self, start: f64, end: f64, slowest: f64) -> Result<String, JsError> {
+        serde_json::to_string(&self.features.tempo(start, end, slowest)).map_err(|error| js_error(&error.into()))
+    }
 }
 
 /// Filters, echo and reverb run over a stream of sound (`urg_audio::effects`, D222), the same on every platform, such

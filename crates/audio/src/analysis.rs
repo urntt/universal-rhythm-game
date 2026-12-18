@@ -36,6 +36,9 @@ pub const WINDOW: usize = 2048;
 /// Samples between the starts of two analysis windows, about 11 ms at 48 kHz.
 pub const HOP: usize = 512;
 
+#[expect(clippy::cast_precision_loss, reason = "a small constant")]
+const HOP_FRAMES: f64 = HOP as f64;
+
 /// The quietest level reported, in decibels relative to full scale. Silence reads as this.
 pub const FLOOR_DB: f32 = -90.0;
 
@@ -47,6 +50,11 @@ pub const MID_BAND_HZ: f32 = 4000.0;
 
 /// The smallest gap between two onsets that [`Features::onsets`] reports, in seconds.
 pub const MIN_ONSET_GAP: f64 = 0.05;
+
+/// How many samples before a sharp sound starts its onset strength peaks: the window centred there is the first that
+/// takes in enough of it. Measured on clicks at 44.1, 48 and 96 kHz; [`Features::tempo`] moves its beats later by
+/// this much.
+const ONSET_LEAD_SAMPLES: f64 = 244.0;
 
 /// The lowest, highest and root-mean-square sample of a stretch of sound.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
@@ -400,6 +408,215 @@ impl Features {
         }
         times
     }
+}
+
+/// The fewest beats of the slowest tempo searched that [`Features::tempo`] needs to hear before it names a tempo.
+pub const MIN_TEMPO_BEATS: f64 = 8.0;
+
+/// The steady beat heard in a stretch of music (D259), from [`Features::tempo`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Tempo {
+    /// Beats a minute.
+    pub bpm: f64,
+    /// Seconds from the start of the sound to the first beat, from 0 up to one beat: where beat 0 would fall if the
+    /// tempo held from the start.
+    pub offset: f64,
+    /// Seconds from the start of the sound to the first beat at or after the start of the stretch searched.
+    pub first: f64,
+    /// How much stronger the onsets are on the beats than on average: about 1 when there is no steady beat, and
+    /// higher the clearer the beat is.
+    pub strength: f64,
+}
+
+impl Features {
+    /// The steady beat heard from `start` to `end` seconds, searched from `slowest` beats a minute up to (not
+    /// including) twice that, or `None` when the stretch is shorter than [`MIN_TEMPO_BEATS`] beats of `slowest`,
+    /// has no onsets, or the arguments are not finite and positive.
+    ///
+    /// The search covers one octave because a beat at 90 BPM is also a beat at 180: the onsets alone can't tell a
+    /// charter's tempo from its half or double, so the range picks one, and the host can offer to halve or double
+    /// it. The music is taken to keep one tempo over the stretch; for a song that changes, search each part.
+    ///
+    /// The autocorrelation of the onset strengths at each lag and twice it finds the period to the nearest frame, a
+    /// comb of beats stepped in hundredths of a frame finds where the onsets add up most, and a straight line
+    /// through the onset peaks nearest those beats, each placed between frames, gives the tempo and the first beat.
+    /// On sharp clicks the beats land within about a millisecond; softer attacks peak later and can move them by a
+    /// few more.
+    pub fn tempo(&self, start: f64, end: f64, slowest: f64) -> Option<Tempo> {
+        if !(start.is_finite() && end.is_finite() && slowest.is_finite() && slowest > 0.0 && end > start) {
+            return None;
+        }
+        if end - start < MIN_TEMPO_BEATS * 60.0 / slowest || self.frames.is_empty() {
+            return None;
+        }
+        let index = |seconds: f64| ((seconds - self.first_seconds) / self.hop_seconds).clamp(0.0, f64::MAX);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "positive and clamped to the frames"
+        )]
+        let (from, to) = (
+            (index(start).ceil() as usize).min(self.frames.len()),
+            ((index(end).floor() as usize).saturating_add(1)).min(self.frames.len()),
+        );
+        let onsets: Vec<f64> = self.frames[from..to.max(from)]
+            .iter()
+            .map(|frame| f64::from(frame.onset))
+            .collect();
+        #[expect(clippy::cast_precision_loss, reason = "frame counts are far below 2^52")]
+        let count = onsets.len() as f64;
+        let mean = onsets.iter().sum::<f64>() / count.max(1.0);
+        if mean <= 0.0 {
+            return None;
+        }
+        // Periods in frames: the fastest tempo has the shortest.
+        let (shortest, longest) = (
+            60.0 / (2.0 * slowest * self.hop_seconds),
+            60.0 / (slowest * self.hop_seconds),
+        );
+        if longest * 4.0 > count || shortest < 1.0 {
+            return None;
+        }
+        let centred: Vec<f64> = onsets.iter().map(|onset| onset - mean).collect();
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "small positive frame counts"
+        )]
+        let lags = (shortest.floor() as usize).max(1)..=longest.ceil() as usize;
+        let correlation = |lag: usize| {
+            let pairs = centred.len() - lag;
+            #[expect(clippy::cast_precision_loss, reason = "frame counts are far below 2^52")]
+            let total = centred[..pairs]
+                .iter()
+                .zip(&centred[lag..])
+                .map(|(a, b)| a * b)
+                .sum::<f64>()
+                / pairs as f64;
+            total
+        };
+        let (lag, _) = lags
+            // A beat with nothing on every other count, such as 90 BPM searched as 180, only correlates at twice
+            // the lag.
+            .map(|lag| (lag, correlation(lag) + correlation(2 * lag)))
+            .filter(|(_, value)| *value > 0.0)
+            .max_by(|a, b| a.1.total_cmp(&b.1))?;
+        let at = |position: f64| {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a position inside the frames"
+            )]
+            let below = position.floor() as usize;
+            let fraction = position - position.floor();
+            let next = onsets.get(below + 1).copied().unwrap_or(0.0);
+            onsets[below] * (1.0 - fraction) + next * fraction
+        };
+        let comb = |period: f64, phase: f64| {
+            let (mut total, mut beats, mut position) = (0.0, 0.0, phase);
+            while position <= count - 1.0 {
+                total += at(position);
+                beats += 1.0;
+                position += period;
+            }
+            if beats > 0.0 { total / beats } else { 0.0 }
+        };
+        #[expect(clippy::cast_precision_loss, reason = "a small frame count")]
+        let lag = lag as f64;
+        let mut best = (0.0, lag, 0.0);
+        let mut period = (lag - 1.0).max(shortest);
+        while period <= (lag + 1.0).min(longest) {
+            let mut phase = 0.0;
+            while phase < period {
+                let score = comb(period, phase);
+                if score > best.0 {
+                    best = (score, period, phase);
+                }
+                phase += 1.0;
+            }
+            period += 0.01;
+        }
+        let (score, rough_period, rough_phase) = best;
+        let (period, phase) = refine(&onsets, mean, rough_period, rough_phase).unwrap_or((rough_period, rough_phase));
+        let score = comb(period, phase).max(score);
+        #[expect(clippy::cast_precision_loss, reason = "frame counts are far below 2^52")]
+        let mut first = self.first_seconds + self.hop_seconds * (from as f64 + phase + ONSET_LEAD_SAMPLES / HOP_FRAMES);
+        let seconds = period * self.hop_seconds;
+        while first < start - 1e-9 {
+            first += seconds;
+        }
+        Some(Tempo {
+            bpm: 60.0 / seconds,
+            offset: first.rem_euclid(seconds),
+            first,
+            strength: score / mean,
+        })
+    }
+}
+
+/// The period and phase, in frames, of a straight line through the onset peaks nearest each beat of the comb with
+/// `period` and `phase`: each peak is placed between frames by the parabola through it and its neighbours, and
+/// peaks more than an eighth of a beat off the first line are left out of a second. `None` with fewer than
+/// [`MIN_TEMPO_BEATS`] peaks.
+fn refine(onsets: &[f64], mean: f64, period: f64, phase: f64) -> Option<(f64, f64)> {
+    #[expect(clippy::cast_precision_loss, reason = "frame counts are far below 2^52")]
+    let last = onsets.len() as f64 - 1.0;
+    let reach = period / 4.0;
+    let mut peaks: Vec<(f64, f64)> = Vec::new();
+    let mut beat = 0.0;
+    loop {
+        let expected = phase + beat * period;
+        if expected > last {
+            break;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "positions inside the frames"
+        )]
+        let (low, high) = (
+            (expected - reach).ceil().max(0.0) as usize,
+            ((expected + reach).floor().min(last)) as usize,
+        );
+        let peak = (low..=high).max_by(|a, b| onsets[*a].total_cmp(&onsets[*b]));
+        if let Some(peak) = peak.filter(|peak| onsets[*peak] > mean && *peak > 0 && *peak + 1 < onsets.len()) {
+            let (a, b, c) = (onsets[peak - 1], onsets[peak], onsets[peak + 1]);
+            let curve = a - 2.0 * b + c;
+            let shift = if curve < 0.0 {
+                (0.5 * (a - c) / curve).clamp(-0.5, 0.5)
+            } else {
+                0.0
+            };
+            #[expect(clippy::cast_precision_loss, reason = "frame counts are far below 2^52")]
+            peaks.push((beat, peak as f64 + shift));
+        }
+        beat += 1.0;
+    }
+    let mut line = fit(&peaks)?;
+    peaks.retain(|(beat, position)| (position - (line.1 + beat * line.0)).abs() <= period / 8.0);
+    line = fit(&peaks)?;
+    Some(line)
+}
+
+/// The least-squares line `position = phase + beat * period` through `points` of `(beat, position)`, as
+/// `(period, phase)`, or `None` with fewer than [`MIN_TEMPO_BEATS`] points or a period that isn't positive.
+fn fit(points: &[(f64, f64)]) -> Option<(f64, f64)> {
+    #[expect(clippy::cast_precision_loss, reason = "beat counts are far below 2^52")]
+    let count = points.len() as f64;
+    if count < MIN_TEMPO_BEATS {
+        return None;
+    }
+    let (beats, positions) = points
+        .iter()
+        .fold((0.0, 0.0), |(b, p), (beat, position)| (b + beat, p + position));
+    let (beat_mean, position_mean) = (beats / count, positions / count);
+    let (mut across, mut spread) = (0.0, 0.0);
+    for (beat, position) in points {
+        across += (beat - beat_mean) * (position - position_mean);
+        spread += (beat - beat_mean).powi(2);
+    }
+    let period = across / spread;
+    (period.is_finite() && period > 0.0).then_some((period, position_mean - period * beat_mean))
 }
 
 /// An in-place radix-2 fast Fourier transform. `values.len()` must be a power of two.

@@ -1077,6 +1077,7 @@ assert.equal(JSON.parse(urg.expressionValue("p * 2", 0.25, 1, 4)).value, 0.5);
     const frame = JSON.parse(analysis.featuresAt(0.5));
     assert.ok(frame.mid > frame.low && frame.mid > frame.high);
     assert.ok(Array.isArray(Array.from(analysis.onsets(0.5))));
+    assert.equal(JSON.parse(analysis.tempo(0, 1, 100)), null);
     assert.equal(urg.audioLevel(-30, -60), 0.5);
     const heard = JSON.parse(analysis.hearAt('{"combo": 3}', 0.5));
     assert.equal(heard.combo, 3);
@@ -1088,6 +1089,15 @@ assert.equal(JSON.parse(urg.expressionValue("p * 2", 0.25, 1, 4)).value, 0.5);
     effects.free();
     assert.throws(() => new urg.AudioEffects('[{"kind": "echo", "delay": 9, "feedback": 0, "mix": 1}]', 48000, 2));
     analysis.free();
+    // A click every half second for ten seconds: 120 BPM, the first beat at 0.25 seconds.
+    const clicks = new Float32Array(rate * 10).map((_, i) =>
+        i >= rate / 4 && (i - rate / 4) % (rate / 2) < 64 ? 0.9 : 0,
+    );
+    const beat = new urg.AudioAnalysis(clicks, 1, rate);
+    const tempo = JSON.parse(beat.tempo(0, 10, 100));
+    assert.ok(Math.abs(tempo.bpm - 120) < 0.1, JSON.stringify(tempo));
+    assert.ok(Math.abs(tempo.offset - 0.25) < 0.01, JSON.stringify(tempo));
+    beat.free();
 }
 assert.match(JSON.parse(urg.expressionValue("sin(", 0, 0, 1)).error, /the end/);
 {

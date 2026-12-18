@@ -194,3 +194,101 @@ fn samples_far_beyond_full_scale_stay_finite() {
     assert_eq!(Features::new(&clipped, 1, 8000).at(0.5), frame);
     assert!((0.0..=1.0).contains(&frame.onset));
 }
+
+/// A click every beat at `bpm` from `offset` seconds, with quiet noise between, at `rate` frames a second.
+fn clicks(bpm: f64, offset: f64, seconds: f64, rate: u32) -> Vec<f32> {
+    clicks_of(bpm, offset, seconds, rate, 400)
+}
+
+fn clicks_of(bpm: f64, offset: f64, seconds: f64, rate: u32, width: usize) -> Vec<f32> {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a short test sound"
+    )]
+    let length = (seconds * f64::from(rate)) as usize;
+    let mut sound: Vec<f32> = (0..length)
+        .map(|i| {
+            #[expect(clippy::cast_precision_loss, reason = "a short test sound")]
+            let noise = ((i * 7919 % 1000) as f32 / 1000.0 - 0.5) * 0.002;
+            noise
+        })
+        .collect();
+    let mut beat = offset;
+    while beat < seconds {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a short test sound"
+        )]
+        let at = (beat * f64::from(rate)).round() as usize;
+        for (i, sample) in sound.iter_mut().skip(at).take(width).enumerate() {
+            *sample = if i % 2 == 0 { 0.9 } else { -0.9 };
+        }
+        beat += 60.0 / bpm;
+    }
+    sound
+}
+
+#[test]
+fn the_tempo_of_steady_clicks_is_found() {
+    for (bpm, offset, rate) in [(128.0, 0.3, 44_100), (175.0, 0.05, 48_000), (100.5, 0.41, 48_000)] {
+        let features = Features::new(&clicks(bpm, offset, 30.0, rate), 1, rate);
+        let tempo = features.tempo(0.0, 30.0, 100.0).expect("a tempo");
+        assert!((tempo.bpm - bpm).abs() < 0.01, "{bpm}: {tempo:?}");
+        let period = 60.0 / bpm;
+        let off = (tempo.offset - offset).rem_euclid(period);
+        assert!(off.min(period - off) < 0.003, "{bpm}: {tempo:?}");
+        assert!(tempo.first >= 0.0 && tempo.first < period + 0.01, "{tempo:?}");
+        assert!(tempo.strength > 3.0, "{tempo:?}");
+    }
+}
+
+#[test]
+fn a_tempo_outside_the_octave_is_halved_or_doubled() {
+    let features = Features::new(&clicks(90.0, 0.2, 20.0, RATE), 1, RATE);
+    let tempo = features.tempo(0.0, 20.0, 100.0).expect("a tempo");
+    assert!((tempo.bpm - 180.0).abs() < 0.05, "{tempo:?}");
+    let tempo = features.tempo(0.0, 20.0, 60.0).expect("a tempo");
+    assert!((tempo.bpm - 90.0).abs() < 0.05, "{tempo:?}");
+}
+
+#[test]
+fn a_stretch_gives_the_first_beat_in_it() {
+    let features = Features::new(&clicks(120.0, 0.25, 20.0, RATE), 1, RATE);
+    let tempo = features.tempo(5.1, 20.0, 100.0).expect("a tempo");
+    assert!((tempo.first - 5.25).abs() < 0.003, "{tempo:?}");
+    assert!((tempo.offset - 0.25).abs() < 0.003, "{tempo:?}");
+}
+
+#[test]
+fn no_tempo_without_enough_music_or_with_bad_arguments() {
+    let features = Features::new(&clicks(120.0, 0.0, 6.0, RATE), 1, RATE);
+    // Eight beats at 100 BPM take 4.8 seconds.
+    assert!(features.tempo(0.0, 4.0, 100.0).is_none());
+    assert!(features.tempo(0.0, 6.0, 100.0).is_some());
+    assert!(features.tempo(0.0, 6.0, 0.0).is_none());
+    assert!(features.tempo(6.0, 0.0, 100.0).is_none());
+    assert!(features.tempo(0.0, f64::NAN, 100.0).is_none());
+    let silence = Features::new(&vec![0.0; RATE as usize * 10], 1, RATE);
+    assert!(silence.tempo(0.0, 10.0, 100.0).is_none());
+}
+
+#[test]
+fn noise_has_a_weaker_beat_than_clicks() {
+    let mut state = 12_345_u32;
+    let noise: Vec<f32> = (0..RATE as usize * 20)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            #[expect(clippy::cast_precision_loss, reason = "a test sound")]
+            let value = (state >> 8) as f32 / (1 << 24) as f32 - 0.5;
+            value * 0.5
+        })
+        .collect();
+    let features = Features::new(&noise, 1, RATE);
+    let heard = features.tempo(0.0, 20.0, 100.0).map_or(0.0, |tempo| tempo.strength);
+    let clicked = Features::new(&clicks(120.0, 0.0, 20.0, RATE), 1, RATE)
+        .tempo(0.0, 20.0, 100.0)
+        .expect("a tempo");
+    assert!(heard < 2.0 && clicked.strength > 3.0 * heard, "{heard} {clicked:?}");
+}

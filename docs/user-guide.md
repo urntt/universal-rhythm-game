@@ -237,6 +237,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 播放歌曲时跟着节拍每拍点一下，至少点 4 次，工作台会给出 BPM 和偏移。点得越多越准；漏点一拍没关系，相隔约两拍的点击会算作两拍。紧跟在上一次后面的双击，以及明显偏离节拍（超过四分之一拍）的点击不计入。结果同时给出点击的稳定程度，偏差大时可以再点一遍。偏移取歌曲开始后的第一拍，可以再按整小节前后调整。BPM 不会自动取整，由你决定保留几位小数后写入谱面。
 
+也可以让工作台从音乐本身测速。它在你给出的最慢 BPM 到其两倍之间找拍子，所以结果可能是谱面常用写法的一半或两倍，这时把它减半或加倍即可。整段按同一速度处理，中途变速的歌曲请分段测。结果附带拍子的清晰程度，约为 1 表示没听出稳定的拍子。鼓点清楚的歌曲最准，起音较缓的声音会让拍点晚几毫秒，写入前请试听核对。
+
 ## 一次修改多个音符的属性
 
 选中多个音符后，在属性面板里改动的那一项会同时设到所有选中的音符上，其余属性保持各自原样。圆环式音符可以改绝赞、EX、地雷、星星路径的绝赞、Tap 的画法和 Touch 的烟花；判定线音符可以改种类、下落方向、是否为假音符、沿线位置、流速、宽度、判定宽度、离线偏移、提前显示的时间、不透明度和打击音。某种音符没有的属性不会影响它，例如同时选中 Tap 和 Touch 时打开烟花，只有 Touch 会改变。只有本来就有长度的判定线音符才能改成 Hold，Hold 改成其他种类时会去掉长度。也可以给选中的音符统一设定长度（按拍）：长度大于 0 时 Tap 和判定线音符变成 Hold，Touch 变成 Touch Hold；长度为 0 时变回 Tap 和 Touch。Slide 不受影响，Tap 变成 Hold 后不再保留星形画法。修改是一步编辑，可以撤销。
@@ -857,6 +859,8 @@ Select notes or judgment lines, copy them, switch to another difficulty and past
 ## Find the BPM and offset by tapping
 
 While the song plays, tap once on every beat, at least four times, and the workbench gives the BPM and offset. More taps give a better result. A missed beat does no harm: taps about two beats apart count as two beats. A quick double tap and taps clearly off the beat, by more than a quarter of a beat, are left out. The result also says how steady the taps were, so you can tap again if they were uneven. The offset is the first beat after the song starts, and you can move it by whole bars. The BPM is not rounded for you; choose how many decimals to keep before writing it into the chart.
+
+The workbench can also find the tempo from the music itself. It looks for a beat between the slowest BPM you give and twice that, so the result can be half or double what charts usually write; halve or double it then. It treats the stretch as one tempo, so measure a song that changes tempo part by part. The result says how clear the beat is, and about 1 means no steady beat was heard. Songs with clear drums give the best result; soft attacks can put the beats a few milliseconds late, so listen before writing it into the chart.
 
 ## Change the properties of several notes at once
 
