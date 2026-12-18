@@ -96,18 +96,21 @@ pub fn update(id: &str, installed: &[Installed], releases: &[Release], api: &Ver
 }
 
 /// Whether moving from `from` to `to` may break what worked before, by semantic versioning: the major version
-/// changes, or before 1.0 the minor version changes, or before 0.1 any version changes.
+/// changes, or before 1.0 the minor version changes, or before 0.1 any version changes, or the move goes back to
+/// an earlier version number. Pre-release and build labels are not looked at (D345), so moving to a pre-release of
+/// the next minor version breaks no more than moving to that version would.
 pub fn is_breaking(from: &Version, to: &Version) -> bool {
-    !VersionReq {
-        comparators: vec![semver::Comparator {
-            op: semver::Op::Caret,
-            major: from.major,
-            minor: Some(from.minor),
-            patch: Some(from.patch),
-            pre: semver::Prerelease::EMPTY,
-        }],
+    let numbers = |version: &Version| (version.major, version.minor, version.patch);
+    if numbers(to) < numbers(from) {
+        return true;
     }
-    .matches(to)
+    if from.major > 0 {
+        to.major != from.major
+    } else if from.minor > 0 {
+        (to.major, to.minor) != (0, from.minor)
+    } else {
+        numbers(to) != numbers(from)
+    }
 }
 
 /// The earlier versions of one plugin kept for rollback, newest first.
@@ -225,6 +228,13 @@ mod tests {
         assert!(is_breaking(&v("0.3.1"), &v("0.4.0")));
         assert!(!is_breaking(&v("0.3.1"), &v("0.3.2")));
         assert!(is_breaking(&v("0.0.1"), &v("0.0.2")));
+        // Pre-releases break as the version they lead to would (D345).
+        assert!(!is_breaking(&v("1.0.0"), &v("1.1.0-beta.1")));
+        assert!(!is_breaking(&v("1.2.0-beta.1"), &v("1.2.0-beta.2")));
+        assert!(!is_breaking(&v("1.2.0-rc.1"), &v("1.2.0")));
+        assert!(is_breaking(&v("1.9.0"), &v("2.0.0-alpha.1")));
+        assert!(!is_breaking(&v("0.3.1"), &v("0.3.2-rc.1")));
+        assert!(is_breaking(&v("1.2.0"), &v("1.1.9")));
     }
 
     #[test]
