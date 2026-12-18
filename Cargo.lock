@@ -2055,6 +2055,7 @@ dependencies = [
 name = "urg-plugin"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "proptest",
  "schemars",
  "semver",
  "serde",

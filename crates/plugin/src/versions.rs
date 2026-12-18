@@ -153,6 +153,8 @@ pub fn roll_back(plugin: &mut Installed, history: &mut History, version: Version
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::any;
+
     use super::*;
     use crate::Manifest;
 
@@ -284,5 +286,72 @@ mod tests {
             serde_json::to_string(&Update::Locked { version: v("1.0.0") }).unwrap(),
             r#"{"update":"locked","version":"1.0.0"}"#
         );
+    }
+
+    fn versions() -> impl proptest::strategy::Strategy<Value = Version> {
+        use proptest::prelude::*;
+        (0_u64..3, 0_u64..3, 0_u64..3, proptest::option::of(0_u8..2)).prop_map(|(major, minor, patch, pre)| {
+            let mut version = Version::new(major, minor, patch);
+            if let Some(pre) = pre {
+                version.pre = semver::Prerelease::new(&format!("beta.{pre}")).unwrap();
+            }
+            version
+        })
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn any_update_moves_forward_to_an_offered_release(current in versions(), locked: bool,
+                offered in proptest::collection::vec((versions(), any::<bool>(), any::<bool>()), 0..8)) {
+            let mut plugin = Installed::enabled(Manifest::new("base", current.clone()));
+            plugin.is_locked = locked;
+            let releases: Vec<Release> = offered
+                .iter()
+                .map(|(version, for_newer_api, is_withdrawn)| Release {
+                    version: version.clone(),
+                    api: for_newer_api.then(|| "^9".parse().unwrap()),
+                    is_withdrawn: *is_withdrawn,
+                })
+                .collect();
+            let offers = |version: &Version, api_ok: bool| {
+                releases.iter().any(|release| {
+                    release.version == *version
+                        && !release.is_withdrawn
+                        && (!api_ok || release.api.is_none())
+                })
+            };
+            match update("base", &[plugin], &releases, &crate::API_VERSION) {
+                Update::UpToDate => {
+                    let has_newer = releases.iter().any(|release| {
+                        !release.is_withdrawn
+                            && release.version > current
+                            && (!current.pre.is_empty() || release.version.pre.is_empty())
+                    });
+                    proptest::prop_assert!(!has_newer);
+                }
+                Update::Available { version, .. } | Update::Locked { version } => {
+                    proptest::prop_assert!(version > current && offers(&version, true));
+                    proptest::prop_assert!(!current.pre.is_empty() || version.pre.is_empty());
+                }
+                Update::NeedsNewerApi { version } => {
+                    proptest::prop_assert!(version > current && offers(&version, false));
+                }
+            }
+        }
+
+        #[test]
+        fn history_keeps_at_most_two_versions_newest_first(moves in proptest::collection::vec(versions(), 0..12)) {
+            let mut history = History::default();
+            for version in moves {
+                let before: Vec<Version> = history.kept.clone();
+                let dropped = history.keep(version.clone());
+                proptest::prop_assert!(history.kept.len() <= KEPT_VERSIONS);
+                proptest::prop_assert!(history.kept.is_sorted_by(|a, b| a > b));
+                // Nothing is lost without being handed back for deletion.
+                for kept in before.iter().chain(std::iter::once(&version)) {
+                    proptest::prop_assert!(history.kept.contains(kept) || dropped.contains(kept));
+                }
+            }
+        }
     }
 }
