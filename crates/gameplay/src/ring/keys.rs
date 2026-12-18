@@ -40,15 +40,15 @@ const HOLD_RELEASE_FORGIVEN: f64 = 2.0;
 /// The lane of notes that any key plays.
 const ANY_KEY: usize = 8;
 /// How many touch areas there are: A1 to A8, B1 to B8, C, D1 to D8 and E1 to E8.
-const AREA_COUNT: usize = 33;
+pub(super) const AREA_COUNT: usize = 33;
 /// The lane of the first touch area; the lanes of the areas follow in the order of [`AREA_COUNT`].
 const FIRST_AREA_LANE: usize = ANY_KEY + 1;
 /// How many lanes there are: one for each key, one for any key and one for each touch area.
 const LANES: usize = FIRST_AREA_LANE + AREA_COUNT;
 /// How many frames [`KeyJudge::auto_inputs`] keeps a key down for a note that is not held.
-const AUTO_TAP_FRAMES: f64 = 2.0;
+pub(super) const AUTO_TAP_FRAMES: f64 = 2.0;
 /// How long before a key is needed again [`KeyJudge::auto_inputs`] lets go of it, in real seconds.
-const AUTO_GAP: f64 = 1e-3;
+pub(super) const AUTO_GAP: f64 = 1e-3;
 /// The base of the 3rd Perfect window of a slide path followed by key, in frames, before it is widened by how long
 /// the star stays in its last area.
 const PATH_PERFECT_WINDOW: f64 = 14.0;
@@ -985,6 +985,12 @@ impl KeyJudge {
         self.run_timers_before(f64::INFINITY);
     }
 
+    /// Settles everything before `at`, as an input at `at` does first, so that inputs at `at` cannot fail for their
+    /// time.
+    pub(super) fn settle(&mut self, at: f64) -> Result<(), JudgeError> {
+        self.settle_before(at)
+    }
+
     fn key_index(key: u8) -> Result<usize, JudgeError> {
         if (1..=8).contains(&key) {
             Ok(usize::from(key - 1))
@@ -1543,6 +1549,20 @@ fn hold_grade(head: Grade, is_late: bool, share: f64) -> (Grade, Option<Timing>)
 /// The lanes each line of a slide path followed by key or by area needs, in order, and the fraction of the path at
 /// which the star reaches the last area of its latest line.
 fn trace_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<Vec<usize>>, f64) {
+    let lines = path_lines(segments);
+    let mut lanes = Vec::with_capacity(lines.len());
+    let mut judged: f64 = 0.0;
+    for line in &lines {
+        let (keys, enter) = line_lanes(start, line, by_area);
+        lanes.push(keys);
+        judged = judged.max(enter);
+    }
+    (lanes, judged.clamp(0.0, 1.0))
+}
+
+/// The lines a slide path is judged along: the path itself, or for a path that ends in a fan (Simai `w`) the three
+/// lines to the key before its end, its end and the key after. A fan earlier in the path is its middle line.
+pub(super) fn path_lines(segments: &[SlideSegment]) -> Vec<Vec<SlideSegment>> {
     let middle: Vec<SlideSegment> = segments
         .iter()
         .map(|segment| match segment.shape {
@@ -1553,7 +1573,7 @@ fn trace_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<Vec
             _ => segment.clone(),
         })
         .collect();
-    let lines: Vec<Vec<SlideSegment>> = match segments.last() {
+    match segments.last() {
         Some(last) if last.shape == SlideShape::Fan => [-1, 0, 1]
             .into_iter()
             .map(|steps| {
@@ -1565,15 +1585,7 @@ fn trace_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<Vec
             })
             .collect(),
         _ => vec![middle],
-    };
-    let mut lanes = Vec::with_capacity(lines.len());
-    let mut judged: f64 = 0.0;
-    for line in &lines {
-        let (keys, enter) = line_lanes(start, line, by_area);
-        lanes.push(keys);
-        judged = judged.max(enter);
     }
-    (lanes, judged.clamp(0.0, 1.0))
 }
 
 /// The lanes one line of a slide path needs, in order: the keys of its A and B areas, or with `by_area` its A, B
@@ -1607,13 +1619,13 @@ fn line_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<usiz
 }
 
 /// The A area of a key.
-fn touch_area_of_key(key: Key) -> TouchArea {
+pub(super) fn touch_area_of_key(key: Key) -> TouchArea {
     // Keys are numbered 1 to 8, as A areas are.
     TouchArea::new(TouchGroup::A, key.number()).unwrap_or(TouchArea::CENTER)
 }
 
 /// Where an area is in the order of [`AREA_COUNT`].
-fn area_position(area: TouchArea) -> usize {
+pub(super) fn area_position(area: TouchArea) -> usize {
     let index = usize::from(area.index().max(1) - 1);
     match area.group() {
         TouchGroup::A => index,

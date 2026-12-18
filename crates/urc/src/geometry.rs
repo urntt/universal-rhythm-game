@@ -52,14 +52,14 @@ pub fn key_position(key: Key) -> Point {
     Point::polar(1.0, key_angle(key))
 }
 
-/// Returns the approximate center of a touch area.
+/// Returns the approximate center of a touch area. The point is inside the area as [`touch_area_at`] draws it.
 pub fn touch_position(area: TouchArea) -> Point {
     let index = f64::from(area.index().max(1) - 1);
     match area.group() {
         TouchGroup::A => Point::polar(0.8, 22.5 + 45.0 * index),
         TouchGroup::B => Point::polar(0.4, 22.5 + 45.0 * index),
         TouchGroup::C => Point::CENTER,
-        TouchGroup::D => Point::polar(0.8, 45.0 * index),
+        TouchGroup::D => Point::polar(0.95, 45.0 * index),
         TouchGroup::E => Point::polar(0.6, 45.0 * index),
     }
 }
@@ -725,6 +725,19 @@ mod tests {
         assert_eq!(touch_area_at(Point::polar(0.95, 90.0)).to_string(), "D3");
         assert_eq!(touch_area_at(Point::polar(0.95, 359.9)).to_string(), "D1");
         assert_eq!(touch_area_at(Point::polar(0.7, 315.0)).to_string(), "E8");
+        for group in [
+            TouchGroup::A,
+            TouchGroup::B,
+            TouchGroup::C,
+            TouchGroup::D,
+            TouchGroup::E,
+        ] {
+            for index in 1..=8 {
+                if let Ok(area) = TouchArea::new(group, index) {
+                    assert_eq!(touch_area_at(touch_position(area)), area);
+                }
+            }
+        }
     }
 
     fn shape_path(start: u8, shape: SlideShape, end: u8) -> Path {

@@ -1,0 +1,259 @@
+use urg_urc::ChartFormat;
+
+use super::*;
+use crate::ring::{Grade, Part};
+
+/// A ring chart from the notes of a Simai chart at 120 BPM in quarter notes, so that each comma is 0.5 s.
+fn chart(notes: &str) -> Chart {
+    urg_format_simai::Simai
+        .import(format!("&first=0\n&inote_5=(120){{4}}{notes},E\n").as_bytes())
+        .expect("the chart reads")
+        .document
+        .charts
+        .remove(0)
+}
+
+fn grades(judge: &TouchJudge) -> Vec<(u64, Part, Grade)> {
+    judge
+        .judgments()
+        .iter()
+        .map(|judgment| (judgment.id.0, judgment.part, judgment.grade))
+        .collect()
+}
+
+fn area(name: &str) -> TouchArea {
+    name.parse().expect("an area")
+}
+
+fn at(name: &str) -> Point {
+    geometry::touch_position(area(name))
+}
+
+fn tap(judge: &mut TouchJudge, id: u64, time: f64, name: &str) {
+    let point = at(name);
+    judge.touch_down(id, time, point.x, point.y).unwrap();
+    judge.touch_up(id, time + 0.05).unwrap();
+}
+
+#[test]
+fn fingers_hit_taps_by_their_a_area_and_touches_by_their_own() {
+    let mut judge = TouchJudge::new(&chart("1,B3,C"), 1.0).unwrap();
+    tap(&mut judge, 1, 0.0, "A1");
+    tap(&mut judge, 2, 0.5, "B3");
+    tap(&mut judge, 3, 1.0, "C");
+    judge.finish();
+    assert!(
+        grades(&judge)
+            .iter()
+            .all(|&(.., grade)| grade == Grade::CriticalPerfect)
+    );
+    assert_eq!(judge.judgments().len(), 3);
+}
+
+#[test]
+fn a_finger_covers_every_area_within_its_radius() {
+    let judge = TouchJudge::new(&chart("1"), 1.0).unwrap();
+    let border = Point::polar(0.8, 44.0);
+    assert_eq!(judge.areas_at(border.x, border.y), [area("A1"), area("A2")]);
+    let judge = judge.with_finger_radius(0.0);
+    assert_eq!(judge.areas_at(border.x, border.y), [area("A1")]);
+    assert_eq!(judge.with_finger_radius(f64::NAN).finger_radius(), 0.0);
+}
+
+#[test]
+fn a_second_finger_on_a_covered_area_is_not_a_new_touch() {
+    let point = at("B3");
+    let mut judge = TouchJudge::new(&chart("B3,B3"), 1.0).unwrap();
+    judge.touch_down(1, 0.0, point.x, point.y).unwrap();
+    judge.touch_down(2, 0.5, point.x, point.y).unwrap();
+    assert_eq!(judge.touches_down(), 2);
+    judge.touch_up(1, 0.6).unwrap();
+    assert!(judge.key_judge().is_area_down(area("B3")));
+    judge.touch_up(2, 0.7).unwrap();
+    assert!(!judge.key_judge().is_area_down(area("B3")));
+    judge.finish();
+    assert_eq!(
+        grades(&judge),
+        [(1, Part::Note, Grade::CriticalPerfect), (2, Part::Note, Grade::Miss)]
+    );
+
+    // Once the first finger is up, the second touches the area again.
+    let mut judge = TouchJudge::new(&chart("B3,B3"), 1.0).unwrap();
+    judge.touch_down(1, 0.0, point.x, point.y).unwrap();
+    judge.touch_up(1, 0.49).unwrap();
+    judge.touch_down(2, 0.5, point.x, point.y).unwrap();
+    judge.finish();
+    assert!(
+        grades(&judge)
+            .iter()
+            .all(|&(.., grade)| grade == Grade::CriticalPerfect)
+    );
+}
+
+#[test]
+fn sliding_onto_an_area_touches_it() {
+    let (center, b3) = (at("C"), at("B3"));
+    let mut judge = TouchJudge::new(&chart("B3"), 1.0).unwrap();
+    judge.touch_down(1, -0.5, center.x, center.y).unwrap();
+    judge.touch_move(1, 0.0, b3.x, b3.y).unwrap();
+    assert_eq!(judge.areas_of(1), Some([area("B3")].as_slice()));
+    assert!(!judge.key_judge().is_area_down(area("C")));
+    judge.finish();
+    assert_eq!(grades(&judge), [(1, Part::Note, Grade::CriticalPerfect)]);
+}
+
+#[test]
+fn a_finger_that_was_not_down_holds_without_touching() {
+    let point = at("B3");
+    // It hits no Touch.
+    let mut judge = TouchJudge::new(&chart("B3"), 1.0).unwrap();
+    judge.touch_move(1, 0.0, point.x, point.y).unwrap();
+    judge.finish();
+    assert_eq!(grades(&judge), [(1, Part::Note, Grade::Miss)]);
+
+    // It holds a Touch Hold caught again after a pause.
+    let mut judge = TouchJudge::new(&chart("B3h[1:1]"), 1.0).unwrap();
+    judge.touch_down(1, 0.0, point.x, point.y).unwrap();
+    judge.touch_up(1, 1.0).unwrap();
+    judge.touch_move(2, 1.0, point.x, point.y).unwrap();
+    assert!(judge.key_judge().is_area_down(area("B3")));
+    judge.touch_up(2, 2.0).unwrap();
+    judge.finish();
+    assert_eq!(grades(&judge), [(1, Part::Note, Grade::CriticalPerfect)]);
+}
+
+#[test]
+fn bad_inputs_leave_the_judge_as_it_was() {
+    let mut judge = TouchJudge::new(&chart("B3"), 1.0).unwrap();
+    assert!(matches!(
+        judge.touch_down(1, 0.0, f64::NAN, 0.0),
+        Err(JudgeError::NotFinite(_))
+    ));
+    assert!(matches!(
+        judge.touch_move(1, 0.0, 0.0, f64::INFINITY),
+        Err(JudgeError::NotFinite(_))
+    ));
+    assert_eq!(judge.touches_down(), 0);
+    judge.advance(1.0);
+    assert!(matches!(
+        judge.touch_down(1, 0.5, 0.0, 0.0),
+        Err(JudgeError::InputInThePast { .. })
+    ));
+    assert!(matches!(
+        judge.touch_up(1, f64::INFINITY),
+        Err(JudgeError::NotFinite(_))
+    ));
+    assert_eq!(judge.touches_down(), 0);
+}
+
+/// A chart with every kind of note the auto touches play, slides of many shapes among them.
+/// Holds end just as the next note on their area starts, so that auto play lets go in between.
+const EVERYTHING: &str = "1h[4:1],1,1h[4:1],B3,Ch[4:1],C,2-6[4:1],,,3w7[4:1],,,,4>8[4:1],,,5pp2[4:1],,,6s2[4:1],,,\
+                          7V35[4:1],,,1-4[4:1]/E5,,,8^5[4:1],,,1-3-5[8:1],,,D3,E7,A6";
+
+fn assert_all_critical(judge: &TouchJudge) {
+    let bad: Vec<_> = grades(judge)
+        .into_iter()
+        .filter(|&(.., grade)| grade != Grade::CriticalPerfect)
+        .collect();
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn auto_touches_play_every_note_critical_perfect() {
+    let judge = TouchJudge::new(&chart(EVERYTHING), 1.0).unwrap();
+    let auto = judge.auto_touches();
+    // The first Hold lets go just before the Tap after it.
+    assert!(matches!(auto[1], Touch::Up { id: 0, at } if at < 0.5 && at > 0.49));
+    for rate in [1.0, 0.5, 1.5] {
+        let chart = chart(EVERYTHING);
+        let mut judge = TouchJudge::new(&chart, rate).unwrap();
+        let auto = judge.auto_touches();
+        crate::replay::play_touches(&mut judge, &auto).unwrap();
+        judge.finish();
+        assert_eq!(judge.judgments().len(), judge.key_judge().part_count());
+        assert_all_critical(&judge);
+        assert_eq!(judge.touches_down(), 0);
+    }
+}
+
+#[test]
+fn a_fan_takes_three_fingers() {
+    let judge = TouchJudge::new(&chart("1w5[4:1]"), 1.0).unwrap();
+    let auto = judge.auto_touches();
+    let downs = auto.iter().filter(|touch| matches!(touch, Touch::Down { .. })).count();
+    // The head and one finger for each line.
+    assert_eq!(downs, 4);
+    // Holding anything plays a path, so one finger is enough.
+    let schemes = Schemes {
+        slide: SlideScheme::HoldAnyKey,
+        ..TouchJudge::SCHEMES
+    };
+    let mut judge = TouchJudge::with_rules(&chart("1w5[4:1]"), 1.0, schemes, Rules::default()).unwrap();
+    let auto = judge.auto_touches();
+    assert_eq!(
+        auto.iter().filter(|touch| matches!(touch, Touch::Down { .. })).count(),
+        2
+    );
+    crate::replay::play_touches(&mut judge, &auto).unwrap();
+    judge.finish();
+    assert_all_critical(&judge);
+}
+
+#[test]
+fn auto_touches_follow_the_schemes() {
+    // Touches by key are touched on the A area of their number.
+    let schemes = Schemes {
+        touch: TouchScheme::Keys,
+        slide: SlideScheme::Auto,
+        ..TouchJudge::SCHEMES
+    };
+    let mut judge = TouchJudge::with_rules(&chart("B3,E5h[4:1],C,1-5[4:1]"), 1.0, schemes, Rules::default()).unwrap();
+    let auto = judge.auto_touches();
+    let first = &auto[0];
+    assert!(matches!(*first, Touch::Down { x, y, .. } if geometry::touch_area_at(Point { x, y }) == area("A3")));
+    crate::replay::play_touches(&mut judge, &auto).unwrap();
+    judge.finish();
+    assert_all_critical(&judge);
+
+    // Touches played for the player get no finger, and mines are left alone.
+    let schemes = Schemes {
+        touch: TouchScheme::Auto,
+        ..TouchJudge::SCHEMES
+    };
+    let judge = TouchJudge::with_rules(&chart("B3,Cm,1m"), 1.0, schemes, Rules::default()).unwrap();
+    assert!(judge.auto_touches().is_empty());
+}
+
+#[test]
+fn fingers_and_keys_play_together() {
+    let point = at("B3");
+    let mut judge = TouchJudge::new(&chart("1/B3"), 1.0).unwrap();
+    judge.press(1, 0.0).unwrap();
+    judge.touch_down(1, 0.0, point.x, point.y).unwrap();
+    judge.release(1, 0.05).unwrap();
+    judge.touch_up(1, 0.05).unwrap();
+    judge.finish();
+    assert_eq!(judge.judgments().len(), 2);
+    assert_all_critical(&judge);
+}
+
+#[test]
+fn humanized_auto_touches_judge_every_part() {
+    let chart = chart(EVERYTHING);
+    let mut judge = TouchJudge::new(&chart, 1.0).unwrap();
+    let human = crate::replay::humanize_touches(&judge.auto_touches(), 3, 0.03);
+    crate::replay::play_touches(&mut judge, &human).unwrap();
+    judge.finish();
+    assert_eq!(judge.judgments().len(), judge.key_judge().part_count());
+    assert!(
+        grades(&judge)
+            .iter()
+            .any(|&(.., grade)| grade != Grade::CriticalPerfect)
+    );
+    let missed: Vec<_> = grades(&judge)
+        .into_iter()
+        .filter(|&(.., grade)| grade == Grade::Miss)
+        .collect();
+    assert!(missed.is_empty(), "{missed:?}");
+}

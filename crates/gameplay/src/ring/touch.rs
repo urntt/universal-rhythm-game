@@ -1,0 +1,513 @@
+//! Touch judgment of ring charts (D306).
+//!
+//! [`TouchJudge`] plays a ring chart on a touch screen. Each finger is a point of the ring playfield, in the
+//! coordinates of [`urg_urc::geometry`], and covers the touch areas that [`geometry::touch_area_at`] gives for its
+//! center and for eight points around it at [`TouchJudge::finger_radius`]. A finger that comes down or moves into an
+//! area touches it, and the area stays down while any finger covers it, as on MajdataPlay's touch screen: the judge
+//! underneath is a [`KeyJudge`] given [`KeyJudge::press_area`] and [`KeyJudge::release_area`] as areas are first
+//! covered and last left, so a second finger on an area that is already down is not a new touch.
+//!
+//! By default Taps, Holds and slide heads are played by the A area of their key, Touches by their own area and slide
+//! paths by the areas they run through ([`TouchJudge::SCHEMES`]). Other [`Schemes`] can be given; keys can be
+//! pressed too, for a screen with buttons around it.
+
+use std::collections::BTreeMap;
+
+use urg_core::Span;
+use urg_playback::Timeline;
+use urg_urc::Chart;
+use urg_urc::geometry::{self, Path, Point};
+use urg_urc::ring::{RingNoteKind, SlideHead, TouchArea};
+
+use super::keys::{AREA_COUNT, AUTO_GAP, AUTO_TAP_FRAMES, area_position, path_lines, touch_area_of_key};
+use super::{ButtonScheme, FRAME, Judgment, KeyJudge, Rules, Schemes, Score, SlideScheme, TouchScheme};
+use crate::JudgeError;
+use crate::replay::Touch;
+
+/// How far from its center a finger reaches by default, in units of the ring's radius: URG's own choice, about the
+/// size of a fingertip on a phone held in portrait.
+pub const FINGER_RADIUS: f64 = 0.05;
+
+/// The most distance, in units of the ring's radius, between two moves of auto play's finger along a slide path, so
+/// that no area is skipped however fast the slide.
+pub const AUTO_STEP: f64 = 0.02;
+
+/// A touch on the screen, by the areas it covers.
+#[derive(Debug, Clone, PartialEq)]
+struct Finger {
+    areas: Vec<TouchArea>,
+}
+
+/// How one finger of auto play moves while it is down.
+#[derive(Debug, Clone, PartialEq)]
+enum Motion {
+    /// It stays at one point.
+    Still(Point),
+    /// It moves along the path at an even speed.
+    Along(Path),
+}
+
+/// One finger of auto play.
+#[derive(Debug, Clone, PartialEq)]
+struct Stroke {
+    /// The touch ID, shared with the stroke before it that lets go of the spot for it.
+    finger: u64,
+    start: f64,
+    end: f64,
+    motion: Motion,
+}
+
+impl Stroke {
+    fn point(&self, fraction: f64) -> Point {
+        match &self.motion {
+            Motion::Still(point) => *point,
+            Motion::Along(path) => path.point_at(fraction),
+        }
+    }
+}
+
+/// The touch judge of a ring chart. See the [module documentation](self) for how touches play.
+///
+/// Feed it [`TouchJudge::touch_down`], [`TouchJudge::touch_move`] and [`TouchJudge::touch_up`] in time order, with
+/// song times and playfield points (`y` up), and call [`TouchJudge::advance`] now and then. As for [`KeyJudge`], what
+/// happens at a time is settled only once the judge moves past it, and [`TouchJudge::finish`] settles the rest.
+#[derive(Debug, Clone)]
+pub struct TouchJudge {
+    judge: KeyJudge,
+    radius: f64,
+    /// By touch ID.
+    fingers: BTreeMap<u64, Finger>,
+    /// How many fingers cover each area, in the order of the key judge's areas.
+    covered: [u32; AREA_COUNT],
+    /// Auto play's fingers, sorted by start.
+    strokes: Vec<Stroke>,
+    rate: f64,
+}
+
+impl TouchJudge {
+    /// Taps, Holds and slide heads are hit by the A area of their key, Touches by their own area, and slide paths
+    /// are touched area after area.
+    pub const SCHEMES: Schemes = Schemes {
+        buttons: ButtonScheme::Keys,
+        touch: TouchScheme::Areas,
+        slide: SlideScheme::Areas,
+    };
+
+    /// A judge for the ring notes of `chart` played at `rate` on a touch screen, with [`TouchJudge::SCHEMES`] and the
+    /// default rules.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`KeyJudge::new`].
+    pub fn new(chart: &Chart, rate: f64) -> Result<Self, JudgeError> {
+        Self::with_rules(chart, rate, Self::SCHEMES, Rules::default())
+    }
+
+    /// A judge that plays each kind of note as `schemes` says, with `rules`. Touches of [`TouchScheme::Keys`] are
+    /// played by the A area of their number, and slide paths of [`SlideScheme::Keys`] by the A areas of their keys
+    /// only, since B areas press no key.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`KeyJudge::with_rules`].
+    pub fn with_rules(chart: &Chart, rate: f64, schemes: Schemes, rules: Rules) -> Result<Self, JudgeError> {
+        let judge = KeyJudge::with_rules(chart, rate, schemes, rules)?;
+        let mut touch = Self {
+            judge,
+            radius: FINGER_RADIUS,
+            fingers: BTreeMap::new(),
+            covered: [0; AREA_COUNT],
+            strokes: Vec::new(),
+            rate,
+        };
+        touch.strokes = touch.plan(chart, schemes);
+        Ok(touch)
+    }
+
+    /// The same judge, with fingers that reach `radius` from their center, in units of the ring's radius. A radius
+    /// that is not a finite number of at least zero is taken as zero, a finger that is only its center.
+    #[must_use]
+    pub fn with_finger_radius(mut self, radius: f64) -> Self {
+        self.radius = if radius.is_finite() { radius.max(0.0) } else { 0.0 };
+        self
+    }
+
+    /// How far from its center a finger reaches.
+    pub fn finger_radius(&self) -> f64 {
+        self.radius
+    }
+
+    /// The key judge underneath, for what it tells: [`KeyJudge::is_area_down`], [`KeyJudge::part_count`] and the
+    /// rest.
+    pub fn key_judge(&self) -> &KeyJudge {
+        &self.judge
+    }
+
+    /// The judgments made so far, in the order they were made.
+    pub fn judgments(&self) -> &[Judgment] {
+        self.judge.judgments()
+    }
+
+    /// The score of the judgments so far.
+    pub fn score(&self) -> Score {
+        self.judge.score()
+    }
+
+    /// How many touches are on the screen.
+    pub fn touches_down(&self) -> usize {
+        self.fingers.len()
+    }
+
+    /// The areas that touch `id` covers, or `None` when it is not down.
+    pub fn areas_of(&self, id: u64) -> Option<&[TouchArea]> {
+        self.fingers.get(&id).map(|finger| finger.areas.as_slice())
+    }
+
+    /// The touch areas a finger at `x`, `y` covers, each once, in the order of the key judge's areas.
+    pub fn areas_at(&self, x: f64, y: f64) -> Vec<TouchArea> {
+        let mut areas = vec![geometry::touch_area_at(Point { x, y })];
+        if self.radius > 0.0 {
+            for step in 0..8 {
+                let (sin, cos) = (f64::from(step) * 45.0).to_radians().sin_cos();
+                areas.push(geometry::touch_area_at(Point {
+                    x: x + self.radius * sin,
+                    y: y + self.radius * cos,
+                }));
+            }
+        }
+        areas.sort_by_key(|&area| area_position(area));
+        areas.dedup();
+        areas
+    }
+
+    /// When the judge next has something to settle with no new input, as [`KeyJudge::next_event`] says.
+    pub fn next_event(&self) -> Option<f64> {
+        self.judge.next_event()
+    }
+
+    /// A new touch `id` at song time `at` at the playfield point `x`, `y`: every area it covers that no other touch
+    /// covers is touched. A touch that is already down with the same ID is lifted first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JudgeError::NotFinite`] for a time or position that is not finite and [`JudgeError::InputInThePast`]
+    /// for a time before the last input or the last [`TouchJudge::advance`]; the judge is left as it was.
+    pub fn touch_down(&mut self, id: u64, at: f64, x: f64, y: f64) -> Result<(), JudgeError> {
+        check_point(x, y)?;
+        self.judge.settle(at)?;
+        if let Some(finger) = self.fingers.remove(&id) {
+            self.leave(&finger.areas, at)?;
+        }
+        let areas = self.areas_at(x, y);
+        self.enter(&areas, at)?;
+        self.fingers.insert(id, Finger { areas });
+        Ok(())
+    }
+
+    /// Touch `id` moving to the playfield point `x`, `y` at song time `at`. Areas it moves into that were up are
+    /// touched, as a finger sliding onto them does, before areas it leaves that no other touch covers go up.
+    ///
+    /// A touch that is not down starts to be held there without a new touch, as when play picks up again after a
+    /// pause: its areas count as held, so a Hold, Touch Hold or slide path caught again goes on, but they hit no Tap,
+    /// Hold head, slide head or Touch.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`TouchJudge::touch_down`].
+    pub fn touch_move(&mut self, id: u64, at: f64, x: f64, y: f64) -> Result<(), JudgeError> {
+        check_point(x, y)?;
+        self.judge.settle(at)?;
+        let areas = self.areas_at(x, y);
+        match self.fingers.insert(id, Finger { areas: areas.clone() }) {
+            Some(before) => {
+                let new: Vec<TouchArea> = areas
+                    .iter()
+                    .copied()
+                    .filter(|area| !before.areas.contains(area))
+                    .collect();
+                let gone: Vec<TouchArea> = before
+                    .areas
+                    .iter()
+                    .copied()
+                    .filter(|area| !areas.contains(area))
+                    .collect();
+                self.enter(&new, at)?;
+                self.leave(&gone, at)?;
+            }
+            None => {
+                for &area in &areas {
+                    self.covered[area_position(area)] += 1;
+                }
+                let held: Vec<TouchArea> = self
+                    .fingers
+                    .values()
+                    .flat_map(|finger| finger.areas.iter().copied())
+                    .collect();
+                self.judge.hold_areas(at, &held)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Touch `id` leaving the screen at song time `at`: the areas no other touch covers go up. A touch that is not
+    /// down is ignored.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`TouchJudge::touch_down`], for the time.
+    pub fn touch_up(&mut self, id: u64, at: f64) -> Result<(), JudgeError> {
+        self.judge.settle(at)?;
+        if let Some(finger) = self.fingers.remove(&id) {
+            self.leave(&finger.areas, at)?;
+        }
+        Ok(())
+    }
+
+    /// Gives one touch input of a replay to the judge.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`TouchJudge::touch_down`].
+    pub fn take(&mut self, touch: &Touch) -> Result<(), JudgeError> {
+        match *touch {
+            Touch::Down { id, at, x, y } => self.touch_down(id, at, x, y),
+            Touch::Move { id, at, x, y } => self.touch_move(id, at, x, y),
+            Touch::Up { id, at } => self.touch_up(id, at),
+        }
+    }
+
+    /// Key `key` (1 to 8) goes down at song time `at`, as [`KeyJudge::press`] says: a key and its A area count as
+    /// one key down.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`KeyJudge::press`].
+    pub fn press(&mut self, key: u8, at: f64) -> Result<(), JudgeError> {
+        self.judge.press(key, at)
+    }
+
+    /// Key `key` (1 to 8) goes up at song time `at`, as [`KeyJudge::release`] says.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`KeyJudge::release`].
+    pub fn release(&mut self, key: u8, at: f64) -> Result<(), JudgeError> {
+        self.judge.release(key, at)
+    }
+
+    /// Sets which keys (1 to 8) are down at song time `at`, as [`KeyJudge::hold_keys`] says. Touches are left as
+    /// they are.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`KeyJudge::hold_keys`].
+    pub fn hold_keys(&mut self, at: f64, keys: &[u8]) -> Result<(), JudgeError> {
+        self.judge.hold_keys(at, keys)
+    }
+
+    /// Touches that play the chart as well as fingers can, for VISION's auto play, given as a replay to a judge made
+    /// the same way, such as with [`crate::replay::play_touches`] or one step at a time as the song plays.
+    ///
+    /// Each note gets a touch of its own, numbered in the order the touches start. A Tap, Hold or slide head is
+    /// touched inside the A area of its key, and a Touch or Touch Hold at [`geometry::touch_position`] of its area,
+    /// or of the A area of its number for [`TouchScheme::Keys`]. The touch goes up two frames later, or at the end of
+    /// a Hold or Touch Hold. A slide path of [`SlideScheme::Areas`] or [`SlideScheme::HoldAnyKey`] is followed from
+    /// the time its star starts to move to the time it stops, at an even speed, moving every frame and at least every
+    /// [`AUTO_STEP`]; a fan that ends the slide is followed by three touches, one along each of its lines. Mines,
+    /// Touches of [`TouchScheme::Auto`] and paths of [`SlideScheme::Auto`] and [`SlideScheme::Keys`] get none. Where
+    /// a touch would come down on an area that an earlier touch resting there still covers, the earlier touch goes up
+    /// just before, so that the later one touches the area again, and the later one takes the earlier one's ID, so
+    /// that [`crate::replay::humanize_touches`] keeps them in order. Times of frames are real seconds, scaled by the
+    /// rate.
+    #[must_use]
+    pub fn auto_touches(&self) -> Vec<Touch> {
+        let frame = FRAME * self.rate;
+        let mut touches = Vec::new();
+        for stroke in &self.strokes {
+            let id = stroke.finger;
+            let at = |fraction: f64| stroke.start + (stroke.end - stroke.start) * fraction;
+            let first = stroke.point(0.0);
+            touches.push(Touch::Down {
+                id,
+                at: stroke.start,
+                x: first.x,
+                y: first.y,
+            });
+            if let Motion::Along(path) = &stroke.motion {
+                let by_time = ((stroke.end - stroke.start) / frame).ceil();
+                let by_length = (path.length() / AUTO_STEP).ceil();
+                let steps = by_time.max(by_length).max(1.0) as u32;
+                for step in 1..=steps {
+                    let fraction = f64::from(step) / f64::from(steps);
+                    let point = path.point_at(fraction);
+                    touches.push(Touch::Move {
+                        id,
+                        at: at(fraction),
+                        x: point.x,
+                        y: point.y,
+                    });
+                }
+            }
+            touches.push(Touch::Up { id, at: stroke.end });
+        }
+        // A stable sort keeps each touch's inputs in order, and an earlier touch's inputs before a later one's at the
+        // same time.
+        touches.sort_by(|a, b| a.at().total_cmp(&b.at()));
+        touches
+    }
+
+    /// Settles everything that happened before song time `now`, as [`KeyJudge::advance`] does.
+    pub fn advance(&mut self, now: f64) {
+        self.judge.advance(now);
+    }
+
+    /// Settles the rest of the chart, as if playback went on with the touches as they are.
+    pub fn finish(&mut self) {
+        self.judge.finish();
+    }
+
+    /// Touches each of `areas` that no touch covered, and counts the touch on the others.
+    fn enter(&mut self, areas: &[TouchArea], at: f64) -> Result<(), JudgeError> {
+        for &area in areas {
+            let count = &mut self.covered[area_position(area)];
+            *count += 1;
+            if *count == 1 {
+                self.judge.press_area(area, at)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Lets go of each of `areas` that no touch covers any more.
+    fn leave(&mut self, areas: &[TouchArea], at: f64) -> Result<(), JudgeError> {
+        for &area in areas {
+            let count = &mut self.covered[area_position(area)];
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                self.judge.release_area(area, at)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Auto play's fingers for `chart`.
+    fn plan(&self, chart: &Chart, schemes: Schemes) -> Vec<Stroke> {
+        let tempo = &chart.timing.tempo;
+        let timeline = Timeline::new(tempo.clone(), chart.timing.offset);
+        let tap_length = AUTO_TAP_FRAMES * FRAME * self.rate;
+        let mut strokes = Vec::new();
+        for note in chart.ring.iter().flat_map(|ring| &ring.notes) {
+            if note.modifiers.is_mine {
+                continue;
+            }
+            let time = timeline.seconds_at(note.beat);
+            let end_of = |duration: &Span| {
+                duration
+                    .end_beat(note.beat, tempo)
+                    .map_or(time, |end| timeline.seconds_at(end))
+                    .max(time)
+            };
+            let rest = |point: Point, end: Option<f64>| Stroke {
+                finger: 0,
+                start: time,
+                end: end.unwrap_or(time + tap_length),
+                motion: Motion::Still(point),
+            };
+            let area_point = |area: TouchArea| match (schemes.touch, area.index()) {
+                (TouchScheme::Auto, _) => None,
+                (TouchScheme::Keys, 1..=8) => urg_urc::ring::Key::new(area.index())
+                    .ok()
+                    .map(|key| geometry::touch_position(touch_area_of_key(key))),
+                _ => Some(geometry::touch_position(area)),
+            };
+            match &note.kind {
+                RingNoteKind::Tap { key, .. } => {
+                    strokes.push(rest(geometry::touch_position(touch_area_of_key(*key)), None));
+                }
+                RingNoteKind::Hold { key, duration } => {
+                    let end = Some(end_of(duration));
+                    strokes.push(rest(geometry::touch_position(touch_area_of_key(*key)), end));
+                }
+                RingNoteKind::Touch { area, .. } => strokes.extend(area_point(*area).map(|point| rest(point, None))),
+                RingNoteKind::TouchHold { area, duration, .. } => {
+                    let end = Some(end_of(duration));
+                    strokes.extend(area_point(*area).map(|point| rest(point, end)));
+                }
+                RingNoteKind::Slide { key, head, tracks } => {
+                    if !matches!(head, SlideHead::Hidden { .. }) {
+                        strokes.push(rest(geometry::touch_position(touch_area_of_key(*key)), None));
+                    }
+                    if !matches!(schemes.slide, SlideScheme::Areas | SlideScheme::HoldAnyKey) {
+                        continue;
+                    }
+                    for track in tracks {
+                        let (wait, moving) = track
+                            .seconds(note.beat, tempo)
+                            .map_or((0.0, 0.0), |(wait, moving)| (wait.to_f64(), moving.to_f64()));
+                        let start = time + wait.max(0.0);
+                        let end = start + moving.max(0.0);
+                        let mut lines = path_lines(&track.segments);
+                        if schemes.slide == SlideScheme::HoldAnyKey {
+                            // Holding anything is enough, so one finger along the middle line does.
+                            let middle = lines.swap_remove(lines.len() / 2);
+                            lines = vec![middle];
+                        }
+                        for line in lines {
+                            strokes.push(Stroke {
+                                finger: 0,
+                                start,
+                                end,
+                                motion: Motion::Along(geometry::slide_path(*key, &line)),
+                            });
+                        }
+                    }
+                }
+                RingNoteKind::Raw { .. } => {}
+            }
+        }
+        // A stable sort keeps the order of the chart for strokes that start together.
+        strokes.sort_by(|a, b| a.start.total_cmp(&b.start));
+        for (index, stroke) in strokes.iter_mut().enumerate() {
+            stroke.finger = index as u64;
+        }
+        self.lift_before_touching_again(&mut strokes);
+        strokes
+    }
+
+    /// Ends each resting stroke just before a later stroke comes down on an area it covers, and gives the later
+    /// stroke its touch ID, so that moving touches in time keeps the two apart.
+    fn lift_before_touching_again(&self, strokes: &mut [Stroke]) {
+        let gap = AUTO_GAP * self.rate;
+        for later in 1..strokes.len() {
+            let start = strokes[later].start;
+            let first = strokes[later].point(0.0);
+            let areas = self.areas_at(first.x, first.y);
+            for earlier in 0..later {
+                let stroke = &strokes[earlier];
+                let Motion::Still(point) = stroke.motion else {
+                    continue;
+                };
+                if stroke.start >= start || stroke.end < start {
+                    continue;
+                }
+                if self.areas_at(point.x, point.y).iter().any(|area| areas.contains(area)) {
+                    let (lifted, finger) = ((start - gap).max(stroke.start), stroke.finger);
+                    strokes[earlier].end = lifted;
+                    strokes[later].finger = finger;
+                }
+            }
+        }
+    }
+}
+
+fn check_point(x: f64, y: f64) -> Result<(), JudgeError> {
+    for value in [x, y] {
+        if !value.is_finite() {
+            return Err(JudgeError::NotFinite(value));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

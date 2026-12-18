@@ -466,21 +466,69 @@ impl Touch {
     }
 }
 
+/// A judge that takes the touch inputs of a replay: [`crate::falling::TouchJudge`] or [`crate::ring::TouchJudge`].
+pub trait TouchInput {
+    /// Gives `touch` to the judge.
+    ///
+    /// # Errors
+    ///
+    /// Returns the judge's error for a time or position it cannot take; the judge is left as it was.
+    fn take_touch(&mut self, touch: &Touch) -> Result<(), JudgeError>;
+}
+
+impl TouchInput for crate::falling::TouchJudge {
+    fn take_touch(&mut self, touch: &Touch) -> Result<(), JudgeError> {
+        self.take(touch)
+    }
+}
+
+impl TouchInput for crate::ring::TouchJudge {
+    fn take_touch(&mut self, touch: &Touch) -> Result<(), JudgeError> {
+        self.take(touch)
+    }
+}
+
+/// Keys are numbered 1 to 8, as for [`crate::ring::KeyJudge`]; touches are left as they are on a resume.
+impl KeyInput for crate::ring::TouchJudge {
+    fn press_key(&mut self, key: usize, at: f64) -> Result<(), JudgeError> {
+        self.press(ring_key(key), at)
+    }
+
+    fn release_key(&mut self, key: usize, at: f64) -> Result<(), JudgeError> {
+        self.release(ring_key(key), at)
+    }
+
+    fn resume(&mut self, at: f64, held: &[usize]) -> Result<(), JudgeError> {
+        let keys: Vec<u8> = held.iter().map(|&key| ring_key(key)).collect();
+        self.hold_keys(at, &keys)
+    }
+
+    fn next_event(&self) -> Option<f64> {
+        crate::ring::TouchJudge::next_event(self)
+    }
+
+    fn advance_to(&mut self, now: f64) {
+        self.advance(now);
+    }
+}
+
 /// Gives `touches` to `judge` in order, as [`play`] gives key inputs. It does not finish the judge.
 ///
 /// # Errors
 ///
 /// Returns [`ReplayError`] for the first touch input the judge refuses; the ones before it have been played.
-pub fn play_touches(judge: &mut crate::falling::TouchJudge, touches: &[Touch]) -> Result<(), ReplayError> {
+pub fn play_touches<J: TouchInput + ?Sized>(judge: &mut J, touches: &[Touch]) -> Result<(), ReplayError> {
     for (index, touch) in touches.iter().enumerate() {
-        judge.take(touch).map_err(|source| ReplayError { index, source })?;
+        judge
+            .take_touch(touch)
+            .map_err(|source| ReplayError { index, source })?;
     }
     Ok(())
 }
 
 /// Moves each stroke of `touches` by a random offset with a normal spread of `spread` song seconds, as [`humanize`]
-/// moves key inputs: given [`crate::falling::TouchJudge::auto_touches`], it plays the chart the way a good player
-/// would, with grades that are not all perfect.
+/// moves key inputs: given [`crate::falling::TouchJudge::auto_touches`] or [`crate::ring::TouchJudge::auto_touches`],
+/// it plays the chart the way a good player would, with grades that are not all perfect.
 ///
 /// A stroke is one touch from its `down`, or from its first `move` when it was not down, to its `up`, and every input
 /// of a stroke moves by the same offset, so a touch stays down as long as before and moves the same way. Offsets are
