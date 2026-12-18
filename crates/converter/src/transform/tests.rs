@@ -971,3 +971,63 @@ fn every_change_counts_the_notes_it_cannot_read_and_leaves_them() {
         assert_eq!(raw(&changed), before, "change {index}");
     }
 }
+
+proptest::proptest! {
+    /// However the taps and holds of a ring chart fall, S-Random keeps every note at its beat and, unless it has to
+    /// leave a note where it is, never puts two notes on one key at a beat or a note on a key that a hold keeps down.
+    #[test]
+    fn shuffle_never_lands_a_note_on_a_taken_key(
+        slots in proptest::collection::vec(
+            proptest::collection::btree_map(1u8..9, proptest::option::of(1u8..5), 0..4),
+            1..12,
+        ),
+        seed in proptest::prelude::any::<u64>(),
+    ) {
+        // Each slot is a quarter; a hold lasts its number of quarters.
+        let notes: Vec<String> = slots
+            .iter()
+            .map(|chord| {
+                let parts: Vec<String> = chord
+                    .iter()
+                    .map(|(key, hold)| hold.map_or(key.to_string(), |quarters| format!("{key}h[4:{quarters}]")))
+                    .collect();
+                parts.join("/")
+            })
+            .collect();
+        let source = format!("&inote_5=(120){{4}}{},E\n", notes.join(","));
+        let mut document = Simai.import(source.as_bytes()).expect("the chart reads").document;
+        let chart = &mut document.charts[0];
+        let beats = |chart: &Chart| -> Vec<_> {
+            let mut beats: Vec<_> = chart.ring.as_ref().expect("a ring").notes.iter().map(|note| note.beat).collect();
+            beats.sort();
+            beats
+        };
+        let before = beats(chart);
+        let applied = super::shuffle(chart, seed);
+        proptest::prop_assert_eq!(beats(chart), before);
+        if applied.skipped > 0 {
+            return Ok(());
+        }
+        let tempo = chart.timing.tempo.clone();
+        let ring = chart.ring.as_ref().expect("a ring");
+        let pressed: Vec<(urg_core::Rational, u8, urg_core::Rational)> = ring
+            .notes
+            .iter()
+            .filter_map(|note| match &note.kind {
+                RingNoteKind::Tap { key, .. } => Some((note.beat, key.number(), note.beat)),
+                RingNoteKind::Hold { key, duration } => {
+                    Some((note.beat, key.number(), duration.end_beat(note.beat, &tempo).expect("an end")))
+                }
+                _ => None,
+            })
+            .collect();
+        for (index, &(beat, key, _)) in pressed.iter().enumerate() {
+            for (other, &(from, held, to)) in pressed.iter().enumerate() {
+                proptest::prop_assert!(
+                    index == other || held != key || beat < from || beat > to,
+                    "{source}: a note at {beat} on key {key} meets another from {from} to {to}",
+                );
+            }
+        }
+    }
+}

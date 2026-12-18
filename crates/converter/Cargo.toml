@@ -16,6 +16,7 @@ urg-core.workspace = true
 urg-urc.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 urg-format-rpe.workspace = true
 urg-format-simai.workspace = true
 
