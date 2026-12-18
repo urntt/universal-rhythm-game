@@ -1,11 +1,14 @@
 //! How a judgment line looks at a beat (D261): its opacity, scale, color, text and tilt, which a renderer needs
-//! beside the pose. The rules are the ones the module's poses follow: before an animation's first event its value
-//! is that event's `from`, between events it keeps the previous event's `to`, and after the last event the last
-//! `to`.
+//! beside the pose. The rules follow Phira, as the module's poses do: between events a value keeps the previous
+//! event's `to`, and after the last event the last `to`.
 //!
-//! An animation with no events gives the look a line has without it: fully opaque, unscaled, untilted, in the
-//! player's own line color and without text. Opacity is the sum of the layers as it is, which can go below 0 or
-//! above 255; drawing it clamps it, as [`LineLook::opacity`] does.
+//! - Opacity is the sum of the layers, and 0 with no opacity events, as every other basic animation; a line meant to
+//!   be seen has opacity events, as converters and RPE write them. The sum is kept as it is, which can go below 0
+//!   or above 255; drawing it clamps it, as [`LineLook::opacity`] does.
+//! - Scale is 1 with no events, and before the first event that event's `from`.
+//! - Color, text and tilt have a default: no color (the player's own line color), empty text and no tilt with no
+//!   events. When the first event starts after beat 0, the value before it is white, empty text and no tilt, as
+//!   Phira adds such a start; when it starts at or before beat 0, that event's `from`.
 //!
 //! A color moves channel by channel along the event's easing. Text does not move: it is the event's `from` until
 //! the event ends and its `to` from then on.
@@ -38,13 +41,10 @@ use super::Track;
 use crate::expression::Inputs;
 use crate::line::{Event, EventValue, JudgeLine};
 
-/// The opacity of a line with no opacity events, from 0 to 255.
-pub const DEFAULT_ALPHA: f64 = 255.0;
-
 /// How a line looks at one beat.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LineLook {
-    /// The opacity summed over the layers, 255 for fully opaque. [`DEFAULT_ALPHA`] with no opacity events.
+    /// The opacity summed over the layers, 255 for fully opaque and 0 with no opacity events.
     pub alpha: f64,
     /// The horizontal scale, 1 with no events.
     pub scale_x: f64,
@@ -74,16 +74,16 @@ pub fn look(line: &JudgeLine, beat: Rational) -> LineLook {
 /// (D223).
 pub fn look_with(line: &JudgeLine, beat: Rational, inputs: Inputs) -> LineLook {
     let alphas: Vec<Track<'_>> = line.layers.iter().map(|layer| Track::new(&layer.alpha)).collect();
-    let has_alpha = alphas.iter().any(|track| !track.events().is_empty());
-    let alpha = if has_alpha {
-        alphas
-            .iter()
-            .filter_map(|track| track.value_with(beat, false, inputs))
-            .sum()
-    } else {
-        DEFAULT_ALPHA
-    };
+    let alpha = alphas
+        .iter()
+        .filter_map(|track| track.value_with(beat, false, inputs))
+        .sum();
     let number = |events: &[Event], default: f64| Track::new(events).value_with(beat, false, inputs).unwrap_or(default);
+    let incline = Track::new(&line.extended.incline);
+    let incline = match incline.events().first() {
+        Some((first, _, _)) if before_late_start(first, beat) => 0.0,
+        _ => incline.value_with(beat, false, inputs).unwrap_or(0.0),
+    };
     let extended = &line.extended;
     LineLook {
         alpha,
@@ -98,7 +98,7 @@ pub fn look_with(line: &JudgeLine, beat: Rational, inputs: Inputs) -> LineLook {
             color.map(|channel| channel.round() as u8)
         }),
         text: TextTrack::new(&extended.text).value(beat).map(str::to_owned),
-        incline: number(&extended.incline, 0.0),
+        incline,
     }
 }
 
@@ -130,9 +130,13 @@ impl<'a> ColorTrack<'a> {
         &self.events
     }
 
-    /// The color at `beat`, with channels from 0 to 255 not rounded, or `None` with no color events.
+    /// The color at `beat`, with channels from 0 to 255 not rounded, or `None` with no color events. Before a first
+    /// event that starts after beat 0, white.
     pub fn value(&self, beat: Rational) -> Option<[f64; 3]> {
         let event = current(&self.events, beat)?;
+        if before_late_start(event, beat) {
+            return Some([255.0; 3]);
+        }
         let (EventValue::Color(from), EventValue::Color(to)) = (&event.from, &event.to) else {
             return None;
         };
@@ -173,9 +177,12 @@ impl<'a> TextTrack<'a> {
         Self { events }
     }
 
-    /// The text at `beat`, or `None` with no text events.
+    /// The text at `beat`, or `None` with no text events. Before a first event that starts after beat 0, empty.
     pub fn value(&self, beat: Rational) -> Option<&'a str> {
         let event = current(&self.events, beat)?;
+        if before_late_start(event, beat) {
+            return Some("");
+        }
         // An event with no length has changed as soon as it starts.
         let value = if beat >= event.end && beat >= event.start {
             &event.to
@@ -187,6 +194,12 @@ impl<'a> TextTrack<'a> {
             _ => None,
         }
     }
+}
+
+/// Whether `beat` comes before `first`, the first event of an animation, and that event starts after beat 0, so
+/// the animation's default holds.
+fn before_late_start(first: &Event, beat: Rational) -> bool {
+    beat < first.start && first.start > Rational::ZERO
 }
 
 /// The event deciding the value at `beat` in `events` sorted by start: the last one starting at or before it, or

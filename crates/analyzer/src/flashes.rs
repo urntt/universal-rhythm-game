@@ -95,10 +95,11 @@ fn samples(line: &JudgeLine, timeline: &Timeline, budget: &mut usize) -> Vec<(f6
     let step = Rational::new(SAMPLE_BEATS.0, SAMPLE_BEATS.1).expect("the step is a fraction");
     let mut out: Vec<(f64, f64)> = Vec::new();
     let sample = |beat: Rational, out: &mut Vec<(f64, f64)>| {
+        // A line without opacity events is not drawn, as `urg_urc::animation::look` has it (D261).
         let opacity = if has_alpha {
             (alpha.iter().filter_map(|track| track.value(beat, false)).sum::<f64>() / 255.0).clamp(0.0, 1.0)
         } else {
-            1.0
+            0.0
         };
         let luminance = colors
             .value(beat)
@@ -308,6 +309,30 @@ mod tests {
         assert_eq!(found[1], (500_000.0, 0.0));
         let mut empty = 0;
         assert!(samples(&line, &timeline, &mut empty).is_empty());
+    }
+
+    #[test]
+    fn a_line_without_opacity_events_is_not_drawn_so_its_colors_do_not_flash() {
+        let color = |step: i128, value: u8| Event {
+            start: Rational::new(step, 4).unwrap(),
+            end: Rational::new(step + 1, 4).unwrap(),
+            from: EventValue::Color([value; 3]),
+            to: EventValue::Color([value; 3]),
+            easing: urg_urc::line::Easing::LINEAR,
+            extensions: urg_urc::Extensions::default(),
+        };
+        let mut line: JudgeLine = serde_json::from_value(serde_json::json!({"id": 1})).unwrap();
+        line.extended.color = (0..32)
+            .map(|step| color(step, if step % 2 == 0 { 255 } else { 0 }))
+            .collect();
+        let timeline = Timeline::new(
+            urg_core::TempoMap::constant(Rational::from_integer(120)).unwrap(),
+            Rational::from_integer(0),
+        );
+        let mut budget = 1000;
+        let found = samples(&line, &timeline, &mut budget);
+        assert!(!found.is_empty() && found.iter().all(|(_, luminance)| *luminance == 0.0));
+        assert!(changes(&found).is_empty());
     }
 
     #[test]

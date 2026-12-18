@@ -2425,7 +2425,7 @@ impl JsChart {
 
     /// How each judgment line of the chart with the ID `chart`, or of the first chart, looks at `beat`, as JSON
     /// `[{id, alpha, scale_x, scale_y, color, text, incline}]` in the chart's order (D261). `alpha` is the opacity
-    /// summed over the layers, 255 for opaque and 255 with no opacity events, not clamped; `color` is `[r, g, b]` or
+    /// summed over the layers, 255 for opaque and 0 with no opacity events, not clamped; `color` is `[r, g, b]` or
     /// `null` for the player's own line color; `text` is the text drawn instead of the line or `null`. `inputs` is as
     /// `linePoses` takes it. Throws for a beat that is not a finite number or `inputs` that can't be read.
     #[wasm_bindgen(js_name = lineLooks)]

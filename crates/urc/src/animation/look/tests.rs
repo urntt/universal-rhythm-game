@@ -43,7 +43,7 @@ fn a_line_without_events_has_the_plain_look() {
     assert_eq!(
         look,
         LineLook {
-            alpha: 255.0,
+            alpha: 0.0,
             scale_x: 1.0,
             scale_y: 1.0,
             color: None,
@@ -51,7 +51,7 @@ fn a_line_without_events_has_the_plain_look() {
             incline: 0.0,
         }
     );
-    assert_eq!(look.opacity(), 1.0);
+    assert_eq!(look.opacity(), 0.0);
 }
 
 #[test]
@@ -84,6 +84,16 @@ fn every_part_of_the_look_follows_its_events() {
     assert_eq!(look.color, Some([128, 50, 0]));
     assert_eq!(look.text.as_deref(), Some("3"));
     assert_eq!(look.incline, 10.0);
+    // Before a first event that starts later, the defaults.
+    let mut late = plain();
+    late.extended.color = vec![event(2, 3, EventValue::Color([1, 2, 3]), EventValue::Color([1, 2, 3]))];
+    late.extended.text = vec![text(2, 3, "a", "b")];
+    late.extended.incline = vec![number(2, 3, 30.0, 30.0)];
+    late.extended.scale_x = vec![number(2, 3, 4.0, 4.0)];
+    let early = super::look(&late, Rational::ONE);
+    assert_eq!(early.color, Some([255, 255, 255]));
+    assert_eq!(early.text.as_deref(), Some(""));
+    assert_eq!((early.incline, early.scale_x), (0.0, 4.0));
     let later = super::look(&line, Rational::from(3));
     assert_eq!(later.text.as_deref(), Some("go!"));
     assert_eq!(later.color, Some([255, 100, 0]));
