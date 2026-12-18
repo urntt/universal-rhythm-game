@@ -404,6 +404,7 @@
 | D373 | 长度不能为负：`urg validate` 对圆环式 Hold、Touch Hold 的长度和星星的等待、移动时间为负的音符报告 `urc.reversed_note` 错误（与判定线音符结束早于开始相同），新增 `Span::is_negative`；Simai 的 `h[#-1]`、`[-1##0.5]`、`[1##-0.5]`、`[120#-2]` 等以秒写的负时值与已有的 `8:-1` 一样保留为原文并报告 | 原实现只拒绝 `d:n` 写法里的负数，以秒写的负数原样进入谱面，Hold 在开始前就结束，后续判定和绘制都要各自处理这种情况；其他格式或手写的 URC 也可能带来负长度。在读取和校验两处挡住，比在每个使用长度的地方兜底更可靠 | 已实现 |
 | D374 | RPE 的 Hold 结束早于开始时报告 `rpe.reversed_hold`，仍按立即结束读取 | 原实现悄悄把结束时间改成开始时间，导出后原值丢失却没有提示；PEC、PGR 和 PBC 读取同样的情况时都会警告，RPE 补上同样的提示 | 已实现 |
 | D375 | Phira 谱面包的 `info.yml`、`info.txt`、`info.csv` 按 `urg_urc::text::read` 解码：以 BOM 开头的 UTF-16、UTF-8，否则按 Simai 的规则选 GBK 或 Shift-JIS 并报告 `pez.legacy_encoding`，都不行时替换无效字节并报告 `pez.invalid_info_text`；Simai 的解码也改用同一函数 | Phira 用编码检测读取这三种文件，原来 GBK 的 `info.yml` 直接无法导入，`info.txt` 和 `info.csv` 读成乱码；共用一个函数让两种格式的规则一致。Phira 用 chardetng 猜测，个别文件可能与它选得不同 | 已实现 |
+| D376 | RPE 谱面不是 UTF-8 时用 `urg_urc::text::read` 解码后再解析，报告 `rpe.legacy_encoding`（GBK 或 Shift-JIS）或 `rpe.invalid_utf8` / `rpe.invalid_utf16`（替换无效字节），不再整张拒绝 | Phira 用 `from_utf8_lossy` 读取 RPE，曲名等字符串里有 GBK 字节的谱面在 Phira 里照常能玩；原来 `serde_json` 遇到无效 UTF-8 直接报错无法导入。按旧编码读出比 Phira 的乱码更好，结构不受影响 | 已实现 |
 
 ## 参考项目
 

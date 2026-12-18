@@ -38,6 +38,7 @@ use urg_urc::line::{
     ControlPoint, Easing, EasingCurve, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine, LineControls,
     LineNote, LineNoteKind, LinePlayfield, LineSide, UiElement,
 };
+use urg_urc::text::Source;
 use urg_urc::{
     Chart, ChartFormat, Document, ExportOptions, ExportOutput, Extensions, FormatError, IdAllocator, ImportOutput,
     ObjectId, Resource, ResourceKind, SourceMap, Timing,
@@ -491,7 +492,17 @@ impl ChartFormat for Rpe {
     #[allow(clippy::too_many_lines)]
     fn import(&self, bytes: &[u8]) -> Result<ImportOutput, FormatError> {
         let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-        let root: Value = serde_json::from_slice(bytes).map_err(|error| json_error(&error))?;
+        // Phira reads a chart that is not UTF-8 with its invalid bytes replaced; reading it in the code page it was
+        // saved in keeps names and texts readable (D376).
+        let (decoded, encoding) = match std::str::from_utf8(bytes) {
+            Ok(_) => (None, None),
+            Err(_) => {
+                let (text, source) = urg_urc::text::read(bytes);
+                (Some(text), Some(source))
+            }
+        };
+        let json = decoded.as_ref().map_or(bytes, String::as_bytes);
+        let root: Value = serde_json::from_slice(json).map_err(|error| json_error(&error))?;
         let Value::Object(mut root) = root else {
             return Err(FormatError::Unreadable {
                 message: "the chart is not a JSON object".into(),
@@ -503,6 +514,24 @@ impl ChartFormat for Rpe {
             source_map: SourceMap::new(),
             chart_id: "chart".to_owned(),
         };
+        match encoding {
+            Some(Source::Legacy(encoding)) => importer.diagnostics.push(Diagnostic::warning(
+                "rpe.legacy_encoding",
+                format!(
+                    "the chart is not UTF-8; it was read as {} and is written back as UTF-8",
+                    encoding.name()
+                ),
+            )),
+            Some(Source::Invalid(error)) => importer.diagnostics.push(Diagnostic::warning(
+                "rpe.invalid_utf8",
+                format!("the chart is not valid UTF-8 ({error}); invalid bytes were replaced"),
+            )),
+            Some(Source::Utf16 { is_valid: false }) => importer.diagnostics.push(Diagnostic::warning(
+                "rpe.invalid_utf16",
+                "the chart is not valid UTF-16; invalid characters were replaced",
+            )),
+            Some(Source::Utf16 { is_valid: true } | Source::Utf8) | None => {}
+        }
 
         let mut meta = match take(&mut root, "META") {
             Some(Value::Object(meta)) => meta,
@@ -1181,6 +1210,22 @@ mod tests {
   ],
   "multiLineString": "1"
 }"#;
+
+    #[test]
+    fn charts_that_are_not_utf8_are_read_in_a_legacy_code_page() {
+        // 天空之城 in GBK.
+        let gbk: &[u8] = &[204, 236, 191, 213, 214, 174, 179, 199];
+        let (before, after) = SAMPLE.split_once("Test").unwrap();
+        let chart = [before.as_bytes(), gbk, after.as_bytes()].concat();
+        let output = Rpe.import(&chart).unwrap();
+        assert_eq!(output.document.metadata.title, "天空之城");
+        let codes: Vec<&str> = output.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["rpe.legacy_encoding"]);
+        let chart = [before.as_bytes(), b"\xff\xff", after.as_bytes()].concat();
+        let output = Rpe.import(&chart).unwrap();
+        assert_eq!(output.document.metadata.title, "\u{fffd}\u{fffd}");
+        assert_eq!(output.diagnostics[0].code, "rpe.invalid_utf8");
+    }
 
     #[test]
     fn imports_lines_notes_and_events() {

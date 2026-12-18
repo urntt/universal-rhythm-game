@@ -61,6 +61,8 @@ Re:PhiEdit 导出的 JSON 谱面。
 | `rpe.invalid_line` / `rpe.invalid_note` / `rpe.invalid_father` | 警告 | 判定线、音符或父线引用无效 |
 | `rpe.unknown_easing` / `rpe.unknown_note_type` | 警告 | 未知的缓动或音符类型 |
 | `rpe.reversed_hold` | 警告 | Hold 的结束早于开始，按立即结束读取（D374） |
+| `rpe.legacy_encoding` | 警告 | 谱面不是 UTF-8，按 GBK 或 Shift-JIS 读取（消息中注明，规则与 Simai 相同），写出时改为 UTF-8。Phira 把无效字节替换后照常读取，曲名等文字会成乱码（D376） |
+| `rpe.invalid_utf8` / `rpe.invalid_utf16` | 警告 | 谱面既不是有效的 UTF-8，也不能按 GBK 或 Shift-JIS 读取（或以 BOM 开头却不是有效的 UTF-16）；无效字节被替换后照常读取 |
 | `rpe.export.canvas_size` | 警告 | 画布不是 1350×900，坐标未缩放 |
 | `rpe.export.line_length` | 警告 | 判定线长度不是 4000 个单位，RPE 无法记录 |
 | `rpe.export.beat_rounded` | 警告 | 有拍位超出 Phira 能读的 32 位分数，已取整 |
