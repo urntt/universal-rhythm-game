@@ -33,7 +33,7 @@ fn ring_chart() -> Chart {
 /// Every slide shape, from several start keys, and slide code.
 const SHAPES: &[u8] = b"&first=0\n&inote_5=(120){4}1-5[8:1],1^3[8:1],7^4[8:1],1<3[8:1],6>2[8:1],3>3[8:1],1v4[8:1],\
     1p5[8:1],5q2[8:1],1pp5[8:1],4qq8[8:1],1s5[8:1],2z6[8:1],1V35[8:1],8V64[8:1],1w5[8:1],3-6-1[8:1],\
-    1-5[8:1]*>8[8:1],1A357K1[2:1],D3,E6,B2h[4:1],E\n";
+    1-5[8:1]*>8[8:1],1A357K1[2:1],1B3Q05K6[2:1],D3,E6,B2h[4:1],E\n";
 
 fn shapes_chart() -> Chart {
     let mut document = Simai.import(SHAPES).expect("the chart reads").document;
