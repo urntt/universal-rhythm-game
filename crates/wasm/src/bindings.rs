@@ -2565,6 +2565,19 @@ impl JsChart {
             .map_err(|error| js_error(&error))
     }
 
+    /// The ring notes of the chart with the ID `chart`, or of the first chart, ready to say what is drawn at each
+    /// moment, as MajdataPlay draws them (D297, D298). `settings` is a JSON object of the player's `tap_speed`,
+    /// `touch_speed`, `appear_rate`, `slide_fade_in_offset` and `is_star_rotation`, each optional, with MajdataPlay's
+    /// defaults of 7.5, 7.5, 0.265, 0 and `true`. Throws for settings that can't be read or a chart without ring
+    /// notes.
+    #[wasm_bindgen(js_name = ringScene)]
+    pub fn ring_scene(&self, chart: Option<String>, settings: Option<String>) -> Result<RingScene, JsError> {
+        self.0
+            .ring_scene(chart.as_deref(), settings.as_deref())
+            .map(RingScene)
+            .map_err(|error| js_error(&error))
+    }
+
     /// How each judgment line of the chart with the ID `chart`, or of the first chart, looks at `beat`, as JSON
     /// `[{id, alpha, scale_x, scale_y, color, text, incline}]` in the chart's order (D261). `alpha` is the opacity
     /// summed over the layers, 255 for opaque and 0 with no opacity events, not clamped; `color` is `[r, g, b]` or
@@ -3526,6 +3539,27 @@ impl LineScene {
     /// Throws for a time that is not a finite number or `played` that can't be read.
     pub fn frame(&self, at: f64, played: Option<String>) -> Result<String, JsError> {
         let frame = crate::line_frame(&self.0, at, played.as_deref()).map_err(|error| js_error(&error))?;
+        serde_json::to_string(&frame).map_err(|error| js_error(&error.into()))
+    }
+}
+
+/// What a ring chart draws at each moment, as MajdataPlay draws it (`urg_renderer::ring::RingScene`, D297, D298). It
+/// keeps its own copy of the notes, so edits to the chart afterwards do not change it.
+#[wasm_bindgen]
+pub struct RingScene(urg_renderer::ring::RingScene);
+
+#[wasm_bindgen]
+impl RingScene {
+    /// What is drawn at song time `at` (seconds), as JSON `{notes}` in the order they are drawn. Each note is
+    /// `{id, part, x, y, rotation, scale, opacity, is_each, is_break, is_ex, is_mine}` and what its `part` adds:
+    /// `tap` adds `key`, `style` (`ring`, `star` or `rotating_star`), `is_head` and `guide`; `hold` adds `key`,
+    /// `tail_x`, `tail_y`, `has_tail` and `guide`; `touch` adds `area`, `spread`, `has_border` and `hold`;
+    /// `slide_path` adds `track` and `progress`; `slide_star` adds `track`. Positions have the judgment ring as
+    /// radius 1 with `y` up, `rotation` is in degrees clockwise, and `guide` is the radius of the guide circle or
+    /// `null`. `played` is read as `LineScene.frame` reads it; for a slide it says what happened to its head.
+    /// Throws for a time that is not a finite number or `played` that can't be read.
+    pub fn frame(&self, at: f64, played: Option<String>) -> Result<String, JsError> {
+        let frame = crate::ring_frame(&self.0, at, played.as_deref()).map_err(|error| js_error(&error))?;
         serde_json::to_string(&frame).map_err(|error| js_error(&error.into()))
     }
 }

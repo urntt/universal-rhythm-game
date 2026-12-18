@@ -502,6 +502,12 @@ pub enum ApiError {
     /// What has happened to the notes is not a JSON object of note IDs and `holding`, `hit` or `missed` (D296).
     #[error("the notes played are not an object of note IDs and holding, hit or missed: {0}")]
     NotesPlayed(serde_json::Error),
+    /// The player's settings for drawing a ring chart are not JSON as `chart.ringScene()` reads them (D298).
+    #[error(
+        "invalid ring drawing settings: {0}; use tap_speed, touch_speed, appear_rate, slide_fade_in_offset and \
+         is_star_rotation"
+    )]
+    RingSettings(serde_json::Error),
     /// The state of play given to an expression is not JSON as expressions read it (D223).
     #[error("the inputs are not an object of b, combo, hit, miss, level, low, mid, high and onset: {0}")]
     PlayState(serde_json::Error),
@@ -1861,6 +1867,25 @@ impl Chart {
     pub fn line_scene(&self, chart: Option<&str>) -> Result<urg_renderer::lines::LineScene, ApiError> {
         let chart = self.chart(chart)?;
         urg_renderer::lines::LineScene::new(chart).ok_or_else(|| ApiError::NoLines(chart.id.clone()))
+    }
+
+    /// The ring notes of a chart ready to say what is drawn at each moment (`urg_renderer::ring::RingScene`, D297,
+    /// D298), for [`ring_frame`]. `settings` is a JSON object of the player's `tap_speed`, `touch_speed`,
+    /// `appear_rate`, `slide_fade_in_offset` and `is_star_rotation`, each optional, with MajdataPlay's defaults for
+    /// the ones left out. See [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`], [`ApiError::RingSettings`] when `settings` can't be read, and
+    /// [`ApiError::NoRing`] for a chart without ring notes.
+    pub fn ring_scene(
+        &self,
+        chart: Option<&str>,
+        settings: Option<&str>,
+    ) -> Result<urg_renderer::ring::RingScene, ApiError> {
+        let chart = self.chart(chart)?;
+        let settings = ring_settings(settings)?;
+        urg_renderer::ring::RingScene::new(chart, settings).ok_or_else(|| ApiError::NoRing(chart.id.clone()))
     }
 
     /// How each judgment line of a chart looks at `beat` (`urg_urc::animation::look`, D261): its opacity, scale,
@@ -4419,29 +4444,10 @@ pub fn line_frame(
     at: f64,
     played: Option<&str>,
 ) -> Result<LineFrameView, ApiError> {
-    use urg_renderer::lines::Played;
-    if !at.is_finite() {
-        return Err(ApiError::FrameTime(at));
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    enum State {
-        Holding,
-        Hit,
-        Missed,
-    }
+    let played = notes_played(at, played)?;
     let frame = match played {
         None => scene.auto_frame(at),
-        Some(played) => {
-            let played: std::collections::HashMap<u64, State> =
-                serde_json::from_str(played).map_err(ApiError::NotesPlayed)?;
-            scene.frame(at, |id| match played.get(&id.0) {
-                None => Played::Waiting,
-                Some(State::Holding) => Played::Holding,
-                Some(State::Hit) => Played::Hit,
-                Some(State::Missed) => Played::Missed,
-            })
-        }
+        Some(played) => scene.frame(at, |id| played.get(&id.0).copied().unwrap_or_default()),
     };
     let ids: Vec<u64> = scene.line_ids().map(|id| id.0).collect();
     Ok(LineFrameView {
@@ -4477,6 +4483,234 @@ pub fn line_frame(
             })
             .collect(),
     })
+}
+
+/// Checks a time to draw a frame at and reads what has happened to the notes, `None` for auto play.
+fn notes_played(
+    at: f64,
+    played: Option<&str>,
+) -> Result<Option<std::collections::HashMap<u64, urg_renderer::Played>>, ApiError> {
+    use urg_renderer::Played;
+    if !at.is_finite() {
+        return Err(ApiError::FrameTime(at));
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum State {
+        Holding,
+        Hit,
+        Missed,
+    }
+    let Some(played) = played else {
+        return Ok(None);
+    };
+    let played: std::collections::HashMap<u64, State> = serde_json::from_str(played).map_err(ApiError::NotesPlayed)?;
+    Ok(Some(
+        played
+            .into_iter()
+            .map(|(id, state)| {
+                let state = match state {
+                    State::Holding => Played::Holding,
+                    State::Hit => Played::Hit,
+                    State::Missed => Played::Missed,
+                };
+                (id, state)
+            })
+            .collect(),
+    ))
+}
+
+/// Reads the player's settings for drawing a ring chart, MajdataPlay's defaults for the ones left out.
+fn ring_settings(settings: Option<&str>) -> Result<urg_renderer::ring::RingSettings, ApiError> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Settings {
+        tap_speed: Option<f64>,
+        touch_speed: Option<f64>,
+        appear_rate: Option<f64>,
+        slide_fade_in_offset: Option<f64>,
+        is_star_rotation: Option<bool>,
+    }
+    let defaults = urg_renderer::ring::RingSettings::default();
+    let Some(settings) = settings else {
+        return Ok(defaults);
+    };
+    let read: Settings = serde_json::from_str(settings).map_err(ApiError::RingSettings)?;
+    Ok(urg_renderer::ring::RingSettings {
+        tap_speed: read.tap_speed.unwrap_or(defaults.tap_speed),
+        touch_speed: read.touch_speed.unwrap_or(defaults.touch_speed),
+        appear_rate: read.appear_rate.unwrap_or(defaults.appear_rate),
+        slide_fade_in_offset: read.slide_fade_in_offset.unwrap_or(defaults.slide_fade_in_offset),
+        is_star_rotation: read.is_star_rotation.unwrap_or(defaults.is_star_rotation),
+    })
+}
+
+/// What `scene` draws at song time `at` (D298): every ring note, slide path and slide star in the order it is
+/// drawn. `played` is read as [`line_frame`] reads it; for a slide it says what happened to its head.
+///
+/// # Errors
+///
+/// Returns [`ApiError::FrameTime`] for a time that is not a finite number and [`ApiError::NotesPlayed`] when
+/// `played` can't be read.
+pub fn ring_frame(
+    scene: &urg_renderer::ring::RingScene,
+    at: f64,
+    played: Option<&str>,
+) -> Result<RingFrameView, ApiError> {
+    use urg_renderer::ring::RingPart;
+    let played = notes_played(at, played)?;
+    let frame = match played {
+        None => scene.auto_frame(at),
+        Some(played) => scene.frame(at, |id| played.get(&id.0).copied().unwrap_or_default()),
+    };
+    let notes = frame
+        .notes
+        .into_iter()
+        .map(|note| {
+            let part = match note.part {
+                RingPart::Tap {
+                    key,
+                    style,
+                    is_head,
+                    guide,
+                } => RingPartView::Tap {
+                    key,
+                    style,
+                    is_head,
+                    guide,
+                },
+                RingPart::Hold {
+                    key,
+                    tail_x,
+                    tail_y,
+                    has_tail,
+                    guide,
+                } => RingPartView::Hold {
+                    key,
+                    tail_x,
+                    tail_y,
+                    has_tail,
+                    guide,
+                },
+                RingPart::Touch {
+                    area,
+                    spread,
+                    has_border,
+                    hold,
+                } => RingPartView::Touch {
+                    area,
+                    spread,
+                    has_border,
+                    hold,
+                },
+                RingPart::SlidePath { track, progress } => RingPartView::SlidePath { track, progress },
+                RingPart::SlideStar { track } => RingPartView::SlideStar { track },
+            };
+            DrawnRingNoteView {
+                id: note.id.0,
+                part,
+                x: note.x,
+                y: note.y,
+                rotation: note.rotation,
+                scale: note.scale,
+                opacity: note.opacity,
+                is_each: note.is_each,
+                is_break: note.modifiers.is_break,
+                is_ex: note.modifiers.is_ex,
+                is_mine: note.modifiers.is_mine,
+            }
+        })
+        .collect();
+    Ok(RingFrameView { notes })
+}
+
+/// What a ring chart draws at one moment, as [`ring_frame`] gives it (D298). Positions have the judgment ring as
+/// radius 1, `x` to the right and `y` up; rotations are degrees clockwise from upright.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct RingFrameView {
+    /// The notes, slide paths and slide stars, in the order they are drawn.
+    pub notes: Vec<DrawnRingNoteView>,
+}
+
+/// A ring note, or one part of a slide, as it is drawn, in a [`RingFrameView`].
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct DrawnRingNoteView {
+    /// The note's ID.
+    pub id: u64,
+    /// What is drawn, with what only that kind has.
+    #[serde(flatten)]
+    pub part: RingPartView,
+    /// Where its center is, across: for a Hold its head, for a slide's path its start.
+    pub x: f64,
+    /// See [`DrawnRingNoteView::x`], up.
+    pub y: f64,
+    /// How its image is turned.
+    pub rotation: f64,
+    /// Its size, 1 at full size.
+    pub scale: f64,
+    /// Its opacity from 0 to 1.
+    pub opacity: f64,
+    /// Whether it shares its beat with another note of its kind.
+    pub is_each: bool,
+    /// Whether it is a break: for a slide's path and star, the path.
+    pub is_break: bool,
+    /// Whether it is an EX note.
+    pub is_ex: bool,
+    /// Whether it is a mine.
+    pub is_mine: bool,
+}
+
+/// What kind of thing is drawn, in a [`DrawnRingNoteView`], as `urg_renderer::ring::RingPart` says.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "part", rename_all = "snake_case")]
+pub enum RingPartView {
+    /// A Tap or a slide's head.
+    Tap {
+        /// The key, 1 to 8.
+        key: urg_urc::ring::Key,
+        /// `ring`, `star` or `rotating_star`.
+        style: urg_urc::ring::TapStyle,
+        /// Whether it is a slide's head.
+        is_head: bool,
+        /// The radius of its guide circle while it shows, `null` otherwise.
+        guide: Option<f64>,
+    },
+    /// A Hold.
+    Hold {
+        /// The key, 1 to 8.
+        key: urg_urc::ring::Key,
+        /// Where the center of its tail is, across.
+        tail_x: f64,
+        /// Where the center of its tail is, up.
+        tail_y: f64,
+        /// Whether its tail cap shows.
+        has_tail: bool,
+        /// The radius of its guide circle while it shows, `null` otherwise.
+        guide: Option<f64>,
+    },
+    /// A Touch or a Touch Hold.
+    Touch {
+        /// The area, such as `B1` or `C`.
+        area: urg_urc::ring::TouchArea,
+        /// How far its pieces are from the area, 1 when they appear to 0 at its time.
+        spread: f64,
+        /// Whether its border shows.
+        has_border: bool,
+        /// How much of a Touch Hold's border is filled, `null` for a Touch or before its time.
+        hold: Option<f64>,
+    },
+    /// A slide's path.
+    SlidePath {
+        /// The path's place in the slide's tracks.
+        track: usize,
+        /// How far along the path its star is, 0 to 1.
+        progress: f64,
+    },
+    /// A slide's star.
+    SlideStar {
+        /// The path's place in the slide's tracks.
+        track: usize,
+    },
 }
 
 /// What a judgment-line chart draws at one moment, as [`line_frame`] gives it (D296). Positions are canvas pixels

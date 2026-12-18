@@ -93,6 +93,16 @@ assert.throws(() => scene.frame(Number.NaN), /time to draw/);
 assert.throws(() => scene.frame(0, "["), /notes played/);
 assert.throws(() => chart.lineScene(), /no judgment lines/);
 scene.free();
+const ringScene = chart.ringScene(undefined, '{"tap_speed": 8}');
+const ringFrames = [0.5, 1, 2, 4, 8].map((at) => JSON.parse(ringScene.frame(at)).notes);
+assert.ok(ringFrames.some((notes) => notes.length > 0));
+for (const note of ringFrames.flat()) {
+    assert.ok(["tap", "hold", "touch", "slide_path", "slide_star"].includes(note.part), note.part);
+    assert.ok(note.opacity > 0 && note.opacity <= 1 && Number.isFinite(note.x) && Number.isFinite(note.y));
+}
+assert.throws(() => chart.ringScene(undefined, '{"speed": 1}'), /ring drawing settings/);
+assert.throws(() => lines.ringScene(), /no ring notes/);
+ringScene.free();
 assert.equal(lines.format, "urc");
 
 const exported = lines.export("rpe");
