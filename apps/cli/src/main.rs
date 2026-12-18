@@ -497,6 +497,12 @@ enum Command {
         /// The moment of the song, in seconds.
         #[arg(long, allow_negative_numbers = true)]
         at: f64,
+        /// Draw an animation from `--at` to this moment, in seconds, that plays in a browser and starts over.
+        #[arg(long, allow_negative_numbers = true)]
+        until: Option<f64>,
+        /// How many frames each second an animation has.
+        #[arg(long, default_value_t = 30.0)]
+        fps: f64,
         /// The SVG file to write, or `-` for standard output.
         #[arg(short, long)]
         output: PathBuf,
@@ -1028,6 +1034,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Frame {
             input,
             at,
+            until,
+            fps,
             output,
             format,
             level,
@@ -1046,6 +1054,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 bail!("--tap-speed must be a number and --touch-speed a number above zero");
             }
             let visuals = frame_visuals(mods.as_deref())?;
+            let times = frame_times(*at, *until, *fps)?;
             let loaded = load_level(input, *format, level.as_deref())?;
             let settings = conversion.settings(None, None)?;
             let mut diagnostics = loaded.diagnostics.clone();
@@ -1089,7 +1098,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     .with_partial_hold_cover(urg_format_pez::has_partial_hold_cover(document, picked))
                     .with_visuals(visuals);
                 let (width, height) = scene.canvas_size();
-                urg_renderer::svg::lines_svg(&scene.auto_frame(*at), &scene.auto_effects(*at, 1.0), width, height)
+                let frames: Vec<_> = times
+                    .iter()
+                    .map(|&time| (scene.auto_frame(time), scene.auto_effects(time, 1.0)))
+                    .collect();
+                match frames.as_slice() {
+                    [(frame, effects)] => urg_renderer::svg::lines_svg(frame, effects, width, height),
+                    _ => urg_renderer::svg::lines_animation(&frames, width, height, *fps),
+                }
             } else if let Some(scene) = (*playfield != Some(PlayfieldArg::Lines))
                 .then(|| {
                     urg_renderer::ring::RingScene::new(
@@ -1104,7 +1120,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 .flatten()
             {
                 let scene = scene.with_visuals(visuals);
-                urg_renderer::svg::ring_svg(&scene, &scene.auto_frame(*at), RING_PICTURE_SIZE)
+                let frames: Vec<_> = times.iter().map(|&time| scene.auto_frame(time)).collect();
+                match frames.as_slice() {
+                    [frame] => urg_renderer::svg::ring_svg(&scene, frame, RING_PICTURE_SIZE),
+                    _ => urg_renderer::svg::ring_animation(&scene, &frames, RING_PICTURE_SIZE, *fps),
+                }
             } else {
                 bail!("chart `{}` has nothing to draw on that playfield", picked.id);
             };
@@ -1302,6 +1322,29 @@ const CANCELLED_EXIT_STATUS: u8 = 130;
 
 /// How wide and high `urg frame` draws a ring chart, in pixels.
 const RING_PICTURE_SIZE: f64 = 1080.0;
+
+/// The moments `urg frame` draws (D323): `at` alone, or from `at` to `until` at `fps` frames each second.
+fn frame_times(at: f64, until: Option<f64>, fps: f64) -> Result<Vec<f64>> {
+    let Some(until) = until else {
+        return Ok(vec![at]);
+    };
+    if !(until.is_finite() && until > at) {
+        bail!("--until must be a number of seconds after --at");
+    }
+    if !(fps.is_finite() && fps > 0.0) {
+        bail!("--fps must be a number above zero");
+    }
+    let steps = ((until - at) * fps).floor();
+    let limit = urg_renderer::svg::MAX_ANIMATION_FRAMES as f64;
+    if steps >= limit {
+        bail!(
+            "an animation holds at most {} frames; draw a shorter stretch or use a lower --fps",
+            urg_renderer::svg::MAX_ANIMATION_FRAMES
+        );
+    }
+    let steps = steps as usize;
+    Ok((0..=steps).map(|step| at + step as f64 / fps).collect())
+}
 
 /// The visual mods `urg frame --mods` asks for (D321), read as the web library reads them.
 fn frame_visuals(mods: Option<&str>) -> Result<urg_renderer::Visuals> {

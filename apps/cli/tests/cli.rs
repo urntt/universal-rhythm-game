@@ -2286,6 +2286,43 @@ fn frame_draws_with_visual_mods_and_ring_speeds() {
 }
 
 #[test]
+fn frame_draws_an_animation_from_one_moment_to_another() {
+    let rpe = samples().join("rpe/features/chart.json");
+    let simai = samples().join("simai/features");
+    for chart in [&rpe, &simai] {
+        let output = urg(&[
+            "frame",
+            path(chart),
+            "--at",
+            "1",
+            "--until",
+            "2",
+            "--fps",
+            "10",
+            "-o",
+            "-",
+        ]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let svg = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(
+            svg.matches("<animate ").count(),
+            11,
+            "eleven frames, both ends included"
+        );
+        assert!(svg.contains(r#"dur="1.1s""#));
+    }
+    for wrong in [
+        &["--until", "1"][..],
+        &["--until", "2", "--fps", "0"][..],
+        &["--until", "1000"][..],
+    ] {
+        let mut arguments = vec!["frame", path(&rpe), "--at", "1", "-o", "-"];
+        arguments.extend_from_slice(wrong);
+        assert!(!urg(&arguments).status.success(), "{wrong:?}");
+    }
+}
+
+#[test]
 fn frame_draws_a_chart_in_the_other_playfield() {
     let simai = samples().join("simai/features");
     let falling = urg(&["frame", path(&simai), "--at", "1", "-o", "-", "--playfield", "lines"]);

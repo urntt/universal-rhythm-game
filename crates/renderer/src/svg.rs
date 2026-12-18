@@ -43,6 +43,14 @@ const LINE_COLOR: [u8; 3] = [0xfe, 0xff, 0xa9];
 /// `effects` on top.
 #[must_use]
 pub fn lines_svg(frame: &Frame, effects: &[DrawnEffect], width: f64, height: f64) -> String {
+    let mut svg = lines_open(width, height);
+    lines_frame(&mut svg, frame, effects, width, height);
+    svg.push_str(CLOSE);
+    svg
+}
+
+/// The start of a judgment-line picture of a `width` × `height` canvas: the background, with `y` turned up.
+fn lines_open(width: f64, height: f64) -> String {
     let mut svg = String::new();
     let _ = write!(
         svg,
@@ -62,6 +70,12 @@ pub fn lines_svg(frame: &Frame, effects: &[DrawnEffect], width: f64, height: f64
         number(width),
         number(height),
     );
+    svg
+}
+
+/// Writes the lines, notes and effects of one frame of a `width` × `height` canvas. Notes wholly outside the canvas
+/// are left out, which keeps pictures of charts with many notes far along their lines small.
+fn lines_frame(svg: &mut String, frame: &Frame, effects: &[DrawnEffect], width: f64, height: f64) {
     for line in &frame.lines {
         if line.opacity <= 0.0 {
             continue;
@@ -106,6 +120,15 @@ pub fn lines_svg(frame: &Frame, effects: &[DrawnEffect], width: f64, height: f64
         svg.push_str("</g>");
     }
     for note in &frame.notes {
+        let (far_x, far_y) = note.hold.map_or((note.x, note.y), |hold| (hold.top_x, hold.top_y));
+        let reach = note.width.abs();
+        let is_outside = note.x.min(far_x) - reach > width / 2.0
+            || note.x.max(far_x) + reach < -width / 2.0
+            || note.y.min(far_y) - reach > height / 2.0
+            || note.y.max(far_y) + reach < -height / 2.0;
+        if is_outside || note.opacity <= 0.0 {
+            continue;
+        }
         let color = match note.kind {
             LineNoteKind::Tap | LineNoteKind::Hold => "#0ac3ff",
             LineNoteKind::Drag => "#f0ed69",
@@ -170,8 +193,6 @@ pub fn lines_svg(frame: &Frame, effects: &[DrawnEffect], width: f64, height: f64
             color = color,
         );
     }
-    svg.push_str("</g></svg>\n");
-    svg
 }
 
 /// How far a ring picture reaches from its center, with the judgment ring as radius 1.
@@ -183,6 +204,14 @@ pub const RING_NOTE_RADIUS: f64 = 0.09;
 /// A picture of the ring notes of `frame`, made by `scene`, on a `size` × `size` square.
 #[must_use]
 pub fn ring_svg(scene: &RingScene, frame: &RingFrame, size: f64) -> String {
+    let mut svg = ring_open(size);
+    ring_frame(&mut svg, scene, frame, size / 2.0 / RING_REACH);
+    svg.push_str(CLOSE);
+    svg
+}
+
+/// The start of a ring picture `size` pixels wide and high: the background, the judgment ring and its keys.
+fn ring_open(size: f64) -> String {
     let ring = size / 2.0 / RING_REACH;
     let at = |value: f64| number(value * ring);
     let mut svg = String::new();
@@ -209,6 +238,12 @@ pub fn ring_svg(scene: &RingScene, frame: &RingFrame, size: f64) -> String {
             at(0.02),
         );
     }
+    svg
+}
+
+/// Writes the notes of one ring frame, with the judgment ring `ring` pixels in radius.
+fn ring_frame(svg: &mut String, scene: &RingScene, frame: &RingFrame, ring: f64) {
+    let at = |value: f64| number(value * ring);
     let note_radius = RING_NOTE_RADIUS * ring;
     for note in &frame.notes {
         if note.opacity <= 0.0 {
@@ -259,7 +294,7 @@ pub fn ring_svg(scene: &RingScene, frame: &RingFrame, size: f64) -> String {
             RingPart::Tap { style, .. } => match style {
                 TapStyle::Star | TapStyle::RotatingStar => {
                     star(
-                        &mut svg,
+                        svg,
                         note.x * ring,
                         note.y * ring,
                         note.rotation,
@@ -370,7 +405,7 @@ pub fn ring_svg(scene: &RingScene, frame: &RingFrame, size: f64) -> String {
             }
             RingPart::SlideStar { .. } => {
                 star(
-                    &mut svg,
+                    svg,
                     note.x * ring,
                     note.y * ring,
                     note.rotation,
@@ -382,8 +417,6 @@ pub fn ring_svg(scene: &RingScene, frame: &RingFrame, size: f64) -> String {
         }
         svg.push_str("</g>");
     }
-    svg.push_str("</g></svg>\n");
-    svg
 }
 
 /// A five-pointed star centered at `x`, `y` with points `radius` from its center, turned `rotation` degrees
@@ -418,6 +451,75 @@ fn rest_of(path: &Path, from: f64) -> Vec<Point> {
     }
     points
 }
+
+/// The most frames an animated picture holds (D323): two minutes at 30 frames per second.
+pub const MAX_ANIMATION_FRAMES: usize = 3600;
+
+/// An animated picture of `frames` of judgment lines, each with its hit effects, on a `width` × `height` canvas
+/// (D323). The frames show one after another, `fps` each second, and start over after the last; a viewer that does
+/// not play SVG animations shows the first.
+#[must_use]
+pub fn lines_animation(frames: &[(Frame, Vec<DrawnEffect>)], width: f64, height: f64, fps: f64) -> String {
+    let mut svg = lines_open(width, height);
+    for (index, (frame, effects)) in frames.iter().enumerate() {
+        open_step(&mut svg, index, frames.len(), fps);
+        lines_frame(&mut svg, frame, effects, width, height);
+        svg.push_str("</g>");
+    }
+    svg.push_str(CLOSE);
+    svg
+}
+
+/// An animated picture of ring `frames` made by `scene` on a `size` × `size` square, played as
+/// [`lines_animation`] plays its frames (D323).
+#[must_use]
+pub fn ring_animation(scene: &RingScene, frames: &[RingFrame], size: f64, fps: f64) -> String {
+    let mut svg = ring_open(size);
+    for (index, frame) in frames.iter().enumerate() {
+        open_step(&mut svg, index, frames.len(), fps);
+        ring_frame(&mut svg, scene, frame, size / 2.0 / RING_REACH);
+        svg.push_str("</g>");
+    }
+    svg.push_str(CLOSE);
+    svg
+}
+
+/// Opens the group of frame `index` of `count`, shown only during its share of a loop of `count` frames at `fps`.
+fn open_step(svg: &mut String, index: usize, count: usize, fps: f64) {
+    let shown = if index == 0 { "inline" } else { "none" };
+    if count <= 1 {
+        svg.push_str("<g>");
+        return;
+    }
+    let share = |step: usize| fine(step as f64 / count as f64);
+    let (values, times) = if index == 0 {
+        ("inline;none", format!("0;{}", share(1)))
+    } else if index + 1 == count {
+        ("none;inline", format!("0;{}", share(index)))
+    } else {
+        ("none;inline;none", format!("0;{};{}", share(index), share(index + 1)))
+    };
+    let _ = write!(
+        svg,
+        concat!(
+            r#"<g display="{shown}"><animate attributeName="display" values="{values}" keyTimes="{times}" "#,
+            r#"dur="{}s" calcMode="discrete" repeatCount="indefinite"/>"#
+        ),
+        fine(count as f64 / fps),
+        shown = shown,
+        values = values,
+        times = times,
+    );
+}
+
+/// A number with at most six decimals and no trailing zeros, for times in an animation.
+fn fine(value: f64) -> String {
+    let text = format!("{value:.6}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// The end of every picture.
+const CLOSE: &str = "</g></svg>\n";
 
 /// A number with at most two decimals and no trailing zeros, short enough to keep pictures small.
 fn number(value: f64) -> String {
@@ -495,6 +597,12 @@ mod tests {
             "the two notes share their time: {before}"
         );
         assert!(before.contains("A &lt; B"), "the second line shows its text: {before}");
+        let early = lines_svg(&scene.auto_frame(-100.0), &[], width, height);
+        assert_eq!(
+            early.matches("<rect").count(),
+            2,
+            "notes far off the canvas are left out: {early}"
+        );
         let after = lines_svg(&scene.auto_frame(1.1), &scene.auto_effects(1.1, 1.0), width, height);
         assert_eq!(
             after.matches("<circle").count(),
@@ -540,6 +648,28 @@ mod tests {
             .expect("the fan's path shows");
         assert_eq!(scene.slide_lines(fan.id, 0).len(), 3, "a fan has three lines");
         assert!(scene.slide_lines(fan.id, 1).is_empty());
+    }
+
+    #[test]
+    fn animations_show_each_frame_in_its_turn() {
+        use urg_urc::ChartFormat;
+        let document = urg_format_simai::Simai
+            .import(b"&inote_5=(60){4}1,2,3,4,E\n")
+            .expect("the chart reads")
+            .document;
+        let scene = RingScene::new(&document.charts[0], crate::ring::RingSettings::default()).expect("ring notes");
+        let frames: Vec<RingFrame> = (0..4).map(|step| scene.auto_frame(f64::from(step) * 0.5)).collect();
+        let svg = ring_animation(&scene, &frames, 400.0, 2.0);
+        assert!(svg.ends_with("</g></svg>\n"));
+        assert_eq!(svg.matches("<animate ").count(), 4, "{svg}");
+        assert!(svg.contains(
+            r#"<g display="inline"><animate attributeName="display" values="inline;none" keyTimes="0;0.25" dur="2s""#
+        ));
+        assert!(svg.contains(r#"values="none;inline;none" keyTimes="0;0.5;0.75""#));
+        assert!(svg.contains(r#"values="none;inline" keyTimes="0;0.75""#));
+        assert_eq!(fine(1.0 / 3.0), "0.333333");
+        let single = ring_animation(&scene, &frames[..1], 400.0, 2.0);
+        assert!(!single.contains("<animate") && single.contains("<g>"), "{single}");
     }
 
     #[test]
