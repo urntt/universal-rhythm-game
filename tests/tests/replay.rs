@@ -1,7 +1,7 @@
 //! Replays of runs: the same timestamped inputs give the same judgments whatever the update mode, and a pause picks
 //! held notes up again without scoring anything twice, as VISION's replay tests ask.
 
-use urg_gameplay::replay::{Input, KeyInput, Recorder, play};
+use urg_gameplay::replay::{Input, KeyInput, Recorder, Touch, humanize_touches, play, play_touches};
 use urg_gameplay::ring::{JudgeMode, Schemes, SlideScheme, TouchScheme};
 use urg_gameplay::{falling, ring};
 use urg_urc::{Chart, ChartFormat, Document};
@@ -426,4 +426,127 @@ fn waking_at_each_deadline_settles_what_finishing_does() {
     assert!(wake_through(&mut woken) > 0);
     finished.finish();
     assert_eq!(woken.judgments(), finished.judgments());
+}
+
+const PEC: &[u8] = include_bytes!("../samples/pec/features/chart.pec");
+const PGR: &[u8] = include_bytes!("../samples/pgr/features/chart.json");
+const PBC: &[u8] = include_bytes!("../samples/pbc/features/chart.pbc");
+
+/// Every judgment-line sample, and the ring sample converted to judgment lines.
+fn line_documents() -> Vec<Document> {
+    let read = |format: &dyn ChartFormat, bytes: &[u8]| format.import(bytes).expect("the sample reads").document;
+    let converted = urg_converter::convert(
+        &simai(),
+        urg_converter::Target::Lines,
+        urg_converter::Strategy::BestEffort,
+    )
+    .expect("the sample converts")
+    .0;
+    vec![
+        rpe(),
+        read(&urg_format_pec::Pec, PEC),
+        read(&urg_format_pgr::Pgr, PGR),
+        read(&urg_format_pbc::Pbc, PBC),
+        converted,
+    ]
+}
+
+/// Plays `touches` into `judge` the way `update` does, then finishes, as [`run`] does with key inputs.
+fn run_touches(judge: &mut falling::TouchJudge, touches: &[Touch], update: Update) {
+    match update {
+        Update::Events => play_touches(judge, touches).expect("the touches play"),
+        Update::Fixed(rate) => {
+            let mut given = 0;
+            let mut tick = 0_u32;
+            while given < touches.len() {
+                tick += 1;
+                let now = f64::from(tick) / rate;
+                let waiting = touches[given..].iter().take_while(|touch| touch.at() <= now).count();
+                play_touches(judge, &touches[given..given + waiting]).expect("the touches play");
+                given += waiting;
+                judge.advance(now);
+            }
+        }
+        Update::Wakes => {
+            for touch in touches {
+                while let Some(at) = judge.next_event().filter(|&at| at < touch.at()) {
+                    judge.advance((at + 1e-9).min(touch.at()));
+                }
+                judge.take(touch).expect("the touch plays");
+            }
+        }
+    }
+    judge.finish();
+}
+
+#[test]
+fn auto_touches_hit_every_line_note_perfect() {
+    for (place, document) in line_documents().iter().enumerate() {
+        for chart in &document.charts {
+            for rate in [0.5, 1.0, 2.0] {
+                let auto = falling::TouchJudge::new(chart, rate).expect("a judge").auto_touches();
+                let mut judge = falling::TouchJudge::new(chart, rate).expect("a judge");
+                play_touches(&mut judge, &auto).expect("the auto touches play");
+                judge.finish();
+                assert_eq!(judge.judgments().len(), judge.note_count());
+                let missed: Vec<_> = judge
+                    .judgments()
+                    .iter()
+                    .filter(|judgment| judgment.grade != falling::Grade::Perfect)
+                    .collect();
+                assert!(missed.is_empty(), "sample {place}, rate {rate}: {missed:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn touch_judgments_do_not_depend_on_the_update_mode() {
+    let mut is_imperfect = false;
+    for (place, document) in line_documents().iter().enumerate() {
+        let chart = &document.charts[0];
+        // A person's touches, some of them late or early enough to miss, with every stroke made once more off
+        // its note, so that touches also land where there is nothing to hit.
+        let auto = falling::TouchJudge::new(chart, 1.0).expect("a judge").auto_touches();
+        let mut touches = humanize_touches(&auto, place as u64, 0.1);
+        let offset = touches.iter().map(Touch::id).max().map_or(0, |id| id + 1);
+        let stray: Vec<Touch> = humanize_touches(&auto, place as u64 + 100, 0.2)
+            .into_iter()
+            .map(|touch| match touch {
+                Touch::Down { id, at, x, y } => Touch::Down {
+                    id: id + offset,
+                    at,
+                    x: -x,
+                    y,
+                },
+                Touch::Move { id, at, x, y } => Touch::Move {
+                    id: id + offset,
+                    at,
+                    x: -x,
+                    y,
+                },
+                Touch::Up { id, at } => Touch::Up { id: id + offset, at },
+            })
+            .collect();
+        touches.extend(stray);
+        touches.sort_by(|a, b| a.at().total_cmp(&b.at()));
+        let judged: Vec<_> = UPDATES
+            .iter()
+            .map(|&update| {
+                let mut judge = falling::TouchJudge::new(chart, 1.0).expect("a judge");
+                run_touches(&mut judge, &touches, update);
+                assert_eq!(judge.judgments().len(), judge.note_count());
+                judge.judgments().to_vec()
+            })
+            .collect();
+        for (update, judgments) in UPDATES.iter().zip(&judged) {
+            assert_eq!(*judgments, judged[0], "sample {place}, {update:?}");
+        }
+        assert!(judged[0].iter().any(|judgment| judgment.grade != falling::Grade::Miss));
+        is_imperfect |= judged[0]
+            .iter()
+            .any(|judgment| judgment.grade != falling::Grade::Perfect);
+    }
+    // The touches were off enough somewhere to grade something below Perfect.
+    assert!(is_imperfect);
 }
