@@ -571,7 +571,9 @@ fn shuffle_leaves_line_charts_as_they_are() {
 
 #[test]
 fn random_types_change_kinds_but_not_times_or_places() {
-    let original = ring_chart();
+    let mut original = ring_chart();
+    // Mines keep their modifiers: a break or EX mine means something else.
+    original.ring.as_mut().unwrap().notes[0].modifiers.is_mine = true;
     let mut seen = std::collections::BTreeSet::new();
     for seed in 0..20 {
         let mut chart = original.clone();
@@ -580,7 +582,9 @@ fn random_types_change_kinds_but_not_times_or_places() {
         for (old, new) in before.notes.iter().zip(&after.notes) {
             assert_eq!((old.id, old.beat, &old.kind), (new.id, new.beat, &new.kind));
             assert_eq!(old.modifiers.is_mine, new.modifiers.is_mine);
-            if !new.modifiers.is_mine {
+            if new.modifiers.is_mine {
+                assert_eq!(old.modifiers, new.modifiers, "seed {seed}");
+            } else {
                 seen.insert((new.modifiers.is_break, new.modifiers.is_ex));
             }
         }
@@ -760,7 +764,17 @@ fn phrase_shuffle_mirrors_each_phrase_of_every_line_together() {
 
 #[test]
 fn sway_lines_adds_one_shared_gliding_layer_to_every_top_line() {
-    let original = line_chart();
+    let mut original = line_chart();
+    // A line judged apart from how it is drawn sways in both.
+    let top = original
+        .lines
+        .as_mut()
+        .unwrap()
+        .lines
+        .iter_mut()
+        .find(|line| line.parent.is_none());
+    let top = top.expect("a top line");
+    top.judge_layers = Some(top.layers.clone());
     let mut chart = original.clone();
     let applied = super::sway_lines(&mut chart, 11);
     assert_eq!(applied, super::Applied::default());
@@ -776,6 +790,7 @@ fn sway_lines_adds_one_shared_gliding_layer_to_every_top_line() {
         .map(|note| note.end_beat.max(note.beat))
         .max();
     let mut sways = Vec::new();
+    let mut judged_apart = 0;
     for (old, new) in before.lines.iter().zip(&after.lines) {
         assert_eq!(old.notes, new.notes);
         if old.parent.is_some() {
@@ -787,6 +802,7 @@ fn sway_lines_adds_one_shared_gliding_layer_to_every_top_line() {
         let sway = new.layers.last().expect("the sway");
         if let Some(judge) = &new.judge_layers {
             assert_eq!(judge.last(), Some(sway));
+            judged_apart += 1;
         }
         for (events, reach) in [
             (&sway.move_x, before.canvas_width * super::SWAY_SHARE),
@@ -812,6 +828,7 @@ fn sway_lines_adds_one_shared_gliding_layer_to_every_top_line() {
         sways.push(sway.clone());
     }
     assert!(!sways.is_empty());
+    assert_eq!(judged_apart, 1);
     assert!(
         sways.windows(2).all(|pair| pair[0] == pair[1]),
         "every line sways together"
