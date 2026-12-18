@@ -291,6 +291,13 @@ impl Easing {
         }) {
             return value;
         }
+        // The ends are exact (D387), also with a range, where `low + (high - low) * t` need not give `high` back.
+        if t <= 0.0 {
+            return 0.0;
+        }
+        if t >= 1.0 {
+            return 1.0;
+        }
         let curve = |x: f64| match self.bezier {
             Some(points) => bezier(points, x),
             None => ease(self.curve, x),
@@ -840,6 +847,18 @@ mod tests {
         };
         assert_eq!(edges.apply(0.0), 0.0);
         assert_eq!(edges.apply(1.0), 1.0);
+    }
+
+    #[test]
+    fn a_range_far_from_the_curve_still_starts_and_ends_exactly() {
+        let far = Easing {
+            curve: EasingCurve::SineOut,
+            range: Some([-200_066_200.0, 0.8]),
+            bezier: None,
+            expression: None,
+        };
+        assert_eq!(far.apply(0.0), 0.0);
+        assert_eq!(far.apply(1.0), 1.0);
     }
 
     #[test]
