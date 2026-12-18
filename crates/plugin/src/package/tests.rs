@@ -50,6 +50,30 @@ fn packages_list_their_files_and_entries_by_platform() {
 }
 
 #[test]
+fn backslashes_separate_folders_and_clashing_files_are_refused() {
+    let bytes = archive(&[
+        (MANIFEST_FILE, DESCRIPTION),
+        ("modules\\", b""),
+        ("modules\\pad.wasm", b"\0asm"),
+    ]);
+    let contents = read_archive(Cursor::new(bytes), Limits::default()).unwrap();
+    assert_eq!(
+        contents.files.iter().collect::<Vec<_>>(),
+        ["modules/pad.wasm", MANIFEST_FILE]
+    );
+    for (first, second) in [("a\\b.lua", "a/b.lua"), ("Main.lua", "main.LUA"), ("lib", "lib/x.so")] {
+        let bytes = archive(&[(MANIFEST_FILE, DESCRIPTION), (first, b""), (second, b"")]);
+        assert!(
+            matches!(
+                read_archive(Cursor::new(bytes), Limits::default()),
+                Err(PackageError::ClashingFiles(..))
+            ),
+            "{first}, {second}"
+        );
+    }
+}
+
+#[test]
 fn problems_name_the_entries() {
     let description = br#"{"id": "x", "version": "1.0.0", "entries": [
         {"kind": "lua", "path": "main.luac"},

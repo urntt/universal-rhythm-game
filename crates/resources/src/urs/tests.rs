@@ -36,6 +36,39 @@ fn packs_round_trip_and_say_what_they_provide() {
 }
 
 #[test]
+fn backslashes_separate_folders_and_clashing_files_are_refused() {
+    let archive = |files: &[(&str, &[u8])]| {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file(DESCRIPTION_FILE, options).unwrap();
+        zip.write_all(&serde_json::to_vec(&neon()).unwrap()).unwrap();
+        for (name, bytes) in files {
+            zip.start_file(*name, options).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    };
+    let bytes = archive(&[("notes\\", b""), ("notes\\tap.png", b"png"), ("sounds/tap.ogg", b"ogg")]);
+    let contents = read_archive(Cursor::new(bytes), Limits::default()).unwrap();
+    assert!(contents.files.contains("notes/tap.png"));
+    assert!(contents.check().is_empty());
+    for (first, second) in [
+        ("a\\b.png", "a/b.png"),
+        ("Tap.png", "tap.PNG"),
+        ("notes", "notes/x.png"),
+    ] {
+        let bytes = archive(&[(first, b""), (second, b"")]);
+        assert!(
+            matches!(
+                read_archive(Cursor::new(bytes), Limits::default()),
+                Err(PackError::ClashingFiles(..))
+            ),
+            "{first}, {second}"
+        );
+    }
+}
+
+#[test]
 fn problems_name_the_part_or_widget() {
     let mut description = neon();
     description.format = FORMAT_VERSION + 1;

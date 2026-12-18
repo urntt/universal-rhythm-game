@@ -24,7 +24,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Seek, Write};
 
 use serde::{Deserialize, Serialize};
@@ -421,6 +421,10 @@ pub enum PackError {
     /// The pack has more files or bytes than [`Limits`] allow.
     #[error("the resource pack is larger than allowed")]
     TooLarge,
+    /// Two files would be the same file when the pack is extracted, or one would be a folder of the other; names
+    /// that differ only in letter case count as the same (D379).
+    #[error("`{0}` and `{1}` would be the same file in the resource pack")]
+    ClashingFiles(String, String),
     /// A file to write has a path that is empty, leaves the pack or is `pack.json`.
     #[error("cannot put {0:?} in a resource pack")]
     Path(String),
@@ -439,21 +443,23 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: Limits) -> Result<Content
     }
     let mut files = BTreeSet::new();
     let mut skipped = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     let mut total: u64 = 0;
     let mut description = None;
     for index in 0..archive.len() {
         let mut file = archive.by_index(index)?;
-        if file.is_dir() {
+        if file.is_dir() || file.name().ends_with('\\') {
             continue;
         }
         total = total.saturating_add(file.size());
         if total > limits.max_total_size {
             return Err(PackError::TooLarge);
         }
-        let Some(path) = file.enclosed_name().and_then(|path| relative_name(&path)) else {
+        let Some(path) = archive_name(file.name()) else {
             skipped.push(file.name().to_owned());
             continue;
         };
+        names.push(path.clone());
         if path == DESCRIPTION_FILE {
             let mut bytes = Vec::new();
             (&mut file).take(MAX_DESCRIPTION_SIZE + 1).read_to_end(&mut bytes)?;
@@ -464,6 +470,9 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: Limits) -> Result<Content
         }
         files.insert(path);
     }
+    if let Some((first, second)) = clash(names.iter().map(String::as_str)) {
+        return Err(PackError::ClashingFiles(first, second));
+    }
     Ok(Contents {
         description: description.ok_or(PackError::NoDescription)?,
         files,
@@ -471,15 +480,40 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: Limits) -> Result<Content
     })
 }
 
-fn relative_name(path: &std::path::Path) -> Option<String> {
-    let parts: Vec<_> = path
-        .components()
-        .map(|part| match part {
-            std::path::Component::Normal(name) => name.to_str(),
-            _ => None,
-        })
-        .collect::<Option<_>>()?;
-    (!parts.is_empty()).then(|| parts.join("/"))
+/// The name of an archive entry with `/` between folders, or `None` when it is empty, absolute, or has an empty,
+/// `.` or `..` part. Windows tools may write `\` between folders, which reads as `/` on every system, as it does in
+/// chart packages (D372, D379).
+fn archive_name(raw: &str) -> Option<String> {
+    let name = raw.replace('\\', "/");
+    let is_absolute = name.starts_with('/') || name.as_bytes().get(1) == Some(&b':');
+    let is_bad_part = name
+        .split('/')
+        .any(|part| part.is_empty() || part == "." || part == "..");
+    (!is_absolute && !is_bad_part).then_some(name)
+}
+
+/// The first two names that would be the same file when the archive is extracted, or one of which would be a folder
+/// of the other, compared without letter case as Windows and macOS do (D377, D379).
+fn clash<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<(String, String)> {
+    let mut files: HashMap<String, &str> = HashMap::new();
+    let mut folders: HashMap<String, &str> = HashMap::new();
+    for name in names {
+        let folded = name.to_lowercase();
+        let mut end = 0;
+        while let Some(slash) = folded[end..].find('/') {
+            end += slash;
+            if let Some(file) = files.get(&folded[..end]) {
+                return Some(((*file).to_owned(), name.to_owned()));
+            }
+            folders.entry(folded[..end].to_owned()).or_insert(name);
+            end += 1;
+        }
+        if let Some(other) = files.get(&folded).or_else(|| folders.get(&folded)) {
+            return Some(((*other).to_owned(), name.to_owned()));
+        }
+        files.insert(folded, name);
+    }
+    None
 }
 
 /// Writes a pack: `pack.json` first, then `files` as `(path, bytes)` with `/` between folders.
