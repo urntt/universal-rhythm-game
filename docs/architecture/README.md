@@ -359,7 +359,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 ### urg-cli
 
-命令行入口，`urg analyze` 打印 `urg-analyzer` 的分析结果，`urg credits` 打印署名清单和授权提示（`urg_urc::rights`，D179），`urg inspect` 用 `urg-resources`、`urg-plugin` 和 `urg_editor::urt` 检查资源包、插件和模板包（D215），`urg stress` 用 `urg-editor` 生成压力测试谱，`urg frame` 用 `urg-renderer` 把判定线谱面或圆环式谱面的某一时刻画成 SVG 图片（D319、D320），`--mods` 用 `urg_gameplay::mods` 读出视觉 Mod（D321）。负责识别输入（URC 文件或文件夹、Simai 文件夹、RPE JSON、PEC、Phigros 官方 JSON、Phira 谱面包或含信息文件的文件夹、AstroDX 谱面包）、收集资源文件、选择输出形式（`.urc`、`.pez`、`.adx`、单个文件或带资源的文件夹）和打印诊断。`batch` 模块在此之上展开通配符、递归查找谱面（或 URC 文件夹、`.urc` 压缩包），逐张校验、转换、打包或解包，汇总每张的结果，按 `--existing` 处理已有输出或同批重名，并支持预演、遇错停止和 Ctrl+C 取消。`naming` 模块解析 `--name` 的输出命名模板，把谱面元数据清理成安全的路径。`update` 模块只在运行 `urg check-update` 时联网，读取 GitHub Releases 的版本列表。`config` 模块读取 TOML 配置文件，把命令行选项、预设和 `[convert]` 逐层合并成转换选项。错误处理用 `anyhow`，库内用 `thiserror`。
+命令行入口，`urg analyze` 打印 `urg-analyzer` 的分析结果，`urg credits` 打印署名清单和授权提示（`urg_urc::rights`，D179），`urg inspect` 用 `urg-resources`、`urg-plugin` 和 `urg_editor::urt` 检查资源包、插件和模板包（D215），`urg stress` 用 `urg-editor` 生成压力测试谱，`urg frame` 用 `urg-renderer` 把判定线谱面或圆环式谱面的某一时刻画成 SVG 图片（D319、D320），`--mods` 用 `urg_gameplay::mods` 读出视觉 Mod（D321），`--playfield` 先用 `urg-converter` 按与 `urg convert` 相同的设置转换（D322）。负责识别输入（URC 文件或文件夹、Simai 文件夹、RPE JSON、PEC、Phigros 官方 JSON、Phira 谱面包或含信息文件的文件夹、AstroDX 谱面包）、收集资源文件、选择输出形式（`.urc`、`.pez`、`.adx`、单个文件或带资源的文件夹）和打印诊断。`batch` 模块在此之上展开通配符、递归查找谱面（或 URC 文件夹、`.urc` 压缩包），逐张校验、转换、打包或解包，汇总每张的结果，按 `--existing` 处理已有输出或同批重名，并支持预演、遇错停止和 Ctrl+C 取消。`naming` 模块解析 `--name` 的输出命名模板，把谱面元数据清理成安全的路径。`update` 模块只在运行 `urg check-update` 时联网，读取 GitHub Releases 的版本列表。`config` 模块读取 TOML 配置文件，把命令行选项、预设和 `[convert]` 逐层合并成转换选项。错误处理用 `anyhow`，库内用 `thiserror`。
 
 ## 时间模型
 

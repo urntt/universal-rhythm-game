@@ -520,6 +520,12 @@ enum Command {
         /// The touch speed to draw a ring chart at, as MajdataPlay's setting.
         #[arg(long, default_value_t = 7.5)]
         touch_speed: f64,
+        /// The gameplay style to draw. A chart without it is converted first, as `urg convert` would with the same
+        /// settings; the chart's own style is drawn when this is left out, judgment lines first.
+        #[arg(long, value_enum)]
+        playfield: Option<PlayfieldArg>,
+        #[command(flatten)]
+        conversion: ConversionArgs,
     },
     /// List what differs between two charts, ignoring object IDs. Exits with status 1 when they differ.
     Diff {
@@ -1029,6 +1035,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             mods,
             tap_speed,
             touch_speed,
+            playfield,
+            conversion,
         } => {
             check_output(cli, output)?;
             if !at.is_finite() {
@@ -1039,7 +1047,25 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             let visuals = frame_visuals(mods.as_deref())?;
             let loaded = load_level(input, *format, level.as_deref())?;
-            let document = &loaded.document;
+            let settings = conversion.settings(None, None)?;
+            let mut diagnostics = loaded.diagnostics.clone();
+            let (mut document, report) = match playfield {
+                Some(playfield) => {
+                    let target = Target::from(*playfield);
+                    let (document, mut report) =
+                        urg_converter::convert_with(&loaded.document, target, &settings.options())
+                            .context("cannot convert the chart to draw it")?;
+                    report.locate(&loaded.source_map);
+                    (document, Some(report))
+                }
+                None => (loaded.document.clone(), None),
+            };
+            diagnostics.extend(settings.mods().apply(&mut document, Format::Urc)?);
+            let has_playfield = |candidate: &urg_urc::Chart| match playfield {
+                Some(PlayfieldArg::Lines) => candidate.lines.is_some(),
+                Some(PlayfieldArg::Ring) => candidate.ring.is_some(),
+                None => candidate.lines.is_some() || candidate.ring.is_some(),
+            };
             let picked = match chart {
                 Some(id) => document
                     .charts
@@ -1049,35 +1075,45 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 None => document
                     .charts
                     .iter()
-                    .find(|candidate| candidate.lines.is_some() || candidate.ring.is_some())
+                    .find(|candidate| has_playfield(candidate))
                     .ok_or_else(|| anyhow::anyhow!("no chart has judgment lines or ring notes to draw"))?,
             };
-            let svg = if let Some(scene) = urg_renderer::lines::LineScene::new(picked) {
+            let lines = match playfield {
+                Some(PlayfieldArg::Ring) => None,
+                _ => urg_renderer::lines::LineScene::new(picked),
+            };
+            let document = &document;
+            let svg = if let Some(scene) = lines {
                 let scene = scene
                     .with_alpha_codes(urg_format_pbc::has_alpha_codes(picked))
                     .with_partial_hold_cover(urg_format_pez::has_partial_hold_cover(document, picked))
                     .with_visuals(visuals);
                 let (width, height) = scene.canvas_size();
                 urg_renderer::svg::lines_svg(&scene.auto_frame(*at), &scene.auto_effects(*at, 1.0), width, height)
-            } else if let Some(scene) = urg_renderer::ring::RingScene::new(
-                picked,
-                urg_renderer::ring::RingSettings {
-                    tap_speed: *tap_speed,
-                    touch_speed: *touch_speed,
-                    ..urg_renderer::ring::RingSettings::default()
-                },
-            ) {
+            } else if let Some(scene) = (*playfield != Some(PlayfieldArg::Lines))
+                .then(|| {
+                    urg_renderer::ring::RingScene::new(
+                        picked,
+                        urg_renderer::ring::RingSettings {
+                            tap_speed: *tap_speed,
+                            touch_speed: *touch_speed,
+                            ..urg_renderer::ring::RingSettings::default()
+                        },
+                    )
+                })
+                .flatten()
+            {
                 let scene = scene.with_visuals(visuals);
                 urg_renderer::svg::ring_svg(&scene, &scene.auto_frame(*at), RING_PICTURE_SIZE)
             } else {
-                bail!("chart `{}` has no judgment lines or ring notes", picked.id);
+                bail!("chart `{}` has nothing to draw on that playfield", picked.id);
             };
             if is_stdio(output) {
                 print!("{svg}");
             } else {
                 std::fs::write(output, svg).with_context(|| format!("cannot write {}", output.display()))?;
             }
-            finish(cli, &loaded.diagnostics, None, Some(output.display().to_string()))
+            finish(cli, &diagnostics, report.as_ref(), Some(output.display().to_string()))
         }
         Command::Diff { before, after, format } => {
             if is_stdio(before) && is_stdio(after) {

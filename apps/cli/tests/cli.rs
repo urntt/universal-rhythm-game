@@ -2286,6 +2286,43 @@ fn frame_draws_with_visual_mods_and_ring_speeds() {
 }
 
 #[test]
+fn frame_draws_a_chart_in_the_other_playfield() {
+    let simai = samples().join("simai/features");
+    let falling = urg(&["frame", path(&simai), "--at", "1", "-o", "-", "--playfield", "lines"]);
+    assert!(falling.status.success(), "{}", String::from_utf8_lossy(&falling.stderr));
+    assert!(
+        String::from_utf8_lossy(&falling.stdout).contains(r#"width="4000""#),
+        "the ring chart is drawn on judgment lines"
+    );
+    assert!(
+        String::from_utf8_lossy(&falling.stderr).contains("Converted"),
+        "the report is shown"
+    );
+    let rpe = samples().join("rpe/features/chart.json");
+    let ring = urg(&["frame", path(&rpe), "--at", "1", "-o", "-", "--playfield", "ring"]);
+    assert!(ring.status.success(), "{}", String::from_utf8_lossy(&ring.stderr));
+    assert!(String::from_utf8_lossy(&ring.stdout).contains(r#"viewBox="-540 -540 1080 1080""#));
+    let mirrored = urg(&[
+        "frame",
+        path(&rpe),
+        "--at",
+        "1",
+        "-o",
+        "-",
+        "--playfield",
+        "ring",
+        "--mirror",
+        "left-right",
+    ]);
+    assert!(
+        mirrored.status.success(),
+        "{}",
+        String::from_utf8_lossy(&mirrored.stderr)
+    );
+    assert_ne!(mirrored.stdout, ring.stdout, "the mirror is drawn");
+}
+
+#[test]
 fn credits_list_licences_and_concerns() {
     let dir = tempfile::tempdir().expect("a temporary folder");
     let mut document = urg_urc::Document::new();
