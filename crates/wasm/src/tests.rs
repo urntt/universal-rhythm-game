@@ -3203,3 +3203,48 @@ fn line_looks_give_each_line_its_look() {
     let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,E\n", None).expect("the chart reads");
     assert!(ring.line_looks(None, 0.0, None).expect("no lines").is_empty());
 }
+
+#[test]
+fn charts_are_copied_and_imported_with_their_files() {
+    let mut target = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    target
+        .set_file("track.ogg", b"ours".to_vec())
+        .expect("the audio is taken");
+    let mut source = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    source
+        .set_file("track.ogg", b"theirs".to_vec())
+        .expect("the audio is taken");
+    let first = source.document().charts[0].id.clone();
+    let charts = target.document().charts.len();
+
+    let copy = target
+        .import_chart("Copy", None, &first, Some("copy"))
+        .expect("a copy plans");
+    assert_eq!(copy.chart, "copy");
+    assert!(copy.files.is_empty());
+    assert_eq!(
+        target.document().chart("copy").and_then(|chart| chart.music.as_deref()),
+        Some("music")
+    );
+
+    let plan = target
+        .import_chart("Import", Some(&source), &first, None)
+        .expect("an import plans");
+    assert_eq!(plan.chart, format!("{first}-2"));
+    let music = target
+        .document()
+        .chart(&plan.chart)
+        .and_then(|chart| chart.music.clone());
+    assert_eq!(music.as_deref(), Some("music-2"));
+    let path = format!("imported/{first}-2/track.ogg");
+    assert_eq!(plan.files[0].to, path);
+    assert!(target.file_paths().contains(&path));
+    assert!(target.missing_resources().is_empty());
+    assert_eq!(target.document().charts.len(), charts + 2);
+
+    assert!(matches!(
+        target.import_chart("Import", Some(&source), "missing", None),
+        Err(ApiError::ChartImport(_))
+    ));
+    assert_eq!(target.document().charts.len(), charts + 2);
+}

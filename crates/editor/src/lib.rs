@@ -55,6 +55,7 @@ pub mod compare;
 pub mod delete;
 pub mod draw;
 pub mod flip;
+pub mod import;
 pub mod keyframes;
 pub mod line_spot;
 pub mod notes;

@@ -205,6 +205,9 @@ pub enum ApiError {
     /// Copying or pasting notes and lines failed (D172).
     #[error(transparent)]
     Clip(#[from] urg_editor::clipboard::ClipError),
+    /// A chart could not be copied or imported (D265).
+    #[error(transparent)]
+    ChartImport(#[from] urg_editor::import::ImportError),
     /// A move offset is not a beat such as `"-1/4"` (D252).
     #[error("invalid move offset: {0}")]
     MoveOffset(urg_core::RationalError),
@@ -1088,6 +1091,42 @@ impl Chart {
         let chart = self.chart(chart)?.id.clone();
         let edits = urg_editor::clipboard::paste(clip, &chart, line, offset)?;
         self.edit(label, edits)
+    }
+
+    /// Copies the chart `chart` of `source`, or of this document when `source` is `None`, into this document as
+    /// one undoable step called `label` (`urg_editor::import`, D265), under the ID `id` or its own, numbered when
+    /// taken, and returns the plan it applied. A copy within the document uses its resources. A chart from another
+    /// document brings every file it uses, with the bytes `source` holds for them; a file it lacks is left for
+    /// [`Self::missing_resources`] to report. The copied bytes stay when the step is undone, as files given with
+    /// [`Self::set_file`] do.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::ChartImport`] for a chart the source lacks, an empty ID or a resource the source lacks,
+    /// and [`ApiError::Edit`] for an edit that cannot be applied, leaving the document and its files as they were.
+    pub fn import_chart(
+        &mut self,
+        label: &str,
+        source: Option<&Self>,
+        chart: &str,
+        id: Option<&str>,
+    ) -> Result<urg_editor::import::Import, ApiError> {
+        let (document, files) = match source {
+            Some(source) => (source.document(), urg_editor::import::Files::Separate),
+            None => (self.document(), urg_editor::import::Files::Shared),
+        };
+        let plan = urg_editor::import::import(self.document(), document, chart, id, files)?;
+        let bytes: Vec<(String, Arc<[u8]>)> = source
+            .map(|source| {
+                plan.files
+                    .iter()
+                    .filter_map(|copy| Some((copy.to.clone(), source.files.get(&copy.from)?.clone())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.edit(label, plan.edits.clone())?;
+        self.files.extend(bytes);
+        Ok(plan)
     }
 
     /// The notes of the charts `others` from beat `from` up to beat `to` of the chart with the ID `chart`, or the

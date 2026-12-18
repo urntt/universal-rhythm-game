@@ -1875,6 +1875,43 @@ impl JsChart {
         serde_json::to_string(&ids).map_err(|error| js_error(&error.into()))
     }
 
+    /// Copies the chart with the ID `chart` into this document as a new difficulty, as one undoable step called
+    /// `label` (D265), using the document's resources, and returns JSON `{chart, edits, files, resources}` as
+    /// `importChart` does, with `files` empty. The copy gets the ID `id`, or the chart's own, with `-2`, `-3` and so
+    /// on when taken, and keeps the object IDs inside it. Throws for an unknown chart, an empty ID or an edit that
+    /// cannot be applied, leaving the document as it was.
+    #[wasm_bindgen(js_name = copyChart)]
+    pub fn copy_chart(&mut self, label: &str, chart: &str, id: Option<String>) -> Result<String, JsError> {
+        let plan = self
+            .0
+            .import_chart(label, None, chart, id.as_deref())
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Imports the chart with the ID `chart` of `source`, another loaded chart, into this document as one undoable
+    /// step called `label` (D265), and returns JSON `{chart, edits, files: [{from, to}], resources: [{from, to}]}`:
+    /// the ID it got (`id`, or its own, with `-2`, `-3` and so on when taken), the edits applied, the files copied
+    /// with the bytes `source` holds for them, and the ID each of its resources has here. Every file it uses comes
+    /// along, at its own path or under `imported/<chart>/` when that path is taken here, and line textures are
+    /// rewritten to match; `missingResources` reports any whose bytes `source` did not hold. Throws for a chart the
+    /// source lacks, an empty ID, a resource the source lacks or an edit that cannot be applied, leaving the
+    /// document as it was.
+    #[wasm_bindgen(js_name = importChart)]
+    pub fn import_chart(
+        &mut self,
+        label: &str,
+        source: &JsChart,
+        chart: &str,
+        id: Option<String>,
+    ) -> Result<String, JsError> {
+        let plan = self
+            .0
+            .import_chart(label, Some(&source.0), chart, id.as_deref())
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
+    }
+
     /// The notes of the other difficulties `others`, chart IDs, from beat `from` up to beat `to` of the chart with the
     /// ID `chart`, or the first chart, to show over it while editing (D176). Returns JSON
     /// `[{chart, same_music, notes: [{id, line?, beat}]}]` in the order of `others`, with each note's beat in the chart

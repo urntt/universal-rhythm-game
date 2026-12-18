@@ -103,6 +103,18 @@ assert.throws(() => level.exportWithSource("rpe", level), /only pez and adx/);
 const packed = level.pack();
 assert.deepEqual(JSON.parse(packed.diagnostics), []);
 assert.deepEqual(JSON.parse(urg.Chart.read(packed.bytes).files()), ["track.ogg"]);
+// A difficulty is copied within the document, or imported from another one with the files it uses.
+const theirs = urg.Chart.read(simai);
+theirs.setFile("track.ogg", new TextEncoder().encode("theirs"));
+const theirFirst = JSON.parse(theirs.toUrcJson()).charts[0].id;
+assert.equal(JSON.parse(song.copyChart("Copy", theirFirst, "copy")).chart, "copy");
+const imported = JSON.parse(song.importChart("Import", theirs, theirFirst));
+assert.equal(imported.chart, `${theirFirst}-2`);
+assert.deepEqual(imported.files, [{ from: "track.ogg", to: `imported/${theirFirst}-2/track.ogg` }]);
+assert.ok(JSON.parse(song.files()).includes(`imported/${theirFirst}-2/track.ogg`));
+assert.throws(() => song.importChart("Import", theirs, "missing"), /no chart `missing`/);
+song.undo();
+song.undo();
 assert.equal(song.removeFile("track.ogg"), true);
 assert.match(song.export("adx").diagnostics, /wasm\.export\.missing_resource/);
 const missing = JSON.parse(song.missingResources());

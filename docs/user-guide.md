@@ -233,6 +233,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 选中音符或判定线后复制，切到另一个难度，在光标处粘贴。整条判定线会连同它的动画和音符一起复制，单独复制的判定线音符会放到你选中的判定线上。粘贴的内容可以一步撤销，之后与原来的音符互不影响。复制的判定线不保留父线，工作台会列出这些判定线，你可以重新指定父线。新建难度时，也可以直接复制整个已有难度。
 
+也可以把其他工程中的一个难度导入当前工程。导入的难度连同它用到的音乐、曲绘、视频和判定线纹理一起复制过来：当前工程中同一路径没有文件时沿用原路径，已有其他文件时放进 `imported/<难度 ID>/` 文件夹，不会覆盖原有文件。难度或资源的 ID 已被占用时，URG 在后面加上 `-2`、`-3` 等编号，并列出每项资源导入后的 ID。复制已有难度时直接使用当前工程的资源，不会多出文件。导入或复制都是一步编辑，可以一次撤销。
+
 ## 打拍测出 BPM 和偏移
 
 播放歌曲时跟着节拍每拍点一下，至少点 4 次，工作台会给出 BPM 和偏移。点得越多越准；漏点一拍没关系，相隔约两拍的点击会算作两拍。紧跟在上一次后面的双击，以及明显偏离节拍（超过四分之一拍）的点击不计入。结果同时给出点击的稳定程度，偏差大时可以再点一遍。偏移取歌曲开始后的第一拍，可以再按整小节前后调整。BPM 不会自动取整，由你决定保留几位小数后写入谱面。
@@ -855,6 +857,8 @@ Select two versions in the version history to see what was added, removed and ch
 ## Copy notes and judgment lines between difficulties
 
 Select notes or judgment lines, copy them, switch to another difficulty and paste at the cursor. A whole judgment line comes with its animations and notes, and line notes copied on their own go on the judgment line you pick. You can undo a paste in one step, and the pasted notes are edited independently of the originals from then on. Copied judgment lines lose their parent line, and the workbench lists them so you can assign a parent again. To start a new difficulty, you can also copy a whole existing one.
+
+You can also import a difficulty from another project. It comes with the music, cover, video and judgment line textures it uses: a file keeps its path when the current project has nothing there, and goes into an `imported/<difficulty ID>/` folder when another file is already there, so nothing is overwritten. When the ID of the difficulty or a resource is taken, URG adds `-2`, `-3` and so on, and lists the ID each resource ended up with. Copying a difficulty within the project uses the project's resources and adds no files. Importing and copying are each one edit that you can undo in one step.
 
 ## Find the BPM and offset by tapping
 
