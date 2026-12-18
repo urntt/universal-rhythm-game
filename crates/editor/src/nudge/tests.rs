@@ -270,3 +270,59 @@ fn a_stretch_scales_every_slide_length_and_counts_a_twice_selected_note_once() {
         SlideDuration::PerSegment(vec![Span::Beats(beat("2")), Span::Seconds(beat("2"))])
     );
 }
+
+/// The chart in a project, with the objects that `picks` turns on selected: taps 30 and 31, lines 1 and 2, and line
+/// notes 10, 20 and 21, which may also come with their line.
+fn picked(picks: [bool; 7]) -> (crate::Project, Selection) {
+    let mut document = urg_urc::Document::new();
+    document.charts.push(chart());
+    let ids = |range: std::ops::Range<usize>, values: &[u64]| -> Vec<ObjectId> {
+        range
+            .zip(values)
+            .filter(|&(index, _)| picks[index])
+            .map(|(_, &id)| ObjectId(id))
+            .collect()
+    };
+    let selection = Selection {
+        ring_notes: ids(0..2, &[30, 31]),
+        lines: ids(2..4, &[1, 2]),
+        line_notes: ids(4..7, &[10, 20, 21]),
+    };
+    (crate::Project::new(document), selection)
+}
+
+proptest::proptest! {
+    /// Moving a selection later and back, or stretching it and stretching it back, gives the chart it started from,
+    /// and undoing the first step does too.
+    #[test]
+    fn moves_and_stretches_undo_each_other(
+        picks in proptest::prelude::any::<[bool; 7]>(),
+        offset in (1i64..40, 1i64..9),
+        factor in (1i64..9, 1i64..9),
+        anchor in (0i64..12, 1i64..5),
+    ) {
+        let offset = Rational::new(offset.0.into(), offset.1.into()).expect("an offset");
+        let factor = Rational::new(factor.0.into(), factor.1.into()).expect("a factor");
+        let anchor = Rational::new(anchor.0.into(), anchor.1.into()).expect("an anchor");
+        let (mut project, selection) = picked(picks);
+        let before = project.document().charts[0].clone();
+        let there = move_by(&before, &selection, offset).expect("the move");
+        project.apply("Move", there).expect("applies");
+        let back = move_by(&project.document().charts[0], &selection, -offset).expect("the move back");
+        project.apply("Back", back).expect("applies");
+        proptest::prop_assert_eq!(&project.document().charts[0], &before);
+        let (mut project, selection) = picked(picks);
+        // A stretch around an anchor after some of the notes can push them before the first beat.
+        let Ok(there) = stretch(&before, &selection, anchor, factor) else {
+            return Ok(());
+        };
+        project.apply("Stretch", there).expect("applies");
+        let back = stretch(&project.document().charts[0], &selection, anchor, Rational::ONE / factor)
+            .expect("the stretch back");
+        project.apply("Back", back).expect("applies");
+        proptest::prop_assert_eq!(&project.document().charts[0], &before);
+        project.undo();
+        project.undo();
+        proptest::prop_assert_eq!(&project.document().charts[0], &before);
+    }
+}
