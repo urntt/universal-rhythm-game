@@ -206,8 +206,19 @@ pub fn bends(curve: EasingCurve) -> Vec<f64> {
 }
 
 /// Evaluates a cubic Bézier easing with control points `(x1, y1)` and `(x2, y2)` at input `x`.
+///
+/// The curve starts at 0 and ends at 1 exactly, as in Phira and CSS. A control point whose x leaves 0–1 would let x
+/// turn back, so that one input has several outputs, some of them far off; its x is held to 0–1 instead, which keeps
+/// the curve a function of its input, as CSS requires of `cubic-bezier` (D386).
 fn bezier(points: [f64; 4], x: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    if x >= 1.0 {
+        return 1.0;
+    }
     let [x1, y1, x2, y2] = points;
+    let (x1, x2) = (x1.clamp(0.0, 1.0), x2.clamp(0.0, 1.0));
     let coordinate = |p1: f64, p2: f64, s: f64| {
         let r = 1.0 - s;
         3.0 * r * r * s * p1 + 3.0 * r * s * s * p2 + s * s * s
@@ -782,6 +793,34 @@ mod tests {
             expression: None,
         };
         assert!((straight.apply(0.3) - 0.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn bezier_curves_start_and_end_exactly_even_when_their_x_leaves_the_square() {
+        let wild = Easing {
+            curve: EasingCurve::Linear,
+            range: None,
+            bezier: Some([0.1, 0.2, -3.2e8, -3.6e24]),
+            expression: None,
+        };
+        assert_eq!(wild.apply(0.0), 0.0);
+        assert_eq!(wild.apply(1.0), 1.0);
+        // The x of each control point is held to 0–1, so the curve is the one with x2 = 0 and stays finite.
+        let held = Easing {
+            bezier: Some([0.1, 0.2, 0.0, -3.6e24]),
+            ..wild.clone()
+        };
+        for step in 1..10 {
+            let t = f64::from(step) / 10.0;
+            assert_eq!(wild.apply(t), held.apply(t), "at {t}");
+            assert!(wild.apply(t).is_finite(), "at {t}");
+        }
+        let edges = Easing {
+            bezier: Some([0.0, 5.0, 1.0, -4.0]),
+            ..wild
+        };
+        assert_eq!(edges.apply(0.0), 0.0);
+        assert_eq!(edges.apply(1.0), 1.0);
     }
 
     #[test]
