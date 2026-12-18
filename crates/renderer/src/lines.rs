@@ -464,7 +464,9 @@ impl LineScene {
         self.playfield.lines.iter().map(|line| line.id)
     }
 
-    /// What is drawn at song time `at` while each note has been played as `played` says.
+    /// What is drawn at song time `at` while each note has been played as `played` says. A line whose position,
+    /// rotation or look is not a finite number at `at`, as events too large for a number make it, is left out with
+    /// its notes, and so is a note or a hit effect placed or sized by such a number (D341).
     pub fn frame(&self, at: f64, played: impl Fn(ObjectId) -> Played) -> Frame {
         self.frame_with(at, |line, note| played(line.notes[note.index].id))
     }
@@ -564,6 +566,9 @@ impl LineScene {
         let pose = self.poser.pose(line, beat);
         let (x, y) = pose.point(note.position_x, 0.0);
         let turn = if note.side == LineSide::Below { 180.0 } else { 0.0 };
+        if ![x, y, pose.rotation].iter().all(|value| value.is_finite()) {
+            return;
+        }
         effects.push(DrawnEffect {
             line,
             id: note.id,
@@ -585,6 +590,11 @@ impl LineScene {
             let line = &self.playfield.lines[index];
             let pose = self.poser.pose(index, rational);
             let look = look(line, rational);
+            // A line whose events reach past what a number holds has no place on the canvas, so neither it nor
+            // its notes are drawn.
+            if !is_drawable(pose, &look) {
+                continue;
+            }
             let code = alpha_code(look.alpha, self.has_alpha_codes);
             if code != AlphaCode::Hidden {
                 let scene = &self.lines[index];
@@ -615,7 +625,7 @@ impl LineScene {
                     }
                     drawn.width = self.visuals.size(drawn.width);
                     drawn.height_scale = self.visuals.size(drawn.height_scale);
-                    (drawn.opacity > 0.0).then_some((depth, drawn))
+                    (drawn.opacity > 0.0 && drawn.is_finite()).then_some((depth, drawn))
                 }));
             }
             let opacity = if self.visuals.hides_lines {
@@ -640,6 +650,41 @@ impl LineScene {
             lines,
             notes: notes.into_iter().map(|(_, note)| note).collect(),
         }
+    }
+}
+
+/// Whether a line posed as `pose` and looking as `look` can be drawn: every number of both is finite.
+fn is_drawable(pose: LinePose, look: &LineLook) -> bool {
+    [
+        pose.x,
+        pose.y,
+        pose.rotation,
+        look.alpha,
+        look.scale_x,
+        look.scale_y,
+        look.incline,
+    ]
+    .iter()
+    .all(|value| value.is_finite())
+}
+
+impl DrawnNote {
+    /// Whether every number that places and sizes the note is finite, so that it can be drawn.
+    fn is_finite(&self) -> bool {
+        let hold = self.hold.map_or([0.0; 3], |hold| [hold.top, hold.top_x, hold.top_y]);
+        [
+            self.along,
+            self.above,
+            self.x,
+            self.y,
+            self.rotation,
+            self.width,
+            self.height_scale,
+            self.opacity,
+        ]
+        .iter()
+        .chain(&hold)
+        .all(|value| value.is_finite())
     }
 }
 

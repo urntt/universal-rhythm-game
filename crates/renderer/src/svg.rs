@@ -797,7 +797,12 @@ const CLOSE: &str = "</g></svg>\n";
 
 /// A number with at most two decimals and no trailing zeros, short enough to keep pictures small.
 fn number(value: f64) -> String {
-    let rounded = (value * 100.0).round() / 100.0;
+    // Past 2^52 every value is a whole number, and multiplying it by 100 could overflow.
+    let rounded = if value.abs() < 4.5e15 {
+        (value * 100.0).round() / 100.0
+    } else {
+        value
+    };
     let text = format!("{rounded:.2}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
     if text == "-0" { "0".to_owned() } else { text.to_owned() }
@@ -974,6 +979,7 @@ mod tests {
         assert_eq!(number(-0.001), "0");
         assert_eq!(number(2.345_6), "2.35");
         assert_eq!(number(-675.5), "-675.5");
+        assert_eq!(number(1e307), format!("{:.0}", 1e307), "large numbers stay finite");
         assert_eq!(escape(r#"<a & "b">"#), "&lt;a &amp; &quot;b&quot;&gt;");
         assert_eq!(hex([255, 0, 16]), "#ff0010");
     }

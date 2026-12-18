@@ -506,3 +506,28 @@ fn holds_below_a_covering_line_show_once_their_end_is_above_it_when_asked() {
     let frame = partial.frame(0.0, |_| Played::Waiting);
     assert_eq!(frame.notes.len(), 1, "drawn once its end is above the line");
 }
+
+#[test]
+fn lines_and_notes_past_what_a_number_holds_are_left_out() {
+    let fields = line("");
+    let spinning = format!(
+        "{fields}{}",
+        r#", "eventLayers": [{"rotateEvents": [{"start": 1e308, "end": -1e308, "startTime": [0, 0, 1],
+        "endTime": [8, 0, 1]}]}]"#
+    );
+    let chart = chart(&[
+        (&fields, &[r#""size": 1e308"#, r#""positionX": 100"#]),
+        (&spinning, &[""]),
+    ]);
+    let scene = LineScene::new(&chart).unwrap();
+    let frame = scene.auto_frame(1.0);
+    assert_eq!(frame.lines.iter().map(|line| line.line).collect::<Vec<_>>(), [0]);
+    assert_eq!(frame.notes.len(), 1, "{:?}", frame.notes);
+    assert!(close(frame.notes[0].along, 100.0));
+    let effects = scene.auto_effects(2.1, 1.0);
+    assert!(
+        effects.iter().all(|effect| effect.line == 0 && effect.x.is_finite()),
+        "{effects:?}"
+    );
+    assert!(!effects.is_empty());
+}

@@ -1,5 +1,5 @@
 //! Damaged charts must be reported, never crash the reader, the writer or the converter, and what the writer makes
-//! from them must read back and, for text formats, settle.
+//! from them must read back and, for text formats, settle. What they convert to must draw with finite numbers only.
 //!
 //! Each sample is mutated many times with a fixed-seed generator, so failures reproduce. A failing case prints its
 //! seed and the damaged input.
@@ -113,6 +113,7 @@ fn exercise(format: &dyn ChartFormat, input: &[u8]) -> bool {
                 if let Ok((converted, _)) = convert(&document, target, strategy) {
                     let _ = Simai.export(&converted, &ExportOptions::default());
                     let _ = Rpe.export(&converted, &ExportOptions::default());
+                    draw(&converted);
                 }
             }
         }
@@ -193,4 +194,29 @@ fn the_samples_themselves_survive_the_pipeline() {
     assert!(!exercise(&Rpe, &sample("rpe/features/chart.json")));
     assert!(!exercise(&Simai, &sample("broken/maidata.txt")));
     assert!(!exercise(&Rpe, &sample("broken/truncated.json")));
+}
+
+/// Draws `document`'s charts at a few moments, which must give pictures of finite numbers only.
+fn draw(document: &urg_urc::Document) {
+    for chart in &document.charts {
+        let times = [-1.0, 0.0, 0.5, 3.0, 30.0, 1e6];
+        if let Some(scene) = urg_renderer::lines::LineScene::new(chart) {
+            for at in times {
+                let frame = scene.auto_frame(at);
+                let effects = scene.auto_effects(at, 1.0);
+                let svg = urg_renderer::svg::lines_svg(&frame, &effects, 800.0, 600.0, &[]);
+                assert!(
+                    !svg.contains("NaN") && !svg.contains("inf"),
+                    "the judgment lines at {at} draw"
+                );
+            }
+        }
+        if let Some(scene) = urg_renderer::ring::RingScene::new(chart, Default::default()) {
+            for at in times {
+                let frame = scene.auto_frame(at);
+                let svg = urg_renderer::svg::ring_svg(&scene, &frame, 800.0);
+                assert!(!svg.contains("NaN") && !svg.contains("inf"), "the ring at {at} draws");
+            }
+        }
+    }
 }
