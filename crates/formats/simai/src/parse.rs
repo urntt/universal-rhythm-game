@@ -1073,6 +1073,25 @@ mod tests {
     }
 
     #[test]
+    fn steps_in_seconds_follow_the_bpm_or_the_fallback_before_any() {
+        // At 120 BPM a quarter of a second is half a beat.
+        let chart = parse("(120){#0.25}1,2,3,E");
+        let beats: Vec<_> = chart.notes.iter().map(|(note, _)| note.beat).collect();
+        assert_eq!(beats, [r(0, 1), r(1, 2), r(1, 1)]);
+        assert!(chart.diagnostics.is_empty(), "{:?}", chart.diagnostics);
+        // Before any `(bpm)` the fallback is used once, with one warning, and becomes the chart's tempo.
+        let chart = parse("{#0.5}1,2,{#0.5}3,E");
+        let beats: Vec<_> = chart.notes.iter().map(|(note, _)| note.beat).collect();
+        let fallback = Rational::from_integer(FALLBACK_BPM);
+        let step = fallback.checked_div(Rational::from_integer(120)).unwrap();
+        assert_eq!(beats, [r(0, 1), step, step.checked_add(step).unwrap()]);
+        let codes: Vec<&str> = chart.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["simai.missing_bpm"]);
+        assert_eq!(chart.tempo.len(), 1);
+        assert_eq!(chart.tempo[0].bpm, fallback);
+    }
+
+    #[test]
     fn seconds_division_uses_current_bpm() {
         // At 120 BPM, a step of 0.25 seconds is half a beat.
         let chart = parse("(120){#0.25}1,2,");

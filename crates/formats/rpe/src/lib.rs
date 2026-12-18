@@ -1467,6 +1467,43 @@ mod tests {
     }
 
     #[test]
+    fn note_tints_are_read_and_written_and_other_colors_are_kept_as_they_were() {
+        let chart = r#"{
+  "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
+  "META": {"name": 7, "RPEVersion": 160},
+  "judgeLineList": [{"extended": {"textEvents": [
+      {"startTime": [0, 0, 1], "endTime": [1, 0, 1], "start": 5, "end": "x"}
+    ]},
+    "notes": [
+      {"type": 1, "startTime": [0, 0, 1], "endTime": [0, 0, 1], "tint": [255, 0, 128], "tintHitEffects": [1, 2, 3]},
+      {"type": 1, "startTime": [1, 0, 1], "endTime": [1, 0, 1], "tint": null},
+      {"type": 1, "startTime": [2, 0, 1], "endTime": [2, 0, 1], "tint": "red", "tintHitEffects": [300, 0, 0]}
+    ]}]
+}"#;
+        let output = Rpe.import(chart.as_bytes()).expect("reads");
+        let codes: Vec<&str> = output.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["rpe.invalid_event_value"]);
+        assert_eq!(output.document.metadata.title, "7");
+        let notes = &output.document.charts[0].lines.as_ref().expect("lines").lines[0].notes;
+        let tints: Vec<_> = notes.iter().map(|note| (note.tint, note.hit_effect_tint)).collect();
+        assert_eq!(
+            tints,
+            [(Some([255, 0, 128]), Some([1, 2, 3])), (None, None), (None, None)]
+        );
+        let exported = Rpe.export(&output.document, &ExportOptions::default()).expect("writes");
+        let text = String::from_utf8(exported.bytes).expect("UTF-8");
+        for written in [
+            "\"tint\":[255,0,128]",
+            "\"tintHitEffects\":[1,2,3]",
+            "\"tint\":\"red\"",
+            "\"tintHitEffects\":[300,0,0]",
+        ] {
+            assert!(text.contains(written), "{written} missing from {text}");
+        }
+        assert_eq!(text.matches("\"tint\"").count(), 2, "{text}");
+    }
+
+    #[test]
     fn invalid_json_reports_a_position() {
         let Err(FormatError::Unreadable {
             location: Some(Location::Text { position, .. }),

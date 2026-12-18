@@ -645,6 +645,25 @@ mod tests {
     }
 
     #[test]
+    fn the_whole_bpm_and_offsets_of_each_difficulty_are_written_back() {
+        let text =
+            b"&title=T\n&wholebpm=180\n&first_2=0.5\n&first_5=1.25\n&inote_2=(180){4}1,E\n&inote_5=(180){4}2,E\n";
+        let first = Simai.import(text).unwrap().document;
+        let offsets: Vec<Rational> = first.charts.iter().map(|chart| chart.timing.offset).collect();
+        assert_eq!(offsets, [Rational::new(1, 2).unwrap(), Rational::new(5, 4).unwrap()]);
+        let exported = Simai.export(&first, &ExportOptions::default()).unwrap();
+        let written = String::from_utf8(exported.bytes).unwrap();
+        for line in ["&wholebpm=180\n", "&first_2=0.5\n", "&first_5=1.25\n"] {
+            assert!(written.contains(line), "{line} missing from {written}");
+        }
+        assert!(!written.contains("&first="), "{written}");
+        let second = Simai.import(written.as_bytes()).unwrap().document;
+        assert_eq!(second.metadata.display_bpm.as_deref(), Some("180"));
+        let offsets_again: Vec<Rational> = second.charts.iter().map(|chart| chart.timing.offset).collect();
+        assert_eq!(offsets_again, offsets);
+    }
+
+    #[test]
     fn charts_beyond_seven_difficulties_are_skipped() {
         let mut document = Simai.import(b"&title=T\n&inote_1=(120){4}1,E\n").unwrap().document;
         let chart = document.charts[0].clone();
