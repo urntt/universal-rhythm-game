@@ -90,24 +90,21 @@ fn exercise(format: &dyn ChartFormat, input: &[u8]) -> bool {
         let document = output.document;
         let _ = urg_urc::validate(&document);
         let _ = urg_urc::package::document_to_json(&document);
-        // What URG writes it must be able to read again. Text formats also settle after one write: writing what was
-        // read back gives the same file each time. The binary and official Phigros formats store floats, whose last
-        // digits may still move.
+        // What URG writes it must be able to read again. Every format also settles after one write: writing what was
+        // read back gives the same file each time, the float formats included (D384–D387).
         if let Ok(written) = format.export(&document, &ExportOptions::default()) {
             let read = format.import(&written.bytes).expect("the written file reads back");
-            if [Simai.name(), Ma2.name(), Rpe.name(), Pec.name()].contains(&format.name()) {
-                let write_again = |document: &urg_urc::Document| {
-                    let bytes = format
-                        .export(document, &ExportOptions::default())
-                        .expect("it writes again")
-                        .bytes;
-                    let read = format.import(&bytes).expect("it reads again").document;
-                    (bytes, read)
-                };
-                let (second, read) = write_again(&read.document);
-                let (third, _) = write_again(&read);
-                assert!(second == third, "the written file settles");
-            }
+            let write_again = |document: &urg_urc::Document| {
+                let bytes = format
+                    .export(document, &ExportOptions::default())
+                    .expect("it writes again")
+                    .bytes;
+                let read = format.import(&bytes).expect("it reads again").document;
+                (bytes, read)
+            };
+            let (second, read) = write_again(&read.document);
+            let (third, _) = write_again(&read);
+            assert!(second == third, "the written file settles");
         }
         for target in [Target::Ring, Target::Lines] {
             for strategy in [Strategy::BestEffort, Strategy::Strict] {
