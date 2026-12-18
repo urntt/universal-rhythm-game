@@ -2430,6 +2430,65 @@ fn judge_scores_auto_play_and_recorded_runs() {
 }
 
 #[test]
+fn frame_draws_a_recorded_run() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let none = dir.path().join("none.json");
+    fs::write(&none, "[]").expect("the run is written");
+    let rpe = samples().join("rpe/features/chart.json");
+    let simai = samples().join("simai/features");
+    let draw = |chart: &Path, extra: &[&str]| {
+        let mut arguments = vec!["frame", path(chart), "-o", "-"];
+        arguments.extend_from_slice(extra);
+        let output = urg(&arguments);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    assert!(
+        draw(&rpe, &["--at", "1.5"]).contains("<circle"),
+        "auto play hits the note"
+    );
+    let missed = draw(&rpe, &["--at", "1.5", "--inputs", path(&none)]);
+    assert!(
+        !missed.contains("<circle"),
+        "a run that presses nothing leaves no effect: {missed}"
+    );
+    let record = dir.path().join("auto.json");
+    let recorded = urg(&["judge", path(&simai), "--record", path(&record)]);
+    assert!(recorded.status.success());
+    assert_eq!(
+        draw(&simai, &["--at", "5.5", "--inputs", path(&record)]),
+        draw(&simai, &["--at", "5.5"]),
+        "auto play's run draws as auto play"
+    );
+    assert_ne!(
+        draw(&simai, &["--at", "7", "--inputs", path(&none)]),
+        draw(&simai, &["--at", "7"]),
+        "missed notes draw otherwise"
+    );
+    let again = dir.path().join("again.json");
+    draw(
+        &simai,
+        &[
+            "--at",
+            "1",
+            "--until",
+            "2",
+            "--spread",
+            "0.02",
+            "--record",
+            path(&again),
+        ],
+    );
+    assert!(
+        fs::read_to_string(&again)
+            .expect("the run is recorded")
+            .contains("press")
+    );
+    let bad = urg(&["frame", path(&simai), "--at", "1", "-o", "-", "--spread", "-1"]);
+    assert!(!bad.status.success());
+}
+
+#[test]
 fn frame_draws_a_chart_in_the_other_playfield() {
     let simai = samples().join("simai/features");
     let falling = urg(&["frame", path(&simai), "--at", "1", "-o", "-", "--playfield", "lines"]);

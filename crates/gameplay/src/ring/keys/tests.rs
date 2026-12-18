@@ -22,6 +22,29 @@ fn grades(judge: &KeyJudge) -> Vec<(u64, Part, Grade)> {
 }
 
 #[test]
+fn held_holds_are_listed_until_judged() {
+    let mut judge = KeyJudge::new(&chart("1h[2:1],2"), 1.0, Schemes::AUTO).unwrap();
+    assert_eq!(judge.holding().count(), 0);
+    judge.press(1, 0.0).unwrap();
+    judge.advance(0.2);
+    let held: Vec<_> = judge.holding().collect();
+    assert_eq!(held.len(), 1, "the Hold is held");
+    judge.release(1, 1.0).unwrap();
+    judge.advance(1.5);
+    assert_eq!(judge.holding().count(), 0, "the Hold is judged once let go");
+    assert!(judge.judgments().iter().any(|judgment| judgment.id == held[0]));
+    let mut auto = KeyJudge::new(&chart("Ch[2:1]"), 1.0, Schemes::AUTO).unwrap();
+    auto.advance(0.5);
+    assert_eq!(
+        auto.holding().count(),
+        1,
+        "a Touch Hold played for the player is held while it lasts"
+    );
+    auto.advance(1.5);
+    assert_eq!(auto.holding().count(), 0);
+}
+
+#[test]
 fn taps_take_the_earliest_note_of_their_key() {
     let mut judge = KeyJudge::new(&chart("1,1,2"), 1.0, Schemes::AUTO).unwrap();
     // Far from every note, a press hits nothing.

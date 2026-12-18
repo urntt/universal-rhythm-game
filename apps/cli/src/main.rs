@@ -533,6 +533,10 @@ enum Command {
         playfield: Option<PlayfieldArg>,
         #[command(flatten)]
         conversion: ConversionArgs,
+        /// Draw a run instead of auto play, judged as `urg judge` judges it: with `--inputs` or `--spread`, notes
+        /// show as hit, missed or held as the run played them.
+        #[command(flatten)]
+        run: judge::JudgeArgs,
     },
     /// Judge a run of a chart, from its recorded inputs or from auto play, and print the score: Phira's full-screen
     /// key judgment for a judgment-line chart and MajdataPlay's key judgment for a ring chart. `--json` also lists
@@ -1064,8 +1068,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             touch_speed,
             playfield,
             conversion,
+            run,
         } => {
             check_output(cli, output)?;
+            run.check(input)?;
             if !at.is_finite() {
                 bail!("--at must be a number of seconds");
             }
@@ -1118,9 +1124,20 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     .with_visuals(visuals);
                 let (width, height) = scene.canvas_size();
                 let textures = urg_renderer::svg::line_textures(picked, |path| load::resource_bytes(&loaded, path));
+                let moments = run.is_run().then(|| run.moments(picked, &times, true)).transpose()?;
                 let frames: Vec<_> = times
                     .iter()
-                    .map(|&time| (scene.auto_frame(time), scene.auto_effects(time, 1.0)))
+                    .enumerate()
+                    .map(|(index, &time)| match &moments {
+                        Some(moments) => {
+                            let moment = &moments[index];
+                            (
+                                scene.frame(time, |id| moment.played.get(&id).copied().unwrap_or_default()),
+                                scene.effects(time, run.rate, &moment.hits),
+                            )
+                        }
+                        None => (scene.auto_frame(time), scene.auto_effects(time, 1.0)),
+                    })
                     .collect();
                 match frames.as_slice() {
                     [(frame, effects)] => urg_renderer::svg::lines_svg(frame, effects, width, height, &textures),
@@ -1140,7 +1157,22 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 .flatten()
             {
                 let scene = scene.with_visuals(visuals);
-                let frames: Vec<_> = times.iter().map(|&time| scene.auto_frame(time)).collect();
+                let moments = run.is_run().then(|| run.moments(picked, &times, false)).transpose()?;
+                let frames: Vec<_> = times
+                    .iter()
+                    .enumerate()
+                    .map(|(index, &time)| match &moments {
+                        Some(moments) => {
+                            let moment = &moments[index];
+                            scene.judged_frame(
+                                time,
+                                |id| moment.played.get(&id).copied().unwrap_or_default(),
+                                |id, track| moment.passed.get(&(id, track)).copied(),
+                            )
+                        }
+                        None => scene.auto_frame(time),
+                    })
+                    .collect();
                 match frames.as_slice() {
                     [frame] => urg_renderer::svg::ring_svg(&scene, frame, RING_PICTURE_SIZE),
                     _ => urg_renderer::svg::ring_animation(&scene, &frames, RING_PICTURE_SIZE, *fps),

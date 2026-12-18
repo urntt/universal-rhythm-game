@@ -1,5 +1,6 @@
 //! `urg judge`: judges a run of a chart from its inputs, or auto play, and reports the result (D326).
 
+use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
@@ -8,7 +9,9 @@ use clap::{Args, ValueEnum};
 use serde_json::{Value, json};
 use urg_gameplay::replay::{Input, KeyInput, humanize, play};
 use urg_gameplay::{falling, ring};
-use urg_urc::Chart;
+use urg_renderer::Played;
+use urg_renderer::lines::Hit;
+use urg_urc::{Chart, ObjectId};
 
 use crate::load::is_stdio;
 
@@ -105,6 +108,17 @@ pub enum StrictnessArg {
     Gori,
 }
 
+/// What a run had done to the notes by one moment, for drawing that moment of it (D327).
+#[derive(Debug, Default)]
+pub struct Moment {
+    /// What had happened to each note played so far; the others are waiting.
+    pub played: HashMap<ObjectId, Played>,
+    /// The notes of a judgment-line chart hit Perfect or Good so far, for their hit effects.
+    pub hits: Vec<Hit>,
+    /// How far along each slide path of a ring chart the player had passed, by slide ID and track.
+    pub passed: HashMap<(ObjectId, usize), f64>,
+}
+
 /// What a judged run came to.
 pub struct Outcome {
     /// The result as `urg judge --json` prints it.
@@ -166,9 +180,93 @@ impl JudgeArgs {
         }
     }
 
-    /// Plays the run's inputs, or auto play's, on `judge`, and gives back the inputs played.
-    fn run<J: KeyInput>(&self, judge: &mut J, auto: impl Fn(&J) -> Vec<Input>) -> Result<Vec<Input>> {
-        let inputs = match &self.inputs {
+    /// Whether the options give a run to judge rather than leaving the notes to auto play: recorded inputs, or auto
+    /// play moved by `--spread`.
+    pub const fn is_run(&self) -> bool {
+        self.inputs.is_some() || self.spread.is_some()
+    }
+
+    /// What the run had done to the notes of `chart` by each of `times`, which go up, judged on its judgment lines
+    /// when `is_lines` and on its ring otherwise; the inputs judged are written to `--record`.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`JudgeArgs::judge`], and an error when the chart has no such playfield.
+    pub fn moments(&self, chart: &Chart, times: &[f64], is_lines: bool) -> Result<Vec<Moment>> {
+        let starts: HashMap<ObjectId, (f64, f64)> = urg_playback::NoteIndex::new(chart)
+            .spans()
+            .iter()
+            .map(|span| (span.id, (span.start, span.end)))
+            .collect();
+        let mut moments = Vec::with_capacity(times.len());
+        let inputs = if is_lines {
+            if chart.lines.is_none() {
+                bail!("chart `{}` has no judgment lines to judge", chart.id);
+            }
+            let limits = falling::Limits::PHIRA.scaled(self.windows);
+            let mut judge = falling::KeyJudge::with_zones(chart, self.rate, limits, 1)?;
+            let inputs = self.inputs_for(&judge, falling::KeyJudge::auto_inputs)?;
+            let mut next = 0;
+            for &at in times {
+                step(&mut judge, &inputs, &mut next, at)?;
+                moments.push(self.lines_moment(&judge, &starts));
+            }
+            inputs
+        } else {
+            if chart.ring.is_none() {
+                bail!("chart `{}` has no ring notes to judge", chart.id);
+            }
+            let mut judge = ring::KeyJudge::with_rules(chart, self.rate, self.schemes(), self.rules())?;
+            let inputs = self.inputs_for(&judge, ring::KeyJudge::auto_inputs)?;
+            let mut next = 0;
+            for &at in times {
+                step(&mut judge, &inputs, &mut next, at)?;
+                moments.push(ring_moment(&judge));
+            }
+            inputs
+        };
+        self.write_record(&inputs)?;
+        Ok(moments)
+    }
+
+    fn lines_moment(&self, judge: &falling::KeyJudge, starts: &HashMap<ObjectId, (f64, f64)>) -> Moment {
+        let mut moment = Moment::default();
+        // A Hold's effects start at its press, which is its offset in real seconds from the note.
+        let pressed = |id: ObjectId, offset: f64| starts.get(&id).map_or(0.0, |&(start, _)| start + offset * self.rate);
+        for judgment in judge.judgments() {
+            let is_missed = judgment.grade == falling::Grade::Miss;
+            moment
+                .played
+                .insert(judgment.id, if is_missed { Played::Missed } else { Played::Hit });
+            if matches!(judgment.grade, falling::Grade::Perfect | falling::Grade::Good) {
+                let is_hold = starts.get(&judgment.id).is_some_and(|&(start, end)| end > start);
+                let from = match judgment.offset {
+                    Some(offset) if is_hold => pressed(judgment.id, offset),
+                    _ => judgment.at,
+                };
+                moment.hits.push(Hit {
+                    note: judgment.id,
+                    is_perfect: judgment.grade == falling::Grade::Perfect,
+                    from,
+                    to: judgment.at,
+                });
+            }
+        }
+        for (id, is_perfect, offset) in judge.holding() {
+            moment.played.insert(id, Played::Holding);
+            moment.hits.push(Hit {
+                note: id,
+                is_perfect,
+                from: pressed(id, offset),
+                to: f64::INFINITY,
+            });
+        }
+        moment
+    }
+
+    /// Gives the run's inputs, or auto play's on `judge`.
+    fn inputs_for<J>(&self, judge: &J, auto: impl Fn(&J) -> Vec<Input>) -> Result<Vec<Input>> {
+        Ok(match &self.inputs {
             Some(path) => read_inputs(path)?,
             None => {
                 let inputs = auto(judge);
@@ -177,7 +275,12 @@ impl JudgeArgs {
                     None => inputs,
                 }
             }
-        };
+        })
+    }
+
+    /// Plays the run's inputs, or auto play's, on `judge`, and gives back the inputs played.
+    fn run<J: KeyInput>(&self, judge: &mut J, auto: impl Fn(&J) -> Vec<Input>) -> Result<Vec<Input>> {
+        let inputs = self.inputs_for(judge, auto)?;
         play(judge, &inputs).context("cannot judge the run")?;
         Ok(inputs)
     }
@@ -225,6 +328,39 @@ impl JudgeArgs {
             is_slide_skipping: true,
         }
     }
+}
+
+/// Gives `judge` the inputs from `next` on up to song time `at`, and settles everything before it.
+fn step<J: KeyInput>(judge: &mut J, inputs: &[Input], next: &mut usize, at: f64) -> Result<()> {
+    while let Some(input) = inputs.get(*next)
+        && input.at() <= at
+    {
+        judge
+            .take(input)
+            .with_context(|| format!("cannot judge input {} of the run", *next + 1))?;
+        *next += 1;
+    }
+    judge.advance_to(at);
+    Ok(())
+}
+
+fn ring_moment(judge: &ring::KeyJudge) -> Moment {
+    let mut moment = Moment::default();
+    for judgment in judge.judgments() {
+        if matches!(judgment.part, ring::Part::Note | ring::Part::Head) {
+            let is_missed = judgment.grade == ring::Grade::Miss;
+            moment
+                .played
+                .insert(judgment.id, if is_missed { Played::Missed } else { Played::Hit });
+        }
+    }
+    for id in judge.holding() {
+        moment.played.insert(id, Played::Holding);
+    }
+    for path in judge.paths_passed() {
+        moment.passed.insert((path.id, path.track), path.passed);
+    }
+    moment
 }
 
 /// Reads a JSON array of inputs from `path`, or from standard input for `-`.

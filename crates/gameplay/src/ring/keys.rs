@@ -331,6 +331,9 @@ struct Auto {
     id: ObjectId,
     part: Part,
     kind: Kind,
+    /// When the part starts being played: its time, or a slide path's start.
+    from: f64,
+    /// When it is judged.
     at: f64,
 }
 
@@ -541,6 +544,7 @@ impl KeyJudge {
                 id: note.id,
                 part,
                 kind: or_break(kind, modifiers.is_break),
+                from: time,
                 at,
             };
             match &note.kind {
@@ -588,6 +592,7 @@ impl KeyJudge {
                                 id: note.id,
                                 part: Part::Path(index),
                                 kind,
+                                from: start,
                                 at: end,
                             }),
                             SlideScheme::Keys | SlideScheme::Areas => {
@@ -702,6 +707,23 @@ impl KeyJudge {
     /// The judgments made so far, in the order they were made.
     pub fn judgments(&self) -> &[Judgment] {
         &self.judgments
+    }
+
+    /// The IDs of the Holds and Touch Holds held down now and not yet judged, mines left out, and of the Touch
+    /// Holds the judge plays itself that have started and not yet ended. A drawing of the run shows these being held
+    /// (D327).
+    pub fn holding(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        let held = self
+            .notes
+            .iter()
+            .filter(|note| note.part == Part::Note && !note.is_mine && matches!(note.state, State::Holding { .. }))
+            .map(|note| note.id);
+        let played = self
+            .autos
+            .iter()
+            .filter(|auto| auto.part == Part::Note && auto.from <= self.reached && self.reached < auto.at)
+            .map(|auto| auto.id);
+        held.chain(played)
     }
 
     /// Inputs that play every Tap, Hold, slide head and Touch, and every slide path held with any key, as well as

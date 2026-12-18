@@ -510,6 +510,20 @@ impl KeyJudge {
             .collect()
     }
 
+    /// The Holds held down now, not yet judged or let go, in the order they were pressed: each with its ID, whether
+    /// it was pressed within the Perfect window, and how far the press was from the note in real seconds, negative
+    /// when early. A drawing of the run shows these being held (D327).
+    pub fn holding(&self) -> impl Iterator<Item = (ObjectId, bool, f64)> + '_ {
+        self.holding.iter().filter_map(|&index| match self.notes[index].state {
+            State::Holding {
+                is_perfect,
+                offset,
+                released: None,
+            } => Some((self.notes[index].id, is_perfect, offset)),
+            _ => None,
+        })
+    }
+
     /// How many keys are down, in all zones.
     pub fn keys_down(&self) -> u32 {
         self.keys_down.iter().sum()
@@ -1149,6 +1163,20 @@ mod tests {
             .document
             .charts
             .remove(0)
+    }
+
+    #[test]
+    fn held_holds_are_listed_with_their_press() {
+        let chart = chart(&[(2, 2, 4, false)]);
+        let mut judge = KeyJudge::new(&chart, 1.0).unwrap();
+        judge.press(1.02).unwrap();
+        judge.advance(1.5);
+        let held: Vec<_> = judge.holding().collect();
+        assert_eq!(held.len(), 1);
+        assert!(held[0].1, "pressed within the Perfect window");
+        assert!((held[0].2 - 0.02).abs() < 1e-9, "{held:?}");
+        judge.release(1.6).unwrap();
+        assert_eq!(judge.holding().count(), 0, "a Hold let go is no longer held");
     }
 
     /// A chart as [`chart`] gives, with each note at the canvas position `x` of its line, which stays at the
