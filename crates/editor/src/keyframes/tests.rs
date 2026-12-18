@@ -82,6 +82,14 @@ fn splitting_in_a_gap_or_before_the_start_holds_the_value() {
 }
 
 #[test]
+fn a_bounce_touching_down_at_the_cut_cannot_be_split() {
+    // Bounce in touches 0 again at a share of 1/11, where a piece from 0 would start and end level.
+    let mut events = vec![event(0, 11, 0.0, 1.0, EasingCurve::BounceIn)];
+    assert_eq!(split(&mut events, beat(1)), Err(KeyframeError::LevelPiece(beat(1))));
+    assert_eq!(events.len(), 1);
+}
+
+#[test]
 fn an_expression_cannot_be_split() {
     let mut events = vec![event(0, 4, 0.0, 1.0, EasingCurve::Linear)];
     events[0].easing.expression = Some(urg_urc::expression::Expression::parse("p * p"));

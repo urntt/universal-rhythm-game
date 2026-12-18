@@ -137,3 +137,18 @@ fn a_negative_speed_comes_back_to_a_passed_distance() {
     close(found, 3.0);
     assert_eq!(scroll.beat_at(3.0 * SPEED_UNIT, Rational::from(2)), None);
 }
+
+#[test]
+fn a_bend_near_a_piece_end_is_integrated_exactly() {
+    // Cubic in-out bends at its middle; a quadrature that misses the bend is off by its share past the last node.
+    let tempo = tempo(120);
+    let layers = [layer(vec![event(0, 1, 4.0, 0.0, EasingCurve::CubicInOut)])];
+    let scroll = Scroll::new(&layers, &tempo);
+    // At 120 BPM: speed 4 falling to 0 over half a second, minus the cubic tail 4 (1 - 0.95)^4 after beat 0.95.
+    let expected = 2.0 * 0.5 * (0.5 - 0.05_f64.powi(4)) * 2.0 * SPEED_UNIT;
+    close(scroll.distance_f64(0.95), expected);
+    let found = scroll
+        .beat_at(scroll.distance(Rational::from(4)), Rational::ZERO)
+        .expect("it gets there");
+    assert!(found <= 1.0 + 1e-9 && found > 0.9, "{found}");
+}

@@ -45,10 +45,15 @@ use crate::line::{DEFAULT_CANVAS_HEIGHT, EventLayer};
 /// on the default canvas, [`DEFAULT_CANVAS_HEIGHT`] units high (from prpr's `SPEED_RATIO`).
 pub const SPEED_UNIT: f64 = DEFAULT_CANVAS_HEIGHT / 2.0 * (10.0 / 45.0 / 0.831_75);
 
-/// Intervals per piece of the speed curve, each read by three-point Gauss–Legendre quadrature. The rule is exact
-/// for the constant and linear pieces that most charts use, and eased pieces are smooth enough that 8 intervals keep
-/// the error far below a pixel. It never reads a piece's ends, where the speed or the tempo may jump.
-const INTERVALS: u32 = 8;
+/// How far one adaptive step may stray, in seconds at speed 1 per beat of the step: halves are read until the two
+/// halves agree with the whole this closely. Curves such as `circ_in` have an endless slope at their ends, where a
+/// fixed rule is off by pixels; at this tolerance the distance stays within a thousandth of a unit. The check only
+/// works on smooth curves, since a bend near a step's end can fool it, so every sharp bend of an easing curve
+/// ([`crate::animation::bends`]) is a knot.
+const TOLERANCE: f64 = 1e-10;
+
+/// How many times [`Scroll::piece`] may halve a step. Only steps around a sharp bend go this deep.
+const DEPTH: u32 = 30;
 
 /// The three-point Gauss–Legendre nodes on -1..1 with their weights.
 const GAUSS: [(f64, f64); 3] = [
@@ -80,7 +85,16 @@ impl<'a> Scroll<'a> {
         let mut beats: Vec<f64> = vec![0.0];
         for track in &tracks {
             for (event, _, _) in track.events() {
-                beats.extend([event.start.to_f64(), event.end.to_f64()]);
+                let (start, end) = (event.start.to_f64(), event.end.to_f64());
+                beats.extend([start, end]);
+                // Integration needs a smooth curve between knots, so the curve's sharp bends are knots too.
+                beats.extend(
+                    event
+                        .easing
+                        .bends()
+                        .into_iter()
+                        .map(|share| start + (end - start) * share),
+                );
             }
         }
         beats.extend(tempo.changes().iter().map(|change| change.beat.to_f64()));
@@ -182,23 +196,37 @@ impl<'a> Scroll<'a> {
         }
     }
 
-    /// The canvas units scrolled from `from` to `to`, two beats with no knot between them.
+    /// The canvas units scrolled from `from` to `to`, two beats with no knot between them, by adaptive quadrature.
     fn piece(&self, from: f64, to: f64) -> f64 {
         if to <= from {
             return 0.0;
         }
-        let step = (to - from) / f64::from(INTERVALS);
-        let rate = |beat: f64| self.speed(beat) * self.seconds_per_beat(beat);
-        let total: f64 = (0..INTERVALS)
-            .map(|index| {
-                let middle = from + step * (f64::from(index) + 0.5);
-                GAUSS
-                    .iter()
-                    .map(|&(node, weight)| weight * rate(middle + node * step / 2.0))
-                    .sum::<f64>()
+        let whole = self.gauss(from, to);
+        self.adapt(from, to, whole, DEPTH) * SPEED_UNIT
+    }
+
+    /// The integral of the speed over seconds from `from` to `to` by three-point Gauss–Legendre quadrature, which is
+    /// exact for constant and linear speeds and never reads the ends, where the speed or the tempo may jump.
+    fn gauss(&self, from: f64, to: f64) -> f64 {
+        let (middle, half) = (f64::midpoint(from, to), (to - from) / 2.0);
+        let total: f64 = GAUSS
+            .iter()
+            .map(|&(node, weight)| {
+                let beat = middle + node * half;
+                weight * self.speed(beat) * self.seconds_per_beat(beat)
             })
             .sum();
-        total * step / 2.0 * SPEED_UNIT
+        total * half
+    }
+
+    /// `whole`, the quadrature of `from` to `to`, made finer until its halves agree with it.
+    fn adapt(&self, from: f64, to: f64, whole: f64, depth: u32) -> f64 {
+        let middle = f64::midpoint(from, to);
+        let (left, right) = (self.gauss(from, middle), self.gauss(middle, to));
+        if depth == 0 || (left + right - whole).abs() <= TOLERANCE * (to - from) {
+            return left + right;
+        }
+        self.adapt(from, middle, left, depth - 1) + self.adapt(middle, to, right, depth - 1)
     }
 
     fn seconds_per_beat(&self, beat: f64) -> f64 {

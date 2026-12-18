@@ -167,6 +167,41 @@ pub fn ease(curve: EasingCurve, t: f64) -> f64 {
     }
 }
 
+/// The progress values strictly between 0 and 1 where `curve` bends sharply, its slope jumping (D245): the middle of
+/// every in-out curve and the bounces of the bounce curves. Elsewhere the curves are smooth, which numerical
+/// integration relies on.
+pub fn bends(curve: EasingCurve) -> Vec<f64> {
+    use EasingCurve as C;
+    const D: f64 = 2.75;
+    // Where `bounce_out` starts a new bounce; the bounce curves are built from it.
+    let bounces = [1.0 / D, 2.0 / D, 2.5 / D];
+    let base: Vec<f64> = match curve {
+        C::BounceIn | C::BounceOut | C::BounceInOut => bounces.iter().map(|bounce| 1.0 - bounce).collect(),
+        _ => Vec::new(),
+    };
+    let mut bends: Vec<f64> = match curve {
+        C::SineInOut
+        | C::QuadInOut
+        | C::CubicInOut
+        | C::QuartInOut
+        | C::QuintInOut
+        | C::ExpoInOut
+        | C::CircInOut
+        | C::BackInOut
+        | C::ElasticInOut
+        | C::BounceInOut => base
+            .iter()
+            .map(|bend| bend / 2.0)
+            .chain([0.5])
+            .chain(base.iter().map(|bend| 1.0 - bend / 2.0))
+            .collect(),
+        C::BounceOut => base.iter().map(|bend| 1.0 - bend).collect(),
+        _ => base,
+    };
+    bends.sort_by(f64::total_cmp);
+    bends
+}
+
 /// Evaluates a cubic Bézier easing with control points `(x1, y1)` and `(x2, y2)` at input `x`.
 fn bezier(points: [f64; 4], x: f64) -> f64 {
     let [x1, y1, x2, y2] = points;
@@ -192,6 +227,25 @@ impl Easing {
     /// [`Easing::apply_over`] when the event's length is known, since an [`Easing::expression`] can depend on it.
     pub fn apply(&self, t: f64) -> f64 {
         self.apply_over(t, 1.0)
+    }
+
+    /// The shares of an event, strictly between 0 and 1, where this easing bends sharply ([`bends`]), after its
+    /// [`Easing::range`]. A Bézier curve is smooth and an expression unknown, so both give none.
+    pub fn bends(&self) -> Vec<f64> {
+        if self.bezier.is_some() || self.expression.is_some() {
+            return Vec::new();
+        }
+        let [low, high] = self.range.unwrap_or([0.0, 1.0]);
+        if (high - low).abs() <= f64::EPSILON {
+            return Vec::new();
+        }
+        let mut shares: Vec<f64> = bends(self.curve)
+            .into_iter()
+            .map(|bend| (bend - low) / (high - low))
+            .filter(|share| *share > 0.0 && *share < 1.0)
+            .collect();
+        shares.sort_by(f64::total_cmp);
+        shares
     }
 
     /// Returns the eased progress at `t`, where `t` is clamped to 0–1, for an event `length` beats long, with the

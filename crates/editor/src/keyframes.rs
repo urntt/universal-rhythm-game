@@ -57,6 +57,10 @@ pub enum KeyframeError {
         /// Where it ends.
         end: Rational,
     },
+    /// Cutting the event at `beat` leaves a piece whose curve starts and ends at the same height, as a bounce curve
+    /// does where it touches down, and an easing range cannot hold such a piece.
+    #[error("cutting at beat {0} leaves a piece of the curve that starts and ends level")]
+    LevelPiece(Rational),
     /// The event to split does not hold numbers.
     #[error("the event from beat {start} to {end} does not hold numbers")]
     NotNumber {
@@ -97,9 +101,9 @@ pub fn keyframes(events: &[Event]) -> Vec<Rational> {
 ///
 /// # Errors
 ///
-/// Returns [`KeyframeError::Empty`] for an animation without events, [`KeyframeError::Expression`] or
-/// [`KeyframeError::NotNumber`] when the event to cut cannot be cut exactly, and [`KeyframeError::Beat`] when the
-/// share of the event before `beat` overflows.
+/// Returns [`KeyframeError::Empty`] for an animation without events, [`KeyframeError::Expression`],
+/// [`KeyframeError::LevelPiece`] or [`KeyframeError::NotNumber`] when the event to cut cannot be cut exactly, and
+/// [`KeyframeError::Beat`] when the share of the event before `beat` overflows.
 pub fn split(events: &mut Vec<Event>, beat: Rational) -> Result<f64, KeyframeError> {
     events.sort_by_key(|event| event.start);
     if events.is_empty() {
@@ -144,6 +148,18 @@ pub fn split(events: &mut Vec<Event>, beat: Rational) -> Result<f64, KeyframeErr
     let [low, high] = event.easing.range.unwrap_or([0.0, 1.0]);
     let cut = low + (high - low) * share;
     let exact = event.easing.curve != EasingCurve::Linear || event.easing.bezier.is_some();
+    if exact {
+        // An easing range scales the curve between its ends, which needs the ends at different heights, the same
+        // test `Easing::apply_with` makes.
+        let curve = Easing {
+            range: None,
+            ..event.easing.clone()
+        };
+        let (low_at, cut_at, high_at) = (curve.apply(low), curve.apply(cut), curve.apply(high));
+        if (cut_at - low_at).abs() <= f64::EPSILON || (high_at - cut_at).abs() <= f64::EPSILON {
+            return Err(KeyframeError::LevelPiece(beat));
+        }
+    }
     let mut before = event.clone();
     let mut after = event.clone();
     before.end = beat;
