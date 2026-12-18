@@ -614,7 +614,7 @@ const everyKind = '{"tap": true, "hold": true, "drag": true, "flick": true}';
 const autoKinds = urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, undefined, undefined, undefined, everyKind);
 autoKinds.finish();
 assert.equal(JSON.parse(autoKinds.score()).perfect, autoKinds.noteCount);
-assert.deepEqual(autoKinds.pressOffsets(), []);
+assert.equal(autoKinds.pressOffsets().length, 0);
 assert.throws(
     () => urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, undefined, undefined, undefined, "["),
     /automatically/,
