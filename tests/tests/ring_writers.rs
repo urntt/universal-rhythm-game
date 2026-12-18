@@ -322,6 +322,39 @@ proptest! {
         prop_assert_eq!(first, second, "{}", String::from_utf8_lossy(&written.bytes));
     }
 
+    /// Reading a chart's own Simai text back into it (D243) changes nothing, IDs included, and taking every other
+    /// note out of the text keeps the IDs of the notes that are left, unless writing them needed rounding.
+    #[test]
+    fn simai_text_round_trips_with_its_ids(text in chart()) {
+        let document = read(&Simai, text.as_bytes())?;
+        let chart = &document.charts[0];
+        let own = urg_format_simai::text::chart_text(chart).expect("the text").text;
+        let back = urg_format_simai::text::apply_chart_text(chart, &own).expect("reads");
+        prop_assert!(back.diagnostics.is_empty(), "{:?}", back.diagnostics);
+        prop_assert_eq!(&back.chart, chart);
+        let notes = &chart.ring.as_ref().expect("a ring").notes;
+        let mut fewer = chart.clone();
+        let ring = fewer.ring.as_mut().expect("a ring");
+        ring.notes = notes.iter().step_by(2).cloned().collect();
+        let ring = ring.clone();
+        let fewer_text = urg_format_simai::text::chart_text(&fewer).expect("the text");
+        // A note written alone where it was a pseudo-each part may need rounding, which moves it to a new note.
+        prop_assume!(fewer_text.diagnostics.is_empty());
+        let fewer_text = fewer_text.text;
+        let kept = urg_format_simai::text::apply_chart_text(chart, &fewer_text).expect("reads").chart;
+        // Each note left keeps the ID of an old note of the same kind at the same beat, and no ID twice; of two
+        // such notes either will do. A pseudo-each part written alone loses its mark but is still the same note.
+        let kept_notes = &kept.ring.as_ref().expect("a ring").notes;
+        prop_assert_eq!(kept_notes.len(), ring.notes.len());
+        let place = |note: &RingNote| (note.beat, std::mem::discriminant(&note.kind));
+        let mut seen = std::collections::BTreeSet::new();
+        for note in kept_notes {
+            let old = notes.iter().find(|old| old.id == note.id).map(place);
+            prop_assert_eq!(old, Some(place(note)), "{}", fewer_text);
+            prop_assert!(seen.insert(note.id), "{}", fewer_text);
+        }
+    }
+
     /// MA2 counts time in ticks, so a time between ticks is rounded with a warning. A chart that needs no rounding
     /// comes back the same; one that does comes back on the tick grid, and writing that again changes nothing. MA2
     /// also times each part of a chained slide, so one length for the whole path is split, which keeps its total.
