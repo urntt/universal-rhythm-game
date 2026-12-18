@@ -47,6 +47,9 @@ const FIRST_AREA_LANE: usize = ANY_KEY + 1;
 const LANES: usize = FIRST_AREA_LANE + AREA_COUNT;
 /// How many frames [`KeyJudge::auto_inputs`] keeps a key down for a note that is not held.
 pub(super) const AUTO_TAP_FRAMES: f64 = 2.0;
+/// How long before its head a slide path followed by key or area starts to follow keys and areas, in real seconds,
+/// as MajdataPlay's slides read their sensors from 0.05 s before the head.
+const TRACE_OPENS_EARLY: f64 = 0.05;
 /// How long before a key is needed again [`KeyJudge::auto_inputs`] lets go of it, in real seconds.
 pub(super) const AUTO_GAP: f64 = 1e-3;
 /// The base of the 3rd Perfect window of a slide path followed by key, in frames, before it is widened by how long
@@ -616,7 +619,7 @@ impl KeyJudge {
                                 let stay = (end - judge_at) / rate / FRAME;
                                 traces.push((
                                     notes.len() - 1,
-                                    time,
+                                    time - TRACE_OPENS_EARLY * rate,
                                     Trace {
                                         next: vec![0; lanes.len()],
                                         lanes,

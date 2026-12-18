@@ -630,6 +630,22 @@ fn slide_paths_are_followed_by_key() {
     assert!(judge_at + 0.6 < 1.55, "{judge_at}");
     assert_eq!(play(&[(1, 1.55), (5, 1.55)]), (Grade::Good, Some(Timing::Late)));
     assert_eq!(play(&[(1, 1.65), (5, 1.65)]), (Grade::Miss, None));
+    // A press of key 1 just before the head counts though the key is up again by the time of the head.
+    let mut early = KeyJudge::new(&slide, 1.0, trace).unwrap();
+    early.press(1, -0.04).unwrap();
+    early.release(1, -0.01).unwrap();
+    early.press(5, judge_at).unwrap();
+    early.finish();
+    assert!(early.judgments().iter().all(|judgment| judgment.grade != Grade::Miss));
+    assert_eq!(
+        early
+            .judgments()
+            .iter()
+            .find(|judgment| judgment.part == Part::Path(0))
+            .unwrap()
+            .grade,
+        Grade::CriticalPerfect
+    );
     // Both keys down at the time of the slide finish it at once.
     assert_eq!(play(&[(1, -0.5), (5, -0.5)]).0, Grade::Good);
 }
