@@ -676,6 +676,13 @@ impl ChartFormat for Rpe {
                     &format!("{ext_path}.inclineEvents"),
                     ValueKind::Number,
                 );
+                // Phira plays a GIF texture whenever the list is there, even empty (D329).
+                extended.gif = match take(&mut ext, "gifEvents") {
+                    None | Some(Value::Null) => None,
+                    Some(events) => {
+                        Some(importer.events(Some(events), &format!("{ext_path}.gifEvents"), ValueKind::Number))
+                    }
+                };
                 if !ext.is_empty() {
                     map.insert("extended".into(), Value::Object(ext));
                 }
@@ -935,6 +942,12 @@ impl ChartFormat for Rpe {
                     );
                 }
             }
+            if let Some(events) = &line.extended.gif {
+                extended.insert(
+                    "gifEvents".into(),
+                    Value::Array(events.iter().map(|event| event_json(event, &mut triples)).collect()),
+                );
+            }
             if !extended.is_empty() {
                 map.insert("extended".into(), Value::Object(extended));
             }
@@ -1133,6 +1146,32 @@ mod tests {
             output.source_map.get("chart", notes[1].id.0),
             Some(&Location::Path("judgeLineList[0].notes[1]".into()))
         );
+    }
+
+    #[test]
+    fn gif_events_are_kept_even_when_empty() {
+        let line = |extended: &str| {
+            format!(r#"{{"notes": [], "Texture": "a.gif", "eventLayers": [{{}}], "extended": {{{extended}}}}}"#)
+        };
+        let json = format!(
+            r#"{{"META": {{"RPEVersion": 150, "offset": 0}}, "BPMList": [{{"bpm": 120, "startTime": [0, 0, 1]}}],
+                "judgeLineList": [{}, {}, {}, {}]}}"#,
+            line(r#""gifEvents": [{"start": 0, "end": 1, "startTime": [1, 0, 1], "endTime": [2, 0, 1]}]"#),
+            line(r#""gifEvents": []"#),
+            line(r#""gifEvents": null"#),
+            line(""),
+        );
+        let document = Rpe.import(json.as_bytes()).unwrap().document;
+        let lines = &document.charts[0].lines.as_ref().unwrap().lines;
+        let gif: Vec<Option<usize>> = lines
+            .iter()
+            .map(|line| line.extended.gif.as_ref().map(Vec::len))
+            .collect();
+        assert_eq!(gif, [Some(1), Some(0), None, None]);
+        assert_eq!(lines[0].extended.gif.as_ref().unwrap()[0].to, EventValue::Number(1.0));
+        let text = String::from_utf8(Rpe.export(&document, &ExportOptions::default()).unwrap().bytes).unwrap();
+        assert_eq!(text.matches("gifEvents").count(), 2, "{text}");
+        assert_eq!(Rpe.import(text.as_bytes()).unwrap().document, document);
     }
 
     #[test]

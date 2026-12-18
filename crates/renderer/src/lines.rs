@@ -35,6 +35,10 @@
 //!   held. An effect stays where it was left, turned as its line was (half a turn more for a note from below),
 //!   for [`HIT_EFFECT_DURATION`] real seconds.
 //!
+//! - A line's animated GIF texture plays as Phira plays RPE `gifEvents` ([`DrawnLine::gif`], D329): with GIF
+//!   events, at its own speed from the start, looping, until an event starts, as the event says during it, and on
+//!   from the event's `to` after it; without them it shows its first frame.
+//!
 //! Times are song seconds. Before the first point of a control curve its first value holds, and after the last its
 //! last value; between two points the value eases by the first one's curve. The `skew` control is not drawn, as in
 //! Phira.
@@ -46,7 +50,7 @@ use urg_playback::Timeline;
 use urg_urc::Chart;
 use urg_urc::ObjectId;
 use urg_urc::animation::{LineLook, LinePose, Poser, ease, look};
-use urg_urc::line::{ControlPoint, JudgeLine, LineNoteKind, LinePlayfield, LineSide, NOTE_WIDTH};
+use urg_urc::line::{ControlPoint, Easing, EventValue, JudgeLine, LineNoteKind, LinePlayfield, LineSide, NOTE_WIDTH};
 use urg_urc::scroll::Scroll;
 
 use crate::Visuals;
@@ -95,6 +99,8 @@ struct SceneLine {
     notes: Vec<SceneNote>,
     /// Whether any layer has opacity events.
     has_alpha: bool,
+    /// The GIF events, for a line that has them.
+    gif: Option<Vec<GifSpan>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -133,6 +139,92 @@ pub struct DrawnLine {
     /// How opaque the line itself is drawn, from 0 to 1: [`LineLook::opacity`], or 1 for a line with no opacity
     /// events in any layer.
     pub opacity: f64,
+    /// Where an animated GIF texture of the line is in its animation, or `None` for a line without GIF events,
+    /// whose texture shows its first frame (D329).
+    pub gif: Option<GifClock>,
+}
+
+/// Where a line's animated GIF texture is in its animation (D329), as Phira plays RPE `gifEvents`: at its own
+/// speed, looping, outside the events, carrying on from the last event's `to`, and as an event says during it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GifClock {
+    /// Playing at its own speed, `elapsed` seconds after it was `from` of the way through.
+    Playing {
+        /// How far through it was, 0 at the first frame's start and 1 at the last frame's end.
+        from: f64,
+        /// The seconds since then.
+        elapsed: f64,
+    },
+    /// Held by an event this far through.
+    At(f64),
+}
+
+impl GifClock {
+    /// How far through an animation `length` seconds long it is, 0 at its first frame's start and 1 at its last
+    /// frame's end; values past 1 or below 0 are left for the frame lookup to wrap, as Phira does.
+    #[must_use]
+    pub fn progress(self, length: f64) -> f64 {
+        match self {
+            Self::Playing { from, elapsed } if length > 0.0 => from + elapsed / length,
+            Self::Playing { from, .. } => from,
+            Self::At(progress) => progress,
+        }
+    }
+}
+
+/// One GIF event of a line, timed in seconds.
+#[derive(Debug, Clone)]
+struct GifSpan {
+    start: f64,
+    end: f64,
+    from: f64,
+    to: f64,
+    easing: Easing,
+    beats: f64,
+}
+
+/// The GIF events of `line` in seconds, sorted by start, or `None` for a line without them. Events whose values
+/// are not numbers are left out.
+fn gif_spans(line: &JudgeLine, timeline: &Timeline) -> Option<Vec<GifSpan>> {
+    let events = line.extended.gif.as_ref()?;
+    let mut spans: Vec<GifSpan> = events
+        .iter()
+        .filter_map(|event| match (&event.from, &event.to) {
+            (EventValue::Number(from), EventValue::Number(to)) => Some(GifSpan {
+                start: timeline.seconds_at(event.start),
+                end: timeline.seconds_at(event.end),
+                from: *from,
+                to: *to,
+                easing: event.easing.clone(),
+                beats: event.end.to_f64() - event.start.to_f64(),
+            }),
+            _ => None,
+        })
+        .collect();
+    spans.sort_by(|a, b| a.start.total_cmp(&b.start));
+    Some(spans)
+}
+
+/// Where a texture with GIF events `spans` is in its animation at `at` seconds: from the start, the texture plays
+/// at its own speed until an event starts, follows the event to its end, and plays on from the event's `to`.
+fn gif_clock(spans: &[GifSpan], at: f64) -> GifClock {
+    let (mut since, mut from) = (0.0, 0.0);
+    for span in spans {
+        if at < span.start {
+            break;
+        }
+        if at <= span.end {
+            let length = span.end - span.start;
+            let share = if length > 0.0 { (at - span.start) / length } else { 1.0 };
+            let eased = span.easing.apply_over(share, span.beats);
+            return GifClock::At(span.from + (span.to - span.from) * eased);
+        }
+        (since, from) = (span.end, span.to);
+    }
+    GifClock::Playing {
+        from,
+        elapsed: at - since,
+    }
 }
 
 /// A note as it is drawn.
@@ -243,6 +335,7 @@ impl LineScene {
                     scroll,
                     notes,
                     has_alpha: line.layers.iter().any(|layer| !layer.alpha.is_empty()),
+                    gif: gif_spans(line, &timeline),
                 }
             })
             .collect();
@@ -496,6 +589,7 @@ impl LineScene {
                 pose,
                 look,
                 opacity,
+                gif: self.lines[index].gif.as_deref().map(|spans| gif_clock(spans, at)),
             });
         }
         // A stable sort keeps line order, then note order, within each kind.

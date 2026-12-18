@@ -377,6 +377,7 @@ fn check_line(line: &JudgeLine, losses: &mut Losses) {
         || !extended.color.is_empty()
         || !extended.text.is_empty()
         || !extended.incline.is_empty()
+        || extended.gif.is_some()
     {
         losses.add("pgr.export.extended", id);
     }

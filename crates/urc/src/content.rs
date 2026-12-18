@@ -8,7 +8,8 @@
 //! - the chart's ID, display name, level, designer, constant, color, music, cover and background video;
 //! - every object ID, with a line's parent given by the parent's place among the lines instead;
 //! - how a tap is drawn (round or star), whether a slide head is drawn as a star or a tap, and Touch fireworks;
-//! - line names, textures, draw order, colors, text events, and the drawn size and hit sound of line notes;
+//! - line names, textures and their GIF events, draw order, colors, text events, and the drawn size and hit sound of
+//!   line notes;
 //! - time signatures, which only decide where bar lines are drawn (D233);
 //! - extension data, which holds what URG does not model and so does not play, such as the difficulty number and
 //!   version a source format wrote.
@@ -130,6 +131,7 @@ fn playable(chart: &Chart) -> Value {
             line.z_order = 0;
             line.extended.color.clear();
             line.extended.text.clear();
+            line.extended.gif = None;
             line.extensions = Extensions::default();
             let extended = &mut line.extended;
             let events = line

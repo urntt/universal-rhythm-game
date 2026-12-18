@@ -166,6 +166,13 @@ pub struct ExtendedEvents {
     /// Tilt towards the viewer.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub incline: Vec<Event>,
+    /// How far through its animation an animated GIF [`texture`](JudgeLine::texture) is, from 0 at its first frame
+    /// to 1 at the end of its last (D329). With this set the texture plays: at its own speed, looping, before the
+    /// first event, between events and after the last one, carrying on from the last event's `to`, and as the
+    /// events say during them. Without it an animated texture shows its first frame. An empty list plays the
+    /// texture at its own speed from the start, as RPE's `gifEvents` do in Phira.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gif: Option<Vec<Event>>,
 }
 
 impl ExtendedEvents {
@@ -177,6 +184,7 @@ impl ExtendedEvents {
             .chain(&self.color)
             .chain(&self.text)
             .chain(&self.incline)
+            .chain(self.gif.iter().flatten())
     }
 }
 

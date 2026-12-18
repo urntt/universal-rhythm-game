@@ -68,6 +68,7 @@ fn loss_message(code: &str, count: usize) -> String {
              only"
         ),
         "pbc.export.skew" => format!("{count} line(s) lost their skew control curve, which PBC does not have"),
+        "pbc.export.gif" => format!("{count} line(s) lost the GIF texture events, which PBC does not have"),
         "pbc.export.text" => format!("{count} line(s) have both an image and text; PBC lines have one, the image"),
         "pbc.export.line_looks" => format!("{count} line(s) lost their name, BPM factor or extensions"),
         "pbc.export.note_looks" => {
@@ -727,6 +728,10 @@ fn line(line: &JudgeLine, lines: &[JudgeLine], changes: &[Rational], end: u32, c
     }
     if !line.controls.skew.is_empty() {
         clock.losses.add("pbc.export.skew", clock.object);
+    }
+    if line.extended.gif.is_some() {
+        // Phira's binary charts refuse a GIF texture that plays (D329).
+        clock.losses.add("pbc.export.gif", clock.object);
     }
     let layers = &line.layers;
     let speed_layers = layers.iter().rposition(|layer| !layer.speed.is_empty());

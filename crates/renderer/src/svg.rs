@@ -16,6 +16,8 @@
 //! that close in, with a ring once its time comes, which a Touch Hold fills around as it is held. Guide circles are
 //! drawn faintly.
 
+mod gif_frames;
+
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -52,11 +54,54 @@ pub fn lines_svg(
     textures: &[Option<Texture>],
 ) -> String {
     let mut svg = lines_open(width, height, textures);
-    let mut tints = BTreeSet::new();
-    lines_frame(&mut svg, frame, effects, width, height, textures, &mut tints);
-    tint_filters(&mut svg, &tints);
+    let mut later = Later::default();
+    lines_frame(&mut svg, frame, effects, width, height, textures, &mut later);
+    later.define(&mut svg, textures);
     svg.push_str(CLOSE);
     svg
+}
+
+/// What the frames of a judgment-line picture used that is defined once after them: the colors that tint a
+/// texture (D325) and the frames of animated textures after the first, by line and frame (D329).
+#[derive(Debug, Default)]
+struct Later {
+    tints: BTreeSet<[u8; 3]>,
+    frames: BTreeSet<(usize, usize)>,
+}
+
+impl Later {
+    fn define(&self, svg: &mut String, textures: &[Option<Texture>]) {
+        tint_filters(svg, &self.tints);
+        if self.frames.is_empty() {
+            return;
+        }
+        svg.push_str("<defs>");
+        for &(line, frame) in &self.frames {
+            if let Some(texture) = textures.get(line).and_then(Option::as_ref)
+                && let Some(shown) = texture.frames.get(frame)
+            {
+                texture_image(svg, &format!("texture-{line}-{frame}"), &shown.href, texture);
+            }
+        }
+        svg.push_str("</defs>");
+    }
+}
+
+/// Defines the image `href` of `texture`'s size, centered, with the ID `id`.
+fn texture_image(svg: &mut String, id: &str, href: &str, texture: &Texture) {
+    let _ = write!(
+        svg,
+        concat!(
+            r#"<image id="{id}" href="{}" x="{}" y="{}" width="{}" height="{}" "#,
+            r#"preserveAspectRatio="none"/>"#
+        ),
+        escape(href),
+        number(-texture.width / 2.0),
+        number(-texture.height / 2.0),
+        number(texture.width),
+        number(texture.height),
+        id = id,
+    );
 }
 
 /// The start of a judgment-line picture of a `width` × `height` canvas: the background and the line textures, with
@@ -87,19 +132,7 @@ fn lines_open(width: f64, height: f64, textures: &[Option<Texture>]) -> String {
             let Some(texture) = texture else {
                 continue;
             };
-            let _ = write!(
-                svg,
-                concat!(
-                    r#"<image id="texture-{line}" href="{}" x="{}" y="{}" width="{}" height="{}" "#,
-                    r#"preserveAspectRatio="none"/>"#
-                ),
-                escape(&texture.href),
-                number(-texture.width / 2.0),
-                number(-texture.height / 2.0),
-                number(texture.width),
-                number(texture.height),
-                line = line,
-            );
+            texture_image(&mut svg, &format!("texture-{line}"), &texture.href, texture);
         }
         svg.push_str("</defs>");
     }
@@ -109,7 +142,7 @@ fn lines_open(width: f64, height: f64, textures: &[Option<Texture>]) -> String {
 
 /// Writes the lines, notes and effects of one frame of a `width` × `height` canvas. Notes wholly outside the canvas
 /// are left out, which keeps pictures of charts with many notes far along their lines small. The colors that tint a
-/// texture are added to `tints`, for [`tint_filters`] to define once.
+/// texture and the frames of animated textures after the first are added to `later`, to be defined once.
 fn lines_frame(
     svg: &mut String,
     frame: &Frame,
@@ -117,7 +150,7 @@ fn lines_frame(
     width: f64,
     height: f64,
     textures: &[Option<Texture>],
-    tints: &mut BTreeSet<[u8; 3]>,
+    later: &mut Later,
 ) {
     for line in &frame.lines {
         if line.opacity <= 0.0 {
@@ -133,26 +166,35 @@ fn lines_frame(
             number(-pose.rotation),
             number(line.opacity),
         );
-        let has_texture = textures.get(line.line).is_some_and(Option::is_some);
-        match &line.look.text {
-            None if has_texture => {
+        let texture = textures.get(line.line).and_then(Option::as_ref);
+        match (&line.look.text, texture) {
+            (None, Some(texture)) => {
                 // Phira multiplies a texture by the line's color, or by white when the line has none (D325).
                 let tint = match line.look.color {
                     Some(tint) if tint != [u8::MAX; 3] => {
-                        tints.insert(tint);
+                        later.tints.insert(tint);
                         format!(r#" filter="url(#tint-{})""#, &hex(tint)[1..])
                     }
                     _ => String::new(),
                 };
+                // An animated texture shows the frame its GIF events reach, and its first frame without them (D329).
+                let shown = line
+                    .gif
+                    .map_or(0, |clock| texture.frame_at(clock.progress(texture.length())));
+                let id = if shown == 0 {
+                    format!("texture-{}", line.line)
+                } else {
+                    later.frames.insert((line.line, shown));
+                    format!("texture-{}-{shown}", line.line)
+                };
                 let _ = write!(
                     svg,
-                    r##"<use href="#texture-{}" transform="scale({},{})"{tint}/>"##,
-                    line.line,
+                    r##"<use href="#{id}" transform="scale({},{})"{tint}/>"##,
                     number(line.look.scale_x),
                     number(-line.look.scale_y),
                 );
             }
-            Some(text) => {
+            (Some(text), _) => {
                 let _ = write!(
                     svg,
                     concat!(
@@ -165,7 +207,7 @@ fn lines_frame(
                     color = color,
                 );
             }
-            None => {
+            (None, None) => {
                 let length = LINE_LENGTH * line.look.scale_x;
                 let thickness = LINE_THICKNESS * line.look.scale_y;
                 let _ = write!(
@@ -522,15 +564,49 @@ pub struct Texture {
     pub width: f64,
     /// The image's height in pixels.
     pub height: f64,
+    /// The frames of an animated GIF, in order, each a whole picture, or nothing for an image that does not move;
+    /// `href` is then the first frame (D329).
+    pub frames: Vec<TextureFrame>,
+}
+
+/// One frame of an animated [`Texture`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextureFrame {
+    /// Where the picture loads the frame from, as [`Texture::href`].
+    pub href: String,
+    /// How many milliseconds the frame shows.
+    pub delay: u32,
 }
 
 impl Texture {
     /// The PNG, JPEG, GIF or WebP image `bytes` held in the picture itself as a `data:` address, so the picture
-    /// shows it wherever it is opened, or `None` when it is no such image or its size can't be read.
+    /// shows it wherever it is opened, or `None` when it is no such image or its size can't be read. A GIF of more
+    /// than one frame is held frame by frame as PNG images, so the picture shows the frame each moment needs and not
+    /// whatever the viewer plays (D329).
     #[must_use]
     pub fn embedded(bytes: &[u8]) -> Option<Self> {
         use urg_urc::media::{Format, image_size, sniff};
-        let media_type = match sniff(bytes, "")? {
+        let format = sniff(bytes, "")?;
+        if format == Format::Gif
+            && let Some(decoded) = gif_frames::frames(bytes)
+            && decoded.len() > 1
+        {
+            let (width, height) = image_size(bytes)?;
+            let frames: Vec<TextureFrame> = decoded
+                .into_iter()
+                .map(|frame| TextureFrame {
+                    href: format!("data:image/png;base64,{}", base64(&frame.png)),
+                    delay: frame.delay,
+                })
+                .collect();
+            return Some(Self {
+                href: frames[0].href.clone(),
+                width: f64::from(width),
+                height: f64::from(height),
+                frames,
+            });
+        }
+        let media_type = match format {
             Format::Png | Format::Apng => "image/png",
             Format::Jpeg => "image/jpeg",
             Format::Gif => "image/gif",
@@ -542,7 +618,39 @@ impl Texture {
             href: format!("data:{media_type};base64,{}", base64(bytes)),
             width: f64::from(width),
             height: f64::from(height),
+            frames: Vec::new(),
         })
+    }
+
+    /// How many seconds the animation takes to play once, 0 for an image that does not move.
+    #[must_use]
+    pub fn length(&self) -> f64 {
+        self.total_delay() as f64 / 1000.0
+    }
+
+    fn total_delay(&self) -> u64 {
+        self.frames.iter().map(|frame| u64::from(frame.delay)).sum()
+    }
+
+    /// Which frame shows `progress` of the way through the animation, 0 at the first frame's start and 1 at the last
+    /// frame's end, as Phira picks it: whole milliseconds into the animation, below 0 read as 0 and past its end
+    /// wrapped round. An image that does not move, or whose frames all have no delay, shows frame 0.
+    #[must_use]
+    pub fn frame_at(&self, progress: f64) -> usize {
+        let total = self.total_delay();
+        if total == 0 {
+            return 0;
+        }
+        // The cast truncates towards 0 and saturates, as Phira's does.
+        let mut time = (progress * total as f64) as u64 % total;
+        for (index, frame) in self.frames.iter().enumerate() {
+            let delay = u64::from(frame.delay);
+            if time < delay {
+                return index;
+            }
+            time -= delay;
+        }
+        self.frames.len() - 1
     }
 }
 
@@ -621,13 +729,13 @@ pub fn lines_animation(
     textures: &[Option<Texture>],
 ) -> String {
     let mut svg = lines_open(width, height, textures);
-    let mut tints = BTreeSet::new();
+    let mut later = Later::default();
     for (index, (frame, effects)) in frames.iter().enumerate() {
         open_step(&mut svg, index, frames.len(), fps);
-        lines_frame(&mut svg, frame, effects, width, height, textures, &mut tints);
+        lines_frame(&mut svg, frame, effects, width, height, textures, &mut later);
         svg.push_str("</g>");
     }
-    tint_filters(&mut svg, &tints);
+    later.define(&mut svg, textures);
     svg.push_str(CLOSE);
     svg
 }
@@ -731,6 +839,77 @@ mod tests {
             "{}",
             texture.href
         );
+    }
+
+    #[test]
+    fn animated_textures_show_the_frame_their_gif_events_reach() {
+        use urg_urc::ChartFormat;
+        let texture = Texture::embedded(&gif_frames::tests::three_frames()).expect("an animated texture");
+        assert_eq!(texture.frames.len(), 3);
+        assert!(texture.href.starts_with("data:image/png;base64,"), "{}", texture.href);
+        assert_eq!(texture.href, texture.frames[0].href);
+        assert!((texture.length() - 0.6).abs() < 1e-12);
+        let picked: Vec<usize> = [0.0, 0.1, 0.2, 0.5, 0.99, 1.0, 1.25, -0.5]
+            .iter()
+            .map(|&progress| texture.frame_at(progress))
+            .collect();
+        assert_eq!(picked, [0, 0, 1, 2, 2, 0, 1, 0]);
+        // Two lines with the texture, at 120 BPM: the first plays it, held at half way from 1 to 2 seconds.
+        let line = |extended: &str| {
+            format!(
+                r#"{{"notes": [], "Texture": "anim.gif", "eventLayers": [{{"alphaEvents": [{{"start": 255,
+                    "end": 255, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}}]}}], "extended": {{{extended}}}}}"#
+            )
+        };
+        let json = format!(
+            r#"{{"META": {{"RPEVersion": 150, "offset": 0}}, "BPMList": [{{"bpm": 120, "startTime": [0, 0, 1]}}],
+                "judgeLineList": [{}, {}]}}"#,
+            line(r#""gifEvents": [{"start": 0.5, "end": 0.5, "startTime": [2, 0, 1], "endTime": [4, 0, 1]}]"#),
+            line(""),
+        );
+        let chart = urg_format_rpe::Rpe
+            .import(json.as_bytes())
+            .expect("the chart reads")
+            .document
+            .charts
+            .remove(0);
+        let scene = crate::lines::LineScene::new(&chart).expect("the chart has lines");
+        let textures = [Some(texture.clone()), Some(texture)];
+        let (width, height) = scene.canvas_size();
+        let shown = |at: f64| {
+            let svg = lines_svg(&scene.auto_frame(at), &[], width, height, &textures);
+            assert!(
+                svg.contains(r##"<use href="#texture-1""##),
+                "the second line shows its first frame: {svg}"
+            );
+            ["texture-0\"", "texture-0-1\"", "texture-0-2\""]
+                .iter()
+                .position(|id| svg.contains(&format!("<use href=\"#{id}")))
+                .expect("the first line shows a frame")
+        };
+        // At its own speed it is a quarter of the way through at 0.15 seconds; then held half way, the third frame;
+        // and on from half way after 2 seconds, back to the start at 2.3 seconds.
+        let frames: Vec<usize> = [0.0, 0.15, 1.5, 2.1, 2.35].iter().map(|&at| shown(at)).collect();
+        assert_eq!(frames, [0, 1, 2, 2, 0]);
+        let held = lines_svg(&scene.auto_frame(1.5), &[], width, height, &textures);
+        assert_eq!(
+            held.matches(r#"<image id="texture-0-2" href="data:image/png;base64,"#)
+                .count(),
+            1
+        );
+        let animation = lines_animation(
+            &[0.15, 0.2, 1.5].map(|at| (scene.auto_frame(at), Vec::new())),
+            width,
+            height,
+            30.0,
+            &textures,
+        );
+        assert_eq!(
+            animation.matches(r#"<image id="texture-0-1""#).count(),
+            1,
+            "each frame is defined once"
+        );
+        assert_eq!(animation.matches(r##"<use href="#texture-0-1""##).count(), 2);
     }
 
     #[test]

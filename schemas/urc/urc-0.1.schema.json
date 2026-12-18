@@ -1524,6 +1524,16 @@
                         "$ref": "#/$defs/Event"
                     },
                     "description": "Tilt towards the viewer."
+                },
+                "gif": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "items": {
+                        "$ref": "#/$defs/Event"
+                    },
+                    "description": "How far through its animation an animated GIF [`texture`](JudgeLine::texture) is, from 0 at its first frame\nto 1 at the end of its last (D329). With this set the texture plays: at its own speed, looping, before the\nfirst event, between events and after the last one, carrying on from the last event's `to`, and as the\nevents say during them. Without it an animated texture shows its first frame. An empty list plays the\ntexture at its own speed from the start, as RPE's `gifEvents` do in Phira."
                 }
             },
             "description": "Animations beyond the basic layers. They do not stack."

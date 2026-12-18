@@ -11,6 +11,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+crc32fast.workspace = true
+gif.workspace = true
+miniz_oxide.workspace = true
 urg-core.workspace = true
 urg-playback.workspace = true
 urg-urc.workspace = true

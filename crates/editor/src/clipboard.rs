@@ -295,7 +295,8 @@ pub(crate) fn events_mut(line: &mut JudgeLine) -> impl Iterator<Item = &mut Even
                 .chain(&mut extended.scale_y)
                 .chain(&mut extended.color)
                 .chain(&mut extended.text)
-                .chain(&mut extended.incline),
+                .chain(&mut extended.incline)
+                .chain(extended.gif.iter_mut().flatten()),
         )
 }
 

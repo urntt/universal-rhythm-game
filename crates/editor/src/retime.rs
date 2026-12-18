@@ -174,6 +174,7 @@ pub(crate) fn move_chart(moved: &mut Chart, mover: &Mover<'_>) -> Result<(), Ret
                     &mut line.extended.text,
                     &mut line.extended.incline,
                 ])
+                .chain(line.extended.gif.as_mut())
                 .flatten();
             for event in events {
                 move_event(mover, event, &|| format!("line {id} event"))?;

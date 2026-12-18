@@ -79,6 +79,7 @@ PBC 表达不了的内容每种只报告一次：
 | `pbc.export.easing` | 跨过 BPM 变化的事件用了贝塞尔，或用了截取区间的贝塞尔，切成 16 段直线 |
 | `pbc.export.speed_curve` | 流速按曲线变化，切成 16 段直线 |
 | `pbc.export.skew` | 判定线有 `skew` 控制曲线，PBC 没有，丢弃 |
+| `pbc.export.gif` | 判定线有 GIF 贴图进度事件（`extended.gif`），Phira 的二进制谱面不支持播放 GIF 贴图，丢弃后贴图只显示第一帧 |
 | `pbc.export.text` | 判定线同时有图片和文字，只写图片 |
 | `pbc.export.line_looks` | 判定线的名称、BPM 系数或其他扩展字段丢弃 |
 | `pbc.export.note_looks` | 音符的判定宽度、打击音或扩展字段丢弃 |
