@@ -972,29 +972,36 @@ fn every_change_counts_the_notes_it_cannot_read_and_leaves_them() {
     }
 }
 
+/// Random chords of taps and holds on a quarter grid at 120 BPM, each hold lasting its number of quarters. An empty
+/// chord is a rest of half a second.
+fn chords() -> impl proptest::strategy::Strategy<Value = Vec<std::collections::BTreeMap<u8, Option<u8>>>> {
+    proptest::collection::vec(
+        proptest::collection::btree_map(1u8..9, proptest::option::of(1u8..5), 0..4),
+        1..12,
+    )
+}
+
+/// The Simai text of [`chords`].
+fn chords_text(chords: &[std::collections::BTreeMap<u8, Option<u8>>]) -> String {
+    let notes: Vec<String> = chords
+        .iter()
+        .map(|chord| {
+            let parts: Vec<String> = chord
+                .iter()
+                .map(|(key, hold)| hold.map_or(key.to_string(), |quarters| format!("{key}h[4:{quarters}]")))
+                .collect();
+            parts.join("/")
+        })
+        .collect();
+    format!("&inote_5=(120){{4}}{},E\n", notes.join(","))
+}
+
 proptest::proptest! {
     /// However the taps and holds of a ring chart fall, S-Random keeps every note at its beat and, unless it has to
     /// leave a note where it is, never puts two notes on one key at a beat or a note on a key that a hold keeps down.
     #[test]
-    fn shuffle_never_lands_a_note_on_a_taken_key(
-        slots in proptest::collection::vec(
-            proptest::collection::btree_map(1u8..9, proptest::option::of(1u8..5), 0..4),
-            1..12,
-        ),
-        seed in proptest::prelude::any::<u64>(),
-    ) {
-        // Each slot is a quarter; a hold lasts its number of quarters.
-        let notes: Vec<String> = slots
-            .iter()
-            .map(|chord| {
-                let parts: Vec<String> = chord
-                    .iter()
-                    .map(|(key, hold)| hold.map_or(key.to_string(), |quarters| format!("{key}h[4:{quarters}]")))
-                    .collect();
-                parts.join("/")
-            })
-            .collect();
-        let source = format!("&inote_5=(120){{4}}{},E\n", notes.join(","));
+    fn shuffle_never_lands_a_note_on_a_taken_key(slots in chords(), seed in proptest::prelude::any::<u64>()) {
+        let source = chords_text(&slots);
         let mut document = Simai.import(source.as_bytes()).expect("the chart reads").document;
         let chart = &mut document.charts[0];
         let beats = |chart: &Chart| -> Vec<_> {
@@ -1027,6 +1034,52 @@ proptest::proptest! {
                     index == other || held != key || beat < from || beat > to,
                     "{source}: a note at {beat} on key {key} meets another from {from} to {to}",
                 );
+            }
+        }
+    }
+}
+
+proptest::proptest! {
+    /// Notes hit together, or while another is still held, are in one phrase, so a phrase shuffle turns them the
+    /// same way and keeps their shape.
+    #[test]
+    fn phrase_shuffle_turns_notes_that_overlap_together(
+        slots in chords(),
+        seed in proptest::prelude::any::<u64>(),
+        is_tight in proptest::prelude::any::<bool>(),
+    ) {
+        let source = chords_text(&slots);
+        let original = Simai.import(source.as_bytes()).expect("the chart reads").document;
+        let mut document = original.clone();
+        let gap = if is_tight { urg_core::Rational::ZERO } else { super::DEFAULT_PHRASE_GAP };
+        super::phrase_shuffle(&mut document.charts[0], seed, gap);
+        let tempo = &original.charts[0].timing.tempo;
+        let spans: Vec<(urg_core::Rational, urg_core::Rational, u8, u8)> = original.charts[0]
+            .ring
+            .as_ref()
+            .expect("a ring")
+            .notes
+            .iter()
+            .zip(&document.charts[0].ring.as_ref().expect("a ring").notes)
+            .filter_map(|(before, after)| match (&before.kind, &after.kind) {
+                (RingNoteKind::Tap { key: from, .. }, RingNoteKind::Tap { key: to, .. }) => {
+                    Some((before.beat, before.beat, from.number(), to.number()))
+                }
+                (RingNoteKind::Hold { key: from, duration }, RingNoteKind::Hold { key: to, .. }) => {
+                    let end = duration.end_beat(before.beat, tempo).expect("an end");
+                    Some((before.beat, end, from.number(), to.number()))
+                }
+                _ => None,
+            })
+            .collect();
+        for &(start, end, from, to) in &spans {
+            for &(other, _, other_from, other_to) in &spans {
+                if start <= other && other <= end {
+                    proptest::prop_assert!(
+                        !symmetries_between(&[from, other_from], &[to, other_to]).is_empty(),
+                        "{source}: the notes at {start} and {other} are turned apart",
+                    );
+                }
             }
         }
     }
