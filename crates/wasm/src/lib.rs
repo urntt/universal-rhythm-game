@@ -1082,6 +1082,12 @@ impl Chart {
         urg_editor::shared::sharing(self.document(), chart)
     }
 
+    /// The IDs of the other charts with the same tempo map as `chart`, which a shared insert or delete of beats
+    /// reaches (`urg_editor::shared::shifting`, D242). A chart that is not in the document reaches none.
+    pub fn beats_shared_with(&self, chart: &str) -> Vec<String> {
+        urg_editor::shared::shifting(self.document(), chart)
+    }
+
     /// Where `beat`, such as `"3/2"`, falls in its bar under the time signatures of the chart with the ID `chart`, or
     /// the first chart (`urg_urc::meter::position`, D240), for bar numbers and for the length of a bar to insert or
     /// delete.

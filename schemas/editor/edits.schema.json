@@ -99,6 +99,10 @@
                         "beats": {
                             "$ref": "#/$defs/Rational",
                             "description": "How many beats are inserted, or taken out when negative."
+                        },
+                        "shared": {
+                            "type": "boolean",
+                            "description": "Whether the other charts with the same tempo map take the same shift (D242), so that the difficulties\nstay in step. Charts with a tempo map of their own are left alone, because their beats fall at other\ntimes. See [`shared::shifting`]."
                         }
                     },
                     "required": [

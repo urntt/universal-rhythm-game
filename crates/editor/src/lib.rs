@@ -114,6 +114,11 @@ pub enum Edit {
         at: Rational,
         /// How many beats are inserted, or taken out when negative.
         beats: Rational,
+        /// Whether the other charts with the same tempo map take the same shift (D242), so that the difficulties
+        /// stay in step. Charts with a tempo map of their own are left alone, because their beats fall at other
+        /// times. See [`shared::shifting`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shared: bool,
     },
     /// Adds a chart at the end, for example a copy of another difficulty. The object IDs inside it are kept.
     AddChart(Box<Chart>),
@@ -817,17 +822,39 @@ impl Project {
                     );
                 }
             }
-            Edit::ShiftBeats { chart, at, beats } => {
+            Edit::ShiftBeats {
+                chart,
+                at,
+                beats,
+                shared,
+            } => {
                 let index = self.chart_index(&chart)?;
-                let shifted = shift::shift(&self.document.charts[index], at, beats)?.chart;
-                push(&mut self.document, Op::RemoveChart { index });
-                push(
-                    &mut self.document,
-                    Op::InsertChart {
-                        index,
-                        chart: Box::new(shifted),
-                    },
-                );
+                let mut indices = vec![index];
+                if shared {
+                    let others = shared::shifting(&self.document, &chart);
+                    indices.extend(
+                        self.document
+                            .charts
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(other, chart)| others.contains(&chart.id).then_some(other)),
+                    );
+                }
+                // Every chart is shifted before any is replaced, so a failure leaves the document as it was.
+                let mut shifted = Vec::new();
+                for index in indices {
+                    shifted.push((index, shift::shift(&self.document.charts[index], at, beats)?.chart));
+                }
+                for (index, chart) in shifted {
+                    push(&mut self.document, Op::RemoveChart { index });
+                    push(
+                        &mut self.document,
+                        Op::InsertChart {
+                            index,
+                            chart: Box::new(chart),
+                        },
+                    );
+                }
             }
             Edit::AddChart(chart) => {
                 if self.document.chart(&chart.id).is_some() {

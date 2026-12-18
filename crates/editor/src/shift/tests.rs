@@ -254,6 +254,7 @@ fn a_shift_edit_is_one_undo_step() {
                 chart: "master".into(),
                 at: r("4"),
                 beats: r("-2"),
+                shared: false,
             }],
         )
         .expect("applies");
@@ -267,6 +268,7 @@ fn a_shift_edit_is_one_undo_step() {
             chart: "nope".into(),
             at: r("4"),
             beats: r("-2"),
+            shared: false,
         }],
     );
     assert!(matches!(missing, Err(crate::EditError::ChartNotFound(_))));

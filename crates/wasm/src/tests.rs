@@ -2584,6 +2584,8 @@ fn charts_say_which_others_share_their_timing() {
     // All three share the offset and the (empty) time signatures; only the first two share the tempo.
     assert_eq!(chart.timing_shared_with(&ids[0]), ids[1..]);
     assert!(chart.timing_shared_with("nope").is_empty());
+    assert_eq!(chart.beats_shared_with(&ids[0]), ids[1..2]);
+    assert!(chart.beats_shared_with("nope").is_empty());
 }
 
 #[test]

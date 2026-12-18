@@ -7,6 +7,7 @@
 //! it while its offset stays its own.
 //!
 //! [`follow`] gives a chart's timing after a shared change, and [`sharing`] lists the charts a change would reach.
+//! [`shifting`] lists the charts a shared insert or delete of beats reaches.
 //! [`Edit::SetTiming`](crate::Edit::SetTiming) and [`Edit::Retime`](crate::Edit::Retime) with `shared` set apply the
 //! change to all of them in one step.
 //!
@@ -64,6 +65,22 @@ pub fn sharing(document: &Document, chart: &str) -> Vec<String> {
                 || other.timing.tempo == timing.tempo
                 || other.timing.meters == timing.meters
         })
+        .map(|other| other.id.clone())
+        .collect()
+}
+
+/// The IDs of the other charts that a shared [`Edit::ShiftBeats`](crate::Edit::ShiftBeats) reaches, in document
+/// order: those with the same tempo map as `chart` (D242). Only there does a beat fall at the same time in every
+/// chart, so inserting or deleting a bar keeps them in step; a chart with its own offset still counts, because
+/// the shift moves beats and leaves the offset alone. A chart that is not in the document reaches none.
+pub fn shifting(document: &Document, chart: &str) -> Vec<String> {
+    let Some(tempo) = document.chart(chart).map(|chart| &chart.timing.tempo) else {
+        return Vec::new();
+    };
+    document
+        .charts
+        .iter()
+        .filter(|other| other.id != chart && other.timing.tempo == *tempo)
         .map(|other| other.id.clone())
         .collect()
 }

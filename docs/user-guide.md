@@ -243,7 +243,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 插入小节时，插入点及之后的音符和动画整体后移，跨过插入点的长条和动画随之变长，新插入的小节沿用插入点的 BPM、拍号和流速。删除小节时，从这段时间开始的音符会被删除，之后的内容前移，伸进这段时间的长条和动画相应缩短，删去部分之后的 BPM、拍号和流速保持不变。两者都是一步编辑，可以一次撤销。
 
-修改时间设置时，可以选择同时应用到其他难度。偏移、BPM 和拍号分别处理：其他难度原来与这张谱面相同的那一项会一起改，单独改过的那一项保持不变。例如某个难度单独调过偏移，改 BPM 时它的 BPM 跟着改，偏移仍是它自己的。
+修改时间设置时，可以选择同时应用到其他难度。偏移、BPM 和拍号分别处理：其他难度原来与这张谱面相同的那一项会一起改，单独改过的那一项保持不变。例如某个难度单独调过偏移，改 BPM 时它的 BPM 跟着改，偏移仍是它自己的。插入或删除小节也可以同时应用到其他难度，这时与这张谱面 BPM 相同的难度在同一拍位插入或删除同样长的一段，BPM 单独设置过的难度保持不变。
 
 谱面可以记录拍号变化，例如从第 16 拍起改为 3/4。拍号只决定小节怎么划分，不改变音符的时间。每个拍号都从新的一小节开始。时间轴上的小节线、节拍器每小节第一下的重音、按小节前后跳转和练习片段的小节边界都按拍号划分。Simai 的 `||s3/4` 注释和 MA2 的 `MET` 行都会读成谱面的拍号，写回原格式时保留在原来的拍位，在 Simai 和 MA2 之间转换时也会保留。
 
@@ -820,7 +820,7 @@ When you change the BPM or the offset, you can keep notes on their beats, so the
 
 When you insert bars, the notes and animations from that point on move later together, holds and animations that run across the point get longer, and the inserted bars take the BPM, time signature and speed in effect at that point. When you delete bars, the notes that start in them are removed, everything after them moves earlier, holds and animations that run into them get shorter, and the BPM, time signature and speed after the deleted bars stay as they were. Both are one step you can undo.
 
-When you change the timing, you can apply it to the other difficulties too. The offset, the BPM and the time signatures are handled one by one: whatever another difficulty had in common with this chart changes with it, and whatever it set on its own stays. For example, if one difficulty has its own offset, changing the BPM changes its BPM too while its offset stays its own.
+When you change the timing, you can apply it to the other difficulties too. The offset, the BPM and the time signatures are handled one by one: whatever another difficulty had in common with this chart changes with it, and whatever it set on its own stays. For example, if one difficulty has its own offset, changing the BPM changes its BPM too while its offset stays its own. Inserting or deleting a bar can apply to the other difficulties too: those with the same BPM as this chart get the same beats inserted or deleted at the same place, and those with BPM of their own stay as they are.
 
 A chart can record time signature changes, such as 3/4 from beat 16 on. Time signatures only decide how bars are divided and never move notes in time. Each one starts a new bar. Bar lines on the timeline, the metronome's accent on the first click of each bar, stepping by bars and the bar edges of practice loops all follow them. Simai's `||s3/4` comments and MA2's `MET` lines are read as the chart's time signatures. They are written back at the same beats when you save to the same format, and they carry over when you convert between Simai and MA2.
 

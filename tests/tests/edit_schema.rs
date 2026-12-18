@@ -98,6 +98,7 @@ fn every_edit() -> Vec<Edit> {
             chart: chart.clone(),
             at: urg_core::Rational::from(4),
             beats: urg_core::Rational::from(-4),
+            shared: true,
         },
         Edit::AddChart(Box::new(line_chart.clone())),
         Edit::RemoveChart { chart: chart.clone() },

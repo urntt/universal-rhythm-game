@@ -137,3 +137,23 @@ fn an_unshared_change_reaches_only_its_chart() {
     project.apply("Faster", [edit]).expect("the edit applies");
     assert_eq!(bpm(&project, "expert"), Rational::from(120));
 }
+
+#[test]
+fn a_shared_shift_shifts_every_chart_before_replacing_any() {
+    let mut document = song();
+    // Expert has a note in the beats to be taken out, and the others do not: all of them still shift.
+    let ring = document.charts[1].ring.as_mut().expect("a ring");
+    ring.notes
+        .push(serde_json::from_str(r#"{"id": 2, "beat": "5", "type": "tap", "key": 2}"#).expect("a note"));
+    let mut project = Project::new(document);
+    let edit = Edit::ShiftBeats {
+        chart: "master".into(),
+        at: Rational::from(4),
+        beats: Rational::from(-2),
+        shared: true,
+    };
+    project.apply("Delete half a bar", [edit]).expect("the edit applies");
+    let expert = project.document().chart("expert").expect("expert");
+    assert_eq!(expert.ring.as_ref().expect("a ring").notes.len(), 1);
+    assert_eq!(first_beat(&project, "basic"), Rational::from(6));
+}

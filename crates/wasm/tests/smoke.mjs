@@ -822,6 +822,7 @@ assert.match(chart.creditsText(), /^Charts\n {2}License: unknown\n/);
 assert.equal(JSON.parse(chart.checkRights("{}"))[0].concern, "charts_unlicensed");
 assert.ok(Array.isArray(JSON.parse(chart.notDistributable())));
 assert.deepEqual(JSON.parse(chart.timingSharedWith("no such chart")), []);
+assert.deepEqual(JSON.parse(chart.beatsSharedWith("no such chart")), []);
 const sevenEight = urg.Chart.read(new TextEncoder().encode("&inote_5=(120){4}||s7/8\n1,1,1,1,1,1,1,E\n"));
 assert.equal(sevenEight.snapBeatInBars("4.4", 1), "9/2");
 assert.equal(sevenEight.stepBeatInBars("3", 1, 1), "7/2");

@@ -1933,6 +1933,14 @@ impl JsChart {
         serde_json::to_string(&self.0.timing_shared_with(chart_id)).map_err(|error| js_error(&error.into()))
     }
 
+    /// The IDs of the other charts with the same tempo map as `chartId`, as a JSON array (D242): the charts an edit
+    /// `shift_beats` with `shared: true` would reach, for an "apply to other difficulties" choice when inserting or
+    /// deleting a bar.
+    #[wasm_bindgen(js_name = beatsSharedWith)]
+    pub fn beats_shared_with(&self, chart_id: &str) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.beats_shared_with(chart_id)).map_err(|error| js_error(&error.into()))
+    }
+
     /// Where `beat`, such as `"3/2"`, falls in its bar under the time signatures of the chart with the ID `chart`, or
     /// the first chart, as JSON `{"bar", "beat", "length"}` (D240): the bar counted from 0, the beats since it
     /// started and how many beats it lasts, shorter for a bar cut short by the next signature. The length is what an

@@ -222,6 +222,7 @@ fn insert_and_delete_a_bar(format: &dyn ChartFormat, document: Document, at: Rat
                 chart: chart.clone(),
                 at,
                 beats: bar,
+                shared: false,
             }],
         )
         .expect("the bar goes in");
@@ -229,7 +230,15 @@ fn insert_and_delete_a_bar(format: &dyn ChartFormat, document: Document, at: Rat
     assert_eq!(&inserted, project.document(), "the inserted bar reads back");
     let mut project = Project::new(inserted);
     project
-        .apply("Delete the bar", [Edit::ShiftBeats { chart, at, beats: -bar }])
+        .apply(
+            "Delete the bar",
+            [Edit::ShiftBeats {
+                chart,
+                at,
+                beats: -bar,
+                shared: false,
+            }],
+        )
         .expect("the bar comes out");
     assert_eq!(
         project.document(),
