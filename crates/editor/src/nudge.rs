@@ -57,6 +57,7 @@ use urg_urc::{Chart, ObjectId};
 
 use crate::Edit;
 use crate::clipboard::Selection;
+use crate::lookup::ChartIndex;
 use crate::snap::{Grid, SnapError};
 
 /// Why the selection cannot be moved or snapped.
@@ -94,16 +95,7 @@ struct Picked<'a> {
 }
 
 fn pick<'a>(chart: &'a Chart, selection: &Selection) -> Result<Picked<'a>, NudgeError> {
-    let ring_notes = chart
-        .ring
-        .as_ref()
-        .map(|ring| ring.notes.as_slice())
-        .unwrap_or_default();
-    let lines = chart
-        .lines
-        .as_ref()
-        .map(|lines| lines.lines.as_slice())
-        .unwrap_or_default();
+    let index = ChartIndex::new(chart);
     let mut picked = Picked {
         ring_notes: Vec::new(),
         lines: Vec::new(),
@@ -111,31 +103,23 @@ fn pick<'a>(chart: &'a Chart, selection: &Selection) -> Result<Picked<'a>, Nudge
     };
     let mut seen = BTreeSet::new();
     for id in &selection.ring_notes {
-        let note = ring_notes
-            .iter()
-            .find(|note| note.id == *id)
-            .ok_or(NudgeError::RingNoteNotFound(*id))?;
+        let note = index.ring_note(*id).ok_or(NudgeError::RingNoteNotFound(*id))?;
         if seen.insert(*id) {
             picked.ring_notes.push(note);
         }
     }
     let mut seen = BTreeSet::new();
     for id in &selection.lines {
-        let line = lines
-            .iter()
-            .find(|line| line.id == *id)
-            .ok_or(NudgeError::LineNotFound(*id))?;
+        let line = index.line(*id).ok_or(NudgeError::LineNotFound(*id))?;
         if seen.insert(*id) {
             picked.lines.push(line);
         }
     }
+    let picked_lines: BTreeSet<_> = selection.lines.iter().collect();
     let mut seen = BTreeSet::new();
     for id in &selection.line_notes {
-        let (line, note) = lines
-            .iter()
-            .find_map(|line| line.notes.iter().find(|note| note.id == *id).map(|note| (line, note)))
-            .ok_or(NudgeError::LineNoteNotFound(*id))?;
-        if !selection.lines.contains(&line.id) && seen.insert(*id) {
+        let (line, note) = index.line_note(*id).ok_or(NudgeError::LineNoteNotFound(*id))?;
+        if !picked_lines.contains(&line.id) && seen.insert(*id) {
             picked.line_notes.push(note);
         }
     }

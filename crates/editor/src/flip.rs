@@ -54,6 +54,7 @@ use urg_urc::{Chart, ObjectId};
 
 use crate::Edit;
 use crate::clipboard::Selection;
+use crate::lookup::ChartIndex;
 
 /// The edits of a flip.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -94,17 +95,10 @@ pub enum FlipError {
 /// number of half circles.
 pub fn flip(chart: &Chart, selection: &Selection, transform: Transform) -> Result<Flipped, FlipError> {
     let mut flipped = Flipped::default();
-    let ring_notes = chart
-        .ring
-        .as_ref()
-        .map(|ring| ring.notes.as_slice())
-        .unwrap_or_default();
+    let index = ChartIndex::new(chart);
     let mut seen = BTreeSet::new();
     for id in &selection.ring_notes {
-        let original = ring_notes
-            .iter()
-            .find(|note| note.id == *id)
-            .ok_or(FlipError::RingNoteNotFound(*id))?;
+        let original = index.ring_note(*id).ok_or(FlipError::RingNoteNotFound(*id))?;
         if !seen.insert(*id) {
             continue;
         }
@@ -127,20 +121,13 @@ pub fn flip(chart: &Chart, selection: &Selection, transform: Transform) -> Resul
         .as_ref()
         .map(|lines| lines.lines.as_slice())
         .unwrap_or_default();
-    if let Some(missing) = selection
-        .lines
-        .iter()
-        .find(|id| !lines.iter().any(|line| line.id == **id))
-    {
+    if let Some(missing) = selection.lines.iter().find(|id| index.line(**id).is_none()) {
         return Err(FlipError::LineNotFound(*missing));
     }
     let family = family(lines, &selection.lines);
     let mut owners = Vec::new();
     for id in &selection.line_notes {
-        let line = lines
-            .iter()
-            .find(|line| line.notes.iter().any(|note| note.id == *id))
-            .ok_or(FlipError::LineNoteNotFound(*id))?;
+        let (line, _) = index.line_note(*id).ok_or(FlipError::LineNoteNotFound(*id))?;
         owners.push(line.id);
     }
     if family.is_empty() && selection.line_notes.is_empty() {
@@ -173,11 +160,9 @@ pub fn flip(chart: &Chart, selection: &Selection, transform: Transform) -> Resul
         if family.contains(&owner) || !seen.insert(*id) {
             continue;
         }
-        let mut note = lines
-            .iter()
-            .flat_map(|line| &line.notes)
-            .find(|note| note.id == *id)
-            .cloned()
+        let mut note = index
+            .line_note(*id)
+            .map(|(_, note)| note.clone())
             .ok_or(FlipError::LineNoteNotFound(*id))?;
         let original = note.clone();
         for &is_vertical in mirrors {

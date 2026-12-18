@@ -59,6 +59,7 @@ pub mod flip;
 pub mod import;
 pub mod keyframes;
 pub mod line_spot;
+mod lookup;
 pub mod notes;
 pub mod nudge;
 pub mod overlay;
@@ -76,7 +77,7 @@ pub mod urt;
 pub mod versions;
 pub mod workbench;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -432,6 +433,15 @@ enum Op {
         chart: usize,
         index: usize,
     },
+    /// Takes the note at `from` out and puts `note` at `to`, its position in the list without the old note. This
+    /// is a removal followed by an insertion, but it only shifts the notes in between, so an update that keeps a
+    /// note in place or moves it a little costs little in a long list (D340).
+    MoveRingNote {
+        chart: usize,
+        from: usize,
+        to: usize,
+        note: RingNote,
+    },
     InsertLine {
         chart: usize,
         index: usize,
@@ -457,6 +467,38 @@ enum Op {
         line: usize,
         index: usize,
     },
+    /// Like [`Op::MoveRingNote`], within the notes of one line.
+    MoveLineNote {
+        chart: usize,
+        line: usize,
+        from: usize,
+        to: usize,
+        note: LineNote,
+    },
+    /// Takes the ring notes at `indices`, in ascending order, out of the chart in one pass, so that removing many
+    /// notes of a long list does not shift the rest once for each note (D340).
+    RemoveRingNotes {
+        chart: usize,
+        indices: Vec<usize>,
+    },
+    /// Puts ring notes back, each at its position in the list as it is afterwards, in ascending order. The inverse
+    /// of [`Op::RemoveRingNotes`].
+    InsertRingNotes {
+        chart: usize,
+        notes: Vec<(usize, RingNote)>,
+    },
+    /// Like [`Op::RemoveRingNotes`], for the notes of one line.
+    RemoveLineNotes {
+        chart: usize,
+        line: usize,
+        indices: Vec<usize>,
+    },
+    /// Like [`Op::InsertRingNotes`], for the notes of one line.
+    InsertLineNotes {
+        chart: usize,
+        line: usize,
+        notes: Vec<(usize, LineNote)>,
+    },
 }
 
 /// One undo step: the label it was applied with and the inverse operations, in the order they were run.
@@ -481,8 +523,13 @@ impl Step {
     }
 }
 
-/// The version of the saved history format. A history saved in another version is not read.
-pub const HISTORY_VERSION: u32 = 1;
+/// The version of the saved history format. Version 2 added the operations that move a note and that remove or put
+/// back many notes at once (D340); a history saved in version 1 is still read, and one saved in a later version is
+/// not.
+pub const HISTORY_VERSION: u32 = 2;
+
+/// The oldest saved history format that is still read.
+const OLDEST_HISTORY_VERSION: u32 = 1;
 
 /// An undo and redo history saved with [`Project::save_history`], to be read back with [`Project::with_history`]
 /// after the project is closed. It travels as JSON; what is inside is not meant to be read or changed by hand.
@@ -506,8 +553,8 @@ struct SavedStep {
 /// Why a saved history could not be read back.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum HistoryError {
-    /// The history was saved in another version of the format.
-    #[error("the history was saved in format version {0}, not {HISTORY_VERSION}")]
+    /// The history was saved in a version of the format that is not read.
+    #[error("the history was saved in format version {0}, which this version does not read")]
     Version(u32),
     /// The document changed after the history was saved, so the steps no longer fit it.
     #[error("the document has changed since the history was saved")]
@@ -555,10 +602,11 @@ impl Project {
     ///
     /// # Errors
     ///
-    /// [`HistoryError::Version`] for another format version, [`HistoryError::DocumentChanged`] when `document` is
-    /// not the one the history was saved with, and [`HistoryError::Invalid`] for a step that does not fit it.
+    /// [`HistoryError::Version`] for a format version that is not read, [`HistoryError::DocumentChanged`] when
+    /// `document` is not the one the history was saved with, and [`HistoryError::Invalid`] for a step that does not
+    /// fit it.
     pub fn with_history(document: Document, saved: SavedHistory) -> Result<Self, HistoryError> {
-        if saved.version != HISTORY_VERSION {
+        if !(OLDEST_HISTORY_VERSION..=HISTORY_VERSION).contains(&saved.version) {
             return Err(HistoryError::Version(saved.version));
         }
         if saved.document != document_hash(&document) {
@@ -733,8 +781,22 @@ impl Project {
         let last_ids = self.last_ids.clone();
         let mut inverse = Vec::new();
         let mut created = Vec::new();
-        for edit in edits {
-            if let Err(error) = self.plan(edit, &mut inverse, &mut created) {
+        let mut edits = edits.into_iter().peekable();
+        while let Some(edit) = edits.next() {
+            // Removals of several notes in a row are found and made in one pass over the chart, with the result
+            // that many removals one at a time would have (D340).
+            let result = match batch_of(&edit) {
+                Some((kind, chart)) if edits.peek().is_some_and(|next| batch_of(next) == Some((kind, chart))) => {
+                    let chart = chart.to_owned();
+                    let mut run = vec![edit];
+                    while let Some(next) = edits.next_if(|next| batch_of(next) == Some((kind, &chart))) {
+                        run.push(next);
+                    }
+                    self.plan_batch(kind, chart, run, &mut inverse)
+                }
+                _ => self.plan(edit, &mut inverse, &mut created),
+            };
+            if let Err(error) = result {
                 for op in inverse.into_iter().rev() {
                     run(&mut self.document, op);
                 }
@@ -807,6 +869,188 @@ impl Project {
             .or_insert_with(|| chart.max_object_id().map_or(0, |id| id.0));
         *last += 1;
         ObjectId(*last)
+    }
+
+    /// Plans `edits`, two or more edits of one `kind` on the chart named `chart` in a row, with the result that
+    /// planning them one at a time would have, but with one pass over the chart to find them (D340).
+    fn plan_batch(
+        &mut self,
+        kind: Batch,
+        chart: String,
+        edits: Vec<Edit>,
+        inverse: &mut Vec<Op>,
+    ) -> Result<(), EditError> {
+        match kind {
+            Batch::RemoveRing => {
+                let ids: Vec<ObjectId> = edits
+                    .into_iter()
+                    .filter_map(|edit| match edit {
+                        Edit::RemoveRingNote { id, .. } => Some(id),
+                        _ => None,
+                    })
+                    .collect();
+                self.remove_ring_notes(chart, &ids, inverse)
+            }
+            Batch::RemoveLine => {
+                let ids: Vec<ObjectId> = edits
+                    .into_iter()
+                    .filter_map(|edit| match edit {
+                        Edit::RemoveLineNote { id, .. } => Some(id),
+                        _ => None,
+                    })
+                    .collect();
+                self.remove_line_notes(chart, &ids, inverse)
+            }
+            Batch::UpdateRing => {
+                let notes = edits
+                    .into_iter()
+                    .filter_map(|edit| match edit {
+                        Edit::UpdateRingNote { note, .. } => Some(note),
+                        _ => None,
+                    })
+                    .collect();
+                self.update_ring_notes(chart, notes, inverse)
+            }
+            Batch::UpdateLine => {
+                let notes = edits
+                    .into_iter()
+                    .filter_map(|edit| match edit {
+                        Edit::UpdateLineNote { note, .. } => Some(note),
+                        _ => None,
+                    })
+                    .collect();
+                self.update_line_notes(chart, notes, inverse)
+            }
+        }
+    }
+
+    /// Updates the ring notes of the chart named `name` to `notes`, as that many [`Edit::UpdateRingNote`] in a row
+    /// would. Where each note is is kept up to date as the updates move notes, so that each one is found without a
+    /// search.
+    fn update_ring_notes(
+        &mut self,
+        name: String,
+        notes: Vec<RingNote>,
+        inverse: &mut Vec<Op>,
+    ) -> Result<(), EditError> {
+        let chart = self.chart_index(&name)?;
+        let Some(mut at) = unique_positions(
+            ring_notes(&self.document, chart).iter().map(|note| note.id),
+            notes.iter().map(|note| note.id),
+        ) else {
+            // A chart with two notes of one ID needs the search that finds the first of them each time.
+            for note in notes {
+                let edit = Edit::UpdateRingNote {
+                    chart: name.clone(),
+                    note,
+                };
+                self.plan(edit, inverse, &mut Vec::new())?;
+            }
+            return Ok(());
+        };
+        for note in notes {
+            let from = *at.get(&note.id).ok_or_else(|| EditError::RingNoteNotFound {
+                chart: name.clone(),
+                id: note.id,
+            })?;
+            let to = new_position(ring_notes(&self.document, chart), from, |note| note.beat, note.beat);
+            record(&mut self.document, inverse, Op::MoveRingNote { chart, from, to, note });
+            let (low, high) = (from.min(to), from.max(to));
+            follow(&mut at, &ring_notes(&self.document, chart)[low..=high], low, |note| {
+                note.id
+            });
+        }
+        Ok(())
+    }
+
+    /// Updates the line notes of the chart named `name` to `notes`, as that many [`Edit::UpdateLineNote`] in a row
+    /// would, as [`Project::update_ring_notes`] does for ring notes.
+    fn update_line_notes(
+        &mut self,
+        name: String,
+        notes: Vec<LineNote>,
+        inverse: &mut Vec<Op>,
+    ) -> Result<(), EditError> {
+        let chart = self.chart_index(&name)?;
+        let lines = judge_lines(&self.document, chart, &name)?;
+        let ids = lines.iter().flat_map(|line| &line.notes).map(|note| note.id);
+        let Some(mut at) = unique_positions(ids, notes.iter().map(|note| note.id)) else {
+            for note in notes {
+                let edit = Edit::UpdateLineNote {
+                    chart: name.clone(),
+                    note,
+                };
+                self.plan(edit, inverse, &mut Vec::new())?;
+            }
+            return Ok(());
+        };
+        // The positions count through the notes of every line in turn; `starts` gives where each line begins.
+        let starts: Vec<usize> = lines
+            .iter()
+            .scan(0, |start, line| {
+                let this = *start;
+                *start += line.notes.len();
+                Some(this)
+            })
+            .collect();
+        for note in notes {
+            let position = *at.get(&note.id).ok_or_else(|| EditError::LineNoteNotFound {
+                chart: name.clone(),
+                id: note.id,
+            })?;
+            let line = starts.partition_point(|start| *start <= position) - 1;
+            let from = position - starts[line];
+            let line_notes = &judge_lines(&self.document, chart, &name)?[line].notes;
+            let to = new_position(line_notes, from, |note| note.beat, note.beat);
+            let op = Op::MoveLineNote {
+                chart,
+                line,
+                from,
+                to,
+                note,
+            };
+            record(&mut self.document, inverse, op);
+            let (low, high) = (from.min(to), from.max(to));
+            let line_notes = &judge_lines(&self.document, chart, &name)?[line].notes;
+            follow(&mut at, &line_notes[low..=high], starts[line] + low, |note| note.id);
+        }
+        Ok(())
+    }
+
+    /// Removes the ring notes with `ids` from the chart named `name`, as that many [`Edit::RemoveRingNote`] in a row
+    /// would.
+    fn remove_ring_notes(&mut self, name: String, ids: &[ObjectId], inverse: &mut Vec<Op>) -> Result<(), EditError> {
+        let chart = self.chart_index(&name)?;
+        let notes = ring_notes(&self.document, chart);
+        let indices = positions(notes.iter().enumerate().map(|(index, note)| (note.id, index)), ids)
+            .map_err(|id| EditError::RingNoteNotFound { chart: name, id })?;
+        record(&mut self.document, inverse, Op::RemoveRingNotes { chart, indices });
+        Ok(())
+    }
+
+    /// Removes the line notes with `ids` from the chart named `name`, as that many [`Edit::RemoveLineNote`] in a row
+    /// would.
+    fn remove_line_notes(&mut self, name: String, ids: &[ObjectId], inverse: &mut Vec<Op>) -> Result<(), EditError> {
+        let chart = self.chart_index(&name)?;
+        let lines = judge_lines(&self.document, chart, &name)?;
+        let notes = lines.iter().enumerate().flat_map(|(line, candidate)| {
+            candidate
+                .notes
+                .iter()
+                .enumerate()
+                .map(move |(index, note)| (note.id, (line, index)))
+        });
+        let found = positions(notes, ids).map_err(|id| EditError::LineNoteNotFound { chart: name, id })?;
+        for group in found.chunk_by(|(line, _), (other, _)| line == other) {
+            let line = group[0].0;
+            let indices = group.iter().map(|(_, index)| *index).collect();
+            record(
+                &mut self.document,
+                inverse,
+                Op::RemoveLineNotes { chart, line, indices },
+            );
+        }
+        Ok(())
     }
 
     fn chart_index(&self, id: &str) -> Result<usize, EditError> {
@@ -1047,15 +1291,16 @@ impl Project {
                         chart: name,
                         id: note.id,
                     })?;
-                let same_beat = notes[index].beat == note.beat;
-                push(&mut self.document, Op::RemoveRingNote { chart, index });
-                let notes = ring_notes(&self.document, chart);
-                let index = if same_beat {
-                    index
-                } else {
-                    insertion_point(notes, |note| note.beat, note.beat)
-                };
-                push(&mut self.document, Op::InsertRingNote { chart, index, note });
+                let to = new_position(notes, index, |note| note.beat, note.beat);
+                push(
+                    &mut self.document,
+                    Op::MoveRingNote {
+                        chart,
+                        from: index,
+                        to,
+                        note,
+                    },
+                );
             }
             Edit::RemoveRingNote { chart: name, id } => {
                 let chart = self.chart_index(&name)?;
@@ -1193,20 +1438,15 @@ impl Project {
                             id: note.id,
                         }
                     })?;
-                let same_beat = judge_lines(&self.document, chart, &name)?[line].notes[index].beat == note.beat;
-                push(&mut self.document, Op::RemoveLineNote { chart, line, index });
-                let index = if same_beat {
-                    index
-                } else {
-                    let notes = &judge_lines(&self.document, chart, &name)?[line].notes;
-                    insertion_point(notes, |note| note.beat, note.beat)
-                };
+                let notes = &judge_lines(&self.document, chart, &name)?[line].notes;
+                let to = new_position(notes, index, |note| note.beat, note.beat);
                 push(
                     &mut self.document,
-                    Op::InsertLineNote {
+                    Op::MoveLineNote {
                         chart,
                         line,
-                        index,
+                        from: index,
+                        to,
                         note,
                     },
                 );
@@ -1220,6 +1460,124 @@ impl Project {
         }
         Ok(())
     }
+}
+
+/// A kind of note edit that [`Project::apply`] plans together when several come in a row on one chart (D340).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Batch {
+    RemoveRing,
+    RemoveLine,
+    UpdateRing,
+    UpdateLine,
+}
+
+/// The kind of batch `edit` can join, with the chart it is on.
+fn batch_of(edit: &Edit) -> Option<(Batch, &str)> {
+    match edit {
+        Edit::RemoveRingNote { chart, .. } => Some((Batch::RemoveRing, chart)),
+        Edit::RemoveLineNote { chart, .. } => Some((Batch::RemoveLine, chart)),
+        Edit::UpdateRingNote { chart, .. } => Some((Batch::UpdateRing, chart)),
+        Edit::UpdateLineNote { chart, .. } => Some((Batch::UpdateLine, chart)),
+        _ => None,
+    }
+}
+
+/// The positions of the objects with the `wanted` IDs in a list whose IDs are `ids`, or `None` when one of them is
+/// in the list twice.
+fn unique_positions(
+    ids: impl Iterator<Item = ObjectId>,
+    wanted: impl Iterator<Item = ObjectId>,
+) -> Option<HashMap<ObjectId, usize>> {
+    let wanted: HashSet<ObjectId> = wanted.collect();
+    let mut positions = HashMap::with_capacity(wanted.len());
+    for (position, id) in ids.enumerate() {
+        if wanted.contains(&id) && positions.insert(id, position).is_some() {
+            return None;
+        }
+    }
+    Some(positions)
+}
+
+/// Brings `at` up to date for the items of `moved`, a stretch of a list starting at position `first`, after an item
+/// moved within it.
+fn follow<T>(at: &mut HashMap<ObjectId, usize>, moved: &[T], first: usize, id_of: impl Fn(&T) -> ObjectId) {
+    for (offset, item) in moved.iter().enumerate() {
+        if let Some(position) = at.get_mut(&id_of(item)) {
+            *position = first + offset;
+        }
+    }
+}
+
+/// The positions, in ascending order, of the items with `ids` among `items`, given as each item's ID and position.
+/// Each ID takes the first item with it that an earlier ID has not taken, as removing the items one at a time would,
+/// and the first ID left without one is the error.
+fn positions<P: Copy + Ord>(items: impl Iterator<Item = (ObjectId, P)>, ids: &[ObjectId]) -> Result<Vec<P>, ObjectId> {
+    let wanted: HashSet<ObjectId> = ids.iter().copied().collect();
+    let mut found: HashMap<ObjectId, VecDeque<P>> = HashMap::new();
+    for (id, position) in items.filter(|(id, _)| wanted.contains(id)) {
+        found.entry(id).or_default().push_back(position);
+    }
+    let mut positions = ids
+        .iter()
+        .map(|id| found.get_mut(id).and_then(VecDeque::pop_front).ok_or(*id))
+        .collect::<Result<Vec<_>, _>>()?;
+    positions.sort_unstable();
+    Ok(positions)
+}
+
+/// Takes the items at `indices`, which are in ascending order, out of `list`, with the position each had.
+fn take_out<T>(list: &mut Vec<T>, indices: &[usize]) -> Vec<(usize, T)> {
+    let mut taken = Vec::with_capacity(indices.len());
+    let mut kept = Vec::with_capacity(list.len().saturating_sub(indices.len()));
+    let mut next = indices.iter().copied().peekable();
+    for (index, item) in std::mem::take(list).into_iter().enumerate() {
+        if next.next_if_eq(&index).is_some() {
+            taken.push((index, item));
+        } else {
+            kept.push(item);
+        }
+    }
+    *list = kept;
+    taken
+}
+
+/// Puts `items` into `list`, each at its position in the list as it is afterwards, in ascending order, and returns
+/// those positions. The inverse of [`take_out`].
+fn put_in<T>(list: &mut Vec<T>, items: Vec<(usize, T)>) -> Vec<usize> {
+    let mut merged = Vec::with_capacity(list.len() + items.len());
+    let mut indices = Vec::with_capacity(items.len());
+    let mut items = items.into_iter().peekable();
+    let mut rest = std::mem::take(list).into_iter();
+    loop {
+        while let Some((_, item)) = items.next_if(|(index, _)| *index == merged.len()) {
+            indices.push(merged.len());
+            merged.push(item);
+        }
+        match rest.next() {
+            Some(item) => merged.push(item),
+            None => break,
+        }
+    }
+    // A position past the end only comes from a history that does not fit the document, which is checked before it
+    // is used; such items go at the end rather than being lost.
+    for (_, item) in items {
+        indices.push(merged.len());
+        merged.push(item);
+    }
+    *list = merged;
+    indices
+}
+
+/// Whether `indices` are in ascending order without repeats and all below `end`.
+fn ascending_below(indices: impl IntoIterator<Item = usize>, end: usize) -> bool {
+    let mut next = 0;
+    for index in indices {
+        if index < next || index >= end {
+            return false;
+        }
+        next = index + 1;
+    }
+    true
 }
 
 fn ring_notes(document: &Document, chart: usize) -> &[RingNote] {
@@ -1277,6 +1635,26 @@ fn check_parent(lines: &[JudgeLine], line: ObjectId, parent: ObjectId, chart: &s
 /// same beat keep their order.
 fn insertion_point<T>(notes: &[T], beat_of: impl Fn(&T) -> Rational, beat: Rational) -> usize {
     notes.partition_point(|note| beat_of(note) <= beat)
+}
+
+/// Where the note at `index` goes when it is updated to `beat`, as a position in the list without it: where it is
+/// when the beat stays the same, and otherwise after the notes up to that beat, as for a new note.
+fn new_position<T>(notes: &[T], index: usize, beat_of: impl Fn(&T) -> Rational, beat: Rational) -> usize {
+    if beat_of(&notes[index]) == beat {
+        return index;
+    }
+    let at = insertion_point(notes, beat_of, beat);
+    // The list is in beat order, so the old note counts among the notes before `at` exactly when it lies before it.
+    if at > index { at - 1 } else { at }
+}
+
+/// Takes the item at `from` out of `list` and puts it back at `to`, shifting only the items in between.
+fn shift<T>(list: &mut [T], from: usize, to: usize) {
+    if from < to {
+        list[from..=to].rotate_left(1);
+    } else {
+        list[to..=from].rotate_right(1);
+    }
 }
 
 /// Runs `op` and keeps its inverse in `inverse`, unless the op left the document as it was (D337).
@@ -1369,27 +1747,36 @@ fn touches_twice(inverse: &[Op]) -> bool {
         Line(usize, ObjectId),
         LineNote(usize, ObjectId),
     }
-    let mut seen = std::collections::HashSet::new();
-    inverse
-        .iter()
-        .filter_map(|op| match op {
-            Op::Metadata(_) => Some(Touched::Metadata),
-            Op::Resources(_) => Some(Touched::Resources),
-            Op::ChartInfo { chart, .. } => Some(Touched::Info(*chart)),
-            Op::Timing { chart, .. } => Some(Touched::Timing(*chart)),
-            Op::Ring { chart, .. } => Some(Touched::Ring(*chart)),
-            Op::SpeedChanges { chart, .. } => Some(Touched::Speed(*chart)),
-            Op::InsertChart { chart, .. } => Some(Touched::Chart(&chart.id)),
-            Op::InsertRingNote { chart, note, .. } => Some(Touched::RingNote(*chart, note.id)),
-            Op::InsertLine { chart, line, .. } | Op::LineProperties { chart, line, .. } => {
-                Some(Touched::Line(*chart, line.id))
-            }
-            Op::InsertLineNote { chart, note, .. } => Some(Touched::LineNote(*chart, note.id)),
-            Op::RemoveChart { .. } | Op::RemoveRingNote { .. } | Op::RemoveLine { .. } | Op::RemoveLineNote { .. } => {
-                None
-            }
-        })
-        .any(|touched| !seen.insert(touched))
+    let mut seen = HashSet::new();
+    let mut again = |touched| !seen.insert(touched);
+    inverse.iter().any(|op| match op {
+        Op::Metadata(_) => again(Touched::Metadata),
+        Op::Resources(_) => again(Touched::Resources),
+        Op::ChartInfo { chart, .. } => again(Touched::Info(*chart)),
+        Op::Timing { chart, .. } => again(Touched::Timing(*chart)),
+        Op::Ring { chart, .. } => again(Touched::Ring(*chart)),
+        Op::SpeedChanges { chart, .. } => again(Touched::Speed(*chart)),
+        Op::InsertChart { chart, .. } => again(Touched::Chart(&chart.id)),
+        Op::InsertRingNote { chart, note, .. } | Op::MoveRingNote { chart, note, .. } => {
+            again(Touched::RingNote(*chart, note.id))
+        }
+        Op::InsertRingNotes { chart, notes } => notes.iter().any(|(_, note)| again(Touched::RingNote(*chart, note.id))),
+        Op::InsertLine { chart, line, .. } | Op::LineProperties { chart, line, .. } => {
+            again(Touched::Line(*chart, line.id))
+        }
+        Op::InsertLineNote { chart, note, .. } | Op::MoveLineNote { chart, note, .. } => {
+            again(Touched::LineNote(*chart, note.id))
+        }
+        Op::InsertLineNotes { chart, notes, .. } => {
+            notes.iter().any(|(_, note)| again(Touched::LineNote(*chart, note.id)))
+        }
+        Op::RemoveChart { .. }
+        | Op::RemoveRingNote { .. }
+        | Op::RemoveRingNotes { .. }
+        | Op::RemoveLine { .. }
+        | Op::RemoveLineNote { .. }
+        | Op::RemoveLineNotes { .. } => false,
+    })
 }
 
 /// Whether undoing the step whose inverses are `inverse` would give `document` back as it is.
@@ -1423,6 +1810,20 @@ fn unchanged(document: &mut Document, undo: &mut Op) -> bool {
             line.notes = given;
             same
         }
+        Op::MoveRingNote { chart, from, to, note } => {
+            from == to
+                && document.charts[*chart]
+                    .ring
+                    .as_ref()
+                    .is_some_and(|ring| ring.notes[*from] == *note)
+        }
+        Op::MoveLineNote {
+            chart,
+            line,
+            from,
+            to,
+            note,
+        } => from == to && lines_mut(document, *chart).lines[*line].notes[*from] == *note,
         _ => false,
     }
 }
@@ -1499,6 +1900,53 @@ fn run(document: &mut Document, op: Op) -> Op {
             index,
             note: lines_mut(document, chart).lines[line].notes.remove(index),
         },
+        Op::MoveRingNote { chart, from, to, note } => {
+            let notes = &mut ring_mut(document, chart).notes;
+            let note = std::mem::replace(&mut notes[from], note);
+            shift(notes, from, to);
+            Op::MoveRingNote {
+                chart,
+                from: to,
+                to: from,
+                note,
+            }
+        }
+        Op::RemoveRingNotes { chart, indices } => Op::InsertRingNotes {
+            chart,
+            notes: take_out(&mut ring_mut(document, chart).notes, &indices),
+        },
+        Op::InsertRingNotes { chart, notes } => Op::RemoveRingNotes {
+            chart,
+            indices: put_in(&mut ring_mut(document, chart).notes, notes),
+        },
+        Op::RemoveLineNotes { chart, line, indices } => Op::InsertLineNotes {
+            chart,
+            line,
+            notes: take_out(&mut lines_mut(document, chart).lines[line].notes, &indices),
+        },
+        Op::InsertLineNotes { chart, line, notes } => Op::RemoveLineNotes {
+            chart,
+            line,
+            indices: put_in(&mut lines_mut(document, chart).lines[line].notes, notes),
+        },
+        Op::MoveLineNote {
+            chart,
+            line,
+            from,
+            to,
+            note,
+        } => {
+            let notes = &mut lines_mut(document, chart).lines[line].notes;
+            let note = std::mem::replace(&mut notes[from], note);
+            shift(notes, from, to);
+            Op::MoveLineNote {
+                chart,
+                line,
+                from: to,
+                to: from,
+                note,
+            }
+        }
     }
 }
 
@@ -1539,6 +1987,37 @@ fn fits(document: &Document, op: &Op) -> bool {
         }
         Op::RemoveLineNote { chart, line, index } => {
             chart < charts.len() && lines(chart).get(line).is_some_and(|line| index < line.notes.len())
+        }
+        Op::MoveRingNote { chart, from, to, .. } => chart < charts.len() && from.max(to) < ring(chart),
+        Op::MoveLineNote {
+            chart, line, from, to, ..
+        } => {
+            chart < charts.len()
+                && lines(chart)
+                    .get(line)
+                    .is_some_and(|line| from.max(to) < line.notes.len())
+        }
+        Op::RemoveRingNotes { chart, ref indices } => {
+            chart < charts.len() && ascending_below(indices.iter().copied(), ring(chart))
+        }
+        Op::InsertRingNotes { chart, ref notes } => {
+            chart < charts.len() && ascending_below(notes.iter().map(|(index, _)| *index), ring(chart) + notes.len())
+        }
+        Op::RemoveLineNotes {
+            chart,
+            line,
+            ref indices,
+        } => {
+            chart < charts.len()
+                && lines(chart)
+                    .get(line)
+                    .is_some_and(|line| ascending_below(indices.iter().copied(), line.notes.len()))
+        }
+        Op::InsertLineNotes { chart, line, ref notes } => {
+            chart < charts.len()
+                && lines(chart).get(line).is_some_and(|line| {
+                    ascending_below(notes.iter().map(|(index, _)| *index), line.notes.len() + notes.len())
+                })
         }
     }
 }

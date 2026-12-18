@@ -56,6 +56,7 @@ use urg_urc::{Chart, ObjectId};
 
 use crate::Edit;
 use crate::clipboard::Selection;
+use crate::lookup::ChartIndex;
 
 /// The properties to set on selected ring notes. `None` leaves a property as each note has it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -218,9 +219,10 @@ pub enum PropertyError {
 /// size, judgment width or visible time, and [`PropertyError::NoLength`] for a note without a length made a hold.
 pub fn change(chart: &Chart, selection: &Selection, what: &Change) -> Result<Vec<Edit>, PropertyError> {
     check(&what.line)?;
+    let index = ChartIndex::new(chart);
     let mut edits = Vec::new();
     for &id in &selection.ring_notes {
-        let note = find_ring(chart, id)?;
+        let note = find_ring(&index, id)?;
         let mut changed = note.clone();
         set_ring(&mut changed, &what.ring);
         if changed != *note {
@@ -231,7 +233,7 @@ pub fn change(chart: &Chart, selection: &Selection, what: &Change) -> Result<Vec
         }
     }
     for &id in &selection.line_notes {
-        let note = find_line(chart, id)?;
+        let note = find_line(&index, id)?;
         let mut changed = note.clone();
         set_line(&mut changed, &what.line)?;
         if changed != *note {
@@ -257,9 +259,10 @@ pub fn set_length(chart: &Chart, selection: &Selection, beats: Rational) -> Resu
         return Err(PropertyError::NegativeLength(beats));
     }
     let is_long = beats > Rational::ZERO;
+    let index = ChartIndex::new(chart);
     let mut edits = Vec::new();
     for &id in &selection.ring_notes {
-        let note = find_ring(chart, id)?;
+        let note = find_ring(&index, id)?;
         let mut changed = note.clone();
         let length = Span::Beats(beats);
         changed.kind = match (&note.kind, is_long) {
@@ -292,7 +295,7 @@ pub fn set_length(chart: &Chart, selection: &Selection, beats: Rational) -> Resu
         }
     }
     for &id in &selection.line_notes {
-        let note = find_line(chart, id)?;
+        let note = find_line(&index, id)?;
         let mut changed = note.clone();
         changed.end_beat = note.beat.checked_add(beats)?;
         if is_long {
@@ -374,9 +377,10 @@ pub fn adjust(chart: &Chart, selection: &Selection, how: &Adjust) -> Result<Vec<
             });
         }
     }
+    let index = ChartIndex::new(chart);
     let mut edits = Vec::new();
     for &id in &selection.line_notes {
-        let note = find_line(chart, id)?;
+        let note = find_line(&index, id)?;
         let mut changed = note.clone();
         let add = |value: &mut f64, amount: Option<f64>| *value += amount.unwrap_or(0.0);
         let times = |value: &mut f64, factor: Option<f64>| *value *= factor.unwrap_or(1.0);
@@ -404,22 +408,14 @@ pub fn adjust(chart: &Chart, selection: &Selection, how: &Adjust) -> Result<Vec<
     Ok(edits)
 }
 
-fn find_ring(chart: &Chart, id: ObjectId) -> Result<&RingNote, PropertyError> {
-    chart
-        .ring
-        .iter()
-        .flat_map(|ring| &ring.notes)
-        .find(|note| note.id == id)
-        .ok_or(PropertyError::RingNoteNotFound(id))
+fn find_ring<'a>(index: &ChartIndex<'a>, id: ObjectId) -> Result<&'a RingNote, PropertyError> {
+    index.ring_note(id).ok_or(PropertyError::RingNoteNotFound(id))
 }
 
-fn find_line(chart: &Chart, id: ObjectId) -> Result<&LineNote, PropertyError> {
-    chart
-        .lines
-        .iter()
-        .flat_map(|playfield| &playfield.lines)
-        .flat_map(|line| &line.notes)
-        .find(|note| note.id == id)
+fn find_line<'a>(index: &ChartIndex<'a>, id: ObjectId) -> Result<&'a LineNote, PropertyError> {
+    index
+        .line_note(id)
+        .map(|(_, note)| note)
         .ok_or(PropertyError::LineNoteNotFound(id))
 }
 

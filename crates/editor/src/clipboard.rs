@@ -40,6 +40,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use urg_core::{Rational, RationalError};
@@ -48,6 +50,7 @@ use urg_urc::ring::RingNote;
 use urg_urc::{Chart, ObjectId};
 
 use crate::Edit;
+use crate::lookup::ChartIndex;
 
 /// What to copy, by object ID.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,11 +154,8 @@ pub enum ClipError {
 /// [`ClipError::RingNoteNotFound`], [`ClipError::LineNotFound`] or [`ClipError::LineNoteNotFound`] for a selected ID
 /// the chart does not have.
 pub fn copy(chart: &Chart, selection: &Selection) -> Result<Clip, ClipError> {
-    let ring_notes = chart
-        .ring
-        .as_ref()
-        .map(|ring| ring.notes.as_slice())
-        .unwrap_or_default();
+    let index = ChartIndex::new(chart);
+    let picked_lines: BTreeSet<_> = selection.lines.iter().collect();
     let lines = chart
         .lines
         .as_ref()
@@ -163,12 +163,11 @@ pub fn copy(chart: &Chart, selection: &Selection) -> Result<Clip, ClipError> {
         .unwrap_or_default();
     let mut clip = Clip::default();
     for id in &selection.ring_notes {
-        let note = ring_notes.iter().find(|note| note.id == *id);
-        clip.ring_notes
-            .push(note.ok_or(ClipError::RingNoteNotFound(*id))?.clone());
+        let note = index.ring_note(*id).ok_or(ClipError::RingNoteNotFound(*id))?;
+        clip.ring_notes.push(note.clone());
     }
     for line in lines {
-        if !selection.lines.contains(&line.id) {
+        if !picked_lines.contains(&line.id) {
             continue;
         }
         let mut line = line.clone();
@@ -179,19 +178,12 @@ pub fn copy(chart: &Chart, selection: &Selection) -> Result<Clip, ClipError> {
         }
         clip.lines.push(line);
     }
-    if let Some(missing) = selection
-        .lines
-        .iter()
-        .find(|id| !lines.iter().any(|line| line.id == **id))
-    {
+    if let Some(missing) = selection.lines.iter().find(|id| index.line(**id).is_none()) {
         return Err(ClipError::LineNotFound(*missing));
     }
     for id in &selection.line_notes {
-        let (line, note) = lines
-            .iter()
-            .find_map(|line| line.notes.iter().find(|note| note.id == *id).map(|note| (line, note)))
-            .ok_or(ClipError::LineNoteNotFound(*id))?;
-        if !selection.lines.contains(&line.id) {
+        let (line, note) = index.line_note(*id).ok_or(ClipError::LineNoteNotFound(*id))?;
+        if !picked_lines.contains(&line.id) {
             clip.line_notes.push(note.clone());
         }
     }

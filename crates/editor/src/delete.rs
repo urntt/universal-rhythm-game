@@ -45,6 +45,7 @@ use urg_urc::{Chart, ObjectId};
 
 use crate::Edit;
 use crate::clipboard::Selection;
+use crate::lookup::ChartIndex;
 use crate::reparent::{ReparentError, reparent};
 
 /// What to do with lines that follow a deleted line but are not selected.
@@ -95,31 +96,24 @@ pub enum DeleteError {
 /// selected ID the chart does not have, and [`DeleteError::Followed`] for a followed line under
 /// [`Followers::Refuse`].
 pub fn delete(chart: &Chart, selection: &Selection, followers: Followers) -> Result<Vec<Edit>, DeleteError> {
-    let ring_notes = chart
-        .ring
-        .as_ref()
-        .map(|ring| ring.notes.as_slice())
-        .unwrap_or_default();
     let playfield = chart.lines.as_ref();
     let lines = playfield.map(|lines| lines.lines.as_slice()).unwrap_or_default();
+    let index = ChartIndex::new(chart);
     for id in &selection.ring_notes {
-        if !ring_notes.iter().any(|note| note.id == *id) {
+        if index.ring_note(*id).is_none() {
             return Err(DeleteError::RingNoteNotFound(*id));
         }
     }
     let mut removed: BTreeSet<ObjectId> = BTreeSet::new();
     for id in &selection.lines {
-        if !lines.iter().any(|line| line.id == *id) {
+        if index.line(*id).is_none() {
             return Err(DeleteError::LineNotFound(*id));
         }
         removed.insert(*id);
     }
     let mut note_owners = Vec::new();
     for id in &selection.line_notes {
-        let line = lines
-            .iter()
-            .find(|line| line.notes.iter().any(|note| note.id == *id))
-            .ok_or(DeleteError::LineNoteNotFound(*id))?;
+        let (line, _) = index.line_note(*id).ok_or(DeleteError::LineNoteNotFound(*id))?;
         note_owners.push(line.id);
     }
 

@@ -331,12 +331,17 @@ fn a_saved_history_undoes_after_reopening() {
         Some(HistoryError::DocumentChanged)
     );
     let mut json = serde_json::to_value(&saved).unwrap();
-    json["version"] = 2.into();
+    json["version"] = 3.into();
     let other: SavedHistory = serde_json::from_value(json).unwrap();
     assert_eq!(
         Project::with_history(document.clone(), other).err(),
-        Some(HistoryError::Version(2))
+        Some(HistoryError::Version(3))
     );
+    // Version 2 only added operations, so a history saved in version 1 still reads.
+    let mut json = serde_json::to_value(&saved).unwrap();
+    json["version"] = 1.into();
+    let older: SavedHistory = serde_json::from_value(json).unwrap();
+    assert!(Project::with_history(document.clone(), older).is_ok());
     let mut json = serde_json::to_value(&saved).unwrap();
     json["undo"][1]["inverse"][0]["remove_ring_note"]["index"] = 7.into();
     let broken: SavedHistory = serde_json::from_value(json).unwrap();
@@ -1256,4 +1261,50 @@ fn a_step_that_puts_things_back_records_nothing() {
         .expect("applies");
     assert_eq!(project.document(), &before);
     assert_eq!(project.undo().as_deref(), Some("Add"));
+}
+
+#[test]
+fn the_chart_index_finds_the_first_object_with_an_id() {
+    let mut chart = Chart::new("ring", Rational::from(120));
+    let ring_note = |id: u64, beat: i64| RingNote {
+        id: ObjectId(id),
+        ..tap(1, beat)
+    };
+    chart.ring = Some(urg_urc::ring::RingPlayfield {
+        notes: vec![ring_note(1, 0), ring_note(1, 2), ring_note(2, 3)],
+        ..Default::default()
+    });
+    let numbered = |id: u64, notes: Vec<LineNote>| JudgeLine {
+        id: ObjectId(id),
+        ..line(None, notes)
+    };
+    let noted = |id: u64| LineNote {
+        id: ObjectId(id),
+        ..line_note(0, 0.0)
+    };
+    chart.lines = Some(LinePlayfield {
+        lines: vec![
+            numbered(5, vec![noted(7)]),
+            numbered(5, vec![noted(7)]),
+            numbered(6, Vec::new()),
+        ],
+        ..Default::default()
+    });
+    let index = crate::lookup::ChartIndex::new(&chart);
+    assert_eq!(index.ring_note(ObjectId(1)).map(|note| note.beat), Some(Rational::ZERO));
+    assert_eq!(
+        index.ring_note(ObjectId(2)).map(|note| note.beat),
+        Some(Rational::from(3))
+    );
+    assert!(index.ring_note(ObjectId(9)).is_none());
+    let lines = &chart.lines.as_ref().expect("lines").lines;
+    assert!(
+        index
+            .line(ObjectId(5))
+            .is_some_and(|line| std::ptr::eq(line, &lines[0]))
+    );
+    let (owner, found) = index.line_note(ObjectId(7)).expect("the line note");
+    assert!(std::ptr::eq(owner, &lines[0]) && std::ptr::eq(found, &lines[0].notes[0]));
+    assert!(index.line(ObjectId(6)).is_some_and(|line| line.notes.is_empty()));
+    assert!(index.line_note(ObjectId(5)).is_none());
 }

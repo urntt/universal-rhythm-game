@@ -32,6 +32,7 @@ use thiserror::Error;
 use urg_urc::{Chart, Document, ObjectId};
 
 use crate::clipboard::Selection;
+use crate::lookup::ChartIndex;
 
 /// What the workbench shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,19 +175,10 @@ impl Preview {
 }
 
 fn split(chart: &Chart, selection: Selection) -> (Selection, Selection) {
-    let ring = chart
-        .ring
-        .as_ref()
-        .map(|ring| ring.notes.as_slice())
-        .unwrap_or_default();
-    let lines = chart
-        .lines
-        .as_ref()
-        .map(|lines| lines.lines.as_slice())
-        .unwrap_or_default();
-    let has_ring_note = |id: &ObjectId| ring.iter().any(|note| note.id == *id);
-    let has_line = |id: &ObjectId| lines.iter().any(|line| line.id == *id);
-    let has_line_note = |id: &ObjectId| lines.iter().any(|line| line.notes.iter().any(|note| note.id == *id));
+    let index = ChartIndex::new(chart);
+    let has_ring_note = |id: &ObjectId| index.ring_note(*id).is_some();
+    let has_line = |id: &ObjectId| index.line(*id).is_some();
+    let has_line_note = |id: &ObjectId| index.line_note(*id).is_some();
     let (mut kept, mut dropped) = (Selection::default(), Selection::default());
     for id in selection.ring_notes {
         if has_ring_note(&id) { &mut kept } else { &mut dropped }
