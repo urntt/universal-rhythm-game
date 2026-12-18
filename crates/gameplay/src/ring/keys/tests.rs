@@ -271,6 +271,20 @@ fn mines_must_not_be_pressed() {
 }
 
 #[test]
+fn a_mine_hold_shorter_than_its_window_is_avoided_once_the_window_passes() {
+    let mut judge = KeyJudge::new(&chart("1mh[64:1],2mh[64:1]"), 1.0, Schemes::AUTO).unwrap();
+    // Held from before the first one starts, so it goes off as soon as its window passes.
+    judge.press(1, -1.0).unwrap();
+    // Pressed once the second one has ended, which sets nothing off.
+    judge.press(2, 1.0).unwrap();
+    judge.finish();
+    assert_eq!(
+        grades(&judge),
+        [(1, Part::Note, Grade::Miss), (2, Part::Note, Grade::CriticalPerfect)]
+    );
+}
+
+#[test]
 fn touches_and_slide_paths_are_played_for_the_player() {
     let mut judge = KeyJudge::new(&chart("1-5[4:1],C"), 1.0, Schemes::AUTO).unwrap();
     judge.press(1, 0.0).unwrap();

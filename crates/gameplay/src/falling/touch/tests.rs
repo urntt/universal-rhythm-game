@@ -207,6 +207,12 @@ fn inputs_must_be_finite_and_in_time_order() {
         judge.touch_move(1, 1.1, f64::NAN, 0.0),
         Err(JudgeError::NotFinite(_))
     ));
+    assert!(matches!(judge.touch_up(1, f64::NAN), Err(JudgeError::NotFinite(_))));
+    assert!(matches!(
+        judge.touch_down(2, f64::INFINITY, 0.0, 0.0),
+        Err(JudgeError::NotFinite(_))
+    ));
+    assert_eq!(judge.touches_down(), 1);
     assert!(matches!(TouchJudge::new(&chart, 0.0), Err(JudgeError::InvalidRate(_))));
     assert_eq!(judge.note_count(), 1);
     assert_eq!(judge.score().max_combo(), 1);
