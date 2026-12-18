@@ -358,3 +358,45 @@ fn visual_mods_veil_resize_and_hide_parts() {
     assert_eq!(odd.auto_frame(1.25), plain.auto_frame(1.25));
     assert_eq!(large.visuals().note_size, 2.0);
 }
+
+#[test]
+fn settings_out_of_range_are_taken_at_their_defaults() {
+    let defaults = RingSettings::default();
+    assert!(defaults.is_valid());
+    let wild = RingSettings {
+        tap_speed: f64::NAN,
+        touch_speed: 0.0,
+        appear_rate: -1.0,
+        slide_fade_in_offset: f64::INFINITY,
+        is_star_rotation: false,
+    };
+    assert!(!wild.is_valid());
+    assert_eq!(
+        wild.or_defaults(),
+        RingSettings {
+            is_star_rotation: false,
+            ..defaults
+        }
+    );
+    let kept = RingSettings {
+        tap_speed: -3.0,
+        touch_speed: 2.0,
+        appear_rate: 0.5,
+        slide_fade_in_offset: -1.0,
+        is_star_rotation: true,
+    };
+    assert!(kept.is_valid());
+    assert_eq!(kept.or_defaults(), kept);
+    let document = urg_format_simai::Simai
+        .import(b"&inote_5=(120){4}1,1-5[4:1],B1,5h[4:1],\nE\n")
+        .expect("the chart reads")
+        .document;
+    let chart = &document.charts[0];
+    let scene = RingScene::new(chart, wild).unwrap();
+    let plain = RingScene::new(chart, wild.or_defaults()).unwrap();
+    for at in [0.0, 0.4, 1.0, 1.6] {
+        assert_eq!(scene.auto_frame(at), plain.auto_frame(at));
+        let svg = crate::svg::ring_svg(&scene, &scene.auto_frame(at), 400.0);
+        assert!(!svg.contains("NaN") && !svg.contains("inf"), "{svg}");
+    }
+}

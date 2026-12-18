@@ -2583,7 +2583,8 @@ impl JsChart {
     /// defaults of 7.5, 7.5, 0.265, 0 and `true`. `mods` is a JSON array of the run's mods, as `checkMods` reads
     /// them, to draw with (D312): Hidden, Sudden, fade out and fade in veil Taps, Holds and Touches along their
     /// approach, note size scales every note, and hide slide tracks leaves slide paths out. Throws for settings or
-    /// mods that can't be read or a chart without ring notes.
+    /// mods that can't be read, settings out of range (a touch speed or appear rate that is not above zero, D343) or a
+    /// chart without ring notes.
     #[wasm_bindgen(js_name = ringScene)]
     pub fn ring_scene(
         &self,

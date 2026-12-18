@@ -3787,6 +3787,16 @@ fn ring_frames_say_what_is_drawn_as_the_notes_are_played() {
             Err(crate::ApiError::RingSettings(_))
         ));
     }
+    for settings in [
+        r#"{"touch_speed": 0}"#,
+        r#"{"appear_rate": -1}"#,
+        r#"{"appear_rate": 0}"#,
+    ] {
+        assert!(matches!(
+            chart.ring_scene(None, Some(settings), None),
+            Err(crate::ApiError::RingSettingsRange)
+        ));
+    }
     assert!(matches!(
         crate::ring_frame(&scene, f64::INFINITY, None, None),
         Err(crate::ApiError::FrameTime(_))

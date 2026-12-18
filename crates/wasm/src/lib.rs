@@ -520,6 +520,13 @@ pub enum ApiError {
          is_star_rotation"
     )]
     RingSettings(serde_json::Error),
+    /// A ring drawing setting is out of range (D343): the speeds and the fade-in offset must be finite, and the
+    /// touch speed and the appear rate above zero.
+    #[error(
+        "ring drawing settings out of range: touch_speed and appear_rate must be above zero, and tap_speed and \
+         slide_fade_in_offset finite numbers"
+    )]
+    RingSettingsRange,
     /// The state of play given to an expression is not JSON as expressions read it (D223).
     #[error("the inputs are not an object of b, combo, hit, miss, level, low, mid, high and onset: {0}")]
     PlayState(serde_json::Error),
@@ -1923,7 +1930,8 @@ impl Chart {
     /// # Errors
     ///
     /// Returns the errors of [`Chart::chart`] and [`scene_visuals`], [`ApiError::RingSettings`] when `settings` can't
-    /// be read, and [`ApiError::NoRing`] for a chart without ring notes.
+    /// be read, [`ApiError::RingSettingsRange`] when a setting is out of range and [`ApiError::NoRing`] for a chart
+    /// without ring notes.
     pub fn ring_scene(
         &self,
         chart: Option<&str>,
@@ -4658,7 +4666,8 @@ fn notes_played(
     ))
 }
 
-/// Reads the player's settings for drawing a ring chart, MajdataPlay's defaults for the ones left out.
+/// Reads the player's settings for drawing a ring chart, MajdataPlay's defaults for the ones left out, and refuses
+/// settings out of range.
 fn ring_settings(settings: Option<&str>) -> Result<urg_renderer::ring::RingSettings, ApiError> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -4674,13 +4683,18 @@ fn ring_settings(settings: Option<&str>) -> Result<urg_renderer::ring::RingSetti
         return Ok(defaults);
     };
     let read: Settings = serde_json::from_str(settings).map_err(ApiError::RingSettings)?;
-    Ok(urg_renderer::ring::RingSettings {
+    let settings = urg_renderer::ring::RingSettings {
         tap_speed: read.tap_speed.unwrap_or(defaults.tap_speed),
         touch_speed: read.touch_speed.unwrap_or(defaults.touch_speed),
         appear_rate: read.appear_rate.unwrap_or(defaults.appear_rate),
         slide_fade_in_offset: read.slide_fade_in_offset.unwrap_or(defaults.slide_fade_in_offset),
         is_star_rotation: read.is_star_rotation.unwrap_or(defaults.is_star_rotation),
-    })
+    };
+    if settings.is_valid() {
+        Ok(settings)
+    } else {
+        Err(ApiError::RingSettingsRange)
+    }
 }
 
 /// What `scene` draws at song time `at` (D298): every ring note, slide path and slide star in the order it is

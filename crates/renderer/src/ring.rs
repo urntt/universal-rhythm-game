@@ -79,6 +79,39 @@ impl Default for RingSettings {
 }
 
 impl RingSettings {
+    /// Whether every setting can be drawn with (D343): the speeds and the fade-in offset are finite numbers, and
+    /// the touch speed and the appear rate are above zero. A touch speed of zero would never bring a Touch in, and a
+    /// note that grows by nothing never reaches its size.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        self.tap_speed.is_finite()
+            && self.slide_fade_in_offset.is_finite()
+            && [self.touch_speed, self.appear_rate]
+                .iter()
+                .all(|value| value.is_finite() && *value > 0.0)
+    }
+
+    /// These settings with each one that is not valid, as [`RingSettings::is_valid`] says, at its default.
+    #[must_use]
+    pub fn or_defaults(self) -> Self {
+        let defaults = Self::default();
+        let positive = |value: f64, default: f64| {
+            if value.is_finite() && value > 0.0 {
+                value
+            } else {
+                default
+            }
+        };
+        let finite = |value: f64, default: f64| if value.is_finite() { value } else { default };
+        Self {
+            tap_speed: finite(self.tap_speed, defaults.tap_speed),
+            touch_speed: positive(self.touch_speed, defaults.touch_speed),
+            appear_rate: positive(self.appear_rate, defaults.appear_rate),
+            slide_fade_in_offset: finite(self.slide_fade_in_offset, defaults.slide_fade_in_offset),
+            is_star_rotation: self.is_star_rotation,
+        }
+    }
+
     /// How many of MajdataPlay's units a note moves each second at the player's tap speed, before `<HS*x>` changes.
     #[must_use]
     pub fn note_speed(&self) -> f64 {
@@ -244,9 +277,11 @@ pub enum FanStar {
 }
 
 impl RingScene {
-    /// The scene of the ring notes of `chart` for the player's `settings`, or `None` when it has none.
+    /// The scene of the ring notes of `chart` for the player's `settings`, or `None` when it has none. A setting that
+    /// is not valid ([`RingSettings::is_valid`]) is taken at its default.
     #[must_use]
     pub fn new(chart: &Chart, settings: RingSettings) -> Option<Self> {
+        let settings = settings.or_defaults();
         let playfield = chart.ring.as_ref()?;
         let timeline = Timeline::from_timing(&chart.timing);
         let tempo = &chart.timing.tempo;
