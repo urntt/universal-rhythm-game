@@ -2602,3 +2602,26 @@ fn grid_lines_restart_at_the_charts_bar_lines() {
         Err(ApiError::SnapBeat(_))
     ));
 }
+
+#[test]
+fn charts_say_where_their_bars_are() {
+    let chart = Chart::read(b"&inote_5=(120){4}||s7/8\n1,1,1,1,1,1,1,E\n", None).expect("the chart reads");
+    let beat = |text: &str| text.parse::<urg_core::Rational>().expect("a beat");
+    let place = chart.bar_at(None, "4").expect("a place");
+    assert_eq!((place.bar, place.beat, place.length), (1, beat("1/2"), beat("7/2")));
+    assert_eq!(
+        serde_json::to_value(place).expect("serializes"),
+        serde_json::json!({"bar": 1, "beat": "1/2", "length": "7/2"})
+    );
+    assert_eq!(chart.bar_start(None, 2).expect("a beat"), beat("7"));
+    assert_eq!(
+        chart.bar_lines(None, "1", "8").expect("lines"),
+        [beat("7/2"), beat("7")]
+    );
+    assert!(matches!(
+        chart.bar_at(Some("nope"), "1"),
+        Err(ApiError::UnknownChart(_))
+    ));
+    assert!(matches!(chart.bar_lines(None, "x", "1"), Err(ApiError::SnapBeat(_))));
+    assert_eq!(chart.bar_start(None, -1).expect("a beat"), beat("-7/2"));
+}

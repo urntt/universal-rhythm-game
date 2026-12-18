@@ -1933,6 +1933,43 @@ impl JsChart {
         serde_json::to_string(&self.0.timing_shared_with(chart_id)).map_err(|error| js_error(&error.into()))
     }
 
+    /// Where `beat`, such as `"3/2"`, falls in its bar under the time signatures of the chart with the ID `chart`, or
+    /// the first chart, as JSON `{"bar", "beat", "length"}` (D240): the bar counted from 0, the beats since it
+    /// started and how many beats it lasts, shorter for a bar cut short by the next signature. The length is what an
+    /// edit `shift_beats` takes to insert or delete that bar. Throws for an unknown chart or a beat that cannot be
+    /// read.
+    #[wasm_bindgen(js_name = barAt)]
+    pub fn bar_at(&self, beat: &str, chart: Option<String>) -> Result<String, JsError> {
+        let place = self
+            .0
+            .bar_at(chart.as_deref(), beat)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&place).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The beat, such as `"7/2"`, that bar `bar`, counted from 0, starts on under the time signatures of the chart
+    /// with the ID `chart`, or the first chart (D240). Throws for an unknown chart.
+    #[wasm_bindgen(js_name = barStart)]
+    pub fn bar_start(&self, bar: i32, chart: Option<String>) -> Result<String, JsError> {
+        Ok(self
+            .0
+            .bar_start(chart.as_deref(), bar.into())
+            .map_err(|error| js_error(&error))?
+            .to_string())
+    }
+
+    /// The beats where bars start from `from` up to and including `to`, as a JSON array of beat strings, under the
+    /// time signatures of the chart with the ID `chart`, or the first chart (D240), for drawing bar lines in the
+    /// editor. Throws as `barAt` does.
+    #[wasm_bindgen(js_name = barLines)]
+    pub fn bar_lines(&self, from: &str, to: &str, chart: Option<String>) -> Result<String, JsError> {
+        let lines = self
+            .0
+            .bar_lines(chart.as_deref(), from, to)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&lines).map_err(|error| js_error(&error.into()))
+    }
+
     /// `beat` moved to the nearest line of a grid of `divisions` parts per beat, as `snapBeat` does, but with the
     /// lines counted from each bar line under the time signatures of the chart with the ID `chart`, or the first
     /// chart (D238): in 7/8 a quarter-note grid starts again at every bar line, and the end of a bar is always a

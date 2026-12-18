@@ -75,6 +75,16 @@ fn validation_finds_bad_and_out_of_order_signatures() {
 }
 
 #[test]
+fn a_bar_cut_short_by_a_signature_says_how_long_it_really_is() {
+    // 4/4 from the start and 3/4 from beat 5.5: bar 1 runs from beat 4 to 5.5.
+    let meters = [meter("0", 4, 4), meter("5.5", 3, 4)];
+    let place = position(&meters, r("5")).expect("fits");
+    assert_eq!((place.bar, place.beat, place.length), (1, r("1"), r("1.5")));
+    assert_eq!(position(&meters, r("3")).expect("fits").length, r("4"));
+    assert_eq!(position(&meters, r("5.5")).expect("fits").bar, 2);
+}
+
+#[test]
 fn bar_lines_stop_at_the_limit() {
     let lines = bar_lines(&[meter("0", 1, 64)], r("0"), r("1000000")).expect("fits");
     assert_eq!(lines.len(), MAX_BAR_LINES);
@@ -151,7 +161,12 @@ mod properties {
             for meter in &meters {
                 let place = position(&meters, meter.beat).expect("fits");
                 prop_assert!(place.beat.is_zero());
-                prop_assert_eq!(place.length, meter.bar_length());
+                // The bar lasts as the signature says, unless the next signature cuts it short; either way the
+                // next bar starts where it ends.
+                prop_assert!(place.length.is_positive() && place.length <= meter.bar_length());
+                let end = meter.beat.checked_add(place.length).expect("fits");
+                let next = position(&meters, end).expect("fits");
+                prop_assert_eq!((next.bar, next.beat), (place.bar + 1, Rational::ZERO));
             }
         }
     }

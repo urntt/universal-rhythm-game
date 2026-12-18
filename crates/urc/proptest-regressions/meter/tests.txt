@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 4a1fa9d94a98d33afc7865062caaeedb35c961d4d23e8acbde3001e44fdd356f # shrinks to meters = [Meter { beat: 1/2, numerator: 4, denominator: 1 }, Meter { beat: 1, numerator: 1, denominator: 1 }]

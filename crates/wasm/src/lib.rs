@@ -208,6 +208,9 @@ pub enum ApiError {
     /// A beat of an overlay stretch is not a beat such as `"3/2"` (D176).
     #[error("invalid overlay beat: {0}")]
     OverlayBeat(urg_core::RationalError),
+    /// A bar or beat does not fit under the chart's time signatures (D240).
+    #[error("the bar position does not fit: {0}")]
+    Bar(urg_core::RationalError),
     /// Placing other difficulties' notes over a chart failed (D176).
     #[error(transparent)]
     Overlay(#[from] urg_editor::overlay::OverlayError),
@@ -645,6 +648,17 @@ pub struct Chart {
     files: BTreeMap<String, Arc<[u8]>>,
 }
 
+/// Where a beat falls in its bar under a chart's time signatures (`urg_urc::meter::BarPosition`, D240).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct BarPlace {
+    /// The bar, counted from 0 at beat 0; negative before it.
+    pub bar: i64,
+    /// Beats since the bar started.
+    pub beat: urg_core::Rational,
+    /// How many beats the bar lasts, shorter for a bar cut short by the next signature.
+    pub length: urg_core::Rational,
+}
+
 /// The transforms that [`Chart::randomize`] picked and applied, in order.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Randomized {
@@ -1066,6 +1080,47 @@ impl Chart {
     /// timing change (`urg_editor::shared::sharing`, D236). A chart that is not in the document shares with none.
     pub fn timing_shared_with(&self, chart: &str) -> Vec<String> {
         urg_editor::shared::sharing(self.document(), chart)
+    }
+
+    /// Where `beat`, such as `"3/2"`, falls in its bar under the time signatures of the chart with the ID `chart`, or
+    /// the first chart (`urg_urc::meter::position`, D240), for bar numbers and for the length of a bar to insert or
+    /// delete.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart, [`ApiError::SnapBeat`] for a beat that cannot be
+    /// read and [`ApiError::Bar`] for a beat whose bar does not fit.
+    pub fn bar_at(&self, chart: Option<&str>, beat: &str) -> Result<BarPlace, ApiError> {
+        let meters = &self.chart(chart)?.timing.meters;
+        let place = urg_urc::meter::position(meters, snap_beat_text(beat)?).map_err(ApiError::Bar)?;
+        Ok(BarPlace {
+            bar: place.bar,
+            beat: place.beat,
+            length: place.length,
+        })
+    }
+
+    /// The beat that bar `bar`, counted from 0, starts on under the time signatures of the chart with the ID
+    /// `chart`, or the first chart (`urg_urc::meter::beat_at`, D240).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart and [`ApiError::Bar`] for a bar that does not fit.
+    pub fn bar_start(&self, chart: Option<&str>, bar: i64) -> Result<urg_core::Rational, ApiError> {
+        let meters = &self.chart(chart)?.timing.meters;
+        urg_urc::meter::beat_at(meters, bar, urg_core::Rational::ZERO).map_err(ApiError::Bar)
+    }
+
+    /// The beats where bars start from `from` up to and including `to` under the time signatures of the chart with
+    /// the ID `chart`, or the first chart, at most [`urg_urc::meter::MAX_BAR_LINES`] (`urg_urc::meter::bar_lines`,
+    /// D240).
+    ///
+    /// # Errors
+    ///
+    /// As [`Chart::bar_at`].
+    pub fn bar_lines(&self, chart: Option<&str>, from: &str, to: &str) -> Result<Vec<urg_core::Rational>, ApiError> {
+        let meters = &self.chart(chart)?.timing.meters;
+        urg_urc::meter::bar_lines(meters, snap_beat_text(from)?, snap_beat_text(to)?).map_err(ApiError::Bar)
     }
 
     /// `beat`, such as `"3/2"`, moved to the nearest line of a grid of `divisions` parts per beat counted from each

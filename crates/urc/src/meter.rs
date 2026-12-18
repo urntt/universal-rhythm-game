@@ -81,7 +81,8 @@ pub struct BarPosition {
     pub bar: i64,
     /// Beats since the bar started, from 0 up to `length`.
     pub beat: Rational,
-    /// How many beats the bar lasts.
+    /// How many beats the bar lasts. The last bar before a signature that does not fall on a bar line is cut short
+    /// there, and its length says so.
     pub length: Rational,
 }
 
@@ -137,19 +138,24 @@ pub fn runs(meters: &[Meter]) -> Result<Vec<BarRun>, RationalError> {
 /// Returns [`RationalError::Overflow`] when the bar number or the beat does not fit.
 pub fn position(meters: &[Meter], beat: Rational) -> Result<BarPosition, RationalError> {
     let segments = runs(meters)?;
-    let segment = segments
-        .iter()
-        .rev()
-        .find(|segment| segment.start <= beat)
-        .unwrap_or(&segments[0]);
+    let index = segments.iter().rposition(|segment| segment.start <= beat).unwrap_or(0);
+    let segment = segments[index];
     let since = beat.checked_sub(segment.start)?;
     let bars = since.checked_div(segment.length)?.floor();
-    let within = since.checked_sub(Rational::new(bars, 1)?.checked_mul(segment.length)?)?;
+    let start = Rational::new(bars, 1)?.checked_mul(segment.length)?;
+    let within = since.checked_sub(start)?;
     let bars = i64::try_from(bars).map_err(|_| RationalError::Overflow)?;
+    let bar = segment.first_bar.checked_add(bars).ok_or(RationalError::Overflow)?;
+    let mut length = segment.length;
+    if let Some(next) = segments.get(index + 1)
+        && next.first_bar == bar + 1
+    {
+        length = length.min(next.start.checked_sub(segment.start.checked_add(start)?)?);
+    }
     Ok(BarPosition {
-        bar: segment.first_bar.checked_add(bars).ok_or(RationalError::Overflow)?,
+        bar,
         beat: within,
-        length: segment.length,
+        length,
     })
 }
 
