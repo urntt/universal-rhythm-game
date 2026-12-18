@@ -215,6 +215,9 @@ fn loss_message(code: &str, count: usize) -> String {
                 count = count
             )
         }
+        "pec.export.line_length" => "the judgment lines have their own length; PEC lines are always drawn at \
+                                      Phira's length for them"
+            .into(),
         "pec.export.note_looks" => format!(
             "{count} note(s) lost their judgment width, height offset, visible time, opacity, hit sound, tints or \
              extensions"
@@ -233,6 +236,9 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(String, Vec<Diagnostic>), Fo
     };
     let mut diagnostics = Vec::new();
     let mut losses = Losses::default();
+    if !playfield.has_line_length(crate::LINE_LENGTH) {
+        losses.counts.insert("pec.export.line_length", (1, None));
+    }
     let mut text = String::new();
     let shift =
         Rational::new(OFFSET_SHIFT.0, OFFSET_SHIFT.1).map_err(|error| FormatError::Overflow(error.to_string()))?;
@@ -510,6 +516,7 @@ mod tests {
         let mut chart = Chart::new("chart", beat(120));
         chart.lines = Some(LinePlayfield {
             lines,
+            line_length: crate::LINE_LENGTH,
             ..LinePlayfield::default()
         });
         let (text, diagnostics) = write_chart(&chart).expect("the chart writes");
@@ -703,6 +710,14 @@ mod tests {
             codes,
             ["pec.export.extended", "pec.export.line_looks", "pec.export.parent"]
         );
+        let mut rpe = Chart::new("chart", beat(120));
+        rpe.lines = Some(LinePlayfield {
+            lines: vec![line(Vec::new())],
+            ..LinePlayfield::default()
+        });
+        let (_, diagnostics) = write_chart(&rpe).expect("the chart writes");
+        let codes: Vec<_> = diagnostics.iter().map(|diagnostic| diagnostic.code.as_str()).collect();
+        assert_eq!(codes, ["pec.export.line_length"], "RPE's shorter lines cannot be kept");
     }
 
     #[test]

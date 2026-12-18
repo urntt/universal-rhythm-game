@@ -29,10 +29,6 @@ use urg_urc::ring::{Key, TapStyle};
 use crate::lines::{DrawnEffect, Frame};
 use crate::ring::{RingFrame, RingPart, RingScene};
 
-/// How long a judgment line with no texture is in canvas units at scale 1, half on each side of its center: Phira's
-/// length for RPE charts.
-pub const LINE_LENGTH: f64 = 4000.0;
-
 /// How thick a judgment line with no texture is in canvas units at scale 1: Phira's 0.01 of half the RPE canvas
 /// width.
 pub const LINE_THICKNESS: f64 = 6.75;
@@ -208,7 +204,7 @@ fn lines_frame(
                 );
             }
             (None, None) => {
-                let length = LINE_LENGTH * line.look.scale_x;
+                let length = line.length * line.look.scale_x;
                 let thickness = LINE_THICKNESS * line.look.scale_y;
                 let _ = write!(
                     svg,
@@ -1062,6 +1058,32 @@ mod tests {
             animation.matches(r#"<filter id="tint-ff0010""#).count(),
             1,
             "each tint is defined once: {animation}"
+        );
+    }
+
+    #[test]
+    fn lines_are_drawn_at_the_length_of_their_playfield() {
+        use urg_urc::ChartFormat;
+        let json = r#"{"META": {"RPEVersion": 150, "offset": 0}, "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
+            "judgeLineList": [{"notes": [], "eventLayers": [{}]}]}"#;
+        let mut chart = urg_format_rpe::Rpe
+            .import(json.as_bytes())
+            .expect("the chart reads")
+            .document
+            .charts
+            .remove(0);
+        let line = |chart: &urg_urc::Chart| {
+            let scene = crate::lines::LineScene::new(chart).expect("the chart has lines");
+            let (width, height) = scene.canvas_size();
+            lines_svg(&scene.auto_frame(0.0), &[], width, height, &[])
+        };
+        let rpe = line(&chart);
+        assert!(rpe.contains(r#"x="-2000" y="-3.38" width="4000""#), "{rpe}");
+        chart.lines.as_mut().expect("lines").line_length = 7762.5;
+        let official = line(&chart);
+        assert!(
+            official.contains(r#"x="-3881.25" y="-3.38" width="7762.5""#),
+            "{official}"
         );
     }
 

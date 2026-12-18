@@ -52,6 +52,7 @@ fn other() -> Document {
     chart.music = Some("song".into());
     chart.illustration = Some("jacket".into());
     chart.lines = Some(LinePlayfield {
+        line_length: urg_urc::line::DEFAULT_LINE_LENGTH,
         canvas_width: 1920.0,
         canvas_height: 1080.0,
         lines: vec![

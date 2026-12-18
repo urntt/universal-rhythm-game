@@ -145,6 +145,9 @@ pub struct DrawnLine {
     /// How opaque the line itself is drawn, from 0 to 1: [`LineLook::opacity`], or 1 for a line with no opacity
     /// events in any layer.
     pub opacity: f64,
+    /// How long the line is drawn without a texture, end to end in canvas units before [`LineLook::scale_x`]: the
+    /// playfield's [`LinePlayfield::line_length`] (D333).
+    pub length: f64,
     /// Where an animated GIF texture of the line is in its animation, or `None` for a line without GIF events,
     /// whose texture shows its first frame (D329).
     pub gif: Option<GifClock>,
@@ -602,6 +605,7 @@ impl LineScene {
                 pose,
                 look,
                 opacity,
+                length: self.playfield.line_length,
                 gif: self.lines[index].gif.as_deref().map(|spans| gif_clock(spans, at)),
             });
         }

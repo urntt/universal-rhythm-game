@@ -20,9 +20,20 @@ use urg_urc::{Chart, FormatError};
 use crate::decode::{self, Anim, Controls, Keyframe, LineKind, NoteKind, Object, Settings, Tween};
 use crate::{ALPHA, CURVES, FORMAT_ID, HALF_HEIGHT, HALF_WIDTH, SPEED_RATIO, encode};
 
-/// Phira's line length for charts in RPE units, which is what URC charts use unless the `pbc` extension says
-/// otherwise.
+/// Phira's line length scale for charts in RPE units, written for URC charts at [`DEFAULT_LINE_LENGTH`].
+///
+/// [`DEFAULT_LINE_LENGTH`]: urg_urc::line::DEFAULT_LINE_LENGTH
 pub(crate) const RPE_LINE_LENGTH: f32 = 4000.0 / 1350.0 / 6.0;
+
+/// Canvas units per unit of Phira's line length scale: the line reaches six half screen widths to each side, or six
+/// half screen heights where the chart measures lines against the screen's height, and the RPE canvas is 1350 × 900.
+pub(crate) fn scale_to_length(line_reference_y_axis: bool) -> f64 {
+    6.0 * if line_reference_y_axis {
+        urg_urc::line::DEFAULT_CANVAS_HEIGHT
+    } else {
+        urg_urc::line::DEFAULT_CANVAS_WIDTH
+    }
+}
 
 /// How many linear pieces a curve becomes when PBC cannot follow it.
 const PIECES: u32 = 16;
@@ -823,14 +834,18 @@ fn line(line: &JudgeLine, lines: &[JudgeLine], changes: &[Rational], end: u32, c
 fn settings(chart: &Chart) -> Settings {
     let data = chart.extensions.object(FORMAT_ID);
     let flag = |key: &str| data.and_then(|data| data.get(key)).and_then(serde_json::Value::as_bool);
+    let line_reference_y_axis = flag(crate::LINE_REFERENCE_KEY).unwrap_or(false);
     Settings {
         pe_alpha_extension: flag(crate::ALPHA_CODES_KEY).unwrap_or(false),
         hold_partial_cover: flag(crate::PARTIAL_HOLD_COVER_KEY).unwrap_or(false),
-        line_reference_y_axis: flag("lineReferenceYAxis").unwrap_or(false),
-        line_length_scale: data
-            .and_then(|data| data.get("lineLengthScale"))
-            .and_then(serde_json::Value::as_f64)
-            .map_or(RPE_LINE_LENGTH, single),
+        line_reference_y_axis,
+        line_length_scale: chart
+            .lines
+            .as_ref()
+            .filter(|playfield| line_reference_y_axis || !playfield.has_line_length(urg_urc::line::DEFAULT_LINE_LENGTH))
+            .map_or(RPE_LINE_LENGTH, |playfield| {
+                single(playfield.line_length / scale_to_length(line_reference_y_axis))
+            }),
     }
 }
 

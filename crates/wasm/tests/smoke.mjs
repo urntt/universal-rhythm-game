@@ -88,6 +88,7 @@ const scene = lines.lineScene();
 const autoFrame = JSON.parse(scene.frame(0));
 assert.equal(autoFrame.lines.length, JSON.parse(lines.linePoses(0)).length);
 assert.ok(autoFrame.lines.every((line) => line.opacity >= 0 && line.opacity <= 1));
+assert.ok(autoFrame.lines.every((line) => line.length === 4000), "converted charts draw lines at RPE's length");
 assert.ok(autoFrame.notes.every((note) => note.opacity > 0 && note.opacity <= 1 && note.width > 0));
 assert.ok(autoFrame.notes.every((note) => typeof note.is_each === "boolean"));
 assert.ok(autoFrame.notes.every((note) => note.tint === null));

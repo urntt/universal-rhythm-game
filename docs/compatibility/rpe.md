@@ -27,6 +27,7 @@ Re:PhiEdit 导出的 JSON 谱面。
 - 输出 RPE JSON，`RPEVersion` 默认 150，源文件的版本号会保留。
 - 拍位写回三元组，选择最简分母。Phira 按 `[i32, u32, u32]` 读取三元组，分子或分母超过 4294967295 时整张谱无法导入（`invalid value: integer …, expected u32`，旧项目 [universal-rhythm-chart](https://github.com/urntt/universal-rhythm-chart) 实测遇到过）。这类拍位取到最近的 1/1920 拍并报告 `rpe.export.beat_rounded`，误差不超过 1/3840 拍；整数部分超出 `i32` 时拒绝导出。按秒写时长、BPM 带小数的 Simai 谱转过来时容易出现这种拍位。
 - 画布不是 1350×900 时报告 `rpe.export.canvas_size`。
+- 判定线长度不是 RPE 的 4000 个画布单位时（如读自官方谱面、PEC 或 PBC 的谱面）报告 `rpe.export.line_length`：RPE 无法记录长度，Phira 一律按 4000 画出（D333）。
 
 ## 与 Phira 行为的对照
 
@@ -60,6 +61,7 @@ Re:PhiEdit 导出的 JSON 谱面。
 | `rpe.invalid_line` / `rpe.invalid_note` / `rpe.invalid_father` | 警告 | 判定线、音符或父线引用无效 |
 | `rpe.unknown_easing` / `rpe.unknown_note_type` | 警告 | 未知的缓动或音符类型 |
 | `rpe.export.canvas_size` | 警告 | 画布不是 1350×900，坐标未缩放 |
+| `rpe.export.line_length` | 警告 | 判定线长度不是 4000 个单位，RPE 无法记录 |
 | `rpe.export.beat_rounded` | 警告 | 有拍位超出 Phira 能读的 32 位分数，已取整 |
 
 诊断中的位置写成 JSON 路径，例如 `judgeLineList[0].notes[3]`。

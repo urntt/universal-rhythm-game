@@ -75,6 +75,11 @@ pub fn mark_alpha_codes(chart: &mut Chart) {
 /// below the line, Phira's "hold partial cover" setting (D318).
 pub const PARTIAL_HOLD_COVER_KEY: &str = "holdPartialCover";
 
+/// The key of the `pbc` extension that is on when the chart's line length is measured against the screen's height,
+/// Phira's "line reference y axis" setting, which its official charts use (D333). URG draws on a 1350 × 900 canvas,
+/// so the setting only changes how the length is written as Phira's scale.
+pub const LINE_REFERENCE_KEY: &str = "lineReferenceYAxis";
+
 /// Whether the chart's own setting hides a Hold below a covering line only while all of it is below the line (D318):
 /// its `pbc` extension has [`PARTIAL_HOLD_COVER_KEY`] on, as a PBC chart with Phira's setting on has it. Phira takes
 /// the setting from a package's information file instead when there is one.
@@ -809,25 +814,30 @@ impl ChartFormat for Pbc {
                 );
             }
         }
+        let settings = &raw.settings;
+        let factor = write::scale_to_length(settings.line_reference_y_axis);
+        let length = converter.number(settings.line_length_scale, factor, "settings");
         chart.lines = Some(LinePlayfield {
             lines,
+            // Phira keeps an RPE chart's own length as the single-precision scale it writes, so that scale reads
+            // back as exactly RPE's length (D333).
+            line_length: if settings.line_length_scale == write::RPE_LINE_LENGTH && !settings.line_reference_y_axis {
+                urg_urc::line::DEFAULT_LINE_LENGTH
+            } else {
+                length
+            },
             ..LinePlayfield::default()
         });
 
-        let settings = &raw.settings;
         let mut data = Map::new();
         for (key, value, default) in [
             (ALPHA_CODES_KEY, settings.pe_alpha_extension, false),
             (PARTIAL_HOLD_COVER_KEY, settings.hold_partial_cover, false),
-            ("lineReferenceYAxis", settings.line_reference_y_axis, false),
+            (LINE_REFERENCE_KEY, settings.line_reference_y_axis, false),
         ] {
             if value != default {
                 data.insert(key.into(), Value::from(value));
             }
-        }
-        if settings.line_length_scale != write::RPE_LINE_LENGTH {
-            let scale = converter.number(settings.line_length_scale, 1.0, "settings");
-            data.insert("lineLengthScale".into(), Value::from(scale));
         }
         chart.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
 

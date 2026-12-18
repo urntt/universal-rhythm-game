@@ -317,8 +317,8 @@ fn reads_timing_and_settings() {
     assert_eq!(chart.timing.tempo.changes()[0].bpm, Rational::from_integer(60));
     let settings = chart.extensions.object(FORMAT_ID).unwrap();
     assert_eq!(settings.get("holdPartialCover"), Some(&Value::from(true)));
-    assert_eq!(settings.get("lineLengthScale"), Some(&Value::from(1.5)));
-    assert_eq!(settings.len(), 2);
+    assert_eq!(settings.len(), 1);
+    assert_eq!(chart.lines.as_ref().unwrap().line_length, 1.5 * 8100.0);
     assert!(!crate::has_alpha_codes(chart));
     assert!(crate::has_partial_hold_cover(chart));
     let mut other = chart.clone();
@@ -334,9 +334,32 @@ fn marking_alpha_codes_keeps_the_other_settings_and_writes_phiras_setting() {
     assert!(crate::has_alpha_codes(chart));
     let settings = chart.extensions.object(FORMAT_ID).unwrap();
     assert_eq!(settings.get("holdPartialCover"), Some(&Value::from(true)));
-    assert_eq!(settings.len(), 3);
+    assert_eq!(settings.len(), 2);
     let back = imported(&exported(&document).bytes);
     assert!(crate::has_alpha_codes(&back.document.charts[0]));
+    assert_eq!(
+        back.document.charts[0].lines.as_ref().unwrap().line_length,
+        1.5 * 8100.0
+    );
+}
+
+#[test]
+fn lines_measured_against_the_screen_height_keep_their_length() {
+    let mut document = imported(&sample()).document;
+    let chart = &mut document.charts[0];
+    let mut data = chart.extensions.object(FORMAT_ID).cloned().unwrap_or_default();
+    data.insert(crate::LINE_REFERENCE_KEY.into(), Value::Bool(true));
+    chart
+        .extensions
+        .insert_object(FORMAT_ID, crate::EXTENSION_VERSION, data);
+    // Phira's official charts: 5.75 half screen heights to each side.
+    chart.lines.as_mut().unwrap().line_length = 5175.0;
+    let written = exported(&document);
+    let decoded = decode::chart(&written.bytes).expect("decodable");
+    assert!(decoded.settings.line_reference_y_axis);
+    assert_eq!(decoded.settings.line_length_scale, 5.75 / 6.0);
+    let back = imported(&written.bytes);
+    assert_eq!(back.document.charts[0].lines.as_ref().unwrap().line_length, 5175.0);
 }
 
 #[test]
@@ -712,8 +735,8 @@ fn writes_rpe_charts_with_their_losses() {
     };
     assert_eq!(notes(&again.document), notes(&source.document));
     // An RPE chart plays with RPE's line length, which is the length that needs no setting.
-    let settings = again.document.charts[0].extensions.object(FORMAT_ID);
-    assert!(settings.is_none_or(|settings| !settings.contains_key("lineLengthScale")));
+    let length = again.document.charts[0].lines.as_ref().expect("lines").line_length;
+    assert_eq!(length, urg_urc::line::DEFAULT_LINE_LENGTH);
     let decoded = decode::chart(&written.bytes).expect("decodable");
     assert_eq!(decoded.settings.line_length_scale, write::RPE_LINE_LENGTH);
 }

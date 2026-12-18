@@ -123,6 +123,7 @@ fn solo(playfield: &LinePlayfield, index: usize, judged: bool) -> LinePlayfield 
         line.judge_layers = None;
     }
     LinePlayfield {
+        line_length: urg_urc::line::DEFAULT_LINE_LENGTH,
         canvas_width: playfield.canvas_width,
         canvas_height: playfield.canvas_height,
         lines: vec![line],

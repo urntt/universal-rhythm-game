@@ -54,6 +54,9 @@ const NOTE_UNIT: f64 = 1024.0;
 const RPE_HALF_WIDTH: f64 = urg_urc::line::DEFAULT_CANVAS_WIDTH / 2.0;
 const RPE_HALF_HEIGHT: f64 = urg_urc::line::DEFAULT_CANVAS_HEIGHT / 2.0;
 
+/// How long Phira draws PhiEditor judgment lines, in RPE canvas units: 3.91 half screen widths to each side.
+pub(crate) const LINE_LENGTH: f64 = 3.91 * 2.0 * RPE_HALF_WIDTH;
+
 /// Turns a PEC line speed into an RPE one. Phira divides PEC speeds by 5.85 and multiplies RPE speeds by
 /// 10 / 45 / 0.83175, so one PEC unit is 5.85⁻¹ × 4.5 × 0.83175 = 0.83175 × 10 / 13 RPE units.
 const SPEED_TO_RPE: f64 = 0.831_75 * 10.0 / 13.0;
@@ -594,6 +597,7 @@ impl ChartFormat for Pec {
         }
         chart.lines = Some(LinePlayfield {
             lines,
+            line_length: LINE_LENGTH,
             ..LinePlayfield::default()
         });
         // Phira reads every PEC chart with PhiEditor's opacity codes on; marking the charts that use them keeps
@@ -702,6 +706,9 @@ mod tests {
         assert_eq!(changes[0].bpm, Rational::new(361, 2).unwrap());
         assert_eq!(changes[1].beat, Rational::from_integer(4));
         assert!(codes(&output).is_empty());
+        // Phira draws PhiEditor lines 3.91 half screen widths to each side.
+        let playfield = output.document.charts[0].lines.as_ref().unwrap();
+        assert!((playfield.line_length - 5278.5).abs() < 1e-9);
     }
 
     #[test]

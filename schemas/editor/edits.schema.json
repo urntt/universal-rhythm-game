@@ -1498,6 +1498,11 @@
                     "format": "double",
                     "description": "The canvas height in coordinate units."
                 },
+                "line_length": {
+                    "type": "number",
+                    "format": "double",
+                    "description": "How long a line without a texture is drawn, end to end in canvas units, before its `scale_x` (D333). Phira\ndraws the lines of each format at its own length: [`DEFAULT_LINE_LENGTH`] for RPE, and longer for Phigros\nand PhiEditor charts."
+                },
                 "lines": {
                     "type": "array",
                     "items": {

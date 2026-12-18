@@ -837,6 +837,16 @@ impl ChartFormat for Rpe {
                 ),
             ));
         }
+        if !playfield.has_line_length(urg_urc::line::DEFAULT_LINE_LENGTH) {
+            diagnostics.push(Diagnostic::warning(
+                "rpe.export.line_length",
+                format!(
+                    "the judgment lines are {} canvas units long; RPE lines are always {} units long",
+                    playfield.line_length,
+                    urg_urc::line::DEFAULT_LINE_LENGTH
+                ),
+            ));
+        }
         let saved = preserved(&chart.extensions);
         let mut root = saved
             .get("root")

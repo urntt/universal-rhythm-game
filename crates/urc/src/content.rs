@@ -114,6 +114,8 @@ fn playable(chart: &Chart) -> Value {
         ring.notes.sort_by_cached_key(|note| canonical(&to_json(note)));
     }
     if let Some(lines) = &mut chart.lines {
+        // How long the lines are drawn changes how the chart looks, not how it plays.
+        lines.line_length = crate::line::DEFAULT_LINE_LENGTH;
         let places: HashMap<ObjectId, usize> = lines
             .lines
             .iter()

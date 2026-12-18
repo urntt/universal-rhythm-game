@@ -4530,6 +4530,7 @@ pub fn line_frame(
                 y: line.pose.y,
                 rotation: line.pose.rotation,
                 opacity: line.opacity,
+                length: line.length,
                 look: line.look,
             })
             .collect(),
@@ -4910,6 +4911,9 @@ pub struct DrawnLineView {
     /// How opaque the line itself is drawn, from 0 to 1: 1 for a line with no opacity events, as Phira draws it
     /// (D299).
     pub opacity: f64,
+    /// How long the line is drawn without a texture, end to end before its `scale_x`: 4000 for RPE charts, and
+    /// Phira's longer lengths for Phigros and PhiEditor charts (D333).
+    pub length: f64,
     /// Its opacity, scale, color, text and incline, as [`Chart::line_looks`] gives them.
     #[serde(flatten)]
     pub look: urg_urc::animation::LineLook,

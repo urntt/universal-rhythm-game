@@ -231,6 +231,9 @@ fn loss_message(code: &str, count: usize) -> String {
                 count = count
             )
         }
+        "pgr.export.line_length" => "the judgment lines have their own length; official lines are always drawn \
+                                      at Phira's length for them"
+            .into(),
         "pgr.export.fake_notes" => {
             format!("{count} fake note(s) were left out, since official charts have no fake notes")
         }
@@ -579,6 +582,9 @@ pub(crate) fn write_chart(chart: &Chart) -> Result<(Vec<u8>, Vec<Diagnostic>), F
     for _ in 0..changes {
         clock.losses.add("pgr.export.tempo", None);
     }
+    if !playfield.has_line_length(crate::LINE_LENGTH) {
+        clock.losses.add("pgr.export.line_length", None);
+    }
     let bpm_value = bpm.to_f64();
     let lines: Vec<Value> = playfield
         .lines
@@ -701,6 +707,7 @@ mod tests {
         let mut chart = Chart::new("chart", beat(120));
         chart.lines = Some(LinePlayfield {
             lines,
+            line_length: crate::LINE_LENGTH,
             ..LinePlayfield::default()
         });
         chart
@@ -924,6 +931,13 @@ mod tests {
         assert_eq!(line["judgeLineMoveEvents"][0]["start"], 0.7);
         assert_eq!(line["notesAbove"].as_array().unwrap().len(), 1);
         assert_eq!(line["notesAbove"][0]["type"], 4);
+        let mut rpe = chart(vec![self::line(Vec::new(), Vec::new())]);
+        rpe.lines.as_mut().unwrap().line_length = urg_urc::line::DEFAULT_LINE_LENGTH;
+        assert_eq!(
+            write(&rpe).1,
+            ["pgr.export.line_length"],
+            "RPE's shorter lines cannot be kept"
+        );
     }
 
     #[test]

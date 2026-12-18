@@ -24,6 +24,7 @@ Phigros 官方谱面是一个 JSON 对象，含 `formatVersion`、`offset` 和 `
 - `floorPosition` 是官方游戏预先算好的音符高度，Phira 不使用，URG 也忽略，音符高度由流速事件算出。
 - 其他字段（如 `numOfNotes`）静默忽略。
 - 判定线都设为 `isCover`（遮挡下方音符）。
+- 判定线长度 `line_length` 取 5175 个画布单位（D333）：Phira 把官方谱面的判定线画到中心两侧各 5.75 个半屏高，比 RPE 的 4000 个单位长。Phira 按屏幕高度量这个长度，URG 的画布固定为 1350 × 900，所以在其他宽高比的屏幕上，Phira 画出的线占屏幕宽度的比例与 URG 的图片不同。
 
 ## 诊断代码
 
@@ -72,6 +73,7 @@ Phira 遇到不认识的音符种类、字段缺失或类型不对时整张谱�
 | `pgr.export.extended` | 丢失缩放、颜色、文字、倾斜或 GIF 贴图进度事件 |
 | `pgr.export.controls` | 丢失按位置变化的音符控制曲线 |
 | `pgr.export.line_looks` | 丢失判定线名称、贴图、附着的界面元素、绘制顺序、遮挡设置、BPM 倍率或扩展字段 |
+| `pgr.export.line_length` | 判定线长度不是官方谱面的 5175 个单位（如来自 RPE 的 4000），官方谱面无法记录，Phira 按官方谱面的长度画出 |
 | `pgr.export.fake_notes` | 官方谱面没有假音符，已删除 |
 | `pgr.export.note_looks` | 丢失音符的大小、判定宽度、高度偏移、可见时间、不透明度、打击音效、Hold 流速、染色或扩展字段 |
 
@@ -82,5 +84,5 @@ Phira 遇到不认识的音符种类、字段缺失或类型不对时整张谱�
 ## 已知限制
 
 - 写出时父线、扩展事件和控制曲线直接丢弃，尚不能把父线的运动合并到子线上。缓动切成的直线段与原曲线有少量误差。
-- Phira 把官方谱面的判定线画成 RPE 的 5.75/6 长，并以判定线所在的 y 轴为音符高度的参照。URC 没有对应设置，转为 RPE 后判定线略长。
+- 官方谱面转为 RPE 后，判定线按 RPE 的 4000 个单位画出，比原来短，并报告 `rpe.export.line_length`；写成 Phira 谱面包或 PBC 时保留原长度。
 - `floorPosition` 的算法按官方谱面的数值推断，尚未用官方游戏验证。尚未用官方游戏的真实谱面逐项核对；样谱 `tests/samples/pgr/features/chart.json` 是手写的。

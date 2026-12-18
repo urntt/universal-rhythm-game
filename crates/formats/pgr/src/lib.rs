@@ -50,6 +50,10 @@ const UNITS_PER_BEAT: i64 = 32;
 const RPE_HALF_WIDTH: f64 = urg_urc::line::DEFAULT_CANVAS_WIDTH / 2.0;
 const RPE_HALF_HEIGHT: f64 = urg_urc::line::DEFAULT_CANVAS_HEIGHT / 2.0;
 
+/// How long Phira draws official judgment lines, in RPE canvas units: 5.75 half screen heights to each side, since
+/// Phira measures official lines against the screen's height.
+pub(crate) const LINE_LENGTH: f64 = 5.75 * 2.0 * RPE_HALF_HEIGHT;
+
 /// Phira moves a note `positionX × 2 × 9 / 160` half screen widths from the line's center.
 const NOTE_X_TO_SCREEN: f64 = 2.0 * 9.0 / 160.0;
 
@@ -524,6 +528,7 @@ impl ChartFormat for Pgr {
         }
         chart.lines = Some(LinePlayfield {
             lines: judge_lines,
+            line_length: LINE_LENGTH,
             ..LinePlayfield::default()
         });
         let mut document = Document::new();
@@ -656,6 +661,8 @@ mod tests {
         let chart = &output.document.charts[0];
         assert_eq!(chart.timing.offset, r(-1, 4));
         assert_eq!(chart.timing.tempo.changes()[0].bpm, Rational::from_integer(150));
+        // Phira draws official lines 5.75 half screen heights to each side.
+        assert_eq!(chart.lines.as_ref().unwrap().line_length, 5175.0);
         let layer = &lines(&output)[0].layers[0];
         // Times before 0 start at 0, and 32 units are one beat.
         assert_eq!(

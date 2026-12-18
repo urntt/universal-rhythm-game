@@ -29,7 +29,7 @@ PBC（`.pbc`）是 Phira 读入 RPE、PEC 或官方谱面后保存的二进制�
 | 音符 | Tap、Hold、Flick、Drag，上方或下方，是否假音符，流速 | 同名种类和字段；Hold 的结束时间直接是秒 |
 | 音符位置与大小 | 音符自身的 `translation` 与 `scale` | x 乘以 675；`y_offset` = y × 450 / 流速（Phira 读入时乘上了流速）；大小取 `scale.x` |
 | 音符提前出现 | 不透明度动画“从 0 开始、在 `time − visibleTime` 变为可见” | `visible_time` |
-| 谱面设置 | 文件末尾的 `pe_alpha_extension`、`hold_partial_cover`、`line_reference_y_axis`、`line_length_scale` | 与默认值不同的写入谱面的扩展字段 `pbc`（`peAlphaExtension`、`holdPartialCover`、`lineReferenceYAxis`、`lineLengthScale`）。`peAlphaExtension` 开启时，渲染把负的判定线不透明度按 PhiEditor 的代码读取（D314），读入的 PEC 谱面用到这些代码时也会记下它；`holdPartialCover` 开启时，从遮挡判定线下方来的 Hold 要整条都在线下才隐藏（D318），谱面包的信息文件写了这项时以信息文件为准，与 Phira 相同。`line_length_scale` 的默认值取 Phira 给 RPE 谱面用的 4000 / 1350 / 6，因为读入后谱面按 RPE 单位处理 |
+| 谱面设置 | 文件末尾的 `pe_alpha_extension`、`hold_partial_cover`、`line_reference_y_axis`、`line_length_scale` | `line_length_scale` 读成 URC 的判定线长度 `line_length`（D333）：Phira 把判定线画到中心两侧各 6 × `line_length_scale` 个半屏宽，`line_reference_y_axis` 开启时改为半屏高，所以长度 = `line_length_scale` × 8100 个画布单位，开启时 × 5400。其余三项与默认值不同时写入谱面的扩展字段 `pbc`（`peAlphaExtension`、`holdPartialCover`、`lineReferenceYAxis`）。`peAlphaExtension` 开启时，渲染把负的判定线不透明度按 PhiEditor 的代码读取（D314），读入的 PEC 谱面用到这些代码时也会记下它；`holdPartialCover` 开启时，从遮挡判定线下方来的 Hold 要整条都在线下才隐藏（D318），谱面包的信息文件写了这项时以信息文件为准，与 Phira 相同。写出时 `line_length_scale` 由 `line_length` 换算；长度为 RPE 的 4000 且没有开启 `lineReferenceYAxis` 时写 Phira 给 RPE 谱面用的 4000 / 1350 / 6 |
 
 - 缓动编号 0 保持起始值、1 立即跳到终值，2–32 依次是线性和 sine…bounce 的 in、out、inout，对应 URC 的缓动曲线。截取区间写入 `range`，贝塞尔曲线写入 `bezier`。
 - 一段动画可以有多层（RPE 的事件层）。移动、旋转、不透明度和流速按层读取；缩放、颜色、倾斜、文字和音符控制曲线在 URC 中不分层，只读第一层。
@@ -68,7 +68,7 @@ GIF 判定线的数据 Phira 本身无法写入 PBC，遇到这种线种类时�
 | 流速 | 与 Phira 读 RPE 时一样，换算成音符已经走过的高度：恒定流速写成线性，线性变化的流速写成 quadIn 或 quadOut 的截取区间，流速经过 0 时在该处切开。曲线变化的流速切成 16 段直线。最后一个流速延续到最后一个音符或动画结束后 1 秒 |
 | 音符 | 时间、高度、流速、上下方、假音符、位置、大小和提前出现时间；Hold 的结束时间以秒写出，并附上结束时的高度 |
 | 缩放、颜色、倾斜、文字、控制曲线 | 只有一层，取 URC 中的扩展事件和 `controls` |
-| 图片线、文字线、父线、随父线旋转、显示线下方的音符、层级、附着的界面元素、谱面设置 | 写回对应字段；谱面设置取扩展字段 `pbc`，没有时用 Phira 给 RPE 谱面的值。URC 中沿屏幕坐标轴跟随父线的子线（`offset_axes: screen`，D226）按父线坐标轴写出，并给出 `pbc.export.offset_axes` 警告 |
+| 图片线、文字线、父线、随父线旋转、显示线下方的音符、层级、附着的界面元素、谱面设置 | 写回对应字段；谱面设置取扩展字段 `pbc` 和判定线长度，没有时用 Phira 给 RPE 谱面的值。URC 中沿屏幕坐标轴跟随父线的子线（`offset_axes: screen`，D226）按父线坐标轴写出，并给出 `pbc.export.offset_axes` 警告 |
 
 PBC 表达不了的内容每种只报告一次：
 

@@ -487,6 +487,19 @@ pub const DEFAULT_CANVAS_HEIGHT: f64 = 900.0;
 /// A note's width at size 1 as a share of the canvas width, as Phira draws notes, for drawing and for touch judgment.
 pub const NOTE_WIDTH: f64 = 0.131_750_16;
 
+/// How long Phira draws a judgment line of an RPE chart, end to end in canvas units, at scale 1 and without a
+/// texture; also the default for new line playfields (D333).
+pub const DEFAULT_LINE_LENGTH: f64 = 4000.0;
+
+fn default_line_length() -> f64 {
+    DEFAULT_LINE_LENGTH
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, clippy::float_cmp)]
+fn is_default_line_length(length: &f64) -> bool {
+    *length == DEFAULT_LINE_LENGTH
+}
+
 /// The judgment line playfield of a chart.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -495,6 +508,11 @@ pub struct LinePlayfield {
     pub canvas_width: f64,
     /// The canvas height in coordinate units.
     pub canvas_height: f64,
+    /// How long a line without a texture is drawn, end to end in canvas units, before its `scale_x` (D333). Phira
+    /// draws the lines of each format at its own length: [`DEFAULT_LINE_LENGTH`] for RPE, and longer for Phigros
+    /// and PhiEditor charts.
+    #[serde(default = "default_line_length", skip_serializing_if = "is_default_line_length")]
+    pub line_length: f64,
     /// The judgment lines.
     pub lines: Vec<JudgeLine>,
 }
@@ -504,7 +522,16 @@ impl Default for LinePlayfield {
         Self {
             canvas_width: DEFAULT_CANVAS_WIDTH,
             canvas_height: DEFAULT_CANVAS_HEIGHT,
+            line_length: DEFAULT_LINE_LENGTH,
             lines: Vec::new(),
         }
+    }
+}
+
+impl LinePlayfield {
+    /// Whether the lines are drawn at `length` canvas units, allowing for the rounding a format's own scale brings.
+    #[must_use]
+    pub fn has_line_length(&self, length: f64) -> bool {
+        (self.line_length - length).abs() <= length.abs().max(1.0) * 1e-6
     }
 }
