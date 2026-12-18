@@ -241,6 +241,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 修改 BPM 或时间偏移时，可以让音符留在原来的拍位，随新的 BPM 提前或推后；也可以让音符留在原来的时刻，换到新的拍位，并可以同时吸附到网格（有拍号时网格从新的小节线数起）。保留时刻时，按拍写的长度换算成新的拍数，按秒写的长度保持不变。整个修改是一步编辑，可以一次撤销。
 
+插入小节时，插入点及之后的音符和动画整体后移，跨过插入点的长条和动画随之变长，新插入的小节沿用插入点的 BPM、拍号和流速。删除小节时，从这段时间开始的音符会被删除，之后的内容前移，伸进这段时间的长条和动画相应缩短，删去部分之后的 BPM、拍号和流速保持不变。两者都是一步编辑，可以一次撤销。
+
 修改时间设置时，可以选择同时应用到其他难度。偏移、BPM 和拍号分别处理：其他难度原来与这张谱面相同的那一项会一起改，单独改过的那一项保持不变。例如某个难度单独调过偏移，改 BPM 时它的 BPM 跟着改，偏移仍是它自己的。
 
 谱面可以记录拍号变化，例如从第 16 拍起改为 3/4。拍号只决定小节怎么划分，不改变音符的时间。每个拍号都从新的一小节开始。时间轴上的小节线、节拍器每小节第一下的重音、按小节前后跳转和练习片段的小节边界都按拍号划分。Simai 的 `||s3/4` 注释和 MA2 的 `MET` 行都会读成谱面的拍号，写回原格式时保留在原来的拍位，在 Simai 和 MA2 之间转换时也会保留。
@@ -815,6 +817,8 @@ Notes snap to the beat grid while you place and drag them. The grid divides each
 When you drag with a finger, fine mode moves the note a quarter of the distance your finger moves and snaps to a grid four times as fine, so you can place notes precisely on a small screen. With snapping turned off, notes are placed on 1/1920 beats. When you open an imported chart, the workbench suggests the grid that fits all its notes.
 
 When you change the BPM or the offset, you can keep notes on their beats, so they move earlier or later with the new BPM, or keep them at their times, so they move to new beats, which you can also snap to the grid (counted from the new bar lines when there are time signatures). Keeping times turns lengths written in beats into the new number of beats, while lengths written in seconds stay as they are. The whole change is one step you can undo.
+
+When you insert bars, the notes and animations from that point on move later together, holds and animations that run across the point get longer, and the inserted bars take the BPM, time signature and speed in effect at that point. When you delete bars, the notes that start in them are removed, everything after them moves earlier, holds and animations that run into them get shorter, and the BPM, time signature and speed after the deleted bars stay as they were. Both are one step you can undo.
 
 When you change the timing, you can apply it to the other difficulties too. The offset, the BPM and the time signatures are handled one by one: whatever another difficulty had in common with this chart changes with it, and whatever it set on its own stays. For example, if one difficulty has its own offset, changing the BPM changes its BPM too while its offset stays its own.
 

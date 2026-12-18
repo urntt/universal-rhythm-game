@@ -82,6 +82,34 @@
                     "description": "Replaces the offset and tempo of a chart and moves its notes and animations as `rule` says (D229): with\n`keep: seconds` they stay where they sound and move to new beats. See [`retime`]."
                 },
                 {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "shift_beats"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "at": {
+                            "$ref": "#/$defs/Rational",
+                            "description": "Where the beats are inserted or start being taken out."
+                        },
+                        "beats": {
+                            "$ref": "#/$defs/Rational",
+                            "description": "How many beats are inserted, or taken out when negative."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "at",
+                        "beats"
+                    ],
+                    "description": "Inserts `beats` beats into a chart at beat `at`, or takes them out from `at` on when `beats` is negative,\nmoving everything after them (D239), as \"insert bar\" and \"delete bar\" do. See [`shift`]."
+                },
+                {
                     "$ref": "#/$defs/Chart",
                     "type": "object",
                     "properties": {

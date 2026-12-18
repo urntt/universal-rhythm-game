@@ -97,11 +97,18 @@ pub fn retime(chart: &Chart, timing: Timing, rule: Retime) -> Result<Chart, Reti
     if rule.keep == Keep::Beats {
         return Ok(moved);
     }
+    let timing = moved.timing.clone();
     let mover = Mover {
         old: &chart.timing,
-        new: &moved.timing,
-        snap: rule.snap,
+        new: &timing,
+        map: Map::Seconds(rule.snap),
     };
+    move_chart(&mut moved, &mover)?;
+    Ok(moved)
+}
+
+/// Moves every beat of `moved`, which still has the beats of the old timing, as `mover` says.
+pub(crate) fn move_chart(moved: &mut Chart, mover: &Mover<'_>) -> Result<(), RetimeError> {
     if let Some(ring) = &mut moved.ring {
         for note in &mut ring.notes {
             let what = || format!("ring note {}", note.id);
@@ -109,18 +116,23 @@ pub fn retime(chart: &Chart, timing: Timing, rule: Retime) -> Result<Chart, Reti
             note.beat = mover.beat(old_beat, &what)?;
             match &mut note.kind {
                 RingNoteKind::Hold { duration, .. } | RingNoteKind::TouchHold { duration, .. } => {
-                    *duration = mover.span(*duration, old_beat, note.beat, &what)?.0;
+                    *duration = mover.span(*duration, old_beat, note.beat, true, &what)?.0;
                 }
                 RingNoteKind::Slide { tracks, .. } => {
                     for track in tracks {
-                        let (wait, old_from, new_from) = mover.span(track.wait, old_beat, note.beat, &what)?;
+                        let (wait, old_from, new_from) = mover.span(track.wait, old_beat, note.beat, false, &what)?;
                         track.wait = wait;
                         match &mut track.duration {
-                            SlideDuration::Total(span) => *span = mover.span(*span, old_from, new_from, &what)?.0,
+                            SlideDuration::Total(span) => {
+                                *span = mover.span(*span, old_from, new_from, true, &what)?.0;
+                            }
                             SlideDuration::PerSegment(spans) => {
                                 let (mut old_from, mut new_from) = (old_from, new_from);
-                                for span in spans {
-                                    (*span, old_from, new_from) = mover.span(*span, old_from, new_from, &what)?;
+                                let count = spans.len();
+                                for (index, span) in spans.iter_mut().enumerate() {
+                                    let closes = index + 1 == count;
+                                    (*span, old_from, new_from) =
+                                        mover.span(*span, old_from, new_from, closes, &what)?;
                                 }
                             }
                         }
@@ -138,8 +150,8 @@ pub fn retime(chart: &Chart, timing: Timing, rule: Retime) -> Result<Chart, Reti
             let id = line.id;
             for note in &mut line.notes {
                 let what = || format!("line note {}", note.id);
+                note.end_beat = mover.end(note.beat, note.end_beat, &what)?;
                 note.beat = mover.beat(note.beat, &what)?;
-                note.end_beat = mover.beat(note.end_beat, &what)?;
             }
             let events = line
                 .layers
@@ -163,36 +175,64 @@ pub fn retime(chart: &Chart, timing: Timing, rule: Retime) -> Result<Chart, Reti
                 ])
                 .flatten();
             for event in events {
-                move_event(&mover, event, &|| format!("line {id} event"))?;
+                move_event(mover, event, &|| format!("line {id} event"))?;
             }
         }
     }
-    Ok(moved)
-}
-
-fn move_event(mover: &Mover<'_>, event: &mut Event, what: &dyn Fn() -> String) -> Result<(), RetimeError> {
-    event.start = mover.beat(event.start, what)?;
-    event.end = mover.beat(event.end, what)?;
     Ok(())
 }
 
-/// Moves beats from the old timing to the new one, keeping their audio time.
-struct Mover<'a> {
-    old: &'a Timing,
-    new: &'a Timing,
-    snap: Option<Grid>,
+fn move_event(mover: &Mover<'_>, event: &mut Event, what: &dyn Fn() -> String) -> Result<(), RetimeError> {
+    event.end = mover.end(event.start, event.end, what)?;
+    event.start = mover.beat(event.start, what)?;
+    Ok(())
+}
+
+/// How beats move from the old timing to the new one.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Map {
+    /// Each beat keeps its audio time, rounded to the grid if there is one.
+    Seconds(Option<Grid>),
+    /// The beats from `at` on move by `beats` (D239): later for positive `beats`, and for negative `beats` the
+    /// beats from `at` to `at - beats` are taken out, so that what lay in between collapses onto `at`.
+    Shift {
+        /// Where the beats are inserted or start being taken out.
+        at: Rational,
+        /// How many beats are inserted, or taken out when negative.
+        beats: Rational,
+    },
+}
+
+/// Moves beats from the old timing to the new one.
+pub(crate) struct Mover<'a> {
+    pub(crate) old: &'a Timing,
+    pub(crate) new: &'a Timing,
+    pub(crate) map: Map,
 }
 
 impl Mover<'_> {
-    /// The beat under the new timing at the audio time of `beat` under the old one, rounded to the grid.
+    /// Where `beat`, a note or the start of something, goes under the new timing.
     fn beat(&self, beat: Rational, what: &dyn Fn() -> String) -> Result<Rational, RetimeError> {
         let time = |source| RetimeError::Time { what: what(), source };
+        let snap = match self.map {
+            Map::Seconds(snap) => snap,
+            Map::Shift { at, beats } => {
+                let overflow = || time(TempoError::Overflow);
+                return if beat < at {
+                    Ok(beat)
+                } else if beats.is_negative() && beat < at.checked_sub(beats).map_err(|_| overflow())? {
+                    Ok(at)
+                } else {
+                    beat.checked_add(beats).map_err(|_| overflow())
+                };
+            }
+        };
         let seconds = self.old.audio_seconds_at(beat).map_err(time)?;
         let tempo_seconds = seconds
             .checked_sub(self.new.offset)
             .map_err(|error| time(TempoError::from(error)))?;
         let moved = self.new.tempo.beat_at(tempo_seconds).map_err(time)?;
-        match self.snap {
+        match snap {
             Some(grid) => grid
                 .snap_in_bars(&self.new.meters, moved)
                 .map_err(|source| RetimeError::Snap { what: what(), source }),
@@ -200,20 +240,37 @@ impl Mover<'_> {
         }
     }
 
+    /// Where `end`, the end of something that starts at `start`, goes under the new timing. Inserted beats do not
+    /// lengthen what ends where they go in; otherwise an end moves as [`Mover::beat`] moves a beat.
+    fn end(&self, start: Rational, end: Rational, what: &dyn Fn() -> String) -> Result<Rational, RetimeError> {
+        match self.map {
+            Map::Shift { at, beats } if beats.is_positive() && end == at && start < at => Ok(end),
+            _ => self.beat(end, what),
+        }
+    }
+
     /// A length that starts at `old_from` under the old timing and at `new_from` under the new one, kept the same
-    /// length in time, with where it ends under each timing.
+    /// length in time, with where it ends under each timing. `closes` says whether the length ends its note, as a
+    /// hold's length or a slide's last segment does, rather than leading into the next part, as a slide's wait does:
+    /// beats inserted where a length leads into the next part lengthen it, so that the next part starts later, while
+    /// beats inserted where a note ends do not lengthen the note.
     fn span(
         &self,
         span: Span,
         old_from: Rational,
         new_from: Rational,
+        closes: bool,
         what: &dyn Fn() -> String,
     ) -> Result<(Span, Rational, Rational), RetimeError> {
         let time = |source| RetimeError::Time { what: what(), source };
         let old_end = span.end_beat(old_from, &self.old.tempo).map_err(time)?;
         match span {
             Span::Beats(_) => {
-                let new_end = self.beat(old_end, what)?;
+                let new_end = if closes {
+                    self.end(old_from, old_end, what)?
+                } else {
+                    self.beat(old_end, what)?
+                };
                 let beats = new_end
                     .checked_sub(new_from)
                     .map_err(|error| time(TempoError::from(error)))?;
