@@ -235,6 +235,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 也可以把其他工程中的一个难度导入当前工程。导入的难度连同它用到的音乐、曲绘、视频和判定线纹理一起复制过来：当前工程中同一路径没有文件时沿用原路径，已有其他文件时放进 `imported/<难度 ID>/` 文件夹，不会覆盖原有文件。难度或资源的 ID 已被占用时，URG 在后面加上 `-2`、`-3` 等编号，并列出每项资源导入后的 ID。复制已有难度时直接使用当前工程的资源，不会多出文件。导入或复制都是一步编辑，可以一次撤销。想单独分享一个难度时，可以把它另存为只含这个难度的工程：曲目信息保留，只带它用到的音乐、曲绘、视频和纹理。
 
+每个难度可以设定名称、等级、定数和颜色。定数写成小数或分数，如 `14.7`，按原值保存，不会四舍五入；颜色用于选曲界面和难度标签。这些信息不影响游玩和成绩。在难度列表中拖动可以调整难度的显示顺序，调整也是一步可以撤销的编辑。
+
 ## 打拍测出 BPM 和偏移
 
 播放歌曲时跟着节拍每拍点一下，至少点 4 次，工作台会给出 BPM 和偏移。点得越多越准；漏点一拍没关系，相隔约两拍的点击会算作两拍。紧跟在上一次后面的双击，以及明显偏离节拍（超过四分之一拍）的点击不计入。结果同时给出点击的稳定程度，偏差大时可以再点一遍。偏移取歌曲开始后的第一拍，可以再按整小节前后调整。BPM 不会自动取整，由你决定保留几位小数后写入谱面。
@@ -861,6 +863,8 @@ Select two versions in the version history to see what was added, removed and ch
 Select notes or judgment lines, copy them, switch to another difficulty and paste at the cursor. A whole judgment line comes with its animations and notes, and line notes copied on their own go on the judgment line you pick. You can undo a paste in one step, and the pasted notes are edited independently of the originals from then on. Copied judgment lines lose their parent line, and the workbench lists them so you can assign a parent again. To start a new difficulty, you can also copy a whole existing one.
 
 You can also import a difficulty from another project. It comes with the music, cover, video and judgment line textures it uses: a file keeps its path when the current project has nothing there, and goes into an `imported/<difficulty ID>/` folder when another file is already there, so nothing is overwritten. When the ID of the difficulty or a resource is taken, URG adds `-2`, `-3` and so on, and lists the ID each resource ended up with. Copying a difficulty within the project uses the project's resources and adds no files. Importing and copying are each one edit that you can undo in one step. To share a single difficulty, you can save it as a project of its own: it keeps the song information and brings only the music, cover, video and textures that difficulty uses.
+
+Each difficulty has a name, a level, a constant and a colour. Write the constant as a decimal or a fraction, such as `14.7`; it is kept exactly as written and never rounded. The colour is used on the song select screen and the difficulty tags. None of these change how the chart plays or its scores. Drag a difficulty in the difficulty list to change the order difficulties are shown in; this is an edit you can undo too.
 
 ## Find the BPM and offset by tapping
 

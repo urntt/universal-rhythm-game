@@ -309,6 +309,32 @@
                     "type": "string",
                     "description": "Who made the chart."
                 },
+                "constant": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/Rational"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The difficulty constant, such as `14.7`, a finer measure than the level that ratings and sorting use (D269).\nIt does not affect play."
+                },
+                "color": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "items": {
+                        "type": "integer",
+                        "format": "uint8",
+                        "minimum": 0,
+                        "maximum": 255
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "The color the difficulty is shown in, as red, green and blue from 0 to 255 (D269), or `None` for the\nplayer's color for its name or place."
+                },
                 "music": {
                     "type": [
                         "string",
@@ -367,6 +393,11 @@
             ],
             "description": "One playable chart of the song, such as one difficulty."
         },
+        "Rational": {
+            "description": "An exact number: an integer (`\"3\"`), a fraction (`\"1/3\"`) or a finite decimal (`\"-0.25\"`).",
+            "type": "string",
+            "pattern": "^-?[0-9]+(/[0-9]+|\\.[0-9]+)?$"
+        },
         "Timing": {
             "type": "object",
             "properties": {
@@ -391,11 +422,6 @@
                 "tempo"
             ],
             "description": "How chart beats map to the song audio."
-        },
-        "Rational": {
-            "description": "An exact number: an integer (`\"3\"`), a fraction (`\"1/3\"`) or a finite decimal (`\"-0.25\"`).",
-            "type": "string",
-            "pattern": "^-?[0-9]+(/[0-9]+|\\.[0-9]+)?$"
         },
         "TempoMap": {
             "type": "array",

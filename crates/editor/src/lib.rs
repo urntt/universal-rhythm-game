@@ -142,7 +142,16 @@ pub enum Edit {
     /// Replaces the chart with the same ID by this one, in its place among the charts, for example after its notes
     /// were edited as text (D243). The object IDs inside it are kept, so notes that kept their IDs stay selected.
     ReplaceChart(Box<Chart>),
-    /// Replaces a chart's name, level, designer and the resources it uses. Each resource it names must exist.
+    /// Moves a chart to `index` among the charts, the order difficulties are listed in (D269), counting from 0 after
+    /// it is taken out; an index past the end moves it to the end.
+    MoveChart {
+        /// The chart ID.
+        chart: String,
+        /// Where it goes.
+        index: usize,
+    },
+    /// Replaces a chart's name, level, designer, constant, color and the resources it uses. Each resource it names
+    /// must exist.
     SetChartInfo {
         /// The chart ID.
         chart: String,
@@ -249,6 +258,12 @@ pub struct ChartInfo {
     /// Who made the chart.
     #[serde(default)]
     pub designer: String,
+    /// The difficulty constant, such as `14.7` (D269).
+    #[serde(default)]
+    pub constant: Option<Rational>,
+    /// The color the difficulty is shown in (D269).
+    #[serde(default)]
+    pub color: Option<[u8; 3]>,
     /// The resource ID of the audio.
     #[serde(default)]
     pub music: Option<String>,
@@ -267,6 +282,8 @@ impl ChartInfo {
             name: chart.name.clone(),
             level: chart.level.clone(),
             designer: chart.designer.clone(),
+            constant: chart.constant,
+            color: chart.color,
             music: chart.music.clone(),
             illustration: chart.illustration.clone(),
             video: chart.video.clone(),
@@ -279,6 +296,8 @@ impl ChartInfo {
         chart.name = self.name;
         chart.level = self.level;
         chart.designer = self.designer;
+        chart.constant = self.constant;
+        chart.color = self.color;
         chart.music = self.music;
         chart.illustration = self.illustration;
         chart.video = self.video;
@@ -897,6 +916,21 @@ impl Project {
                 }
                 push(&mut self.document, Op::RemoveChart { index });
                 push(&mut self.document, Op::InsertChart { index, chart });
+            }
+            Edit::MoveChart { chart, index } => {
+                let from = self.chart_index(&chart)?;
+                let to = index.min(self.document.charts.len() - 1);
+                if from != to {
+                    let moved = Box::new(self.document.charts[from].clone());
+                    push(&mut self.document, Op::RemoveChart { index: from });
+                    push(
+                        &mut self.document,
+                        Op::InsertChart {
+                            index: to,
+                            chart: moved,
+                        },
+                    );
+                }
             }
             Edit::SetChartInfo { chart, info } => {
                 let chart = self.chart_index(&chart)?;

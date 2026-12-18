@@ -164,6 +164,31 @@
                     "properties": {
                         "edit": {
                             "type": "string",
+                            "const": "move_chart"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "index": {
+                            "type": "integer",
+                            "format": "uint",
+                            "minimum": 0,
+                            "description": "Where it goes."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "index"
+                    ],
+                    "description": "Moves a chart to `index` among the charts, the order difficulties are listed in (D269), counting from 0 after\nit is taken out; an index past the end moves it to the end."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
                             "const": "set_chart_info"
                         },
                         "chart": {
@@ -180,7 +205,7 @@
                         "chart",
                         "info"
                     ],
-                    "description": "Replaces a chart's name, level, designer and the resources it uses. Each resource it names must exist."
+                    "description": "Replaces a chart's name, level, designer, constant, color and the resources it uses. Each resource it names\nmust exist."
                 },
                 {
                     "$ref": "#/$defs/Resource",
@@ -2018,6 +2043,32 @@
                     "type": "string",
                     "description": "Who made the chart."
                 },
+                "constant": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/Rational"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The difficulty constant, such as `14.7`, a finer measure than the level that ratings and sorting use (D269).\nIt does not affect play."
+                },
+                "color": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "items": {
+                        "type": "integer",
+                        "format": "uint8",
+                        "minimum": 0,
+                        "maximum": 255
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "The color the difficulty is shown in, as red, green and blue from 0 to 255 (D269), or `None` for the\nplayer's color for its name or place."
+                },
                 "music": {
                     "type": [
                         "string",
@@ -2093,6 +2144,34 @@
                     "type": "string",
                     "description": "Who made the chart.",
                     "default": ""
+                },
+                "constant": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/Rational"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The difficulty constant, such as `14.7` (D269).",
+                    "default": null
+                },
+                "color": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "items": {
+                        "type": "integer",
+                        "format": "uint8",
+                        "minimum": 0,
+                        "maximum": 255
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "The color the difficulty is shown in (D269).",
+                    "default": null
                 },
                 "music": {
                     "type": [

@@ -769,6 +769,8 @@ fn resources_and_chart_info_change_in_one_step() {
         name: "Master".into(),
         level: "13+".into(),
         designer: "Alice".into(),
+        constant: Some(Rational::new(137, 10).expect("a constant")),
+        color: Some([160, 64, 255]),
         music: Some("music".into()),
         ..ChartInfo::default()
     };
@@ -1042,4 +1044,51 @@ fn a_preview_needs_a_view_it_can_show_and_a_real_start() {
     ));
     let json = serde_json::to_string(&Start::At { seconds: 2.0 }).expect("json");
     assert_eq!(json, r#"{"from":"at","seconds":2.0}"#);
+}
+
+#[test]
+fn charts_move_to_another_place_in_the_list() {
+    let mut project = project();
+    project
+        .apply(
+            "Add",
+            [Edit::AddChart(Box::new(Chart::new("third", Rational::from(120))))],
+        )
+        .expect("applies");
+    let order =
+        |project: &Project| -> Vec<String> { project.document().charts.iter().map(|chart| chart.id.clone()).collect() };
+    project
+        .apply(
+            "Move",
+            [Edit::MoveChart {
+                chart: "third".into(),
+                index: 0,
+            }],
+        )
+        .expect("applies");
+    assert_eq!(order(&project), ["third", "ring", "lines"]);
+    project
+        .apply(
+            "Move",
+            [Edit::MoveChart {
+                chart: "third".into(),
+                index: 99,
+            }],
+        )
+        .expect("applies");
+    assert_eq!(order(&project), ["ring", "lines", "third"]);
+    project.undo();
+    assert_eq!(order(&project), ["third", "ring", "lines"]);
+    project.undo();
+    assert_eq!(order(&project), ["ring", "lines", "third"]);
+    assert_eq!(
+        project.apply(
+            "Move",
+            [Edit::MoveChart {
+                chart: "missing".into(),
+                index: 0
+            }]
+        ),
+        Err(EditError::ChartNotFound("missing".into()))
+    );
 }

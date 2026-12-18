@@ -136,6 +136,14 @@ pub struct Chart {
     /// Who made the chart.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub designer: String,
+    /// The difficulty constant, such as `14.7`, a finer measure than the level that ratings and sorting use (D269).
+    /// It does not affect play.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constant: Option<Rational>,
+    /// The color the difficulty is shown in, as red, green and blue from 0 to 255 (D269), or `None` for the
+    /// player's color for its name or place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
     /// The resource ID of the audio this chart is timed against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub music: Option<String>,
@@ -172,6 +180,8 @@ impl Chart {
             name: String::new(),
             level: String::new(),
             designer: String::new(),
+            constant: None,
+            color: None,
             music: None,
             illustration: None,
             video: None,

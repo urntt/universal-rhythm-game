@@ -150,6 +150,10 @@ fn every_edit() -> Vec<Edit> {
             chart: line_chart.id.clone(),
             id: line_note.id,
         },
+        Edit::MoveChart {
+            chart: line_chart.id.clone(),
+            index: 0,
+        },
     ]
 }
 

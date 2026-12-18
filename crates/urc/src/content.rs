@@ -5,7 +5,7 @@
 //! The hash is the SHA-256 of a canonical JSON form of the chart, after [`CONTENT_HASH_VERSION`] and a line break,
 //! in lowercase hexadecimal. The canonical form leaves out:
 //!
-//! - the chart's ID, display name, level, designer, music, cover and background video;
+//! - the chart's ID, display name, level, designer, constant, color, music, cover and background video;
 //! - every object ID, with a line's parent given by the parent's place among the lines instead;
 //! - how a tap is drawn (round or star), whether a slide head is drawn as a star or a tap, and Touch fireworks;
 //! - line names, textures, draw order, colors, text events, and the drawn size and hit sound of line notes;
@@ -65,6 +65,8 @@ fn playable(chart: &Chart) -> Value {
     chart.name.clear();
     chart.level.clear();
     chart.designer.clear();
+    chart.constant = None;
+    chart.color = None;
     chart.music = None;
     chart.illustration = None;
     chart.video = None;
@@ -252,6 +254,8 @@ mod tests {
         );
         second.name = "Expert".to_owned();
         second.designer = "Someone".to_owned();
+        second.constant = Some(Rational::new(147, 10).unwrap());
+        second.color = Some([255, 0, 0]);
         second.music = Some("song".to_owned());
         assert_eq!(first.content_hash(), second.content_hash());
         let hash = first.content_hash();
