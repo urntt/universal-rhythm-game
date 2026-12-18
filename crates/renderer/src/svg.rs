@@ -16,6 +16,7 @@
 //! that close in, with a ring once its time comes, which a Touch Hold fills around as it is held. Guide circles are
 //! drawn faintly.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use urg_urc::Chart;
@@ -51,7 +52,9 @@ pub fn lines_svg(
     textures: &[Option<Texture>],
 ) -> String {
     let mut svg = lines_open(width, height, textures);
-    lines_frame(&mut svg, frame, effects, width, height, textures);
+    let mut tints = BTreeSet::new();
+    lines_frame(&mut svg, frame, effects, width, height, textures, &mut tints);
+    tint_filters(&mut svg, &tints);
     svg.push_str(CLOSE);
     svg
 }
@@ -105,7 +108,8 @@ fn lines_open(width: f64, height: f64, textures: &[Option<Texture>]) -> String {
 }
 
 /// Writes the lines, notes and effects of one frame of a `width` × `height` canvas. Notes wholly outside the canvas
-/// are left out, which keeps pictures of charts with many notes far along their lines small.
+/// are left out, which keeps pictures of charts with many notes far along their lines small. The colors that tint a
+/// texture are added to `tints`, for [`tint_filters`] to define once.
 fn lines_frame(
     svg: &mut String,
     frame: &Frame,
@@ -113,6 +117,7 @@ fn lines_frame(
     width: f64,
     height: f64,
     textures: &[Option<Texture>],
+    tints: &mut BTreeSet<[u8; 3]>,
 ) {
     for line in &frame.lines {
         if line.opacity <= 0.0 {
@@ -131,9 +136,17 @@ fn lines_frame(
         let has_texture = textures.get(line.line).is_some_and(Option::is_some);
         match &line.look.text {
             None if has_texture => {
+                // Phira multiplies a texture by the line's color, or by white when the line has none (D325).
+                let tint = match line.look.color {
+                    Some(tint) if tint != [u8::MAX; 3] => {
+                        tints.insert(tint);
+                        format!(r#" filter="url(#tint-{})""#, &hex(tint)[1..])
+                    }
+                    _ => String::new(),
+                };
                 let _ = write!(
                     svg,
-                    r##"<use href="#texture-{}" transform="scale({},{})"/>"##,
+                    r##"<use href="#texture-{}" transform="scale({},{})"{tint}/>"##,
                     line.line,
                     number(line.look.scale_x),
                     number(-line.look.scale_y),
@@ -569,6 +582,30 @@ fn base64(bytes: &[u8]) -> String {
     text
 }
 
+/// Defines a filter for each color in `tints` that multiplies what it is applied to by that color, as a tinted
+/// texture is drawn (D325). The colors are multiplied as they are stored, without turning them into linear light.
+fn tint_filters(svg: &mut String, tints: &BTreeSet<[u8; 3]>) {
+    if tints.is_empty() {
+        return;
+    }
+    svg.push_str("<defs>");
+    for &tint in tints {
+        let [red, green, blue] = tint.map(|channel| fine(f64::from(channel) / f64::from(u8::MAX)));
+        let _ = write!(
+            svg,
+            concat!(
+                r#"<filter id="tint-{}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" "#,
+                r#"values="{} 0 0 0 0 0 {} 0 0 0 0 0 {} 0 0 0 0 0 1 0"/></filter>"#
+            ),
+            &hex(tint)[1..],
+            red,
+            green,
+            blue,
+        );
+    }
+    svg.push_str("</defs>");
+}
+
 /// The most frames an animated picture holds (D323): two minutes at 30 frames per second.
 pub const MAX_ANIMATION_FRAMES: usize = 3600;
 
@@ -584,11 +621,13 @@ pub fn lines_animation(
     textures: &[Option<Texture>],
 ) -> String {
     let mut svg = lines_open(width, height, textures);
+    let mut tints = BTreeSet::new();
     for (index, (frame, effects)) in frames.iter().enumerate() {
         open_step(&mut svg, index, frames.len(), fps);
-        lines_frame(&mut svg, frame, effects, width, height, textures);
+        lines_frame(&mut svg, frame, effects, width, height, textures, &mut tints);
         svg.push_str("</g>");
     }
+    tint_filters(&mut svg, &tints);
     svg.push_str(CLOSE);
     svg
 }
@@ -714,7 +753,9 @@ mod tests {
                     {"type": 3, "startTime": [2, 0, 1], "endTime": [2, 0, 1], "positionX": 100, "above": 1,
                     "isFake": 0, "speed": 1, "size": 1, "yOffset": 0, "visibleTime": 999, "alpha": 255}],
                  "eventLayers": [{"speedEvents": [{"start": 10, "end": 10, "startTime": [0, 0, 1],
-                    "endTime": [0, 0, 1]}]}]},
+                    "endTime": [0, 0, 1]}]}],
+                 "extended": {"colorEvents": [{"start": [255, 0, 16], "end": [255, 0, 16], "startTime": [0, 0, 1],
+                    "endTime": [0, 0, 1]}]}},
                 {"notes": [], "Texts": "", "extended": {"textEvents": [{"start": "A < B", "end": "A < B",
                     "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]}, "eventLayers": [{}]}
             ]}"#;
@@ -762,6 +803,26 @@ mod tests {
             after.matches("<circle").count(),
             2,
             "both notes left an effect: {after}"
+        );
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&[3, 0, 2, 0]);
+        let textures = [Texture::embedded(&gif), None];
+        let textured = lines_svg(&scene.auto_frame(0.5), &[], width, height, &textures);
+        assert!(textured.contains(r##"<use href="#texture-0""##), "{textured}");
+        assert!(
+            textured.contains(r##"filter="url(#tint-ff0010)""##),
+            "the texture takes the line's color: {textured}"
+        );
+        assert!(
+            textured.contains(r#"values="1 0 0 0 0 0 0 0 0 0 0 0 0.062745 0 0 0 0 0 1 0""#),
+            "{textured}"
+        );
+        let frames = [0.5, 0.6].map(|at| (scene.auto_frame(at), Vec::new()));
+        let animation = lines_animation(&frames, width, height, 10.0, &textures);
+        assert_eq!(
+            animation.matches(r#"<filter id="tint-ff0010""#).count(),
+            1,
+            "each tint is defined once: {animation}"
         );
     }
 
