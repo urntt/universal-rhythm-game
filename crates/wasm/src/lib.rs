@@ -1864,9 +1864,10 @@ impl Chart {
             .collect())
     }
 
-    /// The judgment lines of a chart ready to say what is drawn at each moment (`urg_renderer::lines::LineScene`,
-    /// D293, D296), for [`line_frame`], drawn with the visual mods of the JSON array `mods` (D312), as
-    /// [`scene_visuals`] reads them. See [`Chart::chart`] for how the chart is picked.
+    /// The judgment lines of a chart ready to say what is drawn at each moment (`urg_renderer::lines::LineScene`, D293,
+    /// D296), for [`line_frame`], drawn with the visual mods of the JSON array `mods` (D312), as [`scene_visuals`]
+    /// reads them. A negative line opacity is read as PhiEditor's codes when the chart asks for it, as a PEC chart that
+    /// uses them does (`urg_format_pbc::has_alpha_codes`, D314). See [`Chart::chart`] for how the chart is picked.
     ///
     /// # Errors
     ///
@@ -1880,7 +1881,11 @@ impl Chart {
         let chart = self.chart(chart)?;
         let visuals = scene_visuals(mods)?;
         urg_renderer::lines::LineScene::new(chart)
-            .map(|scene| scene.with_visuals(visuals))
+            .map(|scene| {
+                scene
+                    .with_visuals(visuals)
+                    .with_alpha_codes(urg_format_pbc::has_alpha_codes(chart))
+            })
             .ok_or_else(|| ApiError::NoLines(chart.id.clone()))
     }
 

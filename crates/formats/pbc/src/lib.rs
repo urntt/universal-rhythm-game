@@ -48,6 +48,29 @@ pub const FORMAT_ID: &str = "pbc";
 /// The version of the data this crate keeps in the `pbc` extension namespace.
 pub const EXTENSION_VERSION: u32 = 1;
 
+/// The key under the `pbc` extension namespace that says whether a negative line opacity is read as PhiEditor's
+/// codes, Phira's `pe_alpha_extension` setting: Phira turns it on for every PEC chart.
+pub const ALPHA_CODES_KEY: &str = "peAlphaExtension";
+
+/// Whether the chart asks for a negative line opacity to be read as PhiEditor's codes (D314): its `pbc` extension
+/// has [`ALPHA_CODES_KEY`] on, as a PBC chart with Phira's setting on, or a PEC chart that uses the codes, has it.
+pub fn has_alpha_codes(chart: &Chart) -> bool {
+    chart
+        .extensions
+        .object(FORMAT_ID)
+        .and_then(|data| data.get(ALPHA_CODES_KEY))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// Marks the chart as asking for a negative line opacity to be read as PhiEditor's codes, keeping the rest of its
+/// `pbc` extension (D314).
+pub fn mark_alpha_codes(chart: &mut Chart) {
+    let mut data = chart.extensions.object(FORMAT_ID).cloned().unwrap_or_default();
+    data.insert(ALPHA_CODES_KEY.into(), Value::Bool(true));
+    chart.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
+}
+
 /// Phira plays every binary chart at this tempo, so a beat is a second.
 const BPM: i64 = 60;
 
@@ -779,7 +802,7 @@ impl ChartFormat for Pbc {
         let settings = &raw.settings;
         let mut data = Map::new();
         for (key, value, default) in [
-            ("peAlphaExtension", settings.pe_alpha_extension, false),
+            (ALPHA_CODES_KEY, settings.pe_alpha_extension, false),
             ("holdPartialCover", settings.hold_partial_cover, false),
             ("lineReferenceYAxis", settings.line_reference_y_axis, false),
         ] {

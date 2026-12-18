@@ -323,3 +323,45 @@ fn visual_mods_veil_notes_by_their_distance_resize_them_and_hide_lines() {
     assert!(close(plain.frame(1.0, |_| Played::Waiting).lines[0].opacity, 1.0));
     assert_eq!(plain.visuals(), &Visuals::default());
 }
+
+#[test]
+fn negative_line_opacity_reads_as_phieditor_codes_when_asked() {
+    // A line at speed 10 that does not cover what is below it, with the opacity `alpha` in URC's units.
+    let line = |alpha: f64| {
+        let speed = r#""speedEvents": [{"start": 10.0, "end": 10.0, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]"#;
+        format!(
+            r#", "isCover": 0, "eventLayers": [{{{speed}, "alphaEvents": [{{"start": {alpha}, "end": {alpha},
+            "startTime": [0, 0, 1], "endTime": [0, 0, 1]}}]}}]"#
+        )
+    };
+    let notes = |alpha: f64, codes: bool, at: f64| {
+        let fields = line(alpha);
+        let chart = chart(&[(&fields, &[""])]);
+        let scene = LineScene::new(&chart).unwrap().with_alpha_codes(codes);
+        assert_eq!(scene.has_alpha_codes(), codes);
+        scene.frame(at, |_| Played::Waiting).notes
+    };
+    // Without the codes, any negative opacity hides the notes; with them, -1 still does.
+    for alpha in [-255.0, -510.0, -100.0, -26_775.0] {
+        assert!(notes(alpha, false, 1.0).is_empty(), "{alpha}");
+    }
+    assert!(notes(-255.0, true, 1.0).is_empty());
+    assert!(notes(-300.0, true, 1.0).is_empty());
+    // Between -1 and 0, and codes Phira does not know, the notes are drawn.
+    assert_eq!(notes(-100.0, true, 1.0).len(), 1);
+    assert_eq!(notes(-255.0 * 7.0, true, 1.0).len(), 1);
+    // -2 draws them as on a covering line: a note past its time fades out.
+    let fading = notes(-510.0, true, 2.0 + FADE_OUT / 2.0);
+    assert!(close(fading[0].opacity, 0.5), "{fading:?}");
+    // The same note on the same line at opacity 0 is still drawn whole, below the line.
+    assert!(close(notes(0.0, true, 2.0 + FADE_OUT / 2.0)[0].opacity, 1.0));
+    // -105 shows each note only from half a beat before its beat 4.
+    assert!(notes(-105.0 * 255.0, true, 1.0).is_empty());
+    assert!(notes(-105.0 * 255.0, true, 1.7).is_empty());
+    assert_eq!(notes(-105.0 * 255.0, true, 1.8).len(), 1);
+    assert!(
+        !LineScene::new(&chart(&[(&line(0.0), &[""])]))
+            .unwrap()
+            .has_alpha_codes()
+    );
+}

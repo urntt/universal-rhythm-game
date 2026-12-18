@@ -18,7 +18,11 @@
 //! - A Tap, Drag or Flick that was played is not drawn. A Hold is drawn until its end: its body from its head, or
 //!   from the line once its time has passed, to its end, and its head only before its time. A Hold that was missed
 //!   is drawn at half its opacity.
-//! - The notes of a line whose opacity is below 0 are not drawn.
+//! - The notes of a line whose opacity is below 0 are not drawn. A scene made [`LineScene::with_alpha_codes`] reads
+//!   a negative opacity as PhiEditor's codes, as Phira reads them for PEC charts and PBC charts that ask for it
+//!   (D314): with `w` the whole part of minus the opacity in PEC units (URC's divided by 255), 1 hides the notes,
+//!   2 draws them as on a covering line, 100 to 999 draws each note only from (`w` − 100) ÷ 10 beats before its
+//!   beat, and any other value draws them as usual.
 //! - Notes are listed in the order they are drawn: Holds, then Drags, then Taps, then Flicks, each by their line's
 //!   `z_order`.
 //!
@@ -62,6 +66,7 @@ pub struct LineScene {
     /// Line indices by `z_order`, keeping chart order for equal ones.
     order: Vec<usize>,
     visuals: Visuals,
+    has_alpha_codes: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -76,6 +81,8 @@ struct SceneLine {
 struct SceneNote {
     /// The note's place in its line's notes.
     index: usize,
+    /// The note's beat.
+    beat: f64,
     time: f64,
     end_time: f64,
     /// The distance the line has scrolled at the note's beat, and at its end.
@@ -167,6 +174,7 @@ impl LineScene {
                     .enumerate()
                     .map(|(index, note)| SceneNote {
                         index,
+                        beat: note.beat.to_f64(),
                         time: timeline.seconds_at(note.beat),
                         end_time: timeline.seconds_at(note.end_beat),
                         distance: scroll.distance(note.beat),
@@ -189,6 +197,7 @@ impl LineScene {
             lines,
             order,
             visuals: Visuals::default(),
+            has_alpha_codes: false,
         })
     }
 
@@ -200,6 +209,21 @@ impl LineScene {
     pub fn with_visuals(mut self, visuals: Visuals) -> Self {
         self.visuals = visuals;
         self
+    }
+
+    /// The same scene, reading a line's negative opacity as PhiEditor's codes when `has_alpha_codes` (D314), as the
+    /// module describes them: the host turns them on for a PEC chart, or a PBC chart that asks for them, as Phira
+    /// does.
+    #[must_use]
+    pub fn with_alpha_codes(mut self, has_alpha_codes: bool) -> Self {
+        self.has_alpha_codes = has_alpha_codes;
+        self
+    }
+
+    /// Whether the scene reads a line's negative opacity as PhiEditor's codes.
+    #[must_use]
+    pub fn has_alpha_codes(&self) -> bool {
+        self.has_alpha_codes
     }
 
     /// The visual mods the scene is drawn with.
@@ -236,7 +260,8 @@ impl LineScene {
             let line = &self.playfield.lines[index];
             let pose = self.poser.pose(index, rational);
             let look = look(line, rational);
-            if look.alpha >= 0.0 {
+            let code = alpha_code(look.alpha, self.has_alpha_codes);
+            if code != AlphaCode::Hidden {
                 let scene = &self.lines[index];
                 let scrolled = scene.scroll.distance_f64(beat);
                 let context = NoteContext {
@@ -247,9 +272,15 @@ impl LineScene {
                     incline: look.incline.to_radians().sin(),
                     scrolled,
                     width: self.playfield.canvas_width,
+                    covers: line.is_cover || code == AlphaCode::Covering,
                 };
                 let reach = VEIL_REACH * self.playfield.canvas_height;
                 notes.extend(scene.notes.iter().filter_map(|note| {
+                    if let AlphaCode::AppearsWithin(beats) = code
+                        && note.beat - beats > beat
+                    {
+                        return None;
+                    }
                     let mut drawn = context.draw(note, played(line, note))?;
                     if !self.visuals.veils.is_empty() && reach > 0.0 {
                         let approach = 1.0 - drawn.above.abs() / reach;
@@ -293,6 +324,41 @@ fn kind_order(kind: LineNoteKind) -> u8 {
 }
 
 /// What every note of one line shares in one frame.
+/// What a line's opacity says about drawing its notes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum AlphaCode {
+    /// The notes are drawn as usual.
+    Shown,
+    /// The notes are not drawn.
+    Hidden,
+    /// The notes are drawn as on a covering line.
+    Covering,
+    /// Each note is drawn only from this many beats before its beat.
+    AppearsWithin(f64),
+}
+
+/// What the line opacity `alpha`, in URC's units, says about drawing the line's notes, with or without PhiEditor's
+/// codes (D314).
+fn alpha_code(alpha: f64, has_codes: bool) -> AlphaCode {
+    if alpha >= 0.0 {
+        return AlphaCode::Shown;
+    }
+    if !has_codes || alpha.is_nan() {
+        return AlphaCode::Hidden;
+    }
+    // URC keeps PEC's negative opacity times 255.
+    let code = (-alpha / 255.0).floor();
+    if code == 1.0 {
+        AlphaCode::Hidden
+    } else if code == 2.0 {
+        AlphaCode::Covering
+    } else if (100.0..1000.0).contains(&code) {
+        AlphaCode::AppearsWithin((code - 100.0) / 10.0)
+    } else {
+        AlphaCode::Shown
+    }
+}
+
 struct NoteContext<'a> {
     at: f64,
     line: &'a JudgeLine,
@@ -303,6 +369,8 @@ struct NoteContext<'a> {
     /// The distance the line has scrolled now.
     scrolled: f64,
     width: f64,
+    /// Whether notes are drawn as on a covering line.
+    covers: bool,
 }
 
 impl NoteContext<'_> {
@@ -322,7 +390,7 @@ impl NoteContext<'_> {
         let at_distance = to_note + note.y_offset;
         let speed = note.speed * control(&controls.y, at_distance);
         let base = to_note * speed;
-        let covers = self.line.is_cover;
+        let covers = self.covers;
         if covers {
             let is_gone = at - FADE_OUT >= scene.time || note.is_fake && at >= scene.time;
             if !is_hold && is_gone {

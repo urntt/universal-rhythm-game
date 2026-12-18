@@ -3594,6 +3594,19 @@ fn line_frames_say_what_is_drawn_as_the_notes_are_played() {
     }
     let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,E\n", None).expect("a Simai chart reads");
     assert!(matches!(ring.line_scene(None, None), Err(crate::ApiError::NoLines(_))));
+    assert!(!scene.has_alpha_codes());
+    // A PEC line at -2 covers what is below it rather than hiding its notes.
+    let pec = Chart::read(
+        b"0\nbp 0 120\ncv 0 0 7\nca 0 0 -2\nn1 0 4 1024 1 0\n",
+        Some(crate::Format::Pec),
+    )
+    .expect("a PEC chart reads");
+    let coded = pec.line_scene(None, None).expect("the chart has lines");
+    assert!(coded.has_alpha_codes());
+    assert_eq!(
+        crate::line_frame(&coded, 1.0, Some("{}")).expect("a frame").notes.len(),
+        1
+    );
 }
 
 #[test]

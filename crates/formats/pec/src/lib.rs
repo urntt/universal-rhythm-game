@@ -126,6 +126,8 @@ struct Reader {
     lines: Vec<PecLine>,
     tempo: Vec<(Rational, Rational, u32)>,
     last_note: Option<(usize, usize)>,
+    /// Whether a line opacity is one of PhiEditor's codes other than -1.
+    has_alpha_codes: bool,
 }
 
 fn at(line: u32) -> Location {
@@ -378,10 +380,11 @@ impl Reader {
             previous_end = Some(event.end);
             let value = property.to_rpe(event.value);
             if property == Property::Alpha && event.value < 0.0 && (-event.value).floor() != 1.0 {
+                self.has_alpha_codes = true;
                 self.warn(
                     "pec.alpha_extension",
-                    "negative opacity other than -1 hides only some notes in Phira's PEC reader; RPE hides all notes \
-                     of the line",
+                    "negative opacity other than -1 is a PhiEditor code that hides only some notes; URG keeps it for \
+                     PEC and PBC, but RPE hides all notes of the line",
                     event.line,
                 );
             }
@@ -468,6 +471,7 @@ impl ChartFormat for Pec {
             lines: Vec::new(),
             tempo: Vec::new(),
             last_note: None,
+            has_alpha_codes: false,
         };
         let mut offset = None;
         for (number_index, text) in text.lines().enumerate() {
@@ -589,6 +593,11 @@ impl ChartFormat for Pec {
             lines,
             ..LinePlayfield::default()
         });
+        // Phira reads every PEC chart with PhiEditor's opacity codes on; marking the charts that use them keeps
+        // their meaning when they are saved as URC or written as PBC (D314).
+        if reader.has_alpha_codes {
+            urg_format_pbc::mark_alpha_codes(&mut chart);
+        }
         let mut document = Document::new();
         document.charts.push(chart);
         Ok(ImportOutput {
@@ -785,6 +794,9 @@ mod tests {
         assert_eq!(number_of(&lines[0].layers[0].alpha[0].to), -255.0);
         assert_eq!(number_of(&lines[1].layers[0].alpha[0].to), -637.5);
         assert_eq!(codes(&output), ["pec.alpha_extension"]);
+        assert!(urg_format_pbc::has_alpha_codes(&output.document.charts[0]));
+        let plain = read("0\nbp 0 120\nca 0 0 -1\n");
+        assert!(!urg_format_pbc::has_alpha_codes(&plain.document.charts[0]));
     }
 
     #[test]

@@ -477,6 +477,7 @@ name = "urg-format-pec"
 version = "0.1.0-alpha.1"
 dependencies = [
  "urg-core",
+ "urg-format-pbc",
  "urg-format-rpe",
  "urg-urc",
 ]

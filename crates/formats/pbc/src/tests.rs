@@ -319,6 +319,20 @@ fn reads_timing_and_settings() {
     assert_eq!(settings.get("holdPartialCover"), Some(&Value::from(true)));
     assert_eq!(settings.get("lineLengthScale"), Some(&Value::from(1.5)));
     assert_eq!(settings.len(), 2);
+    assert!(!crate::has_alpha_codes(chart));
+}
+
+#[test]
+fn marking_alpha_codes_keeps_the_other_settings_and_writes_phiras_setting() {
+    let mut document = imported(&sample()).document;
+    let chart = &mut document.charts[0];
+    crate::mark_alpha_codes(chart);
+    assert!(crate::has_alpha_codes(chart));
+    let settings = chart.extensions.object(FORMAT_ID).unwrap();
+    assert_eq!(settings.get("holdPartialCover"), Some(&Value::from(true)));
+    assert_eq!(settings.len(), 3);
+    let back = imported(&exported(&document).bytes);
+    assert!(crate::has_alpha_codes(&back.document.charts[0]));
 }
 
 #[test]
