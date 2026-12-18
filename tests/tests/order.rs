@@ -10,11 +10,20 @@ use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
-use urg_urc::{Chart, ChartFormat};
+use urg_urc::{Chart, ChartFormat, Document, ExportOptions};
 
-fn charts(format: &dyn ChartFormat, path: &str) -> Vec<Chart> {
+fn document(format: &dyn ChartFormat, path: &str) -> Document {
     let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("samples").join(path)).expect("a sample");
-    format.import(&bytes).expect("the sample reads").document.charts
+    format.import(&bytes).expect("the sample reads").document
+}
+
+/// `document` written in `format` and read back.
+fn written(format: &dyn ChartFormat, document: &Document) -> Document {
+    let bytes = format
+        .export(document, &ExportOptions::default())
+        .expect("it writes")
+        .bytes;
+    format.import(&bytes).expect("what was written reads").document
 }
 
 /// `items` in a shuffled order that keeps items with the same key in their order: the positions are shuffled, and
@@ -83,11 +92,26 @@ fn reordered(chart: &Chart, seed: u64) -> Chart {
     chart
 }
 
-/// Debug lines of `items`, sorted, so that lists in another order compare equal.
+/// Debug lines of `items` without their object IDs, sorted, so that lists in another order compare equal. IDs go,
+/// because a file without IDs is given them in the order it lists its notes.
 fn sorted<T: std::fmt::Debug>(items: &[T]) -> Vec<String> {
-    let mut lines: Vec<String> = items.iter().map(|item| format!("{item:?}")).collect();
+    let mut lines: Vec<String> = items.iter().map(|item| without_ids(&format!("{item:?}"))).collect();
     lines.sort();
     lines
+}
+
+fn without_ids(text: &str) -> String {
+    const ID: &str = "id: ObjectId(";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(ID) {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + ID.len()..];
+        let close = after.find(')').map_or(after.len(), |close| close + 1);
+        rest = after[close..].strip_prefix(", ").unwrap_or(&after[close..]);
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Every half second of the first minute.
@@ -165,12 +189,24 @@ fn same_auto_play(chart: &Chart, listed: &Chart) {
     }
 }
 
+/// Reads, draws, auto plays and writes the sample in shuffled orders: each must match the sample as it is, and what
+/// the writer makes of it must match what the writer makes of the sample.
 fn check(format: &dyn ChartFormat, path: &str) {
-    for chart in charts(format, path) {
-        for seed in 1..=8 {
-            let listed = reordered(&chart, seed);
-            same_pictures(&chart, &listed);
-            same_auto_play(&chart, &listed);
+    let document = document(format, path);
+    let sample_written = written(format, &document);
+    for seed in 1..=8 {
+        let mut listed = document.clone();
+        for chart in &mut listed.charts {
+            *chart = reordered(chart, seed);
+        }
+        for (chart, other) in document.charts.iter().zip(&listed.charts) {
+            same_pictures(chart, other);
+            same_auto_play(chart, other);
+        }
+        let listed_written = written(format, &listed);
+        for (chart, other) in sample_written.charts.iter().zip(&listed_written.charts) {
+            same_pictures(chart, other);
+            same_auto_play(chart, other);
         }
     }
 }
