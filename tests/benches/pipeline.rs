@@ -305,10 +305,12 @@ fn judge(c: &mut Criterion) {
     group.finish();
 }
 
-/// Working out what a judgment-line chart draws (D293): getting the chart ready, and 60 frames spread over the song,
-/// on the chart whose lines move, turn and change speed every beat.
+/// Working out what a judgment-line chart draws (D293): getting the chart ready, and 60 frames and 60 sets of hit
+/// effects (D317) spread over the song, on the chart whose lines move, turn and change speed every beat; and 60
+/// frames of the generated ring chart (D297).
 fn render(c: &mut Criterion) {
     use urg_renderer::lines::LineScene;
+    use urg_renderer::ring::{RingScene, RingSettings};
     let mut group = c.benchmark_group("render");
     for measures in MEASURES {
         let document = Rpe
@@ -324,6 +326,26 @@ fn render(c: &mut Criterion) {
         let length = measures as f64 * 4.0 / 3.0;
         group.throughput(Throughput::Elements(60));
         group.bench_with_input(BenchmarkId::new("frames", measures), &scene, |b, scene| {
+            b.iter(|| {
+                (0..60)
+                    .map(|frame| {
+                        black_box(scene.auto_frame(length * f64::from(frame) / 60.0))
+                            .notes
+                            .len()
+                    })
+                    .sum::<usize>()
+            });
+        });
+        group.bench_with_input(BenchmarkId::new("effects", measures), &scene, |b, scene| {
+            b.iter(|| {
+                (0..60)
+                    .map(|frame| black_box(scene.auto_effects(length * f64::from(frame) / 60.0, 1.0)).len())
+                    .sum::<usize>()
+            });
+        });
+        let ring = simai_document(measures);
+        let ring = RingScene::new(&ring.charts[0], RingSettings::default()).expect("the chart has ring notes");
+        group.bench_with_input(BenchmarkId::new("ring_frames", measures), &ring, |b, scene| {
             b.iter(|| {
                 (0..60)
                     .map(|frame| {
