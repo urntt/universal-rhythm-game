@@ -117,9 +117,9 @@ fn decode_utf16(bytes: &[u8]) -> Option<(String, bool)> {
         [0xfe, 0xff, ..] => u16::from_be_bytes,
         _ => return None,
     };
-    let body = &bytes[2..];
-    let units = body.chunks_exact(2).map(|pair| read([pair[0], pair[1]]));
-    let mut is_valid = body.len().is_multiple_of(2);
+    let (pairs, rest) = bytes[2..].as_chunks::<2>();
+    let units = pairs.iter().map(|pair| read(*pair));
+    let mut is_valid = rest.is_empty();
     let text = char::decode_utf16(units)
         .map(|unit| {
             unit.unwrap_or_else(|_| {
