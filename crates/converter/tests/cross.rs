@@ -653,3 +653,72 @@ fn a_slide_whose_star_gives_way_to_its_own_end_key_becomes_a_lone_star() {
         RingNoteKind::Tap { key, style: urg_urc::ring::TapStyle::Star } if key.number() == 2
     ));
 }
+
+#[test]
+fn ring_round_trip_through_lines_keeps_note_speed_changes() {
+    let text = "&title=T\n&inote_1=(120){4}1,<HS*2>2,3,<HS*0.5>4,E\n";
+    let imported = Simai.import(text.as_bytes()).unwrap();
+    let (mut lines, _) = convert(&imported.document, Target::Lines, Strategy::Strict).unwrap();
+    lines.charts[0].ring = None;
+    let (ring, report) = convert(&lines, Target::Ring, Strategy::Strict).unwrap();
+    let original = &imported.document.charts[0].ring.as_ref().unwrap().speed_changes;
+    assert_eq!(original.len(), 2);
+    assert_eq!(&ring.charts[0].ring.as_ref().unwrap().speed_changes, original);
+    let entry = report
+        .entries
+        .iter()
+        .find(|entry| entry.diagnostic.code == "convert.line_speed_mapped")
+        .expect("the speed changes are reported");
+    assert_eq!(entry.kind, ChangeKind::Cosmetic);
+}
+
+#[test]
+fn line_speeds_become_steps_relative_to_the_first_note() {
+    let taps = (0..4)
+        .map(|beat| format!(r#"{{"type":1,"startTime":[{beat},0,1],"endTime":[{beat},0,1],"positionX":0.0}}"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    let speed = |events: &str| {
+        let imported = Rpe
+            .import(rpe_line(&taps, &format!(r#""speedEvents":[{events}]"#)).as_bytes())
+            .unwrap();
+        let (converted, report) = convert(&imported.document, Target::Ring, Strategy::BestEffort).unwrap();
+        let changes: Vec<(String, String)> = converted.charts[0]
+            .ring
+            .as_ref()
+            .unwrap()
+            .speed_changes
+            .iter()
+            .map(|change| (change.beat.to_string(), change.multiplier.to_string()))
+            .collect();
+        let entry = report
+            .entries
+            .into_iter()
+            .find(|entry| entry.diagnostic.code == "convert.line_speed_mapped");
+        (changes, entry.map(|entry| entry.kind))
+    };
+    // A constant speed is the player's own speed: nothing to change.
+    assert_eq!(
+        speed(r#"{"start":7.0,"end":7.0,"startTime":[0,0,1],"endTime":[8,0,1]}"#),
+        (vec![], None)
+    );
+    // Steps from 8 to 16 and back to 4 are twice and half the first note's speed.
+    let steps = r#"{"start":8.0,"end":8.0,"startTime":[0,0,1],"endTime":[1,0,1]},
+        {"start":16.0,"end":16.0,"startTime":[1,0,1],"endTime":[2,0,1]},
+        {"start":4.0,"end":4.0,"startTime":[2,0,1],"endTime":[8,0,1]}"#;
+    assert_eq!(
+        speed(steps),
+        (
+            vec![("1".to_owned(), "2".to_owned()), ("2".to_owned(), "1/2".to_owned())],
+            Some(ChangeKind::Cosmetic)
+        )
+    );
+    // A speed that grows during an event takes its middle value, and a reversed speed is left out.
+    let eased = r#"{"start":10.0,"end":10.0,"startTime":[0,0,1],"endTime":[1,0,1]},
+        {"start":10.0,"end":30.0,"startTime":[1,0,1],"endTime":[3,0,1]},
+        {"start":-5.0,"end":-5.0,"startTime":[3,0,1],"endTime":[8,0,1]}"#;
+    assert_eq!(
+        speed(eased),
+        (vec![("1".to_owned(), "2".to_owned())], Some(ChangeKind::Approximated))
+    );
+}

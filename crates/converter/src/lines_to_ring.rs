@@ -14,16 +14,18 @@
 //!    press already does what it asked for.
 //!
 //! Line movement, rotation and other animations have no ring equivalent and are reported as lost, one entry per
-//! line.
+//! line. The note speed of the line that holds the most notes becomes the ring's note speed changes (`<HS*x>` in
+//! Simai, D273), relative to the speed at which its first note comes, so a ring chart that went to lines and back
+//! keeps its speed changes.
 
 use std::collections::BTreeMap;
 
 use urg_core::{Location, Rational, Span};
-use urg_urc::animation::Poser;
+use urg_urc::animation::{Poser, Track};
 use urg_urc::line::{DEFAULT_CANVAS_WIDTH, EventValue, LineNote, LineNoteKind, LinePlayfield, LineSide};
 use urg_urc::ring::{
     Key, NoteModifiers, RingNote, RingNoteKind, RingPlayfield, SlideDuration, SlideHead, SlideSegment, SlideShape,
-    SlideTrack, TapStyle,
+    SlideTrack, SpeedChange, SpeedTarget, TapStyle,
 };
 use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
@@ -637,6 +639,142 @@ fn report_line(
     Ok(())
 }
 
+/// The places kept in a note speed multiplier: Simai writes it as a decimal.
+const SPEED_PLACES: f64 = 10_000.0;
+
+/// The note speed changes of the ring, read from the line that holds the most real notes (D273).
+///
+/// The line's speed is the sum of its layers' speed animations. Every start and end of a speed event begins a step,
+/// and a step takes the speed at its start, or at its middle when the speed changes during it, since a ring's speed
+/// changes are steps. Speeds are divided by the speed at which the line's first note comes, so the chart starts at
+/// the player's own speed. A step whose speed is not positive is left out, as a ring note cannot come backwards.
+fn note_speeds(
+    report: &mut Report,
+    strategy: Strategy,
+    chart_id: &str,
+    lines: &LinePlayfield,
+    names: &[String],
+) -> Result<Vec<SpeedChange>, ConversionError> {
+    let real = |line: &urg_urc::line::JudgeLine| line.notes.iter().filter(|note| !note.is_fake).count();
+    let Some((main, line)) = lines
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| real(line) > 0)
+        .min_by_key(|&(index, line)| (std::cmp::Reverse(real(line)), index))
+    else {
+        return Ok(Vec::new());
+    };
+    let tracks: Vec<Track<'_>> = line
+        .layers
+        .iter()
+        .filter(|layer| !layer.speed.is_empty())
+        .map(|layer| Track::new(&layer.speed))
+        .collect();
+    if tracks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let speed_at = |beat: Rational| -> f64 { tracks.iter().filter_map(|track| track.value(beat, false)).sum() };
+    let first = line
+        .notes
+        .iter()
+        .filter(|note| !note.is_fake)
+        .map(|note| note.beat)
+        .min();
+    let base = first.map_or(0.0, &speed_at);
+    if !(base.is_finite() && base > 0.0) {
+        return Ok(Vec::new());
+    }
+    let mut steps: Vec<Rational> = std::iter::once(Rational::ZERO)
+        .chain(
+            line.layers
+                .iter()
+                .flat_map(|layer| &layer.speed)
+                .flat_map(|event| [event.start, event.end]),
+        )
+        .filter(|beat| !beat.is_negative())
+        .collect();
+    steps.sort();
+    steps.dedup();
+    let (mut eased, mut backwards) = (false, false);
+    let mut changes: Vec<SpeedChange> = Vec::new();
+    let mut current = Rational::ONE;
+    for (index, &beat) in steps.iter().enumerate() {
+        let mut speed = speed_at(beat);
+        if let Some(&next) = steps.get(index + 1) {
+            let ending = tracks.iter().filter_map(|track| track.value(next, true)).sum::<f64>();
+            if (ending - speed).abs() > 1e-9 {
+                eased = true;
+                let middle = beat
+                    .checked_add(next)
+                    .and_then(|sum| sum.checked_div(Rational::from(2)));
+                speed = middle.map_or(speed, &speed_at);
+            }
+        }
+        let multiplier = (speed / base * SPEED_PLACES).round() / SPEED_PLACES;
+        let Ok(multiplier) = Rational::from_f64_decimal(multiplier) else {
+            backwards = true;
+            continue;
+        };
+        if !multiplier.is_positive() {
+            backwards = true;
+            continue;
+        }
+        if multiplier != current {
+            changes.push(SpeedChange {
+                beat,
+                target: SpeedTarget::Notes,
+                multiplier,
+            });
+            current = multiplier;
+        }
+    }
+    let others = lines
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|&(index, other)| index != main && real(other) > 0)
+        .any(|(_, other)| {
+            other
+                .layers
+                .iter()
+                .flat_map(|layer| &layer.speed)
+                .ne(line.layers.iter().flat_map(|layer| &layer.speed))
+        });
+    if changes.is_empty() && !eased && !backwards {
+        return Ok(changes);
+    }
+    let mut notes = Vec::new();
+    if eased {
+        notes.push("speeds that change during an event became one step each");
+    }
+    if backwards {
+        notes.push("steps where the notes stop or come backwards were left out");
+    }
+    if others {
+        notes.push("other lines with notes have speeds of their own, which the ring does not keep");
+    }
+    let kind = if notes.is_empty() {
+        ChangeKind::Cosmetic
+    } else {
+        ChangeKind::Approximated
+    };
+    let mut message = format!(
+        "the note speed of line {} became {} note speed change(s)",
+        names[main],
+        changes.len()
+    );
+    for note in notes {
+        message.push_str("; ");
+        message.push_str(note);
+    }
+    report.push(
+        ReportEntry::new(kind, "convert.line_speed_mapped", message, object(chart_id, line.id)),
+        strategy,
+    )?;
+    Ok(changes)
+}
+
 /// Converts a judgment line playfield to a ring playfield.
 ///
 /// # Errors
@@ -849,6 +987,7 @@ pub fn lines_to_ring(
 
     notes.sort_by_key(|note| note.beat);
     report.summary.target_objects = notes.len();
+    let speed_changes = note_speeds(&mut report, strategy, chart_id, lines, &names)?;
     if lines.lines.len() > 1 {
         report.push(
             ReportEntry::new(
@@ -860,13 +999,7 @@ pub fn lines_to_ring(
             strategy,
         )?;
     }
-    Ok((
-        RingPlayfield {
-            notes,
-            speed_changes: Vec::new(),
-        },
-        report,
-    ))
+    Ok((RingPlayfield { notes, speed_changes }, report))
 }
 
 #[cfg(test)]

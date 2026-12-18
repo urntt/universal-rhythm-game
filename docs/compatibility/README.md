@@ -77,7 +77,7 @@ MA2 读入后按圆环式谱面处理，跨玩法转换与 Simai 相同。
 | 音符属性（`above`、`speed`、`size`、`yOffset`、`visibleTime`、`alpha`、`judgeArea`、`hitsound`） | 常规 | 完全支持 | 暂不支持：外观属性按判定线汇总报告 |
 | 假音符 `isFake` | 常规 | 完全支持 | 暂不支持：删除并报告 |
 | 判定线、父线、`rotateWithFather` | 常规 | 完全支持 | 近似支持：用于计算屏幕位置，动画本身丢失 |
-| 事件层 `moveX/moveY/rotate/alpha/speed` | 常规 | 完全支持 | 近似支持：同上 |
+| 事件层 `moveX/moveY/rotate/alpha/speed` | 常规 | 完全支持 | 近似支持：同上；音符最多的判定线的流速转为 `<HS*x>` |
 | 缓动 1–29、`easingLeft/Right` 截取、`bezier` | 常规 | 完全支持 | 近似支持：同上 |
 | 扩展事件 `scaleX/scaleY/color/text/incline` | 复杂 | 完全支持 | 暂不支持：报告丢失 |
 | `zOrder`、`isCover`、判定线贴图 | 复杂 | 完全支持 | 暂不支持 |
