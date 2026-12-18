@@ -3056,3 +3056,34 @@ fn a_selection_stretches_as_one_step() {
         Err(ApiError::Nudge(urg_editor::nudge::NudgeError::Factor(_)))
     ));
 }
+
+#[test]
+fn selected_notes_take_one_length_as_one_step() {
+    let mut chart = Chart::read(b"&first=0\n&inote_5=(120){4}1,2,E\n", None).expect("the chart reads");
+    let selection = urg_editor::clipboard::Selection {
+        ring_notes: chart
+            .chart(None)
+            .expect("the chart")
+            .ring
+            .as_ref()
+            .expect("a ring")
+            .notes
+            .iter()
+            .map(|note| note.id)
+            .collect(),
+        ..Default::default()
+    };
+    assert_eq!(
+        chart
+            .set_length("Holds", None, &selection, urg_core::Rational::ONE)
+            .expect("the length"),
+        2
+    );
+    assert_eq!(chart.undo().as_deref(), Some("Holds"));
+    assert!(matches!(
+        chart.set_length("Bad", None, &selection, urg_core::Rational::from(-1)),
+        Err(ApiError::Properties(
+            urg_editor::properties::PropertyError::NegativeLength(_)
+        ))
+    ));
+}

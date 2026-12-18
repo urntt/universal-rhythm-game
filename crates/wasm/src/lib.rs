@@ -223,6 +223,9 @@ pub enum ApiError {
     /// A property change is not JSON as `urg_editor::properties::Change` (D255).
     #[error("invalid property change: {0}")]
     PropertiesJson(serde_json::Error),
+    /// A note length is not a beat such as `"1/2"` (D258).
+    #[error("invalid note length: {0}")]
+    Length(urg_core::RationalError),
     /// The selected notes cannot take the property change (D255).
     #[error(transparent)]
     Properties(#[from] urg_editor::properties::PropertyError),
@@ -1239,6 +1242,30 @@ impl Chart {
         what: &urg_editor::properties::Change,
     ) -> Result<usize, ApiError> {
         let edits = urg_editor::properties::change(self.chart(chart)?, selection, what)?;
+        let changed = edits.len();
+        if changed > 0 {
+            self.edit(label, edits)?;
+        }
+        Ok(changed)
+    }
+
+    /// Gives the selected notes of the chart with the ID `chart`, or the first chart, a length of `beats`, turning them
+    /// into holds or back, as one undoable step called `label`, and returns how many notes changed
+    /// (`urg_editor::properties::set_length`, D258). When none changes, no step is added.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart, [`ApiError::Properties`] for a negative length, a
+    /// selected ID the chart does not have or an end that does not fit, and [`ApiError::Edit`] when an edit cannot be
+    /// applied, leaving the chart as it was.
+    pub fn set_length(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        selection: &urg_editor::clipboard::Selection,
+        beats: urg_core::Rational,
+    ) -> Result<usize, ApiError> {
+        let edits = urg_editor::properties::set_length(self.chart(chart)?, selection, beats)?;
         let changed = edits.len();
         if changed > 0 {
             self.edit(label, edits)?;

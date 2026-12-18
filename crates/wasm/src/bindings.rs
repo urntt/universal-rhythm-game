@@ -2059,6 +2059,30 @@ impl JsChart {
         Ok(u32::try_from(changed).unwrap_or(u32::MAX))
     }
 
+    /// Gives the selected notes of the chart with the ID `chart`, or the first chart, a length of `beats`, a fraction
+    /// such as `"1/2"`, as one undoable step called `label` (D258), and returns how many notes changed; when none
+    /// does, no step is added. Above 0, taps and line notes become holds and touches become touch holds; at 0, holds
+    /// become taps and touch holds become touches. Slides keep their own timing. `selection` is JSON as `copy` takes
+    /// it. Throws for JSON or a length that cannot be read, a negative length or an ID the chart does not have.
+    #[wasm_bindgen(js_name = setLength)]
+    pub fn set_length(
+        &mut self,
+        label: &str,
+        selection: &str,
+        beats: &str,
+        chart: Option<String>,
+    ) -> Result<u32, JsError> {
+        let selection = serde_json::from_str(selection).map_err(|error| js_error(&crate::ApiError::ClipJson(error)))?;
+        let beats = beats
+            .parse()
+            .map_err(|error| js_error(&crate::ApiError::Length(error)))?;
+        let changed = self
+            .0
+            .set_length(label, chart.as_deref(), &selection, beats)
+            .map_err(|error| js_error(&error))?;
+        Ok(u32::try_from(changed).unwrap_or(u32::MAX))
+    }
+
     /// Mirrors or rotates the selected notes and judgment lines of the chart with the ID `chart`, or the first chart,
     /// as one undoable step called `label` (D250). `selection` is JSON as `copy` takes it and `transform` JSON as
     /// `transform` takes it; a selected line takes the lines that follow it, and lines turn only by half circles.

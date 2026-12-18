@@ -9,6 +9,10 @@
 //! firework only touches, and a break slide only slides. Turning a line note into a hold needs a note that already
 //! has a length; turning a hold into another kind drops its length, as other line notes have none.
 //!
+//! [`set_length`] gives every selected note the same length in beats (D258), turning notes into holds or back: with
+//! a length above 0, taps and line notes of any kind become holds and touches become touch holds; with 0, holds
+//! become taps and touch holds become touches. Slides and notes kept as source text keep their own timing.
+//!
 //! ```
 //! use urg_core::Rational;
 //! use urg_editor::Project;
@@ -40,6 +44,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
+use urg_core::{Rational, RationalError, Span};
 use urg_urc::line::{LineNote, LineNoteKind, LineSide};
 use urg_urc::ring::{RingNote, RingNoteKind, TapStyle};
 use urg_urc::{Chart, ObjectId};
@@ -147,6 +152,12 @@ pub enum PropertyError {
     /// A note without a length cannot become a hold.
     #[error("line note {0} has no length, so it cannot become a hold")]
     NoLength(ObjectId),
+    /// A length is below 0.
+    #[error("a length cannot be negative, as {0} is")]
+    NegativeLength(Rational),
+    /// The end of a note does not fit.
+    #[error("the end of a note is out of range: {0}")]
+    End(#[from] RationalError),
 }
 
 /// The edits that set `what` on the notes of `selection` in `chart`, as the module describes. Selected lines are
@@ -161,12 +172,7 @@ pub fn change(chart: &Chart, selection: &Selection, what: &Change) -> Result<Vec
     check(&what.line)?;
     let mut edits = Vec::new();
     for &id in &selection.ring_notes {
-        let note = chart
-            .ring
-            .iter()
-            .flat_map(|ring| &ring.notes)
-            .find(|note| note.id == id)
-            .ok_or(PropertyError::RingNoteNotFound(id))?;
+        let note = find_ring(chart, id)?;
         let mut changed = note.clone();
         set_ring(&mut changed, &what.ring);
         if changed != *note {
@@ -177,13 +183,7 @@ pub fn change(chart: &Chart, selection: &Selection, what: &Change) -> Result<Vec
         }
     }
     for &id in &selection.line_notes {
-        let note = chart
-            .lines
-            .iter()
-            .flat_map(|playfield| &playfield.lines)
-            .flat_map(|line| &line.notes)
-            .find(|note| note.id == id)
-            .ok_or(PropertyError::LineNoteNotFound(id))?;
+        let note = find_line(chart, id)?;
         let mut changed = note.clone();
         set_line(&mut changed, &what.line)?;
         if changed != *note {
@@ -194,6 +194,91 @@ pub fn change(chart: &Chart, selection: &Selection, what: &Change) -> Result<Vec
         }
     }
     Ok(edits)
+}
+
+/// The edits that give every selected note of `chart` a length of `beats`, as the module describes. Only notes that
+/// change become edits.
+///
+/// # Errors
+///
+/// [`PropertyError::NegativeLength`] for a length below 0, [`PropertyError::RingNoteNotFound`] and
+/// [`PropertyError::LineNoteNotFound`] for a selected note the chart does not have, and [`PropertyError::End`] when
+/// the end of a line note does not fit.
+pub fn set_length(chart: &Chart, selection: &Selection, beats: Rational) -> Result<Vec<Edit>, PropertyError> {
+    if beats < Rational::ZERO {
+        return Err(PropertyError::NegativeLength(beats));
+    }
+    let is_long = beats > Rational::ZERO;
+    let mut edits = Vec::new();
+    for &id in &selection.ring_notes {
+        let note = find_ring(chart, id)?;
+        let mut changed = note.clone();
+        let length = Span::Beats(beats);
+        changed.kind = match (&note.kind, is_long) {
+            (RingNoteKind::Tap { key, .. } | RingNoteKind::Hold { key, .. }, true) => RingNoteKind::Hold {
+                key: *key,
+                duration: length,
+            },
+            (RingNoteKind::Hold { key, .. }, false) => RingNoteKind::Tap {
+                key: *key,
+                style: TapStyle::default(),
+            },
+            (RingNoteKind::Touch { area, firework } | RingNoteKind::TouchHold { area, firework, .. }, true) => {
+                RingNoteKind::TouchHold {
+                    area: *area,
+                    duration: length,
+                    firework: *firework,
+                }
+            }
+            (RingNoteKind::TouchHold { area, firework, .. }, false) => RingNoteKind::Touch {
+                area: *area,
+                firework: *firework,
+            },
+            (kind, _) => kind.clone(),
+        };
+        if changed != *note {
+            edits.push(Edit::UpdateRingNote {
+                chart: chart.id.clone(),
+                note: changed,
+            });
+        }
+    }
+    for &id in &selection.line_notes {
+        let note = find_line(chart, id)?;
+        let mut changed = note.clone();
+        changed.end_beat = note.beat.checked_add(beats)?;
+        if is_long {
+            changed.kind = LineNoteKind::Hold;
+        } else if note.kind == LineNoteKind::Hold {
+            changed.kind = LineNoteKind::Tap;
+        }
+        if changed != *note {
+            edits.push(Edit::UpdateLineNote {
+                chart: chart.id.clone(),
+                note: changed,
+            });
+        }
+    }
+    Ok(edits)
+}
+
+fn find_ring(chart: &Chart, id: ObjectId) -> Result<&RingNote, PropertyError> {
+    chart
+        .ring
+        .iter()
+        .flat_map(|ring| &ring.notes)
+        .find(|note| note.id == id)
+        .ok_or(PropertyError::RingNoteNotFound(id))
+}
+
+fn find_line(chart: &Chart, id: ObjectId) -> Result<&LineNote, PropertyError> {
+    chart
+        .lines
+        .iter()
+        .flat_map(|playfield| &playfield.lines)
+        .flat_map(|line| &line.notes)
+        .find(|note| note.id == id)
+        .ok_or(PropertyError::LineNoteNotFound(id))
 }
 
 fn check(line: &LineChange) -> Result<(), PropertyError> {

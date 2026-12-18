@@ -184,6 +184,12 @@ assert.deepEqual(denser[1].duration, { fixed_tempo: { beats: "1", bpm: "120" } }
 assert.equal(boxed.undo(), "Denser");
 assert.throws(() => boxed.stretchSelection("Bad", "{}", "0", "0"), /more than 0/);
 assert.throws(() => boxed.stretchSelection("Bad", "{}", "x", "1"), /invalid stretch anchor or factor/);
+assert.equal(boxed.setLength("Holds", JSON.stringify({ ring_notes: boxedIds }), "1"), 3);
+const lengthened = JSON.parse(boxed.toUrcJson()).charts[0].ring.notes;
+assert.ok(lengthened.every((note) => note.type === "hold" && note.duration.beats === "1"));
+assert.equal(boxed.undo(), "Holds");
+assert.throws(() => boxed.setLength("Bad", "{}", "-1"), /cannot be negative/);
+assert.throws(() => boxed.setLength("Bad", "{}", "x"), /invalid note length/);
 const breaks = JSON.stringify({ ring: { is_break: true } });
 assert.equal(boxed.changeProperties("Breaks", JSON.stringify({ ring_notes: boxedIds }), breaks), 3);
 assert.ok(JSON.parse(boxed.toUrcJson()).charts[0].ring.notes.every((note) => note.modifiers.is_break));

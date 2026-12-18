@@ -6,7 +6,7 @@ use urg_urc::ring::{
 };
 use urg_urc::{Chart, Document, Extensions, ObjectId};
 
-use super::{Change, LineChange, PropertyError, RingChange, change};
+use super::{Change, LineChange, PropertyError, RingChange, change, set_length};
 use crate::clipboard::Selection;
 use crate::{Edit, Project};
 
@@ -264,4 +264,44 @@ fn a_change_reads_from_json_and_null_clears_the_hit_sound() {
     project.apply("Change", edits).unwrap();
     let (_, note) = project.line_note("master", ObjectId(12)).unwrap();
     assert_eq!((note.hitsound.as_deref(), note.side), (None, LineSide::Below));
+}
+
+#[test]
+fn a_length_turns_notes_into_holds_and_zero_turns_them_back() {
+    let two = Rational::from(2);
+    let edits = set_length(&chart(), &all(), two).unwrap();
+    let rings = ring_notes(&edits);
+    assert_eq!(rings.len(), 2, "the slide keeps its own timing");
+    assert!(matches!(rings[0].kind, RingNoteKind::Hold { duration: Span::Beats(length), .. } if length == two));
+    assert!(matches!(rings[1].kind, RingNoteKind::TouchHold { duration: Span::Beats(length), .. } if length == two));
+    let lines = line_notes(&edits);
+    assert!(
+        lines
+            .iter()
+            .all(|note| note.kind == LineNoteKind::Hold && note.end_beat == Rational::from(3))
+    );
+    assert_eq!(lines.len(), 1, "the hold already ends at beat 3");
+
+    let mut document = Document::new();
+    document.charts.push(chart());
+    let mut project = Project::new(document);
+    project.apply("Long", edits).unwrap();
+    let back = set_length(project.document().chart("master").unwrap(), &all(), Rational::ZERO).unwrap();
+    let rings = ring_notes(&back);
+    assert!(matches!(rings[0].kind, RingNoteKind::Tap { .. }));
+    assert!(matches!(rings[1].kind, RingNoteKind::Touch { .. }));
+    assert!(
+        line_notes(&back)
+            .iter()
+            .all(|note| note.kind == LineNoteKind::Tap && note.end_beat == note.beat)
+    );
+}
+
+#[test]
+fn a_negative_length_is_refused() {
+    let minus = Rational::from(-1);
+    assert_eq!(
+        set_length(&chart(), &all(), minus),
+        Err(PropertyError::NegativeLength(minus))
+    );
 }
