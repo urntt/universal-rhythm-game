@@ -873,6 +873,38 @@ impl Chart {
         Ok(self.project.apply(label, edits)?)
     }
 
+    /// The Simai note text of the chart with the ID `chart`, or the first chart, as export writes it after
+    /// `&inote_N=` (`urg_format_simai::text::chart_text`, D243), for a text view of the chart.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart and [`ApiError::Format`] for a chart without a ring
+    /// playfield or with a time too far in to write.
+    pub fn simai_text(&self, chart: Option<&str>) -> Result<urg_format_simai::text::ChartText, ApiError> {
+        Ok(urg_format_simai::text::chart_text(self.chart(chart)?)?)
+    }
+
+    /// Reads `text` as the Simai note text of the chart with the ID `chart`, or the first chart, and puts it in
+    /// place of the chart's notes, BPM, time signatures, comments and end mark as one undoable step called `label`
+    /// (`urg_format_simai::text::apply_chart_text`, D243). Notes that the text left alone or edited in place keep
+    /// their IDs. Returns the problems found in the text, located by line and column in it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart and [`ApiError::Format`] when the text's tempo is not
+    /// valid, leaving the chart and its history as they were.
+    pub fn edit_simai_text(
+        &mut self,
+        label: &str,
+        text: &str,
+        chart: Option<&str>,
+    ) -> Result<Vec<Diagnostic>, ApiError> {
+        let edited = urg_format_simai::text::apply_chart_text(self.chart(chart)?, text)?;
+        self.project
+            .apply(label, [Edit::ReplaceChart(Box::new(edited.chart))])?;
+        Ok(edited.diagnostics)
+    }
+
     /// Copies the `selection` out of the chart with the ID `chart`, or the first chart (`urg_editor::clipboard`,
     /// D172).
     ///

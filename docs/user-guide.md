@@ -251,6 +251,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 编辑一个难度时，可以叠加显示其他难度的音符，对照节奏和手法，比如检查 Expert 的配置是否沿着 Master 的节奏简化。叠加的音符只供参考，不能选中或修改。各难度通常共用 BPM 和时间偏移，音符叠在相同的拍位上；某个难度单独改过 BPM 或偏移时，按音频中实际听到的时间对齐。使用另一首音乐的难度会单独标出，因为它的音符与当前听到的音乐对不上。
 
+## 用 Simai 文本编辑谱面
+
+圆环式谱面可以直接编辑 Simai 文本。文本与导出的 `maidata.txt` 中该难度 `&inote_N=` 之后的内容相同，包括 BPM、拍号、注释和结束标记 `E`。改完后整段文本作为一步编辑生效，一次撤销即可还原；时间偏移和其他难度不受影响。没改的音符和原地改过的音符（如改了长度的 Hold）保持选中，写错的地方按行列标出，读不懂的音符会保留原文。
+
 ## 试播和试玩
 
 在工作台中可以随时试播（自动播放，隐藏编辑工具）或试玩（亲自操作音符），使用尚未保存的修改。可以从歌曲开头、时间轴光标处或输入的时间开始。退出后，工作台回到进入前打开的难度、选中的对象、光标位置和缩放比例。试播期间如果在别处删除了选中的音符或判定线，这些对象不再选中，工作台会列出它们；整个难度被删除时，工作台不打开任何难度。
@@ -827,6 +831,10 @@ A chart can record time signature changes, such as 3/4 from beat 16 on. Time sig
 ## Edit against other difficulties
 
 While editing one difficulty, you can show the notes of other difficulties over it to compare rhythms and patterns, for example to check that Expert simplifies Master's rhythm. The overlaid notes are for reference only and cannot be selected or changed. Difficulties usually share the BPM and offset, so their notes sit on the same beats; a difficulty with its own BPM or offset is lined up by the time you hear in the audio. A difficulty that uses other music is marked, because its notes do not match the music you hear.
+
+## Edit a chart as Simai text
+
+You can edit a ring chart directly as Simai text. The text is what the exported `maidata.txt` has after the difficulty's `&inote_N=`, including the BPM, time signatures, comments and the end mark `E`. When you are done, the whole text applies as one edit, and one undo brings the chart back; the offset and the other difficulties stay as they are. Notes you did not change, and notes changed in place such as a hold made longer, stay selected. Mistakes are marked by line and column, and notes that cannot be read are kept as written.
 
 ## Test playback and test play
 

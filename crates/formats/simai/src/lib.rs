@@ -29,6 +29,7 @@
 pub mod folder;
 mod maidata;
 mod parse;
+pub mod text;
 mod write;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -421,17 +422,7 @@ impl ChartFormat for Simai {
         }
         for (index, chart) in &chosen {
             let Some(ring) = &chart.ring else { continue };
-            let end = chart_extension(chart)
-                .and_then(|data| data.get("end_beat"))
-                .and_then(Value::as_str)
-                .and_then(|text| text.parse::<Rational>().ok());
-            let signatures = signatures_of(chart);
-            let comments = chart_extension(chart)
-                .and_then(|data| data.get("comments"))
-                .map(comments_from)
-                .unwrap_or_default();
-            let (text, chart_diagnostics) =
-                write::write_chart(&chart.id, &chart.timing.tempo, ring, end, &signatures, &comments);
+            let (text, chart_diagnostics) = note_text(chart, ring);
             if urg_core::diagnostics::has_errors(&chart_diagnostics) {
                 return Err(FormatError::Overflow(chart.id.clone()));
             }
@@ -444,6 +435,20 @@ impl ChartFormat for Simai {
             diagnostics,
         })
     }
+}
+
+/// Writes the note text of a chart with its end mark, time signatures and comments.
+fn note_text(chart: &Chart, ring: &RingPlayfield) -> (String, Vec<Diagnostic>) {
+    let end = chart_extension(chart)
+        .and_then(|data| data.get("end_beat"))
+        .and_then(Value::as_str)
+        .and_then(|text| text.parse::<Rational>().ok());
+    let signatures = signatures_of(chart);
+    let comments = chart_extension(chart)
+        .and_then(|data| data.get("comments"))
+        .map(comments_from)
+        .unwrap_or_default();
+    write::write_chart(&chart.id, &chart.timing.tempo, ring, end, &signatures, &comments)
 }
 
 /// The chart's time signatures. Files written before D230 kept them in the `signatures` extension field, which is

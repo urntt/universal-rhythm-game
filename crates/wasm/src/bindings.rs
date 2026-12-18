@@ -1736,6 +1736,33 @@ impl JsChart {
         serde_json::to_string(&ids).map_err(|error| js_error(&error.into()))
     }
 
+    /// The Simai note text of the chart with the ID `chartId`, or the first chart, as JSON `{text, diagnostics}`
+    /// (D243): the text export writes after `&inote_N=` and what could not be written exactly. Throws for an unknown
+    /// chart or one without a ring playfield.
+    #[wasm_bindgen(js_name = simaiText)]
+    pub fn simai_text(&self, chart_id: Option<String>) -> Result<String, JsError> {
+        let text = self
+            .0
+            .simai_text(chart_id.as_deref())
+            .map_err(|error| js_error(&error))?;
+        let json = serde_json::json!({ "text": text.text, "diagnostics": text.diagnostics });
+        serde_json::to_string(&json).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Reads `text` as the Simai note text of the chart with the ID `chartId`, or the first chart, and puts it in
+    /// place of the chart's notes, BPM, time signatures, comments and end mark as one undoable step called `label`
+    /// (D243). Notes that the text left alone or edited in place keep their IDs. Returns the problems in the text as
+    /// a JSON array of diagnostics, located by line and column in the text. Throws for an unknown chart or a tempo
+    /// that is not valid, leaving the chart as it was.
+    #[wasm_bindgen(js_name = editSimaiText)]
+    pub fn edit_simai_text(&mut self, label: &str, text: &str, chart_id: Option<String>) -> Result<String, JsError> {
+        let diagnostics = self
+            .0
+            .edit_simai_text(label, text, chart_id.as_deref())
+            .map_err(|error| js_error(&error))?;
+        diagnostics_json(&diagnostics)
+    }
+
     /// Copies notes and judgment lines out of the chart with the ID `chart`, or the first chart (D172), and returns
     /// the clip as JSON `{ring_notes, lines, line_notes, start, unparented}` for `paste`. `selection` is JSON
     /// `{ring_notes, lines, line_notes}`, each a list of object IDs and each optional; a selected line comes with its

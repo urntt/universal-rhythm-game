@@ -127,6 +127,9 @@ pub enum Edit {
         /// The chart ID.
         chart: String,
     },
+    /// Replaces the chart with the same ID by this one, in its place among the charts, for example after its notes
+    /// were edited as text (D243). The object IDs inside it are kept, so notes that kept their IDs stay selected.
+    ReplaceChart(Box<Chart>),
     /// Replaces a chart's name, level, designer and the resources it uses. Each resource it names must exist.
     SetChartInfo {
         /// The chart ID.
@@ -872,6 +875,16 @@ impl Project {
             Edit::RemoveChart { chart } => {
                 let index = self.chart_index(&chart)?;
                 push(&mut self.document, Op::RemoveChart { index });
+            }
+            Edit::ReplaceChart(chart) => {
+                let index = self.chart_index(&chart.id)?;
+                // New objects keep counting from the highest ID either chart used.
+                let max = chart.max_object_id().map_or(0, |id| id.0);
+                if let Some(last) = self.last_ids.get_mut(&chart.id) {
+                    *last = (*last).max(max);
+                }
+                push(&mut self.document, Op::RemoveChart { index });
+                push(&mut self.document, Op::InsertChart { index, chart });
             }
             Edit::SetChartInfo { chart, info } => {
                 let chart = self.chart_index(&chart)?;

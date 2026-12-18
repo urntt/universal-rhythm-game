@@ -2574,6 +2574,34 @@ fn line_poses_say_where_lines_are_drawn_and_judged() {
 }
 
 #[test]
+fn a_simai_chart_can_be_edited_as_text() {
+    let mut chart = Chart::read(b"&inote_5=(120){4}1,2,E\n", None).expect("the chart reads");
+    let text = chart.simai_text(None).expect("the text");
+    assert_eq!(text.text, "(120){4}1,2,E\n");
+    let diagnostics = chart
+        .edit_simai_text("Edit the text", "(120){4}1,2,3,\nzz,E\n", None)
+        .expect("the text reads");
+    assert!(!diagnostics.is_empty(), "the unknown note is reported");
+    let notes = &chart
+        .chart(None)
+        .expect("the chart")
+        .ring
+        .as_ref()
+        .expect("a ring")
+        .notes;
+    assert_eq!(
+        notes.iter().map(|note| note.id.0).take(3).collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+    chart.undo();
+    assert_eq!(chart.simai_text(None).expect("the text").text, text.text);
+    assert!(matches!(
+        chart.simai_text(Some("nope")),
+        Err(crate::ApiError::UnknownChart(_))
+    ));
+}
+
+#[test]
 fn charts_say_which_others_share_their_timing() {
     let chart = Chart::read(
         b"&inote_2=(120){4}1,E\n&inote_5=(120){4}2,E\n&inote_6=(90){4}3,E\n",

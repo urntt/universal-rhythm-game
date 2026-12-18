@@ -610,6 +610,34 @@ fn a_chart_added_again_under_a_removed_id_does_not_reuse_ids() {
 }
 
 #[test]
+fn a_replaced_chart_keeps_its_place_and_its_ids_count_on() {
+    let mut project = project();
+    let first = project.apply("Tap", [add_tap("ring", 1, 1)]).expect("applies")[0];
+    let before = project.document().clone();
+    let mut replaced = before.charts[0].clone();
+    replaced.name = "replaced".into();
+    replaced.ring.as_mut().expect("a ring").notes.clear();
+    project
+        .apply("Replace", [Edit::ReplaceChart(Box::new(replaced.clone()))])
+        .expect("applies");
+    assert_eq!(project.document().charts[0], replaced);
+    assert_eq!(project.document().charts[1].id, "lines");
+    assert_eq!(project.history().count(), 2);
+    // The tap's ID is gone from the chart but is not used again.
+    let second = project.apply("Tap", [add_tap("ring", 1, 1)]).expect("applies")[0];
+    assert!(second > first);
+    project.undo();
+    project.undo();
+    assert_eq!(project.document(), &before);
+    let mut missing = replaced;
+    missing.id = "missing".into();
+    assert_eq!(
+        project.apply("Replace", [Edit::ReplaceChart(Box::new(missing))]),
+        Err(EditError::ChartNotFound("missing".into()))
+    );
+}
+
+#[test]
 fn timing_edits_undo() {
     let mut project = project();
     let mut timing = project.document().charts[0].timing.clone();

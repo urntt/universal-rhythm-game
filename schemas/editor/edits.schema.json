@@ -146,6 +146,20 @@
                     "description": "Removes a chart and everything in it."
                 },
                 {
+                    "$ref": "#/$defs/Chart",
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
+                            "const": "replace_chart"
+                        }
+                    },
+                    "required": [
+                        "edit"
+                    ],
+                    "description": "Replaces the chart with the same ID by this one, in its place among the charts, for example after its notes\nwere edited as text (D243). The object IDs inside it are kept, so notes that kept their IDs stay selected."
+                },
+                {
                     "type": "object",
                     "properties": {
                         "edit": {

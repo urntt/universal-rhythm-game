@@ -102,6 +102,7 @@ fn every_edit() -> Vec<Edit> {
         },
         Edit::AddChart(Box::new(line_chart.clone())),
         Edit::RemoveChart { chart: chart.clone() },
+        Edit::ReplaceChart(Box::new(line_chart.clone())),
         Edit::SetChartInfo {
             chart: chart.clone(),
             info: ChartInfo::of(line_chart),
@@ -199,8 +200,8 @@ fn the_schema_rejects_what_the_editor_rejects() {
         ("a missing chart ID", &|edits| {
             edits[1].as_object_mut().expect("an object").remove("chart");
         }),
-        ("a negative object ID", &|edits| edits[11]["id"] = (-1).into()),
-        ("a ring note on key 9", &|edits| edits[9]["note"]["key"] = 9.into()),
+        ("a negative object ID", &|edits| edits[12]["id"] = (-1).into()),
+        ("a ring note on key 9", &|edits| edits[10]["note"]["key"] = 9.into()),
         ("an edit that is not an object", &|edits| {
             edits[0] = "remove_chart".into()
         }),
