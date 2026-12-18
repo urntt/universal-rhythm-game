@@ -4,7 +4,7 @@
 
 ## 读取范围
 
-`maidata.txt`（UTF-8，可带 BOM，`\n` 或 `\r\n` 换行）中的以下内容会转为 URC。
+`maidata.txt`（UTF-8，可带 BOM；带 BOM 的 UTF-16 也能读，与 MajSimai 一样按 BOM 判断编码，D364；`\n` 或 `\r\n` 换行）中的以下内容会转为 URC。写出时总是 UTF-8。
 
 | 内容 | 写法 | 说明 |
 | --- | --- | --- |
@@ -78,6 +78,7 @@
 
 | 代码 | 级别 | 含义 |
 | --- | --- | --- |
+| `simai.invalid_utf8` / `simai.invalid_utf16` | 警告 | 文件不是有效的 UTF-8（或以 BOM 开头却不是有效的 UTF-16），无效的字节被替换 |
 | `simai.missing_bpm` / `simai.late_first_bpm` | 警告 | 第一个 `(bpm)` 之前就有音符，这些音符按 `&wholebpm` 的数值计（没有或无法读取时按 120）；或第一个 BPM 出现在音符之后 |
 | `simai.invalid_bpm` / `simai.invalid_division` / `simai.invalid_speed` | 错误 | BPM、拍号或变速数值无法读取 |
 | `simai.invalid_offset` | 警告 | `&first` 无法读取，按 0 处理 |

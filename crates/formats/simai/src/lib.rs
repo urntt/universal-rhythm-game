@@ -85,7 +85,18 @@ fn chart_identity(index: u32) -> (String, String) {
     }
 }
 
+/// The text of `bytes`: UTF-16 when they start with its byte order mark, as MajSimai reads them (D364), and UTF-8
+/// otherwise. Bytes that are not valid text are replaced, with a warning.
 fn decode(bytes: &[u8], diagnostics: &mut Vec<Diagnostic>) -> String {
+    if let Some((text, is_valid)) = decode_utf16(bytes) {
+        if !is_valid {
+            diagnostics.push(Diagnostic::warning(
+                "simai.invalid_utf16",
+                "the file is not valid UTF-16; invalid characters were replaced",
+            ));
+        }
+        return text;
+    }
     match std::str::from_utf8(bytes) {
         Ok(text) => text.to_owned(),
         Err(error) => {
@@ -96,6 +107,28 @@ fn decode(bytes: &[u8], diagnostics: &mut Vec<Diagnostic>) -> String {
             String::from_utf8_lossy(bytes).into_owned()
         }
     }
+}
+
+/// The text of `bytes` that start with a UTF-16 byte order mark, little or big endian, without the mark, and whether
+/// it was all valid; `None` for bytes without the mark. An odd byte at the end counts as invalid.
+fn decode_utf16(bytes: &[u8]) -> Option<(String, bool)> {
+    let read: fn([u8; 2]) -> u16 = match bytes {
+        [0xff, 0xfe, ..] => u16::from_le_bytes,
+        [0xfe, 0xff, ..] => u16::from_be_bytes,
+        _ => return None,
+    };
+    let body = &bytes[2..];
+    let units = body.chunks_exact(2).map(|pair| read([pair[0], pair[1]]));
+    let mut is_valid = body.len().is_multiple_of(2);
+    let text = char::decode_utf16(units)
+        .map(|unit| {
+            unit.unwrap_or_else(|_| {
+                is_valid = false;
+                char::REPLACEMENT_CHARACTER
+            })
+        })
+        .collect();
+    Some((text, is_valid))
 }
 
 fn push_line(out: &mut String, key: &str, value: &str) {
@@ -172,8 +205,11 @@ impl ChartFormat for Simai {
     }
 
     fn detect(&self, bytes: &[u8]) -> bool {
-        let text = String::from_utf8_lossy(&bytes[..bytes.len().min(1 << 20)]);
-        text.contains("&inote_")
+        let head = &bytes[..bytes.len().min(1 << 20)];
+        match decode_utf16(head) {
+            Some((text, _)) => text.contains("&inote_"),
+            None => String::from_utf8_lossy(head).contains("&inote_"),
+        }
     }
 
     fn import(&self, bytes: &[u8]) -> Result<ImportOutput, FormatError> {
@@ -544,6 +580,33 @@ mod tests {
         assert_eq!(document.charts[1].designer, "Bob");
         assert_eq!(expert.timing.offset, Rational::new(1, 4).unwrap());
         assert_eq!(output.source_map.len(), 7 + 9);
+    }
+
+    #[test]
+    fn reads_utf16_with_its_byte_order_mark() {
+        let text = "&title=星\n&inote_5=(120){4}1,2,E\n";
+        let units = || text.encode_utf16();
+        let little: Vec<u8> = [0xff, 0xfe]
+            .into_iter()
+            .chain(units().flat_map(u16::to_le_bytes))
+            .collect();
+        let big: Vec<u8> = [0xfe, 0xff]
+            .into_iter()
+            .chain(units().flat_map(u16::to_be_bytes))
+            .collect();
+        for bytes in [little, big] {
+            assert!(Simai.detect(&bytes));
+            let output = Simai.import(&bytes).unwrap();
+            assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+            assert_eq!(output.document.metadata.title, "星");
+            assert_eq!(output.document.charts[0].ring.as_ref().unwrap().notes.len(), 2);
+        }
+        // A lone surrogate and an odd byte at the end are replaced, with a warning.
+        let mut broken = vec![0xff, 0xfe];
+        broken.extend(units().flat_map(u16::to_le_bytes));
+        broken.extend([0x00, 0xd8, 0x41]);
+        let output = Simai.import(&broken).unwrap();
+        assert_eq!(output.diagnostics[0].code, "simai.invalid_utf16");
     }
 
     #[test]
