@@ -172,6 +172,10 @@ fn default_control(value: f64) -> [ControlPoint; 2] {
 
 /// Reads a control curve, or returns `None` when it is not a list of points with exactly `x`, the value and an
 /// optional `easing`, all numbers, so the caller can keep it as it is. The default curve reads as empty.
+///
+/// In RPE a point's easing leads from the point before it to this one, as Phira plays it (D294), while a URC point's
+/// `curve` leads from it to the next point, so each point takes the easing of the point after it. The first point's
+/// easing leads to nothing and is not kept; the last point's curve is linear.
 fn control_points(value: &Value, value_key: &str, default: f64) -> Option<Vec<ControlPoint>> {
     let mut points = Vec::new();
     for item in value.as_array()? {
@@ -195,16 +199,24 @@ fn control_points(value: &Value, value_key: &str, default: f64) -> Option<Vec<Co
     if points == default_control(default) {
         points.clear();
     }
+    let curves: Vec<_> = points.iter().skip(1).map(|point| point.curve).collect();
+    for (point, curve) in points.iter_mut().zip(curves.into_iter().chain([EasingCurve::Linear])) {
+        point.curve = curve;
+    }
     Some(points)
 }
 
+/// Writes a control curve, each point with the easing that leads to it from the point before it (D294); the first
+/// point's is linear.
 fn control_json(points: &[ControlPoint], value_key: &str) -> Value {
+    let leading = std::iter::once(EasingCurve::Linear).chain(points.iter().map(|point| point.curve));
     Value::Array(
         points
             .iter()
-            .map(|point| {
+            .zip(leading)
+            .map(|(point, curve)| {
                 let mut object = Map::new();
-                object.insert("easing".into(), Value::from(curve_to_id(point.curve)));
+                object.insert("easing".into(), Value::from(curve_to_id(curve)));
                 object.insert(value_key.into(), f64_value(point.value));
                 object.insert("x".into(), f64_value(point.distance));
                 Value::Object(object)
@@ -1149,7 +1161,7 @@ mod tests {
         let json = r#"{"BPMList":[{"bpm":120.0,"startTime":[0,0,1]}],"META":{"RPEVersion":150,"offset":0},
 "judgeLineList":[{"eventLayers":[],"notes":[],
   "alphaControl":[{"alpha":1.0,"easing":1,"x":0.0},{"alpha":1.0,"easing":1,"x":9999999.0}],
-  "sizeControl":[{"easing":2,"size":0.5,"x":0.0},{"easing":1,"size":1.0,"x":400.0}],
+  "sizeControl":[{"easing":4,"size":0.5,"x":0.0},{"easing":2,"size":1.0,"x":400.0}],
   "yControl":[{"easing":1,"x":0.0,"y":1.0,"extra":true}],
   "skewControl":[{"easing":99,"skew":0.0,"x":0.0}]}]}"#;
         let document = Rpe.import(json.as_bytes()).unwrap().document;
@@ -1185,7 +1197,11 @@ mod tests {
             "an empty curve is written as RPE's default"
         );
         assert_eq!(line["posControl"][0]["pos"], 1.0);
-        assert_eq!(line["sizeControl"][0]["easing"], 2);
+        assert_eq!(
+            (&line["sizeControl"][0]["easing"], &line["sizeControl"][1]["easing"]),
+            (&Value::from(1), &Value::from(2)),
+            "each point is written with the easing that leads to it"
+        );
         assert_eq!(line["yControl"][0]["extra"], true);
         assert_eq!(line["skewControl"][0]["easing"], 99);
         assert_eq!(Rpe.import(&exported.bytes).unwrap().document, document);
