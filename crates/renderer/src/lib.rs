@@ -4,6 +4,7 @@
 //!   opaque it is, as Phira draws judgment-line charts.
 //! - [`ring`] works out where each ring note, slide path and slide star is drawn at a moment, how large and how
 //!   opaque it is, as MajdataPlay draws ring charts (D297).
+//! - [`svg`] draws a frame as a plain SVG picture, without a skin (D319).
 //!
 //! What is drawn at a moment is worked out from that moment alone, so a frame after playing on and the same frame
 //! after seeking there are the same, and rendering tests can compare frames without a graphics device. A graphics
@@ -11,6 +12,7 @@
 
 pub mod lines;
 pub mod ring;
+pub mod svg;
 
 use urg_playback::Veil;
 

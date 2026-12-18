@@ -3621,6 +3621,22 @@ impl LineScene {
         let effects = crate::line_effects(&self.0, at, rate, hits.as_deref()).map_err(|error| js_error(&error))?;
         serde_json::to_string(&effects).map_err(|error| js_error(&error.into()))
     }
+
+    /// A plain SVG picture of what auto play shows at song time `at`, with flat shapes instead of a skin
+    /// (`urg_renderer::svg::lines_svg`, D319), as `urg frame` draws it. Throws for a time that is not a finite
+    /// number.
+    pub fn svg(&self, at: f64) -> Result<String, JsError> {
+        if !at.is_finite() {
+            return Err(js_error(&crate::ApiError::FrameTime(at)));
+        }
+        let (width, height) = self.0.canvas_size();
+        Ok(urg_renderer::svg::lines_svg(
+            &self.0.auto_frame(at),
+            &self.0.auto_effects(at, 1.0),
+            width,
+            height,
+        ))
+    }
 }
 
 /// What a ring chart draws at each moment, as MajdataPlay draws it (`urg_renderer::ring::RingScene`, D297, D298). It

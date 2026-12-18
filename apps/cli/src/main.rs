@@ -488,6 +488,27 @@ enum Command {
         #[arg(long, value_name = "COUNT")]
         fingers: Option<usize>,
     },
+    /// Draw what a judgment-line chart shows at a moment of auto play as a plain SVG picture, with flat shapes
+    /// instead of a skin: lines, notes and hit effects where Phira draws them.
+    Frame {
+        /// A chart file or folder, or `-` for standard input.
+        input: PathBuf,
+        /// The moment of the song, in seconds.
+        #[arg(long, allow_negative_numbers = true)]
+        at: f64,
+        /// The SVG file to write, or `-` for standard output.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// The input format, when it cannot be detected.
+        #[arg(long)]
+        format: Option<Format>,
+        /// The level folder to read from an AstroDX package that holds several.
+        #[arg(long)]
+        level: Option<String>,
+        /// Draw the chart with this ID instead of the first one with judgment lines.
+        #[arg(long)]
+        chart: Option<String>,
+    },
     /// List what differs between two charts, ignoring object IDs. Exits with status 1 when they differ.
     Diff {
         /// The first chart file or folder, or `-` for standard input.
@@ -985,6 +1006,46 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 eprintln!("No problems found.");
             }
             finish(cli, &diagnostics, None, None)
+        }
+        Command::Frame {
+            input,
+            at,
+            output,
+            format,
+            level,
+            chart,
+        } => {
+            check_output(cli, output)?;
+            if !at.is_finite() {
+                bail!("--at must be a number of seconds");
+            }
+            let loaded = load_level(input, *format, level.as_deref())?;
+            let document = &loaded.document;
+            let picked = match chart {
+                Some(id) => document
+                    .charts
+                    .iter()
+                    .find(|candidate| &candidate.id == id)
+                    .ok_or_else(|| anyhow::anyhow!("no chart has the ID `{id}`"))?,
+                None => document
+                    .charts
+                    .iter()
+                    .find(|candidate| candidate.lines.is_some())
+                    .ok_or_else(|| anyhow::anyhow!("no chart has judgment lines; only those can be drawn yet"))?,
+            };
+            let scene = urg_renderer::lines::LineScene::new(picked)
+                .ok_or_else(|| anyhow::anyhow!("chart `{}` has no judgment lines", picked.id))?
+                .with_alpha_codes(urg_format_pbc::has_alpha_codes(picked))
+                .with_partial_hold_cover(urg_format_pez::has_partial_hold_cover(document, picked));
+            let (width, height) = scene.canvas_size();
+            let svg =
+                urg_renderer::svg::lines_svg(&scene.auto_frame(*at), &scene.auto_effects(*at, 1.0), width, height);
+            if is_stdio(output) {
+                print!("{svg}");
+            } else {
+                std::fs::write(output, svg).with_context(|| format!("cannot write {}", output.display()))?;
+            }
+            finish(cli, &loaded.diagnostics, None, Some(output.display().to_string()))
         }
         Command::Diff { before, after, format } => {
             if is_stdio(before) && is_stdio(after) {

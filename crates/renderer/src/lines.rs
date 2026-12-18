@@ -314,6 +314,12 @@ impl LineScene {
         self.has_partial_hold_cover
     }
 
+    /// The width and height of the canvas the lines are placed on, in canvas units.
+    #[must_use]
+    pub fn canvas_size(&self) -> (f64, f64) {
+        (self.playfield.canvas_width, self.playfield.canvas_height)
+    }
+
     /// The visual mods the scene is drawn with.
     #[must_use]
     pub fn visuals(&self) -> &Visuals {

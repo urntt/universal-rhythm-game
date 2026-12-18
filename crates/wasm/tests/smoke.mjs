@@ -101,6 +101,8 @@ const hitEffects = JSON.parse(scene.effects(0, 1, JSON.stringify([{ id: firstHit
 assert.equal(hitEffects.length, 1);
 assert.equal(hitEffects[0].is_perfect, false);
 assert.throws(() => scene.effects(0, 0), /rate/);
+assert.ok(scene.svg(1).startsWith("<svg "));
+assert.throws(() => scene.svg(Number.NaN), /time to draw/);
 assert.throws(() => scene.effects(0, 1, "{"), /hits/);
 assert.throws(() => chart.lineScene(), /no judgment lines/);
 const hiddenLines = lines.lineScene(undefined, JSON.stringify([{ mod: "hide_lines" }, { mod: "note_size", scale: 2 }]));

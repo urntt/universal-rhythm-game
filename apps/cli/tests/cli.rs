@@ -2226,6 +2226,27 @@ fn analyze_measures_each_chart() {
 }
 
 #[test]
+fn frame_draws_a_moment_of_a_line_chart_as_svg() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let picture = dir.path().join("frame.svg");
+    let rpe = samples().join("rpe/features/chart.json");
+    let output = urg(&["frame", path(&rpe), "--at", "1.5", "-o", path(&picture)]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let svg = fs::read_to_string(&picture).expect("the picture is written");
+    assert!(svg.starts_with("<svg ") && svg.trim_end().ends_with("</svg>"), "{svg}");
+    assert_eq!(svg.matches(r#"width="4000""#).count(), 2, "both lines are drawn: {svg}");
+    assert!(svg.contains("<circle"), "auto play has just hit a note: {svg}");
+    let stdout = urg(&["frame", path(&rpe), "--at", "-1", "-o", "-"]);
+    assert!(stdout.status.success());
+    assert!(String::from_utf8_lossy(&stdout.stdout).starts_with("<svg "));
+    let ring = urg(&["frame", path(&samples().join("simai/features")), "--at", "1", "-o", "-"]);
+    assert!(!ring.status.success());
+    assert!(String::from_utf8_lossy(&ring.stderr).contains("judgment lines"));
+    let nan = urg(&["frame", path(&rpe), "--at", "NaN", "-o", "-"]);
+    assert!(!nan.status.success());
+}
+
+#[test]
 fn credits_list_licences_and_concerns() {
     let dir = tempfile::tempdir().expect("a temporary folder");
     let mut document = urg_urc::Document::new();

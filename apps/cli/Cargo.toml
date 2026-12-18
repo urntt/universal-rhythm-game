@@ -32,6 +32,7 @@ urg-format-rpe.workspace = true
 urg-format-simai.workspace = true
 urg-playback.workspace = true
 urg-plugin.workspace = true
+urg-renderer.workspace = true
 urg-resources.workspace = true
 urg-urc.workspace = true
 tempfile.workspace = true
