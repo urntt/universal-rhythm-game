@@ -385,6 +385,29 @@
                     "properties": {
                         "edit": {
                             "type": "string",
+                            "const": "update_shared_line"
+                        },
+                        "chart": {
+                            "type": "string",
+                            "description": "The chart ID."
+                        },
+                        "line": {
+                            "$ref": "#/$defs/JudgeLine",
+                            "description": "The new line."
+                        }
+                    },
+                    "required": [
+                        "edit",
+                        "chart",
+                        "line"
+                    ],
+                    "description": "Replaces the properties and animations of a line as [`Edit::UpdateLine`] does, and those of every line in\nthe other charts that shares them (D270, see [`shared::line_sharing`]). Each line keeps its own ID, notes and\nparent, so a change of parent reaches only this chart."
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "edit": {
+                            "type": "string",
                             "const": "remove_line"
                         },
                         "chart": {

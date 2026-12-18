@@ -154,6 +154,10 @@ fn every_edit() -> Vec<Edit> {
             chart: line_chart.id.clone(),
             index: 0,
         },
+        Edit::UpdateSharedLine {
+            chart: line_chart.id.clone(),
+            line: line.clone(),
+        },
     ]
 }
 

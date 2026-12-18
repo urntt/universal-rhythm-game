@@ -277,6 +277,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 修改时间设置时，可以选择同时应用到其他难度。偏移、BPM 和拍号分别处理：其他难度原来与这张谱面相同的那一项会一起改，单独改过的那一项保持不变。例如某个难度单独调过偏移，改 BPM 时它的 BPM 跟着改，偏移仍是它自己的。插入或删除小节也可以同时应用到其他难度，这时与这张谱面 BPM 相同的难度在同一拍位插入或删除同样长的一段，BPM 单独设置过的难度保持不变。
 
+多个难度可以共用一套判定线和演出。把判定线复制到另一个难度后，两边的这条线在单独修改之前保持共享，工作台会标出来。修改共享判定线的位置、旋转、透明度等动画时，可以选择同时应用到其他难度，这些难度中共享的线一起改动，各自的音符保持不变；改动作为一步编辑，可以一次撤销。子线的父线也共享时，子线才算共享。同一难度里有几条完全一样的线（如还没加动画的空线）时，按先后一一对应；两个难度中这样的线条数不同时不会一起改动，以免改到碰巧相同的线。更换父线只影响当前难度。
+
 谱面可以记录拍号变化，例如从第 16 拍起改为 3/4。拍号只决定小节怎么划分，不改变音符的时间。每个拍号都从新的一小节开始。时间轴上的小节线、节拍器每小节第一下的重音、按小节前后跳转和练习片段的小节边界都按拍号划分。Simai 的 `||s3/4` 注释和 MA2 的 `MET` 行都会读成谱面的拍号，写回原格式时保留在原来的拍位，在 Simai 和 MA2 之间转换时也会保留。
 
 ## 对照其他难度编辑
@@ -905,6 +907,8 @@ When you change the BPM or the offset, you can keep notes on their beats, so the
 When you insert bars, the notes and animations from that point on move later together, holds and animations that run across the point get longer, and the inserted bars take the BPM, time signature and speed in effect at that point. When you delete bars, the notes that start in them are removed, everything after them moves earlier, holds and animations that run into them get shorter, and the BPM, time signature and speed after the deleted bars stay as they were. Both are one step you can undo.
 
 When you change the timing, you can apply it to the other difficulties too. The offset, the BPM and the time signatures are handled one by one: whatever another difficulty had in common with this chart changes with it, and whatever it set on its own stays. For example, if one difficulty has its own offset, changing the BPM changes its BPM too while its offset stays its own. Inserting or deleting a bar can apply to the other difficulties too: those with the same BPM as this chart get the same beats inserted or deleted at the same place, and those with BPM of their own stay as they are.
+
+Several difficulties can share one set of judgment lines and effects. After you copy a judgment line to another difficulty, the line stays shared between the two until you change one of them on its own, and the workbench marks it. When you change the animation of a shared line, such as its position, rotation or opacity, you can apply the change to the other difficulties too: the shared lines there change with it, and each keeps its own notes. The change is one edit that you can undo in one step. A child line is shared only when its parent is shared too. When one difficulty has several lines that are exactly alike, such as empty lines with no animation yet, they are matched in order; when two difficulties have different numbers of them, they do not change together, so a line that only happens to be the same is never changed. Changing a line's parent affects only the current difficulty.
 
 A chart can record time signature changes, such as 3/4 from beat 16 on. Time signatures only decide how bars are divided and never move notes in time. Each one starts a new bar. Bar lines on the timeline, the metronome's accent on the first click of each bar, stepping by bars and the bar edges of practice loops all follow them. Simai's `||s3/4` comments and MA2's `MET` lines are read as the chart's time signatures. They are written back at the same beats when you save to the same format, and they carry over when you convert between Simai and MA2.
 

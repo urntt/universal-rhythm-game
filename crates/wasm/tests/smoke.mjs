@@ -965,6 +965,7 @@ assert.equal(JSON.parse(chart.checkRights("{}"))[0].concern, "charts_unlicensed"
 assert.ok(Array.isArray(JSON.parse(chart.notDistributable())));
 assert.deepEqual(JSON.parse(chart.timingSharedWith("no such chart")), []);
 assert.deepEqual(JSON.parse(chart.beatsSharedWith("no such chart")), []);
+assert.deepEqual(JSON.parse(chart.lineSharedWith("no such chart", 1)), []);
 const simaiText = urg.Chart.read(new TextEncoder().encode("&inote_5=(120){4}1,2,E\n"));
 assert.equal(JSON.parse(simaiText.simaiText()).text, "(120){4}1,2,E\n");
 assert.deepEqual(JSON.parse(simaiText.editSimaiText("Edit the text", "(120){4}1,2,3,E\n")), []);

@@ -2318,6 +2318,20 @@ impl JsChart {
         serde_json::to_string(&self.0.beats_shared_with(chart_id)).map_err(|error| js_error(&error.into()))
     }
 
+    /// The lines of the other charts that share the look and animations of line `lineId` in `chartId`, as a JSON
+    /// array of `{"chart", "line"}` (D270): the lines an edit `update_shared_line` would change too, for marking
+    /// shared lines and for an "apply to other difficulties" choice.
+    #[wasm_bindgen(js_name = lineSharedWith)]
+    pub fn line_shared_with(&self, chart_id: &str, line_id: u64) -> Result<String, JsError> {
+        let lines: Vec<_> = self
+            .0
+            .line_shared_with(chart_id, line_id)
+            .into_iter()
+            .map(|(chart, line)| serde_json::json!({ "chart": chart, "line": line }))
+            .collect();
+        serde_json::to_string(&lines).map_err(|error| js_error(&error.into()))
+    }
+
     /// Where `beat`, such as `"3/2"`, falls in its bar under the time signatures of the chart with the ID `chart`, or
     /// the first chart, as JSON `{"bar", "beat", "length"}` (D240): the bar counted from 0, the beats since it
     /// started and how many beats it lasts, shorter for a bar cut short by the next signature. The length is what an

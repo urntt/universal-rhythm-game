@@ -1535,6 +1535,16 @@ impl Chart {
         urg_editor::shared::shifting(self.document(), chart)
     }
 
+    /// The lines of the other charts that share the look and animations of line `line` in `chart`, which an edit
+    /// `update_shared_line` reaches (`urg_editor::shared::line_sharing`, D270), as chart and line IDs in document
+    /// order. A chart or line that is not in the document shares with none.
+    pub fn line_shared_with(&self, chart: &str, line: u64) -> Vec<(String, u64)> {
+        urg_editor::shared::line_sharing(self.document(), chart, ObjectId(line))
+            .into_iter()
+            .map(|(chart, id)| (chart, id.0))
+            .collect()
+    }
+
     /// Where `beat`, such as `"3/2"`, falls in its bar under the time signatures of the chart with the ID `chart`, or
     /// the first chart (`urg_urc::meter::position`, D240), for bar numbers and for the length of a bar to insert or
     /// delete.

@@ -3279,3 +3279,54 @@ fn charts_are_copied_and_imported_with_their_files() {
     assert_eq!(single.file_paths(), [path]);
     assert!(single.missing_resources().is_empty());
 }
+
+#[test]
+fn a_copied_chart_shares_its_lines_until_one_changes() {
+    let mut chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    let original = chart.document().charts[0].id.clone();
+    chart
+        .import_chart("Copy", None, &original, Some("copy"))
+        .expect("the chart copies");
+    let lines = &chart.document().charts[0].lines.as_ref().expect("lines").lines;
+    let first = lines[0].id.0;
+    let copied: Vec<u64> = chart
+        .document()
+        .chart("copy")
+        .expect("the copy")
+        .lines
+        .as_ref()
+        .expect("lines")
+        .lines
+        .iter()
+        .map(|line| line.id.0)
+        .collect();
+    assert_eq!(
+        chart.line_shared_with(&original, first),
+        [("copy".to_owned(), copied[0])]
+    );
+    assert!(chart.line_shared_with("nope", first).is_empty());
+
+    let mut line = lines[0].clone();
+    line.z_order += 5;
+    chart
+        .edit(
+            "Raise",
+            vec![urg_editor::Edit::UpdateSharedLine {
+                chart: original.clone(),
+                line,
+            }],
+        )
+        .expect("the edit applies");
+    let copy = &chart
+        .document()
+        .chart("copy")
+        .expect("the copy")
+        .lines
+        .as_ref()
+        .expect("lines")
+        .lines[0];
+    assert_eq!(
+        copy.z_order,
+        chart.document().charts[0].lines.as_ref().expect("lines").lines[0].z_order
+    );
+}

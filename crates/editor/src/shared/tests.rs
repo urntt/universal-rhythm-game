@@ -157,3 +157,160 @@ fn a_shared_shift_shifts_every_chart_before_replacing_any() {
     assert_eq!(expert.ring.as_ref().expect("a ring").notes.len(), 1);
     assert_eq!(first_beat(&project, "basic"), Rational::from(6));
 }
+
+/// A judgment line with a name, a drawing order and a parent; `serde_json` fills in the defaults.
+fn named_line(id: u64, name: &str, z_order: i32, parent: Option<u64>) -> serde_json::Value {
+    serde_json::json!({ "id": id, "name": name, "z_order": z_order, "parent": parent })
+}
+
+/// Master: the chorus line 1, empty lines 2 and 3 and line 4 under the chorus. Expert copies the chorus (5, with a
+/// note) and its child (10) and has three empty lines; Basic's chorus (9) is drawn higher and has a child (13);
+/// Remix has two empty lines.
+fn lined_song() -> Document {
+    let charts = [
+        (
+            "master",
+            vec![
+                named_line(1, "chorus", 0, None),
+                named_line(2, "", 0, None),
+                named_line(3, "", 0, None),
+                named_line(4, "child", 0, Some(1)),
+            ],
+        ),
+        (
+            "expert",
+            vec![
+                named_line(5, "chorus", 0, None),
+                named_line(6, "", 0, None),
+                named_line(7, "", 0, None),
+                named_line(8, "", 0, None),
+                named_line(10, "child", 0, Some(5)),
+            ],
+        ),
+        (
+            "basic",
+            vec![named_line(9, "chorus", 2, None), named_line(13, "child", 0, Some(9))],
+        ),
+        ("remix", vec![named_line(11, "", 0, None), named_line(12, "", 0, None)]),
+    ];
+    let mut document = Document::new();
+    for (id, lines) in charts {
+        let mut chart = Chart::new(id, Rational::from(120));
+        chart.lines = Some(
+            serde_json::from_value(serde_json::json!({
+                "canvas_width": 1350.0,
+                "canvas_height": 900.0,
+                "lines": lines,
+            }))
+            .expect("a line playfield"),
+        );
+        document.charts.push(chart);
+    }
+    let expert = document.charts[1].lines.as_mut().expect("lines");
+    expert.lines[0].notes.push(urg_urc::line::LineNote {
+        id: urg_urc::ObjectId(20),
+        kind: urg_urc::line::LineNoteKind::Tap,
+        beat: Rational::from(4),
+        end_beat: Rational::from(4),
+        position_x: 0.0,
+        side: urg_urc::line::LineSide::Above,
+        is_fake: false,
+        speed: 1.0,
+        size: 1.0,
+        judge_area: 1.0,
+        y_offset: 0.0,
+        visible_time: 999.0,
+        alpha: 255.0,
+        hitsound: None,
+        extensions: urg_urc::Extensions::new(),
+    });
+    document
+}
+
+fn shared_with(document: &Document, chart: &str, id: u64) -> Vec<(String, u64)> {
+    line_sharing(document, chart, urg_urc::ObjectId(id))
+        .into_iter()
+        .map(|(chart, id)| (chart, id.0))
+        .collect()
+}
+
+#[test]
+fn lines_alike_in_look_and_animation_share_and_alike_lines_pair_in_order() {
+    let document = lined_song();
+    assert_eq!(shared_with(&document, "master", 1), [("expert".to_owned(), 5)]);
+    // Expert has three empty lines to Master's two, so only Remix pairs them.
+    assert_eq!(shared_with(&document, "master", 2), [("remix".to_owned(), 11)]);
+    assert_eq!(shared_with(&document, "master", 3), [("remix".to_owned(), 12)]);
+    assert!(shared_with(&document, "expert", 6).is_empty());
+    assert!(shared_with(&document, "master", 99).is_empty());
+    assert!(shared_with(&document, "nowhere", 1).is_empty());
+}
+
+#[test]
+fn a_child_line_shares_only_where_its_parent_shares_too() {
+    let document = lined_song();
+    assert_eq!(shared_with(&document, "master", 4), [("expert".to_owned(), 10)]);
+    assert_eq!(shared_with(&document, "basic", 13), Vec::<(String, u64)>::new());
+}
+
+#[test]
+fn a_shared_line_update_reaches_each_sharing_line_and_leaves_their_notes() {
+    let mut project = Project::new(lined_song());
+    let before = project.document().clone();
+    let mut chorus = project.document().charts[0].lines.as_ref().expect("lines").lines[0].clone();
+    chorus.z_order = 3;
+    chorus.name = "drop".into();
+    let edit = Edit::UpdateSharedLine {
+        chart: "master".into(),
+        line: chorus,
+    };
+    project.apply("Raise the chorus", [edit]).expect("the edit applies");
+    let line = |chart: usize, index: usize| {
+        project.document().charts[chart].lines.as_ref().expect("lines").lines[index].clone()
+    };
+    let expert = line(1, 0);
+    assert_eq!((expert.id.0, expert.z_order, expert.name.as_str()), (5, 3, "drop"));
+    assert_eq!(expert.notes.len(), 1);
+    assert_eq!(line(2, 0).z_order, 2);
+    // The children still share, because their parents changed together.
+    assert_eq!(
+        shared_with(project.document(), "master", 4),
+        [("expert".to_owned(), 10)]
+    );
+    project.undo();
+    assert_eq!(*project.document(), before);
+}
+
+#[test]
+fn a_shared_update_of_a_line_that_shares_with_none_changes_only_it() {
+    let mut project = Project::new(lined_song());
+    let mut line = project.document().charts[1].lines.as_ref().expect("lines").lines[1].clone();
+    line.z_order = 1;
+    project
+        .apply(
+            "Raise",
+            [Edit::UpdateSharedLine {
+                chart: "expert".into(),
+                line,
+            }],
+        )
+        .expect("the edit applies");
+    let z_orders: Vec<i32> = project.document().charts[1]
+        .lines
+        .as_ref()
+        .expect("lines")
+        .lines
+        .iter()
+        .map(|line| line.z_order)
+        .collect();
+    assert_eq!(z_orders, [0, 1, 0, 0, 0]);
+    let missing = serde_json::from_value(serde_json::json!({"id": 99})).expect("a line");
+    let result = project.apply(
+        "Missing",
+        [Edit::UpdateSharedLine {
+            chart: "expert".into(),
+            line: missing,
+        }],
+    );
+    assert!(matches!(result, Err(crate::EditError::LineNotFound { .. })));
+}

@@ -211,6 +211,15 @@ pub enum Edit {
         /// The new line.
         line: JudgeLine,
     },
+    /// Replaces the properties and animations of a line as [`Edit::UpdateLine`] does, and those of every line in
+    /// the other charts that shares them (D270, see [`shared::line_sharing`]). Each line keeps its own ID, notes and
+    /// parent, so a change of parent reaches only this chart.
+    UpdateSharedLine {
+        /// The chart ID.
+        chart: String,
+        /// The new line.
+        line: JudgeLine,
+    },
     /// Removes a judgment line and its notes. A line that other lines follow as their parent cannot be removed.
     RemoveLine {
         /// The chart ID.
@@ -806,6 +815,25 @@ impl Project {
             .ok_or_else(|| EditError::ChartNotFound(id.to_owned()))
     }
 
+    /// Checks an update of a line's properties and returns where the line is, with the line as it is stored: without
+    /// notes, since a line keeps its own.
+    fn line_update(&self, name: &str, mut line: JudgeLine) -> Result<(usize, usize, JudgeLine), EditError> {
+        let chart = self.chart_index(name)?;
+        let lines = judge_lines(&self.document, chart, name)?;
+        let index = lines
+            .iter()
+            .position(|old| old.id == line.id)
+            .ok_or_else(|| EditError::LineNotFound {
+                chart: name.to_owned(),
+                id: line.id,
+            })?;
+        if let Some(parent) = line.parent {
+            check_parent(lines, line.id, parent, name)?;
+        }
+        line.notes = Vec::new();
+        Ok((chart, index, line))
+    }
+
     /// The charts a timing change reaches, by index, with the timing each one takes: the chart itself first, then,
     /// when `shared` is set, each other chart that shares a property it changes (D235).
     fn timings(&self, id: &str, timing: Timing, shared: bool) -> Result<Vec<(usize, Timing)>, EditError> {
@@ -1066,20 +1094,39 @@ impl Project {
                     },
                 );
             }
-            Edit::UpdateLine { chart: name, mut line } => {
-                let chart = self.chart_index(&name)?;
-                let lines = judge_lines(&self.document, chart, &name)?;
-                let index = lines
-                    .iter()
-                    .position(|old| old.id == line.id)
-                    .ok_or_else(|| EditError::LineNotFound {
-                        chart: name.clone(),
-                        id: line.id,
-                    })?;
-                if let Some(parent) = line.parent {
-                    check_parent(lines, line.id, parent, &name)?;
+            Edit::UpdateSharedLine { chart: name, line } => {
+                // The sharing is read before anything changes, so every line is matched against the old version.
+                let others = shared::line_sharing(&self.document, &name, line.id);
+                let mut updates = vec![self.line_update(&name, line.clone())?];
+                for (other, id) in others {
+                    let chart = self.chart_index(&other)?;
+                    let lines = judge_lines(&self.document, chart, &other)?;
+                    let index = lines
+                        .iter()
+                        .position(|old| old.id == id)
+                        .ok_or_else(|| EditError::LineNotFound {
+                            chart: other.clone(),
+                            id,
+                        })?;
+                    let mut copy = line.clone();
+                    copy.id = id;
+                    copy.parent = lines[index].parent;
+                    copy.notes = Vec::new();
+                    updates.push((chart, index, copy));
                 }
-                line.notes = Vec::new();
+                for (chart, index, line) in updates {
+                    push(
+                        &mut self.document,
+                        Op::LineProperties {
+                            chart,
+                            index,
+                            line: Box::new(line),
+                        },
+                    );
+                }
+            }
+            Edit::UpdateLine { chart: name, line } => {
+                let (chart, index, line) = self.line_update(&name, line)?;
                 push(
                     &mut self.document,
                     Op::LineProperties {
