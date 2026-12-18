@@ -719,7 +719,8 @@ impl Project {
     /// Applies the edits in order as one undo step and returns the IDs of the notes and lines they created, in the
     /// order they were created.
     ///
-    /// Applying a step clears the redo history. A step with no edits records nothing.
+    /// Applying a step clears the redo history. A step with no edits, or whose edits leave the project as it was,
+    /// records nothing (D337).
     ///
     /// # Errors
     ///
@@ -854,7 +855,7 @@ impl Project {
 
     /// Resolves one edit into operations, runs them and collects their inverses.
     fn plan(&mut self, edit: Edit, inverse: &mut Vec<Op>, created: &mut Vec<ObjectId>) -> Result<(), EditError> {
-        let mut push = |document: &mut Document, op: Op| inverse.push(run(document, op));
+        let mut push = |document: &mut Document, op: Op| record(document, inverse, op);
         match edit {
             Edit::SetMetadata(metadata) => push(&mut self.document, Op::Metadata(metadata)),
             Edit::SetTiming { chart, timing, shared } => {
@@ -1275,6 +1276,93 @@ fn check_parent(lines: &[JudgeLine], line: ObjectId, parent: ObjectId, chart: &s
 /// same beat keep their order.
 fn insertion_point<T>(notes: &[T], beat_of: impl Fn(&T) -> Rational, beat: Rational) -> usize {
     notes.partition_point(|note| beat_of(note) <= beat)
+}
+
+/// Runs `op` and keeps its inverse in `inverse`, unless the op left the document as it was (D337).
+///
+/// An edit that changes nothing, such as setting a value to the one it has or updating a note to itself, then adds
+/// nothing to the step, so a step made only of such edits records no undo step.
+fn record(document: &mut Document, inverse: &mut Vec<Op>, op: Op) {
+    if inverse.last().is_some_and(|last| restores(last, &op)) {
+        // The op puts back exactly what the previous op took out, at the same place, so the pair changed nothing.
+        inverse.pop();
+        run(document, op);
+        return;
+    }
+    // Setting the speed changes of a chart with no ring adds an empty ring, which is a change even when the list
+    // stays empty.
+    let had_ring = match op {
+        Op::SpeedChanges { chart, .. } => document.charts[chart].ring.is_some(),
+        _ => true,
+    };
+    let mut undo = run(document, op);
+    if !(had_ring && unchanged(document, &mut undo)) {
+        inverse.push(undo);
+    }
+}
+
+/// Whether `op` inserts what the inverse `last` would insert, at the same place.
+fn restores(last: &Op, op: &Op) -> bool {
+    match (last, op) {
+        (Op::InsertChart { index, chart }, Op::InsertChart { index: at, chart: new }) => index == at && chart == new,
+        (
+            Op::InsertRingNote { chart, index, note },
+            Op::InsertRingNote {
+                chart: on,
+                index: at,
+                note: new,
+            },
+        ) => chart == on && index == at && note == new,
+        (
+            Op::InsertLine { chart, index, line },
+            Op::InsertLine {
+                chart: on,
+                index: at,
+                line: new,
+            },
+        ) => chart == on && index == at && line == new,
+        (
+            Op::InsertLineNote {
+                chart,
+                line,
+                index,
+                note,
+            },
+            Op::InsertLineNote {
+                chart: on,
+                line: of,
+                index: at,
+                note: new,
+            },
+        ) => chart == on && line == of && index == at && note == new,
+        _ => false,
+    }
+}
+
+/// Whether the inverse `undo` of an op that replaced a value holds the value the document has now, so the op changed
+/// nothing. A line's notes are left out, because [`Op::LineProperties`] keeps them in the document.
+fn unchanged(document: &mut Document, undo: &mut Op) -> bool {
+    match undo {
+        Op::Metadata(old) => *old == document.metadata,
+        Op::Resources(old) => *old == document.resources,
+        Op::ChartInfo { chart, info } => *info == ChartInfo::of(&document.charts[*chart]),
+        Op::Timing { chart, timing } => *timing == document.charts[*chart].timing,
+        Op::Ring { chart, ring } => *ring == document.charts[*chart].ring,
+        Op::SpeedChanges { chart, changes } => document.charts[*chart]
+            .ring
+            .as_ref()
+            .is_some_and(|ring| ring.speed_changes == *changes),
+        Op::LineProperties { chart, index, line } => {
+            let current = &mut lines_mut(document, *chart).lines[*index];
+            let notes = std::mem::take(&mut current.notes);
+            let given = std::mem::take(&mut line.notes);
+            let same = **line == *current;
+            current.notes = notes;
+            line.notes = given;
+            same
+        }
+        _ => false,
+    }
 }
 
 /// Runs one operation and returns the operation that reverses it.

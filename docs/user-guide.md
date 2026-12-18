@@ -223,7 +223,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 ## 查看操作历史并跳回之前的状态
 
-操作历史按顺序列出整个工程的每一步编辑，所有难度共用一份。点击其中一步，工程回到这一步完成时的样子；之后的步骤仍然保留，可以再跳回去，直到你做出新的编辑。关闭工程后，下次打开仍可接着撤销和重做；如果工程文件在 URG 之外被改动过，旧的历史与谱面对不上，URG 会从空历史开始。在设置中可以限制历史保留的步数和占用空间，超出时从最早的步骤删起，最近一步总会保留。
+操作历史按顺序列出整个工程的每一步编辑，所有难度共用一份。没有改变任何内容的操作（例如把属性改成原来的值）不会出现在历史中。点击其中一步，工程回到这一步完成时的样子；之后的步骤仍然保留，可以再跳回去，直到你做出新的编辑。关闭工程后，下次打开仍可接着撤销和重做；如果工程文件在 URG 之外被改动过，旧的历史与谱面对不上，URG 会从空历史开始。在设置中可以限制历史保留的步数和占用空间，超出时从最早的步骤删起，最近一步总会保留。
 
 ## 对比工程的两个版本
 
@@ -857,7 +857,7 @@ If the original path changes too, the workbench marks a conflict and keeps your 
 
 ## Browse the edit history and go back to an earlier state
 
-The edit history lists every edit of the project in order, one list for all difficulties. Select a step to bring the project back to how it was when that step was done; the later steps stay, so you can jump forward again until you make a new edit. When you close the project and open it again, you can keep undoing and redoing; if the project file was changed outside URG, the old history no longer fits the charts and URG starts with an empty history. In Settings you can limit how many steps the history keeps and how much space it takes. The oldest steps go first, and the latest step is always kept.
+The edit history lists every edit of the project in order, one list for all difficulties. An action that changes nothing, such as setting a property to the value it already has, does not appear in the history. Select a step to bring the project back to how it was when that step was done; the later steps stay, so you can jump forward again until you make a new edit. When you close the project and open it again, you can keep undoing and redoing; if the project file was changed outside URG, the old history no longer fits the charts and URG starts with an empty history. In Settings you can limit how many steps the history keeps and how much space it takes. The oldest steps go first, and the latest step is always kept.
 
 ## Compare two versions of a project
 

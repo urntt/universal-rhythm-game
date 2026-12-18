@@ -1095,3 +1095,107 @@ fn charts_move_to_another_place_in_the_list() {
         Err(EditError::ChartNotFound("missing".into()))
     );
 }
+
+#[test]
+fn edits_that_change_nothing_record_no_step() {
+    let mut project = project();
+    let ids = project
+        .apply(
+            "Add",
+            [
+                add_tap("ring", 1, 1),
+                Edit::AddLine {
+                    chart: "lines".into(),
+                    line: line(None, vec![line_note(2, 0.5)]),
+                },
+            ],
+        )
+        .expect("applies");
+    let before = project.document().clone();
+    let note = project.ring_note("ring", ids[0]).expect("the tap").clone();
+    let added = project.document().charts[1].lines.as_ref().expect("lines").lines[0].clone();
+    let chart = &project.document().charts[0];
+    let same = [
+        Edit::SetMetadata(project.document().metadata.clone()),
+        Edit::SetTiming {
+            chart: "ring".into(),
+            timing: chart.timing.clone(),
+            shared: false,
+        },
+        Edit::SetChartInfo {
+            chart: "ring".into(),
+            info: ChartInfo::of(chart),
+        },
+        Edit::SetSpeedChanges {
+            chart: "ring".into(),
+            speed_changes: Vec::new(),
+        },
+        Edit::UpdateRingNote {
+            chart: "ring".into(),
+            note,
+        },
+        Edit::UpdateLine {
+            chart: "lines".into(),
+            line: added.clone(),
+        },
+        Edit::UpdateLineNote {
+            chart: "lines".into(),
+            note: added.notes[0].clone(),
+        },
+        Edit::ReplaceChart(Box::new(project.document().charts[1].clone())),
+    ];
+    assert_eq!(project.apply("Same", same), Ok(Vec::new()));
+    assert_eq!(project.document(), &before);
+    assert_eq!(
+        project.undo().as_deref(),
+        Some("Add"),
+        "the step that changed nothing left no undo step"
+    );
+    assert!(!project.can_undo());
+}
+
+#[test]
+fn a_step_keeps_the_edits_that_changed_something() {
+    let mut project = project();
+    let ids = project.apply("Add", [add_tap("ring", 1, 1)]).expect("applies");
+    let before = project.document().clone();
+    let note = project.ring_note("ring", ids[0]).expect("the tap").clone();
+    let mut later = note.clone();
+    later.beat = Rational::from(3);
+    project
+        .apply(
+            "Move",
+            [
+                Edit::UpdateRingNote {
+                    chart: "ring".into(),
+                    note: note.clone(),
+                },
+                Edit::UpdateRingNote {
+                    chart: "ring".into(),
+                    note: later,
+                },
+            ],
+        )
+        .expect("applies");
+    assert_eq!(ring_beats(&project), vec![(ids[0].0, Rational::from(3))]);
+    assert_eq!(project.undo().as_deref(), Some("Move"));
+    assert_eq!(project.document(), &before);
+}
+
+#[test]
+fn empty_speed_changes_on_a_chart_without_a_ring_still_record_the_ring() {
+    let mut project = project();
+    let before = project.document().clone();
+    project
+        .apply(
+            "Speed",
+            [Edit::SetSpeedChanges {
+                chart: "lines".into(),
+                speed_changes: Vec::new(),
+            }],
+        )
+        .expect("applies");
+    assert!(project.document().charts[1].ring.is_some());
+    assert_eq!(project.undo().as_deref(), Some("Speed"));
+    assert_eq!(project.document(), &before);
+}
