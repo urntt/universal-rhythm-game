@@ -190,7 +190,7 @@ pub enum Goal {
 /// What a query sorts by. Sorts by something that is a level's go by the matching level that ranks first, and
 /// cards that have none of it, such as a card never played under [`Sort::LastPlayed`] or one with no artist under
 /// [`Sort::Artist`] (or no title under [`Sort::Title`]), come last either way. Names sort without the spaces around
-/// them.
+/// them, and as searches match them: in any case, full-width letters as ASCII ones and katakana as hiragana.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sort {
@@ -427,13 +427,15 @@ fn mentions(card: &Card, word: &str) -> bool {
         || card.levels.iter().any(|level| has(&level.name) || has(&level.designer))
 }
 
-/// Lowercases `text` and turns full-width ASCII letters, digits and signs and the ideographic space into their
-/// ASCII forms, so that a search matches either way of typing them.
+/// Lowercases `text`, turns full-width ASCII letters, digits and signs and the ideographic space into their ASCII
+/// forms, and katakana into hiragana (D361), so that a search matches either way of typing them.
 fn fold(text: &str) -> String {
     text.chars()
         .map(|c| match c {
             '\u{3000}' => ' ',
             '\u{ff01}'..='\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0).unwrap_or(c),
+            // Katakana ァ to ヶ sit 0x60 above hiragana ぁ to ゖ, letter for letter.
+            '\u{30a1}'..='\u{30f6}' => char::from_u32(u32::from(c) - 0x60).unwrap_or(c),
             _ => c,
         })
         .flat_map(char::to_lowercase)

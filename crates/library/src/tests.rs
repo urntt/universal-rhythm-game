@@ -88,6 +88,25 @@ fn text_matches_any_case_and_full_width_letters() {
 }
 
 #[test]
+fn text_matches_hiragana_and_katakana_either_way() {
+    let cards = vec![
+        card(
+            "k",
+            "ブルーアーカイヴ",
+            vec![level("k1", "Easy", None, Playfield::Ring)],
+        ),
+        card("h", "さくらんぼ", vec![level("h1", "Easy", None, Playfield::Ring)]),
+    ];
+    let query = |text: &str| Query {
+        text: text.to_owned(),
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &History::new(), &query("ぶるー")), ["k"]);
+    assert_eq!(found(&cards, &History::new(), &query("かいゔ")), ["k"]);
+    assert_eq!(found(&cards, &History::new(), &query("サクラ")), ["h"]);
+}
+
+#[test]
 fn card_filters_need_every_tag_and_one_of_each_list() {
     let mut cards = library();
     cards[0].tags = vec!["fav".to_owned(), "dx".to_owned()];
