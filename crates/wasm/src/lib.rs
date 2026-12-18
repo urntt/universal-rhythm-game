@@ -1477,6 +1477,24 @@ impl Chart {
         self.apply_changed(label, &typed, applied)
     }
 
+    /// Sways the judgment lines of the chart with the ID `chart`, or the first chart, about together, picked from
+    /// `seed` (`urg_converter::transform::sway_lines`, D276), as one undoable step called `label`. A ring chart stays
+    /// as it is.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart.
+    pub fn line_sway(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        seed: u64,
+    ) -> Result<urg_converter::transform::Applied, ApiError> {
+        let mut swayed = self.chart(chart)?.clone();
+        let applied = urg_converter::transform::sway_lines(&mut swayed, seed);
+        self.apply_changed(label, &swayed, applied)
+    }
+
     /// Applies a note change such as All Break to the chart with the ID `chart`, or the first chart, as one
     /// undoable step called `label`, and returns what it left as it was and the IDs of the notes it added.
     ///

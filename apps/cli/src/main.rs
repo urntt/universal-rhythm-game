@@ -173,17 +173,18 @@ pub(crate) struct Mods {
     phrase_shuffle: Option<u64>,
     notes: Option<NotesArg>,
     random_types: Option<u64>,
+    line_sway: Option<u64>,
 }
 
 impl Mods {
     /// Applies the mods to every chart of `document`, mirror first, then the rotation, the random mirror or rotation,
-    /// the S-Random shuffle, the phrase shuffle, the note change and the random note types, and returns warnings for
-    /// notes they left as they were or removed, and for note changes when the output, written as `to`, keeps no ring
-    /// notes.
+    /// the S-Random shuffle, the phrase shuffle, the note change, the random note types and the line sway, and
+    /// returns warnings for notes they left as they were or removed, for note changes when the output, written as
+    /// `to`, keeps no ring notes, and for the line sway when it keeps no judgment lines.
     pub(crate) fn apply(self, document: &mut urg_urc::Document, to: Format) -> Result<Vec<Diagnostic>> {
         use urg_converter::transform::{
             DEFAULT_PHRASE_GAP, NoteChange, Transform, apply, change_notes, phrase_shuffle, random, random_types,
-            shuffle,
+            shuffle, sway_lines,
         };
         let transforms = [
             self.mirror.map(|mirror| match mirror {
@@ -258,6 +259,19 @@ impl Mods {
             }
             if let Some(seed) = self.random_types {
                 raw_notes = raw_notes.max(random_types(chart, seed).raw_notes);
+            }
+            if let Some(seed) = self.line_sway {
+                let writes_lines = to == Format::Urc || !to.writes_ring();
+                if !writes_lines || chart.lines.as_ref().is_none_or(|lines| lines.lines.is_empty()) {
+                    diagnostics.push(Diagnostic::warning(
+                        "cli.mods.no_lines",
+                        format!(
+                            "chart `{}`: --line-sway only moves judgment lines, and the output keeps none",
+                            chart.id
+                        ),
+                    ));
+                }
+                sway_lines(chart, seed);
             }
             if raw_notes > 0 {
                 diagnostics.push(Diagnostic::warning(
@@ -334,6 +348,10 @@ struct ConversionArgs {
     /// ring, a Tap, Drag or Flick on judgment lines. Holds keep their kind.
     #[arg(long, value_name = "SEED")]
     random_types: Option<u64>,
+    /// Sway the judgment lines of the converted chart about together, picked from this seed: every bar they glide to
+    /// a new place and angle near their own, and after the last note they glide back.
+    #[arg(long, value_name = "SEED")]
+    line_sway: Option<u64>,
 }
 
 impl ConversionArgs {
@@ -358,6 +376,7 @@ impl ConversionArgs {
             phrase_shuffle: self.phrase_shuffle,
             notes: self.notes,
             random_types: self.random_types,
+            line_sway: self.line_sway,
         };
         config::settings(self.config.as_deref(), self.preset.as_deref(), flags)
     }

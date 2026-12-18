@@ -4,7 +4,7 @@ use std::path::Path;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::geometry::{self, Point};
-use urg_urc::line::{LineNote, LineNoteKind, LineSide};
+use urg_urc::line::{EventValue, LineNote, LineNoteKind, LineSide};
 use urg_urc::ring::{Key, RingNoteKind, TouchArea, TouchGroup};
 use urg_urc::{Chart, ChartFormat, Document};
 
@@ -756,4 +756,71 @@ fn phrase_shuffle_mirrors_each_phrase_of_every_line_together() {
     }
     // Each phrase is mirrored for some seeds and not for others, on its own.
     assert_eq!(outcomes.len(), 4);
+}
+
+#[test]
+fn sway_lines_adds_one_shared_gliding_layer_to_every_top_line() {
+    let original = line_chart();
+    let mut chart = original.clone();
+    let applied = super::sway_lines(&mut chart, 11);
+    assert_eq!(applied, super::Applied::default());
+    let mut again = original.clone();
+    super::sway_lines(&mut again, 11);
+    assert_eq!(chart, again, "the same seed sways the same way");
+    let before = original.lines.as_ref().expect("lines");
+    let after = chart.lines.as_ref().expect("lines");
+    let last = before
+        .lines
+        .iter()
+        .flat_map(|line| &line.notes)
+        .map(|note| note.end_beat.max(note.beat))
+        .max();
+    let mut sways = Vec::new();
+    for (old, new) in before.lines.iter().zip(&after.lines) {
+        assert_eq!(old.notes, new.notes);
+        if old.parent.is_some() {
+            assert_eq!(old.layers, new.layers, "a child line follows its parent");
+            continue;
+        }
+        assert_eq!(new.layers[..old.layers.len()], old.layers[..]);
+        assert_eq!(new.layers.len(), old.layers.len() + 1);
+        let sway = new.layers.last().expect("the sway");
+        if let Some(judge) = &new.judge_layers {
+            assert_eq!(judge.last(), Some(sway));
+        }
+        for (events, reach) in [
+            (&sway.move_x, before.canvas_width * super::SWAY_SHARE),
+            (&sway.move_y, before.canvas_height * super::SWAY_SHARE),
+            (&sway.rotate, super::SWAY_DEGREES),
+        ] {
+            assert_eq!(events[0].start, urg_core::Rational::ZERO);
+            assert_eq!(events[0].from, EventValue::Number(0.0));
+            assert_eq!(events.last().expect("an event").to, EventValue::Number(0.0));
+            assert!(
+                Some(events.last().expect("an event").end) > last,
+                "the sway outlasts the notes"
+            );
+            for pair in events.windows(2) {
+                assert_eq!((pair[0].end, &pair[0].to), (pair[1].start, &pair[1].from));
+            }
+            assert!(
+                events
+                    .iter()
+                    .all(|event| matches!(event.to, EventValue::Number(value) if value.abs() <= reach))
+            );
+        }
+        sways.push(sway.clone());
+    }
+    assert!(!sways.is_empty());
+    assert!(
+        sways.windows(2).all(|pair| pair[0] == pair[1]),
+        "every line sways together"
+    );
+    let mut other = original.clone();
+    super::sway_lines(&mut other, 12);
+    assert_ne!(other, chart, "another seed sways another way");
+    let mut ring = ring_chart();
+    let unchanged = ring.clone();
+    super::sway_lines(&mut ring, 11);
+    assert_eq!(ring, unchanged);
 }

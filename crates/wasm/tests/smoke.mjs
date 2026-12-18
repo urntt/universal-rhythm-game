@@ -237,6 +237,10 @@ assert.throws(
     () => urg.Chart.read(rpe, "rpe").transform("Turn", JSON.stringify({ kind: "rotate", steps: 2 })),
     /half a circle/,
 );
+const swaying = urg.Chart.read(rpe, "rpe");
+assert.deepEqual(JSON.parse(swaying.lineSway("Sway", 3)), { raw_notes: 0 });
+assert.equal(swaying.undo(), "Sway");
+swaying.free();
 
 const posed = urg.Chart.read(rpe, "rpe");
 assert.deepEqual(

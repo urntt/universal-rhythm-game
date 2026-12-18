@@ -2260,6 +2260,19 @@ impl JsChart {
         serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
     }
 
+    /// Sways the judgment lines of the chart with the ID `chart`, or the first chart, about together, picked from
+    /// `seed` (random line motion, D276), as one undoable step called `label`: every bar of four beats they glide to
+    /// a new place and angle near their own, and after the last note they glide back. A ring chart stays as it is.
+    /// Returns JSON `{"raw_notes"}`.
+    #[wasm_bindgen(js_name = lineSway)]
+    pub fn line_sway(&mut self, label: &str, seed: u32, chart: Option<String>) -> Result<String, JsError> {
+        let applied = self
+            .0
+            .line_sway(label, chart.as_deref(), u64::from(seed))
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
+    }
+
     /// Changes every ring note of the chart with the ID `chart`, or the first chart, as one undoable step called
     /// `label`. `change` is JSON `{"kind": "all_break"}`, `{"kind": "all_ex"}` or `{"kind": "all_touch"}`. Returns
     /// JSON `{"raw_notes", "added"}` with the IDs of added notes (`added` is left out when there are none).

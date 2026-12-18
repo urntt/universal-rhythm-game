@@ -7,7 +7,8 @@
 //! off a canvas that is wider than it is tall. A [`NoteChange`] turns every ring note into a break, an EX note or a
 //! touch note, hides slide heads, or turns touches into taps. [`random`] picks a transform from a seed, [`shuffle`]
 //! moves each ring note on its own, as S-Random, [`phrase_shuffle`] turns each phrase on its own, on a ring or on
-//! lines, and [`random_types`] gives each note a kind picked from a seed.
+//! lines, [`random_types`] gives each note a kind picked from a seed, and [`sway_lines`] sways the judgment lines
+//! about.
 //!
 //! # Examples
 //!
@@ -31,7 +32,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use urg_core::Rational;
-use urg_urc::line::{Event, EventValue, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide};
+use urg_urc::line::{Event, EventLayer, EventValue, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide};
 use urg_urc::ring::{
     Key, PathStep, RingNote, RingNoteKind, RingPlayfield, SlideHead, SlideShape, TapStyle, TouchArea, TouchGroup,
 };
@@ -588,6 +589,105 @@ pub fn random_types(chart: &mut Chart, seed: u64) -> Applied {
                 }
                 note.kind = KINDS[(pick(note.id) % 3) as usize];
             }
+        }
+    }
+    applied
+}
+
+/// How far [`sway_lines`] moves the lines at most, as a share of the canvas width across and of its height up and
+/// down: a twentieth, so a line near the middle never leaves the screen.
+pub const SWAY_SHARE: f64 = 0.05;
+/// How far [`sway_lines`] turns the lines at most, either way, in degrees.
+pub const SWAY_DEGREES: f64 = 8.0;
+/// How many beats each sway of [`sway_lines`] takes: one bar of four.
+const SWAY_BEATS: i64 = 4;
+
+/// Sways the judgment lines of `chart` about, picked from `seed`, as the random line motion of VISION's fun play
+/// (D276): every bar of four beats the lines glide, easing in and out, to a new place up to [`SWAY_SHARE`] of the
+/// canvas away and a new angle up to [`SWAY_DEGREES`] off, and after the last note they glide back.
+///
+/// The motion is one more event layer, added to every line without a parent, and to where it is judged when that
+/// differs. Layers add up, so the lines keep their own animations on top of the sway, and child lines follow their
+/// parents. All lines take the same motion, so lines that move together in the chart still do and notes keep their
+/// places on their lines. Ring charts have no lines and stay as they are, and so do line charts without notes. The
+/// same seed gives the same motion on every platform.
+///
+/// # Examples
+///
+/// ```
+/// use urg_converter::transform::sway_lines;
+/// use urg_format_rpe::Rpe;
+/// use urg_urc::ChartFormat;
+///
+/// let json = br#"{"BPMList":[{"bpm":120.0,"startTime":[0,0,1]}],"META":{"RPEVersion":150,"offset":0},
+///     "judgeLineList":[{"eventLayers":[],
+///         "notes":[{"type":1,"startTime":[8,0,1],"endTime":[8,0,1],"positionX":0.0}]}]}"#;
+/// let mut document = Rpe.import(json)?.document;
+/// let chart = &mut document.charts[0];
+/// sway_lines(chart, 9);
+/// let line = &chart.lines.as_ref().expect("a line chart").lines[0];
+/// // Two bars up to the note, and one more to glide back.
+/// assert_eq!(line.layers.last().expect("the sway").move_x.len(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn sway_lines(chart: &mut Chart, seed: u64) -> Applied {
+    let applied = Applied::default();
+    let Some(lines) = &mut chart.lines else {
+        return applied;
+    };
+    let Some(last) = lines
+        .lines
+        .iter()
+        .flat_map(|line| &line.notes)
+        .map(|note| note.end_beat.max(note.beat))
+        .max()
+    else {
+        return applied;
+    };
+    let reach_x = lines.canvas_width * SWAY_SHARE;
+    let reach_y = lines.canvas_height * SWAY_SHARE;
+    let bar = Rational::from(SWAY_BEATS);
+    let mut state = seed;
+    // A number from -1 to 1, picked from the seed.
+    let mut pick = || {
+        state = mix(state);
+        let unit = (state >> 11) as f64 / (1_u64 << 53) as f64;
+        unit * 2.0 - 1.0
+    };
+    let sway = |start: Rational, end: Rational, from: f64, to: f64| Event {
+        start,
+        end,
+        from: EventValue::Number(from),
+        to: EventValue::Number(to),
+        easing: urg_urc::line::Easing {
+            curve: urg_urc::line::EasingCurve::SineInOut,
+            ..urg_urc::line::Easing::LINEAR
+        },
+        extensions: Extensions::new(),
+    };
+    let mut layer = EventLayer::default();
+    let mut place = [0.0; 3];
+    let mut start = Rational::ZERO;
+    while let Ok(end) = start.checked_add(bar) {
+        let is_last = end > last;
+        let next = if is_last {
+            [0.0; 3]
+        } else {
+            [pick() * reach_x, pick() * reach_y, pick() * SWAY_DEGREES]
+        };
+        layer.move_x.push(sway(start, end, place[0], next[0]));
+        layer.move_y.push(sway(start, end, place[1], next[1]));
+        layer.rotate.push(sway(start, end, place[2], next[2]));
+        if is_last {
+            break;
+        }
+        place = next;
+        start = end;
+    }
+    for line in lines.lines.iter_mut().filter(|line| line.parent.is_none()) {
+        line.layers.push(layer.clone());
+        if let Some(judge) = &mut line.judge_layers {
+            judge.push(layer.clone());
         }
     }
     applied

@@ -2117,6 +2117,34 @@ fn convert_mirrors_rotates_and_changes_notes() {
 }
 
 #[test]
+fn convert_sways_judgment_lines_by_a_seed() {
+    let rpe = samples().join("rpe/features/chart.json");
+    let plain = urg(&["convert", path(&rpe), "--to", "rpe", "-o", "-"]);
+    assert!(plain.status.success(), "{}", String::from_utf8_lossy(&plain.stderr));
+    let swayed = || urg(&["convert", path(&rpe), "--to", "rpe", "-o", "-", "--line-sway", "5"]);
+    let (first, second) = (swayed(), swayed());
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert_eq!(first.stdout, second.stdout, "the same seed sways the same way");
+    assert_ne!(first.stdout, plain.stdout);
+    let simai = samples().join("simai/features/maidata.txt");
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("maidata.txt");
+    let ring = urg(&[
+        "--json",
+        "convert",
+        path(&simai),
+        "--to",
+        "simai",
+        "-o",
+        path(&out),
+        "--line-sway",
+        "5",
+    ]);
+    assert!(ring.status.success(), "{}", String::from_utf8_lossy(&ring.stderr));
+    assert!(codes(&json(&ring)).contains(&"cli.mods.no_lines".to_owned()));
+}
+
+#[test]
 fn analyze_measures_each_chart() {
     let output = urg(&["analyze", "--json", path(&samples().join("simai/features"))]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));

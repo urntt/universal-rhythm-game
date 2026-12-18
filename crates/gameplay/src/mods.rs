@@ -58,6 +58,11 @@ pub enum Mod {
         /// The seed: the same seed picks the same kinds.
         seed: u64,
     },
+    /// Sway every judgment line about together, picked from a seed, as VISION's random line motion (D276).
+    LineSway {
+        /// The seed: the same seed sways the lines the same way.
+        seed: u64,
+    },
     /// Play the song faster or slower. The pitch stays unless `nightcore` is set, as VISION's default.
     Rate {
         /// The playback rate, above zero.
@@ -168,7 +173,7 @@ impl Mod {
             | Self::TouchToTap
             | Self::BreakFlick => Category::Notes,
             Self::Practice => Category::Practice,
-            Self::RandomTypes { .. } => Category::Fun,
+            Self::RandomTypes { .. } | Self::LineSway { .. } => Category::Fun,
             Self::Unknown { .. } => Category::Unknown,
         }
     }
@@ -223,6 +228,7 @@ impl Mod {
             Self::BreakFlick => "break_flick",
             Self::Practice => "practice",
             Self::RandomTypes { .. } => "random_types",
+            Self::LineSway { .. } => "line_sway",
             Self::Unknown { .. } => "unknown",
         }
     }
@@ -464,5 +470,10 @@ mod tests {
             Clash::Opposite
         );
         assert!(Mod::RandomTypes { seed: 1 }.makes_easier());
+        let sway = Mod::LineSway { seed: 3 };
+        assert_eq!(
+            (sway.category(), sway.name(), sway.makes_easier()),
+            (Category::Fun, "line_sway", false)
+        );
     }
 }
