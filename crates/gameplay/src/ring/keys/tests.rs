@@ -545,6 +545,41 @@ fn slide_paths_are_held_with_any_key() {
 }
 
 #[test]
+fn auto_play_follows_slide_paths_by_key() {
+    let trace = Schemes {
+        buttons: ButtonScheme::Keys,
+        touch: TouchScheme::Keys,
+        slide: SlideScheme::Keys,
+    };
+    // A straight path, a path around the ring, a path through the center, a chain and a fan, apart in time.
+    let slides = chart("1-5[4:1],,,3>7[8:3],,,,2p6[4:1],,,1-4[8:1]-7[8:1],,,4w8[4:1],,,");
+    let auto = KeyJudge::new(&slides, 1.0, trace).unwrap();
+    let mut judge = KeyJudge::new(&slides, 1.0, trace).unwrap();
+    crate::replay::play(&mut judge, &auto.auto_inputs()).unwrap();
+    judge.finish();
+    let grades = grades(&judge);
+    assert_eq!(
+        grades
+            .iter()
+            .filter(|(_, part, _)| matches!(part, Part::Path(_)))
+            .count(),
+        5
+    );
+    assert!(
+        grades.iter().all(|&(_, _, grade)| grade == Grade::CriticalPerfect),
+        "{grades:?}"
+    );
+    // Paths followed by area through an inner area are left alone, since a replay holds only keys.
+    let areas = Schemes {
+        slide: SlideScheme::Areas,
+        ..trace
+    };
+    let center = chart("1-5[4:1]");
+    let auto = KeyJudge::new(&center, 1.0, areas).unwrap();
+    assert_eq!(auto.auto_inputs().len(), 2, "only the head is pressed");
+}
+
+#[test]
 fn slide_paths_are_followed_by_key() {
     let trace = Schemes {
         buttons: ButtonScheme::Keys,

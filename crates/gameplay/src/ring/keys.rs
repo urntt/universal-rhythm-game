@@ -252,6 +252,8 @@ struct Trace {
     leaves: Vec<Vec<f64>>,
     /// How many keys of each line are done.
     next: Vec<usize>,
+    /// When the star sets off along the path.
+    from: f64,
     /// When the star reaches the last area.
     judge_at: f64,
     /// When the star reaches the end of the path.
@@ -619,6 +621,7 @@ impl KeyJudge {
                                         next: vec![0; lanes.len()],
                                         lanes,
                                         leaves,
+                                        from: start,
                                         judge_at,
                                         until: end,
                                         stay,
@@ -732,9 +735,11 @@ impl KeyJudge {
     ///
     /// Each note is pressed on its key at its time; the key goes up soon after, or at the end of a Hold or Touch
     /// Hold. A note that any key plays, and a slide path held with any key, take the first key with nothing of its
-    /// own nearby, or key 1. Mines are not pressed, and slide paths followed by key are left to
-    /// [`SlideScheme::Auto`]. Where the chart needs one key twice at once, the earlier note lets go of the key just
-    /// before the later one is pressed, so it may not be a Critical Perfect.
+    /// own nearby, or key 1. Mines are not pressed. A slide path followed by key has each key it runs through
+    /// pressed as the star comes to it, and its last key as the star reaches it; a path followed by area that runs
+    /// through an inner area is left alone, since a replay holds only keys. Where the chart needs one key twice at
+    /// once, the earlier note lets go of the key just before the later one is pressed, so it may not be a Critical
+    /// Perfect.
     #[must_use]
     pub fn auto_inputs(&self) -> Vec<crate::replay::Input> {
         use crate::replay::Input;
@@ -747,6 +752,13 @@ impl KeyJudge {
             .filter(|note| !note.is_mine && note.sensor != Sensor::Trace && note.lane <= ANY_KEY)
             .map(|note| (note.lane, note.time, note.end.unwrap_or(note.time + tap_length)))
             .collect();
+        let mut wanted = wanted;
+        wanted.extend(
+            self.traces
+                .iter()
+                .flatten()
+                .flat_map(|trace| trace_presses(trace, tap_length)),
+        );
         let mut keys: [Vec<(f64, f64)>; 8] = Default::default();
         for &(lane, start, end) in &wanted {
             if lane < ANY_KEY {
@@ -1646,6 +1658,36 @@ fn hold_grade(head: Grade, is_late: bool, share: f64) -> (Grade, Option<Timing>)
     };
     let timing = if grade == Grade::CriticalPerfect { None } else { side };
     (grade, timing)
+}
+
+/// The presses that follow `trace` by key as auto play: each key of each line as the star leaves the key before
+/// it, held for `length`, and the last key of each line as the star reaches it. A trace with an area that no key
+/// presses gets none.
+fn trace_presses(trace: &Trace, length: f64) -> Vec<(usize, f64, f64)> {
+    if trace.lanes.iter().flatten().any(|&lane| lane >= ANY_KEY) {
+        return Vec::new();
+    }
+    let span = trace.until - trace.from;
+    let mut presses: Vec<(usize, f64, f64)> = Vec::new();
+    for (lanes, leaves) in trace.lanes.iter().zip(&trace.leaves) {
+        for (position, &lane) in lanes.iter().enumerate() {
+            let at = if position + 1 == lanes.len() {
+                trace.judge_at
+            } else {
+                position
+                    .checked_sub(1)
+                    .map_or(trace.from, |before| trace.from + span * leaves[before])
+            };
+            // The lines of a fan share their first keys, which are pressed once.
+            if !presses
+                .iter()
+                .any(|&(other, other_at, _)| other == lane && other_at == at)
+            {
+                presses.push((lane, at, at + length));
+            }
+        }
+    }
+    presses
 }
 
 /// The lanes each line of a slide path followed by key or by area needs, in order, and the fraction of the path at

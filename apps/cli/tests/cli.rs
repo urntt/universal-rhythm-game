@@ -2539,6 +2539,54 @@ fn judge_scores_auto_play_and_recorded_runs() {
 }
 
 #[test]
+fn judge_takes_every_scheme_and_rule_for_ring_charts() {
+    let simai = samples().join("simai/features");
+    for option in [
+        ["--buttons", "any"],
+        ["--touch", "any"],
+        ["--touch", "keys"],
+        ["--slide", "hold"],
+        ["--slide", "keys"],
+        ["--mode", "classic"],
+        ["--strictness", "maji"],
+        ["--strictness", "gachi"],
+    ] {
+        let output = urg(&["--json", "judge", path(&simai), option[0], option[1]]);
+        assert!(
+            output.status.success(),
+            "{option:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let result = json(&output);
+        assert_eq!(result["playfield"], "ring", "{option:?}");
+        let judgments = result["judgments"].as_array().unwrap();
+        assert_eq!(judgments.len(), 38, "{option:?}");
+        // The Hold on key 5 shares its key with the Tap of key 5 half way through, so it is let go of early; every
+        // other note, slide paths followed by key included, is played.
+        let missed: Vec<&Value> = judgments
+            .iter()
+            .filter(|judgment| judgment["grade"] == "miss")
+            .collect();
+        assert!(
+            missed.iter().all(|judgment| judgment["id"] == 10),
+            "{option:?}: {missed:?}"
+        );
+    }
+    // A ring chart has no judgment lines to judge at given times.
+    let lines_only = urg(&[
+        "judge",
+        path(&samples().join("rpe/features/chart.json")),
+        "--playfield",
+        "ring",
+    ]);
+    assert!(
+        lines_only.status.success(),
+        "{}",
+        String::from_utf8_lossy(&lines_only.stderr)
+    );
+}
+
+#[test]
 fn judge_scores_a_converted_run_by_the_source_notes() {
     let rpe = samples().join("rpe/features/chart.json");
     let simai = samples().join("simai/features");
