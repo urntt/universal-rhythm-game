@@ -499,3 +499,12 @@ fn spaces_around_a_name_do_not_move_it_in_a_name_sort() {
     };
     assert_eq!(found(&cards, &History::new(), &by_level), ["first", "second"]);
 }
+
+#[test]
+fn a_saved_batch_remembers_only_offered_choices() {
+    use crate::imports::{Batch, Choice, Conflict};
+    let batch: Batch = serde_json::from_str(r#"{"same_file": "update", "same_title": "keep_both"}"#).unwrap();
+    // A byte-for-byte copy is never updated over the old one, so the player is asked.
+    assert_eq!(batch.remembered(Conflict::SameFile), None);
+    assert_eq!(batch.remembered(Conflict::SameTitle), Some(Choice::KeepBoth));
+}

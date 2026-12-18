@@ -119,9 +119,13 @@ pub fn conflict(is_same_file: bool, found: Option<&ImportMatch>) -> Option<Confl
 pub struct Batch(BTreeMap<Conflict, Choice>);
 
 impl Batch {
-    /// The choice given for every conflict of this kind, so the player is not asked again.
+    /// The choice given for every conflict of this kind, so the player is not asked again. A saved batch read back
+    /// with a choice that the conflict does not offer remembers nothing for it, and the player is asked (D356).
     pub fn remembered(&self, conflict: Conflict) -> Option<Choice> {
-        self.0.get(&conflict).copied()
+        self.0
+            .get(&conflict)
+            .copied()
+            .filter(|choice| conflict.choices().contains(choice))
     }
 
     /// Takes the player's `choice` for one conflict, and for the rest of the batch too when `for_all` is set.
