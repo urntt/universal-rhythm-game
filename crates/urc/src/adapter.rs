@@ -149,3 +149,36 @@ pub trait ChartFormat {
     /// Returns an error when there is nothing to write. Content the format cannot hold is reported as diagnostics.
     fn export(&self, document: &Document, options: &ExportOptions) -> Result<ExportOutput, FormatError>;
 }
+
+#[cfg(test)]
+mod tests {
+    use urg_core::{Diagnostic, Location};
+
+    use super::{FormatError, SourceMap};
+
+    #[test]
+    fn a_source_map_counts_what_it_records_and_relocates_diagnostics() {
+        let mut map = SourceMap::new();
+        assert!(map.is_empty());
+        map.insert("master", 3, Location::Path("notes[0]".into()));
+        assert_eq!((map.len(), map.is_empty()), (1, false));
+        let object = |object| Location::Object {
+            chart: "master".into(),
+            object,
+        };
+        let mut diagnostics = [
+            Diagnostic::warning("test.found", "found").at(object(3)),
+            Diagnostic::warning("test.unknown", "not recorded").at(object(4)),
+        ];
+        map.locate(&mut diagnostics);
+        assert_eq!(diagnostics[0].location, Some(Location::Path("notes[0]".into())));
+        assert_eq!(diagnostics[1].location, Some(object(4)));
+    }
+
+    #[test]
+    fn a_number_too_large_reads_as_an_overflow() {
+        let diagnostic = FormatError::Overflow("beat 1e40".into()).to_diagnostic();
+        assert_eq!(diagnostic.code, "format.overflow");
+        assert_eq!(diagnostic.message, "number too large: beat 1e40");
+    }
+}

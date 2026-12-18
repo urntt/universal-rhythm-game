@@ -281,3 +281,28 @@ impl Document {
         self.resources.iter().find(|resource| resource.id == id)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use urg_core::Rational;
+
+    use super::{Chart, Document};
+    use crate::meter::Meter;
+
+    #[test]
+    fn a_default_document_is_a_new_one() {
+        assert_eq!(Document::default(), Document::new());
+    }
+
+    #[test]
+    fn beats_into_a_bar_follow_the_time_signatures() {
+        let mut chart = Chart::new("master", Rational::from(120));
+        chart.timing.meters = vec![Meter {
+            beat: Rational::ZERO,
+            numerator: 3,
+            denominator: 4,
+        }];
+        // Bars of three beats: the second beat of bar 2 is beat 7.
+        assert_eq!(chart.timing.beat_at_bar(2, Rational::ONE), Ok(Rational::from(7)));
+    }
+}

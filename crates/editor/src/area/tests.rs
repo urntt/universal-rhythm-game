@@ -175,3 +175,35 @@ fn selections_combine_as_clicks_with_shift_and_ctrl_do() {
     selection.remove(&ids(&[2, 4]));
     assert!(selection.is_empty());
 }
+
+#[test]
+fn overlapping_follows_a_slide_to_the_end_of_its_slowest_track() {
+    let mut chart = chart();
+    let slide: RingNote = serde_json::from_str(
+        r#"{"id": 4, "beat": "0", "type": "slide", "key": 1, "tracks": [
+            {"segments": [{"kind": "straight", "end": 5}], "wait": {"beats": "1"},
+             "duration": {"total": {"beats": "1"}}},
+            {"segments": [{"kind": "straight", "end": 3}, {"kind": "straight", "end": 6}], "wait": {"beats": "1"},
+             "duration": {"per_segment": [{"beats": "2"}, {"seconds": "1"}]}}]}"#,
+    )
+    .expect("a slide");
+    let touch_hold: RingNote = serde_json::from_str(
+        r#"{"id": 5, "beat": "0", "type": "touch_hold", "area": "C", "duration": {"beats": "1"}}"#,
+    )
+    .expect("a touch hold");
+    let ring = chart.ring.as_mut().expect("ring");
+    ring.notes.push(slide);
+    ring.notes.push(touch_hold);
+    let reach = |from, to| Area {
+        reach: Reach::Overlaps,
+        ring_notes: true,
+        lines: Some(Vec::new()),
+        ..Area::new(beat(from), beat(to))
+    };
+    // The first track ends on beat 2, the second waits a beat, moves for two and then for a second (two beats at
+    // 120 BPM), so the slide lasts until beat 5. The touch hold ends on beat 1, where the area starts.
+    let selection = select(&chart, &reach(1, 2)).expect("selects");
+    assert_eq!(selection.ring_notes, [ObjectId(4), ObjectId(2)]);
+    assert_eq!(select(&chart, &reach(4, 5)).expect("selects").ring_notes, [ObjectId(4)]);
+    assert!(select(&chart, &reach(5, 6)).expect("selects").ring_notes.is_empty());
+}

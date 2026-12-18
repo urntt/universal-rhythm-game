@@ -4,7 +4,7 @@ use urg_urc::line::{
     Easing, Event, EventLayer, EventValue, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide,
 };
 use urg_urc::meter::Meter;
-use urg_urc::ring::{Key, NoteModifiers, RingNote, RingNoteKind, RingPlayfield};
+use urg_urc::ring::{Key, NoteModifiers, RingNote, RingNoteKind, RingPlayfield, SlideDuration};
 use urg_urc::{Chart, ObjectId};
 
 use super::{NudgeError, move_by, quantize, stretch};
@@ -233,5 +233,40 @@ fn a_stretch_needs_a_positive_factor_and_stays_after_the_first_beat() {
         stretch(&chart(), &selection, beat("1"), beat("1"))
             .expect("no stretch")
             .is_empty()
+    );
+}
+
+#[test]
+fn a_stretch_scales_every_slide_length_and_counts_a_twice_selected_note_once() {
+    let mut chart = chart();
+    let slide: RingNote = serde_json::from_str(
+        r#"{"id": 33, "beat": "2", "type": "slide", "key": 1, "tracks": [
+            {"segments": [{"kind": "straight", "end": 5}], "wait": {"beats": "1"},
+             "duration": {"total": {"beats": "2"}}},
+            {"segments": [{"kind": "straight", "end": 3}, {"kind": "straight", "end": 6}], "wait": {"beats": "1"},
+             "duration": {"per_segment": [{"beats": "1"}, {"seconds": "1"}]}}]}"#,
+    )
+    .expect("a slide");
+    chart.ring.as_mut().expect("a ring").notes.push(slide);
+    let selection = Selection {
+        ring_notes: vec![ObjectId(33), ObjectId(33)],
+        lines: vec![ObjectId(1), ObjectId(1)],
+        line_notes: Vec::new(),
+    };
+    let edits = stretch(&chart, &selection, beat("0"), beat("2")).expect("the stretch");
+    // The slide, the line and the line's note each give one edit, though the slide and the line were picked twice.
+    assert_eq!(edits.len(), 3, "{edits:?}");
+    let Edit::UpdateRingNote { note, .. } = &edits[0] else {
+        panic!("the slide comes first");
+    };
+    assert_eq!(note.beat, beat("4"));
+    let RingNoteKind::Slide { tracks, .. } = &note.kind else {
+        panic!("a slide");
+    };
+    assert_eq!(tracks[0].wait, Span::Beats(beat("2")));
+    assert_eq!(tracks[0].duration, SlideDuration::Total(Span::Beats(beat("4"))));
+    assert_eq!(
+        tracks[1].duration,
+        SlideDuration::PerSegment(vec![Span::Beats(beat("2")), Span::Seconds(beat("2"))])
     );
 }

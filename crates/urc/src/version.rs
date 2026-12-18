@@ -80,3 +80,23 @@ impl schemars::JsonSchema for FormatVersion {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{FormatVersion, ParseVersionError};
+
+    #[test]
+    fn a_version_needs_a_major_and_a_minor_number() {
+        assert_eq!(
+            "0.1".parse::<FormatVersion>().map(|version| version.to_string()),
+            Ok("0.1".to_owned())
+        );
+        for text in ["1", "a.1", "1.b"] {
+            assert_eq!(text.parse::<FormatVersion>(), Err(ParseVersionError(text.to_owned())));
+        }
+        assert_eq!(
+            ParseVersionError("1".into()).to_string(),
+            "`1` is not a URC format version such as `0.1`"
+        );
+    }
+}
