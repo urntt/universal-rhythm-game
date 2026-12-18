@@ -80,13 +80,26 @@ fn targets_need_https_and_a_bucket() {
         .check(),
         Some(Problem::NotHttps)
     );
-    assert_eq!(
-        Target::WebDav {
-            url: "https://  ".into()
-        }
-        .check(),
-        Some(Problem::NotHttps)
-    );
+    let dav = |url: &str| Target::WebDav { url: url.into() }.check();
+    for url in [
+        "HTTPS://Dav.Example/urg",
+        "https://dav.example:8443",
+        "https://[::1]/dav?x=1#y",
+    ] {
+        assert_eq!(dav(url), None, "{url}");
+    }
+    assert_eq!(dav("https:/"), Some(Problem::NotHttps));
+    for url in [
+        "https://  ",
+        "https://",
+        "https:///urg",
+        "https://dav..example",
+        "https://user:secret@dav.example",
+        "https://dav.example/my files",
+        "https://dav.example:0/",
+    ] {
+        assert_eq!(dav(url), Some(Problem::BadAddress), "{url}");
+    }
     let s3 = |endpoint: &str, bucket: &str| Target::S3 {
         endpoint: endpoint.into(),
         bucket: bucket.into(),
@@ -95,6 +108,7 @@ fn targets_need_https_and_a_bucket() {
     assert_eq!(s3("https://s3.example", "urg").check(), None);
     assert_eq!(s3("https://s3.example", " ").check(), Some(Problem::MissingBucket));
     assert_eq!(s3("ftp://s3.example", "urg").check(), Some(Problem::NotHttps));
+    assert_eq!(s3("https://s3..example", "urg").check(), Some(Problem::BadAddress));
 }
 
 #[test]

@@ -125,9 +125,13 @@ pub enum Problem {
     /// The server host is not a host name with an optional port, as `urg_protocol::host::is_host` reads one.
     #[error("the sync server must be a host name")]
     BadHost,
-    /// A WebDAV or S3 address does not start with `https://` or has nothing after it.
+    /// A WebDAV or S3 address does not start with `https://`.
     #[error("the storage address must start with https://")]
     NotHttps,
+    /// A WebDAV or S3 address starts with `https://` but its server is not a host name with an optional port, or it
+    /// holds a space (D348).
+    #[error("the storage address must name a server after https://")]
+    BadAddress,
     /// The S3 bucket is empty.
     #[error("the S3 bucket is missing")]
     MissingBucket,
@@ -137,17 +141,16 @@ impl Target {
     /// What keeps this target from being used, if anything. Addresses must use HTTPS, because synced data includes
     /// scores, settings and private charts.
     pub fn check(&self) -> Option<Problem> {
-        let is_https = |url: &str| url.strip_prefix("https://").is_some_and(|rest| !rest.trim().is_empty());
         match self {
             Self::Official => None,
             // Hosts compare in lower case, so a host typed in capitals is still one (D347).
             Self::Server { host } => {
                 (!urg_protocol::host::is_host(&host.to_ascii_lowercase())).then_some(Problem::BadHost)
             }
-            Self::WebDav { url } => (!is_https(url)).then_some(Problem::NotHttps),
+            Self::WebDav { url } => check_address(url),
             Self::S3 { endpoint, bucket, .. } => {
-                if !is_https(endpoint) {
-                    Some(Problem::NotHttps)
+                if let Some(problem) = check_address(endpoint) {
+                    Some(problem)
                 } else if bucket.trim().is_empty() {
                     Some(Problem::MissingBucket)
                 } else {
@@ -156,6 +159,24 @@ impl Target {
             }
         }
     }
+}
+
+/// What is wrong with a WebDAV or S3 address, if anything (D348): it must start with `https://`, in any case as
+/// schemes are, then name its server as [`urg_protocol::host::is_host`] reads one, in any case as hosts are, before
+/// an optional path, and hold no space or control character. A user name or password in the address is refused
+/// with the server, since it is not a host name; credentials belong in the host's own store.
+fn check_address(url: &str) -> Option<Problem> {
+    const SCHEME: &str = "https://";
+    let is_https = url
+        .get(..SCHEME.len())
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case(SCHEME));
+    if !is_https {
+        return Some(Problem::NotHttps);
+    }
+    let rest = &url[SCHEME.len()..];
+    let server = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let is_clean = !rest.chars().any(|c| c.is_whitespace() || c.is_control());
+    (!is_clean || !urg_protocol::host::is_host(&server.to_ascii_lowercase())).then_some(Problem::BadAddress)
 }
 
 /// Whether sync runs by itself.

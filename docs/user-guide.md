@@ -515,7 +515,7 @@ URG 首批提供简体中文和英文界面。没有手动选择语言时，URG 
 
 ## 同步到云端
 
-可以把数据同步到 URG 官方服务、自托管或其他同步服务器，也可以直接使用 WebDAV 或 S3 兼容存储，不需要部署完整的 URG 服务端。WebDAV 和 S3 的地址必须以 `https://` 开头。
+可以把数据同步到 URG 官方服务、自托管或其他同步服务器，也可以直接使用 WebDAV 或 S3 兼容存储，不需要部署完整的 URG 服务端。WebDAV 和 S3 的地址必须以 `https://` 开头，后面紧接服务器的主机名，例如 `https://dav.example.org/urg`。地址里不能有空格，也不要把用户名和密码写进地址。
 
 十类数据可以分别选择是否同步：用户设置、输入配置、游玩成绩、曲库、谱面文件、练习记录、回放与录像、自定义配置、资源和制谱工程。刚开启同步时，谱面文件、回放与录像、资源和制谱工程留在本机，其他类别会同步；你可以随时调整。音频延迟、校准、屏幕参数和硬件设置只属于当前设备，不会被其他设备的同步覆盖。跨设备同步成绩与向谱面服务器上传成绩是两项独立的设置。
 
@@ -1149,7 +1149,7 @@ When a piece of text isn't translated yet, URG uses another form of the same lan
 
 ## Sync to the cloud
 
-You can sync data to URG's official service, a self-hosted or other sync server, or straight to WebDAV or S3-compatible storage, without running a full URG server. WebDAV and S3 addresses must start with `https://`.
+You can sync data to URG's official service, a self-hosted or other sync server, or straight to WebDAV or S3-compatible storage, without running a full URG server. WebDAV and S3 addresses must start with `https://` followed by the server's host name, such as `https://dav.example.org/urg`. Addresses can't contain spaces, and don't put a user name or password in the address.
 
 You choose each of ten kinds of data separately: settings, input configuration, scores, library, chart files, practice records, replays and recordings, custom presets, resources and editor projects. When you first turn on sync, chart files, replays and recordings, resources and editor projects stay on the device, and the rest syncs. You can change this at any time. Audio latency, calibration, screen parameters and hardware settings belong to each device, so syncing never overwrites them from another device. Syncing scores between your devices and uploading scores to chart servers are separate settings.
 

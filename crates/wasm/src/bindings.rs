@@ -767,7 +767,8 @@ pub fn check_mix(mix: &str) -> Result<String, JsError> {
 /// `target` is `{kind: "official"}`, `{kind: "server", host}`, `{kind: "web_dav", url}` or `{kind: "s3", endpoint,
 /// bucket, prefix}`, and `mode` is `automatic` or `manual`. `network` is `offline`, `wifi` or `metered`; `asked`
 /// says the player pressed sync. Returns JSON `{timing, problem}`: `now`, `wait_for_connection`, `wait_for_wifi`
-/// or `idle`, and `bad_host`, `not_https`, `missing_bucket` or `null`. Throws for settings that cannot be read.
+/// or `idle`, and `bad_host`, `not_https`, `bad_address`, `missing_bucket` or `null`. Throws for settings that
+/// cannot be read.
 #[wasm_bindgen(js_name = syncTiming)]
 pub fn sync_timing(settings: &str, network: &str, asked: bool) -> Result<String, JsError> {
     let view = crate::sync_timing(settings, network, asked).map_err(|error| js_error(&error))?;
