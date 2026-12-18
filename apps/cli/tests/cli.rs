@@ -1262,6 +1262,26 @@ fn phira_packages_convert_in_and_out() {
 }
 
 #[test]
+fn extensions_are_read_in_any_letter_case() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("Song");
+    fs::create_dir(&source).unwrap();
+    fs::copy(samples().join("simai/features/maidata.txt"), source.join("maidata.txt")).unwrap();
+    for (to, name) in [("adx", "PACKED.ADX"), ("pez", "Packed.Pez")] {
+        let archive = dir.path().join(name);
+        let output = urg(&["convert", path(&source), "--to", to, "-o", path(&archive)]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(archive.is_file(), "{name} is written as an archive, not a folder");
+        let output = urg(&["info", "--json", path(&archive)]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(json(&output)["source_format"], to);
+    }
+    let output = urg(&["--json", "batch", "validate", path(dir.path())]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(json(&output)["jobs"].as_array().map(Vec::len), Some(3));
+}
+
+#[test]
 fn astrodx_packages_convert_in_and_out() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("Song");

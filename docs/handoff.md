@@ -393,6 +393,7 @@
 | D363 | `Keyboard` 记住每个键按下时的动作，松开、`release_all` 和 `ring_keys_down` 都按它给出；`release`、`release_all` 和 `ring_keys_down` 不再接受绑定参数 | 原来松开时按当前绑定查动作，按住期间改绑或解绑，原来的动作收不到松开，Hold 会一直按着；新绑的动作则收到没有按下的松开 | 已实现 |
 | D364 | Simai 读取以 BOM 开头的 UTF-16（小端或大端）`maidata.txt`，识别格式时也按它解码；无效字符替换并报告 `simai.invalid_utf16`；写出仍是 UTF-8 | MajdataPlay 用的 MajSimai 按 BOM 选择编码，用 Windows 记事本另存为 Unicode 的谱面就是这种文件；原来按 UTF-8 读成乱码，也认不出是 Simai | 已实现 |
 | D365 | 读取 Simai 文件夹和 AstroDX 谱面包时，`maidata.txt`、`track.*`、`bg.*` 和 `pv.*` 的文件名不分 ASCII 大小写，有大小写完全一致的文件时优先用它；命令行查找谱面文件夹、解包后的谱面包和批量查找也按这一规则。新增 `urg_format_simai::folder::chart_file` | MajdataPlay 按同样的方式查找（GPL，只参考行为），因为 Windows 和 Android 共享存储不区分大小写，网上流传的谱面常有 `Maidata.txt`、`Track.mp3` 这样的写法；原实现在 Linux 和压缩包里找不到这些文件，整包报“没有谱面”或缺少音频。写出时仍用小写的标准名称 | 已实现 |
+| D366 | 命令行按扩展名识别输入和决定写成文件还是文件夹时不分 ASCII 大小写：`SONG.ADX`、`Chart.PEZ`、`x.MA2` 与小写扩展名一样处理，`-o PACKED.ADX` 写成压缩包而不是文件夹。新增 `extension_of` 与 `has_extension` | Windows 和 macOS 的文件名不分大小写，用户常见大写扩展名；原实现只认小写，`.ADX` 输入按内容兜底时还算正常，但写出时会把 `out.PEZ` 当成文件夹名。`urg inspect` 和转换报告原本就不分大小写，现在全部一致 | 已实现 |
 
 ## 参考项目
 

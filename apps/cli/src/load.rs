@@ -93,6 +93,19 @@ pub struct Loaded {
     _package: Option<tempfile::TempDir>,
 }
 
+/// A path's extension in lowercase. Windows and macOS ignore the case of file names, so `SONG.ADX` is an AstroDX
+/// package like `song.adx`.
+pub fn extension_of(path: &Path) -> Option<String> {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(str::to_ascii_lowercase)
+}
+
+/// Whether a path's extension is `extension`, without regard to ASCII case, as [`extension_of`] reads it.
+pub fn has_extension(path: &Path, extension: &str) -> bool {
+    extension_of(path).is_some_and(|ext| ext == extension)
+}
+
 /// Whether a path argument is `-`, which stands for standard input or standard output.
 pub fn is_stdio(path: &Path) -> bool {
     path.as_os_str() == "-"
@@ -203,33 +216,33 @@ fn zip_names(bytes: &[u8]) -> Option<Vec<String>> {
 }
 
 pub fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
-    if path.extension().is_some_and(|ext| ext == "pez") {
+    if has_extension(path, "pez") {
         return Some(Format::Pez);
     }
-    if path.extension().is_some_and(|ext| ext == "adx") {
+    if has_extension(path, "adx") {
         return Some(Format::Adx);
     }
-    if path.extension().is_some_and(|ext| ext == "pbc") {
+    if has_extension(path, "pbc") {
         return Some(Format::Pbc);
     }
-    if path.extension().is_some_and(|ext| ext == "ma2") {
+    if has_extension(path, "ma2") {
         return Some(Format::Ma2);
     }
     if bytes.starts_with(b"PK\x03\x04")
-        && path.extension().is_none_or(|ext| ext != "urc")
+        && !has_extension(path, "urc")
         && zip_names(bytes)
             .is_some_and(|names| !names.iter().any(|name| name == DOCUMENT_FILE) && urg_format_pez::is_package(&names))
     {
         return Some(Format::Pez);
     }
     if bytes.starts_with(b"PK\x03\x04")
-        && path.extension().is_none_or(|ext| ext != "urc")
+        && !has_extension(path, "urc")
         && zip_names(bytes)
             .is_some_and(|names| !names.iter().any(|name| name == DOCUMENT_FILE) && urg_format_adx::is_package(&names))
     {
         return Some(Format::Adx);
     }
-    if bytes.starts_with(b"PK\x03\x04") || path.extension().is_some_and(|ext| ext == "urc") || looks_like_urc(bytes) {
+    if bytes.starts_with(b"PK\x03\x04") || has_extension(path, "urc") || looks_like_urc(bytes) {
         return Some(Format::Urc);
     }
     if Simai.detect(bytes) {
@@ -267,13 +280,10 @@ fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
     let mut entries: Vec<PathBuf> = fs::read_dir(folder)
         .with_context(|| format!("cannot read {}", folder.display()))?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|ext| ext == "json" || ext == "pec" || ext == "pbc" || ext == "ma2")
-        })
+        .filter(|path| extension_of(path).is_some_and(|ext| ["json", "pec", "pbc", "ma2"].contains(&ext.as_str())))
         .collect();
     // JSON charts come first, then PEC charts, then Phira binary charts, then MA2 charts, each in name order.
-    let rank = |path: &Path| match path.extension().and_then(|ext| ext.to_str()) {
+    let rank = |path: &Path| match extension_of(path).as_deref() {
         Some("pec") => 1,
         Some("pbc") => 2,
         Some("ma2") => 3,
@@ -721,12 +731,11 @@ pub fn save(
             .context("cannot write to standard output")?;
         return Ok(diagnostics);
     }
-    let is_file = output
-        .extension()
-        .is_some_and(|ext| ["urc", "json", "txt", "ma2", "pec", "pbc"].iter().any(|e| ext == *e));
+    let is_file =
+        extension_of(output).is_some_and(|ext| ["urc", "json", "txt", "ma2", "pec", "pbc"].contains(&ext.as_str()));
     match format {
         Format::Urc => {
-            if output.extension().is_some_and(|ext| ext == "urc") {
+            if has_extension(output, "urc") {
                 if let Some(archive) = &loaded.archive {
                     // Unpack resources to a temporary folder first so they can be packed again.
                     let temp = tempfile::tempdir()?;
@@ -795,7 +804,7 @@ fn save_pez(
 ) -> Result<Vec<Diagnostic>> {
     let exported = urg_format_pez::export(document, &urg_urc::ExportOptions { chart })?;
     let mut diagnostics = exported.diagnostics;
-    let archive = is_stdio(output) || output.extension().is_some_and(|ext| ext == "pez");
+    let archive = is_stdio(output) || has_extension(output, "pez");
     let temp = tempfile::tempdir()?;
     let folder = if archive {
         temp.path().join("package")
@@ -842,7 +851,7 @@ fn save_adx(
 ) -> Result<Vec<Diagnostic>> {
     let exported = urg_format_adx::export(document, &urg_urc::ExportOptions { chart })?;
     let mut diagnostics = exported.diagnostics;
-    let archive = is_stdio(output) || output.extension().is_some_and(|ext| ext == "adx");
+    let archive = is_stdio(output) || has_extension(output, "adx");
     let temp = tempfile::tempdir()?;
     let folder = if archive {
         temp.path().join("package")

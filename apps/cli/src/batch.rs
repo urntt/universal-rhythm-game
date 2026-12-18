@@ -12,7 +12,9 @@ use urg_converter::{Options, Summary};
 use urg_core::Diagnostic;
 use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
 
-use crate::load::{Format, Loaded, detect_file, is_pez_folder, load, load_level, save, simai_chart_in};
+use crate::load::{
+    Format, Loaded, detect_file, extension_of, has_extension, is_pez_folder, load, load_level, save, simai_chart_in,
+};
 use crate::naming::NameTemplate;
 use crate::{PlayfieldArg, adapt, describe, write_report};
 
@@ -70,7 +72,8 @@ impl Select {
 
     /// Whether a file found by the search is a job.
     fn takes_file(self, path: &Path) -> bool {
-        let extension = path.extension().and_then(|ext| ext.to_str());
+        let extension = extension_of(path);
+        let extension = extension.as_deref();
         match self {
             Self::Charts => match extension {
                 Some("urc" | "pez" | "adx" | "pec" | "pbc" | "ma2") => true,
@@ -149,7 +152,7 @@ fn splits_levels(select: Select) -> bool {
 /// Adds the job for one file. An AstroDX package with several levels becomes one job for each level, named after
 /// the level folder inside the package's name; its top level, if it has a chart, keeps the package's name.
 fn push_file(split_levels: bool, input: PathBuf, name: PathBuf, jobs: &mut Vec<Job>) {
-    let levels = if split_levels && input.extension().is_some_and(|ext| ext == "adx") {
+    let levels = if split_levels && has_extension(&input, "adx") {
         package_levels(&input)
     } else {
         Vec::new()
