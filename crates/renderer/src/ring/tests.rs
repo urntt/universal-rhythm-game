@@ -1,0 +1,258 @@
+use urg_urc::ChartFormat;
+use urg_urc::geometry::key_position;
+
+use super::*;
+
+fn scene(text: &str) -> RingScene {
+    let document = urg_format_simai::Simai
+        .import(format!("&inote_5={text}\n").as_bytes())
+        .expect("the chart reads")
+        .document;
+    RingScene::new(&document.charts[0], RingSettings::default()).expect("the chart has ring notes")
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-9
+}
+
+/// The default note speed, in MajdataPlay's units per second.
+fn speed() -> f64 {
+    RingSettings::default().note_speed()
+}
+
+#[test]
+fn the_default_tap_speed_moves_notes_as_majdataplay_does() {
+    assert!((speed() - 12.37).abs() < 0.01, "{}", speed());
+    let reversed = RingSettings {
+        tap_speed: -7.5,
+        ..RingSettings::default()
+    };
+    assert!(close(reversed.note_speed(), -speed()));
+}
+
+#[test]
+fn a_tap_grows_at_the_center_then_reaches_the_ring_at_its_time() {
+    let scene = scene("(120){4},1,E");
+    // It starts to grow when it would be 2.5486 units inside the center.
+    let appears = 0.5 - (RING + (1.0 - 0.265 * START) / 0.265) / speed();
+    assert!(scene.auto_frame(appears - 0.01).notes.is_empty());
+    let growing = scene.auto_frame(appears + 0.05).notes;
+    assert_eq!(growing.len(), 1);
+    let tap = &growing[0];
+    let inner = Point::polar(INNER_RADIUS, 22.5);
+    assert!(close(tap.x, inner.x) && close(tap.y, inner.y));
+    assert!(tap.scale > 0.0 && tap.scale < 1.0);
+    assert!(matches!(
+        tap.part,
+        RingPart::Tap {
+            guide: None,
+            is_head: false,
+            ..
+        }
+    ));
+
+    let arriving = &scene.auto_frame(0.5 - 1e-9).notes[0];
+    let key = key_position(Key::new(1).unwrap());
+    assert!((arriving.x - key.x).abs() < 1e-6 && (arriving.y - key.y).abs() < 1e-6);
+    assert_eq!(arriving.scale, 1.0);
+    assert!(close(arriving.rotation, 22.5));
+    let RingPart::Tap { guide: Some(guide), .. } = arriving.part else {
+        panic!("{:?}", arriving.part);
+    };
+    assert!((guide - 1.0).abs() < 1e-6);
+
+    // Hit at its time in auto play; while it is not played it carries on past the ring.
+    assert!(scene.auto_frame(0.5).notes.is_empty());
+    let late = &scene.frame(0.6, |_| Played::Waiting).notes[0];
+    assert!(late.x.hypot(late.y) > 1.0);
+    assert!(scene.frame(0.6, |_| Played::Missed).notes.is_empty());
+}
+
+#[test]
+fn a_hold_stops_at_the_ring_while_its_tail_follows() {
+    let scene = scene("(120){4},1h[4:1],E");
+    let frame = scene.auto_frame(0.75);
+    let hold = &frame.notes[0];
+    assert!(close(hold.x.hypot(hold.y), 1.0));
+    let RingPart::Hold {
+        tail_x,
+        tail_y,
+        has_tail,
+        guide,
+        ..
+    } = hold.part
+    else {
+        panic!("{:?}", hold.part);
+    };
+    assert!(has_tail);
+    assert!(close(tail_x.hypot(tail_y), (RING - 0.25 * speed()) / RING));
+    assert_eq!(guide, Some(1.0));
+    assert_eq!(hold.opacity, 1.0);
+    assert_eq!(scene.frame(0.75, |_| Played::Missed).notes[0].opacity, 0.5);
+    assert!(scene.auto_frame(1.0).notes.is_empty());
+
+    // Before the tail leaves the center, it has no cap.
+    let early = scene.auto_frame(0.5 - 0.1).notes;
+    let RingPart::Hold { has_tail, .. } = early[0].part else {
+        panic!("{:?}", early[0].part);
+    };
+    assert!(!has_tail);
+}
+
+#[test]
+fn touches_fade_in_then_close_in_and_touch_holds_fill_their_border() {
+    let scene = scene("(120){4},B1,Ch[4:1],E");
+    let whole = 3.209_385_682 * 7.5f64.powf(-0.954_962_175_2);
+    assert!(scene.auto_frame(0.5 - whole - 0.01).notes.is_empty());
+    let fading = &scene.auto_frame(0.5 - 0.95 * whole).notes[0];
+    let RingPart::Touch { spread, has_border, .. } = fading.part else {
+        panic!("{:?}", fading.part);
+    };
+    assert_eq!((spread, has_border), (1.0, false));
+    assert!(close(fading.opacity, 0.25));
+    let center = touch_center(TouchArea::new(TouchGroup::B, 1).unwrap());
+    assert!(close(fading.x, center.x) && close(fading.y, center.y));
+    assert!(close(center.x.hypot(center.y), 2.2 / 4.8));
+
+    let closing = &scene.frame(0.5, |_| Played::Waiting).notes[0];
+    let RingPart::Touch { spread, has_border, .. } = closing.part else {
+        panic!("{:?}", closing.part);
+    };
+    assert_eq!((spread, has_border), (0.0, true));
+    assert!(scene.auto_frame(0.5).notes.iter().all(|note| note.id != closing.id));
+
+    let holding = scene.auto_frame(1.25).notes;
+    assert_eq!(holding.len(), 1);
+    let RingPart::Touch { hold, area, .. } = holding[0].part else {
+        panic!("{:?}", holding[0].part);
+    };
+    assert_eq!(area.group(), TouchGroup::C);
+    assert_eq!(hold, Some(0.5));
+    assert_eq!((holding[0].x, holding[0].y), (0.0, 0.0));
+    assert!(scene.auto_frame(1.5).notes.is_empty());
+}
+
+#[test]
+fn a_slide_fades_in_and_its_star_waits_then_moves_along_the_path() {
+    let scene = scene("(120){4},1-5[4:1],E");
+    let fade_in = 0.5 - 3.926_913 / speed();
+    assert!(
+        scene
+            .auto_frame(fade_in - 0.01)
+            .notes
+            .iter()
+            .all(|note| !matches!(note.part, RingPart::SlidePath { .. }))
+    );
+    let fading = scene.auto_frame(fade_in + 0.1).notes;
+    let path = fading
+        .iter()
+        .find(|note| matches!(note.part, RingPart::SlidePath { .. }))
+        .unwrap();
+    assert!(close(path.opacity, 0.25));
+    // The head is a star, listed after the path.
+    let head = fading.last().unwrap();
+    assert!(matches!(
+        head.part,
+        RingPart::Tap {
+            style: TapStyle::Star,
+            is_head: true,
+            ..
+        }
+    ));
+    assert_eq!(scene.auto_frame(0.5 - 0.01).notes[0].opacity, 1.0);
+
+    let waiting = scene.auto_frame(0.75).notes;
+    assert_eq!(waiting.len(), 2);
+    let star = &waiting[1];
+    assert!(matches!(star.part, RingPart::SlideStar { track: 0 }));
+    assert!(close(star.opacity, 0.5) && close(star.scale, 1.0));
+    let key = key_position(Key::new(1).unwrap());
+    assert!(close(star.x, key.x) && close(star.y, key.y));
+
+    let moving = scene.auto_frame(1.25).notes;
+    assert!(matches!(moving[0].part, RingPart::SlidePath { progress, .. } if close(progress, 0.5)));
+    let star = &moving[1];
+    assert!(star.x.abs() < 1e-9 && star.y.abs() < 1e-9);
+    assert!((star.rotation - (202.5 - 360.0)).abs() < 1e-6, "{}", star.rotation);
+    assert_eq!(star.scale, 1.5);
+    assert!(scene.auto_frame(1.5).notes.is_empty());
+}
+
+#[test]
+fn a_headless_slide_draws_no_star_and_one_without_fade_in_shows_at_once() {
+    let fading = scene("(120){4},1?-5[4:1],E");
+    let fade_in = 0.5 - 3.926_913 / speed();
+    let frame = fading.auto_frame(fade_in + 0.1);
+    assert_eq!(frame.notes.len(), 1);
+    assert!(close(frame.notes[0].opacity, 0.25));
+    assert_eq!(fading.auto_frame(1.25).notes.len(), 1);
+
+    let sudden = scene("(120){4},1!-5[4:1],E");
+    assert_eq!(sudden.auto_frame(fade_in + 0.01).notes[0].opacity, 1.0);
+}
+
+#[test]
+fn heads_turn_while_they_approach_unless_the_player_turns_it_off() {
+    let turning = scene("(120){4},1-5[4:1],E");
+    let a = turning.auto_frame(0.4).notes.last().unwrap().rotation;
+    let b = turning.auto_frame(0.45).notes.last().unwrap().rotation;
+    // 180 degrees over the 0.5 second path.
+    assert!(close(b - a, 360.0 * 0.05), "{a} {b}");
+
+    let document = urg_format_simai::Simai
+        .import(b"&inote_5=(120){4},1-5[4:1],E\n")
+        .unwrap()
+        .document;
+    let still = RingScene::new(
+        &document.charts[0],
+        RingSettings {
+            is_star_rotation: false,
+            ..RingSettings::default()
+        },
+    )
+    .unwrap();
+    assert!(close(still.auto_frame(0.45).notes.last().unwrap().rotation, 22.5));
+}
+
+#[test]
+fn speed_changes_move_the_notes_after_them_faster() {
+    let plain = scene("(120){4},1,E");
+    let fast = scene("(120){4},<HS*2>1,E");
+    let at = 0.5 - 0.1;
+    let distance = |scene: &RingScene| {
+        let note = &scene.auto_frame(at).notes[0];
+        note.x.hypot(note.y) * RING
+    };
+    assert!(close(RING - distance(&plain), 0.1 * speed()));
+    assert!(close(RING - distance(&fast), 0.2 * speed()));
+}
+
+#[test]
+fn notes_on_one_beat_are_eaches_and_are_listed_by_layer() {
+    let scene = scene("(120){4},1/2-6[4:1]/B3,3,E");
+    let frame = scene.frame(0.45, |_| Played::Waiting);
+    let kinds: Vec<_> = frame
+        .notes
+        .iter()
+        .map(|note| match note.part {
+            RingPart::SlidePath { .. } => "path",
+            RingPart::Tap { is_head: true, .. } => "head",
+            RingPart::Tap { .. } => "tap",
+            RingPart::Hold { .. } => "hold",
+            RingPart::Touch { .. } => "touch",
+            RingPart::SlideStar { .. } => "star",
+        })
+        .collect();
+    // The later tap on key 3 is drawn below the earlier ones.
+    assert_eq!(kinds, ["path", "tap", "tap", "head", "touch"]);
+    let each: Vec<_> = frame.notes.iter().map(|note| note.is_each).collect();
+    assert_eq!(each, [false, false, true, true, true]);
+}
+
+#[test]
+fn a_chart_without_ring_notes_has_no_scene() {
+    let json = r#"{"META": {"RPEVersion": 150, "offset": 0}, "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
+        "judgeLineList": [{"notes": []}]}"#;
+    let document = urg_format_rpe::Rpe.import(json.as_bytes()).unwrap().document;
+    assert!(RingScene::new(&document.charts[0], RingSettings::default()).is_none());
+}

@@ -1,0 +1,705 @@
+//! What a ring chart draws at a moment of the song (D297).
+//!
+//! [`RingScene`] follows how MajdataPlay draws ring notes (checked against `TapDrop.cs`, `HoldDrop.cs`,
+//! `TouchDrop.cs`, `TouchHoldDrop.cs`, `SlideBase.cs`, `SingleSlideBase.cs` and `NoteLoader.cs` of
+//! `LingFeng-bbben/MajdataPlay`, GPL-3.0; only the behavior is followed, no code is used). Distances are given with
+//! the judgment ring as radius 1; MajdataPlay's ring has radius 4.8 and its notes start at 1.225 from the center.
+//!
+//! - A Tap, a Hold or a slide's head starts to show when it is [`RingSettings::appear_rate`] grown: it grows at
+//!   [`INNER_RADIUS`] until it reaches full size, then moves out along its key at the note speed and reaches the
+//!   ring at its time. The note speed is MajdataPlay's speed for the player's tap speed, times the `<HS*x>` change in
+//!   effect at the note's beat ([`SpeedTarget::Notes`]). Its guide circle shows once it is more than 0.3 grown.
+//! - A Hold's head stops at the ring and its tail follows from [`INNER_RADIUS`] at the same speed, so the body
+//!   shrinks into the ring until the Hold ends.
+//! - A Touch or a Touch Hold fades in over the first fifth of the touch time for the player's touch speed, then
+//!   its four pieces close in on the area and meet at its time. A Touch Hold then fills its border over its length.
+//! - A slide's path fades in to half opacity from 3.926913 ÷ note speed seconds before its head, and to full opacity
+//!   0.05 seconds before. Its star fades in and grows at the start of the path while the slide waits, then moves
+//!   along the path by length while the slide moves. A slide without a head draws no star; one without a fade-in
+//!   shows its whole path at once when it would start to fade in. Each path of a slide has its own star.
+//! - A Tap, a Touch or a slide's head that was hit or missed is not drawn. A Hold or a Touch Hold is drawn until it
+//!   ends, at half its opacity when it was missed. A slide's path and star are drawn until the path's movement ends.
+//! - Notes are listed in the order they are drawn: slide paths, then Holds, Taps and heads, then slide stars, then
+//!   Touch Holds and Touches. Within a layer, a later note is drawn below an earlier one, so it comes first.
+//!
+//! `<SV*x>` changes ([`SpeedTarget::Slides`]) are not drawn, as in MajdataPlay. Slide paths come from
+//! [`slide_path`], so loops and fans are only roughly the shape the player sees. Each-lines between notes on the same
+//! beat are left to the backend, which can find them with [`DrawnRingNote::is_each`].
+
+use urg_core::Rational;
+use urg_playback::Timeline;
+use urg_urc::Chart;
+use urg_urc::ObjectId;
+use urg_urc::geometry::{Path, Point, key_angle, slide_path};
+use urg_urc::ring::{
+    Key, NoteModifiers, RingNoteKind, RingPlayfield, SlideHead, SpeedTarget, TapStyle, TouchArea, TouchGroup,
+};
+
+use crate::Played;
+
+/// MajdataPlay's judgment ring radius, in its own units.
+const RING: f64 = 4.8;
+/// Where notes start, in MajdataPlay's units.
+const START: f64 = 1.225;
+/// Where notes start, with the judgment ring as radius 1.
+pub const INNER_RADIUS: f64 = START / RING;
+/// How far a Touch's pieces start from its center, in MajdataPlay's units.
+const FAN_START: f64 = 0.30;
+/// How fast a slide head with a rotating star (Simai `$$`) turns, in degrees per second clockwise.
+const FAKE_SPIN: f64 = 440.0;
+
+/// The player's settings that change how ring notes move.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RingSettings {
+    /// The tap speed, as MajdataPlay's setting: 7.5 by default. A negative speed sends notes the other way.
+    pub tap_speed: f64,
+    /// The touch speed, as MajdataPlay's setting: 7.5 by default.
+    pub touch_speed: f64,
+    /// How much a note has grown for each unit it moves while it grows at the center: 0.265 by default.
+    pub appear_rate: f64,
+    /// How many seconds later slide paths start to fade in: 0 by default.
+    pub slide_fade_in_offset: f64,
+    /// Whether slide heads turn as they approach: on by default.
+    pub is_star_rotation: bool,
+}
+
+impl Default for RingSettings {
+    fn default() -> Self {
+        Self {
+            tap_speed: 7.5,
+            touch_speed: 7.5,
+            appear_rate: 0.265,
+            slide_fade_in_offset: 0.0,
+            is_star_rotation: true,
+        }
+    }
+}
+
+impl RingSettings {
+    /// How many of MajdataPlay's units a note moves each second at the player's tap speed, before `<HS*x>` changes.
+    #[must_use]
+    pub fn note_speed(&self) -> f64 {
+        let speed = 107.25 / (71.418_449_1 * (self.tap_speed.abs() + 0.9975).powf(-0.985_558_604));
+        speed.copysign(self.tap_speed)
+    }
+}
+
+/// The notes of a ring chart, ready to say what is drawn at each moment.
+#[derive(Debug, Clone)]
+pub struct RingScene {
+    settings: RingSettings,
+    notes: Vec<SceneNote>,
+}
+
+#[derive(Debug, Clone)]
+struct SceneNote {
+    id: ObjectId,
+    modifiers: NoteModifiers,
+    is_each: bool,
+    time: f64,
+    shape: SceneShape,
+}
+
+#[derive(Debug, Clone)]
+enum SceneShape {
+    Tap {
+        key: Key,
+        style: TapStyle,
+        speed: f64,
+        /// Degrees per second clockwise.
+        spin: f64,
+        is_head: bool,
+    },
+    Hold {
+        key: Key,
+        speed: f64,
+        length: f64,
+    },
+    Touch {
+        area: TouchArea,
+        speed: f64,
+        /// The length of a Touch Hold.
+        length: Option<f64>,
+    },
+    Path {
+        track: usize,
+        path: Path,
+        modifiers: NoteModifiers,
+        is_each: bool,
+        speed: f64,
+        has_star: bool,
+        fades_in: bool,
+        start: f64,
+        length: f64,
+    },
+}
+
+/// What is drawn at one moment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RingFrame {
+    /// The notes, in the order they are drawn.
+    pub notes: Vec<DrawnRingNote>,
+}
+
+/// A ring note, or one part of a slide, as it is drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnRingNote {
+    /// The note's ID.
+    pub id: ObjectId,
+    /// What is drawn.
+    pub part: RingPart,
+    /// Where its center is, with the judgment ring as radius 1, `x` to the right and `y` upwards. For a Hold, the
+    /// center of its head; for a slide's path, its start.
+    pub x: f64,
+    /// See [`DrawnRingNote::x`].
+    pub y: f64,
+    /// How far its image is turned, in degrees clockwise from upright. A Tap, a Hold or a head faces out along its
+    /// key, a Touch faces the center, and a slide's star faces the way it moves.
+    pub rotation: f64,
+    /// Its size, 1 at full size.
+    pub scale: f64,
+    /// Its opacity from 0 to 1.
+    pub opacity: f64,
+    /// Whether it is on the same beat as another note of its kind, which MajdataPlay colors as a pair.
+    pub is_each: bool,
+    /// Its break, EX and mine flags: for a slide's path and star, those of the path.
+    pub modifiers: NoteModifiers,
+}
+
+/// What kind of thing is drawn, and what only that kind has.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RingPart {
+    /// A Tap, or a slide's head.
+    Tap {
+        /// The key.
+        key: Key,
+        /// Whether it is a round tap or a star. A slide's head with a star is [`TapStyle::Star`].
+        style: TapStyle,
+        /// Whether it is a slide's head.
+        is_head: bool,
+        /// The radius of its guide circle while it shows.
+        guide: Option<f64>,
+    },
+    /// A Hold.
+    Hold {
+        /// The key.
+        key: Key,
+        /// Where the center of its tail is.
+        tail_x: f64,
+        /// See [`RingPart::Hold::tail_x`].
+        tail_y: f64,
+        /// Whether its tail cap shows: only once the tail has left [`INNER_RADIUS`].
+        has_tail: bool,
+        /// The radius of its guide circle while it shows.
+        guide: Option<f64>,
+    },
+    /// A Touch or a Touch Hold.
+    Touch {
+        /// The area.
+        area: TouchArea,
+        /// How far its four pieces are from the area, from 1 when they appear to 0 when they meet at its time.
+        spread: f64,
+        /// Whether its border shows: from its time on.
+        has_border: bool,
+        /// For a Touch Hold, how much of its border is filled, from 0 at its time to 1 at its end.
+        hold: Option<f64>,
+    },
+    /// A slide's path, with its arrows.
+    SlidePath {
+        /// The path's place in the slide's tracks.
+        track: usize,
+        /// How far along the path its star is, from 0 to 1, so that the backend can hide the arrows it has passed.
+        progress: f64,
+    },
+    /// A slide's star.
+    SlideStar {
+        /// The path's place in the slide's tracks.
+        track: usize,
+    },
+}
+
+impl RingScene {
+    /// The scene of the ring notes of `chart` for the player's `settings`, or `None` when it has none.
+    #[must_use]
+    pub fn new(chart: &Chart, settings: RingSettings) -> Option<Self> {
+        let playfield = chart.ring.as_ref()?;
+        let timeline = Timeline::from_timing(&chart.timing);
+        let tempo = &chart.timing.tempo;
+        let note_speed = settings.note_speed();
+        let mut notes = Vec::new();
+        for note in &playfield.notes {
+            let time = timeline.seconds_at(note.beat);
+            let multiplier = speed_multiplier(playfield, note.beat);
+            let speed = note_speed * multiplier;
+            let touch_speed = settings.touch_speed.abs() * multiplier.abs();
+            let seconds = |end: Option<Rational>| end.map_or(time, |end| timeline.seconds_at(end)).max(time);
+            let mut push = |shape| {
+                notes.push(SceneNote {
+                    id: note.id,
+                    modifiers: note.modifiers,
+                    is_each: false,
+                    time,
+                    shape,
+                });
+            };
+            match &note.kind {
+                RingNoteKind::Tap { key, style } => push(SceneShape::Tap {
+                    key: *key,
+                    style: *style,
+                    speed,
+                    spin: if *style == TapStyle::RotatingStar {
+                        FAKE_SPIN
+                    } else {
+                        0.0
+                    },
+                    is_head: false,
+                }),
+                RingNoteKind::Hold { key, duration } => push(SceneShape::Hold {
+                    key: *key,
+                    speed: speed.abs(),
+                    length: seconds(duration.end_beat(note.beat, tempo).ok()) - time,
+                }),
+                RingNoteKind::Touch { area, .. } => push(SceneShape::Touch {
+                    area: *area,
+                    speed: touch_speed,
+                    length: None,
+                }),
+                RingNoteKind::TouchHold { area, duration, .. } => push(SceneShape::Touch {
+                    area: *area,
+                    speed: touch_speed,
+                    length: Some(seconds(duration.end_beat(note.beat, tempo).ok()) - time),
+                }),
+                RingNoteKind::Slide { key, head, tracks } => {
+                    let times: Vec<(f64, f64)> = tracks
+                        .iter()
+                        .map(|track| {
+                            track.seconds(note.beat, tempo).map_or((0.0, 0.0), |(wait, length)| {
+                                (wait.to_f64().max(0.0), length.to_f64().max(0.0))
+                            })
+                        })
+                        .collect();
+                    let (has_star, fades_in) = match head {
+                        SlideHead::Star | SlideHead::Tap => (true, true),
+                        SlideHead::Hidden { fade_in } => (false, *fade_in),
+                    };
+                    if has_star {
+                        let style = if *head == SlideHead::Tap {
+                            TapStyle::Ring
+                        } else {
+                            TapStyle::Star
+                        };
+                        let spin = match times.first() {
+                            Some(&(_, length)) if length > 0.0 => 180.0 / length,
+                            _ => 0.0,
+                        };
+                        push(SceneShape::Tap {
+                            key: *key,
+                            style,
+                            speed,
+                            spin: if style == TapStyle::Star { spin } else { 0.0 },
+                            is_head: true,
+                        });
+                    }
+                    for (index, (track, (wait, length))) in tracks.iter().zip(times).enumerate() {
+                        push(SceneShape::Path {
+                            track: index,
+                            path: slide_path(*key, &track.segments),
+                            modifiers: track.modifiers,
+                            is_each: false,
+                            speed: speed.abs(),
+                            has_star,
+                            fades_in,
+                            start: time + wait,
+                            length,
+                        });
+                    }
+                }
+                RingNoteKind::Raw { .. } => {}
+            }
+        }
+        mark_eaches(&mut notes);
+        if !settings.is_star_rotation {
+            for note in &mut notes {
+                if let SceneShape::Tap { spin, .. } = &mut note.shape {
+                    *spin = 0.0;
+                }
+            }
+        }
+        Some(Self { settings, notes })
+    }
+
+    /// The player's settings the scene was made for.
+    #[must_use]
+    pub fn settings(&self) -> RingSettings {
+        self.settings
+    }
+
+    /// What is drawn at song time `at` while each note has been played as `played` says. For a slide, `played`
+    /// says what happened to its head.
+    pub fn frame(&self, at: f64, played: impl Fn(ObjectId) -> Played) -> RingFrame {
+        self.frame_with(at, |note| played(note.id))
+    }
+
+    /// What is drawn at song time `at` in auto play: each note is hit at its time, and a Hold held to its end.
+    #[must_use]
+    pub fn auto_frame(&self, at: f64) -> RingFrame {
+        self.frame_with(at, |note| {
+            if note.time > at {
+                Played::Waiting
+            } else if note.end() > at {
+                Played::Holding
+            } else {
+                Played::Hit
+            }
+        })
+    }
+
+    fn frame_with(&self, at: f64, played: impl Fn(&SceneNote) -> Played) -> RingFrame {
+        let rate = self.settings.appear_rate;
+        let mut drawn: Vec<(u8, f64, DrawnRingNote)> = Vec::new();
+        for note in &self.notes {
+            let played = played(note);
+            let mut push = |layer, part, point: Point, rotation, scale, opacity: f64, modifiers, is_each| {
+                if opacity > 0.0 {
+                    drawn.push((
+                        layer,
+                        note.time,
+                        DrawnRingNote {
+                            id: note.id,
+                            part,
+                            x: point.x,
+                            y: point.y,
+                            rotation,
+                            scale,
+                            opacity: opacity.min(1.0),
+                            is_each,
+                            modifiers,
+                        },
+                    ));
+                }
+            };
+            match &note.shape {
+                SceneShape::Tap {
+                    key,
+                    style,
+                    speed,
+                    spin,
+                    is_head,
+                } => {
+                    if matches!(played, Played::Hit | Played::Missed | Played::Holding) {
+                        continue;
+                    }
+                    let Some(approach) = approach(at - note.time, *speed, rate) else {
+                        continue;
+                    };
+                    let angle = key_angle(*key);
+                    let rotation = angle + spin * approach.shown;
+                    let part = RingPart::Tap {
+                        key: *key,
+                        style: *style,
+                        is_head: *is_head,
+                        guide: approach.guide,
+                    };
+                    let point = Point::polar(approach.distance / RING, angle);
+                    push(
+                        1,
+                        part,
+                        point,
+                        rotation,
+                        approach.scale,
+                        1.0,
+                        note.modifiers,
+                        note.is_each,
+                    );
+                }
+                SceneShape::Hold { key, speed, length } => {
+                    if at >= note.time + length {
+                        continue;
+                    }
+                    let timing = at - note.time;
+                    let Some(approach) = approach(timing, *speed, rate) else {
+                        continue;
+                    };
+                    let (head, tail, guide) = if approach.distance <= START {
+                        (START, START, approach.guide)
+                    } else {
+                        let head = approach.distance.min(RING);
+                        let tail = (timing - length) * speed + RING;
+                        (head, tail.max(START), Some((head / RING).abs().min(1.0)))
+                    };
+                    let angle = key_angle(*key);
+                    let point = Point::polar(head / RING, angle);
+                    let end = Point::polar(tail / RING, angle);
+                    let part = RingPart::Hold {
+                        key: *key,
+                        tail_x: end.x,
+                        tail_y: end.y,
+                        has_tail: approach.distance > START && (timing - length) * speed + RING >= START,
+                        guide,
+                    };
+                    let opacity = if played == Played::Missed { 0.5 } else { 1.0 };
+                    push(
+                        1,
+                        part,
+                        point,
+                        angle,
+                        approach.scale,
+                        opacity,
+                        note.modifiers,
+                        note.is_each,
+                    );
+                }
+                SceneShape::Touch { area, speed, length } => {
+                    match length {
+                        Some(length) if at >= note.time + length => continue,
+                        None if matches!(played, Played::Hit | Played::Missed | Played::Holding) => continue,
+                        _ => {}
+                    }
+                    let Some((spread, opacity)) = touch_approach(at - note.time, *speed) else {
+                        continue;
+                    };
+                    let timing = at - note.time;
+                    let hold = length.map(|length| {
+                        if length > 0.0 {
+                            (timing / length).clamp(0.0, 1.0)
+                        } else {
+                            1.0
+                        }
+                    });
+                    let point = touch_center(*area);
+                    let rotation = if point == Point::CENTER {
+                        0.0
+                    } else {
+                        point.x.atan2(point.y).to_degrees() + 180.0
+                    };
+                    let part = RingPart::Touch {
+                        area: *area,
+                        spread,
+                        has_border: timing >= 0.0,
+                        hold: hold.filter(|_| timing >= 0.0),
+                    };
+                    let opacity = if length.is_some() && played == Played::Missed {
+                        opacity * 0.5
+                    } else {
+                        opacity
+                    };
+                    let layer = if length.is_some() { 3 } else { 4 };
+                    push(layer, part, point, rotation, 1.0, opacity, note.modifiers, note.is_each);
+                }
+                SceneShape::Path {
+                    track,
+                    path,
+                    modifiers,
+                    is_each,
+                    speed,
+                    has_star,
+                    fades_in,
+                    start,
+                    length,
+                } => {
+                    if at >= start + length {
+                        continue;
+                    }
+                    let fade_in = note.time - 3.926_913 / speed + self.settings.slide_fade_in_offset;
+                    let Some(opacity) = path_opacity(at, fade_in, note.time, *fades_in) else {
+                        continue;
+                    };
+                    let progress = if *length > 0.0 {
+                        ((at - start) / length).clamp(0.0, 1.0)
+                    } else if at >= *start {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                    let first = path.point_at(0.0);
+                    let part = RingPart::SlidePath {
+                        track: *track,
+                        progress,
+                    };
+                    push(0, part, first, 0.0, 1.0, opacity, *modifiers, *is_each);
+                    if *has_star && at > note.time {
+                        let (alpha, scale) = if at <= *start {
+                            let wait = start - note.time;
+                            let alpha = if wait > 0.0 {
+                                (1.0 - (start - at) / wait).clamp(0.0, 1.0)
+                            } else {
+                                1.0
+                            };
+                            (alpha, alpha + 0.5)
+                        } else {
+                            (1.0, 1.5)
+                        };
+                        let point = path.point_at(progress);
+                        let part = RingPart::SlideStar { track: *track };
+                        push(
+                            2,
+                            part,
+                            point,
+                            heading(path, progress),
+                            scale,
+                            alpha,
+                            *modifiers,
+                            *is_each,
+                        );
+                    }
+                }
+            }
+        }
+        // Earlier notes are drawn on top, so later ones come first within each layer; the sort is stable for the
+        // parts of one note.
+        drawn.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+        RingFrame {
+            notes: drawn.into_iter().map(|(_, _, note)| note).collect(),
+        }
+    }
+}
+
+impl SceneNote {
+    /// When the note is over, for auto play.
+    fn end(&self) -> f64 {
+        match self.shape {
+            SceneShape::Hold { length, .. } => self.time + length,
+            SceneShape::Touch { length, .. } => self.time + length.unwrap_or(0.0),
+            SceneShape::Tap { .. } | SceneShape::Path { .. } => self.time,
+        }
+    }
+}
+
+/// How a Tap, a Hold or a head approaches the ring at one moment.
+struct Approach {
+    /// How far from the center it is, in MajdataPlay's units.
+    distance: f64,
+    scale: f64,
+    /// The radius of its guide circle, with the ring as radius 1, while it shows.
+    guide: Option<f64>,
+    /// How many seconds it has been drawn, for a turning star.
+    shown: f64,
+}
+
+/// Where a note that reaches the ring `timing` seconds from now (negative before its time) is, or `None` while it is
+/// too small to see.
+fn approach(timing: f64, speed: f64, rate: f64) -> Option<Approach> {
+    let distance = timing * speed + RING;
+    let grown = distance * rate + (1.0 - rate * START);
+    if grown < 0.0 || speed == 0.0 {
+        return None;
+    }
+    // The moment it starts to grow, for how long a turning star has turned.
+    let appears = ((-(1.0 - rate * START) / rate) - RING) / speed;
+    let shown = (timing - appears).max(0.0);
+    Some(if distance < START {
+        Approach {
+            distance: START,
+            scale: grown,
+            guide: (grown > 0.3).then_some(INNER_RADIUS),
+            shown,
+        }
+    } else {
+        Approach {
+            distance,
+            scale: 1.0,
+            guide: Some((distance / RING).abs()),
+            shown,
+        }
+    })
+}
+
+/// How far a Touch's pieces are spread and how opaque it is `timing` seconds from its time, or `None` before it
+/// shows.
+fn touch_approach(timing: f64, speed: f64) -> Option<(f64, f64)> {
+    let whole = 3.209_385_682 * speed.powf(-0.954_962_175_2);
+    if !whole.is_finite() || -timing >= whole {
+        return None;
+    }
+    let moving = 0.8 * whole;
+    let fading = 0.2 * whole;
+    if -timing >= moving {
+        return Some((1.0, ((whole + timing) / fading).clamp(0.0, 1.0)));
+    }
+    let at = timing.min(0.0);
+    let pow = -(8.0 * (at * 0.43 / moving) - 0.85).exp() + 0.42;
+    let distance = (pow * FAN_START / 0.4).clamp(0.0, FAN_START);
+    Some((distance / FAN_START, 1.0))
+}
+
+/// How opaque a slide's path is at `at`, or `None` before it shows.
+fn path_opacity(at: f64, fade_in: f64, head: f64, fades_in: bool) -> Option<f64> {
+    if at < fade_in {
+        return None;
+    }
+    if !fades_in {
+        return Some(1.0);
+    }
+    let complete = head - 0.05;
+    let duration = (complete - fade_in).clamp(0.0, 0.2);
+    let cutoff = fade_in + duration;
+    Some(if at > complete {
+        1.0
+    } else if at > cutoff || duration <= 0.0 {
+        0.5
+    } else {
+        0.5 * (1.0 - (cutoff - at) / duration)
+    })
+}
+
+/// The direction a star moves at `progress` along `path`, in degrees clockwise from up.
+fn heading(path: &Path, progress: f64) -> f64 {
+    const STEP: f64 = 1e-3;
+    let (from, to) = if progress + STEP <= 1.0 {
+        (path.point_at(progress), path.point_at(progress + STEP))
+    } else {
+        (path.point_at(progress - STEP), path.point_at(progress))
+    };
+    (to.x - from.x).atan2(to.y - from.y).to_degrees()
+}
+
+/// The center of a touch area as MajdataPlay places it, with the ring as radius 1.
+pub fn touch_center(area: TouchArea) -> Point {
+    let index = f64::from(area.index().max(1) - 1);
+    let (radius, angle) = match area.group() {
+        TouchGroup::A => (4.0, 22.5 + 45.0 * index),
+        TouchGroup::B => (2.2, 22.5 + 45.0 * index),
+        TouchGroup::C => return Point::CENTER,
+        TouchGroup::D => (4.1, 45.0 * index),
+        TouchGroup::E => (3.1, 45.0 * index),
+    };
+    Point::polar(radius / RING, angle)
+}
+
+/// The `<HS*x>` multiplier in effect at `beat`.
+fn speed_multiplier(playfield: &RingPlayfield, beat: Rational) -> f64 {
+    playfield
+        .speed_changes
+        .iter()
+        .rfind(|change| change.target == SpeedTarget::Notes && change.beat <= beat)
+        .map_or(1.0, |change| change.multiplier.to_f64())
+}
+
+/// Marks the notes that share a beat with another of their kind: Taps, Holds, heads, Touches and Touch Holds count
+/// together, and slide paths count apart. Mines never count.
+fn mark_eaches(notes: &mut [SceneNote]) {
+    let mut start = 0;
+    while start < notes.len() {
+        let time = notes[start].time;
+        let end = start + notes[start..].iter().take_while(|note| note.time == time).count();
+        let group = &mut notes[start..end];
+        let heads = group
+            .iter()
+            .filter(|note| !matches!(note.shape, SceneShape::Path { .. }) && !note.modifiers.is_mine)
+            .count();
+        let paths = group
+            .iter()
+            .filter(|note| matches!(&note.shape, SceneShape::Path { modifiers, .. } if !modifiers.is_mine))
+            .count();
+        for note in group {
+            match &mut note.shape {
+                SceneShape::Path { modifiers, is_each, .. } => *is_each = paths > 1 && !modifiers.is_mine,
+                _ => note.is_each = heads > 1 && !note.modifiers.is_mine,
+            }
+        }
+        start = end;
+    }
+}
+
+#[cfg(test)]
+mod tests;

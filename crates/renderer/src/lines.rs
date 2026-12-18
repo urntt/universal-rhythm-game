@@ -40,19 +40,7 @@ pub const FADE_OUT: f64 = 0.16;
 /// be and still be drawn: Phira's 0.001.
 const COVER_SLACK: f64 = 0.001;
 
-/// What has happened to a note in play, for [`LineScene::frame`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Played {
-    /// Not played yet.
-    #[default]
-    Waiting,
-    /// A Hold being held.
-    Holding,
-    /// Hit, or for a Hold judged when it ended.
-    Hit,
-    /// Missed.
-    Missed,
-}
+pub use crate::Played;
 
 /// The judgment lines of a chart, ready to say what is drawn at each moment.
 ///
