@@ -190,7 +190,8 @@ pub enum Goal {
 /// What a query sorts by. Sorts by something that is a level's go by the matching level that ranks first, and
 /// cards that have none of it, such as a card never played under [`Sort::LastPlayed`] or one with no artist under
 /// [`Sort::Artist`] (or no title under [`Sort::Title`]), come last either way. Names sort without the spaces around
-/// them, and as searches match them: in any case, full-width letters as ASCII ones and katakana as hiragana.
+/// them, and as searches match them: in any case, full-width letters as ASCII ones and katakana, half-width
+/// ones too, as hiragana.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sort {
@@ -428,18 +429,84 @@ fn mentions(card: &Card, word: &str) -> bool {
 }
 
 /// Lowercases `text`, turns full-width ASCII letters, digits and signs and the ideographic space into their ASCII
-/// forms, and katakana into hiragana (D361), so that a search matches either way of typing them.
+/// forms, and katakana into hiragana (D361), so that a search matches either way of typing them. Half-width katakana
+/// count as full-width ones, and a kana followed by a separate voicing mark (half-width, or combining as in file names
+/// that macOS decomposes) counts as the one voiced kana (D370).
 fn fold(text: &str) -> String {
-    text.chars()
-        .map(|c| match c {
-            '\u{3000}' => ' ',
-            '\u{ff01}'..='\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0).unwrap_or(c),
+    let mut folded = String::with_capacity(text.len());
+    let mut last = None;
+    for c in text.chars() {
+        let mark = match c {
+            '\u{ff9e}' | '\u{3099}' => Some(Voicing::Voiced),
+            '\u{ff9f}' | '\u{309a}' => Some(Voicing::SemiVoiced),
+            _ => None,
+        };
+        if let Some(voiced) = mark.zip(last).and_then(|(mark, kana)| voice(kana, mark)) {
+            folded.pop();
+            folded.push(voiced);
+            last = None;
+            continue;
+        }
+        let c = width_folded(c);
+        let c = match c {
             // Katakana ァ to ヶ sit 0x60 above hiragana ぁ to ゖ, letter for letter.
             '\u{30a1}'..='\u{30f6}' => char::from_u32(u32::from(c) - 0x60).unwrap_or(c),
             _ => c,
-        })
-        .flat_map(char::to_lowercase)
-        .collect()
+        };
+        last = Some(c);
+        folded.extend(c.to_lowercase());
+    }
+    folded
+}
+
+/// Which mark follows a kana: dakuten (as in が) or handakuten (as in ぱ).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Voicing {
+    Voiced,
+    SemiVoiced,
+}
+
+/// The hiragana `kana` with `mark`, if it takes that mark.
+fn voice(kana: char, mark: Voicing) -> Option<char> {
+    let code = u32::from(kana);
+    let step = match (code, mark) {
+        // か to ち and つ to と: each voiced kana follows its plain one.
+        (0x304b..=0x3062, Voicing::Voiced) if (code - 0x304b).is_multiple_of(2) => 1,
+        (0x3064..=0x3069, Voicing::Voiced) if (code - 0x3064).is_multiple_of(2) => 1,
+        // は to ほ: each plain kana is followed by its voiced and its semi-voiced one.
+        (0x306f..=0x307d, _) if (code - 0x306f).is_multiple_of(3) => match mark {
+            Voicing::Voiced => 1,
+            Voicing::SemiVoiced => 2,
+        },
+        // う with a dakuten is ゔ, which sits apart.
+        (0x3046, Voicing::Voiced) => return Some('\u{3094}'),
+        _ => return None,
+    };
+    char::from_u32(code + step)
+}
+
+/// Full-width ASCII and the ideographic space as ASCII, and half-width katakana and signs as full-width ones.
+fn width_folded(c: char) -> char {
+    /// Half-width ｦ to ﾝ in order, as full-width katakana.
+    const HALF_WIDTH_KANA: [char; 56] = [
+        'ヲ', 'ァ', 'ィ', 'ゥ', 'ェ', 'ォ', 'ャ', 'ュ', 'ョ', 'ッ', 'ー', 'ア', 'イ', 'ウ', 'エ', 'オ', 'カ', 'キ',
+        'ク', 'ケ', 'コ', 'サ', 'シ', 'ス', 'セ', 'ソ', 'タ', 'チ', 'ツ', 'テ', 'ト', 'ナ', 'ニ', 'ヌ', 'ネ', 'ノ',
+        'ハ', 'ヒ', 'フ', 'ヘ', 'ホ', 'マ', 'ミ', 'ム', 'メ', 'モ', 'ヤ', 'ユ', 'ヨ', 'ラ', 'リ', 'ル', 'レ', 'ロ',
+        'ワ', 'ン',
+    ];
+    match c {
+        '\u{3000}' => ' ',
+        '\u{ff01}'..='\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0).unwrap_or(c),
+        '\u{ff61}' => '。',
+        '\u{ff62}' => '「',
+        '\u{ff63}' => '」',
+        '\u{ff64}' => '、',
+        '\u{ff65}' => '・',
+        '\u{ff66}'..='\u{ff9d}' => HALF_WIDTH_KANA[(u32::from(c) - 0xff66) as usize],
+        '\u{ff9e}' => '\u{309b}',
+        '\u{ff9f}' => '\u{309c}',
+        _ => c,
+    }
 }
 
 /// What a card sorts by, with the library order to keep ties stable. `None` sorts last either way.

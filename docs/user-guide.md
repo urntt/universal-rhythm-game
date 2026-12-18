@@ -119,7 +119,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 打开谱面再返回时，URG 会回到原来的位置。如果你改了排序，选中的谱面移到了别处，曲库会滚动到它，分页时会跳到它所在的页。
 
-在曲库中搜索时，输入的每个词都要出现在曲名、曲师、来源、标签、难度名或谱师中。搜索不分大小写，全角字母和数字与半角的相同，平假名和片假名也互相匹配，例如输入 `ぶるー` 能找到 `ブルー`。
+在曲库中搜索时，输入的每个词都要出现在曲名、曲师、来源、标签、难度名或谱师中。搜索不分大小写，全角字母和数字与半角的相同，平假名、片假名和半角片假名也互相匹配，例如输入 `ぶるー` 或 `ﾌﾞﾙｰ` 都能找到 `ブルー`。
 
 ## 一次处理多首曲目
 
@@ -759,7 +759,7 @@ The library has four views. List shows one song card a row with its difficulties
 
 When you open a chart and come back, URG returns to where you were. If you changed the sort and the selected chart moved, the library scrolls to it, or opens its page when you use pages.
 
-When you search the library, every word you type must appear in the title, artist, source, tags, a difficulty name or a charter. Searches ignore case, treat full-width letters and digits as their ASCII forms, and match hiragana and katakana either way, so `ぶるー` finds `ブルー`.
+When you search the library, every word you type must appear in the title, artist, source, tags, a difficulty name or a charter. Searches ignore case, treat full-width letters and digits as their ASCII forms, and match hiragana, katakana and half-width katakana either way, so `ぶるー` and `ﾌﾞﾙｰ` both find `ブルー`.
 
 ## Work on several songs at once
 

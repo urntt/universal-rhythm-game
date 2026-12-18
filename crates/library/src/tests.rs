@@ -107,6 +107,32 @@ fn text_matches_hiragana_and_katakana_either_way() {
 }
 
 #[test]
+fn half_width_katakana_and_separate_voicing_marks_match_whole_kana() {
+    let cards = vec![
+        card(
+            "k",
+            "ブルーアーカイヴ",
+            vec![level("k1", "Easy", None, Playfield::Ring)],
+        ),
+        // A file name as macOS stores it: ぱ as は and a combining handakuten.
+        card(
+            "p",
+            "\u{306f}\u{309a}んだ",
+            vec![level("p1", "Easy", None, Playfield::Ring)],
+        ),
+    ];
+    let query = |text: &str| Query {
+        text: text.to_owned(),
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &History::new(), &query("ﾌﾞﾙｰ")), ["k"]);
+    assert_eq!(found(&cards, &History::new(), &query("ｶｲｳﾞ")), ["k"]);
+    assert_eq!(found(&cards, &History::new(), &query("パンダ")), ["p"]);
+    assert_eq!(found(&cards, &History::new(), &query("ﾊﾟﾝﾀﾞ")), ["p"]);
+    assert!(found(&cards, &History::new(), &query("はん")).is_empty());
+}
+
+#[test]
 fn card_filters_need_every_tag_and_one_of_each_list() {
     let mut cards = library();
     cards[0].tags = vec!["fav".to_owned(), "dx".to_owned()];
