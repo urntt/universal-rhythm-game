@@ -238,6 +238,12 @@ pub enum ApiError {
     /// An area of the timeline is not JSON as `urg_editor::area::Area` (D254).
     #[error("invalid selection area: {0}")]
     AreaJson(serde_json::Error),
+    /// A note filter is not JSON as `urg_editor::filter::Filter` reads it (D268).
+    #[error("invalid note filter: {0}")]
+    FilterJson(serde_json::Error),
+    /// A selection to look within is not JSON as `urg_editor::clipboard::Selection` reads it (D268).
+    #[error("invalid selection to look within: {0}")]
+    WithinJson(serde_json::Error),
     /// The notes in an area cannot be listed (D254).
     #[error(transparent)]
     Area(#[from] urg_editor::area::AreaError),
@@ -1055,6 +1061,21 @@ impl Chart {
         area: &urg_editor::area::Area,
     ) -> Result<urg_editor::clipboard::Selection, ApiError> {
         Ok(urg_editor::area::select(self.chart(chart)?, area)?)
+    }
+
+    /// The notes of the chart with the ID `chart`, or the first chart, that `filter` takes, among those `within`
+    /// selects when given (`urg_editor::filter`, D268).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart.
+    pub fn select_matching(
+        &self,
+        chart: Option<&str>,
+        filter: &urg_editor::filter::Filter,
+        within: Option<&urg_editor::clipboard::Selection>,
+    ) -> Result<urg_editor::clipboard::Selection, ApiError> {
+        Ok(urg_editor::filter::select(self.chart(chart)?, filter, within))
     }
 
     /// Copies the `selection` out of the chart with the ID `chart`, or the first chart (`urg_editor::clipboard`,

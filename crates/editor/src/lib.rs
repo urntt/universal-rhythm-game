@@ -54,6 +54,7 @@ pub mod clipboard;
 pub mod compare;
 pub mod delete;
 pub mod draw;
+pub mod filter;
 pub mod flip;
 pub mod import;
 pub mod keyframes;

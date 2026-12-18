@@ -3031,6 +3031,32 @@ fn the_notes_in_an_area_are_selected_and_combined() {
     );
     let backwards = urg_editor::area::Area::new(urg_core::Rational::from(2), urg_core::Rational::ONE);
     assert!(matches!(chart.select_area(None, &backwards), Err(ApiError::Area(_))));
+
+    let holds = urg_editor::filter::Filter {
+        ring_kinds: Some(vec![urg_editor::filter::RingKind::Hold]),
+        ..Default::default()
+    };
+    assert_eq!(
+        chart
+            .select_matching(None, &holds, None)
+            .expect("the filter")
+            .ring_notes,
+        [ids[1]]
+    );
+    let within = urg_editor::clipboard::Selection {
+        ring_notes: vec![ids[0]],
+        ..Default::default()
+    };
+    assert!(
+        chart
+            .select_matching(None, &holds, Some(&within))
+            .expect("the filter")
+            .is_empty()
+    );
+    assert!(matches!(
+        chart.select_matching(Some("missing"), &holds, None),
+        Err(ApiError::UnknownChart(_))
+    ));
 }
 
 #[test]

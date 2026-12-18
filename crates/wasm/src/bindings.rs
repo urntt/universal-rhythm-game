@@ -1999,6 +1999,33 @@ impl JsChart {
         serde_json::to_string(&selection).map_err(|error| js_error(&error.into()))
     }
 
+    /// The notes of the chart with the ID `chart`, or the first chart, that have the properties `filter` lists (D268),
+    /// as a selection in the JSON that `copy` takes, in beat order. `filter` is JSON with any of `ring_kinds`
+    /// (`"tap"`, `"hold"`, `"slide"`, `"touch"`, `"touch_hold"`, `"raw"`), `keys` (1 to 8), `groups` (touch area
+    /// groups `"A"` to `"E"`), `is_break`, `is_ex`, `is_mine`, `line_kinds` (`"tap"`, `"hold"`, `"flick"`, `"drag"`),
+    /// `lines` (line IDs), `side` (`"above"` or `"below"`) and `is_fake`; a field left out takes every note, and a
+    /// ring property leaves out line notes as a line property leaves out ring notes. `within`, a selection, keeps
+    /// the search to what it selects, a selected line counting as all its notes. Throws for JSON that cannot be
+    /// read, including an unknown field, or an unknown chart.
+    #[wasm_bindgen(js_name = selectMatching)]
+    pub fn select_matching(
+        &self,
+        filter: &str,
+        within: Option<String>,
+        chart: Option<String>,
+    ) -> Result<String, JsError> {
+        let filter = serde_json::from_str(filter).map_err(|error| js_error(&crate::ApiError::FilterJson(error)))?;
+        let within: Option<urg_editor::clipboard::Selection> = within
+            .map(|within| serde_json::from_str(&within))
+            .transpose()
+            .map_err(|error| js_error(&crate::ApiError::WithinJson(error)))?;
+        let selection = self
+            .0
+            .select_matching(chart.as_deref(), &filter, within.as_ref())
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&selection).map_err(|error| js_error(&error.into()))
+    }
+
     /// Deletes the selected notes and judgment lines of the chart with the ID `chart`, or the first chart, as one
     /// undoable step called `label` (D253). `selection` is JSON as `copy` takes it; a line goes with its notes.
     /// `followers` says what happens to lines that follow a deleted line but are not selected: JSON

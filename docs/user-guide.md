@@ -249,6 +249,8 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 在时间轴上拖出一个框，可以选中这段时间里的音符：默认只选在框内开始的音符，也可以改为连同框开始时还在持续的 Hold 和 Slide 一起选中。框画在某条判定线的轨道上时，只选这条线上的音符；也可以只选圆环式音符或只选判定线音符。判定线本身不会被框选，要选整条线请直接点它。按住 Shift 框选会加入已有的选择，按住 Ctrl（macOS 上是 ⌘）框选会反选框内的音符：已选中的取消，没选中的加入。
 
+也可以按音符本身的属性选择，例如选中所有绝赞、某几个键上的音符、C 区的 Touch，或某条判定线上的 Flick 和假音符。只设圆环式的条件（如绝赞）时不会选到判定线音符，只设判定线的条件（如 Flick）时不会选到圆环式音符。勾选“在已选内容中查找”时只在当前选中的音符里筛选，选中的整条判定线算作它的全部音符。
+
 ## 镜像或旋转选中的部分
 
 选中音符或判定线后，可以只对它们左右镜像、上下镜像或旋转，不影响谱面的其他部分。圆环式音符按键位旋转，每步八分之一圈。判定线会连同所有跟随它的判定线一起镜像，整组保持原有的形状；如果它的父线没有选中，就以父线为轴镜像。单独选中的判定线音符在自己的线上镜像：左右镜像换到线的另一端，上下镜像换到线的另一侧。判定线只能转半圈。保留原文、无法读懂的音符不会移动，工作台会列出它们。整次操作是一步编辑，可以撤销。
@@ -873,6 +875,8 @@ With several notes selected, the property you change in the property panel is se
 ## Select the notes in a stretch of time
 
 Drag a box on the timeline to select the notes in that stretch of time. By default only notes that start inside the box are selected; you can also include holds and slides that are still going when the box begins. A box drawn on one judgment line's lane selects only that line's notes, and you can choose to select only ring notes or only line notes. Judgment lines themselves are never selected by a box; click a line to select it. Hold Shift while drawing the box to add to the selection, or Ctrl (⌘ on macOS) to flip the notes in the box: selected ones are deselected and the rest are added.
+
+You can also select notes by what they are, such as every Break, the notes on some keys, the Touch notes in area C, or the flicks and fake notes on one judgment line. Setting only ring conditions (such as Break) selects no line notes, and setting only line conditions (such as Flick) selects no ring notes. With "Search within selection", only the notes already selected are searched, and a selected judgment line counts as all its notes.
 
 ## Mirror or turn a selection
 
