@@ -93,6 +93,13 @@ assert.deepEqual(JSON.parse(scene.frame(0, "{}")).lines, autoFrame.lines);
 assert.throws(() => scene.frame(Number.NaN), /time to draw/);
 assert.throws(() => scene.frame(0, "["), /notes played/);
 assert.throws(() => chart.lineScene(), /no judgment lines/);
+const hiddenLines = lines.lineScene(undefined, JSON.stringify([{ mod: "hide_lines" }, { mod: "note_size", scale: 2 }]));
+const hiddenFrame = JSON.parse(hiddenLines.frame(0));
+assert.ok(hiddenFrame.lines.every((line) => line.opacity === 0));
+assert.equal(hiddenFrame.notes.length, autoFrame.notes.length);
+assert.ok(hiddenFrame.notes.every((note, index) => Math.abs(note.width - 2 * autoFrame.notes[index].width) < 1e-6));
+assert.throws(() => lines.lineScene(undefined, "{"), /mods/i);
+hiddenLines.free();
 scene.free();
 const ringScene = chart.ringScene(undefined, '{"tap_speed": 8}');
 const ringFrames = [0.5, 1, 2, 4, 8].map((at) => JSON.parse(ringScene.frame(at)).notes);
@@ -107,6 +114,15 @@ for (const note of ringFrames.flat().filter((note) => note.part === "slide_path"
 }
 assert.throws(() => ringScene.frame(1, "{}", "[{}]"), /slide paths passed/);
 assert.throws(() => chart.ringScene(undefined, '{"speed": 1}'), /ring drawing settings/);
+const trackless = chart.ringScene(undefined, '{"tap_speed": 8}', JSON.stringify([{ mod: "hide_slide_tracks" }]));
+const tracklessFrames = [0.5, 1, 2, 4, 8].map((at) => JSON.parse(trackless.frame(at)).notes);
+assert.ok(tracklessFrames.flat().every((note) => note.part !== "slide_path"));
+assert.deepEqual(
+    tracklessFrames.map((notes) => notes.length),
+    ringFrames.map((notes) => notes.filter((note) => note.part !== "slide_path").length),
+);
+assert.throws(() => chart.ringScene(undefined, undefined, '[{"mod": "note_size", "scale": 0}]'), /above zero/);
+trackless.free();
 ringScene.free();
 const tracing = urg.Chart.read(simai).ringJudge(1, "keys", "keys");
 const untraced = JSON.parse(tracing.pathsPassed());

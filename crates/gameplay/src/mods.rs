@@ -460,6 +460,31 @@ pub fn plays_touches(mods: &[Mod]) -> bool {
         .any(|item| matches!(item, Mod::RingAuto { touches: true, .. }))
 }
 
+/// The veils the mods draw notes with (D312), in list order: [`Mod::Hidden`], [`Mod::Sudden`], [`Mod::FadeOut`] and
+/// [`Mod::FadeIn`] as [`urg_playback::Veil`]'s presets.
+pub fn veils(mods: &[Mod]) -> Vec<urg_playback::Veil> {
+    mods.iter()
+        .filter_map(|item| match item {
+            Mod::Hidden => Some(urg_playback::Veil::HIDDEN),
+            Mod::Sudden => Some(urg_playback::Veil::SUDDEN),
+            Mod::FadeOut => Some(urg_playback::Veil::FADE_OUT),
+            Mod::FadeIn => Some(urg_playback::Veil::FADE_IN),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The multiplier on the size notes are drawn at (D312): the product of every [`Mod::NoteSize`] scale, or 1. A scale
+/// that is not finite and above zero, which [`check`] refuses, is left out.
+pub fn note_size(mods: &[Mod]) -> f64 {
+    mods.iter()
+        .filter_map(|item| match item {
+            Mod::NoteSize { scale } if scale.is_finite() && *scale > 0.0 => Some(*scale),
+            _ => None,
+        })
+        .product()
+}
+
 fn clash(a: &Mod, b: &Mod) -> Option<Clash> {
     if let (Mod::Unknown { name: a }, Mod::Unknown { name: b }) = (a, b) {
         return (a == b).then_some(Clash::Twice);
@@ -490,6 +515,24 @@ fn clash(a: &Mod, b: &Mod) -> Option<Clash> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visual_mods_give_veils_and_a_note_size() {
+        use urg_playback::Veil;
+        let mods = [
+            Mod::NoteSize { scale: 1.5 },
+            Mod::Sudden,
+            Mod::Rainbow,
+            Mod::Hidden,
+            Mod::NoteSize { scale: 2.0 },
+            Mod::NoteSize { scale: f64::NAN },
+        ];
+        assert_eq!(veils(&mods), [Veil::SUDDEN, Veil::HIDDEN]);
+        assert_eq!(veils(&[Mod::FadeIn, Mod::FadeOut]), [Veil::FADE_IN, Veil::FADE_OUT]);
+        assert!((note_size(&mods) - 3.0).abs() < 1e-12);
+        assert!((note_size(&[]) - 1.0).abs() < 1e-12);
+        assert!(veils(&[Mod::HideLines]).is_empty());
+    }
 
     #[test]
     fn mods_read_and_write_as_tagged_json() {

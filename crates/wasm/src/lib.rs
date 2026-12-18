@@ -1862,33 +1862,47 @@ impl Chart {
     }
 
     /// The judgment lines of a chart ready to say what is drawn at each moment (`urg_renderer::lines::LineScene`,
-    /// D293, D296), for [`line_frame`]. See [`Chart::chart`] for how the chart is picked.
+    /// D293, D296), for [`line_frame`], drawn with the visual mods of the JSON array `mods` (D312), as
+    /// [`scene_visuals`] reads them. See [`Chart::chart`] for how the chart is picked.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Chart::chart`] and [`ApiError::NoLines`] for a chart without judgment lines.
-    pub fn line_scene(&self, chart: Option<&str>) -> Result<urg_renderer::lines::LineScene, ApiError> {
+    /// Returns the errors of [`Chart::chart`] and [`scene_visuals`], and [`ApiError::NoLines`] for a chart without
+    /// judgment lines.
+    pub fn line_scene(
+        &self,
+        chart: Option<&str>,
+        mods: Option<&str>,
+    ) -> Result<urg_renderer::lines::LineScene, ApiError> {
         let chart = self.chart(chart)?;
-        urg_renderer::lines::LineScene::new(chart).ok_or_else(|| ApiError::NoLines(chart.id.clone()))
+        let visuals = scene_visuals(mods)?;
+        urg_renderer::lines::LineScene::new(chart)
+            .map(|scene| scene.with_visuals(visuals))
+            .ok_or_else(|| ApiError::NoLines(chart.id.clone()))
     }
 
     /// The ring notes of a chart ready to say what is drawn at each moment (`urg_renderer::ring::RingScene`, D297,
     /// D298), for [`ring_frame`]. `settings` is a JSON object of the player's `tap_speed`, `touch_speed`,
     /// `appear_rate`, `slide_fade_in_offset` and `is_star_rotation`, each optional, with MajdataPlay's defaults for
-    /// the ones left out. See [`Chart::chart`] for how the chart is picked.
+    /// the ones left out. `mods` is the JSON array of the run's mods to draw with (D312), as [`scene_visuals`] reads
+    /// them. See [`Chart::chart`] for how the chart is picked.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Chart::chart`], [`ApiError::RingSettings`] when `settings` can't be read, and
-    /// [`ApiError::NoRing`] for a chart without ring notes.
+    /// Returns the errors of [`Chart::chart`] and [`scene_visuals`], [`ApiError::RingSettings`] when `settings` can't
+    /// be read, and [`ApiError::NoRing`] for a chart without ring notes.
     pub fn ring_scene(
         &self,
         chart: Option<&str>,
         settings: Option<&str>,
+        mods: Option<&str>,
     ) -> Result<urg_renderer::ring::RingScene, ApiError> {
         let chart = self.chart(chart)?;
         let settings = ring_settings(settings)?;
-        urg_renderer::ring::RingScene::new(chart, settings).ok_or_else(|| ApiError::NoRing(chart.id.clone()))
+        let visuals = scene_visuals(mods)?;
+        urg_renderer::ring::RingScene::new(chart, settings)
+            .map(|scene| scene.with_visuals(visuals))
+            .ok_or_else(|| ApiError::NoRing(chart.id.clone()))
     }
 
     /// How each judgment line of a chart looks at `beat` (`urg_urc::animation::look`, D261): its opacity, scale,
@@ -6043,6 +6057,29 @@ pub fn restore_library_place(
     Ok(urg_library::browse::restore(
         &place, selected, count, &settings, &metrics, &viewport,
     ))
+}
+
+/// The visual mods a scene draws with (`urg_renderer::Visuals`, D312) from the JSON array `mods` of the run's mods,
+/// as `urg_gameplay::mods` describes them: Hidden, Sudden, fade out and fade in veil the notes, note size scales
+/// them, and hide lines and hide slide tracks leave those parts out. The other mods change nothing drawn here. No
+/// mods draw the scene as it is.
+///
+/// # Errors
+///
+/// Returns the errors of [`check_mods`].
+pub fn scene_visuals(mods: Option<&str>) -> Result<urg_renderer::Visuals, ApiError> {
+    let Some(mods) = mods else {
+        return Ok(urg_renderer::Visuals::default());
+    };
+    let mods: Vec<urg_gameplay::mods::Mod> = serde_json::from_str(mods).map_err(ApiError::Mods)?;
+    urg_gameplay::mods::check(&mods)?;
+    let has = |wanted: &urg_gameplay::mods::Mod| mods.iter().any(|item| item == wanted);
+    Ok(urg_renderer::Visuals {
+        veils: urg_gameplay::mods::veils(&mods),
+        note_size: urg_gameplay::mods::note_size(&mods),
+        hides_slide_tracks: has(&urg_gameplay::mods::Mod::HideSlideTracks),
+        hides_lines: has(&urg_gameplay::mods::Mod::HideLines),
+    })
 }
 
 /// Checks a JSON array of mods as `urg_gameplay::mods` describes them.

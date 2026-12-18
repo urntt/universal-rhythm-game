@@ -38,7 +38,7 @@ use urg_urc::ring::{
     TouchGroup,
 };
 
-use crate::Played;
+use crate::{Played, Visuals};
 
 /// MajdataPlay's judgment ring radius, in its own units.
 const RING: f64 = 4.8;
@@ -91,6 +91,7 @@ impl RingSettings {
 #[derive(Debug, Clone)]
 pub struct RingScene {
     settings: RingSettings,
+    visuals: Visuals,
     notes: Vec<SceneNote>,
 }
 
@@ -357,7 +358,26 @@ impl RingScene {
                 }
             }
         }
-        Some(Self { settings, notes })
+        Some(Self {
+            settings,
+            visuals: Visuals::default(),
+            notes,
+        })
+    }
+
+    /// The same scene, drawn with the visual mods `visuals` (D312): Taps, Holds, slide heads and Touches are veiled
+    /// along their approach, from when they start to show to their time, and every note and star but the slide
+    /// tracks is drawn at the note size; slide tracks are left out when the mods hide them.
+    #[must_use]
+    pub fn with_visuals(mut self, visuals: Visuals) -> Self {
+        self.visuals = visuals;
+        self
+    }
+
+    /// The visual mods the scene is drawn with.
+    #[must_use]
+    pub fn visuals(&self) -> &Visuals {
+        &self.visuals
     }
 
     /// The player's settings the scene was made for.
@@ -411,9 +431,27 @@ impl RingScene {
     ) -> RingFrame {
         let rate = self.settings.appear_rate;
         let mut drawn: Vec<(u8, f64, DrawnRingNote)> = Vec::new();
+        let visuals = &self.visuals;
         for note in &self.notes {
             let played = played(note);
-            let mut push = |layer, part, point: Point, rotation, scale, opacity: f64, modifiers, is_each| {
+            let appear = match &note.shape {
+                SceneShape::Tap { speed, .. } | SceneShape::Hold { speed, .. } => Some(appears(*speed, rate)),
+                SceneShape::Touch { speed, .. } => Some(-touch_time(*speed)),
+                SceneShape::Path { .. } => None,
+            };
+            let veil = appear.map_or(1.0, |appear| {
+                visuals.opacity(urg_playback::approach(note.time + appear, note.time, at))
+            });
+            let mut push = |layer, part: RingPart, point: Point, rotation, scale, opacity: f64, modifiers, is_each| {
+                let is_track = matches!(part, RingPart::SlidePath { .. });
+                if is_track && visuals.hides_slide_tracks {
+                    return;
+                }
+                let (scale, opacity) = if is_track {
+                    (scale, opacity)
+                } else {
+                    (visuals.size(scale), opacity * veil)
+                };
                 if opacity > 0.0 {
                     drawn.push((
                         layer,
@@ -642,9 +680,7 @@ fn approach(timing: f64, speed: f64, rate: f64) -> Option<Approach> {
     if grown < 0.0 || speed == 0.0 {
         return None;
     }
-    // The moment it starts to grow, for how long a turning star has turned.
-    let appears = ((-(1.0 - rate * START) / rate) - RING) / speed;
-    let shown = (timing - appears).max(0.0);
+    let shown = (timing - appears(speed, rate)).max(0.0);
     Some(if distance < START {
         Approach {
             distance: START,
@@ -662,10 +698,21 @@ fn approach(timing: f64, speed: f64, rate: f64) -> Option<Approach> {
     })
 }
 
+/// When a Tap, a Hold or a slide's head moving at `speed` starts to grow, in seconds from its time: negative, as it
+/// grows before its time. Also how long a turning star has turned.
+fn appears(speed: f64, rate: f64) -> f64 {
+    ((-(1.0 - rate * START) / rate) - RING) / speed
+}
+
+/// How many seconds before its time a Touch at the touch `speed` starts to show.
+fn touch_time(speed: f64) -> f64 {
+    3.209_385_682 * speed.powf(-0.954_962_175_2)
+}
+
 /// How far a Touch's pieces are spread and how opaque it is `timing` seconds from its time, or `None` before it
 /// shows.
 fn touch_approach(timing: f64, speed: f64) -> Option<(f64, f64)> {
-    let whole = 3.209_385_682 * speed.powf(-0.954_962_175_2);
+    let whole = touch_time(speed);
     if !whole.is_finite() || -timing >= whole {
         return None;
     }

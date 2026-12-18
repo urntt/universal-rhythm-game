@@ -307,3 +307,54 @@ fn a_chart_without_ring_notes_has_no_scene() {
     let document = urg_format_rpe::Rpe.import(json.as_bytes()).unwrap().document;
     assert!(RingScene::new(&document.charts[0], RingSettings::default()).is_none());
 }
+
+#[test]
+fn visual_mods_veil_resize_and_hide_parts() {
+    let plain = scene("(120){4},1,1-5[4:1],E");
+    let tap = &plain.notes[0];
+    let SceneShape::Tap { speed, .. } = tap.shape else {
+        panic!("the first note is a Tap");
+    };
+    // The Tap shows from `appear` to its time; Hidden takes it away 60% of the way.
+    let appear = tap.time + appears(speed, plain.settings.appear_rate);
+    let hidden = plain.clone().with_visuals(Visuals {
+        veils: vec![urg_playback::Veil::HIDDEN],
+        ..Visuals::default()
+    });
+    let at = |share: f64| appear + (tap.time - appear) * share;
+    let taps = |scene: &RingScene, share: f64| {
+        scene
+            .auto_frame(at(share))
+            .notes
+            .into_iter()
+            .filter(|note| note.id == tap.id)
+            .count()
+    };
+    assert_eq!((taps(&plain, 0.5), taps(&hidden, 0.5)), (1, 1));
+    assert_eq!((taps(&plain, 0.7), taps(&hidden, 0.7)), (1, 0));
+    // With Sudden as well, the Tap shows only between 40% and 60% of the way.
+    let both = plain.clone().with_visuals(Visuals {
+        veils: vec![urg_playback::Veil::HIDDEN, urg_playback::Veil::SUDDEN],
+        ..Visuals::default()
+    });
+    assert_eq!([0.3, 0.5, 0.7].map(|share| taps(&both, share)), [0, 1, 0]);
+
+    // Notes and stars are drawn larger, slide tracks keep their size or are left out.
+    let large = plain.clone().with_visuals(Visuals {
+        note_size: 2.0,
+        hides_slide_tracks: true,
+        ..Visuals::default()
+    });
+    let moving = plain.auto_frame(1.25).notes;
+    let large_moving = large.auto_frame(1.25).notes;
+    assert!(matches!(moving[0].part, RingPart::SlidePath { .. }));
+    assert_eq!(large_moving.len(), moving.len() - 1);
+    assert!(matches!(large_moving[0].part, RingPart::SlideStar { .. }));
+    assert!(close(large_moving[0].scale, moving[1].scale * 2.0));
+    let odd = plain.clone().with_visuals(Visuals {
+        note_size: f64::NAN,
+        ..Visuals::default()
+    });
+    assert_eq!(odd.auto_frame(1.25), plain.auto_frame(1.25));
+    assert_eq!(large.visuals().note_size, 2.0);
+}

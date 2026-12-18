@@ -12,6 +12,53 @@
 pub mod lines;
 pub mod ring;
 
+use urg_playback::Veil;
+
+/// The visual mods a scene draws with (D312), as VISION's visual changes describe them. The host builds it from the
+/// run's mods; only the drawing changes, never what is judged.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Visuals {
+    /// The veils that hide part of each note's approach, such as Hidden and Sudden. With more than one, a note's
+    /// opacity is the product of theirs.
+    pub veils: Vec<Veil>,
+    /// How large notes are drawn against their usual size.
+    pub note_size: f64,
+    /// Whether slide tracks are left out; their stars are still drawn.
+    pub hides_slide_tracks: bool,
+    /// Whether judgment lines are left out; their notes are still drawn.
+    pub hides_lines: bool,
+}
+
+impl Default for Visuals {
+    fn default() -> Self {
+        Self {
+            veils: Vec::new(),
+            note_size: 1.0,
+            hides_slide_tracks: false,
+            hides_lines: false,
+        }
+    }
+}
+
+impl Visuals {
+    /// How opaque the veils leave a note at `approach`, as [`urg_playback::approach`] gives it.
+    #[must_use]
+    pub fn opacity(&self, approach: f64) -> f64 {
+        self.veils.iter().map(|veil| veil.opacity(approach)).product()
+    }
+
+    /// The size to draw a note at whose size is `scale` without the mods. A size that is not a finite number
+    /// above zero leaves notes as they are.
+    #[must_use]
+    pub fn size(&self, scale: f64) -> f64 {
+        if self.note_size.is_finite() && self.note_size > 0.0 {
+            scale * self.note_size
+        } else {
+            scale
+        }
+    }
+}
+
 /// What has happened to a note in play, for [`lines::LineScene::frame`] and [`ring::RingScene::frame`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Played {

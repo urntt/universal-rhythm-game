@@ -2560,11 +2560,14 @@ impl JsChart {
     }
 
     /// The judgment lines of the chart with the ID `chart`, or of the first chart, ready to say what is drawn at each
-    /// moment (D296). Throws for a chart without judgment lines.
+    /// moment (D296). `mods` is a JSON array of the run's mods, as `checkMods` reads them, to draw with (D312):
+    /// Hidden, Sudden, fade out and fade in veil notes by how near they are to their line, note size scales their
+    /// width, and hide lines draws the lines with no opacity. Throws for mods that can't be read or a chart without
+    /// judgment lines.
     #[wasm_bindgen(js_name = lineScene)]
-    pub fn line_scene(&self, chart: Option<String>) -> Result<LineScene, JsError> {
+    pub fn line_scene(&self, chart: Option<String>, mods: Option<String>) -> Result<LineScene, JsError> {
         self.0
-            .line_scene(chart.as_deref())
+            .line_scene(chart.as_deref(), mods.as_deref())
             .map(LineScene)
             .map_err(|error| js_error(&error))
     }
@@ -2572,12 +2575,19 @@ impl JsChart {
     /// The ring notes of the chart with the ID `chart`, or of the first chart, ready to say what is drawn at each
     /// moment, as MajdataPlay draws them (D297, D298). `settings` is a JSON object of the player's `tap_speed`,
     /// `touch_speed`, `appear_rate`, `slide_fade_in_offset` and `is_star_rotation`, each optional, with MajdataPlay's
-    /// defaults of 7.5, 7.5, 0.265, 0 and `true`. Throws for settings that can't be read or a chart without ring
-    /// notes.
+    /// defaults of 7.5, 7.5, 0.265, 0 and `true`. `mods` is a JSON array of the run's mods, as `checkMods` reads
+    /// them, to draw with (D312): Hidden, Sudden, fade out and fade in veil Taps, Holds and Touches along their
+    /// approach, note size scales every note, and hide slide tracks leaves slide paths out. Throws for settings or
+    /// mods that can't be read or a chart without ring notes.
     #[wasm_bindgen(js_name = ringScene)]
-    pub fn ring_scene(&self, chart: Option<String>, settings: Option<String>) -> Result<RingScene, JsError> {
+    pub fn ring_scene(
+        &self,
+        chart: Option<String>,
+        settings: Option<String>,
+        mods: Option<String>,
+    ) -> Result<RingScene, JsError> {
         self.0
-            .ring_scene(chart.as_deref(), settings.as_deref())
+            .ring_scene(chart.as_deref(), settings.as_deref(), mods.as_deref())
             .map(RingScene)
             .map_err(|error| js_error(&error))
     }

@@ -285,3 +285,41 @@ fn lines_without_opacity_events_are_drawn_opaque() {
     assert_eq!(opacities, [1.0, 0.2, 0.0]);
     assert_eq!(frame.lines[0].look.alpha, 0.0, "the look still sums no events to 0");
 }
+
+#[test]
+fn visual_mods_veil_notes_by_their_distance_resize_them_and_hide_lines() {
+    let fields = line("");
+    let chart = chart(&[(&fields, &[""])]);
+    let reach = VEIL_REACH * 900.0;
+    // The song time at which the note is `share` of the veil's reach above the line.
+    let when = |share: f64| 2.0 - share * reach / (10.0 * SPEED_UNIT);
+    let hidden = LineScene::new(&chart).unwrap().with_visuals(Visuals {
+        veils: vec![urg_playback::Veil::HIDDEN],
+        ..Visuals::default()
+    });
+    // Hidden covers the last 40% of the approach.
+    assert_eq!(hidden.frame(when(0.5), |_| Played::Waiting).notes.len(), 1);
+    assert!(hidden.frame(when(0.3), |_| Played::Waiting).notes.is_empty());
+    let sudden = LineScene::new(&chart).unwrap().with_visuals(Visuals {
+        veils: vec![urg_playback::Veil::SUDDEN],
+        ..Visuals::default()
+    });
+    // Sudden covers the first 40%, and everything farther than the reach.
+    assert!(sudden.frame(when(1.5), |_| Played::Waiting).notes.is_empty());
+    assert!(sudden.frame(when(0.7), |_| Played::Waiting).notes.is_empty());
+    assert_eq!(sudden.frame(when(0.5), |_| Played::Waiting).notes.len(), 1);
+    let big = LineScene::new(&chart).unwrap().with_visuals(Visuals {
+        note_size: 2.0,
+        hides_lines: true,
+        ..Visuals::default()
+    });
+    let frame = big.frame(1.0, |_| Played::Waiting);
+    assert!(close(frame.notes[0].width, 2.0 * NOTE_WIDTH * 1350.0));
+    assert!(close(frame.notes[0].opacity, 1.0));
+    assert_eq!(frame.lines.len(), 1);
+    assert!(close(frame.lines[0].opacity, 0.0));
+    // Without mods the frame is as before.
+    let plain = LineScene::new(&chart).unwrap();
+    assert!(close(plain.frame(1.0, |_| Played::Waiting).lines[0].opacity, 1.0));
+    assert_eq!(plain.visuals(), &Visuals::default());
+}

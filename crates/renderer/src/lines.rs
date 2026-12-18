@@ -34,6 +34,13 @@ use urg_urc::animation::{LineLook, LinePose, Poser, ease, look};
 use urg_urc::line::{ControlPoint, JudgeLine, LineNoteKind, LinePlayfield, LineSide, NOTE_WIDTH};
 use urg_urc::scroll::Scroll;
 
+use crate::Visuals;
+
+/// How far from its line a note starts its approach for the veils of [`Visuals`], as a share of the canvas height:
+/// URG's own choice, so that on a line across the middle of the screen a note is at the start of its approach as
+/// it comes into view.
+pub const VEIL_REACH: f64 = 0.5;
+
 /// How many seconds after its time a note on a covering line that was not played yet takes to fade out.
 pub const FADE_OUT: f64 = 0.16;
 
@@ -54,6 +61,7 @@ pub struct LineScene {
     lines: Vec<SceneLine>,
     /// Line indices by `z_order`, keeping chart order for equal ones.
     order: Vec<usize>,
+    visuals: Visuals,
 }
 
 #[derive(Debug, Clone)]
@@ -180,7 +188,24 @@ impl LineScene {
             timeline,
             lines,
             order,
+            visuals: Visuals::default(),
         })
+    }
+
+    /// The same scene, drawn with the visual mods `visuals` (D312): a note is veiled along its approach, which runs
+    /// from [`VEIL_REACH`] of the canvas height away from its line to the line (a Hold by its bottom), its width
+    /// follows the note size, and lines are drawn with no opacity when the mods hide them, so a backend still has
+    /// their poses.
+    #[must_use]
+    pub fn with_visuals(mut self, visuals: Visuals) -> Self {
+        self.visuals = visuals;
+        self
+    }
+
+    /// The visual mods the scene is drawn with.
+    #[must_use]
+    pub fn visuals(&self) -> &Visuals {
+        &self.visuals
     }
 
     /// The IDs of the chart's lines, in the chart's order, as [`DrawnLine::line`] and [`DrawnNote::line`] count them.
@@ -223,14 +248,20 @@ impl LineScene {
                     scrolled,
                     width: self.playfield.canvas_width,
                 };
-                notes.extend(
-                    scene
-                        .notes
-                        .iter()
-                        .filter_map(|note| context.draw(note, played(line, note)).map(|drawn| (depth, drawn))),
-                );
+                let reach = VEIL_REACH * self.playfield.canvas_height;
+                notes.extend(scene.notes.iter().filter_map(|note| {
+                    let mut drawn = context.draw(note, played(line, note))?;
+                    if !self.visuals.veils.is_empty() && reach > 0.0 {
+                        let approach = 1.0 - drawn.above.abs() / reach;
+                        drawn.opacity *= self.visuals.opacity(approach);
+                    }
+                    drawn.width = self.visuals.size(drawn.width);
+                    (drawn.opacity > 0.0).then_some((depth, drawn))
+                }));
             }
-            let opacity = if self.lines[index].has_alpha {
+            let opacity = if self.visuals.hides_lines {
+                0.0
+            } else if self.lines[index].has_alpha {
                 look.opacity()
             } else {
                 1.0

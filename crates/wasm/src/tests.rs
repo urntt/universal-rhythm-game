@@ -3531,7 +3531,7 @@ fn a_copied_chart_shares_its_lines_until_one_changes() {
 #[test]
 fn line_frames_say_what_is_drawn_as_the_notes_are_played() {
     let chart = Chart::read(RPE, None).expect("the RPE sample reads");
-    let scene = chart.line_scene(None).expect("the sample has lines");
+    let scene = chart.line_scene(None, None).expect("the sample has lines");
     let auto = crate::line_frame(&scene, 0.0, None).expect("a frame");
     let places: Vec<(u64, f64, f64)> = auto.lines.iter().map(|line| (line.id, line.x, line.y)).collect();
     assert_eq!(
@@ -3583,13 +3583,13 @@ fn line_frames_say_what_is_drawn_as_the_notes_are_played() {
         ));
     }
     let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,E\n", None).expect("a Simai chart reads");
-    assert!(matches!(ring.line_scene(None), Err(crate::ApiError::NoLines(_))));
+    assert!(matches!(ring.line_scene(None, None), Err(crate::ApiError::NoLines(_))));
 }
 
 #[test]
 fn ring_frames_say_what_is_drawn_as_the_notes_are_played() {
     let chart = Chart::read(b"&first=0\n&inote_5=(120){4},1,B1,1-5[4:1],E\n", None).expect("a Simai chart reads");
-    let scene = chart.ring_scene(None, None).expect("the chart has ring notes");
+    let scene = chart.ring_scene(None, None, None).expect("the chart has ring notes");
     let frame = crate::ring_frame(&scene, 0.45, None, None).expect("a frame");
     let tap = frame.notes.first().expect("the Tap is coming");
     let json = serde_json::to_value(tap).expect("a frame is JSON");
@@ -3601,7 +3601,7 @@ fn ring_frames_say_what_is_drawn_as_the_notes_are_played() {
     let distance = |frame: &crate::RingFrameView| frame.notes[0].x.hypot(frame.notes[0].y);
     assert!(distance(&frame) < 1.0 && distance(&frame) > 0.8);
     let faster = chart
-        .ring_scene(None, Some(r#"{"tap_speed": 9.5}"#))
+        .ring_scene(None, Some(r#"{"tap_speed": 9.5}"#), None)
         .expect("settings read");
     assert!(
         distance(&crate::ring_frame(&faster, 0.45, None, None).expect("a frame")) < distance(&frame),
@@ -3654,7 +3654,7 @@ fn ring_frames_say_what_is_drawn_as_the_notes_are_played() {
 
     for settings in [r#"{"speed": 1}"#, r#"{"tap_speed": "fast"}"#, "["] {
         assert!(matches!(
-            chart.ring_scene(None, Some(settings)),
+            chart.ring_scene(None, Some(settings), None),
             Err(crate::ApiError::RingSettings(_))
         ));
     }
@@ -3663,5 +3663,69 @@ fn ring_frames_say_what_is_drawn_as_the_notes_are_played() {
         Err(crate::ApiError::FrameTime(_))
     ));
     let lines = Chart::read(RPE, None).expect("the RPE sample reads");
-    assert!(matches!(lines.ring_scene(None, None), Err(crate::ApiError::NoRing(_))));
+    assert!(matches!(
+        lines.ring_scene(None, None, None),
+        Err(crate::ApiError::NoRing(_))
+    ));
+}
+
+#[test]
+fn scenes_draw_with_the_runs_visual_mods() {
+    let chart = Chart::read(b"&first=0\n&inote_5=(120){4},1,B1,1-5[4:1],E\n", None).expect("a Simai chart reads");
+    let paths = |frame: &crate::RingFrameView| {
+        frame
+            .notes
+            .iter()
+            .filter(|note| matches!(note.part, crate::RingPartView::SlidePath { .. }))
+            .count()
+    };
+    let plain = chart.ring_scene(None, None, None).expect("the chart has ring notes");
+    let frame = crate::ring_frame(&plain, 1.4, None, None).expect("a frame");
+    assert_eq!(paths(&frame), 1);
+    let mods = r#"[{"mod": "hide_slide_tracks"}, {"mod": "note_size", "scale": 2}, {"mod": "hidden"}]"#;
+    let modded = chart.ring_scene(None, None, Some(mods)).expect("the mods read");
+    let veiled = crate::ring_frame(&modded, 1.4, None, None).expect("a frame");
+    assert_eq!(paths(&veiled), 0);
+    let star = |frame: &crate::RingFrameView| {
+        frame
+            .notes
+            .iter()
+            .find(|note| matches!(note.part, crate::RingPartView::SlideStar { .. }))
+            .map(|note| note.scale)
+    };
+    // The star still moves along the hidden path, twice as large.
+    let moving = |scene| crate::ring_frame(scene, 2.2, None, None).expect("a frame");
+    let (before, after) = (star(&moving(&plain)), star(&moving(&modded)));
+    let (Some(before), Some(after)) = (before, after) else {
+        panic!("the star moves at 2.2 s: {before:?} {after:?}")
+    };
+    assert!((after - 2.0 * before).abs() < 1e-9, "{before} {after}");
+    // Hidden covers the Tap just before the ring.
+    assert!(
+        !crate::ring_frame(&plain, 0.45, None, None)
+            .expect("a frame")
+            .notes
+            .is_empty()
+    );
+    assert!(
+        crate::ring_frame(&modded, 0.45, None, None)
+            .expect("a frame")
+            .notes
+            .iter()
+            .all(|note| !matches!(note.part, crate::RingPartView::Tap { is_head: false, .. }))
+    );
+    assert!(matches!(
+        chart.ring_scene(None, None, Some("{")),
+        Err(crate::ApiError::Mods(_))
+    ));
+    assert!(matches!(
+        chart.ring_scene(None, None, Some(r#"[{"mod": "note_size", "scale": 0}]"#)),
+        Err(crate::ApiError::ModSettings(_))
+    ));
+    let lines = Chart::read(RPE, None).expect("the RPE sample reads");
+    let hidden = lines
+        .line_scene(None, Some(r#"[{"mod": "hide_lines"}]"#))
+        .expect("the mods read");
+    let frame = crate::line_frame(&hidden, 1.0, None).expect("a frame");
+    assert!(frame.lines.iter().all(|line| line.opacity == 0.0));
 }
