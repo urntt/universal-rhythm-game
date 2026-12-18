@@ -205,9 +205,9 @@ fn exercise_transforms(document: &Document, is_valid: bool) {
 
 /// Writes `document` with `format` and reads the file back, which must work whenever writing does.
 ///
-/// The text formats must also settle: the first write may round or normalize what it is given, but writing what was
-/// read back, reading that and writing it again gives the same file. The official Phigros chart and PBC store
-/// floating-point numbers, which may still move in their last digits, so they are only read back.
+/// Every format must also settle: the first write may round or normalize what it is given, but writing what was read
+/// back, reading that and writing it again gives the same file. The official Phigros chart and PBC store
+/// floating-point numbers, so they settle only since their readers stopped adding noise to them (D384, D385).
 fn write_and_read(format: &dyn ChartFormat, document: &Document, what: &str) {
     let options = ExportOptions::default();
     let Ok(written) = format.export(document, &options) else {
@@ -217,9 +217,6 @@ fn write_and_read(format: &dyn ChartFormat, document: &Document, what: &str) {
         Ok(read) => read,
         Err(error) => panic!("{} cannot read what it wrote for {what}: {error}", format.name()),
     };
-    if ![Simai.name(), Ma2.name(), Rpe.name(), Pec.name()].contains(&format.name()) {
-        return;
-    }
     let Ok(second) = format.export(&read.document, &options) else {
         panic!("{} cannot write again what it read back for {what}", format.name());
     };
