@@ -56,8 +56,8 @@ pub struct Estimate {
 }
 
 /// A steady beat through `taps`, times in seconds in the audio in any order, as the module describes, or `None`
-/// with fewer than [`MIN_TAPS`] usable taps or taps that do not move forward. Times that are not finite are left
-/// out.
+/// with fewer than [`MIN_TAPS`] usable taps, taps that do not move forward or taps too close together to give a
+/// finite BPM. Times that are not finite are left out.
 #[must_use]
 pub fn from_taps(taps: &[f64]) -> Option<Estimate> {
     let mut times: Vec<f64> = taps.iter().copied().filter(|time| time.is_finite()).collect();
@@ -118,7 +118,8 @@ fn predict(beat: u64, period: f64, intercept: f64) -> f64 {
 }
 
 /// The least-squares period and intercept of `time = intercept + beat × period`, or `None` with fewer than
-/// [`MIN_TAPS`] points or a period that is not positive.
+/// [`MIN_TAPS`] points or a period that is not positive or so short that its BPM is not a finite number, as taps a
+/// few hundred decimal places of a second apart give (D367).
 #[allow(clippy::cast_precision_loss)]
 fn fit(points: &[(u64, f64)]) -> Option<(f64, f64)> {
     if points.len() < MIN_TAPS {
@@ -134,7 +135,8 @@ fn fit(points: &[(u64, f64)]) -> Option<(f64, f64)> {
         variance += beat * beat;
     }
     let period = covariance / variance;
-    (period.is_finite() && period > 0.0).then_some((period, mean_time - period * mean_beat))
+    (period.is_finite() && period > 0.0 && (60.0 / period).is_finite())
+        .then_some((period, mean_time - period * mean_beat))
 }
 
 fn median(mut values: Vec<f64>) -> Option<f64> {

@@ -65,6 +65,21 @@ fn taps_far_apart_from_a_tight_cluster_do_not_overflow_the_beat_count() {
     assert_eq!((estimate.used, estimate.dropped), (4, 2));
 }
 
+#[test]
+fn taps_too_close_for_a_finite_bpm_give_nothing() {
+    // Found by the property test below: the fitted period was below the smallest normal number, so 60 divided by it
+    // overflowed to infinity.
+    assert_eq!(
+        from_taps(&[
+            -9.340715431275313e-309,
+            1.635848580195128e-308,
+            1.014282232757993e-308,
+            0.0
+        ]),
+        None
+    );
+}
+
 proptest::proptest! {
     #[test]
     fn any_taps_give_a_beat_that_is_a_number_or_nothing(
