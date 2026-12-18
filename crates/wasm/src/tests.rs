@@ -3944,3 +3944,58 @@ fn every_name_the_page_can_pass_reads() {
     }
     assert!(crate::note_palette("falling").is_ok());
 }
+
+#[test]
+fn ring_frames_draw_holds_and_fan_stars() {
+    let chart = Chart::read(b"&first=0\n&inote_5=(120){4},1h[4:1],1w5[4:1],E\n", None).expect("a Simai chart reads");
+    let scene = chart.ring_scene(None, None, None).expect("the chart has ring notes");
+    let parts = |at: f64| -> Vec<serde_json::Value> {
+        let frame = crate::ring_frame(&scene, at, None, None).expect("a frame");
+        frame
+            .notes
+            .iter()
+            .map(|note| serde_json::to_value(note).expect("JSON"))
+            .collect()
+    };
+    let coming = parts(0.45);
+    let hold = coming
+        .iter()
+        .find(|note| note["part"] == "hold")
+        .expect("the Hold is coming");
+    assert_eq!(hold["key"], 1, "{hold}");
+    assert!(hold["tail_x"].is_number() && hold["has_tail"].is_boolean(), "{hold}");
+    let fans: Vec<String> = parts(1.75)
+        .iter()
+        .filter(|note| note["part"] == "slide_star")
+        .filter_map(|note| note["fan"].as_str().map(str::to_owned))
+        .collect();
+    assert!(fans.contains(&"clockwise".to_owned()), "{fans:?}");
+    assert!(fans.contains(&"counterclockwise".to_owned()), "{fans:?}");
+}
+
+#[test]
+fn a_chart_lists_its_cue_moments_textures_and_history_limits() {
+    let mut chart = Chart::read(b"&first=0\n&inote_5=(120){4}1,2h[4:1],E\n", None).expect("a Simai chart reads");
+    let tags: Vec<String> = chart
+        .moments(None)
+        .expect("the moments")
+        .into_iter()
+        .map(|moment| moment.tag)
+        .collect();
+    assert_eq!(tags, ["note.tap", "note.hold"]);
+    assert!(chart.line_textures(None).expect("no lines").is_empty());
+    assert!(chart.moments(Some("missing")).is_err());
+    let notes = &chart.chart(None).expect("a chart").ring.as_ref().expect("a ring").notes;
+    let selection = urg_editor::clipboard::Selection {
+        ring_notes: notes.iter().map(|note| note.id).collect(),
+        ..Default::default()
+    };
+    chart.set_history_limits(Some(1), None);
+    for label in ["First", "Second"] {
+        chart
+            .move_selection(label, None, &selection, urg_core::Rational::ONE)
+            .expect("the move");
+    }
+    assert_eq!(chart.history().undo, ["Second"], "one step is kept");
+    assert!(chart.history_size() > 0);
+}

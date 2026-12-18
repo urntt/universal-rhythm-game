@@ -137,3 +137,30 @@ fn render_lists_flashing_stretches() {
     });
     assert!(render(&analysis).contains("  Flashes:  line 3 from 1.00 s to 2.50 s, up to 5 a second\n"));
 }
+
+#[test]
+fn render_lists_sweeps_and_whether_the_other_hand_is_busy() {
+    let document = urg_format_simai::Simai
+        .import(b"&inote_5=(120){4}1,2,E\n")
+        .unwrap()
+        .document;
+    let mut analysis = ChartAnalysis::of(&document.charts[0]);
+    for is_other_hand_busy in [false, true] {
+        analysis.sweeps.push(sweeps::Sweep {
+            line: 1,
+            from: urg_urc::ObjectId(1),
+            to: urg_urc::ObjectId(2),
+            start: 1.0,
+            end: 1.125,
+            distance: 0.8,
+            speed: 6.4,
+            is_other_hand_busy,
+        });
+    }
+    let text = render(&analysis);
+    assert!(
+        text.contains("  Sweep:    line 1 from 1.00 s, 80% of the line in 0.125 s\n"),
+        "{text}"
+    );
+    assert!(text.contains("in 0.125 s, while the other hand is busy\n"), "{text}");
+}
