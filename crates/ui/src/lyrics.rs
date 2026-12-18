@@ -94,7 +94,7 @@ pub enum Problem {
         /// The line number, from 1.
         number: usize,
     },
-    /// Word times that go backwards.
+    /// Word times that go backwards, including a closing time before the last word.
     Order {
         /// The line number, from 1.
         number: usize,
@@ -204,8 +204,10 @@ pub fn parse_lrc(text: &str) -> (Lyrics, Vec<Problem>) {
         for start in starts {
             match words(rest, start) {
                 Some((words, end)) => {
+                    // The line's end is the time after its last word, so it is in order only after that word (D349).
                     if words.windows(2).any(|pair| pair[1].start < pair[0].start)
                         || words.first().is_some_and(|word| word.start < start)
+                        || end.zip(words.last()).is_some_and(|(end, last)| end < last.start)
                     {
                         problems.push(Problem::Order { number });
                         continue;

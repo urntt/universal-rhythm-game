@@ -60,3 +60,42 @@ fn problems_are_listed_by_line() {
         ]
     );
 }
+
+#[test]
+fn a_line_that_ends_before_its_last_word_is_out_of_order() {
+    let (lyrics, problems) = parse_lrc("[00:01.00]<00:01.00>ab<00:03.00>cd<00:02.00>\n[00:05.00]next\n");
+    assert_eq!(problems, [Problem::Order { number: 1 }]);
+    assert_eq!(lyrics.lines.len(), 1);
+    assert_eq!(lyrics.lines[0].text(), "next");
+    let (lyrics, problems) = parse_lrc("[00:04.00]<00:04.00>ab<00:04.00>\n");
+    assert!(problems.is_empty());
+    assert_eq!(lyrics.lines[0].end, Some(4.0));
+}
+
+proptest::proptest! {
+    #[test]
+    fn any_text_reads_into_lines_in_order_that_light_up_within_bounds(
+        text in "(\\[[0-9:.]{0,8}\\]|<[0-9:.]{0,8}>|[a-z \\n\\[\\]<>:]){0,60}",
+        at in -10.0f64..200.0,
+    ) {
+        let (lyrics, _) = parse_lrc(&text);
+        for pair in lyrics.lines.windows(2) {
+            proptest::prop_assert!(pair[0].start <= pair[1].start);
+        }
+        for line in &lyrics.lines {
+            proptest::prop_assert!(line.words.first().is_none_or(|word| word.start >= line.start));
+            for pair in line.words.windows(2) {
+                proptest::prop_assert!(pair[0].start <= pair[1].start);
+            }
+            if let (Some(end), Some(last)) = (line.end, line.words.last()) {
+                proptest::prop_assert!(end >= last.start);
+            }
+        }
+        if let Some(now) = lyrics.at(at) {
+            let line = &lyrics.lines[now.line];
+            let characters = line.text().chars().count() as f64;
+            proptest::prop_assert!(line.start <= at);
+            proptest::prop_assert!((0.0..=characters).contains(&now.lit), "{now:?}");
+        }
+    }
+}

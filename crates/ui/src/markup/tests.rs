@@ -96,3 +96,30 @@ fn styles_round_trip_as_json() {
     let back: Vec<Piece> = serde_json::from_str(&json).unwrap();
     assert_eq!(back, pieces);
 }
+
+proptest::proptest! {
+    #[test]
+    fn any_text_escapes_to_itself(text in "(\\[|\\]|\\\\|/|=|b|i|#|[a-z ]|\\PC){0,40}") {
+        let (pieces, problems) = parse(&escape(&text));
+        proptest::prop_assert!(problems.is_empty());
+        proptest::prop_assert_eq!(plain(&escape(&text)), text.clone());
+        proptest::prop_assert!(pieces.len() <= 1);
+    }
+
+    #[test]
+    fn any_markup_reads_with_sizes_in_range_and_problems_inside_the_text(
+        source in "(\\[/?(b|i|u|size=[0-9.]{1,4}|color=#[0-9A-F]{6}|icon=x|q)\\]|\\[|\\]|\\\\|[a-z ]){0,40}",
+    ) {
+        let (pieces, problems) = parse(&source);
+        for piece in &pieces {
+            let style = match piece {
+                Piece::Text { style, .. } | Piece::Icon { style, .. } => style,
+            };
+            proptest::prop_assert!((SIZE_RANGE.0..=SIZE_RANGE.1).contains(&style.size), "{style:?}");
+        }
+        for problem in &problems {
+            proptest::prop_assert!(problem.at <= source.len() && source.is_char_boundary(problem.at));
+        }
+        proptest::prop_assert!(plain(&source).chars().count() <= source.chars().count());
+    }
+}
