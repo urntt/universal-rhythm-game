@@ -188,7 +188,8 @@ pub enum Goal {
 }
 
 /// What a query sorts by. Sorts by something that is a level's go by the matching level that ranks first, and
-/// cards that have none of it, such as a card never played under [`Sort::LastPlayed`], come last either way.
+/// cards that have none of it, such as a card never played under [`Sort::LastPlayed`] or one with no artist under
+/// [`Sort::Artist`], come last either way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sort {
@@ -469,9 +470,15 @@ fn key(card: &Card, levels: &[usize], progress: &[Progress], query: &Query) -> K
     let level = |index: usize| &card.levels[index];
     let value = match query.sort {
         Sort::Title => Some(Value::Text(fold(&card.title))),
-        Sort::Artist => Some(Value::Text(fold(&card.artist))),
+        // A card with no artist, or with no designer on its matching levels, has none of it and comes last (D338).
+        Sort::Artist => (!card.artist.trim().is_empty()).then(|| Value::Text(fold(&card.artist))),
         Sort::Designer => {
-            let mut names: Vec<String> = levels.iter().map(|&index| fold(&level(index).designer)).collect();
+            let mut names: Vec<String> = levels
+                .iter()
+                .map(|&index| &level(index).designer)
+                .filter(|designer| !designer.trim().is_empty())
+                .map(|designer| fold(designer))
+                .collect();
             names.sort();
             let name = if query.descending {
                 names.pop()

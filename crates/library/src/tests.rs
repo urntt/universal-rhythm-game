@@ -221,6 +221,31 @@ fn sorts_put_missing_values_last_either_way() {
 }
 
 #[test]
+fn designers_bpm_and_length_sort_by_the_levels_shown() {
+    let mut cards = library();
+    // Card a has an Expert and a Master designer, so it comes first going up and last going down.
+    cards[0].artist = "Zed".into();
+    cards[1].artist = "ａｍｙ".into();
+    cards[0].levels[0].bpm_max = 200.0;
+    cards[2].levels[0].length = 300.0;
+    let history = History::new();
+    let sort = |sort, descending| Query {
+        sort,
+        descending,
+        ..Query::default()
+    };
+    assert_eq!(found(&cards, &history, &sort(Sort::Designer, false)), ["b", "a", "c"]);
+    assert_eq!(found(&cards, &history, &sort(Sort::Designer, true)), ["a", "c", "b"]);
+    // Card c has no artist, so it comes last either way, and so does a card whose only designer is blank.
+    assert_eq!(found(&cards, &history, &sort(Sort::Artist, false)), ["a", "b", "c"]);
+    assert_eq!(found(&cards, &history, &sort(Sort::Artist, true)), ["b", "a", "c"]);
+    cards[0].levels[0].designer = " ".into();
+    assert_eq!(found(&cards, &history, &sort(Sort::Designer, false)), ["a", "c", "b"]);
+    assert_eq!(found(&cards, &history, &sort(Sort::Bpm, true)), ["b", "a", "c"]);
+    assert_eq!(found(&cards, &history, &sort(Sort::Length, true)), ["c", "a", "b"]);
+}
+
+#[test]
 fn ties_sort_by_title_then_library_order() {
     let mut cards = library();
     cards.push(card("d", "alpha", vec![level("d1", "Easy", None, Playfield::Ring)]));
