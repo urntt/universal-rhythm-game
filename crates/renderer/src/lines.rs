@@ -13,7 +13,9 @@
 //!   times its `size` and the `size` control.
 //! - Its opacity is its `alpha`, from `visible_time` seconds before its time on, times the `alpha` control. On a
 //!   line that covers what is below it (`is_cover`), a note that has not reached the line yet is hidden while it is
-//!   below the line, and a Tap, Drag or Flick not yet played fades out over [`FADE_OUT`] seconds after its time; a
+//!   below the line (a Hold, in a scene made [`LineScene::with_partial_hold_cover`], only once its end is below the
+//!   line too, as Phira draws it with the chart's "hold partial cover" setting, D318), and a Tap, Drag or Flick
+//!   not yet played fades out over [`FADE_OUT`] seconds after its time; a
 //!   fake one disappears at its time.
 //! - A Tap, Drag or Flick that was played is not drawn. A Hold is drawn until its end: its body from its head, or
 //!   from the line once its time has passed, to its end, and its head only before its time. A Hold that was missed
@@ -82,6 +84,7 @@ pub struct LineScene {
     order: Vec<usize>,
     visuals: Visuals,
     has_alpha_codes: bool,
+    has_partial_hold_cover: bool,
     /// Each note's line and place in it, by its ID.
     places: HashMap<ObjectId, (usize, usize)>,
 }
@@ -266,6 +269,7 @@ impl LineScene {
             order,
             visuals: Visuals::default(),
             has_alpha_codes: false,
+            has_partial_hold_cover: false,
             places,
         })
     }
@@ -293,6 +297,21 @@ impl LineScene {
     #[must_use]
     pub fn has_alpha_codes(&self) -> bool {
         self.has_alpha_codes
+    }
+
+    /// The same scene, hiding a Hold that comes from below a covering line only while all of it is below the line
+    /// when `is_partial` (D318), as Phira does for a chart whose "hold partial cover" setting is on; otherwise it is
+    /// hidden while its head is below the line, as other notes are.
+    #[must_use]
+    pub fn with_partial_hold_cover(mut self, is_partial: bool) -> Self {
+        self.has_partial_hold_cover = is_partial;
+        self
+    }
+
+    /// Whether a Hold below a covering line is hidden only while all of it is below the line.
+    #[must_use]
+    pub fn has_partial_hold_cover(&self) -> bool {
+        self.has_partial_hold_cover
     }
 
     /// The visual mods the scene is drawn with.
@@ -441,6 +460,7 @@ impl LineScene {
                     scrolled,
                     width: self.playfield.canvas_width,
                     covers: line.is_cover || code == AlphaCode::Covering,
+                    has_partial_hold_cover: self.has_partial_hold_cover,
                 };
                 let reach = VEIL_REACH * self.playfield.canvas_height;
                 notes.extend(scene.notes.iter().filter_map(|note| {
@@ -557,6 +577,8 @@ struct NoteContext<'a> {
     width: f64,
     /// Whether notes are drawn as on a covering line.
     covers: bool,
+    /// Whether a Hold is hidden below a covering line only while its end is below it.
+    has_partial_hold_cover: bool,
 }
 
 impl NoteContext<'_> {
@@ -582,7 +604,12 @@ impl NoteContext<'_> {
             if !is_hold && is_gone {
                 return None;
             }
-            if scene.time > at && base <= -COVER_SLACK * self.width / 2.0 {
+            let below = if is_hold && self.has_partial_hold_cover {
+                (scene.end_distance - self.scrolled) * speed
+            } else {
+                base
+            };
+            if scene.time > at && below <= -COVER_SLACK * self.width / 2.0 {
                 return None;
             }
         }

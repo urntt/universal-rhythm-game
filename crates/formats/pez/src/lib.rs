@@ -62,6 +62,22 @@ pub const CHART_FILE: &str = "chart.json";
 /// The file name of the information file that [`export`] writes.
 pub const INFO_FILE: &str = "info.yml";
 
+/// Whether a Hold below a covering line is hidden only while all of it is below the line in `chart` of `document`
+/// (D318), Phira's "hold partial cover" setting: as the package's information file set it, kept in the `pez`
+/// extension of the document's metadata, or else as the chart's own PBC setting
+/// ([`urg_format_pbc::has_partial_hold_cover`]). Phira takes it from the information file whenever a package has
+/// one.
+#[must_use]
+pub fn has_partial_hold_cover(document: &Document, chart: &urg_urc::Chart) -> bool {
+    document
+        .metadata
+        .extensions
+        .object(FORMAT_ID)
+        .and_then(|info| info.get(urg_format_pbc::PARTIAL_HOLD_COVER_KEY))
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| urg_format_pbc::has_partial_hold_cover(chart))
+}
+
 /// The resource ID of the video Phira plays when a chart is unlocked.
 pub const UNLOCK_VIDEO_ID: &str = "unlock_video";
 
@@ -661,6 +677,8 @@ mod tests {
             ("unlock.mp4", b""),
         ])
         .unwrap();
+        let document = &imported.output.document;
+        assert!(has_partial_hold_cover(document, &document.charts[0]));
         let exported = export(&imported.output.document, &ExportOptions::default()).unwrap();
         let yaml = String::from_utf8(exported.info.clone()).unwrap();
         assert!(yaml.starts_with("name: Song\ndifficulty: 13.0\n"), "{yaml}");
@@ -685,6 +703,7 @@ mod tests {
         let info = "name: 'yes'\nlevel: 13\nchart: [1]\nformat: rpe\ntags: 5\noffset: x\n'a: b': ~\n";
         let imported = package(&[("info.yml", info.as_bytes()), ("chart.json", CHART.as_bytes())]).unwrap();
         let document = &imported.output.document;
+        assert!(!has_partial_hold_cover(document, &document.charts[0]));
         assert_eq!(document.metadata.title, "yes");
         assert_eq!(document.charts[0].level, "13");
         assert_eq!(document.charts[0].timing.offset, Rational::new(1, 10).unwrap());

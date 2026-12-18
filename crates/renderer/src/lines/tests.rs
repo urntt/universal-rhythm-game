@@ -471,3 +471,27 @@ fn hits_leave_effects_where_they_were_made_for_half_a_second() {
     assert_eq!(scene.auto_effects(2.4, 1.0).len(), 3);
     assert!(scene.auto_effects(3.6, 1.0).is_empty(), "the Hold ended at 3 s");
 }
+
+#[test]
+fn holds_below_a_covering_line_show_once_their_end_is_above_it_when_asked() {
+    // The line scrolls back for two seconds, then forward: the head comes up from below, the end from above.
+    let speed = concat!(
+        r#""speedEvents": [{"start": -10.0, "end": -10.0, "startTime": [0, 0, 1], "endTime": [4, 0, 1]}, "#,
+        r#"{"start": 10.0, "end": 10.0, "startTime": [4, 0, 1], "endTime": [4, 0, 1]}]"#
+    );
+    let fields = format!(r#", "isCover": 1, "eventLayers": [{{{speed}}}]"#);
+    let chart = chart(&[(
+        &fields,
+        &[r#""type": 2, "startTime": [4, 0, 1], "endTime": [10, 0, 1]"#],
+    )]);
+    let scene = LineScene::new(&chart).unwrap();
+    assert!(!scene.has_partial_hold_cover());
+    assert!(
+        scene.frame(0.0, |_| Played::Waiting).notes.is_empty(),
+        "hidden while its head is below"
+    );
+    let partial = scene.with_partial_hold_cover(true);
+    assert!(partial.has_partial_hold_cover());
+    let frame = partial.frame(0.0, |_| Played::Waiting);
+    assert_eq!(frame.notes.len(), 1, "drawn once its end is above the line");
+}

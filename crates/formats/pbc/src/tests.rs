@@ -320,6 +320,10 @@ fn reads_timing_and_settings() {
     assert_eq!(settings.get("lineLengthScale"), Some(&Value::from(1.5)));
     assert_eq!(settings.len(), 2);
     assert!(!crate::has_alpha_codes(chart));
+    assert!(crate::has_partial_hold_cover(chart));
+    let mut other = chart.clone();
+    other.extensions = urg_urc::Extensions::new();
+    assert!(!crate::has_partial_hold_cover(&other));
 }
 
 #[test]

@@ -1891,6 +1891,7 @@ impl Chart {
                 scene
                     .with_visuals(visuals)
                     .with_alpha_codes(urg_format_pbc::has_alpha_codes(chart))
+                    .with_partial_hold_cover(urg_format_pez::has_partial_hold_cover(self.document(), chart))
             })
             .ok_or_else(|| ApiError::NoLines(chart.id.clone()))
     }

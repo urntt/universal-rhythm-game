@@ -29,7 +29,7 @@ PBC（`.pbc`）是 Phira 读入 RPE、PEC 或官方谱面后保存的二进制�
 | 音符 | Tap、Hold、Flick、Drag，上方或下方，是否假音符，流速 | 同名种类和字段；Hold 的结束时间直接是秒 |
 | 音符位置与大小 | 音符自身的 `translation` 与 `scale` | x 乘以 675；`y_offset` = y × 450 / 流速（Phira 读入时乘上了流速）；大小取 `scale.x` |
 | 音符提前出现 | 不透明度动画“从 0 开始、在 `time − visibleTime` 变为可见” | `visible_time` |
-| 谱面设置 | 文件末尾的 `pe_alpha_extension`、`hold_partial_cover`、`line_reference_y_axis`、`line_length_scale` | 与默认值不同的写入谱面的扩展字段 `pbc`（`peAlphaExtension`、`holdPartialCover`、`lineReferenceYAxis`、`lineLengthScale`）。`peAlphaExtension` 开启时，渲染把负的判定线不透明度按 PhiEditor 的代码读取（D314），读入的 PEC 谱面用到这些代码时也会记下它。`line_length_scale` 的默认值取 Phira 给 RPE 谱面用的 4000 / 1350 / 6，因为读入后谱面按 RPE 单位处理 |
+| 谱面设置 | 文件末尾的 `pe_alpha_extension`、`hold_partial_cover`、`line_reference_y_axis`、`line_length_scale` | 与默认值不同的写入谱面的扩展字段 `pbc`（`peAlphaExtension`、`holdPartialCover`、`lineReferenceYAxis`、`lineLengthScale`）。`peAlphaExtension` 开启时，渲染把负的判定线不透明度按 PhiEditor 的代码读取（D314），读入的 PEC 谱面用到这些代码时也会记下它；`holdPartialCover` 开启时，从遮挡判定线下方来的 Hold 要整条都在线下才隐藏（D318），谱面包的信息文件写了这项时以信息文件为准，与 Phira 相同。`line_length_scale` 的默认值取 Phira 给 RPE 谱面用的 4000 / 1350 / 6，因为读入后谱面按 RPE 单位处理 |
 
 - 缓动编号 0 保持起始值、1 立即跳到终值，2–32 依次是线性和 sine…bounce 的 in、out、inout，对应 URC 的缓动曲线。截取区间写入 `range`，贝塞尔曲线写入 `bezier`。
 - 一段动画可以有多层（RPE 的事件层）。移动、旋转、不透明度和流速按层读取；缩放、颜色、倾斜、文字和音符控制曲线在 URC 中不分层，只读第一层。

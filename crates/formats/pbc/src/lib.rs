@@ -71,6 +71,22 @@ pub fn mark_alpha_codes(chart: &mut Chart) {
     chart.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
 }
 
+/// The key of the `pbc` extension that is on when a Hold below a covering line is hidden only while all of it is
+/// below the line, Phira's "hold partial cover" setting (D318).
+pub const PARTIAL_HOLD_COVER_KEY: &str = "holdPartialCover";
+
+/// Whether the chart's own setting hides a Hold below a covering line only while all of it is below the line (D318):
+/// its `pbc` extension has [`PARTIAL_HOLD_COVER_KEY`] on, as a PBC chart with Phira's setting on has it. Phira takes
+/// the setting from a package's information file instead when there is one.
+pub fn has_partial_hold_cover(chart: &Chart) -> bool {
+    chart
+        .extensions
+        .object(FORMAT_ID)
+        .and_then(|data| data.get(PARTIAL_HOLD_COVER_KEY))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
 /// Phira plays every binary chart at this tempo, so a beat is a second.
 const BPM: i64 = 60;
 
@@ -803,7 +819,7 @@ impl ChartFormat for Pbc {
         let mut data = Map::new();
         for (key, value, default) in [
             (ALPHA_CODES_KEY, settings.pe_alpha_extension, false),
-            ("holdPartialCover", settings.hold_partial_cover, false),
+            (PARTIAL_HOLD_COVER_KEY, settings.hold_partial_cover, false),
             ("lineReferenceYAxis", settings.line_reference_y_axis, false),
         ] {
             if value != default {

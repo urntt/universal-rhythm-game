@@ -817,7 +817,7 @@ fn settings(chart: &Chart) -> Settings {
     let flag = |key: &str| data.and_then(|data| data.get(key)).and_then(serde_json::Value::as_bool);
     Settings {
         pe_alpha_extension: flag(crate::ALPHA_CODES_KEY).unwrap_or(false),
-        hold_partial_cover: flag("holdPartialCover").unwrap_or(false),
+        hold_partial_cover: flag(crate::PARTIAL_HOLD_COVER_KEY).unwrap_or(false),
         line_reference_y_axis: flag("lineReferenceYAxis").unwrap_or(false),
         line_length_scale: data
             .and_then(|data| data.get("lineLengthScale"))
