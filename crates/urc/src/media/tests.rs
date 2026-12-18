@@ -140,3 +140,43 @@ fn resource_kinds_take_the_formats_that_fit_them() {
     assert_eq!(Format::Glb.category(), Category::Model);
     assert_eq!(Format::Png.describe(), "PNG image");
 }
+
+#[test]
+fn every_format_has_a_kind_and_a_name_of_that_kind() {
+    use Format::*;
+    let formats = [
+        (Png, Category::Image, "image"),
+        (Jpeg, Category::Image, "image"),
+        (Webp, Category::Image, "image"),
+        (Avif, Category::Image, "image"),
+        (Svg, Category::Vector, "image"),
+        (Gif, Category::AnimatedImage, "GIF"),
+        (Apng, Category::AnimatedImage, "animated"),
+        (AnimatedWebp, Category::AnimatedImage, "animated"),
+        (Mp4, Category::Video, "video"),
+        (Mov, Category::Video, "video"),
+        (Webm, Category::Video, "WebM"),
+        (Lottie, Category::VectorAnimation, "animation"),
+        (Spine, Category::Skeleton, "skeleton"),
+        (DragonBones, Category::Skeleton, "skeleton"),
+        (Live2d, Category::Live2d, "model"),
+        (Gltf, Category::Model, "model"),
+        (Glb, Category::Model, "model"),
+        (Ttf, Category::Font, "font"),
+        (Otf, Category::Font, "font"),
+        (Woff2, Category::Font, "font"),
+        (Wgsl, Category::Shader, "shader"),
+        (Glsl, Category::Shader, "shader"),
+        (Wav, Category::Audio, "audio"),
+        (Ogg, Category::Audio, "audio"),
+        (Mp3, Category::Audio, "audio"),
+        (Flac, Category::Audio, "audio"),
+        (Aac, Category::Audio, "audio"),
+    ];
+    let mut names = std::collections::BTreeSet::new();
+    for (format, category, word) in formats {
+        assert_eq!(format.category(), category, "{format:?}");
+        assert!(format.describe().contains(word), "{format:?} is {}", format.describe());
+        assert!(names.insert(format.describe()), "{format:?} shares its name");
+    }
+}
