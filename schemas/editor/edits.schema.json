@@ -1238,7 +1238,7 @@
                         "kind",
                         "clockwise"
                     ],
-                    "description": "Around the center on a small circle (Simai `p` and `q`)."
+                    "description": "Around the center on a small circle (Simai `p` and `q`): Slide Code circle 0, joined and left along the\nlines that touch it. A loop that would end where it started goes once around, as in MajdataPlay."
                 },
                 {
                     "type": "object",
@@ -1256,7 +1256,7 @@
                         "kind",
                         "clockwise"
                     ],
-                    "description": "Around the center on a large circle (Simai `pp` and `qq`)."
+                    "description": "Around a larger circle that passes through the center (Simai `pp` and `qq`): the Slide Code side circle whose\ndirection is 67.5° from the start key against the way of travel, circle 3 for `1pp` and circle 8 for `1qq`.\nA loop that would turn less than 90° goes once more around, as in MajdataPlay."
                 },
                 {
                     "type": "object",
@@ -1274,7 +1274,7 @@
                         "kind",
                         "mirrored"
                     ],
-                    "description": "A zigzag through the center (Simai `s`, and `z` for the mirrored form)."
+                    "description": "A zigzag through the center (Simai `s`, and `z` for the mirrored form): to the `B` node two keys\ncounterclockwise from the start key (clockwise for `z`), straight through the center to the `B` node two keys\nthe other way, then to the end key."
                 },
                 {
                     "type": "object",

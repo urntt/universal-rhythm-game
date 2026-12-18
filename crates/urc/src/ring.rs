@@ -257,17 +257,22 @@ pub enum SlideShape {
     },
     /// Into the center and back out (Simai `v`).
     ThroughCenter,
-    /// Around the center on a small circle (Simai `p` and `q`).
+    /// Around the center on a small circle (Simai `p` and `q`): Slide Code circle 0, joined and left along the
+    /// lines that touch it. A loop that would end where it started goes once around, as in MajdataPlay.
     CenterLoop {
         /// Whether the loop goes clockwise.
         clockwise: bool,
     },
-    /// Around the center on a large circle (Simai `pp` and `qq`).
+    /// Around a larger circle that passes through the center (Simai `pp` and `qq`): the Slide Code side circle whose
+    /// direction is 67.5° from the start key against the way of travel, circle 3 for `1pp` and circle 8 for `1qq`.
+    /// A loop that would turn less than 90° goes once more around, as in MajdataPlay.
     WideLoop {
         /// Whether the loop goes clockwise.
         clockwise: bool,
     },
-    /// A zigzag through the center (Simai `s`, and `z` for the mirrored form).
+    /// A zigzag through the center (Simai `s`, and `z` for the mirrored form): to the `B` node two keys
+    /// counterclockwise from the start key (clockwise for `z`), straight through the center to the `B` node two keys
+    /// the other way, then to the end key.
     Zigzag {
         /// Whether this is the mirrored form.
         mirrored: bool,

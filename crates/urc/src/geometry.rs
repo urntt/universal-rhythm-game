@@ -136,13 +136,41 @@ pub fn slide_path(start: Key, segments: &[SlideSegment]) -> Path {
                 }
                 points.push(end);
             }
-            SlideShape::CenterLoop { .. } | SlideShape::WideLoop { .. } | SlideShape::Zigzag { .. } => {
-                approximate = true;
-                points.extend([Point::CENTER, end]);
+            SlideShape::CenterLoop { clockwise } => {
+                let loop_step = [PathStep::Turn {
+                    circle: 0,
+                    clockwise: *clockwise,
+                }];
+                points.extend(
+                    code_points(from, &loop_step, segment.end, FULL_TURN)
+                        .into_iter()
+                        .skip(1),
+                );
+            }
+            SlideShape::WideLoop { clockwise } => {
+                let side = if *clockwise { from.rotate(-1) } else { from.rotate(2) };
+                let loop_step = [PathStep::Turn {
+                    circle: side.number(),
+                    clockwise: *clockwise,
+                }];
+                points.extend(
+                    code_points(from, &loop_step, segment.end, WIDE_LOOP_MIN_TURN)
+                        .into_iter()
+                        .skip(1),
+                );
+            }
+            SlideShape::Zigzag { mirrored } => {
+                let (first, second) = if *mirrored { (2, -2) } else { (-2, 2) };
+                for corner in [first, second] {
+                    if let Ok(area) = TouchArea::new(TouchGroup::B, from.rotate(corner).number()) {
+                        points.push(code_node(area));
+                    }
+                }
+                points.push(end);
             }
             SlideShape::Code { steps } => {
                 approximate |= steps.iter().any(|step| matches!(step, PathStep::Turn { .. }));
-                points.extend(code_points(from, steps, segment.end).into_iter().skip(1));
+                points.extend(code_points(from, steps, segment.end, 0.0).into_iter().skip(1));
             }
         }
         if matches!(segment.shape, SlideShape::Fan) {
@@ -156,6 +184,12 @@ pub fn slide_path(start: Key, segments: &[SlideSegment]) -> Path {
 /// How far a node may be from a Slide Code circle and still count as on it. MajdataPlay allows 0.1 of a judgment
 /// line radius of 4.8.
 const ON_CIRCLE_TOLERANCE: f64 = 0.1 / 4.8;
+/// The smallest turn of a `p` or `q` loop: one that would end where it starts goes once around, as MajdataPlay's
+/// star paths do (from key 1, `1p6` goes once around the center circle).
+const FULL_TURN: f64 = 1e-9;
+/// The smallest turn of a `pp` or `qq` loop, in radians: one that would turn less goes once more around, as
+/// MajdataPlay's star paths do (from key 1, `1pp4` turns 50° more than a full circle and `1pp3` 126°).
+const WIDE_LOOP_MIN_TURN: f64 = PI / 2.0;
 /// The largest angle between two points of a sampled arc, in radians.
 const ARC_STEP: f64 = PI / 36.0;
 /// How far ahead of a side circle's direction a path joins the judgment line, in radians.
@@ -260,15 +294,17 @@ fn tangent_angle(circle: Circle, point: Point, clockwise: bool, leaving: bool) -
     if fits(first) >= fits(second) { first } else { second }
 }
 
-/// Samples the arc from `from` to `to` (radians), going the given way. A zero-length arc is a full circle when
-/// `full` is set. The start point is not included.
-fn arc(circle: Circle, from: f64, to: f64, clockwise: bool, full: bool) -> Vec<Point> {
+/// Samples the arc from `from` to `to` (radians), going the given way. An arc that would turn less than
+/// `min_turn` radians goes once more around the circle. The start point is not included.
+fn arc(circle: Circle, from: f64, to: f64, clockwise: bool, min_turn: f64) -> Vec<Point> {
     let mut sweep = if clockwise { from - to } else { to - from }.rem_euclid(TAU);
-    if full && sweep < 1e-9 {
-        sweep = TAU;
+    if sweep < min_turn {
+        sweep += TAU;
     }
     let sign = if clockwise { -1.0 } else { 1.0 };
-    let samples = (sweep / ARC_STEP).ceil().max(1.0) as u32;
+    // Rounding errors must not add a sample to an arc of a whole number of steps (`1p5` turns exactly 45°), or the
+    // same path would be sampled differently when the ring is turned.
+    let samples = (sweep / ARC_STEP - 1e-9).ceil().max(1.0) as u32;
     (1..=samples)
         .map(|i| circle.at(from + sign * sweep * f64::from(i) / f64::from(samples)))
         .collect()
@@ -295,8 +331,9 @@ fn commands(start: Key, steps: &[PathStep], end: Key) -> Vec<Command> {
 ///
 /// A path joins a circle along the line that touches it, goes around it, and leaves along the line that touches it
 /// toward the next node or circle. Moving between the judgment line and a side circle is approximated: the path
-/// goes round to the side circle's outermost point and crosses straight to the judgment line 45° further on.
-fn code_points(start: Key, steps: &[PathStep], end: Key) -> Vec<Point> {
+/// goes round to the side circle's outermost point and crosses straight to the judgment line 45° further on. A turn
+/// that leaves toward a node after less than `min_turn` radians goes once more around its circle.
+fn code_points(start: Key, steps: &[PathStep], end: Key, min_turn: f64) -> Vec<Point> {
     let commands = commands(start, steps, end);
     let mut points = vec![key_position(start)];
     // The angle of the current position on the circle of the last turn.
@@ -321,10 +358,10 @@ fn code_points(start: Key, steps: &[PathStep], end: Key) -> Vec<Point> {
             (Command::Turn(number, clockwise), Command::Node(target)) => {
                 let circle = code_circle(number);
                 if circle.outside(target).abs() <= ON_CIRCLE_TOLERANCE {
-                    points.extend(arc(circle, angle, circle.angle_of(target), clockwise, false));
+                    points.extend(arc(circle, angle, circle.angle_of(target), clockwise, min_turn));
                 } else {
                     let leave = tangent_angle(circle, target, clockwise, true);
-                    points.extend(arc(circle, angle, leave, clockwise, false));
+                    points.extend(arc(circle, angle, leave, clockwise, min_turn));
                 }
                 if points.last().is_none_or(|last| last.distance(target) > 1e-9) {
                     points.push(target);
@@ -333,22 +370,22 @@ fn code_points(start: Key, steps: &[PathStep], end: Key) -> Vec<Point> {
             (Command::Turn(from, clockwise), Command::Turn(to, _)) => {
                 let (first, second) = (code_circle(from), code_circle(to));
                 if from == to {
-                    points.extend(arc(first, angle, angle, clockwise, true));
+                    points.extend(arc(first, angle, angle, clockwise, FULL_TURN));
                 } else if to == PathStep::MAX_CIRCLE {
                     let outermost = first.angle_of(Point::CENTER) + PI;
-                    points.extend(arc(first, angle, outermost, clockwise, false));
+                    points.extend(arc(first, angle, outermost, clockwise, 0.0));
                     let sign = if clockwise { -1.0 } else { 1.0 };
                     angle = outermost + sign * TRANSFER_ANGLE;
                     points.push(second.at(angle));
                 } else if from == PathStep::MAX_CIRCLE {
                     let outermost = second.angle_of(Point::CENTER) + PI;
                     let sign = if clockwise { -1.0 } else { 1.0 };
-                    points.extend(arc(first, angle, outermost - sign * TRANSFER_ANGLE, clockwise, false));
+                    points.extend(arc(first, angle, outermost - sign * TRANSFER_ANGLE, clockwise, 0.0));
                     points.push(second.at(outermost));
                     angle = outermost;
                 } else {
                     let (leave, join) = external_tangent(first, second, clockwise);
-                    points.extend(arc(first, angle, leave, clockwise, false));
+                    points.extend(arc(first, angle, leave, clockwise, 0.0));
                     points.push(second.at(join));
                     angle = join;
                 }
@@ -529,6 +566,113 @@ mod tests {
         assert_eq!(visits[0].enter, 0.0);
         assert_eq!(visits[4].leave, 1.0);
         assert!((visits[2].enter + visits[2].leave - 1.0).abs() < 0.02);
+    }
+
+    fn shape_path(start: u8, shape: SlideShape, end: u8) -> Path {
+        slide_path(
+            key(start),
+            &[SlideSegment {
+                shape,
+                end: key(end),
+                via: None,
+            }],
+        )
+    }
+
+    /// The length of the two lines that touch the center circle from keys, plus `turn` radians around it.
+    fn center_loop_length(turn: f64) -> f64 {
+        let radius = code_circle(0).radius;
+        2.0 * (1.0 - radius * radius).sqrt() + radius * turn
+    }
+
+    #[test]
+    fn center_loops_go_round_the_center_circle_as_majdataplay_draws_them() {
+        let path = shape_path(1, SlideShape::CenterLoop { clockwise: false }, 5);
+        assert!(!path.approximate);
+        assert!(
+            (path.length() - center_loop_length(PI / 4.0)).abs() < 1e-3,
+            "{}",
+            path.length()
+        );
+        let circle = code_circle(0);
+        assert!(path.points.iter().all(|&point| circle.outside(point) > -1e-6));
+        // A loop that would end where it starts goes once around.
+        let path = shape_path(1, SlideShape::CenterLoop { clockwise: false }, 6);
+        assert!(
+            (path.length() - center_loop_length(TAU)).abs() < 1e-3,
+            "{}",
+            path.length()
+        );
+        let path = shape_path(1, SlideShape::CenterLoop { clockwise: false }, 1);
+        assert!(
+            (path.length() - center_loop_length(1.25 * PI)).abs() < 1e-3,
+            "{}",
+            path.length()
+        );
+        assert_smooth(&path);
+    }
+
+    /// Mirrors a point left to right.
+    fn mirrored(point: Point) -> Point {
+        Point {
+            x: -point.x,
+            y: point.y,
+        }
+    }
+
+    fn assert_mirrored(path: &Path, other: &Path) {
+        assert_eq!(path.points.len(), other.points.len());
+        for (a, b) in path.points.iter().zip(&other.points) {
+            assert!(a.distance(mirrored(*b)) < 1e-9, "{a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn clockwise_loops_and_zigzags_mirror_the_counterclockwise_ones() {
+        for end in 1..=8 {
+            let mirror = 9 - end;
+            assert_mirrored(
+                &shape_path(1, SlideShape::CenterLoop { clockwise: false }, end),
+                &shape_path(8, SlideShape::CenterLoop { clockwise: true }, mirror),
+            );
+            assert_mirrored(
+                &shape_path(1, SlideShape::WideLoop { clockwise: false }, end),
+                &shape_path(8, SlideShape::WideLoop { clockwise: true }, mirror),
+            );
+        }
+        assert_mirrored(
+            &shape_path(1, SlideShape::Zigzag { mirrored: false }, 5),
+            &shape_path(8, SlideShape::Zigzag { mirrored: true }, 4),
+        );
+    }
+
+    #[test]
+    fn wide_loops_go_round_a_side_circle_through_the_center() {
+        // From key 1, `pp` goes counterclockwise around the side circle to the right of the center.
+        let circle = code_circle(3);
+        let path = shape_path(1, SlideShape::WideLoop { clockwise: false }, 3);
+        assert!(!path.approximate);
+        assert!(path.points.iter().all(|&point| circle.outside(point) > -1e-6));
+        assert!(path.points.iter().any(|point| point.x > 0.9));
+        assert_smooth(&path);
+        // Toward the far keys a loop that would turn less than a quarter goes once more around.
+        let circumference = TAU * circle.radius;
+        let short = shape_path(1, SlideShape::WideLoop { clockwise: false }, 3).length();
+        let far = shape_path(1, SlideShape::WideLoop { clockwise: false }, 5).length();
+        assert!(far > short + circumference / 2.0, "{short} {far}");
+        assert!(far < 2.0 + 1.2 * circumference, "{far}");
+    }
+
+    #[test]
+    fn zigzags_turn_at_the_inner_nodes_beside_the_center() {
+        let path = shape_path(1, SlideShape::Zigzag { mirrored: false }, 5);
+        assert!(!path.approximate);
+        let corners =
+            [TouchArea::new(TouchGroup::B, 7), TouchArea::new(TouchGroup::B, 3)].map(|area| code_node(area.unwrap()));
+        assert_eq!(path.points[1..3], corners);
+        // The line between the corners passes through the center.
+        assert!((path.points[1].x + path.points[2].x).abs() < 1e-9);
+        assert!((path.points[1].y + path.points[2].y).abs() < 1e-9);
     }
 
     fn node(group: TouchGroup, index: u8) -> PathStep {
