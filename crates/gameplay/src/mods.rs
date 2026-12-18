@@ -119,6 +119,11 @@ pub enum Mod {
         /// The kinds played for the player.
         kinds: AutoKinds,
     },
+    /// The game does the moving and the player does the pressing (D281): ring slide paths are completed for the
+    /// player, as [`crate::ring::SlideScheme::Auto`] does, and judgment-line Drags and Flicks are played for the
+    /// player, as [`crate::falling::KeyJudge::with_auto`] does. [`auto_kinds`] and [`plays_slides`] give what the
+    /// judges need.
+    AutoPilot,
     /// Every ring note is a Break.
     AllBreak,
     /// Every ring note is an EX note.
@@ -183,7 +188,7 @@ impl Mod {
             Self::Rate { .. } | Self::NoteSpeed { .. } => Category::Speed,
             Self::Hidden | Self::Sudden | Self::FadeOut | Self::FadeIn | Self::LineColor => Category::Visual,
             Self::Strict { .. } | Self::Windows { .. } => Category::Difficulty,
-            Self::AutoPlay | Self::HumanPlay { .. } | Self::AutoNotes { .. } => Category::Auto,
+            Self::AutoPlay | Self::HumanPlay { .. } | Self::AutoNotes { .. } | Self::AutoPilot => Category::Auto,
             Self::AllBreak
             | Self::AllEx
             | Self::AllTouch
@@ -204,6 +209,7 @@ impl Mod {
         match self {
             Self::AutoPlay
             | Self::HumanPlay { .. }
+            | Self::AutoPilot
             | Self::Practice
             | Self::AllBreak
             | Self::AllEx
@@ -242,6 +248,7 @@ impl Mod {
             Self::AutoPlay => "auto_play",
             Self::HumanPlay { .. } => "human_play",
             Self::AutoNotes { .. } => "auto_notes",
+            Self::AutoPilot => "auto_pilot",
             Self::AllBreak => "all_break",
             Self::AllEx => "all_ex",
             Self::AllTouch => "all_touch",
@@ -354,6 +361,35 @@ pub fn best_blockers(mods: &[Mod]) -> Vec<usize> {
         .filter(|(_, item)| item.makes_easier())
         .map(|(index, _)| index)
         .collect()
+}
+
+/// The kinds of judgment-line notes the mods play for the player, to pass to
+/// [`crate::falling::KeyJudge::with_auto`]: those of every [`Mod::AutoNotes`], and Drags and Flicks with
+/// [`Mod::AutoPilot`]. Auto play is left out, since its inputs come from `auto_inputs`.
+pub fn auto_kinds(mods: &[Mod]) -> AutoKinds {
+    mods.iter().fold(AutoKinds::NONE, |all, item| {
+        let more = match item {
+            Mod::AutoNotes { kinds } => *kinds,
+            Mod::AutoPilot => AutoKinds {
+                drag: true,
+                flick: true,
+                ..AutoKinds::NONE
+            },
+            _ => return all,
+        };
+        AutoKinds {
+            tap: all.tap || more.tap,
+            hold: all.hold || more.hold,
+            drag: all.drag || more.drag,
+            flick: all.flick || more.flick,
+        }
+    })
+}
+
+/// Whether the mods complete ring slide paths for the player, so the ring judge takes
+/// [`crate::ring::SlideScheme::Auto`]: with [`Mod::AutoPilot`].
+pub fn plays_slides(mods: &[Mod]) -> bool {
+    mods.iter().any(|item| matches!(item, Mod::AutoPilot))
 }
 
 fn clash(a: &Mod, b: &Mod) -> Option<Clash> {
@@ -527,5 +563,29 @@ mod tests {
         assert_eq!(best_blockers(&[Mod::Hidden, moving]), [1]);
         let none = Mod::AutoNotes { kinds: AutoKinds::NONE };
         assert!(!none.makes_easier());
+    }
+
+    #[test]
+    fn auto_pilot_plays_the_moving_notes() {
+        let pilot: Mod = serde_json::from_str(r#"{"mod": "auto_pilot"}"#).expect("auto pilot");
+        assert_eq!((pilot.category(), pilot.makes_easier()), (Category::Auto, true));
+        assert!(plays_slides(&[Mod::Hidden, pilot.clone()]));
+        assert!(!plays_slides(&[Mod::AutoPlay]));
+        let taps = Mod::AutoNotes {
+            kinds: AutoKinds {
+                tap: true,
+                ..AutoKinds::NONE
+            },
+        };
+        assert_eq!(
+            auto_kinds(&[pilot, taps]),
+            AutoKinds {
+                tap: true,
+                hold: false,
+                drag: true,
+                flick: true
+            }
+        );
+        assert!(auto_kinds(&[Mod::AutoPlay, Mod::Hidden]).is_none());
     }
 }

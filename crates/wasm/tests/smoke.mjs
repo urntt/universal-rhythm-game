@@ -398,6 +398,10 @@ const modCheck = JSON.parse(urg.checkMods(JSON.stringify(preset)));
 assert.deepEqual(modCheck.conflicts, [{ first: 1, second: 2, clash: "same_cover" }]);
 assert.equal(modCheck.counts_for_best, true);
 assert.deepEqual(modCheck.categories, ["transform", "visual", "visual"]);
+assert.equal(modCheck.plays_slides, false);
+const pilotCheck = JSON.parse(urg.checkMods(JSON.stringify([{ mod: "auto_pilot" }])));
+assert.deepEqual(pilotCheck.auto_kinds, { tap: false, hold: false, drag: true, flick: true });
+assert.equal(pilotCheck.plays_slides, true);
 assert.throws(() => urg.checkMods(JSON.stringify([{ mod: "windows", scale: 0 }])), /finite number above zero/);
 const run = (playedAt, score, mods) => JSON.stringify({
     played_at: playedAt, chart: "hash", playfield: "ring", system: "achievement", score, mods,

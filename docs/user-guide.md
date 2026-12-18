@@ -349,6 +349,8 @@ Slide 还可以按滑动的进度逐渐改变声音的音高（最多升降 12 �
 
 想看接近真人的演示时，可以改用拟人自动游玩。它在自动演示的基础上让每次击打随机提前或推迟一点，偏差大小可以调整，同一个种子每次的结果相同。
 
+想先练按键节奏时，可以开启 Auto Pilot：星星的滑动和判定线谱面的 Drag、Flick 由 URG 完成，其余音符由你自己击打。开启后的成绩会加入游玩历史，但不计入个人最佳。
+
 例如，想看清两条交叉的 Slide，可以在前后设置 A、B 两个端点，开启区间循环，再把播放倍率调到 0.75×。暂停后逐帧前进，观察两条轨迹何时交叉。
 
 ## 反复查看或练习难段
@@ -979,6 +981,8 @@ Each stage can count for score, for combo, or for neither. A key stage that does
 Turn on Auto Play in the preview to see automated hits, simulated touch paths, judgment text, and hit effects. The preview shows the demo's combo and score separately from your own results.
 
 For a demo closer to a real player, use human-like auto play instead. It moves each hit of Auto Play a little early or late at random. You can set how far, and the same seed always plays the same way.
+
+To practice the timing of your presses first, turn on Auto Pilot. URG completes slide paths and the Drags and Flicks of judgment-line charts, and you hit every other note yourself. These runs go into your play history but don't count toward your personal best.
 
 For example, set points A and B around two intersecting Slides, loop the section, and slow playback to 0.75×. Pause and step forward one frame at a time to see when the paths cross.
 

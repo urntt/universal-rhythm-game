@@ -1345,6 +1345,10 @@ fn mods_are_checked_from_json() {
     assert_eq!(checked.conflicts.len(), 1);
     assert_eq!(checked.blockers, [2]);
     assert!(!checked.counts_for_best);
+    assert!(checked.auto_kinds.is_none() && !checked.plays_slides);
+    let pilot = crate::check_mods(r#"[{"mod": "auto_pilot"}]"#).expect("auto pilot");
+    assert!(pilot.auto_kinds.drag && pilot.auto_kinds.flick && !pilot.auto_kinds.tap);
+    assert!(pilot.plays_slides);
     assert!(matches!(
         crate::check_mods(r#"[{"mod": "flashlight"}]"#),
         Err(ApiError::Mods(_))

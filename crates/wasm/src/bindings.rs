@@ -123,9 +123,11 @@ fn touch_calibration(json: &str) -> Result<urg_input::touch::Calibration, JsErro
 }
 
 /// Checks a combination of mods, a JSON array such as `[{"mod": "hidden"}, {"mod": "rate", "rate": 1.5}]`, and
-/// gives JSON `{"conflicts", "blockers", "counts_for_best", "categories"}`: each conflict names the places of two
-/// mods that cannot be on together and why (`twice`, `same_cover` or `opposite`), `blockers` the places of the mods
-/// that keep a run out of the personal best. Throws for JSON that is not such an array or a rate, note speed or
+/// gives JSON `{"conflicts", "blockers", "counts_for_best", "categories", "auto_kinds", "plays_slides"}`: each
+/// conflict names the places of two mods that cannot be on together and why (`twice`, `same_cover` or `opposite`),
+/// `blockers` the places of the mods that keep a run out of the personal best, `auto_kinds` the kinds of
+/// judgment-line notes played for the player, to pass to `keyJudge`, and `plays_slides` whether ring slide paths
+/// are completed for the player. Throws for JSON that is not such an array or a rate, note speed or
 /// window scale that is not a finite number above zero.
 #[wasm_bindgen(js_name = checkMods)]
 pub fn check_mods(mods: &str) -> Result<String, JsError> {

@@ -3447,6 +3447,11 @@ pub struct ModCheckJson {
     pub counts_for_best: bool,
     /// The category of each mod, in list order.
     pub categories: Vec<urg_gameplay::mods::Category>,
+    /// The kinds of judgment-line notes the mods play for the player, as `urg_gameplay::mods::auto_kinds` gives,
+    /// to pass to `keyJudge` (D281).
+    pub auto_kinds: urg_gameplay::falling::AutoKinds,
+    /// Whether the mods complete ring slide paths for the player, as `urg_gameplay::mods::plays_slides` says.
+    pub plays_slides: bool,
 }
 
 /// The cards of `cards`, a JSON array of library cards, that `query`, a JSON library query, finds in the play
@@ -5517,6 +5522,8 @@ pub fn check_mods(json: &str) -> Result<ModCheckJson, ApiError> {
         counts_for_best: blockers.is_empty(),
         blockers,
         categories: mods.iter().map(urg_gameplay::mods::Mod::category).collect(),
+        auto_kinds: urg_gameplay::mods::auto_kinds(&mods),
+        plays_slides: urg_gameplay::mods::plays_slides(&mods),
     })
 }
 
