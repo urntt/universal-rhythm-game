@@ -162,6 +162,8 @@ pub enum Mod {
     NoSlideHeads,
     /// Touches become taps on the key of the same number.
     TouchToTap,
+    /// Slides keep only their first path and fans become straight lines, VISION's simplified gestures (D285).
+    Simplify,
     /// Break taps and break slide heads become flicks when played on judgment lines.
     BreakFlick,
     /// The head or the end of each slide becomes a flick when played on judgment lines (D278).
@@ -238,6 +240,7 @@ impl Mod {
             | Self::TouchToTap
             | Self::BreakFlick
             | Self::SlideFlick { .. } => Category::Notes,
+            Self::Simplify => Category::Difficulty,
             Self::Practice => Category::Practice,
             Self::RandomTypes { .. } | Self::LineSway { .. } | Self::DynamicSpeed { .. } => Category::Fun,
             Self::Unknown { .. } => Category::Unknown,
@@ -260,6 +263,7 @@ impl Mod {
             | Self::TouchToTap
             | Self::BreakFlick
             | Self::SlideFlick { .. }
+            | Self::Simplify
             | Self::RandomTypes { .. }
             | Self::Unknown { .. } => true,
             Self::Rate { rate, .. } => *rate < 1.0,
@@ -306,6 +310,7 @@ impl Mod {
             Self::AllTouch => "all_touch",
             Self::NoSlideHeads => "no_slide_heads",
             Self::TouchToTap => "touch_to_tap",
+            Self::Simplify => "simplify",
             Self::BreakFlick => "break_flick",
             Self::SlideFlick { .. } => "slide_flick",
             Self::Practice => "practice",
@@ -608,6 +613,10 @@ mod tests {
         assert_eq!(
             (sway.category(), sway.name(), sway.makes_easier()),
             (Category::Fun, "line_sway", false)
+        );
+        assert_eq!(
+            (Mod::Simplify.category(), Mod::Simplify.makes_easier()),
+            (Category::Difficulty, true)
         );
         let ends: Mod = serde_json::from_str(r#"{"mod": "slide_flick", "at": "end"}"#).unwrap();
         assert_eq!(ends, Mod::SlideFlick { at: SlidePart::End });

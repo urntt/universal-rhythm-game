@@ -83,6 +83,10 @@ pub enum NoteChange {
     /// MajdataPlay's falling mode does. Touches in the `C` area have no key and stay as they are, and touches that
     /// would land on a key that a tap, hold, slide head or another turned touch takes at the same beat are removed.
     TouchToTap,
+    /// Simplifies gestures that need more than one finger or a wide sweep (D285): a slide with several paths from
+    /// the same head (Simai `*`) keeps only its first, and a fan (Simai `w`) becomes one straight line to its end.
+    /// The removed paths are counted in [`Applied::tracks_removed`].
+    Simplify,
 }
 
 /// What a transform or a note change left as it was or added.
@@ -99,6 +103,9 @@ pub struct Applied {
     /// Notes the change could not turn and left as they were, such as touches in the `C` area.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub skipped: usize,
+    /// The slide paths the change removed, such as the extra paths [`NoteChange::Simplify`] takes away.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tracks_removed: usize,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -900,6 +907,19 @@ pub fn change_notes(chart: &mut Chart, change: NoteChange) -> Applied {
                 }
             }
             NoteChange::TouchToTap => {}
+            NoteChange::Simplify => {
+                if let RingNoteKind::Slide { tracks, .. } = &mut note.kind {
+                    if tracks.len() > 1 {
+                        applied.tracks_removed += tracks.len() - 1;
+                        tracks.truncate(1);
+                    }
+                    for segment in tracks.iter_mut().flat_map(|track| track.segments.iter_mut()) {
+                        if segment.shape == SlideShape::Fan {
+                            segment.shape = SlideShape::Straight;
+                        }
+                    }
+                }
+            }
             NoteChange::AllTouch => {
                 head_touch = touch_in_place(&mut note).map(|area| RingNote {
                     id: ids.allocate(),

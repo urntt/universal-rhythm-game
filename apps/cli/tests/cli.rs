@@ -2137,6 +2137,29 @@ fn convert_mirrors_rotates_and_changes_notes() {
     ]);
     assert!(none.status.success(), "{}", String::from_utf8_lossy(&none.stderr));
     assert!(codes(&json(&none)).contains(&"cli.mods.no_ring_notes".to_owned()));
+    let simple = dir.path().join("simple.txt");
+    let simplified = urg_with_stdin(
+        &[
+            "--json",
+            "convert",
+            "-",
+            "--to",
+            "simai",
+            "-o",
+            path(&simple),
+            "--notes",
+            "simplify",
+        ],
+        b"&first=0\n&inote_5=(120){4}1-5[4:1]*-3[4:1],2w6[4:1],E\n",
+    );
+    assert!(
+        simplified.status.success(),
+        "{}",
+        String::from_utf8_lossy(&simplified.stderr)
+    );
+    assert!(codes(&json(&simplified)).contains(&"cli.mods.tracks_removed".to_owned()));
+    let written = fs::read_to_string(&simple).expect("the output");
+    assert!(!written.contains('*') && !written.contains('w'), "{written}");
 }
 
 #[test]

@@ -1065,6 +1065,23 @@ fn touch_to_tap_removes_touches_on_taken_keys_as_one_step() {
 }
 
 #[test]
+fn simplified_slides_keep_one_path_as_one_step() {
+    let mut chart = Chart::read(b"&first=1\n&inote_5=(120){4}1-5[4:1]*-3[4:1],2w6[4:1],E\n", None).expect("reads");
+    let applied = chart
+        .change_notes("simplify", None, urg_converter::transform::NoteChange::Simplify)
+        .expect("the notes change");
+    assert_eq!(applied.tracks_removed, 1);
+    let ring = chart.chart(None).expect("a chart").ring.as_ref().expect("a ring");
+    assert!(ring.notes.iter().all(|note| match &note.kind {
+        urg_urc::ring::RingNoteKind::Slide { tracks, .. } => {
+            tracks.len() == 1 && tracks[0].segments[0].shape == urg_urc::ring::SlideShape::Straight
+        }
+        _ => true,
+    }));
+    assert_eq!(chart.undo().as_deref(), Some("simplify"));
+}
+
+#[test]
 fn note_changes_add_the_touches_of_slide_heads_as_one_step() {
     let mut chart = Chart::read(b"&first=1\n&inote_5=(120){4}1,3-7[8:1],E\n", None).expect("the chart reads");
     let applied = chart

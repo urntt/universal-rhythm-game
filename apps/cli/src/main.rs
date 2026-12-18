@@ -172,6 +172,8 @@ enum NotesArg {
     NoSlideHeads,
     /// Touches become taps and holds on the key of the same number; C touches stay.
     TouchToTap,
+    /// Slides keep only their first path, and fans become straight lines.
+    Simplify,
 }
 
 /// Mirrors, rotations and note changes made to the converted chart before it is written.
@@ -211,6 +213,7 @@ impl Mods {
             NotesArg::AllTouch => NoteChange::AllTouch,
             NotesArg::NoSlideHeads => NoteChange::NoSlideHeads,
             NotesArg::TouchToTap => NoteChange::TouchToTap,
+            NotesArg::Simplify => NoteChange::Simplify,
         });
         let mut diagnostics = Vec::new();
         for chart in &mut document.charts {
@@ -265,6 +268,15 @@ impl Mods {
                         format!(
                             "chart `{}`: {} touches in the C area have no key and stayed touches",
                             chart.id, applied.skipped
+                        ),
+                    ));
+                }
+                if applied.tracks_removed > 0 {
+                    diagnostics.push(Diagnostic::info(
+                        "cli.mods.tracks_removed",
+                        format!(
+                            "chart `{}`: {} extra slide paths were removed to simplify the slides",
+                            chart.id, applied.tracks_removed
                         ),
                     ));
                 }

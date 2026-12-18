@@ -161,6 +161,7 @@ fn exercise_transforms(document: &Document, is_valid: bool) {
         NoteChange::AllTouch,
         NoteChange::NoSlideHeads,
         NoteChange::TouchToTap,
+        NoteChange::Simplify,
     ] {
         let mut changed = document.clone();
         for chart in &mut changed.charts {

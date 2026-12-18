@@ -5,7 +5,7 @@ use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::geometry::{self, Point};
 use urg_urc::line::{EventValue, LineNote, LineNoteKind, LineSide};
-use urg_urc::ring::{Key, RingNoteKind, TouchArea, TouchGroup};
+use urg_urc::ring::{Key, RingNoteKind, SlideShape, TouchArea, TouchGroup};
 use urg_urc::{Chart, ChartFormat, Document};
 
 use super::{Transform, TransformError, apply};
@@ -903,4 +903,33 @@ fn dynamic_speed_adds_the_difference_to_each_line_with_notes() {
         assert!((sum(new, after_last) - sum(old, after_last)).abs() < 1e-9);
     }
     assert!(changed > 0);
+}
+
+#[test]
+fn simplify_keeps_one_straight_path_per_slide() {
+    let mut document = Simai
+        .import(b"&first=0\n&inote_5=(120){4}1-5[4:1]*-3[4:1]*>7[4:1],2w6[4:1],4,E\n")
+        .expect("the chart reads")
+        .document;
+    let chart = &mut document.charts[0];
+    let applied = super::change_notes(chart, super::NoteChange::Simplify);
+    assert_eq!(applied.tracks_removed, 2);
+    let slides: Vec<Vec<SlideShape>> = chart
+        .ring
+        .as_ref()
+        .expect("a ring chart")
+        .notes
+        .iter()
+        .filter_map(|note| match &note.kind {
+            RingNoteKind::Slide { tracks, .. } => Some(
+                tracks
+                    .iter()
+                    .flat_map(|track| track.segments.iter().map(|segment| segment.shape.clone()))
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(slides, [vec![SlideShape::Straight], vec![SlideShape::Straight]]);
+    assert!(urg_urc::validate::validate(&document).is_empty());
 }
