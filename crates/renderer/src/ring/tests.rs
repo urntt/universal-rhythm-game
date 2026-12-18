@@ -279,6 +279,24 @@ fn speed_changes_move_the_notes_after_them_faster() {
 }
 
 #[test]
+fn the_latest_speed_change_applies_even_when_the_list_is_out_of_order() {
+    let document = urg_format_simai::Simai
+        .import("&inote_5=(120){4},<HS*2>1,E\n".as_bytes())
+        .expect("the chart reads")
+        .document;
+    let mut chart = document.charts[0].clone();
+    let ring = chart.ring.as_mut().unwrap();
+    // An earlier change listed after the later one, as a hand-written chart may have it.
+    let mut earlier = ring.speed_changes[0];
+    earlier.beat = Rational::ZERO;
+    earlier.multiplier = Rational::from_integer(3);
+    ring.speed_changes.push(earlier);
+    let scene = RingScene::new(&chart, RingSettings::default()).unwrap();
+    let note = &scene.auto_frame(0.4).notes[0];
+    assert!(close(RING - note.x.hypot(note.y) * RING, 0.2 * speed()));
+}
+
+#[test]
 fn notes_on_one_beat_are_eaches_and_are_listed_by_layer() {
     let scene = scene("(120){4},1/2-6[4:1]/B3,3,E");
     let frame = scene.frame(0.45, |_| Played::Waiting);

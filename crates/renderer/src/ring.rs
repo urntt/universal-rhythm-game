@@ -825,11 +825,7 @@ pub fn touch_center(area: TouchArea) -> Point {
 
 /// The `<HS*x>` multiplier in effect at `beat`.
 fn speed_multiplier(playfield: &RingPlayfield, beat: Rational) -> f64 {
-    playfield
-        .speed_changes
-        .iter()
-        .rfind(|change| change.target == SpeedTarget::Notes && change.beat <= beat)
-        .map_or(1.0, |change| change.multiplier.to_f64())
+    playfield.speed_at(SpeedTarget::Notes, beat).to_f64()
 }
 
 /// Marks the notes that share a beat with another of their kind: Taps, Holds, heads, Touches and Touch Holds count

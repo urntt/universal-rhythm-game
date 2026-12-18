@@ -779,13 +779,7 @@ pub fn dynamic_speed(chart: &mut Chart, seed: u64) -> Applied {
             .map_or(Rational::ONE, |(_, factor)| *factor)
     };
     if let Some(ring) = &mut chart.ring {
-        let written = |beat: Rational| {
-            ring.speed_changes
-                .iter()
-                .filter(|change| change.target == SpeedTarget::Notes && change.beat <= beat)
-                .max_by_key(|change| change.beat)
-                .map_or(Rational::ONE, |change| change.multiplier)
-        };
+        let written = |beat: Rational| ring.speed_at(SpeedTarget::Notes, beat);
         let mut points: Vec<Rational> = bars.iter().map(|(start, _)| *start).collect();
         points.push(end);
         points.extend(

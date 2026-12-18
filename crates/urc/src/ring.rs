@@ -528,6 +528,21 @@ pub struct RingPlayfield {
     pub speed_changes: Vec<SpeedChange>,
 }
 
+impl RingPlayfield {
+    /// The multiplier for `target` in effect at `beat` (D351): that of the change with the greatest beat at or
+    /// before it, the one listed last among changes on the same beat, or 1 before any change. The list is meant to
+    /// be sorted, but this does not rely on it, so every reader agrees on a list that is not.
+    pub fn speed_at(&self, target: SpeedTarget, beat: Rational) -> Rational {
+        let mut found: Option<&SpeedChange> = None;
+        for change in &self.speed_changes {
+            if change.target == target && change.beat <= beat && found.is_none_or(|kept| change.beat >= kept.beat) {
+                found = Some(change);
+            }
+        }
+        found.map_or(Rational::ONE, |change| change.multiplier)
+    }
+}
+
 #[cfg(feature = "schema")]
 impl schemars::JsonSchema for Key {
     fn schema_name() -> std::borrow::Cow<'static, str> {
@@ -668,5 +683,30 @@ mod tests {
         let json = serde_json::to_string(&segment).unwrap();
         assert_eq!(json, r#"{"kind":"arc","clockwise":true,"end":5}"#);
         assert_eq!(serde_json::from_str::<SlideSegment>(&json).unwrap(), segment);
+    }
+
+    #[test]
+    fn the_speed_in_effect_comes_from_the_latest_change_whatever_the_list_order() {
+        let change = |beat: i64, target, multiplier: i64| SpeedChange {
+            beat: Rational::from_integer(beat),
+            target,
+            multiplier: Rational::from_integer(multiplier),
+        };
+        let playfield = RingPlayfield {
+            notes: Vec::new(),
+            speed_changes: vec![
+                change(8, SpeedTarget::Notes, 4),
+                change(4, SpeedTarget::Notes, 2),
+                change(4, SpeedTarget::Notes, 3),
+                change(6, SpeedTarget::Slides, 5),
+            ],
+        };
+        let at = |beat: i64| playfield.speed_at(SpeedTarget::Notes, Rational::from_integer(beat));
+        assert_eq!(
+            [at(0), at(4), at(7), at(8), at(20)].map(|speed| speed.to_string()),
+            ["1", "3", "3", "4", "4"]
+        );
+        let slides = playfield.speed_at(SpeedTarget::Slides, Rational::from_integer(7));
+        assert_eq!(slides, Rational::from_integer(5));
     }
 }
