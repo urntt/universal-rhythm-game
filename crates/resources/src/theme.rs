@@ -268,10 +268,13 @@ pub fn artwork_color(rgba: &[u8]) -> Option<Rgb> {
     Some(Rgb::new(channel(0), channel(1), channel(2)))
 }
 
-/// `accent`, moved toward white on a dark surface or black on a light one until it has
-/// [`MIN_CONTRAST`] against `surface`. A color that already does comes back as it is.
+/// `accent`, moved toward white or black, whichever stands out more on `surface`, until it has [`MIN_CONTRAST`]
+/// against `surface`. A color that already does comes back as it is. One of the two always has a contrast of at
+/// least √21 ≈ 4.6, so the result always reaches [`MIN_CONTRAST`].
 pub fn readable(accent: Rgb, surface: Rgb) -> Rgb {
-    let target = if surface.luminance() < 0.5 {
+    // The two contrasts are equal at a luminance of about 0.18, not at 0.5: a mid gray surface reads better with
+    // black.
+    let target = if Rgb::WHITE.contrast(surface) > Rgb::BLACK.contrast(surface) {
         Rgb::WHITE
     } else {
         Rgb::BLACK
@@ -331,6 +334,31 @@ mod tests {
             ..Theme::default()
         };
         assert_eq!(fixed.accent_color(None, Shade::Dark), pale);
+    }
+
+    #[test]
+    fn an_accent_on_a_mid_gray_surface_darkens() {
+        // Gray at a luminance of about 0.4: white would reach only about 2.3 against it, black about 9.
+        let surface = Rgb::new(170, 170, 170);
+        let shown = readable(Rgb::new(200, 200, 255), surface);
+        assert!(shown.contrast(surface) >= MIN_CONTRAST, "{shown}");
+        assert!(shown.r < 200, "{shown}");
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn a_readable_accent_always_stands_out(
+            accent in proptest::array::uniform3(0_u8..=255),
+            surface in proptest::array::uniform3(0_u8..=255),
+        ) {
+            let rgb = |[r, g, b]: [u8; 3]| Rgb::new(r, g, b);
+            let (accent, surface) = (rgb(accent), rgb(surface));
+            let shown = readable(accent, surface);
+            proptest::prop_assert!(shown.contrast(surface) >= MIN_CONTRAST, "{} on {}", shown, surface);
+            if accent.contrast(surface) >= MIN_CONTRAST {
+                proptest::prop_assert_eq!(shown, accent);
+            }
+        }
     }
 
     #[test]

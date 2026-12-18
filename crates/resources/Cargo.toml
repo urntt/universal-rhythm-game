@@ -18,6 +18,9 @@ serde_norway.workspace = true
 thiserror.workspace = true
 zip.workspace = true
 
+[dev-dependencies]
+proptest.workspace = true
+
 [features]
 # Implements `schemars::JsonSchema` for `urg_resources::urs::Description`, to generate the JSON Schema of `.urs`
 # pack descriptions.
