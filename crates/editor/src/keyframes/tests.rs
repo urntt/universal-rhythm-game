@@ -412,3 +412,34 @@ fn color_and_text_tracks_take_only_their_kind_of_value() {
     assert!(Property::Color.is_extended() && Property::Text.is_extended());
     assert_eq!((Property::Color.name(), Property::Text.kind()), ("color", "text"));
 }
+
+#[test]
+fn every_property_lives_in_one_place_and_reads_back_by_name() {
+    let all = [
+        Property::MoveX,
+        Property::MoveY,
+        Property::Rotate,
+        Property::Alpha,
+        Property::Speed,
+        Property::ScaleX,
+        Property::ScaleY,
+        Property::Incline,
+        Property::Color,
+        Property::Text,
+    ];
+    let layer = urg_urc::line::EventLayer::default();
+    let extended = urg_urc::line::ExtendedEvents::default();
+    for property in all {
+        assert_ne!(
+            property.of(&layer).is_some(),
+            property.of_extended(&extended).is_some(),
+            "{property:?}"
+        );
+        assert_eq!(property.is_extended(), property.of_extended(&extended).is_some());
+        let named: Property = serde_json::from_value(serde_json::json!(property.name())).unwrap();
+        assert_eq!(named, property);
+        let colored = matches!(property, Property::Color | Property::Text);
+        assert_eq!(property.kind() == "numbers", !colored, "{property:?}");
+    }
+    assert_eq!(all.iter().filter(|property| property.is_extended()).count(), 5);
+}
