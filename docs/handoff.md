@@ -361,6 +361,7 @@
 | D331 | RPE 流速事件的缓动保持按缓动后的流速积分（D245 的现有算法），不改为 Phira 默认的线性流速，也不实现 `RPEVersion` < 170 的旧版算法；在 RPE 兼容说明中列出三种算法的差别 | 按缓动积分与 RPE 1.7 起的编辑器及 Phira 可选的“RPE 1.7 流速”一致，是谱师在编辑器里看到的效果；Phira 默认忽略缓动，只在流速事件带非线性缓动时有区别。旧版算法在非线性缓动下的流速不是常见缓动曲线，URC 无法直接表示，需要时再加。待用户确认是否改为跟随 Phira 默认 | 已实现 |
 | D332 | 音符染色进入 URC：判定线音符新增 `tint` 与 `hit_effect_tint`（`[r, g, b]`，0～255），RPE 读写 `tint` 与 `tintHitEffects`（Phira 读不出的值原样存入扩展字段）；画图时音符颜色乘上 `tint`，打击特效改用 `hit_effect_tint`，网页库的帧与特效带出 `tint`；PBC、官方 JSON、PEC 写出时计入 `note_looks` 损失，转圆环式时计入外观损失；内容哈希不含染色 | Phira 读取并绘制这两个字段（音符贴图乘颜色，特效颜色代替 Perfect、Good 的颜色），之前只保存在扩展字段中，画面和网页库都看不到。PBC 不保存音符颜色（Phira 读 PBC 时一律为白色），所以写出时报告损失。染色只改外观，与音符大小、打击音一样不进内容哈希 | 已实现 |
 | D333 | 判定线长度进入 URC：`LinePlayfield` 新增 `line_length`（画布单位，默认 4000，即 Phira 画 RPE 判定线的长度）。官方谱面读成 5175（Phira 按屏幕高度量，两侧各 5.75 个半屏高），PEC 读成 5278.5（两侧各 3.91 个半屏宽），PBC 的 `line_length_scale` 换算为长度（× 8100，开启 `lineReferenceYAxis` 时 × 5400），写回时反算；RPE、官方谱面、PEC 写出时长度不同报告 `*.export.line_length`。渲染与网页库按这个长度画线，内容哈希不计 | Phira 给每种格式不同的线长，只按 RPE 的 4000 画会让官方谱面和 PEC 的线明显变短；URG 的画布固定为 1350 × 900，`lineReferenceYAxis` 只影响长度换算，保留在扩展字段里供写回 PBC。早先文档把这个设置写成音符高度参照，核对 Phira 源码后确认只影响线长与线宽（1350 × 900 下线宽不变），已更正 | 已实现 |
+| D334 | Phira 谱面包信息文件的 `lineLength`（默认 6）参与绘制：`urg_format_pez::line_length` 给出谱面的线长乘以 `lineLength` / 6，`LineScene::with_line_length` 让命令行与网页库按它画线；写出谱面包时谱面写成 RPE（固定 4000），线长不同就写成 `lineLength` = 6 × 长度 / 4000，并去掉 `rpe.export.line_length` 警告 | Phira 的线长是包内设置与谱面设置之积；官方谱面和 PEC 的包转成 RPE 包后用 `lineLength` 补上长度，在 Phira 中画出的线长不变，比报告丢失更好 | 已实现 |
 
 ## 参考项目
 

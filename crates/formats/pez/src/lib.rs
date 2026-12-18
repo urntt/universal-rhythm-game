@@ -78,6 +78,39 @@ pub fn has_partial_hold_cover(document: &Document, chart: &urg_urc::Chart) -> bo
         .unwrap_or_else(|| urg_format_pbc::has_partial_hold_cover(chart))
 }
 
+/// The key of the information file that scales every judgment line of the package, Phira's `lineLength`: the line
+/// reaches this many times the chart's own scale to each side of its center, 6 by default (D334).
+pub const LINE_LENGTH_KEY: &str = "lineLength";
+
+/// Phira's `lineLength` when the information file does not set it.
+const DEFAULT_LINE_LENGTH_SETTING: f64 = 6.0;
+
+/// The package's `lineLength` as its information file set it, kept in the `pez` extension of the document's
+/// metadata, if it is a finite number.
+fn line_length_setting(document: &Document) -> Option<f64> {
+    document
+        .metadata
+        .extensions
+        .object(FORMAT_ID)
+        .and_then(|info| info.get(LINE_LENGTH_KEY))
+        .and_then(Value::as_f64)
+        .filter(|setting| setting.is_finite())
+}
+
+/// How long the judgment lines of `chart` in `document` are drawn without a texture, in canvas units before their
+/// `scale_x` (D334): the chart's own [`LinePlayfield::line_length`], scaled by the package's `lineLength` over
+/// Phira's default of 6 when the information file sets one. A chart without lines gets RPE's length.
+///
+/// [`LinePlayfield::line_length`]: urg_urc::line::LinePlayfield::line_length
+#[must_use]
+pub fn line_length(document: &Document, chart: &urg_urc::Chart) -> f64 {
+    let own = chart
+        .lines
+        .as_ref()
+        .map_or(urg_urc::line::DEFAULT_LINE_LENGTH, |playfield| playfield.line_length);
+    line_length_setting(document).map_or(own, |setting| own * setting / DEFAULT_LINE_LENGTH_SETTING)
+}
+
 /// The resource ID of the video Phira plays when a chart is unlocked.
 pub const UNLOCK_VIDEO_ID: &str = "unlock_video";
 
@@ -405,6 +438,9 @@ pub fn export(document: &Document, options: &ExportOptions) -> Result<Exported, 
         None => document.charts.iter().find(|chart| chart.lines.is_some()),
     }
     .ok_or_else(|| FormatError::NothingToExport("no chart has a judgment line playfield".into()))?;
+    // RPE lines are always 4000 units long, so the information file's `lineLength` carries the rest (D334).
+    let length = line_length(document, chart);
+    diagnostics.retain(|diagnostic| diagnostic.code != "rpe.export.line_length");
     if document.charts.len() > 1 {
         diagnostics.push(Diagnostic::warning(
             "pez.export.one_chart",
@@ -467,8 +503,15 @@ pub fn export(document: &Document, options: &ExportOptions) -> Result<Exported, 
     if !document.metadata.tags.is_empty() {
         info.insert("tags".into(), document.metadata.tags.clone().into());
     }
+    let setting = DEFAULT_LINE_LENGTH_SETTING * length / urg_urc::line::DEFAULT_LINE_LENGTH;
+    if let Some(setting) = Some(setting)
+        .filter(|setting| (setting - DEFAULT_LINE_LENGTH_SETTING).abs() > 1e-9)
+        .and_then(serde_json::Number::from_f64)
+    {
+        info.insert(LINE_LENGTH_KEY.into(), Value::Number(setting));
+    }
     for (key, value) in saved {
-        if key != "offset" && !info.contains_key(&key) {
+        if key != "offset" && key != LINE_LENGTH_KEY && !info.contains_key(&key) {
             info.insert(key, value);
         }
     }
@@ -696,6 +739,46 @@ mod tests {
         assert_eq!(second.resources, first.resources);
         assert_eq!(second.charts[0].timing, first.charts[0].timing);
         assert!(exported.diagnostics.is_empty(), "{:?}", exported.diagnostics);
+    }
+
+    #[test]
+    fn the_information_files_line_length_scales_the_lines_and_carries_their_own_length() {
+        let imported = package(&[
+            ("info.yml", b"music: song.ogg\nlineLength: 3\n"),
+            ("chart.json", CHART.as_bytes()),
+            ("song.ogg", b""),
+        ])
+        .unwrap();
+        let document = &imported.output.document;
+        assert_eq!(line_length(document, &document.charts[0]), 2000.0);
+        let exported = export(document, &ExportOptions::default()).unwrap();
+        let yaml = String::from_utf8(exported.info).unwrap();
+        assert!(yaml.contains("lineLength: 3"), "{yaml}");
+
+        // Official lines are longer than RPE's; written as RPE, the information file keeps their length.
+        let official = br#"{"formatVersion": 3, "offset": 0, "judgeLineList": [{"bpm": 120,
+            "judgeLineMoveEvents": [], "judgeLineRotateEvents": [], "judgeLineDisappearEvents": [],
+            "speedEvents": [], "notesAbove": [], "notesBelow": []}]}"#;
+        let imported = package(&[
+            ("info.yml", b"music: song.ogg\nchart: c.json\nformat: pgr\n"),
+            ("c.json", official),
+            ("song.ogg", b""),
+        ])
+        .unwrap();
+        let document = &imported.output.document;
+        assert_eq!(line_length(document, &document.charts[0]), 5175.0);
+        let exported = export(document, &ExportOptions::default()).unwrap();
+        let codes: Vec<_> = exported.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert!(!codes.contains(&"rpe.export.line_length"), "{codes:?}");
+        assert!(String::from_utf8_lossy(&exported.info).contains("lineLength: 7.7625"));
+        let again = package(&[
+            ("info.yml", &exported.info),
+            ("chart.json", &exported.chart),
+            ("song.ogg", b""),
+        ])
+        .unwrap();
+        let document = &again.output.document;
+        assert!((line_length(document, &document.charts[0]) - 5175.0).abs() < 1e-9);
     }
 
     #[test]

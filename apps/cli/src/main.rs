@@ -1133,6 +1133,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 let scene = scene
                     .with_alpha_codes(urg_format_pbc::has_alpha_codes(picked))
                     .with_partial_hold_cover(urg_format_pez::has_partial_hold_cover(document, picked))
+                    .with_line_length(urg_format_pez::line_length(document, picked))
                     .with_visuals(visuals);
                 let (width, height) = scene.canvas_size();
                 let textures = urg_renderer::svg::line_textures(picked, |path| load::resource_bytes(&loaded, path));

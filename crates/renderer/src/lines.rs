@@ -418,6 +418,15 @@ impl LineScene {
         self
     }
 
+    /// The same scene, drawing lines without a texture `length` canvas units long before their `scale_x` instead of
+    /// the playfield's [`LinePlayfield::line_length`] (D334), as Phira does for a package whose information file
+    /// scales every line.
+    #[must_use]
+    pub fn with_line_length(mut self, length: f64) -> Self {
+        self.playfield.line_length = length;
+        self
+    }
+
     /// Whether a Hold below a covering line is hidden only while all of it is below the line.
     #[must_use]
     pub fn has_partial_hold_cover(&self) -> bool {

@@ -1085,6 +1085,12 @@ mod tests {
             official.contains(r#"x="-3881.25" y="-3.38" width="7762.5""#),
             "{official}"
         );
+        let scene = crate::lines::LineScene::new(&chart)
+            .expect("the chart has lines")
+            .with_line_length(2000.0);
+        let (width, height) = scene.canvas_size();
+        let packaged = lines_svg(&scene.auto_frame(0.0), &[], width, height, &[]);
+        assert!(packaged.contains(r#"x="-1000" y="-3.38" width="2000""#), "{packaged}");
     }
 
     #[test]
