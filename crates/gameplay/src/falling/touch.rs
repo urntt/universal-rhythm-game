@@ -1,0 +1,692 @@
+//! Touch judgment of judgment-line charts (D286).
+//!
+//! [`TouchJudge`] judges touches on the screen as Phira's touch judgment does (checked against `prpr/src/judge.rs`
+//! of `TeamFlos/phira`, GPL-3.0; only the behavior is followed, no code is used). Where a touch is matters only
+//! along each note's line: the touch is carried into the line's frame as the line stands at the time of the touch,
+//! and how far above or below the line it is does not count, as VISION's vertical judging has it. A touch is
+//! near a note when its distance along the line, as a share of the canvas width over the note's
+//! [`judge_area`](urg_urc::line::LineNote::judge_area), is at most [`TOUCH_REACH`].
+//!
+//! - A new touch picks one note: of the notes near it and in time, the one with the smallest time difference, where
+//!   a touch late by up to [`LATE_ALLOWANCE`] counts as on time and a later one as that much less late, a Drag or
+//!   Flick counts [`Limits::good`] further away, and each note width beyond the note's edge counts
+//!   [`DISTANCE_PENALTY`] more. A Tap is in time within [`Limits::bad`] and the other notes within
+//!   [`Limits::good`]. A Tap picked is judged Perfect or Good by that time difference, and Bad beyond Good; a Hold
+//!   picked starts to hold, Perfect when its head was within [`Limits::perfect`]. When the note picked is a Drag or
+//!   Flick, the touch plays nothing.
+//! - A touch that moved faster than [`FLICK_SPEED`] after its first move is a flick. It picks a note in the same
+//!   way among the Drags and Flicks, and a Flick picked is caught, which uses up the flick.
+//! - A Drag is caught by any touch near it within [`Limits::bad`] of its time. A caught Drag or Flick is judged
+//!   Perfect at its time, or at once when it was caught late.
+//! - A Hold holds while any touch is near it. When none is for longer than [`Limits::release_tolerance`] before the
+//!   last [`Limits::bad`] of the hold, it is a Miss; otherwise it is judged at its end with the grade of its head.
+//! - A note that is not hit by [`Limits::bad`] after its time is a Miss.
+//!
+//! Lines move, so whether a touch held still is near a Drag or a Hold changes between inputs. Phira checks this once
+//! a frame, which makes the result depend on the frame rate; this judge checks at each input and, while a touch is
+//! down, every [`CHECK_INTERVAL`] of real time on a grid of its own, so the same inputs give the same judgments
+//! however often the host calls [`TouchJudge::advance`]. The windows are in real seconds, as in
+//! [`super::KeyJudge`], and a flick's speed is measured in real seconds too.
+
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BinaryHeap};
+
+use urg_core::Rational;
+use urg_playback::Timeline;
+use urg_urc::animation::{LinePose, Poser};
+use urg_urc::line::LineNoteKind;
+use urg_urc::{Chart, ObjectId};
+
+use super::{Grade, Judgment, Limits, Score};
+use crate::JudgeError;
+
+/// How far along its line from a note a touch may be and still be near it, as a share of the canvas width: Phira's
+/// 0.21 of a 16:9 screen's height on each side.
+pub const TOUCH_REACH: f64 = 0.21 / (16.0 / 9.0);
+
+/// Half a note's width as a share of the canvas width, as Phira draws notes: a touch further than this from the
+/// note's center is beyond its edge.
+pub const NOTE_HALF_WIDTH: f64 = 0.131_750_16 / 2.0;
+
+/// How many seconds each note width beyond a note's edge adds when a touch picks a note.
+pub const DISTANCE_PENALTY: f64 = 0.2;
+
+/// How late, in real seconds, a touch may be and still count as on time when it picks and grades a note.
+pub const LATE_ALLOWANCE: f64 = 0.07;
+
+/// How often, in real seconds, the judge checks the touches that are down against the moving lines: 240 times a
+/// second, as fast as the fastest screens refresh.
+pub const CHECK_INTERVAL: f64 = 1.0 / 240.0;
+
+/// How fast a touch must move to flick, in canvas widths per real second: Phira's threshold at its reference screen
+/// density, doubled for a flick to start.
+pub const FLICK_SPEED: f64 = 0.8 * 275.0 / 386.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Kind {
+    Tap,
+    Drag,
+    Flick,
+    Hold { end: f64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum State {
+    Waiting,
+    /// A Drag or Flick caught by a touch, to be judged Perfect at its time.
+    Caught,
+    /// A Hold whose head was hit. `up_since` is when it was first seen with no touch near, while none is.
+    Holding {
+        is_perfect: bool,
+        offset: f64,
+        up_since: Option<f64>,
+    },
+    Done,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Note {
+    id: ObjectId,
+    line: usize,
+    kind: Kind,
+    time: f64,
+    /// Where the note is along its line, in canvas units.
+    x: f64,
+    /// The note's `judge_area`.
+    area: f64,
+    state: State,
+}
+
+/// A touch on the screen, in canvas units of the chart's lines.
+#[derive(Debug, Clone, Copy)]
+struct Finger {
+    x: f64,
+    y: f64,
+    /// The song time of the last position.
+    at: f64,
+    /// Which way the last move went, as a unit vector, once the touch has moved.
+    heading: Option<(f64, f64)>,
+    is_flicked: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Due {
+    /// A Drag comes within reach of a touch.
+    Open,
+    /// A caught Drag or Flick reaches its time.
+    Hit,
+    /// An unhit note runs out of time.
+    Miss,
+    /// The tolerance of a Hold with no touch near runs out.
+    Release,
+    /// A Hold reaches its end.
+    End,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Timer {
+    at: f64,
+    order: u64,
+    note: usize,
+    due: Due,
+}
+
+impl PartialEq for Timer {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Timer {}
+
+impl PartialOrd for Timer {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Timer {
+    /// Reversed, so that the heap gives the earliest timer first.
+    fn cmp(&self, other: &Self) -> Ordering {
+        other.at.total_cmp(&self.at).then(other.order.cmp(&self.order))
+    }
+}
+
+/// The touch judge of a judgment-line chart. See the [module documentation](self) for the rules.
+///
+/// Feed it [`TouchJudge::touch_down`], [`TouchJudge::touch_move`] and [`TouchJudge::touch_up`] in time order, with
+/// song times and canvas positions of the chart's lines, and call [`TouchJudge::advance`] once a frame. What happens
+/// at a time is settled only once the judge moves past it. [`TouchJudge::finish`] settles the rest of the chart.
+pub struct TouchJudge<'a> {
+    poser: Option<Poser<'a>>,
+    timeline: Timeline,
+    width: f64,
+    /// Sorted by time, then by line, then by place in the line.
+    notes: Vec<Note>,
+    /// The Drags in order, for finding the ones a touch catches.
+    drags: Vec<usize>,
+    /// Holds whose head was hit and that are not judged yet.
+    holding: Vec<usize>,
+    /// By touch ID, so that touches are always tried in the same order.
+    fingers: BTreeMap<u64, Finger>,
+    timers: BinaryHeap<Timer>,
+    timers_made: u64,
+    reached: f64,
+    /// The song time of the last check of the touches, at an input or on the grid.
+    checked: f64,
+    /// When nothing can be judged any more: after this the grid of checks stops.
+    last: f64,
+    rate: f64,
+    limits: Limits,
+    judgments: Vec<Judgment>,
+}
+
+impl std::fmt::Debug for TouchJudge<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("TouchJudge")
+            .field("notes", &self.notes.len())
+            .field("touches_down", &self.fingers.len())
+            .field("reached", &self.reached)
+            .field("rate", &self.rate)
+            .field("limits", &self.limits)
+            .field("judgments", &self.judgments)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> TouchJudge<'a> {
+    /// A judge for the judged notes of `chart` played at `rate`, with Phira's windows.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero.
+    pub fn new(chart: &'a Chart, rate: f64) -> Result<Self, JudgeError> {
+        Self::with_limits(chart, rate, Limits::PHIRA)
+    }
+
+    /// A judge with other windows.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero, and
+    /// [`JudgeError::InvalidLimits`] when [`Limits::is_valid`] is false.
+    pub fn with_limits(chart: &'a Chart, rate: f64, limits: Limits) -> Result<Self, JudgeError> {
+        if !rate.is_finite() || rate <= 0.0 {
+            return Err(JudgeError::InvalidRate(rate));
+        }
+        if !limits.is_valid() {
+            return Err(JudgeError::InvalidLimits);
+        }
+        let timeline = Timeline::from_timing(&chart.timing);
+        let mut notes = Vec::new();
+        if let Some(playfield) = &chart.lines {
+            for (line, judge_line) in playfield.lines.iter().enumerate() {
+                for note in judge_line.notes.iter().filter(|note| !note.is_fake) {
+                    let time = timeline.seconds_at(note.beat);
+                    let kind = match note.kind {
+                        LineNoteKind::Tap => Kind::Tap,
+                        LineNoteKind::Drag => Kind::Drag,
+                        LineNoteKind::Flick => Kind::Flick,
+                        LineNoteKind::Hold => Kind::Hold {
+                            end: timeline.seconds_at(note.end_beat).max(time),
+                        },
+                    };
+                    notes.push(Note {
+                        id: note.id,
+                        line,
+                        kind,
+                        time,
+                        x: note.position_x,
+                        area: note.judge_area,
+                        state: State::Waiting,
+                    });
+                }
+            }
+        }
+        // A stable sort keeps line order, then the order within each line, for notes at the same time.
+        notes.sort_by(|a, b| a.time.total_cmp(&b.time));
+        let mut judge = Self {
+            poser: chart.lines.as_ref().map(Poser::new),
+            timeline,
+            width: chart.lines.as_ref().map_or(1.0, |lines| lines.canvas_width),
+            drags: Vec::new(),
+            holding: Vec::new(),
+            fingers: BTreeMap::new(),
+            timers: BinaryHeap::new(),
+            timers_made: 0,
+            reached: f64::NEG_INFINITY,
+            checked: f64::NEG_INFINITY,
+            last: f64::NEG_INFINITY,
+            rate,
+            limits,
+            judgments: Vec::with_capacity(notes.len()),
+            notes,
+        };
+        let bad = judge.window(limits.bad);
+        for index in 0..judge.notes.len() {
+            let note = judge.notes[index];
+            match note.kind {
+                Kind::Drag => {
+                    judge.drags.push(index);
+                    judge.schedule(note.time - bad, index, Due::Open);
+                    judge.schedule(note.time, index, Due::Hit);
+                }
+                Kind::Flick => judge.schedule(note.time, index, Due::Hit),
+                Kind::Tap | Kind::Hold { .. } => {}
+            }
+            judge.schedule(note.time + bad, index, Due::Miss);
+            let end = match note.kind {
+                Kind::Hold { end } => end,
+                _ => note.time,
+            };
+            judge.last = judge.last.max(end + bad);
+        }
+        Ok(judge)
+    }
+
+    /// How many notes are judged: the notes that are not fake.
+    pub fn note_count(&self) -> usize {
+        self.notes.len()
+    }
+
+    /// The judgments made so far, in the order they were made.
+    pub fn judgments(&self) -> &[Judgment] {
+        &self.judgments
+    }
+
+    /// The score of the judgments so far.
+    pub fn score(&self) -> Score {
+        let mut score = Score::new(self.notes.len());
+        for judgment in &self.judgments {
+            score.add(judgment);
+        }
+        score
+    }
+
+    /// How many touches are on the screen.
+    pub fn touches_down(&self) -> usize {
+        self.fingers.len()
+    }
+
+    /// When the judge next has something to settle with no new input, or `None` when nothing is pending, as
+    /// [`super::KeyJudge::next_event`] says. Lines move, so a host should still advance the judge once a frame while
+    /// a touch is down.
+    pub fn next_event(&self) -> Option<f64> {
+        self.timers.peek().map(|timer| timer.at)
+    }
+
+    /// A new touch `id` at song time `at`, at the canvas point `x`, `y` of the chart's lines (`y` up). A touch that
+    /// is already down with the same ID is lifted first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JudgeError::NotFinite`] for a time or position that is not finite and [`JudgeError::InputInThePast`]
+    /// for a time before the last input or the last [`TouchJudge::advance`]; the judge is left as it was.
+    pub fn touch_down(&mut self, id: u64, at: f64, x: f64, y: f64) -> Result<(), JudgeError> {
+        check_point(x, y)?;
+        self.settle_before(at)?;
+        self.fingers.insert(
+            id,
+            Finger {
+                x,
+                y,
+                at,
+                heading: None,
+                is_flicked: false,
+            },
+        );
+        self.click(at, x, y);
+        self.check(at);
+        Ok(())
+    }
+
+    /// Touch `id` moving to the canvas point `x`, `y` at song time `at`. A touch that is not down starts to be held
+    /// there without a new touch, as when play picks up again after a pause: it holds Holds and catches Drags, but
+    /// hits no Tap or Hold head.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`TouchJudge::touch_down`].
+    pub fn touch_move(&mut self, id: u64, at: f64, x: f64, y: f64) -> Result<(), JudgeError> {
+        check_point(x, y)?;
+        self.settle_before(at)?;
+        let (width, rate) = (self.width, self.rate);
+        let finger = self.fingers.entry(id).or_insert(Finger {
+            x,
+            y,
+            at,
+            heading: None,
+            is_flicked: false,
+        });
+        let (dx, dy) = ((x - finger.x) / width, (y - finger.y) / width);
+        let length = dx.hypot(dy);
+        let seconds = (at - finger.at) / rate;
+        if length > 0.0 {
+            if finger.heading.is_some() && seconds > 0.0 && length / seconds >= FLICK_SPEED {
+                finger.is_flicked = true;
+            }
+            finger.heading = Some((dx / length, dy / length));
+        }
+        finger.x = x;
+        finger.y = y;
+        finger.at = at;
+        self.check(at);
+        Ok(())
+    }
+
+    /// Touch `id` leaving the screen at song time `at`. A touch that is not down is ignored.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`TouchJudge::touch_down`], for the time.
+    pub fn touch_up(&mut self, id: u64, at: f64) -> Result<(), JudgeError> {
+        self.settle_before(at)?;
+        self.fingers.remove(&id);
+        self.check(at);
+        Ok(())
+    }
+
+    /// Settles everything that happened before song time `now`. Calling it is optional between inputs; it only makes
+    /// judgments appear sooner.
+    pub fn advance(&mut self, now: f64) {
+        if now.is_finite() && now > self.reached {
+            self.run_before(now);
+            self.reached = now;
+        }
+    }
+
+    /// Settles the rest of the chart, as if playback went on with the touches where they are.
+    pub fn finish(&mut self) {
+        self.run_before(f64::INFINITY);
+    }
+
+    /// The span of `limit` real seconds in song seconds.
+    fn window(&self, limit: f64) -> f64 {
+        limit * self.rate
+    }
+
+    fn schedule(&mut self, at: f64, note: usize, due: Due) {
+        self.timers_made += 1;
+        self.timers.push(Timer {
+            at,
+            order: self.timers_made,
+            note,
+            due,
+        });
+    }
+
+    fn settle_before(&mut self, at: f64) -> Result<(), JudgeError> {
+        if !at.is_finite() {
+            return Err(JudgeError::NotFinite(at));
+        }
+        if at < self.reached {
+            return Err(JudgeError::InputInThePast {
+                at,
+                reached: self.reached,
+            });
+        }
+        self.run_before(at);
+        self.reached = at;
+        Ok(())
+    }
+
+    /// Runs the timers and the grid of checks before song time `now`, in time order, timers first at the same time.
+    fn run_before(&mut self, now: f64) {
+        loop {
+            let timer = self.timers.peek().map_or(f64::INFINITY, |timer| timer.at);
+            let grid = self.next_check();
+            if timer.min(grid) >= now {
+                break;
+            }
+            if timer <= grid {
+                if let Some(timer) = self.timers.pop() {
+                    self.run(timer);
+                }
+            } else {
+                self.check(grid);
+            }
+        }
+    }
+
+    /// The next time on the grid of checks after the last check, or infinity while no touch is down or once nothing
+    /// can be judged any more.
+    fn next_check(&self) -> f64 {
+        if self.fingers.is_empty() || self.checked >= self.last {
+            return f64::INFINITY;
+        }
+        let step = self.window(CHECK_INTERVAL);
+        let mut next = ((self.checked / step).floor() + 1.0) * step;
+        if next <= self.checked {
+            next += step;
+        }
+        next
+    }
+
+    fn run(&mut self, timer: Timer) {
+        let note = self.notes[timer.note];
+        match (timer.due, note.state) {
+            (Due::Open, State::Waiting) if self.is_held(note, timer.at) => self.catch(timer.note, timer.at),
+            (Due::Hit, State::Caught) => self.judge(timer.note, Grade::Perfect, timer.at, Some(0.0)),
+            (Due::Miss, State::Waiting) => self.judge(timer.note, Grade::Miss, timer.at, None),
+            (
+                Due::Release,
+                State::Holding {
+                    up_since: Some(up_since),
+                    ..
+                },
+            ) if up_since + self.limits.release_tolerance == timer.at && timer.at < self.safe_from(note) => {
+                if self.is_held(note, timer.at) {
+                    self.set_up_since(timer.note, None);
+                } else {
+                    self.judge(timer.note, Grade::Miss, timer.at, None);
+                }
+            }
+            (Due::End, State::Holding { is_perfect, offset, .. }) => {
+                let grade = if is_perfect { Grade::Perfect } else { Grade::Good };
+                self.judge(timer.note, grade, timer.at, Some(offset));
+            }
+            _ => {}
+        }
+    }
+
+    /// When a Hold can no longer break: the last [`Limits::bad`] before its end.
+    fn safe_from(&self, note: Note) -> f64 {
+        match note.kind {
+            Kind::Hold { end } => end - self.window(self.limits.bad),
+            _ => f64::NEG_INFINITY,
+        }
+    }
+
+    /// Where the line of `note` stands for judgment at song time `at`.
+    fn pose(&self, note: Note, at: f64) -> LinePose {
+        let beat = Rational::from_f64_decimal(self.timeline.beat_at(at)).ok();
+        match (&self.poser, beat) {
+            (Some(poser), Some(beat)) => poser.judge_pose(note.line, beat),
+            _ => LinePose::default(),
+        }
+    }
+
+    /// How far the canvas point `x`, `y` is from `note` along its line at song time `at`, as a share of the canvas
+    /// width over the note's `judge_area`.
+    fn distance(&self, note: Note, at: f64, x: f64, y: f64) -> f64 {
+        let along = self.pose(note, at).local(x, y).0;
+        let distance = (note.x - along).abs() / self.width / note.area;
+        if distance.is_nan() { f64::INFINITY } else { distance }
+    }
+
+    /// Whether any touch is near `note` at song time `at`.
+    fn is_held(&self, note: Note, at: f64) -> bool {
+        self.fingers
+            .values()
+            .any(|finger| self.distance(note, at, finger.x, finger.y) <= TOUCH_REACH)
+    }
+
+    /// The note that a touch at the canvas point `x`, `y` at song time `at` picks, with its time difference as the
+    /// rules count it: among every note when `is_click`, and among the Drags and Flicks otherwise.
+    fn pick(&self, at: f64, x: f64, y: f64, is_click: bool) -> Option<(usize, f64)> {
+        let beyond_edge = |distance: f64| (distance / NOTE_HALF_WIDTH - 1.0).max(0.0) * DISTANCE_PENALTY;
+        let mut bound = self.limits.bad + beyond_edge(TOUCH_REACH);
+        let mut picked = None;
+        let first = self
+            .notes
+            .partition_point(|note| note.time < at - self.window(self.limits.bad));
+        for (index, note) in self.notes.iter().enumerate().skip(first) {
+            let difference = (note.time - at) / self.rate;
+            if difference >= bound {
+                break;
+            }
+            if !matches!(note.state, State::Waiting | State::Caught)
+                || (!is_click && matches!(note.kind, Kind::Tap | Kind::Hold { .. }))
+            {
+                continue;
+            }
+            let difference = if difference < 0.0 {
+                (difference + LATE_ALLOWANCE).min(0.0).abs()
+            } else {
+                difference
+            };
+            let distance = self.distance(*note, at, x, y);
+            let limit = if note.kind == Kind::Tap {
+                self.limits.bad
+            } else {
+                self.limits.good
+            };
+            if distance > TOUCH_REACH || difference > limit {
+                continue;
+            }
+            let ranked = match note.kind {
+                Kind::Drag | Kind::Flick => difference + self.limits.good,
+                _ => difference,
+            };
+            let key = ranked + beyond_edge(distance);
+            if key < bound {
+                bound = key;
+                picked = Some((index, difference));
+            }
+        }
+        picked
+    }
+
+    /// A new touch at the canvas point `x`, `y` at song time `at` plays the note it picks.
+    fn click(&mut self, at: f64, x: f64, y: f64) {
+        let Some((index, difference)) = self.pick(at, x, y, true) else {
+            return;
+        };
+        let note = self.notes[index];
+        let offset = (at - note.time) / self.rate;
+        match note.kind {
+            Kind::Tap => {
+                let grade = if difference <= self.limits.perfect {
+                    Grade::Perfect
+                } else if difference <= self.limits.good {
+                    Grade::Good
+                } else {
+                    Grade::Bad
+                };
+                self.judge(index, grade, at, Some(offset));
+            }
+            Kind::Hold { end } => {
+                self.notes[index].state = State::Holding {
+                    is_perfect: difference <= self.limits.perfect,
+                    offset,
+                    up_since: None,
+                };
+                self.holding.push(index);
+                self.schedule(end, index, Due::End);
+            }
+            // A touch that picks a Drag or a Flick plays nothing.
+            Kind::Drag | Kind::Flick => {}
+        }
+    }
+
+    /// Checks the touches against the lines as they stand at song time `at`: flicks, Holds and Drags.
+    fn check(&mut self, at: f64) {
+        self.checked = self.checked.max(at);
+        let flicked: Vec<(u64, Finger)> = self
+            .fingers
+            .iter()
+            .filter(|(_, finger)| finger.is_flicked)
+            .map(|(&id, &finger)| (id, finger))
+            .collect();
+        for (id, finger) in flicked {
+            if let Some((index, _)) = self.pick(at, finger.x, finger.y, false)
+                && self.notes[index].kind == Kind::Flick
+            {
+                if self.notes[index].state == State::Waiting {
+                    self.catch(index, at);
+                }
+                if let Some(finger) = self.fingers.get_mut(&id) {
+                    finger.is_flicked = false;
+                }
+            }
+        }
+        for position in 0..self.holding.len() {
+            let Some(&index) = self.holding.get(position) else {
+                break;
+            };
+            let note = self.notes[index];
+            let State::Holding { up_since, .. } = note.state else {
+                continue;
+            };
+            if at >= self.safe_from(note) {
+                continue;
+            }
+            if self.is_held(note, at) {
+                self.set_up_since(index, None);
+            } else if up_since.is_none() {
+                self.set_up_since(index, Some(at));
+                self.schedule(at + self.limits.release_tolerance, index, Due::Release);
+            }
+        }
+        let bad = self.window(self.limits.bad);
+        let first = self.drags.partition_point(|&index| self.notes[index].time < at - bad);
+        let last = self.drags.partition_point(|&index| self.notes[index].time <= at + bad);
+        for position in first..last {
+            let index = self.drags[position];
+            let note = self.notes[index];
+            if note.state == State::Waiting && self.is_held(note, at) {
+                self.catch(index, at);
+            }
+        }
+    }
+
+    fn set_up_since(&mut self, index: usize, at: Option<f64>) {
+        if let State::Holding { up_since, .. } = &mut self.notes[index].state {
+            *up_since = at;
+        }
+    }
+
+    fn catch(&mut self, index: usize, at: f64) {
+        if at >= self.notes[index].time {
+            self.judge(index, Grade::Perfect, at, Some(0.0));
+        } else {
+            self.notes[index].state = State::Caught;
+        }
+    }
+
+    fn judge(&mut self, index: usize, grade: Grade, at: f64, offset: Option<f64>) {
+        let note = &mut self.notes[index];
+        note.state = State::Done;
+        if matches!(note.kind, Kind::Hold { .. }) {
+            self.holding.retain(|&holding| holding != index);
+        }
+        self.judgments.push(Judgment {
+            id: note.id,
+            line: note.line,
+            grade,
+            at,
+            offset,
+        });
+    }
+}
+
+fn check_point(x: f64, y: f64) -> Result<(), JudgeError> {
+    match [x, y].into_iter().find(|value| !value.is_finite()) {
+        Some(value) => Err(JudgeError::NotFinite(value)),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests;

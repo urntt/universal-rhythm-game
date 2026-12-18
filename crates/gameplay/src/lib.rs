@@ -4,11 +4,13 @@
 //! and the judge works out what happened in between from those times alone, so the same inputs give the same
 //! judgments whether the host updates on every input, at a fixed rate or as fast as it can, and at any frame rate.
 //!
-//! There are two judges:
+//! There are three judges:
 //!
 //! - [`falling::KeyJudge`] is the full-screen key mode of judgment-line charts: every new key press tries to hit the
 //!   earliest Tap or Hold head, and holding any key catches Drags and Flicks, as in Phira's keyboard play. With
 //!   zones, the screen is split into strips that each play this way with keys of their own.
+//! - [`falling::TouchJudge`] plays judgment-line charts by touch, as Phira's touch play does: a new touch picks the
+//!   nearest note in time and along its line, and touches held near Drags and Holds catch and hold them.
 //! - [`ring::KeyJudge`] plays ring charts with eight keys, one for each position on the ring, as MajdataPlay's
 //!   button play does, or with keys not told apart in the full-screen key mode ([`ring::ButtonScheme`]), with
 //!   Touches and slide paths played as the player picks ([`ring::Schemes`]) and the modern or classic rules

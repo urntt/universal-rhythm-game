@@ -16,7 +16,7 @@
 //!   its end with the grade of its head.
 //! - A note that is not hit by [`Limits::bad`] after its time is a Miss.
 //!
-//! The windows are in real seconds, so at half speed they cover twice the song time. Fake notes are not judged.
+//! The windows are in real seconds, so at half speed they cover half as much song time. Fake notes are not judged.
 //! Ring charts have no judgment lines; convert them first.
 //!
 //! [`KeyJudge::with_zones`] makes the zone mode of VISION from the same rules: the screen is split into strips of
@@ -29,6 +29,13 @@
 //!
 //! [`KeyJudge::with_auto`] plays chosen kinds of notes for the player, as VISION's auto handling of chosen note
 //! kinds (D279): they are judged Perfect at their time, or a Hold at its end, whatever the keys do.
+//!
+//! [`TouchJudge`] judges touches on the screen instead of keys, as Phira's touch judgment does (D286): see
+//! [`touch`].
+
+pub mod touch;
+
+pub use touch::TouchJudge;
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
