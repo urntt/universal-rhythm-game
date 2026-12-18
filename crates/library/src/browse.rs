@@ -276,7 +276,8 @@ pub fn window(count: usize, settings: &Settings, metrics: &Metrics, viewport: &V
     let end_row = bottom.saturating_add(OVERSCAN_ROWS).min(rows);
     Shown {
         per_row,
-        first: first_row * per_row,
+        // A last row with fewer cards than fit ends at the last card, also when the scroll is past it (D354).
+        first: (first_row * per_row).min(count),
         end: (end_row * per_row).min(count),
     }
 }
@@ -335,6 +336,8 @@ pub fn restore(
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     fn viewport(scroll: f64) -> Viewport {
@@ -355,6 +358,18 @@ mod tests {
         let end = window(10, &settings, &metrics, &viewport(10_000.0));
         assert_eq!((end.first, end.end), (10, 10));
         assert_eq!(window(0, &settings, &metrics, &viewport(0.0)).end, 0);
+    }
+
+    #[test]
+    fn a_grid_scrolled_past_a_short_last_row_draws_nothing() {
+        let settings = Settings {
+            view: View::Grid,
+            ..Settings::default()
+        };
+        let metrics = Metrics::for_view(View::Grid);
+        // Four cards fit a row, and the one row holds only three.
+        let shown = window(3, &settings, &metrics, &viewport(10_000.0));
+        assert_eq!((shown.per_row, shown.first, shown.end), (4, 3, 3));
     }
 
     #[test]
@@ -445,5 +460,67 @@ mod tests {
         let json: Settings = serde_json::from_str(r#"{"view": "table", "columns": []}"#).unwrap();
         assert_eq!(json.check(), [Problem::NoColumns]);
         assert_eq!(json.paging, Paging::Scroll);
+    }
+
+    fn views() -> impl Strategy<Value = View> {
+        prop_oneof![
+            Just(View::List),
+            Just(View::Grid),
+            Just(View::Compact),
+            Just(View::Table)
+        ]
+    }
+
+    fn pagings() -> impl Strategy<Value = Paging> {
+        prop_oneof![Just(Paging::Scroll), Just(Paging::Pages)]
+    }
+
+    proptest! {
+        #[test]
+        fn the_window_covers_the_visible_rows_in_whole_rows(view in views(), count in 0_usize..5_000,
+                width in 0.0..4_000.0_f64, height in 0.0..2_000.0_f64, scroll in -100.0..1_000_000.0_f64) {
+            let settings = Settings { view, ..Settings::default() };
+            let metrics = Metrics::for_view(view);
+            let viewport = Viewport { width, height, scroll };
+            let shown = window(count, &settings, &metrics, &viewport);
+            prop_assert!(shown.per_row >= 1);
+            prop_assert!(shown.first <= shown.end && shown.end <= count);
+            prop_assert!(shown.first == count || shown.first.is_multiple_of(shown.per_row));
+            prop_assert!(shown.end == count || shown.end.is_multiple_of(shown.per_row));
+            // Every card whose row is in view is drawn.
+            let top = (scroll.max(0.0) / metrics.row_height).floor() as usize;
+            let bottom = ((scroll.max(0.0) + height) / metrics.row_height).ceil() as usize;
+            let visible = (top * shown.per_row).min(count)..(bottom * shown.per_row).min(count);
+            prop_assert!(visible.is_empty() || (shown.first <= visible.start && visible.end <= shown.end));
+        }
+
+        #[test]
+        fn coming_back_shows_the_selected_card_within_the_content(view in views(), paging in pagings(),
+                count in 0_usize..3_000, page_size in 0_usize..1_000, page in 0_usize..400,
+                scroll in 0.0..1_000_000.0_f64, height in 300.0..2_000.0_f64, pick in 0.0..1.0_f64,
+                has_selection: bool) {
+            let settings = Settings { view, paging, page_size, ..Settings::default() };
+            let metrics = Metrics::for_view(view);
+            let viewport = Viewport { width: 1_000.0, height, scroll: 0.0 };
+            let selected = (has_selection && count > 0).then(|| ((count as f64 * pick) as usize).min(count - 1));
+            let restored = restore(&Place { page, scroll }, selected, count, &settings, &metrics, &viewport);
+            prop_assert!(restored.page < page_count(count, &settings));
+            prop_assert!(paging == Paging::Pages || restored.page == 0);
+            let (start, cards) = match paging {
+                Paging::Scroll => (0, count),
+                Paging::Pages => {
+                    let cards = page_cards(restored.page, count, &settings);
+                    (cards.start, cards.len())
+                }
+            };
+            let per_row = per_row(view, &metrics, viewport.width);
+            let content = cards.div_ceil(per_row) as f64 * metrics.row_height;
+            prop_assert!(restored.scroll >= 0.0 && restored.scroll <= (content - height).max(0.0));
+            if let Some(index) = selected {
+                prop_assert!(index >= start && index - start < cards.max(1));
+                let top = ((index - start) / per_row) as f64 * metrics.row_height;
+                prop_assert!(top >= restored.scroll && top + metrics.row_height <= restored.scroll + height);
+            }
+        }
     }
 }
