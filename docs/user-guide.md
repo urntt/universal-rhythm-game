@@ -403,7 +403,7 @@ Slide 还可以按滑动的进度逐渐改变声音的音高（最多升降 12 �
 
 ## 保存和分享判定预设
 
-如果常用某种判定组合，可以把它存成预设。预设分别记录圆环式和判定线式的设置：判定模式、严格判定、判定窗口的宽窄，以及 Tap、Touch 和星星各自怎么游玩，判定线谱面里哪些类型的音符（Tap、Hold、Drag、Flick）由 URG 替你完成，还有 Touch 判定区域的大小。
+如果常用某种判定组合，可以把它存成预设。预设分别记录圆环式和判定线式的设置：判定模式、严格判定、判定窗口的宽窄，以及 Tap、Touch 和星星各自怎么游玩，判定线谱面里哪些类型的音符（Tap、Hold、Drag、Flick）由 URG 替你完成，还有 Touch 判定区域的大小。触屏游玩判定线谱面时，这个大小也决定手指离音符多远还能击中它。在触屏上沿区域划星星时，默认允许跳过路径上的一个区域，与 MajdataPlay 的默认设置相同；想更严格，可以在预设里关掉。
 
 - **范围。** 判定窗口可以放宽到两倍或收紧到一半，Touch 判定区域可以在一半到两倍之间调整。名称不能为空，最多 64 个字符。超出范围的设置会标出来，改好后才能使用。
 - **新预设的默认值。** 新建的预设使用内置规则，Touch 和星星默认按键游玩，判定线谱面的音符都由你自己击打。想让某些音符自动完成，需要你自己选择。自动完成的音符直接判为 Perfect，你的按键会跳过它们去击打下一个音符。用了放宽判定窗口、放大 Touch 判定区域或自动完成音符的预设时，成绩仍会加入游玩历史，但不计入个人最佳。
@@ -1037,7 +1037,7 @@ When you switch away from the editor, URG saves your project and keeps your edit
 
 ## Save and share judgment presets
 
-If you often play with the same judgment settings, save them as a preset. A preset keeps separate settings for ring and judgment-line play: the judge mode, strict judgment, how wide the judgment windows are, and how you play Taps, Touches, and slides. It also keeps which kinds of judgment-line notes (Taps, Holds, Drags, and Flicks) URG plays for you, and the size of the Touch judgment areas.
+If you often play with the same judgment settings, save them as a preset. A preset keeps separate settings for ring and judgment-line play: the judge mode, strict judgment, how wide the judgment windows are, and how you play Taps, Touches, and slides. It also keeps which kinds of judgment-line notes (Taps, Holds, Drags, and Flicks) URG plays for you, and the size of the Touch judgment areas. When you play a judgment-line chart on a touch screen, the same size sets how far from a note your finger can be and still hit it. When you trace slides through the touch areas on a touch screen, you may skip one area along the path by default, as MajdataPlay allows; turn this off in the preset for stricter play.
 
 - **Ranges.** Judgment windows can be up to twice as wide or as narrow as half. Touch judgment areas can range from half to twice their size. A name can't be empty and can be up to 64 characters long. URG marks any setting that is out of range, and you need to fix it before using the preset.
 - **Defaults for a new preset.** A new preset starts with the built-in rules: you play Touches and slides with keys, and you hit every judgment-line note yourself. Letting URG complete some notes for you is your own choice. Notes that URG completes count as Perfect, and your presses skip them to hit the next note. Runs with a preset that widens the judgment windows, enlarges the Touch judgment areas, or completes notes for you still go into your play history, but they don't count toward your personal best.
