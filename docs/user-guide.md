@@ -263,6 +263,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 判定线的移动、旋转、透明度和流速都由关键帧组成，每两个关键帧之间按所选的缓动曲线变化。在某一拍添加关键帧时，曲线在这里一分为二，画面完全不变，之后再改这个关键帧的数值；在两段动画之间的空档或第一段之前添加时，按当时保持的数值补一段。拖动关键帧时只能停在前后两个关键帧之间。删除中间的关键帧会把两边合成一段直线变化，删除首尾的关键帧会去掉那一段。用数学表达式写的缓动不能一分为二，需要先改成普通曲线；Bounce 曲线落地的那一刻也不能一分为二，可以稍微挪开一点再加。每次修改都是一步编辑，可以撤销。
 
+## 设置父线
+
+判定线可以跟随另一条判定线（父线）移动和旋转。给判定线换父线或取消父线时，它在当前时刻的位置和角度保持不变，之后随新的父线运动；为此，它自己的移动和旋转动画整体加上一个差值。判定线不能跟随自己或跟随它的线。这同样是一步可以撤销的编辑。
+
 ## 用 Simai 文本编辑谱面
 
 圆环式谱面可以直接编辑 Simai 文本。文本与导出的 `maidata.txt` 中该难度 `&inote_N=` 之后的内容相同，包括 BPM、拍号、注释和结束标记 `E`。改完后整段文本作为一步编辑生效，一次撤销即可还原；时间偏移和其他难度不受影响。没改的音符和原地改过的音符（如改了长度的 Hold）保持选中，写错的地方按行列标出，读不懂的音符会保留原文。
@@ -855,6 +859,10 @@ The judgment line editor draws the lines and notes as they are at the current mo
 ## Edit judgment line keyframes
 
 A judgment line's movement, rotation, opacity and speed are made of keyframes, and between two keyframes the value follows the easing curve you picked. When you add a keyframe at a beat, the curve is cut in two there and nothing on screen changes, so you can then change the keyframe's value. Added in a gap between two animations, or before the first, it fills in a stretch that holds the value of that moment. A dragged keyframe stays between the keyframes before and after it. Removing a keyframe in the middle joins the two sides into one straight change, and removing the first or last one removes that stretch. Easing written as a math expression cannot be cut in two; change it to an ordinary curve first. A bounce curve cannot be cut at the moment it touches down either; add the keyframe a little to one side. Each change is one edit that you can undo.
+
+## Set a parent line
+
+A judgment line can follow another line, its parent, as it moves and turns. When you give a line a new parent or take its parent away, the line stays where it is and keeps its angle at the current moment, and from then on moves with its new parent; to do this, its own movement and rotation animations are shifted by the difference. A line cannot follow itself or a line that follows it. This is also one edit that you can undo.
 
 ## Edit a chart as Simai text
 

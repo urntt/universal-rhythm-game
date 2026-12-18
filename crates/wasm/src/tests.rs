@@ -2672,6 +2672,53 @@ fn keyframes_are_edited_on_a_line_animation() {
 }
 
 #[test]
+fn a_reparented_line_stays_in_place() {
+    let mut chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    let ids: Vec<u64> = chart
+        .chart(None)
+        .expect("the chart")
+        .lines
+        .as_ref()
+        .expect("lines")
+        .lines
+        .iter()
+        .map(|line| line.id.0)
+        .collect();
+    let before = chart.line_poses(None, 1.0, None).expect("the poses");
+    // The second line follows the first; let it go.
+    chart.reparent_line("Free", ids[1], None, 1.0, None).expect("reparents");
+    let after = chart.line_poses(None, 1.0, None).expect("the poses");
+    assert!((after[1].x - before[1].x).abs() < 1e-9 && (after[1].y - before[1].y).abs() < 1e-9);
+    assert_eq!(
+        chart
+            .chart(None)
+            .expect("the chart")
+            .lines
+            .as_ref()
+            .expect("lines")
+            .lines[1]
+            .parent,
+        None
+    );
+    assert!(matches!(
+        chart.reparent_line("Loop", ids[0], Some(ids[0]), 0.0, None),
+        Err(crate::ApiError::Reparent(_))
+    ));
+    chart.undo();
+    assert!(
+        chart
+            .chart(None)
+            .expect("the chart")
+            .lines
+            .as_ref()
+            .expect("lines")
+            .lines[1]
+            .parent
+            .is_some()
+    );
+}
+
+#[test]
 fn a_simai_chart_can_be_edited_as_text() {
     let mut chart = Chart::read(b"&inote_5=(120){4}1,2,E\n", None).expect("the chart reads");
     let text = chart.simai_text(None).expect("the text");

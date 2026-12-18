@@ -187,6 +187,12 @@ const speedTrack = JSON.stringify({ line: JSON.parse(posed.linePoses(0))[0].id, 
 posed.editKeyframe("Split", speedTrack, JSON.stringify({ action: "split", beat: "1/2" }));
 assert.deepEqual(JSON.parse(posed.keyframes(speedTrack)).map((frame) => frame.beat), ["0", "1/2", "1"]);
 assert.throws(() => posed.editKeyframe("Bad", speedTrack, "{}"), /invalid keyframe edit/);
+const [firstLine, secondLine] = JSON.parse(posed.linePoses(1));
+posed.reparentLine("Free", secondLine.id, undefined, 1);
+const freed = JSON.parse(posed.linePoses(1))[1];
+assert.ok(Math.abs(freed.x - secondLine.x) < 1e-9 && Math.abs(freed.y - secondLine.y) < 1e-9);
+assert.throws(() => posed.reparentLine("Loop", firstLine.id, firstLine.id, 0), /follows it/);
+assert.throws(() => posed.reparentLine("Half", 1.5, undefined, 0), /invalid object ID/);
 posed.free();
 
 const back = urg.Chart.read(rpe, "rpe").convert("ring").takeChart().export("simai");

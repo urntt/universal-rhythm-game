@@ -442,6 +442,9 @@ pub enum ApiError {
     /// A keyframe edit cannot be made (D247).
     #[error(transparent)]
     Keyframe(#[from] urg_editor::keyframes::KeyframeError),
+    /// A line cannot be given that parent (D248).
+    #[error(transparent)]
+    Reparent(#[from] urg_editor::reparent::ReparentError),
     /// A chart has no judgment line at this index (D245).
     #[error("the chart has no judgment line {0}")]
     UnknownLine(usize),
@@ -921,6 +924,38 @@ impl Chart {
         let edit = Edit::UpdateLine {
             chart: chart.id.clone(),
             line,
+        };
+        self.project.apply(label, [edit])?;
+        Ok(())
+    }
+
+    /// Makes the judgment line with the ID `line` follow the line `parent`, or no line when `None`, in the chart with
+    /// the ID `chart`, or the first chart, without moving it on screen at the beat `keep_at`, as one undoable step
+    /// called `label` (`urg_editor::reparent`, D248).
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`], [`ApiError::PoseBeat`] for a `keep_at` that is not a finite number,
+    /// [`ApiError::Reparent`] for an unknown line or a parent that follows the line, and [`ApiError::Edit`] when the
+    /// line cannot be updated.
+    pub fn reparent_line(
+        &mut self,
+        label: &str,
+        line: u64,
+        parent: Option<u64>,
+        keep_at: f64,
+        chart: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let keep_at = urg_core::Rational::from_f64_decimal(keep_at).map_err(ApiError::PoseBeat)?;
+        let chart = self.chart(chart)?;
+        let playfield = chart
+            .lines
+            .as_ref()
+            .ok_or(urg_editor::reparent::ReparentError::LineNotFound(line))?;
+        let moved = urg_editor::reparent::reparent(playfield, ObjectId(line), parent.map(ObjectId), keep_at)?;
+        let edit = Edit::UpdateLine {
+            chart: chart.id.clone(),
+            line: moved,
         };
         self.project.apply(label, [edit])?;
         Ok(())

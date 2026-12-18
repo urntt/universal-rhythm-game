@@ -11,6 +11,17 @@ fn js_error(error: &ApiError) -> JsError {
     JsError::new(&error.to_string())
 }
 
+/// An object ID that JavaScript passes as a number: a whole number from 0 to 2^53, which a number holds exactly.
+fn object_id(value: f64) -> Result<u64, JsError> {
+    const LARGEST: f64 = 9_007_199_254_740_992.0;
+    if value.is_finite() && value >= 0.0 && value.fract() == 0.0 && value <= LARGEST {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Ok(value as u64)
+    } else {
+        Err(JsError::new(&format!("invalid object ID {value}")))
+    }
+}
+
 fn diagnostics_json(diagnostics: &[Diagnostic]) -> Result<String, JsError> {
     serde_json::to_string(diagnostics).map_err(|error| js_error(&error.into()))
 }
@@ -2239,6 +2250,26 @@ impl JsChart {
     ) -> Result<(), JsError> {
         self.0
             .edit_keyframe(label, track, action, chart.as_deref())
+            .map_err(|error| js_error(&error))
+    }
+
+    /// Makes the judgment line with the ID `line` follow the line `parent`, or no line when `parent` is left out, in
+    /// the chart with the ID `chart`, or the first chart, without moving it on screen at the beat `keepAt`, as one
+    /// undoable step called `label` (D248). Its own motion shifts to make up for the new parent at that beat; at
+    /// other beats it follows the new parent. Throws for an unknown line, a parent that follows the line or a beat
+    /// that is not a finite number.
+    #[wasm_bindgen(js_name = reparentLine)]
+    pub fn reparent_line(
+        &mut self,
+        label: &str,
+        line: f64,
+        parent: Option<f64>,
+        keep_at: f64,
+        chart: Option<String>,
+    ) -> Result<(), JsError> {
+        let parent = parent.map(object_id).transpose()?;
+        self.0
+            .reparent_line(label, object_id(line)?, parent, keep_at, chart.as_deref())
             .map_err(|error| js_error(&error))
     }
 
