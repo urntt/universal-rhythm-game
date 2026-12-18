@@ -911,6 +911,22 @@ fn a_key_s_a_area_presses_the_key() {
 }
 
 #[test]
+fn an_area_stays_down_until_every_finger_on_it_lifts() {
+    let mut judge = KeyJudge::new(&chart("E4h[1:1]"), 1.0, AREAS).unwrap();
+    // Two fingers on the area; lifting one keeps the Touch Hold.
+    judge.press_area(area("E4"), 0.0).unwrap();
+    judge.press_area(area("E4"), 0.1).unwrap();
+    judge.release_area(area("E4"), 0.5).unwrap();
+    assert!(judge.is_area_down(area("E4")));
+    judge.release_area(area("E4"), 2.0).unwrap();
+    // Lifting an area that is not down changes nothing.
+    judge.release_area(area("E4"), 2.1).unwrap();
+    assert!(!judge.is_area_down(area("E4")));
+    judge.finish();
+    assert_eq!(grades(&judge), [(1, Part::Note, Grade::CriticalPerfect)]);
+}
+
+#[test]
 fn touches_by_area_take_only_their_own_area() {
     let mut judge = KeyJudge::new(&chart("B3,C,E4h[1:1]"), 1.0, AREAS).unwrap();
     judge.press(3, 0.0).unwrap();

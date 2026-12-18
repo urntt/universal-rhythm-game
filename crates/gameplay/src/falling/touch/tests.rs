@@ -414,6 +414,28 @@ fn auto_kinds_are_played_for_the_player_and_touches_pass_them_by() {
 }
 
 #[test]
+fn auto_holds_and_flicks_are_perfect_without_a_touch() {
+    let chart = chart("", &[(2, 200, 300, 0.0), (3, 400, 400, 300.0), (1, 500, 500, 0.0)]);
+    let kinds = AutoKinds {
+        hold: true,
+        flick: true,
+        ..AutoKinds::NONE
+    };
+    let mut judge = TouchJudge::new(&chart, 1.0).unwrap().with_auto(kinds);
+    judge.finish();
+    // The Hold is judged at its end and the Flick at its time; the Tap is left to the player and missed.
+    assert_eq!(
+        grades(&judge),
+        [
+            (Grade::Perfect, 1.5),
+            (Grade::Perfect, 2.0),
+            (Grade::Miss, 2.5 + Limits::PHIRA.bad)
+        ]
+    );
+    assert!(judge.press_offsets().is_empty());
+}
+
+#[test]
 fn slides_turned_into_drags_are_graded_as_the_source_grades_them() {
     let chart = chart("", &[(4, 200, 200, 0.0), (4, 250, 250, 0.0), (4, 400, 400, 0.0)]);
     let ids: Vec<ObjectId> = chart.lines.as_ref().unwrap().lines[0]
