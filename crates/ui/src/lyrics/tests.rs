@@ -72,6 +72,18 @@ fn a_line_that_ends_before_its_last_word_is_out_of_order() {
     assert_eq!(lyrics.lines[0].end, Some(4.0));
 }
 
+#[test]
+fn a_line_at_the_same_time_as_the_one_before_is_shown_with_it() {
+    let (lyrics, problems) = parse_lrc("[00:01.00]original\n[00:01.00]translation\n[00:03.00]next\n");
+    assert!(problems.is_empty());
+    let now = lyrics.at(2.0).expect("a line is sung");
+    assert_eq!((now.line, now.shown), (0, 2));
+    assert!((now.lit - 4.0).abs() < 1e-9, "{now:?}");
+    let now = lyrics.at(3.5).expect("the last line is sung");
+    assert_eq!((now.line, now.shown), (2, 1));
+    assert!((now.lit - 0.4).abs() < 1e-9, "{now:?}");
+}
+
 proptest::proptest! {
     #[test]
     fn any_text_reads_into_lines_in_order_that_light_up_within_bounds(
@@ -96,6 +108,10 @@ proptest::proptest! {
             let characters = line.text().chars().count() as f64;
             proptest::prop_assert!(line.start <= at);
             proptest::prop_assert!((0.0..=characters).contains(&now.lit), "{now:?}");
+            let shown = &lyrics.lines[now.line..now.line + now.shown];
+            proptest::prop_assert!(!shown.is_empty() && shown.iter().all(|other| other.start == line.start));
+            proptest::prop_assert!(now.line == 0 || lyrics.lines[now.line - 1].start < line.start);
+            proptest::prop_assert!(lyrics.lines.get(now.line + now.shown).is_none_or(|next| next.start > at));
         }
     }
 }

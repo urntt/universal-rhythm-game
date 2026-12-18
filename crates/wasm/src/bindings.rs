@@ -870,7 +870,8 @@ pub fn read_lyrics(text: &str) -> Result<String, JsError> {
 }
 
 /// The line of `lyrics`, JSON as `readLyrics` returns them in `lyrics`, sung at `seconds` (D211), as JSON
-/// `{line, lit}` with `lit` the characters lit so far, a fraction for the one being sung, or `null` between lines.
+/// `{line, lit, shown}` with `lit` the characters lit so far, a fraction for the one being sung, and `shown` the lines
+/// shown together from `line` on, such as a translation that starts at the same time (D360), or `null` between lines.
 /// Throws for lyrics that are not such JSON.
 #[wasm_bindgen(js_name = lyricsAt)]
 pub fn lyrics_at(lyrics: &str, seconds: f64) -> Result<String, JsError> {

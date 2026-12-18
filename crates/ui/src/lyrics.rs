@@ -4,7 +4,8 @@
 //! inside a line (the "enhanced" form some players write), and the `ti`, `ar`, `al`, `by` and `offset` tags. A line
 //! with several times is repeated at each, and `offset` moves every time earlier by its milliseconds, as LRC
 //! players do. [`Lyrics::at`] says which line is sung at a moment and how many of its characters are lit; a line
-//! without word times lights up evenly until the next line starts.
+//! without word times lights up evenly until the next line starts. Lines that start at the same time, such as a
+//! translation under each line, are shown together and the first in the file is sung.
 //!
 //! ```
 //! use urg_ui::lyrics::parse_lrc;
@@ -78,6 +79,14 @@ pub struct Now {
     pub line: usize,
     /// How many of its characters are lit, with a fraction for the one being sung.
     pub lit: f64,
+    /// How many lines are shown together, from `line` on: more than one when the lines after it start at the same
+    /// time, as a translation written under each line does (D360). Only `line` lights up.
+    #[serde(default = "one_line")]
+    pub shown: usize,
+}
+
+fn one_line() -> usize {
+    1
 }
 
 /// Something in the lyrics that was left out.
@@ -243,14 +252,18 @@ pub fn parse_lrc(text: &str) -> (Lyrics, Vec<Problem>) {
 impl Lyrics {
     /// The line sung at `seconds` and how much of it is lit: the last line that has started, until its end, or the
     /// next line's start, or [`LAST_LINE_SECONDS`] after it for the last line. `None` before the first line, after
-    /// the last and in the gap after a line that says when it ends.
+    /// the last and in the gap after a line that says when it ends. Of lines that start at the same time, the first
+    /// in the file is sung and the others are shown with it ([`Now::shown`]).
     pub fn at(&self, seconds: f64) -> Option<Now> {
-        let index = self
+        let last = self
             .lines
             .partition_point(|line| line.start <= seconds)
             .checked_sub(1)?;
+        // Lines that start together are shown together, led by the first in the file (D360).
+        let start = self.lines[last].start;
+        let index = self.lines.partition_point(|line| line.start < start);
         let line = &self.lines[index];
-        let next = self.lines.get(index + 1).map(|next| next.start);
+        let next = self.lines.get(last + 1).map(|next| next.start);
         let end = line
             .end
             .or(next)
@@ -274,7 +287,11 @@ impl Lyrics {
                 break;
             }
         }
-        Some(Now { line: index, lit })
+        Some(Now {
+            line: index,
+            lit,
+            shown: last + 1 - index,
+        })
     }
 }
 
