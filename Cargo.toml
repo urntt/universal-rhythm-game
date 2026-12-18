@@ -78,6 +78,7 @@ clap_complete = "4"
 crc32fast = "1"
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 ctrlc = "3"
+encoding_rs = "0.8"
 gif = { version = "0.14", default-features = false, features = ["std"] }
 glob = "0.3"
 insta = { version = "1", features = ["json"] }

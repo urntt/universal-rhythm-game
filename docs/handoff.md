@@ -395,6 +395,7 @@
 | D365 | 读取 Simai 文件夹和 AstroDX 谱面包时，`maidata.txt`、`track.*`、`bg.*` 和 `pv.*` 的文件名不分 ASCII 大小写，有大小写完全一致的文件时优先用它；命令行查找谱面文件夹、解包后的谱面包和批量查找也按这一规则。新增 `urg_format_simai::folder::chart_file` | MajdataPlay 按同样的方式查找（GPL，只参考行为），因为 Windows 和 Android 共享存储不区分大小写，网上流传的谱面常有 `Maidata.txt`、`Track.mp3` 这样的写法；原实现在 Linux 和压缩包里找不到这些文件，整包报“没有谱面”或缺少音频。写出时仍用小写的标准名称 | 已实现 |
 | D366 | 命令行按扩展名识别输入和决定写成文件还是文件夹时不分 ASCII 大小写：`SONG.ADX`、`Chart.PEZ`、`x.MA2` 与小写扩展名一样处理，`-o PACKED.ADX` 写成压缩包而不是文件夹。新增 `extension_of` 与 `has_extension` | Windows 和 macOS 的文件名不分大小写，用户常见大写扩展名；原实现只认小写，`.ADX` 输入按内容兜底时还算正常，但写出时会把 `out.PEZ` 当成文件夹名。`urg inspect` 和转换报告原本就不分大小写，现在全部一致 | 已实现 |
 | D367 | 打拍测速 `urg_editor::tempo::from_taps` 拟合出的拍长短到 60 除以它溢出为无穷大时不给结果，与点击不前进时一样返回空 | D359 加的属性测试在 CI 之外的一次本地运行中找到：几次点击只相隔约 10⁻³⁰⁸ 秒时拍长落在最小正规数以下，BPM 成了无穷大，交给宿主后会写出无法保存的 BPM。真实点击不会这么近，空结果最符合“这些点击测不出节拍” | 已实现 |
+| D368 | Simai 的 `maidata.txt` 不是 UTF-8 时按 MajdataPlay 的规则改用旧编码读取（GPL，只参考行为）：能被 Shift-JIS 无错读通、含平假名或全角片假名且不含半角片假名时按 Shift-JIS，否则能被 GBK 读通时按 GBK，再否则按 Shift-JIS，都不行才照旧替换无效字节；用旧编码时报告 `simai.legacy_encoding` 并注明编码，写出时改为 UTF-8。新增依赖 `encoding_rs`（MIT 或 Apache-2.0，另含 BSD-3-Clause 的数据），网页库同样启用 | 早年的中文和日文谱面大多是 GBK 或 Shift-JIS，原实现把曲名、曲师和注释读成替换字符，往返后原文就丢了。照用 MajdataPlay 的判断，同一个文件在两个播放器里读出相同的文字。网页库也内置而不是交给浏览器的 `TextDecoder`，让所有平台读法一致；实测 `wasm-release` 构建 gzip 后多约 125 KB（约 5%）。只有汉字的 Shift-JIS 曲名会被读成 GBK，这与 MajdataPlay 相同，警告提示用户检查 | 已实现 |
 
 ## 参考项目
 
