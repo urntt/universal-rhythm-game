@@ -623,6 +623,9 @@ pub enum ApiError {
     /// The note zones are not a JSON array of IDs and zones.
     #[error("invalid note zones: {0}")]
     NoteZones(serde_json::Error),
+    /// The kinds to play for the player are not JSON as `urg_gameplay::falling::AutoKinds` reads them (D279).
+    #[error("invalid kinds to play automatically: {0}")]
+    AutoKinds(serde_json::Error),
     /// The chart has no judgment lines to judge in key mode; a ring chart has to be converted first.
     #[error("chart `{0}` has no judgment lines; convert it to judgment lines first")]
     NoLines(String),
@@ -2765,6 +2768,18 @@ pub fn phase_json(phase: urg_playback::Phase) -> String {
     };
     serde_json::to_string(&serde_json::json!({ "phase": name, "position": position, "left": left }))
         .expect("a phase turns into JSON")
+}
+
+/// The kinds of judgment-line notes to play for the player, read from JSON such as `{"drag": true, "flick": true}`
+/// (`urg_gameplay::falling::AutoKinds`, D279), or none when `json` is `None`.
+///
+/// # Errors
+///
+/// Returns [`ApiError::AutoKinds`] for JSON that is not such an object.
+pub fn auto_kinds(json: Option<&str>) -> Result<urg_gameplay::falling::AutoKinds, ApiError> {
+    json.map_or(Ok(urg_gameplay::falling::AutoKinds::NONE), |json| {
+        serde_json::from_str(json).map_err(ApiError::AutoKinds)
+    })
 }
 
 /// The grade of a slide path from its check points `points`, a JSON array of note IDs, as `judge` played them: the

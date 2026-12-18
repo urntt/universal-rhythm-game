@@ -601,6 +601,19 @@ fn charts_give_their_timeline_and_note_times() {
 }
 
 #[test]
+fn line_judges_play_the_kinds_asked_for() {
+    assert_eq!(
+        crate::auto_kinds(Some(r#"{"flick": true}"#)).expect("the kinds read"),
+        urg_gameplay::falling::AutoKinds {
+            flick: true,
+            ..urg_gameplay::falling::AutoKinds::NONE
+        }
+    );
+    assert!(crate::auto_kinds(None).expect("no kinds").is_none());
+    assert!(matches!(crate::auto_kinds(Some("[")), Err(ApiError::AutoKinds(_))));
+}
+
+#[test]
 fn line_charts_give_a_key_judge() {
     let ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2h[2:1],E\n", None).expect("the chart reads");
     assert!(matches!(

@@ -400,10 +400,10 @@ Slide 还可以按滑动的进度逐渐改变声音的音高（最多升降 12 �
 
 ## 保存和分享判定预设
 
-如果常用某种判定组合，可以把它存成预设。预设分别记录圆环式和判定线式的设置：判定模式、严格判定、判定窗口的宽窄，以及 Tap、Touch 和星星各自怎么游玩，还有 Touch 判定区域的大小。
+如果常用某种判定组合，可以把它存成预设。预设分别记录圆环式和判定线式的设置：判定模式、严格判定、判定窗口的宽窄，以及 Tap、Touch 和星星各自怎么游玩，判定线谱面里哪些类型的音符（Tap、Hold、Drag、Flick）由 URG 替你完成，还有 Touch 判定区域的大小。
 
 - **范围。** 判定窗口可以放宽到两倍或收紧到一半，Touch 判定区域可以在一半到两倍之间调整。名称不能为空，最多 64 个字符。超出范围的设置会标出来，改好后才能使用。
-- **新预设的默认值。** 新建的预设使用内置规则，Touch 和星星默认按键游玩。想让它们自动完成，需要你自己选择。
+- **新预设的默认值。** 新建的预设使用内置规则，Touch 和星星默认按键游玩，判定线谱面的音符都由你自己击打。想让某些音符自动完成，需要你自己选择。自动完成的音符直接判为 Perfect，你的按键会跳过它们去击打下一个音符。
 - **与触摸校准的关系。** 预设里的 Touch 判定区域在设备的触摸校准基础上再放大或缩小，不会覆盖校准结果。换设备时，校准跟着设备，预设跟着你。
 - **分享。** 预设可以复制给其他玩家或导入到另一台设备。旧版本存的预设可以直接读取，缺少的设置按内置规则补齐。更新版本存的预设需要先升级 URG 才能读取。
 
@@ -1031,10 +1031,10 @@ When you switch away from the editor, URG saves your project and keeps your edit
 
 ## Save and share judgment presets
 
-If you often play with the same judgment settings, save them as a preset. A preset keeps separate settings for ring and judgment-line play: the judge mode, strict judgment, how wide the judgment windows are, and how you play Taps, Touches, and slides. It also keeps the size of the Touch judgment areas.
+If you often play with the same judgment settings, save them as a preset. A preset keeps separate settings for ring and judgment-line play: the judge mode, strict judgment, how wide the judgment windows are, and how you play Taps, Touches, and slides. It also keeps which kinds of judgment-line notes (Taps, Holds, Drags, and Flicks) URG plays for you, and the size of the Touch judgment areas.
 
 - **Ranges.** Judgment windows can be up to twice as wide or as narrow as half. Touch judgment areas can range from half to twice their size. A name can't be empty and can be up to 64 characters long. URG marks any setting that is out of range, and you need to fix it before using the preset.
-- **Defaults for a new preset.** A new preset starts with the built-in rules, and you play Touches and slides with keys. Letting URG complete them for you is your own choice.
+- **Defaults for a new preset.** A new preset starts with the built-in rules: you play Touches and slides with keys, and you hit every judgment-line note yourself. Letting URG complete some notes for you is your own choice. Notes that URG completes count as Perfect, and your presses skip them to hit the next note.
 - **Touch calibration.** The preset's Touch area size scales the result of your device's touch calibration rather than replacing it. When you switch devices, the calibration stays with the device and the preset goes with you.
 - **Sharing.** You can copy a preset to other players or import it on another device. Presets saved by older versions open directly, with any missing settings filled in from the built-in rules. To open a preset saved by a newer version, update URG first.
 

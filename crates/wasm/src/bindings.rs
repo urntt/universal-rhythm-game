@@ -2698,7 +2698,9 @@ impl JsChart {
     /// mode, or with `zones` (1 to 16) the zone mode with the screen split into that many strips. With
     /// `noteZones`, JSON such as [`Conversion::source_keys`] gives, the notes are given to those zones instead, and
     /// notes left out or with a `null` zone are played by any key. `windows` makes every window that many times as
-    /// wide (1 by default). The chart must have judgment lines.
+    /// wide (1 by default). `auto`, JSON such as `{"drag": true, "flick": true}`, names the kinds of notes (`tap`,
+    /// `hold`, `drag`, `flick`) played for the player, Perfect whatever the keys do (D279). The chart must have
+    /// judgment lines.
     #[wasm_bindgen(js_name = keyJudge)]
     pub fn key_judge(
         &self,
@@ -2707,10 +2709,12 @@ impl JsChart {
         zones: Option<u8>,
         #[wasm_bindgen(js_name = noteZones)] note_zones: Option<String>,
         windows: Option<f64>,
+        auto: Option<String>,
     ) -> Result<KeyJudge, JsError> {
+        let auto = crate::auto_kinds(auto.as_deref()).map_err(|error| js_error(&error))?;
         self.0
             .key_judge(chart.as_deref(), rate, zones, note_zones.as_deref(), windows)
-            .map(|judge| KeyJudge(Recorder::new(judge)))
+            .map(|judge| KeyJudge(Recorder::new(judge.with_auto(auto))))
             .map_err(|error| js_error(&error))
     }
 

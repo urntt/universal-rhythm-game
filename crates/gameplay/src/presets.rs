@@ -1,7 +1,8 @@
 //! Judgment presets a player makes, saves and shares: the rules of each playstyle under one name.
 //!
 //! A [`Preset`] holds how each kind of ring note is played, the ring judge mode and strictness, how wide the windows
-//! of each playstyle are, and how far a touch may land from its area. It is plain data, written as JSON with a
+//! of each playstyle are, which kinds of judgment-line notes are played for the player, and how far a touch may land
+//! from its area. It is plain data, written as JSON with a
 //! [`FORMAT`] number, so a player can copy it to another device or give it to someone else. [`Preset::check`] lists
 //! what is out of range before the preset is used, and [`Preset::from_json`] refuses a preset from a newer format.
 //!
@@ -20,7 +21,7 @@
 //! assert_eq!(read.ring.rules().windows, 1.5);
 //! ```
 
-use crate::falling::Limits;
+use crate::falling::{AutoKinds, Limits};
 use crate::ring::{ButtonScheme, JudgeMode, Rules, Schemes, SlideScheme, Strictness, TouchScheme};
 
 /// The format number written into every preset. A preset with a higher number comes from a newer URG.
@@ -132,11 +133,18 @@ impl RingRules {
 pub struct FallingRules {
     /// How many times as wide the Perfect, Good and Bad windows are against Phira's, as [`Limits::scaled`].
     pub windows: f64,
+    /// The kinds of notes played for the player, as [`crate::falling::KeyJudge::with_auto`] (D279). A new preset
+    /// plays none of them for the player.
+    #[serde(skip_serializing_if = "AutoKinds::is_none")]
+    pub auto: AutoKinds,
 }
 
 impl Default for FallingRules {
     fn default() -> Self {
-        Self { windows: 1.0 }
+        Self {
+            windows: 1.0,
+            auto: AutoKinds::NONE,
+        }
     }
 }
 
@@ -261,7 +269,13 @@ mod tests {
                 touch: TouchScheme::Auto,
                 slide: SlideScheme::HoldAnyKey,
             },
-            falling: FallingRules { windows: 0.75 },
+            falling: FallingRules {
+                windows: 0.75,
+                auto: AutoKinds {
+                    flick: true,
+                    ..AutoKinds::NONE
+                },
+            },
             touch_area: 1.5,
             ..Preset::default()
         };
@@ -269,6 +283,8 @@ mod tests {
         assert!(json.contains(r#""mode":"classic""#), "{json}");
         assert!(json.contains(r#""buttons":"any""#), "{json}");
         assert!(json.contains(r#""slide":"hold""#), "{json}");
+        assert!(json.contains(r#""flick":true"#), "{json}");
+        assert!(!Preset::default().to_json().contains("auto"));
         assert_eq!(Preset::from_json(&json).unwrap(), preset);
     }
 
@@ -296,7 +312,10 @@ mod tests {
                 windows: f64::NAN,
                 ..RingRules::default()
             },
-            falling: FallingRules { windows: 2.5 },
+            falling: FallingRules {
+                windows: 2.5,
+                ..FallingRules::default()
+            },
             touch_area: 0.25,
             ..Preset::default()
         };

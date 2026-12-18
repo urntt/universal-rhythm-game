@@ -601,6 +601,15 @@ assert.throws(() => judge.challenge("{"), /challenge conditions/);
 assert.deepEqual(JSON.parse(judge.goals('[{"kind": "score", "at_least": 0}]')), [true]);
 assert.throws(() => judge.goals("{"), /invalid goals/);
 assert.ok(judge.pressOffsets().every((offset) => Number.isFinite(offset)));
+const everyKind = '{"tap": true, "hold": true, "drag": true, "flick": true}';
+const autoKinds = urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, undefined, undefined, undefined, everyKind);
+autoKinds.finish();
+assert.equal(JSON.parse(autoKinds.score()).perfect, autoKinds.noteCount);
+assert.deepEqual(autoKinds.pressOffsets(), []);
+assert.throws(
+    () => urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, undefined, undefined, undefined, "["),
+    /automatically/,
+);
 assert.equal(JSON.parse(urg.calibrateOffsets([])), null);
 const tempo = JSON.parse(urg.tempoFromTaps([0.3, 0.8, 1.3, 2.3, 2.8, 3.3]));
 assert.ok(Math.abs(tempo.bpm - 120) < 1e-9 && Math.abs(tempo.offset - 0.3) < 1e-9);

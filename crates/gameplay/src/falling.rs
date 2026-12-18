@@ -26,6 +26,9 @@
 //! [`KeyJudge::with_custom_zones`] lets the caller give each note its zone, for the custom mode or for the
 //! original-key mode, where a chart converted from a ring keeps the keys of its source notes. A note may also be of
 //! any zone: the earliest one is hit by a press that hits nothing in its own zone, and any key catches and holds it.
+//!
+//! [`KeyJudge::with_auto`] plays chosen kinds of notes for the player, as VISION's auto handling of chosen note
+//! kinds (D279): they are judged Perfect at their time, or a Hold at its end, whatever the keys do.
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
@@ -42,6 +45,45 @@ pub const MAX_ZONES: u8 = 16;
 
 /// How long [`KeyJudge::auto_inputs`] keeps a key down for a Tap, in real seconds.
 const AUTO_TAP_LENGTH: f64 = 0.03;
+
+/// The kinds of notes [`KeyJudge::with_auto`] plays for the player. In JSON each kind is a `true` or `false` field,
+/// and a kind left out is played by the player, such as `{"drag": true, "flick": true}`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct AutoKinds {
+    /// Taps.
+    pub tap: bool,
+    /// Holds, head and body.
+    pub hold: bool,
+    /// Drags.
+    pub drag: bool,
+    /// Flicks.
+    pub flick: bool,
+}
+
+impl AutoKinds {
+    /// No kind: the player plays every note.
+    pub const NONE: Self = Self {
+        tap: false,
+        hold: false,
+        drag: false,
+        flick: false,
+    };
+
+    /// Whether no kind is played for the player.
+    pub const fn is_none(&self) -> bool {
+        !(self.tap || self.hold || self.drag || self.flick)
+    }
+
+    const fn has(&self, kind: Kind) -> bool {
+        match kind {
+            Kind::Tap => self.tap,
+            Kind::Hold { .. } => self.hold,
+            Kind::Drag => self.drag,
+            Kind::Flick => self.flick,
+        }
+    }
+}
 
 /// The judgment windows, in real seconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -151,6 +193,8 @@ struct Note {
     kind: Kind,
     time: f64,
     state: State,
+    /// Played for the player by [`KeyJudge::with_auto`].
+    is_auto: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -341,6 +385,7 @@ impl KeyJudge {
                         kind,
                         time,
                         state: State::Waiting,
+                        is_auto: false,
                     });
                 }
             }
@@ -376,6 +421,36 @@ impl KeyJudge {
             judge.schedule(note.time + bad, index, TimerKind::Miss);
         }
         Ok(judge)
+    }
+
+    /// The same judge with the notes of `kinds` played for the player: a Tap, Drag or Flick is judged Perfect at its
+    /// time and a Hold Perfect at its end, whatever the keys do, and presses go past them to the next note. Give it
+    /// to a judge before any input; notes already judged stay as they were.
+    #[must_use]
+    pub fn with_auto(mut self, kinds: AutoKinds) -> Self {
+        for index in 0..self.notes.len() {
+            let note = self.notes[index];
+            if note.state != State::Waiting || !kinds.has(note.kind) {
+                continue;
+            }
+            self.notes[index].is_auto = true;
+            match note.kind {
+                Kind::Hold { end } => {
+                    self.notes[index].state = State::Holding {
+                        is_perfect: true,
+                        offset: 0.0,
+                        released: None,
+                    };
+                    self.schedule(end, index, TimerKind::End);
+                }
+                Kind::Tap => {
+                    self.notes[index].state = State::Caught;
+                    self.schedule(note.time, index, TimerKind::Hit);
+                }
+                Kind::Drag | Kind::Flick => self.notes[index].state = State::Caught,
+            }
+        }
+        self
     }
 
     /// How many notes are judged: the notes that are not fake.
@@ -463,6 +538,7 @@ impl KeyJudge {
     /// Hold. Each
     /// Tap and Hold head gets a press of another key of its zone at its time; the key goes up soon after a Tap and at
     /// the end of a Hold. A head of any zone is pressed in a zone with no head of its own within reach, or in zone 0.
+    /// Notes that [`KeyJudge::with_auto`] plays get no press of their own.
     #[must_use]
     pub fn auto_inputs(&self) -> Vec<crate::replay::Input> {
         use crate::replay::Input;
@@ -473,14 +549,15 @@ impl KeyJudge {
         let has_head_near = |zone: usize, time: f64| {
             let heads = &self.heads[zone];
             let from = heads.partition_point(|&index| self.notes[index].time < time - reach);
-            heads
-                .get(from)
-                .is_some_and(|&index| self.notes[index].time <= time + reach)
+            heads[from..]
+                .iter()
+                .take_while(|&&index| self.notes[index].time <= time + reach)
+                .any(|&index| !self.notes[index].is_auto)
         };
         let mut is_used = vec![false; count];
         let mut span: Option<(f64, f64)> = None;
         let mut inputs: Vec<Input> = Vec::new();
-        for note in &self.notes {
+        for note in self.notes.iter().filter(|note| !note.is_auto) {
             let zone = if note.zone < count {
                 note.zone
             } else if matches!(note.kind, Kind::Tap | Kind::Hold { .. }) {
@@ -872,7 +949,7 @@ impl KeyJudge {
             self.holding.retain(|&holding| holding != index);
         }
         self.pressed
-            .push(offset.is_some() && matches!(note.kind, Kind::Tap | Kind::Hold { .. }));
+            .push(offset.is_some() && !note.is_auto && matches!(note.kind, Kind::Tap | Kind::Hold { .. }));
         self.judgments.push(Judgment {
             id: note.id,
             line: note.line,
@@ -1075,6 +1152,66 @@ mod tests {
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn chosen_kinds_are_played_for_the_player() {
+        // A Tap at 1 s, a Drag at 1.5 s, a Flick at 2 s, a Hold from 2.5 s to 3.5 s and a Tap at 4 s.
+        let notes = [
+            (1, 2, 2, false),
+            (4, 3, 3, false),
+            (3, 4, 4, false),
+            (2, 5, 7, false),
+            (1, 8, 8, false),
+        ];
+        // With no key at all, only the chosen kinds score.
+        let moving = AutoKinds {
+            drag: true,
+            flick: true,
+            ..AutoKinds::NONE
+        };
+        let mut judge = KeyJudge::new(&chart(&notes), 1.0).unwrap().with_auto(moving);
+        judge.finish();
+        assert_eq!(
+            grades(&judge),
+            [
+                (Grade::Miss, 1.22),
+                (Grade::Perfect, 1.5),
+                (Grade::Perfect, 2.0),
+                (Grade::Miss, 2.72),
+                (Grade::Miss, 4.22)
+            ]
+        );
+        // An auto Tap and Hold leave the presses to the next Tap.
+        let heads = AutoKinds { hold: true, ..moving };
+        let mut judge = KeyJudge::new(&chart(&notes), 1.0).unwrap().with_auto(heads);
+        tap(&mut judge, 1.0);
+        tap(&mut judge, 3.0);
+        judge.finish();
+        let found: Vec<Grade> = judge.judgments().iter().map(|judgment| judgment.grade).collect();
+        // The press at 3 s is too early for the Tap at 4 s, which the auto Hold does not take.
+        let perfect = Grade::Perfect;
+        assert_eq!(found, [perfect, perfect, perfect, perfect, Grade::Miss]);
+        assert_eq!(judge.press_offsets().len(), 1, "an auto note is not a press");
+        // Auto play inputs leave out the notes the judge plays itself and still play the rest Perfect.
+        let every = AutoKinds { tap: true, ..heads };
+        assert!(!every.is_none() && AutoKinds::NONE.is_none() && AutoKinds::default().is_none());
+        let fresh = || KeyJudge::new(&chart(&notes), 1.0).unwrap().with_auto(heads);
+        let mut replayed = fresh();
+        crate::replay::play(&mut replayed, &fresh().auto_inputs()).unwrap();
+        assert!(
+            replayed
+                .judgments()
+                .iter()
+                .all(|judgment| judgment.grade == Grade::Perfect)
+        );
+        let mut all = KeyJudge::new(&chart(&notes), 1.0).unwrap().with_auto(every);
+        assert!(all.auto_inputs().is_empty());
+        all.finish();
+        assert_eq!(all.judgments().len(), 5);
+        assert!(all.judgments().iter().all(|judgment| judgment.grade == Grade::Perfect));
+        let json: AutoKinds = serde_json::from_str(r#"{"drag": true, "flick": true}"#).unwrap();
+        assert_eq!(json, moving);
     }
 
     #[test]
