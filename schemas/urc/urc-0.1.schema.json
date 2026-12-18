@@ -1724,6 +1724,36 @@
                     ],
                     "description": "A custom hit sound, as a resource path."
                 },
+                "tint": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "items": {
+                        "type": "integer",
+                        "format": "uint8",
+                        "minimum": 0,
+                        "maximum": 255
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "A color the note is multiplied by as it is drawn, as red, green and blue from 0 to 255; RPE's `tint` (D332).\nWithout one the note is drawn in its own colors."
+                },
+                "hit_effect_tint": {
+                    "type": [
+                        "array",
+                        "null"
+                    ],
+                    "items": {
+                        "type": "integer",
+                        "format": "uint8",
+                        "minimum": 0,
+                        "maximum": 255
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "The color of the effect a hit on the note leaves, in place of the color the judgment gives it; RPE's\n`tintHitEffects` (D332)."
+                },
                 "extensions": {
                     "$ref": "#/$defs/Extensions",
                     "description": "Extension data."

@@ -22,6 +22,8 @@ fn ring(id: u64, kind: RingNoteKind) -> RingNote {
 
 fn line_note(id: u64, kind: LineNoteKind, end: i64) -> LineNote {
     LineNote {
+        tint: None,
+        hit_effect_tint: None,
         id: ObjectId(id),
         kind,
         beat: Rational::ONE,

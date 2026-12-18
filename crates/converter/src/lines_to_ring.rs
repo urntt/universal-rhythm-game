@@ -56,6 +56,8 @@ fn looks_default(note: &LineNote) -> bool {
         && note.y_offset == 0.0
         && note.alpha >= 255.0
         && note.hitsound.is_none()
+        && note.tint.is_none()
+        && note.hit_effect_tint.is_none()
 }
 
 fn lane_of(u: f64) -> u8 {
@@ -229,7 +231,7 @@ impl Code {
             ),
             Self::Looks => (
                 ChangeKind::Cosmetic,
-                format!("{count} note(s) on line {line} lost their side, speed, size or opacity"),
+                format!("{count} note(s) on line {line} lost their side, speed, size, opacity or tint"),
             ),
         }
     }

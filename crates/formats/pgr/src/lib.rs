@@ -338,6 +338,8 @@ impl Reader {
                 number(object, "speed").unwrap_or(1.0)
             };
             let note = LineNote {
+                tint: None,
+                hit_effect_tint: None,
                 id: ObjectId(0),
                 kind,
                 beat,

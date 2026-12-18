@@ -28,6 +28,9 @@
 //!   beat, and any other value draws them as usual.
 //! - A note that shares its time with another note, on any line and fake or not, is marked [`DrawnNote::is_each`],
 //!   which Phira draws with its highlighted image when its "double hint" setting is on (D316).
+//! - A note's [`tint`](LineNote::tint) multiplies its image and its [`hit_effect_tint`](LineNote::hit_effect_tint)
+//!   colors its hit effects in place of the judgment's color, as Phira draws RPE's `tint` and `tintHitEffects`
+//!   (D332).
 //! - Notes are listed in the order they are drawn: Holds, then Drags, then Taps, then Flicks, each by their line's
 //!   `z_order`.
 //! - A hit leaves an effect where it was made, as Phira's hit effects ([`LineScene::effects`], D317): a Tap, Drag
@@ -51,7 +54,9 @@ use urg_playback::Timeline;
 use urg_urc::Chart;
 use urg_urc::ObjectId;
 use urg_urc::animation::{LineLook, LinePose, Poser, ease, look};
-use urg_urc::line::{ControlPoint, Easing, EventValue, JudgeLine, LineNoteKind, LinePlayfield, LineSide, NOTE_WIDTH};
+use urg_urc::line::{
+    ControlPoint, Easing, EventValue, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide, NOTE_WIDTH,
+};
 use urg_urc::scroll::Scroll;
 
 use crate::Visuals;
@@ -258,6 +263,8 @@ pub struct DrawnNote {
     pub hold: Option<HoldShape>,
     /// Whether another note, on any line, is at the same time, as Phira marks notes it highlights (D316).
     pub is_each: bool,
+    /// The color the note is multiplied by, as red, green and blue ([`LineNote::tint`], D332).
+    pub tint: Option<[u8; 3]>,
 }
 
 /// A note hit in play, for [`LineScene::effects`].
@@ -289,6 +296,9 @@ pub struct DrawnEffect {
     pub rotation: f64,
     /// Whether it was left by a Perfect rather than a Good, which Phira draws in another color.
     pub is_perfect: bool,
+    /// The color the note gives its hit effects in place of the judgment's, as red, green and blue
+    /// ([`LineNote::hit_effect_tint`], D332).
+    pub tint: Option<[u8; 3]>,
     /// How far through its life it is, from 0 as it is left to just below 1.
     pub progress: f64,
 }
@@ -501,11 +511,11 @@ impl LineScene {
             let first = ((at - life - hit.from) / interval).floor().max(0.0);
             left = hit.from + first * interval;
             while left < end || left == hit.from && left <= at {
-                self.push_effect(effects, at, life, line, note.id, note.position_x, note.side, left, hit);
+                self.push_effect(effects, at, life, line, note, left, hit);
                 left += interval;
             }
         } else {
-            self.push_effect(effects, at, life, line, note.id, note.position_x, note.side, left, hit);
+            self.push_effect(effects, at, life, line, note, left, hit);
         }
     }
 
@@ -516,9 +526,7 @@ impl LineScene {
         at: f64,
         life: f64,
         line: usize,
-        id: ObjectId,
-        along: f64,
-        side: LineSide,
+        note: &LineNote,
         left: f64,
         hit: &Hit,
     ) {
@@ -528,15 +536,16 @@ impl LineScene {
         }
         let beat = Rational::from_f64_decimal(self.timeline.beat_at(left)).unwrap_or(Rational::ZERO);
         let pose = self.poser.pose(line, beat);
-        let (x, y) = pose.point(along, 0.0);
-        let turn = if side == LineSide::Below { 180.0 } else { 0.0 };
+        let (x, y) = pose.point(note.position_x, 0.0);
+        let turn = if note.side == LineSide::Below { 180.0 } else { 0.0 };
         effects.push(DrawnEffect {
             line,
-            id,
+            id: note.id,
             x,
             y,
             rotation: pose.rotation + turn,
             is_perfect: hit.is_perfect,
+            tint: note.hit_effect_tint,
             progress,
         });
     }
@@ -774,6 +783,7 @@ impl NoteContext<'_> {
             opacity: opacity.min(1.0),
             hold,
             is_each: scene.is_each,
+            tint: note.tint,
         })
     }
 }

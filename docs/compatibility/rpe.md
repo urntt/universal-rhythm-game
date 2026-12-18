@@ -18,7 +18,7 @@ Re:PhiEdit 导出的 JSON 谱面。
 | 控制曲线 | `alphaControl`、`posControl`、`sizeControl`、`yControl`、`skewControl` | 对应 URC 的 `controls`。RPE 在每条线上写的默认曲线（`x` 为 0 和 9999999 两个点，取值不变）读作空曲线；含其他字段或未知缓动的曲线原样存入扩展字段。RPE 中一个点的 `easing` 是从前一个点到这个点的缓动（按 Phira 的播放行为，D294），URC 的 `curve` 是到下一个点的缓动，所以读取时每个点取下一个点的 `easing`，第一个点的 `easing` 不影响画面，不保留；写出时反过来，第一个点写线性。写出时空曲线写成 RPE 的默认曲线 |
 | 缓动 | `easingType` 1–29、`easingLeft/Right`、`bezier` + `bezierPoints` | `0` 视为线性 |
 | 音符 | `type` 1–4（Tap、Hold、Flick、Drag） | `above` 为 1 时在上方，其他值在下方 |
-| 音符属性 | `positionX`、`isFake`、`speed`、`size`、`yOffset`、`judgeArea`、`visibleTime`、`alpha`、`hitsound` | `judgeArea` 为 1 时导出省略 |
+| 音符属性 | `positionX`、`isFake`、`speed`、`size`、`yOffset`、`judgeArea`、`visibleTime`、`alpha`、`hitsound`、`tint`、`tintHitEffects`（D332；Phira 读不出的颜色原样存入扩展字段） | `judgeArea` 为 1 时导出省略 |
 
 默认贴图 `line.png` 读作“无贴图”。`linkgroup` 为 0 时省略。浮点数按最短十进制表示换算为有理数，避免 `0.1` 之类的数值在往返中变形。
 

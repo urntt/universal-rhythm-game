@@ -9,7 +9,7 @@
 //! - every object ID, with a line's parent given by the parent's place among the lines instead;
 //! - how a tap is drawn (round or star), whether a slide head is drawn as a star or a tap, and Touch fireworks;
 //! - line names, textures and their GIF events, the part of the game screen a line carries, draw order, colors, text
-//!   events, and the drawn size and hit sound of line notes;
+//!   events, and the drawn size, hit sound and tints of line notes;
 //! - time signatures, which only decide where bar lines are drawn (D233);
 //! - extension data, which holds what URG does not model and so does not play, such as the difficulty number and
 //!   version a source format wrote.
@@ -160,6 +160,8 @@ fn playable(chart: &Chart) -> Value {
                 // Only how wide the note is drawn; `judge_area` is how wide it is judged.
                 note.size = 1.0;
                 note.hitsound = None;
+                note.tint = None;
+                note.hit_effect_tint = None;
             }
             line.notes.sort_by_cached_key(|note| canonical(&to_json(note)));
         }

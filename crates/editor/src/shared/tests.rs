@@ -208,6 +208,8 @@ fn lined_song() -> Document {
     }
     let expert = document.charts[1].lines.as_mut().expect("lines");
     expert.lines[0].notes.push(urg_urc::line::LineNote {
+        tint: None,
+        hit_effect_tint: None,
         id: urg_urc::ObjectId(20),
         kind: urg_urc::line::LineNoteKind::Tap,
         beat: Rational::from(4),

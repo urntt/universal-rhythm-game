@@ -216,7 +216,8 @@ fn loss_message(code: &str, count: usize) -> String {
             )
         }
         "pec.export.note_looks" => format!(
-            "{count} note(s) lost their judgment width, height offset, visible time, opacity, hit sound or extensions"
+            "{count} note(s) lost their judgment width, height offset, visible time, opacity, hit sound, tints or \
+             extensions"
         ),
         _ => format!("{count} item(s) could not be written"),
     }
@@ -446,6 +447,8 @@ fn write_note(text: &mut String, index: usize, note: &LineNote, beats: &mut Beat
         || note.visible_time < 999_999.0
         || note.alpha != 255.0
         || note.hitsound.is_some()
+        || note.tint.is_some()
+        || note.hit_effect_tint.is_some()
         || !note.extensions.is_empty()
     {
         beats.losses.add("pec.export.note_looks", note.id.0);
@@ -651,6 +654,8 @@ mod tests {
     fn notes_are_written_after_the_lines_with_their_speed_and_size() {
         let mut target = line(Vec::new());
         let note = |id, kind, beat_value: Rational| LineNote {
+            tint: None,
+            hit_effect_tint: None,
             id: ObjectId(id),
             kind,
             beat: beat_value,

@@ -41,6 +41,8 @@ fn line(parent: Option<ObjectId>, notes: Vec<LineNote>) -> JudgeLine {
 
 fn line_note(beat: i64, x: f64) -> LineNote {
     LineNote {
+        tint: None,
+        hit_effect_tint: None,
         id: ObjectId(0),
         kind: LineNoteKind::Tap,
         beat: Rational::from(beat),

@@ -33,6 +33,8 @@ fn tap(id: u64, at: i64) -> RingNote {
 
 fn line_note(id: u64, at: i64, end: i64) -> LineNote {
     LineNote {
+        tint: None,
+        hit_effect_tint: None,
         id: ObjectId(id),
         kind: if end > at {
             LineNoteKind::Hold

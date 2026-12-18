@@ -114,6 +114,8 @@ fn note(spec: &NoteSpec, id: u64, full: bool) -> LineNote {
         beat
     };
     LineNote {
+        tint: None,
+        hit_effect_tint: None,
         id: ObjectId(id),
         kind: spec.kind,
         beat,

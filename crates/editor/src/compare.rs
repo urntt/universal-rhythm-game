@@ -484,6 +484,8 @@ mod tests {
     #[test]
     fn moved_line_notes_are_changes() {
         let note = LineNote {
+            tint: None,
+            hit_effect_tint: None,
             id: ObjectId(10),
             kind: LineNoteKind::Tap,
             beat: Rational::from(1),

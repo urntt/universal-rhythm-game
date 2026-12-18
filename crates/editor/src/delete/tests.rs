@@ -22,6 +22,8 @@ fn ramp(from: f64, to: f64) -> Event {
 
 fn note(id: u64) -> LineNote {
     LineNote {
+        tint: None,
+        hit_effect_tint: None,
         id: ObjectId(id),
         kind: LineNoteKind::Tap,
         beat: Rational::ONE,

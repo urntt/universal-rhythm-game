@@ -236,7 +236,7 @@ fn loss_message(code: &str, count: usize) -> String {
         }
         "pgr.export.note_looks" => format!(
             "{count} note(s) lost their size, judgment width, height offset, visible time, opacity, hit sound, hold \
-             speed or extensions"
+             speed, tints or extensions"
         ),
         _ => format!("{count} item(s) could not be written"),
     }
@@ -417,6 +417,8 @@ fn has_lost_looks(note: &LineNote) -> bool {
         || note.visible_time < 999_999.0
         || note.alpha != 255.0
         || note.hitsound.is_some()
+        || note.tint.is_some()
+        || note.hit_effect_tint.is_some()
         || (note.kind == LineNoteKind::Hold && note.speed != 1.0)
         || !note.extensions.is_empty()
 }
@@ -675,6 +677,8 @@ mod tests {
 
     fn note(kind: LineNoteKind, start: i64, end: i64) -> LineNote {
         LineNote {
+            tint: None,
+            hit_effect_tint: None,
             id: ObjectId(2),
             kind,
             beat: beat(start),

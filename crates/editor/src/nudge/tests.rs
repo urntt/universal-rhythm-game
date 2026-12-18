@@ -31,6 +31,8 @@ fn tap(id: u64, at: &str) -> RingNote {
 
 fn hold(id: u64, start: &str, end: &str) -> LineNote {
     LineNote {
+        tint: None,
+        hit_effect_tint: None,
         id: ObjectId(id),
         kind: LineNoteKind::Hold,
         beat: beat(start),

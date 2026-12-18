@@ -97,6 +97,8 @@ fn constant(start: Rational, end: Rational, value: f64) -> Event {
 
 fn line_note(id: ObjectId, kind: LineNoteKind, beat: Rational, end_beat: Rational, x: f64) -> LineNote {
     LineNote {
+        tint: None,
+        hit_effect_tint: None,
         id,
         kind,
         beat,

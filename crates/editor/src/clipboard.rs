@@ -322,6 +322,8 @@ mod tests {
 
     fn line_note(id: u64, beat: i64) -> LineNote {
         LineNote {
+            tint: None,
+            hit_effect_tint: None,
             id: ObjectId(id),
             kind: LineNoteKind::Hold,
             beat: Rational::from(beat),

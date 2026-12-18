@@ -232,11 +232,13 @@ fn lines_frame(
         if is_outside || note.opacity <= 0.0 {
             continue;
         }
-        let color = match note.kind {
-            LineNoteKind::Tap | LineNoteKind::Hold => "#0ac3ff",
-            LineNoteKind::Drag => "#f0ed69",
-            LineNoteKind::Flick => "#fe4365",
+        let base = match note.kind {
+            LineNoteKind::Tap | LineNoteKind::Hold => [0x0a, 0xc3, 0xff],
+            LineNoteKind::Drag => [0xf0, 0xed, 0x69],
+            LineNoteKind::Flick => [0xfe, 0x43, 0x65],
         };
+        // As in Phira, a tint multiplies the note's own colors (D332).
+        let color = hex(note.tint.map_or(base, |tint| multiply(base, tint)));
         let outline = if note.is_each {
             r##" stroke="#ffd700" stroke-width="3""##
         } else {
@@ -282,7 +284,13 @@ fn lines_frame(
     }
     let radius = NOTE_WIDTH * width / 4.0;
     for effect in effects {
-        let color = if effect.is_perfect { "#feffa9" } else { "#a2eeff" };
+        let judged = if effect.is_perfect {
+            [0xfe, 0xff, 0xa9]
+        } else {
+            [0xa2, 0xee, 0xff]
+        };
+        // As in Phira, a note's hit effect tint takes the place of the judgment's color (D332).
+        let color = hex(effect.tint.unwrap_or(judged));
         let _ = write!(
             svg,
             concat!(
@@ -803,6 +811,12 @@ fn hex([red, green, blue]: [u8; 3]) -> String {
     format!("#{red:02x}{green:02x}{blue:02x}")
 }
 
+/// Two colors multiplied channel by channel, as a tint multiplies what it is laid on.
+fn multiply(base: [u8; 3], tint: [u8; 3]) -> [u8; 3] {
+    // Each product is at most 255 × 255, so the rounded quotient fits a channel.
+    std::array::from_fn(|channel| ((u32::from(base[channel]) * u32::from(tint[channel]) + 127) / 255) as u8)
+}
+
 /// `text` with the characters that mean something in XML written as entities.
 fn escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
@@ -839,6 +853,52 @@ mod tests {
             "{}",
             texture.href
         );
+    }
+
+    #[test]
+    fn tinted_notes_and_their_hit_effects_take_the_tint() {
+        use urg_urc::ChartFormat;
+        let note = |time: u32, tint: &str| {
+            format!(
+                r#"{{"type": 1, "startTime": [{time}, 0, 1], "endTime": [{time}, 0, 1], "positionX": 0, "above": 1,
+                    "isFake": 0, "speed": 1, "size": 1, "yOffset": 0, "visibleTime": 999, "alpha": 255{tint}}}"#
+            )
+        };
+        let json = format!(
+            r#"{{"META": {{"RPEVersion": 150, "offset": 0}}, "BPMList": [{{"bpm": 120, "startTime": [0, 0, 1]}}],
+                "judgeLineList": [{{"eventLayers": [{{"speedEvents": [{{"start": 1, "end": 1,
+                "startTime": [0, 0, 1], "endTime": [0, 0, 1]}}]}}], "notes": [{}, {}]}}]}}"#,
+            note(2, r#", "tint": [255, 0, 128], "tintHitEffects": [1, 2, 3]"#),
+            note(3, ""),
+        );
+        let chart = urg_format_rpe::Rpe
+            .import(json.as_bytes())
+            .expect("the chart reads")
+            .document
+            .charts
+            .remove(0);
+        let scene = crate::lines::LineScene::new(&chart).expect("the chart has lines");
+        let (width, height) = scene.canvas_size();
+        let svg = lines_svg(&scene.auto_frame(0.0), &[], width, height, &[None]);
+        assert!(svg.contains(r##"fill="#0a0080""##), "the tinted Tap: {svg}");
+        assert!(svg.contains(r##"fill="#0ac3ff""##), "the other Tap: {svg}");
+        // The notes are hit at 1 and 1.5 seconds.
+        let effects = |at: f64| {
+            lines_svg(
+                &scene.auto_frame(at),
+                &scene.auto_effects(at, 1.0),
+                width,
+                height,
+                &[None],
+            )
+        };
+        let svg = effects(1.2);
+        assert!(svg.contains(r##"stroke="#010203""##), "the tinted effect: {svg}");
+        assert!(!svg.contains(r##"stroke="#feffa9""##), "{svg}");
+        let svg = effects(1.6);
+        assert!(svg.contains(r##"stroke="#feffa9""##), "the other effect: {svg}");
+        assert_eq!(multiply([255, 128, 1], [255, 255, 255]), [255, 128, 1]);
+        assert_eq!(multiply([200, 100, 50], [128, 0, 255]), [100, 0, 50]);
     }
 
     #[test]

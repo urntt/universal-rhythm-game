@@ -73,7 +73,7 @@ Phira 遇到不认识的音符种类、字段缺失或类型不对时整张谱�
 | `pgr.export.controls` | 丢失按位置变化的音符控制曲线 |
 | `pgr.export.line_looks` | 丢失判定线名称、贴图、附着的界面元素、绘制顺序、遮挡设置、BPM 倍率或扩展字段 |
 | `pgr.export.fake_notes` | 官方谱面没有假音符，已删除 |
-| `pgr.export.note_looks` | 丢失音符的大小、判定宽度、高度偏移、可见时间、不透明度、打击音效、Hold 流速或扩展字段 |
+| `pgr.export.note_looks` | 丢失音符的大小、判定宽度、高度偏移、可见时间、不透明度、打击音效、Hold 流速、染色或扩展字段 |
 
 ## Phira 谱面包中的官方谱面
 

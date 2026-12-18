@@ -25,6 +25,8 @@ fn key(number: u8) -> Key {
 
 fn line_note(id: u64, at: i64, kind: LineNoteKind, is_fake: bool, side: LineSide) -> LineNote {
     LineNote {
+        tint: None,
+        hit_effect_tint: None,
         id: ObjectId(id),
         kind,
         beat: Rational::from(at),

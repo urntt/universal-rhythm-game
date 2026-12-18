@@ -63,6 +63,8 @@ fn tap(key: u8, beat: i64) -> RingNote {
 
 fn line_note(beat: i64) -> LineNote {
     LineNote {
+        tint: None,
+        hit_effect_tint: None,
         id: ObjectId(0),
         kind: LineNoteKind::Tap,
         beat: Rational::from(beat),

@@ -252,6 +252,14 @@ pub struct LineNote {
     /// A custom hit sound, as a resource path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hitsound: Option<String>,
+    /// A color the note is multiplied by as it is drawn, as red, green and blue from 0 to 255; RPE's `tint` (D332).
+    /// Without one the note is drawn in its own colors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint: Option<[u8; 3]>,
+    /// The color of the effect a hit on the note leaves, in place of the color the judgment gives it; RPE's
+    /// `tintHitEffects` (D332).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hit_effect_tint: Option<[u8; 3]>,
     /// Extension data.
     #[serde(default, skip_serializing_if = "Extensions::is_empty")]
     pub extensions: Extensions,

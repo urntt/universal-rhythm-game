@@ -389,6 +389,8 @@ impl Importer {
             Some(Value::String(text)) if !text.is_empty() => Some(text),
             _ => None,
         };
+        let tint = take_rgb(&mut map, "tint");
+        let hit_effect_tint = take_rgb(&mut map, "tintHitEffects");
         let note = LineNote {
             id,
             kind,
@@ -404,6 +406,8 @@ impl Importer {
             visible_time: take_f64(&mut map, "visibleTime", 999_999.0),
             alpha: take_f64(&mut map, "alpha", 255.0),
             hitsound,
+            tint,
+            hit_effect_tint,
             extensions: extensions_from(map),
         };
         self.source_map
@@ -1043,6 +1047,24 @@ fn value_json(value: &EventValue) -> Value {
     }
 }
 
+/// Takes a color Phira reads as three whole numbers from 0 to 255 (D332). Anything else stays in `map`, to be kept as
+/// it was; `null` is taken as no color.
+fn take_rgb(map: &mut Map<String, Value>, key: &str) -> Option<[u8; 3]> {
+    let read = match map.get(key)? {
+        Value::Null => None,
+        Value::Array(items) if items.len() == 3 => {
+            let mut rgb = [0; 3];
+            for (channel, item) in rgb.iter_mut().zip(items) {
+                *channel = item.as_u64().and_then(|value| u8::try_from(value).ok())?;
+            }
+            Some(rgb)
+        }
+        _ => return None,
+    };
+    map.shift_remove(key);
+    read
+}
+
 fn event_json(event: &Event, triples: &mut Triples) -> Value {
     let mut map = preserved(&event.extensions);
     let bezier = event.easing.bezier;
@@ -1074,6 +1096,12 @@ fn note_json(note: &LineNote, triples: &mut Triples) -> Value {
     map.insert("endTime".into(), triples.write(note.end_beat));
     if let Some(hitsound) = &note.hitsound {
         map.insert("hitsound".into(), Value::String(hitsound.clone()));
+    }
+    if let Some(tint) = note.tint {
+        map.insert("tint".into(), Value::from(tint.to_vec()));
+    }
+    if let Some(tint) = note.hit_effect_tint {
+        map.insert("tintHitEffects".into(), Value::from(tint.to_vec()));
     }
     map.insert("isFake".into(), Value::from(i64::from(note.is_fake)));
     #[allow(clippy::float_cmp)]
@@ -1124,7 +1152,8 @@ mod tests {
                   "paintEvents": [{"start": 1, "end": 1}]},
      "notes": [
        {"above": 1, "alpha": 255, "endTime": [1,0,1], "isFake": 0, "positionX": -100.5, "size": 1.0, "speed": 1.0,
-        "startTime": [1,0,1], "type": 1, "visibleTime": 999999.0, "yOffset": 0.0, "tint": [255, 255, 255]},
+        "startTime": [1,0,1], "type": 1, "visibleTime": 999999.0, "yOffset": 0.0, "tint": [255, 128, 0],
+        "tintHitEffects": [1, 2, 300]},
        {"above": 2, "alpha": 128, "endTime": [3,1,2], "isFake": 1, "positionX": 0.0, "size": 1.5, "speed": 2.0,
         "startTime": [2,0,1], "type": 2, "visibleTime": 1.0, "yOffset": 10.0, "hitsound": "a.wav"}
      ],
@@ -1161,7 +1190,16 @@ mod tests {
         assert_eq!(notes[1].side, LineSide::Below);
         assert_eq!(lines[1].notes[0].beat, Rational::new(1, 3).unwrap());
         assert_eq!(lines[1].notes[1].kind, LineNoteKind::Flick);
-        assert!(notes[0].extensions.object(FORMAT_ID).unwrap().contains_key("tint"));
+        assert_eq!(notes[0].tint, Some([255, 128, 0]));
+        // Phira cannot read 300 as a color channel, so it is kept as it was.
+        assert_eq!(notes[0].hit_effect_tint, None);
+        assert!(
+            notes[0]
+                .extensions
+                .object(FORMAT_ID)
+                .unwrap()
+                .contains_key("tintHitEffects")
+        );
         assert_eq!(
             output.source_map.get("chart", notes[1].id.0),
             Some(&Location::Path("judgeLineList[0].notes[1]".into()))

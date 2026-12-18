@@ -73,7 +73,7 @@ fn loss_message(code: &str, count: usize) -> String {
         "pbc.export.text" => format!("{count} line(s) have both an image and text; PBC lines have one, the image"),
         "pbc.export.line_looks" => format!("{count} line(s) lost their name, BPM factor or extensions"),
         "pbc.export.note_looks" => {
-            format!("{count} note(s) lost their judgment width, hit sound or extensions")
+            format!("{count} note(s) lost their judgment width, hit sound, tints or extensions")
         }
         _ => format!("{count} item(s) could not be written"),
     }
@@ -610,7 +610,12 @@ fn anim_value(anim: &Anim<f32>, time: u32) -> f64 {
 
 fn note(note: &LineNote, height: &Anim<f32>, clock: &mut Clock<'_>) -> decode::Note {
     clock.object = Some(note.id.0);
-    if note.judge_area != 1.0 || note.hitsound.is_some() || !note.extensions.is_empty() {
+    if note.judge_area != 1.0
+        || note.hitsound.is_some()
+        || note.tint.is_some()
+        || note.hit_effect_tint.is_some()
+        || !note.extensions.is_empty()
+    {
         clock.losses.add("pbc.export.note_looks", clock.object);
     }
     let time = clock.ms(note.beat);

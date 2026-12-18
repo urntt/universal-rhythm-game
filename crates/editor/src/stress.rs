@@ -218,6 +218,8 @@ pub fn stress(settings: &Stress) -> Result<Document, StressError> {
                         beat
                     };
                     lines[next_line].notes.push(LineNote {
+                        tint: None,
+                        hit_effect_tint: None,
                         id: id(),
                         kind,
                         beat,

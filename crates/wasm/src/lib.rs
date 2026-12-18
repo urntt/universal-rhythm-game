@@ -4552,6 +4552,7 @@ pub fn line_frame(
                     has_head: hold.has_head,
                 }),
                 is_each: note.is_each,
+                tint: note.tint,
             })
             .collect(),
     })
@@ -4612,6 +4613,7 @@ pub fn line_effects(
             y: effect.y,
             rotation: effect.rotation,
             is_perfect: effect.is_perfect,
+            tint: effect.tint,
             progress: effect.progress,
         })
         .collect())
@@ -4938,6 +4940,8 @@ pub struct DrawnNoteView {
     pub hold: Option<HoldView>,
     /// Whether another note, on any line, is at the same time, which Phira highlights (D316).
     pub is_each: bool,
+    /// The color the note's image is multiplied by, as `[red, green, blue]` from 0 to 255, `null` for none (D332).
+    pub tint: Option<[u8; 3]>,
 }
 
 /// A hit effect as it is drawn, as [`line_effects`] gives it (D317).
@@ -4955,6 +4959,9 @@ pub struct DrawnEffectView {
     pub rotation: f64,
     /// Whether a Perfect left it rather than a Good.
     pub is_perfect: bool,
+    /// The color the note gives its effects in place of the judgment's, as `[red, green, blue]`, `null` for none
+    /// (D332).
+    pub tint: Option<[u8; 3]>,
     /// How far through its life it is, from 0 to just below 1.
     pub progress: f64,
 }

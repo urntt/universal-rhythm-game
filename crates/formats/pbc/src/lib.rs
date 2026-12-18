@@ -562,6 +562,8 @@ impl Converter {
             }
         };
         Ok(LineNote {
+            tint: None,
+            hit_effect_tint: None,
             id: ObjectId(0),
             kind,
             beat,

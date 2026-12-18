@@ -359,6 +359,7 @@
 | D329 | 判定线 GIF 贴图按 RPE 的 `gifEvents` 播放：URC 新增 `extended.gif`（可选事件列表，数值为 0 到 1 的播放进度，空列表也表示播放），RPE 读写保留 `gifEvents`；画图时有 `gif` 的线在事件之前、之间和之后按动图自身速度循环播放（之后从上一事件的终值接着播），事件期间按缓动插值的进度取帧，没有 `gif` 时只画第一帧。多帧 GIF 按处置方式合成为每帧 PNG 嵌入。PBC 不支持动图贴图，导出时报告 `pbc.export.gif`；内容哈希不含 `gif` | 按 Phira 的行为（`parse_gif_events` 与 `GifFrames`）实现，保证 `urg frame` 画出的帧与 Phira 一致。动图进度只改变外观，不影响判定，所以不进内容哈希 | 已实现 |
 | D330 | 判定线附着的界面元素进入 URC：判定线新增 `attach_ui`（`pause`、`combo_number`、`combo`、`score`、`bar`、`name`、`level`），RPE 读写 `attachUI`（Phira 不认识的名称原样存入扩展字段），PBC 读写 `attach_ui` 改用这个字段，不再存在 `pbc.attachUi` 扩展中；画图时与 Phira 一样不画附着线和它的音符；官方 JSON 与 PEC 写出时计入 `line_looks` 损失；内容哈希不含此项 | 之前只有 PBC 用扩展字段保存，RPE 与 PBC 互转时丢失。Phira 对两种格式的处理相同（`attach_ui` 在线列表中去掉这条线，界面元素按线的位置、旋转、缩放、不透明度和颜色画出），作为常规的 RPE 字段应当完全支持。URG 目前不画游戏界面，所以只画出“线和音符不出现”这一部分，界面元素随线变换留给播放器 | 已实现 |
 | D331 | RPE 流速事件的缓动保持按缓动后的流速积分（D245 的现有算法），不改为 Phira 默认的线性流速，也不实现 `RPEVersion` < 170 的旧版算法；在 RPE 兼容说明中列出三种算法的差别 | 按缓动积分与 RPE 1.7 起的编辑器及 Phira 可选的“RPE 1.7 流速”一致，是谱师在编辑器里看到的效果；Phira 默认忽略缓动，只在流速事件带非线性缓动时有区别。旧版算法在非线性缓动下的流速不是常见缓动曲线，URC 无法直接表示，需要时再加。待用户确认是否改为跟随 Phira 默认 | 已实现 |
+| D332 | 音符染色进入 URC：判定线音符新增 `tint` 与 `hit_effect_tint`（`[r, g, b]`，0～255），RPE 读写 `tint` 与 `tintHitEffects`（Phira 读不出的值原样存入扩展字段）；画图时音符颜色乘上 `tint`，打击特效改用 `hit_effect_tint`，网页库的帧与特效带出 `tint`；PBC、官方 JSON、PEC 写出时计入 `note_looks` 损失，转圆环式时计入外观损失；内容哈希不含染色 | Phira 读取并绘制这两个字段（音符贴图乘颜色，特效颜色代替 Perfect、Good 的颜色），之前只保存在扩展字段中，画面和网页库都看不到。PBC 不保存音符颜色（Phira 读 PBC 时一律为白色），所以写出时报告损失。染色只改外观，与音符大小、打击音一样不进内容哈希 | 已实现 |
 
 ## 参考项目
 

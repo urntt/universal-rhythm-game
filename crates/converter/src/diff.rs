@@ -580,6 +580,8 @@ mod tests {
     fn note(id: u64, beat: i64, x: f64) -> LineNote {
         let beat = Rational::from_integer(beat);
         LineNote {
+            tint: None,
+            hit_effect_tint: None,
             id: ObjectId(id),
             kind: LineNoteKind::Tap,
             beat,
