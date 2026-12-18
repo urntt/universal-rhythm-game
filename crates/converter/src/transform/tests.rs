@@ -933,3 +933,41 @@ fn simplify_keeps_one_straight_path_per_slide() {
     assert_eq!(slides, [vec![SlideShape::Straight], vec![SlideShape::Straight]]);
     assert!(urg_urc::validate::validate(&document).is_empty());
 }
+
+#[test]
+fn every_change_counts_the_notes_it_cannot_read_and_leaves_them() {
+    // The last note is not Simai the reader understands, so it is kept as written.
+    let chart = || {
+        Simai
+            .import(b"&first=0\n&inote_5=(120){4}1,2-6[4:1],B1,9z9,E\n")
+            .expect("the chart reads")
+            .document
+            .charts
+            .remove(0)
+    };
+    let raw = |chart: &Chart| {
+        chart
+            .ring
+            .as_ref()
+            .expect("a ring")
+            .notes
+            .iter()
+            .find(|note| matches!(note.kind, RingNoteKind::Raw { .. }))
+            .cloned()
+            .expect("the raw note stays")
+    };
+    let before = raw(&chart());
+    let changes: [fn(&mut Chart) -> super::Applied; 6] = [
+        |chart| super::shuffle(chart, 7),
+        |chart| super::phrase_shuffle(chart, 7, urg_core::Rational::ONE),
+        |chart| super::random_types(chart, 7),
+        |chart| super::change_notes(chart, super::NoteChange::AllBreak),
+        |chart| super::change_notes(chart, super::NoteChange::TouchToTap),
+        |chart| apply(chart, Transform::Rotate { steps: 2 }).expect("turns"),
+    ];
+    for (index, change) in changes.into_iter().enumerate() {
+        let mut changed = chart();
+        assert_eq!(change(&mut changed).raw_notes, 1, "change {index}");
+        assert_eq!(raw(&changed), before, "change {index}");
+    }
+}

@@ -527,6 +527,87 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_mod_is_named_as_its_json_tag_and_has_a_kind() {
+        let mods = [
+            Mod::MirrorLeftRight,
+            Mod::MirrorUpDown,
+            Mod::Rotate { steps: 1 },
+            Mod::Random { seed: 1 },
+            Mod::Shuffle { seed: 1 },
+            Mod::PhraseShuffle { seed: 1 },
+            Mod::RandomTypes { seed: 1 },
+            Mod::LineSway { seed: 1 },
+            Mod::DynamicSpeed { seed: 1 },
+            Mod::Rate {
+                rate: 1.5,
+                nightcore: false,
+            },
+            Mod::NoteSpeed { scale: 2.0 },
+            Mod::Hidden,
+            Mod::Sudden,
+            Mod::FadeOut,
+            Mod::FadeIn,
+            Mod::Strict {
+                level: Strictness::Normal,
+            },
+            Mod::TouchArea { scale: 0.5 },
+            Mod::Windows { scale: 0.5 },
+            Mod::LineColor,
+            Mod::NoteSize { scale: 1.0 },
+            Mod::Rainbow,
+            Mod::NoShaders,
+            Mod::HideLines,
+            Mod::HideSlideTracks,
+            Mod::TouchHighlight,
+            Mod::AutoPlay,
+            Mod::HumanPlay { seed: 1, spread: 0.01 },
+            Mod::AutoNotes {
+                kinds: AutoKinds::default(),
+            },
+            Mod::RingAuto {
+                touches: false,
+                slides: false,
+            },
+            Mod::AutoPilot,
+            Mod::AllBreak,
+            Mod::AllEx,
+            Mod::AllTouch,
+            Mod::NoSlideHeads,
+            Mod::TouchToTap,
+            Mod::Simplify,
+            Mod::BreakFlick,
+            Mod::SlideFlick { at: SlidePart::Head },
+            Mod::Practice,
+        ];
+        let mut names = std::collections::BTreeSet::new();
+        for one in &mods {
+            let json = serde_json::to_value(one).expect("a mod is JSON");
+            assert_eq!(json["mod"], one.name(), "{json}");
+            assert!(names.insert(one.name()), "{} is named once", one.name());
+            assert_ne!(one.category(), Category::Unknown, "{}", one.name());
+        }
+        // Mods that change nothing, or make the run harder, still count toward the best.
+        for kept in [
+            Mod::AutoNotes {
+                kinds: AutoKinds::default(),
+            },
+            Mod::RingAuto {
+                touches: false,
+                slides: false,
+            },
+            Mod::TouchArea { scale: 0.5 },
+            Mod::Rate {
+                rate: 1.5,
+                nightcore: false,
+            },
+        ] {
+            assert!(!kept.makes_easier(), "{}", kept.name());
+        }
+        let unknown = Mod::Unknown { name: "other".into() };
+        assert_eq!((unknown.name(), unknown.category()), ("unknown", Category::Unknown));
+    }
+
+    #[test]
     fn hiding_mods_say_what_they_leave_out() {
         let mods = [Mod::HideLines, Mod::Hidden];
         assert!(hides_lines(&mods));
