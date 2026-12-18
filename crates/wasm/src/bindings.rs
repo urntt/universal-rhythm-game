@@ -2000,6 +2000,33 @@ impl JsChart {
         Ok(u32::try_from(moved).unwrap_or(u32::MAX))
     }
 
+    /// Sets properties on the selected notes of the chart with the ID `chart`, or the first chart, as one undoable
+    /// step called `label` (D255), and returns how many notes changed; when none does, no step is added. `selection`
+    /// is JSON as `copy` takes it; notes of selected lines change only when they are selected themselves. `change` is
+    /// JSON `{ring?, line?}` naming only the properties to set: `ring` takes `is_break`, `is_ex`, `is_mine`,
+    /// `slide_break` (the paths of slides), `tap_style` (`"ring"`, `"star"` or `"rotating_star"`, taps only) and
+    /// `firework` (touches only); `line` takes `kind` (`"tap"`, `"hold"`, `"flick"` or `"drag"`; only a note with a
+    /// length becomes a hold, and other kinds drop the length), `side` (`"above"` or `"below"`), `is_fake`,
+    /// `position_x`, `speed`, `size`, `judge_area`, `y_offset`, `visible_time`, `alpha` (0 to 255) and `hitsound` (a
+    /// resource path, or `null` for the default sound). Throws for JSON that cannot be read, an unknown property, an
+    /// ID the chart does not have, a number out of range or a note without a length made a hold.
+    #[wasm_bindgen(js_name = changeProperties)]
+    pub fn change_properties(
+        &mut self,
+        label: &str,
+        selection: &str,
+        change: &str,
+        chart: Option<String>,
+    ) -> Result<u32, JsError> {
+        let selection = serde_json::from_str(selection).map_err(|error| js_error(&crate::ApiError::ClipJson(error)))?;
+        let change = serde_json::from_str(change).map_err(|error| js_error(&crate::ApiError::PropertiesJson(error)))?;
+        let changed = self
+            .0
+            .change_properties(label, chart.as_deref(), &selection, &change)
+            .map_err(|error| js_error(&error))?;
+        Ok(u32::try_from(changed).unwrap_or(u32::MAX))
+    }
+
     /// Mirrors or rotates the selected notes and judgment lines of the chart with the ID `chart`, or the first chart,
     /// as one undoable step called `label` (D250). `selection` is JSON as `copy` takes it and `transform` JSON as
     /// `transform` takes it; a selected line takes the lines that follow it, and lines turn only by half circles.

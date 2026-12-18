@@ -217,6 +217,12 @@ pub enum ApiError {
     /// The selection cannot be deleted so (D253).
     #[error(transparent)]
     Delete(#[from] urg_editor::delete::DeleteError),
+    /// A property change is not JSON as `urg_editor::properties::Change` (D255).
+    #[error("invalid property change: {0}")]
+    PropertiesJson(serde_json::Error),
+    /// The selected notes cannot take the property change (D255).
+    #[error(transparent)]
+    Properties(#[from] urg_editor::properties::PropertyError),
     /// An area of the timeline is not JSON as `urg_editor::area::Area` (D254).
     #[error("invalid selection area: {0}")]
     AreaJson(serde_json::Error),
@@ -1187,6 +1193,30 @@ impl Chart {
             self.edit(label, edits)?;
         }
         Ok(moved)
+    }
+
+    /// Sets `what` on the selected notes of the chart with the ID `chart`, or the first chart, as one undoable step
+    /// called `label`, and returns how many notes changed (`urg_editor::properties`, D255). When none changes, no
+    /// step is added.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart, [`ApiError::Properties`] for a selected ID the chart
+    /// does not have, a number out of range or a note without a length made a hold, and [`ApiError::Edit`] when an
+    /// edit cannot be applied, leaving the chart as it was.
+    pub fn change_properties(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        selection: &urg_editor::clipboard::Selection,
+        what: &urg_editor::properties::Change,
+    ) -> Result<usize, ApiError> {
+        let edits = urg_editor::properties::change(self.chart(chart)?, selection, what)?;
+        let changed = edits.len();
+        if changed > 0 {
+            self.edit(label, edits)?;
+        }
+        Ok(changed)
     }
 
     /// Mirrors or rotates the `selection` of the chart with the ID `chart`, or the first chart, as one undoable step

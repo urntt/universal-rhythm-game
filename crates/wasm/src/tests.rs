@@ -2967,3 +2967,56 @@ fn the_notes_in_an_area_are_selected_and_combined() {
     let backwards = urg_editor::area::Area::new(urg_core::Rational::from(2), urg_core::Rational::ONE);
     assert!(matches!(chart.select_area(None, &backwards), Err(ApiError::Area(_))));
 }
+
+#[test]
+fn properties_change_on_the_selected_notes_as_one_step() {
+    let mut chart = Chart::read(b"&first=0\n&inote_5=(120){4}1,2,E\n", None).expect("the chart reads");
+    let ids: Vec<_> = chart
+        .chart(None)
+        .expect("the chart")
+        .ring
+        .as_ref()
+        .expect("a ring")
+        .notes
+        .iter()
+        .map(|note| note.id)
+        .collect();
+    let selection = urg_editor::clipboard::Selection {
+        ring_notes: ids.clone(),
+        ..Default::default()
+    };
+    let what: urg_editor::properties::Change =
+        serde_json::from_str(r#"{"ring": {"is_break": true}}"#).expect("a change");
+    assert_eq!(
+        chart
+            .change_properties("Breaks", None, &selection, &what)
+            .expect("the change"),
+        2
+    );
+    assert!(
+        chart
+            .chart(None)
+            .expect("the chart")
+            .ring
+            .as_ref()
+            .expect("a ring")
+            .notes
+            .iter()
+            .all(|note| note.modifiers.is_break)
+    );
+    assert_eq!(
+        chart
+            .change_properties("Again", None, &selection, &what)
+            .expect("no change"),
+        0
+    );
+    assert_eq!(chart.undo().as_deref(), Some("Breaks"));
+    let missing = urg_editor::clipboard::Selection {
+        line_notes: vec![urg_urc::ObjectId(99)],
+        ..Default::default()
+    };
+    assert!(matches!(
+        chart.change_properties("Bad", None, &missing, &what),
+        Err(ApiError::Properties(_))
+    ));
+}

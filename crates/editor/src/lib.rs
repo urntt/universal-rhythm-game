@@ -60,6 +60,7 @@ pub mod line_spot;
 pub mod notes;
 pub mod nudge;
 pub mod overlay;
+pub mod properties;
 pub mod reparent;
 pub mod retime;
 pub mod shared;

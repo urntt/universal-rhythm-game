@@ -233,6 +233,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 选中音符或判定线后复制，切到另一个难度，在光标处粘贴。整条判定线会连同它的动画和音符一起复制，单独复制的判定线音符会放到你选中的判定线上。粘贴的内容可以一步撤销，之后与原来的音符互不影响。复制的判定线不保留父线，工作台会列出这些判定线，你可以重新指定父线。新建难度时，也可以直接复制整个已有难度。
 
+## 一次修改多个音符的属性
+
+选中多个音符后，在属性面板里改动的那一项会同时设到所有选中的音符上，其余属性保持各自原样。圆环式音符可以改绝赞、EX、地雷、星星路径的绝赞、Tap 的画法和 Touch 的烟花；判定线音符可以改种类、下落方向、是否为假音符、沿线位置、流速、宽度、判定宽度、离线偏移、提前显示的时间、不透明度和打击音。某种音符没有的属性不会影响它，例如同时选中 Tap 和 Touch 时打开烟花，只有 Touch 会改变。只有本来就有长度的判定线音符才能改成 Hold，Hold 改成其他种类时会去掉长度。修改是一步编辑，可以撤销。
+
 ## 框选一段时间里的音符
 
 在时间轴上拖出一个框，可以选中这段时间里的音符：默认只选在框内开始的音符，也可以改为连同框开始时还在持续的 Hold 和 Slide 一起选中。框画在某条判定线的轨道上时，只选这条线上的音符；也可以只选圆环式音符或只选判定线音符。判定线本身不会被框选，要选整条线请直接点它。按住 Shift 框选会加入已有的选择，按住 Ctrl（macOS 上是 ⌘）框选会反选框内的音符：已选中的取消，没选中的加入。
@@ -845,6 +849,10 @@ Select two versions in the version history to see what was added, removed and ch
 ## Copy notes and judgment lines between difficulties
 
 Select notes or judgment lines, copy them, switch to another difficulty and paste at the cursor. A whole judgment line comes with its animations and notes, and line notes copied on their own go on the judgment line you pick. You can undo a paste in one step, and the pasted notes are edited independently of the originals from then on. Copied judgment lines lose their parent line, and the workbench lists them so you can assign a parent again. To start a new difficulty, you can also copy a whole existing one.
+
+## Change the properties of several notes at once
+
+With several notes selected, the property you change in the property panel is set on all of them, and their other properties stay as they were. Ring notes can be changed to or from break, EX and mine notes, break slide paths, tap styles and touch fireworks; line notes can change their kind, the side they fall from, whether they are fake, their position along the line, speed, width, judgment width, offset from the line, how early they appear, opacity and hit sound. A property that a kind of note does not have leaves it alone: turning on fireworks with taps and touches selected changes only the touches. Only a line note that already has a length can become a hold, and a hold turned into another kind loses its length. The change is one edit that you can undo.
 
 ## Select the notes in a stretch of time
 

@@ -1,0 +1,292 @@
+//! Changing the properties of every selected note at once (D255), as a property panel with several notes selected
+//! does.
+//!
+//! A [`Change`] names only the properties to set; the rest stay as each note has them. [`change`] turns it into
+//! [`Edit`]s for [`Project::apply`](crate::Project::apply), one for each selected note that the change actually
+//! alters, so the editor can apply them as one undoable step and say how many notes changed.
+//!
+//! A property that a note's kind does not have is left alone on that note: a tap style changes only taps, a
+//! firework only touches, and a break slide only slides. Turning a line note into a hold needs a note that already
+//! has a length; turning a hold into another kind drops its length, as other line notes have none.
+//!
+//! ```
+//! use urg_core::Rational;
+//! use urg_editor::Project;
+//! use urg_editor::clipboard::Selection;
+//! use urg_editor::properties::{Change, RingChange, change};
+//! use urg_urc::ring::{Key, NoteModifiers, RingNote, RingNoteKind, RingPlayfield};
+//! use urg_urc::{Chart, Document, ObjectId};
+//!
+//! let tap = RingNote {
+//!     id: ObjectId(1),
+//!     beat: Rational::ZERO,
+//!     kind: RingNoteKind::Tap { key: Key::new(1)?, style: Default::default() },
+//!     modifiers: NoteModifiers::default(),
+//!     extensions: Default::default(),
+//! };
+//! let mut chart = Chart::new("master", Rational::from(120));
+//! chart.ring = Some(RingPlayfield { notes: vec![tap], ..Default::default() });
+//! let mut document = Document::new();
+//! document.charts.push(chart);
+//! let mut project = Project::new(document);
+//!
+//! let selection = Selection { ring_notes: vec![ObjectId(1)], ..Default::default() };
+//! let breaks = Change { ring: RingChange { is_break: Some(true), ..Default::default() }, ..Default::default() };
+//! let edits = change(project.document().chart("master").unwrap(), &selection, &breaks)?;
+//! project.apply("Make breaks", edits)?;
+//! assert!(project.ring_note("master", ObjectId(1)).unwrap().modifiers.is_break);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+use serde::{Deserialize, Deserializer, Serialize};
+use thiserror::Error;
+use urg_urc::line::{LineNote, LineNoteKind, LineSide};
+use urg_urc::ring::{RingNote, RingNoteKind, TapStyle};
+use urg_urc::{Chart, ObjectId};
+
+use crate::Edit;
+use crate::clipboard::Selection;
+
+/// The properties to set on selected ring notes. `None` leaves a property as each note has it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RingChange {
+    /// Whether the notes are breaks. On a slide this is its head; [`RingChange::slide_break`] is its paths.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_break: Option<bool>,
+    /// Whether the notes are EX notes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_ex: Option<bool>,
+    /// Whether the notes are mines.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_mine: Option<bool>,
+    /// Whether every path of the selected slides is a break slide.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slide_break: Option<bool>,
+    /// How the selected taps are drawn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tap_style: Option<TapStyle>,
+    /// Whether the selected touches and touch holds play a firework.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub firework: Option<bool>,
+}
+
+/// The properties to set on selected line notes. `None` leaves a property as each note has it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LineChange {
+    /// The kind of note. Only a note with a length can become a hold.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<LineNoteKind>,
+    /// Which side the notes fall from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side: Option<LineSide>,
+    /// Whether the notes are fake.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_fake: Option<bool>,
+    /// The position along the line, in canvas units.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position_x: Option<f64>,
+    /// The multiplier on the line's speed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
+    /// The multiplier on the width.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    /// The multiplier on how far along the line a touch still hits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub judge_area: Option<f64>,
+    /// The offset away from the line, in canvas units.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub y_offset: Option<f64>,
+    /// How many seconds before its beat a note becomes visible.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible_time: Option<f64>,
+    /// The opacity, from 0 to 255.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alpha: Option<f64>,
+    /// The custom hit sound: a resource path, or `null` (`Some(None)`) for the default sound.
+    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub hitsound: Option<Option<String>>,
+}
+
+/// Reads a field that is present, even as `null`, as `Some`, so `null` can mean "set to nothing".
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
+/// What to set on the selected notes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Change {
+    /// What to set on ring notes.
+    pub ring: RingChange,
+    /// What to set on line notes.
+    pub line: LineChange,
+}
+
+/// Why the change could not be made.
+#[derive(Debug, Clone, PartialEq, Error)]
+pub enum PropertyError {
+    /// A selected ring note is not in the chart.
+    #[error("the chart has no ring note {0}")]
+    RingNoteNotFound(ObjectId),
+    /// A selected line note is not in the chart.
+    #[error("the chart has no line note {0}")]
+    LineNoteNotFound(ObjectId),
+    /// A number is out of range for its property.
+    #[error("{property} cannot be {value}: {allowed}")]
+    Invalid {
+        /// The property, as the JSON names it.
+        property: &'static str,
+        /// The value given.
+        value: f64,
+        /// What it may be.
+        allowed: &'static str,
+    },
+    /// A note without a length cannot become a hold.
+    #[error("line note {0} has no length, so it cannot become a hold")]
+    NoLength(ObjectId),
+}
+
+/// The edits that set `what` on the notes of `selection` in `chart`, as the module describes. Selected lines are
+/// left alone; their notes change only when they are selected themselves.
+///
+/// # Errors
+///
+/// [`PropertyError::RingNoteNotFound`] and [`PropertyError::LineNoteNotFound`] for a selected note the chart does
+/// not have, [`PropertyError::Invalid`] for a number that is not finite, an opacity outside 0 to 255, or a negative
+/// size, judgment width or visible time, and [`PropertyError::NoLength`] for a note without a length made a hold.
+pub fn change(chart: &Chart, selection: &Selection, what: &Change) -> Result<Vec<Edit>, PropertyError> {
+    check(&what.line)?;
+    let mut edits = Vec::new();
+    for &id in &selection.ring_notes {
+        let note = chart
+            .ring
+            .iter()
+            .flat_map(|ring| &ring.notes)
+            .find(|note| note.id == id)
+            .ok_or(PropertyError::RingNoteNotFound(id))?;
+        let mut changed = note.clone();
+        set_ring(&mut changed, &what.ring);
+        if changed != *note {
+            edits.push(Edit::UpdateRingNote {
+                chart: chart.id.clone(),
+                note: changed,
+            });
+        }
+    }
+    for &id in &selection.line_notes {
+        let note = chart
+            .lines
+            .iter()
+            .flat_map(|playfield| &playfield.lines)
+            .flat_map(|line| &line.notes)
+            .find(|note| note.id == id)
+            .ok_or(PropertyError::LineNoteNotFound(id))?;
+        let mut changed = note.clone();
+        set_line(&mut changed, &what.line)?;
+        if changed != *note {
+            edits.push(Edit::UpdateLineNote {
+                chart: chart.id.clone(),
+                note: changed,
+            });
+        }
+    }
+    Ok(edits)
+}
+
+fn check(line: &LineChange) -> Result<(), PropertyError> {
+    let numbers = [
+        ("position_x", line.position_x, f64::NEG_INFINITY, "a finite number"),
+        ("speed", line.speed, f64::NEG_INFINITY, "a finite number"),
+        ("y_offset", line.y_offset, f64::NEG_INFINITY, "a finite number"),
+        ("size", line.size, 0.0, "a finite number of 0 or more"),
+        ("judge_area", line.judge_area, 0.0, "a finite number of 0 or more"),
+        ("visible_time", line.visible_time, 0.0, "a finite number of 0 or more"),
+        ("alpha", line.alpha, 0.0, "from 0 to 255"),
+    ];
+    for (property, value, least, allowed) in numbers {
+        let Some(value) = value else { continue };
+        let most = if property == "alpha" { 255.0 } else { f64::INFINITY };
+        if !value.is_finite() || value < least || value > most {
+            return Err(PropertyError::Invalid {
+                property,
+                value,
+                allowed,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn set_ring(note: &mut RingNote, what: &RingChange) {
+    let modifiers = &mut note.modifiers;
+    for (flag, value) in [
+        (&mut modifiers.is_break, what.is_break),
+        (&mut modifiers.is_ex, what.is_ex),
+        (&mut modifiers.is_mine, what.is_mine),
+    ] {
+        if let Some(value) = value {
+            *flag = value;
+        }
+    }
+    match &mut note.kind {
+        RingNoteKind::Tap { style, .. } => {
+            if let Some(tap_style) = what.tap_style {
+                *style = tap_style;
+            }
+        }
+        RingNoteKind::Touch { firework, .. } | RingNoteKind::TouchHold { firework, .. } => {
+            if let Some(value) = what.firework {
+                *firework = value;
+            }
+        }
+        RingNoteKind::Slide { tracks, .. } => {
+            if let Some(value) = what.slide_break {
+                for track in tracks {
+                    track.modifiers.is_break = value;
+                }
+            }
+        }
+        RingNoteKind::Hold { .. } | RingNoteKind::Raw { .. } => {}
+    }
+}
+
+fn set_line(note: &mut LineNote, what: &LineChange) -> Result<(), PropertyError> {
+    if let Some(kind) = what.kind {
+        if kind == LineNoteKind::Hold && note.end_beat <= note.beat {
+            return Err(PropertyError::NoLength(note.id));
+        }
+        if kind != LineNoteKind::Hold {
+            note.end_beat = note.beat;
+        }
+        note.kind = kind;
+    }
+    if let Some(side) = what.side {
+        note.side = side;
+    }
+    if let Some(is_fake) = what.is_fake {
+        note.is_fake = is_fake;
+    }
+    for (field, value) in [
+        (&mut note.position_x, what.position_x),
+        (&mut note.speed, what.speed),
+        (&mut note.size, what.size),
+        (&mut note.judge_area, what.judge_area),
+        (&mut note.y_offset, what.y_offset),
+        (&mut note.visible_time, what.visible_time),
+        (&mut note.alpha, what.alpha),
+    ] {
+        if let Some(value) = value {
+            *field = value;
+        }
+    }
+    if let Some(hitsound) = &what.hitsound {
+        note.hitsound.clone_from(hitsound);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
