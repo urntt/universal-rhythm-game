@@ -5,8 +5,8 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 description = """
-cargo-fuzz targets for the URG chart readers, writers, converter, analyzer, judges, expressions and \
-audio."""
+cargo-fuzz targets for the URG chart readers, writers, converter, analyzer, judges, expressions, audio and \
+score imports."""
 
 [package.metadata]
 cargo-fuzz = true
@@ -143,3 +143,11 @@ name = "audio"
 path = "fuzz_targets/audio.rs"
 test = false
 doc = false
+bench = false
+
+[[bin]]
+name = "scores"
+path = "fuzz_targets/scores.rs"
+test = false
+doc = false
+bench = false

@@ -57,6 +57,8 @@ jobs:
             seeds: ""
           - target: audio
             seeds: ""
+          - target: scores
+            seeds: ""
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly

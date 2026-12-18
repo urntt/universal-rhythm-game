@@ -3,7 +3,10 @@
 //! document but cannot read again, or a text format whose output keeps changing when it is read and written again.
 //! The `judges` target plays charts with the key judges instead, where a result that depends on how often the judge
 //! is updated, or a part that is judged twice or never, is a bug too. The `expressions` and `audio` targets check
-//! easing expressions and the sound analysis and effects for values that stop being finite numbers.
+//! easing expressions and the sound analysis and effects for values that stop being finite numbers. The `scores`
+//! target reads score backups from other players, where importing the same backup twice must add nothing.
+
+use std::collections::BTreeMap;
 
 use urg_converter::{Strategy, Target, convert};
 use urg_format_ma2::Ma2;
@@ -924,4 +927,33 @@ pub fn exercise_audio(input: &[u8]) {
             "effects give finite samples"
         );
     }
+}
+
+/// Reads `input` as a MajdataPlay score backup, the first byte giving the local offset for times without one.
+/// Every score taken has a finite score and a chart the host matched, and importing the same backup again over
+/// what it added adds nothing.
+pub fn exercise_scores(input: &[u8]) {
+    let (offset, json) = input.split_first().map_or((0, &[][..]), |(first, rest)| (*first, rest));
+    let json = String::from_utf8_lossy(json);
+    let local_offset_minutes = (i32::from(offset) - 128) * 15;
+    let matches: BTreeMap<String, String> = ["a", "b", "0", ""]
+        .iter()
+        .map(|hash| ((*hash).to_owned(), format!("chart-{hash}")))
+        .collect();
+    let history = urg_gameplay::history::History::new();
+    let Ok(first) = urg_gameplay::migrate::majdataplay(&json, &matches, &history, local_offset_minutes) else {
+        return;
+    };
+    for imported in &first.scores {
+        assert!(imported.record.score.is_finite(), "scores are finite");
+        assert!(
+            matches.values().any(|chart| *chart == imported.record.chart),
+            "scores go to matched charts"
+        );
+    }
+    let records = first.scores.iter().map(|imported| imported.record.clone()).collect();
+    let history = urg_gameplay::history::History::from_records(records);
+    let again = urg_gameplay::migrate::majdataplay(&json, &matches, &history, local_offset_minutes)
+        .expect("a backup read once reads again");
+    assert!(again.scores.is_empty(), "importing again adds nothing");
 }
