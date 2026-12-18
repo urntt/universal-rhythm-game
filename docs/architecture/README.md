@@ -35,6 +35,7 @@ crates/gameplay (urg-gameplay)：判定与计分，依赖 crates/audio、crates/
 crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crates/urc
 crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay 和 crates/urc
 crates/input (urg-input)：键盘绑定、界面快捷键与手势，不依赖其他包
+crates/renderer (urg-renderer)：图形渲染，目前是判定线谱面在某一时刻画出的判定线与音符，依赖 crates/playback 和 crates/urc
 crates/video (urg-video)：视频播放策略，目前是背景视频跟随音频时钟的取帧规则，不依赖其他包
 crates/audio (urg-audio)：音频策略，目前是加载方式的选择、变速变调的处理方式、输出设备设置、按键音的播放规则、多轨混音、音频效果、声音分析和音效提示，不依赖其他包
 crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理、数据目录与便携模式、安全模式，不依赖其他包
@@ -211,6 +212,15 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `effects` 对应多音轨与音频事件中“滤波、混响和回声”（D222）：`Effect` 有低通、高通（截止频率 10 Hz–22 kHz，Q 值 0.1–20）、回声（延迟 1 ms–4 s、反馈 0–0.95、干湿比）和混响（房间大小、阻尼、干湿比，均为 0–1），`check` 检查范围。`Chain` 按顺序在交错采样上原地运行效果，并在两次调用之间保留状态：滤波器用 Audio EQ Cookbook 的二阶公式，混响按公有领域的 Freeverb 设计（每声道 8 个梳状滤波器和 4 个全通滤波器，延迟按采样率换算，右声道错开 23 个采样）。截止频率超过采样率一半时降到其下；非有限的采样当作静音。`Chain::new` 拒绝高于 `MAX_SAMPLE_RATE`（768 kHz）的采样率和多于 `MAX_CHANNELS`（32）的声道数（D224），以免回声缓冲随采样率无限增长。混音的片段和音轨各有 `effects` 列表，`Mix::check` 同时检查。由库而不是各平台自带的滤波器处理，保证各平台听起来一致。
 - `analysis` 分析宿主解码后的声音（D221），对应 VISION 播放与时间轴中的音乐波形，以及视觉效果与动画中“跟随音量、频谱和节拍变化”。`Waveform` 按每 256 个采样一格保存最小值、最大值和均方根，再每 4 格合并一层，`columns(start, end, n)` 从不比一列更粗的层取格，任意缩放都只读少量数据。`Features` 每 512 个采样取 2048 个采样加 Hann 窗做 FFT，给出响度（均方根，dBFS）、250 Hz 以下、250 Hz–4 kHz 和 4 kHz 以上三个频段的能量（满刻度正弦为 0 dB，按 Parseval 定理与频率落在哪个频点无关），以及按压缩幅度的频谱通量算出、以全曲最强处为 1 的起音强度；`at(seconds)` 在相邻两帧间插值，`onsets(threshold)` 取 50 ms 内最高且高于周围平均的帧。多声道先取平均，非有限的采样当作静音，超出 -1 到 1 的采样像输出设备那样截掉（D224），波形的均方根用双精度累加，再大的采样也不会变成无穷；`level(db, floor)` 把分贝换成 0–1 的比例。`tempo(start, end, slowest)`（D259）在一段时间里找稳定的拍子，只在 `slowest` 到其两倍（不含）这一个八度里找：先对起音强度在每个延迟和两倍延迟上做自相关，按帧找到周期；再以百分之一帧为步长用一排拍点找出起音加起来最强的周期和相位；最后取每拍附近的起音峰值，用抛物线定到帧与帧之间，按最小二乘拟合直线，丢掉偏离超过八分之一拍的点后再拟合一次。起音峰值比声音开始早约 244 个采样，结果按此推后。返回 `Tempo { bpm, offset, first, strength }`，`strength` 为拍点上的起音平均值与整体平均值之比，没有稳定拍子时约为 1；少于 `slowest` 的 8 拍或没有起音时为 `None`。不依赖 FFT 库。
 - 解码、时间伸缩算法、混音的采样相加和设备枚举尚未实现，由宿主负责。
+
+### urg-renderer
+
+图形渲染（D293），对应 VISION 的[仓库与模块划分](../../VISION.md#仓库与模块划分)中的 `renderer`。这个库只算出每一帧画什么、画在哪里，不依赖显卡；图形后端按皮肤贴图绘制。
+
+- `lines::LineScene` 按 Phira 绘制判定线谱面的行为实现（只参照行为，不使用其代码）。`frame(时刻, 音符状态)` 给出每条判定线的位置、角度和外观，以及每个音符在屏幕上的中心、角度、是否在线下翻转、宽度、不透明度和 Hold 的长度；`auto_frame` 按自动演示的状态给出。
+- 音符离线的距离为线从现在卷动到音符拍位的距离乘音符速度和 `y` 控制曲线，加上 `y_offset` 乘速度；控制曲线按卷动到音符的距离加 `y_offset` 读取。沿线位置为 `position_x` 乘 `position_x` 控制曲线和倾斜系数；宽度为画布宽度的 `NOTE_WIDTH` 倍乘 `size` 与 `size` 控制曲线。
+- 不透明度为音符 `alpha` 乘 `alpha` 控制曲线，`visible_time` 秒前为 0。遮挡线下方的音符隐藏；未击打的 Tap、Drag、Flick 在其时刻后 0.16 秒内淡出，假音符在其时刻消失；已击打的不再画出；Hold 从线开始画到结束，漏掉的 Hold 半透明。判定线不透明度小于 0 时不画它的音符。音符按 Hold、Drag、Tap、Flick 的顺序再按线的 `z_order` 排列。
+- 一帧只由时刻决定，连续播放和拖动定位到同一时刻得到同一帧，渲染测试无需显卡就能对比。`skew` 控制曲线和 PE 的特殊不透明度代码尚未处理；圆环式谱面、图形后端和贴图尚未实现。
 
 ### urg-video
 

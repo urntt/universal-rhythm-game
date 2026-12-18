@@ -218,7 +218,9 @@ impl<'a> Scroll<'a> {
         f64::midpoint(low, high)
     }
 
-    fn distance_f64(&self, beat: f64) -> f64 {
+    /// The canvas units scrolled from beat 0 to `beat`, as [`Scroll::distance`] gives them for a beat that is a
+    /// floating-point number, such as the beat of a frame.
+    pub fn distance_f64(&self, beat: f64) -> f64 {
         // The last knot at or before `beat`, or the first knot when `beat` comes before all of them.
         let index = self.knots.partition_point(|(knot, _)| *knot <= beat);
         let (knot, scrolled) = match index {

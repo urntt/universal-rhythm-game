@@ -407,6 +407,8 @@ impl JudgeLine {
 pub const DEFAULT_CANVAS_WIDTH: f64 = 1350.0;
 /// The canvas height of RPE charts, also the default for new line playfields.
 pub const DEFAULT_CANVAS_HEIGHT: f64 = 900.0;
+/// A note's width at size 1 as a share of the canvas width, as Phira draws notes, for drawing and for touch judgment.
+pub const NOTE_WIDTH: f64 = 0.131_750_16;
 
 /// The judgment line playfield of a chart.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

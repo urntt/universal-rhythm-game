@@ -47,9 +47,9 @@ use crate::replay::Touch;
 /// 0.21 of a 16:9 screen's height on each side.
 pub const TOUCH_REACH: f64 = 0.21 / (16.0 / 9.0);
 
-/// Half a note's width as a share of the canvas width, as Phira draws notes: a touch further than this from the
-/// note's center is beyond its edge.
-pub const NOTE_HALF_WIDTH: f64 = 0.131_750_16 / 2.0;
+/// Half a note's width as a share of the canvas width, as Phira draws notes ([`urg_urc::line::NOTE_WIDTH`]): a touch
+/// further than this from the note's center is beyond its edge.
+pub const NOTE_HALF_WIDTH: f64 = urg_urc::line::NOTE_WIDTH / 2.0;
 
 /// How many seconds each note width beyond a note's edge adds when a touch picks a note.
 pub const DISTANCE_PENALTY: f64 = 0.2;

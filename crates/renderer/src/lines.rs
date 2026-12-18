@@ -1,0 +1,376 @@
+//! What a judgment-line chart draws at a moment of the song (D293).
+//!
+//! [`LineScene`] follows how Phira draws judgment lines and their notes (checked against `prpr/src/core/note.rs` and
+//! `prpr/src/core/line.rs` of `TeamFlos/phira`, GPL-3.0; only the behavior is followed, no code is used):
+//!
+//! - A line is drawn at its pose ([`Poser::pose`]) with its look ([`look`]). Lines are listed by their `z_order`.
+//! - A note is drawn above its line, or mirrored below it, by the distance the line scrolls between now and the
+//!   note's beat ([`Scroll`]), times the note's speed and the line's `y` control, plus its `y_offset` times its speed.
+//!   The line's control curves are read at the distance the line scrolls to the note plus its `y_offset`. Along the
+//!   line, a note other than a Hold is at its `position_x` times the `position_x` control and the line's incline
+//!   factor, 1 − sin(incline) × its height above the line ÷ 360. Its width is [`NOTE_WIDTH`] of the canvas width
+//!   times its `size` and the `size` control.
+//! - Its opacity is its `alpha`, from `visible_time` seconds before its time on, times the `alpha` control. On a
+//!   line that covers what is below it (`is_cover`), a note that has not reached the line yet is hidden while it is
+//!   below the line, and a Tap, Drag or Flick not yet played fades out over [`FADE_OUT`] seconds after its time; a
+//!   fake one disappears at its time.
+//! - A Tap, Drag or Flick that was played is not drawn. A Hold is drawn until its end: its body from its head, or
+//!   from the line once its time has passed, to its end, and its head only before its time. A Hold that was missed
+//!   is drawn at half its opacity.
+//! - The notes of a line whose opacity is below 0 are not drawn.
+//! - Notes are listed in the order they are drawn: Holds, then Drags, then Taps, then Flicks, each by their line's
+//!   `z_order`.
+//!
+//! Times are song seconds. Before the first point of a control curve its first value holds, and after the last its
+//! last value; between two points the value eases by the first one's curve. The `skew` control is not drawn, as in
+//! Phira.
+
+use urg_core::Rational;
+use urg_playback::Timeline;
+use urg_urc::Chart;
+use urg_urc::ObjectId;
+use urg_urc::animation::{LineLook, LinePose, Poser, ease, look};
+use urg_urc::line::{ControlPoint, JudgeLine, LineNoteKind, LinePlayfield, LineSide, NOTE_WIDTH};
+use urg_urc::scroll::Scroll;
+
+/// How many seconds after its time a note on a covering line that was not played yet takes to fade out.
+pub const FADE_OUT: f64 = 0.16;
+
+/// How far below a covering line, as a share of half the canvas width, a note that has not reached the line yet may
+/// be and still be drawn: Phira's 0.001.
+const COVER_SLACK: f64 = 0.001;
+
+/// What has happened to a note in play, for [`LineScene::frame`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Played {
+    /// Not played yet.
+    #[default]
+    Waiting,
+    /// A Hold being held.
+    Holding,
+    /// Hit, or for a Hold judged when it ended.
+    Hit,
+    /// Missed.
+    Missed,
+}
+
+/// The judgment lines of a chart, ready to say what is drawn at each moment.
+#[derive(Debug, Clone)]
+pub struct LineScene<'a> {
+    playfield: &'a LinePlayfield,
+    poser: Poser,
+    timeline: Timeline,
+    lines: Vec<SceneLine<'a>>,
+    /// Line indices by `z_order`, keeping chart order for equal ones.
+    order: Vec<usize>,
+}
+
+#[derive(Debug, Clone)]
+struct SceneLine<'a> {
+    scroll: Scroll<'a>,
+    notes: Vec<SceneNote>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SceneNote {
+    /// The note's place in its line's notes.
+    index: usize,
+    time: f64,
+    end_time: f64,
+    /// The distance the line has scrolled at the note's beat, and at its end.
+    distance: f64,
+    end_distance: f64,
+}
+
+/// What is drawn at one moment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Frame {
+    /// The lines, by `z_order`.
+    pub lines: Vec<DrawnLine>,
+    /// The notes, in the order they are drawn.
+    pub notes: Vec<DrawnNote>,
+}
+
+/// A judgment line as it is drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnLine {
+    /// The line's place in the chart's lines.
+    pub line: usize,
+    /// Where it is and how it is turned.
+    pub pose: LinePose,
+    /// Its opacity, color, scale, text and incline.
+    pub look: LineLook,
+}
+
+/// A note as it is drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnNote {
+    /// The note's line, as a place in the chart's lines.
+    pub line: usize,
+    /// The note's ID.
+    pub id: ObjectId,
+    /// The kind of note.
+    pub kind: LineNoteKind,
+    /// How far along the line from its center the note's center is, in canvas units.
+    pub along: f64,
+    /// How far above the line the note's center is, in canvas units, negative below it; for a Hold, the bottom of
+    /// its body.
+    pub above: f64,
+    /// Where the note's center, or the bottom of a Hold's body, is on the canvas.
+    pub x: f64,
+    /// See [`DrawnNote::x`].
+    pub y: f64,
+    /// The line's rotation in degrees, clockwise, which turns the note's image.
+    pub rotation: f64,
+    /// Whether the note comes from below the line, which mirrors its image across the line.
+    pub is_mirrored: bool,
+    /// The width in canvas units.
+    pub width: f64,
+    /// The opacity from 0 to 1.
+    pub opacity: f64,
+    /// The rest of a Hold.
+    pub hold: Option<HoldShape>,
+}
+
+/// The body of a Hold as it is drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HoldShape {
+    /// How far above the line the end of the body is, in canvas units, negative below it, as
+    /// [`DrawnNote::above`] gives the bottom.
+    pub top: f64,
+    /// Where the end of the body is on the canvas.
+    pub top_x: f64,
+    /// See [`HoldShape::top_x`].
+    pub top_y: f64,
+    /// Whether the head is drawn: only before the Hold's time.
+    pub has_head: bool,
+}
+
+impl<'a> LineScene<'a> {
+    /// The scene of the judgment lines of `chart`, or `None` when it has none.
+    #[must_use]
+    pub fn new(chart: &'a Chart) -> Option<Self> {
+        let playfield = chart.lines.as_ref()?;
+        let timeline = Timeline::from_timing(&chart.timing);
+        let lines = playfield
+            .lines
+            .iter()
+            .map(|line| {
+                let scroll = Scroll::new(&line.layers, &chart.timing.tempo);
+                let notes = line
+                    .notes
+                    .iter()
+                    .enumerate()
+                    .map(|(index, note)| SceneNote {
+                        index,
+                        time: timeline.seconds_at(note.beat),
+                        end_time: timeline.seconds_at(note.end_beat),
+                        distance: scroll.distance(note.beat),
+                        end_distance: scroll.distance(note.end_beat),
+                    })
+                    .collect();
+                SceneLine { scroll, notes }
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..playfield.lines.len()).collect();
+        order.sort_by_key(|&index| playfield.lines[index].z_order);
+        Some(Self {
+            playfield,
+            poser: Poser::new(playfield),
+            timeline,
+            lines,
+            order,
+        })
+    }
+
+    /// What is drawn at song time `at` while each note has been played as `played` says.
+    pub fn frame(&self, at: f64, played: impl Fn(ObjectId) -> Played) -> Frame {
+        self.frame_with(at, |line, note| played(line.notes[note.index].id))
+    }
+
+    /// What is drawn at song time `at` in auto play: each note is hit at its time, and a Hold held to its end.
+    #[must_use]
+    pub fn auto_frame(&self, at: f64) -> Frame {
+        self.frame_with(
+            at,
+            |_, note| if note.time <= at { Played::Hit } else { Played::Waiting },
+        )
+    }
+
+    fn frame_with(&self, at: f64, played: impl Fn(&JudgeLine, &SceneNote) -> Played) -> Frame {
+        let beat = self.timeline.beat_at(at);
+        let rational = Rational::from_f64_decimal(beat).unwrap_or(Rational::ZERO);
+        let mut lines = Vec::with_capacity(self.order.len());
+        let mut notes = Vec::new();
+        for (depth, &index) in self.order.iter().enumerate() {
+            let line = &self.playfield.lines[index];
+            let pose = self.poser.pose(index, rational);
+            let look = look(line, rational);
+            if look.alpha >= 0.0 {
+                let scene = &self.lines[index];
+                let scrolled = scene.scroll.distance_f64(beat);
+                let context = NoteContext {
+                    at,
+                    line,
+                    line_index: index,
+                    pose,
+                    incline: look.incline.to_radians().sin(),
+                    scrolled,
+                    width: self.playfield.canvas_width,
+                };
+                notes.extend(
+                    scene
+                        .notes
+                        .iter()
+                        .filter_map(|note| context.draw(note, played(line, note)).map(|drawn| (depth, drawn))),
+                );
+            }
+            lines.push(DrawnLine {
+                line: index,
+                pose,
+                look,
+            });
+        }
+        // A stable sort keeps line order, then note order, within each kind.
+        notes.sort_by_key(|(depth, note)| (kind_order(note.kind), *depth));
+        Frame {
+            lines,
+            notes: notes.into_iter().map(|(_, note)| note).collect(),
+        }
+    }
+}
+
+/// The layer a kind of note is drawn in, lowest first.
+fn kind_order(kind: LineNoteKind) -> u8 {
+    match kind {
+        LineNoteKind::Hold => 0,
+        LineNoteKind::Drag => 1,
+        LineNoteKind::Tap => 2,
+        LineNoteKind::Flick => 3,
+    }
+}
+
+/// What every note of one line shares in one frame.
+struct NoteContext<'a> {
+    at: f64,
+    line: &'a JudgeLine,
+    line_index: usize,
+    pose: LinePose,
+    /// The sine of the line's incline.
+    incline: f64,
+    /// The distance the line has scrolled now.
+    scrolled: f64,
+    width: f64,
+}
+
+impl NoteContext<'_> {
+    fn draw(&self, scene: &SceneNote, played: Played) -> Option<DrawnNote> {
+        let note = &self.line.notes[scene.index];
+        let at = self.at;
+        let is_hold = note.kind == LineNoteKind::Hold;
+        if is_hold {
+            if at >= scene.end_time {
+                return None;
+            }
+        } else if matches!(played, Played::Hit | Played::Missed) {
+            return None;
+        }
+        let controls = &self.line.controls;
+        let to_note = scene.distance - self.scrolled;
+        let at_distance = to_note + note.y_offset;
+        let speed = note.speed * control(&controls.y, at_distance);
+        let base = to_note * speed;
+        let covers = self.line.is_cover;
+        if covers {
+            let is_gone = at - FADE_OUT >= scene.time || note.is_fake && at >= scene.time;
+            if !is_hold && is_gone {
+                return None;
+            }
+            if scene.time > at && base <= -COVER_SLACK * self.width / 2.0 {
+                return None;
+            }
+        }
+        let alpha = if at < scene.time - note.visible_time {
+            0.0
+        } else {
+            note.alpha.min(255.0) / 255.0
+        };
+        let mut opacity = alpha.max(0.0) * control(&controls.alpha, at_distance);
+        if is_hold {
+            if played == Played::Missed {
+                opacity *= 0.5;
+            }
+        } else if covers {
+            opacity *= if note.is_fake && at >= scene.time {
+                0.0
+            } else {
+                (scene.time - at).min(0.0) / FADE_OUT + 1.0
+            };
+        }
+        if opacity <= 0.0 {
+            return None;
+        }
+        let offset = note.y_offset * note.speed;
+        let sign = match note.side {
+            LineSide::Above => 1.0,
+            LineSide::Below => -1.0,
+        };
+        let (along, above, hold) = if is_hold {
+            let bottom = if scene.time <= at { 0.0 } else { base } + offset;
+            let top = (scene.end_distance - self.scrolled) * speed + offset;
+            let (top_x, top_y) = self.pose.point(note.position_x, sign * top);
+            let hold = HoldShape {
+                top: sign * top,
+                top_x,
+                top_y,
+                has_head: at < scene.time,
+            };
+            (note.position_x, bottom, Some(hold))
+        } else {
+            let above = base + offset;
+            let incline = 1.0 - self.incline * above / 360.0;
+            let along = note.position_x * incline * control(&controls.position_x, at_distance);
+            (along, above, None)
+        };
+        let (x, y) = self.pose.point(along, sign * above);
+        Some(DrawnNote {
+            line: self.line_index,
+            id: note.id,
+            kind: note.kind,
+            along,
+            above: sign * above,
+            x,
+            y,
+            rotation: self.pose.rotation,
+            is_mirrored: note.side == LineSide::Below,
+            width: NOTE_WIDTH * self.width * note.size * control(&controls.size, at_distance),
+            opacity: opacity.min(1.0),
+            hold,
+        })
+    }
+}
+
+/// The value of the control curve `points` at `distance`, 1 for an empty curve.
+fn control(points: &[ControlPoint], distance: f64) -> f64 {
+    let after = points.partition_point(|point| point.distance <= distance);
+    match (
+        after.checked_sub(1).and_then(|index| points.get(index)),
+        points.get(after),
+    ) {
+        (None, None) => 1.0,
+        (None, Some(first)) => first.value,
+        (Some(last), None) => last.value,
+        (Some(from), Some(to)) => {
+            let span = to.distance - from.distance;
+            let share = if span > 0.0 {
+                (distance - from.distance) / span
+            } else {
+                1.0
+            };
+            from.value + (to.value - from.value) * ease(from.curve, share)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

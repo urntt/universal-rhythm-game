@@ -2058,6 +2058,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-renderer"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "urg-core",
+ "urg-format-rpe",
+ "urg-playback",
+ "urg-urc",
+]
+
+[[package]]
 name = "urg-resources"
 version = "0.1.0-alpha.1"
 dependencies = [

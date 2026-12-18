@@ -1,0 +1,272 @@
+use super::*;
+use urg_urc::ChartFormat;
+use urg_urc::scroll::SPEED_UNIT;
+
+/// A chart at 120 BPM with beat 0 at 0 s, so beat `b` is at `b / 2` seconds, on a 1350 by 900 canvas, with one line
+/// per entry of `lines`: the line's RPE fields after its notes, and its notes as RPE note objects without braces.
+fn chart(lines: &[(&str, &[&str])]) -> Chart {
+    let lines: Vec<String> = lines
+        .iter()
+        .map(|(fields, notes)| {
+            let notes: Vec<String> = notes.iter().map(|note| format!("{{{}}}", note_json(note))).collect();
+            format!(r#"{{"notes": [{}]{}}}"#, notes.join(","), fields)
+        })
+        .collect();
+    let json = format!(
+        r#"{{"META": {{"RPEVersion": 150, "offset": 0}}, "BPMList": [{{"bpm": 120, "startTime": [0, 0, 1]}}],
+        "judgeLineList": [{}]}}"#,
+        lines.join(",")
+    );
+    urg_format_rpe::Rpe
+        .import(json.as_bytes())
+        .expect("the chart reads")
+        .document
+        .charts
+        .remove(0)
+}
+
+/// An RPE note: the default fields, overridden by the fields `extra`.
+fn note_json(extra: &str) -> String {
+    let defaults = [
+        ("type", "1"),
+        ("startTime", "[4, 0, 1]"),
+        ("endTime", "[4, 0, 1]"),
+        ("positionX", "0"),
+        ("above", "1"),
+        ("isFake", "0"),
+        ("speed", "1"),
+        ("size", "1"),
+        ("yOffset", "0"),
+        ("visibleTime", "999"),
+        ("alpha", "255"),
+    ];
+    let mut fields: Vec<String> = defaults
+        .iter()
+        .filter(|(key, _)| !extra.contains(&format!(r#""{key}""#)))
+        .map(|(key, value)| format!(r#""{key}": {value}"#))
+        .collect();
+    if !extra.is_empty() {
+        fields.push(extra.to_owned());
+    }
+    fields.join(", ")
+}
+
+/// A line at speed 10 from beat 0 on, opaque, covering what is below it unless `fields` say otherwise.
+fn line(fields: &str) -> String {
+    let speed = r#""speedEvents": [{"start": 10.0, "end": 10.0, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]"#;
+    let alpha = r#""alphaEvents": [{"start": 255, "end": 255, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]"#;
+    format!(r#", "isCover": 1, "eventLayers": [{{{speed}, {alpha}}}]{fields}"#)
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-6 * a.abs().max(b.abs()).max(1.0)
+}
+
+#[test]
+fn notes_come_down_to_the_line_as_it_scrolls() {
+    let fields = line("");
+    let chart = chart(&[(
+        &fields,
+        &[r#""positionX": 100"#, r#""speed": 2, "startTime": [6, 0, 1]"#],
+    )]);
+    let scene = LineScene::new(&chart).unwrap();
+    let frame = scene.frame(1.0, |_| Played::Waiting);
+    assert_eq!(frame.lines.len(), 1);
+    assert_eq!(frame.notes.len(), 2);
+    let [first, second] = &frame.notes[..] else {
+        unreachable!()
+    };
+    // One second to go at speed 10, and two at twice that.
+    assert!(close(first.above, 10.0 * SPEED_UNIT), "{first:?}");
+    assert!(close(second.above, 2.0 * 2.0 * 10.0 * SPEED_UNIT), "{second:?}");
+    assert!(close(first.along, 100.0));
+    assert!(close(first.x, 100.0) && close(first.y, 10.0 * SPEED_UNIT));
+    assert!(close(first.width, NOTE_WIDTH * 1350.0));
+    assert!(close(first.opacity, 1.0));
+    assert!(!first.is_mirrored && first.hold.is_none());
+    // At its time a note is on the line.
+    let frame = scene.frame(2.0, |_| Played::Waiting);
+    assert!(close(frame.notes[0].above, 0.0));
+}
+
+#[test]
+fn a_frame_depends_only_on_its_moment() {
+    let fields = line(concat!(
+        r#", "extended": {"inclineEvents": [{"start": 0.0, "end": 60.0, "startTime": [0, 0, 1], "#,
+        r#""endTime": [8, 0, 1]}]}"#,
+    ));
+    let moving = r#", "eventLayers": [{"moveXEvents": [{"start": -300.0, "end": 300.0, "startTime": [0, 0, 1],
+        "endTime": [8, 0, 1]}], "rotateEvents": [{"start": 0.0, "end": 90.0, "startTime": [0, 0, 1],
+        "endTime": [8, 0, 1]}]}]"#;
+    let fields = format!("{fields}{moving}");
+    let notes = [
+        r#""positionX": -200"#,
+        r#""type": 2, "startTime": [5, 0, 1], "endTime": [7, 0, 1]"#,
+        r#""type": 4, "above": 2, "startTime": [6, 0, 1]"#,
+    ];
+    let chart = chart(&[(&fields, &notes)]);
+    let scene = LineScene::new(&chart).unwrap();
+    let times: Vec<f64> = (0..240).map(|frame| f64::from(frame) / 60.0).collect();
+    let played_on: Vec<Frame> = times.iter().map(|&at| scene.auto_frame(at)).collect();
+    // Seeking backwards and forwards gives the same frames as playing on.
+    for (index, &at) in times.iter().enumerate().rev().step_by(7) {
+        assert_eq!(LineScene::new(&chart).unwrap().auto_frame(at), played_on[index]);
+        assert_eq!(scene.auto_frame(at), played_on[index]);
+    }
+}
+
+#[test]
+fn notes_below_the_line_are_mirrored_and_turn_with_it() {
+    let fields = line(
+        r#", "eventLayers": [{"rotateEvents": [
+            {"start": 90.0, "end": 90.0, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}],
+        "speedEvents": [{"start": 10.0, "end": 10.0, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]}]"#,
+    );
+    let chart = chart(&[(&fields, &[r#""above": 2, "positionX": 50"#])]);
+    let frame = LineScene::new(&chart).unwrap().frame(1.0, |_| Played::Waiting);
+    let note = &frame.notes[0];
+    assert!(note.is_mirrored);
+    assert!(close(note.above, -10.0 * SPEED_UNIT));
+    assert!(close(note.rotation, 90.0));
+    // A clockwise quarter turn points the line's x axis down and its up to the right; below is to the left.
+    assert!(close(note.x, -10.0 * SPEED_UNIT) && close(note.y, -50.0), "{note:?}");
+}
+
+#[test]
+fn covering_lines_hide_what_is_below_and_fade_what_was_not_played() {
+    // The line scrolls forwards for the first beat and back for the second, so the notes start out below it.
+    let back = r#", "eventLayers": [{"speedEvents": [{"start": 10.0, "end": 10.0, "startTime": [0, 0, 1],
+        "endTime": [1, 0, 1]}, {"start": -10.0, "end": -10.0, "startTime": [1, 0, 1], "endTime": [2, 0, 1]},
+        {"start": 10.0, "end": 10.0, "startTime": [2, 0, 1], "endTime": [2, 0, 1]}]}]"#;
+    let covering = line(back);
+    let open = line(&format!(r#", "isCover": 0{back}"#));
+    let notes: &[&str] = &[r#""startTime": [2, 0, 1]"#, r#""isFake": 1, "startTime": [2, 0, 1]"#];
+    let chart = chart(&[(&covering, notes), (&open, notes)]);
+    let scene = LineScene::new(&chart).unwrap();
+    let lines_of = |frame: &Frame| frame.notes.iter().map(|note| note.line).collect::<Vec<_>>();
+    // The distance to the notes at 0 s is from beat 0 to beat 2: forward one beat and back one, so nothing.
+    let start = scene.frame(0.0, |_| Played::Waiting);
+    assert_eq!(lines_of(&start), [0, 0, 1, 1]);
+    // Halfway through the first beat the line has gone past the notes, so they are below it.
+    let below = scene.frame(0.25, |_| Played::Waiting);
+    assert_eq!(lines_of(&below), [1, 1]);
+    assert!(below.notes.iter().all(|note| note.above < 0.0));
+    // After their time the real note fades out over 0.16 s and the fake one is gone; the open line keeps both.
+    let late = scene.frame(1.08, |_| Played::Waiting);
+    assert_eq!(lines_of(&late), [0, 1, 1]);
+    assert!(close(late.notes[0].opacity, 0.5));
+    assert!(late.notes[1..].iter().all(|note| close(note.opacity, 1.0)));
+    assert_eq!(lines_of(&scene.frame(1.2, |_| Played::Waiting)), [1, 1]);
+    // Played notes are not drawn on either line.
+    assert!(scene.frame(0.0, |_| Played::Hit).notes.is_empty());
+    assert!(scene.auto_frame(1.0).notes.is_empty());
+}
+
+#[test]
+fn holds_are_drawn_from_the_line_once_they_start_until_they_end() {
+    let fields = line("");
+    let chart = chart(&[(&fields, &[r#""type": 2, "startTime": [2, 0, 1], "endTime": [4, 0, 1]"#])]);
+    let scene = LineScene::new(&chart).unwrap();
+    let before = scene.frame(0.5, |_| Played::Waiting);
+    let hold = before.notes[0].hold.unwrap();
+    assert!(close(before.notes[0].above, 0.5 * 10.0 * SPEED_UNIT));
+    assert!(close(hold.top, 1.5 * 10.0 * SPEED_UNIT) && hold.has_head);
+    let held = scene.frame(1.5, |_| Played::Holding);
+    let hold = held.notes[0].hold.unwrap();
+    assert!(close(held.notes[0].above, 0.0) && !hold.has_head);
+    assert!(close(hold.top, 0.5 * 10.0 * SPEED_UNIT));
+    assert!(close(hold.top_y, hold.top) && close(hold.top_x, 0.0));
+    let missed = scene.frame(1.5, |_| Played::Missed);
+    assert!(close(missed.notes[0].opacity, 0.5));
+    // A Hold is drawn whatever happened until its end, and not after.
+    assert_eq!(scene.frame(1.99, |_| Played::Hit).notes.len(), 1);
+    assert!(scene.frame(2.0, |_| Played::Holding).notes.is_empty());
+}
+
+#[test]
+fn notes_appear_their_visible_time_before_their_time() {
+    let fields = line("");
+    let chart = chart(&[(&fields, &[r#""visibleTime": 0.5, "alpha": 128"#])]);
+    let scene = LineScene::new(&chart).unwrap();
+    assert!(scene.frame(1.4, |_| Played::Waiting).notes.is_empty());
+    let shown = scene.frame(1.5, |_| Played::Waiting);
+    assert!(close(shown.notes[0].opacity, 128.0 / 255.0));
+}
+
+#[test]
+fn control_curves_change_notes_by_their_distance() {
+    let controls = concat!(
+        r#", "alphaControl": [{"x": 0.0, "alpha": 1.0, "easing": 1}, {"x": 900.0, "alpha": 0.0, "easing": 1}],"#,
+        r#""posControl": [{"x": 0.0, "pos": 1.0, "easing": 1}, {"x": 900.0, "pos": 3.0, "easing": 1}],"#,
+        r#""sizeControl": [{"x": 0.0, "size": 2.0, "easing": 1}],"#,
+        r#""yControl": [{"x": 0.0, "y": 0.5, "easing": 1}]"#,
+    );
+    let fields = line(controls);
+    let chart = chart(&[(&fields, &[r#""positionX": 100"#])]);
+    let scene = LineScene::new(&chart).unwrap();
+    // The line has 450 canvas units to scroll to the note when the time left is 450 / (10 × SPEED_UNIT) seconds.
+    let at = 2.0 - 450.0 / (10.0 * SPEED_UNIT);
+    let frame = scene.frame(at, |_| Played::Waiting);
+    let note = &frame.notes[0];
+    assert!(close(note.opacity, 0.5), "{note:?}");
+    assert!(close(note.along, 200.0));
+    assert!(close(note.width, 2.0 * NOTE_WIDTH * 1350.0));
+    assert!(close(note.above, 225.0));
+    assert!(close(control(&[], 5.0), 1.0));
+}
+
+#[test]
+fn inclined_lines_draw_far_notes_closer_to_their_center() {
+    let fields = line(
+        r#", "extended": {"inclineEvents": [{"start": 30.0, "end": 30.0, "startTime": [0, 0, 1],
+        "endTime": [0, 0, 1]}]}"#,
+    );
+    let chart = chart(&[(
+        &fields,
+        &[
+            r#""positionX": 100"#,
+            r#""type": 2, "positionX": 100, "endTime": [5, 0, 1]"#,
+        ],
+    )]);
+    let frame = LineScene::new(&chart)
+        .unwrap()
+        .frame(2.0 - 36.0 / (10.0 * SPEED_UNIT), |_| Played::Waiting);
+    let hold = frame.notes.iter().find(|note| note.hold.is_some()).unwrap();
+    let tap = frame.notes.iter().find(|note| note.hold.is_none()).unwrap();
+    // 36 units up a line tilted by 30 degrees: 1 - 0.5 × 36 / 360.
+    assert!(close(tap.along, 95.0), "{tap:?}");
+    assert!(close(hold.along, 100.0));
+}
+
+#[test]
+fn lines_below_zero_opacity_draw_no_notes_and_notes_stack_by_kind() {
+    let hidden = r#", "eventLayers": [{"alphaEvents": [{"start": -1, "end": -1, "startTime": [0, 0, 1],
+        "endTime": [0, 0, 1]}]}]"#;
+    let shown = line(r#", "zOrder": -1"#);
+    let notes: &[&str] = &[
+        r#""type": 3"#,
+        r#""type": 1"#,
+        r#""type": 4"#,
+        r#""type": 2, "endTime": [5, 0, 1]"#,
+    ];
+    let chart = chart(&[(&line(hidden), notes), (&shown, notes), (&line(""), notes)]);
+    let frame = LineScene::new(&chart).unwrap().frame(1.0, |_| Played::Waiting);
+    // Lines by z order: the second line is drawn first.
+    let lines: Vec<usize> = frame.lines.iter().map(|line| line.line).collect();
+    assert_eq!(lines, [1, 0, 2]);
+    let order: Vec<(LineNoteKind, usize)> = frame.notes.iter().map(|note| (note.kind, note.line)).collect();
+    use LineNoteKind::{Drag, Flick, Hold, Tap};
+    assert_eq!(
+        order,
+        [
+            (Hold, 1),
+            (Hold, 2),
+            (Drag, 1),
+            (Drag, 2),
+            (Tap, 1),
+            (Tap, 2),
+            (Flick, 1),
+            (Flick, 2)
+        ]
+    );
+}

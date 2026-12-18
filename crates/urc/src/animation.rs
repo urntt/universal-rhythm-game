@@ -547,7 +547,13 @@ impl LinePose {
 
     /// Returns where a point at `position_x` along the line is on the canvas.
     pub fn point_along(self, position_x: f64) -> (f64, f64) {
-        let (dx, dy) = self.turn(position_x, 0.0);
+        self.point(position_x, 0.0)
+    }
+
+    /// Returns where the point `along` the line from its center and `above` it, negative below, is on the canvas:
+    /// the inverse of [`LinePose::local`].
+    pub fn point(self, along: f64, above: f64) -> (f64, f64) {
+        let (dx, dy) = self.turn(along, above);
         (self.x + dx, self.y + dy)
     }
 

@@ -1,0 +1,22 @@
+[package]
+name = "urg-renderer"
+version = "0.1.0-alpha.1"
+description = """
+Rendering for Universal Rhythm Game: where each judgment line and note is drawn at a moment, without a graphics \
+device."""
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+urg-core.workspace = true
+urg-playback.workspace = true
+urg-urc.workspace = true
+
+[dev-dependencies]
+urg-format-rpe.workspace = true
+
+[lints]
+workspace = true
