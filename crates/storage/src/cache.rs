@@ -168,6 +168,8 @@ pub fn clear(entries: &[Entry], categories: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::any;
+
     use super::*;
 
     fn entry(key: &str, bytes: u64, last_used: i64) -> Entry {
@@ -294,5 +296,50 @@ mod tests {
                 idle: Some(DEFAULT_IDLE)
             }
         );
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn any_cache_drops_only_unused_items_and_stops_once_it_fits(
+            items in proptest::collection::vec((0_u64..1_000, -5_000_i64..20_000, any::<(bool, bool)>()), 0..16),
+            budget in proptest::option::of(0_u64..5_000),
+            idle in proptest::option::of(0_i64..10_000),
+        ) {
+            let entries: Vec<Entry> = items
+                .iter()
+                .enumerate()
+                .map(|(index, &(bytes, last_used, (is_in_use, is_preloaded)))| Entry {
+                    is_in_use,
+                    is_preloaded,
+                    ..entry(&index.to_string(), bytes, last_used)
+                })
+                .collect();
+            let now = 10_000;
+            let dropped = release(&entries, now, &Limits { bytes: budget, idle });
+            let is_dropped = |entry: &Entry| dropped.contains(&entry.key);
+            let mut unique = dropped.clone();
+            unique.sort();
+            unique.dedup();
+            proptest::prop_assert_eq!(unique.len(), dropped.len());
+            for entry in &entries {
+                proptest::prop_assert!(!(entry.is_in_use && is_dropped(entry)), "an item in use stays");
+                let is_idle = idle.is_some_and(|idle| now - entry.last_used.min(now) > idle);
+                if is_idle && !entry.is_in_use && !entry.is_preloaded {
+                    proptest::prop_assert!(is_dropped(entry), "an idle item goes");
+                }
+            }
+            if let Some(budget) = budget {
+                let left: u64 = entries.iter().filter(|entry| !is_dropped(entry)).map(|entry| entry.bytes).sum();
+                let all_gone = entries.iter().all(|entry| entry.is_in_use || is_dropped(entry));
+                proptest::prop_assert!(left <= budget || all_gone, "the cache fits or has nothing left to drop");
+                // The last item dropped for room was needed: without dropping it the cache would not fit.
+                if let Some(last) = dropped.last().and_then(|key| entries.iter().find(|entry| entry.key == *key)) {
+                    let is_idle = idle.is_some_and(|idle| now - last.last_used.min(now) > idle);
+                    if !(is_idle && !last.is_preloaded) {
+                        proptest::prop_assert!(left + last.bytes > budget);
+                    }
+                }
+            }
+        }
     }
 }
