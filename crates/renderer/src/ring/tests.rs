@@ -297,6 +297,24 @@ fn the_latest_speed_change_applies_even_when_the_list_is_out_of_order() {
 }
 
 #[test]
+fn notes_on_one_beat_are_eaches_even_when_listed_apart() {
+    let document = urg_format_simai::Simai
+        .import("&inote_5=(120){4},1/5,3,E\n".as_bytes())
+        .expect("the chart reads")
+        .document;
+    let mut chart = document.charts[0].clone();
+    // Listed out of order, as a hand-written chart may be: the two notes on beat 4 are no longer next to each other.
+    chart.ring.as_mut().unwrap().notes.swap(1, 2);
+    let scene = RingScene::new(&chart, RingSettings::default()).unwrap();
+    let frame = scene.frame(0.45, |_| Played::Waiting);
+    let mut each: Vec<_> = frame.notes.iter().map(|note| (note.id, note.is_each)).collect();
+    each.sort_by_key(|(id, _)| *id);
+    let ids: Vec<_> = chart.ring.as_ref().unwrap().notes.iter().map(|note| note.id).collect();
+    let is_each = |id| each.iter().find(|(drawn, _)| *drawn == id).unwrap().1;
+    assert_eq!([is_each(ids[0]), is_each(ids[1]), is_each(ids[2])], [true, false, true]);
+}
+
+#[test]
 fn notes_on_one_beat_are_eaches_and_are_listed_by_layer() {
     let scene = scene("(120){4},1/2-6[4:1]/B3,3,E");
     let frame = scene.frame(0.45, |_| Played::Waiting);

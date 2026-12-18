@@ -385,6 +385,9 @@ impl RingScene {
                 RingNoteKind::Raw { .. } => {}
             }
         }
+        // URC asks for notes sorted by beat but a chart need not be; eaches are found among neighbours, so the scene
+        // is put in time order first. The sort is stable, so notes at one time keep the chart's order (D352).
+        notes.sort_by(|a, b| a.time.total_cmp(&b.time));
         mark_eaches(&mut notes);
         if !settings.is_star_rotation {
             for note in &mut notes {
