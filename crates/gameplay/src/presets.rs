@@ -115,6 +115,7 @@ impl RingRules {
             mode: self.mode,
             strictness: self.strictness,
             windows: self.windows,
+            ..Rules::default()
         }
     }
 

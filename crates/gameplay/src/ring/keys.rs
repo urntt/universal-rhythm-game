@@ -150,6 +150,10 @@ pub struct Rules {
     /// them. Offsets are graded as if they were this many times smaller, so the grade bands keep their shares of the
     /// window, and judgments still give the real offset.
     pub windows: f64,
+    /// Whether a slide path followed by area ([`SlideScheme::Areas`]) may skip one area when the area after it is
+    /// touched, as MajdataPlay's Slide Skipping setting allows by default (D311). Two areas in a row are never
+    /// skipped. Paths followed by key never skip, since one key stands for both its A and B areas.
+    pub is_slide_skipping: bool,
 }
 
 impl Default for Rules {
@@ -158,6 +162,7 @@ impl Default for Rules {
             mode: JudgeMode::Modern,
             strictness: Strictness::Normal,
             windows: 1.0,
+            is_slide_skipping: true,
         }
     }
 }
@@ -253,6 +258,8 @@ struct Trace {
     until: f64,
     /// How many frames of real time the star stays in the last area, which widens the Perfect window.
     stay: f64,
+    /// Whether an area may be skipped when the next one is down.
+    can_skip: bool,
     is_open: bool,
 }
 
@@ -486,6 +493,7 @@ impl KeyJudge {
             mode,
             strictness,
             windows,
+            is_slide_skipping,
         } = rules;
         if !rate.is_finite() || rate <= 0.0 {
             return Err(JudgeError::InvalidRate(rate));
@@ -609,6 +617,7 @@ impl KeyJudge {
                                         judge_at,
                                         until: end,
                                         stay,
+                                        can_skip: by_area && is_slide_skipping,
                                         is_open: false,
                                     },
                                 ));
@@ -1323,9 +1332,18 @@ impl KeyJudge {
             return false;
         }
         let mut has_moved = false;
+        let can_skip = trace.can_skip;
         for (lanes, next) in trace.lanes.iter().zip(&mut trace.next) {
-            while lanes.get(*next).is_some_and(|&lane| down[lane]) {
-                *next += 1;
+            let is_down = |at: usize| lanes.get(at).is_some_and(|&lane| down[lane]);
+            loop {
+                if is_down(*next) {
+                    *next += 1;
+                } else if can_skip && is_down(*next + 1) {
+                    // The area after the next one is down: the next one is skipped, as MajdataPlay allows.
+                    *next += 2;
+                } else {
+                    break;
+                }
                 has_moved = true;
             }
         }

@@ -262,6 +262,7 @@ pub fn exercise_judges(input: &[u8]) {
             Strictness::Gori,
         ][(events.len() / 4) % 4],
         windows: [1.0, 0.5, 1.5, 2.0][events.len() % 4],
+        is_slide_skipping: events.len() % 3 != 0,
     };
     let mut time = -1.0;
     let inputs: Vec<(u8, bool, f64)> = events

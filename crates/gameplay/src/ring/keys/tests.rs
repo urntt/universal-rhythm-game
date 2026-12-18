@@ -934,22 +934,31 @@ fn slide_paths_by_area_are_touched_area_after_area() {
             (1, Part::Path(0), Grade::CriticalPerfect)
         ]
     );
-    // Keys do not follow a path by area, and skipping the center leaves it short of its end.
-    for skip_center in [false, true] {
-        let mut judge = KeyJudge::new(&chart("1-5[4:1]"), 1.0, AREAS).unwrap();
-        if skip_center {
-            for (name, at) in areas.iter().zip(times).filter(|(name, _)| **name != "C") {
-                judge.press_area(area(name), at).unwrap();
-                judge.release_area(area(name), at + 0.01).unwrap();
-            }
-        } else {
-            for key in [1, 5] {
-                judge.press(key, 0.5).unwrap();
-            }
+    // Keys do not follow a path by area.
+    let mut judge = KeyJudge::new(&chart("1-5[4:1]"), 1.0, AREAS).unwrap();
+    for key in [1, 5] {
+        judge.press(key, 0.5).unwrap();
+    }
+    judge.finish();
+    assert_eq!(judge.judgments()[1].grade, Grade::Miss);
+    // One area may be skipped by touching the one after it, but not two in a row, and not with skipping off.
+    let skipping = |skipped: &[&str], is_slide_skipping: bool| {
+        let rules = Rules {
+            is_slide_skipping,
+            ..Rules::default()
+        };
+        let mut judge = KeyJudge::with_rules(&chart("1-5[4:1]"), 1.0, AREAS, rules).unwrap();
+        for (name, at) in areas.iter().zip(times).filter(|(name, _)| !skipped.contains(name)) {
+            judge.press_area(area(name), at).unwrap();
+            judge.release_area(area(name), at + 0.01).unwrap();
         }
         judge.finish();
-        assert_eq!(judge.judgments()[1].grade, Grade::Miss, "{skip_center}");
-    }
+        judge.judgments()[1].grade
+    };
+    assert_eq!(skipping(&["C"], true), Grade::CriticalPerfect);
+    assert_eq!(skipping(&["B1", "B5"], true), Grade::CriticalPerfect);
+    assert_eq!(skipping(&["C", "B5"], true), Grade::Miss);
+    assert_eq!(skipping(&["C"], false), Grade::Miss);
 }
 
 #[test]

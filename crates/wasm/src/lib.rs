@@ -2700,6 +2700,7 @@ pub fn ring_rules(rules: RingRules<'_>) -> Result<urg_gameplay::ring::Rules, Api
         mode,
         strictness,
         windows: rules.windows.unwrap_or(1.0),
+        ..urg_gameplay::ring::Rules::default()
     })
 }
 
