@@ -5512,7 +5512,7 @@ pub fn restore_library_place(
 /// # Errors
 ///
 /// Returns [`ApiError::Mods`] for JSON that is not such an array and [`ApiError::ModSettings`] for a rate, note
-/// speed or window scale that is not a finite number above zero.
+/// speed, window scale, note size or human play spread that is not a finite number above zero.
 pub fn check_mods(json: &str) -> Result<ModCheckJson, ApiError> {
     let mods: Vec<urg_gameplay::mods::Mod> = serde_json::from_str(json).map_err(ApiError::Mods)?;
     urg_gameplay::mods::check(&mods)?;

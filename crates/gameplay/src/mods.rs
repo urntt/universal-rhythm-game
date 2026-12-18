@@ -102,6 +102,21 @@ pub enum Mod {
     },
     /// Judgment lines take the color of how the run stands, as [`crate::falling::Status::line_color`] gives.
     LineColor,
+    /// Notes are drawn larger or smaller (D282). Only the drawing changes: judgment areas stay as they are.
+    NoteSize {
+        /// The multiplier on the size of each note, above zero: above 1 is larger.
+        scale: f64,
+    },
+    /// Notes cycle through the colors of the rainbow instead of their skin's colors (D282).
+    Rainbow,
+    /// The chart's own shaders and screen effects are left out (D282).
+    NoShaders,
+    /// Judgment lines are not drawn; their notes still are (D282).
+    HideLines,
+    /// Slide tracks are not drawn; the stars still are (D282).
+    HideSlideTracks,
+    /// Where each touch is on the screen is marked (D282).
+    TouchHighlight,
     /// The game plays itself.
     AutoPlay,
     /// The game plays itself like a person, with each press off by a random offset, as
@@ -186,7 +201,17 @@ impl Mod {
             | Self::Shuffle { .. }
             | Self::PhraseShuffle { .. } => Category::Transform,
             Self::Rate { .. } | Self::NoteSpeed { .. } => Category::Speed,
-            Self::Hidden | Self::Sudden | Self::FadeOut | Self::FadeIn | Self::LineColor => Category::Visual,
+            Self::Hidden
+            | Self::Sudden
+            | Self::FadeOut
+            | Self::FadeIn
+            | Self::LineColor
+            | Self::NoteSize { .. }
+            | Self::Rainbow
+            | Self::NoShaders
+            | Self::HideLines
+            | Self::HideSlideTracks
+            | Self::TouchHighlight => Category::Visual,
             Self::Strict { .. } | Self::Windows { .. } => Category::Difficulty,
             Self::AutoPlay | Self::HumanPlay { .. } | Self::AutoNotes { .. } | Self::AutoPilot => Category::Auto,
             Self::AllBreak
@@ -245,6 +270,12 @@ impl Mod {
             Self::Strict { .. } => "strict",
             Self::Windows { .. } => "windows",
             Self::LineColor => "line_color",
+            Self::NoteSize { .. } => "note_size",
+            Self::Rainbow => "rainbow",
+            Self::NoShaders => "no_shaders",
+            Self::HideLines => "hide_lines",
+            Self::HideSlideTracks => "hide_slide_tracks",
+            Self::TouchHighlight => "touch_highlight",
             Self::AutoPlay => "auto_play",
             Self::HumanPlay { .. } => "human_play",
             Self::AutoNotes { .. } => "auto_notes",
@@ -268,7 +299,7 @@ impl Mod {
 /// Why a mod's settings were refused.
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
 pub enum ModError {
-    /// A rate, note speed, window scale or human play spread must be a finite number above zero.
+    /// A rate, note speed, window scale, note size or human play spread must be a finite number above zero.
     #[error("mod {index} ({name}) needs a finite number above zero, not {value}")]
     NotPositive {
         /// The place of the mod in the list.
@@ -318,13 +349,13 @@ pub struct Conflict {
 ///
 /// # Errors
 ///
-/// [`ModError::NotPositive`] for the first rate, note speed, window scale or human play spread that is not a finite
-/// number above zero.
+/// [`ModError::NotPositive`] for the first rate, note speed, window scale, note size or human play spread that is
+/// not a finite number above zero.
 pub fn check(mods: &[Mod]) -> Result<(), ModError> {
     for (index, item) in mods.iter().enumerate() {
         let value = match item {
             Mod::Rate { rate, .. } => *rate,
-            Mod::NoteSpeed { scale } | Mod::Windows { scale } => *scale,
+            Mod::NoteSpeed { scale } | Mod::Windows { scale } | Mod::NoteSize { scale } => *scale,
             Mod::HumanPlay { spread, .. } => *spread,
             _ => continue,
         };
@@ -563,6 +594,27 @@ mod tests {
         assert_eq!(best_blockers(&[Mod::Hidden, moving]), [1]);
         let none = Mod::AutoNotes { kinds: AutoKinds::NONE };
         assert!(!none.makes_easier());
+    }
+
+    #[test]
+    fn visual_mods_count_toward_the_best() {
+        let visual: Vec<Mod> = serde_json::from_str(concat!(
+            r#"[{"mod": "note_size", "scale": 1.5}, {"mod": "rainbow"}, {"mod": "no_shaders"},"#,
+            r#" {"mod": "hide_lines"}, {"mod": "hide_slide_tracks"}, {"mod": "touch_highlight"}]"#
+        ))
+        .expect("visual mods");
+        assert!(visual.iter().all(|item| item.category() == Category::Visual));
+        assert!(best_blockers(&visual).is_empty());
+        assert!(conflicts(&visual).is_empty());
+        assert!(check(&visual).is_ok());
+        assert_eq!(
+            check(&[Mod::NoteSize { scale: -1.0 }]),
+            Err(ModError::NotPositive {
+                index: 0,
+                name: "note_size",
+                value: -1.0
+            })
+        );
     }
 
     #[test]
