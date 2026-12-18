@@ -183,6 +183,22 @@ fn taken_copy_paths_are_numbered() {
 }
 
 #[test]
+fn a_path_that_differs_only_in_case_is_taken_too() {
+    // Windows and macOS keep `Song.OGG` and `song.ogg` as one file, so copying one over the other would lose it.
+    let mut document = project();
+    for resource in &mut document.resources {
+        resource.path = resource.path.to_uppercase();
+    }
+    let plan = import(&document, &other(), "expert", None, Files::Separate).unwrap();
+    assert_eq!(plan.files[0].to, "imported/expert/song.ogg");
+    document
+        .resources
+        .push(resource("older", ResourceKind::Other, "IMPORTED/EXPERT/SONG.OGG"));
+    let plan = import(&document, &other(), "expert", None, Files::Separate).unwrap();
+    assert_eq!(plan.files[0].to, "imported/expert/song-2.ogg");
+}
+
+#[test]
 fn a_resource_named_twice_is_brought_once() {
     let mut source = other();
     source.resources.push(resource("both", ResourceKind::Other, "both.dat"));

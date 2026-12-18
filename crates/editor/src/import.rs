@@ -15,7 +15,8 @@
 //! - [`Files::Separate`]: the source has a folder of its own. A path in it may name another file in the project, so
 //!   no resource is taken as the same and every file the chart uses is copied: each resource it names, and each
 //!   line texture. A file keeps its path when the project has nothing there, and otherwise goes under
-//!   `imported/<chart>/`, numbered when that is taken too. [`Import::files`] lists the copies for the host to make
+//!   `imported/<chart>/`, numbered when that is taken too. Paths that differ only in case count as the same place,
+//!   as they do on Windows and macOS. [`Import::files`] lists the copies for the host to make
 //!   before applying the edits, and line textures are rewritten to their new paths.
 //!
 //! [`extract`] goes the other way (D266): it makes a document of one chart, with the song information and only the
@@ -215,12 +216,19 @@ pub fn extract(source: &Document, chart: &str) -> Result<(Document, Vec<FileCopy
     Ok((document, plan.files))
 }
 
+/// What a path is compared by when files are copied: in lower case, since Windows and macOS keep two names that
+/// differ only in case as one file (D358).
+fn path_key(path: &str) -> String {
+    path.to_lowercase()
+}
+
 /// The IDs and paths taken so far, in the project and by this import.
 struct Plan<'a> {
     project: &'a Document,
     files: Files,
     folder: String,
     ids: HashSet<String>,
+    /// The paths taken, by [`path_key`].
     paths: HashSet<String>,
     /// Source paths already given a project path, so that a file named twice is copied once.
     moved: BTreeMap<String, String>,
@@ -229,10 +237,14 @@ struct Plan<'a> {
 
 impl<'a> Plan<'a> {
     fn new(project: &'a Document, files: Files, chart: &str) -> Self {
-        let mut paths: HashSet<String> = project.resources.iter().map(|resource| resource.path.clone()).collect();
+        let mut paths: HashSet<String> = project
+            .resources
+            .iter()
+            .map(|resource| path_key(&resource.path))
+            .collect();
         for chart in &project.charts {
             for line in chart.lines.iter().flat_map(|playfield| &playfield.lines) {
-                paths.extend(line.texture.clone());
+                paths.extend(line.texture.as_deref().map(path_key));
             }
         }
         Self {
@@ -275,7 +287,7 @@ impl<'a> Plan<'a> {
         if let Some(to) = self.moved.get(from) {
             return to.clone();
         }
-        let to = if self.paths.contains(from) {
+        let to = if self.paths.contains(&path_key(from)) {
             let name = from.rsplit('/').next().unwrap_or(from);
             let (stem, extension) = match name.rfind('.') {
                 Some(dot) if dot > 0 => name.split_at(dot),
@@ -290,7 +302,7 @@ impl<'a> Plan<'a> {
                 } else {
                     format!("{folder}/{stem}-{count}{extension}")
                 };
-                if !paths.contains(&candidate) {
+                if !paths.contains(&path_key(&candidate)) {
                     break candidate;
                 }
                 count += 1;
@@ -298,7 +310,7 @@ impl<'a> Plan<'a> {
         } else {
             from.to_owned()
         };
-        self.paths.insert(to.clone());
+        self.paths.insert(path_key(&to));
         self.moved.insert(from.into(), to.clone());
         self.copies.push(FileCopy {
             from: from.into(),
