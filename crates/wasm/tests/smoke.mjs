@@ -200,6 +200,8 @@ assert.throws(
     /no event starts at beat 1/,
 );
 assert.throws(() => posed.editKeyframe("Bad", speedTrack, "{}"), /invalid keyframe edit/);
+const scaleTrack = JSON.stringify({ line: JSON.parse(posed.linePoses(0))[0].id, layer: 1, property: "scale_x" });
+assert.throws(() => posed.keyframes(scaleTrack), /scale_x animation has no layers/);
 const [firstLine, secondLine] = JSON.parse(posed.linePoses(1));
 posed.reparentLine("Free", secondLine.id, undefined, 1);
 const freed = JSON.parse(posed.linePoses(1))[1];

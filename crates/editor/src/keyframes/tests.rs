@@ -3,7 +3,9 @@ use urg_urc::Extensions;
 use urg_urc::animation::Track;
 use urg_urc::line::{Easing, EasingCurve, Event, EventValue};
 
-use super::{Action, KeyframeError, ease, insert, keyframes, move_to, remove, set, split};
+use super::{
+    Action, KeyframeError, Property, TrackRef, ease, edit_line, insert, keyframes, move_to, remove, set, split,
+};
 
 fn beat(value: i32) -> Rational {
     Rational::from(value)
@@ -222,5 +224,53 @@ fn an_ease_action_reads_the_easing_as_the_chart_writes_it() {
                 expression: None,
             },
         }
+    );
+}
+
+#[test]
+fn scale_and_incline_are_edited_without_layers() {
+    let mut line: urg_urc::line::JudgeLine = serde_json::from_value(serde_json::json!({ "id": 3 })).expect("a line");
+    line.extended.scale_x = vec![event(0, 4, 1.0, 2.0, EasingCurve::Linear)];
+    let mut chart = urg_urc::document::Chart::new("master", beat(120));
+    chart.lines = Some(urg_urc::line::LinePlayfield {
+        lines: vec![line],
+        ..Default::default()
+    });
+    let track = TrackRef {
+        line: urg_urc::id::ObjectId(3),
+        layer: 0,
+        judge: false,
+        property: Property::ScaleX,
+    };
+    let edited = edit_line(&chart, track, Action::Split { beat: beat(2) }).expect("the split");
+    assert_eq!(keyframes(&edited.extended.scale_x), [beat(0), beat(2), beat(4)]);
+    let tilted = TrackRef {
+        property: Property::Incline,
+        ..track
+    };
+    let edited = edit_line(
+        &chart,
+        tilted,
+        Action::Insert {
+            beat: beat(1),
+            value: 30.0,
+        },
+    )
+    .expect("the insert");
+    assert_eq!(Track::new(&edited.extended.incline).value(beat(1), false), Some(30.0));
+    for wrong in [TrackRef { layer: 1, ..track }, TrackRef { judge: true, ..track }] {
+        assert_eq!(
+            edit_line(&chart, wrong, Action::Split { beat: beat(2) }),
+            Err(KeyframeError::NotLayered(Property::ScaleX))
+        );
+        assert_eq!(
+            super::track_events(&chart, wrong),
+            Err(KeyframeError::NotLayered(Property::ScaleX))
+        );
+    }
+    assert!(Property::ScaleY.is_extended() && !Property::Speed.is_extended());
+    assert_eq!(
+        KeyframeError::NotLayered(Property::ScaleY).to_string(),
+        "the scale_y animation has no layers: name layer 0 of the drawn layers"
     );
 }

@@ -265,7 +265,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 ## 编辑判定线的关键帧
 
-判定线的移动、旋转、透明度和流速都由关键帧组成，每两个关键帧之间按所选的缓动曲线变化。在某一拍添加关键帧时，曲线在这里一分为二，画面完全不变，之后再改这个关键帧的数值；在两段动画之间的空档或第一段之前添加时，按当时保持的数值补一段。拖动关键帧时只能停在前后两个关键帧之间。删除中间的关键帧会把两边合成一段直线变化，删除首尾的关键帧会去掉那一段。选中关键帧后可以换掉从它开始的那一段的缓动曲线，两端的数值不变；最后一个关键帧之后没有曲线可换。用数学表达式写的缓动不能一分为二，需要先改成普通曲线；Bounce 曲线落地的那一刻也不能一分为二，可以稍微挪开一点再加。每次修改都是一步编辑，可以撤销。
+判定线的移动、旋转、透明度和流速，以及横向缩放、纵向缩放和倾斜，都由关键帧组成，每两个关键帧之间按所选的缓动曲线变化。在某一拍添加关键帧时，曲线在这里一分为二，画面完全不变，之后再改这个关键帧的数值；在两段动画之间的空档或第一段之前添加时，按当时保持的数值补一段。拖动关键帧时只能停在前后两个关键帧之间。删除中间的关键帧会把两边合成一段直线变化，删除首尾的关键帧会去掉那一段。选中关键帧后可以换掉从它开始的那一段的缓动曲线，两端的数值不变；最后一个关键帧之后没有曲线可换。用数学表达式写的缓动不能一分为二，需要先改成普通曲线；Bounce 曲线落地的那一刻也不能一分为二，可以稍微挪开一点再加。每次修改都是一步编辑，可以撤销。
 
 ## 设置父线
 
@@ -866,7 +866,7 @@ The judgment line editor draws the lines and notes as they are at the current mo
 
 ## Edit judgment line keyframes
 
-A judgment line's movement, rotation, opacity and speed are made of keyframes, and between two keyframes the value follows the easing curve you picked. When you add a keyframe at a beat, the curve is cut in two there and nothing on screen changes, so you can then change the keyframe's value. Added in a gap between two animations, or before the first, it fills in a stretch that holds the value of that moment. A dragged keyframe stays between the keyframes before and after it. Removing a keyframe in the middle joins the two sides into one straight change, and removing the first or last one removes that stretch. With a keyframe selected you can change the easing curve of the stretch that starts there, and the values at both ends stay; the last keyframe has no curve after it to change. Easing written as a math expression cannot be cut in two; change it to an ordinary curve first. A bounce curve cannot be cut at the moment it touches down either; add the keyframe a little to one side. Each change is one edit that you can undo.
+A judgment line's movement, rotation, opacity and speed, as well as its horizontal and vertical scale and its incline, are made of keyframes, and between two keyframes the value follows the easing curve you picked. When you add a keyframe at a beat, the curve is cut in two there and nothing on screen changes, so you can then change the keyframe's value. Added in a gap between two animations, or before the first, it fills in a stretch that holds the value of that moment. A dragged keyframe stays between the keyframes before and after it. Removing a keyframe in the middle joins the two sides into one straight change, and removing the first or last one removes that stretch. With a keyframe selected you can change the easing curve of the stretch that starts there, and the values at both ends stay; the last keyframe has no curve after it to change. Easing written as a math expression cannot be cut in two; change it to an ordinary curve first. A bounce curve cannot be cut at the moment it touches down either; add the keyframe a little to one side. Each change is one edit that you can undo.
 
 ## Set a parent line
 

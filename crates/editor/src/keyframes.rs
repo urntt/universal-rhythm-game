@@ -16,6 +16,9 @@
 //! - [`ease`] changes the easing of the event that starts at a keyframe, keeping the values at both of its ends
 //!   (D249).
 //!
+//! Besides the five properties of each event layer, the line's horizontal and vertical scale and its incline can be
+//! edited the same way (D251). They are not layered, so their tracks name layer 0 of the drawn layers.
+//!
 //! Events are kept sorted by start. Animations whose events overlap are edited at every event that starts or ends at
 //! the beat, as RPE stores them, though the later event decides the value where they overlap.
 //!
@@ -40,7 +43,7 @@ use urg_urc::Extensions;
 use urg_urc::animation::Track;
 use urg_urc::document::Chart;
 use urg_urc::id::ObjectId;
-use urg_urc::line::{Easing, EasingCurve, Event, EventLayer, EventValue, JudgeLine};
+use urg_urc::line::{Easing, EasingCurve, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine};
 
 /// Why a keyframe edit cannot be made.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -83,6 +86,10 @@ pub enum KeyframeError {
     /// The chart has no judgment line with this ID.
     #[error("no judgment line {0}")]
     LineNotFound(u64),
+    /// The property is one of the line's extended animations, which have no layers, but the track names a judge
+    /// layer or a layer other than 0.
+    #[error("the {} animation has no layers: name layer 0 of the drawn layers", .0.name())]
+    NotLayered(Property),
     /// The line has no event layer at this index.
     #[error("the line has no {kind} layer {index}")]
     LayerNotFound {
@@ -316,29 +323,84 @@ pub enum Property {
     Alpha,
     /// [`EventLayer::speed`].
     Speed,
+    /// [`ExtendedEvents::scale_x`], which has no layers.
+    ScaleX,
+    /// [`ExtendedEvents::scale_y`], which has no layers.
+    ScaleY,
+    /// [`ExtendedEvents::incline`], which has no layers.
+    Incline,
 }
 
 impl Property {
-    /// The events of this property in `layer`.
-    pub fn of(self, layer: &EventLayer) -> &[Event] {
+    /// The events of this property in `layer`, or `None` for an extended property, which lives on the line.
+    pub fn of(self, layer: &EventLayer) -> Option<&[Event]> {
         match self {
-            Self::MoveX => &layer.move_x,
-            Self::MoveY => &layer.move_y,
-            Self::Rotate => &layer.rotate,
-            Self::Alpha => &layer.alpha,
-            Self::Speed => &layer.speed,
+            Self::MoveX => Some(&layer.move_x),
+            Self::MoveY => Some(&layer.move_y),
+            Self::Rotate => Some(&layer.rotate),
+            Self::Alpha => Some(&layer.alpha),
+            Self::Speed => Some(&layer.speed),
+            Self::ScaleX | Self::ScaleY | Self::Incline => None,
         }
     }
 
-    fn events(self, layer: &mut EventLayer) -> &mut Vec<Event> {
+    /// The events of this extended property in `extended`, or `None` for a property of the event layers.
+    pub fn of_extended(self, extended: &ExtendedEvents) -> Option<&[Event]> {
         match self {
-            Self::MoveX => &mut layer.move_x,
-            Self::MoveY => &mut layer.move_y,
-            Self::Rotate => &mut layer.rotate,
-            Self::Alpha => &mut layer.alpha,
-            Self::Speed => &mut layer.speed,
+            Self::ScaleX => Some(&extended.scale_x),
+            Self::ScaleY => Some(&extended.scale_y),
+            Self::Incline => Some(&extended.incline),
+            Self::MoveX | Self::MoveY | Self::Rotate | Self::Alpha | Self::Speed => None,
         }
     }
+
+    /// The property's name, as JSON writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::MoveX => "move_x",
+            Self::MoveY => "move_y",
+            Self::Rotate => "rotate",
+            Self::Alpha => "alpha",
+            Self::Speed => "speed",
+            Self::ScaleX => "scale_x",
+            Self::ScaleY => "scale_y",
+            Self::Incline => "incline",
+        }
+    }
+
+    /// Whether the property is one of the line's extended animations rather than a property of its event layers.
+    pub fn is_extended(self) -> bool {
+        self.of_extended(&ExtendedEvents::default()).is_some()
+    }
+
+    /// The events this property names on `line`, through [`TrackRef`]'s layer.
+    fn events(self, line: &mut JudgeLine, track: TrackRef) -> Result<&mut Vec<Event>, KeyframeError> {
+        if self.is_extended() && (track.judge || track.layer != 0) {
+            return Err(KeyframeError::NotLayered(self));
+        }
+        Ok(match self {
+            Self::ScaleX => &mut line.extended.scale_x,
+            Self::ScaleY => &mut line.extended.scale_y,
+            Self::Incline => &mut line.extended.incline,
+            Self::MoveX => &mut layer_mut(line, track)?.move_x,
+            Self::MoveY => &mut layer_mut(line, track)?.move_y,
+            Self::Rotate => &mut layer_mut(line, track)?.rotate,
+            Self::Alpha => &mut layer_mut(line, track)?.alpha,
+            Self::Speed => &mut layer_mut(line, track)?.speed,
+        })
+    }
+}
+
+fn layer_mut(line: &mut JudgeLine, track: TrackRef) -> Result<&mut EventLayer, KeyframeError> {
+    let layers = if track.judge {
+        line.judge_layers.as_mut().map_or(&mut [][..], |layers| &mut layers[..])
+    } else {
+        &mut line.layers[..]
+    };
+    layers.get_mut(track.layer).ok_or(KeyframeError::LayerNotFound {
+        kind: layer_kind(track),
+        index: track.layer,
+    })
 }
 
 /// Which animation of which line a keyframe edit changes.
@@ -415,16 +477,7 @@ pub fn edit_line(chart: &Chart, track: TrackRef, action: Action) -> Result<Judge
         .and_then(|playfield| playfield.lines.iter().find(|line| line.id == track.line))
         .cloned()
         .ok_or(KeyframeError::LineNotFound(track.line.0))?;
-    let layers = if track.judge {
-        line.judge_layers.as_mut().map_or(&mut [][..], |layers| &mut layers[..])
-    } else {
-        &mut line.layers[..]
-    };
-    let layer = layers.get_mut(track.layer).ok_or(KeyframeError::LayerNotFound {
-        kind: layer_kind(track),
-        index: track.layer,
-    })?;
-    let events = track.property.events(layer);
+    let events = track.property.events(&mut line, track)?;
     match action {
         Action::Split { beat } => split(events, beat).map(drop)?,
         Action::Insert { beat, value } => insert(events, beat, value)?,
@@ -448,6 +501,12 @@ pub fn track_events(chart: &Chart, track: TrackRef) -> Result<&[Event], Keyframe
         .as_ref()
         .and_then(|playfield| playfield.lines.iter().find(|line| line.id == track.line))
         .ok_or(KeyframeError::LineNotFound(track.line.0))?;
+    if let Some(events) = track.property.of_extended(&line.extended) {
+        if track.judge || track.layer != 0 {
+            return Err(KeyframeError::NotLayered(track.property));
+        }
+        return Ok(events);
+    }
     let layers = if track.judge {
         line.judge_layers.as_deref().unwrap_or_default()
     } else {
@@ -457,7 +516,7 @@ pub fn track_events(chart: &Chart, track: TrackRef) -> Result<&[Event], Keyframe
         kind: layer_kind(track),
         index: track.layer,
     })?;
-    Ok(track.property.of(layer))
+    Ok(track.property.of(layer).unwrap_or_default())
 }
 
 fn layer_kind(track: TrackRef) -> &'static str {
