@@ -1230,6 +1230,52 @@ fn converted_slides_are_graded_from_their_check_points() {
 }
 
 #[test]
+fn a_ring_play_is_scored_against_its_source_lines() {
+    let lines = Chart::read(RPE, None).expect("the chart reads");
+    let (ring, report) = lines.convert(Target::Ring, &Options::default()).expect("it converts");
+    let plan = serde_json::to_string(&ring.score_plan(&report, None).expect("the first chart")).expect("JSON");
+    let mut judge = ring
+        .ring_judge(None, 1.0, "auto", "auto", RingRules::default())
+        .expect("a judge");
+    judge.finish();
+    let missed = crate::line_source_score(&lines, &judge, &plan).expect("a score");
+    let judged = lines
+        .chart(None)
+        .expect("a chart")
+        .lines
+        .iter()
+        .flat_map(|lines| &lines.lines)
+        .flat_map(|line| &line.notes)
+        .filter(|note| !note.is_fake)
+        .count();
+    assert_eq!(missed.score.miss + missed.unplayed, judged);
+    assert!(missed.score.miss > 0);
+    assert_eq!(missed.score.score, 0);
+    assert!(matches!(
+        crate::line_source_score(&lines, &judge, "{"),
+        Err(ApiError::ScorePlan(_))
+    ));
+    let mut other: serde_json::Value = serde_json::from_str(&plan).expect("JSON");
+    other["chart"] = "none".into();
+    let other = other.to_string();
+    assert!(matches!(
+        crate::line_source_score(&lines, &judge, &other),
+        Err(ApiError::UnknownChart(_))
+    ));
+
+    // Auto play misses nothing, so every source note it made is a Perfect.
+    let mut auto = ring
+        .ring_judge(None, 1.0, "auto", "auto", RingRules::default())
+        .expect("a judge");
+    let inputs = serde_json::to_string(&auto.auto_inputs()).expect("JSON");
+    crate::play_inputs(&mut auto, &inputs).expect("the inputs play");
+    auto.finish();
+    let played = crate::line_source_score(&lines, &auto, &plan).expect("a score");
+    assert_eq!(played.score.perfect + played.unplayed, judged);
+    assert_eq!(played.score.miss, 0);
+}
+
+#[test]
 fn bookmarks_round_trip_through_json() {
     let marks = crate::bookmarks_from_json(r#"[{"position": 3, "label": "b"}, {"position": 1}]"#).expect("bookmarks");
     assert_eq!(

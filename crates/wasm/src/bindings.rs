@@ -3453,6 +3453,17 @@ impl RingJudge {
             .map_err(|error| js_error(&error.into()))
     }
 
+    /// The play so far scored against `source`, the judgment-line chart this one was converted from, through `plan`
+    /// from `conversion.scorePlan()`, on the 1,000,000 scale, as JSON like `keyJudge`'s `score()` with `unplayed`,
+    /// the source notes that made no judged ring note and are left out. Each judged source note counts once and
+    /// takes the worst grade of the ring notes it was made from, so the Drags of a chain share their slide's grade.
+    /// A Critical Perfect or Perfect is a Perfect and a Great or Good a Good.
+    #[wasm_bindgen(js_name = sourceScore)]
+    pub fn source_score(&self, source: &JsChart, plan: &str) -> Result<String, JsError> {
+        let score = crate::line_source_score(&source.0, self.0.judge(), plan).map_err(|error| js_error(&error))?;
+        serde_json::to_string(&score).map_err(|error| js_error(&error.into()))
+    }
+
     /// The play so far on the 1,000,000 scale, beside `score()`, as JSON like `keyJudge`'s `score()`: every judged
     /// part counts as one note, a Critical Perfect or Perfect as a Perfect and a Great or Good as a Good.
     #[wasm_bindgen(js_name = millionScore)]

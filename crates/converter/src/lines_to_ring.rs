@@ -803,6 +803,13 @@ pub fn lines_to_ring(
             note: id,
             source: first.note.id,
         }));
+        for &source in &item.sources[1..] {
+            report.merged.extend(produced.iter().map(|&id| Origin {
+                chart: chart_id.to_owned(),
+                note: id,
+                source: placed[source].note.id,
+            }));
+        }
         let mut exact = item.code.is_none() && !moved;
         if let Some(code) = item.code {
             for &source in &item.sources {

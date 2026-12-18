@@ -1907,6 +1907,7 @@ impl Chart {
             origins: report
                 .origins
                 .iter()
+                .chain(&report.merged)
                 .filter(|origin| &origin.chart == id)
                 .map(|origin| (origin.note, origin.source))
                 .collect(),
@@ -2663,7 +2664,8 @@ pub fn slide_share(
 pub struct ScorePlanJson {
     /// The ID of the chart, the same in the source and the converted document.
     pub chart: String,
-    /// Each note of the converted chart and the source note it was made from, in the order they were made.
+    /// Each note of the converted chart and the source note it was made from, in the order they were made, and then
+    /// each note made from several merged source notes again with each of the others.
     pub origins: Vec<(ObjectId, ObjectId)>,
     /// The Drags each slide path became.
     pub paths: Vec<PathJson>,
@@ -2720,6 +2722,38 @@ pub fn source_score(
     let played = cross::source_score(chart, &plan.origins, &paths, judge.judgments(), scoring);
     Ok(SourceScoreJson {
         score: RingScoreJson::from(&played.score),
+        unplayed: played.unplayed,
+    })
+}
+
+/// A play of a ring chart scored against its source judgment lines, as the JavaScript API returns it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct LineSourceScoreJson {
+    /// The score.
+    #[serde(flatten)]
+    pub score: ScoreJson,
+    /// How many judged notes of the source lines made no judged ring note and are left out of the score.
+    pub unplayed: usize,
+}
+
+/// Scores `judge`'s play of a ring chart converted from judgment lines against `source`, the chart it was converted
+/// from, through `plan`, JSON as [`Chart::score_plan`] gives, on the 1 000 000 scale
+/// ([`urg_gameplay::cross::line_source_score`]). The plan's paths are not used.
+///
+/// # Errors
+///
+/// Returns [`ApiError::ScorePlan`] for JSON that is not such a plan and the errors of [`Chart::chart`] when
+/// `source` has no chart with the plan's ID.
+pub fn line_source_score(
+    source: &Chart,
+    judge: &urg_gameplay::ring::KeyJudge,
+    plan: &str,
+) -> Result<LineSourceScoreJson, ApiError> {
+    let plan: ScorePlanJson = serde_json::from_str(plan).map_err(ApiError::ScorePlan)?;
+    let chart = source.chart(Some(&plan.chart))?;
+    let played = urg_gameplay::cross::line_source_score(chart, &plan.origins, judge.judgments());
+    Ok(LineSourceScoreJson {
+        score: ScoreJson::from(&played.score),
         unplayed: played.unplayed,
     })
 }

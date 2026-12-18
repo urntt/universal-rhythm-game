@@ -161,6 +161,27 @@ fn every_converted_note_knows_its_source_note() {
         .map(|note| note.id)
         .collect();
     assert!(back.origins.iter().all(|origin| line_ids.contains(&origin.source)));
+    // With the merged notes, every judged source note is named, so each can be scored from what it became.
+    let mut sources: Vec<_> = back
+        .origins
+        .iter()
+        .chain(&back.merged)
+        .map(|origin| origin.source)
+        .collect();
+    sources.sort_unstable();
+    sources.dedup();
+    let mut judged: Vec<_> = ring_chart
+        .lines
+        .as_ref()
+        .unwrap()
+        .lines
+        .iter()
+        .flat_map(|line| &line.notes)
+        .filter(|note| !note.is_fake)
+        .map(|note| note.id)
+        .collect();
+    judged.sort_unstable();
+    assert_eq!(sources, judged);
 }
 
 fn imported_lines() -> urg_urc::Document {
@@ -383,7 +404,10 @@ fn drags_that_trail_one_another_become_a_slide_from_the_tap_they_start_at() {
     assert_eq!(ring[0].beat, urg_core::Rational::ZERO);
 
     let imported = Rpe.import(rpe_line(&notes.join(","), "").as_bytes()).unwrap();
-    let (converted, _) = convert(&imported.document, Target::Ring, Strategy::BestEffort).unwrap();
+    let (converted, report) = convert(&imported.document, Target::Ring, Strategy::BestEffort).unwrap();
+    // Both slides name the tap they start at as their source, and the nine Drags as merged into them.
+    assert_eq!(report.origins.len(), 2);
+    assert_eq!(report.merged.len(), 2 * 9);
     let exported = Simai.export(&converted, &ExportOptions::default()).unwrap();
     let text = String::from_utf8(exported.bytes.clone()).unwrap();
     // A clockwise slide over seven keys with no wait, then a starless one back to key 6.

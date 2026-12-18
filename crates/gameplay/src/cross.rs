@@ -13,6 +13,9 @@
 //! The judgments are carried over, not judged again, so the result is an actual score and not a simulated one. A
 //! judgment-line grade becomes the ring grade [`grade_of`] gives.
 //!
+//! The other way round, [`line_source_score`] scores a play of a judgment-line chart converted to a ring against
+//! the source lines, on the 1 000 000 scale.
+//!
 //! The same play can also be shown on the other scoring system: [`million_score`] puts a ring play on the
 //! 1 000 000 scale and [`achievement_score`] gives a judgment-line play an achievement.
 
@@ -284,6 +287,123 @@ pub fn source_score(
     SourceScore { score, unplayed }
 }
 
+/// The score of a play of a converted ring chart against its source judgment lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineSourceScore {
+    /// The score on the 1 000 000 scale, out of the source notes that were played.
+    pub score: falling::Score,
+    /// How many judged notes of the source lines made no ring note that was judged, and so are left out of the
+    /// score, such as notes the conversion dropped.
+    pub unplayed: usize,
+}
+
+/// Scores `judgments` of a ring chart converted from judgment lines against the judged notes of `source`, the other
+/// way round from [`source_score`]. `origins` pairs each note of the converted chart with every source note it was
+/// made from: a ring note made from several merged source notes, such as a slide made from a chain of Drags, is
+/// paired with each of them.
+///
+/// Every judged source note counts as one note, as judgment-line charts count them. It takes the worst grade, as
+/// [`falling_grade_of`] gives it, of all the judgments of the ring notes it was made from, since the conversion
+/// plays merged notes as one: a Drag of a chain shares the grade of its slide, and a Tap a slide starts from the
+/// worse of the head and the paths. A Good counts as early or late from the side of that judgment. The notes are
+/// added in the order their last judgment was made, so the combo follows play.
+///
+/// ```
+/// use urg_gameplay::cross::line_source_score;
+/// use urg_gameplay::ring::{Grade, Judgment, Kind, Part, Timing};
+/// use urg_urc::{Chart, ObjectId};
+///
+/// let document = urg_urc::package::parse_document_with_diagnostics(
+///     br#"{"format": "urc", "version": "0.1", "metadata": {"title": "Test"}, "charts": [
+///         {"id": "c", "timing": {"tempo": [{"beat": "0", "bpm": "120"}]},
+///          "lines": {"canvas_width": 1350, "canvas_height": 900, "lines": [{"id": 0, "notes": [
+///              {"id": 1, "kind": "tap", "beat": "0", "end_beat": "0", "position_x": 0, "speed": 1, "size": 1,
+///               "y_offset": 0, "visible_time": 999, "alpha": 255},
+///              {"id": 2, "kind": "drag", "beat": "1", "end_beat": "1", "position_x": 0, "speed": 1, "size": 1,
+///               "y_offset": 0, "visible_time": 999, "alpha": 255}]}]}}
+///     ]}"#,
+/// )
+/// .unwrap()
+/// .document;
+/// let source: &Chart = &document.charts[0];
+/// // Both notes became one ring note 10, played as a Great a little early.
+/// let judgment = Judgment {
+///     id: ObjectId(10),
+///     part: Part::Note,
+///     kind: Kind::Tap,
+///     grade: Grade::Great1,
+///     timing: Some(Timing::Fast),
+///     at: 0.0,
+///     offset: Some(-0.05),
+/// };
+/// let origins = [(ObjectId(10), ObjectId(1)), (ObjectId(10), ObjectId(2))];
+/// let played = line_source_score(source, &origins, &[judgment]);
+/// assert_eq!(played.unplayed, 0);
+/// assert_eq!(played.score.count(urg_gameplay::falling::Grade::Good), 2);
+/// assert_eq!(played.score.early_late(), (2, 0));
+/// ```
+#[must_use]
+pub fn line_source_score(
+    source: &Chart,
+    origins: &[(ObjectId, ObjectId)],
+    judgments: &[ring::Judgment],
+) -> LineSourceScore {
+    let mut by_note: HashMap<ObjectId, Vec<&ring::Judgment>> = HashMap::new();
+    for judgment in judgments {
+        by_note.entry(judgment.id).or_default().push(judgment);
+    }
+    let mut made: HashMap<ObjectId, Vec<ObjectId>> = HashMap::new();
+    for &(note, from) in origins {
+        let notes = made.entry(from).or_default();
+        if !notes.contains(&note) {
+            notes.push(note);
+        }
+    }
+
+    let mut played: Vec<(f64, falling::Grade, Option<bool>)> = Vec::new();
+    let mut unplayed = 0;
+    let notes = source
+        .lines
+        .iter()
+        .flat_map(|lines| &lines.lines)
+        .flat_map(|line| &line.notes)
+        .filter(|note| !note.is_fake);
+    for note in notes {
+        let settled: Vec<&ring::Judgment> = made
+            .get(&note.id)
+            .into_iter()
+            .flatten()
+            .filter_map(|made| by_note.get(made))
+            .flatten()
+            .copied()
+            .collect();
+        // The first of the worst judgments, so ties keep the order the ring judge made them in.
+        let Some(worst) = settled.iter().copied().reduce(|worst, judgment| {
+            if falling_grade_of(judgment.grade) > falling_grade_of(worst.grade) {
+                judgment
+            } else {
+                worst
+            }
+        }) else {
+            unplayed += 1;
+            continue;
+        };
+        let at = settled
+            .iter()
+            .map(|judgment| judgment.at)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let is_early = worst.timing.map(|timing| timing == ring::Timing::Fast);
+        played.push((at, falling_grade_of(worst.grade), is_early));
+    }
+
+    played.sort_by(|(a, ..), (b, ..)| a.total_cmp(b));
+    let mut score = falling::Score::new(played.len());
+    for (_, grade, is_early) in played {
+        score.add_grade(grade, is_early);
+    }
+    LineSourceScore { score, unplayed }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,5 +542,88 @@ mod tests {
         // The head made no note of its own, the path is not settled and the Taps made nothing.
         assert_eq!(played.unplayed, 4);
         assert_eq!(played.score.max_dx_score(), 0);
+    }
+
+    fn line_chart() -> Chart {
+        let note = |id: u64, kind: &str, beat: &str, is_fake: bool| {
+            format!(
+                r#"{{"id": {id}, "kind": "{kind}", "beat": "{beat}", "end_beat": "{beat}", "position_x": 0,
+                    "speed": 1, "size": 1, "y_offset": 0, "visible_time": 999, "alpha": 255, "is_fake": {is_fake}}}"#
+            )
+        };
+        let notes = [
+            note(1, "tap", "0", false),
+            note(2, "drag", "1", false),
+            note(3, "drag", "2", false),
+            note(4, "tap", "4", false),
+            note(5, "tap", "6", false),
+            note(6, "tap", "6", true),
+        ]
+        .join(",");
+        let document = format!(
+            r#"{{"format": "urc", "version": "0.1", "metadata": {{"title": "Test"}}, "charts": [
+                {{"id": "c", "timing": {{"tempo": [{{"beat": "0", "bpm": "120"}}]}},
+                  "lines": {{"canvas_width": 1350, "canvas_height": 900, "lines": [{{"id": 0, "notes": [{notes}]}}]}}}}
+            ]}}"#
+        );
+        urg_urc::package::parse_document_with_diagnostics(document.as_bytes())
+            .expect("a line chart")
+            .document
+            .charts
+            .remove(0)
+    }
+
+    fn ring_judgment(id: u64, part: ring::Part, grade: ring::Grade, at: f64) -> ring::Judgment {
+        ring::Judgment {
+            id: ObjectId(id),
+            part,
+            kind: ring::Kind::Tap,
+            grade,
+            timing: (grade != ring::Grade::CriticalPerfect && grade != ring::Grade::Miss).then_some(ring::Timing::Late),
+            at,
+            offset: None,
+        }
+    }
+
+    #[test]
+    fn merged_line_notes_share_the_worst_grade_of_what_they_became() {
+        let chart = line_chart();
+        // The tap and both drags became slide 10; tap 4 became tap 11 and tap 5 nothing.
+        let origins = [
+            (ObjectId(10), ObjectId(1)),
+            (ObjectId(10), ObjectId(2)),
+            (ObjectId(10), ObjectId(3)),
+            (ObjectId(11), ObjectId(4)),
+        ];
+        let judgments = [
+            ring_judgment(10, ring::Part::Head, ring::Grade::CriticalPerfect, 0.0),
+            ring_judgment(11, ring::Part::Note, ring::Grade::Perfect2, 2.0),
+            ring_judgment(10, ring::Part::Path(0), ring::Grade::Good, 2.5),
+        ];
+        let played = line_source_score(&chart, &origins, &judgments);
+        // Tap 5 made nothing, and the fake tap is not counted at all.
+        assert_eq!(played.unplayed, 1);
+        assert_eq!(played.score.count(falling::Grade::Good), 3, "the path's Good");
+        assert_eq!(played.score.count(falling::Grade::Perfect), 1);
+        assert_eq!(played.score.early_late(), (0, 3));
+        assert_eq!(played.score.max_combo(), 4);
+
+        // A missed path breaks the combo after tap 4, which was settled first.
+        let missed = [
+            judgments[0],
+            judgments[1],
+            ring_judgment(10, ring::Part::Path(0), ring::Grade::Miss, 2.5),
+        ];
+        let played = line_source_score(&chart, &origins, &missed);
+        assert_eq!(played.score.count(falling::Grade::Miss), 3);
+        assert_eq!(played.score.max_combo(), 1);
+    }
+
+    #[test]
+    fn line_notes_with_no_judged_ring_note_are_unplayed() {
+        let chart = line_chart();
+        let played = line_source_score(&chart, &[(ObjectId(10), ObjectId(1))], &[]);
+        assert_eq!(played.unplayed, 5);
+        assert_eq!(played.score.max_combo(), 0);
     }
 }

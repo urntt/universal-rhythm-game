@@ -329,6 +329,12 @@ pub struct Report {
     /// report, which would otherwise grow by an entry for every note.
     #[serde(skip)]
     pub origins: Vec<Origin>,
+    /// The other source notes of converted notes made from several source notes merged together, such as a chain
+    /// of Drags that became one slide: one entry for each converted note and each source note after the first, in
+    /// the order they were made. With [`Self::origins`] it names every source note a converted note was made from.
+    /// It is left out of the JSON report like [`Self::origins`].
+    #[serde(skip)]
+    pub merged: Vec<Origin>,
     /// The check points of every slide path that became Drags, for grading slides as the source chart does. Like
     /// [`Self::origins`], it is left out of the JSON report.
     #[serde(skip)]
@@ -414,6 +420,7 @@ impl Report {
     fn merge(&mut self, other: Self) {
         self.entries.extend(other.entries);
         self.origins.extend(other.origins);
+        self.merged.extend(other.merged);
         self.slide_points.extend(other.slide_points);
         let (a, b) = (&mut self.summary, other.summary);
         a.source_objects += b.source_objects;

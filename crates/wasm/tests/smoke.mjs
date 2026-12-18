@@ -680,6 +680,20 @@ const ringMillion = JSON.parse(autoRing.millionScore());
 assert.equal(ringMillion.perfect + ringMillion.good + ringMillion.bad + ringMillion.miss, autoRing.partCount);
 autoRing.free();
 
+// A ring play of a converted RPE chart, scored against the source lines.
+const linesSource = urg.Chart.read(rpe, "rpe");
+const toRing = linesSource.convert("ring");
+const ringPlan = toRing.scorePlan();
+const ringOfLines = toRing.takeChart();
+const ringOfLinesJudge = ringOfLines.ringJudge(1, "auto", "auto");
+ringOfLinesJudge.replay(ringOfLinesJudge.autoInputs());
+ringOfLinesJudge.finish();
+const linesScore = JSON.parse(ringOfLinesJudge.sourceScore(linesSource, ringPlan));
+assert.ok(linesScore.perfect > 0 && linesScore.miss === 0, JSON.stringify(linesScore));
+assert.equal(typeof linesScore.unplayed, "number");
+assert.throws(() => ringOfLinesJudge.sourceScore(linesSource, "{"), /score plan/);
+ringOfLinesJudge.free();
+
 const stressChart = urg.Chart.stress('{"playfield": "lines", "seconds": 2, "lines": 3, "moves_per_beat": 1}');
 assert.equal(JSON.parse(stressChart.toUrcJson()).charts[0].lines.lines.length, 3);
 stressChart.free();

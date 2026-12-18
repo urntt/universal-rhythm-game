@@ -156,6 +156,7 @@ mod tests {
                 ..Summary::default()
             },
             origins: Vec::new(),
+            merged: Vec::new(),
             slide_points: Vec::new(),
         };
         let html = render(&report, &page());
