@@ -423,6 +423,23 @@ impl RingScene {
         )
     }
 
+    /// The lines that slide path `track` of note `id` is drawn along, with the judgment ring as radius 1 (D320):
+    /// the path itself, then for a fan the lines to the two neighbors of its end key, counterclockwise first. Empty
+    /// when the note has no such path.
+    #[must_use]
+    pub fn slide_lines(&self, id: ObjectId, track: usize) -> Vec<&Path> {
+        self.notes
+            .iter()
+            .filter(|note| note.id == id)
+            .find_map(|note| match &note.shape {
+                SceneShape::Path {
+                    track: own, path, fan, ..
+                } if *own == track => Some(std::iter::once(path).chain(fan.iter().flatten()).collect()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
     fn frame_with(
         &self,
         at: f64,

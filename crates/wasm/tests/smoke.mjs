@@ -125,6 +125,9 @@ for (const note of ringFrames.flat().filter((note) => note.part === "slide_path"
     assert.ok(note.passed >= 0 && note.passed <= 1 && note.passed === note.progress);
 }
 assert.throws(() => ringScene.frame(1, "{}", "[{}]"), /slide paths passed/);
+assert.ok(ringScene.svg(1, 540).startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-270 -270 540 540"'));
+assert.throws(() => ringScene.svg(1, 0), /picture size/);
+assert.throws(() => ringScene.svg(Number.NaN, 540), /time to draw/);
 assert.throws(() => chart.ringScene(undefined, '{"speed": 1}'), /ring drawing settings/);
 const trackless = chart.ringScene(undefined, '{"tap_speed": 8}', JSON.stringify([{ mod: "hide_slide_tracks" }]));
 const tracklessFrames = [0.5, 1, 2, 4, 8].map((at) => JSON.parse(trackless.frame(at)).notes);

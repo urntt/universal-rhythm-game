@@ -488,8 +488,9 @@ enum Command {
         #[arg(long, value_name = "COUNT")]
         fingers: Option<usize>,
     },
-    /// Draw what a judgment-line chart shows at a moment of auto play as a plain SVG picture, with flat shapes
-    /// instead of a skin: lines, notes and hit effects where Phira draws them.
+    /// Draw what a chart shows at a moment of auto play as a plain SVG picture, with flat shapes instead of a skin:
+    /// for a judgment-line chart, lines, notes and hit effects where Phira draws them; for a ring chart, notes, slide
+    /// paths and stars where MajdataPlay draws them at its default speeds.
     Frame {
         /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
@@ -505,7 +506,7 @@ enum Command {
         /// The level folder to read from an AstroDX package that holds several.
         #[arg(long)]
         level: Option<String>,
-        /// Draw the chart with this ID instead of the first one with judgment lines.
+        /// Draw the chart with this ID instead of the first one with judgment lines or ring notes.
         #[arg(long)]
         chart: Option<String>,
     },
@@ -1030,16 +1031,22 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 None => document
                     .charts
                     .iter()
-                    .find(|candidate| candidate.lines.is_some())
-                    .ok_or_else(|| anyhow::anyhow!("no chart has judgment lines; only those can be drawn yet"))?,
+                    .find(|candidate| candidate.lines.is_some() || candidate.ring.is_some())
+                    .ok_or_else(|| anyhow::anyhow!("no chart has judgment lines or ring notes to draw"))?,
             };
-            let scene = urg_renderer::lines::LineScene::new(picked)
-                .ok_or_else(|| anyhow::anyhow!("chart `{}` has no judgment lines", picked.id))?
-                .with_alpha_codes(urg_format_pbc::has_alpha_codes(picked))
-                .with_partial_hold_cover(urg_format_pez::has_partial_hold_cover(document, picked));
-            let (width, height) = scene.canvas_size();
-            let svg =
-                urg_renderer::svg::lines_svg(&scene.auto_frame(*at), &scene.auto_effects(*at, 1.0), width, height);
+            let svg = if let Some(scene) = urg_renderer::lines::LineScene::new(picked) {
+                let scene = scene
+                    .with_alpha_codes(urg_format_pbc::has_alpha_codes(picked))
+                    .with_partial_hold_cover(urg_format_pez::has_partial_hold_cover(document, picked));
+                let (width, height) = scene.canvas_size();
+                urg_renderer::svg::lines_svg(&scene.auto_frame(*at), &scene.auto_effects(*at, 1.0), width, height)
+            } else if let Some(scene) =
+                urg_renderer::ring::RingScene::new(picked, urg_renderer::ring::RingSettings::default())
+            {
+                urg_renderer::svg::ring_svg(&scene, &scene.auto_frame(*at), RING_PICTURE_SIZE)
+            } else {
+                bail!("chart `{}` has no judgment lines or ring notes", picked.id);
+            };
             if is_stdio(output) {
                 print!("{svg}");
             } else {
@@ -1231,6 +1238,9 @@ static CANCELLED: AtomicBool = AtomicBool::new(false);
 
 /// The exit status of a batch stopped with Ctrl+C, as shells report a process ended by SIGINT.
 const CANCELLED_EXIT_STATUS: u8 = 130;
+
+/// How wide and high `urg frame` draws a ring chart, in pixels.
+const RING_PICTURE_SIZE: f64 = 1080.0;
 
 /// Makes the first Ctrl+C stop the batch between two charts, and a second one end the program at once.
 fn handle_ctrl_c(quiet: bool) {

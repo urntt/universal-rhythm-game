@@ -8,12 +8,22 @@
 //! ([`crate::lines::DrawnNote::is_each`]) has a gold outline. Hit effects are rings that grow and fade over their
 //! life, light yellow for a Perfect and light blue for a Good. The picture is the canvas, with its center in the
 //! middle and `y` up as the scene has it, on a black background.
+//!
+//! Ring charts (D320) are drawn on a square with the judgment ring as a gray circle and its eight keys as dots. Taps
+//! and Holds are pink rings and bars, stars and slides blue, notes on the same beat yellow, breaks orange and mines
+//! gray, with a white outline on EX notes. A slide's path is a dashed line from as far as its arrows are hidden to
+//! its end, a fan's with its two outer lines; its star is a five-pointed star. A Touch is four dots around its center
+//! that close in, with a ring once its time comes, which a Touch Hold fills around as it is held. Guide circles are
+//! drawn faintly.
 
 use std::fmt::Write as _;
 
+use urg_urc::geometry::{Path, Point};
 use urg_urc::line::{LineNoteKind, NOTE_WIDTH};
+use urg_urc::ring::{Key, TapStyle};
 
 use crate::lines::{DrawnEffect, Frame};
+use crate::ring::{RingFrame, RingPart, RingScene};
 
 /// How long a judgment line with no texture is in canvas units at scale 1, half on each side of its center: Phira's
 /// length for RPE charts.
@@ -164,6 +174,251 @@ pub fn lines_svg(frame: &Frame, effects: &[DrawnEffect], width: f64, height: f64
     svg
 }
 
+/// How far a ring picture reaches from its center, with the judgment ring as radius 1.
+pub const RING_REACH: f64 = 1.15;
+
+/// How large a ring note is drawn, with the judgment ring as radius 1: the radius of a Tap at full size.
+pub const RING_NOTE_RADIUS: f64 = 0.09;
+
+/// A picture of the ring notes of `frame`, made by `scene`, on a `size` × `size` square.
+#[must_use]
+pub fn ring_svg(scene: &RingScene, frame: &RingFrame, size: f64) -> String {
+    let ring = size / 2.0 / RING_REACH;
+    let at = |value: f64| number(value * ring);
+    let mut svg = String::new();
+    let _ = write!(
+        svg,
+        concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{low} {low} {size} {size}" width="{size}" "#,
+            r#"height="{size}"><rect x="{low}" y="{low}" width="{size}" height="{size}" fill="black"/>"#,
+            r##"<g transform="scale(1,-1)"><circle cx="0" cy="0" r="{ring}" fill="none" stroke="#808080" "##,
+            r#"stroke-width="{line}"/>"#
+        ),
+        low = number(-size / 2.0),
+        size = number(size),
+        ring = number(ring),
+        line = number(ring * 0.01),
+    );
+    for key in (1..=8).filter_map(|number| Key::new(number).ok()) {
+        let point = urg_urc::geometry::key_position(key);
+        let _ = write!(
+            svg,
+            r##"<circle cx="{}" cy="{}" r="{}" fill="#808080"/>"##,
+            at(point.x),
+            at(point.y),
+            at(0.02),
+        );
+    }
+    let note_radius = RING_NOTE_RADIUS * ring;
+    for note in &frame.notes {
+        if note.opacity <= 0.0 {
+            continue;
+        }
+        let modifiers = note.modifiers;
+        let is_blue = matches!(
+            note.part,
+            RingPart::Tap {
+                style: TapStyle::Star | TapStyle::RotatingStar,
+                ..
+            } | RingPart::Touch { .. }
+                | RingPart::SlidePath { .. }
+                | RingPart::SlideStar { .. }
+        );
+        let color = if modifiers.is_mine {
+            "#808080"
+        } else if modifiers.is_break {
+            "#ff8c1a"
+        } else if note.is_each {
+            "#ffd700"
+        } else if is_blue {
+            "#3fc6ff"
+        } else {
+            "#ff6fb5"
+        };
+        let outline = if modifiers.is_ex {
+            format!(r#" stroke="white" stroke-width="{}""#, number(ring * 0.01))
+        } else {
+            String::new()
+        };
+        let radius = note_radius * note.scale;
+        let _ = write!(svg, r#"<g opacity="{}">"#, number(note.opacity));
+        let guide = match note.part {
+            RingPart::Tap { guide, .. } | RingPart::Hold { guide, .. } => guide,
+            _ => None,
+        };
+        if let Some(guide) = guide {
+            let _ = write!(
+                svg,
+                r#"<circle cx="0" cy="0" r="{}" fill="none" stroke="{color}" stroke-opacity="0.3" stroke-width="{}"/>"#,
+                at(guide),
+                number(ring * 0.005),
+                color = color,
+            );
+        }
+        match &note.part {
+            RingPart::Tap { style, .. } => match style {
+                TapStyle::Star | TapStyle::RotatingStar => {
+                    star(
+                        &mut svg,
+                        note.x * ring,
+                        note.y * ring,
+                        note.rotation,
+                        radius,
+                        color,
+                        &outline,
+                    );
+                }
+                TapStyle::Ring => {
+                    let _ = write!(
+                        svg,
+                        r#"<circle cx="{}" cy="{}" r="{}" fill="none" stroke="{color}" stroke-width="{}"/>"#,
+                        at(note.x),
+                        at(note.y),
+                        number(radius),
+                        number(radius * 0.35),
+                        color = color,
+                    );
+                    if modifiers.is_ex {
+                        let _ = write!(
+                            svg,
+                            r#"<circle cx="{}" cy="{}" r="{}" fill="none"{outline}/>"#,
+                            at(note.x),
+                            at(note.y),
+                            number(radius * 1.25),
+                            outline = outline,
+                        );
+                    }
+                }
+            },
+            RingPart::Hold { tail_x, tail_y, .. } => {
+                let _ = write!(
+                    svg,
+                    concat!(
+                        r#"<line x1="{}" y1="{}" x2="{}" y2="{}" stroke="{color}" stroke-width="{}" "#,
+                        r#"stroke-linecap="round"{outline}/>"#
+                    ),
+                    at(note.x),
+                    at(note.y),
+                    at(*tail_x),
+                    at(*tail_y),
+                    number(radius * 2.0),
+                    color = color,
+                    outline = outline,
+                );
+            }
+            RingPart::Touch {
+                spread,
+                has_border,
+                hold,
+                ..
+            } => {
+                let reach = radius * (0.6 + 1.2 * spread);
+                for corner in [45.0, 135.0, 225.0, 315.0] {
+                    let piece = Point::polar(reach, corner);
+                    let _ = write!(
+                        svg,
+                        r#"<circle cx="{}" cy="{}" r="{}" fill="{color}"{outline}/>"#,
+                        number(note.x * ring + piece.x),
+                        number(note.y * ring + piece.y),
+                        number(radius * 0.4),
+                        color = color,
+                        outline = outline,
+                    );
+                }
+                if *has_border {
+                    let border = radius * 1.4;
+                    let around = std::f64::consts::TAU * border;
+                    let dash = match hold {
+                        Some(filled) => format!(
+                            r#" stroke-dasharray="{} {}""#,
+                            number(around * filled.clamp(0.0, 1.0)),
+                            number(around)
+                        ),
+                        None => String::new(),
+                    };
+                    let _ = write!(
+                        svg,
+                        r#"<circle cx="{}" cy="{}" r="{}" fill="none" stroke="{color}" stroke-width="{}"{dash}/>"#,
+                        at(note.x),
+                        at(note.y),
+                        number(border),
+                        number(radius * 0.25),
+                        color = color,
+                        dash = dash,
+                    );
+                }
+            }
+            RingPart::SlidePath { track, passed, .. } => {
+                for path in scene.slide_lines(note.id, *track) {
+                    let points: Vec<String> = rest_of(path, *passed)
+                        .iter()
+                        .map(|point| format!("{},{}", at(point.x), at(point.y)))
+                        .collect();
+                    let _ = write!(
+                        svg,
+                        concat!(
+                            r#"<polyline points="{}" fill="none" stroke="{color}" stroke-width="{}" "#,
+                            r#"stroke-dasharray="{} {}"/>"#
+                        ),
+                        points.join(" "),
+                        number(radius * 0.6),
+                        number(radius * 0.6),
+                        number(radius * 0.4),
+                        color = color,
+                    );
+                }
+            }
+            RingPart::SlideStar { .. } => {
+                star(
+                    &mut svg,
+                    note.x * ring,
+                    note.y * ring,
+                    note.rotation,
+                    radius,
+                    color,
+                    &outline,
+                );
+            }
+        }
+        svg.push_str("</g>");
+    }
+    svg.push_str("</g></svg>\n");
+    svg
+}
+
+/// A five-pointed star centered at `x`, `y` with points `radius` from its center, turned `rotation` degrees
+/// clockwise from pointing up.
+fn star(svg: &mut String, x: f64, y: f64, rotation: f64, radius: f64, color: &str, outline: &str) {
+    let points: Vec<String> = (0..10)
+        .map(|corner| {
+            let reach = if corner % 2 == 0 { radius } else { radius * 0.45 };
+            let point = Point::polar(reach, rotation + 36.0 * f64::from(corner));
+            format!("{},{}", number(x + point.x), number(y + point.y))
+        })
+        .collect();
+    let _ = write!(
+        svg,
+        r#"<polygon points="{}" fill="{color}"{outline}/>"#,
+        points.join(" "),
+        color = color,
+        outline = outline,
+    );
+}
+
+/// The corners of `path` from `from` (0 to 1) of the way along it, by length, to its end.
+fn rest_of(path: &Path, from: f64) -> Vec<Point> {
+    let mut remaining = from.clamp(0.0, 1.0) * path.length();
+    let mut points = vec![path.point_at(from)];
+    for pair in path.points.windows(2) {
+        let segment = (pair[1].x - pair[0].x).hypot(pair[1].y - pair[0].y);
+        if remaining < segment {
+            points.push(pair[1]);
+        }
+        remaining -= segment;
+    }
+    points
+}
+
 /// A number with at most two decimals and no trailing zeros, short enough to keep pictures small.
 fn number(value: f64) -> String {
     let rounded = (value * 100.0).round() / 100.0;
@@ -246,5 +501,62 @@ mod tests {
             2,
             "both notes left an effect: {after}"
         );
+    }
+
+    #[test]
+    fn a_ring_frame_shows_every_kind_of_note() {
+        use urg_urc::ChartFormat;
+        let text = "&inote_5=(60){4}1/7,2h[4:1],3-6[4:1],4w8[4:1]/B2,C1h[4:1],5b,6x\n";
+        let document = urg_format_simai::Simai
+            .import(text.as_bytes())
+            .expect("the chart reads")
+            .document;
+        let scene = RingScene::new(&document.charts[0], crate::ring::RingSettings::default()).expect("ring notes");
+        let mut seen = String::new();
+        for step in -10..140 {
+            let svg = ring_svg(&scene, &scene.auto_frame(f64::from(step) * 0.05), 800.0);
+            assert!(svg.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-400 -400 800 800""#));
+            assert!(svg.ends_with("</g></svg>\n"), "{svg}");
+            assert!(svg.matches("<circle").count() >= 9, "the ring and its keys: {svg}");
+            seen.push_str(&svg);
+        }
+        for (part, what) in [
+            ("<line ", "a Hold"),
+            ("<polyline ", "a slide path"),
+            ("<polygon ", "a slide star"),
+            ("stroke-dasharray=\"", "a Touch Hold filling"),
+            ("#ffd700", "notes on the same beat"),
+            ("#ff8c1a", "a break"),
+            (r#"stroke="white""#, "an EX note"),
+            ("#ff6fb5", "a Tap"),
+        ] {
+            assert!(seen.contains(part), "{what} is drawn");
+        }
+        let fan = scene
+            .auto_frame(3.0)
+            .notes
+            .into_iter()
+            .find(|note| matches!(note.part, RingPart::SlidePath { .. }))
+            .expect("the fan's path shows");
+        assert_eq!(scene.slide_lines(fan.id, 0).len(), 3, "a fan has three lines");
+        assert!(scene.slide_lines(fan.id, 1).is_empty());
+    }
+
+    #[test]
+    fn the_rest_of_a_path_starts_where_its_arrows_are_hidden() {
+        let path = Path {
+            points: vec![
+                Point { x: 0.0, y: 0.0 },
+                Point { x: 1.0, y: 0.0 },
+                Point { x: 1.0, y: 1.0 },
+            ],
+            approximate: false,
+        };
+        assert_eq!(rest_of(&path, 0.0).len(), 3);
+        assert_eq!(
+            rest_of(&path, 0.75),
+            vec![Point { x: 1.0, y: 0.5 }, Point { x: 1.0, y: 1.0 }]
+        );
+        assert_eq!(rest_of(&path, 1.0), vec![Point { x: 1.0, y: 1.0 }]);
     }
 }

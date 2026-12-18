@@ -3662,6 +3662,19 @@ impl RingScene {
             crate::ring_frame(&self.0, at, played.as_deref(), passed.as_deref()).map_err(|error| js_error(&error))?;
         serde_json::to_string(&frame).map_err(|error| js_error(&error.into()))
     }
+
+    /// A plain SVG picture, `size` pixels wide and high, of what auto play shows at song time `at`, with flat shapes
+    /// instead of a skin (`urg_renderer::svg::ring_svg`, D320), as `urg frame` draws it. Throws for a time that is not
+    /// a finite number or a size that is not a positive number.
+    pub fn svg(&self, at: f64, size: f64) -> Result<String, JsError> {
+        if !at.is_finite() {
+            return Err(js_error(&crate::ApiError::FrameTime(at)));
+        }
+        if !(size.is_finite() && size > 0.0) {
+            return Err(js_error(&crate::ApiError::PictureSize(size)));
+        }
+        Ok(urg_renderer::svg::ring_svg(&self.0, &self.0.auto_frame(at), size))
+    }
 }
 
 /// The touch judge of a judgment-line chart (`urg_gameplay::falling::TouchJudge`, D287). Every time is in song

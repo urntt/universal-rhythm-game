@@ -508,6 +508,9 @@ pub enum ApiError {
     /// The hits to show effects of are not a JSON array of `{id, is_perfect, from, to}` (D317).
     #[error("the hits are not an array of id, is_perfect, from and to: {0}")]
     Hits(serde_json::Error),
+    /// The size of a picture is not a finite number above zero (D320).
+    #[error("invalid picture size: {0}")]
+    PictureSize(f64),
     /// How far the player has passed along slide paths is not a JSON array of `{id, track, passed}` (D310).
     #[error("the slide paths passed are not an array of id, track and passed: {0}")]
     PathsPassed(serde_json::Error),

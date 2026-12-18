@@ -2226,7 +2226,7 @@ fn analyze_measures_each_chart() {
 }
 
 #[test]
-fn frame_draws_a_moment_of_a_line_chart_as_svg() {
+fn frame_draws_a_moment_of_a_chart_as_svg() {
     let dir = tempfile::tempdir().expect("a temporary folder");
     let picture = dir.path().join("frame.svg");
     let rpe = samples().join("rpe/features/chart.json");
@@ -2240,8 +2240,9 @@ fn frame_draws_a_moment_of_a_line_chart_as_svg() {
     assert!(stdout.status.success());
     assert!(String::from_utf8_lossy(&stdout.stdout).starts_with("<svg "));
     let ring = urg(&["frame", path(&samples().join("simai/features")), "--at", "1", "-o", "-"]);
-    assert!(!ring.status.success());
-    assert!(String::from_utf8_lossy(&ring.stderr).contains("judgment lines"));
+    assert!(ring.status.success(), "{}", String::from_utf8_lossy(&ring.stderr));
+    let ring = String::from_utf8_lossy(&ring.stdout);
+    assert!(ring.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-540 -540 1080 1080""#));
     let nan = urg(&["frame", path(&rpe), "--at", "NaN", "-o", "-"]);
     assert!(!nan.status.success());
 }
