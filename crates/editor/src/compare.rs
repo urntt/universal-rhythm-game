@@ -556,6 +556,30 @@ mod tests {
                 },
             ]
         );
+        // A note taken off a line, one put on it, and other extensions on the document.
+        let mut added = new.clone();
+        let lines = &mut added.charts[0].lines.as_mut().unwrap().lines;
+        let mut other = lines[1].notes.pop().unwrap();
+        other.id = ObjectId(11);
+        lines[0].notes.push(other);
+        added.extensions.insert("tool", 1, serde_json::json!(1));
+        let changes: Vec<(Item, Change)> = compare(&new, &added)
+            .into_iter()
+            .map(|difference| (difference.item, difference.change))
+            .collect();
+        let line_note = |line, id| Item::LineNote {
+            chart: "lines".into(),
+            line: ObjectId(line),
+            id: ObjectId(id),
+        };
+        assert_eq!(
+            changes,
+            [
+                (Item::Extensions, Change::Modified { fields: Vec::new() }),
+                (line_note(1, 11), Change::Added),
+                (line_note(2, 10), Change::Removed),
+            ]
+        );
     }
 
     #[test]
