@@ -365,3 +365,30 @@ fn negative_line_opacity_reads_as_phieditor_codes_when_asked() {
             .has_alpha_codes()
     );
 }
+
+#[test]
+fn notes_that_share_their_time_with_any_other_note_are_marked() {
+    let fields = line("");
+    let chart = chart(&[
+        (
+            &fields,
+            &[
+                r#""positionX": 10"#,
+                r#""positionX": 20, "startTime": [6, 0, 1], "endTime": [6, 0, 1]"#,
+                r#""positionX": 30, "startTime": [8, 0, 1], "endTime": [8, 0, 1]"#,
+                r#""positionX": 40, "startTime": [8, 0, 1], "endTime": [8, 0, 1]"#,
+            ],
+        ),
+        (&fields, &[r#""positionX": 50, "isFake": 1"#]),
+    ]);
+    let scene = LineScene::new(&chart).unwrap();
+    let frame = scene.frame(0.0, |_| Played::Waiting);
+    let mut marks: Vec<(i64, bool)> = frame
+        .notes
+        .iter()
+        .map(|note| (note.along.round() as i64, note.is_each))
+        .collect();
+    marks.sort_unstable();
+    // Beat 4 is shared across the lines (the fake note counts), beat 8 by a chord on one line, beat 6 by no one.
+    assert_eq!(marks, [(10, true), (20, false), (30, true), (40, true), (50, true)]);
+}

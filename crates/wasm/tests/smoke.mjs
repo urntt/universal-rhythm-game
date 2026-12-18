@@ -89,6 +89,7 @@ const autoFrame = JSON.parse(scene.frame(0));
 assert.equal(autoFrame.lines.length, JSON.parse(lines.linePoses(0)).length);
 assert.ok(autoFrame.lines.every((line) => line.opacity >= 0 && line.opacity <= 1));
 assert.ok(autoFrame.notes.every((note) => note.opacity > 0 && note.opacity <= 1 && note.width > 0));
+assert.ok(autoFrame.notes.every((note) => typeof note.is_each === "boolean"));
 assert.deepEqual(JSON.parse(scene.frame(0, "{}")).lines, autoFrame.lines);
 assert.throws(() => scene.frame(Number.NaN), /time to draw/);
 assert.throws(() => scene.frame(0, "["), /notes played/);

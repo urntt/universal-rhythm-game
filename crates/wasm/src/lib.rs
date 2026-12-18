@@ -4567,6 +4567,7 @@ pub fn line_frame(
                     top_y: hold.top_y,
                     has_head: hold.has_head,
                 }),
+                is_each: note.is_each,
             })
             .collect(),
     })
@@ -4891,6 +4892,8 @@ pub struct DrawnNoteView {
     pub opacity: f64,
     /// The rest of a Hold, `null` for other notes.
     pub hold: Option<HoldView>,
+    /// Whether another note, on any line, is at the same time, which Phira highlights (D316).
+    pub is_each: bool,
 }
 
 /// The body of a Hold as it is drawn, in a [`DrawnNoteView`].

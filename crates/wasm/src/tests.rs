@@ -3554,6 +3554,10 @@ fn line_frames_say_what_is_drawn_as_the_notes_are_played() {
     let tap = note(&auto, 3).expect("the first Tap is coming");
     assert_eq!((tap.line, tap.x, tap.is_mirrored, tap.opacity), (1, -375.0, false, 1.0));
     assert!(
+        auto.notes.iter().all(|note| !note.is_each),
+        "no two notes of the sample share a time"
+    );
+    assert!(
         tap.y > -250.0 && tap.hold.is_none(),
         "it comes down from above its line"
     );

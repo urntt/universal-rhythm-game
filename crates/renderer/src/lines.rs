@@ -23,6 +23,8 @@
 //!   (D314): with `w` the whole part of minus the opacity in PEC units (URC's divided by 255), 1 hides the notes,
 //!   2 draws them as on a covering line, 100 to 999 draws each note only from (`w` − 100) ÷ 10 beats before its
 //!   beat, and any other value draws them as usual.
+//! - A note that shares its time with another note, on any line and fake or not, is marked [`DrawnNote::is_each`],
+//!   which Phira draws with its highlighted image when its "double hint" setting is on (D316).
 //! - Notes are listed in the order they are drawn: Holds, then Drags, then Taps, then Flicks, each by their line's
 //!   `z_order`.
 //!
@@ -83,6 +85,8 @@ struct SceneNote {
     index: usize,
     /// The note's beat.
     beat: f64,
+    /// Whether another note is at the same time.
+    is_each: bool,
     time: f64,
     end_time: f64,
     /// The distance the line has scrolled at the note's beat, and at its end.
@@ -141,6 +145,8 @@ pub struct DrawnNote {
     pub opacity: f64,
     /// The rest of a Hold.
     pub hold: Option<HoldShape>,
+    /// Whether another note, on any line, is at the same time, as Phira marks notes it highlights (D316).
+    pub is_each: bool,
 }
 
 /// The body of a Hold as it is drawn.
@@ -163,7 +169,7 @@ impl LineScene {
     pub fn new(chart: &Chart) -> Option<Self> {
         let playfield = chart.lines.as_ref()?;
         let timeline = Timeline::from_timing(&chart.timing);
-        let lines = playfield
+        let mut lines: Vec<SceneLine> = playfield
             .lines
             .iter()
             .map(|line| {
@@ -175,6 +181,7 @@ impl LineScene {
                     .map(|(index, note)| SceneNote {
                         index,
                         beat: note.beat.to_f64(),
+                        is_each: false,
                         time: timeline.seconds_at(note.beat),
                         end_time: timeline.seconds_at(note.end_beat),
                         distance: scroll.distance(note.beat),
@@ -188,6 +195,7 @@ impl LineScene {
                 }
             })
             .collect();
+        mark_each(&mut lines);
         let mut order: Vec<usize> = (0..playfield.lines.len()).collect();
         order.sort_by_key(|&index| playfield.lines[index].z_order);
         Some(Self {
@@ -324,6 +332,24 @@ fn kind_order(kind: LineNoteKind) -> u8 {
 }
 
 /// What every note of one line shares in one frame.
+/// Marks every note that shares its time in seconds with another note of any line, as Phira does: the times are
+/// worked out the same way, so equal times are compared exactly.
+fn mark_each(lines: &mut [SceneLine]) {
+    let mut times: Vec<f64> = lines
+        .iter()
+        .flat_map(|line| line.notes.iter().map(|note| note.time))
+        .collect();
+    times.sort_by(f64::total_cmp);
+    let shared: Vec<f64> = times
+        .windows(2)
+        .filter(|pair| pair[0] == pair[1])
+        .map(|pair| pair[0])
+        .collect();
+    for note in lines.iter_mut().flat_map(|line| line.notes.iter_mut()) {
+        note.is_each = shared.binary_search_by(|time| time.total_cmp(&note.time)).is_ok();
+    }
+}
+
 /// What a line's opacity says about drawing its notes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum AlphaCode {
@@ -456,6 +482,7 @@ impl NoteContext<'_> {
             width: NOTE_WIDTH * self.width * note.size * control(&controls.size, at_distance),
             opacity: opacity.min(1.0),
             hold,
+            is_each: scene.is_each,
         })
     }
 }
