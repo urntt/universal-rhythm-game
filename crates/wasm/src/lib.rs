@@ -4605,7 +4605,13 @@ pub fn ring_frame(
                     hold,
                 },
                 RingPart::SlidePath { track, progress } => RingPartView::SlidePath { track, progress },
-                RingPart::SlideStar { track } => RingPartView::SlideStar { track },
+                RingPart::SlideStar { track, fan } => RingPartView::SlideStar {
+                    track,
+                    fan: fan.map(|fan| match fan {
+                        urg_renderer::ring::FanStar::Counterclockwise => "counterclockwise",
+                        urg_renderer::ring::FanStar::Clockwise => "clockwise",
+                    }),
+                },
             };
             DrawnRingNoteView {
                 id: note.id.0,
@@ -4711,6 +4717,9 @@ pub enum RingPartView {
     SlideStar {
         /// The path's place in the slide's tracks.
         track: usize,
+        /// For the two outer stars of a fan (Simai `w`), `"counterclockwise"` or `"clockwise"`: which neighbor of the
+        /// end key the star goes to (D302). `null` for the star of any other path and the middle star of a fan.
+        fan: Option<&'static str>,
     },
 }
 

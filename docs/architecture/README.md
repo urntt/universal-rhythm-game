@@ -223,7 +223,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - 一帧只由时刻决定，连续播放和拖动定位到同一时刻得到同一帧，渲染测试无需显卡就能对比。`LineScene` 保存判定线的副本，不借用谱面，网页库的 `chart.lineScene()` 直接持有它（D296）。`skew` 控制曲线和 PE 的特殊不透明度代码尚未处理；图形后端和贴图尚未实现。
 - `ring::RingScene` 按 MajdataPlay 绘制圆环式谱面的行为实现（D297，只参照行为，不使用其代码），距离以判定环半径为 1。`RingScene::new(谱面, RingSettings)` 接收玩家的 Tap 速度、Touch 速度、出现比例（默认 7.5、7.5、0.265）、星星轨迹淡入偏移和是否旋转星星头。`frame` 和 `auto_frame` 给出每个 Tap、Hold、星星头、Touch、Touch Hold、星星轨迹和星星的中心、角度、缩放、不透明度、是否为同时押（each）以及绝赞、保护、地雷标记。
 - Tap、Hold 和星星头先在中心附近（`INNER_RADIUS`，即 1.225 ÷ 4.8）长大，再按音符速度沿键位方向移动，在其时刻到达判定环；音符速度为玩家速度换算后乘音符拍位处生效的 `<HS*x>`。Hold 的头停在判定环上，尾从中心附近以同样速度跟上。Touch 先淡入，四片向中心合拢，在其时刻合上并显示边框；Touch Hold 随后按时长填满边框。星星轨迹在星星头前 3.926913 ÷ 音符速度秒开始淡入到半透明，到星星头前 0.05 秒完全显示；星星在等待时间里于起点淡入长大，移动时按长度沿轨迹前进。没有星星头的星星不画星星；`!` 不淡入，在本应开始淡入时直接完全显示。
-- 已击打或漏掉的 Tap、Touch、星星头不再画出；Hold 和 Touch Hold 画到结束，漏掉时半透明；星星轨迹和星星画到移动结束。绘制顺序为星星轨迹、Hold 与 Tap 与星星头、星星、Touch Hold 与 Touch，同一层里较晚的音符画在下面。`<SV*x>` 与 MajdataPlay 一样不影响画面；轨迹形状来自 `urg-urc` 的近似几何；同时押连线留给图形后端按 `is_each` 绘制。
+- 已击打或漏掉的 Tap、Touch、星星头不再画出；Hold 和 Touch Hold 画到结束，漏掉时半透明；星星轨迹和星星画到移动结束。绘制顺序为星星轨迹、Hold 与 Tap 与星星头、星星、Touch Hold 与 Touch，同一层里较晚的音符画在下面。`<SV*x>` 与 MajdataPlay 一样不影响画面；轨迹形状来自 `urg-urc` 的几何（D300 起普通星星与 MajdataPlay 一致）；单独一段的扇形星星（`w`）像 MajdataPlay 一样画三颗星，沿直线分别走向终点和它两侧的键，各自朝向自己的方向，`RingPart::SlideStar` 的 `fan` 标出外侧两颗（D302）；同时押连线留给图形后端按 `is_each` 绘制。
 
 ### urg-video
 

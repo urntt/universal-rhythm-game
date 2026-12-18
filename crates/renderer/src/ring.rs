@@ -30,9 +30,10 @@ use urg_core::Rational;
 use urg_playback::Timeline;
 use urg_urc::Chart;
 use urg_urc::ObjectId;
-use urg_urc::geometry::{Path, Point, key_angle, slide_path};
+use urg_urc::geometry::{Path, Point, key_angle, key_position, slide_path};
 use urg_urc::ring::{
-    Key, NoteModifiers, RingNoteKind, RingPlayfield, SlideHead, SpeedTarget, TapStyle, TouchArea, TouchGroup,
+    Key, NoteModifiers, RingNoteKind, RingPlayfield, SlideHead, SlideShape, SpeedTarget, TapStyle, TouchArea,
+    TouchGroup,
 };
 
 use crate::Played;
@@ -131,6 +132,9 @@ enum SceneShape {
         fades_in: bool,
         start: f64,
         length: f64,
+        /// For a fan, the lines from the start key to the neighbors of the end key that its two outer stars follow:
+        /// counterclockwise, then clockwise.
+        fan: Option<[Path; 2]>,
     },
 }
 
@@ -215,7 +219,22 @@ pub enum RingPart {
     SlideStar {
         /// The path's place in the slide's tracks.
         track: usize,
+        /// For one of the two outer stars of a fan (Simai `w`), which neighbor of the end key it goes to; `None` for
+        /// the star of any other path and for the middle star of a fan.
+        fan: Option<FanStar>,
     },
+}
+
+/// Which of the two outer stars of a fan a [`RingPart::SlideStar`] is.
+///
+/// As in MajdataPlay, a fan has three stars that move in straight lines from the start key to the end key and to its
+/// two neighbors, each turned along its own line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FanStar {
+    /// The star that goes to the key counterclockwise from the end key.
+    Counterclockwise,
+    /// The star that goes to the key clockwise from the end key.
+    Clockwise,
 }
 
 impl RingScene {
@@ -301,6 +320,13 @@ impl RingScene {
                         });
                     }
                     for (index, (track, (wait, length))) in tracks.iter().zip(times).enumerate() {
+                        let fan = match track.segments.as_slice() {
+                            [segment] if segment.shape == SlideShape::Fan => Some([-1, 1].map(|side| Path {
+                                points: vec![key_position(*key), key_position(segment.end.rotate(side))],
+                                approximate: false,
+                            })),
+                            _ => None,
+                        };
                         push(SceneShape::Path {
                             track: index,
                             path: slide_path(*key, &track.segments),
@@ -311,6 +337,7 @@ impl RingScene {
                             fades_in,
                             start: time + wait,
                             length,
+                            fan,
                         });
                     }
                 }
@@ -496,6 +523,7 @@ impl RingScene {
                     fades_in,
                     start,
                     length,
+                    fan,
                 } => {
                     if at >= start + length {
                         continue;
@@ -529,18 +557,17 @@ impl RingScene {
                         } else {
                             (1.0, 1.5)
                         };
-                        let point = path.point_at(progress);
-                        let part = RingPart::SlideStar { track: *track };
-                        push(
-                            2,
-                            part,
-                            point,
-                            heading(path, progress),
-                            scale,
-                            alpha,
-                            *modifiers,
-                            *is_each,
-                        );
+                        let mut stars = vec![(path, None)];
+                        if let Some([counterclockwise, clockwise]) = fan {
+                            stars.push((counterclockwise, Some(FanStar::Counterclockwise)));
+                            stars.push((clockwise, Some(FanStar::Clockwise)));
+                        }
+                        for (line, fan) in stars {
+                            let part = RingPart::SlideStar { track: *track, fan };
+                            let point = line.point_at(progress);
+                            let rotation = heading(line, progress);
+                            push(2, part, point, rotation, scale, alpha, *modifiers, *is_each);
+                        }
                     }
                 }
             }

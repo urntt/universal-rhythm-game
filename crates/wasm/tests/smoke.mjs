@@ -99,6 +99,7 @@ const ringFrames = [0.5, 1, 2, 4, 8].map((at) => JSON.parse(ringScene.frame(at))
 assert.ok(ringFrames.some((notes) => notes.length > 0));
 for (const note of ringFrames.flat()) {
     assert.ok(["tap", "hold", "touch", "slide_path", "slide_star"].includes(note.part), note.part);
+    assert.ok(note.part !== "slide_star" || [null, "counterclockwise", "clockwise"].includes(note.fan));
     assert.ok(note.opacity > 0 && note.opacity <= 1 && Number.isFinite(note.x) && Number.isFinite(note.y));
 }
 assert.throws(() => chart.ringScene(undefined, '{"speed": 1}'), /ring drawing settings/);

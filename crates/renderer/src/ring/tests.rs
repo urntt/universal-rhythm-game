@@ -164,7 +164,7 @@ fn a_slide_fades_in_and_its_star_waits_then_moves_along_the_path() {
     let waiting = scene.auto_frame(0.75).notes;
     assert_eq!(waiting.len(), 2);
     let star = &waiting[1];
-    assert!(matches!(star.part, RingPart::SlideStar { track: 0 }));
+    assert!(matches!(star.part, RingPart::SlideStar { track: 0, fan: None }));
     assert!(close(star.opacity, 0.5) && close(star.scale, 1.0));
     let key = key_position(Key::new(1).unwrap());
     assert!(close(star.x, key.x) && close(star.y, key.y));
@@ -176,6 +176,44 @@ fn a_slide_fades_in_and_its_star_waits_then_moves_along_the_path() {
     assert!((star.rotation - (202.5 - 360.0)).abs() < 1e-6, "{}", star.rotation);
     assert_eq!(star.scale, 1.5);
     assert!(scene.auto_frame(1.5).notes.is_empty());
+}
+
+#[test]
+fn a_fan_has_three_stars_going_to_the_end_key_and_its_neighbors() {
+    let fan = scene("(120){4},1w5[4:1],E");
+    let moving = fan.auto_frame(1.25).notes;
+    let stars: Vec<_> = moving
+        .iter()
+        .filter_map(|note| match note.part {
+            RingPart::SlideStar { fan, .. } => Some((fan, note.x, note.y, note.rotation)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(stars.len(), 3);
+    let key = |number| key_position(Key::new(number).unwrap());
+    let halfway = |number| {
+        let (from, to) = (key(1), key(number));
+        ((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
+    };
+    for (fan, end, rotation) in [
+        (None, 5, 202.5 - 360.0),
+        (Some(FanStar::Counterclockwise), 4, 180.0),
+        (Some(FanStar::Clockwise), 6, 225.0 - 360.0),
+    ] {
+        let star = stars.iter().find(|star| star.0 == fan).unwrap();
+        let (x, y) = halfway(end);
+        assert!(close(star.1, x) && close(star.2, y), "{fan:?} {star:?}");
+        assert!((star.3 - rotation).abs() < 1e-6, "{fan:?} {}", star.3);
+    }
+    // A fan at the end of a chain has one star.
+    let chained = scene("(120){4},1-3w7[4:1],E");
+    let stars = chained
+        .auto_frame(1.25)
+        .notes
+        .iter()
+        .filter(|note| matches!(note.part, RingPart::SlideStar { .. }))
+        .count();
+    assert_eq!(stars, 1);
 }
 
 #[test]

@@ -3568,6 +3568,8 @@ fn ring_frames_say_what_is_drawn_as_the_notes_are_played() {
         })
         .collect();
     assert_eq!(parts, ["slide_path", "slide_star"]);
+    let star = serde_json::to_value(&sliding.notes[1]).expect("JSON");
+    assert_eq!(star["fan"], serde_json::Value::Null, "{star}");
 
     for settings in [r#"{"speed": 1}"#, r#"{"tap_speed": "fast"}"#, "["] {
         assert!(matches!(
