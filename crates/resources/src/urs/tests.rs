@@ -1,4 +1,4 @@
-use std::io::Cursor;
+use std::io::{Cursor, Write};
 
 use super::*;
 
@@ -117,4 +117,59 @@ fn bad_packs_and_paths_are_refused() {
         read_archive(Cursor::new(bytes.into_inner()), small),
         Err(PackError::TooLarge)
     ));
+}
+
+#[test]
+fn folders_are_passed_over_and_paths_that_leave_the_pack_are_skipped() {
+    let options = zip::write::SimpleFileOptions::default();
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.add_directory("notes/", options).unwrap();
+    zip.start_file("notes/tap.png", options).unwrap();
+    zip.write_all(b"png").unwrap();
+    zip.start_file("../outside.png", options).unwrap();
+    zip.write_all(b"png").unwrap();
+    zip.start_file(DESCRIPTION_FILE, options).unwrap();
+    zip.write_all(serde_json::to_string(&neon()).unwrap().as_bytes())
+        .unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let contents = read_archive(Cursor::new(bytes.clone()), Limits::default()).unwrap();
+    assert_eq!(
+        contents.files.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["notes/tap.png", DESCRIPTION_FILE]
+    );
+    assert_eq!(contents.skipped, ["../outside.png"]);
+    let skipped = Problem::Skipped {
+        path: "../outside.png".into(),
+    };
+    assert!(contents.check().contains(&skipped));
+    assert_eq!(
+        skipped.to_string(),
+        "../outside.png was left out because its path leaves the pack"
+    );
+
+    // The sizes of the files count, not how many there are.
+    let tight = Limits {
+        max_total_size: 4,
+        ..Limits::default()
+    };
+    assert!(matches!(
+        read_archive(Cursor::new(bytes), tight),
+        Err(PackError::TooLarge)
+    ));
+}
+
+#[test]
+fn a_description_larger_than_the_limit_is_refused() {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file(DESCRIPTION_FILE, zip::write::SimpleFileOptions::default())
+        .unwrap();
+    let padding = " ".repeat(usize::try_from(MAX_DESCRIPTION_SIZE).unwrap());
+    zip.write_all(format!("{{}}{padding}").as_bytes()).unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let error = read_archive(Cursor::new(bytes), Limits::default()).unwrap_err();
+    assert!(matches!(error, PackError::DescriptionSize));
+    assert_eq!(
+        error.to_string(),
+        format!("pack.json is larger than {MAX_DESCRIPTION_SIZE} bytes")
+    );
 }

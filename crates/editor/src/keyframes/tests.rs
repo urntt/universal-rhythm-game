@@ -443,3 +443,88 @@ fn every_property_lives_in_one_place_and_reads_back_by_name() {
     }
     assert_eq!(all.iter().filter(|property| property.is_extended()).count(), 5);
 }
+
+#[test]
+fn layered_tracks_move_keyframes_and_name_a_missing_judge_layer() {
+    let mut line: urg_urc::line::JudgeLine = serde_json::from_value(serde_json::json!({ "id": 3 })).expect("a line");
+    line.layers = vec![urg_urc::line::EventLayer {
+        move_x: vec![
+            event(0, 2, 0.0, 1.0, EasingCurve::Linear),
+            event(2, 4, 1.0, 0.0, EasingCurve::Linear),
+        ],
+        ..Default::default()
+    }];
+    line.extended.scale_y = vec![event(0, 4, 1.0, 2.0, EasingCurve::Linear)];
+    let mut chart = urg_urc::document::Chart::new("master", beat(120));
+    chart.lines = Some(urg_urc::line::LinePlayfield {
+        lines: vec![line],
+        ..Default::default()
+    });
+    let track = TrackRef {
+        line: urg_urc::id::ObjectId(3),
+        layer: 0,
+        judge: false,
+        property: Property::MoveX,
+    };
+    let moved = edit_line(
+        &chart,
+        track,
+        Action::Move {
+            beat: beat(2),
+            to: beat(3),
+        },
+    )
+    .expect("the move");
+    assert_eq!(keyframes(&moved.layers[0].move_x), [beat(0), beat(3), beat(4)]);
+    let scaled = TrackRef {
+        property: Property::ScaleY,
+        ..track
+    };
+    let removed = edit_line(&chart, scaled, Action::Remove { beat: beat(4) }).expect("the removal");
+    assert!(removed.extended.scale_y.is_empty());
+
+    // The line has no judge layers, so both editing and reading one say which layer is missing.
+    let judged = TrackRef { judge: true, ..track };
+    let missing = KeyframeError::LayerNotFound {
+        kind: "judge",
+        index: 0,
+    };
+    assert_eq!(
+        edit_line(&chart, judged, Action::Remove { beat: beat(2) }),
+        Err(missing.clone())
+    );
+    assert_eq!(super::track_events(&chart, judged), Err(missing));
+    let unknown = TrackRef {
+        line: urg_urc::id::ObjectId(9),
+        ..track
+    };
+    assert_eq!(
+        super::track_events(&chart, unknown),
+        Err(KeyframeError::LineNotFound(9))
+    );
+}
+
+#[test]
+fn a_keyframe_must_be_there_to_move_and_a_mixed_event_cannot_be_split() {
+    let mut events = vec![event(0, 2, 0.0, 1.0, EasingCurve::Linear)];
+    assert_eq!(
+        move_to(&mut events, beat(1), beat(2)),
+        Err(KeyframeError::NoKeyframe(beat(1)))
+    );
+    // An event that goes from a number to a color has no value to cut at.
+    let mut mixed = vec![valued(
+        0,
+        2,
+        EventValue::Number(0.0),
+        EventValue::Color([255, 255, 255]),
+        EasingCurve::Linear,
+    )];
+    assert_eq!(
+        super::split_value(&mut mixed, beat(1)),
+        Err(KeyframeError::WrongKind { expected: "numbers" })
+    );
+    // A zero-length event is the only thing at its beat, so removing that keyframe leaves nothing.
+    let mut point = vec![event(1, 1, 5.0, 5.0, EasingCurve::Linear)];
+    remove(&mut point, beat(1)).expect("the removal");
+    assert!(point.is_empty());
+}
