@@ -1,11 +1,16 @@
-//! Moving the selected notes and judgment lines in time, and snapping the selected notes to the beat grid (D252).
+//! Moving the selected notes and judgment lines in time, stretching them, and snapping the selected notes to the
+//! beat grid (D252, D256).
 //!
-//! Both turn a [`Selection`] into [`Edit`]s for [`Project::apply`](crate::Project::apply), so each is one undoable
+//! Each turns a [`Selection`] into [`Edit`]s for [`Project::apply`](crate::Project::apply), so each is one undoable
 //! step:
 //!
 //! - [`move_by`] moves everything selected by the same number of beats, as dragging a selection along the timeline
 //!   or the nudge keys do. A selected line moves with its animations and all its notes, so its motion keeps the same
 //!   timing against them. Hold and slide lengths stay as they are.
+//! - [`stretch`] scales the time of everything selected around an anchor beat, as dragging the edge of a selection
+//!   does: a factor of 1/2 turns eighth notes into sixteenth notes, and 2 the other way. Hold and slide lengths, the
+//!   waits before slides and a selected line's animations scale by the same factor, whether they are written in
+//!   beats, at a fixed BPM or in seconds, so the passage keeps its proportions.
 //! - [`quantize`] moves each selected note to the nearest line of a [`Grid`], counted from the start of each bar
 //!   under the chart's time signatures as [`Grid::snap_in_bars`] does. The notes of a selected line are snapped too,
 //!   but not its animations. A line note's end snaps on its own and never comes before its start. Only notes that
@@ -44,10 +49,10 @@
 use std::collections::BTreeSet;
 
 use thiserror::Error;
-use urg_core::{Rational, RationalError};
+use urg_core::{Rational, RationalError, Span};
 use urg_urc::line::{JudgeLine, LineNote};
 use urg_urc::meter::Meter;
-use urg_urc::ring::RingNote;
+use urg_urc::ring::{RingNote, RingNoteKind, SlideDuration};
 use urg_urc::{Chart, ObjectId};
 
 use crate::Edit;
@@ -69,6 +74,9 @@ pub enum NudgeError {
     /// The move would put a note or a line's animation before beat 0.
     #[error("the move would put something before the first beat")]
     BeforeStart,
+    /// A stretch factor is 0 or less.
+    #[error("a stretch factor must be more than 0, not {0}")]
+    Factor(Rational),
     /// A beat does not fit after the move.
     #[error("a beat is out of range after the move: {0}")]
     Beat(#[from] RationalError),
@@ -191,6 +199,108 @@ pub fn move_by(chart: &Chart, selection: &Selection, offset: Rational) -> Result
         });
     }
     Ok(edits)
+}
+
+/// The edits that stretch the time of every selected object of `chart` by `factor` around the beat `anchor`, which
+/// stays where it is: a beat `b` goes to `anchor + (b - anchor) × factor`. A factor of 1 gives no edits.
+///
+/// # Errors
+///
+/// [`NudgeError::Factor`] for a factor of 0 or less, [`NudgeError::RingNoteNotFound`], [`NudgeError::LineNotFound`]
+/// or [`NudgeError::LineNoteNotFound`] for a selected ID the chart does not have, [`NudgeError::BeforeStart`] when
+/// something would come before beat 0, and [`NudgeError::Beat`] when a beat or a length does not fit.
+pub fn stretch(
+    chart: &Chart,
+    selection: &Selection,
+    anchor: Rational,
+    factor: Rational,
+) -> Result<Vec<Edit>, NudgeError> {
+    if factor <= Rational::ZERO {
+        return Err(NudgeError::Factor(factor));
+    }
+    let picked = pick(chart, selection)?;
+    let mut edits = Vec::new();
+    if factor == Rational::ONE {
+        return Ok(edits);
+    }
+    let place = |beat: Rational| -> Result<Rational, NudgeError> {
+        let placed = anchor.checked_add(beat.checked_sub(anchor)?.checked_mul(factor)?)?;
+        if placed < Rational::ZERO {
+            return Err(NudgeError::BeforeStart);
+        }
+        Ok(placed)
+    };
+    let line_note = |note: &LineNote| -> Result<LineNote, NudgeError> {
+        Ok(LineNote {
+            beat: place(note.beat)?,
+            end_beat: place(note.end_beat)?,
+            ..note.clone()
+        })
+    };
+    for note in picked.ring_notes {
+        let mut note = note.clone();
+        note.beat = place(note.beat)?;
+        scale_lengths(&mut note.kind, factor)?;
+        edits.push(Edit::UpdateRingNote {
+            chart: chart.id.clone(),
+            note,
+        });
+    }
+    for line in picked.lines {
+        let mut line = line.clone();
+        for note in &mut line.notes {
+            *note = line_note(note)?;
+            edits.push(Edit::UpdateLineNote {
+                chart: chart.id.clone(),
+                note: note.clone(),
+            });
+        }
+        for event in crate::clipboard::events_mut(&mut line) {
+            event.start = place(event.start)?;
+            event.end = place(event.end)?;
+        }
+        edits.push(Edit::UpdateLine {
+            chart: chart.id.clone(),
+            line,
+        });
+    }
+    for note in picked.line_notes {
+        edits.push(Edit::UpdateLineNote {
+            chart: chart.id.clone(),
+            note: line_note(note)?,
+        });
+    }
+    Ok(edits)
+}
+
+/// Scales the hold, wait and slide lengths of a ring note by `factor`, in whatever unit each is written.
+fn scale_lengths(kind: &mut RingNoteKind, factor: Rational) -> Result<(), RationalError> {
+    let scale = |span: &mut Span| -> Result<(), RationalError> {
+        match span {
+            Span::Beats(value) | Span::Seconds(value) | Span::FixedTempo { beats: value, .. } => {
+                *value = value.checked_mul(factor)?;
+            }
+        }
+        Ok(())
+    };
+    match kind {
+        RingNoteKind::Hold { duration, .. } | RingNoteKind::TouchHold { duration, .. } => scale(duration)?,
+        RingNoteKind::Slide { tracks, .. } => {
+            for track in tracks {
+                scale(&mut track.wait)?;
+                match &mut track.duration {
+                    SlideDuration::Total(span) => scale(span)?,
+                    SlideDuration::PerSegment(spans) => {
+                        for span in spans {
+                            scale(span)?;
+                        }
+                    }
+                }
+            }
+        }
+        RingNoteKind::Tap { .. } | RingNoteKind::Touch { .. } | RingNoteKind::Raw { .. } => {}
+    }
+    Ok(())
 }
 
 /// The edits that snap every selected note of `chart` to `grid`, counted from the start of each bar.

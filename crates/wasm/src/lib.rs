@@ -208,6 +208,9 @@ pub enum ApiError {
     /// A move offset is not a beat such as `"-1/4"` (D252).
     #[error("invalid move offset: {0}")]
     MoveOffset(urg_core::RationalError),
+    /// A stretch anchor or factor is not a beat such as `"1/2"` (D256).
+    #[error("invalid stretch anchor or factor: {0}")]
+    Stretch(urg_core::RationalError),
     /// Moving or snapping the selection failed (D252).
     #[error(transparent)]
     Nudge(#[from] urg_editor::nudge::NudgeError),
@@ -1164,6 +1167,30 @@ impl Chart {
         offset: urg_core::Rational,
     ) -> Result<(), ApiError> {
         let edits = urg_editor::nudge::move_by(self.chart(chart)?, selection, offset)?;
+        if !edits.is_empty() {
+            self.edit(label, edits)?;
+        }
+        Ok(())
+    }
+
+    /// Stretches the time of the `selection` of the chart with the ID `chart`, or the first chart, by `factor` around
+    /// the beat `anchor`, as one undoable step called `label` (`urg_editor::nudge::stretch`, D256). A factor of 1
+    /// adds no step.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart, [`ApiError::Nudge`] for a factor of 0 or less, a
+    /// selected ID the chart does not have or a stretch before beat 0, and [`ApiError::Edit`] when an edit cannot be
+    /// applied, leaving the chart as it was.
+    pub fn stretch_selection(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        selection: &urg_editor::clipboard::Selection,
+        anchor: urg_core::Rational,
+        factor: urg_core::Rational,
+    ) -> Result<(), ApiError> {
+        let edits = urg_editor::nudge::stretch(self.chart(chart)?, selection, anchor, factor)?;
         if !edits.is_empty() {
             self.edit(label, edits)?;
         }

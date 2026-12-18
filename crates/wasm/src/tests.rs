@@ -3020,3 +3020,39 @@ fn properties_change_on_the_selected_notes_as_one_step() {
         Err(ApiError::Properties(_))
     ));
 }
+
+#[test]
+fn a_selection_stretches_as_one_step() {
+    let mut chart = Chart::read(b"&first=0\n&inote_5=(120){4}1,2h[2:1],3,E\n", None).expect("the chart reads");
+    let notes = |chart: &Chart| {
+        chart
+            .chart(None)
+            .expect("the chart")
+            .ring
+            .as_ref()
+            .expect("a ring")
+            .notes
+            .clone()
+    };
+    let selection = urg_editor::clipboard::Selection {
+        ring_notes: notes(&chart).iter().map(|note| note.id).collect(),
+        ..Default::default()
+    };
+    let half = urg_core::Rational::new(1, 2).expect("a factor");
+    chart
+        .stretch_selection("Denser", None, &selection, urg_core::Rational::ZERO, half)
+        .expect("the stretch");
+    let beats: Vec<_> = notes(&chart).iter().map(|note| note.beat).collect();
+    assert_eq!(beats, [urg_core::Rational::ZERO, half, urg_core::Rational::ONE]);
+    assert_eq!(chart.undo().as_deref(), Some("Denser"));
+    assert!(matches!(
+        chart.stretch_selection(
+            "Bad",
+            None,
+            &selection,
+            urg_core::Rational::ZERO,
+            urg_core::Rational::ZERO
+        ),
+        Err(ApiError::Nudge(urg_editor::nudge::NudgeError::Factor(_)))
+    ));
+}

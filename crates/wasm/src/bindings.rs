@@ -1980,6 +1980,28 @@ impl JsChart {
             .map_err(|error| js_error(&error))
     }
 
+    /// Stretches the time of the selected notes and judgment lines of the chart with the ID `chart`, or the first
+    /// chart, by `factor` around the beat `anchor`, both fractions such as `"1/2"`, as one undoable step called
+    /// `label` (D256): a beat `b` goes to `anchor + (b - anchor) × factor`, and hold and slide lengths and a selected
+    /// line's animations scale too. `selection` is JSON as `copy` takes it. Throws for JSON or a fraction that cannot
+    /// be read, a factor of 0 or less, an ID the chart does not have or a stretch before beat 0.
+    #[wasm_bindgen(js_name = stretchSelection)]
+    pub fn stretch_selection(
+        &mut self,
+        label: &str,
+        selection: &str,
+        anchor: &str,
+        factor: &str,
+        chart: Option<String>,
+    ) -> Result<(), JsError> {
+        let selection = serde_json::from_str(selection).map_err(|error| js_error(&crate::ApiError::ClipJson(error)))?;
+        let parse = |text: &str| text.parse().map_err(|error| js_error(&crate::ApiError::Stretch(error)));
+        let (anchor, factor) = (parse(anchor)?, parse(factor)?);
+        self.0
+            .stretch_selection(label, chart.as_deref(), &selection, anchor, factor)
+            .map_err(|error| js_error(&error))
+    }
+
     /// Snaps the selected notes of the chart with the ID `chart`, or the first chart, to a grid of `divisions` per
     /// beat counted from the start of each bar, as one undoable step called `label` (D252), and returns how many
     /// notes moved. The notes of a selected line snap too, but not its animations. Throws for JSON that cannot be

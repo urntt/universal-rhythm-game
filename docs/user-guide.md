@@ -247,7 +247,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 ## 移动选中的部分或把它们对齐网格
 
-选中音符或判定线后，可以把它们一起提前或推后若干拍，例如拖动选区或按微调键。判定线会连同它的动画和音符一起移动，Hold 和 Slide 的长度不变；任何内容都不能移到第 0 拍之前。也可以把选中的音符对齐到当前网格，网格从每小节的开头数起：音符移到最近的网格线，判定线上的 Hold 结尾单独对齐，但不会早于开头；选中判定线时，线上的音符对齐，动画保持不动。已经在网格上的音符不受影响。每次操作是一步编辑，可以撤销。
+选中音符或判定线后，可以把它们一起提前或推后若干拍，例如拖动选区或按微调键。判定线会连同它的动画和音符一起移动，Hold 和 Slide 的长度不变；任何内容都不能移到第 0 拍之前。也可以把选中的音符对齐到当前网格，网格从每小节的开头数起：音符移到最近的网格线，判定线上的 Hold 结尾单独对齐，但不会早于开头；选中判定线时，线上的音符对齐，动画保持不动。已经在网格上的音符不受影响。还可以以某一拍为基准拉伸或压缩选中的部分，例如拖动选区边缘：倍数为 1/2 时八分音符变成十六分音符，为 2 时反过来；基准拍不动，Hold 和 Slide 的长度、Slide 开始前的等待和判定线的动画按同一倍数缩放，无论它们按拍、按固定 BPM 还是按秒记录。每次操作是一步编辑，可以撤销。
 
 ## 删除选中的部分
 
@@ -864,7 +864,7 @@ With notes or judgment lines selected, you can mirror them left and right or up 
 
 ## Move a selection or line it up with the grid
 
-With notes or judgment lines selected, you can move them all earlier or later by a number of beats, as when you drag the selection or press the nudge keys. A judgment line moves with its animations and notes, and hold and slide lengths stay the same; nothing can move before beat 0. You can also line the selected notes up with the current grid, counted from the start of each bar: each note moves to the nearest grid line, and the end of a hold on a judgment line lines up on its own but never before its start. When a judgment line is selected, its notes line up and its animations stay as they are. Notes already on the grid are left alone. Each change is one edit that you can undo.
+With notes or judgment lines selected, you can move them all earlier or later by a number of beats, as when you drag the selection or press the nudge keys. A judgment line moves with its animations and notes, and hold and slide lengths stay the same; nothing can move before beat 0. You can also line the selected notes up with the current grid, counted from the start of each bar: each note moves to the nearest grid line, and the end of a hold on a judgment line lines up on its own but never before its start. When a judgment line is selected, its notes line up and its animations stay as they are. Notes already on the grid are left alone. You can also stretch or squeeze the selection around a beat, as when you drag its edge: a factor of 1/2 turns eighth notes into sixteenth notes and 2 does the opposite. The anchor beat stays put, and hold and slide lengths, the waits before slides and judgment line animations scale by the same factor, whether they are written in beats, at a fixed BPM or in seconds. Each change is one edit that you can undo.
 
 ## Delete a selection
 

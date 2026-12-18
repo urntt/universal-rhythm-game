@@ -1,4 +1,4 @@
-use urg_core::Rational;
+use urg_core::{Rational, Span};
 use urg_urc::Extensions;
 use urg_urc::line::{
     Easing, Event, EventLayer, EventValue, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide,
@@ -7,7 +7,7 @@ use urg_urc::meter::Meter;
 use urg_urc::ring::{Key, NoteModifiers, RingNote, RingNoteKind, RingPlayfield};
 use urg_urc::{Chart, ObjectId};
 
-use super::{NudgeError, move_by, quantize};
+use super::{NudgeError, move_by, quantize, stretch};
 use crate::Edit;
 use crate::clipboard::Selection;
 use crate::snap::Grid;
@@ -174,4 +174,62 @@ fn bars_set_where_the_grid_starts() {
     let edits = quantize(&chart, &selection, Grid::new(1).expect("a grid")).expect("snaps");
     // In the first bar the whole-beat lines are 0, 1 and the bar line at 3/2.
     assert_eq!(moved_beats(&edits), [(10, beat("0"), Some(beat("3/2")))]);
+}
+
+#[test]
+fn a_stretch_scales_beats_lengths_and_animations_around_the_anchor() {
+    let mut chart = chart();
+    let hold = RingNote {
+        kind: RingNoteKind::Hold {
+            key: Key::new(2).expect("a key"),
+            duration: Span::Seconds(beat("1/2")),
+        },
+        ..tap(32, "2")
+    };
+    chart.ring.as_mut().expect("a ring").notes.push(hold);
+    let selection = Selection {
+        ring_notes: vec![ObjectId(31), ObjectId(32)],
+        lines: vec![ObjectId(1)],
+        line_notes: vec![ObjectId(21)],
+    };
+    let edits = stretch(&chart, &selection, beat("1"), beat("1/2")).expect("the stretch");
+    assert_eq!(
+        moved_beats(&edits),
+        [
+            (31, beat("15/16"), None),
+            (32, beat("3/2"), None),
+            (10, beat("2/3"), Some(beat("4/3"))),
+            (21, beat("13/8"), Some(beat("5/3"))),
+        ]
+    );
+    let Edit::UpdateRingNote { note, .. } = &edits[1] else {
+        panic!("the hold comes second");
+    };
+    assert!(matches!(note.kind, RingNoteKind::Hold { duration: Span::Seconds(length), .. } if length == beat("1/4")));
+    let Some(Edit::UpdateLine { line, .. }) = edits.iter().find(|edit| matches!(edit, Edit::UpdateLine { .. })) else {
+        panic!("the line moves");
+    };
+    let event = &line.layers[0].move_x[0];
+    assert_eq!((event.start, event.end), (beat("1"), beat("2")));
+}
+
+#[test]
+fn a_stretch_needs_a_positive_factor_and_stays_after_the_first_beat() {
+    let selection = Selection {
+        ring_notes: vec![ObjectId(30)],
+        ..Selection::default()
+    };
+    assert_eq!(
+        stretch(&chart(), &selection, beat("1"), beat("0")),
+        Err(NudgeError::Factor(beat("0")))
+    );
+    assert_eq!(
+        stretch(&chart(), &selection, beat("1"), beat("3")),
+        Err(NudgeError::BeforeStart)
+    );
+    assert!(
+        stretch(&chart(), &selection, beat("1"), beat("1"))
+            .expect("no stretch")
+            .is_empty()
+    );
 }
