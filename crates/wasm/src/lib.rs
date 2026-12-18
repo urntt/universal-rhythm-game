@@ -717,6 +717,9 @@ pub struct RingRules<'a> {
     pub strictness: Option<&'a str>,
     /// How many times as wide every window is (see [`urg_gameplay::ring::Rules::windows`]); 1 when `None`.
     pub windows: Option<f64>,
+    /// Whether a slide path followed by area may skip one area (see
+    /// [`urg_gameplay::ring::Rules::is_slide_skipping`], D313); on when `None`.
+    pub is_slide_skipping: Option<bool>,
 }
 
 /// A chart read into memory, with the problems found while reading it.
@@ -2714,7 +2717,7 @@ pub fn ring_rules(rules: RingRules<'_>) -> Result<urg_gameplay::ring::Rules, Api
         mode,
         strictness,
         windows: rules.windows.unwrap_or(1.0),
-        ..urg_gameplay::ring::Rules::default()
+        is_slide_skipping: rules.is_slide_skipping.unwrap_or(true),
     })
 }
 

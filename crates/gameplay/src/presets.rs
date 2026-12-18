@@ -91,6 +91,9 @@ pub struct RingRules {
     pub touch: TouchScheme,
     /// How slide paths are played. A new preset follows them by key, for the same reason.
     pub slide: SlideScheme,
+    /// Whether a slide path followed by area may skip one area, as [`Rules::is_slide_skipping`] (D313). On by
+    /// default, as MajdataPlay has it; a preset saved before it reads as on.
+    pub is_slide_skipping: bool,
 }
 
 impl Default for RingRules {
@@ -103,6 +106,7 @@ impl Default for RingRules {
             buttons: ButtonScheme::default(),
             touch: TouchScheme::Keys,
             slide: SlideScheme::Keys,
+            is_slide_skipping: rules.is_slide_skipping,
         }
     }
 }
@@ -115,7 +119,7 @@ impl RingRules {
             mode: self.mode,
             strictness: self.strictness,
             windows: self.windows,
-            ..Rules::default()
+            is_slide_skipping: self.is_slide_skipping,
         }
     }
 
@@ -359,6 +363,7 @@ mod tests {
                 buttons: ButtonScheme::AnyKey,
                 touch: TouchScheme::Auto,
                 slide: SlideScheme::HoldAnyKey,
+                is_slide_skipping: false,
             },
             falling: FallingRules {
                 windows: 0.75,
@@ -375,6 +380,8 @@ mod tests {
         assert!(json.contains(r#""buttons":"any""#), "{json}");
         assert!(json.contains(r#""slide":"hold""#), "{json}");
         assert!(json.contains(r#""flick":true"#), "{json}");
+        assert!(json.contains(r#""is_slide_skipping":false"#), "{json}");
+        assert!(!preset.ring.rules().is_slide_skipping);
         assert!(!Preset::default().to_json().contains("auto"));
         assert_eq!(Preset::from_json(&json).unwrap(), preset);
     }
@@ -385,6 +392,7 @@ mod tests {
         assert_eq!(preset.format, FORMAT);
         assert!((preset.ring.windows - 1.5).abs() < 1e-12);
         assert_eq!(preset.ring.strictness, Strictness::Normal);
+        assert!(preset.ring.is_slide_skipping && preset.ring.rules().is_slide_skipping);
         assert_eq!(preset.falling, FallingRules::default());
     }
 

@@ -907,6 +907,16 @@ fn ring_charts_give_a_ring_judge() {
         ring.ring_judge(None, -1.0, "keys", "hold", RingRules::default()),
         Err(ApiError::Judge(_))
     ));
+    assert!(
+        crate::ring_rules(RingRules::default())
+            .expect("rules")
+            .is_slide_skipping
+    );
+    let strict = RingRules {
+        is_slide_skipping: Some(false),
+        ..RingRules::default()
+    };
+    assert!(!crate::ring_rules(strict).expect("rules").is_slide_skipping);
     let narrow = RingRules {
         windows: Some(0.0),
         ..RingRules::default()

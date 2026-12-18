@@ -2810,6 +2810,7 @@ impl JsChart {
                     buttons: buttons.as_deref(),
                     strictness: strictness.as_deref(),
                     windows,
+                    is_slide_skipping: None,
                 },
             )
             .map(|judge| RingJudge(Recorder::new(judge)))
@@ -2820,7 +2821,9 @@ impl JsChart {
     /// (D306, D307). `touch` and `slide` are the schemes `ringJudge` takes, or `areas` (the default for both): a Touch
     /// is played by its own area and a slide path by touching the areas it runs through in order. `mode`, `buttons`,
     /// `strictness` and `windows` are as in `ringJudge`, and `fingerRadius` is how far from its center a finger
-    /// reaches, in units of the ring's radius (0.05 by default). The chart must have ring notes.
+    /// reaches, in units of the ring's radius (0.05 by default). `slideSkipping` says whether a slide path followed
+    /// by area may skip one area, as MajdataPlay's slide skipping setting (on by default, D313); a judge preset
+    /// carries it as `ring.is_slide_skipping`. The chart must have ring notes.
     #[wasm_bindgen(js_name = ringTouchJudge)]
     #[expect(
         clippy::too_many_arguments,
@@ -2837,6 +2840,7 @@ impl JsChart {
         strictness: Option<String>,
         windows: Option<f64>,
         #[wasm_bindgen(js_name = fingerRadius)] finger_radius: Option<f64>,
+        #[wasm_bindgen(js_name = slideSkipping)] slide_skipping: Option<bool>,
     ) -> Result<RingTouchJudge, JsError> {
         self.0
             .ring_touch_judge(
@@ -2849,6 +2853,7 @@ impl JsChart {
                     buttons: buttons.as_deref(),
                     strictness: strictness.as_deref(),
                     windows,
+                    is_slide_skipping: slide_skipping,
                 },
                 finger_radius,
             )
