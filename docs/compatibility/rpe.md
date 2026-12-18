@@ -60,6 +60,7 @@ Re:PhiEdit 导出的 JSON 谱面。
 | `rpe.invalid_bpm` / `rpe.invalid_time` / `rpe.invalid_event` / `rpe.invalid_event_value` | 警告 | 数值无法读取，跳过该项 |
 | `rpe.invalid_line` / `rpe.invalid_note` / `rpe.invalid_father` | 警告 | 判定线、音符或父线引用无效 |
 | `rpe.unknown_easing` / `rpe.unknown_note_type` | 警告 | 未知的缓动或音符类型 |
+| `rpe.reversed_hold` | 警告 | Hold 的结束早于开始，按立即结束读取（D374） |
 | `rpe.export.canvas_size` | 警告 | 画布不是 1350×900，坐标未缩放 |
 | `rpe.export.line_length` | 警告 | 判定线长度不是 4000 个单位，RPE 无法记录 |
 | `rpe.export.beat_rounded` | 警告 | 有拍位超出 Phira 能读的 32 位分数，已取整 |

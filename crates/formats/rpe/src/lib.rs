@@ -376,6 +376,13 @@ impl Importer {
             }
         };
         let end_beat = if kind == LineNoteKind::Hold {
+            if end_beat < beat {
+                self.warn(
+                    "rpe.reversed_hold",
+                    "a hold ends before it starts; it is read as ending at once",
+                    path,
+                );
+            }
             end_beat.max(beat)
         } else {
             beat
@@ -1214,6 +1221,23 @@ mod tests {
             output.source_map.get("chart", notes[1].id.0),
             Some(&Location::Path("judgeLineList[0].notes[1]".into()))
         );
+    }
+
+    #[test]
+    fn a_hold_that_ends_before_it_starts_is_reported() {
+        let json = r#"{"META": {"RPEVersion": 150, "offset": 0}, "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
+            "judgeLineList": [{"eventLayers": [{}], "notes": [
+                {"type": 2, "startTime": [2, 0, 1], "endTime": [1, 0, 1], "positionX": 0.0, "above": 1}]}]}"#;
+        let output = Rpe.import(json.as_bytes()).unwrap();
+        let note = &output.document.charts[0].lines.as_ref().unwrap().lines[0].notes[0];
+        assert_eq!(note.end_beat, note.beat);
+        let reversed: Vec<_> = output
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.code == "rpe.reversed_hold")
+            .map(|diagnostic| diagnostic.location.clone())
+            .collect();
+        assert_eq!(reversed, [Some(Location::Path("judgeLineList[0].notes[0]".into()))]);
     }
 
     #[test]
