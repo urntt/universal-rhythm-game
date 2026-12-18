@@ -322,3 +322,58 @@ fn streams_beyond_any_device_are_refused() {
     assert_eq!(error.to_string(), "the stream channel count is out of range");
     assert!(Chain::new(&echo, 0, 0).is_ok());
 }
+
+/// An effect with settings anywhere in their ranges.
+fn effect() -> impl proptest::strategy::Strategy<Value = Effect> {
+    use proptest::prelude::*;
+    let filter = (MIN_CUTOFF..=MAX_CUTOFF, MIN_RESONANCE..=MAX_RESONANCE, any::<bool>()).prop_map(
+        |(cutoff, resonance, is_low)| {
+            if is_low {
+                Effect::LowPass { cutoff, resonance }
+            } else {
+                Effect::HighPass { cutoff, resonance }
+            }
+        },
+    );
+    // Delays are kept short so that a short sound hears its echo.
+    let echo = (MIN_DELAY..=0.05, 0.0..=MAX_FEEDBACK, 0.0..=1.0).prop_map(|(delay, feedback, mix)| Effect::Echo {
+        delay,
+        feedback,
+        mix,
+    });
+    let reverb =
+        (0.0..=1.0, 0.0..=1.0, 0.0..=1.0).prop_map(|(size, damping, mix)| Effect::Reverb { size, damping, mix });
+    prop_oneof![filter, echo, reverb]
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(64))]
+
+    /// However a stream is cut into calls at frame boundaries, the effects give the same sound, and a sound within
+    /// full scale never comes out as anything but numbers.
+    #[test]
+    fn a_stream_cut_into_pieces_sounds_the_same(
+        effects in proptest::collection::vec(effect(), 0..4),
+        sample_rate in proptest::prop_oneof![1u32..200, 8_000u32..=MAX_SAMPLE_RATE],
+        channels in 1u16..=3,
+        frames in proptest::collection::vec(-1.0f32..=1.0, 1..1500),
+        cuts in proptest::collection::vec(0usize..1500, 0..4),
+    ) {
+        let channels_count = usize::from(channels);
+        let samples: Vec<f32> = frames.iter().flat_map(|&value| std::iter::repeat_n(value, channels_count)).collect();
+        let mut whole = samples.clone();
+        Chain::new(&effects, sample_rate, channels).expect("valid effects").process(&mut whole);
+        proptest::prop_assert!(whole.iter().all(|sample| sample.is_finite()));
+
+        let mut cuts: Vec<usize> = cuts.into_iter().map(|cut| cut.min(frames.len()) * channels_count).collect();
+        cuts.sort_unstable();
+        let mut pieces = samples;
+        let mut chain = Chain::new(&effects, sample_rate, channels).expect("valid effects");
+        let mut start = 0;
+        for end in cuts.into_iter().chain([pieces.len()]) {
+            chain.process(&mut pieces[start..end]);
+            start = end;
+        }
+        proptest::prop_assert_eq!(pieces, whole);
+    }
+}

@@ -1795,6 +1795,7 @@ dependencies = [
 name = "urg-audio"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "proptest",
  "serde",
  "serde_json",
  "thiserror",
