@@ -242,6 +242,9 @@ pub fn majdataplay(
     Ok(import)
 }
 
+/// The largest offset from UTC that a time may give, in hours, as .NET allows.
+const MAX_OFFSET_HOURS: i64 = 14;
+
 /// Milliseconds since the Unix epoch of an ISO 8601 time such as `2026-11-01T20:00:00.1234567+08:00`, as .NET
 /// writes a `DateTime`: `Z` for UTC, an offset for local time, or nothing, which means `local_offset_minutes`.
 fn parse_time(text: &str, local_offset_minutes: i32) -> Option<i64> {
@@ -256,7 +259,11 @@ fn parse_time(text: &str, local_offset_minutes: i32) -> Option<i64> {
     } else if let Some(index) = rest.rfind(['+', '-']) {
         let (time, offset) = rest.split_at(index);
         let (hours, minutes) = offset[1..].split_once(':')?;
-        let minutes = number(hours)? * 60 + number(minutes)?;
+        let (hours, minutes) = (number(hours)?, number(minutes)?);
+        if hours > MAX_OFFSET_HOURS || minutes > 59 {
+            return None;
+        }
+        let minutes = hours * 60 + minutes;
         (time, if offset.starts_with('-') { -minutes } else { minutes })
     } else {
         (rest, i64::from(local_offset_minutes))
@@ -270,7 +277,22 @@ fn parse_time(text: &str, local_offset_minutes: i32) -> Option<i64> {
         let digits: String = fraction.chars().chain("000".chars()).take(3).collect();
         number(&digits)?
     };
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+    // .NET's DateTime runs from year 1 to 9999, and a day must be in its month; a year out of that range would
+    // also overflow the day count below (D357).
+    let is_leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let month_days = match month {
+        2 if is_leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if !(1..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || !(1..=month_days).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
         return None;
     }
     // Days from 1970-01-01 to the date in the proleptic Gregorian calendar (Howard Hinnant's days_from_civil).
@@ -303,12 +325,19 @@ mod tests {
         assert_eq!(parse_time("1970-01-01T09:00:00", 540), Some(0));
         assert_eq!(parse_time("2000-03-01T00:00:00.1234567Z", 0), Some(951_868_800_123));
         assert_eq!(parse_time("2026-12-17T00:00:00Z", 0), Some(1_797_465_600_000));
+        assert_eq!(parse_time("2024-02-29T00:00:00Z", 0), Some(1_709_164_800_000));
         for bad in [
             "",
             "2026-13-01T00:00:00Z",
             "2026-01-01 00:00:00",
             "2026-01-01T25:00:00Z",
             "x-01-01T00:00:00Z",
+            // Out of .NET's DateTime range, which also kept the day count from overflowing.
+            "99999999999999999-01-01T00:00:00Z",
+            "0000-01-01T00:00:00Z",
+            "2026-02-29T00:00:00Z",
+            "2026-04-31T00:00:00Z",
+            "2026-01-01T00:00:00+08:60",
         ] {
             assert_eq!(parse_time(bad, 0), None, "{bad}");
         }
