@@ -39,6 +39,12 @@ const CLASSIC_PATH_WINDOWS: [f64; 6] = [4.0, 8.0, 12.0, 16.0, 20.0, 24.0];
 const HOLD_RELEASE_FORGIVEN: f64 = 2.0;
 /// The lane of notes that any key plays.
 const ANY_KEY: usize = 8;
+/// How many touch areas there are: A1 to A8, B1 to B8, C, D1 to D8 and E1 to E8.
+const AREA_COUNT: usize = 33;
+/// The lane of the first touch area; the lanes of the areas follow in the order of [`AREA_COUNT`].
+const FIRST_AREA_LANE: usize = ANY_KEY + 1;
+/// How many lanes there are: one for each key, one for any key and one for each touch area.
+const LANES: usize = FIRST_AREA_LANE + AREA_COUNT;
 /// How many frames [`KeyJudge::auto_inputs`] keeps a key down for a note that is not held.
 const AUTO_TAP_FRAMES: f64 = 2.0;
 /// How long before a key is needed again [`KeyJudge::auto_inputs`] lets go of it, in real seconds.
@@ -83,6 +89,10 @@ pub enum TouchScheme {
     /// area `C` has no number and is played by any key as in [`TouchScheme::AnyKey`].
     #[serde(rename = "keys")]
     Keys,
+    /// A Touch is hit by a new press of its own area, given with [`KeyJudge::press_area`], and a Touch Hold is held
+    /// by holding that area, as on MajdataPlay's touch screen. Keys do not play them.
+    #[serde(rename = "areas")]
+    Areas,
 }
 
 /// How slide paths are played in [`KeyJudge`]. The player picks one; none is the default, since playing them
@@ -106,6 +116,12 @@ pub enum SlideScheme {
     /// its middle line.
     #[serde(rename = "keys")]
     Keys,
+    /// As [`SlideScheme::Keys`], but the A, B and C areas the path runs through are touched in order, with
+    /// [`KeyJudge::press_area`], as on MajdataPlay's touch screen: an area counts when it goes down or is already down
+    /// as the path reaches it, the center counts as any other area, and the A area of a key does not stand for the key
+    /// or the other way round.
+    #[serde(rename = "areas")]
+    Areas,
 }
 
 /// Which judgment rules [`KeyJudge`] uses, as MajdataPlay's judge mode setting.
@@ -374,19 +390,21 @@ pub struct KeyJudge {
     open_traces: Vec<usize>,
     autos: Vec<Auto>,
     /// The Taps, Holds and slide heads of each key and of any key in order, and how many of them are judged.
-    buttons: [Vec<usize>; 9],
-    button_fronts: [usize; 9],
-    /// The Touches of each key and of any key in order, and how many of them are judged.
-    touches: [Vec<usize>; 9],
-    touch_fronts: [usize; 9],
-    /// The Holds whose checked stretch has started and not ended, and the mine Holds being watched, by key.
-    watched: [Vec<usize>; 9],
+    buttons: [Vec<usize>; LANES],
+    button_fronts: [usize; LANES],
+    /// The Touches of each key, of any key and of each area in order, and how many of them are judged.
+    touches: [Vec<usize>; LANES],
+    touch_fronts: [usize; LANES],
+    /// The Holds whose checked stretch has started and not ended, and the mine Holds being watched, by lane.
+    watched: [Vec<usize>; LANES],
     /// The mines of any key in order: a press that hits nothing else sets off those whose window it is in.
     stray_mines: Vec<usize>,
     stray_front: usize,
     /// The mine Holds of any key past their window: a press that hits nothing else while they last sets them off.
     stray_watched: Vec<usize>,
     keys_down: [u32; 8],
+    /// How many times each touch area is down, in the order of [`AREA_COUNT`].
+    areas_down: [u32; AREA_COUNT],
     timers: BinaryHeap<Timer>,
     timers_made: u64,
     reached: f64,
@@ -484,6 +502,7 @@ impl KeyJudge {
                 ButtonScheme::AnyKey => ANY_KEY,
             };
             let touch_lane = |area: TouchArea| match (schemes.touch, area.index()) {
+                (TouchScheme::Areas, _) => area_lane(area),
                 (TouchScheme::Keys, 1..=8) => usize::from(area.index() - 1),
                 _ => ANY_KEY,
             };
@@ -540,8 +559,9 @@ impl KeyJudge {
                                 kind,
                                 at: end,
                             }),
-                            SlideScheme::Keys => {
-                                let (lanes, judged) = trace_keys(*key, &track.segments);
+                            SlideScheme::Keys | SlideScheme::Areas => {
+                                let by_area = schemes.slide == SlideScheme::Areas;
+                                let (lanes, judged) = trace_lanes(*key, &track.segments, by_area);
                                 let judge_at = start + (end - start) * judged;
                                 notes.push(Note {
                                     id: note.id,
@@ -601,15 +621,16 @@ impl KeyJudge {
             traces: vec![None; notes.len()],
             open_traces: Vec::new(),
             autos,
-            buttons: Default::default(),
-            button_fronts: [0; 9],
-            touches: Default::default(),
-            touch_fronts: [0; 9],
-            watched: Default::default(),
+            buttons: std::array::from_fn(|_| Vec::new()),
+            button_fronts: [0; LANES],
+            touches: std::array::from_fn(|_| Vec::new()),
+            touch_fronts: [0; LANES],
+            watched: std::array::from_fn(|_| Vec::new()),
             stray_mines: Vec::new(),
             stray_front: 0,
             stray_watched: Vec::new(),
             keys_down: [0; 8],
+            areas_down: [0; AREA_COUNT],
             timers: BinaryHeap::new(),
             timers_made: 0,
             reached: f64::NEG_INFINITY,
@@ -668,7 +689,7 @@ impl KeyJudge {
         let wanted: Vec<(usize, f64, f64)> = self
             .notes
             .iter()
-            .filter(|note| !note.is_mine && note.sensor != Sensor::Trace)
+            .filter(|note| !note.is_mine && note.sensor != Sensor::Trace && note.lane <= ANY_KEY)
             .map(|note| (note.lane, note.time, note.end.unwrap_or(note.time + tap_length)))
             .collect();
         let mut keys: [Vec<(f64, f64)>; 8] = Default::default();
@@ -721,6 +742,11 @@ impl KeyJudge {
         Self::key_index(key).is_ok_and(|index| self.keys_down[index] > 0)
     }
 
+    /// Whether touch area `area` is down.
+    pub fn is_area_down(&self, area: TouchArea) -> bool {
+        self.areas_down[area_position(area)] > 0
+    }
+
     /// The score of the judgments so far.
     pub fn score(&self) -> Score {
         let mut score = Score::new(&self.kinds);
@@ -741,17 +767,71 @@ impl KeyJudge {
     pub fn press(&mut self, key: u8, at: f64) -> Result<(), JudgeError> {
         let key = Self::key_index(key)?;
         self.settle_before(at)?;
-        let was_any_down = self.any_down();
-        self.keys_down[key] = self.keys_down[key].saturating_add(1);
-        if self.keys_down[key] > 1 {
+        if self.keys_down[key] > 0 {
+            self.keys_down[key] = self.keys_down[key].saturating_add(1);
             return Ok(());
         }
-        self.went_down(key, at);
+        let was_any_down = self.any_down();
+        let was_lane_down = self.is_lane_down(key);
+        self.keys_down[key] = 1;
+        if !was_lane_down {
+            self.went_down(key, at);
+        }
         if !was_any_down {
             self.went_down(ANY_KEY, at);
         }
-        let button_lane = if self.is_any_button { ANY_KEY } else { key };
-        let mut is_hit = self.hit_button(button_lane, at) || self.hit_touch(key, at) || self.hit_touch(ANY_KEY, at);
+        self.pressed(Some(key), None, at);
+        Ok(())
+    }
+
+    /// Touch area `area` goes down at song time `at`, as when a finger enters it on a touch screen. Touching an area
+    /// that is already down, for example with a second finger, is not a new touch.
+    ///
+    /// The A area of a key also presses that key for its Taps, Holds and slide heads, for Touches played by key and
+    /// for slide paths followed by key, as MajdataPlay's touch screen does; a key held and its A area touched count as
+    /// one key down. Other areas play only the Touches of [`TouchScheme::Areas`], the slide paths of
+    /// [`SlideScheme::Areas`] and the notes that any key plays.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JudgeError::NotFinite`] for a time that is not finite and [`JudgeError::InputInThePast`] for a time
+    /// before the last input or the last [`KeyJudge::advance`]; the judge is left as it was.
+    pub fn press_area(&mut self, area: TouchArea, at: f64) -> Result<(), JudgeError> {
+        self.settle_before(at)?;
+        let position = area_position(area);
+        if self.areas_down[position] > 0 {
+            self.areas_down[position] = self.areas_down[position].saturating_add(1);
+            return Ok(());
+        }
+        let was_any_down = self.any_down();
+        let key = (area.group() == TouchGroup::A).then_some(position);
+        let was_key_down = key.is_some_and(|key| self.is_lane_down(key));
+        self.areas_down[position] = 1;
+        self.went_down(FIRST_AREA_LANE + position, at);
+        if let Some(key) = key
+            && !was_key_down
+        {
+            self.went_down(key, at);
+        }
+        if !was_any_down {
+            self.went_down(ANY_KEY, at);
+        }
+        self.pressed(key, Some(FIRST_AREA_LANE + position), at);
+        Ok(())
+    }
+
+    /// A new press of `key`, of the lane of an area, or of both, at `at`: hits the note it can and moves slide paths
+    /// on, and sets off mines of any key when it does neither.
+    fn pressed(&mut self, key: Option<usize>, area: Option<usize>, at: f64) {
+        let mut is_hit = false;
+        if let Some(key) = key {
+            let button_lane = if self.is_any_button { ANY_KEY } else { key };
+            is_hit = self.hit_button(button_lane, at) || self.hit_touch(key, at);
+        }
+        if let Some(lane) = area {
+            is_hit = is_hit || self.hit_touch(lane, at);
+        }
+        is_hit = is_hit || self.hit_touch(ANY_KEY, at);
         for position in 0..self.open_traces.len() {
             is_hit |= self.follow(self.open_traces[position], at);
         }
@@ -760,7 +840,6 @@ impl KeyJudge {
         if !is_hit {
             self.set_off_stray_mines(at);
         }
-        Ok(())
     }
 
     /// Key `key` (1 to 8) goes up at song time `at`. Releasing a key that is not down is ignored.
@@ -776,7 +855,33 @@ impl KeyJudge {
         }
         self.keys_down[key] -= 1;
         if self.keys_down[key] == 0 {
-            self.went_up(key, at);
+            if !self.is_lane_down(key) {
+                self.went_up(key, at);
+            }
+            if !self.any_down() {
+                self.went_up(ANY_KEY, at);
+            }
+        }
+        Ok(())
+    }
+
+    /// Touch area `area` goes up at song time `at`. Releasing an area that is not down is ignored.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`KeyJudge::press_area`].
+    pub fn release_area(&mut self, area: TouchArea, at: f64) -> Result<(), JudgeError> {
+        self.settle_before(at)?;
+        let position = area_position(area);
+        if self.areas_down[position] == 0 {
+            return Ok(());
+        }
+        self.areas_down[position] -= 1;
+        if self.areas_down[position] == 0 {
+            self.went_up(FIRST_AREA_LANE + position, at);
+            if area.group() == TouchGroup::A && !self.is_lane_down(position) {
+                self.went_up(position, at);
+            }
             if !self.any_down() {
                 self.went_up(ANY_KEY, at);
             }
@@ -791,35 +896,64 @@ impl KeyJudge {
     /// this tells the judge which keys the player holds there. Keys that are no longer down are released. Keys that
     /// went down count as held, so a Hold, Touch Hold or slide path caught again goes on and a mine Hold whose key is
     /// down goes off (a mine that any key plays goes off only on a press), but they are not presses and hit no Tap,
-    /// Hold head, slide head or Touch. Judgments made before the pause stay as they were.
+    /// Hold head, slide head or Touch. Judgments made before the pause stay as they were. Touch areas are left as
+    /// they are; [`KeyJudge::hold_areas`] sets them.
     ///
     /// # Errors
     ///
     /// The same as [`KeyJudge::press`]; a key outside 1 to 8 gives [`JudgeError::InvalidKey`].
     pub fn hold_keys(&mut self, at: f64, keys: &[u8]) -> Result<(), JudgeError> {
-        let mut held = [false; 8];
+        let mut held = [0; 8];
         for &key in keys {
-            held[Self::key_index(key)?] = true;
+            held[Self::key_index(key)?] = 1;
         }
         self.settle_before(at)?;
-        // Keys go down before others go up, so that what any key holds is not let go in between.
-        for (key, &is_held) in held.iter().enumerate() {
-            if is_held && self.keys_down[key] == 0 {
-                let was_any_down = self.any_down();
-                self.keys_down[key] = 1;
-                self.went_down(key, at);
-                if !was_any_down {
-                    self.went_down(ANY_KEY, at);
-                }
+        let areas = self.areas_down.map(|down| down.min(1));
+        self.hold(at, held, areas);
+        Ok(())
+    }
+
+    /// Sets which touch areas are down at song time `at`, as [`KeyJudge::hold_keys`] does for keys. Keys are left as
+    /// they are.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`KeyJudge::press_area`].
+    pub fn hold_areas(&mut self, at: f64, areas: &[TouchArea]) -> Result<(), JudgeError> {
+        let mut held = [0; AREA_COUNT];
+        for &area in areas {
+            held[area_position(area)] = 1;
+        }
+        self.settle_before(at)?;
+        let keys = self.keys_down.map(|down| down.min(1));
+        self.hold(at, keys, held);
+        Ok(())
+    }
+
+    /// Sets how many times each key and area is down at `at`, without pressing anything.
+    fn hold(&mut self, at: f64, keys: [u32; 8], areas: [u32; AREA_COUNT]) {
+        let before: [bool; LANES] = std::array::from_fn(|lane| self.is_lane_down(lane));
+        for (down, held) in self.keys_down.iter_mut().zip(keys) {
+            // A key that stays down keeps its count, so that a second binding still lets go of it.
+            if held == 0 || *down == 0 {
+                *down = held;
             }
         }
-        for (key, &is_held) in held.iter().enumerate() {
-            if !is_held && self.keys_down[key] > 0 {
-                self.keys_down[key] = 0;
-                self.went_up(key, at);
-                if !self.any_down() {
-                    self.went_up(ANY_KEY, at);
-                }
+        for (down, held) in self.areas_down.iter_mut().zip(areas) {
+            if held == 0 || *down == 0 {
+                *down = held;
+            }
+        }
+        let after: [bool; LANES] = std::array::from_fn(|lane| self.is_lane_down(lane));
+        // Lanes go down before others go up, so that what any key holds is not let go in between.
+        for lane in 0..LANES {
+            if after[lane] && !before[lane] {
+                self.went_down(lane, at);
+            }
+        }
+        for lane in 0..LANES {
+            if before[lane] && !after[lane] {
+                self.went_up(lane, at);
             }
         }
         for position in 0..self.open_traces.len() {
@@ -827,7 +961,6 @@ impl KeyJudge {
         }
         let notes = &self.notes;
         self.open_traces.retain(|&index| notes[index].state == State::Waiting);
-        Ok(())
     }
 
     /// When the judge next has something to settle with no new input, such as a Miss deadline or the end of a Hold,
@@ -866,13 +999,19 @@ impl KeyJudge {
     }
 
     fn any_down(&self) -> bool {
-        self.keys_down.iter().any(|&down| down > 0)
+        self.keys_down.iter().chain(&self.areas_down).any(|&down| down > 0)
     }
 
+    /// Whether a lane is down: a key when it or its A area is, any key when anything is, and an area when it is.
     fn is_lane_down(&self, lane: usize) -> bool {
-        match self.keys_down.get(lane) {
-            Some(&down) => down > 0,
-            None => self.any_down(),
+        match lane {
+            ANY_KEY => self.any_down(),
+            // The first eight areas are A1 to A8.
+            key if key < ANY_KEY => self.keys_down[key] > 0 || self.areas_down[key] > 0,
+            area => self
+                .areas_down
+                .get(area - FIRST_AREA_LANE)
+                .is_some_and(|&down| down > 0),
         }
     }
 
@@ -1108,6 +1247,7 @@ impl KeyJudge {
         if self.notes[index].state != State::Waiting {
             return false;
         }
+        let down: [bool; LANES] = std::array::from_fn(|lane| self.is_lane_down(lane));
         let Some(trace) = &mut self.traces[index] else {
             return false;
         };
@@ -1115,8 +1255,8 @@ impl KeyJudge {
             return false;
         }
         let mut has_moved = false;
-        for (keys, next) in trace.lanes.iter().zip(&mut trace.next) {
-            while keys.get(*next).is_some_and(|&key| self.keys_down[key] > 0) {
+        for (lanes, next) in trace.lanes.iter().zip(&mut trace.next) {
+            while lanes.get(*next).is_some_and(|&lane| down[lane]) {
                 *next += 1;
                 has_moved = true;
             }
@@ -1400,9 +1540,9 @@ fn hold_grade(head: Grade, is_late: bool, share: f64) -> (Grade, Option<Timing>)
     (grade, timing)
 }
 
-/// The keys each line of a slide path followed by key needs, in order, and the fraction of the path at which the
-/// star reaches the last area of its latest line.
-fn trace_keys(start: Key, segments: &[SlideSegment]) -> (Vec<Vec<usize>>, f64) {
+/// The lanes each line of a slide path followed by key or by area needs, in order, and the fraction of the path at
+/// which the star reaches the last area of its latest line.
+fn trace_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<Vec<usize>>, f64) {
     let middle: Vec<SlideSegment> = segments
         .iter()
         .map(|segment| match segment.shape {
@@ -1429,34 +1569,64 @@ fn trace_keys(start: Key, segments: &[SlideSegment]) -> (Vec<Vec<usize>>, f64) {
     let mut lanes = Vec::with_capacity(lines.len());
     let mut judged: f64 = 0.0;
     for line in &lines {
-        let (keys, enter) = line_keys(start, line);
+        let (keys, enter) = line_lanes(start, line, by_area);
         lanes.push(keys);
         judged = judged.max(enter);
     }
     (lanes, judged.clamp(0.0, 1.0))
 }
 
-/// The keys one line of a slide path needs, in order, and the fraction of the line at which it reaches its last
-/// area.
-fn line_keys(start: Key, segments: &[SlideSegment]) -> (Vec<usize>, f64) {
+/// The lanes one line of a slide path needs, in order: the keys of its A and B areas, or with `by_area` its A, B
+/// and C areas themselves, and the fraction of the line at which it reaches its last area.
+fn line_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<usize>, f64) {
     let path = geometry::slide_path(start, segments);
-    let mut keys: Vec<usize> = Vec::new();
+    let mut lanes: Vec<usize> = Vec::new();
     let mut last = 1.0;
     for visit in geometry::judgment_areas(&path) {
-        if visit.area.group() == TouchGroup::C {
+        let lane = if by_area {
+            area_lane(visit.area)
+        } else if visit.area.group() == TouchGroup::C {
             continue;
-        }
-        let key = usize::from(visit.area.index() - 1);
-        if keys.last() != Some(&key) {
-            keys.push(key);
+        } else {
+            usize::from(visit.area.index() - 1)
+        };
+        if lanes.last() != Some(&lane) {
+            lanes.push(lane);
         }
         last = visit.enter;
     }
-    if keys.is_empty() {
-        keys.push(lane(start));
+    if lanes.is_empty() {
+        lanes.push(if by_area {
+            area_lane(touch_area_of_key(start))
+        } else {
+            lane(start)
+        });
         last = 0.0;
     }
-    (keys, last)
+    (lanes, last)
+}
+
+/// The A area of a key.
+fn touch_area_of_key(key: Key) -> TouchArea {
+    // Keys are numbered 1 to 8, as A areas are.
+    TouchArea::new(TouchGroup::A, key.number()).unwrap_or(TouchArea::CENTER)
+}
+
+/// Where an area is in the order of [`AREA_COUNT`].
+fn area_position(area: TouchArea) -> usize {
+    let index = usize::from(area.index().max(1) - 1);
+    match area.group() {
+        TouchGroup::A => index,
+        TouchGroup::B => 8 + index,
+        TouchGroup::C => 16,
+        TouchGroup::D => 17 + index,
+        TouchGroup::E => 25 + index,
+    }
+}
+
+/// The lane of an area.
+fn area_lane(area: TouchArea) -> usize {
+    FIRST_AREA_LANE + area_position(area)
 }
 
 /// The grade of a slide path followed by key that was done `offset` real seconds from its judgment time, when the

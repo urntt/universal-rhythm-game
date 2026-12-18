@@ -565,17 +565,17 @@ fn slide_paths_are_followed_by_key() {
 #[test]
 fn paths_through_the_center_and_fans_take_the_ring_keys() {
     assert_eq!(
-        trace_keys(Key::new(1).unwrap(), &chart_track("1v5[4:1]")).0,
+        trace_lanes(Key::new(1).unwrap(), &chart_track("1v5[4:1]"), false).0,
         [vec![0, 4]]
     );
-    let (lanes, _) = trace_keys(Key::new(1).unwrap(), &chart_track("1>3[4:1]"));
+    let (lanes, _) = trace_lanes(Key::new(1).unwrap(), &chart_track("1>3[4:1]"), false);
     assert_eq!(lanes, [vec![0, 1, 2]]);
     // A fan is three lines, as MajdataPlay's wifi table has them: through B2 and B3 to A4, through B1 and the
     // center to A5, and through B8 and B7 to A6.
-    let (lanes, _) = trace_keys(Key::new(1).unwrap(), &chart_track("1w5[4:1]"));
+    let (lanes, _) = trace_lanes(Key::new(1).unwrap(), &chart_track("1w5[4:1]"), false);
     assert_eq!(lanes, [vec![0, 1, 2, 3], vec![0, 4], vec![0, 7, 6, 5]]);
     // A fan earlier in a connected slide is followed along its middle line.
-    let (lanes, _) = trace_keys(Key::new(1).unwrap(), &chart_track("1w5-1[4:1]"));
+    let (lanes, _) = trace_lanes(Key::new(1).unwrap(), &chart_track("1w5-1[4:1]"), false);
     assert_eq!(lanes.len(), 1);
 }
 
@@ -807,4 +807,118 @@ fn full_screen_mines_go_off_only_on_presses_that_hit_nothing() {
     assert_eq!(grades[1], (1, Part::Note, Grade::CriticalPerfect));
     assert_eq!((grades[0].0, grades[0].1), (2, Part::Note));
     assert_ne!(grades[0].2, Grade::Miss);
+}
+
+fn area(name: &str) -> TouchArea {
+    name.parse().unwrap()
+}
+
+const AREAS: Schemes = Schemes {
+    buttons: ButtonScheme::Keys,
+    touch: TouchScheme::Areas,
+    slide: SlideScheme::Areas,
+};
+
+#[test]
+fn a_key_s_a_area_presses_the_key() {
+    let mut judge = KeyJudge::new(&chart("1,2h[4:1],3"), 1.0, Schemes::AUTO).unwrap();
+    judge.press_area(area("A1"), 0.0).unwrap();
+    judge.release_area(area("A1"), 0.05).unwrap();
+    // Another area is not a key.
+    judge.press_area(area("B2"), 0.5).unwrap();
+    judge.press_area(area("A2"), 0.5).unwrap();
+    // The key and its area held together are one key down: letting go of one keeps the Hold.
+    judge.press(2, 0.6).unwrap();
+    judge.release_area(area("A2"), 0.7).unwrap();
+    assert!(judge.is_down(2) && !judge.is_area_down(area("A2")) && judge.is_area_down(area("B2")));
+    judge.release(2, 1.0).unwrap();
+    judge.press_area(area("B3"), 1.0).unwrap();
+    judge.finish();
+    assert_eq!(
+        grades(&judge),
+        [
+            (1, Part::Note, Grade::CriticalPerfect),
+            (2, Part::Note, Grade::CriticalPerfect),
+            (3, Part::Note, Grade::Miss),
+        ]
+    );
+}
+
+#[test]
+fn touches_by_area_take_only_their_own_area() {
+    let mut judge = KeyJudge::new(&chart("B3,C,E4h[1:1]"), 1.0, AREAS).unwrap();
+    judge.press(3, 0.0).unwrap();
+    judge.press_area(area("A3"), 0.0).unwrap();
+    judge.press_area(area("B3"), 0.02).unwrap();
+    judge.press_area(area("C"), 0.5).unwrap();
+    judge.press_area(area("E4"), 1.0).unwrap();
+    // Sliding a finger out of the area and back counts the time it was out.
+    judge.release_area(area("E4"), 1.5).unwrap();
+    judge.press_area(area("E4"), 1.9).unwrap();
+    judge.release_area(area("E4"), 3.0).unwrap();
+    judge.finish();
+    let found = grades(&judge);
+    assert_eq!(found[0], (1, Part::Note, Grade::CriticalPerfect));
+    assert_eq!(found[1], (2, Part::Note, Grade::CriticalPerfect));
+    assert_eq!(found[2].0, 3);
+    assert!(
+        found[2].2 > Grade::CriticalPerfect && found[2].2 < Grade::Good,
+        "{found:?}"
+    );
+    // Keys do not play Touches by area.
+    let mut judge = KeyJudge::new(&chart("B3"), 1.0, AREAS).unwrap();
+    judge.press(3, 0.0).unwrap();
+    judge.finish();
+    assert_eq!(grades(&judge), [(1, Part::Note, Grade::Miss)]);
+}
+
+#[test]
+fn slide_paths_by_area_are_touched_area_after_area() {
+    // `1-5` passes A1, B1, C, B5 and A5; the star leaves at 0.5 s, reaches A5 at 0.9 s and arrives at 1.0 s.
+    let areas = ["A1", "B1", "C", "B5", "A5"];
+    let times = [0.0, 0.6, 0.7, 0.85, 0.9];
+    let mut judge = KeyJudge::new(&chart("1-5[4:1]"), 1.0, AREAS).unwrap();
+    judge.press_area(area("A1"), 0.0).unwrap();
+    for step in 1..areas.len() {
+        judge.release_area(area(areas[step - 1]), times[step]).unwrap();
+        judge.press_area(area(areas[step]), times[step]).unwrap();
+    }
+    judge.finish();
+    assert_eq!(
+        grades(&judge),
+        [
+            (1, Part::Head, Grade::CriticalPerfect),
+            (1, Part::Path(0), Grade::CriticalPerfect)
+        ]
+    );
+    // Keys do not follow a path by area, and skipping the center leaves it short of its end.
+    for skip_center in [false, true] {
+        let mut judge = KeyJudge::new(&chart("1-5[4:1]"), 1.0, AREAS).unwrap();
+        if skip_center {
+            for (name, at) in areas.iter().zip(times).filter(|(name, _)| **name != "C") {
+                judge.press_area(area(name), at).unwrap();
+                judge.release_area(area(name), at + 0.01).unwrap();
+            }
+        } else {
+            for key in [1, 5] {
+                judge.press(key, 0.5).unwrap();
+            }
+        }
+        judge.finish();
+        assert_eq!(judge.judgments()[1].grade, Grade::Miss, "{skip_center}");
+    }
+}
+
+#[test]
+fn held_areas_come_back_after_a_pause() {
+    let mut judge = KeyJudge::new(&chart("Ch[2:1]"), 1.0, AREAS).unwrap();
+    judge.press_area(area("C"), 0.0).unwrap();
+    judge.hold_areas(0.5, &[]).unwrap();
+    assert!(!judge.is_area_down(area("C")));
+    judge.hold_areas(0.6, &[area("C")]).unwrap();
+    judge.hold_keys(0.6, &[4]).unwrap();
+    assert!(judge.is_area_down(area("C")) && judge.is_down(4));
+    judge.finish();
+    let grade = judge.judgments()[0].grade;
+    assert!(grade < Grade::Good, "{grade:?}");
 }
