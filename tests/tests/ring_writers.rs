@@ -1,6 +1,7 @@
 //! Property tests for the ring formats: whatever taps, holds, slides and touches a Simai chart has, with tempo and
 //! division changes between them, writing it as Simai or MA2 and reading it back keeps every note, and converting it
-//! to judgment lines and back gives charts that validate, survive URC JSON, and that every format writes and reads.
+//! to judgment lines and back gives charts that validate, survive URC JSON, and that every format writes and reads
+//! and, once read, writes the same file again.
 
 use proptest::prelude::*;
 use urg_converter::{Strategy as Conversion, Target, convert};
@@ -310,6 +311,24 @@ fn valid(document: &Document) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+/// Checks that once a chart has been read from a format, writing it, reading that and writing again gives the same
+/// file, as the judgment-line writers' tests check.
+fn settles(format: &dyn ChartFormat, document: &Document) -> Result<(), TestCaseError> {
+    let written = format
+        .export(document, &ExportOptions::default())
+        .expect("writes again");
+    let read = format.import(&written.bytes).expect("reads again");
+    let again = format
+        .export(&read.document, &ExportOptions::default())
+        .expect("writes a third time");
+    prop_assert!(
+        again.bytes == written.bytes,
+        "{} writes another file the third time",
+        format.name()
+    );
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
@@ -420,6 +439,7 @@ proptest! {
                 .import(&written.bytes)
                 .map_err(|error| TestCaseError::fail(format!("{} does not read: {error}", format.name())))?;
             prop_assert!(errors(&read.diagnostics).is_empty(), "{}: {:?}", format.name(), read.diagnostics);
+            settles(format, &read.document)?;
         }
 
         // Read the lines back from RPE, so the ring kept from the source (D21) is not simply restored.
@@ -437,6 +457,7 @@ proptest! {
                 .import(&written.bytes)
                 .map_err(|error| TestCaseError::fail(format!("{} does not read: {error}", format.name())))?;
             prop_assert!(errors(&read.diagnostics).is_empty(), "{}: {:?}", format.name(), read.diagnostics);
+            settles(format, &read.document)?;
         }
     }
 }

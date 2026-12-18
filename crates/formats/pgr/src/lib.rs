@@ -333,7 +333,11 @@ impl Reader {
                     .map_err(overflow("note time"))
             };
             let beat = to_beat(time)?;
-            let end_beat = to_beat(time + hold_time.max(0.0))?;
+            // The two are added as written, not as floats, whose sum can gain a digit such as 40.4210530000001,
+            // which the next write keeps, so that the file would change each time it is saved (D385).
+            let end_beat = beat
+                .checked_add(to_beat(hold_time.max(0.0))?)
+                .map_err(overflow("note time"))?;
             let position_x = number(object, "positionX").unwrap_or(0.0) * NOTE_X_TO_SCREEN * RPE_HALF_WIDTH;
             // Phira ignores the speed of holds, and `floorPosition` altogether.
             let speed = if kind == LineNoteKind::Hold {
@@ -728,6 +732,17 @@ mod tests {
         // Phira ignores the speed of holds.
         assert_eq!(hold.speed, 1.0);
         assert!(hold.id.0 > notes[1].id.0);
+    }
+
+    #[test]
+    fn a_hold_ends_where_its_time_and_length_add_up_as_written() {
+        // As floats, 0.1 + 0.2 is 0.30000000000000004.
+        let output = read(
+            r#"{"formatVersion": 3, "offset": 0, "judgeLineList": [{"bpm": 120,
+                "notesAbove": [{"type": 3, "time": 0.1, "positionX": 0, "holdTime": 0.2, "speed": 1}]}]}"#,
+        );
+        let hold = &lines(&output)[0].notes[0];
+        assert_eq!(hold.end_beat, r(3, 320));
     }
 
     #[test]

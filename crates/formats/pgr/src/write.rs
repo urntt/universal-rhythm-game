@@ -523,7 +523,8 @@ fn write_line(line: &JudgeLine, clock: &mut Clock<'_>, bpm: f64) -> Value {
         } else {
             0.0
         };
-        // The reader adds the two before turning them into beats.
+        // The reader adds the two, and a sum too large for its numbers is as unreadable.
+        clock.check(hold_time);
         clock.check(time + hold_time);
         let speed = if note.kind == LineNoteKind::Hold {
             1.0

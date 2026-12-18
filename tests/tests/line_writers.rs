@@ -379,6 +379,8 @@ proptest! {
                 format.name(),
                 read.diagnostics
             );
+            let again = format.export(&read.document, &ExportOptions::default()).expect("writes again");
+            settles(format, &again.bytes)?;
         }
     }
 }

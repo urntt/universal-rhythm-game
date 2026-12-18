@@ -17,7 +17,7 @@ Phigros 官方谱面是一个 JSON 对象，含 `formatVersion`、`offset` 和 `
 | 流速 | `speedEvents` 的 `value` | 乘以 4.5，在事件区间内保持不变。第一个流速事件从 0 开始 |
 | 音符 | `notesAbove`、`notesBelow` | `type` 1–4 为 Tap、Drag、Hold、Flick；前者在线上方，后者在下方 |
 | 音符位置 | `positionX` | `positionX × 0.1125 × 675` |
-| Hold | `holdTime` | 结束拍 = `time + holdTime` |
+| Hold | `holdTime` | 结束拍 = `time + holdTime`，两个数按写出的小数精确相加，不按浮点数相加，避免多出 40.4210530000001 这样的尾数，使文件每次保存都变化（D385） |
 | 音符流速 | `speed` | 原样使用；Hold 的流速按 Phira 固定为 1 |
 
 - 移动、旋转和不透明度在事件区间内线性变化，与 Phira 一致。负的时间按 0 处理，官方谱面常用 `-999999` 表示“从头开始”。

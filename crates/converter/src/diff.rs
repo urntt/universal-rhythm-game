@@ -720,6 +720,31 @@ mod tests {
     }
 
     #[test]
+    fn charts_left_over_pair_in_order_and_the_rest_are_removed() {
+        let mut easy = lines_chart(vec![line(1, None, vec![note(2, 1, 0.0)])]);
+        easy.id = "easy".to_owned();
+        let mut master = lines_chart(vec![line(1, None, vec![note(2, 1, 0.0), note(3, 2, 0.0)])]);
+        master.id = "master".to_owned();
+        let before = document(vec![easy, lines_chart(vec![])]);
+        let after = document(vec![master]);
+        let differences = diff(&before, &after);
+        let entries: Vec<(&str, Change)> = differences
+            .entries
+            .iter()
+            .map(|entry| (entry.path.as_str(), entry.change))
+            .collect();
+        // `easy` has no partner by ID, so it is compared with `master`, the first chart left over; `hard` has none.
+        assert!(entries.contains(&("charts[hard]", Change::Removed)), "{entries:?}");
+        assert!(
+            entries
+                .iter()
+                .any(|(path, change)| path.starts_with("charts[easy->master]") && *change == Change::Added),
+            "{entries:?}"
+        );
+        assert!(differences.to_string().contains("easy->master"), "{differences}");
+    }
+
+    #[test]
     fn reports_document_fields_and_playfields() {
         let mut before = document(vec![lines_chart(vec![])]);
         before.metadata.title = "A".to_owned();
