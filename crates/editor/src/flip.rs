@@ -58,7 +58,8 @@ use crate::clipboard::Selection;
 /// The edits of a flip.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Flipped {
-    /// The edits, one per changed note or line, to apply as one step.
+    /// The edits, one per changed note or line, to apply as one step. A note or line that the flip leaves as it
+    /// was, such as after a whole turn, gets none.
     pub edits: Vec<Edit>,
     /// The selected ring notes kept as raw text, which stay where they are.
     pub raw_notes: Vec<ObjectId>,
@@ -100,19 +101,22 @@ pub fn flip(chart: &Chart, selection: &Selection, transform: Transform) -> Resul
         .unwrap_or_default();
     let mut seen = BTreeSet::new();
     for id in &selection.ring_notes {
-        let mut note = ring_notes
+        let original = ring_notes
             .iter()
             .find(|note| note.id == *id)
-            .ok_or(FlipError::RingNoteNotFound(*id))?
-            .clone();
+            .ok_or(FlipError::RingNoteNotFound(*id))?;
         if !seen.insert(*id) {
             continue;
         }
+        let mut note = original.clone();
         if transform_ring_note(&mut note, transform) {
-            flipped.edits.push(Edit::UpdateRingNote {
-                chart: chart.id.clone(),
-                note,
-            });
+            // A whole turn, or a mirror of a note on the axis, leaves the note where it was.
+            if note != *original {
+                flipped.edits.push(Edit::UpdateRingNote {
+                    chart: chart.id.clone(),
+                    note,
+                });
+            }
         } else {
             flipped.raw_notes.push(*id);
         }
@@ -143,16 +147,21 @@ pub fn flip(chart: &Chart, selection: &Selection, transform: Transform) -> Resul
         return Ok(flipped);
     }
     let mirrors = line_mirrors(transform)?;
-    for line in lines.iter().filter(|line| family.contains(&line.id)) {
-        let mut line = line.clone();
+    for original in lines.iter().filter(|line| family.contains(&line.id)) {
+        let mut line = original.clone();
         for &is_vertical in mirrors {
             mirror_line(&mut line, is_vertical);
         }
-        for note in &line.notes {
-            flipped.edits.push(Edit::UpdateLineNote {
-                chart: chart.id.clone(),
-                note: note.clone(),
-            });
+        if line == *original {
+            continue;
+        }
+        for (note, before) in line.notes.iter().zip(&original.notes) {
+            if note != before {
+                flipped.edits.push(Edit::UpdateLineNote {
+                    chart: chart.id.clone(),
+                    note: note.clone(),
+                });
+            }
         }
         flipped.edits.push(Edit::UpdateLine {
             chart: chart.id.clone(),
@@ -170,13 +179,16 @@ pub fn flip(chart: &Chart, selection: &Selection, transform: Transform) -> Resul
             .find(|note| note.id == *id)
             .cloned()
             .ok_or(FlipError::LineNoteNotFound(*id))?;
+        let original = note.clone();
         for &is_vertical in mirrors {
             mirror_line_note(&mut note, is_vertical);
         }
-        flipped.edits.push(Edit::UpdateLineNote {
-            chart: chart.id.clone(),
-            note,
-        });
+        if note != original {
+            flipped.edits.push(Edit::UpdateLineNote {
+                chart: chart.id.clone(),
+                note,
+            });
+        }
     }
     Ok(flipped)
 }

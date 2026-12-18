@@ -235,6 +235,10 @@ fn ring_notes_turn_by_keys_and_raw_notes_stay() {
         panic!("one edit: {:?}", flipped.edits);
     };
     assert!(matches!(note.kind, RingNoteKind::Tap { key, .. } if key.number() == 3));
+    // A whole turn leaves the tap where it was, so it gives no edit and the flip adds no undo step.
+    let round = flip(&chart, &selection, Transform::Rotate { steps: 8 }).expect("turns");
+    assert!(round.edits.is_empty(), "{:?}", round.edits);
+    assert_eq!(round.raw_notes, [ObjectId(2)]);
     assert_eq!(
         flip(
             &chart,
@@ -246,4 +250,16 @@ fn ring_notes_turn_by_keys_and_raw_notes_stay() {
         ),
         Err(FlipError::LineNotFound(ObjectId(5)))
     );
+}
+
+#[test]
+fn a_line_note_on_the_mirror_gives_no_edit() {
+    let mut chart = chart();
+    chart.lines.as_mut().expect("lines").lines[2].notes[0].position_x = 0.0;
+    let selection = Selection {
+        line_notes: vec![ObjectId(12)],
+        ..Selection::default()
+    };
+    let flipped = flip(&chart, &selection, Transform::MirrorLeftRight).expect("mirrors");
+    assert!(flipped.edits.is_empty(), "{:?}", flipped.edits);
 }

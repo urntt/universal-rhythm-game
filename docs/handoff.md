@@ -363,6 +363,7 @@
 | D333 | 判定线长度进入 URC：`LinePlayfield` 新增 `line_length`（画布单位，默认 4000，即 Phira 画 RPE 判定线的长度）。官方谱面读成 5175（Phira 按屏幕高度量，两侧各 5.75 个半屏高），PEC 读成 5278.5（两侧各 3.91 个半屏宽），PBC 的 `line_length_scale` 换算为长度（× 8100，开启 `lineReferenceYAxis` 时 × 5400），写回时反算；RPE、官方谱面、PEC 写出时长度不同报告 `*.export.line_length`。渲染与网页库按这个长度画线，内容哈希不计 | Phira 给每种格式不同的线长，只按 RPE 的 4000 画会让官方谱面和 PEC 的线明显变短；URG 的画布固定为 1350 × 900，`lineReferenceYAxis` 只影响长度换算，保留在扩展字段里供写回 PBC。早先文档把这个设置写成音符高度参照，核对 Phira 源码后确认只影响线长与线宽（1350 × 900 下线宽不变），已更正 | 已实现 |
 | D334 | Phira 谱面包信息文件的 `lineLength`（默认 6）参与绘制：`urg_format_pez::line_length` 给出谱面的线长乘以 `lineLength` / 6，`LineScene::with_line_length` 让命令行与网页库按它画线；写出谱面包时谱面写成 RPE（固定 4000），线长不同就写成 `lineLength` = 6 × 长度 / 4000，并去掉 `rpe.export.line_length` 警告 | Phira 的线长是包内设置与谱面设置之积；官方谱面和 PEC 的包转成 RPE 包后用 `lineLength` 补上长度，在 Phira 中画出的线长不变，比报告丢失更好 | 已实现 |
 | D335 | 音符高度与大小分开：`DrawnNote.height_scale`（网页库帧的 `height_scale`）通常为 1，谱面包信息文件开启 `noteUniformScale` 时等于音符大小乘大小控制曲线（`urg_format_pez::has_uniform_note_scale`、`LineScene::with_uniform_note_scale`），视觉 Mod 的音符缩放同时乘到宽度和高度上；`urg frame` 的音符厚度改按大小为 1 的音符宽度乘 `height_scale` | 核对 Phira 源码发现它只用 `size` 和 `sizeControl` 横向放大音符，`noteUniformScale` 时才纵向放大，而原来的 SVG 让厚度随宽度变化，大音符画得过厚 | 已实现 |
+| D336 | 镜像或旋转选中对象时，变换后与原来相同的圆环式音符、判定线和判定线音符不产生编辑（如转一整圈、镜像轴上的音符），全都不变时网页库与编辑器都不新增撤销步骤 | 原实现对每个选中对象都生成编辑，转一整圈也会留下一个什么都没改的撤销步骤，与文档“没有改变就不新增步骤”的约定不符；在生成编辑处比较前后内容是根因修复 | 已实现 |
 
 ## 参考项目
 

@@ -2539,6 +2539,48 @@ fn a_comparison_names_the_grades_a_simulation_changed() {
 }
 
 #[test]
+fn a_ring_comparison_names_the_part_of_each_note_it_changed() {
+    use urg_gameplay::ring::{Grade, Judgment, Kind, Part};
+    use urg_urc::ObjectId;
+    let judgment = |id, part, grade| Judgment {
+        id: ObjectId(id),
+        part,
+        kind: Kind::Slide,
+        grade,
+        timing: None,
+        at: 0.0,
+        offset: None,
+    };
+    let comparison = crate::compare_ring(
+        &[
+            judgment(1, Part::Head, Grade::Good),
+            judgment(1, Part::Path(0), Grade::Great2),
+            judgment(2, Part::Note, Grade::Perfect2),
+        ],
+        &[
+            judgment(1, Part::Head, Grade::CriticalPerfect),
+            judgment(1, Part::Path(0), Grade::Great2),
+            judgment(2, Part::Note, Grade::Miss),
+        ],
+    );
+    assert_eq!((comparison.better, comparison.worse), (1, 1));
+    let json = serde_json::to_value(&comparison.changes).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!([
+            {"id": 1, "part": "head", "actual": "good", "simulated": "critical_perfect"},
+            {"id": 2, "part": "note", "actual": "perfect_2", "simulated": "miss"},
+        ])
+    );
+    let path = crate::compare_ring(&[judgment(3, Part::Path(1), Grade::Good)], &[]);
+    let json = serde_json::to_value(&path.changes).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!([{"id": 3, "part": "path", "path": 1, "actual": "good", "simulated": null}])
+    );
+}
+
+#[test]
 fn chart_identities_share_history_and_links_point_to_the_source() {
     use crate::{add_chart_link, chart_links, shared_scores};
     let shared = shared_scores(
@@ -3120,6 +3162,43 @@ fn strokes_become_slide_segments() {
     assert_eq!(fits[0].segment.shape, urg_urc::ring::SlideShape::Straight);
     assert!(matches!(crate::fit_slide(9, stroke), Err(ApiError::Key(_))));
     assert!(matches!(crate::fit_slide(1, "[1, 2]"), Err(ApiError::Stroke(_))));
+}
+
+#[test]
+fn edits_that_change_nothing_add_no_step() {
+    let mut chart = Chart::read(b"&first=0\n&inote_5=(120){4}1,2,E\n", None).expect("the chart reads");
+    let notes = &chart.chart(None).expect("a chart").ring.as_ref().expect("a ring").notes;
+    let selection = urg_editor::clipboard::Selection {
+        ring_notes: notes.iter().map(|note| note.id).collect(),
+        ..Default::default()
+    };
+    let zero = urg_core::Rational::ZERO;
+    chart.move_selection("Still", None, &selection, zero).expect("no move");
+    chart
+        .stretch_selection("Same", None, &selection, zero, urg_core::Rational::ONE)
+        .expect("no stretch");
+    let unchanged = urg_editor::properties::Adjust::default();
+    assert_eq!(
+        chart
+            .adjust_notes("Nothing", None, &selection, &unchanged)
+            .expect("no change"),
+        0
+    );
+    // Taps already have no length.
+    assert_eq!(chart.set_length("Taps", None, &selection, zero).expect("no change"), 0);
+    let whole_turn = urg_converter::transform::Transform::Rotate { steps: 8 };
+    assert!(
+        chart
+            .flip("Round", None, &selection, whole_turn)
+            .expect("no change")
+            .is_empty()
+    );
+    assert_eq!(chart.history().undo, Vec::<String>::new());
+    chart
+        .move_selection("Later", None, &selection, urg_core::Rational::ONE)
+        .expect("the move");
+    assert_eq!(chart.history().undo, ["Later"]);
+    assert!(chart.history_size() > 0);
 }
 
 #[test]
