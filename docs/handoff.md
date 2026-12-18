@@ -406,6 +406,7 @@
 | D375 | Phira 谱面包的 `info.yml`、`info.txt`、`info.csv` 按 `urg_urc::text::read` 解码：以 BOM 开头的 UTF-16、UTF-8，否则按 Simai 的规则选 GBK 或 Shift-JIS 并报告 `pez.legacy_encoding`，都不行时替换无效字节并报告 `pez.invalid_info_text`；Simai 的解码也改用同一函数 | Phira 用编码检测读取这三种文件，原来 GBK 的 `info.yml` 直接无法导入，`info.txt` 和 `info.csv` 读成乱码；共用一个函数让两种格式的规则一致。Phira 用 chardetng 猜测，个别文件可能与它选得不同 | 已实现 |
 | D376 | RPE 谱面不是 UTF-8 时用 `urg_urc::text::read` 解码后再解析，报告 `rpe.legacy_encoding`（GBK 或 Shift-JIS）或 `rpe.invalid_utf8` / `rpe.invalid_utf16`（替换无效字节），不再整张拒绝 | Phira 用 `from_utf8_lossy` 读取 RPE，曲名等字符串里有 GBK 字节的谱面在 Phira 里照常能玩；原来 `serde_json` 遇到无效 UTF-8 直接报错无法导入。按旧编码读出比 Phira 的乱码更好，结构不受影响 | 已实现 |
 | D377 | 读取或解开压缩包时，两个条目忽略大小写后同名，或一个文件名同时是另一个条目的文件夹，整包以 `PackageError::ClashingEntries` 拒绝，什么都不写 | 原来 `a\b.txt` 与 `a/b.txt`（D372 之后）或 `Song.mp3` 与 `song.mp3` 会在列表里重复，按名查找只取其一，解包时后者覆盖前者；文件 `c` 与 `c/d` 并存时解到一半因 I/O 错误中断，违背“检查不通过就不写入”。Windows 和 macOS 不分大小写，按不分大小写判断让各平台结果一致，也与 D358、D365 的大小写无关查找一致 | 已实现 |
+| D378 | CLI 读取解开的 Phira 或 AstroDX 文件夹时，名称不是有效 UTF-8 的文件仍然跳过，但每个都报告 `cli.unreadable_name`；把文件夹打包成 `.pez` 或 `.adx` 时遇到这样的文件则报错停止 | 原来静默跳过，违背“不得静默忽略错误”：谱面指定的音频找不到时看不出原因，打包时文件会悄悄少一个。Linux 上用不认 UTF-8 标记的工具解压旧压缩包会留下这种文件名；谱面格式只能用 UTF-8 写出文件名，所以不尝试按旧编码猜测 | 已实现 |
 
 ## 参考项目
 

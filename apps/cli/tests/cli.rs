@@ -1624,6 +1624,26 @@ fn pec_charts_read_and_convert() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
 }
 
+#[cfg(unix)]
+#[test]
+fn files_with_names_that_are_not_utf8_are_reported_in_a_package_folder() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let package = dir.path().join("Package");
+    fs::create_dir(&package).unwrap();
+    fs::write(package.join("info.yml"), "name: Song\nchart: chart.pec\n").unwrap();
+    fs::write(package.join("chart.pec"), PEC_CHART).unwrap();
+    // 曲.mp3 in GBK, as an archive tool may leave it.
+    let name = std::ffi::OsStr::from_bytes(b"\xc7\xfa.mp3");
+    if fs::write(package.join(name), b"audio").is_err() {
+        // The file system takes only UTF-8 names, so nothing can be left out.
+        return;
+    }
+    let output = urg(&["--json", "validate", path(&package)]);
+    let found = codes(&json(&output));
+    assert!(found.contains(&"cli.unreadable_name".to_owned()), "{found:?}");
+}
+
 #[test]
 fn phira_binary_charts_read_and_convert() {
     let dir = tempfile::tempdir().unwrap();

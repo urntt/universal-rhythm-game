@@ -349,37 +349,63 @@ pub fn is_pez_folder(folder: &Path) -> bool {
         .any(|file| folder.join(file).is_file())
 }
 
-/// Lists the files under `folder`, sorted, with `/` between folders. Links are not followed.
-fn files_in(folder: &Path) -> Result<Vec<String>> {
-    fn walk(folder: &Path, prefix: &str, names: &mut Vec<String>) -> Result<()> {
+/// The files under a folder, sorted, with `/` between folders, and the entries whose names are not valid UTF-8,
+/// which chart formats cannot name and are left out.
+struct FolderFiles {
+    names: Vec<String>,
+    unreadable: Vec<PathBuf>,
+}
+
+impl FolderFiles {
+    /// A warning for each entry left out for its name.
+    fn warnings(&self, folder: &Path) -> impl Iterator<Item = Diagnostic> {
+        self.unreadable.iter().map(move |path| {
+            let shown = path.strip_prefix(folder).unwrap_or(path).display().to_string();
+            Diagnostic::warning(
+                "cli.unreadable_name",
+                format!("`{shown}` has a name that is not valid UTF-8; it is skipped"),
+            )
+        })
+    }
+}
+
+/// Lists the files under `folder`. Links are not followed.
+fn files_in(folder: &Path) -> Result<FolderFiles> {
+    fn walk(folder: &Path, prefix: &str, files: &mut FolderFiles) -> Result<()> {
         for entry in fs::read_dir(folder).with_context(|| format!("cannot read {}", folder.display()))? {
             let entry = entry?;
             let Ok(name) = entry.file_name().into_string() else {
+                files.unreadable.push(entry.path());
                 continue;
             };
             let kind = entry.file_type()?;
             if kind.is_dir() {
-                walk(&entry.path(), &format!("{prefix}{name}/"), names)?;
+                walk(&entry.path(), &format!("{prefix}{name}/"), files)?;
             } else if kind.is_file() {
-                names.push(format!("{prefix}{name}"));
+                files.names.push(format!("{prefix}{name}"));
             }
         }
         Ok(())
     }
-    let mut names = Vec::new();
-    walk(folder, "", &mut names)?;
-    names.sort();
-    Ok(names)
+    let mut files = FolderFiles {
+        names: Vec::new(),
+        unreadable: Vec::new(),
+    };
+    walk(folder, "", &mut files)?;
+    files.names.sort();
+    files.unreadable.sort();
+    Ok(files)
 }
 
 /// Reads a Phira package from a `.pez` archive or an unpacked folder.
 fn load_pez(path: &Path) -> Result<Loaded> {
     let (folder, temp) = unpacked(path)?;
-    let names = files_in(&folder)?;
-    let imported = urg_format_pez::import(&names, &mut |name| fs::read(folder.join(name)).ok())
+    let files = files_in(&folder)?;
+    let imported = urg_format_pez::import(&files.names, &mut |name| fs::read(folder.join(name)).ok())
         .with_context(|| format!("cannot read {} as a Phira package", path.display()))?;
     let root = folder.join(&imported.root);
     let mut diagnostics = imported.output.diagnostics;
+    diagnostics.extend(files.warnings(&folder));
     check_resources(&imported.output.document, &root, &mut diagnostics);
     Ok(Loaded {
         document: imported.output.document,
@@ -420,12 +446,14 @@ fn level_name(root: &str) -> String {
 /// `Song`, `Song/` or `.` for the top level, or the first.
 fn load_adx(path: &Path, level: Option<&str>) -> Result<Loaded> {
     let (folder, temp) = unpacked(path)?;
-    let names = files_in(&folder)?;
+    let files = files_in(&folder)?;
+    let names = &files.names;
     let wanted = level.map(|level| if level == "." { "" } else { level });
-    let imported = urg_format_adx::import(&names, &mut |name| fs::read(folder.join(name)).ok(), wanted)
+    let imported = urg_format_adx::import(names, &mut |name| fs::read(folder.join(name)).ok(), wanted)
         .with_context(|| format!("cannot read {} as an AstroDX package", path.display()))?;
     let root = folder.join(&imported.root);
     let mut diagnostics = imported.output.diagnostics;
+    diagnostics.extend(files.warnings(&folder));
     check_resources(&imported.output.document, &root, &mut diagnostics);
     Ok(Loaded {
         document: imported.output.document,
@@ -434,7 +462,7 @@ fn load_adx(path: &Path, level: Option<&str>) -> Result<Loaded> {
         resource_root: Some(root),
         archive: None,
         format: Format::Adx,
-        levels: urg_format_adx::levels(&names)
+        levels: urg_format_adx::levels(names)
             .iter()
             .map(|root| level_name(root))
             .collect(),
@@ -934,7 +962,11 @@ fn zip_folder(folder: &Path, writer: impl Write + std::io::Seek) -> Result<()> {
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .unix_permissions(0o644);
-    for name in files_in(folder)? {
+    let files = files_in(folder)?;
+    if let Some(path) = files.unreadable.first() {
+        anyhow::bail!("cannot pack {}: its name is not valid UTF-8", path.display());
+    }
+    for name in files.names {
         zip.start_file(name.as_str(), options)?;
         std::io::copy(&mut fs::File::open(folder.join(&name))?, &mut zip)?;
     }
