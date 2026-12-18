@@ -2335,10 +2335,10 @@ impl JsChart {
     /// array of `{"chart", "line"}` (D270): the lines an edit `update_shared_line` would change too, for marking
     /// shared lines and for an "apply to other difficulties" choice.
     #[wasm_bindgen(js_name = lineSharedWith)]
-    pub fn line_shared_with(&self, chart_id: &str, line_id: u64) -> Result<String, JsError> {
+    pub fn line_shared_with(&self, chart_id: &str, line_id: f64) -> Result<String, JsError> {
         let lines: Vec<_> = self
             .0
-            .line_shared_with(chart_id, line_id)
+            .line_shared_with(chart_id, object_id(line_id)?)
             .into_iter()
             .map(|(chart, line)| serde_json::json!({ "chart": chart, "line": line }))
             .collect();
