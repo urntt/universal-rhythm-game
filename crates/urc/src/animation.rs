@@ -130,9 +130,18 @@ fn ease_in(family: EasingCurve, t: f64) -> f64 {
 }
 
 /// Returns the eased progress of `curve` at `t`, where `t` is clamped to 0–1.
+///
+/// Every curve gives exactly 0 at 0 and exactly 1 at 1. The formulas reach them only up to rounding (an out curve at
+/// 0 is `1 − (1 − cos(π / 2))`, about 1e-16), which an event's start value would gain each time it is written and read
+/// back (D387).
 pub fn ease(curve: EasingCurve, t: f64) -> f64 {
     use EasingCurve as C;
-    let t = t.clamp(0.0, 1.0);
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
     let (family, shape) = match curve {
         C::Linear => return t,
         C::SineIn | C::SineOut | C::SineInOut => (C::SineIn, curve),
@@ -748,14 +757,23 @@ mod tests {
             C::SineIn,
             C::SineOut,
             C::SineInOut,
+            C::QuadIn,
+            C::QuadOut,
             C::QuadInOut,
+            C::CubicIn,
             C::CubicOut,
+            C::CubicInOut,
             C::QuartIn,
+            C::QuartOut,
+            C::QuartInOut,
+            C::QuintIn,
+            C::QuintOut,
             C::QuintInOut,
             C::ExpoIn,
             C::ExpoOut,
             C::ExpoInOut,
             C::CircIn,
+            C::CircOut,
             C::CircInOut,
             C::BackIn,
             C::BackOut,
@@ -767,8 +785,9 @@ mod tests {
             C::BounceOut,
             C::BounceInOut,
         ] {
-            assert!(ease(curve, 0.0).abs() < 1e-3, "{curve:?}");
-            assert!((ease(curve, 1.0) - 1.0).abs() < 1e-3, "{curve:?}");
+            // Exactly, so that an event starts from its `from` and ends at its `to` with nothing added (D387).
+            assert_eq!(ease(curve, 0.0), 0.0, "{curve:?}");
+            assert_eq!(ease(curve, 1.0), 1.0, "{curve:?}");
         }
         assert!((ease(C::QuadIn, 0.5) - 0.25).abs() < 1e-12);
         assert!((ease(C::QuadOut, 0.5) - 0.75).abs() < 1e-12);
