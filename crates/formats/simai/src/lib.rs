@@ -37,6 +37,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Map, Value};
 use urg_core::{Diagnostic, Location, Rational, TempoMap, TextPosition};
 use urg_urc::ring::RingPlayfield;
+use urg_urc::text::Source;
 use urg_urc::{
     Chart, ChartFormat, Document, ExportOptions, ExportOutput, FormatError, IdAllocator, ImportOutput, SourceMap,
     Timing,
@@ -86,63 +87,29 @@ fn chart_identity(index: u32) -> (String, String) {
 }
 
 /// The text of `bytes`: UTF-16 when they start with its byte order mark, as MajSimai reads them (D364), UTF-8 when
-/// they are valid UTF-8, and otherwise GBK or Shift-JIS as MajdataPlay picks them ([`urg_urc::text::pick_legacy`],
-/// D368), with a warning naming it. Bytes
-/// that are not valid in any of these are replaced, with a warning.
+/// they are valid UTF-8, and otherwise GBK or Shift-JIS as MajdataPlay picks them ([`urg_urc::text::read`], D368),
+/// with a warning naming it. Bytes that are not valid in any of these are replaced, with a warning.
 fn decode(bytes: &[u8], diagnostics: &mut Vec<Diagnostic>) -> String {
-    if let Some((text, is_valid)) = decode_utf16(bytes) {
-        if !is_valid {
-            diagnostics.push(Diagnostic::warning(
-                "simai.invalid_utf16",
-                "the file is not valid UTF-16; invalid characters were replaced",
-            ));
-        }
-        return text;
+    let (text, source) = urg_urc::text::read(bytes);
+    match source {
+        Source::Utf8 | Source::Utf16 { is_valid: true } => {}
+        Source::Utf16 { is_valid: false } => diagnostics.push(Diagnostic::warning(
+            "simai.invalid_utf16",
+            "the file is not valid UTF-16; invalid characters were replaced",
+        )),
+        Source::Legacy(encoding) => diagnostics.push(Diagnostic::warning(
+            "simai.legacy_encoding",
+            format!(
+                "the file is not UTF-8; it was read as {} and is written back as UTF-8",
+                encoding.name()
+            ),
+        )),
+        Source::Invalid(error) => diagnostics.push(Diagnostic::warning(
+            "simai.invalid_utf8",
+            format!("the file is not valid UTF-8 ({error}); invalid bytes were replaced"),
+        )),
     }
-    match std::str::from_utf8(bytes) {
-        Ok(text) => text.to_owned(),
-        Err(error) => {
-            if let Some((encoding, text)) =
-                urg_urc::text::pick_legacy([bytes]).and_then(|encoding| Some((encoding, encoding.decode(bytes)?)))
-            {
-                diagnostics.push(Diagnostic::warning(
-                    "simai.legacy_encoding",
-                    format!(
-                        "the file is not UTF-8; it was read as {} and is written back as UTF-8",
-                        encoding.name()
-                    ),
-                ));
-                return text;
-            }
-            diagnostics.push(Diagnostic::warning(
-                "simai.invalid_utf8",
-                format!("the file is not valid UTF-8 ({error}); invalid bytes were replaced"),
-            ));
-            String::from_utf8_lossy(bytes).into_owned()
-        }
-    }
-}
-
-/// The text of `bytes` that start with a UTF-16 byte order mark, little or big endian, without the mark, and whether
-/// it was all valid; `None` for bytes without the mark. An odd byte at the end counts as invalid.
-fn decode_utf16(bytes: &[u8]) -> Option<(String, bool)> {
-    let read: fn([u8; 2]) -> u16 = match bytes {
-        [0xff, 0xfe, ..] => u16::from_le_bytes,
-        [0xfe, 0xff, ..] => u16::from_be_bytes,
-        _ => return None,
-    };
-    let (pairs, rest) = bytes[2..].as_chunks::<2>();
-    let units = pairs.iter().map(|pair| read(*pair));
-    let mut is_valid = rest.is_empty();
-    let text = char::decode_utf16(units)
-        .map(|unit| {
-            unit.unwrap_or_else(|_| {
-                is_valid = false;
-                char::REPLACEMENT_CHARACTER
-            })
-        })
-        .collect();
-    Some((text, is_valid))
+    text
 }
 
 fn push_line(out: &mut String, key: &str, value: &str) {
@@ -220,7 +187,7 @@ impl ChartFormat for Simai {
 
     fn detect(&self, bytes: &[u8]) -> bool {
         let head = &bytes[..bytes.len().min(1 << 20)];
-        match decode_utf16(head) {
+        match urg_urc::text::utf16_with_mark(head) {
             Some((text, _)) => text.contains("&inote_"),
             None => String::from_utf8_lossy(head).contains("&inote_"),
         }

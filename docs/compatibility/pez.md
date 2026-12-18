@@ -28,6 +28,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 | 其他 | `difficulty`、`previewStart`、`previewEnd`、`aspectRatio`、`backgroundDim`、`lineLength`、`tip`、`intro`、`id`、`uploader`、`holdPartialCover`、`noteUniformScale`、`forceAspectRatio`、`useRpe170Speed`、`useAttachUiFix`、`created`、`updated`、`chartUpdated` 及未知字段 | `AspectRatio`、`BackgroundDim` | 扩展字段 `pez`，写出时还原。`holdPartialCover` 还用于绘制：开启时从遮挡判定线下方来的 Hold 要整条都在线下才隐藏（D318），优先于包内 PBC 谱面自己的同名设置，与 Phira 相同。`lineLength`（默认 6）也用于绘制：没有贴图的判定线长度乘以 `lineLength` / 6（D334）。`noteUniformScale` 开启时音符的大小和大小控制曲线同时放大音符的高度，否则只放大宽度（D335） |
 
 - 信息文件里写了的字段覆盖谱面 `META` 中的同名信息，没写的保留 `META` 的值。
+- 三种信息文件都可以是 UTF-8（可带 BOM）或以 BOM 开头的 UTF-16。与 Phira 一样，不是 UTF-8 的文件按旧编码读取：用与 Simai 相同的规则在 GBK 和 Shift-JIS 中选择，并报告 `pez.legacy_encoding`（D375）。Phira 自行猜测编码，个别文件可能与它选得不同。
 - `info.txt` 的第一行必须是 `#`（可带 BOM），之后每行 `键: 值`。`info.csv` 第一行是表头，有多行记录时用最后一行。两者的 `Path`、`LastEditTime`、`Length`、`EditTime` 静默忽略，其他不认识的键报告 `pez.ignored_info_key`。与 Phira 一样，难度数值取 `Level` 末尾的数字，如 `IN Lv.13` 为 13。
 - `difficulty` 与 `level` 末尾的数字相同时不存入扩展字段，写出时重新算出。
 
@@ -57,6 +58,8 @@ Phira 播放时把谱面偏移（RPE 的 `META.offset` 除以 1000）与信息�
 | `pez.invalid_info_line` | 警告 | `info.txt` 中有一行不是 `键: 值` |
 | `pez.invalid_info_value` | 警告 | 字段类型不对，如 `offset` 不是数字；该字段不使用，原值保留在扩展字段 |
 | `pez.ignored_info_key` | 警告 | `info.txt` 或 `info.csv` 中有不认识的键 |
+| `pez.legacy_encoding` | 警告 | 信息文件不是 UTF-8，按 GBK 或 Shift-JIS 读取（消息中注明），写出时改为 UTF-8 |
+| `pez.invalid_info_text` | 警告 | 信息文件既不是有效的 UTF-8，也不能按 GBK 或 Shift-JIS 读取（或以 BOM 开头却不是有效的 UTF-16）；无效字节被替换 |
 | `pez.export.no_music` / `pez.export.one_chart` / `pez.export.reserved_path` | 警告 | 见“写出” |
 | `urc.source.restored` | 提示 | 包里附带的原始 URC 数据已恢复 |
 | `urc.source.outdated` / `urc.source.invalid` | 警告 | 附带的原始 URC 数据已过期或无法读取，照常读取包内的谱面 |

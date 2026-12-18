@@ -6,6 +6,7 @@
 use serde_json::{Map, Value};
 use urg_core::{Diagnostic, Location};
 use urg_urc::FormatError;
+use urg_urc::text::Source;
 
 /// The information files Phira looks for, in the order it tries them.
 pub const INFO_FILES: [&str; 3] = ["info.yml", "info.txt", "info.csv"];
@@ -46,12 +47,14 @@ pub fn parse(name: &str, bytes: &[u8], diagnostics: &mut Vec<Diagnostic>) -> Res
         message,
         location: Some(Location::Path(name.to_owned())),
     };
+    let text = decode(name, bytes, diagnostics);
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     match name {
         "info.yml" => {
-            if bytes.iter().all(u8::is_ascii_whitespace) {
+            if text.chars().all(char::is_whitespace) {
                 return Ok(Map::new());
             }
-            match serde_norway::from_slice::<Value>(bytes) {
+            match serde_norway::from_str::<Value>(text) {
                 Ok(Value::Object(map)) => Ok(map),
                 Ok(Value::Null) => Ok(Map::new()),
                 Ok(_) => Err(unreadable(format!("{name} is not a mapping of keys to values"))),
@@ -59,8 +62,6 @@ pub fn parse(name: &str, bytes: &[u8], diagnostics: &mut Vec<Diagnostic>) -> Res
             }
         }
         "info.txt" => {
-            let text = String::from_utf8_lossy(bytes);
-            let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
             let mut lines = text.lines();
             if lines.next().map(str::trim) != Some("#") {
                 return Err(unreadable(format!("{name} does not start with a `#` line")));
@@ -82,8 +83,6 @@ pub fn parse(name: &str, bytes: &[u8], diagnostics: &mut Vec<Diagnostic>) -> Res
             Ok(legacy(name, pairs, diagnostics))
         }
         "info.csv" => {
-            let text = String::from_utf8_lossy(bytes);
-            let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
             let records = parse_csv(text);
             let mut records = records
                 .into_iter()
@@ -100,6 +99,30 @@ pub fn parse(name: &str, bytes: &[u8], diagnostics: &mut Vec<Diagnostic>) -> Res
         }
         _ => Err(unreadable(format!("{name} is not a chart information file"))),
     }
+}
+
+/// The text of an information file. Phira reads one that is not UTF-8 in the code page it guesses, and one that
+/// starts with a UTF-16 byte order mark as UTF-16; this reads them the same way, picking GBK or Shift-JIS as
+/// [`urg_urc::text::read`] does (D375).
+fn decode(name: &str, bytes: &[u8], diagnostics: &mut Vec<Diagnostic>) -> String {
+    let (text, source) = urg_urc::text::read(bytes);
+    let message = match source {
+        Source::Utf8 | Source::Utf16 { is_valid: true } => return text,
+        Source::Legacy(encoding) => Diagnostic::warning(
+            "pez.legacy_encoding",
+            format!("{name} is not UTF-8; it was read as {}", encoding.name()),
+        ),
+        Source::Utf16 { is_valid: false } => Diagnostic::warning(
+            "pez.invalid_info_text",
+            format!("{name} is not valid UTF-16; invalid characters were replaced"),
+        ),
+        Source::Invalid(error) => Diagnostic::warning(
+            "pez.invalid_info_text",
+            format!("{name} is not valid UTF-8 ({error}); invalid bytes were replaced"),
+        ),
+    };
+    diagnostics.push(message.at(Location::Path(name.to_owned())));
+    text
 }
 
 /// Maps the keys of `info.txt` or `info.csv` to `info.yml` keys.
@@ -254,6 +277,36 @@ mod tests {
         assert_eq!(map["name"], "Song, \"live\"");
         assert_eq!(map["difficulty"], 9.0);
         assert!(parse("info.csv", b"Chart,Music\n", &mut diagnostics).is_err());
+    }
+
+    #[test]
+    fn info_files_saved_in_legacy_code_pages_or_utf16_are_read() {
+        // 天空之城 in GBK.
+        let gbk = [204, 236, 191, 213, 214, 174, 179, 199];
+        let codes = |diagnostics: &[Diagnostic]| diagnostics.iter().map(|d| d.code.clone()).collect::<Vec<_>>();
+        for (name, before) in [
+            ("info.yml", &b"name: "[..]),
+            ("info.txt", b"#\nName: "),
+            ("info.csv", b"Name\n"),
+        ] {
+            let mut diagnostics = Vec::new();
+            let map = parse(name, &[before, &gbk[..], b"\n"].concat(), &mut diagnostics).unwrap();
+            assert_eq!(map["name"], "天空之城", "{name}");
+            assert_eq!(codes(&diagnostics), ["pez.legacy_encoding"], "{name}");
+        }
+        let utf16: Vec<u8> = [0xff, 0xfe]
+            .into_iter()
+            .chain("name: 曲\n".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        let mut diagnostics = Vec::new();
+        assert_eq!(parse("info.yml", &utf16, &mut diagnostics).unwrap()["name"], "曲");
+        assert!(diagnostics.is_empty());
+        let mut diagnostics = Vec::new();
+        let map = parse("info.yml", b"\xef\xbb\xbfname: Song\n", &mut diagnostics).unwrap();
+        assert_eq!(map["name"], "Song");
+        let map = parse("info.yml", b"name: S\xff\xff\n", &mut diagnostics).unwrap();
+        assert_eq!(map["name"], "S\u{fffd}\u{fffd}");
+        assert_eq!(codes(&diagnostics), ["pez.invalid_info_text"]);
     }
 
     #[test]

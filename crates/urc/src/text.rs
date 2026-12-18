@@ -1,4 +1,4 @@
-//! Text in the legacy code pages that rhythm game files were long saved in (D368, D369).
+//! Text in the legacy code pages that rhythm game files were long saved in (D368, D369, D375).
 //!
 //! Charts and archives made on Chinese and Japanese systems often store text as GBK or Shift-JIS instead of
 //! UTF-8. [`pick_legacy`] chooses between the two the way MajdataPlay does (GPL, behaviour only), so a file reads
@@ -68,6 +68,74 @@ pub fn pick_legacy<'a>(texts: impl IntoIterator<Item = &'a [u8]> + Clone) -> Opt
         return Some(LegacyEncoding::Gbk);
     }
     japanese.map(|_| LegacyEncoding::ShiftJis)
+}
+
+/// How [`read`] decoded a text file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// Valid UTF-8, which is kept as it is, a byte order mark included.
+    Utf8,
+    /// UTF-16 that starts with its byte order mark, little or big endian; the mark is left out. `is_valid` is false
+    /// when characters were replaced, including an odd byte at the end.
+    Utf16 {
+        /// Whether every character was valid.
+        is_valid: bool,
+    },
+    /// Not UTF-8, and read in the code page [`pick_legacy`] picked.
+    Legacy(LegacyEncoding),
+    /// Neither UTF-8 nor readable in a legacy code page; invalid bytes were replaced.
+    Invalid(std::str::Utf8Error),
+}
+
+/// The text of a file and how it was decoded: UTF-16 when it starts with that byte order mark, UTF-8 when it is
+/// valid UTF-8, otherwise GBK or Shift-JIS as [`pick_legacy`] picks them, and UTF-8 with invalid bytes replaced when
+/// none of these read it. Players read text files written on Windows this way: MajSimai picks UTF-16 by its mark,
+/// and MajdataPlay and Phira fall back to a legacy code page.
+///
+/// ```
+/// use urg_urc::text::{LegacyEncoding, Source, read};
+///
+/// assert_eq!(read(b"name"), ("name".to_owned(), Source::Utf8));
+/// assert_eq!(read(&[0xff, 0xfe, b'a', 0]), ("a".to_owned(), Source::Utf16 { is_valid: true }));
+/// // 天空之城 in GBK.
+/// let gbk = [204, 236, 191, 213, 214, 174, 179, 199];
+/// assert_eq!(read(&gbk), ("天空之城".to_owned(), Source::Legacy(LegacyEncoding::Gbk)));
+/// ```
+#[must_use]
+pub fn read(bytes: &[u8]) -> (String, Source) {
+    if let Some((text, is_valid)) = utf16_with_mark(bytes) {
+        return (text, Source::Utf16 { is_valid });
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(text) => (text.to_owned(), Source::Utf8),
+        Err(error) => match pick_legacy([bytes]).and_then(|encoding| Some((encoding, encoding.decode(bytes)?))) {
+            Some((encoding, text)) => (text, Source::Legacy(encoding)),
+            None => (String::from_utf8_lossy(bytes).into_owned(), Source::Invalid(error)),
+        },
+    }
+}
+
+/// The text of `bytes` that start with a UTF-16 byte order mark, little or big endian, without the mark, and whether
+/// it was all valid; `None` for bytes without the mark. An odd byte at the end counts as invalid.
+#[must_use]
+pub fn utf16_with_mark(bytes: &[u8]) -> Option<(String, bool)> {
+    let read: fn([u8; 2]) -> u16 = match bytes {
+        [0xff, 0xfe, ..] => u16::from_le_bytes,
+        [0xfe, 0xff, ..] => u16::from_be_bytes,
+        _ => return None,
+    };
+    let (pairs, rest) = bytes[2..].as_chunks::<2>();
+    let units = pairs.iter().map(|pair| read(*pair));
+    let mut is_valid = rest.is_empty();
+    let text = char::decode_utf16(units)
+        .map(|unit| {
+            unit.unwrap_or_else(|_| {
+                is_valid = false;
+                char::REPLACEMENT_CHARACTER
+            })
+        })
+        .collect();
+    Some((text, is_valid))
 }
 
 /// Whether text read as Shift-JIS looks Japanese: it holds hiragana or full-width katakana and no half-width
