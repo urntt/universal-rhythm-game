@@ -230,6 +230,17 @@ assert.throws(() => posed.lineBeatAt(5, 10, 0), /no judgment line 5/);
 const spot = JSON.parse(posed.lineSpotAt(40, -140, 0));
 assert.deepEqual([spot.line, spot.position_x, spot.side, spot.beat], [1, 40, "above", null]);
 assert.equal(JSON.parse(urg.Chart.read(simai).lineSpotAt(0, 0, 0)), null);
+{
+    const lineNotes = () => JSON.parse(posed.toUrcJson()).charts[0].lines.lines.flatMap((line) => line.notes ?? []);
+    const before = lineNotes();
+    const picked = JSON.stringify({ line_notes: before.map((note) => note.id) });
+    const right = JSON.stringify({ add: { position_x: 10 }, multiply: { speed: 2 } });
+    assert.equal(posed.adjustNotes("Right", picked, right), before.length);
+    lineNotes().forEach((note, i) => assert.equal(note.speed, before[i].speed * 2));
+    assert.equal(posed.undo(), "Right");
+    assert.throws(() => posed.adjustNotes("Bad", picked, '{"multiply": {"size": -1}}'), /0 or more/);
+    assert.throws(() => posed.adjustNotes("Bad", picked, '{"add": {"speed": 1}}'), /invalid note adjustment/);
+}
 const speedTrack = JSON.stringify({ line: JSON.parse(posed.linePoses(0))[0].id, property: "speed" });
 posed.editKeyframe("Split", speedTrack, JSON.stringify({ action: "split", beat: "1/2" }));
 assert.deepEqual(JSON.parse(posed.keyframes(speedTrack)).map((frame) => frame.beat), ["0", "1/2", "1"]);

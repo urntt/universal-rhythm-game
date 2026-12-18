@@ -2068,6 +2068,29 @@ impl JsChart {
         Ok(u32::try_from(changed).unwrap_or(u32::MAX))
     }
 
+    /// Changes the numbers of the selected line notes of the chart with the ID `chart`, or the first chart, relative to
+    /// their own, as one undoable step called `label` (D260), and returns how many notes changed; when none does, no
+    /// step is added. `how` is JSON such as `{"add": {"position_x": 50, "alpha": -50}, "multiply": {"speed": 1.5}}`:
+    /// `add` takes `position_x`, `y_offset`, `alpha` (the result stays from 0 to 255) and `visible_time` (it stays at
+    /// 0 or more), and `multiply` takes `speed`, `size` and `judge_area`. Throws for JSON that cannot be read, an
+    /// amount out of range or an ID the chart does not have.
+    #[wasm_bindgen(js_name = adjustNotes)]
+    pub fn adjust_notes(
+        &mut self,
+        label: &str,
+        selection: &str,
+        how: &str,
+        chart: Option<String>,
+    ) -> Result<u32, JsError> {
+        let selection = serde_json::from_str(selection).map_err(|error| js_error(&crate::ApiError::ClipJson(error)))?;
+        let how = serde_json::from_str(how).map_err(|error| js_error(&crate::ApiError::AdjustJson(error)))?;
+        let changed = self
+            .0
+            .adjust_notes(label, chart.as_deref(), &selection, &how)
+            .map_err(|error| js_error(&error))?;
+        Ok(u32::try_from(changed).unwrap_or(u32::MAX))
+    }
+
     /// Gives the selected notes of the chart with the ID `chart`, or the first chart, a length of `beats`, a fraction
     /// such as `"1/2"`, as one undoable step called `label` (D258), and returns how many notes changed; when none
     /// does, no step is added. Above 0, taps and line notes become holds and touches become touch holds; at 0, holds

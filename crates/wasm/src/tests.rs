@@ -3087,3 +3087,35 @@ fn selected_notes_take_one_length_as_one_step() {
         ))
     ));
 }
+
+#[test]
+fn selected_line_notes_are_adjusted_as_one_step() {
+    let mut chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    let notes = |chart: &Chart| -> Vec<urg_urc::line::LineNote> {
+        let lines = chart.chart(None).expect("the chart").lines.as_ref().expect("lines");
+        lines.lines.iter().flat_map(|line| line.notes.clone()).collect()
+    };
+    let before = notes(&chart);
+    let selection = urg_editor::clipboard::Selection {
+        line_notes: before.iter().map(|note| note.id).collect(),
+        ..Default::default()
+    };
+    let how: urg_editor::properties::Adjust =
+        serde_json::from_str(r#"{"add": {"position_x": 10}}"#).expect("an adjustment");
+    assert_eq!(
+        chart
+            .adjust_notes("Right", None, &selection, &how)
+            .expect("the adjustment"),
+        before.len()
+    );
+    for (old, new) in before.iter().zip(notes(&chart)) {
+        assert!((new.position_x - old.position_x - 10.0).abs() < 1e-9);
+    }
+    assert_eq!(chart.undo().as_deref(), Some("Right"));
+    let bad: urg_editor::properties::Adjust =
+        serde_json::from_str(r#"{"multiply": {"size": -1}}"#).expect("an adjustment");
+    assert!(matches!(
+        chart.adjust_notes("Bad", None, &selection, &bad),
+        Err(ApiError::Properties(_))
+    ));
+}

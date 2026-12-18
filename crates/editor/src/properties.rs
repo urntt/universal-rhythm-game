@@ -13,6 +13,11 @@
 //! a length above 0, taps and line notes of any kind become holds and touches become touch holds; with 0, holds
 //! become taps and touch holds become touches. Slides and notes kept as source text keep their own timing.
 //!
+//! [`adjust`] changes the numbers of selected line notes relative to what each note has (D260), so notes that
+//! differ keep their differences: an [`Adjust`] adds to the position, the offset from the line, the opacity and the
+//! visible time, and multiplies the speed, the width and the judgment width. Opacity stops at 0 and 255, and the
+//! visible time at 0.
+//!
 //! ```
 //! use urg_core::Rational;
 //! use urg_editor::Project;
@@ -128,6 +133,49 @@ pub struct Change {
     pub ring: RingChange,
     /// What to set on line notes.
     pub line: LineChange,
+}
+
+/// Amounts to add to the numbers of selected line notes. `None` adds nothing.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Additions {
+    /// Canvas units along the line, positive to the right.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position_x: Option<f64>,
+    /// Canvas units away from the line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub y_offset: Option<f64>,
+    /// Opacity, from -255 to 255. The result stays from 0 to 255.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alpha: Option<f64>,
+    /// Seconds before its beat that a note becomes visible. The result stays at 0 or more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible_time: Option<f64>,
+}
+
+/// Factors to multiply the numbers of selected line notes by. `None` keeps a number as it is.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Factors {
+    /// The speed multiplier. A negative factor reverses the direction the notes come from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
+    /// The width multiplier, 0 or more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    /// The judgment width multiplier, 0 or more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub judge_area: Option<f64>,
+}
+
+/// How to change the numbers of the selected line notes relative to their own, as [`adjust`] takes it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Adjust {
+    /// What to add.
+    pub add: Additions,
+    /// What to multiply by.
+    pub multiply: Factors,
 }
 
 /// Why the change could not be made.
@@ -252,6 +300,100 @@ pub fn set_length(chart: &Chart, selection: &Selection, beats: Rational) -> Resu
         } else if note.kind == LineNoteKind::Hold {
             changed.kind = LineNoteKind::Tap;
         }
+        if changed != *note {
+            edits.push(Edit::UpdateLineNote {
+                chart: chart.id.clone(),
+                note: changed,
+            });
+        }
+    }
+    Ok(edits)
+}
+
+/// The edits that change the numbers of the selected line notes of `chart` by `how`, as the module describes. Ring
+/// notes and lines are left alone. Only notes that change become edits.
+///
+/// # Errors
+///
+/// [`PropertyError::Invalid`] for an amount or factor that is not finite, an opacity beyond -255 to 255, or a
+/// negative width or judgment width factor, and [`PropertyError::LineNoteNotFound`] for a selected line note the
+/// chart does not have.
+pub fn adjust(chart: &Chart, selection: &Selection, how: &Adjust) -> Result<Vec<Edit>, PropertyError> {
+    let numbers = [
+        (
+            "add.position_x",
+            how.add.position_x,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            "a finite number",
+        ),
+        (
+            "add.y_offset",
+            how.add.y_offset,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            "a finite number",
+        ),
+        ("add.alpha", how.add.alpha, -255.0, 255.0, "from -255 to 255"),
+        (
+            "add.visible_time",
+            how.add.visible_time,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            "a finite number",
+        ),
+        (
+            "multiply.speed",
+            how.multiply.speed,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            "a finite number",
+        ),
+        (
+            "multiply.size",
+            how.multiply.size,
+            0.0,
+            f64::INFINITY,
+            "a finite number of 0 or more",
+        ),
+        (
+            "multiply.judge_area",
+            how.multiply.judge_area,
+            0.0,
+            f64::INFINITY,
+            "a finite number of 0 or more",
+        ),
+    ];
+    for (property, value, least, most, allowed) in numbers {
+        let Some(value) = value else { continue };
+        if !value.is_finite() || value < least || value > most {
+            return Err(PropertyError::Invalid {
+                property,
+                value,
+                allowed,
+            });
+        }
+    }
+    let mut edits = Vec::new();
+    for &id in &selection.line_notes {
+        let note = find_line(chart, id)?;
+        let mut changed = note.clone();
+        let add = |value: &mut f64, amount: Option<f64>| *value += amount.unwrap_or(0.0);
+        let times = |value: &mut f64, factor: Option<f64>| *value *= factor.unwrap_or(1.0);
+        add(&mut changed.position_x, how.add.position_x);
+        add(&mut changed.y_offset, how.add.y_offset);
+        // Only a number asked to change is kept in range, so a note's own out-of-range value is left alone.
+        if how.add.alpha.is_some() {
+            add(&mut changed.alpha, how.add.alpha);
+            changed.alpha = changed.alpha.clamp(0.0, 255.0);
+        }
+        if how.add.visible_time.is_some() {
+            add(&mut changed.visible_time, how.add.visible_time);
+            changed.visible_time = changed.visible_time.max(0.0);
+        }
+        times(&mut changed.speed, how.multiply.speed);
+        times(&mut changed.size, how.multiply.size);
+        times(&mut changed.judge_area, how.multiply.judge_area);
         if changed != *note {
             edits.push(Edit::UpdateLineNote {
                 chart: chart.id.clone(),

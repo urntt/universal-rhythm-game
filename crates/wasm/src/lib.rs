@@ -223,6 +223,9 @@ pub enum ApiError {
     /// A property change is not JSON as `urg_editor::properties::Change` (D255).
     #[error("invalid property change: {0}")]
     PropertiesJson(serde_json::Error),
+    /// A relative change to line notes is not the JSON `adjustNotes` takes (D260).
+    #[error("invalid note adjustment")]
+    AdjustJson(#[source] serde_json::Error),
     /// A note length is not a beat such as `"1/2"` (D258).
     #[error("invalid note length: {0}")]
     Length(urg_core::RationalError),
@@ -1242,6 +1245,30 @@ impl Chart {
         what: &urg_editor::properties::Change,
     ) -> Result<usize, ApiError> {
         let edits = urg_editor::properties::change(self.chart(chart)?, selection, what)?;
+        let changed = edits.len();
+        if changed > 0 {
+            self.edit(label, edits)?;
+        }
+        Ok(changed)
+    }
+
+    /// Changes the numbers of the selected line notes of the chart with the ID `chart`, or the first chart, relative to
+    /// their own, as one undoable step called `label`, and returns how many notes changed
+    /// (`urg_editor::properties::adjust`, D260). When none changes, no step is added.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart, [`ApiError::Properties`] for an amount out of range or
+    /// a selected ID the chart does not have, and [`ApiError::Edit`] when an edit cannot be applied, leaving the
+    /// chart as it was.
+    pub fn adjust_notes(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        selection: &urg_editor::clipboard::Selection,
+        how: &urg_editor::properties::Adjust,
+    ) -> Result<usize, ApiError> {
+        let edits = urg_editor::properties::adjust(self.chart(chart)?, selection, how)?;
         let changed = edits.len();
         if changed > 0 {
             self.edit(label, edits)?;

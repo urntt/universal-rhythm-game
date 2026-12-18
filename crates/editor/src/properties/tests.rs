@@ -6,7 +6,7 @@ use urg_urc::ring::{
 };
 use urg_urc::{Chart, Document, Extensions, ObjectId};
 
-use super::{Change, LineChange, PropertyError, RingChange, change, set_length};
+use super::{Adjust, Change, LineChange, PropertyError, RingChange, adjust, change, set_length};
 use crate::clipboard::Selection;
 use crate::{Edit, Project};
 
@@ -304,4 +304,77 @@ fn a_negative_length_is_refused() {
         set_length(&chart(), &all(), minus),
         Err(PropertyError::NegativeLength(minus))
     );
+}
+
+#[test]
+fn adjustments_add_and_multiply_and_keep_the_differences() {
+    let mut chart = chart();
+    let notes = &mut chart.lines.as_mut().expect("lines").lines[0].notes;
+    notes[1].position_x = -100.0;
+    notes[1].alpha = 100.0;
+    notes[1].speed = 2.0;
+    let how: Adjust = serde_json::from_value(serde_json::json!({
+        "add": {"position_x": 50.0, "alpha": -150.0, "visible_time": -1000.0},
+        "multiply": {"speed": 1.5, "size": 2.0}
+    }))
+    .expect("an adjustment");
+    let edits = adjust(&chart, &all(), &how).expect("the adjustment");
+    let notes = line_notes(&edits);
+    assert_eq!(notes.len(), 2);
+    assert_eq!((notes[0].position_x, notes[1].position_x), (50.0, -50.0));
+    assert_eq!((notes[0].alpha, notes[1].alpha), (105.0, 0.0));
+    assert_eq!((notes[0].speed, notes[1].speed), (1.5, 3.0));
+    assert_eq!(
+        (notes[0].size, notes[0].judge_area, notes[0].visible_time),
+        (2.0, 1.0, 0.0)
+    );
+    // Ring notes are left alone.
+    assert!(ring_notes(&edits).is_empty());
+}
+
+#[test]
+fn adjustments_that_change_nothing_and_bad_amounts() {
+    let chart = chart();
+    let nothing = Adjust {
+        add: super::Additions {
+            position_x: Some(0.0),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert!(adjust(&chart, &all(), &nothing).expect("nothing").is_empty());
+    for json in [
+        serde_json::json!({"add": {"alpha": 300.0}}),
+        serde_json::json!({"multiply": {"size": -1.0}}),
+        serde_json::json!({"multiply": {"judge_area": -0.5}}),
+    ] {
+        let how: Adjust = serde_json::from_value(json).expect("an adjustment");
+        assert!(matches!(
+            adjust(&chart, &all(), &how),
+            Err(PropertyError::Invalid { .. })
+        ));
+    }
+    let how = Adjust {
+        add: super::Additions {
+            y_offset: Some(f64::NAN),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert!(matches!(
+        adjust(&chart, &all(), &how),
+        Err(PropertyError::Invalid {
+            property: "add.y_offset",
+            ..
+        })
+    ));
+    let missing = Selection {
+        line_notes: vec![ObjectId(99)],
+        ..Default::default()
+    };
+    assert_eq!(
+        adjust(&chart, &missing, &nothing),
+        Err(PropertyError::LineNoteNotFound(ObjectId(99)))
+    );
+    assert!(serde_json::from_value::<Adjust>(serde_json::json!({"add": {"speed": 1}})).is_err());
 }

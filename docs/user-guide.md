@@ -241,7 +241,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 ## 一次修改多个音符的属性
 
-选中多个音符后，在属性面板里改动的那一项会同时设到所有选中的音符上，其余属性保持各自原样。圆环式音符可以改绝赞、EX、地雷、星星路径的绝赞、Tap 的画法和 Touch 的烟花；判定线音符可以改种类、下落方向、是否为假音符、沿线位置、流速、宽度、判定宽度、离线偏移、提前显示的时间、不透明度和打击音。某种音符没有的属性不会影响它，例如同时选中 Tap 和 Touch 时打开烟花，只有 Touch 会改变。只有本来就有长度的判定线音符才能改成 Hold，Hold 改成其他种类时会去掉长度。也可以给选中的音符统一设定长度（按拍）：长度大于 0 时 Tap 和判定线音符变成 Hold，Touch 变成 Touch Hold；长度为 0 时变回 Tap 和 Touch。Slide 不受影响，Tap 变成 Hold 后不再保留星形画法。修改是一步编辑，可以撤销。
+选中多个音符后，在属性面板里改动的那一项会同时设到所有选中的音符上，其余属性保持各自原样。圆环式音符可以改绝赞、EX、地雷、星星路径的绝赞、Tap 的画法和 Touch 的烟花；判定线音符可以改种类、下落方向、是否为假音符、沿线位置、流速、宽度、判定宽度、离线偏移、提前显示的时间、不透明度和打击音。某种音符没有的属性不会影响它，例如同时选中 Tap 和 Touch 时打开烟花，只有 Touch 会改变。只有本来就有长度的判定线音符才能改成 Hold，Hold 改成其他种类时会去掉长度。也可以给选中的音符统一设定长度（按拍）：长度大于 0 时 Tap 和判定线音符变成 Hold，Touch 变成 Touch Hold；长度为 0 时变回 Tap 和 Touch。Slide 不受影响，Tap 变成 Hold 后不再保留星形画法。判定线音符还可以相对修改：位置、离线距离、不透明度和出现时间按各自的值加减，流速、宽度和判定宽度按各自的值乘以倍数，原本不同的音符改完仍保持差别。不透明度加减后停在 0 到 255 之间，出现时间不会小于 0。修改是一步编辑，可以撤销。
 
 ## 框选一段时间里的音符
 
@@ -864,7 +864,7 @@ The workbench can also find the tempo from the music itself. It looks for a beat
 
 ## Change the properties of several notes at once
 
-With several notes selected, the property you change in the property panel is set on all of them, and their other properties stay as they were. Ring notes can be changed to or from break, EX and mine notes, break slide paths, tap styles and touch fireworks; line notes can change their kind, the side they fall from, whether they are fake, their position along the line, speed, width, judgment width, offset from the line, how early they appear, opacity and hit sound. A property that a kind of note does not have leaves it alone: turning on fireworks with taps and touches selected changes only the touches. Only a line note that already has a length can become a hold, and a hold turned into another kind loses its length. You can also give the selected notes one length in beats: above 0, taps and line notes become holds and touches become touch holds; at 0, they become taps and touches again. Slides are left alone, and a tap that becomes a hold loses its star style. The change is one edit that you can undo.
+With several notes selected, the property you change in the property panel is set on all of them, and their other properties stay as they were. Ring notes can be changed to or from break, EX and mine notes, break slide paths, tap styles and touch fireworks; line notes can change their kind, the side they fall from, whether they are fake, their position along the line, speed, width, judgment width, offset from the line, how early they appear, opacity and hit sound. A property that a kind of note does not have leaves it alone: turning on fireworks with taps and touches selected changes only the touches. Only a line note that already has a length can become a hold, and a hold turned into another kind loses its length. You can also give the selected notes one length in beats: above 0, taps and line notes become holds and touches become touch holds; at 0, they become taps and touches again. Slides are left alone, and a tap that becomes a hold loses its star style. Line notes can also change relative to their own values: add to or subtract from the position, the distance from the line, the opacity and the visible time, or multiply the speed, width and judgment width, so notes that differed still differ afterwards. The opacity stops at 0 and 255, and the visible time never goes below 0. The change is one edit that you can undo.
 
 ## Select the notes in a stretch of time
 
