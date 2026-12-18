@@ -102,7 +102,6 @@ for (const note of ringFrames.flat()) {
     assert.ok(note.opacity > 0 && note.opacity <= 1 && Number.isFinite(note.x) && Number.isFinite(note.y));
 }
 assert.throws(() => chart.ringScene(undefined, '{"speed": 1}'), /ring drawing settings/);
-assert.throws(() => lines.ringScene(), /no ring notes/);
 ringScene.free();
 assert.equal(lines.format, "urc");
 
@@ -811,6 +810,7 @@ autoRing.free();
 
 // A ring play of a converted RPE chart, scored against the source lines.
 const linesSource = urg.Chart.read(rpe, "rpe");
+assert.throws(() => linesSource.ringScene(), /no ring notes/);
 const toRing = linesSource.convert("ring");
 const ringPlan = toRing.scorePlan();
 const ringOfLines = toRing.takeChart();
