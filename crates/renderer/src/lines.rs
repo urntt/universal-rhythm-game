@@ -95,6 +95,7 @@ pub struct LineScene {
     visuals: Visuals,
     has_alpha_codes: bool,
     has_partial_hold_cover: bool,
+    has_uniform_note_scale: bool,
     /// Each note's line and place in it, by its ID.
     places: HashMap<ObjectId, (usize, usize)>,
 }
@@ -260,6 +261,10 @@ pub struct DrawnNote {
     pub is_mirrored: bool,
     /// The width in canvas units.
     pub width: f64,
+    /// How tall the note's image is drawn, as a multiple of a size-1 note's height (D335). Phira widens a note by
+    /// its size and size control but keeps its height, so this is 1 unless the scene scales notes uniformly, as a
+    /// Phira package with `noteUniformScale` does; the note size of the visual mods scales both.
+    pub height_scale: f64,
     /// The opacity from 0 to 1.
     pub opacity: f64,
     /// The rest of a Hold.
@@ -380,6 +385,7 @@ impl LineScene {
             visuals: Visuals::default(),
             has_alpha_codes: false,
             has_partial_hold_cover: false,
+            has_uniform_note_scale: false,
             places,
         })
     }
@@ -415,6 +421,14 @@ impl LineScene {
     #[must_use]
     pub fn with_partial_hold_cover(mut self, is_partial: bool) -> Self {
         self.has_partial_hold_cover = is_partial;
+        self
+    }
+
+    /// The same scene, scaling a note's height by its size and size control as well as its width when `is_uniform`
+    /// (D335), as Phira does for a package whose `noteUniformScale` is on; otherwise only the width follows them.
+    #[must_use]
+    pub fn with_uniform_note_scale(mut self, is_uniform: bool) -> Self {
+        self.has_uniform_note_scale = is_uniform;
         self
     }
 
@@ -585,6 +599,7 @@ impl LineScene {
                     width: self.playfield.canvas_width,
                     covers: line.is_cover || code == AlphaCode::Covering,
                     has_partial_hold_cover: self.has_partial_hold_cover,
+                    has_uniform_note_scale: self.has_uniform_note_scale,
                 };
                 let reach = VEIL_REACH * self.playfield.canvas_height;
                 notes.extend(scene.notes.iter().filter_map(|note| {
@@ -599,6 +614,7 @@ impl LineScene {
                         drawn.opacity *= self.visuals.opacity(approach);
                     }
                     drawn.width = self.visuals.size(drawn.width);
+                    drawn.height_scale = self.visuals.size(drawn.height_scale);
                     (drawn.opacity > 0.0).then_some((depth, drawn))
                 }));
             }
@@ -705,6 +721,8 @@ struct NoteContext<'a> {
     covers: bool,
     /// Whether a Hold is hidden below a covering line only while its end is below it.
     has_partial_hold_cover: bool,
+    /// Whether a note's height follows its size and size control, as its width does.
+    has_uniform_note_scale: bool,
 }
 
 impl NoteContext<'_> {
@@ -782,6 +800,7 @@ impl NoteContext<'_> {
             (along, above, None)
         };
         let (x, y) = self.pose.point(along, sign * above);
+        let size = note.size * control(&controls.size, at_distance);
         Some(DrawnNote {
             line: self.line_index,
             id: note.id,
@@ -792,7 +811,8 @@ impl NoteContext<'_> {
             y,
             rotation: self.pose.rotation,
             is_mirrored: note.side == LineSide::Below,
-            width: NOTE_WIDTH * self.width * note.size * control(&controls.size, at_distance),
+            width: NOTE_WIDTH * self.width * size,
+            height_scale: if self.has_uniform_note_scale { size } else { 1.0 },
             opacity: opacity.min(1.0),
             hold,
             is_each: scene.is_each,

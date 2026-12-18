@@ -33,7 +33,7 @@ use crate::ring::{RingFrame, RingPart, RingScene};
 /// width.
 pub const LINE_THICKNESS: f64 = 6.75;
 
-/// How thick a note's bar is, as a share of its width.
+/// How thick a note's bar is, as a share of the width of a size-1 note, before its height scale (D335).
 pub const NOTE_THICKNESS: f64 = 0.1;
 
 /// The color of a line with no color of its own: Phira's line color while every note so far was Perfect.
@@ -240,7 +240,7 @@ fn lines_frame(
         } else {
             ""
         };
-        let thickness = note.width * NOTE_THICKNESS;
+        let thickness = NOTE_WIDTH * width * NOTE_THICKNESS * note.height_scale;
         if let Some(hold) = note.hold {
             let _ = write!(
                 svg,
@@ -1091,6 +1091,41 @@ mod tests {
         let (width, height) = scene.canvas_size();
         let packaged = lines_svg(&scene.auto_frame(0.0), &[], width, height, &[]);
         assert!(packaged.contains(r#"x="-1000" y="-3.38" width="2000""#), "{packaged}");
+    }
+
+    #[test]
+    fn note_sizes_widen_notes_and_raise_them_only_when_scaled_uniformly() {
+        use urg_urc::ChartFormat;
+        let json = r#"{"META": {"RPEVersion": 150, "offset": 0}, "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
+            "judgeLineList": [{"notes": [{"type": 1, "startTime": [2, 0, 1], "endTime": [2, 0, 1], "positionX": 0,
+                "above": 1, "isFake": 0, "speed": 1, "size": 2, "yOffset": 0, "visibleTime": 999, "alpha": 255}],
+                "eventLayers": [{"speedEvents": [{"start": 10, "end": 10, "startTime": [0, 0, 1],
+                    "endTime": [0, 0, 1]}]}]}]}"#;
+        let chart = urg_format_rpe::Rpe
+            .import(json.as_bytes())
+            .expect("the chart reads")
+            .document
+            .charts
+            .remove(0);
+        let note = |is_uniform: bool| {
+            let scene = crate::lines::LineScene::new(&chart)
+                .expect("the chart has lines")
+                .with_uniform_note_scale(is_uniform);
+            let frame = scene.auto_frame(0.5);
+            let (width, height) = scene.canvas_size();
+            (frame.notes[0].clone(), lines_svg(&frame, &[], width, height, &[]))
+        };
+        let thickness = NOTE_WIDTH * 1350.0 * NOTE_THICKNESS;
+        let (kept, svg) = note(false);
+        assert_eq!(kept.height_scale, 1.0);
+        assert_eq!(kept.width, 2.0 * NOTE_WIDTH * 1350.0);
+        assert!(svg.contains(&format!(r#"height="{}""#, number(thickness))), "{svg}");
+        let (uniform, svg) = note(true);
+        assert_eq!(uniform.height_scale, 2.0);
+        assert!(
+            svg.contains(&format!(r#"height="{}""#, number(2.0 * thickness))),
+            "{svg}"
+        );
     }
 
     #[test]

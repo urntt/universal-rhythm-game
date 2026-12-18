@@ -1896,6 +1896,7 @@ impl Chart {
                     .with_alpha_codes(urg_format_pbc::has_alpha_codes(chart))
                     .with_partial_hold_cover(urg_format_pez::has_partial_hold_cover(self.document(), chart))
                     .with_line_length(urg_format_pez::line_length(self.document(), chart))
+                    .with_uniform_note_scale(urg_format_pez::has_uniform_note_scale(self.document()))
             })
             .ok_or_else(|| ApiError::NoLines(chart.id.clone()))
     }
@@ -4547,6 +4548,7 @@ pub fn line_frame(
                 rotation: note.rotation,
                 is_mirrored: note.is_mirrored,
                 width: note.width,
+                height_scale: note.height_scale,
                 opacity: note.opacity,
                 hold: note.hold.map(|hold| HoldView {
                     top_x: hold.top_x,
@@ -4939,6 +4941,9 @@ pub struct DrawnNoteView {
     pub is_mirrored: bool,
     /// The width in canvas pixels.
     pub width: f64,
+    /// How tall the note's image is drawn, as a multiple of a size-1 note's height: 1 unless the package scales
+    /// notes uniformly (`noteUniformScale`, D335), times the note size of the visual mods.
+    pub height_scale: f64,
     /// The opacity from 0 to 1.
     pub opacity: f64,
     /// The rest of a Hold, `null` for other notes.

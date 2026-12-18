@@ -25,7 +25,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 | 音频、曲绘 | `music`、`illustration` | `Music`/`Song`、`Image`/`Picture` | 资源 `music`、`illustration` |
 | 解锁视频 | `unlockVideo` | | 资源 `unlock_video`（视频） |
 | 偏移 | `offset` | | 加到谱面偏移上，见下文 |
-| 其他 | `difficulty`、`previewStart`、`previewEnd`、`aspectRatio`、`backgroundDim`、`lineLength`、`tip`、`intro`、`id`、`uploader`、`holdPartialCover`、`noteUniformScale`、`forceAspectRatio`、`useRpe170Speed`、`useAttachUiFix`、`created`、`updated`、`chartUpdated` 及未知字段 | `AspectRatio`、`BackgroundDim` | 扩展字段 `pez`，写出时还原。`holdPartialCover` 还用于绘制：开启时从遮挡判定线下方来的 Hold 要整条都在线下才隐藏（D318），优先于包内 PBC 谱面自己的同名设置，与 Phira 相同。`lineLength`（默认 6）也用于绘制：没有贴图的判定线长度乘以 `lineLength` / 6（D334） |
+| 其他 | `difficulty`、`previewStart`、`previewEnd`、`aspectRatio`、`backgroundDim`、`lineLength`、`tip`、`intro`、`id`、`uploader`、`holdPartialCover`、`noteUniformScale`、`forceAspectRatio`、`useRpe170Speed`、`useAttachUiFix`、`created`、`updated`、`chartUpdated` 及未知字段 | `AspectRatio`、`BackgroundDim` | 扩展字段 `pez`，写出时还原。`holdPartialCover` 还用于绘制：开启时从遮挡判定线下方来的 Hold 要整条都在线下才隐藏（D318），优先于包内 PBC 谱面自己的同名设置，与 Phira 相同。`lineLength`（默认 6）也用于绘制：没有贴图的判定线长度乘以 `lineLength` / 6（D334）。`noteUniformScale` 开启时音符的大小和大小控制曲线同时放大音符的高度，否则只放大宽度（D335） |
 
 - 信息文件里写了的字段覆盖谱面 `META` 中的同名信息，没写的保留 `META` 的值。
 - `info.txt` 的第一行必须是 `#`（可带 BOM），之后每行 `键: 值`。`info.csv` 第一行是表头，有多行记录时用最后一行。两者的 `Path`、`LastEditTime`、`Length`、`EditTime` 静默忽略，其他不认识的键报告 `pez.ignored_info_key`。与 Phira 一样，难度数值取 `Level` 末尾的数字，如 `IN Lv.13` 为 13。

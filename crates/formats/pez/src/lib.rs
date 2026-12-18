@@ -111,6 +111,19 @@ pub fn line_length(document: &Document, chart: &urg_urc::Chart) -> f64 {
     line_length_setting(document).map_or(own, |setting| own * setting / DEFAULT_LINE_LENGTH_SETTING)
 }
 
+/// Whether the package's information file turns on Phira's `noteUniformScale` (D335), which makes a note's size
+/// and size control scale its height as well as its width.
+#[must_use]
+pub fn has_uniform_note_scale(document: &Document) -> bool {
+    document
+        .metadata
+        .extensions
+        .object(FORMAT_ID)
+        .and_then(|info| info.get("noteUniformScale"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
 /// The resource ID of the video Phira plays when a chart is unlocked.
 pub const UNLOCK_VIDEO_ID: &str = "unlock_video";
 
@@ -712,7 +725,7 @@ mod tests {
     #[test]
     fn export_writes_info_that_reads_back_the_same() {
         let info = "name: Song\nlevel: IN Lv.13\nmusic: song.ogg\noffset: 0.5\npreviewStart: 30\n\
-                    unlockVideo: unlock.mp4\nholdPartialCover: true\n";
+                    unlockVideo: unlock.mp4\nholdPartialCover: true\nnoteUniformScale: true\n";
         let imported = package(&[
             ("info.yml", info.as_bytes()),
             ("chart.json", CHART.as_bytes()),
@@ -722,6 +735,7 @@ mod tests {
         .unwrap();
         let document = &imported.output.document;
         assert!(has_partial_hold_cover(document, &document.charts[0]));
+        assert!(has_uniform_note_scale(document));
         let exported = export(&imported.output.document, &ExportOptions::default()).unwrap();
         let yaml = String::from_utf8(exported.info.clone()).unwrap();
         assert!(yaml.starts_with("name: Song\ndifficulty: 13.0\n"), "{yaml}");
@@ -751,6 +765,7 @@ mod tests {
         .unwrap();
         let document = &imported.output.document;
         assert_eq!(line_length(document, &document.charts[0]), 2000.0);
+        assert!(!has_uniform_note_scale(document));
         let exported = export(document, &ExportOptions::default()).unwrap();
         let yaml = String::from_utf8(exported.info).unwrap();
         assert!(yaml.contains("lineLength: 3"), "{yaml}");
