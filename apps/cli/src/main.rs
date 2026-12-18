@@ -174,17 +174,18 @@ pub(crate) struct Mods {
     notes: Option<NotesArg>,
     random_types: Option<u64>,
     line_sway: Option<u64>,
+    dynamic_speed: Option<u64>,
 }
 
 impl Mods {
     /// Applies the mods to every chart of `document`, mirror first, then the rotation, the random mirror or rotation,
-    /// the S-Random shuffle, the phrase shuffle, the note change, the random note types and the line sway, and
-    /// returns warnings for notes they left as they were or removed, for note changes when the output, written as
-    /// `to`, keeps no ring notes, and for the line sway when it keeps no judgment lines.
+    /// the S-Random shuffle, the phrase shuffle, the note change, the random note types, the line sway and the dynamic
+    /// speed, and returns warnings for notes they left as they were or removed, for note changes when the output,
+    /// written as `to`, keeps no ring notes, and for the line sway when it keeps no judgment lines.
     pub(crate) fn apply(self, document: &mut urg_urc::Document, to: Format) -> Result<Vec<Diagnostic>> {
         use urg_converter::transform::{
-            DEFAULT_PHRASE_GAP, NoteChange, Transform, apply, change_notes, phrase_shuffle, random, random_types,
-            shuffle, sway_lines,
+            DEFAULT_PHRASE_GAP, NoteChange, Transform, apply, change_notes, dynamic_speed, phrase_shuffle, random,
+            random_types, shuffle, sway_lines,
         };
         let transforms = [
             self.mirror.map(|mirror| match mirror {
@@ -273,6 +274,9 @@ impl Mods {
                 }
                 sway_lines(chart, seed);
             }
+            if let Some(seed) = self.dynamic_speed {
+                dynamic_speed(chart, seed);
+            }
             if raw_notes > 0 {
                 diagnostics.push(Diagnostic::warning(
                     "cli.mods.raw_notes",
@@ -352,6 +356,10 @@ struct ConversionArgs {
     /// a new place and angle near their own, and after the last note they glide back.
     #[arg(long, value_name = "SEED")]
     line_sway: Option<u64>,
+    /// Change the note speed of the converted chart every bar of four beats by a factor between about 0.7 and 1.4
+    /// picked from this seed, on top of the written speed changes; after the last note the written speed comes back.
+    #[arg(long, value_name = "SEED")]
+    dynamic_speed: Option<u64>,
 }
 
 impl ConversionArgs {
@@ -377,6 +385,7 @@ impl ConversionArgs {
             notes: self.notes,
             random_types: self.random_types,
             line_sway: self.line_sway,
+            dynamic_speed: self.dynamic_speed,
         };
         config::settings(self.config.as_deref(), self.preset.as_deref(), flags)
     }

@@ -824,3 +824,83 @@ fn sway_lines_adds_one_shared_gliding_layer_to_every_top_line() {
     super::sway_lines(&mut ring, 11);
     assert_eq!(ring, unchanged);
 }
+
+#[test]
+fn dynamic_speed_multiplies_the_written_speed_bar_by_bar() {
+    use urg_urc::ring::{SpeedChange, SpeedTarget};
+    let source = b"&inote_5=(120){4}1,2,<HS*2>3,4,5,6,7,8,1,2,E\n";
+    let original = Simai.import(source).expect("the chart reads").document.charts.remove(0);
+    let multiplier_at = |changes: &[SpeedChange], beat: urg_core::Rational| {
+        changes
+            .iter()
+            .filter(|change| change.target == SpeedTarget::Notes && change.beat <= beat)
+            .max_by_key(|change| change.beat)
+            .map_or(urg_core::Rational::ONE, |change| change.multiplier)
+    };
+    let written = original.ring.as_ref().expect("a ring").speed_changes.clone();
+    let mut factors = HashSet::new();
+    for seed in 0..8 {
+        let mut chart = original.clone();
+        assert_eq!(super::dynamic_speed(&mut chart, seed), super::Applied::default());
+        let mut again = original.clone();
+        super::dynamic_speed(&mut again, seed);
+        assert_eq!(chart, again);
+        let changes = &chart.ring.as_ref().expect("a ring").speed_changes;
+        assert!(changes.windows(2).all(|pair| pair[0].beat <= pair[1].beat));
+        for beat in 0..12 {
+            let beat = urg_core::Rational::from(beat);
+            let factor = multiplier_at(changes, beat).to_f64() / multiplier_at(&written, beat).to_f64();
+            if beat >= urg_core::Rational::from(12) {
+                assert_eq!(factor, 1.0);
+            }
+            assert!((0.7..=1.45).contains(&factor), "seed {seed} beat {beat}: {factor}");
+            factors.insert(factor.to_bits());
+        }
+        // After the last bar the written speed comes back.
+        assert_eq!(
+            multiplier_at(changes, urg_core::Rational::from(20)),
+            urg_core::Rational::from(2)
+        );
+    }
+    assert!(factors.len() > 3, "the speeds vary");
+}
+
+#[test]
+fn dynamic_speed_adds_the_difference_to_each_line_with_notes() {
+    use urg_urc::animation::Track;
+    let original = line_chart();
+    let mut chart = original.clone();
+    super::dynamic_speed(&mut chart, 5);
+    let sum = |line: &urg_urc::line::JudgeLine, beat: urg_core::Rational| -> f64 {
+        line.layers
+            .iter()
+            .map(|layer| Track::new(&layer.speed).value(beat, false).unwrap_or(0.0))
+            .sum()
+    };
+    let before = &original.lines.as_ref().expect("lines").lines;
+    let after = &chart.lines.as_ref().expect("lines").lines;
+    let mut changed = 0;
+    for (old, new) in before.iter().zip(after) {
+        assert_eq!(old.notes, new.notes);
+        if new.layers.len() == old.layers.len() {
+            assert_eq!(old, new);
+            continue;
+        }
+        changed += 1;
+        let added = new.layers.last().expect("the added layer");
+        assert!(added.move_x.is_empty() && added.rotate.is_empty());
+        for event in &added.speed {
+            let middle = event
+                .start
+                .checked_add(event.end)
+                .unwrap()
+                .checked_div(urg_core::Rational::from(2))
+                .unwrap();
+            let ratio = sum(new, middle) / sum(old, middle);
+            assert!((0.7..=1.45).contains(&ratio), "{ratio}");
+        }
+        let after_last = added.speed.last().expect("an event").end;
+        assert!((sum(new, after_last) - sum(old, after_last)).abs() < 1e-9);
+    }
+    assert!(changed > 0);
+}

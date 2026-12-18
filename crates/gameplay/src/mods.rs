@@ -63,6 +63,11 @@ pub enum Mod {
         /// The seed: the same seed sways the lines the same way.
         seed: u64,
     },
+    /// Change the note speed every bar by a factor picked from a seed, as VISION's dynamic speed (D277).
+    DynamicSpeed {
+        /// The seed: the same seed picks the same speeds.
+        seed: u64,
+    },
     /// Play the song faster or slower. The pitch stays unless `nightcore` is set, as VISION's default.
     Rate {
         /// The playback rate, above zero.
@@ -173,7 +178,7 @@ impl Mod {
             | Self::TouchToTap
             | Self::BreakFlick => Category::Notes,
             Self::Practice => Category::Practice,
-            Self::RandomTypes { .. } | Self::LineSway { .. } => Category::Fun,
+            Self::RandomTypes { .. } | Self::LineSway { .. } | Self::DynamicSpeed { .. } => Category::Fun,
             Self::Unknown { .. } => Category::Unknown,
         }
     }
@@ -229,6 +234,7 @@ impl Mod {
             Self::Practice => "practice",
             Self::RandomTypes { .. } => "random_types",
             Self::LineSway { .. } => "line_sway",
+            Self::DynamicSpeed { .. } => "dynamic_speed",
             Self::Unknown { .. } => "unknown",
         }
     }
@@ -474,6 +480,11 @@ mod tests {
         assert_eq!(
             (sway.category(), sway.name(), sway.makes_easier()),
             (Category::Fun, "line_sway", false)
+        );
+        let speed = Mod::DynamicSpeed { seed: 3 };
+        assert_eq!(
+            (speed.category(), speed.name(), speed.makes_easier()),
+            (Category::Fun, "dynamic_speed", false)
         );
     }
 }

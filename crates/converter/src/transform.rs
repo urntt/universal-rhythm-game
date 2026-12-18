@@ -7,8 +7,8 @@
 //! off a canvas that is wider than it is tall. A [`NoteChange`] turns every ring note into a break, an EX note or a
 //! touch note, hides slide heads, or turns touches into taps. [`random`] picks a transform from a seed, [`shuffle`]
 //! moves each ring note on its own, as S-Random, [`phrase_shuffle`] turns each phrase on its own, on a ring or on
-//! lines, [`random_types`] gives each note a kind picked from a seed, and [`sway_lines`] sways the judgment lines
-//! about.
+//! lines, [`random_types`] gives each note a kind picked from a seed, [`sway_lines`] sways the judgment lines
+//! about, and [`dynamic_speed`] changes the note speed every bar.
 //!
 //! # Examples
 //!
@@ -34,7 +34,8 @@ use thiserror::Error;
 use urg_core::Rational;
 use urg_urc::line::{Event, EventLayer, EventValue, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide};
 use urg_urc::ring::{
-    Key, PathStep, RingNote, RingNoteKind, RingPlayfield, SlideHead, SlideShape, TapStyle, TouchArea, TouchGroup,
+    Key, PathStep, RingNote, RingNoteKind, RingPlayfield, SlideHead, SlideShape, SpeedChange, SpeedTarget, TapStyle,
+    TouchArea, TouchGroup,
 };
 use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
@@ -688,6 +689,167 @@ pub fn sway_lines(chart: &mut Chart, seed: u64) -> Applied {
         line.layers.push(layer.clone());
         if let Some(judge) = &mut line.judge_layers {
             judge.push(layer.clone());
+        }
+    }
+    applied
+}
+
+/// How far [`dynamic_speed`] changes the note speed at most, in octaves: half of one, so notes come at most about
+/// 1.41 times as fast or slow as written.
+pub const DYNAMIC_OCTAVES: f64 = 0.5;
+/// The step [`dynamic_speed`] rounds its multipliers to, so a ring chart writes them as short decimals.
+const DYNAMIC_STEP: f64 = 20.0;
+
+/// The multiplier [`dynamic_speed`] picks for one bar, from -1 to 1 scaled to [`DYNAMIC_OCTAVES`].
+fn dynamic_factor(pick: f64) -> Rational {
+    let factor = (2.0_f64.powf(pick * DYNAMIC_OCTAVES) * DYNAMIC_STEP).round() / DYNAMIC_STEP;
+    Rational::from_f64_decimal(factor).unwrap_or(Rational::ONE)
+}
+
+/// Changes the note speed of `chart` every bar, picked from `seed`, as the dynamic note speed of VISION's fun play
+/// (D277): every bar of four beats up to the last note, notes come faster or slower than written, by up to
+/// [`DYNAMIC_OCTAVES`], and after it at the written speed. Only where notes are drawn changes; when they are hit
+/// stays.
+///
+/// On a ring chart the multipliers join the note speed changes, multiplied with the ones already there; slide
+/// speed changes stay. On a line chart each line with notes gets one more event layer of steady speed events
+/// that add the difference, so its own speed changes still show; where its speed eases during a bar the
+/// difference follows the speed at the middle of the bar. Lines with no speed of their own stay. The same seed
+/// gives the same speeds on every platform.
+///
+/// # Examples
+///
+/// ```
+/// use urg_converter::transform::dynamic_speed;
+/// use urg_format_simai::Simai;
+/// use urg_urc::ChartFormat;
+///
+/// let mut document = Simai.import(b"&inote_5=(120){4}1,2,3,4,5,6,7,8,E\n")?.document;
+/// let chart = &mut document.charts[0];
+/// dynamic_speed(chart, 4);
+/// let changes = &chart.ring.as_ref().expect("a ring chart").speed_changes;
+/// assert!(!changes.is_empty() && changes.len() <= 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn dynamic_speed(chart: &mut Chart, seed: u64) -> Applied {
+    let applied = Applied::default();
+    let ends = chart
+        .ring
+        .iter()
+        .flat_map(|ring| &ring.notes)
+        .map(|note| note.beat)
+        .chain(
+            chart
+                .lines
+                .iter()
+                .flat_map(|lines| &lines.lines)
+                .flat_map(|line| &line.notes)
+                .map(|note| note.end_beat.max(note.beat)),
+        );
+    let Some(last) = ends.max() else {
+        return applied;
+    };
+    let bar = Rational::from(SWAY_BEATS);
+    let mut state = seed;
+    // Each bar's start and multiplier, then the start of the written speed after the last note.
+    let mut bars: Vec<(Rational, Rational)> = Vec::new();
+    let mut start = Rational::ZERO;
+    while start <= last {
+        state = mix(state);
+        let unit = (state >> 11) as f64 / (1_u64 << 53) as f64;
+        bars.push((start, dynamic_factor(unit * 2.0 - 1.0)));
+        let Ok(next) = start.checked_add(bar) else {
+            break;
+        };
+        start = next;
+    }
+    let end = start;
+    let factor_at = |beat: Rational| {
+        bars.iter()
+            .rev()
+            .find(|(start, _)| *start <= beat)
+            .filter(|_| beat < end)
+            .map_or(Rational::ONE, |(_, factor)| *factor)
+    };
+    if let Some(ring) = &mut chart.ring {
+        let written = |beat: Rational| {
+            ring.speed_changes
+                .iter()
+                .filter(|change| change.target == SpeedTarget::Notes && change.beat <= beat)
+                .max_by_key(|change| change.beat)
+                .map_or(Rational::ONE, |change| change.multiplier)
+        };
+        let mut points: Vec<Rational> = bars.iter().map(|(start, _)| *start).collect();
+        points.push(end);
+        points.extend(
+            ring.speed_changes
+                .iter()
+                .filter(|change| change.target == SpeedTarget::Notes)
+                .map(|change| change.beat),
+        );
+        points.sort();
+        points.dedup();
+        let mut changes: Vec<SpeedChange> = Vec::new();
+        let mut current = Rational::ONE;
+        for beat in points {
+            let Ok(multiplier) = written(beat).checked_mul(factor_at(beat)) else {
+                continue;
+            };
+            if multiplier != current {
+                changes.push(SpeedChange {
+                    beat,
+                    target: SpeedTarget::Notes,
+                    multiplier,
+                });
+                current = multiplier;
+            }
+        }
+        ring.speed_changes.retain(|change| change.target != SpeedTarget::Notes);
+        ring.speed_changes.extend(changes);
+        ring.speed_changes.sort_by_key(|change| change.beat);
+    }
+    if let Some(lines) = &mut chart.lines {
+        for line in lines.lines.iter_mut().filter(|line| !line.notes.is_empty()) {
+            let speed: Vec<urg_urc::animation::Track<'_>> = line
+                .layers
+                .iter()
+                .filter(|layer| !layer.speed.is_empty())
+                .map(|layer| urg_urc::animation::Track::new(&layer.speed))
+                .collect();
+            let speed_at = |beat: Rational| -> f64 { speed.iter().filter_map(|track| track.value(beat, false)).sum() };
+            let mut layer = EventLayer::default();
+            for (index, &(start, factor)) in bars.iter().enumerate() {
+                let finish = bars.get(index + 1).map_or(end, |next| next.0);
+                let middle = start
+                    .checked_add(finish)
+                    .and_then(|sum| sum.checked_div(Rational::from(2)))
+                    .unwrap_or(start);
+                let difference = (factor.to_f64() - 1.0) * speed_at(middle);
+                // Every bar gets its event, a zero one too, as an event holds its value until the next starts.
+                if difference.is_finite() {
+                    layer.speed.push(Event {
+                        start,
+                        end: finish,
+                        from: EventValue::Number(difference),
+                        to: EventValue::Number(difference),
+                        easing: urg_urc::line::Easing::LINEAR,
+                        extensions: Extensions::new(),
+                    });
+                }
+            }
+            let moves = layer.speed.iter().any(|event| event.from != EventValue::Number(0.0));
+            if moves {
+                // A step back to the written speed, so the difference does not hold on after the last bar.
+                layer.speed.push(Event {
+                    start: end,
+                    end: end.checked_add(bar).unwrap_or(end),
+                    from: EventValue::Number(0.0),
+                    to: EventValue::Number(0.0),
+                    easing: urg_urc::line::Easing::LINEAR,
+                    extensions: Extensions::new(),
+                });
+                line.layers.push(layer);
+            }
         }
     }
     applied

@@ -1495,6 +1495,23 @@ impl Chart {
         self.apply_changed(label, &swayed, applied)
     }
 
+    /// Changes the note speed of the chart with the ID `chart`, or the first chart, every bar by a factor picked
+    /// from `seed` (`urg_converter::transform::dynamic_speed`, D277), as one undoable step called `label`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart.
+    pub fn dynamic_speed(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        seed: u64,
+    ) -> Result<urg_converter::transform::Applied, ApiError> {
+        let mut changed = self.chart(chart)?.clone();
+        let applied = urg_converter::transform::dynamic_speed(&mut changed, seed);
+        self.apply_changed(label, &changed, applied)
+    }
+
     /// Applies a note change such as All Break to the chart with the ID `chart`, or the first chart, as one
     /// undoable step called `label`, and returns what it left as it was and the IDs of the notes it added.
     ///
@@ -3303,7 +3320,8 @@ impl From<&urg_gameplay::ring::Score> for RingScoreJson {
 }
 
 /// The edits that turn `before` into `after`, two versions of a chart. Ring notes are matched by ID and notes new
-/// in `after` are added; lines and line notes are matched by position, as transforms keep them in order.
+/// in `after` are added; changed ring speed changes are replaced as a whole; lines and line notes are matched by
+/// position, as transforms keep them in order.
 fn changed_edits(before: &urg_urc::Chart, after: &urg_urc::Chart) -> Vec<Edit> {
     let chart = || after.id.clone();
     let mut edits = Vec::new();
@@ -3330,6 +3348,12 @@ fn changed_edits(before: &urg_urc::Chart, after: &urg_urc::Chart) -> Vec<Edit> {
                     note: note.clone(),
                 }),
             }
+        }
+        if before.speed_changes != after.speed_changes {
+            edits.push(Edit::SetSpeedChanges {
+                chart: chart(),
+                speed_changes: after.speed_changes.clone(),
+            });
         }
     }
     if let (Some(before), Some(after)) = (&before.lines, &after.lines) {

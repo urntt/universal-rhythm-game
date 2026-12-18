@@ -2273,6 +2273,18 @@ impl JsChart {
         serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
     }
 
+    /// Changes the note speed of the chart with the ID `chart`, or the first chart, every bar of four beats by a
+    /// factor between about 0.7 and 1.4 picked from `seed` (dynamic speed, D277), as one undoable step called
+    /// `label`. After the last note the written speed comes back. Returns JSON `{"raw_notes"}`.
+    #[wasm_bindgen(js_name = dynamicSpeed)]
+    pub fn dynamic_speed(&mut self, label: &str, seed: u32, chart: Option<String>) -> Result<String, JsError> {
+        let applied = self
+            .0
+            .dynamic_speed(label, chart.as_deref(), u64::from(seed))
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
+    }
+
     /// Changes every ring note of the chart with the ID `chart`, or the first chart, as one undoable step called
     /// `label`. `change` is JSON `{"kind": "all_break"}`, `{"kind": "all_ex"}` or `{"kind": "all_touch"}`. Returns
     /// JSON `{"raw_notes", "added"}` with the IDs of added notes (`added` is left out when there are none).

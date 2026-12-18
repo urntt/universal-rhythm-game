@@ -954,6 +954,21 @@ fn charts_sway_their_lines_as_one_undoable_step() {
 }
 
 #[test]
+fn charts_change_their_speed_every_bar_as_one_undoable_step() {
+    for source in [RPE, b"&inote_5=(120){4}1,2,3,4,5,6,7,8,E\n".as_slice()] {
+        let mut chart = Chart::read(source, None).expect("the chart reads");
+        let before = chart.document().clone();
+        let mut expected = before.charts[0].clone();
+        urg_converter::transform::dynamic_speed(&mut expected, 4);
+        assert_ne!(expected, before.charts[0], "the speed changes");
+        chart.dynamic_speed("speed", None, 4).expect("the chart changes");
+        assert_eq!(chart.document().charts[0], expected);
+        assert_eq!(chart.undo().as_deref(), Some("speed"));
+        assert_eq!(chart.document(), &before);
+    }
+}
+
+#[test]
 fn charts_mirror_and_rotate_as_one_undoable_step() {
     let mut ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2>4[8:1],C,?raw?,E\n", None).expect("the chart reads");
     let before = ring.document().clone();

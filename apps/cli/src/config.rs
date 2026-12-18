@@ -44,6 +44,7 @@ pub struct Settings {
     pub notes: Option<NotesArg>,
     pub random_types: Option<u64>,
     pub line_sway: Option<u64>,
+    pub dynamic_speed: Option<u64>,
 }
 
 impl Settings {
@@ -70,6 +71,7 @@ impl Settings {
             notes: self.notes.or(below.notes),
             random_types: self.random_types.or(below.random_types),
             line_sway: self.line_sway.or(below.line_sway),
+            dynamic_speed: self.dynamic_speed.or(below.dynamic_speed),
         }
     }
 
@@ -130,6 +132,7 @@ impl Settings {
             notes: self.notes,
             random_types: self.random_types,
             line_sway: self.line_sway,
+            dynamic_speed: self.dynamic_speed,
         }
     }
 
@@ -297,7 +300,7 @@ name = "{artist}/{title}"
     fn presets_can_mirror_rotate_and_change_notes() -> Result<()> {
         let config = Config::parse(
             "[presets.practice]\nmirror = \"up-down\"\nrotate = -1\nrandom = 7\nshuffle = 9\nnotes = \"all-ex\"\n\
-             random-types = 4\nphrase-shuffle = 5\nline-sway = 6\n",
+             random-types = 4\nphrase-shuffle = 5\nline-sway = 6\ndynamic-speed = 8\n",
         )?;
         let settings = config.resolve(Some("practice"), Settings::default())?;
         assert_eq!(
@@ -311,6 +314,7 @@ name = "{artist}/{title}"
                 notes: Some(NotesArg::AllEx),
                 random_types: Some(4),
                 line_sway: Some(6),
+                dynamic_speed: Some(8),
             }
         );
         assert_eq!(Settings::default().mods(), Mods::default());

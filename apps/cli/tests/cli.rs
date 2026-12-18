@@ -2145,6 +2145,23 @@ fn convert_sways_judgment_lines_by_a_seed() {
 }
 
 #[test]
+fn convert_changes_the_note_speed_by_a_seed() {
+    for (input, to) in [
+        ("rpe/features/chart.json", "rpe"),
+        ("simai/features/maidata.txt", "urc"),
+    ] {
+        let input = samples().join(input);
+        let plain = urg(&["convert", path(&input), "--to", to, "-o", "-"]);
+        assert!(plain.status.success(), "{}", String::from_utf8_lossy(&plain.stderr));
+        let changed = || urg(&["convert", path(&input), "--to", to, "-o", "-", "--dynamic-speed", "5"]);
+        let (first, second) = (changed(), changed());
+        assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+        assert_eq!(first.stdout, second.stdout, "the same seed picks the same speeds");
+        assert_ne!(first.stdout, plain.stdout, "{to}");
+    }
+}
+
+#[test]
 fn analyze_measures_each_chart() {
     let output = urg(&["analyze", "--json", path(&samples().join("simai/features"))]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
