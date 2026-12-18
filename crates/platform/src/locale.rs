@@ -99,18 +99,22 @@ impl Tag {
     }
 }
 
+/// The translation in `available` that fits `wanted` best, the first listed among equally good ones (D350).
 fn best<'a>(wanted: &Tag, available: &[&'a str]) -> Option<&'a str> {
-    available
-        .iter()
-        .filter_map(|tag| Tag::parse(tag).map(|parsed| (wanted.fit(&parsed), *tag)))
-        .filter(|(fit, _)| *fit > 0)
-        .max_by_key(|(fit, _)| *fit)
-        .map(|(_, tag)| tag)
+    let mut best: Option<(u8, &'a str)> = None;
+    for &tag in available {
+        let fit = Tag::parse(tag).map_or(0, |parsed| wanted.fit(&parsed));
+        if fit > best.map_or(0, |(kept, _)| kept) {
+            best = Some((fit, tag));
+        }
+    }
+    best.map(|(_, tag)| tag)
 }
 
 /// The interface language: the translation in `available` that best fits the player's `chosen` language, or else
-/// the first of the system's `preferred` languages that one fits, or else [`DEFAULT_LANGUAGE`] if available, or
-/// else the first available. Returns the tag as `available` writes it; an empty `available` gives the default.
+/// the first of the system's `preferred` languages that one fits, taking the first listed among equally good ones;
+/// or else [`DEFAULT_LANGUAGE`] if available, or else the first available. Returns the tag as `available` writes
+/// it; an empty `available` gives the default.
 pub fn choose<'a>(chosen: Option<&str>, preferred: &[&str], available: &[&'a str]) -> &'a str {
     chosen
         .into_iter()
@@ -204,5 +208,35 @@ mod tests {
         assert_eq!(fallbacks("pt-BR", &AVAILABLE), ["pt", "en", "zh-Hans"]);
         assert_eq!(fallbacks("en", &AVAILABLE), ["zh-Hans"]);
         assert_eq!(fallbacks("ja", &["ja", "en"]), ["en"]);
+    }
+
+    #[test]
+    fn equally_good_translations_go_by_the_order_given() {
+        assert_eq!(choose(None, &["en"], &["en-US", "en-GB"]), "en-US");
+        assert_eq!(choose(None, &["en-AU"], &["en-GB", "en-US"]), "en-GB");
+        assert_eq!(
+            fallbacks("en-AU", &["en-US", "en-GB", "zh-Hans"]),
+            ["en-US", "en-GB", "zh-Hans"]
+        );
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn the_choice_is_available_and_fallbacks_are_other_translations_once(
+            chosen in proptest::option::of("(zh|en|ja|pt)([-_](Hans|Hant|CN|TW|BR|US))?"),
+            preferred in proptest::collection::vec("(zh|en|ja|fr|ko)([-_](Hans|Hant|CN|TW|HK|US))?", 0..3),
+            available in proptest::collection::vec("(zh|en|ja|pt)(-(Hans|Hant|TW|BR|US|GB))?", 0..5),
+        ) {
+            let preferred: Vec<&str> = preferred.iter().map(String::as_str).collect();
+            let available: Vec<&str> = available.iter().map(String::as_str).collect();
+            let language = choose(chosen.as_deref(), &preferred, &available);
+            let is_default = available.is_empty() && language == DEFAULT_LANGUAGE;
+            proptest::prop_assert!(available.contains(&language) || is_default);
+            let order = fallbacks(language, &available);
+            for (index, tag) in order.iter().enumerate() {
+                proptest::prop_assert!(available.contains(tag) && !tag.eq_ignore_ascii_case(language));
+                proptest::prop_assert!(order[..index].iter().all(|kept| !kept.eq_ignore_ascii_case(tag)));
+            }
+        }
     }
 }
