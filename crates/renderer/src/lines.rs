@@ -434,10 +434,12 @@ impl LineScene {
 
     /// The same scene, drawing lines without a texture `length` canvas units long before their `scale_x` instead of
     /// the playfield's [`LinePlayfield::line_length`] (D334), as Phira does for a package whose information file
-    /// scales every line.
+    /// scales every line. A length that is not a finite number leaves the playfield's.
     #[must_use]
     pub fn with_line_length(mut self, length: f64) -> Self {
-        self.playfield.line_length = length;
+        if length.is_finite() {
+            self.playfield.line_length = length;
+        }
         self
     }
 
@@ -592,7 +594,7 @@ impl LineScene {
             let look = look(line, rational);
             // A line whose events reach past what a number holds has no place on the canvas, so neither it nor
             // its notes are drawn.
-            if !is_drawable(pose, &look) {
+            if !is_drawable(pose, &look, self.playfield.line_length) {
                 continue;
             }
             let code = alpha_code(look.alpha, self.has_alpha_codes);
@@ -653,8 +655,10 @@ impl LineScene {
     }
 }
 
-/// Whether a line posed as `pose` and looking as `look` can be drawn: every number of both is finite.
-fn is_drawable(pose: LinePose, look: &LineLook) -> bool {
+/// Whether a line posed as `pose`, looking as `look` and `length` long can be drawn: every number of them is finite,
+/// and so is the length it is drawn at once scaled.
+fn is_drawable(pose: LinePose, look: &LineLook, length: f64) -> bool {
+    let scaled = length * look.scale_x;
     [
         pose.x,
         pose.y,
@@ -663,6 +667,7 @@ fn is_drawable(pose: LinePose, look: &LineLook) -> bool {
         look.scale_x,
         look.scale_y,
         look.incline,
+        scaled,
     ]
     .iter()
     .all(|value| value.is_finite())

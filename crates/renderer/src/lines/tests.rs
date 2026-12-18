@@ -531,3 +531,17 @@ fn lines_and_notes_past_what_a_number_holds_are_left_out() {
     );
     assert!(!effects.is_empty());
 }
+
+#[test]
+fn a_line_too_long_once_scaled_is_left_out_and_a_length_that_is_not_a_number_is_ignored() {
+    let fields = line(concat!(
+        r#", "extended": {"scaleXEvents": [{"start": 2.0, "end": 2.0, "startTime": [0, 0, 1], "#,
+        r#""endTime": [0, 0, 1]}]}"#,
+    ));
+    let chart = chart(&[(&fields, &[""])]);
+    let scene = LineScene::new(&chart).unwrap().with_line_length(f64::NAN);
+    let length = chart.lines.as_ref().unwrap().line_length;
+    assert_eq!(scene.auto_frame(1.0).lines[0].length, length);
+    let frame = scene.with_line_length(f64::MAX).auto_frame(1.0);
+    assert!(frame.lines.is_empty() && frame.notes.is_empty(), "{frame:?}");
+}
