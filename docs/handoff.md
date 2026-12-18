@@ -326,6 +326,7 @@
 | D296 | 网页库新增 `chart.lineScene()`，返回的 `LineScene` 用 `frame(秒数, played?)` 给出每一帧的判定线与音符绘制内容，`played` 为音符 ID 到 `holding`、`hit`、`missed` 的对象，省略时按自动演示。为此 `Scroll` 和 `LineScene` 不再借用谱面：`Scroll` 保存速度事件和 BPM 的副本并预先换算成浮点数，`LineScene` 保存判定线的副本 | 网页无法持有借用谱面的对象，每帧重建要几毫秒到几十毫秒；改为自有数据后可以只准备一次，积分时也不再反复换算拍位，200 小节谱面的准备时间从约 21 毫秒再降到约 5 毫秒。副本意味着编辑后要重新获取，已写入文档 |
 | D297 | 新增 `urg_renderer::ring::RingScene`，按 MajdataPlay 的行为（只参照行为，不使用其代码）给出圆环式谱面每一帧画什么：Tap、Hold、星星头在中心长大后按音符速度移动到判定环，Hold 头停在环上、尾跟上；Touch 淡入后四片合拢，Touch Hold 填满边框；星星轨迹两段淡入，星星在等待时淡入长大、移动时沿轨迹前进。音符速度按玩家 Tap 速度换算再乘 `<HS*x>`，Touch 用 Touch 速度。`Played` 移到 `urg-renderer` 根部，判定线和圆环共用。暂定：漏掉的 Hold 与 Touch Hold 半透明画到结束（与判定线一致）；`!` 星星轨迹在本应开始淡入时直接完全显示；绘制层次为轨迹、Tap 与 Hold、星星、Touch；同时押连线留给图形后端。 | 已实现 |
 | D298 | 网页库新增 `chart.ringScene(chartId?, settings?)`，返回的 `RingScene` 用 `frame(秒数, played?)` 给出圆环式谱面每一帧的绘制内容，玩家设置用 JSON 传入、缺省项按 MajdataPlay 的默认值。判定线和圆环共用读取 `played` 的代码。 | 已实现 |
+| D299 | 判定线谱面每帧的判定线增加绘制时的不透明度 `opacity`（0～1）：所有层都没有不透明度事件的线按 Phira 画成不透明，其余为不透明度之和除以 255。`look` 仍把没有事件的不透明度算作 0，音符是否绘制的判断不变。网页库的 `LineScene.frame` 同步输出 `opacity`。 | 已实现 |
 
 ## 参考项目
 

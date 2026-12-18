@@ -270,3 +270,18 @@ fn lines_below_zero_opacity_draw_no_notes_and_notes_stack_by_kind() {
         ]
     );
 }
+
+#[test]
+fn lines_without_opacity_events_are_drawn_opaque() {
+    let bare = r#", "eventLayers": [{"speedEvents": [{"start": 10.0, "end": 10.0, "startTime": [0, 0, 1],
+        "endTime": [0, 0, 1]}]}]"#;
+    let faded = r#", "eventLayers": [{"alphaEvents": [{"start": 51, "end": 51, "startTime": [0, 0, 1],
+        "endTime": [0, 0, 1]}]}]"#;
+    let hidden = r#", "eventLayers": [{"alphaEvents": [{"start": -1, "end": -1, "startTime": [0, 0, 1],
+        "endTime": [0, 0, 1]}]}]"#;
+    let chart = chart(&[(bare, &[]), (faded, &[]), (hidden, &[])]);
+    let frame = LineScene::new(&chart).unwrap().auto_frame(1.0);
+    let opacities: Vec<f64> = frame.lines.iter().map(|line| line.opacity).collect();
+    assert_eq!(opacities, [1.0, 0.2, 0.0]);
+    assert_eq!(frame.lines[0].look.alpha, 0.0, "the look still sums no events to 0");
+}

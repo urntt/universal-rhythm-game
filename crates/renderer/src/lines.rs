@@ -4,6 +4,7 @@
 //! `prpr/src/core/line.rs` of `TeamFlos/phira`, GPL-3.0; only the behavior is followed, no code is used):
 //!
 //! - A line is drawn at its pose ([`Poser::pose`]) with its look ([`look`]). Lines are listed by their `z_order`.
+//!   A line with no opacity events in any layer is drawn opaque, as Phira draws it.
 //! - A note is drawn above its line, or mirrored below it, by the distance the line scrolls between now and the
 //!   note's beat ([`Scroll`]), times the note's speed and the line's `y` control, plus its `y_offset` times its speed.
 //!   The line's control curves are read at the distance the line scrolls to the note plus its `y_offset`. Along the
@@ -59,6 +60,8 @@ pub struct LineScene {
 struct SceneLine {
     scroll: Scroll,
     notes: Vec<SceneNote>,
+    /// Whether any layer has opacity events.
+    has_alpha: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -90,6 +93,9 @@ pub struct DrawnLine {
     pub pose: LinePose,
     /// Its opacity, color, scale, text and incline.
     pub look: LineLook,
+    /// How opaque the line itself is drawn, from 0 to 1: [`LineLook::opacity`], or 1 for a line with no opacity
+    /// events in any layer.
+    pub opacity: f64,
 }
 
 /// A note as it is drawn.
@@ -159,7 +165,11 @@ impl LineScene {
                         end_distance: scroll.distance(note.end_beat),
                     })
                     .collect();
-                SceneLine { scroll, notes }
+                SceneLine {
+                    scroll,
+                    notes,
+                    has_alpha: line.layers.iter().any(|layer| !layer.alpha.is_empty()),
+                }
             })
             .collect();
         let mut order: Vec<usize> = (0..playfield.lines.len()).collect();
@@ -220,10 +230,16 @@ impl LineScene {
                         .filter_map(|note| context.draw(note, played(line, note)).map(|drawn| (depth, drawn))),
                 );
             }
+            let opacity = if self.lines[index].has_alpha {
+                look.opacity()
+            } else {
+                1.0
+            };
             lines.push(DrawnLine {
                 line: index,
                 pose,
                 look,
+                opacity,
             });
         }
         // A stable sort keeps line order, then note order, within each kind.

@@ -4459,6 +4459,7 @@ pub fn line_frame(
                 x: line.pose.x,
                 y: line.pose.y,
                 rotation: line.pose.rotation,
+                opacity: line.opacity,
                 look: line.look,
             })
             .collect(),
@@ -4735,6 +4736,9 @@ pub struct DrawnLineView {
     pub y: f64,
     /// How the line is turned.
     pub rotation: f64,
+    /// How opaque the line itself is drawn, from 0 to 1: 1 for a line with no opacity events, as Phira draws it
+    /// (D299).
+    pub opacity: f64,
     /// Its opacity, scale, color, text and incline, as [`Chart::line_looks`] gives them.
     #[serde(flatten)]
     pub look: urg_urc::animation::LineLook,

@@ -3473,6 +3473,7 @@ fn line_frames_say_what_is_drawn_as_the_notes_are_played() {
         [(1, 0.0, -250.0), (2, 0.0, -150.0)],
         "lines are where linePoses puts them"
     );
+    assert!(auto.lines.iter().all(|line| (0.0..=1.0).contains(&line.opacity)));
     let note = |frame: &crate::LineFrameView, id: u64| frame.notes.iter().find(|note| note.id == id).cloned();
     let tap = note(&auto, 3).expect("the first Tap is coming");
     assert_eq!((tap.line, tap.x, tap.is_mirrored, tap.opacity), (1, -375.0, false, 1.0));

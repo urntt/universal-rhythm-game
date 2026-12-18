@@ -3531,10 +3531,11 @@ pub struct LineScene(urg_renderer::lines::LineScene);
 #[wasm_bindgen]
 impl LineScene {
     /// What is drawn at song time `at` (seconds), as JSON `{lines, notes}`. `lines` are by `z_order`, each
-    /// `{id, x, y, rotation, alpha, scale_x, scale_y, color, text, incline}` as `linePoses` and `lineLooks` give
-    /// them. `notes` are in the order they are drawn, each `{id, line, kind, x, y, rotation, is_mirrored, width,
-    /// opacity, hold}`: `x`, `y` is the center, or for a Hold the bottom of its body, `width` is in canvas pixels,
-    /// `opacity` from 0 to 1, and `hold` is `{top_x, top_y, has_head}` for a Hold, `null` otherwise. `played` is a JSON
+    /// `{id, x, y, rotation, opacity, alpha, scale_x, scale_y, color, text, incline}` as `linePoses` and `lineLooks`
+    /// give them, with `opacity` from 0 to 1 as the line itself is drawn: 1 for a line with no opacity events.
+    /// `notes` are in the order they are drawn, each `{id, line, kind, x, y, rotation, is_mirrored, width, opacity,
+    /// hold}`: `x`, `y` is the center, or for a Hold the bottom of its body, `width` is in canvas pixels, `opacity`
+    /// from 0 to 1, and `hold` is `{top_x, top_y, has_head}` for a Hold, `null` otherwise. `played` is a JSON
     /// object of note IDs and `holding`, `hit` or `missed`, from the judge's judgments; leave it out for auto play.
     /// Throws for a time that is not a finite number or `played` that can't be read.
     pub fn frame(&self, at: f64, played: Option<String>) -> Result<String, JsError> {
