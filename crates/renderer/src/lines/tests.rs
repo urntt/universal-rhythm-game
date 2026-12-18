@@ -392,3 +392,82 @@ fn notes_that_share_their_time_with_any_other_note_are_marked() {
     // Beat 4 is shared across the lines (the fake note counts), beat 8 by a chord on one line, beat 6 by no one.
     assert_eq!(marks, [(10, true), (20, false), (30, true), (40, true), (50, true)]);
 }
+
+#[test]
+fn hits_leave_effects_where_they_were_made_for_half_a_second() {
+    let speed = r#""speedEvents": [{"start": 10.0, "end": 10.0, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]"#;
+    let moving = r#""moveXEvents": [{"start": 0, "end": 675, "startTime": [0, 0, 1], "endTime": [8, 0, 1]}]"#;
+    let fields = format!(r#", "eventLayers": [{{{speed}, {moving}}}]"#);
+    let chart = chart(&[(
+        &fields,
+        &[
+            r#""positionX": 100, "above": 2, "startTime": [2, 0, 1], "endTime": [2, 0, 1]"#,
+            r#""type": 2, "startTime": [4, 0, 1], "endTime": [6, 0, 1]"#,
+            r#""isFake": 1, "startTime": [2, 0, 1], "endTime": [2, 0, 1]"#,
+        ],
+    )]);
+    let scene = LineScene::new(&chart).unwrap();
+    let notes = scene.frame(0.0, |_| Played::Waiting).notes;
+    let id = |kind: LineNoteKind| notes.iter().find(|note| note.kind == kind).unwrap().id;
+    let (tap, hold) = (id(LineNoteKind::Tap), id(LineNoteKind::Hold));
+    let tapped = Hit {
+        note: tap,
+        is_perfect: false,
+        from: 1.0,
+        to: 1.0,
+    };
+    // The line has moved on by 1.2 s, but the effect stays where the line was at 1 s, a quarter of the way.
+    let [effect] = scene.effects(1.2, 1.0, &[tapped])[..] else {
+        panic!("one effect");
+    };
+    assert!(
+        close(effect.x, 675.0 / 4.0 + 100.0) && close(effect.y, 0.0),
+        "{effect:?}"
+    );
+    assert!(close(effect.progress, 0.4) && close(effect.rotation, 180.0) && !effect.is_perfect);
+    assert!(
+        scene.effects(1.5, 1.0, &[tapped]).is_empty(),
+        "gone after half a second"
+    );
+    assert!(
+        scene.effects(0.9, 1.0, &[tapped]).is_empty(),
+        "not there before the hit"
+    );
+    // At twice the speed, half a real second is a whole song second.
+    assert!(close(scene.effects(1.8, 2.0, &[tapped])[0].progress, 0.8));
+    assert!(scene.effects(1.2, 0.0, &[tapped]).is_empty() && scene.effects(f64::NAN, 1.0, &[tapped]).is_empty());
+    let unknown = Hit {
+        note: ObjectId(u64::MAX),
+        ..tapped
+    };
+    let broken = Hit {
+        from: f64::NAN,
+        ..tapped
+    };
+    assert!(scene.effects(1.2, 1.0, &[unknown, broken]).is_empty());
+    // A Hold leaves one when it is pressed and every 0.15 s after while it is held.
+    let held = Hit {
+        note: hold,
+        is_perfect: true,
+        from: 2.0,
+        to: f64::INFINITY,
+    };
+    let progress = |hit: Hit, at: f64| -> Vec<f64> {
+        scene
+            .effects(at, 1.0, &[hit])
+            .iter()
+            .map(|effect| effect.progress)
+            .collect()
+    };
+    let left = progress(held, 2.4);
+    assert_eq!(left.len(), 3, "{left:?}");
+    assert!(close(left[0], 0.8) && close(left[2], 0.2));
+    assert_eq!(progress(Hit { to: 2.2, ..held }, 2.4).len(), 2, "no more once let go");
+    assert_eq!(progress(held, 3.0).len(), 3, "the old ones are gone");
+    // Auto play hits every note but the fake one at its time, Perfect.
+    let auto = scene.auto_effects(1.2, 1.0);
+    assert_eq!(auto.len(), 1);
+    assert!(auto[0].id == tap && auto[0].is_perfect);
+    assert_eq!(scene.auto_effects(2.4, 1.0).len(), 3);
+    assert!(scene.auto_effects(3.6, 1.0).is_empty(), "the Hold ended at 3 s");
+}

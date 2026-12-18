@@ -3608,6 +3608,19 @@ impl LineScene {
         let frame = crate::line_frame(&self.0, at, played.as_deref()).map_err(|error| js_error(&error))?;
         serde_json::to_string(&frame).map_err(|error| js_error(&error.into()))
     }
+
+    /// The hit effects shown at song time `at` while the song plays at `rate` times its speed, as Phira shows them
+    /// (D317), as a JSON array of `{id, line, x, y, rotation, is_perfect, progress}`: the note that left it and its
+    /// line, where it stays on the canvas, how it is turned for a skin whose effects turn, whether a Perfect left it
+    /// rather than a Good, and how far through its half real second of life it is, from 0 to 1. `hits` is a JSON
+    /// array of `{id, is_perfect, from, to}`: each note hit Perfect or Good, when it was judged or, for a Hold,
+    /// pressed, and when a Hold stopped being held, left out while it still is; leave `hits` out for auto play.
+    /// Throws for a time that is not a finite number, a rate that is not a finite number above zero or `hits` that
+    /// can't be read.
+    pub fn effects(&self, at: f64, rate: f64, hits: Option<String>) -> Result<String, JsError> {
+        let effects = crate::line_effects(&self.0, at, rate, hits.as_deref()).map_err(|error| js_error(&error))?;
+        serde_json::to_string(&effects).map_err(|error| js_error(&error.into()))
+    }
 }
 
 /// What a ring chart draws at each moment, as MajdataPlay draws it (`urg_renderer::ring::RingScene`, D297, D298). It

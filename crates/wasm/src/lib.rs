@@ -502,6 +502,12 @@ pub enum ApiError {
     /// What has happened to the notes is not a JSON object of note IDs and `holding`, `hit` or `missed` (D296).
     #[error("the notes played are not an object of note IDs and holding, hit or missed: {0}")]
     NotesPlayed(serde_json::Error),
+    /// A rate to show hit effects at is not a finite number above zero (D317).
+    #[error("invalid rate to show hit effects at: {0}")]
+    EffectRate(f64),
+    /// The hits to show effects of are not a JSON array of `{id, is_perfect, from, to}` (D317).
+    #[error("the hits are not an array of id, is_perfect, from and to: {0}")]
+    Hits(serde_json::Error),
     /// How far the player has passed along slide paths is not a JSON array of `{id, track, passed}` (D310).
     #[error("the slide paths passed are not an array of id, track and passed: {0}")]
     PathsPassed(serde_json::Error),
@@ -4573,6 +4579,66 @@ pub fn line_frame(
     })
 }
 
+/// The hit effects that `scene` shows at song time `at` while the song plays at `rate` times its speed (D317), from
+/// `hits`, a JSON array of `{id, is_perfect, from, to}`: the note's ID, whether it was hit Perfect rather than
+/// Good, when it was judged or, for a Hold, pressed, and when a Hold stopped being held, `null` or left out while it
+/// still is. Without `hits` the effects are those of auto play.
+///
+/// # Errors
+///
+/// Returns [`ApiError::FrameTime`] for a time that is not a finite number, [`ApiError::EffectRate`] for a rate that
+/// is not a finite number above zero and [`ApiError::Hits`] when `hits` can't be read.
+pub fn line_effects(
+    scene: &urg_renderer::lines::LineScene,
+    at: f64,
+    rate: f64,
+    hits: Option<&str>,
+) -> Result<Vec<DrawnEffectView>, ApiError> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct HitView {
+        id: u64,
+        is_perfect: bool,
+        from: f64,
+        to: Option<f64>,
+    }
+    if !at.is_finite() {
+        return Err(ApiError::FrameTime(at));
+    }
+    if !(rate.is_finite() && rate > 0.0) {
+        return Err(ApiError::EffectRate(rate));
+    }
+    let effects = match hits {
+        None => scene.auto_effects(at, rate),
+        Some(hits) => {
+            let hits: Vec<HitView> = serde_json::from_str(hits).map_err(ApiError::Hits)?;
+            let hits: Vec<urg_renderer::lines::Hit> = hits
+                .into_iter()
+                .map(|hit| urg_renderer::lines::Hit {
+                    note: urg_urc::ObjectId(hit.id),
+                    is_perfect: hit.is_perfect,
+                    from: hit.from,
+                    to: hit.to.unwrap_or(f64::INFINITY),
+                })
+                .collect();
+            scene.effects(at, rate, &hits)
+        }
+    };
+    let ids: Vec<u64> = scene.line_ids().map(|id| id.0).collect();
+    Ok(effects
+        .into_iter()
+        .map(|effect| DrawnEffectView {
+            id: effect.id.0,
+            line: ids[effect.line],
+            x: effect.x,
+            y: effect.y,
+            rotation: effect.rotation,
+            is_perfect: effect.is_perfect,
+            progress: effect.progress,
+        })
+        .collect())
+}
+
 /// Checks a time to draw a frame at and reads what has happened to the notes, `None` for auto play.
 fn notes_played(
     at: f64,
@@ -4894,6 +4960,25 @@ pub struct DrawnNoteView {
     pub hold: Option<HoldView>,
     /// Whether another note, on any line, is at the same time, which Phira highlights (D316).
     pub is_each: bool,
+}
+
+/// A hit effect as it is drawn, as [`line_effects`] gives it (D317).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct DrawnEffectView {
+    /// The ID of the note that left it.
+    pub id: u64,
+    /// The ID of that note's line.
+    pub line: u64,
+    /// Where it is, across, in canvas pixels from the center.
+    pub x: f64,
+    /// See [`DrawnEffectView::x`], up.
+    pub y: f64,
+    /// How it is turned, in degrees clockwise, for a skin whose effects turn.
+    pub rotation: f64,
+    /// Whether a Perfect left it rather than a Good.
+    pub is_perfect: bool,
+    /// How far through its life it is, from 0 to just below 1.
+    pub progress: f64,
 }
 
 /// The body of a Hold as it is drawn, in a [`DrawnNoteView`].

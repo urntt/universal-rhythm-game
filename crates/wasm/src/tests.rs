@@ -3756,3 +3756,46 @@ fn scenes_draw_with_the_runs_visual_mods() {
     let frame = crate::line_frame(&hidden, 1.0, None).expect("a frame");
     assert!(frame.lines.iter().all(|line| line.opacity == 0.0));
 }
+
+#[test]
+fn line_effects_show_where_hits_were_made() {
+    let chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    let scene = chart.line_scene(None, None).expect("the sample has lines");
+    let frame = crate::line_frame(&scene, 0.0, None).expect("a frame");
+    let tap = frame
+        .notes
+        .iter()
+        .find(|note| note.id == 3)
+        .expect("the first Tap")
+        .clone();
+    let hits = r#"[{"id": 3, "is_perfect": true, "from": 1.0}]"#;
+    let effects = crate::line_effects(&scene, 1.1, 1.0, Some(hits)).expect("effects");
+    assert_eq!(effects.len(), 1);
+    let effect = effects[0];
+    assert_eq!((effect.id, effect.line, effect.is_perfect), (3, tap.line, true));
+    assert!((effect.progress - 0.2).abs() < 1e-9, "{effect:?}");
+    assert!(
+        crate::line_effects(&scene, 1.6, 1.0, Some(hits))
+            .expect("effects")
+            .is_empty()
+    );
+    assert!(matches!(
+        crate::line_effects(&scene, 1.0, 0.0, None),
+        Err(crate::ApiError::EffectRate(_))
+    ));
+    assert!(matches!(
+        crate::line_effects(&scene, f64::NAN, 1.0, None),
+        Err(crate::ApiError::FrameTime(_))
+    ));
+    assert!(matches!(
+        crate::line_effects(&scene, 1.0, 1.0, Some(r#"[{"id": 3}]"#)),
+        Err(crate::ApiError::Hits(_))
+    ));
+    // Auto play hits each note at its time.
+    let shown = (0..200).any(|step| {
+        !crate::line_effects(&scene, f64::from(step) * 0.05, 1.0, None)
+            .expect("effects")
+            .is_empty()
+    });
+    assert!(shown, "auto play leaves effects");
+}

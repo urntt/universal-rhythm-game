@@ -27,10 +27,17 @@
 //!   which Phira draws with its highlighted image when its "double hint" setting is on (D316).
 //! - Notes are listed in the order they are drawn: Holds, then Drags, then Taps, then Flicks, each by their line's
 //!   `z_order`.
+//! - A hit leaves an effect where it was made, as Phira's hit effects ([`LineScene::effects`], D317): a Tap, Drag
+//!   or Flick hit Perfect or Good leaves one at the point of its line under it, at its `position_x`, when it was
+//!   judged, and a Hold one when it was pressed and then every [`HOLD_EFFECT_INTERVAL`] real seconds while it is
+//!   held. An effect stays where it was left, turned as its line was (half a turn more for a note from below),
+//!   for [`HIT_EFFECT_DURATION`] real seconds.
 //!
 //! Times are song seconds. Before the first point of a control curve its first value holds, and after the last its
 //! last value; between two points the value eases by the first one's curve. The `skew` control is not drawn, as in
 //! Phira.
+
+use std::collections::HashMap;
 
 use urg_core::Rational;
 use urg_playback::Timeline;
@@ -54,6 +61,12 @@ pub const FADE_OUT: f64 = 0.16;
 /// be and still be drawn: Phira's 0.001.
 const COVER_SLACK: f64 = 0.001;
 
+/// How many real seconds a hit effect lasts: the length of Phira's default resource pack's effect.
+pub const HIT_EFFECT_DURATION: f64 = 0.5;
+
+/// How many real seconds apart a held Hold leaves its effects: Phira's 0.15.
+pub const HOLD_EFFECT_INTERVAL: f64 = 0.15;
+
 pub use crate::Played;
 
 /// The judgment lines of a chart, ready to say what is drawn at each moment.
@@ -69,6 +82,8 @@ pub struct LineScene {
     order: Vec<usize>,
     visuals: Visuals,
     has_alpha_codes: bool,
+    /// Each note's line and place in it, by its ID.
+    places: HashMap<ObjectId, (usize, usize)>,
 }
 
 #[derive(Debug, Clone)]
@@ -149,6 +164,39 @@ pub struct DrawnNote {
     pub is_each: bool,
 }
 
+/// A note hit in play, for [`LineScene::effects`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hit {
+    /// The note's ID.
+    pub note: ObjectId,
+    /// Whether it was hit Perfect rather than Good. Notes hit Bad, or missed, leave no effect and are left out.
+    pub is_perfect: bool,
+    /// The song time at which a Tap, Drag or Flick was judged, or a Hold pressed.
+    pub from: f64,
+    /// The song time at which a Hold stopped being held, [`f64::INFINITY`] while it still is. Other notes ignore
+    /// it.
+    pub to: f64,
+}
+
+/// A hit effect as it is drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawnEffect {
+    /// The line of the note that left it, as a place in the chart's lines.
+    pub line: usize,
+    /// The ID of the note that left it.
+    pub id: ObjectId,
+    /// Where it is on the canvas.
+    pub x: f64,
+    /// See [`DrawnEffect::x`].
+    pub y: f64,
+    /// How it is turned in degrees, clockwise, for a skin whose effects turn with their line.
+    pub rotation: f64,
+    /// Whether it was left by a Perfect rather than a Good, which Phira draws in another color.
+    pub is_perfect: bool,
+    /// How far through its life it is, from 0 as it is left to just below 1.
+    pub progress: f64,
+}
+
 /// The body of a Hold as it is drawn.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HoldShape {
@@ -196,6 +244,18 @@ impl LineScene {
             })
             .collect();
         mark_each(&mut lines);
+        let places = playfield
+            .lines
+            .iter()
+            .enumerate()
+            .flat_map(|(line, judge_line)| {
+                judge_line
+                    .notes
+                    .iter()
+                    .enumerate()
+                    .map(move |(index, note)| (note.id, (line, index)))
+            })
+            .collect();
         let mut order: Vec<usize> = (0..playfield.lines.len()).collect();
         order.sort_by_key(|&index| playfield.lines[index].z_order);
         Some(Self {
@@ -206,6 +266,7 @@ impl LineScene {
             order,
             visuals: Visuals::default(),
             has_alpha_codes: false,
+            places,
         })
     }
 
@@ -257,6 +318,105 @@ impl LineScene {
             at,
             |_, note| if note.time <= at { Played::Hit } else { Played::Waiting },
         )
+    }
+
+    /// The hit effects shown at song time `at` while the song plays at `rate` times its speed, from the hits
+    /// `hits` (D317). A hit of a note that is not in the scene, or with a `from` or `to` that is not a number,
+    /// leaves no effect, and neither does an invalid `rate`. Effects are listed in the order of `hits`, then by
+    /// when they were left.
+    #[must_use]
+    pub fn effects(&self, at: f64, rate: f64, hits: &[Hit]) -> Vec<DrawnEffect> {
+        let mut effects = Vec::new();
+        if !(rate.is_finite() && rate > 0.0 && at.is_finite()) {
+            return effects;
+        }
+        for hit in hits {
+            if let Some(&(line, index)) = self.places.get(&hit.note) {
+                self.push_effects(&mut effects, at, rate, line, index, hit);
+            }
+        }
+        effects
+    }
+
+    /// The hit effects shown at song time `at` in auto play at `rate` times the song's speed: every note but a
+    /// fake one is hit Perfect at its time, and a Hold held from its time to its end.
+    #[must_use]
+    pub fn auto_effects(&self, at: f64, rate: f64) -> Vec<DrawnEffect> {
+        let mut effects = Vec::new();
+        if !(rate.is_finite() && rate > 0.0 && at.is_finite()) {
+            return effects;
+        }
+        let life = HIT_EFFECT_DURATION * rate;
+        for (line, scene) in self.lines.iter().enumerate() {
+            let notes = &self.playfield.lines[line].notes;
+            for note in &scene.notes {
+                if notes[note.index].is_fake || note.time > at || note.end_time.max(note.time) + life <= at {
+                    continue;
+                }
+                let hit = Hit {
+                    note: notes[note.index].id,
+                    is_perfect: true,
+                    from: note.time,
+                    to: note.end_time,
+                };
+                self.push_effects(&mut effects, at, rate, line, note.index, &hit);
+            }
+        }
+        effects
+    }
+
+    fn push_effects(&self, effects: &mut Vec<DrawnEffect>, at: f64, rate: f64, line: usize, index: usize, hit: &Hit) {
+        if !(hit.from.is_finite() && !hit.to.is_nan()) {
+            return;
+        }
+        let note = &self.playfield.lines[line].notes[index];
+        let life = HIT_EFFECT_DURATION * rate;
+        let mut left = hit.from;
+        if note.kind == LineNoteKind::Hold {
+            // Skip the effects that are already gone, so a long Hold costs no more late in it.
+            let interval = HOLD_EFFECT_INTERVAL * rate;
+            let end = hit.to.min(at);
+            let first = ((at - life - hit.from) / interval).floor().max(0.0);
+            left = hit.from + first * interval;
+            while left < end || left == hit.from && left <= at {
+                self.push_effect(effects, at, life, line, note.id, note.position_x, note.side, left, hit);
+                left += interval;
+            }
+        } else {
+            self.push_effect(effects, at, life, line, note.id, note.position_x, note.side, left, hit);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_effect(
+        &self,
+        effects: &mut Vec<DrawnEffect>,
+        at: f64,
+        life: f64,
+        line: usize,
+        id: ObjectId,
+        along: f64,
+        side: LineSide,
+        left: f64,
+        hit: &Hit,
+    ) {
+        let progress = (at - left) / life;
+        if !(0.0..1.0).contains(&progress) {
+            return;
+        }
+        let beat = Rational::from_f64_decimal(self.timeline.beat_at(left)).unwrap_or(Rational::ZERO);
+        let pose = self.poser.pose(line, beat);
+        let (x, y) = pose.point(along, 0.0);
+        let turn = if side == LineSide::Below { 180.0 } else { 0.0 };
+        effects.push(DrawnEffect {
+            line,
+            id,
+            x,
+            y,
+            rotation: pose.rotation + turn,
+            is_perfect: hit.is_perfect,
+            progress,
+        });
     }
 
     fn frame_with(&self, at: f64, played: impl Fn(&JudgeLine, &SceneNote) -> Played) -> Frame {
