@@ -2430,6 +2430,51 @@ fn judge_scores_auto_play_and_recorded_runs() {
 }
 
 #[test]
+fn judge_scores_a_converted_run_by_the_source_notes() {
+    let rpe = samples().join("rpe/features/chart.json");
+    let simai = samples().join("simai/features");
+    let json = |arguments: &[&str]| {
+        let mut all = vec!["--json", "judge"];
+        all.extend_from_slice(arguments);
+        let output = urg(&all);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        serde_json::from_slice::<Value>(&output.stdout).expect("JSON")
+    };
+    let on_lines = json(&[path(&simai), "--playfield", "lines"]);
+    assert_eq!(on_lines["playfield"], "lines");
+    assert_eq!(on_lines["source"]["playfield"], "ring");
+    assert_eq!(on_lines["source"]["unplayed"], 0);
+    assert_eq!(on_lines["source"]["score"]["full_combo"], "all_perfect_plus");
+    let source_combo = on_lines["source"]["score"]["max_combo"].as_u64();
+    let mixed = json(&[path(&simai), "--playfield", "lines", "--end-weight", "2"]);
+    assert_eq!(mixed["source"]["end_weight"], 2);
+    // In the mixed way each Drag of a slide path counts in the combo, as on the judgment lines.
+    assert_eq!(mixed["source"]["score"]["max_combo"], on_lines["score"]["max_combo"]);
+    assert!(mixed["source"]["score"]["max_combo"].as_u64() > source_combo);
+    let on_ring = json(&[path(&rpe), "--playfield", "ring", "--spread", "0.04"]);
+    assert_eq!(on_ring["playfield"], "ring");
+    assert_eq!(on_ring["source"]["playfield"], "lines");
+    assert!(on_ring["source"]["score"]["score"].as_u64() < Some(1_000_000));
+    let text = urg(&["judge", path(&rpe), "--playfield", "ring"]);
+    let text = String::from_utf8_lossy(&text.stdout);
+    assert!(
+        text.contains("SSS+") && text.contains("Source chart chart: 1000000 points"),
+        "{text}"
+    );
+    // The chart's own playfield has no source notes to score by.
+    assert!(json(&[path(&rpe), "--playfield", "lines"]).get("source").is_none());
+    for wrong in [
+        &["--end-weight", "2"][..],
+        &["--playfield", "ring", "--end-weight", "2"][..],
+        &["--end-weight", "0"][..],
+    ] {
+        let mut arguments = vec!["judge", path(&rpe)];
+        arguments.extend_from_slice(wrong);
+        assert!(!urg(&arguments).status.success(), "{wrong:?}");
+    }
+}
+
+#[test]
 fn frame_draws_a_recorded_run() {
     let dir = tempfile::tempdir().expect("a temporary folder");
     let none = dir.path().join("none.json");

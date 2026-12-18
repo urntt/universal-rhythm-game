@@ -1,4 +1,5 @@
-//! `urg judge`: judges a run of a chart from its inputs, or auto play, and reports the result (D326).
+//! `urg judge`: judges a run of a chart from its inputs, or auto play, and reports the result (D326), also against
+//! the chart it was converted from (D328).
 
 use std::collections::HashMap;
 use std::io::Read as _;
@@ -7,6 +8,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use serde_json::{Value, json};
+use urg_converter::Report;
+use urg_gameplay::cross::{self, Path as SlidePath, Scoring};
 use urg_gameplay::replay::{Input, KeyInput, humanize, play};
 use urg_gameplay::{falling, ring};
 use urg_renderer::Played;
@@ -125,6 +128,16 @@ pub struct Outcome {
     pub json: Value,
     /// The result as `urg judge` prints it.
     pub text: String,
+    /// The judgments of the run.
+    pub judged: Judged,
+}
+
+/// The judgments of a run, by the playfield it was played on.
+pub enum Judged {
+    /// The run was played on judgment lines.
+    Lines(Vec<falling::Judgment>),
+    /// The run was played on the ring.
+    Ring(Vec<ring::Judgment>),
 }
 
 impl JudgeArgs {
@@ -155,26 +168,31 @@ impl JudgeArgs {
         Ok(())
     }
 
-    /// Judges a run of `chart`, and writes the inputs it judged to `--record`.
+    /// Judges a run of `chart` on its judgment lines when `is_lines` is `Some(true)`, on its ring when it is
+    /// `Some(false)` and on the first of the two it has when it is `None`, and writes the inputs it judged to
+    /// `--record`.
     ///
     /// # Errors
     ///
-    /// Returns an error for inputs that cannot be read or that the judge refuses, and a record that cannot be
-    /// written.
-    pub fn judge(&self, chart: &Chart) -> Result<Outcome> {
-        if chart.lines.is_some() {
+    /// Returns an error for a chart without that playfield, inputs that cannot be read or that the judge refuses,
+    /// and a record that cannot be written.
+    pub fn judge(&self, chart: &Chart, is_lines: Option<bool>) -> Result<Outcome> {
+        let is_lines = is_lines.unwrap_or(chart.lines.is_some());
+        if is_lines && chart.lines.is_some() {
             let limits = falling::Limits::PHIRA.scaled(self.windows);
             let mut judge = falling::KeyJudge::with_zones(chart, self.rate, limits, 1)?;
             let inputs = self.run(&mut judge, |judge| judge.auto_inputs())?;
             judge.finish();
             self.write_record(&inputs)?;
             Ok(lines_outcome(chart, &judge))
-        } else if chart.ring.is_some() {
+        } else if !is_lines && chart.ring.is_some() {
             let mut judge = ring::KeyJudge::with_rules(chart, self.rate, self.schemes(), self.rules())?;
             let inputs = self.run(&mut judge, |judge| judge.auto_inputs())?;
             judge.finish();
             self.write_record(&inputs)?;
             Ok(ring_outcome(chart, &judge))
+        } else if is_lines {
+            bail!("chart `{}` has no judgment lines to judge", chart.id)
         } else {
             bail!("chart `{}` has no judgment lines or ring notes to judge", chart.id)
         }
@@ -379,31 +397,7 @@ fn read_inputs(path: &Path) -> Result<Vec<Input>> {
 
 fn lines_outcome(chart: &Chart, judge: &falling::KeyJudge) -> Outcome {
     let score = judge.score();
-    let (early, late) = score.early_late();
-    let count = |grade| score.count(grade);
-    let status = match score.status() {
-        falling::Status::AllPerfect => "All Perfect",
-        falling::Status::FullCombo => "Full Combo",
-        falling::Status::Broken => "no full combo",
-    };
-    let text = format!(
-        concat!(
-            "Chart {id}: {score} points, accuracy {accuracy:.2}%, {status}\n",
-            "  Perfect {perfect}, Good {good}, Bad {bad}, Miss {miss} (early {early}, late {late}), ",
-            "max combo {max_combo}\n"
-        ),
-        id = chart.id,
-        score = score.score(),
-        accuracy = score.accuracy() * 100.0,
-        status = status,
-        perfect = count(falling::Grade::Perfect),
-        good = count(falling::Grade::Good),
-        bad = count(falling::Grade::Bad),
-        miss = count(falling::Grade::Miss),
-        early = early,
-        late = late,
-        max_combo = score.max_combo(),
-    );
+    let text = lines_text(&format!("Chart {}", chart.id), &score);
     let judgments: Vec<Value> = judge
         .judgments()
         .iter()
@@ -420,57 +414,65 @@ fn lines_outcome(chart: &Chart, judge: &falling::KeyJudge) -> Outcome {
     let json = json!({
         "chart": chart.id,
         "playfield": "lines",
-        "score": {
-            "score": score.score(),
-            "accuracy": score.accuracy(),
-            "max_combo": score.max_combo(),
-            "perfect": count(falling::Grade::Perfect),
-            "good": count(falling::Grade::Good),
-            "bad": count(falling::Grade::Bad),
-            "miss": count(falling::Grade::Miss),
-            "early": early,
-            "late": late,
-            "status": score.status(),
-        },
+        "score": lines_json(&score),
         "judgments": judgments,
     });
-    Outcome { json, text }
+    Outcome {
+        json,
+        text,
+        judged: Judged::Lines(judge.judgments().to_vec()),
+    }
+}
+
+/// A judgment-line score in two lines of text, the first opening with `heading`.
+fn lines_text(heading: &str, score: &falling::Score) -> String {
+    let (early, late) = score.early_late();
+    let count = |grade| score.count(grade);
+    let status = match score.status() {
+        falling::Status::AllPerfect => "All Perfect",
+        falling::Status::FullCombo => "Full Combo",
+        falling::Status::Broken => "no full combo",
+    };
+    format!(
+        concat!(
+            "{heading}: {score} points, accuracy {accuracy:.2}%, {status}\n",
+            "  Perfect {perfect}, Good {good}, Bad {bad}, Miss {miss} (early {early}, late {late}), ",
+            "max combo {max_combo}\n"
+        ),
+        heading = heading,
+        score = score.score(),
+        accuracy = score.accuracy() * 100.0,
+        status = status,
+        perfect = count(falling::Grade::Perfect),
+        good = count(falling::Grade::Good),
+        bad = count(falling::Grade::Bad),
+        miss = count(falling::Grade::Miss),
+        early = early,
+        late = late,
+        max_combo = score.max_combo(),
+    )
+}
+
+fn lines_json(score: &falling::Score) -> Value {
+    let (early, late) = score.early_late();
+    let count = |grade| score.count(grade);
+    json!({
+        "score": score.score(),
+        "accuracy": score.accuracy(),
+        "max_combo": score.max_combo(),
+        "perfect": count(falling::Grade::Perfect),
+        "good": count(falling::Grade::Good),
+        "bad": count(falling::Grade::Bad),
+        "miss": count(falling::Grade::Miss),
+        "early": early,
+        "late": late,
+        "status": score.status(),
+    })
 }
 
 fn ring_outcome(chart: &Chart, judge: &ring::KeyJudge) -> Outcome {
     let score = judge.score();
-    let (fast, late) = score.fast_late();
-    let combo = score.full_combo().name().map_or("no full combo".to_owned(), title);
-    let groups = [
-        ("Critical Perfect", ring::Group::CriticalPerfect),
-        ("Perfect", ring::Group::Perfect),
-        ("Great", ring::Group::Great),
-        ("Good", ring::Group::Good),
-        ("Miss", ring::Group::Miss),
-    ]
-    .map(|(name, group)| format!("{name} {}", score.count_group(group)))
-    .join(", ");
-    let text = format!(
-        concat!(
-            "Chart {id}: {achievement:.4}% {rank}, {combo}\n",
-            "  DX score {dx} / {max_dx}, max combo {max_combo}\n",
-            "  {groups} (fast {fast}, late {late})\n"
-        ),
-        id = chart.id,
-        achievement = score.achievement(),
-        rank = score.rank().name().replace("_plus", "+").to_uppercase(),
-        combo = combo,
-        dx = score.dx_score(),
-        max_dx = score.max_dx_score(),
-        max_combo = score.max_combo(),
-        groups = groups,
-        fast = fast,
-        late = late,
-    );
-    let counts: serde_json::Map<String, Value> = ring::Grade::ALL
-        .iter()
-        .map(|&grade| (grade.name().to_owned(), json!(score.count(grade))))
-        .collect();
+    let text = ring_text(&format!("Chart {}", chart.id), &score);
     let judgments: Vec<Value> = judge
         .judgments()
         .iter()
@@ -493,21 +495,122 @@ fn ring_outcome(chart: &Chart, judge: &ring::KeyJudge) -> Outcome {
     let json = json!({
         "chart": chart.id,
         "playfield": "ring",
-        "score": {
-            "achievement": score.achievement(),
-            "classic_achievement": score.classic_achievement(),
-            "dx_score": score.dx_score(),
-            "max_dx_score": score.max_dx_score(),
-            "max_combo": score.max_combo(),
-            "rank": score.rank().name(),
-            "full_combo": score.full_combo().name(),
-            "counts": counts,
-            "fast": fast,
-            "late": late,
-        },
+        "score": ring_json(&score),
         "judgments": judgments,
     });
-    Outcome { json, text }
+    Outcome {
+        json,
+        text,
+        judged: Judged::Ring(judge.judgments().to_vec()),
+    }
+}
+
+/// A ring score in three lines of text, the first opening with `heading`.
+fn ring_text(heading: &str, score: &ring::Score) -> String {
+    let (fast, late) = score.fast_late();
+    let combo = score.full_combo().name().map_or("no full combo".to_owned(), title);
+    let groups = [
+        ("Critical Perfect", ring::Group::CriticalPerfect),
+        ("Perfect", ring::Group::Perfect),
+        ("Great", ring::Group::Great),
+        ("Good", ring::Group::Good),
+        ("Miss", ring::Group::Miss),
+    ]
+    .map(|(name, group)| format!("{name} {}", score.count_group(group)))
+    .join(", ");
+    format!(
+        concat!(
+            "{heading}: {achievement:.4}% {rank}, {combo}\n",
+            "  DX score {dx} / {max_dx}, max combo {max_combo}\n",
+            "  {groups} (fast {fast}, late {late})\n"
+        ),
+        heading = heading,
+        achievement = score.achievement(),
+        rank = score.rank().name().replace("_plus", "+").to_uppercase(),
+        combo = combo,
+        dx = score.dx_score(),
+        max_dx = score.max_dx_score(),
+        max_combo = score.max_combo(),
+        groups = groups,
+        fast = fast,
+        late = late,
+    )
+}
+
+fn ring_json(score: &ring::Score) -> Value {
+    let (fast, late) = score.fast_late();
+    let counts: serde_json::Map<String, Value> = ring::Grade::ALL
+        .iter()
+        .map(|&grade| (grade.name().to_owned(), json!(score.count(grade))))
+        .collect();
+    json!({
+        "achievement": score.achievement(),
+        "classic_achievement": score.classic_achievement(),
+        "dx_score": score.dx_score(),
+        "max_dx_score": score.max_dx_score(),
+        "max_combo": score.max_combo(),
+        "rank": score.rank().name(),
+        "full_combo": score.full_combo().name(),
+        "counts": counts,
+        "fast": fast,
+        "late": late,
+    })
+}
+
+/// Scores the run of `outcome` against `source`, the chart it was converted from with `report`, and adds that score
+/// to the outcome (D328): a run on judgment lines by the source ring's notes, or with `end_weight` in the mixed way,
+/// and a run on the ring by the source lines' notes ([`cross`]). The source notes that made no judged note are left
+/// out of the score and counted.
+pub fn add_source_score(outcome: &mut Outcome, source: &Chart, report: &Report, end_weight: Option<u32>) {
+    let origins: Vec<(ObjectId, ObjectId)> = report
+        .origins
+        .iter()
+        .chain(&report.merged)
+        .filter(|origin| origin.chart == source.id)
+        .map(|origin| (origin.note, origin.source))
+        .collect();
+    let heading = format!("Source chart {}", source.id);
+    let (playfield, score, text, unplayed) = match &outcome.judged {
+        Judged::Lines(judgments) => {
+            let paths: Vec<SlidePath<'_>> = report
+                .slide_points
+                .iter()
+                .filter(|path| path.chart == source.id)
+                .map(|path| SlidePath {
+                    source: path.source,
+                    track: path.track,
+                    points: &path.points,
+                })
+                .collect();
+            let scoring = end_weight.map_or(Scoring::Source, |end_weight| Scoring::Mixed { end_weight });
+            let played = cross::source_score(source, &origins, &paths, judgments, scoring);
+            let text = ring_text(&heading, &played.score);
+            ("ring", ring_json(&played.score), text, played.unplayed)
+        }
+        Judged::Ring(judgments) => {
+            let played = cross::line_source_score(source, &origins, judgments);
+            let text = lines_text(&heading, &played.score);
+            ("lines", lines_json(&played.score), text, played.unplayed)
+        }
+    };
+    outcome.text.push_str(&text);
+    if unplayed > 0 {
+        outcome.text.push_str(&format!(
+            "  {unplayed} judged parts of the source made no judged note and are left out\n"
+        ));
+    }
+    if let Value::Object(fields) = &mut outcome.json {
+        fields.insert(
+            "source".to_owned(),
+            json!({
+                "chart": source.id,
+                "playfield": playfield,
+                "end_weight": end_weight,
+                "score": score,
+                "unplayed": unplayed,
+            }),
+        );
+    }
 }
 
 /// `all_perfect_plus` as `All Perfect+`.

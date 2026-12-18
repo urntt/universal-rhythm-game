@@ -540,7 +540,8 @@ enum Command {
     },
     /// Judge a run of a chart, from its recorded inputs or from auto play, and print the score: Phira's full-screen
     /// key judgment for a judgment-line chart and MajdataPlay's key judgment for a ring chart. `--json` also lists
-    /// each judgment, for comparing a run under other rules or after a change to the chart.
+    /// each judgment, for comparing a run under other rules or after a change to the chart. With `--playfield` on a
+    /// chart of the other style, the run is played on the converted chart and scored by the source notes as well.
     Judge {
         /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
@@ -553,6 +554,17 @@ enum Command {
         /// Judge the chart with this ID instead of the first one with judgment lines or ring notes.
         #[arg(long)]
         chart: Option<String>,
+        /// The gameplay style to play. A chart without it is converted first, as `urg convert` would with the same
+        /// settings, and the run is also scored by the notes of the source; the chart's own style is played when
+        /// this is left out, judgment lines first.
+        #[arg(long, value_enum)]
+        playfield: Option<PlayfieldArg>,
+        /// Score a ring chart played on judgment lines in the mixed way: each Drag of a slide path counts in the
+        /// combo on its own, the two ends of a path weighing this much and every other Drag 1.
+        #[arg(long, value_name = "WEIGHT", value_parser = clap::value_parser!(u32).range(1..))]
+        end_weight: Option<u32>,
+        #[command(flatten)]
+        conversion: ConversionArgs,
         #[command(flatten)]
         run: judge::JudgeArgs,
     },
@@ -1192,27 +1204,66 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             format,
             level,
             chart,
+            playfield,
+            end_weight,
+            conversion,
             run,
         } => {
             run.check(input)?;
+            if end_weight.is_some() && *playfield != Some(PlayfieldArg::Lines) {
+                bail!("--end-weight scores a ring chart played on judgment lines; it needs --playfield lines");
+            }
             let loaded = load_level(input, *format, level.as_deref())?;
-            let charts = &loaded.document.charts;
+            let settings = conversion.settings(None, None)?;
+            let mut diagnostics = loaded.diagnostics.clone();
+            let (mut document, report) = match playfield {
+                Some(playfield) => {
+                    let (document, mut report) =
+                        urg_converter::convert_with(&loaded.document, Target::from(*playfield), &settings.options())
+                            .context("cannot convert the chart to judge it")?;
+                    report.locate(&loaded.source_map);
+                    (document, Some(report))
+                }
+                None => (loaded.document.clone(), None),
+            };
+            diagnostics.extend(settings.mods().apply(&mut document, Format::Urc)?);
+            let has_playfield = |candidate: &urg_urc::Chart| match playfield {
+                Some(PlayfieldArg::Lines) => candidate.lines.is_some(),
+                Some(PlayfieldArg::Ring) => candidate.ring.is_some(),
+                None => candidate.lines.is_some() || candidate.ring.is_some(),
+            };
             let picked = match chart {
-                Some(id) => charts
+                Some(id) => document
+                    .charts
                     .iter()
                     .find(|candidate| &candidate.id == id)
                     .ok_or_else(|| anyhow::anyhow!("no chart has the ID `{id}`"))?,
-                None => charts
+                None => document
+                    .charts
                     .iter()
-                    .find(|candidate| candidate.lines.is_some() || candidate.ring.is_some())
+                    .find(|candidate| has_playfield(candidate))
                     .ok_or_else(|| anyhow::anyhow!("no chart has judgment lines or ring notes to judge"))?,
             };
-            let outcome = run.judge(picked)?;
+            let is_lines = playfield.map(|playfield| playfield == PlayfieldArg::Lines);
+            let mut outcome = run.judge(picked, is_lines)?;
+            // Only a chart the conversion gave the playfield it is played on has source notes to score by.
+            let source = loaded.document.charts.iter().find(|source| source.id == picked.id);
+            if let (Some(report), Some(source), Some(is_lines)) = (&report, source, is_lines)
+                && (if is_lines {
+                    source.lines.is_none()
+                } else {
+                    source.ring.is_none()
+                })
+            {
+                judge::add_source_score(&mut outcome, source, report, *end_weight);
+            } else if end_weight.is_some() {
+                bail!("--end-weight needs a ring chart converted to judgment lines");
+            }
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&outcome.json)?);
             } else {
                 print!("{}", outcome.text);
-                print_diagnostics(&loaded.diagnostics);
+                print_diagnostics(&diagnostics);
             }
             Ok(ExitCode::SUCCESS)
         }
