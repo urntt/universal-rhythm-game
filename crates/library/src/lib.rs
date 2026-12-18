@@ -16,6 +16,7 @@
 //!     name: name.to_owned(),
 //!     level: String::new(),
 //!     constant: Some(constant),
+//!     color: None,
 //!     designer: "Mira".to_owned(),
 //!     playfields: vec![Playfield::Ring],
 //!     bpm_min: 150.0,
@@ -107,6 +108,9 @@ pub struct Level {
     /// The level as a number, such as 13.8, for a range filter and the level sort. `None` when the package gives
     /// no number; a level without one fails a range filter.
     pub constant: Option<f64>,
+    /// The color the chart is shown in, as red, green and blue, when it gives one (D274).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
     /// The chart designer.
     pub designer: String,
     /// The playfields the chart was written for. Any chart can be played on either playfield through conversion;
@@ -121,7 +125,8 @@ pub struct Level {
 }
 
 impl Level {
-    /// The level of `chart`, with the constant read from its level when the level is a plain number such as `13.7`.
+    /// The level of `chart`, with the chart's own constant and color (D274), or else the constant read from its level
+    /// when the level is a plain number such as `13.7`.
     pub fn of(chart: &Chart) -> Self {
         let tempo = chart.timing.tempo.changes();
         let bpms = || tempo.iter().map(|change| change.bpm.to_f64());
@@ -138,11 +143,11 @@ impl Level {
             name: chart.name.clone(),
             level: chart.level.clone(),
             constant: chart
-                .level
-                .trim()
-                .parse::<f64>()
-                .ok()
+                .constant
+                .map(|constant| constant.to_f64())
+                .or_else(|| chart.level.trim().parse::<f64>().ok())
                 .filter(|constant| constant.is_finite()),
+            color: chart.color,
             designer: chart.designer.clone(),
             playfields,
             bpm_min: bpms().fold(f64::INFINITY, f64::min),

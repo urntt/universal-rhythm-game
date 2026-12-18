@@ -11,6 +11,7 @@ fn level(hash: &str, name: &str, constant: Option<f64>, playfield: Playfield) ->
         name: name.to_owned(),
         level: String::new(),
         constant,
+        color: None,
         designer: format!("{name} designer"),
         playfields: vec![playfield],
         bpm_min: 120.0,
@@ -278,6 +279,20 @@ fn a_plain_number_level_is_the_constant() {
     assert_eq!(Level::of(&chart).constant, None);
     chart.level = "inf".to_owned();
     assert_eq!(Level::of(&chart).constant, None);
+    assert_eq!(Level::of(&chart).color, None);
+}
+
+#[test]
+fn a_chart_constant_and_color_come_before_the_level_text() {
+    let mut chart = Chart::new("c", urg_core::Rational::from_integer(120));
+    chart.level = "13".to_owned();
+    chart.constant = Some(urg_core::Rational::new(137, 10).unwrap());
+    chart.color = Some([200, 40, 160]);
+    let level = Level::of(&chart);
+    assert_eq!((level.constant, level.color), (Some(13.7), Some([200, 40, 160])));
+    // A card without a color reads as before.
+    let json = serde_json::to_value(Level { color: None, ..level }).unwrap();
+    assert!(json.get("color").is_none());
 }
 
 #[test]
