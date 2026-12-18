@@ -36,14 +36,14 @@
 //! ```
 //!
 //! [`stress`] generates charts for benchmarks, and [`versions`] decides when to autosave, which automatic backups to
-//! rotate out and which version to offer for recovery. [`sync`] keeps a note mapped to another playfield in step
-//! with its source, one attribute at a time, [`compare`] lists what differs between two versions,
-//! [`clipboard`] copies selected notes and lines from one chart into another, [`area`] selects the notes in a
-//! stretch of the timeline, and [`overlay`] places the notes of other difficulties over the chart being edited.
-//! [`snap`] keeps placed and dragged notes on a grid of beat divisions. [`workbench`] brings back the selection, the
-//! cursor and the zoom after a test playback or a test play. [`templates`] keeps animations, effects and presentation sections for reuse, with the parameters their
-//! maker lets others choose. [`notes`] builds new kinds of notes from basic interactions, with their constraints and
-//! how their stages are scored.
+//! rotate out and which version to offer for recovery. [`sync`] keeps a note mapped to another playfield in step with
+//! its source, one attribute at a time, [`compare`] lists what differs between two versions, [`clipboard`] copies
+//! selected notes and lines from one chart into another, [`area`] selects the notes in a stretch of the timeline, and
+//! [`overlay`] places the notes of other difficulties over the chart being edited. [`snap`] keeps placed and dragged
+//! notes on a grid of beat divisions. [`workbench`] brings back the selection, the cursor and the zoom after a test
+//! playback or a test play. [`templates`] keeps animations, effects and presentation sections for reuse, with the
+//! parameters their maker lets others choose. [`notes`] builds new kinds of notes from basic interactions, with their
+//! constraints and how their stages are scored.
 //!
 //! The history can be browsed and jumped through with [`Project::go_to`], kept within a number of steps and a size,
 //! and saved with [`Project::save_history`] to carry on undoing after the project is closed and opened again

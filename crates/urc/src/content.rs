@@ -304,7 +304,8 @@ mod tests {
             chart(&format!(
                 r#"{{"id": "x", {TEMPO}, "lines": {{"canvas_width": 1350, "canvas_height": 900, "lines": [
                     {{"id": {first}, "name": "{name}", "notes": [
-                        {{"id": 5, "kind": "tap", "beat": "1", "end_beat": "1", "position_x": 0, "speed": 1, "size": {size},
+                        {{"id": 5, "kind": "tap", "beat": "1", "end_beat": "1", "position_x": 0,
+                          "speed": 1, "size": {size},
                           "y_offset": 0, "visible_time": 999, "alpha": 255, "hitsound": "{name}.wav"}}]}},
                     {{"id": {second}, "parent": {first}, "z_order": 3, "extended": {{"color": [{color}]}}}}]}}}}"#
             ))

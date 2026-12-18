@@ -385,7 +385,8 @@ fn translations_keep_the_shape_of_the_chinese_text() {
 
 #[test]
 fn shapes_count_blocks_items_code_and_files() {
-    let text = "Intro with [a](a.md#x) and [web](https://example.com).\n\n## Part\n\n1. One\n2. Two\n\n```bash\nls # not a heading\n```\n";
+    let text = "Intro with [a](a.md#x) and [web](https://example.com).\n\n## Part\n\n1. One\n2. Two\n\n\
+                ```bash\nls # not a heading\n```\n";
     let sections = shapes(text);
     assert_eq!(sections.len(), 2);
     assert_eq!(

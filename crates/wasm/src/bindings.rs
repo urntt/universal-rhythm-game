@@ -1973,10 +1973,10 @@ impl JsChart {
         serde_json::to_string(&self.0.leave_preview(preview)).map_err(|error| js_error(&error.into()))
     }
 
-    /// Mirrors or rotates the chart with the ID `chart`, or the first chart, as one undoable step called `label`. `transform` is JSON such as
-    /// `{"kind": "mirror_left_right"}`, `{"kind": "mirror_up_down"}` or `{"kind": "rotate", "steps": 2}` (eighths of a
-    /// circle clockwise; line charts take only half circles). Returns JSON `{"raw_notes"}`, the ring notes kept as
-    /// source text that did not move.
+    /// Mirrors or rotates the chart with the ID `chart`, or the first chart, as one undoable step called `label`.
+    /// `transform` is JSON such as `{"kind": "mirror_left_right"}`, `{"kind": "mirror_up_down"}` or `{"kind": "rotate",
+    /// "steps": 2}` (eighths of a circle clockwise; line charts take only half circles). Returns JSON `{"raw_notes"}`,
+    /// the ring notes kept as source text that did not move.
     pub fn transform(&mut self, label: &str, transform: &str, chart: Option<String>) -> Result<String, JsError> {
         let transform =
             serde_json::from_str(transform).map_err(|error| js_error(&crate::ApiError::TransformJson(error)))?;

@@ -258,8 +258,8 @@ impl Ord for Timer {
 pub struct KeyJudge {
     /// Sorted by time, then by line, then by place in the line.
     notes: Vec<Note>,
-    /// The Taps and Holds of each zone, and last those of any zone, in order. Judging is always in this order, so those before `next_head` are
-    /// all judged.
+    /// The Taps and Holds of each zone, and last those of any zone, in order. Judging is always in this order, so those
+    /// before `next_head` are all judged.
     heads: Vec<Vec<usize>>,
     next_head: Vec<usize>,
     /// The Drags and Flicks of each zone and of any zone in order, for finding the ones a new press catches.

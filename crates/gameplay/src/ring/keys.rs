@@ -96,13 +96,13 @@ pub enum SlideScheme {
     /// it grades a Hold whose head was a Critical Perfect, and below 5% the path is a Miss.
     #[serde(rename = "hold")]
     HoldAnyKey,
-    /// The keys of the areas the path runs through, A and B areas by their number, are pressed in order, or held
-    /// down as the path reaches them, from the time of the slide on. The center has no key and is skipped. The path
-    /// is graded by when its last key goes down against the time the star reaches its last area, and a path not
-    /// done 36 frames after the star reaches its end is a Good when only its last key is left and a Miss otherwise. A fan (Simai `w`)
-    /// that ends the slide is three lines, to the key before its end, its end and the key after, as MajdataPlay
-    /// judges it: each line is followed on its own, the path is done when all three are, and it is a Good when
-    /// late only if each line has at most its last key left. A fan earlier in a connected slide is followed along
+    /// The keys of the areas the path runs through, A and B areas by their number, are pressed in order, or held down
+    /// as the path reaches them, from the time of the slide on. The center has no key and is skipped. The path is
+    /// graded by when its last key goes down against the time the star reaches its last area, and a path not done 36
+    /// frames after the star reaches its end is a Good when only its last key is left and a Miss otherwise. A fan
+    /// (Simai `w`) that ends the slide is three lines, to the key before its end, its end and the key after, as
+    /// MajdataPlay judges it: each line is followed on its own, the path is done when all three are, and it is a Good
+    /// when late only if each line has at most its last key left. A fan earlier in a connected slide is followed along
     /// its middle line.
     #[serde(rename = "keys")]
     Keys,
@@ -790,8 +790,8 @@ impl KeyJudge {
     /// are not given to the judge, so they score nothing and cause no Miss. When play reaches the pause point again,
     /// this tells the judge which keys the player holds there. Keys that are no longer down are released. Keys that
     /// went down count as held, so a Hold, Touch Hold or slide path caught again goes on and a mine Hold whose key is
-    /// down goes off (a mine that any key plays goes off only on a press), but they are not presses and hit no Tap, Hold head, slide head or Touch. Judgments made before
-    /// the pause stay as they were.
+    /// down goes off (a mine that any key plays goes off only on a press), but they are not presses and hit no Tap,
+    /// Hold head, slide head or Touch. Judgments made before the pause stay as they were.
     ///
     /// # Errors
     ///

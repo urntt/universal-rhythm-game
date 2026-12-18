@@ -259,10 +259,10 @@ impl Timeline {
             )
     }
 
-    /// The measure lines around a stretch from `from` to `to`, in song seconds, with `before` more measures in
-    /// front and `after` more behind: the last measure line at or before `from`, and the first at or after `to`,
-    /// at least one measure later. A practice loop over a stretch of mistakes then starts and ends on the beat, with time to come in. Ends given
-    /// the wrong way round are taken in order; ends that are not finite come back as they were.
+    /// The measure lines around a stretch from `from` to `to`, in song seconds, with `before` more measures in front
+    /// and `after` more behind: the last measure line at or before `from`, and the first at or after `to`, at least one
+    /// measure later. A practice loop over a stretch of mistakes then starts and ends on the beat, with time to come
+    /// in. Ends given the wrong way round are taken in order; ends that are not finite come back as they were.
     pub fn measures_around(&self, from: f64, to: f64, before: u32, after: u32) -> (f64, f64) {
         if !from.is_finite() || !to.is_finite() {
             return (from, to);

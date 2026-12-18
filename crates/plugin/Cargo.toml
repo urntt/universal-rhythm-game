@@ -1,7 +1,9 @@
 [package]
 name = "urg-plugin"
 version = "0.1.0-alpha.1"
-description = "Plugin packages for Universal Rhythm Game: reading packages, manifests, permissions, dependencies and load order."
+description = """
+Plugin packages for Universal Rhythm Game: reading packages, manifests, permissions, dependencies \
+and load order."""
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
@@ -20,7 +22,8 @@ zip.workspace = true
 tempfile.workspace = true
 
 [features]
-# Implements `schemars::JsonSchema` for `urg_plugin::package::Description`, to generate the JSON Schema of `plugin.json`.
+# Implements `schemars::JsonSchema` for `urg_plugin::package::Description`, to generate the JSON Schema of
+# `plugin.json`.
 schema = ["dep:schemars"]
 
 [lints]

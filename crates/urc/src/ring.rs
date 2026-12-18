@@ -644,7 +644,10 @@ mod tests {
         let json = serde_json::to_string(&note).unwrap();
         assert_eq!(
             json,
-            r#"{"id":3,"beat":"2","type":"hold","key":4,"duration":{"fixed_tempo":{"beats":"1","bpm":"120"}},"modifiers":{"is_break":true}}"#
+            concat!(
+                r#"{"id":3,"beat":"2","type":"hold","key":4,"duration":{"fixed_tempo":{"beats":"1","bpm":"120"}},"#,
+                r#""modifiers":{"is_break":true}}"#
+            )
         );
         let back: RingNote = serde_json::from_str(&json).unwrap();
         assert_eq!(back, note);

@@ -137,9 +137,10 @@ assert.match(chart.diffText(lines), /added, \d+ removed, \d+ changed\.$/);
 const edited = urg.Chart.read(simai);
 const master = JSON.parse(edited.toUrcJson()).charts[0];
 const first = master.ring.notes[0];
-assert.equal(edited.edit("Remove a note", JSON.stringify([{ edit: "remove_ring_note", chart: master.id, id: first.id }])), "[]");
+const removeFirst = JSON.stringify([{ edit: "remove_ring_note", chart: master.id, id: first.id }]);
+assert.equal(edited.edit("Remove a note", removeFirst), "[]");
 assert.equal(JSON.parse(edited.toUrcJson()).charts[0].ring.notes.length, master.ring.notes.length - 1);
-assert.throws(() => edited.edit("Again", JSON.stringify([{ edit: "remove_ring_note", chart: master.id, id: first.id }])), /no ring note/);
+assert.throws(() => edited.edit("Again", removeFirst), /no ring note/);
 assert.throws(() => edited.edit("Bad", "[{}]"), /invalid edits/);
 assert.deepEqual(JSON.parse(edited.history()), { undo: ["Remove a note"], redo: [] });
 assert.equal(edited.undo(), "Remove a note");
@@ -162,7 +163,9 @@ edited.free();
 
 // Mirrors and rotations are undoable steps too.
 const turned = urg.Chart.read(simai);
-assert.deepEqual(JSON.parse(turned.transform("Mirror", JSON.stringify({ kind: "mirror_left_right" }))), { raw_notes: 0 });
+assert.deepEqual(JSON.parse(turned.transform("Mirror", JSON.stringify({ kind: "mirror_left_right" }))), {
+    raw_notes: 0,
+});
 assert.ok(JSON.parse(turned.diff(urg.Chart.read(simai))).entries.length > 0);
 assert.equal(turned.undo(), "Mirror");
 assert.throws(() => turned.transform("Bad", "{}"), /invalid transform/);
@@ -373,7 +376,10 @@ assert.equal(pacer.pass(), "faster");
 assert.equal(pacer.rate, 0.75);
 assert.equal(pacer.fail(), "slower");
 assert.equal(pacer.streak, 0);
-assert.throws(() => new urg.Pacer(JSON.stringify({ start: 2, target: 1, step: 0.25, slowest: 0.5, passes: 1 })), /slowest/);
+assert.throws(
+    () => new urg.Pacer(JSON.stringify({ start: 2, target: 1, step: 0.25, slowest: 0.5, passes: 1 })),
+    /slowest/,
+);
 pacer.free();
 const clicks = JSON.parse(timeline.clicks(0, 3, 2));
 assert.ok(clicks.length > 0 && clicks.every((click) => ["measure", "beat", "subdivision"].includes(click.accent)));
@@ -534,7 +540,10 @@ history.free();
 const notes = timed.notes();
 assert.equal(notes.count, 2);
 assert.equal(notes.end, 2.5);
-assert.deepEqual(JSON.parse(notes.overlapping(2, 2)).map((span) => [span.start, span.end, span.line]), [[1.5, 2.5, null]]);
+assert.deepEqual(
+    JSON.parse(notes.overlapping(2, 2)).map((span) => [span.start, span.end, span.line]),
+    [[1.5, 2.5, null]],
+);
 assert.deepEqual(Array.from(notes.density(1)), [0, 2, 0]);
 assert.throws(() => timed.notes("nope"), /no chart/);
 assert.deepEqual(JSON.parse(timed.moments()).map((moment) => moment.tag), ["note.tap", "note.hold"]);
@@ -693,12 +702,22 @@ assert.throws(() => urg.Chart.read(simai).ringJudge(1, "tap", "auto"), /touch sc
 assert.ok(urg.Chart.read(simai).ringJudge(1, "any", "keys").partCount > 0);
 assert.throws(() => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, "arcade"), /judge mode/);
 assert.ok(urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, "classic").partCount > 0);
-assert.throws(() => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, "lanes"), /buttons scheme/);
+assert.throws(
+    () => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, "lanes"),
+    /buttons scheme/,
+);
 assert.ok(urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, "any").partCount > 0);
-assert.throws(() => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, "strict"), /strictness/);
+assert.throws(
+    () => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, "strict"),
+    /strictness/,
+);
 assert.ok(urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, "maji").partCount > 0);
-assert.throws(() => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, undefined, 0), /windows/);
-assert.ok(urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, undefined, 1.5).partCount > 0);
+assert.throws(
+    () => urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, undefined, 0),
+    /windows/,
+);
+const widerRing = urg.Chart.read(simai).ringJudge(1, "auto", "auto", undefined, undefined, undefined, undefined, 1.5);
+assert.ok(widerRing.partCount > 0);
 assert.throws(() => urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, undefined, undefined, -1), /windows/);
 const ring = urg.Chart.read(simai).ringJudge(1, "keys", "hold");
 assert.ok(ring.partCount > 0);

@@ -70,18 +70,23 @@ jobs:
         run: |
           mkdir -p fuzz/corpus/${{ matrix.target }}
           for seed in ${{ matrix.seeds }}; do cp "$seed" fuzz/corpus/${{ matrix.target }}/; done
+          urg="cargo run -q --locked -p urg-cli --"
+          simai=tests/samples/simai/features/maidata.txt
+          rpe=tests/samples/rpe/features/chart.json
           if [ "${{ matrix.target }}" = urc ]; then
-            cargo run -q --locked -p urg-cli -- import tests/samples/simai/features/maidata.txt -o fuzz/corpus/urc/simai.json
-            cargo run -q --locked -p urg-cli -- import tests/samples/rpe/features/chart.json -o fuzz/corpus/urc/rpe.json
+            $urg import "$simai" -o fuzz/corpus/urc/simai.json
+            $urg import "$rpe" -o fuzz/corpus/urc/rpe.json
           fi
           if [ "${{ matrix.target }}" = packages ]; then
-            cargo run -q --locked -p urg-cli -- convert tests/samples/simai/features/maidata.txt --to adx -o fuzz/corpus/packages/chart.adx
-            cargo run -q --locked -p urg-cli -- convert tests/samples/rpe/features/chart.json --to pez -o fuzz/corpus/packages/chart.pez
-            cargo run -q --locked -p urg-cli -- convert tests/samples/simai/features/maidata.txt --to urc -o fuzz/corpus/packages/chart.urc
+            $urg convert "$simai" --to adx -o fuzz/corpus/packages/chart.adx
+            $urg convert "$rpe" --to pez -o fuzz/corpus/packages/chart.pez
+            $urg convert "$simai" --to urc -o fuzz/corpus/packages/chart.urc
           fi
       - name: Fuzz
         working-directory: fuzz
-        run: cargo fuzz run --target x86_64-unknown-linux-gnu ${{ matrix.target }} corpus/${{ matrix.target }} -- -max_total_time=${{ inputs.seconds || '300' }} -rss_limit_mb=2048
+        run: >-
+          cargo fuzz run --target x86_64-unknown-linux-gnu ${{ matrix.target }} corpus/${{ matrix.target }}
+          -- -max_total_time=${{ inputs.seconds || '300' }} -rss_limit_mb=2048
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

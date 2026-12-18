@@ -1,7 +1,9 @@
 [package]
 name = "urg-resources"
 version = "0.1.0-alpha.1"
-description = "Skins and resource packs for Universal Rhythm Game: presets, priority, colors, themes, `.urs` and Phira packs."
+description = """
+Skins and resource packs for Universal Rhythm Game: presets, priority, colors, themes, `.urs` and \
+Phira packs."""
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
@@ -17,7 +19,8 @@ thiserror.workspace = true
 zip.workspace = true
 
 [features]
-# Implements `schemars::JsonSchema` for `urg_resources::urs::Description`, to generate the JSON Schema of `.urs` pack descriptions.
+# Implements `schemars::JsonSchema` for `urg_resources::urs::Description`, to generate the JSON Schema of `.urs`
+# pack descriptions.
 schema = ["dep:schemars"]
 
 [lints]

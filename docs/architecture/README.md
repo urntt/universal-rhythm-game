@@ -368,6 +368,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 | 回放 | `tests/tests/replay.rs`，在样谱上用同一组带时间戳的输入按事件驱动和 30、60、144、240、1000 Hz 的固定频率更新判定，核对每个音符的判定一致；按 VISION 的暂停例子检查暂停点按住时 Hold 与未暂停时判定相同、未按住时断开，暂停前的 Tap 不重复计分，记录下的输入重放后得到同样的结果 |
 | 编辑历史 | `crates/editor/tests/history.rs`，用 `proptest` 随机生成多步编辑，每步含增删改圆环音符、判定线及其音符、资源、谱面信息和变速，也含找不到对象的编辑。成功的步骤之后记下谱面，失败的步骤须让谱面和历史保持原样；音符和变速始终按拍位排序。最后逐步撤销，每一步都须回到之前记下的谱面，再逐步重做回到之后的谱面 |
 | 文档 | `tests/tests/docs.rs`，检查仓库中每个 Markdown 文档的围栏代码块都标注了语言，相对链接指向的文件存在，`#` 后的锚点对应目标文档中的标题或 `id`；README 和用户手册的英文译本与中文逐节对应，标题层级、段落数、列表项、代码块语言和链接到的仓库文件都相同 |
+| 代码风格 | `tests/tests/style.rs`，按贡献指南和 `.editorconfig` 检查手写的代码文件（Rust、JavaScript、TOML、YAML、着色器等，跳过 `target`、`corpus` 和生成的 `schemas`）：UTF-8 无 BOM、LF 换行、无制表符、无行尾空白、文件末尾有换行、每行不超过 120 个字符（按字符计） |
 | 健壮性 | `tests/tests/robustness.rs`，用固定种子随机损坏样谱，确认读取、校验、导出和转换都不崩溃，按原格式写出的文件能再读取，文本格式再读写一次结果不变 |
 | 模糊测试 | `fuzz/`，`cargo-fuzz` 目标 `simai`、`rpe`、`pec`、`pgr`、`pbc`、`ma2`、`urc`、`pez_info` 和 `packages`，由每周的 Fuzz 工作流运行 |
 | 性能基准 | `tests/benches/pipeline.rs`，用 `criterion` 测量生成的 20 和 200 小节谱面的 Simai 与各判定线格式读写、两个方向的转换（含每拍都在移动的判定线）和 URC JSON 读写与校验；两种长度相差十倍，耗时也应大致相差十倍 |
