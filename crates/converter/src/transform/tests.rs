@@ -1,9 +1,10 @@
+use std::collections::HashSet;
 use std::path::Path;
 
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::geometry::{self, Point};
-use urg_urc::line::LineSide;
+use urg_urc::line::{LineNote, LineNoteKind, LineSide};
 use urg_urc::ring::{Key, RingNoteKind, TouchArea, TouchGroup};
 use urg_urc::{Chart, ChartFormat, Document};
 
@@ -685,7 +686,7 @@ fn phrase_shuffle_keeps_a_phrase_going_while_a_hold_lasts() {
 }
 
 #[test]
-fn phrase_shuffle_never_splits_a_chord_and_leaves_line_charts() {
+fn phrase_shuffle_never_splits_a_chord() {
     let source = b"&inote_5=(120){4}1/5,2/6,3/7,E\n";
     let original = Simai.import(source).expect("the chart reads").document;
     let before = ordered_keys(&original.charts[0]);
@@ -697,11 +698,62 @@ fn phrase_shuffle_never_splits_a_chord_and_leaves_line_charts() {
             assert!(!symmetries_between(chord.0, chord.1).is_empty(), "seed {seed}");
         }
     }
-    let mut chart = sample("rpe/features/chart.json", &Rpe).charts.remove(0);
-    let lines = chart.clone();
-    assert_eq!(
-        super::phrase_shuffle(&mut chart, 1, super::DEFAULT_PHRASE_GAP),
-        super::Applied::default()
-    );
-    assert_eq!(chart, lines);
+}
+
+#[test]
+fn phrase_shuffle_mirrors_each_phrase_of_every_line_together() {
+    let mut chart = line_chart();
+    let lines = &mut chart.lines.as_mut().expect("a line chart").lines;
+    assert!(lines.len() >= 2, "the sample has two lines");
+    let template = lines
+        .iter()
+        .flat_map(|line| &line.notes)
+        .next()
+        .expect("a note")
+        .clone();
+    let note = |beat: i64, end: i64, x: f64, kind: LineNoteKind, is_fake: bool| LineNote {
+        kind,
+        beat: urg_core::Rational::from(beat),
+        end_beat: urg_core::Rational::from(end),
+        position_x: x,
+        is_fake,
+        ..template.clone()
+    };
+    // The first phrase: a tap on each line, then a hold on the first line with a tap on the second during it. The
+    // second phrase comes after a long rest. The fake note is decoration.
+    lines[0].notes = vec![
+        note(0, 0, 100.0, LineNoteKind::Tap, false),
+        note(1, 6, 200.0, LineNoteKind::Hold, false),
+        note(0, 0, 300.0, LineNoteKind::Tap, true),
+        note(40, 40, 150.0, LineNoteKind::Flick, false),
+    ];
+    lines[1].notes = vec![
+        note(0, 0, -50.0, LineNoteKind::Tap, false),
+        note(5, 5, 30.0, LineNoteKind::Drag, false),
+        note(40, 40, -120.0, LineNoteKind::Tap, false),
+    ];
+    let phrases: [&[(usize, usize)]; 2] = [&[(0, 0), (0, 1), (1, 0), (1, 1)], &[(0, 3), (1, 2)]];
+    let x = |chart: &Chart, (line, index): (usize, usize)| {
+        chart.lines.as_ref().expect("lines").lines[line].notes[index].position_x
+    };
+    let mut outcomes = HashSet::new();
+    for seed in 0..32 {
+        let mut shuffled = chart.clone();
+        let applied = super::phrase_shuffle(&mut shuffled, seed, super::DEFAULT_PHRASE_GAP);
+        assert_eq!(applied, super::Applied::default());
+        assert_eq!(x(&shuffled, (0, 2)), 300.0, "the fake note stays");
+        let mut mirrored = Vec::new();
+        for phrase in phrases {
+            let flips: Vec<bool> = phrase.iter().map(|&at| x(&shuffled, at) == -x(&chart, at)).collect();
+            assert!(phrase.iter().all(|&at| x(&shuffled, at).abs() == x(&chart, at).abs()));
+            assert!(
+                flips.iter().all(|&flip| flip == flips[0]),
+                "seed {seed} splits a phrase"
+            );
+            mirrored.push(flips[0]);
+        }
+        outcomes.insert(mirrored);
+    }
+    // Each phrase is mirrored for some seeds and not for others, on its own.
+    assert_eq!(outcomes.len(), 4);
 }

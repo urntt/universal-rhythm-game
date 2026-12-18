@@ -46,8 +46,8 @@ pub enum Mod {
         /// The seed: the same seed moves the notes the same way.
         seed: u64,
     },
-    /// Turn each phrase of a ring chart its own way, picked from a seed, so every pattern stays as playable as in
-    /// the original (D271).
+    /// Turn each phrase of a ring chart its own way, or mirror each phrase of a line chart or not, picked from a seed,
+    /// so every pattern stays as playable as in the original (D271, D272).
     PhraseShuffle {
         /// The seed: the same seed turns the phrases the same way.
         seed: u64,

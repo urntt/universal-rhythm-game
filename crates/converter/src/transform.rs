@@ -6,8 +6,8 @@
 //! by whole keys. Line charts can be mirrored either way and turned half a circle; other rotations would push lines
 //! off a canvas that is wider than it is tall. A [`NoteChange`] turns every ring note into a break, an EX note or a
 //! touch note, hides slide heads, or turns touches into taps. [`random`] picks a transform from a seed, [`shuffle`]
-//! moves each ring note on its own, as S-Random, [`phrase_shuffle`] turns each phrase on its own, and
-//! [`random_types`] gives each note a kind picked from a seed.
+//! moves each ring note on its own, as S-Random, [`phrase_shuffle`] turns each phrase on its own, on a ring or on
+//! lines, and [`random_types`] gives each note a kind picked from a seed.
 //!
 //! # Examples
 //!
@@ -374,8 +374,12 @@ pub const DEFAULT_PHRASE_GAP: Rational = Rational::HALF;
 /// seconds, and never between notes hit together; the next phrase takes one of the 16 mirrors and turns of the ring,
 /// the original among them. All the notes of a phrase take the same one, so chords, streams, holds and slides keep
 /// their shape and fingering, and only the moves across a silence change, where the hands are free. Touches in the `C`
-/// area stay, ring notes kept as source text stay and are counted in [`Applied::raw_notes`], and line charts stay as
-/// they are. The same seed gives the same chart on every platform.
+/// area stay, and ring notes kept as source text stay and are counted in [`Applied::raw_notes`].
+///
+/// On a line chart a phrase runs across every line, and each phrase is mirrored left and right on its lines or left
+/// as it is (D272): the notes of every line move together, so a chord split between two lines and a drag that hands
+/// over from one line to the next keep their shape. The lines themselves and their animations do not move, and fake
+/// notes, which are never hit, stay where they are. The same seed gives the same chart on every platform.
 ///
 /// # Examples
 ///
@@ -404,6 +408,9 @@ pub const DEFAULT_PHRASE_GAP: Rational = Rational::HALF;
 pub fn phrase_shuffle(chart: &mut Chart, seed: u64, gap: Rational) -> Applied {
     let mut applied = Applied::default();
     let tempo = chart.timing.tempo.clone();
+    if let Some(lines) = &mut chart.lines {
+        phrase_shuffle_lines(lines, &tempo, seed, gap);
+    }
     let Some(ring) = &mut chart.ring else {
         return applied;
     };
@@ -438,6 +445,51 @@ pub fn phrase_shuffle(chart: &mut Chart, seed: u64, gap: Rational) -> Applied {
         }
     }
     applied
+}
+
+/// Mirrors each phrase of a line chart left and right or not, as [`phrase_shuffle`] says.
+fn phrase_shuffle_lines(lines: &mut LinePlayfield, tempo: &urg_core::TempoMap, seed: u64, gap: Rational) {
+    let mut order: Vec<(usize, usize)> = lines
+        .lines
+        .iter()
+        .enumerate()
+        .flat_map(|(line, judge_line)| {
+            judge_line
+                .notes
+                .iter()
+                .enumerate()
+                .filter(|(_, note)| !note.is_fake)
+                .map(move |(note, _)| (line, note))
+        })
+        .collect();
+    order.sort_by_key(|&(line, note)| lines.lines[line].notes[note].beat);
+    let mut state = seed;
+    let mut is_mirror = None;
+    let mut busy_until: Option<Rational> = None;
+    for (line, index) in order {
+        let note = &mut lines.lines[line].notes[index];
+        let Ok(start) = tempo.seconds_at(note.beat) else {
+            continue;
+        };
+        let end = if matches!(note.kind, LineNoteKind::Hold) {
+            tempo.seconds_at(note.end_beat).unwrap_or(start).max(start)
+        } else {
+            start
+        };
+        let is_free = busy_until.is_none_or(|busy| {
+            start
+                .checked_sub(busy)
+                .is_ok_and(|silence| silence.is_positive() && silence >= gap)
+        });
+        if is_free || is_mirror.is_none() {
+            state = mix(state);
+            is_mirror = Some(state % 2 == 1);
+        }
+        busy_until = Some(busy_until.map_or(end, |busy| busy.max(end)));
+        if is_mirror == Some(true) {
+            mirror_line_note(note, false);
+        }
+    }
 }
 
 /// When a ring note is over, in seconds, for one that is hit at `start` seconds: the end of a hold or of the last

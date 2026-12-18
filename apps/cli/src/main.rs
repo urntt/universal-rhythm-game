@@ -322,8 +322,9 @@ struct ConversionArgs {
     /// Move each ring note of the converted chart on its own, as S-Random, in a way picked from this seed.
     #[arg(long, value_name = "SEED")]
     shuffle: Option<u64>,
-    /// Turn each phrase of the converted ring chart its own way, picked from this seed, so every pattern stays as
-    /// playable as before. A phrase ends at a rest of half a second or more with nothing held.
+    /// Turn each phrase of the converted chart its own way, picked from this seed, so every pattern stays as playable
+    /// as before: a mirror or turn on a ring, a mirror or none on lines. A phrase ends at a rest of half a second or
+    /// more with nothing held.
     #[arg(long, value_name = "SEED")]
     phrase_shuffle: Option<u64>,
     /// Change every ring note of the converted chart.

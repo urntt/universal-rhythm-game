@@ -1439,10 +1439,10 @@ impl Chart {
         self.apply_changed(label, &shuffled, applied)
     }
 
-    /// Turns each phrase of the ring notes of the chart with the ID `chart`, or the first chart, its own way, picked
-    /// from `seed`, so every pattern stays as playable as in the original (`urg_converter::transform::phrase_shuffle`
-    /// with its default half-second rest, D271), as one undoable step called `label`, and returns what it left as it
-    /// was.
+    /// Turns each phrase of the chart with the ID `chart`, or the first chart, its own way, picked from `seed`, so
+    /// every pattern stays as playable as in the original (`urg_converter::transform::phrase_shuffle` with its default
+    /// half-second rest, D271; a line chart's phrases are mirrored or not, D272), as one undoable step called
+    /// `label`, and returns what it left as it was.
     ///
     /// # Errors
     ///
