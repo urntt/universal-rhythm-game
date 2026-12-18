@@ -1241,6 +1241,11 @@ fn challenges_are_checked_against_the_judgments_so_far() {
         crate::find_mistakes(judge.judgments(), "ok", 1.0, 1),
         Err(ApiError::UnknownTier(_))
     ));
+    // Every tier name reads, and a miss is below each of them.
+    for tier in ["critical", "perfect", "great", "bad"] {
+        let found = crate::find_mistakes(judge.judgments(), tier, 0.5, 2).expect("a tier");
+        assert_eq!(found.latest, mistakes.latest, "{tier}");
+    }
 }
 
 #[test]
@@ -2724,6 +2729,9 @@ fn the_skin_editor_undoes_and_places_widgets() {
             .unwrap()
             .changed
     );
+    let redone = skin_editor_step(Some(&session), None, r#"{"kind": "redo"}"#).unwrap();
+    assert!(redone.changed && !redone.session.description().parts.is_empty());
+    assert_eq!((redone.undo, redone.redo), (1, 0));
     assert!(matches!(skin_editor_step(None, None, "{}"), Err(ApiError::SkinEdit(_))));
     let placed = drop_widget(r#"{"anchor": "center"}"#, 10.0, 10.0, 100.0, 100.0).unwrap();
     assert_eq!(placed.anchor, urg_resources::urs::Anchor::TopLeft);
@@ -3877,4 +3885,47 @@ fn line_effects_show_where_hits_were_made() {
             .is_empty()
     });
     assert!(shown, "auto play leaves effects");
+}
+
+#[test]
+fn every_name_the_page_can_pass_reads() {
+    use urg_gameplay::ring::{ButtonScheme, SlideScheme, Strictness, TouchScheme};
+    assert!(matches!(parse_target("ring"), Ok(Target::Ring)));
+    assert!(matches!(parse_target("lines"), Ok(Target::Lines)));
+    assert!(matches!(parse_target("both"), Err(ApiError::UnknownTarget(name)) if name == "both"));
+    assert_eq!(parse_unit("seconds", 60).expect("a unit"), urg_playback::Unit::Seconds);
+    assert_eq!(
+        parse_unit("measures", 60).expect("a unit"),
+        urg_playback::Unit::Measures
+    );
+    let schemes = crate::parse_schemes(Some("any"), "any", "keys", false).expect("schemes");
+    assert_eq!(
+        (schemes.buttons, schemes.touch, schemes.slide),
+        (ButtonScheme::AnyKey, TouchScheme::AnyKey, SlideScheme::Keys)
+    );
+    let touch = crate::parse_schemes(None, "areas", "areas", true).expect("schemes");
+    assert_eq!((touch.touch, touch.slide), (TouchScheme::Areas, SlideScheme::Areas));
+    for (touch, slide, kind, expected) in [
+        ("areas", "auto", "touch", "auto, any or keys"),
+        ("auto", "areas", "slide", "auto, hold or keys"),
+    ] {
+        let error = crate::parse_schemes(None, touch, slide, false).expect_err("areas need a touch screen");
+        assert!(
+            matches!(&error, ApiError::UnknownScheme { kind: k, name, expected: e }
+                if *k == kind && name == "areas" && *e == expected),
+            "{error:?}"
+        );
+    }
+    for (name, strictness) in [
+        ("maji", Strictness::Maji),
+        ("gachi", Strictness::Gachi),
+        ("gori", Strictness::Gori),
+    ] {
+        let rules = RingRules {
+            strictness: Some(name),
+            ..RingRules::default()
+        };
+        assert_eq!(crate::ring_rules(rules).expect("rules").strictness, strictness);
+    }
+    assert!(crate::note_palette("falling").is_ok());
 }
