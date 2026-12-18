@@ -180,6 +180,9 @@ assert.equal(scrolled.length, 2);
 assert.ok(Math.abs(posed.lineBeatAt(0, scrolled[0], 0) - 2) < 1e-6);
 assert.equal(posed.lineBeatAt(1, 10, 0), undefined);
 assert.throws(() => posed.lineBeatAt(5, 10, 0), /no judgment line 5/);
+const spot = JSON.parse(posed.lineSpotAt(40, -140, 0));
+assert.deepEqual([spot.line, spot.position_x, spot.side, spot.beat], [1, 40, "above", null]);
+assert.equal(JSON.parse(urg.Chart.read(simai).lineSpotAt(0, 0, 0)), null);
 posed.free();
 
 const back = urg.Chart.read(rpe, "rpe").convert("ring").takeChart().export("simai");

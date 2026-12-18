@@ -2200,6 +2200,28 @@ impl JsChart {
             .map_err(|error| js_error(&error))
     }
 
+    /// Where a note would go for a pointer at the canvas point `x`, `y` (canvas units from the center, `y` up) while
+    /// the chart with the ID `chart`, or the first chart, shows the beat `now` (D246): JSON
+    /// `{line, id, position_x, side, height, beat}` on the judgment line at index `line`, or on the nearest line
+    /// when `line` is left out, or `null` when the chart has no judgment lines. `beat` is the beat at which the line
+    /// will have scrolled `height` further, `null` when it never does; snap it with `snapBeat`. Throws when the chart
+    /// has no line at `line` or `now` is not a finite number.
+    #[wasm_bindgen(js_name = lineSpotAt)]
+    pub fn line_spot_at(
+        &self,
+        x: f64,
+        y: f64,
+        now: f64,
+        line: Option<usize>,
+        chart: Option<String>,
+    ) -> Result<String, JsError> {
+        let spot = self
+            .0
+            .line_spot_at(chart.as_deref(), x, y, now, line)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&spot).map_err(|error| js_error(&error.into()))
+    }
+
     /// Each note and animation start of the chart with the ID `chart`, or of the first chart, as JSON
     /// `[{beat, tag}]` in order of beat, for `audioCues` (D225). Tags are `note.<kind>` for played notes,
     /// `note_end.hold` where a line Hold ends, `fake.<kind>` for fake line notes and `event.<property>` where a

@@ -255,6 +255,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 在圆环式编辑区放置音符时，点按处离哪个键位最近，音符就放在哪个键位；放置 Touch 时选中离点按处最近的触摸区。画 Slide 时，从起点键位按住拖动画出路径，松开后放置与笔画最接近的形状，其他相近的形状列为备选，可以一键换成。可选的形状有直线、沿外圈的弧线（包括绕一整圈）、经过中心的折返和在相隔两键处转折的 `V` 形；环绕中心和折线形状需要在属性面板中选择。连续的 Slide 按段画，每段从上一段的终点开始。
 
+## 在判定线上点按放置音符
+
+判定线式编辑区按当前时刻画出判定线和音符。点按某处时，音符放在离点按处最近的判定线上（也可以先选中一条判定线，只往这条线上放）：沿线方向的位置就是音符在线上的位置，点在线的哪一侧，音符就从哪一侧落下，离线越远，音符所在的拍越晚。拍位按判定线的流速换算，再吸附到当前的网格；流速为 0、判定线不再卷动时，这个位置放不下音符。
+
 ## 用 Simai 文本编辑谱面
 
 圆环式谱面可以直接编辑 Simai 文本。文本与导出的 `maidata.txt` 中该难度 `&inote_N=` 之后的内容相同，包括 BPM、拍号、注释和结束标记 `E`。改完后整段文本作为一步编辑生效，一次撤销即可还原；时间偏移和其他难度不受影响。没改的音符和原地改过的音符（如改了长度的 Hold）保持选中，写错的地方按行列标出，读不懂的音符会保留原文。
@@ -839,6 +843,10 @@ While editing one difficulty, you can show the notes of other difficulties over 
 ## Draw slides and pick touch areas with your finger
 
 When you place a note on the ring, it goes on the key nearest to where you tap; a touch note goes in the nearest touch area. To draw a slide, hold on its start key and drag along the path. When you let go, the shape closest to your stroke is placed, and the other close shapes are offered so you can switch with one tap. The shapes you can draw are straight lines, arcs along the outer ring (including a full circle), turns through the center, and `V` shapes that turn two keys away; loops around the center and zigzags are picked in the properties panel. Chained slides are drawn one segment at a time, each from the end of the last.
+
+## Place notes on judgment lines with a tap
+
+The judgment line editor draws the lines and notes as they are at the current moment. When you tap, the note goes on the judgment line nearest to your tap (or select a line first to place notes only on it). How far along the line you tap is where the note sits on it, the side of the line you tap is the side the note falls from, and the farther from the line you tap, the later the note's beat. The beat follows the line's speed and then snaps to the current grid; where the speed is 0 and the line no longer scrolls, no note can be placed.
 
 ## Edit a chart as Simai text
 

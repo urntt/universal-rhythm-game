@@ -52,6 +52,7 @@
 pub mod clipboard;
 pub mod compare;
 pub mod draw;
+pub mod line_spot;
 pub mod notes;
 pub mod overlay;
 pub mod retime;

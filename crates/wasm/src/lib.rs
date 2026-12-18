@@ -1418,6 +1418,53 @@ impl Chart {
         Ok(urg_urc::scroll::Scroll::new(&judge_line.layers, &chart.timing.tempo).beat_at(distance, from))
     }
 
+    /// Where a note would go for a pointer at the canvas point `x`, `y` while the chart shows the beat `now`
+    /// (`urg_editor::line_spot`, D246): on the judgment line at index `line` in the chart's order, or on the nearest
+    /// line where drawn at `now` when `line` is `None`. `None` when the chart has no judgment lines. See
+    /// [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`], [`ApiError::PoseBeat`] for a `now` that is not a finite number and
+    /// [`ApiError::UnknownLine`] when the chart has no line at `line`.
+    pub fn line_spot_at(
+        &self,
+        chart: Option<&str>,
+        x: f64,
+        y: f64,
+        now: f64,
+        line: Option<usize>,
+    ) -> Result<Option<LineSpotView>, ApiError> {
+        use urg_editor::line_spot::{nearest_line, spot_beat, spot_on};
+        let chart = self.chart(chart)?;
+        let now = urg_core::Rational::from_f64_decimal(now).map_err(ApiError::PoseBeat)?;
+        let lines = chart.lines.as_ref().map_or(&[][..], |playfield| &playfield.lines[..]);
+        if let Some(line) = line
+            && line >= lines.len()
+        {
+            return Err(ApiError::UnknownLine(line));
+        }
+        let Some(playfield) = &chart.lines else {
+            return Ok(None);
+        };
+        let poser = urg_urc::animation::Poser::new(playfield);
+        let spot = match line {
+            Some(line) => Some(spot_on(line, poser.pose(line, now), x, y)),
+            None => {
+                let poses: Vec<_> = (0..lines.len()).map(|index| poser.pose(index, now)).collect();
+                nearest_line(&poses, x, y)
+            }
+        };
+        Ok(spot.map(|spot| {
+            let scroll = urg_urc::scroll::Scroll::new(&lines[spot.line].layers, &chart.timing.tempo);
+            LineSpotView {
+                id: lines[spot.line].id.0,
+                beat: spot_beat(&scroll, &spot, now),
+                spot,
+            }
+        }))
+    }
+
     /// Each note and animation start of a chart, tagged for sound cues (`urg_playback::moments`, D225). See
     /// [`Chart::chart`] for how the chart is picked.
     ///
@@ -3726,6 +3773,18 @@ pub fn audio_cues(cues: &str, moments: &str, from: f64, to: f64) -> Result<Vec<u
 pub fn effect_chain(effects: &str, sample_rate: u32, channels: u16) -> Result<urg_audio::effects::Chain, ApiError> {
     let effects: Vec<urg_audio::effects::Effect> = serde_json::from_str(effects).map_err(ApiError::Effects)?;
     Ok(urg_audio::effects::Chain::new(&effects, sample_rate, channels)?)
+}
+
+/// Where a note would go for a pointer, as [`Chart::line_spot_at`] gives it (D246).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct LineSpotView {
+    /// The line, the place along it, the side and the height.
+    #[serde(flatten)]
+    pub spot: urg_editor::line_spot::LineSpot,
+    /// The line's ID.
+    pub id: u64,
+    /// The beat the line scrolls to at that height, `None` when it never does.
+    pub beat: Option<f64>,
 }
 
 /// Where a judgment line is drawn and where it is judged at one beat, as [`Chart::line_poses`] gives it (D228).

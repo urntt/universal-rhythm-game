@@ -411,6 +411,15 @@ impl LinePose {
         let (dx, dy) = self.turn(position_x, 0.0);
         (self.x + dx, self.y + dy)
     }
+
+    /// Returns where the canvas point `x`, `y` is relative to the line (D246): how far along the line from its
+    /// center, and how far above it, negative below. The inverse of [`LinePose::point_along`] for points on the line.
+    pub fn local(self, x: f64, y: f64) -> (f64, f64) {
+        let (dx, dy) = (x - self.x, y - self.y);
+        let (sin, cos) = self.rotation.to_radians().sin_cos();
+        // `turn` is a rotation, so turning back is its transpose.
+        (dx * cos - dy * sin, dx * sin + dy * cos)
+    }
 }
 
 /// Computes line poses, following parent lines.
@@ -809,5 +818,26 @@ mod tests {
         assert_eq!(json["offset_axes"], "screen");
         let back: JudgeLine = serde_json::from_value(json).unwrap();
         assert_eq!(back.offset_axes, OffsetAxes::Screen);
+    }
+
+    #[test]
+    fn local_points_invert_points_along_the_line() {
+        let pose = LinePose {
+            x: 30.0,
+            y: -40.0,
+            rotation: 30.0,
+        };
+        let (x, y) = pose.point_along(120.0);
+        let (along, above) = pose.local(x, y);
+        assert!((along - 120.0).abs() < 1e-9 && above.abs() < 1e-9);
+        // Straight up from a level line is above it; a line turned half a circle has its top below.
+        let level = LinePose::default();
+        assert_eq!(level.local(5.0, 10.0), (5.0, 10.0));
+        let (along, above) = LinePose {
+            rotation: 180.0,
+            ..level
+        }
+        .local(5.0, 10.0);
+        assert!((along + 5.0).abs() < 1e-9 && (above + 10.0).abs() < 1e-9);
     }
 }

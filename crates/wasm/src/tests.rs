@@ -2600,6 +2600,30 @@ fn line_distances_follow_the_speed_events() {
 }
 
 #[test]
+fn a_pointer_becomes_a_spot_on_a_line() {
+    let chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    // The lines sit at y -250 and -150; a point 7.5 speed units above the first, at 160 BPM and speed 10, is two
+    // beats away.
+    let spot = chart
+        .line_spot_at(None, 40.0, -250.0 + 7.5 * urg_urc::scroll::SPEED_UNIT, 0.0, Some(0))
+        .expect("the chart")
+        .expect("a line");
+    assert_eq!((spot.spot.line, spot.spot.position_x), (0, 40.0));
+    assert!((spot.beat.expect("the line gets there") - 2.0).abs() < 1e-6);
+    let nearest = chart
+        .line_spot_at(None, 0.0, -140.0, 0.0, None)
+        .expect("the chart")
+        .expect("a line");
+    assert_eq!((nearest.spot.line, nearest.beat), (1, None));
+    assert!(matches!(
+        chart.line_spot_at(None, 0.0, 0.0, 0.0, Some(9)),
+        Err(crate::ApiError::UnknownLine(9))
+    ));
+    let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,E\n", None).expect("a Simai chart reads");
+    assert_eq!(ring.line_spot_at(None, 0.0, 0.0, 0.0, None).expect("no lines"), None);
+}
+
+#[test]
 fn a_simai_chart_can_be_edited_as_text() {
     let mut chart = Chart::read(b"&inote_5=(120){4}1,2,E\n", None).expect("the chart reads");
     let text = chart.simai_text(None).expect("the text");
