@@ -112,3 +112,44 @@ fn subsets_list_the_blocks_of_code_points_text_needs() {
     assert_eq!(subsets("\u{1f600}"), BTreeSet::from([0x1f6]));
     assert!(subsets("").is_empty());
 }
+
+proptest::proptest! {
+    #[test]
+    fn coverage_is_sorted_apart_and_holds_what_was_given(
+        ranges in proptest::collection::vec((0u32..400, 0u32..40), 0..8),
+        probe in 0u32..500,
+    ) {
+        let ranges: Vec<(char, char)> = ranges
+            .iter()
+            .filter_map(|&(start, length)| Some((char::from_u32(start)?, char::from_u32(start + length)?)))
+            .collect();
+        let coverage = Coverage::from_ranges(ranges.iter().copied());
+        for pair in coverage.ranges().windows(2) {
+            proptest::prop_assert!(u32::from(pair[0].1) + 1 < u32::from(pair[1].0), "{:?}", coverage.ranges());
+        }
+        let probe = char::from_u32(probe).unwrap();
+        let expected = ranges.iter().any(|&(start, end)| (start..=end).contains(&probe));
+        proptest::prop_assert_eq!(coverage.contains(probe), expected);
+    }
+
+    #[test]
+    fn runs_cover_the_text_with_faces_that_have_their_first_character(text in "[a-e\\u{301}\\u{200d} 日本]{0,20}") {
+        let faces = [face("Latin", Origin::BuiltIn, &[('a', 'c')]), face("CJK", Origin::System, &[('日', '日')])];
+        let runs = runs(&text, &faces, &[0, 1]);
+        let mut at = 0;
+        for (index, run) in runs.iter().enumerate() {
+            proptest::prop_assert_eq!(run.range.start, at);
+            proptest::prop_assert!(run.range.end > run.range.start && text.is_char_boundary(run.range.end));
+            at = run.range.end;
+            if index > 0 {
+                proptest::prop_assert_ne!(runs[index - 1].face, run.face);
+            }
+            let first = text[run.range.clone()].chars().next().unwrap();
+            // A run starts where a face was looked up, so its face has its first character.
+            if let Some(face) = run.face {
+                proptest::prop_assert!(faces[face].coverage.contains(first));
+            }
+        }
+        proptest::prop_assert_eq!(at, text.len());
+    }
+}
