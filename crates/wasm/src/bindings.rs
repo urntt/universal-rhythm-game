@@ -2723,6 +2723,17 @@ impl JsChart {
             .map_err(|error| js_error(&error))
     }
 
+    /// A touch judge for the chart with the ID `chart`, or the first chart, played at `rate`, as Phira judges
+    /// touches (D286, D287). `windows` makes every window that many times as wide (1 by default). The chart must
+    /// have judgment lines.
+    #[wasm_bindgen(js_name = touchJudge)]
+    pub fn touch_judge(&self, rate: f64, chart: Option<String>, windows: Option<f64>) -> Result<TouchJudge, JsError> {
+        self.0
+            .touch_judge(chart.as_deref(), rate, windows)
+            .map(TouchJudge)
+            .map_err(|error| js_error(&error))
+    }
+
     /// A key judge for the ring chart with the ID `chart`, or the first chart, played at `rate`. `touch` is `auto`,
     /// `any` or `keys` and `slide` is `auto`, `hold` or `keys`, as the player picked them, `mode` is `modern` (the
     /// default) or `classic`, and `buttons` is `keys` (the default, each key plays the notes of its number) or `any`
@@ -3477,6 +3488,110 @@ impl KeyJudge {
     pub fn mistakes(&self, mistake: &str, window: f64, count: usize) -> Result<String, JsError> {
         crate::find_mistakes(self.0.judge().judgments(), mistake, window, count)
             .and_then(|mistakes| Ok(serde_json::to_string(&mistakes)?))
+            .map_err(|error| js_error(&error))
+    }
+}
+
+/// The touch judge of a judgment-line chart (`urg_gameplay::falling::TouchJudge`, D287). Every time is in song
+/// seconds, as the page reads it from its transport when the pointer event happened, and every position is a canvas
+/// point of the chart's lines, from the canvas center with `y` up, as `chart.linePoses()` uses them. A touch is named
+/// by a number, such as the pointer's `pointerId`.
+#[wasm_bindgen]
+pub struct TouchJudge(urg_gameplay::falling::TouchJudge);
+
+#[wasm_bindgen]
+impl TouchJudge {
+    /// A new touch `id` at the canvas point `x`, `y`.
+    #[wasm_bindgen(js_name = touchDown)]
+    pub fn touch_down(&mut self, id: u32, at: f64, x: f64, y: f64) -> Result<(), JsError> {
+        self.0
+            .touch_down(u64::from(id), at, x, y)
+            .map_err(|error| js_error(&error.into()))
+    }
+
+    /// Touch `id` moving to the canvas point `x`, `y`. A touch that is not down starts to be held there without a
+    /// new touch, as when play picks up again after a pause.
+    #[wasm_bindgen(js_name = touchMove)]
+    pub fn touch_move(&mut self, id: u32, at: f64, x: f64, y: f64) -> Result<(), JsError> {
+        self.0
+            .touch_move(u64::from(id), at, x, y)
+            .map_err(|error| js_error(&error.into()))
+    }
+
+    /// Touch `id` leaving the screen.
+    #[wasm_bindgen(js_name = touchUp)]
+    pub fn touch_up(&mut self, id: u32, at: f64) -> Result<(), JsError> {
+        self.0
+            .touch_up(u64::from(id), at)
+            .map_err(|error| js_error(&error.into()))
+    }
+
+    /// Settles what happened before `now`, for example once a frame. The result does not depend on how often it is
+    /// called.
+    pub fn advance(&mut self, now: f64) {
+        self.0.advance(now);
+    }
+
+    /// When the judge next settles something with no new input, in song seconds, or `undefined` when nothing is
+    /// pending. While a touch is down, the judge also checks it against the moving lines 240 times a second.
+    #[wasm_bindgen(js_name = nextEvent)]
+    pub fn next_event(&self) -> Option<f64> {
+        self.0.next_event()
+    }
+
+    /// Settles the rest of the chart.
+    pub fn finish(&mut self) {
+        self.0.finish();
+    }
+
+    /// How many notes are judged.
+    #[wasm_bindgen(getter, js_name = noteCount)]
+    pub fn note_count(&self) -> usize {
+        self.0.note_count()
+    }
+
+    /// How many judgments have been made.
+    #[wasm_bindgen(getter, js_name = judgedCount)]
+    pub fn judged_count(&self) -> usize {
+        self.0.judgments().len()
+    }
+
+    /// How many touches are on the screen.
+    #[wasm_bindgen(getter, js_name = touchesDown)]
+    pub fn touches_down(&self) -> usize {
+        self.0.touches_down()
+    }
+
+    /// The judgments made since the first `from`, in order, JSON as `keyJudge`'s `judgments` gives.
+    pub fn judgments(&self, from: usize) -> Result<String, JsError> {
+        let judgments = self.0.judgments();
+        let new: Vec<crate::JudgmentJson> = judgments[from.min(judgments.len())..].iter().map(Into::into).collect();
+        serde_json::to_string(&new).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The offsets in seconds of the Taps and Hold heads hit so far, negative when early. Give them to
+    /// `calibrateOffsets`.
+    #[wasm_bindgen(js_name = pressOffsets)]
+    pub fn press_offsets(&self) -> Vec<f64> {
+        self.0.press_offsets()
+    }
+
+    /// The score so far, JSON as `keyJudge`'s `score` gives.
+    pub fn score(&self) -> Result<String, JsError> {
+        serde_json::to_string(&crate::ScoreJson::from(&self.0.score())).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Whether the run so far met each of `goals`, as `keyJudge`'s `goals` says.
+    pub fn goals(&self, goals: &str) -> Result<String, JsError> {
+        crate::check_goals(goals, self.0.judgments(), f64::from(self.0.score().score()))
+            .and_then(|met| Ok(serde_json::to_string(&met)?))
+            .map_err(|error| js_error(&error))
+    }
+
+    /// Checks challenge `conditions` against the judgments so far, as `ringJudge`'s `challenge` does.
+    pub fn challenge(&self, conditions: &str) -> Result<String, JsError> {
+        crate::check_challenge(conditions, self.0.judgments())
+            .and_then(|challenge| Ok(serde_json::to_string(&challenge)?))
             .map_err(|error| js_error(&error))
     }
 }

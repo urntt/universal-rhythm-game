@@ -108,6 +108,7 @@ fn late_touches_count_seventy_milliseconds_earlier() {
         .map(|judgment| (judgment.offset.unwrap() * 1000.0).round() / 1000.0)
         .collect();
     assert_eq!(offsets, [0.14, -0.15, -0.2, 0.2]);
+    assert_eq!(judge.press_offsets().len(), 4);
 }
 
 #[test]
@@ -118,6 +119,7 @@ fn a_touch_that_picks_a_drag_plays_nothing_but_catches_it() {
     tap(&mut judge, 1, 1.0, 0.0, 0.0);
     judge.finish();
     assert_eq!(grades(&judge), [(Grade::Perfect, 1.0), (Grade::Miss, 1.32)]);
+    assert!(judge.press_offsets().is_empty());
 }
 
 #[test]

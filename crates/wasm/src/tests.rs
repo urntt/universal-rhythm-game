@@ -614,6 +614,23 @@ fn line_judges_play_the_kinds_asked_for() {
 }
 
 #[test]
+fn line_charts_give_a_touch_judge() {
+    let ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2h[2:1],E\n", None).expect("the chart reads");
+    assert!(matches!(ring.touch_judge(None, 1.0, None), Err(ApiError::NoLines(_))));
+    let lines = Chart::read(RPE, None).expect("the sample reads");
+    assert!(matches!(lines.touch_judge(None, 0.0, None), Err(ApiError::Judge(_))));
+    assert!(matches!(
+        lines.touch_judge(None, 1.0, Some(f64::NAN)),
+        Err(ApiError::Judge(_))
+    ));
+    let mut judge = lines.touch_judge(None, 1.0, Some(1.5)).expect("the judge is made");
+    assert!(judge.note_count() > 0);
+    judge.touch_down(1, 0.0, 0.0, 0.0).expect("the touch counts");
+    judge.finish();
+    assert_eq!(judge.judgments().len(), judge.note_count());
+}
+
+#[test]
 fn line_charts_give_a_key_judge() {
     let ring = Chart::read(b"&first=1\n&inote_5=(120){4}1,2h[2:1],E\n", None).expect("the chart reads");
     assert!(matches!(

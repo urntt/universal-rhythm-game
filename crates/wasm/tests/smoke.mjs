@@ -615,6 +615,18 @@ const autoKinds = urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, undefined, u
 autoKinds.finish();
 assert.equal(JSON.parse(autoKinds.score()).perfect, autoKinds.noteCount);
 assert.equal(autoKinds.pressOffsets().length, 0);
+const touchJudge = urg.Chart.read(rpe, "rpe").touchJudge(1);
+touchJudge.touchDown(1, 0, 0, 0);
+touchJudge.touchMove(1, 0.1, 10, 0);
+assert.equal(touchJudge.touchesDown, 1);
+touchJudge.finish();
+assert.equal(touchJudge.judgedCount, touchJudge.noteCount);
+assert.equal(JSON.parse(touchJudge.judgments(0)).length, touchJudge.noteCount);
+assert.ok(touchJudge.pressOffsets().every((offset) => Number.isFinite(offset)));
+assert.equal(typeof JSON.parse(touchJudge.score()).score, "number");
+assert.throws(() => touchJudge.touchUp(1, -1), /came after/);
+assert.throws(() => urg.Chart.read(rpe, "rpe").touchJudge(0), /playback rate/);
+touchJudge.free();
 assert.throws(
     () => urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, undefined, undefined, undefined, "["),
     /automatically/,

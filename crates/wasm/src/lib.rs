@@ -2067,6 +2067,27 @@ impl Chart {
         })
     }
 
+    /// A touch judge for the chart with the ID `chart`, or the first chart, played at `rate` (D287), with every
+    /// window `windows` times as wide.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`], [`ApiError::NoLines`] for a chart without judgment lines, and
+    /// [`ApiError::Judge`] for a rate that is not a finite number above zero or windows that are not valid.
+    pub fn touch_judge(
+        &self,
+        chart: Option<&str>,
+        rate: f64,
+        windows: Option<f64>,
+    ) -> Result<urg_gameplay::falling::TouchJudge, ApiError> {
+        let chart = self.chart(chart)?;
+        if chart.lines.is_none() {
+            return Err(ApiError::NoLines(chart.id.clone()));
+        }
+        let limits = urg_gameplay::falling::Limits::PHIRA.scaled(windows.unwrap_or(1.0));
+        Ok(urg_gameplay::falling::TouchJudge::with_limits(chart, rate, limits)?)
+    }
+
     /// A key judge for a chart with judgment lines, played at `rate`: the full-screen key mode, or with `zones`
     /// the zone mode with the screen split into that many strips. With `note_zones`, a JSON array of
     /// [`NoteZoneJson`] as [`Chart::source_keys`] gives, the notes are given to those zones instead: notes the

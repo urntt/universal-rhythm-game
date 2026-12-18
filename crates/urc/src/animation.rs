@@ -13,6 +13,7 @@
 //! Easing curves use the usual definitions: each `*_out` curve is `1 - in(1 - t)`, and each `*_in_out` curve runs
 //! `in` over the first half and `out` over the second.
 
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 
 use urg_core::{Diagnostic, Rational};
@@ -349,17 +350,7 @@ impl<'a> Track<'a> {
     /// The event deciding the value at `beat`: the last one starting at or before it (strictly before it when
     /// `before` is set), or the first event when none has started.
     pub fn current(&self, beat: Rational, before: bool) -> Option<&(&'a Event, f64, f64)> {
-        let started = self.events.partition_point(|(event, _, _)| {
-            if before {
-                event.start < beat
-            } else {
-                event.start <= beat
-            }
-        });
-        match started {
-            0 => self.events.first(),
-            index => self.events.get(index - 1),
-        }
+        current(&self.events, beat, before)
     }
 
     /// The value at `beat`, or, when `before` is set, the value an instant before it, so that an event starting
@@ -371,48 +362,87 @@ impl<'a> Track<'a> {
     /// The value at `beat` as [`Track::value`] gives it, while the game is as `inputs` says. The song's beat in
     /// `inputs` is replaced with `beat`.
     pub fn value_with(&self, beat: Rational, before: bool, inputs: Inputs) -> Option<f64> {
-        let &(event, from, to) = self.current(beat, before)?;
-        // An event that has not started gives its start value; with `before`, one starting at `beat` has not.
-        if beat < event.start || (before && beat == event.start) {
-            return Some(from);
+        value_with(&self.events, beat, before, inputs)
+    }
+}
+
+/// The event of `events`, sorted by start, that decides the value at `beat`, as [`Track::current`] picks it.
+fn current<E: Borrow<Event>>(events: &[(E, f64, f64)], beat: Rational, before: bool) -> Option<&(E, f64, f64)> {
+    let started = events.partition_point(|(event, _, _)| {
+        if before {
+            event.borrow().start < beat
+        } else {
+            event.borrow().start <= beat
         }
-        if beat >= event.end {
-            return Some(to);
-        }
-        let length = event.end.checked_sub(event.start).ok();
-        let progress = beat
-            .checked_sub(event.start)
-            .ok()
-            .and_then(|elapsed| length.and_then(|length| elapsed.checked_div(length).ok()))
-            .map_or(1.0, Rational::to_f64);
-        let length = length.map_or(1.0, Rational::to_f64);
-        let inputs = Inputs {
-            beat: beat.to_f64(),
-            ..inputs
-        };
-        Some(from + (to - from) * event.easing.apply_with(progress, length, inputs))
+    });
+    match started {
+        0 => events.first(),
+        index => events.get(index - 1),
+    }
+}
+
+/// The value of `events`, sorted by start, at `beat`, as [`Track::value_with`] gives it.
+fn value_with<E: Borrow<Event>>(events: &[(E, f64, f64)], beat: Rational, before: bool, inputs: Inputs) -> Option<f64> {
+    let (event, from, to) = current(events, beat, before)?;
+    let (event, from, to) = (event.borrow(), *from, *to);
+    // An event that has not started gives its start value; with `before`, one starting at `beat` has not.
+    if beat < event.start || (before && beat == event.start) {
+        return Some(from);
+    }
+    if beat >= event.end {
+        return Some(to);
+    }
+    let length = event.end.checked_sub(event.start).ok();
+    let progress = beat
+        .checked_sub(event.start)
+        .ok()
+        .and_then(|elapsed| length.and_then(|length| elapsed.checked_div(length).ok()))
+        .map_or(1.0, Rational::to_f64);
+    let length = length.map_or(1.0, Rational::to_f64);
+    let inputs = Inputs {
+        beat: beat.to_f64(),
+        ..inputs
+    };
+    Some(from + (to - from) * event.easing.apply_with(progress, length, inputs))
+}
+
+/// A [`Track`] that keeps its own copy of the events, so that a [`Poser`] does not borrow the playfield it poses.
+#[derive(Debug, Clone)]
+struct OwnedTrack {
+    events: Vec<(Event, f64, f64)>,
+}
+
+impl OwnedTrack {
+    fn new(events: &[Event]) -> Self {
+        let events = Track::new(events)
+            .events
+            .into_iter()
+            .map(|(event, from, to)| (event.clone(), from, to))
+            .collect();
+        Self { events }
     }
 }
 
 /// The value of one property summed over a line's event layers, from tracks built once per line.
-fn layered(tracks: &[Track<'_>], beat: Rational, inputs: Inputs) -> f64 {
+fn layered(tracks: &[OwnedTrack], beat: Rational, inputs: Inputs) -> f64 {
     tracks
         .iter()
-        .filter_map(|track| track.value_with(beat, false, inputs))
+        .filter_map(|track| value_with(&track.events, beat, false, inputs))
         .sum()
 }
 
 /// One set of position and rotation tracks, one of each per event layer.
-struct MotionTracks<'a> {
-    move_x: Vec<Track<'a>>,
-    move_y: Vec<Track<'a>>,
-    rotate: Vec<Track<'a>>,
+#[derive(Debug, Clone)]
+struct MotionTracks {
+    move_x: Vec<OwnedTrack>,
+    move_y: Vec<OwnedTrack>,
+    rotate: Vec<OwnedTrack>,
 }
 
-impl<'a> MotionTracks<'a> {
-    fn new(layers: &'a [EventLayer]) -> Self {
+impl MotionTracks {
+    fn new(layers: &[EventLayer]) -> Self {
         let tracks =
-            |pick: fn(&'a EventLayer) -> &'a [Event]| layers.iter().map(|layer| Track::new(pick(layer))).collect();
+            |pick: fn(&EventLayer) -> &[Event]| layers.iter().map(|layer| OwnedTrack::new(pick(layer))).collect();
         Self {
             move_x: tracks(|layer| &layer.move_x),
             move_y: tracks(|layer| &layer.move_y),
@@ -429,17 +459,25 @@ impl<'a> MotionTracks<'a> {
     }
 }
 
-/// One line's tracks: where it is drawn, and where it is judged when that differs.
-struct LineTracks<'a> {
-    drawn: MotionTracks<'a>,
-    judged: Option<MotionTracks<'a>>,
+/// One line's tracks: where it is drawn, and where it is judged when that differs, with how it follows its parent.
+#[derive(Debug, Clone)]
+struct LineTracks {
+    drawn: MotionTracks,
+    judged: Option<MotionTracks>,
+    /// The index of the parent line, when it has one that exists.
+    parent: Option<usize>,
+    offset_axes: OffsetAxes,
+    rotate_with_parent: bool,
 }
 
-impl<'a> LineTracks<'a> {
-    fn new(line: &'a JudgeLine) -> Self {
+impl LineTracks {
+    fn new(line: &JudgeLine, by_id: &BTreeMap<ObjectId, usize>) -> Self {
         Self {
             drawn: MotionTracks::new(&line.layers),
             judged: line.judge_layers.as_deref().map(MotionTracks::new),
+            parent: line.parent.and_then(|id| by_id.get(&id).copied()),
+            offset_axes: line.offset_axes,
+            rotate_with_parent: line.rotate_with_parent,
         }
     }
 }
@@ -481,24 +519,24 @@ impl LinePose {
 /// Computes line poses, following parent lines.
 ///
 /// The events of every line are sorted once, when the poser is made, so posing many notes does not sort them again
-/// for each note.
-pub struct Poser<'a> {
-    lines: &'a LinePlayfield,
-    by_id: BTreeMap<ObjectId, usize>,
-    tracks: Vec<LineTracks<'a>>,
+/// for each note. The poser keeps its own copy of the motion events, so it can outlive the playfield, as a judge that
+/// keeps it does (D287).
+#[derive(Debug, Clone)]
+pub struct Poser {
+    tracks: Vec<LineTracks>,
 }
 
-impl<'a> Poser<'a> {
+impl Poser {
     /// Prepares to pose the lines of a playfield.
-    pub fn new(lines: &'a LinePlayfield) -> Self {
-        let by_id = lines
+    pub fn new(lines: &LinePlayfield) -> Self {
+        let by_id: BTreeMap<ObjectId, usize> = lines
             .lines
             .iter()
             .enumerate()
             .map(|(index, line)| (line.id, index))
             .collect();
-        let tracks = lines.lines.iter().map(LineTracks::new).collect();
-        Self { lines, by_id, tracks }
+        let tracks = lines.lines.iter().map(|line| LineTracks::new(line, &by_id)).collect();
+        Self { tracks }
     }
 
     /// Returns the pose of the line at `index` at `beat`, or the default pose if there is no such line.
@@ -524,7 +562,7 @@ impl<'a> Poser<'a> {
     }
 
     fn pose_at_depth(&self, index: usize, beat: Rational, inputs: Inputs, judged: bool, depth: usize) -> LinePose {
-        let (Some(line), Some(tracks)) = (self.lines.lines.get(index), self.tracks.get(index)) else {
+        let Some(tracks) = self.tracks.get(index) else {
             return LinePose::default();
         };
         let motion = match &tracks.judged {
@@ -532,19 +570,18 @@ impl<'a> Poser<'a> {
             _ => &tracks.drawn,
         };
         let own = motion.pose(beat, inputs);
-        let parent = line.parent.and_then(|id| self.by_id.get(&id).copied());
-        match parent {
+        match tracks.parent {
             Some(parent) if depth < MAX_PARENT_DEPTH && parent != index => {
                 let base = self.pose_at_depth(parent, beat, inputs, judged, depth + 1);
                 let (x, y) = base.point_along(0.0);
-                let (dx, dy) = match line.offset_axes {
+                let (dx, dy) = match tracks.offset_axes {
                     OffsetAxes::Parent => base.turn(own.x, own.y),
                     OffsetAxes::Screen => (own.x, own.y),
                 };
                 LinePose {
                     x: x + dx,
                     y: y + dy,
-                    rotation: own.rotation + if line.rotate_with_parent { base.rotation } else { 0.0 },
+                    rotation: own.rotation + if tracks.rotate_with_parent { base.rotation } else { 0.0 },
                 }
             }
             _ => own,

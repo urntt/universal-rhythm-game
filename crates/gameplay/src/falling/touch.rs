@@ -157,8 +157,9 @@ impl Ord for Timer {
 /// Feed it [`TouchJudge::touch_down`], [`TouchJudge::touch_move`] and [`TouchJudge::touch_up`] in time order, with
 /// song times and canvas positions of the chart's lines, and call [`TouchJudge::advance`] once a frame. What happens
 /// at a time is settled only once the judge moves past it. [`TouchJudge::finish`] settles the rest of the chart.
-pub struct TouchJudge<'a> {
-    poser: Option<Poser<'a>>,
+#[derive(Debug, Clone)]
+pub struct TouchJudge {
+    poser: Option<Poser>,
     timeline: Timeline,
     width: f64,
     /// Sorted by time, then by line, then by place in the line.
@@ -179,29 +180,17 @@ pub struct TouchJudge<'a> {
     rate: f64,
     limits: Limits,
     judgments: Vec<Judgment>,
+    /// For each judgment, whether it came from a new touch on a Tap or Hold head.
+    pressed: Vec<bool>,
 }
 
-impl std::fmt::Debug for TouchJudge<'_> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("TouchJudge")
-            .field("notes", &self.notes.len())
-            .field("touches_down", &self.fingers.len())
-            .field("reached", &self.reached)
-            .field("rate", &self.rate)
-            .field("limits", &self.limits)
-            .field("judgments", &self.judgments)
-            .finish_non_exhaustive()
-    }
-}
-
-impl<'a> TouchJudge<'a> {
+impl TouchJudge {
     /// A judge for the judged notes of `chart` played at `rate`, with Phira's windows.
     ///
     /// # Errors
     ///
     /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero.
-    pub fn new(chart: &'a Chart, rate: f64) -> Result<Self, JudgeError> {
+    pub fn new(chart: &Chart, rate: f64) -> Result<Self, JudgeError> {
         Self::with_limits(chart, rate, Limits::PHIRA)
     }
 
@@ -211,7 +200,7 @@ impl<'a> TouchJudge<'a> {
     ///
     /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero, and
     /// [`JudgeError::InvalidLimits`] when [`Limits::is_valid`] is false.
-    pub fn with_limits(chart: &'a Chart, rate: f64, limits: Limits) -> Result<Self, JudgeError> {
+    pub fn with_limits(chart: &Chart, rate: f64, limits: Limits) -> Result<Self, JudgeError> {
         if !rate.is_finite() || rate <= 0.0 {
             return Err(JudgeError::InvalidRate(rate));
         }
@@ -261,6 +250,7 @@ impl<'a> TouchJudge<'a> {
             rate,
             limits,
             judgments: Vec::with_capacity(notes.len()),
+            pressed: Vec::with_capacity(notes.len()),
             notes,
         };
         let bad = judge.window(limits.bad);
@@ -302,6 +292,17 @@ impl<'a> TouchJudge<'a> {
             score.add(judgment);
         }
         score
+    }
+
+    /// The offsets of the judgments so far that came from a new touch, in the order they were made: Taps and Hold
+    /// heads that were hit, and not the Drags and Flicks, whose offset is always 0. These are the Fast/Late samples
+    /// for [`crate::calibration::from_offsets`].
+    pub fn press_offsets(&self) -> Vec<f64> {
+        self.judgments
+            .iter()
+            .zip(&self.pressed)
+            .filter_map(|(judgment, &is_pressed)| judgment.offset.filter(|_| is_pressed))
+            .collect()
     }
 
     /// How many touches are on the screen.
@@ -671,6 +672,8 @@ impl<'a> TouchJudge<'a> {
         if matches!(note.kind, Kind::Hold { .. }) {
             self.holding.retain(|&holding| holding != index);
         }
+        self.pressed
+            .push(offset.is_some() && matches!(note.kind, Kind::Tap | Kind::Hold { .. }));
         self.judgments.push(Judgment {
             id: note.id,
             line: note.line,
