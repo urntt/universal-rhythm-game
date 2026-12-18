@@ -186,6 +186,14 @@ assert.equal(JSON.parse(urg.Chart.read(simai).lineSpotAt(0, 0, 0)), null);
 const speedTrack = JSON.stringify({ line: JSON.parse(posed.linePoses(0))[0].id, property: "speed" });
 posed.editKeyframe("Split", speedTrack, JSON.stringify({ action: "split", beat: "1/2" }));
 assert.deepEqual(JSON.parse(posed.keyframes(speedTrack)).map((frame) => frame.beat), ["0", "1/2", "1"]);
+posed.editKeyframe("Ease", speedTrack, JSON.stringify({ action: "ease", beat: "0", easing: { curve: "sine_in" } }));
+assert.throws(
+    () => {
+        const last = { action: "ease", beat: "1", easing: { curve: "linear" } };
+        posed.editKeyframe("Last", speedTrack, JSON.stringify(last));
+    },
+    /no event starts at beat 1/,
+);
 assert.throws(() => posed.editKeyframe("Bad", speedTrack, "{}"), /invalid keyframe edit/);
 const [firstLine, secondLine] = JSON.parse(posed.linePoses(1));
 posed.reparentLine("Free", secondLine.id, undefined, 1);

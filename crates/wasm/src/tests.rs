@@ -2657,6 +2657,26 @@ fn keyframes_are_edited_on_a_line_animation() {
         chart.keyframes(&track, None).expect("the keyframes")[1].value,
         Some(10.0)
     );
+    chart
+        .edit_keyframe(
+            "Ease in",
+            &track,
+            r#"{"action": "ease", "beat": "0", "easing": {"curve": "quad_in"}}"#,
+            None,
+        )
+        .expect("the easing");
+    let eased = chart
+        .chart(None)
+        .expect("the chart")
+        .lines
+        .as_ref()
+        .expect("lines")
+        .lines[0]
+        .layers[0]
+        .speed[0]
+        .easing
+        .curve;
+    assert_eq!(eased, urg_urc::line::EasingCurve::QuadIn);
     assert!(matches!(
         chart.edit_keyframe("Nothing", &track, r#"{"action": "remove", "beat": "7"}"#, None),
         Err(crate::ApiError::Keyframe(_))

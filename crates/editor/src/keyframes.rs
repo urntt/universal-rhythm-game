@@ -13,6 +13,8 @@
 //! - [`move_to`] moves a keyframe between its neighbours.
 //! - [`remove`] takes a keyframe out: the events on both sides become one, eased linearly, and a keyframe at either
 //!   end of the animation takes its event with it.
+//! - [`ease`] changes the easing of the event that starts at a keyframe, keeping the values at both of its ends
+//!   (D249).
 //!
 //! Events are kept sorted by start. Animations whose events overlap are edited at every event that starts or ends at
 //! the beat, as RPE stores them, though the later event decides the value where they overlap.
@@ -69,6 +71,9 @@ pub enum KeyframeError {
         /// Where it ends.
         end: Rational,
     },
+    /// No event that lasts starts at the beat, so there is no easing to change there.
+    #[error("no event starts at beat {0}")]
+    NothingStarts(Rational),
     /// Moving the keyframe would make an event end before it starts.
     #[error("beat {0} is past a neighbouring keyframe")]
     PastNeighbour(Rational),
@@ -241,6 +246,29 @@ pub fn move_to(events: &mut [Event], beat: Rational, to: Rational) -> Result<(),
     Ok(())
 }
 
+/// Gives the events that start at `beat` and last past it the easing `easing`. Their values at both ends stay, so
+/// only the way the value moves between the keyframe and the next one changes.
+///
+/// # Errors
+///
+/// Returns [`KeyframeError::NothingStarts`] when no event starts at `beat` and ends later, as at the last keyframe
+/// of an animation.
+pub fn ease(events: &mut [Event], beat: Rational, easing: &Easing) -> Result<(), KeyframeError> {
+    let mut found = false;
+    for event in events
+        .iter_mut()
+        .filter(|event| event.start == beat && event.end > beat)
+    {
+        event.easing = easing.clone();
+        found = true;
+    }
+    if found {
+        Ok(())
+    } else {
+        Err(KeyframeError::NothingStarts(beat))
+    }
+}
+
 /// Removes the keyframe at `beat`. Events that start and end there go. The last event ending there and the first
 /// starting there become one event from the first's start to the second's end, eased linearly; when only one of the
 /// two exists, the keyframe is an end of the animation and that event goes.
@@ -330,7 +358,7 @@ pub struct TrackRef {
 }
 
 /// A keyframe edit, as JSON `{"action": "split", "beat": "3/2"}` and so on.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     /// [`split`].
@@ -364,6 +392,13 @@ pub enum Action {
         /// The beat.
         beat: Rational,
     },
+    /// [`ease`].
+    Ease {
+        /// The keyframe where the event starts.
+        beat: Rational,
+        /// The new easing, as in the chart.
+        easing: Easing,
+    },
 }
 
 /// The line in `chart` that `track` names, with `action` applied to the animation, for an
@@ -396,6 +431,7 @@ pub fn edit_line(chart: &Chart, track: TrackRef, action: Action) -> Result<Judge
         Action::Set { beat, value } => set(events, beat, value)?,
         Action::Move { beat, to } => move_to(events, beat, to)?,
         Action::Remove { beat } => remove(events, beat)?,
+        Action::Ease { beat, easing } => ease(events, beat, &easing)?,
     }
     Ok(line)
 }

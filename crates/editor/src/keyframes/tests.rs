@@ -3,7 +3,7 @@ use urg_urc::Extensions;
 use urg_urc::animation::Track;
 use urg_urc::line::{Easing, EasingCurve, Event, EventValue};
 
-use super::{KeyframeError, insert, keyframes, move_to, remove, set, split};
+use super::{Action, KeyframeError, ease, insert, keyframes, move_to, remove, set, split};
 
 fn beat(value: i32) -> Rational {
     Rational::from(value)
@@ -165,4 +165,62 @@ fn inserting_on_an_empty_animation_holds_the_value() {
     assert_eq!(Track::new(&events).value(beat(0), false), Some(7.0));
     insert(&mut events, beat(6), 9.0).expect("inserts");
     assert_eq!(Track::new(&events).value(beat(4), false), Some(8.0));
+}
+
+#[test]
+fn easing_a_keyframe_keeps_the_values_at_both_ends() {
+    let mut events = vec![
+        event(0, 4, 0.0, 100.0, EasingCurve::Linear),
+        event(4, 8, 100.0, 0.0, EasingCurve::Linear),
+    ];
+    let sine = Easing {
+        curve: EasingCurve::SineOut,
+        range: None,
+        bezier: None,
+        expression: None,
+    };
+    ease(&mut events, beat(4), &sine).expect("an event starts at beat 4");
+    assert_eq!(events[0].easing.curve, EasingCurve::Linear);
+    assert_eq!(events[1].easing, sine);
+    let track = Track::new(&events);
+    for (at, value) in [(4, 100.0), (8, 0.0)] {
+        let found = track.value(beat(at), false).expect("a value");
+        assert!((found - value).abs() < 1e-9, "beat {at}: {found}");
+    }
+    let middle = track.value(beat(6), false).expect("a value");
+    assert!(
+        (middle - (100.0 - 100.0 * (std::f64::consts::FRAC_PI_4).sin())).abs() < 1e-9,
+        "{middle}"
+    );
+}
+
+#[test]
+fn the_last_keyframe_has_no_easing_to_change() {
+    let mut events = vec![event(0, 4, 0.0, 100.0, EasingCurve::Linear)];
+    assert_eq!(
+        ease(&mut events, beat(4), &Easing::LINEAR),
+        Err(KeyframeError::NothingStarts(beat(4)))
+    );
+    assert_eq!(
+        ease(&mut events, beat(2), &Easing::LINEAR),
+        Err(KeyframeError::NothingStarts(beat(2)))
+    );
+}
+
+#[test]
+fn an_ease_action_reads_the_easing_as_the_chart_writes_it() {
+    let action: Action =
+        serde_json::from_str(r#"{"action": "ease", "beat": "3/2", "easing": {"curve": "quad_in"}}"#).expect("JSON");
+    assert_eq!(
+        action,
+        Action::Ease {
+            beat: Rational::new(3, 2).expect("a beat"),
+            easing: Easing {
+                curve: EasingCurve::QuadIn,
+                range: None,
+                bezier: None,
+                expression: None,
+            },
+        }
+    );
 }
