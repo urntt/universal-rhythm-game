@@ -15,8 +15,8 @@ use urg_urc::{Extensions, IdAllocator, ObjectId};
 
 use crate::ring_to_lines::{BASE_SPEED, CANVAS_TOP, LANE_SPACING, LINE_Y, PHIRA_NOTE_WIDTH};
 
-/// How far a note travels per second at line speed 1 in Phira, in canvas units (from prpr's `SPEED_RATIO`).
-pub(crate) const PHIRA_SPEED_UNIT: f64 = CANVAS_TOP * (10.0 / 45.0 / 0.831_75);
+/// How far a note travels per second at line speed 1 in Phira, in canvas units.
+pub(crate) const PHIRA_SPEED_UNIT: f64 = urg_urc::scroll::SPEED_UNIT;
 /// The note size of a converging touch piece, which fills 60% of a lane.
 pub(crate) const TOUCH_SIZE: f64 = 0.6 * LANE_SPACING / PHIRA_NOTE_WIDTH;
 /// The side of a touch's square, as a share of a piece's width: a little narrower, so landed pieces overlap.

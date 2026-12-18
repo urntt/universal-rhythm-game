@@ -2574,6 +2574,32 @@ fn line_poses_say_where_lines_are_drawn_and_judged() {
 }
 
 #[test]
+fn line_distances_follow_the_speed_events() {
+    let chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    // Speed 10 at 160 BPM: two beats are three quarters of a second; the second line has no speed events.
+    let distances = chart.line_distances(None, 2.0).expect("the distances");
+    assert_eq!(distances.len(), 2);
+    assert!((distances[0] - 7.5 * urg_urc::scroll::SPEED_UNIT).abs() < 1e-6);
+    assert!(distances[1].abs() < 1e-9);
+    let beat = chart
+        .line_beat_at(None, 0, distances[0], 0.0)
+        .expect("the line")
+        .expect("it gets there");
+    assert!((beat - 2.0).abs() < 1e-6);
+    assert_eq!(chart.line_beat_at(None, 1, 10.0, 0.0).expect("the line"), None);
+    assert!(matches!(
+        chart.line_beat_at(None, 5, 10.0, 0.0),
+        Err(crate::ApiError::UnknownLine(5))
+    ));
+    assert!(matches!(
+        chart.line_distances(None, f64::NAN),
+        Err(crate::ApiError::PoseBeat(_))
+    ));
+    let ring = Chart::read(b"&first=0\n&inote_5=(120){4}1,E\n", None).expect("a Simai chart reads");
+    assert!(ring.line_distances(None, 0.0).expect("no lines").is_empty());
+}
+
+#[test]
 fn a_simai_chart_can_be_edited_as_text() {
     let mut chart = Chart::read(b"&inote_5=(120){4}1,2,E\n", None).expect("the chart reads");
     let text = chart.simai_text(None).expect("the text");

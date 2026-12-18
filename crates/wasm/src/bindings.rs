@@ -2171,6 +2171,35 @@ impl JsChart {
         serde_json::to_string(&poses).map_err(|error| js_error(&error.into()))
     }
 
+    /// How far each judgment line of the chart with the ID `chart`, or of the first chart, has scrolled from beat 0
+    /// to `beat`, in canvas units, as a JSON array in the chart's order of lines (D245). A note is drawn above its
+    /// line by the difference between the distance at its beat and now. Throws for a beat that is not a finite number.
+    #[wasm_bindgen(js_name = lineDistances)]
+    pub fn line_distances(&self, beat: f64, chart: Option<String>) -> Result<String, JsError> {
+        let distances = self
+            .0
+            .line_distances(chart.as_deref(), beat)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&distances).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The first beat after `from` at which the judgment line at index `line` of the chart with the ID `chart`, or
+    /// of the first chart, has scrolled `distance` canvas units from beat 0, or `undefined` when it never does
+    /// (D245), for placing a note where the pointer is. Throws when the chart has no line at that index or `from`
+    /// is not a finite number.
+    #[wasm_bindgen(js_name = lineBeatAt)]
+    pub fn line_beat_at(
+        &self,
+        line: usize,
+        distance: f64,
+        from: f64,
+        chart: Option<String>,
+    ) -> Result<Option<f64>, JsError> {
+        self.0
+            .line_beat_at(chart.as_deref(), line, distance, from)
+            .map_err(|error| js_error(&error))
+    }
+
     /// Each note and animation start of the chart with the ID `chart`, or of the first chart, as JSON
     /// `[{beat, tag}]` in order of beat, for `audioCues` (D225). Tags are `note.<kind>` for played notes,
     /// `note_end.hold` where a line Hold ends, `fake.<kind>` for fake line notes and `event.<property>` where a

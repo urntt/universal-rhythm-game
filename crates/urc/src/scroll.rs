@@ -1,0 +1,238 @@
+//! How far notes travel towards a judgment line, from the line's speed events (D245).
+//!
+//! A note on a line is drawn above it by the distance the line will scroll between now and the note's beat, so
+//! previews, editors and players all need the scrolled distance. Speed is in the units RPE and Phira use: at speed 1
+//! a note travels [`SPEED_UNIT`] canvas units per second. The speed at a beat is the sum of the line's layers, each
+//! read as [`crate::animation::Track`] reads it; a line without speed events does not scroll. As in
+//! [`crate::animation`], `bpm_factor` is ignored, as Phira ignores it. An easing expression sees the song's beat and
+//! otherwise the default [`crate::expression::Inputs`], so the distance does not depend on how the player plays.
+//!
+//! [`Scroll::distance`] gives the distance scrolled from beat 0, and [`Scroll::beat_at`] finds the beat at which
+//! the line has scrolled a given distance, for placing a note where the pointer is.
+//!
+//! ```
+//! use urg_core::{Rational, TempoMap};
+//! use urg_urc::line::{Easing, EasingCurve, Event, EventLayer, EventValue};
+//! use urg_urc::scroll::{SPEED_UNIT, Scroll};
+//! use urg_urc::Extensions;
+//!
+//! // Speed 10 from beat 0 on, at 120 BPM: two beats are one second.
+//! let speed = Event {
+//!     start: Rational::ZERO,
+//!     end: Rational::ZERO,
+//!     from: EventValue::Number(10.0),
+//!     to: EventValue::Number(10.0),
+//!     easing: Easing { curve: EasingCurve::Linear, range: None, bezier: None, expression: None },
+//!     extensions: Extensions::new(),
+//! };
+//! let layer = EventLayer { speed: vec![speed], ..EventLayer::default() };
+//! let layers = [layer];
+//! let tempo = TempoMap::constant(Rational::from(120)).unwrap();
+//! let scroll = Scroll::new(&layers, &tempo);
+//! let distance = scroll.distance(Rational::from(2));
+//! assert!((distance - 10.0 * SPEED_UNIT).abs() < 1e-9);
+//! let beat = scroll.beat_at(distance, Rational::ZERO).unwrap();
+//! assert!((beat - 2.0).abs() < 1e-9);
+//! ```
+
+use urg_core::{Rational, TempoMap};
+
+use crate::animation::Track;
+use crate::expression::Inputs;
+use crate::line::{DEFAULT_CANVAS_HEIGHT, EventLayer};
+
+/// How far a note travels per second at speed 1, in canvas units: Phira's ratio between RPE speed and its screen,
+/// on the default canvas, [`DEFAULT_CANVAS_HEIGHT`] units high (from prpr's `SPEED_RATIO`).
+pub const SPEED_UNIT: f64 = DEFAULT_CANVAS_HEIGHT / 2.0 * (10.0 / 45.0 / 0.831_75);
+
+/// Intervals per piece of the speed curve, each read by three-point Gauss–Legendre quadrature. The rule is exact
+/// for the constant and linear pieces that most charts use, and eased pieces are smooth enough that 8 intervals keep
+/// the error far below a pixel. It never reads a piece's ends, where the speed or the tempo may jump.
+const INTERVALS: u32 = 8;
+
+/// The three-point Gauss–Legendre nodes on -1..1 with their weights.
+const GAUSS: [(f64, f64); 3] = [
+    (-0.774_596_669_241_483_4, 5.0 / 9.0),
+    (0.0, 8.0 / 9.0),
+    (0.774_596_669_241_483_4, 5.0 / 9.0),
+];
+
+/// Steps per piece in which [`Scroll::beat_at`] looks for the distance, since the speed can change sign inside a
+/// piece and the line then passes a distance twice between two knots.
+const SCAN: u32 = 32;
+
+/// How many halvings [`Scroll::beat_at`] makes; 60 bring any interval of beats well below `f64` precision.
+const BISECTIONS: u32 = 60;
+
+/// The distance a judgment line has scrolled, for one line and one tempo map.
+#[derive(Debug, Clone)]
+pub struct Scroll<'a> {
+    tracks: Vec<Track<'a>>,
+    /// The beats where the speed curve or the tempo may change, sorted, with the distance scrolled at each.
+    knots: Vec<(f64, f64)>,
+    tempo: &'a TempoMap,
+}
+
+impl<'a> Scroll<'a> {
+    /// Reads the speed events of `layers` under `tempo`.
+    pub fn new(layers: &'a [EventLayer], tempo: &'a TempoMap) -> Self {
+        let tracks: Vec<Track<'a>> = layers.iter().map(|layer| Track::new(&layer.speed)).collect();
+        let mut beats: Vec<f64> = vec![0.0];
+        for track in &tracks {
+            for (event, _, _) in track.events() {
+                beats.extend([event.start.to_f64(), event.end.to_f64()]);
+            }
+        }
+        beats.extend(tempo.changes().iter().map(|change| change.beat.to_f64()));
+        beats.retain(|beat| beat.is_finite());
+        beats.sort_by(f64::total_cmp);
+        beats.dedup();
+        let mut scroll = Self {
+            tracks,
+            knots: Vec::with_capacity(beats.len()),
+            tempo,
+        };
+        // Distances count from beat 0, which is always a knot.
+        let origin = beats.iter().position(|&beat| beat == 0.0).unwrap_or(0);
+        let mut knots = vec![(0.0, 0.0); beats.len()];
+        for index in origin + 1..beats.len() {
+            let (from, to) = (beats[index - 1], beats[index]);
+            knots[index] = (to, knots[index - 1].1 + scroll.piece(from, to));
+        }
+        for index in (0..origin).rev() {
+            let (from, to) = (beats[index], beats[index + 1]);
+            knots[index] = (from, knots[index + 1].1 - scroll.piece(from, to));
+        }
+        scroll.knots = knots;
+        scroll
+    }
+
+    /// The speed at `beat`: the sum of the layers' values, 0 when there are none.
+    pub fn speed(&self, beat: f64) -> f64 {
+        self.tracks.iter().filter_map(|track| value(track, beat)).sum()
+    }
+
+    /// The canvas units scrolled from beat 0 to `beat`, negative before beat 0.
+    pub fn distance(&self, beat: Rational) -> f64 {
+        self.distance_f64(beat.to_f64())
+    }
+
+    /// The beat after `from` at which the line has scrolled `distance` canvas units from beat 0, or `None` when it
+    /// never gets there, such as when the speed is 0 from then on or `distance` is not a finite number. Where the speed is negative for a while, the line
+    /// can pass the same distance more than once, and the first time after `from` counts.
+    pub fn beat_at(&self, distance: f64, from: Rational) -> Option<f64> {
+        if !distance.is_finite() {
+            return None;
+        }
+        let from = from.to_f64();
+        let start = self.distance_f64(from);
+        if (distance - start).abs() < f64::EPSILON {
+            return Some(from);
+        }
+        let reached = |value: f64| (value - distance) * (start - distance) <= 0.0;
+        let mut low = from;
+        for &(knot, _) in self.knots.iter().filter(|(beat, _)| *beat > from) {
+            let step = (knot - low) / f64::from(SCAN);
+            for index in 1..=SCAN {
+                let high = if index == SCAN {
+                    knot
+                } else {
+                    low + step * f64::from(index)
+                };
+                if reached(self.distance_f64(high)) {
+                    return Some(self.bisect(high - step, high, distance));
+                }
+            }
+            low = knot;
+        }
+        // After the last knot the speed and the tempo stay the same.
+        let speed = self.speed(low) * self.seconds_per_beat(low) * SPEED_UNIT;
+        let left = distance - self.distance_f64(low);
+        if speed == 0.0 || left / speed < 0.0 {
+            return None;
+        }
+        Some(low + left / speed)
+    }
+
+    fn bisect(&self, mut low: f64, mut high: f64, distance: f64) -> f64 {
+        let below = self.distance_f64(low) < distance;
+        for _ in 0..BISECTIONS {
+            let middle = f64::midpoint(low, high);
+            if (self.distance_f64(middle) < distance) == below {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        f64::midpoint(low, high)
+    }
+
+    fn distance_f64(&self, beat: f64) -> f64 {
+        // The last knot at or before `beat`, or the first knot when `beat` comes before all of them.
+        let index = self.knots.partition_point(|(knot, _)| *knot <= beat);
+        let (knot, scrolled) = match index {
+            0 => self.knots[0],
+            index => self.knots[index - 1],
+        };
+        if beat >= knot {
+            scrolled + self.piece(knot, beat)
+        } else {
+            scrolled - self.piece(beat, knot)
+        }
+    }
+
+    /// The canvas units scrolled from `from` to `to`, two beats with no knot between them.
+    fn piece(&self, from: f64, to: f64) -> f64 {
+        if to <= from {
+            return 0.0;
+        }
+        let step = (to - from) / f64::from(INTERVALS);
+        let rate = |beat: f64| self.speed(beat) * self.seconds_per_beat(beat);
+        let total: f64 = (0..INTERVALS)
+            .map(|index| {
+                let middle = from + step * (f64::from(index) + 0.5);
+                GAUSS
+                    .iter()
+                    .map(|&(node, weight)| weight * rate(middle + node * step / 2.0))
+                    .sum::<f64>()
+            })
+            .sum();
+        total * step / 2.0 * SPEED_UNIT
+    }
+
+    fn seconds_per_beat(&self, beat: f64) -> f64 {
+        let changes = self.tempo.changes();
+        let index = changes.partition_point(|change| change.beat.to_f64() <= beat);
+        let change = match index {
+            0 => &changes[0],
+            index => &changes[index - 1],
+        };
+        60.0 / change.bpm.to_f64()
+    }
+}
+
+/// The value of `track` at `beat`, as [`Track::value`] gives it for a rational beat.
+fn value(track: &Track<'_>, beat: f64) -> Option<f64> {
+    let events = track.events();
+    let started = events.partition_point(|(event, _, _)| event.start.to_f64() <= beat);
+    let &(event, from, to) = match started {
+        0 => events.first()?,
+        index => &events[index - 1],
+    };
+    let (start, end) = (event.start.to_f64(), event.end.to_f64());
+    if beat < start {
+        return Some(from);
+    }
+    if beat >= end {
+        return Some(to);
+    }
+    let length = end - start;
+    let inputs = Inputs {
+        beat,
+        ..Inputs::default()
+    };
+    Some(from + (to - from) * event.easing.apply_with((beat - start) / length, length, inputs))
+}
+
+#[cfg(test)]
+mod tests;

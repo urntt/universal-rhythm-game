@@ -175,6 +175,11 @@ assert.deepEqual(
     [[-250, -250], [-150, -150]],
 );
 assert.throws(() => posed.linePoses(Number.NaN), /beat to pose/);
+const scrolled = JSON.parse(posed.lineDistances(2));
+assert.equal(scrolled.length, 2);
+assert.ok(Math.abs(posed.lineBeatAt(0, scrolled[0], 0) - 2) < 1e-6);
+assert.equal(posed.lineBeatAt(1, 10, 0), undefined);
+assert.throws(() => posed.lineBeatAt(5, 10, 0), /no judgment line 5/);
 posed.free();
 
 const back = urg.Chart.read(rpe, "rpe").convert("ring").takeChart().export("simai");

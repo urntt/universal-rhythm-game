@@ -436,6 +436,9 @@ pub enum ApiError {
     /// A beat to pose judgment lines at is not a finite number (D228).
     #[error("invalid beat to pose the lines at: {0}")]
     PoseBeat(urg_core::RationalError),
+    /// A chart has no judgment line at this index (D245).
+    #[error("the chart has no judgment line {0}")]
+    UnknownLine(usize),
     /// The state of play given to an expression is not JSON as expressions read it (D223).
     #[error("the inputs are not an object of b, combo, hit, miss, level, low, mid, high and onset: {0}")]
     PlayState(serde_json::Error),
@@ -1367,6 +1370,52 @@ impl Chart {
                 }
             })
             .collect())
+    }
+
+    /// How far each judgment line of a chart has scrolled from beat 0 to `beat`, in canvas units, in the order of the
+    /// chart's lines (`urg_urc::scroll`, D245). A note on a line is drawn above it by the difference between this
+    /// distance at the note's beat and now. A chart without judgment lines gives none. See [`Chart::chart`] for how
+    /// the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`] and [`ApiError::PoseBeat`] for a beat that is not a finite number.
+    pub fn line_distances(&self, chart: Option<&str>, beat: f64) -> Result<Vec<f64>, ApiError> {
+        let chart = self.chart(chart)?;
+        let beat = urg_core::Rational::from_f64_decimal(beat).map_err(ApiError::PoseBeat)?;
+        let Some(playfield) = &chart.lines else {
+            return Ok(Vec::new());
+        };
+        Ok(playfield
+            .lines
+            .iter()
+            .map(|line| urg_urc::scroll::Scroll::new(&line.layers, &chart.timing.tempo).distance(beat))
+            .collect())
+    }
+
+    /// The first beat after `from` at which the judgment line at `line` in the chart's order has scrolled `distance`
+    /// canvas units from beat 0, or `None` when it never does (`urg_urc::scroll::Scroll::beat_at`, D245). See
+    /// [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`], [`ApiError::PoseBeat`] for a `from` that is not a finite number and
+    /// [`ApiError::UnknownLine`] when the chart has no line at `line`.
+    pub fn line_beat_at(
+        &self,
+        chart: Option<&str>,
+        line: usize,
+        distance: f64,
+        from: f64,
+    ) -> Result<Option<f64>, ApiError> {
+        let chart = self.chart(chart)?;
+        let from = urg_core::Rational::from_f64_decimal(from).map_err(ApiError::PoseBeat)?;
+        let judge_line = chart
+            .lines
+            .as_ref()
+            .and_then(|playfield| playfield.lines.get(line))
+            .ok_or(ApiError::UnknownLine(line))?;
+        Ok(urg_urc::scroll::Scroll::new(&judge_line.layers, &chart.timing.tempo).beat_at(distance, from))
     }
 
     /// Each note and animation start of a chart, tagged for sound cues (`urg_playback::moments`, D225). See
