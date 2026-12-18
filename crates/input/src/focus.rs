@@ -185,9 +185,9 @@ pub enum Direction {
     Right,
 }
 
-/// How far ahead `to` is of `from` in `direction`, and how far off to the side, or `None` if it is not ahead:
-/// ahead means its center lies past the center of `from`, and the near edge of `to` is not behind the far edge of
-/// `from` by more than half its size, so overlapping controls still count.
+/// How far ahead `to` is of `from` in `direction`, how far off to the side and whether the two are in line, or
+/// `None` if it is not ahead. Ahead means its center lies past the center of `from`, so overlapping controls still
+/// count; the distance ahead is the gap between their facing edges, 0 when they overlap.
 fn offsets(from: &Rect, to: &Rect, direction: Direction) -> Option<(f64, f64, bool)> {
     let ((from_x, from_y), (to_x, to_y)) = (from.center(), to.center());
     let (ahead, gap, side, overlaps) = match direction {
