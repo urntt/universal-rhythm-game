@@ -158,7 +158,7 @@
 - `slide.head.kind`：`star`（默认）、`tap`、`hidden`（附 `fade_in` 布尔值）。
 - `slide.tracks`：共用同一个星星头的多条轨迹。每条轨迹由首尾相接的 `segments` 组成，第一段从 `key` 出发。
 - 段的 `kind`：`straight`、`arc`（`clockwise`）、`through_center`、`center_loop`（`clockwise`）、`wide_loop`（`clockwise`）、`zigzag`（`mirrored`）、`via_key`（附 `via` 中间键）、`fan`、`code`（附 `steps`）。方向一律是玩家视角的绝对方向；Simai 中依赖起点的 `<`、`>`、`^` 由适配器换算。
-- `code` 段对应 MajSimai 的 Slide Code（如 `1A357K1`），`steps` 从起点键依次走到段的 `end`。每一步是 `{"step": "node", "area": "B3"}`（直线走到节点）或 `{"step": "turn", "circle": 0, "clockwise": true}`（绕圆，`clockwise` 为 `false` 对应 `P`，为 `true` 对应 `Q`）。以判定线为半径 1：节点 `A1`–`A8` 就是同号按键，`B1`–`B8` 在同号按键方向、半径 √2 − 1 处，`C` 是圆心；圆 0 是以圆心为中心、半径 cos 67.5° 的小圆，圆 9 是判定线，圆 1–8 半径 (cos 22.5°) / 2，圆心距中心同样远、圆 n 在正上方顺时针 45° × (n − 1) 处，都经过圆心。节点只能是 A、B 和 C，圆只能是 0–9。
+- `code` 段对应 MajSimai 的 Slide Code（如 `1A357K1`），`steps` 从起点键依次走到段的 `end`。每一步是 `{"step": "node", "area": "B3"}`（直线走到节点）或 `{"step": "turn", "circle": 0, "clockwise": true}`（绕圆，`clockwise` 为 `false` 对应 `P`，为 `true` 对应 `Q`）。以判定线为半径 1：节点 `A1`–`A8` 就是同号按键，`B1`–`B8` 在同号按键方向、半径 √2 − 1 处，`C` 是圆心；圆 0 是以圆心为中心、半径 cos 67.5° 的小圆，圆 9 是判定线，圆 1–8 半径 (cos 22.5°) / 2，圆心距中心同样远、圆 n 在正上方顺时针 45° × (n − 1) 处，都经过圆心。节点只能是 A、B 和 C，圆只能是 0–9。路径沿切线进出圆，在两个圆之间走外公切线；判定线与侧圆之间经过一个同时从内侧与两者相切的过渡圆，它与判定线相切于侧圆方向沿行进方向再转 45° 处；绕圆转过的角度不足 0.002 弧度时多绕一整圈。这些规则与 MajdataPlay 的画法一致（D303）。
 - `duration`：`{"total": Span}` 或 `{"per_segment": [Span, …]}`。`wait` 是星星头到开始移动的时间，从星星头的拍位算起；`duration` 从开始移动的拍位算起，`per_segment` 的每段从上一段结束的拍位算起。以拍为单位的时长因此按各自所在区间的 BPM 换算成秒。
 - `raw`：导入器无法建模的源格式原文。只有同一格式的导出器会写回它，其他格式报告丢失。
 - `speed_changes`：`target` 为 `notes` 或 `slides`，`multiplier` 是相对基础流速的倍数（对应 Simai `<HS*x>` 和 `<SV*x>`）。

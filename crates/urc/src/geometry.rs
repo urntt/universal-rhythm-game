@@ -69,7 +69,8 @@ pub fn touch_position(area: TouchArea) -> Point {
 pub struct Path {
     /// The corners of the polyline, from the start key to the end key.
     pub points: Vec<Point>,
-    /// `true` when the shape was simplified, such as a loop drawn through the center.
+    /// `true` when the polyline stands for more than it shows: a fan (Simai `w`) is the straight line to its end key,
+    /// without the lines to the keys on either side. Every other shape follows MajdataPlay's star paths (D300, D303).
     pub approximate: bool,
 }
 
@@ -169,8 +170,7 @@ pub fn slide_path(start: Key, segments: &[SlideSegment]) -> Path {
                 points.push(end);
             }
             SlideShape::Code { steps } => {
-                approximate |= steps.iter().any(|step| matches!(step, PathStep::Turn { .. }));
-                points.extend(code_points(from, steps, segment.end, 0.0).into_iter().skip(1));
+                points.extend(code_points(from, steps, segment.end, FULL_TURN).into_iter().skip(1));
             }
         }
         if matches!(segment.shape, SlideShape::Fan) {
@@ -184,9 +184,10 @@ pub fn slide_path(start: Key, segments: &[SlideSegment]) -> Path {
 /// How far a node may be from a Slide Code circle and still count as on it. MajdataPlay allows 0.1 of a judgment
 /// line radius of 4.8.
 const ON_CIRCLE_TOLERANCE: f64 = 0.1 / 4.8;
-/// The smallest turn of a `p` or `q` loop: one that would end where it starts goes once around, as MajdataPlay's
-/// star paths do (from key 1, `1p6` goes once around the center circle).
-const FULL_TURN: f64 = 1e-9;
+/// The smallest turn around a circle, in radians: a turn that would end where it starts goes once around, as in
+/// MajdataPlay (`1p6` goes once around the center circle, and so does Slide Code `1Q9K1` around the judgment line).
+/// MajdataPlay counts angles within 0.002 radians as the same.
+const FULL_TURN: f64 = 0.002;
 /// The smallest turn of a `pp` or `qq` loop, in radians: one that would turn less goes once more around, as
 /// MajdataPlay's star paths do (from key 1, `1pp4` turns 50° more than a full circle and `1pp3` 126°).
 const WIDE_LOOP_MIN_TURN: f64 = PI / 2.0;
@@ -194,6 +195,33 @@ const WIDE_LOOP_MIN_TURN: f64 = PI / 2.0;
 const ARC_STEP: f64 = PI / 36.0;
 /// How far ahead of a side circle's direction a path joins the judgment line, in radians.
 const TRANSFER_ANGLE: f64 = PI / 4.0;
+
+/// The circle that joins side circle `side` to the judgment line for a path leaving `side` the given way, with the
+/// angles where it touches the side circle and the judgment line.
+///
+/// As in MajdataPlay, the joining circle touches both from inside and meets the judgment line [`TRANSFER_ANGLE`]
+/// past the side circle's direction, so the path turns smoothly from one to the other. A path coming the other way,
+/// from the judgment line onto the side circle, uses the circle for leaving the opposite way.
+fn transfer_circle(side: Circle, clockwise: bool) -> (Circle, f64, f64) {
+    // In the triangle of the ring's center, the side circle's center and the joining circle's center, the sides are
+    // `b`, `s` and `a - s`, with the angle `TRANSFER_ANGLE` between `b` and `a - s`; the law of cosines gives `s`.
+    let b = side_circle_radius();
+    let a = 1.0 - b;
+    let cos = TRANSFER_ANGLE.cos();
+    let s = (a * a + b * b - 2.0 * a * b * cos) / (2.0 * a - 2.0 * b * cos);
+    let side_turn = ((s * s + b * b - (a - s) * (a - s)) / (2.0 * b * s)).acos();
+    let direction = side.center.y.atan2(side.center.x);
+    let sign = if clockwise { -1.0 } else { 1.0 };
+    let edge_angle = direction + sign * TRANSFER_ANGLE;
+    let joining = Circle {
+        center: Point {
+            x: (a - s) * edge_angle.cos(),
+            y: (a - s) * edge_angle.sin(),
+        },
+        radius: b + s,
+    };
+    (joining, direction - sign * side_turn, edge_angle)
+}
 
 /// A circle of a Slide Code path.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -330,9 +358,9 @@ fn commands(start: Key, steps: &[PathStep], end: Key) -> Vec<Command> {
 /// Builds the polyline of a Slide Code segment.
 ///
 /// A path joins a circle along the line that touches it, goes around it, and leaves along the line that touches it
-/// toward the next node or circle. Moving between the judgment line and a side circle is approximated: the path
-/// goes round to the side circle's outermost point and crosses straight to the judgment line 45° further on. A turn
-/// that leaves toward a node after less than `min_turn` radians goes once more around its circle.
+/// toward the next node or circle, as in MajdataPlay. Between the judgment line and a side circle it follows the
+/// circle that touches both (see [`transfer_circle`]). A turn that leaves toward a node after less than `min_turn`
+/// radians goes once more around its circle, and so does any other turn of less than [`FULL_TURN`].
 fn code_points(start: Key, steps: &[PathStep], end: Key, min_turn: f64) -> Vec<Point> {
     let commands = commands(start, steps, end);
     let mut points = vec![key_position(start)];
@@ -372,20 +400,18 @@ fn code_points(start: Key, steps: &[PathStep], end: Key, min_turn: f64) -> Vec<P
                 if from == to {
                     points.extend(arc(first, angle, angle, clockwise, FULL_TURN));
                 } else if to == PathStep::MAX_CIRCLE {
-                    let outermost = first.angle_of(Point::CENTER) + PI;
-                    points.extend(arc(first, angle, outermost, clockwise, 0.0));
-                    let sign = if clockwise { -1.0 } else { 1.0 };
-                    angle = outermost + sign * TRANSFER_ANGLE;
-                    points.push(second.at(angle));
+                    let (joining, side_angle, edge_angle) = transfer_circle(first, clockwise);
+                    points.extend(arc(first, angle, side_angle, clockwise, FULL_TURN));
+                    points.extend(arc(joining, side_angle, edge_angle, clockwise, FULL_TURN));
+                    angle = edge_angle;
                 } else if from == PathStep::MAX_CIRCLE {
-                    let outermost = second.angle_of(Point::CENTER) + PI;
-                    let sign = if clockwise { -1.0 } else { 1.0 };
-                    points.extend(arc(first, angle, outermost - sign * TRANSFER_ANGLE, clockwise, 0.0));
-                    points.push(second.at(outermost));
-                    angle = outermost;
+                    let (joining, side_angle, edge_angle) = transfer_circle(second, !clockwise);
+                    points.extend(arc(first, angle, edge_angle, clockwise, 0.0));
+                    points.extend(arc(joining, edge_angle, side_angle, clockwise, FULL_TURN));
+                    angle = side_angle;
                 } else {
                     let (leave, join) = external_tangent(first, second, clockwise);
-                    points.extend(arc(first, angle, leave, clockwise, 0.0));
+                    points.extend(arc(first, angle, leave, clockwise, FULL_TURN));
                     points.push(second.at(join));
                     angle = join;
                 }
@@ -718,15 +744,37 @@ mod tests {
     }
 
     #[test]
-    fn two_turns_on_the_judgment_line_are_a_full_circle() {
-        let path = code_path(1, vec![turn(9, true), turn(9, true)], 1);
-        assert!(path.approximate);
-        assert!(
-            (path.length() - std::f64::consts::TAU).abs() < 0.02,
-            "{}",
-            path.length()
-        );
+    fn turns_that_end_where_they_start_go_once_around() {
+        // Around the judgment line back to the start key is a full circle, as in MajdataPlay.
+        let path = code_path(1, vec![turn(9, true)], 1);
+        assert!(!path.approximate);
+        assert!((path.length() - TAU).abs() < 0.02, "{}", path.length());
         assert!(path.points.last().unwrap().distance(key_position(key(1))) < 1e-9);
+        // Two turns on the same circle are a full circle, and so is reaching the start key after it.
+        let path = code_path(1, vec![turn(9, true), turn(9, true)], 1);
+        assert!((path.length() - 2.0 * TAU).abs() < 0.04, "{}", path.length());
+    }
+
+    #[test]
+    fn turns_between_the_judgment_line_and_a_side_circle_follow_a_circle_touching_both() {
+        // From key 3 clockwise round the judgment line, onto side circle 2 and back out to the judgment line.
+        let path = code_path(3, vec![turn(9, true), turn(2, true), turn(9, true)], 8);
+        assert!(!path.approximate);
+        assert_smooth(&path);
+        assert!(
+            path.points
+                .iter()
+                .all(|point| point.distance(Point::CENTER) < 1.0 + 1e-9)
+        );
+        assert!(path.points.last().unwrap().distance(key_position(key(8))) < 1e-9);
+        // The joining circle touches the side circle and the judgment line from inside.
+        let side = code_circle(2);
+        for clockwise in [true, false] {
+            let (joining, side_angle, edge_angle) = transfer_circle(side, clockwise);
+            assert!(joining.at(side_angle).distance(side.at(side_angle)) < 1e-9);
+            assert!((joining.at(edge_angle).distance(Point::CENTER) - 1.0).abs() < 1e-9);
+            assert!((joining.center.distance(side.center) - (joining.radius - side.radius)).abs() < 1e-9);
+        }
     }
 
     /// Checks that every corner of a path turns by a small angle, so there is no kink where it meets a circle.

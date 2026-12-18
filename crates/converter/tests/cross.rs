@@ -251,7 +251,8 @@ fn slide_code_becomes_drags_along_its_path() {
         .find(|entry| entry.diagnostic.code == "convert.slide_to_drags")
         .expect("the slide is reported");
     let message = &entry.diagnostic.message;
-    assert!(message.contains("simplified"), "{message}");
+    // Since D303 Slide Code paths follow MajdataPlay's geometry, so nothing is simplified.
+    assert!(!message.contains("simplified"), "{message}");
 }
 
 #[test]

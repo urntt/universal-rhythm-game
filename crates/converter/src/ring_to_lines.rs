@@ -499,9 +499,7 @@ pub fn ring_to_lines(
                         slide_flicks.extend(produced.first().map(|&id| (id, LineNoteKind::Tap)));
                     }
                 }
-                let mut approximate_shape = false;
                 for (index, track) in tracks.iter().enumerate() {
-                    approximate_shape |= geometry::slide_path(*key, &track.segments).approximate;
                     let drags = context.slide_drags(*key, note.beat, track, head_point)?;
                     context.report.slide_points.push(SlidePoints {
                         chart: chart_id.to_owned(),
@@ -523,17 +521,12 @@ pub fn ring_to_lines(
                     }
                 }
                 exact = false;
-                let shape = if approximate_shape {
-                    " (curved shapes were simplified)"
-                } else {
-                    ""
-                };
                 context.entry(
                     ReportEntry::new(
                         ChangeKind::Approximated,
                         "convert.slide_to_drags",
                         format!(
-                            "a slide with {} track(s) became {} note(s): {}drags through its judgment areas{shape}",
+                            "a slide with {} track(s) became {} note(s): {}drags through its judgment areas",
                             tracks.len(),
                             produced.len(),
                             if hidden { "" } else { "a tap for the head and " }
