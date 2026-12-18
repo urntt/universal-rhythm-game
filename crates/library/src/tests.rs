@@ -239,6 +239,9 @@ fn designers_bpm_and_length_sort_by_the_levels_shown() {
     // Card c has no artist, so it comes last either way, and so does a card whose only designer is blank.
     assert_eq!(found(&cards, &history, &sort(Sort::Artist, false)), ["a", "b", "c"]);
     assert_eq!(found(&cards, &history, &sort(Sort::Artist, true)), ["b", "a", "c"]);
+    cards[0].title = String::new();
+    assert_eq!(found(&cards, &history, &sort(Sort::Title, false)), ["a", "c", "b"]);
+    assert_eq!(found(&cards, &history, &sort(Sort::Title, true)), ["c", "a", "b"]);
     cards[0].levels[0].designer = " ".into();
     assert_eq!(found(&cards, &history, &sort(Sort::Designer, false)), ["a", "c", "b"]);
     assert_eq!(found(&cards, &history, &sort(Sort::Bpm, true)), ["b", "a", "c"]);

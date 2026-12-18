@@ -189,7 +189,7 @@ pub enum Goal {
 
 /// What a query sorts by. Sorts by something that is a level's go by the matching level that ranks first, and
 /// cards that have none of it, such as a card never played under [`Sort::LastPlayed`] or one with no artist under
-/// [`Sort::Artist`], come last either way.
+/// [`Sort::Artist`] (or no title under [`Sort::Title`]), come last either way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sort {
@@ -468,10 +468,12 @@ fn key(card: &Card, levels: &[usize], progress: &[Progress], query: &Query) -> K
         best.map(Value::Number)
     };
     let level = |index: usize| &card.levels[index];
+    let text = |text: &str| (!text.trim().is_empty()).then(|| Value::Text(fold(text)));
     let value = match query.sort {
-        Sort::Title => Some(Value::Text(fold(&card.title))),
-        // A card with no artist, or with no designer on its matching levels, has none of it and comes last (D338).
-        Sort::Artist => (!card.artist.trim().is_empty()).then(|| Value::Text(fold(&card.artist))),
+        // A card with no title or artist, or with no designer on its matching levels, has none of it and comes last
+        // (D338).
+        Sort::Title => text(&card.title),
+        Sort::Artist => text(&card.artist),
         Sort::Designer => {
             let mut names: Vec<String> = levels
                 .iter()
@@ -519,7 +521,9 @@ fn compare(a: &Key, b: &Key, descending: bool) -> Ordering {
         (Some(Value::Number(_)), Some(Value::Text(_))) => Ordering::Greater,
     };
     let value = if descending { value.reverse() } else { value };
-    value.then_with(|| a.title.cmp(&b.title))
+    // Ties go by title, with untitled cards after the rest (D338).
+    let untitled = |key: &Key| key.title.trim().is_empty();
+    value.then_with(|| (untitled(a), &a.title).cmp(&(untitled(b), &b.title)))
 }
 
 #[cfg(test)]
