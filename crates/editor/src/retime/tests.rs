@@ -211,3 +211,120 @@ fn a_retime_edit_is_one_undo_step() {
     );
     assert!(missing.is_err());
 }
+
+#[test]
+fn keeping_seconds_moves_touch_holds_and_extended_line_events() {
+    let mut before = chart();
+    let ring = before.ring.as_mut().expect("ring");
+    ring.notes.push(
+        serde_json::from_str(
+            r#"{"id": 4, "beat": "4", "type": "touch_hold", "area": "C", "duration": {"beats": "2"}}"#,
+        )
+        .expect("a touch hold"),
+    );
+    ring.notes
+        .push(serde_json::from_str(r#"{"id": 5, "beat": "2", "type": "touch", "area": "C"}"#).expect("a touch"));
+    let line = &mut before.lines.as_mut().expect("lines").lines[0];
+    let event = |start: &str, end: &str| -> Event {
+        serde_json::from_value(serde_json::json!({
+            "start": start, "end": end, "from": 0, "to": 1, "easing": {"curve": "linear"}
+        }))
+        .expect("an event")
+    };
+    line.extended.scale_x = vec![event("2", "4")];
+    line.extended.text = vec![event("4", "8")];
+    line.extended.gif = Some(vec![event("0", "2")]);
+    let rule = Retime {
+        keep: Keep::Seconds,
+        snap: None,
+    };
+    let after = retime(&before, timing("0", 60), rule).expect("retimes");
+
+    // At 60 BPM a beat lasts twice as long, so every beat halves and so does every length in beats.
+    let ring = after.ring.as_ref().expect("ring");
+    let RingNoteKind::TouchHold { duration, .. } = &ring.notes[3].kind else {
+        panic!("a touch hold");
+    };
+    assert_eq!((ring.notes[3].beat, *duration), (r("2"), Span::Beats(r("1"))));
+    assert_eq!(ring.notes[4].beat, r("1"));
+    let extended = &after.lines.as_ref().expect("lines").lines[0].extended;
+    assert_eq!((extended.scale_x[0].start, extended.scale_x[0].end), (r("1"), r("2")));
+    assert_eq!((extended.text[0].start, extended.text[0].end), (r("2"), r("4")));
+    let gif = &extended.gif.as_ref().expect("gif events")[0];
+    assert_eq!((gif.start, gif.end), (Rational::ZERO, r("1")));
+}
+
+#[test]
+fn beats_that_do_not_fit_name_what_could_not_move() {
+    let rule = Retime {
+        keep: Keep::Seconds,
+        snap: None,
+    };
+    let huge = Rational::new(i128::MAX, 1).expect("a beat");
+    let mut ring_chart = chart();
+    ring_chart.ring.as_mut().expect("ring").notes[0].beat = huge;
+    let error = retime(&ring_chart, timing("0", 7), rule).expect_err("the beat overflows");
+    assert!(
+        matches!(&error, RetimeError::Time { what, .. } if what == "ring note #1"),
+        "{error:?}"
+    );
+    assert!(
+        error.to_string().starts_with("ring note #1 cannot be moved: "),
+        "{error}"
+    );
+
+    let mut line_chart = chart();
+    line_chart.lines.as_mut().expect("lines").lines[0].layers[0].move_x[0].end = huge;
+    let error = retime(&line_chart, timing("0", 7), rule).expect_err("the event overflows");
+    assert!(
+        matches!(&error, RetimeError::Time { what, .. } if what == "line #10 event"),
+        "{error:?}"
+    );
+
+    // The same tempo keeps every beat, but a beat this large is past the last bar that can be counted.
+    let mut snapped = chart();
+    snapped.ring.as_mut().expect("ring").notes[0].beat = Rational::new(i128::MAX / 1000, 1).expect("a beat");
+    let grid = Retime {
+        keep: Keep::Seconds,
+        snap: Some(crate::snap::Grid::new(4).expect("a grid")),
+    };
+    let error = retime(&snapped, timing("0", 120), grid).expect_err("the grid overflows");
+    assert!(
+        matches!(&error, RetimeError::Snap { what, .. } if what == "ring note #1"),
+        "{error:?}"
+    );
+    assert!(
+        error
+            .to_string()
+            .starts_with("ring note #1 cannot be rounded to the grid: "),
+        "{error}"
+    );
+}
+
+#[test]
+fn keeping_seconds_moves_the_simai_marks_and_leaves_unreadable_beats() {
+    let mut before = chart();
+    before.extensions.insert_object(
+        "simai",
+        1,
+        serde_json::json!({
+            "end_beat": "8",
+            "comments": [{"beat": "4", "text": "verse"}, {"beat": "not a beat", "text": "kept"}],
+            "signatures": [{"beat": "2"}]
+        })
+        .as_object()
+        .expect("an object")
+        .clone(),
+    );
+    let rule = Retime {
+        keep: Keep::Seconds,
+        snap: None,
+    };
+    let after = retime(&before, timing("0", 60), rule).expect("retimes");
+    let data = after.extensions.object("simai").expect("the extension");
+    assert_eq!(data["end_beat"], "4");
+    assert_eq!(data["comments"][0]["beat"], "2");
+    assert_eq!(data["comments"][1]["beat"], "not a beat");
+    assert_eq!(data["signatures"][0]["beat"], "1");
+    assert_eq!(after.extensions.get("simai").expect("the extension").version, 1);
+}

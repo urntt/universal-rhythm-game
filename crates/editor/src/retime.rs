@@ -71,7 +71,7 @@ pub enum RetimeError {
     /// The time of an object does not fit as an exact fraction under the old or the new timing.
     #[error("{what} cannot be moved: {source}")]
     Time {
-        /// The object, such as `ring note 12` or `line 3 event`.
+        /// The object, such as `ring note #12` or `line #3 event`.
         what: String,
         /// Why.
         source: TempoError,
