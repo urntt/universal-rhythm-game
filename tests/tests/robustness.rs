@@ -1,5 +1,6 @@
 //! Damaged charts must be reported, never crash the reader, the writer or the converter, and what the writer makes
-//! from them must read back and, for text formats, settle. What they convert to must draw with finite numbers only.
+//! from them must read back and, for text formats, settle. What they convert to must draw with finite numbers
+//! only and auto play on judgment lines without a miss.
 //!
 //! Each sample is mutated many times with a fixed-seed generator, so failures reproduce. A failing case prints its
 //! seed and the damaged input.
@@ -114,6 +115,7 @@ fn exercise(format: &dyn ChartFormat, input: &[u8]) -> bool {
                     let _ = Simai.export(&converted, &ExportOptions::default());
                     let _ = Rpe.export(&converted, &ExportOptions::default());
                     draw(&converted);
+                    auto_play(&converted);
                 }
             }
         }
@@ -217,6 +219,40 @@ fn draw(document: &urg_urc::Document) {
                 let svg = urg_renderer::svg::ring_svg(&scene, &frame, 800.0);
                 assert!(!svg.contains("NaN") && !svg.contains("inf"), "the ring at {at} draws");
             }
+        }
+    }
+}
+
+/// Auto plays `document`'s charts. On judgment lines every note is Perfect; on the ring a key cannot play two notes
+/// at once, so a Hold that a later note of its key cuts short may lose some of its grade, but the achievement stays
+/// a number in range.
+fn auto_play(document: &urg_urc::Document) {
+    use urg_gameplay::{falling, replay, ring};
+    for chart in &document.charts {
+        if chart.lines.is_some()
+            && let Ok(mut judge) = falling::KeyJudge::new(chart, 1.0)
+        {
+            let inputs = judge.auto_inputs();
+            replay::play(&mut judge, &inputs).expect("the judge takes auto play");
+            judge.finish();
+            let missed: Vec<_> = judge
+                .judgments()
+                .iter()
+                .filter(|judgment| judgment.grade != falling::Grade::Perfect)
+                .collect();
+            assert!(missed.is_empty(), "auto play is Perfect on judgment lines: {missed:?}");
+        }
+        if chart.ring.is_some()
+            && let Ok(mut judge) = ring::KeyJudge::new(chart, 1.0, ring::Schemes::AUTO)
+        {
+            let inputs = judge.auto_inputs();
+            replay::play(&mut judge, &inputs).expect("the judge takes auto play");
+            judge.finish();
+            let achievement = judge.score().achievement();
+            assert!(
+                (0.0..=101.0).contains(&achievement),
+                "the achievement {achievement} is in range"
+            );
         }
     }
 }

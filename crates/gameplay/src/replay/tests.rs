@@ -278,3 +278,25 @@ fn a_touch_judge_and_a_recorder_take_key_replays_and_settle_time() {
     assert_eq!(recorded.judge().judgments(), touch.judgments());
     assert_eq!(KeyInput::next_event(&touch), None);
 }
+
+#[test]
+fn falling_auto_play_holds_its_key_past_notes_far_from_zero() {
+    // At 2e22 seconds a fraction of a second is lost to rounding, so the key must still go up after the Drag.
+    let text = r#"{"META": {"RPEVersion": 150, "offset": 0}, "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
+        "judgeLineList": [{"notes": [{"type": 4, "startTime": [4, 0, 1], "endTime": [4, 0, 1],
+        "positionX": 0, "above": 1, "isFake": 0, "speed": 1, "size": 1, "yOffset": 0, "visibleTime": 999,
+        "alpha": 255}, {"type": 4, "startTime": [4e22, 0, 1], "endTime": [4e22, 0, 1],
+        "positionX": 0, "above": 1, "isFake": 0, "speed": 1, "size": 1, "yOffset": 0, "visibleTime": 999,
+        "alpha": 255}], "eventLayers": []}]}"#;
+    let document = urg_format_rpe::Rpe
+        .import(text.as_bytes())
+        .expect("the chart reads")
+        .document;
+    let chart = &document.charts[0];
+    let mut judge = falling::KeyJudge::new(chart, 1.0).unwrap();
+    let inputs = judge.auto_inputs();
+    play(&mut judge, &inputs).unwrap();
+    judge.finish();
+    let grades: Vec<_> = judge.judgments().iter().map(|judgment| judgment.grade).collect();
+    assert_eq!(grades, [falling::Grade::Perfect; 2]);
+}

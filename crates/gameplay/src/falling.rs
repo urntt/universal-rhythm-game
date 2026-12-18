@@ -586,15 +586,13 @@ impl KeyJudge {
             span.1 = span.1.max(end);
         }
         if let Some((first, last)) = span {
+            // Far from zero a reach of a fraction of a second can be lost to rounding, so the key still goes down
+            // before the first note and up after the last.
+            let down = (first - reach - tap_length).min(first.next_down());
+            let up = (last + reach).max(last.next_up());
             for zone in (0..count).filter(|&zone| is_used[zone]) {
-                inputs.push(Input::Press {
-                    key: zone,
-                    at: first - reach - tap_length,
-                });
-                inputs.push(Input::Release {
-                    key: zone,
-                    at: last + reach,
-                });
+                inputs.push(Input::Press { key: zone, at: down });
+                inputs.push(Input::Release { key: zone, at: up });
             }
         }
         // A stable sort keeps a press before the release of a key at the same time.
