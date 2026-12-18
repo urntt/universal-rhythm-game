@@ -53,16 +53,21 @@ pub enum Update {
 }
 
 /// The update for the installed plugin with the ID `id` among `installed`, from the releases its source offers, with
-/// plugin API version `api`. A plugin that is not installed is up to date.
+/// plugin API version `api`. A plugin that is not installed is up to date. Pre-releases are offered only to a plugin
+/// whose installed version is itself a pre-release (D346), so a player on a full release is not moved onto a test
+/// build.
 pub fn update(id: &str, installed: &[Installed], releases: &[Release], api: &Version) -> Update {
     let Some(plugin) = installed.iter().find(|plugin| plugin.manifest.id == id) else {
         return Update::UpToDate;
     };
     let current = &plugin.manifest.version;
+    let takes_pre_releases = !current.pre.is_empty();
     let newer = || {
-        releases
-            .iter()
-            .filter(|release| !release.is_withdrawn && release.version > *current)
+        releases.iter().filter(move |release| {
+            !release.is_withdrawn
+                && release.version > *current
+                && (takes_pre_releases || release.version.pre.is_empty())
+        })
     };
     let works = |release: &&Release| release.api.as_ref().is_none_or(|requirement| requirement.matches(api));
     let Some(newest) = newer().filter(works).max_by(|a, b| a.version.cmp(&b.version)) else {
@@ -209,6 +214,22 @@ mod tests {
         );
         assert_eq!(update("base", &plugins(), &releases[3..], &api), Update::UpToDate);
         assert_eq!(update("none", &plugins(), &releases, &api), Update::UpToDate);
+    }
+
+    #[test]
+    fn pre_releases_are_offered_only_from_a_pre_release() {
+        let releases = [release("1.3.0-beta.1", None), release("1.2.1", None)];
+        let api = Version::new(0, 1, 0);
+        let offered = |installed: &[Installed], releases: &[Release]| match update("base", installed, releases, &api) {
+            Update::Available { version, .. } => Some(version),
+            _ => None,
+        };
+        assert_eq!(offered(&plugins(), &releases), Some(v("1.2.1")));
+        assert_eq!(update("base", &plugins(), &releases[..1], &api), Update::UpToDate);
+        let mut testing = plugins();
+        testing[0].manifest.version = v("1.3.0-alpha.2");
+        assert_eq!(offered(&testing, &releases), Some(v("1.3.0-beta.1")));
+        assert_eq!(offered(&testing, &[release("1.3.0", None)]), Some(v("1.3.0")));
     }
 
     #[test]
