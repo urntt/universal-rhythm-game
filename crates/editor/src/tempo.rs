@@ -5,7 +5,8 @@
 //! the BPM, and the offset, the time in the audio of the beat the taps fall on that comes first after the audio
 //! starts, which is where URC's `timing.offset` puts beat 0. Taps do not have to cover every beat: a gap of about two
 //! beats counts as two beats, so a missed tap or a pause to breathe does not halve the tempo, and a second tap much
-//! closer than a beat after another is taken as a double tap and left out. After the first fit, taps more than a
+//! closer than a beat after another is taken as a double tap and left out, and so is a tap more beats away than any
+//! song has, as after a tight cluster of taps. After the first fit, taps more than a
 //! quarter of a beat from their fitted beat are left out and the rest fitted again, so one stray tap does not pull
 //! the result.
 //!
@@ -27,6 +28,9 @@ use serde::{Deserialize, Serialize};
 
 /// The fewest taps [`from_taps`] fits a beat through.
 pub const MIN_TAPS: usize = 4;
+
+/// The most beats taps are numbered over; a tap further on is left out.
+const MAX_BEATS: u64 = u32::MAX as u64;
 
 /// How far from its fitted beat, as a share of a beat, a tap may be before the second fit leaves it out.
 const STRAY: f64 = 0.25;
@@ -70,7 +74,10 @@ pub fn from_taps(taps: &[f64]) -> Option<Estimate> {
     for &time in &times[1..] {
         let (beat, previous) = *numbered.last()?;
         let steps = ((time - previous) / typical).round();
-        if steps >= 1.0 {
+        // A tap more beats away than any song has, as past a tight cluster of taps, is left out rather than
+        // numbered past what a beat count holds (D359).
+        #[allow(clippy::cast_precision_loss)]
+        if steps >= 1.0 && steps <= (MAX_BEATS - beat) as f64 {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             numbered.push((beat + steps as u64, time));
         }

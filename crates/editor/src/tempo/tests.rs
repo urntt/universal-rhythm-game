@@ -56,3 +56,26 @@ fn too_few_taps_or_taps_at_one_time_give_nothing() {
     assert_eq!(from_taps(&[f64::NAN, 0.0, 1.0, 2.0]), None);
     assert_eq!(from_taps(&[]), None);
 }
+
+#[test]
+fn taps_far_apart_from_a_tight_cluster_do_not_overflow_the_beat_count() {
+    // The typical gap is tiny, so the far taps are more beats away than a beat count holds.
+    let taps = [0.0, 1e-300, 2e-300, 3e-300, 1e300, 2e300];
+    let estimate = from_taps(&taps).unwrap();
+    assert_eq!((estimate.used, estimate.dropped), (4, 2));
+}
+
+proptest::proptest! {
+    #[test]
+    fn any_taps_give_a_beat_that_is_a_number_or_nothing(
+        taps in proptest::collection::vec(proptest::num::f64::ANY, 0..24),
+    ) {
+        let given = taps.iter().filter(|tap| tap.is_finite()).count();
+        if let Some(estimate) = from_taps(&taps) {
+            proptest::prop_assert!(estimate.bpm.is_finite() && estimate.bpm > 0.0);
+            proptest::prop_assert!(estimate.used >= MIN_TAPS && estimate.used + estimate.dropped == given);
+            proptest::prop_assert!(estimate.beats >= estimate.used as u64);
+            proptest::prop_assert!(estimate.offset.is_finite() && estimate.first.is_finite());
+        }
+    }
+}
