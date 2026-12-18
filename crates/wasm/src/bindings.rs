@@ -1889,6 +1889,17 @@ impl JsChart {
         serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
     }
 
+    /// A new chart holding only the difficulty with the ID `chart` (D266), with the song information, the resources
+    /// it uses and the bytes this chart holds for its files, for sharing one difficulty; its history starts empty.
+    /// Throws for an unknown chart or a resource the document lacks.
+    #[wasm_bindgen(js_name = extractChart)]
+    pub fn extract_chart(&self, chart: &str) -> Result<JsChart, JsError> {
+        self.0
+            .extract_chart(chart)
+            .map(JsChart)
+            .map_err(|error| js_error(&error))
+    }
+
     /// Imports the chart with the ID `chart` of `source`, another loaded chart, into this document as one undoable
     /// step called `label` (D265), and returns JSON `{chart, edits, files: [{from, to}], resources: [{from, to}]}`:
     /// the ID it got (`id`, or its own, with `-2`, `-3` and so on when taken), the edits applied, the files copied

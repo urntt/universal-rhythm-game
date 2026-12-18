@@ -3247,4 +3247,9 @@ fn charts_are_copied_and_imported_with_their_files() {
         Err(ApiError::ChartImport(_))
     ));
     assert_eq!(target.document().charts.len(), charts + 2);
+
+    let single = target.extract_chart(&plan.chart).expect("the chart extracts");
+    assert_eq!(single.document().charts.len(), 1);
+    assert_eq!(single.file_paths(), [path]);
+    assert!(single.missing_resources().is_empty());
 }

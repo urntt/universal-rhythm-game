@@ -18,6 +18,9 @@
 //!   `imported/<chart>/`, numbered when that is taken too. [`Import::files`] lists the copies for the host to make
 //!   before applying the edits, and line textures are rewritten to their new paths.
 //!
+//! [`extract`] goes the other way (D266): it makes a document of one chart, with the song information and only the
+//! resources the chart uses, for sharing a single difficulty.
+//!
 //! A resource that keeps its ID keeps it; one whose ID the project uses for something else gets `-2`, `-3` and so
 //! on, and [`Import::resources`] says which ID each of the chart's resources ended up with.
 //!
@@ -187,6 +190,29 @@ pub fn import(
         files: plan.copies,
         resources,
     })
+}
+
+/// A new document holding only chart `chart` of `source` (D266): the same song information and format version, the
+/// resources the chart uses under the same IDs and paths, and no document extension data, which may belong to the
+/// other charts. Returns it with the files it uses, resources and line textures, each at the same path, for the host
+/// to copy.
+///
+/// # Errors
+///
+/// Returns [`ImportError`] when the chart is missing or names a resource the source lacks.
+pub fn extract(source: &Document, chart: &str) -> Result<(Document, Vec<FileCopy>), ImportError> {
+    let mut document = Document::new();
+    document.version = source.version;
+    document.metadata = source.metadata.clone();
+    let plan = import(&document, source, chart, None, Files::Separate)?;
+    for edit in plan.edits {
+        match edit {
+            Edit::SetResource(resource) => document.resources.push(resource),
+            Edit::AddChart(chart) => document.charts.push(*chart),
+            _ => unreachable!("an import plans only resources and a chart"),
+        }
+    }
+    Ok((document, plan.files))
 }
 
 /// The IDs and paths taken so far, in the project and by this import.

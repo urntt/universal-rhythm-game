@@ -1129,6 +1129,22 @@ impl Chart {
         Ok(plan)
     }
 
+    /// A new document of the chart `chart` alone (`urg_editor::import::extract`, D266), with the song information,
+    /// the resources the chart uses and the bytes this chart holds for its files, with a fresh history.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::ChartImport`] for an unknown chart or a resource the document lacks.
+    pub fn extract_chart(&self, chart: &str) -> Result<Self, ApiError> {
+        let (document, files) = urg_editor::import::extract(self.document(), chart)?;
+        let mut extracted = Self::from_document(document);
+        extracted.files = files
+            .iter()
+            .filter_map(|copy| Some((copy.to.clone(), self.files.get(&copy.from)?.clone())))
+            .collect();
+        Ok(extracted)
+    }
+
     /// The notes of the charts `others` from beat `from` up to beat `to` of the chart with the ID `chart`, or the
     /// first chart, placed by the time they are heard (`urg_editor::overlay`, D176).
     ///

@@ -218,3 +218,37 @@ fn imports_that_cannot_be_planned_say_why() {
         })
     );
 }
+
+#[test]
+fn an_extracted_chart_takes_only_what_it_uses() {
+    let mut source = other();
+    source.metadata.title = "Song".into();
+    source.resources.push(resource("unused", ResourceKind::Video, "pv.mp4"));
+    source.extensions.insert("source.data", 1, json!(1));
+    let mut second = Chart::new("basic", Rational::from(150));
+    second.video = Some("unused".into());
+    source.charts.push(second);
+
+    let (document, files) = extract(&source, "expert").unwrap();
+    assert_eq!(document.metadata.title, "Song");
+    assert!(document.extensions.is_empty());
+    assert_eq!(document.charts, source.charts[..1]);
+    assert_eq!(document.resources, source.resources[..2]);
+    let paths: Vec<_> = files
+        .iter()
+        .map(|copy| (copy.from.as_str(), copy.to.as_str()))
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            ("song.ogg", "song.ogg"),
+            ("art/jacket.png", "art/jacket.png"),
+            ("cover.png", "cover.png"),
+            ("beam.png", "beam.png")
+        ]
+    );
+    assert_eq!(
+        extract(&source, "missing"),
+        Err(ImportError::ChartNotFound("missing".into()))
+    );
+}
