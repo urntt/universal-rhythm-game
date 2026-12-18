@@ -1425,6 +1425,26 @@ mod tests {
     }
 
     #[test]
+    fn lengths_that_cannot_be_read_are_kept_as_raw_text() {
+        for (text, message) in [
+            ("1h[150#x:1]", "`x` is not a number"),
+            ("1h[0:1]", "not a valid length"),
+            ("1h[8]", "not a `division:count` length"),
+            ("1h[1:99999999999999999999999999999999999999]", "is too large"),
+            ("1-5[0.5##120#-1]", "not a valid length"),
+            ("1-5[0.5##-120#8:1]", "BPM `-120` is not positive"),
+        ] {
+            let chart = parse(&format!("(120){{4}}{text},E"));
+            assert!(matches!(chart.notes[0].0.kind, RingNoteKind::Raw { .. }), "{text}");
+            assert!(
+                chart.diagnostics[0].message.contains(message),
+                "{text}: {}",
+                chart.diagnostics[0].message
+            );
+        }
+    }
+
+    #[test]
     fn unusable_divisions_keep_the_previous_step() {
         for (text, message) in [
             ("{0}", "not a division"),
