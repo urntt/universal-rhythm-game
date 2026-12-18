@@ -502,6 +502,9 @@ pub enum ApiError {
     /// What has happened to the notes is not a JSON object of note IDs and `holding`, `hit` or `missed` (D296).
     #[error("the notes played are not an object of note IDs and holding, hit or missed: {0}")]
     NotesPlayed(serde_json::Error),
+    /// How far the player has passed along slide paths is not a JSON array of `{id, track, passed}` (D310).
+    #[error("the slide paths passed are not an array of id, track and passed: {0}")]
+    PathsPassed(serde_json::Error),
     /// The player's settings for drawing a ring chart are not JSON as `chart.ringScene()` reads them (D298).
     #[error(
         "invalid ring drawing settings: {0}; use tap_speed, touch_speed, appear_rate, slide_fade_in_offset and \
@@ -4607,22 +4610,41 @@ fn ring_settings(settings: Option<&str>) -> Result<urg_renderer::ring::RingSetti
 }
 
 /// What `scene` draws at song time `at` (D298): every ring note, slide path and slide star in the order it is
-/// drawn. `played` is read as [`line_frame`] reads it; for a slide it says what happened to its head.
+/// drawn. `played` is read as [`line_frame`] reads it; for a slide it says what happened to its head. `passed` is
+/// a JSON array of `{id, track, passed}`, as a ring judge's `paths_passed` gives it, and hides the arrows of those
+/// paths as far as the player has passed along them (D310); other paths hide them as far as their star, as do all
+/// paths in auto play, when `played` is `None`.
 ///
 /// # Errors
 ///
-/// Returns [`ApiError::FrameTime`] for a time that is not a finite number and [`ApiError::NotesPlayed`] when
-/// `played` can't be read.
+/// Returns [`ApiError::FrameTime`] for a time that is not a finite number, [`ApiError::NotesPlayed`] when `played`
+/// can't be read and [`ApiError::PathsPassed`] when `passed` can't be read.
 pub fn ring_frame(
     scene: &urg_renderer::ring::RingScene,
     at: f64,
     played: Option<&str>,
+    passed: Option<&str>,
 ) -> Result<RingFrameView, ApiError> {
     use urg_renderer::ring::RingPart;
+    #[derive(serde::Deserialize)]
+    struct Passed {
+        id: u64,
+        track: usize,
+        passed: f64,
+    }
     let played = notes_played(at, played)?;
+    let passed: std::collections::HashMap<(u64, usize), f64> = match passed {
+        None => std::collections::HashMap::new(),
+        Some(passed) => serde_json::from_str::<Vec<Passed>>(passed)
+            .map_err(ApiError::PathsPassed)?
+            .into_iter()
+            .map(|path| ((path.id, path.track), path.passed))
+            .collect(),
+    };
+    let passed_at = |id: urg_urc::ObjectId, track: usize| passed.get(&(id.0, track)).copied();
     let frame = match played {
         None => scene.auto_frame(at),
-        Some(played) => scene.frame(at, |id| played.get(&id.0).copied().unwrap_or_default()),
+        Some(played) => scene.judged_frame(at, |id| played.get(&id.0).copied().unwrap_or_default(), passed_at),
     };
     let notes = frame
         .notes
@@ -4664,7 +4686,15 @@ pub fn ring_frame(
                     has_border,
                     hold,
                 },
-                RingPart::SlidePath { track, progress } => RingPartView::SlidePath { track, progress },
+                RingPart::SlidePath {
+                    track,
+                    progress,
+                    passed,
+                } => RingPartView::SlidePath {
+                    track,
+                    progress,
+                    passed,
+                },
                 RingPart::SlideStar { track, fan } => RingPartView::SlideStar {
                     track,
                     fan: fan.map(|fan| match fan {
@@ -4772,6 +4802,8 @@ pub enum RingPartView {
         track: usize,
         /// How far along the path its star is, 0 to 1.
         progress: f64,
+        /// How far along the path its arrows are hidden, 0 to 1 (D310).
+        passed: f64,
     },
     /// A slide's star.
     SlideStar {

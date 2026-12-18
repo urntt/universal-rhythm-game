@@ -25,7 +25,9 @@ use urg_urc::ring::{RingNoteKind, SlideHead};
 mod keys;
 pub mod touch;
 
-pub use keys::{ButtonScheme, JudgeMode, Judgment, KeyJudge, Part, Rules, Schemes, SlideScheme, TouchScheme};
+pub use keys::{
+    ButtonScheme, JudgeMode, Judgment, KeyJudge, Part, PathPassed, Rules, Schemes, SlideScheme, TouchScheme,
+};
 pub use touch::TouchJudge;
 
 /// The length of one frame of the windows, in seconds.

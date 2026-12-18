@@ -3602,12 +3602,16 @@ impl RingScene {
     /// `{id, part, x, y, rotation, scale, opacity, is_each, is_break, is_ex, is_mine}` and what its `part` adds:
     /// `tap` adds `key`, `style` (`ring`, `star` or `rotating_star`), `is_head` and `guide`; `hold` adds `key`,
     /// `tail_x`, `tail_y`, `has_tail` and `guide`; `touch` adds `area`, `spread`, `has_border` and `hold`;
-    /// `slide_path` adds `track` and `progress`; `slide_star` adds `track`. Positions have the judgment ring as
-    /// radius 1 with `y` up, `rotation` is in degrees clockwise, and `guide` is the radius of the guide circle or
-    /// `null`. `played` is read as `LineScene.frame` reads it; for a slide it says what happened to its head.
-    /// Throws for a time that is not a finite number or `played` that can't be read.
-    pub fn frame(&self, at: f64, played: Option<String>) -> Result<String, JsError> {
-        let frame = crate::ring_frame(&self.0, at, played.as_deref()).map_err(|error| js_error(&error))?;
+    /// `slide_path` adds `track`, `progress` (where the star is) and `passed` (how far its arrows are hidden);
+    /// `slide_star` adds `track`. Positions have the judgment ring as radius 1 with `y` up, `rotation` is in degrees
+    /// clockwise, and `guide` is the radius of the guide circle or `null`. `played` is read as `LineScene.frame`
+    /// reads it; for a slide it says what happened to its head. `passed` is what a ring judge's `pathsPassed()` gives,
+    /// and hides the arrows of those paths as far as the player has passed along them, as MajdataPlay does (D310);
+    /// it is used only with `played`. Throws for a time that is not a finite number or `played` or `passed` that
+    /// can't be read.
+    pub fn frame(&self, at: f64, played: Option<String>, passed: Option<String>) -> Result<String, JsError> {
+        let frame =
+            crate::ring_frame(&self.0, at, played.as_deref(), passed.as_deref()).map_err(|error| js_error(&error))?;
         serde_json::to_string(&frame).map_err(|error| js_error(&error.into()))
     }
 }
@@ -3865,6 +3869,14 @@ impl RingJudge {
 
     /// When the judge next settles something with no new input, such as a Miss deadline, in song seconds, or
     /// `undefined` when nothing is pending (D217). `advance` with any later time settles it.
+    /// How far the player has passed along each slide path followed by key or area, as a JSON array of
+    /// `{id, track, passed}` for `RingScene.frame` (D310): `passed` runs from 0 to 1, and is 1 once the path is
+    /// judged. Paths played for the player or held with any key are left out.
+    #[wasm_bindgen(js_name = pathsPassed)]
+    pub fn paths_passed(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.judge().paths_passed()).map_err(|error| js_error(&error.into()))
+    }
+
     #[wasm_bindgen(js_name = nextEvent)]
     pub fn next_event(&self) -> Option<f64> {
         urg_gameplay::replay::KeyInput::next_event(&self.0)
@@ -4057,6 +4069,13 @@ impl RingTouchJudge {
 
     /// When the judge next settles something with no new input, in song seconds, or `undefined` when nothing is
     /// pending, as `ringJudge`'s `nextEvent` says.
+    /// How far the player has passed along each slide path followed by area or key, as `RingJudge.pathsPassed`
+    /// gives it (D310).
+    #[wasm_bindgen(js_name = pathsPassed)]
+    pub fn paths_passed(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.judge.paths_passed()).map_err(|error| js_error(&error.into()))
+    }
+
     #[wasm_bindgen(js_name = nextEvent)]
     pub fn next_event(&self) -> Option<f64> {
         self.judge.next_event()

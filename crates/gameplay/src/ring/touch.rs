@@ -185,6 +185,16 @@ impl TouchJudge {
         self.judge.next_event()
     }
 
+    /// How far the player has passed along path `track` of slide `id`, as [`KeyJudge::path_passed`] says (D310).
+    pub fn path_passed(&self, id: urg_urc::ObjectId, track: usize) -> Option<f64> {
+        self.judge.path_passed(id, track)
+    }
+
+    /// [`KeyJudge::paths_passed`] of the judge.
+    pub fn paths_passed(&self) -> Vec<super::PathPassed> {
+        self.judge.paths_passed()
+    }
+
     /// A new touch `id` at song time `at` at the playfield point `x`, `y`: every area it covers that no other touch
     /// covers is touched. A touch that is already down with the same ID is lifted first.
     ///

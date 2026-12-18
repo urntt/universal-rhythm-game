@@ -568,14 +568,14 @@ fn paths_through_the_center_and_fans_take_the_ring_keys() {
         trace_lanes(Key::new(1).unwrap(), &chart_track("1v5[4:1]"), false).0,
         [vec![0, 4]]
     );
-    let (lanes, _) = trace_lanes(Key::new(1).unwrap(), &chart_track("1>3[4:1]"), false);
+    let (lanes, _, _) = trace_lanes(Key::new(1).unwrap(), &chart_track("1>3[4:1]"), false);
     assert_eq!(lanes, [vec![0, 1, 2]]);
     // A fan is three lines, as MajdataPlay's wifi table has them: through B2 and B3 to A4, through B1 and the
     // center to A5, and through B8 and B7 to A6.
-    let (lanes, _) = trace_lanes(Key::new(1).unwrap(), &chart_track("1w5[4:1]"), false);
+    let (lanes, _, _) = trace_lanes(Key::new(1).unwrap(), &chart_track("1w5[4:1]"), false);
     assert_eq!(lanes, [vec![0, 1, 2, 3], vec![0, 4], vec![0, 7, 6, 5]]);
     // A fan earlier in a connected slide is followed along its middle line.
-    let (lanes, _) = trace_lanes(Key::new(1).unwrap(), &chart_track("1w5-1[4:1]"), false);
+    let (lanes, _, _) = trace_lanes(Key::new(1).unwrap(), &chart_track("1w5-1[4:1]"), false);
     assert_eq!(lanes.len(), 1);
 }
 
@@ -614,6 +614,49 @@ fn fans_need_all_three_lines() {
     assert_eq!(play(&[1, 5], 0.9), Grade::Miss);
     // With only the last key of the outer lines left, the late fan is a Good.
     assert_eq!(play(&[1, 2, 3, 5, 8, 7], 0.9), Grade::Good);
+}
+
+#[test]
+fn a_path_followed_by_key_says_how_far_it_is_passed() {
+    let trace = Schemes {
+        buttons: ButtonScheme::Keys,
+        touch: TouchScheme::Keys,
+        slide: SlideScheme::Keys,
+    };
+    let slide = chart("1-5[4:1]");
+    let id = slide.ring.as_ref().unwrap().notes[0].id;
+    let mut judge = KeyJudge::new(&slide, 1.0, trace).unwrap();
+    assert_eq!(judge.path_passed(id, 0), Some(0.0));
+    assert_eq!(judge.path_passed(id, 1), None);
+    // Key 1 is done once the path leaves B1, about where it reaches the C area.
+    judge.press(1, 0.0).unwrap();
+    judge.advance(0.1);
+    let passed = judge.path_passed(id, 0).unwrap();
+    assert!(passed > 0.3 && passed < 0.45, "{passed}");
+    judge.press(5, 0.9).unwrap();
+    assert_eq!(judge.path_passed(id, 0), Some(1.0));
+    assert_eq!(
+        judge.paths_passed(),
+        [PathPassed {
+            id,
+            track: 0,
+            passed: 1.0
+        }]
+    );
+    // A fan counts the line that is furthest behind.
+    let fan = chart("1w5[4:1]");
+    let fan_id = fan.ring.as_ref().unwrap().notes[0].id;
+    let mut judge = KeyJudge::new(&fan, 1.0, trace).unwrap();
+    for key in [1, 5] {
+        judge.press(key, 0.5).unwrap();
+        judge.release(key, 0.5).unwrap();
+    }
+    let passed = judge.path_passed(fan_id, 0).unwrap();
+    assert!(passed > 0.0 && passed < 1.0, "{passed}");
+    // A path played for the player or held with any key is drawn by time.
+    let auto = KeyJudge::new(&slide, 1.0, ANY).unwrap();
+    assert_eq!(auto.path_passed(id, 0), None);
+    assert!(auto.paths_passed().is_empty());
 }
 
 fn chart_track(slide: &str) -> Vec<urg_urc::ring::SlideSegment> {

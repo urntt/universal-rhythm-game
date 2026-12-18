@@ -16,7 +16,9 @@
 //! - A slide's path fades in to half opacity from 3.926913 ÷ note speed seconds before its head, and to full opacity
 //!   0.05 seconds before. Its star fades in and grows at the start of the path while the slide waits, then moves
 //!   along the path by length while the slide moves. A slide without a head draws no star; one without a fade-in
-//!   shows its whole path at once when it would start to fade in. Each path of a slide has its own star.
+//!   shows its whole path at once when it would start to fade in. Each path of a slide has its own star. The arrows
+//!   behind the star are hidden; [`RingScene::judged_frame`] hides them instead as far as the player has passed the
+//!   path's areas, as MajdataPlay does while a slide is played (D310).
 //! - A Tap, a Touch or a slide's head that was hit or missed is not drawn. A Hold or a Touch Hold is drawn until it
 //!   ends, at half its opacity when it was missed. A slide's path and star are drawn until the path's movement ends.
 //! - Notes are listed in the order they are drawn: slide paths, then Holds, Taps and heads, then slide stars, then
@@ -212,8 +214,11 @@ pub enum RingPart {
     SlidePath {
         /// The path's place in the slide's tracks.
         track: usize,
-        /// How far along the path its star is, from 0 to 1, so that the backend can hide the arrows it has passed.
+        /// How far along the path its star is, from 0 to 1.
         progress: f64,
+        /// How far along the path the arrows are hidden, from 0 to 1: how far the player has passed along it when
+        /// the frame says so ([`RingScene::judged_frame`], D310), otherwise as far as the star.
+        passed: f64,
     },
     /// A slide's star.
     SlideStar {
@@ -364,24 +369,46 @@ impl RingScene {
     /// What is drawn at song time `at` while each note has been played as `played` says. For a slide, `played`
     /// says what happened to its head.
     pub fn frame(&self, at: f64, played: impl Fn(ObjectId) -> Played) -> RingFrame {
-        self.frame_with(at, |note| played(note.id))
+        self.frame_with(at, |note| played(note.id), |_, _| None)
+    }
+
+    /// What is drawn at song time `at`, as [`RingScene::frame`] gives it, with the arrows of each slide path hidden
+    /// as far as `passed(id, track)` says the player has passed along it, as MajdataPlay hides them while a slide is
+    /// played (D310). A path for which it gives `None` hides its arrows as far as its star.
+    #[must_use]
+    pub fn judged_frame(
+        &self,
+        at: f64,
+        played: impl Fn(ObjectId) -> Played,
+        passed: impl Fn(ObjectId, usize) -> Option<f64>,
+    ) -> RingFrame {
+        self.frame_with(at, |note| played(note.id), passed)
     }
 
     /// What is drawn at song time `at` in auto play: each note is hit at its time, and a Hold held to its end.
     #[must_use]
     pub fn auto_frame(&self, at: f64) -> RingFrame {
-        self.frame_with(at, |note| {
-            if note.time > at {
-                Played::Waiting
-            } else if note.end() > at {
-                Played::Holding
-            } else {
-                Played::Hit
-            }
-        })
+        self.frame_with(
+            at,
+            |note| {
+                if note.time > at {
+                    Played::Waiting
+                } else if note.end() > at {
+                    Played::Holding
+                } else {
+                    Played::Hit
+                }
+            },
+            |_, _| None,
+        )
     }
 
-    fn frame_with(&self, at: f64, played: impl Fn(&SceneNote) -> Played) -> RingFrame {
+    fn frame_with(
+        &self,
+        at: f64,
+        played: impl Fn(&SceneNote) -> Played,
+        passed: impl Fn(ObjectId, usize) -> Option<f64>,
+    ) -> RingFrame {
         let rate = self.settings.appear_rate;
         let mut drawn: Vec<(u8, f64, DrawnRingNote)> = Vec::new();
         for note in &self.notes {
@@ -540,9 +567,13 @@ impl RingScene {
                         0.0
                     };
                     let first = path.point_at(0.0);
+                    let passed = passed(note.id, *track)
+                        .filter(|passed| passed.is_finite())
+                        .map_or(progress, |passed| passed.clamp(0.0, 1.0));
                     let part = RingPart::SlidePath {
                         track: *track,
                         progress,
+                        passed,
                     };
                     push(0, part, first, 0.0, 1.0, opacity, *modifiers, *is_each);
                     if *has_star && at > note.time {

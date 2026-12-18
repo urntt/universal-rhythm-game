@@ -170,7 +170,20 @@ fn a_slide_fades_in_and_its_star_waits_then_moves_along_the_path() {
     assert!(close(star.x, key.x) && close(star.y, key.y));
 
     let moving = scene.auto_frame(1.25).notes;
-    assert!(matches!(moving[0].part, RingPart::SlidePath { progress, .. } if close(progress, 0.5)));
+    assert!(matches!(
+        moving[0].part,
+        RingPart::SlidePath { progress, passed, .. } if close(progress, 0.5) && close(passed, 0.5)
+    ));
+    // A judged frame hides the arrows as far as the player has passed, whatever the star.
+    let id = moving[0].id;
+    let hit = |_| Played::Hit;
+    let behind = scene.judged_frame(1.25, hit, |note, track| (note == id && track == 0).then_some(0.25));
+    assert!(matches!(
+        behind.notes[0].part,
+        RingPart::SlidePath { progress, passed, .. } if close(progress, 0.5) && close(passed, 0.25)
+    ));
+    let unknown = scene.judged_frame(1.25, hit, |_, _| Some(f64::NAN));
+    assert!(matches!(unknown.notes[0].part, RingPart::SlidePath { passed, .. } if close(passed, 0.5)));
     let star = &moving[1];
     assert!(star.x.abs() < 1e-9 && star.y.abs() < 1e-9);
     assert!((star.rotation - (202.5 - 360.0)).abs() < 1e-6, "{}", star.rotation);

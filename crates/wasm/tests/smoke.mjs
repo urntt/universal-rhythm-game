@@ -102,8 +102,16 @@ for (const note of ringFrames.flat()) {
     assert.ok(note.part !== "slide_star" || [null, "counterclockwise", "clockwise"].includes(note.fan));
     assert.ok(note.opacity > 0 && note.opacity <= 1 && Number.isFinite(note.x) && Number.isFinite(note.y));
 }
+for (const note of ringFrames.flat().filter((note) => note.part === "slide_path")) {
+    assert.ok(note.passed >= 0 && note.passed <= 1 && note.passed === note.progress);
+}
+assert.throws(() => ringScene.frame(1, "{}", "[{}]"), /slide paths passed/);
 assert.throws(() => chart.ringScene(undefined, '{"speed": 1}'), /ring drawing settings/);
 ringScene.free();
+const tracing = urg.Chart.read(simai).ringJudge(1, "keys", "keys");
+const untraced = JSON.parse(tracing.pathsPassed());
+assert.ok(untraced.length > 0 && untraced.every((path) => path.passed === 0 && Number.isInteger(path.track)));
+tracing.free();
 assert.equal(lines.format, "urc");
 
 const exported = lines.export("rpe");
@@ -762,6 +770,8 @@ assert.equal(autoRingTouch.judgedCount, autoRingTouch.partCount);
 assert.ok(JSON.parse(autoRingTouch.judgments(0)).every((judgment) => judgment.grade !== "miss"));
 assert.ok(JSON.parse(autoRingTouch.score()).full_combo !== undefined);
 assert.ok(Array.isArray(JSON.parse(autoRingTouch.compareWith(ringTouch)).changes));
+const tracedPaths = JSON.parse(autoRingTouch.pathsPassed());
+assert.ok(tracedPaths.length > 0 && tracedPaths.every((path) => path.passed === 1));
 assert.ok(JSON.parse(ringTouch.humanTouches(1, 0.01)).length > 0);
 assert.throws(() => autoRingTouch.touchDown(1, 0, Number.NaN, 0), /finite/);
 ringTouch.free();

@@ -3590,7 +3590,7 @@ fn line_frames_say_what_is_drawn_as_the_notes_are_played() {
 fn ring_frames_say_what_is_drawn_as_the_notes_are_played() {
     let chart = Chart::read(b"&first=0\n&inote_5=(120){4},1,B1,1-5[4:1],E\n", None).expect("a Simai chart reads");
     let scene = chart.ring_scene(None, None).expect("the chart has ring notes");
-    let frame = crate::ring_frame(&scene, 0.45, None).expect("a frame");
+    let frame = crate::ring_frame(&scene, 0.45, None, None).expect("a frame");
     let tap = frame.notes.first().expect("the Tap is coming");
     let json = serde_json::to_value(tap).expect("a frame is JSON");
     assert_eq!(
@@ -3604,17 +3604,17 @@ fn ring_frames_say_what_is_drawn_as_the_notes_are_played() {
         .ring_scene(None, Some(r#"{"tap_speed": 9.5}"#))
         .expect("settings read");
     assert!(
-        distance(&crate::ring_frame(&faster, 0.45, None).expect("a frame")) < distance(&frame),
+        distance(&crate::ring_frame(&faster, 0.45, None, None).expect("a frame")) < distance(&frame),
         "faster notes are further from the ring at the same time before it"
     );
     let id = tap.id.to_string();
-    let hit = crate::ring_frame(&scene, 0.45, Some(&format!(r#"{{"{id}": "hit"}}"#))).expect("a frame");
+    let hit = crate::ring_frame(&scene, 0.45, Some(&format!(r#"{{"{id}": "hit"}}"#)), None).expect("a frame");
     assert!(
         hit.notes.iter().all(|note| note.id != tap.id),
         "a Tap that was hit is not drawn"
     );
 
-    let touch = crate::ring_frame(&scene, 0.95, None).expect("a frame");
+    let touch = crate::ring_frame(&scene, 0.95, None, None).expect("a frame");
     let touch = serde_json::to_value(&touch.notes).expect("a frame is JSON");
     let touch = touch
         .as_array()
@@ -3622,7 +3622,7 @@ fn ring_frames_say_what_is_drawn_as_the_notes_are_played() {
         .expect("the Touch is closing in");
     assert_eq!(touch["area"], "B1", "{touch}");
 
-    let sliding = crate::ring_frame(&scene, 2.25, None).expect("a frame");
+    let sliding = crate::ring_frame(&scene, 2.25, None, None).expect("a frame");
     let parts: Vec<String> = sliding
         .notes
         .iter()
@@ -3636,6 +3636,21 @@ fn ring_frames_say_what_is_drawn_as_the_notes_are_played() {
     assert_eq!(parts, ["slide_path", "slide_star"]);
     let star = serde_json::to_value(&sliding.notes[1]).expect("JSON");
     assert_eq!(star["fan"], serde_json::Value::Null, "{star}");
+    let path = serde_json::to_value(&sliding.notes[0]).expect("JSON");
+    assert_eq!(
+        path["passed"], path["progress"],
+        "auto play hides arrows as far as the star: {path}"
+    );
+    let slide = sliding.notes[0].id;
+    let played = format!(r#"{{"{slide}": "hit"}}"#);
+    let passed = format!(r#"[{{"id": {slide}, "track": 0, "passed": 0.125}}]"#);
+    let judged = crate::ring_frame(&scene, 2.25, Some(&played), Some(&passed)).expect("a frame");
+    let path = serde_json::to_value(&judged.notes[0]).expect("JSON");
+    assert_eq!(path["passed"], 0.125, "{path}");
+    assert!(matches!(
+        crate::ring_frame(&scene, 2.25, Some(&played), Some(r#"[{"id": 1}]"#)),
+        Err(crate::ApiError::PathsPassed(_))
+    ));
 
     for settings in [r#"{"speed": 1}"#, r#"{"tap_speed": "fast"}"#, "["] {
         assert!(matches!(
@@ -3644,7 +3659,7 @@ fn ring_frames_say_what_is_drawn_as_the_notes_are_played() {
         ));
     }
     assert!(matches!(
-        crate::ring_frame(&scene, f64::INFINITY, None),
+        crate::ring_frame(&scene, f64::INFINITY, None, None),
         Err(crate::ApiError::FrameTime(_))
     ));
     let lines = Chart::read(RPE, None).expect("the RPE sample reads");

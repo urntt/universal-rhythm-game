@@ -193,6 +193,17 @@ pub enum Part {
     Path(usize),
 }
 
+/// How far the player has passed along a slide path followed by area or by key (D310).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct PathPassed {
+    /// The slide's ID.
+    pub id: ObjectId,
+    /// The path's place in the slide's tracks.
+    pub track: usize,
+    /// The fraction of the path's length behind the areas the player is done with, from 0 to 1.
+    pub passed: f64,
+}
+
 /// The judgment of one part of a ring note.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Judgment {
@@ -232,6 +243,8 @@ enum Sensor {
 struct Trace {
     /// The keys of each line of the path, in order: one line, or three for a fan.
     lanes: Vec<Vec<usize>>,
+    /// Where each line leaves the area of each of its keys, as a fraction of the line's length.
+    leaves: Vec<Vec<f64>>,
     /// How many keys of each line are done.
     next: Vec<usize>,
     /// When the star reaches the last area.
@@ -244,6 +257,16 @@ struct Trace {
 }
 
 impl Trace {
+    /// How far along its path the player has passed: where the line that is furthest behind leaves the last area
+    /// it is done with.
+    fn passed(&self) -> f64 {
+        self.leaves
+            .iter()
+            .zip(&self.next)
+            .map(|(leaves, &next)| next.checked_sub(1).map_or(0.0, |last| leaves[last]))
+            .fold(1.0, f64::min)
+    }
+
     /// The most keys any line still needs.
     fn remaining(&self) -> usize {
         self.lanes
@@ -561,7 +584,7 @@ impl KeyJudge {
                             }),
                             SlideScheme::Keys | SlideScheme::Areas => {
                                 let by_area = schemes.slide == SlideScheme::Areas;
-                                let (lanes, judged) = trace_lanes(*key, &track.segments, by_area);
+                                let (lanes, leaves, judged) = trace_lanes(*key, &track.segments, by_area);
                                 let judge_at = start + (end - start) * judged;
                                 notes.push(Note {
                                     id: note.id,
@@ -582,6 +605,7 @@ impl KeyJudge {
                                     Trace {
                                         next: vec![0; lanes.len()],
                                         lanes,
+                                        leaves,
                                         judge_at,
                                         until: end,
                                         stay,
@@ -745,6 +769,44 @@ impl KeyJudge {
     /// Whether touch area `area` is down.
     pub fn is_area_down(&self, area: TouchArea) -> bool {
         self.areas_down[area_position(area)] > 0
+    }
+
+    /// How far the player has passed along path `track` of slide `id`, so that the arrows behind can be hidden as
+    /// MajdataPlay hides them (D310): where the path leaves the last area the player is done with, 0 before the
+    /// first and 1 once the path is judged. A fan counts the line that is furthest behind. `None` for a path that is
+    /// not followed by area or by key, which a renderer draws by time.
+    pub fn path_passed(&self, id: ObjectId, track: usize) -> Option<f64> {
+        self.notes
+            .iter()
+            .zip(&self.traces)
+            .find(|(note, _)| note.id == id && note.part == Part::Path(track))
+            .and_then(|(note, trace)| Some(Self::passed(note, trace.as_ref()?)))
+    }
+
+    /// [`KeyJudge::path_passed`] for every path followed by area or by key, in the order of the chart.
+    pub fn paths_passed(&self) -> Vec<PathPassed> {
+        self.notes
+            .iter()
+            .zip(&self.traces)
+            .filter_map(|(note, trace)| {
+                let Part::Path(track) = note.part else {
+                    return None;
+                };
+                Some(PathPassed {
+                    id: note.id,
+                    track,
+                    passed: Self::passed(note, trace.as_ref()?),
+                })
+            })
+            .collect()
+    }
+
+    fn passed(note: &Note, trace: &Trace) -> f64 {
+        if note.state == State::Waiting {
+            trace.passed()
+        } else {
+            1.0
+        }
     }
 
     /// The score of the judgments so far.
@@ -1548,16 +1610,18 @@ fn hold_grade(head: Grade, is_late: bool, share: f64) -> (Grade, Option<Timing>)
 
 /// The lanes each line of a slide path followed by key or by area needs, in order, and the fraction of the path at
 /// which the star reaches the last area of its latest line.
-fn trace_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<Vec<usize>>, f64) {
+fn trace_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<Vec<usize>>, Vec<Vec<f64>>, f64) {
     let lines = path_lines(segments);
     let mut lanes = Vec::with_capacity(lines.len());
+    let mut leaves = Vec::with_capacity(lines.len());
     let mut judged: f64 = 0.0;
     for line in &lines {
-        let (keys, enter) = line_lanes(start, line, by_area);
+        let (keys, line_leaves, enter) = line_lanes(start, line, by_area);
         lanes.push(keys);
+        leaves.push(line_leaves);
         judged = judged.max(enter);
     }
-    (lanes, judged.clamp(0.0, 1.0))
+    (lanes, leaves, judged.clamp(0.0, 1.0))
 }
 
 /// The lines a slide path is judged along: the path itself, or for a path that ends in a fan (Simai `w`) the three
@@ -1589,10 +1653,12 @@ pub(super) fn path_lines(segments: &[SlideSegment]) -> Vec<Vec<SlideSegment>> {
 }
 
 /// The lanes one line of a slide path needs, in order: the keys of its A and B areas, or with `by_area` its A, B
-/// and C areas themselves, and the fraction of the line at which it reaches its last area.
-fn line_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<usize>, f64) {
+/// and C areas themselves, where the line leaves each of them, and the fraction of the line at which it reaches its
+/// last area.
+fn line_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<usize>, Vec<f64>, f64) {
     let path = geometry::slide_path(start, segments);
     let mut lanes: Vec<usize> = Vec::new();
+    let mut leaves: Vec<f64> = Vec::new();
     let mut last = 1.0;
     for visit in geometry::judgment_areas(&path) {
         let lane = if by_area {
@@ -1602,8 +1668,13 @@ fn line_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<usiz
         } else {
             usize::from(visit.area.index() - 1)
         };
-        if lanes.last() != Some(&lane) {
+        if lanes.last() == Some(&lane) {
+            if let Some(leave) = leaves.last_mut() {
+                *leave = visit.leave;
+            }
+        } else {
             lanes.push(lane);
+            leaves.push(visit.leave);
         }
         last = visit.enter;
     }
@@ -1613,9 +1684,10 @@ fn line_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<usiz
         } else {
             lane(start)
         });
+        leaves.push(1.0);
         last = 0.0;
     }
-    (lanes, last)
+    (lanes, leaves, last)
 }
 
 /// The A area of a key.
