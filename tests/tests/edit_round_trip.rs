@@ -207,3 +207,52 @@ fn editing_an_rpe_line_and_note_by_id_survives_undo_redo_and_export() {
         Some("edited")
     );
 }
+
+/// Inserts a bar at `at` through the editor, exports and reads the chart back, then deletes the same bar again and
+/// checks that the original chart comes back (D239).
+fn insert_and_delete_a_bar(format: &dyn ChartFormat, document: Document, at: Rational) {
+    let chart = document.charts[0].id.clone();
+    let original = document.clone();
+    let mut project = Project::new(document);
+    let bar = Rational::from(4);
+    project
+        .apply(
+            "Insert a bar",
+            [Edit::ShiftBeats {
+                chart: chart.clone(),
+                at,
+                beats: bar,
+            }],
+        )
+        .expect("the bar goes in");
+    let inserted = reread(format, project.document());
+    assert_eq!(&inserted, project.document(), "the inserted bar reads back");
+    let mut project = Project::new(inserted);
+    project
+        .apply("Delete the bar", [Edit::ShiftBeats { chart, at, beats: -bar }])
+        .expect("the bar comes out");
+    assert_eq!(
+        project.document(),
+        &original,
+        "deleting the inserted bar gives the chart back"
+    );
+    assert_eq!(reread(format, project.document()), original);
+}
+
+#[test]
+fn a_simai_bar_inserted_and_deleted_survives_export() {
+    let document = Simai
+        .import(&sample("simai/features/maidata.txt"))
+        .expect("the sample reads")
+        .document;
+    insert_and_delete_a_bar(&Simai, document, Rational::from(10));
+}
+
+#[test]
+fn an_rpe_bar_inserted_and_deleted_survives_export() {
+    let document = Rpe
+        .import(&sample("rpe/features/chart.json"))
+        .expect("the sample reads")
+        .document;
+    insert_and_delete_a_bar(&Rpe, document, Rational::from(2));
+}

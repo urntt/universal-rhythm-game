@@ -638,6 +638,49 @@ mod tests {
     }
 
     #[test]
+    fn an_end_mark_before_moved_notes_goes_after_them() {
+        let mut document = Simai.import(b"&inote_1=(120){4}1,2,3,4,E\n").unwrap().document;
+        let chart = &mut document.charts[0];
+        chart.timing.meters.push(urg_urc::meter::Meter {
+            beat: Rational::from(6),
+            numerator: 3,
+            denominator: 4,
+        });
+        // An edit moved the last tap from beat 3 to beat 6, past the end mark at beat 4.
+        chart.ring.as_mut().unwrap().notes[3].beat = Rational::from(6);
+        let exported = Simai.export(&document, &ExportOptions::default()).unwrap();
+        assert!(
+            exported
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "simai.export.end_moved")
+        );
+        let written = String::from_utf8(exported.bytes).unwrap();
+        let reread = &Simai.import(written.as_bytes()).unwrap().document.charts[0];
+        let beats: Vec<_> = reread
+            .ring
+            .as_ref()
+            .unwrap()
+            .notes
+            .iter()
+            .map(|note| note.beat)
+            .collect();
+        assert_eq!(beats, [0, 1, 2, 6].map(Rational::from), "{written}");
+        assert_eq!(
+            reread.timing.meters.len(),
+            1,
+            "the signature after the old end is kept: {written}"
+        );
+        let end = chart_extension(reread)
+            .and_then(|data| data.get("end_beat"))
+            .and_then(Value::as_str);
+        assert!(
+            end.is_some_and(|end| end.parse::<Rational>().unwrap() > Rational::from(6)),
+            "{written}"
+        );
+    }
+
+    #[test]
     fn time_signatures_become_the_charts_own_meters() {
         let text = "&inote_1=(120){4}||s3/4\n1,2,3,{8}4,||s5/8\n5,,6,E\n";
         let chart = &Simai.import(text.as_bytes()).unwrap().document.charts[0];

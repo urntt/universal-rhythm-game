@@ -456,6 +456,24 @@ pub fn write_chart(
     let mut positions: BTreeSet<Rational> = groups.keys().copied().collect();
     positions.extend(tempo_at.keys().copied());
     positions.extend(speed.keys().copied().filter(|beat| !beat.is_negative()));
+    // An end mark before something else in the chart is out of date, as after an edit that moved notes past it
+    // (D241). Rather than drop what lies after it, the end goes right after the last of it.
+    let last = positions
+        .iter()
+        .copied()
+        .chain(signatures.iter().map(|signature| signature.beat))
+        .chain(comments.iter().map(|comment| comment.beat))
+        .max();
+    let is_end_stale = end_beat.zip(last).is_some_and(|(end, last)| end < last);
+    let end_beat = if is_end_stale {
+        writer.diagnostics.push(Diagnostic::warning(
+            "simai.export.end_moved",
+            "the end mark E came before the last note, event or comment and was moved after it",
+        ));
+        None
+    } else {
+        end_beat
+    };
     let mut signature_at: BTreeMap<Rational, Signature> = BTreeMap::new();
     let in_chart =
         |signature: &&Signature| !signature.beat.is_negative() && end_beat.is_none_or(|end| signature.beat <= end);
@@ -564,6 +582,9 @@ pub fn write_chart(
                 text.push('\n');
             }
         }
+    }
+    if is_end_stale {
+        text.push('E');
     }
     if !text.ends_with('\n') {
         text.push('\n');

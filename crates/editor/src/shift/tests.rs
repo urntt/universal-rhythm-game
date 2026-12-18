@@ -286,3 +286,40 @@ fn taking_out_inserted_beats_gives_the_chart_back() {
         }
     }
 }
+
+#[test]
+fn simai_end_marks_and_comments_move_with_the_beats() {
+    let mut original = chart();
+    let data = serde_json::json!({
+        "difficulty": 5,
+        "end_beat": "9",
+        "comments": [{ "beat": "2", "text": "intro" }, { "beat": "5", "text": "chorus" }, { "beat": "x", "text": "?" }],
+    });
+    original.extensions.insert("simai", 1, data);
+    let beats_of = |chart: &Chart| {
+        let data = chart.extensions.object("simai").expect("the extension");
+        let comments = data["comments"].as_array().expect("comments");
+        let mut beats = vec![data["end_beat"].as_str().expect("an end").to_owned()];
+        beats.extend(
+            comments
+                .iter()
+                .map(|entry| entry["beat"].as_str().expect("a beat").to_owned()),
+        );
+        beats
+    };
+    let inserted = shift(&original, Rational::from(4), Rational::from(3))
+        .expect("inserts")
+        .chart;
+    assert_eq!(beats_of(&inserted), ["12", "2", "8", "x"]);
+    assert_eq!(inserted.extensions.get("simai").expect("the extension").version, 1);
+    let deleted = shift(&original, Rational::from(4), Rational::from(-2))
+        .expect("takes out")
+        .chart;
+    assert_eq!(beats_of(&deleted), ["7", "2", "4", "x"]);
+    assert_eq!(
+        shift(&inserted, Rational::from(4), Rational::from(-3))
+            .expect("takes out")
+            .chart,
+        original
+    );
+}

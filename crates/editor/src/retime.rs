@@ -33,6 +33,7 @@
 //! ```
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use thiserror::Error;
 use urg_core::{Rational, Span, TempoError};
 use urg_urc::line::Event;
@@ -178,6 +179,40 @@ pub(crate) fn move_chart(moved: &mut Chart, mover: &Mover<'_>) -> Result<(), Ret
                 move_event(mover, event, &|| format!("line {id} event"))?;
             }
         }
+    }
+    move_simai_beats(moved, mover)
+}
+
+/// Moves the beats that the Simai adapter keeps in its chart extension (D241): the end mark `E`, comments and the
+/// time signatures it keeps when the chart has no meters. They are points, so they move like a note's start; a beat
+/// that cannot be read is left as it is, because the writer ignores it anyway.
+fn move_simai_beats(moved: &mut Chart, mover: &Mover<'_>) -> Result<(), RetimeError> {
+    const NAMESPACE: &str = "simai";
+    let Some(extension) = moved.extensions.get(NAMESPACE) else {
+        return Ok(());
+    };
+    let version = extension.version;
+    let Some(mut data) = moved.extensions.object(NAMESPACE).cloned() else {
+        return Ok(());
+    };
+    let what = || "Simai chart extension".to_owned();
+    if let Some(end) = data.get_mut("end_beat") {
+        move_beat_text(end, mover, &what)?;
+    }
+    for list in ["comments", "signatures"] {
+        if let Some(Value::Array(entries)) = data.get_mut(list) {
+            for beat in entries.iter_mut().filter_map(|entry| entry.get_mut("beat")) {
+                move_beat_text(beat, mover, &what)?;
+            }
+        }
+    }
+    moved.extensions.insert_object(NAMESPACE, version, data);
+    Ok(())
+}
+
+fn move_beat_text(value: &mut Value, mover: &Mover<'_>, what: &dyn Fn() -> String) -> Result<(), RetimeError> {
+    if let Some(beat) = value.as_str().and_then(|text| text.parse::<Rational>().ok()) {
+        *value = Value::String(mover.beat(beat, what)?.to_string());
     }
     Ok(())
 }
