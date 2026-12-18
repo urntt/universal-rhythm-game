@@ -378,8 +378,15 @@ fn write_line(text: &mut String, index: usize, line: &JudgeLine, beats: &mut Bea
             beats.losses.add("pec.export.easing", id);
         }
         let mut last = None;
+        // Speeds are instant, so a speed set at the same beat as the next one would be replaced by it; only the last
+        // is written, or reading the chart back would write fewer lines than were read.
+        let mut speeds: Vec<(Rational, f64)> = Vec::new();
         for step in sampled.steps {
             match step {
+                Step::Set { beat, values } if property == Property::Speed => {
+                    speeds.push((beat, values[0]));
+                    last = Some(values[0]);
+                }
                 Step::Set { beat, values } => {
                     let beat = beats.write(beat);
                     let _ = writeln!(text, "{set} {index} {beat} {}", number(from_rpe(property, values[0])));
@@ -409,13 +416,16 @@ fn write_line(text: &mut String, index: usize, line: &JudgeLine, beats: &mut Bea
                         // distance as a linear change. The next breakpoint sets the end value.
                         beats.losses.add("pec.export.speed_tween", id);
                         let average = (last.unwrap_or(values[0]) + values[0]) / 2.0;
-                        let start = beats.write(start);
-                        let _ = writeln!(text, "{set} {index} {start} {}", number(from_rpe(property, average)));
-                        let end = beats.write(end);
-                        let _ = writeln!(text, "{set} {index} {end} {}", number(from_rpe(property, values[0])));
+                        speeds.extend([(start, average), (end, values[0])]);
                         last = Some(values[0]);
                     }
                 },
+            }
+        }
+        for (position, &(beat, value)) in speeds.iter().enumerate() {
+            if speeds.get(position + 1).is_none_or(|&(next, _)| next != beat) {
+                let beat = beats.write(beat);
+                let _ = writeln!(text, "{set} {index} {beat} {}", number(from_rpe(property, value)));
             }
         }
     }
@@ -649,12 +659,33 @@ mod tests {
         let expected = [
             "ca 0 0 0".to_owned(),
             "cf 0 0 2 255".to_owned(),
-            format!("cv 0 0 {}", speed(0.0)),
             format!("cv 0 0 {}", speed(5.0)),
             format!("cv 0 2 {}", speed(10.0)),
         ];
         assert_eq!(commands(&text), expected);
         assert_eq!(codes, ["pec.export.fade_curve", "pec.export.speed_tween"]);
+    }
+
+    #[test]
+    fn a_speed_set_where_the_next_one_begins_is_left_out_and_the_chart_reads_back_the_same() {
+        let layer = EventLayer {
+            speed: vec![
+                event(0, 2, 10.0, 10.0, EasingCurve::Linear),
+                event(2, 4, 10.0, 5.0, EasingCurve::Linear),
+                event(4, 4, 0.0, 0.0, EasingCurve::Linear),
+            ],
+            ..EventLayer::default()
+        };
+        let (text, _) = write(vec![line(vec![layer])]);
+        let speed = |value| number(from_rpe(Property::Speed, value));
+        let expected = [
+            format!("cv 0 0 {}", speed(10.0)),
+            format!("cv 0 2 {}", speed(7.5)),
+            format!("cv 0 4 {}", speed(0.0)),
+        ];
+        assert_eq!(commands(&text), expected);
+        let read = Pec.import(text.as_bytes()).unwrap().document;
+        assert_eq!(write_chart(&read.charts[0]).unwrap().0, text);
     }
 
     #[test]

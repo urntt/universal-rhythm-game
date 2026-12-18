@@ -1,6 +1,7 @@
 //! Property tests for the RPE, PEC, official Phigros and PBC writers: whatever linear motion and notes a judgment
 //! line chart has, writing it and reading it back keeps every note and the value of every property at every moment.
-//! Converting such a chart to the ring gives a chart that validates and that Simai and MA2 write and read back.
+//! Once read back, the file written again stays the same. Converting such a chart to the ring gives a chart that
+//! validates and that Simai and MA2 write and read back.
 
 use proptest::prelude::*;
 use urg_converter::{Strategy as Conversion, Target, convert};
@@ -285,6 +286,22 @@ fn tempo(second: Option<(i128, i64)>) -> TempoMap {
     TempoMap::new(changes).expect("a tempo map")
 }
 
+/// Checks that a file written from a chart the format read writes the same file again once read. The first file
+/// may still differ from the one before it, since reading leaves out what the format cannot tell apart, such as
+/// empty layers or overlapping events.
+fn settles(format: &dyn ChartFormat, written: &[u8]) -> Result<(), TestCaseError> {
+    let read = format.import(written).expect("the format reads back what it wrote");
+    let again = format
+        .export(&read.document, &ExportOptions::default())
+        .expect("the format writes again");
+    prop_assert!(
+        again.bytes == written,
+        "{} writes another file the second time",
+        format.name()
+    );
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
@@ -298,6 +315,8 @@ proptest! {
         let read = Rpe.import(&written.bytes).expect("RPE reads back");
         prop_assert!(read.diagnostics.is_empty(), "{:?}", read.diagnostics);
         compare(&document, &read.document)?;
+        let again = Rpe.export(&read.document, &ExportOptions::default()).expect("RPE writes again");
+        settles(&Rpe, &again.bytes)?;
     }
 
     #[test]
@@ -309,6 +328,8 @@ proptest! {
         let written = Pec.export(&document, &ExportOptions::default()).expect("PEC writes");
         let read = Pec.import(&written.bytes).expect("PEC reads back");
         compare(&document, &read.document)?;
+        let again = Pec.export(&read.document, &ExportOptions::default()).expect("PEC writes again");
+        settles(&Pec, &again.bytes)?;
     }
 
     #[test]
@@ -317,6 +338,8 @@ proptest! {
         let written = Pgr.export(&document, &ExportOptions::default()).expect("the official chart writes");
         let read = Pgr.import(&written.bytes).expect("the official chart reads back");
         compare(&document, &read.document)?;
+        let again = Pgr.export(&read.document, &ExportOptions::default()).expect("the official chart writes again");
+        settles(&Pgr, &again.bytes)?;
     }
 
     #[test]
@@ -326,6 +349,8 @@ proptest! {
         let written = Pbc.export(&document, &ExportOptions::default()).expect("PBC writes");
         let read = Pbc.import(&written.bytes).expect("PBC reads back");
         compare_within(&document, &read.document, PBC_TOLERANCE, Some(speed_end(&document)))?;
+        let again = Pbc.export(&read.document, &ExportOptions::default()).expect("PBC writes again");
+        settles(&Pbc, &again.bytes)?;
     }
 
     /// Converting is lossy by design, so this checks only that the result validates without errors and that each

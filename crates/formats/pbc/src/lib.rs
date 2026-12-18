@@ -111,7 +111,7 @@ const ALWAYS_VISIBLE: f64 = 999_999.0;
 /// A single-precision number has about this many significant decimal digits.
 const F32_DIGITS: usize = 7;
 
-/// Speeds are differences of heights, which lose a digit.
+/// Speeds are differences of heights, which lose at least a digit, and more the higher the notes have travelled.
 const SPEED_DIGITS: usize = 6;
 
 /// Phira's numbered curves 2 to 32, in order. 0 holds the start value and 1 jumps to the end value.
@@ -185,6 +185,29 @@ fn rounded(value: f64, digits: usize) -> f64 {
         return 0.0;
     }
     format!("{value:.*e}", digits - 1).parse().unwrap_or(value)
+}
+
+/// How far a single-precision number may be from the value it was rounded from: half the gap to the next one.
+fn f32_error(value: f32) -> f64 {
+    let magnitude = value.abs();
+    if !magnitude.is_finite() {
+        return 0.0;
+    }
+    (f64::from(f32::from_bits(magnitude.to_bits() + 1)) - f64::from(magnitude)) / 2.0
+}
+
+/// A speed rounded to at most [`SPEED_DIGITS`] significant digits, and to a decimal place at least twice as coarse
+/// as `error`, how far the heights it came from may be off. Otherwise the noise in the heights shows as a speed of
+/// 8.99999 where 9 was written, and writing that back gives other heights, so the file changes each time it is
+/// saved (D384).
+fn speed_rounded(value: f64, error: f64) -> f64 {
+    let value = rounded(value, SPEED_DIGITS);
+    if value == 0.0 || !(error > 0.0 && error.is_finite()) {
+        return value;
+    }
+    // The cast is exact: the number of places is a whole number, and at most a few hundred for the least error.
+    let places = (-(2.0 * error).log10().ceil()).max(0.0) as usize;
+    format!("{value:.places$}").parse().unwrap_or(value)
 }
 
 /// The value of the first keyframe, and whether the animation holds only that value.
@@ -438,7 +461,9 @@ impl Converter {
                 );
                 (1.0, 1.0)
             });
-            let speed = |slope: f64| EventValue::Number(rounded(mean * slope / SPEED_RATIO, SPEED_DIGITS));
+            let seconds_long = f64::from(end.time - start.time) / 1000.0;
+            let error = (f32_error(start.value) + f32_error(end.value)) / seconds_long / SPEED_RATIO;
+            let speed = |slope: f64| EventValue::Number(speed_rounded(mean * slope / SPEED_RATIO, error * slope));
             events.push(Event {
                 start: seconds(start.time)?,
                 end: seconds(end.time)?,

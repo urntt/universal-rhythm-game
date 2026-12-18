@@ -960,3 +960,16 @@ fn sample_file_is_the_chart_built_here() {
     }
     assert_eq!(std::fs::read(&path).expect("the sample exists"), sample());
 }
+
+#[test]
+fn speeds_are_rounded_to_what_the_heights_can_tell_apart() {
+    // Heights near 70 are a few millionths apart in single precision, so over three seconds the speed can be off by
+    // about a hundred-thousandth: 8.99999 is 9.
+    let error = (f32_error(65.4) + f32_error(73.2)) / 3.25 / SPEED_RATIO;
+    assert_eq!(speed_rounded(8.999_99, error), 9.0);
+    // Heights near 0 tell speeds apart to the usual six digits.
+    assert_eq!(speed_rounded(1.234_567_8, f32_error(0.5)), 1.234_57);
+    assert_eq!(speed_rounded(1.234_567_8, 0.0), 1.234_57);
+    assert_eq!(speed_rounded(0.0, 1.0), 0.0);
+    assert_eq!(f32_error(f32::INFINITY), 0.0);
+}
