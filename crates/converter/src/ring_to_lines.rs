@@ -19,8 +19,8 @@ use urg_urc::{Chart, Extensions, IdAllocator, ObjectId};
 
 use crate::presentation::{self, Burst, Star, Touch};
 use crate::{
-    BreakLayout, ChangeKind, ConversionError, FireworkLayout, Options, Origin, Report, ReportEntry, SlidePoints,
-    StarLayout, Strategy, TouchLayout, object,
+    BreakLayout, ChangeKind, ConversionError, FireworkLayout, Options, Origin, Report, ReportEntry, SlideFlickLayout,
+    SlidePoints, StarLayout, Strategy, TouchLayout, object,
 };
 
 /// The distance between neighboring lanes, in canvas units. Eight lanes span 1080 of the canvas's 1350.
@@ -166,11 +166,17 @@ impl Context<'_> {
 
     /// Turns the tap `id`, on the judgment line or on a star's line, into a flick. Returns whether it found the tap.
     fn flick(&mut self, id: ObjectId) -> bool {
+        self.flick_kind(id, LineNoteKind::Tap)
+    }
+
+    /// Turns the note `id` of kind `kind`, on the judgment line or on a star's line, into a flick. Returns whether it
+    /// found the note.
+    fn flick_kind(&mut self, id: ObjectId, kind: LineNoteKind) -> bool {
         let note = self
             .notes
             .iter_mut()
             .chain(self.stars.iter_mut().map(|star| &mut star.note))
-            .find(|note| note.id == id && note.kind == LineNoteKind::Tap);
+            .find(|note| note.id == id && note.kind == kind);
         note.map(|note| note.kind = LineNoteKind::Flick).is_some()
     }
 
@@ -338,6 +344,8 @@ pub fn ring_to_lines(
         let source = object(chart_id, note.id);
         let mut exact = true;
         let mut produced = Vec::new();
+        // The head tap or the last drags of a slide that `Options::slide_flicks` turns into flicks.
+        let mut slide_flicks = Vec::new();
         if note.modifiers.is_mine {
             context.entry(ReportEntry::new(
                 ChangeKind::Lost,
@@ -487,6 +495,9 @@ pub fn ring_to_lines(
                     } else {
                         produced.push(context.add(LineNoteKind::Tap, beat, beat, x));
                     }
+                    if options.slide_flicks == SlideFlickLayout::Head {
+                        slide_flicks.extend(produced.first().map(|&id| (id, LineNoteKind::Tap)));
+                    }
                 }
                 let mut approximate_shape = false;
                 for (index, track) in tracks.iter().enumerate() {
@@ -498,6 +509,9 @@ pub fn ring_to_lines(
                         track: index,
                         points: drags.clone(),
                     });
+                    if options.slide_flicks == SlideFlickLayout::End {
+                        slide_flicks.extend(drags.last().map(|&id| (id, LineNoteKind::Drag)));
+                    }
                     produced.extend(drags);
                     if track.modifiers.is_break || track.modifiers.is_ex {
                         context.entry(ReportEntry::new(
@@ -597,6 +611,21 @@ pub fn ring_to_lines(
                     .produced(produced.clone()),
                 )?;
             }
+        }
+        let flicked = slide_flicks
+            .into_iter()
+            .filter(|&(id, kind)| context.flick_kind(id, kind))
+            .count();
+        if flicked > 0 {
+            exact = false;
+            let what = match options.slide_flicks {
+                SlideFlickLayout::Head => "the head of a slide became a flick".to_owned(),
+                _ => format!("the end of {flicked} slide track(s) became a flick"),
+            };
+            context.entry(
+                ReportEntry::new(ChangeKind::Approximated, "convert.slide_flick", what, source.clone())
+                    .produced(produced.clone()),
+            )?;
         }
         context.report.origins.extend(produced.iter().map(|&id| Origin {
             chart: chart_id.to_owned(),

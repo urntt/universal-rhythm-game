@@ -9,14 +9,15 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use urg_converter::{
-    BreakLayout, DragMapping, FireworkLayout, FlickMapping, LaneSource, Options, StarLayout, Strategy, TouchLayout,
+    BreakLayout, DragMapping, FireworkLayout, FlickMapping, LaneSource, Options, SlideFlickLayout, StarLayout,
+    Strategy, TouchLayout,
 };
 
 use crate::batch::Existing;
 use crate::naming::NameTemplate;
 use crate::{
-    BreaksArg, DragsArg, FireworksArg, FlicksArg, LanesArg, MirrorArg, Mods, NotesArg, StarsArg, StrategyArg,
-    TouchesArg,
+    BreaksArg, DragsArg, FireworksArg, FlicksArg, LanesArg, MirrorArg, Mods, NotesArg, SlideFlicksArg, StarsArg,
+    StrategyArg, TouchesArg,
 };
 
 /// Conversion settings. A value that is not set falls back to the layer below.
@@ -32,6 +33,7 @@ pub struct Settings {
     pub stars: Option<StarsArg>,
     pub fireworks: Option<FireworksArg>,
     pub breaks: Option<BreaksArg>,
+    pub slide_flicks: Option<SlideFlicksArg>,
     /// Only used by `urg batch convert`.
     pub existing: Option<Existing>,
     /// The output name template. Only used by `urg batch convert`.
@@ -61,6 +63,7 @@ impl Settings {
             stars: self.stars.or(below.stars),
             fireworks: self.fireworks.or(below.fireworks),
             breaks: self.breaks.or(below.breaks),
+            slide_flicks: self.slide_flicks.or(below.slide_flicks),
             existing: self.existing.or(below.existing),
             name: self.name.or(below.name),
             mirror: self.mirror.or(below.mirror),
@@ -117,6 +120,11 @@ impl Settings {
             breaks: self.breaks.map_or(defaults.breaks, |breaks| match breaks {
                 BreaksArg::Marker => BreakLayout::Marker,
                 BreaksArg::Flick => BreakLayout::Flick,
+            }),
+            slide_flicks: self.slide_flicks.map_or(defaults.slide_flicks, |flicks| match flicks {
+                SlideFlicksArg::None => SlideFlickLayout::None,
+                SlideFlicksArg::Head => SlideFlickLayout::Head,
+                SlideFlicksArg::End => SlideFlickLayout::End,
             }),
         }
     }
@@ -265,6 +273,11 @@ name = "{artist}/{title}"
         assert_eq!(
             flicks.resolve(None, Settings::default())?.options().breaks,
             BreakLayout::Flick
+        );
+        let ends = Config::parse("[convert]\nslide-flicks = \"end\"\n")?;
+        assert_eq!(
+            ends.resolve(None, Settings::default())?.options().slide_flicks,
+            SlideFlickLayout::End
         );
         let gameplay = Settings {
             strategy: Some(StrategyArg::Gameplay),

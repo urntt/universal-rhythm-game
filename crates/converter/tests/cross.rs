@@ -324,6 +324,68 @@ fn breaks_can_become_flicks_without_a_marker() {
 }
 
 #[test]
+fn slide_heads_or_ends_can_become_flicks() {
+    use urg_converter::SlideFlickLayout;
+    use urg_urc::line::LineNoteKind;
+    // A slide with a star head, a slide with two tracks, a slide with no head, a break slide and a tap.
+    let simai = "&inote_5=(120){4}1-5[4:1],2-6[4:1]*-8[4:1],3?-7[4:1],4b-8[4:1],6,E\n";
+    let imported = Simai.import(simai.as_bytes()).unwrap();
+    let count = |options: &Options| {
+        let (converted, report) = convert_with(&imported.document, Target::Lines, options).unwrap();
+        let notes: Vec<_> = converted.charts[0]
+            .lines
+            .as_ref()
+            .unwrap()
+            .lines
+            .iter()
+            .flat_map(|line| line.notes.clone())
+            .collect();
+        let kinds = |kind| notes.iter().filter(|note| !note.is_fake && note.kind == kind).count();
+        let entries = report
+            .entries
+            .iter()
+            .filter(|entry| entry.diagnostic.code == "convert.slide_flick")
+            .count();
+        (
+            kinds(LineNoteKind::Tap),
+            kinds(LineNoteKind::Drag),
+            kinds(LineNoteKind::Flick),
+            entries,
+        )
+    };
+    for stars in [urg_converter::StarLayout::Plain, urg_converter::StarLayout::Spin] {
+        let base = Options {
+            stars,
+            ..Options::from(Strategy::BestEffort)
+        };
+        let (taps, drags, flicks, entries) = count(&base);
+        assert_eq!((flicks, entries), (0, 0));
+        let heads = count(&Options {
+            slide_flicks: SlideFlickLayout::Head,
+            ..base
+        });
+        // Three visible heads, the break one included; the hidden head has no tap.
+        assert_eq!(heads, (taps - 3, drags, 3, 3), "{stars:?}");
+        let ends = count(&Options {
+            slide_flicks: SlideFlickLayout::End,
+            ..base
+        });
+        // Five tracks in four slides end in a flick.
+        assert_eq!(ends, (taps, drags - 5, 5, 4), "{stars:?}");
+        // A break head that is already a flick stays one flick.
+        let both = count(&Options {
+            slide_flicks: SlideFlickLayout::Head,
+            breaks: BreakLayout::Flick,
+            ..base
+        });
+        assert_eq!((both.2, both.3), (3, 2));
+    }
+    let options: Options = serde_json::from_str(r#"{"slide_flicks": "end"}"#).unwrap();
+    assert_eq!(options.slide_flicks, SlideFlickLayout::End);
+    assert_eq!(Options::default().slide_flicks, SlideFlickLayout::None);
+}
+
+#[test]
 fn ring_notes_are_laid_out_like_the_tested_falling_mode() {
     let imported = Simai.import(SIMAI.as_bytes()).unwrap();
     let (converted, _) = convert(&imported.document, Target::Lines, Strategy::BestEffort).unwrap();

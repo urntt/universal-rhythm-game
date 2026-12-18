@@ -123,6 +123,11 @@ pub enum Mod {
     TouchToTap,
     /// Break taps and break slide heads become flicks when played on judgment lines.
     BreakFlick,
+    /// The head or the end of each slide becomes a flick when played on judgment lines (D278).
+    SlideFlick {
+        /// Which part of the slide.
+        at: SlidePart,
+    },
     /// A practice run: a range, a slower pace or quick retries.
     Practice,
     /// A mod of another player that URG has no counterpart for, kept on a run migrated from there (D204). URG
@@ -176,7 +181,8 @@ impl Mod {
             | Self::AllTouch
             | Self::NoSlideHeads
             | Self::TouchToTap
-            | Self::BreakFlick => Category::Notes,
+            | Self::BreakFlick
+            | Self::SlideFlick { .. } => Category::Notes,
             Self::Practice => Category::Practice,
             Self::RandomTypes { .. } | Self::LineSway { .. } | Self::DynamicSpeed { .. } => Category::Fun,
             Self::Unknown { .. } => Category::Unknown,
@@ -197,6 +203,7 @@ impl Mod {
             | Self::NoSlideHeads
             | Self::TouchToTap
             | Self::BreakFlick
+            | Self::SlideFlick { .. }
             | Self::RandomTypes { .. }
             | Self::Unknown { .. } => true,
             Self::Rate { rate, .. } => *rate < 1.0,
@@ -231,6 +238,7 @@ impl Mod {
             Self::NoSlideHeads => "no_slide_heads",
             Self::TouchToTap => "touch_to_tap",
             Self::BreakFlick => "break_flick",
+            Self::SlideFlick { .. } => "slide_flick",
             Self::Practice => "practice",
             Self::RandomTypes { .. } => "random_types",
             Self::LineSway { .. } => "line_sway",
@@ -263,9 +271,19 @@ pub enum Clash {
     Twice,
     /// Two veils hide the same end of the approach.
     SameCover,
-    /// One undoes the other, as All Touch and Touch to Tap, random note types and All Break, or auto play and human
-    /// play.
+    /// One undoes the other, as All Touch and Touch to Tap, random note types and All Break, auto play and human
+    /// play, or no slide heads and slide heads to flicks.
     Opposite,
+}
+
+/// The part of a slide that [`Mod::SlideFlick`] turns into a flick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlidePart {
+    /// The tap for the head.
+    Head,
+    /// The last drag of each track.
+    End,
 }
 
 /// Two mods that cannot be on together, by their places in the list.
@@ -346,6 +364,7 @@ fn clash(a: &Mod, b: &Mod) -> Option<Clash> {
             (Mod::AllTouch, Mod::TouchToTap)
                 | (Mod::RandomTypes { .. }, Mod::AllBreak | Mod::AllEx)
                 | (Mod::AutoPlay, Mod::HumanPlay { .. })
+                | (Mod::NoSlideHeads, Mod::SlideFlick { at: SlidePart::Head })
         )
     };
     if pair(a, b) || pair(b, a) {
@@ -481,6 +500,12 @@ mod tests {
             (sway.category(), sway.name(), sway.makes_easier()),
             (Category::Fun, "line_sway", false)
         );
+        let ends: Mod = serde_json::from_str(r#"{"mod": "slide_flick", "at": "end"}"#).unwrap();
+        assert_eq!(ends, Mod::SlideFlick { at: SlidePart::End });
+        assert_eq!((ends.category(), ends.makes_easier()), (Category::Notes, true));
+        let heads = Mod::SlideFlick { at: SlidePart::Head };
+        assert_eq!(conflicts(&[Mod::NoSlideHeads, heads])[0].clash, Clash::Opposite);
+        assert!(conflicts(&[Mod::NoSlideHeads, ends]).is_empty());
         let speed = Mod::DynamicSpeed { seed: 3 };
         assert_eq!(
             (speed.category(), speed.name(), speed.makes_easier()),

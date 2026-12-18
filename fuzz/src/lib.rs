@@ -62,6 +62,7 @@ pub fn exercise_document(document: &Document) {
     let flicks = urg_converter::Options {
         breaks: urg_converter::BreakLayout::Flick,
         stars: urg_converter::StarLayout::Spin,
+        slide_flicks: urg_converter::SlideFlickLayout::End,
         ..urg_converter::Options::default()
     };
     if is_valid && let Ok((converted, _)) = urg_converter::convert_with(document, Target::Lines, &flicks) {

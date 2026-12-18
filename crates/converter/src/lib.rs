@@ -125,6 +125,19 @@ pub enum BreakLayout {
     Flick,
 }
 
+/// Which part of each slide becomes a flick on the judgment line, as VISION's Slide head or end to Flick (D278).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlideFlickLayout {
+    /// None: the head is a tap and every point of the path a drag.
+    #[default]
+    None,
+    /// The tap for a visible head.
+    Head,
+    /// The last drag of each track.
+    End,
+}
+
 /// Where touch notes go on the judgment line.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -185,6 +198,8 @@ pub struct Options {
     pub fireworks: FireworkLayout,
     /// Ring to judgment lines: what break taps and break slide heads become.
     pub breaks: BreakLayout,
+    /// Ring to judgment lines: which part of each slide becomes a flick.
+    pub slide_flicks: SlideFlickLayout,
 }
 
 impl From<Strategy> for Options {
@@ -204,6 +219,7 @@ impl From<Strategy> for Options {
             stars,
             fireworks,
             breaks: BreakLayout::default(),
+            slide_flicks: SlideFlickLayout::default(),
         }
     }
 }
@@ -224,6 +240,7 @@ impl<'de> Deserialize<'de> for Options {
             stars: Option<StarLayout>,
             fireworks: Option<FireworkLayout>,
             breaks: Option<BreakLayout>,
+            slide_flicks: Option<SlideFlickLayout>,
         }
         let partial = Partial::deserialize(deserializer)?;
         let defaults = Self::from(partial.strategy);
@@ -237,6 +254,7 @@ impl<'de> Deserialize<'de> for Options {
             stars: partial.stars.unwrap_or(defaults.stars),
             fireworks: partial.fireworks.unwrap_or(defaults.fireworks),
             breaks: partial.breaks.unwrap_or(defaults.breaks),
+            slide_flicks: partial.slide_flicks.unwrap_or(defaults.slide_flicks),
         })
     }
 }

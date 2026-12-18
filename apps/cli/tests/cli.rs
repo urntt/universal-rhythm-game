@@ -1143,6 +1143,29 @@ fn presentation_strategy_adds_effect_lines_and_flags_turn_them_off() {
     );
 }
 
+#[test]
+fn convert_turns_slide_heads_or_ends_into_flicks() {
+    let simai = samples().join("simai/features/maidata.txt");
+    let flicks = |extra: &[&str]| {
+        let mut args = vec!["convert", path(&simai), "--to", "rpe", "-o", "-"];
+        args.extend_from_slice(extra);
+        let output = urg(&args);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let chart: Value = serde_json::from_slice(&output.stdout).unwrap();
+        chart["judgeLineList"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|line| line["notes"].as_array().cloned().unwrap_or_default())
+            .filter(|note| note["type"] == 3)
+            .count()
+    };
+    let plain = flicks(&[]);
+    assert!(flicks(&["--slide-flicks", "head"]) > plain);
+    assert!(flicks(&["--slide-flicks", "end"]) > plain);
+    assert_eq!(flicks(&["--slide-flicks", "none"]), plain);
+}
+
 /// The names of the files in a zip archive.
 fn zip_names(archive: &Path) -> Vec<String> {
     let zip = zip::ZipArchive::new(fs::File::open(archive).expect("the archive opens")).expect("a zip archive");
