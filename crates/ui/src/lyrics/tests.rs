@@ -44,6 +44,19 @@ fn words_before_the_first_word_time_start_with_the_line() {
 }
 
 #[test]
+fn text_in_angle_brackets_that_is_not_a_time_stays_in_the_line() {
+    let (lyrics, problems) = parse_lrc("[00:01.00]<Intro>\n[00:02.00]I <3 you <00:03.00>so <b>much</b>\n");
+    assert!(problems.is_empty(), "{problems:?}");
+    let texts: Vec<Vec<&str>> = lyrics
+        .lines
+        .iter()
+        .map(|line| line.words.iter().map(|word| word.text.as_str()).collect())
+        .collect();
+    assert_eq!(texts, [vec!["<Intro>"], vec!["I <3 you ", "so <b>much</b>"]]);
+    assert!((lyrics.lines[1].words[1].start - 3.0).abs() < 1e-9);
+}
+
+#[test]
 fn problems_are_listed_by_line() {
     let text = "just text\n[01:99.00]bad\n[00:02.00]a<00:01.00>b\n[00:03.00]<0x:00>c\n[offset:abc]\n[nope]\n";
     let (lyrics, problems) = parse_lrc(text);

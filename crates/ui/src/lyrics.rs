@@ -119,6 +119,12 @@ fn time(text: &str) -> Option<f64> {
     (seconds.is_finite() && (0.0..60.0).contains(&seconds)).then(|| f64::from(minutes) * 60.0 + seconds)
 }
 
+/// Whether `text`, found between `<` and `>`, is meant as a word time: a digit and then a colon, as in `00:12.34`.
+/// Anything else in angle brackets, such as `<3` or `<Intro>`, is words.
+fn is_time_like(text: &str) -> bool {
+    text.trim_start().starts_with(|c: char| c.is_ascii_digit()) && text.contains(':')
+}
+
 /// The words of `body`, a line's text after its times, with `<time>` word times; the time after the last word is
 /// the line's end. `None` when a word time cannot be read.
 fn words(body: &str, start: f64) -> Option<(Vec<Word>, Option<f64>)> {
@@ -126,11 +132,16 @@ fn words(body: &str, start: f64) -> Option<(Vec<Word>, Option<f64>)> {
     let mut at = start;
     let mut rest = body;
     let mut pending = String::new();
-    while let Some(open) = rest.find('<') {
-        let Some(close) = rest[open..].find('>') else {
-            break;
+    // Each `>` closes the `<` nearest before it, so that a lone `<` in the words does not swallow a word time.
+    while let Some(close) = rest.find('>') {
+        let open = rest[..close].rfind('<');
+        let Some(open) = open.filter(|&open| is_time_like(&rest[open + 1..close])) else {
+            // Text in angle brackets, or a lone `>`, stays as it is.
+            pending.push_str(&rest[..=close]);
+            rest = &rest[close + 1..];
+            continue;
         };
-        let stamp = time(&rest[open + 1..open + close])?;
+        let stamp = time(&rest[open + 1..close])?;
         pending.push_str(&rest[..open]);
         if !pending.is_empty() {
             words.push(Word {
@@ -139,7 +150,7 @@ fn words(body: &str, start: f64) -> Option<(Vec<Word>, Option<f64>)> {
             });
         }
         at = stamp;
-        rest = &rest[open + close + 1..];
+        rest = &rest[close + 1..];
     }
     pending.push_str(rest);
     let trimmed_end = pending.trim_end_matches(['\r', '\n']);

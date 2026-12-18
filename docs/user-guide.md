@@ -440,7 +440,7 @@ URG 自己的资源包是 `.urs` 文件。包里的 `pack.json` 写明名称、�
 
 ### 歌词与文字格式
 
-曲目可以附带 LRC 歌词。每行歌词随歌曲进度逐字点亮：歌词文件写了逐字时间（行内的 `<分:秒.百分秒>`）时按每个字的时间点亮，没写时这一行在下一行开始前均匀点亮。同一行写了几个时间时，在每个时间各显示一次；`[offset:毫秒]` 会把所有时间提前相应的毫秒数。与上一行时间相同的行（例如双语歌词里写在原文下面的翻译）与上一行一起显示，只有上一行逐字点亮。读不懂的行会被跳过，URG 会列出它们的行号。
+曲目可以附带 LRC 歌词。每行歌词随歌曲进度逐字点亮：歌词文件写了逐字时间（行内的 `<分:秒.百分秒>`）时按每个字的时间点亮，没写时这一行在下一行开始前均匀点亮。尖括号里不是时间的文字（如 `<3`）照常显示。同一行写了几个时间时，在每个时间各显示一次；`[offset:毫秒]` 会把所有时间提前相应的毫秒数。与上一行时间相同的行（例如双语歌词里写在原文下面的翻译）与上一行一起显示，只有上一行逐字点亮。读不懂的行会被跳过，URG 会列出它们的行号。
 
 谱面简介、曲目说明等文字可以用方括号标记格式：`[b]粗体[/b]`、`[i]斜体[/i]`、`[u]下划线[/u]`、`[color=#FF8800]颜色[/color]`、`[size=1.5]放大 1.5 倍[/size]`，以及插入图标的 `[icon=名称]`。标记可以嵌套，字号倍数会相乘，范围是 0.25 到 4 倍。要显示方括号本身，写 `\[`。写错的标记会原样显示，不会让其余文字消失。
 
@@ -1080,7 +1080,7 @@ The app theme is set apart from the play skin. Choose light, dark or following t
 
 ### Lyrics and text formatting
 
-A song can come with LRC lyrics. Each line lights up word by word as the song plays: by each word's time when the file has word times (written `<minutes:seconds.hundredths>` inside the line), and evenly until the next line starts when it doesn't. A line with several times shows at each of them, and `[offset:milliseconds]` moves every time that many milliseconds earlier. A line with the same time as the line before it, such as the translation under each line of bilingual lyrics, shows together with that line, and only the line before it lights up. Lines URG can't read are skipped and listed by line number.
+A song can come with LRC lyrics. Each line lights up word by word as the song plays: by each word's time when the file has word times (written `<minutes:seconds.hundredths>` inside the line), and evenly until the next line starts when it doesn't. Text in angle brackets that isn't a time, such as `<3`, shows as written. A line with several times shows at each of them, and `[offset:milliseconds]` moves every time that many milliseconds earlier. A line with the same time as the line before it, such as the translation under each line of bilingual lyrics, shows together with that line, and only the line before it lights up. Lines URG can't read are skipped and listed by line number.
 
 Text such as chart descriptions and song notes can be formatted with tags in square brackets: `[b]bold[/b]`, `[i]italic[/i]`, `[u]underline[/u]`, `[color=#FF8800]color[/color]`, `[size=1.5]1.5 times larger[/size]`, and `[icon=name]` to insert an icon. Tags can be nested, and sizes multiply, from 0.25 to 4 times. To show a bracket itself, write `\[`. A mistyped tag is shown as written and doesn't hide the rest of the text.
 
