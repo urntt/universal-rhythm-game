@@ -24,6 +24,7 @@ urg-format-simai.workspace = true
 urg-gameplay.workspace = true
 urg-playback.workspace = true
 urg-plugin = { workspace = true, features = ["schema"] }
+urg-renderer.workspace = true
 urg-resources = { workspace = true, features = ["schema"] }
 urg-urc = { workspace = true, features = ["schema"] }
 jsonschema = { version = "0.66", default-features = false }

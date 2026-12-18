@@ -259,7 +259,15 @@ impl Rational {
     /// [`Rational::from_f64_decimal`] reads, converts back to that same `f64`. Writers rely on this to write back
     /// the number they read.
     pub fn to_f64(self) -> f64 {
-        let magnitude = nearest_f64(self.num.unsigned_abs(), self.den.unsigned_abs());
+        let (num, den) = (self.num.unsigned_abs(), self.den.unsigned_abs());
+        // Both parts are exact as floats here, and IEEE 754 division rounds the exact quotient to the nearest float,
+        // ties to even, so it gives what the long division below does, many times faster. Charts convert beats to
+        // floats in their hot loops, such as integrating a line's scroll speed (D295).
+        let magnitude = if num <= EXACT_F64 && den <= EXACT_F64 {
+            num as f64 / den as f64
+        } else {
+            nearest_f64(num, den)
+        };
         if self.num < 0 { -magnitude } else { magnitude }
     }
 
@@ -593,6 +601,9 @@ impl schemars::JsonSchema for Rational {
 /// Both values are below 2^127, so the quotient lies between 2^-127 and 2^127, well inside the normal range of
 /// `f64`. Binary long division gives the 53 significant bits, the next bit and whether anything is left over, and
 /// the remainder always fits in a `u128` after doubling.
+/// The largest integer below which every integer is exactly an `f64`: 2^53.
+const EXACT_F64: u128 = 1 << 53;
+
 fn nearest_f64(num: u128, den: u128) -> f64 {
     const BITS: u32 = 53;
     if num == 0 {
@@ -880,6 +891,17 @@ mod tests {
                 return Ok(());
             };
             prop_assert!(here <= below && here <= above, "{value} became {float}");
+        }
+
+        #[test]
+        fn dividing_floats_rounds_as_the_long_division_does(
+            num in 0u128..=EXACT_F64,
+            den in 1u128..=EXACT_F64,
+            shift in 0u32..=53,
+        ) {
+            // Small and large parts, so quotients near ties and with long remainders both come up.
+            let (num, den) = ((num >> shift).max(1), den);
+            prop_assert_eq!(num as f64 / den as f64, nearest_f64(num, den));
         }
 
         #[test]

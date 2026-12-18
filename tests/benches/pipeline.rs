@@ -1,6 +1,6 @@
 //! Timing of the steps every conversion runs: reading and writing Simai and the judgment line formats (RPE, PEC,
 //! official Phigros JSON and PBC), converting between the two playfields and storing URC JSON, and of playing a
-//! chart through the key judges. The charts are
+//! chart through the key judges and working out what a judgment-line chart draws. The charts are
 //! generated, so the numbers compare commits on one machine; they say nothing about real charts or target devices.
 //!
 //! Run with `cargo bench -p urg-tests --bench pipeline`; add `-- simai` to run only the benchmarks whose name has
@@ -305,5 +305,38 @@ fn judge(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, read, conversion, write, urc, judge);
+/// Working out what a judgment-line chart draws (D293): getting the chart ready, and 60 frames spread over the song,
+/// on the chart whose lines move, turn and change speed every beat.
+fn render(c: &mut Criterion) {
+    use urg_renderer::lines::LineScene;
+    let mut group = c.benchmark_group("render");
+    for measures in MEASURES {
+        let document = Rpe
+            .import(&rpe_motion_chart(measures))
+            .unwrap_or_else(|error| panic!("the motion chart does not read: {error}"))
+            .document;
+        let chart = &document.charts[0];
+        group.bench_with_input(BenchmarkId::new("scene", measures), chart, |b, chart| {
+            b.iter(|| LineScene::new(black_box(chart)));
+        });
+        let scene = LineScene::new(chart).expect("the chart has lines");
+        // 180 BPM: four beats a measure take 4/3 seconds.
+        let length = measures as f64 * 4.0 / 3.0;
+        group.throughput(Throughput::Elements(60));
+        group.bench_with_input(BenchmarkId::new("frames", measures), &scene, |b, scene| {
+            b.iter(|| {
+                (0..60)
+                    .map(|frame| {
+                        black_box(scene.auto_frame(length * f64::from(frame) / 60.0))
+                            .notes
+                            .len()
+                    })
+                    .sum::<usize>()
+            });
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, read, conversion, write, urc, judge, render);
 criterion_main!(benches);

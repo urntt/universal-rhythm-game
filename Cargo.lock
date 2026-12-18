@@ -2112,6 +2112,7 @@ dependencies = [
  "urg-gameplay",
  "urg-playback",
  "urg-plugin",
+ "urg-renderer",
  "urg-resources",
  "urg-urc",
  "zip",
