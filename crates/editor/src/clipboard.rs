@@ -195,9 +195,10 @@ pub fn copy(chart: &Chart, selection: &Selection) -> Result<Clip, ClipError> {
             clip.line_notes.push(note.clone());
         }
     }
-    clip.ring_notes.sort_by_key(|note| note.beat);
+    // Sorting by ID as well puts a note selected twice next to itself, so that it is copied once (D339).
+    clip.ring_notes.sort_by_key(|note| (note.beat, note.id));
     clip.ring_notes.dedup_by_key(|note| note.id);
-    clip.line_notes.sort_by_key(|note| note.beat);
+    clip.line_notes.sort_by_key(|note| (note.beat, note.id));
     clip.line_notes.dedup_by_key(|note| note.id);
     clip.start = clip
         .ring_notes
@@ -405,6 +406,24 @@ mod tests {
             [ObjectId(11)]
         );
         assert_eq!(clip.start, Rational::from(2));
+    }
+
+    #[test]
+    fn a_note_selected_twice_is_copied_once() {
+        // Taps 1 and 3 share a beat, so a sort by beat alone keeps tap 3 between the two picks of tap 1.
+        let mut chart = chart();
+        chart.ring.as_mut().unwrap().notes.push(tap(3, 3));
+        chart.lines.as_mut().unwrap().lines[0].notes.push(line_note(12, 4));
+        let ids = |ids: &[u64]| ids.iter().copied().map(ObjectId).collect::<Vec<_>>();
+        let selection = Selection {
+            ring_notes: ids(&[1, 3, 1]),
+            lines: Vec::new(),
+            line_notes: ids(&[11, 12, 11]),
+        };
+        let clip = copy(&chart, &selection).unwrap();
+        let ring: Vec<ObjectId> = clip.ring_notes.iter().map(|note| note.id).collect();
+        let line: Vec<ObjectId> = clip.line_notes.iter().map(|note| note.id).collect();
+        assert_eq!((ring, line), (ids(&[1, 3]), ids(&[11, 12])));
     }
 
     #[test]
