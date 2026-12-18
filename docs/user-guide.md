@@ -638,7 +638,7 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 **下载的谱面为什么找不到？** `urg` 与 MajdataPlay 一样，查找 `maidata.txt`、`track.*`、`bg.*` 和 `pv.*` 时不分大小写，`Maidata.TXT`、`Track.MP3` 也能找到；`.ADX`、`.Pez`、`.MA2` 等扩展名同样不分大小写。仍然找不到时，运行 `urg info <文件夹>` 查看它找了哪些文件。
 
-**旧谱面的曲名显示成乱码怎么办？** 早年的 `maidata.txt` 常存成 GBK 或 Shift-JIS。`urg` 会像 MajdataPlay 一样自动识别，并以 `simai.legacy_encoding` 提示它按哪种编码读取，写出时统一改为 UTF-8。只有汉字的日文曲名可能被误认成 GBK，这时用文本编辑器把文件另存为 UTF-8 再读取。
+**旧谱面的曲名显示成乱码怎么办？** 早年的 `maidata.txt` 常存成 GBK 或 Shift-JIS。`urg` 会像 MajdataPlay 一样自动识别，并以 `simai.legacy_encoding` 提示它按哪种编码读取，写出时统一改为 UTF-8。`.adx`、`.pez` 等压缩包里用这两种编码保存的文件名也会正确读出。只有汉字的日文曲名可能被误认成 GBK，这时用文本编辑器把文件另存为 UTF-8 再读取。
 
 ## English
 
@@ -1278,4 +1278,4 @@ When the last start did not finish, URG says at the next start which step it sto
 
 **Why isn't a downloaded chart found?** `urg` finds `maidata.txt`, `track.*`, `bg.*` and `pv.*` in any letter case, as MajdataPlay does, so `Maidata.TXT` and `Track.MP3` also work. Extensions such as `.ADX`, `.Pez` and `.MA2` are also read in any case. If a folder still isn't found, run `urg info <folder>` to see which files it looked for.
 
-**Why does an old chart's title show garbled characters?** Older `maidata.txt` files were often saved as GBK or Shift-JIS. `urg` recognises both as MajdataPlay does, says which one it used with `simai.legacy_encoding`, and writes UTF-8. A Japanese title with only kanji may be taken for GBK. In that case, save the file as UTF-8 in a text editor and read it again.
+**Why does an old chart's title show garbled characters?** Older `maidata.txt` files were often saved as GBK or Shift-JIS. `urg` recognises both as MajdataPlay does, says which one it used with `simai.legacy_encoding`, and writes UTF-8. File names stored in these code pages inside `.adx`, `.pez` and other archives are also read correctly. A Japanese title with only kanji may be taken for GBK. In that case, save the file as UTF-8 in a text editor and read it again.

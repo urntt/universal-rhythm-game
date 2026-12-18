@@ -52,6 +52,7 @@ pub mod ring;
 pub mod scroll;
 pub mod source;
 pub mod summary;
+pub mod text;
 pub mod validate;
 pub mod version;
 

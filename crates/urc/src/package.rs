@@ -407,15 +407,20 @@ fn plan_zip<R: Read + Seek>(
         return Err(PackageError::TooLarge(format!("{} entries", zip.len())));
     }
 
+    let names = entry_names(&mut zip)?;
     let mut plan = Vec::with_capacity(zip.len());
     let mut total: u64 = 0;
-    for index in 0..zip.len() {
+    for (index, name) in names.into_iter().enumerate() {
         let entry = zip.by_index(index)?;
-        let name = entry.name().to_owned();
         if entry.is_symlink() {
             return Err(PackageError::UnsafeEntry(name));
         }
-        let Some(relative) = entry.enclosed_name() else {
+        let relative = if name == entry.name() {
+            entry.enclosed_name()
+        } else {
+            decoded_relative(&name)
+        };
+        let Some(relative) = relative else {
             return Err(PackageError::UnsafeEntry(name));
         };
         if entry.is_dir() {
@@ -437,6 +442,48 @@ fn plan_zip<R: Read + Seek>(
         plan.push((index, relative));
     }
     Ok((zip, plan))
+}
+
+/// The name of every entry, in order. Zip archives mark names as UTF-8 with a flag, and the zip library reads
+/// unmarked names as code page 437, but tools on Chinese and Japanese systems store them in the system's code page
+/// and some mark UTF-8 names wrongly. So, as MajdataPlay does (GPL, behaviour only; D369), the names that are not
+/// plain ASCII and that the library did not read as UTF-8, or whose bytes are not UTF-8, are read together as UTF-8
+/// when they all are, else in the code page [`crate::text::pick_legacy`] picks for all of them, else as the library
+/// read them.
+fn entry_names<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> Result<Vec<String>, PackageError> {
+    let mut names = Vec::with_capacity(zip.len());
+    let mut raw = Vec::new();
+    for index in 0..zip.len() {
+        let entry = zip.by_index_raw(index)?;
+        let bytes = entry.name_raw();
+        if !bytes.is_ascii() && std::str::from_utf8(bytes).ok() != Some(entry.name()) {
+            raw.push((index, bytes.to_vec()));
+        }
+        names.push(entry.name().to_owned());
+    }
+    if raw.is_empty() {
+        return Ok(names);
+    }
+    let texts = raw.iter().map(|(_, bytes)| bytes.as_slice());
+    if texts.clone().all(|bytes| std::str::from_utf8(bytes).is_ok()) {
+        for (index, bytes) in &raw {
+            names[*index] = String::from_utf8_lossy(bytes).into_owned();
+        }
+    } else if let Some(encoding) = crate::text::pick_legacy(texts) {
+        for (index, bytes) in &raw {
+            if let Some(name) = encoding.decode(bytes) {
+                names[*index] = name;
+            }
+        }
+    }
+    Ok(names)
+}
+
+/// The path inside the target of an entry whose name [`entry_names`] read another way than the zip library, with
+/// the checks the library's `enclosed_name` makes: no NUL, and nothing absolute or outside the target.
+fn decoded_relative(name: &str) -> Option<PathBuf> {
+    let name = name.strip_suffix('/').unwrap_or(name);
+    (!name.contains('\0') && check_relative_path(name).is_ok()).then(|| name.split('/').collect())
 }
 
 /// Reads one planned entry, capped at `limits.max_entry_size` because the declared size can lie.
@@ -688,6 +735,57 @@ mod tests {
         // The reference keeps its path in the document.
         let packed = parse_document(&files.read(DOCUMENT_FILE).unwrap()).unwrap();
         assert_eq!(packed.resource("music").unwrap().path, "audio/song.ogg");
+    }
+
+    /// A zip archive whose entry names are `names`, stored as raw bytes without the UTF-8 flag.
+    fn raw_named_archive(names: &[&[u8]]) -> Vec<u8> {
+        let placeholders: Vec<String> = (0..names.len())
+            .map(|index| {
+                let mut name = vec![b'A' + u8::try_from(index).unwrap(); names[index].len()];
+                if let Some(slash) = names[index].iter().position(|&byte| byte == b'/') {
+                    name[slash] = b'/';
+                }
+                String::from_utf8(name).unwrap()
+            })
+            .collect();
+        let mut writer = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        for name in &placeholders {
+            writer
+                .start_file(name.as_str(), zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(b"data").unwrap();
+        }
+        let mut bytes = writer.finish().unwrap().into_inner();
+        for (placeholder, name) in placeholders.iter().zip(names) {
+            let placeholder = placeholder.as_bytes();
+            let mut at = 0;
+            while let Some(found) = bytes[at..]
+                .windows(placeholder.len())
+                .position(|window| window == placeholder)
+            {
+                let start = at + found;
+                bytes[start..start + name.len()].copy_from_slice(name);
+                at = start + name.len();
+            }
+        }
+        bytes
+    }
+
+    #[test]
+    fn entry_names_in_legacy_code_pages_or_unmarked_utf8_are_read_as_such() {
+        let open = |names: &[&[u8]]| {
+            ArchiveFiles::open(io::Cursor::new(raw_named_archive(names)), UnpackLimits::default()).unwrap()
+        };
+        // 天空之城 in GBK.
+        let mut files = open(&[b"\xcc\xec\xbf\xd5\xd6\xae\xb3\xc7/maidata.txt", b"plain.txt"]);
+        assert_eq!(files.names(), ["天空之城/maidata.txt", "plain.txt"]);
+        assert_eq!(files.read("天空之城/maidata.txt").unwrap(), b"data");
+        // ソング in Shift-JIS: its first character ends in the byte of `\`, which the library would read as one.
+        let files = open(&[b"\x83\x5c\x83\x93\x83\x4f.ogg"]);
+        assert_eq!(files.names(), ["ソング.ogg"]);
+        // UTF-8 without the flag.
+        let files = open(&[b"\xe6\x98\x9f.png"]);
+        assert_eq!(files.names(), ["星.png"]);
     }
 
     #[test]

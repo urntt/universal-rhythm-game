@@ -86,7 +86,8 @@ fn chart_identity(index: u32) -> (String, String) {
 }
 
 /// The text of `bytes`: UTF-16 when they start with its byte order mark, as MajSimai reads them (D364), UTF-8 when
-/// they are valid UTF-8, and otherwise GBK or Shift-JIS as [`decode_legacy`] picks, with a warning naming it. Bytes
+/// they are valid UTF-8, and otherwise GBK or Shift-JIS as MajdataPlay picks them ([`urg_urc::text::pick_legacy`],
+/// D368), with a warning naming it. Bytes
 /// that are not valid in any of these are replaced, with a warning.
 fn decode(bytes: &[u8], diagnostics: &mut Vec<Diagnostic>) -> String {
     if let Some((text, is_valid)) = decode_utf16(bytes) {
@@ -101,10 +102,15 @@ fn decode(bytes: &[u8], diagnostics: &mut Vec<Diagnostic>) -> String {
     match std::str::from_utf8(bytes) {
         Ok(text) => text.to_owned(),
         Err(error) => {
-            if let Some((text, name)) = decode_legacy(bytes) {
+            if let Some((encoding, text)) =
+                urg_urc::text::pick_legacy([bytes]).and_then(|encoding| Some((encoding, encoding.decode(bytes)?)))
+            {
                 diagnostics.push(Diagnostic::warning(
                     "simai.legacy_encoding",
-                    format!("the file is not UTF-8; it was read as {name} and is written back as UTF-8"),
+                    format!(
+                        "the file is not UTF-8; it was read as {} and is written back as UTF-8",
+                        encoding.name()
+                    ),
                 ));
                 return text;
             }
@@ -115,35 +121,6 @@ fn decode(bytes: &[u8], diagnostics: &mut Vec<Diagnostic>) -> String {
             String::from_utf8_lossy(bytes).into_owned()
         }
     }
-}
-
-/// Text in a legacy code page, as MajdataPlay reads a `maidata.txt` that is not UTF-8 (GPL, behaviour only; D368),
-/// with the name of the code page, or `None` when neither reads it without errors.
-///
-/// Shift-JIS wins when it reads the bytes and the text holds hiragana or full-width katakana but no half-width
-/// katakana, which GBK text read as Shift-JIS is full of; otherwise GBK wins when it reads them, and Shift-JIS when
-/// only it does. Simai charts from Chinese and Japanese players were long saved in these code pages.
-fn decode_legacy(bytes: &[u8]) -> Option<(String, &'static str)> {
-    let strict = |encoding: &'static encoding_rs::Encoding| {
-        encoding
-            .decode_without_bom_handling_and_without_replacement(bytes)
-            .map(std::borrow::Cow::into_owned)
-    };
-    let japanese = strict(encoding_rs::SHIFT_JIS);
-    if japanese.as_deref().is_some_and(looks_japanese) {
-        return japanese.map(|text| (text, "Shift-JIS"));
-    }
-    if let Some(text) = strict(encoding_rs::GBK) {
-        return Some((text, "GBK"));
-    }
-    japanese.map(|text| (text, "Shift-JIS"))
-}
-
-/// Whether text read as Shift-JIS looks Japanese: it holds hiragana or full-width katakana and no half-width
-/// katakana.
-fn looks_japanese(text: &str) -> bool {
-    !text.chars().any(|c| ('\u{ff61}'..='\u{ff9f}').contains(&c))
-        && text.chars().any(|c| ('\u{3041}'..='\u{30ff}').contains(&c))
 }
 
 /// The text of `bytes` that start with a UTF-16 byte order mark, little or big endian, without the mark, and whether

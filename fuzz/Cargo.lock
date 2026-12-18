@@ -573,7 +573,6 @@ dependencies = [
 name = "urg-format-simai"
 version = "0.1.0-alpha.1"
 dependencies = [
- "encoding_rs",
  "serde",
  "serde_json",
  "thiserror",
@@ -697,6 +696,7 @@ dependencies = [
 name = "urg-urc"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "encoding_rs",
  "serde",
  "serde_json",
  "sha2",
