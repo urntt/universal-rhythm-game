@@ -64,7 +64,7 @@ mod veil;
 mod waveform;
 
 pub use bookmarks::{Bookmark, Bookmarks, SAME_BOOKMARK};
-pub use fingers::{AutoFingers, Crowd, Finger, PRESS_SECONDS};
+pub use fingers::{ALTERNATE_SECONDS, AutoFingers, Crowd, Finger, Hand, HandHint, PRESS_SECONDS};
 pub use monitor::Monitor;
 pub use notes::{NoteIndex, NoteSpan, Place};
 pub use offsets::{MAX_OFFSET, Offsets};

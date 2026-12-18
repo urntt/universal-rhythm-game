@@ -139,3 +139,37 @@ fn a_slide_path_needs_a_finger_while_it_moves() {
     assert_eq!((crowds[0].start, crowds[0].end, crowds[0].fingers), (0.75, 1.0, 2));
     assert_eq!(fingers.most(), 2);
 }
+
+#[test]
+fn hands_follow_the_side_and_alternate_in_streams() {
+    use super::Hand::{Left, Right};
+    let hands = |text: &str| -> Vec<super::Hand> {
+        AutoFingers::new(&chart(text))
+            .hands()
+            .into_iter()
+            .map(|hint| hint.hand)
+            .collect()
+    };
+    // Quarter notes at 120 BPM are 0.5 s apart: each side keeps its own hand.
+    assert_eq!(hands("&first=0\n&inote_5=(120){4}2,7,3,E\n"), [Right, Left, Right]);
+    // Sixteenth notes are 0.125 s apart: a stream on the right alternates.
+    assert_eq!(
+        hands("&first=0\n&inote_5=(120){16}2,3,2,3,E\n"),
+        [Right, Left, Right, Left]
+    );
+    // Two notes together on the right still take a hand each, the one further left with the left hand.
+    assert_eq!(hands("&first=0\n&inote_5=(120){4}2/3,E\n"), [Left, Right]);
+    // A hold on the right keeps the right hand busy, so a tap on the right during it goes to the left.
+    assert_eq!(hands("&first=0\n&inote_5=(120){4}2h[2:1],3,E\n"), [Right, Left]);
+}
+
+#[test]
+fn a_slide_path_stays_with_the_hand_of_its_head() {
+    let hints = AutoFingers::new(&chart("&first=0\n&inote_5=(120){4}7-3[4:1],E\n")).hands();
+    assert_eq!(hints.len(), 2);
+    assert_eq!(hints[0].track, None);
+    assert_eq!(hints[1].track, Some(0));
+    assert_eq!(hints[0].hand, super::Hand::Left);
+    assert_eq!(hints[1].hand, hints[0].hand);
+    assert!((hints[1].start - 0.5).abs() < 1e-9);
+}

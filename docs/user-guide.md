@@ -361,6 +361,7 @@ Slide 还可以按滑动的进度逐渐改变声音的音高（最多升降 12 �
 | 只改变读谱速度 | 单独调整音符流速，保持音乐倍率不变 |
 | 反复看一段 | 在预览时间轴上设置 A、B 两个端点，循环播放选段 |
 | 亲自练习 | 从当前位置进入练习，或在曲目详情的密度曲线上拖选区间 |
+| 查看用哪只手 | 开启指法提示，圆环谱的每个音符标出建议用左手还是右手 |
 
 练习开始时处于暂停状态。调整起止时间和倍率后继续，倒数准备期间不计判定。练到终点时，播放器回到起点并暂停，方便调整后再来一次。
 
@@ -994,6 +995,7 @@ For example, set points A and B around two intersecting Slides, loop the section
 | Change only the note speed | Adjust scroll speed independently of music playback speed. |
 | Watch a section repeatedly | Set points A and B on the preview timeline to loop the section. |
 | Practice the section yourself | Enter practice at the current position or drag across the note density graph in song details to select a range. |
+| See which hand to use | Turn on fingering hints to mark each note of a ring chart with the hand most players would use. |
 
 Practice starts paused. Adjust the start, end, and speed, then resume. The countdown gives you time to prepare without judging your inputs. At the end of the section, the player returns to the start and pauses so you can make adjustments before trying again.
 

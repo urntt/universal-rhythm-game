@@ -16,6 +16,49 @@ use crate::Timeline;
 /// How long a finger stays on a tap, slide head or touch, in song seconds.
 pub const PRESS_SECONDS: f64 = 0.1;
 
+/// How close in song seconds two single notes on the same side must be for [`AutoFingers::hands`] to play them
+/// with alternating hands.
+pub const ALTERNATE_SECONDS: f64 = 0.2;
+
+/// A hand, for the fingering hints of [`AutoFingers::hands`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hand {
+    /// The left hand.
+    Left,
+    /// The right hand.
+    Right,
+}
+
+impl Hand {
+    const fn other(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+
+    const fn index(self) -> usize {
+        match self {
+            Self::Left => 0,
+            Self::Right => 1,
+        }
+    }
+}
+
+/// Which hand plays one finger's stroke, from [`AutoFingers::hands`].
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct HandHint {
+    /// The note.
+    pub note: ObjectId,
+    /// For a slide, the index of its path; `None` for every other note and for a slide's head.
+    pub track: Option<usize>,
+    /// When the stroke starts, in song seconds.
+    pub start: f64,
+    /// The hand suggested.
+    pub hand: Hand,
+}
+
 /// One simulated finger.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Finger {
@@ -199,6 +242,96 @@ impl AutoFingers {
         crowds
     }
 
+    /// A fingering hint for each stroke, in the order the strokes start (D284), for VISION's fingering hints in
+    /// practice.
+    ///
+    /// Notes on the right half of the ring go to the right hand and those on the left half to the left, and notes
+    /// in the middle to the hand that was free longer. Notes hit together are split from left to right, so two notes
+    /// on the same side still take a hand each. A single note within [`ALTERNATE_SECONDS`] of the single note before
+    /// it, on the side of the hand that played that one, goes to the other hand, so a stream on one side alternates.
+    /// A hand that is holding a hold or following a slide path gives a new note to the other hand when that one is
+    /// free, and a slide path stays with the hand that hit its head while that hand is free. This is a hint of how
+    /// most players would play, not the only way: a hand with two free fingers can also play two notes at once.
+    pub fn hands(&self) -> Vec<HandHint> {
+        // For each hand: until when it holds a note, and when its last stroke started.
+        let mut free_at = [f64::NEG_INFINITY; 2];
+        let mut last_at = [f64::NEG_INFINITY; 2];
+        let mut heads: Vec<(ObjectId, Hand)> = Vec::new();
+        let mut previous: Option<(Hand, f64)> = None;
+        let mut hints = Vec::with_capacity(self.strokes.len());
+        let mut index = 0;
+        while index < self.strokes.len() {
+            let start = self.strokes[index].start;
+            let mut group: Vec<usize> = (index..self.strokes.len())
+                .take_while(|at| (self.strokes[*at].start - start).abs() < SAME_TIME)
+                .collect();
+            index += group.len();
+            group.sort_by(|a, b| {
+                let x = |stroke: usize| self.strokes[stroke].point(start).x;
+                x(*a).total_cmp(&x(*b))
+            });
+            let count = group.len();
+            for (rank, stroke) in group.into_iter().enumerate() {
+                let stroke = &self.strokes[stroke];
+                let is_free = |hand: Hand, free_at: &[f64; 2]| free_at[hand.index()] <= start + SAME_TIME;
+                let head = stroke.track.and_then(|_| {
+                    heads
+                        .iter()
+                        .find(|(note, _)| *note == stroke.note)
+                        .map(|(_, hand)| *hand)
+                });
+                let mut hand = match head {
+                    Some(hand) if is_free(hand, &free_at) => hand,
+                    _ if count > 1 && rank * 2 + 1 != count => {
+                        if rank * 2 < count {
+                            Hand::Left
+                        } else {
+                            Hand::Right
+                        }
+                    }
+                    _ => {
+                        let x = stroke.point(start).x;
+                        let is_right = if x.abs() > SAME_TIME {
+                            x > 0.0
+                        } else {
+                            last_at[1] < last_at[0]
+                        };
+                        let side = if is_right { Hand::Right } else { Hand::Left };
+                        match previous {
+                            Some((before, at))
+                                if count == 1
+                                    && before == side
+                                    && start - at < ALTERNATE_SECONDS
+                                    && is_free(side.other(), &free_at) =>
+                            {
+                                side.other()
+                            }
+                            _ => side,
+                        }
+                    }
+                };
+                if !is_free(hand, &free_at) && is_free(hand.other(), &free_at) {
+                    hand = hand.other();
+                }
+                last_at[hand.index()] = start;
+                if !stroke.is_instant {
+                    free_at[hand.index()] = free_at[hand.index()].max(stroke.end);
+                }
+                if stroke.track.is_none() {
+                    heads.push((stroke.note, hand));
+                }
+                previous = (count == 1).then_some((hand, start));
+                hints.push(HandHint {
+                    note: stroke.note,
+                    track: stroke.track,
+                    start,
+                    hand,
+                });
+            }
+        }
+        hints
+    }
+
     /// The most fingers the chart needs at once, counted as [`AutoFingers::crowded`] counts them.
     pub fn most(&self) -> usize {
         self.crowded(0).iter().map(|crowd| crowd.fingers).max().unwrap_or(0)
@@ -217,6 +350,9 @@ pub struct Crowd {
     /// The notes played within the stretch, in the order their fingers go down.
     pub notes: Vec<ObjectId>,
 }
+
+/// How close two times or positions must be to count as the same.
+const SAME_TIME: f64 = 1e-9;
 
 fn push_strokes(note: &RingNote, timeline: &Timeline, tempo: &TempoMap, strokes: &mut Vec<Stroke>) {
     let start = timeline.seconds_at(note.beat);

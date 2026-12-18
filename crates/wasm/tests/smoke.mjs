@@ -544,6 +544,7 @@ assert.ok(Math.abs(middle[0].x) < 1e-9 && Math.abs(middle[0].y) < 1e-9);
 assert.equal(fingers.most, 1);
 assert.equal(JSON.parse(fingers.crowded(1)).length, 0);
 assert.equal(JSON.parse(fingers.crowded(0))[0].fingers, 1);
+assert.deepEqual(JSON.parse(fingers.hands()).map((hint) => hint.hand), ["right", "right"]);
 fingers.free();
 const transport = new urg.Transport();
 transport.setLoop(0, 1, 2);

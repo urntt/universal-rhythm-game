@@ -3123,6 +3123,14 @@ impl Fingers {
         let crowds: Vec<crate::CrowdJson> = self.0.crowded(limit).into_iter().map(Into::into).collect();
         serde_json::to_string(&crowds).map_err(|error| js_error(&error.into()))
     }
+
+    /// Fingering hints (D284): which hand plays each finger's stroke, as a JSON array of `{"note", "track",
+    /// "start", "hand"}` in the order the strokes start, with `hand` `left` or `right`. Notes go to the hand on
+    /// their side of the ring, notes hit together are split between the hands, a fast stream on one side
+    /// alternates and a slide path stays with the hand that hit its head.
+    pub fn hands(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.hands()).map_err(|error| js_error(&error.into()))
+    }
 }
 
 /// Play, pause, seek, rate and an A-B loop. Every method takes `now`, the page's current time in seconds, such as
