@@ -250,7 +250,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 `identity` 模块对应[谱面识别与成绩关联](../../VISION.md#谱面识别与成绩关联)（D202）。`Identity` 记下一个难度的谱包 ID、内容哈希、文件哈希和在线来源（服务器与远端谱面 ID）：`shares_history` 只比较内容哈希，`shares_online_scores` 只在同一服务器上的同一谱面时成立，`is_same_file` 比较文件哈希。`Links` 保存“目标谱由源谱生成”的关联（转换或编辑），按内容哈希记录，存为 JSON 数组；内容哈希相同的两张谱共享历史，不加关联。`sources`、`derived` 和 `related` 列出来源、派生谱面和经由关联可达的全部谱面，`retain` 去掉已不保留的谱面的关联。
 
-`migration` 模块对应[从其他播放器迁移](../../VISION.md#从其他播放器迁移)（D204），放各来源共用的规则，各来源的数据格式另行读取（如 `urg_gameplay::migrate::majdataplay`）。`Source::targets` 按 VISION 的表格列出 MajdataPlay、AstroDX 和 Phira 各能迁移什么。`match_chart` 先按内容哈希、再按宿主导入时记下的来源谱面 ID 对应到曲库中的谱面，两者直接采用；曲名、曲师和难度名都相同只作为建议，由玩家确认，找不到时跳过并列出。`merge_favorites` 只添加不删除收藏，`merge_setting` 只在 URG 的设置仍是默认值时采用来源的值，否则保留 URG 的设置并在报告中列出。`map_mod` 把来源的 Mod 名换成 URG 的 Mod，没有对应项的记为 `Mod::Unknown`，成绩照常导入但不计入个人最佳。
+`migration` 模块对应[从其他播放器迁移](../../VISION.md#从其他播放器迁移)（D204），放各来源共用的规则，各来源的数据格式另行读取（如 `urg_gameplay::migrate::majdataplay`）。`Source::targets` 按 VISION 的表格列出 MajdataPlay、AstroDX 和 Phira 各能迁移什么。`match_chart` 先按内容哈希、再按宿主导入时记下的来源谱面 ID 对应到曲库中的谱面，两者直接采用；曲名、曲师和难度名都相同只作为建议，由玩家确认，同一谱面在多个谱包中只建议一次（D355），找不到时跳过并列出。`merge_favorites` 只添加不删除收藏，`merge_setting` 只在 URG 的设置仍是默认值时采用来源的值，否则保留 URG 的设置并在报告中列出。`map_mod` 把来源的 Mod 名换成 URG 的 Mod，没有对应项的记为 `Mod::Unknown`，成绩照常导入但不计入个人最佳。
 
 ### urg-storage
 

@@ -119,7 +119,7 @@ pub enum Found {
     /// Charts with the same title, artist and level, for the player to confirm one or skip the item; one hash
     /// alone is still only a suggestion.
     Suggested {
-        /// Their content hashes, in library order.
+        /// Their content hashes, in library order, each once.
         hashes: Vec<String>,
     },
     /// No chart in the library fits. The item is skipped and listed, and can be migrated again after the chart is
@@ -157,11 +157,17 @@ pub fn match_chart(
         let (a, b) = (a.trim(), b.trim());
         !a.is_empty() && a.to_lowercase() == b.to_lowercase()
     };
-    let hashes: Vec<String> = library
-        .iter()
-        .filter(|chart| same(title, &chart.title) && same(artist, &chart.artist) && same(level, &chart.level))
-        .map(|chart| chart.hash.clone())
-        .collect();
+    let mut hashes: Vec<String> = Vec::new();
+    for chart in library {
+        // The same chart in two packages is one chart to confirm (D355).
+        if same(title, &chart.title)
+            && same(artist, &chart.artist)
+            && same(level, &chart.level)
+            && !hashes.contains(&chart.hash)
+        {
+            hashes.push(chart.hash.clone());
+        }
+    }
     if hashes.is_empty() {
         Found::None
     } else {
@@ -268,6 +274,21 @@ mod tests {
         assert_eq!(
             match_chart(None, None, ("", "", ""), &[Chart::default()], &ids),
             Found::None
+        );
+    }
+
+    #[test]
+    fn a_chart_in_two_packages_is_suggested_once() {
+        let library = [
+            chart("a", "Starlight", "Master"),
+            chart("b", "Starlight", "Master"),
+            chart("a", "Starlight", "Master"),
+        ];
+        assert_eq!(
+            match_chart(None, None, ("Starlight", "Mira", "Master"), &library, &BTreeMap::new()),
+            Found::Suggested {
+                hashes: vec!["a".into(), "b".into()]
+            }
         );
     }
 
