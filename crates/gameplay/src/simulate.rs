@@ -177,4 +177,33 @@ mod tests {
         assert!(comparison.worse > comparison.better);
         assert_eq!(comparison.better + comparison.worse, comparison.changes.len());
     }
+
+    #[test]
+    fn a_ring_run_is_compared_part_by_part() {
+        use crate::ring::{Grade, KeyJudge, Part, Rules, Schemes, Strictness};
+        use urg_format_simai::Simai;
+        use urg_urc::ChartFormat;
+
+        let simai = b"&first=0\n&inote_5=(120){4}1,2h[4:1],E\n";
+        let document = Simai.import(simai).unwrap().document;
+        let chart = &document.charts[0];
+        let run = |rules: Rules| {
+            let mut judge = KeyJudge::with_rules(chart, 1.0, Schemes::AUTO, rules).unwrap();
+            // The tap is pressed 40 ms late, which the strictest rules do not take.
+            judge.press(1, 0.04).unwrap();
+            judge.press(2, 0.5).unwrap();
+            judge.release(2, 1.0).unwrap();
+            judge.finish();
+            judge.judgments().to_vec()
+        };
+        let actual = run(Rules::default());
+        let strict = run(Rules {
+            strictness: Strictness::Gori,
+            ..Rules::default()
+        });
+        let comparison = ring(&actual, &strict);
+        assert_eq!((comparison.better, comparison.worse), (0, 1));
+        let change = &comparison.changes[0];
+        assert_eq!((change.key.1, change.simulated), (Part::Note, Some(Grade::Miss)));
+    }
 }

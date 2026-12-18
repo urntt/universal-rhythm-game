@@ -167,3 +167,59 @@ fn unknown_ids_are_named() {
         Err(DeleteError::RingNoteNotFound(ObjectId(9)))
     );
 }
+
+#[test]
+fn each_selected_object_is_removed_once() {
+    let mut project = project();
+    let tap: urg_urc::ring::RingNote = serde_json::from_value(serde_json::json!({
+        "id": 30, "beat": "1", "type": "tap", "key": 1
+    }))
+    .expect("a tap");
+    let mut with_ring = chart(&project).clone();
+    with_ring.ring = Some(urg_urc::ring::RingPlayfield {
+        notes: vec![tap],
+        ..Default::default()
+    });
+    project
+        .apply("Ring", [crate::Edit::ReplaceChart(Box::new(with_ring))])
+        .expect("replaces");
+    let selection = Selection {
+        ring_notes: vec![ObjectId(30), ObjectId(30)],
+        lines: vec![ObjectId(4)],
+        // The note of line 4 goes with its line; the note of line 1 is selected twice.
+        line_notes: vec![ObjectId(14), ObjectId(11), ObjectId(11)],
+    };
+    let edits = delete(chart(&project), &selection, Followers::Refuse).expect("the edits");
+    assert_eq!(edits.len(), 3, "{edits:?}");
+    project.apply("Delete", edits).expect("deletes");
+    assert_eq!(line_ids(&project), [1, 2, 3]);
+    let lines = &chart(&project).lines.as_ref().expect("lines").lines;
+    assert!(lines[0].notes.is_empty());
+    assert!(chart(&project).ring.as_ref().expect("the ring").notes.is_empty());
+}
+
+#[test]
+fn a_parent_loop_releases_a_follower_to_no_line() {
+    let mut looped = Chart::new("master", Rational::from(120));
+    looped.lines = Some(LinePlayfield {
+        // Lines 1 and 2 follow each other, which a chart should not do; line 3 follows line 2.
+        lines: vec![line(1, Some(2)), line(2, Some(1)), line(3, Some(2))],
+        ..LinePlayfield::default()
+    });
+    let selection = Selection {
+        lines: vec![ObjectId(1), ObjectId(2)],
+        ..Selection::default()
+    };
+    let edits = delete(
+        &looped,
+        &selection,
+        Followers::Release {
+            keep_at: Rational::ZERO,
+        },
+    )
+    .expect("the edits");
+    let crate::Edit::UpdateLine { line, .. } = &edits[0] else {
+        panic!("the follower is released first: {edits:?}");
+    };
+    assert_eq!((line.id, line.parent), (ObjectId(3), None));
+}

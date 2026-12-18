@@ -2510,6 +2510,19 @@ fn frame_draws_a_recorded_run() {
         draw(&simai, &["--at", "7"]),
         "missed notes draw otherwise"
     );
+    let lines_record = dir.path().join("lines.json");
+    assert!(
+        urg(&["judge", path(&rpe), "--record", path(&lines_record)])
+            .status
+            .success()
+    );
+    for at in ["1.5", "3", "6"] {
+        assert_eq!(
+            draw(&rpe, &["--at", at, "--inputs", path(&lines_record)]),
+            draw(&rpe, &["--at", at]),
+            "auto play's run on judgment lines draws as auto play at {at}"
+        );
+    }
     let again = dir.path().join("again.json");
     draw(
         &simai,
@@ -2644,6 +2657,28 @@ fn inspect_lists_package_problems_and_exits_with_their_status() {
     let value = json(&output);
     assert_eq!(value["kind"], "resource_pack");
     assert_eq!(value["problems"][0]["message"], "tap.png is not in the pack");
+
+    let plugin: &[u8] = br#"{"id": "pad", "version": "0.2.0", "entries": [{"kind": "wasm", "path": "pad.wasm"}]}"#;
+    let archive = write("pad.urp", &[("plugin.json", plugin)]);
+    let unpacked = folder.path().join("pad");
+    fs::create_dir(&unpacked).expect("the folder is made");
+    fs::write(unpacked.join("plugin.json"), plugin).expect("the description is written");
+    for package in [&archive, &unpacked] {
+        let output = urg(&["inspect", path(package)]);
+        assert_eq!(output.status.code(), Some(1), "the entry is missing");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            text.starts_with("Plugin pad, version 0.2.0\n1 file\nproblem: "),
+            "{text}"
+        );
+    }
+    let none = write("none.zip", &[("readme.txt", b"hi")]);
+    let both = write("both.zip", &[("plugin.json", plugin), ("template.json", b"{}")]);
+    for (package, error) in [(&none, "holds no pack.json"), (&both, "more than one of")] {
+        let output = urg(&["inspect", path(package)]);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(error), "{error}");
+    }
 }
 
 #[test]

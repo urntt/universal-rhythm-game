@@ -3210,6 +3210,21 @@ fn edits_that_change_nothing_add_no_step() {
 }
 
 #[test]
+fn reparenting_a_line_to_the_parent_it_has_adds_no_step() {
+    let mut chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    let lines = &chart
+        .chart(None)
+        .expect("the chart")
+        .lines
+        .as_ref()
+        .expect("lines")
+        .lines;
+    let (line, parent) = (lines[1].id.0, lines[1].parent.map(|parent| parent.0));
+    chart.reparent_line("Same", line, parent, 1.0, None).expect("reparents");
+    assert_eq!(chart.history().undo, Vec::<String>::new());
+}
+
+#[test]
 fn a_selection_moves_and_snaps_as_one_step() {
     let mut chart = Chart::read(b"&first=0\n&inote_5=(120){4}1,{5}2,E\n", None).expect("the chart reads");
     let notes = &chart.chart(None).expect("a chart").ring.as_ref().expect("a ring").notes;

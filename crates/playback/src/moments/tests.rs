@@ -75,3 +75,28 @@ fn ring_notes_are_tagged_by_kind() {
     let tags: Vec<String> = moments(&chart).into_iter().map(|moment| moment.tag).collect();
     assert_eq!(tags, ["note.tap"]);
 }
+
+#[test]
+fn every_kind_of_ring_note_has_its_tag() {
+    use urg_format_simai::Simai;
+    use urg_urc::ChartFormat;
+
+    // The last note is not Simai the reader understands, so it is kept as written.
+    let simai = b"&first=0\n&inote_5=(120){4}1,2h[4:1],B1,C1h[4:1],1-5[4:1],9z9,E\n";
+    let document = Simai.import(simai).expect("the chart reads").document;
+    let tags: Vec<String> = moments(&document.charts[0])
+        .into_iter()
+        .map(|moment| moment.tag)
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            "note.tap",
+            "note.hold",
+            "note.touch",
+            "note.touch_hold",
+            "note.slide",
+            "note.raw"
+        ]
+    );
+}
