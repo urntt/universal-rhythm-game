@@ -423,7 +423,8 @@ fn plan_zip<R: Read + Seek>(
         let Some(relative) = relative else {
             return Err(PackageError::UnsafeEntry(name));
         };
-        if entry.is_dir() {
+        // A folder written with `\` is only a folder once that is read as `/`.
+        if entry.is_dir() || name.ends_with('/') {
             continue;
         }
         if check_relative_path(&name).is_err() {
@@ -449,7 +450,8 @@ fn plan_zip<R: Read + Seek>(
 /// and some mark UTF-8 names wrongly. So, as MajdataPlay does (GPL, behaviour only; D369), the names that are not
 /// plain ASCII and that the library did not read as UTF-8, or whose bytes are not UTF-8, are read together as UTF-8
 /// when they all are, else in the code page [`crate::text::pick_legacy`] picks for all of them, else as the library
-/// read them.
+/// read them. Tools on Windows, such as `Compress-Archive` in Windows PowerShell 5.1, write `\` between folders,
+/// so it is read as `/`, as most unzip tools do (D372); a name that then leaves the target is still refused.
 fn entry_names<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> Result<Vec<String>, PackageError> {
     let mut names = Vec::with_capacity(zip.len());
     let mut raw = Vec::new();
@@ -461,22 +463,31 @@ fn entry_names<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> Result<Vec<Strin
         }
         names.push(entry.name().to_owned());
     }
-    if raw.is_empty() {
-        return Ok(names);
+    if !raw.is_empty() {
+        decode_names(&mut names, &raw);
     }
+    for name in &mut names {
+        if name.contains('\\') {
+            *name = name.replace('\\', "/");
+        }
+    }
+    Ok(names)
+}
+
+/// Reads the names in `raw`, by entry index, as UTF-8 or in a legacy code page, as [`entry_names`] describes.
+fn decode_names(names: &mut [String], raw: &[(usize, Vec<u8>)]) {
     let texts = raw.iter().map(|(_, bytes)| bytes.as_slice());
     if texts.clone().all(|bytes| std::str::from_utf8(bytes).is_ok()) {
-        for (index, bytes) in &raw {
+        for (index, bytes) in raw {
             names[*index] = String::from_utf8_lossy(bytes).into_owned();
         }
     } else if let Some(encoding) = crate::text::pick_legacy(texts) {
-        for (index, bytes) in &raw {
+        for (index, bytes) in raw {
             if let Some(name) = encoding.decode(bytes) {
                 names[*index] = name;
             }
         }
     }
-    Ok(names)
 }
 
 /// The path inside the target of an entry whose name [`entry_names`] read another way than the zip library, with
@@ -786,6 +797,27 @@ mod tests {
         // UTF-8 without the flag.
         let files = open(&[b"\xe6\x98\x9f.png"]);
         assert_eq!(files.names(), ["星.png"]);
+    }
+
+    #[test]
+    fn backslashes_between_folders_are_read_as_slashes() {
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("Song\\", options).unwrap();
+        zip.start_file("Song\\res\\maidata.txt", options).unwrap();
+        zip.write_all(b"data").unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+        let mut files = ArchiveFiles::open(io::Cursor::new(&bytes), UnpackLimits::default()).unwrap();
+        assert_eq!(files.names(), ["Song/res/maidata.txt"]);
+        assert_eq!(files.read("Song/res/maidata.txt").unwrap(), b"data");
+
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        zip.start_file("..\\escape.txt", options).unwrap();
+        let evil = zip.finish().unwrap().into_inner();
+        assert!(matches!(
+            ArchiveFiles::open(io::Cursor::new(&evil), UnpackLimits::default()),
+            Err(PackageError::UnsafeEntry(_))
+        ));
     }
 
     #[test]
