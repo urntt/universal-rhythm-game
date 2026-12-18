@@ -388,4 +388,4 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 | 代码风格 | `tests/tests/style.rs`，按贡献指南和 `.editorconfig` 检查手写的代码文件（Rust、JavaScript、TOML、YAML、着色器等，跳过 `target`、`corpus` 和生成的 `schemas`）：UTF-8 无 BOM、LF 换行、无制表符、无行尾空白、文件末尾有换行、每行不超过 120 个字符（按字符计） |
 | 健壮性 | `tests/tests/robustness.rs`，用固定种子随机损坏样谱，确认读取、校验、导出和转换都不崩溃，按原格式写出的文件能再读取，文本格式再读写一次结果不变 |
 | 模糊测试 | `fuzz/`，`cargo-fuzz` 目标 `simai`、`rpe`、`pec`、`pgr`、`pbc`、`ma2`、`urc`、`pez_info`、`packages`、`bundles`、`judges`、`logs`、`text`、`expressions` 和 `audio`，由每周的 Fuzz 工作流运行；`judges` 对原谱运行圆环式按键判定，对转换成判定线的谱面运行全屏按键判定和触屏判定（D292），要求每个音符恰好判定一次、在输入之间更新不改变结果、回放和自动演示都能判定每个音符 |
-| 性能基准 | `tests/benches/pipeline.rs`，用 `criterion` 测量生成的 20 和 200 小节谱面的 Simai 与各判定线格式读写、两个方向的转换（含每拍都在移动的判定线）、URC JSON 读写与校验、两种玩法的按键判定，以及判定线谱面每帧绘制内容的准备与 60 帧的计算（D295）；两种长度相差十倍，耗时也应大致相差十倍 |
+| 性能基准 | `tests/benches/pipeline.rs`，用 `criterion` 测量生成的 20 和 200 小节谱面的 Simai 与各判定线格式读写、两个方向的转换（含每拍都在移动的判定线）、URC JSON 读写与校验、两种玩法的按键判定，以及判定线谱面每帧绘制内容的准备与 60 帧的计算（D295），和全选音符后整体移动一拍、删除并各自撤销（D340）；两种长度相差十倍，耗时也应大致相差十倍 |

@@ -1,6 +1,6 @@
 //! Timing of the steps every conversion runs: reading and writing Simai and the judgment line formats (RPE, PEC,
 //! official Phigros JSON and PBC), converting between the two playfields and storing URC JSON, and of playing a
-//! chart through the key judges and working out what a judgment-line chart draws. The charts are
+//! chart through the key judges, working out what a chart draws and editing every note at once. The charts are
 //! generated, so the numbers compare commits on one machine; they say nothing about real charts or target devices.
 //!
 //! Run with `cargo bench -p urg-tests --bench pipeline`; add `-- simai` to run only the benchmarks whose name has
@@ -360,5 +360,60 @@ fn render(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, read, conversion, write, urc, judge, render);
+/// Every note of `chart`, as a selection.
+fn every_note(chart: &urg_urc::Chart) -> urg_editor::clipboard::Selection {
+    urg_editor::clipboard::Selection {
+        ring_notes: chart
+            .ring
+            .iter()
+            .flat_map(|ring| &ring.notes)
+            .map(|note| note.id)
+            .collect(),
+        line_notes: chart
+            .lines
+            .iter()
+            .flat_map(|lines| &lines.lines)
+            .flat_map(|line| &line.notes)
+            .map(|note| note.id)
+            .collect(),
+        ..Default::default()
+    }
+}
+
+/// Editing every note at once (D340): moving the whole selection a beat later, and deleting it, each as one step
+/// that is then undone, on the generated ring chart and on that chart converted to judgment lines.
+fn edit(c: &mut Criterion) {
+    use criterion::BatchSize;
+    use urg_editor::Project;
+    use urg_editor::delete::{Followers, delete};
+    use urg_editor::nudge::move_by;
+    let mut group = c.benchmark_group("edit");
+    for measures in MEASURES {
+        for (name, document) in [("ring", simai_document(measures)), ("lines", lines_document(measures))] {
+            let selection = every_note(&document.charts[0]);
+            let moved = move_by(&document.charts[0], &selection, urg_core::Rational::ONE).expect("notes move later");
+            let deleted = delete(&document.charts[0], &selection, Followers::Remove).expect("the notes are there");
+            for (action, edits) in [("move", moved), ("delete", deleted)] {
+                group.bench_with_input(
+                    BenchmarkId::new(format!("{name}_{action}"), measures),
+                    &edits,
+                    |b, edits| {
+                        b.iter_batched(
+                            || (Project::new(document.clone()), edits.clone()),
+                            |(mut project, edits)| {
+                                project.apply(action, edits).expect("the edits apply");
+                                project.undo();
+                                project
+                            },
+                            BatchSize::LargeInput,
+                        );
+                    },
+                );
+            }
+        }
+    }
+    group.finish();
+}
+
+criterion_group!(benches, read, conversion, write, urc, judge, render, edit);
 criterion_main!(benches);
