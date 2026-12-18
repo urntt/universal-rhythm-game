@@ -544,6 +544,10 @@ assert.deepEqual(JSON.parse(judge.goals('[{"kind": "score", "at_least": 0}]')), 
 assert.throws(() => judge.goals("{"), /invalid goals/);
 assert.ok(judge.pressOffsets().every((offset) => Number.isFinite(offset)));
 assert.equal(JSON.parse(urg.calibrateOffsets([])), null);
+const tempo = JSON.parse(urg.tempoFromTaps([0.3, 0.8, 1.3, 2.3, 2.8, 3.3]));
+assert.ok(Math.abs(tempo.bpm - 120) < 1e-9 && Math.abs(tempo.offset - 0.3) < 1e-9);
+assert.deepEqual([tempo.beats, tempo.used, tempo.dropped], [7, 6, 0]);
+assert.equal(urg.tempoFromTaps([1, 2]), "null");
 const tapped = JSON.parse(urg.calibrateTaps([0.5, 1, 1.5], [0.52, 1.02, 1.52]));
 assert.equal(tapped.count, 3);
 assert.ok(Math.abs(tapped.offset - 0.02) < 1e-9);

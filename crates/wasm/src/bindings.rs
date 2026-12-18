@@ -71,6 +71,16 @@ pub fn calibrate_taps(beats: Vec<f64>, taps: Vec<f64>) -> String {
     crate::suggestion_json(urg_gameplay::calibration::from_taps(&beats, &taps))
 }
 
+/// The BPM and offset of a steady beat fitted through `taps`, times in seconds in the audio tapped once a beat
+/// (`urg_editor::tempo`, D257), as JSON `{bpm, offset, first, beats, used, dropped, spread}`, or `null` with fewer
+/// than four usable taps. `offset` is the first fitted beat at or after 0 s, for beat 0; `first` is the fitted beat
+/// of the first tap; a gap of about two beats counts as two; double taps and taps more than a quarter of a beat off
+/// are left out and counted in `dropped`; `spread` is how far the used taps were from the beat, in seconds.
+#[wasm_bindgen(js_name = tempoFromTaps)]
+pub fn tempo_from_taps(taps: Vec<f64>) -> String {
+    serde_json::to_string(&urg_editor::tempo::from_taps(&taps)).expect("an estimate turns into JSON")
+}
+
 /// A visual offset suggestion from a silent test (D183): taps at `taps` to cues drawn at `cues`, playhead seconds
 /// with no offsets applied, less the device's input offset `input` in real seconds. JSON `{"offset", "spread",
 /// "count"}` as `calibrateTaps` gives, positive when frames are seen late, or `null` when no tap is near a cue.

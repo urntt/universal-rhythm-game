@@ -233,6 +233,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 选中音符或判定线后复制，切到另一个难度，在光标处粘贴。整条判定线会连同它的动画和音符一起复制，单独复制的判定线音符会放到你选中的判定线上。粘贴的内容可以一步撤销，之后与原来的音符互不影响。复制的判定线不保留父线，工作台会列出这些判定线，你可以重新指定父线。新建难度时，也可以直接复制整个已有难度。
 
+## 打拍测出 BPM 和偏移
+
+播放歌曲时跟着节拍每拍点一下，至少点 4 次，工作台会给出 BPM 和偏移。点得越多越准；漏点一拍没关系，相隔约两拍的点击会算作两拍。紧跟在上一次后面的双击，以及明显偏离节拍（超过四分之一拍）的点击不计入。结果同时给出点击的稳定程度，偏差大时可以再点一遍。偏移取歌曲开始后的第一拍，可以再按整小节前后调整。BPM 不会自动取整，由你决定保留几位小数后写入谱面。
+
 ## 一次修改多个音符的属性
 
 选中多个音符后，在属性面板里改动的那一项会同时设到所有选中的音符上，其余属性保持各自原样。圆环式音符可以改绝赞、EX、地雷、星星路径的绝赞、Tap 的画法和 Touch 的烟花；判定线音符可以改种类、下落方向、是否为假音符、沿线位置、流速、宽度、判定宽度、离线偏移、提前显示的时间、不透明度和打击音。某种音符没有的属性不会影响它，例如同时选中 Tap 和 Touch 时打开烟花，只有 Touch 会改变。只有本来就有长度的判定线音符才能改成 Hold，Hold 改成其他种类时会去掉长度。修改是一步编辑，可以撤销。
@@ -849,6 +853,10 @@ Select two versions in the version history to see what was added, removed and ch
 ## Copy notes and judgment lines between difficulties
 
 Select notes or judgment lines, copy them, switch to another difficulty and paste at the cursor. A whole judgment line comes with its animations and notes, and line notes copied on their own go on the judgment line you pick. You can undo a paste in one step, and the pasted notes are edited independently of the originals from then on. Copied judgment lines lose their parent line, and the workbench lists them so you can assign a parent again. To start a new difficulty, you can also copy a whole existing one.
+
+## Find the BPM and offset by tapping
+
+While the song plays, tap once on every beat, at least four times, and the workbench gives the BPM and offset. More taps give a better result. A missed beat does no harm: taps about two beats apart count as two beats. A quick double tap and taps clearly off the beat, by more than a quarter of a beat, are left out. The result also says how steady the taps were, so you can tap again if they were uneven. The offset is the first beat after the song starts, and you can move it by whole bars. The BPM is not rounded for you; choose how many decimals to keep before writing it into the chart.
 
 ## Change the properties of several notes at once
 
