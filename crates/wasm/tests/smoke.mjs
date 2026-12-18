@@ -183,6 +183,10 @@ assert.throws(() => posed.lineBeatAt(5, 10, 0), /no judgment line 5/);
 const spot = JSON.parse(posed.lineSpotAt(40, -140, 0));
 assert.deepEqual([spot.line, spot.position_x, spot.side, spot.beat], [1, 40, "above", null]);
 assert.equal(JSON.parse(urg.Chart.read(simai).lineSpotAt(0, 0, 0)), null);
+const speedTrack = JSON.stringify({ line: JSON.parse(posed.linePoses(0))[0].id, property: "speed" });
+posed.editKeyframe("Split", speedTrack, JSON.stringify({ action: "split", beat: "1/2" }));
+assert.deepEqual(JSON.parse(posed.keyframes(speedTrack)).map((frame) => frame.beat), ["0", "1/2", "1"]);
+assert.throws(() => posed.editKeyframe("Bad", speedTrack, "{}"), /invalid keyframe edit/);
 posed.free();
 
 const back = urg.Chart.read(rpe, "rpe").convert("ring").takeChart().export("simai");

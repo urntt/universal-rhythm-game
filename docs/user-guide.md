@@ -259,6 +259,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 判定线式编辑区按当前时刻画出判定线和音符。点按某处时，音符放在离点按处最近的判定线上（也可以先选中一条判定线，只往这条线上放）：沿线方向的位置就是音符在线上的位置，点在线的哪一侧，音符就从哪一侧落下，离线越远，音符所在的拍越晚。拍位按判定线的流速换算，再吸附到当前的网格；流速为 0、判定线不再卷动时，这个位置放不下音符。
 
+## 编辑判定线的关键帧
+
+判定线的移动、旋转、透明度和流速都由关键帧组成，每两个关键帧之间按所选的缓动曲线变化。在某一拍添加关键帧时，曲线在这里一分为二，画面完全不变，之后再改这个关键帧的数值；在两段动画之间的空档或第一段之前添加时，按当时保持的数值补一段。拖动关键帧时只能停在前后两个关键帧之间。删除中间的关键帧会把两边合成一段直线变化，删除首尾的关键帧会去掉那一段。用数学表达式写的缓动不能一分为二，需要先改成普通曲线。每次修改都是一步编辑，可以撤销。
+
 ## 用 Simai 文本编辑谱面
 
 圆环式谱面可以直接编辑 Simai 文本。文本与导出的 `maidata.txt` 中该难度 `&inote_N=` 之后的内容相同，包括 BPM、拍号、注释和结束标记 `E`。改完后整段文本作为一步编辑生效，一次撤销即可还原；时间偏移和其他难度不受影响。没改的音符和原地改过的音符（如改了长度的 Hold）保持选中，写错的地方按行列标出，读不懂的音符会保留原文。
@@ -847,6 +851,10 @@ When you place a note on the ring, it goes on the key nearest to where you tap; 
 ## Place notes on judgment lines with a tap
 
 The judgment line editor draws the lines and notes as they are at the current moment. When you tap, the note goes on the judgment line nearest to your tap (or select a line first to place notes only on it). How far along the line you tap is where the note sits on it, the side of the line you tap is the side the note falls from, and the farther from the line you tap, the later the note's beat. The beat follows the line's speed and then snaps to the current grid; where the speed is 0 and the line no longer scrolls, no note can be placed.
+
+## Edit judgment line keyframes
+
+A judgment line's movement, rotation, opacity and speed are made of keyframes, and between two keyframes the value follows the easing curve you picked. When you add a keyframe at a beat, the curve is cut in two there and nothing on screen changes, so you can then change the keyframe's value. Added in a gap between two animations, or before the first, it fills in a stretch that holds the value of that moment. A dragged keyframe stays between the keyframes before and after it. Removing a keyframe in the middle joins the two sides into one straight change, and removing the first or last one removes that stretch. Easing written as a math expression cannot be cut in two; change it to an ordinary curve first. Each change is one edit that you can undo.
 
 ## Edit a chart as Simai text
 

@@ -436,6 +436,12 @@ pub enum ApiError {
     /// A beat to pose judgment lines at is not a finite number (D228).
     #[error("invalid beat to pose the lines at: {0}")]
     PoseBeat(urg_core::RationalError),
+    /// A keyframe edit or the animation it names is not JSON as `urg_editor::keyframes` reads it (D247).
+    #[error("invalid keyframe edit: {0}")]
+    KeyframeJson(serde_json::Error),
+    /// A keyframe edit cannot be made (D247).
+    #[error(transparent)]
+    Keyframe(#[from] urg_editor::keyframes::KeyframeError),
     /// A chart has no judgment line at this index (D245).
     #[error("the chart has no judgment line {0}")]
     UnknownLine(usize),
@@ -891,6 +897,53 @@ impl Chart {
     /// playfield or with a time too far in to write.
     pub fn simai_text(&self, chart: Option<&str>) -> Result<urg_format_simai::text::ChartText, ApiError> {
         Ok(urg_format_simai::text::chart_text(self.chart(chart)?)?)
+    }
+
+    /// Applies the keyframe edit `action` (JSON as `urg_editor::keyframes::Action`) to the animation that `track`
+    /// names (JSON as `urg_editor::keyframes::TrackRef`) in the chart with the ID `chart`, or the first chart, as one
+    /// undoable step called `label` (D247).
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`], [`ApiError::KeyframeJson`] for JSON that can't be read,
+    /// [`ApiError::Keyframe`] when the edit cannot be made and [`ApiError::Edit`] when the line cannot be updated.
+    pub fn edit_keyframe(
+        &mut self,
+        label: &str,
+        track: &str,
+        action: &str,
+        chart: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let track = serde_json::from_str(track).map_err(ApiError::KeyframeJson)?;
+        let action = serde_json::from_str(action).map_err(ApiError::KeyframeJson)?;
+        let chart = self.chart(chart)?;
+        let line = urg_editor::keyframes::edit_line(chart, track, action)?;
+        let edit = Edit::UpdateLine {
+            chart: chart.id.clone(),
+            line,
+        };
+        self.project.apply(label, [edit])?;
+        Ok(())
+    }
+
+    /// The keyframes of the animation that `track` names (JSON as `urg_editor::keyframes::TrackRef`), each with the
+    /// value there, in order of beat (D247). See [`Chart::chart`] for how the chart is picked.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::chart`], [`ApiError::KeyframeJson`] for JSON that can't be read and
+    /// [`ApiError::Keyframe`] for a line or layer the chart does not have.
+    pub fn keyframes(&self, track: &str, chart: Option<&str>) -> Result<Vec<KeyframeView>, ApiError> {
+        let track: urg_editor::keyframes::TrackRef = serde_json::from_str(track).map_err(ApiError::KeyframeJson)?;
+        let events = urg_editor::keyframes::track_events(self.chart(chart)?, track)?;
+        let values = urg_urc::animation::Track::new(events);
+        Ok(urg_editor::keyframes::keyframes(events)
+            .into_iter()
+            .map(|beat| KeyframeView {
+                beat,
+                value: values.value(beat, false),
+            })
+            .collect())
     }
 
     /// Reads `text` as the Simai note text of the chart with the ID `chart`, or the first chart, and puts it in
@@ -3773,6 +3826,15 @@ pub fn audio_cues(cues: &str, moments: &str, from: f64, to: f64) -> Result<Vec<u
 pub fn effect_chain(effects: &str, sample_rate: u32, channels: u16) -> Result<urg_audio::effects::Chain, ApiError> {
     let effects: Vec<urg_audio::effects::Effect> = serde_json::from_str(effects).map_err(ApiError::Effects)?;
     Ok(urg_audio::effects::Chain::new(&effects, sample_rate, channels)?)
+}
+
+/// A keyframe of a line animation, as [`Chart::keyframes`] gives it (D247).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct KeyframeView {
+    /// The beat, as a fraction string such as `"3/2"`.
+    pub beat: urg_core::Rational,
+    /// The value from the keyframe on, `None` when the events do not hold numbers.
+    pub value: Option<f64>,
 }
 
 /// Where a note would go for a pointer, as [`Chart::line_spot_at`] gives it (D246).

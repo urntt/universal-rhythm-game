@@ -2222,6 +2222,38 @@ impl JsChart {
         serde_json::to_string(&spot).map_err(|error| js_error(&error.into()))
     }
 
+    /// Applies a keyframe edit to one animation of a judgment line in the chart with the ID `chart`, or the first
+    /// chart, as one undoable step called `label` (D247). `track` is JSON
+    /// `{line, layer?, judge?, property}`, with `property` one of `move_x`, `move_y`, `rotate`, `alpha` and `speed`,
+    /// `layer` the index of the event layer (0 when left out) and `judge` true for the line's judge layers. `action`
+    /// is JSON `{action, beat, ...}`: `split` makes a keyframe without changing any value, `insert` makes one with
+    /// `value`, `set` changes the `value` at one, `move` moves one `to` another beat and `remove` takes one out.
+    /// Beats are fraction strings such as `"3/2"`. Throws when the JSON can't be read or the edit cannot be made.
+    #[wasm_bindgen(js_name = editKeyframe)]
+    pub fn edit_keyframe(
+        &mut self,
+        label: &str,
+        track: &str,
+        action: &str,
+        chart: Option<String>,
+    ) -> Result<(), JsError> {
+        self.0
+            .edit_keyframe(label, track, action, chart.as_deref())
+            .map_err(|error| js_error(&error))
+    }
+
+    /// The keyframes of the animation that `track` names (JSON as for `editKeyframe`) in the chart with the ID
+    /// `chart`, or the first chart, as JSON `[{beat, value}]` in order of beat (D247). `beat` is a fraction string
+    /// and `value` the value from the keyframe on. Throws when the JSON can't be read or the chart has no such line
+    /// or layer.
+    pub fn keyframes(&self, track: &str, chart: Option<String>) -> Result<String, JsError> {
+        let keyframes = self
+            .0
+            .keyframes(track, chart.as_deref())
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&keyframes).map_err(|error| js_error(&error.into()))
+    }
+
     /// Each note and animation start of the chart with the ID `chart`, or of the first chart, as JSON
     /// `[{beat, tag}]` in order of beat, for `audioCues` (D225). Tags are `note.<kind>` for played notes,
     /// `note_end.hold` where a line Hold ends, `fake.<kind>` for fake line notes and `event.<property>` where a

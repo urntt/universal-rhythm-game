@@ -2624,6 +2624,54 @@ fn a_pointer_becomes_a_spot_on_a_line() {
 }
 
 #[test]
+fn keyframes_are_edited_on_a_line_animation() {
+    let mut chart = Chart::read(RPE, None).expect("the RPE sample reads");
+    let id = chart
+        .chart(None)
+        .expect("the chart")
+        .lines
+        .as_ref()
+        .expect("lines")
+        .lines[0]
+        .id
+        .0;
+    let track = format!(r#"{{"line": {id}, "property": "speed"}}"#);
+    let before = chart.keyframes(&track, None).expect("the keyframes");
+    assert_eq!(before.len(), 2);
+    chart
+        .edit_keyframe("Split", &track, r#"{"action": "split", "beat": "1/2"}"#, None)
+        .expect("the split");
+    chart
+        .edit_keyframe(
+            "Faster",
+            &track,
+            r#"{"action": "set", "beat": "1/2", "value": 20}"#,
+            None,
+        )
+        .expect("the value");
+    let after = chart.keyframes(&track, None).expect("the keyframes");
+    assert_eq!(after.len(), 3);
+    assert_eq!(after[1].value, Some(20.0));
+    chart.undo();
+    assert_eq!(
+        chart.keyframes(&track, None).expect("the keyframes")[1].value,
+        Some(10.0)
+    );
+    assert!(matches!(
+        chart.edit_keyframe("Nothing", &track, r#"{"action": "remove", "beat": "7"}"#, None),
+        Err(crate::ApiError::Keyframe(_))
+    ));
+    assert!(matches!(
+        chart.keyframes(r#"{"line": 1, "property": "size"}"#, None),
+        Err(crate::ApiError::KeyframeJson(_))
+    ));
+    assert!(matches!(
+        chart.keyframes(&format!(r#"{{"line": {id}, "layer": 3, "property": "alpha"}}"#), None),
+        Err(crate::ApiError::Keyframe(_))
+    ));
+}
+
+#[test]
 fn a_simai_chart_can_be_edited_as_text() {
     let mut chart = Chart::read(b"&inote_5=(120){4}1,2,E\n", None).expect("the chart reads");
     let text = chart.simai_text(None).expect("the text");

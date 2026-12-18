@@ -1,0 +1,160 @@
+use urg_core::Rational;
+use urg_urc::Extensions;
+use urg_urc::animation::Track;
+use urg_urc::line::{Easing, EasingCurve, Event, EventValue};
+
+use super::{KeyframeError, insert, keyframes, move_to, remove, set, split};
+
+fn beat(value: i32) -> Rational {
+    Rational::from(value)
+}
+
+fn event(start: i32, end: i32, from: f64, to: f64, curve: EasingCurve) -> Event {
+    Event {
+        start: beat(start),
+        end: beat(end),
+        from: EventValue::Number(from),
+        to: EventValue::Number(to),
+        easing: Easing {
+            curve,
+            range: None,
+            bezier: None,
+            expression: None,
+        },
+        extensions: Extensions::new(),
+    }
+}
+
+/// The values at every eighth of a beat from -1 to 9, for checking that an edit keeps them.
+fn samples(events: &[Event]) -> Vec<f64> {
+    let track = Track::new(events);
+    (-8..=72)
+        .map(|eighth| {
+            track
+                .value(Rational::new(eighth, 8).expect("a beat"), false)
+                .expect("a value")
+        })
+        .collect()
+}
+
+fn same(left: &[f64], right: &[f64]) {
+    for (a, b) in left.iter().zip(right) {
+        assert!((a - b).abs() < 1e-9, "{a} is not {b}");
+    }
+}
+
+#[test]
+fn splitting_an_eased_event_keeps_every_value() {
+    for curve in [
+        EasingCurve::Linear,
+        EasingCurve::SineInOut,
+        EasingCurve::QuadOut,
+        EasingCurve::BackIn,
+    ] {
+        let mut events = vec![event(0, 8, 10.0, 90.0, curve)];
+        let before = samples(&events);
+        let middle = split(&mut events, beat(3)).expect("the event splits");
+        assert_eq!(events.len(), 2);
+        same(&samples(&events), &before);
+        assert!((middle - Track::new(&events).value(beat(3), false).expect("a value")).abs() < 1e-9);
+        // Splitting the halves again still keeps them.
+        split(&mut events, Rational::new(11, 2).expect("a beat")).expect("splits again");
+        same(&samples(&events), &before);
+    }
+}
+
+#[test]
+fn splitting_in_a_gap_or_before_the_start_holds_the_value() {
+    let mut events = vec![
+        event(2, 4, 0.0, 10.0, EasingCurve::Linear),
+        event(6, 8, 30.0, 40.0, EasingCurve::Linear),
+    ];
+    let before = samples(&events);
+    assert_eq!(split(&mut events, beat(5)), Ok(10.0));
+    assert_eq!(split(&mut events, beat(1)), Ok(0.0));
+    assert_eq!(split(&mut events, beat(9)), Ok(40.0));
+    same(&samples(&events), &before);
+    assert_eq!(keyframes(&events), [1, 2, 4, 5, 6, 8, 9].map(beat));
+    // A keyframe that is already there changes nothing.
+    assert_eq!(split(&mut events, beat(4)), Ok(10.0));
+    assert_eq!(events.len(), 5);
+    assert_eq!(split(&mut Vec::new(), beat(1)), Err(KeyframeError::Empty));
+}
+
+#[test]
+fn an_expression_cannot_be_split() {
+    let mut events = vec![event(0, 4, 0.0, 1.0, EasingCurve::Linear)];
+    events[0].easing.expression = Some(urg_urc::expression::Expression::parse("p * p"));
+    assert!(matches!(
+        split(&mut events, beat(2)),
+        Err(KeyframeError::Expression { .. })
+    ));
+}
+
+#[test]
+fn set_changes_both_sides_of_a_keyframe() {
+    let mut events = vec![
+        event(0, 2, 0.0, 10.0, EasingCurve::Linear),
+        event(2, 4, 10.0, 0.0, EasingCurve::Linear),
+    ];
+    set(&mut events, beat(2), 50.0).expect("a keyframe");
+    assert_eq!(
+        (&events[0].to, &events[1].from),
+        (&EventValue::Number(50.0), &EventValue::Number(50.0))
+    );
+    assert_eq!(set(&mut events, beat(3), 1.0), Err(KeyframeError::NoKeyframe(beat(3))));
+}
+
+#[test]
+fn moving_a_keyframe_stays_between_its_neighbours() {
+    let mut events = vec![
+        event(0, 2, 0.0, 10.0, EasingCurve::Linear),
+        event(2, 4, 10.0, 0.0, EasingCurve::Linear),
+    ];
+    move_to(&mut events, beat(2), beat(3)).expect("it moves");
+    assert_eq!((events[0].end, events[1].start), (beat(3), beat(3)));
+    assert_eq!(
+        move_to(&mut events, beat(3), beat(5)),
+        Err(KeyframeError::PastNeighbour(beat(5)))
+    );
+    // A jump moves whole.
+    let mut jump = vec![event(1, 1, 5.0, 5.0, EasingCurve::Linear)];
+    move_to(&mut jump, beat(1), beat(7)).expect("it moves");
+    assert_eq!((jump[0].start, jump[0].end), (beat(7), beat(7)));
+}
+
+#[test]
+fn removing_a_keyframe_joins_its_events_or_trims_an_end() {
+    let mut events = vec![
+        event(0, 2, 0.0, 10.0, EasingCurve::QuadIn),
+        event(2, 4, 10.0, 0.0, EasingCurve::Linear),
+    ];
+    remove(&mut events, beat(2)).expect("a keyframe");
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        (events[0].start, events[0].end, &events[0].to),
+        (beat(0), beat(4), &EventValue::Number(0.0))
+    );
+    assert_eq!(events[0].easing.curve, EasingCurve::Linear);
+    remove(&mut events, beat(4)).expect("the end");
+    assert!(events.is_empty());
+    let mut jump = vec![
+        event(1, 1, 5.0, 5.0, EasingCurve::Linear),
+        event(1, 3, 5.0, 6.0, EasingCurve::Linear),
+    ];
+    remove(&mut jump, beat(1)).expect("a keyframe");
+    assert!(jump.is_empty(), "the jump and the event it starts both go");
+    assert_eq!(
+        remove(&mut Vec::new(), beat(1)),
+        Err(KeyframeError::NoKeyframe(beat(1)))
+    );
+}
+
+#[test]
+fn inserting_on_an_empty_animation_holds_the_value() {
+    let mut events = Vec::new();
+    insert(&mut events, beat(2), 7.0).expect("inserts");
+    assert_eq!(Track::new(&events).value(beat(0), false), Some(7.0));
+    insert(&mut events, beat(6), 9.0).expect("inserts");
+    assert_eq!(Track::new(&events).value(beat(4), false), Some(8.0));
+}
