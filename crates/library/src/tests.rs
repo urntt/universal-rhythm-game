@@ -375,6 +375,15 @@ fn pick_is_none_for_no_hits() {
 
 proptest! {
     #[test]
+    fn folding_is_stable_and_a_title_finds_itself(title in "[a-cA-CＡｂｶﾊﾞﾟかはカハ\u{3099}\u{309a} 　]{0,10}") {
+        let folded = fold(&title);
+        prop_assert_eq!(fold(&folded), folded.clone());
+        let cards = vec![card("t", &title, vec![level("h", "L", None, Playfield::Ring)])];
+        let query = Query { text: title.clone(), ..Query::default() };
+        prop_assert_eq!(found(&cards, &History::new(), &query), ["t"]);
+    }
+
+    #[test]
     fn pick_always_returns_a_hit(count in 1_usize..50, seed: u64) {
         let hits: Vec<Hit> = (0..count).map(|card| Hit { card, levels: vec![0] }).collect();
         let first = pick(&hits, seed).unwrap();
