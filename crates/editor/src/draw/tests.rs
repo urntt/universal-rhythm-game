@@ -1,4 +1,5 @@
-use urg_urc::geometry::{key_angle, key_position};
+use urg_urc::geometry::{key_angle, key_position, touch_position};
+use urg_urc::ring::TouchGroup;
 
 use super::*;
 
@@ -33,6 +34,9 @@ fn each_touch_area_is_found_at_its_center() {
     // Just outside the center, toward key 1, is still the center; further out is B1.
     assert_eq!(touch_area_at(Point::polar(0.15, 22.5)), TouchArea::CENTER);
     assert_eq!(touch_area_at(Point::polar(0.35, 22.5)).to_string(), "B1");
+    // Between keys 1 and 2, outside the A areas' inner edge, is the narrow D2 area, as the judge has it.
+    assert_eq!(touch_area_at(Point::polar(0.9, 45.0)).to_string(), "D2");
+    assert_eq!(touch_area_at(Point::polar(0.9, 30.0)).to_string(), "A1");
 }
 
 #[test]

@@ -1077,6 +1077,7 @@ assert.throws(() => overlaid.preview(benchView, "play", JSON.stringify({ from: "
 assert.equal(urg.snapBeat("0.3", 4), "1/4");
 assert.equal(urg.nearestKey(0.38, 0.92), 1);
 assert.equal(urg.touchAreaAt(0, 0), "C");
+assert.equal(urg.touchAreaAt(0.9 * Math.SQRT1_2, 0.9 * Math.SQRT1_2), "D2");
 const fits = JSON.parse(urg.fitSlide(1, "[[0.3827, 0.9239], [0, 0], [-0.3827, -0.9239]]"));
 assert.equal(fits[0].segment.end, 5);
 assert.throws(() => urg.fitSlide(9, "[]"), /key/);

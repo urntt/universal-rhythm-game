@@ -30,8 +30,8 @@
 //! ```
 
 use serde::Serialize;
-use urg_urc::geometry::{Path, Point, slide_path, touch_position};
-use urg_urc::ring::{Key, SlideSegment, SlideShape, TouchArea, TouchGroup};
+use urg_urc::geometry::{Path, Point, slide_path};
+use urg_urc::ring::{Key, SlideSegment, SlideShape, TouchArea};
 
 /// How many points a stroke and each candidate path are compared at.
 const SAMPLES: u32 = 48;
@@ -45,23 +45,10 @@ pub fn nearest_key(point: Point) -> Key {
     Key::FIRST.rotate(index)
 }
 
-/// The touch area whose center is nearest to `point`: `C` in the middle, then the `B` and `E` rings, and the `A`
-/// and `D` areas on the outside. The areas are approximated by their centers, which is how
-/// [`urg_urc::geometry::touch_position`] places them.
+/// The touch area under `point`, by the layout [`urg_urc::geometry::touch_area_at`] judges touches with (D309), so
+/// a Touch placed with the pointer is the one a finger on the same spot would hit.
 pub fn touch_area_at(point: Point) -> TouchArea {
-    let mut best = (TouchArea::CENTER, distance(point, Point::CENTER));
-    for group in [TouchGroup::A, TouchGroup::B, TouchGroup::D, TouchGroup::E] {
-        for index in 1..=8 {
-            let Ok(area) = TouchArea::new(group, index) else {
-                continue;
-            };
-            let gap = distance(point, touch_position(area));
-            if gap < best.1 {
-                best = (area, gap);
-            }
-        }
-    }
-    best.0
+    urg_urc::geometry::touch_area_at(point)
 }
 
 /// A slide segment that a stroke could mean, and how far the stroke strays from it.

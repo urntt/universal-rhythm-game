@@ -1003,7 +1003,8 @@ pub fn nearest_key(x: f64, y: f64) -> u8 {
     urg_editor::draw::nearest_key(urg_urc::geometry::Point { x, y }).number()
 }
 
-/// The touch area, such as `"B3"` or `"C"`, under the point `(x, y)` in ring coordinates (D244).
+/// The touch area, such as `"B3"` or `"C"`, under the point `(x, y)` in ring coordinates (D244), by the layout
+/// touches are judged with (D309).
 #[wasm_bindgen(js_name = touchAreaAt)]
 pub fn touch_area_at(x: f64, y: f64) -> String {
     urg_editor::draw::touch_area_at(urg_urc::geometry::Point { x, y }).to_string()
