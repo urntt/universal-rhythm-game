@@ -228,6 +228,8 @@ const shuffled = JSON.parse(turned.shuffle("S-Random", 5));
 assert.deepEqual(shuffled, JSON.parse(urg.Chart.read(simai).shuffle("S-Random", 5)));
 assert.equal(shuffled.raw_notes, 0);
 assert.equal(turned.undo(), "S-Random");
+assert.deepEqual(JSON.parse(turned.phraseShuffle("Phrases", 5)), { raw_notes: 0 });
+assert.equal(turned.undo(), "Phrases");
 assert.deepEqual(JSON.parse(turned.randomTypes("Random types", 6)), { raw_notes: 0 });
 assert.equal(turned.undo(), "Random types");
 turned.free();

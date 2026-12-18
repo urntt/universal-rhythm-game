@@ -620,3 +620,88 @@ fn random_types_keep_line_holds_and_fake_notes() {
     }
     assert!(changed);
 }
+
+/// The keys of the tap, hold and slide notes in beat order.
+fn ordered_keys(chart: &Chart) -> Vec<u8> {
+    let mut keys = key_numbers_at(chart);
+    keys.sort_by_key(|&(beat, _)| beat);
+    keys.into_iter().map(|(_, key)| key).collect()
+}
+
+/// The symmetries that send the keys `from` to the keys `to`.
+fn symmetries_between(from: &[u8], to: &[u8]) -> Vec<u64> {
+    (0..16)
+        .filter(|&index| {
+            let map = super::symmetry(index);
+            from.iter()
+                .zip(to)
+                .all(|(&from, &to)| map.key(key(from)).number() == to)
+        })
+        .collect()
+}
+
+#[test]
+fn phrase_shuffle_turns_each_phrase_as_a_whole() {
+    // Three phrases a second apart: a run, a chord and a hold with a tap during it, and another run.
+    let source = b"&inote_5=(120){8}1,2,3,4,{1},,{8}5/7,6h[4:1],8,{1},,{8}7,8,1,2,E\n";
+    let original = Simai.import(source).expect("the chart reads").document;
+    let before = ordered_keys(&original.charts[0]);
+    let phrases = [0..4, 4..8, 8..12];
+    let mut turned = std::collections::BTreeSet::new();
+    for seed in 0..40 {
+        let mut document = original.clone();
+        let applied = super::phrase_shuffle(&mut document.charts[0], seed, super::DEFAULT_PHRASE_GAP);
+        assert_eq!(applied, super::Applied::default());
+        let mut again = original.clone();
+        super::phrase_shuffle(&mut again.charts[0], seed, super::DEFAULT_PHRASE_GAP);
+        assert_eq!(document, again, "the same seed gives the same chart");
+        assert!(urg_urc::validate::validate(&document).is_empty(), "seed {seed}");
+        let after = ordered_keys(&document.charts[0]);
+        for phrase in phrases.clone() {
+            let maps = symmetries_between(&before[phrase.clone()], &after[phrase.clone()]);
+            assert!(!maps.is_empty(), "seed {seed} breaks the phrase {phrase:?}");
+            turned.insert((phrase.start, maps[0]));
+        }
+    }
+    // The phrases are turned many ways, not all the same.
+    assert!(turned.len() > 12);
+}
+
+#[test]
+fn phrase_shuffle_keeps_a_phrase_going_while_a_hold_lasts() {
+    // The tap comes a second after the hold starts but while it is held, and the last tap a second after it ends.
+    let source = b"&inote_5=(60){4}1h[2:1],{4}2,,{1},3,E\n";
+    let original = Simai.import(source).expect("the chart reads").document;
+    let before = ordered_keys(&original.charts[0]);
+    let mut apart = false;
+    for seed in 0..40 {
+        let mut document = original.clone();
+        super::phrase_shuffle(&mut document.charts[0], seed, super::DEFAULT_PHRASE_GAP);
+        let after = ordered_keys(&document.charts[0]);
+        assert!(!symmetries_between(&before[..2], &after[..2]).is_empty(), "seed {seed}");
+        apart |= symmetries_between(&before, &after).is_empty();
+    }
+    assert!(apart, "the last tap is turned on its own");
+}
+
+#[test]
+fn phrase_shuffle_never_splits_a_chord_and_leaves_line_charts() {
+    let source = b"&inote_5=(120){4}1/5,2/6,3/7,E\n";
+    let original = Simai.import(source).expect("the chart reads").document;
+    let before = ordered_keys(&original.charts[0]);
+    for seed in 0..20 {
+        let mut document = original.clone();
+        super::phrase_shuffle(&mut document.charts[0], seed, urg_core::Rational::ZERO);
+        let after = ordered_keys(&document.charts[0]);
+        for chord in before.chunks(2).zip(after.chunks(2)) {
+            assert!(!symmetries_between(chord.0, chord.1).is_empty(), "seed {seed}");
+        }
+    }
+    let mut chart = sample("rpe/features/chart.json", &Rpe).charts.remove(0);
+    let lines = chart.clone();
+    assert_eq!(
+        super::phrase_shuffle(&mut chart, 1, super::DEFAULT_PHRASE_GAP),
+        super::Applied::default()
+    );
+    assert_eq!(chart, lines);
+}

@@ -2010,6 +2010,31 @@ fn convert_mirrors_rotates_and_changes_notes() {
     assert_eq!(first.stdout, second.stdout, "the same seed shuffles the same way");
     assert_ne!(first.stdout, plain.stdout);
 
+    let phrased = |seed| {
+        urg(&[
+            "convert",
+            path(&simai),
+            "--to",
+            "simai",
+            "-o",
+            "-",
+            "--phrase-shuffle",
+            seed,
+        ])
+    };
+    let (first, second) = (phrased("3"), phrased("3"));
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert_eq!(
+        first.stdout, second.stdout,
+        "the same seed turns the phrases the same way"
+    );
+    assert!(
+        ["1", "2", "3", "4", "5"]
+            .into_iter()
+            .any(|seed| phrased(seed).stdout != plain.stdout),
+        "some seed turns a phrase"
+    );
+
     let typed = || {
         urg(&[
             "convert",

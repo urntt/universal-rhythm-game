@@ -2235,6 +2235,19 @@ impl JsChart {
         serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
     }
 
+    /// Turns each phrase of the ring notes of the chart with the ID `chart`, or the first chart, to a mirror or
+    /// rotation of its own picked from `seed` (D271), as one undoable step called `label`. A phrase ends at a rest of
+    /// half a second or more with nothing held, so every pattern keeps its shape and stays as playable as before.
+    /// Returns JSON `{"raw_notes"}`. Line charts stay as they are.
+    #[wasm_bindgen(js_name = phraseShuffle)]
+    pub fn phrase_shuffle(&mut self, label: &str, seed: u32, chart: Option<String>) -> Result<String, JsError> {
+        let applied = self
+            .0
+            .phrase_shuffle(label, chart.as_deref(), u64::from(seed))
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
+    }
+
     /// Gives each note of the chart with the ID `chart`, or the first chart, a kind picked from `seed` (random note
     /// types, D188), as one undoable step called `label`: on the ring a break or EX note or neither, on judgment
     /// lines a Tap, Drag or Flick. Holds, mines and fake notes keep their kind. Returns JSON `{"raw_notes"}`.

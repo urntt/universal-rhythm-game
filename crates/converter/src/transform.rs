@@ -6,7 +6,8 @@
 //! by whole keys. Line charts can be mirrored either way and turned half a circle; other rotations would push lines
 //! off a canvas that is wider than it is tall. A [`NoteChange`] turns every ring note into a break, an EX note or a
 //! touch note, hides slide heads, or turns touches into taps. [`random`] picks a transform from a seed, [`shuffle`]
-//! moves each ring note on its own, as S-Random, and [`random_types`] gives each note a kind picked from a seed.
+//! moves each ring note on its own, as S-Random, [`phrase_shuffle`] turns each phrase on its own, and
+//! [`random_types`] gives each note a kind picked from a seed.
 //!
 //! # Examples
 //!
@@ -359,6 +360,103 @@ pub fn shuffle(chart: &mut Chart, seed: u64) -> Applied {
         }
     }
     applied
+}
+
+/// The silence, in seconds, after which [`phrase_shuffle`] may turn the next phrase another way by default: half a
+/// second, about the time a hand takes to move across the ring.
+pub const DEFAULT_PHRASE_GAP: Rational = Rational::HALF;
+
+/// Turns each phrase of a ring chart its own way, picked from `seed`, so the chart changes while every pattern stays
+/// as playable as in the original (D271). It sits between [`random`], which turns the whole chart one way, and
+/// [`shuffle`], which scrambles the patterns.
+///
+/// A phrase ends where every note so far is over, holds and slide paths included, and nothing comes for at least `gap`
+/// seconds, and never between notes hit together; the next phrase takes one of the 16 mirrors and turns of the ring,
+/// the original among them. All the notes of a phrase take the same one, so chords, streams, holds and slides keep
+/// their shape and fingering, and only the moves across a silence change, where the hands are free. Touches in the `C`
+/// area stay, ring notes kept as source text stay and are counted in [`Applied::raw_notes`], and line charts stay as
+/// they are. The same seed gives the same chart on every platform.
+///
+/// # Examples
+///
+/// ```
+/// use urg_converter::transform::{DEFAULT_PHRASE_GAP, phrase_shuffle};
+/// use urg_format_simai::Simai;
+/// use urg_urc::ChartFormat;
+/// use urg_urc::ring::RingNoteKind;
+///
+/// // A run of four eighths, a two-second rest, then the same run.
+/// let mut document = Simai.import(b"&inote_5=(120){8}1,2,3,4,{1},,{8}1,2,3,4\n")?.document;
+/// let chart = &mut document.charts[0];
+/// phrase_shuffle(chart, 3, DEFAULT_PHRASE_GAP);
+/// let keys: Vec<i32> = chart.ring.as_ref().expect("a ring chart").notes.iter().filter_map(|note| match note.kind {
+///     RingNoteKind::Tap { key, .. } => Some(i32::from(key.number())),
+///     _ => None,
+/// }).collect();
+/// // Each run still climbs or falls one key at a time around the ring.
+/// for run in keys.chunks(4) {
+///     let step = (run[1] - run[0]).rem_euclid(8);
+///     assert!(step == 1 || step == 7);
+///     assert!(run.windows(2).all(|pair| (pair[1] - pair[0]).rem_euclid(8) == step));
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn phrase_shuffle(chart: &mut Chart, seed: u64, gap: Rational) -> Applied {
+    let mut applied = Applied::default();
+    let tempo = chart.timing.tempo.clone();
+    let Some(ring) = &mut chart.ring else {
+        return applied;
+    };
+    let mut order: Vec<usize> = (0..ring.notes.len()).collect();
+    order.sort_by_key(|&index| ring.notes[index].beat);
+    let mut state = seed;
+    let mut map = None;
+    // When the notes of the current phrase are all over, in seconds.
+    let mut busy_until: Option<Rational> = None;
+    for index in order {
+        let note = &mut ring.notes[index];
+        if matches!(note.kind, RingNoteKind::Raw { .. }) {
+            applied.raw_notes += 1;
+            continue;
+        }
+        let Ok(start) = tempo.seconds_at(note.beat) else {
+            continue;
+        };
+        let end = note_end(note, start, &tempo).unwrap_or(start);
+        let is_free = busy_until.is_none_or(|busy| {
+            start
+                .checked_sub(busy)
+                .is_ok_and(|silence| silence.is_positive() && silence >= gap)
+        });
+        if is_free || map.is_none() {
+            state = mix(state);
+            map = Some(symmetry(state % SYMMETRIES));
+        }
+        busy_until = Some(busy_until.map_or(end, |busy| busy.max(end)));
+        if let Some(map) = map {
+            map_ring_note(&mut note.kind, map);
+        }
+    }
+    applied
+}
+
+/// When a ring note is over, in seconds, for one that is hit at `start` seconds: the end of a hold or of the last
+/// slide path, otherwise the hit itself.
+fn note_end(note: &RingNote, start: Rational, tempo: &urg_core::TempoMap) -> Result<Rational, urg_core::TempoError> {
+    match &note.kind {
+        RingNoteKind::Hold { duration, .. } | RingNoteKind::TouchHold { duration, .. } => {
+            tempo.seconds_at(duration.end_beat(note.beat, tempo)?)
+        }
+        RingNoteKind::Slide { tracks, .. } => {
+            let mut end = start;
+            for track in tracks {
+                let (wait, moving) = track.seconds(note.beat, tempo)?;
+                end = end.max(start.checked_add(wait)?.checked_add(moving)?);
+            }
+            Ok(end)
+        }
+        _ => Ok(start),
+    }
 }
 
 /// The ring symmetry numbered `index`, 0 to 15: a rotation by `index mod 8` keys, after a left and right mirror

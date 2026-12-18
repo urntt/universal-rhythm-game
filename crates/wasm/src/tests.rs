@@ -917,6 +917,14 @@ fn charts_shuffle_as_one_undoable_step() {
     assert_eq!(ring.document().charts[0], expected);
     assert_eq!(ring.undo().as_deref(), Some("shuffle"));
     assert_eq!(ring.document(), &before);
+
+    let mut expected = before.charts[0].clone();
+    urg_converter::transform::phrase_shuffle(&mut expected, 4, urg_converter::transform::DEFAULT_PHRASE_GAP);
+    ring.phrase_shuffle("phrases", None, 4)
+        .expect("a ring chart turns its phrases");
+    assert_eq!(ring.document().charts[0], expected);
+    assert_eq!(ring.undo().as_deref(), Some("phrases"));
+    assert_eq!(ring.document(), &before);
 }
 
 #[test]

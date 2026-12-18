@@ -170,16 +170,21 @@ pub(crate) struct Mods {
     rotate: Option<i32>,
     random: Option<u64>,
     shuffle: Option<u64>,
+    phrase_shuffle: Option<u64>,
     notes: Option<NotesArg>,
     random_types: Option<u64>,
 }
 
 impl Mods {
     /// Applies the mods to every chart of `document`, mirror first, then the rotation, the random mirror or rotation,
-    /// the S-Random shuffle, the note change and the random note types, and returns warnings for notes they left as
-    /// they were or removed, and for note changes when the output, written as `to`, keeps no ring notes.
+    /// the S-Random shuffle, the phrase shuffle, the note change and the random note types, and returns warnings for
+    /// notes they left as they were or removed, and for note changes when the output, written as `to`, keeps no ring
+    /// notes.
     pub(crate) fn apply(self, document: &mut urg_urc::Document, to: Format) -> Result<Vec<Diagnostic>> {
-        use urg_converter::transform::{NoteChange, Transform, apply, change_notes, random, random_types, shuffle};
+        use urg_converter::transform::{
+            DEFAULT_PHRASE_GAP, NoteChange, Transform, apply, change_notes, phrase_shuffle, random, random_types,
+            shuffle,
+        };
         let transforms = [
             self.mirror.map(|mirror| match mirror {
                 MirrorArg::LeftRight => Transform::MirrorLeftRight,
@@ -215,6 +220,9 @@ impl Mods {
                         ),
                     ));
                 }
+            }
+            if let Some(seed) = self.phrase_shuffle {
+                raw_notes = raw_notes.max(phrase_shuffle(chart, seed, DEFAULT_PHRASE_GAP).raw_notes);
             }
             if let Some(change) = change {
                 if !to.writes_ring() || chart.ring.as_ref().is_none_or(|ring| ring.notes.is_empty()) {
@@ -314,6 +322,10 @@ struct ConversionArgs {
     /// Move each ring note of the converted chart on its own, as S-Random, in a way picked from this seed.
     #[arg(long, value_name = "SEED")]
     shuffle: Option<u64>,
+    /// Turn each phrase of the converted ring chart its own way, picked from this seed, so every pattern stays as
+    /// playable as before. A phrase ends at a rest of half a second or more with nothing held.
+    #[arg(long, value_name = "SEED")]
+    phrase_shuffle: Option<u64>,
     /// Change every ring note of the converted chart.
     #[arg(long, value_enum)]
     notes: Option<NotesArg>,
@@ -342,6 +354,7 @@ impl ConversionArgs {
             rotate: self.rotate,
             random: self.random,
             shuffle: self.shuffle,
+            phrase_shuffle: self.phrase_shuffle,
             notes: self.notes,
             random_types: self.random_types,
         };
@@ -578,6 +591,10 @@ enum Command {
 }
 
 #[derive(Debug, Subcommand)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the command is parsed once at start-up, so its size does not matter"
+)]
 enum BatchCommand {
     /// Check every chart. Exits with status 1 when any chart has errors.
     Validate {

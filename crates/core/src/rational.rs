@@ -73,6 +73,8 @@ impl Rational {
     pub const ZERO: Self = Self { num: 0, den: 1 };
     /// One.
     pub const ONE: Self = Self { num: 1, den: 1 };
+    /// One half.
+    pub const HALF: Self = Self { num: 1, den: 2 };
 
     /// Creates `num / den` in lowest terms.
     ///

@@ -1439,6 +1439,26 @@ impl Chart {
         self.apply_changed(label, &shuffled, applied)
     }
 
+    /// Turns each phrase of the ring notes of the chart with the ID `chart`, or the first chart, its own way, picked
+    /// from `seed`, so every pattern stays as playable as in the original (`urg_converter::transform::phrase_shuffle`
+    /// with its default half-second rest, D271), as one undoable step called `label`, and returns what it left as it
+    /// was.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart.
+    pub fn phrase_shuffle(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        seed: u64,
+    ) -> Result<urg_converter::transform::Applied, ApiError> {
+        let mut shuffled = self.chart(chart)?.clone();
+        let applied =
+            urg_converter::transform::phrase_shuffle(&mut shuffled, seed, urg_converter::transform::DEFAULT_PHRASE_GAP);
+        self.apply_changed(label, &shuffled, applied)
+    }
+
     /// Gives each note of the chart with the ID `chart`, or the first chart, a kind picked from `seed`
     /// (`urg_converter::transform::random_types`, D188), as one undoable step called `label`, and returns what it
     /// left as it was.

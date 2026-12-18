@@ -46,6 +46,12 @@ pub enum Mod {
         /// The seed: the same seed moves the notes the same way.
         seed: u64,
     },
+    /// Turn each phrase of a ring chart its own way, picked from a seed, so every pattern stays as playable as in
+    /// the original (D271).
+    PhraseShuffle {
+        /// The seed: the same seed turns the phrases the same way.
+        seed: u64,
+    },
     /// Give each note a kind picked from a seed: a break or EX note or neither on a ring chart, a Tap, Drag or Flick
     /// on a line chart, as VISION's random note types.
     RandomTypes {
@@ -149,7 +155,8 @@ impl Mod {
             | Self::MirrorUpDown
             | Self::Rotate { .. }
             | Self::Random { .. }
-            | Self::Shuffle { .. } => Category::Transform,
+            | Self::Shuffle { .. }
+            | Self::PhraseShuffle { .. } => Category::Transform,
             Self::Rate { .. } | Self::NoteSpeed { .. } => Category::Speed,
             Self::Hidden | Self::Sudden | Self::FadeOut | Self::FadeIn | Self::LineColor => Category::Visual,
             Self::Strict { .. } | Self::Windows { .. } => Category::Difficulty,
@@ -196,6 +203,7 @@ impl Mod {
             Self::Rotate { .. } => "rotate",
             Self::Random { .. } => "random",
             Self::Shuffle { .. } => "shuffle",
+            Self::PhraseShuffle { .. } => "phrase_shuffle",
             Self::Rate { .. } => "rate",
             Self::NoteSpeed { .. } => "note_speed",
             Self::Hidden => "hidden",
@@ -423,6 +431,7 @@ mod tests {
             Mod::MirrorUpDown,
             Mod::Random { seed: 7 },
             Mod::Shuffle { seed: 7 },
+            Mod::PhraseShuffle { seed: 7 },
             Mod::Sudden,
             Mod::NoteSpeed { scale: 3.0 },
             Mod::Rate {
