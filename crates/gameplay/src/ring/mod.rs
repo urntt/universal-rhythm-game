@@ -67,6 +67,21 @@ impl Grade {
         Self::Miss,
     ];
 
+    /// The grade's name in saved results and the JSON of the CLI and the web library, such as `critical_perfect` or
+    /// `great_2`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::CriticalPerfect => "critical_perfect",
+            Self::Perfect2 => "perfect_2",
+            Self::Perfect3 => "perfect_3",
+            Self::Great1 => "great_1",
+            Self::Great2 => "great_2",
+            Self::Great3 => "great_3",
+            Self::Good => "good",
+            Self::Miss => "miss",
+        }
+    }
+
     /// The grade group shown to players: Critical Perfect, Perfect, Great, Good or Miss.
     pub const fn group(self) -> Group {
         match self {
@@ -318,6 +333,27 @@ pub enum Rank {
 }
 
 impl Rank {
+    /// The rank's name in the JSON of the CLI and the web library: `sss_plus`, `sss`, `ss_plus`, `ss`, `s_plus`,
+    /// `s`, `aaa`, `aa`, `a`, `bbb`, `bb`, `b`, `c` or `d`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::SSSPlus => "sss_plus",
+            Self::SSS => "sss",
+            Self::SSPlus => "ss_plus",
+            Self::SS => "ss",
+            Self::SPlus => "s_plus",
+            Self::S => "s",
+            Self::AAA => "aaa",
+            Self::AA => "aa",
+            Self::A => "a",
+            Self::BBB => "bbb",
+            Self::BB => "bb",
+            Self::B => "b",
+            Self::C => "c",
+            Self::D => "d",
+        }
+    }
+
     /// The rank of an achievement in percent.
     pub fn of(achievement: f64) -> Self {
         const STEPS: [(f64, Rank); 13] = [
@@ -423,6 +459,20 @@ pub enum Combo {
     FullCombo,
     /// At least one Miss, or nothing judged yet.
     None,
+}
+
+impl Combo {
+    /// The combo's name in the JSON of the CLI and the web library: `all_perfect_plus`, `all_perfect`,
+    /// `full_combo_plus` or `full_combo`, and `None` for [`Combo::None`].
+    pub const fn name(self) -> Option<&'static str> {
+        match self {
+            Self::AllPerfectPlus => Some("all_perfect_plus"),
+            Self::AllPerfect => Some("all_perfect"),
+            Self::FullComboPlus => Some("full_combo_plus"),
+            Self::FullCombo => Some("full_combo"),
+            Self::None => None,
+        }
+    }
 }
 
 /// Achievement, DX score and combo from judgments, as MajdataPlay counts them.

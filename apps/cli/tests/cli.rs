@@ -2357,6 +2357,79 @@ fn frame_draws_line_textures_from_the_chart_folder() {
 }
 
 #[test]
+fn judge_scores_auto_play_and_recorded_runs() {
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let rpe = samples().join("rpe/features/chart.json");
+    let simai = samples().join("simai/features");
+    let auto = urg(&["judge", path(&rpe)]);
+    assert!(auto.status.success(), "{}", String::from_utf8_lossy(&auto.stderr));
+    let text = String::from_utf8_lossy(&auto.stdout);
+    assert!(
+        text.contains("1000000 points") && text.contains("All Perfect"),
+        "{text}"
+    );
+    let json = |arguments: &[&str]| {
+        let mut all = vec!["--json", "judge"];
+        all.extend_from_slice(arguments);
+        let output = urg(&all);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        serde_json::from_slice::<Value>(&output.stdout).expect("JSON")
+    };
+    let lines = json(&[path(&rpe)]);
+    assert_eq!(lines["playfield"], "lines");
+    assert_eq!(lines["score"]["status"], "all_perfect");
+    assert_eq!(
+        lines["judgments"].as_array().map(Vec::len),
+        lines["score"]["perfect"].as_u64().map(|n| n as usize)
+    );
+    let record = dir.path().join("run.json");
+    let human = json(&[
+        path(&simai),
+        "--spread",
+        "0.03",
+        "--seed",
+        "7",
+        "--record",
+        path(&record),
+    ]);
+    assert_eq!(human["playfield"], "ring");
+    assert!(human["score"]["achievement"].as_f64() < json(&[path(&simai)])["score"]["achievement"].as_f64());
+    let replayed = json(&[path(&simai), "--inputs", path(&record)]);
+    assert_eq!(replayed, human, "the recorded run judges the same again");
+    let gori = json(&[path(&simai), "--inputs", path(&record), "--strictness", "gori"]);
+    assert!(gori["score"]["counts"]["miss"].as_u64() > human["score"]["counts"]["miss"].as_u64());
+    let mut piped = Command::new(env!("CARGO_BIN_EXE_urg"))
+        .args(["--json", "judge", path(&simai), "--inputs", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("urg starts");
+    piped
+        .stdin
+        .take()
+        .expect("standard input")
+        .write_all(&fs::read(&record).expect("the record is written"))
+        .expect("the inputs are sent");
+    let piped = piped.wait_with_output().expect("urg finishes");
+    assert_eq!(serde_json::from_slice::<Value>(&piped.stdout).expect("JSON"), human);
+    for wrong in [
+        &["--rate", "0"][..],
+        &["--windows", "-1"][..],
+        &["--spread", "0"][..],
+        &["--spread", "0.1", "--inputs", "run.json"][..],
+        &["--inputs", "missing.json"][..],
+        &["--chart", "nope"][..],
+        &["--record", "-"][..],
+    ] {
+        let mut arguments = vec!["judge", path(&simai)];
+        arguments.extend_from_slice(wrong);
+        assert!(!urg(&arguments).status.success(), "{wrong:?}");
+    }
+    let both = urg(&["judge", "-", "--inputs", "-"]);
+    assert!(String::from_utf8_lossy(&both.stderr).contains("standard input"));
+}
+
+#[test]
 fn frame_draws_a_chart_in_the_other_playfield() {
     let simai = samples().join("simai/features");
     let falling = urg(&["frame", path(&simai), "--at", "1", "-o", "-", "--playfield", "lines"]);

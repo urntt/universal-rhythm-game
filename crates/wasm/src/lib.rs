@@ -3218,13 +3218,7 @@ impl From<&urg_gameplay::falling::Judgment> for JudgmentJson {
 
 /// The name of a falling grade in the JavaScript API.
 pub fn falling_grade_name(grade: urg_gameplay::falling::Grade) -> &'static str {
-    use urg_gameplay::falling::Grade;
-    match grade {
-        Grade::Perfect => "perfect",
-        Grade::Good => "good",
-        Grade::Bad => "bad",
-        Grade::Miss => "miss",
-    }
+    grade.name()
 }
 
 /// A note whose grade a simulation changed, as the JavaScript API returns it.
@@ -3383,17 +3377,7 @@ pub struct RingJudgmentJson {
 
 /// The name of a ring grade in the JavaScript API.
 pub fn ring_grade_name(grade: urg_gameplay::ring::Grade) -> &'static str {
-    use urg_gameplay::ring::Grade;
-    match grade {
-        Grade::CriticalPerfect => "critical_perfect",
-        Grade::Perfect2 => "perfect_2",
-        Grade::Perfect3 => "perfect_3",
-        Grade::Great1 => "great_1",
-        Grade::Great2 => "great_2",
-        Grade::Great3 => "great_3",
-        Grade::Good => "good",
-        Grade::Miss => "miss",
-    }
+    grade.name()
 }
 
 impl From<&urg_gameplay::ring::Judgment> for RingJudgmentJson {
@@ -3457,35 +3441,12 @@ pub struct RingScoreJson {
 
 /// The name of `rank` in [`RingScoreJson::rank`].
 const fn rank_name(rank: urg_gameplay::ring::Rank) -> &'static str {
-    use urg_gameplay::ring::Rank;
-    match rank {
-        Rank::SSSPlus => "sss_plus",
-        Rank::SSS => "sss",
-        Rank::SSPlus => "ss_plus",
-        Rank::SS => "ss",
-        Rank::SPlus => "s_plus",
-        Rank::S => "s",
-        Rank::AAA => "aaa",
-        Rank::AA => "aa",
-        Rank::A => "a",
-        Rank::BBB => "bbb",
-        Rank::BB => "bb",
-        Rank::B => "b",
-        Rank::C => "c",
-        Rank::D => "d",
-    }
+    rank.name()
 }
 
 /// The name of `combo` in [`RingScoreJson::full_combo`].
 const fn combo_name(combo: urg_gameplay::ring::Combo) -> Option<&'static str> {
-    use urg_gameplay::ring::Combo;
-    match combo {
-        Combo::AllPerfectPlus => Some("all_perfect_plus"),
-        Combo::AllPerfect => Some("all_perfect"),
-        Combo::FullComboPlus => Some("full_combo_plus"),
-        Combo::FullCombo => Some("full_combo"),
-        Combo::None => None,
-    }
+    combo.name()
 }
 
 impl From<&urg_gameplay::ring::Score> for RingScoreJson {

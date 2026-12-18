@@ -154,6 +154,18 @@ pub enum Grade {
     Miss,
 }
 
+impl Grade {
+    /// The grade's name in the JSON of the CLI and the web library: `perfect`, `good`, `bad` or `miss`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Perfect => "perfect",
+            Self::Good => "good",
+            Self::Bad => "bad",
+            Self::Miss => "miss",
+        }
+    }
+}
+
 /// The judgment of one note.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Judgment {

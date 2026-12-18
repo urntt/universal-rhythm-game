@@ -7,6 +7,7 @@
 mod batch;
 mod config;
 mod inspect;
+mod judge;
 mod load;
 mod naming;
 mod update;
@@ -532,6 +533,24 @@ enum Command {
         playfield: Option<PlayfieldArg>,
         #[command(flatten)]
         conversion: ConversionArgs,
+    },
+    /// Judge a run of a chart, from its recorded inputs or from auto play, and print the score: Phira's full-screen
+    /// key judgment for a judgment-line chart and MajdataPlay's key judgment for a ring chart. `--json` also lists
+    /// each judgment, for comparing a run under other rules or after a change to the chart.
+    Judge {
+        /// A chart file or folder, or `-` for standard input.
+        input: PathBuf,
+        /// The input format, when it cannot be detected.
+        #[arg(long)]
+        format: Option<Format>,
+        /// The level folder to read from an AstroDX package that holds several.
+        #[arg(long)]
+        level: Option<String>,
+        /// Judge the chart with this ID instead of the first one with judgment lines or ring notes.
+        #[arg(long)]
+        chart: Option<String>,
+        #[command(flatten)]
+        run: judge::JudgeArgs,
     },
     /// List what differs between two charts, ignoring object IDs. Exits with status 1 when they differ.
     Diff {
@@ -1135,6 +1154,35 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 std::fs::write(output, svg).with_context(|| format!("cannot write {}", output.display()))?;
             }
             finish(cli, &diagnostics, report.as_ref(), Some(output.display().to_string()))
+        }
+        Command::Judge {
+            input,
+            format,
+            level,
+            chart,
+            run,
+        } => {
+            run.check(input)?;
+            let loaded = load_level(input, *format, level.as_deref())?;
+            let charts = &loaded.document.charts;
+            let picked = match chart {
+                Some(id) => charts
+                    .iter()
+                    .find(|candidate| &candidate.id == id)
+                    .ok_or_else(|| anyhow::anyhow!("no chart has the ID `{id}`"))?,
+                None => charts
+                    .iter()
+                    .find(|candidate| candidate.lines.is_some() || candidate.ring.is_some())
+                    .ok_or_else(|| anyhow::anyhow!("no chart has judgment lines or ring notes to judge"))?,
+            };
+            let outcome = run.judge(picked)?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&outcome.json)?);
+            } else {
+                print!("{}", outcome.text);
+                print_diagnostics(&loaded.diagnostics);
+            }
+            Ok(ExitCode::SUCCESS)
         }
         Command::Diff { before, after, format } => {
             if is_stdio(before) && is_stdio(after) {
