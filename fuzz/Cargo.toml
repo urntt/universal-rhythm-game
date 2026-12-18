@@ -32,6 +32,7 @@ urg-library = { path = "../crates/library" }
 urg-logging = { path = "../crates/logging" }
 urg-playback = { path = "../crates/playback" }
 urg-plugin = { path = "../crates/plugin" }
+urg-renderer = { path = "../crates/renderer" }
 urg-resources = { path = "../crates/resources" }
 urg-ui = { path = "../crates/ui" }
 urg-urc = { path = "../crates/urc" }

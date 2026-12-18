@@ -155,6 +155,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gif"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159"
+dependencies = [
+ "weezl",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -551,6 +560,7 @@ dependencies = [
  "urg-logging",
  "urg-playback",
  "urg-plugin",
+ "urg-renderer",
  "urg-resources",
  "urg-ui",
  "urg-urc",
@@ -609,6 +619,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-renderer"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "crc32fast",
+ "gif",
+ "miniz_oxide",
+ "urg-core",
+ "urg-playback",
+ "urg-urc",
+]
+
+[[package]]
 name = "urg-resources"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -643,6 +665,12 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "weezl"
+version = "0.1.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
 name = "zip"

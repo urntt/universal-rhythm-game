@@ -49,6 +49,7 @@ pub fn exercise_document(document: &Document) {
         ] {
             if let Ok((converted, _)) = convert(document, target, strategy) {
                 let _ = urg_converter::diff::diff(document, &converted);
+                exercise_drawing(&converted);
                 for writer in WRITERS {
                     if is_valid {
                         write_and_read(writer, &converted, &format!("{target:?} with {strategy:?}"));
@@ -68,6 +69,28 @@ pub fn exercise_document(document: &Document) {
     if is_valid && let Ok((converted, _)) = urg_converter::convert_with(document, Target::Lines, &flicks) {
         for writer in WRITERS {
             write_and_read(writer, &converted, "Lines with flicks for breaks");
+        }
+    }
+}
+
+/// Draws each chart at a few moments: every picture must hold finite numbers only (D341).
+fn exercise_drawing(document: &Document) {
+    const TIMES: [f64; 4] = [-1.0, 0.0, 2.0, 30.0];
+    let is_finite = |svg: &str| !svg.contains("NaN") && !svg.contains("inf");
+    for chart in &document.charts {
+        if let Some(scene) = urg_renderer::lines::LineScene::new(chart) {
+            for at in TIMES {
+                let frame = scene.auto_frame(at);
+                let effects = scene.auto_effects(at, 1.0);
+                let svg = urg_renderer::svg::lines_svg(&frame, &effects, 800.0, 600.0, &[]);
+                assert!(is_finite(&svg), "the judgment lines draw at {at}");
+            }
+        }
+        if let Some(scene) = urg_renderer::ring::RingScene::new(chart, urg_renderer::ring::RingSettings::default()) {
+            for at in TIMES {
+                let svg = urg_renderer::svg::ring_svg(&scene, &scene.auto_frame(at), 800.0);
+                assert!(is_finite(&svg), "the ring draws at {at}");
+            }
         }
     }
 }
