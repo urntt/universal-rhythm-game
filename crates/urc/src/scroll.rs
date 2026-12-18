@@ -118,8 +118,9 @@ impl<'a> Scroll<'a> {
     }
 
     /// The beat after `from` at which the line has scrolled `distance` canvas units from beat 0, or `None` when it
-    /// never gets there, such as when the speed is 0 from then on or `distance` is not a finite number. Where the speed is negative for a while, the line
-    /// can pass the same distance more than once, and the first time after `from` counts.
+    /// never gets there, such as when the speed is 0 from then on or `distance` is not a finite number. Where the
+    /// speed is negative for a while, the line can pass the same distance more than once, and the first time after
+    /// `from` counts.
     pub fn beat_at(&self, distance: f64, from: Rational) -> Option<f64> {
         if !distance.is_finite() {
             return None;
