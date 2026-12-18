@@ -74,6 +74,14 @@ fn functions_work_out_their_values() {
     close("smoothstep(0, 1, 2) + smoothstep(1, 1, 1)", 2.0);
     close("if(p > 0.25, 1, 2)", 1.0);
     close("if(0, 1, 2)", 2.0);
+    close("tan(pi / 4) + asin(1) * 2 / pi + acos(1) + atan(1) * 4 / pi", 3.0);
+}
+
+#[test]
+fn numbers_take_exponents_with_a_sign() {
+    close("2e-1 + 1E+1 + 1e0", 11.2);
+    // An `e` with no digits after it is not part of the number.
+    assert!(Expression::parse("2e").error().is_some());
 }
 
 #[test]
@@ -149,6 +157,20 @@ fn mistakes_say_where_they_are() {
             expected: "one value"
         })
     );
+    for (source, name, expected) in [
+        ("atan2(1)", "atan2", "two values"),
+        ("lerp(1, 2)", "lerp", "three values"),
+    ] {
+        assert_eq!(
+            error(source),
+            Some(ExpressionError::Arity { at: 0, name, expected }),
+            "{source}"
+        );
+    }
+    assert!(matches!(
+        error("min(1 2)"),
+        Some(ExpressionError::Unexpected { at: 6, .. })
+    ));
     assert_eq!(
         error("max()"),
         Some(ExpressionError::Arity {

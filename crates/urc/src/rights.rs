@@ -461,6 +461,68 @@ mod tests {
     }
 
     #[test]
+    fn every_licence_has_a_name_permissions_and_a_page_where_it_has_one() {
+        use License::{AllRightsReserved, Cc0, CcBy, CcByNc, CcByNcNd, CcByNcSa, CcByNd, CcBySa, Custom};
+        // Name, commercial use, changes, share-alike, passing on, and the 4.0 page's path.
+        let table = [
+            (Cc0, "CC0", true, true, false, true, Some("publicdomain/zero/1.0")),
+            (CcBy, "CC BY", true, true, false, true, Some("licenses/by/4.0")),
+            (CcBySa, "CC BY-SA", true, true, true, true, Some("licenses/by-sa/4.0")),
+            (CcByNc, "CC BY-NC", false, true, false, true, Some("licenses/by-nc/4.0")),
+            (
+                CcByNcSa,
+                "CC BY-NC-SA",
+                false,
+                true,
+                true,
+                true,
+                Some("licenses/by-nc-sa/4.0"),
+            ),
+            (CcByNd, "CC BY-ND", true, false, false, true, Some("licenses/by-nd/4.0")),
+            (
+                CcByNcNd,
+                "CC BY-NC-ND",
+                false,
+                false,
+                false,
+                true,
+                Some("licenses/by-nc-nd/4.0"),
+            ),
+            (
+                AllRightsReserved,
+                "All rights reserved",
+                false,
+                false,
+                false,
+                false,
+                None,
+            ),
+            (Custom, "Custom", true, true, false, true, None),
+        ];
+        for (licence, name, commercial, changes, share_alike, redistribution, page) in table {
+            assert_eq!(licence.name(), name);
+            assert_eq!(
+                (
+                    licence.allows_commercial_use(),
+                    licence.allows_changes(),
+                    licence.is_share_alike(),
+                    licence.allows_redistribution()
+                ),
+                (commercial, changes, share_alike, redistribution),
+                "{name}"
+            );
+            let expected = page.map(|path| format!("https://creativecommons.org/{path}/"));
+            assert_eq!(licence.url(DEFAULT_CC_VERSION), expected, "{name}");
+        }
+        // CC0 has one version; the others take the one given.
+        assert_eq!(Cc0.url("3.0"), Cc0.url("4.0"));
+        assert_eq!(
+            CcBy.url("3.0").as_deref(),
+            Some("https://creativecommons.org/licenses/by/3.0/")
+        );
+    }
+
+    #[test]
     fn the_default_covers_what_has_no_rights() {
         let credits = credits(&document());
         assert_eq!(credits.len(), 4);
