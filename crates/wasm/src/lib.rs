@@ -211,6 +211,12 @@ pub enum ApiError {
     /// A bar or beat does not fit under the chart's time signatures (D240).
     #[error("the bar position does not fit: {0}")]
     Bar(urg_core::RationalError),
+    /// A key is not 1 to 8 (D244).
+    #[error(transparent)]
+    Key(#[from] urg_urc::ring::InvalidKey),
+    /// A stroke is not a JSON array of `[x, y]` points (D244).
+    #[error("invalid stroke: {0}")]
+    Stroke(serde_json::Error),
     /// Placing other difficulties' notes over a chart failed (D176).
     #[error(transparent)]
     Overlay(#[from] urg_editor::overlay::OverlayError),
@@ -4850,6 +4856,22 @@ pub fn snap_beat(beat: &str, divisions: u32) -> Result<urg_core::Rational, ApiEr
 /// As [`snap_beat`].
 pub fn step_beat(beat: &str, divisions: u32, steps: i64) -> Result<urg_core::Rational, ApiError> {
     Ok(urg_editor::snap::Grid::new(divisions)?.step(snap_beat_text(beat)?, steps)?)
+}
+
+/// The slide segments from key `start` (1 to 8) that `stroke`, a JSON array of `[x, y]` points in ring
+/// coordinates, could mean, best first (`urg_editor::draw::fit_slide`, D244).
+///
+/// # Errors
+///
+/// [`ApiError::Key`] for a key outside 1 to 8 and [`ApiError::Stroke`] for a stroke that cannot be read.
+pub fn fit_slide(start: u8, stroke: &str) -> Result<Vec<urg_editor::draw::SlideFit>, ApiError> {
+    let start = urg_urc::ring::Key::new(start)?;
+    let points: Vec<[f64; 2]> = serde_json::from_str(stroke).map_err(ApiError::Stroke)?;
+    let points: Vec<urg_urc::geometry::Point> = points
+        .into_iter()
+        .map(|[x, y]| urg_urc::geometry::Point { x, y })
+        .collect();
+    Ok(urg_editor::draw::fit_slide(start, &points))
 }
 
 /// Where the drag `drag`, JSON `{origin, units_per_beat, grid}`, puts the held note after the pointer moved

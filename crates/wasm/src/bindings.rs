@@ -939,6 +939,29 @@ pub fn compare_versions(older: &str, newer: &str) -> Result<String, JsError> {
     serde_json::to_string(&changes).map_err(|error| js_error(&error.into()))
 }
 
+/// The key (1 to 8) nearest to the point `(x, y)` in ring coordinates, a unit circle with `y` upwards (D244), for
+/// the key a tap or slide starts on.
+#[wasm_bindgen(js_name = nearestKey)]
+pub fn nearest_key(x: f64, y: f64) -> u8 {
+    urg_editor::draw::nearest_key(urg_urc::geometry::Point { x, y }).number()
+}
+
+/// The touch area, such as `"B3"` or `"C"`, under the point `(x, y)` in ring coordinates (D244).
+#[wasm_bindgen(js_name = touchAreaAt)]
+pub fn touch_area_at(x: f64, y: f64) -> String {
+    urg_editor::draw::touch_area_at(urg_urc::geometry::Point { x, y }).to_string()
+}
+
+/// The slide segments from key `start` that `stroke`, a JSON array of `[x, y]` points in ring coordinates drawn
+/// from that key, could mean, as a JSON array of `{segment, distance}` best first (D244). `segment` is a URC slide
+/// segment and `distance` the average distance between the stroke and its path in ring radii. Throws for a key
+/// outside 1 to 8 or a stroke that cannot be read.
+#[wasm_bindgen(js_name = fitSlide)]
+pub fn fit_slide(start: u8, stroke: &str) -> Result<String, JsError> {
+    let fits = crate::fit_slide(start, stroke).map_err(|error| js_error(&error))?;
+    serde_json::to_string(&fits).map_err(|error| js_error(&error.into()))
+}
+
 /// `beat`, such as `"0.3"` or `"5/3"`, moved to the nearest line of a grid of `divisions` parts per beat (D178),
 /// as a beat string such as `"1/4"`. 4 is sixteenth notes in 4/4 and 3 eighth-note triplets; a beat halfway
 /// between two lines goes to the later one and a beat before 0 goes to 0. Throws for a beat that cannot be read

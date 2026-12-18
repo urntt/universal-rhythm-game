@@ -251,6 +251,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 编辑一个难度时，可以叠加显示其他难度的音符，对照节奏和手法，比如检查 Expert 的配置是否沿着 Master 的节奏简化。叠加的音符只供参考，不能选中或修改。各难度通常共用 BPM 和时间偏移，音符叠在相同的拍位上；某个难度单独改过 BPM 或偏移时，按音频中实际听到的时间对齐。使用另一首音乐的难度会单独标出，因为它的音符与当前听到的音乐对不上。
 
+## 用手指画 Slide 和选择触摸区
+
+在圆环式编辑区放置音符时，点按处离哪个键位最近，音符就放在哪个键位；放置 Touch 时选中离点按处最近的触摸区。画 Slide 时，从起点键位按住拖动画出路径，松开后放置与笔画最接近的形状，其他相近的形状列为备选，可以一键换成。可选的形状有直线、沿外圈的弧线（包括绕一整圈）、经过中心的折返和在相隔两键处转折的 `V` 形；环绕中心和折线形状需要在属性面板中选择。连续的 Slide 按段画，每段从上一段的终点开始。
+
 ## 用 Simai 文本编辑谱面
 
 圆环式谱面可以直接编辑 Simai 文本。文本与导出的 `maidata.txt` 中该难度 `&inote_N=` 之后的内容相同，包括 BPM、拍号、注释和结束标记 `E`。改完后整段文本作为一步编辑生效，一次撤销即可还原；时间偏移和其他难度不受影响。没改的音符和原地改过的音符（如改了长度的 Hold）保持选中，写错的地方按行列标出，读不懂的音符会保留原文。
@@ -831,6 +835,10 @@ A chart can record time signature changes, such as 3/4 from beat 16 on. Time sig
 ## Edit against other difficulties
 
 While editing one difficulty, you can show the notes of other difficulties over it to compare rhythms and patterns, for example to check that Expert simplifies Master's rhythm. The overlaid notes are for reference only and cannot be selected or changed. Difficulties usually share the BPM and offset, so their notes sit on the same beats; a difficulty with its own BPM or offset is lined up by the time you hear in the audio. A difficulty that uses other music is marked, because its notes do not match the music you hear.
+
+## Draw slides and pick touch areas with your finger
+
+When you place a note on the ring, it goes on the key nearest to where you tap; a touch note goes in the nearest touch area. To draw a slide, hold on its start key and drag along the path. When you let go, the shape closest to your stroke is placed, and the other close shapes are offered so you can switch with one tap. The shapes you can draw are straight lines, arcs along the outer ring (including a full circle), turns through the center, and `V` shapes that turn two keys away; loops around the center and zigzags are picked in the properties panel. Chained slides are drawn one segment at a time, each from the end of the last.
 
 ## Edit a chart as Simai text
 

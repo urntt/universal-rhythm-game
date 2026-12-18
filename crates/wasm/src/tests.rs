@@ -2655,3 +2655,13 @@ fn charts_say_where_their_bars_are() {
     assert!(matches!(chart.bar_lines(None, "x", "1"), Err(ApiError::SnapBeat(_))));
     assert_eq!(chart.bar_start(None, -1).expect("a beat"), beat("-7/2"));
 }
+
+#[test]
+fn strokes_become_slide_segments() {
+    let stroke = "[[0.3827, 0.9239], [0, 0], [-0.3827, -0.9239]]";
+    let fits = crate::fit_slide(1, stroke).expect("the stroke reads");
+    assert_eq!(fits[0].segment.end.number(), 5);
+    assert_eq!(fits[0].segment.shape, urg_urc::ring::SlideShape::Straight);
+    assert!(matches!(crate::fit_slide(9, stroke), Err(ApiError::Key(_))));
+    assert!(matches!(crate::fit_slide(1, "[1, 2]"), Err(ApiError::Stroke(_))));
+}

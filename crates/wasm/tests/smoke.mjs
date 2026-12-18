@@ -810,6 +810,11 @@ assert.equal(JSON.parse(overlaid.preview(benchView, "playback", JSON.stringify({
 assert.throws(() => overlaid.preview(benchView, "watch"), /invalid workbench view/);
 assert.throws(() => overlaid.preview(benchView, "play", JSON.stringify({ from: "at", seconds: -1 })), /preview start/);
 assert.equal(urg.snapBeat("0.3", 4), "1/4");
+assert.equal(urg.nearestKey(0.38, 0.92), 1);
+assert.equal(urg.touchAreaAt(0, 0), "C");
+const fits = JSON.parse(urg.fitSlide(1, "[[0.3827, 0.9239], [0, 0], [-0.3827, -0.9239]]"));
+assert.equal(fits[0].segment.end, 5);
+assert.throws(() => urg.fitSlide(9, "[]"), /key/);
 assert.equal(urg.stepBeat("0.3", 4, -1), "1/4");
 assert.equal(urg.dragBeat(JSON.stringify({ origin: "2", units_per_beat: 100, grid: 4 }), 60, true), "17/8");
 assert.equal(urg.finestDivision(["1/2", "1/3"]), 6);
