@@ -1010,12 +1010,11 @@ impl Chart {
     pub fn keyframes(&self, track: &str, chart: Option<&str>) -> Result<Vec<KeyframeView>, ApiError> {
         let track: urg_editor::keyframes::TrackRef = serde_json::from_str(track).map_err(ApiError::KeyframeJson)?;
         let events = urg_editor::keyframes::track_events(self.chart(chart)?, track)?;
-        let values = urg_urc::animation::Track::new(events);
         Ok(urg_editor::keyframes::keyframes(events)
             .into_iter()
             .map(|beat| KeyframeView {
                 beat,
-                value: values.value(beat, false),
+                value: urg_editor::keyframes::value_at(events, beat),
             })
             .collect())
     }
@@ -4173,12 +4172,12 @@ pub fn effect_chain(effects: &str, sample_rate: u32, channels: u16) -> Result<ur
 }
 
 /// A keyframe of a line animation, as [`Chart::keyframes`] gives it (D247).
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct KeyframeView {
     /// The beat, as a fraction string such as `"3/2"`.
     pub beat: urg_core::Rational,
-    /// The value from the keyframe on, `None` when the events do not hold numbers.
-    pub value: Option<f64>,
+    /// The value from the keyframe on: a number, a color as `[r, g, b]` or a text (D264).
+    pub value: Option<urg_urc::line::EventValue>,
 }
 
 /// Where a note would go for a pointer, as [`Chart::line_spot_at`] gives it (D246).

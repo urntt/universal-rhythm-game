@@ -3,6 +3,7 @@ use std::path::Path;
 
 use urg_converter::{ConversionError, FlickMapping, Options, Strategy, Target};
 use urg_core::Location;
+use urg_urc::line::EventValue;
 use urg_urc::package;
 
 use crate::{
@@ -2716,12 +2717,30 @@ fn keyframes_are_edited_on_a_line_animation() {
         .expect("the value");
     let after = chart.keyframes(&track, None).expect("the keyframes");
     assert_eq!(after.len(), 3);
-    assert_eq!(after[1].value, Some(20.0));
+    assert_eq!(after[1].value, Some(EventValue::Number(20.0)));
     chart.undo();
     assert_eq!(
         chart.keyframes(&track, None).expect("the keyframes")[1].value,
-        Some(10.0)
+        Some(EventValue::Number(10.0))
     );
+    let colors = format!(r#"{{"line": {id}, "property": "color"}}"#);
+    chart
+        .edit_keyframe(
+            "Red",
+            &colors,
+            r#"{"action": "insert", "beat": "2", "value": [255, 0, 0]}"#,
+            None,
+        )
+        .expect("the color");
+    assert_eq!(
+        chart.keyframes(&colors, None).expect("the keyframes")[0].value,
+        Some(EventValue::Color([255, 0, 0]))
+    );
+    assert!(matches!(
+        chart.edit_keyframe("Wrong", &colors, r#"{"action": "set", "beat": "2", "value": 1}"#, None),
+        Err(ApiError::Keyframe(_))
+    ));
+    chart.undo();
     chart
         .edit_keyframe(
             "Ease in",

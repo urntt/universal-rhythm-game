@@ -260,6 +260,14 @@ assert.throws(
 assert.throws(() => posed.editKeyframe("Bad", speedTrack, "{}"), /invalid keyframe edit/);
 const scaleTrack = JSON.stringify({ line: JSON.parse(posed.linePoses(0))[0].id, layer: 1, property: "scale_x" });
 assert.throws(() => posed.keyframes(scaleTrack), /scale_x animation has no layers/);
+const textTrack = JSON.stringify({ line: JSON.parse(posed.linePoses(0))[0].id, property: "text" });
+posed.editKeyframe("Go", textTrack, JSON.stringify({ action: "insert", beat: "1", value: "Go" }));
+assert.equal(JSON.parse(posed.keyframes(textTrack))[0].value, "Go");
+assert.throws(
+    () => posed.editKeyframe("Bad", textTrack, JSON.stringify({ action: "set", beat: "1", value: [1, 2, 3] })),
+    /holds text/,
+);
+assert.equal(posed.undo(), "Go");
 const [firstLine, secondLine] = JSON.parse(posed.linePoses(1));
 posed.reparentLine("Free", secondLine.id, undefined, 1);
 const freed = JSON.parse(posed.linePoses(1))[1];

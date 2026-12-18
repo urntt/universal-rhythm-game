@@ -2491,9 +2491,11 @@ impl JsChart {
     /// Applies a keyframe edit to one animation of a judgment line in the chart with the ID `chart`, or the first
     /// chart, as one undoable step called `label` (D247). `track` is JSON
     /// `{line, layer?, judge?, property}`, with `property` one of `move_x`, `move_y`, `rotate`, `alpha` and `speed`,
-    /// `layer` the index of the event layer (0 when left out) and `judge` true for the line's judge layers. `action`
-    /// is JSON `{action, beat, ...}`: `split` makes a keyframe without changing any value, `insert` makes one with
-    /// `value`, `set` changes the `value` at one, `move` moves one `to` another beat and `remove` takes one out.
+    /// or `scale_x`, `scale_y`, `incline`, `color` and `text`, which have no layers, `layer` the index of the event
+    /// layer (0 when left out) and `judge` true for the line's judge layers. `action` is JSON `{action, beat, ...}`:
+    /// `split` makes a keyframe without changing any value, `insert` makes one with `value`, `set` changes the
+    /// `value` at one, `move` moves one `to` another beat and `remove` takes one out. A value is a number, a color as
+    /// `[r, g, b]` or a text, as the property holds (D264).
     /// Beats are fraction strings such as `"3/2"`. Throws when the JSON can't be read or the edit cannot be made.
     #[wasm_bindgen(js_name = editKeyframe)]
     pub fn edit_keyframe(

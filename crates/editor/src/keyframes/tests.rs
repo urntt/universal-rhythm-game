@@ -1,6 +1,6 @@
 use urg_core::Rational;
 use urg_urc::Extensions;
-use urg_urc::animation::Track;
+use urg_urc::animation::{ColorTrack, Track};
 use urg_urc::line::{Easing, EasingCurve, Event, EventValue};
 
 use super::{
@@ -253,7 +253,7 @@ fn scale_and_incline_are_edited_without_layers() {
         tilted,
         Action::Insert {
             beat: beat(1),
-            value: 30.0,
+            value: EventValue::Number(30.0),
         },
     )
     .expect("the insert");
@@ -273,4 +273,142 @@ fn scale_and_incline_are_edited_without_layers() {
         KeyframeError::NotLayered(Property::ScaleY).to_string(),
         "the scale_y animation has no layers: name layer 0 of the drawn layers"
     );
+}
+
+fn valued(start: i32, end: i32, from: EventValue, to: EventValue, curve: EasingCurve) -> Event {
+    Event {
+        from,
+        to,
+        ..event(start, end, 0.0, 0.0, curve)
+    }
+}
+
+#[test]
+fn color_events_split_where_their_color_is() {
+    let black_to_white = |curve| {
+        vec![valued(
+            0,
+            4,
+            EventValue::Color([0, 0, 0]),
+            EventValue::Color([255, 100, 10]),
+            curve,
+        )]
+    };
+    let mut events = black_to_white(EasingCurve::Linear);
+    let middle = super::split_value(&mut events, beat(1)).expect("the event splits");
+    assert_eq!(middle, EventValue::Color([64, 25, 3]));
+    assert_eq!((&events[0].to, &events[1].from), (&middle, &middle));
+    // An eased curve keeps its shape through the easing ranges, off by at most the rounding.
+    let mut eased = black_to_white(EasingCurve::QuadIn);
+    let before: Vec<_> = (0..=32)
+        .map(|eighth| ColorTrack::new(&eased).value(Rational::new(eighth, 8).expect("a beat")))
+        .collect();
+    super::split_value(&mut eased, beat(3)).expect("the event splits");
+    for (eighth, before) in (0..=32).zip(before) {
+        let after = ColorTrack::new(&eased).value(Rational::new(eighth, 8).expect("a beat"));
+        for (a, b) in before.expect("a color").into_iter().zip(after.expect("a color")) {
+            assert!((a - b).abs() <= 0.5 + 1e-9, "{a} and {b} at {eighth}/8");
+        }
+    }
+    // Numbers only.
+    assert!(matches!(
+        split(&mut eased, beat(2)),
+        Err(KeyframeError::NotNumber { .. })
+    ));
+    assert_eq!(super::value_at(&events, beat(1)), Some(EventValue::Color([64, 25, 3])));
+}
+
+#[test]
+fn text_events_split_only_where_the_text_holds() {
+    let text = |from: &str, to: &str| {
+        vec![valued(
+            0,
+            4,
+            EventValue::Text(from.to_owned()),
+            EventValue::Text(to.to_owned()),
+            EasingCurve::Linear,
+        )]
+    };
+    let mut holds = text("left", "right");
+    assert_eq!(
+        super::split_value(&mut holds, beat(2)),
+        Ok(EventValue::Text("left".to_owned()))
+    );
+    assert_eq!(holds.len(), 2);
+    for changing in [text("", "Hello"), text("Hello", "Hello world"), text("%P%1", "%P%9")] {
+        let mut events = changing.clone();
+        assert!(matches!(
+            super::split_value(&mut events, beat(2)),
+            Err(KeyframeError::TextChanges { .. })
+        ));
+        assert_eq!(events, changing);
+    }
+    // At its ends and in the gaps any text event takes a keyframe.
+    let mut typed = text("", "Hello");
+    super::insert_value(&mut typed, beat(6), EventValue::Text("Bye".to_owned())).expect("a keyframe after");
+    assert_eq!(
+        super::value_at(&typed, beat(6)),
+        Some(EventValue::Text("Bye".to_owned()))
+    );
+    assert_eq!(
+        super::set_value(&mut typed, beat(4), EventValue::Number(1.0)),
+        Err(KeyframeError::WrongKind { expected: "text" })
+    );
+}
+
+#[test]
+fn color_and_text_tracks_take_only_their_kind_of_value() {
+    let line: urg_urc::line::JudgeLine = serde_json::from_value(serde_json::json!({ "id": 3 })).expect("a line");
+    let mut chart = urg_urc::document::Chart::new("master", beat(120));
+    chart.lines = Some(urg_urc::line::LinePlayfield {
+        lines: vec![line],
+        ..Default::default()
+    });
+    let track = TrackRef {
+        line: urg_urc::id::ObjectId(3),
+        layer: 0,
+        judge: false,
+        property: Property::Color,
+    };
+    let action: Action =
+        serde_json::from_str(r#"{"action": "insert", "beat": "1", "value": [255, 0, 0]}"#).expect("a color insert");
+    let edited = edit_line(&chart, track, action).expect("the insert");
+    assert_eq!(edited.extended.color.len(), 1);
+    let text = TrackRef {
+        property: Property::Text,
+        ..track
+    };
+    let action: Action =
+        serde_json::from_str(r#"{"action": "insert", "beat": "1", "value": "Go"}"#).expect("a text insert");
+    assert_eq!(
+        edit_line(&chart, text, action).expect("the insert").extended.text.len(),
+        1
+    );
+    assert_eq!(
+        edit_line(
+            &chart,
+            text,
+            Action::Insert {
+                beat: beat(1),
+                value: EventValue::Color([1, 2, 3]),
+            },
+        ),
+        Err(KeyframeError::WrongKind { expected: "text" })
+    );
+    assert_eq!(
+        edit_line(
+            &chart,
+            TrackRef {
+                property: Property::ScaleX,
+                ..track
+            },
+            Action::Insert {
+                beat: beat(1),
+                value: EventValue::Text("x".to_owned()),
+            },
+        ),
+        Err(KeyframeError::WrongKind { expected: "numbers" })
+    );
+    assert!(Property::Color.is_extended() && Property::Text.is_extended());
+    assert_eq!((Property::Color.name(), Property::Text.kind()), ("color", "text"));
 }

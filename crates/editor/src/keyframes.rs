@@ -17,7 +17,9 @@
 //!   (D249).
 //!
 //! Besides the five properties of each event layer, the line's horizontal and vertical scale and its incline can be
-//! edited the same way (D251). They are not layered, so their tracks name layer 0 of the drawn layers.
+//! edited the same way (D251). They are not layered, so their tracks name layer 0 of the drawn layers. So can the
+//! line's color and text (D264), through [`split_value`], [`insert_value`] and [`set_value`]: a color is cut where
+//! it is, rounded to whole channels, and a text event only where its text holds.
 //!
 //! Events are kept sorted by start. Animations whose events overlap are edited at every event that starts or ends at
 //! the beat, as RPE stores them, though the later event decides the value where they overlap.
@@ -40,7 +42,7 @@
 use serde::Deserialize;
 use urg_core::{Rational, RationalError};
 use urg_urc::Extensions;
-use urg_urc::animation::Track;
+use urg_urc::animation::{ColorTrack, TextTrack, Track};
 use urg_urc::document::Chart;
 use urg_urc::id::ObjectId;
 use urg_urc::line::{Easing, EasingCurve, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine};
@@ -73,6 +75,21 @@ pub enum KeyframeError {
         start: Rational,
         /// Where it ends.
         end: Rational,
+    },
+    /// The text event to split changes letter by letter or counts numbers, so it cannot be cut without changing
+    /// the text shown.
+    #[error("the text event from beat {start} to {end} changes as it goes and cannot be split")]
+    TextChanges {
+        /// Where the event starts.
+        start: Rational,
+        /// Where it ends.
+        end: Rational,
+    },
+    /// The value is not the kind of value the animation holds.
+    #[error("the animation holds {expected}")]
+    WrongKind {
+        /// `numbers`, `colors` or `text`.
+        expected: &'static str,
     },
     /// No event that lasts starts at the beat, so there is no easing to change there.
     #[error("no event starts at beat {0}")]
@@ -108,45 +125,61 @@ pub fn keyframes(events: &[Event]) -> Vec<Rational> {
     beats
 }
 
+/// Makes a keyframe at `beat` in an animation of numbers without changing its value anywhere, and returns the value
+/// there; [`split_value`] for any animation. A beat that already is a keyframe changes nothing.
+///
+/// # Errors
+///
+/// Returns [`KeyframeError::NotNumber`] when an event does not hold numbers, and the errors of [`split_value`].
+pub fn split(events: &mut Vec<Event>, beat: Rational) -> Result<f64, KeyframeError> {
+    if let Some(event) = events
+        .iter()
+        .find(|event| number(&event.from).is_none() || number(&event.to).is_none())
+    {
+        return Err(KeyframeError::NotNumber {
+            start: event.start,
+            end: event.end,
+        });
+    }
+    Ok(number(&split_value(events, beat)?).unwrap_or_default())
+}
+
 /// Makes a keyframe at `beat` without changing the animation's value anywhere, and returns the value there. A beat
 /// that already is a keyframe changes nothing.
+///
+/// A color event is cut where its color is at `beat`, each channel rounded to a whole number, so the halves may be
+/// off by half a step (D264). A text event can only be cut where its text holds, as Phira shows it
+/// ([`urg_urc::animation::tween_text`]): when neither text is empty or starts with the other and neither counts
+/// numbers with `%P%`.
 ///
 /// # Errors
 ///
 /// Returns [`KeyframeError::Empty`] for an animation without events, [`KeyframeError::Expression`],
-/// [`KeyframeError::LevelPiece`] or [`KeyframeError::NotNumber`] when the event to cut cannot be cut exactly, and
-/// [`KeyframeError::Beat`] when the share of the event before `beat` overflows.
-pub fn split(events: &mut Vec<Event>, beat: Rational) -> Result<f64, KeyframeError> {
+/// [`KeyframeError::LevelPiece`] or [`KeyframeError::TextChanges`] when the event to cut cannot be cut exactly,
+/// [`KeyframeError::WrongKind`] when its two ends hold different kinds of value, and [`KeyframeError::Beat`] when
+/// the share of the event before `beat` overflows.
+pub fn split_value(events: &mut Vec<Event>, beat: Rational) -> Result<EventValue, KeyframeError> {
     events.sort_by_key(|event| event.start);
     if events.is_empty() {
         return Err(KeyframeError::Empty);
     }
     if is_keyframe(events, beat) {
-        return Ok(value(events, beat));
+        return value_at(events, beat).ok_or(KeyframeError::Empty);
     }
     let started = events.partition_point(|event| event.start <= beat);
     let Some(index) = started.checked_sub(1) else {
         // Before the first event its start value holds.
         let first = &events[0];
-        let held = number(&first.from).ok_or(KeyframeError::NotNumber {
-            start: first.start,
-            end: first.end,
-        })?;
-        events.insert(0, constant(beat, first.start, held));
+        let held = first.from.clone();
+        events.insert(0, constant(beat, first.start, held.clone()));
         return Ok(held);
     };
     let event = &events[index];
-    let (Some(from), Some(to)) = (number(&event.from), number(&event.to)) else {
-        return Err(KeyframeError::NotNumber {
-            start: event.start,
-            end: event.end,
-        });
-    };
     if event.end < beat {
         // In a gap the last value holds until the next event.
-        let end = event.end;
-        events.insert(index + 1, constant(end, beat, to));
-        return Ok(to);
+        let (end, held) = (event.end, event.to.clone());
+        events.insert(index + 1, constant(end, beat, held.clone()));
+        return Ok(held);
     }
     if event.easing.expression.is_some() {
         return Err(KeyframeError::Expression {
@@ -156,7 +189,34 @@ pub fn split(events: &mut Vec<Event>, beat: Rational) -> Result<f64, KeyframeErr
     }
     let length = event.end.checked_sub(event.start)?;
     let share = beat.checked_sub(event.start)?.checked_div(length)?.to_f64();
-    let middle = from + (to - from) * event.easing.apply_over(share, length.to_f64());
+    let eased = event.easing.apply_over(share, length.to_f64());
+    let middle = match (&event.from, &event.to) {
+        (EventValue::Number(from), EventValue::Number(to)) => EventValue::Number(from + (to - from) * eased),
+        (EventValue::Color(from), EventValue::Color(to)) => EventValue::Color(std::array::from_fn(|channel| {
+            let (a, b) = (f64::from(from[channel]), f64::from(to[channel]));
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "the channel is clamped to 0–255 first"
+            )]
+            let channel = (a + (b - a) * eased).clamp(0.0, 255.0).round() as u8;
+            channel
+        })),
+        (EventValue::Text(from), EventValue::Text(to)) => {
+            if !text_holds(from, to) {
+                return Err(KeyframeError::TextChanges {
+                    start: event.start,
+                    end: event.end,
+                });
+            }
+            EventValue::Text(from.clone())
+        }
+        _ => {
+            return Err(KeyframeError::WrongKind {
+                expected: kind_name(&event.from),
+            });
+        }
+    };
     let [low, high] = event.easing.range.unwrap_or([0.0, 1.0]);
     let cut = low + (high - low) * share;
     let exact = event.easing.curve != EasingCurve::Linear || event.easing.bezier.is_some();
@@ -175,9 +235,9 @@ pub fn split(events: &mut Vec<Event>, beat: Rational) -> Result<f64, KeyframeErr
     let mut before = event.clone();
     let mut after = event.clone();
     before.end = beat;
-    before.to = EventValue::Number(middle);
+    before.to = middle.clone();
     after.start = beat;
-    after.from = EventValue::Number(middle);
+    after.from = middle.clone();
     if exact {
         before.easing.range = Some([low, cut]);
         after.easing.range = Some([cut, high]);
@@ -187,6 +247,17 @@ pub fn split(events: &mut Vec<Event>, beat: Rational) -> Result<f64, KeyframeErr
     Ok(middle)
 }
 
+/// Whether Phira shows `from` all the way through a text event to `to`, so the event can be cut anywhere.
+fn text_holds(from: &str, to: &str) -> bool {
+    const MARKER: &str = "%P%";
+    !from.is_empty()
+        && !to.is_empty()
+        && !from.contains(MARKER)
+        && !to.contains(MARKER)
+        && !to.starts_with(from)
+        && !from.starts_with(to)
+}
+
 /// Makes a keyframe at `beat` with `value`: on an empty animation, one event that holds `value`; otherwise
 /// [`split`] and then [`set`].
 ///
@@ -194,12 +265,23 @@ pub fn split(events: &mut Vec<Event>, beat: Rational) -> Result<f64, KeyframeErr
 ///
 /// Returns the errors of [`split`], other than [`KeyframeError::Empty`].
 pub fn insert(events: &mut Vec<Event>, beat: Rational, value: f64) -> Result<(), KeyframeError> {
+    insert_value(events, beat, EventValue::Number(value))
+}
+
+/// [`insert`] for a value of any kind, such as a color or a text.
+///
+/// # Errors
+///
+/// Returns [`KeyframeError::WrongKind`] when the animation holds another kind of value, and the errors of
+/// [`split_value`], other than [`KeyframeError::Empty`].
+pub fn insert_value(events: &mut Vec<Event>, beat: Rational, value: EventValue) -> Result<(), KeyframeError> {
     if events.is_empty() {
         events.push(constant(beat, beat, value));
         return Ok(());
     }
-    split(events, beat)?;
-    set(events, beat, value)
+    same_kind(events, &value)?;
+    split_value(events, beat)?;
+    set_value(events, beat, value)
 }
 
 /// Sets the value at the keyframe at `beat`: every event ending there ends at `value` and every event starting there
@@ -209,18 +291,73 @@ pub fn insert(events: &mut Vec<Event>, beat: Rational, value: f64) -> Result<(),
 ///
 /// Returns [`KeyframeError::NoKeyframe`] when no event starts or ends at `beat`.
 pub fn set(events: &mut [Event], beat: Rational, value: f64) -> Result<(), KeyframeError> {
+    set_value(events, beat, EventValue::Number(value))
+}
+
+/// [`set`] for a value of any kind, such as a color or a text.
+///
+/// # Errors
+///
+/// Returns [`KeyframeError::NoKeyframe`] when no event starts or ends at `beat` and [`KeyframeError::WrongKind`]
+/// when the animation holds another kind of value.
+pub fn set_value(events: &mut [Event], beat: Rational, value: EventValue) -> Result<(), KeyframeError> {
     if !is_keyframe(events, beat) {
         return Err(KeyframeError::NoKeyframe(beat));
     }
+    same_kind(events, &value)?;
     for event in events.iter_mut() {
         if event.end == beat {
-            event.to = EventValue::Number(value);
+            event.to = value.clone();
         }
         if event.start == beat {
-            event.from = EventValue::Number(value);
+            event.from = value.clone();
         }
     }
     Ok(())
+}
+
+/// The value of the animation at `beat` from there on, read as the kind of value its first event holds: numbers as
+/// [`Track`] reads them, colors as [`ColorTrack`] with each channel rounded, and text as [`TextTrack`]. `None` for
+/// an animation without events.
+pub fn value_at(events: &[Event], beat: Rational) -> Option<EventValue> {
+    match &events.first()?.from {
+        EventValue::Number(_) => Track::new(events).value(beat, false).map(EventValue::Number),
+        EventValue::Color(_) => ColorTrack::new(events).value(beat).map(|color| {
+            EventValue::Color(color.map(|channel| {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "channels are already 0–255"
+                )]
+                let channel = channel.round() as u8;
+                channel
+            }))
+        }),
+        EventValue::Text(_) => TextTrack::new(events)
+            .value(beat)
+            .map(|text| EventValue::Text(text.into_owned())),
+    }
+}
+
+/// Fails with [`KeyframeError::WrongKind`] when `value` is not the kind of value the events hold.
+fn same_kind(events: &[Event], value: &EventValue) -> Result<(), KeyframeError> {
+    match events.first() {
+        Some(first) if std::mem::discriminant(&first.from) != std::mem::discriminant(value) => {
+            Err(KeyframeError::WrongKind {
+                expected: kind_name(&first.from),
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// What kind of value `value` is, for [`KeyframeError::WrongKind`].
+fn kind_name(value: &EventValue) -> &'static str {
+    match value {
+        EventValue::Number(_) => "numbers",
+        EventValue::Color(_) => "colors",
+        EventValue::Text(_) => "text",
+    }
 }
 
 /// Moves the keyframe at `beat` to `to`: events ending there end at `to`, events starting there start at it, and
@@ -329,6 +466,10 @@ pub enum Property {
     ScaleY,
     /// [`ExtendedEvents::incline`], which has no layers.
     Incline,
+    /// [`ExtendedEvents::color`], which has no layers and holds colors (D264).
+    Color,
+    /// [`ExtendedEvents::text`], which has no layers and holds text (D264).
+    Text,
 }
 
 impl Property {
@@ -340,7 +481,7 @@ impl Property {
             Self::Rotate => Some(&layer.rotate),
             Self::Alpha => Some(&layer.alpha),
             Self::Speed => Some(&layer.speed),
-            Self::ScaleX | Self::ScaleY | Self::Incline => None,
+            Self::ScaleX | Self::ScaleY | Self::Incline | Self::Color | Self::Text => None,
         }
     }
 
@@ -350,6 +491,8 @@ impl Property {
             Self::ScaleX => Some(&extended.scale_x),
             Self::ScaleY => Some(&extended.scale_y),
             Self::Incline => Some(&extended.incline),
+            Self::Color => Some(&extended.color),
+            Self::Text => Some(&extended.text),
             Self::MoveX | Self::MoveY | Self::Rotate | Self::Alpha | Self::Speed => None,
         }
     }
@@ -365,6 +508,17 @@ impl Property {
             Self::ScaleX => "scale_x",
             Self::ScaleY => "scale_y",
             Self::Incline => "incline",
+            Self::Color => "color",
+            Self::Text => "text",
+        }
+    }
+
+    /// What kind of value the property holds: `numbers`, `colors` or `text`.
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::Color => "colors",
+            Self::Text => "text",
+            _ => "numbers",
         }
     }
 
@@ -382,6 +536,8 @@ impl Property {
             Self::ScaleX => &mut line.extended.scale_x,
             Self::ScaleY => &mut line.extended.scale_y,
             Self::Incline => &mut line.extended.incline,
+            Self::Color => &mut line.extended.color,
+            Self::Text => &mut line.extended.text,
             Self::MoveX => &mut layer_mut(line, track)?.move_x,
             Self::MoveY => &mut layer_mut(line, track)?.move_y,
             Self::Rotate => &mut layer_mut(line, track)?.rotate,
@@ -423,24 +579,24 @@ pub struct TrackRef {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
-    /// [`split`].
+    /// [`split_value`].
     Split {
         /// The beat.
         beat: Rational,
     },
-    /// [`insert`].
+    /// [`insert_value`].
     Insert {
         /// The beat.
         beat: Rational,
-        /// The value.
-        value: f64,
+        /// The value: a number, a color as `[r, g, b]` or a text, as the property holds.
+        value: EventValue,
     },
-    /// [`set`].
+    /// [`set_value`].
     Set {
         /// The beat.
         beat: Rational,
-        /// The value.
-        value: f64,
+        /// The value: a number, a color as `[r, g, b]` or a text, as the property holds.
+        value: EventValue,
     },
     /// [`move_to`].
     Move {
@@ -477,11 +633,19 @@ pub fn edit_line(chart: &Chart, track: TrackRef, action: Action) -> Result<Judge
         .and_then(|playfield| playfield.lines.iter().find(|line| line.id == track.line))
         .cloned()
         .ok_or(KeyframeError::LineNotFound(track.line.0))?;
-    let events = track.property.events(&mut line, track)?;
+    let property = track.property;
+    let events = property.events(&mut line, track)?;
+    if let Action::Insert { value, .. } | Action::Set { value, .. } = &action
+        && kind_name(value) != property.kind()
+    {
+        return Err(KeyframeError::WrongKind {
+            expected: property.kind(),
+        });
+    }
     match action {
-        Action::Split { beat } => split(events, beat).map(drop)?,
-        Action::Insert { beat, value } => insert(events, beat, value)?,
-        Action::Set { beat, value } => set(events, beat, value)?,
+        Action::Split { beat } => split_value(events, beat).map(drop)?,
+        Action::Insert { beat, value } => insert_value(events, beat, value)?,
+        Action::Set { beat, value } => set_value(events, beat, value)?,
         Action::Move { beat, to } => move_to(events, beat, to)?,
         Action::Remove { beat } => remove(events, beat)?,
         Action::Ease { beat, easing } => ease(events, beat, &easing)?,
@@ -527,10 +691,6 @@ fn is_keyframe(events: &[Event], beat: Rational) -> bool {
     events.iter().any(|event| event.start == beat || event.end == beat)
 }
 
-fn value(events: &[Event], beat: Rational) -> f64 {
-    Track::new(events).value(beat, false).unwrap_or_default()
-}
-
 fn number(value: &EventValue) -> Option<f64> {
     match value {
         EventValue::Number(number) => Some(*number),
@@ -547,12 +707,12 @@ fn linear() -> Easing {
     }
 }
 
-fn constant(start: Rational, end: Rational, value: f64) -> Event {
+fn constant(start: Rational, end: Rational, value: EventValue) -> Event {
     Event {
         start,
         end,
-        from: EventValue::Number(value),
-        to: EventValue::Number(value),
+        from: value.clone(),
+        to: value,
         easing: linear(),
         extensions: Extensions::new(),
     }
