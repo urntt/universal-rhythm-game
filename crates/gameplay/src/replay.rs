@@ -10,6 +10,10 @@
 //! and a key (1 to 8) for [`crate::ring::KeyJudge`]. Inputs serialize as JSON objects with a `kind` of `press`,
 //! `release` or `resume`.
 //!
+//! Touches on a judgment-line chart are inputs of their own kind, [`Touch`], for [`crate::falling::TouchJudge`]:
+//! [`play_touches`] gives them to a judge and [`humanize_touches`] moves auto play's touches as [`humanize`] moves
+//! key inputs (D289).
+//!
 //! ```
 //! use urg_gameplay::replay::{Input, Recorder, play};
 //! use urg_gameplay::ring::{JudgeMode, KeyJudge, Schemes};
@@ -398,6 +402,146 @@ fn set_at(input: &mut Input, time: f64) {
     match input {
         Input::Press { at, .. } | Input::Release { at, .. } | Input::Resume { at, .. } => *at = time,
     }
+}
+
+/// One touch input of a run on a judgment-line chart, for [`crate::falling::TouchJudge`] (D289). Positions are canvas
+/// points of the chart's lines, `y` up, and times are song seconds. Touches serialize as JSON objects with a `kind`
+/// of `down`, `move` or `up`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Touch {
+    /// Touch `id` goes down at `x`, `y`, as [`crate::falling::TouchJudge::touch_down`].
+    Down {
+        /// The touch, as the host numbers its touches.
+        id: u64,
+        /// The song time in seconds.
+        at: f64,
+        /// The horizontal canvas position.
+        x: f64,
+        /// The vertical canvas position, up.
+        y: f64,
+    },
+    /// Touch `id` moves to `x`, `y`, as [`crate::falling::TouchJudge::touch_move`]; a touch that is not down starts
+    /// to be held there without a new touch, as when play picks up after a pause.
+    Move {
+        /// The touch, as the host numbers its touches.
+        id: u64,
+        /// The song time in seconds.
+        at: f64,
+        /// The horizontal canvas position.
+        x: f64,
+        /// The vertical canvas position, up.
+        y: f64,
+    },
+    /// Touch `id` leaves the screen, as [`crate::falling::TouchJudge::touch_up`].
+    Up {
+        /// The touch, as the host numbers its touches.
+        id: u64,
+        /// The song time in seconds.
+        at: f64,
+    },
+}
+
+impl Touch {
+    /// The song time of the touch input.
+    #[must_use]
+    pub fn at(&self) -> f64 {
+        match self {
+            Self::Down { at, .. } | Self::Move { at, .. } | Self::Up { at, .. } => *at,
+        }
+    }
+
+    /// The touch the input is about.
+    #[must_use]
+    pub fn id(&self) -> u64 {
+        match self {
+            Self::Down { id, .. } | Self::Move { id, .. } | Self::Up { id, .. } => *id,
+        }
+    }
+
+    fn set_at(&mut self, time: f64) {
+        match self {
+            Self::Down { at, .. } | Self::Move { at, .. } | Self::Up { at, .. } => *at = time,
+        }
+    }
+}
+
+/// Gives `touches` to `judge` in order, as [`play`] gives key inputs. It does not finish the judge.
+///
+/// # Errors
+///
+/// Returns [`ReplayError`] for the first touch input the judge refuses; the ones before it have been played.
+pub fn play_touches(judge: &mut crate::falling::TouchJudge, touches: &[Touch]) -> Result<(), ReplayError> {
+    for (index, touch) in touches.iter().enumerate() {
+        judge.take(touch).map_err(|source| ReplayError { index, source })?;
+    }
+    Ok(())
+}
+
+/// Moves each stroke of `touches` by a random offset with a normal spread of `spread` song seconds, as [`humanize`]
+/// moves key inputs: given [`crate::falling::TouchJudge::auto_touches`], it plays the chart the way a good player
+/// would, with grades that are not all perfect.
+///
+/// A stroke is one touch from its `down`, or from its first `move` when it was not down, to its `up`, and every input
+/// of a stroke moves by the same offset, so a touch stays down as long as before and moves the same way. Offsets are
+/// cut at [`HUMAN_LIMIT`] times the spread. A stroke never starts before the stroke before it of the same touch ID
+/// ends, so the strokes of a touch keep their order. A spread that is not a finite number above zero moves nothing.
+/// The offsets depend only on `seed` and each stroke's place in the list.
+///
+/// ```
+/// use urg_gameplay::replay::{Touch, humanize_touches};
+///
+/// let touches = [Touch::Down { id: 1, at: 1.0, x: 0.0, y: 0.0 }, Touch::Up { id: 1, at: 1.05 }];
+/// let human = humanize_touches(&touches, 7, 0.01);
+/// assert!((human[0].at() - 1.0).abs() <= 0.025 && (human[1].at() - human[0].at() - 0.05).abs() < 1e-9);
+/// assert_eq!(humanize_touches(&touches, 7, 0.01), human);
+/// ```
+#[must_use]
+pub fn humanize_touches(touches: &[Touch], seed: u64, spread: f64) -> Vec<Touch> {
+    use std::collections::BTreeMap;
+    let mut moved = touches.to_vec();
+    if !(spread.is_finite() && spread > 0.0) {
+        return moved;
+    }
+    let limit = HUMAN_LIMIT * spread;
+    // The stroke each input belongs to, and for each stroke its first input and last input.
+    let mut stroke_of = Vec::with_capacity(touches.len());
+    let mut strokes: Vec<(usize, usize)> = Vec::new();
+    let mut active: BTreeMap<u64, usize> = BTreeMap::new();
+    for (index, touch) in touches.iter().enumerate() {
+        let stroke = match (touch, active.get(&touch.id())) {
+            (Touch::Move { .. } | Touch::Up { .. }, Some(&stroke)) => stroke,
+            _ => {
+                strokes.push((index, index));
+                strokes.len() - 1
+            }
+        };
+        strokes[stroke].1 = index;
+        stroke_of.push(stroke);
+        if matches!(touch, Touch::Up { .. }) {
+            active.remove(&touch.id());
+        } else {
+            active.insert(touch.id(), stroke);
+        }
+    }
+    // Each stroke's offset, held back where it would start before the last stroke of its touch ID ends.
+    let mut offsets = Vec::with_capacity(strokes.len());
+    let mut ends: BTreeMap<u64, f64> = BTreeMap::new();
+    for (place, &(first, last)) in strokes.iter().enumerate() {
+        let id = touches[first].id();
+        let mut offset = (normal(seed, place) * spread).clamp(-limit, limit);
+        if let Some(&end) = ends.get(&id) {
+            offset = offset.max(end - touches[first].at());
+        }
+        ends.insert(id, touches[last].at() + offset);
+        offsets.push(offset);
+    }
+    for (touch, &stroke) in moved.iter_mut().zip(&stroke_of) {
+        touch.set_at(touch.at() + offsets[stroke]);
+    }
+    // A stable sort keeps the inputs of a stroke, and the strokes of a touch ID, in order at the same time.
+    moved.sort_by(|a, b| a.at().total_cmp(&b.at()));
+    moved
 }
 
 /// A standard normal number picked from `seed` and `index`, by the Box–Muller transform.

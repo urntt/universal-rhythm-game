@@ -243,3 +243,118 @@ fn judgments_do_not_depend_on_how_often_the_host_advances() {
         assert_eq!(play(Some(step)), alone, "advancing every {step} s");
     }
 }
+
+/// A line that moves across the canvas and turns a full circle over the first eight beats, with every kind of note
+/// on it, some at the same time.
+fn busy_chart() -> Chart {
+    let events = concat!(
+        r#""moveXEvents": [{"start": -400.0, "end": 400.0, "startTime": [0, 0, 1], "endTime": [8, 0, 1]}],"#,
+        r#""rotateEvents": [{"start": 0.0, "end": 360.0, "startTime": [0, 0, 1], "endTime": [8, 0, 1]}]"#,
+    );
+    let notes = [
+        (1, 100, 100, 0.0),
+        (1, 100, 100, 400.0),
+        (4, 150, 150, -200.0),
+        (4, 175, 175, -200.0),
+        (2, 200, 400, 100.0),
+        (3, 250, 250, -300.0),
+        (1, 300, 300, 300.0),
+        (3, 450, 450, 0.0),
+        (4, 450, 450, 500.0),
+        (2, 500, 700, -100.0),
+        (1, 600, 600, 200.0),
+    ];
+    chart(events, &notes)
+}
+
+#[test]
+fn auto_touches_play_every_note_perfect() {
+    let chart = busy_chart();
+    for rate in [1.0, 0.5, 1.5] {
+        let auto = TouchJudge::new(&chart, rate).unwrap().auto_touches();
+        let mut judge = TouchJudge::new(&chart, rate).unwrap();
+        crate::replay::play_touches(&mut judge, &auto).unwrap();
+        judge.finish();
+        assert_eq!(judge.judgments().len(), judge.note_count());
+        let grades: Vec<Grade> = judge.judgments().iter().map(|judgment| judgment.grade).collect();
+        assert!(
+            grades.iter().all(|&grade| grade == Grade::Perfect),
+            "rate {rate}: {grades:?}"
+        );
+        assert_eq!(judge.touches_down(), 0);
+        assert!(judge.press_offsets().iter().all(|offset| offset.abs() < 1e-9));
+    }
+}
+
+#[test]
+fn humanized_auto_touches_play_like_a_person() {
+    let chart = busy_chart();
+    let auto = TouchJudge::new(&chart, 1.0).unwrap().auto_touches();
+    let human = crate::replay::humanize_touches(&auto, 3, 0.03);
+    assert_eq!(human.len(), auto.len());
+    assert_eq!(crate::replay::humanize_touches(&auto, 3, 0.03), human);
+    assert_eq!(crate::replay::humanize_touches(&auto, 3, f64::NAN), auto);
+    let mut judge = TouchJudge::new(&chart, 1.0).unwrap();
+    crate::replay::play_touches(&mut judge, &human).unwrap();
+    judge.finish();
+    assert_eq!(judge.judgments().len(), judge.note_count());
+    assert!(judge.judgments().iter().all(|judgment| judgment.grade != Grade::Miss));
+    let offsets = judge.press_offsets();
+    assert!(offsets.iter().any(|offset| offset.abs() > 1e-6), "{offsets:?}");
+    assert!(offsets.iter().all(|offset| offset.abs() <= 0.075 + 1e-9), "{offsets:?}");
+}
+
+#[test]
+fn touches_replay_through_json() {
+    let chart = busy_chart();
+    let auto = TouchJudge::new(&chart, 1.0).unwrap().auto_touches();
+    let json = serde_json::to_string(&auto).unwrap();
+    assert!(json.starts_with(r#"[{"kind":"down","id":0,"at":0.5,"#), "{json}");
+    let read: Vec<crate::replay::Touch> = serde_json::from_str(&json).unwrap();
+    assert_eq!(read, auto);
+    let mut judge = TouchJudge::new(&chart, 1.0).unwrap();
+    let bad = [read[0], crate::replay::Touch::Up { id: 0, at: 0.0 }];
+    let error = crate::replay::play_touches(&mut judge, &bad).unwrap_err();
+    assert_eq!(error.index, 1);
+}
+
+#[test]
+fn humanized_strokes_of_one_touch_keep_their_order() {
+    use crate::replay::{Touch, humanize_touches};
+    let touches = [
+        Touch::Down {
+            id: 1,
+            at: 1.0,
+            x: 0.0,
+            y: 0.0,
+        },
+        Touch::Up { id: 1, at: 1.01 },
+        Touch::Down {
+            id: 1,
+            at: 1.02,
+            x: 0.0,
+            y: 0.0,
+        },
+        Touch::Move {
+            id: 1,
+            at: 1.03,
+            x: 5.0,
+            y: 0.0,
+        },
+        Touch::Up { id: 1, at: 1.04 },
+    ];
+    for seed in 0..50 {
+        let human = humanize_touches(&touches, seed, 0.05);
+        let kinds: Vec<&str> = human
+            .iter()
+            .map(|touch| match touch {
+                Touch::Down { .. } => "down",
+                Touch::Move { .. } => "move",
+                Touch::Up { .. } => "up",
+            })
+            .collect();
+        assert_eq!(kinds, ["down", "up", "down", "move", "up"], "seed {seed}");
+        assert!((human[1].at() - human[0].at() - 0.01).abs() < 1e-9);
+        assert!((human[4].at() - human[2].at() - 0.02).abs() < 1e-9);
+    }
+}

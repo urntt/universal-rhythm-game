@@ -635,6 +635,15 @@ assert.ok(touchJudge.pressOffsets().every((offset) => Number.isFinite(offset)));
 assert.equal(typeof JSON.parse(touchJudge.score()).score, "number");
 assert.throws(() => touchJudge.touchUp(1, -1), /came after/);
 assert.throws(() => urg.Chart.read(rpe, "rpe").touchJudge(0), /playback rate/);
+assert.deepEqual(JSON.parse(touchJudge.touches()).map((touch) => touch.kind), ["down", "move"]);
+const autoTouches = urg.Chart.read(rpe, "rpe").touchJudge(1);
+autoTouches.replay(autoTouches.autoTouches());
+autoTouches.finish();
+assert.equal(JSON.parse(autoTouches.score()).perfect, autoTouches.noteCount);
+assert.equal(JSON.parse(autoTouches.touches()).length, JSON.parse(autoTouches.autoTouches()).length);
+assert.ok(JSON.parse(autoTouches.humanTouches(7, 0.02)).length > 0);
+assert.throws(() => autoTouches.replay("[{}]"), /inputs/);
+autoTouches.free();
 touchJudge.free();
 assert.throws(
     () => urg.Chart.read(rpe, "rpe").keyJudge(1, undefined, undefined, undefined, undefined, "["),

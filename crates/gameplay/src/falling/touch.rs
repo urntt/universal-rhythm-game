@@ -39,6 +39,7 @@ use urg_urc::{Chart, ObjectId};
 
 use super::{Grade, Judgment, Limits, Score};
 use crate::JudgeError;
+use crate::replay::Touch;
 
 /// How far along its line from a note a touch may be and still be near it, as a share of the canvas width: Phira's
 /// 0.21 of a 16:9 screen's height on each side.
@@ -61,6 +62,19 @@ pub const CHECK_INTERVAL: f64 = 1.0 / 240.0;
 /// How fast a touch must move to flick, in canvas widths per real second: Phira's threshold at its reference screen
 /// density, doubled for a flick to start.
 pub const FLICK_SPEED: f64 = 0.8 * 275.0 / 386.0;
+
+/// How long auto play keeps a touch on a Tap, Drag or Flick, in real seconds: two frames at 60 Hz.
+pub const AUTO_LIFT: f64 = 1.0 / 30.0;
+
+/// How often auto play moves a touch to follow the note of a Hold, in real seconds: once a frame at 60 Hz.
+pub const AUTO_FOLLOW: f64 = 1.0 / 60.0;
+
+/// How far each move of auto play's flick goes across its line, as a share of the canvas width.
+pub const AUTO_FLICK_STEP: f64 = 0.05;
+
+/// How long apart auto play's moves of a flick are, in real seconds: a flick of [`AUTO_FLICK_STEP`] in this time is
+/// far above [`FLICK_SPEED`].
+const AUTO_FLICK_INTERVAL: f64 = 1.0 / 120.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Kind {
@@ -386,6 +400,100 @@ impl TouchJudge {
         self.fingers.remove(&id);
         self.check(at);
         Ok(())
+    }
+
+    /// Gives one touch input of a replay to the judge (D289).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`TouchJudge::touch_down`].
+    pub fn take(&mut self, touch: &Touch) -> Result<(), JudgeError> {
+        match *touch {
+            Touch::Down { id, at, x, y } => self.touch_down(id, at, x, y),
+            Touch::Move { id, at, x, y } => self.touch_move(id, at, x, y),
+            Touch::Up { id, at } => self.touch_up(id, at),
+        }
+    }
+
+    /// Touches that play every judged note Perfect, for VISION's auto play, given as a replay to a judge of the same
+    /// chart, such as with [`crate::replay::play_touches`] or one step at a time as the song plays (D289).
+    ///
+    /// Each note gets a touch of its own, numbered by the note's place in time order, at the canvas point of the note
+    /// as its line stands for judgment. A Tap or a Hold head is touched down at its time; the touch goes up
+    /// [`AUTO_LIFT`] later from a Tap and at the end of a Hold, and follows the note every [`AUTO_FOLLOW`] while it
+    /// holds. A Drag is not touched down, so that its touch picks no Tap near it: a touch moves onto it at its time,
+    /// as one held there already, and catches it. A Flick is moved onto in the same way and then twice more across
+    /// its line, [`AUTO_FLICK_STEP`] at a time, fast enough to flick it. Times of [`AUTO_LIFT`], [`AUTO_FOLLOW`] and
+    /// the flick's moves are real seconds, scaled by the rate.
+    #[must_use]
+    pub fn auto_touches(&self) -> Vec<Touch> {
+        let mut touches = Vec::new();
+        for (index, &note) in self.notes.iter().enumerate() {
+            let id = index as u64;
+            let point = |at: f64, across: f64| {
+                let pose = self.pose(note, at);
+                let (x, y) = pose.point_along(note.x);
+                let (sin, cos) = pose.rotation.to_radians().sin_cos();
+                (x + across * sin, y + across * cos)
+            };
+            let lift = note.time + self.window(AUTO_LIFT);
+            let (x, y) = point(note.time, 0.0);
+            match note.kind {
+                Kind::Tap => {
+                    touches.push(Touch::Down {
+                        id,
+                        at: note.time,
+                        x,
+                        y,
+                    });
+                    touches.push(Touch::Up { id, at: lift });
+                }
+                Kind::Hold { end } => {
+                    touches.push(Touch::Down {
+                        id,
+                        at: note.time,
+                        x,
+                        y,
+                    });
+                    let step = self.window(AUTO_FOLLOW);
+                    for count in 1_u32.. {
+                        let at = note.time + f64::from(count) * step;
+                        if at >= end {
+                            break;
+                        }
+                        let (x, y) = point(at, 0.0);
+                        touches.push(Touch::Move { id, at, x, y });
+                    }
+                    touches.push(Touch::Up { id, at: end });
+                }
+                Kind::Drag => {
+                    touches.push(Touch::Move {
+                        id,
+                        at: note.time,
+                        x,
+                        y,
+                    });
+                    touches.push(Touch::Up { id, at: lift });
+                }
+                Kind::Flick => {
+                    touches.push(Touch::Move {
+                        id,
+                        at: note.time,
+                        x,
+                        y,
+                    });
+                    for count in 1..=2_u32 {
+                        let at = note.time + f64::from(count) * self.window(AUTO_FLICK_INTERVAL);
+                        let (x, y) = point(at, f64::from(count) * AUTO_FLICK_STEP * self.width);
+                        touches.push(Touch::Move { id, at, x, y });
+                    }
+                    touches.push(Touch::Up { id, at: lift });
+                }
+            }
+        }
+        // A stable sort keeps each touch's inputs in order, and notes in time order, at the same time.
+        touches.sort_by(|a, b| a.at().total_cmp(&b.at()));
+        touches
     }
 
     /// Settles everything that happened before song time `now`. Calling it is optional between inputs; it only makes

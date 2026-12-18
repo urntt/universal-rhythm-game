@@ -2730,7 +2730,7 @@ impl JsChart {
     pub fn touch_judge(&self, rate: f64, chart: Option<String>, windows: Option<f64>) -> Result<TouchJudge, JsError> {
         self.0
             .touch_judge(chart.as_deref(), rate, windows)
-            .map(TouchJudge)
+            .map(TouchJudge::new)
             .map_err(|error| js_error(&error))
     }
 
@@ -3497,74 +3497,127 @@ impl KeyJudge {
 /// point of the chart's lines, from the canvas center with `y` up, as `chart.linePoses()` uses them. A touch is named
 /// by a number, such as the pointer's `pointerId`.
 #[wasm_bindgen]
-pub struct TouchJudge(urg_gameplay::falling::TouchJudge);
+pub struct TouchJudge {
+    judge: urg_gameplay::falling::TouchJudge,
+    /// The touch inputs the judge accepted, in order.
+    touches: Vec<urg_gameplay::replay::Touch>,
+}
+
+impl TouchJudge {
+    fn new(judge: urg_gameplay::falling::TouchJudge) -> Self {
+        Self {
+            judge,
+            touches: Vec::new(),
+        }
+    }
+
+    /// Gives `touch` to the judge and keeps it if the judge accepts it.
+    fn record(&mut self, touch: urg_gameplay::replay::Touch) -> Result<(), JsError> {
+        self.judge.take(&touch).map_err(|error| js_error(&error.into()))?;
+        self.touches.push(touch);
+        Ok(())
+    }
+}
 
 #[wasm_bindgen]
 impl TouchJudge {
     /// A new touch `id` at the canvas point `x`, `y`.
     #[wasm_bindgen(js_name = touchDown)]
     pub fn touch_down(&mut self, id: u32, at: f64, x: f64, y: f64) -> Result<(), JsError> {
-        self.0
-            .touch_down(u64::from(id), at, x, y)
-            .map_err(|error| js_error(&error.into()))
+        let id = u64::from(id);
+        self.record(urg_gameplay::replay::Touch::Down { id, at, x, y })
     }
 
     /// Touch `id` moving to the canvas point `x`, `y`. A touch that is not down starts to be held there without a
     /// new touch, as when play picks up again after a pause.
     #[wasm_bindgen(js_name = touchMove)]
     pub fn touch_move(&mut self, id: u32, at: f64, x: f64, y: f64) -> Result<(), JsError> {
-        self.0
-            .touch_move(u64::from(id), at, x, y)
-            .map_err(|error| js_error(&error.into()))
+        let id = u64::from(id);
+        self.record(urg_gameplay::replay::Touch::Move { id, at, x, y })
     }
 
     /// Touch `id` leaving the screen.
     #[wasm_bindgen(js_name = touchUp)]
     pub fn touch_up(&mut self, id: u32, at: f64) -> Result<(), JsError> {
-        self.0
-            .touch_up(u64::from(id), at)
-            .map_err(|error| js_error(&error.into()))
+        self.record(urg_gameplay::replay::Touch::Up { id: u64::from(id), at })
+    }
+
+    /// The touch inputs this judge accepted, in order, as a JSON array of `{"kind": "down", "id", "at", "x", "y"}`,
+    /// `{"kind": "move", "id", "at", "x", "y"}` and `{"kind": "up", "id", "at"}` (`urg_gameplay::replay::Touch`,
+    /// D289). Save it to replay the run or judge it again.
+    pub fn touches(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.touches).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Touches that play every note Perfect, JSON as [`TouchJudge::touches`] gives, for an auto play demo. Pass them
+    /// to [`TouchJudge::replay`] on a new judge of the same chart at the same rate.
+    #[wasm_bindgen(js_name = autoTouches)]
+    pub fn auto_touches(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.judge.auto_touches()).map_err(|error| js_error(&error.into()))
+    }
+
+    /// The touches of `autoTouches()` with each touch moved as a whole by a random offset of normal spread `spread`
+    /// song seconds, picked from `seed` (`urg_gameplay::replay::humanize_touches`), for auto play that plays like a
+    /// person. A spread that is not a finite number above zero moves nothing.
+    #[wasm_bindgen(js_name = humanTouches)]
+    pub fn human_touches(&self, seed: u32, spread: f64) -> Result<String, JsError> {
+        let touches = urg_gameplay::replay::humanize_touches(&self.judge.auto_touches(), u64::from(seed), spread);
+        serde_json::to_string(&touches).map_err(|error| js_error(&error.into()))
+    }
+
+    /// Plays `touches`, JSON as [`TouchJudge::touches`] gives, as if they had come one by one. The touches before
+    /// one the judge refuses are played and kept.
+    pub fn replay(&mut self, touches: &str) -> Result<(), JsError> {
+        let touches: Vec<urg_gameplay::replay::Touch> =
+            serde_json::from_str(touches).map_err(|error| js_error(&crate::ApiError::Inputs(error)))?;
+        for (index, touch) in touches.into_iter().enumerate() {
+            self.judge
+                .take(&touch)
+                .map_err(|source| js_error(&urg_gameplay::replay::ReplayError { index, source }.into()))?;
+            self.touches.push(touch);
+        }
+        Ok(())
     }
 
     /// Settles what happened before `now`, for example once a frame. The result does not depend on how often it is
     /// called.
     pub fn advance(&mut self, now: f64) {
-        self.0.advance(now);
+        self.judge.advance(now);
     }
 
     /// When the judge next settles something with no new input, in song seconds, or `undefined` when nothing is
     /// pending. While a touch is down, the judge also checks it against the moving lines 240 times a second.
     #[wasm_bindgen(js_name = nextEvent)]
     pub fn next_event(&self) -> Option<f64> {
-        self.0.next_event()
+        self.judge.next_event()
     }
 
     /// Settles the rest of the chart.
     pub fn finish(&mut self) {
-        self.0.finish();
+        self.judge.finish();
     }
 
     /// How many notes are judged.
     #[wasm_bindgen(getter, js_name = noteCount)]
     pub fn note_count(&self) -> usize {
-        self.0.note_count()
+        self.judge.note_count()
     }
 
     /// How many judgments have been made.
     #[wasm_bindgen(getter, js_name = judgedCount)]
     pub fn judged_count(&self) -> usize {
-        self.0.judgments().len()
+        self.judge.judgments().len()
     }
 
     /// How many touches are on the screen.
     #[wasm_bindgen(getter, js_name = touchesDown)]
     pub fn touches_down(&self) -> usize {
-        self.0.touches_down()
+        self.judge.touches_down()
     }
 
     /// The judgments made since the first `from`, in order, JSON as `keyJudge`'s `judgments` gives.
     pub fn judgments(&self, from: usize) -> Result<String, JsError> {
-        let judgments = self.0.judgments();
+        let judgments = self.judge.judgments();
         let new: Vec<crate::JudgmentJson> = judgments[from.min(judgments.len())..].iter().map(Into::into).collect();
         serde_json::to_string(&new).map_err(|error| js_error(&error.into()))
     }
@@ -3573,24 +3626,24 @@ impl TouchJudge {
     /// `calibrateOffsets`.
     #[wasm_bindgen(js_name = pressOffsets)]
     pub fn press_offsets(&self) -> Vec<f64> {
-        self.0.press_offsets()
+        self.judge.press_offsets()
     }
 
     /// The score so far, JSON as `keyJudge`'s `score` gives.
     pub fn score(&self) -> Result<String, JsError> {
-        serde_json::to_string(&crate::ScoreJson::from(&self.0.score())).map_err(|error| js_error(&error.into()))
+        serde_json::to_string(&crate::ScoreJson::from(&self.judge.score())).map_err(|error| js_error(&error.into()))
     }
 
     /// Whether the run so far met each of `goals`, as `keyJudge`'s `goals` says.
     pub fn goals(&self, goals: &str) -> Result<String, JsError> {
-        crate::check_goals(goals, self.0.judgments(), f64::from(self.0.score().score()))
+        crate::check_goals(goals, self.judge.judgments(), f64::from(self.judge.score().score()))
             .and_then(|met| Ok(serde_json::to_string(&met)?))
             .map_err(|error| js_error(&error))
     }
 
     /// Checks challenge `conditions` against the judgments so far, as `ringJudge`'s `challenge` does.
     pub fn challenge(&self, conditions: &str) -> Result<String, JsError> {
-        crate::check_challenge(conditions, self.0.judgments())
+        crate::check_challenge(conditions, self.judge.judgments())
             .and_then(|challenge| Ok(serde_json::to_string(&challenge)?))
             .map_err(|error| js_error(&error))
     }

@@ -628,6 +628,21 @@ fn line_charts_give_a_touch_judge() {
     judge.touch_down(1, 0.0, 0.0, 0.0).expect("the touch counts");
     judge.finish();
     assert_eq!(judge.judgments().len(), judge.note_count());
+    // Auto play's touches play the sample Perfect.
+    let auto = lines
+        .touch_judge(None, 1.0, None)
+        .expect("the judge is made")
+        .auto_touches();
+    let mut played = lines.touch_judge(None, 1.0, None).expect("the judge is made");
+    urg_gameplay::replay::play_touches(&mut played, &auto).expect("the touches play");
+    played.finish();
+    assert_eq!(played.judgments().len(), played.note_count());
+    assert!(
+        played
+            .judgments()
+            .iter()
+            .all(|judgment| judgment.grade == urg_gameplay::falling::Grade::Perfect)
+    );
 }
 
 #[test]

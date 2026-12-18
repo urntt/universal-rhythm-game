@@ -542,10 +542,9 @@ impl KeyJudge {
     ///
     /// Each zone that has notes gets a key that goes down before the first note of the chart, far enough that the
     /// press hits nothing, and stays down until after the last one: it catches every Drag and Flick and holds every
-    /// Hold. Each
-    /// Tap and Hold head gets a press of another key of its zone at its time; the key goes up soon after a Tap and at
-    /// the end of a Hold. A head of any zone is pressed in a zone with no head of its own within reach, or in zone 0.
-    /// Notes that [`KeyJudge::with_auto`] plays get no press of their own.
+    /// Hold. Each Tap and Hold head gets a press of another key of its zone at its time; the key goes up soon after a
+    /// Tap and at the end of a Hold. A head of any zone is pressed in a zone with no head of its own within reach, or
+    /// in zone 0. Notes that [`KeyJudge::with_auto`] plays get no press of their own.
     #[must_use]
     pub fn auto_inputs(&self) -> Vec<crate::replay::Input> {
         use crate::replay::Input;
