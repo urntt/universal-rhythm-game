@@ -224,14 +224,14 @@ pub fn rollbacks(current: &Version, channel: Channel, releases: &[Release]) -> V
         .collect()
 }
 
-/// Whether `older` and `newer` share a compatibility range: the same major version, or for `0.x` the same minor
-/// version, as Cargo reads semantic versions. Pre-releases of the same version are not compatible with each other,
-/// since their data formats may still change.
+/// Whether `older` and `newer` share a compatibility range: the same major version, for `0.x` the same minor
+/// version, and for `0.0.x` the same patch, as Cargo reads semantic versions. Pre-releases of the same version are
+/// not compatible with each other, since their data formats may still change.
 fn is_compatible(older: &Version, newer: &Version) -> bool {
-    let same_range = if older.major == 0 && newer.major == 0 {
-        older.minor == newer.minor
-    } else {
-        older.major == newer.major
+    let same_range = match (older.major, older.minor) {
+        (0, 0) => (newer.major, newer.minor, newer.patch) == (0, 0, older.patch),
+        (0, minor) => (newer.major, newer.minor) == (0, minor),
+        (major, _) => newer.major == major,
     };
     let same_release = (older.major, older.minor, older.patch) == (newer.major, newer.minor, newer.patch);
     same_range && (newer.pre.is_empty() || !same_release)
@@ -324,6 +324,17 @@ mod tests {
                 .iter()
                 .all(|back| back.version != version("0.1.1"))
         );
+    }
+
+    #[test]
+    fn every_0_0_patch_is_its_own_compatibility_range() {
+        let all = releases(&["0.0.1", "0.0.2", "0.0.3"]);
+        let back: Vec<_> = rollbacks(&version("0.0.3"), Channel::Stable, &all)
+            .into_iter()
+            .map(|back| back.is_breaking)
+            .collect();
+        assert_eq!(back, [true, true]);
+        assert!(is_compatible(&version("0.0.3-rc.1"), &version("0.0.3")));
     }
 
     #[test]
