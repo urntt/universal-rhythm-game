@@ -77,10 +77,11 @@ pub struct SlideFit {
 ///
 /// The candidates are the shapes every Simai player draws the same way: straight lines (`-`) to the keys two to
 /// six steps away, arcs both ways around the ring (`<`, `>`, a full circle back to `start` included), the turn
-/// through the center (`v`) to any key except `start` and the opposite one, and the turn at a key two steps away
-/// (`V`) to a key at least two steps further on. Loops and zigzags are left out, because their paths here are only
-/// approximate. The stroke is compared with each path at evenly spaced points along both, so it has to be drawn
-/// from `start` towards the end, at any speed. A stroke with fewer than two points gives no candidates.
+/// through the center (`v`) to any key except `start` and the opposite one, the turn at a key two steps away (`V`)
+/// to a key at least two steps further on, loops around the center both ways (`p`, `q`, `pp`, `qq`) to any key, and
+/// zigzags (`s`, `z`) to the opposite key (D301). The stroke is compared with each path at evenly spaced points
+/// along both, so it has to be drawn from `start` towards the end, at any speed. A stroke with fewer than two points
+/// gives no candidates.
 pub fn fit_slide(start: Key, stroke: &[Point]) -> Vec<SlideFit> {
     if stroke.len() < 2 {
         return Vec::new();
@@ -119,6 +120,15 @@ fn candidates(start: Key) -> Vec<SlideSegment> {
         }
         if steps != 0 && steps != 4 {
             candidates.push(segment(SlideShape::ThroughCenter, end, None));
+        }
+        for clockwise in [true, false] {
+            candidates.push(segment(SlideShape::CenterLoop { clockwise }, end, None));
+            candidates.push(segment(SlideShape::WideLoop { clockwise }, end, None));
+        }
+        if steps == 4 {
+            for mirrored in [false, true] {
+                candidates.push(segment(SlideShape::Zigzag { mirrored }, end, None));
+            }
         }
     }
     for via in [start.rotate(2), start.rotate(-2)] {

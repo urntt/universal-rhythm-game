@@ -77,6 +77,39 @@ fn a_rough_stroke_still_finds_its_shape() {
 }
 
 #[test]
+fn a_rough_loop_or_zigzag_finds_its_shape() {
+    // Counterclockwise around the center from key 1 to key 5, a little wide of the real loop.
+    let loop_segment = SlideSegment {
+        shape: SlideShape::CenterLoop { clockwise: false },
+        end: key(5),
+        via: None,
+    };
+    let stroke: Vec<Point> = slide_path(key(1), &[loop_segment])
+        .points
+        .iter()
+        .map(|point| Point {
+            x: point.x * 1.15,
+            y: point.y * 1.15,
+        })
+        .collect();
+    let best = &fit_slide(key(1), &stroke)[0];
+    assert_eq!(
+        (best.segment.shape.clone(), best.segment.end),
+        (SlideShape::CenterLoop { clockwise: false }, key(5))
+    );
+    // A zigzag from key 1: left of the center, through it, right of it, then down to key 5.
+    let stroke = [
+        key_position(key(1)),
+        Point::polar(0.35, 300.0),
+        Point::CENTER,
+        Point::polar(0.35, 120.0),
+        key_position(key(5)),
+    ];
+    let best = &fit_slide(key(1), &stroke)[0];
+    assert_eq!(best.segment.shape, SlideShape::Zigzag { mirrored: false });
+}
+
+#[test]
 fn candidates_follow_the_simai_rules() {
     let all = candidates(key(1));
     let straight: Vec<u8> = all
@@ -96,5 +129,17 @@ fn candidates_follow_the_simai_rules() {
         assert!(segment.end != key(1) && via.clockwise_distance(segment.end) >= 2);
         assert!(segment.end.clockwise_distance(via) >= 2);
     }
+    for shape in [
+        SlideShape::CenterLoop { clockwise: true },
+        SlideShape::WideLoop { clockwise: false },
+    ] {
+        assert_eq!(all.iter().filter(|segment| segment.shape == shape).count(), 8);
+    }
+    let zigzags: Vec<u8> = all
+        .iter()
+        .filter(|segment| matches!(segment.shape, SlideShape::Zigzag { .. }))
+        .map(|segment| segment.end.number())
+        .collect();
+    assert_eq!(zigzags, [5, 5]);
     assert!(fit_slide(key(1), &[key_position(key(1))]).is_empty());
 }

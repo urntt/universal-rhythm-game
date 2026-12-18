@@ -287,7 +287,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 ## 用手指画 Slide 和选择触摸区
 
-在圆环式编辑区放置音符时，点按处离哪个键位最近，音符就放在哪个键位；放置 Touch 时选中离点按处最近的触摸区。画 Slide 时，从起点键位按住拖动画出路径，松开后放置与笔画最接近的形状，其他相近的形状列为备选，可以一键换成。可选的形状有直线、沿外圈的弧线（包括绕一整圈）、经过中心的折返和在相隔两键处转折的 `V` 形；环绕中心和折线形状需要在属性面板中选择。连续的 Slide 按段画，每段从上一段的终点开始。
+在圆环式编辑区放置音符时，点按处离哪个键位最近，音符就放在哪个键位；放置 Touch 时选中离点按处最近的触摸区。画 Slide 时，从起点键位按住拖动画出路径，松开后放置与笔画最接近的形状，其他相近的形状列为备选，可以一键换成。可选的形状有直线、沿外圈的弧线（包括绕一整圈）、经过中心的折返、在相隔两键处转折的 `V` 形、绕中心小圆或大圆的环绕（`p`、`q`、`pp`、`qq`），以及到对面键位的折线（`s`、`z`）。连续的 Slide 按段画，每段从上一段的终点开始。
 
 ## 在判定线上点按放置音符
 
@@ -921,7 +921,7 @@ While editing one difficulty, you can show the notes of other difficulties over 
 
 ## Draw slides and pick touch areas with your finger
 
-When you place a note on the ring, it goes on the key nearest to where you tap; a touch note goes in the nearest touch area. To draw a slide, hold on its start key and drag along the path. When you let go, the shape closest to your stroke is placed, and the other close shapes are offered so you can switch with one tap. The shapes you can draw are straight lines, arcs along the outer ring (including a full circle), turns through the center, and `V` shapes that turn two keys away; loops around the center and zigzags are picked in the properties panel. Chained slides are drawn one segment at a time, each from the end of the last.
+When you place a note on the ring, it goes on the key nearest to where you tap; a touch note goes in the nearest touch area. To draw a slide, hold on its start key and drag along the path. When you let go, the shape closest to your stroke is placed, and the other close shapes are offered so you can switch with one tap. The shapes you can draw are straight lines, arcs along the outer ring (including a full circle), turns through the center, `V` shapes that turn two keys away, small and large loops around the center (`p`, `q`, `pp`, `qq`), and zigzags to the opposite key (`s`, `z`). Chained slides are drawn one segment at a time, each from the end of the last.
 
 ## Place notes on judgment lines with a tap
 
