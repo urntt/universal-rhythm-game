@@ -151,6 +151,11 @@ assert.deepEqual(JSON.parse(turned.transform("Mirror", JSON.stringify({ kind: "m
 assert.ok(JSON.parse(turned.diff(urg.Chart.read(simai))).entries.length > 0);
 assert.equal(turned.undo(), "Mirror");
 assert.throws(() => turned.transform("Bad", "{}"), /invalid transform/);
+const firstNote = JSON.parse(turned.toUrcJson()).charts[0].ring.notes[0];
+const turnOne = JSON.stringify({ kind: "rotate", steps: 1 });
+assert.deepEqual(JSON.parse(turned.flip("Flip", JSON.stringify({ ring_notes: [firstNote.id] }), turnOne)), []);
+assert.equal(turned.undo(), "Flip");
+assert.throws(() => turned.flip("Bad", JSON.stringify({ lines: [7] }), turnOne), /no judgment line/);
 assert.equal(JSON.parse(turned.changeNotes("All touch", JSON.stringify({ kind: "all_touch" }))).raw_notes, 0);
 assert.equal(turned.undo(), "All touch");
 const randomized = JSON.parse(turned.randomize("Random", 5));

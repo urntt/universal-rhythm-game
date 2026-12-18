@@ -1896,6 +1896,28 @@ impl JsChart {
         serde_json::to_string(&applied).map_err(|error| js_error(&error.into()))
     }
 
+    /// Mirrors or rotates the selected notes and judgment lines of the chart with the ID `chart`, or the first chart,
+    /// as one undoable step called `label` (D250). `selection` is JSON as `copy` takes it and `transform` JSON as
+    /// `transform` takes it; a selected line takes the lines that follow it, and lines turn only by half circles.
+    /// Returns a JSON array of the selected ring notes kept as source text, which did not move. Throws for JSON that
+    /// cannot be read, an ID the chart does not have or a turn that lines cannot take.
+    pub fn flip(
+        &mut self,
+        label: &str,
+        selection: &str,
+        transform: &str,
+        chart: Option<String>,
+    ) -> Result<String, JsError> {
+        let selection = serde_json::from_str(selection).map_err(|error| js_error(&crate::ApiError::ClipJson(error)))?;
+        let transform =
+            serde_json::from_str(transform).map_err(|error| js_error(&crate::ApiError::TransformJson(error)))?;
+        let raw = self
+            .0
+            .flip(label, chart.as_deref(), &selection, transform)
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&raw).map_err(|error| js_error(&error.into()))
+    }
+
     /// Mirrors or rotates the chart with the ID `chart`, or the first chart, in a way picked from `seed`, as one
     /// undoable step called `label`. The same seed picks the same way. Returns JSON `{"transforms", "raw_notes"}`
     /// with the transforms applied, in order, in the form `transform` takes.

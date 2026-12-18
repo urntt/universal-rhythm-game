@@ -52,6 +52,7 @@
 pub mod clipboard;
 pub mod compare;
 pub mod draw;
+pub mod flip;
 pub mod keyframes;
 pub mod line_spot;
 pub mod notes;

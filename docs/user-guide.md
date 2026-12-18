@@ -233,6 +233,10 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 
 选中音符或判定线后复制，切到另一个难度，在光标处粘贴。整条判定线会连同它的动画和音符一起复制，单独复制的判定线音符会放到你选中的判定线上。粘贴的内容可以一步撤销，之后与原来的音符互不影响。复制的判定线不保留父线，工作台会列出这些判定线，你可以重新指定父线。新建难度时，也可以直接复制整个已有难度。
 
+## 镜像或旋转选中的部分
+
+选中音符或判定线后，可以只对它们左右镜像、上下镜像或旋转，不影响谱面的其他部分。圆环式音符按键位旋转，每步八分之一圈。判定线会连同所有跟随它的判定线一起镜像，整组保持原有的形状；如果它的父线没有选中，就以父线为轴镜像。单独选中的判定线音符在自己的线上镜像：左右镜像换到线的另一端，上下镜像换到线的另一侧。判定线只能转半圈。保留原文、无法读懂的音符不会移动，工作台会列出它们。整次操作是一步编辑，可以撤销。
+
 ## 把音符放在节拍网格上
 
 放置和拖动音符时，音符会吸附到节拍网格上。网格把每拍等分，可在常用的 1、2、3、4、6、8、12、16、24、32、48、64 分之间切换，也可以输入任意细分，例如三连音用 3，十六分音符用 4，五连音用 5。拍位按精确分数保存，不会因为反复移动而偏离。用方向键或微调按钮可以把选中的音符前后移动一格；不在网格上的音符第一下先移到这一侧最近的网格线。谱面有拍号时，网格从每条小节线重新数起：例如 7/8 拍中按四分音符吸附，网格线落在小节线之后每隔一拍处，小节线本身也是一格，按格移动不会跳过小节线。
@@ -829,6 +833,10 @@ Select two versions in the version history to see what was added, removed and ch
 ## Copy notes and judgment lines between difficulties
 
 Select notes or judgment lines, copy them, switch to another difficulty and paste at the cursor. A whole judgment line comes with its animations and notes, and line notes copied on their own go on the judgment line you pick. You can undo a paste in one step, and the pasted notes are edited independently of the originals from then on. Copied judgment lines lose their parent line, and the workbench lists them so you can assign a parent again. To start a new difficulty, you can also copy a whole existing one.
+
+## Mirror or turn a selection
+
+With notes or judgment lines selected, you can mirror them left and right or up and down, or turn them, leaving the rest of the chart as it is. Ring notes turn by keys, an eighth of a circle at a time. A judgment line is mirrored together with every line that follows it, so the group keeps its shape; if its parent line is not selected, it is mirrored across that parent. Line notes selected on their own are mirrored on their own line: left and right sends them to the other end of the line, up and down to the other side. Judgment lines only turn by half circles. Notes kept as their original text, which cannot be read, do not move, and the workbench lists them. The whole change is one edit that you can undo.
 
 ## Place notes on the beat grid
 

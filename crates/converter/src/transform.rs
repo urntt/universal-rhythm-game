@@ -30,7 +30,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use urg_core::Rational;
-use urg_urc::line::{Event, EventValue, LineNoteKind, LinePlayfield, LineSide};
+use urg_urc::line::{Event, EventValue, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide};
 use urg_urc::ring::{
     Key, PathStep, RingNote, RingNoteKind, RingPlayfield, SlideHead, SlideShape, TapStyle, TouchArea, TouchGroup,
 };
@@ -595,6 +595,49 @@ fn touch_in_place(note: &mut RingNote) -> Option<TouchArea> {
     }
 }
 
+/// Applies `transform` to one ring note, as [`apply`] moves every note of a ring chart, and returns whether it could:
+/// a raw note, kept as the text of its source format, cannot be read and stays as it was. The editor uses this to
+/// mirror or turn only the selected notes.
+pub fn transform_ring_note(note: &mut RingNote, transform: Transform) -> bool {
+    map_ring_note(&mut note.kind, RingMap::new(transform))
+}
+
+/// Mirrors one judgment line, its animations and its notes as [`apply`] mirrors every line, left and right or up and
+/// down when `is_vertical`. The line's position and angle are in its parent's frame, so a line with a parent is
+/// mirrored across its parent, and a line's children follow it only when they are mirrored too.
+pub fn mirror_line(line: &mut JudgeLine, is_vertical: bool) {
+    for layer in line.layers.iter_mut().chain(line.judge_layers.iter_mut().flatten()) {
+        let moved = if is_vertical {
+            &mut layer.move_y
+        } else {
+            &mut layer.move_x
+        };
+        negate(moved);
+        negate(&mut layer.rotate);
+    }
+    if !is_vertical {
+        for point in &mut line.controls.skew {
+            point.value = -point.value;
+        }
+    }
+    for note in &mut line.notes {
+        mirror_line_note(note, is_vertical);
+    }
+}
+
+/// Mirrors one line note on its line, as [`mirror_line`] does: left and right moves it to the other end of the line,
+/// up and down to the other side.
+pub fn mirror_line_note(note: &mut LineNote, is_vertical: bool) {
+    if is_vertical {
+        note.side = match note.side {
+            LineSide::Above => LineSide::Below,
+            LineSide::Below => LineSide::Above,
+        };
+    } else {
+        note.position_x = -note.position_x;
+    }
+}
+
 /// Moves every ring note and returns how many raw notes it left alone.
 fn apply_ring(ring: &mut RingPlayfield, map: RingMap) -> usize {
     let mut raw_notes = 0;
@@ -633,30 +676,7 @@ fn map_ring_note(kind: &mut RingNoteKind, map: RingMap) -> bool {
 /// `u` and the side flips. Skew shifts a note along the line by its distance from it, so it flips with `u` alone.
 fn mirror_lines(lines: &mut LinePlayfield, is_vertical: bool) {
     for line in &mut lines.lines {
-        for layer in line.layers.iter_mut().chain(line.judge_layers.iter_mut().flatten()) {
-            let moved = if is_vertical {
-                &mut layer.move_y
-            } else {
-                &mut layer.move_x
-            };
-            negate(moved);
-            negate(&mut layer.rotate);
-        }
-        if !is_vertical {
-            for point in &mut line.controls.skew {
-                point.value = -point.value;
-            }
-        }
-        for note in &mut line.notes {
-            if is_vertical {
-                note.side = match note.side {
-                    LineSide::Above => LineSide::Below,
-                    LineSide::Below => LineSide::Above,
-                };
-            } else {
-                note.position_x = -note.position_x;
-            }
-        }
+        mirror_line(line, is_vertical);
     }
 }
 

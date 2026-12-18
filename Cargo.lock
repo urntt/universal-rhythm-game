@@ -1859,6 +1859,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "urg-converter",
  "urg-core",
  "urg-gameplay",
  "urg-urc",

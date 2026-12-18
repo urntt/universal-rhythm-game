@@ -358,6 +358,9 @@ pub enum ApiError {
     /// The chart cannot take the transform; it is left as it was.
     #[error(transparent)]
     Transform(#[from] urg_converter::transform::TransformError),
+    /// The selection cannot be mirrored or turned so (D250).
+    #[error(transparent)]
+    Flip(#[from] urg_editor::flip::FlipError),
     /// The check points are not a JSON array of note IDs.
     #[error("invalid check points: {0}")]
     CheckPoints(serde_json::Error),
@@ -1079,6 +1082,30 @@ impl Chart {
         let mut turned = source.clone();
         let applied = urg_converter::transform::apply(&mut turned, transform)?;
         self.apply_changed(label, &turned, applied)
+    }
+
+    /// Mirrors or rotates the `selection` of the chart with the ID `chart`, or the first chart, as one undoable step
+    /// called `label`, and returns the selected ring notes kept as source text, which stay where they are
+    /// (`urg_editor::flip`, D250). A selected line takes the lines that follow it. A flip that changes nothing adds
+    /// no step.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart, [`ApiError::Flip`] for a selected ID the chart does
+    /// not have or a turn that lines cannot take, and [`ApiError::Edit`] when an edit cannot be applied, leaving the
+    /// chart as it was.
+    pub fn flip(
+        &mut self,
+        label: &str,
+        chart: Option<&str>,
+        selection: &urg_editor::clipboard::Selection,
+        transform: urg_converter::transform::Transform,
+    ) -> Result<Vec<ObjectId>, ApiError> {
+        let flipped = urg_editor::flip::flip(self.chart(chart)?, selection, transform)?;
+        if !flipped.edits.is_empty() {
+            self.edit(label, flipped.edits)?;
+        }
+        Ok(flipped.raw_notes)
     }
 
     /// Mirrors or rotates the chart with the ID `chart`, or the first chart, in a way picked from `seed` by

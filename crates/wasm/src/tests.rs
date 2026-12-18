@@ -951,6 +951,25 @@ fn charts_mirror_and_rotate_as_one_undoable_step() {
         "a transform that changes nothing adds no step"
     );
 
+    let notes = &ring.chart(None).expect("a chart").ring.as_ref().expect("a ring").notes;
+    let selection = urg_editor::clipboard::Selection {
+        ring_notes: vec![notes[0].id, notes[3].id],
+        ..Default::default()
+    };
+    let raw = ring
+        .flip(
+            "flip one",
+            None,
+            &selection,
+            urg_converter::transform::Transform::Rotate { steps: 1 },
+        )
+        .expect("the selection turns");
+    assert_eq!(raw, [selection.ring_notes[1]]);
+    let notes = &ring.chart(None).expect("a chart").ring.as_ref().expect("a ring").notes;
+    assert!(matches!(notes[0].kind, urg_urc::ring::RingNoteKind::Tap { key, .. } if key.number() == 2));
+    assert!(matches!(notes[1].kind, urg_urc::ring::RingNoteKind::Slide { key, .. } if key.number() == 2));
+    assert_eq!(ring.undo().as_deref(), Some("flip one"));
+
     let mut lines = Chart::read(RPE, None).expect("the chart reads");
     let before = lines.document().clone();
     assert!(matches!(
