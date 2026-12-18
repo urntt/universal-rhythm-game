@@ -287,6 +287,17 @@ fn lines_without_opacity_events_are_drawn_opaque() {
 }
 
 #[test]
+fn lines_that_carry_part_of_the_screen_are_drawn_without_their_notes() {
+    let attached = line(r#", "attachUI": "score""#);
+    let chart = chart(&[(&line(""), &[""]), (&attached, &[""])]);
+    let frame = LineScene::new(&chart).unwrap().auto_frame(1.0);
+    let lines: Vec<usize> = frame.lines.iter().map(|line| line.line).collect();
+    assert_eq!(lines, [0]);
+    let notes: Vec<usize> = frame.notes.iter().map(|note| note.line).collect();
+    assert_eq!(notes, [0]);
+}
+
+#[test]
 fn visual_mods_veil_notes_by_their_distance_resize_them_and_hide_lines() {
     let fields = line("");
     let chart = chart(&[(&fields, &[""])]);

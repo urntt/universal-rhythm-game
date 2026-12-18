@@ -501,6 +501,7 @@ mod tests {
             extensions: Default::default(),
         };
         let line = |id, notes| JudgeLine {
+            attach_ui: None,
             id: ObjectId(id),
             name: String::new(),
             texture: None,

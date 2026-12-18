@@ -165,6 +165,7 @@ fn same_look(a: &JudgeLine, b: &JudgeLine) -> bool {
         parent: _,
         rotate_with_parent,
         offset_axes,
+        attach_ui,
         z_order,
         is_cover,
         bpm_factor,
@@ -179,6 +180,7 @@ fn same_look(a: &JudgeLine, b: &JudgeLine) -> bool {
         && *texture == b.texture
         && *rotate_with_parent == b.rotate_with_parent
         && *offset_axes == b.offset_axes
+        && *attach_ui == b.attach_ui
         && *z_order == b.z_order
         && *is_cover == b.is_cover
         && bpm_factor.to_bits() == b.bpm_factor.to_bits()

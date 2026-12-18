@@ -13,11 +13,12 @@ use urg_core::{Diagnostic, Location, Rational, TempoMap};
 use urg_urc::animation::{Track, ease};
 use urg_urc::line::{
     ControlPoint, Easing, EasingCurve, Event, EventLayer, EventValue, JudgeLine, LineNote, LineNoteKind, LineSide,
+    UiElement,
 };
 use urg_urc::{Chart, FormatError};
 
 use crate::decode::{self, Anim, Controls, Keyframe, LineKind, NoteKind, Object, Settings, Tween};
-use crate::{ALPHA, CURVES, FORMAT_ID, HALF_HEIGHT, HALF_WIDTH, SPEED_RATIO, UI_ELEMENTS, encode};
+use crate::{ALPHA, CURVES, FORMAT_ID, HALF_HEIGHT, HALF_WIDTH, SPEED_RATIO, encode};
 
 /// Phira's line length for charts in RPE units, which is what URC charts use unless the `pbc` extension says
 /// otherwise.
@@ -781,11 +782,8 @@ fn line(line: &JudgeLine, lines: &[JudgeLine], changes: &[Rational], end: u32, c
     notes.sort_by_key(|note| note.time);
     clock.object = Some(line.id.0);
     let attach_ui = line
-        .extensions
-        .object(FORMAT_ID)
-        .and_then(|data| data.get("attachUi"))
-        .and_then(|name| name.as_str())
-        .and_then(|name| UI_ELEMENTS.iter().position(|element| *element == name))
+        .attach_ui
+        .and_then(|element| UiElement::ALL.iter().position(|known| *known == element))
         .and_then(|index| u8::try_from(index + 1).ok())
         .unwrap_or(0);
     decode::Line {

@@ -149,6 +149,7 @@ fn chart(layers: Vec<Vec<EventLayer>>, notes: &[Vec<NoteSpec>], full: bool, temp
             parent: None,
             rotate_with_parent: false,
             offset_axes: Default::default(),
+            attach_ui: None,
             z_order: 0,
             is_cover: true,
             bpm_factor: 1.0,

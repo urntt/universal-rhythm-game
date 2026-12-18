@@ -344,6 +344,63 @@ impl OffsetAxes {
     }
 }
 
+/// A part of the game screen that a line can carry (D330), as RPE's `attachUI` names them.
+///
+/// Phira draws the element moved, turned, scaled, faded and tinted with the line that carries it, and draws neither
+/// that line nor its notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum UiElement {
+    /// The pause button.
+    Pause,
+    /// The combo count.
+    ComboNumber,
+    /// The word under the combo count.
+    Combo,
+    /// The score.
+    Score,
+    /// The progress bar.
+    Bar,
+    /// The song name.
+    Name,
+    /// The difficulty and level.
+    Level,
+}
+
+impl UiElement {
+    /// Every element, in the order RPE and PBC number them from 1.
+    pub const ALL: [Self; 7] = [
+        Self::Pause,
+        Self::ComboNumber,
+        Self::Combo,
+        Self::Score,
+        Self::Bar,
+        Self::Name,
+        Self::Level,
+    ];
+
+    /// The name RPE writes in `attachUI`, such as `combonumber`.
+    #[must_use]
+    pub const fn rpe_name(self) -> &'static str {
+        match self {
+            Self::Pause => "pause",
+            Self::ComboNumber => "combonumber",
+            Self::Combo => "combo",
+            Self::Score => "score",
+            Self::Bar => "bar",
+            Self::Name => "name",
+            Self::Level => "level",
+        }
+    }
+
+    /// The element RPE names this way, if any.
+    #[must_use]
+    pub fn from_rpe_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|element| element.rpe_name() == name)
+    }
+}
+
 /// A judgment line with its animations and notes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -365,6 +422,10 @@ pub struct JudgeLine {
     /// The axes the line's own position is measured along while it follows a parent.
     #[serde(default, skip_serializing_if = "OffsetAxes::is_parent")]
     pub offset_axes: OffsetAxes,
+    /// The part of the game screen this line carries (D330). Such a line is drawn as that element, without the line
+    /// or its notes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach_ui: Option<UiElement>,
     /// Drawing order. Larger values are drawn on top.
     #[serde(default)]
     pub z_order: i32,

@@ -207,7 +207,13 @@ fn loss_message(code: &str, count: usize) -> String {
         "pec.export.extended" => format!("{count} line(s) lost scale, color, text or incline events"),
         "pec.export.controls" => format!("{count} line(s) lost their position-based note controls"),
         "pec.export.line_looks" => {
-            format!("{count} line(s) lost their name, texture, drawing order, cover setting, BPM factor or extensions")
+            format!(
+                concat!(
+                    "{count} line(s) lost their name, texture, carried screen element, drawing order, cover ",
+                    "setting, BPM factor or extensions"
+                ),
+                count = count
+            )
         }
         "pec.export.note_looks" => format!(
             "{count} note(s) lost their judgment width, height offset, visible time, opacity, hit sound or extensions"
@@ -311,6 +317,7 @@ fn write_line(text: &mut String, index: usize, line: &JudgeLine, beats: &mut Bea
     }
     if !line.name.is_empty()
         || line.texture.is_some()
+        || line.attach_ui.is_some()
         || line.z_order != 0
         || !line.is_cover
         || line.bpm_factor != 1.0
@@ -477,6 +484,7 @@ mod tests {
 
     fn line(layers: Vec<EventLayer>) -> JudgeLine {
         JudgeLine {
+            attach_ui: None,
             id: ObjectId(1),
             name: String::new(),
             texture: None,

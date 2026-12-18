@@ -502,6 +502,7 @@ impl ChartFormat for Pgr {
                 })
                 .collect();
             judge_lines.push(JudgeLine {
+                attach_ui: None,
                 id,
                 name: String::new(),
                 texture: None,

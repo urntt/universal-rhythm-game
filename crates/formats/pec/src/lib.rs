@@ -572,6 +572,7 @@ impl ChartFormat for Pec {
                 })
                 .collect();
             lines.push(JudgeLine {
+                attach_ui: None,
                 id,
                 name: String::new(),
                 texture: None,

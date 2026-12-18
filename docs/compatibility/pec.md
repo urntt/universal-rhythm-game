@@ -72,7 +72,7 @@ Phira 遇到 `pec.invalid_command`、`pec.unknown_command` 和 `pec.tween_withou
 | `pec.export.parent` | 判定线有父线，写出后不再跟随父线 |
 | `pec.export.extended` | 丢失缩放、颜色、文字、倾斜或 GIF 贴图进度事件 |
 | `pec.export.controls` | 丢失按位置变化的音符控制曲线 |
-| `pec.export.line_looks` | 丢失判定线名称、贴图、绘制顺序、遮挡设置、BPM 倍率或扩展字段 |
+| `pec.export.line_looks` | 丢失判定线名称、贴图、附着的界面元素、绘制顺序、遮挡设置、BPM 倍率或扩展字段 |
 | `pec.export.note_looks` | 丢失音符的判定宽度、高度偏移、可见时间、不透明度、打击音效或扩展字段 |
 
 ## Phira 谱面包中的 PEC

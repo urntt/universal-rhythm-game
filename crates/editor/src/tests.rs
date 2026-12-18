@@ -20,6 +20,7 @@ fn tap(key: u8, beat: i64) -> RingNote {
 
 fn line(parent: Option<ObjectId>, notes: Vec<LineNote>) -> JudgeLine {
     JudgeLine {
+        attach_ui: None,
         id: ObjectId(0),
         name: String::new(),
         texture: None,

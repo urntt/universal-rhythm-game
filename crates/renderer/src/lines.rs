@@ -4,7 +4,8 @@
 //! `prpr/src/core/line.rs` of `TeamFlos/phira`, GPL-3.0; only the behavior is followed, no code is used):
 //!
 //! - A line is drawn at its pose ([`Poser::pose`]) with its look ([`look`]). Lines are listed by their `z_order`.
-//!   A line with no opacity events in any layer is drawn opaque, as Phira draws it.
+//!   A line with no opacity events in any layer is drawn opaque, as Phira draws it. A line that carries a part of the
+//!   game screen ([`attach_ui`](JudgeLine::attach_ui), D330) is left out with its notes, as Phira leaves it out.
 //! - A note is drawn above its line, or mirrored below it, by the distance the line scrolls between now and the
 //!   note's beat ([`Scroll`]), times the note's speed and the line's `y` control, plus its `y_offset` times its speed.
 //!   The line's control curves are read at the distance the line scrolls to the note plus its `y_offset`. Along the
@@ -121,7 +122,7 @@ struct SceneNote {
 /// What is drawn at one moment.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
-    /// The lines, by `z_order`.
+    /// The lines, by `z_order`, without those that carry a part of the game screen.
     pub lines: Vec<DrawnLine>,
     /// The notes, in the order they are drawn.
     pub notes: Vec<DrawnNote>,
@@ -352,7 +353,10 @@ impl LineScene {
                     .map(move |(index, note)| (note.id, (line, index)))
             })
             .collect();
-        let mut order: Vec<usize> = (0..playfield.lines.len()).collect();
+        // Phira draws a line that carries a part of the game screen as that part, not as a line with notes.
+        let mut order: Vec<usize> = (0..playfield.lines.len())
+            .filter(|&index| playfield.lines[index].attach_ui.is_none())
+            .collect();
         order.sort_by_key(|&index| playfield.lines[index].z_order);
         Some(Self {
             poser: Poser::new(playfield),

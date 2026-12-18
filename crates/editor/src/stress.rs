@@ -252,6 +252,7 @@ pub fn stress(settings: &Stress) -> Result<Document, StressError> {
 /// A judgment line with no events yet, the `index`th of the chart.
 fn judge_line(id: ObjectId, index: usize) -> JudgeLine {
     JudgeLine {
+        attach_ui: None,
         id,
         name: format!("line {}", index + 1),
         texture: None,

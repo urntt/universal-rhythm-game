@@ -189,6 +189,7 @@ fn finish(mut line: JudgeLine) -> JudgeLine {
 /// A helper line that starts invisible and still, with no notes.
 fn helper_line(id: ObjectId, name: String) -> JudgeLine {
     JudgeLine {
+        attach_ui: None,
         id,
         name,
         texture: None,

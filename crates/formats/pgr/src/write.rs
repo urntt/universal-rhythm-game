@@ -223,7 +223,13 @@ fn loss_message(code: &str, count: usize) -> String {
         "pgr.export.extended" => format!("{count} line(s) lost scale, color, text or incline events"),
         "pgr.export.controls" => format!("{count} line(s) lost their position-based note controls"),
         "pgr.export.line_looks" => {
-            format!("{count} line(s) lost their name, texture, drawing order, cover setting, BPM factor or extensions")
+            format!(
+                concat!(
+                    "{count} line(s) lost their name, texture, carried screen element, drawing order, cover ",
+                    "setting, BPM factor or extensions"
+                ),
+                count = count
+            )
         }
         "pgr.export.fake_notes" => {
             format!("{count} fake note(s) were left out, since official charts have no fake notes")
@@ -386,6 +392,7 @@ fn check_line(line: &JudgeLine, losses: &mut Losses) {
     }
     if !line.name.is_empty()
         || line.texture.is_some()
+        || line.attach_ui.is_some()
         || line.z_order != 0
         || !line.is_cover
         || line.bpm_factor != 1.0
@@ -647,6 +654,7 @@ mod tests {
 
     fn line(layers: Vec<EventLayer>, notes: Vec<LineNote>) -> JudgeLine {
         JudgeLine {
+            attach_ui: None,
             id: ObjectId(1),
             name: String::new(),
             texture: None,

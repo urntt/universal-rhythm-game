@@ -690,6 +690,7 @@ mod tests {
 
     fn line(id: u64, layers: Vec<EventLayer>) -> JudgeLine {
         JudgeLine {
+            attach_ui: None,
             id: ObjectId(id),
             name: String::new(),
             texture: None,

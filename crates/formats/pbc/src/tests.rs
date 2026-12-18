@@ -451,8 +451,7 @@ fn reads_image_and_text_lines() {
         image.extended.scale_x,
         [event(0, 0, number(675.0), number(675.0), Easing::LINEAR)]
     );
-    let attach = image.extensions.object(FORMAT_ID).and_then(|data| data.get("attachUi"));
-    assert_eq!(attach, Some(&Value::from("pause")));
+    assert_eq!(image.attach_ui, Some(urg_urc::line::UiElement::Pause));
     let hi = EventValue::Text("Hi".into());
     assert_eq!(
         text.extended,

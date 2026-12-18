@@ -712,6 +712,7 @@ pub fn ring_to_lines(
     }
     context.report.summary.target_objects = notes.len() + helpers.iter().map(|line| line.notes.len()).sum::<usize>();
     let line = JudgeLine {
+        attach_ui: None,
         id: line_id,
         name: "ring".into(),
         texture: None,

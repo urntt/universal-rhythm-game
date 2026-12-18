@@ -24,7 +24,7 @@ PBC（`.pbc`）是 Phira 读入 RPE、PEC 或官方谱面后保存的二进制�
 | 父线与随父线旋转 | `parent`、标志位 | `parent`、`rotate_with_parent` |
 | 显示线下方的音符 | 标志位 | `is_cover` 取反 |
 | 层级 | `z_index` | `z_order` |
-| 附着的界面元素 | `attach_ui` | 判定线的扩展字段 `pbc.attachUi`：`pause`、`combonumber`、`combo`、`score`、`bar`、`name`、`level` |
+| 附着的界面元素 | `attach_ui` | URC 判定线的 `attach_ui`（D330）：`pause`、`combo_number`、`combo`、`score`、`bar`、`name`、`level`，对应 1 到 7 |
 | 音符控制曲线 | 不透明度、大小、位置、y 四条 | `controls`，距离为关键帧时间 / 1000 |
 | 音符 | Tap、Hold、Flick、Drag，上方或下方，是否假音符，流速 | 同名种类和字段；Hold 的结束时间直接是秒 |
 | 音符位置与大小 | 音符自身的 `translation` 与 `scale` | x 乘以 675；`y_offset` = y × 450 / 流速（Phira 读入时乘上了流速）；大小取 `scale.x` |
@@ -68,7 +68,7 @@ GIF 判定线的数据 Phira 本身无法写入 PBC，遇到这种线种类时�
 | 流速 | 与 Phira 读 RPE 时一样，换算成音符已经走过的高度：恒定流速写成线性，线性变化的流速写成 quadIn 或 quadOut 的截取区间，流速经过 0 时在该处切开。曲线变化的流速切成 16 段直线。最后一个流速延续到最后一个音符或动画结束后 1 秒 |
 | 音符 | 时间、高度、流速、上下方、假音符、位置、大小和提前出现时间；Hold 的结束时间以秒写出，并附上结束时的高度 |
 | 缩放、颜色、倾斜、文字、控制曲线 | 只有一层，取 URC 中的扩展事件和 `controls` |
-| 图片线、文字线、父线、随父线旋转、显示线下方的音符、层级、`attachUi`、谱面设置 | 写回对应字段；谱面设置取扩展字段 `pbc`，没有时用 Phira 给 RPE 谱面的值。URC 中沿屏幕坐标轴跟随父线的子线（`offset_axes: screen`，D226）按父线坐标轴写出，并给出 `pbc.export.offset_axes` 警告 |
+| 图片线、文字线、父线、随父线旋转、显示线下方的音符、层级、附着的界面元素、谱面设置 | 写回对应字段；谱面设置取扩展字段 `pbc`，没有时用 Phira 给 RPE 谱面的值。URC 中沿屏幕坐标轴跟随父线的子线（`offset_axes: screen`，D226）按父线坐标轴写出，并给出 `pbc.export.offset_axes` 警告 |
 
 PBC 表达不了的内容每种只报告一次：
 
@@ -93,5 +93,5 @@ PBC 表达不了的内容每种只报告一次：
 - 写出的文件尚未用 Phira 实际打开核对；测试只确认它能按 Phira 的读法读回同一张谱面，见 `tests/tests/line_writers.rs`。
 - 音符自身的动画（RPE 中很少见，主要来自 PEC 的特殊写法）只保留第一个值。
 - 第一个关键帧不在 0 秒时，开头一小段的值可能与 Phira 不同。
-- `attachUi` 只保存在 `pbc` 扩展中，写成 RPE 时不写回，写回 PBC 时保留。
+- 附着的界面元素与 RPE 的 `attachUI` 共用 URC 的 `attach_ui`，PBC 与 RPE 互转时保留（D330）。
 - 尚未用 Phira 实际保存的文件逐项核对；样谱 `tests/samples/pbc/features/chart.pbc` 由测试中按 Phira 写法实现的写入器生成。

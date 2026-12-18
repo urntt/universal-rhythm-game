@@ -1225,6 +1225,17 @@
                     "$ref": "#/$defs/OffsetAxes",
                     "description": "The axes the line's own position is measured along while it follows a parent."
                 },
+                "attach_ui": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/UiElement"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The part of the game screen this line carries (D330). Such a line is drawn as that element, without the line\nor its notes."
+                },
                 "z_order": {
                     "type": "integer",
                     "format": "int32",
@@ -1299,6 +1310,46 @@
                 }
             ],
             "description": "The axes a child line's own position is measured along."
+        },
+        "UiElement": {
+            "oneOf": [
+                {
+                    "type": "string",
+                    "const": "pause",
+                    "description": "The pause button."
+                },
+                {
+                    "type": "string",
+                    "const": "combo_number",
+                    "description": "The combo count."
+                },
+                {
+                    "type": "string",
+                    "const": "combo",
+                    "description": "The word under the combo count."
+                },
+                {
+                    "type": "string",
+                    "const": "score",
+                    "description": "The score."
+                },
+                {
+                    "type": "string",
+                    "const": "bar",
+                    "description": "The progress bar."
+                },
+                {
+                    "type": "string",
+                    "const": "name",
+                    "description": "The song name."
+                },
+                {
+                    "type": "string",
+                    "const": "level",
+                    "description": "The difficulty and level."
+                }
+            ],
+            "description": "A part of the game screen that a line can carry (D330), as RPE's `attachUI` names them.\n\nPhira draws the element moved, turned, scaled, faded and tinted with the line that carries it, and draws neither\nthat line nor its notes."
         },
         "EventLayer": {
             "type": "object",

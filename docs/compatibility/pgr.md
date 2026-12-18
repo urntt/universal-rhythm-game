@@ -71,7 +71,7 @@ Phira 遇到不认识的音符种类、字段缺失或类型不对时整张谱�
 | `pgr.export.parent` | 判定线有父线，写出后不再跟随父线 |
 | `pgr.export.extended` | 丢失缩放、颜色、文字、倾斜或 GIF 贴图进度事件 |
 | `pgr.export.controls` | 丢失按位置变化的音符控制曲线 |
-| `pgr.export.line_looks` | 丢失判定线名称、贴图、绘制顺序、遮挡设置、BPM 倍率或扩展字段 |
+| `pgr.export.line_looks` | 丢失判定线名称、贴图、附着的界面元素、绘制顺序、遮挡设置、BPM 倍率或扩展字段 |
 | `pgr.export.fake_notes` | 官方谱面没有假音符，已删除 |
 | `pgr.export.note_looks` | 丢失音符的大小、判定宽度、高度偏移、可见时间、不透明度、打击音效、Hold 流速或扩展字段 |
 

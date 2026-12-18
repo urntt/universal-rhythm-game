@@ -33,7 +33,7 @@ use serde_json::{Map, Value};
 use urg_core::{Diagnostic, Location, Rational, TempoChange, TempoMap};
 use urg_urc::line::{
     ControlPoint, Easing, EasingCurve, Event, EventLayer, EventValue, JudgeLine, LineControls, LineNote, LineNoteKind,
-    LinePlayfield, LineSide,
+    LinePlayfield, LineSide, UiElement,
 };
 use urg_urc::{
     Chart, ChartFormat, Document, ExportOptions, ExportOutput, Extensions, FormatError, IdAllocator, ImportOutput,
@@ -147,9 +147,6 @@ const CURVES: [EasingCurve; 31] = [
 /// The curve numbers of a quadratic ease in and out, whose slope changes at a steady rate.
 const QUAD_IN: u8 = 6;
 const QUAD_OUT: u8 = 7;
-
-/// The names Phira and RPE give the interface elements a line can carry, by number from 1.
-const UI_ELEMENTS: [&str; 7] = ["pause", "combonumber", "combo", "score", "bar", "name", "level"];
 
 /// The Phira binary chart reader.
 #[derive(Debug, Clone, Copy, Default)]
@@ -688,21 +685,20 @@ impl Converter {
                 parent
             }
         };
-        let mut extensions = Extensions::new();
-        if line.attach_ui != 0 {
-            match UI_ELEMENTS.get(usize::from(line.attach_ui) - 1) {
-                Some(name) => {
-                    let mut data = Map::new();
-                    data.insert("attachUi".into(), Value::from(*name));
-                    extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
+        let attach_ui = match line.attach_ui {
+            0 => None,
+            number => {
+                let element = UiElement::ALL.get(usize::from(number) - 1).copied();
+                if element.is_none() {
+                    self.warn(
+                        "pbc.unknown_ui",
+                        "the line carries an unknown interface element; it is ignored",
+                        path,
+                    );
                 }
-                None => self.warn(
-                    "pbc.unknown_ui",
-                    "the line carries an unknown interface element; it is ignored",
-                    path,
-                ),
+                element
             }
-        }
+        };
 
         let mut notes = Vec::with_capacity(line.notes.len());
         for (index, note) in line.notes.iter().enumerate() {
@@ -717,6 +713,7 @@ impl Converter {
             parent,
             rotate_with_parent: line.rotate_with_parent,
             offset_axes: Default::default(),
+            attach_ui,
             z_order: line.z_index,
             is_cover: !line.show_below,
             bpm_factor: 1.0,
@@ -725,7 +722,7 @@ impl Converter {
             extended,
             controls,
             notes,
-            extensions,
+            extensions: Extensions::new(),
         })
     }
 }

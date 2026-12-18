@@ -36,7 +36,7 @@ use serde_json::{Map, Number, Value};
 use urg_core::{Diagnostic, Location, Rational, TempoChange, TempoMap, TextPosition};
 use urg_urc::line::{
     ControlPoint, Easing, EasingCurve, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine, LineControls,
-    LineNote, LineNoteKind, LinePlayfield, LineSide,
+    LineNote, LineNoteKind, LinePlayfield, LineSide, UiElement,
 };
 use urg_urc::{
     Chart, ChartFormat, Document, ExportOptions, ExportOutput, Extensions, FormatError, IdAllocator, ImportOutput,
@@ -720,6 +720,21 @@ impl ChartFormat for Rpe {
                 Some(Value::String(texture)) if texture != "line.png" && !texture.is_empty() => Some(texture),
                 _ => None,
             };
+            // A name Phira does not know stays in the extension data and is written back as it was.
+            let attach_ui = match map.get("attachUI") {
+                Some(Value::Null) => {
+                    map.shift_remove("attachUI");
+                    None
+                }
+                Some(Value::String(name)) => {
+                    let element = UiElement::from_rpe_name(name);
+                    if element.is_some() {
+                        map.shift_remove("attachUI");
+                    }
+                    element
+                }
+                _ => None,
+            };
             lines.push(JudgeLine {
                 id,
                 name: take_string(&mut map, "Name"),
@@ -728,6 +743,7 @@ impl ChartFormat for Rpe {
                 rotate_with_parent: take(&mut map, "rotateWithFather")
                     .is_some_and(|v| v.as_bool().unwrap_or(v.as_i64() == Some(1))),
                 offset_axes: urg_urc::line::OffsetAxes::Parent,
+                attach_ui,
                 z_order: take(&mut map, "zOrder")
                     .and_then(|v| v.as_i64())
                     .and_then(|v| i32::try_from(v).ok())
@@ -969,6 +985,9 @@ impl ChartFormat for Rpe {
                 map.insert("rotateWithFather".into(), Value::Bool(true));
             }
             map.insert("zOrder".into(), Value::from(line.z_order));
+            if let Some(element) = line.attach_ui {
+                map.insert("attachUI".into(), Value::from(element.rpe_name()));
+            }
             lines.push(Value::Object(map));
         }
         root.insert("judgeLineList".into(), Value::Array(lines));
@@ -997,6 +1016,7 @@ impl ChartFormat for Rpe {
 
 fn empty_line(id: ObjectId) -> JudgeLine {
     JudgeLine {
+        attach_ui: None,
         id,
         name: String::new(),
         texture: None,
@@ -1171,6 +1191,34 @@ mod tests {
         assert_eq!(lines[0].extended.gif.as_ref().unwrap()[0].to, EventValue::Number(1.0));
         let text = String::from_utf8(Rpe.export(&document, &ExportOptions::default()).unwrap().bytes).unwrap();
         assert_eq!(text.matches("gifEvents").count(), 2, "{text}");
+        assert_eq!(Rpe.import(text.as_bytes()).unwrap().document, document);
+    }
+
+    #[test]
+    fn attached_screen_elements_are_read_and_written() {
+        let line = |attach: &str| format!(r#"{{"notes": [], "eventLayers": [{{}}]{attach}}}"#);
+        let json = format!(
+            r#"{{"META": {{"RPEVersion": 150, "offset": 0}}, "BPMList": [{{"bpm": 120, "startTime": [0, 0, 1]}}],
+                "judgeLineList": [{}, {}, {}, {}]}}"#,
+            line(r#", "attachUI": "combonumber""#),
+            line(r#", "attachUI": null"#),
+            line(r#", "attachUI": "lives""#),
+            line(""),
+        );
+        let document = Rpe.import(json.as_bytes()).unwrap().document;
+        let lines = &document.charts[0].lines.as_ref().unwrap().lines;
+        let attached: Vec<_> = lines.iter().map(|line| line.attach_ui).collect();
+        assert_eq!(attached, [Some(UiElement::ComboNumber), None, None, None]);
+        // A name Phira does not know is kept as it was.
+        assert!(
+            lines[2]
+                .extensions
+                .object(FORMAT_ID)
+                .is_some_and(|data| data.contains_key("attachUI"))
+        );
+        let text = String::from_utf8(Rpe.export(&document, &ExportOptions::default()).unwrap().bytes).unwrap();
+        assert!(text.contains(r#""attachUI":"combonumber""#), "{text}");
+        assert!(text.contains(r#""attachUI":"lives""#), "{text}");
         assert_eq!(Rpe.import(text.as_bytes()).unwrap().document, document);
     }
 
