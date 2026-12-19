@@ -258,7 +258,19 @@ details[open] .inputs { margin-top: 12px; }
 }
 .caption select { padding: 2px 5px; background: transparent; }
 
-.report { padding: 20px 24px; }
+.report, .readback { padding: 20px 24px; }
+.readback { font-size: 13px; color: var(--muted); }
+.readback h2 { color: var(--ink); }
+.readback .heading { flex-wrap: wrap; gap: 8px; }
+#checkField { color: var(--blue); font-weight: 550; }
+#checkError { margin-top: 12px; overflow-wrap: anywhere; color: #a04012; }
+#measures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+#measures strong { display: block; margin-top: 3px; font-size: 17px; color: var(--ink); overflow-wrap: anywhere; }
+#measures button { padding: 0; border: 0; color: var(--blue); text-align: start; flex-wrap: wrap; }
+#measures button:hover { text-decoration: underline; }
+#measures small { font-size: 12px; font-weight: 500; color: var(--muted); }
+#checkInfo { line-height: 1.7; }
+#asWrittenRow input { flex-shrink: 0; }
 .fileLink {
     color: var(--muted);
     font-size: 13px;
@@ -318,7 +330,8 @@ dialog button { padding: 6px; }
     .import { order: 1; }
     .workspace { order: 2; }
     .settings { order: 3; }
-    .report { order: 4; }
+    .readback { order: 4; }
+    .report { order: 5; }
     .top .wrap { min-height: 60px; }
     .local { display: none; }
     .pane { height: clamp(230px, 38vw, 340px); }
@@ -355,6 +368,11 @@ dialog button { padding: 6px; }
     .slash { margin: 0; }
     .fileLink { font-size: 11px; border: 0; padding: 3px 0 3px 4px; gap: 4px; }
     .report .heading { gap: 5px; }
+    .readback .heading { font-size: 12px; }
+    #measures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #measures div:first-child { grid-column: 1 / -1; }
+    #measures strong { font-size: 15px; }
+    #viewRow select { max-width: 100%; }
     .report h2 { font-size: 15px; }
     #counts div { font-size: 12px; }
     #counts div + div { padding-left: 8px; }

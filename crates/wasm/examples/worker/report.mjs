@@ -1,5 +1,5 @@
 import { explanation } from "./messages.mjs";
-import { issues, locationOf } from "./model.mjs";
+import { cue, issues, locationOf, shiftText } from "./model.mjs";
 
 const PAGE_SIZE = 12;
 const categories = {
@@ -10,6 +10,7 @@ const categories = {
     approximated: ["近似", "Approximate"],
     cosmetic: ["演出", "Cosmetic"],
     write: ["写出", "Write"],
+    readback: ["成品", "Export check"],
 };
 
 function element(tag, value, style) {
@@ -17,6 +18,52 @@ function element(tag, value, style) {
     node.textContent = value;
     if (style) node.className = style;
     return node;
+}
+
+export function showCheck($, t, result, jump) {
+    $("check").hidden = !result;
+    if (!result) return;
+    $("measures").hidden = $("checkInfo").hidden = !result.ok;
+    $("checkError").hidden = result.ok;
+    if (!result.ok) {
+        const reason = result.error === "The selected difficulty was not exported"
+            ? t("所选难度未写入此文件。", "The selected difficulty is missing from this file.") : result.error;
+        $("checkError").textContent = t(
+            "文件仍可下载，但未能核对成品。", "Download available. The export could not be checked. ",
+        ) + reason;
+        return;
+    }
+
+    const { before, after, starts, ends } = result.timing;
+    const counts = (key) => before[key] + " → " + after[key];
+    $("judged").textContent = counts("judged");
+    for (const [id, shift] of Object.entries({ starts, ends })) {
+        const value = $(id);
+        value.textContent = shift ? shiftText(shift.delta_seconds) : "—";
+        const at = cue(shift);
+        if (at === undefined) continue;
+        const button = element("button", value.textContent);
+        button.type = "button";
+        button.title = t("在写出前与成品画面中定位", "Seek in the before-encoding and export views");
+        button.append(element("small", "#" + shift.rank));
+        button.onclick = () => jump(at);
+        value.replaceChildren(button);
+    }
+    const notes = [];
+    if (before.judged !== after.judged) {
+        notes.push(t("判定音符数不同，无法按顺序核对时间。", "Counts differ, so timing ranks cannot be compared."));
+    } else if (!before.judged) {
+        notes.push(t("没有可核对的判定音符。", "No judged notes to compare."));
+    } else {
+        notes.push(t(
+            "起点、终点分别按时间排序后比较，正值表示成品较晚。",
+            "Starts and ends are ranked separately by time. Positive shifts mean a later time in the export.",
+        ));
+    }
+    if (before.fake || after.fake) notes.push(t("假音符 ", "Fake notes ") + counts("fake") + t("。", "."));
+    if (before.raw || after.raw) notes.push(t("未解析 ", "Unparsed ") + counts("raw") + t("。", "."));
+    notes.push(t("请在目标播放器中复核。", "Verify in the target player."));
+    $("checkInfo").textContent = notes.join("  ");
 }
 
 export function createReport($, t) {
@@ -36,7 +83,7 @@ export function createReport($, t) {
         for (const { kind, diagnostic } of visible.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)) {
             const row = element("div", "", "row");
             const type = kind in categories ? kind : "all";
-            const color = ["read", "validation", "write"].includes(kind) ? diagnostic.severity : type;
+            const color = ["read", "validation", "write", "readback"].includes(kind) ? diagnostic.severity : type;
             const tag = element("span", t(...categories[type]), "kind " + color);
             tag.title = diagnostic.severity;
             row.append(tag, element("code", diagnostic.code), element("small", locationOf(diagnostic)));

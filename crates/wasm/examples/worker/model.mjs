@@ -93,7 +93,22 @@ export function issues(opened, result) {
     collect("validation", opened?.validation);
     for (const item of result?.report?.entries ?? []) items.push(item);
     collect("write", result?.writeDiagnostics);
+    collect("readback", result?.readback?.diagnostics);
+    collect("readback", result?.readback?.validation);
     return items;
+}
+
+// A rounded nonzero shift still needs a direction. Preserve exact zero as a distinct result.
+export function shiftText(seconds) {
+    if (seconds === 0) return "0 ms";
+    const ms = Math.abs(seconds) * 1000;
+    const sign = seconds > 0 ? "+" : "−";
+    return sign + Number(ms < 0.001 ? ms.toPrecision(2) : ms.toFixed(3)) + " ms";
+}
+
+export function cue(shift) {
+    if (!shift?.delta_seconds || Math.max(shift.before_seconds, shift.after_seconds) < 0) return;
+    return Math.max(0, Math.min(shift.before_seconds, shift.after_seconds) - 0.08);
 }
 
 export function bytesFromBase64(value) {

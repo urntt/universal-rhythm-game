@@ -3,7 +3,7 @@ import { EXTENSIONS } from "./convert.mjs";
 import { problem } from "./messages.mjs";
 import { bytesFromBase64, conversion, describe, fileSize, safeTitle } from "./model.mjs";
 import { createPlayer } from "./player.mjs";
-import { createReport } from "./report.mjs";
+import { createReport, showCheck } from "./report.mjs";
 
 const $ = (id) => document.getElementById(id);
 const form = $("form");
@@ -83,10 +83,47 @@ function placeholder(side) {
         : t("转换后在此对照", "Convert to compare");
 }
 
+function view() {
+    return output?.readback?.ok ? $("view").value : "conversion";
+}
+
 function draw(at) {
     if (!selected()) return;
-    const from = $("fromRow").hidden ? undefined : $("from").value;
-    frames.seek({ at, from, chart: $("difficulty").value });
+    frames.seek({ at, from: $("from").value, chart: $("difficulty").value, view: view() });
+}
+
+function labelViews() {
+    const mode = view();
+    $("fromRow").hidden = mode === "encoding" || !(selected()?.ring && selected()?.lines);
+    $("viewRow").hidden = !output?.readback?.ok;
+    $("previewHint").hidden = !$("viewRow").hidden;
+    const before = t("写出前", "Before encoding");
+    const left = mode === "encoding" ? before : t("原谱", "Source");
+    const right = mode === "conversion" ? before : t("成品", "Export");
+    for (const [side, title] of Object.entries({ left, right })) {
+        $(side + "Title").textContent = title;
+        $(side + "Image").alt = title + t("画面", " frame");
+    }
+}
+
+function updateView(at) {
+    frames.reset();
+    picture("left");
+    picture("right");
+    labelViews();
+    if (at === undefined) {
+        draw(player.position());
+    } else {
+        player.pause();
+        player.seek(at);
+    }
+}
+
+function jump(at) {
+    $("view").value = "encoding";
+    updateView(at);
+    $("seek").focus({ preventScroll: true });
+    $("left").scrollIntoView({ block: "nearest" });
 }
 
 function clearResult() {
@@ -97,7 +134,13 @@ function clearResult() {
         $(id).removeAttribute("href");
         $(id).removeAttribute("download");
     }
+    const changedLeft = view() === "encoding";
     output = undefined;
+    player.timeline(stats);
+    if (changedLeft) {
+        picture("left");
+        draw(player.position());
+    }
     picture("right");
     report.set(opened);
 }
@@ -185,6 +228,9 @@ function refresh() {
     $("difficulty").disabled = Boolean(phase) || !chart;
     $("from").disabled = Boolean(phase);
     if (output) $("downloadText").textContent = t("下载 ", "Download ") + output.label;
+    labelViews();
+    showCheck($, t, output?.readback, jump);
+    $("checkField").textContent = output?.readback?.ok ? fieldName(output.readback.field) : "";
     updateFiles();
     updateOptions();
 }
@@ -205,7 +251,6 @@ function localize() {
         const field = label.dataset.field;
         if (field) label.textContent = fieldName(field);
         else $(side + "Message").textContent = placeholder(side);
-        $(side + "Image").alt = side === "left" ? t("原谱画面", "Source frame") : t("转换画面", "Converted frame");
     }
     player.labels();
     report.refresh();
@@ -231,7 +276,6 @@ function finish(id, error, action = phase) {
 async function inspect(id, start = 0) {
     const chart = selected();
     if (!chart) return;
-    $("fromRow").hidden = !(chart.ring && chart.lines);
     $("from").value = chart.ring ? "ring" : "lines";
     const result = await worker.run("inspect", { chart: chart.id });
     if (id !== generation) return;
@@ -259,6 +303,8 @@ async function read({ fresh = false, level, demo } = {}) {
     if (fresh) {
         $("levelRow").hidden = true;
         $("format").value = "";
+        $("asWrittenRow").hidden = true;
+        $("asWritten").checked = false;
     }
     refresh();
     try {
@@ -280,9 +326,11 @@ async function read({ fresh = false, level, demo } = {}) {
         if (generation !== id) return;
         const format = $("format").value || undefined;
         const transfer = [bytes.buffer, ...files.map((item) => item.bytes.buffer)];
-        const result = await worker.run("open", { bytes, format, level, files }, transfer);
+        const asWritten = $("asWritten").checked;
+        const result = await worker.run("open", { bytes, format, level, files, asWritten }, transfer);
         if (generation !== id) return;
         opened = result;
+        $("asWrittenRow").hidden = !asWritten && !result.readDiagnostics.some((d) => d.code === "urc.source.restored");
         const { charts, package_levels: levels = [], package_level: active } = opened.info;
         $("levelRow").hidden = levels.length <= 1;
         options($("level"), levels.map((path) => [path, path]), active);
@@ -327,7 +375,8 @@ async function convert() {
         const fields = Object.fromEntries(new FormData(form));
         settings = conversion({ ...fields, chart: selected()?.id, name: file.name });
         refresh();
-        const data = await worker.run("convert", settings);
+        const readback = { chart: selected()?.id, from: $("from").value || undefined };
+        const data = await worker.run("convert", { ...settings, readback });
         if (id !== generation) return;
         const { to } = settings;
         const title = safeTitle(opened.info.title || file.name.replace(/\.[^.]*$/, ""));
@@ -338,8 +387,13 @@ async function convert() {
             download("htmlReport", title + ".report.html", data.reportHtml, "text/html;charset=utf-8");
             download("jsonReport", title + ".report.json", JSON.stringify(data.report), "application/json");
         }
-        output = { label: to === "urc-archive" ? "URC" : to.toUpperCase() };
-        report.set(opened, { report: data.report, writeDiagnostics: data.writeDiagnostics });
+        const label = to === "urc-archive" ? "URC" : to.toUpperCase();
+        output = { label, readback: data.readback };
+        $("view").value = data.readback?.ok ? "export" : "conversion";
+        player.timeline(stats, data.readback?.timing);
+        report.set(opened, {
+            report: data.report, writeDiagnostics: data.writeDiagnostics, readback: data.readback,
+        });
         finish(id);
         draw(player.position());
     } catch (error) {
@@ -420,6 +474,8 @@ $("format").onchange = () => {
         read();
     }
 };
+$("asWritten").onchange = () => read({ level: $("levelRow").hidden ? undefined : $("level").value });
+$("view").onchange = () => updateView();
 $("level").onchange = () => read({ level: $("level").value });
 $("difficulty").onchange = changeDifficulty;
 $("from").onchange = () => {

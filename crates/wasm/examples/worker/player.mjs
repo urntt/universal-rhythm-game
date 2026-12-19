@@ -38,12 +38,16 @@ export function createPlayer({ $, t, render, music }) {
     const rate = () => Number($("speed").value);
     const startClock = () => { anchor = performance.now() - position * 1000 / rate(); };
 
-    function show(seconds) {
-        position = Math.max(0, Math.min(seconds, duration));
+    function updateClock() {
         $("seek").value = String(position);
         $("seek").style.setProperty("--progress", (duration ? 100 * position / duration : 0) + "%");
         $("seek").setAttribute("aria-valuetext", clock(position));
         $("now").textContent = clock(position);
+    }
+
+    function show(seconds) {
+        position = Math.max(0, Math.min(seconds, duration));
+        updateClock();
         if (duration) render(position);
     }
 
@@ -142,22 +146,33 @@ export function createPlayer({ $, t, render, music }) {
         epoch++;
         pause();
         removeAudio();
-        duration = stats?.duration ?? 0;
         hasMusic = available;
         loading = false;
         $("mediaError").hidden = true;
+        timeline(stats);
+        labels();
+        show(at);
+    }
+
+    function timeline(stats, timing) {
+        const source = stats?.duration ?? 0;
+        duration = Math.max(source, timing?.before.last_end_seconds ?? 0, timing?.after.last_end_seconds ?? 0);
         $("seek").max = String(duration || 1);
         $("end").textContent = clock(duration);
         // The final instant can fall exactly on the next bucket boundary. Show it in the last visible column.
         const bins = Array(100).fill(0);
-        stats?.density.forEach((value, i) => { bins[Math.min(i, bins.length - 1)] += value; });
+        stats?.density.forEach((value, i) => {
+            // Keep the source histogram aligned if the exported notes extend past the original last note.
+            const slot = duration === source ? i : Math.floor(i * (source / duration));
+            bins[Math.min(slot, bins.length - 1)] += value;
+        });
         const peak = Math.max(...bins, 1);
         $("bars").setAttribute("d", bins.map((count, i) => {
             const height = count ? Math.round(6 + count * 25 / peak) : 2;
             return `M${10 * i} 32v-${height}h7v${height}z`;
         }).join(""));
-        labels();
-        show(at);
+        if (position > duration) seek(duration);
+        else updateClock();
     }
 
     function step(amount) {
@@ -184,5 +199,5 @@ export function createPlayer({ $, t, render, music }) {
         else return;
         event.preventDefault();
     });
-    return { load, pause, labels, position: () => position };
+    return { load, pause, labels, timeline, seek, position: () => position };
 }

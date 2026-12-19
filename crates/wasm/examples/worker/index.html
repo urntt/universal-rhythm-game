@@ -125,6 +125,12 @@
                         <select id="difficulty" disabled></select>
                     </label>
                 </div>
+                <label class="check" id="asWrittenRow" hidden>
+                    <input type="checkbox" id="asWritten">
+                    <span data-en="Read the exported chart, ignoring the embedded original">
+                        读取包内成品，忽略随附原谱
+                    </span>
+                </label>
                 <div class="media">
                     <input type="file" id="files" multiple hidden>
                     <button type="button" id="addMedia" class="textButton">
@@ -307,7 +313,7 @@
                     <div class="panes">
                         <div class="pane" id="left">
                             <div class="paneTop">
-                                <span data-en="Source">原谱</span>
+                                <span id="leftTitle">原谱</span>
                                 <span class="fieldName" id="leftName"></span>
                             </div>
                             <div class="screen">
@@ -317,7 +323,7 @@
                         </div>
                         <div class="pane" id="right">
                             <div class="paneTop">
-                                <span data-en="Preview">转换预览</span>
+                                <span id="rightTitle">转换预览</span>
                                 <span class="fieldName" id="rightName"></span>
                             </div>
                             <div class="screen">
@@ -365,8 +371,16 @@
                     </div>
                 </section>
                 <div class="caption">
-                    <span data-en="Live URC preview before encoding. The exported chart may differ.">
-                        画面来自编码前的 URC 玩法，导出后可能有差异。
+                    <label id="viewRow" hidden>
+                        <span data-en="Compare">对照</span>
+                        <select id="view">
+                            <option value="export" data-en="Source → Export">原谱 → 成品</option>
+                            <option value="encoding" data-en="Before encoding → Export">写出前 → 成品</option>
+                            <option value="conversion" data-en="Source → Before encoding">原谱 → 写出前</option>
+                        </select>
+                    </label>
+                    <span id="previewHint" data-en="URG preview before encoding. The exported chart may differ.">
+                        URG 预览展示写出前的玩法，导出后可能有差异。
                     </span>
                     <label id="fromRow" hidden>
                         <span data-en="Source view">原谱视图</span>
@@ -376,6 +390,29 @@
                         </select>
                     </label>
                 </div>
+            </section>
+            <section class="card readback" id="check" hidden>
+                <div class="heading">
+                    <h2 data-en="Export check">成品核对</h2>
+                    <span id="checkField" class="spacer"></span>
+                    <span data-en="Before encoding → Export">写出前 → 成品</span>
+                </div>
+                <p id="checkError" role="status" hidden></p>
+                <div id="measures">
+                    <div>
+                        <span data-en="Judged notes">判定音符</span>
+                        <strong id="judged"></strong>
+                    </div>
+                    <div>
+                        <span data-en="Max start shift">最大起点偏差</span>
+                        <strong id="starts"></strong>
+                    </div>
+                    <div>
+                        <span data-en="Max end shift">最大终点偏差</span>
+                        <strong id="ends"></strong>
+                    </div>
+                </div>
+                <p id="checkInfo"></p>
             </section>
             <section class="card report">
                 <div class="heading">
@@ -424,6 +461,8 @@
                 预览默认静音，点击扬声器可载入音乐。样谱音频是双声道校准信号，左侧标记节拍，右侧标记音符。</p>
             <p>转换策略作用于整个文档。若谱面已有目标玩法，直接使用已有内容。严格转换遇到影响玩法的变化会停止。
                 导出后请在目标播放器中复核。保留原谱会把源文档写进包内，分享前请确认内容及授权。</p>
+            <p>成品核对只比较当前难度的目标玩法，读回导出文件时忽略随附原谱。起点和终点分别按时间排序。
+                正数表示成品较晚。点击偏差可跳到该位置前 80 毫秒。预览和音乐都使用原谱的时间轴。</p>
             <p>所有处理都在本网页内完成，不上传文件。页面列出本地诊断。可下载的报告经过脱敏，分享前仍请复核。</p>
         </div>
         <div lang="en" id="enHelp" hidden>
@@ -436,6 +475,9 @@
             <p>The strategy applies to the whole document. An existing target playfield is kept. Strict mode stops
                 at changes that affect play. Check the exported file in its target player. Embedding the original
                 includes the source document, so review its content and rights before sharing.</p>
+            <p>Export check compares the selected difficulty on the target field, ignoring embedded originals.
+                Starts and ends are sorted separately. Positive shifts mean later times in the export.
+                Click a shift to seek 80 ms before it. Both previews and music use the source timeline.</p>
             <p>Files stay in the browser. The page shows local diagnostics. Review downloaded reports before sharing,
                 even though identifying details are redacted.</p>
         </div>

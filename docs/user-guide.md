@@ -10,9 +10,11 @@
 
 打开[单文件离线版](development/README.md#单文件离线版) `URG-Converter.html`，或按[网页转换示例的说明](../crates/wasm/examples/worker/README.md#本地运行)启动本地页面。单文件版在“帮助”里提供许可证。浏览器限制本地 Worker 时可以改用本地服务器。文件在浏览器中读取和转换，页面不上传谱面、媒体文件或诊断。可以先点 Simai 或 RPE 试用自带的样谱。页面会自动转换样谱，自己的文件需要手动点击“转换谱面”。
 
-1. **导入。** 选择或拖入一份谱面或资源包。自动识别失败时可以手动指定读取格式。ADX 内有多首歌时先选曲目，然后选难度。单文件可以补充同名媒体文件。Simai 识别 `track.*`、`bg.*` 和 `pv.*`。引用的子目录中有多个同名文件时，请在命令行保留目录结构打包后再导入。
+1. **导入。** 选择或拖入一份谱面或资源包。自动识别失败时可以手动指定读取格式。ADX 内有多首歌时先选曲目，然后选难度。若包内的原谱已自动恢复，可勾选“读取包内成品，忽略随附原谱”来查看写出的版本。单文件可以补充同名媒体文件。Simai 识别 `track.*`、`bg.*` 和 `pv.*`。引用的子目录中有多个同名文件时，请在命令行保留目录结构打包后再导入。
 2. **导出。** 目标格式决定目标玩法。PEZ 的包内编码可选 RPE、PEC、PBC 或 PGR。PEZ 与 ADX 可保留原谱，分享前请检查其中的原始数据。Simai 与 ADX 可写出全部难度，URC 总是包含整个文档。要携带媒体请选择 PEZ、ADX 或 URC 资源包。修改设置会清空上一次的下载链接。
-3. **对照。** 点击“转换谱面”后拖动进度条，或按左右按钮前后移动 80 毫秒。空格播放或暂停，扬声器按钮载入当前难度的音乐。样谱左声道标记节拍，右声道标记音符。预览使用编码前的 URC 玩法，实际导出后仍需在目标播放器中核对。
+3. **对照。** 点击“转换谱面”后拖动进度条，或按左右按钮前后移动 80 毫秒。空格播放或暂停，扬声器按钮载入当前难度的音乐。样谱左声道标记节拍，右声道标记音符。默认对照原谱和读回的成品。切换到“原谱 → 写出前”看玩法映射，或用“写出前 → 成品”看文件编码造成的变化。若读回失败，仍可下载文件并预览写出前的玩法。
+   - **成品核对**只检查所选难度的目标玩法，跳过随附原谱。排除假音符和未解析内容后，按起点和终点各排一次序，显示同一位次的最大时间偏差。正值表示成品较晚。位次不等于音符 ID。没有判定音符或数量不一致时不计算偏差。
+   - 点击可定位的偏差，在较早的时间点前 80 毫秒暂停对照，最早定位到 0 秒。音乐和密度图取自原谱。成品诊断只在本页显示。请在目标播放器中复核。
 4. **核对报告。** 玩法转换覆盖文档中的所有难度，严格转换在写出前就可能遇到其他难度的损失而停止。已有目标玩法时直接沿用，映射选项不改变它。点“损失”等类别按来源检查诊断。准确转换统计原谱对象，其他三项统计报告条目。HTML 与 JSON 报告包含经过脱敏的读取和写出诊断，页面还显示本地校验结果。URC 选择保留原样时不生成玩法转换报告。
 5. **取消。** 读取或转换期间可以取消，页面会释放当前会话及未保存的导出。重试会重新读取文件。关闭或刷新页面后需要重新选择文件。
 
@@ -679,9 +681,11 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 Open the [standalone build](development/README.md#单文件离线版) `URG-Converter.html` or start the [example converter](../crates/wasm/examples/worker/README.md#本地运行) locally. The standalone file includes notices under **Help**. Use a local server if your browser restricts workers in local files. Files are processed in the browser. The page does not upload charts, media or diagnostics. Try the built-in Simai or RPE sample first. The page automatically converts samples. For your own files, select **Convert chart** when ready.
 
-1. **Import.** Choose or drop a chart or package. If detection fails, choose the input format. In a multi-song ADX package, select a level before choosing the difficulty. For a loose chart, add media matching the referenced names. Simai accepts `track.*`, `bg.*` and `pv.*`. If multiple referenced folders use the same filename, use the CLI to pack the chart with its folder structure first.
+1. **Import.** Choose or drop a chart or package. If detection fails, choose the input format. In a multi-song ADX package, select a level before choosing the difficulty. If an embedded original was restored, choose **Read the exported chart, ignoring the embedded original** to inspect the encoded version. For a loose chart, add media matching the referenced names. Simai accepts `track.*`, `bg.*` and `pv.*`. If multiple referenced folders use the same filename, use the CLI to pack the chart with its folder structure first.
 2. **Export.** The format determines the target playfield. Choose RPE, PEC, PBC or PGR inside PEZ. PEZ and ADX can embed the original chart. Review that data before sharing. Simai and ADX can include all difficulties. URC always includes the entire document. To include media, choose PEZ, ADX or a URC archive. Changes to settings clear previous download links.
-3. **Compare.** After conversion, drag the timeline or step 80 ms with the arrow buttons. Press Space to play or pause. Use the speaker button to load the selected difficulty's music. Sample tracks mark beats on the left and notes on the right. The preview shows URC playfields before encoding. Check the exported file in its target player.
+3. **Compare.** After conversion, drag the timeline or step 80 ms with the arrow buttons. Press Space to play or pause. Use the speaker button to load the selected difficulty's music. Sample tracks mark beats on the left and notes on the right. By default, compare the source with the reopened export. Select **Source → Before encoding** for mapping changes or **Before encoding → Export** for changes caused by encoding. If reopening fails, you can still download the file and preview the playfield before encoding.
+   - **Export check** covers the target playfield of the selected difficulty and ignores embedded originals. It excludes fake notes and unparsed text, sorts starts and ends separately and shows the largest shift between matching ranks in each list. Positive values mean later times in the export. Ranks do not identify notes. Shifts are unavailable if judged counts differ or are zero.
+   - Click a linked shift to pause 80 ms before the earlier time, clamped at zero. Music and density come from the source. Export check diagnostics stay on the page. Verify the file in the target player.
 4. **Read the report.** Conversion covers all difficulties, so strict mode can stop on a loss in another difficulty before the file is written. Mapping options leave existing target playfields unchanged. Select a category such as **Lost** to review diagnostics and source locations. **Exact** counts source objects. The other three totals count entries. HTML and JSON reports include redacted read and write diagnostics. The page also shows local validation results. **Keep** for URC skips playfield conversion and its report.
 5. **Cancel.** Cancel a read or conversion to release the session and unsaved exports. Retry reopens the file. Closing or reloading the page clears the selection.
 

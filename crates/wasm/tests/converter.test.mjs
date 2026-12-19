@@ -5,7 +5,10 @@ import { test } from "node:test";
 import { client, frameQueue } from "../examples/worker/client.mjs";
 import { EXTENSIONS } from "../examples/worker/convert.mjs";
 import { explanation, problem } from "../examples/worker/messages.mjs";
-import { clock, conversion, fileSize, issues, locationOf, safeTitle } from "../examples/worker/model.mjs";
+import {
+    clock, conversion, cue, fileSize, issues, locationOf, safeTitle, shiftText,
+} from "../examples/worker/model.mjs";
+import { showCheck } from "../examples/worker/report.mjs";
 
 const settings = {
     name: "song.adx", encoding: "pbc", strategy: "presentation", chart: "expert",
@@ -58,6 +61,46 @@ test("suggested names, file sizes, times and source locations", () => {
     const a = { readDiagnostics: [1], validation: [2] };
     const b = { report: { entries: [{ kind: "lost", diagnostic: 3 }], diagnostics: [1, 4] }, writeDiagnostics: [4] };
     assert.deepEqual(issues(a, b).map((row) => row.diagnostic), [1, 2, 3, 4]);
+});
+
+test("timing cues seek before the earlier timestamp and preserve sub-microsecond changes", () => {
+    assert.equal(shiftText(-0), "0 ms");
+    assert.equal(shiftText(0.0005), "+0.5 ms");
+    assert.equal(shiftText(-0.000001), "−0.001 ms");
+    assert.equal(shiftText(0.00000008), "+0.00008 ms");
+    assert.equal(shiftText(-0.00000008), "−0.00008 ms");
+    assert.equal(cue(null), undefined);
+    assert.equal(cue({ delta_seconds: 0 }), undefined);
+    assert.equal(cue({ delta_seconds: 1, before_seconds: -2, after_seconds: -1 }), undefined);
+    assert.equal(cue({ delta_seconds: 1, before_seconds: -0.5, after_seconds: 0.5 }), 0);
+    assert.equal(cue({ delta_seconds: -1, before_seconds: 3, after_seconds: 2 }), 1.92);
+    assert.equal(cue({ delta_seconds: 1, before_seconds: 2, after_seconds: 3 }), 1.92);
+});
+
+test("readback failures and incomparable counts cannot show a previous timing result", () => {
+    const nodes = {};
+    const $ = (id) => nodes[id] ??= {};
+    function show(result) {
+        showCheck($, (_, en) => en, result, () => assert.fail("no cue expected"));
+    }
+    const before = { judged: 0, fake: 0, raw: 1 };
+    const after = { judged: 2, fake: 1, raw: 0 };
+    show({ ok: true, timing: { before, after, starts: null, ends: null } });
+    assert.equal(nodes.judged.textContent, "0 → 2");
+    assert.equal(nodes.starts.textContent, "—");
+    assert.match(nodes.checkInfo.textContent, /Counts differ.*Fake notes 0 → 1.*Unparsed 1 → 0/);
+    show({ ok: true, timing: { before, after: before } });
+    assert.match(nodes.checkInfo.textContent, /No judged notes/);
+    show({ ok: false, error: "The selected difficulty was not exported" });
+    assert.equal(nodes.measures.hidden, true);
+    assert.equal(nodes.checkError.hidden, false);
+    assert.match(nodes.checkError.textContent, /Download available.*difficulty/);
+    show();
+    assert.equal(nodes.check.hidden, true);
+    const report = { entries: [] };
+    const rows = issues({}, { report, readback: { diagnostics: [1], validation: [2] } });
+    assert.deepEqual(rows, [{ kind: "readback", diagnostic: 1 }, { kind: "readback", diagnostic: 2 }]);
+    assert.deepEqual(report.entries, []);
 });
 
 test("form controls do not shadow native form methods and the markup includes every format", () => {
