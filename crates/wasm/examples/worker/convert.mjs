@@ -92,12 +92,18 @@ function readback(chart, info, written, request) {
         if (id == null || !charts.some((item) => item.id === id)) {
             throw new Error("The selected difficulty was not exported");
         }
-        const timing = JSON.parse(chart.compareTiming(decoded, field, selected, id));
+        const compare = (kind) => JSON.parse(chart.compareTiming(decoded, kind, selected, id));
+        const timing = compare(field);
         const result = {
             ok: true, chart: selected, writtenChart: id, field, timing,
             diagnostics: JSON.parse(decoded.diagnostics()),
             validation: JSON.parse(decoded.validate()),
         };
+        // Both original playfields survive an unmodified URC export. Switch them without writing the file again.
+        if (plan.native && !plan.target && original.ring && original.lines) {
+            const other = field === "ring" ? "lines" : "ring";
+            result.timings = { [field]: timing, [other]: compare(other) };
+        }
         return { decoded, result };
     } catch (error) {
         decoded?.free();
@@ -166,8 +172,8 @@ export function handle(urg, request) {
     }
 }
 
-function inspect(source, chart) {
-    const notes = source.notes(chart);
+function inspect(source, chart, field) {
+    const notes = source.notes(chart, field);
     try {
         // Bound the bucket count even for charts with very distant notes.
         const duration = Math.max(1, notes.end ?? 0);
@@ -245,7 +251,9 @@ export function createSession(urg) {
                 discard();
                 return { ok: true };
             }
-            if (request.op === "inspect") return { ok: true, ...inspect(input.source, request.chart) };
+            if (request.op === "inspect") {
+                return { ok: true, ...inspect(input.source, request.chart, request.field) };
+            }
             if (request.op === "music") {
                 const { music } = JSON.parse(input.source.mediaPaths(request.chart));
                 const bytes = music == null ? undefined : input.source.fileBytes(music);
@@ -258,6 +266,7 @@ export function createSession(urg) {
                 const { chart: checked, field, writtenChart } = answer.readback ?? {};
                 output = {
                     converted, decoded, target: request.target, chart: request.chart, checked, field, writtenChart,
+                    switchable: Boolean(answer.readback?.timings),
                 };
                 return answer;
             }
@@ -275,10 +284,11 @@ export function createSession(urg) {
                 if (!output?.decoded || output.checked !== selected.id) {
                     throw new Error("No exported preview for this difficulty");
                 }
+                const target = output.switchable ? request.from ?? output.field : output.field;
                 const left = view === "encoding"
-                    ? after.frame(output.converted ?? input.source, selected.id, output.field, at)
+                    ? after.frame(output.converted ?? input.source, selected.id, target, at)
                     : before.frame(input.source, selected.id, field, at);
-                const right = encoded.frame(output.decoded, output.writtenChart, output.field, at);
+                const right = encoded.frame(output.decoded, output.writtenChart, target, at);
                 return { ok: true, left, right };
             }
             const left = before.frame(input.source, selected.id, field, at);

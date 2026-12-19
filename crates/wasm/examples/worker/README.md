@@ -21,7 +21,7 @@
 | `op` | 请求与效果 |
 | --- | --- |
 | `open` | 指定 `bytes` 和可选的 `format`、`level`、`files`、`asWritten`，得到 `info`、`readDiagnostics`、`validation` 和实际载入的文件路径 `files`。先清空旧会话，失败后也不能操作上一份谱面 |
-| `inspect` | 可按 `chart` 选择难度。返回音符数 `count`、从零到末音结束的秒数 `duration`（至少一秒）和按起点计数的判定音符分布 `density`。同时有两种玩法时合并统计。另有引用的媒体路径 `media` |
+| `inspect` | 可按 `chart` 选择难度。返回音符数 `count`、从零到末音结束的秒数 `duration`（至少一秒）和按起点计数的判定音符分布 `density`。默认合并统计，可用 `field: "ring"` 或 `field: "lines"` 只统计一种玩法。另有引用的媒体路径 `media` |
 | `music` | 按 `chart` 取出已载入的音频，返回 `path` 和可转移的 `bytes`。该难度没有音乐或缺少对应文件时返回错误，不影响转换 |
 | `convert` | 复用已打开的谱面，按单次请求的其余参数写出。每次先丢弃旧结果，失败后可换选项继续 |
 | `frame` | 指定秒数 `at`，可选 `chart` 和原玩法 `from`。返回 `left` 与转换后可用的 `right`，各有 `field` 和 `svg` 或 `error`。默认 `view: "conversion"` 对比原谱与编码前的目标玩法。成功核对后，`view: "export"` 对比原谱和成品，`view: "encoding"` 对比编码前后的同一种玩法 |
@@ -33,7 +33,7 @@
 
 页面默认对照原谱和成品，另可单看玩法变化或写出变化。点击起点或终点偏差会切换到“写出前 → 成品”，以较早的时刻向前留出 80 毫秒。判定数不同时不比较位次。音乐仍取自原谱。重新打开含原谱的包时，可以切换是否恢复原谱。详见[用户手册](../../../../docs/user-guide.md#在浏览器中转换谱面)。
 
-读取带原稿的 PEZ 或 ADX 时，可用 `asWritten: true` 跳过原稿恢复。单次转换或会话的 `convert` 可另外指定 `readback: { chart, from }`，在传出目标字节前读回实际文件。这里的 `chart` 为要预览的原难度 ID，顶层 `chart` 仍表示导出选择。导出一份多难度文件时可只指定前者。顶层 `chart` 已选中单个难度时可简写为 `readback: true`。原生 URC 保留两种玩法且未指定 `target` 时，`from` 选择要比较的玩法。
+读取带原稿的 PEZ 或 ADX 时，可用 `asWritten: true` 跳过原稿恢复。单次转换或会话的 `convert` 可另外指定 `readback: { chart, from }`，在传出目标字节前读回实际文件。这里的 `chart` 为要预览的原难度 ID，顶层 `chart` 仍表示导出选择。导出一份多难度文件时可只指定前者。顶层 `chart` 已选中单个难度时可简写为 `readback: true`。原生 URC 保留两种玩法且未指定 `target` 时，`from` 选择初始比较的玩法。此时 `readback.timings` 分别提供 `ring` 和 `lines` 的时序，`frame` 也可用 `from` 同步切换成品与写出前的画面，无需再次编码。指定目标玩法时，原谱视图不改变核对目标。
 
 `readback.ok` 为真时，`chart`、`writtenChart` 和 `field` 标识这次核对的原 ID、读回 ID 和玩法。`timing` 来自 `compareTiming`，`diagnostics` 和 `validation` 为读回诊断和结构校验。此步骤跳过媒体内容和原稿恢复，只保留当前核对的成品与场景，不会把本地诊断附加到分享报告。核对失败时 `readback.ok` 为假并附带 `error`，写出的 `bytes` 仍可用。
 

@@ -5,7 +5,7 @@ import { Worker } from "node:worker_threads";
 
 import { client } from "../examples/worker/client.mjs";
 import { EXTENSIONS } from "../examples/worker/convert.mjs";
-import { bytesFromBase64, conversion } from "../examples/worker/model.mjs";
+import { bytesFromBase64, checkFor, conversion } from "../examples/worker/model.mjs";
 
 const samples = JSON.parse(readFileSync(new URL("../examples/worker/pkg/samples.json", import.meta.url)));
 
@@ -161,4 +161,59 @@ test("an unassigned eighth chart is reported while the other seven remain downlo
     assert.match(readback.error, /not exported/);
     const restored = await worker.run("open", { bytes: written });
     assert.equal(restored.info.charts.length, 7);
+});
+
+test("native readback and source density switch playfields without rewriting the file", async (context) => {
+    const worker = client(start);
+    context.after(() => worker.close());
+    const bytes = new TextEncoder().encode("&inote_4=(120){4}1,2,3,,,,,4,E");
+    await worker.run("open", { bytes });
+    const { bytes: dual } = await worker.run("convert", { to: "urc", target: "lines" });
+    const doc = JSON.parse(new TextDecoder().decode(dual));
+    // Give the two playfields different lengths and counts on the same difficulty.
+    doc.charts[0].ring.notes.pop();
+    const source = new TextEncoder().encode(JSON.stringify(doc));
+    const { info } = await worker.run("open", { bytes: source });
+    const chart = info.charts[0].id;
+    const countOf = (stats) => stats.density.reduce((total, value) => total + value, 0);
+    const aggregate = await worker.run("inspect", { chart });
+    const ring = await worker.run("inspect", { chart, field: "ring" });
+    const lines = await worker.run("inspect", { chart, field: "lines" });
+    assert.deepEqual([aggregate.count, ring.count, lines.count], [7, 3, 4]);
+    assert.deepEqual([aggregate, ring, lines].map(countOf), [7, 3, 4]);
+    assert.ok(ring.duration < lines.duration);
+    assert.equal(aggregate.duration, lines.duration);
+    await assert.rejects(worker.run("inspect", { chart, field: "unknown" }));
+    for (const to of ["urc", "urc-archive"]) {
+        const { readback } = await worker.run("convert", { to, readback: { chart, from: "lines" } });
+        assert.ok(readback.ok, readback.error);
+        assert.equal(readback.field, "lines");
+        assert.equal(readback.timing.after.judged, 4);
+        assert.equal(readback.timings.ring.after.judged, 3);
+        assert.deepEqual(readback.timings.lines, readback.timing);
+        assert.equal(checkFor(readback, "ring").timing.after.judged, 3);
+        assert.equal(checkFor(readback, "ring").field, "ring");
+        assert.equal(checkFor(readback, "lines").timing.before.judged, 4);
+        assert.equal(readback.field, "lines");
+        for (const view of ["encoding", "export"]) {
+            const frame = { chart, at: 0.25, view };
+            assert.equal((await worker.run("frame", frame)).right.field, "lines");
+            for (const from of ["ring", "lines", "ring"]) {
+                const { left, right } = await worker.run("frame", { ...frame, from });
+                assert.equal(left.field, from);
+                assert.match(left.svg, /^<svg/);
+                assert.deepEqual(right, left);
+            }
+        }
+    }
+    for (const to of ["urc", "rpe"]) {
+        const { readback } = await worker.run("convert", { to, target: "lines", readback: { chart, from: "ring" } });
+        assert.ok(readback.ok, readback.error);
+        assert.equal(readback.timings, undefined);
+        assert.equal(checkFor(readback, "ring"), readback);
+        assert.equal(readback.timing.after.judged, 4);
+        const frame = { at: 0.25, from: "ring", chart };
+        assert.equal((await worker.run("frame", { ...frame, view: "export" })).right.field, "lines");
+        assert.equal((await worker.run("frame", { ...frame, view: "encoding" })).left.field, "lines");
+    }
 });

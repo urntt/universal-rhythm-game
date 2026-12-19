@@ -14,6 +14,12 @@ export function describe(to, field) {
     };
 }
 
+// A fixed destination stays fixed when inspecting the other view of a dual-playfield source.
+export function checkFor(readback, field) {
+    const timing = readback?.timings?.[field];
+    return timing ? { ...readback, field, timing } : readback;
+}
+
 export function conversion(settings) {
     const { to, name } = settings;
     const format = describe(to, settings.field);

@@ -1,7 +1,7 @@
 import { client, frameQueue } from "./client.mjs";
 import { EXTENSIONS } from "./convert.mjs";
 import { problem } from "./messages.mjs";
-import { bytesFromBase64, conversion, describe, fileSize, safeTitle } from "./model.mjs";
+import { bytesFromBase64, checkFor, conversion, describe, fileSize, safeTitle } from "./model.mjs";
 import { createPlayer } from "./player.mjs";
 import { createReport, showCheck } from "./report.mjs";
 
@@ -30,7 +30,10 @@ const player = createPlayer({
     music: () => worker.run("music", { chart: $("difficulty").value }),
 });
 
-let file, sample, opened, stats, output;
+let file, sample, opened, output;
+let sourceStats = {};
+const stats = () => sourceStats[$("from").value];
+const check = () => checkFor(output?.readback, $("from").value);
 let media = [];
 let phase = "";
 let issue;
@@ -94,7 +97,8 @@ function draw(at) {
 
 function labelViews() {
     const mode = view();
-    $("fromRow").hidden = mode === "encoding" || !(selected()?.ring && selected()?.lines);
+    const dual = selected()?.ring && selected()?.lines;
+    $("fromRow").hidden = !dual || (mode === "encoding" && !output?.readback?.timings);
     $("viewRow").hidden = !output?.readback?.ok;
     $("previewHint").hidden = !$("viewRow").hidden;
     const before = t("写出前", "Before encoding");
@@ -136,7 +140,7 @@ function clearResult() {
     }
     const changedLeft = view() === "encoding";
     output = undefined;
-    player.timeline(stats);
+    player.timeline(stats());
     if (changedLeft) {
         picture("left");
         draw(player.position());
@@ -146,7 +150,8 @@ function clearResult() {
 }
 
 function clearChart() {
-    opened = stats = undefined;
+    opened = undefined;
+    sourceStats = {};
     $("difficulty").replaceChildren();
     $("fromRow").hidden = true;
     player.load();
@@ -207,11 +212,12 @@ function updateFiles() {
 function refresh() {
     const chart = selected();
     $("title").textContent = opened?.info.title || file?.name || t("选择谱面", "Choose a chart");
+    const field = chart?.ring && chart?.lines ? fieldName($("from").value) + " " : "";
     $("meta").textContent = chart ? [
         opened.info.source_format.toUpperCase(),
         opened.info.artist,
         chart.bpm_min === chart.bpm_max ? chart.bpm_min + " BPM" : chart.bpm_min + "–" + chart.bpm_max + " BPM",
-        stats && stats.count + t(" 个音符", " notes"),
+        stats() && field + stats().count + t(" 个音符", " notes"),
     ].filter(Boolean).join("   ·   ") : t("支持单文件和资源包", "Chart files and packages");
     $("version").textContent = opened?.version ?? "WebAssembly";
     $("message").hidden = !phase && !issue;
@@ -229,8 +235,9 @@ function refresh() {
     $("from").disabled = Boolean(phase);
     if (output) $("downloadText").textContent = t("下载 ", "Download ") + output.label;
     labelViews();
-    showCheck($, t, output?.readback, jump);
-    $("checkField").textContent = output?.readback?.ok ? fieldName(output.readback.field) : "";
+    const current = check();
+    showCheck($, t, current, jump);
+    $("checkField").textContent = current?.ok ? fieldName(current.field) : "";
     updateFiles();
     updateOptions();
 }
@@ -276,11 +283,14 @@ function finish(id, error, action = phase) {
 async function inspect(id, start = 0) {
     const chart = selected();
     if (!chart) return;
-    $("from").value = chart.ring ? "ring" : "lines";
-    const result = await worker.run("inspect", { chart: chart.id });
+    const fields = ["ring", "lines"].filter((field) => chart[field]);
+    $("from").value = fields[0] ?? "lines";
+    const results = await Promise.all((fields.length ? fields : [undefined]).map(async (field) => [
+        field ?? "lines", await worker.run("inspect", { chart: chart.id, field }),
+    ]));
     if (id !== generation) return;
-    stats = result;
-    player.load(stats, start, opened.files.includes(stats.media.music));
+    sourceStats = Object.fromEntries(results);
+    player.load(stats(), start, opened.files.includes(stats().media.music));
 }
 
 function options(select, rows, preferred) {
@@ -351,10 +361,10 @@ async function read({ fresh = false, level, demo } = {}) {
 
 async function changeDifficulty() {
     const id = begin("read");
+    sourceStats = {};
     player.load();
     clearResult();
     picture("left");
-    stats = undefined;
     refresh();
     try {
         await worker.run("discard");
@@ -390,7 +400,7 @@ async function convert() {
         const label = to === "urc-archive" ? "URC" : to.toUpperCase();
         output = { label, readback: data.readback };
         $("view").value = data.readback?.ok ? "export" : "conversion";
-        player.timeline(stats, data.readback?.timing);
+        player.timeline(stats(), check()?.timing);
         report.set(opened, {
             report: data.report, writeDiagnostics: data.writeDiagnostics, readback: data.readback,
         });
@@ -479,8 +489,9 @@ $("view").onchange = () => updateView();
 $("level").onchange = () => read({ level: $("level").value });
 $("difficulty").onchange = changeDifficulty;
 $("from").onchange = () => {
-    frames.reset();
-    draw(player.position());
+    player.timeline(stats(), check()?.timing);
+    refresh();
+    updateView();
 };
 $("resetSettings").onclick = () => {
     resetSettings();
