@@ -1,3 +1,5 @@
+import { describe } from "./model.mjs";
+
 // The work of the example converter, kept apart from the Web Worker so that Node.js can test it with the bindings
 // built by `wasm-bindgen --target nodejs`. `urg` is the module that `wasm-bindgen` generated, already initialized.
 //
@@ -14,6 +16,8 @@
 //         options: { strategy: "gameplay" },   // optional conversion options
 //         to: "pez",                  // the format to write, or "urc-archive" for a .urc file
 //         pezFormat: "pbc",           // optional; when to is "pez", use "rpe" (default), "pec", "pgr" or "pbc"
+//         asWritten: true,           // optional; ignore the URG source saved in an input package
+//         readback: { chart: "expert" },  // optional; inspect the output before transferring the bytes
 //         keepSource: true,           // optional; stores the chart before conversion in a pez or adx package
 //         name: "song.adx",           // optional; shown in the title of the conversion report
 //     }
@@ -41,7 +45,8 @@ function pickedFiles(files, resources) {
 }
 
 function read(urg, request) {
-    const source = urg.Chart.read(request.bytes, request.format ?? undefined, request.level ?? undefined);
+    const readChart = request.asWritten ? urg.Chart.readAsWritten : urg.Chart.read;
+    const source = readChart(request.bytes, request.format ?? undefined, request.level ?? undefined);
     try {
         const files = Array.isArray(request.files)
             ? pickedFiles(request.files, JSON.parse(source.info()).resources)
@@ -58,13 +63,55 @@ function read(urg, request) {
     }
 }
 
-// Return ownership of the converted chart to the caller. The original is always borrowed.
+// Compare exactly the bytes about to leave Wasm. Readback is optional and must never discard a usable export.
+function readback(chart, info, written, request) {
+    let decoded;
+    try {
+        const plan = describe(request.to, request.target);
+        const selected = request.readback.chart ?? request.chart ?? info.charts[0]?.id;
+        const original = info.charts.find((item) => item.id === selected);
+        if (!original || (request.chart != null && request.chart !== selected)) {
+            throw new Error("The selected difficulty was not exported");
+        }
+        const field = plan.target ?? request.readback.from ?? (original.ring ? "ring" : "lines");
+        decoded = written.preview();
+        const charts = JSON.parse(decoded.info()).charts;
+        let id;
+        if (plan.native) {
+            id = selected;
+        } else if (plan.multiple) {
+            const slots = JSON.parse(chart.simaiDifficulties(request.chart));
+            id = slots.find((slot) => slot.chart === selected)?.read_id;
+        } else if (charts.length === 1) {
+            // Single-chart formats can assign a new ID. Do not match an unselected second chart by accident.
+            if (request.chart == null && info.charts.length > 1) {
+                throw new Error("Select one difficulty for single-chart readback");
+            }
+            id = charts[0].id;
+        }
+        if (id == null || !charts.some((item) => item.id === id)) {
+            throw new Error("The selected difficulty was not exported");
+        }
+        const timing = JSON.parse(chart.compareTiming(decoded, field, selected, id));
+        const result = {
+            ok: true, chart: selected, writtenChart: id, field, timing,
+            diagnostics: JSON.parse(decoded.diagnostics()),
+            validation: JSON.parse(decoded.validate()),
+        };
+        return { decoded, result };
+    } catch (error) {
+        decoded?.free();
+        return { result: { ok: false, error: errorMessage(error) } };
+    }
+}
+
+// Return ownership of the converted and decoded charts to the caller. The original is always borrowed.
 function write({ source, info, readDiagnostics }, request) {
     if (request.pezFormat != null && request.to !== "pez") throw new Error("pezFormat requires a pez package");
     if (request.keepSource && !["pez", "adx"].includes(request.to)) {
         throw new Error("keepSource requires a pez or adx package");
     }
-    let conversion, converted, written, reports;
+    let conversion, converted, written, reports, preview;
     try {
         if (request.target) {
             conversion = source.convert(request.target, JSON.stringify(request.options ?? {}));
@@ -79,15 +126,21 @@ function write({ source, info, readDiagnostics }, request) {
             written = chart.export(request.to, request.chart, request.pezFormat);
         }
         const writeDiagnostics = JSON.parse(written.diagnostics);
-        const answer = { ok: true, info, readDiagnostics, writeDiagnostics, bytes: written.bytes };
+        const answer = { ok: true, info, readDiagnostics, writeDiagnostics };
         if (conversion) {
             const diagnostics = JSON.stringify(readDiagnostics.concat(writeDiagnostics));
             reports = conversion.reportFiles(request.name ?? "chart", diagnostics);
             answer.report = JSON.parse(reports.json);
             answer.reportHtml = reports.html;
         }
-        return { answer, converted };
+        if (request.readback) {
+            preview = readback(chart, info, written, request);
+            answer.readback = preview.result;
+        }
+        answer.bytes = written.takeBytes();
+        return { answer, converted, decoded: preview?.decoded };
     } catch (error) {
+        preview?.decoded?.free();
         converted?.free();
         throw error;
     } finally {
@@ -102,7 +155,8 @@ export function handle(urg, request) {
     let input;
     try {
         input = read(urg, request);
-        const { answer, converted } = write(input, request);
+        const { answer, converted, decoded } = write(input, request);
+        decoded?.free();
         converted?.free();
         return answer;
     } catch (error) {
@@ -152,8 +206,11 @@ export function createSession(urg) {
     let input, output;
     const before = preview();
     const after = preview();
+    const encoded = preview();
     const discard = () => {
         after.clear();
+        encoded.clear();
+        output?.decoded?.free();
         output?.converted?.free();
         output = undefined;
     };
@@ -197,8 +254,11 @@ export function createSession(urg) {
             }
             if (request.op === "convert") {
                 discard();
-                const { answer, converted } = write(input, request);
-                output = { converted, target: request.target, chart: request.chart };
+                const { answer, converted, decoded } = write(input, request);
+                const { chart: checked, field, writtenChart } = answer.readback ?? {};
+                output = {
+                    converted, decoded, target: request.target, chart: request.chart, checked, field, writtenChart,
+                };
                 return answer;
             }
             if (request.op !== "frame") throw new Error(`Unknown operation: ${request.op}`);
@@ -209,6 +269,18 @@ export function createSession(urg) {
             if (!selected) throw new Error("No matching chart");
             const field = request.from ?? (selected.ring ? "ring" : "lines");
             if (!["ring", "lines"].includes(field)) throw new Error(`Unknown playfield: ${field}`);
+            const view = request.view ?? "conversion";
+            if (!["conversion", "export", "encoding"].includes(view)) throw new Error("Unknown comparison view");
+            if (view !== "conversion") {
+                if (!output?.decoded || output.checked !== selected.id) {
+                    throw new Error("No exported preview for this difficulty");
+                }
+                const left = view === "encoding"
+                    ? after.frame(output.converted ?? input.source, selected.id, output.field, at)
+                    : before.frame(input.source, selected.id, field, at);
+                const right = encoded.frame(output.decoded, output.writtenChart, output.field, at);
+                return { ok: true, left, right };
+            }
             const left = before.frame(input.source, selected.id, field, at);
             // A single-chart export cannot be used to preview a different difficulty.
             if (!output || (output.chart != null && output.chart !== selected.id)) return { ok: true, left };

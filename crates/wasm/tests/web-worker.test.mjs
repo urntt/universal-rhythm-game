@@ -43,29 +43,55 @@ for (const [kind, name, at, to] of [["simai", "maidata.txt", 6.33, "pez"], ["rpe
         const results = [];
         for (const format of Object.keys(EXTENSIONS)) {
             const settings = conversion({ ...base, to: format });
-            const result = await worker.run("convert", settings);
+            const result = await worker.run("convert", { ...settings, readback: { chart } });
             assert.ok(result.bytes.length > 0);
+            const readback = result.readback;
+            assert.equal(readback.ok, true, format + " · " + readback.error);
+            assert.equal(readback.chart, chart);
+            assert.ok(readback.writtenChart);
+            assert.ok(readback.timing.before.judged > 0);
+            assert.ok(readback.timing.after.judged > 0);
+            assert.ok(Array.isArray(readback.diagnostics));
+            assert.ok(Array.isArray(readback.validation));
             assert.equal(Boolean(result.reportHtml), Boolean(settings.target));
             const frame = await worker.run("frame", { at, chart });
             assert.match(frame.left.svg, /^<svg/);
             assert.match(frame.right.svg, /^<svg/);
             assert.equal(frame.right.field, settings.target ?? frame.left.field);
-            results.push([format, result.bytes]);
+            const exported = await worker.run("frame", { at, chart, view: "export" });
+            const encoded = await worker.run("frame", { at, chart, view: "encoding" });
+            assert.deepEqual(exported.left, frame.left);
+            assert.deepEqual(encoded.left, frame.right);
+            assert.deepEqual(encoded.right, exported.right);
+            assert.match(exported.right.svg, /^<svg/);
+            assert.equal(exported.right.field, readback.field);
+            results.push([format, result.bytes, exported.right]);
         }
         const plan = conversion({ ...base, to, keep: true, encoding: "pbc" });
-        const kept = await worker.run("convert", plan);
+        const kept = await worker.run("convert", { ...plan, readback: { chart } });
+        assert.ok(kept.readback.ok, kept.readback.error);
+        assert.equal(kept.readback.field, plan.target);
+        assert.ok(!kept.readback.diagnostics.some((entry) => entry.code === "urc.source.restored"));
+        const target = await worker.run("frame", { at, chart, view: "export" });
         await assert.rejects(worker.run("convert", { ...plan, options: { strategy: "strict" } }), /strict/);
         assert.equal((await worker.run("frame", { at, chart })).right, undefined);
 
-        for (const [format, bytes] of results) {
+        await assert.rejects(worker.run("frame", { chart, at, view: "encoding" }), /No exported preview/);
+        for (const [format, bytes, frame] of results) {
             const restored = await worker.run("open", { bytes }, [bytes.buffer]);
             const expected = format === "urc-archive" ? "urc" : format;
             assert.equal(restored.info.source_format, expected);
+            const actual = await worker.run("frame", { at, from: frame.field });
+            assert.deepEqual(actual.left, frame);
             if (["pez", "adx", "urc-archive"].includes(format)) {
                 assert.equal(restored.files.length, 2);
                 assert.deepEqual((await worker.run("music")).bytes, music.bytes);
             }
         }
+        const player = await worker.run("open", { bytes: kept.bytes, asWritten: true });
+        assert.ok(!player.readDiagnostics.some((entry) => entry.code === "urc.source.restored"));
+        assert.deepEqual((await worker.run("frame", { at })).left, target.right);
+        assert.deepEqual((await worker.run("music")).bytes, music.bytes);
         const original = await worker.run("open", { bytes: kept.bytes }, [kept.bytes.buffer]);
         assert.ok(original.readDiagnostics.some((entry) => entry.code === "urc.source.restored"));
         assert.deepEqual((await worker.run("music")).bytes, music.bytes);
@@ -73,3 +99,66 @@ for (const [kind, name, at, to] of [["simai", "maidata.txt", 6.33, "pez"], ["rpe
         await assert.rejects(worker.run("inspect", { chart }), /Open a chart/);
     });
 }
+
+test("readback follows the writer's difficulty slots and never reuses stale output", async (context) => {
+    const worker = client(start);
+    context.after(() => worker.close());
+    const encode = (text) => new TextEncoder().encode(text);
+    const bytes = encode("&inote_4=(120){4}1,2,3,E\n&inote_5=(120){4}1,2,E");
+    await worker.run("open", { bytes });
+    const urc = await worker.run("convert", { to: "urc" });
+    const doc = JSON.parse(new TextDecoder().decode(urc.bytes));
+    // The first chart keeps its slot 4. Slot 5 belongs to the chart named easy, despite the misleading ID.
+    doc.charts[1].id = "easy";
+    const extra = structuredClone(doc.charts[0]);
+    extra.id = "story";
+    doc.charts.push(extra);
+    await worker.run("open", { bytes: encode(JSON.stringify(doc)) });
+    for (const to of ["simai", "adx"]) {
+        for (const [chart, expected, count] of [["easy", "master", 2], ["story", "easy", 3]]) {
+            const request = { readback: { chart }, to, target: "ring" };
+            const result = await worker.run("convert", request);
+            assert.ok(result.readback.ok, result.readback.error);
+            assert.equal(result.readback.writtenChart, expected);
+            assert.equal(result.readback.timing.after.judged, count);
+            const frame = { chart, at: 0.25, view: "encoding" };
+            assert.ok((await worker.run("frame", frame)).right.svg);
+            await assert.rejects(worker.run("frame", { ...frame, chart: "expert" }), /No exported preview/);
+        }
+    }
+    const single = await worker.run("convert", { chart: "story", to: "adx", readback: true });
+    assert.equal(single.readback.writtenChart, "expert");
+    const wrong = await worker.run("convert", { chart: "story", to: "adx", readback: { chart: "easy" } });
+    assert.deepEqual(wrong.bytes, single.bytes);
+    assert.equal(wrong.readback.ok, false);
+    assert.match(wrong.readback.error, /not exported/);
+    const frame = { at: 0.25, chart: "story" };
+    await assert.rejects(worker.run("frame", { ...frame, view: "export" }), /No exported preview/);
+    assert.ok((await worker.run("frame", frame)).right.svg);
+    await assert.rejects(worker.run("frame", { ...frame, view: "unknown" }), /Unknown comparison/);
+    const uncertain = await worker.run("convert", { to: "rpe", target: "lines", readback: true });
+    assert.equal(uncertain.readback.ok, false);
+    assert.match(uncertain.readback.error, /Select one/);
+    await worker.run("convert", { chart: "story", to: "adx", readback: true });
+    await worker.run("discard");
+    await assert.rejects(worker.run("frame", { ...frame, view: "export" }), /No exported preview/);
+    assert.ok((await worker.run("frame", frame)).left.svg);
+});
+
+test("an unassigned eighth chart is reported while the other seven remain downloadable", async (context) => {
+    const worker = client(start);
+    context.after(() => worker.close());
+    const bytes = new TextEncoder().encode("&inote_1=(120){4}1,E");
+    await worker.run("open", { bytes });
+    const urc = await worker.run("convert", { to: "urc" });
+    const doc = JSON.parse(new TextDecoder().decode(urc.bytes));
+    const base = doc.charts[0];
+    delete base.extensions;
+    doc.charts = Array.from({ length: 8 }, (_, i) => ({ ...base, id: "custom-" + i }));
+    await worker.run("open", { bytes: new TextEncoder().encode(JSON.stringify(doc)) });
+    const { readback, bytes: written } = await worker.run("convert", { to: "adx", readback: { chart: "custom-7" } });
+    assert.equal(readback.ok, false);
+    assert.match(readback.error, /not exported/);
+    const restored = await worker.run("open", { bytes: written });
+    assert.equal(restored.info.charts.length, 7);
+});

@@ -47,6 +47,7 @@
 - Wasm `Chart.readAsWritten` 支持和 CLI 一样读取包内实际谱面，另有不加载媒体的预览选项。普通 `Chart.read` 的恢复规则不变（D417）。
 - Wasm 可用 `Chart.compareTiming` 比较写出前后同一玩法的可判定音符起止时刻，另列假音符和未解析文本。已核对四种 PEZ 内部编码（D418）。
 - Simai 和 ADX 导出可查询写出后的难度编号和读回 ID，Wasm 的 `Export.preview()` 直接读回编码后的内容，`takeBytes()` 可一次性取走字节（D419）。
+- Worker 支持核对成品，原谱、写出前目标和成品可任取一对预览。两种样谱共 20 份导出已将缓存画面与独立打开文件的帧对照（D420）。
 
 ## 下一步从哪里继续
 

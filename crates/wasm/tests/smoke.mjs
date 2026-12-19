@@ -511,10 +511,20 @@ const answer = handle(urg, {
     options: { strategy: "gameplay" },
     to: "pez",
     keepSource: true,
+    chart: "expert",
+    readback: true,
     name: "maidata.txt",
 });
 assert.equal(answer.ok, true, answer.error);
 assert.equal(answer.info.source_format, "simai");
+assert.ok(answer.readback.ok, answer.readback.error);
+assert.equal(answer.readback.field, "lines");
+assert.equal(answer.readback.chart, "expert");
+assert.equal(answer.readback.timing.before.judged, answer.readback.timing.after.judged);
+const rereadAsWritten = handle(urg, { bytes: answer.bytes, asWritten: true, to: "urc", readback: true });
+assert.ok(rereadAsWritten.ok, rereadAsWritten.error);
+assert.equal(rereadAsWritten.readback.field, "lines");
+assert.ok(rereadAsWritten.info.charts[0].lines);
 assert.ok(answer.report.summary.source_objects > 0);
 assert.match(answer.reportHtml, /maidata\.txt/);
 const reread = urg.Chart.read(answer.bytes);
