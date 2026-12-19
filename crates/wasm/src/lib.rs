@@ -26,6 +26,7 @@
 #[cfg(target_arch = "wasm32")]
 mod bindings;
 pub mod embed;
+pub mod timing;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;

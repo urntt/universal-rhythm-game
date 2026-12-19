@@ -218,6 +218,20 @@ for (const format of ["rpe", "pec", "pgr", "pbc"]) {
     assert.doesNotMatch(target.diagnostics(), /urc\.source\./);
     const preview = urg.Chart.readAsWritten(original.bytes, "pez", undefined, false);
     assert.equal(preview.info(), target.info());
+    const roundTrip = JSON.parse(convertedLines.compareTiming(preview, "lines"));
+    assert.equal(roundTrip.before.judged, roundTrip.after.judged);
+    // This fixture fits all four encodings. PBC rounds event times to milliseconds.
+    for (const peak of [roundTrip.starts, roundTrip.ends]) {
+        assert.ok(Math.abs(peak.delta_seconds) <= 0.0005 + 1e-9, format);
+    }
+    const comparison = JSON.parse(target.compareTiming(preview, "lines"));
+    assert.ok(comparison.before.judged > 0);
+    assert.deepEqual(comparison.after, comparison.before);
+    assert.equal(comparison.starts.delta_seconds, 0);
+    assert.equal(comparison.ends.delta_seconds, 0);
+    assert.throws(() => target.compareTiming(preview, "ring"), /ring/);
+    assert.throws(() => target.compareTiming(preview, "other"), /other/);
+    assert.throws(() => target.compareTiming(preview, "lines", undefined, "invalid"), /no chart/);
     assert.deepEqual(JSON.parse(preview.files()), []);
     assert.throws(() => urg.Chart.readAsWritten(original.bytes, "other"), /format/);
     preview.free();

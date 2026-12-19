@@ -689,6 +689,82 @@ fn a_file_that_becomes_a_resource_is_an_undoable_step() {
 }
 
 #[test]
+fn timing_compares_attacks_and_releases_by_rank_across_renamed_charts() -> Result<(), ApiError> {
+    let before = Chart::read(b"&first=-1\n&inote_5=(120){4}1h[4:4],2,3,E\n", None)?;
+    let after = Chart::read(b"&first=-1.25\n&inote_2=(120){4}1h[4:6],2,3,E\n", None)?;
+    let left = before.chart(None)?.id.as_str();
+    let right = after.chart(None)?.id.as_str();
+    assert_ne!(left, right);
+    let comparison = before.compare_timing(&after, Target::Ring, Some(left), Some(right))?;
+    assert_eq!((comparison.before.judged, comparison.after.judged), (3, 3));
+    assert_eq!(comparison.before.first_start_seconds, Some(-1.0));
+    assert_eq!(comparison.before.last_end_seconds, Some(1.0));
+    assert_eq!(comparison.after.offset_seconds, -1.25);
+    let starts = comparison.starts.expect("same number of attacks");
+    assert_eq!((starts.rank, starts.delta_seconds), (1, -0.25));
+    let ends = comparison.ends.expect("same number of releases");
+    assert_eq!((ends.rank, ends.delta_seconds), (3, 0.75));
+    assert_eq!((ends.before_seconds, ends.after_seconds), (1.0, 1.75));
+    assert!(matches!(
+        before.compare_timing(&after, Target::Lines, None, None),
+        Err(ApiError::NoLines(_))
+    ));
+    assert!(matches!(
+        before.compare_timing(&after, Target::Ring, None, Some(left)),
+        Err(ApiError::UnknownChart(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn timing_ignores_unparsed_text_fake_notes_and_the_other_playfield() -> Result<(), ApiError> {
+    use urg_urc::ring::RingNoteKind;
+
+    let source = Chart::read(b"&inote_5=(120){4}1/2,3,E\n", None)?;
+    let (both, _) = source.convert(Target::Lines, &Options::default())?;
+    let mut document = both.document().clone();
+    let chart = &mut document.charts[0];
+    let ring = &mut chart.ring.as_mut().expect("source retained").notes;
+    let mut raw = ring[0].clone();
+    raw.id = urg_urc::ObjectId(10001);
+    raw.kind = RingNoteKind::Raw {
+        format: "simai".into(),
+        text: "unknown".into(),
+    };
+    ring.push(raw);
+    let lines = &mut chart.lines.as_mut().expect("target field").lines[0].notes;
+    let mut fake = lines[0].clone();
+    fake.is_fake = true;
+    fake.id = urg_urc::ObjectId(10002);
+    lines.push(fake);
+    lines.reverse();
+    let decorated = Chart::from_document(document);
+    for (field, fake, raw) in [(Target::Lines, 1, 0), (Target::Ring, 0, 1)] {
+        let comparison = both.compare_timing(&decorated, field, None, None)?;
+        assert_eq!(
+            (comparison.after.judged, comparison.after.fake, comparison.after.raw),
+            (3, fake, raw)
+        );
+        assert_eq!(comparison.starts.expect("attacks").delta_seconds, 0.0);
+        assert_eq!(comparison.ends.expect("releases").delta_seconds, 0.0);
+    }
+    let mut empty = source.document().clone();
+    empty.charts[0].ring.as_mut().expect("source").notes.clear();
+    let empty = Chart::from_document(empty);
+    for left in [&source, &empty] {
+        let comparison = left.compare_timing(&empty, Target::Ring, None, None)?;
+        assert_eq!((comparison.starts, comparison.ends), (None, None));
+        assert_eq!(comparison.after.first_start_seconds, None);
+        assert_eq!(comparison.after.last_end_seconds, None);
+    }
+    assert!(matches!(
+        Chart::read(RPE, None)?.compare_timing(&source, Target::Ring, None, None),
+        Err(ApiError::NoRing(_))
+    ));
+    Ok(())
+}
+
+#[test]
 fn charts_give_their_timeline_and_note_times() {
     let chart = Chart::read(b"&first=1\n&inote_5=(120){4}1,2h[2:1],E\n", None).expect("the chart reads");
     let timeline = chart.timeline(None).expect("the first chart");

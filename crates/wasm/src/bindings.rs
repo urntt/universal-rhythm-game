@@ -1837,6 +1837,24 @@ impl JsChart {
         self.0.diff(&other.0).to_string()
     }
 
+    /// Returns JSON comparing the timed notes of one playfield, "ring" or "lines". Starts and ends are sorted
+    /// separately. Their largest shifts are null if the judged counts differ or neither side has judged notes.
+    #[wasm_bindgen(js_name = compareTiming)]
+    pub fn compare_timing(
+        &self,
+        other: &JsChart,
+        field: &str,
+        chart: Option<String>,
+        other_chart: Option<String>,
+    ) -> Result<String, JsError> {
+        let field = crate::parse_target(field).map_err(|error| js_error(&error))?;
+        let comparison = self
+            .0
+            .compare_timing(&other.0, field, chart.as_deref(), other_chart.as_deref())
+            .map_err(|error| js_error(&error))?;
+        serde_json::to_string(&comparison).map_err(|error| js_error(&error.into()))
+    }
+
     /// Converts every chart to `target` (`ring` or `lines`). `options` is JSON such as
     /// `{"strategy": "strict", "flicks": "tap"}`; missing fields keep their defaults.
     pub fn convert(&self, target: &str, options: Option<String>) -> Result<Conversion, JsError> {
