@@ -55,7 +55,7 @@ pub struct Playhead {
     pub position: f64,
     /// How many times playback has gone back to the loop's start since it last started, sought or changed a
     /// setting. A judge uses this to tell a second pass through the loop from the first, so that notes are not
-    /// scored twice for one pass.
+    /// scored twice for one pass. Saturates at [`u64::MAX`].
     pub laps: u64,
     /// Whether playback has reached the end of the song and stopped there.
     pub has_ended: bool,
@@ -156,13 +156,18 @@ impl Transport {
                 let span = end - range.start;
                 let past = raw - end;
                 let laps = (past / span).floor();
-                let mut position = range.start + (past - laps * span);
-                if position >= end {
-                    position = range.start;
-                }
+                // The product can round just past the dividend. Pin a negative remainder to the same lap's
+                // start. If adding the remainder rounds up to the end, the head has entered another lap.
+                let candidate = range.start + (past - laps * span);
+                let returns = if candidate >= end { 2 } else { 1 };
+                let position = if (range.start..end).contains(&candidate) {
+                    candidate
+                } else {
+                    range.start
+                };
                 return Playhead {
                     position,
-                    laps: float_to_laps(laps) + 1,
+                    laps: float_to_laps(laps).saturating_add(returns),
                     has_ended: false,
                 };
             }
@@ -411,6 +416,46 @@ mod tests {
         );
         transport.set_loop(12.0, None).unwrap();
         assert_eq!(transport.position(13.0).position, 9.5);
+    }
+
+    #[test]
+    fn short_loops_keep_the_head_inside_each_lap() {
+        let mut transport = Transport::new();
+        transport
+            .set_loop(0.0, Some(LoopRange::new(0.075, 0.155).unwrap()))
+            .unwrap();
+        transport.seek(0.0, 0.075).unwrap();
+        transport.set_rate(0.0, 0.5).unwrap();
+        transport.play(0.0);
+        let head = transport.position(13.44);
+        assert_eq!(head.laps, 84);
+        assert_eq!(head.position, 0.075);
+    }
+
+    #[test]
+    fn a_position_rounding_to_the_loop_end_counts_the_return_to_the_start() {
+        let mut transport = Transport::new();
+        transport
+            .set_loop(0.0, Some(LoopRange::new(0.001, 0.008).unwrap()))
+            .unwrap();
+        transport.play(0.0);
+        let head = transport.position(0.015);
+        assert_eq!(head.position, 0.001);
+        assert_eq!(head.laps, 2);
+    }
+
+    #[test]
+    fn enormous_lap_counts_saturate_even_when_the_first_lap_is_added() {
+        let mut transport = Transport::new();
+        transport
+            .set_loop(0.0, Some(LoopRange::new(0.0, 1e-30).unwrap()))
+            .unwrap();
+        transport.play(0.0);
+        for now in [1.0, f64::MAX] {
+            let head = transport.position(now);
+            assert_eq!(head.laps, u64::MAX);
+            assert!((0.0..1e-30).contains(&head.position));
+        }
     }
 
     #[test]
