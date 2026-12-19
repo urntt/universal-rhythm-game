@@ -123,6 +123,26 @@ pub fn fit_beat(beat: Rational) -> Option<(Rational, bool)> {
     fits(rounded).then_some((rounded, true))
 }
 
+/// Returns the signed integer milliseconds Phira accepts and the same value in exact seconds.
+///
+/// Ties round toward positive infinity. A package writer can put the difference from `offset` in
+/// the information file without rounding independently of the inner RPE chart.
+///
+/// # Errors
+///
+/// Returns [`FormatError::Overflow`] for arithmetic overflow or a result outside signed 32-bit milliseconds.
+pub fn fit_offset(offset: Rational) -> Result<(i32, Rational), FormatError> {
+    let encoded = offset
+        .round_to(1000)
+        .map_err(|error| FormatError::Overflow(format!("RPE offset {offset} s: {error}")))?;
+    let millis = encoded
+        .checked_mul(Rational::from_integer(1000))
+        .map_err(|error| FormatError::Overflow(format!("RPE offset {offset} s: {error}")))?;
+    let value = i32::try_from(millis.numer())
+        .map_err(|_| FormatError::Overflow(format!("RPE offset {offset} s exceeds signed 32-bit milliseconds")))?;
+    Ok((value, encoded))
+}
+
 /// Writes beats as triples and counts the ones that had to be rounded.
 #[derive(Default)]
 struct Triples {
@@ -968,20 +988,12 @@ impl ChartFormat for Rpe {
         );
         meta.insert("level".into(), Value::String(chart.level.clone()));
         meta.insert("name".into(), Value::String(document.metadata.title.clone()));
-        // Phira deserializes META.offset directly as i32, rejecting even integral JSON floats.
         let offset = chart.timing.offset;
-        let offset_ms = offset
-            .checked_mul(Rational::from_integer(1000))
-            .map_err(|error| FormatError::Overflow(format!("RPE offset {offset} s: {error}")))?;
-        let nearest = offset_ms
-            .round_to(1)
-            .map_err(|error| FormatError::Overflow(format!("RPE offset {offset} s: {error}")))?;
-        let millis = i32::try_from(nearest.numer())
-            .map_err(|_| FormatError::Overflow(format!("RPE offset {offset} s exceeds signed 32-bit milliseconds")))?;
-        if nearest != offset_ms {
+        let (millis, encoded) = fit_offset(offset)?;
+        if encoded != offset {
             diagnostics.push(Diagnostic::warning(
                 "rpe.export.offset_rounded",
-                format!("the chart offset was rounded from {offset_ms} ms to {millis} ms for RPE"),
+                format!("the chart offset was rounded from {offset} s to {millis} ms for RPE"),
             ));
         }
         meta.insert("offset".into(), Value::from(millis));

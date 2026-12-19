@@ -521,9 +521,40 @@ pub fn import_with_policy(
     })
 }
 
+/// Preserve the part a standalone RPE file drops. Phira adds info.offset in seconds to the chart
+/// offset. Never write back an old package offset, which is already included in the URC timing.
+fn preserve_rpe_offset(
+    offset: Rational,
+    info: &mut Map<String, Value>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<(), FormatError> {
+    let (_, inner) = urg_format_rpe::fit_offset(offset)?;
+    if inner == offset {
+        return Ok(());
+    }
+    let remainder = offset
+        .checked_sub(inner)
+        .map_err(|error| FormatError::Overflow(format!("package offset: {error}")))?;
+    let value = remainder.to_f64();
+    // A very small decimal can have a denominator too large for Rational. Keep the original
+    // rounding warning and the integer offset if the package would be impossible to read back.
+    let Ok(stored) = Rational::from_f64_decimal(value).and_then(|part| inner.checked_add(part)) else {
+        return Ok(());
+    };
+    info.insert("offset".into(), value.into());
+    diagnostics.retain(|d| d.code != "rpe.export.offset_rounded");
+    if stored != offset {
+        diagnostics.push(Diagnostic::warning(
+            "pez.export.offset_rounded",
+            format!("the package offset remainder was rounded from {remainder} s to {value} s"),
+        ));
+    }
+    Ok(())
+}
+
 /// Writes a document as the chart and information file of a Phira package.
 ///
-/// The chart is written by [`urg_format_rpe`] and keeps the document's offset, so the information file has none.
+/// The RPE chart holds the nearest integer millisecond. Only a nonzero remainder goes in the information file.
 /// Resource paths stay as they are.
 ///
 /// # Errors
@@ -610,6 +641,9 @@ pub fn export_with_encoding(
     info.insert("illustrator".into(), document.metadata.illustrator.clone().into());
     info.insert("chart".into(), encoding.chart_file().into());
     info.insert("format".into(), encoding.id().into());
+    if encoding == ChartEncoding::Rpe {
+        preserve_rpe_offset(chart.timing.offset, &mut info, &mut diagnostics)?;
+    }
     match path_of(chart.music.as_deref()) {
         Some(path) => {
             info.insert("music".into(), path);
@@ -963,6 +997,106 @@ mod tests {
         let exported = export(&document, &ExportOptions::default()).unwrap();
         let info = std::str::from_utf8(&exported.info).unwrap();
         assert!(info.contains("holdPartialCover: true"), "{info}");
+    }
+
+    #[test]
+    fn rpe_packages_retain_submillisecond_offsets_once_even_across_repeated_exports() {
+        let input = package(&[
+            (INFO_FILE, b"offset: -0.1015\nmusic: song.ogg\n"),
+            (CHART_FILE, CHART.as_bytes()),
+            ("song.ogg", b"music"),
+        ])
+        .unwrap();
+        let mut document = input.output.document;
+        assert_eq!(document.charts[0].timing.offset, Rational::new(-3, 2000).unwrap());
+        for (micros, millis, remainder) in [
+            (-1500, -1, -500),
+            (-1501, -2, 499),
+            (-499, 0, -499),
+            (125, 0, 125),
+            (500, 1, -500),
+            (1001, 1, 1),
+            (122_000, 122, 0),
+        ] {
+            let expected = Rational::new(micros, 1_000_000).unwrap();
+            document.charts[0].timing.offset = expected;
+            for _ in 0..3 {
+                let options = ExportOptions::default();
+                let exported = export(&document, &options).unwrap();
+                let standalone = Rpe.export(&document, &options).unwrap();
+                assert_eq!(exported.chart, standalone.bytes);
+                let json: Value = serde_json::from_slice(&exported.chart).unwrap();
+                assert_eq!(json["META"]["offset"].as_i64(), Some(millis));
+                let info = info::parse(INFO_FILE, &exported.info, &mut Vec::new()).unwrap();
+                if remainder == 0 {
+                    assert!(!info.contains_key("offset"));
+                } else {
+                    let stored = Rational::from_f64_decimal(info["offset"].as_f64().unwrap()).unwrap();
+                    assert_eq!(stored, Rational::new(remainder, 1_000_000).unwrap());
+                }
+                assert!(!exported.diagnostics.iter().any(|d| d.code.ends_with("offset_rounded")));
+                document = package(&[
+                    (INFO_FILE, &exported.info),
+                    (CHART_FILE, &exported.chart),
+                    ("song.ogg", b"music"),
+                ])
+                .unwrap()
+                .output
+                .document;
+                assert_eq!(document.charts[0].timing.offset, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn a_remainder_smaller_than_the_readable_decimal_range_keeps_the_integer_warning() {
+        let mut document = package(&[(INFO_FILE, b"format: rpe\n"), (CHART_FILE, CHART.as_bytes())])
+            .unwrap()
+            .output
+            .document;
+        let tiny = Rational::new(1, 3 * 10_i128.pow(28)).unwrap();
+        assert!(Rational::from_f64_decimal(tiny.to_f64()).is_err());
+        document.charts[0].timing.offset = tiny;
+        let written = export(&document, &ExportOptions::default()).unwrap();
+        assert!(
+            written
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "rpe.export.offset_rounded")
+        );
+        let info = info::parse(INFO_FILE, &written.info, &mut Vec::new()).unwrap();
+        assert!(!info.contains_key("offset"));
+        let again = package(&[(INFO_FILE, &written.info), (CHART_FILE, &written.chart)]).unwrap();
+        assert_eq!(again.output.document.charts[0].timing.offset, Rational::ZERO);
+    }
+
+    #[test]
+    fn a_recurring_offset_remainder_is_reported_with_the_package_precision() {
+        let mut document = package(&[(INFO_FILE, b"format: rpe\n"), (CHART_FILE, CHART.as_bytes())])
+            .unwrap()
+            .output
+            .document;
+        let offset = Rational::new(1, 3).unwrap();
+        document.charts[0].timing.offset = offset;
+        let written = export(&document, &ExportOptions::default()).unwrap();
+        assert!(
+            written
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "pez.export.offset_rounded")
+        );
+        assert!(
+            !written
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "rpe.export.offset_rounded")
+        );
+        let again = package(&[(INFO_FILE, &written.info), (CHART_FILE, &written.chart)]).unwrap();
+        let result = again.output.document.charts[0].timing.offset;
+        assert_ne!(result, offset);
+        assert!((result.to_f64() - offset.to_f64()).abs() < 1e-12);
+        let stable = export(&again.output.document, &ExportOptions::default()).unwrap();
+        assert_eq!(stable.info, written.info);
     }
 
     #[test]

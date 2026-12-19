@@ -34,7 +34,11 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 
 ## 偏移
 
-Phira 把谱面偏移（如 RPE 的 `META.offset` 除以 1000）和信息文件的 `offset`（秒）相加。读取时两者合并为 URC 的谱面偏移。写出时把合并结果交给所选的谱面格式，`info.yml` 不再写 `offset`。精度限制与各格式直接导出相同。
+[Phira 计时](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/scene/game.rs#L801-L806)会把谱面偏移（如 RPE 的 `META.offset` 除以 1000）和信息文件的 `offset`（秒）相加。读取时两者合并为 URC 的谱面偏移。写出时从合并后的值重新计算，避免重复应用旧信息文件中的偏移。
+
+- RPE 的 `META.offset` 只能写整数毫秒。使用与单独导出 RPE 相同的取整规则，再把非零差值按秒写入 `info.yml` 的 `offset`。例如 −1.5 毫秒拆成 −1 毫秒和 −0.0005 秒，+0.5 毫秒拆成 1 毫秒和 −0.0005 秒。整数毫秒不写补偿项（D439）。
+- 补偿项按 YAML 浮点数保存。读回能还原原偏移时，包的报告省去 `rpe.export.offset_rounded`。余数需要近似时改报 `pez.export.offset_rounded`。极小的余数若转成十进制后分母超出 URC 可读范围，保留内谱的整数偏移和原取整警告。播放器仍受浮点精度限制。
+- PEC、PGR 和 PBC 继续将偏移交给内谱，不写信息文件偏移。精度限制与这些格式直接导出相同。
 
 ## 写出
 
@@ -72,6 +76,7 @@ Phira 把谱面偏移（如 RPE 的 `META.offset` 除以 1000）和信息文件�
 | `pez.ignored_info_key` | 警告 | `info.txt` 或 `info.csv` 中有不认识的键 |
 | `pez.legacy_encoding` | 警告 | 信息文件不是 UTF-8，按 GBK 或 Shift-JIS 读取（消息中注明），写出时改为 UTF-8 |
 | `pez.invalid_info_text` | 警告 | 信息文件既不是有效的 UTF-8，也不能按 GBK 或 Shift-JIS 读取（或以 BOM 开头却不是有效的 UTF-16）；无效字节被替换 |
+| `pez.export.offset_rounded` | 警告 | 信息文件中的偏移余数使用了近似值，附原值和实际写入的秒数 |
 | `pez.export.no_music` / `pez.export.one_chart` / `pez.export.reserved_path` | 警告 | 见“写出” |
 | `urc.source.restored` | 提示 | 包里附带的原始 URC 数据已恢复 |
 | `urc.source.outdated` / `urc.source.invalid` | 警告 | 附带的原始 URC 数据已过期或无法读取，照常读取包内的谱面 |
