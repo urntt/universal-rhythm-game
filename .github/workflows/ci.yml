@@ -118,6 +118,18 @@ jobs:
           for module in crates/wasm/examples/worker/*.mjs; do node --check "$module"; done
           node --test crates/wasm/tests/converter.test.mjs crates/wasm/tests/web-worker.test.mjs
           node --test crates/wasm/tests/player.test.mjs
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - name: Build and install the local TypeScript package
+        run: |
+          cargo fetch --locked
+          python3 -B -m unittest discover -s crates/wasm/release
+          python3 -B crates/wasm/release/npm_package.py target/urg-wasm.tgz
+          npm install --prefix target/sdk-tools --ignore-scripts --no-audit --no-fund \
+              --no-save --no-package-lock typescript@5.9.3
+          python3 -B crates/wasm/release/check_install.py target/urg-wasm.tgz \
+              --tsc target/sdk-tools/node_modules/typescript/bin/tsc
 
   coverage:
     name: Coverage report

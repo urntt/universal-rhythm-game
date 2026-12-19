@@ -67,6 +67,23 @@ python -B crates/wasm/examples/worker/bundle.py URG-Converter.html
 
 生成器在编译时映射源码、用户目录、Cargo 缓存和工具链的路径，打包前检查原始 Wasm、绑定和许可说明。它只收录列出的静态模块、样谱、音频、网格和许可正文。运行时使用支持模块 Worker、WebAssembly 和 `DecompressionStream` 的浏览器。单文件版内嵌全部资产，通过内容安全策略禁用网络请求。在“帮助”中下载 `URG-NOTICES.txt` 查看许可证。
 
+### 本地 npm 包
+
+要把谱面库接入其他项目，可以构建[本地预览包](../../crates/wasm/release/README.md#中文)。需要与[单文件离线版](#单文件离线版)相同的构建工具。以下命令还使用 npm 和 TypeScript 5.9.3，首次准备 Rust 依赖及 TypeScript 需要联网。在仓库根目录运行，选择尚不存在的输出文件名。
+
+```bash
+mkdir -p target
+cargo fetch --locked
+python3 -B -m unittest discover -s crates/wasm/release
+python3 -B crates/wasm/release/npm_package.py target/urg-wasm.tgz
+npm install --prefix target/sdk-tools --ignore-scripts --no-audit --no-fund \
+    --no-save --no-package-lock typescript@5.9.3
+python3 -B crates/wasm/release/check_install.py target/urg-wasm.tgz \
+    --tsc target/sdk-tools/node_modules/typescript/bin/tsc
+```
+
+Windows PowerShell 下用 `python`、`npm.cmd` 并将以反斜杠续行的命令各写到一行。首次创建 `target` 可以用 `New-Item -ItemType Directory -Path target`。已在 Windows、macOS 和 WSL Ubuntu 的干净工作副本验证。测试脚本在临时目录中用空缓存离线安装本地包，禁用安装脚本，检查两个入口、初始化失败后重试、转换读回以及 DOM 和 WebWorker 类型声明。CI 不向 npm 发布。不同平台可能生成不同的 Wasm 字节，每个包单独核对摘要。
+
 ## 播放器核对包
 
 在 Windows 的干净副本中用 Rust 1.100.1、Python 3.14.3 和 Node.js 22.21.0 验证。生成与自动检查用 Python 标准库，最后两项用 Node.js。Linux CI 验证生成与记录处理。Windows 与 macOS 在同一版本上生成的样例、核对数据和校验清单已逐字节核对（D425）。如何放入外部播放器、核对拍点与填写记录见[播放器实测清单](../compatibility/player-checks.md)。

@@ -4,21 +4,17 @@ import argparse
 from base64 import b64encode
 import gzip
 from hashlib import sha256
-from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
-import subprocess
 import sys
-import tempfile
 
 from samples import HERE, samples
 
 ROOT = HERE.parents[3]
-sys.path.insert(0, str(ROOT / "tools"))
-from release_paths import build_env, check_paths, release_paths
+sys.path.insert(0, str(HERE.parents[1] / "release"))
+import web_bindings
 
-TARGET = "wasm32-unknown-unknown"
 SCRIPTS = {"app", "client", "convert", "messages", "model", "player", "report", "worker"}
 IMPORT = re.compile(r'^(import [^;\n]+ from ")\./([a-z_./]+)(";)$', re.MULTILINE)
 WORKER_IMPORT = re.compile(r'^( +import\(")\./([a-z_./]+)("\),)$', re.MULTILINE)
@@ -103,30 +99,7 @@ def assemble(bindings, wasm, notices):
     return replace_once(page, '<script type="module" src="./app.mjs"></script>', "\n    ".join(parts))
 
 
-class LicenseText(HTMLParser):
-    """Retain the Rust standard library's notices as plain text, including link destinations."""
-
-    def __init__(self):
-        super().__init__()
-        self.parts = []
-        self.link = None
-
-    def handle_starttag(self, tag, attrs):
-        if tag == "a":
-            self.link = dict(attrs).get("href", "")
-
-    def handle_endtag(self, tag):
-        if tag == "a" and self.link and not self.link.startswith("#"):
-            self.parts.append(f" ({self.link})")
-            self.link = None
-        elif tag in ("br", "li", "p", "h1", "h2", "h3", "div", "tr", "pre"):
-            self.parts.append("\n")
-
-    def handle_data(self, data):
-        self.parts.append(data)
-
-
-def licenses(report, library):
+def licenses(third_party):
     sections = [
         "Universal Rhythm Game · offline converter\nhttps://github.com/urntt/universal-rhythm-game",
         "Code: MIT OR Apache-2.0 · Instructions: CC BY 4.0\n"
@@ -136,62 +109,14 @@ def licenses(report, library):
     ]
     for name in ["MIT", "Apache-2.0", "CC0-1.0", "CC-BY-4.0"]:
         sections.append((ROOT / "LICENSES" / (name + ".txt")).read_text(encoding="utf-8"))
-    plain = LicenseText()
-    plain.feed(library)
-    plain.close()
-    if not "".join(plain.parts).strip():
-        raise ValueError("Missing Rust library notices")
-    sections.append("".join(plain.parts))
-    sections.append("Third-party Rust dependencies")
-
-    def package(item):
-        return item["name"] + " " + item["version"]
-
-    expected = {package(item["package"]) for item in report["crates"]}
-    covered = set()
-    blocks = []
-    for license_info in report["licenses"]:
-        names = sorted({package(item["crate"]) for item in license_info["used_by"]})
-        license_text = license_info["text"].strip()
-        if not names or not license_text:
-            raise ValueError("Incomplete third-party license entry")
-        covered.update(names)
-        blocks.append(license_info["id"] + "\n" + ", ".join(names) + "\n\n" + license_text)
-    if not covered or covered != expected:
-        raise ValueError("Third-party license list does not match the dependency list")
-    sections.extend(sorted(blocks))
+    sections.append(third_party)
     return "\n\n".join(section.strip() for section in sections) + "\n"
 
 
-def capture(*command):
-    return subprocess.check_output(command, cwd=ROOT).decode("utf-8").strip()
-
-
-def run(*command, env=None):
-    subprocess.run(command, cwd=ROOT, env=env, check=True)
-
-
 def build():
-    sysroot = Path(capture("rustc", "--print", "sysroot"))
-    metadata = json.loads(capture("cargo", "metadata", "--format-version", "1", "--locked", "--no-deps"))
-    target = Path(metadata["target_directory"])
-    paths = release_paths(ROOT, sysroot, target)
-    env = build_env(paths)
-    module = target / TARGET / "wasm-release" / "urg_wasm.wasm"
-    run("cargo", "build", "-p", "urg-wasm", "--locked", "--target", TARGET, "--profile", "wasm-release", env=env)
-    with tempfile.TemporaryDirectory() as folder:
-        tmp = Path(folder)
-        run("wasm-bindgen", "--target", "web", "--out-dir", folder, str(module))
-        binding = (tmp / "urg_wasm.js").read_text(encoding="utf-8")
-        wasm = (tmp / "urg_wasm_bg.wasm").read_bytes()
-        inventory = tmp / "licenses.json"
-        run("cargo", "about", "generate", "--config", "about.toml", "--manifest-path", "crates/wasm/Cargo.toml",
-            "--target", TARGET, "--locked", "--offline", "--format", "json", "--output-file", str(inventory))
-        report = json.loads(inventory.read_bytes())
-        library = sysroot / "share" / "doc" / "rust" / "COPYRIGHT-library.html"
-        notices = licenses(report, library.read_text(encoding="utf-8"))
-        check_paths(paths, wasm, binding.encode(), notices.encode())
-        return assemble(binding, wasm, notices).encode()
+    output = web_bindings.build()
+    files = output.files
+    return assemble(files["urg_wasm.js"].decode(), files["urg_wasm_bg.wasm"], licenses(output.notices)).encode()
 
 
 def main():

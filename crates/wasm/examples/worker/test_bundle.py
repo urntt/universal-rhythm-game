@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import bundle
+from bundle import web_bindings
 
 
 class Page(HTMLParser):
@@ -72,44 +73,44 @@ class BundleTests(unittest.TestCase):
 
     def test_notices_include_only_public_metadata_and_check_coverage(self):
         report = inventory()
-        result = bundle.licenses(report, '<p>Rust <a href="https://example.org">copyright</a></p>')
+        result = web_bindings.third_party_notices(report, '<p>Rust <a href="https://example.org">copyright</a></p>')
         self.assertNotIn("/sensitive", result)
         self.assertIn("example 0.1.0", result)
         self.assertIn("Copyright: example contributors", result)
         self.assertIn("Rust copyright (https://example.org)", result)
         report["crates"].append({"package": {"name": "another", "version": "1.0"}})
         with self.assertRaisesRegex(ValueError, "dependency list"):
-            bundle.licenses(report, "copyright")
+            web_bindings.third_party_notices(report, "copyright")
 
     def test_paths_are_remapped_at_build_time_and_checked_before_inlining(self):
         path = Path.home() / "private folder" / "workspace"
         paths = [(path, "/workspace")]
         with patch.dict(os.environ, {"CARGO_ENCODED_RUSTFLAGS": "-D\x1fwarnings"}):
-            env = bundle.build_env(paths)
+            env = web_bindings.build_env(paths)
         original = "-D\x1fwarnings\x1f"
         self.assertEqual(env["CARGO_ENCODED_RUSTFLAGS"], original + f"--remap-path-prefix={path}=/workspace")
         for value in (str(path), path.as_posix(), str(path).replace("\\", "\\\\")):
             with self.assertRaisesRegex(ValueError, "Local path remains"):
-                bundle.check_paths(paths, b"clean", value.encode())
-        bundle.check_paths(paths, b"/workspace/src/main.rs")
+                web_bindings.check_paths(paths, b"clean", value.encode())
+        web_bindings.check_paths(paths, b"/workspace/src/main.rs")
 
     def test_shared_release_paths_keep_flags_and_handle_aliases_and_windows_spellings(self):
         root = Path.home() / "local build"
         with patch.dict(os.environ, {"CARGO_HOME": "cargo cache", "RUSTFLAGS": "-D warnings"}, clear=False):
             os.environ.pop("CARGO_ENCODED_RUSTFLAGS", None)
-            paths = bundle.release_paths(root, root / "rust", root / "target")
+            paths = web_bindings.release_paths(root, root / "rust", root / "target")
             self.assertIn((root / "cargo cache", "/cargo"), paths)
-            flags = bundle.build_env(paths)["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+            flags = web_bindings.build_env(paths)["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
             self.assertEqual(flags[:2], ["-D", "warnings"])
             self.assertLess(flags.index(f"--remap-path-prefix={root}=/workspace"),
                             flags.index(f"--remap-path-prefix={root / 'target'}=/target"))
             with self.assertRaises(ValueError):
-                bundle.build_env([(root / "bad\x1fpath", "/workspace")])
-        bundle.check_paths([(PurePosixPath("/cargo"), "/cargo")], b"/cargo/registry/src")
+                web_bindings.build_env([(root / "bad\x1fpath", "/workspace")])
+        web_bindings.check_paths([(PurePosixPath("/cargo"), "/cargo")], b"/cargo/registry/src")
         path = PureWindowsPath("C:/Users/Builder Name")
         for value in ("c:/Users/Builder Name", r"C:\Users\Builder Name", r"c:\\Users\\Builder Name"):
             with self.subTest(value=value), self.assertRaises(ValueError) as error:
-                bundle.check_paths([(path, "/home/builder")], value.encode("utf-16-le"))
+                web_bindings.check_paths([(path, "/home/builder")], value.encode("utf-16-le"))
             self.assertNotIn("Builder Name", str(error.exception))
 
     def test_page_needs_no_external_assets_and_protects_embedded_data(self):

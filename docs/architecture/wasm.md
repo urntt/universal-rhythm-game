@@ -14,6 +14,10 @@ wasm-bindgen --target web --out-dir pkg target/wasm32-unknown-unknown/wasm-relea
 
 `wasm-bindgen` 命令行工具（`wasm-bindgen-cli`）的版本必须与 `Cargo.lock` 中 `wasm-bindgen` 库的版本一致。在 Node.js 中使用时把 `--target web` 换成 `--target nodejs`。`wasm-release` 是工作区为网页准备的构建配置：在 `release` 的基础上按体积优化，并做整体链接时优化，gzip 压缩后比 `--release` 小约五分之一（D72）。CI 的 `wasm` 任务按这个流程构建，在运行摘要中记下 `.wasm` 文件压缩前后的大小，再用 Node.js 运行 `crates/wasm/tests/smoke.mjs`。
 
+## 本地开发包
+
+按[开发指南](../development/README.md#本地-npm-包)构建 `urg-wasm.tgz`，在其他项目离线安装。用[同一个包](../../crates/wasm/release/README.md#中文)中的 ES 模块和类型声明即可开发。网页从 `urg-wasm` 导入，Node.js 从 `urg-wasm/node` 导入。两者都先调用 `await init()`，前者通过 URL 加载 Wasm，后者读取包内的模块文件。Node.js 入口可以在读取失败后重试，多次并发初始化共用一个 Promise。包中不包含网页界面和样谱。见 [RFC 0003](../rfcs/0003-wasm-package.md)。
+
 ## JavaScript 接口
 
 有结构的结果一律以 JSON 文本返回，由网页决定如何解析；这样接口不随 `wasm-bindgen` 的版本变化。诊断的字段与 CLI `--json` 输出中的 `diagnostics` 相同，转换报告与 `urg convert --report` 写出的 JSON 相同。
@@ -312,5 +316,5 @@ VISION 的[网页嵌入](../../VISION.md#网页嵌入)计划提供 Web Component
 
 ## 暂缓
 
-- 生成并发布 npm 包、TypeScript 类型说明。`wasm-bindgen` 已生成 `.d.ts`，打包方式随 JavaScript SDK 确定。
+- 公开发布到 npm、确定最低运行环境，以及为 JSON 文本内的数据提供 TypeScript 类型。
 - 网页示例在浏览器中的自动测试。
