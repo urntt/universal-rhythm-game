@@ -34,7 +34,7 @@
 导出时按规范格式重写，而不是逐字还原原文件：
 
 - 每个难度写成 `&inote_N=`，每 4 拍换行，自动选择能精确表示拍位的最小 `{n}`。
-- 保留原来的难度编号；没有编号的谱面依次分配空闲编号并报告 `simai.export.assigned_difficulty`。
+- 优先保留原难度编号，也能从已知难度 ID 推断编号。未获得编号的谱面按文档顺序使用 1 至 7 中的空闲编号并报告 `simai.export.assigned_difficulty`，用完时跳过并报告 `simai.export.too_many_charts`。`urg_format_simai::export_difficulties` 和 `Chart.simaiDifficulties` 可查询当前选择对应的编号与读回 ID，ADX 也按此分配。
 - 未知的 `&key=value` 命令原样写回。
 - 星星时值优先写成 `[B#d:n]` 等与原写法相同的形式；无法用有限小数写出的秒数报告 `simai.export.inexact_number`。
 - 谱面的结束标记 `E` 早于最后一个音符、拍号或注释时（例如在编辑器中插入小节后），把 `E` 写在最后一项之后并报告 `simai.export.end_moved`，不丢弃 `E` 之后的内容（D241）。

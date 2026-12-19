@@ -172,6 +172,103 @@ impl Values {
     }
 }
 
+/// Where one chart will be written in a Simai file or an AstroDX level.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ExportDifficulty<'a> {
+    /// The existing URC chart ID.
+    pub chart: &'a str,
+    /// The number N of the written `&inote_N` field.
+    pub number: u32,
+    /// The chart ID a Simai reader will assign to this difficulty.
+    pub read_id: String,
+}
+
+/// Plans the same difficulty assignments as [`Simai::export`], excluding charts the writer will skip.
+/// The actual export still needs to encode each chart and report any approximations.
+///
+/// # Errors
+///
+/// Returns an error when the requested ID is missing or no selected chart has a ring playfield.
+pub fn export_difficulties<'a>(
+    document: &'a Document,
+    options: &ExportOptions,
+) -> Result<Vec<ExportDifficulty<'a>>, FormatError> {
+    let chosen = choose_difficulties(document, options, &mut Vec::new())?;
+    Ok(chosen
+        .into_iter()
+        .map(|(number, chart)| ExportDifficulty {
+            chart: &chart.id,
+            number,
+            read_id: chart_identity(number).0,
+        })
+        .collect())
+}
+
+fn choose_difficulties<'a>(
+    document: &'a Document,
+    options: &ExportOptions,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<Vec<(u32, &'a Chart)>, FormatError> {
+    let charts: Vec<&Chart> = match &options.chart {
+        Some(id) => vec![
+            document
+                .chart(id)
+                .ok_or_else(|| FormatError::UnknownChart(id.clone()))?,
+        ],
+        None => document.charts.iter().collect(),
+    };
+    let mut chosen: Vec<(u32, &Chart)> = Vec::new();
+    let mut used = BTreeSet::new();
+    let mut pending = Vec::new();
+    for chart in charts {
+        if chart.ring.is_none() {
+            diagnostics.push(Diagnostic::info(
+                "simai.export.no_ring",
+                format!(
+                    "chart `{}` has no ring playfield; convert it first to include it",
+                    chart.id
+                ),
+            ));
+            continue;
+        }
+        let wanted = chart_extension(chart)
+            .and_then(|data| data.get("difficulty"))
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .or_else(|| {
+                DIFFICULTIES
+                    .iter()
+                    .position(|(id, _)| *id == chart.id)
+                    .and_then(|i| u32::try_from(i + 1).ok())
+            });
+        match wanted {
+            Some(index) if used.insert(index) => chosen.push((index, chart)),
+            _ => pending.push(chart),
+        }
+    }
+    for chart in pending {
+        match (1..=7).find(|index| !used.contains(index)) {
+            Some(index) => {
+                used.insert(index);
+                diagnostics.push(Diagnostic::info(
+                    "simai.export.assigned_difficulty",
+                    format!("chart `{}` is written as `&inote_{index}`", chart.id),
+                ));
+                chosen.push((index, chart));
+            }
+            None => diagnostics.push(Diagnostic::warning(
+                "simai.export.too_many_charts",
+                format!("chart `{}` skipped: all seven difficulties are used", chart.id),
+            )),
+        }
+    }
+    if chosen.is_empty() {
+        return Err(FormatError::NothingToExport("no chart has a ring playfield".into()));
+    }
+    chosen.sort_by_key(|(index, _)| *index);
+    Ok(chosen)
+}
+
 impl ChartFormat for Simai {
     fn id(&self) -> &'static str {
         FORMAT_ID
@@ -331,63 +428,7 @@ impl ChartFormat for Simai {
 
     fn export(&self, document: &Document, options: &ExportOptions) -> Result<ExportOutput, FormatError> {
         let mut diagnostics = Vec::new();
-        let charts: Vec<&Chart> = match &options.chart {
-            Some(id) => vec![
-                document
-                    .chart(id)
-                    .ok_or_else(|| FormatError::UnknownChart(id.clone()))?,
-            ],
-            None => document.charts.iter().collect(),
-        };
-        let mut chosen: Vec<(u32, &Chart)> = Vec::new();
-        let mut used = BTreeSet::new();
-        let mut pending = Vec::new();
-        for chart in charts {
-            if chart.ring.is_none() {
-                diagnostics.push(Diagnostic::info(
-                    "simai.export.no_ring",
-                    format!(
-                        "chart `{}` has no ring playfield; convert it first to include it",
-                        chart.id
-                    ),
-                ));
-                continue;
-            }
-            let wanted = chart_extension(chart)
-                .and_then(|data| data.get("difficulty"))
-                .and_then(Value::as_u64)
-                .and_then(|n| u32::try_from(n).ok())
-                .or_else(|| {
-                    DIFFICULTIES
-                        .iter()
-                        .position(|(id, _)| *id == chart.id)
-                        .and_then(|i| u32::try_from(i + 1).ok())
-                });
-            match wanted {
-                Some(index) if used.insert(index) => chosen.push((index, chart)),
-                _ => pending.push(chart),
-            }
-        }
-        for chart in pending {
-            match (1..=7).find(|index| !used.contains(index)) {
-                Some(index) => {
-                    used.insert(index);
-                    diagnostics.push(Diagnostic::info(
-                        "simai.export.assigned_difficulty",
-                        format!("chart `{}` is written as `&inote_{index}`", chart.id),
-                    ));
-                    chosen.push((index, chart));
-                }
-                None => diagnostics.push(Diagnostic::warning(
-                    "simai.export.too_many_charts",
-                    format!("chart `{}` skipped: all seven difficulties are used", chart.id),
-                )),
-            }
-        }
-        if chosen.is_empty() {
-            return Err(FormatError::NothingToExport("no chart has a ring playfield".into()));
-        }
-        chosen.sort_by_key(|(index, _)| *index);
+        let chosen = choose_difficulties(document, options, &mut diagnostics)?;
 
         let mut out = String::new();
         let metadata = &document.metadata;
@@ -664,6 +705,48 @@ mod tests {
     }
 
     #[test]
+    fn difficulty_plan_uses_the_writer_order_reserved_slots_and_selected_id() -> Result<(), FormatError> {
+        let mut document = Simai.import(SAMPLE.as_bytes())?.document;
+        let mut extra = document.charts[0].clone();
+        extra.id = "story".to_owned();
+        // Reserve difficulty 4 for the first chart. A duplicate request must use a free slot.
+        document.charts.push(extra);
+        document.charts[1].id = "easy".to_owned();
+        let options = ExportOptions::default();
+        let plan = export_difficulties(&document, &options)?;
+        let written = Simai.export(&document, &options)?;
+        let read = Simai.import(&written.bytes)?;
+        assert_eq!(
+            plan.iter()
+                .map(|slot| (slot.chart, slot.number, slot.read_id.as_str()))
+                .collect::<Vec<_>>(),
+            [("story", 1, "easy"), ("expert", 4, "expert"), ("easy", 5, "master")]
+        );
+        for slot in plan {
+            let original = document.chart(slot.chart).expect("source chart");
+            let decoded = read.document.chart(&slot.read_id).expect("assigned chart");
+            assert_eq!(decoded.level, original.level);
+        }
+        let selected = ExportOptions {
+            chart: Some("story".into()),
+        };
+        let plan = export_difficulties(&document, &selected)?;
+        assert_eq!(plan.len(), 1);
+        assert_eq!(plan[0].read_id, "expert");
+        assert!(
+            export_difficulties(
+                &document,
+                &ExportOptions {
+                    chart: Some("missing".into())
+                }
+            )
+            .is_err()
+        );
+        assert!(export_difficulties(&Document::new(), &options).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn charts_beyond_seven_difficulties_are_skipped() {
         let mut document = Simai.import(b"&title=T\n&inote_1=(120){4}1,E\n").unwrap().document;
         let chart = document.charts[0].clone();
@@ -685,6 +768,9 @@ mod tests {
             7
         );
         assert_eq!(codes.last(), Some(&"simai.export.too_many_charts"));
+        let plan = export_difficulties(&document, &ExportOptions::default()).expect("seven written charts");
+        assert_eq!(plan.len(), 7);
+        assert!(plan.iter().all(|slot| slot.chart != "extra7"));
         let text = String::from_utf8(exported.bytes).unwrap();
         assert!(text.contains("&inote_7=") && !text.contains("&inote_8="), "{text}");
     }

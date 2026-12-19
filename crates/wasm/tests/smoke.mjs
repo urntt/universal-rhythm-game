@@ -235,13 +235,40 @@ for (const format of ["rpe", "pec", "pgr", "pbc"]) {
     assert.deepEqual(JSON.parse(preview.files()), []);
     assert.throws(() => urg.Chart.readAsWritten(original.bytes, "other"), /format/);
     preview.free();
+    const direct = original.preview();
+    assert.equal(direct.info(), target.info());
+    assert.deepEqual(JSON.parse(direct.files()), []);
+    const originalBytes = original.bytes;
+    assert.deepEqual(original.takeBytes(), originalBytes);
+    assert.equal(original.bytes.length, 0);
+    assert.equal(original.takeBytes().length, 0);
+    assert.throws(() => original.preview(), /no bytes/);
+    direct.free();
+    original.free();
     target.free();
 }
 assert.throws(() => convertedLines.export("pez", undefined, "simai"), /unknown pezFormat/);
 assert.throws(() => convertedLines.export("pbc", undefined, "pbc"), /pezFormat requires/);
 
+const slots = JSON.parse(level.simaiDifficulties());
+assert.ok(slots.length > 0);
+const adxPreview = adx.preview();
+const all = JSON.parse(adxPreview.info()).charts;
+adxPreview.free();
+assert.deepEqual(slots.map((slot) => slot.read_id), all.map((chart) => chart.id));
+assert.deepEqual(JSON.parse(level.simaiDifficulties(slots[0].chart)), [slots[0]]);
+assert.throws(() => level.simaiDifficulties("invalid"));
+const onlyLines = urg.Chart.read(rpe);
+assert.throws(() => onlyLines.simaiDifficulties());
+onlyLines.free();
 const packed = level.pack();
 assert.deepEqual(JSON.parse(packed.diagnostics), []);
+const packedPreview = packed.preview();
+assert.deepEqual(JSON.parse(packedPreview.files()), []);
+const readPacked = urg.Chart.read(packed.bytes);
+assert.equal(packedPreview.info(), readPacked.info());
+readPacked.free();
+packedPreview.free();
 assert.deepEqual(JSON.parse(urg.Chart.read(packed.bytes).files()), ["track.ogg"]);
 // Two IDs sharing a file cannot silently re-embed a resource marked as an external reference.
 {

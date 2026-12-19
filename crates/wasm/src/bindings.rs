@@ -45,6 +45,7 @@ fn write_export(
     };
     let (bytes, diagnostics) = output.map_err(|error| js_error(&error))?;
     Ok(Export {
+        format,
         bytes,
         diagnostics: diagnostics_json(&diagnostics)?,
     })
@@ -2966,6 +2967,15 @@ impl JsChart {
         self.0.remove_file(path)
     }
 
+    /// The Simai or AstroDX difficulty assignments as JSON. Each entry gives the source chart ID, the number
+    /// N of its &inote_N field, and the read_id the importer will assign. Skipped charts have no entry.
+    #[wasm_bindgen(js_name = simaiDifficulties)]
+    pub fn simai_difficulties(&self, chart: Option<String>) -> Result<String, JsError> {
+        let plan = urg_format_simai::export_difficulties(self.0.document(), &urg_urc::ExportOptions { chart })
+            .map_err(|error| js_error(&error.into()))?;
+        serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
+    }
+
     /// Writes the chart in a format such as `rpe`. `chart` picks a chart by ID for formats that hold one. Packages
     /// (`pez`, `adx`) include the resource files the chart holds. For `pez`, choose `rpe` (default), `pec`, `pgr`
     /// or `pbc` as the last argument.
@@ -2990,6 +3000,7 @@ impl JsChart {
     pub fn pack(&self) -> Result<Export, JsError> {
         let (bytes, diagnostics) = self.0.pack().map_err(|error| js_error(&error))?;
         Ok(Export {
+            format: Format::Urc,
             bytes,
             diagnostics: diagnostics_json(&diagnostics)?,
         })
@@ -3013,6 +3024,7 @@ impl JsChart {
             .pack_planned(choices.as_deref(), keep_out)
             .map_err(|error| js_error(&error))?;
         Ok(Export {
+            format: Format::Urc,
             bytes,
             diagnostics: diagnostics_json(&diagnostics)?,
         })
@@ -3150,12 +3162,29 @@ impl ReportFiles {
 /// The result of [`JsChart::export`] and [`JsChart::pack`].
 #[wasm_bindgen]
 pub struct Export {
+    format: Format,
     bytes: Vec<u8>,
     diagnostics: String,
 }
 
 #[wasm_bindgen]
 impl Export {
+    /// Reads the actual encoded chart before sending the bytes to JavaScript. Saved sources and media are skipped.
+    pub fn preview(&self) -> Result<JsChart, JsError> {
+        if self.bytes.is_empty() {
+            return Err(JsError::new("no bytes left in this export"));
+        }
+        crate::Chart::read_as_written(&self.bytes, Some(self.format), None, false)
+            .map(JsChart)
+            .map_err(|error| js_error(&error))
+    }
+
+    /// Takes the written file, leaving the export empty. Call preview() first if needed.
+    #[wasm_bindgen(js_name = takeBytes)]
+    pub fn take_bytes(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.bytes)
+    }
+
     /// The written file.
     #[wasm_bindgen(getter)]
     pub fn bytes(&self) -> Vec<u8> {
