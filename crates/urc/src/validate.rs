@@ -59,27 +59,9 @@ pub fn validate(document: &Document) -> Vec<Diagnostic> {
 ///
 /// # Errors
 ///
-/// Returns a short English reason when the path is absolute, empty, contains NUL or `\`, or has `.` or `..` parts.
+/// Returns a short English reason for a path that [`urg_archive::check_path`] rejects.
 pub fn check_relative_path(path: &str) -> Result<(), &'static str> {
-    if path.is_empty() {
-        return Err("is empty");
-    }
-    if path.contains('\0') {
-        return Err("contains a null character");
-    }
-    if path.contains('\\') {
-        return Err("uses `\\`; use `/` as the separator");
-    }
-    if path.starts_with('/') || path.as_bytes().get(1) == Some(&b':') {
-        return Err("is absolute");
-    }
-    if path
-        .split('/')
-        .any(|part| part.is_empty() || part == "." || part == "..")
-    {
-        return Err("has an empty, `.` or `..` part");
-    }
-    Ok(())
+    urg_archive::check_path(path).map_err(urg_archive::PathError::reason)
 }
 
 fn object(chart: &Chart, id: u64) -> Location {

@@ -90,6 +90,7 @@ cargo bench -p urg-tests --bench pipeline -- convert
 
 | 包 | 路径 | 作用 |
 | --- | --- | --- |
+| `urg-archive` | `crates/archive` | 包内相对路径、分隔符和跨平台文件名冲突检查，仅依赖标准库 |
 | `urg-core` | `crates/core` | 精确有理数、BPM 与时间换算、诊断信息 |
 | `urg-urc` | `crates/urc` | URC 数据模型、校验、JSON 序列化、`.urc` 打包与解包、打包时内嵌或保留引用与缺失资源的处理、格式适配器接口、作品授权与署名清单 |
 | `urg-format-simai` | `crates/formats/simai` | Simai（`maidata.txt`）读写 |

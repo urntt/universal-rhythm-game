@@ -518,6 +518,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-archive"
+version = "0.1.0-alpha.1"
+
+[[package]]
 name = "urg-audio"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -719,6 +723,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "urg-archive",
  "zip",
 ]
 
@@ -742,6 +747,7 @@ dependencies = [
  "serde_json",
  "serde_norway",
  "thiserror",
+ "urg-archive",
  "zip",
 ]
 
@@ -762,6 +768,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror",
+ "urg-archive",
  "urg-core",
  "zip",
 ]

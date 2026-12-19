@@ -29,6 +29,7 @@ apps/cli (urg-cli)
  ├── crates/renderer (urg-renderer)
  │    └── crates/playback
  └── crates/urc (urg-urc)
+      ├── crates/archive (urg-archive)
       └── crates/core (urg-core)
 
 crates/editor (urg-editor)：制谱核心，依赖 crates/urc
@@ -43,8 +44,8 @@ crates/audio (urg-audio)：音频策略，目前是加载方式的选择、变�
 crates/storage (urg-storage)：本地数据存储、离线备份、缓存管理、数据目录与便携模式、安全模式、云同步设置，依赖 crates/protocol（主机名格式，D347）
 crates/logging (urg-logging)：运行日志的级别、筛选、脱敏和保留期限，崩溃与诊断报告，使用情况统计的同意与内容检查，不依赖其他包
 crates/platform (urg-platform)：平台适配，目前是兼容模式与功能回退、切到后台与中断时的处理、联网控制、画质与帧率设置、无障碍设置、界面语言选择、启动页面，不依赖其他包
-crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级、音符配色的色觉检查、`.urs` 资源包的读写，不依赖其他项目包
-crates/plugin (urg-plugin)：插件系统，目前是插件包的读取与清单、权限授予、依赖检查与加载顺序、更新检查与版本回退，不依赖其他项目包
+crates/resources (urg-resources)：资源与皮肤，目前是按组件混用资源包的预设与资源优先级、音符配色的色觉检查、`.urs` 资源包的读写，依赖 crates/archive
+crates/plugin (urg-plugin)：插件系统，目前是插件包的读取与清单、权限授予、依赖检查与加载顺序、更新检查与版本回退，依赖 crates/archive
 crates/protocol (urg-protocol)：网络协议与共享数据类型，目前是外部制谱器实时预览的消息、版本协商与授权、分享链接、谱面可见性、在线曲库搜索、授权争议流程和服务器主机名格式，不依赖其他包
 crates/network (urg-network)：网络客户端，目前是服务器与账号、启动时登录和成绩上传目标，依赖 crates/protocol（主机名格式，D347）
 crates/ui (urg-ui)：界面文字，目前是富文本标记、逐字歌词和字体回退，不依赖其他项目包
@@ -54,6 +55,10 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 基础库不依赖应用入口。格式适配器之间互不依赖，只通过 URC 交换数据，有两个例外：谱面包适配器调用包内谱面格式的适配器（`urg-format-pez` 读写其中的 RPE 谱面，读取其中的 PEC、Phigros 官方谱面和 PBC；`urg-format-adx` 读写其中的 Simai 谱面）；`urg-format-pec` 借用 `urg-format-rpe` 的缓动编号表，因为 Phira 对两者使用同一张表，并用 `urg-format-pbc` 在扩展字段 `pbc` 中标记 PhiEditor 的负不透明度代码，因为这是 Phira 的同一项谱面设置（D314）。所有库按 `MIT OR Apache-2.0` 授权，暂不发布到 crates.io（`publish = false`）。
 
 ## 各层职责
+
+### urg-archive
+
+`urg-archive` 只依赖标准库。调用方按各自的编码约定解码文件名，读取时用 `read_name` 统一分隔符，写入时用 `check_path` 检查文档中的路径。把文件列表交给 `first_conflict`，检查重复文件和同时用作文件、文件夹的名字。每个比较键只保存一次完整路径。设计与边界见 [RFC 0001](../rfcs/0001-archive-paths.md)（D394）。模板包经 `urg-urc` 使用相同规则。
 
 ### urg-core
 
@@ -376,6 +381,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 | 层级 | 位置 |
 | --- | --- |
 | 单元测试 | 各 crate 的 `src` 内 `#[cfg(test)]` |
+| 包内路径 | `tests/tests/archive_paths.rs` 对四种读取器使用同一份 ZIP，核对文件列表、链接、非法路径、名称冲突和写入前检查 |
 | URC 版本兼容 | `tests/tests/compat.rs` 核对各格式导入后没有误报，并检查编辑、换序、删除、换线、撤销、重做和打包后保留的未知字段 |
 | 跨格式转换 | `crates/converter/tests/cross.rs` |
 | 命令行端到端 | `apps/cli/tests/cli.rs`，使用 `tests/samples` 中手写的 CC0 样谱 |

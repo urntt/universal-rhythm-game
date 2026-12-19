@@ -200,6 +200,26 @@ fn folders_read_like_packages() {
     ));
 }
 
+#[cfg(unix)]
+#[test]
+fn unpacked_folders_skip_links_and_nonportable_names_and_refuse_clashes() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    fs::write(root.join(MANIFEST_FILE), DESCRIPTION).unwrap();
+    fs::write(root.join("intro:effect"), "test").unwrap();
+    fs::write(root.join("main"), "test").unwrap();
+    std::os::unix::fs::symlink("main", root.join("link")).unwrap();
+    let contents = read_folder(root, Limits::default()).unwrap();
+    assert_eq!(contents.skipped, ["intro:effect", "link"]);
+    if !root.join("MAIN").exists() {
+        fs::write(root.join("MAIN"), "test").unwrap();
+        assert!(matches!(
+            read_folder(root, Limits::default()),
+            Err(PackageError::ClashingFiles(..))
+        ));
+    }
+}
+
 #[test]
 fn this_platform_has_a_name() {
     let name = platform();

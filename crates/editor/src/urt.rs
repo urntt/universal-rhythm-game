@@ -164,7 +164,7 @@ pub enum Problem {
 #[derive(Debug, Error)]
 pub enum UrtError {
     /// The archive is invalid, unsafe or too large.
-    #[error("cannot read the template package: {0}")]
+    #[error("invalid template package: {0}")]
     Archive(#[from] PackageError),
     /// The archive could not be written.
     #[error("cannot write the template package: {0}")]
@@ -198,10 +198,10 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: UnpackLimits) -> Result<C
     if !files.contains(DESCRIPTION_FILE) {
         return Err(UrtError::NoDescription);
     }
-    let bytes = archive.read(DESCRIPTION_FILE)?;
-    if bytes.len() as u64 > MAX_DESCRIPTION_SIZE {
-        return Err(UrtError::DescriptionSize);
-    }
+    let bytes = match archive.read_limited(DESCRIPTION_FILE, MAX_DESCRIPTION_SIZE) {
+        Err(PackageError::TooLarge(_)) => return Err(UrtError::DescriptionSize),
+        result => result?,
+    };
     Ok(Contents {
         description: serde_json::from_slice(&bytes)?,
         files,
@@ -212,8 +212,8 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: UnpackLimits) -> Result<C
 ///
 /// # Errors
 ///
-/// [`UrtError::Path`] for a file whose path is not inside the package or is `template.json`, and other
-/// [`UrtError`]s when writing fails.
+/// Returns an error before writing for an oversized description, paths that collide or a path that is
+/// invalid or reserved for `template.json`. Also reports any failure while writing the archive.
 pub fn write_archive<W, N, B>(
     description: &Description,
     files: impl IntoIterator<Item = (N, B)>,
@@ -224,16 +224,24 @@ where
     N: AsRef<str>,
     B: AsRef<[u8]>,
 {
+    let files: Vec<_> = files.into_iter().collect();
+    for (name, _) in &files {
+        if name.as_ref() == DESCRIPTION_FILE || !is_asset_path(name.as_ref()) {
+            return Err(UrtError::Path(name.as_ref().to_owned()));
+        }
+    }
+    let names = std::iter::once(DESCRIPTION_FILE).chain(files.iter().map(|(name, _)| name.as_ref()));
+    urg_urc::package::check_entry_names(names)?;
+    let json = serde_json::to_vec_pretty(description)?;
+    if json.len() as u64 > MAX_DESCRIPTION_SIZE {
+        return Err(UrtError::DescriptionSize);
+    }
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut zip = zip::ZipWriter::new(writer);
     zip.start_file(DESCRIPTION_FILE, options)?;
-    zip.write_all(&serde_json::to_vec_pretty(description)?)?;
+    zip.write_all(&json)?;
     for (name, bytes) in files {
-        let name = name.as_ref();
-        if name == DESCRIPTION_FILE || !is_asset_path(name) {
-            return Err(UrtError::Path(name.to_owned()));
-        }
-        zip.start_file(name, options)?;
+        zip.start_file(name.as_ref(), options)?;
         zip.write_all(bytes.as_ref())?;
     }
     zip.finish()?;

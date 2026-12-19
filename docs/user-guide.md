@@ -624,6 +624,8 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 **打包时提示文件名冲突怎么办？** 给内嵌文件使用不同的相对路径。只靠大小写区分的文件会冲突，文件也不能同时作为另一个文件的目录。包根目录的 `urc.json` 留给谱面文档。多个 ID 确实共用同一个文件时，请把路径写得完全相同。批量预演也会检查这些冲突。打包失败时保留已有的压缩包，输出位置不能选已有的源文档或资源。
 
+**为什么资源包或插件里的文件没有出现在清单里？** `.urs` 和 `.urp` 读取器会列出并跳过链接、非 UTF-8 文件名、含冒号或空字符的路径以及指向包外的条目。请将实际文件放入包内并使用 UTF-8 文件名，更新描述文件里的相对路径。若有文件名仅大小写不同，或文件与目录重名，请先消除冲突再打包。模板包和谱面包也检查名称冲突。
+
 **为什么重新导出的 RPE 仍有未知编号？** URG 遇到不认识的音符类型或缓动时会提示，预览时按 Tap 或线性处理。只改拍位、位置等其他属性会保留原编号。改成 Flick 或非线性缓动后写出新编号，撤销后恢复原值。变速点和动画层上的附加字段按拍位和层号对应，移动变速点或重排动画层前请保留原件。详见 [RPE 未知字段](compatibility/rpe.md#未知字段)。
 
 **macOS 提示无法验证 `urg` 的开发者怎么办？** 预编译版本目前没有经过 Apple 签名和公证。确认压缩包来自本项目的 GitHub Releases，并用 `SHA256SUMS` 核对过之后，在终端对解压出的程序执行 `xattr -d com.apple.quarantine urg` 再运行。
@@ -1267,6 +1269,8 @@ When the last start did not finish, URG says at the next start which step it sto
 **What does `urc.unknown_field` mean when I validate a chart?** The warning points to a field URG does not recognize. Check its spelling. If you also see `urc.newer_version`, the file may use a newer feature. URG keeps the field but ignores it during playback. When you move a note to another beat and save as URC, its fields follow its ID. Keep the original before reordering animation layers, changing event boundaries or exporting another format. See [how URG matches unknown fields](specifications/urc/README.md#编辑后如何对应未知字段) (in Chinese).
 
 **Why does packing report a file name conflict?** Give embedded files distinct relative paths. Names that differ only in case conflict, and a file cannot also act as a directory. The root `urc.json` is reserved for the chart document. If two IDs really share a file, spell its path exactly the same way. Batch dry runs check for the same conflicts. A failed pack keeps the previous archive. Choose an output path separate from the source document and existing resources.
+
+**Why is a file missing from a resource pack or plugin listing?** The `.urs` and `.urp` readers report and skip links, non-UTF-8 names, paths containing colons or NUL, and entries outside the package. Include the actual files and use UTF-8 file names. Update the relative paths in the manifest. Resolve names that differ only in case and paths used for both a file and a folder before packing. Template and chart packages also check for these conflicts.
 
 **Why does my exported RPE still use an unknown number?** URG warns about unknown note types and easing IDs and uses Tap or linear easing for preview. Changing the beat or position keeps the original ID. Choosing a Flick or a nonlinear curve writes the new ID. Undo restores the original. URG matches extra fields on tempo changes by beat and on animation layers by index. Keep the original file before moving a tempo change or reordering layers. See [unknown RPE fields](compatibility/rpe.md#未知字段).
 

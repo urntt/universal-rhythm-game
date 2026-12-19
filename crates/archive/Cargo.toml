@@ -1,0 +1,15 @@
+[package]
+name = "urg-archive"
+version = "0.1.0-alpha.1"
+description = "Portable relative file names and collision checks for archives and resource directories."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -24,7 +24,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek, Write};
 
 use serde::{Deserialize, Serialize};
@@ -455,10 +455,14 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: Limits) -> Result<Content
         if total > limits.max_total_size {
             return Err(PackError::TooLarge);
         }
-        let Some(path) = std::str::from_utf8(file.name_raw()).ok().and_then(archive_name) else {
-            skipped.push(file.name().to_owned());
+        // Read unmarked UTF-8 as written. Do not guess a legacy encoding for a packaged asset (D383).
+        let raw = std::str::from_utf8(file.name_raw()).ok();
+        let path = raw.and_then(|name| urg_archive::read_name(name).ok());
+        let Some(path) = path.filter(|_| !file.is_symlink()) else {
+            skipped.push(raw.unwrap_or(file.name()).to_owned());
             continue;
         };
+        let path = path.into_owned();
         names.push(path.clone());
         if path == DESCRIPTION_FILE {
             let mut bytes = Vec::new();
@@ -470,8 +474,8 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: Limits) -> Result<Content
         }
         files.insert(path);
     }
-    if let Some((first, second)) = clash(names.iter().map(String::as_str)) {
-        return Err(PackError::ClashingFiles(first, second));
+    if let Some((first, second)) = urg_archive::first_conflict(names.iter().map(String::as_str)) {
+        return Err(PackError::ClashingFiles(first.to_owned(), second.to_owned()));
     }
     Ok(Contents {
         description: description.ok_or(PackError::NoDescription)?,
@@ -480,50 +484,12 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: Limits) -> Result<Content
     })
 }
 
-/// The name of an archive entry with `/` between folders, or `None` when it is empty, absolute, or has an empty,
-/// `.` or `..` part. Callers pass the entry's bytes read as UTF-8 whether or not the archive marks them as UTF-8, as
-/// most tools write them, where the zip library would read an unmarked name as code page 437; a name that is not
-/// UTF-8 is skipped rather than guessed (D383). Windows tools may write `\` between folders, which reads as `/` on
-/// every system, as it does in chart packages (D372, D379).
-fn archive_name(raw: &str) -> Option<String> {
-    let name = raw.replace('\\', "/");
-    let is_absolute = name.starts_with('/') || name.as_bytes().get(1) == Some(&b':');
-    let is_bad_part = name
-        .split('/')
-        .any(|part| part.is_empty() || part == "." || part == "..");
-    (!is_absolute && !is_bad_part).then_some(name)
-}
-
-/// The first two names that would be the same file when the archive is extracted, or one of which would be a folder
-/// of the other, compared without letter case as Windows and macOS do (D377, D379).
-fn clash<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<(String, String)> {
-    let mut files: HashMap<String, &str> = HashMap::new();
-    let mut folders: HashMap<String, &str> = HashMap::new();
-    for name in names {
-        let folded = name.to_lowercase();
-        let mut end = 0;
-        while let Some(slash) = folded[end..].find('/') {
-            end += slash;
-            if let Some(file) = files.get(&folded[..end]) {
-                return Some(((*file).to_owned(), name.to_owned()));
-            }
-            folders.entry(folded[..end].to_owned()).or_insert(name);
-            end += 1;
-        }
-        if let Some(other) = files.get(&folded).or_else(|| folders.get(&folded)) {
-            return Some(((*other).to_owned(), name.to_owned()));
-        }
-        files.insert(folded, name);
-    }
-    None
-}
-
 /// Writes a pack: `pack.json` first, then `files` as `(path, bytes)` with `/` between folders.
 ///
 /// # Errors
 ///
-/// [`PackError::Path`] for a file whose path is empty, leaves the pack or is `pack.json`, and other [`PackError`]s
-/// when writing fails.
+/// Returns an error before writing for an oversized description, paths that collide or a path that is
+/// invalid or reserved for `pack.json`. Also reports any failure while writing the archive.
 pub fn write_archive<W, N, B>(
     description: &Description,
     files: impl IntoIterator<Item = (N, B)>,
@@ -534,23 +500,27 @@ where
     N: AsRef<str>,
     B: AsRef<[u8]>,
 {
+    let files: Vec<_> = files.into_iter().collect();
+    for (name, _) in &files {
+        let path = name.as_ref();
+        if path == DESCRIPTION_FILE || urg_archive::check_path(path).is_err() {
+            return Err(PackError::Path(path.to_owned()));
+        }
+    }
+    let names = std::iter::once(DESCRIPTION_FILE).chain(files.iter().map(|(name, _)| name.as_ref()));
+    if let Some((first, second)) = urg_archive::first_conflict(names) {
+        return Err(PackError::ClashingFiles(first.to_owned(), second.to_owned()));
+    }
+    let json = serde_json::to_vec_pretty(description)?;
+    if json.len() as u64 > MAX_DESCRIPTION_SIZE {
+        return Err(PackError::DescriptionSize);
+    }
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut zip = zip::ZipWriter::new(writer);
     zip.start_file(DESCRIPTION_FILE, options)?;
-    zip.write_all(&serde_json::to_vec_pretty(description)?)?;
+    zip.write_all(&json)?;
     for (name, bytes) in files {
-        let name = name.as_ref();
-        let is_bad = name == DESCRIPTION_FILE
-            || name.is_empty()
-            || name.starts_with('/')
-            || name.contains('\\')
-            || name
-                .split('/')
-                .any(|part| part.is_empty() || part == "." || part == "..");
-        if is_bad {
-            return Err(PackError::Path(name.to_owned()));
-        }
-        zip.start_file(name, options)?;
+        zip.start_file(name.as_ref(), options)?;
         zip.write_all(bytes.as_ref())?;
     }
     zip.finish()?;

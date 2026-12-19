@@ -158,14 +158,9 @@ pub fn is_color(text: &str) -> bool {
         .is_some_and(|digits| matches!(digits.len(), 6 | 8) && digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
-/// Whether `path` is a relative path inside the project or template: not empty, with `/` between parts, no part
-/// that is empty, `.` or `..`, and no drive or backslash.
+/// Whether `path` is a portable relative file path inside the project or template.
 pub fn is_asset_path(path: &str) -> bool {
-    !path.is_empty()
-        && !path.contains(['\\', ':'])
-        && path
-            .split('/')
-            .all(|part| !part.is_empty() && part != "." && part != "..")
+    urg_urc::validate::check_relative_path(path).is_ok()
 }
 
 /// A value its maker lets others choose.

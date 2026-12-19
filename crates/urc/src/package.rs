@@ -6,7 +6,6 @@
 //! - a packed `.urc` file, which is a ZIP archive with the same layout;
 //! - a bare `urc.json` file, when there are no resources to carry.
 
-use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -65,8 +64,8 @@ pub enum PackageError {
     /// The folder or archive has no `urc.json`.
     #[error("no {DOCUMENT_FILE} found")]
     MissingDocument,
-    /// An archive entry would be written outside the target folder.
-    #[error("archive entry `{0}` points outside the target folder")]
+    /// An archive entry cannot be extracted as a portable relative file.
+    #[error("archive entry `{0}` has an unsafe path or is a symbolic link")]
     UnsafeEntry(String),
     /// An archive is larger than [`UnpackLimits`] allow.
     #[error("archive exceeds the size limits: {0}")]
@@ -477,21 +476,19 @@ fn plan_zip<R: Read + Seek>(
         if entry.is_symlink() {
             return Err(PackageError::UnsafeEntry(name));
         }
-        let relative = if name == entry.name() {
-            entry.enclosed_name()
-        } else {
-            decoded_relative(&name)
+        // Explicit root markers occur in archives made from ".". They do not name a file.
+        if matches!(name.as_str(), "./" | ".\\") {
+            continue;
+        }
+        let name = match urg_archive::read_name(&name) {
+            Ok(std::borrow::Cow::Borrowed(_)) => name,
+            Ok(std::borrow::Cow::Owned(normalized)) => normalized,
+            Err(_) => return Err(PackageError::UnsafeEntry(name)),
         };
-        let Some(relative) = relative else {
-            return Err(PackageError::UnsafeEntry(name));
-        };
-        // A folder written with `\` is only a folder once that is read as `/`.
         if entry.is_dir() || name.ends_with('/') {
             continue;
         }
-        if check_relative_path(&name).is_err() {
-            return Err(PackageError::UnsafeEntry(name));
-        }
+        let relative = PathBuf::from(&name);
         if entry.size() > limits.max_entry_size {
             return Err(PackageError::TooLarge(format!(
                 "entry `{name}` is {} bytes",
@@ -505,7 +502,9 @@ fn plan_zip<R: Read + Seek>(
         plan.push((index, relative));
         named.push(name);
     }
-    check_entry_names(named.iter().map(String::as_str))?;
+    if let Some((first, second)) = urg_archive::first_conflict(named.iter().map(String::as_str)) {
+        return Err(PackageError::ClashingEntries(first.to_owned(), second.to_owned()));
+    }
     Ok((zip, plan))
 }
 
@@ -517,27 +516,14 @@ fn plan_zip<R: Read + Seek>(
 /// Returns an error for an unsafe file name, a duplicate or a file used as a directory. Names must already use
 /// `/` as their separator, as in a URC document. Directory entries are not files and must be omitted.
 pub fn check_entry_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<(), PackageError> {
-    let mut files: HashMap<String, &str> = HashMap::new();
-    let mut folders: HashMap<String, &str> = HashMap::new();
-    for name in names {
+    let names: Vec<_> = names.into_iter().collect();
+    for &name in &names {
         if check_relative_path(name).is_err() {
             return Err(PackageError::UnsafeEntry(name.to_owned()));
         }
-        let folded = name.to_lowercase();
-        let mut end = 0;
-        while let Some(slash) = folded[end..].find('/') {
-            end += slash;
-            let folder = &folded[..end];
-            if let Some(file) = files.get(folder) {
-                return Err(PackageError::ClashingEntries((*file).to_owned(), name.to_owned()));
-            }
-            folders.entry(folder.to_owned()).or_insert(name);
-            end += 1;
-        }
-        if let Some(other) = files.get(&folded).or_else(|| folders.get(&folded)) {
-            return Err(PackageError::ClashingEntries((*other).to_owned(), name.to_owned()));
-        }
-        files.insert(folded, name);
+    }
+    if let Some((first, second)) = urg_archive::first_conflict(names) {
+        return Err(PackageError::ClashingEntries(first.to_owned(), second.to_owned()));
     }
     Ok(())
 }
@@ -563,11 +549,6 @@ fn entry_names<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> Result<Vec<Strin
     if !raw.is_empty() {
         decode_names(&mut names, &raw);
     }
-    for name in &mut names {
-        if name.contains('\\') {
-            *name = name.replace('\\', "/");
-        }
-    }
     Ok(names)
 }
 
@@ -587,13 +568,6 @@ fn decode_names(names: &mut [String], raw: &[(usize, Vec<u8>)]) {
     }
 }
 
-/// The path inside the target of an entry whose name [`entry_names`] read another way than the zip library, with
-/// the checks the library's `enclosed_name` makes: no NUL, and nothing absolute or outside the target.
-fn decoded_relative(name: &str) -> Option<PathBuf> {
-    let name = name.strip_suffix('/').unwrap_or(name);
-    (!name.contains('\0') && check_relative_path(name).is_ok()).then(|| name.split('/').collect())
-}
-
 /// Stream a planned entry, including through its end-of-stream integrity check. Requiring the true length to
 /// match the planned one makes the archive-wide limit hold even when an entry declares the wrong size.
 fn copy_entry<R: Read + Seek>(
@@ -605,9 +579,15 @@ fn copy_entry<R: Read + Seek>(
 ) -> Result<(), PackageError> {
     let entry = zip.by_index(index)?;
     let size = entry.size();
-    let mut bounded = entry.take(size.min(limits.max_entry_size).saturating_add(1));
+    if size > limits.max_entry_size {
+        return Err(PackageError::TooLarge(format!(
+            "entry `{}` is {size} bytes",
+            relative.display()
+        )));
+    }
+    let mut bounded = entry.take(size.saturating_add(1));
     let written = io::copy(&mut bounded, destination).map_err(io_error(relative))?;
-    if written > size || written > limits.max_entry_size {
+    if written > size {
         return Err(PackageError::TooLarge(format!(
             "entry `{}` expands beyond its declared size",
             relative.display()
@@ -792,14 +772,27 @@ impl<R: Read + Seek> ArchiveFiles<R> {
     /// Returns [`PackageError::Io`] for a name the archive does not hold, and an error when the file cannot be
     /// read or expands beyond `limits.max_entry_size`.
     pub fn read(&mut self, name: &str) -> Result<Vec<u8>, PackageError> {
+        self.read_limited(name, self.limits.max_entry_size)
+    }
+
+    /// Reads a file with a tighter size limit, for instance a manifest in an archive of large media files.
+    /// The declared length is checked before allocating space or decompressing the file.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::read`], or [`PackageError::TooLarge`] for an entry larger than `max_bytes`.
+    pub fn read_limited(&mut self, name: &str, max_bytes: u64) -> Result<Vec<u8>, PackageError> {
         let Some((_, index, relative)) = self.files.iter().find(|(file, _, _)| file == name) else {
             return Err(PackageError::Io {
                 path: PathBuf::from(name),
                 source: io::Error::from(io::ErrorKind::NotFound),
             });
         };
-        let (index, relative) = (*index, relative.clone());
-        read_entry(&mut self.zip, index, &relative, self.limits)
+        let limits = UnpackLimits {
+            max_entry_size: self.limits.max_entry_size.min(max_bytes),
+            ..self.limits
+        };
+        read_entry(&mut self.zip, *index, relative, limits)
     }
 }
 
