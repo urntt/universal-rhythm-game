@@ -65,6 +65,9 @@ export function problem({ action, message }, t) {
     if (action === "cancel") return t("已取消，可以重新读取。", "Cancelled. Retry to reopen the file.");
     if (message === "lane_width") return t("键宽必须大于零。", "Lane width must be positive.");
     if (message === "samples") return t("缺少样谱，仍可选择自己的文件。", "Samples missing. Choose a file.");
+    if (message.includes("cannot decompress")) {
+        return t("当前浏览器无法解压离线模块，请用更新的浏览器打开。", message);
+    }
     if (message.includes("strict conversion stopped")) {
         const code = message.match(/\[(convert\.[a-z_]+)\]/)?.[1];
         const hint = code && explanation(code);

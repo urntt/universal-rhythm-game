@@ -52,6 +52,18 @@ python -m http.server --bind 127.0.0.1 --directory crates/wasm/examples/worker 8
 
 在浏览器打开 `http://127.0.0.1:8000/`，按[浏览器转换说明](../user-guide.md#在浏览器中转换谱面)操作。用完后在终端按 Ctrl+C 停止本地服务器。样谱生成器校验两段 CC0 音轨后写入 `pkg/samples.json`，不会修改样谱源文件。测试使用 Node.js 工作线程载入真实的 Web 模块和绑定，核对全部目标格式与媒体读回。它不操作浏览器界面。
 
+### 单文件离线版
+
+除了上述依赖，打包需要 `cargo-about`，已验证 0.9.3，和 Rust 工具链提供的 `share/doc/rust/COPYRIGHT-library.html`。先取齐锁定的依赖，供许可证清单离线解析。生成器会自行构建浏览器模块和样谱，输出文件必须尚不存在。
+
+```bash
+cargo fetch --locked
+python -B -m unittest discover -s crates/wasm/examples/worker
+python -B crates/wasm/examples/worker/bundle.py URG-Converter.html
+```
+
+生成器在编译时映射源码、用户目录、Cargo 缓存和工具链的路径，打包前检查原始 Wasm、绑定和许可说明。它只收录列出的静态模块、样谱、音频、网格和许可正文。运行时使用支持模块 Worker、WebAssembly 和 `DecompressionStream` 的浏览器。单文件版内嵌全部资产，通过内容安全策略禁用网络请求。在“帮助”中下载 `URG-NOTICES.txt` 查看许可证。
+
 ## 播放器核对包
 
 在 Windows 的干净副本中用 Rust 1.100.1、Python 3.14.3 和 Node.js 22.21.0 验证。生成与自动检查用 Python 标准库，最后两项用 Node.js。Linux CI 验证生成与记录处理。如何放入外部播放器、核对拍点与填写记录见[播放器实测清单](../compatibility/player-checks.md)。

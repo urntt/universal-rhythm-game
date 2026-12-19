@@ -112,6 +112,7 @@ jobs:
           wasm-bindgen --target web --out-dir crates/wasm/examples/worker/pkg \
             target/wasm32-unknown-unknown/wasm-release/urg_wasm.wasm
           python3 -B crates/wasm/examples/worker/samples.py
+          python3 -B -m unittest discover -s crates/wasm/examples/worker
           for module in crates/wasm/examples/worker/*.mjs; do node --check "$module"; done
           node --test crates/wasm/tests/converter.test.mjs crates/wasm/tests/web-worker.test.mjs
 

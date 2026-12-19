@@ -467,5 +467,8 @@ window.addEventListener("pagehide", (event) => {
     if (embedded) URL.revokeObjectURL(script);
 });
 
+const notices = include("licenseText");
+if (notices) download("licenses", "URG-NOTICES.txt", JSON.parse(notices), "text/plain;charset=utf-8");
+
 localize();
 read({ fresh: true, demo: "simai" });
