@@ -13,7 +13,7 @@ from xml.etree import ElementTree
 
 import build
 from reference import CASES, TRACKS, at
-from verify import check_judgments, check_media, check_timing, files_in
+from verify import check_judgments, check_media, check_readback, check_saved_package, check_timing, files_in
 
 
 class KitTests(unittest.TestCase):
@@ -96,6 +96,54 @@ class KitTests(unittest.TestCase):
         self.assertEqual(cases["rpe-pez"]["timing"]["max_ms"], 0)
         self.assertEqual(cases["simai-adx"]["timing"]["count"], 31)
         self.assertEqual(cases["rpe-ring"]["timing"]["count"], 7)
+
+    def test_every_export_has_a_replayable_timing_check_and_a_clean_player_copy(self):
+        saved = 0
+        for item in self.data["cases"]:
+            evidence = item["readback"]
+            self.assertTrue((self.site / evidence["baseline"]).is_file())
+            self.assertEqual(evidence["command"][0:2], ["urg", "diff"])
+            self.assertIn("--as-written", evidence["command"])
+            actual = self.runner.run(*evidence["command"][1:])
+            self.assertEqual(actual, evidence["comparison"])
+            self.assertEqual(actual["after"]["judged"], item["timing"]["judged"])
+            self.assertEqual(evidence["tested_embedded_copy"], item["format"] != "simai")
+            saved += evidence["tested_embedded_copy"]
+            files = files_in(self.site / item["path"])
+            self.assertFalse(any(name.endswith("urg-source.json") for name in files))
+        self.assertEqual(saved, 9)
+        cases = {item["id"]: item for item in self.data["cases"]}
+        simai = cases["simai-adx"]
+        # Chords share a cue, and slide sections can produce several judgments.
+        self.assertEqual((simai["timing"]["count"], simai["timing"]["judged"], len(simai["judgments"])), (31, 32, 38))
+        pbc = cases["rpe-pbc-pez"]["readback"]["comparison"]
+        self.assertAlmostEqual(pbc["starts"]["delta_seconds"], 0.0005)
+        pgr = cases["rpe-pgr-pez"]["readback"]["comparison"]
+        self.assertEqual((pgr["before"]["fake"], pgr["after"]["fake"]), (1, 0))
+
+    def test_readback_rejects_restored_results_and_a_shift_on_a_generated_drag(self):
+        case = next(c for c in self.data["cases"] if c["id"] == "simai-presentation-pez")
+        good = case["readback"]["comparison"]
+        self.assertEqual(good["after"]["judged"], 124)
+        self.assertEqual(good["after"]["fake"], 13)
+        for side in ("before", "after"):
+            with self.assertRaisesRegex(ValueError, "restored"):
+                check_readback({**good, side + "_restored": True}, "rpe", 124)
+        for edge in ("starts", "ends"):
+            changed = deepcopy(good)
+            peak = changed[edge]
+            peak.update(rank=68, before_seconds=7.9125, after_seconds=7.913, delta_seconds=7.913 - 7.9125)
+            with self.assertRaisesRegex(ValueError, "moved"):
+                check_readback(changed, "rpe", 124)
+
+    def test_embedding_cannot_change_the_files_or_add_extra_assets(self):
+        player = {"chart.pbc": b"chart", "track.ogg": b"song"}
+        saved = {**player, "urg-source.json": b"original"}
+        check_saved_package(player, saved, "chart.pbc")
+        for bad in [player, {**saved, "chart.pbc": b"x"}, {**saved, "track.ogg": b"x"},
+                    {**saved, "unrelated": b"x"}, {"urg-source.json": b"original"}]:
+            with self.assertRaises(ValueError):
+                check_saved_package(player, bad, "chart.pbc")
 
     def test_missing_chord_member_is_not_hidden_by_the_other_key(self):
         chart = self.parsed("out/simai-best.pez")

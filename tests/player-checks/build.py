@@ -12,7 +12,9 @@ from xml.etree import ElementTree
 
 from grid import grid_png
 from reference import CASES, SONG_SECONDS, TRACKS, cues, markers
-from verify import check_judgments, check_media, check_timing, require
+from verify import (
+    check_judgments, check_media, check_readback, check_saved_package, check_timing, files_in, require, timing_limit,
+)
 
 
 HERE = Path(__file__).resolve().parent
@@ -127,6 +129,43 @@ class Runner:
         })
         return data
 
+    def readback(self, source, data, options):
+        path, slug, inner, codec = (data[key] for key in ("path", "id", "inner", "codec"))
+        field = "ring" if codec == "simai" else "lines"
+        baseline = f"before/{slug}.json"
+        # Apply the identical mapping, excluding only the package-specific encoding option.
+        rules = list(options)
+        if "--pez-format" in rules:
+            index = rules.index("--pez-format")
+            del rules[index:index + 2]
+        prepare = ["convert", source["path"], "--to", "urc", "--playfield", field, *rules, "-o", baseline]
+        self.run(*prepare)
+        limit = str(float(timing_limit(codec) * 1000))
+        compare = ["diff", baseline, path, "--as-written", "--timing", field, "--tolerance-ms", limit]
+        result = self.run(*compare)
+        check_readback(result, codec, data["timing"]["judged"])
+        package = Path(path).suffix in (".pez", ".adx")
+        if package:
+            # Never publish this second copy. Player observations are tied to packages without a private source.
+            with tempfile.TemporaryDirectory(dir=self.folder) as scratch:
+                kept = (Path(scratch) / Path(path).name).relative_to(self.folder).as_posix()
+                self.run("convert", source["path"], "--to", data["format"], *options, "--keep-source", "-o", kept)
+                check_saved_package(files_in(self.folder / path), files_in(self.folder / kept), inner)
+                codes = [item["code"] for item in self.run("validate", kept)["diagnostics"]]
+                require(codes == ["urc.source.restored"], f"{path}: original was not restored")
+                original = self.run("info", kept)["charts"]
+                expected_hash = source["chart"]["content_hash"]
+                require([c["content_hash"] for c in original] == [expected_hash], f"{path}: restored wrong chart")
+                reread = self.run("diff", baseline, kept, *compare[3:])
+                require(reread == result, f"{path}: the embedded source changed the comparison")
+        return {
+            "baseline": baseline,
+            "prepare": ["urg", *prepare],
+            "command": ["urg", *compare],
+            "comparison": result,
+            "tested_embedded_copy": package,
+        }
+
     def convert(self, source, track, name, fmt, options):
         slug = name.replace(".", "-")
         path = f"out/{name}"
@@ -158,6 +197,7 @@ class Runner:
             "command": ["urg", *args],
             "frames": self.render(track, path, slug),
         })
+        data["readback"] = self.readback(source, data, options)
         return data
 
 
@@ -188,7 +228,7 @@ def build(binary, output):
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         folder = Path(temp) / "kit"
-        for path in ("out", "reports", "frames"):
+        for path in ("out", "reports", "frames", "before"):
             (folder / path).mkdir(parents=True)
         prepare_sources(folder)
         runner = Runner(binary, folder)

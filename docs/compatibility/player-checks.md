@@ -1,6 +1,6 @@
 # 播放器实测清单
 
-> 状态暂定（D71、D404）。以下两张手写样谱已通过 URG 的自动检查。Phira、MajdataPlay 和 AstroDX 的实际运行结果仍待记录。
+> 状态暂定（D71、D404、D424）。以下两张手写样谱已通过 URG 的自动检查。Phira、MajdataPlay 和 AstroDX 的实际运行结果仍待记录。
 
 ## 生成核对包
 
@@ -27,9 +27,11 @@ python -B tests/player-checks/build.py --urg target/debug/urg.exe -o target/play
 | 圆环式转判定线式 | `simai-best.pez`、`simai-gameplay.pez`、`simai-presentation.pez` | Phira |
 | 判定线式转圆环式 | `rpe-ring.adx`、`rpe-ring/` | AstroDX、MajdataPlay |
 
-`work/` 是带音频和网格的原谱副本，`reports/` 是 11 份 HTML 报告。展开页面中的自动核对详情可以看到转换命令，以核对包根目录为工作目录。对照时不要加 `--keep-source`，以免 URG 恢复附带的原谱。自动检查结果写入 `checks.json`，校验清单为 `SHA256SUMS`。素材来源和生成方法见[工具说明](../../tests/player-checks/README.md)。
+`work/` 是带音频和网格的原谱副本，`before/` 是 11 份写出前的 URC，`reports/` 是对应的 HTML 报告。展开自动核对详情可以看到转换、生成 URC 和读回核对的命令。以核对包根目录为工作目录。提供给播放器的包内没有随附原稿。生成时另测带原稿的临时副本，用 `--as-written` 核对写给播放器的文件。自动检查结果写入 `checks.json`，校验清单为 `SHA256SUMS`。素材来源和生成方法见[工具说明](../../tests/player-checks/README.md)。
 
 ### 已经核对的内容
+
+新增的写出核对将起点和终点分别按时间排序，对照同一玩法在写出前和读回后的每个位次，正值表示成品较晚。小于一微秒的非零偏差以纳秒显示，`checks.json` 中保留秒数。上方原谱起点匹配仍按手写标记单独计算。PBC 样例的容差是 0.5 毫秒，其他样例是 0.001 毫秒，只适用于这些测试。
 
 - Simai 第 0 拍在 0.500 秒，第 18 拍从 120 变为 150 BPM。原谱有 31 个不同起点，包括第 10 拍的 1、5 同押。第 11 拍的分支星星等一拍再出发，最后的 Hold 从 11.900 秒持续至 13.400 秒。自动按键在 5 号键重叠处给出一次 Great 2，其余 37 项为 Critical Perfect。
 - RPE 的偏移为 120 毫秒，第 16 拍从 160 变为 200 BPM。7 个真实音符的起点均能匹配。第 7 拍是假 Tap，官方格式会去掉它。最后一个 Tap 在 6.620 秒从下方到达。PBC 把 2.1825 秒的 Drag 写到 2.183 秒，相差 0.5 毫秒。

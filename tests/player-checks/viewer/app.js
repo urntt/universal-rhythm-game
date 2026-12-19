@@ -87,6 +87,36 @@ function describeCase(item) {
     document.title = el("title").textContent + " · URG 播放器核对";
 }
 
+function encoding(item) {
+    const { baseline, command, comparison, prepare, tested_embedded_copy } = item.readback;
+    const { before, after, starts, ends, tolerance_ms } = comparison;
+    const change = shift => {
+        const ms = shift.delta_seconds * 1000;
+        const nano = ms !== 0 && Math.abs(ms) < 0.001;
+        const value = nano ? ms * 1e6 : ms;
+        return (ms > 0 ? "+" : "") + Number(value.toPrecision(4)) + (nano ? " ns" : " ms");
+    };
+    el("judged").textContent = before.judged + " → " + after.judged;
+    el("attack").textContent = change(starts);
+    el("release").textContent = change(ends);
+    el("baseline").href = baseline;
+    const messages = [
+        "写出前后的起点和终点分别按时间排序，逐项比较，容差为 " + tolerance_ms + " ms。",
+        "假音符 " + before.fake + " → " + after.fake + "，不计入判定音符。",
+    ];
+    for (const [edge, peak] of [["起点", starts], ["终点", ends]]) {
+        if (!peak.delta_seconds) continue;
+        const from = Number(peak.before_seconds.toFixed(10));
+        const to = Number(peak.after_seconds.toFixed(10));
+        messages.push(`${edge}偏差最大的是第 ${peak.rank} 位，${from} 秒 → ${to} 秒。`);
+    }
+    if (tested_embedded_copy) {
+        messages.push("已另测含原谱的副本。恢复原谱后内容哈希一致，跳过恢复时谱面和媒体字节不变。");
+    }
+    el("encoding-notes").textContent = messages.join("");
+    el("command").textContent = [item.command, prepare, command].map(parts => parts.join(" ")).join("\n");
+}
+
 function metrics(item) {
     const area = el("metrics");
     area.replaceChildren();
@@ -97,7 +127,7 @@ function metrics(item) {
     };
     add("原谱起点匹配", item.timing.count + " / " + source.onsets.length);
     const delta = item.timing.max_ms;
-    add("最大时间差", (delta > 0 && delta < .001 ? "<0.001" : delta) + " ms");
+    add("原谱起点最大偏差", (delta > 0 && delta < .001 ? "<0.001" : delta) + " ms");
     add("自动判定数", item.judgments.length);
     if (item.summary.source_objects) {
         add("近似 / 丢失", item.summary.approximated + " / " + item.summary.lost, item.summary.lost > 0);
@@ -117,7 +147,7 @@ function metrics(item) {
     text.push("核对了 " + item.timing.holds + " 个长按的起止时刻。转换报告分别列出玩法映射与格式读写的差异。");
     el("notes").textContent = text.join(" ");
     el("warnings").replaceChildren(...item.diagnostics.map(d => make("li", d.code + " · " + d.message)));
-    el("command").textContent = item.command.join(" ");
+    encoding(item);
 }
 
 function choose(id, remember = true) {

@@ -300,6 +300,24 @@ h2 { gap: 9px; font-size: 17px; line-height: 1.4; }
 #metrics strong { display: block; font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums; }
 #metrics span { font-size: 12px; color: var(--muted); }
 #metrics .notice { color: #ab5709; }
+#encoding {
+    padding: 14px 16px;
+    margin-bottom: 18px;
+    display: grid;
+    grid-template-columns: 1.2fr 1fr 1fr;
+    gap: 12px;
+    background: #f3f6fd;
+    border-radius: 10px;
+    font-size: 12px;
+    color: #4d5e79;
+}
+#encoding strong {
+    display: block;
+    color: var(--ink);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
 details { border-top: 1px solid var(--line); padding-top: 14px; }
 summary { font-size: 13px; font-weight: 600; color: var(--blue); }
 details p, .manual p, #warnings { margin-top: 12px; color: #485469; font-size: 13px; line-height: 1.8; }
@@ -312,6 +330,7 @@ code {
     padding: 11px 15px;
     border-radius: 8px;
     overflow-wrap: anywhere;
+    white-space: pre-wrap;
     margin: 14px 0;
 }
 .links { display: flex; gap: 17px; flex-wrap: wrap; font-size: 13px; }
@@ -438,6 +457,8 @@ footer { color: var(--muted); font-size: 12px; text-align: center; padding: 8px;
     .cues { padding: 12px 8px 0; gap: 4px; }
     .cues > button { width: 22px; }
     .hint { padding: 9px 17px 16px; display: grid; gap: 5px; font-size: 13px; }
+    #encoding { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #encoding > div:first-child { grid-column: 1 / -1; }
     #metrics { grid-template-columns: repeat(2, 1fr); gap: 16px 0; }
     #metrics > div:nth-child(odd) { padding-left: 0; border: 0; }
     .fields { grid-template-columns: repeat(2, 1fr); }

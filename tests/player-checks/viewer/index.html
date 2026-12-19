@@ -138,12 +138,19 @@
             <section class="automatic">
                 <h2><span class="ok"><svg><use href="#check"/></svg></span>URG 自动核对</h2>
                 <div id="metrics"></div>
+                <div id="encoding">
+                    <div><span>判定音符 · 写出前 → 成品</span><strong id="judged"></strong></div>
+                    <div><span>最大起点偏差</span><strong id="attack"></strong></div>
+                    <div><span>最大终点偏差</span><strong id="release"></strong></div>
+                </div>
                 <details>
                     <summary>查看判定、时间与格式诊断</summary>
+                    <p id="encoding-notes"></p>
                     <p id="notes"></p>
                     <ul id="warnings"></ul>
                     <code id="command"></code>
                     <div class="links">
+                        <a id="baseline" target="_blank" rel="noopener">写出前的 URC ↗</a>
                         <a id="source" target="_blank" rel="noopener">原谱文件 ↗</a>
                         <a href="checks.json" target="_blank" rel="noopener">自动核对数据 ↗</a>
                         <a href="SHA256SUMS" download>文件校验和 ↓</a>
