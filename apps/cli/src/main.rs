@@ -10,6 +10,7 @@ mod inspect;
 mod judge;
 mod load;
 mod naming;
+mod output;
 mod update;
 
 use std::collections::HashSet;
@@ -626,7 +627,7 @@ enum Command {
         #[arg(long)]
         chart: Option<String>,
         /// Also write the conversion report to this file: as a web page if the name ends in .html or .htm, and as
-        /// JSON otherwise.
+        /// JSON otherwise. Use a path distinct from the input, output and resources.
         #[arg(long)]
         report: Option<PathBuf>,
         /// The gameplay style to add. Simai and RPE outputs pick it themselves; for URC output the converted
@@ -773,7 +774,7 @@ enum BatchCommand {
         #[arg(long)]
         dry_run: bool,
         /// Write a conversion report next to each output, as `<name>.report.json` or `<name>.report.html`. URC
-        /// output gets one only with `--playfield`.
+        /// output gets one only with `--playfield`. The existing-file policy applies to the pair.
         #[arg(long, value_enum)]
         reports: Option<batch::ReportKind>,
         /// Stop at the first chart that fails.
@@ -916,12 +917,13 @@ fn adapt(
 
 /// Writes a conversion report as a web page when the file name ends in `.html` or `.htm`, and as JSON otherwise.
 pub(crate) fn write_report(
-    path: &Path,
+    pending: output::PendingReport<'_>,
     input: &Path,
     target: Target,
     report: &Report,
     diagnostics: &[Diagnostic],
 ) -> Result<()> {
+    let path = pending.path;
     let file = urg_converter::FileReport::new(report, diagnostics);
     let is_html = path
         .extension()
@@ -941,7 +943,7 @@ pub(crate) fn write_report(
     } else {
         serde_json::to_vec_pretty(&file)?
     };
-    std::fs::write(path, bytes).with_context(|| format!("cannot write {}", path.display()))
+    pending.publish(&bytes)
 }
 
 /// Refuses `--json` when the chart itself goes to standard output, since both would be mixed there.
@@ -1349,6 +1351,13 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let (mut document, converted) = adapt(&loaded, destination.to, *playfield, &settings.options())?;
             let mut diagnostics = loaded.diagnostics.clone();
             diagnostics.extend(settings.mods().apply(&mut document, destination.to)?);
+            let pending = if let (Some(path), Some(_)) = (report_path, &converted) {
+                let report = output::ReportPath::check(path, input, &loaded)?;
+                report.check_output(output, *destination, &document, *keep_source)?;
+                Some(report.stage(true)?)
+            } else {
+                None
+            };
             diagnostics.extend(save(
                 &loaded,
                 &document,
@@ -1357,8 +1366,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 chart.clone(),
                 keep_source.then_some(&loaded.document),
             )?);
-            if let (Some(path), Some((target, report))) = (report_path, &converted) {
-                write_report(path, input, *target, report, &diagnostics)?;
+            if let (Some(pending), Some((target, report))) = (pending, &converted) {
+                write_report(pending, input, *target, report, &diagnostics)?;
             }
             let report = converted.as_ref().map(|(_, report)| report);
             finish(cli, &diagnostics, report, Some(output.display().to_string()))

@@ -94,6 +94,7 @@ serde_norway = "0.9"
 tempfile = "3"
 thiserror = "2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+same-file = "1"
 semver = { version = "1", features = ["serde"] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip"] }

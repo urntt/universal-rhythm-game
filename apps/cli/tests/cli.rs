@@ -343,6 +343,192 @@ fn report_named_html_is_written_as_a_page() {
 }
 
 #[test]
+fn report_must_not_replace_the_input_or_one_of_its_resources() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let input = temp.path().join("input");
+    let chart = input.join("source.json");
+    let audio = input.join("music.ogg");
+    let alias = temp.path().join("linked.json");
+    let output = temp.path().join("result.pez");
+    fs::create_dir(&input)?;
+    fs::copy(samples().join("rpe/features/chart.json"), &chart)?;
+    fs::write(&audio, b"original audio")?;
+    let mut cases = vec![(&chart, &chart), (&input, &chart), (&chart, &audio)];
+    match fs::hard_link(&chart, &alias) {
+        Ok(()) => cases.push((&chart, &alias)),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::Unsupported
+            ) => {}
+        Err(error) => return Err(error),
+    }
+    let original = fs::read(&chart)?;
+
+    for (source, report) in cases {
+        let run = urg(&[
+            "convert",
+            path(source),
+            "--to",
+            "pez",
+            "-o",
+            path(&output),
+            "--report",
+            path(report),
+        ]);
+        assert_eq!(fs::read(&chart)?, original);
+        if report == &alias {
+            assert_eq!(fs::read(&alias)?, original);
+        }
+        assert_eq!(fs::read(&audio)?, b"original audio");
+        assert_eq!(run.status.code(), Some(1), "{run:?}");
+        assert!(String::from_utf8_lossy(&run.stderr).contains("report"));
+        assert!(!output.exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn report_must_not_replace_chart_outputs_or_turn_them_into_folders() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let input = temp.path().join("input");
+    fs::create_dir(&input)?;
+    fs::copy(samples().join("rpe/features/chart.json"), input.join("chart.json"))?;
+    fs::write(input.join("music.ogg"), b"original audio")?;
+    let run = |to: &str, output: &Path, report: &Path| {
+        urg(&[
+            "convert",
+            path(&input),
+            "--to",
+            to,
+            "-o",
+            path(output),
+            "--report",
+            path(report),
+        ])
+    };
+    let output = temp.path().join("out");
+    let archive = temp.path().join("out.pez");
+    for (to, chart, report) in [
+        ("pez", &archive, archive.clone()),
+        ("pez", &archive, input.join("../out.pez")),
+        ("pez", &archive, archive.join("report.html")),
+        ("pez", &output, output.join("chart.json")),
+        ("pez", &output, output.join("info.yml")),
+        ("pez", &output, output.join("music.ogg")),
+        ("simai", &output, output.join("track.ogg")),
+        ("simai", &output, output.join("maidata.txt")),
+        ("pbc", &output, output.join("chart.pbc")),
+    ] {
+        let result = run(to, chart, &report);
+        assert_eq!(result.status.code(), Some(1), "{to} {report:?} {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains("report"));
+        assert!(!chart.exists(), "conflict found too late for {report:?}");
+    }
+    #[cfg(any(windows, target_os = "macos"))]
+    assert!(!run("pez", &archive, &temp.path().join("OUT.PEZ")).status.success());
+    fs::create_dir(&output)?;
+    fs::write(output.join("chart.json"), b"old chart")?;
+    assert!(!run("pez", &output, &output.join("chart.json")).status.success());
+    assert_eq!(fs::read(output.join("chart.json"))?, b"old chart");
+    let report = output.join("report.html");
+    assert!(run("pez", &output, &report).status.success());
+    assert!(fs::read_to_string(&report)?.contains("<html"));
+    assert_eq!(fs::read(output.join("music.ogg"))?, b"original audio");
+    Ok(())
+}
+
+#[test]
+fn batch_existing_policy_covers_the_report_even_when_the_chart_is_absent() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let input = samples().join("rpe/features/chart.json");
+    let out = temp.path();
+    let report = out.join("chart.report.html");
+    fs::write(&report, b"previous report")?;
+    let run = |to: &str, extra: &[&str]| {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&input),
+            "--to",
+            to,
+            "-o",
+            path(out),
+            "--reports",
+            "html",
+        ];
+        args.extend_from_slice(extra);
+        urg(&args)
+    };
+    for dry in [true, false] {
+        for policy in ["error", "skip", "rename"] {
+            let mut extra = vec!["--existing", policy];
+            if dry {
+                extra.push("--dry-run");
+            }
+            let result = run("pez", &extra);
+            let job = &json(&result)["jobs"][0];
+            assert_eq!(result.status.success(), policy != "error", "{job}");
+            match policy {
+                "error" => {
+                    assert_eq!(job["status"], "failed");
+                    assert!(job["error"].as_str().is_some_and(|e| e.contains("chart.report.html")));
+                }
+                "skip" => assert_eq!(job["status"], "skipped"),
+                _ => {
+                    assert_eq!(job["status"], if dry { "checked" } else { "written" });
+                    assert_eq!(job["output"], path(&out.join("chart (2).pez")));
+                    assert_eq!(out.join("chart (2).report.html").is_file(), !dry);
+                }
+            }
+            assert_eq!(fs::read(&report)?, b"previous report");
+            assert!(!out.join("chart.pez").exists());
+        }
+    }
+    assert!(run("urc", &[]).status.success(), "no conversion means no report");
+    assert!(out.join("chart.urc").is_file());
+    assert_eq!(fs::read(&report)?, b"previous report");
+    assert!(run("pez", &["--existing", "overwrite"]).status.success());
+    assert!(fs::read_to_string(&report)?.contains("<html"));
+    assert!(out.join("chart.pez").is_file());
+    assert_eq!(run("pez", &["--dry-run"]).status.code(), Some(1));
+    Ok(())
+}
+
+#[test]
+fn batch_report_directory_is_rejected_before_any_overwrite() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let out = temp.path();
+    fs::create_dir(out.join("chart.report.json"))?;
+    let target = out.join("chart.pez");
+    fs::write(&target, b"previous package")?;
+    for extra in [&["--dry-run"][..], &[]] {
+        let input = samples().join("rpe/features/chart.json");
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&input),
+            "--to",
+            "pez",
+            "-o",
+            path(out),
+            "--reports",
+            "json",
+            "--existing",
+            "overwrite",
+        ];
+        args.extend_from_slice(extra);
+        let result = urg(&args);
+        assert_eq!(result.status.code(), Some(1));
+        assert_eq!(fs::read(&target)?, b"previous package");
+        assert!(out.join("chart.report.json").is_dir());
+    }
+    Ok(())
+}
+
+#[test]
 fn reports_keep_read_and_write_warnings_without_counting_them_as_playfield_changes() {
     let dir = tempfile::tempdir().unwrap();
     let source = samples().join("rpe/features/chart.json");

@@ -90,6 +90,29 @@ impl Destination {
         to: Format::Urc,
         pez_format: None,
     };
+
+    /// Whether a single export goes to one file. An unpacked package is always a folder.
+    pub fn writes_file(self, path: &Path) -> bool {
+        match self.to {
+            Format::Pez => has_extension(path, "pez"),
+            Format::Adx => has_extension(path, "adx"),
+            _ => extension_of(path)
+                .is_some_and(|ext| ["urc", "json", "txt", "ma2", "pec", "pbc"].contains(&ext.as_str())),
+        }
+    }
+
+    /// The file containing notes, relative to the song folder of an unpacked export.
+    pub fn chart_file(self) -> &'static str {
+        match self.to {
+            Format::Urc => DOCUMENT_FILE,
+            Format::Simai | Format::Adx => urg_format_simai::folder::CHART_FILE,
+            Format::Ma2 => "chart.ma2",
+            Format::Pec => "chart.pec",
+            Format::Pbc => "chart.pbc",
+            Format::Pez => self.pez_format.unwrap_or_default().chart_file(),
+            Format::Rpe | Format::Pgr => "chart.json",
+        }
+    }
 }
 
 fn pez_encodings() -> impl clap::builder::TypedValueParser<Value = urg_format_pez::ChartEncoding> {
@@ -105,6 +128,8 @@ pub struct Loaded {
     pub document: Document,
     pub diagnostics: Vec<Diagnostic>,
     pub source_map: SourceMap,
+    /// Chart and metadata files read from disk, including the selected files of folder inputs.
+    pub input_files: Vec<PathBuf>,
     /// The folder resource paths are relative to, when the resources are plain files.
     pub resource_root: Option<PathBuf>,
     /// For a `.urc` archive, the archive itself.
@@ -221,6 +246,7 @@ fn stdin_loaded(parsed: package::Parsed, format: Format) -> Loaded {
         document: parsed.document,
         diagnostics: parsed.diagnostics,
         source_map: SourceMap::new(),
+        input_files: Vec::new(),
         resource_root: None,
         archive: None,
         format,
@@ -434,10 +460,13 @@ fn load_pez(path: &Path) -> Result<Loaded> {
     let mut diagnostics = imported.output.diagnostics;
     diagnostics.extend(files.warnings(&folder));
     check_resources(&imported.output.document, &root, &mut diagnostics);
+    let mut input_files = vec![root.join(&imported.chart_file), root.join(urg_urc::source::SOURCE_FILE)];
+    input_files.extend(urg_format_pez::INFO_FILES.map(|name| root.join(name)));
     Ok(Loaded {
         document: imported.output.document,
         diagnostics,
         source_map: imported.output.source_map,
+        input_files,
         resource_root: Some(root),
         archive: None,
         format: Format::Pez,
@@ -486,6 +515,10 @@ fn load_adx(path: &Path, level: Option<&str>) -> Result<Loaded> {
         document: imported.output.document,
         diagnostics,
         source_map: imported.output.source_map,
+        input_files: vec![
+            simai_chart_in(&root).unwrap_or_else(|| root.join(urg_format_simai::folder::CHART_FILE)),
+            root.join(urg_urc::source::SOURCE_FILE),
+        ],
         resource_root: Some(root),
         archive: None,
         format: Format::Adx,
@@ -629,6 +662,7 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<
             document,
             diagnostics,
             source_map: SourceMap::new(),
+            input_files: vec![if file.is_dir() { file.join(DOCUMENT_FILE) } else { file }],
             resource_root: root,
             archive,
             format,
@@ -654,6 +688,7 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<
         document,
         diagnostics,
         source_map: output.source_map,
+        input_files: vec![file],
         resource_root: Some(folder),
         archive: None,
         format,
@@ -793,8 +828,7 @@ pub fn save(
             .context("cannot write to standard output")?;
         return Ok(diagnostics);
     }
-    let is_file =
-        extension_of(output).is_some_and(|ext| ["urc", "json", "txt", "ma2", "pec", "pbc"].contains(&ext.as_str()));
+    let is_file = destination.writes_file(output);
     match format {
         Format::Urc => {
             if has_extension(output, "urc") {
@@ -824,13 +858,7 @@ pub fn save(
                 fs::write(output, &exported.bytes).with_context(|| format!("cannot write {}", output.display()))?;
             } else {
                 fs::create_dir_all(output)?;
-                let name = match format {
-                    Format::Simai => "maidata.txt",
-                    Format::Ma2 => "chart.ma2",
-                    Format::Pec => "chart.pec",
-                    Format::Pbc => "chart.pbc",
-                    _ => "chart.json",
-                };
+                let name = destination.chart_file();
                 fs::write(output.join(name), &exported.bytes)?;
                 let names = if format == Format::Simai {
                     urg_format_simai::folder::file_names(document, &mut diagnostics)

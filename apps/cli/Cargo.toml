@@ -15,6 +15,7 @@ clap_complete.workspace = true
 ctrlc.workspace = true
 glob.workspace = true
 rustls.workspace = true
+same-file.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true

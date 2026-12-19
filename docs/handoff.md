@@ -27,6 +27,7 @@
 - 修正 [Phira 包的长按遮挡设置](compatibility/pez.md#信息文件)在省略时的处理。独立 PBC 入包时保留启用状态（D396）。
 - CLI、Rust 与网页库可以[指定 Phira 包内谱面格式](compatibility/pez.md#写出)（D397），四种编码均有往返测试。待用真实播放器核对。
 - 保存的 [HTML 与 JSON 报告](compatibility/conversion.md#报告)已补齐格式读写诊断并脱敏，覆盖同玩法导出、批量和 Web Worker 示例（D398）。
+- 报告路径与源谱、资源及目标冲突时在写入前失败，批量转换对输出与报告一起执行 `--existing`，预演也检查同名冲突（D399）。
 
 ## 下一步从哪里继续
 
