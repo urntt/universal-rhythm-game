@@ -958,7 +958,6 @@ fn write_archive(folder: &Path, temp: &tempfile::TempDir, output: &Path) -> Resu
 
 /// Writes every file under `folder` into a zip archive, at the top level of the archive.
 fn zip_folder(folder: &Path, writer: impl Write + std::io::Seek) -> Result<()> {
-    let mut zip = zip::ZipWriter::new(writer);
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .unix_permissions(0o644);
@@ -966,6 +965,8 @@ fn zip_folder(folder: &Path, writer: impl Write + std::io::Seek) -> Result<()> {
     if let Some(path) = files.unreadable.first() {
         anyhow::bail!("cannot pack {}: its name is not valid UTF-8", path.display());
     }
+    package::check_entry_names(files.names.iter().map(String::as_str))?;
+    let mut zip = zip::ZipWriter::new(writer);
     for name in files.names {
         zip.start_file(name.as_str(), options)?;
         std::io::copy(&mut fs::File::open(folder.join(&name))?, &mut zip)?;

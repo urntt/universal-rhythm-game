@@ -72,9 +72,15 @@ pub enum PackageError {
     /// that differ only in letter case count as the same, because they are on Windows and macOS (D377).
     #[error("archive entries `{0}` and `{1}` would be the same file")]
     ClashingEntries(String, String),
+    /// The document changed after planning, or a custom plan asks to both reference and embed the same file.
+    #[error("resource `{0}` shares a file with an external reference; update the packing plan")]
+    ConflictingPlacement(String),
     /// The target folder exists and is not empty.
     #[error("{0} already exists and is not empty")]
     TargetNotEmpty(PathBuf),
+    /// The output path would overwrite the source document or one of its resource files.
+    #[error("the output would replace a source file at {0}; choose another path")]
+    OutputIsSource(PathBuf),
 }
 
 fn io_error(path: &Path) -> impl FnOnce(io::Error) -> PackageError + '_ {
@@ -226,10 +232,53 @@ pub fn resource_root(path: &Path) -> Option<PathBuf> {
 ///
 /// # Errors
 ///
-/// Returns an error when the archive cannot be written.
+/// Returns an error if the output would replace a source file, entry names conflict or the archive cannot be written.
 pub fn pack(document: &Document, resource_root: &Path, output: &Path) -> Result<Vec<Diagnostic>, PackageError> {
-    let file = fs::File::create(output).map_err(io_error(output))?;
-    let diagnostics = pack_to(document, resource_root, file)?;
+    pack_folder(document, resource_root, output, None)
+}
+
+/// Packs a folder with an optional resource plan. The old file stays in place until the entire replacement has
+/// been written successfully, even if an output file already exists.
+///
+/// # Errors
+///
+/// Returns an error if `output` would replace an input file, entry names conflict, or the archive cannot be written
+/// or moved into place.
+pub fn pack_folder(
+    document: &Document,
+    resource_root: &Path,
+    output: &Path,
+    plan: Option<&crate::bundle::Plan>,
+) -> Result<Vec<Diagnostic>, PackageError> {
+    if output.try_exists().map_err(io_error(output))? {
+        let destination = output.canonicalize().map_err(io_error(output))?;
+        let resources = document
+            .resources
+            .iter()
+            .map(|resource| resource.path.as_str())
+            .filter(|path| check_relative_path(path).is_ok());
+        for name in std::iter::once(DOCUMENT_FILE).chain(resources) {
+            let source = resource_root.join(name);
+            // A missing or unreadable resource is reported by the packing pass. Resolve existing aliases before
+            // creating the replacement, including beside the package when a file is only referenced.
+            if source.canonicalize().is_ok_and(|path| path == destination) {
+                return Err(PackageError::OutputIsSource(output.to_owned()));
+            }
+        }
+    }
+    let parent = output.parent().unwrap_or_else(|| Path::new("."));
+    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(io_error(output))?;
+    let diagnostics = match plan {
+        Some(plan) => pack_planned(
+            document,
+            plan,
+            |path| fs::read(resource_root.join(path)).map_err(|error| error.to_string()),
+            file.as_file_mut(),
+        )?,
+        None => pack_to(document, resource_root, file.as_file_mut())?,
+    };
+    file.as_file_mut().flush().map_err(io_error(output))?;
+    file.persist(output).map_err(|error| io_error(output)(error.error))?;
     Ok(diagnostics)
 }
 
@@ -237,7 +286,7 @@ pub fn pack(document: &Document, resource_root: &Path, output: &Path) -> Result<
 ///
 /// # Errors
 ///
-/// Returns an error when the archive cannot be written.
+/// Returns an error if the entry names conflict or the archive cannot be written.
 pub fn pack_to<W: Write + Seek>(
     document: &Document,
     resource_root: &Path,
@@ -258,23 +307,23 @@ pub fn pack_to<W: Write + Seek>(
 ///
 /// # Errors
 ///
-/// Returns an error when the archive cannot be written.
+/// Returns an error if the entry names conflict or the archive cannot be written.
 pub fn pack_with<W: Write + Seek, B: AsRef<[u8]>>(
     document: &Document,
     read: impl FnMut(&str) -> Result<B, String>,
     writer: W,
 ) -> Result<Vec<Diagnostic>, PackageError> {
-    pack_selected(document, |_| true, read, writer)
+    pack_selected(document, None, read, writer)
 }
 
 /// Like [`pack_with`], but carries only the resources `plan` embeds (D201). Resources kept as references stay in
 /// the document with their paths, so the package opens them from next to it, and `read` is not asked for them.
-/// The plan's warnings come first, as `urc.pack.embeds_not_distributable`, `urc.pack.kept_out` and
-/// `urc.pack.unknown_resource`.
+/// The plan's warnings come first, as `urc.pack.embeds_not_distributable`, `urc.pack.kept_out`,
+/// `urc.pack.shared_reference` and `urc.pack.unknown_resource`.
 ///
 /// # Errors
 ///
-/// Returns an error when the archive cannot be written.
+/// Returns an error if the entry names conflict or the archive cannot be written.
 pub fn pack_planned<W: Write + Seek, B: AsRef<[u8]>>(
     document: &Document,
     plan: &crate::bundle::Plan,
@@ -294,32 +343,64 @@ pub fn pack_planned<W: Write + Seek, B: AsRef<[u8]>>(
                 "urc.pack.kept_out",
                 format!("resource `{id}` may not be passed on, so the receiver has to provide it"),
             ),
+            Warning::SharedReference(id) => Diagnostic::warning(
+                "urc.pack.shared_reference",
+                format!("resource `{id}` shares a file with an external reference and is kept outside the package"),
+            ),
             Warning::UnknownResource(id) => {
                 Diagnostic::warning("urc.pack.unknown_resource", format!("no resource has the ID `{id}`"))
             }
         })
         .collect();
-    diagnostics.extend(pack_selected(document, |id| plan.embeds(id), read, writer)?);
+    diagnostics.extend(pack_selected(document, Some(plan), read, writer)?);
     Ok(diagnostics)
+}
+
+/// Checks the paths that packing a document would use without opening resource files or creating an archive.
+/// Unsafe paths are omitted at packing time with a warning. Multiple IDs may refer to the same exact file.
+///
+/// # Errors
+///
+/// Returns an error when two paths would collide, including the name reserved for `urc.json`.
+pub fn check_pack(document: &Document, plan: Option<&crate::bundle::Plan>) -> Result<(), PackageError> {
+    selected_resources(document, plan).map(|_| ())
+}
+
+fn selected_resources(document: &Document, plan: Option<&crate::bundle::Plan>) -> Result<Vec<usize>, PackageError> {
+    let mut selected = Vec::new();
+    let mut paths = std::collections::BTreeSet::new();
+    let references = plan.map(|plan| plan.reference_paths(document)).unwrap_or_default();
+    for (index, resource) in document.resources.iter().enumerate() {
+        if plan.is_some_and(|plan| !plan.embeds(&resource.id)) {
+            continue;
+        }
+        if !references.is_empty() && references.contains(&resource.path.to_lowercase()) {
+            return Err(PackageError::ConflictingPlacement(resource.id.clone()));
+        }
+        // Keep invalid paths in the list for their per-resource warnings, in document order.
+        if check_relative_path(&resource.path).is_err() || paths.insert(resource.path.as_str()) {
+            selected.push(index);
+        }
+    }
+    check_entry_names(std::iter::once(DOCUMENT_FILE).chain(paths))?;
+    Ok(selected)
 }
 
 fn pack_selected<W: Write + Seek, B: AsRef<[u8]>>(
     document: &Document,
-    embeds: impl Fn(&str) -> bool,
+    plan: Option<&crate::bundle::Plan>,
     mut read: impl FnMut(&str) -> Result<B, String>,
     writer: W,
 ) -> Result<Vec<Diagnostic>, PackageError> {
+    let selected = selected_resources(document, plan)?;
+    let json = document_to_json(document)?;
     let mut diagnostics = Vec::new();
     let mut zip = zip::ZipWriter::new(writer);
     let options = archive_options();
     zip.start_file(DOCUMENT_FILE, options)?;
-    zip.write_all(&document_to_json(document)?)
-        .map_err(io_error(Path::new(DOCUMENT_FILE)))?;
-    let mut written = std::collections::BTreeSet::new();
-    for (index, resource) in document.resources.iter().enumerate() {
-        if !embeds(&resource.id) {
-            continue;
-        }
+    zip.write_all(&json).map_err(io_error(Path::new(DOCUMENT_FILE)))?;
+    for index in selected {
+        let resource = &document.resources[index];
         let location = Location::Path(format!("resources[{index}]"));
         if check_relative_path(&resource.path).is_err() {
             diagnostics.push(
@@ -329,9 +410,6 @@ fn pack_selected<W: Write + Seek, B: AsRef<[u8]>>(
                 )
                 .at(location),
             );
-            continue;
-        }
-        if resource.path == DOCUMENT_FILE || !written.insert(resource.path.clone()) {
             continue;
         }
         match read(&resource.path) {
@@ -353,18 +431,20 @@ fn pack_selected<W: Write + Seek, B: AsRef<[u8]>>(
     Ok(diagnostics)
 }
 
-/// Writes files into a zip archive in the given order, compressed, with `/` between folders in their names. It
-/// writes what it is given and checks nothing, so callers check the names first.
+/// Writes files into a zip archive in the given order, compressed, with `/` between folders in their names.
+/// Collects the entries to check the names before writing. Pass borrowed byte slices to avoid keeping copies.
 ///
 /// # Errors
 ///
-/// Returns an error when the archive cannot be written.
+/// Returns an error if the entry names conflict or the archive cannot be written.
 pub fn write_entries<W, N, B>(entries: impl IntoIterator<Item = (N, B)>, writer: W) -> Result<(), PackageError>
 where
     W: Write + Seek,
     N: AsRef<str>,
     B: AsRef<[u8]>,
 {
+    let entries: Vec<_> = entries.into_iter().collect();
+    check_entry_names(entries.iter().map(|(name, _)| name.as_ref()))?;
     let mut zip = zip::ZipWriter::new(writer);
     let options = archive_options();
     for (name, bytes) in entries {
@@ -447,29 +527,37 @@ fn plan_zip<R: Read + Seek>(
         plan.push((index, relative));
         named.push(name);
     }
-    check_clashes(&named)?;
+    check_entry_names(named.iter().map(String::as_str))?;
     Ok((zip, plan))
 }
 
 /// Refuses entries that would overwrite one another or need a file to also be a folder, compared without letter
 /// case, so that an archive extracts the same on every system and a name finds one file (D377).
-fn check_clashes(names: &[String]) -> Result<(), PackageError> {
+///
+/// # Errors
+///
+/// Returns an error for an unsafe file name, a duplicate or a file used as a directory. Names must already use
+/// `/` as their separator, as in a URC document. Directory entries are not files and must be omitted.
+pub fn check_entry_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<(), PackageError> {
     let mut files: HashMap<String, &str> = HashMap::new();
     let mut folders: HashMap<String, &str> = HashMap::new();
     for name in names {
+        if check_relative_path(name).is_err() {
+            return Err(PackageError::UnsafeEntry(name.to_owned()));
+        }
         let folded = name.to_lowercase();
         let mut end = 0;
         while let Some(slash) = folded[end..].find('/') {
             end += slash;
             let folder = &folded[..end];
             if let Some(file) = files.get(folder) {
-                return Err(PackageError::ClashingEntries((*file).to_owned(), name.clone()));
+                return Err(PackageError::ClashingEntries((*file).to_owned(), name.to_owned()));
             }
             folders.entry(folder.to_owned()).or_insert(name);
             end += 1;
         }
         if let Some(other) = files.get(&folded).or_else(|| folders.get(&folded)) {
-            return Err(PackageError::ClashingEntries((*other).to_owned(), name.clone()));
+            return Err(PackageError::ClashingEntries((*other).to_owned(), name.to_owned()));
         }
         files.insert(folded, name);
     }
@@ -984,6 +1072,125 @@ mod tests {
             unpack(&archive, &dir.path().join("out"), limits),
             Err(PackageError::TooLarge(_))
         ));
+    }
+
+    #[test]
+    fn packing_never_replaces_its_source_document_or_media() {
+        let dir = tempfile::tempdir().unwrap();
+        let document = sample();
+        let root = dir.path();
+        fs::create_dir_all(root.join("audio")).unwrap();
+        for name in [DOCUMENT_FILE, "audio/song.ogg", "cover.png"] {
+            let path = root.join(name);
+            fs::write(&path, b"source").unwrap();
+            assert!(pack(&document, root, &path).is_err(), "{name}");
+            assert_eq!(fs::read(&path).unwrap(), b"source");
+        }
+        let archive = root.join("song.urc");
+        fs::write(&archive, b"previous").unwrap();
+        pack(&document, root, &archive).unwrap();
+        assert_eq!(read_document(&archive).unwrap(), document);
+    }
+
+    #[test]
+    fn packing_rejects_collisions_before_reading_or_overwriting() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("out.urc");
+        for (a, b) in [
+            ("urc.json", "bg.png"),
+            ("URC.JSON", "bg.png"),
+            ("urc.json/photo", "bg.png"),
+            ("audio.ogg", "Audio.OGG"),
+            ("folder/image.jpg", "Folder"),
+            ("a", "a/b.png"),
+        ] {
+            let mut document = sample();
+            document.resources[0].path = a.into();
+            document.resources[1].path = b.into();
+            let mut asked = Vec::new();
+            let mut sink = io::Cursor::new(Vec::new());
+            let result = pack_with(
+                &document,
+                |name| {
+                    asked.push(name.to_owned());
+                    Ok::<_, String>(b"test")
+                },
+                &mut sink,
+            );
+            assert!(
+                matches!(result, Err(PackageError::ClashingEntries(..))),
+                "{a} and {b}: {result:?}"
+            );
+            assert!(asked.is_empty());
+            assert!(sink.into_inner().is_empty());
+            fs::write(&output, b"previous").unwrap();
+            assert!(matches!(
+                pack(&document, dir.path(), &output),
+                Err(PackageError::ClashingEntries(..))
+            ));
+            assert_eq!(fs::read(&output).unwrap(), b"previous");
+        }
+    }
+
+    #[test]
+    fn a_reference_is_never_embedded_through_an_alias() {
+        for alias in ["audio/song.ogg", "Audio/Song.OGG"] {
+            let mut document = sample();
+            document.resources[1].path = alias.into();
+            let choices = std::collections::BTreeMap::from([("music".to_owned(), crate::bundle::Placement::Reference)]);
+            let plan = crate::bundle::plan(&document, &choices, false);
+            let mut asked = Vec::new();
+            let mut archive = io::Cursor::new(Vec::new());
+            let warnings = pack_planned(
+                &document,
+                &plan,
+                |name| {
+                    asked.push(name.to_owned());
+                    Ok::<_, String>(b"audio")
+                },
+                &mut archive,
+            )
+            .unwrap();
+            assert!(asked.is_empty(), "requested {asked:?}");
+            assert_eq!(plan.references().len(), 2);
+            assert!(warnings.iter().any(|d| d.code == "urc.pack.shared_reference"));
+            let files = ArchiveFiles::open(archive, UnpackLimits::default()).unwrap();
+            assert_eq!(files.names(), [DOCUMENT_FILE]);
+        }
+    }
+
+    #[test]
+    fn a_stale_plan_cannot_reintroduce_a_reference() {
+        let mut document = sample();
+        let choices = std::collections::BTreeMap::from([("music".to_owned(), crate::bundle::Placement::Reference)]);
+        let plan = crate::bundle::plan(&document, &choices, false);
+        document.resources[1].path = document.resources[0].path.clone();
+        let mut archive = io::Cursor::new(Vec::new());
+        let result = pack_planned(&document, &plan, |_| Ok(b"audio"), &mut archive);
+        assert!(result.is_err());
+        assert!(archive.into_inner().is_empty());
+    }
+
+    #[test]
+    fn raw_archives_check_all_names_before_writing() {
+        for (a, b) in [
+            ("safe", "../other"),
+            ("image.png", "image.png"),
+            ("Music", "music/song.ogg"),
+            ("folder\\image.png", "other"),
+            ("cover.png", "bad\0name"),
+        ] {
+            let mut sink = io::Cursor::new(Vec::new());
+            let result = write_entries([(a, b"one"), (b, b"two")], &mut sink);
+            assert!(
+                matches!(
+                    result,
+                    Err(PackageError::UnsafeEntry(_) | PackageError::ClashingEntries(..))
+                ),
+                "{a} and {b}: {result:?}"
+            );
+            assert!(sink.into_inner().is_empty());
+        }
     }
 
     #[test]

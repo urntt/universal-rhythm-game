@@ -59,10 +59,13 @@ pub fn validate(document: &Document) -> Vec<Diagnostic> {
 ///
 /// # Errors
 ///
-/// Returns a short English reason when the path is absolute, empty, uses `\`, or contains `.` or `..` parts.
+/// Returns a short English reason when the path is absolute, empty, contains NUL or `\`, or has `.` or `..` parts.
 pub fn check_relative_path(path: &str) -> Result<(), &'static str> {
     if path.is_empty() {
         return Err("is empty");
+    }
+    if path.contains('\0') {
+        return Err("contains a null character");
     }
     if path.contains('\\') {
         return Err("uses `\\`; use `/` as the separator");

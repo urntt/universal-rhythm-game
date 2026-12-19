@@ -53,6 +53,8 @@ pub enum Warning {
     EmbedsNotDistributable(String),
     /// The resource may not be passed on, so it is kept as a reference and the receiver has to provide it.
     KeptOut(String),
+    /// Another resource sharing this file is a reference, so this one must stay outside the package too.
+    SharedReference(String),
     /// A choice names a resource the document does not have.
     UnknownResource(String),
 }
@@ -72,6 +74,15 @@ impl Plan {
         self.placements.get(id) == Some(&Placement::Embed)
     }
 
+    pub(crate) fn reference_paths(&self, document: &Document) -> BTreeSet<String> {
+        document
+            .resources
+            .iter()
+            .filter(|resource| !self.embeds(&resource.id))
+            .map(|resource| resource.path.to_lowercase())
+            .collect()
+    }
+
     /// The IDs of the resources kept as references.
     pub fn references(&self) -> Vec<&str> {
         self.placements
@@ -84,6 +95,8 @@ impl Plan {
 
 /// How the resources of `document` go into a package under the charter's `choices`, by resource ID. Resources
 /// without a choice are embedded; with `keep_out` those that may not be passed on are kept as references instead.
+/// If any ID keeps a file outside, its other IDs also become references. Paths are compared without case, as
+/// when unpacking, so this works even when the creator and the receiver use different file systems.
 pub fn plan(document: &Document, choices: &BTreeMap<String, Placement>, keep_out: bool) -> Plan {
     let kept_out: BTreeSet<String> = not_distributable(document).into_iter().collect();
     let mut plan = Plan::default();
@@ -97,13 +110,21 @@ pub fn plan(document: &Document, choices: &BTreeMap<String, Placement>, keep_out
             } else {
                 Placement::Embed
             });
-        if is_kept_out {
-            plan.warnings.push(match placement {
+        plan.placements.insert(resource.id.clone(), placement);
+    }
+    // Resolve the choices as a group before warning, independent of which alias appeared first.
+    let references = plan.reference_paths(document);
+    for resource in &document.resources {
+        if plan.embeds(&resource.id) && references.contains(&resource.path.to_lowercase()) {
+            plan.placements.insert(resource.id.clone(), Placement::Reference);
+            plan.warnings.push(Warning::SharedReference(resource.id.clone()));
+        }
+        if kept_out.contains(&resource.id) {
+            plan.warnings.push(match plan.placements[&resource.id] {
                 Placement::Embed => Warning::EmbedsNotDistributable(resource.id.clone()),
                 Placement::Reference => Warning::KeptOut(resource.id.clone()),
             });
         }
-        plan.placements.insert(resource.id.clone(), placement);
     }
     for id in choices.keys().filter(|id| document.resource(id).is_none()) {
         plan.warnings.push(Warning::UnknownResource(id.clone()));
@@ -221,6 +242,20 @@ mod tests {
         assert!(!plan.embeds("song"));
         assert_eq!(plan.references(), ["song"]);
         assert_eq!(plan.warnings, [Warning::KeptOut("song".into())]);
+    }
+
+    #[test]
+    fn keeping_a_file_out_also_applies_to_other_ids_using_its_path() {
+        let mut source = document();
+        source.resources[1].path = "Song.OGG".into();
+        for _ in 0..2 {
+            let bundle = plan(&source, &BTreeMap::new(), true);
+            assert_eq!(bundle.references(), ["cover", "song"]);
+            assert!(bundle.embeds("bg"));
+            source.resources.reverse();
+        }
+        let both = BTreeMap::from([("song".to_owned(), Placement::Embed)]);
+        assert!(plan(&source, &both, true).references().is_empty());
     }
 
     #[test]

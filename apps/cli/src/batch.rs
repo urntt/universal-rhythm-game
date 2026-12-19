@@ -772,6 +772,7 @@ pub fn pack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBu
     };
     let run = || -> Result<(Vec<Diagnostic>, Status)> {
         let loaded = load(&job.input, Some(Format::Urc))?;
+        package::check_pack(&loaded.document, None)?;
         if settings.dry_run {
             return Ok((loaded.diagnostics, Status::Checked));
         }

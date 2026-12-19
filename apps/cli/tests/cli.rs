@@ -495,6 +495,75 @@ fn resources_named_in_a_legacy_code_page_are_read_from_a_urc_archive() {
 }
 
 #[test]
+fn pack_and_its_dry_run_reject_clashing_paths_without_changing_the_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("songs").join("one");
+    fs::create_dir_all(&source).unwrap();
+    let chart = serde_json::json!({
+        "format": "urc", "version": "0.1", "resources": [
+            {"id": "music", "kind": "music", "path": "audio.ogg"},
+            {"id": "other", "kind": "other", "path": "AUDIO.OGG"}
+        ]
+    });
+    fs::write(source.join("urc.json"), chart.to_string()).unwrap();
+    fs::write(source.join("audio.ogg"), b"audio").unwrap();
+    let output = dir.path().join("song.urc");
+    fs::write(&output, b"previous").unwrap();
+    for extra in [&[][..], &["--embed", "other"]] {
+        let mut args = vec!["pack", path(&source), "-o", path(&output)];
+        args.extend_from_slice(extra);
+        let result = urg(&args);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("AUDIO.OGG"));
+        assert_eq!(fs::read(&output).unwrap(), b"previous");
+    }
+    let target = dir.path().join("archives");
+    let songs = source.parent().unwrap();
+    for extra in [&["--dry-run"][..], &[]] {
+        let mut args = vec!["--json", "batch", "pack", path(songs), "-o", path(&target)];
+        args.extend_from_slice(extra);
+        let result = urg(&args);
+        assert!(!result.status.success());
+        assert_eq!(json(&result)["totals"]["failed"], 1);
+        assert!(!target.exists());
+    }
+}
+
+#[test]
+fn a_shared_reference_is_not_distributed_under_a_second_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source");
+    fs::create_dir(&source).unwrap();
+    let chart = serde_json::json!({
+        "format": "urc", "version": "0.1", "resources": [
+            {"id": "music", "kind": "music", "path": "audio.ogg"},
+            {"id": "preview", "kind": "music", "path": "audio.ogg"}
+        ]
+    });
+    fs::write(source.join("urc.json"), chart.to_string()).unwrap();
+    fs::write(source.join("audio.ogg"), b"audio").unwrap();
+    let archive = dir.path().join("song.urc");
+    let mut args = vec![
+        "--json",
+        "pack",
+        path(&source),
+        "-o",
+        path(&archive),
+        "--reference",
+        "music",
+    ];
+    let result = urg(&args);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(json(&result).to_string().contains("urc.pack.shared_reference"));
+    let bytes = fs::read(&archive).unwrap();
+    let file = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    assert_eq!(file.file_names().collect::<Vec<_>>(), ["urc.json"]);
+    args.extend(["--embed", "music"]);
+    assert!(!urg(&args).status.success());
+    assert_eq!(fs::read(&archive).unwrap(), bytes);
+}
+
+#[test]
 fn packing_can_keep_resources_out_of_the_archive() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("song");

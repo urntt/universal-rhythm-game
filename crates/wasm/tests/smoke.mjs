@@ -199,6 +199,28 @@ assert.throws(() => level.exportWithSource("rpe", level), /only pez and adx/);
 const packed = level.pack();
 assert.deepEqual(JSON.parse(packed.diagnostics), []);
 assert.deepEqual(JSON.parse(urg.Chart.read(packed.bytes).files()), ["track.ogg"]);
+// Two IDs sharing a file cannot silently re-embed a resource marked as an external reference.
+{
+    const input = structuredClone(document);
+    input.resources = ["audio", "shared"].map((id) => ({ id, kind: "music", path: "song.ogg" }));
+    const shared = urg.Chart.read(new TextEncoder().encode(JSON.stringify(input)));
+    shared.setFile("song.ogg", new TextEncoder().encode("audio"));
+    const choices = JSON.stringify({ shared: "reference" });
+    const plan = JSON.parse(shared.planBundle(choices, false));
+    assert.deepEqual(plan.placements, { audio: "reference", shared: "reference" });
+    const archive = shared.packPlanned(choices, false);
+    assert.match(archive.diagnostics, /urc\.pack\.shared_reference/);
+    const reopened = urg.Chart.read(archive.bytes);
+    assert.deepEqual(JSON.parse(reopened.files()), []);
+    reopened.free();
+    archive.free();
+    shared.free();
+
+    input.resources[1].path = "SONG.OGG";
+    const clash = urg.Chart.read(new TextEncoder().encode(JSON.stringify(input)));
+    assert.throws(() => clash.pack(), /would be the same file/);
+    clash.free();
+}
 // A difficulty is copied within the document, or imported from another one with the files it uses.
 const theirs = urg.Chart.read(simai);
 theirs.setFile("track.ogg", new TextEncoder().encode("theirs"));

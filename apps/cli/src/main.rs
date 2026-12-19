@@ -1363,20 +1363,16 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let diagnostics = if references.is_empty() && embeds.is_empty() && !keep_out {
                 package::pack(&document, input, output)?
             } else {
+                if let Some(id) = references.iter().find(|id| embeds.contains(id)) {
+                    bail!("resource `{id}` cannot use both --reference and --embed");
+                }
                 let choices = references
                     .iter()
                     .map(|id| (id.clone(), urg_urc::bundle::Placement::Reference))
                     .chain(embeds.iter().map(|id| (id.clone(), urg_urc::bundle::Placement::Embed)))
                     .collect();
                 let plan = urg_urc::bundle::plan(&document, &choices, *keep_out);
-                let file =
-                    std::fs::File::create(output).with_context(|| format!("cannot create {}", output.display()))?;
-                package::pack_planned(
-                    &document,
-                    &plan,
-                    |path| std::fs::read(input.join(path)).map_err(|error| error.to_string()),
-                    file,
-                )?
+                package::pack_folder(&document, input, output, Some(&plan))?
             };
             finish(cli, &diagnostics, None, Some(output.display().to_string()))
         }
