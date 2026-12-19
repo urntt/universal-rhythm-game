@@ -49,6 +49,7 @@
 编辑器可以把一个难度当作 Simai 文本编辑（D243）。`urg_format_simai::text::chart_text` 给出的文本与导出时写在 `&inote_N=` 之后的内容相同；`apply_chart_text` 读回编辑后的文本，替换该难度的音符、BPM、拍号（`||s3/4`）、其他注释和结束标记 `E`，`&first` 偏移、`&lv_N` 等其他命令和其他难度不变。文本里没有 `(bpm)` 时按该难度原来的第一个 BPM 读，与导入时用 `&wholebpm` 的做法一致。
 
 - 同一拍位上与原来完全相同的音符保留原 ID；其次是同类音符，如改了长度的 Hold 或改了路径的 Slide；其余音符分配比谱面中所有 ID 都大的新 ID。Tap 改成 Hold 等换了类型的音符算新音符。
+- 多步编辑时，用 `apply_chart_text_after` 传入 `Project::last_object_id` 提供的最大已用编号。只根据当前谱面分配编号的 `apply_chart_text` 适用于独立调用。Wasm 的 `editSimaiText` 自动使用工程记录（D435）。
 - 诊断的位置从文本第 1 行第 1 列算起，分区为该难度的 `inote_N`。
 - 读不出的音符与导入时一样保留为原文（`raw`）并报告；BPM 无效或新增对象需要的 ID 超过 `u64` 范围时整段文本不生效。只改已有音符且能沿用 ID 时不需要新编号。
 

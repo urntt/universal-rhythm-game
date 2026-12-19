@@ -1120,15 +1120,17 @@ impl Chart {
     ///
     /// # Errors
     ///
-    /// Returns [`ApiError::UnknownChart`] for an unknown chart and [`ApiError::Format`] when the text's tempo is not
-    /// valid, leaving the chart and its history as they were.
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart and [`ApiError::Format`] for an invalid tempo or
+    /// exhausted object IDs, leaving the chart and its history unchanged.
     pub fn edit_simai_text(
         &mut self,
         label: &str,
         text: &str,
         chart: Option<&str>,
     ) -> Result<Vec<Diagnostic>, ApiError> {
-        let edited = urg_format_simai::text::apply_chart_text(self.chart(chart)?, text)?;
+        let original = self.chart(chart)?;
+        let last = self.project.last_object_id(&original.id);
+        let edited = urg_format_simai::text::apply_chart_text_after(original, text, last)?;
         self.project
             .apply(label, [Edit::ReplaceChart(Box::new(edited.chart))])?;
         Ok(edited.diagnostics)

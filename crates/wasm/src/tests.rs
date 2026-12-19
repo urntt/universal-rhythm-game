@@ -3299,6 +3299,19 @@ fn a_reparented_line_stays_in_place() {
 }
 
 #[test]
+fn imported_ids_survive_text_removal_undo_and_new_edits() -> Result<(), crate::ApiError> {
+    let mut chart = Chart::read(b"&inote_5=(120){4}1,2,E\n", None)?;
+    chart.edit_simai_text("Remove", "(120){4}1,E", None)?;
+    chart.edit_simai_text("New", "(120){4}1,3,E", None)?;
+    assert_eq!(chart.chart(None)?.max_object_id(), Some(urg_urc::ObjectId(3)));
+    assert_eq!(chart.undo().as_deref(), Some("New"));
+    chart.restore_history(chart.save_history())?;
+    chart.edit_simai_text("Other", "(120){4}1,4,E", None)?;
+    assert_eq!(chart.chart(None)?.max_object_id(), Some(urg_urc::ObjectId(4)));
+    Ok(())
+}
+
+#[test]
 fn a_simai_chart_can_be_edited_as_text() {
     let mut chart = Chart::read(b"&inote_5=(120){4}1,2,E\n", None).expect("the chart reads");
     let text = chart.simai_text(None).expect("the text");

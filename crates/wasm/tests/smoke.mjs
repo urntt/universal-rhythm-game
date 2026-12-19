@@ -1335,6 +1335,38 @@ assert.equal(JSON.parse(simaiText.simaiText()).text, "(120){4}1,2,E\n");
 assert.deepEqual(JSON.parse(simaiText.editSimaiText("Edit the text", "(120){4}1,2,3,E\n")), []);
 assert.equal(JSON.parse(simaiText.simaiText()).text, "(120){4}1,2,3,E\n");
 assert.throws(() => simaiText.simaiText("nope"), /nope/);
+
+// An ID that used to belong to a deleted note can still carry unknown URC fields in the original source.
+const exampleIds = urg.Chart.read(new TextEncoder().encode("&inote_5=(120){4}1,2,E\n"));
+const beforeIds = JSON.parse(exampleIds.toUrcJson());
+exampleIds.free();
+beforeIds.charts[0].ring.notes[1].futureFlag = "only the deleted note";
+const historyIds = urg.Chart.read(new TextEncoder().encode(JSON.stringify(beforeIds)), "urc");
+const readIds = () => JSON.parse(historyIds.toUrcJson()).charts[0].ring.notes;
+historyIds.editSimaiText("Remove", "(120){4}1,E");
+historyIds.editSimaiText("Insert", "(120){4}1,3,E");
+assert.equal(readIds()[1].id, 3);
+assert.equal(readIds()[1].futureFlag, undefined);
+assert.equal(historyIds.undo(), "Insert");
+historyIds.restoreHistory(historyIds.saveHistory());
+historyIds.editSimaiText("Other", "(120){4}1,4,E");
+assert.equal(readIds()[1].id, 4);
+assert.equal(readIds()[1].futureFlag, undefined);
+assert.equal(historyIds.undo(), "Other");
+assert.equal(historyIds.undo(), "Remove");
+assert.equal(readIds()[1].futureFlag, "only the deleted note");
+historyIds.free();
+
+// Keep the integer as source text so JavaScript does not round it to a different ID.
+const lastIdChart = JSON.stringify(beforeIds).replace('"id":2', '"id":18446744073709551615');
+const atLimit = urg.Chart.read(new TextEncoder().encode(lastIdChart), "urc");
+const unchanged = atLimit.toUrcJson();
+assert.throws(() => atLimit.editSimaiText("Too many", "(120){4}1,2,3,E"), /object ID/);
+assert.throws(() => atLimit.convert("lines"), /object ID/);
+assert.equal(atLimit.toUrcJson(), unchanged);
+assert.equal(atLimit.position(), 0);
+atLimit.free();
+
 const sevenEight = urg.Chart.read(new TextEncoder().encode("&inote_5=(120){4}||s7/8\n1,1,1,1,1,1,1,E\n"));
 assert.equal(sevenEight.snapBeatInBars("4.4", 1), "9/2");
 assert.equal(sevenEight.stepBeatInBars("3", 1, 1), "7/2");

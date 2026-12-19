@@ -573,6 +573,55 @@ fn document_hash(document: &Document) -> String {
     urg_urc::source::sha256_hex(&json)
 }
 
+/// Record the IDs already present on import, including charts that are replaced before the first insertion.
+fn remember_chart(last_ids: &mut HashMap<String, u64>, chart: &Chart) {
+    remember_max(last_ids, &chart.id, chart.max_object_id());
+}
+
+fn remember_max(last_ids: &mut HashMap<String, u64>, name: &str, id: Option<ObjectId>) {
+    if let Some(ObjectId(id)) = id {
+        match last_ids.get_mut(name) {
+            Some(previous) => *previous = (*previous).max(id),
+            None => {
+                last_ids.insert(name.to_owned(), id);
+            }
+        }
+    }
+}
+
+// Older histories only recorded a counter after the first insertion. Recover any higher IDs from the operations
+// already being checked, without scanning every note on every replayed step. The caller has verified the indices.
+fn remember_replayed(last_ids: &mut HashMap<String, u64>, document: &Document, op: &Op) {
+    let (index, max) = match op {
+        Op::InsertChart { chart, .. } => return remember_chart(last_ids, chart),
+        Op::InsertRingNote { chart, note, .. } | Op::MoveRingNote { chart, note, .. } => (*chart, Some(note.id)),
+        Op::InsertLineNote { chart, note, .. } | Op::MoveLineNote { chart, note, .. } => (*chart, Some(note.id)),
+        Op::InsertRingNotes { chart, notes } => (*chart, notes.iter().map(|(_, note)| note.id).max()),
+        Op::InsertLineNotes { chart, notes, .. } => (*chart, notes.iter().map(|(_, note)| note.id).max()),
+        Op::InsertLine { chart, line, .. } => (
+            *chart,
+            Some(line.notes.iter().fold(line.id, |max, note| max.max(note.id))),
+        ),
+        Op::LineProperties { chart, line, .. } => (*chart, Some(line.id)),
+        Op::Ring { chart, ring } => (
+            *chart,
+            ring.iter().flat_map(|ring| &ring.notes).map(|note| note.id).max(),
+        ),
+        Op::Metadata(_)
+        | Op::Resources(_)
+        | Op::ChartInfo { .. }
+        | Op::Timing { .. }
+        | Op::SpeedChanges { .. }
+        | Op::RemoveChart { .. }
+        | Op::RemoveRingNote { .. }
+        | Op::RemoveRingNotes { .. }
+        | Op::RemoveLine { .. }
+        | Op::RemoveLineNote { .. }
+        | Op::RemoveLineNotes { .. } => return,
+    };
+    remember_max(last_ids, &document.charts[index].id, max);
+}
+
 /// A document being edited, with its undo and redo history.
 #[derive(Debug, Clone)]
 pub struct Project {
@@ -588,11 +637,15 @@ pub struct Project {
 impl Project {
     /// Starts editing a document with an empty history and no limit on its length.
     pub fn new(document: Document) -> Self {
+        let mut last_ids = HashMap::new();
+        for chart in &document.charts {
+            remember_chart(&mut last_ids, chart);
+        }
         Self {
             document,
             undo: Vec::new(),
             redo: Vec::new(),
-            last_ids: HashMap::new(),
+            last_ids,
             history_limit: None,
             size_limit: None,
         }
@@ -624,6 +677,10 @@ impl Project {
                 })
                 .collect()
         };
+        let mut last_ids = saved.last_ids.into_iter().collect();
+        for chart in &document.charts {
+            remember_chart(&mut last_ids, chart);
+        }
         let undo = read(saved.undo)?;
         let redo = read(saved.redo)?;
         // Walk back to the oldest state and forward to the newest on a copy, so that a step that does not fit fails
@@ -631,19 +688,27 @@ impl Project {
         let mut copy = document.clone();
         let mut redone = Vec::new();
         for step in undo.iter().rev() {
-            redone.push(checked_replay(&mut copy, step.clone())?);
+            redone.push(checked_replay(&mut copy, step.clone(), &mut last_ids)?);
         }
         for step in redone.into_iter().rev().chain(redo.iter().rev().cloned()) {
-            checked_replay(&mut copy, step)?;
+            checked_replay(&mut copy, step, &mut last_ids)?;
         }
         Ok(Self {
             document,
             undo,
             redo,
-            last_ids: saved.last_ids.into_iter().collect(),
+            last_ids,
             history_limit: None,
             size_limit: None,
         })
+    }
+
+    /// The highest object ID seen in this chart, including deleted or undone objects.
+    ///
+    /// An editor that builds a replacement chart outside the project can continue allocating after this ID.
+    /// Returns `None` for a chart ID with no recorded objects.
+    pub fn last_object_id(&self, chart: &str) -> Option<ObjectId> {
+        self.last_ids.get(chart).copied().map(ObjectId)
     }
 
     /// Saves the undo and redo history, to be read back with [`Project::with_history`] together with the document as
@@ -1176,10 +1241,7 @@ impl Project {
                 }
                 // A chart added under an ID used earlier in the session keeps counting from where that chart left
                 // off, and never below the IDs the new chart already uses.
-                let max = chart.max_object_id().map_or(0, |id| id.0);
-                if let Some(last) = self.last_ids.get_mut(&chart.id) {
-                    *last = (*last).max(max);
-                }
+                remember_chart(&mut self.last_ids, &chart);
                 let index = self.document.charts.len();
                 push(&mut self.document, Op::InsertChart { index, chart });
             }
@@ -1190,10 +1252,7 @@ impl Project {
             Edit::ReplaceChart(chart) => {
                 let index = self.chart_index(&chart.id)?;
                 // New objects keep counting from the highest ID either chart used.
-                let max = chart.max_object_id().map_or(0, |id| id.0);
-                if let Some(last) = self.last_ids.get_mut(&chart.id) {
-                    *last = (*last).max(max);
-                }
+                remember_chart(&mut self.last_ids, &chart);
                 push(&mut self.document, Op::RemoveChart { index });
                 push(&mut self.document, Op::InsertChart { index, chart });
             }
@@ -1958,12 +2017,17 @@ fn run(document: &mut Document, op: Op) -> Op {
 
 /// Replays a step as [`Project::undo`] does, after checking that each operation fits the document, and returns the
 /// step that reverses it. On an error the document may be left part of the way through the step.
-fn checked_replay(document: &mut Document, step: Step) -> Result<Step, HistoryError> {
+fn checked_replay(
+    document: &mut Document,
+    step: Step,
+    last_ids: &mut HashMap<String, u64>,
+) -> Result<Step, HistoryError> {
     let mut inverse = Vec::new();
     for op in step.inverse.into_iter().rev() {
         if !fits(document, &op) {
             return Err(HistoryError::Invalid(step.label));
         }
+        remember_replayed(last_ids, document, &op);
         inverse.push(run(document, op));
     }
     Ok(Step::new(step.label, inverse))

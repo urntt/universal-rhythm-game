@@ -82,6 +82,18 @@ pub fn chart_text(chart: &Chart) -> Result<ChartText, FormatError> {
 ///
 /// [`FormatError::Unreadable`] for an invalid tempo, or [`FormatError::Overflow`] for exhausted object IDs.
 pub fn apply_chart_text(chart: &Chart, text: &str) -> Result<TextEdit, FormatError> {
+    apply_chart_text_after(chart, text, None)
+}
+
+/// Applies the same edits as [`apply_chart_text`], reserving IDs up to the highest used in this editing session.
+///
+/// Pass the highest ID seen before deletions and undo. Existing objects retain their IDs, and new ones must be
+/// above both `last` and the highest ID still present on either playfield.
+///
+/// # Errors
+///
+/// Returns the errors of [`apply_chart_text`], including ID exhaustion when a new note needs an ID above `last`.
+pub fn apply_chart_text_after(chart: &Chart, text: &str, last: Option<ObjectId>) -> Result<TextEdit, FormatError> {
     let section = chart_extension(chart)
         .and_then(|data| data.get("difficulty"))
         .and_then(Value::as_u64)
@@ -103,7 +115,7 @@ pub fn apply_chart_text(chart: &Chart, text: &str) -> Result<TextEdit, FormatErr
     })?;
     let mut notes: Vec<RingNote> = parsed.notes.into_iter().map(|(note, _)| note).collect();
     notes.sort_by_key(|note| note.beat);
-    keep_ids(chart, &mut notes)?;
+    keep_ids(chart, &mut notes, last)?;
 
     let mut edited = chart.clone();
     edited.timing.tempo = tempo;
@@ -142,7 +154,7 @@ pub fn apply_chart_text(chart: &Chart, text: &str) -> Result<TextEdit, FormatErr
 
 /// Gives each note in `notes` the ID of a note of `chart` at the same beat: the same note first, then a note of the
 /// same kind, each old note at most once and in order. The rest get new IDs above every ID in the chart.
-fn keep_ids(chart: &Chart, notes: &mut [RingNote]) -> Result<(), FormatError> {
+fn keep_ids(chart: &Chart, notes: &mut [RingNote], last: Option<ObjectId>) -> Result<(), FormatError> {
     let mut old: BTreeMap<Rational, Vec<Option<&RingNote>>> = BTreeMap::new();
     for note in chart.ring.iter().flat_map(|ring| &ring.notes) {
         old.entry(note.beat).or_default().push(Some(note));
@@ -162,7 +174,7 @@ fn keep_ids(chart: &Chart, notes: &mut [RingNote]) -> Result<(), FormatError> {
             }
         }
     }
-    let mut ids = IdAllocator::after(chart.max_object_id());
+    let mut ids = IdAllocator::after(chart.max_object_id().max(last));
     for (note, kept) in notes.iter_mut().zip(kept) {
         note.id = match kept {
             Some(id) => id,

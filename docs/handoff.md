@@ -62,6 +62,7 @@
 - `urg-wasm` 可构建[本地 npm 包](development/README.md#本地-npm-包)供浏览器和 Node.js 离线安装（[RFC 0003](rfcs/0003-wasm-package.md)、D432）。三端通过安装和 TypeScript 检查，独立网页已验证导入与双侧预览。尚未发布，待确认命名、版本与兼容环境。
 - CLI 更新检查同时识别 GitHub 预发布标记与版本后缀，忽略构建信息差异。多页共用请求预算，超限或中途失败会明确报错（D433）。测试在本机模拟 GitHub 响应，未发布新版本。
 - D434 修复对象编号到达 `u64` 上限时的解析、编辑和转换溢出。Rust 的 `IdAllocator::allocate()` 与 `transform::change_notes` 现在返回 `Result`。已覆盖 Simai 原位修改、跨玩法双向转换、辅助线、整谱 Touch 变换和编辑失败回滚。
+- D435 修复导入后先删除再新增、撤销后改写 Simai 文本等操作下的 ID 复用。读旧历史时合并可见的最大编号。Rust 宿主做多步文本编辑时用 `apply_chart_text_after` 传入 `Project::last_object_id`。
 
 ## 下一步从哪里继续
 

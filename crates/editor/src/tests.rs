@@ -112,6 +112,132 @@ fn ids_are_not_reused_after_undo() {
     assert!(!project.can_redo(), "a new step clears the redo history");
 }
 
+fn imported_project() -> Project {
+    let mut document = Document::new();
+    let mut chart = Chart::new("ring", Rational::from(120));
+    let mut first = tap(1, 0);
+    first.id = ObjectId(7);
+    let mut last = tap(2, 1);
+    last.id = ObjectId(8);
+    chart.ring = Some(urg_urc::ring::RingPlayfield {
+        notes: vec![first, last],
+        speed_changes: Vec::new(),
+    });
+    document.charts.push(chart);
+    Project::new(document)
+}
+
+fn remove_tap(id: u64) -> Edit {
+    Edit::RemoveRingNote {
+        chart: "ring".into(),
+        id: ObjectId(id),
+    }
+}
+
+#[test]
+fn imported_ids_survive_removal_before_the_first_allocation() {
+    for remove in [
+        vec![remove_tap(8)],
+        vec![remove_tap(7), remove_tap(8)],
+        vec![Edit::ReplaceChart(Box::new(Chart::new("ring", Rational::from(120))))],
+        vec![
+            Edit::RemoveChart { chart: "ring".into() },
+            Edit::AddChart(Box::new(Chart::new("ring", Rational::from(120)))),
+        ],
+    ] {
+        let mut project = imported_project();
+        project.apply("Remove", remove).expect("removed");
+        assert_eq!(project.apply("Add", [add_tap("ring", 4, 3)]), Ok(vec![ObjectId(9)]));
+    }
+}
+
+#[test]
+fn imported_ids_are_recovered_even_from_older_histories() {
+    for remove in [
+        vec![remove_tap(8)],
+        vec![remove_tap(7), remove_tap(8)],
+        vec![Edit::ReplaceChart(Box::new(Chart::new("ring", Rational::from(120))))],
+    ] {
+        let mut project = imported_project();
+        project.apply("Remove", remove).expect("removed");
+        let mut saved = project.save_history();
+        // Older projects only started recording IDs on the first insertion.
+        saved.last_ids.clear();
+        let mut restored = Project::with_history(project.document().clone(), saved).expect("restored");
+        assert_eq!(restored.apply("Add", [add_tap("ring", 4, 3)]), Ok(vec![ObjectId(9)]));
+    }
+}
+
+#[test]
+fn imported_ids_include_deleted_lines_and_line_notes_in_both_history_formats() {
+    let mut source = imported_project().document().clone();
+    let mut first = line(None, vec![line_note(1, 1.0), line_note(2, 2.0)]);
+    first.id = ObjectId(30);
+    first.notes[0].id = ObjectId(40);
+    first.notes[1].id = ObjectId(50);
+    source.charts[0].lines = Some(LinePlayfield {
+        lines: vec![first],
+        ..LinePlayfield::default()
+    });
+    let remove = |id| Edit::RemoveLineNote {
+        chart: "ring".into(),
+        id: ObjectId(id),
+    };
+    for edits in [
+        vec![remove(50)],
+        vec![remove(40), remove(50)],
+        vec![Edit::RemoveLine {
+            chart: "ring".into(),
+            id: ObjectId(30),
+        }],
+    ] {
+        let mut project = Project::new(source.clone());
+        assert_eq!(project.last_object_id("ring"), Some(ObjectId(50)));
+        assert_eq!(project.last_object_id("missing"), None);
+        let first_version = if edits.len() == 1 { 1 } else { 2 };
+        project.apply("Remove", edits).expect("removed");
+        let mut saved = project.save_history();
+        saved.last_ids.insert("ring".into(), 10);
+        for version in first_version..=crate::HISTORY_VERSION {
+            saved.version = version;
+            let mut restored = Project::with_history(project.document().clone(), saved.clone()).expect("reads");
+            assert_eq!(restored.last_object_id("ring"), Some(ObjectId(50)));
+            assert_eq!(restored.apply("Tap", [add_tap("ring", 1, 4)]), Ok(vec![ObjectId(51)]));
+        }
+    }
+}
+
+#[test]
+fn imported_ids_survive_trimmed_history_and_keep_charts_independent() {
+    let mut project = imported_project();
+    project.set_history_limit(Some(0));
+    project.apply("Remove", [remove_tap(8)]).expect("removed");
+    assert!(!project.can_undo());
+    let mut restored = Project::with_history(project.document().clone(), project.save_history()).expect("reopens");
+    restored
+        .apply(
+            "Second",
+            [Edit::AddChart(Box::new(Chart::new("second", Rational::from(100))))],
+        )
+        .expect("adds empty chart");
+    let added = restored.apply("Both", [add_tap("second", 2, 2), add_tap("ring", 3, 2)]);
+    assert_eq!(added, Ok(vec![ObjectId(1), ObjectId(9)]));
+}
+
+#[test]
+fn imported_ids_in_a_redo_are_not_reused_on_a_new_branch() {
+    let mut project = project();
+    let replacement = imported_project().document().charts[0].clone();
+    project
+        .apply("Replace", [Edit::ReplaceChart(Box::new(replacement))])
+        .expect("replaced");
+    project.undo();
+    let mut saved = project.save_history();
+    saved.last_ids.clear();
+    let mut restored = Project::with_history(project.document().clone(), saved).expect("restored");
+    assert_eq!(restored.apply("Add", [add_tap("ring", 1, 1)]), Ok(vec![ObjectId(9)]));
+}
+
 #[test]
 fn exhausted_ids_roll_back_the_whole_edit_and_the_counter() {
     let mut document = Document::new();
