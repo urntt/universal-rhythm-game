@@ -1,0 +1,122 @@
+"""Exercise both release formats with inert input bytes. No built program is executed."""
+
+import io
+import stat
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+import warnings
+import zipfile
+
+import package
+
+
+class ReleasePackage(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.name = "urg-0.1.0-alpha.1-test"
+        self.files = {"urg": b"program", "README.txt": b"documentation"}
+        self.tar = self.root / (self.name + ".tar.gz")
+        self.zip = self.root / (self.name + ".zip")
+
+    def test_clean_package_replaces_the_archive_and_leaves_stale_files_alone(self):
+        old = self.root / self.name / "leftover.txt"
+        old.parent.mkdir()
+        old.write_bytes(b"stale")
+        with zipfile.ZipFile(self.zip, "w") as archive:
+            archive.writestr("leftover.txt", old.read_bytes())
+        for path in [self.tar, self.zip]:
+            with self.subTest(path=path):
+                package.publish(path, self.name, self.files, "urg")
+                package.verify(path, self.name, self.files, "urg")
+                self.assertEqual(old.read_bytes(), b"stale")
+                original = path.read_bytes()
+                package.publish(path, self.name, self.files, "urg")
+                self.assertEqual(original, path.read_bytes())
+                checksum = path.with_name(path.name + ".sha256").read_bytes()
+                self.assertEqual(checksum, f"{package.digest(b'program')}  {self.name}/urg\n".encode())
+
+    def test_release_uses_only_the_cli_and_the_four_documentation_files(self):
+        for target, binary in [("x86_64-pc-windows-msvc", "urg.exe"), ("aarch64-apple-darwin", "urg")]:
+            with self.subTest(target=target):
+                release = self.root / target / "release"
+                release.mkdir(parents=True)
+                (release / binary).write_bytes(b"test program")
+                (release / "unexpected").write_bytes(b"unrelated")
+                license_file = self.root / "licenses.html"
+                license_file.write_bytes(b"test license")
+                files = package.inputs(self.root, target, binary, license_file)
+                self.assertEqual(set(files), {
+                    binary, "LICENSE-MIT.txt", "LICENSE-APACHE.txt", "README.txt", "THIRD-PARTY-LICENSES.html",
+                })
+                self.assertEqual(files[binary], b"test program")
+                license_file.write_bytes(b"")
+                with self.assertRaises(ValueError):
+                    package.inputs(self.root, target, binary, license_file)
+
+    def test_duplicate_unexpected_missing_and_modified_zip_entries_are_rejected(self):
+        entries = list(self.files.items())
+        for bad in [entries + entries[:1], entries + [("extra", b"")], entries[:1], [("urg", b"new")] + entries[1:]]:
+            with self.subTest(entries=bad), warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message="Duplicate name:")
+                with zipfile.ZipFile(self.zip, "w") as archive:
+                    for name, data in bad:
+                        entry = zipfile.ZipInfo(f"{self.name}/{name}")
+                        entry.external_attr = (stat.S_IFREG | 0o644) << 16
+                        archive.writestr(entry, data)
+                with self.assertRaises(ValueError):
+                    package.verify(self.zip, self.name, self.files, "urg")
+
+    def test_zip_symbolic_links_are_rejected_even_if_the_content_matches(self):
+        entry = zipfile.ZipInfo(f"{self.name}/urg.exe")
+        entry.create_system = 3
+        entry.external_attr = (stat.S_IFLNK | 0o777) << 16
+        with zipfile.ZipFile(self.zip, "w") as archive:
+            archive.writestr(entry, b"program")
+        with self.assertRaisesRegex(ValueError, "regular file"):
+            package.verify(self.zip, self.name, {"urg.exe": b"program"}, "urg.exe")
+
+    def test_an_unusable_checksum_path_does_not_replace_the_previous_archive(self):
+        self.tar.write_bytes(b"previous archive")
+        self.tar.with_name(self.tar.name + ".sha256").mkdir()
+        with self.assertRaises(ValueError):
+            package.publish(self.tar, self.name, self.files, "urg")
+        self.assertEqual(self.tar.read_bytes(), b"previous archive")
+
+    def test_tar_links_wrong_modes_and_wrong_bytes_are_rejected(self):
+        for kind, mode, body in [
+            (tarfile.SYMTYPE, 0o755, b""), (tarfile.REGTYPE, 0o644, b"program"), (tarfile.REGTYPE, 0o755, b"changed"),
+        ]:
+            with self.subTest(kind=kind, mode=mode, body=body):
+                with tarfile.open(self.tar, "w:gz") as archive:
+                    entry = tarfile.TarInfo(f"{self.name}/urg")
+                    entry.type, entry.mode, entry.size = kind, mode, len(body)
+                    archive.addfile(entry, io.BytesIO(body))
+                with self.assertRaises(ValueError):
+                    package.verify(self.tar, self.name, {"urg": b"program"}, "urg")
+
+    def test_validation_failure_preserves_both_previous_outputs(self):
+        self.tar.write_bytes(b"previous archive")
+        checksum = self.tar.with_name(self.tar.name + ".sha256")
+        checksum.write_bytes(b"previous checksum")
+        with patch.object(package, "verify", side_effect=ValueError("invalid content")):
+            with self.assertRaisesRegex(ValueError, "invalid content"):
+                package.publish(self.tar, self.name, self.files, "urg")
+        self.assertEqual(self.tar.read_bytes(), b"previous archive")
+        self.assertEqual(checksum.read_bytes(), b"previous checksum")
+        self.assertEqual(set(self.root.iterdir()), {self.tar, checksum})
+
+    def test_command_rejects_directory_names_before_invoking_build_tools(self):
+        for target in ["../../other", "x86_64-pc-windows-msvc\nextra", "", "--help", "x86_64/pc-windows-msvc"]:
+            with self.subTest(target=target), patch("subprocess.run") as run:
+                with self.assertRaises(ValueError):
+                    package.build(target)
+                run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,7 +8,7 @@
 
 ## 用命令行处理谱面
 
-`urg` 读写 Simai（`maidata.txt`）、maimai 的 MA2（`.ma2`）、RPE（`.json`）、PhiEdit 的 PEC（`.pec`）、Phigros 官方谱面（`.json`）、Phira 谱面包（`.pez`，或含 `info.yml` 的文件夹）、AstroDX 谱面包（`.adx`）、Phira 二进制谱面（`.pbc`）和 URC（`.urc`），不需要图形环境、音频设备或网络。预编译版本将发布在 [GitHub Releases](https://github.com/urntt/universal-rhythm-game/releases)，提供 Windows、Linux 和 macOS 的 x86_64 与 ARM64 版本：下载对应平台的压缩包，解压后把 `urg`（Windows 上为 `urg.exe`）放到 `PATH` 中的文件夹即可，`SHA256SUMS` 可用来校验下载是否完整。发布之前，或想用最新代码时，安装 [Rust](https://www.rust-lang.org/tools/install) 后从源码安装：
+`urg` 读写 Simai（`maidata.txt`）、maimai 的 MA2（`.ma2`）、RPE（`.json`）、PhiEdit 的 PEC（`.pec`）、Phigros 官方谱面（`.json`）、Phira 谱面包（`.pez`，或含 `info.yml` 的文件夹）、AstroDX 谱面包（`.adx`）、Phira 二进制谱面（`.pbc`）和 URC（`.urc`），不需要图形环境、音频设备或网络。预编译版本将发布在 [GitHub Releases](https://github.com/urntt/universal-rhythm-game/releases)，提供 Windows、Linux 和 macOS 的 x86_64 与 ARM64 版本：下载对应平台的压缩包，先用同一版本的 `SHA256SUMS` 校验压缩包，再用 `PROGRAMS.sha256` 校验解压出的 `urg`（Windows 上为 `urg.exe`）。确认来源和文件内容后，将程序放入 `PATH` 中的文件夹。发布之前，或想用最新代码时，安装 [Rust](https://www.rust-lang.org/tools/install) 后从源码安装：
 
 ```bash
 # 直接从 GitHub 安装
@@ -628,7 +628,9 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 **为什么重新导出的 RPE 仍有未知编号？** URG 遇到不认识的音符类型或缓动时会提示，预览时按 Tap 或线性处理。只改拍位、位置等其他属性会保留原编号。改成 Flick 或非线性缓动后写出新编号，撤销后恢复原值。变速点和动画层上的附加字段按拍位和层号对应，移动变速点或重排动画层前请保留原件。详见 [RPE 未知字段](compatibility/rpe.md#未知字段)。
 
-**macOS 提示无法验证 `urg` 的开发者怎么办？** 预编译版本目前没有经过 Apple 签名和公证。确认压缩包来自本项目的 GitHub Releases，并用 `SHA256SUMS` 核对过之后，在终端对解压出的程序执行 `xattr -d com.apple.quarantine urg` 再运行。
+**安全软件报告威胁，怎么办？** 先停止运行相关文件，保留防护和处理记录。下载的 CLI 可用同一版本的 `SHA256SUMS` 核对压缩包，用 `PROGRAMS.sha256` 核对解压出的程序。摘要一致只能确认文件内容相符。本地测试程序的摘要不能和发布版直接比较。详见[告警排查与反馈](development/security-alerts.md)。
+
+**macOS 提示无法验证 `urg` 的开发者怎么办？** 当前预览构建没有经过 Apple 开发者签名和公证。先核对来源和[Apple 的安全提示](https://support.apple.com/102445)，无法确认时请暂停使用并联系维护者。
 
 **转换后的谱面和原谱不一样，怎么知道改了什么？** 加 `--report report.html` 再转换一次，用浏览器打开报告。报告逐项列出近似处理、丢失的内容和外观变化，并指出原谱中的位置。只想检查而不写出谱面时，批量转换可以加 `--dry-run`。想逐个音符核对，把结果转回原格式或玩法，再用 `urg diff` 和原谱比较，见[转换示例](#转换示例)。
 
@@ -654,7 +656,7 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 ## Work with charts on the command line
 
-`urg` reads and writes Simai (`maidata.txt`), maimai's MA2 (`.ma2`), RPE (`.json`), PhiEdit's PEC (`.pec`), official Phigros charts (`.json`), Phira packages (`.pez`, or a folder with `info.yml`), AstroDX packages (`.adx`), Phira binary charts (`.pbc`) and URC (`.urc`). It needs no display, audio device or network. Prebuilt versions will be published on [GitHub Releases](https://github.com/urntt/universal-rhythm-game/releases) for Windows, Linux and macOS on x86_64 and ARM64: download the archive for your platform, unpack it and put `urg` (`urg.exe` on Windows) in a folder on your `PATH`. Use `SHA256SUMS` to check that the download is complete. Before the first release, or to use the latest code, install [Rust](https://www.rust-lang.org/tools/install) and build from source:
+`urg` reads and writes Simai (`maidata.txt`), maimai's MA2 (`.ma2`), RPE (`.json`), PhiEdit's PEC (`.pec`), official Phigros charts (`.json`), Phira packages (`.pez`, or a folder with `info.yml`), AstroDX packages (`.adx`), Phira binary charts (`.pbc`) and URC (`.urc`). It needs no display, audio device or network. Prebuilt versions will be published on [GitHub Releases](https://github.com/urntt/universal-rhythm-game/releases) for Windows, Linux and macOS on x86_64 and ARM64. Use `SHA256SUMS` from the same release to check the archive for your platform and `PROGRAMS.sha256` to check the unpacked `urg` (`urg.exe` on Windows). Once you have verified the source and contents, put the program in a folder on your `PATH`. Before the first release, or to use the latest code, install [Rust](https://www.rust-lang.org/tools/install) and build from source:
 
 ```bash
 # Straight from GitHub
@@ -1274,7 +1276,9 @@ When the last start did not finish, URG says at the next start which step it sto
 
 **Why does my exported RPE still use an unknown number?** URG warns about unknown note types and easing IDs and uses Tap or linear easing for preview. Changing the beat or position keeps the original ID. Choosing a Flick or a nonlinear curve writes the new ID. Undo restores the original. URG matches extra fields on tempo changes by beat and on animation layers by index. Keep the original file before moving a tempo change or reordering layers. See [unknown RPE fields](compatibility/rpe.md#未知字段).
 
-**macOS says it cannot verify the developer of `urg`. What now?** The prebuilt versions are not yet signed or notarized by Apple. Once you have checked that the archive comes from this project's GitHub Releases and matches `SHA256SUMS`, run `xattr -d com.apple.quarantine urg` on the unpacked program in Terminal, then run it.
+**My security software reports a threat. What should I do?** Stop running the file, keep protection on and retain the alert details. For a downloaded CLI, use `SHA256SUMS` from the same release to check the archive and `PROGRAMS.sha256` to check the unpacked program. Matching hashes only confirm that the file contents match. Local test binaries have their own hashes. See [investigating and reporting alerts](development/security-alerts.md) (in Chinese).
+
+**macOS says it cannot verify the developer of `urg`. What now?** The preview builds do not yet have an Apple Developer ID signature or notarization. Check the source and [Apple's security guidance](https://support.apple.com/102445). If you are unsure, leave the program closed and contact the maintainers.
 
 **The converted chart differs from the original. How do I see what changed?** Convert again with `--report report.html` and open the report in a browser. It lists every approximation, loss and change in looks, with where each one is in the original chart. To check without writing charts, add `--dry-run` to a batch conversion. To check note by note, convert the result back to the original format or gameplay style and compare it with the original using `urg diff`; see the [conversion examples](#conversion-examples).
 

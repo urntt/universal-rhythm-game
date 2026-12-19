@@ -64,15 +64,25 @@ jobs:
             echo "::error::tag ${GITHUB_REF_NAME} does not match urg-cli $version"
             exit 1
           fi
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Test release packaging
+        run: python -B apps/cli/release/test_package.py
       - name: Build
         run: cargo build --release --locked -p urg-cli --target ${{ matrix.target }}
-      - name: Package
+      - name: Package and verify
+        id: package
         shell: bash
+        env:
+          PYTHON: python
         run: apps/cli/release/package.sh "${{ matrix.target }}"
       - uses: actions/upload-artifact@v4
         with:
           name: urg-${{ matrix.target }}
-          path: dist/*
+          path: |
+            ${{ steps.package.outputs.archive }}
+            ${{ steps.package.outputs.archive }}.sha256
           if-no-files-found: error
 
   release:
@@ -86,13 +96,18 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: urg-*
           merge-multiple: true
       - name: Create a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
-          sha256sum urg-* > SHA256SUMS
+          archives=(urg-*.tar.gz urg-*.zip)
+          sha256sum "${archives[@]}" > SHA256SUMS
+          for archive in "${archives[@]}"; do
+            cat "$archive.sha256"
+          done > PROGRAMS.sha256
           gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft --prerelease \
             --title "urg ${GITHUB_REF_NAME#cli-v}" --notes "Prebuilt urg command-line tool. See the user guide." \
-            urg-* SHA256SUMS
+            "${archives[@]}" SHA256SUMS PROGRAMS.sha256
