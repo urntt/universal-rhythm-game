@@ -53,7 +53,8 @@ fn a_line_without_events_has_the_plain_look() {
             incline: 0.0,
         }
     );
-    assert_eq!(look.opacity(), 0.0);
+    assert_eq!(look.opacity().to_bits(), 0.0_f64.to_bits());
+    assert_eq!(look.alpha.to_bits(), 0.0_f64.to_bits());
 }
 
 #[test]

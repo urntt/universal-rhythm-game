@@ -88,10 +88,13 @@ pub fn look(line: &JudgeLine, beat: Rational) -> LineLook {
 /// (D223).
 pub fn look_with(line: &JudgeLine, beat: Rational, inputs: Inputs) -> LineLook {
     let alphas: Vec<Track<'_>> = line.layers.iter().map(|layer| Track::new(&layer.alpha)).collect();
+    // An empty floating-point sum is negative zero. Use positive zero for an absent animation
+    // so the serialized frame also has the canonical value in JavaScript.
     let alpha = alphas
         .iter()
         .filter_map(|track| track.value_with(beat, false, inputs))
-        .sum();
+        .reduce(|a, b| a + b)
+        .unwrap_or(0.0);
     let number = |events: &[Event], default: f64| Track::new(events).value_with(beat, false, inputs).unwrap_or(default);
     let incline = Track::new(&line.extended.incline);
     let incline = match incline.events().first() {

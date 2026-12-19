@@ -1028,10 +1028,16 @@ impl ChartFormat for Rpe {
                             .iter()
                             .zip([&layer.move_x, &layer.move_y, &layer.rotate, &layer.alpha, &layer.speed])
                     {
-                        object.insert(
-                            (*key).into(),
-                            Value::Array(events.iter().map(|event| event_json(event, &mut triples)).collect()),
-                        );
+                        // An empty array contributes an empty animation to Phira's chain, which can
+                        // mask later layers. Omit only that track and keep the layer's original index.
+                        if events.is_empty() {
+                            object.remove(*key);
+                        } else {
+                            object.insert(
+                                (*key).into(),
+                                Value::Array(events.iter().map(|event| event_json(event, &mut triples)).collect()),
+                            );
+                        }
                     }
                     Value::Object(object)
                 })
@@ -1423,6 +1429,27 @@ mod tests {
         assert!(text.contains(r#""attachUI":"combonumber""#), "{text}");
         assert!(text.contains(r#""attachUI":"lives""#), "{text}");
         assert_eq!(Rpe.import(text.as_bytes()).unwrap().document, document);
+    }
+
+    #[test]
+    fn sparse_rpe_layers_omit_empty_tracks_without_shifting_the_remaining_layers() {
+        let json = r#"{"META":{"RPEVersion":150,"offset":0},"BPMList":[{"bpm":120,"startTime":[0,0,1]}],
+            "judgeLineList":[{"eventLayers":[
+                {"moveXEvents":[{"startTime":[0,0,1],"endTime":[1,0,1],"start":0,"end":50}],"alphaEvents":[]},
+                null,
+                {"alphaEvents":[{"startTime":[0,0,1],"endTime":[1,0,1],"start":102,"end":102}],"custom":3}
+            ]}]}"#;
+        let first = Rpe.import(json.as_bytes()).unwrap().document;
+        let result = Rpe.export(&first, &ExportOptions::default()).unwrap();
+        let encoded: Value = serde_json::from_slice(&result.bytes).unwrap();
+        let layers = encoded["judgeLineList"][0]["eventLayers"].as_array().unwrap();
+        assert_eq!(layers.len(), 3);
+        assert!(layers[0].get("alphaEvents").is_none());
+        assert_eq!(layers[1], serde_json::json!({}));
+        assert!(layers[2].get("moveXEvents").is_none());
+        assert_eq!(layers[2]["alphaEvents"][0]["start"].as_f64(), Some(102.0));
+        assert_eq!(layers[2]["custom"], 3);
+        assert_eq!(Rpe.import(&result.bytes).unwrap().document, first);
     }
 
     #[test]

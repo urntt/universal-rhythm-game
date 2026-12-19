@@ -125,6 +125,8 @@ urg info song.pez
 
 单独导出 RPE 时，谱面偏移取到整数毫秒，误差至多 0.5 毫秒。导出含 RPE 的 PEZ 时，`info.yml` 可以保留不足一毫秒的差值，请连同谱面一起使用。音符透明度也取整数。报告会标出仍然存在的取整误差。PEC 的判定线缺少位置、角度、透明度或流速轨道时会补上初值，让 Phira 能读取。比较这类旧谱可用 `urg diff 原谱.pec 成品.pec --timing lines` 检查音符时间，普通结构比较会列出补写的事件。
 
+如果 RPE 的音符可见但判定线没有显示，请检查各事件层的 `alphaEvents`。没有不透明度事件时，线本身透明。要显示整条线，可从第 0 拍起将不透明度保持在 255。
+
 **先预演一批转换。** `--dry-run` 读取、转换并报告每张谱面，但不写入文件：
 
 ```bash
@@ -815,6 +817,8 @@ urg info song.pez
 ```
 
 Standalone RPE rounds chart offsets to whole milliseconds, with up to 0.5 ms of error. In a PEZ containing RPE, keep `info.yml` with the chart to retain the submillisecond remainder. Note opacity is also rounded to an integer. The report lists any remaining rounding errors. When a PEC line lacks position, rotation, opacity or speed events, the exporter writes initial values so Phira can read it. For such older charts, use `urg diff original.pec output.pec --timing lines` to check note times. A structural comparison lists the added events.
+
+If the notes are visible but their RPE line is missing, check `alphaEvents` in the event layers. A line without opacity events is transparent. To show it at full opacity, set a constant value of 255 starting at beat zero.
 
 **Preview a batch first.** `--dry-run` reads, converts and reports on every chart without writing files:
 

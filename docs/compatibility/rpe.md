@@ -13,7 +13,7 @@ Re:PhiEdit 导出的 JSON 谱面。
 | 偏移 | `META.offset` | 毫秒；URC 偏移 = `offset / 1000` 秒 |
 | BPM | `BPMList` | 拍位三元组 `[整数, 分子, 分母]` 换算为有理数 |
 | 判定线 | `judgeLineList` | 名称、贴图、`father`、`rotateWithFather`、`zOrder`、`isCover`、`bpmfactor`、`attachUI`（附着的界面元素，D330；Phira 不认识的名称原样存入扩展字段） |
-| 事件层 | `eventLayers[].moveX/moveY/rotate/alpha/speedEvents` | 多层相加，末尾没有事件和附加字段的空层可以省略。中间的 `null` 留出层号，写为无事件的层 |
+| 事件层 | `eventLayers[].moveX/moveY/rotate/alpha/speedEvents` | 多层相加，末尾没有事件和附加字段的空层可以省略。中间的 `null` 留出层号，写为无事件的层。空属性不写，层对象及其附加字段仍保留（D440） |
 | 扩展事件 | `extended.scaleX/scaleY/color/text/incline/gifEvents` | |
 | 控制曲线 | `alphaControl`、`posControl`、`sizeControl`、`yControl`、`skewControl` | 对应 URC 的 `controls`。RPE 在每条线上写的默认曲线（`x` 为 0 和 9999999 两个点，取值不变）读作空曲线；含其他字段或未知缓动的曲线原样存入扩展字段。RPE 中一个点的 `easing` 是从前一个点到这个点的缓动（按 Phira 的播放行为，D294），URC 的 `curve` 是到下一个点的缓动，所以读取时每个点取下一个点的 `easing`，第一个点的 `easing` 不影响画面，不保留；写出时反过来，第一个点写线性。写出时空曲线写成 RPE 的默认曲线 |
 | 缓动 | `easingType` 1–29、`easingLeft/Right`、`bezier` + `bezierPoints` | `0` 视为线性 |
@@ -27,6 +27,7 @@ Re:PhiEdit 导出的 JSON 谱面。
 - 输出 RPE JSON，`RPEVersion` 默认 150，源文件的版本号会保留。
 - [Phira 的 RPE 读取器](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/parse/rpe.rs#L144-L205)要求 `META.offset` 是有符号 32 位整数毫秒，音符 `alpha` 是无符号 16 位整数。即使数值相同，`255.0` 也会被拒绝。写出时两者都取最近整数，正好一半时向正方向取整，偏移误差至多 0.5 毫秒。保留 256 之类能表示的整数。偏移取整后越界、音符透明度不在 0 至 65535 之间或不是有限数时拒绝写出。判定线透明度事件和控制曲线仍可使用小数（D437）。[PEZ 导出](pez.md)会将可保存的偏移余数写入信息文件（D439）。
 - 拍位写回三元组，选择最简分母。Phira 按 `[i32, u32, u32]` 读取三元组，分子或分母超过 4294967295 时整张谱无法导入（`invalid value: integer …, expected u32`，旧项目 [universal-rhythm-chart](https://github.com/urntt/universal-rhythm-chart) 实测遇到过）。这类拍位取到最近的 1/1920 拍并报告 `rpe.export.beat_rounded`，误差不超过 1/3840 拍；整数部分超出 `i32` 时拒绝导出。按秒写时长、BPM 带小数的 Simai 谱转过来时容易出现这种拍位。
+- [Phira 合并事件层](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/parse/rpe.rs#L650-L669)时，属性缺省和属性值为空数组可能得到不同的动画。例子为第一层只移动、第二层透明度为 102，第一层省略 `alphaEvents` 时线的不透明度为 40%，写成 `[]` 则读到 100%。URG 按有内容的轨道相加，写出时省略空属性。所有层都没有透明度事件时，线本身不可见，音符仍显示。需要显示线时显式添加不透明度事件，例如从第 0 拍起保持 255。
 - 画布不是 1350×900 时报告 `rpe.export.canvas_size`。
 - 判定线长度不是 RPE 的 4000 个画布单位时（如读自官方谱面、PEC 或 PBC 的谱面）报告 `rpe.export.line_length`：RPE 无法记录长度，Phira 一律按 4000 画出（D333）。
 

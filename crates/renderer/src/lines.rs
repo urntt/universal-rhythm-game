@@ -4,7 +4,7 @@
 //! `prpr/src/core/line.rs` of `TeamFlos/phira`, GPL-3.0; only the behavior is followed, no code is used):
 //!
 //! - A line is drawn at its pose ([`Poser::pose`]) with its look ([`look`]). Lines are listed by their `z_order`.
-//!   A line with no opacity events in any layer is drawn opaque, as Phira draws it. A line that carries a part of the
+//!   Missing opacity events sum to zero, as in Phira's RPE loader. A line that carries a part of the
 //!   game screen ([`attach_ui`](JudgeLine::attach_ui), D330) is left out with its notes, as Phira leaves it out.
 //! - A note is drawn above its line, or mirrored below it, by the distance the line scrolls between now and the
 //!   note's beat ([`Scroll`]), times the note's speed and the line's `y` control, plus its `y_offset` times its speed.
@@ -104,8 +104,6 @@ pub struct LineScene {
 struct SceneLine {
     scroll: Scroll,
     notes: Vec<SceneNote>,
-    /// Whether any layer has opacity events.
-    has_alpha: bool,
     /// The GIF events, for a line that has them.
     gif: Option<Vec<GifSpan>>,
 }
@@ -143,8 +141,7 @@ pub struct DrawnLine {
     pub pose: LinePose,
     /// Its opacity, color, scale, text and incline.
     pub look: LineLook,
-    /// How opaque the line itself is drawn, from 0 to 1: [`LineLook::opacity`], or 1 for a line with no opacity
-    /// events in any layer.
+    /// The line's [`LineLook::opacity`] in the range 0 to 1, or 0 if hidden by a visual mod.
     pub opacity: f64,
     /// How long the line is drawn without a texture, end to end in canvas units before [`LineLook::scale_x`]: the
     /// playfield's [`LinePlayfield::line_length`] (D333).
@@ -353,7 +350,6 @@ impl LineScene {
                 SceneLine {
                     scroll,
                     notes,
-                    has_alpha: line.layers.iter().any(|layer| !layer.alpha.is_empty()),
                     gif: gif_spans(line, &timeline),
                 }
             })
@@ -630,13 +626,7 @@ impl LineScene {
                     (drawn.opacity > 0.0 && drawn.is_finite()).then_some((depth, drawn))
                 }));
             }
-            let opacity = if self.visuals.hides_lines {
-                0.0
-            } else if self.lines[index].has_alpha {
-                look.opacity()
-            } else {
-                1.0
-            };
+            let opacity = if self.visuals.hides_lines { 0.0 } else { look.opacity() };
             lines.push(DrawnLine {
                 line: index,
                 pose,

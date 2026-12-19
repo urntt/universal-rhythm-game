@@ -33,6 +33,9 @@ def check_phira_fields(codec, content):
         offset = data["META"]["offset"]
         require(type(offset) is int and -(2 ** 31) <= offset < 2 ** 31, "expected signed integer RPE offset")
         for line in data["judgeLineList"]:
+            for layer in line["eventLayers"]:
+                for name in ("moveXEvents", "moveYEvents", "rotateEvents", "alphaEvents", "speedEvents"):
+                    require(layer.get(name) != [], f"empty RPE animation: {name}")
             for note in line["notes"]:
                 alpha = note["alpha"]
                 require(type(alpha) is int and 0 <= alpha < 2 ** 16, "expected unsigned integer RPE alpha")

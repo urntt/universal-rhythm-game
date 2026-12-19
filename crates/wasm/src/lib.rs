@@ -5006,8 +5006,7 @@ pub struct DrawnLineView {
     pub y: f64,
     /// How the line is turned.
     pub rotation: f64,
-    /// How opaque the line itself is drawn, from 0 to 1: 1 for a line with no opacity events, as Phira draws it
-    /// (D299).
+    /// The line's opacity from 0 to 1, zero if no layer sets an opacity (D440).
     pub opacity: f64,
     /// How long the line is drawn without a texture, end to end before its `scale_x`: 4000 for RPE charts, and
     /// Phira's longer lengths for Phigros and PhiEditor charts (D333).

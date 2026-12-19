@@ -993,12 +993,16 @@ mod tests {
                     "isFake": 0, "speed": 1, "size": 1, "yOffset": 0, "visibleTime": 999, "alpha": 255},
                     {"type": 3, "startTime": [2, 0, 1], "endTime": [2, 0, 1], "positionX": 100, "above": 1,
                     "isFake": 0, "speed": 1, "size": 1, "yOffset": 0, "visibleTime": 999, "alpha": 255}],
-                 "eventLayers": [{"speedEvents": [{"start": 10, "end": 10, "startTime": [0, 0, 1],
+                 "eventLayers": [{"alphaEvents": [{"start": 255, "end": 255,
+                    "startTime": [0, 0, 1], "endTime": [0, 0, 1]}],
+                    "speedEvents": [{"start": 10, "end": 10, "startTime": [0, 0, 1],
                     "endTime": [0, 0, 1]}]}],
                  "extended": {"colorEvents": [{"start": [255, 0, 16], "end": [255, 0, 16], "startTime": [0, 0, 1],
                     "endTime": [0, 0, 1]}]}},
                 {"notes": [], "Texts": "", "extended": {"textEvents": [{"start": "A < B", "end": "A < B",
-                    "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]}, "eventLayers": [{}]}
+                    "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]},
+                 "eventLayers": [{"alphaEvents": [{"start": 255, "end": 255,
+                    "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]}]}
             ]}"#;
         let chart = urg_format_rpe::Rpe
             .import(json.as_bytes())
@@ -1071,7 +1075,8 @@ mod tests {
     fn lines_are_drawn_at_the_length_of_their_playfield() {
         use urg_urc::ChartFormat;
         let json = r#"{"META": {"RPEVersion": 150, "offset": 0}, "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
-            "judgeLineList": [{"notes": [], "eventLayers": [{}]}]}"#;
+            "judgeLineList": [{"notes": [], "eventLayers": [{"alphaEvents": [{"start": 255, "end": 255,
+                "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]}]}]}"#;
         let mut chart = urg_format_rpe::Rpe
             .import(json.as_bytes())
             .expect("the chart reads")

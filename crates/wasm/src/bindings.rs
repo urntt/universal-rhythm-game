@@ -3746,7 +3746,7 @@ pub struct LineScene(urg_renderer::lines::LineScene, Vec<Option<urg_renderer::sv
 impl LineScene {
     /// What is drawn at song time `at` (seconds), as JSON `{lines, notes}`. `lines` are by `z_order`, each
     /// `{id, x, y, rotation, opacity, alpha, scale_x, scale_y, color, text, incline}` as `linePoses` and `lineLooks`
-    /// give them, with `opacity` from 0 to 1 as the line itself is drawn: 1 for a line with no opacity events.
+    /// give them, with `opacity` from 0 to 1 as the line itself is drawn, zero if no layer sets it.
     /// `notes` are in the order they are drawn, each `{id, line, kind, x, y, rotation, is_mirrored, width, opacity,
     /// hold, is_each}`: `x`, `y` is the center, or for a Hold the bottom of its body, `width` is in canvas pixels,
     /// `opacity` from 0 to 1, `hold` is `{top_x, top_y, has_head}` for a Hold, `null` otherwise, and `is_each` says

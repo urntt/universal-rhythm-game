@@ -21,6 +21,15 @@ const pgr = readFileSync(join(samples, "pgr/features/chart.json"));
 assert.match(urg.version(), /^\d+\.\d+\.\d+/);
 assert.equal(urg.detectFormat(simai), "simai");
 assert.equal(urg.detectFormat(rpe), "rpe");
+{
+    const chart = urg.Chart.read(rpe);
+    const scene = chart.lineScene();
+    const frame = JSON.parse(scene.frame(0));
+    assert.deepEqual(frame.lines.map((line) => line.opacity), [1, 0]);
+    assert.ok(frame.notes.some((note) => note.line === 2 && note.opacity > 0));
+    scene.free();
+    chart.free();
+}
 assert.equal(urg.detectFormat(pec), "pec");
 assert.equal(urg.Chart.read(pec).format, "pec");
 assert.equal(urg.detectFormat(pgr), "pgr");

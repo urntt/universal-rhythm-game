@@ -4048,7 +4048,11 @@ fn frame_draws_a_moment_of_a_chart_as_svg() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let svg = fs::read_to_string(&picture).expect("the picture is written");
     assert!(svg.starts_with("<svg ") && svg.trim_end().ends_with("</svg>"), "{svg}");
-    assert_eq!(svg.matches(r#"width="4000""#).count(), 2, "both lines are drawn: {svg}");
+    assert_eq!(
+        svg.matches(r#"width="4000""#).count(),
+        1,
+        "only the opaque line is drawn: {svg}"
+    );
     assert!(svg.contains("<circle"), "auto play has just hit a note: {svg}");
     let stdout = urg(&["frame", path(&rpe), "--at", "-1", "-o", "-"]);
     assert!(stdout.status.success());

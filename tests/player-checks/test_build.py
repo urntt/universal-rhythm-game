@@ -264,6 +264,16 @@ class KitTests(unittest.TestCase):
             with patch("verify.files_in", return_value=files), self.assertRaisesRegex(ValueError, "RPE offset"):
                 check_media(folder, self.site / "work/rpe", "rpe")
 
+    def test_empty_animation_must_not_mask_a_later_layer_in_phira(self):
+        folder = self.site / "out/rpe.pez"
+        files = files_in(folder)
+        data = json.loads(files["chart.json"])
+        layers = data["judgeLineList"][0]["eventLayers"]
+        layers.insert(0, {"alphaEvents": []})
+        files["chart.json"] = json.dumps(data).encode()
+        with patch("verify.files_in", return_value=files), self.assertRaisesRegex(ValueError, "alphaEvents"):
+            check_media(folder, self.site / "work/rpe", "rpe")
+
     def test_each_pec_line_needs_four_initialized_tracks(self):
         folder = self.site / "out/rpe-pec.pez"
         files = files_in(folder)
