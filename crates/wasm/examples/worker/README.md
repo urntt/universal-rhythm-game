@@ -17,7 +17,8 @@
 | `op` | 请求与效果 |
 | --- | --- |
 | `open` | 指定 `bytes` 和可选的 `format`、`level`、`files`，得到 `info`、`readDiagnostics`、`validation` 和实际载入的文件路径 `files`。先清空旧会话，失败后也不能操作上一份谱面 |
-| `inspect` | 可按 `chart` 选择难度。返回音符数 `count`、从零到末音结束的秒数 `duration`（至少一秒）和按起点计数的判定音符分布 `density`。同时有两种玩法时合并统计 |
+| `inspect` | 可按 `chart` 选择难度。返回音符数 `count`、从零到末音结束的秒数 `duration`（至少一秒）和按起点计数的判定音符分布 `density`。同时有两种玩法时合并统计。另有引用的媒体路径 `media` |
+| `music` | 按 `chart` 取出已载入的音频，返回 `path` 和可转移的 `bytes`。该难度没有音乐或缺少对应文件时返回错误，不影响转换 |
 | `convert` | 复用已打开的谱面，按单次请求的其余参数写出。每次先丢弃旧结果，失败后可换选项继续 |
 | `frame` | 指定秒数 `at`，可选 `chart` 和原玩法 `from`。返回 `left` 与转换后可用的 `right`，各有 `field` 和 `svg` 或 `error`。右侧显示编码前的 URC 玩法，与导出文件重新读回的画面可能不同 |
 | `discard`、`close` | 前者仅丢弃转换结果，后者同时释放原谱 |

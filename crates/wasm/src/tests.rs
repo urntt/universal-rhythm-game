@@ -398,6 +398,44 @@ fn loose_media_use_the_simai_folder_case_rules_without_claiming_other_paths() {
 }
 
 #[test]
+fn preview_resolves_the_selected_difficulty_before_looking_up_loaded_bytes() {
+    let mut document = Chart::read(RPE, None).expect("read").document().clone();
+    let mut song = document.resource("music").expect("music").clone();
+    song.id = "alternate".into();
+    song.path = "mix/track.ogg".into();
+    document.resources.push(song);
+    let mut alternate = document.charts[0].clone();
+    alternate.id = "another".into();
+    alternate.music = Some("alternate".into());
+    alternate.video = Some("unknown".into());
+    document.charts.push(alternate);
+
+    let mut chart = Chart::from_document(document);
+    let first = chart.media_paths(None).expect("default");
+    assert_eq!(first.music, Some("music.ogg"));
+    assert_eq!(first.illustration, Some("illustration.png"));
+    assert_eq!(chart.file_bytes("music.ogg"), None);
+    assert!(matches!(
+        chart.media_paths(Some("missing")),
+        Err(ApiError::UnknownChart(_))
+    ));
+    chart.set_file("mix/track.ogg", vec![5, 7]).expect("alternate");
+    let selected = chart.media_paths(Some("another")).expect("selected");
+    assert_eq!(selected.music, Some("mix/track.ogg"));
+    assert_eq!(selected.video, None);
+    assert_eq!(
+        selected.music.and_then(|path| chart.file_bytes(path)),
+        Some(&[5, 7][..])
+    );
+    assert_eq!(chart.file_bytes("track.ogg"), None);
+    assert_eq!(chart.file_bytes("../mix/track.ogg"), None);
+    let (converted, _) = chart.convert(Target::Ring, &Options::default()).expect("convert");
+    assert!(chart.remove_file("mix/track.ogg"));
+    assert_eq!(chart.file_bytes("mix/track.ogg"), None);
+    assert_eq!(converted.file_bytes("mix/track.ogg"), Some(&[5, 7][..]));
+}
+
+#[test]
 fn pages_give_text_charts_their_files() {
     let mut chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
     assert!(chart.document().resources.is_empty());

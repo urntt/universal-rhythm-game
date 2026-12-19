@@ -80,6 +80,8 @@ JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"]
 | `conversion.scorePlan(chartId?)` | 转换把原谱各音符变成了什么，JSON `{"chart", "origins", "paths"}`：`[note, source]` ID 对和每条星星路径的 Drag，交给 `keyJudge` 的 `sourceScore` 按原谱结算（D118）；判定线转圆环式时交给 `ringJudge` 的 `sourceScore`，合并成一个圆环音符的多个原谱音符各占一个 ID 对（D262）。需在 `takeChart()` 前调用 |
 | `conversion.slidePoints(chartId?)` | 圆环式转判定线后，每条星星路径转成的 Drag，JSON 数组 `[{"chart", "source", "track", "points"}]`：源星星的 ID、第几条路径（从 0 起）和按路径顺序排列的 Drag ID，交给 `keyJudge` 的 `slideGrade` 按原谱给星星评级（D116）。需在 `takeChart()` 前调用 |
 | `conversion.takeChart()` | 取出转换后的谱面，只能取一次 |
+| `chart.mediaPaths(chartId?)` | 当前难度引用的媒体路径，JSON 对象 `{music, illustration, video}`，引用为空或找不到对应资源时该值为 `null`。未指定难度取第一张。这里能查到路径并不保证已加载对应文件（D410） |
+| `chart.fileBytes(path)` | 根据相对路径精确查找已经载入的文件，返回独立的 `Uint8Array` 副本，缺少文件时返回 `undefined`。不读取外部路径。音视频可能很大，按需调用 |
 | `chart.files()` | 谱面持有的资源文件路径，JSON 数组，如 `["track.mp3"]`。转换后的谱面沿用原谱面的文件 |
 | `chart.setFile(path, bytes)`、`chart.removeFile(path)` | 交给谱面某个资源的文件内容，或去掉已有的内容（`removeFile` 返回是否有过）。`path` 相对于文档、用 `/` 分隔，不能是绝对路径或跳出文件夹。文档中没有资源用这个路径时，`track.*`、`bg.*`、`pv.*` 按 Simai 歌曲文件夹的约定成为音频、曲绘和视频，文件主名忽略 ASCII 大小写（文档里还没有同类或同 ID 的资源时），链接到每张还没有该资源的谱面；其他路径抛出异常。例如网页读入单独的 `maidata.txt` 后再交给库 `track.mp3`。这样新增资源算一步编辑，可以撤销，撤销后文件内容仍在 `files()` 中 |
 | `chart.edit(label, edits)` | 把 `edits` 作为名为 `label` 的一步编辑执行，返回新建音符和判定线的 ID（JSON 数组）。`edits` 是 JSON 数组，每项是 `urg_editor::Edit` 的序列化形式，如 `[{"edit": "remove_ring_note", "chart": "master", "id": 3}]`，完整结构见 JSON Schema [`schemas/editor/edits.schema.json`](../../schemas/editor/edits.schema.json)；任何一项失败时抛出异常，谱面不变。此后 `export`、`info`、`convert` 等都使用编辑后的文档，`diagnostics()` 仍是读取时的结果（D70） |

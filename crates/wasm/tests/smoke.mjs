@@ -182,6 +182,14 @@ assert.deepEqual(JSON.parse(chart.levels()), []);
 assert.throws(() => urg.Chart.read(simai, undefined, "Song"), /AstroDX package/);
 
 // Packages carry the resource files the chart holds, also through a conversion.
+const silent = urg.Chart.read(simai);
+assert.equal(silent.fileBytes("bg.png"), undefined);
+silent.setFile("bg.png", new Uint8Array());
+assert.deepEqual(silent.fileBytes("bg.png"), new Uint8Array());
+assert.equal(silent.removeFile("bg.png"), true);
+assert.equal(silent.fileBytes("bg.png"), undefined);
+assert.throws(() => silent.mediaPaths("nope"), /no chart/);
+silent.free();
 const song = urg.Chart.read(simai);
 song.setFile("track.ogg", new TextEncoder().encode("audio"));
 assert.deepEqual(JSON.parse(song.files()), ["track.ogg"]);

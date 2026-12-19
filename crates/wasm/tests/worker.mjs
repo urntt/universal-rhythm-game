@@ -29,6 +29,12 @@ export function checkWorker(urg, simai, rpe) {
     const stats = run({ op: "inspect", chart: "expert" });
     assert.equal(stats.duration, 13.4);
     assert.equal(stats.count, 32);
+    assert.deepEqual(stats.media, { music: file.name, illustration: null, video: null });
+    const song = run({ op: "music", chart: "expert" });
+    assert.equal(song.path, file.name);
+    assert.deepEqual(song.bytes, file.bytes);
+    song.bytes.fill(0);
+    assert.deepEqual(run({ op: "music" }).bytes, file.bytes, "the caller receives an independent copy");
     assert.equal(stats.density.reduce((total, value) => total + value, 0), stats.count);
     assert.ok(stats.density.length <= 101);
     fails({ op: "inspect", chart: "missing" }, /no chart/);
@@ -61,6 +67,7 @@ export function checkWorker(urg, simai, rpe) {
     const two = "&title=Two\n&first=0\n&inote_4=(120){4}1,2,E\n&inote_5=(120){4}1,2,3,4,E\n";
     run({ op: "open", bytes: encode(two) });
     assert.equal(run({ op: "inspect", chart: "master" }).count, 4);
+    fails({ op: "music" }, /No music/);
     const selected = run({ ...convert, chart: "master", pezFormat: "pec" });
     assert.equal(run(frame).right, undefined);
     assert.equal(run({ ...frame, chart: "master" }).right.field, "lines");
@@ -80,6 +87,10 @@ export function checkWorker(urg, simai, rpe) {
     doc.resources[0].path = "audio/music.ogg";
     const resolved = run({ ...nested, bytes: encode(JSON.stringify(doc)) });
     assert.deepEqual(resolved.files, ["audio/music.ogg"]);
+    assert.equal(run({ op: "music" }).path, "audio/music.ogg");
+    const archive = run({ op: "convert", to: "urc-archive" });
+    run({ op: "open", bytes: archive.bytes });
+    assert.deepEqual(run({ op: "music" }).bytes, file.bytes, "reopen the packaged audio");
     doc.resources[1].path = "alt/music.ogg";
     fails({ ...nested, bytes: encode(JSON.stringify(doc)) }, /Ambiguous resource/);
     fails(frame, /Open a chart/);

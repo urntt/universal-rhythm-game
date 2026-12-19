@@ -117,7 +117,8 @@ function inspect(source, chart) {
     try {
         // Bound the bucket count even for charts with very distant notes.
         const duration = Math.max(1, notes.end ?? 0);
-        return { duration, count: notes.count, density: notes.density(duration / 100) };
+        const media = JSON.parse(source.mediaPaths(chart));
+        return { duration, count: notes.count, density: notes.density(duration / 100), media };
     } finally {
         notes.free();
     }
@@ -188,6 +189,12 @@ export function createSession(urg) {
                 return { ok: true };
             }
             if (request.op === "inspect") return { ok: true, ...inspect(input.source, request.chart) };
+            if (request.op === "music") {
+                const { music } = JSON.parse(input.source.mediaPaths(request.chart));
+                const bytes = music == null ? undefined : input.source.fileBytes(music);
+                if (!bytes) throw new Error("No music loaded for this difficulty");
+                return { ok: true, path: music, bytes };
+            }
             if (request.op === "convert") {
                 discard();
                 const { answer, converted } = write(input, request);

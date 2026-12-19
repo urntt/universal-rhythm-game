@@ -737,6 +737,17 @@ pub struct RingRules<'a> {
     pub is_slide_skipping: Option<bool>,
 }
 
+/// Media paths referenced by one difficulty, whether or not the document holds the bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct MediaPaths<'a> {
+    /// The selected music track.
+    pub music: Option<&'a str>,
+    /// The selected cover art.
+    pub illustration: Option<&'a str>,
+    /// The selected background movie.
+    pub video: Option<&'a str>,
+}
+
 /// A chart read into memory, with the problems found while reading it.
 #[derive(Debug, Clone)]
 pub struct Chart {
@@ -2304,6 +2315,26 @@ impl Chart {
     /// resources name them.
     pub fn file_paths(&self) -> Vec<String> {
         self.files.keys().cloned().collect()
+    }
+
+    /// Resolves a difficulty's media IDs to document-relative paths. A missing reference has no path.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownChart`] when [`Chart::chart`] cannot select the requested difficulty.
+    pub fn media_paths(&self, chart: Option<&str>) -> Result<MediaPaths<'_>, ApiError> {
+        let chart = self.chart(chart)?;
+        let path = |id: &str| self.document().resource(id).map(|resource| resource.path.as_str());
+        Ok(MediaPaths {
+            music: chart.music.as_deref().and_then(path),
+            illustration: chart.illustration.as_deref().and_then(path),
+            video: chart.video.as_deref().and_then(path),
+        })
+    }
+
+    /// Borrows an already loaded resource by its exact document-relative path, without reading any external file.
+    pub fn file_bytes(&self, path: &str) -> Option<&[u8]> {
+        self.files.get(path).map(AsRef::as_ref)
     }
 
     /// Gives the chart the bytes of a resource file, such as the audio a page picked next to a `maidata.txt`,

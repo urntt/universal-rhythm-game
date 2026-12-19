@@ -2903,6 +2903,19 @@ impl JsChart {
         serde_json::to_string(&self.0.file_paths()).map_err(|error| js_error(&error.into()))
     }
 
+    /// The selected chart's music, illustration and video paths as JSON, with null for unresolved references.
+    #[wasm_bindgen(js_name = mediaPaths)]
+    pub fn media_paths(&self, chart: Option<String>) -> Result<String, JsError> {
+        let paths = self.0.media_paths(chart.as_deref()).map_err(|error| js_error(&error))?;
+        serde_json::to_string(&paths).map_err(|error| js_error(&error.into()))
+    }
+
+    /// An independent copy of the loaded bytes at this exact path, or undefined for a missing resource.
+    #[wasm_bindgen(js_name = fileBytes)]
+    pub fn file_bytes(&self, path: &str) -> Option<Vec<u8>> {
+        self.0.file_bytes(path).map(<[u8]>::to_vec)
+    }
+
     /// Gives the chart the bytes of a resource file at `path`, relative to the document. A file named `track.*`,
     /// `bg.*` or `pv.*` that no resource uses becomes the audio, cover or video of a chart without one.
     #[wasm_bindgen(js_name = setFile)]
