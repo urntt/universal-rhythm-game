@@ -26,6 +26,30 @@ fn diagnostics_json(diagnostics: &[Diagnostic]) -> Result<String, JsError> {
     serde_json::to_string(diagnostics).map_err(|error| js_error(&error.into()))
 }
 
+fn write_export(
+    chart: &crate::Chart,
+    format: &str,
+    id: Option<String>,
+    source: Option<&crate::Chart>,
+    pez_format: Option<String>,
+) -> Result<Export, JsError> {
+    let format = Format::parse(format).map_err(|error| js_error(&error))?;
+    let output = match pez_format {
+        None => chart.export_with_source(format, id, source),
+        Some(_) if format != Format::Pez => return Err(JsError::new("pezFormat requires a pez package")),
+        Some(name) => {
+            let encoding = urg_format_pez::ChartEncoding::from_id(&name)
+                .ok_or_else(|| JsError::new("unknown pezFormat, use rpe, pec, pgr or pbc"))?;
+            chart.export_pez(encoding, id, source)
+        }
+    };
+    let (bytes, diagnostics) = output.map_err(|error| js_error(&error))?;
+    Ok(Export {
+        bytes,
+        diagnostics: diagnostics_json(&diagnostics)?,
+    })
+}
+
 fn format_of(name: Option<String>) -> Result<Option<Format>, JsError> {
     name.map(|name| Format::parse(&name))
         .transpose()
@@ -2893,29 +2917,23 @@ impl JsChart {
     }
 
     /// Writes the chart in a format such as `rpe`. `chart` picks a chart by ID for formats that hold one. Packages
-    /// (`pez`, `adx`) include the resource files the chart holds.
-    pub fn export(&self, format: &str, chart: Option<String>) -> Result<Export, JsError> {
-        let format = Format::parse(format).map_err(|error| js_error(&error))?;
-        let (bytes, diagnostics) = self.0.export(format, chart).map_err(|error| js_error(&error))?;
-        Ok(Export {
-            bytes,
-            diagnostics: diagnostics_json(&diagnostics)?,
-        })
+    /// (`pez`, `adx`) include the resource files the chart holds. For `pez`, choose `rpe` (default), `pec`, `pgr`
+    /// or `pbc` as the last argument.
+    pub fn export(&self, format: &str, chart: Option<String>, pez_format: Option<String>) -> Result<Export, JsError> {
+        write_export(&self.0, format, chart, None, pez_format)
     }
 
     /// Writes the chart as a `pez` or `adx` package like [`JsChart::export`], storing `source`, the chart before
     /// conversion, in the package as `urg-source.json`, as `urg convert --keep-source` does.
     #[wasm_bindgen(js_name = exportWithSource)]
-    pub fn export_with_source(&self, format: &str, source: &JsChart, chart: Option<String>) -> Result<Export, JsError> {
-        let format = Format::parse(format).map_err(|error| js_error(&error))?;
-        let (bytes, diagnostics) = self
-            .0
-            .export_with_source(format, chart, Some(&source.0))
-            .map_err(|error| js_error(&error))?;
-        Ok(Export {
-            bytes,
-            diagnostics: diagnostics_json(&diagnostics)?,
-        })
+    pub fn export_with_source(
+        &self,
+        format: &str,
+        source: &JsChart,
+        chart: Option<String>,
+        pez_format: Option<String>,
+    ) -> Result<Export, JsError> {
+        write_export(&self.0, format, chart, Some(&source.0), pez_format)
     }
 
     /// Writes the chart and the resource files it holds as a `.urc` archive.

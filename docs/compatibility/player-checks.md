@@ -24,7 +24,7 @@ cp work/simai/bg.png work/rpe/illustration.png
 
 ## 生成输出
 
-每条命令都加了 `--report`，打开 HTML 报告可以看到转换中丢失或近似的内容和它们在源谱面中的位置。
+加了 `--report` 的命令会同时生成 HTML 转换报告。核对时也请保留终端里的格式写出诊断。
 
 ```bash
 # 原格式往返：写回原玩法，核对与原谱是否一致
@@ -41,13 +41,13 @@ urg convert work/simai --to pez -o out/simai-presentation.pez --strategy present
 urg convert work/rpe --to adx -o out/rpe-ring.adx --report out/rpe-ring.html
 urg convert work/rpe --to simai -o out/rpe-ring --report out/rpe-ring-simai.html
 
-# 其他判定线格式（D53、D54、D56）
-urg convert work/rpe --to pec -o out/rpe-pec
-urg convert work/rpe --to pgr -o out/rpe-pgr
-urg convert work/rpe --to pbc -o out/rpe-pbc
+# 同一张谱面使用其他编码，直接输出带资源的 Phira 谱面包（D397）
+urg convert work/rpe --to pez --pez-format pec -o out/rpe-pec.pez --report out/rpe-pec.html
+urg convert work/rpe --to pez --pez-format pgr -o out/rpe-pgr.pez --report out/rpe-pgr.html
+urg convert work/rpe --to pez --pez-format pbc -o out/rpe-pbc.pez --report out/rpe-pbc.html
 ```
 
-PEC、官方谱面和 PBC 的输出是带资源的文件夹。放进 Phira 时，可以把 `out/rpe.pez` 解压，加入其中一种谱面文件，在 `info.yml` 中把 `chart` 改为它的文件名、`format` 改为 `pec`、`pgr` 或 `pbc`，再重新压缩成 `.pez`。
+四个 `rpe*.pez` 谱面包均可直接交给 Phira 测试。它们的音频和曲绘相同，内嵌的谱面编码不同。检查目标格式的读回结果时不要加 `--keep-source`，否则 URG 会优先恢复原始谱面。
 
 ## 核对项目
 

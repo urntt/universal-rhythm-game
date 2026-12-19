@@ -142,11 +142,11 @@ PBC 读入后按判定线谱面处理，可写成 RPE、Phira 谱面包或 PBC�
 | 功能 | 类别 | 原格式往返 |
 | --- | --- | --- |
 | `.pez` 压缩包与解包后的文件夹、单一顶层文件夹 | 常规 | 完全支持 |
-| `info.yml` 的元数据、资源、偏移 | 常规 | 完全支持：偏移合并进谱面，写出时写在 `chart.json` 中 |
+| `info.yml` 的元数据、资源、偏移 | 常规 | 完全支持：偏移合并进包内的谱面文件 |
 | `info.txt`、`info.csv` 与无信息文件时的推断 | 常规 | 完全支持读取；写出时统一写 `info.yml` |
-| 判定线长度 `lineLength`、音符等比缩放 `noteUniformScale` | 复杂 | 完全支持：按 Phira 画出；包内谱面的线长与 RPE 不同时写成相应的 `lineLength`（D334、D335） |
+| 判定线长度 `lineLength`、音符等比缩放 `noteUniformScale` | 复杂 | 完全支持：按 Phira 画出；按目标格式的固有线长换算 `lineLength`，PBC 保留包原来的倍率（D334、D335、D397） |
 | 预览区间、宽高比、背景暗度等 Phira 设置 | 复杂 | 暂不支持：原样写回 |
-| 包内的 PEC、Phigros 官方 JSON 和 PBC 谱面 | 常规 | 支持读取，写回谱面包时改为 RPE |
+| 包内的 PEC、Phigros 官方 JSON 和 PBC 谱面 | 常规 | 支持读写，写出时默认 RPE，可用 `--pez-format` 选择包内格式。各编码的近似与限制同对应的单文件格式 |
 
 包内的 RPE、PEC、官方谱面和 PBC 按前几节处理，跨玩法转换与 RPE 相同。细节见 [Phira 谱面包兼容说明](pez.md)。
 

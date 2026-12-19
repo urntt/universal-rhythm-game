@@ -52,7 +52,7 @@ const RPE_HALF_HEIGHT: f64 = urg_urc::line::DEFAULT_CANVAS_HEIGHT / 2.0;
 
 /// How long Phira draws official judgment lines, in RPE canvas units: 5.75 half screen heights to each side, since
 /// Phira measures official lines against the screen's height.
-pub(crate) const LINE_LENGTH: f64 = 5.75 * 2.0 * RPE_HALF_HEIGHT;
+pub const LINE_LENGTH: f64 = 5.75 * 2.0 * RPE_HALF_HEIGHT;
 
 /// Phira moves a note `positionX × 2 × 9 / 160` half screen widths from the line's center.
 const NOTE_X_TO_SCREEN: f64 = 2.0 * 9.0 / 160.0;

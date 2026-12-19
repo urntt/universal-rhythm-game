@@ -24,7 +24,7 @@ use urg_converter::{Options, Report, Target};
 use urg_core::{Diagnostic, Severity};
 use urg_urc::{FormatError, package};
 
-use crate::load::{Format, Loaded, describe_path, is_stdio, load, load_level, save};
+use crate::load::{Destination, Format, Loaded, describe_path, is_stdio, load, load_level, save};
 use crate::naming::NameTemplate;
 
 #[derive(Debug, Parser)]
@@ -597,9 +597,8 @@ enum Command {
     Export {
         /// A URC archive, folder or `urc.json` file, or `-` for standard input.
         input: PathBuf,
-        /// The format to write.
-        #[arg(long)]
-        to: Format,
+        #[command(flatten)]
+        destination: Destination,
         /// The output file, a folder that also receives the resources, or `-` for standard output.
         #[arg(short, long)]
         output: PathBuf,
@@ -611,9 +610,8 @@ enum Command {
     Convert {
         /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
-        /// The format to write.
-        #[arg(long)]
-        to: Format,
+        #[command(flatten)]
+        destination: Destination,
         /// The output file, a folder that also receives the resources, or `-` for standard output.
         #[arg(short, long)]
         output: PathBuf,
@@ -750,9 +748,8 @@ enum BatchCommand {
         /// Chart files, chart folders, or folders to search recursively.
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
-        /// The format to write.
-        #[arg(long)]
-        to: Format,
+        #[command(flatten)]
+        destination: Destination,
         /// The folder that receives the converted charts.
         #[arg(short, long)]
         output: PathBuf,
@@ -1298,12 +1295,12 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             check_output(cli, output)?;
             let loaded = load_level(input, *format, level.as_deref())?;
             let mut diagnostics = loaded.diagnostics.clone();
-            diagnostics.extend(save(&loaded, &loaded.document, Format::Urc, output, None, None)?);
+            diagnostics.extend(save(&loaded, &loaded.document, Destination::URC, output, None, None)?);
             finish(cli, &diagnostics, None, Some(output.display().to_string()))
         }
         Command::Export {
             input,
-            to,
+            destination,
             output,
             chart,
         } => {
@@ -1311,12 +1308,19 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let loaded =
                 load(input, Some(Format::Urc)).context("export reads URC; use `urg convert` for other formats")?;
             let mut diagnostics = loaded.diagnostics.clone();
-            diagnostics.extend(save(&loaded, &loaded.document, *to, output, chart.clone(), None)?);
+            diagnostics.extend(save(
+                &loaded,
+                &loaded.document,
+                *destination,
+                output,
+                chart.clone(),
+                None,
+            )?);
             finish(cli, &diagnostics, None, Some(output.display().to_string()))
         }
         Command::Convert {
             input,
-            to,
+            destination,
             output,
             format,
             level,
@@ -1332,13 +1336,13 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             let loaded = load_level(input, *format, level.as_deref())?;
             let settings = conversion.settings(None, None)?;
-            let (mut document, converted) = adapt(&loaded, *to, *playfield, &settings.options())?;
+            let (mut document, converted) = adapt(&loaded, destination.to, *playfield, &settings.options())?;
             let mut diagnostics = loaded.diagnostics.clone();
-            diagnostics.extend(settings.mods().apply(&mut document, *to)?);
+            diagnostics.extend(settings.mods().apply(&mut document, destination.to)?);
             diagnostics.extend(save(
                 &loaded,
                 &document,
-                *to,
+                *destination,
                 output,
                 chart.clone(),
                 keep_source.then_some(&loaded.document),
@@ -1408,7 +1412,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 seed: *seed,
             };
             let loaded = load::generated(urg_editor::stress::stress(&settings)?);
-            let diagnostics = save(&loaded, &loaded.document, Format::Urc, output, None, None)?;
+            let diagnostics = save(&loaded, &loaded.document, Destination::URC, output, None, None)?;
             finish(cli, &diagnostics, None, Some(output.display().to_string()))
         }
         Command::Batch { command } => run_batch(cli, command),
@@ -1532,7 +1536,7 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
         }
         BatchCommand::Convert {
             inputs,
-            to,
+            destination,
             output,
             playfield,
             keep_source,
@@ -1546,7 +1550,7 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
             check_output_folder(output)?;
             let settings = conversion.settings(*existing, name.clone())?;
             let settings = batch::ConvertSettings {
-                to: *to,
+                destination: *destination,
                 output: output.clone(),
                 playfield: *playfield,
                 options: settings.options(),
@@ -1656,6 +1660,21 @@ fn main() -> ExitCode {
 
 fn run_cli() -> ExitCode {
     let cli = Cli::parse();
+    if let Command::Export { destination, .. }
+    | Command::Convert { destination, .. }
+    | Command::Batch {
+        command: BatchCommand::Convert { destination, .. },
+    } = &cli.command
+        && destination.pez_format.is_some()
+        && destination.to != Format::Pez
+    {
+        Cli::command()
+            .error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "--pez-format requires --to pez",
+            )
+            .exit();
+    }
     match run(&cli) {
         Ok(code) => code,
         Err(error) => {

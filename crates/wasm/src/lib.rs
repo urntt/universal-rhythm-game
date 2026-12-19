@@ -2413,25 +2413,7 @@ impl Chart {
         }
         let options = ExportOptions { chart };
         match format {
-            Format::Pez => {
-                let exported = urg_format_pez::export(self.document(), &options)?;
-                let mut diagnostics = exported.diagnostics;
-                let mut entries = vec![
-                    (urg_format_pez::CHART_FILE.to_owned(), exported.chart.into()),
-                    (urg_format_pez::INFO_FILE.to_owned(), exported.info.into()),
-                ];
-                self.add_resources(&mut entries, "", |resource| resource.path.clone(), &mut diagnostics);
-                if let Some(source) = source {
-                    let stored = self.stored_source(
-                        source,
-                        |resource| resource.path.clone(),
-                        Some(&exported.chart_id),
-                        &entries[..2],
-                    )?;
-                    entries.push((urg_urc::source::SOURCE_FILE.to_owned(), stored.into()));
-                }
-                Ok((zip(&entries)?, diagnostics))
-            }
+            Format::Pez => self.export_pez(urg_format_pez::ChartEncoding::default(), options.chart, source),
             Format::Adx => {
                 let exported = urg_format_adx::export(self.document(), &options)?;
                 let mut diagnostics = exported.diagnostics;
@@ -2463,6 +2445,38 @@ impl Chart {
                 }
             },
         }
+    }
+
+    /// Writes a Phira package with a selected chart encoding and optional embedded original.
+    /// The resource layout and source restoration match [`Chart::export_with_source`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selected chart cannot be encoded or the package cannot be written.
+    pub fn export_pez(
+        &self,
+        encoding: urg_format_pez::ChartEncoding,
+        chart: Option<String>,
+        source: Option<&Self>,
+    ) -> Result<(Vec<u8>, Vec<Diagnostic>), ApiError> {
+        let options = ExportOptions { chart };
+        let exported = urg_format_pez::export_with_encoding(self.document(), &options, encoding)?;
+        let mut diagnostics = exported.diagnostics;
+        let mut entries = vec![
+            (encoding.chart_file().to_owned(), exported.chart.into()),
+            (urg_format_pez::INFO_FILE.to_owned(), exported.info.into()),
+        ];
+        self.add_resources(&mut entries, "", |resource| resource.path.clone(), &mut diagnostics);
+        if let Some(source) = source {
+            let stored = self.stored_source(
+                source,
+                |resource| resource.path.clone(),
+                Some(&exported.chart_id),
+                &entries[..2],
+            )?;
+            entries.push((urg_urc::source::SOURCE_FILE.to_owned(), stored.into()));
+        }
+        Ok((zip(&entries)?, diagnostics))
     }
 
     /// Writes the document and the resource files the chart holds as a `.urc` archive, as `urg pack` does. A

@@ -93,7 +93,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 每个格式一个 crate，实现 `ChartFormat`。导入时尽量继续读取，把问题记为诊断，并为每个对象登记源位置；只有整个文件无法读取时才返回错误。源格式中 URC 不能表达的内容放进该格式自己的扩展命名空间，导出时写回。
 
-谱面包格式（Phira 的 `.pez` 和 AstroDX 的 `.adx`）不实现 `ChartFormat`，因为一个包除了谱面还有资源文件。`urg-format-pez` 自身不读写文件：`import` 接收包内的文件名列表和读取单个文件的函数，只读信息文件和谱面；`export` 返回 `info.yml` 和 `chart.json` 的内容。解压、写入资源和压缩由调用方完成，CLI 用 `urg_urc::package::extract` 安全地解压任意 zip。`urg-format-adx` 同样只接收文件名列表和读取函数，`export` 返回关卡文件夹名、`maidata.txt` 的内容和各资源在文件夹中的文件名。这样网页端也能读写内存中的压缩包（D59、D66）。
+谱面包格式（Phira 的 `.pez` 和 AstroDX 的 `.adx`）不实现 `ChartFormat`，因为一个包除了谱面还有资源文件。`urg-format-pez` 自身不读写文件：`import` 接收包内的文件名列表和读取单个文件的函数，只读信息文件和谱面；`export` 默认返回 `info.yml` 和 RPE `chart.json` 的内容。`export_with_encoding` 接受 `ChartEncoding`，通过 `chart_file()` 获取所选格式的包内文件名（D397）。解压、写入资源和压缩由调用方完成，CLI 用 `urg_urc::package::extract` 安全地解压任意 zip。`urg-format-adx` 同样只接收文件名列表和读取函数，`export` 返回关卡文件夹名、`maidata.txt` 的内容和各资源在文件夹中的文件名。这样网页端也能读写内存中的压缩包（D59、D66）。
 
 ### urg-converter
 

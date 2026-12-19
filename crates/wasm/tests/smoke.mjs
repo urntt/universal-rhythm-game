@@ -196,6 +196,17 @@ const kept = level.convert("lines").takeChart().exportWithSource("pez", level);
 const restored = urg.Chart.read(kept.bytes);
 assert.match(restored.diagnostics(), /urc\.source\.restored/);
 assert.throws(() => level.exportWithSource("rpe", level), /only pez and adx/);
+const convertedLines = level.convert("lines").takeChart();
+for (const format of ["rpe", "pec", "pgr", "pbc"]) {
+    const encoded = convertedLines.export("pez", undefined, format);
+    const imported = urg.Chart.read(encoded.bytes);
+    assert.deepEqual(JSON.parse(imported.files()), ["track.ogg"]);
+    const original = convertedLines.exportWithSource("pez", level, undefined, format);
+    assert.match(urg.Chart.read(original.bytes).diagnostics(), /urc\.source\.restored/);
+}
+assert.throws(() => convertedLines.export("pez", undefined, "simai"), /unknown pezFormat/);
+assert.throws(() => convertedLines.export("pbc", undefined, "pbc"), /pezFormat requires/);
+
 const packed = level.pack();
 assert.deepEqual(JSON.parse(packed.diagnostics), []);
 assert.deepEqual(JSON.parse(urg.Chart.read(packed.bytes).files()), ["track.ogg"]);

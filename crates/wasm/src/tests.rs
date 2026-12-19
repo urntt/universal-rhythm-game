@@ -300,6 +300,38 @@ fn file_in(archive: &[u8], name: &str) -> Vec<u8> {
 }
 
 #[test]
+fn each_phira_encoding_keeps_resource_bytes_and_hashes_the_file_it_actually_writes() {
+    use urg_format_pez::ChartEncoding;
+
+    let ring = Chart::read(
+        &zip_of(&[("Song/maidata.txt", SIMAI), ("Song/track.ogg", b"music")]),
+        None,
+    )
+    .expect("sample level");
+    let (lines, _) = ring
+        .convert(Target::Lines, &Options::default())
+        .expect("converted chart");
+    for encoding in ChartEncoding::ALL {
+        let (bytes, _) = lines.export_pez(encoding, None, None).expect("package writes");
+        let name = encoding.chart_file();
+        let mut names = names_in(&bytes);
+        names.sort();
+        assert_eq!(names, [name, "info.yml", "track.ogg"]);
+        assert_eq!(file_in(&bytes, "track.ogg"), b"music");
+        let info = String::from_utf8(file_in(&bytes, "info.yml")).expect("UTF-8 information file");
+        assert!(info.contains(&format!("format: {}\n", encoding.id())), "{info}");
+        let restored = Chart::read(&bytes, None).expect("written package");
+        assert!(restored.document().charts[0].lines.is_some());
+        let (kept, _) = lines
+            .export_pez(encoding, None, Some(&ring))
+            .expect("package with source");
+        let restored = Chart::read(&kept, None).expect("restored original");
+        assert!(restored.document().charts[0].ring.is_some());
+        assert!(restored.diagnostics().iter().any(|d| d.code == "urc.source.restored"));
+    }
+}
+
+#[test]
 fn packages_are_written_with_the_files_the_chart_holds() {
     let adx = zip_of(&[("Song/maidata.txt", SIMAI), ("Song/track.mp3", b"audio")]);
     let ring = Chart::read(&adx, None).expect("the package reads");

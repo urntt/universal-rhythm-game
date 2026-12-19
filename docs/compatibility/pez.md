@@ -34,15 +34,26 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 
 ## 偏移
 
-Phira 播放时把谱面偏移（RPE 的 `META.offset` 除以 1000）与信息文件的 `offset`（秒）相加。读取时两者合并为 URC 的谱面偏移；写出时整个偏移写进 `chart.json` 的 `META.offset`，`info.yml` 不写 `offset`，播放效果不变。
+Phira 把谱面偏移（如 RPE 的 `META.offset` 除以 1000）和信息文件的 `offset`（秒）相加。读取时两者合并为 URC 的谱面偏移。写出时把合并结果交给所选的谱面格式，`info.yml` 不再写 `offset`。精度限制与各格式直接导出相同。
 
 ## 写出
 
-- `urg convert … --to pez -o song.pez` 写成压缩包，`-o` 给出其他名称时写成解包后的文件夹，`-o -` 把压缩包写到标准输出。包内有 `info.yml`、`chart.json` 和谱面引用的资源，资源路径不变。
-- `info.yml` 按 Phira 的字段顺序写出，固定写 `chart: chart.json` 和 `format: rpe`。RPE 的判定线固定为 4000 个画布单位，所以判定线长度（如读自官方谱面或 PEC 的 5175、5278.5，再乘原包的 `lineLength` / 6）不是 4000 时，写成 `lineLength` = 6 × 长度 / 4000，Phira 画出的长度不变，也不报告 `rpe.export.line_length`（D334）。没有音频时报告 `pez.export.no_music`，Phira 无法播放这样的包。
-- 一个谱面包只放一张谱面。文档有多张谱面时写第一张有判定线玩法的谱面（或 `--chart` 指定的那张），并报告 `pez.export.one_chart`。
-- 资源名与 `chart.json` 或信息文件重名时报告 `pez.export.reserved_path`，该资源被覆盖。
-- 加 `--keep-source` 时，包内另有 `urg-source.json`，保存转换前的 URC 文档和 `chart.json`、`info.yml` 的哈希，格式见 [URC 规范](../specifications/urc/README.md#随其他格式的谱面包附带)。再次读取时，这两个文件都没变就恢复原文档（报告 `urc.source.restored`），例如 Simai 转来的谱面包读回后仍是圆环式谱面；任何一个被改过时照常读取包内的谱面，报告 `urc.source.outdated`。Phira 只读信息文件指定的文件，多出的 `urg-source.json` 不影响游玩，但还没有用 Phira 实际验证。
+`urg convert … --to pez -o song.pez` 写成 ZIP 压缩包，`-o` 给出其他路径时写成解包后的文件夹，`-o -` 把压缩包写到标准输出。包内有 `info.yml`、一张谱面和谱面引用的资源，资源路径不变。
+
+`export`、`convert` 和 `batch convert` 仅在 `--to pez` 时接受 `--pez-format`。省略时默认写 RPE，读取其他编码的包后要按原编码导出时也应显式选择。预演与实际打包调用同一编码器，单文件格式报告的近似与丢失仍会列出（D397）。这四个值与 [Phira 谱面格式枚举](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/info.rs#L6-L13)一致。
+
+| 选项值与 `info.yml` 的 `format` | `chart` 文件 | 未缩放的线长（画布单位） |
+| --- | --- | --- |
+| [`rpe`](rpe.md) | `chart.json` | 4000 |
+| [`pec`](pec.md) | `chart.pec` | 5278.5 |
+| [`pgr`](pgr.md) | `chart.json` | 5175，按 3:2 画布计算 |
+| [`pbc`](pbc.md) | `chart.pbc` | 由 PBC 自身的设置决定 |
+
+- RPE、PEC 和官方 JSON 在信息文件中用 `lineLength` 补偿单文件无法表达的线长。该值是 6 乘以原显示长度再除以目标的固有线长。PBC 自己记录线长，信息文件保留原包的缩放倍率。值为默认的 6 时省略。线长已由包表达的情况下不再报告单文件的线长丢失（D334）。
+- 一个包只放一张谱面。文档有多张谱面时写第一张有判定线玩法的谱面（或 `--chart` 指定的那张），并报告 `pez.export.one_chart`。没有音频时报告 `pez.export.no_music`，Phira 无法播放这样的包。
+- 资源名与所选的谱面文件或信息文件重名时报告 `pez.export.reserved_path`，包内该路径留给谱面或信息文件。
+- 加 `--keep-source` 时，包内另有 `urg-source.json`，保存转换前的 URC 文档和实际写出的谱面、`info.yml` 的哈希，格式见 [URC 规范](../specifications/urc/README.md#随其他格式的谱面包附带)。再次读取时，这两个文件都没变就恢复原文档（报告 `urc.source.restored`），例如 Simai 转来的谱面包读回后仍是圆环式谱面。任何一个被改过时照常读取包内的谱面，报告 `urc.source.outdated`。
+- Rust 使用 `urg_format_pez::export_with_encoding` 和 `ChartEncoding::chart_file()`，网页接口见 [WebAssembly](../architecture/wasm.md)。自动化已核对四种编码的写入与读回，尚未在真实播放器中逐项验证。
 
 ## 扩展字段
 

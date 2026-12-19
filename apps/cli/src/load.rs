@@ -73,6 +73,33 @@ impl Format {
     }
 }
 
+/// The outer output format and, for Phira packages, the encoding of the single chart inside it.
+#[derive(Debug, Clone, Copy, clap::Args)]
+pub struct Destination {
+    /// The format to write.
+    #[arg(long)]
+    pub to: Format,
+    /// The chart format inside a Phira package. Requires `--to pez`. Defaults to RPE.
+    #[arg(long, value_parser = pez_encodings())]
+    pub pez_format: Option<urg_format_pez::ChartEncoding>,
+}
+
+impl Destination {
+    /// The destination of commands that always write native URC.
+    pub const URC: Self = Self {
+        to: Format::Urc,
+        pez_format: None,
+    };
+}
+
+fn pez_encodings() -> impl clap::builder::TypedValueParser<Value = urg_format_pez::ChartEncoding> {
+    use clap::builder::{PossibleValuesParser, TypedValueParser};
+    use urg_format_pez::ChartEncoding;
+
+    PossibleValuesParser::new(ChartEncoding::ALL.map(ChartEncoding::id))
+        .try_map(|id: String| ChartEncoding::from_id(&id).ok_or("unknown Phira chart format"))
+}
+
 /// A document read from disk.
 pub struct Loaded {
     pub document: Document,
@@ -715,13 +742,21 @@ fn copy_resources(
 pub fn save(
     loaded: &Loaded,
     document: &Document,
-    format: Format,
+    destination: Destination,
     output: &Path,
     chart: Option<String>,
     source: Option<&Document>,
 ) -> Result<Vec<Diagnostic>> {
+    let format = destination.to;
     if format == Format::Pez {
-        return save_pez(loaded, document, output, chart, source);
+        return save_pez(
+            loaded,
+            document,
+            output,
+            chart,
+            source,
+            destination.pez_format.unwrap_or_default(),
+        );
     }
     if format == Format::Adx {
         return save_adx(loaded, document, output, chart, source);
@@ -828,8 +863,9 @@ fn save_pez(
     output: &Path,
     chart: Option<String>,
     source: Option<&Document>,
+    encoding: urg_format_pez::ChartEncoding,
 ) -> Result<Vec<Diagnostic>> {
-    let exported = urg_format_pez::export(document, &urg_urc::ExportOptions { chart })?;
+    let exported = urg_format_pez::export_with_encoding(document, &urg_urc::ExportOptions { chart }, encoding)?;
     let mut diagnostics = exported.diagnostics;
     let archive = is_stdio(output) || has_extension(output, "pez");
     let temp = tempfile::tempdir()?;
@@ -846,7 +882,7 @@ fn save_pez(
         |resource| resource.path.clone(),
         &mut diagnostics,
     )?;
-    fs::write(folder.join(urg_format_pez::CHART_FILE), &exported.chart)?;
+    fs::write(folder.join(encoding.chart_file()), &exported.chart)?;
     fs::write(folder.join(urg_format_pez::INFO_FILE), &exported.info)?;
     if let Some(source) = source {
         let stored = stored_source(
@@ -855,7 +891,7 @@ fn save_pez(
             |resource| resource.path.clone(),
             Some(&exported.chart_id),
             &[
-                (urg_format_pez::CHART_FILE, &exported.chart),
+                (encoding.chart_file(), &exported.chart),
                 (urg_format_pez::INFO_FILE, &exported.info),
             ],
         )?;

@@ -59,6 +59,68 @@ pub const EXTENSION_VERSION: u32 = 1;
 /// The file name of the chart that [`export`] writes.
 pub const CHART_FILE: &str = "chart.json";
 
+/// How the chart inside a Phira package is encoded. The package itself stays a ZIP archive or folder.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ChartEncoding {
+    /// Re:PhiEdit JSON, the default for new packages.
+    #[default]
+    Rpe,
+    /// PhiEdit text.
+    Pec,
+    /// Official Phigros JSON.
+    Pgr,
+    /// Phira binary.
+    Pbc,
+}
+
+impl ChartEncoding {
+    /// Supported values in the order used for the command-line and web interfaces.
+    pub const ALL: [Self; 4] = [Self::Rpe, Self::Pec, Self::Pgr, Self::Pbc];
+
+    /// Finds an encoding by the lowercase `format` value of Phira's information file.
+    #[must_use]
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|encoding| encoding.id() == id)
+    }
+
+    /// The value of `format` to write in the information file.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        self.adapter().id()
+    }
+
+    /// The path of the encoded chart relative to the package root.
+    #[must_use]
+    pub const fn chart_file(self) -> &'static str {
+        match self {
+            Self::Rpe | Self::Pgr => CHART_FILE,
+            Self::Pec => "chart.pec",
+            Self::Pbc => "chart.pbc",
+        }
+    }
+
+    fn adapter(self) -> &'static dyn ChartFormat {
+        match self {
+            Self::Rpe => &Rpe,
+            Self::Pec => &Pec,
+            Self::Pgr => &Pgr,
+            Self::Pbc => &Pbc,
+        }
+    }
+
+    /// Fixed-length formats need a compensating multiplier. PBC already stores the chart's own length,
+    /// so it only needs the existing package multiplier, including when the chart has zero length.
+    fn length_setting(self, document: &Document, chart: &urg_urc::Chart) -> f64 {
+        let native = match self {
+            Self::Rpe => urg_urc::line::DEFAULT_LINE_LENGTH,
+            Self::Pec => urg_format_pec::LINE_LENGTH,
+            Self::Pgr => urg_format_pgr::LINE_LENGTH,
+            Self::Pbc => return line_length_setting(document).unwrap_or(DEFAULT_LINE_LENGTH_SETTING),
+        };
+        DEFAULT_LINE_LENGTH_SETTING * line_length(document, chart) / native
+    }
+}
+
 /// The file name of the information file that [`export`] writes.
 pub const INFO_FILE: &str = "info.yml";
 
@@ -155,7 +217,7 @@ pub struct Imported {
 pub struct Exported {
     /// The contents of [`INFO_FILE`].
     pub info: Vec<u8>,
-    /// The contents of [`CHART_FILE`].
+    /// The chart bytes. Write them to [`ChartEncoding::chart_file`] using the selected encoding.
     pub chart: Vec<u8>,
     /// The ID of the chart that was written.
     pub chart_id: String,
@@ -258,10 +320,14 @@ pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -
         .ok_or_else(|| unreadable(format!("the chart file `{chart_file}` is missing"), &chart_file))?;
     // Phira trusts the information file's format and otherwise looks at the chart itself.
     let reader: &dyn ChartFormat = match format.as_deref() {
-        Some("rpe") => &Rpe,
-        Some("pec") => &Pec,
-        Some("pgr") => &Pgr,
-        Some("pbc") => &Pbc,
+        Some(format) => ChartEncoding::from_id(format)
+            .ok_or_else(|| {
+                unreadable(
+                    format!("`{format}` is not a chart format Phira reads; it reads rpe, pec, pgr and pbc"),
+                    &chart_file,
+                )
+            })?
+            .adapter(),
         None if Rpe.detect(&bytes) => &Rpe,
         None if Pgr.detect(&bytes) => &Pgr,
         None if Pec.detect(&bytes) => &Pec,
@@ -269,12 +335,6 @@ pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -
         None => {
             return Err(unreadable(
                 format!("`{chart_file}` is not an RPE, official Phigros, PEC or Phira binary chart"),
-                &chart_file,
-            ));
-        }
-        Some(format) => {
-            return Err(unreadable(
-                format!("`{format}` is not a chart format Phira reads; it reads rpe, pec, pgr and pbc"),
                 &chart_file,
             ));
         }
@@ -454,16 +514,42 @@ pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -
 ///
 /// Returns the errors of [`Rpe::export`]: no chart with a judgment line playfield, or an unknown chart ID.
 pub fn export(document: &Document, options: &ExportOptions) -> Result<Exported, FormatError> {
-    let exported = Rpe.export(document, options)?;
+    export_with_encoding(document, options, ChartEncoding::default())
+}
+
+/// Writes a Phira package's information file and chart in the chosen encoding.
+///
+/// Use [`ChartEncoding::chart_file`] for the chart path and [`INFO_FILE`] for the information file.
+/// The caller adds the resources. The offsets and the displayed judgment line length, including any original
+/// package scaling, are each applied once. Diagnostics from the chart writer are kept for other differences.
+///
+/// # Errors
+///
+/// Returns the chart writer's error if there is no matching chart or its data cannot be encoded, or an
+/// overflow if the line length cannot be represented by a finite multiplier.
+pub fn export_with_encoding(
+    document: &Document,
+    options: &ExportOptions,
+    encoding: ChartEncoding,
+) -> Result<Exported, FormatError> {
+    let exported = encoding.adapter().export(document, options)?;
     let mut diagnostics = exported.diagnostics;
     let chart = match &options.chart {
         Some(id) => document.chart(id),
         None => document.charts.iter().find(|chart| chart.lines.is_some()),
     }
     .ok_or_else(|| FormatError::NothingToExport("no chart has a judgment line playfield".into()))?;
-    // RPE lines are always 4000 units long, so the information file's `lineLength` carries the rest (D334).
-    let length = line_length(document, chart);
-    diagnostics.retain(|diagnostic| diagnostic.code != "rpe.export.line_length");
+    let setting = encoding.length_setting(document, chart);
+    if !setting.is_finite() {
+        return Err(FormatError::Overflow("package lineLength".into()));
+    }
+    // The package can express this difference, even when the bare chart cannot (D334).
+    diagnostics.retain(|diagnostic| {
+        !matches!(
+            diagnostic.code.as_str(),
+            "rpe.export.line_length" | "pec.export.line_length" | "pgr.export.line_length"
+        )
+    });
     if document.charts.len() > 1 {
         diagnostics.push(Diagnostic::warning(
             "pez.export.one_chart",
@@ -475,7 +561,7 @@ pub fn export(document: &Document, options: &ExportOptions) -> Result<Exported, 
             .map(|resource| Value::String(resource.path.clone()))
     };
     for resource in &document.resources {
-        if resource.path == CHART_FILE || INFO_FILES.contains(&resource.path.as_str()) {
+        if resource.path == encoding.chart_file() || INFO_FILES.contains(&resource.path.as_str()) {
             diagnostics.push(Diagnostic::warning(
                 "pez.export.reserved_path",
                 format!(
@@ -506,8 +592,8 @@ pub fn export(document: &Document, options: &ExportOptions) -> Result<Exported, 
     info.insert("charter".into(), chart.designer.clone().into());
     info.insert("composer".into(), document.metadata.artist.clone().into());
     info.insert("illustrator".into(), document.metadata.illustrator.clone().into());
-    info.insert("chart".into(), CHART_FILE.into());
-    info.insert("format".into(), "rpe".into());
+    info.insert("chart".into(), encoding.chart_file().into());
+    info.insert("format".into(), encoding.id().into());
     match path_of(chart.music.as_deref()) {
         Some(path) => {
             info.insert("music".into(), path);
@@ -526,7 +612,6 @@ pub fn export(document: &Document, options: &ExportOptions) -> Result<Exported, 
     if !document.metadata.tags.is_empty() {
         info.insert("tags".into(), document.metadata.tags.clone().into());
     }
-    let setting = DEFAULT_LINE_LENGTH_SETTING * length / urg_urc::line::DEFAULT_LINE_LENGTH;
     if let Some(setting) = Some(setting)
         .filter(|setting| (setting - DEFAULT_LINE_LENGTH_SETTING).abs() > 1e-9)
         .and_then(serde_json::Number::from_f64)
@@ -844,6 +929,122 @@ mod tests {
         let exported = export(&document, &ExportOptions::default()).unwrap();
         let info = std::str::from_utf8(&exported.info).unwrap();
         assert!(info.contains("holdPartialCover: true"), "{info}");
+    }
+
+    #[test]
+    fn all_package_encodings_keep_one_combined_offset_and_the_displayed_line_length() {
+        let imported = package(&[
+            (
+                "info.yml",
+                b"music: song.ogg\noffset: 0.15\nlineLength: 3\npreviewStart: 12\n",
+            ),
+            (CHART_FILE, CHART.as_bytes()),
+            ("song.ogg", b"music"),
+        ])
+        .unwrap();
+        let document = &imported.output.document;
+        let options = ExportOptions::default();
+        for (encoding, expected_file) in [
+            (ChartEncoding::Rpe, "chart.json"),
+            (ChartEncoding::Pec, "chart.pec"),
+            (ChartEncoding::Pgr, "chart.json"),
+            (ChartEncoding::Pbc, "chart.pbc"),
+        ] {
+            let exported = export_with_encoding(document, &options, encoding).unwrap();
+            assert_eq!(encoding.chart_file(), expected_file);
+            assert_eq!(ChartEncoding::from_id(encoding.id()), Some(encoding));
+            let info = std::str::from_utf8(&exported.info).unwrap();
+            assert!(info.contains(&format!("format: {}\n", encoding.id())), "{info}");
+            assert!(info.contains(&format!("chart: {expected_file}\n")), "{info}");
+            assert!(info.contains("previewStart: 12"), "{info}");
+            assert!(!info.contains("offset:"), "{info}");
+            assert!(!exported.diagnostics.iter().any(|d| d.code.ends_with(".line_length")));
+            assert!(encoding.adapter().detect(&exported.chart), "{encoding:?}");
+            let again = package(&[
+                (INFO_FILE, &exported.info),
+                (expected_file, &exported.chart),
+                ("song.ogg", b"music"),
+            ])
+            .unwrap();
+            assert_eq!(again.chart_file, expected_file);
+            let second = &again.output.document;
+            let chart = &second.charts[0];
+            assert_eq!(chart.timing.offset, Rational::new(1, 4).unwrap(), "{encoding:?}");
+            assert_eq!(chart.lines.as_ref().unwrap().lines[0].notes.len(), 1);
+            assert!((line_length(second, chart) - 2000.0).abs() < 0.001, "{encoding:?}");
+            assert_eq!(second.resources, document.resources);
+            let exact = encoding.adapter().export(document, &options).unwrap();
+            assert_eq!(exported.chart, exact.bytes);
+            assert_eq!(
+                exported.diagnostics,
+                exact
+                    .diagnostics
+                    .into_iter()
+                    .filter(|d| !d.code.ends_with(".line_length"))
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(ChartEncoding::from_id("simai"), None);
+        let default = export(document, &options).unwrap();
+        let rpe = export_with_encoding(document, &options, ChartEncoding::Rpe).unwrap();
+        assert_eq!((default.chart, default.info), (rpe.chart, rpe.info));
+    }
+
+    #[test]
+    fn binary_chart_length_and_package_scale_stay_separate() {
+        let mut document = package(&[(INFO_FILE, b"lineLength: 4.5\n"), (CHART_FILE, CHART.as_bytes())])
+            .unwrap()
+            .output
+            .document;
+        let encoding = ChartEncoding::Pbc;
+        for length in [0.0, 5192.0] {
+            document.charts[0].lines.as_mut().unwrap().line_length = length;
+            let options = ExportOptions::default();
+            let exported = export_with_encoding(&document, &options, encoding).unwrap();
+            let again = package(&[(INFO_FILE, &exported.info), (encoding.chart_file(), &exported.chart)]).unwrap();
+            let second = &again.output.document;
+            assert_eq!(line_length_setting(second), Some(4.5));
+            assert!((line_length(second, &second.charts[0]) - length * 0.75).abs() < 0.001);
+        }
+        document.charts[0].lines.as_mut().unwrap().line_length = f64::MAX;
+        assert!(matches!(
+            export(&document, &ExportOptions::default()),
+            Err(FormatError::Overflow(_))
+        ));
+    }
+
+    #[test]
+    fn a_reserved_file_depends_on_the_selected_chart_format() {
+        let mut document = package(&[("chart.json", CHART.as_bytes()), ("meta.ogg", b"")])
+            .unwrap()
+            .output
+            .document;
+        document.resources[0].path = "chart.pec".into();
+        let options = ExportOptions::default();
+        for encoding in ChartEncoding::ALL {
+            let output = export_with_encoding(&document, &options, encoding).unwrap();
+            assert_eq!(
+                output.diagnostics.iter().any(|d| d.code == "pez.export.reserved_path"),
+                encoding == ChartEncoding::Pec,
+            );
+        }
+    }
+
+    #[test]
+    fn a_standalone_binary_charts_hold_cover_is_kept_in_the_information_file() {
+        let mut document = package(&[(CHART_FILE, CHART.as_bytes())]).unwrap().output.document;
+        let mut settings = Map::new();
+        settings.insert(urg_format_pbc::PARTIAL_HOLD_COVER_KEY.into(), true.into());
+        document.charts[0].extensions.insert_object(
+            urg_format_pbc::FORMAT_ID,
+            urg_format_pbc::EXTENSION_VERSION,
+            settings,
+        );
+        for encoding in ChartEncoding::ALL {
+            let output = export_with_encoding(&document, &ExportOptions::default(), encoding).unwrap();
+            let info = std::str::from_utf8(&output.info).unwrap();
+            assert!(info.contains("holdPartialCover: true"), "{info}");
+        }
     }
 
     #[test]

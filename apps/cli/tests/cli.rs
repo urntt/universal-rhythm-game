@@ -1403,6 +1403,133 @@ fn zip_names(archive: &Path) -> Vec<String> {
 }
 
 #[test]
+fn phira_encodings_write_the_selected_chart_in_folders_archives_and_batch_previews() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = samples().join("rpe/features/chart.json");
+    let native = dir.path().join("native.json");
+    let imported = urg(&["import", path(&input), "-o", path(&native)]);
+    assert!(
+        imported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&imported.stderr)
+    );
+    for (format, filename) in [
+        ("rpe", "chart.json"),
+        ("pgr", "chart.json"),
+        ("pec", "chart.pec"),
+        ("pbc", "chart.pbc"),
+    ] {
+        let folder = dir.path().join(format);
+        let output = urg(&[
+            "export",
+            path(&native),
+            "--to",
+            "pez",
+            "--pez-format",
+            format,
+            "-o",
+            path(&folder),
+        ]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let info = fs::read_to_string(folder.join("info.yml")).unwrap();
+        assert!(info.contains(&format!("chart: {filename}\n")), "{info}");
+        assert!(info.contains(&format!("format: {format}\n")), "{info}");
+        assert!(folder.join(filename).is_file());
+        let output = urg(&[
+            "convert",
+            path(&input),
+            "--to",
+            "pez",
+            "--pez-format",
+            format,
+            "-o",
+            "-",
+        ]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let back = urg_with_stdin(&["info", "--json", "-"], &output.stdout);
+        assert!(back.status.success(), "{}", String::from_utf8_lossy(&back.stderr));
+        assert_eq!(json(&back)["source_format"], "pez");
+        let out = dir.path().join(format!("batch-{format}"));
+        let run = |extra: &[&str]| {
+            let mut args = vec![
+                "--json",
+                "batch",
+                "convert",
+                path(&input),
+                "--to",
+                "pez",
+                "--pez-format",
+                format,
+                "-o",
+                path(&out),
+            ];
+            args.extend_from_slice(extra);
+            let output = urg(&args);
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            json(&output)
+        };
+        let checked = run(&["--dry-run"]);
+        assert!(!out.exists());
+        let written = run(&[]);
+        assert_eq!(codes(&checked["jobs"][0]), codes(&written["jobs"][0]));
+        if format == "pbc" {
+            assert!(codes(&checked["jobs"][0]).contains(&"pbc.export.time_rounded".to_owned()));
+        }
+        assert!(zip_names(&out.join("chart.pez")).contains(&filename.to_owned()));
+    }
+}
+
+#[test]
+fn phira_embedded_source_tracks_the_selected_binary_instead_of_a_fixed_json_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = samples().join("simai/features");
+    let folder = dir.path().join("pez");
+    let output = urg(&[
+        "convert",
+        path(&input),
+        "--to",
+        "pez",
+        "--pez-format",
+        "pbc",
+        "--keep-source",
+        "-o",
+        path(&folder),
+    ]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(!folder.join("chart.json").exists());
+    let checked = || json(&urg(&["--json", "validate", path(&folder)]));
+    assert!(codes(&checked()).contains(&"urc.source.restored".to_owned()));
+    fs::copy(samples().join("pbc/features/chart.pbc"), folder.join("chart.pbc")).unwrap();
+    assert!(codes(&checked()).contains(&"urc.source.outdated".to_owned()));
+}
+
+#[test]
+fn pez_format_requires_a_phira_package_even_in_dry_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("never");
+    for command in [&["convert"][..], &["export"], &["batch", "convert", "--dry-run"]] {
+        let mut args = command.to_vec();
+        args.extend(["missing", "--to", "rpe", "--pez-format", "pbc", "-o", path(&out)]);
+        let output = urg(&args);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--pez-format requires --to pez"));
+        assert!(!out.exists());
+    }
+    let output = urg(&[
+        "convert",
+        "missing",
+        "--to",
+        "pez",
+        "--pez-format",
+        "simai",
+        "-o",
+        path(&out),
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!out.exists());
+}
+
+#[test]
 fn phira_packages_convert_in_and_out() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("Song");

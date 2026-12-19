@@ -25,6 +25,7 @@
 - D1 至 D394 已按编号分卷，保留每项的理由和原有状态。当前进展、验证缺口和待确认事项分别维护。
 - CLI 发布打包已改为逐文件验证（D395）。在 macOS arm64 实包中复现并修复旧文件混入，两次独立打包结果一致。Windows ZIP 与 tar.gz 的模拟测试通过。Windows 覆盖率测试产物曾被安全软件拦截，[原因待复核](development/security-alerts.md#已知观察)。
 - 修正 [Phira 包的长按遮挡设置](compatibility/pez.md#信息文件)在省略时的处理。独立 PBC 入包时保留启用状态（D396）。
+- CLI、Rust 与网页库可以[指定 Phira 包内谱面格式](compatibility/pez.md#写出)（D397），四种编码均有往返测试。待用真实播放器核对。
 
 ## 下一步从哪里继续
 

@@ -55,7 +55,7 @@ const RPE_HALF_WIDTH: f64 = urg_urc::line::DEFAULT_CANVAS_WIDTH / 2.0;
 const RPE_HALF_HEIGHT: f64 = urg_urc::line::DEFAULT_CANVAS_HEIGHT / 2.0;
 
 /// How long Phira draws PhiEditor judgment lines, in RPE canvas units: 3.91 half screen widths to each side.
-pub(crate) const LINE_LENGTH: f64 = 3.91 * 2.0 * RPE_HALF_WIDTH;
+pub const LINE_LENGTH: f64 = 3.91 * 2.0 * RPE_HALF_WIDTH;
 
 /// Turns a PEC line speed into an RPE one. Phira divides PEC speeds by 5.85 and multiplies RPE speeds by
 /// 10 / 45 / 0.83175, so one PEC unit is 5.85⁻¹ × 4.5 × 0.83175 = 0.83175 × 10 / 13 RPE units.

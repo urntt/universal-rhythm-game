@@ -41,7 +41,7 @@
 | --- | --- |
 | `format`、`version` | 固定为 `urg-source` 和 `1`，其他值视为无法读取 |
 | `chart` | 可选。目标格式一个包只放一张谱面时，写出的是哪一张；恢复时这张谱面排到最前，使默认选第一张的工具再次选中它 |
-| `files` | 写出这个包时 URG 生成的每个文件（相对于 `urg-source.json` 所在文件夹）及其 SHA-256，小写十六进制 |
+| `files` | 写出这个包时 URG 生成的每个文件（相对于 `urg-source.json` 所在文件夹）及其 SHA-256，小写十六进制。Phira 谱面包使用实际写出的 `chart.json`、`chart.pec` 或 `chart.pbc` 以及 `info.yml` |
 | `document` | 完整的 URC 文档。资源路径已改为这些资源在包内的位置 |
 
 读取时，`files` 中的文件全部存在且哈希不变才使用 `document`，并报告 `urc.source.restored`（提示）；有文件被其他工具改过或缺失时照常读取包内的谱面，报告 `urc.source.outdated`；无法读取时报告 `urc.source.invalid`。如何合并外部工具的修改仍待讨论。

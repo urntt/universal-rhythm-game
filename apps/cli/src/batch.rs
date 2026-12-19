@@ -13,7 +13,8 @@ use urg_core::Diagnostic;
 use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
 
 use crate::load::{
-    Format, Loaded, detect_file, extension_of, has_extension, is_pez_folder, load, load_level, save, simai_chart_in,
+    Destination, Format, Loaded, detect_file, extension_of, has_extension, is_pez_folder, load, load_level, save,
+    simai_chart_in,
 };
 use crate::naming::NameTemplate;
 use crate::{PlayfieldArg, adapt, describe, write_report};
@@ -322,7 +323,7 @@ pub struct BatchOutcome {
 
 /// The settings of `urg batch convert`.
 pub struct ConvertSettings {
-    pub to: Format,
+    pub destination: Destination,
     pub output: PathBuf,
     pub playfield: Option<PlayfieldArg>,
     pub options: Options,
@@ -367,7 +368,7 @@ impl ConvertSettings {
     /// What a job's output adds to its name: `.urc` for a URC archive, nothing for the folder that holds a Simai
     /// or RPE chart and its resources.
     fn output_suffix(&self) -> &'static str {
-        match self.to {
+        match self.destination.to {
             Format::Urc => ".urc",
             Format::Pez => ".pez",
             Format::Adx => ".adx",
@@ -606,7 +607,10 @@ pub fn convert_job(job: &Job, settings: &ConvertSettings, claimed: &mut HashSet<
         Ok(loaded) => loaded,
         Err(error) => return failed(&job.input, None, &error),
     };
-    let base = match settings.name.render(&job.name, &loaded.document.metadata, settings.to) {
+    let base = match settings
+        .name
+        .render(&job.name, &loaded.document.metadata, settings.destination.to)
+    {
         Ok(name) => settings.output.join(name),
         Err(error) => return failed(&job.input, None, &error),
     };
@@ -629,16 +633,16 @@ pub fn convert_job(job: &Job, settings: &ConvertSettings, claimed: &mut HashSet<
 
 fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &Claimed) -> Result<JobResult> {
     let output = &target.output;
-    let (mut document, report) = adapt(loaded, settings.to, settings.playfield, &settings.options)?;
+    let (mut document, report) = adapt(loaded, settings.destination.to, settings.playfield, &settings.options)?;
     let mut diagnostics = loaded.diagnostics.clone();
-    diagnostics.extend(settings.mods.apply(&mut document, settings.to)?);
+    diagnostics.extend(settings.mods.apply(&mut document, settings.destination.to)?);
     let mut report_path = None;
     let done = if settings.dry_run {
-        diagnostics.extend(check_export(&document, settings.to)?);
+        diagnostics.extend(check_export(&document, settings.destination)?);
         Status::Checked
     } else {
         let source = settings.keep_source.then_some(&loaded.document);
-        diagnostics.extend(write(loaded, &document, settings.to, output, source)?);
+        diagnostics.extend(write(loaded, &document, settings.destination, output, source)?);
         // Only URC output without `--playfield` skips the converter, and so has no report to write.
         if let (Some(kind), Some((target_style, report))) = (settings.reports, &report) {
             let path = with_suffix(&target.base, kind.suffix());
@@ -660,9 +664,12 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
 }
 
 /// Exports in memory, so a dry run finds the same problems as a real run without writing anything.
-fn check_export(document: &urg_urc::Document, to: Format) -> Result<Vec<Diagnostic>> {
+fn check_export(document: &urg_urc::Document, destination: Destination) -> Result<Vec<Diagnostic>> {
+    let to = destination.to;
     if to == Format::Pez {
-        return Ok(urg_format_pez::export(document, &urg_urc::ExportOptions::default())?.diagnostics);
+        let encoding = destination.pez_format.unwrap_or_default();
+        let exported = urg_format_pez::export_with_encoding(document, &urg_urc::ExportOptions::default(), encoding)?;
+        return Ok(exported.diagnostics);
     }
     if to == Format::Adx {
         return Ok(urg_format_adx::export(document, &urg_urc::ExportOptions::default())?.diagnostics);
@@ -709,10 +716,11 @@ fn charts_for(document: &urg_urc::Document, to: Format) -> Vec<Option<String>> {
 fn write(
     loaded: &Loaded,
     document: &urg_urc::Document,
-    to: Format,
+    destination: Destination,
     output: &Path,
     source: Option<&urg_urc::Document>,
 ) -> Result<Vec<Diagnostic>> {
+    let to = destination.to;
     if let Some(parent) = output.parent() {
         fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
     }
@@ -726,7 +734,7 @@ fn write(
             return save(
                 loaded,
                 document,
-                to,
+                destination,
                 output,
                 charts.into_iter().next().flatten(),
                 source,
@@ -737,7 +745,7 @@ fn write(
         return save(
             loaded,
             document,
-            to,
+            destination,
             output,
             charts.into_iter().next().flatten(),
             source,
@@ -745,12 +753,12 @@ fn write(
     }
     // Several charts: the first call writes the folder with the resources, then each chart gets a file named after
     // its ID, and the generic `chart.json`, `chart.pec`, `chart.pbc` or `chart.ma2` from the first call goes.
-    let mut diagnostics = save(loaded, document, to, output, None, source)?;
+    let mut diagnostics = save(loaded, document, destination, output, None, source)?;
     let generic = output.join(format!("chart.{extension}"));
     fs::remove_file(&generic).with_context(|| format!("cannot tidy {}", output.display()))?;
     for chart in charts.into_iter().flatten() {
         let file = output.join(format!("{}.{extension}", safe_file_name(&chart)));
-        diagnostics.extend(save(loaded, document, to, &file, Some(chart), None)?);
+        diagnostics.extend(save(loaded, document, destination, &file, Some(chart), None)?);
     }
     Ok(diagnostics)
 }
