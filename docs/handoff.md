@@ -52,6 +52,7 @@
 - D422 和 [RFC 0002](rfcs/0002-playfield-timing.md) 集中单一玩法的索引和时间比较。`urg_playback::timing::TimingProfile` 可复用于多次比较，`chart.notes(chartId?, field?)` 不传玩法时行为不变。
 - D423 `urg diff --timing` 已在 Windows 和 macOS 干净副本核对过。内置 Simai 表现优先转 PBC 的第 68 个起点和终点晚 0.5 毫秒，CLI 两端 JSON 相同，四项时间结果与 Wasm 一致。
 - D424 核对包已附 11 份写出前 URC 与时序结果，9 个包还核对了随附原谱的临时副本。原谱起点、判定音符、自动判定条数分别记录。实测记录仍须来自目标播放器。
+- D425 固定 CC0 测量网格和校验清单顺序。Windows、Mac mini 干净副本的 11 个文件指纹、`checks.json`、`SHA256SUMS` 与网页 `samples.json` 完全一致。Windows 旧版核对包的实测记录仍可按文件指纹关联。
 
 ## 下一步从哪里继续
 

@@ -216,11 +216,10 @@ def write_viewer(folder, data):
     for license_id in ("Apache-2.0", "MIT", "CC0-1.0", "CC-BY-4.0"):
         name = f"{license_id}.txt"
         shutil.copyfile(ROOT / "LICENSES" / name, folder / "LICENSES" / name)
-    sums = []
-    for path in sorted(folder.rglob("*")):
-        if path.is_file():
-            sums.append(f"{digest(path)}  {path.relative_to(folder).as_posix()}\n")
-    write_text(folder / "SHA256SUMS", "".join(sums))
+    # Preserve the original Windows kit order on every host. Native Path objects use host-specific ordering.
+    files = [path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()]
+    files.sort(key=lambda name: (name.lower().split("/"), name))
+    write_text(folder / "SHA256SUMS", "".join(f"{digest(folder / name)}  {name}\n" for name in files))
 
 
 def build(binary, output):

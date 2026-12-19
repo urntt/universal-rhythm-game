@@ -1,17 +1,24 @@
 """Draw an original 1350 by 900 calibration grid for checking centers, scale and cropping."""
 
+import argparse
+from hashlib import sha256
 from math import isqrt
+from pathlib import Path
 from struct import pack
 import zlib
+
+
+WIDTH, HEIGHT = 1350, 900
+GRID_SHA256 = "f0fb60d5785bfdcdb0b6ba0876f84a115b32bd85d3c12b36eb5d7c3ba22b171e"
 
 
 def chunk(name, data):
     return pack(">I", len(data)) + name + data + pack(">I", zlib.crc32(name + data))
 
 
-def grid_png():
+def pixels():
     # The center and every 45th unit fall on integer pixels in URG's chart coordinates.
-    width, height = 1350, 900
+    width, height = WIDTH, HEIGHT
     rows = bytearray()
     for y in range(height):
         dy = abs(y - height // 2)
@@ -36,5 +43,35 @@ def grid_png():
                     row[3 * start:3 * (start + span)] = b"\x31\x60\x71" * span
         rows.append(0)
         rows.extend(row)
-    header = pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+    return rows
+
+
+PNG_HEADER = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", pack(">IIBBBBB", WIDTH, HEIGHT, 8, 2, 0, 0, 0))
+PNG_END = chunk(b"IEND", b"")
+
+
+def png(compressed):
+    return PNG_HEADER + chunk(b"IDAT", compressed) + PNG_END
+
+
+def grid_png():
+    """Load the original compressed bytes so an identical picture yields the same review key on every host."""
+    data = Path(__file__).with_name("grid.png").read_bytes()
+    if sha256(data).hexdigest() != GRID_SHA256:
+        raise ValueError("calibration grid checksum mismatch")
+    # This fixture has one IDAT. Check its framing and every scanline against the procedural reference.
+    idat = data[len(PNG_HEADER):-len(PNG_END)]
+    compressed = idat[8:-4]  # Exclude the length, chunk type and CRC.
+    if data != png(compressed) or zlib.decompress(compressed) != pixels():
+        raise ValueError("calibration grid differs from the reference")
+    return data
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="New PNG path for comparison")
+    path = parser.parse_args().output
+    encoded = png(zlib.compress(pixels(), 9))
+    with path.open("xb") as target:
+        target.write(encoded)
+    print(f"{sha256(encoded).hexdigest()}  {path.name}")

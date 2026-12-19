@@ -12,6 +12,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 
 import build
+import grid
 from reference import CASES, TRACKS, at
 from verify import check_judgments, check_media, check_readback, check_saved_package, check_timing, files_in
 
@@ -31,6 +32,21 @@ class KitTests(unittest.TestCase):
 
     def parsed(self, name):
         return json.loads(self.runner.call("import", name, "-o", "-"))["charts"][0]
+
+    def test_grid_bytes_are_pinned_even_when_identical_pixels_have_a_different_encoding(self):
+        from zlib import compress
+
+        fixture = grid.grid_png()
+        other = grid.png(compress(grid.pixels(), 0))
+        self.assertNotEqual(fixture, other)
+        with patch.object(grid.zlib, "compress", return_value=b"other compression"):
+            self.assertEqual(grid.grid_png(), fixture)
+        with patch.object(Path, "read_bytes", return_value=other):
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                grid.grid_png()
+        with patch.object(grid, "pixels", return_value=b"changed"):
+            with self.assertRaisesRegex(ValueError, "differs from the reference"):
+                grid.grid_png()
 
     def test_existing_output_and_failed_build_keep_previous_files(self):
         old = (self.site / "checks.json").read_bytes()
@@ -83,6 +99,8 @@ class KitTests(unittest.TestCase):
         paths = {path.relative_to(self.site).as_posix(): path for path in self.site.rglob("*") if path.is_file()}
         del paths["SHA256SUMS"]
         self.assertEqual(len(sums), len(paths))
+        names = [line.split("  ", 1)[1] for line in sums]
+        self.assertEqual(names, sorted(names, key=lambda s: tuple(p.lower() for p in Path(s).parts)))
         for line in sums:
             checksum, name = line.split("  ", 1)
             self.assertEqual(checksum, sha256(paths.pop(name).read_bytes()).hexdigest())

@@ -68,7 +68,7 @@ python -B crates/wasm/examples/worker/bundle.py URG-Converter.html
 
 ## 播放器核对包
 
-在 Windows 的干净副本中用 Rust 1.100.1、Python 3.14.3 和 Node.js 22.21.0 验证。生成与自动检查用 Python 标准库，最后两项用 Node.js。Linux CI 验证生成与记录处理。如何放入外部播放器、核对拍点与填写记录见[播放器实测清单](../compatibility/player-checks.md)。
+在 Windows 的干净副本中用 Rust 1.100.1、Python 3.14.3 和 Node.js 22.21.0 验证。生成与自动检查用 Python 标准库，最后两项用 Node.js。Linux CI 验证生成与记录处理。Windows 与 macOS 在同一版本上生成的样例、核对数据和校验清单已逐字节核对（D425）。如何放入外部播放器、核对拍点与填写记录见[播放器实测清单](../compatibility/player-checks.md)。
 
 ```powershell
 cargo build --locked -p urg-cli
@@ -78,7 +78,7 @@ node --check tests/player-checks/viewer/app.js
 node --test tests/player-checks/reviews.test.cjs
 ```
 
-第二行生成的目录必须尚不存在。第三行另在临时目录构建并核对，支持通过 `URG_BIN` 指定其他 CLI。设置 `URG_CHECKS_JSON` 为生成的 `checks.json` 路径后，最后一行还会对照实际目录检查菜单是否有遗漏。校准信号的独立解码检查和再生成见[工具说明](../../tests/player-checks/README.md#重新生成音轨)。
+第二行生成的目录必须尚不存在。第三行另在临时目录构建并核对，支持通过 `URG_BIN` 指定其他 CLI。设置 `URG_CHECKS_JSON` 为生成的 `checks.json` 路径后，最后一行还会对照实际目录检查菜单是否有遗漏。定位网格的跨平台一致性见[核对网格](../../tests/player-checks/README.md#核对网格)。校准信号的独立解码检查和再生成见[工具说明](../../tests/player-checks/README.md#重新生成音轨)。
 
 ## 更新 URC Schema
 

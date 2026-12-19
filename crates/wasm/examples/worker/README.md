@@ -43,4 +43,4 @@
 
 构建、生成试用样谱、测试与启动本地服务器的命令见[开发指南](../../../../docs/development/README.md#网页转换示例)。直接打开源码目录的 `index.html` 无法加载模块 Worker。生成的 `pkg/` 不提交到仓库。实际操作见[中文手册](../../../../docs/user-guide.md#在浏览器中转换谱面)和 [English guide](../../../../docs/user-guide.md#convert-charts-in-the-browser)。
 
-页面代码按 MIT 或 Apache-2.0 授权。试用输入由 URG 贡献者制作，来自[测试样例](../../../../tests/samples/README.md)与[播放器核对包](../../../../tests/player-checks/README.md)，按 CC0-1.0 授权。生成器仅改用各格式的资源文件名并内嵌数据。
+页面代码按 MIT 或 Apache-2.0 授权。试用输入由 URG 贡献者制作，来自[测试样例](../../../../tests/samples/README.md)与[播放器核对包](../../../../tests/player-checks/README.md)，按 CC0-1.0 授权。生成器核对音频和[网格](../../../../tests/player-checks/README.md#核对网格)的字节摘要，改用各格式的资源文件名并内嵌数据。
