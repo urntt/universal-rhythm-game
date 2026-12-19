@@ -98,6 +98,8 @@ node --test tests/player-checks/reviews.test.cjs
 
 第二行生成的目录必须尚不存在。第三行另在临时目录构建并核对，支持通过 `URG_BIN` 指定其他 CLI。设置 `URG_CHECKS_JSON` 为生成的 `checks.json` 路径后，最后一行还会对照实际目录检查菜单是否有遗漏。定位网格的跨平台一致性见[核对网格](../../tests/player-checks/README.md#核对网格)。校准信号的独立解码检查和再生成见[工具说明](../../tests/player-checks/README.md#重新生成音轨)。
 
+[可选的外部解析复测](../compatibility/player-probes.md#在本地复测)直接使用 Phira 加载 PEZ，并用 MajSimai 的严格与宽松模式读取圆环式谱面。只需按上方命令即可完成仓库内的常规测试。
+
 ## 更新 URC Schema
 
 修改 `crates/urc` 或 `crates/core` 中会序列化的类型后，重新生成 Schema 并检查差异：

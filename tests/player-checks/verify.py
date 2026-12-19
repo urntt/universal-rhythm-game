@@ -68,11 +68,15 @@ def check_media(path, source, codec):
     for name in (song, cover):
         original = next(source.glob("*" + PurePosixPath(name).suffix))
         require(files[name] == original.read_bytes(), f"{path}: changed media {name}")
-    # ZIP timestamps are irrelevant. Tie observations to the exact names and bytes presented to the player.
-    fingerprint = sha256()
+    return chart, fingerprint(files)
+
+
+def fingerprint(files):
+    """Tie observations to the exact names and bytes presented to the player, ignoring ZIP timestamps."""
+    digest = sha256()
     for name in sorted(files):
-        fingerprint.update(name.encode("utf-8") + b"\0" + sha256(files[name]).digest())
-    return chart, fingerprint.hexdigest()
+        digest.update(name.encode("utf-8") + b"\0" + sha256(files[name]).digest())
+    return digest.hexdigest()
 
 
 def seconds(timing, beat):
@@ -94,10 +98,16 @@ def hold_end(timing, note, start):
     if "end_beat" in note:
         return seconds(timing, Fraction(note["end_beat"]))
     duration = note["duration"]
+    if "beats" in duration:
+        return seconds(timing, Fraction(note["beat"]) + Fraction(duration["beats"]))
+    return start + fixed_seconds(duration)
+
+
+def fixed_seconds(duration):
     if "seconds" in duration:
-        return start + Fraction(duration["seconds"])
+        return Fraction(duration["seconds"])
     tempo = duration["fixed_tempo"]
-    return start + Fraction(tempo["beats"]) * 60 / Fraction(tempo["bpm"])
+    return Fraction(tempo["beats"]) * 60 / Fraction(tempo["bpm"])
 
 
 def check_layout(track, codec, ring, notes, fake, limit):

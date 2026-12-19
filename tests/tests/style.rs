@@ -7,9 +7,9 @@ use urg_tests::{project_files, root};
 const MAX_LINE_LENGTH: usize = 120;
 
 /// Extensions of the files whose style the guide sets.
-const CODE: [&str; 18] = [
+const CODE: [&str; 19] = [
     "rs", "mjs", "js", "ts", "toml", "yml", "yaml", "wgsl", "glsl", "lua", "c", "cpp", "h", "py", "sh", "html", "css",
-    "hbs",
+    "hbs", "cs",
 ];
 
 /// What is wrong with the style of one file's text, one entry per problem.

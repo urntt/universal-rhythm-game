@@ -1,6 +1,7 @@
 """Exercise the complete player check kit with a local build of urg."""
 
 from copy import deepcopy
+from fractions import Fraction
 from hashlib import sha256
 import json
 import os
@@ -13,8 +14,50 @@ from xml.etree import ElementTree
 
 import build
 import grid
+import probe
 from reference import CASES, TRACKS, at
 from verify import check_judgments, check_media, check_readback, check_saved_package, check_timing, files_in
+
+
+class ProbeTests(unittest.TestCase):
+    def test_each_note_and_its_side_position_and_release_are_checked(self):
+        key = (0, "hold", True, False)
+        original = [(key, 1.0, 1.5, -100.0), (key, 1.0, 1.5, 100.0)]
+        self.assertEqual(probe.compare_notes(original, original[::-1], 0.001)["events"], 2)
+        for wrong in (
+            [],
+            [original[0]],
+            [original[1], original[1]],
+            [original[0], ((0, "hold", False, False), 1.0, 1.5, 100.0)],
+            [original[0], (key, 1.0, 1.6, 100.0)],
+            [original[0], (key, 1.0, 1.5, float("nan"))],
+        ):
+            with self.assertRaises(ValueError):
+                probe.compare_notes(original, wrong, 0.001)
+
+    def test_following_a_tempo_change_differs_from_a_fixed_tempo(self):
+        timing = {"offset": "1/2", "tempo": [{"beat": "0", "bpm": "120"}, {"beat": "2", "bpm": "60"}]}
+        note = {"beat": "1", "duration": {"beats": "2"}}
+        self.assertEqual(probe.hold_end(timing, note, 1), Fraction(5, 2))
+        note["duration"] = {"fixed_tempo": {"beats": "2", "bpm": "120"}}
+        self.assertEqual(probe.hold_end(timing, note, 1), 2)
+        note["duration"] = {"seconds": "1/2"}
+        self.assertEqual(probe.hold_end(timing, note, 1), Fraction(3, 2))
+
+    def test_slide_starts_are_chart_times_and_stars_are_separate(self):
+        path = {"wait": {"seconds": "1/2"}, "duration": {"total": {"seconds": "1/4"}}}
+        star = {"type": "slide", "key": 2, "beat": "2", "head": {"kind": "star"}, "tracks": [path, path]}
+        chart = {"timing": {"offset": "1/2", "tempo": [{"beat": "0", "bpm": "120"}]}, "ring": {"notes": [star]}}
+        notes = list(probe.ring_notes(chart))
+        self.assertEqual([n[0][0] for n in notes], ["tap", "slide", "slide"])
+        self.assertEqual([n[1:3] for n in notes], [(1.5, 1.5), (2.0, 2.25), (2.0, 2.25)])
+
+    def test_empty_or_disagreeing_parser_modes_are_failures(self):
+        strict = {"strict": True, "charts": [], "offset": 0}
+        loose = dict(strict, strict=False)
+        for result in ([strict], [strict, loose], [strict, dict(loose, offset=1)]):
+            with self.assertRaises(ValueError):
+                probe.simai_result({}, "simai", result)
 
 
 class KitTests(unittest.TestCase):
@@ -47,6 +90,12 @@ class KitTests(unittest.TestCase):
         with patch.object(grid, "pixels", return_value=b"changed"):
             with self.assertRaisesRegex(ValueError, "differs from the reference"):
                 grid.grid_png()
+
+    def test_probes_skip_changed_inputs_before_launching_any_program(self):
+        case = dict(self.data["cases"][0], fingerprint="0" * 64)
+        with patch("probe.run") as launch, self.assertRaisesRegex(ValueError, "differ"):
+            probe.check_case(self.site, case, Path("unused"), None)
+        launch.assert_not_called()
 
     def test_existing_output_and_failed_build_keep_previous_files(self):
         old = (self.site / "checks.json").read_bytes()
