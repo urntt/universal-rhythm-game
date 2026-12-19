@@ -117,6 +117,7 @@ jobs:
           python3 -B -m unittest discover -s crates/wasm/examples/worker
           for module in crates/wasm/examples/worker/*.mjs; do node --check "$module"; done
           node --test crates/wasm/tests/converter.test.mjs crates/wasm/tests/web-worker.test.mjs
+          node --test crates/wasm/tests/player.test.mjs
 
   coverage:
     name: Coverage report

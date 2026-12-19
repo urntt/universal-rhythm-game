@@ -6,7 +6,7 @@
 | --- | --- |
 | `index.html`、`style.css`、`app.mjs` | 中英文页面、难度和 ADX 曲目切换、取消任务与下载 |
 | `client.mjs`、`model.mjs` | Worker 消息配对、定位请求合并、格式与选项约束、可移植文件名 |
-| `player.mjs` | 以单调时钟静音预览，启用音乐后跟随音轨位置 |
+| `player.mjs` | 静音时和短音轨结束后使用单调时钟，回到音轨内继续跟随音乐。加载期间暂停会取消自动续播（D428） |
 | `report.mjs`、`messages.mjs` | 分类和分页查看诊断，常见问题有中文概要和完整原文 |
 | `samples.py` | 根据 CC0 样谱和校准媒体生成浏览器试用数据 |
 | `worker.mjs` | Worker 入口，加载 WebAssembly 后逐个处理页面发来的请求 |

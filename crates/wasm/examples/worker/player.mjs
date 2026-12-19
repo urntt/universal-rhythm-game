@@ -2,7 +2,8 @@
 // audio is active. In silent mode anchor each play, seek or speed change to a monotonic timestamp.
 import { clock } from "./model.mjs";
 
-export function createPlayer({ $, t, render, music }) {
+export function createPlayer({ $, t, render, music, env = globalThis }) {
+    const { document, performance } = env;
     let position = 0;
     let duration = 0;
     let anchor = 0;
@@ -11,6 +12,8 @@ export function createPlayer({ $, t, render, music }) {
     let audio;
     let hasMusic = false;
     let loading = false;
+    let resumeAfterLoad = false;
+    let silentTail = false;
     let epoch = 0;
 
     function label(id, caption, icon) {
@@ -53,14 +56,17 @@ export function createPlayer({ $, t, render, music }) {
 
     function pause() {
         playing = false;
+        resumeAfterLoad = false;
         audio?.pause();
-        cancelAnimationFrame(animation);
+        env.cancelAnimationFrame(animation);
         labels();
     }
 
     function removeAudio() {
         if (!audio) return;
         audio.onerror = null;
+        audio.onloadedmetadata = null;
+        silentTail = false;
         audio.pause();
         URL.revokeObjectURL(audio.src);
         audio.removeAttribute("src");
@@ -76,23 +82,40 @@ export function createPlayer({ $, t, render, music }) {
         labels();
     }
 
+    function alignAudio() {
+        if (!audio) return;
+        const track = audio;
+        silentTail = position >= track.duration;
+        if (silentTail) {
+            track.pause();
+            return;
+        }
+        track.currentTime = position;
+        if (playing && track.paused) {
+            track.play().catch((error) => {
+                if (track === audio && error.name !== "AbortError") soundError();
+            });
+        }
+    }
+
     function tick() {
         if (!playing) return;
-        if (audio?.ended) {
-            // A short clip must not make later chart events unreachable.
-            removeAudio();
+        if (audio?.ended && !silentTail) {
+            // Keep a short track available for a later seek. Start the silent clock at the actual clip end.
+            position = Math.min(duration, Math.max(position, audio.currentTime));
+            silentTail = true;
             startClock();
-            labels();
         }
-        show(audio ? audio.currentTime : (performance.now() - anchor) * rate() / 1000);
+        if (!audio || silentTail) show((performance.now() - anchor) * rate() / 1000);
+        else if (audio.readyState) show(audio.currentTime);
         if (position >= duration) pause();
-        else animation = requestAnimationFrame(tick);
+        else animation = env.requestAnimationFrame(tick);
     }
 
     function seek(at) {
         show(at);
         startClock();
-        if (audio) audio.currentTime = position;
+        alignAudio();
     }
 
     function toggle() {
@@ -102,13 +125,8 @@ export function createPlayer({ $, t, render, music }) {
         playing = true;
         labels();
         startClock();
-        if (audio) {
-            const current = audio;
-            audio.play().catch((error) => {
-                if (current === audio && error.name !== "AbortError") soundError();
-            });
-        }
-        animation = requestAnimationFrame(tick);
+        alignAudio();
+        animation = env.requestAnimationFrame(tick);
     }
 
     async function toggleAudio() {
@@ -116,6 +134,7 @@ export function createPlayer({ $, t, render, music }) {
         const active = playing;
         const generation = epoch;
         pause();
+        resumeAfterLoad = active;
         $("mediaError").hidden = true;
         if (audio) {
             removeAudio();
@@ -125,12 +144,13 @@ export function createPlayer({ $, t, render, music }) {
             try {
                 const { bytes } = await music();
                 if (generation !== epoch) return;
-                const track = new Audio();
+                const track = new env.Audio();
                 audio = track;
                 track.onerror = () => { if (track === audio) soundError(); };
+                track.onloadedmetadata = () => { if (track === audio) alignAudio(); };
                 track.src = URL.createObjectURL(new Blob([bytes]));
-                track.playbackRate = rate();
-                track.currentTime = position;
+                track.defaultPlaybackRate = track.playbackRate = rate();
+                alignAudio();
             } catch {
                 if (generation === epoch) soundError();
             } finally {
@@ -139,7 +159,8 @@ export function createPlayer({ $, t, render, music }) {
         }
         if (generation !== epoch) return;
         labels();
-        if (active && !document.hidden) toggle();
+        if (resumeAfterLoad && !document.hidden) toggle();
+        resumeAfterLoad = false;
     }
 
     function load(stats, at = 0, available = false) {
@@ -187,7 +208,7 @@ export function createPlayer({ $, t, render, music }) {
     $("seek").oninput = () => seek(Number($("seek").value));
     $("speed").onchange = () => {
         startClock();
-        if (audio) audio.playbackRate = rate();
+        if (audio) audio.defaultPlaybackRate = audio.playbackRate = rate();
     };
     document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
     document.addEventListener("keydown", (event) => {

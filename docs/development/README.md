@@ -49,10 +49,11 @@ wasm-bindgen --target web --out-dir crates/wasm/examples/worker/pkg \
     target/wasm32-unknown-unknown/wasm-release/urg_wasm.wasm
 python -B crates/wasm/examples/worker/samples.py
 node --test crates/wasm/tests/converter.test.mjs crates/wasm/tests/web-worker.test.mjs
+node --test crates/wasm/tests/player.test.mjs
 python -m http.server --bind 127.0.0.1 --directory crates/wasm/examples/worker 8000
 ```
 
-在浏览器打开 `http://127.0.0.1:8000/`，按[浏览器转换说明](../user-guide.md#在浏览器中转换谱面)操作。用完后在终端按 Ctrl+C 停止本地服务器。样谱生成器校验两段 CC0 音轨后写入 `pkg/samples.json`，不会修改样谱源文件。测试使用 Node.js 工作线程载入真实的 Web 模块和绑定，核对全部目标格式与媒体读回。它不操作浏览器界面。
+在浏览器打开 `http://127.0.0.1:8000/`，按[浏览器转换说明](../user-guide.md#在浏览器中转换谱面)操作。用完后在终端按 Ctrl+C 停止本地服务器。样谱生成器校验两段 CC0 音轨后写入 `pkg/samples.json`，不会修改样谱源文件。测试使用 Node.js 工作线程载入真实的 Web 模块和绑定，核对全部目标格式与媒体读回。`player.test.mjs` 在可控的媒体和动画帧时钟下检查播放、暂停、定位与音轨切换。两组测试均不操作浏览器界面。
 
 ### 单文件离线版
 
