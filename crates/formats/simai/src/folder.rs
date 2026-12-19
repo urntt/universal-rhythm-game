@@ -33,6 +33,15 @@ pub const RESOURCES: [(&str, &str, ResourceKind); 3] = [
     ("pv", "video", ResourceKind::Video),
 ];
 
+/// Whether a single file name matches a Simai media stem such as `track`.
+/// Both folder imports and files supplied individually by a web page follow the ASCII case rule.
+pub fn matches_resource(name: &str, stem: &str) -> bool {
+    !name.contains(['/', '\\'])
+        && name
+            .rsplit_once('.')
+            .is_some_and(|(base, ext)| !ext.is_empty() && base.eq_ignore_ascii_case(stem))
+}
+
 /// Adds the audio, cover and video among `names` to `document` and links them to every chart.
 ///
 /// `names` are the file names in the song folder, without folders. For each kind, a name whose stem matches and
@@ -41,18 +50,11 @@ pub const RESOURCES: [(&str, &str, ResourceKind); 3] = [
 /// `simai.missing_music`.
 pub fn attach_resources(document: &mut Document, names: &[String], diagnostics: &mut Vec<Diagnostic>) {
     for (stem, id, kind) in RESOURCES {
-        let mut matching: Vec<&String> = names
+        let matching = names
             .iter()
-            .filter(|name| {
-                let path = Path::new(name.as_str());
-                path.file_stem()
-                    .and_then(|s| s.to_str())
-                    .is_some_and(|s| s.eq_ignore_ascii_case(stem))
-                    && path.extension().is_some()
-            })
-            .collect();
-        matching.sort_by_key(|name| (!name.starts_with(&format!("{stem}.")), *name));
-        let Some(name) = matching.first() else {
+            .filter(|name| matches_resource(name, stem))
+            .min_by_key(|name| (!name.starts_with(stem), *name));
+        let Some(name) = matching else {
             if kind == ResourceKind::Music {
                 diagnostics.push(Diagnostic::warning(
                     "simai.missing_music",
@@ -65,7 +67,7 @@ pub fn attach_resources(document: &mut Document, names: &[String], diagnostics: 
             rights: None,
             id: id.into(),
             kind,
-            path: (*name).clone(),
+            path: name.clone(),
             extensions: Default::default(),
         });
         for chart in &mut document.charts {
@@ -123,6 +125,23 @@ mod tests {
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn media_names_are_single_files_with_an_extension() {
+        for valid in ["Track.OGG", "track.mp3", "TRACK.wav"] {
+            assert!(matches_resource(valid, "track"));
+        }
+        for invalid in [
+            "track",
+            "track.",
+            "track.ogg.bak",
+            "nested/Track.ogg",
+            "track.iso/file",
+            r"track.iso\file",
+        ] {
+            assert!(!matches_resource(invalid, "track"));
+        }
     }
 
     #[test]

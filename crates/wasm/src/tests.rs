@@ -373,6 +373,31 @@ fn packages_are_written_with_the_files_the_chart_holds() {
 }
 
 #[test]
+fn loose_media_use_the_simai_folder_case_rules_without_claiming_other_paths() {
+    let mut chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
+    for path in ["nested/Track.mp3", "Track.mp3.bak", "TRACK", "music.ogg"] {
+        assert!(matches!(chart.set_file(path, vec![1]), Err(ApiError::UnusedFile(_))));
+    }
+    for path in ["Track.OGG", "BG.PNG", "pV.mp4"] {
+        chart
+            .set_file(path, path.as_bytes().to_vec())
+            .expect("a Simai media file");
+    }
+    assert_eq!(chart.file_paths(), ["BG.PNG", "Track.OGG", "pV.mp4"]);
+    assert!(matches!(
+        chart.set_file("track.mp3", vec![2]),
+        Err(ApiError::UnusedFile(_))
+    ));
+    let (package, warnings) = chart.export(Format::Adx, None).expect("ADX");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let imported = Chart::read(&package, None).expect("read exported ADX");
+    let root = &imported.package().expect("ADX").root;
+    for (path, original) in [("track.OGG", "Track.OGG"), ("bg.PNG", "BG.PNG"), ("pv.mp4", "pV.mp4")] {
+        assert_eq!(file_in(&package, &format!("{root}{path}")), original.as_bytes());
+    }
+}
+
+#[test]
 fn pages_give_text_charts_their_files() {
     let mut chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
     assert!(chart.document().resources.is_empty());

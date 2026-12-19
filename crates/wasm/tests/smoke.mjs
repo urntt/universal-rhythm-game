@@ -473,6 +473,25 @@ const badPez = handle(urg, { bytes: rpe, to: "urc-archive", pezFormat: "pbc" });
 assert.equal(badPez.ok, false);
 assert.match(badPez.error, /pezFormat requires/);
 
+// Keeping the original is independent of converting the playfield.
+for (const [bytes, to] of [[simai, "adx"], [rpe, "pez"]]) {
+    const kept = handle(urg, { bytes, to, keepSource: true });
+    assert.equal(kept.ok, true, kept.error);
+    const restored = urg.Chart.read(kept.bytes);
+    assert.match(restored.diagnostics(), /urc\.source\.restored/);
+    restored.free();
+}
+for (const to of ["simai", "urc-archive"]) {
+    const unsupported = handle(urg, { bytes: simai, to, keepSource: true });
+    assert.equal(unsupported.ok, false);
+    assert.match(unsupported.error, /keepSource/);
+}
+const mixedCase = handle(urg, { bytes: simai, files: { "Track.OGG": new Uint8Array([1, 2]) }, to: "adx" });
+assert.equal(mixedCase.ok, true, mixedCase.error);
+const mixedLevel = urg.Chart.read(mixedCase.bytes);
+assert.deepEqual(JSON.parse(mixedLevel.files()), ["track.OGG"]);
+mixedLevel.free();
+
 const archive = handle(urg, { bytes: rpe, to: "urc-archive" });
 assert.equal(archive.ok, true, archive.error);
 assert.equal(urg.detectFormat(archive.bytes), "urc");

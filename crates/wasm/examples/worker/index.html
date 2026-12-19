@@ -51,6 +51,11 @@ const worker = new Worker("./worker.mjs", { type: "module" });
 const $ = (id) => document.getElementById(id);
 const bytesOf = async (file) => new Uint8Array(await file.arrayBuffer());
 
+$("to").addEventListener("change", () => {
+    $("keep").disabled = !["pez", "adx"].includes($("to").value);
+    if ($("keep").disabled) $("keep").checked = false;
+});
+
 $("form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const chart = $("chart").files[0];

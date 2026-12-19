@@ -8,7 +8,7 @@
 | `worker.mjs` | Worker 入口，加载 WebAssembly 后逐个处理页面发来的请求 |
 | `convert.mjs` | 处理一个请求的全部步骤；CI 的 Node.js 冒烟测试直接调用它 |
 
-请求的 `chart` 可选择导出的谱面 ID，`to: "pez"` 可用 `pezFormat` 指定包内的 `rpe`、`pec`、`pgr` 或 `pbc`。指定 `target` 时，返回的 `report` 与 `reportHtml` 包含读取和写出诊断的脱敏副本。查看完整本地诊断可用 `readDiagnostics` 和 `writeDiagnostics`，分享前请复核。
+请求的 `chart` 可选择导出的谱面 ID，`to: "pez"` 可用 `pezFormat` 指定包内的 `rpe`、`pec`、`pgr` 或 `pbc`。`keepSource` 只适用于 `pez` 与 `adx`，即使没有给出 `target` 也可以保留原谱。指定 `target` 时，返回的 `report` 与 `reportHtml` 包含读取和写出诊断的脱敏副本。查看完整本地诊断可用 `readDiagnostics` 和 `writeDiagnostics`，分享前请复核。
 
 在仓库根目录构建并启动静态文件服务器。
 

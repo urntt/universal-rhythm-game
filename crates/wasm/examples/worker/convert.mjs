@@ -47,10 +47,13 @@ export function handle(urg, request) {
         if (request.pezFormat != null && request.to !== "pez") {
             throw new Error("pezFormat requires a pez package");
         }
+        if (request.keepSource && !["pez", "adx"].includes(request.to)) {
+            throw new Error("keepSource requires a pez or adx package");
+        }
         let written;
         if (request.to === "urc-archive") {
             written = keep(chart.pack());
-        } else if (request.keepSource && chart !== source) {
+        } else if (request.keepSource) {
             written = keep(chart.exportWithSource(request.to, source, request.chart, request.pezFormat));
         } else {
             written = keep(chart.export(request.to, request.chart, request.pezFormat));

@@ -29,7 +29,6 @@ pub mod embed;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
-use std::path::Path;
 use std::sync::Arc;
 
 use thiserror::Error;
@@ -2332,12 +2331,9 @@ impl Chart {
     /// Adds `path` as the audio, cover or video of a Simai song folder, as one undoable step; see
     /// [`Chart::set_file`].
     fn add_song_resource(&mut self, path: &str) -> Result<(), ApiError> {
-        let file = Path::new(path);
         let document = self.project.document();
         let slot = urg_format_simai::folder::RESOURCES.iter().find(|(stem, id, kind)| {
-            !path.contains('/')
-                && file.extension().is_some()
-                && file.file_stem().is_some_and(|name| name == *stem)
+            urg_format_simai::folder::matches_resource(path, stem)
                 && !document
                     .resources
                     .iter()
