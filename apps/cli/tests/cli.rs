@@ -67,6 +67,44 @@ fn codes(value: &Value) -> Vec<String> {
 }
 
 #[test]
+fn piped_song_packages_keep_resources_with_explicit_and_detected_formats() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    for (to, sample, chart, audio) in [
+        ("adx", "simai/features", "maidata.txt", "track.mp3"),
+        ("pez", "rpe/features", "chart.json", "music.ogg"),
+    ] {
+        let source = dir.path().join(to);
+        fs::create_dir(&source)?;
+        fs::copy(samples().join(sample).join(chart), source.join(chart))?;
+        let media: Vec<u8> = (0..128 * 1024).map(|index| (index % 251) as u8).collect();
+        fs::write(source.join(audio), &media)?;
+        let package = urg(&["convert", path(&source), "--to", to, "-o", "-"]);
+        assert!(package.status.success(), "{}", String::from_utf8_lossy(&package.stderr));
+        assert!(package.stdout.starts_with(b"PK\x03\x04"));
+        let renamed = source.join("unknown.zip");
+        fs::write(&renamed, &package.stdout)?;
+        let from_file = urg(&["info", "--json", path(&renamed)]);
+        assert!(
+            from_file.status.success(),
+            "{}",
+            String::from_utf8_lossy(&from_file.stderr)
+        );
+        let from_pipe = urg_with_stdin(&["info", "--json", "-"], &package.stdout);
+        assert!(
+            from_pipe.status.success(),
+            "{}",
+            String::from_utf8_lossy(&from_pipe.stderr)
+        );
+        assert_eq!(json(&from_file), json(&from_pipe));
+        let result = source.join("converted");
+        let output = urg_with_stdin(&["import", "--format", to, "-", "-o", path(&result)], &package.stdout);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(fs::read(result.join(audio))?, media);
+    }
+    Ok(())
+}
+
+#[test]
 fn info_counts_simai_notes() {
     let output = urg(&["info", "--json", path(&samples().join("simai/features"))]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));

@@ -1,7 +1,7 @@
 //! Finding, reading and writing chart files in any supported format.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -175,48 +175,56 @@ pub fn describe_path(path: &Path) -> String {
     }
 }
 
-/// Reads a chart from standard input. There is no folder around it, so Simai and RPE charts get no resources; a
-/// `.urc` archive keeps its own.
-fn load_stdin(format: Option<Format>, level: Option<&str>) -> Result<Loaded> {
-    let mut bytes = Vec::new();
-    std::io::stdin()
-        .lock()
-        .read_to_end(&mut bytes)
-        .context("cannot read standard input")?;
-    let format = format
-        .or_else(|| detect_file(Path::new(""), &bytes))
-        .context("cannot tell the format of standard input; pass --format")?;
-    if matches!(format, Format::Pez | Format::Adx) {
-        // The archive is extracted to its own folder, so this copy is only needed while loading.
-        let temp = tempfile::tempdir()?;
-        let path = temp.path().join(format!("input.{}", format.name()));
-        fs::write(&path, &bytes)?;
-        let loaded = if format == Format::Pez {
-            load_pez(&path)
-        } else {
-            load_adx(&path, level)
+const ARCHIVE_WRITE_BUFFER: usize = 64 * 1024;
+const ZIP_SIGNATURE: &[u8] = b"PK\x03\x04";
+
+/// Reads exactly the prefix needed to tell an archive from a chart, even through a short read on a pipe.
+fn read_prefix(source: &mut impl Read) -> io::Result<Vec<u8>> {
+    let mut prefix = Vec::with_capacity(ZIP_SIGNATURE.len());
+    source.take(ZIP_SIGNATURE.len() as u64).read_to_end(&mut prefix)?;
+    Ok(prefix)
+}
+
+/// Standard input has no folder for adjacent resources. A package keeps its own.
+fn load_stream(mut source: impl Read, format: Option<Format>, level: Option<&str>) -> Result<Loaded> {
+    let mut bytes = read_prefix(&mut source)?;
+    let is_archive = match format {
+        Some(Format::Pez | Format::Adx) => true,
+        None | Some(Format::Urc) => bytes == ZIP_SIGNATURE,
+        _ => false,
+    };
+    if is_archive {
+        // ZIP needs seeking. Write the header and stream the rest once, then probe this same file.
+        let mut file = tempfile::NamedTempFile::new()?;
+        {
+            let mut writer = io::BufWriter::with_capacity(ARCHIVE_WRITE_BUFFER, file.as_file_mut());
+            writer.write_all(&bytes)?;
+            io::copy(&mut source, &mut writer)?;
+            writer.flush()?;
+        }
+        let format = match format {
+            Some(format) => format,
+            None => archive_format(file.as_file_mut())?,
         };
-        return loaded.context("cannot read standard input");
-    }
-    if format == Format::Urc {
-        let loaded = if bytes.starts_with(b"PK\x03\x04") {
-            // Resources are copied out of the archive by path, so it goes to a temporary file.
-            let mut file = tempfile::Builder::new().suffix(".urc").tempfile()?;
-            file.write_all(&bytes)?;
-            file.flush()?;
-            let path = file.into_temp_path();
-            let parsed = package::read_document_with_diagnostics(&path).context("cannot read standard input")?;
-            let mut loaded = stdin_loaded(parsed, format);
-            loaded.archive = Some(path.to_path_buf());
-            loaded._stdin_archive = Some(path);
-            loaded
-        } else {
-            stdin_loaded(
-                package::parse_document_with_diagnostics(&bytes).context("cannot read standard input")?,
-                format,
-            )
-        };
+        let path = file.into_temp_path();
+        if format == Format::Pez {
+            return load_pez(&path);
+        }
+        if format == Format::Adx {
+            return load_adx(&path, level);
+        }
+        let parsed = package::read_document_with_diagnostics(&path)?;
+        let mut loaded = stdin_loaded(parsed, format);
+        loaded.archive = Some(path.to_path_buf());
+        loaded._stdin_archive = Some(path);
         return Ok(loaded);
+    }
+    source.read_to_end(&mut bytes)?;
+    let format = format
+        .or_else(|| detect_chart(&bytes))
+        .context("cannot tell the format of standard input; pass --format")?;
+    if format == Format::Urc {
+        return Ok(stdin_loaded(package::parse_document_with_diagnostics(&bytes)?, format));
     }
     let adapter = format.adapter().context("no adapter")?;
     let output = adapter
@@ -265,40 +273,88 @@ fn looks_like_urc(bytes: &[u8]) -> bool {
     start.trim_start().starts_with('{') && start.contains("\"format\"") && start.contains("\"urc\"")
 }
 
-/// The file names in a zip archive, or `None` when it cannot be read as one.
-fn zip_names(bytes: &[u8]) -> Option<Vec<String>> {
-    let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
-    Some(archive.file_names().map(str::to_owned).collect())
+/// A detected input. Reuse the bytes when identifying a loose chart required reading its contents.
+struct Input {
+    path: PathBuf,
+    format: Format,
+    bytes: Option<Vec<u8>>,
 }
 
-pub fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
-    if has_extension(path, "pez") {
-        return Some(Format::Pez);
+impl Input {
+    fn at(path: impl Into<PathBuf>, format: Format) -> Self {
+        Self {
+            path: path.into(),
+            format,
+            bytes: None,
+        }
     }
-    if has_extension(path, "adx") {
-        return Some(Format::Adx);
+
+    fn chart(path: impl Into<PathBuf>, format: Format, bytes: Vec<u8>) -> Self {
+        Self {
+            path: path.into(),
+            format,
+            bytes: Some(bytes),
+        }
     }
-    if has_extension(path, "pbc") {
-        return Some(Format::Pbc);
+}
+
+fn format_from_extension(path: &Path) -> Option<Format> {
+    match extension_of(path).as_deref() {
+        Some("pez") => Some(Format::Pez),
+        Some("adx") => Some(Format::Adx),
+        Some("pbc") => Some(Format::Pbc),
+        Some("ma2") => Some(Format::Ma2),
+        Some("urc") => Some(Format::Urc),
+        _ => None,
     }
-    if has_extension(path, "ma2") {
-        return Some(Format::Ma2);
+}
+
+/// Inspect the central directory once. Prefer a native document to any embedded foreign package.
+fn archive_format(reader: impl Read + Seek) -> Result<Format> {
+    let archive = zip::ZipArchive::new(reader)?;
+    if archive.len() > package::UnpackLimits::default().max_entries {
+        bail!("too many entries in chart archive");
     }
-    if bytes.starts_with(b"PK\x03\x04")
-        && !has_extension(path, "urc")
-        && zip_names(bytes)
-            .is_some_and(|names| !names.iter().any(|name| name == DOCUMENT_FILE) && urg_format_pez::is_package(&names))
-    {
-        return Some(Format::Pez);
+    if archive.file_names().any(|name| name == DOCUMENT_FILE) {
+        return Ok(Format::Urc);
     }
-    if bytes.starts_with(b"PK\x03\x04")
-        && !has_extension(path, "urc")
-        && zip_names(bytes)
-            .is_some_and(|names| !names.iter().any(|name| name == DOCUMENT_FILE) && urg_format_adx::is_package(&names))
-    {
-        return Some(Format::Adx);
+    let names: Vec<_> = archive.file_names().map(str::to_owned).collect();
+    if urg_format_pez::is_package(&names) {
+        return Ok(Format::Pez);
     }
-    if bytes.starts_with(b"PK\x03\x04") || has_extension(path, "urc") || looks_like_urc(bytes) {
+    if urg_format_adx::is_package(&names) {
+        return Ok(Format::Adx);
+    }
+    // A ZIP with no recognized package markers has historically reported the missing URC document.
+    Ok(Format::Urc)
+}
+
+fn probe(path: &Path, mut reader: impl Read + Seek) -> Result<Option<Input>> {
+    let mut bytes = read_prefix(&mut reader)?;
+    if bytes == ZIP_SIGNATURE {
+        return Ok(Some(Input::at(path, archive_format(reader)?)));
+    }
+    reader.read_to_end(&mut bytes)?;
+    Ok(detect_chart(&bytes).map(|format| Input::chart(path, format, bytes)))
+}
+
+fn probe_file(path: &Path) -> Result<Option<Input>> {
+    probe(path, fs::File::open(path)?)
+}
+
+/// Whether a JSON file found during a batch search looks like a supported chart.
+pub fn is_chart_json(path: &Path) -> bool {
+    matches!(
+        probe_file(path),
+        Ok(Some(Input {
+            format: Format::Urc | Format::Rpe | Format::Pgr,
+            ..
+        }))
+    )
+}
+
+fn detect_chart(bytes: &[u8]) -> Option<Format> {
+    if looks_like_urc(bytes) {
         return Some(Format::Urc);
     }
     if Simai.detect(bytes) {
@@ -323,15 +379,15 @@ pub fn detect_file(path: &Path, bytes: &[u8]) -> Option<Format> {
 }
 
 /// Picks the chart file inside a folder.
-fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
+fn find_in_folder(folder: &Path) -> Result<Input> {
     if folder.join(DOCUMENT_FILE).is_file() {
-        return Ok((folder.to_owned(), Format::Urc));
+        return Ok(Input::at(folder, Format::Urc));
     }
     if let Some(chart) = simai_chart_in(folder) {
-        return Ok((chart, Format::Simai));
+        return Ok(Input::at(chart, Format::Simai));
     }
     if is_pez_folder(folder) {
-        return Ok((folder.to_owned(), Format::Pez));
+        return Ok(Input::at(folder, Format::Pez));
     }
     let mut entries: Vec<PathBuf> = fs::read_dir(folder)
         .with_context(|| format!("cannot read {}", folder.display()))?
@@ -349,23 +405,23 @@ fn find_in_folder(folder: &Path) -> Result<(PathBuf, Format)> {
     for path in entries {
         let bytes = fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
         if Rpe.detect(&bytes) {
-            return Ok((path, Format::Rpe));
+            return Ok(Input::chart(path, Format::Rpe, bytes));
         }
         if Pgr.detect(&bytes) {
-            return Ok((path, Format::Pgr));
+            return Ok(Input::chart(path, Format::Pgr, bytes));
         }
         if Pec.detect(&bytes) {
-            return Ok((path, Format::Pec));
+            return Ok(Input::chart(path, Format::Pec, bytes));
         }
         if Pbc.detect(&bytes) {
-            return Ok((path, Format::Pbc));
+            return Ok(Input::chart(path, Format::Pbc, bytes));
         }
         if Ma2.detect(&bytes) {
-            return Ok((path, Format::Ma2));
+            return Ok(Input::chart(path, Format::Ma2, bytes));
         }
     }
     if is_adx_folder(folder) {
-        return Ok((folder.to_owned(), Format::Adx));
+        return Ok(Input::at(folder, Format::Adx));
     }
     bail!(
         "{} holds no urc.json, maidata.txt, Phira info file, RPE, official Phigros, PEC, Phira binary or MA2 chart, \
@@ -624,18 +680,19 @@ pub fn load_level(path: &Path, format: Option<Format>, level: Option<&str>) -> R
 
 fn load_any(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<Loaded> {
     if is_stdio(path) {
-        return load_stdin(format, level);
+        return load_stream(io::stdin().lock(), format, level).context("cannot read standard input");
     }
-    let (file, detected) = if path.is_dir() {
+    let input = if path.is_dir() {
         find_in_folder(path)?
+    } else if let Some(known) = format.or_else(|| format_from_extension(path)) {
+        Input::at(path, known)
     } else {
-        let bytes = fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-        let detected = format
-            .or_else(|| detect_file(path, &bytes))
-            .with_context(|| format!("cannot tell the format of {}; pass --format", path.display()))?;
-        (path.to_owned(), detected)
+        probe_file(path)
+            .with_context(|| format!("cannot read {}", path.display()))?
+            .with_context(|| format!("cannot tell the format of {}; pass --format", path.display()))?
     };
-    let format = format.unwrap_or(detected);
+    let format = format.unwrap_or(input.format);
+    let file = input.path;
     if format == Format::Pez {
         return load_pez(&file);
     }
@@ -655,8 +712,11 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<
         let package::Parsed {
             document,
             mut diagnostics,
-        } = package::read_document_with_diagnostics(&file)
-            .with_context(|| format!("cannot read {}", file.display()))?;
+        } = match input.bytes {
+            Some(bytes) => package::parse_document_with_diagnostics(&bytes),
+            None => package::read_document_with_diagnostics(&file),
+        }
+        .with_context(|| format!("cannot read {}", file.display()))?;
         let root = package::resource_root(&file);
         if let Some(root) = &root {
             check_resources(&document, root, &mut diagnostics);
@@ -678,7 +738,10 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<
     }
 
     let adapter = format.adapter().context("no adapter")?;
-    let bytes = fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
+    let bytes = match input.bytes {
+        Some(bytes) => bytes,
+        None => fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?,
+    };
     let output = adapter
         .import(&bytes)
         .with_context(|| format!("cannot read {} as {}", file.display(), adapter.name()))?;
@@ -964,4 +1027,97 @@ fn stored_source(
         .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
         .collect();
     Ok(urg_urc::source::store(&source, chart, &files)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Cursor, SeekFrom};
+
+    use super::*;
+
+    fn archive(names: &[&str], media_size: usize) -> Result<Vec<u8>> {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for name in names {
+            zip.start_file(*name, options)?;
+            if *name == DOCUMENT_FILE {
+                zip.write_all(&package::document_to_json(&Document::new())?)?;
+            }
+        }
+        zip.start_file("music.ogg", options)?;
+        zip.write_all(&vec![1; media_size])?;
+        Ok(zip.finish()?.into_inner())
+    }
+
+    struct Meter {
+        source: Cursor<Vec<u8>>,
+        count: usize,
+    }
+
+    impl Read for Meter {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let read = self.source.read(buf)?;
+            self.count += read;
+            Ok(read)
+        }
+    }
+
+    impl Seek for Meter {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.source.seek(pos)
+        }
+    }
+
+    #[test]
+    fn probing_an_archive_does_not_load_its_media_and_preserves_format_precedence() -> Result<()> {
+        for (names, format) in [
+            (vec![DOCUMENT_FILE, "info.yml", "maidata.txt"], Format::Urc),
+            (vec!["info.yml", "maidata.txt"], Format::Pez),
+            (vec!["Song/maidata.txt"], Format::Adx),
+            (vec!["unknown"], Format::Urc),
+        ] {
+            let mut meter = Meter {
+                source: Cursor::new(archive(&names, 1 << 20)?),
+                count: 0,
+            };
+            let input = probe(Path::new("renamed.zip"), &mut meter)?.context("package")?;
+            assert_eq!(input.format, format);
+            assert!(input.bytes.is_none());
+            // ZIP can scan for the directory across a 64 KiB comment. A full read of this 1 MiB entry is a bug.
+            assert!(meter.count < 256 * 1024, "read {} bytes", meter.count);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stream_keeps_its_archive_only_while_the_document_needs_it() -> Result<()> {
+        let bytes = archive(&[DOCUMENT_FILE], 256 * 1024)?;
+        for format in [None, Some(Format::Urc)] {
+            let fragmented = bytes[..1].chain(&bytes[1..3]).chain(&bytes[3..]);
+            let loaded = load_stream(fragmented, format, None)?;
+            assert_eq!(loaded.format, Format::Urc);
+            let path = loaded.archive.clone().context("archive path")?;
+            assert_eq!(fs::read(&path)?, bytes);
+            assert_eq!(
+                resource_bytes(&loaded, "music.ogg").context("missing media")?.len(),
+                256 * 1024
+            );
+            drop(loaded);
+            assert!(!path.exists());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn probing_a_loose_chart_keeps_its_prefix_and_the_original_bytes() -> Result<()> {
+        let bytes = b"&inote_1=(120){4}1,2,E";
+        let input = probe(Path::new("untitled"), Cursor::new(bytes))?.context("chart")?;
+        assert_eq!(input.format, Format::Simai);
+        assert_eq!(input.bytes.as_deref(), Some(bytes.as_slice()));
+        assert!(probe(Path::new("short"), Cursor::new(b"PK"))?.is_none());
+        assert!(probe(Path::new("broken"), Cursor::new(ZIP_SIGNATURE)).is_err());
+        assert!(load_stream(ZIP_SIGNATURE, None, None).is_err());
+        assert!(load_stream(&b""[..], None, None).is_err());
+        Ok(())
+    }
 }

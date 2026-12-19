@@ -13,8 +13,8 @@ use urg_core::Diagnostic;
 use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
 
 use crate::load::{
-    ChartFile, Destination, Format, Loaded, detect_file, extension_of, has_extension, is_pez_folder, load, load_level,
-    plan_chart_folder, save, simai_chart_in,
+    ChartFile, Destination, Format, Loaded, extension_of, has_extension, is_chart_json, is_pez_folder, load,
+    load_level, plan_chart_folder, save, simai_chart_in,
 };
 use crate::naming::NameTemplate;
 use crate::output::{FileTarget, FolderPlan, SourceFiles, check_parents, entry_exists, path_key};
@@ -79,9 +79,7 @@ impl Select {
         match self {
             Self::Charts => match extension {
                 Some("urc" | "pez" | "adx" | "pec" | "pbc" | "ma2") => true,
-                Some("json") => fs::read(path).is_ok_and(|bytes| {
-                    matches!(detect_file(path, &bytes), Some(Format::Urc | Format::Rpe | Format::Pgr))
-                }),
+                Some("json") => is_chart_json(path),
                 _ => false,
             },
             Self::UrcFolders => false,
