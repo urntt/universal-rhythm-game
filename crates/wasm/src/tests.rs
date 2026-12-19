@@ -325,10 +325,50 @@ fn each_phira_encoding_keeps_resource_bytes_and_hashes_the_file_it_actually_writ
         let (kept, _) = lines
             .export_pez(encoding, None, Some(&ring))
             .expect("package with source");
+        let actual = Chart::read_as_written(&kept, None, None, true).expect("target chart");
+        assert_eq!(actual.document(), restored.document());
+        assert_eq!(actual.file_paths(), ["track.ogg"]);
+        assert!(actual.diagnostics().iter().all(|d| !d.code.starts_with("urc.source.")));
+        let preview = Chart::read_as_written(&kept, None, None, false).expect("preview");
+        assert_eq!(preview.document(), actual.document());
+        assert!(preview.file_paths().is_empty());
         let restored = Chart::read(&kept, None).expect("restored original");
         assert!(restored.document().charts[0].ring.is_some());
         assert!(restored.diagnostics().iter().any(|d| d.code == "urc.source.restored"));
     }
+}
+
+#[test]
+fn output_previews_keep_the_chart_and_resource_paths_but_not_media_bytes() -> Result<(), ApiError> {
+    let adx = zip_of(&[
+        ("A/maidata.txt", SIMAI),
+        ("B/maidata.txt", SIMAI),
+        ("B/track.mp3", b"audio"),
+    ]);
+    let level = Chart::read_as_written(&adx, None, Some("B"), true)?;
+    let preview = Chart::read_as_written(&adx, None, Some("B"), false)?;
+    assert_eq!(preview.document(), level.document());
+    assert_eq!(preview.package(), level.package());
+    assert_eq!(level.file_paths(), ["track.mp3"]);
+    assert!(preview.file_paths().is_empty());
+    let (urc, _) = level.pack()?;
+    let preview = Chart::read_as_written(&urc, Some(Format::Urc), None, false)?;
+    assert_eq!(preview.document(), level.document());
+    assert!(preview.file_paths().is_empty());
+    let (lines, _) = level.convert(Target::Lines, &Options::default())?;
+    let (adx, _) = level.export_with_source(Format::Adx, None, Some(&lines))?;
+    let preview = Chart::read_as_written(&adx, None, None, false)?;
+    assert!(preview.document().charts.iter().all(|chart| chart.lines.is_none()));
+    assert!(preview.diagnostics().iter().all(|d| !d.code.starts_with("urc.source.")));
+    assert!(preview.file_paths().is_empty());
+    assert!(matches!(
+        Chart::read_as_written(RPE, None, Some("A"), false),
+        Err(ApiError::LevelOutsidePackage(_))
+    ));
+    // Skipping media must not skip validation of the directory.
+    let unsafe_adx = zip_of(&[("Song/maidata.txt", SIMAI), ("../track.mp3", b"audio")]);
+    assert!(Chart::read_as_written(&unsafe_adx, None, None, false).is_err());
+    Ok(())
 }
 
 #[test]

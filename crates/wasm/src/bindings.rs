@@ -1750,6 +1750,25 @@ impl JsChart {
             .map_err(|error| js_error(&error))
     }
 
+    /// Reads the player-facing chart without restoring a saved URG source. The first three arguments match read().
+    /// Pass false for include_media only for previews. This skips loading and checking media files.
+    #[wasm_bindgen(js_name = readAsWritten)]
+    pub fn read_as_written(
+        bytes: &[u8],
+        format: Option<String>,
+        level: Option<String>,
+        include_media: Option<bool>,
+    ) -> Result<JsChart, JsError> {
+        crate::Chart::read_as_written(
+            bytes,
+            format_of(format)?,
+            level.as_deref(),
+            include_media.unwrap_or(true),
+        )
+        .map(JsChart)
+        .map_err(|error| js_error(&error))
+    }
+
     /// A stress-test chart with no music, to measure how a device copes (D137). `settings` is a JSON object with any
     /// of `playfield` (`ring` or `lines`), `seconds`, `bpm`, `notes_per_second`, `chord`, `holds` (the share of
     /// holds, 0 to 1), `lines`, `moves_per_beat` and `seed`; the rest keep their defaults. The same settings give

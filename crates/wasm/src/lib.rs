@@ -42,6 +42,7 @@ use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::package::{self, ArchiveFiles, PackageError, UnpackLimits};
+use urg_urc::source::SourcePolicy;
 use urg_urc::validate::check_relative_path;
 use urg_urc::{ChartFormat, Document, ExportOptions, FormatError, ObjectId, Resource, SourceMap};
 
@@ -825,6 +826,34 @@ impl Chart {
     /// Returns the errors of [`Chart::read`], and [`ApiError::LevelOutsidePackage`] when `level` is given for any
     /// other format.
     pub fn read_level(bytes: &[u8], format: Option<Format>, level: Option<&str>) -> Result<Self, ApiError> {
+        Self::read_input(bytes, format, level, SourcePolicy::Restore, true)
+    }
+
+    /// Reads the chart as written for a player, skipping any stored original in a PEZ or ADX package.
+    ///
+    /// Set `include_media` to `false` to preview an export without decompressing or retaining a second copy of the
+    /// media in memory. This still checks the archive directory, paths and size limits. It does not check the
+    /// contents or availability of the media. Use `true` when editing, repacking or verifying resources.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Chart::read_level`].
+    pub fn read_as_written(
+        bytes: &[u8],
+        format: Option<Format>,
+        level: Option<&str>,
+        include_media: bool,
+    ) -> Result<Self, ApiError> {
+        Self::read_input(bytes, format, level, SourcePolicy::AsWritten, include_media)
+    }
+
+    fn read_input(
+        bytes: &[u8],
+        format: Option<Format>,
+        level: Option<&str>,
+        policy: SourcePolicy,
+        include_media: bool,
+    ) -> Result<Self, ApiError> {
         let format = format.or_else(|| detect(bytes)).ok_or(ApiError::UndetectedFormat)?;
         if level.is_some() && format != Format::Adx {
             return Err(ApiError::LevelOutsidePackage(format.name()));
@@ -834,14 +863,18 @@ impl Chart {
             let names = archive.names();
             let mut read = |name: &str| archive.read(name).ok();
             let (output, root, levels) = if format == Format::Pez {
-                let imported = urg_format_pez::import(&names, &mut read)?;
+                let imported = urg_format_pez::import_with_policy(&names, &mut read, policy)?;
                 (imported.output, imported.root, Vec::new())
             } else {
-                let imported = urg_format_adx::import(&names, &mut read, level)?;
+                let imported = urg_format_adx::import_with_policy(&names, &mut read, level, policy)?;
                 (imported.output, imported.root, urg_format_adx::levels(&names))
             };
             let mut diagnostics = output.diagnostics;
-            let files = resource_files(&output.document, &root, &mut archive, &mut diagnostics);
+            let files = if include_media {
+                resource_files(&output.document, &root, &mut archive, &mut diagnostics)
+            } else {
+                BTreeMap::new()
+            };
             return Ok(Self {
                 project: Project::new(output.document),
                 source_map: output.source_map,
@@ -855,8 +888,12 @@ impl Chart {
             None if bytes.starts_with(b"PK\x03\x04") => {
                 let parsed = package::read_archive_with_diagnostics(Cursor::new(bytes), LIMITS)?;
                 let mut diagnostics = parsed.diagnostics;
-                let mut archive = ArchiveFiles::open(Cursor::new(bytes), LIMITS)?;
-                let files = resource_files(&parsed.document, "", &mut archive, &mut diagnostics);
+                let files = if include_media {
+                    let mut archive = ArchiveFiles::open(Cursor::new(bytes), LIMITS)?;
+                    resource_files(&parsed.document, "", &mut archive, &mut diagnostics)
+                } else {
+                    BTreeMap::new()
+                };
                 Ok(Self {
                     diagnostics,
                     files,

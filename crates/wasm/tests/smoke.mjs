@@ -212,6 +212,16 @@ for (const format of ["rpe", "pec", "pgr", "pbc"]) {
     assert.deepEqual(JSON.parse(imported.files()), ["track.ogg"]);
     const original = convertedLines.exportWithSource("pez", level, undefined, format);
     assert.match(urg.Chart.read(original.bytes).diagnostics(), /urc\.source\.restored/);
+    const target = urg.Chart.readAsWritten(original.bytes);
+    assert.deepEqual(JSON.parse(target.info()), JSON.parse(imported.info()));
+    assert.deepEqual(JSON.parse(target.files()), ["track.ogg"]);
+    assert.doesNotMatch(target.diagnostics(), /urc\.source\./);
+    const preview = urg.Chart.readAsWritten(original.bytes, "pez", undefined, false);
+    assert.equal(preview.info(), target.info());
+    assert.deepEqual(JSON.parse(preview.files()), []);
+    assert.throws(() => urg.Chart.readAsWritten(original.bytes, "other"), /format/);
+    preview.free();
+    target.free();
 }
 assert.throws(() => convertedLines.export("pez", undefined, "simai"), /unknown pezFormat/);
 assert.throws(() => convertedLines.export("pbc", undefined, "pbc"), /pezFormat requires/);
