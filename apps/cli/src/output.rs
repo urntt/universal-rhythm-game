@@ -276,6 +276,28 @@ impl PendingFile<'_> {
     }
 }
 
+/// Only the selected root may itself be an alias. Planned subdirectories must be ordinary directories.
+/// Walk from the root down so an invalid or linked parent is rejected before probing anything below it.
+pub fn check_parents(root: &Path, file: &Path) -> Result<()> {
+    let relative = file
+        .strip_prefix(root)
+        .with_context(|| format!("{} is outside the output folder", file.display()))?;
+    if relative.as_os_str().is_empty() || relative.components().any(|part| !matches!(part, Component::Normal(_))) {
+        bail!("{} is not a path inside the output folder", file.display());
+    }
+    let mut folder = root.to_owned();
+    for part in relative.parent().unwrap_or(Path::new("")).components() {
+        folder.push(part);
+        match fs::symlink_metadata(&folder) {
+            Ok(meta) if meta.is_dir() && !meta.is_symlink() => {}
+            Ok(_) => bail!("{} must be a directory inside the output folder", folder.display()),
+            Err(error) if error.kind() == ErrorKind::NotFound => break,
+            Err(error) => return Err(error).with_context(|| format!("cannot inspect {}", folder.display())),
+        }
+    }
+    Ok(())
+}
+
 /// A folder overlay keeps existing files outside the plan and does not follow links below the selected root.
 /// All names must already be portable, distinct and free of file/directory conflicts.
 pub struct FolderPlan<'a> {
@@ -300,16 +322,7 @@ impl<'a> FolderPlan<'a> {
     /// Check where a file would go before any previous result has been changed.
     pub fn add(&mut self, name: &str) -> Result<()> {
         let path = self.root.join(name);
-        let mut parent = path.parent();
-        while let Some(dir) = parent {
-            if dir == self.root {
-                break;
-            }
-            if entry_exists(dir)? && !fs::symlink_metadata(dir)?.is_dir() {
-                bail!("{} must be a directory inside the output folder", dir.display());
-            }
-            parent = dir.parent();
-        }
+        check_parents(self.root, &path)?;
         let target = FileTarget::new(&path)?;
         self.files.push((name.to_owned(), target.existed));
         Ok(())

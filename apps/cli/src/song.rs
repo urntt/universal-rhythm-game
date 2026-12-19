@@ -85,6 +85,11 @@ impl Song {
         Ok(Self { files, archive })
     }
 
+    /// Paths the batch must reserve before publishing this folder.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+
     fn copy(&mut self, name: &str, writer: &mut impl Write) -> Result<()> {
         match &self.files[name] {
             Content::Generated(bytes) => writer.write_all(bytes)?,

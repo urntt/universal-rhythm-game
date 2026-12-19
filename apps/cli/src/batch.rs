@@ -17,7 +17,7 @@ use crate::load::{
     plan_chart_folder, save, simai_chart_in,
 };
 use crate::naming::NameTemplate;
-use crate::output::{FileTarget, FolderPlan, SourceFiles, entry_exists, path_key};
+use crate::output::{FileTarget, FolderPlan, SourceFiles, check_parents, entry_exists, path_key};
 use crate::{PlayfieldArg, adapt, describe, write_report};
 
 /// What to do when an output path already exists.
@@ -537,15 +537,17 @@ pub fn validate_job(job: &Job, fingers: Option<usize>) -> JobResult {
 }
 
 /// A name is claimed by an output, but an input is protected regardless of job order or overwrite policy.
-#[derive(Default)]
 pub struct BatchPaths {
-    claimed: HashSet<PathBuf>,
+    claimed: OutputTree,
     inputs: SourceFiles,
 }
 
 impl BatchPaths {
     pub fn new(jobs: &[Job], select: Select, output: &Path, existing: Existing, cancel: &AtomicBool) -> Result<Self> {
-        let mut paths = Self::default();
+        let mut paths = Self {
+            claimed: OutputTree::new(output),
+            inputs: SourceFiles::default(),
+        };
         let root = path_key(output)?;
         let replacing = existing == Existing::Overwrite && output.is_dir();
         for job in jobs {
@@ -580,6 +582,69 @@ impl BatchPaths {
     }
 }
 
+/// Model both explicitly named outputs and the directories that writing them will create.
+/// This lets previews see the same paths as a subsequent real job without touching the disk.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Planned {
+    File,
+    Song,
+    Parent,
+}
+
+struct OutputTree {
+    root: PathBuf,
+    entries: HashMap<PathBuf, Planned>,
+}
+
+impl OutputTree {
+    fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_owned(),
+            entries: HashMap::new(),
+        }
+    }
+
+    fn key(&self, path: &Path) -> Result<PathBuf> {
+        let key = path_key(path)?;
+        if key
+            .ancestors()
+            .skip(1)
+            .any(|p| self.entries.get(p) == Some(&Planned::File))
+        {
+            bail!("another chart in this batch writes a file above {}", path.display());
+        }
+        Ok(key)
+    }
+
+    fn register(&mut self, key: PathBuf, kind: Planned) {
+        for parent in key.ancestors().skip(1) {
+            if self.entries.contains_key(parent) {
+                break;
+            }
+            self.entries.insert(parent.to_owned(), Planned::Parent);
+        }
+        self.entries.insert(key, kind);
+    }
+
+    /// Names within a song are fixed by the chart. A nested output can add siblings but cannot replace them.
+    fn reserve_files<'a>(&mut self, root: &Path, names: impl Iterator<Item = &'a str>) -> Result<()> {
+        let mut keys = Vec::new();
+        for name in names {
+            let path = root.join(name);
+            check_parents(root, &path)?;
+            let key = self.key(&path)?;
+            if self.entries.contains_key(&key) {
+                bail!("another chart in this batch also writes {}", path.display());
+            }
+            keys.push(key);
+        }
+        for key in keys {
+            self.register(key, Planned::File);
+        }
+        Ok(())
+    }
+}
+
 /// A batch reserves both names at once, including in dry runs. An orphaned report is still a conflict.
 struct Claimed {
     output: PathBuf,
@@ -592,8 +657,10 @@ fn claim(
     suffix: &str,
     report: Option<ReportKind>,
     existing: Existing,
-    claimed: &mut HashSet<PathBuf>,
+    claimed: &mut OutputTree,
 ) -> Result<Claimed, Box<JobResult>> {
+    // Renaming only changes the final component. No suffix can repair a blocked parent.
+    check_parents(&claimed.root, base).map_err(|error| Box::new(failed(&job.input, Some(base), &error)))?;
     for number in 1_u64.. {
         let name = if number == 1 {
             base.to_owned()
@@ -609,14 +676,19 @@ fn claim(
         let mut occupied = None;
         let mut shared = None;
         for path in std::iter::once(&target.output).chain(&target.report) {
-            let key = path_key(path).map_err(failure)?;
-            if claimed.contains(&key) {
-                shared = Some(path);
+            let key = claimed.key(path).map_err(failure)?;
+            let kind = if path == &target.output && suffix.is_empty() {
+                Planned::Song
+            } else {
+                Planned::File
+            };
+            match claimed.entries.get(&key) {
+                Some(Planned::Parent) if kind == Planned::Song => occupied = Some(path),
+                Some(_) => shared = Some(path),
+                None if entry_exists(path).map_err(failure)? => occupied = Some(path),
+                None => {}
             }
-            if entry_exists(path).map_err(failure)? {
-                occupied = Some(path);
-            }
-            keys.push(key);
+            keys.push((key, kind));
         }
         if existing == Existing::Rename && (shared.is_some() || occupied.is_some()) {
             continue;
@@ -627,7 +699,6 @@ fn claim(
                 path.display()
             )));
         }
-        claimed.extend(keys);
         if let Some(path) = occupied {
             match existing {
                 Existing::Error => {
@@ -650,6 +721,9 @@ fn claim(
                 }
                 Existing::Overwrite | Existing::Rename => {}
             }
+        }
+        for (key, kind) in keys {
+            claimed.register(key, kind);
         }
         return Ok(target);
     }
@@ -683,7 +757,7 @@ pub fn convert_job(job: &Job, settings: &ConvertSettings, paths: &mut BatchPaths
         Ok(target) => target,
         Err(result) => return *result,
     };
-    match convert_one(job, &loaded, settings, &target, &mut paths.inputs) {
+    match convert_one(job, &loaded, settings, &target, paths) {
         Ok(result) => result,
         Err(error) => failed(&job.input, Some(&target.output), &error),
     }
@@ -694,8 +768,9 @@ fn convert_one(
     loaded: &Loaded,
     settings: &ConvertSettings,
     target: &Claimed,
-    inputs: &mut SourceFiles,
+    paths: &mut BatchPaths,
 ) -> Result<JobResult> {
+    let BatchPaths { inputs, claimed } = paths;
     let output = &target.output;
     // Extracted files live only for this job. The archive itself is already in the batch's input index.
     if !matches!(loaded.format, Format::Pez | Format::Adx) || job.input.is_dir() {
@@ -725,15 +800,16 @@ fn convert_one(
         if settings.keep_source {
             diagnostics.push(crate::load::source_not_kept());
         }
-        plan_chart_folder(
+        let song = plan_chart_folder(
             loaded,
             &document,
             destination.to,
             settings.dry_run,
             charts,
             &mut diagnostics,
-        )?
-        .folder(inputs, output, settings.dry_run)?;
+        )?;
+        claimed.reserve_files(output, song.names())?;
+        song.folder(inputs, output, settings.dry_run)?;
     } else if settings.dry_run {
         FileTarget::check(output, loaded)?;
         let source = settings.keep_source.then_some(&loaded.document);
@@ -888,8 +964,10 @@ pub fn unpack_job(job: &Job, settings: &PackSettings, paths: &mut BatchPaths) ->
         Ok(target) => target.output,
         Err(result) => return *result,
     };
-    let run = || -> Result<(Vec<Diagnostic>, Status)> {
+    let mut run = || -> Result<(Vec<Diagnostic>, Status)> {
         let limits = UnpackLimits::default();
+        let names = crate::load::open_archive(&job.input)?.names();
+        paths.claimed.reserve_files(&output, names.iter().map(String::as_str))?;
         if !entry_exists(&output)? {
             if settings.dry_run {
                 package::inspect(&job.input, limits)?;
@@ -899,7 +977,7 @@ pub fn unpack_job(job: &Job, settings: &PackSettings, paths: &mut BatchPaths) ->
             return Ok((Vec::new(), Status::Written));
         }
         let mut plan = FolderPlan::new(&output)?;
-        for name in crate::load::open_archive(&job.input)?.names() {
+        for name in names {
             plan.add(&name)?;
             paths.inputs.check(&output.join(&name))?;
         }
@@ -995,7 +1073,7 @@ mod tests {
         let base = dir.path().join("song");
         fs::write(dir.path().join("song.urc"), b"")?;
         fs::write(dir.path().join("song (2).urc"), b"")?;
-        let mut claimed = HashSet::new();
+        let mut claimed = OutputTree::new(dir.path());
         let first = claim(
             &job("a"),
             &base,
@@ -1022,7 +1100,7 @@ mod tests {
         .map_err(|_| anyhow::anyhow!("renaming never fails"))?;
         assert_eq!(second.output, dir.path().join("song (4).urc"));
 
-        let mut claimed = HashSet::new();
+        let mut claimed = OutputTree::new(dir.path());
         let fresh = dir.path().join("other");
         assert!(claim(&job("a"), &fresh, "", None, Existing::Error, &mut claimed).is_ok());
         let shared = claim(&job("b"), &fresh, "", None, Existing::Error, &mut claimed);
@@ -1033,7 +1111,7 @@ mod tests {
     #[test]
     fn a_batch_reserves_the_report_even_before_it_is_written() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut claimed = HashSet::new();
+        let mut claimed = OutputTree::new(dir.path());
         let first = dir.path().join("song");
         let second = dir.path().join("song.report.html");
         claim(

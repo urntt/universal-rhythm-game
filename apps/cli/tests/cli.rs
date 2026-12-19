@@ -908,6 +908,236 @@ fn batch_existing_policy_covers_the_report_even_when_the_chart_is_absent() -> st
 }
 
 #[test]
+fn batch_previews_see_a_file_blocking_a_later_folder_in_either_order() -> std::io::Result<()> {
+    let chart = samples().join("rpe/features/chart.json");
+    for (nested, to, first_is_folder) in [
+        ("a.report.json", "rpe", false),
+        ("a.report.json", "rpe", true),
+        ("a.pez", "pez", false),
+        ("a.pez", "pez", true),
+        ("a/chart.json", "rpe", false),
+        ("a/chart.json", "rpe", true),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let parent = root.join("outer");
+        let child = root.join("inner");
+        let out = root.join("out");
+        fs::create_dir(&parent)?;
+        fs::create_dir_all(child.join(nested))?;
+        fs::copy(&chart, parent.join("a.json"))?;
+        fs::copy(&chart, child.join(nested).join("b.json"))?;
+        let (first, second) = if first_is_folder {
+            (&child, &parent)
+        } else {
+            (&parent, &child)
+        };
+        for extra in [&["--dry-run"][..], &[]] {
+            let mut args = vec![
+                "--json",
+                "batch",
+                "convert",
+                path(first),
+                path(second),
+                "--to",
+                to,
+                "-o",
+                path(&out),
+                "--reports",
+                "json",
+                "--existing",
+                "overwrite",
+            ];
+            args.extend_from_slice(extra);
+            let run = urg(&args);
+            let data = json(&run);
+            assert_eq!(run.status.code(), Some(1), "{args:?} {data}");
+            assert_eq!(data["totals"]["failed"], 1, "{data}");
+            assert_eq!(data["jobs"][1]["status"], "failed", "{data}");
+            if !extra.is_empty() {
+                assert!(!out.exists());
+            }
+        }
+        assert_eq!(out.join(nested).is_dir(), first_is_folder);
+    }
+    Ok(())
+}
+
+#[test]
+fn batch_reserves_nested_resource_names_even_for_unpacked_archives() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let first = temp.path().join("alpha.urc");
+    let children = temp.path().join("children");
+    let second = children.join("alpha/beta.urc");
+    let out = temp.path().join("out");
+    fs::create_dir_all(children.join("alpha"))?;
+    let chart = samples().join("rpe/features/chart.json");
+    assert!(urg(&["import", path(&chart), "-o", path(&second)]).status.success());
+    let mut zip = zip::ZipWriter::new(fs::File::create(&first)?);
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("urc.json", options)?;
+    zip.write_all(br#"{"format":"urc","version":"0.1"}"#)?;
+    zip.start_file("beta/urc.json", options)?;
+    zip.write_all(b"keep the first output")?;
+    zip.finish()?;
+    for extra in [&["--dry-run"][..], &[]] {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "unpack",
+            path(&first),
+            path(&children),
+            "-o",
+            path(&out),
+            "--existing",
+            "overwrite",
+        ];
+        args.extend_from_slice(extra);
+        let run = urg(&args);
+        let data = json(&run);
+        assert_eq!(run.status.code(), Some(1), "{data}");
+        assert_eq!(data["jobs"][1]["status"], "failed", "{data}");
+    }
+    assert_eq!(fs::read(out.join("alpha/beta/urc.json"))?, b"keep the first output");
+    Ok(())
+}
+
+#[test]
+fn preview_and_write_agree_on_implicit_parent_folders_and_sibling_outputs() -> std::io::Result<()> {
+    let chart = samples().join("rpe/features/chart.json");
+    for (policy, status) in [
+        ("rename", "written"),
+        ("skip", "skipped"),
+        ("overwrite", "written"),
+        ("error", "failed"),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let input = dir.path().join("input");
+        let out = dir.path().join("out");
+        fs::create_dir_all(input.join("a"))?;
+        fs::copy(&chart, input.join("a.json"))?;
+        fs::copy(&chart, input.join("a/b.json"))?;
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&input),
+            "--to",
+            "rpe",
+            "-o",
+            path(&out),
+            "--reports",
+            "json",
+            "--existing",
+            policy,
+            "--dry-run",
+        ];
+        let preview = json(&urg(&args));
+        assert!(!out.exists());
+        args.pop();
+        let actual = json(&urg(&args));
+        let original = &preview["jobs"][1];
+        let saved = &actual["jobs"][1];
+        assert_eq!(original["output"], saved["output"], "{policy} {preview} {actual}");
+        assert_eq!(
+            original["status"],
+            if status == "written" { "checked" } else { status },
+            "{policy}"
+        );
+        assert_eq!(saved["status"], status, "{policy} {actual}");
+        assert!(out.join("a/b/chart.json").is_file());
+        if policy == "rename" {
+            assert!(out.join("a (2)/chart.json").is_file());
+            assert!(out.join("a (2).report.json").is_file());
+        } else {
+            assert_eq!(out.join("a/chart.json").is_file(), policy == "overwrite");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn a_name_template_cannot_write_through_a_link_below_the_output_root() -> std::io::Result<()> {
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink as link_directory;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_dir as link_directory;
+
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let out = root.join("out");
+    let other = root.join("other");
+    fs::create_dir(&out)?;
+    fs::create_dir(&other)?;
+    match link_directory(&other, out.join("album")) {
+        Ok(()) => {}
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::Unsupported
+            ) || cfg!(windows) && e.raw_os_error() == Some(1314) =>
+        {
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+    }
+    let chart = samples().join("rpe/features/chart.json");
+    for extra in [&["--dry-run"][..], &[]] {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&chart),
+            "--to",
+            "pez",
+            "-o",
+            path(&out),
+            "--name",
+            "album/{stem}",
+            "--reports",
+            "json",
+            "--existing",
+            "rename",
+        ];
+        args.extend_from_slice(extra);
+        let run = urg(&args);
+        assert_eq!(run.status.code(), Some(1), "{}", json(&run));
+        assert_eq!(fs::read_dir(&other)?.count(), 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn blocked_intermediate_folders_fail_even_when_the_last_name_is_free() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let out = dir.path();
+    let chart = samples().join("rpe/features/chart.json");
+    fs::write(out.join("old"), b"keep this file")?;
+    for extra in [&["--dry-run"][..], &[]] {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&chart),
+            "--to",
+            "urc",
+            "-o",
+            path(out),
+            "--name",
+            "old/new/{title}",
+            "--existing",
+            "rename",
+        ];
+        args.extend_from_slice(extra);
+        let run = urg(&args);
+        assert_eq!(run.status.code(), Some(1), "{}", json(&run));
+        assert_eq!(fs::read(out.join("old"))?, b"keep this file");
+    }
+    Ok(())
+}
+
+#[test]
 fn batch_report_directory_is_rejected_before_any_overwrite() -> std::io::Result<()> {
     let temp = tempfile::tempdir()?;
     let out = temp.path();
