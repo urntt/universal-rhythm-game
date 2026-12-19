@@ -69,12 +69,13 @@
 - D439 [RPE 包偏移](compatibility/pez.md#偏移)按内谱整数毫秒与信息文件余数拆开，8 组正负偏移通过独立加载实测。精确可表示的余数经三次打包读回不漂移，单独 RPE 仍按毫秒取整。
 - D440 修正无透明度事件的判定线与稀疏 RPE 动画层。以 Phira 加载后采样为准，空属性省略但不删层。重新生成的 11 份成品均通过外部核对，动画定格图及部分指纹随之更新。
 - D441 修正跨 BPM 的星星、Touch 和烟花演出。3 项回归从失败变为通过，7 个 PEZ 共 10,877 次判定线采样与 Phira 对照，原先约 41 个画布单位的落差已消除。
+- D442 [逐帧核对](compatibility/player-probes.md#判定线逐帧对照)已在 Ubuntu 干净副本复测。参考播放器不随仓库分发，离线核对包不包含外部测试程序。
 
 ## 下一步从哪里继续
 
 1. 按[待确认事项](decisions/review.md)分批核对暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
 2. 收集真实复杂样谱，确认来源与授权后放入 `tests/samples/`，用 `urg validate` 和往返测试检查，记录结果到 `docs/compatibility/`。
-3. 用 Phira 和 MajdataPlay 等现有播放器打开 `urg convert` 的输出，核对时间、位置和动画，其中包括 `--to pbc` 写出的 PBC（D56）。先按[播放器实测清单](compatibility/player-checks.md)生成核对包，记录播放器版本和观察结果（D71、D404）。表现优先（D39）的汇聚、旋转和烟花参数沿用旧项目的试玩结果，在 URG 的输出上还没有实测。
+3. 用 Phira 和 MajdataPlay 等现有播放器打开 `urg convert` 的输出，核对时间、位置和动画，其中包括 `--to pbc` 写出的 PBC（D56）。先按[播放器实测清单](compatibility/player-checks.md)生成核对包，记录播放器版本和观察结果（D71、D404）。表现优先（D39）的参数沿用旧项目的试玩结果。已有[解析和动画采样对照](compatibility/player-probes.md)，仍需观察实际操作与画面。
 4. 处理 Fuzz 工作流发现的崩溃。2026-12-17 的 `pbc` 目标发现官方谱面写出了读不回的超大时间，已改为写出时报错；`logs` 目标发现脱敏在多字节字符旁边按字节切分会出错，已修复。2026-12-18 起官方谱面和 PBC 也要求保存多次不变，当天的 `pbc` 目标随即发现截取远处 `range` 的缓动终点不精确，已修复（D387）。CI 覆盖率任务在运行页面列出未覆盖的行，优先补充联网、溢出和 I/O 失败分支。
 5. 根据样谱结果修订 URC 0.1，再讨论 M2 常规功能与复杂特性的界线。
 6. MajSimai 的 `c` 标记、`||s` 拍号（D50，D230 起读入拍号表）和 Slide Code（D51）已经支持。普通星星的 `p`、`q`、`pp`、`qq`、`s`、`z` 已按 MajdataPlay 的星星路径逐个核对（D300）；Slide Code 的路径按 MajdataPlay 的构造规则计算（D303），还没有用 MajdataPlay 的实际画面核对。MA2 第 0 小节对应的时间（D49）待用游戏实际数据核实。
@@ -99,7 +100,7 @@ D1 记录了早期的推送方式，不代表对后续操作的授权。
 - [universal-rhythm-chart](https://github.com/urntt/universal-rhythm-chart)：作者的旧 TypeScript 项目，未附许可证，可参考。圆环式转判定线式的布局已按其实测参数修订（D23）。判定线式转圆环式的规则也已移植（D25）。其通用中间表示（trigger、contact、release、hold、follow 等交互部件）不取代 URC 的玩法原生存储，留作 M2–M4 玩法模块的派生交互层参考（D26）；其“等价”保真级别可在转换报告中考虑。
 - [mai-falling-mode](https://github.com/urntt/mai-falling-mode)：作者为 MajdataPlay 写的 Falling Mode 的干净代码（`new-files/`），未附许可证。`patches/` 是对 GPL 文件的修改，不参考。`docs/FALLING-MODE.md` 的 Touch 高度顺序与 D23 一致；按 Slide 判定点判定、按位置比例评级等规则留给以后的下落式玩法模块。
 - [MajdataPlay](https://github.com/urntt/MajdataPlay) 与 Phira：GPL-3.0，只参考行为，不复制代码。Phira 的偏移、旋转、父线和判定宽度已核对并写入 [RPE 兼容说明](compatibility/rpe.md#与-phira-行为的对照)。
-- 汇聚型 Touch、星星头旋转和烟花彩虹线已作为表现优先的演出选项实现（D39），参数沿用旧项目的试玩结果，尚未在 URG 的输出上实测。路径中途的缓动形状仍按直线处理，见[跨玩法转换](compatibility/conversion.md#暂缓的布局)。
+- 汇聚型 Touch、星星头旋转和烟花彩虹线已作为表现优先的演出选项实现（D39），已完成 URG 输出与 Phira 的动画采样对照，仍待实际游玩。路径中途的缓动形状仍按直线处理，见[跨玩法转换](compatibility/conversion.md#暂缓的布局)。
 
 ## 需要用户处理
 

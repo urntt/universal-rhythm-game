@@ -2161,6 +2161,7 @@ dependencies = [
  "urg-format-ma2",
  "urg-format-pbc",
  "urg-format-pec",
+ "urg-format-pez",
  "urg-format-pgr",
  "urg-format-rpe",
  "urg-format-simai",

@@ -18,6 +18,7 @@ urg-editor = { workspace = true, features = ["schema"] }
 urg-format-ma2.workspace = true
 urg-format-pbc.workspace = true
 urg-format-pec.workspace = true
+urg-format-pez.workspace = true
 urg-format-pgr.workspace = true
 urg-format-rpe.workspace = true
 urg-format-simai.workspace = true

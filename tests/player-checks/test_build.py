@@ -14,9 +14,57 @@ from xml.etree import ElementTree
 
 import build
 import grid
+import motion
 import probe
 from reference import CASES, TRACKS, at
 from verify import check_judgments, check_media, check_readback, check_saved_package, check_timing, files_in
+
+
+class MotionTests(unittest.TestCase):
+    def test_grid_ends_at_last_note_or_hold_release_in_chart_time(self):
+        for name, end in (("rpe", 6500), ("simai", 12900)):
+            self.assertEqual(motion.sample_times(name), list(range(0, end + 1, 25)))
+
+    def test_each_offset_uses_its_parents_resolved_rotation_once(self):
+        lines = [
+            {"x": 1, "y": 0, "rotation": 90, "parent": None},
+            {"x": 1, "y": 0, "rotation": 180, "parent": 0},
+            {"x": 0, "y": 1, "rotation": 30, "parent": 1},
+        ]
+        self.assertAlmostEqual(motion.phira_center(lines, 2), complex(675, 225))
+        for bad in (-1, 3, 0, 2, False):
+            lines[0]["parent"] = bad
+            with self.assertRaises(ValueError):
+                motion.phira_center(lines, 2)
+
+    def setUp(self):
+        self.times = [0, 25]
+        local = {"x": 0.5, "y": 1, "rotation": 30, "parent": None, "opacity": 0.75}
+        line = {"x": 337.5, "y": 450, "rotation": 330, "opacity": 0.75}
+        self.ref = [{"ms": t, "lines": [dict(local, height=1 + t / 25)]} for t in self.times]
+        self.urg = [{"ms": t, "lines": [dict(line, distance=450 * t / 25)]} for t in self.times]
+
+    def test_all_five_quantities_and_nonfinite_values_are_checked(self):
+        result = motion.compare_motion(self.times, 1, self.urg, self.ref)
+        self.assertEqual(result["line_samples"], 2)
+        self.assertEqual(result["peak_errors"], dict.fromkeys(("x", "y", "rotation", "opacity", "distance"), 0))
+        for key in result["peak_errors"]:
+            changed = deepcopy(self.urg)
+            for value in (changed[1]["lines"][0][key] - 0.1, float("nan")):
+                changed[1]["lines"][0][key] = value
+                with self.assertRaisesRegex(ValueError, f"line 0 at 25 ms: {key}"):
+                    motion.compare_motion(self.times, 1, changed, self.ref)
+        self.ref[1]["lines"][0]["opacity"] = float("nan")
+        with self.assertRaisesRegex(ValueError, "invalid opacity"):
+            motion.compare_motion(self.times, 1, self.urg, self.ref)
+
+    def test_dropped_or_duplicated_frames_and_missing_lines_cannot_pass(self):
+        for broken in (self.urg[:-1], self.urg[::-1], self.urg * 2, [self.urg[0]] * 2):
+            with self.assertRaises(ValueError):
+                motion.compare_motion(self.times, 1, broken, self.ref)
+        self.ref[-1]["lines"].clear()
+        with self.assertRaisesRegex(ValueError, "wrong line count"):
+            motion.compare_motion(self.times, 1, self.urg, self.ref)
 
 
 class ProbeTests(unittest.TestCase):
