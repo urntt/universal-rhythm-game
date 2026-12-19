@@ -25,6 +25,7 @@
 //! # Ok::<(), urg_urc::package::PackageError>(())
 //! ```
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use urg_core::Diagnostic;
@@ -52,6 +53,37 @@ const FORMAT: &str = "urg-source";
 /// The version of [`SOURCE_FILE`] this module writes and reads.
 const VERSION: u64 = 1;
 
+/// Keep the field order and optional chart exactly as version 1 writes them. Serialization borrows
+/// the original document so the file never needs a second, untyped copy of all the notes.
+#[derive(Serialize, Deserialize)]
+struct Snapshot<D> {
+    format: String,
+    version: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chart: Option<String>,
+    files: Map<String, Value>,
+    document: D,
+}
+
+/// Temporary typed pass only. Unknown fields are safe to omit *only* after the byte comparison.
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct Typed(#[serde(with = "crate::document::KnownDocument")] Document);
+
+fn canonical(stored: &[u8]) -> Result<Option<Snapshot<Typed>>, serde_json::Error> {
+    let Ok(candidate) = serde_json::from_slice::<Snapshot<Typed>>(stored) else {
+        return Ok(None);
+    };
+    if candidate.format == FORMAT
+        && candidate.version == VERSION
+        && !candidate.files.is_empty()
+        && crate::compat::matches_writer(stored.trim_ascii(), &candidate)?
+    {
+        return Ok(Some(candidate));
+    }
+    Ok(None)
+}
+
 /// Returns the SHA-256 hash of `bytes` as lowercase hexadecimal.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -70,20 +102,18 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 ///
 /// Returns an error when the document cannot be serialized.
 pub fn store(source: &Document, chart: Option<&str>, files: &[(&str, &[u8])]) -> Result<Vec<u8>, PackageError> {
-    let document: Value = serde_json::from_slice(&package::document_to_json(source)?)?;
-    let hashes: Map<String, Value> = files
+    let hashes = files
         .iter()
         .map(|(name, bytes)| ((*name).to_owned(), Value::String(sha256_hex(bytes))))
         .collect();
-    let mut stored = Map::new();
-    stored.insert("format".into(), FORMAT.into());
-    stored.insert("version".into(), VERSION.into());
-    if let Some(chart) = chart {
-        stored.insert("chart".into(), chart.into());
-    }
-    stored.insert("files".into(), Value::Object(hashes));
-    stored.insert("document".into(), document);
-    let mut bytes = serde_json::to_vec_pretty(&Value::Object(stored))?;
+    let snapshot = Snapshot {
+        format: FORMAT.to_owned(),
+        version: VERSION,
+        chart: chart.map(str::to_owned),
+        files: hashes,
+        document: source,
+    };
+    let mut bytes = serde_json::to_vec_pretty(&snapshot)?;
     bytes.push(b'\n');
     Ok(bytes)
 }
@@ -103,6 +133,14 @@ pub fn restore(stored: &[u8], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> 
             format!("cannot read the original URC data in {SOURCE_FILE} ({why}); the package is read as it is"),
         )
     };
+    if let Some(saved) = canonical(stored).map_err(|error| invalid(error.to_string()))? {
+        check_files(&saved.files, read)?;
+        let document = saved.document.0;
+        let diagnostics = crate::compat::check_version(&document);
+        return Ok(restored(Parsed { document, diagnostics }, saved.chart.as_deref()));
+    }
+    // Other writers and newer fields still need the full preservation pass. Check hashes exactly
+    // once, since a caller can be reading from a stream or consuming a map of named files.
     let value: Value = serde_json::from_slice(stored).map_err(|error| invalid(error.to_string()))?;
     if value.get("format").and_then(Value::as_str) != Some(FORMAT) {
         return Err(invalid(format!("its `format` is not `{FORMAT}`")));
@@ -116,6 +154,18 @@ pub fn restore(stored: &[u8], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> 
         .and_then(Value::as_object)
         .filter(|files| !files.is_empty())
         .ok_or_else(|| invalid("it records no files".into()))?;
+    check_files(files, read)?;
+    let document = value
+        .get("document")
+        .ok_or_else(|| invalid("it holds no document".into()))?;
+    let bytes = serde_json::to_vec(document).map_err(|error| invalid(error.to_string()))?;
+    let chart = value.get("chart").and_then(Value::as_str).map(str::to_owned);
+    drop(value);
+    let parsed = package::parse_document_with_diagnostics(&bytes).map_err(|error| invalid(error.to_string()))?;
+    Ok(restored(parsed, chart.as_deref()))
+}
+
+fn check_files(files: &Map<String, Value>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<(), Diagnostic> {
     for (name, hash) in files {
         let unchanged = read(name).is_some_and(|bytes| Some(sha256_hex(&bytes).as_str()) == hash.as_str());
         if !unchanged {
@@ -128,12 +178,11 @@ pub fn restore(stored: &[u8], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> 
             ));
         }
     }
-    let document = value
-        .get("document")
-        .ok_or_else(|| invalid("it holds no document".into()))?;
-    let bytes = serde_json::to_vec(document).map_err(|error| invalid(error.to_string()))?;
-    let mut parsed = package::parse_document_with_diagnostics(&bytes).map_err(|error| invalid(error.to_string()))?;
-    if let Some(chart) = value.get("chart").and_then(Value::as_str)
+    Ok(())
+}
+
+fn restored(mut parsed: Parsed, chart: Option<&str>) -> Parsed {
+    if let Some(chart) = chart
         && let Some(index) = parsed
             .document
             .charts
@@ -150,7 +199,7 @@ pub fn restore(stored: &[u8], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> 
             format!("read the original URC data that URG stored in {SOURCE_FILE}; the converted chart is unchanged"),
         ),
     );
-    Ok(parsed)
+    parsed
 }
 
 /// Reads [`SOURCE_FILE`] in the package folder `folder` (empty, or ending in `/`) and, while the files it recorded
@@ -186,6 +235,63 @@ mod tests {
         document.charts.push(Chart::new("easy", Rational::from(120)));
         document.charts.push(Chart::new("master", Rational::from(150)));
         document
+    }
+
+    #[test]
+    fn writing_a_borrowed_document_keeps_the_version_one_bytes() {
+        let mut source = sample();
+        source.metadata.title = "星\\灯\n\"Á\"".into();
+        let stored = store(
+            &source,
+            Some("master"),
+            &[("chart.json", b"data"), ("info.yml", b"info")],
+        )
+        .unwrap();
+        let previous = serde_json::json!({
+            "format": "urg-source", "version": 1, "chart": "master",
+            "files": {"chart.json": sha256_hex(b"data"), "info.yml": sha256_hex(b"info")},
+            "document": serde_json::from_slice::<Value>(&package::document_to_json(&source).unwrap()).unwrap()
+        });
+        let mut bytes = serde_json::to_vec_pretty(&previous).unwrap();
+        bytes.push(b'\n');
+        assert_eq!(stored, bytes);
+        assert!(canonical(&stored).unwrap().is_some());
+        assert!(canonical(&serde_json::to_vec(&previous).unwrap()).unwrap().is_some());
+    }
+
+    #[test]
+    fn an_exact_snapshot_still_warns_about_a_newer_version() {
+        let mut source = sample();
+        source.version.minor += 1;
+        let stored = store(&source, None, &[("maidata.txt", b"x")]).unwrap();
+        assert!(canonical(&stored).unwrap().is_some());
+        let parsed = restore(&stored, &mut |_| Some(b"x".to_vec())).unwrap();
+        let codes: Vec<_> = parsed.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["urc.source.restored", "urc.newer_version"]);
+        assert_eq!(parsed.document, source);
+    }
+
+    #[test]
+    fn new_fields_take_the_preservation_path_and_consume_each_file_once() {
+        let stored = store(&sample(), Some("master"), &[("chart.json", b"test")]).unwrap();
+        let mut tree: Value = serde_json::from_slice(&stored).unwrap();
+        let future = serde_json::json!({"version": 2, "parts": [true, 5.0, "★"]});
+        tree["document"]["charts"][1]["future"] = future.clone();
+        let bytes = serde_json::to_vec_pretty(&tree).unwrap();
+        assert!(canonical(&bytes).unwrap().is_none());
+        let mut requests = Vec::new();
+        let read = restore(&bytes, &mut |name| {
+            requests.push(name.to_owned());
+            Some(b"test".to_vec())
+        })
+        .unwrap();
+        assert_eq!(requests, ["chart.json"]);
+        assert_eq!(read.diagnostics[1].code, "urc.unknown_field");
+        let again = store(&read.document, None, &[("chart.json", b"test")]).unwrap();
+        let written: Value = serde_json::from_slice(&again).unwrap();
+        assert_eq!(written["document"]["charts"][0]["future"], future);
+        assert!(written["document"]["charts"][1].get("future").is_none());
+        assert_eq!(restore(&bytes, &mut |_| None).unwrap_err().code, "urc.source.outdated");
     }
 
     #[test]

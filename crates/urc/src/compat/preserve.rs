@@ -226,7 +226,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<(Document, Vec<String>), serde_json::
 
 /// Compare bounded chunks to avoid allocating another copy of a possibly very large file. A mismatch stops
 /// serialization as soon as the next chunk is flushed.
-fn matches_writer(input: &[u8], doc: &Document) -> Result<bool, serde_json::Error> {
+pub(crate) fn matches_writer(input: &[u8], doc: &impl Serialize) -> Result<bool, serde_json::Error> {
     struct Compare<'a>(&'a [u8]);
     impl Write for Compare<'_> {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {

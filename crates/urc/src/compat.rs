@@ -13,7 +13,7 @@ use crate::document::Document;
 use crate::version::CURRENT_VERSION;
 
 pub use preserve::UnknownFields;
-pub(crate) use preserve::read;
+pub(crate) use preserve::{matches_writer, read};
 
 /// The most `urc.unknown_field` diagnostics reported one by one. The rest are counted in one more diagnostic, so a
 /// large file from a newer version does not bury every other problem.
