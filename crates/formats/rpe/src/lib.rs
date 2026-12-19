@@ -266,6 +266,63 @@ impl Importer {
             .push(Diagnostic::warning(code, message).at(Location::Path(path.to_owned())));
     }
 
+    fn tempo(&mut self, list: Option<Value>) -> Result<(TempoMap, Map<String, Value>), FormatError> {
+        // Sort the whole entry, including its source position. Two spellings of the same rational beat should
+        // refer to the same change. Never take the first entry's BPM and the second entry's extra fields.
+        let mut by_beat = std::collections::BTreeMap::new();
+        if let Some(Value::Array(list)) = list {
+            for (index, item) in list.into_iter().enumerate() {
+                let path = format!("BPMList[{index}]");
+                let mut fields = match item {
+                    Value::Object(fields) => fields,
+                    _ => Map::new(),
+                };
+                let beat = take(&mut fields, "startTime").map(|v| beat_from_triple(&v));
+                let bpm = take(&mut fields, "bpm")
+                    .and_then(|v| v.as_f64())
+                    .map(Rational::from_f64_decimal);
+                match (beat, bpm) {
+                    (Some(Ok(beat)), Some(Ok(bpm))) if bpm.is_positive() => {
+                        if let std::collections::btree_map::Entry::Vacant(entry) = by_beat.entry(beat) {
+                            entry.insert((bpm, fields, path));
+                        } else {
+                            self.warn("rpe.duplicate_bpm", "a BPM already starts at this beat; skipped", &path);
+                        }
+                    }
+                    _ => self.warn("rpe.invalid_bpm", "a BPM entry is invalid; skipped", &path),
+                }
+            }
+        }
+        let mut changes = Vec::with_capacity(by_beat.len());
+        let mut extra = Map::new();
+        for (mut beat, (bpm, fields, path)) in by_beat {
+            if changes.is_empty() && !beat.is_zero() {
+                self.warn(
+                    "rpe.late_first_bpm",
+                    "the first BPM does not start at beat 0; it is used from beat 0",
+                    &path,
+                );
+                beat = Rational::ZERO;
+            }
+            if !fields.is_empty() {
+                extra.insert(beat.to_string(), Value::Object(fields));
+            }
+            changes.push(TempoChange { beat, bpm });
+        }
+        if changes.is_empty() {
+            self.warn("rpe.missing_bpm", "the chart has no valid BPM; assuming 120", "BPMList");
+            changes.push(TempoChange {
+                beat: Rational::ZERO,
+                bpm: Rational::from_integer(120),
+            });
+        }
+        let tempo = TempoMap::new(changes).map_err(|error| FormatError::Unreadable {
+            message: format!("invalid tempo: {error}"),
+            location: None,
+        })?;
+        Ok((tempo, extra))
+    }
+
     fn event(&mut self, value: Value, path: &str, kind: ValueKind) -> Option<Event> {
         let Value::Object(mut map) = value else {
             self.warn("rpe.invalid_event", "an event is not an object; skipped", path);
@@ -541,41 +598,7 @@ impl ChartFormat for Rpe {
             }
         };
 
-        let mut changes = Vec::new();
-        if let Some(Value::Array(list)) = take(&mut root, "BPMList") {
-            for (index, item) in list.into_iter().enumerate() {
-                let path = format!("BPMList[{index}]");
-                let beat = item.get("startTime").map(beat_from_triple);
-                let bpm = item.get("bpm").and_then(Value::as_f64).map(Rational::from_f64_decimal);
-                match (beat, bpm) {
-                    (Some(Ok(beat)), Some(Ok(bpm))) if bpm.is_positive() => changes.push(TempoChange { beat, bpm }),
-                    _ => importer.warn("rpe.invalid_bpm", "a BPM entry is invalid; skipped", &path),
-                }
-            }
-        }
-        changes.sort_by_key(|change| change.beat);
-        changes.dedup_by_key(|change| change.beat);
-        if changes.is_empty() {
-            importer.warn("rpe.missing_bpm", "the chart has no valid BPM; assuming 120", "BPMList");
-            changes.push(TempoChange {
-                beat: Rational::ZERO,
-                bpm: Rational::from_integer(120),
-            });
-        }
-        if let Some(first) = changes.first_mut()
-            && !first.beat.is_zero()
-        {
-            importer.warn(
-                "rpe.late_first_bpm",
-                "the first BPM does not start at beat 0; it is used from beat 0",
-                "BPMList[0]",
-            );
-            first.beat = Rational::ZERO;
-        }
-        let tempo = TempoMap::new(changes).map_err(|error| FormatError::Unreadable {
-            message: format!("invalid tempo: {error}"),
-            location: None,
-        })?;
+        let (tempo, tempo_fields) = importer.tempo(take(&mut root, "BPMList"))?;
 
         let offset_ms = take(&mut meta, "offset").and_then(|v| v.as_f64()).unwrap_or(0.0);
         let offset = Rational::from_f64_decimal(offset_ms)
@@ -658,6 +681,8 @@ impl ChartFormat for Rpe {
                 None
             };
             let mut layers = Vec::new();
+            let mut layer_fields = Map::new();
+            let mut keep_layers = 0;
             if let Some(Value::Array(items)) = take(&mut map, "eventLayers") {
                 for (layer_index, item) in items.into_iter().enumerate() {
                     let Value::Object(mut layer) = item else {
@@ -676,6 +701,10 @@ impl ChartFormat for Rpe {
                         read(LAYER_KEYS[3]),
                         read(LAYER_KEYS[4]),
                     );
+                    if !layer.is_empty() {
+                        layer_fields.insert(layer_index.to_string(), Value::Object(layer));
+                        keep_layers = layer_index + 1;
+                    }
                     layers.push(EventLayer {
                         move_x,
                         move_y,
@@ -685,7 +714,11 @@ impl ChartFormat for Rpe {
                     });
                 }
             }
-            while layers.last().is_some_and(|layer| *layer == EventLayer::default()) {
+            // A layer with only newer event types still owns its slot, as do any gaps before it.
+            if !layer_fields.is_empty() {
+                map.insert("eventLayers".into(), Value::Object(layer_fields));
+            }
+            while layers.len() > keep_layers && layers.last().is_some_and(|layer| *layer == EventLayer::default()) {
                 layers.pop();
             }
             let mut extended = ExtendedEvents::default();
@@ -804,6 +837,9 @@ impl ChartFormat for Rpe {
         });
 
         let mut data = Map::new();
+        if !tempo_fields.is_empty() {
+            data.insert("tempo".into(), Value::Object(tempo_fields));
+        }
         if !meta.is_empty() {
             data.insert("meta".into(), Value::Object(meta));
         }
@@ -902,7 +938,12 @@ impl ChartFormat for Rpe {
             .changes()
             .iter()
             .map(|change| {
-                let mut entry = Map::new();
+                let mut entry = saved
+                    .get("tempo")
+                    .and_then(|tempo| tempo.get(change.beat.to_string()))
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
                 entry.insert("bpm".into(), f64_value(change.bpm.to_f64()));
                 entry.insert("startTime".into(), triples.write(change.beat));
                 Value::Object(entry)
@@ -953,11 +994,18 @@ impl ChartFormat for Rpe {
                 Value::String(line.texture.clone().unwrap_or_else(|| "line.png".into())),
             );
             map.insert("bpmfactor".into(), f64_value(line.bpm_factor));
+            let layer_fields = take(&mut map, "eventLayers");
             let layers: Vec<Value> = line
                 .layers
                 .iter()
-                .map(|layer| {
-                    let mut object = Map::new();
+                .enumerate()
+                .map(|(index, layer)| {
+                    let mut object = layer_fields
+                        .as_ref()
+                        .and_then(|fields| fields.get(index.to_string()))
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default();
                     for (key, events) in
                         LAYER_KEYS
                             .iter()
@@ -979,8 +1027,8 @@ impl ChartFormat for Rpe {
                 &line.controls.y,
                 &line.controls.skew,
             ]) {
-                // RPE writes every curve on every line, so an empty one is written as RPE's default.
-                if !map.contains_key(*key) {
+                // An empty curve can stand for an unreadable original. An explicit replacement takes precedence.
+                if !points.is_empty() || !map.contains_key(*key) {
                     let points = if points.is_empty() {
                         &default_control(*default)[..]
                     } else {
@@ -1122,8 +1170,10 @@ fn event_json(event: &Event, triples: &mut Triples) -> Value {
     let [left, right] = event.easing.range.unwrap_or([0.0, 1.0]);
     map.insert("easingLeft".into(), f64_value(left));
     map.insert("easingRight".into(), f64_value(right));
-    map.entry("easingType")
-        .or_insert_with(|| Value::from(curve_to_id(event.easing.curve)));
+    // Linear stands in for an unknown type until the user selects a different curve.
+    if event.easing.curve != EasingCurve::Linear || !map.contains_key("easingType") {
+        map.insert("easingType".into(), Value::from(curve_to_id(event.easing.curve)));
+    }
     map.insert("end".into(), value_json(&event.to));
     map.insert("endTime".into(), triples.write(event.end));
     map.entry("linkgroup").or_insert_with(|| Value::from(0));
@@ -1164,7 +1214,9 @@ fn note_json(note: &LineNote, triples: &mut Triples) -> Value {
         LineNoteKind::Flick => 3,
         LineNoteKind::Drag => 4,
     };
-    map.entry("type").or_insert_with(|| Value::from(type_id));
+    if note.kind != LineNoteKind::Tap || !map.contains_key("type") {
+        map.insert("type".into(), Value::from(type_id));
+    }
     map.insert("visibleTime".into(), f64_value(note.visible_time));
     map.insert("yOffset".into(), f64_value(note.y_offset));
     Value::Object(map)
@@ -1409,6 +1461,130 @@ mod tests {
         assert_eq!(line["yControl"][0]["extra"], true);
         assert_eq!(line["skewControl"][0]["easing"], 99);
         assert_eq!(Rpe.import(&exported.bytes).unwrap().document, document);
+    }
+
+    #[test]
+    fn extra_bpm_fields_follow_the_normalized_beat_and_the_first_valid_entry() {
+        let chart = br#"{
+          "META": {},
+          "BPMList": [
+            {"bpm": 166, "startTime": [4, 2, 4], "label": "chorus"},
+            {"bpm": 90, "startTime": [1, 0, 1], "label": "intro", "muted": false},
+            {"bpm": 180, "startTime": [4, 1, 2], "label": "duplicate"},
+            {"bpm": 0, "startTime": [6, 0, 1], "label": "invalid"}
+          ],
+          "judgeLineList": []
+        }"#;
+        let output = Rpe.import(chart).unwrap();
+        let json = urg_urc::package::document_to_json(&output.document).unwrap();
+        let mut document = urg_urc::package::parse_document(&json).unwrap();
+        let timing = &mut document.charts[0].timing;
+        let mut changes = timing.tempo.changes().to_vec();
+        changes[1].bpm = Rational::from(155);
+        changes.insert(
+            1,
+            TempoChange {
+                beat: Rational::from(2),
+                bpm: Rational::from(100),
+            },
+        );
+        timing.tempo = TempoMap::new(changes).unwrap();
+        let exported = Rpe.export(&document, &ExportOptions::default()).unwrap();
+        let written: Value = serde_json::from_slice(&exported.bytes).unwrap();
+        let entries = written["BPMList"].as_array().unwrap();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0]["label"], "intro");
+        assert_eq!(entries[0]["muted"], false);
+        assert!(entries[1].get("label").is_none());
+        assert_eq!(entries[2]["label"], "chorus");
+        assert_eq!(entries[2]["bpm"], 155.0);
+        let path = |code| {
+            output
+                .diagnostics
+                .iter()
+                .find(|d| d.code == code)
+                .unwrap()
+                .location
+                .as_ref()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(path("rpe.late_first_bpm"), "BPMList[1]");
+        assert_eq!(path("rpe.duplicate_bpm"), "BPMList[2]");
+        assert_eq!(path("rpe.invalid_bpm"), "BPMList[3]");
+    }
+
+    #[test]
+    fn extra_layer_fields_survive_urc_and_edits_even_without_known_events() {
+        let chart = br#"{
+          "META": {}, "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
+          "judgeLineList": [{"eventLayers": [
+            {"flags": {"enabled": false}, "moveXEvents": [
+                {"start": 1, "end": 3, "startTime": [0,0,1], "endTime": [1,0,1]}
+            ]},
+            null,
+            {"newEvents": [{"a": null}]},
+            null
+          ]}]
+        }"#;
+        let output = Rpe.import(chart).unwrap();
+        let json = urg_urc::package::document_to_json(&output.document).unwrap();
+        let mut document = urg_urc::package::parse_document(&json).unwrap();
+        let line = &mut document.charts[0].lines.as_mut().unwrap().lines[0];
+        line.layers[0].move_x[0].to = EventValue::Number(4.0);
+        let saved = Rpe.export(&document, &ExportOptions::default()).unwrap();
+        let written: Value = serde_json::from_slice(&saved.bytes).unwrap();
+        let layers = written["judgeLineList"][0]["eventLayers"].as_array().unwrap();
+        assert_eq!(layers.len(), 3);
+        assert_eq!(layers[0]["flags"]["enabled"], false);
+        assert_eq!(layers[0]["moveXEvents"][0]["end"], 4.0);
+        assert!(layers[1].get("newEvents").is_none());
+        assert_eq!(layers[2]["newEvents"], serde_json::json!([{"a":null}]));
+        let again = Rpe.import(&saved.bytes).unwrap();
+        assert_eq!(
+            Rpe.export(&again.document, &ExportOptions::default()).unwrap().bytes,
+            saved.bytes
+        );
+    }
+
+    #[test]
+    fn changing_the_fallback_overrides_an_unknown_note_kind_easing_or_control_curve() {
+        let input = br#"{
+          "META": {}, "BPMList": [{"bpm": 120, "startTime": [0, 0, 1]}],
+          "judgeLineList": [{
+            "notes": [{"type": 95, "startTime": [0,0,1], "label": "keep"}],
+            "eventLayers": [{"moveXEvents": [
+              {"start": 0, "end": 1, "startTime": [0,0,1], "endTime": [1,0,1], "easingType": 99, "extra": 41}
+            ]}],
+            "yControl": [{"x": 0, "y": 1, "easing": 92}]
+          }]
+        }"#;
+        let mut document = Rpe.import(input).unwrap().document;
+        let export_line = |doc: &Document| {
+            let exported = Rpe.export(doc, &ExportOptions::default()).unwrap();
+            let mut out: Value = serde_json::from_slice(&exported.bytes).unwrap();
+            out["judgeLineList"][0].take()
+        };
+        let saved = export_line(&document);
+        assert_eq!(saved["notes"][0]["type"], 95);
+        assert_eq!(saved["eventLayers"][0]["moveXEvents"][0]["easingType"], 99);
+        assert_eq!(saved["yControl"][0]["easing"], 92);
+
+        let line = &mut document.charts[0].lines.as_mut().unwrap().lines[0];
+        line.notes[0].kind = LineNoteKind::Flick;
+        line.layers[0].move_x[0].easing.curve = EasingCurve::SineOut;
+        line.controls.y.push(ControlPoint {
+            distance: 0.0,
+            value: 0.4,
+            curve: EasingCurve::Linear,
+        });
+        let saved = export_line(&document);
+        assert_eq!(saved["notes"][0]["type"], 3);
+        assert_eq!(saved["notes"][0]["label"], "keep");
+        let motion = &saved["eventLayers"][0]["moveXEvents"][0];
+        assert_eq!(motion["easingType"], 2);
+        assert_eq!(motion["extra"], 41);
+        assert_eq!(saved["yControl"][0]["y"], 0.4);
     }
 
     #[test]

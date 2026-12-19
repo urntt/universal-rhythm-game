@@ -13,7 +13,7 @@ Re:PhiEdit 导出的 JSON 谱面。
 | 偏移 | `META.offset` | 毫秒；URC 偏移 = `offset / 1000` 秒 |
 | BPM | `BPMList` | 拍位三元组 `[整数, 分子, 分母]` 换算为有理数 |
 | 判定线 | `judgeLineList` | 名称、贴图、`father`、`rotateWithFather`、`zOrder`、`isCover`、`bpmfactor`、`attachUI`（附着的界面元素，D330；Phira 不认识的名称原样存入扩展字段） |
-| 事件层 | `eventLayers[].moveX/moveY/rotate/alpha/speedEvents` | 多层相加；空层（`null`）跳过 |
+| 事件层 | `eventLayers[].moveX/moveY/rotate/alpha/speedEvents` | 多层相加，末尾没有事件和附加字段的空层可以省略。中间的 `null` 留出层号，写为无事件的层 |
 | 扩展事件 | `extended.scaleX/scaleY/color/text/incline/gifEvents` | |
 | 控制曲线 | `alphaControl`、`posControl`、`sizeControl`、`yControl`、`skewControl` | 对应 URC 的 `controls`。RPE 在每条线上写的默认曲线（`x` 为 0 和 9999999 两个点，取值不变）读作空曲线；含其他字段或未知缓动的曲线原样存入扩展字段。RPE 中一个点的 `easing` 是从前一个点到这个点的缓动（按 Phira 的播放行为，D294），URC 的 `curve` 是到下一个点的缓动，所以读取时每个点取下一个点的 `easing`，第一个点的 `easing` 不影响画面，不保留；写出时反过来，第一个点写线性。写出时空曲线写成 RPE 的默认曲线 |
 | 缓动 | `easingType` 1–29、`easingLeft/Right`、`bezier` + `bezierPoints` | `0` 视为线性 |
@@ -44,11 +44,14 @@ Re:PhiEdit 导出的 JSON 谱面。
 
 ## 未知字段
 
-所有不认识的字段（根、`META`、判定线、事件、音符）都存入扩展字段 `rpe`，导出时写回原位置。新版 RPE 增加的字段因此可以无损往返，但 URG 不理解其含义，跨玩法转换时不会处理。
+URG 保留根对象、`META`、有效 BPM 条目、判定线、事件层、`extended`、事件和音符中不认识的字段。导出 RPE 时写回，不参与播放和跨玩法映射。
+
+- 同一拍位只取文件中第一个有效的 BPM 条目和它自己的附加字段。读入时换算为最简分数，首个变速点若调整到第 0 拍，附加字段随之移动。改 BPM 值或在前面插入变速点不会影响对应关系。改动变速点拍位或重排事件层时，请保留原件，这两类对象没有独立 ID。
+- 未知的音符类型和缓动编号分别按 Tap 和线性曲线处理。只改位置等其他属性时，写回原编号。改成 Flick 等其他音符或选用非线性曲线后，写出新编号。读不懂的控制曲线在设置新的非空曲线后也会被替换。若要明确改用 Tap、线性或空曲线，需一并移除对应的原始扩展字段，否则仍会写回原值。
 
 ## 扩展字段
 
-命名空间 `rpe`，版本 1。各对象的 `data` 是该对象中未识别字段组成的 JSON 对象，键名保持 RPE 原文。
+命名空间 `rpe`，版本 1。谱面的 `data.root` 和 `data.meta` 分别保留根对象和 `META` 的附加字段。`data.tempo` 以读入后的有理数拍位字符串为键，例如 `"9/2"`。判定线的 `data.eventLayers` 以从 0 开始的层号字符串为键，`data.extended` 保留未识别的扩展事件。以上映射只记录有附加字段的条目。判定线的其他附加字段以及事件和音符的附加字段直接使用原键名。
 
 ## 诊断代码
 
@@ -56,7 +59,8 @@ Re:PhiEdit 导出的 JSON 谱面。
 | --- | --- | --- |
 | `format.unreadable` | 错误 | 不是合法 JSON，附行列位置 |
 | `rpe.missing_meta` / `rpe.missing_bpm` / `rpe.missing_lines` | 警告 | 缺少必要部分，按默认值继续 |
-| `rpe.late_first_bpm` | 警告 | 第一个 BPM 不在第 0 拍 |
+| `rpe.late_first_bpm` | 警告 | 第一个 BPM 不在第 0 拍，指出排序前的源位置 |
+| `rpe.duplicate_bpm` | 警告 | 该拍位已有有效 BPM，跳过后来的重复条目 |
 | `rpe.invalid_bpm` / `rpe.invalid_time` / `rpe.invalid_event` / `rpe.invalid_event_value` | 警告 | 数值无法读取，跳过该项 |
 | `rpe.invalid_line` / `rpe.invalid_note` / `rpe.invalid_father` | 警告 | 判定线、音符或父线引用无效 |
 | `rpe.unknown_easing` / `rpe.unknown_note_type` | 警告 | 未知的缓动或音符类型 |

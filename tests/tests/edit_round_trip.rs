@@ -154,6 +154,44 @@ fn moving_a_simai_tap_by_id_survives_undo_redo_and_export() {
 }
 
 #[test]
+fn undoing_a_replacement_recovers_an_unknown_rpe_type_and_its_siblings() {
+    let mut input: serde_json::Value = serde_json::from_slice(&sample("rpe/features/chart.json")).unwrap();
+    input["BPMList"][0]["meterHint"] = serde_json::json!([7, 8]);
+    let line = &mut input["judgeLineList"][0];
+    line["eventLayers"][0]["animationName"] = "intro".into();
+    line["notes"][0]["type"] = 91.into();
+    line["notes"][0]["customData"] = "unchanged".into();
+    let source = serde_json::to_vec(&input).unwrap();
+    let original = Rpe.import(&source).unwrap().document;
+    let mut project = Project::new(original);
+    let chart = &project.document().charts[0];
+    let mut note = chart.lines.as_ref().unwrap().lines[0].notes[0].clone();
+    note.kind = urg_urc::line::LineNoteKind::Flick;
+    let edit = Edit::UpdateLineNote {
+        chart: chart.id.clone(),
+        note,
+    };
+    project.apply("Replace unknown note", [edit]).unwrap();
+
+    let verify = |project: &Project, type_id: i32| {
+        let bytes = urg_urc::package::document_to_json(project.document()).unwrap();
+        let document = urg_urc::package::parse_document(&bytes).unwrap();
+        let file = Rpe.export(&document, &ExportOptions::default()).unwrap();
+        let output: serde_json::Value = serde_json::from_slice(&file.bytes).unwrap();
+        assert_eq!(output["BPMList"][0]["meterHint"], serde_json::json!([7, 8]));
+        let line = &output["judgeLineList"][0];
+        assert_eq!(line["eventLayers"][0]["animationName"], "intro");
+        assert_eq!(line["notes"][0]["type"], type_id);
+        assert_eq!(line["notes"][0]["customData"], "unchanged");
+    };
+    verify(&project, 3);
+    project.undo();
+    verify(&project, 91);
+    project.redo();
+    verify(&project, 3);
+}
+
+#[test]
 fn editing_an_rpe_line_and_note_by_id_survives_undo_redo_and_export() {
     let document = Rpe
         .import(&sample("rpe/features/chart.json"))

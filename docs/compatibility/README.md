@@ -83,9 +83,9 @@ MA2 读入后按圆环式谱面处理，跨玩法转换与 Simai 相同。
 | `zOrder`、`isCover`、判定线贴图 | 复杂 | 完全支持 | 暂不支持 |
 | `bpmfactor` | 复杂 | 完全支持 | 与 Phira 一样忽略，报告 `convert.bpm_factor_ignored` |
 | 控制曲线 `alphaControl`、`posControl`、`sizeControl`、`yControl`、`skewControl` | 复杂 | 完全支持：读作 URC 的 `controls` | 暂不支持：有非默认曲线时报告 `convert.line_controls_lost` |
-| `paintEvents`、`judgeLineGroup` 等其他字段 | 复杂 | 暂不支持：字段原样写回 | 暂不支持 |
+| `paintEvents`、`judgeLineGroup`、BPM 和事件层上的附加字段 | 复杂 | 保留原字段，播放时忽略。BPM 按拍位、事件层按层号对应 | 暂不支持 |
 
-细节见 [RPE 兼容说明](rpe.md)。读取不限 `RPEVersion`，样谱为 150；新版 RPE 增加的字段同样原样保留。
+细节见 [RPE 兼容说明](rpe.md)。读取不限 `RPEVersion`，样谱为 150。编辑后哪些字段能写回原位置，见[未知字段](rpe.md#未知字段)。
 
 ## PEC
 

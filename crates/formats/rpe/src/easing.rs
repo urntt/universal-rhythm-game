@@ -37,7 +37,7 @@ const CURVES: [EasingCurve; 29] = [
 
 /// Returns the curve of an RPE easing type. Type 0 is read as linear, as RPE players do.
 pub fn curve_from_id(id: i64) -> Option<EasingCurve> {
-    let index = usize::try_from(id.max(1) - 1).ok()?;
+    let index = usize::try_from(id).ok()?.saturating_sub(1);
     CURVES.get(index).copied()
 }
 
@@ -60,5 +60,7 @@ mod tests {
         }
         assert_eq!(curve_from_id(0), Some(EasingCurve::Linear));
         assert_eq!(curve_from_id(30), None);
+        assert_eq!(curve_from_id(-1), None);
+        assert_eq!(curve_from_id(i64::MIN), None);
     }
 }

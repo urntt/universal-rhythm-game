@@ -622,6 +622,8 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 **校验时出现 `urc.unknown_field` 是什么意思？** 警告里的路径指向 URG 不认识的字段。请检查拼写。如果还出现 `urc.newer_version`，文件可能使用了新版功能。当前版本会保留这些字段，播放时忽略它们。改动音符拍位后再保存为 URC，字段会跟着音符 ID 保留。重排动画层、修改事件起止拍位或改用其他格式前，请先保留原件，详见[未知字段的对应规则](specifications/urc/README.md#编辑后如何对应未知字段)。
 
+**为什么重新导出的 RPE 仍有未知编号？** URG 遇到不认识的音符类型或缓动时会提示，预览时按 Tap 或线性处理。只改拍位、位置等其他属性会保留原编号。改成 Flick 或非线性缓动后写出新编号，撤销后恢复原值。变速点和动画层上的附加字段按拍位和层号对应，移动变速点或重排动画层前请保留原件。详见 [RPE 未知字段](compatibility/rpe.md#未知字段)。
+
 **macOS 提示无法验证 `urg` 的开发者怎么办？** 预编译版本目前没有经过 Apple 签名和公证。确认压缩包来自本项目的 GitHub Releases，并用 `SHA256SUMS` 核对过之后，在终端对解压出的程序执行 `xattr -d com.apple.quarantine urg` 再运行。
 
 **转换后的谱面和原谱不一样，怎么知道改了什么？** 加 `--report report.html` 再转换一次，用浏览器打开报告。报告逐项列出近似处理、丢失的内容和外观变化，并指出原谱中的位置。只想检查而不写出谱面时，批量转换可以加 `--dry-run`。想逐个音符核对，把结果转回原格式或玩法，再用 `urg diff` 和原谱比较，见[转换示例](#转换示例)。
@@ -1261,6 +1263,8 @@ When the last start did not finish, URG says at the next start which step it sto
 **When does the background video play?** The video starts at the song time the chart sets and follows the music when you pause, seek, or change speed. Before it starts, URG shows the static background. If the video is shorter than the song and doesn't loop, it holds its last frame after it ends.
 
 **What does `urc.unknown_field` mean when I validate a chart?** The warning points to a field URG does not recognize. Check its spelling. If you also see `urc.newer_version`, the file may use a newer feature. URG keeps the field but ignores it during playback. When you move a note to another beat and save as URC, its fields follow its ID. Keep the original before reordering animation layers, changing event boundaries or exporting another format. See [how URG matches unknown fields](specifications/urc/README.md#编辑后如何对应未知字段) (in Chinese).
+
+**Why does my exported RPE still use an unknown number?** URG warns about unknown note types and easing IDs and uses Tap or linear easing for preview. Changing the beat or position keeps the original ID. Choosing a Flick or a nonlinear curve writes the new ID. Undo restores the original. URG matches extra fields on tempo changes by beat and on animation layers by index. Keep the original file before moving a tempo change or reordering layers. See [unknown RPE fields](compatibility/rpe.md#未知字段).
 
 **macOS says it cannot verify the developer of `urg`. What now?** The prebuilt versions are not yet signed or notarized by Apple. Once you have checked that the archive comes from this project's GitHub Releases and matches `SHA256SUMS`, run `xattr -d com.apple.quarantine urg` on the unpacked program in Terminal, then run it.
 
