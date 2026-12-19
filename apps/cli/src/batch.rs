@@ -17,7 +17,7 @@ use crate::load::{
     save, save_chart_folder, simai_chart_in,
 };
 use crate::naming::NameTemplate;
-use crate::output::{FileTarget, entry_exists, path_key};
+use crate::output::{FileTarget, FolderPlan, entry_exists, path_key};
 use crate::{PlayfieldArg, adapt, describe, write_report};
 
 /// What to do when an output path already exists.
@@ -806,6 +806,7 @@ pub fn pack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBu
     let run = || -> Result<(Vec<Diagnostic>, Status)> {
         let loaded = load(&job.input, Some(Format::Urc))?;
         package::check_pack(&loaded.document, None)?;
+        FileTarget::check(&output, &loaded)?;
         if settings.dry_run {
             return Ok((loaded.diagnostics, Status::Checked));
         }
@@ -818,7 +819,7 @@ pub fn pack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBu
 }
 
 /// Unpacks one `.urc` archive into the folder `<name>`, as `urg unpack` does. Overwriting unpacks into a
-/// temporary folder first and then copies the files over, so files the archive does not hold stay. A dry run
+/// temporary folder first and moves the staged files over after checking all destinations. A dry run
 /// checks every entry without writing.
 pub fn unpack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBuf>) -> JobResult {
     let base = settings.output.join(&job.name);
@@ -828,19 +829,30 @@ pub fn unpack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<Path
     };
     let run = || -> Result<(Vec<Diagnostic>, Status)> {
         let limits = UnpackLimits::default();
+        if !entry_exists(&output)? {
+            if settings.dry_run {
+                package::inspect(&job.input, limits)?;
+                return Ok((Vec::new(), Status::Checked));
+            }
+            package::unpack(&job.input, &output, limits)?;
+            return Ok((Vec::new(), Status::Written));
+        }
+        let mut plan = FolderPlan::new(&output)?;
+        for name in crate::load::open_archive(&job.input)?.names() {
+            plan.add(&name)?;
+            let path = output.join(&name);
+            if path.try_exists()? {
+                FileTarget::new(&path)?.distinct(&job.input)?;
+            }
+        }
         if settings.dry_run {
             package::inspect(&job.input, limits)?;
             return Ok((Vec::new(), Status::Checked));
         }
-        if !output.exists() {
-            package::unpack(&job.input, &output, limits)?;
-            return Ok((Vec::new(), Status::Written));
-        }
-        let parent = output.parent().unwrap_or_else(|| Path::new("."));
-        let temp = tempfile::tempdir_in(parent).with_context(|| format!("cannot write in {}", parent.display()))?;
+        let temp = plan.stage()?;
         let unpacked = temp.path().join("unpacked");
         package::unpack(&job.input, &unpacked, limits)?;
-        copy_tree(&unpacked, &output)?;
+        plan.publish(&unpacked)?;
         Ok((Vec::new(), Status::Written))
     };
     finish_job(job, &output, run())
@@ -860,21 +872,6 @@ fn finish_job(job: &Job, output: &Path, result: Result<(Vec<Diagnostic>, Status)
         },
         Err(error) => failed(&job.input, Some(output), &error),
     }
-}
-
-/// Copies every file under `from` into `to`, writing over files with the same names.
-fn copy_tree(from: &Path, to: &Path) -> Result<()> {
-    fs::create_dir_all(to).with_context(|| format!("cannot create {}", to.display()))?;
-    for entry in fs::read_dir(from).with_context(|| format!("cannot read {}", from.display()))? {
-        let entry = entry.with_context(|| format!("cannot read {}", from.display()))?;
-        let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_tree(&entry.path(), &target)?;
-        } else {
-            fs::copy(entry.path(), &target).with_context(|| format!("cannot write {}", target.display()))?;
-        }
-    }
-    Ok(())
 }
 
 /// Keeps letters, digits, `-`, `_` and `.` of a chart ID, so that any ID makes a valid file name.

@@ -1910,6 +1910,56 @@ fn blocked_resource_destination_preserves_existing_charts_and_reports() -> std::
 }
 
 #[test]
+fn batch_unpack_overwrite_checks_every_target_before_touching_old_files() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let out = root.join("out");
+    let song = out.join("song");
+    fs::create_dir_all(&song)?;
+    fs::write(song.join("a.ogg"), b"previous music")?;
+    fs::write(song.join("urc.json"), b"previous chart")?;
+    fs::write(song.join("z"), b"unrelated file")?;
+
+    for source_collision in [false, true] {
+        let source = if source_collision {
+            song.join("song.urc")
+        } else {
+            root.join("song.urc")
+        };
+        let mut zip = zip::ZipWriter::new(fs::File::create(&source)?);
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("urc.json", options)?;
+        zip.write_all(br#"{"format":"urc","version":"0.1"}"#)?;
+        zip.start_file("a.ogg", options)?;
+        zip.write_all(b"updated music")?;
+        zip.start_file(if source_collision { "song.urc" } else { "z/cover.png" }, options)?;
+        zip.write_all(b"some bytes")?;
+        zip.finish()?;
+        let before = fs::read(&source)?;
+        for extra in [&["--dry-run"][..], &[]] {
+            let mut args = vec![
+                "--json",
+                "batch",
+                "unpack",
+                path(&source),
+                "-o",
+                path(&out),
+                "--existing",
+                "overwrite",
+            ];
+            args.extend_from_slice(extra);
+            let result = urg(&args);
+            assert_eq!(result.status.code(), Some(1), "{args:?} {}", json(&result));
+            assert_eq!(fs::read(&source)?, before);
+            assert_eq!(fs::read(song.join("a.ogg"))?, b"previous music");
+            assert_eq!(fs::read(song.join("urc.json"))?, b"previous chart");
+            assert_eq!(fs::read(song.join("z"))?, b"unrelated file");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn batch_unpack_checks_the_last_resource_in_dry_runs_and_preserves_old_files() {
     let dir = tempfile::tempdir().unwrap();
     let inputs = dir.path().join("archives");

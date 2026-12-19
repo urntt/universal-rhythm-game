@@ -196,7 +196,7 @@ pub struct FolderPlan<'a> {
 impl<'a> FolderPlan<'a> {
     pub fn new(root: &'a Path) -> Result<Self> {
         let existing = entry_exists(root)?;
-        if existing && !root.is_dir() {
+        if existing && !fs::symlink_metadata(root)?.is_dir() {
             bail!("output folder {} is not a directory", root.display());
         }
         Ok(Self {
