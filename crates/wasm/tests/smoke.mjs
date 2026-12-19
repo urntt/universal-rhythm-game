@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 
 import { handle } from "../examples/worker/convert.mjs";
+import { checkWorker } from "./worker.mjs";
 
 const [pkg, samples] = process.argv.slice(2).map((path) => resolve(path));
 const urg = createRequire(import.meta.url)(join(pkg, "urg_wasm.js"));
@@ -443,6 +444,7 @@ const back = urg.Chart.read(rpe, "rpe").convert("ring").takeChart().export("sima
 assert.equal(urg.detectFormat(back.bytes), "simai");
 
 // The worker example's requests, run here without a worker.
+checkWorker(urg, simai, rpe);
 const answer = handle(urg, {
     bytes: simai,
     files: { "track.ogg": new TextEncoder().encode("audio") },

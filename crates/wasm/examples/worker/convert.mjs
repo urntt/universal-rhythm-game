@@ -9,6 +9,7 @@
 //         chart: "expert",           // optional; chart ID to export when the target holds one chart
 //         level: "Song",              // optional; picks a level in an AstroDX package
 //         files: { "track.mp3": Uint8Array },  // optional; resource files picked next to a chart file
+//         // An array of { name, bytes } instead of a path map resolves unique resource basenames.
 //         target: "lines",            // optional; "ring" or "lines" converts the playfield first
 //         options: { strategy: "gameplay" },   // optional conversion options
 //         to: "pez",                  // the format to write, or "urc-archive" for a .urc file
@@ -21,60 +22,196 @@
 // and `reportHtml` only when the playfield was converted, or `{ ok: false, error }`. `bytes` is a Uint8Array that
 // the worker can transfer instead of copying.
 
-/** Runs one request with the initialized `urg` module and returns the answer. Never throws. */
-export function handle(urg, request) {
-    const owned = [];
-    const keep = (object) => {
-        owned.push(object);
-        return object;
-    };
+function errorMessage(error) {
+    return String(error?.message ?? error);
+}
+
+/** Resolve the flat names from a file picker only if each name has a single destination. */
+function pickedFiles(files, resources) {
+    const paths = [...new Set(resources.map((resource) => resource.path))];
+    const resolved = new Map();
+    for (const { name, bytes } of files) {
+        const matches = paths.filter((path) => path.split("/").at(-1) === name);
+        if (matches.length > 1) throw new Error(`Ambiguous resource name: ${name}`);
+        const path = matches[0] ?? name;
+        if (resolved.has(path)) throw new Error(`Duplicate resource: ${name}`);
+        resolved.set(path, bytes);
+    }
+    return resolved;
+}
+
+function read(urg, request) {
+    const source = urg.Chart.read(request.bytes, request.format ?? undefined, request.level ?? undefined);
     try {
-        const source = keep(urg.Chart.read(request.bytes, request.format ?? undefined, request.level ?? undefined));
-        for (const [path, bytes] of Object.entries(request.files ?? {})) {
-            source.setFile(path, bytes);
-        }
-        const answer = {
-            ok: true,
+        const files = Array.isArray(request.files)
+            ? pickedFiles(request.files, JSON.parse(source.info()).resources)
+            : Object.entries(request.files ?? {});
+        for (const [path, bytes] of files) source.setFile(path, bytes);
+        return {
+            source,
             info: JSON.parse(source.info()),
             readDiagnostics: JSON.parse(source.diagnostics()),
         };
-        let chart = source;
-        let conversion;
+    } catch (error) {
+        source.free();
+        throw error;
+    }
+}
+
+// Return ownership of the converted chart to the caller. The original is always borrowed.
+function write({ source, info, readDiagnostics }, request) {
+    if (request.pezFormat != null && request.to !== "pez") throw new Error("pezFormat requires a pez package");
+    if (request.keepSource && !["pez", "adx"].includes(request.to)) {
+        throw new Error("keepSource requires a pez or adx package");
+    }
+    let conversion, converted, written, reports;
+    try {
         if (request.target) {
-            conversion = keep(source.convert(request.target, JSON.stringify(request.options ?? {})));
-            chart = keep(conversion.takeChart());
+            conversion = source.convert(request.target, JSON.stringify(request.options ?? {}));
+            converted = conversion.takeChart();
         }
-        if (request.pezFormat != null && request.to !== "pez") {
-            throw new Error("pezFormat requires a pez package");
-        }
-        if (request.keepSource && !["pez", "adx"].includes(request.to)) {
-            throw new Error("keepSource requires a pez or adx package");
-        }
-        let written;
+        const chart = converted ?? source;
         if (request.to === "urc-archive") {
-            written = keep(chart.pack());
+            written = chart.pack();
         } else if (request.keepSource) {
-            written = keep(chart.exportWithSource(request.to, source, request.chart, request.pezFormat));
+            written = chart.exportWithSource(request.to, source, request.chart, request.pezFormat);
         } else {
-            written = keep(chart.export(request.to, request.chart, request.pezFormat));
+            written = chart.export(request.to, request.chart, request.pezFormat);
         }
-        answer.bytes = written.bytes;
-        answer.writeDiagnostics = JSON.parse(written.diagnostics);
+        const writeDiagnostics = JSON.parse(written.diagnostics);
+        const answer = { ok: true, info, readDiagnostics, writeDiagnostics, bytes: written.bytes };
         if (conversion) {
-            const diagnostics = JSON.stringify(answer.readDiagnostics.concat(answer.writeDiagnostics));
-            const files = keep(conversion.reportFiles(request.name ?? "chart", diagnostics));
-            answer.report = JSON.parse(files.json);
-            answer.reportHtml = files.html;
+            const diagnostics = JSON.stringify(readDiagnostics.concat(writeDiagnostics));
+            reports = conversion.reportFiles(request.name ?? "chart", diagnostics);
+            answer.report = JSON.parse(reports.json);
+            answer.reportHtml = reports.html;
         }
+        return { answer, converted };
+    } catch (error) {
+        converted?.free();
+        throw error;
+    } finally {
+        reports?.free();
+        written?.free();
+        conversion?.free();
+    }
+}
+
+/** Runs one request with the initialized `urg` module and returns the answer. Never throws. */
+export function handle(urg, request) {
+    let input;
+    try {
+        input = read(urg, request);
+        const { answer, converted } = write(input, request);
+        converted?.free();
         return answer;
     } catch (error) {
-        return { ok: false, error: String(error?.message ?? error) };
+        return { ok: false, error: errorMessage(error) };
     } finally {
-        // Objects made by wasm-bindgen hold memory inside WebAssembly until they are freed.
-        for (const object of owned) {
-            object.free();
-        }
+        input?.source.free();
     }
+}
+
+function inspect(source, chart) {
+    const notes = source.notes(chart);
+    try {
+        // Bound the bucket count even for charts with very distant notes.
+        const duration = Math.max(1, notes.end ?? 0);
+        return { duration, count: notes.count, density: notes.density(duration / 100) };
+    } finally {
+        notes.free();
+    }
+}
+
+// Keep at most one scene per side. A scene failure must not prevent a successful export.
+function preview() {
+    let scene, id, field;
+    const clear = () => {
+        scene?.free();
+        scene = undefined;
+    };
+    const frame = (chart, chartId, playfield, at) => {
+        try {
+            if (!scene || id !== chartId || field !== playfield) {
+                clear();
+                id = chartId;
+                field = playfield;
+                scene = field === "ring" ? chart.ringScene(id) : chart.lineScene(id);
+            }
+            return { field, svg: field === "ring" ? scene.svg(at, 720) : scene.svg(at) };
+        } catch (error) {
+            return { field: playfield, error: errorMessage(error) };
+        }
+    };
+    return { frame, clear };
+}
+
+/** Keeps a parsed document and its last converted playfield in one worker. Call close() before discarding it. */
+export function createSession(urg) {
+    let input, output;
+    const before = preview();
+    const after = preview();
+    const discard = () => {
+        after.clear();
+        output?.converted?.free();
+        output = undefined;
+    };
+    const close = () => {
+        discard();
+        before.clear();
+        input?.source.free();
+        input = undefined;
+    };
+    const run = (request) => {
+        try {
+            if (!request.op) return handle(urg, request);
+            if (request.op === "close") {
+                close();
+                return { ok: true };
+            }
+            if (request.op === "open") {
+                close();
+                try {
+                    input = read(urg, request);
+                    const { info, readDiagnostics, source } = input;
+                    const files = JSON.parse(source.files());
+                    const validation = JSON.parse(source.validate());
+                    return { ok: true, info, readDiagnostics, files, validation };
+                } catch (error) {
+                    close();
+                    throw error;
+                }
+            }
+            if (!input) throw new Error("Open a chart first");
+            if (request.op === "discard") {
+                discard();
+                return { ok: true };
+            }
+            if (request.op === "inspect") return { ok: true, ...inspect(input.source, request.chart) };
+            if (request.op === "convert") {
+                discard();
+                const { answer, converted } = write(input, request);
+                output = { converted, target: request.target, chart: request.chart };
+                return answer;
+            }
+            if (request.op !== "frame") throw new Error(`Unknown operation: ${request.op}`);
+            const { chart, at } = request;
+            if (!Number.isFinite(at)) throw new Error("Expected a finite time in seconds");
+            const charts = input.info.charts;
+            const selected = chart == null ? charts[0] : charts.find((item) => item.id === chart);
+            if (!selected) throw new Error("No matching chart");
+            const field = request.from ?? (selected.ring ? "ring" : "lines");
+            if (!["ring", "lines"].includes(field)) throw new Error(`Unknown playfield: ${field}`);
+            const left = before.frame(input.source, selected.id, field, at);
+            // A single-chart export cannot be used to preview a different difficulty.
+            if (!output || (output.chart != null && output.chart !== selected.id)) return { ok: true, left };
+            const right = output.converted ? after.frame(output.converted, selected.id, output.target, at) : left;
+            return { ok: true, left, right };
+        } catch (error) {
+            return { ok: false, error: errorMessage(error) };
+        }
+    };
+    return { run, close };
 }
 
 /** The file name extension for each format a request can write. */

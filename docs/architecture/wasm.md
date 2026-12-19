@@ -292,7 +292,7 @@ VISION 的[网页嵌入](../../VISION.md#网页嵌入)计划提供 Web Component
 
 ## Web Worker 示例
 
-[`crates/wasm/examples/worker`](../../crates/wasm/examples/worker/README.md) 是一个静态网页示例：页面把谱面、可选的资源文件和转换设置发给 Web Worker，Worker 读取、转换、写出后把文件和报告传回，大谱面转换时页面不会卡住。请求和应答都是可以用 `postMessage` 复制的普通对象，格式写在 `convert.mjs` 开头；`to` 为 `urc-archive` 时写出 `.urc`，`keepSource` 对应 `exportWithSource`，`chart` 选择导出谱面，`pezFormat` 对应 `--pez-format`。指定 `target` 时，示例在写出完成后才生成 `report` 和 `reportHtml`，其中包含 `readDiagnostics` 和 `writeDiagnostics` 的脱敏副本。`convert.mjs` 在用完后释放 `wasm-bindgen` 生成的对象，长时间运行的 Worker 不会累积占用 WebAssembly 内存。CI 的冒烟测试在 Node.js 中直接调用 `convert.mjs`，网页本身暂时没有浏览器中的自动测试。
+[`crates/wasm/examples/worker`](../../crates/wasm/examples/worker/README.md) 是一个静态网页示例：页面把谱面、可选的资源文件和转换设置发给 Web Worker，Worker 读取、转换、写出后把文件和报告传回，大谱面转换时页面不会卡住。请求和应答都是可以用 `postMessage` 复制的普通对象，格式写在 `convert.mjs` 开头；`to` 为 `urc-archive` 时写出 `.urc`，`keepSource` 对应 `exportWithSource`，`chart` 选择导出谱面，`pezFormat` 对应 `--pez-format`。指定 `target` 时，示例在写出完成后才生成 `report` 和 `reportHtml`，其中包含 `readDiagnostics` 和 `writeDiagnostics` 的脱敏副本。单次调用结束后释放 `wasm-bindgen` 对象。需要连续预览时可用[会话消息](../../crates/wasm/examples/worker/README.md#重用谱面)复用原谱、最近的转换与两侧各一个绘制场景（D409）。预览反映 URC 中的玩法，不包含编码或播放器造成的差异。CI 的 Node.js 冒烟测试通过真实的 Wasm 绑定检查单次请求、会话切换、定位和错误恢复。
 
 ## Rust 接口
 

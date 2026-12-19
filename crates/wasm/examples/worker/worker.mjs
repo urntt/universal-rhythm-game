@@ -1,13 +1,15 @@
-// The Web Worker of the example converter. Converting a large chart takes a while, and doing it here keeps the page
-// responsive. The page posts requests described in convert.mjs and gets the answers back.
+// Initialize once. Keep the rejection observable until the first request, including on a failed Wasm fetch.
 import init, * as urg from "./pkg/urg_wasm.js";
-import { handle } from "./convert.mjs";
+import { createSession } from "./convert.mjs";
 
-const ready = init();
+const ready = init().then(
+    () => ({ session: createSession(urg) }),
+    (error) => ({ error: String(error?.message ?? error) }),
+);
 
-self.onmessage = async (event) => {
-    await ready;
-    const answer = handle(urg, event.data);
-    // The written file is moved to the page rather than copied.
-    self.postMessage(answer, answer.ok ? [answer.bytes.buffer] : []);
+self.onmessage = async ({ data }) => {
+    const { session, error } = await ready;
+    const answer = session ? session.run(data) : { ok: false, error };
+    if (data?.id != null) answer.id = data.id;
+    self.postMessage(answer, answer.bytes ? [answer.bytes.buffer] : []);
 };

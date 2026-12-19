@@ -1,0 +1,95 @@
+// Session requests use the real wasm-bindgen objects. The same bytes may be converted many times in the browser.
+import assert from "node:assert/strict";
+
+import { createSession } from "../examples/worker/convert.mjs";
+
+export function checkWorker(urg, simai, rpe) {
+    const session = createSession(urg);
+    function run(request) {
+        const result = session.run(request);
+        assert.equal(result.ok, true, result.error);
+        return result;
+    }
+    function fails(request, match) {
+        const result = session.run(request);
+        assert.equal(result.ok, false);
+        assert.match(result.error, match);
+    }
+
+    const encode = (text) => new TextEncoder().encode(text);
+    const frame = { op: "frame", at: 6.33 };
+    const convert = { op: "convert", target: "lines", to: "pez", chart: "expert", pezFormat: "rpe" };
+    const file = { name: "Track.OGG", bytes: encode("test") };
+    fails(frame, /Open a chart/);
+    fails({ op: "open", bytes: simai, files: [file, file] }, /Duplicate resource/);
+    const opened = run({ op: "open", bytes: simai, files: [file] });
+    assert.deepEqual(opened.validation, []);
+    assert.deepEqual(opened.files, [file.name]);
+    assert.equal(opened.info.resources[0].path, file.name);
+    const stats = run({ op: "inspect", chart: "expert" });
+    assert.equal(stats.duration, 13.4);
+    assert.equal(stats.count, 32);
+    assert.equal(stats.density.reduce((total, value) => total + value, 0), stats.count);
+    assert.ok(stats.density.length <= 101);
+    fails({ op: "inspect", chart: "missing" }, /no chart/);
+    const first = run(frame);
+    assert.equal(first.left.field, "ring");
+    assert.match(first.left.svg, /^<svg/);
+    assert.equal(first.right, undefined);
+    assert.match(run({ ...frame, from: "lines" }).left.error, /no judgment lines/);
+    fails({ ...frame, from: "typo" }, /playfield/);
+    fails({ ...frame, at: Infinity }, /finite/);
+    fails({ ...frame, chart: "missing" }, /matching chart/);
+    const result = run({ ...convert, name: "test@example.com", options: { strategy: "presentation" } });
+    assert.ok(result.report.summary.approximated > 0);
+    assert.doesNotMatch(result.reportHtml, /test@example\.com/);
+    const pair = run(frame);
+    assert.deepEqual(pair.left, first.left);
+    assert.equal(pair.right.field, "lines");
+    assert.match(pair.right.svg, /^<svg/);
+    assert.notEqual(pair.right.svg, run({ ...frame, at: 4.5 }).right.svg);
+    assert.deepEqual(run(frame), pair, "seeking restores both scenes");
+    fails({ ...convert, options: { strategy: "strict" } }, /strict conversion stopped/);
+    assert.deepEqual(run(frame), first);
+    fails({ ...convert, chart: "absent" }, /absent/);
+    assert.deepEqual(run(frame), first);
+    run({ op: "convert", to: "urc-archive" });
+    assert.deepEqual(run(frame).right, first.left);
+    run({ op: "discard" });
+    assert.deepEqual(run(frame), first);
+
+    const two = "&title=Two\n&first=0\n&inote_4=(120){4}1,2,E\n&inote_5=(120){4}1,2,3,4,E\n";
+    run({ op: "open", bytes: encode(two) });
+    assert.equal(run({ op: "inspect", chart: "master" }).count, 4);
+    const selected = run({ ...convert, chart: "master", pezFormat: "pec" });
+    assert.equal(run(frame).right, undefined);
+    assert.equal(run({ ...frame, chart: "master" }).right.field, "lines");
+    assert.equal(run({ op: "open", bytes: selected.bytes }).info.charts[0].lines.taps, 4);
+    assert.equal(run(frame).left.field, "lines");
+    assert.equal(run(frame).right, undefined);
+    const packaged = run({ op: "convert", target: "ring", to: "adx", keepSource: true });
+    assert.equal(run(frame).right.field, "ring");
+    const restored = run({ op: "open", bytes: packaged.bytes });
+    assert.ok(restored.readDiagnostics.some((item) => item.code === "urc.source.restored"));
+    assert.ok(restored.info.package_levels.includes(restored.info.package_level));
+
+    const lines = urg.Chart.read(rpe);
+    const doc = JSON.parse(lines.toUrcJson());
+    lines.free();
+    const nested = { op: "open", files: [{ ...file, name: "music.ogg" }] };
+    doc.resources[0].path = "audio/music.ogg";
+    const resolved = run({ ...nested, bytes: encode(JSON.stringify(doc)) });
+    assert.deepEqual(resolved.files, ["audio/music.ogg"]);
+    doc.resources[1].path = "alt/music.ogg";
+    fails({ ...nested, bytes: encode(JSON.stringify(doc)) }, /Ambiguous resource/);
+    fails(frame, /Open a chart/);
+
+    run({ op: "open", bytes: simai });
+    assert.equal(run({ bytes: rpe, to: "urc" }).info.source_format, "rpe");
+    assert.deepEqual(run(frame), first, "a one-off request does not replace the session");
+    fails({ op: "other" }, /Unknown operation/);
+    fails({ op: "open", bytes: encode("invalid") }, /cannot tell/);
+    fails(convert, /Open a chart/);
+    run({ op: "close" });
+    session.close();
+}
