@@ -14,10 +14,10 @@ use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
 
 use crate::load::{
     ChartFile, Destination, Format, Loaded, detect_file, extension_of, has_extension, is_pez_folder, load, load_level,
-    save, save_chart_folder, simai_chart_in,
+    plan_chart_folder, save, simai_chart_in,
 };
 use crate::naming::NameTemplate;
-use crate::output::{FileTarget, FolderPlan, entry_exists, path_key};
+use crate::output::{FileTarget, FolderPlan, SourceFiles, entry_exists, path_key};
 use crate::{PlayfieldArg, adapt, describe, write_report};
 
 /// What to do when an output path already exists.
@@ -536,6 +536,50 @@ pub fn validate_job(job: &Job, fingers: Option<usize>) -> JobResult {
     }
 }
 
+/// A name is claimed by an output, but an input is protected regardless of job order or overwrite policy.
+#[derive(Default)]
+pub struct BatchPaths {
+    claimed: HashSet<PathBuf>,
+    inputs: SourceFiles,
+}
+
+impl BatchPaths {
+    pub fn new(jobs: &[Job], select: Select, output: &Path, existing: Existing, cancel: &AtomicBool) -> Result<Self> {
+        let mut paths = Self::default();
+        let root = path_key(output)?;
+        let replacing = existing == Existing::Overwrite && output.is_dir();
+        for job in jobs {
+            if cancel.load(Ordering::SeqCst) {
+                break;
+            }
+            if job.input.is_file() {
+                paths.inputs.add(&job.input)?;
+            }
+            if jobs.len() < 2 || select == Select::UrcArchives {
+                continue;
+            }
+            // Archives are self-contained. Do not unpack them, or hold all loaded charts in memory, for preflight.
+            let Some(folder) = package::resource_root(&job.input) else {
+                continue;
+            };
+            if !replacing {
+                let base = path_key(&folder)?;
+                if !base.starts_with(&root) && !root.starts_with(&base) {
+                    continue;
+                }
+            }
+            let format = (select == Select::UrcFolders).then_some(Format::Urc);
+            match load_level(&job.input, format, job.level.as_deref()) {
+                Ok(loaded) => paths.inputs.include(&loaded)?,
+                // The job itself will explain why it cannot load. Until then protect its entire folder.
+                Err(_) if job.input.is_dir() => paths.inputs.add(&job.input)?,
+                Err(_) => {} // The unreadable file itself was reserved above.
+            }
+        }
+        Ok(paths)
+    }
+}
+
 /// A batch reserves both names at once, including in dry runs. An orphaned report is still a conflict.
 struct Claimed {
     output: PathBuf,
@@ -614,7 +658,7 @@ fn claim(
 
 /// Converts one chart, as `urg convert` does, into the output folder. The chart is read before its output is
 /// claimed, since the name template can use its metadata.
-pub fn convert_job(job: &Job, settings: &ConvertSettings, claimed: &mut HashSet<PathBuf>) -> JobResult {
+pub fn convert_job(job: &Job, settings: &ConvertSettings, paths: &mut BatchPaths) -> JobResult {
     let loaded = match load_level(&job.input, None, job.level.as_deref()) {
         Ok(loaded) => loaded,
         Err(error) => return failed(&job.input, None, &error),
@@ -634,19 +678,35 @@ pub fn convert_job(job: &Job, settings: &ConvertSettings, claimed: &mut HashSet<
             .reports
             .filter(|_| settings.destination.to != Format::Urc || settings.playfield.is_some()),
         settings.existing,
-        claimed,
+        &mut paths.claimed,
     ) {
         Ok(target) => target,
         Err(result) => return *result,
     };
-    match convert_one(job, &loaded, settings, &target) {
+    match convert_one(job, &loaded, settings, &target, &mut paths.inputs) {
         Ok(result) => result,
         Err(error) => failed(&job.input, Some(&target.output), &error),
     }
 }
 
-fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &Claimed) -> Result<JobResult> {
+fn convert_one(
+    job: &Job,
+    loaded: &Loaded,
+    settings: &ConvertSettings,
+    target: &Claimed,
+    inputs: &mut SourceFiles,
+) -> Result<JobResult> {
     let output = &target.output;
+    // Extracted files live only for this job. The archive itself is already in the batch's input index.
+    if !matches!(loaded.format, Format::Pez | Format::Adx) || job.input.is_dir() {
+        inputs.include(loaded)?;
+    }
+    if let Some(report) = &target.report {
+        inputs.check(report)?;
+    }
+    if settings.destination.to.adapter().is_none() {
+        inputs.check(output)?;
+    }
     let (mut document, report) = adapt(loaded, settings.destination.to, settings.playfield, &settings.options)?;
     let mut diagnostics = loaded.diagnostics.clone();
     diagnostics.extend(settings.mods.apply(&mut document, settings.destination.to)?);
@@ -665,15 +725,15 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
         if settings.keep_source {
             diagnostics.push(crate::load::source_not_kept());
         }
-        save_chart_folder(
+        plan_chart_folder(
             loaded,
             &document,
             destination.to,
-            output,
             settings.dry_run,
             charts,
             &mut diagnostics,
-        )?;
+        )?
+        .folder(inputs, output, settings.dry_run)?;
     } else if settings.dry_run {
         FileTarget::check(output, loaded)?;
         let source = settings.keep_source.then_some(&loaded.document);
@@ -797,13 +857,14 @@ pub struct PackSettings {
 
 /// Packs one URC folder into `<name>.urc`, as `urg pack` does. A dry run reads the folder and checks that the
 /// resources it lists are there.
-pub fn pack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBuf>) -> JobResult {
+pub fn pack_job(job: &Job, settings: &PackSettings, paths: &mut BatchPaths) -> JobResult {
     let base = settings.output.join(&job.name);
-    let output = match claim(job, &base, ".urc", None, settings.existing, claimed) {
+    let output = match claim(job, &base, ".urc", None, settings.existing, &mut paths.claimed) {
         Ok(target) => target.output,
         Err(result) => return *result,
     };
     let run = || -> Result<(Vec<Diagnostic>, Status)> {
+        paths.inputs.check(&output)?;
         let loaded = load(&job.input, Some(Format::Urc))?;
         package::check_pack(&loaded.document, None)?;
         FileTarget::check(&output, &loaded)?;
@@ -821,9 +882,9 @@ pub fn pack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBu
 /// Unpacks one `.urc` archive into the folder `<name>`, as `urg unpack` does. Overwriting unpacks into a
 /// temporary folder first and moves the staged files over after checking all destinations. A dry run
 /// checks every entry without writing.
-pub fn unpack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<PathBuf>) -> JobResult {
+pub fn unpack_job(job: &Job, settings: &PackSettings, paths: &mut BatchPaths) -> JobResult {
     let base = settings.output.join(&job.name);
-    let output = match claim(job, &base, "", None, settings.existing, claimed) {
+    let output = match claim(job, &base, "", None, settings.existing, &mut paths.claimed) {
         Ok(target) => target.output,
         Err(result) => return *result,
     };
@@ -840,10 +901,7 @@ pub fn unpack_job(job: &Job, settings: &PackSettings, claimed: &mut HashSet<Path
         let mut plan = FolderPlan::new(&output)?;
         for name in crate::load::open_archive(&job.input)?.names() {
             plan.add(&name)?;
-            let path = output.join(&name);
-            if path.try_exists()? {
-                FileTarget::new(&path)?.distinct(&job.input)?;
-            }
+            paths.inputs.check(&output.join(&name))?;
         }
         if settings.dry_run {
             package::inspect(&job.input, limits)?;

@@ -16,7 +16,7 @@ use urg_format_simai::Simai;
 use urg_urc::package::{self, DOCUMENT_FILE};
 use urg_urc::{ChartFormat, Document, SourceMap};
 
-use crate::output::FileTarget;
+use crate::output::{FileTarget, SourceFiles};
 use crate::song::Song;
 
 /// A chart format the tool reads and writes.
@@ -426,8 +426,8 @@ impl FolderFiles {
 }
 
 /// Lists the files under `folder`. Links are not followed.
-fn files_in(folder: &Path) -> Result<FolderFiles> {
-    fn walk(folder: &Path, prefix: &str, files: &mut FolderFiles) -> Result<()> {
+fn files_in(folder: &Path, recursive: bool) -> Result<FolderFiles> {
+    fn walk(folder: &Path, prefix: &str, files: &mut FolderFiles, recursive: bool) -> Result<()> {
         for entry in fs::read_dir(folder).with_context(|| format!("cannot read {}", folder.display()))? {
             let entry = entry?;
             let Ok(name) = entry.file_name().into_string() else {
@@ -435,8 +435,8 @@ fn files_in(folder: &Path) -> Result<FolderFiles> {
                 continue;
             };
             let kind = entry.file_type()?;
-            if kind.is_dir() {
-                walk(&entry.path(), &format!("{prefix}{name}/"), files)?;
+            if recursive && kind.is_dir() {
+                walk(&entry.path(), &format!("{prefix}{name}/"), files, recursive)?;
             } else if kind.is_file() {
                 files.names.push(format!("{prefix}{name}"));
             }
@@ -447,7 +447,7 @@ fn files_in(folder: &Path) -> Result<FolderFiles> {
         names: Vec::new(),
         unreadable: Vec::new(),
     };
-    walk(folder, "", &mut files)?;
+    walk(folder, "", &mut files, recursive)?;
     files.names.sort();
     files.unreadable.sort();
     Ok(files)
@@ -456,7 +456,7 @@ fn files_in(folder: &Path) -> Result<FolderFiles> {
 /// Reads a Phira package from a `.pez` archive or an unpacked folder.
 fn load_pez(path: &Path) -> Result<Loaded> {
     let (folder, temp) = unpacked(path)?;
-    let files = files_in(&folder)?;
+    let files = files_in(&folder, true)?;
     let imported = urg_format_pez::import(&files.names, &mut |name| fs::read(folder.join(name)).ok())
         .with_context(|| format!("cannot read {} as a Phira package", path.display()))?;
     let root = folder.join(&imported.root);
@@ -505,7 +505,7 @@ fn level_name(root: &str) -> String {
 /// `Song`, `Song/` or `.` for the top level, or the first.
 fn load_adx(path: &Path, level: Option<&str>) -> Result<Loaded> {
     let (folder, temp) = unpacked(path)?;
-    let files = files_in(&folder)?;
+    let files = files_in(&folder, true)?;
     let names = &files.names;
     let wanted = level.map(|level| if level == "." { "" } else { level });
     let imported = urg_format_adx::import(names, &mut |name| fs::read(folder.join(name)).ok(), wanted)
@@ -536,17 +536,11 @@ fn load_adx(path: &Path, level: Option<&str>) -> Result<Loaded> {
 }
 
 /// Adds the audio, cover and video files that Simai expects next to `maidata.txt`.
-fn add_simai_resources(document: &mut Document, folder: &Path, diagnostics: &mut Vec<Diagnostic>) {
-    let names: Vec<String> = fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            let entry = entry.ok()?;
-            entry.file_type().ok()?.is_file().then_some(())?;
-            entry.file_name().into_string().ok()
-        })
-        .collect();
-    urg_format_simai::folder::attach_resources(document, &names, diagnostics);
+fn add_simai_resources(document: &mut Document, folder: &Path, diagnostics: &mut Vec<Diagnostic>) -> Result<()> {
+    let files = files_in(folder, false)?;
+    diagnostics.extend(files.warnings(folder));
+    urg_format_simai::folder::attach_resources(document, &files.names, diagnostics);
+    Ok(())
 }
 
 fn check_resources(document: &Document, root: &Path, diagnostics: &mut Vec<Diagnostic>) {
@@ -651,7 +645,10 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<
     let folder = if file.is_dir() {
         file.clone()
     } else {
-        file.parent().map_or_else(|| PathBuf::from("."), Path::to_owned)
+        file.parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."))
+            .to_owned()
     };
 
     if format == Format::Urc {
@@ -688,7 +685,7 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<
     let mut document = output.document;
     let mut diagnostics = output.diagnostics;
     if format == Format::Simai {
-        add_simai_resources(&mut document, &folder, &mut diagnostics);
+        add_simai_resources(&mut document, &folder, &mut diagnostics)?;
     }
     check_resources(&document, &folder, &mut diagnostics);
     Ok(Loaded {
@@ -740,15 +737,14 @@ pub struct ChartFile {
 
 /// Export exactly the selected charts and one set of resources, without inferring a file from a folder suffix.
 /// Dry runs check all names and run each adapter without writing.
-pub fn save_chart_folder(
+pub fn plan_chart_folder(
     loaded: &Loaded,
     document: &Document,
     format: Format,
-    output: &Path,
     dry_run: bool,
     charts: Vec<ChartFile>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Result<()> {
+) -> Result<Song> {
     let adapter = format.adapter().context("no adapter for a chart folder")?;
     let names = if format == Format::Simai {
         urg_format_simai::folder::file_names(document, diagnostics)
@@ -761,7 +757,7 @@ pub fn save_chart_folder(
         diagnostics.extend(exported.diagnostics);
         generated.push((name, if dry_run { Vec::new() } else { exported.bytes }));
     }
-    Song::plan(loaded, document, generated, &names, diagnostics)?.folder(loaded, output, dry_run)
+    Song::plan(loaded, document, generated, &names, diagnostics)
 }
 
 /// Writes a document in `format` to `output`. A path ending in `.urc`, `.json` or `.txt` is a single file; `-` is
@@ -840,8 +836,11 @@ pub fn save(
                     .publish(&package::document_to_json(document)?)?;
             } else {
                 let generated = vec![(DOCUMENT_FILE.to_owned(), package::document_to_json(document)?)];
-                Song::plan(loaded, document, generated, &Default::default(), &mut diagnostics)?
-                    .folder(loaded, output, false)?;
+                Song::plan(loaded, document, generated, &Default::default(), &mut diagnostics)?.folder(
+                    &SourceFiles::for_chart(loaded)?,
+                    output,
+                    false,
+                )?;
             }
         }
         Format::Pez | Format::Adx => unreachable!("written by save_pez and save_adx"),
@@ -858,7 +857,11 @@ pub fn save(
                     chart,
                     name: destination.chart_file().to_owned(),
                 };
-                save_chart_folder(loaded, document, format, output, false, vec![file], &mut diagnostics)?;
+                plan_chart_folder(loaded, document, format, false, vec![file], &mut diagnostics)?.folder(
+                    &SourceFiles::for_chart(loaded)?,
+                    output,
+                    false,
+                )?;
             }
         }
     }
@@ -895,7 +898,7 @@ pub fn save_pez(
     if is_stdio(output) || has_extension(output, "pez") {
         song.archive(loaded, output, "", dry_run)?;
     } else {
-        song.folder(loaded, output, dry_run)?;
+        song.folder(&SourceFiles::for_chart(loaded)?, output, dry_run)?;
     }
     Ok(diagnostics)
 }
@@ -932,7 +935,11 @@ pub fn save_adx(
     if is_stdio(output) || has_extension(output, "adx") {
         song.archive(loaded, output, &format!("{}/", exported.folder), dry_run)?;
     } else {
-        song.folder(loaded, &output.join(&exported.folder), dry_run)?;
+        song.folder(
+            &SourceFiles::for_chart(loaded)?,
+            &output.join(&exported.folder),
+            dry_run,
+        )?;
     }
     Ok(diagnostics)
 }

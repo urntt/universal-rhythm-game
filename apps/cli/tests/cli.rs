@@ -566,6 +566,289 @@ fn report_must_not_replace_chart_outputs_or_turn_them_into_folders() -> std::io:
     Ok(())
 }
 
+/// The first output must not change what a later job reads. A failed preview must predict the same job.
+fn check_batch_conflict(args: &[&str], original: &Path) -> std::io::Result<()> {
+    let before = fs::read(original)?;
+    for extra in [&["--dry-run"][..], &[]] {
+        let mut command = vec!["--json", "batch"];
+        command.extend_from_slice(args);
+        command.extend(["--existing", "overwrite", "--fail-fast"]);
+        command.extend_from_slice(extra);
+        let result = urg(&command);
+        let log = json(&result);
+        assert_eq!(result.status.code(), Some(1), "{log}");
+        assert_eq!(log["jobs"][0]["status"], "failed", "{log}");
+        assert_eq!(log["totals"]["not_run"], 1, "{log}");
+        assert!(
+            log["jobs"][0]["error"].as_str().is_some_and(|e| e.contains("conflict")),
+            "{log}"
+        );
+        assert_eq!(fs::read(original)?, before);
+    }
+    Ok(())
+}
+
+#[test]
+fn bare_input_names_use_the_current_directory_for_resources_and_batch_planning() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_urg"))
+            .current_dir(dir)
+            .args(args)
+            .env_remove("URG_CONFIG")
+            .output()
+    };
+    fs::copy(samples().join("simai/features/maidata.txt"), dir.join("maidata.txt"))?;
+    fs::copy(samples().join("rpe/features/chart.json"), dir.join("other.json"))?;
+    fs::write(dir.join("track.ogg"), b"audio")?;
+    fs::write(dir.join("bg.png"), b"cover")?;
+    fs::create_dir(dir.join("nested"))?;
+    fs::write(dir.join("nested/track.mp3"), b"not part of this song")?;
+    for (input, target) in [
+        ("maidata.txt", "bare.adx"),
+        ("./maidata.txt", "explicit.adx"),
+        (".", "folder.adx"),
+    ] {
+        let result = run(&["--json", "convert", input, "--to", "adx", "-o", target])?;
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(
+            zip_names(&dir.join(target)),
+            [
+                "URG Sample Features/bg.png",
+                "URG Sample Features/maidata.txt",
+                "URG Sample Features/track.ogg"
+            ]
+        );
+    }
+    for extra in [&["--dry-run"][..], &[]] {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            "maidata.txt",
+            "other.json",
+            "--to",
+            "adx",
+            "-o",
+            "out",
+        ];
+        args.extend_from_slice(extra);
+        let result = run(&args)?;
+        assert!(result.status.success(), "{}", json(&result));
+        assert_eq!(json(&result)["jobs"].as_array().map(Vec::len), Some(2));
+    }
+    assert_eq!(
+        zip_names(&dir.join("bare.adx")),
+        zip_names(&dir.join("out/maidata.adx"))
+    );
+    Ok(())
+}
+
+#[test]
+fn batch_cannot_overwrite_a_later_input_archive_named_by_title() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let source = samples().join("simai/features");
+    let other = samples().join("rpe/features/chart.json");
+    let archive = root.join("URG Sample Features.pez");
+    assert!(
+        urg(&["convert", path(&other), "--to", "pez", "-o", path(&archive)])
+            .status
+            .success()
+    );
+    let args = [
+        "convert",
+        path(&source),
+        path(&archive),
+        "--to",
+        "pez",
+        "-o",
+        path(root),
+        "--name",
+        "{title}",
+    ];
+    check_batch_conflict(&args, &archive)?;
+    let previous = fs::read(&archive)?;
+    for (policy, status) in [("skip", "skipped"), ("rename", "written")] {
+        let mut command = vec!["--json", "batch"];
+        command.extend(args);
+        command.extend(["--existing", policy]);
+        let run = urg(&command);
+        assert!(run.status.success(), "{}", json(&run));
+        assert_eq!(json(&run)["jobs"][0]["status"], status);
+        assert_eq!(fs::read(&archive)?, previous);
+    }
+    assert!(root.join("URG Sample Features (2).pez").is_file());
+    Ok(())
+}
+
+#[test]
+fn batch_reports_and_loose_files_protect_other_charts_and_their_music() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let first = root.join("alpha.json");
+    let out = root.join("out");
+    let folder = out.join("alpha");
+    let chart = folder.join("chart.json");
+    let next = folder.join("second.json");
+    let music = folder.join("music.ogg");
+    let report = out.join("alpha.report.json");
+    fs::create_dir_all(&folder)?;
+    fs::copy(samples().join("rpe/features/chart.json"), &first)?;
+    fs::write(root.join("music.ogg"), b"music from the first chart")?;
+    fs::write(&music, b"music still needed by another chart")?;
+    fs::copy(&first, &report)?;
+    fs::copy(&first, &chart)?;
+    fs::copy(&first, &next)?;
+    let original = fs::read(&chart)?;
+    for other in [&report, &chart, &next] {
+        let args = [
+            "convert",
+            path(&first),
+            path(other),
+            "--to",
+            "rpe",
+            "-o",
+            path(&out),
+            "--reports",
+            "json",
+        ];
+        check_batch_conflict(&args, other)?;
+        assert_eq!(fs::read(&chart)?, original);
+        assert_eq!(fs::read(&music)?, b"music still needed by another chart");
+        assert_eq!(fs::read(&report)?, original);
+    }
+    Ok(())
+}
+
+#[test]
+fn batch_protects_processed_inputs_and_reserves_missing_references() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let input = temp.path().join("source");
+    let folder = temp.path().join("out/alpha");
+    let out = temp.path().join("out");
+    fs::create_dir_all(&folder)?;
+    fs::create_dir_all(&input)?;
+    let alpha = input.join("alpha.json");
+    let next = folder.join("beta.json");
+    fs::copy(samples().join("rpe/features/chart.json"), &alpha)?;
+    fs::copy(&alpha, &next)?;
+    fs::write(input.join("music.ogg"), b"do not inject into beta")?;
+    for (first, last, status) in [(&alpha, &next, 0), (&next, &alpha, 1)] {
+        for extra in [&["--dry-run"][..], &[]] {
+            let mut args = vec![
+                "--json",
+                "batch",
+                "convert",
+                path(first),
+                path(last),
+                "--to",
+                "rpe",
+                "-o",
+                path(&out),
+                "--existing",
+                "overwrite",
+            ];
+            args.extend_from_slice(extra);
+            let run = urg(&args);
+            let log = json(&run);
+            assert_eq!(run.status.code(), Some(1), "{log}");
+            assert_eq!(log["jobs"][status]["status"], "failed", "{log}");
+            assert!(
+                log["jobs"][status]["error"]
+                    .as_str()
+                    .is_some_and(|e| e.contains("music.ogg"))
+            );
+            assert_eq!(log["totals"]["failed"], 1);
+            assert!(!folder.join("music.ogg").exists());
+            assert!(!folder.join("chart.json").exists());
+        }
+    }
+    assert!(out.join("beta/chart.json").is_file());
+    Ok(())
+}
+
+#[test]
+fn batch_does_not_replace_hard_links_to_another_input() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let out = temp.path().join("out");
+    fs::create_dir(&out)?;
+    let first = temp.path().join("a.json");
+    let second = temp.path().join("b.json");
+    let report = out.join("a.report.json");
+    fs::copy(samples().join("rpe/features/chart.json"), &first)?;
+    fs::copy(&first, &second)?;
+    match fs::hard_link(&second, &report) {
+        Ok(()) => {}
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::Unsupported
+            ) =>
+        {
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+    }
+    let args = [
+        "convert",
+        path(&first),
+        path(&second),
+        "--to",
+        "pez",
+        "-o",
+        path(&out),
+        "--reports",
+        "json",
+    ];
+    check_batch_conflict(&args, &report)?;
+    assert!(same_file::is_same_file(&report, &second)?);
+    assert!(!out.join("a.pez").exists());
+    Ok(())
+}
+
+#[test]
+fn batch_pack_protects_resources_of_other_folders() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let first = temp.path().join("alpha");
+    let second = temp.path().join("second");
+    let input = samples().join("rpe/features/chart.json");
+    for folder in [&first, &second] {
+        assert!(urg(&["import", path(&input), "-o", path(folder)]).status.success());
+    }
+    let manifest = second.join("urc.json");
+    let data = fs::read_to_string(&manifest)?;
+    assert!(data.contains("music.ogg"));
+    fs::write(manifest, data.replace("music.ogg", "alpha.urc"))?;
+    let media = second.join("alpha.urc");
+    fs::write(&media, b"preserve original resource")?;
+    check_batch_conflict(&["pack", path(&first), path(&second), "-o", path(&second)], &media)?;
+    Ok(())
+}
+
+#[test]
+fn batch_unpack_cannot_overwrite_a_second_source_inside_the_first_output() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let out = temp.path().join("output");
+    let first = temp.path().join("one.urc");
+    let folder = out.join("one");
+    let second = folder.join("two.urc");
+    fs::create_dir_all(&folder)?;
+    let chart = samples().join("rpe/features/chart.json");
+    assert!(urg(&["import", path(&chart), "-o", path(&second)]).status.success());
+    let mut zip = zip::ZipWriter::new(fs::File::create(&first)?);
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("urc.json", options)?;
+    zip.write_all(br#"{"format":"urc","version":"0.1"}"#)?;
+    zip.start_file("two.urc", options)?;
+    zip.write_all(b"would replace a second archive")?;
+    zip.finish()?;
+    check_batch_conflict(&["unpack", path(&first), path(&second), "-o", path(&out)], &second)?;
+    assert!(!folder.join("urc.json").exists());
+    Ok(())
+}
+
 #[test]
 fn batch_existing_policy_covers_the_report_even_when_the_chart_is_absent() -> std::io::Result<()> {
     let temp = tempfile::tempdir()?;

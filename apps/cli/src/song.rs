@@ -10,7 +10,7 @@ use urg_core::Diagnostic;
 use urg_urc::{Document, package};
 
 use crate::load::{Loaded, is_stdio, open_archive};
-use crate::output::{FileTarget, FolderPlan, path_key};
+use crate::output::{FileTarget, FolderPlan, SourceFiles, path_key};
 
 /// A resource stays on disk or in its original archive until the receiving writer is ready.
 enum Content {
@@ -111,19 +111,8 @@ impl Song {
     }
 
     /// Check the entire output tree, then stage and verify every file before replacing the first one.
-    pub fn folder(mut self, loaded: &Loaded, folder: &Path, dry_run: bool) -> Result<()> {
+    pub fn folder(mut self, inputs: &SourceFiles, folder: &Path, dry_run: bool) -> Result<()> {
         let mut plan = FolderPlan::new(folder)?;
-        let mut inputs = HashSet::new();
-        for path in &loaded.input_files {
-            inputs.insert(path_key(path)?);
-        }
-        if let Some(root) = &loaded.resource_root {
-            for resource in &loaded.document.resources {
-                if urg_urc::validate::check_relative_path(&resource.path).is_ok() {
-                    inputs.insert(path_key(&root.join(&resource.path))?);
-                }
-            }
-        }
         for (name, content) in &self.files {
             let target = folder.join(name);
             let key = path_key(&target)?;
@@ -135,12 +124,7 @@ impl Song {
                 // The new chart can refer to the original music in place.
                 continue;
             }
-            if inputs.contains(&key) {
-                bail!("output {} conflicts with a source file", target.display());
-            }
-            if matches!(content, Content::Generated(_)) && target.try_exists()? {
-                FileTarget::check(&target, loaded)?;
-            }
+            inputs.check_key(&target, &key)?;
             plan.add(name)?;
         }
         if dry_run {

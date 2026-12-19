@@ -201,13 +201,19 @@ pub fn read_archive_with_diagnostics<R: Read + Seek>(reader: R, limits: UnpackLi
 }
 
 /// Returns the folder that resource paths of a document at `path` are relative to, or `None` for an archive.
+/// A bare filename resolves relative to `.`, so the result can be used to enumerate adjacent files.
 pub fn resource_root(path: &Path) -> Option<PathBuf> {
     if path.is_dir() {
         Some(path.to_owned())
     } else if is_zip(path).unwrap_or(false) {
         None
     } else {
-        Some(path.parent().map_or_else(|| PathBuf::from("."), Path::to_owned))
+        Some(
+            path.parent()
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .unwrap_or(Path::new("."))
+                .to_owned(),
+        )
     }
 }
 
@@ -829,6 +835,15 @@ mod tests {
     use super::*;
     use crate::document::{Resource, ResourceKind};
     use crate::extension::Extensions;
+
+    #[test]
+    fn bare_document_names_have_a_usable_resource_root() {
+        assert_eq!(
+            resource_root(Path::new("single-test-chart.json")),
+            Some(PathBuf::from("."))
+        );
+        assert_eq!(resource_root(Path::new("song/urc.json")), Some(PathBuf::from("song")));
+    }
 
     fn sample() -> Document {
         let mut document = Document::new();

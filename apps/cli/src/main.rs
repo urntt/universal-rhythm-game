@@ -14,7 +14,6 @@ mod output;
 mod song;
 mod update;
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1586,9 +1585,9 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
                 keep_source: *keep_source,
             };
             let jobs = batch::discover(inputs, Some(output), batch::Select::Charts)?;
-            let mut claimed = HashSet::new();
+            let mut paths = batch::BatchPaths::new(&jobs, batch::Select::Charts, output, settings.existing, cancel)?;
             batch::run_jobs(&jobs, cli.json, *fail_fast, cancel, |job| {
-                batch::convert_job(job, &settings, &mut claimed)
+                batch::convert_job(job, &settings, &mut paths)
             })
         }
         BatchCommand::Pack {
@@ -1618,12 +1617,12 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
                 batch::Select::UrcArchives
             };
             let jobs = batch::discover(inputs, Some(output), select)?;
-            let mut claimed = HashSet::new();
+            let mut paths = batch::BatchPaths::new(&jobs, select, output, settings.existing, cancel)?;
             batch::run_jobs(&jobs, cli.json, *fail_fast, cancel, |job| {
                 if packing {
-                    batch::pack_job(job, &settings, &mut claimed)
+                    batch::pack_job(job, &settings, &mut paths)
                 } else {
-                    batch::unpack_job(job, &settings, &mut claimed)
+                    batch::unpack_job(job, &settings, &mut paths)
                 }
             })
         }

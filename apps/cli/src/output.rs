@@ -1,6 +1,8 @@
 //! Plan report and chart destinations before changing the filesystem.
 
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
+use std::hash::BuildHasher;
 use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
 
@@ -48,6 +50,104 @@ pub fn entry_exists(path: &Path) -> Result<bool> {
     }
 }
 
+/// Names a write must leave untouched. Keep paths rather than open handles for large libraries.
+#[derive(Default)]
+pub struct SourceFiles {
+    names: BTreeMap<PathBuf, PathBuf>,
+    by_identity: HashMap<u64, Vec<PathBuf>>,
+}
+
+impl SourceFiles {
+    pub fn for_chart(loaded: &Loaded) -> Result<Self> {
+        let mut files = Self::default();
+        files.include(loaded)?;
+        Ok(files)
+    }
+
+    pub fn include(&mut self, loaded: &Loaded) -> Result<()> {
+        for file in &loaded.input_files {
+            self.add(file)?;
+        }
+        if let Some(root) = &loaded.resource_root {
+            for resource in &loaded.document.resources {
+                if urg_urc::validate::check_relative_path(&resource.path).is_ok() {
+                    self.add(&root.join(&resource.path))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn add(&mut self, path: &Path) -> Result<()> {
+        let key = path_key(path)?;
+        if self.names.contains_key(&key) {
+            return Ok(());
+        }
+        match fs::metadata(path) {
+            Ok(metadata) if metadata.is_file() => {
+                let id = self.identity(path, &metadata)?;
+                self.by_identity.entry(id).or_default().push(path.to_owned());
+            }
+            Ok(_) => {}
+            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+            Err(error) => return Err(error).with_context(|| format!("cannot inspect input {}", path.display())),
+        }
+        // Missing references also matter: creating such a file could change a later conversion.
+        self.names.insert(key, path.to_owned());
+        Ok(())
+    }
+
+    // Index file identities, not file lengths. Many exports have exactly the same size. Never rely on
+    // a hash for equality: verify every matching candidate with same-file before rejecting an output.
+    #[cfg(unix)]
+    fn identity(&self, _path: &Path, metadata: &fs::Metadata) -> Result<u64> {
+        use std::os::unix::fs::MetadataExt;
+
+        Ok(self.by_identity.hasher().hash_one((metadata.dev(), metadata.ino())))
+    }
+
+    #[cfg(not(unix))]
+    fn identity(&self, path: &Path, _metadata: &fs::Metadata) -> Result<u64> {
+        let handle =
+            same_file::Handle::from_path(path).with_context(|| format!("cannot identify {}", path.display()))?;
+        Ok(self.by_identity.hasher().hash_one(handle))
+    }
+
+    pub fn check(&self, target: &Path) -> Result<()> {
+        self.check_key(target, &path_key(target)?)
+    }
+
+    pub fn check_key(&self, target: &Path, key: &Path) -> Result<()> {
+        let conflict =
+            |source: &Path| anyhow::anyhow!("output {} conflicts with input {}", target.display(), source.display());
+        for ancestor in key.ancestors() {
+            if let Some(source) = self.names.get(ancestor) {
+                return Err(conflict(source));
+            }
+        }
+        // Paths sort component by component. A descendant, if any, immediately follows this key.
+        if let Some((next, source)) = self.names.range(key.to_owned()..).next()
+            && next.starts_with(key)
+        {
+            return Err(conflict(source));
+        }
+        let metadata = match fs::metadata(target) {
+            Ok(metadata) if metadata.is_file() => metadata,
+            Ok(_) => return Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error).with_context(|| format!("cannot inspect {}", target.display())),
+        };
+        if let Some(candidates) = self.by_identity.get(&self.identity(target, &metadata)?) {
+            for source in candidates {
+                if same_file::is_same_file(target, source)? {
+                    return Err(conflict(source));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A regular file destination. Planning never writes or truncates a file.
 pub struct FileTarget<'a> {
     path: &'a Path,
@@ -74,16 +174,7 @@ impl<'a> FileTarget<'a> {
     /// Check the selected chart, its container, metadata and referenced resources.
     pub fn check(path: &'a Path, loaded: &Loaded) -> Result<Self> {
         let output = Self::new(path)?;
-        for file in &loaded.input_files {
-            output.distinct(file)?;
-        }
-        if let Some(root) = &loaded.resource_root {
-            for resource in &loaded.document.resources {
-                if urg_urc::validate::check_relative_path(&resource.path).is_ok() {
-                    output.distinct(&root.join(&resource.path))?;
-                }
-            }
-        }
+        SourceFiles::for_chart(loaded)?.check_key(path, &output.key)?;
         Ok(output)
     }
 
