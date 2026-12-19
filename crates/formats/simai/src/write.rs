@@ -534,9 +534,13 @@ pub fn write_chart_with_trailing_comments(
             if !text.is_empty() && !text.ends_with('\n') {
                 text.push('\n');
             }
-            // A comment runs to the end of its line, and one that starts with `s` would be read as a signature.
+            // Protect literal signature-like comments without changing labels such as `||sabi`.
             let comment = comment.replace(['\r', '\n'], " ");
-            let space = if comment.starts_with('s') { " " } else { "" };
+            let space = if crate::parse::signature(&comment).is_some() {
+                " "
+            } else {
+                ""
+            };
             let _ = writeln!(text, "||{space}{comment}");
         }
         if let Some(bpm) = tempo_at.get(&position) {

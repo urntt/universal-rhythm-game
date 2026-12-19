@@ -34,7 +34,7 @@ pub struct ParsedChart {
     pub end_beat: Option<Rational>,
     /// Time signatures from `||s3/4` comments, in text order.
     pub signatures: Vec<Signature>,
-    /// Other `||` comments, in text order.
+    /// Other `||` comments, including the text of repaired signatures, in text order.
     pub comments: Vec<Comment>,
     /// Comments following the end marker, without `||` or trailing whitespace. They have no beat.
     pub trailing_comments: Vec<String>,
@@ -87,20 +87,19 @@ pub struct Comment {
 /// The value MajSimai uses for a part of a `||s` signature that cannot be read.
 const DEFAULT_SIGNATURE_PART: u32 = 4;
 
-/// Reads the text after `||s`. Returns the signature parts and whether both could be read.
-fn signature(text: &str) -> (u32, u32, bool) {
-    let word = text.split_whitespace().next().unwrap_or("");
-    let read = |part: &str| part.parse::<u32>().ok().filter(|&value| value > 0);
-    let (numerator, denominator) = match word.split_once('/') {
-        Some((numerator, denominator)) => (read(numerator), read(denominator)),
-        None => (read(word), None),
-    };
-    let valid = numerator.is_some() && denominator.is_some();
-    (
+/// MajSimai 3.0.1 ignores labels without a slash and parses two whole signed integer fields.
+/// Extra fields still leave the first two in effect in lenient mode. URC needs positive parts.
+pub(crate) fn signature(comment: &str) -> Option<(u32, u32, bool)> {
+    let mut parts = comment.strip_prefix('s')?.split('/');
+    let read = |part: &str| part.trim().parse::<i32>().ok().filter(|&n| n > 0).map(|n| n as u32);
+    let numerator = read(parts.next()?);
+    let denominator = read(parts.next()?);
+    let valid = numerator.is_some() && denominator.is_some() && parts.next().is_none();
+    Some((
         numerator.unwrap_or(DEFAULT_SIGNATURE_PART),
         denominator.unwrap_or(DEFAULT_SIGNATURE_PART),
         valid,
-    )
+    ))
 }
 
 struct Cursor<'a> {
@@ -896,20 +895,23 @@ pub fn parse_chart(
             c if c.is_whitespace() => cursor.index += 1,
             '|' if cursor.starts_comment() => {
                 let comment = cursor.comment();
-                // MajSimai reads `||s3/4` as a time signature; parts it cannot read become 4.
-                if let Some(text) = comment.strip_prefix('s') {
-                    let (numerator, denominator, valid) = signature(text);
+                if let Some((numerator, denominator, valid)) = signature(&comment) {
                     if !valid {
                         state.chart.diagnostics.push(
                             Diagnostic::warning(
                                 "simai.invalid_signature",
                                 format!(
                                     "`||{comment}` is not a time signature such as `||s3/4`; \
-                                     read as {numerator}/{denominator}"
+                                     read as {numerator}/{denominator} and kept the text as a comment"
                                 ),
                             )
                             .at(cursor.location(position)),
                         );
+                        // Preserve the author's label without triggering a second signature on re-import.
+                        state.chart.comments.push(Comment {
+                            beat: state.beat,
+                            text: format!(" {comment}"),
+                        });
                     }
                     state.chart.signatures.push(Signature {
                         beat: state.beat,
@@ -1396,9 +1398,20 @@ mod tests {
             .iter()
             .map(|signature| (signature.beat, signature.numerator, signature.denominator))
             .collect();
-        assert_eq!(signatures, [(r(0, 1), 3, 4), (r(2, 1), 7, 8), (r(3, 1), 4, 4)]);
+        assert_eq!(signatures, [(r(0, 1), 3, 4), (r(2, 1), 7, 4)]);
+        assert_eq!(chart.comments[0].text, " s7/8 verse");
+        assert_eq!(chart.comments[1].text, "sabi");
         let codes: Vec<&str> = chart.diagnostics.iter().map(|d| d.code.as_str()).collect();
         assert_eq!(codes, ["simai.invalid_signature"]);
+    }
+
+    #[test]
+    fn signature_parts_match_majsimai_except_for_nonpositive_meters() {
+        let chart = parse("(120){4}||s5/8\n1,||s7\n2,||s7 / 8\n3,||s3/4/2\n4,||s/8\n5,||s2147483648/8\n6,||s0/-1\n7,E");
+        let values: Vec<_> = chart.signatures.iter().map(|s| (s.numerator, s.denominator)).collect();
+        assert_eq!(values, [(5, 8), (7, 8), (3, 4), (4, 8), (4, 8), (4, 4)]);
+        assert_eq!(chart.comments[0].text, "s7");
+        assert_eq!(chart.diagnostics.len(), 4);
     }
 
     fn slide_segments(text: &str) -> Vec<SlideSegment> {

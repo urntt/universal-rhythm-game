@@ -1028,10 +1028,26 @@ mod tests {
     }
 
     #[test]
+    fn section_labels_survive_signature_repair_and_a_second_export() {
+        let input = "&inote_1=(120){4}||s5/8\n1,||sabi\n2,||s7/8 verse\n3,E\n";
+        let first = Simai.import(input.as_bytes()).unwrap();
+        let result = Simai.export(&first.document, &ExportOptions::default()).unwrap();
+        let text = String::from_utf8(result.bytes).unwrap();
+        assert!(text.contains("||sabi\n"), "{text}");
+        assert!(text.contains("||s7/4\n|| s7/8 verse\n"), "{text}");
+        let second = Simai.import(text.as_bytes()).unwrap();
+        assert!(second.diagnostics.is_empty(), "{:?}", second.diagnostics);
+        assert_eq!(first.document, second.document);
+        let again = Simai.export(&second.document, &ExportOptions::default()).unwrap();
+        assert_eq!(again.bytes, text.as_bytes());
+    }
+
+    #[test]
     fn a_comment_is_never_written_as_a_signature_or_across_lines() {
         let mut document = Simai.import(b"&inote_1=(120){4}1,2,E\n").unwrap().document;
         let comments = serde_json::json!([
             { "beat": "1", "text": "see the chorus" },
+            { "beat": "1", "text": "s6/8" },
             { "beat": "1", "text": "two\nlines" },
             { "beat": "-1", "text": "before the chart" },
             { "beat": "x", "text": "unreadable beat" },
@@ -1042,7 +1058,10 @@ mod tests {
             .extensions
             .insert_object(FORMAT_ID, EXTENSION_VERSION, data);
         let written = String::from_utf8(Simai.export(&document, &ExportOptions::default()).unwrap().bytes).unwrap();
-        assert!(written.contains("|| see the chorus\n||two lines\n2"), "{written}");
+        assert!(
+            written.contains("||see the chorus\n|| s6/8\n||two lines\n2"),
+            "{written}"
+        );
         assert!(
             !written.contains("before") && !written.contains("unreadable"),
             "{written}"
