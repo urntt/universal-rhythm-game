@@ -712,7 +712,7 @@ enum Command {
     },
     /// Ask GitHub Releases whether a newer urg has been published. This is the only command that goes online.
     CheckUpdate {
-        /// Which releases count. Default: preview for a preview build, stable otherwise.
+        /// Stable excludes GitHub prereleases and pre-release versions. Preview builds include both by default.
         #[arg(long, value_enum)]
         channel: Option<update::Channel>,
     },

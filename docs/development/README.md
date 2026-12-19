@@ -251,4 +251,4 @@ apps/cli/release/package.sh x86_64-unknown-linux-musl
 
 1. 按[版本管理与兼容策略](../../VISION.md#版本管理与兼容策略)更新 `apps/cli/Cargo.toml` 的版本号，提交并推送。
 2. 推送标签 `cli-v<版本号>`，例如 `git tag cli-v0.1.0-alpha.1 && git push origin cli-v0.1.0-alpha.1`。标签与 `urg-cli` 的版本号不一致时工作流失败。
-3. 工作流构建全部目标，生成归档清单 `SHA256SUMS` 与程序清单 `PROGRAMS.sha256`，创建标为预发布的草稿 Release。维护者检查附件和说明后手动发布。
+3. 工作流构建全部目标，生成归档清单 `SHA256SUMS` 与程序清单 `PROGRAMS.sha256`，创建标为预发布的草稿 Release。维护者检查附件和说明后手动发布。正式版需同时使用无预发布后缀的版本号，并在发布时取消 GitHub 的预发布标记，否则 `urg check-update --channel stable` 会跳过它。
