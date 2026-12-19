@@ -6,15 +6,18 @@ import gzip
 from hashlib import sha256
 from html.parser import HTMLParser
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 from samples import HERE, samples
 
 ROOT = HERE.parents[3]
+sys.path.insert(0, str(ROOT / "tools"))
+from release_paths import build_env, check_paths, release_paths
+
 TARGET = "wasm32-unknown-unknown"
 SCRIPTS = {"app", "client", "convert", "messages", "model", "player", "report", "worker"}
 IMPORT = re.compile(r'^(import [^;\n]+ from ")\./([a-z_./]+)(";)$', re.MULTILINE)
@@ -168,35 +171,13 @@ def run(*command, env=None):
     subprocess.run(command, cwd=ROOT, env=env, check=True)
 
 
-def build_env(paths):
-    env = os.environ.copy()
-    encoded_flags = env.get("CARGO_ENCODED_RUSTFLAGS")
-    flags = encoded_flags.split("\x1f") if encoded_flags else env.get("RUSTFLAGS", "").split()
-    for path, alias in paths:
-        if path.parent != path:
-            flags.append(f"--remap-path-prefix={path}={alias}")
-    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
-    return env
-
-
-def check_paths(paths, *assets):
-    # Inspect before compression and base64 encoding. Never patch the generated program.
-    for path, alias in paths:
-        if path.parent == path:
-            continue
-        for spelling in (str(path), path.as_posix(), str(path).replace("\\", "\\\\")):
-            if any(spelling.encode() in asset for asset in assets):
-                raise ValueError(f"Local path remains in the build ({alias}). Check Rust's path mappings.")
-
-
 def build():
-    home = Path.home()
-    cargo_home = Path(os.environ.get("CARGO_HOME", home / ".cargo")).resolve()
     sysroot = Path(capture("rustc", "--print", "sysroot"))
-    paths = [(home, "/home/builder"), (ROOT, "/workspace"), (cargo_home, "/cargo"), (sysroot, "/rust")]
-    env = build_env(paths)
     metadata = json.loads(capture("cargo", "metadata", "--format-version", "1", "--locked", "--no-deps"))
-    module = Path(metadata["target_directory"]) / TARGET / "wasm-release" / "urg_wasm.wasm"
+    target = Path(metadata["target_directory"])
+    paths = release_paths(ROOT, sysroot, target)
+    env = build_env(paths)
+    module = target / TARGET / "wasm-release" / "urg_wasm.wasm"
     run("cargo", "build", "-p", "urg-wasm", "--locked", "--target", TARGET, "--profile", "wasm-release", env=env)
     with tempfile.TemporaryDirectory() as folder:
         tmp = Path(folder)

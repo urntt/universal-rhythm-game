@@ -17,6 +17,8 @@ import zipfile
 
 RELEASE_DIR = Path(__file__).resolve().parent
 ROOT = RELEASE_DIR.parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from release_paths import build_env, check_paths, release_paths
 
 
 def digest(data):
@@ -113,14 +115,21 @@ def build(target):
     dist = ROOT / "dist"
     if dist.is_symlink():
         raise ValueError("dist must be a local directory")
+    target_dir = Path(metadata["target_directory"])
+    sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], cwd=ROOT).decode("utf-8").strip())
+    paths = release_paths(ROOT, sysroot, target_dir)
+    subprocess.run([
+        "cargo", "build", "--release", "--locked", "-p", "urg-cli", "--target", target,
+    ], cwd=ROOT, check=True, env=build_env(paths))
     dist.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dist) as folder:
         licenses = Path(folder) / "THIRD-PARTY-LICENSES.html"
         subprocess.run([
             "cargo", "about", "generate", "--config", "about.toml", "--manifest-path", "apps/cli/Cargo.toml",
-            "--target", target, "--output-file", str(licenses), "apps/cli/release/about.hbs",
+            "--target", target, "--locked", "--output-file", str(licenses), "apps/cli/release/about.hbs",
         ], cwd=ROOT, check=True)
-        files = inputs(Path(metadata["target_directory"]), target, binary, licenses)
+        files = inputs(target_dir, target, binary, licenses)
+        check_paths(paths, *files.values())
     path = dist / (name + suffix)
     publish(path, name, files, binary)
     return path.relative_to(ROOT).as_posix()

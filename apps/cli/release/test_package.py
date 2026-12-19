@@ -1,6 +1,7 @@
 """Exercise both release formats with inert input bytes. No built program is executed."""
 
 import io
+import json
 import stat
 from pathlib import Path
 import tarfile
@@ -109,6 +110,48 @@ class ReleasePackage(unittest.TestCase):
         self.assertEqual(self.tar.read_bytes(), b"previous archive")
         self.assertEqual(checksum.read_bytes(), b"previous checksum")
         self.assertEqual(set(self.root.iterdir()), {self.tar, checksum})
+
+    def test_build_remaps_paths_and_checks_the_inputs_before_replacing_previous_outputs(self):
+        target = "aarch64-apple-darwin"
+        dist = self.root / "dist"
+        dist.mkdir()
+        output = dist / f"urg-0.1.0-{target}.tar.gz"
+        output.write_bytes(b"old archive")
+        metadata = {
+            "packages": [{"name": "urg-cli", "version": "0.1.0"}],
+            "target_directory": str(self.root / "target"),
+        }
+        commands = []
+
+        def capture(command, **kwargs):
+            if command[0] == "rustc":
+                return str(self.root / "rustc").encode()
+            return json.dumps(metadata).encode()
+
+        def run(command, **kwargs):
+            commands.append((command, kwargs.get("env", {})))
+
+        files = dict(self.files)
+        with patch.object(package, "ROOT", self.root), patch.object(package, "inputs", return_value=files), \
+                patch("subprocess.check_output", side_effect=capture), patch("subprocess.run", side_effect=run):
+            for name, codec in [("urg", "utf-8"), ("urg", "utf-16-le"), ("README.txt", "utf-8")]:
+                with self.subTest(name=name, codec=codec):
+                    files[name] = str(self.root / "source.rs").encode(codec)
+                    with self.assertRaisesRegex(ValueError, "Local path remains"):
+                        package.build(target)
+                    self.assertEqual(output.read_bytes(), b"old archive")
+                    self.assertEqual(list(dist.iterdir()), [output])
+                    files[name] = self.files[name]
+            result = package.build(target)
+        self.assertEqual(result, f"dist/{output.name}")
+        package.verify(output, output.name[:-7], files, "urg")
+        build, about = commands[-2:]
+        self.assertEqual(build[0], ["cargo", "build", "--release", "--locked", "-p", "urg-cli", "--target", target])
+        flags = build[1]["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+        self.assertIn(f"--remap-path-prefix={self.root}=/workspace", flags)
+        self.assertIn(f"--remap-path-prefix={self.root / 'target'}=/target", flags)
+        self.assertEqual(about[0][:3], ["cargo", "about", "generate"])
+        self.assertIn("--locked", about[0])
 
     def test_command_rejects_directory_names_before_invoking_build_tools(self):
         for target in ["../../other", "x86_64-pc-windows-msvc\nextra", "", "--help", "x86_64/pc-windows-msvc"]:

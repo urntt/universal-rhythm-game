@@ -41,6 +41,8 @@ jobs:
         run: cargo nextest run --workspace --locked
       - name: Doc tests
         run: cargo test --workspace --doc --locked
+      - name: Test CLI archive verification
+        run: python -B apps/cli/release/test_package.py
       - name: Check player fixtures and exported charts
         if: matrix.os == 'ubuntu-latest'
         run: |

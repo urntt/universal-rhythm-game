@@ -201,14 +201,21 @@ git diff --cached --check
 
 ## 发布 CLI
 
-`.github/workflows/release.yml` 为以下目标构建预编译的 `urg`：`x86_64` 与 `aarch64` 的 `unknown-linux-musl`（静态链接，不依赖系统 glibc 版本）、`pc-windows-msvc` 和 `apple-darwin`。每个压缩包含程序、`LICENSE-MIT.txt`、`LICENSE-APACHE.txt`、`README.txt`，以及用 `cargo-about` 按 `about.toml` 生成的 `THIRD-PARTY-LICENSES.html`（编译进程序的每个依赖的许可证）。打包入口 `apps/cli/release/package.sh` 调用仅使用 Python 标准库的 `package.py`。打包脚本读取 Cargo 报告的目标目录，逐个读取上述五个文件并验证归档内的路径、类型与字节。验证成功后才替换归档，并为包内的 CLI 写入 SHA-256 摘要。构建工作流只上传指定归档和对应摘要。摘要有助于判断文件是否相同，无法代替代码签名或恶意软件分析。
+`.github/workflows/release.yml` 为以下目标构建预编译的 `urg`：`x86_64` 与 `aarch64` 的 `unknown-linux-musl`（静态链接，不依赖系统 glibc 版本）、`pc-windows-msvc` 和 `apple-darwin`。每个压缩包含程序、`LICENSE-MIT.txt`、`LICENSE-APACHE.txt`、`README.txt`，以及用 `cargo-about` 按 `about.toml` 生成的 `THIRD-PARTY-LICENSES.html`（编译进程序的每个依赖的许可证）。打包入口 `apps/cli/release/package.sh` 调用仅使用 Python 标准库的 `package.py`。打包脚本直接用锁定的依赖编译指定目标，读取 Cargo 报告的目标目录，逐个读取上述五个文件并验证归档内的路径、类型与字节。验证成功后才替换归档，并为包内的 CLI 写入 SHA-256 摘要。构建工作流只上传指定归档和对应摘要。摘要有助于判断文件是否相同，无法代替代码签名或恶意软件分析。
+
+CLI 和单文件网页共用 [构建路径映射](../../tools/release_paths.py)。脚本保留已有的 Rust 编译选项，并为用户目录、工作区、Cargo 缓存、工具链和目标目录附加 `--remap-path-prefix`。打包前在未压缩内容中检查这些目录的常见 UTF-8 和 UTF-16LE 写法。发现残留时停止并保留旧包。检查范围限于这些已知路径，不能保证找出所有个人信息。平时直接用 Cargo 构建不启用这组映射。
 
 以下命令在 macOS arm64 的干净副本中用 Rust 1.100.1、cargo-about 0.9.3 和 Python 3.9.6 验证过。第一行的打包测试只需要 Python 3，Windows 上也用 Python 3.14.3 验证过，覆盖 ZIP 和 tar.gz 两种归档。
 
 ```bash
 python3 -B apps/cli/release/test_package.py
-cargo build --release --locked -p urg-cli --target aarch64-apple-darwin
 apps/cli/release/package.sh aarch64-apple-darwin
+```
+
+Windows x64 上也可以从仓库根目录直接运行 Python 入口。以下命令已在干净副本中验证。
+
+```powershell
+python -B apps/cli/release/package.py x86_64-pc-windows-msvc
 ```
 
 归档和单个目标的程序摘要写入 `dist/`。测试使用模拟数据，不执行受测程序。实际构建需安装目标平台的 Rust 工具链和 `cargo-about`。

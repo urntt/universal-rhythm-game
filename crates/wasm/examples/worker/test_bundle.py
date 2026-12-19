@@ -5,7 +5,7 @@ import gzip
 from html.parser import HTMLParser
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import unittest
 from unittest.mock import patch
@@ -92,6 +92,25 @@ class BundleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Local path remains"):
                 bundle.check_paths(paths, b"clean", value.encode())
         bundle.check_paths(paths, b"/workspace/src/main.rs")
+
+    def test_shared_release_paths_keep_flags_and_handle_aliases_and_windows_spellings(self):
+        root = Path.home() / "local build"
+        with patch.dict(os.environ, {"CARGO_HOME": "cargo cache", "RUSTFLAGS": "-D warnings"}, clear=False):
+            os.environ.pop("CARGO_ENCODED_RUSTFLAGS", None)
+            paths = bundle.release_paths(root, root / "rust", root / "target")
+            self.assertIn((root / "cargo cache", "/cargo"), paths)
+            flags = bundle.build_env(paths)["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+            self.assertEqual(flags[:2], ["-D", "warnings"])
+            self.assertLess(flags.index(f"--remap-path-prefix={root}=/workspace"),
+                            flags.index(f"--remap-path-prefix={root / 'target'}=/target"))
+            with self.assertRaises(ValueError):
+                bundle.build_env([(root / "bad\x1fpath", "/workspace")])
+        bundle.check_paths([(PurePosixPath("/cargo"), "/cargo")], b"/cargo/registry/src")
+        path = PureWindowsPath("C:/Users/Builder Name")
+        for value in ("c:/Users/Builder Name", r"C:\Users\Builder Name", r"c:\\Users\\Builder Name"):
+            with self.subTest(value=value), self.assertRaises(ValueError) as error:
+                bundle.check_paths([(path, "/home/builder")], value.encode("utf-16-le"))
+            self.assertNotIn("Builder Name", str(error.exception))
 
     def test_page_needs_no_external_assets_and_protects_embedded_data(self):
         notices = 'An example </script><script>in a notice</script> with <unicode> 字符'

@@ -7,7 +7,7 @@ on:
   push:
     tags: [cli-v*]
     branches: [main]
-    paths: [.github/workflows/release.yml, apps/cli/release/**, about.toml]
+    paths: [.github/workflows/release.yml, apps/cli/release/**, tools/release_paths.py, about.toml]
   workflow_dispatch:
 
 permissions:
@@ -69,9 +69,7 @@ jobs:
           python-version: '3.13'
       - name: Test release packaging
         run: python -B apps/cli/release/test_package.py
-      - name: Build
-        run: cargo build --release --locked -p urg-cli --target ${{ matrix.target }}
-      - name: Package and verify
+      - name: Build, package and verify
         id: package
         shell: bash
         env:
