@@ -3256,8 +3256,36 @@ fn phira_packages_with_unreadable_charts_are_refused() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("Phira binary chart"));
 }
 
-const PEC_CHART: &str = "150\nbp 0.00 120.00\ncp 0 0.00 1024 700\nca 0 0.00 255\ncv 0 0.00 7.00\n\
+const PEC_CHART: &str = "150\nbp 0.00 120.00\ncp 0 0.00 1024 700\ncd 0 0 0\nca 0 0.00 255\ncv 0 0.00 7.00\n\
                          n1 0 4.00 512 1 0\n# 1.00\n& 1.00\nn2 0 5.00 6.00 -512 1 0\n";
+
+#[test]
+fn exporting_an_incomplete_pec_adds_stationary_tracks_without_moving_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("incomplete.pec");
+    let out = dir.path().join("fixed.pec");
+    fs::write(&source, "150\nbp 0 120\nn1 0 1 0 1 0\n").unwrap();
+    let converted = urg(&["convert", path(&source), "--to", "pec", "-o", path(&out)]);
+    assert!(
+        converted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&converted.stderr)
+    );
+    let text = fs::read_to_string(&out).unwrap();
+    for command in ["cp 0 0 1024 700", "cd 0 0 0", "ca 0 0 0", "cv 0 0 0"] {
+        assert!(text.lines().any(|line| line == command), "{text}");
+    }
+    let result = urg(&[
+        "diff",
+        path(&source),
+        path(&out),
+        "--timing",
+        "lines",
+        "--tolerance-ms",
+        "0",
+    ]);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stdout));
+}
 
 #[test]
 fn pec_charts_read_and_convert() {

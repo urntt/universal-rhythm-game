@@ -61,6 +61,11 @@ fn sample(properties: &[Vec<&[Event]>], defaults: &[f64]) -> Steps {
         .flatten()
         .flat_map(|track| track.events().iter().flat_map(|(event, _, _)| [event.start, event.end]))
         .collect();
+    // Phira needs a speed entry and nonempty animation tracks on every PEC line, including empty
+    // indices between active lines. Emit the URC default once through the regular coordinate mapping.
+    if breaks.is_empty() {
+        breaks.push(Rational::ZERO);
+    }
     breaks.sort();
     breaks.dedup();
     let values = |beat: Rational, before: bool| -> Vec<f64> {
@@ -340,26 +345,23 @@ fn write_line(text: &mut String, index: usize, line: &JudgeLine, beats: &mut Bea
     if position.approximated {
         beats.losses.add("pec.export.easing", id);
     }
-    let has = |get: fn(&EventLayer) -> &Vec<Event>| line.layers.iter().any(|layer| !get(layer).is_empty());
-    if has(|layer| &layer.move_x) || has(|layer| &layer.move_y) {
-        for step in position.steps {
-            match step {
-                Step::Set { beat, values } => {
-                    let beat = beats.write(beat);
-                    let (x, y) = (from_rpe(Property::X, values[0]), from_rpe(Property::Y, values[1]));
-                    let _ = writeln!(text, "cp {index} {beat} {} {}", number(x), number(y));
-                }
-                Step::Tween {
-                    start,
-                    end,
-                    values,
-                    curve,
-                } => {
-                    let (start, end) = (beats.write(start), beats.write(end));
-                    let (x, y) = (from_rpe(Property::X, values[0]), from_rpe(Property::Y, values[1]));
-                    let curve = curve_to_id(curve);
-                    let _ = writeln!(text, "cm {index} {start} {end} {} {} {curve}", number(x), number(y));
-                }
+    for step in position.steps {
+        match step {
+            Step::Set { beat, values } => {
+                let beat = beats.write(beat);
+                let (x, y) = (from_rpe(Property::X, values[0]), from_rpe(Property::Y, values[1]));
+                let _ = writeln!(text, "cp {index} {beat} {} {}", number(x), number(y));
+            }
+            Step::Tween {
+                start,
+                end,
+                values,
+                curve,
+            } => {
+                let (start, end) = (beats.write(start), beats.write(end));
+                let (x, y) = (from_rpe(Property::X, values[0]), from_rpe(Property::Y, values[1]));
+                let curve = curve_to_id(curve);
+                let _ = writeln!(text, "cm {index} {start} {end} {} {} {curve}", number(x), number(y));
             }
         }
     }
@@ -370,9 +372,6 @@ fn write_line(text: &mut String, index: usize, line: &JudgeLine, beats: &mut Bea
         (Property::Speed, pick(|layer| &layer.speed), "cv", "cv"),
     ];
     for (property, layers, set, tween) in single {
-        if layers.iter().all(|events| events.is_empty()) {
-            continue;
-        }
         let sampled = sample(&[layers], &[0.0]);
         if sampled.approximated && property == Property::Rotate {
             beats.losses.add("pec.export.easing", id);
@@ -573,6 +572,33 @@ mod tests {
     }
 
     #[test]
+    fn phira_gets_all_required_tracks_for_stationary_and_moving_lines() {
+        let moving = EventLayer {
+            speed: vec![event(0, 0, 10.0, 10.0, EasingCurve::Linear)],
+            ..EventLayer::default()
+        };
+        let (text, codes) = write(vec![
+            line(Vec::new()),
+            line(vec![EventLayer::default()]),
+            line(vec![moving]),
+        ]);
+        for i in 0..3 {
+            for (key, default) in [("cp", "1024 700"), ("cd", "0"), ("ca", "0")] {
+                assert!(
+                    commands(&text).contains(&format!("{key} {i} 0 {default}").as_str()),
+                    "{text}"
+                );
+            }
+        }
+        let speeds: Vec<_> = commands(&text).into_iter().filter(|s| s.starts_with("cv ")).collect();
+        let speed = number(from_rpe(Property::Speed, 10.0));
+        assert_eq!(speeds, ["cv 0 0 0", "cv 1 0 0", &format!("cv 2 0 {speed}")]);
+        assert!(codes.is_empty());
+        let read = Pec.import(text.as_bytes()).unwrap().document;
+        assert_eq!(write_chart(&read.charts[0]).unwrap().0, text);
+    }
+
+    #[test]
     fn offset_and_tempo_are_written_back() {
         let mut chart = Chart::new("chart", beat(150));
         chart.timing.offset = Rational::new(1, 4).unwrap();
@@ -597,7 +623,10 @@ mod tests {
                 "cp 0 0 1024 700",
                 "cm 0 0 2 1536 700 1",
                 "cm 0 2 4 2048 1050 1",
-                "cm 0 4 6 2048 1400 1"
+                "cm 0 4 6 2048 1400 1",
+                "cd 0 0 0",
+                "ca 0 0 0",
+                "cv 0 0 0"
             ]
         );
         // Splitting linear changes is exact.
@@ -643,7 +672,10 @@ mod tests {
         };
         let (text, codes) = write(vec![line(vec![first, second])]);
         let x = number(from_rpe(Property::X, 150.0));
-        assert_eq!(commands(&text), [format!("cp 0 0 {x} 700").as_str(), "ca 0 0 200"]);
+        assert_eq!(
+            commands(&text),
+            [format!("cp 0 0 {x} 700").as_str(), "cd 0 0 0", "ca 0 0 200", "cv 0 0 0"]
+        );
         assert_eq!(codes, ["pec.export.layers"]);
     }
 
@@ -657,6 +689,8 @@ mod tests {
         let (text, codes) = write(vec![line(vec![layer])]);
         let speed = |value| number(from_rpe(Property::Speed, value));
         let expected = [
+            "cp 0 0 1024 700".to_owned(),
+            "cd 0 0 0".to_owned(),
             "ca 0 0 0".to_owned(),
             "cf 0 0 2 255".to_owned(),
             format!("cv 0 0 {}", speed(5.0)),
@@ -679,6 +713,9 @@ mod tests {
         let (text, _) = write(vec![line(vec![layer])]);
         let speed = |value| number(from_rpe(Property::Speed, value));
         let expected = [
+            "cp 0 0 1024 700".to_owned(),
+            "cd 0 0 0".to_owned(),
+            "ca 0 0 0".to_owned(),
             format!("cv 0 0 {}", speed(10.0)),
             format!("cv 0 2 {}", speed(7.5)),
             format!("cv 0 4 {}", speed(0.0)),
@@ -719,6 +756,10 @@ mod tests {
         assert_eq!(
             commands(&text),
             [
+                "cp 0 0 1024 700",
+                "cd 0 0 0",
+                "ca 0 0 0",
+                "cv 0 0 0",
                 "n4 0 0.333333 512 0 0",
                 "# 1.5",
                 "& 1",

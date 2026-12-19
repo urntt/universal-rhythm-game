@@ -52,7 +52,8 @@ Phira 遇到 `pec.invalid_command`、`pec.unknown_command` 和 `pec.tween_withou
 写出是读取的逆过程，数值按上表反向换算，PEC 谱面写出后再读回与原谱面一致（`urg diff` 显示 `No differences.`）。
 
 - 第一行写偏移，即 `(偏移 + 0.15 秒) × 1000` 毫秒，随后是每个 BPM 的 `bp`。
-- 每条判定线依次写位置（`cp`/`cm`）、角度（`cd`/`cr`）、不透明度（`ca`/`cf`）和流速（`cv`），然后按拍位写这条线的音符，流速和大小不是 1 时在同一行加 `# 值` 和 `& 值`。
+- 先写所有判定线的位置（`cp`/`cm`）、角度（`cd`/`cr`）、不透明度（`ca`/`cf`）和流速（`cv`），再逐线按拍位写音符。每个音符后用独立的 `# 值` 和 `& 值` 两行记录流速和大小。
+- [Phira 读取 PEC](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/parse/pec.rs#L104-L165)需要每条线都有初始值。没有对应事件时在第 0 拍写入 URC 默认值，位置为 PEC 中心 (1024, 700)，角度、线的不透明度和流速为 0。空线也保留。缺少这些命令的旧谱写出后做结构比较会看到新增事件，判定音符的时间不变（D437）。
 - URC 的每个属性可能有多个事件层，PEC 只有一层，写出时把各层的值相加。x 和 y 的事件在 PEC 中写在同一条命令里：两者的事件起止不一致时，在所有起止拍处切开，每段各写一条。
 - 一段动画只由一个事件覆盖、且使用普通缓动时保留缓动编号；切开的动画、截取了一部分的缓动和贝塞尔缓动改为线性，并报告 `pec.export.easing`。`cf` 只能线性，带缓动的淡入淡出报告 `pec.export.fade_curve`。
 - PEC 的流速变化是瞬间的。渐变的流速改为在这一段保持平均值，走过的距离与线性渐变相同，并报告 `pec.export.speed_tween`。同一拍上的多个流速只写最后一个，因为后写的会立即替换前面的（D384）。
@@ -79,7 +80,7 @@ Phira 遇到 `pec.invalid_command`、`pec.unknown_command` 和 `pec.tween_withou
 
 ## Phira 谱面包中的 PEC
 
-`info.yml` 的 `format` 为 `pec`，或没有写 `format` 而谱面内容是 PEC 时，[Phira 谱面包](pez.md)用本适配器读取谱面。信息文件的 `offset` 照常加到谱面偏移上。写回谱面包时谱面写成 RPE（`chart.json`、`format: rpe`）。
+`info.yml` 的 `format` 为 `pec`，或没有写 `format` 而谱面内容是 PEC 时，[Phira 谱面包](pez.md)用本适配器读取谱面。信息文件的 `offset` 照常加到谱面偏移上。写回谱面包时默认使用 RPE（`chart.json`、`format: rpe`）。使用 `--to pez --pez-format pec` 可写成 `chart.pec`。
 
 ## 已知限制
 

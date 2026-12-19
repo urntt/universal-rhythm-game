@@ -968,23 +968,28 @@ impl ChartFormat for Rpe {
         );
         meta.insert("level".into(), Value::String(chart.level.clone()));
         meta.insert("name".into(), Value::String(document.metadata.title.clone()));
-        let offset_ms = chart
-            .timing
-            .offset
+        // Phira deserializes META.offset directly as i32, rejecting even integral JSON floats.
+        let offset = chart.timing.offset;
+        let offset_ms = offset
             .checked_mul(Rational::from_integer(1000))
-            .unwrap_or(Rational::ZERO);
-        meta.insert(
-            "offset".into(),
-            if offset_ms.is_integer() {
-                i64::try_from(offset_ms.numer()).map_or_else(|_| f64_value(offset_ms.to_f64()), Value::from)
-            } else {
-                f64_value(offset_ms.to_f64())
-            },
-        );
+            .map_err(|error| FormatError::Overflow(format!("RPE offset {offset} s: {error}")))?;
+        let nearest = offset_ms
+            .round_to(1)
+            .map_err(|error| FormatError::Overflow(format!("RPE offset {offset} s: {error}")))?;
+        let millis = i32::try_from(nearest.numer())
+            .map_err(|_| FormatError::Overflow(format!("RPE offset {offset} s exceeds signed 32-bit milliseconds")))?;
+        if nearest != offset_ms {
+            diagnostics.push(Diagnostic::warning(
+                "rpe.export.offset_rounded",
+                format!("the chart offset was rounded from {offset_ms} ms to {millis} ms for RPE"),
+            ));
+        }
+        meta.insert("offset".into(), Value::from(millis));
         meta.insert("song".into(), Value::String(resource_path(&chart.music)));
         root.insert("META".into(), Value::Object(meta));
 
         let index_of = |id: ObjectId| playfield.lines.iter().position(|line| line.id == id);
+        let mut rounded_alphas = 0;
         let mut lines = Vec::with_capacity(playfield.lines.len());
         for line in &playfield.lines {
             let mut map = preserved(&line.extensions);
@@ -1071,10 +1076,21 @@ impl ChartFormat for Rpe {
                 .map_or(-1, |index| i64::try_from(index).unwrap_or(-1));
             map.insert("father".into(), Value::from(father));
             map.insert("isCover".into(), Value::from(i64::from(line.is_cover)));
-            map.insert(
-                "notes".into(),
-                Value::Array(line.notes.iter().map(|note| note_json(note, &mut triples)).collect()),
-            );
+            let mut notes = Vec::with_capacity(line.notes.len());
+            for note in &line.notes {
+                // Phira accepts u16 (including 256), but rejects a floating-point token even for 255.0.
+                if !(0.0..=f64::from(u16::MAX)).contains(&note.alpha) {
+                    return Err(FormatError::Overflow(format!(
+                        "note {}: alpha {} is outside the RPE unsigned 16-bit range",
+                        note.id.0, note.alpha
+                    )));
+                }
+                rounded_alphas += usize::from(note.alpha.fract() != 0.0);
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let alpha = note.alpha.round() as u16;
+                notes.push(note_json(note, alpha, &mut triples));
+            }
+            map.insert("notes".into(), Value::Array(notes));
             map.insert(
                 "numOfNotes".into(),
                 Value::from(line.notes.iter().filter(|note| !note.is_fake).count()),
@@ -1093,6 +1109,12 @@ impl ChartFormat for Rpe {
             return Err(FormatError::Overflow(format!(
                 "beat {beat} is beyond what an RPE chart can hold"
             )));
+        }
+        if rounded_alphas > 0 {
+            diagnostics.push(Diagnostic::warning(
+                "rpe.export.alpha_rounded",
+                format!("{rounded_alphas} note opacity value(s) were rounded to whole numbers for RPE"),
+            ));
         }
         if triples.rounded > 0 {
             diagnostics.push(Diagnostic::warning(
@@ -1182,13 +1204,13 @@ fn event_json(event: &Event, triples: &mut Triples) -> Value {
     Value::Object(map)
 }
 
-fn note_json(note: &LineNote, triples: &mut Triples) -> Value {
+fn note_json(note: &LineNote, alpha: u16, triples: &mut Triples) -> Value {
     let mut map = preserved(&note.extensions);
     map.insert(
         "above".into(),
         Value::from(if note.side == LineSide::Above { 1 } else { 2 }),
     );
-    map.insert("alpha".into(), f64_value(note.alpha));
+    map.insert("alpha".into(), Value::from(alpha));
     map.insert("endTime".into(), triples.write(note.end_beat));
     if let Some(hitsound) = &note.hitsound {
         map.insert("hitsound".into(), Value::String(hitsound.clone()));
@@ -1389,6 +1411,55 @@ mod tests {
         assert!(text.contains(r#""attachUI":"combonumber""#), "{text}");
         assert!(text.contains(r#""attachUI":"lives""#), "{text}");
         assert_eq!(Rpe.import(text.as_bytes()).unwrap().document, document);
+    }
+
+    #[test]
+    fn phira_reads_integer_alpha_and_millisecond_offsets() {
+        let mut document = Rpe.import(SAMPLE.as_bytes()).unwrap().document;
+        let chart = &mut document.charts[0];
+        chart.timing.offset = Rational::new(-3, 2000).unwrap();
+        let notes = &mut chart.lines.as_mut().unwrap().lines[0].notes;
+        notes[0].alpha = 256.0;
+        notes[1].alpha = 127.5;
+
+        let exported = Rpe.export(&document, &ExportOptions::default()).unwrap();
+        let json: Value = serde_json::from_slice(&exported.bytes).unwrap();
+        let notes = &json["judgeLineList"][0]["notes"];
+        assert_eq!(notes[0]["alpha"].as_u64(), Some(256));
+        assert_eq!(notes[1]["alpha"].as_u64(), Some(128));
+        assert_eq!(json["META"]["offset"].as_i64(), Some(-1));
+        let codes: Vec<_> = exported.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, ["rpe.export.offset_rounded", "rpe.export.alpha_rounded"]);
+    }
+
+    #[test]
+    fn phira_integer_limits_are_checked_before_writing() {
+        let mut document = Rpe.import(SAMPLE.as_bytes()).unwrap().document;
+        for offset in [i32::MIN, i32::MAX] {
+            document.charts[0].timing.offset = Rational::new(i128::from(offset), 1000).unwrap();
+            document.charts[0].lines.as_mut().unwrap().lines[0].notes[0].alpha = f64::from(u16::MAX);
+            let output = Rpe.export(&document, &ExportOptions::default()).unwrap();
+            assert!(output.diagnostics.is_empty());
+            let json: Value = serde_json::from_slice(&output.bytes).unwrap();
+            assert_eq!(json["META"]["offset"].as_i64(), Some(i64::from(offset)));
+            let notes = &json["judgeLineList"][0]["notes"];
+            assert_eq!(notes[0]["alpha"].as_u64(), Some(u64::from(u16::MAX)));
+        }
+        for millis in [i128::from(i32::MIN) - 1, i128::from(i32::MAX) + 1, i128::MAX] {
+            document.charts[0].timing.offset = Rational::new(millis, 1000).unwrap();
+            assert!(matches!(
+                Rpe.export(&document, &ExportOptions::default()),
+                Err(FormatError::Overflow(_))
+            ));
+        }
+        document.charts[0].timing.offset = Rational::ZERO;
+        for alpha in [-1.0, 65_536.0, f64::INFINITY, f64::NAN] {
+            document.charts[0].lines.as_mut().unwrap().lines[0].notes[0].alpha = alpha;
+            assert!(matches!(
+                Rpe.export(&document, &ExportOptions::default()),
+                Err(FormatError::Overflow(_))
+            ));
+        }
     }
 
     #[test]

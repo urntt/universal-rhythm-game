@@ -64,6 +64,7 @@
 - D434 修复对象编号到达 `u64` 上限时的解析、编辑和转换溢出。Rust 的 `IdAllocator::allocate()` 与 `transform::change_notes` 现在返回 `Result`。已覆盖 Simai 原位修改、跨玩法双向转换、辅助线、整谱 Touch 变换和编辑失败回滚。
 - D435 修复导入后先删除再新增、撤销后改写 Simai 文本等操作下的 ID 复用。读旧历史时合并可见的最大编号。Rust 宿主做多步文本编辑时用 `apply_chart_text_after` 传入 `Project::last_object_id`。
 - D436 修复 Simai 最后一个音符与 `E` 同拍时写成未知音符的问题。尾注经 Simai、URC、编辑器和 ADX 写出流程保留，测试覆盖多难度、编辑、更改小节和随机内容。声明为尾注的拍号文本不改变谱面拍号。
+- D437 修复 Phira 无法加载的 RPE 数值类型和 PEC 空动画、空流速轨道。修复前 7 份 PEZ 中仅 2 份通过，修复后 7 份均通过 `prpr-pbc` 转写、二次读回和 `GameScene::load_chart` 整包加载。需重建旧核对包。
 
 ## 下一步从哪里继续
 

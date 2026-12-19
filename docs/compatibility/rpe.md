@@ -25,6 +25,7 @@ Re:PhiEdit 导出的 JSON 谱面。
 ## 写出
 
 - 输出 RPE JSON，`RPEVersion` 默认 150，源文件的版本号会保留。
+- [Phira 的 RPE 读取器](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/parse/rpe.rs#L144-L205)要求 `META.offset` 是有符号 32 位整数毫秒，音符 `alpha` 是无符号 16 位整数。即使数值相同，`255.0` 也会被拒绝。写出时两者都取最近整数，正好一半时向正方向取整，偏移误差至多 0.5 毫秒。保留 256 之类能表示的整数。偏移取整后越界、音符透明度不在 0 至 65535 之间或不是有限数时拒绝写出。判定线透明度事件和控制曲线仍可使用小数（D437）。
 - 拍位写回三元组，选择最简分母。Phira 按 `[i32, u32, u32]` 读取三元组，分子或分母超过 4294967295 时整张谱无法导入（`invalid value: integer …, expected u32`，旧项目 [universal-rhythm-chart](https://github.com/urntt/universal-rhythm-chart) 实测遇到过）。这类拍位取到最近的 1/1920 拍并报告 `rpe.export.beat_rounded`，误差不超过 1/3840 拍；整数部分超出 `i32` 时拒绝导出。按秒写时长、BPM 带小数的 Simai 谱转过来时容易出现这种拍位。
 - 画布不是 1350×900 时报告 `rpe.export.canvas_size`。
 - 判定线长度不是 RPE 的 4000 个画布单位时（如读自官方谱面、PEC 或 PBC 的谱面）报告 `rpe.export.line_length`：RPE 无法记录长度，Phira 一律按 4000 画出（D333）。
@@ -70,5 +71,7 @@ URG 保留根对象、`META`、有效 BPM 条目、判定线、事件层、`exte
 | `rpe.export.canvas_size` | 警告 | 画布不是 1350×900，坐标未缩放 |
 | `rpe.export.line_length` | 警告 | 判定线长度不是 4000 个单位，RPE 无法记录 |
 | `rpe.export.beat_rounded` | 警告 | 有拍位超出 Phira 能读的 32 位分数，已取整 |
+| `rpe.export.offset_rounded` | 警告 | 谱面偏移已取到最近的整数毫秒，附原值和写出值 |
+| `rpe.export.alpha_rounded` | 警告 | 有音符透明度取到最近整数，附音符数 |
 
 诊断中的位置写成 JSON 路径，例如 `judgeLineList[0].notes[3]`。

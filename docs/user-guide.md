@@ -123,6 +123,8 @@ urg convert tests/samples/rpe/features --to pez --pez-format pbc -o binary.pez
 urg info song.pez
 ```
 
+RPE 的谱面偏移写成整数毫秒，误差至多 0.5 毫秒。音符透明度也取整数。报告会标出发生的取整。PEC 的判定线缺少位置、角度、透明度或流速轨道时会补上初值，让 Phira 能读取。比较这类旧谱可用 `urg diff 原谱.pec 成品.pec --timing lines` 检查音符时间，普通结构比较会列出补写的事件。
+
 **先预演一批转换。** `--dry-run` 读取、转换并报告每张谱面，但不写入文件：
 
 ```bash
@@ -811,6 +813,8 @@ urg convert tests/samples/rpe/features --to pez -o song.pez
 urg convert tests/samples/rpe/features --to pez --pez-format pbc -o binary.pez
 urg info song.pez
 ```
+
+RPE stores the chart offset in whole milliseconds, with up to 0.5 ms of rounding error. Note opacity is also rounded to an integer. The report lists any rounding. When a PEC line lacks position, rotation, opacity or speed events, the exporter writes initial values so Phira can read it. For such older charts, use `urg diff original.pec output.pec --timing lines` to check note times. A structural comparison lists the added events.
 
 **Preview a batch first.** `--dry-run` reads, converts and reports on every chart without writing files:
 

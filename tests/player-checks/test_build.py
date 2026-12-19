@@ -198,6 +198,34 @@ class KitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "fake"):
             check_timing("rpe", "pgr", chart)
 
+    def test_phira_requires_integer_json_tokens_even_for_whole_values(self):
+        folder = self.site / "out/rpe.pez"
+        files = files_in(folder)
+        original = json.loads(files["chart.json"])
+        for value in (255.0, True, -1, 65536):
+            data = deepcopy(original)
+            data["judgeLineList"][0]["notes"][0]["alpha"] = value
+            files["chart.json"] = json.dumps(data).encode()
+            with patch("verify.files_in", return_value=files), self.assertRaisesRegex(ValueError, "RPE alpha"):
+                check_media(folder, self.site / "work/rpe", "rpe")
+        for value in (120.0, False, -(2 ** 31) - 1, 2 ** 31):
+            data = deepcopy(original)
+            data["META"]["offset"] = value
+            files["chart.json"] = json.dumps(data).encode()
+            with patch("verify.files_in", return_value=files), self.assertRaisesRegex(ValueError, "RPE offset"):
+                check_media(folder, self.site / "work/rpe", "rpe")
+
+    def test_each_pec_line_needs_four_initialized_tracks(self):
+        folder = self.site / "out/rpe-pec.pez"
+        files = files_in(folder)
+        rows = files["chart.pec"].splitlines(keepends=True)
+        for index in (0, 1):
+            for key in ("cp", "cd", "ca", "cv"):
+                prefix = f"{key} {index} ".encode()
+                files["chart.pec"] = b"".join(row for row in rows if not row.startswith(prefix))
+                with patch("verify.files_in", return_value=files), self.assertRaisesRegex(ValueError, f"PEC {key}"):
+                    check_media(folder, self.site / "work/rpe", "pec")
+
     def test_changed_media_is_not_accepted_even_if_the_name_is_right(self):
         folder = self.site / "out/simai-again"
         files = files_in(folder)

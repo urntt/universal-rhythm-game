@@ -3,6 +3,7 @@
 from collections import Counter
 from fractions import Fraction
 from hashlib import sha256
+import json
 from pathlib import PurePosixPath
 from zipfile import ZipFile
 
@@ -25,6 +26,25 @@ def files_in(path):
         return {name: archive.read(name) for name in names}
 
 
+def check_phira_fields(codec, content):
+    """Check the actual wire types that the URG importer tolerates but Phira rejects."""
+    if codec == "rpe":
+        data = json.loads(content)
+        offset = data["META"]["offset"]
+        require(type(offset) is int and -(2 ** 31) <= offset < 2 ** 31, "expected signed integer RPE offset")
+        for line in data["judgeLineList"]:
+            for note in line["notes"]:
+                alpha = note["alpha"]
+                require(type(alpha) is int and 0 <= alpha < 2 ** 16, "expected unsigned integer RPE alpha")
+    elif codec == "pec":
+        # This two-line fixture must have initial values for all four tracks, even on its stationary line.
+        rows = [row.split() for row in content.decode("utf-8").splitlines() if row.strip()]
+        commands = {(row[0], row[1]) for row in rows if len(row) >= 4}
+        for index in ("0", "1"):
+            for key in ("cp", "cd", "ca", "cv"):
+                require((key, index) in commands, f"missing PEC {key} for line {index}")
+
+
 def check_media(path, source, codec):
     """Compare the bytes with the originals and check the file names actually declared to the player."""
     files = files_in(path)
@@ -34,6 +54,7 @@ def check_media(path, source, codec):
         chart = {"rpe": "chart.json", "pec": "chart.pec", "pgr": "chart.json", "pbc": "chart.pbc"}[codec]
         expected = {chart, "info.yml", song, cover}
         require(set(files) == expected, f"{path}: unexpected PEZ contents {sorted(files)}")
+        check_phira_fields(codec, files[chart])
         # Only the four fixed unquoted fields in this test fixture, not a general-purpose YAML reader.
         lines = files["info.yml"].decode("utf-8").splitlines()
         for key, value in (("format", codec), ("chart", chart), ("music", song), ("illustration", cover)):
