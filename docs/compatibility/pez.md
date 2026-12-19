@@ -25,7 +25,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 | 音频、曲绘 | `music`、`illustration` | `Music`/`Song`、`Image`/`Picture` | 资源 `music`、`illustration` |
 | 解锁视频 | `unlockVideo` | | 资源 `unlock_video`（视频） |
 | 偏移 | `offset` | | 加到谱面偏移上，见下文 |
-| 其他 | `difficulty`、`previewStart`、`previewEnd`、`aspectRatio`、`backgroundDim`、`lineLength`、`tip`、`intro`、`id`、`uploader`、`holdPartialCover`、`noteUniformScale`、`forceAspectRatio`、`useRpe170Speed`、`useAttachUiFix`、`created`、`updated`、`chartUpdated` 及未知字段 | `AspectRatio`、`BackgroundDim` | 扩展字段 `pez`，写出时还原。`holdPartialCover` 还用于绘制：开启时从遮挡判定线下方来的 Hold 要整条都在线下才隐藏（D318），优先于包内 PBC 谱面自己的同名设置，与 Phira 相同。`lineLength`（默认 6）也用于绘制：没有贴图的判定线长度乘以 `lineLength` / 6（D334）。`noteUniformScale` 开启时音符的大小和大小控制曲线同时放大音符的高度，否则只放大宽度（D335） |
+| 其他 | `difficulty`、`previewStart`、`previewEnd`、`aspectRatio`、`backgroundDim`、`lineLength`、`tip`、`intro`、`id`、`uploader`、`holdPartialCover`、`noteUniformScale`、`forceAspectRatio`、`useRpe170Speed`、`useAttachUiFix`、`created`、`updated`、`chartUpdated` 及未知字段 | `AspectRatio`、`BackgroundDim` | 扩展字段 `pez`，写出时还原。`holdPartialCover` 还用于绘制：开启时从遮挡判定线下方来的 Hold 要整条都在线下才隐藏（D318），[Phira 读完谱面后应用信息设置](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/scene/game.rs#L197-L217)。包内省略时按[默认值](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/info.rs#L76-L82)关闭，PBC 谱面自己的开关仍保留。将开启此项的独立 PBC 打包时，信息文件会显式开启（D396）。`lineLength`（默认 6）也用于绘制：没有贴图的判定线长度乘以 `lineLength` / 6（D334）。`noteUniformScale` 开启时音符的大小和大小控制曲线同时放大音符的高度，否则只放大宽度（D335） |
 
 - 信息文件里写了的字段覆盖谱面 `META` 中的同名信息，没写的保留 `META` 的值。
 - 三种信息文件都可以是 UTF-8（可带 BOM）或以 BOM 开头的 UTF-16。与 Phira 一样，不是 UTF-8 的文件按旧编码读取：用与 Simai 相同的规则在 GBK 和 Shift-JIS 中选择，并报告 `pez.legacy_encoding`（D375）。Phira 自行猜测编码，个别文件可能与它选得不同。

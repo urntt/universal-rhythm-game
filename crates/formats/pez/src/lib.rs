@@ -65,8 +65,8 @@ pub const INFO_FILE: &str = "info.yml";
 /// Whether a Hold below a covering line is hidden only while all of it is below the line in `chart` of `document`
 /// (D318), Phira's "hold partial cover" setting: as the package's information file set it, kept in the `pez`
 /// extension of the document's metadata, or else as the chart's own PBC setting
-/// ([`urg_format_pbc::has_partial_hold_cover`]). Phira takes it from the information file whenever a package has
-/// one.
+/// ([`urg_format_pbc::has_partial_hold_cover`]) on a standalone chart. Package import records Phira's default of
+/// false whenever omitting it would incorrectly expose a true setting from the binary chart.
 #[must_use]
 pub fn has_partial_hold_cover(document: &Document, chart: &urg_urc::Chart) -> bool {
     document
@@ -419,6 +419,16 @@ pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -
         chart.music = attach.contains(&"music").then(|| "music".into());
         chart.illustration = attach.contains(&"illustration").then(|| "illustration".into());
     }
+    // Phira applies the package setting after it decodes the chart, even when the field was omitted.
+    // Preserve the standalone PBC value in the chart, and make the override explicit only when needed.
+    if document
+        .charts
+        .first()
+        .is_some_and(urg_format_pbc::has_partial_hold_cover)
+    {
+        info.entry(urg_format_pbc::PARTIAL_HOLD_COVER_KEY)
+            .or_insert(false.into());
+    }
     if !info.is_empty() {
         document
             .metadata
@@ -522,6 +532,10 @@ pub fn export(document: &Document, options: &ExportOptions) -> Result<Exported, 
         .and_then(serde_json::Number::from_f64)
     {
         info.insert(LINE_LENGTH_KEY.into(), Value::Number(setting));
+    }
+    // A standalone binary chart needs an explicit opt-in as soon as it becomes a Phira package.
+    if !saved.contains_key(urg_format_pbc::PARTIAL_HOLD_COVER_KEY) && urg_format_pbc::has_partial_hold_cover(chart) {
+        info.insert(urg_format_pbc::PARTIAL_HOLD_COVER_KEY.into(), true.into());
     }
     for (key, value) in saved {
         if key != "offset" && key != LINE_LENGTH_KEY && !info.contains_key(&key) {
@@ -794,6 +808,42 @@ mod tests {
         .unwrap();
         let document = &again.output.document;
         assert!((line_length(document, &document.charts[0]) - 5175.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn package_settings_override_binary_hold_cover_even_when_the_default_is_implicit() {
+        let mut document = package(&[(CHART_FILE, CHART.as_bytes())]).unwrap().output.document;
+        let mut settings = Map::new();
+        settings.insert(urg_format_pbc::PARTIAL_HOLD_COVER_KEY.into(), true.into());
+        document.charts[0].extensions.insert_object(
+            urg_format_pbc::FORMAT_ID,
+            urg_format_pbc::EXTENSION_VERSION,
+            settings,
+        );
+        let bytes = Pbc.export(&document, &ExportOptions::default()).unwrap().bytes;
+        for (field, expected) in [
+            ("", false),
+            ("holdPartialCover: false\n", false),
+            ("holdPartialCover: true\n", true),
+        ] {
+            let info = format!("chart: chart.pbc\nformat: pbc\n{field}");
+            let imported = package(&[(INFO_FILE, info.as_bytes()), ("chart.pbc", &bytes)]).unwrap();
+            let document = &imported.output.document;
+            let chart = &document.charts[0];
+            assert!(
+                urg_format_pbc::has_partial_hold_cover(chart),
+                "the original binary setting is retained"
+            );
+            assert_eq!(has_partial_hold_cover(document, chart), expected, "{info}");
+            let exported = export(document, &ExportOptions::default()).unwrap();
+            let yaml = std::str::from_utf8(&exported.info).unwrap();
+            assert!(yaml.contains(&format!("holdPartialCover: {expected}")), "{yaml}");
+        }
+        let inferred = package(&[("chart.pbc", &bytes)]).unwrap().output.document;
+        assert!(!has_partial_hold_cover(&inferred, &inferred.charts[0]));
+        let exported = export(&document, &ExportOptions::default()).unwrap();
+        let info = std::str::from_utf8(&exported.info).unwrap();
+        assert!(info.contains("holdPartialCover: true"), "{info}");
     }
 
     #[test]
