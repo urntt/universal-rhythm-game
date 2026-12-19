@@ -124,16 +124,26 @@ def compare_frame(frame, rgb):
 
 
 def check_pixels(track, path, work, line_samples, renderer, font):
-    prepare_skin(work)
     times = render_times(track)
-    labels = list(map(str, times))
-    args = [line_samples, "--sprites", path, *labels]
+    args = [line_samples, "--sprites", path, *map(str, times)]
     frames = json.loads(subprocess.check_output(args, cwd=work, timeout=30))
     require([frame["ms"] for frame in frames] == times, "wrong sprite sample times")
+    capture(path, work, renderer, font, STRIDE, times)
+    counts = Counter()
+    for frame in frames:
+        counts.update(compare_frame(frame, (work / f"{frame['ms']}.rgb").read_bytes()))
+    require(counts["empty"] and counts["tap"] and counts["drag"] and counts["hold"], "missing sprite samples")
+    if track == "rpe":
+        require(counts["flick"], "missing flick samples")
+    return {"frames": len(frames), "pixels": counts, "excluded": len(frames) * COLUMNS * ROWS - sum(counts.values())}
+
+
+def capture(path, work, renderer, font, stride, times):
+    prepare_skin(work)
     # Only the rendering process uses the null sound device. Do not connect to the user's desktop.
     env = dict(os.environ, ALSA_CONFIG_PATH=str(work / "alsa.conf"), LIBGL_ALWAYS_SOFTWARE="1", LP_NUM_THREADS="3")
     server = f"-screen 0 {WIDTH}x{HEIGHT}x24 -nolisten tcp +extension GLX"
-    command = ["xvfb-run", "-a", "-s", server, renderer, path, font, str(STRIDE), *labels]
+    command = ["xvfb-run", "-a", "-s", server, renderer, path, font, str(stride), *map(str, times)]
     with subprocess.Popen(
         command, cwd=work, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True
     ) as process:
@@ -147,10 +157,3 @@ def check_pixels(track, path, work, line_samples, renderer, font):
         if process.returncode:
             detail = errors[:1024].decode("utf-8", errors="replace")
             raise ValueError(f"rendering failed ({process.returncode}): {detail}")
-    counts = Counter()
-    for frame in frames:
-        counts.update(compare_frame(frame, (work / f"{frame['ms']}.rgb").read_bytes()))
-    require(counts["empty"] and counts["tap"] and counts["drag"] and counts["hold"], "missing sprite samples")
-    if track == "rpe":
-        require(counts["flick"], "missing flick samples")
-    return {"frames": len(frames), "pixels": counts, "excluded": len(frames) * COLUMNS * ROWS - sum(counts.values())}

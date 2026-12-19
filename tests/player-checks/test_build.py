@@ -13,12 +13,32 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 
 import build
+import burst
 import grid
 import motion
 import pixels
 import probe
 from reference import CASES, TRACKS, at
 from verify import check_judgments, check_media, check_readback, check_saved_package, check_timing, files_in
+
+
+class BurstTests(unittest.TestCase):
+    def test_firework_progress_is_continuous_across_the_tempo_change(self):
+        self.assertEqual(burst.pose(1000), (0, 0))
+        self.assertEqual(burst.pose(1062.5), (0, 128))
+        self.assertAlmostEqual(burst.pose(1500)[0], 82.1253254828895)
+        self.assertAlmostEqual(burst.pose(1500)[1], 34.34146341463415)
+        self.assertEqual(burst.pose(1661), (90, 0))
+
+    def test_dark_missing_and_truncated_firework_frames(self):
+        empty = bytes(grid.WIDTH // burst.STRIDE * (grid.HEIGHT // burst.STRIDE) * 3)
+        self.assertEqual(burst.check_frame(1700, empty), 0)
+        with self.assertRaisesRegex(ValueError, "firework line 0"):
+            burst.check_frame(1500, empty)
+        with self.assertRaisesRegex(ValueError, "between rays"):
+            burst.check_frame(950, b"\x01" * len(empty))
+        with self.assertRaisesRegex(ValueError, "buffer size"):
+            burst.check_frame(1500, empty[:-1])
 
 
 class PixelTests(unittest.TestCase):
@@ -182,6 +202,19 @@ class KitTests(unittest.TestCase):
 
     def parsed(self, name):
         return json.loads(self.runner.call("import", name, "-o", "-"))["charts"][0]
+
+    def test_firework_sample_preserves_curve_ranges_on_both_sides_of_beat_three(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = burst.make_chart(Path(tmp), self.binary)
+            chart = json.loads(files_in(path)["chart.json"])
+            self.assertEqual(len(chart["judgeLineList"]), 11)
+            for line in chart["judgeLineList"][-6:]:
+                before, after = line["eventLayers"][0]["rotateEvents"][-2:]
+                self.assertEqual(before["endTime"], [3, 0, 1])
+                self.assertEqual(before["endTime"], after["startTime"])
+                self.assertEqual(before["end"], after["start"])
+                self.assertEqual(before["easingRight"], after["easingLeft"])
+                self.assertTrue(0 < before["easingRight"] < 1)
 
     def test_grid_bytes_are_pinned_even_when_identical_pixels_have_a_different_encoding(self):
         from zlib import compress

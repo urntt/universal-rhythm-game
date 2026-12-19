@@ -12,7 +12,7 @@
 
 ## 外部解析器
 
-`probe.py` 和 `probes/` 提供外部解析器对照。`motion.py` 配合 [`line_samples`](../examples/line_samples.rs) 比较 URG 与 Phira 的判定线位置、旋转、透明度和滚动距离。参见[参考版本、实测结果和复测步骤](../../docs/compatibility/player-probes.md)。`pixels.py` 和 `probes/render_pez.rs` 可另用纯色测试皮肤在虚拟显示器上核对音符画面。这套工具只处理本地生成的样例，不纳入离线核对包。`test_build.py` 对比对逻辑的测试不需要外部播放器或 .NET。
+`probe.py` 和 `probes/` 提供外部解析器对照。`motion.py` 配合 [`line_samples`](../examples/line_samples.rs) 比较 URG 与 Phira 的判定线位置、旋转、透明度和滚动距离。参见[参考版本、实测结果和复测步骤](../../docs/compatibility/player-probes.md)。`pixels.py` 和 `probes/render_pez.rs` 可另用纯色测试皮肤在虚拟显示器上核对音符画面。`burst.py` 另行生成[跨 BPM 的烟花小谱](../../docs/compatibility/player-probes.md#单独核对烟花)，按手算的角度和透明度复查帧缓冲。这套工具只处理本地生成的样例，不纳入离线核对包。`test_build.py` 对比对逻辑的测试不需要外部播放器或 .NET。
 
 ## 写出前后的时间
 
