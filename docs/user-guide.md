@@ -63,6 +63,8 @@ cargo install --locked --path apps/cli
 
 ### 转换示例
 
+要让 Simai 结尾的作者说明随谱面保存，请在 `E` 后给每条说明加上 `||`。再导出 Simai 或 ADX 时，每条说明会在结束标记之后单独占一行。`E` 后未标成注释的文字会被忽略。
+
 下面的命令用仓库 `tests/samples/` 里的样谱演示，换成自己的谱面路径即可。
 
 在 Simai 歌曲目录里运行时，`maidata.txt` 和 `./maidata.txt` 都能找到旁边的音频、曲绘和视频。
@@ -749,6 +751,8 @@ Missing media references produce warnings during conversion. If an embedded file
 Add `--json` to any command for JSON output. The exit status is 0 on success, 1 when validation or conversion finds errors, `urg diff` finds differences, or a file cannot be read or written, 2 when the command-line arguments are wrong, and 130 when a batch is cancelled with Ctrl+C. For how much of each format is supported, see the [Simai](compatibility/simai.md), [RPE](compatibility/rpe.md), [PEC](compatibility/pec.md), [official Phigros](compatibility/pgr.md), [Phira package](compatibility/pez.md), [AstroDX package](compatibility/adx.md) and [conversion](compatibility/conversion.md) notes (in Chinese).
 
 ### Conversion examples
+
+To keep author notes after the Simai end marker `E`, prefix each note with `||`. Simai and ADX exports write each comment on its own line after the marker. Other text after `E` is ignored.
 
 The commands below use the sample charts in the repository's `tests/samples/`. Replace the paths with your own charts.
 

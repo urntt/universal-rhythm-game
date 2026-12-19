@@ -333,6 +333,21 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
     #[test]
+    fn simai_trailing_comments_settle(
+        text in chart(),
+        comments in proptest::collection::vec("[a-zA-Z0-9|,➜\\p{Han} &/:=()\\[\\]{}]{0,32}", 1..6),
+    ) {
+        let tail: String = comments.iter().map(|line| format!("||{line}\n")).collect();
+        let with_comments = format!("{} {tail}", text.trim_end());
+        let doc = read(&Simai, with_comments.as_bytes())?;
+        valid(&doc)?;
+        let first = Simai.export(&doc, &ExportOptions::default()).expect("Simai writes");
+        prop_assert!(first.diagnostics.is_empty());
+        prop_assert_eq!(&read(&Simai, &first.bytes)?, &doc);
+        settles(&Simai, &doc)?;
+    }
+
+    #[test]
     fn simai_keeps_every_note(text in chart()) {
         let first = read(&Simai, text.as_bytes())?;
         let written = Simai.export(&first, &ExportOptions::default()).expect("Simai writes");

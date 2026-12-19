@@ -63,6 +63,7 @@
 - CLI 更新检查同时识别 GitHub 预发布标记与版本后缀，忽略构建信息差异。多页共用请求预算，超限或中途失败会明确报错（D433）。测试在本机模拟 GitHub 响应，未发布新版本。
 - D434 修复对象编号到达 `u64` 上限时的解析、编辑和转换溢出。Rust 的 `IdAllocator::allocate()` 与 `transform::change_notes` 现在返回 `Result`。已覆盖 Simai 原位修改、跨玩法双向转换、辅助线、整谱 Touch 变换和编辑失败回滚。
 - D435 修复导入后先删除再新增、撤销后改写 Simai 文本等操作下的 ID 复用。读旧历史时合并可见的最大编号。Rust 宿主做多步文本编辑时用 `apply_chart_text_after` 传入 `Project::last_object_id`。
+- D436 修复 Simai 最后一个音符与 `E` 同拍时写成未知音符的问题。尾注经 Simai、URC、编辑器和 ADX 写出流程保留，测试覆盖多难度、编辑、更改小节和随机内容。声明为尾注的拍号文本不改变谱面拍号。
 
 ## 下一步从哪里继续
 

@@ -395,6 +395,22 @@ pub fn write_chart(
     signatures: &[Signature],
     comments: &[Comment],
 ) -> (String, Vec<Diagnostic>) {
+    write_chart_with_trailing_comments(chart_id, tempo, ring, end_beat, signatures, comments, &[])
+}
+
+/// Writes a single difficulty and keeps its trailing comments after the end marker.
+///
+/// The extra lines have no timing. An absent end marker is supplied if needed, so even a trailing
+/// `||s3/4` cannot change the meter of the exported chart.
+pub fn write_chart_with_trailing_comments(
+    chart_id: &str,
+    tempo: &TempoMap,
+    ring: &RingPlayfield,
+    end_beat: Option<Rational>,
+    signatures: &[Signature],
+    comments: &[Comment],
+    trailing_comments: &[String],
+) -> (String, Vec<Diagnostic>) {
     let mut writer = Writer {
         tempo,
         chart: chart_id,
@@ -464,11 +480,15 @@ pub fn write_chart(
         .chain(signatures.iter().map(|signature| signature.beat))
         .chain(comments.iter().map(|comment| comment.beat))
         .max();
-    let is_end_stale = end_beat.zip(last).is_some_and(|(end, last)| end < last);
+    // A bare E terminates a chart only at the start of a token. Appending E directly to a note at
+    // the same beat would change e.g. a tap into the unreadable token "1E".
+    let is_end_stale = end_beat
+        .zip(last)
+        .is_some_and(|(end, last)| end < last || groups.contains_key(&end));
     let end_beat = if is_end_stale {
         writer.diagnostics.push(Diagnostic::warning(
             "simai.export.end_moved",
-            "the end mark E came before the last note, event or comment and was moved after it",
+            "the end mark E overlapped a note or came too early and was moved past the last item",
         ));
         None
     } else {
@@ -583,11 +603,22 @@ pub fn write_chart(
             }
         }
     }
-    if is_end_stale {
+    let needs_end = end_beat.is_none() && !is_end_stale && !trailing_comments.is_empty();
+    if needs_end {
+        writer.diagnostics.push(Diagnostic::warning(
+            "simai.export.end_added",
+            "an end mark E was added before the trailing comments",
+        ));
+    }
+    if is_end_stale || needs_end {
         text.push('E');
     }
     if !text.ends_with('\n') {
         text.push('\n');
+    }
+    for comment in trailing_comments {
+        let comment = comment.trim_end().replace(['\r', '\n'], " ");
+        let _ = writeln!(text, "||{comment}");
     }
     if writer.rounded > 0 {
         writer.diagnostics.push(Diagnostic::warning(

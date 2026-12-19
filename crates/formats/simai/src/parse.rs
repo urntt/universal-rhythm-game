@@ -36,6 +36,8 @@ pub struct ParsedChart {
     pub signatures: Vec<Signature>,
     /// Other `||` comments, in text order.
     pub comments: Vec<Comment>,
+    /// Comments following the end marker, without `||` or trailing whitespace. They have no beat.
+    pub trailing_comments: Vec<String>,
     /// Problems found.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -131,6 +133,52 @@ impl Cursor<'_> {
         Location::Text {
             section: Some(self.section.to_owned()),
             position,
+        }
+    }
+
+    /// The cursor omits line breaks, but a comment marker must consist of two adjacent bars on one line.
+    fn starts_comment(&self) -> bool {
+        self.peek(0) == Some('|')
+            && self
+                .chars
+                .get(self.index + 1)
+                .is_some_and(|&(c, p)| c == '|' && p.line == self.position().line)
+    }
+
+    /// Reads past a pair of bars and to the end of this line.
+    fn comment(&mut self) -> String {
+        let line = self.position().line;
+        self.index += 2;
+        let start = self.index;
+        while self.index < self.chars.len() && self.position().line == line {
+            self.index += 1;
+        }
+        let mut text: String = self.chars[start..self.index].iter().map(|&(c, _)| c).collect();
+        text.truncate(text.trim_end().len());
+        text
+    }
+
+    /// After E even a signature-like line is an inert comment. Never feed this text into the note parser.
+    fn read_trailing_comments(&mut self, chart: &mut ParsedChart) {
+        let mut ignored = None;
+        while let Some(c) = self.peek(0) {
+            if self.starts_comment() {
+                chart.trailing_comments.push(self.comment());
+            } else {
+                if !c.is_whitespace() {
+                    ignored.get_or_insert(self.position());
+                }
+                self.index += 1;
+            }
+        }
+        if let Some(position) = ignored {
+            chart.diagnostics.push(
+                Diagnostic::info(
+                    "simai.text_after_end",
+                    "non-comment text after the end marker `E` is ignored",
+                )
+                .at(self.location(position)),
+            );
         }
     }
 
@@ -846,22 +894,18 @@ pub fn parse_chart(
         let position = cursor.position();
         match c {
             c if c.is_whitespace() => cursor.index += 1,
-            '|' if cursor.peek(1) == Some('|') => {
-                let mut comment = String::new();
-                while cursor.peek(0).is_some() && cursor.position().line == position.line {
-                    comment.extend(cursor.peek(0));
-                    cursor.index += 1;
-                }
+            '|' if cursor.starts_comment() => {
+                let comment = cursor.comment();
                 // MajSimai reads `||s3/4` as a time signature; parts it cannot read become 4.
-                if let Some(text) = comment.strip_prefix("||s") {
+                if let Some(text) = comment.strip_prefix('s') {
                     let (numerator, denominator, valid) = signature(text);
                     if !valid {
                         state.chart.diagnostics.push(
                             Diagnostic::warning(
                                 "simai.invalid_signature",
                                 format!(
-                                    "`{}` is not a time signature such as `||s3/4`; read as {numerator}/{denominator}",
-                                    comment.trim_end()
+                                    "`||{comment}` is not a time signature such as `||s3/4`; \
+                                     read as {numerator}/{denominator}"
                                 ),
                             )
                             .at(cursor.location(position)),
@@ -872,10 +916,10 @@ pub fn parse_chart(
                         numerator,
                         denominator,
                     });
-                } else if let Some(text) = comment.strip_prefix("||") {
+                } else {
                     state.chart.comments.push(Comment {
                         beat: state.beat,
-                        text: text.trim_end().to_owned(),
+                        text: comment,
                     });
                 }
             }
@@ -979,13 +1023,7 @@ pub fn parse_chart(
             'E' if token.is_empty() && !cursor.peek_visible(1).is_some_and(|c| c.is_ascii_digit()) => {
                 state.chart.end_beat = Some(state.beat);
                 cursor.index += 1;
-                let rest = cursor.chars[cursor.index..].iter().any(|&(c, _)| !c.is_whitespace());
-                if rest {
-                    state.chart.diagnostics.push(
-                        Diagnostic::info("simai.text_after_end", "text after the end marker `E` is ignored")
-                            .at(cursor.location(position)),
-                    );
-                }
+                cursor.read_trailing_comments(&mut state.chart);
                 break;
             }
             '[' => {

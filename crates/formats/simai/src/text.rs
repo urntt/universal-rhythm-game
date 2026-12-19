@@ -129,21 +129,7 @@ pub fn apply_chart_text_after(chart: &Chart, text: &str, last: Option<ObjectId>)
         .get(FORMAT_ID)
         .map_or(EXTENSION_VERSION, |extension| extension.version);
     let mut data = chart_extension(chart).cloned().unwrap_or_default();
-    // The signatures are now the chart's meters, which writers read first.
-    for key in ["end_beat", "comments", "signatures"] {
-        data.remove(key);
-    }
-    if let Some(end) = parsed.end_beat {
-        data.insert("end_beat".into(), Value::String(end.to_string()));
-    }
-    if !parsed.comments.is_empty() {
-        let comments = parsed
-            .comments
-            .iter()
-            .map(|comment| serde_json::json!({ "beat": comment.beat.to_string(), "text": comment.text }))
-            .collect();
-        data.insert("comments".into(), Value::Array(comments));
-    }
+    crate::set_text_fields(&mut data, parsed.end_beat, parsed.comments, parsed.trailing_comments);
     edited.extensions.0.remove(FORMAT_ID);
     edited.extensions.insert_object(FORMAT_ID, version, data);
     Ok(TextEdit {

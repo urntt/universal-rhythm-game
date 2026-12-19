@@ -44,7 +44,7 @@ use urg_urc::{
 };
 
 pub use parse::{Comment, ParsedChart, Signature, parse_chart};
-pub use write::write_chart;
+pub use write::{write_chart, write_chart_with_trailing_comments};
 
 /// The format ID, also used as the extension namespace for Simai-only data.
 pub const FORMAT_ID: &str = "simai";
@@ -405,17 +405,7 @@ impl ChartFormat for Simai {
             });
             let mut data = Map::new();
             data.insert("difficulty".into(), Value::from(index));
-            if let Some(end) = parsed.end_beat {
-                data.insert("end_beat".into(), Value::String(end.to_string()));
-            }
-            if !parsed.comments.is_empty() {
-                let comments = parsed
-                    .comments
-                    .iter()
-                    .map(|comment| serde_json::json!({ "beat": comment.beat.to_string(), "text": comment.text }))
-                    .collect();
-                data.insert("comments".into(), Value::Array(comments));
-            }
+            set_text_fields(&mut data, parsed.end_beat, parsed.comments, parsed.trailing_comments);
             chart.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
             document.charts.push(chart);
         }
@@ -495,6 +485,33 @@ impl ChartFormat for Simai {
     }
 }
 
+/// Keep a full import and the editor's per-difficulty replacement on the same extension layout.
+fn set_text_fields(
+    data: &mut Map<String, Value>,
+    end: Option<Rational>,
+    comments: Vec<Comment>,
+    trailing_comments: Vec<String>,
+) {
+    // Current signatures live in timing.meters. Remove the old fallback when the text is replaced.
+    for key in ["end_beat", "comments", "trailing_comments", "signatures"] {
+        data.remove(key);
+    }
+    if let Some(end) = end {
+        data.insert("end_beat".into(), Value::String(end.to_string()));
+    }
+    if !comments.is_empty() {
+        let entries = comments
+            .into_iter()
+            .map(|comment| serde_json::json!({ "beat": comment.beat.to_string(), "text": comment.text }))
+            .collect();
+        data.insert("comments".into(), Value::Array(entries));
+    }
+    if !trailing_comments.is_empty() {
+        let entries = trailing_comments.into_iter().map(Value::String).collect();
+        data.insert("trailing_comments".into(), Value::Array(entries));
+    }
+}
+
 /// Writes the note text of a chart with its end mark, time signatures and comments.
 fn note_text(chart: &Chart, ring: &RingPlayfield) -> (String, Vec<Diagnostic>) {
     let end = chart_extension(chart)
@@ -506,7 +523,23 @@ fn note_text(chart: &Chart, ring: &RingPlayfield) -> (String, Vec<Diagnostic>) {
         .and_then(|data| data.get("comments"))
         .map(comments_from)
         .unwrap_or_default();
-    write::write_chart(&chart.id, &chart.timing.tempo, ring, end, &signatures, &comments)
+    let trailing: Vec<_> = chart_extension(chart)
+        .and_then(|data| data.get("trailing_comments"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    write_chart_with_trailing_comments(
+        &chart.id,
+        &chart.timing.tempo,
+        ring,
+        end,
+        &signatures,
+        &comments,
+        &trailing,
+    )
 }
 
 /// The chart's time signatures. Files written before D230 kept them in the `signatures` extension field, which is
@@ -815,6 +848,97 @@ mod tests {
         assert!(written.contains("||s5/8\n"), "{written}");
         let (first, second) = round_trip(text);
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn the_end_marker_never_joins_a_note_moved_to_its_beat() {
+        let mut doc = Simai.import(b"&inote_4=(120){4}1,E").expect("import").document;
+        doc.charts[0].ring.as_mut().expect("ring").notes[0].beat = Rational::ONE;
+        let result = Simai.export(&doc, &ExportOptions::default()).expect("export");
+        let written = String::from_utf8(result.bytes).expect("UTF-8");
+        let read = Simai.import(written.as_bytes()).expect("read back");
+        assert_eq!(read.document.charts[0].ring, doc.charts[0].ring, "{written}");
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|item| item.code == "simai.export.end_moved")
+        );
+        assert!(read.diagnostics.is_empty(), "{:?}", read.diagnostics);
+        assert_eq!(
+            chart_extension(&read.document.charts[0]).expect("extension")["end_beat"],
+            "2"
+        );
+    }
+
+    #[test]
+    fn trailing_comments_stay_after_the_end_marker_and_with_their_difficulty() {
+        let input = "&inote_4=(120){4}E3,1,E || first, / and || pipes  \r\n  ||s3/4\r\n||\r\n\
+                     &inote_5=(130){4}B2,E\n|| 尾声 🎶\n";
+        let (doc, reread) = round_trip(input);
+        assert_eq!(doc, reread);
+        let chart = &doc.charts[0];
+        assert!(chart.timing.meters.is_empty());
+        assert_eq!(chart.ring.as_ref().expect("ring").notes.len(), 2);
+        let data = chart_extension(chart).expect("extension");
+        assert_eq!(data["end_beat"], "2");
+        assert_eq!(
+            data["trailing_comments"],
+            serde_json::json!([" first, / and || pipes", "s3/4", ""])
+        );
+        let output = text::chart_text(&doc.charts[1]).expect("chart");
+        assert!(output.text.ends_with("E\n|| 尾声 🎶\n"), "{}", output.text);
+        let edited = text::apply_chart_text(chart, "(130){4}2,E || new\n").expect("edit");
+        assert!(edited.diagnostics.is_empty());
+        let new_data = chart_extension(&edited.chart).expect("extension");
+        assert_eq!(new_data["trailing_comments"], serde_json::json!([" new"]));
+        let removed = text::apply_chart_text(&edited.chart, "(130){4}3,E").expect("remove");
+        assert!(
+            chart_extension(&removed.chart)
+                .expect("extension")
+                .get("trailing_comments")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn trailing_comments_keep_only_marked_text_when_ignored_tokens_follow_the_end() {
+        let input = "&inote_1=(120){4}1,E,2,3,|| credit\nignored\n||another";
+        let read = Simai.import(input.as_bytes()).expect("import");
+        let chart = &read.document.charts[0];
+        let output = text::chart_text(chart).expect("chart");
+        assert_eq!(output.text, "(120){4}1,E\n|| credit\n||another\n");
+        assert_eq!(read.diagnostics.len(), 1);
+        assert_eq!(read.diagnostics[0].code, "simai.text_after_end");
+        assert!(
+            text::apply_chart_text(chart, &output.text)
+                .expect("reread")
+                .diagnostics
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn trailing_comments_in_edited_extensions_cannot_insert_commands_or_signatures() {
+        let mut doc = Simai.import(b"&inote_4=(120){4}1,2,").expect("import").document;
+        let chart = &mut doc.charts[0];
+        let mut data = chart_extension(chart).cloned().expect("extension");
+        data.insert(
+            "trailing_comments".into(),
+            serde_json::json!(["s7/8", "name\r\n&inote_5=(240){4}1,E", null, ""]),
+        );
+        chart.extensions.insert_object(FORMAT_ID, EXTENSION_VERSION, data);
+        let exported = Simai.export(&doc, &ExportOptions::default()).expect("writes");
+        assert_eq!(exported.diagnostics.len(), 1);
+        assert_eq!(exported.diagnostics[0].code, "simai.export.end_added");
+        let again = Simai.import(&exported.bytes).expect("reads");
+        assert!(again.diagnostics.is_empty());
+        assert_eq!(again.document.charts.len(), 1);
+        assert!(again.document.charts[0].timing.meters.is_empty());
+        assert_eq!(again.document.charts[0].ring, doc.charts[0].ring);
+        let second = Simai.export(&again.document, &ExportOptions::default()).expect("again");
+        assert!(second.diagnostics.is_empty());
+        assert_eq!(second.bytes, exported.bytes);
     }
 
     #[test]

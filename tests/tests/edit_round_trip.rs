@@ -287,6 +287,17 @@ fn insert_and_delete_a_bar(format: &dyn ChartFormat, document: Document, at: Rat
 }
 
 #[test]
+fn simai_trailing_comments_survive_urc_storage_and_bar_edits() {
+    let input = "&inote_5=(120){4}1,2,|| phrase\n3,4,E|| ending\n||s7/8\n|| 尾声\n";
+    let doc = Simai.import(input.as_bytes()).expect("simai").document;
+    let bytes = urg_urc::package::document_to_json(&doc).expect("URC");
+    let read = urg_urc::package::parse_document_with_diagnostics(&bytes).expect("read URC");
+    assert_eq!(read.document, doc);
+    assert!(read.diagnostics.is_empty());
+    insert_and_delete_a_bar(&Simai, read.document, Rational::from(2));
+}
+
+#[test]
 fn a_simai_bar_inserted_and_deleted_survives_export() {
     let document = Simai
         .import(&sample("simai/features/maidata.txt"))
