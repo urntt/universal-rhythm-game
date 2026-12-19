@@ -781,7 +781,7 @@ fn note_speeds(
 ///
 /// # Errors
 ///
-/// Returns an error when strict conversion meets inexact content.
+/// Returns an error for inexact strict conversions or exhausted object IDs.
 #[allow(clippy::too_many_lines)]
 pub fn lines_to_ring(
     chart: &Chart,
@@ -871,7 +871,7 @@ pub fn lines_to_ring(
                     continue;
                 };
                 moved = lane != wanted;
-                let id = ids.allocate();
+                let id = ids.allocate()?;
                 let key = key_of(lane);
                 let kind = match item.shape {
                     Shape::Hold(length) => RingNoteKind::Hold {
@@ -903,7 +903,7 @@ pub fn lines_to_ring(
                 }
                 if legs.len() < 2 {
                     // With its star moved to a free key the path no longer goes anywhere: keep the star alone.
-                    let id = ids.allocate();
+                    let id = ids.allocate()?;
                     notes.push(RingNote {
                         id,
                         beat: start,
@@ -919,7 +919,7 @@ pub fn lines_to_ring(
                 // A path that turns round becomes one slide per stretch, each with its own length. The first
                 // keeps the star; the others have none and are written the usual wait before they move.
                 for (index, pair) in legs.windows(2).enumerate() {
-                    let id = ids.allocate();
+                    let id = ids.allocate()?;
                     let (beat, head) = if index == 0 && star {
                         (start, SlideHead::Star)
                     } else {

@@ -1602,7 +1602,7 @@ impl Chart {
     ///
     /// # Errors
     ///
-    /// Returns [`ApiError::UnknownChart`] for an unknown chart.
+    /// Returns [`ApiError::UnknownChart`] for an unknown chart, or an error if a new note has no unused ID.
     pub fn change_notes(
         &mut self,
         label: &str,
@@ -1610,7 +1610,7 @@ impl Chart {
         change: urg_converter::transform::NoteChange,
     ) -> Result<urg_converter::transform::Applied, ApiError> {
         let mut changed = self.chart(chart)?.clone();
-        let applied = urg_converter::transform::change_notes(&mut changed, change);
+        let applied = urg_converter::transform::change_notes(&mut changed, change)?;
         self.apply_changed(label, &changed, applied)
     }
 

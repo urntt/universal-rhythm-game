@@ -646,7 +646,7 @@ impl ChartFormat for Rpe {
             }
         };
         let mut ids = IdAllocator::new();
-        let line_ids: Vec<ObjectId> = lines_value.iter().map(|_| ids.allocate()).collect();
+        let line_ids: Vec<ObjectId> = lines_value.iter().map(|_| ids.allocate()).collect::<Result<_, _>>()?;
         let mut lines = Vec::with_capacity(lines_value.len());
         for (index, value) in lines_value.into_iter().enumerate() {
             let path = format!("judgeLineList[{index}]");
@@ -764,7 +764,7 @@ impl ChartFormat for Rpe {
             if let Some(Value::Array(items)) = take(&mut map, "notes") {
                 for (note_index, item) in items.into_iter().enumerate() {
                     let note_path = format!("{path}.notes[{note_index}]");
-                    let note_id = ids.allocate();
+                    let note_id = ids.allocate()?;
                     if let Some(note) = importer.note(item, &note_path, note_id) {
                         notes.push(note);
                     }

@@ -20,29 +20,67 @@ impl fmt::Display for ObjectId {
     }
 }
 
-/// Hands out increasing object IDs.
+/// A chart already used its last possible object ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("no unused object ID remains above the chart's highest ID")]
+pub struct IdExhausted;
+
+/// Hands out increasing object IDs. Keep the highest ID, not its successor, so the final ID remains usable.
 #[derive(Debug, Clone, Default)]
 pub struct IdAllocator {
-    next: u64,
+    last: u64,
 }
 
 impl IdAllocator {
     /// Creates an allocator whose first ID is 1.
     pub fn new() -> Self {
-        Self { next: 1 }
+        Self::default()
     }
 
-    /// Creates an allocator that continues after `last`.
+    /// Creates an allocator that continues after `last`. The allocator can be exhausted at construction.
     pub fn after(last: Option<ObjectId>) -> Self {
         Self {
-            next: last.map_or(1, |id| id.0 + 1),
+            last: last.map_or(0, |id| id.0),
         }
     }
 
-    /// Returns a new ID.
-    pub fn allocate(&mut self) -> ObjectId {
-        let id = ObjectId(self.next.max(1));
-        self.next = id.0 + 1;
-        id
+    /// Returns the next unused ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IdExhausted`] after [`u64::MAX`]. An exhausted allocator stays exhausted.
+    pub fn allocate(&mut self) -> Result<ObjectId, IdExhausted> {
+        self.last = self.last.checked_add(1).ok_or(IdExhausted)?;
+        Ok(ObjectId(self.last))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allocation_starts_at_one_even_with_a_default_or_zero_seed() {
+        for mut ids in [
+            IdAllocator::new(),
+            IdAllocator::default(),
+            IdAllocator::after(None),
+            IdAllocator::after(Some(ObjectId(0))),
+        ] {
+            assert_eq!(ids.allocate(), Ok(ObjectId(1)));
+            assert_eq!(ids.allocate(), Ok(ObjectId(2)));
+        }
+    }
+
+    #[test]
+    fn the_last_id_is_usable_exactly_once() {
+        let mut ids = IdAllocator::after(Some(ObjectId(u64::MAX - 1)));
+        assert_eq!(ids.allocate(), Ok(ObjectId(u64::MAX)));
+        assert_eq!(ids.allocate(), Err(IdExhausted));
+        assert_eq!(ids.allocate(), Err(IdExhausted));
+        assert_eq!(
+            IdAllocator::after(Some(ObjectId(u64::MAX))).allocate(),
+            Err(IdExhausted)
+        );
     }
 }

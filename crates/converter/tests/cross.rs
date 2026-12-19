@@ -22,6 +22,36 @@ const RPE: &str = r#"{"BPMList":[{"bpm":120.0,"startTime":[0,0,1]}],
           {"type":1,"startTime":[3,0,1],"endTime":[3,0,1],"positionX":0.0,"isFake":1}]}]}"#;
 
 #[test]
+fn helper_line_ids_can_end_at_the_limit_but_cannot_wrap() {
+    let mut source = Simai.import(b"&inote_4=(120){4}B2,E").expect("simai").document;
+    let convert_touch = |document: &urg_urc::Document| convert(document, Target::Lines, Strategy::Presentation);
+    // One main line, four notes and four helper lines.
+    for left in 0..9 {
+        source.charts[0].ring.as_mut().expect("ring").notes[0].id.0 = u64::MAX - left;
+        assert!(matches!(convert_touch(&source), Err(ConversionError::IdsExhausted(_))));
+    }
+    source.charts[0].ring.as_mut().expect("ring").notes[0].id.0 = u64::MAX - 9;
+    let (output, _) = convert_touch(&source).expect("exact fit");
+    let lines = &output.charts[0].lines.as_ref().expect("lines").lines;
+    let mut ids: Vec<_> = lines
+        .iter()
+        .flat_map(|line| std::iter::once(line.id.0).chain(line.notes.iter().map(|note| note.id.0)))
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, (u64::MAX - 8..=u64::MAX).collect::<Vec<_>>());
+}
+
+#[test]
+fn exhausted_ids_stop_both_conversion_directions() {
+    let mut ring = Simai.import(SIMAI.as_bytes()).expect("simai").document;
+    ring.charts[0].ring.as_mut().expect("ring").notes[0].id.0 = u64::MAX;
+    assert!(convert(&ring, Target::Lines, Strategy::BestEffort).is_err());
+    let mut lines = Rpe.import(RPE.as_bytes()).expect("rpe").document;
+    lines.charts[0].lines.as_mut().expect("lines").lines[0].id.0 = u64::MAX - 1;
+    assert!(convert(&lines, Target::Ring, Strategy::BestEffort).is_err());
+}
+
+#[test]
 fn simai_to_rpe_locates_the_slide_in_the_source() {
     let imported = Simai.import(SIMAI.as_bytes()).unwrap();
     let (converted, mut report) = convert(&imported.document, Target::Lines, Strategy::BestEffort).unwrap();

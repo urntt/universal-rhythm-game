@@ -671,7 +671,7 @@ fn notes(reader: &mut Reader, mut placed: Vec<Placed>, chart: &str) -> Result<(V
     let notes = built
         .into_iter()
         .map(|(_, line, mut note)| {
-            note.id = ids.allocate();
+            note.id = ids.allocate()?;
             if line != u32::MAX {
                 source_map.insert(
                     chart,
@@ -682,8 +682,8 @@ fn notes(reader: &mut Reader, mut placed: Vec<Placed>, chart: &str) -> Result<(V
                     },
                 );
             }
-            note
+            Ok::<_, FormatError>(note)
         })
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
     Ok((notes, source_map))
 }

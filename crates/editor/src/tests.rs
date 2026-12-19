@@ -113,6 +113,33 @@ fn ids_are_not_reused_after_undo() {
 }
 
 #[test]
+fn exhausted_ids_roll_back_the_whole_edit_and_the_counter() {
+    let mut document = Document::new();
+    let mut chart = Chart::new("ring", Rational::from(120));
+    let mut existing = tap(1, 0);
+    existing.id = ObjectId(u64::MAX - 1);
+    chart.ring = Some(urg_urc::ring::RingPlayfield {
+        notes: vec![existing],
+        speed_changes: Vec::new(),
+    });
+    document.charts.push(chart);
+    let mut project = Project::new(document.clone());
+    let result = project.apply("Two", [add_tap("ring", 2, 1), add_tap("ring", 3, 2)]);
+    assert!(result.is_err());
+    assert_eq!(project.document(), &document);
+    assert!(!project.can_undo());
+    assert_eq!(
+        project.apply("One", [add_tap("ring", 2, 1)]),
+        Ok(vec![ObjectId(u64::MAX)])
+    );
+    assert_eq!(project.undo().as_deref(), Some("One"));
+    assert!(project.apply("Reuse", [add_tap("ring", 3, 2)]).is_err());
+    assert!(project.can_redo());
+    assert_eq!(project.redo().as_deref(), Some("One"));
+    assert!(project.ring_note("ring", ObjectId(u64::MAX)).is_some());
+}
+
+#[test]
 fn ids_continue_after_the_largest_one_in_the_chart() {
     let mut document = Document::new();
     let mut chart = Chart::new("ring", Rational::from(120));

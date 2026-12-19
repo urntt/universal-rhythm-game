@@ -61,6 +61,6 @@ pub mod version;
 pub use adapter::{ChartFormat, ExportOptions, ExportOutput, FormatError, ImportOutput, SourceMap};
 pub use document::{Chart, Document, Metadata, PlayfieldKind, Resource, ResourceKind, Timing};
 pub use extension::{Extension, Extensions};
-pub use id::{IdAllocator, ObjectId};
+pub use id::{IdAllocator, IdExhausted, ObjectId};
 pub use validate::validate;
 pub use version::{CURRENT_VERSION, FormatVersion};

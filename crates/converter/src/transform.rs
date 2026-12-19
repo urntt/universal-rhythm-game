@@ -58,6 +58,9 @@ pub enum Transform {
 /// A transform that the chart cannot take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum TransformError {
+    /// The chart has no unused ID above its highest object ID.
+    #[error(transparent)]
+    IdsExhausted(#[from] urg_urc::IdExhausted),
     /// Line charts turn only by half circles.
     #[error("a line chart can only turn by half a circle, not by {steps} eighths")]
     LineRotation {
@@ -863,18 +866,39 @@ pub fn dynamic_speed(chart: &mut Chart, seed: u64) -> Applied {
 /// fades in, and puts the touch that takes the head's place right after the slide, with a new ID. Slides whose head
 /// was hidden already get no touch. [`NoteChange::TouchToTap`] lists the touches it removes in
 /// [`Applied::removed`] and counts the `C` touches it keeps in [`Applied::skipped`].
-pub fn change_notes(chart: &mut Chart, change: NoteChange) -> Applied {
+///
+/// # Errors
+///
+/// Returns [`TransformError::IdsExhausted`] without changing the chart if a new touch has no free ID.
+pub fn change_notes(chart: &mut Chart, change: NoteChange) -> Result<Applied, TransformError> {
     let mut ids = IdAllocator::after(chart.max_object_id());
     let mut applied = Applied::default();
     let Some(ring) = &mut chart.ring else {
-        return applied;
+        return Ok(applied);
     };
     if change == NoteChange::TouchToTap {
         touch_to_tap(ring, &mut applied);
-        return applied;
+        return Ok(applied);
     }
-    let mut notes = Vec::with_capacity(ring.notes.len());
-    for mut note in std::mem::take(&mut ring.notes) {
+    // Only a visible slide head creates a new note. Allocate all its replacements before editing any note,
+    // so a chart that runs out of IDs stays exactly as it was.
+    let mut heads = Vec::new();
+    if change == NoteChange::AllTouch {
+        for (index, note) in ring.notes.iter().enumerate() {
+            if let RingNoteKind::Slide { key, head, .. } = &note.kind
+                && !note.modifiers.is_mine
+                && !matches!(head, SlideHead::Hidden { .. })
+                && let Ok(area) = TouchArea::new(TouchGroup::A, key.number())
+            {
+                let id = ids.allocate()?;
+                heads.push((index, id, area));
+                applied.added.push(id);
+            }
+        }
+    }
+    let mut heads = heads.into_iter().peekable();
+    let mut notes = Vec::with_capacity(ring.notes.len() + applied.added.len());
+    for (index, mut note) in std::mem::take(&mut ring.notes).into_iter().enumerate() {
         if matches!(note.kind, RingNoteKind::Raw { .. }) {
             applied.raw_notes += 1;
             notes.push(note);
@@ -915,23 +939,29 @@ pub fn change_notes(chart: &mut Chart, change: NoteChange) -> Applied {
                 }
             }
             NoteChange::AllTouch => {
-                head_touch = touch_in_place(&mut note).map(|area| RingNote {
-                    id: ids.allocate(),
-                    beat: note.beat,
-                    kind: RingNoteKind::Touch { area, firework: false },
-                    modifiers: note.modifiers,
-                    extensions: Extensions::default(),
-                });
+                if let Some((_, id, area)) = heads.next_if(|&(position, _, _)| position == index) {
+                    if let RingNoteKind::Slide { head, .. } = &mut note.kind {
+                        *head = SlideHead::Hidden { fade_in: true };
+                    }
+                    head_touch = Some(RingNote {
+                        id,
+                        beat: note.beat,
+                        kind: RingNoteKind::Touch { area, firework: false },
+                        modifiers: note.modifiers,
+                        extensions: Extensions::default(),
+                    });
+                } else {
+                    touch_in_place(&mut note);
+                }
             }
         }
         notes.push(note);
         if let Some(touch) = head_touch {
-            applied.added.push(touch.id);
             notes.push(touch);
         }
     }
     ring.notes = notes;
-    applied
+    Ok(applied)
 }
 
 /// Turns the touches of `ring` into taps and holds, as [`NoteChange::TouchToTap`] describes.
@@ -989,16 +1019,14 @@ fn touch_to_tap(ring: &mut RingPlayfield, applied: &mut Applied) {
     ring.notes = notes;
 }
 
-/// Turns a tap or hold into a touch of the `A` area of its key, or hides a slide's head and returns the area of the
-/// touch that replaces it.
-fn touch_in_place(note: &mut RingNote) -> Option<TouchArea> {
+/// Turns each tap or hold into a touch in the A area of its key.
+fn touch_in_place(note: &mut RingNote) {
     let area_of = |key: Key| TouchArea::new(TouchGroup::A, key.number()).ok();
     match &mut note.kind {
         RingNoteKind::Tap { key, .. } => {
             if let Some(area) = area_of(*key) {
                 note.kind = RingNoteKind::Touch { area, firework: false };
             }
-            None
         }
         RingNoteKind::Hold { key, duration } => {
             if let Some(area) = area_of(*key) {
@@ -1008,16 +1036,8 @@ fn touch_in_place(note: &mut RingNote) -> Option<TouchArea> {
                     firework: false,
                 };
             }
-            None
         }
-        RingNoteKind::Slide { key, head, .. } => {
-            if matches!(head, SlideHead::Hidden { .. }) {
-                return None;
-            }
-            *head = SlideHead::Hidden { fade_in: true };
-            area_of(*key)
-        }
-        RingNoteKind::Touch { .. } | RingNoteKind::TouchHold { .. } | RingNoteKind::Raw { .. } => None,
+        _ => {}
     }
 }
 

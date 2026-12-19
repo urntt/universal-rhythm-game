@@ -84,7 +84,7 @@ use thiserror::Error;
 use urg_core::Rational;
 use urg_urc::line::{JudgeLine, LineNote, LinePlayfield};
 use urg_urc::ring::{RingNote, RingPlayfield, SpeedChange};
-use urg_urc::{Chart, Document, Metadata, ObjectId, Resource, Timing};
+use urg_urc::{Chart, Document, IdAllocator, Metadata, ObjectId, Resource, Timing};
 
 /// One change to a project, addressed by chart ID and object ID.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -324,6 +324,9 @@ impl From<shift::ShiftError> for EditError {
 /// Why an edit could not be applied. When one edit in a step fails, the project is left as it was before the step.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum EditError {
+    /// No ID greater than the chart's previous IDs is available.
+    #[error("chart `{0}` has exhausted its object IDs")]
+    IdsExhausted(String),
     /// The chart's notes and animations could not be moved to the new timing (D229).
     #[error(transparent)]
     Retime(#[from] retime::RetimeError),
@@ -861,14 +864,17 @@ impl Project {
         }
     }
 
-    fn allocate(&mut self, chart: usize) -> ObjectId {
+    fn allocate(&mut self, chart: usize) -> Result<ObjectId, EditError> {
         let chart = &self.document.charts[chart];
         let last = self
             .last_ids
             .entry(chart.id.clone())
             .or_insert_with(|| chart.max_object_id().map_or(0, |id| id.0));
-        *last += 1;
-        ObjectId(*last)
+        let id = IdAllocator::after(Some(ObjectId(*last)))
+            .allocate()
+            .map_err(|_| EditError::IdsExhausted(chart.id.clone()))?;
+        *last = id.0;
+        Ok(id)
     }
 
     /// Plans `edits`, two or more edits of one `kind` on the chart named `chart` in a row, with the result that
@@ -1275,7 +1281,7 @@ impl Project {
                         },
                     );
                 }
-                note.id = self.allocate(chart);
+                note.id = self.allocate(chart)?;
                 created.push(note.id);
                 let notes = ring_notes(&self.document, chart);
                 let index = insertion_point(notes, |note| note.beat, note.beat);
@@ -1324,10 +1330,10 @@ impl Project {
                     });
                 }
                 let index = playfield.lines.len();
-                line.id = self.allocate(chart);
+                line.id = self.allocate(chart)?;
                 created.push(line.id);
                 for note in &mut line.notes {
-                    note.id = self.allocate(chart);
+                    note.id = self.allocate(chart)?;
                     created.push(note.id);
                 }
                 // Notes are kept in beat order; a stable sort leaves notes on the same beat as written.
@@ -1415,7 +1421,7 @@ impl Project {
                         chart: name.clone(),
                         id: line,
                     })?;
-                note.id = self.allocate(chart);
+                note.id = self.allocate(chart)?;
                 created.push(note.id);
                 let notes = &judge_lines(&self.document, chart, &name)?[line].notes;
                 let index = insertion_point(notes, |note| note.beat, note.beat);

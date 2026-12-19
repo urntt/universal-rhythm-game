@@ -812,7 +812,7 @@ impl ChartFormat for Pbc {
 
         let mut ids = IdAllocator::new();
         let mut source_map = SourceMap::new();
-        let line_ids: Vec<_> = raw.lines.iter().map(|_| ids.allocate()).collect();
+        let line_ids: Vec<_> = raw.lines.iter().map(|_| ids.allocate()).collect::<Result<_, _>>()?;
         let mut lines = Vec::with_capacity(raw.lines.len());
         for (index, line) in raw.lines.iter().enumerate() {
             let path = format!("lines[{index}]");
@@ -831,7 +831,7 @@ impl ChartFormat for Pbc {
                 .collect();
             order.sort();
             for (judge_note, (_, note)) in line.notes.iter_mut().zip(order) {
-                judge_note.id = ids.allocate();
+                judge_note.id = ids.allocate()?;
                 source_map.insert(
                     chart.id.clone(),
                     judge_note.id.0,

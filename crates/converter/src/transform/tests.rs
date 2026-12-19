@@ -306,9 +306,9 @@ fn all_break_and_all_ex_flag_every_note_but_mines() {
         .document;
     let chart = &mut document.charts[0];
     let before = ring_kinds(chart);
-    let applied = super::change_notes(chart, super::NoteChange::AllBreak);
+    let applied = super::change_notes(chart, super::NoteChange::AllBreak).expect("changes");
     assert_eq!(applied, super::Applied::default());
-    super::change_notes(chart, super::NoteChange::AllEx);
+    super::change_notes(chart, super::NoteChange::AllEx).expect("changes");
     assert_eq!(ring_kinds(chart).len(), before.len());
     let ring = chart.ring.as_ref().expect("a ring chart");
     for note in &ring.notes {
@@ -325,8 +325,28 @@ fn all_break_and_all_ex_flag_every_note_but_mines() {
     }
     let lines = line_chart();
     let mut changed = lines.clone();
-    super::change_notes(&mut changed, super::NoteChange::AllBreak);
+    super::change_notes(&mut changed, super::NoteChange::AllBreak).expect("changes");
     assert_eq!(changed, lines, "line notes have no breaks");
+}
+
+#[test]
+fn exhausted_ids_leave_the_whole_note_change_untouched() {
+    let mut document = Simai
+        .import(b"&inote_5=(120){4}1,2-6[8:1],3-7[8:1],E")
+        .expect("simai")
+        .document;
+    let chart = &mut document.charts[0];
+    chart.ring.as_mut().expect("ring").notes[0].id.0 = u64::MAX - 1;
+    let before = chart.clone();
+    assert!(matches!(
+        super::change_notes(chart, super::NoteChange::AllTouch),
+        Err(super::TransformError::IdsExhausted(_))
+    ));
+    assert_eq!(chart, &before);
+    super::change_notes(chart, super::NoteChange::NoSlideHeads).expect("no new IDs");
+    chart.ring.as_mut().expect("ring").notes[0].id.0 = u64::MAX;
+    let applied = super::change_notes(chart, super::NoteChange::AllTouch).expect("hidden heads");
+    assert!(applied.added.is_empty());
 }
 
 #[test]
@@ -337,7 +357,7 @@ fn all_touch_puts_every_button_note_on_its_a_area() {
         .document;
     let chart = &mut document.charts[0];
     let last = chart.max_object_id();
-    let applied = super::change_notes(chart, super::NoteChange::AllTouch);
+    let applied = super::change_notes(chart, super::NoteChange::AllTouch).expect("changes");
     assert_eq!(applied.added.len(), 1, "one slide had a head");
     assert!(applied.added.iter().all(|id| Some(*id) > last));
     let ring = chart.ring.as_ref().expect("a ring chart");
@@ -385,7 +405,7 @@ fn no_slide_heads_hides_every_slide_head() {
         .expect("the chart reads")
         .document;
     let chart = &mut document.charts[0];
-    let applied = super::change_notes(chart, super::NoteChange::NoSlideHeads);
+    let applied = super::change_notes(chart, super::NoteChange::NoSlideHeads).expect("changes");
     assert_eq!(applied, super::Applied::default());
     let heads: Vec<_> = chart
         .ring
@@ -426,7 +446,7 @@ fn touch_to_tap_moves_touches_onto_free_keys() {
         .iter()
         .map(|note| note.id)
         .collect();
-    let applied = super::change_notes(chart, super::NoteChange::TouchToTap);
+    let applied = super::change_notes(chart, super::NoteChange::TouchToTap).expect("changes");
     let ring = chart.ring.as_ref().expect("a ring chart");
     // A1, E4 and A3 land on keys that a tap, a turned touch and a slide head take.
     assert_eq!(applied.removed, [ids[1], ids[5], ids[7]]);
@@ -929,7 +949,7 @@ fn simplify_keeps_one_straight_path_per_slide() {
         .expect("the chart reads")
         .document;
     let chart = &mut document.charts[0];
-    let applied = super::change_notes(chart, super::NoteChange::Simplify);
+    let applied = super::change_notes(chart, super::NoteChange::Simplify).expect("changes");
     assert_eq!(applied.tracks_removed, 2);
     let slides: Vec<Vec<SlideShape>> = chart
         .ring
@@ -978,8 +998,8 @@ fn every_change_counts_the_notes_it_cannot_read_and_leaves_them() {
         |chart| super::shuffle(chart, 7),
         |chart| super::phrase_shuffle(chart, 7, urg_core::Rational::ONE),
         |chart| super::random_types(chart, 7),
-        |chart| super::change_notes(chart, super::NoteChange::AllBreak),
-        |chart| super::change_notes(chart, super::NoteChange::TouchToTap),
+        |chart| super::change_notes(chart, super::NoteChange::AllBreak).expect("changes"),
+        |chart| super::change_notes(chart, super::NoteChange::TouchToTap).expect("changes"),
         |chart| apply(chart, Transform::Rotate { steps: 2 }).expect("turns"),
     ];
     for (index, change) in changes.into_iter().enumerate() {

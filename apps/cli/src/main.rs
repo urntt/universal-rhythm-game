@@ -253,7 +253,7 @@ impl Mods {
                         ),
                     ));
                 }
-                let applied = change_notes(chart, change);
+                let applied = change_notes(chart, change)?;
                 raw_notes = applied.raw_notes;
                 if !applied.removed.is_empty() {
                     diagnostics.push(Diagnostic::warning(

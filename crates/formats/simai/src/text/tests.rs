@@ -41,6 +41,17 @@ fn a_chart_without_a_ring_has_no_text() {
 }
 
 #[test]
+fn exhausted_ids_allow_in_place_edits_but_never_wrap() {
+    let mut original = chart("&inote_5=(120){4}1,2,E\n");
+    original.ring.as_mut().expect("a ring").notes[0].id = ObjectId(u64::MAX);
+    let moved = apply_chart_text(&original, "(120){4}1,3,E").expect("same kind");
+    assert_eq!(ids(&moved.chart), [u64::MAX, 2]);
+    let extended = apply_chart_text(&original, "(120){4}1,2,3,E");
+    assert!(matches!(extended, Err(FormatError::Overflow(_))));
+    assert_eq!(ids(&original), [u64::MAX, 2]);
+}
+
+#[test]
 fn edited_notes_keep_their_ids_where_they_can() {
     let original = chart("&inote_5=(120){4}1,2h[4:1],3/4,5,E\n");
     assert_eq!(ids(&original), [1, 2, 3, 4, 5]);

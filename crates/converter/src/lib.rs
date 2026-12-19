@@ -448,6 +448,9 @@ impl Report {
 /// Errors that stop a conversion.
 #[derive(Debug, Error)]
 pub enum ConversionError {
+    /// The chart has no unused ID above its highest object ID.
+    #[error(transparent)]
+    IdsExhausted(#[from] urg_urc::IdExhausted),
     /// Strict conversion met content that cannot be carried over exactly.
     #[error("strict conversion stopped: {}", .0.diagnostic)]
     NotExact(Box<ReportEntry>),
@@ -474,7 +477,7 @@ pub(crate) fn object(chart: &str, id: ObjectId) -> Location {
 ///
 /// # Errors
 ///
-/// Returns an error when strict conversion meets inexact content, or when times are too large to convert.
+/// Returns an error for inexact strict conversions, unrepresentable times or exhausted object IDs.
 pub fn convert(document: &Document, target: Target, strategy: Strategy) -> Result<(Document, Report), ConversionError> {
     convert_with(document, target, &strategy.into())
 }
@@ -483,7 +486,7 @@ pub fn convert(document: &Document, target: Target, strategy: Strategy) -> Resul
 ///
 /// # Errors
 ///
-/// Returns an error when strict conversion meets inexact content, or when times are too large to convert.
+/// Returns an error for inexact strict conversions, unrepresentable times or exhausted object IDs.
 pub fn convert_with(
     document: &Document,
     target: Target,

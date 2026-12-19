@@ -101,6 +101,12 @@ pub enum FormatError {
     Overflow(String),
 }
 
+impl From<crate::IdExhausted> for FormatError {
+    fn from(error: crate::IdExhausted) -> Self {
+        Self::Overflow(error.to_string())
+    }
+}
+
 impl FormatError {
     /// Turns the error into a diagnostic for reports.
     pub fn to_diagnostic(&self) -> Diagnostic {

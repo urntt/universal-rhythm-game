@@ -11,7 +11,7 @@ use urg_core::{Rational, RationalError, TempoError, TempoMap};
 use urg_urc::line::{
     Easing, EasingCurve, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine, LineNote, LineSide,
 };
-use urg_urc::{Extensions, IdAllocator, ObjectId};
+use urg_urc::{Extensions, ObjectId};
 
 use crate::ring_to_lines::{BASE_SPEED, CANVAS_TOP, LANE_SPACING, LINE_Y, PHIRA_NOTE_WIDTH};
 
@@ -187,10 +187,11 @@ fn finish(mut line: JudgeLine) -> JudgeLine {
 }
 
 /// A helper line that starts invisible and still, with no notes.
-fn helper_line(id: ObjectId, name: String) -> JudgeLine {
+fn helper_line(name: String) -> JudgeLine {
     JudgeLine {
         attach_ui: None,
-        id,
+        // Allocate IDs in output order after pooling. A reused helper needs only one ID.
+        id: ObjectId(0),
         name,
         texture: None,
         parent: None,
@@ -236,11 +237,7 @@ impl<T> Pool<T> {
 /// Puts every star on a line of its own that falls from above the canvas in step with the judgment line's notes and
 /// turns clockwise as it goes, then lies level before the star can be judged. The line does not scroll, so the star
 /// sits on it.
-pub(crate) fn spin_lines(
-    mut stars: Vec<Star>,
-    tempo: &TempoMap,
-    ids: &mut IdAllocator,
-) -> Result<Vec<JudgeLine>, Overflow> {
+pub(crate) fn spin_lines(mut stars: Vec<Star>, tempo: &TempoMap) -> Result<Vec<JudgeLine>, Overflow> {
     let clock = Clock { tempo };
     let fall = BASE_SPEED * PHIRA_SPEED_UNIT;
     stars.sort_by_key(|star| star.beat);
@@ -253,7 +250,7 @@ pub(crate) fn spin_lines(
         let run_up = t_seconds - start_seconds;
         let stop = Clock::floor(clock.shifted(t, -SPIN_SETTLE)?)?.max(start);
         let turn = SPIN_RATE * (clock.seconds(stop)? - start_seconds);
-        let index = pool.take(start_seconds, |n| helper_line(ids.allocate(), format!("star spin {n}")));
+        let index = pool.take(start_seconds, |n| helper_line(format!("star spin {n}")));
         let (free, line) = &mut pool.entries[index];
         let events = layer(line);
         events.move_x.push(hold(start, star.x));
@@ -275,11 +272,7 @@ pub(crate) fn spin_lines(
 /// still, just outside their sides, then fall onto them faster and faster: the acceleration grows linearly from zero
 /// over the run-up, so the speed grows with the square of the time. The top piece is the judged note; the others are
 /// fake.
-pub(crate) fn converge_lines(
-    mut touches: Vec<Touch>,
-    tempo: &TempoMap,
-    ids: &mut IdAllocator,
-) -> Result<Vec<JudgeLine>, Overflow> {
+pub(crate) fn converge_lines(mut touches: Vec<Touch>, tempo: &TempoMap) -> Result<Vec<JudgeLine>, Overflow> {
     let clock = Clock { tempo };
     let piece = TOUCH_SIZE * PHIRA_NOTE_WIDTH;
     let half = SQUARE_SIDE * piece / 2.0;
@@ -304,7 +297,7 @@ pub(crate) fn converge_lines(
         let peak = distance / (run_up * area * PHIRA_SPEED_UNIT);
         let index = pool.take(start_seconds, |n| {
             ["top", "bottom", "left", "right"].map(|side| {
-                let mut line = helper_line(ids.allocate(), format!("touch {n} {side}"));
+                let mut line = helper_line(format!("touch {n} {side}"));
                 if side == "left" || side == "right" {
                     // A quarter turn counter-clockwise, so that the line's "above" points left.
                     layer(&mut line).rotate = vec![hold(Rational::ZERO, -90.0)];
@@ -368,11 +361,7 @@ pub(crate) fn converge_lines(
 /// Adds six semi-transparent rainbow lines through each firework's position, 30 degrees apart. They fade in, then
 /// turn a quarter turn counter-clockwise, quickly at first, while they fade out. They play whether or not the touch is
 /// hit, since judgment line charts cannot react to judgments.
-pub(crate) fn burst_lines(
-    mut bursts: Vec<Burst>,
-    tempo: &TempoMap,
-    ids: &mut IdAllocator,
-) -> Result<Vec<JudgeLine>, Overflow> {
+pub(crate) fn burst_lines(mut bursts: Vec<Burst>, tempo: &TempoMap) -> Result<Vec<JudgeLine>, Overflow> {
     let clock = Clock { tempo };
     bursts.sort_by_key(|burst| burst.beat);
     let mut pool: Pool<[JudgeLine; 6]> = Pool { entries: Vec::new() };
@@ -388,7 +377,7 @@ pub(crate) fn burst_lines(
         let set = pool.take(t_seconds, |n| {
             let mut number = 0;
             BURST_COLORS.map(|color| {
-                let mut line = helper_line(ids.allocate(), format!("firework {n} {number}"));
+                let mut line = helper_line(format!("firework {n} {number}"));
                 line.extended.color.push(Event {
                     from: EventValue::Color(color),
                     to: EventValue::Color(color),

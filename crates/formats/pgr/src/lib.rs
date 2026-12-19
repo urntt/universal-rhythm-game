@@ -469,7 +469,7 @@ impl ChartFormat for Pgr {
         let mut judge_lines = Vec::with_capacity(lines.len());
         for (index, value) in lines.iter().enumerate() {
             let path = format!("judgeLineList[{index}]");
-            let id = ids.allocate();
+            let id = ids.allocate()?;
             source_map.insert(chart.id.clone(), id.0, at(&path));
             let empty = Map::new();
             let line = value.as_object().unwrap_or_else(|| {
@@ -506,11 +506,11 @@ impl ChartFormat for Pgr {
             let notes = notes
                 .into_iter()
                 .map(|(mut note, path)| {
-                    note.id = ids.allocate();
+                    note.id = ids.allocate()?;
                     source_map.insert(chart.id.clone(), note.id.0, at(&path));
-                    note
+                    Ok::<_, FormatError>(note)
                 })
-                .collect();
+                .collect::<Result<Vec<_>, _>>()?;
             judge_lines.push(JudgeLine {
                 attach_ui: None,
                 id,

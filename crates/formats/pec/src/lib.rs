@@ -554,7 +554,7 @@ impl ChartFormat for Pec {
         let mut source_map = SourceMap::new();
         let mut lines = Vec::with_capacity(reader.lines.len());
         for pec_line in std::mem::take(&mut reader.lines) {
-            let id = ids.allocate();
+            let id = ids.allocate()?;
             if let Some(first) = pec_line.first_line {
                 source_map.insert(chart.id.clone(), id.0, at(first));
             }
@@ -571,11 +571,11 @@ impl ChartFormat for Pec {
             let notes = notes
                 .into_iter()
                 .map(|(mut note, line)| {
-                    note.id = ids.allocate();
+                    note.id = ids.allocate()?;
                     source_map.insert(chart.id.clone(), note.id.0, at(line));
-                    note
+                    Ok::<_, FormatError>(note)
                 })
-                .collect();
+                .collect::<Result<Vec<_>, _>>()?;
             lines.push(JudgeLine {
                 attach_ui: None,
                 id,

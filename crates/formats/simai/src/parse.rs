@@ -729,9 +729,9 @@ impl State<'_> {
         }
     }
 
-    fn flush(&mut self, token: &[(char, TextPosition)], cursor: &Cursor<'_>) {
+    fn flush(&mut self, token: &[(char, TextPosition)], cursor: &Cursor<'_>) -> bool {
         if token.is_empty() {
-            return;
+            return true;
         }
         let bpm = self.bpm_or_fallback(cursor.location(token[0].1));
         let mut part_index = 0;
@@ -780,8 +780,15 @@ impl State<'_> {
                 };
                 for draft in drafts {
                     let extensions = note_extensions(&draft, part_index);
+                    let Ok(id) = self.ids.allocate() else {
+                        self.chart.diagnostics.push(
+                            Diagnostic::error("simai.ids_exhausted", "no object ID remains for this note")
+                                .at(cursor.location(position)),
+                        );
+                        return false;
+                    };
                     let note = RingNote {
-                        id: self.ids.allocate(),
+                        id,
                         beat,
                         kind: draft.kind,
                         modifiers: draft.modifiers,
@@ -792,11 +799,13 @@ impl State<'_> {
             }
             part_index += 1;
         }
+        true
     }
 }
 
 /// Parses the text of one difficulty. `start` is where the text begins in the file, used for diagnostics, and
-/// `fallback_bpm` is the tempo of notes that come before the first `(bpm)`.
+/// `fallback_bpm` is the tempo of notes that come before the first `(bpm)`. If the supplied ID allocator runs
+/// out, returns the notes up to that point with a `simai.ids_exhausted` error at the first omitted note.
 pub fn parse_chart(
     text: &str,
     start: TextPosition,
@@ -951,8 +960,11 @@ pub fn parse_chart(
             }
             ',' => {
                 cursor.index += 1;
-                state.flush(&token, &cursor);
+                let complete = state.flush(&token, &cursor);
                 token.clear();
+                if !complete {
+                    break;
+                }
                 match state.beat.checked_add(state.step) {
                     Ok(beat) => state.beat = beat,
                     Err(_) => {
@@ -1035,6 +1047,31 @@ fn dedupe_tempo(tempo: &mut Vec<TempoChange>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exhausted_ids_stop_at_the_first_missing_note() {
+        for text in ["(120){4}1/2/3,4,E", "(120){4}1,2"] {
+            let mut ids = IdAllocator::after(Some(urg_urc::ObjectId(u64::MAX - 1)));
+            let chart = parse_chart(
+                text,
+                TextPosition { line: 1, column: 1 },
+                "inote_2",
+                &mut ids,
+                Rational::from_integer(FALLBACK_BPM),
+            );
+            assert_eq!(chart.notes.len(), 1);
+            assert_eq!(chart.notes[0].0.id.0, u64::MAX);
+            assert_eq!(chart.diagnostics.len(), 1);
+            assert_eq!(chart.diagnostics[0].code, "simai.ids_exhausted");
+            assert_eq!(
+                chart.diagnostics[0].location,
+                Some(Location::Text {
+                    section: Some("inote_2".into()),
+                    position: TextPosition { line: 1, column: 11 },
+                })
+            );
+        }
+    }
 
     fn parse(text: &str) -> ParsedChart {
         let mut ids = IdAllocator::new();

@@ -160,10 +160,16 @@ impl Context<'_> {
         }
     }
 
-    fn add(&mut self, kind: LineNoteKind, beat: Rational, end_beat: Rational, x: f64) -> ObjectId {
-        let id = self.ids.allocate();
+    fn add(
+        &mut self,
+        kind: LineNoteKind,
+        beat: Rational,
+        end_beat: Rational,
+        x: f64,
+    ) -> Result<ObjectId, ConversionError> {
+        let id = self.ids.allocate()?;
         self.notes.push(line_note(id, kind, beat, end_beat, x));
-        id
+        Ok(id)
     }
 
     /// Turns the tap `id`, on the judgment line or on a star's line, into a flick. Returns whether it found the tap.
@@ -183,8 +189,13 @@ impl Context<'_> {
     }
 
     /// Makes a note for a helper line, outside the notes of the judgment line.
-    fn detached(&mut self, kind: LineNoteKind, beat: Rational, end_beat: Rational) -> LineNote {
-        line_note(self.ids.allocate(), kind, beat, end_beat, 0.0)
+    fn detached(
+        &mut self,
+        kind: LineNoteKind,
+        beat: Rational,
+        end_beat: Rational,
+    ) -> Result<LineNote, ConversionError> {
+        Ok(line_note(self.ids.allocate()?, kind, beat, end_beat, 0.0))
     }
 
     /// Puts a star on a spinning line of its own, at lane position `x`.
@@ -299,17 +310,16 @@ impl Context<'_> {
         if let Some(head) = head {
             points.retain(|point| !(point.0 == head.0 && (point.1 - head.1).abs() < 1e-6));
         }
-        let ids = points
+        points
             .into_iter()
             .map(|(beat, x)| {
-                let id = self.add(LineNoteKind::Drag, beat, beat, x);
+                let id = self.add(LineNoteKind::Drag, beat, beat, x)?;
                 if let Some(note) = self.notes.last_mut() {
                     note.judge_area = judge_area(5.0);
                 }
-                id
+                Ok(id)
             })
-            .collect();
-        Ok(ids)
+            .collect()
     }
 }
 
@@ -318,7 +328,7 @@ impl Context<'_> {
 ///
 /// # Errors
 ///
-/// Returns an error when strict conversion meets inexact content, or when times are too large to convert.
+/// Returns an error for inexact strict conversions, unrepresentable times or exhausted object IDs.
 #[allow(clippy::too_many_lines)]
 pub fn ring_to_lines(
     chart: &Chart,
@@ -327,7 +337,7 @@ pub fn ring_to_lines(
 ) -> Result<(LinePlayfield, Report), ConversionError> {
     let last_source = ring.notes.iter().map(|note| note.id).max();
     let mut ids = IdAllocator::after(last_source.max(chart.max_object_id()));
-    let line_id = ids.allocate();
+    let line_id = ids.allocate()?;
     let mut context = Context {
         chart,
         tempo: &chart.timing.tempo,
@@ -359,12 +369,12 @@ pub fn ring_to_lines(
         }
         match &note.kind {
             RingNoteKind::Tap { key, style } if *style != TapStyle::Ring && options.stars == StarLayout::Spin => {
-                let star = context.detached(LineNoteKind::Tap, note.beat, note.beat);
+                let star = context.detached(LineNoteKind::Tap, note.beat, note.beat)?;
                 produced.push(star.id);
                 context.spin(note.beat, lane_x(*key), star, source.clone(), &produced)?;
             }
             RingNoteKind::Tap { key, style } => {
-                produced.push(context.add(LineNoteKind::Tap, note.beat, note.beat, lane_x(*key)));
+                produced.push(context.add(LineNoteKind::Tap, note.beat, note.beat, lane_x(*key))?);
                 if *style != TapStyle::Ring {
                     context.entry(
                         ReportEntry::new(
@@ -381,7 +391,7 @@ pub fn ring_to_lines(
                 let end = duration
                     .end_beat(note.beat, context.tempo)
                     .map_err(|_| context.overflow())?;
-                produced.push(context.add(LineNoteKind::Hold, note.beat, end.max(note.beat), lane_x(*key)));
+                produced.push(context.add(LineNoteKind::Hold, note.beat, end.max(note.beat), lane_x(*key))?);
             }
             RingNoteKind::Touch { area, .. } | RingNoteKind::TouchHold { area, .. } => {
                 let x = area_x(*area);
@@ -405,7 +415,7 @@ pub fn ring_to_lines(
                         } else {
                             LineNoteKind::Drag
                         };
-                        produced.push(context.add(kind, note.beat, end, x));
+                        produced.push(context.add(kind, note.beat, end, x)?);
                         if let Some(added) = context.notes.last_mut() {
                             added.y_offset = height;
                             added.judge_area = judge_area(touch_lanes);
@@ -422,7 +432,7 @@ pub fn ring_to_lines(
                     }
                     TouchLayout::Line => {
                         let kind = if is_hold { LineNoteKind::Hold } else { LineNoteKind::Tap };
-                        produced.push(context.add(kind, note.beat, end, x));
+                        produced.push(context.add(kind, note.beat, end, x)?);
                         let what = if is_hold {
                             "touch hold became a hold"
                         } else {
@@ -439,13 +449,14 @@ pub fn ring_to_lines(
                         } else {
                             LineNoteKind::Drag
                         };
-                        let mut judged = context.detached(kind, note.beat, end);
+                        let mut judged = context.detached(kind, note.beat, end)?;
                         judged.judge_area = judge_area(touch_lanes);
-                        let fakes = [(); 3].map(|()| {
-                            let mut fake = context.detached(LineNoteKind::Drag, note.beat, note.beat);
+                        let mut make_fake = || -> Result<LineNote, ConversionError> {
+                            let mut fake = context.detached(LineNoteKind::Drag, note.beat, note.beat)?;
                             fake.is_fake = true;
-                            fake
-                        });
+                            Ok(fake)
+                        };
+                        let fakes = [make_fake()?, make_fake()?, make_fake()?];
                         produced.push(judged.id);
                         produced.extend(fakes.iter().map(|fake| fake.id));
                         context.touches.push(Touch {
@@ -491,11 +502,11 @@ pub fn ring_to_lines(
                 let head_point = (!hidden).then(|| (note.beat, lane_x(*key)));
                 if let Some((beat, x)) = head_point {
                     if *head == SlideHead::Star && options.stars == StarLayout::Spin {
-                        let star = context.detached(LineNoteKind::Tap, beat, beat);
+                        let star = context.detached(LineNoteKind::Tap, beat, beat)?;
                         produced.push(star.id);
                         context.spin(beat, x, star, source.clone(), &produced)?;
                     } else {
-                        produced.push(context.add(LineNoteKind::Tap, beat, beat, x));
+                        produced.push(context.add(LineNoteKind::Tap, beat, beat, x)?);
                     }
                     if options.slide_flicks == SlideFlickLayout::Head {
                         slide_flicks.extend(produced.first().map(|&id| (id, LineNoteKind::Tap)));
@@ -585,7 +596,7 @@ pub fn ring_to_lines(
             } else {
                 let marker = match (&note.kind, marked) {
                     (RingNoteKind::Tap { key, .. } | RingNoteKind::Slide { key, .. }, true) => {
-                        let id = context.add(LineNoteKind::Drag, note.beat, note.beat, lane_x(*key));
+                        let id = context.add(LineNoteKind::Drag, note.beat, note.beat, lane_x(*key))?;
                         if let Some(added) = context.notes.last_mut() {
                             added.is_fake = true;
                             added.y_offset = BREAK_MARKER_OFFSET * NOTE_SIZE;
@@ -694,22 +705,15 @@ pub fn ring_to_lines(
     let overflow = ConversionError::Overflow {
         chart: chart.id.clone(),
     };
-    let mut helpers = presentation::spin_lines(context.stars, context.tempo, &mut context.ids)
+    let mut helpers = presentation::spin_lines(context.stars, context.tempo)
         .and_then(|mut lines| {
-            lines.extend(presentation::converge_lines(
-                context.touches,
-                context.tempo,
-                &mut context.ids,
-            )?);
-            lines.extend(presentation::burst_lines(
-                context.bursts,
-                context.tempo,
-                &mut context.ids,
-            )?);
+            lines.extend(presentation::converge_lines(context.touches, context.tempo)?);
+            lines.extend(presentation::burst_lines(context.bursts, context.tempo)?);
             Ok(lines)
         })
         .map_err(|_| overflow)?;
     for helper in &mut helpers {
+        helper.id = context.ids.allocate()?;
         helper.notes.sort_by_key(|note| note.beat);
     }
     context.report.summary.target_objects = notes.len() + helpers.iter().map(|line| line.notes.len()).sum::<usize>();
