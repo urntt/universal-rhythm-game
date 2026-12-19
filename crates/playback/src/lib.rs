@@ -59,6 +59,7 @@ mod offsets;
 mod resume;
 pub mod sync_check;
 mod timeline;
+pub mod timing;
 mod transport;
 mod veil;
 mod waveform;

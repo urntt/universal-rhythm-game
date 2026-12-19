@@ -2,7 +2,7 @@
 
 use urg_core::{Rational, TempoMap};
 use urg_urc::ring::{RingNote, RingNoteKind};
-use urg_urc::{Chart, ObjectId};
+use urg_urc::{Chart, ObjectId, PlayfieldKind};
 
 use crate::Timeline;
 
@@ -65,37 +65,17 @@ pub struct NoteIndex {
 impl NoteIndex {
     /// Indexes the notes of `chart`, on both playfields.
     pub fn new(chart: &Chart) -> Self {
-        let timeline = Timeline::from_timing(&chart.timing);
-        let tempo = &chart.timing.tempo;
-        let offset = chart.timing.offset;
+        Self::build(chart, None)
+    }
+
+    /// Indexes just one field. A missing field returns `None`, while an empty field gives an empty index.
+    pub fn for_playfield(chart: &Chart, field: PlayfieldKind) -> Option<Self> {
+        chart.has_playfield(field).then(|| Self::build(chart, Some(field)))
+    }
+
+    fn build(chart: &Chart, field: Option<PlayfieldKind>) -> Self {
         let mut spans = Vec::new();
-        if let Some(ring) = &chart.ring {
-            for note in &ring.notes {
-                if let Some((start, end)) = ring_times(note, &timeline, tempo, offset) {
-                    spans.push(NoteSpan {
-                        id: note.id,
-                        place: Place::Ring,
-                        start,
-                        end,
-                        is_judged: true,
-                    });
-                }
-            }
-        }
-        if let Some(lines) = &chart.lines {
-            for (index, line) in lines.lines.iter().enumerate() {
-                for note in &line.notes {
-                    let start = timeline.seconds_at(note.beat);
-                    spans.push(NoteSpan {
-                        id: note.id,
-                        place: Place::Line(index),
-                        start,
-                        end: timeline.seconds_at(note.end_beat).max(start),
-                        is_judged: !note.is_fake,
-                    });
-                }
-            }
-        }
+        visit_spans(chart, field, |span| spans.push(span));
         spans.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.end.total_cmp(&b.end)));
         let mut reach = Vec::with_capacity(spans.len());
         let mut latest = f64::NEG_INFINITY;
@@ -152,6 +132,48 @@ impl NoteIndex {
         }
         counts
     }
+}
+
+/// Visits each timed note once, returning the count of unparsed text notes without a time.
+pub(super) fn visit_spans(chart: &Chart, field: Option<PlayfieldKind>, mut emit: impl FnMut(NoteSpan)) -> usize {
+    let timeline = Timeline::from_timing(&chart.timing);
+    let tempo = &chart.timing.tempo;
+    let offset = chart.timing.offset;
+    let mut raw = 0;
+    if field != Some(PlayfieldKind::Lines)
+        && let Some(ring) = &chart.ring
+    {
+        for note in &ring.notes {
+            if let Some((start, end)) = ring_times(note, &timeline, tempo, offset) {
+                emit(NoteSpan {
+                    id: note.id,
+                    place: Place::Ring,
+                    start,
+                    end,
+                    is_judged: true,
+                });
+            } else {
+                raw += 1;
+            }
+        }
+    }
+    if field != Some(PlayfieldKind::Ring)
+        && let Some(lines) = &chart.lines
+    {
+        for (index, line) in lines.lines.iter().enumerate() {
+            for note in &line.notes {
+                let start = timeline.seconds_at(note.beat);
+                emit(NoteSpan {
+                    id: note.id,
+                    place: Place::Line(index),
+                    start,
+                    end: timeline.seconds_at(note.end_beat).max(start),
+                    is_judged: !note.is_fake,
+                });
+            }
+        }
+    }
+    raw
 }
 
 /// The start and end of a ring note, or `None` for text the importer kept as source.

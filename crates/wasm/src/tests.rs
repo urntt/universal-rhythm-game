@@ -695,6 +695,14 @@ fn timing_compares_attacks_and_releases_by_rank_across_renamed_charts() -> Resul
     let left = before.chart(None)?.id.as_str();
     let right = after.chart(None)?.id.as_str();
     assert_ne!(left, right);
+    assert_eq!(
+        before.notes_for_playfield(Some(left), Target::Ring)?,
+        before.notes(Some(left))?
+    );
+    assert!(matches!(
+        before.notes_for_playfield(None, Target::Lines),
+        Err(ApiError::NoLines(_))
+    ));
     let comparison = before.compare_timing(&after, Target::Ring, Some(left), Some(right))?;
     assert_eq!((comparison.before.judged, comparison.after.judged), (3, 3));
     assert_eq!(comparison.before.first_start_seconds, Some(-1.0));

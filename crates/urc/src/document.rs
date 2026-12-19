@@ -121,6 +121,16 @@ impl Timing {
     }
 }
 
+/// One of the independent playfields that a chart can contain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayfieldKind {
+    /// A ring of keys and touch regions.
+    Ring,
+    /// Notes on judgment lines.
+    Lines,
+}
+
 /// One playable chart of the song, such as one difficulty.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -167,6 +177,14 @@ pub struct Chart {
 }
 
 impl Chart {
+    /// Whether the chart contains the requested field, including an explicitly empty playfield.
+    pub fn has_playfield(&self, kind: PlayfieldKind) -> bool {
+        match kind {
+            PlayfieldKind::Ring => self.ring.is_some(),
+            PlayfieldKind::Lines => self.lines.is_some(),
+        }
+    }
+
     /// Creates an empty chart with a constant tempo.
     ///
     /// # Panics

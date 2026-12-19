@@ -59,7 +59,7 @@ pub mod validate;
 pub mod version;
 
 pub use adapter::{ChartFormat, ExportOptions, ExportOutput, FormatError, ImportOutput, SourceMap};
-pub use document::{Chart, Document, Metadata, Resource, ResourceKind, Timing};
+pub use document::{Chart, Document, Metadata, PlayfieldKind, Resource, ResourceKind, Timing};
 pub use extension::{Extension, Extensions};
 pub use id::{IdAllocator, ObjectId};
 pub use validate::validate;

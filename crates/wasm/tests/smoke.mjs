@@ -206,6 +206,14 @@ const restored = urg.Chart.read(kept.bytes);
 assert.match(restored.diagnostics(), /urc\.source\.restored/);
 assert.throws(() => level.exportWithSource("rpe", level), /only pez and adx/);
 const convertedLines = level.convert("lines").takeChart();
+const bothFields = convertedLines.notes();
+const ringOnly = convertedLines.notes(undefined, "ring");
+const linesOnly = convertedLines.notes(undefined, "lines");
+assert.equal(bothFields.count, ringOnly.count + linesOnly.count);
+assert.ok(ringOnly.count && linesOnly.count);
+assert.throws(() => level.notes(undefined, "lines"), /lines/);
+assert.throws(() => level.notes(undefined, "other"), /other/);
+for (const index of [bothFields, ringOnly, linesOnly]) index.free();
 for (const format of ["rpe", "pec", "pgr", "pbc"]) {
     const encoded = convertedLines.export("pez", undefined, format);
     const imported = urg.Chart.read(encoded.bytes);

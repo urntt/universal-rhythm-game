@@ -51,6 +51,9 @@ use thiserror::Error;
 use urg_core::{Diagnostic, Location, Severity};
 use urg_urc::{Document, ObjectId, SourceMap};
 
+/// The playfield a chart is converted to.
+pub use urg_urc::PlayfieldKind as Target;
+
 pub use file_report::FileReport;
 pub use lines_to_ring::lines_to_ring;
 pub use ring_to_lines::{LANE_SPACING, LINE_Y, ring_to_lines};
@@ -259,16 +262,6 @@ impl<'de> Deserialize<'de> for Options {
             slide_flicks: partial.slide_flicks.unwrap_or(defaults.slide_flicks),
         })
     }
-}
-
-/// The playfield a chart is converted to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Target {
-    /// The ring playfield of Simai-style charts.
-    Ring,
-    /// The judgment line playfield of RPE-style charts.
-    Lines,
 }
 
 /// How much a change matters for play.

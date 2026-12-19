@@ -2790,11 +2790,17 @@ impl JsChart {
     }
 
     /// When each note of the chart with the ID `chart`, or of the first chart, starts and ends.
-    pub fn notes(&self, chart: Option<String>) -> Result<Notes, JsError> {
-        self.0
-            .notes(chart.as_deref())
-            .map(Notes)
-            .map_err(|error| js_error(&error))
+    /// Set `field` to "ring" or "lines" to index only that playfield.
+    pub fn notes(&self, chart: Option<String>, field: Option<String>) -> Result<Notes, JsError> {
+        match field {
+            Some(field) => {
+                let kind = crate::parse_target(&field).map_err(|error| js_error(&error))?;
+                self.0.notes_for_playfield(chart.as_deref(), kind)
+            }
+            None => self.0.notes(chart.as_deref()),
+        }
+        .map(Notes)
+        .map_err(|error| js_error(&error))
     }
 
     /// Where auto play's simulated fingers are on the ring of the chart with the ID `chart`, or of the first chart.

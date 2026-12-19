@@ -49,6 +49,7 @@
 - Simai 和 ADX 导出可查询写出后的难度编号和读回 ID，Wasm 的 `Export.preview()` 直接读回编码后的内容，`takeBytes()` 可一次性取走字节（D419）。
 - Worker 支持核对成品，原谱、写出前目标和成品可任取一对预览。两种样谱共 20 份导出已将缓存画面与独立打开文件的帧对照（D420）。
 - 网页示例对照原谱、写出前和成品（D421），点击起点或终点偏差可跳到对应位置。PEZ、ADX 可忽略随附原谱重新打开。读回诊断只在页面显示，未加入下载报告。
+- D422 和 [RFC 0002](rfcs/0002-playfield-timing.md) 集中单一玩法的索引和时间比较。`urg_playback::timing::TimingProfile` 可复用于多次比较，`chart.notes(chartId?, field?)` 不传玩法时行为不变。
 
 ## 下一步从哪里继续
 
