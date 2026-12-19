@@ -221,6 +221,102 @@ fn unpacked_folders_skip_links_and_nonportable_names_and_refuse_clashes() {
 }
 
 #[test]
+fn a_manifest_that_grows_after_the_size_check_is_still_bounded() {
+    let mut source = std::io::repeat(0).take(MAX_MANIFEST_SIZE + 100);
+    assert!(matches!(
+        read_manifest(&mut source, MAX_MANIFEST_SIZE),
+        Err(PackageError::ManifestSize)
+    ));
+    assert_eq!(source.limit(), 99);
+    assert!(
+        matches!(read_manifest(&mut source, 1), Err(PackageError::Io(e)) if e.kind() == std::io::ErrorKind::InvalidData)
+    );
+    assert_eq!(source.limit(), 97);
+    assert!(matches!(read_manifest(&b"{}"[..], 3), Err(PackageError::Io(_))));
+    let mut exact = std::io::repeat(0).take(MAX_MANIFEST_SIZE);
+    assert_eq!(
+        read_manifest(&mut exact, MAX_MANIFEST_SIZE).expect("fits").len() as u64,
+        MAX_MANIFEST_SIZE
+    );
+}
+
+#[test]
+fn unpacked_folder_budget_counts_empty_directories_and_files_at_every_depth() -> std::io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    fs::write(root.join(MANIFEST_FILE), DESCRIPTION)?;
+    fs::create_dir_all(root.join("a/b"))?;
+    fs::create_dir(root.join("empty"))?;
+    fs::write(root.join("a/b/one"), b"a")?;
+    let mut limits = Limits {
+        max_files: 5,
+        max_total_size: DESCRIPTION.len() as u64 + 1,
+    };
+    assert_eq!(read_folder(root, limits).expect("at both limits").files.len(), 2);
+    let bytes = archive(&[
+        (MANIFEST_FILE, DESCRIPTION),
+        ("a/", b""),
+        ("a/b/", b""),
+        ("empty/", b""),
+        ("a/b/one", b"a"),
+    ]);
+    assert_eq!(
+        read_archive(Cursor::new(&bytes), limits).expect("same zip").files.len(),
+        2
+    );
+    limits.max_files -= 1;
+    assert!(matches!(
+        read_archive(Cursor::new(&bytes), limits),
+        Err(PackageError::TooLarge)
+    ));
+    assert!(matches!(read_folder(root, limits), Err(PackageError::TooLarge)));
+    limits.max_files += 1;
+    limits.max_total_size -= 1;
+    assert!(matches!(read_folder(root, limits), Err(PackageError::TooLarge)));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn skipped_folder_entries_consume_the_budget_without_following_links() -> std::io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    fs::write(root.join(MANIFEST_FILE), DESCRIPTION)?;
+    std::os::unix::fs::symlink(root, root.join("loop"))?;
+    fs::write(root.join("intro:effect"), b"ignored")?;
+    let mut limits = Limits {
+        max_files: 3,
+        max_total_size: DESCRIPTION.len() as u64 + 7,
+    };
+    let result = read_folder(root, limits).expect("links are not followed");
+    assert_eq!(result.skipped, ["intro:effect", "loop"]);
+    limits.max_files = 2;
+    assert!(matches!(read_folder(root, limits), Err(PackageError::TooLarge)));
+    limits.max_files = 3;
+    limits.max_total_size -= 1;
+    assert!(matches!(read_folder(root, limits), Err(PackageError::TooLarge)));
+    Ok(())
+}
+
+#[test]
+fn case_sensitive_folders_detect_portable_file_directory_conflicts() -> std::io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    fs::write(root.join(MANIFEST_FILE), DESCRIPTION)?;
+    fs::write(root.join("data"), b"file")?;
+    if root.join("DATA").try_exists()? {
+        return Ok(());
+    }
+    fs::create_dir_all(root.join("DATA/lua"))?;
+    fs::write(root.join("DATA/lua/script"), b"script")?;
+    assert!(matches!(
+        read_folder(root, Limits::default()),
+        Err(PackageError::ClashingFiles(first, second)) if first == "DATA/lua/script" && second == "data"
+    ));
+    Ok(())
+}
+
+#[test]
 fn this_platform_has_a_name() {
     let name = platform();
     assert!(name.contains('-'));

@@ -49,9 +49,9 @@ pub const WEB: &str = "web";
 /// How much of a package is read before it is refused, against archives built to exhaust memory or disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limits {
-    /// The most files.
+    /// Maximum entries, including explicit directories and skipped names. The folder root does not count.
     pub max_files: usize,
-    /// The most bytes all files together may take once unpacked.
+    /// Maximum total size of regular files, including files skipped for nonportable names.
     pub max_total_size: u64,
 }
 
@@ -166,7 +166,7 @@ pub enum PackageError {
     /// `plugin.json` is not a description.
     #[error("invalid plugin.json: {0}")]
     Manifest(#[from] serde_json::Error),
-    /// The package has more files or bytes than [`Limits`] allow.
+    /// The package has more entries or bytes than [`Limits`] allow.
     #[error("the plugin package is larger than allowed")]
     TooLarge,
     /// Two files would be the same file when the package is extracted, or one would be a folder of the other;
@@ -185,6 +185,24 @@ pub fn platform() -> String {
     }
 }
 
+// A metadata check alone cannot bound reads when the manifest is still being edited.
+fn read_manifest(reader: impl Read, size: u64) -> Result<Vec<u8>, PackageError> {
+    if size > MAX_MANIFEST_SIZE {
+        return Err(PackageError::ManifestSize);
+    }
+    let mut bytes = Vec::new();
+    reader.take(size + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_MANIFEST_SIZE {
+        return Err(PackageError::ManifestSize);
+    }
+    if bytes.len() as u64 != size {
+        return Err(
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "plugin.json size changed during read").into(),
+        );
+    }
+    Ok(bytes)
+}
+
 /// Reads a `.urp` package without unpacking it.
 ///
 /// # Errors
@@ -199,17 +217,14 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: Limits) -> Result<Content
     let mut files = BTreeSet::new();
     let mut skipped = Vec::new();
     let mut names: Vec<String> = Vec::new();
-    let mut total: u64 = 0;
+    let mut remaining = limits.max_total_size;
     let mut manifest = None;
     for index in 0..archive.len() {
-        let mut file = archive.by_index(index)?;
+        let file = archive.by_index(index)?;
         if file.is_dir() || file.name().ends_with('\\') {
             continue;
         }
-        total = total.saturating_add(file.size());
-        if total > limits.max_total_size {
-            return Err(PackageError::TooLarge);
-        }
+        remaining = remaining.checked_sub(file.size()).ok_or(PackageError::TooLarge)?;
         // Read unmarked UTF-8 as written. Do not guess a legacy encoding for a packaged asset (D383).
         let raw = std::str::from_utf8(file.name_raw()).ok();
         let path = raw.and_then(|name| urg_archive::read_name(name).ok());
@@ -220,15 +235,8 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: Limits) -> Result<Content
         let path = path.into_owned();
         names.push(path.clone());
         if path == MANIFEST_FILE {
-            if file.size() > MAX_MANIFEST_SIZE {
-                return Err(PackageError::ManifestSize);
-            }
-            let mut bytes = Vec::new();
-            (&mut file).take(MAX_MANIFEST_SIZE + 1).read_to_end(&mut bytes)?;
-            if bytes.len() as u64 > MAX_MANIFEST_SIZE {
-                return Err(PackageError::ManifestSize);
-            }
-            manifest = Some(bytes);
+            let size = file.size();
+            manifest = Some(read_manifest(file, size)?);
         }
         files.insert(path);
     }
@@ -247,12 +255,18 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: Limits) -> Result<Content
 pub fn read_folder(folder: &Path, limits: Limits) -> Result<Contents, PackageError> {
     let mut files = BTreeSet::new();
     let mut skipped = Vec::new();
-    let mut total: u64 = 0;
+    let mut remaining = limits.max_total_size;
+    let mut entries = limits.max_files;
+    let mut manifest_size = None;
     let mut pending = vec![String::new()];
     while let Some(prefix) = pending.pop() {
-        let mut names: Vec<_> = fs::read_dir(folder.join(&prefix))?.collect::<Result<_, _>>()?;
-        names.sort_by_key(fs::DirEntry::file_name);
-        for item in names {
+        // Count entries before retaining names. Sorting the final sets keeps output independent of traversal.
+        for item in fs::read_dir(folder.join(&prefix))? {
+            let item = item?;
+            entries = entries.checked_sub(1).ok_or(PackageError::TooLarge)?;
+            let kind = item.file_type()?;
+            let size = if kind.is_file() { item.metadata()?.len() } else { 0 };
+            remaining = remaining.checked_sub(size).ok_or(PackageError::TooLarge)?;
             let raw = item.file_name();
             let name = raw.to_string_lossy().into_owned();
             let path = if prefix.is_empty() {
@@ -260,16 +274,14 @@ pub fn read_folder(folder: &Path, limits: Limits) -> Result<Contents, PackageErr
             } else {
                 format!("{prefix}/{name}")
             };
-            let kind = item.file_type()?;
             if (!kind.is_dir() && !kind.is_file()) || raw.to_str().is_none() || urg_archive::check_path(&path).is_err()
             {
                 skipped.push(path);
             } else if kind.is_dir() {
                 pending.push(path);
             } else {
-                total = total.saturating_add(item.metadata()?.len());
-                if files.len() >= limits.max_files || total > limits.max_total_size {
-                    return Err(PackageError::TooLarge);
+                if path == MANIFEST_FILE {
+                    manifest_size = Some(size);
                 }
                 files.insert(path);
             }
@@ -278,15 +290,9 @@ pub fn read_folder(folder: &Path, limits: Limits) -> Result<Contents, PackageErr
     if let Some((first, second)) = urg_archive::first_conflict(files.iter().map(String::as_str)) {
         return Err(PackageError::ClashingFiles(first.to_owned(), second.to_owned()));
     }
-    let manifest = if files.contains(MANIFEST_FILE) {
-        let path = folder.join(MANIFEST_FILE);
-        if fs::metadata(&path)?.len() > MAX_MANIFEST_SIZE {
-            return Err(PackageError::ManifestSize);
-        }
-        Some(fs::read(path)?)
-    } else {
-        None
-    };
+    let manifest = manifest_size
+        .map(|size| read_manifest(fs::File::open(folder.join(MANIFEST_FILE))?, size))
+        .transpose()?;
     skipped.sort();
     finish(manifest, files, skipped)
 }
