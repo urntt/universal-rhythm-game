@@ -119,6 +119,50 @@ impl Clock<'_> {
         Ok(self.tempo.beat_at(seconds)?)
     }
 
+    /// Writes motion measured in seconds as beat-based events. The two progress fractions agree
+    /// only within a constant tempo. Keep the original curve's subrange on each side of a change
+    /// so a firework, for example, does not start easing out again at every new BPM.
+    fn push_timed(
+        &self,
+        events: &mut Vec<Event>,
+        start: Rational,
+        end: Rational,
+        from: f64,
+        to: f64,
+        curve: EasingCurve,
+    ) -> Result<(), Overflow> {
+        let changes = self.tempo.changes();
+        let first = changes.partition_point(|change| change.beat <= start);
+        let last = changes.partition_point(|change| change.beat < end);
+        if first >= last {
+            events.push(event(start, end, from, to, curve));
+            return Ok(());
+        }
+
+        let origin = self.tempo.seconds_at(start)?;
+        let duration = self.tempo.seconds_at(end)?.checked_sub(origin)?.to_f64();
+        let mut previous = start;
+        let mut previous_value = from;
+        let mut left = 0.0;
+        let cuts = changes[first..last].iter().map(|change| change.beat);
+        for beat in cuts.chain(std::iter::once(end)) {
+            let (right, value) = if beat == end {
+                (1.0, to)
+            } else {
+                let elapsed = self.tempo.seconds_at(beat)?.checked_sub(origin)?.to_f64();
+                let fraction = elapsed / duration;
+                (fraction, from + (to - from) * urg_urc::animation::ease(curve, fraction))
+            };
+            let mut part = event(previous, beat, previous_value, value, curve);
+            if curve != EasingCurve::Linear {
+                part.easing.range = Some([left, right]);
+            }
+            events.push(part);
+            (previous, previous_value, left) = (beat, value, right);
+        }
+        Ok(())
+    }
+
     fn floor(beat: Rational) -> Result<Rational, Overflow> {
         let steps = beat.checked_mul(Rational::from_integer(GRID as i64))?.floor();
         Ok(Rational::new(steps, GRID)?.max(Rational::ZERO))
@@ -254,11 +298,16 @@ pub(crate) fn spin_lines(mut stars: Vec<Star>, tempo: &TempoMap) -> Result<Vec<J
         let (free, line) = &mut pool.entries[index];
         let events = layer(line);
         events.move_x.push(hold(start, star.x));
-        events
-            .move_y
-            .push(event(start, t, LINE_Y + run_up * fall, LINE_Y, EasingCurve::Linear));
+        clock.push_timed(
+            &mut events.move_y,
+            start,
+            t,
+            LINE_Y + run_up * fall,
+            LINE_Y,
+            EasingCurve::Linear,
+        )?;
         // Clockwise is positive: winding up from a negative angle to 0 spins it clockwise.
-        events.rotate.push(event(start, stop, -turn, 0.0, EasingCurve::Linear));
+        clock.push_timed(&mut events.rotate, start, stop, -turn, 0.0, EasingCurve::Linear)?;
         let mut note = star.note;
         note.position_x = 0.0;
         note.visible_time = (run_up * 1000.0).round() / 1000.0;
@@ -295,6 +344,26 @@ pub(crate) fn converge_lines(mut touches: Vec<Touch>, tempo: &TempoMap) -> Resul
         let start_seconds = clock.seconds(start)?;
         let run_up = (t_seconds - start_seconds).max(0.05);
         let peak = distance / (run_up * area * PHIRA_SPEED_UNIT);
+        // The area above assumes equal durations. Equal beat intervals would shrink or stretch
+        // the approach when the tempo changes, moving the pieces away from their starting square.
+        let begin = tempo.seconds_at(start)?;
+        let duration = tempo.seconds_at(t)?.checked_sub(begin)?;
+        let mut ramp = Vec::with_capacity(usize::from(RAMP_STEPS));
+        let mut previous = start;
+        for k in 1..=RAMP_STEPS {
+            let fraction = Rational::new(i128::from(k), i128::from(RAMP_STEPS))?;
+            let next = tempo.beat_at(begin.checked_add(duration.checked_mul(fraction)?)?)?;
+            let (a, b) = (f64::from(k - 1) / steps, f64::from(k) / steps);
+            clock.push_timed(
+                &mut ramp,
+                previous,
+                next,
+                peak * a * a,
+                peak * b * b,
+                EasingCurve::Linear,
+            )?;
+            previous = next;
+        }
         let index = pool.take(start_seconds, |n| {
             ["top", "bottom", "left", "right"].map(|side| {
                 let mut line = helper_line(format!("touch {n} {side}"));
@@ -321,21 +390,7 @@ pub(crate) fn converge_lines(mut touches: Vec<Touch>, tempo: &TempoMap) -> Resul
             let events = layer(line);
             events.move_x.push(hold(start, x));
             events.move_y.push(hold(start, y));
-            let length = t.checked_sub(start)?;
-            for k in 0..RAMP_STEPS {
-                let at = |k: u8| -> Result<Rational, Overflow> {
-                    let fraction = Rational::new(i128::from(k), i128::from(RAMP_STEPS))?;
-                    Ok(start.checked_add(length.checked_mul(fraction)?)?)
-                };
-                let (a, b) = (f64::from(k) / steps, f64::from(k + 1) / steps);
-                events.speed.push(event(
-                    at(k)?,
-                    at(k + 1)?,
-                    peak * a * a,
-                    peak * b * b,
-                    EasingCurve::Linear,
-                ));
-            }
+            events.speed.extend_from_slice(&ramp);
             if touch.end_beat > t {
                 events
                     .speed
@@ -395,15 +450,23 @@ pub(crate) fn burst_lines(mut bursts: Vec<Burst>, tempo: &TempoMap) -> Result<Ve
             events.move_y.push(hold(t, burst.y));
             events.rotate.push(event(t, fade_in, from, from, EasingCurve::Linear));
             // Counter-clockwise is negative.
-            events
-                .rotate
-                .push(event(fade_in, fade_out, from, from - BURST_TURN, EasingCurve::SineOut));
-            events
-                .alpha
-                .push(event(t, fade_in, 0.0, BURST_ALPHA, EasingCurve::Linear));
-            events
-                .alpha
-                .push(event(fade_in, fade_out, BURST_ALPHA, 0.0, EasingCurve::Linear));
+            clock.push_timed(
+                &mut events.rotate,
+                fade_in,
+                fade_out,
+                from,
+                from - BURST_TURN,
+                EasingCurve::SineOut,
+            )?;
+            clock.push_timed(&mut events.alpha, t, fade_in, 0.0, BURST_ALPHA, EasingCurve::Linear)?;
+            clock.push_timed(
+                &mut events.alpha,
+                fade_in,
+                fade_out,
+                BURST_ALPHA,
+                0.0,
+                EasingCurve::Linear,
+            )?;
         }
         *free = clock.seconds(fade_out)? + SETTLE;
     }

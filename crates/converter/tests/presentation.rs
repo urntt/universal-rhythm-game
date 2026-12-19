@@ -249,3 +249,71 @@ fn strict_conversion_still_stops_with_effects() {
     assert_eq!(converted.charts[0].lines.as_ref().unwrap().lines.len(), 2);
     assert_eq!(codes(&report), ["convert.star_spin"]);
 }
+
+/// Fireworks begin at 1 s, the tempo changes at 1.5 s and a star and a second touch land at 1.9 s.
+fn changing_tempo() -> urg_urc::Chart {
+    let simai = "&inote_5=(120){4},,Cf,(150),1$/C,E\n";
+    let imported = Simai.import(simai.as_bytes()).expect("tempo changes read");
+    let (mut converted, _) =
+        convert(&imported.document, Target::Lines, Strategy::Presentation).expect("presentation effects convert");
+    converted.charts.remove(0)
+}
+
+#[test]
+fn a_spinning_star_keeps_its_speed_across_a_tempo_change() {
+    let chart = changing_tempo();
+    let field = chart.lines.as_ref().unwrap();
+    let star = named(field, "star spin")[0];
+    let layer = &star.layers[0];
+    let tempo = &chart.timing.tempo;
+    let stop = tempo.seconds_at(layer.rotate.last().unwrap().end).unwrap().to_f64();
+    for millis in (1300..=1900).step_by(5) {
+        let seconds = Rational::new(millis, 1000).unwrap();
+        let beat = tempo.beat_at(seconds).unwrap();
+        let y = urg_urc::animation::number_at(&layer.move_y, beat).unwrap();
+        let angle = urg_urc::animation::number_at(&layer.rotate, beat).unwrap();
+        let expected = LINE_Y + (1.9 - seconds.to_f64()) * 10.0 * PHIRA_SPEED_UNIT;
+        assert!(
+            (y - expected).abs() < 1e-6,
+            "at {millis} ms, y={y}, expected {expected}"
+        );
+        assert!((angle + (stop - seconds.to_f64()).max(0.0) * 360.0).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn a_touch_travels_the_same_distance_across_a_tempo_change() {
+    let chart = changing_tempo();
+    let field = chart.lines.as_ref().unwrap();
+    for line in named(field, "touch 1 ") {
+        let scroll = urg_urc::scroll::Scroll::new(&line.layers, &chart.timing.tempo);
+        let distance = scroll.distance(Rational::from(4));
+        assert!((distance - 0.2 * 0.6 * 135.0).abs() < 1e-6, "distance = {distance}");
+    }
+    assert_eq!(named(field, "touch 1 ").len(), 4);
+}
+
+#[test]
+fn fireworks_keep_the_same_easing_across_a_tempo_change() {
+    let chart = changing_tempo();
+    let field = chart.lines.as_ref().unwrap();
+    let firework = named(field, "firework")[0];
+    let layer = &firework.layers[0];
+    let seconds = |beat| chart.timing.tempo.seconds_at(beat).unwrap().to_f64();
+    let start = seconds(layer.alpha.iter().find(|e| number(&e.to) == 128.0).unwrap().end);
+    let end = seconds(layer.alpha.last().unwrap().end);
+    for millis in (1100..=1650).step_by(5) {
+        let time = Rational::new(millis, 1000).unwrap();
+        let beat = chart.timing.tempo.beat_at(time).unwrap();
+        let progress = (time.to_f64() - start) / (end - start);
+        let angle = urg_urc::animation::number_at(&layer.rotate, beat).unwrap();
+        let alpha = urg_urc::animation::number_at(&layer.alpha, beat).unwrap();
+        let turn = 90.0 * (progress * std::f64::consts::FRAC_PI_2).sin();
+        assert!(
+            (angle + turn).abs() < 1e-6,
+            "at {millis} ms, rotated {angle}, expected {}",
+            -turn
+        );
+        assert!((alpha - 128.0 * (1.0 - progress)).abs() < 1e-6);
+    }
+}
