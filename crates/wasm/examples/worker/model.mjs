@@ -71,11 +71,13 @@ export function fileSize(bytes) {
     return bytes.toFixed(i && bytes < 100 ? 1 : 0) + " " + units[i];
 }
 
-export function clock(seconds) {
-    const hundredths = Math.round(seconds * 100);
+export function clock(seconds, digits = 2) {
+    const scale = 10 ** digits;
+    const ticks = Math.round(seconds * scale);
+    const whole = Math.floor(ticks / scale);
     const pair = (value) => String(value).padStart(2, "0");
-    return pair(Math.floor(hundredths / 6000)) + ":" + pair(Math.floor(hundredths / 100) % 60)
-        + "." + pair(hundredths % 100);
+    return pair(Math.floor(whole / 60)) + ":" + pair(whole % 60)
+        + "." + String(ticks % scale).padStart(digits, "0");
 }
 
 export function locationOf(diagnostic) {

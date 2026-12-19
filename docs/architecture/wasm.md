@@ -300,6 +300,8 @@ VISION 的[网页嵌入](../../VISION.md#网页嵌入)计划提供 Web Component
 
 示例的单次请求和会话都支持 `asWritten` 与 `readback`（D420）。核对时在 Wasm 内重读导出内容并按写出器实际分配的难度比较时序。Worker 可在同一时刻返回原谱、编码前目标玩法、成品三者中的一对画面。核对失败不会撤销已经成功的导出。页面默认开启成品核对（D421），切换对照组合时丢弃旧画面请求。音乐跟随原难度，音符数和密度图取自所选原谱玩法。`inspect` 未指定 `field` 时仍返回合并统计。原样导出的双玩法 URC 可直接切换 `readback.timings` 和成品画面（D427）。时间轴覆盖所选玩法写出前后的最后一个判定音符。成品诊断只在页面显示。
 
+页面上的 A–B 预览循环使用同一条时间轴控制两个画面，静音时以最近一次状态改变为基准计算位置，播放音乐时按音轨当前时间计算。短音轨之后继续静音预览，回到音轨范围内可恢复声音。Worker 保持独占 Wasm 实例，页面无需逐帧请求时间。测试逐帧对照 `Transport` 的重复模式（D428 至 D430）。
+
 [`crates/wasm/examples/worker`](../../crates/wasm/examples/worker/README.md) 是一个静态网页示例：页面把谱面、可选的资源文件和转换设置发给 Web Worker，Worker 读取、转换、写出后把文件和报告传回，大谱面转换时页面不会卡住。请求和应答都是可以用 `postMessage` 复制的普通对象，格式写在 `convert.mjs` 开头；`to` 为 `urc-archive` 时写出 `.urc`，`keepSource` 对应 `exportWithSource`，`chart` 选择导出谱面，`pezFormat` 对应 `--pez-format`。指定 `target` 时，示例在写出完成后才生成 `report` 和 `reportHtml`，其中包含 `readDiagnostics` 和 `writeDiagnostics` 的脱敏副本。单次调用结束后释放 `wasm-bindgen` 对象。需要连续预览时可用[会话消息](../../crates/wasm/examples/worker/README.md#重用谱面)复用原谱、最近的转换与两侧各一个绘制场景（D409）。预览反映 URC 中的玩法，不包含编码或播放器造成的差异。CI 的 Node.js 冒烟测试通过真实的 Wasm 绑定检查单次请求、会话切换、定位和错误恢复。另在工作线程中载入实际网页绑定，校验两首试用谱输出的十种格式及其资源。见[开发指南](../development/README.md#网页转换示例)。
 
 [网页转换器](../user-guide.md#在浏览器中转换谱面)在页面侧保留选中的文件，传输时转移字节缓冲区，播放时最多等待一个正在绘制的画面和一次最新定位。换谱或取消后丢弃过期结果。用户主动开启音轨时才请求当前难度的音乐。动态诊断用文本节点渲染，预览 SVG 作为图片载入，导出链接在输入或设置改变时撤销（D411）。

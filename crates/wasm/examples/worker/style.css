@@ -234,7 +234,7 @@ details[open] .inputs { margin-top: 12px; }
     border-radius: 50%;
 }
 #seek::-moz-range-thumb { background: white; border: 3px solid #a0bdff; border-radius: 50%; width: 9px; height: 9px; }
-.controls { gap: 4px; margin-top: 4px; }
+.controls { gap: 4px; margin-top: 4px; flex-wrap: wrap; }
 .controls button, .controls select { color: inherit; background: transparent; border: 0; }
 .controls button { width: 36px; height: 36px; padding: 0; }
 .controls button:hover:not(:disabled), .controls select:hover { background: #344665; }
@@ -242,6 +242,31 @@ details[open] .inputs { margin-top: 12px; }
 .controls option { color: var(--ink); background: white; }
 .controls #play { border-radius: 50%; width: 38px; height: 38px; background: #fff; color: #16233c; margin-right: 8px; }
 .controls #play:hover:not(:disabled) { background: #c8d9ff; }
+#range {
+    position: absolute;
+    top: 0;
+    bottom: 12px;
+    color: #b4c5ec;
+    border-inline: 1px solid currentColor;
+    background: rgb(180 197 236 / 15%);
+    pointer-events: none;
+}
+#range[data-active="true"] { color: #53e7cb; background: rgb(83 231 203 / 20%); }
+.loopTools { display: flex; gap: 5px; align-items: center; margin-inline: 10px 13px; }
+.controls .loopTools button {
+    min-width: 32px;
+    width: auto;
+    height: 32px;
+    padding-inline: 8px;
+    font-size: 12px;
+    background: #253650;
+    color: #dce6ff;
+    white-space: nowrap;
+}
+.loopTools #markA, .loopTools #markB { min-width: 80px; }
+.loopTools #clearLoop { padding: 0; background: transparent; }
+.loopTools .icon { width: 16px; height: 16px; }
+.controls #loop[aria-pressed="true"] { color: #142834; background: #66e4ce; }
 .time { margin-left: 9px; font: 13px/1.5 "SFMono-Regular", Consolas, monospace; }
 .slash { margin: 0 2px; }
 .slash, #end { color: #aebcd4; }
@@ -315,6 +340,15 @@ dialog p { margin-top: 12px; line-height: 1.7; }
 dialog a { margin-top: 12px; }
 dialog button { padding: 6px; }
 
+@media (max-width: 1220px) {
+    .loopTools {
+        order: 1;
+        flex-basis: 100%;
+        justify-content: center;
+        flex-wrap: wrap;
+        margin: 5px 0 0;
+    }
+}
 @media (max-width: 1080px) {
     .wrap { width: 96%; }
     main.wrap { gap: 18px; grid-template-columns: 302px minmax(0, 1fr); }
@@ -364,6 +398,10 @@ dialog button { padding: 6px; }
     .controls button, .controls #play { width: 30px; height: 32px; margin: 0; }
     .controls #play { width: 32px; }
     .controls select { font-size: 12px; padding: 2px 0; }
+    .loopTools { gap: 3px; }
+    .controls .loopTools button { font-size: 11px; padding-inline: 4px; }
+    .loopTools #markA, .loopTools #markB { min-width: 72px; }
+    .loopTools #loop { gap: 3px; }
     .time { font-size: 11px; margin-left: 4px; }
     .slash { margin: 0; }
     .fileLink { font-size: 11px; border: 0; padding: 3px 0 3px 4px; gap: 4px; }

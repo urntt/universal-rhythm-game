@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
 
+import { mark, setup } from "./player-fixture.mjs";
 import { client } from "../examples/worker/client.mjs";
 import { EXTENSIONS } from "../examples/worker/convert.mjs";
 import { bytesFromBase64, checkFor, conversion } from "../examples/worker/model.mjs";
@@ -215,5 +216,39 @@ test("native readback and source density switch playfields without rewriting the
         const frame = { at: 0.25, from: "ring", chart };
         assert.equal((await worker.run("frame", { ...frame, view: "export" })).right.field, "lines");
         assert.equal((await worker.run("frame", { ...frame, view: "encoding" })).left.field, "lines");
+    }
+});
+
+test("silent preview matches the Rust transport for every frame, including late wraps", async () => {
+    const urg = await import("../examples/worker/pkg/urg_wasm.js");
+    const wasm = new URL("../examples/worker/pkg/urg_wasm_bg.wasm", import.meta.url);
+    await urg.default({ module_or_path: readFileSync(wasm) });
+    const ranges = [[0, 1.125], [0.3, 0.9], [0.625, 6.5], [6.33, 7.67], [2.5, 12], [0.075, 0.155]];
+    for (const [a, b] of ranges) {
+        for (const speed of [0.25, 0.5, 0.75, 1, 1.5, 2]) {
+            const page = setup();
+            mark(page, a, b);
+            page.$("speed").value = String(speed);
+            page.$("speed").onchange();
+            page.$("play").onclick();
+            const transport = new urg.Transport();
+            try {
+                transport.setLoop(0, a, b);
+                transport.setRate(0, speed);
+                transport.seek(0, a);
+                transport.play(0);
+                let elapsed = 0;
+                for (let i = 0; i < 2000; i++) {
+                    // Vary the frame rate and occasionally skip several full loops.
+                    const ms = 11 + (i * 31991) % 21 + (i % 211 === 0 ? 4233 : 0);
+                    elapsed += ms;
+                    const at = page.step(ms / 1000);
+                    assert.ok(at >= a && at < b);
+                    assert.equal(at, transport.position(elapsed / 1000));
+                }
+            } finally {
+                transport.free();
+            }
+        }
     }
 });

@@ -6,7 +6,8 @@ export function createPlayer({ $, t, render, music, env = globalThis }) {
     const { document, performance } = env;
     let position = 0;
     let duration = 0;
-    let anchor = 0;
+    let since = 0;
+    let from = 0;
     let playing = false;
     let animation;
     let audio;
@@ -16,6 +17,83 @@ export function createPlayer({ $, t, render, music, env = globalThis }) {
     let silentTail = false;
     let epoch = 0;
 
+    let start, end;
+    let looping = false;
+    let rangeError = false;
+    const complete = () => start != null && end != null;
+    const outside = (at) => at < start || at >= end;
+
+    function rangeLabels() {
+        const locked = !duration || loading;
+        const a = start == null ? t("设 A 点", "Set A") : "A " + clock(start, 3);
+        const b = end == null ? t("设 B 点", "Set B") : "B " + clock(end, 3);
+        $("markA").textContent = a;
+        $("markB").textContent = b;
+        label("markA", a + t(" · 设置循环起点 [", " · Set loop start ["));
+        label("markB", b + t(" · 设置循环终点 ]", " · Set loop end ]"));
+        label("loop", t("切换 A–B 循环 (L)", "Toggle A–B loop (L)"));
+        label("clearLoop", t("清除循环区间", "Clear loop markers"));
+        $("markA").disabled = $("markB").disabled = locked;
+        $("loop").disabled = locked || !complete();
+        $("loop").setAttribute("aria-pressed", String(looping));
+        const marked = start != null || end != null;
+        $("clearLoop").disabled = locked || !marked;
+        const band = $("range");
+        band.hidden = !marked;
+        if (marked) {
+            band.setAttribute("data-active", String(looping));
+            band.style.left = 100 * ((start ?? end) / duration) + "%";
+            band.style.width = (complete() ? 100 * ((end - start) / duration) : 0) + "%";
+        }
+        $("rangeError").hidden = !rangeError;
+        $("rangeError").textContent = t("A 点必须早于 B 点，请移动进度条后再设置。",
+            "A must come before B. Move the playhead and try again.");
+    }
+
+    function clearLoop() {
+        if (looping) startClock();
+        start = end = undefined;
+        looping = rangeError = false;
+        rangeLabels();
+    }
+
+    function switchLoop() {
+        if (!complete()) return;
+        looping = !looping;
+        rangeError = false;
+        if (looping && outside(position)) seek(start);
+        else startClock();
+        rangeLabels();
+    }
+
+    function mark(first) {
+        const valid = first ? position < (end ?? duration) : position > (start ?? 0);
+        rangeError = !valid;
+        if (valid) {
+            if (first) start = position;
+            else end = position;
+            looping = complete();
+            if (looping && outside(position)) seek(start);
+            else startClock();
+        }
+        rangeLabels();
+    }
+
+    // The worker owns Wasm. Keep the UI clock synchronous and carry the overshoot across laps, like
+    // urg_playback::Transport with RangeEnd::Repeat. An explicit seek is handled separately below.
+    function advance(at) {
+        if (looping && at >= end) {
+            // Retain the original silent clock anchor. Re-anchoring each lap accumulates scheduling error.
+            const span = end - start;
+            const past = at - end;
+            const next = start + (past - Math.floor(past / span) * span);
+            show(next >= start && next < end ? next : start);
+            alignAudio();
+        } else {
+            show(at);
+        }
+    }
+
     function label(id, caption, icon) {
         const control = $(id);
         control.title = caption;
@@ -24,6 +102,7 @@ export function createPlayer({ $, t, render, music, env = globalThis }) {
     }
 
     function labels() {
+        rangeLabels();
         const play = playing ? t("暂停", "Pause") : t("播放", "Play");
         label("play", play, playing ? "pause" : "play");
         label("previous", t("后退 80 毫秒", "Back 80 ms"));
@@ -39,7 +118,11 @@ export function createPlayer({ $, t, render, music, env = globalThis }) {
     }
 
     const rate = () => Number($("speed").value);
-    const startClock = () => { anchor = performance.now() - position * 1000 / rate(); };
+    const now = () => performance.now() / 1000;
+    function startClock() {
+        since = now();
+        from = position;
+    }
 
     function updateClock() {
         $("seek").value = String(position);
@@ -106,13 +189,18 @@ export function createPlayer({ $, t, render, music, env = globalThis }) {
             silentTail = true;
             startClock();
         }
-        if (!audio || silentTail) show((performance.now() - anchor) * rate() / 1000);
-        else if (audio.readyState) show(audio.currentTime);
+        if (!audio || silentTail) advance(from + Math.max(0, now() - since) * rate());
+        else if (audio.readyState) advance(audio.currentTime);
         if (position >= duration) pause();
         else animation = env.requestAnimationFrame(tick);
     }
 
     function seek(at) {
+        if (rangeError || (looping && outside(at))) {
+            rangeError = false;
+            if (looping && outside(at)) looping = false;
+            rangeLabels();
+        }
         show(at);
         startClock();
         alignAudio();
@@ -169,6 +257,7 @@ export function createPlayer({ $, t, render, music, env = globalThis }) {
         removeAudio();
         hasMusic = available;
         loading = false;
+        clearLoop();
         $("mediaError").hidden = true;
         timeline(stats);
         labels();
@@ -178,6 +267,8 @@ export function createPlayer({ $, t, render, music, env = globalThis }) {
     function timeline(stats, timing) {
         const source = stats?.duration ?? 0;
         duration = Math.max(source, timing?.before.last_end_seconds ?? 0, timing?.after.last_end_seconds ?? 0);
+        if (start >= duration || end > duration) clearLoop();
+        else rangeLabels();
         $("seek").max = String(duration || 1);
         $("end").textContent = clock(duration);
         // The final instant can fall exactly on the next bucket boundary. Show it in the last visible column.
@@ -201,6 +292,10 @@ export function createPlayer({ $, t, render, music, env = globalThis }) {
         seek(position + amount);
     }
 
+    $("markA").onclick = () => mark(true);
+    $("markB").onclick = () => mark(false);
+    $("loop").onclick = switchLoop;
+    $("clearLoop").onclick = clearLoop;
     $("previous").onclick = () => step(-0.08);
     $("next").onclick = () => step(0.08);
     $("play").onclick = toggle;
@@ -214,7 +309,11 @@ export function createPlayer({ $, t, render, music, env = globalThis }) {
     document.addEventListener("keydown", (event) => {
         if (!duration || loading || event.altKey || event.ctrlKey || event.metaKey || $("help").open) return;
         if (event.target !== document.body && event.target !== $("seek")) return;
-        if (event.code === "Space") toggle();
+        if (event.repeat && event.code !== "ArrowLeft" && event.code !== "ArrowRight") return;
+        if (event.code === "BracketLeft") mark(true);
+        else if (event.code === "BracketRight") mark(false);
+        else if (event.code === "KeyL") switchLoop();
+        else if (event.code === "Space") toggle();
         else if (event.key === "ArrowLeft") step(-0.08);
         else if (event.key === "ArrowRight") step(0.08);
         else return;

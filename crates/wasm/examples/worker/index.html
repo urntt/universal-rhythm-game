@@ -41,6 +41,9 @@
         <symbol id="i-audio" viewBox="0 0 24 24">
             <path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6m3-9q5 6 0 12"/>
         </symbol>
+        <symbol id="i-loop" viewBox="0 0 24 24">
+            <path d="M3 11V9a4 4 0 0 1 4-4h12l-3-3m3 3-3 3M21 13v2a4 4 0 0 1-4 4H5l3 3m-3-3 3-3"/>
+        </symbol>
         <symbol id="i-mute" viewBox="0 0 24 24">
             <path d="M3 9h4l5-4v14l-5-4H3zM16 10l5 5m-5 0 5-5"/>
         </symbol>
@@ -337,6 +340,7 @@
                             <svg id="density" viewBox="0 0 1000 32" preserveAspectRatio="none" aria-hidden="true">
                                 <path id="bars"/>
                             </svg>
+                            <span id="range" aria-hidden="true" hidden></span>
                             <input id="seek" type="range" min="0" max="1" value="0" step="0.001" disabled>
                         </div>
                         <div class="controls">
@@ -355,6 +359,17 @@
                                 <span id="end">00:00.00</span>
                             </span>
                             <span class="spacer"></span>
+                            <div class="loopTools">
+                                <button type="button" id="markA" aria-keyshortcuts="[" disabled>设 A 点</button>
+                                <button type="button" id="markB" aria-keyshortcuts="]" disabled>设 B 点</button>
+                                <button type="button" id="loop" aria-keyshortcuts="L" aria-pressed="false" disabled>
+                                    <svg class="icon" aria-hidden="true"><use href="#i-loop"/></svg>
+                                    <span data-en="Loop">循环</span>
+                                </button>
+                                <button type="button" id="clearLoop" disabled>
+                                    <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+                                </button>
+                            </div>
                             <select id="speed">
                                 <option value="0.25">0.25×</option>
                                 <option value="0.5">0.5×</option>
@@ -367,6 +382,7 @@
                                 <svg class="icon" aria-hidden="true"><use href="#i-mute"/></svg>
                             </button>
                         </div>
+                        <p class="mediaError" id="rangeError" role="status" hidden></p>
                         <p class="mediaError" id="mediaError" role="status" hidden></p>
                     </div>
                 </section>
@@ -459,6 +475,8 @@
                 普通文本格式不含媒体。需要携带资源请选择 PEZ、ADX 或 URC 资源包。</p>
             <p>在选择的难度上拖动进度条。按空格播放或暂停，用左右方向键逐步查看前后 80 毫秒。
                 预览默认静音，点击扬声器可载入音乐。样谱音频是双声道校准信号，左侧标记节拍，右侧标记音符。</p>
+            <p>在起点和终点分别设置 A、B，可反复预览片段。拖到区间外会保留标记并停用循环。
+                当焦点在时间轴或页面空白处时，按 [ 和 ] 设置端点，按 L 切换循环。更换难度会清除标记。</p>
             <p>转换策略作用于整个文档。若谱面已有目标玩法，直接使用已有内容。严格转换遇到影响玩法的变化会停止。
                 导出后请在目标播放器中复核。保留原谱会把源文档写进包内，分享前请确认内容及授权。</p>
             <p>成品核对只比较当前难度的目标玩法，读回导出文件时忽略随附原谱。起点和终点分别按时间排序。
@@ -472,6 +490,9 @@
             <p>Drag the timeline to seek. Press Space to play or pause. Use the arrow keys to step by 80 ms.
                 The preview starts muted. Use the speaker to load music. In the samples, the left channel marks
                 beats and the right marks notes.</p>
+            <p>Set A and B to repeat a section. Seeking outside it disables the loop but keeps the marks.
+                With the timeline or page focused, press [ and ] to set the endpoints and L to toggle looping.
+                Changing difficulty clears both marks.</p>
             <p>The strategy applies to the whole document. An existing target playfield is kept. Strict mode stops
                 at changes that affect play. Check the exported file in its target player. Embedding the original
                 includes the source document, so review its content and rights before sharing.</p>
