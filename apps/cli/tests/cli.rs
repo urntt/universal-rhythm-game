@@ -343,6 +343,65 @@ fn report_named_html_is_written_as_a_page() {
 }
 
 #[test]
+fn reports_keep_read_and_write_warnings_without_counting_them_as_playfield_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = samples().join("rpe/features/chart.json");
+    for extension in ["html", "json"] {
+        let file = dir.path().join(format!("conversion.{extension}"));
+        let output = dir.path().join("chart.pez");
+        let single = urg(&[
+            "--json",
+            "convert",
+            path(&source),
+            "--to",
+            "pez",
+            "--pez-format",
+            "pbc",
+            "--report",
+            path(&file),
+            "-o",
+            path(&output),
+        ]);
+        assert!(single.status.success(), "{}", String::from_utf8_lossy(&single.stderr));
+        let outcome = json(&single);
+        let folder = dir.path().join(extension);
+        let batch = urg(&[
+            "--json",
+            "batch",
+            "convert",
+            path(&source),
+            "--to",
+            "pez",
+            "--pez-format",
+            "pbc",
+            "--reports",
+            extension,
+            "-o",
+            path(&folder),
+        ]);
+        assert!(batch.status.success(), "{}", String::from_utf8_lossy(&batch.stderr));
+        for report in [file, folder.join(format!("chart.report.{extension}"))] {
+            let text = fs::read_to_string(report).unwrap();
+            assert!(
+                text.contains("pbc.export.time_rounded"),
+                "the writer's warning is missing"
+            );
+            assert!(text.contains("cli.missing_resource"), "the input warning is missing");
+            if extension == "html" {
+                assert!(!text.contains("Nothing changed"));
+                assert!(!text.contains("0 object(s) became 0"));
+                assert!(text.contains("object #1"));
+            } else {
+                let saved: Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(saved["summary"], outcome["report"]["summary"]);
+                assert_eq!(saved["entries"], outcome["report"]["entries"]);
+                assert_eq!(saved["diagnostics"], outcome["diagnostics"]);
+            }
+        }
+    }
+}
+
+#[test]
 fn rpe_to_simai_writes_a_folder_and_lists_lost_animation() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("simai");

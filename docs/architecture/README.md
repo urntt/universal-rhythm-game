@@ -9,6 +9,7 @@ apps/cli (urg-cli)
  ├── crates/analyzer (urg-analyzer)
  │    └── crates/playback
  ├── crates/converter (urg-converter)
+ │    ├── crates/logging
  │    └── crates/urc
  ├── crates/formats/adx (urg-format-adx)
  │    └── crates/formats/simai
@@ -96,6 +97,8 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 谱面包格式（Phira 的 `.pez` 和 AstroDX 的 `.adx`）不实现 `ChartFormat`，因为一个包除了谱面还有资源文件。`urg-format-pez` 自身不读写文件：`import` 接收包内的文件名列表和读取单个文件的函数，只读信息文件和谱面；`export` 默认返回 `info.yml` 和 RPE `chart.json` 的内容。`export_with_encoding` 接受 `ChartEncoding`，通过 `chart_file()` 获取所选格式的包内文件名（D397）。解压、写入资源和压缩由调用方完成，CLI 用 `urg_urc::package::extract` 安全地解压任意 zip。`urg-format-adx` 同样只接收文件名列表和读取函数，`export` 返回关卡文件夹名、`maidata.txt` 的内容和各资源在文件夹中的文件名。这样网页端也能读写内存中的压缩包（D59、D66）。
 
 ### urg-converter
+
+`Report` 只统计玩法映射。调用方完成格式写出后，可用 `FileReport::new` 把读取、变换和写出诊断与映射条目一起保存，调用 `urg_logging::Redactor` 脱敏，省略逐个音符的回放数据。JSON 序列化和 `html::render_file` 使用同一份结果，CLI 与 Web Worker 示例共用（D398）。
 
 `convert(document, target, strategy)` 把每张谱面转换到目标玩法，返回新文档和报告。报告项记录变化类别（近似、丢失、外观）、诊断和生成的对象 ID；报告的 `origins` 记录每个生成的音符来自源玩法的哪个音符（合并的取第一个，D92），`slide_points` 记录每条星星路径转成的 Drag（按路径顺序，D116），两者都不写入 JSON；调用方用导入时的 `SourceMap` 把报告定位到原文件。`html::render` 把报告写成一个独立的网页，CLI 和 `urg-wasm` 都用它。`diff::diff` 忽略对象 ID 比较两份文档，列出新增、删除和改变的条目，供 `urg diff` 使用。`transform::apply` 对谱面做 VISION 谱面变换中的左右镜像、上下镜像和旋转（D95）：圆环式按 45° 一步旋转，镜像时弧线、绕圈、折线和 Slide Code 的转向随之反转；判定线谱面支持两种镜像和半圈旋转，镜像时位置与角度取反，上下镜像把音符移到判定线另一侧。`transform::random` 按种子选一种镜像或旋转，即 VISION 中保持手法可行的随机化（D99）；`transform::shuffle` 是逐音符乱序（S-Random，D185），给每个圆环音符单独选一种镜像或旋转，同一拍和按住 Hold 期间不共用一个键；`transform::phrase_shuffle` 介于两者之间（D271），在没有音符进行中、停顿不短于 `gap` 秒（默认 `DEFAULT_PHRASE_GAP` 为 0.5 秒）的地方分段，每段整体选一种对称，段内的配置和手法与原谱完全相同，不会出现同时按同一个键；判定线谱面的分段跨所有判定线，每段的音符一起左右镜像或保持原样（D272），判定线和假音符不动；`transform::random_types` 是 VISION 趣味玩法中的随机音符类型（D188），按种子和音符 ID 给每个圆环音符随机设绝赞和保护，把判定线谱面的 Tap、Drag、Flick 随机换成三者之一；`transform::sway_lines` 是趣味玩法中的随机判定线运动（D276），给所有没有父线的判定线（以及单独的判定位置）加同一个事件层，每四拍以正弦缓动移到新的位置和角度（最多 `SWAY_SHARE` 即画布宽高的 5%、`SWAY_DEGREES` 即 8°），最后一个音符之后回到原处，子线跟随父线；`transform::dynamic_speed` 是趣味玩法中的动态流速（D277），每四拍按种子取约 0.7 到 1.4 倍（2 的正负 `DYNAMIC_OCTAVES` 即 0.5 次方以内，取到 0.05），圆环式谱面与原有的音符变速相乘、星星变速不变，判定线谱面给每条有音符的判定线加一个事件层，用恒定的速度事件补上差值，最后一个音符之后恢复原速。`transform::change_notes` 做 VISION 音符变换中的 All Break、All EX、All Touch（D96）、无头 Slide 和 Touch 转 Tap（D98），以及难度调整中的简化复杂手势（`NoteChange::Simplify`，D285：同一星星头的多条路径只留第一条，扇形改为直线，删去的路径数记在 `Applied::tracks_removed`），只改圆环式音符。规则见[跨玩法转换](../compatibility/conversion.md)。
 

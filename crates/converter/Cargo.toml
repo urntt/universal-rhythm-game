@@ -13,6 +13,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 urg-core.workspace = true
+urg-logging.workspace = true
 urg-urc.workspace = true
 
 [dev-dependencies]

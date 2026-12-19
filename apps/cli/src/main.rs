@@ -869,6 +869,9 @@ fn print_report(report: &Report) {
         eprintln!("{}{produced}", entry.diagnostic);
     }
     let summary = &report.summary;
+    if summary.source_objects == 0 && summary.target_objects == 0 {
+        return;
+    }
     eprintln!(
         "Converted {} object(s) into {}: {} exact, {} approximated, {} lost, {} cosmetic change(s).",
         summary.source_objects,
@@ -912,7 +915,14 @@ fn adapt(
 }
 
 /// Writes a conversion report as a web page when the file name ends in `.html` or `.htm`, and as JSON otherwise.
-pub(crate) fn write_report(path: &Path, input: &Path, target: Target, report: &Report) -> Result<()> {
+pub(crate) fn write_report(
+    path: &Path,
+    input: &Path,
+    target: Target,
+    report: &Report,
+    diagnostics: &[Diagnostic],
+) -> Result<()> {
+    let file = urg_converter::FileReport::new(report, diagnostics);
     let is_html = path
         .extension()
         .and_then(|extension| extension.to_str())
@@ -927,9 +937,9 @@ pub(crate) fn write_report(path: &Path, input: &Path, target: Target, report: &R
             source: &source,
             target,
         };
-        urg_converter::html::render(report, &page).into_bytes()
+        urg_converter::html::render_file(&file, &page).into_bytes()
     } else {
-        serde_json::to_vec_pretty(report)?
+        serde_json::to_vec_pretty(&file)?
     };
     std::fs::write(path, bytes).with_context(|| format!("cannot write {}", path.display()))
 }
@@ -1348,7 +1358,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 keep_source.then_some(&loaded.document),
             )?);
             if let (Some(path), Some((target, report))) = (report_path, &converted) {
-                write_report(path, input, *target, report)?;
+                write_report(path, input, *target, report, &diagnostics)?;
             }
             let report = converted.as_ref().map(|(_, report)| report);
             finish(cli, &diagnostics, report, Some(output.display().to_string()))

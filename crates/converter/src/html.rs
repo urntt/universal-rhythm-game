@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use crate::{ChangeKind, Report, Target};
+use crate::{ChangeKind, FileReport, Report, Target};
 
 /// What the page says about the conversion besides the report itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,15 +25,24 @@ body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 70rem
 h1 { font-size: 1.4rem; margin-bottom: 0.25rem; }
 p.lead { color: var(--muted); margin-top: 0; }
 table { border-collapse: collapse; width: 100%; margin: 0.5rem 0 1.5rem; }
-th, td { border-bottom: 1px solid var(--line); padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; }
+th, td { border-bottom: 1px solid var(--line); padding: 0.5rem; text-align: left; vertical-align: top; }
 th { font-weight: 600; }
-td.count { font-variant-numeric: tabular-nums; text-align: right; }
+td.count { font-variant-numeric: tabular-nums; text-align: right; }\n\
+h1, td, code { overflow-wrap: anywhere; }\n\
+h2 { font-size: 1.1rem; margin: 1.75rem 0 0; }\n\
+@media (max-width: 38rem) { body { padding: 0 0.5rem; } th, td { padding: 0.3rem; font-size: 0.85rem; } }
 code { font: 13px ui-monospace, monospace; }
 h2.lost { color: var(--lost); } h2.approximated { color: var(--approx); } h2.cosmetic { color: var(--cosmetic); }
 ";
 
 /// Writes the report as an HTML page. The same report always gives the same page.
 pub fn render(report: &Report, page: &ReportPage<'_>) -> String {
+    render_file(&FileReport::new(report, &[]), page)
+}
+
+/// Renders a saved report with the file and transformation diagnostics kept separate from playfield changes.
+pub fn render_file(report: &FileReport, page: &ReportPage<'_>) -> String {
+    let source = escape(&urg_logging::Redactor::new().redact(page.source));
     let target = match page.target {
         Target::Ring => "the ring",
         Target::Lines => "judgment lines",
@@ -42,28 +51,33 @@ pub fn render(report: &Report, page: &ReportPage<'_>) -> String {
     let mut html = String::new();
     html.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
     html.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
-    let _ = writeln!(html, "<title>Conversion report: {}</title>", escape(page.source));
+    let _ = writeln!(html, "<title>Conversion report: {}</title>", source);
     let _ = writeln!(html, "<style>\n{STYLE}</style>\n</head>\n<body>");
-    let _ = writeln!(html, "<h1>Conversion report: {}</h1>", escape(page.source));
-    let _ = writeln!(
-        html,
-        "<p class=\"lead\">Converted to {target}: {} object(s) became {}.</p>",
-        summary.source_objects, summary.target_objects
-    );
-
-    html.push_str("<table class=\"summary\">\n<tr><th>Result</th><th>Count</th></tr>\n");
-    for (label, count) in [
-        ("Carried over exactly", summary.exact),
-        ("Approximated", summary.approximated),
-        ("Lost", summary.lost),
-        ("Changed in looks only", summary.cosmetic),
-    ] {
-        let _ = writeln!(html, "<tr><td>{label}</td><td class=\"count\">{count}</td></tr>");
-    }
-    html.push_str("</table>\n");
-
-    if report.entries.is_empty() {
-        html.push_str("<p>Nothing changed.</p>\n");
+    let _ = writeln!(html, "<h1>Conversion report: {}</h1>", source);
+    if summary.source_objects == 0 && summary.target_objects == 0 && report.entries.is_empty() {
+        let _ = writeln!(
+            html,
+            "<p class=\"lead\">No playfield objects were remapped to {target}.</p>"
+        );
+    } else {
+        let _ = writeln!(
+            html,
+            "<p class=\"lead\">Converted to {target}. {} object(s) became {}.</p>",
+            summary.source_objects, summary.target_objects
+        );
+        html.push_str("<table class=\"summary\">\n<tr><th>Playfield mapping</th><th>Count</th></tr>\n");
+        for (label, count) in [
+            ("Carried over exactly", summary.exact),
+            ("Approximated", summary.approximated),
+            ("Lost", summary.lost),
+            ("Changed in looks only", summary.cosmetic),
+        ] {
+            let _ = writeln!(html, "<tr><td>{label}</td><td class=\"count\">{count}</td></tr>");
+        }
+        html.push_str("</table>\n");
+        if report.entries.is_empty() && report.diagnostics.is_empty() {
+            html.push_str("<p>No playfield changes were reported.</p>\n");
+        }
     }
     for (kind, class, heading) in [
         (ChangeKind::Lost, "lost", "Lost"),
@@ -90,6 +104,26 @@ pub fn render(report: &Report, page: &ReportPage<'_>) -> String {
                 escape(&entry.diagnostic.message),
                 escape(&entry.diagnostic.code),
                 escape(&produced.join(" "))
+            );
+        }
+        html.push_str("</table>\n");
+    }
+    if !report.diagnostics.is_empty() {
+        let count = report.diagnostics.len();
+        let _ = writeln!(html, "<h2>Read, transform and write diagnostics ({count})</h2>");
+        html.push_str("<table>\n<tr><th>Level</th><th>Where</th><th>Message</th><th>Code</th></tr>\n");
+        for diagnostic in &report.diagnostics {
+            let location = diagnostic
+                .location
+                .as_ref()
+                .map_or_else(String::new, ToString::to_string);
+            let _ = writeln!(
+                html,
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td><code>{}</code></td></tr>",
+                diagnostic.severity,
+                escape(&location),
+                escape(&diagnostic.message),
+                escape(&diagnostic.code),
             );
         }
         html.push_str("</table>\n");
@@ -146,6 +180,27 @@ mod tests {
     }
 
     #[test]
+    fn a_file_only_conversion_shows_escaped_diagnostics_and_does_not_claim_to_be_lossless() {
+        let diagnostic =
+            urg_core::Diagnostic::warning("writer.a&b", "value <&> \"song\"").at(Location::Path("x</td>".into()));
+        let file = FileReport::new(&Report::default(), &[diagnostic]);
+        let html = render_file(
+            &file,
+            &ReportPage {
+                source: "author@example.com",
+                target: Target::Lines,
+            },
+        );
+        assert!(html.contains("No playfield objects were remapped"));
+        assert!(!html.contains("0 object(s) became 0") && !html.contains("Nothing changed"));
+        assert!(!html.contains("author@example.com"));
+        assert!(html.contains("&lt;email&gt;"));
+        assert!(html.contains("writer.a&amp;b"));
+        assert!(html.contains("x&lt;/td&gt;"));
+        assert!(html.contains("value &lt;&amp;&gt; &quot;song&quot;"));
+    }
+
+    #[test]
     fn an_exact_conversion_says_so() {
         let report = Report {
             entries: Vec::new(),
@@ -161,7 +216,7 @@ mod tests {
         };
         let html = render(&report, &page());
         assert!(html.contains("3 object(s) became 3"));
-        assert!(html.contains("<p>Nothing changed.</p>"));
+        assert!(html.contains("No playfield changes were reported."));
         assert!(!html.contains("http"), "the page loads nothing");
     }
 }

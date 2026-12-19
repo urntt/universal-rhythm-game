@@ -1876,6 +1876,7 @@ dependencies = [
  "urg-core",
  "urg-format-rpe",
  "urg-format-simai",
+ "urg-logging",
  "urg-urc",
 ]
 

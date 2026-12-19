@@ -459,6 +459,20 @@ assert.match(answer.reportHtml, /maidata\.txt/);
 const reread = urg.Chart.read(answer.bytes);
 assert.equal(reread.format, "pez");
 assert.match(reread.diagnostics(), /urc\.source\.restored/);
+const binaryReport = handle(urg, {
+    bytes: rpe, target: "lines", to: "pez", pezFormat: "pbc", chart: "chart", name: "author@example.com",
+});
+assert.equal(binaryReport.ok, true, binaryReport.error);
+assert.ok(binaryReport.writeDiagnostics.some((item) => item.code === "pbc.export.time_rounded"));
+assert.deepEqual(binaryReport.report.diagnostics, binaryReport.readDiagnostics.concat(binaryReport.writeDiagnostics));
+assert.equal(binaryReport.report.entries.length, 0);
+assert.match(binaryReport.reportHtml, /pbc\.export\.time_rounded/);
+assert.doesNotMatch(binaryReport.reportHtml, /Nothing changed|0 object\(s\) became 0|author@example\.com/);
+assert.throws(() => conversion.reportFiles("example", "false"), /invalid report diagnostics/);
+const badPez = handle(urg, { bytes: rpe, to: "urc-archive", pezFormat: "pbc" });
+assert.equal(badPez.ok, false);
+assert.match(badPez.error, /pezFormat requires/);
+
 const archive = handle(urg, { bytes: rpe, to: "urc-archive" });
 assert.equal(archive.ok, true, archive.error);
 assert.equal(urg.detectFormat(archive.bytes), "urc");

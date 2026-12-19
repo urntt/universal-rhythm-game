@@ -37,6 +37,7 @@
 //! ```
 
 pub mod diff;
+mod file_report;
 pub mod html;
 mod lines_to_ring;
 mod presentation;
@@ -50,6 +51,7 @@ use thiserror::Error;
 use urg_core::{Diagnostic, Location, Severity};
 use urg_urc::{Document, ObjectId, SourceMap};
 
+pub use file_report::FileReport;
 pub use lines_to_ring::lines_to_ring;
 pub use ring_to_lines::{LANE_SPACING, LINE_Y, ring_to_lines};
 

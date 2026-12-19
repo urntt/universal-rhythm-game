@@ -537,6 +537,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "urg-core",
+ "urg-logging",
  "urg-urc",
 ]
 

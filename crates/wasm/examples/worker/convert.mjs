@@ -6,11 +6,13 @@
 //     {
 //         bytes: Uint8Array,          // the chart file or package
 //         format: "simai",            // optional; detected when missing
+//         chart: "expert",           // optional; chart ID to export when the target holds one chart
 //         level: "Song",              // optional; picks a level in an AstroDX package
 //         files: { "track.mp3": Uint8Array },  // optional; resource files picked next to a chart file
 //         target: "lines",            // optional; "ring" or "lines" converts the playfield first
 //         options: { strategy: "gameplay" },   // optional conversion options
 //         to: "pez",                  // the format to write, or "urc-archive" for a .urc file
+//         pezFormat: "pbc",           // optional; when to is "pez", use "rpe" (default), "pec", "pgr" or "pbc"
 //         keepSource: true,           // optional; stores the chart before conversion in a pez or adx package
 //         name: "song.adx",           // optional; shown in the title of the conversion report
 //     }
@@ -37,22 +39,30 @@ export function handle(urg, request) {
             readDiagnostics: JSON.parse(source.diagnostics()),
         };
         let chart = source;
+        let conversion;
         if (request.target) {
-            const conversion = keep(source.convert(request.target, JSON.stringify(request.options ?? {})));
-            answer.report = JSON.parse(conversion.report);
-            answer.reportHtml = conversion.reportHtml(request.name ?? "chart");
+            conversion = keep(source.convert(request.target, JSON.stringify(request.options ?? {})));
             chart = keep(conversion.takeChart());
+        }
+        if (request.pezFormat != null && request.to !== "pez") {
+            throw new Error("pezFormat requires a pez package");
         }
         let written;
         if (request.to === "urc-archive") {
             written = keep(chart.pack());
         } else if (request.keepSource && chart !== source) {
-            written = keep(chart.exportWithSource(request.to, source));
+            written = keep(chart.exportWithSource(request.to, source, request.chart, request.pezFormat));
         } else {
-            written = keep(chart.export(request.to));
+            written = keep(chart.export(request.to, request.chart, request.pezFormat));
         }
         answer.bytes = written.bytes;
         answer.writeDiagnostics = JSON.parse(written.diagnostics);
+        if (conversion) {
+            const diagnostics = JSON.stringify(answer.readDiagnostics.concat(answer.writeDiagnostics));
+            const files = keep(conversion.reportFiles(request.name ?? "chart", diagnostics));
+            answer.report = JSON.parse(files.json);
+            answer.reportHtml = files.html;
+        }
         return answer;
     } catch (error) {
         return { ok: false, error: String(error?.message ?? error) };

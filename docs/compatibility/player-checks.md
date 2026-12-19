@@ -24,7 +24,7 @@ cp work/simai/bg.png work/rpe/illustration.png
 
 ## 生成输出
 
-加了 `--report` 的命令会同时生成 HTML 转换报告。核对时也请保留终端里的格式写出诊断。
+加了 `--report` 的命令会同时生成 HTML 转换报告。除玩法变化外，注意核对报告中单列的格式写出诊断。
 
 ```bash
 # 原格式往返：写回原玩法，核对与原谱是否一致

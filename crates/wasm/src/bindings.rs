@@ -3002,6 +3002,23 @@ impl Conversion {
         urg_converter::html::render(&self.report, &page)
     }
 
+    /// The saved JSON and HTML reports, including additional read and write diagnostics as a JSON array.
+    /// This is available after [`Conversion::take_chart`], so the page can include the final writer's warnings.
+    #[wasm_bindgen(js_name = reportFiles)]
+    pub fn report_files(&self, source: &str, diagnostics: &str) -> Result<ReportFiles, JsError> {
+        let extra: Vec<Diagnostic> = serde_json::from_str(diagnostics)
+            .map_err(|error| JsError::new(&format!("invalid report diagnostics: {error}")))?;
+        let report = urg_converter::FileReport::new(&self.report, &extra);
+        let page = urg_converter::html::ReportPage {
+            source,
+            target: self.target,
+        };
+        Ok(ReportFiles {
+            html: urg_converter::html::render_file(&report, &page),
+            json: serde_json::to_string(&report).map_err(|error| js_error(&error.into()))?,
+        })
+    }
+
     /// The key of the source ring that plays each note of the converted chart with the ID `chart`, or the first
     /// chart, as JSON `[{"id", "zone"}]` for the `noteZones` of [`JsChart::key_judge`]: keys from 0, with `null`
     /// for a Touch in the center. Call it before [`Conversion::take_chart`].
@@ -3055,6 +3072,28 @@ impl Conversion {
             .take()
             .map(JsChart)
             .ok_or_else(|| JsError::new("the converted chart was already taken"))
+    }
+}
+
+/// The redacted reports produced by [`Conversion::report_files`].
+#[wasm_bindgen]
+pub struct ReportFiles {
+    json: String,
+    html: String,
+}
+
+#[wasm_bindgen]
+impl ReportFiles {
+    /// Playfield changes, counts and file diagnostics as JSON.
+    #[wasm_bindgen(getter)]
+    pub fn json(&self) -> String {
+        self.json.clone()
+    }
+
+    /// The self-contained, script-free HTML version of the same report.
+    #[wasm_bindgen(getter)]
+    pub fn html(&self) -> String {
+        self.html.clone()
     }
 }
 

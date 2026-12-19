@@ -74,7 +74,8 @@ JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"]
 | `chart.credits()`、`chart.creditsText()`、`chart.checkRights(use)`、`chart.notDistributable()` | 作品授权与署名（`urg_urc::rights`，D179）。`credits()` 返回署名清单 JSON：先是谱面数据 `{item: "charts"}`，再是各资源 `{item: "resource", id, kind}`，每项带 `origin`（`own`、`default` 或 `unknown`）、`rights` 和 `license_url`；`creditsText()` 返回放进谱面包的纯文本清单。`checkRights` 的 `use` 为 `{commercial, redistribute}`，返回提示数组，每项 `concern` 为 `charts_unlicensed`、`unknown`、`only_default`、`changed_no_derivatives`、`share_alike`、`non_commercial`、`not_distributable` 或 `custom_terms`。`notDistributable()` 返回打包分享时应排除的资源 ID。授权本身用 `edit` 的 `set_metadata` 和 `set_resource` 修改 |
 | `chart.convert(target, options?)` | `target` 为 `ring` 或 `lines`。`options` 是 JSON，字段与 Rust 的 `urg_converter::Options` 相同：`strategy`（`best_effort`、`strict`、`gameplay`、`presentation`）、`lanes`（`screen`、`line`）、`lane_width`、`drags`（`slide`、`tap`）、`flicks`（`break_ex`、`break`、`ex`、`tap`）、`touches`（`hover`、`line`、`converge`）、`stars`（`plain`、`spin`）、`fireworks`（`none`、`lines`）、`breaks`（`marker`、`flick`，D106）、`slide_flicks`（`none`、`head`、`end`，D278），缺少的字段取所选策略的默认值。严格转换遇到无法准确表达的内容时抛出异常 |
 | `chart.diff(other)`、`chart.diffText(other)` | 列出从 `chart` 到 `other` 的差异，忽略对象 ID，规则见[用户手册](../user-guide.md#用命令行处理谱面)中的 `urg diff`。`diff` 返回含 `entries` 和 `summary` 的 JSON，与 `urg diff --json` 相同；`diffText` 返回与 `urg diff` 相同的文本 |
-| `conversion.reportHtml(source)` | 转换报告写成独立的网页，与 `urg convert --report 报告.html` 相同；`source` 显示在标题中 |
+| `conversion.reportHtml(source)` | 仅将玩法映射报告写成独立网页，`source` 显示在标题中 |
+| `conversion.reportFiles(source, diagnostics)` | 在 `takeChart()` 并导出后仍可使用。传入文件名和读取、写出诊断合并后的 JSON 数组字符串，得到 `ReportFiles`，其 `json` 和 `html` 为两种脱敏报告的字符串。用完调用 `free()`（D398） |
 | `conversion.sourceKeys(chartId?)` | 圆环式转判定线后，每个音符在原圆环谱中的键位，JSON 数组 `[{"id", "zone"}]`，键位从 0 起，Touch 取区域编号，C 区为 `null`；传给 `keyJudge` 的 `noteZones` 即为原谱键位模式（D92）。需在 `takeChart()` 之前调用 |
 | `conversion.scorePlan(chartId?)` | 转换把原谱各音符变成了什么，JSON `{"chart", "origins", "paths"}`：`[note, source]` ID 对和每条星星路径的 Drag，交给 `keyJudge` 的 `sourceScore` 按原谱结算（D118）；判定线转圆环式时交给 `ringJudge` 的 `sourceScore`，合并成一个圆环音符的多个原谱音符各占一个 ID 对（D262）。需在 `takeChart()` 前调用 |
 | `conversion.slidePoints(chartId?)` | 圆环式转判定线后，每条星星路径转成的 Drag，JSON 数组 `[{"chart", "source", "track", "points"}]`：源星星的 ID、第几条路径（从 0 起）和按路径顺序排列的 Drag ID，交给 `keyJudge` 的 `slideGrade` 按原谱给星星评级（D116）。需在 `takeChart()` 前调用 |
@@ -291,7 +292,7 @@ VISION 的[网页嵌入](../../VISION.md#网页嵌入)计划提供 Web Component
 
 ## Web Worker 示例
 
-[`crates/wasm/examples/worker`](../../crates/wasm/examples/worker/README.md) 是一个静态网页示例：页面把谱面、可选的资源文件和转换设置发给 Web Worker，Worker 读取、转换、写出后把文件和报告传回，大谱面转换时页面不会卡住。请求和应答都是可以用 `postMessage` 复制的普通对象，格式写在 `convert.mjs` 开头；`to` 为 `urc-archive` 时写出 `.urc`，`keepSource` 对应 `exportWithSource`。`convert.mjs` 在用完后释放 `wasm-bindgen` 生成的对象，长时间运行的 Worker 不会累积占用 WebAssembly 内存。CI 的冒烟测试在 Node.js 中直接调用 `convert.mjs`，网页本身暂时没有浏览器中的自动测试。
+[`crates/wasm/examples/worker`](../../crates/wasm/examples/worker/README.md) 是一个静态网页示例：页面把谱面、可选的资源文件和转换设置发给 Web Worker，Worker 读取、转换、写出后把文件和报告传回，大谱面转换时页面不会卡住。请求和应答都是可以用 `postMessage` 复制的普通对象，格式写在 `convert.mjs` 开头；`to` 为 `urc-archive` 时写出 `.urc`，`keepSource` 对应 `exportWithSource`，`chart` 选择导出谱面，`pezFormat` 对应 `--pez-format`。指定 `target` 时，示例在写出完成后才生成 `report` 和 `reportHtml`，其中包含 `readDiagnostics` 和 `writeDiagnostics` 的脱敏副本。`convert.mjs` 在用完后释放 `wasm-bindgen` 生成的对象，长时间运行的 Worker 不会累积占用 WebAssembly 内存。CI 的冒烟测试在 Node.js 中直接调用 `convert.mjs`，网页本身暂时没有浏览器中的自动测试。
 
 ## Rust 接口
 

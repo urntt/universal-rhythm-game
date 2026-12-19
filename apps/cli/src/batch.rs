@@ -451,7 +451,9 @@ fn print_job(number: usize, count: usize, result: &JobResult) {
     for diagnostic in &result.diagnostics {
         eprintln!("    {diagnostic}");
     }
-    if let Some(summary) = &result.conversion {
+    if let Some(summary) = &result.conversion
+        && (summary.source_objects > 0 || summary.target_objects > 0)
+    {
         eprintln!(
             "    converted {} object(s) into {}: {} exact, {} approximated, {} lost, {} cosmetic change(s)",
             summary.source_objects,
@@ -646,7 +648,7 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
         // Only URC output without `--playfield` skips the converter, and so has no report to write.
         if let (Some(kind), Some((target_style, report))) = (settings.reports, &report) {
             let path = with_suffix(&target.base, kind.suffix());
-            write_report(&path, &job.input, *target_style, report)?;
+            write_report(&path, &job.input, *target_style, report, &diagnostics)?;
             report_path = Some(path.display().to_string());
         }
         Status::Written
