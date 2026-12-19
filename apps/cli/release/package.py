@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -66,6 +67,9 @@ def verify(path, name, files, binary):
     """Require each original file to occur exactly once, with its original bytes, without extracting it."""
     remaining = {f"{name}/{member}": data for member, data in files.items()}
 
+    def permissions(member):
+        return 0o755 if member == f"{name}/{binary}" else 0o644
+
     def check(member, size, read):
         expected = remaining.pop(member, None)
         if expected is None or size != len(expected) or read() != expected:
@@ -76,12 +80,13 @@ def verify(path, name, files, binary):
             for entry in archive.infolist():
                 if entry.is_dir() or not stat.S_ISREG(entry.external_attr >> 16):
                     raise ValueError(f"not a regular file: {entry.filename}")
+                if entry.create_system != 3 or stat.S_IMODE(entry.external_attr >> 16) != permissions(entry.filename):
+                    raise ValueError(f"incorrect permissions: {entry.filename}")
                 check(entry.filename, entry.file_size, lambda: archive.read(entry))
     else:
         with tarfile.open(path, "r:gz") as archive:
             for entry in archive:
-                mode = 0o755 if entry.name == f"{name}/{binary}" else 0o644
-                if not entry.isfile() or entry.mode != mode:
+                if not entry.isfile() or entry.mode != permissions(entry.name):
                     raise ValueError(f"incorrect file type or permissions: {entry.name}")
                 check(entry.name, entry.size, lambda: archive.extractfile(entry).read())
     if remaining:
@@ -89,7 +94,7 @@ def verify(path, name, files, binary):
 
 
 def publish(path, name, files, binary):
-    # A failed build or verification must never modify an earlier release or reuse a partial archive.
+    """Verify both outputs before publishing, and roll back the sidecar on an archive replacement error."""
     for output in (path, path.with_name(path.name + ".sha256")):
         if output.is_symlink() or (output.exists() and not output.is_file()):
             raise ValueError(f"expected a regular output file: {output.name}")
@@ -99,8 +104,24 @@ def publish(path, name, files, binary):
         verify(archive, name, files, binary)
         checksum = archive.with_name(archive.name + ".sha256")
         checksum.write_bytes(f"{digest(files[binary])}  {name}/{binary}\n".encode())
-        archive.replace(path)
-        checksum.replace(path.parent / checksum.name)
+        # Replacing two paths cannot be atomic. Stage the smaller checksum first so a locked sidecar leaves
+        # the archive untouched and only the checksum needs a backup when replacing the archive fails.
+        sidecar = path.parent / checksum.name
+        previous = Path(folder) / "previous.sha256"
+        if sidecar.exists():
+            shutil.copy2(sidecar, previous)
+        checksum.replace(sidecar)
+        try:
+            archive.replace(path)
+        except OSError:
+            try:
+                if previous.exists():
+                    previous.replace(sidecar)
+                else:
+                    sidecar.unlink()
+            except OSError as error:
+                raise RuntimeError("archive unchanged, checksum rollback failed; rebuild both files") from error
+            raise
 
 
 def build(target):

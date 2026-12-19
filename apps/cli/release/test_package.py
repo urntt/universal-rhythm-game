@@ -67,7 +67,9 @@ class ReleasePackage(unittest.TestCase):
                 with zipfile.ZipFile(self.zip, "w") as archive:
                     for name, data in bad:
                         entry = zipfile.ZipInfo(f"{self.name}/{name}")
-                        entry.external_attr = (stat.S_IFREG | 0o644) << 16
+                        entry.create_system = 3
+                        mode = 0o755 if name == "urg" else 0o644
+                        entry.external_attr = (stat.S_IFREG | mode) << 16
                         archive.writestr(entry, data)
                 with self.assertRaises(ValueError):
                     package.verify(self.zip, self.name, self.files, "urg")
@@ -80,6 +82,58 @@ class ReleasePackage(unittest.TestCase):
             archive.writestr(entry, b"program")
         with self.assertRaisesRegex(ValueError, "regular file"):
             package.verify(self.zip, self.name, {"urg.exe": b"program"}, "urg.exe")
+
+    def test_zip_permissions_must_match_the_release_even_when_bytes_match(self):
+        for name, mode in [("urg.exe", 0o644), ("README.txt", 0o755)]:
+            with self.subTest(name=name):
+                with zipfile.ZipFile(self.zip, "w") as archive:
+                    entry = zipfile.ZipInfo(f"{self.name}/{name}")
+                    entry.create_system = 3
+                    entry.external_attr = (stat.S_IFREG | mode) << 16
+                    archive.writestr(entry, b"same")
+                with self.assertRaisesRegex(ValueError, "permissions"):
+                    package.verify(self.zip, self.name, {name: b"same"}, "urg.exe")
+
+    def test_locked_outputs_do_not_mix_an_old_archive_and_a_new_checksum(self):
+        replace = Path.replace
+        for existing in [False, True]:
+            for locked in ["archive", "checksum"]:
+                with self.subTest(existing=existing, locked=locked), tempfile.TemporaryDirectory() as folder:
+                    archive = Path(folder) / self.tar.name
+                    checksum = archive.with_name(archive.name + ".sha256")
+                    blocked = archive if locked == "archive" else checksum
+                    if existing:
+                        archive.write_bytes(b"old archive")
+                        checksum.write_bytes(b"old checksum")
+
+                    def guarded(source, target):
+                        if target == blocked:
+                            raise PermissionError("locked")
+                        return replace(source, target)
+
+                    with patch.object(Path, "replace", guarded), self.assertRaisesRegex(PermissionError, "locked"):
+                        package.publish(archive, self.name, self.files, "urg")
+                    if existing:
+                        self.assertEqual(archive.read_bytes(), b"old archive")
+                        self.assertEqual(checksum.read_bytes(), b"old checksum")
+                        self.assertEqual(set(archive.parent.iterdir()), {archive, checksum})
+                    else:
+                        self.assertEqual(list(archive.parent.iterdir()), [])
+
+    def test_a_second_failure_during_rollback_reports_that_the_checksum_needs_rebuilding(self):
+        self.tar.write_bytes(b"old archive")
+        checksum = self.tar.with_name(self.tar.name + ".sha256")
+        checksum.write_bytes(b"old checksum")
+        replace = Path.replace
+
+        def locked(source, target):
+            if target == self.tar or source.name == "previous.sha256":
+                raise PermissionError("locked")
+            return replace(source, target)
+
+        with patch.object(Path, "replace", locked), self.assertRaisesRegex(RuntimeError, "checksum rollback failed"):
+            package.publish(self.tar, self.name, self.files, "urg")
+        self.assertEqual(self.tar.read_bytes(), b"old archive")
 
     def test_an_unusable_checksum_path_does_not_replace_the_previous_archive(self):
         self.tar.write_bytes(b"previous archive")
