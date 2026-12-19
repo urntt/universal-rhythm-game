@@ -1741,6 +1741,174 @@ fn config_presets_are_layered_under_flags() {
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("not a valid urg config file"));
 }
 
+/// Build a valid, directly readable document whose last embedded file fails ZIP integrity checks.
+fn broken_media_archive(root: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let source = samples().join("rpe/features/chart.json");
+    let manifest = root.join("document.json");
+    assert!(urg(&["import", path(&source), "-o", path(&manifest)]).status.success());
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("urc.json", options)?;
+    zip.write_all(&fs::read(manifest)?)?;
+    zip.start_file("illustration.png", options)?;
+    zip.write_all(b"new artwork")?;
+    zip.start_file("music.ogg", options)?;
+    let sound = b"this is the original music";
+    zip.write_all(sound)?;
+    let mut bytes = zip.finish()?.into_inner();
+    let at = bytes
+        .windows(sound.len())
+        .position(|s| s == sound)
+        .ok_or("missing music")?;
+    bytes[at] ^= 1;
+    let input = root.join("broken.urc");
+    fs::write(&input, bytes)?;
+    Ok(input)
+}
+
+#[test]
+fn a_damaged_song_resource_aborts_folder_and_package_exports_before_replacing_files()
+-> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let input = broken_media_archive(temp.path())?;
+    let out = temp.path().join("out");
+    let folder = out.join("broken");
+    let report = out.join("broken.report.json");
+    fs::create_dir_all(&folder)?;
+    fs::write(folder.join("chart.json"), b"old chart")?;
+    fs::write(folder.join("illustration.png"), b"old artwork")?;
+    fs::write(&report, b"old report")?;
+    for (to, suffix) in [("rpe", ""), ("pez", ".pez"), ("adx", ".adx"), ("urc", ".urc")] {
+        let target = out.join(format!("broken{suffix}"));
+        if !suffix.is_empty() {
+            fs::write(&target, b"old archive")?;
+        }
+        for extra in [&["--dry-run"][..], &[]] {
+            let mut args = vec![
+                "--json",
+                "batch",
+                "convert",
+                path(&input),
+                "--to",
+                to,
+                "-o",
+                path(&out),
+                "--reports",
+                "json",
+                "--existing",
+                "overwrite",
+            ];
+            args.extend_from_slice(extra);
+            let run = urg(&args);
+            assert_eq!(run.status.code(), Some(1), "{to} {extra:?} {}", json(&run));
+            let value = json(&run);
+            assert!(
+                value["jobs"][0]["error"]
+                    .as_str()
+                    .is_some_and(|error| error.contains("music.ogg")),
+                "{value}"
+            );
+            assert_eq!(fs::read(&report)?, b"old report");
+            assert_eq!(fs::read(folder.join("chart.json"))?, b"old chart");
+            assert_eq!(fs::read(folder.join("illustration.png"))?, b"old artwork");
+            assert_eq!(fs::read_dir(&folder)?.count(), 2);
+            if !suffix.is_empty() {
+                assert_eq!(fs::read(&target)?, b"old archive");
+            }
+        }
+    }
+    let fresh = temp.path().join("fresh");
+    let single = urg(&["convert", path(&input), "--to", "simai", "-o", path(&fresh)]);
+    assert_eq!(single.status.code(), Some(1));
+    assert!(!fresh.exists());
+    Ok(())
+}
+
+#[test]
+fn missing_archive_resources_are_warnings_in_previews_and_exports() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let input = temp.path().join("external.urc");
+    let out = temp.path().join("out");
+    let source = samples().join("rpe/features/chart.json");
+    let manifest = temp.path().join("urc.json");
+    assert!(urg(&["import", path(&source), "-o", path(&manifest)]).status.success());
+    let mut zip = zip::ZipWriter::new(fs::File::create(&input)?);
+    zip.start_file("urc.json", zip::write::SimpleFileOptions::default())?;
+    zip.write_all(&fs::read(manifest)?)?;
+    zip.finish()?;
+    for extra in [&["--dry-run"][..], &[]] {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&input),
+            "--to",
+            "pez",
+            "-o",
+            path(&out),
+        ];
+        args.extend_from_slice(extra);
+        let result = urg(&args);
+        assert!(result.status.success(), "{}", json(&result));
+        assert_eq!(
+            codes(&json(&result)["jobs"][0])
+                .iter()
+                .filter(|c| *c == "cli.missing_resource")
+                .count(),
+            2
+        );
+        assert_eq!(out.exists(), extra.is_empty());
+    }
+    let mut zip = zip::ZipArchive::new(fs::File::open(out.join("external.pez"))?)?;
+    assert_eq!(zip.len(), 2);
+    assert!(zip.by_name("chart.json").is_ok());
+    assert!(zip.by_name("info.yml").is_ok());
+    Ok(())
+}
+
+#[test]
+fn blocked_resource_destination_preserves_existing_charts_and_reports() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let source = root.join("input");
+    fs::create_dir(&source)?;
+    fs::copy(samples().join("rpe/features/chart.json"), source.join("song.json"))?;
+    fs::write(source.join("music.ogg"), b"new music")?;
+    fs::write(source.join("illustration.png"), b"new art")?;
+    let out = root.join("out");
+    let folder = out.join("song");
+    fs::create_dir_all(folder.join("music.ogg"))?;
+    let chart = folder.join("chart.json");
+    let cover = folder.join("illustration.png");
+    fs::write(&chart, b"old chart")?;
+    fs::write(&cover, b"old artwork")?;
+    for extra in [&["--dry-run"][..], &[]] {
+        let song = source.join("song.json");
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&song),
+            "--to",
+            "rpe",
+            "-o",
+            path(&out),
+            "--reports",
+            "html",
+            "--existing",
+            "overwrite",
+        ];
+        args.extend_from_slice(extra);
+        let run = urg(&args);
+        assert_eq!(run.status.code(), Some(1), "{}", json(&run));
+        assert_eq!(fs::read(&chart)?, b"old chart");
+        assert_eq!(fs::read(&cover)?, b"old artwork");
+        assert!(folder.join("music.ogg").is_dir());
+        assert!(!out.join("song.report.html").exists());
+    }
+    Ok(())
+}
+
 #[test]
 fn batch_unpack_checks_the_last_resource_in_dry_runs_and_preserves_old_files() {
     let dir = tempfile::tempdir().unwrap();

@@ -185,6 +185,88 @@ impl PendingFile<'_> {
     }
 }
 
+/// A folder overlay keeps existing files outside the plan and does not follow links below the selected root.
+/// All names must already be portable, distinct and free of file/directory conflicts.
+pub struct FolderPlan<'a> {
+    root: &'a Path,
+    existing: bool,
+    files: Vec<(String, bool)>,
+}
+
+impl<'a> FolderPlan<'a> {
+    pub fn new(root: &'a Path) -> Result<Self> {
+        let existing = entry_exists(root)?;
+        if existing && !root.is_dir() {
+            bail!("output folder {} is not a directory", root.display());
+        }
+        Ok(Self {
+            root,
+            existing,
+            files: Vec::new(),
+        })
+    }
+
+    /// Check where a file would go before any previous result has been changed.
+    pub fn add(&mut self, name: &str) -> Result<()> {
+        let path = self.root.join(name);
+        let mut parent = path.parent();
+        while let Some(dir) = parent {
+            if dir == self.root {
+                break;
+            }
+            if entry_exists(dir)? && !fs::symlink_metadata(dir)?.is_dir() {
+                bail!("{} must be a directory inside the output folder", dir.display());
+            }
+            parent = dir.parent();
+        }
+        let target = FileTarget::new(&path)?;
+        self.files.push((name.to_owned(), target.existed));
+        Ok(())
+    }
+
+    /// Use the destination filesystem for staging. No resource data ever needs to be copied a second time.
+    pub fn stage(&self) -> Result<tempfile::TempDir> {
+        let parent = if self.existing {
+            self.root
+        } else {
+            self.root
+                .parent()
+                .filter(|path| !path.as_os_str().is_empty())
+                .unwrap_or(Path::new("."))
+        };
+        fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
+        tempfile::tempdir_in(parent).with_context(|| format!("cannot stage files in {}", parent.display()))
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.files.iter().map(|(name, _)| name.as_str())
+    }
+
+    /// Publish only a complete, verified tree. Existing folders are overlaid file by file to preserve other data.
+    pub fn publish(self, staged: &Path) -> Result<()> {
+        if !self.existing {
+            if entry_exists(self.root)? {
+                bail!("{} appeared during export", self.root.display());
+            }
+            return fs::rename(staged, self.root).with_context(|| format!("cannot publish {}", self.root.display()));
+        }
+        for (name, replace) in self.files {
+            let target = self.root.join(&name);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
+            }
+            let file = tempfile::TempPath::try_from_path(staged.join(name))?;
+            let result = if replace {
+                file.persist(&target)
+            } else {
+                file.persist_noclobber(&target)
+            };
+            result.with_context(|| format!("cannot publish {}", target.display()))?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

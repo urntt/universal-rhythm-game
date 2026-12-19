@@ -14,9 +14,10 @@ use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::package::{self, DOCUMENT_FILE};
-use urg_urc::{ChartFormat, Document, Resource, SourceMap};
+use urg_urc::{ChartFormat, Document, SourceMap};
 
 use crate::output::FileTarget;
+use crate::song::Song;
 
 /// A chart format the tool reads and writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -717,64 +718,10 @@ pub fn resource_bytes(loaded: &Loaded, path: &str) -> Option<Vec<u8>> {
 
 /// Opens a `.urc` archive to read its files by the names [`package::unpack`] gives them, so that a resource is
 /// found whatever code page the archive stored its name in (D371).
-fn open_archive(path: &Path) -> Result<package::ArchiveFiles<fs::File>> {
+pub fn open_archive(path: &Path) -> Result<package::ArchiveFiles<fs::File>> {
     let file = fs::File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
     package::ArchiveFiles::open(file, package::UnpackLimits::default())
         .with_context(|| format!("cannot read {}", path.display()))
-}
-
-/// Copies the resources a document lists from `loaded` into `folder`, renaming them where `rename` says.
-fn copy_resources(
-    loaded: &Loaded,
-    document: &Document,
-    folder: &Path,
-    rename: impl Fn(&Resource) -> String,
-    diagnostics: &mut Vec<Diagnostic>,
-) -> Result<()> {
-    let mut archive = loaded.archive.as_deref().map(open_archive).transpose()?;
-    for resource in &document.resources {
-        if urg_urc::validate::check_relative_path(&resource.path).is_err() {
-            diagnostics.push(Diagnostic::warning(
-                "cli.unsafe_resource",
-                format!("skipped resource with unsafe path `{}`", resource.path),
-            ));
-            continue;
-        }
-        let target_name = rename(resource);
-        let target = folder.join(&target_name);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let copied = if let Some(archive) = archive.as_mut() {
-            match archive.read(&resource.path) {
-                Ok(bytes) => {
-                    fs::write(&target, bytes).with_context(|| format!("cannot write {}", target.display()))?;
-                    true
-                }
-                Err(_) => false,
-            }
-        } else if let Some(root) = &loaded.resource_root {
-            let source = root.join(&resource.path);
-            if source.is_file() {
-                if fs::canonicalize(&source).ok() != fs::canonicalize(&target).ok() {
-                    fs::copy(&source, &target).with_context(|| format!("cannot copy {}", source.display()))?;
-                }
-                true
-            } else {
-                // `load` has already reported this resource as missing.
-                continue;
-            }
-        } else {
-            false
-        };
-        if !copied {
-            diagnostics.push(Diagnostic::warning(
-                "cli.missing_resource",
-                format!("resource `{}` was not copied: not found", resource.path),
-            ));
-        }
-    }
-    Ok(())
 }
 
 /// Reports a request to keep source data in a format without a source entry.
@@ -792,12 +739,13 @@ pub struct ChartFile {
 }
 
 /// Export exactly the selected charts and one set of resources, without inferring a file from a folder suffix.
-/// With no output, check all names and run each adapter without writing.
+/// Dry runs check all names and run each adapter without writing.
 pub fn save_chart_folder(
     loaded: &Loaded,
     document: &Document,
     format: Format,
-    output: Option<&Path>,
+    output: &Path,
+    dry_run: bool,
     charts: Vec<ChartFile>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<()> {
@@ -807,58 +755,13 @@ pub fn save_chart_folder(
     } else {
         Default::default()
     };
-    check_folder_names(document, charts.iter().map(|file| file.name.as_str()), &names)?;
-    // Finish every export before replacing any existing difficulty. A dry run can discard each result immediately.
-    let mut files = Vec::with_capacity(charts.len());
+    let mut generated = Vec::with_capacity(charts.len());
     for ChartFile { chart, name } in charts {
         let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
         diagnostics.extend(exported.diagnostics);
-        if let Some(folder) = output {
-            files.push((folder.join(name), exported.bytes));
-        }
+        generated.push((name, if dry_run { Vec::new() } else { exported.bytes }));
     }
-    if let Some(folder) = output {
-        let targets = files
-            .iter()
-            .map(|(path, _)| FileTarget::check(path, loaded))
-            .collect::<Result<Vec<_>>>()?;
-        for (target, (_, bytes)) in targets.into_iter().zip(&files) {
-            target.stage(true)?.publish(bytes)?;
-        }
-        copy_resources(
-            loaded,
-            document,
-            folder,
-            |resource| names.get(&resource.id).unwrap_or(&resource.path).clone(),
-            diagnostics,
-        )?;
-    }
-    Ok(())
-}
-
-/// Distinct resources may share a source path, but two different files cannot occupy one destination.
-fn check_folder_names<'a>(
-    document: &'a Document,
-    charts: impl IntoIterator<Item = &'a str>,
-    names: &'a std::collections::BTreeMap<String, String>,
-) -> Result<()> {
-    let mut resources = std::collections::BTreeMap::new();
-    for resource in &document.resources {
-        if urg_urc::validate::check_relative_path(&resource.path).is_err() {
-            continue;
-        }
-        let name = names.get(&resource.id).unwrap_or(&resource.path).as_str();
-        if let Some(previous) = resources.insert(name, resource.path.as_str())
-            && previous != resource.path
-        {
-            bail!(
-                "resources `{previous}` and `{}` would both be written to `{name}`",
-                resource.path
-            );
-        }
-    }
-    package::check_entry_names(charts.into_iter().chain(resources.into_keys()))?;
-    Ok(())
+    Song::plan(loaded, document, generated, &names, diagnostics)?.folder(loaded, output, dry_run)
 }
 
 /// Writes a document in `format` to `output`. A path ending in `.urc`, `.json` or `.txt` is a single file; `-` is
@@ -881,10 +784,11 @@ pub fn save(
             chart,
             source,
             destination.pez_format.unwrap_or_default(),
+            false,
         );
     }
     if format == Format::Adx {
-        return save_adx(loaded, document, output, chart, source);
+        return save_adx(loaded, document, output, chart, source, false);
     }
     let mut diagnostics = Vec::new();
     if source.is_some() {
@@ -935,10 +839,9 @@ pub fn save(
                     .stage(true)?
                     .publish(&package::document_to_json(document)?)?;
             } else {
-                FileTarget::check(&output.join(DOCUMENT_FILE), loaded)?
-                    .stage(true)?
-                    .publish(&package::document_to_json(document)?)?;
-                copy_resources(loaded, document, output, |r| r.path.clone(), &mut diagnostics)?;
+                let generated = vec![(DOCUMENT_FILE.to_owned(), package::document_to_json(document)?)];
+                Song::plan(loaded, document, generated, &Default::default(), &mut diagnostics)?
+                    .folder(loaded, output, false)?;
             }
         }
         Format::Pez | Format::Adx => unreachable!("written by save_pez and save_adx"),
@@ -955,108 +858,60 @@ pub fn save(
                     chart,
                     name: destination.chart_file().to_owned(),
                 };
-                save_chart_folder(loaded, document, format, Some(output), vec![file], &mut diagnostics)?;
+                save_chart_folder(loaded, document, format, output, false, vec![file], &mut diagnostics)?;
             }
         }
     }
     Ok(diagnostics)
 }
 
-/// Writes a Phira package: a `.pez` archive when `output` ends in `.pez` or is `-`, and an unpacked folder
-/// otherwise.
-fn save_pez(
+/// Export a Phira package, either as an archive or as loose files.
+pub fn save_pez(
     loaded: &Loaded,
     document: &Document,
     output: &Path,
     chart: Option<String>,
     source: Option<&Document>,
     encoding: urg_format_pez::ChartEncoding,
+    dry_run: bool,
 ) -> Result<Vec<Diagnostic>> {
     let exported = urg_format_pez::export_with_encoding(document, &urg_urc::ExportOptions { chart }, encoding)?;
     let mut diagnostics = exported.diagnostics;
-    let archive = is_stdio(output) || has_extension(output, "pez");
-    let temp = tempfile::tempdir()?;
-    let folder = if archive {
-        temp.path().join("package")
-    } else {
-        output.to_owned()
-    };
-    if !archive {
-        FileTarget::check(&folder.join(encoding.chart_file()), loaded)?;
-        FileTarget::check(&folder.join(urg_format_pez::INFO_FILE), loaded)?;
-        if source.is_some() {
-            FileTarget::check(&folder.join(urg_urc::source::SOURCE_FILE), loaded)?;
-        }
-    }
-    fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
-    copy_resources(
-        loaded,
-        document,
-        &folder,
-        |resource| resource.path.clone(),
-        &mut diagnostics,
-    )?;
-    fs::write(folder.join(encoding.chart_file()), &exported.chart)?;
-    fs::write(folder.join(urg_format_pez::INFO_FILE), &exported.info)?;
+    let mut generated = vec![
+        (encoding.chart_file().to_owned(), exported.chart),
+        (urg_format_pez::INFO_FILE.to_owned(), exported.info),
+    ];
     if let Some(source) = source {
         let stored = stored_source(
             source,
             document,
             |resource| resource.path.clone(),
             Some(&exported.chart_id),
-            &[
-                (encoding.chart_file(), &exported.chart),
-                (urg_format_pez::INFO_FILE, &exported.info),
-            ],
+            &generated,
         )?;
-        fs::write(folder.join(urg_urc::source::SOURCE_FILE), stored)?;
+        generated.push((urg_urc::source::SOURCE_FILE.to_owned(), stored));
     }
-    if archive {
-        write_archive(&folder, output, loaded)?;
+    let song = Song::plan(loaded, document, generated, &Default::default(), &mut diagnostics)?;
+    if is_stdio(output) || has_extension(output, "pez") {
+        song.archive(loaded, output, "", dry_run)?;
+    } else {
+        song.folder(loaded, output, dry_run)?;
     }
     Ok(diagnostics)
 }
 
-/// Writes an AstroDX package: an `.adx` archive when `output` ends in `.adx` or is `-`, and otherwise a folder
-/// that holds the level folder.
-fn save_adx(
+/// Export an AstroDX package. All files share the level folder, inside or outside a ZIP.
+pub fn save_adx(
     loaded: &Loaded,
     document: &Document,
     output: &Path,
     chart: Option<String>,
     source: Option<&Document>,
+    dry_run: bool,
 ) -> Result<Vec<Diagnostic>> {
     let exported = urg_format_adx::export(document, &urg_urc::ExportOptions { chart })?;
     let mut diagnostics = exported.diagnostics;
-    let archive = is_stdio(output) || has_extension(output, "adx");
-    let temp = tempfile::tempdir()?;
-    let folder = if archive {
-        temp.path().join("package")
-    } else {
-        output.to_owned()
-    };
-    let level = folder.join(&exported.folder);
-    if !archive {
-        FileTarget::check(&level.join(urg_format_simai::folder::CHART_FILE), loaded)?;
-        if source.is_some() {
-            FileTarget::check(&level.join(urg_urc::source::SOURCE_FILE), loaded)?;
-        }
-    }
-    fs::create_dir_all(&level).with_context(|| format!("cannot create {}", level.display()))?;
-    copy_resources(
-        loaded,
-        document,
-        &level,
-        |resource| {
-            exported
-                .resource_names
-                .get(&resource.id)
-                .cloned()
-                .unwrap_or_else(|| resource.path.clone())
-        },
-        &mut diagnostics,
-    )?;
-    fs::write(level.join(urg_format_simai::folder::CHART_FILE), &exported.maidata)?;
+    let mut generated = vec![(urg_format_simai::folder::CHART_FILE.to_owned(), exported.maidata)];
     if let Some(source) = source {
         let stored = stored_source(
             source,
@@ -1065,16 +920,19 @@ fn save_adx(
                 exported
                     .resource_names
                     .get(&resource.id)
-                    .cloned()
-                    .unwrap_or_else(|| resource.path.clone())
+                    .unwrap_or(&resource.path)
+                    .clone()
             },
             None,
-            &[(urg_format_simai::folder::CHART_FILE, &exported.maidata)],
+            &generated,
         )?;
-        fs::write(level.join(urg_urc::source::SOURCE_FILE), stored)?;
+        generated.push((urg_urc::source::SOURCE_FILE.to_owned(), stored));
     }
-    if archive {
-        write_archive(&folder, output, loaded)?;
+    let song = Song::plan(loaded, document, generated, &exported.resource_names, &mut diagnostics)?;
+    if is_stdio(output) || has_extension(output, "adx") {
+        song.archive(loaded, output, &format!("{}/", exported.folder), dry_run)?;
+    } else {
+        song.folder(loaded, &output.join(&exported.folder), dry_run)?;
     }
     Ok(diagnostics)
 }
@@ -1086,7 +944,7 @@ fn stored_source(
     document: &Document,
     path_of: impl Fn(&urg_urc::Resource) -> String,
     chart: Option<&str>,
-    files: &[(&str, &[u8])],
+    files: &[(String, Vec<u8>)],
 ) -> Result<Vec<u8>> {
     let mut source = source.clone();
     for resource in &mut source.resources {
@@ -1094,43 +952,9 @@ fn stored_source(
             resource.path = path_of(written);
         }
     }
-    Ok(urg_urc::source::store(&source, chart, files)?)
-}
-
-/// A ZIP needs a seekable writer. Stage it next to a file destination, or spool it for standard output.
-fn write_archive(folder: &Path, output: &Path, loaded: &Loaded) -> Result<()> {
-    if is_stdio(output) {
-        use std::io::Seek;
-        let mut file = tempfile::tempfile()?;
-        zip_folder(folder, &mut file)?;
-        file.rewind()?;
-        let mut stdout = std::io::stdout().lock();
-        std::io::copy(&mut file, &mut stdout)
-            .and_then(|_| stdout.flush())
-            .context("cannot write to standard output")?;
-    } else {
-        FileTarget::check(output, loaded)?
-            .stage(true)?
-            .publish_with(|file| zip_folder(folder, file))?;
-    }
-    Ok(())
-}
-
-/// Writes every file under `folder` into a zip archive, at the top level of the archive.
-fn zip_folder(folder: &Path, writer: impl Write + std::io::Seek) -> Result<()> {
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
-        .unix_permissions(0o644);
-    let files = files_in(folder)?;
-    if let Some(path) = files.unreadable.first() {
-        anyhow::bail!("cannot pack {}: its name is not valid UTF-8", path.display());
-    }
-    package::check_entry_names(files.names.iter().map(String::as_str))?;
-    let mut zip = zip::ZipWriter::new(writer);
-    for name in files.names {
-        zip.start_file(name.as_str(), options)?;
-        std::io::copy(&mut fs::File::open(folder.join(&name))?, &mut zip)?;
-    }
-    zip.finish()?;
-    Ok(())
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect();
+    Ok(urg_urc::source::store(&source, chart, &files)?)
 }

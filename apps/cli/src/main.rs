@@ -11,6 +11,7 @@ mod judge;
 mod load;
 mod naming;
 mod output;
+mod song;
 mod update;
 
 use std::collections::HashSet;

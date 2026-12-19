@@ -669,13 +669,15 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
             loaded,
             &document,
             destination.to,
-            (!settings.dry_run).then_some(output.as_path()),
+            output,
+            settings.dry_run,
             charts,
             &mut diagnostics,
         )?;
     } else if settings.dry_run {
         FileTarget::check(output, loaded)?;
-        diagnostics.extend(check_archive(&document, destination)?);
+        let source = settings.keep_source.then_some(&loaded.document);
+        diagnostics.extend(check_archive(loaded, &document, destination, output, source)?);
     } else {
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
@@ -706,18 +708,26 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
 }
 
 /// Check each archive format without creating files.
-fn check_archive(document: &urg_urc::Document, destination: Destination) -> Result<Vec<Diagnostic>> {
-    let options = urg_urc::ExportOptions::default();
+fn check_archive(
+    loaded: &Loaded,
+    document: &urg_urc::Document,
+    destination: Destination,
+    output: &Path,
+    source: Option<&urg_urc::Document>,
+) -> Result<Vec<Diagnostic>> {
     match destination.to {
         Format::Pez => {
             let encoding = destination.pez_format.unwrap_or_default();
-            Ok(urg_format_pez::export_with_encoding(document, &options, encoding)?.diagnostics)
+            crate::load::save_pez(loaded, document, output, None, source, encoding, true)
         }
-        Format::Adx => Ok(urg_format_adx::export(document, &options)?.diagnostics),
+        Format::Adx => crate::load::save_adx(loaded, document, output, None, source, true),
         Format::Urc => {
             package::check_pack(document, None)?;
             package::document_to_json(document)?;
-            Ok(Vec::new())
+            if let Some(archive) = &loaded.archive {
+                package::inspect(archive, UnpackLimits::default())?;
+            }
+            Ok(source.map(|_| crate::load::source_not_kept()).into_iter().collect())
         }
         _ => bail!("{} is not an archive", destination.to.name()),
     }

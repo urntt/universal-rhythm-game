@@ -775,6 +775,17 @@ impl<R: Read + Seek> ArchiveFiles<R> {
         self.read_limited(name, self.limits.max_entry_size)
     }
 
+    /// Streams an entry to a writer without allocating a buffer as large as the resource.
+    /// The declared length, actual length and ZIP checksum are checked. Stage the destination until this returns
+    /// successfully, since the last read can fail after some bytes have reached the writer.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::read`] and any write error, with the entry name as context.
+    pub fn copy_to(&mut self, name: &str, destination: &mut impl Write) -> Result<(), PackageError> {
+        self.copy_limited(name, self.limits.max_entry_size, destination)
+    }
+
     /// Reads a file with a tighter size limit, for instance a manifest in an archive of large media files.
     /// The declared length is checked before allocating space or decompressing the file.
     ///
@@ -782,6 +793,12 @@ impl<R: Read + Seek> ArchiveFiles<R> {
     ///
     /// Returns the errors of [`Self::read`], or [`PackageError::TooLarge`] for an entry larger than `max_bytes`.
     pub fn read_limited(&mut self, name: &str, max_bytes: u64) -> Result<Vec<u8>, PackageError> {
+        let mut bytes = Vec::new();
+        self.copy_limited(name, max_bytes, &mut bytes)?;
+        Ok(bytes)
+    }
+
+    fn copy_limited(&mut self, name: &str, max_bytes: u64, destination: &mut impl Write) -> Result<(), PackageError> {
         let Some((_, index, relative)) = self.files.iter().find(|(file, _, _)| file == name) else {
             return Err(PackageError::Io {
                 path: PathBuf::from(name),
@@ -792,7 +809,7 @@ impl<R: Read + Seek> ArchiveFiles<R> {
             max_entry_size: self.limits.max_entry_size.min(max_bytes),
             ..self.limits
         };
-        read_entry(&mut self.zip, *index, relative, limits)
+        copy_entry(&mut self.zip, *index, relative, limits, destination)
     }
 }
 
@@ -1063,6 +1080,16 @@ mod tests {
         let mut files = ArchiveFiles::open(io::Cursor::new(&bytes), UnpackLimits::default()).unwrap();
         assert_eq!(files.names(), ["Song/info.yml", "Song/res/song.ogg"]);
         assert_eq!(files.read("Song/res/song.ogg").unwrap(), b"audio");
+        let mut song = Vec::new();
+        files.copy_to("Song/res/song.ogg", &mut song).unwrap();
+        assert_eq!(song, b"audio");
+        let full = files.copy_to("Song/res/song.ogg", &mut &mut [0_u8; 2][..]).unwrap_err();
+        assert!(matches!(&full, PackageError::Io { source, .. } if source.kind() == io::ErrorKind::WriteZero));
+        assert!(full.to_string().contains("song.ogg"));
+        assert!(matches!(
+            files.copy_to("missing", &mut io::sink()),
+            Err(PackageError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound
+        ));
         assert!(matches!(files.read("Song/"), Err(PackageError::Io { .. })));
         let tight = UnpackLimits {
             max_entries: 1,
