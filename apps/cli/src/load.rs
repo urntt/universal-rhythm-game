@@ -16,6 +16,8 @@ use urg_format_simai::Simai;
 use urg_urc::package::{self, DOCUMENT_FILE};
 use urg_urc::{ChartFormat, Document, Resource, SourceMap};
 
+use crate::output::FileTarget;
+
 /// A chart format the tool reads and writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Format {
@@ -610,7 +612,11 @@ pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
 /// Returns an error when `level` is given for anything but an AstroDX package, or names none of its levels, and
 /// whenever [`load`] does.
 pub fn load_level(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<Loaded> {
-    let loaded = load_any(path, format, level)?;
+    let mut loaded = load_any(path, format, level)?;
+    if matches!(loaded.format, Format::Pez | Format::Adx) && !is_stdio(path) && path.is_file() {
+        // The extracted files live under a temporary root. Protect the original archive as well.
+        loaded.input_files.push(path.to_owned());
+    }
     if level.is_some() && loaded.format != Format::Adx {
         bail!(
             "--level only applies to AstroDX packages, and {} is {}",
@@ -812,9 +818,12 @@ pub fn save_chart_folder(
         }
     }
     if let Some(folder) = output {
-        fs::create_dir_all(folder)?;
-        for (path, bytes) in files {
-            fs::write(&path, bytes).with_context(|| format!("cannot write {}", path.display()))?;
+        let targets = files
+            .iter()
+            .map(|(path, _)| FileTarget::check(path, loaded))
+            .collect::<Result<Vec<_>>>()?;
+        for (target, (_, bytes)) in targets.into_iter().zip(&files) {
+            target.stage(true)?.publish(bytes)?;
         }
         copy_resources(
             loaded,
@@ -910,6 +919,7 @@ pub fn save(
     match format {
         Format::Urc => {
             if has_extension(output, "urc") {
+                FileTarget::check(output, loaded)?;
                 if let Some(archive) = &loaded.archive {
                     // Unpack resources to a temporary folder first so they can be packed again.
                     let temp = tempfile::tempdir()?;
@@ -921,9 +931,13 @@ pub fn save(
                     diagnostics.extend(package::pack(document, &root, output)?);
                 }
             } else if is_file {
-                fs::write(output, package::document_to_json(document)?)?;
+                FileTarget::check(output, loaded)?
+                    .stage(true)?
+                    .publish(&package::document_to_json(document)?)?;
             } else {
-                package::write_folder(document, output)?;
+                FileTarget::check(&output.join(DOCUMENT_FILE), loaded)?
+                    .stage(true)?
+                    .publish(&package::document_to_json(document)?)?;
                 copy_resources(loaded, document, output, |r| r.path.clone(), &mut diagnostics)?;
             }
         }
@@ -933,7 +947,9 @@ pub fn save(
                 let adapter = format.adapter().context("no adapter")?;
                 let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
                 diagnostics.extend(exported.diagnostics);
-                fs::write(output, &exported.bytes).with_context(|| format!("cannot write {}", output.display()))?;
+                FileTarget::check(output, loaded)?
+                    .stage(true)?
+                    .publish(&exported.bytes)?;
             } else {
                 let file = ChartFile {
                     chart,
@@ -965,6 +981,13 @@ fn save_pez(
     } else {
         output.to_owned()
     };
+    if !archive {
+        FileTarget::check(&folder.join(encoding.chart_file()), loaded)?;
+        FileTarget::check(&folder.join(urg_format_pez::INFO_FILE), loaded)?;
+        if source.is_some() {
+            FileTarget::check(&folder.join(urg_urc::source::SOURCE_FILE), loaded)?;
+        }
+    }
     fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
     copy_resources(
         loaded,
@@ -989,7 +1012,7 @@ fn save_pez(
         fs::write(folder.join(urg_urc::source::SOURCE_FILE), stored)?;
     }
     if archive {
-        write_archive(&folder, &temp, output)?;
+        write_archive(&folder, output, loaded)?;
     }
     Ok(diagnostics)
 }
@@ -1013,6 +1036,12 @@ fn save_adx(
         output.to_owned()
     };
     let level = folder.join(&exported.folder);
+    if !archive {
+        FileTarget::check(&level.join(urg_format_simai::folder::CHART_FILE), loaded)?;
+        if source.is_some() {
+            FileTarget::check(&level.join(urg_urc::source::SOURCE_FILE), loaded)?;
+        }
+    }
     fs::create_dir_all(&level).with_context(|| format!("cannot create {}", level.display()))?;
     copy_resources(
         loaded,
@@ -1045,7 +1074,7 @@ fn save_adx(
         fs::write(level.join(urg_urc::source::SOURCE_FILE), stored)?;
     }
     if archive {
-        write_archive(&folder, &temp, output)?;
+        write_archive(&folder, output, loaded)?;
     }
     Ok(diagnostics)
 }
@@ -1068,17 +1097,21 @@ fn stored_source(
     Ok(urg_urc::source::store(&source, chart, files)?)
 }
 
-/// Zips `folder` into `output`, or to standard output when `output` is `-`, going through a file in `temp`.
-fn write_archive(folder: &Path, temp: &tempfile::TempDir, output: &Path) -> Result<()> {
-    let zipped = temp.path().join("package.zip");
-    zip_folder(folder, fs::File::create(&zipped)?)?;
+/// A ZIP needs a seekable writer. Stage it next to a file destination, or spool it for standard output.
+fn write_archive(folder: &Path, output: &Path, loaded: &Loaded) -> Result<()> {
     if is_stdio(output) {
+        use std::io::Seek;
+        let mut file = tempfile::tempfile()?;
+        zip_folder(folder, &mut file)?;
+        file.rewind()?;
         let mut stdout = std::io::stdout().lock();
-        std::io::copy(&mut fs::File::open(&zipped)?, &mut stdout)
+        std::io::copy(&mut file, &mut stdout)
             .and_then(|_| stdout.flush())
             .context("cannot write to standard output")?;
     } else {
-        fs::copy(&zipped, output).with_context(|| format!("cannot write {}", output.display()))?;
+        FileTarget::check(output, loaded)?
+            .stage(true)?
+            .publish_with(|file| zip_folder(folder, file))?;
     }
     Ok(())
 }

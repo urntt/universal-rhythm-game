@@ -17,7 +17,7 @@ use crate::load::{
     save, save_chart_folder, simai_chart_in,
 };
 use crate::naming::NameTemplate;
-use crate::output::{ReportPath, entry_exists, path_key};
+use crate::output::{FileTarget, entry_exists, path_key};
 use crate::{PlayfieldArg, adapt, describe, write_report};
 
 /// What to do when an output path already exists.
@@ -653,7 +653,7 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
     let pending = target
         .report
         .as_deref()
-        .map(|path| ReportPath::check(path, &job.input, loaded))
+        .map(|path| FileTarget::report(path, loaded))
         .transpose()?;
     let pending = pending
         .filter(|_| !settings.dry_run)
@@ -674,6 +674,7 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
             &mut diagnostics,
         )?;
     } else if settings.dry_run {
+        FileTarget::check(output, loaded)?;
         diagnostics.extend(check_archive(&document, destination)?);
     } else {
         if let Some(parent) = output.parent() {

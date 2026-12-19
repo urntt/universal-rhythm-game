@@ -168,6 +168,23 @@ impl JudgeArgs {
         Ok(())
     }
 
+    /// Reject aliases before playing a run, since playing can write a recording as well as a frame.
+    pub fn check_outputs(&self, loaded: &crate::load::Loaded, frame: Option<&Path>) -> Result<()> {
+        let frame = frame.filter(|path| !is_stdio(path));
+        for path in self.record.as_deref().into_iter().chain(frame) {
+            let output = crate::output::FileTarget::check(path, loaded)?;
+            if let Some(inputs) = &self.inputs
+                && !is_stdio(inputs)
+            {
+                output.distinct(inputs)?;
+            }
+        }
+        if let (Some(record), Some(frame)) = (&self.record, frame) {
+            crate::output::FileTarget::new(frame)?.distinct(record)?;
+        }
+        Ok(())
+    }
+
     /// Judges a run of `chart` on its judgment lines when `is_lines` is `Some(true)`, on its ring when it is
     /// `Some(false)` and on the first of the two it has when it is `None`, and writes the inputs it judged to
     /// `--record`.
@@ -308,7 +325,9 @@ impl JudgeArgs {
             return Ok(());
         };
         let text = serde_json::to_string_pretty(inputs)? + "\n";
-        std::fs::write(path, text).with_context(|| format!("cannot write {}", path.display()))
+        crate::output::FileTarget::new(path)?
+            .stage(true)?
+            .publish(text.as_bytes())
     }
 
     const fn schemes(&self) -> ring::Schemes {

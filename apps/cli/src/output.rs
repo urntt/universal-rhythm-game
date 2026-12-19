@@ -48,59 +48,63 @@ pub fn entry_exists(path: &Path) -> Result<bool> {
     }
 }
 
-/// A report whose inputs have already been checked. Creating this value never writes files.
-pub struct ReportPath<'a> {
+/// A regular file destination. Planning never writes or truncates a file.
+pub struct FileTarget<'a> {
     path: &'a Path,
     key: PathBuf,
     existed: bool,
 }
 
-impl<'a> ReportPath<'a> {
-    /// Check actual source files, including a folder's selected chart and any audio or artwork it references.
-    pub fn check(path: &'a Path, input: &Path, loaded: &Loaded) -> Result<Self> {
+impl<'a> FileTarget<'a> {
+    pub fn new(path: &'a Path) -> Result<Self> {
         let existed = entry_exists(path)?;
-        if existed && !fs::symlink_metadata(path)?.is_file() {
-            bail!("report path {} must be a regular file", path.display());
+        if existed {
+            let meta = fs::symlink_metadata(path)?;
+            if !meta.is_file() || meta.permissions().readonly() {
+                bail!("output {} must be a writable regular file", path.display());
+            }
         }
-        let report = Self {
+        Ok(Self {
             path,
             key: path_key(path)?,
             existed,
-        };
-        if !is_stdio(input) && !input.is_dir() {
-            report.distinct(input)?;
-        }
+        })
+    }
+
+    /// Check the selected chart, its container, metadata and referenced resources.
+    pub fn check(path: &'a Path, loaded: &Loaded) -> Result<Self> {
+        let output = Self::new(path)?;
         for file in &loaded.input_files {
-            report.distinct(file)?;
+            output.distinct(file)?;
         }
         if let Some(root) = &loaded.resource_root {
             for resource in &loaded.document.resources {
                 if urg_urc::validate::check_relative_path(&resource.path).is_ok() {
-                    report.distinct(&root.join(&resource.path))?;
+                    output.distinct(&root.join(&resource.path))?;
                 }
             }
         }
-        Ok(report)
+        Ok(output)
+    }
+
+    pub fn report(path: &'a Path, loaded: &Loaded) -> Result<Self> {
+        Self::check(path, loaded).with_context(|| format!("cannot use report path {}", path.display()))
     }
 
     /// Files cannot be parents of one another. Existing hard links may have unrelated path names.
-    fn distinct(&self, file: &Path) -> Result<()> {
+    pub fn distinct(&self, file: &Path) -> Result<()> {
         let key = path_key(file)?;
         if self.key.starts_with(&key)
             || key.starts_with(&self.key)
             || (self.existed && file.try_exists()? && same_file::is_same_file(self.path, file)?)
         {
-            bail!(
-                "report {} conflicts with chart or resource {}",
-                self.path.display(),
-                file.display()
-            );
+            bail!("output {} conflicts with {}", self.path.display(), file.display());
         }
         Ok(())
     }
 
     /// A report may live alongside a song in the exported folder. Reserve the exact names the adapters write.
-    pub fn check_output(
+    pub fn check_report_output(
         &self,
         output: &Path,
         destination: Destination,
@@ -138,17 +142,17 @@ impl<'a> ReportPath<'a> {
         Ok(())
     }
 
-    /// Check the report folder is writable before saving the chart. The temporary file is dropped on error.
-    pub fn stage(self, overwrite: bool) -> Result<PendingReport<'a>> {
+    /// Stage beside the destination for a same-filesystem rename. Drop removes an unpublished file.
+    pub fn stage(self, overwrite: bool) -> Result<PendingFile<'a>> {
         let parent = self
             .path
             .parent()
             .filter(|dir| !dir.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        fs::create_dir_all(parent).with_context(|| format!("cannot create report folder {}", parent.display()))?;
+        fs::create_dir_all(parent).with_context(|| format!("cannot create output folder {}", parent.display()))?;
         let file =
-            NamedTempFile::new_in(parent).with_context(|| format!("cannot stage report in {}", parent.display()))?;
-        Ok(PendingReport {
+            NamedTempFile::new_in(parent).with_context(|| format!("cannot stage output in {}", parent.display()))?;
+        Ok(PendingFile {
             path: self.path,
             file,
             replace: overwrite && self.existed,
@@ -156,23 +160,27 @@ impl<'a> ReportPath<'a> {
     }
 }
 
-/// A report is published only after all conversion diagnostics are available.
-pub struct PendingReport<'a> {
+/// A staged output, ready for its contents.
+pub struct PendingFile<'a> {
     pub path: &'a Path,
     file: NamedTempFile,
     replace: bool,
 }
 
-impl PendingReport<'_> {
-    pub fn publish(mut self, bytes: &[u8]) -> Result<()> {
-        self.file.write_all(bytes)?;
+impl PendingFile<'_> {
+    pub fn publish(self, bytes: &[u8]) -> Result<()> {
+        self.publish_with(|file| Ok(file.write_all(bytes)?))
+    }
+
+    pub fn publish_with(mut self, write: impl FnOnce(&mut fs::File) -> Result<()>) -> Result<()> {
+        write(self.file.as_file_mut()).with_context(|| format!("cannot write {}", self.path.display()))?;
         self.file.flush()?;
         let result = if self.replace {
             self.file.persist(self.path)
         } else {
             self.file.persist_noclobber(self.path)
         };
-        result.with_context(|| format!("cannot write report {}", self.path.display()))?;
+        result.with_context(|| format!("cannot publish {}", self.path.display()))?;
         Ok(())
     }
 }
@@ -185,7 +193,7 @@ mod tests {
     fn an_unexpected_file_appearing_during_conversion_is_preserved() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("report.json");
-        let pending = ReportPath {
+        let pending = FileTarget {
             path: &path,
             key: path_key(&path)?,
             existed: false,
@@ -203,7 +211,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("report.html");
         fs::write(&path, b"previous report")?;
-        let pending = ReportPath {
+        let pending = FileTarget {
             path: &path,
             key: path_key(&path)?,
             existed: true,

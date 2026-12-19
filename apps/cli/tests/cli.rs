@@ -343,6 +343,134 @@ fn report_named_html_is_written_as_a_page() {
 }
 
 #[test]
+fn file_outputs_cannot_replace_their_chart_or_recorded_inputs() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let chart = root.join("song.json");
+    let media = root.join("music.ogg");
+    let inputs = root.join("inputs.json");
+    let frame = root.join("frame.svg");
+    let original = fs::read(samples().join("rpe/features/chart.json"))?;
+    fs::write(&chart, &original)?;
+    fs::write(&media, b"original music")?;
+    fs::write(&inputs, b"[]")?;
+    let cases = [
+        vec!["convert", path(&chart), "--to", "pgr", "-o", path(&chart)],
+        vec!["import", path(&chart), "-o", path(&chart)],
+        vec!["frame", path(&chart), "--at", "2", "-o", path(&media)],
+        vec!["judge", path(&chart), "--record", path(&chart)],
+        vec![
+            "judge",
+            path(&chart),
+            "--record",
+            path(&inputs),
+            "--inputs",
+            path(&inputs),
+        ],
+        vec![
+            "frame",
+            path(&chart),
+            "--at",
+            "2",
+            "--inputs",
+            path(&inputs),
+            "-o",
+            path(&inputs),
+        ],
+        vec![
+            "frame",
+            path(&chart),
+            "--at",
+            "2",
+            "--record",
+            path(&frame),
+            "-o",
+            path(&frame),
+        ],
+    ];
+    for args in cases {
+        let run = urg(&args);
+        assert_eq!(run.status.code(), Some(1), "{args:?} {run:?}");
+        assert!(String::from_utf8_lossy(&run.stderr).contains("conflict"));
+        assert_eq!(fs::read(&chart)?, original);
+        assert_eq!(fs::read(&media)?, b"original music");
+        assert_eq!(fs::read(&inputs)?, b"[]");
+        assert!(!frame.exists());
+    }
+    let sibling = root.join("sibling.json");
+    fs::write(&sibling, b"replace this result")?;
+    assert!(
+        urg(&["convert", path(&chart), "--to", "pgr", "-o", path(&sibling)])
+            .status
+            .success()
+    );
+    assert!(urg(&["validate", path(&sibling)]).status.success());
+    Ok(())
+}
+
+#[test]
+fn package_conversions_keep_the_archive_they_read_even_with_overwrite() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let source = samples().join("rpe/features/chart.json");
+    for to in ["pez", "adx", "urc"] {
+        let archive = root.join(format!("same.{to}"));
+        let run = urg(&["convert", path(&source), "--to", to, "-o", path(&archive)]);
+        assert!(run.status.success(), "{run:?}");
+        let original = fs::read(&archive)?;
+        for extra in [&["--dry-run"][..], &[]] {
+            let mut args = vec![
+                "--json",
+                "batch",
+                "convert",
+                path(&archive),
+                "--to",
+                to,
+                "-o",
+                path(root),
+                "--name",
+                "same",
+                "--existing",
+                "overwrite",
+            ];
+            args.extend_from_slice(extra);
+            let run = urg(&args);
+            assert_eq!(run.status.code(), Some(1), "{args:?} {}", json(&run));
+            assert!(
+                json(&run)["jobs"][0]["error"]
+                    .as_str()
+                    .is_some_and(|e| e.contains("conflict"))
+            );
+            assert_eq!(fs::read(&archive)?, original);
+        }
+        let run = urg(&["convert", path(&archive), "--to", to, "-o", path(&archive)]);
+        assert_eq!(run.status.code(), Some(1));
+        assert_eq!(fs::read(&archive)?, original);
+    }
+    Ok(())
+}
+
+#[test]
+fn unpacked_song_outputs_distinguish_shared_music_from_the_chart() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let input = temp.path().join("source.json");
+    let out = temp.path();
+    let chart = out.join("chart.json");
+    let music = out.join("music.ogg");
+    fs::copy(samples().join("rpe/features/chart.json"), &input)?;
+    fs::write(&music, b"keep this audio")?;
+    let first = urg(&["convert", path(&input), "--to", "rpe", "-o", path(out)]);
+    assert!(first.status.success(), "{first:?}");
+    assert_eq!(fs::read(&music)?, b"keep this audio");
+    let before = fs::read(&chart)?;
+    let collision = urg(&["convert", path(&chart), "--to", "pgr", "-o", path(out)]);
+    assert_eq!(collision.status.code(), Some(1));
+    assert_eq!(fs::read(&chart)?, before);
+    assert_eq!(fs::read(&music)?, b"keep this audio");
+    Ok(())
+}
+
+#[test]
 fn report_must_not_replace_the_input_or_one_of_its_resources() -> std::io::Result<()> {
     let temp = tempfile::tempdir()?;
     let input = temp.path().join("input");

@@ -917,7 +917,7 @@ fn adapt(
 
 /// Writes a conversion report as a web page when the file name ends in `.html` or `.htm`, and as JSON otherwise.
 pub(crate) fn write_report(
-    pending: output::PendingReport<'_>,
+    pending: output::PendingFile<'_>,
     input: &Path,
     target: Target,
     report: &Report,
@@ -1102,6 +1102,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let visuals = frame_visuals(mods.as_deref())?;
             let times = frame_times(*at, *until, *fps)?;
             let loaded = load_level(input, *format, level.as_deref())?;
+            run.check_outputs(&loaded, Some(output))?;
             let settings = conversion.settings(None, None)?;
             let mut diagnostics = loaded.diagnostics.clone();
             let (mut document, report) = match playfield {
@@ -1206,7 +1207,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             if is_stdio(output) {
                 print!("{svg}");
             } else {
-                std::fs::write(output, svg).with_context(|| format!("cannot write {}", output.display()))?;
+                output::FileTarget::new(output)?.stage(true)?.publish(svg.as_bytes())?;
             }
             finish(cli, &diagnostics, report.as_ref(), Some(output.display().to_string()))
         }
@@ -1225,6 +1226,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 bail!("--end-weight scores a ring chart played on judgment lines; it needs --playfield lines");
             }
             let loaded = load_level(input, *format, level.as_deref())?;
+            run.check_outputs(&loaded, None)?;
             let settings = conversion.settings(None, None)?;
             let mut diagnostics = loaded.diagnostics.clone();
             let (mut document, report) = match playfield {
@@ -1352,8 +1354,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let mut diagnostics = loaded.diagnostics.clone();
             diagnostics.extend(settings.mods().apply(&mut document, destination.to)?);
             let pending = if let (Some(path), Some(_)) = (report_path, &converted) {
-                let report = output::ReportPath::check(path, input, &loaded)?;
-                report.check_output(output, *destination, &document, *keep_source)?;
+                let report = output::FileTarget::report(path, &loaded)?;
+                report
+                    .check_report_output(output, *destination, &document, *keep_source)
+                    .context("report path conflicts with the export")?;
                 Some(report.stage(true)?)
             } else {
                 None
