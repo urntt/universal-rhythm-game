@@ -12,7 +12,7 @@ Universal Rhythm Game（URG）是一个开发中的跨平台谱面播放器与�
 
 首个内部版本（M1）的功能已经完成，正在推进 M2，尚未发布可下载的版本。Cargo 工作区已经建立，命令行工具 `urg` 可以读取、校验、分析、打包和批量转换 URC、Simai、MA2、RPE、PEC、Phigros 官方谱面和 Phira 二进制谱面（PBC），以及 Phira 和 AstroDX 谱面包，安装方法见[用户手册](docs/user-guide.md#用命令行处理谱面)。构建和测试命令见[开发指南](docs/development/README.md)。如果构建或运行时收到[安全软件告警](docs/development/security-alerts.md)，请暂停使用相关文件并保留记录。
 
-按[开发路线](VISION.md#开发路线)，我们将先规划 URC 的完整架构。[首个内部版本（M1）](VISION.md#m1-功能范围)优先实现 Simai 和 RPE 所需的部分，用独立 Rust 库和命令行工具（CLI）离线验证原格式往返与双向转换，再用现有播放器核对导出结果。
+按[开发路线](VISION.md#开发路线)，我们将先规划 URC 的完整架构。[首个内部版本（M1）](VISION.md#m1-功能范围)优先实现 Simai 和 RPE 所需的部分，用独立 Rust 库和命令行工具（CLI）离线验证原格式往返与双向转换，再用现有播放器核对导出结果。仓库提供一套[离线核对包生成工具](docs/compatibility/player-checks.md)，可生成带校准音轨的样谱和原谱、读回结果的定格对照图。
 
 [工具链公开预览版（M2）](VISION.md#m2-工具链公开预览)将同时提供 Rust 库、供网页调用的 WebAssembly 谱面处理库，以及 Windows、Linux 和 macOS 的预编译 CLI。M2 要求完整支持 Simai 和 RPE 的常规功能，并公开复杂特性的已知限制。谱师可以在[批量转换前预演](docs/user-guide.md#批量转换前预演)，先检查哪些内容会发生变化。
 
@@ -91,7 +91,7 @@ Universal Rhythm Game (URG) is a cross-platform rhythm chart player and editor i
 
 The features of the first internal milestone (M1) are done and work on M2 is under way. No downloadable release has been published yet. The Cargo workspace is in place, and the `urg` command-line tool can read, validate, analyze, pack and batch-convert URC, Simai, MA2, RPE, PEC, official Phigros and Phira binary (PBC) charts and Phira and AstroDX packages. See the [user guide](docs/user-guide.md#work-with-charts-on-the-command-line) for installation. See the [development guide](docs/development/README.md) (in Chinese) for build and test commands. If your [security software flags a file](docs/development/security-alerts.md) during a build or run, stop using the file and keep the alert details.
 
-Our [roadmap](VISION.md#开发路线) (Simplified Chinese) starts with the overall URC architecture. The [first internal milestone (M1)](VISION.md#m1-功能范围) focuses on the features Simai and RPE need. We will use standalone Rust libraries and a command-line tool (CLI) to test round trips and two-way conversion offline, then check the exported charts in existing players.
+Our [roadmap](VISION.md#开发路线) (Simplified Chinese) starts with the overall URC architecture. The [first internal milestone (M1)](VISION.md#m1-功能范围) focuses on the features Simai and RPE need. We will use standalone Rust libraries and a command-line tool (CLI) to test round trips and two-way conversion offline, then check the exported charts in existing players. The repository includes an [offline player check kit builder](docs/compatibility/player-checks.md) (in Chinese) that pairs the charts with calibration tracks and renders the originals alongside their reimported versions.
 
 The [first public toolchain preview (M2)](VISION.md#m2-工具链公开预览) will include Rust libraries, a WebAssembly chart processing library for web apps, and prebuilt CLI binaries for Windows, Linux, and macOS. M2 requires full support for common Simai and RPE features and a public list of known limitations for complex features. Chart creators can [preview a batch conversion](docs/user-guide.md#preview-a-batch-conversion) to see what will change before writing files.
 

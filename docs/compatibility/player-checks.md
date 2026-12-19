@@ -1,57 +1,43 @@
 # 播放器实测清单
 
-> 状态：暂定（D71）。本页是[项目交接](../handoff.md#下一步从哪里继续)第 3 步的操作清单，需要维护者在真实播放器上完成。
+> 状态暂定（D71、D404）。以下两张手写样谱已通过 URG 的自动检查。Phira、MajdataPlay 和 AstroDX 的实际运行结果仍待记录。
 
-自动化测试只能确认 URG 按格式说明和参考实现的读法读回同一张谱面，不能确认播放器的画面和手感。本页列出用现有样谱生成输出、放进播放器核对的步骤，以及每项要看什么。核对结果写回各格式的兼容说明，必要时修改[兼容性清单](README.md)中的等级。
+## 生成核对包
 
-## 准备
+在仓库根目录运行，需 Rust 和 Python 3.9 及以上版本。下列命令适用于 Windows PowerShell，输出目录必须尚不存在。其他平台使用 `python3` 和 `target/debug/urg`。已安装 `urg` 时可以跳过第一行，去掉第二行的 `--urg target/debug/urg.exe`。
 
-1. 安装 `urg`，见[用户手册](../user-guide.md#用命令行处理谱面)。
-2. 样谱不带音频和曲绘，播放器通常要求有音频。复制样谱文件夹，放进一段足够长的音频和一张图片，文件名按各格式的约定：
-
-```bash
-mkdir -p work out
-cp -r tests/samples/simai/features work/simai
-cp -r tests/samples/rpe/features work/rpe
-# 两分钟的静音和一张纯色图片，内容不影响核对
-ffmpeg -f lavfi -i anullsrc=r=44100:cl=stereo -t 120 work/simai/track.mp3
-ffmpeg -f lavfi -i color=c=gray:s=1280x720 -frames:v 1 work/simai/bg.png
-cp work/simai/track.mp3 work/rpe/music.ogg
-cp work/simai/bg.png work/rpe/illustration.png
+```powershell
+cargo build --locked -p urg-cli
+python -B tests/player-checks/build.py --urg target/debug/urg.exe -o target/player-checks
 ```
 
-`work/rpe/music.ogg` 的扩展名与内容不符，若播放器拒绝，用 `ffmpeg` 另转一份 Ogg 音频。
+用浏览器打开 `target/player-checks/index.html`。需要换设备时复制整个目录，收到压缩包后先完整解压。核对页、谱面、参考图和音频均在本地。浏览器不能播放 Ogg Vorbis 时，可用“打开音频”找到对应文件，另用支持该编码的播放器试听。
 
-## 生成输出
+1. 在左侧或手机顶部选择一个项目。点击标记，在同一时间对照原谱与导出后重新读回的谱面。两张定格图均由 URG 在标记前 80 毫秒绘制。点图片上方的放大按钮查看原尺寸。网格可关闭。
+2. 点播放，或循环试听当前标记的前后片段。左声道每拍一次，变速点音高升高。右声道标记原谱中不同的真实音符起点，同一时刻多押只响一次。假音符、Hold 尾和滑动路径中的追加判定不另响。时间轴显示这些标记，定格图只在选定的检查点切换。
+3. 打开对应播放器，分别检查原谱和转换后的文件。Phira 与 AstroDX 导入谱面包，MajdataPlay 使用含音乐和图片的完整目录。各份样谱标题相同的情况较多，建议分开测试，核对文件名。不要覆盖已有的个人曲目。
+4. 在“播放器实测”中填写播放器、版本和四项观察。未完成的项目可留为“未测”。导出 JSON 前先检查备注和设备信息是否含有私人内容。
 
-加了 `--report` 的命令会同时生成 HTML 转换报告。除玩法变化外，注意核对报告中单列的格式写出诊断。
+### 文件对应关系
 
-```bash
-# 原格式往返：写回原玩法，核对与原谱是否一致
-urg convert work/rpe --to pez -o out/rpe.pez
-urg convert work/simai --to adx -o out/simai.adx
-urg convert work/simai --to simai -o out/simai-again
+| 目的 | `out/` 里的文件或文件夹 | 播放器 |
+| --- | --- | --- |
+| RPE 原玩法与三种其他编码 | `rpe.pez`、`rpe-pec.pez`、`rpe-pgr.pez`、`rpe-pbc.pez` | Phira |
+| Simai 原玩法 | `simai.adx`、`simai-again/` | AstroDX、MajdataPlay |
+| 圆环式转判定线式 | `simai-best.pez`、`simai-gameplay.pez`、`simai-presentation.pez` | Phira |
+| 判定线式转圆环式 | `rpe-ring.adx`、`rpe-ring/` | AstroDX、MajdataPlay |
 
-# 圆环式转判定线式，三种策略各一份（D23、D39）
-urg convert work/simai --to pez -o out/simai-best.pez --report out/simai-best.html
-urg convert work/simai --to pez -o out/simai-gameplay.pez --strategy gameplay --report out/simai-gameplay.html
-urg convert work/simai --to pez -o out/simai-presentation.pez --strategy presentation --report out/simai-presentation.html
+`work/` 是带音频和网格的原谱副本，`reports/` 是 11 份 HTML 报告。展开页面中的自动核对详情可以看到转换命令，以核对包根目录为工作目录。对照时不要加 `--keep-source`，以免 URG 恢复附带的原谱。自动检查结果写入 `checks.json`，校验清单为 `SHA256SUMS`。素材来源和生成方法见[工具说明](../../tests/player-checks/README.md)。
 
-# 判定线式转圆环式（D25）
-urg convert work/rpe --to adx -o out/rpe-ring.adx --report out/rpe-ring.html
-urg convert work/rpe --to simai -o out/rpe-ring --report out/rpe-ring-simai.html
+### 已经核对的内容
 
-# 同一张谱面使用其他编码，直接输出带资源的 Phira 谱面包（D397）
-urg convert work/rpe --to pez --pez-format pec -o out/rpe-pec.pez --report out/rpe-pec.html
-urg convert work/rpe --to pez --pez-format pgr -o out/rpe-pgr.pez --report out/rpe-pgr.html
-urg convert work/rpe --to pez --pez-format pbc -o out/rpe-pbc.pez --report out/rpe-pbc.html
-```
-
-四个 `rpe*.pez` 谱面包均可直接交给 Phira 测试。它们的音频和曲绘相同，内嵌的谱面编码不同。检查目标格式的读回结果时不要加 `--keep-source`，否则 URG 会优先恢复原始谱面。
+- Simai 第 0 拍在 0.500 秒，第 18 拍从 120 变为 150 BPM。原谱有 31 个不同起点，包括第 10 拍的 1、5 同押。第 11 拍的分支星星等一拍再出发，最后的 Hold 从 11.900 秒持续至 13.400 秒。自动按键在 5 号键重叠处给出一次 Great 2，其余 37 项为 Critical Perfect。
+- RPE 的偏移为 120 毫秒，第 16 拍从 160 变为 200 BPM。7 个真实音符的起点均能匹配。第 7 拍是假 Tap，官方格式会去掉它。最后一个 Tap 在 6.620 秒从下方到达。PBC 把 2.1825 秒的 Drag 写到 2.183 秒，相差 0.5 毫秒。
+- 自动检查还核对了长按结束时间、RPE 音符位置与方向、转换后的键位、导出包内文件名和素材字节。它不能证明其他播放器的渲染、音画同步和手感。
 
 ## 核对项目
 
-每一项记录播放器名称、版本、所用文件和结果（一致、可以接受的差异、错误）。
+下表列出通用检查项。烟花、贴图、Slide Code 等项目需要另备包含相应特性的样谱。没有看到的效果不要标为已验证。
 
 ### 判定线式（Phira）
 
@@ -63,7 +49,7 @@ urg convert work/rpe --to pez --pez-format pbc -o out/rpe-pbc.pez --report out/r
 | 音符属性 | 大小、流速倍率、`yOffset`、可见时间、不透明度、假音符不计入判定；大小只加宽音符，信息文件开启 `noteUniformScale` 时也加高（D335） |
 | 判定线长度 | 没有贴图的判定线长度：RPE 4000 个画布单位，官方谱面 5175，PEC 5278.5，PBC 按谱面设置，再乘谱面包的 `lineLength` / 6（D333、D334）；官方谱面在非 3:2 屏幕上按屏幕高度量，占屏幕宽度的比例会与 `urg frame` 的图片不同 |
 | 扩展事件与控制曲线 | 缩放、颜色、文字、倾斜；`alphaControl` 等控制曲线 |
-| PEC、官方谱面、PBC | 除判定线长度外，与同一张谱面的 RPE 输出逐项相同；PBC 尤其注意流速和 Hold 长度 |
+| PEC、官方谱面、PBC | 对照 RPE 输出和对应报告。PEC 与官方格式缺少父线，官方格式还会移除假音符并换算变速。PBC 尤其注意时间取整、流速和 Hold 长度 |
 
 ### 圆环式（MajdataPlay、AstroDX）
 
@@ -86,6 +72,8 @@ urg convert work/rpe --to pez --pez-format pbc -o out/rpe-pbc.pez --report out/r
 
 ## 记录结果
 
-- 发现差异时，先确认是播放器的行为还是 URG 的问题：用同一份输出在另一个播放器或同一播放器的另一个版本上对比。
+- 页面将原始记录保存在当前浏览器。文件模式、隐私窗口、清理浏览数据或移动目录可能影响保存。关闭前导出 JSON 备份。导入时按项目与导出文件内容核对，已有记录包括草稿都会保留。任一记录不匹配时整批不导入。页面不上传记录。
+- 在四项观察都已选择且播放器和版本已填写时，进度才加一。实测发现问题也计入完成数，以红点标出。
+- 发现差异时，用同一份输出在另一个播放器或同一播放器的另一个版本上对比，定位差异来源。
 - URG 的问题写成 GitHub Issue，附上命令、输出文件和播放器版本。修复时按[开发规范](../../AGENTS.md#测试)补充回归测试。
 - 核对通过的项目写进对应格式的兼容说明，去掉“尚未用播放器核对”的说明，并在[兼容性清单](README.md)中更新等级。

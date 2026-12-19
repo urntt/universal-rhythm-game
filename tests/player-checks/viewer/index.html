@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self' file:; style-src 'self' file:;
+        img-src 'self' file:; media-src 'self' file:; base-uri 'none'; form-action 'none'">
+    <title>播放器核对 · Universal Rhythm Game</title>
+    <link rel="stylesheet" href="style.css">
+    <script type="application/json" id="results">{{CHECK_DATA}}</script>
+    <script src="reviews.js" defer></script>
+    <script src="app.js" defer></script>
+</head>
+<body>
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+        <symbol id="play" viewBox="0 0 24 24"><path d="M6 4L20 12L6 20Z" fill="currentColor"/></symbol>
+        <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5V19M16 5V19" stroke-width="4"/></symbol>
+        <symbol id="download" viewBox="0 0 24 24"><path d="M4 15V20H20V15M12 3V15M7 10L12 15L17 10"/></symbol>
+        <symbol id="upload" viewBox="0 0 24 24"><path d="M4 15V20H20V15M12 3V15M7 8L12 3L17 8"/></symbol>
+        <symbol id="speaker" viewBox="0 0 24 24">
+            <path d="M3 9H7L12 5V19L7 15H3ZM16 9Q19 12 16 15M19 6Q25 12 19 18"/>
+        </symbol>
+        <symbol id="silent" viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3ZM16 9L22 15M22 9L16 15"/></symbol>
+        <symbol id="link" viewBox="0 0 24 24"><path d="M6 18L18 6M8 6H18V16"/></symbol>
+        <symbol id="check" viewBox="0 0 24 24"><path d="M4 12L10 18L20 6"/></symbol>
+        <symbol id="focus" viewBox="0 0 24 24">
+            <path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/>
+        </symbol>
+        <symbol id="back" viewBox="0 0 24 24"><path d="M15 5L8 12L15 19"/></symbol>
+        <symbol id="next" viewBox="0 0 24 24"><path d="M9 5L16 12L9 19"/></symbol>
+        <symbol id="loop" viewBox="0 0 24 24"><path d="M4 11V8H20L16 4M20 13V16H4L8 20"/></symbol>
+        <symbol id="ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/></symbol>
+        <symbol id="lines" viewBox="0 0 24 24"><path d="M2 18H22M4 9H9M14 14H20M10 5H16"/></symbol>
+    </svg>
+    <header class="mast">
+        <div class="identity">
+            <svg viewBox="0 0 36 36" class="logo" aria-hidden="true">
+                <rect width="36" height="36" rx="10" fill="#3155e5"/>
+                <path d="M9 13V21Q9 24 12 24T15 21V8M21 16V28M27 9V22"
+                    fill="none" stroke="white" stroke-width="3.6" stroke-linecap="round"/>
+                <circle cx="21" cy="9" r="2" fill="#bdf862"/>
+            </svg>
+            <b>URG</b><span>播放器核对</span>
+            <small id="version"></small>
+        </div>
+        <div class="actions">
+            <button class="quiet" id="import-button"><svg><use href="#upload"/></svg>导入记录</button>
+            <input type="file" id="import-file" accept="application/json,.json" hidden>
+            <button class="primary" id="export-button"><svg><use href="#download"/></svg>导出记录</button>
+        </div>
+    </header>
+
+    <div class="workspace">
+        <aside>
+            <div class="progress-title"><b>实测进度</b><output id="count"></output></div>
+            <progress id="progress" value="0" aria-label="实测进度"></progress>
+            <label class="mobile" for="pick">选择谱面</label>
+            <select id="pick" class="mobile"></select>
+            <nav id="list" aria-label="核对项目"></nav>
+            <div class="aside-foot">
+                <span id="storage"></span>
+                <a href="NOTICE.txt" target="_blank" rel="noopener">素材与许可 ↗</a>
+            </div>
+        </aside>
+
+        <main>
+            <noscript>请启用 JavaScript 查看核对结果。转换文件在 out 目录，静态报告在 reports 目录。</noscript>
+            <section class="heading">
+                <div>
+                    <div class="context" id="context"></div>
+                    <h1 id="title"></h1>
+                    <p id="filename"></p>
+                </div>
+                <div class="actions">
+                    <a id="report" class="button" target="_blank" rel="noopener">
+                        转换报告<svg><use href="#link"/></svg>
+                    </a>
+                    <a id="package" class="button primary"><svg><use href="#download"/></svg><span></span></a>
+                </div>
+            </section>
+
+            <section class="comparison" aria-label="谱面对照">
+                <div class="panes">
+                    <figure>
+                        <figcaption>
+                            <span><i>A</i>原谱 <b id="from"></b></span>
+                            <a id="zoom-a" aria-label="在新标签页查看原谱 SVG" target="_blank" rel="noopener">
+                                <svg><use href="#focus"/></svg>
+                            </a>
+                        </figcaption>
+                        <div class="screen"><img id="left" alt="原谱在 URG 的定格图"></div>
+                    </figure>
+                    <figure>
+                        <figcaption>
+                            <span><i>B</i>读回 <b id="to"></b></span>
+                            <a id="zoom-b" aria-label="在新标签页查看导出后 SVG" target="_blank" rel="noopener">
+                                <svg><use href="#focus"/></svg>
+                            </a>
+                        </figcaption>
+                        <div class="screen"><img id="right" alt="目标谱面重新导入 URG 后的定格图"></div>
+                    </figure>
+                </div>
+                <div class="captions">
+                    <span id="timestamp"></span>
+                    <label><input type="checkbox" id="grid" checked>定位网格</label>
+                </div>
+                <div class="transport">
+                    <audio id="audio" preload="metadata"></audio>
+                    <button id="toggle" aria-label="播放"><svg><use href="#play"/></svg></button>
+                    <div class="clock"><output id="clock">0.000</output><span id="duration"></span></div>
+                    <div class="meter">
+                        <canvas width="1200" height="80" id="wave" aria-hidden="true"></canvas>
+                        <input id="seek" type="range" min="0" step="0.001" value="0" aria-label="音频时间">
+                    </div>
+                    <button id="mute" aria-label="静音" aria-pressed="false" title="仅静音当前核对页">
+                        <svg><use href="#speaker"/></svg>
+                    </button>
+                    <button id="repeat" aria-pressed="false" title="重复播放当前标记前后的一小段">
+                        <svg><use href="#loop"/></svg>循环
+                    </button>
+                </div>
+                <div class="stereo">
+                    <span>耳机左声道 · 拍点</span><span>右声道 · 原谱音符起点</span>
+                    <a id="music" target="_blank" rel="noopener">打开音频 ↗</a>
+                </div>
+                <div class="cues">
+                    <button id="prev" aria-label="上一个标记"><svg><use href="#back"/></svg></button>
+                    <div id="cues" role="group" aria-label="定格标记"></div>
+                    <button id="next-cue" aria-label="下一个标记"><svg><use href="#next"/></svg></button>
+                </div>
+                <div class="hint" aria-live="polite">
+                    <strong id="beat"></strong><span id="hint"></span>
+                </div>
+            </section>
+
+            <section class="automatic">
+                <h2><span class="ok"><svg><use href="#check"/></svg></span>URG 自动核对</h2>
+                <div id="metrics"></div>
+                <details>
+                    <summary>查看判定、时间与格式诊断</summary>
+                    <p id="notes"></p>
+                    <ul id="warnings"></ul>
+                    <code id="command"></code>
+                    <div class="links">
+                        <a id="source" target="_blank" rel="noopener">原谱文件 ↗</a>
+                        <a href="checks.json" target="_blank" rel="noopener">自动核对数据 ↗</a>
+                        <a href="SHA256SUMS" download>文件校验和 ↓</a>
+                    </div>
+                </details>
+            </section>
+
+            <section class="manual">
+                <div class="manual-heading">
+                    <h2>播放器实测</h2><span id="status"></span>
+                </div>
+                <p id="instruction"></p>
+                <div class="fields">
+                    <label>播放器<input id="player" placeholder="播放器名称"></label>
+                    <label>版本<input id="player-version" placeholder="版本或构建号"></label>
+                    <label>设备与系统<input id="device" placeholder="可选"></label>
+                </div>
+                <div id="ratings"></div>
+                <label class="observation">观察记录
+                    <textarea id="memo" rows="3" placeholder="记录差异、发生时刻与复现条件"></textarea>
+                </label>
+                <div class="save-row">
+                    <span id="saved" role="status"></span>
+                    <button id="advance">下一项<svg><use href="#next"/></svg></button>
+                </div>
+            </section>
+            <footer>Universal Rhythm Game · <a href="NOTICE.txt" target="_blank" rel="noopener">原创样谱与校准素材</a></footer>
+        </main>
+    </div>
+    <div id="feedback" role="status" hidden></div>
+</body>

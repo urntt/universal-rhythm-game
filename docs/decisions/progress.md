@@ -10,6 +10,7 @@
 - [URS 1 资源包](../specifications/urs/README.md)与 [URP 插件包](../specifications/urp/README.md)的规范草案和 JSON Schema（D213）。
 - 固定种子的随机损坏测试（`tests/tests/robustness.rs`）。
 - 编辑后往返测试（`tests/tests/edit_round_trip.rs`）。
+- [播放器实测核对包](../compatibility/player-checks.md)可生成带节拍与音符提示的 11 份输出、报告和定格图。尚待外部播放器实测（D404）。
 - 转换后 URC 保留源玩法（D21）。
 - CI 中的 `cargo-llvm-cov` 覆盖率报告。
 - `fuzz/` 中的 `cargo-fuzz` 目标（含谱面包，D61）与每周运行的 Fuzz 工作流。

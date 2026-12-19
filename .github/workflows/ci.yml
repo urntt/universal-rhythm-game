@@ -41,6 +41,11 @@ jobs:
         run: cargo nextest run --workspace --locked
       - name: Doc tests
         run: cargo test --workspace --doc --locked
+      - name: Check player fixtures and exported charts
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo build --locked -p urg-cli
+          python3 -B tests/player-checks/test_build.py
       - name: Benchmarks run once
         if: matrix.os == 'ubuntu-latest'
         # Criterion runs each benchmark a single time under `cargo test`, so the generated charts keep converting.
@@ -96,6 +101,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Test offline review records
+        run: |
+          node --check tests/player-checks/viewer/app.js
+          node --test tests/player-checks/reviews.test.cjs
       - name: Smoke test
         run: node crates/wasm/tests/smoke.mjs target/wasm-pkg tests/samples
 

@@ -48,6 +48,8 @@ cargo install --locked --path apps/cli
 
 下面的命令用仓库 `tests/samples/` 里的样谱演示，换成自己的谱面路径即可。
 
+如果想用同一批样谱比较不同播放器，可以[生成离线核对包](compatibility/player-checks.md#生成核对包)。打开包里的 `index.html`，选择导出格式和拍位。左声道标记节拍，右声道标记原谱的真实音符起点。两张图都由 URG 绘制。请把 `out/` 里的谱面包或完整曲目文件夹交给对应播放器，实测后再填写结果。页面只在本机保存记录，关闭前建议导出 JSON 备份。
+
 **把 Simai 谱面转成 RPE，并用浏览器查看报告。** 终端会逐项列出变化，最后一行是汇总，`report.html` 里有同样的内容和原谱中的位置：
 
 ```bash
@@ -699,7 +701,9 @@ Add `--json` to any command for JSON output. The exit status is 0 on success, 1 
 
 ### Conversion examples
 
-The commands below use the sample charts in the repository's `tests/samples/`; replace the paths with your own charts.
+The commands below use the sample charts in the repository's `tests/samples/`. Replace the paths with your own charts.
+
+To compare the same samples across players, [build the offline player check kit](compatibility/player-checks.md#生成核对包) (in Chinese). Open `index.html` in the kit and select an export and a beat. The left channel marks beats and the right channel marks playable note starts in the original chart. URG renders both images. Open the package or complete song folder under `out/` in the target player before recording your observations. The page keeps records locally. Export a JSON backup before closing it.
 
 **Convert a Simai chart to RPE and read the report in a browser.** The terminal lists each change and ends with a summary; `report.html` holds the same entries with their places in the original chart:
 

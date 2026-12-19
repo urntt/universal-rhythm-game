@@ -37,6 +37,20 @@ CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式�
 
 如果安全软件拦截构建产物，请暂停运行相关文件，按[安全软件告警排查](security-alerts.md)核对文件、工具链与构建阶段。
 
+## 播放器核对包
+
+在 Windows 的干净副本中用 Rust 1.100.1、Python 3.14.3 和 Node.js 22.21.0 验证。生成与自动检查用 Python 标准库，最后两项用 Node.js。Linux CI 验证生成与记录处理。如何放入外部播放器、核对拍点与填写记录见[播放器实测清单](../compatibility/player-checks.md)。
+
+```powershell
+cargo build --locked -p urg-cli
+python -B tests/player-checks/build.py --urg target/debug/urg.exe -o target/player-checks
+python -B tests/player-checks/test_build.py
+node --check tests/player-checks/viewer/app.js
+node --test tests/player-checks/reviews.test.cjs
+```
+
+第二行生成的目录必须尚不存在。第三行另在临时目录构建并核对，支持通过 `URG_BIN` 指定其他 CLI。设置 `URG_CHECKS_JSON` 为生成的 `checks.json` 路径后，最后一行还会对照实际目录检查菜单是否有遗漏。校准信号的独立解码检查和再生成见[工具说明](../../tests/player-checks/README.md#重新生成音轨)。
+
 ## 更新 URC Schema
 
 修改 `crates/urc` 或 `crates/core` 中会序列化的类型后，重新生成 Schema 并检查差异：

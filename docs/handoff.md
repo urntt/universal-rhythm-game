@@ -9,7 +9,7 @@
 | [M1 功能范围](../VISION.md#m1-功能范围) | URC 模型与序列化、时间系统、Simai、RPE、资源打包解包、原格式往返、跨玩法转换（严格与尽力）、校验、错误定位、转换报告、CLI 的 `info`、`validate`、`import`、`export`、`convert`、`pack`、`unpack` 均已实现 |
 | [M1 验收的四条路径](../VISION.md#m1-验收标准) | 均有自动化测试，见[跨玩法转换](compatibility/conversion.md#验证) |
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md)、[PEC](compatibility/pec.md)、[Phigros 官方谱面](compatibility/pgr.md)、[Phira 二进制谱面](compatibility/pbc.md)、[MA2](compatibility/ma2.md)、[Phira 谱面包](compatibility/pez.md) 和 [AstroDX 谱面包](compatibility/adx.md)兼容说明 |
-| 尚未开始 | 用现有播放器核对导出结果、真实复杂样谱 |
+| 尚待实测 | 已有[离线核对包](compatibility/player-checks.md)，仍需外部播放器观察与有授权的真实复杂样谱 |
 | 规范与验证 | JSON Schema、属性测试、往返测试、模糊测试和基准测试见[已实现功能索引](decisions/progress.md#规范与测试)。 |
 | M2 已开始的部分 | 制谱、回放、判定、曲库、插件、命令行与 WebAssembly 等库和工具的实现，见[按功能分组的记录](decisions/progress.md)。 |
 
@@ -32,12 +32,13 @@
 - 转换、导入导出、帧预览和录制共用源文件检查，单文件写入先暂存，原封不动复用同一份音乐仍可行（D401）。
 - 转换预演和实写都能区分缺失与损坏的媒体，URC 资源流式复制，文件夹及 PEZ、ADX 输出在校验后发布（D402）。
 - 批量解包覆盖已有文件夹时，预演与实写先核对原包和目标路径，避免已知冲突时改写其他内容（D403）。
+- [离线播放器核对包](compatibility/player-checks.md)可生成 11 份输出、报告和 104 张定格图。两条音轨的 98 个起音均已解码核对，外部播放器表现待实测（D404）。
 
 ## 下一步从哪里继续
 
 1. 按[待确认事项](decisions/review.md)分批核对暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
 2. 收集真实复杂样谱，确认来源与授权后放入 `tests/samples/`，用 `urg validate` 和往返测试检查，记录结果到 `docs/compatibility/`。
-3. 用 Phira 和 MajdataPlay 等现有播放器打开 `urg convert` 的输出，核对时间、位置和动画，其中包括 `--to pbc` 写出的 PBC（D56）。生成输出的命令和逐项核对内容见[播放器实测清单](compatibility/player-checks.md)（D71）。表现优先（D39）的汇聚、旋转和烟花参数沿用旧项目的试玩结果，在 URG 的输出上还没有实测。
+3. 用 Phira 和 MajdataPlay 等现有播放器打开 `urg convert` 的输出，核对时间、位置和动画，其中包括 `--to pbc` 写出的 PBC（D56）。先按[播放器实测清单](compatibility/player-checks.md)生成核对包，记录播放器版本和观察结果（D71、D404）。表现优先（D39）的汇聚、旋转和烟花参数沿用旧项目的试玩结果，在 URG 的输出上还没有实测。
 4. 处理 Fuzz 工作流发现的崩溃。2026-12-17 的 `pbc` 目标发现官方谱面写出了读不回的超大时间，已改为写出时报错；`logs` 目标发现脱敏在多字节字符旁边按字节切分会出错，已修复。2026-12-18 起官方谱面和 PBC 也要求保存多次不变，当天的 `pbc` 目标随即发现截取远处 `range` 的缓动终点不精确，已修复（D387）。CI 覆盖率任务在运行页面列出未覆盖的行，优先补充联网、溢出和 I/O 失败分支。
 5. 根据样谱结果修订 URC 0.1，再讨论 M2 常规功能与复杂特性的界线。
 6. MajSimai 的 `c` 标记、`||s` 拍号（D50，D230 起读入拍号表）和 Slide Code（D51）已经支持。普通星星的 `p`、`q`、`pp`、`qq`、`s`、`z` 已按 MajdataPlay 的星星路径逐个核对（D300）；Slide Code 的路径按 MajdataPlay 的构造规则计算（D303），还没有用 MajdataPlay 的实际画面核对。MA2 第 0 小节对应的时间（D49）待用游戏实际数据核实。

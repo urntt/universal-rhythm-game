@@ -1,0 +1,15 @@
+Universal Rhythm Game · Player checks
+https://github.com/urntt/universal-rhythm-game/tree/main/tests/player-checks
+
+Charts, calibration clicks and measurement grid by URG contributors.
+The charts in work/ are from tests/samples/rpe/features and tests/samples/simai/features.
+The two-channel click tracks are synthesized signals. The grid is generated from canvas coordinates.
+These fixtures and their converted chart data in out/ are available under CC0 1.0.
+The SVG files are URG reference renders of these fixtures, not captures from another player.
+
+The offline viewer code is available under MIT OR Apache-2.0.
+Instructions and explanatory text by URG contributors are available under CC BY 4.0.
+See LICENSES/ for the license text. No third-party game data or player binaries are included.
+
+Open index.html after extracting the whole folder. Reviewing a file in an external player is a separate manual step.
+解压整个文件夹后打开 index.html。自动检查与外部播放器实测分别记录。
