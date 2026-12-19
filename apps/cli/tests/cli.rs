@@ -1193,6 +1193,50 @@ fn config_presets_are_layered_under_flags() {
 }
 
 #[test]
+fn batch_unpack_checks_the_last_resource_in_dry_runs_and_preserves_old_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let inputs = dir.path().join("archives");
+    let outputs = dir.path().join("folders");
+    fs::create_dir(&inputs).unwrap();
+    fs::create_dir_all(outputs.join("one")).unwrap();
+    let old_file = outputs.join("one/urc.json");
+    fs::write(&old_file, b"keep this").unwrap();
+
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("urc.json", stored).unwrap();
+    zip.write_all(br#"{"format":"urc","version":"0.1"}"#).unwrap();
+    zip.start_file("last.ogg", stored).unwrap();
+    let sound = b"original audio";
+    zip.write_all(sound).unwrap();
+    let mut damaged = zip.finish().unwrap().into_inner();
+    let start = damaged.windows(sound.len()).position(|data| data == sound).unwrap();
+    damaged[start] ^= 1;
+    fs::write(inputs.join("one.urc"), damaged).unwrap();
+
+    for extra in [&["--dry-run"][..], &[]] {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "unpack",
+            path(&inputs),
+            "-o",
+            path(&outputs),
+            "--existing",
+            "overwrite",
+        ];
+        args.extend_from_slice(extra);
+        let result = urg(&args);
+        assert_eq!(result.status.code(), Some(1));
+        let report = json(&result);
+        assert_eq!(report["totals"]["failed"], 1);
+        assert!(report.to_string().contains("last.ogg"));
+        assert_eq!(fs::read(&old_file).unwrap(), b"keep this");
+        assert!(!outputs.join("one/last.ogg").exists());
+    }
+}
+
+#[test]
 fn batch_pack_and_unpack_mirror_the_folders() {
     let dir = tempfile::tempdir().unwrap();
     let songs = dir.path().join("songs");

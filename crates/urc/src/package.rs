@@ -21,6 +21,9 @@ use crate::validate::check_relative_path;
 /// The name of the document file inside a folder or archive.
 pub const DOCUMENT_FILE: &str = "urc.json";
 
+/// Amortize file writes for large media without allocating the declared size of an entry.
+const EXTRACTION_BUFFER_SIZE: usize = 64 * 1024;
+
 /// Limits that protect against archives that expand to more than a chart package plausibly needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnpackLimits {
@@ -180,8 +183,9 @@ pub fn read_document_with_diagnostics(path: &Path) -> Result<Parsed, PackageErro
 ///
 /// # Errors
 ///
-/// Returns an error when the archive is invalid, has no `urc.json`, or its `urc.json` expands beyond
-/// `limits.max_entry_size`. An I/O error carries `urc.json` as its path.
+/// Returns an error when the archive is invalid, has unsafe or conflicting paths, exceeds `limits`, or lacks a
+/// readable `urc.json`. This checks the directory but only decompresses the document. Use [`inspect`] to verify
+/// the contents of all resource files without extracting them.
 pub fn read_archive<R: Read + Seek>(reader: R, limits: UnpackLimits) -> Result<Document, PackageError> {
     read_archive_with_diagnostics(reader, limits).map(|parsed| parsed.document)
 }
@@ -193,25 +197,8 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: UnpackLimits) -> Result<D
 ///
 /// Returns the errors of [`read_archive`].
 pub fn read_archive_with_diagnostics<R: Read + Seek>(reader: R, limits: UnpackLimits) -> Result<Parsed, PackageError> {
-    let mut archive = zip::ZipArchive::new(reader)?;
-    let entry = match archive.by_name(DOCUMENT_FILE) {
-        Ok(entry) => entry,
-        Err(zip::result::ZipError::FileNotFound) => return Err(PackageError::MissingDocument),
-        Err(error) => return Err(error.into()),
-    };
-    // The declared size can lie, so the read is capped rather than trusting it.
-    let mut bytes = Vec::new();
-    entry
-        .take(limits.max_entry_size.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .map_err(io_error(Path::new(DOCUMENT_FILE)))?;
-    if bytes.len() as u64 > limits.max_entry_size {
-        return Err(PackageError::TooLarge(format!(
-            "{DOCUMENT_FILE} expands beyond {} bytes",
-            limits.max_entry_size
-        )));
-    }
-    parse_document_with_diagnostics(&bytes)
+    let (mut zip, plan) = plan_zip(zip::ZipArchive::new(reader)?, limits)?;
+    parse_document_with_diagnostics(&document_bytes(&mut zip, &plan, limits)?)
 }
 
 /// Returns the folder that resource paths of a document at `path` are relative to, or `None` for an archive.
@@ -467,15 +454,6 @@ fn archive_options() -> zip::write::SimpleFileOptions {
 type Plan = Vec<(usize, PathBuf)>;
 
 /// Opens an archive and checks every entry against `limits` without extracting anything.
-fn plan_unpack(archive: &Path, limits: UnpackLimits) -> Result<(zip::ZipArchive<fs::File>, Plan), PackageError> {
-    let (zip, plan) = plan_entries(archive, limits)?;
-    if !plan.iter().any(|(_, relative)| relative == Path::new(DOCUMENT_FILE)) {
-        return Err(PackageError::MissingDocument);
-    }
-    Ok((zip, plan))
-}
-
-/// Like [`plan_unpack`], for any archive, whether or not it holds a document.
 fn plan_entries(archive: &Path, limits: UnpackLimits) -> Result<(zip::ZipArchive<fs::File>, Plan), PackageError> {
     let file = fs::File::open(archive).map_err(io_error(archive))?;
     plan_zip(zip::ZipArchive::new(file)?, limits)
@@ -616,105 +594,164 @@ fn decoded_relative(name: &str) -> Option<PathBuf> {
     (!name.contains('\0') && check_relative_path(name).is_ok()).then(|| name.split('/').collect())
 }
 
-/// Reads one planned entry, capped at `limits.max_entry_size` because the declared size can lie.
+/// Stream a planned entry, including through its end-of-stream integrity check. Requiring the true length to
+/// match the planned one makes the archive-wide limit hold even when an entry declares the wrong size.
+fn copy_entry<R: Read + Seek>(
+    zip: &mut zip::ZipArchive<R>,
+    index: usize,
+    relative: &Path,
+    limits: UnpackLimits,
+    destination: &mut impl Write,
+) -> Result<(), PackageError> {
+    let entry = zip.by_index(index)?;
+    let size = entry.size();
+    let mut bounded = entry.take(size.min(limits.max_entry_size).saturating_add(1));
+    let written = io::copy(&mut bounded, destination).map_err(io_error(relative))?;
+    if written > size || written > limits.max_entry_size {
+        return Err(PackageError::TooLarge(format!(
+            "entry `{}` expands beyond its declared size",
+            relative.display()
+        )));
+    }
+    if written != size {
+        return Err(io_error(relative)(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "archive entry is shorter than its declared size",
+        )));
+    }
+    Ok(())
+}
+
 fn read_entry<R: Read + Seek>(
     zip: &mut zip::ZipArchive<R>,
     index: usize,
     relative: &Path,
     limits: UnpackLimits,
 ) -> Result<Vec<u8>, PackageError> {
-    let mut entry = zip.by_index(index)?;
     let mut bytes = Vec::new();
-    (&mut entry)
-        .take(limits.max_entry_size.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .map_err(io_error(relative))?;
-    if bytes.len() as u64 > limits.max_entry_size {
-        return Err(PackageError::TooLarge(format!(
-            "entry `{}` expands beyond its declared size",
-            relative.display()
-        )));
-    }
+    copy_entry(zip, index, relative, limits, &mut bytes)?;
     Ok(bytes)
 }
 
-/// Runs every check of [`unpack`] and reads the document, without writing anything.
-///
-/// # Errors
-///
-/// Returns the error [`unpack`] would return before writing: an invalid, unsafe or too large archive, or one
-/// without a valid `urc.json`.
-pub fn inspect(archive: &Path, limits: UnpackLimits) -> Result<Document, PackageError> {
-    let (mut zip, plan) = plan_unpack(archive, limits)?;
+fn document_bytes<R: Read + Seek>(
+    zip: &mut zip::ZipArchive<R>,
+    plan: &Plan,
+    limits: UnpackLimits,
+) -> Result<Vec<u8>, PackageError> {
     let (index, relative) = plan
         .iter()
         .find(|(_, relative)| relative == Path::new(DOCUMENT_FILE))
         .ok_or(PackageError::MissingDocument)?;
-    parse_document(&read_entry(&mut zip, *index, relative, limits)?)
+    read_entry(zip, *index, relative, limits)
+}
+
+/// Checks the document, paths, limits and integrity of all entries without writing anything.
+/// Resource data is streamed to a sink, so inspection does not need to hold a whole song or video in memory.
+///
+/// # Errors
+///
+/// Returns an error for an invalid, unsafe or oversized archive, including damaged resource data.
+pub fn inspect(archive: &Path, limits: UnpackLimits) -> Result<Document, PackageError> {
+    let (mut zip, plan) = plan_entries(archive, limits)?;
+    let document = parse_document(&document_bytes(&mut zip, &plan, limits)?)?;
+    for (index, relative) in plan {
+        if relative != Path::new(DOCUMENT_FILE) {
+            copy_entry(&mut zip, index, &relative, limits, &mut io::sink())?;
+        }
+    }
+    Ok(document)
 }
 
 /// Unpacks a `.urc` archive into `target`, which must not exist or be an empty folder.
 ///
-/// Entries that would land outside `target`, symbolic links and archives beyond `limits` are rejected before
-/// anything is written. Entries with names that the document does not list are still extracted, so that tools can
-/// carry extra files.
+/// Checks every entry and parses the document before publishing the files. Extra entries the document does not
+/// list are still extracted, so that tools can carry additional files.
 ///
 /// # Errors
 ///
 /// Returns an error when the archive is invalid, unsafe or too large, or the files cannot be written.
 pub fn unpack(archive: &Path, target: &Path, limits: UnpackLimits) -> Result<Document, PackageError> {
-    if target.exists() {
-        let mut entries = fs::read_dir(target).map_err(io_error(target))?;
-        if entries.next().is_some() {
-            return Err(PackageError::TargetNotEmpty(target.to_owned()));
-        }
-    }
-    let (mut zip, plan) = plan_unpack(archive, limits)?;
-    let mut document = None;
-    fs::create_dir_all(target).map_err(io_error(target))?;
-    for (index, relative) in plan {
-        let destination = target.join(&relative);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).map_err(io_error(parent))?;
-        }
-        let bytes = read_entry(&mut zip, index, &relative, limits)?;
-        if relative == Path::new(DOCUMENT_FILE) {
-            document = Some(parse_document(&bytes)?);
-        }
-        fs::write(&destination, &bytes).map_err(io_error(&destination))?;
-    }
-    document.ok_or(PackageError::MissingDocument)
+    check_target(target)?;
+    let (mut zip, plan) = plan_entries(archive, limits)?;
+    let bytes = document_bytes(&mut zip, &plan, limits)?;
+    let document = parse_document(&bytes)?;
+    extract_files(&mut zip, plan, target, limits, Some(&bytes))?;
+    Ok(document)
 }
 
-/// Extracts every file of any zip archive into `target`, with the same checks as [`unpack`]. Other chart packages,
-/// such as Phira's `.pez`, are zip archives too. It returns the extracted files, with `/` between folders.
+/// Extracts every file of any zip archive into `target`, with the same path and size checks as [`unpack`]. Other
+/// chart packages, such as Phira's `.pez`, are zip archives too. Returns the files with `/` between folders.
 ///
 /// # Errors
 ///
-/// Returns an error when `target` is not empty, or the archive is invalid, unsafe or too large. Nothing is written
-/// for an archive that fails the checks.
+/// Returns an error when `target` is not empty, the archive fails its checks or files cannot be written.
+/// Invalid archives leave the destination untouched.
 pub fn extract(archive: &Path, target: &Path, limits: UnpackLimits) -> Result<Vec<String>, PackageError> {
-    if target.exists() {
+    check_target(target)?;
+    let (mut zip, plan) = plan_entries(archive, limits)?;
+    extract_files(&mut zip, plan, target, limits, None)
+}
+
+fn check_target(target: &Path) -> Result<(), PackageError> {
+    if target.try_exists().map_err(io_error(target))? {
         let mut entries = fs::read_dir(target).map_err(io_error(target))?;
-        if entries.next().is_some() {
+        if entries.next().transpose().map_err(io_error(target))?.is_some() {
             return Err(PackageError::TargetNotEmpty(target.to_owned()));
         }
     }
-    let (mut zip, plan) = plan_entries(archive, limits)?;
-    fs::create_dir_all(target).map_err(io_error(target))?;
+    Ok(())
+}
+
+fn archive_path(relative: &Path) -> String {
+    relative
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// A bad checksum may only surface when the last file reaches EOF. Stage on the same volume as the target,
+/// then move the finished tree into place without a second copy or a second decompression pass.
+fn extract_files<R: Read + Seek>(
+    zip: &mut zip::ZipArchive<R>,
+    plan: Plan,
+    target: &Path,
+    limits: UnpackLimits,
+    document: Option<&[u8]>,
+) -> Result<Vec<String>, PackageError> {
+    let parent = target
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).map_err(io_error(parent))?;
+    let work = tempfile::tempdir_in(parent).map_err(io_error(parent))?;
     let mut names = Vec::with_capacity(plan.len());
     for (index, relative) in plan {
-        let destination = target.join(&relative);
+        let destination = work.path().join(&relative);
         if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).map_err(io_error(parent))?;
+            fs::create_dir_all(parent).map_err(io_error(&relative))?;
         }
-        let bytes = read_entry(&mut zip, index, &relative, limits)?;
-        fs::write(&destination, &bytes).map_err(io_error(&destination))?;
-        let parts: Vec<String> = relative
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy().into_owned())
-            .collect();
-        names.push(parts.join("/"));
+        let mut file = fs::File::create_new(&destination).map_err(io_error(&relative))?;
+        if let Some(bytes) = document.filter(|_| relative == Path::new(DOCUMENT_FILE)) {
+            file.write_all(bytes).map_err(io_error(&relative))?;
+        } else {
+            let mut output = io::BufWriter::with_capacity(EXTRACTION_BUFFER_SIZE, file);
+            copy_entry(zip, index, &relative, limits, &mut output)?;
+            output.flush().map_err(io_error(&relative))?;
+        }
+        names.push(archive_path(&relative));
+    }
+    check_target(target)?;
+    if target.try_exists().map_err(io_error(target))? {
+        // Keep an existing empty directory and its permissions. Windows cannot rename a directory over it.
+        for entry in fs::read_dir(work.path()).map_err(io_error(target))? {
+            let entry = entry.map_err(io_error(target))?;
+            let destination = target.join(entry.file_name());
+            fs::rename(entry.path(), &destination).map_err(io_error(&destination))?;
+        }
+    } else {
+        fs::rename(work.path(), target).map_err(io_error(target))?;
+        let _ = work.keep();
     }
     Ok(names)
 }
@@ -738,13 +775,7 @@ impl<R: Read + Seek> ArchiveFiles<R> {
         let (zip, plan) = plan_zip(zip::ZipArchive::new(reader)?, limits)?;
         let files = plan
             .into_iter()
-            .map(|(index, relative)| {
-                let parts: Vec<String> = relative
-                    .components()
-                    .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                    .collect();
-                (parts.join("/"), index, relative)
-            })
+            .map(|(index, relative)| (archive_path(&relative), index, relative))
             .collect();
         Ok(Self { zip, files, limits })
     }
