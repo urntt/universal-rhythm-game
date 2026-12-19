@@ -15,22 +15,46 @@ fn root() -> PathBuf {
 /// Folders that hold no documents of the project's own.
 const SKIPPED: [&str; 4] = ["target", ".git", "node_modules", "corpus"];
 
-fn markdown_files(folder: &Path, out: &mut Vec<PathBuf>) {
+fn markdown_files(folder: &Path, private: &Path, out: &mut Vec<PathBuf>) {
     let mut entries: Vec<_> = std::fs::read_dir(folder)
         .expect("the folder reads")
-        .map(|entry| entry.expect("the entry reads").path())
+        .map(|entry| entry.expect("the entry reads"))
         .collect();
-    entries.sort();
-    for path in entries {
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if path == private {
+            continue;
+        }
+        // Do not follow links out of the workspace or back into a skipped folder.
+        let kind = entry.file_type().expect("the file type reads");
         let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
-        if path.is_dir() {
+        if kind.is_dir() {
             if !SKIPPED.contains(&name) {
-                markdown_files(&path, out);
+                markdown_files(&path, private, out);
             }
-        } else if path.extension().is_some_and(|extension| extension == "md") {
+        } else if kind.is_file() && path.extension().is_some_and(|extension| extension == "md") {
             out.push(path);
         }
     }
+}
+
+fn project_documents(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    markdown_files(root, &root.join("temp"), &mut files);
+    files
+}
+
+#[test]
+fn the_private_folder_is_excluded_only_at_the_workspace_root() {
+    let workspace = tempfile::tempdir().expect("a temporary workspace");
+    let root = workspace.path();
+    for name in ["temp/private.md", "docs/temp/example.md", "target/generated.md"] {
+        let file = root.join(name);
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder is created");
+        std::fs::write(file, "").expect("the file is created");
+    }
+    assert_eq!(project_documents(root), [root.join("docs/temp/example.md")]);
 }
 
 /// The text of a document with fenced code blocks and inline code blanked out, and the line of each fence that
@@ -197,8 +221,7 @@ fn percent_decoded(text: &str) -> String {
 #[test]
 fn documents_name_code_languages_and_link_to_what_exists() {
     let root = root();
-    let mut files = Vec::new();
-    markdown_files(&root, &mut files);
+    let files = project_documents(&root);
     assert!(files.len() > 10, "too few documents found: {files:?}");
 
     let mut documents: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
