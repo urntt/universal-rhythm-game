@@ -278,8 +278,8 @@ fn take_text(map: &mut Map<String, Value>, key: &str, diagnostics: &mut Vec<Diag
 /// Reads a Phira package.
 ///
 /// `names` lists every file in the package, with `/` between folders. `read` returns the contents of one of them,
-/// or `None` when it cannot be read. If the recorded files are unchanged, the stored source replaces the package
-/// chart. Media are referenced by paths relative to [`Imported::root`].
+/// or `None` when it cannot be read. A stored source replaces the package chart only if it records the
+/// selected chart and all recorded files still match. Media are referenced by paths relative to [`Imported::root`].
 ///
 /// # Errors
 ///
@@ -305,13 +305,18 @@ pub fn import_with_policy(
     local.sort_unstable();
     let mut diagnostics = Vec::new();
 
-    let info_file = INFO_FILES.into_iter().find(|file| local.contains(file));
+    let metadata = INFO_FILES
+        .into_iter()
+        .find(|file| local.contains(file))
+        .map(|file| {
+            read(&format!("{root}{file}"))
+                .map(|bytes| (file, bytes))
+                .ok_or_else(|| unreadable(format!("cannot read {file}"), file))
+        })
+        .transpose()?;
+    let info_file = metadata.as_ref().map(|(name, bytes)| (*name, bytes.as_slice()));
     let mut info = match info_file {
-        Some(file) => {
-            let bytes =
-                read(&format!("{root}{file}")).ok_or_else(|| unreadable(format!("cannot read {file}"), file))?;
-            info::parse(file, &bytes, &mut diagnostics)?
-        }
+        Some((file, bytes)) => info::parse(file, bytes, &mut diagnostics)?,
         None => Map::new(),
     };
     let from_file = info_file.is_some();
@@ -332,6 +337,18 @@ pub fn import_with_policy(
         None => top_level(&["json", "pec", "pbc"]).ok_or_else(|| unreadable("the package holds no chart", &root))?,
     };
     let format = take_text(&mut info, "format", &mut diagnostics);
+    if let Err(reason) = urg_urc::validate::check_relative_path(&chart_file) {
+        return Err(unreadable(format!("invalid chart path ({reason})"), &chart_file));
+    }
+    if chart_file == source::SOURCE_FILE || INFO_FILES.contains(&chart_file.as_str()) {
+        return Err(unreadable("the chart path names a package metadata file", &chart_file));
+    }
+    if !local.contains(&chart_file.as_str()) {
+        return Err(unreadable(
+            format!("the chart file `{chart_file}` is missing"),
+            &chart_file,
+        ));
+    }
     let bytes = read(&format!("{root}{chart_file}"))
         .ok_or_else(|| unreadable(format!("the chart file `{chart_file}` is missing"), &chart_file))?;
     // Phira trusts the information file's format and otherwise looks at the chart itself.
@@ -511,8 +528,11 @@ pub fn import_with_policy(
             .extensions
             .insert_object(FORMAT_ID, EXTENSION_VERSION, info);
     }
-    if policy == source::SourcePolicy::Restore && local.contains(&source::SOURCE_FILE) {
-        source::restore_output(&mut output, &root, read);
+    if policy == source::SourcePolicy::Restore
+        && local.contains(&source::SOURCE_FILE)
+        && let Some(stored) = read(&format!("{root}{}", source::SOURCE_FILE))
+    {
+        source::restore_import(&mut output, &stored, (&chart_file, &bytes), info_file);
     }
     Ok(Imported {
         output,
@@ -1250,6 +1270,57 @@ mod tests {
         assert_eq!(root_of(&names(&["a/info.yml", "x.png"])), "");
         assert!(is_package(&names(&["a/info.txt", "a/chart.json"])));
         assert!(!is_package(&names(&["urc.json"])));
+    }
+
+    #[test]
+    fn stored_source_must_cover_the_selected_chart() {
+        let stored = source::store(&Document::new(), None, &[(CHART_FILE, CHART.as_bytes())]).unwrap();
+        let imported = package(&[
+            (INFO_FILE, b"chart: alternate.json\n"),
+            (CHART_FILE, CHART.as_bytes()),
+            ("alternate.json", CHART.replace("Meta name", "New choice").as_bytes()),
+            (source::SOURCE_FILE, &stored),
+        ])
+        .unwrap();
+        assert_eq!(imported.chart_file, "alternate.json");
+        assert_eq!(imported.output.document.metadata.title, "New choice");
+        assert!(codes(&imported).contains(&"urc.source.outdated"));
+    }
+
+    #[test]
+    fn stored_source_uses_the_chart_and_info_bytes_already_read() {
+        let original = Document::new();
+        let chart = "charts/hard.json";
+        let info = b"chart: charts/hard.json\n";
+        let stored = source::store(&original, None, &[(chart, CHART.as_bytes()), (INFO_FILE, info)]).unwrap();
+        let mut files = BTreeMap::from([
+            (format!("song/{INFO_FILE}"), info.to_vec()),
+            (format!("song/{chart}"), CHART.as_bytes().to_vec()),
+            (format!("song/{}", source::SOURCE_FILE), stored),
+        ]);
+        let names: Vec<_> = files.keys().cloned().collect();
+        let imported = import(&names, &mut |name| files.remove(name)).unwrap();
+        assert_eq!(codes(&imported), ["urc.source.restored"]);
+        assert_eq!(imported.output.document, original);
+        assert!(files.is_empty());
+    }
+
+    #[test]
+    fn chart_selection_is_checked_before_calling_the_reader() {
+        let names = [
+            INFO_FILE.to_owned(),
+            CHART_FILE.to_owned(),
+            source::SOURCE_FILE.to_owned(),
+        ];
+        for path in ["../chart.json", "missing.json", source::SOURCE_FILE, INFO_FILE] {
+            let mut requests = Vec::new();
+            let result = import(&names, &mut |file| {
+                requests.push(file.to_owned());
+                (file == INFO_FILE).then(|| format!("chart: {path}\n").into_bytes())
+            });
+            assert!(result.is_err());
+            assert_eq!(requests, [INFO_FILE]);
+        }
     }
 
     #[test]

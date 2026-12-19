@@ -226,8 +226,11 @@ pub fn import_with_policy(
             ));
         }
     }
-    if policy == source::SourcePolicy::Restore {
-        source::restore_output(&mut output, &root, read);
+    if policy == source::SourcePolicy::Restore
+        && files.contains(&source::SOURCE_FILE)
+        && let Some(stored) = read(&format!("{root}{}", source::SOURCE_FILE))
+    {
+        source::restore_import(&mut output, &stored, (chart, &bytes), None);
     }
     Ok(Imported { output, root })
 }
@@ -499,6 +502,36 @@ mod tests {
         assert_eq!(folder_name(" ..hidden. "), "hidden");
         assert_eq!(folder_name("..."), DEFAULT_FOLDER);
         assert_eq!(folder_name(&"x".repeat(300)).chars().count(), MAX_FOLDER_CHARS);
+    }
+
+    #[test]
+    fn stored_source_must_cover_the_selected_level_chart() {
+        let stored = source::store(&Document::new(), None, &[("other.txt", b"old")]).unwrap();
+        let stored = String::from_utf8(stored).unwrap();
+        let imported = import_files(
+            &[
+                ("Song/maidata.txt", CHART),
+                ("Song/other.txt", "old"),
+                ("Song/urg-source.json", &stored),
+            ],
+            None,
+        )
+        .unwrap();
+        assert_eq!(imported.output.document.metadata.title, "Song");
+        assert!(codes(&imported.output.diagnostics).contains(&"urc.source.outdated"));
+    }
+
+    #[test]
+    fn stored_source_uses_the_level_bytes_already_read() {
+        let original = Document::new();
+        let stored = source::store(&original, None, &[("MAIDATA.TXT", CHART.as_bytes())]).unwrap();
+        let mut files = files(&[("Song/MAIDATA.TXT", CHART)]);
+        files.insert("Song/urg-source.json".into(), stored);
+        let names: Vec<_> = files.keys().cloned().collect();
+        let imported = import(&names, &mut |name| files.remove(name), None).unwrap();
+        assert_eq!(codes(&imported.output.diagnostics), ["urc.source.restored"]);
+        assert_eq!(imported.output.document, original);
+        assert!(files.is_empty());
     }
 
     #[test]

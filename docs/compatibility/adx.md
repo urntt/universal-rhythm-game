@@ -29,7 +29,7 @@ AstroDX 的谱面包（`.adx`）是改了扩展名的 zip 压缩包，里面放�
 - 每张圆环式谱面写进 `maidata.txt`，写法与 [Simai 写出](simai.md#写出)相同；判定线式谱面先按[跨玩法转换](conversion.md)转成圆环式。
 - 第一个音频、曲绘和视频改名为 `track`、`bg`、`pv`，保留原扩展名。一首歌只能有一个，后面的同类资源保留原路径并报告 `simai.extra_resource`。其他资源保留原路径。
 - 文档没有音频时报告 `adx.export.missing_music`；音频不是 mp3 或 ogg、视频不是 mp4 时报告 `adx.export.unsupported_file`，文件照常写出，需要自己转换格式。
-- 加 `--keep-source` 时，关卡文件夹中另有 `urg-source.json`，保存转换前的 URC 文档和 `maidata.txt` 的哈希，格式见 [URC 规范](../specifications/urc/README.md#随其他格式的谱面包附带)。再次读取时 `maidata.txt` 没变就恢复原文档（报告 `urc.source.restored`），例如 RPE 转来的关卡读回后仍是判定线谱面；改过时照常读取，报告 `urc.source.outdated`。这个文件不算资源。AstroDX 是否会忽略它还没有实际验证。
+- 加 `--keep-source` 时，关卡文件夹中另有 `urg-source.json`，保存转换前的 URC 文档和 `maidata.txt` 的哈希，格式见 [URC 规范](../specifications/urc/README.md#随其他格式的谱面包附带)。再次读取时只有清单记录的文件名与选中关卡实际使用的谱面名完全一致、内容也没变，才恢复原文档（报告 `urc.source.restored`），例如 RPE 转来的关卡读回后仍是判定线谱面；改过时照常读取，报告 `urc.source.outdated`。这个文件不算资源。AstroDX 是否会忽略它还没有实际验证。
 - 使用 `--as-written` 时直接读取选中关卡的 `maidata.txt`，跳过原稿恢复。库中对应 `urg_format_adx::import_with_policy` 和 `urg_urc::source::SourcePolicy::AsWritten`，关卡选择和资源识别规则不变。
 
 ## 已知限制

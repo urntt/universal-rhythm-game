@@ -8,7 +8,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 
 1. 压缩包顶层只有一个文件夹、没有其他文件时，以该文件夹为根，与 Phira 一致。
 2. 依次查找 `info.yml`、`info.txt`、`info.csv`，用找到的第一个。三者都没有时，谱面取根目录下按名称排在最前的 `.json`、`.pec` 或 `.pbc` 文件（跳过 `urg-source.json`），音频和曲绘先用谱面 `META` 中写的文件，没有时取根目录下第一个音频（`mp3`、`ogg`、`wav`、`flac`、`aac`）和图片（`png`、`jpg`、`jpeg`、`bmp`、`gif`、`webp`、`avif`、`ppm`）。
-3. 有信息文件时，谱面默认为 `chart.json`，音频默认为 `song.mp3`，曲绘默认为 `background.png`，与 Phira 一致。文件不存在时报告 `pez.missing_resource` 并跳过该资源。
+3. 有信息文件时，谱面默认为 `chart.json`，音频默认为 `song.mp3`，曲绘默认为 `background.png`，与 Phira 一致。音频或曲绘不存在时报告 `pez.missing_resource` 并跳过该资源。谱面必须是包内列出的文件，子目录用 `/` 分隔，大小写要与实际路径相符。信息文件和 `urg-source.json` 不能用作谱面。
 4. `format` 为 `rpe` 时用 [RPE 适配器](rpe.md)读取谱面，为 `pec` 时用 [PEC 适配器](pec.md)，为 `pgr` 时用 [Phigros 官方谱面适配器](pgr.md)，为 `pbc` 时用 [PBC 适配器](pbc.md)。没有写 `format` 时按谱面内容判断。`format` 为其他值，`format: rpe` 而谱面不是 RPE，或谱面不是这四种格式时，整个包拒绝读取并说明原因。
 
 ## 信息文件
@@ -56,7 +56,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 - RPE、PEC 和官方 JSON 在信息文件中用 `lineLength` 补偿单文件无法表达的线长。该值是 6 乘以原显示长度再除以目标的固有线长。PBC 自己记录线长，信息文件保留原包的缩放倍率。值为默认的 6 时省略。线长已由包表达的情况下不再报告单文件的线长丢失（D334）。
 - 一个包只放一张谱面。文档有多张谱面时写第一张有判定线玩法的谱面（或 `--chart` 指定的那张），并报告 `pez.export.one_chart`。没有音频时报告 `pez.export.no_music`，Phira 无法播放这样的包。
 - 资源名与所选的谱面文件或信息文件重名时报告 `pez.export.reserved_path`，包内该路径留给谱面或信息文件。
-- 加 `--keep-source` 时，包内另有 `urg-source.json`，保存转换前的 URC 文档和实际写出的谱面、`info.yml` 的哈希，格式见 [URC 规范](../specifications/urc/README.md#随其他格式的谱面包附带)。再次读取时，这两个文件都没变就恢复原文档（报告 `urc.source.restored`），例如 Simai 转来的谱面包读回后仍是圆环式谱面。任何一个被改过时照常读取包内的谱面，报告 `urc.source.outdated`。
+- 加 `--keep-source` 时，包内另有 `urg-source.json`，保存转换前的 URC 文档和实际写出的谱面、`info.yml` 的哈希，格式见 [URC 规范](../specifications/urc/README.md#随其他格式的谱面包附带)。再次读取时，这两个文件都没变就恢复原文档（报告 `urc.source.restored`），例如 Simai 转来的谱面包读回后仍是圆环式谱面。任何一个被改过时照常读取包内的谱面，报告 `urc.source.outdated`。只记录谱面的旧清单也必须列出当前选中的谱面。改选其他文件后，即使旧文件还在包里也不会恢复旧原稿。
 - 核对包内实际谱面时使用 `--as-written`。库调用 `urg_format_pez::import_with_policy` 并传入 `urg_urc::source::SourcePolicy::AsWritten` 可跳过原稿恢复，信息文件中的设置仍然生效。
 - Rust 使用 `urg_format_pez::export_with_encoding` 和 `ChartEncoding::chart_file()`，网页接口见 [WebAssembly](../architecture/wasm.md)。自动化已核对四种编码的写入与读回，尚未在真实播放器中逐项验证。
 

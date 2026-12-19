@@ -100,8 +100,13 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 ///
 /// # Errors
 ///
-/// Returns an error when the document cannot be serialized.
+/// Returns an error when a file name is not a portable relative path or the document cannot be serialized.
 pub fn store(source: &Document, chart: Option<&str>, files: &[(&str, &[u8])]) -> Result<Vec<u8>, PackageError> {
+    for &(name, _) in files {
+        if crate::validate::check_relative_path(name).is_err() {
+            return Err(PackageError::UnsafeEntry(name.to_owned()));
+        }
+    }
     let hashes = files
         .iter()
         .map(|(name, bytes)| ((*name).to_owned(), Value::String(sha256_hex(bytes))))
@@ -121,12 +126,21 @@ pub fn store(source: &Document, chart: Option<&str>, files: &[(&str, &[u8])]) ->
 /// Reads the contents of [`SOURCE_FILE`] and returns the original document when every file it recorded still has
 /// the same hash. `read` gets a recorded file name and returns its contents. When the stored data names the chart
 /// that was written, that chart comes first, so that tools that pick the first chart pick it again.
+/// Use [`restore_import`] to bind the check to a specific chart selected by a package reader.
 ///
 /// # Errors
 ///
 /// Returns a warning to show instead: `urc.source.outdated` when a recorded file changed or is missing, and
 /// `urc.source.invalid` when the stored data cannot be read.
 pub fn restore(stored: &[u8], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<Parsed, Diagnostic> {
+    restore_checked(stored, None, &mut |name| read(name).map(|bytes| sha256_hex(&bytes)))
+}
+
+fn restore_checked(
+    stored: &[u8],
+    selected: Option<&str>,
+    digest: &mut dyn FnMut(&str) -> Option<String>,
+) -> Result<Parsed, Diagnostic> {
     let invalid = |why: String| {
         Diagnostic::warning(
             "urc.source.invalid",
@@ -134,7 +148,7 @@ pub fn restore(stored: &[u8], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> 
         )
     };
     if let Some(saved) = canonical(stored).map_err(|error| invalid(error.to_string()))? {
-        check_files(&saved.files, read)?;
+        check_files(&saved.files, selected, digest)?;
         let document = saved.document.0;
         let diagnostics = crate::compat::check_version(&document);
         return Ok(restored(Parsed { document, diagnostics }, saved.chart.as_deref()));
@@ -154,7 +168,7 @@ pub fn restore(stored: &[u8], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> 
         .and_then(Value::as_object)
         .filter(|files| !files.is_empty())
         .ok_or_else(|| invalid("it records no files".into()))?;
-    check_files(files, read)?;
+    check_files(files, selected, digest)?;
     let document = value
         .get("document")
         .ok_or_else(|| invalid("it holds no document".into()))?;
@@ -165,9 +179,29 @@ pub fn restore(stored: &[u8], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> 
     Ok(restored(parsed, chart.as_deref()))
 }
 
-fn check_files(files: &Map<String, Value>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<(), Diagnostic> {
+fn check_files(
+    files: &Map<String, Value>,
+    selected: Option<&str>,
+    digest: &mut dyn FnMut(&str) -> Option<String>,
+) -> Result<(), Diagnostic> {
+    for name in files.keys() {
+        if let Err(reason) = crate::validate::check_relative_path(name) {
+            return Err(Diagnostic::warning(
+                "urc.source.invalid",
+                format!("invalid file name in {SOURCE_FILE} ({reason}); the package is read as it is"),
+            ));
+        }
+    }
+    if let Some(name) = selected
+        && !files.contains_key(name)
+    {
+        return Err(Diagnostic::warning(
+            "urc.source.outdated",
+            format!("{SOURCE_FILE} does not record the selected chart `{name}`; the package is read as it is"),
+        ));
+    }
     for (name, hash) in files {
-        let unchanged = read(name).is_some_and(|bytes| Some(sha256_hex(&bytes).as_str()) == hash.as_str());
+        let unchanged = digest(name).is_some_and(|actual| Some(actual.as_str()) == hash.as_str());
         if !unchanged {
             return Err(Diagnostic::warning(
                 "urc.source.outdated",
@@ -206,12 +240,31 @@ fn restored(mut parsed: Parsed, chart: Option<&str>) -> Parsed {
 /// are unchanged, replaces `output` with the original document and the diagnostics of [`restore`]. Otherwise it adds
 /// the warning that says why the stored data is not used. Nothing changes when the folder has no [`SOURCE_FILE`].
 ///
-/// Format adapters for packages call this after reading the converted chart.
+/// When the package can contain other charts, prefer [`restore_import`] with the selected chart's bytes.
 pub fn restore_output(output: &mut ImportOutput, folder: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
     let Some(stored) = read(&format!("{folder}{SOURCE_FILE}")) else {
         return;
     };
-    match restore(&stored, &mut |name| read(&format!("{folder}{name}"))) {
+    apply_source(output, restore(&stored, &mut |name| read(&format!("{folder}{name}"))));
+}
+
+/// Restores a package source only when it records the selected chart and every recorded file matches
+/// the bytes used for this import. Paths are relative to the folder containing [`SOURCE_FILE`].
+///
+/// Pass the chart and, if present, its information file exactly as read. Older sources may record
+/// the chart alone. A different selection or an unverified file keeps the imported chart with a warning.
+pub fn restore_import(output: &mut ImportOutput, stored: &[u8], chart: (&str, &[u8]), info: Option<(&str, &[u8])>) {
+    let result = restore_checked(stored, Some(chart.0), &mut |name| {
+        std::iter::once(chart)
+            .chain(info)
+            .find(|(path, _)| *path == name)
+            .map(|(_, bytes)| sha256_hex(bytes))
+    });
+    apply_source(output, result);
+}
+
+fn apply_source(output: &mut ImportOutput, result: Result<Parsed, Diagnostic>) {
+    match result {
         Ok(parsed) => {
             *output = ImportOutput {
                 document: parsed.document,
@@ -331,6 +384,26 @@ mod tests {
         assert!(changed.unwrap_err().message.contains("info.yml"));
         let missing = restore(&stored, &mut |name| (name == "chart.json").then(|| b"x".to_vec()));
         assert_eq!(missing.unwrap_err().code, "urc.source.outdated");
+    }
+
+    #[test]
+    fn recorded_paths_are_checked_before_reading_or_writing() {
+        assert!(matches!(
+            store(&sample(), None, &[("../chart.json", b"x")]),
+            Err(PackageError::UnsafeEntry(_))
+        ));
+        let saved = store(&sample(), None, &[("chart.json", b"x")]).unwrap();
+        let stored = String::from_utf8(saved).unwrap().replace("chart.json", "../chart.json");
+        let compact = serde_json::to_vec(&serde_json::from_str::<Value>(&stored).unwrap()).unwrap();
+        for bytes in [stored.as_bytes(), &compact] {
+            let mut requests = Vec::new();
+            let result = restore(bytes, &mut |file| {
+                requests.push(file.to_owned());
+                Some(b"x".to_vec())
+            });
+            assert!(requests.is_empty());
+            assert_eq!(result.unwrap_err().code, "urc.source.invalid");
+        }
     }
 
     #[test]

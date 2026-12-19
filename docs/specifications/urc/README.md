@@ -44,7 +44,7 @@
 | `files` | 写出这个包时 URG 生成的每个文件（相对于 `urg-source.json` 所在文件夹）及其 SHA-256，小写十六进制。Phira 谱面包使用实际写出的 `chart.json`、`chart.pec` 或 `chart.pbc` 以及 `info.yml` |
 | `document` | 完整的 URC 文档。资源路径已改为这些资源在包内的位置 |
 
-默认读取时，`files` 中的文件全部存在且哈希不变才使用 `document`，并报告 `urc.source.restored`（提示）。有文件被其他工具改过或缺失时照常读取包内的谱面，报告 `urc.source.outdated`。无法读取时报告 `urc.source.invalid`。核对导出结果时可选择跳过附带文档（CLI 使用 `--as-written`），仅读取目标格式的谱面及包元数据，不检查原稿是否过期。如何合并外部工具的修改仍待讨论。
+`files` 的键必须是包内相对路径。默认读取时，必须收录本次选中的谱面文件，且每一项的文件名和哈希都要与这次解析使用的谱面或信息文件相符，才使用 `document` 并报告 `urc.source.restored`。兼容只记录当前谱面的旧清单。换了谱面、文件改动或清单包含无法核实的其他文件时，保留本次读取结果并报告 `urc.source.outdated`。路径无效或原稿无法解析时报告 `urc.source.invalid`。核对导出结果时可选择跳过附带文档（CLI 使用 `--as-written`），仅读取目标格式的谱面及包元数据，不检查原稿是否过期。如何合并外部工具的修改仍待讨论。
 
 ## 数值约定
 
