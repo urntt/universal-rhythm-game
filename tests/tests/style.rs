@@ -1,47 +1,16 @@
 //! Checks the hand-written code files against the contribution guide and `.editorconfig`: UTF-8 without a byte
 //! order mark, LF line ends, no tabs, no trailing whitespace, a final newline and lines of at most 120 characters.
 
-use std::path::{Path, PathBuf};
+use urg_tests::{project_files, root};
 
 /// The widest a code line may be, in characters, as `.editorconfig` sets it.
 const MAX_LINE_LENGTH: usize = 120;
 
 /// Extensions of the files whose style the guide sets.
-const CODE: [&str; 13] = [
-    "rs", "mjs", "js", "ts", "toml", "yml", "yaml", "wgsl", "glsl", "lua", "c", "cpp", "h",
+const CODE: [&str; 18] = [
+    "rs", "mjs", "js", "ts", "toml", "yml", "yaml", "wgsl", "glsl", "lua", "c", "cpp", "h", "py", "sh", "html", "css",
+    "hbs",
 ];
-
-/// Folders that hold build output, fuzzing inputs or generated files.
-const SKIPPED: [&str; 5] = ["target", ".git", "node_modules", "corpus", "schemas"];
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("the workspace root")
-        .to_path_buf()
-}
-
-fn code_files(folder: &Path, out: &mut Vec<PathBuf>) {
-    let mut entries: Vec<_> = std::fs::read_dir(folder)
-        .expect("the folder reads")
-        .map(|entry| entry.expect("the entry reads").path())
-        .collect();
-    entries.sort();
-    for path in entries {
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
-        if path.is_dir() {
-            if !SKIPPED.contains(&name) {
-                code_files(&path, out);
-            }
-        } else if path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| CODE.contains(&extension))
-        {
-            out.push(path);
-        }
-    }
-}
 
 /// What is wrong with the style of one file's text, one entry per problem.
 fn problems(text: &str) -> Vec<String> {
@@ -75,10 +44,42 @@ fn problems(text: &str) -> Vec<String> {
 }
 
 #[test]
+fn style_scope_skips_private_files_and_build_products_only_in_their_own_locations() -> std::io::Result<()> {
+    let workspace = tempfile::tempdir()?;
+    let root = workspace.path();
+    for name in [
+        "temp/private.rs",
+        "dist/bundle.js",
+        "crates/wasm/examples/worker/pkg/urg_wasm.js",
+        "schemas/generated.ts",
+        "crates/example/temp/checked.rs",
+        "tools/release.py",
+        "crates/example/pkg/checked.js",
+        "crates/example/dist/checked.ts",
+        "crates/wasm/examples/worker/app.mjs",
+    ] {
+        let file = root.join(name);
+        std::fs::create_dir_all(file.parent().expect("a folder"))?;
+        std::fs::write(file, "")?;
+    }
+    let files = project_files(root, &CODE, &["schemas"])?;
+    assert_eq!(
+        files,
+        [
+            root.join("crates/example/dist/checked.ts"),
+            root.join("crates/example/pkg/checked.js"),
+            root.join("crates/example/temp/checked.rs"),
+            root.join("crates/wasm/examples/worker/app.mjs"),
+            root.join("tools/release.py"),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
 fn code_files_keep_the_editorconfig_style() {
     let root = root();
-    let mut files = Vec::new();
-    code_files(&root, &mut files);
+    let files = project_files(&root, &CODE, &["schemas"]).expect("the workspace reads");
     assert!(
         files.len() > 50,
         "the walk should find the code files, found {}",
