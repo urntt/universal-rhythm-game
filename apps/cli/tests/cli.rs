@@ -7,6 +7,9 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
+#[path = "cli/timing.rs"]
+mod timing;
+
 fn samples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/samples")
 }
@@ -3090,6 +3093,18 @@ fn astrodx_levels_are_listed_and_picked_by_folder() {
         std::io::Write::write_all(&mut zip, text.as_bytes()).unwrap();
     }
     zip.finish().unwrap();
+
+    // Timing comparisons must not silently select a different song.
+    let base = ["diff", path(&archive), path(&unpacked), "--timing", "ring"];
+    for (options, needed) in [
+        (vec![], "--before-level"),
+        (vec!["--before-level", "First"], "--after-level"),
+    ] {
+        let result = urg(&[base.as_slice(), options.as_slice()].concat());
+        assert!(String::from_utf8_lossy(&result.stderr).contains(needed));
+    }
+    let result = urg(&[base.as_slice(), &["--before-level", "Second", "--after-level", "First"]].concat());
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
 
     // Both the archive and the unpacked folder read the first level and name the others.
     for package in [&archive, &unpacked] {

@@ -88,6 +88,19 @@ urg export song.urc --to rpe -o back.json
 urg diff tests/samples/rpe/features back.json
 ```
 
+**检查写出前后的判定时间。** 以下命令用同一策略生成一份写出前的 URC 和一份含原稿的 PBC 谱面包。加 `--as-written` 直接读取成品。仓库里的纯谱面样例没有音轨，命令会提示缺少音乐。
+
+```bash
+urg convert tests/samples/simai/features --to urc --playfield lines --strategy presentation -o before.json
+urg convert tests/samples/simai/features --to pez --pez-format pbc --strategy presentation --keep-source -o after.pez
+urg diff before.json after.pez --timing lines --as-written --tolerance-ms 0.5
+```
+
+样谱的 124 个判定音符都已读回。起点和终点分别排序，第 68 位均从 7.9125 秒变成 7.913 秒，晚了 0.5 毫秒。这里把允许偏差设为 0.5 毫秒，所以退出码为 0。省略 `--tolerance-ms` 时按零容差比较，会报告差异。正容差包含边界，对边界处的浮点舍入误差最多补偿 1 纳秒。
+
+- 用 `--timing ring` 或 `--timing lines` 选择两边已有的玩法。多个匹配难度时，用 `--before-chart` 和 `--after-chart` 分别指定 ID。多曲目 ADX 需用 `--before-level` 或 `--after-level` 选曲。用 `urg info` 查看可用值，查看成品时也加 `--as-written`。
+- 只比较判定时间，跳过假音符和未解析内容。位置和键位变化请另用普通的 `urg diff` 检查。加 `--json` 后，`status` 为 `matched` 时退出码为 0，超出容差（`shifted`）、判定数不同（`count_mismatch`）或两边都没有判定音符（`empty`）时为 1。后两种情况下 `starts`、`ends` 都为 `null`。`before_restored` 和 `after_restored` 表示是否恢复了随附原谱。`delta_seconds` 以秒为单位，正值表示第二份较晚。
+
 **看转换改了哪些音符。** `urg diff` 也能比较不同格式和玩法的谱面。转回原玩法后再比较，能看到每个音符的变化：
 
 ```bash
@@ -758,6 +771,19 @@ urg import tests/samples/rpe/features -o song.urc
 urg export song.urc --to rpe -o back.json
 urg diff tests/samples/rpe/features back.json
 ```
+
+**Check judged times across encoding.** Generate a URC document before encoding and a PBC package with the embedded original using the same strategy. Pass `--as-written` to inspect the exported chart. The chart-only repository sample produces missing audio warnings.
+
+```bash
+urg convert tests/samples/simai/features --to urc --playfield lines --strategy presentation -o before.json
+urg convert tests/samples/simai/features --to pez --pez-format pbc --strategy presentation --keep-source -o after.pez
+urg diff before.json after.pez --timing lines --as-written --tolerance-ms 0.5
+```
+
+All 124 judged notes are present. Starts and ends are ranked independently. In both lists rank 68 moves from 7.9125 s to 7.913 s, 0.5 ms later. This matches the selected 0.5 ms tolerance and exits with status 0. Omitting `--tolerance-ms` uses zero tolerance and reports the difference. A positive tolerance includes its boundary, allowing at most one nanosecond for floating-point rounding.
+
+- Select an existing field on both sides with `--timing ring` or `--timing lines`. If multiple difficulties match, choose their IDs independently with `--before-chart` and `--after-chart`. For multi-song ADX packages, select songs with `--before-level` or `--after-level`. List choices with `urg info`, also passing `--as-written` when inspecting exported charts.
+- This check compares judged times only, excluding fake notes and unparsed text. Use ordinary `urg diff` to review positions and keys. With `--json`, `status` is `matched` for exit 0. Exceeding tolerance (`shifted`), unequal judged counts (`count_mismatch`) and two inputs with no judged notes (`empty`) yield exit 1. In the last two cases `starts` and `ends` are both `null`. The flags `before_restored` and `after_restored` indicate embedded originals. A positive `delta_seconds` means a later time in the second input.
 
 **See which notes a conversion changed.** `urg diff` also compares charts of different formats and gameplay styles. Convert back to the original style and compare to see every changed note:
 

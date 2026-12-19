@@ -50,6 +50,7 @@
 - Worker 支持核对成品，原谱、写出前目标和成品可任取一对预览。两种样谱共 20 份导出已将缓存画面与独立打开文件的帧对照（D420）。
 - 网页示例对照原谱、写出前和成品（D421），点击起点或终点偏差可跳到对应位置。PEZ、ADX 可忽略随附原谱重新打开。读回诊断只在页面显示，未加入下载报告。
 - D422 和 [RFC 0002](rfcs/0002-playfield-timing.md) 集中单一玩法的索引和时间比较。`urg_playback::timing::TimingProfile` 可复用于多次比较，`chart.notes(chartId?, field?)` 不传玩法时行为不变。
+- D423 `urg diff --timing` 已在 Windows 和 macOS 干净副本核对过。内置 Simai 表现优先转 PBC 的第 68 个起点和终点晚 0.5 毫秒，CLI 两端 JSON 相同，四项时间结果与 Wasm 一致。
 
 ## 下一步从哪里继续
 

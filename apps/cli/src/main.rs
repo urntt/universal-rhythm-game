@@ -6,6 +6,7 @@
 
 mod batch;
 mod config;
+mod diff;
 mod inspect;
 mod judge;
 mod load;
@@ -580,17 +581,7 @@ enum Command {
         run: judge::JudgeArgs,
     },
     /// List what differs between two charts, ignoring object IDs. Exits with status 1 when they differ.
-    Diff {
-        /// The first chart file or folder, or `-` for standard input.
-        before: PathBuf,
-        /// The second chart file or folder, or `-` for standard input.
-        after: PathBuf,
-        #[command(flatten)]
-        package: PackageArgs,
-        /// The format of both inputs, when it cannot be detected.
-        #[arg(long)]
-        format: Option<Format>,
-    },
+    Diff(diff::DiffArgs),
     /// Read a chart in any format and save it as URC.
     Import {
         /// A chart file or folder, or `-` for standard input.
@@ -1273,31 +1264,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Diff {
-            before,
-            after,
-            format,
-            package,
-        } => {
-            if is_stdio(before) && is_stdio(after) {
-                bail!("only one of the two charts can come from standard input");
-            }
-            let loaded_before = load_level(before, *format, None, package.policy())?;
-            let loaded_after = load_level(after, *format, None, package.policy())?;
-            let differences = urg_converter::diff::diff(&loaded_before.document, &loaded_after.document);
-            if cli.json {
-                println!("{}", serde_json::to_string_pretty(&differences)?);
-            } else {
-                print_diagnostics(&loaded_before.diagnostics);
-                print_diagnostics(&loaded_after.diagnostics);
-                println!("{differences}");
-            }
-            Ok(if differences.is_empty() {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            })
-        }
+        Command::Diff(args) => args.run(cli.json),
         Command::Import { input, output, read } => {
             check_output(cli, output)?;
             let loaded = read.load(input)?;
