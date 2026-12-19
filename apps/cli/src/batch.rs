@@ -1,6 +1,6 @@
 //! `urg batch`: validating, converting, packing and unpacking many charts in one run.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,8 +13,8 @@ use urg_core::Diagnostic;
 use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
 
 use crate::load::{
-    Destination, Format, Loaded, detect_file, extension_of, has_extension, is_pez_folder, load, load_level, save,
-    simai_chart_in,
+    ChartFile, Destination, Format, Loaded, detect_file, extension_of, has_extension, is_pez_folder, load, load_level,
+    save, save_chart_folder, simai_chart_in,
 };
 use crate::naming::NameTemplate;
 use crate::output::{ReportPath, entry_exists, path_key};
@@ -655,20 +655,41 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
         .as_deref()
         .map(|path| ReportPath::check(path, &job.input, loaded))
         .transpose()?;
+    let pending = pending
+        .filter(|_| !settings.dry_run)
+        .map(|report| report.stage(settings.existing == Existing::Overwrite))
+        .transpose()?;
+    let destination = settings.destination;
+    if destination.to.adapter().is_some() {
+        let charts = chart_files(&document, destination, &mut diagnostics)?;
+        if settings.keep_source {
+            diagnostics.push(crate::load::source_not_kept());
+        }
+        save_chart_folder(
+            loaded,
+            &document,
+            destination.to,
+            (!settings.dry_run).then_some(output.as_path()),
+            charts,
+            &mut diagnostics,
+        )?;
+    } else if settings.dry_run {
+        diagnostics.extend(check_archive(&document, destination)?);
+    } else {
+        if let Some(parent) = output.parent() {
+            fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
+        }
+        let source = settings.keep_source.then_some(&loaded.document);
+        diagnostics.extend(save(loaded, &document, destination, output, None, source)?);
+    }
     let mut report_path = None;
+    if let (Some(pending), Some((target_style, report))) = (pending, &report) {
+        report_path = Some(pending.path.display().to_string());
+        write_report(pending, &job.input, *target_style, report, &diagnostics)?;
+    }
     let done = if settings.dry_run {
-        diagnostics.extend(check_export(&document, settings.destination)?);
         Status::Checked
     } else {
-        let pending = pending
-            .map(|report| report.stage(settings.existing == Existing::Overwrite))
-            .transpose()?;
-        let source = settings.keep_source.then_some(&loaded.document);
-        diagnostics.extend(write(loaded, &document, settings.destination, output, source)?);
-        if let (Some(pending), Some((target_style, report))) = (pending, &report) {
-            report_path = Some(pending.path.display().to_string());
-            write_report(pending, &job.input, *target_style, report, &diagnostics)?;
-        }
         Status::Written
     };
     Ok(JobResult {
@@ -683,104 +704,77 @@ fn convert_one(job: &Job, loaded: &Loaded, settings: &ConvertSettings, target: &
     })
 }
 
-/// Exports in memory, so a dry run finds the same problems as a real run without writing anything.
-fn check_export(document: &urg_urc::Document, destination: Destination) -> Result<Vec<Diagnostic>> {
-    let to = destination.to;
-    if to == Format::Pez {
-        let encoding = destination.pez_format.unwrap_or_default();
-        let exported = urg_format_pez::export_with_encoding(document, &urg_urc::ExportOptions::default(), encoding)?;
-        return Ok(exported.diagnostics);
-    }
-    if to == Format::Adx {
-        return Ok(urg_format_adx::export(document, &urg_urc::ExportOptions::default())?.diagnostics);
-    }
-    match to.adapter() {
-        Some(adapter) => {
-            let mut diagnostics = Vec::new();
-            for chart in charts_for(document, to) {
-                let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
-                diagnostics.extend(exported.diagnostics);
-            }
-            Ok(diagnostics)
+/// Check each archive format without creating files.
+fn check_archive(document: &urg_urc::Document, destination: Destination) -> Result<Vec<Diagnostic>> {
+    let options = urg_urc::ExportOptions::default();
+    match destination.to {
+        Format::Pez => {
+            let encoding = destination.pez_format.unwrap_or_default();
+            Ok(urg_format_pez::export_with_encoding(document, &options, encoding)?.diagnostics)
         }
-        None => {
-            urg_urc::package::document_to_json(document)?;
+        Format::Adx => Ok(urg_format_adx::export(document, &options)?.diagnostics),
+        Format::Urc => {
+            package::check_pack(document, None)?;
+            package::document_to_json(document)?;
             Ok(Vec::new())
         }
+        _ => bail!("{} is not an archive", destination.to.name()),
     }
 }
 
-/// The charts written for a document: Simai holds every chart in one file, RPE, PEC, official Phigros and Phira binary
-/// charts get one file per chart with judgment lines, and MA2 one file per ring chart.
-fn charts_for(document: &urg_urc::Document, to: Format) -> Vec<Option<String>> {
-    if matches!(to, Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc | Format::Ma2) {
-        let charts: Vec<Option<String>> = document
-            .charts
-            .iter()
-            .filter(|chart| {
-                if to == Format::Ma2 {
-                    chart.ring.is_some()
-                } else {
-                    chart.lines.is_some()
-                }
-            })
-            .map(|chart| Some(chart.id.clone()))
-            .collect();
-        if !charts.is_empty() {
-            return charts;
-        }
-    }
-    vec![None]
-}
-
-fn write(
-    loaded: &Loaded,
+/// Simai uses one file for every difficulty together. Other folder exports name each difficulty separately.
+/// Choose all names up front, so no temporary chart overwrites a file from a previous export.
+fn chart_files(
     document: &urg_urc::Document,
     destination: Destination,
-    output: &Path,
-    source: Option<&urg_urc::Document>,
-) -> Result<Vec<Diagnostic>> {
-    let to = destination.to;
-    if let Some(parent) = output.parent() {
-        fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<Vec<ChartFile>> {
+    let ids: Vec<_> = document
+        .charts
+        .iter()
+        .filter(|chart| match destination.to {
+            Format::Ma2 => chart.ring.is_some(),
+            Format::Simai => false,
+            _ => chart.lines.is_some(),
+        })
+        .map(|chart| &chart.id)
+        .collect();
+    let generic = destination.chart_file();
+    if ids.len() < 2 {
+        return Ok(vec![ChartFile {
+            chart: ids.first().copied().cloned(),
+            name: generic.into(),
+        }]);
     }
-    let charts = charts_for(document, to);
-    let extension = match to {
-        Format::Rpe | Format::Pgr => "json",
-        Format::Ma2 => "ma2",
-        Format::Pec => "pec",
-        Format::Pbc => "pbc",
-        _ => {
-            return save(
-                loaded,
-                document,
-                destination,
-                output,
-                charts.into_iter().next().flatten(),
-                source,
-            );
+    let (_, extension) = generic.rsplit_once('.').context("missing chart file extension")?;
+    let mut counts = HashMap::new();
+    let mut unique_ids = HashSet::new();
+    let mut files = Vec::with_capacity(ids.len());
+    for id in ids {
+        if !unique_ids.insert(id) {
+            bail!("duplicate chart ID `{id}` cannot select two different difficulties");
         }
-    };
-    if charts.len() < 2 {
-        return save(
-            loaded,
-            document,
-            destination,
-            output,
-            charts.into_iter().next().flatten(),
-            source,
-        );
+        let stem = safe_file_name(id);
+        // Spaces and parentheses never survive safe_file_name, so only stems in this group can
+        // produce this numbered name. Count each spelling once even for many equivalent IDs.
+        let number = counts.entry(stem.to_lowercase()).or_insert(0_usize);
+        *number += 1;
+        let name = if *number == 1 {
+            format!("{stem}.{extension}")
+        } else {
+            let name = format!("{stem} ({number}).{extension}");
+            diagnostics.push(Diagnostic::warning(
+                "cli.chart_renamed",
+                format!("chart `{id}` is written as `{name}` to avoid a duplicate file name"),
+            ));
+            name
+        };
+        files.push(ChartFile {
+            chart: Some(id.clone()),
+            name,
+        });
     }
-    // Several charts: the first call writes the folder with the resources, then each chart gets a file named after
-    // its ID, and the generic `chart.json`, `chart.pec`, `chart.pbc` or `chart.ma2` from the first call goes.
-    let mut diagnostics = save(loaded, document, destination, output, None, source)?;
-    let generic = output.join(format!("chart.{extension}"));
-    fs::remove_file(&generic).with_context(|| format!("cannot tidy {}", output.display()))?;
-    for chart in charts.into_iter().flatten() {
-        let file = output.join(format!("{}.{extension}", safe_file_name(&chart)));
-        diagnostics.extend(save(loaded, document, destination, &file, Some(chart), None)?);
-    }
-    Ok(diagnostics)
+    Ok(files)
 }
 
 /// The settings of `urg batch pack` and `urg batch unpack`.

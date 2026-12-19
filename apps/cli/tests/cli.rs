@@ -1242,6 +1242,182 @@ fn batch_convert_writes_a_report_per_converted_chart() {
     assert!(out.join("simai/features.report.json").is_file());
 }
 
+fn two_difficulties(root: &Path) -> std::io::Result<PathBuf> {
+    let song = root.join("two");
+    fs::create_dir(&song)?;
+    fs::write(
+        song.join("maidata.txt"),
+        "&title=Two\n&first=0\n&inote_4=(120){4}1,2,3,4,E\n&inote_5=(120){4}5,6,7,8,E\n",
+    )?;
+    fs::write(song.join("track.ogg"), b"both charts use this audio")?;
+    Ok(song)
+}
+
+#[test]
+fn batch_multiple_charts_keep_unrelated_generic_files_and_copy_resources_once() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let song = two_difficulties(temp.path())?;
+    for (to, extension) in [
+        ("rpe", "json"),
+        ("pgr", "json"),
+        ("pec", "pec"),
+        ("pbc", "pbc"),
+        ("ma2", "ma2"),
+    ] {
+        let out = temp.path().join(to);
+        let folder = out.join("two");
+        let generic = folder.join(format!("chart.{extension}"));
+        fs::create_dir_all(&folder)?;
+        fs::write(&generic, b"another chart")?;
+        let run = urg(&[
+            "--json",
+            "batch",
+            "convert",
+            path(&song),
+            "--to",
+            to,
+            "-o",
+            path(&out),
+            "--existing",
+            "overwrite",
+        ]);
+        assert!(run.status.success(), "{}", json(&run));
+        assert_eq!(fs::read(&generic)?, b"another chart");
+        assert_eq!(fs::read(folder.join("track.ogg"))?, b"both charts use this audio");
+        for id in ["expert", "master"] {
+            assert!(folder.join(format!("{id}.{extension}")).is_file());
+        }
+        assert_eq!(fs::read_dir(&folder)?.count(), 4);
+    }
+    Ok(())
+}
+
+#[test]
+fn batch_chart_folders_can_look_like_file_names() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let song = two_difficulties(temp.path())?;
+    let out = temp.path().join("out");
+    for (to, name, files) in [
+        ("rpe", "song.json", &["expert.json", "master.json"][..]),
+        ("simai", "notes.txt", &["maidata.txt"][..]),
+        ("ma2", "music.urc", &["expert.ma2", "master.ma2"][..]),
+    ] {
+        let run = urg(&[
+            "--json",
+            "batch",
+            "convert",
+            path(&song),
+            "--to",
+            to,
+            "-o",
+            path(&out),
+            "--name",
+            name,
+        ]);
+        assert!(run.status.success(), "{}", json(&run));
+        assert!(out.join(name).is_dir());
+        assert!(out.join(name).join("track.ogg").is_file());
+        for file in files {
+            assert!(out.join(name).join(file).is_file());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn batch_distinct_ids_survive_file_name_sanitizing_and_case_folding() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let song = two_difficulties(temp.path())?;
+    let urc = temp.path().join("source.json");
+    let imported = urg(&["import", path(&song), "-o", path(&urc)]);
+    assert!(imported.status.success());
+    let mut doc: Value = serde_json::from_slice(&fs::read(&urc)?)?;
+    doc["charts"][0]["id"] = "First?Second".into();
+    doc["charts"][1]["id"] = "first#second".into();
+    fs::write(&urc, serde_json::to_vec(&doc)?)?;
+    let out = temp.path().join("out");
+    let run = |extra: &[&str]| {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&urc),
+            "--to",
+            "ma2",
+            "-o",
+            path(&out),
+        ];
+        args.extend_from_slice(extra);
+        urg(&args)
+    };
+    let dry = run(&["--dry-run"]);
+    assert!(dry.status.success(), "{}", json(&dry));
+    assert!(
+        json(&dry)["jobs"][0]["diagnostics"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["code"] == "cli.chart_renamed"))
+    );
+    assert!(!out.exists());
+    let output = run(&[]);
+    assert!(output.status.success(), "{}", json(&output));
+    let first = fs::read_to_string(out.join("source/First_Second.ma2"))?;
+    let second = fs::read_to_string(out.join("source/first_second (2).ma2"))?;
+    assert!(first.contains("NMTAP\t0\t0\t0\n"));
+    assert!(second.contains("NMTAP\t0\t0\t4\n"));
+    assert_eq!(
+        json(&dry)["jobs"][0]["diagnostics"],
+        json(&output)["jobs"][0]["diagnostics"]
+    );
+
+    doc["charts"][1]["id"] = "First?Second".into();
+    fs::write(&urc, serde_json::to_vec(&doc)?)?;
+    let duplicate = run(&["--existing", "overwrite"]);
+    assert_eq!(duplicate.status.code(), Some(1));
+    assert!(
+        json(&duplicate)["jobs"][0]["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("duplicate chart ID"))
+    );
+    assert_eq!(fs::read_to_string(out.join("source/First_Second.ma2"))?, first);
+    assert_eq!(fs::read_to_string(out.join("source/first_second (2).ma2"))?, second);
+    Ok(())
+}
+
+#[test]
+fn batch_chart_output_paths_cannot_replace_resources() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let song = two_difficulties(temp.path())?;
+    let urc = temp.path().join("source.json");
+    assert!(urg(&["import", path(&song), "-o", path(&urc)]).status.success());
+    let mut doc: Value = serde_json::from_slice(&fs::read(&urc)?)?;
+    doc["resources"][0]["path"] = "expert.ma2".into();
+    fs::write(&urc, serde_json::to_vec(&doc)?)?;
+    fs::write(temp.path().join("expert.ma2"), b"precious audio")?;
+    let out = temp.path().join("out");
+    for extra in [&["--dry-run"][..], &[]] {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&urc),
+            "--to",
+            "ma2",
+            "-o",
+            path(&out),
+        ];
+        args.extend_from_slice(extra);
+        let result = urg(&args);
+        assert_eq!(result.status.code(), Some(1), "{}", json(&result));
+        assert!(
+            json(&result)["jobs"][0]["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("expert.ma2"))
+        );
+        assert!(!out.join("source").exists());
+    }
+    Ok(())
+}
+
 #[test]
 fn batch_convert_writes_one_file_per_judgment_line_chart() {
     let temp = tempfile::tempdir().expect("a temp folder");

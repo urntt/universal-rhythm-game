@@ -771,6 +771,87 @@ fn copy_resources(
     Ok(())
 }
 
+/// Reports a request to keep source data in a format without a source entry.
+pub fn source_not_kept() -> Diagnostic {
+    Diagnostic::warning(
+        "cli.source_not_kept",
+        "only .pez and .adx packages can carry the original URC data; it is not written",
+    )
+}
+
+/// A chart selected by its original ID and the name it will have in an exported song folder.
+pub struct ChartFile {
+    pub chart: Option<String>,
+    pub name: String,
+}
+
+/// Export exactly the selected charts and one set of resources, without inferring a file from a folder suffix.
+/// With no output, check all names and run each adapter without writing.
+pub fn save_chart_folder(
+    loaded: &Loaded,
+    document: &Document,
+    format: Format,
+    output: Option<&Path>,
+    charts: Vec<ChartFile>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<()> {
+    let adapter = format.adapter().context("no adapter for a chart folder")?;
+    let names = if format == Format::Simai {
+        urg_format_simai::folder::file_names(document, diagnostics)
+    } else {
+        Default::default()
+    };
+    check_folder_names(document, charts.iter().map(|file| file.name.as_str()), &names)?;
+    // Finish every export before replacing any existing difficulty. A dry run can discard each result immediately.
+    let mut files = Vec::with_capacity(charts.len());
+    for ChartFile { chart, name } in charts {
+        let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
+        diagnostics.extend(exported.diagnostics);
+        if let Some(folder) = output {
+            files.push((folder.join(name), exported.bytes));
+        }
+    }
+    if let Some(folder) = output {
+        fs::create_dir_all(folder)?;
+        for (path, bytes) in files {
+            fs::write(&path, bytes).with_context(|| format!("cannot write {}", path.display()))?;
+        }
+        copy_resources(
+            loaded,
+            document,
+            folder,
+            |resource| names.get(&resource.id).unwrap_or(&resource.path).clone(),
+            diagnostics,
+        )?;
+    }
+    Ok(())
+}
+
+/// Distinct resources may share a source path, but two different files cannot occupy one destination.
+fn check_folder_names<'a>(
+    document: &'a Document,
+    charts: impl IntoIterator<Item = &'a str>,
+    names: &'a std::collections::BTreeMap<String, String>,
+) -> Result<()> {
+    let mut resources = std::collections::BTreeMap::new();
+    for resource in &document.resources {
+        if urg_urc::validate::check_relative_path(&resource.path).is_err() {
+            continue;
+        }
+        let name = names.get(&resource.id).unwrap_or(&resource.path).as_str();
+        if let Some(previous) = resources.insert(name, resource.path.as_str())
+            && previous != resource.path
+        {
+            bail!(
+                "resources `{previous}` and `{}` would both be written to `{name}`",
+                resource.path
+            );
+        }
+    }
+    package::check_entry_names(charts.into_iter().chain(resources.into_keys()))?;
+    Ok(())
+}
+
 /// Writes a document in `format` to `output`. A path ending in `.urc`, `.json` or `.txt` is a single file; `-` is
 /// standard output, which gets the same text as a single file; anything else is a folder that also receives the
 /// resources.
@@ -798,10 +879,7 @@ pub fn save(
     }
     let mut diagnostics = Vec::new();
     if source.is_some() {
-        diagnostics.push(Diagnostic::warning(
-            "cli.source_not_kept",
-            "only .pez and .adx packages can carry the original URC data; it is not written",
-        ));
+        diagnostics.push(source_not_kept());
     }
     if is_stdio(output) {
         let bytes = match format.adapter() {
@@ -851,32 +929,17 @@ pub fn save(
         }
         Format::Pez | Format::Adx => unreachable!("written by save_pez and save_adx"),
         Format::Simai | Format::Ma2 | Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc => {
-            let adapter = format.adapter().context("no adapter")?;
-            let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
-            diagnostics.extend(exported.diagnostics);
             if is_file {
+                let adapter = format.adapter().context("no adapter")?;
+                let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
+                diagnostics.extend(exported.diagnostics);
                 fs::write(output, &exported.bytes).with_context(|| format!("cannot write {}", output.display()))?;
             } else {
-                fs::create_dir_all(output)?;
-                let name = destination.chart_file();
-                fs::write(output.join(name), &exported.bytes)?;
-                let names = if format == Format::Simai {
-                    urg_format_simai::folder::file_names(document, &mut diagnostics)
-                } else {
-                    Default::default()
+                let file = ChartFile {
+                    chart,
+                    name: destination.chart_file().to_owned(),
                 };
-                copy_resources(
-                    loaded,
-                    document,
-                    output,
-                    |resource| {
-                        names
-                            .get(&resource.id)
-                            .cloned()
-                            .unwrap_or_else(|| resource.path.clone())
-                    },
-                    &mut diagnostics,
-                )?;
+                save_chart_folder(loaded, document, format, Some(output), vec![file], &mut diagnostics)?;
             }
         }
     }
