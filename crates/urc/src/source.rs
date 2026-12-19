@@ -36,6 +36,16 @@ use crate::package::{self, PackageError, Parsed};
 /// The name of the file that holds the original data, next to the converted chart in its package.
 pub const SOURCE_FILE: &str = "urg-source.json";
 
+/// Which document to return when a chart package also contains a saved URC source.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SourcePolicy {
+    /// Restore the source if its recorded files are unchanged. Otherwise keep the package chart and warn.
+    #[default]
+    Restore,
+    /// Read the chart as written for the target format, without trying to restore a stored source.
+    AsWritten,
+}
+
 /// The value of the `format` field of [`SOURCE_FILE`].
 const FORMAT: &str = "urg-source";
 

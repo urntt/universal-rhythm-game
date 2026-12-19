@@ -11,6 +11,7 @@ use serde::Serialize;
 use urg_converter::{Options, Summary};
 use urg_core::Diagnostic;
 use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
+use urg_urc::source::SourcePolicy;
 
 use crate::load::{
     ChartFile, Destination, Format, Loaded, extension_of, has_extension, is_chart_json, is_pez_folder, load,
@@ -510,8 +511,8 @@ fn status_of(diagnostics: &[Diagnostic], done: Status) -> Status {
 }
 
 /// Reads and checks one chart, as `urg validate` does.
-pub fn validate_job(job: &Job, fingers: Option<usize>) -> JobResult {
-    let loaded = match load_level(&job.input, None, job.level.as_deref()) {
+pub fn validate_job(job: &Job, fingers: Option<usize>, policy: SourcePolicy) -> JobResult {
+    let loaded = match load_level(&job.input, None, job.level.as_deref(), policy) {
         Ok(loaded) => loaded,
         Err(error) => return failed(&job.input, None, &error),
     };
@@ -538,13 +539,22 @@ pub fn validate_job(job: &Job, fingers: Option<usize>) -> JobResult {
 pub struct BatchPaths {
     claimed: OutputTree,
     inputs: SourceFiles,
+    policy: SourcePolicy,
 }
 
 impl BatchPaths {
-    pub fn new(jobs: &[Job], select: Select, output: &Path, existing: Existing, cancel: &AtomicBool) -> Result<Self> {
+    pub fn new(
+        jobs: &[Job],
+        select: Select,
+        output: &Path,
+        existing: Existing,
+        policy: SourcePolicy,
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
         let mut paths = Self {
             claimed: OutputTree::new(output),
             inputs: SourceFiles::default(),
+            policy,
         };
         let root = path_key(output)?;
         let replacing = existing == Existing::Overwrite && output.is_dir();
@@ -569,7 +579,7 @@ impl BatchPaths {
                 }
             }
             let format = (select == Select::UrcFolders).then_some(Format::Urc);
-            match load_level(&job.input, format, job.level.as_deref()) {
+            match load_level(&job.input, format, job.level.as_deref(), policy) {
                 Ok(loaded) => paths.inputs.include(&loaded)?,
                 // The job itself will explain why it cannot load. Until then protect its entire folder.
                 Err(_) if job.input.is_dir() => paths.inputs.add(&job.input)?,
@@ -731,7 +741,7 @@ fn claim(
 /// Converts one chart, as `urg convert` does, into the output folder. The chart is read before its output is
 /// claimed, since the name template can use its metadata.
 pub fn convert_job(job: &Job, settings: &ConvertSettings, paths: &mut BatchPaths) -> JobResult {
-    let loaded = match load_level(&job.input, None, job.level.as_deref()) {
+    let loaded = match load_level(&job.input, None, job.level.as_deref(), paths.policy) {
         Ok(loaded) => loaded,
         Err(error) => return failed(&job.input, None, &error),
     };
@@ -768,7 +778,7 @@ fn convert_one(
     target: &Claimed,
     paths: &mut BatchPaths,
 ) -> Result<JobResult> {
-    let BatchPaths { inputs, claimed } = paths;
+    let BatchPaths { inputs, claimed, .. } = paths;
     let output = &target.output;
     // Extracted files live only for this job. The archive itself is already in the batch's input index.
     if !matches!(loaded.format, Format::Pez | Format::Adx) || job.input.is_dir() {

@@ -67,6 +67,64 @@ fn codes(value: &Value) -> Vec<String> {
 }
 
 #[test]
+fn as_written_inspects_the_package_chart_without_restoring_the_original() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    for (format, sample, original, encoded) in [
+        ("pez", "simai/features", "ring", "lines"),
+        ("adx", "rpe/features/chart.json", "lines", "ring"),
+    ] {
+        let source = samples().join(sample);
+        let archive = dir.path().join(format!("sample.{format}"));
+        let converted = urg(&[
+            "convert",
+            path(&source),
+            "--to",
+            format,
+            "--keep-source",
+            "-o",
+            path(&archive),
+        ]);
+        assert!(
+            converted.status.success(),
+            "{}",
+            String::from_utf8_lossy(&converted.stderr)
+        );
+        let restored = urg(&["info", "--json", path(&archive)]);
+        assert!(json(&restored)["charts"][0][original].is_object());
+        let shown = urg(&["info", "--json", "--as-written", path(&archive)]);
+        assert!(shown.status.success(), "{}", String::from_utf8_lossy(&shown.stderr));
+        let actual = json(&shown);
+        assert!(actual["charts"][0][encoded].is_object());
+        assert!(actual["charts"][0][original].is_null());
+        let piped = urg_with_stdin(&["info", "--json", "--as-written", "-"], &fs::read(&archive)?);
+        assert_eq!(json(&piped), actual);
+        let check = urg(&["validate", "--json", "--as-written", path(&archive)]);
+        assert!(!codes(&json(&check)).iter().any(|code| code.starts_with("urc.source.")));
+        let diff = urg(&["diff", "--as-written", path(&source), path(&archive)]);
+        assert_eq!(diff.status.code(), Some(1));
+        let batch = dir.path().join(format!("batch-{format}"));
+        let output = urg(&[
+            "batch",
+            "convert",
+            path(&archive),
+            "--as-written",
+            "--to",
+            "urc",
+            "-o",
+            path(&batch),
+        ]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let reread = urg(&["info", "--json", path(&batch.join("sample.urc"))]);
+        assert_eq!(json(&reread)["charts"], actual["charts"]);
+        let batch = urg(&["batch", "validate", "--json", "--as-written", path(&archive)]);
+        assert_eq!(codes(&json(&batch)["jobs"][0]), codes(&json(&check)));
+        let again = urg(&["info", "--json", path(&archive)]);
+        assert_eq!(json(&again), json(&restored));
+    }
+    Ok(())
+}
+
+#[test]
 fn piped_song_packages_keep_resources_with_explicit_and_detected_formats() -> std::io::Result<()> {
     let dir = tempfile::tempdir()?;
     for (to, sample, chart, audio) in [

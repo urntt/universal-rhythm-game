@@ -23,7 +23,7 @@ use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
 use urg_converter::{Options, Report, Target};
 use urg_core::{Diagnostic, Severity};
-use urg_urc::{FormatError, package};
+use urg_urc::{FormatError, package, source::SourcePolicy};
 
 use crate::load::{Destination, Format, Loaded, describe_path, is_stdio, load, load_level, save};
 use crate::naming::NameTemplate;
@@ -427,31 +427,58 @@ fn parse_lane_width(text: &str) -> Result<f64, String> {
     }
 }
 
+#[derive(Debug, clap::Args)]
+struct PackageArgs {
+    /// Read the chart written for the target player, ignoring URG's saved source in .pez and .adx packages.
+    #[arg(long)]
+    as_written: bool,
+}
+
+impl PackageArgs {
+    fn policy(&self) -> SourcePolicy {
+        if self.as_written {
+            SourcePolicy::AsWritten
+        } else {
+            SourcePolicy::Restore
+        }
+    }
+}
+
+#[derive(Debug, clap::Args)]
+struct ReadArgs {
+    /// The input format, when it cannot be detected.
+    #[arg(long)]
+    format: Option<Format>,
+    /// The level folder to read from an AstroDX package that holds several, such as `Song`, or `.` for the top
+    /// level. `urg info` lists them.
+    #[arg(long)]
+    level: Option<String>,
+    #[command(flatten)]
+    package: PackageArgs,
+}
+
+impl ReadArgs {
+    fn load(&self, path: &Path) -> Result<Loaded> {
+        load_level(path, self.format, self.level.as_deref(), self.package.policy())
+    }
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Show what a chart contains.
     Info {
         /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
-        /// The input format, when it cannot be detected.
-        #[arg(long)]
-        format: Option<Format>,
-        /// The level folder to read from an AstroDX package that holds several, such as `Song`, or `.` for the top
-        /// level. `urg info` lists them.
-        #[arg(long)]
-        level: Option<String>,
+        #[command(flatten)]
+        read: ReadArgs,
     },
     /// Print the credits of the chart data and each resource, with their licences, and list possible licensing
     /// problems for the use given. The problems are only hints and do not change the exit status.
     Credits {
         /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
-        /// The input format, when it cannot be detected.
-        #[arg(long)]
-        format: Option<Format>,
-        /// The level folder to read from an AstroDX package that holds several.
-        #[arg(long)]
-        level: Option<String>,
+        #[command(flatten)]
+        read: ReadArgs,
         /// Check for a use that earns money.
         #[arg(long)]
         commercial: bool,
@@ -464,12 +491,8 @@ enum Command {
     Analyze {
         /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
-        /// The input format, when it cannot be detected.
-        #[arg(long)]
-        format: Option<Format>,
-        /// The level folder to read from an AstroDX package that holds several.
-        #[arg(long)]
-        level: Option<String>,
+        #[command(flatten)]
+        read: ReadArgs,
         /// Analyse only the chart with this ID.
         #[arg(long)]
         chart: Option<String>,
@@ -478,13 +501,8 @@ enum Command {
     Validate {
         /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
-        /// The input format, when it cannot be detected.
-        #[arg(long)]
-        format: Option<Format>,
-        /// The level folder to read from an AstroDX package that holds several, such as `Song`, or `.` for the top
-        /// level. `urg info` lists them.
-        #[arg(long)]
-        level: Option<String>,
+        #[command(flatten)]
+        read: ReadArgs,
         /// Also warn about each stretch of a ring chart that needs more than this many fingers at once: a tap,
         /// slide head or touch needs one at its time, and a hold or moving slide path from its start to its end.
         #[arg(long, value_name = "COUNT")]
@@ -508,12 +526,8 @@ enum Command {
         /// The SVG file to write, or `-` for standard output.
         #[arg(short, long)]
         output: PathBuf,
-        /// The input format, when it cannot be detected.
-        #[arg(long)]
-        format: Option<Format>,
-        /// The level folder to read from an AstroDX package that holds several.
-        #[arg(long)]
-        level: Option<String>,
+        #[command(flatten)]
+        read: ReadArgs,
         /// Draw the chart with this ID instead of the first one with judgment lines or ring notes.
         #[arg(long)]
         chart: Option<String>,
@@ -546,12 +560,8 @@ enum Command {
     Judge {
         /// A chart file or folder, or `-` for standard input.
         input: PathBuf,
-        /// The input format, when it cannot be detected.
-        #[arg(long)]
-        format: Option<Format>,
-        /// The level folder to read from an AstroDX package that holds several.
-        #[arg(long)]
-        level: Option<String>,
+        #[command(flatten)]
+        read: ReadArgs,
         /// Judge the chart with this ID instead of the first one with judgment lines or ring notes.
         #[arg(long)]
         chart: Option<String>,
@@ -575,6 +585,8 @@ enum Command {
         before: PathBuf,
         /// The second chart file or folder, or `-` for standard input.
         after: PathBuf,
+        #[command(flatten)]
+        package: PackageArgs,
         /// The format of both inputs, when it cannot be detected.
         #[arg(long)]
         format: Option<Format>,
@@ -586,13 +598,8 @@ enum Command {
         /// A `.urc` archive, a `.json` file, a folder, or `-` for `urc.json` text on standard output.
         #[arg(short, long)]
         output: PathBuf,
-        /// The input format, when it cannot be detected.
-        #[arg(long)]
-        format: Option<Format>,
-        /// The level folder to read from an AstroDX package that holds several, such as `Song`, or `.` for the top
-        /// level. `urg info` lists them.
-        #[arg(long)]
-        level: Option<String>,
+        #[command(flatten)]
+        read: ReadArgs,
     },
     /// Write a URC document in another format, without changing its gameplay style.
     Export {
@@ -616,13 +623,8 @@ enum Command {
         /// The output file, a folder that also receives the resources, or `-` for standard output.
         #[arg(short, long)]
         output: PathBuf,
-        /// The input format, when it cannot be detected.
-        #[arg(long)]
-        format: Option<Format>,
-        /// The level folder to read from an AstroDX package that holds several, such as `Song`, or `.` for the top
-        /// level. `urg info` lists them.
-        #[arg(long)]
-        level: Option<String>,
+        #[command(flatten)]
+        read: ReadArgs,
         /// The chart to write, for formats that hold one chart per file.
         #[arg(long)]
         chart: Option<String>,
@@ -736,6 +738,8 @@ enum BatchCommand {
         /// Chart files, chart folders, or folders to search recursively.
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
+        #[command(flatten)]
+        package: PackageArgs,
         /// Stop at the first chart that fails.
         #[arg(long)]
         fail_fast: bool,
@@ -749,6 +753,8 @@ enum BatchCommand {
         /// Chart files, chart folders, or folders to search recursively.
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
+        #[command(flatten)]
+        package: PackageArgs,
         #[command(flatten)]
         destination: Destination,
         /// The folder that receives the converted charts.
@@ -986,8 +992,8 @@ fn crowded_fingers(document: &urg_urc::Document, limit: usize) -> Vec<Diagnostic
 
 fn run(cli: &Cli) -> Result<ExitCode> {
     match &cli.command {
-        Command::Info { input, format, level } => {
-            let loaded = load_level(input, *format, level.as_deref())?;
+        Command::Info { input, read } => {
+            let loaded = read.load(input)?;
             let mut info = urg_urc::summary::document_info(&loaded.document, loaded.format.name());
             info.package_levels.clone_from(&loaded.levels);
             info.package_level.clone_from(&loaded.level);
@@ -1001,12 +1007,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         }
         Command::Credits {
             input,
-            format,
-            level,
+            read,
             commercial,
             redistribute,
         } => {
-            let loaded = load_level(input, *format, level.as_deref())?;
+            let loaded = read.load(input)?;
             let use_ = urg_urc::rights::Use {
                 commercial: *commercial,
                 redistribute: *redistribute,
@@ -1027,13 +1032,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Analyze {
-            input,
-            format,
-            level,
-            chart,
-        } => {
-            let loaded = load_level(input, *format, level.as_deref())?;
+        Command::Analyze { input, read, chart } => {
+            let loaded = read.load(input)?;
             let charts: Vec<_> = loaded
                 .document
                 .charts
@@ -1056,13 +1056,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Validate {
-            input,
-            format,
-            level,
-            fingers,
-        } => {
-            let loaded = load_level(input, *format, level.as_deref())?;
+        Command::Validate { input, read, fingers } => {
+            let loaded = read.load(input)?;
             let mut diagnostics = loaded.diagnostics.clone();
             let mut checks = urg_urc::validate(&loaded.document);
             if let Some(limit) = fingers {
@@ -1081,8 +1076,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             until,
             fps,
             output,
-            format,
-            level,
+            read,
             chart,
             mods,
             tap_speed,
@@ -1101,7 +1095,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             let visuals = frame_visuals(mods.as_deref())?;
             let times = frame_times(*at, *until, *fps)?;
-            let loaded = load_level(input, *format, level.as_deref())?;
+            let loaded = read.load(input)?;
             run.check_outputs(&loaded, Some(output))?;
             let settings = conversion.settings(None, None)?;
             let mut diagnostics = loaded.diagnostics.clone();
@@ -1213,8 +1207,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         }
         Command::Judge {
             input,
-            format,
-            level,
+            read,
             chart,
             playfield,
             end_weight,
@@ -1225,7 +1218,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             if end_weight.is_some() && *playfield != Some(PlayfieldArg::Lines) {
                 bail!("--end-weight scores a ring chart played on judgment lines; it needs --playfield lines");
             }
-            let loaded = load_level(input, *format, level.as_deref())?;
+            let loaded = read.load(input)?;
             run.check_outputs(&loaded, None)?;
             let settings = conversion.settings(None, None)?;
             let mut diagnostics = loaded.diagnostics.clone();
@@ -1280,12 +1273,17 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Diff { before, after, format } => {
+        Command::Diff {
+            before,
+            after,
+            format,
+            package,
+        } => {
             if is_stdio(before) && is_stdio(after) {
                 bail!("only one of the two charts can come from standard input");
             }
-            let loaded_before = load(before, *format)?;
-            let loaded_after = load(after, *format)?;
+            let loaded_before = load_level(before, *format, None, package.policy())?;
+            let loaded_after = load_level(after, *format, None, package.policy())?;
             let differences = urg_converter::diff::diff(&loaded_before.document, &loaded_after.document);
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&differences)?);
@@ -1300,14 +1298,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 ExitCode::FAILURE
             })
         }
-        Command::Import {
-            input,
-            output,
-            format,
-            level,
-        } => {
+        Command::Import { input, output, read } => {
             check_output(cli, output)?;
-            let loaded = load_level(input, *format, level.as_deref())?;
+            let loaded = read.load(input)?;
             let mut diagnostics = loaded.diagnostics.clone();
             diagnostics.extend(save(&loaded, &loaded.document, Destination::URC, output, None, None)?);
             finish(cli, &diagnostics, None, Some(output.display().to_string()))
@@ -1336,8 +1329,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             input,
             destination,
             output,
-            format,
-            level,
+            read,
             chart,
             report: report_path,
             playfield,
@@ -1348,7 +1340,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             if report_path.as_deref().is_some_and(is_stdio) {
                 bail!("--report needs a file name");
             }
-            let loaded = load_level(input, *format, level.as_deref())?;
+            let loaded = read.load(input)?;
             let settings = conversion.settings(None, None)?;
             let (mut document, converted) = adapt(&loaded, destination.to, *playfield, &settings.options())?;
             let mut diagnostics = loaded.diagnostics.clone();
@@ -1549,16 +1541,18 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
     let outcome = match command {
         BatchCommand::Validate {
             inputs,
+            package,
             fail_fast,
             fingers,
         } => {
             let jobs = batch::discover(inputs, None, batch::Select::Charts)?;
             batch::run_jobs(&jobs, cli.json, *fail_fast, cancel, |job| {
-                batch::validate_job(job, *fingers)
+                batch::validate_job(job, *fingers, package.policy())
             })
         }
         BatchCommand::Convert {
             inputs,
+            package,
             destination,
             output,
             playfield,
@@ -1585,7 +1579,14 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
                 keep_source: *keep_source,
             };
             let jobs = batch::discover(inputs, Some(output), batch::Select::Charts)?;
-            let mut paths = batch::BatchPaths::new(&jobs, batch::Select::Charts, output, settings.existing, cancel)?;
+            let mut paths = batch::BatchPaths::new(
+                &jobs,
+                batch::Select::Charts,
+                output,
+                settings.existing,
+                package.policy(),
+                cancel,
+            )?;
             batch::run_jobs(&jobs, cli.json, *fail_fast, cancel, |job| {
                 batch::convert_job(job, &settings, &mut paths)
             })
@@ -1617,7 +1618,8 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
                 batch::Select::UrcArchives
             };
             let jobs = batch::discover(inputs, Some(output), select)?;
-            let mut paths = batch::BatchPaths::new(&jobs, select, output, settings.existing, cancel)?;
+            let mut paths =
+                batch::BatchPaths::new(&jobs, select, output, settings.existing, SourcePolicy::Restore, cancel)?;
             batch::run_jobs(&jobs, cli.json, *fail_fast, cancel, |job| {
                 if packing {
                     batch::pack_job(job, &settings, &mut paths)

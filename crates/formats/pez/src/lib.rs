@@ -278,14 +278,28 @@ fn take_text(map: &mut Map<String, Value>, key: &str, diagnostics: &mut Vec<Diag
 /// Reads a Phira package.
 ///
 /// `names` lists every file in the package, with `/` between folders. `read` returns the contents of one of them,
-/// or `None` when it cannot be read. Only the information file and the chart are read; the audio and images become
-/// resources whose paths are relative to [`Imported::root`].
+/// or `None` when it cannot be read. If the recorded files are unchanged, the stored source replaces the package
+/// chart. Media are referenced by paths relative to [`Imported::root`].
 ///
 /// # Errors
 ///
-/// Returns an error when the information file is broken, the chart is missing or not an RPE, PEC or official Phigros
-/// chart, or the chart cannot be read at all.
+/// Returns an error when the information file is broken, the chart is missing or not an RPE, PEC, PBC or official
+/// Phigros chart, or the chart cannot be read at all.
 pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<Imported, FormatError> {
+    import_with_policy(names, read, source::SourcePolicy::Restore)
+}
+
+/// Like [`import`], with explicit control over restoration of the stored URC document.
+/// Use [`source::SourcePolicy::AsWritten`] to inspect the chart delivered to the player.
+///
+/// # Errors
+///
+/// Returns the same errors as [`import`].
+pub fn import_with_policy(
+    names: &[String],
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    policy: source::SourcePolicy,
+) -> Result<Imported, FormatError> {
     let root = root_of(names);
     let mut local: Vec<&str> = names.iter().filter_map(|name| name.strip_prefix(&root)).collect();
     local.sort_unstable();
@@ -305,7 +319,9 @@ pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -
         local
             .iter()
             .find(|name| {
-                !name.contains('/') && extension_of(name).is_some_and(|ext| extensions.contains(&ext.as_str()))
+                **name != source::SOURCE_FILE
+                    && !name.contains('/')
+                    && extension_of(name).is_some_and(|ext| extensions.contains(&ext.as_str()))
             })
             .map(|name| (*name).to_owned())
     };
@@ -495,7 +511,7 @@ pub fn import(names: &[String], read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -
             .extensions
             .insert_object(FORMAT_ID, EXTENSION_VERSION, info);
     }
-    if local.contains(&source::SOURCE_FILE) {
+    if policy == source::SourcePolicy::Restore && local.contains(&source::SOURCE_FILE) {
         source::restore_output(&mut output, &root, read);
     }
     Ok(Imported {
@@ -657,6 +673,24 @@ mod tests {
 
     fn codes(imported: &Imported) -> Vec<&str> {
         imported.output.diagnostics.iter().map(|d| d.code.as_str()).collect()
+    }
+
+    #[test]
+    fn as_written_skips_the_saved_source_even_when_detecting_a_chart_by_extension() -> Result<(), FormatError> {
+        let names = ["urg-source.json".to_owned(), "z-chart.json".to_owned()];
+        let mut requests = Vec::new();
+        let imported = import_with_policy(
+            &names,
+            &mut |name| {
+                requests.push(name.to_owned());
+                (name == "z-chart.json").then(|| CHART.as_bytes().to_owned())
+            },
+            source::SourcePolicy::AsWritten,
+        )?;
+        assert_eq!(requests, ["z-chart.json"]);
+        assert_eq!(imported.chart_file, "z-chart.json");
+        assert_eq!(imported.output.document.metadata.title, "Meta name");
+        Ok(())
     }
 
     #[test]

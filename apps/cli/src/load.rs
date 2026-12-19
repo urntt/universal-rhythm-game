@@ -14,6 +14,7 @@ use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::package::{self, DOCUMENT_FILE};
+use urg_urc::source::SourcePolicy;
 use urg_urc::{ChartFormat, Document, SourceMap};
 
 use crate::output::{FileTarget, SourceFiles};
@@ -186,7 +187,12 @@ fn read_prefix(source: &mut impl Read) -> io::Result<Vec<u8>> {
 }
 
 /// Standard input has no folder for adjacent resources. A package keeps its own.
-fn load_stream(mut source: impl Read, format: Option<Format>, level: Option<&str>) -> Result<Loaded> {
+fn load_stream(
+    mut source: impl Read,
+    format: Option<Format>,
+    level: Option<&str>,
+    policy: SourcePolicy,
+) -> Result<Loaded> {
     let mut bytes = read_prefix(&mut source)?;
     let is_archive = match format {
         Some(Format::Pez | Format::Adx) => true,
@@ -208,10 +214,10 @@ fn load_stream(mut source: impl Read, format: Option<Format>, level: Option<&str
         };
         let path = file.into_temp_path();
         if format == Format::Pez {
-            return load_pez(&path);
+            return load_pez(&path, policy);
         }
         if format == Format::Adx {
-            return load_adx(&path, level);
+            return load_adx(&path, level, policy);
         }
         let parsed = package::read_document_with_diagnostics(&path)?;
         let mut loaded = stdin_loaded(parsed, format);
@@ -510,11 +516,12 @@ fn files_in(folder: &Path, recursive: bool) -> Result<FolderFiles> {
 }
 
 /// Reads a Phira package from a `.pez` archive or an unpacked folder.
-fn load_pez(path: &Path) -> Result<Loaded> {
+fn load_pez(path: &Path, policy: SourcePolicy) -> Result<Loaded> {
     let (folder, temp) = unpacked(path)?;
     let files = files_in(&folder, true)?;
-    let imported = urg_format_pez::import(&files.names, &mut |name| fs::read(folder.join(name)).ok())
-        .with_context(|| format!("cannot read {} as a Phira package", path.display()))?;
+    let imported =
+        urg_format_pez::import_with_policy(&files.names, &mut |name| fs::read(folder.join(name)).ok(), policy)
+            .with_context(|| format!("cannot read {} as a Phira package", path.display()))?;
     let root = folder.join(&imported.root);
     let mut diagnostics = imported.output.diagnostics;
     diagnostics.extend(files.warnings(&folder));
@@ -559,13 +566,14 @@ fn level_name(root: &str) -> String {
 
 /// Reads one level of an AstroDX package from an `.adx` archive or an unpacked folder: the one `level` names, as
 /// `Song`, `Song/` or `.` for the top level, or the first.
-fn load_adx(path: &Path, level: Option<&str>) -> Result<Loaded> {
+fn load_adx(path: &Path, level: Option<&str>, policy: SourcePolicy) -> Result<Loaded> {
     let (folder, temp) = unpacked(path)?;
     let files = files_in(&folder, true)?;
     let names = &files.names;
     let wanted = level.map(|level| if level == "." { "" } else { level });
-    let imported = urg_format_adx::import(names, &mut |name| fs::read(folder.join(name)).ok(), wanted)
-        .with_context(|| format!("cannot read {} as an AstroDX package", path.display()))?;
+    let imported =
+        urg_format_adx::import_with_policy(names, &mut |name| fs::read(folder.join(name)).ok(), wanted, policy)
+            .with_context(|| format!("cannot read {} as an AstroDX package", path.display()))?;
     let root = folder.join(&imported.root);
     let mut diagnostics = imported.output.diagnostics;
     diagnostics.extend(files.warnings(&folder));
@@ -653,17 +661,17 @@ fn kind_name(kind: urg_urc::document::ResourceKind) -> &'static str {
 
 /// Reads any supported chart from a file or folder.
 pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
-    load_level(path, format, None)
+    load_level(path, format, None, SourcePolicy::Restore)
 }
 
-/// Like [`load`], reading the level folder `level` names when the chart is an AstroDX package.
+/// Reads the requested AstroDX level and applies the selected source policy to PEZ or ADX packages.
 ///
 /// # Errors
 ///
 /// Returns an error when `level` is given for anything but an AstroDX package, or names none of its levels, and
 /// whenever [`load`] does.
-pub fn load_level(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<Loaded> {
-    let mut loaded = load_any(path, format, level)?;
+pub fn load_level(path: &Path, format: Option<Format>, level: Option<&str>, policy: SourcePolicy) -> Result<Loaded> {
+    let mut loaded = load_any(path, format, level, policy)?;
     if matches!(loaded.format, Format::Pez | Format::Adx) && !is_stdio(path) && path.is_file() {
         // The extracted files live under a temporary root. Protect the original archive as well.
         loaded.input_files.push(path.to_owned());
@@ -678,9 +686,9 @@ pub fn load_level(path: &Path, format: Option<Format>, level: Option<&str>) -> R
     Ok(loaded)
 }
 
-fn load_any(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<Loaded> {
+fn load_any(path: &Path, format: Option<Format>, level: Option<&str>, policy: SourcePolicy) -> Result<Loaded> {
     if is_stdio(path) {
-        return load_stream(io::stdin().lock(), format, level).context("cannot read standard input");
+        return load_stream(io::stdin().lock(), format, level, policy).context("cannot read standard input");
     }
     let input = if path.is_dir() {
         find_in_folder(path)?
@@ -694,10 +702,10 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>) -> Result<
     let format = format.unwrap_or(input.format);
     let file = input.path;
     if format == Format::Pez {
-        return load_pez(&file);
+        return load_pez(&file, policy);
     }
     if format == Format::Adx {
-        return load_adx(&file, level);
+        return load_adx(&file, level, policy);
     }
     let folder = if file.is_dir() {
         file.clone()
@@ -1094,7 +1102,7 @@ mod tests {
         let bytes = archive(&[DOCUMENT_FILE], 256 * 1024)?;
         for format in [None, Some(Format::Urc)] {
             let fragmented = bytes[..1].chain(&bytes[1..3]).chain(&bytes[3..]);
-            let loaded = load_stream(fragmented, format, None)?;
+            let loaded = load_stream(fragmented, format, None, SourcePolicy::Restore)?;
             assert_eq!(loaded.format, Format::Urc);
             let path = loaded.archive.clone().context("archive path")?;
             assert_eq!(fs::read(&path)?, bytes);
@@ -1116,8 +1124,8 @@ mod tests {
         assert_eq!(input.bytes.as_deref(), Some(bytes.as_slice()));
         assert!(probe(Path::new("short"), Cursor::new(b"PK"))?.is_none());
         assert!(probe(Path::new("broken"), Cursor::new(ZIP_SIGNATURE)).is_err());
-        assert!(load_stream(ZIP_SIGNATURE, None, None).is_err());
-        assert!(load_stream(&b""[..], None, None).is_err());
+        assert!(load_stream(ZIP_SIGNATURE, None, None, SourcePolicy::Restore).is_err());
+        assert!(load_stream(&b""[..], None, None, SourcePolicy::Restore).is_err());
         Ok(())
     }
 }

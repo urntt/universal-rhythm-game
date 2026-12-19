@@ -133,8 +133,8 @@ fn shown(root: &str) -> &str {
 ///
 /// `names` lists every file in the package, with `/` between folders. `read` returns the contents of one of them,
 /// or `None` when it cannot be read. `level` picks a level folder from [`levels`]; `None` reads the first and warns
-/// with `adx.more_levels` when there are others. Only `maidata.txt` is read; the audio, cover and video next to it
-/// become resources whose paths are relative to [`Imported::root`].
+/// with `adx.more_levels` when there are others. When its recorded files are unchanged, the original replaces the
+/// level chart. Media are referenced by paths relative to [`Imported::root`].
 ///
 /// # Errors
 ///
@@ -144,6 +144,21 @@ pub fn import(
     names: &[String],
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     level: Option<&str>,
+) -> Result<Imported, FormatError> {
+    import_with_policy(names, read, level, source::SourcePolicy::Restore)
+}
+
+/// Like [`import`], with explicit control over restoration of the stored URC document.
+/// Use [`source::SourcePolicy::AsWritten`] to inspect the chart delivered to the player.
+///
+/// # Errors
+///
+/// Returns the same errors as [`import`].
+pub fn import_with_policy(
+    names: &[String],
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    level: Option<&str>,
+    policy: source::SourcePolicy,
 ) -> Result<Imported, FormatError> {
     let levels = levels(names);
     let root = match level {
@@ -211,7 +226,9 @@ pub fn import(
             ));
         }
     }
-    source::restore_output(&mut output, &root, read);
+    if policy == source::SourcePolicy::Restore {
+        source::restore_output(&mut output, &root, read);
+    }
     Ok(Imported { output, root })
 }
 
@@ -311,6 +328,25 @@ mod tests {
     }
 
     const CHART: &str = "&title=Song\n&inote_5=(120)1,E\n";
+
+    #[test]
+    fn as_written_reads_the_selected_level_without_opening_its_saved_source() -> Result<(), FormatError> {
+        let names = ["A/maidata.txt", "B/maidata.txt", "B/urg-source.json"].map(str::to_owned);
+        let mut requests = Vec::new();
+        let imported = import_with_policy(
+            &names,
+            &mut |name| {
+                requests.push(name.to_owned());
+                (name == "B/maidata.txt").then(|| CHART.as_bytes().to_owned())
+            },
+            Some("B"),
+            source::SourcePolicy::AsWritten,
+        )?;
+        assert_eq!(requests, ["B/maidata.txt"]);
+        assert_eq!(imported.root, "B/");
+        assert!(imported.output.document.resources.is_empty());
+        Ok(())
+    }
 
     #[test]
     fn finds_level_folders() {
