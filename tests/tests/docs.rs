@@ -57,6 +57,43 @@ fn the_private_folder_is_excluded_only_at_the_workspace_root() {
     assert_eq!(project_documents(root), [root.join("docs/temp/example.md")]);
 }
 
+#[test]
+fn handoff_decisions_are_numbered_in_order_and_include_a_reason() {
+    let docs = root().join("docs");
+    let handoff = std::fs::read_to_string(docs.join("handoff.md")).expect("handoff");
+    let mut volumes = BTreeMap::new();
+    for path in project_documents(&docs.join("decisions")) {
+        let name = path.file_stem().and_then(|name| name.to_str()).expect("UTF-8 name");
+        if let Some((start, end)) = name.split_once('-')
+            && let (Ok(start), Ok(end)) = (start.parse::<usize>(), end.parse::<usize>())
+        {
+            assert!(
+                handoff.contains(&format!("](decisions/{name}.md)")),
+                "missing link to {name}"
+            );
+            assert!(volumes.insert(start, (end, path)).is_none(), "duplicate volume {start}");
+        }
+    }
+    assert!(!volumes.is_empty());
+    let mut next = 1;
+    for (start, (end, path)) in volumes {
+        assert_eq!(start, next, "unexpected first decision in {}", path.display());
+        let text = std::fs::read_to_string(&path).expect("decision volume");
+        for entry in text.split("\n## ").skip(1) {
+            let (heading, body) = entry.split_once('\n').expect("a decision and its body");
+            assert_eq!(heading, format!("D{next}"), "in {}", path.display());
+            assert!(next <= end, "{heading} is outside its volume");
+            let (decision, reason) = body.split_once("\n**理由**").expect("decision with a reason");
+            assert!(!decision.trim().is_empty(), "{heading} has no decision");
+            let reason = reason.split("\n**记录时状态**").next().unwrap_or_default();
+            assert!(!reason.trim().is_empty(), "{heading} has no reason");
+            assert_eq!(body.matches("\n**理由**").count(), 1, "merged decision at {heading}");
+            next += 1;
+        }
+        assert!(next > start, "empty volume {}", path.display());
+    }
+}
+
 /// The text of a document with fenced code blocks and inline code blanked out, and the line of each fence that
 /// opens a block without naming a language.
 fn prose(text: &str) -> (Vec<String>, Vec<usize>) {
