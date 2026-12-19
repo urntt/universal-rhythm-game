@@ -4,7 +4,17 @@
 
 中文 | [English](#english) | [项目首页](../README.md#中文)
 
-> **设计阶段草案。** 除命令行工具 `urg` 外，以下流程描述计划中的使用体验，尚无可供操作的版本。`urg` 目前只能从源码构建，见[用命令行处理谱面](#用命令行处理谱面)。
+> **设计阶段草案。** 目前可以从源码运行命令行工具和网页转换示例。其余流程描述计划中的使用体验。
+
+## 在浏览器中转换谱面
+
+按[网页转换示例的说明](../crates/wasm/examples/worker/README.md#本地运行)启动本地页面。文件在浏览器中读取和转换，页面不上传谱面、媒体文件或诊断。可以先点 Simai 或 RPE 试用自带的样谱。页面会自动转换样谱，自己的文件需要手动点击“转换谱面”。
+
+1. **导入。** 选择或拖入一份谱面或资源包。自动识别失败时可以手动指定读取格式。ADX 内有多首歌时先选曲目，然后选难度。单文件可以补充同名媒体文件。Simai 识别 `track.*`、`bg.*` 和 `pv.*`。引用的子目录中有多个同名文件时，请在命令行保留目录结构打包后再导入。
+2. **导出。** 目标格式决定目标玩法。PEZ 的包内编码可选 RPE、PEC、PBC 或 PGR。PEZ 与 ADX 可保留原谱，分享前请检查其中的原始数据。Simai 与 ADX 可写出全部难度，URC 总是包含整个文档。要携带媒体请选择 PEZ、ADX 或 URC 资源包。修改设置会清空上一次的下载链接。
+3. **对照。** 点击“转换谱面”后拖动进度条，或按左右按钮前后移动 80 毫秒。空格播放或暂停，扬声器按钮载入当前难度的音乐。样谱左声道标记节拍，右声道标记音符。预览使用编码前的 URC 玩法，实际导出后仍需在目标播放器中核对。
+4. **核对报告。** 玩法转换覆盖文档中的所有难度，严格转换在写出前就可能遇到其他难度的损失而停止。已有目标玩法时直接沿用，映射选项不改变它。点“损失”等类别按来源检查诊断。准确转换统计原谱对象，其他三项统计报告条目。HTML 与 JSON 报告包含经过脱敏的读取和写出诊断，页面还显示本地校验结果。URC 选择保留原样时不生成玩法转换报告。
+5. **取消。** 读取或转换期间可以取消，页面会释放当前会话及未保存的导出。重试会重新读取文件。关闭或刷新页面后需要重新选择文件。
 
 ## 用命令行处理谱面
 
@@ -661,7 +671,17 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 [中文](#中文) | English | [Project overview](../README.md#english)
 
-> **Design draft.** Apart from the `urg` command-line tool, this guide describes planned workflows with no runnable version yet. For now `urg` can only be built from source; see [Work with charts on the command line](#work-with-charts-on-the-command-line).
+> **Design draft.** The CLI and the example web converter run from source. Other workflows in this guide describe planned features.
+
+## Convert charts in the browser
+
+Start the [example converter](../crates/wasm/examples/worker/README.md#本地运行) locally. Files are processed in the browser. The page does not upload charts, media or diagnostics. Try the built-in Simai or RPE sample first. The page automatically converts samples. For your own files, select **Convert chart** when ready.
+
+1. **Import.** Choose or drop a chart or package. If detection fails, choose the input format. In a multi-song ADX package, select a level before choosing the difficulty. For a loose chart, add media matching the referenced names. Simai accepts `track.*`, `bg.*` and `pv.*`. If multiple referenced folders use the same filename, use the CLI to pack the chart with its folder structure first.
+2. **Export.** The format determines the target playfield. Choose RPE, PEC, PBC or PGR inside PEZ. PEZ and ADX can embed the original chart. Review that data before sharing. Simai and ADX can include all difficulties. URC always includes the entire document. To include media, choose PEZ, ADX or a URC archive. Changes to settings clear previous download links.
+3. **Compare.** After conversion, drag the timeline or step 80 ms with the arrow buttons. Press Space to play or pause. Use the speaker button to load the selected difficulty's music. Sample tracks mark beats on the left and notes on the right. The preview shows URC playfields before encoding. Check the exported file in its target player.
+4. **Read the report.** Conversion covers all difficulties, so strict mode can stop on a loss in another difficulty before the file is written. Mapping options leave existing target playfields unchanged. Select a category such as **Lost** to review diagnostics and source locations. **Exact** counts source objects. The other three totals count entries. HTML and JSON reports include redacted read and write diagnostics. The page also shows local validation results. **Keep** for URC skips playfield conversion and its report.
+5. **Cancel.** Cancel a read or conversion to release the session and unsaved exports. Retry reopens the file. Closing or reloading the page clears the selection.
 
 ## Work with charts on the command line
 

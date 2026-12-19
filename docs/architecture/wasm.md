@@ -294,7 +294,9 @@ VISION 的[网页嵌入](../../VISION.md#网页嵌入)计划提供 Web Component
 
 ## Web Worker 示例
 
-[`crates/wasm/examples/worker`](../../crates/wasm/examples/worker/README.md) 是一个静态网页示例：页面把谱面、可选的资源文件和转换设置发给 Web Worker，Worker 读取、转换、写出后把文件和报告传回，大谱面转换时页面不会卡住。请求和应答都是可以用 `postMessage` 复制的普通对象，格式写在 `convert.mjs` 开头；`to` 为 `urc-archive` 时写出 `.urc`，`keepSource` 对应 `exportWithSource`，`chart` 选择导出谱面，`pezFormat` 对应 `--pez-format`。指定 `target` 时，示例在写出完成后才生成 `report` 和 `reportHtml`，其中包含 `readDiagnostics` 和 `writeDiagnostics` 的脱敏副本。单次调用结束后释放 `wasm-bindgen` 对象。需要连续预览时可用[会话消息](../../crates/wasm/examples/worker/README.md#重用谱面)复用原谱、最近的转换与两侧各一个绘制场景（D409）。预览反映 URC 中的玩法，不包含编码或播放器造成的差异。CI 的 Node.js 冒烟测试通过真实的 Wasm 绑定检查单次请求、会话切换、定位和错误恢复。
+[`crates/wasm/examples/worker`](../../crates/wasm/examples/worker/README.md) 是一个静态网页示例：页面把谱面、可选的资源文件和转换设置发给 Web Worker，Worker 读取、转换、写出后把文件和报告传回，大谱面转换时页面不会卡住。请求和应答都是可以用 `postMessage` 复制的普通对象，格式写在 `convert.mjs` 开头；`to` 为 `urc-archive` 时写出 `.urc`，`keepSource` 对应 `exportWithSource`，`chart` 选择导出谱面，`pezFormat` 对应 `--pez-format`。指定 `target` 时，示例在写出完成后才生成 `report` 和 `reportHtml`，其中包含 `readDiagnostics` 和 `writeDiagnostics` 的脱敏副本。单次调用结束后释放 `wasm-bindgen` 对象。需要连续预览时可用[会话消息](../../crates/wasm/examples/worker/README.md#重用谱面)复用原谱、最近的转换与两侧各一个绘制场景（D409）。预览反映 URC 中的玩法，不包含编码或播放器造成的差异。CI 的 Node.js 冒烟测试通过真实的 Wasm 绑定检查单次请求、会话切换、定位和错误恢复。另在工作线程中载入实际网页绑定，校验两首试用谱输出的十种格式及其资源。见[开发指南](../development/README.md#网页转换示例)。
+
+[网页转换器](../user-guide.md#在浏览器中转换谱面)在页面侧保留选中的文件，传输时转移字节缓冲区，播放时最多等待一个正在绘制的画面和一次最新定位。换谱或取消后丢弃过期结果。用户主动开启音轨时才请求当前难度的音乐。动态诊断用文本节点渲染，预览 SVG 作为图片载入，导出链接在输入或设置改变时撤销（D411）。
 
 ## Rust 接口
 

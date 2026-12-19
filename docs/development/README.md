@@ -33,9 +33,24 @@ RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --locked
 cargo test --workspace --locked
 ```
 
-CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，在 Linux 上把[性能基准](#性能基准)各运行一次，用 `RUSTDOCFLAGS=-D warnings` 生成 API 文档，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。`wasm` 任务把 `urg-wasm` 编译为 `wasm32-unknown-unknown`，用 `wasm-bindgen` 生成 Node.js 绑定，再运行冒烟测试。覆盖率任务在 Ubuntu 用 `cargo-llvm-cov` 生成报告，摘要和每个文件未覆盖的行号写在 CI 运行页面和日志里，`lcov.info` 作为构件上传。覆盖率只用来找遗漏的分支，不阻止合并。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
+CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，在 Linux 上把[性能基准](#性能基准)各运行一次，用 `RUSTDOCFLAGS=-D warnings` 生成 API 文档，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。`wasm` 任务把 `urg-wasm` 编译为 `wasm32-unknown-unknown`，用 `wasm-bindgen` 生成 Node.js 与浏览器绑定，运行冒烟测试和[网页转换示例](#网页转换示例)测试。覆盖率任务在 Ubuntu 用 `cargo-llvm-cov` 生成报告，摘要和每个文件未覆盖的行号写在 CI 运行页面和日志里，`lcov.info` 作为构件上传。覆盖率只用来找遗漏的分支，不阻止合并。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
 
 如果安全软件拦截构建产物，请暂停运行相关文件，按[安全软件告警排查](security-alerts.md)核对文件、工具链与构建阶段。
+
+## 网页转换示例
+
+需要 Rust 的 `wasm32-unknown-unknown` 目标、与 `Cargo.lock` 的 `wasm-bindgen` 同版本的 `wasm-bindgen-cli`、Python 3.9 以上版本和 Node.js 22。以下命令在仓库根目录运行，`python` 在部分系统上叫 `python3`。如果设置了 `CARGO_TARGET_DIR`，把 `target/` 换成实际目录。
+
+```bash
+cargo build -p urg-wasm --target wasm32-unknown-unknown --profile wasm-release --locked
+wasm-bindgen --target web --out-dir crates/wasm/examples/worker/pkg \
+    target/wasm32-unknown-unknown/wasm-release/urg_wasm.wasm
+python -B crates/wasm/examples/worker/samples.py
+node --test crates/wasm/tests/converter.test.mjs crates/wasm/tests/web-worker.test.mjs
+python -m http.server --bind 127.0.0.1 --directory crates/wasm/examples/worker 8000
+```
+
+在浏览器打开 `http://127.0.0.1:8000/`，按[浏览器转换说明](../user-guide.md#在浏览器中转换谱面)操作。用完后在终端按 Ctrl+C 停止本地服务器。样谱生成器校验两段 CC0 音轨后写入 `pkg/samples.json`，不会修改样谱源文件。测试使用 Node.js 工作线程载入真实的 Web 模块和绑定，核对全部目标格式与媒体读回。它不操作浏览器界面。
 
 ## 播放器核对包
 

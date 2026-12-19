@@ -107,6 +107,13 @@ jobs:
           node --test tests/player-checks/reviews.test.cjs
       - name: Smoke test
         run: node crates/wasm/tests/smoke.mjs target/wasm-pkg tests/samples
+      - name: Exercise the converter with the web bindings
+        run: |
+          wasm-bindgen --target web --out-dir crates/wasm/examples/worker/pkg \
+            target/wasm32-unknown-unknown/wasm-release/urg_wasm.wasm
+          python3 -B crates/wasm/examples/worker/samples.py
+          for module in crates/wasm/examples/worker/*.mjs; do node --check "$module"; done
+          node --test crates/wasm/tests/converter.test.mjs crates/wasm/tests/web-worker.test.mjs
 
   coverage:
     name: Coverage report

@@ -1,100 +1,447 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-Hans">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>URG chart converter example</title>
-<style>
-    body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 40rem; padding: 0 1rem; }
-    label { display: block; margin: 0.75rem 0; }
-    pre { white-space: pre-wrap; }
-    @media (prefers-color-scheme: dark) { body { background: #111; color: #eee; } }
-</style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#f4f6f9">
+    <title data-en="Chart converter · URG">谱面转换器 · URG</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<h1>Chart converter</h1>
-<p>Everything runs in this browser; no file leaves the page.</p>
-<form id="form">
-    <label>Chart file or package <input id="chart" type="file" required></label>
-    <label>Audio, cover or video for a chart file (optional) <input id="files" type="file" multiple></label>
-    <label>Playfield
-        <select id="target">
-            <option value="">Keep</option>
-            <option value="lines">Judgment lines</option>
-            <option value="ring">Ring</option>
-        </select>
-    </label>
-    <label>Write as
-        <select id="to">
-            <option value="pez">Phira package (.pez)</option>
-            <option value="adx">AstroDX package (.adx)</option>
-            <option value="urc-archive">URC archive (.urc)</option>
-            <option value="rpe">RPE</option>
-            <option value="simai">Simai</option>
-            <option value="ma2">MA2</option>
-            <option value="pec">PEC</option>
-            <option value="pgr">Phigros official JSON</option>
-            <option value="pbc">Phira binary chart</option>
-            <option value="urc">URC JSON</option>
-        </select>
-    </label>
-    <label><input id="keep" type="checkbox"> Keep the original chart in a package</label>
-    <button>Convert</button>
-</form>
-<p id="status"></p>
-<p><a id="download" hidden>Download</a> <a id="report" hidden target="_blank">Conversion report</a></p>
-<pre id="diagnostics"></pre>
-<script type="module">
-import { EXTENSIONS } from "./convert.mjs";
-
-const worker = new Worker("./worker.mjs", { type: "module" });
-const $ = (id) => document.getElementById(id);
-const bytesOf = async (file) => new Uint8Array(await file.arrayBuffer());
-
-$("to").addEventListener("change", () => {
-    $("keep").disabled = !["pez", "adx"].includes($("to").value);
-    if ($("keep").disabled) $("keep").checked = false;
-});
-
-$("form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const chart = $("chart").files[0];
-    const files = {};
-    for (const file of $("files").files) {
-        files[file.name] = await bytesOf(file);
-    }
-    $("status").textContent = "Converting…";
-    worker.postMessage({
-        bytes: await bytesOf(chart),
-        files,
-        target: $("target").value || undefined,
-        to: $("to").value,
-        keepSource: $("keep").checked,
-        name: chart.name,
-    });
-});
-
-worker.onmessage = ({ data }) => {
-    if (!data.ok) {
-        $("status").textContent = `Failed: ${data.error}`;
-        return;
-    }
-    const title = data.info.title || "chart";
-    $("status").textContent = `${title}: ${data.info.charts.length} chart(s) written.`;
-    const link = $("download");
-    URL.revokeObjectURL(link.href);
-    link.href = URL.createObjectURL(new Blob([data.bytes]));
-    link.download = `${title}.${EXTENSIONS[$("to").value]}`;
-    link.hidden = false;
-    const report = $("report");
-    report.hidden = !data.reportHtml;
-    if (data.reportHtml) {
-        URL.revokeObjectURL(report.href);
-        report.href = URL.createObjectURL(new Blob([data.reportHtml], { type: "text/html" }));
-    }
-    const problems = [...data.readDiagnostics, ...data.writeDiagnostics];
-    $("diagnostics").textContent = problems.map((d) => `${d.severity} ${d.code}: ${d.message}`).join("\n");
-};
-</script>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <symbol id="i-import" viewBox="0 0 24 24">
+            <path d="M3 17v2a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2M12 16V3m-5 5 5-5 5 5"/>
+        </symbol>
+        <symbol id="i-download" viewBox="0 0 24 24">
+            <path d="M3 17v2a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2M12 3v13m-5-5 5 5 5-5"/>
+        </symbol>
+        <symbol id="i-file" viewBox="0 0 24 24">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Zm0 0v6h6"/>
+            <path d="M8 15v1m4-4v6m4-4v2"/>
+        </symbol>
+        <symbol id="i-arrow" viewBox="0 0 24 24">
+            <path d="M3 7h17m-4-4 4 4-4 4m5 6H4m4-4-4 4 4 4"/>
+        </symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24">
+            <path d="M3 7h3m5 0h10M3 17h10m5 0h3"/>
+            <circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>
+        </symbol>
+        <symbol id="i-report" viewBox="0 0 24 24">
+            <path d="M3 3v17a1 1 0 0 0 1 1h17M8 16v-5m5 5V4m5 12V8"/>
+        </symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24">
+            <rect x="4.5" y="10" width="15" height="11" rx="3"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v2"/>
+        </symbol>
+        <symbol id="i-help" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9.5"/>
+            <path d="M9.4 9a2.7 2.7 0 1 1 4.3 2.3C12.5 12 12 12.6 12 14m0 3h.01"/>
+        </symbol>
+        <symbol id="i-audio" viewBox="0 0 24 24">
+            <path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6m3-9q5 6 0 12"/>
+        </symbol>
+        <symbol id="i-mute" viewBox="0 0 24 24">
+            <path d="M3 9h4l5-4v14l-5-4H3zM16 10l5 5m-5 0 5-5"/>
+        </symbol>
+        <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5v14m12-14L9 12l9 7z"/></symbol>
+        <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 5v14M6 5l9 7-9 7z"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="m7 4 13 8-13 8z"/></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+        <symbol id="i-reset" viewBox="0 0 24 24">
+            <path d="M3 10a9 9 0 1 1 2 8m-2-8V4m0 6h6"/>
+        </symbol>
+    </svg>
+    <header class="top">
+        <div class="wrap">
+            <div class="brand" aria-label="Universal Rhythm Game">
+                <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+                    <rect width="34" height="34" rx="10" fill="currentColor"/>
+                    <path d="M6 14v3m5-8v14m6-17v22m6-17v11m5-8v3" stroke="white"
+                        stroke-width="3.1" stroke-linecap="round"/>
+                </svg>
+                <strong>URG</strong>
+            </div>
+            <h1 data-en="Chart converter">谱面转换器</h1>
+            <div class="spacer"></div>
+            <span class="local">
+                <svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>
+                <span data-en="Processed locally">仅在本机处理</span>
+            </span>
+            <button id="language" class="subtle" type="button" lang="en">English</button>
+            <button id="helpButton" class="subtle" type="button" aria-haspopup="dialog">
+                <svg class="icon" aria-hidden="true"><use href="#i-help"/></svg> <span data-en="Help">帮助</span>
+            </button>
+        </div>
+    </header>
+    <noscript>请开启 JavaScript。Enable JavaScript to use the converter.</noscript>
+    <main class="wrap">
+        <aside>
+            <section class="card import">
+                <div class="heading">
+                    <svg class="icon" aria-hidden="true"><use href="#i-import"/></svg>
+                    <h2 data-en="Source">导入谱面</h2>
+                    <span class="spacer"></span>
+                    <span class="tag" id="demoLabel" data-en="Sample" hidden>样谱</span>
+                </div>
+                <input type="file" id="chart" hidden>
+                <button type="button" id="drop">
+                    <svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>
+                    <span>
+                        <strong id="filename"></strong>
+                        <small id="filesize"></small>
+                    </span>
+                    <span class="choose" data-en="Browse">选择</span>
+                </button>
+                <div class="samples">
+                    <span data-en="Try a sample">试用样谱</span>
+                    <button type="button" data-sample="simai" aria-pressed="false">Simai</button>
+                    <button type="button" data-sample="rpe" aria-pressed="false">RPE</button>
+                </div>
+                <div class="inputs">
+                    <label>
+                        <span data-en="Read as">读取格式</span>
+                        <select id="format">
+                            <option value="" data-en="Auto">自动识别</option>
+                            <option value="pez">Phira · PEZ</option>
+                            <option value="adx">AstroDX · ADX</option>
+                            <option value="rpe">RPE · JSON</option>
+                            <option value="simai">Simai · TXT</option>
+                            <option value="ma2">MA2</option>
+                            <option value="pec">PEC</option>
+                            <option value="pgr">PGR · JSON</option>
+                            <option value="pbc">PBC</option>
+                            <option value="urc">URC</option>
+                        </select>
+                    </label>
+                    <label id="levelRow" hidden>
+                        <span data-en="ADX level">ADX 曲目</span>
+                        <select id="level"></select>
+                    </label>
+                    <label id="difficultyRow">
+                        <span data-en="Difficulty">难度</span>
+                        <select id="difficulty" disabled></select>
+                    </label>
+                </div>
+                <div class="media">
+                    <input type="file" id="files" multiple hidden>
+                    <button type="button" id="addMedia" class="textButton">
+                        <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+                        <span data-en="Add media">添加媒体</span>
+                    </button>
+                    <button type="button" class="textButton" id="clearMedia" hidden
+                        data-en="Remove added">移除附加文件</button>
+                </div>
+                <ul id="resources"></ul>
+            </section>
+            <form class="card settings" id="form">
+                <div class="heading">
+                    <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
+                    <h2 data-en="Export settings">导出设置</h2>
+                    <span class="spacer"></span>
+                    <button type="button" id="resetSettings" class="textButton">
+                        <svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg>
+                        <span data-en="Reset">重置</span>
+                    </button>
+                </div>
+                <div class="inputs">
+                    <label>
+                        <span data-en="Format">目标格式</span>
+                        <select name="to" id="to">
+                            <option value="pez">Phira · PEZ</option>
+                            <option value="adx">AstroDX · ADX</option>
+                            <option value="urc-archive" data-en="URC archive">URC 资源包</option>
+                            <option value="rpe">RPE · JSON</option>
+                            <option value="simai">Simai · TXT</option>
+                            <option value="ma2">MA2</option>
+                            <option value="pec">PEC</option>
+                            <option value="pgr">PGR · JSON</option>
+                            <option value="pbc">PBC</option>
+                            <option value="urc">URC · JSON</option>
+                        </select>
+                    </label>
+                    <label id="encodingRow">
+                        <span data-en="Inside PEZ">包内谱面</span>
+                        <select name="encoding">
+                            <option value="rpe">RPE</option>
+                            <option value="pec">PEC</option>
+                            <option value="pbc">PBC</option>
+                            <option value="pgr">PGR</option>
+                        </select>
+                    </label>
+                    <label id="fieldRow" hidden>
+                        <span data-en="Playfield">玩法</span>
+                        <select name="field">
+                            <option value="" data-en="Keep">保留原样</option>
+                            <option value="ring" data-en="Ring">圆环式</option>
+                            <option value="lines" data-en="Lines">判定线式</option>
+                        </select>
+                    </label>
+                    <label id="strategyRow">
+                        <span data-en="Strategy">转换策略</span>
+                        <select name="strategy">
+                            <option value="best_effort" data-en="Best effort">尽可能还原</option>
+                            <option value="gameplay" data-en="Gameplay">玩法优先</option>
+                            <option value="presentation" data-en="Presentation">表现优先</option>
+                            <option value="strict" data-en="Strict">严格转换</option>
+                        </select>
+                    </label>
+                </div>
+                <details id="custom">
+                    <summary data-en="Customize mappings">自定义映射</summary>
+                    <div class="inputs" id="linesRules">
+                        <label>
+                            <span data-en="Touch">Touch</span>
+                            <select name="touches">
+                                <option value="" data-en="Default">跟随策略</option>
+                                <option value="hover" data-en="Hover">悬停</option>
+                                <option value="converge" data-en="Converge">汇聚</option>
+                                <option value="line" data-en="On the line">落到判定线</option>
+                            </select>
+                        </label>
+                        <label>
+                            <span data-en="Stars">星星</span>
+                            <select name="stars">
+                                <option value="" data-en="Default">跟随策略</option>
+                                <option value="plain" data-en="Plain">静止</option>
+                                <option value="spin" data-en="Spin">旋转</option>
+                            </select>
+                        </label>
+                        <label>
+                            <span data-en="Fireworks">烟花</span>
+                            <select name="fireworks">
+                                <option value="" data-en="Default">跟随策略</option>
+                                <option value="none" data-en="None">省略</option>
+                                <option value="lines" data-en="Rainbow lines">彩虹线</option>
+                            </select>
+                        </label>
+                        <label>
+                            <span data-en="Break">Break</span>
+                            <select name="breaks">
+                                <option value="" data-en="Default">跟随策略</option>
+                                <option value="marker" data-en="Marker">标记</option>
+                                <option value="flick">Flick</option>
+                            </select>
+                        </label>
+                        <label>
+                            <span data-en="Slide flicks">Slide 转 Flick</span>
+                            <select name="slide_flicks">
+                                <option value="" data-en="Default">跟随策略</option>
+                                <option value="none" data-en="None">不添加</option>
+                                <option value="head" data-en="Head">起点</option>
+                                <option value="end" data-en="End">终点</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="inputs" id="ringRules" hidden>
+                        <label>
+                            <span data-en="Key position">键位依据</span>
+                            <select name="lanes">
+                                <option value="" data-en="Default">跟随策略</option>
+                                <option value="screen" data-en="Screen">画面位置</option>
+                                <option value="line" data-en="Line">判定线位置</option>
+                            </select>
+                        </label>
+                        <label>
+                            <span data-en="Drag">Drag</span>
+                            <select name="drags">
+                                <option value="" data-en="Default">跟随策略</option>
+                                <option value="slide">Slide</option>
+                                <option value="tap">Tap</option>
+                            </select>
+                        </label>
+                        <label>
+                            <span data-en="Flick">Flick</span>
+                            <select name="flicks">
+                                <option value="" data-en="Default">跟随策略</option>
+                                <option value="break_ex">Break EX</option>
+                                <option value="break">Break</option>
+                                <option value="ex">EX</option>
+                                <option value="tap">Tap</option>
+                            </select>
+                        </label>
+                        <label>
+                            <span data-en="Lane width">键宽</span>
+                            <input type="number" min="0" step="any" name="lane_width" placeholder="Auto">
+                        </label>
+                    </div>
+                </details>
+                <label id="allRow" class="check" hidden>
+                    <input name="all" type="checkbox" checked>
+                    <span data-en="Export every difficulty">导出全部难度</span>
+                </label>
+                <label id="keepRow" class="check">
+                    <input name="keep" type="checkbox">
+                    <span data-en="Embed original chart">在包内保留原谱</span>
+                </label>
+                <p id="scope" class="note"></p>
+                <button class="primary" id="convert" type="submit" disabled>
+                    <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
+                    <span data-en="Convert chart">转换谱面</span>
+                </button>
+            </form>
+        </aside>
+        <div class="output">
+            <section class="workspace">
+                <div id="message" role="status" hidden>
+                    <span id="status"></span>
+                    <button type="button" id="cancel" data-en="Cancel">取消</button>
+                    <button type="button" id="retry" data-en="Retry" hidden>重试</button>
+                </div>
+                <div class="titlebar">
+                    <div>
+                        <h2 id="title" dir="auto"></h2>
+                        <p id="meta"></p>
+                    </div>
+                    <a class="primary" id="download" hidden>
+                        <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+                        <span>
+                            <strong id="downloadText"></strong>
+                            <small id="downloadSize"></small>
+                        </span>
+                    </a>
+                </div>
+                <section class="stage" aria-label="Preview">
+                    <div class="panes">
+                        <div class="pane" id="left">
+                            <div class="paneTop">
+                                <span data-en="Source">原谱</span>
+                                <span class="fieldName" id="leftName"></span>
+                            </div>
+                            <div class="screen">
+                                <img id="leftImage" alt="" hidden>
+                                <p id="leftMessage"></p>
+                            </div>
+                        </div>
+                        <div class="pane" id="right">
+                            <div class="paneTop">
+                                <span data-en="Preview">转换预览</span>
+                                <span class="fieldName" id="rightName"></span>
+                            </div>
+                            <div class="screen">
+                                <img id="rightImage" alt="" hidden>
+                                <p id="rightMessage"></p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="transport">
+                        <div class="timeline">
+                            <svg id="density" viewBox="0 0 1000 32" preserveAspectRatio="none" aria-hidden="true">
+                                <path id="bars"/>
+                            </svg>
+                            <input id="seek" type="range" min="0" max="1" value="0" step="0.001" disabled>
+                        </div>
+                        <div class="controls">
+                            <button type="button" id="play" disabled>
+                                <svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>
+                            </button>
+                            <button type="button" id="previous" disabled>
+                                <svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg>
+                            </button>
+                            <button type="button" id="next" disabled>
+                                <svg class="icon" aria-hidden="true"><use href="#i-next"/></svg>
+                            </button>
+                            <span class="time">
+                                <span id="now">00:00.00</span>
+                                <span class="slash">/</span>
+                                <span id="end">00:00.00</span>
+                            </span>
+                            <span class="spacer"></span>
+                            <select id="speed">
+                                <option value="0.25">0.25×</option>
+                                <option value="0.5">0.5×</option>
+                                <option value="0.75">0.75×</option>
+                                <option value="1" selected>1×</option>
+                                <option value="1.5">1.5×</option>
+                                <option value="2">2×</option>
+                            </select>
+                            <button type="button" id="audio" aria-pressed="false" disabled>
+                                <svg class="icon" aria-hidden="true"><use href="#i-mute"/></svg>
+                            </button>
+                        </div>
+                        <p class="mediaError" id="mediaError" role="status" hidden></p>
+                    </div>
+                </section>
+                <div class="caption">
+                    <span data-en="Live URC preview before encoding. The exported chart may differ.">
+                        画面来自编码前的 URC 玩法，导出后可能有差异。
+                    </span>
+                    <label id="fromRow" hidden>
+                        <span data-en="Source view">原谱视图</span>
+                        <select id="from">
+                            <option value="ring" data-en="Ring">圆环式</option>
+                            <option value="lines" data-en="Lines">判定线式</option>
+                        </select>
+                    </label>
+                </div>
+            </section>
+            <section class="card report">
+                <div class="heading">
+                    <svg class="icon" aria-hidden="true"><use href="#i-report"/></svg>
+                    <h2 data-en="Conversion report">转换报告</h2>
+                    <span class="spacer"></span>
+                    <a class="fileLink" id="htmlReport" hidden>
+                        <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> HTML
+                    </a>
+                    <a class="fileLink" id="jsonReport" hidden>
+                        <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> JSON
+                    </a>
+                </div>
+                <div id="counts" hidden>
+                    <div><span data-en="Exact">准确转换</span><strong id="exact"></strong></div>
+                    <div><span data-en="Approximate">近似处理</span><strong id="approximated"></strong></div>
+                    <div><span data-en="Lost">信息损失</span><strong id="lost"></strong></div>
+                    <div><span data-en="Cosmetic">演出调整</span><strong id="cosmetic"></strong></div>
+                </div>
+                <p id="summary" class="note"></p>
+                <div id="log" hidden>
+                    <div class="filters" id="filters"></div>
+                    <ol id="details"></ol>
+                    <div class="pages" id="pages">
+                        <button type="button" id="prevPage" data-en="Previous">上一页</button>
+                        <span id="page"></span>
+                        <button type="button" id="nextPage" data-en="Next">下一页</button>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+    <dialog id="help" aria-labelledby="helpTitle">
+        <div class="heading">
+            <h2 id="helpTitle" data-en="Using the converter">使用说明</h2>
+            <span class="spacer"></span>
+            <form method="dialog">
+                <button id="closeHelp"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+            </form>
+        </div>
+        <div lang="zh-Hans" id="zhHelp">
+            <p>拖入一份谱面或包，或先试用 Simai 和 RPE 样谱。自动识别失败时可以手动指定读取格式。</p>
+            <p>单文件可附加音乐、曲绘和视频。Simai 使用 track.*、bg.*、pv.*，其他格式按引用的文件名匹配。
+                普通文本格式不含媒体。需要携带资源请选择 PEZ、ADX 或 URC 资源包。</p>
+            <p>在选择的难度上拖动进度条。按空格播放或暂停，用左右方向键逐步查看前后 80 毫秒。
+                预览默认静音，点击扬声器可载入音乐。样谱音频是双声道校准信号，左侧标记节拍，右侧标记音符。</p>
+            <p>转换策略作用于整个文档。若谱面已有目标玩法，直接使用已有内容。严格转换遇到影响玩法的变化会停止。
+                导出后请在目标播放器中复核。保留原谱会把源文档写进包内，分享前请确认内容及授权。</p>
+            <p>所有处理都在本网页内完成，不上传文件。页面列出本地诊断。可下载的报告经过脱敏，分享前仍请复核。</p>
+        </div>
+        <div lang="en" id="enHelp" hidden>
+            <p>Drop a chart or package, or try the Simai and RPE samples. If detection fails, pick a format.</p>
+            <p>Add audio, artwork and video by filename. Use track.*, bg.* and pv.* for Simai. Other formats
+                match the referenced names. Select PEZ, ADX or a URC archive to include media.</p>
+            <p>Drag the timeline to seek. Press Space to play or pause. Use the arrow keys to step by 80 ms.
+                The preview starts muted. Use the speaker to load music. In the samples, the left channel marks
+                beats and the right marks notes.</p>
+            <p>The strategy applies to the whole document. An existing target playfield is kept. Strict mode stops
+                at changes that affect play. Check the exported file in its target player. Embedding the original
+                includes the source document, so review its content and rights before sharing.</p>
+            <p>Files stay in the browser. The page shows local diagnostics. Review downloaded reports before sharing,
+                even though identifying details are redacted.</p>
+        </div>
+        <p class="note">Universal Rhythm Game · <span id="version"></span> · CC0 1.0 samples</p>
+        <a id="licenses" hidden data-en="Licenses">许可证</a>
+    </dialog>
+    <script type="module" src="./app.mjs"></script>
 </body>
 </html>

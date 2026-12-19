@@ -1,0 +1,104 @@
+// Pure decisions shared by the page and its tests. A URC document can keep both playfields.
+const TARGETS = {
+    ring: ["simai", "ma2", "adx"],
+    lines: ["rpe", "pec", "pgr", "pbc", "pez"],
+};
+
+export function describe(to, field) {
+    const fixed = Object.keys(TARGETS).find((target) => TARGETS[target].includes(to));
+    return {
+        target: fixed ?? (field || undefined),
+        native: !fixed,
+        package: ["adx", "pez"].includes(to),
+        multiple: ["simai", "adx"].includes(to),
+    };
+}
+
+export function conversion(settings) {
+    const { to, name } = settings;
+    const format = describe(to, settings.field);
+    const plan = { to, name };
+    if (format.package && settings.keep) plan.keepSource = true;
+    if (to === "pez") plan.pezFormat = settings.encoding;
+    if (!format.native && !(format.multiple && settings.all)) plan.chart = settings.chart;
+    if (format.target) {
+        plan.target = format.target;
+        const rules = format.target === "ring"
+            ? ["lanes", "drags", "flicks"]
+            : ["touches", "stars", "fireworks", "breaks", "slide_flicks"];
+        plan.options = { strategy: settings.strategy };
+        for (const key of rules) {
+            if (settings[key]) plan.options[key] = settings[key];
+        }
+        if (format.target === "ring" && settings.lane_width) {
+            const width = Number(settings.lane_width);
+            if (!Number.isFinite(width) || width <= 0) throw new RangeError("lane_width");
+            plan.options.lane_width = width;
+        }
+    }
+    return plan;
+}
+
+// Keep names portable across browsers, including when a title was taken from untrusted chart metadata.
+export function safeTitle(title) {
+    const cleaned = title.replace(/[<>:"/\\|?*\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/gu, "_");
+    let name = "";
+    let space = 170;
+    const encoder = new TextEncoder();
+    for (const letter of cleaned.trim()) {
+        space -= encoder.encode(letter).length;
+        if (space < 0) break;
+        name += letter;
+    }
+    name = name.replace(/^\.+|[. ]+$/gu, "");
+    if (/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/iu.test(name)) name = "_" + name;
+    return name || "chart";
+}
+
+export function fileSize(bytes) {
+    const units = ["B", "KiB", "MiB", "GiB"];
+    let i = 0;
+    while (bytes >= 1024 && i < units.length - 1) {
+        bytes /= 1024;
+        i++;
+    }
+    return bytes.toFixed(i && bytes < 100 ? 1 : 0) + " " + units[i];
+}
+
+export function clock(seconds) {
+    const hundredths = Math.round(seconds * 100);
+    const pair = (value) => String(value).padStart(2, "0");
+    return pair(Math.floor(hundredths / 6000)) + ":" + pair(Math.floor(hundredths / 100) % 60)
+        + "." + pair(hundredths % 100);
+}
+
+export function locationOf(diagnostic) {
+    const loc = diagnostic.location;
+    if (!loc) return "";
+    if (loc.text) {
+        const { section, position } = loc.text;
+        return [section, position && "L" + position.line + ":" + position.column].filter(Boolean).join(" · ");
+    }
+    if (typeof loc.path === "string") return loc.path;
+    if (loc.object) return [loc.object.chart, "#" + loc.object.object].join(" · ");
+    return JSON.stringify(loc);
+}
+
+export function issues(opened, result) {
+    const items = [];
+    function collect(kind, list) {
+        for (const diagnostic of list ?? []) items.push({ kind, diagnostic });
+    }
+    collect("read", opened?.readDiagnostics);
+    collect("validation", opened?.validation);
+    for (const item of result?.report?.entries ?? []) items.push(item);
+    collect("write", result?.writeDiagnostics);
+    return items;
+}
+
+export function bytesFromBase64(value) {
+    const binary = atob(value);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+}

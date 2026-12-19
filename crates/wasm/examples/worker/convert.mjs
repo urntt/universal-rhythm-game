@@ -177,7 +177,7 @@ export function createSession(urg) {
                     const { info, readDiagnostics, source } = input;
                     const files = JSON.parse(source.files());
                     const validation = JSON.parse(source.validate());
-                    return { ok: true, info, readDiagnostics, files, validation };
+                    return { ok: true, info, readDiagnostics, files, validation, version: urg.version() };
                 } catch (error) {
                     close();
                     throw error;

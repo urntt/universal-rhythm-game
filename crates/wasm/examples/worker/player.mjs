@@ -1,0 +1,188 @@
+// Playback is silent until the listener explicitly asks for this difficulty's music. Read the media clock while
+// audio is active. In silent mode anchor each play, seek or speed change to a monotonic timestamp.
+import { clock } from "./model.mjs";
+
+export function createPlayer({ $, t, render, music }) {
+    let position = 0;
+    let duration = 0;
+    let anchor = 0;
+    let playing = false;
+    let animation;
+    let audio;
+    let hasMusic = false;
+    let loading = false;
+    let epoch = 0;
+
+    function label(id, caption, icon) {
+        const control = $(id);
+        control.title = caption;
+        control.setAttribute("aria-label", caption);
+        if (icon) control.querySelector("use").setAttribute("href", "#i-" + icon);
+    }
+
+    function labels() {
+        const play = playing ? t("暂停", "Pause") : t("播放", "Play");
+        label("play", play, playing ? "pause" : "play");
+        label("previous", t("后退 80 毫秒", "Back 80 ms"));
+        label("next", t("前进 80 毫秒", "Forward 80 ms"));
+        label("speed", t("播放速度", "Playback speed"));
+        label("seek", t("谱面时间", "Chart time"));
+        const muted = !audio;
+        const offer = muted ? t("载入音乐", "Load music") : t("静音", "Mute");
+        label("audio", hasMusic ? offer : t("没有音轨", "No audio track"), muted ? "mute" : "audio");
+        $("audio").setAttribute("aria-pressed", String(!muted));
+        $("audio").disabled = !hasMusic || loading;
+        for (const id of ["play", "previous", "next", "speed", "seek"]) $(id).disabled = !duration || loading;
+    }
+
+    const rate = () => Number($("speed").value);
+    const startClock = () => { anchor = performance.now() - position * 1000 / rate(); };
+
+    function show(seconds) {
+        position = Math.max(0, Math.min(seconds, duration));
+        $("seek").value = String(position);
+        $("seek").style.setProperty("--progress", (duration ? 100 * position / duration : 0) + "%");
+        $("seek").setAttribute("aria-valuetext", clock(position));
+        $("now").textContent = clock(position);
+        if (duration) render(position);
+    }
+
+    function pause() {
+        playing = false;
+        audio?.pause();
+        cancelAnimationFrame(animation);
+        labels();
+    }
+
+    function removeAudio() {
+        if (!audio) return;
+        audio.onerror = null;
+        audio.pause();
+        URL.revokeObjectURL(audio.src);
+        audio.removeAttribute("src");
+        audio.load();
+        audio = undefined;
+    }
+
+    function soundError() {
+        pause();
+        removeAudio();
+        $("mediaError").hidden = false;
+        $("mediaError").textContent = t("音频无法播放，仍可静音预览。", "Audio unavailable. Silent preview is available.");
+        labels();
+    }
+
+    function tick() {
+        if (!playing) return;
+        if (audio?.ended) {
+            // A short clip must not make later chart events unreachable.
+            removeAudio();
+            startClock();
+            labels();
+        }
+        show(audio ? audio.currentTime : (performance.now() - anchor) * rate() / 1000);
+        if (position >= duration) pause();
+        else animation = requestAnimationFrame(tick);
+    }
+
+    function seek(at) {
+        show(at);
+        startClock();
+        if (audio) audio.currentTime = position;
+    }
+
+    function toggle() {
+        if (!duration || loading) return;
+        if (playing) return pause();
+        if (position >= duration) seek(0);
+        playing = true;
+        labels();
+        startClock();
+        if (audio) {
+            const current = audio;
+            audio.play().catch((error) => {
+                if (current === audio && error.name !== "AbortError") soundError();
+            });
+        }
+        animation = requestAnimationFrame(tick);
+    }
+
+    async function toggleAudio() {
+        if (loading || !hasMusic) return;
+        const active = playing;
+        const generation = epoch;
+        pause();
+        $("mediaError").hidden = true;
+        if (audio) {
+            removeAudio();
+        } else {
+            loading = true;
+            labels();
+            try {
+                const { bytes } = await music();
+                if (generation !== epoch) return;
+                const track = new Audio();
+                audio = track;
+                track.onerror = () => { if (track === audio) soundError(); };
+                track.src = URL.createObjectURL(new Blob([bytes]));
+                track.playbackRate = rate();
+                track.currentTime = position;
+            } catch {
+                if (generation === epoch) soundError();
+            } finally {
+                if (generation === epoch) loading = false;
+            }
+        }
+        if (generation !== epoch) return;
+        labels();
+        if (active && !document.hidden) toggle();
+    }
+
+    function load(stats, at = 0, available = false) {
+        epoch++;
+        pause();
+        removeAudio();
+        duration = stats?.duration ?? 0;
+        hasMusic = available;
+        loading = false;
+        $("mediaError").hidden = true;
+        $("seek").max = String(duration || 1);
+        $("end").textContent = clock(duration);
+        // The final instant can fall exactly on the next bucket boundary. Show it in the last visible column.
+        const bins = Array(100).fill(0);
+        stats?.density.forEach((value, i) => { bins[Math.min(i, bins.length - 1)] += value; });
+        const peak = Math.max(...bins, 1);
+        $("bars").setAttribute("d", bins.map((count, i) => {
+            const height = count ? Math.round(6 + count * 25 / peak) : 2;
+            return `M${10 * i} 32v-${height}h7v${height}z`;
+        }).join(""));
+        labels();
+        show(at);
+    }
+
+    function step(amount) {
+        pause();
+        seek(position + amount);
+    }
+
+    $("previous").onclick = () => step(-0.08);
+    $("next").onclick = () => step(0.08);
+    $("play").onclick = toggle;
+    $("audio").onclick = toggleAudio;
+    $("seek").oninput = () => seek(Number($("seek").value));
+    $("speed").onchange = () => {
+        startClock();
+        if (audio) audio.playbackRate = rate();
+    };
+    document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+    document.addEventListener("keydown", (event) => {
+        if (!duration || loading || event.altKey || event.ctrlKey || event.metaKey || $("help").open) return;
+        if (event.target !== document.body && event.target !== $("seek")) return;
+        if (event.code === "Space") toggle();
+        else if (event.key === "ArrowLeft") step(-0.08);
+        else if (event.key === "ArrowRight") step(0.08);
+        else return;
+        event.preventDefault();
+    });
+    return { load, pause, labels, position: () => position };
+}

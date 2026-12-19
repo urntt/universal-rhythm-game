@@ -1,12 +1,16 @@
 # 网页转换示例
 
-一个不依赖框架的静态网页，在 Web Worker 中调用 `urg-wasm` 转换谱面，转换期间页面不会卡住。文件只在浏览器内处理，不会上传。说明见 [WebAssembly 谱面处理库](../../../../docs/architecture/wasm.md#web-worker-示例)。
+一个不依赖框架的静态网页，在 Web Worker 中调用 `urg-wasm` 转换谱面，预览和转换共用已读的谱面。文件只在浏览器内处理，不会上传。说明见 [WebAssembly 谱面处理库](../../../../docs/architecture/wasm.md#web-worker-示例)。
 
 | 文件 | 作用 |
 | --- | --- |
-| `index.html` | 选择谱面和资源文件、目标玩法与格式，下载结果并查看转换报告 |
+| `index.html`、`style.css`、`app.mjs` | 中英文页面、难度和 ADX 曲目切换、取消任务与下载 |
+| `client.mjs`、`model.mjs` | Worker 消息配对、定位请求合并、格式与选项约束、可移植文件名 |
+| `player.mjs` | 以单调时钟静音预览，启用音乐后跟随音轨位置 |
+| `report.mjs`、`messages.mjs` | 分类和分页查看诊断，常见问题有中文概要和完整原文 |
+| `samples.py` | 根据 CC0 样谱和校准媒体生成浏览器试用数据 |
 | `worker.mjs` | Worker 入口，加载 WebAssembly 后逐个处理页面发来的请求 |
-| `convert.mjs` | 处理一个请求的全部步骤；CI 的 Node.js 冒烟测试直接调用它 |
+| `convert.mjs` | 单次转换与会话操作，用完后释放 Wasm 对象 |
 
 请求的 `chart` 可选择导出的谱面 ID，`to: "pez"` 可用 `pezFormat` 指定包内的 `rpe`、`pec`、`pgr` 或 `pbc`。`keepSource` 只适用于 `pez` 与 `adx`，即使没有给出 `target` 也可以保留原谱。指定 `target` 时，返回的 `report` 与 `reportHtml` 包含读取和写出诊断的脱敏副本。查看完整本地诊断可用 `readDiagnostics` 和 `writeDiagnostics`，分享前请复核。
 
@@ -27,13 +31,6 @@
 
 ### 本地运行
 
-在仓库根目录构建并启动静态文件服务器。
+构建、生成试用样谱、测试与启动本地服务器的命令见[开发指南](../../../../docs/development/README.md#网页转换示例)。直接打开源码目录的 `index.html` 无法加载模块 Worker。生成的 `pkg/` 不提交到仓库。实际操作见[中文手册](../../../../docs/user-guide.md#在浏览器中转换谱面)和 [English guide](../../../../docs/user-guide.md#convert-charts-in-the-browser)。
 
-```bash
-cargo build -p urg-wasm --target wasm32-unknown-unknown --profile wasm-release
-wasm-bindgen --target web --out-dir crates/wasm/examples/worker/pkg \
-    target/wasm32-unknown-unknown/wasm-release/urg_wasm.wasm
-python3 -m http.server --directory crates/wasm/examples/worker 8000
-```
-
-然后在浏览器中打开 `http://localhost:8000/`。模块 Worker 需要通过 HTTP 加载，直接打开本地文件不能运行。`pkg/` 由构建生成，不提交到仓库。
+页面代码按 MIT 或 Apache-2.0 授权。试用输入由 URG 贡献者制作，来自[测试样例](../../../../tests/samples/README.md)与[播放器核对包](../../../../tests/player-checks/README.md)，按 CC0-1.0 授权。生成器仅改用各格式的资源文件名并内嵌数据。
