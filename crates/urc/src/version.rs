@@ -9,8 +9,8 @@ use thiserror::Error;
 /// A `major.minor` URC format version.
 ///
 /// A reader accepts any minor version of the major version it implements. Newer minor versions only add optional
-/// fields: this crate reads the fields it knows and reports the others (see [`compat`](crate::compat)), and saving
-/// drops them. A different major version is rejected.
+/// fields: this crate reads the fields it knows and keeps the rest for saving (see [`compat`](crate::compat)).
+/// A different major version is rejected by validation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FormatVersion {
     /// Incremented for changes that older readers cannot read correctly.
@@ -19,7 +19,7 @@ pub struct FormatVersion {
     pub minor: u16,
 }
 
-/// The URC format version this crate writes.
+/// The URC format version used for new documents. Saving an existing document retains its version.
 pub const CURRENT_VERSION: FormatVersion = FormatVersion { major: 0, minor: 1 };
 
 /// A format version that is not `major.minor`.

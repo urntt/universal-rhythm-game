@@ -620,7 +620,7 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 **背景视频什么时候播放？** 视频按谱面指定的歌曲时间开始，跟随音乐暂停、拖动和变速。开始前显示静态背景；视频比歌曲短且不循环时，结束后停在最后一帧。
 
-**校验时出现 `urc.unknown_field` 是什么意思？** URG 读到了它不认识的字段，通常是字段名拼错，或者文件由更新版本的 URG 写出（这时还会出现 `urc.newer_version`）。警告里的路径指向该字段。目前重新保存会丢弃这些字段，所以先改正拼写，或用更新版本的 URG 编辑该文件。
+**校验时出现 `urc.unknown_field` 是什么意思？** 警告里的路径指向 URG 不认识的字段。请检查拼写。如果还出现 `urc.newer_version`，文件可能使用了新版功能。当前版本会保留这些字段，播放时忽略它们。改动音符拍位后再保存为 URC，字段会跟着音符 ID 保留。重排动画层、修改事件起止拍位或改用其他格式前，请先保留原件，详见[未知字段的对应规则](specifications/urc/README.md#编辑后如何对应未知字段)。
 
 **macOS 提示无法验证 `urg` 的开发者怎么办？** 预编译版本目前没有经过 Apple 签名和公证。确认压缩包来自本项目的 GitHub Releases，并用 `SHA256SUMS` 核对过之后，在终端对解压出的程序执行 `xattr -d com.apple.quarantine urg` 再运行。
 
@@ -1260,7 +1260,7 @@ When the last start did not finish, URG says at the next start which step it sto
 
 **When does the background video play?** The video starts at the song time the chart sets and follows the music when you pause, seek, or change speed. Before it starts, URG shows the static background. If the video is shorter than the song and doesn't loop, it holds its last frame after it ends.
 
-**What does `urc.unknown_field` mean when I validate a chart?** URG found a field it does not know. Usually the field name is misspelled, or the file was written by a newer version of URG, in which case `urc.newer_version` appears too. The path in the warning points at the field. Saving the file currently drops these fields, so fix the spelling first, or edit the file with a newer version of URG.
+**What does `urc.unknown_field` mean when I validate a chart?** The warning points to a field URG does not recognize. Check its spelling. If you also see `urc.newer_version`, the file may use a newer feature. URG keeps the field but ignores it during playback. When you move a note to another beat and save as URC, its fields follow its ID. Keep the original before reordering animation layers, changing event boundaries or exporting another format. See [how URG matches unknown fields](specifications/urc/README.md#编辑后如何对应未知字段) (in Chinese).
 
 **macOS says it cannot verify the developer of `urg`. What now?** The prebuilt versions are not yet signed or notarized by Apple. Once you have checked that the archive comes from this project's GitHub Releases and matches `SHA256SUMS`, run `xattr -d com.apple.quarantine urg` on the unpacked program in Terminal, then run it.
 

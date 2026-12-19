@@ -84,7 +84,7 @@ fn io_error(path: &Path) -> impl FnOnce(io::Error) -> PackageError + '_ {
     }
 }
 
-/// A document read from storage, with warnings about what reading it left out.
+/// A document read from storage, with warnings about what the reader did not interpret.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parsed {
     /// The document.
@@ -95,13 +95,13 @@ pub struct Parsed {
 
 /// Parses a document from JSON bytes.
 ///
-/// Fields this crate does not know are dropped silently; [`parse_document_with_diagnostics`] reports them.
+/// Unknown fields are kept for saving. [`parse_document_with_diagnostics`] also reports them.
 ///
 /// # Errors
 ///
 /// Returns [`PackageError::Json`] when the bytes are not a URC document.
 pub fn parse_document(bytes: &[u8]) -> Result<Document, PackageError> {
-    Ok(serde_json::from_slice(bytes)?)
+    Ok(compat::read(bytes)?.0)
 }
 
 /// Parses a document from JSON bytes and reports a newer minor version and fields this crate does not know.
@@ -110,11 +110,9 @@ pub fn parse_document(bytes: &[u8]) -> Result<Document, PackageError> {
 ///
 /// Returns [`PackageError::Json`] when the bytes are not a URC document.
 pub fn parse_document_with_diagnostics(bytes: &[u8]) -> Result<Parsed, PackageError> {
-    // The typed parse comes first so that its errors carry line and column.
-    let document = parse_document(bytes)?;
-    let input: serde_json::Value = serde_json::from_slice(bytes)?;
+    let (document, fields) = compat::read(bytes)?;
     let mut diagnostics = compat::check_version(&document);
-    diagnostics.extend(compat::check_unknown_fields(&input, &document));
+    diagnostics.extend(compat::diagnostics(&fields));
     Ok(Parsed { document, diagnostics })
 }
 
@@ -145,7 +143,7 @@ pub fn read_document(path: &Path) -> Result<Document, PackageError> {
     read_document_with_diagnostics(path).map(|parsed| parsed.document)
 }
 
-/// Reads a document like [`read_document`] and reports what reading it left out, like
+/// Reads a document like [`read_document`] and reports unrecognized fields, like
 /// [`parse_document_with_diagnostics`].
 ///
 /// # Errors
@@ -182,7 +180,7 @@ pub fn read_archive<R: Read + Seek>(reader: R, limits: UnpackLimits) -> Result<D
     read_archive_with_diagnostics(reader, limits).map(|parsed| parsed.document)
 }
 
-/// Reads the document of a `.urc` archive like [`read_archive`] and reports what reading it left out, like
+/// Reads the document of a `.urc` archive like [`read_archive`] and reports unrecognized fields, like
 /// [`parse_document_with_diagnostics`].
 ///
 /// # Errors

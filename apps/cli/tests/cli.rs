@@ -167,6 +167,42 @@ fn validate_warns_about_newer_versions_and_unknown_fields() {
 }
 
 #[test]
+fn converting_and_repacking_a_newer_urc_keeps_the_unrecognized_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let chart = br#"{"format":"urc","version":"0.7","metadata":{"title":"Song","ruby":"future"},
+        "charts":[{"id":"normal","timing":{"tempo":[{"beat":"0","bpm":"120"}]},
+        "ring":{"notes":[{"id":1,"beat":"1","type":"tap","key":3,"trail":{"width":2}}]}}]}"#;
+    let archive = dir.path().join("converted.urc");
+    let result = urg_with_stdin(
+        &[
+            "convert",
+            "-",
+            "--to",
+            "urc",
+            "--playfield",
+            "lines",
+            "-o",
+            path(&archive),
+        ],
+        chart,
+    );
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let folder = dir.path().join("song");
+    let result = urg(&["unpack", path(&archive), "-o", path(&folder)]);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let again = dir.path().join("again.urc");
+    let result = urg(&["pack", path(&folder), "-o", path(&again)]);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let result = urg(&["convert", path(&again), "--to", "urc", "-o", "-"]);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let saved = json(&result);
+    assert_eq!(saved["version"], "0.7");
+    assert_eq!(saved["metadata"]["ruby"], "future");
+    assert_eq!(saved["charts"][0]["ring"]["notes"][0]["trail"]["width"], 2);
+    assert!(saved["charts"][0]["lines"].is_object());
+}
+
+#[test]
 fn validate_warns_about_stretches_that_need_more_fingers() {
     // A hold on key 1 for a whole note while three taps are hit together.
     let chart = b"&first=0\n&inote_5=(120){4}1h[1:1],2/3/4,,,,5/6,E\n";

@@ -173,4 +173,4 @@ PBC 读入后按判定线谱面处理，可写成 RPE、Phira 谱面包或 PBC�
 - Simai 触摸区的坐标是估算值，只用于选择最近的轨道。
 - MajSimai Slide Code 的路径按 MajdataPlay 的构造规则自行计算（D303），还没有用 MajdataPlay 的实际画面核对。
 - 判定线式转圆环式时，Drag 之间的路径按直线处理；暂缓的布局见[跨玩法转换](conversion.md#暂缓的布局)。
-- 重新保存 URC 时会丢弃不认识的 URC 字段，读取时会给出警告，见 [URC 规范](../specifications/urc/README.md#版本兼容)。
+- 重新保存 URC 时保留不认识的字段。修改没有 ID 的事件、路径段等内容时，未知字段的对应有限制，见 [URC 规范](../specifications/urc/README.md#编辑后如何对应未知字段)。

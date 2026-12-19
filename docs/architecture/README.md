@@ -70,7 +70,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 - `rights`：作品授权与署名（D179），对应[作品授权与署名](../../VISION.md#作品授权与署名)和[授权检查与争议处理](../../VISION.md#授权检查与争议处理)。`Rights` 记录许可证（CC0、六种 CC、保留所有权利、自定义）、CC 版本、自定义条款、作者、来源、原始链接、修改说明和另行取得的许可，可设在 `Metadata.rights`（谱面数据的授权，同时是没有单独授权的资源的默认值）和每个 `Resource.rights` 上；新文档两者都为空。`credits` 与 `credits_text` 生成署名清单；`check(document, Use)` 按用途（是否商用、是否再分发）列出提示：谱面数据未选授权、资源授权未知、音乐曲绘视频只有工程默认授权、修改了禁止演绎的素材、修改了相同方式共享的素材而工程授权不同、商用非商用素材、再分发保留所有权利的素材、需要阅读的自定义条款；有许可说明的素材不再提示相应问题。`not_distributable` 列出打包分享时应排除、改由玩家自备的资源。检查结果只是提示，不阻止任何操作。
 - `package`：`urc.json` 读写，`.urc`（ZIP）打包与带安全限制的解包；没有 UTF-8 标记的非 ASCII 文件名按 UTF-8、GBK 或 Shift-JIS 读取（D369），文件名中分隔文件夹的 `\` 按 `/` 读取（D372）；忽略大小写后会成为同一个文件的条目整包拒绝（`ClashingEntries`，D377）；`pack_with` 从函数取资源，供内存中的打包使用，`pack_planned` 只放入计划内嵌的资源，并把计划的提示写成诊断。
 - `bundle`：打包时每项资源内嵌还是保留外部引用（D201）。`plan` 默认全部内嵌，选择 `keep_out` 时把 `rights::not_distributable` 列出的资源改为引用，作者逐项的选择优先；内嵌不可再分发的资源、留在包外的资源和选择中不存在的 ID 都给出提示。`locate` 定下引用的查找顺序：先找包内，再找包或工程所在的文件夹，路径不能离开该文件夹。`missing` 列出找不到的资源，`fallback` 按资源类型给出缺失时的做法：音乐静音，曲绘和视频不显示，音效和贴图用皮肤自带的，其他跳过。带 `_with_diagnostics` 的读取函数另外报告较新的次版本和未知字段。
-- `compat`：把读入的 JSON 和重新写出的文档对比，找出被忽略的字段及其 JSON 路径。
+- `compat` 在读取时定位未知字段，保存时按 ID 和原结构放回对应对象（D388）。`Document.unknown_fields` 只在内存中保存差异，写出的 URC 不增加内部字段。`package` 先按模型读取，保留错误的行列。用固定大小的缓冲区将写入器的结果与原文件逐段比较，完全相同时跳过 JSON 树比对。其他文件逐层比较，诊断数量上限不影响字段保留。对象和无 ID 项的匹配详见[版本兼容](../specifications/urc/README.md#编辑后如何对应未知字段)。
 - `text`：GBK 与 Shift-JIS 旧编码。`pick_legacy` 按 MajdataPlay 的规则为一组文本选出能全部读通的编码（含假名且不含半角片假名时 Shift-JIS，否则 GBK，再否则 Shift-JIS），`LegacyEncoding::decode` 严格解码。`read` 依次尝试带 BOM 的 UTF-16、UTF-8 和这两种旧编码，并返回用了哪种（`Source`）。Simai 读取（D368）、Phira 信息文件（D375）、RPE 谱面（D376）和压缩包文件名（D369）共用它们。
 - `summary`：文档概要，即元数据、资源，以及每张谱面的 BPM、拍号（D234，没有时省略）、长度、各类音符数量和内容哈希。`urg info` 打印它，`urg-wasm` 的 `chart.info()` 返回同样的 JSON（D67）。
 - `content`：谱面内容哈希 `Chart::content_hash()`（D115），按 VISION 的谱面识别规则关联本地成绩。对去掉非游玩内容后的谱面做规范 JSON（键排序、音符排序、对象 ID 换成判定线的位置），前缀版本 `urg-content-1` 后取 SHA-256。不计入：谱面 ID、名称、等级、谱师、音乐、曲绘和视频；对象 ID；Tap 画成圆或星、星星头画成 Tap、Touch 烟花；判定线名称、贴图、绘制顺序、颜色、文字事件，以及判定线音符的显示大小和打击音；拍号（D233）；扩展数据。Hold 和星星的时长统一换算成秒。其余内容（含判定线运动、音符速度和可见性）都计入，宁可让成绩历史多分一份，也不把两张不同谱面的历史合并。
@@ -376,6 +376,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 | 层级 | 位置 |
 | --- | --- |
 | 单元测试 | 各 crate 的 `src` 内 `#[cfg(test)]` |
+| URC 版本兼容 | `tests/tests/compat.rs` 核对各格式导入后没有误报，并检查编辑、换序、删除、换线、撤销、重做和打包后保留的未知字段 |
 | 跨格式转换 | `crates/converter/tests/cross.rs` |
 | 命令行端到端 | `apps/cli/tests/cli.rs`，使用 `tests/samples` 中手写的 CC0 样谱 |
 | Schema | `tests/tests/schema.rs`，检查 `schemas/urc/` 与模型一致，样谱和转换结果都符合 Schema；`tests/tests/edit_schema.rs` 检查 `schemas/editor/` 与 `Edit` 一致，用样谱中的音符、判定线和资源构造每一种编辑都符合 Schema，读不了的编辑 Schema 也不接受 |

@@ -9,7 +9,7 @@
 //!
 //! # Examples
 //!
-//! Read a document, see what reading it left out, and check it:
+//! Read a document, locate an unrecognized field, and check that saving retains it:
 //!
 //! ```
 //! use urg_urc::package;
@@ -24,6 +24,8 @@
 //! let parsed = package::parse_document_with_diagnostics(json)?;
 //! assert_eq!(parsed.diagnostics[0].code, "urc.unknown_field");
 //! assert!(urg_urc::validate(&parsed.document).is_empty());
+//! let saved = serde_json::to_value(&parsed.document)?;
+//! assert_eq!(saved["metadata"]["subtitel"], "a typo");
 //!
 //! // Save it as a folder holding `urc.json`, and read it back.
 //! let folder = tempfile::tempdir()?;

@@ -214,27 +214,49 @@ fn format_tag_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 }
 
 /// A URC document: one song with its resources and charts.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Document {
     /// Always [`FORMAT_TAG`].
-    #[serde(serialize_with = "serialize_tag", deserialize_with = "deserialize_tag")]
     #[cfg_attr(feature = "schema", schemars(schema_with = "format_tag_schema"))]
     pub format: (),
     /// The format version the document was written for.
     pub version: FormatVersion,
     /// Song information.
-    #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(default))]
     pub metadata: Metadata,
     /// Files the charts refer to.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(default, skip_serializing_if = "Vec::is_empty"))]
     pub resources: Vec<Resource>,
     /// The charts.
-    #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(default))]
     pub charts: Vec<Chart>,
     /// Extension data.
-    #[serde(default, skip_serializing_if = "Extensions::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(default, skip_serializing_if = "Extensions::is_empty"))]
     pub extensions: Extensions,
+    /// Optional fields from another version. Saving restores them beside their original owners.
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    pub unknown_fields: crate::compat::UnknownFields,
+}
+
+// Keep the typed pass private. A remote derive on Document itself would shadow Document::deserialize and let
+// callers accidentally bypass the preservation pass.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Document")]
+pub(crate) struct KnownDocument {
+    #[serde(serialize_with = "serialize_tag", deserialize_with = "deserialize_tag")]
+    format: (),
+    version: FormatVersion,
+    #[serde(default)]
+    metadata: Metadata,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    resources: Vec<Resource>,
+    #[serde(default)]
+    charts: Vec<Chart>,
+    #[serde(default, skip_serializing_if = "Extensions::is_empty")]
+    extensions: Extensions,
+    #[serde(skip)]
+    unknown_fields: crate::compat::UnknownFields,
 }
 
 fn serialize_tag<S: Serializer>((): &(), serializer: S) -> Result<S::Ok, S::Error> {
@@ -268,6 +290,7 @@ impl Document {
             resources: Vec::new(),
             charts: Vec::new(),
             extensions: Extensions::new(),
+            unknown_fields: crate::compat::UnknownFields::default(),
         }
     }
 

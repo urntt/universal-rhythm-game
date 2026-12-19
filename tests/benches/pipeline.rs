@@ -237,6 +237,25 @@ fn urc(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("parse", measures), json.as_slice(), |b, input| {
             b.iter(|| urg_urc::package::parse_document(black_box(input)));
         });
+        group.bench_with_input(
+            BenchmarkId::new("parse_diagnostics", measures),
+            json.as_slice(),
+            |b, input| {
+                b.iter(|| urg_urc::package::parse_document_with_diagnostics(black_box(input)));
+            },
+        );
+        let mut newer = serde_json::to_value(&document).expect("the document serializes");
+        newer["charts"][0]["ring"]["notes"][0]["trail"] = serde_json::json!({"enabled": true});
+        let newer = serde_json::to_vec_pretty(&newer).expect("the newer document serializes");
+        group.throughput(Throughput::Bytes(newer.len() as u64));
+        group.bench_with_input(
+            BenchmarkId::new("parse_unknown", measures),
+            newer.as_slice(),
+            |b, input| {
+                b.iter(|| urg_urc::package::parse_document_with_diagnostics(black_box(input)));
+            },
+        );
+        group.throughput(Throughput::Bytes(json.len() as u64));
         group.bench_with_input(BenchmarkId::new("validate", measures), &document, |b, document| {
             b.iter(|| urg_urc::validate(black_box(document)));
         });

@@ -36,6 +36,25 @@ assert.ok(info.charts.every((entry) => /^[0-9a-f]{64}$/.test(entry.content_hash)
 const document = JSON.parse(chart.toUrcJson());
 assert.equal(document.format, "urc");
 
+// Newer URC fields follow the original objects through a web edit, undo and ZIP round trip.
+{
+    const newer = structuredClone(document);
+    newer.version = "0.7";
+    const first = newer.charts[0].ring.notes[0];
+    first.trail = { duration: "1/2", enabled: false };
+    const future = urg.Chart.read(new TextEncoder().encode(JSON.stringify(newer)));
+    assert.match(future.diagnostics(), /urc\.unknown_field/);
+    future.edit("Remove", JSON.stringify([{ edit: "remove_ring_note", chart: newer.charts[0].id, id: first.id }]));
+    assert.equal(JSON.parse(future.toUrcJson()).charts[0].ring.notes[0].trail, undefined);
+    assert.equal(future.undo(), "Remove");
+    const packed = future.pack();
+    const restored = urg.Chart.read(packed.bytes);
+    assert.deepEqual(JSON.parse(restored.toUrcJson()), newer);
+    restored.free();
+    packed.free();
+    future.free();
+}
+
 const conversion = chart.convert("lines", JSON.stringify({ flicks: "tap" }));
 const report = JSON.parse(conversion.report);
 assert.ok(report.summary.source_objects > 0);
