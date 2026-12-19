@@ -881,23 +881,37 @@ fn print_report(report: &Report) {
     );
 }
 
+/// The converted chart stays in `Loaded`, next to its files. Keep the original only for a request
+/// to embed it in an archive, before the conversion and any chart mods.
+struct Adapted {
+    original: Option<urg_urc::Document>,
+    report: Option<(Target, Report)>,
+}
+
 /// Converts the gameplay style for the target format and locates the report entries in the source file.
 fn adapt(
-    loaded: &Loaded,
+    loaded: &mut Loaded,
     to: Format,
     playfield: Option<PlayfieldArg>,
     options: &Options,
-) -> Result<(urg_urc::Document, Option<(Target, Report)>)> {
+    keep_source: bool,
+) -> Result<Adapted> {
     let target = match (to, playfield) {
         (Format::Simai | Format::Ma2 | Format::Adx, None | Some(PlayfieldArg::Ring)) => Target::Ring,
         (Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc | Format::Pez, None | Some(PlayfieldArg::Lines)) => {
             Target::Lines
         }
         (Format::Urc, Some(playfield)) => playfield.into(),
-        (Format::Urc, None) => return Ok((loaded.document.clone(), None)),
+        (Format::Urc, None) => {
+            return Ok(Adapted {
+                original: None,
+                report: None,
+            });
+        }
         (_, Some(playfield)) => bail!("{} charts cannot hold the {playfield:?} playfield", to.name()),
     };
-    let (document, mut report) = urg_converter::convert_with(&loaded.document, target, options).map_err(|error| {
+    let original = (keep_source && matches!(to, Format::Pez | Format::Adx)).then(|| loaded.document.clone());
+    let mut report = urg_converter::convert_in_place(&mut loaded.document, target, options).map_err(|error| {
         let mut error_report = Report::default();
         if let urg_converter::ConversionError::NotExact(entry) = &error {
             error_report.entries.push((**entry).clone());
@@ -909,7 +923,10 @@ fn adapt(
         anyhow::Error::new(error)
     })?;
     report.locate(&loaded.source_map);
-    Ok((document, Some((target, report))))
+    Ok(Adapted {
+        original,
+        report: Some((target, report)),
+    })
 }
 
 /// Writes a conversion report as a web page when the file name ends in `.html` or `.htm`, and as JSON otherwise.
@@ -1086,22 +1103,24 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             let visuals = frame_visuals(mods.as_deref())?;
             let times = frame_times(*at, *until, *fps)?;
-            let loaded = read.load(input)?;
+            let mut loaded = read.load(input)?;
             run.check_outputs(&loaded, Some(output))?;
             let settings = conversion.settings(None, None)?;
-            let mut diagnostics = loaded.diagnostics.clone();
-            let (mut document, report) = match playfield {
-                Some(playfield) => {
-                    let target = Target::from(*playfield);
-                    let (document, mut report) =
-                        urg_converter::convert_with(&loaded.document, target, &settings.options())
-                            .context("cannot convert the chart to draw it")?;
-                    report.locate(&loaded.source_map);
-                    (document, Some(report))
-                }
-                None => (loaded.document.clone(), None),
+            let mut diagnostics = std::mem::take(&mut loaded.diagnostics);
+            let report = if let Some(playfield) = playfield {
+                let mut report = urg_converter::convert_in_place(
+                    &mut loaded.document,
+                    Target::from(*playfield),
+                    &settings.options(),
+                )
+                .context("cannot convert the chart to draw it")?;
+                report.locate(&loaded.source_map);
+                Some(report)
+            } else {
+                None
             };
-            diagnostics.extend(settings.mods().apply(&mut document, Format::Urc)?);
+            diagnostics.extend(settings.mods().apply(&mut loaded.document, Format::Urc)?);
+            let document = &loaded.document;
             let has_playfield = |candidate: &urg_urc::Chart| match playfield {
                 Some(PlayfieldArg::Lines) => candidate.lines.is_some(),
                 Some(PlayfieldArg::Ring) => candidate.ring.is_some(),
@@ -1123,7 +1142,6 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 Some(PlayfieldArg::Ring) => None,
                 _ => urg_renderer::lines::LineScene::new(picked),
             };
-            let document = &document;
             let svg = if let Some(scene) = lines {
                 let scene = scene
                     .with_alpha_codes(urg_format_pbc::has_alpha_codes(picked))
@@ -1307,15 +1325,27 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             if report_path.as_deref().is_some_and(is_stdio) {
                 bail!("--report needs a file name");
             }
-            let loaded = read.load(input)?;
+            let mut loaded = read.load(input)?;
             let settings = conversion.settings(None, None)?;
-            let (mut document, converted) = adapt(&loaded, destination.to, *playfield, &settings.options())?;
-            let mut diagnostics = loaded.diagnostics.clone();
-            diagnostics.extend(settings.mods().apply(&mut document, destination.to)?);
+            let Adapted {
+                original,
+                report: converted,
+            } = adapt(
+                &mut loaded,
+                destination.to,
+                *playfield,
+                &settings.options(),
+                *keep_source,
+            )?;
+            let mut diagnostics = std::mem::take(&mut loaded.diagnostics);
+            diagnostics.extend(settings.mods().apply(&mut loaded.document, destination.to)?);
+            if *keep_source && original.is_none() {
+                diagnostics.push(load::source_not_kept());
+            }
             let pending = if let (Some(path), Some(_)) = (report_path, &converted) {
                 let report = output::FileTarget::report(path, &loaded)?;
                 report
-                    .check_report_output(output, *destination, &document, *keep_source)
+                    .check_report_output(output, *destination, &loaded.document, *keep_source)
                     .context("report path conflicts with the export")?;
                 Some(report.stage(true)?)
             } else {
@@ -1323,11 +1353,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             };
             diagnostics.extend(save(
                 &loaded,
-                &document,
+                &loaded.document,
                 *destination,
                 output,
                 chart.clone(),
-                keep_source.then_some(&loaded.document),
+                original,
             )?);
             if let (Some(pending), Some((target, report))) = (pending, &converted) {
                 write_report(pending, input, *target, report, &diagnostics)?;

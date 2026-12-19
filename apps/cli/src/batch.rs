@@ -741,7 +741,7 @@ fn claim(
 /// Converts one chart, as `urg convert` does, into the output folder. The chart is read before its output is
 /// claimed, since the name template can use its metadata.
 pub fn convert_job(job: &Job, settings: &ConvertSettings, paths: &mut BatchPaths) -> JobResult {
-    let loaded = match load_level(&job.input, None, job.level.as_deref(), paths.policy) {
+    let mut loaded = match load_level(&job.input, None, job.level.as_deref(), paths.policy) {
         Ok(loaded) => loaded,
         Err(error) => return failed(&job.input, None, &error),
     };
@@ -765,7 +765,7 @@ pub fn convert_job(job: &Job, settings: &ConvertSettings, paths: &mut BatchPaths
         Ok(target) => target,
         Err(result) => return *result,
     };
-    match convert_one(job, &loaded, settings, &target, paths) {
+    match convert_one(job, &mut loaded, settings, &target, paths) {
         Ok(result) => result,
         Err(error) => failed(&job.input, Some(&target.output), &error),
     }
@@ -773,7 +773,7 @@ pub fn convert_job(job: &Job, settings: &ConvertSettings, paths: &mut BatchPaths
 
 fn convert_one(
     job: &Job,
-    loaded: &Loaded,
+    loaded: &mut Loaded,
     settings: &ConvertSettings,
     target: &Claimed,
     paths: &mut BatchPaths,
@@ -790,9 +790,19 @@ fn convert_one(
     if settings.destination.to.adapter().is_none() {
         inputs.check(output)?;
     }
-    let (mut document, report) = adapt(loaded, settings.destination.to, settings.playfield, &settings.options)?;
-    let mut diagnostics = loaded.diagnostics.clone();
-    diagnostics.extend(settings.mods.apply(&mut document, settings.destination.to)?);
+    let crate::Adapted { original, report } = adapt(
+        loaded,
+        settings.destination.to,
+        settings.playfield,
+        &settings.options,
+        settings.keep_source,
+    )?;
+    let mut diagnostics = std::mem::take(&mut loaded.diagnostics);
+    diagnostics.extend(settings.mods.apply(&mut loaded.document, settings.destination.to)?);
+    let document = &loaded.document;
+    if settings.keep_source && settings.destination.to == Format::Urc {
+        diagnostics.push(crate::load::source_not_kept());
+    }
     let pending = target
         .report
         .as_deref()
@@ -804,13 +814,13 @@ fn convert_one(
         .transpose()?;
     let destination = settings.destination;
     if destination.to.adapter().is_some() {
-        let charts = chart_files(&document, destination, &mut diagnostics)?;
+        let charts = chart_files(document, destination, &mut diagnostics)?;
         if settings.keep_source {
             diagnostics.push(crate::load::source_not_kept());
         }
         let song = plan_chart_folder(
             loaded,
-            &document,
+            document,
             destination.to,
             settings.dry_run,
             charts,
@@ -820,14 +830,12 @@ fn convert_one(
         song.folder(inputs, output, settings.dry_run)?;
     } else if settings.dry_run {
         FileTarget::check(output, loaded)?;
-        let source = settings.keep_source.then_some(&loaded.document);
-        diagnostics.extend(check_archive(loaded, &document, destination, output, source)?);
+        diagnostics.extend(check_archive(loaded, document, destination, output, original)?);
     } else {
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
         }
-        let source = settings.keep_source.then_some(&loaded.document);
-        diagnostics.extend(save(loaded, &document, destination, output, None, source)?);
+        diagnostics.extend(save(loaded, document, destination, output, None, original)?);
     }
     let mut report_path = None;
     if let (Some(pending), Some((target_style, report))) = (pending, &report) {
@@ -857,7 +865,7 @@ fn check_archive(
     document: &urg_urc::Document,
     destination: Destination,
     output: &Path,
-    source: Option<&urg_urc::Document>,
+    source: Option<urg_urc::Document>,
 ) -> Result<Vec<Diagnostic>> {
     match destination.to {
         Format::Pez => {
@@ -871,7 +879,7 @@ fn check_archive(
             if let Some(archive) = &loaded.archive {
                 package::inspect(archive, UnpackLimits::default())?;
             }
-            Ok(source.map(|_| crate::load::source_not_kept()).into_iter().collect())
+            Ok(Vec::new())
         }
         _ => bail!("{} is not an archive", destination.to.name()),
     }

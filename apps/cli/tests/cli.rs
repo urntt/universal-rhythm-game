@@ -3571,6 +3571,8 @@ fn packages_can_carry_the_original_chart() {
         "--to",
         "pez",
         "--keep-source",
+        "--mirror",
+        "left-right",
         "-o",
         path(&archive),
     ]);
@@ -3581,6 +3583,12 @@ fn packages_can_carry_the_original_chart() {
     assert_eq!(codes(&result), ["urc.source.restored"], "{result}");
     let output = urg(&["diff", path(&archive), path(&source)]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+
+    // The source is the original chart from before both conversion and mirroring.
+    let actual = urg(&["import", path(&archive), "--as-written", "-o", "-"]);
+    let written = json(&actual);
+    let first = &written["charts"][0]["lines"]["lines"][0]["notes"][0];
+    assert!(first["position_x"].as_f64().unwrap() > 0.0, "{first}");
 
     // Once another tool edits the chart, the package reads as it is.
     // Not `song`: on case-insensitive file systems that is the source folder `Song`.

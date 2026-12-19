@@ -2,7 +2,7 @@
 
 use urg_converter::{
     BreakLayout, ChangeKind, ConversionError, DragMapping, FlickMapping, LANE_SPACING, Options, Strategy, Target,
-    convert, convert_with,
+    convert, convert_in_place, convert_with,
 };
 use urg_core::{Location, TextPosition};
 use urg_format_rpe::Rpe;
@@ -20,6 +20,51 @@ const RPE: &str = r#"{"BPMList":[{"bpm":120.0,"startTime":[0,0,1]}],
           {"type":2,"startTime":[1,0,1],"endTime":[2,0,1],"positionX":525.0},
           {"type":3,"startTime":[2,0,1],"endTime":[2,0,1],"positionX":10.0},
           {"type":1,"startTime":[3,0,1],"endTime":[3,0,1],"positionX":0.0,"isFake":1}]}]}"#;
+
+#[test]
+fn converting_in_place_keeps_the_source_allocations_and_matches_both_reports() {
+    let mut ring = Simai.import(SIMAI.as_bytes()).unwrap().document;
+    let mut lines = Rpe.import(RPE.as_bytes()).unwrap().document;
+    let options = Options::from(Strategy::Presentation);
+
+    let ring_storage = ring.charts[0].ring.as_ref().unwrap().notes.as_ptr();
+    let line_storage = lines.charts[0].lines.as_ref().unwrap().lines.as_ptr();
+    for (source, target) in [(&mut ring, Target::Lines), (&mut lines, Target::Ring)] {
+        let (expected, report) = convert_with(source, target, &options).unwrap();
+        assert_eq!(convert_in_place(source, target, &options).unwrap(), report);
+        assert_eq!(*source, expected);
+        assert_eq!(convert_in_place(source, target, &options).unwrap(), Default::default());
+        assert_eq!(*source, expected);
+    }
+    assert_eq!(ring.charts[0].ring.as_ref().unwrap().notes.as_ptr(), ring_storage);
+    assert_eq!(lines.charts[0].lines.as_ref().unwrap().lines.as_ptr(), line_storage);
+}
+
+#[test]
+fn a_late_strict_failure_leaves_every_difficulty_unchanged() {
+    let mut doc = Simai
+        .import(b"&inote_1=(120){4}1,2,E\n&inote_2=(120){4}C,E\n")
+        .unwrap()
+        .document;
+    assert_eq!(doc.charts.len(), 2);
+    let before = doc.clone();
+    let result = convert_in_place(&mut doc, Target::Lines, &Strategy::Strict.into());
+    assert!(matches!(result, Err(ConversionError::NotExact(_))));
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn an_exhausted_later_line_chart_leaves_earlier_charts_unchanged() {
+    let mut doc = Rpe.import(RPE.as_bytes()).unwrap().document;
+    let mut second = doc.charts[0].clone();
+    second.id = "later".to_owned();
+    second.lines.as_mut().unwrap().lines[0].id.0 = u64::MAX;
+    doc.charts.push(second);
+    let before = doc.clone();
+    let result = convert_in_place(&mut doc, Target::Ring, &Strategy::BestEffort.into());
+    assert!(matches!(result, Err(ConversionError::IdsExhausted(_))));
+    assert_eq!(doc, before);
+}
 
 #[test]
 fn helper_line_ids_can_end_at_the_limit_but_cannot_wrap() {

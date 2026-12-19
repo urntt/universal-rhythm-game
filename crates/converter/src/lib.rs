@@ -493,25 +493,44 @@ pub fn convert_with(
     options: &Options,
 ) -> Result<(Document, Report), ConversionError> {
     let mut output = document.clone();
-    let mut report = Report::default();
-    for chart in &mut output.charts {
-        match target {
-            Target::Lines if chart.lines.is_none() => {
-                if let Some(ring) = chart.ring.clone() {
-                    let (lines, chart_report) = ring_to_lines(chart, &ring, options)?;
-                    chart.lines = Some(lines);
-                    report.merge(chart_report);
-                }
-            }
-            Target::Ring if chart.ring.is_none() => {
-                if let Some(lines) = chart.lines.clone() {
-                    let (ring, chart_report) = lines_to_ring(chart, &lines, options)?;
-                    chart.ring = Some(ring);
-                    report.merge(chart_report);
-                }
-            }
-            _ => {}
-        }
-    }
+    let report = convert_in_place(&mut output, target, options)?;
     Ok((output, report))
+}
+
+/// Adds the missing target playfields directly to a document, preserving the source playfields.
+///
+/// This is the same conversion as [`convert_with`] without copying the document. A chart with
+/// the requested playfield is left alone. All difficulties are committed together.
+///
+/// # Errors
+///
+/// Strict conversion losses, unrepresentable times or exhausted object IDs leave `document` unchanged.
+pub fn convert_in_place(document: &mut Document, target: Target, options: &Options) -> Result<Report, ConversionError> {
+    let mut report = Report::default();
+    // Keep only new playfields and their vacant slots. An error drops them without modifying any chart.
+    let mut pending_lines = Vec::new();
+    let mut pending_rings = Vec::new();
+    for chart in &mut document.charts {
+        let changes = match (target, &chart.ring, &chart.lines) {
+            (Target::Lines, Some(ring), None) => {
+                let (lines, changes) = ring_to_lines(chart, ring, options)?;
+                pending_lines.push((&mut chart.lines, lines));
+                changes
+            }
+            (Target::Ring, None, Some(lines)) => {
+                let (ring, changes) = lines_to_ring(chart, lines, options)?;
+                pending_rings.push((&mut chart.ring, ring));
+                changes
+            }
+            _ => continue,
+        };
+        report.merge(changes);
+    }
+    for (slot, lines) in pending_lines {
+        *slot = Some(lines);
+    }
+    for (slot, ring) in pending_rings {
+        *slot = Some(ring);
+    }
+    Ok(report)
 }

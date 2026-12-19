@@ -840,7 +840,7 @@ pub fn save(
     destination: Destination,
     output: &Path,
     chart: Option<String>,
-    source: Option<&Document>,
+    source: Option<Document>,
 ) -> Result<Vec<Diagnostic>> {
     let format = destination.to;
     if format == Format::Pez {
@@ -858,9 +858,6 @@ pub fn save(
         return save_adx(loaded, document, output, chart, source, false);
     }
     let mut diagnostics = Vec::new();
-    if source.is_some() {
-        diagnostics.push(source_not_kept());
-    }
     if is_stdio(output) {
         let bytes = match format.adapter() {
             None => package::document_to_json(document)?,
@@ -945,7 +942,7 @@ pub fn save_pez(
     document: &Document,
     output: &Path,
     chart: Option<String>,
-    source: Option<&Document>,
+    source: Option<Document>,
     encoding: urg_format_pez::ChartEncoding,
     dry_run: bool,
 ) -> Result<Vec<Diagnostic>> {
@@ -980,7 +977,7 @@ pub fn save_adx(
     document: &Document,
     output: &Path,
     chart: Option<String>,
-    source: Option<&Document>,
+    source: Option<Document>,
     dry_run: bool,
 ) -> Result<Vec<Diagnostic>> {
     let exported = urg_format_adx::export(document, &urg_urc::ExportOptions { chart })?;
@@ -1018,13 +1015,12 @@ pub fn save_adx(
 /// Makes the original URC data for a package: `source` with each resource pointing where the package holds it,
 /// that is where `path_of` put the resource of the same ID in the written `document`, and the hashes of `files`.
 fn stored_source(
-    source: &Document,
+    mut source: Document,
     document: &Document,
     path_of: impl Fn(&urg_urc::Resource) -> String,
     chart: Option<&str>,
     files: &[(String, Vec<u8>)],
 ) -> Result<Vec<u8>> {
-    let mut source = source.clone();
     for resource in &mut source.resources {
         if let Some(written) = document.resource(&resource.id) {
             resource.path = path_of(written);

@@ -72,6 +72,7 @@
 - D442 [逐帧核对](compatibility/player-probes.md#判定线逐帧对照)已在 Ubuntu 干净副本复测。参考播放器不随仓库分发，离线核对包不包含外部测试程序。
 - D443 [Phira 离屏绘制](compatibility/player-probes.md#phira-离屏绘制)在断网的 Ubuntu 干净副本中通过，292 帧的 357,530 个音符内部点和 13,749,288 个外部点相符。实际游玩、设备延迟和烟花特效仍待核对。
 - D444 [烟花小谱](compatibility/player-probes.md#单独核对烟花)已补测。在 1500 毫秒变速前后分别按手算的角度、亮度和颜色核对 900 个线上点与 900 个间隙点。
+- D445 [原地转换](architecture/README.md#urg-converter)减少大谱面的内存开销。各难度一起生效，保留原稿时仍保存转换和镜像等变换前的谱面。
 
 ## 下一步从哪里继续
 
