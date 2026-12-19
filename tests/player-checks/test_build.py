@@ -15,9 +15,68 @@ from xml.etree import ElementTree
 import build
 import grid
 import motion
+import pixels
 import probe
 from reference import CASES, TRACKS, at
 from verify import check_judgments, check_media, check_readback, check_saved_package, check_timing, files_in
+
+
+class PixelTests(unittest.TestCase):
+    def setUp(self):
+        self.tap = {
+            "kind": "tap", "x": 2.5, "y": 2.5, "width": 30, "height": 80, "rotation": 0,
+            "mirrored": False, "hold": None, "opacity": 1,
+        }
+        self.center = pixels.COLUMNS * (pixels.ROWS // 2) + pixels.COLUMNS // 2
+
+    def test_sampling_grid_covers_motion_and_the_end_of_the_chart(self):
+        self.assertEqual(len(pixels.render_times("rpe")), 31)
+        self.assertEqual(len(pixels.render_times("simai")), 56)
+        self.assertIn(9000, pixels.render_times("simai"))
+        self.assertIn(12820, pixels.render_times("simai"))
+
+    def test_rotation_and_hold_caps_follow_the_pose(self):
+        vertical = dict(self.tap, rotation=90)
+        standing = pixels.footprints([vertical])
+        self.assertEqual(standing[self.center + 2 * pixels.COLUMNS], "tap")
+        self.assertNotIn(self.center + 2, standing)
+        hold = dict(self.tap, kind="hold", hold={"length": 100, "head": True})
+        body = pixels.footprints([hold])
+        self.assertEqual(body[self.center - pixels.COLUMNS], "hold")
+        self.assertEqual(body[self.center + 21 * pixels.COLUMNS], "hold")
+        hold["hold"]["head"] = False
+        hold["mirrored"] = True
+        mirrored = pixels.footprints([hold])
+        self.assertNotIn(self.center + pixels.COLUMNS, mirrored)
+        self.assertEqual(mirrored[self.center - 21 * pixels.COLUMNS], "hold")
+
+    def test_border_overlaps_and_partial_opacity_are_excluded(self):
+        self.assertIsNone(pixels.footprints([self.tap])[self.center + 3])
+        self.assertIsNone(pixels.footprints([self.tap, self.tap])[self.center])
+        self.assertIsNone(pixels.footprints([dict(self.tap, opacity=0.75)])[self.center])
+
+    def test_missing_unexpected_and_recolored_sprites_cannot_pass(self):
+        frame = {"ms": 120, "notes": [self.tap]}
+        rgb = bytearray(pixels.COLUMNS * pixels.ROWS * 3)
+        for i in range(self.center - 2, self.center + 3):
+            rgb[i * 3:i * 3 + 3] = bytes(pixels.COLORS["tap"])
+        self.assertEqual(pixels.compare_frame(frame, bytes(rgb))["tap"], 5)
+        for i, color in ((self.center, bytes(3)), (self.center, pixels.COLORS["hold"]), (0, pixels.COLORS["tap"])):
+            wrong = rgb.copy()
+            wrong[i * 3:i * 3 + 3] = bytes(color)
+            with self.assertRaisesRegex(ValueError, "120 ms"):
+                pixels.compare_frame(frame, bytes(wrong))
+        with self.assertRaisesRegex(ValueError, "wrong pixel buffer"):
+            pixels.compare_frame(frame, b"")
+
+    def test_renderer_uses_a_local_skin_and_null_audio(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pixels.prepare_skin(root)
+            self.assertIn("type null", (root / "alsa.conf").read_text())
+            self.assertEqual((root / "respack/click.wav").read_bytes()[:4], b"RIFF")
+            self.assertEqual((root / "respack/flick_mh.png").read_bytes()[:4], b"\x89PNG")
+            self.assertEqual((root / "respack/drag.png").read_bytes(), (root / "respack/drag_mh.png").read_bytes())
 
 
 class MotionTests(unittest.TestCase):

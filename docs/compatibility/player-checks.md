@@ -1,6 +1,6 @@
 # 播放器实测清单
 
-> 状态暂定（D71、D404、D424、D438、D442）。两张手写样谱的 11 份成品已通过 URG 自动检查和 [Phira、MajSimai 独立解析核对](player-probes.md)。七份 PEZ 另有[判定线逐帧对照](player-probes.md#判定线逐帧对照)。Phira、MajdataPlay 和 AstroDX 的实际游玩结果仍待记录。
+> 状态暂定（D71、D404、D424、D438、D442、D443）。两张手写样谱的 11 份成品已通过 URG 自动检查和 [Phira、MajSimai 独立解析核对](player-probes.md)。七份 PEZ 另有[判定线逐帧对照](player-probes.md#判定线逐帧对照)和 [Phira 离屏绘制](player-probes.md#phira-离屏绘制)。Phira、MajdataPlay 和 AstroDX 的实际游玩结果仍待记录。
 
 ## 生成核对包
 

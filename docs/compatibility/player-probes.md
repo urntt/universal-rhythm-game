@@ -1,6 +1,6 @@
 # 使用外部解析器复核导出谱面
 
-[播放器核对包](player-checks.md)的 11 份成品已通过独立解析和判定线对照（D437、D438、D442）。下面的脚本只处理本仓库生成的两首公开测试曲。它既不下载参考程序，也不向核对页的“播放器实测”栏填入结果。
+[播放器核对包](player-checks.md)的 11 份成品已通过独立解析和判定线对照（D437、D438、D442、D443）。下面的脚本只处理本仓库生成的两首公开测试曲。它既不下载参考程序，也不向核对页的“播放器实测”栏填入结果。
 
 ## 2026-12-19 的结果
 
@@ -31,11 +31,20 @@
 - 共 10,877 个判定线样本，包括不可见的辅助线。单轴位置最大误差 0.000059397 个画布单位，角度最大误差 0.000001512°，不透明度相符，滚动距离最大误差 0.006012896 个画布单位。脚本逐项检查，容差分别为 0.0001、0.0001°、0.00001 和 0.01。缺帧、重复帧、丢线或非有限值都会导致复测失败。
 - 这项检查比较两个运行时对同一份导出结果的计算。它可以发现跨 BPM 的运动差异，但无法发现双方都读到的导出损失。转换前后的对照另见[核对包的检查内容](player-checks.md#已经核对的内容)。
 
-尚未验证 AstroDX 的实际导入、MajdataPlay 或 Phira 的画面和操作、音频解码同步、Slide 路径形状以及设备性能。请继续按[实测清单](player-checks.md#核对项目)观察。更换解析器版本后分别记录结果。
+### Phira 离屏绘制
+
+D443 在上面的 7 个 PEZ 上另做了一次图形测试。使用 [Phira 的 `Chart::update` 与 `Chart::render`](https://github.com/TeamFlos/phira/blob/36d2669e2e3a2c17dba21bf7d1f868d00b1052ce/prpr/src/core/chart.rs#L140-L196) 实际绘制，在 Xvfb 上读回帧缓冲。Linux 使用 Mesa 26.0.8 的 llvmpipe 软件渲染，测试进程断网。使用程序生成的纯色矩形与静音音效，不使用参考游戏的皮肤或配音。每个包的 Ogg 都由播放器解码，输出使用仅对此进程生效的 ALSA 空设备。未模拟按键，双方均保持未判定状态。
+
+- 分辨率 1350 × 900。按谱面时间从 120 毫秒起每 250 毫秒取帧，另在长按、子线运动和变速附近加密。4 份 RPE 来源的文件各取 31 帧，3 份 Simai 来源的文件各取 56 帧，共 292 帧。
+- 每 5 × 5 像素取中心点。以 URG 的 `LineScene::frame` 输出和测试纹理尺寸计算预期区域，检查音符内部的颜色与外部多余的色块。跳过距边缘不超过 1 像素、音符重叠或非完全不透明的位置。
+- 音符内部 357,530 个采样点相符，其中 Tap 26,799 个、Hold 247,146 个、Drag 82,433 个、Flick 1,152 个。外部 13,749,288 点未发现多余的测试色块。共排除 84,382 点。这里的“外部”允许出现判定线等其他颜色。
+- 本次检查涵盖长按头尾、上下侧、父子线、星星旋转和 Touch 汇聚的画面。样谱未触发烟花，未验证完整 UI、原生皮肤、判定反馈或真实设备的声音延迟。单点采样也不能保证每个像素都相同。
+
+尚未验证 AstroDX 的实际导入、MajdataPlay 的画面、Phira 或 MajdataPlay 的实际游玩、音画同步、Slide 路径形状以及设备性能。请继续按[实测清单](player-checks.md#核对项目)观察。更换解析器版本后分别记录结果。
 
 ## 在本地复测
 
-先[生成核对包](player-checks.md#生成核对包)。以下步骤在 Ubuntu 26.04 x86_64 的 URG 干净副本上验证过。参考库另行准备，使用可信的构建产物及其对应工具链。两份辅助程序独立于 Cargo 工作区，仅用于本地对照。请将输出目录放在临时位置，不随 URG 分发链接了参考库的程序或参考库本身。
+先[生成核对包](player-checks.md#生成核对包)。以下步骤在 Ubuntu 26.04 x86_64 的 URG 干净副本上验证过。参考库另行准备，使用可信的构建产物及其对应工具链。使用外部参考库的辅助程序独立于 Cargo 工作区，仅用于本地对照。请将输出目录放在临时位置，不随 URG 分发链接了参考库的程序或参考库本身。
 
 | 环境变量 | 本次验证使用的值 |
 | --- | --- |
@@ -55,3 +64,17 @@ python3 -B tests/player-checks/probe.py target/player-checks \
 如果设置了 `CARGO_TARGET_DIR`，请把 `--line-samples` 的路径改为其中的 `debug/examples/line_samples`。该参数随 `--phira` 使用，结果中的 `line_samples` 是判定线样本数，`peak_errors` 是各属性的最大绝对误差。省略它时无需编译 URG 采样示例。
 
 也可以只传 `--phira` 或 `--majsimai`，检查对应子集。`--prpr-pbc` 随 `--phira` 使用。每个文件输出一行 JSON，`events` 为实读事件数，`peak_ms` 为最大时间误差（毫秒，保留九位小数），`fake` 为假音符数，`pbc_readback` 表示外部工具复读了它写出的 PBC。每个外部进程的超时为 30 秒。只对自己生成且可信的核对包运行。
+
+### 可选的图形复测
+
+在上述构建环境外，还需 `xvfb-run`、`xauth`、Mesa 软件 OpenGL、ALSA 空设备和本机的 TrueType 字体。下面复用相同的环境变量，`PROBES` 要指向另一个尚不存在的输出路径。用临时目录生成皮肤、读回 RGB 采样并清理，图形过程只在虚拟屏幕运行。用 `--font` 指定实际存在的字体文件。
+
+```bash
+PROBE_RENDER=1 bash tests/player-checks/probes/build.sh "$PHIRA_DEBUG/deps" "$MAJSIMAI_DLL" "$PROBES"
+python3 -B tests/player-checks/probe.py target/player-checks \
+    --line-samples target/debug/examples/line_samples \
+    --render-pez "$PROBES/render-pez" --font /usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf \
+    --phira "$PROBES/inspect-pez" --prpr-pbc "$PHIRA_DEBUG/prpr-pbc" --majsimai "$PROBES/InspectSimai.dll"
+```
+
+新增的 `frames` 为取帧数，`pixels` 按类型列出已检查的样本数，`excluded` 为排除的样本数。`empty` 表示不应出现任何一种测试音符色块。偏差会显示成品名、谱面毫秒数、从画布左下角量起的坐标和音符类型。

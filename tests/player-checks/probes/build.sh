@@ -24,7 +24,11 @@ fi
 
 shopt -s nullglob
 libraries=()
-for name in prpr tokio serde_json; do
+crates=(prpr tokio serde_json)
+if [[ ${PROBE_RENDER:-0} == 1 ]]; then
+    crates+=(macroquad)
+fi
+for name in "${crates[@]}"; do
     matches=("$deps"/lib"$name"-*.rlib)
     if [[ ${#matches[@]} != 1 ]]; then
         echo "Expected one $name library in a clean prpr-pbc build." >&2
@@ -35,6 +39,10 @@ done
 
 mkdir -- "$out"
 rustc --edition=2024 "$here/inspect_pez.rs" -L "dependency=$deps" "${libraries[@]}" -o "$out/inspect-pez"
+
+if [[ ${PROBE_RENDER:-0} == 1 ]]; then
+    rustc --edition=2024 "$here/render_pez.rs" -L "dependency=$deps" "${libraries[@]}" -o "$out/render-pez"
+fi
 
 references=()
 for dll in "$refs"/*.dll; do
