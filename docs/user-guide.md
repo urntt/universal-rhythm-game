@@ -77,7 +77,7 @@ Simai 的拍号和说明请分行写。例如先写 `||s7/8`，下一行再写 `
 
 ```bash
 urg convert tests/samples/simai/features --to rpe -o rpe-out --report report.html
-# Converted 32 object(s) into 119: 21 exact, 9 approximated, 2 lost, 1 cosmetic change(s).
+# Converted 32 object(s) into 125: 21 exact, 9 approximated, 2 lost, 1 cosmetic change(s).
 ```
 
 **只在能准确转换时才写出。** 加 `--strategy strict` 后，第一处需要近似的内容会让转换停止，退出码为 1，不写任何文件：
@@ -772,7 +772,7 @@ To compare the same samples across players, [build the offline player check kit]
 
 ```bash
 urg convert tests/samples/simai/features --to rpe -o rpe-out --report report.html
-# Converted 32 object(s) into 119: 21 exact, 9 approximated, 2 lost, 1 cosmetic change(s).
+# Converted 32 object(s) into 125: 21 exact, 9 approximated, 2 lost, 1 cosmetic change(s).
 ```
 
 **Write the result only if nothing has to be approximated.** With `--strategy strict`, the first approximation stops the conversion with exit status 1, and nothing is written:
