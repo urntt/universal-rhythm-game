@@ -3,6 +3,8 @@
 这里的谱面全部由 URG 贡献者手写，只用于测试格式读写与转换，按 [CC0-1.0](../../LICENSES/CC0-1.0.txt) 发布。
 不要把来源不明或许可不允许再分发的谱面放进这里。
 
+需要带音乐和曲绘的完整谱面时，见[官方谱面《Unary》](../../assets/songs/unary/README.md#中文)。它单独收录在 `assets/songs/`，作者 urntt 选择了 CC BY 4.0，采样授权见曲目页。
+
 | 路径 | 内容 |
 | --- | --- |
 | `simai/features/` | 一张 Simai 谱面，覆盖 Tap、Hold、Touch、Touch Hold、Slide、Each、伪双押、变速、HS 和秒数时值 |

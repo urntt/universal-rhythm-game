@@ -39,6 +39,12 @@ urg frame demo.json --at 6.65 -o rpe.svg
 
 样谱没有配乐，出现 `simai.missing_music` 提示是正常的。换成自己的谱面时，请为结果另选文件名。
 
+### 官方谱面
+
+<img src="assets/songs/unary/cover.png" width="72" align="right" alt="Unary 白底曲绘">
+
+[**《Unary》 · urntt**](assets/songs/unary/README.md#中文) 是一首 102 BPM 的原创曲。[Phira 谱包](assets/songs/unary/Unary.pez) 收录 IN Lv.14，[AstroDX 谱包](assets/songs/unary/Unary.adx) 提供从 Basic 到 Re:Master 的五个难度。两套谱面分别编写，都附带音乐和曲绘。
+
 ### 格式与兼容性
 
 | 类型 | 可读写的格式 |
@@ -95,6 +101,12 @@ urg frame demo.json --at 6.65 -o rpe.svg
 Open `simai.svg` and `rpe.svg` in a browser to compare the frames. Search `report.html` for `inote_4 11:5` to see how a two-track slide on line 11 became 30 notes. The converted chart is in `demo.json`.
 
 The sample has no audio, so expect a `simai.missing_music` warning. Choose fresh output names when trying your own charts.
+
+### Official charts
+
+<img src="assets/songs/unary/cover.png" width="72" align="right" alt="Unary cover on a white background">
+
+[**Unary by urntt**](assets/songs/unary/README.md#english) is an original song at 102 BPM. Try IN Lv.14 in the [Phira package](assets/songs/unary/Unary.pez) or choose from five difficulties, Basic through Re:Master, in the [AstroDX package](assets/songs/unary/Unary.adx). The charts were written separately. Both packages include the music and cover art.
 
 ### Formats and compatibility
 

@@ -1,6 +1,6 @@
 # Universal Rhythm Game 项目交接
 
-更新于 2026-12-19。**M1 功能已实现，M2 工具链预览版开发中。** 按 [16.11 正式开发前的准备工作](../VISION.md#正式开发前的准备工作)中暂定的方案 C，URC 0.1 草案与代码同步编写。Cargo Workspace、Simai 与 RPE 适配器、跨玩法转换和命令行工具 `urg` 已经可用，CI 在三个平台上通过。没有可下载的版本。
+更新于 2026-12-23。**M1 功能已实现，M2 工具链预览版开发中。** 按 [16.11 正式开发前的准备工作](../VISION.md#正式开发前的准备工作)中暂定的方案 C，URC 0.1 草案与代码同步编写。Cargo Workspace、Simai 与 RPE 适配器、跨玩法转换和命令行工具 `urg` 已经可用，CI 在三个平台上通过。尚未发布预编译工具链。
 
 ## 当前状态
 
@@ -9,7 +9,7 @@
 | [M1 功能范围](../VISION.md#m1-功能范围) | URC 模型与序列化、时间系统、Simai、RPE、资源打包解包、原格式往返、跨玩法转换（严格与尽力）、校验、错误定位、转换报告、CLI 的 `info`、`validate`、`import`、`export`、`convert`、`pack`、`unpack` 均已实现 |
 | [M1 验收的四条路径](../VISION.md#m1-验收标准) | 均有自动化测试，见[跨玩法转换](compatibility/conversion.md#验证) |
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md)、[PEC](compatibility/pec.md)、[Phigros 官方谱面](compatibility/pgr.md)、[Phira 二进制谱面](compatibility/pbc.md)、[MA2](compatibility/ma2.md)、[Phira 谱面包](compatibility/pez.md) 和 [AstroDX 谱面包](compatibility/adx.md)兼容说明 |
-| 尚待实测 | 已有[离线核对包](compatibility/player-checks.md)，仍需外部播放器观察与有授权的真实复杂样谱 |
+| 尚待实测 | 已有[离线核对包](compatibility/player-checks.md)和[官方曲目《Unary》](../assets/songs/unary/README.md#中文)，仍需外部播放器实机核对 |
 | 规范与验证 | JSON Schema、属性测试、往返测试、模糊测试和基准测试见[已实现功能索引](decisions/progress.md#规范与测试)。 |
 | M2 已开始的部分 | 制谱、回放、判定、曲库、插件、命令行与 WebAssembly 等库和工具的实现，见[按功能分组的记录](decisions/progress.md)。 |
 
@@ -76,11 +76,12 @@
 - D446 简化包内原稿的读写，版本 1 文件布局不变。4 万音符 ADX 恢复峰值内存中位数下降约 58%，PEZ 的主要开销仍在解析内部谱面。
 - D447 修复多谱面包误恢复原稿的问题。PEZ 和 ADX 使用实际选中并解析的谱面核对原稿，保留旧版仅记录谱面的清单。
 - D448 用 MajSimai 3.0.1 的严格和宽松模式对照了 17 组拍号与段落注释。修复 `||sabi` 丢失和拍号误改，带说明的错误拍号修正后保留原文。上一个提交 `75eac39` 在 macOS 上全工作区 1,857 项测试通过，行覆盖率 97.83%。
+- 收录 urntt 的《Unary》为官方谱面和公开样例。两份成品包原样保存，展示图使用 PEZ 内的白底曲绘。作者已确认音乐、曲绘与两套谱面采用 CC BY 4.0，采样保留各自许可。六张谱面的[往返结果](compatibility/README.md#unary)和[回归测试](../apps/cli/tests/cli/unary.rs)已记录。
 
 ## 下一步从哪里继续
 
 1. 按[待确认事项](decisions/review.md)分批核对暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
-2. 收集真实复杂样谱，确认来源与授权后放入 `tests/samples/`，用 `urg validate` 和往返测试检查，记录结果到 `docs/compatibility/`。
+2. 用《Unary》对照 Phira 和 AstroDX 的实际表现，继续收集覆盖不同版本与复杂演出的样谱。按作品记录来源与授权，和 `tests/samples/` 中的 CC0 边界样谱分开，验证结果写入 `docs/compatibility/`。
 3. 用 Phira 和 MajdataPlay 等现有播放器打开 `urg convert` 的输出，核对时间、位置和动画，其中包括 `--to pbc` 写出的 PBC（D56）。先按[播放器实测清单](compatibility/player-checks.md)生成核对包，记录播放器版本和观察结果（D71、D404）。表现优先（D39）的参数沿用旧项目的试玩结果。已有[解析、动画采样和离屏绘制对照](compatibility/player-probes.md)，仍需观察实际游玩与设备上的画面。
 4. 处理 Fuzz 工作流发现的崩溃。2026-12-17 的 `pbc` 目标发现官方谱面写出了读不回的超大时间，已改为写出时报错；`logs` 目标发现脱敏在多字节字符旁边按字节切分会出错，已修复。2026-12-18 起官方谱面和 PBC 也要求保存多次不变，当天的 `pbc` 目标随即发现截取远处 `range` 的缓动终点不精确，已修复（D387）。CI 覆盖率任务在运行页面列出未覆盖的行，优先补充联网、溢出和 I/O 失败分支。
 5. 根据样谱结果修订 URC 0.1，再讨论 M2 常规功能与复杂特性的界线。
@@ -111,7 +112,7 @@ D1 记录了早期的推送方式，不代表对后续操作的授权。
 ## 需要用户处理
 
 - [待确认事项](decisions/review.md)按试玩、设备、授权、存储和制谱等场景分组，记录了哪些参数和取舍仍待确认。
-- 当前重点是可用样谱及其授权、真实播放器对照结果和[包路径校验的依赖边界](rfcs/0001-archive-paths.md)。有试玩界面后再核对触摸判定、手感和演出。
+- 当前重点是《Unary》等样谱的真实播放器对照结果和[包路径校验的依赖边界](rfcs/0001-archive-paths.md)。有试玩界面后再核对触摸判定、手感和演出。
 
 ## 工作区与交接
 

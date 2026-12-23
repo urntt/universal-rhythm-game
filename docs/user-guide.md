@@ -67,7 +67,7 @@ Simai 的拍号和说明请分行写。例如先写 `||s7/8`，下一行再写 `
 
 要让 Simai 结尾的作者说明随谱面保存，请在 `E` 后给每条说明加上 `||`。再导出 Simai 或 ADX 时，每条说明会在结束标记之后单独占一行。`E` 后未标成注释的文字会被忽略。
 
-下面的命令用仓库 `tests/samples/` 里的样谱演示，换成自己的谱面路径即可。
+下面的命令用仓库 `tests/samples/` 里的样谱演示，换成自己的谱面路径即可。想用带音乐和曲绘的完整谱面，可以[下载《Unary》并对照两套原谱](../assets/songs/unary/README.md#中文)。
 
 在 Simai 歌曲目录里运行时，`maidata.txt` 和 `./maidata.txt` 都能找到旁边的音频、曲绘和视频。
 
@@ -762,7 +762,7 @@ In Simai, put the time signature and label on separate lines. Write `||s7/8` and
 
 To keep author notes after the Simai end marker `E`, prefix each note with `||`. Simai and ADX exports write each comment on its own line after the marker. Other text after `E` is ignored.
 
-The commands below use the sample charts in the repository's `tests/samples/`. Replace the paths with your own charts.
+The commands below use the sample charts in the repository's `tests/samples/`. Replace the paths with your own charts. For a full song with music and cover art, [download Unary and compare the original charts](../assets/songs/unary/README.md#english).
 
 In a Simai song folder, both `maidata.txt` and `./maidata.txt` pick up the audio, cover and video next to the chart.
 

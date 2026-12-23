@@ -307,7 +307,7 @@ fn headings_become_github_anchors() {
 }
 
 /// The documents that hold a Chinese text and then its English translation, split at these headings.
-const BILINGUAL: [&str; 2] = ["README.md", "docs/user-guide.md"];
+const BILINGUAL: [&str; 3] = ["README.md", "docs/user-guide.md", "assets/songs/unary/README.md"];
 const CHINESE: &str = "## 中文";
 const ENGLISH: &str = "## English";
 

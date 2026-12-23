@@ -1,4 +1,4 @@
-//! End-to-end tests that run the `urg` binary on the samples in `tests/samples`.
+//! End-to-end tests that run the `urg` binary on test fixtures and official song packages.
 
 use std::fs;
 use std::io::Write;
@@ -9,6 +9,8 @@ use serde_json::Value;
 
 #[path = "cli/timing.rs"]
 mod timing;
+#[path = "cli/unary.rs"]
+mod unary;
 
 fn samples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/samples")

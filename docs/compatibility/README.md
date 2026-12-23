@@ -162,14 +162,25 @@ PBC 读入后按判定线谱面处理，可写成 RPE、Phira 谱面包或 PBC�
 
 ## 测试样谱与结果
 
-- 样谱都由贡献者手写，按 CC0-1.0 发布，见 [`tests/samples/`](../../tests/samples/README.md)。`simai/features/`、`ma2/features/`、`rpe/features/`、`pec/features/`、`pgr/features/` 和 `pbc/features/` 覆盖上表的常规功能，`broken/` 用来确认损坏的文件只会报告问题。
+- [`tests/samples/`](../../tests/samples/README.md) 中的边界样谱由贡献者手写，按 CC0-1.0 发布。`simai/features/`、`ma2/features/`、`rpe/features/`、`pec/features/`、`pgr/features/` 和 `pbc/features/` 覆盖上表的常规功能，`broken/` 用来确认损坏的文件只会报告问题。
 - 原格式往返由各格式适配器的单元测试和 `tests/tests/edit_round_trip.rs` 检查；跨玩法转换由 [`crates/converter/tests/cross.rs`](../../crates/converter/tests/cross.rs) 和 CLI 测试检查，见[跨玩法转换的验证](conversion.md#验证)。
 - 每次推送都在 Windows、Linux 和 macOS 上运行全部测试，结果见 GitHub Actions 的 CI 工作流。Fuzz 工作流每周用随机输入检查读取器不会崩溃。
+
+### Unary
+
+[《Unary》](../../assets/songs/unary/README.md#中文)（© 2026 urntt，CC BY 4.0）有两套独立原谱。[CLI 回归测试](../../apps/cli/tests/cli/unary.rs)将每份原包导入 URC，再导回原格式。使用 `--as-written` 读取实际写出的谱面，逐个难度比较判定起止时间，容差为零。
+
+| 谱包 | 难度与判定对象数 | 往返结果 |
+| --- | --- | --- |
+| PEZ · RPE 160 | IN 1,024 | 5 条判定线，判定起止时间、音乐与曲绘均保持一致 |
+| ADX · Simai | Basic 217、Advanced 321、Expert 514、Master 823、Re:Master 1,022 | 5 个难度均保留，判定起止时间、音乐与曲绘均保持一致 |
+
+首次收录时，`urg diff` 对 ADX 未报告差异。PEZ 唯一的文档差异是写出时省略了 [`lineLength` 的默认值 6](pez.md#写出)。在 2.361、30.6、49.4、58.84、60、66.5、71.5、77.65、94.1、108.5、135.5 和 161.7 秒抽查六张谱面，72 对 `urg frame` 生成的 SVG 均逐字节相同。外部播放器实机表现仍待验证。
 
 ## 已知问题
 
 - MA2 第 0 小节对应的时间尚未用游戏实际数据核实，见 [MA2 谱面兼容说明](ma2.md#时间)。
-- 两首自制样谱已通过 [Phira 与 MajSimai 解析、Phira 动画和离屏绘制核对](player-probes.md)。尚待实际游玩和有授权的真实复杂样谱。表中的等级来自格式说明、参考播放器源码和自动化测试。[播放器实测清单](player-checks.md)提供 11 份带音频的转换样例生成步骤。URG 自动检查的结果与播放器观察分开记录。
+- 两首手写样谱已通过 [Phira 与 MajSimai 解析、Phira 动画和离屏绘制核对](player-probes.md)。这组核对尚未覆盖《Unary》。表中的等级来自格式说明、参考播放器源码和自动化测试。[播放器实测清单](player-checks.md)提供 11 份带音频的转换样例生成步骤。URG 自动检查的结果与播放器观察分开记录。
 - Simai 触摸区的坐标是估算值，只用于选择最近的轨道。
 - MajSimai Slide Code 的路径按 MajdataPlay 的构造规则自行计算（D303），还没有用 MajdataPlay 的实际画面核对。
 - 判定线式转圆环式时，Drag 之间的路径按直线处理；暂缓的布局见[跨玩法转换](conversion.md#暂缓的布局)。
