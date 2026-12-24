@@ -511,7 +511,7 @@ impl LineScene {
         for (line, scene) in self.lines.iter().enumerate() {
             let notes = &self.playfield.lines[line].notes;
             for note in &scene.notes {
-                if notes[note.index].is_fake || note.time > at || note.end_time.max(note.time) + life <= at {
+                if notes[note.index].is_fake || note.time > at || at - note.end_time.max(note.time) >= life {
                     continue;
                 }
                 let hit = Hit {
@@ -532,19 +532,28 @@ impl LineScene {
         }
         let note = &self.playfield.lines[line].notes[index];
         let life = HIT_EFFECT_DURATION * rate;
-        let mut left = hit.from;
-        if note.kind == LineNoteKind::Hold {
-            // Skip the effects that are already gone, so a long Hold costs no more late in it.
-            let interval = HOLD_EFFECT_INTERVAL * rate;
-            let end = hit.to.min(at);
-            let first = ((at - life - hit.from) / interval).floor().max(0.0);
-            left = hit.from + first * interval;
-            while left < end || left == hit.from && left <= at {
-                self.push_effect(effects, at, life, line, note, left, hit);
-                left += interval;
+        let interval = HOLD_EFFECT_INTERVAL * rate;
+        if note.kind != LineNoteKind::Hold || interval == 0.0 {
+            self.push_effect(effects, at, life, line, note, hit.from, hit);
+            return;
+        }
+
+        // Anchor every pulse to the press. Adding intervals drifts across release and can even stop
+        // advancing when the interval is smaller than one representable step at the song position.
+        // Only one lifetime of pulses can be visible. Allow a candidate on either side for rounding.
+        let first = ((at - hit.from - life) / interval).floor().max(0.0);
+        let candidates = (HIT_EFFECT_DURATION / HOLD_EFFECT_INTERVAL).ceil() as usize + 2;
+        let mut previous = f64::NEG_INFINITY;
+        for offset in 0..candidates {
+            let index = first + offset as f64;
+            let left = hit.from + index * interval;
+            if left > at || (index > 0.0 && left >= hit.to) {
+                break;
             }
-        } else {
-            self.push_effect(effects, at, life, line, note, left, hit);
+            if left > previous {
+                self.push_effect(effects, at, life, line, note, left, hit);
+                previous = left;
+            }
         }
     }
 

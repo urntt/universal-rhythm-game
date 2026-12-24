@@ -409,6 +409,30 @@ fn notes_that_share_their_time_with_any_other_note_are_marked() {
 }
 
 #[test]
+fn a_hold_does_not_leave_an_extra_effect_on_release() {
+    let chart = chart(&[("", &[r#""type": 2, "startTime": [4, 0, 1], "endTime": [4, 9, 10]"#])]);
+    let scene = LineScene::new(&chart).unwrap();
+    // Press at 2, then pulse at 2.15 and 2.30. The 2.45 pulse coincides with release.
+    let effects = scene.auto_effects(2.5, 1.0);
+    assert_eq!(effects.len(), 2, "{effects:?}");
+    assert!(close(effects[0].progress, 0.7) && close(effects[1].progress, 0.4));
+    assert_eq!(scene.auto_effects(2.15, 1.0).len(), 2, "pulse exactly on the frame");
+    assert_eq!(scene.auto_effects(2.45, 1.0).len(), 3);
+    assert_eq!(scene.auto_effects(2.45, 0.5).len(), 3);
+}
+
+#[test]
+fn sub_precision_hold_intervals_yield_only_one_effect_at_the_press() {
+    let chart = chart(&[("", &[r#""type": 2, "startTime": [4, 0, 1], "endTime": [6, 0, 1]"#])]);
+    let scene = LineScene::new(&chart).unwrap();
+    for rate in [f64::EPSILON, f64::from_bits(2)] {
+        let effects = scene.auto_effects(2.0, rate);
+        assert_eq!(effects.len(), 1);
+        assert_eq!(effects[0].progress, 0.0);
+    }
+}
+
+#[test]
 fn hits_leave_effects_where_they_were_made_for_half_a_second() {
     let speed = r#""speedEvents": [{"start": 10.0, "end": 10.0, "startTime": [0, 0, 1], "endTime": [0, 0, 1]}]"#;
     let moving = r#""moveXEvents": [{"start": 0, "end": 675, "startTime": [0, 0, 1], "endTime": [8, 0, 1]}]"#;
