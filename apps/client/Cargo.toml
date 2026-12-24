@@ -35,8 +35,6 @@ desktop = [
     "dep:taffy",
     "dep:tempfile",
     "dep:urg-audio",
-    "dep:urg-library",
-    "dep:urg-storage",
     "dep:wgpu",
     "dep:winit",
 ]
@@ -50,10 +48,13 @@ urg-core.workspace = true
 urg-format-pez.workspace = true
 urg-format-simai.workspace = true
 urg-gameplay.workspace = true
+urg-library.workspace = true
 urg-playback.workspace = true
 urg-renderer.workspace = true
+urg-storage.workspace = true
 urg-urc.workspace = true
 urg-wasm.workspace = true
+zip.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 anyhow = { workspace = true, optional = true }
@@ -73,8 +74,6 @@ sys-locale = { workspace = true, optional = true }
 taffy = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 urg-audio = { workspace = true, optional = true }
-urg-library = { workspace = true, optional = true }
-urg-storage = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 winit = { workspace = true, optional = true }
 

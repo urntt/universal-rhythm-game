@@ -3969,6 +3969,7 @@ dependencies = [
  "wasm-bindgen",
  "wgpu",
  "winit",
+ "zip",
 ]
 
 [[package]]

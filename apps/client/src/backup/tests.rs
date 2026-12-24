@@ -1,0 +1,268 @@
+use std::collections::BTreeMap;
+use std::io::Cursor;
+
+use urg_format_simai::Simai;
+use urg_library::local::{File, Package};
+use urg_playback::{Bookmark, Bookmarks};
+use urg_urc::ChartFormat;
+use urg_urc::package::{ArchiveFiles, write_entries};
+
+use super::*;
+
+const CHART: &[u8] = b"&title=Pulse\n&artist=Composer\n&inote_2=(120){4}1,2,E\n&inote_5=(120){4}2,3,E\n";
+const MUSIC: &[u8] = b"original audio";
+const INDEX_ONLY: Selection = Selection {
+    settings: false,
+    library: true,
+    originals: false,
+};
+const FILES_ONLY: Selection = Selection {
+    settings: false,
+    library: false,
+    originals: true,
+};
+
+fn entry(name: &str) -> Entry {
+    let doc = Simai.import(CHART).unwrap().document;
+    let package = Package::new(
+        vec![File::describe(name, CHART), File::describe("song.ogg", MUSIC)],
+        None,
+    )
+    .unwrap();
+    let mut record = Entry::opened(package, &doc, "simai", "local", &doc.charts[0].id, 10).unwrap();
+    record.managed = true;
+    record.card.favorite = true;
+    record
+}
+
+fn preferences() -> Preferences {
+    serde_json::from_str(
+        r#"{
+        "lang":"zh-CN","theme":"light","rate":0.75,"scroll":1.5,"unit":"frames","music":75,"hits":28,
+        "guide":0,"pitch":true,"offset":-31,"auto":true,"effects":true,"contacts":false,"hud":true,
+        "wave":true,"density":false,"fps":90,"monitor":false,"compatibility":false
+    }"#,
+    )
+    .unwrap()
+}
+
+fn write(plan: Export) -> Vec<u8> {
+    let mut writer = plan.begin(Cursor::new(Vec::new())).unwrap();
+    while let Some(original) = writer.next_original() {
+        let data = if original.hash == sha256_hex(MUSIC) {
+            MUSIC
+        } else {
+            CHART
+        };
+        writer.append(data).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+fn full(entries: &[Entry]) -> Vec<u8> {
+    write(Export::plan(12, Selection::ALL, Some(&preferences()), entries, &[]).unwrap())
+}
+
+fn open(data: &[u8]) -> Chain<Cursor<&[u8]>> {
+    Chain::open([Cursor::new(data)]).unwrap()
+}
+
+fn rewrite(data: &[u8], change: impl FnOnce(&mut BTreeMap<String, Vec<u8>>)) -> Vec<u8> {
+    let mut zip = ArchiveFiles::open(Cursor::new(data), limits()).unwrap();
+    let mut map = zip
+        .names()
+        .into_iter()
+        .map(|name| {
+            let data = zip.read(&name).unwrap();
+            (name, data)
+        })
+        .collect();
+    change(&mut map);
+    let mut out = Cursor::new(Vec::new());
+    write_entries(map, &mut out).unwrap();
+    out.into_inner()
+}
+
+#[test]
+fn a_full_backup_round_trips_and_deduplicates_files_across_cards() {
+    let first = entry("one.txt");
+    let second = entry("two.txt");
+    let data = full(&[first.clone(), second.clone()]);
+    assert_eq!(full(&[second.clone(), first.clone()]), data);
+    let mut chain = open(&data);
+    assert_eq!(chain.available(), Selection::ALL);
+    assert_eq!(chain.manifests()[0].files.len(), 4);
+    let snapshot = chain.snapshot(Selection::ALL).unwrap();
+    assert_eq!(snapshot.preferences, Some(preferences()));
+    assert_eq!(snapshot.originals.len(), 2);
+    assert_eq!(chain.original(&sha256_hex(CHART)).unwrap(), CHART);
+    assert_eq!(chain.original(&sha256_hex(MUSIC)).unwrap(), MUSIC);
+    assert!(chain.original("../missing").is_err());
+    let restored = merge(&[], &snapshot.entries.unwrap(), &snapshot.originals).unwrap();
+    assert_eq!(restored.added, 2);
+    assert!(restored.entries.contains(&first) && restored.entries.contains(&second));
+    assert_eq!(restored.missing, 0);
+}
+
+#[test]
+fn index_only_archive_excludes_originals_and_files_only_reconnects_them() {
+    let entries = [entry("song.txt")];
+    let data = write(Export::plan(1, INDEX_ONLY, None, &entries, &[]).unwrap());
+    let mut index = open(&data);
+    assert_eq!(index.available(), INDEX_ONLY);
+    let names = ArchiveFiles::open(Cursor::new(&data), limits()).unwrap().names();
+    assert_eq!(names, [HEADER, LIBRARY]);
+    assert!(index.original(&sha256_hex(MUSIC)).is_err());
+    assert!(index.snapshot(Selection::ALL).is_err());
+    let snapshot = index.snapshot(INDEX_ONLY).unwrap();
+    assert!(snapshot.preferences.is_none() && snapshot.originals.is_empty());
+    let partial = merge(&[], &snapshot.entries.unwrap(), &[]).unwrap();
+    assert_eq!(partial.missing, 1);
+    assert!(!partial.entries[0].managed);
+    assert!(partial.entries[0].card.favorite);
+
+    let files = write(Export::plan(2, FILES_ONLY, None, &entries, &[]).unwrap());
+    let snapshot = open(&files).snapshot(FILES_ONLY).unwrap();
+    assert!(snapshot.entries.is_none());
+    assert_eq!(
+        merge(&partial.entries, &[], &snapshot.originals).unwrap().entries,
+        entries
+    );
+    let fewer = merge(&partial.entries, &[], &snapshot.originals[..1]).unwrap();
+    assert!(!fewer.entries[0].managed);
+}
+
+#[test]
+fn increment_chain_is_order_independent_and_carries_unselected_categories_forward() {
+    let mut records = [entry("song.txt")];
+    let base = full(&records);
+    let initial = open(&base);
+    records[0].selected = records[0].ids[1].clone();
+    let delta = Export::plan(14, INDEX_ONLY, None, &records, initial.manifests()).unwrap();
+    assert!(delta.originals().is_empty());
+    let delta = write(delta);
+    let mut chain = Chain::open([Cursor::new(&delta), Cursor::new(&base)]).unwrap();
+    let snapshot = chain.snapshot(Selection::ALL).unwrap();
+    assert_eq!(snapshot.entries.unwrap(), records);
+    assert_eq!(snapshot.preferences, Some(preferences()));
+    assert_eq!(chain.original(&sha256_hex(CHART)).unwrap(), CHART);
+
+    let tail = write(Export::plan(15, FILES_ONLY, None, &[], chain.manifests()).unwrap());
+    let mut latest = Chain::open([Cursor::new(&tail), Cursor::new(&base), Cursor::new(&delta)]).unwrap();
+    let snapshot = latest.snapshot(Selection::ALL).unwrap();
+    assert!(snapshot.originals.is_empty());
+    assert!(latest.original(&sha256_hex(CHART)).is_err());
+    assert_eq!(latest.manifests()[2].removed.len(), 2);
+    assert!(Chain::open([Cursor::new(&tail), Cursor::new(&base)]).is_err());
+    assert!(Chain::open([Cursor::new(&delta)]).is_err());
+    let fork = write(Export::plan(16, INDEX_ONLY, None, &records, initial.manifests()).unwrap());
+    assert!(Chain::open([Cursor::new(&base), Cursor::new(&fork), Cursor::new(&delta)]).is_err());
+    assert!(Chain::open([Cursor::new(&base), Cursor::new(&base)]).is_err());
+}
+
+#[test]
+fn a_writer_cannot_publish_missing_changed_or_extra_originals() {
+    let entries = [entry("chart.txt")];
+    let start = || {
+        Export::plan(12, FILES_ONLY, None, &entries, &[])
+            .unwrap()
+            .begin(Cursor::new(Vec::new()))
+            .unwrap()
+    };
+    let mut writer = start();
+    assert!(writer.append(b"other").is_err());
+    assert!(writer.finish().is_err());
+    let mut writer = start();
+    while let Some(file) = writer.next_original() {
+        let content = if file.hash == sha256_hex(CHART) { CHART } else { MUSIC };
+        writer.append(content).unwrap();
+    }
+    assert!(writer.append(b"extra").is_err());
+}
+
+#[test]
+fn corrupt_or_unexpected_content_never_passes_verification() {
+    let data = full(&[entry("chart.txt")]);
+    let extra = rewrite(&data, |files| {
+        files.insert("extra".into(), vec![0]);
+    });
+    assert!(Chain::open([Cursor::new(extra)]).is_err());
+    let missing = rewrite(&data, |files| {
+        files.remove(LIBRARY);
+    });
+    assert!(Chain::open([Cursor::new(missing)]).is_err());
+    let bad_header = rewrite(&data, |files| {
+        let mut header: Header = serde_json::from_slice(&files[HEADER]).unwrap();
+        header.manifest.created_at += 1;
+        files.insert(HEADER.to_owned(), serde_json::to_vec(&header).unwrap());
+    });
+    assert!(Chain::open([Cursor::new(bad_header)]).is_err());
+    let damaged = rewrite(&data, |files| {
+        files.get_mut(LIBRARY).unwrap()[0] ^= 1;
+    });
+    assert!(open(&damaged).snapshot(INDEX_ONLY).is_err());
+    let damaged = rewrite(&data, |files| {
+        files.get_mut(&format!("{ORIGINALS}{}", sha256_hex(MUSIC))).unwrap()[0] ^= 1;
+    });
+    let mut chain = open(&damaged);
+    assert!(chain.snapshot(INDEX_ONLY).is_ok());
+    assert!(matches!(chain.original(&sha256_hex(MUSIC)), Err(Error::Integrity)));
+}
+
+#[test]
+fn merge_keeps_local_visits_and_labels_even_if_the_backup_mark_is_earlier() {
+    let mut here = entry("name.txt");
+    here.last_opened = Some(25);
+    here.card.favorite = false;
+    here.managed = false;
+    let mut marks = Bookmarks::new();
+    marks.add(4.0, "local").unwrap();
+    here.set_bookmarks(&marks);
+    let mut there = entry("name.txt");
+    there.marks.insert(
+        there.selected.clone(),
+        vec![
+            Bookmark {
+                position: 2.0,
+                label: "second".into(),
+            },
+            Bookmark {
+                position: 3.9995,
+                label: "other".into(),
+            },
+            Bookmark {
+                position: 4.0009,
+                label: "later".into(),
+            },
+            Bookmark {
+                position: 9.0,
+                label: "end".into(),
+            },
+        ],
+    );
+    there.selected = there.ids[1].clone();
+    let result = merge(&[here.clone()], &[there], &[]).unwrap();
+    assert_eq!((result.added, result.matched, result.bookmarks), (0, 1, 2));
+    let merged = &result.entries[0];
+    assert_eq!(merged.last_opened, Some(25));
+    assert_eq!(merged.selected, here.selected);
+    assert!(merged.card.favorite);
+    let marks = merged.bookmarks().unwrap();
+    let labels: Vec<_> = marks.list().iter().map(|mark| &mark.label).collect();
+    assert_eq!(labels, ["second", "local", "end"]);
+}
+
+#[test]
+fn invalid_preferences_and_unusable_indexes_are_rejected_before_writing() {
+    let mut bad = preferences();
+    bad.offset = CHOICES.offset_limit_ms + 1;
+    assert!(matches!(
+        Export::plan(1, Selection::ALL, Some(&bad), &[], &[]),
+        Err(Error::Settings)
+    ));
+    assert!(Export::plan(1, Selection::default(), None, &[], &[]).is_err());
+    let mut record = entry("name.txt");
+    assert!(Export::plan(1, INDEX_ONLY, None, &[record.clone(), record.clone()], &[]).is_err());
+    record.selected = "missing".into();
+    assert!(Export::plan(1, INDEX_ONLY, None, &[record], &[]).is_err());
+}

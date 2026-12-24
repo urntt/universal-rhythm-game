@@ -10,17 +10,16 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use tempfile::NamedTempFile;
+use urg_client::backup::{MAX_RECORD, encode_entry};
 use urg_library::local::{Entry, File, Package};
 use urg_wasm::Format;
 
 use crate::song::Input;
-use urg_client::choices::CHOICES;
 
 const DATABASE: &str = "library.sqlite3";
 const OBJECTS: &str = "originals";
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"URG3");
 const VERSION: i32 = 1;
-const RECORD_LIMIT: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]
 pub(super) struct Store {
@@ -122,7 +121,7 @@ impl Store {
     /// Only called on explicit collection. Stage complete files before changing the index. A crash may leave
     /// an unreferenced immutable file, but never a partial favorite or an overwrite of an earlier original.
     pub fn collect(&self, entry: &Entry, input: &Input) -> Result<Entry> {
-        validate(entry)?;
+        encode_entry(entry)?;
         let files: BTreeMap<_, _> = input.files().collect();
         ensure!(files.len() == entry.package.files.len(), "file selection changed");
         let dir = self.object_dir(true)?;
@@ -152,7 +151,7 @@ impl Store {
     }
 
     pub fn reopen(&self, entry: &Entry) -> Result<Input> {
-        validate(entry)?;
+        encode_entry(entry)?;
         ensure!(entry.managed, "no retained original");
         let dir = self.object_dir(false)?;
         let mut files = entry.package.files.iter().map(|file| {
@@ -186,29 +185,16 @@ impl Input {
     }
 }
 
-fn validate(entry: &Entry) -> Result<()> {
-    entry.check()?;
-    Format::parse(&entry.card.format)?;
-    ensure!(
-        entry.package.bytes().is_some_and(|n| n <= CHOICES.max_open_bytes()),
-        "selection exceeds {} MiB",
-        CHOICES.max_open_mib
-    );
-    Ok(())
-}
-
 fn decode(id: &str, data: &str) -> Result<Entry> {
-    ensure!(data.len() <= RECORD_LIMIT, "library record too large");
+    ensure!(data.len() <= MAX_RECORD, "library record too large");
     let entry: Entry = serde_json::from_str(data)?;
     ensure!(entry.card.id == id, "library key mismatch");
-    validate(&entry)?;
+    encode_entry(&entry)?;
     Ok(entry)
 }
 
 fn write(db: &Connection, entry: &Entry) -> Result<()> {
-    validate(entry)?;
-    let record = serde_json::to_string(entry)?;
-    ensure!(record.len() <= RECORD_LIMIT, "library record too large");
+    let record = encode_entry(entry)?;
     db.execute(
         "INSERT INTO packages (id, record) VALUES (?1, ?2)
          ON CONFLICT(id) DO UPDATE SET record = excluded.record",

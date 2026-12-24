@@ -8,7 +8,7 @@
 apps/client (urg-client)
  ├── crates/wasm (urg-wasm)
  ├── crates/formats/pez、crates/formats/simai
- ├── desktop 功能使用 crates/audio、crates/library、crates/storage
+ ├── crates/library、crates/storage，desktop 功能另用 crates/audio
  └── crates/converter、crates/core、crates/gameplay、crates/playback、crates/renderer、crates/urc
 
 apps/cli (urg-cli)
@@ -408,6 +408,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 供网页使用的 WebAssembly 谱面处理库，依赖转换器和各格式适配器，CLI 不依赖它。接口见 [WebAssembly 谱面处理库](wasm.md)。
 
 ### urg-client
+
+[`backup`](../../apps/client/src/backup.rs) 共用完整和增量备份逻辑，分类覆盖播放器已保存的设置、索引与原件。[RFC 0004](../rfcs/0004-player.md#离线迁移)记录选择和合并规则。写入按摘要去重，每次向 ZIP 提供一个完整原件，核验内容后原样存放。读取复用 `ArchiveFiles` 的路径、冲突和解压限制，用清单 ID 串起唯一的链，按需读取所选类别。原件不齐的卡不标为可直接打开。合并同包书签在线性时间内保留本机已有名称和其他不重叠的位置。
 
 [播放器选项](../../apps/client/web/options.json)统一定义速度列表、帧率上限、最大画面校正、单次打开上限和主谱面扩展名。Rust 直接嵌入，网页打包时生成普通模块，离线启动无须另读 JSON。两端按可选项校验保存的值。
 
