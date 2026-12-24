@@ -225,3 +225,72 @@ fn waveform_matches_the_played_channels_and_can_be_cancelled() -> Result<()> {
     assert!(peaks.iter().all(|p| p.max > 0.0 && p.max < 0.25 && p.min >= 0.0));
     Ok(())
 }
+
+#[test]
+fn mix_updates_keep_the_same_next_sample_across_views_volume_changes_and_pitch() -> Result<()> {
+    use urg_audio::speed::Pitch;
+    use urg_urc::PlayfieldKind;
+
+    let mut player = preview()?;
+    player.set_rate(0.0, 0.75)?;
+    player.play(4.0);
+    let mut settings = Controls {
+        music: 1.0,
+        hits: 0.0,
+        ..Default::default()
+    };
+    let mut mixer = Mixer::new(Some(Track::open(wave(8000).into())?), 8000)?;
+    let mut reference = Mixer::new(Some(Track::open(wave(8000).into())?), 8000)?;
+    for source in [&mut mixer, &mut reference] {
+        source.apply(Plan::new(&player, settings), 4.0)?;
+    }
+    let mut expected = vec![[0.0; 2]; 8000];
+    reference.render(&mut expected)?;
+    mixer.render(&mut [[0.0; 2]; 1234])?;
+    player.switch(PlayfieldKind::Lines)?;
+    settings.music = 0.5;
+    mixer.update_mix(Plan::new(&player, settings))?;
+    // A paused or stale transport in an update must never alter the sample cursor.
+    player.pause(4.2);
+    let bad = Plan::new(
+        &player,
+        Controls {
+            hits: -0.01,
+            ..settings
+        },
+    );
+    assert!(mixer.update_mix(bad).is_err());
+    let mut actual = [[0.0; 2]; 1337];
+    mixer.render(&mut actual)?;
+    for (sample, original) in actual.iter().zip(&expected[1234..]) {
+        assert_eq!(sample, &original.map(|s| s * 0.5));
+    }
+    settings.pitch = Pitch::FollowSpeed;
+    mixer.update_mix(Plan::new(&player, settings))?;
+    assert_eq!(mixer.next_time(), Some(4.0 + 2571.0 / 8000.0));
+    mixer.render(&mut actual)?;
+    assert_eq!(mixer.next_time(), Some(4.0 + 3908.0 / 8000.0));
+    assert!(actual.iter().all(|s| s[0] > 0.0));
+    Ok(())
+}
+
+#[test]
+fn changing_hits_does_not_restart_a_tone_or_replay_a_skipped_onset() -> Result<()> {
+    let mut player = preview()?;
+    let mut mixer = Mixer::new(None, 8000)?;
+    player.play(0.0);
+    mixer.apply(Plan::new(&player, Controls::default()), 0.0)?;
+    let mut data = [[0.0; 2]; 80];
+    mixer.render(&mut data)?;
+    assert!(data.iter().any(|s| s[0] != 0.0));
+    player.set_auto(false);
+    mixer.update_mix(Plan::new(&player, Controls::default()))?;
+    mixer.render(&mut data)?;
+    assert!(data.iter().all(|s| s[0] == 0.0));
+    player.set_auto(true);
+    mixer.apply(Plan::new(&player, Controls::default()), 0.501)?;
+    mixer.update_mix(Plan::new(&player, Controls::default()))?;
+    mixer.render(&mut data)?;
+    assert!(data.iter().all(|s| s[0] == 0.0));
+    Ok(())
+}

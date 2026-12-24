@@ -70,6 +70,15 @@ impl Plan {
         }
     }
 
+    fn validate_gains(&self) -> Result<()> {
+        let c = self.controls;
+        ensure!(
+            [c.music, c.hits, c.guide].iter().all(|g| (0.0..=1.0).contains(g)),
+            "invalid volume"
+        );
+        Ok(())
+    }
+
     pub(super) fn active(&self, now: f64) -> bool {
         self.transport.is_playing() && !self.transport.position(now).has_ended
     }
@@ -159,12 +168,7 @@ impl Mixer {
     pub fn apply(&mut self, plan: Plan, now: f64) -> Result<()> {
         let controls = plan.controls;
         ensure!(now.is_finite(), "invalid audio clock");
-        ensure!(
-            [controls.music, controls.hits, controls.guide]
-                .iter()
-                .all(|g| (0.0..=1.0).contains(g)),
-            "invalid volume"
-        );
+        plan.validate_gains()?;
         let speed = Speed {
             rate: plan.transport.rate(),
             pitch: controls.pitch,
@@ -180,6 +184,28 @@ impl Mixer {
             first: head.position,
             laps: head.laps,
         });
+        Ok(())
+    }
+
+    /// Change gains, cues or pitch at the next unmixed sample. The supplied transport is ignored.
+    /// Unlike a seek, switching views must not skip ahead by the device latency or replay a note.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid volumes and pitch settings. A rejected update leaves the active mix intact.
+    pub fn update_mix(&mut self, plan: Plan) -> Result<()> {
+        plan.validate_gains()?;
+        let Some(state) = &mut self.playing else { return Ok(()) };
+        if plan.controls.pitch != state.plan.controls.pitch {
+            let speed = Speed {
+                rate: state.plan.transport.rate(),
+                pitch: plan.controls.pitch,
+            };
+            let input = self.track.as_ref().map_or(self.output, Track::rate);
+            state.sampler = Stretch::new(input, self.output, speed)?;
+        }
+        state.plan.controls = plan.controls;
+        state.plan.cues = plan.cues;
         Ok(())
     }
 

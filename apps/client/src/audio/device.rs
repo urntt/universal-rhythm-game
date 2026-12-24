@@ -126,7 +126,8 @@ impl Reader {
 struct Change {
     revision: u64,
     plan: Plan,
-    now: f64,
+    // None keeps both the transport anchor and the audio already queued for this revision.
+    restart: Option<f64>,
 }
 
 fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> Result<()> {
@@ -152,9 +153,15 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
             if shared.current() != change.revision {
                 continue;
             }
-            revision = change.revision;
-            while shared.queue.pop().is_some() {}
-            mixer.apply(change.plan, change.now)?;
+            if let Some(now) = change.restart {
+                revision = change.revision;
+                while shared.queue.pop().is_some() {}
+                mixer.apply(change.plan, now)?;
+            } else {
+                mixer.update_mix(change.plan)?;
+                // The queue might still be full, or playback may have just ended.
+                continue;
+            }
         }
         if let Some(first_time) = mixer.next_time() {
             let mut block = Block {
@@ -258,10 +265,29 @@ impl Output {
         self.check()?;
         let revision = self.shared.revision.fetch_add(1, Ordering::AcqRel) + 1;
         self.start = plan.active(now).then_some(now);
+        self.send(revision, plan, Some(now))
+    }
+
+    /// Change the mix after buffered samples, without discarding audio or resetting the output clock.
+    /// Playback timing, rate, loops and seeks are only changed by [`Self::apply`].
+    ///
+    /// # Errors
+    ///
+    /// Reports device failures and a disconnected mixer.
+    pub fn update_mix(&self, plan: Plan) -> Result<()> {
+        self.check()?;
+        self.send(self.shared.current(), plan, None)
+    }
+
+    fn send(&self, revision: u64, plan: Plan, restart: Option<f64>) -> Result<()> {
         self.sender
             .as_ref()
             .context("audio output closed")?
-            .send(Change { revision, plan, now })
+            .send(Change {
+                revision,
+                plan,
+                restart,
+            })
             .map_err(|_| anyhow!("audio mixer stopped"))
     }
 
@@ -415,6 +441,39 @@ mod tests {
     }
 
     #[test]
+    fn a_mix_change_preserves_audio_already_queued_for_the_same_revision() -> Result<()> {
+        let mut player = Player::read(b"&first=0\n&inote_5=(120){4}1,2,E\n", None, None)?;
+        player.play(0.0);
+        let reader = reader(2);
+        let shared = reader.shared.clone();
+        let (tx, rx) = channel();
+        tx.send(Change {
+            revision: 1,
+            plan: Plan::new(&player, Controls::default()),
+            restart: Some(0.0),
+        })?;
+        let mixer = Mixer::new(None, 8192)?;
+        let worker = thread::spawn(move || produce(mixer, rx, shared));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !reader.shared.queue.is_full() && Instant::now() < deadline && !worker.is_finished() {
+            thread::yield_now();
+        }
+        player.set_auto(false);
+        tx.send(Change {
+            revision: 1,
+            plan: Plan::new(&player, Controls::default()),
+            restart: None,
+        })?;
+        drop(tx);
+        worker.join().expect("mixer joined")?;
+        assert!(reader.shared.queue.is_full());
+        let first = reader.shared.queue.pop().context("queued audio")?;
+        assert_eq!((first.revision, first.first_time), (1, 0.0));
+        assert!(first.samples.iter().any(|s| s[0] != 0.0));
+        Ok(())
+    }
+
+    #[test]
     fn a_pending_seek_supersedes_an_invalid_plan_and_shutdown_works_with_a_full_queue() -> Result<()> {
         let mut player = Player::read(b"&first=0\n&inote_5=(120){4}1,2,E\n", None, None)?;
         player.play(0.0);
@@ -428,13 +487,13 @@ mod tests {
         tx.send(Change {
             revision: 1,
             plan: Plan::new(&player, controls),
-            now: 0.0,
+            restart: Some(0.0),
         })?;
         shared.revision.store(2, Ordering::Release);
         tx.send(Change {
             revision: 2,
             plan: Plan::new(&player, Controls::default()),
-            now: 0.5,
+            restart: Some(0.5),
         })?;
         let mixer = Mixer::new(None, 8192)?;
         let worker = thread::spawn(move || produce(mixer, rx, shared));
