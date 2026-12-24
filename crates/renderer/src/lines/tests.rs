@@ -63,6 +63,54 @@ fn close(a: f64, b: f64) -> bool {
 }
 
 #[test]
+fn preview_uses_distance_instead_of_a_time_window_and_keeps_crossing_holds() {
+    let fields = line(r#", "isCover": 0"#);
+    let chart = chart(&[(
+        &fields,
+        &[
+            r#""startTime": [100, 0, 1], "speed": 0"#,
+            r#""startTime": [100, 0, 1]"#,
+            r#""type": 2, "startTime": [2, 0, 1], "endTime": [20, 0, 1], "yOffset": -4000"#,
+        ],
+    )]);
+    let scene = LineScene::new(&chart).unwrap();
+    let all = scene.auto_frame(0.0);
+    assert_eq!(all.notes.len(), 3);
+    let preview = scene.preview_frame(0.0, crate::Preview::default());
+    assert_eq!(preview.notes.len(), 2);
+    assert!(preview.notes.iter().any(|note| note.above == 0.0));
+    let hold = preview.notes.iter().find(|note| note.hold.is_some()).unwrap();
+    assert!(hold.y < -1000.0);
+    assert!(hold.hold.as_ref().unwrap().top_y > 1000.0);
+}
+
+#[test]
+fn preview_scroll_scales_both_hold_ends_but_preserves_the_hit_offset() {
+    let fields = line("");
+    let chart = chart(&[(&fields, &[r#""type": 2, "endTime": [5, 0, 1], "yOffset": 12"#])]);
+    let scene = LineScene::new(&chart).unwrap();
+    let slow = crate::Preview {
+        scroll_rate: 0.5,
+        ..Default::default()
+    };
+    let before = scene.preview_frame(1.875, slow);
+    let note = &before.notes[0];
+    assert!(close(note.above, 12.0 + 0.125 * 5.0 * SPEED_UNIT));
+    assert!(close(note.hold.as_ref().unwrap().top, 12.0 + 0.625 * 5.0 * SPEED_UNIT));
+    let held = scene.preview_frame(2.125, slow);
+    assert!(close(held.notes[0].above, 12.0));
+    assert_eq!(held.lines, scene.auto_frame(2.125).lines);
+    assert!(scene.preview_frame(2.5, slow).notes.is_empty());
+    for invalid in [f64::NAN, 0.0, -1.0, f64::INFINITY] {
+        let settings = crate::Preview {
+            scroll_rate: invalid,
+            ..Default::default()
+        };
+        assert_eq!(scene.preview_frame(2.25, settings), scene.auto_frame(2.25));
+    }
+}
+
+#[test]
 fn notes_come_down_to_the_line_as_it_scrolls() {
     let fields = line("");
     let chart = chart(&[(
@@ -150,6 +198,7 @@ fn covering_lines_hide_what_is_below_and_fade_what_was_not_played() {
     // Halfway through the first beat the line has gone past the notes, so they are below it.
     let below = scene.frame(0.25, |_| Played::Waiting);
     assert_eq!(lines_of(&below), [1, 1]);
+    assert_eq!(scene.preview_frame(0.25, crate::Preview::default()), below);
     assert!(below.notes.iter().all(|note| note.above < 0.0));
     // After their time the real note fades out over 0.16 s and the fake one is gone; the open line keeps both.
     let late = scene.frame(1.08, |_| Played::Waiting);

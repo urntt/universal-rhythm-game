@@ -28,6 +28,8 @@
 //! [`slide_path`], so loops and fans are only roughly the shape the player sees. Each-lines between notes on the same
 //! beat are left to the backend, which can find them with [`DrawnRingNote::is_each`].
 
+use std::collections::HashMap;
+
 use urg_core::Rational;
 use urg_playback::Timeline;
 use urg_urc::Chart;
@@ -126,6 +128,7 @@ pub struct RingScene {
     settings: RingSettings,
     visuals: Visuals,
     notes: Vec<SceneNote>,
+    paths: HashMap<(ObjectId, usize), usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -396,10 +399,17 @@ impl RingScene {
                 }
             }
         }
+        let mut paths = HashMap::new();
+        for (index, note) in notes.iter().enumerate() {
+            if let SceneShape::Path { track, .. } = note.shape {
+                paths.entry((note.id, track)).or_insert(index);
+            }
+        }
         Some(Self {
             settings,
             visuals: Visuals::default(),
             notes,
+            paths,
         })
     }
 
@@ -427,7 +437,7 @@ impl RingScene {
     /// What is drawn at song time `at` while each note has been played as `played` says. For a slide, `played`
     /// says what happened to its head.
     pub fn frame(&self, at: f64, played: impl Fn(ObjectId) -> Played) -> RingFrame {
-        self.frame_with(at, |note| played(note.id), |_, _| None)
+        self.frame_with(at, 1.0, |note| played(note.id), |_, _| None)
     }
 
     /// What is drawn at song time `at`, as [`RingScene::frame`] gives it, with the arrows of each slide path hidden
@@ -440,16 +450,23 @@ impl RingScene {
         played: impl Fn(ObjectId) -> Played,
         passed: impl Fn(ObjectId, usize) -> Option<f64>,
     ) -> RingFrame {
-        self.frame_with(at, |note| played(note.id), passed)
+        self.frame_with(at, 1.0, |note| played(note.id), passed)
     }
 
     /// What is drawn at song time `at` in auto play: each note is hit at its time, and a Hold held to its end.
     #[must_use]
     pub fn auto_frame(&self, at: f64) -> RingFrame {
+        self.preview_frame(at, crate::Preview::default())
+    }
+
+    /// Draw a preview with independent note approach speed. A slide star still follows the song clock.
+    #[must_use]
+    pub fn preview_frame(&self, at: f64, settings: crate::Preview) -> RingFrame {
         self.frame_with(
             at,
+            settings.speed(),
             |note| {
-                if note.time > at {
+                if !settings.is_auto || note.time > at {
                     Played::Waiting
                 } else if note.end() > at {
                     Played::Holding
@@ -466,21 +483,25 @@ impl RingScene {
     /// when the note has no such path.
     #[must_use]
     pub fn slide_lines(&self, id: ObjectId, track: usize) -> Vec<&Path> {
-        self.notes
-            .iter()
-            .filter(|note| note.id == id)
-            .find_map(|note| match &note.shape {
-                SceneShape::Path {
-                    track: own, path, fan, ..
-                } if *own == track => Some(std::iter::once(path).chain(fan.iter().flatten()).collect()),
+        self.slide_paths(id, track).collect()
+    }
+
+    /// The paths of [`Self::slide_lines`], indexed at scene preparation and borrowed without allocation.
+    pub fn slide_paths(&self, id: ObjectId, track: usize) -> impl Iterator<Item = &Path> {
+        self.paths
+            .get(&(id, track))
+            .and_then(|&index| match &self.notes[index].shape {
+                SceneShape::Path { path, fan, .. } => Some(std::iter::once(path).chain(fan.iter().flatten())),
                 _ => None,
             })
-            .unwrap_or_default()
+            .into_iter()
+            .flatten()
     }
 
     fn frame_with(
         &self,
         at: f64,
+        scroll: f64,
         played: impl Fn(&SceneNote) -> Played,
         passed: impl Fn(ObjectId, usize) -> Option<f64>,
     ) -> RingFrame {
@@ -489,14 +510,20 @@ impl RingScene {
         let visuals = &self.visuals;
         for note in &self.notes {
             let played = played(note);
-            let appear = match &note.shape {
-                SceneShape::Tap { speed, .. } | SceneShape::Hold { speed, .. } => Some(appears(*speed, rate)),
-                SceneShape::Touch { speed, .. } => Some(-touch_time(*speed)),
-                SceneShape::Path { .. } => None,
+            let veil = if visuals.veils.is_empty() {
+                1.0
+            } else {
+                let appear = match &note.shape {
+                    SceneShape::Tap { speed, .. } | SceneShape::Hold { speed, .. } => {
+                        Some(appears(speed * scroll, rate))
+                    }
+                    SceneShape::Touch { speed, .. } => Some(-touch_time(speed * scroll)),
+                    SceneShape::Path { .. } => None,
+                };
+                appear.map_or(1.0, |appear| {
+                    visuals.opacity(urg_playback::approach(note.time + appear, note.time, at))
+                })
             };
-            let veil = appear.map_or(1.0, |appear| {
-                visuals.opacity(urg_playback::approach(note.time + appear, note.time, at))
-            });
             let mut push = |layer, part: RingPart, point: Point, rotation, scale, opacity: f64, modifiers, is_each| {
                 let is_track = matches!(part, RingPart::SlidePath { .. });
                 if is_track && visuals.hides_slide_tracks {
@@ -536,7 +563,7 @@ impl RingScene {
                     if matches!(played, Played::Hit | Played::Missed | Played::Holding) {
                         continue;
                     }
-                    let Some(approach) = approach(at - note.time, *speed, rate) else {
+                    let Some(approach) = approach(at - note.time, speed * scroll, rate) else {
                         continue;
                     };
                     let angle = key_angle(*key);
@@ -564,7 +591,8 @@ impl RingScene {
                         continue;
                     }
                     let timing = at - note.time;
-                    let Some(approach) = approach(timing, *speed, rate) else {
+                    let speed = speed * scroll;
+                    let Some(approach) = approach(timing, speed, rate) else {
                         continue;
                     };
                     let (head, tail, guide) = if approach.distance <= START {
@@ -602,7 +630,7 @@ impl RingScene {
                         None if matches!(played, Played::Hit | Played::Missed | Played::Holding) => continue,
                         _ => {}
                     }
-                    let Some((spread, opacity)) = touch_approach(at - note.time, *speed) else {
+                    let Some((spread, opacity)) = touch_approach(at - note.time, speed * scroll) else {
                         continue;
                     };
                     let timing = at - note.time;
@@ -648,7 +676,7 @@ impl RingScene {
                     if at >= start + length {
                         continue;
                     }
-                    let fade_in = note.time - 3.926_913 / speed + self.settings.slide_fade_in_offset;
+                    let fade_in = note.time - 3.926_913 / (speed * scroll) + self.settings.slide_fade_in_offset;
                     let Some(opacity) = path_opacity(at, fade_in, note.time, *fades_in) else {
                         continue;
                     };

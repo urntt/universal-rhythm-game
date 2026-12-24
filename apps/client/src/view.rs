@@ -3,7 +3,7 @@
 use urg_converter::{Options, Report};
 use urg_gameplay::demo::{Demo, State};
 use urg_playback::{AutoFingers, Finger, NoteIndex};
-use urg_renderer::Played;
+use urg_renderer::Preview;
 use urg_renderer::lines::{DrawnEffect, LineScene};
 use urg_renderer::ring::{RingFrame, RingScene};
 use urg_urc::PlayfieldKind;
@@ -128,29 +128,29 @@ impl View {
         &self.demo
     }
 
-    pub(super) fn frame(&self, seconds: f64, rate: f64, is_auto: bool) -> Frame {
+    pub(super) fn frame(&self, seconds: f64, rate: f64, preview: Preview) -> Frame {
         let picture = match &self.scene {
-            Scene::Ring { scene, fingers } if is_auto => Picture::Ring {
-                notes: scene.auto_frame(seconds),
-                fingers: fingers.at(seconds),
-            },
-            Scene::Ring { scene, .. } => Picture::Ring {
-                notes: scene.frame(seconds, |_| Played::Waiting),
-                fingers: Vec::new(),
-            },
-            Scene::Lines(scene) if is_auto => Picture::Lines {
-                field: scene.auto_frame(seconds),
-                effects: scene.auto_effects(seconds, rate),
+            Scene::Ring { scene, fingers } => Picture::Ring {
+                notes: scene.preview_frame(seconds, preview),
+                fingers: if preview.is_auto {
+                    fingers.at(seconds)
+                } else {
+                    Vec::new()
+                },
             },
             Scene::Lines(scene) => Picture::Lines {
-                field: scene.frame(seconds, |_| Played::Waiting),
-                effects: Vec::new(),
+                field: scene.preview_frame(seconds, preview),
+                effects: if preview.is_auto {
+                    scene.auto_effects(seconds, rate)
+                } else {
+                    Vec::new()
+                },
             },
         };
         Frame {
             seconds,
             picture,
-            demo: is_auto.then(|| self.demo.at(seconds)),
+            demo: preview.is_auto.then(|| self.demo.at(seconds)),
         }
     }
 }

@@ -198,6 +198,28 @@ fn a_silent_preview_steps_at_song_time_and_stops_before_rewinding() -> Result {
 }
 
 #[test]
+fn scroll_changes_keep_audio_time_fingers_and_score_across_layouts() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    player.play(0.0);
+    let before = player.frame(0.875);
+    player.set_scroll_rate(2.0)?;
+    assert!(player.set_scroll_rate(f64::NAN).is_err());
+    let after = player.frame(0.875);
+    assert_eq!(before.demo, after.demo);
+    assert_eq!(before.seconds, after.seconds);
+    let Picture::Ring { fingers, .. } = before.picture else {
+        panic!("expected ring")
+    };
+    assert!(matches!(after.picture, Picture::Ring { fingers: ref current, .. } if *current == fingers));
+    player.switch(Lines)?;
+    assert_eq!(player.scroll_rate(), 2.0);
+    assert_eq!(player.transport().rate(), 1.0);
+    player.switch(Ring)?;
+    assert_eq!(player.frame(0.875), after);
+    Ok(())
+}
+
+#[test]
 fn invalid_commands_preserve_the_loop_and_the_clock() -> Result {
     let mut player = Player::read(SLIDE, None, None)?;
     player.set_loop(0.0, Some((1.0, 2.0)))?;

@@ -21,6 +21,38 @@ fn speed() -> f64 {
 }
 
 #[test]
+fn faster_approach_moves_the_next_head_without_accelerating_the_active_star() {
+    let scene = scene("(120){4}1-5[4:2],,3,E");
+    let fast = crate::Preview {
+        scroll_rate: 2.0,
+        ..Default::default()
+    };
+    let normal = scene.auto_frame(0.875);
+    let faster = scene.preview_frame(0.875, fast);
+    let star = |frame: &RingFrame| {
+        frame
+            .notes
+            .iter()
+            .find(|note| matches!(note.part, RingPart::SlideStar { .. }))
+            .cloned()
+    };
+    let radius = |frame: &RingFrame| {
+        let tap = frame
+            .notes
+            .iter()
+            .find(|note| matches!(note.part, RingPart::Tap { .. }))
+            .unwrap();
+        tap.x.hypot(tap.y)
+    };
+    assert!(star(&normal).is_some());
+    assert_eq!(star(&normal), star(&faster));
+    assert!(radius(&faster) < radius(&normal));
+    let path = star(&normal).unwrap().id;
+    assert_eq!(scene.slide_paths(path, 0).count(), 1);
+    assert_eq!(scene.slide_paths(path, 1).count(), 0);
+}
+
+#[test]
 fn the_default_tap_speed_moves_notes_as_majdataplay_does() {
     assert!((speed() - 12.37).abs() < 0.01, "{}", speed());
     let reversed = RingSettings {

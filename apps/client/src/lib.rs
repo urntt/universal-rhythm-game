@@ -28,6 +28,9 @@ pub enum PlayerError {
     /// The difficulty does not contain a previewable layout.
     #[error("chart {0} has no playfield")]
     NoPlayfield(String),
+    /// Note approach speed must be positive and finite.
+    #[error("invalid note scroll rate {0}")]
+    InvalidScrollRate(f64),
 }
 
 /// A single opened file and its active preview. Host times are monotonic seconds.
@@ -36,7 +39,7 @@ pub struct Player {
     selection: Selection,
     transport: Transport,
     bookmarks: Bookmarks,
-    is_auto: bool,
+    preview: urg_renderer::Preview,
 }
 
 struct Selection {
@@ -101,7 +104,7 @@ impl Player {
             selection,
             transport,
             bookmarks: Bookmarks::new(),
-            is_auto: true,
+            preview: urg_renderer::Preview::default(),
         })
     }
 
@@ -286,12 +289,30 @@ impl Player {
 
     /// Whether to simulate perfect play and display its score and effects.
     pub fn is_auto(&self) -> bool {
-        self.is_auto
+        self.preview.is_auto
     }
 
     /// Toggle demonstration without changing the song position.
     pub fn set_auto(&mut self, enabled: bool) {
-        self.is_auto = enabled;
+        self.preview.is_auto = enabled;
+    }
+
+    /// Approach multiplier for both layouts, independent of music speed.
+    pub fn scroll_rate(&self) -> f64 {
+        self.preview.scroll_rate
+    }
+
+    /// Change how fast notes approach without rebuilding the scene or moving the clock.
+    ///
+    /// # Errors
+    ///
+    /// Rejects non-positive or non-finite multipliers.
+    pub fn set_scroll_rate(&mut self, rate: f64) -> Result<(), PlayerError> {
+        if !rate.is_finite() || rate <= 0.0 {
+            return Err(PlayerError::InvalidScrollRate(rate));
+        }
+        self.preview.scroll_rate = rate;
+        Ok(())
     }
 
     /// Sample the current frame from the transport.
@@ -301,6 +322,6 @@ impl Player {
 
     /// Sample an explicit song time, for example the audible position of the host's output.
     pub fn frame_at(&self, seconds: f64) -> Frame {
-        self.view().frame(seconds, self.transport.rate(), self.is_auto)
+        self.view().frame(seconds, self.transport.rate(), self.preview)
     }
 }

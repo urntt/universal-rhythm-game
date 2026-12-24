@@ -466,14 +466,25 @@ impl LineScene {
     /// rotation or look is not a finite number at `at`, as events too large for a number make it, is left out with
     /// its notes, and so is a note or a hit effect placed or sized by such a number (D341).
     pub fn frame(&self, at: f64, played: impl Fn(ObjectId) -> Played) -> Frame {
-        self.frame_with(at, |line, note| played(line.notes[note.index].id))
+        self.frame_with(at, None, |line, note| played(line.notes[note.index].id))
     }
 
     /// Auto play hits each real note at its time and holds it to its end. Fake notes follow the line's cover rules.
     #[must_use]
     pub fn auto_frame(&self, at: f64) -> Frame {
-        self.frame_with(at, |line, note| {
-            if note.time <= at && !line.notes[note.index].is_fake {
+        self.preview(at, true, None)
+    }
+
+    /// Sample a preview on the chart canvas. Discard distant notes before sorting, retaining a margin for
+    /// rotated caps and every Hold whose body may intersect the canvas. Use [`Self::frame`] for an unbounded view.
+    #[must_use]
+    pub fn preview_frame(&self, at: f64, settings: crate::Preview) -> Frame {
+        self.preview(at, settings.is_auto, Some(settings.speed()))
+    }
+
+    fn preview(&self, at: f64, is_auto: bool, scroll: Option<f64>) -> Frame {
+        self.frame_with(at, scroll, |line, note| {
+            if is_auto && note.time <= at && !line.notes[note.index].is_fake {
                 Played::Hit
             } else {
                 Played::Waiting
@@ -591,7 +602,7 @@ impl LineScene {
         });
     }
 
-    fn frame_with(&self, at: f64, played: impl Fn(&JudgeLine, &SceneNote) -> Played) -> Frame {
+    fn frame_with(&self, at: f64, scroll: Option<f64>, played: impl Fn(&JudgeLine, &SceneNote) -> Played) -> Frame {
         let beat = self.timeline.beat_at(at);
         let rational = Rational::from_f64_decimal(beat).unwrap_or(Rational::ZERO);
         let mut lines = Vec::with_capacity(self.order.len());
@@ -616,6 +627,7 @@ impl LineScene {
                     pose,
                     incline: look.incline.to_radians().sin(),
                     scrolled,
+                    scroll_rate: scroll.unwrap_or(1.0),
                     width: self.playfield.canvas_width,
                     covers: line.is_cover || code == AlphaCode::Covering,
                     has_partial_hold_cover: self.has_partial_hold_cover,
@@ -635,6 +647,9 @@ impl LineScene {
                     }
                     drawn.width = self.visuals.size(drawn.width);
                     drawn.height_scale = self.visuals.size(drawn.height_scale);
+                    if scroll.is_some() && !drawn.intersects(self.canvas_size()) {
+                        return None;
+                    }
                     (drawn.opacity > 0.0 && drawn.is_finite()).then_some((depth, drawn))
                 }));
             }
@@ -676,6 +691,19 @@ fn is_drawable(pose: LinePose, look: &LineLook, length: f64) -> bool {
 }
 
 impl DrawnNote {
+    fn intersects(&self, (width, height): (f64, f64)) -> bool {
+        // Bound both ends in world space. A time window would drop stopped or reversing notes,
+        // and rejecting both ends individually would miss long Holds spanning the entire screen.
+        let margin = self.width.abs() + NOTE_WIDTH * width * self.height_scale.abs();
+        let right = width * 0.5 + margin;
+        let top = height * 0.5 + margin;
+        let (x, y) = self
+            .hold
+            .as_ref()
+            .map_or((self.x, self.y), |hold| (hold.top_x, hold.top_y));
+        self.x.min(x) <= right && self.x.max(x) >= -right && self.y.min(y) <= top && self.y.max(y) >= -top
+    }
+
     /// Whether every number that places and sizes the note is finite, so that it can be drawn.
     fn is_finite(&self) -> bool {
         let hold = self.hold.map_or([0.0; 3], |hold| [hold.top, hold.top_x, hold.top_y]);
@@ -768,6 +796,7 @@ struct NoteContext<'a> {
     incline: f64,
     /// The distance the line has scrolled now.
     scrolled: f64,
+    scroll_rate: f64,
     width: f64,
     /// Whether notes are drawn as on a covering line.
     covers: bool,
@@ -790,7 +819,7 @@ impl NoteContext<'_> {
             return None;
         }
         let controls = &self.line.controls;
-        let to_note = scene.distance - self.scrolled;
+        let to_note = (scene.distance - self.scrolled) * self.scroll_rate;
         let at_distance = to_note + note.y_offset;
         let speed = note.speed * control(&controls.y, at_distance);
         let base = to_note * speed;
@@ -801,7 +830,7 @@ impl NoteContext<'_> {
                 return None;
             }
             let below = if is_hold && self.has_partial_hold_cover {
-                (scene.end_distance - self.scrolled) * speed
+                (scene.end_distance - self.scrolled) * self.scroll_rate * speed
             } else {
                 base
             };
@@ -836,7 +865,7 @@ impl NoteContext<'_> {
         };
         let (along, above, hold) = if is_hold {
             let bottom = if scene.time <= at { 0.0 } else { base } + offset;
-            let top = (scene.end_distance - self.scrolled) * speed + offset;
+            let top = (scene.end_distance - self.scrolled) * self.scroll_rate * speed + offset;
             let (top_x, top_y) = self.pose.point(note.position_x, sign * top);
             let hold = HoldShape {
                 top: sign * top,

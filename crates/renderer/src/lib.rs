@@ -56,6 +56,34 @@ pub mod lines;
 pub mod ring;
 pub mod svg;
 
+/// How a local preview draws notes. Does not affect song time, hit effects or judgment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Preview {
+    /// Hit notes at their scheduled times. Otherwise show them without simulated input.
+    pub is_auto: bool,
+    /// Positive approach multiplier. Invalid values fall back to normal speed.
+    pub scroll_rate: f64,
+}
+
+impl Default for Preview {
+    fn default() -> Self {
+        Self {
+            is_auto: true,
+            scroll_rate: 1.0,
+        }
+    }
+}
+
+impl Preview {
+    fn speed(self) -> f64 {
+        if self.scroll_rate.is_finite() && self.scroll_rate > 0.0 {
+            self.scroll_rate
+        } else {
+            1.0
+        }
+    }
+}
+
 use urg_playback::Veil;
 
 /// The visual mods a scene draws with (D312), as VISION's visual changes describe them. The host builds it from the
