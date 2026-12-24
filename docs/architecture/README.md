@@ -75,6 +75,8 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 ### urg-urc
 
+`animation::Poser::judge_motion_spans` 返回判定位置或旋转可能连续变化的半开拍位区间。它和 `judge_pose_still_until` 共用判定轨道及父线遍历，按后一个事件的起点截断重叠事件，合并同时运动的区间。瞬时跳变仍由 `judge_pose_still_until` 给出下一次需要检查的拍位。
+
 - 数据模型：文档、元数据、资源、谱面、圆环式与判定线式两种玩法区域、扩展字段。见 [URC 0.1 规范草案](../specifications/urc/README.md)。
 - `validate`：结构校验，不修改文档。
 - `IdAllocator::allocate()` 从 1 或传给 `after` 的旧对象 ID 之后递增，返回 `Result<ObjectId, IdExhausted>`。`urg_converter::transform::change_notes` 也改为返回 `Result`。更新 Rust 调用方时请处理错误或用 `?` 传递。格式导入、编辑、转换和变换都可检测编号耗尽（D434）。
@@ -180,6 +182,10 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 - `moments` 列出谱面中可供音效提示跟随的时刻（D225）：圆环式音符开始为 `note.<种类>`（`tap`、`hold`、`touch`、`touch_hold`、`slide`、`raw`），判定线音符到达判定线为 `note.<种类>`（`tap`、`hold`、`flick`、`drag`），判定线 Hold 结束为 `note_end.hold`，假音符为 `fake.<种类>`，判定线各层和扩展事件开始为 `event.<属性>`，按拍位排序。
 
 ### urg-gameplay
+
+**自动触摸回放。** 在 M3 开发分支上，圆环式和下落式的 Rust `TouchJudge::auto_touches()` 改为返回 `Result<Vec<Touch>, JudgeError>`。原先的 `let touches = judge.auto_touches();` 改为 `let touches = judge.auto_touches()?;`，或处理错误后再重放。回放 JSON 不变。两种玩法共用 `replay::MAX_AUTO_TOUCHES`（250,000 个事件），包括抬手和扇形的每条分支。超出后返回 `AutoTouchLimit`，不会交付半段回放。
+
+下落式触屏判定按 `CHECK_INTERVAL` 采样。创建判定器时，先用所有 Hold 的总时长估计开销，必要时按每条线的实际判定动画和 Hold 求交集。估计超过 `MAX_MOVING_HOLD_CHECKS` 时返回 `HoldCheckLimit`。间隔下溢或自动跟随无法产生不同的时间戳时返回 `TouchResolution`。可提高倍率或缩短持续移动的区间。静止的长按仍会跳过不改变判定的检查。播放器按当前歌曲时间查询演示姿态，无需预先生成回放。
 
 `demo::Demo` 按所选视图准备预览用的全完美演示。下落式和键盘、触摸判定共用音符时刻，忽略假音符。圆环式和按键判定共用判定部件，Slide 可见头和各路径分别结算，隐藏头不计。长按和路径在结束时计分。预览不模拟实体按键冲突，不写入成绩。
 

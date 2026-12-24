@@ -22,7 +22,7 @@ use urg_urc::ring::{RingNoteKind, SlideHead, TouchArea};
 use super::keys::{AREA_COUNT, AUTO_GAP, AUTO_TAP_FRAMES, area_position, path_lines, touch_area_of_key};
 use super::{ButtonScheme, FRAME, Judgment, KeyJudge, Rules, Schemes, Score, SlideScheme, TouchScheme};
 use crate::JudgeError;
-use crate::replay::Touch;
+use crate::replay::{AutoTouches, MAX_AUTO_TOUCHES, Touch};
 
 /// How far from its center a finger reaches by default, in units of the ring's radius: URG's own choice, about the
 /// size of a fingertip on a phone held in portrait.
@@ -331,10 +331,18 @@ impl TouchJudge {
     /// Perfect. A slide path that runs where the finger of an earlier path runs, while it already takes areas, is done
     /// by that finger, early, as it would be for a player. Times of frames are real seconds, scaled by the
     /// rate.
-    #[must_use]
-    pub fn auto_touches(&self) -> Vec<Touch> {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JudgeError::AutoTouchLimit`] instead of a partial replay when it would exceed
+    /// [`MAX_AUTO_TOUCHES`], or [`JudgeError::NotFinite`] for a non-finite event time.
+    pub fn auto_touches(&self) -> Result<Vec<Touch>, JudgeError> {
+        self.generate_touches(MAX_AUTO_TOUCHES)
+    }
+
+    fn generate_touches(&self, limit: usize) -> Result<Vec<Touch>, JudgeError> {
         let frame = FRAME * self.rate;
-        let mut touches = Vec::new();
+        let mut touches = AutoTouches::new(limit);
         for stroke in &self.strokes {
             let id = stroke.finger;
             let at = |fraction: f64| stroke.start + (stroke.end - stroke.start) * fraction;
@@ -344,11 +352,13 @@ impl TouchJudge {
                 at: stroke.start,
                 x: first.x,
                 y: first.y,
-            });
+            })?;
             if let Motion::Along(path) = &stroke.motion {
                 let by_time = ((stroke.end - stroke.start) / frame).ceil();
                 let by_length = (path.length() / AUTO_STEP).ceil();
                 let steps = by_time.max(by_length).max(1.0) as u32;
+                // Check the entire path before generating any of its points, including a saturated count.
+                touches.check_room(steps as usize)?;
                 for step in 1..=steps {
                     let fraction = f64::from(step) / f64::from(steps);
                     let point = path.point_at(fraction);
@@ -357,15 +367,12 @@ impl TouchJudge {
                         at: at(fraction),
                         x: point.x,
                         y: point.y,
-                    });
+                    })?;
                 }
             }
-            touches.push(Touch::Up { id, at: stroke.end });
+            touches.push(Touch::Up { id, at: stroke.end })?;
         }
-        // A stable sort keeps each touch's inputs in order, and an earlier touch's inputs before a later one's at the
-        // same time.
-        touches.sort_by(|a, b| a.at().total_cmp(&b.at()));
-        touches
+        Ok(touches.finish())
     }
 
     /// Settles everything that happened before song time `now`, as [`KeyJudge::advance`] does.

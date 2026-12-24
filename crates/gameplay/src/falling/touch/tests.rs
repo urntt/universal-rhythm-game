@@ -298,7 +298,10 @@ fn busy_chart() -> Chart {
 fn auto_touches_play_every_note_perfect() {
     let chart = busy_chart();
     for rate in [1.0, 0.5, 1.5] {
-        let auto = TouchJudge::new(&chart, rate).unwrap().auto_touches();
+        let auto = TouchJudge::new(&chart, rate)
+            .unwrap()
+            .auto_touches()
+            .expect("complete replay");
         let mut judge = TouchJudge::new(&chart, rate).unwrap();
         crate::replay::play_touches(&mut judge, &auto).unwrap();
         judge.finish();
@@ -316,7 +319,10 @@ fn auto_touches_play_every_note_perfect() {
 #[test]
 fn humanized_auto_touches_play_like_a_person() {
     let chart = busy_chart();
-    let auto = TouchJudge::new(&chart, 1.0).unwrap().auto_touches();
+    let auto = TouchJudge::new(&chart, 1.0)
+        .unwrap()
+        .auto_touches()
+        .expect("complete replay");
     let human = crate::replay::humanize_touches(&auto, 3, 0.03);
     assert_eq!(human.len(), auto.len());
     assert_eq!(crate::replay::humanize_touches(&auto, 3, 0.03), human);
@@ -334,7 +340,10 @@ fn humanized_auto_touches_play_like_a_person() {
 #[test]
 fn touches_replay_through_json() {
     let chart = busy_chart();
-    let auto = TouchJudge::new(&chart, 1.0).unwrap().auto_touches();
+    let auto = TouchJudge::new(&chart, 1.0)
+        .unwrap()
+        .auto_touches()
+        .expect("complete replay");
     let json = serde_json::to_string(&auto).unwrap();
     assert!(json.starts_with(r#"[{"kind":"down","id":0,"at":0.5,"#), "{json}");
     let read: Vec<crate::replay::Touch> = serde_json::from_str(&json).unwrap();
@@ -405,7 +414,11 @@ fn auto_kinds_are_played_for_the_player_and_touches_pass_them_by() {
         [(Grade::Perfect, 1.0), (Grade::Miss, 1.25), (Grade::Perfect, 2.0)]
     );
     // Auto play touches only what is left, and its own judgments give no Fast/Late samples.
-    let auto = TouchJudge::new(&chart, 1.0).unwrap().with_auto(kinds).auto_touches();
+    let auto = TouchJudge::new(&chart, 1.0)
+        .unwrap()
+        .with_auto(kinds)
+        .auto_touches()
+        .expect("complete replay");
     assert!(auto.iter().all(|touch| touch.id() == 1), "{auto:?}");
     let mut played = TouchJudge::new(&chart, 1.0).unwrap().with_auto(kinds);
     crate::replay::play_touches(&mut played, &auto).unwrap();
@@ -470,7 +483,7 @@ fn a_hold_on_a_line_standing_still_costs_nothing_however_long() {
     let notes = [(2, 100, 1_000_000_000, 0.0), (4, 1_000_000_100, 1_000_000_100, 0.0)];
     let chart = chart(r#""moveXEvents": []"#, &notes);
     let mut judge = TouchJudge::new(&chart, 1.0).unwrap();
-    let auto = judge.auto_touches();
+    let auto = judge.auto_touches().expect("complete replay");
     assert!(auto.len() < 10, "{auto:?}");
     judge.touch_down(1, 0.5, 0.0, 0.0).unwrap();
     judge.finish();
@@ -519,7 +532,10 @@ fn checks_left_out_while_lines_stand_still_change_nothing() {
     let (mut is_imperfect, mut checks, mut dense_checks) = (false, 0, 0);
     for chart in [resting_chart(), busy_chart()] {
         for rate in [1.0, 0.75, 1.25] {
-            let auto = TouchJudge::new(&chart, rate).unwrap().auto_touches();
+            let auto = TouchJudge::new(&chart, rate)
+                .unwrap()
+                .auto_touches()
+                .expect("complete replay");
             for seed in 0..8 {
                 let mut touches = humanize_touches(&auto, seed, 0.08);
                 // Touches that wander off the notes, to break Holds and miss Drags.
@@ -567,4 +583,92 @@ fn checks_left_out_while_lines_stand_still_change_nothing() {
 
 fn chart_notes(chart: &Chart) -> usize {
     TouchJudge::new(chart, 1.0).unwrap().note_count()
+}
+
+fn moving_hold() -> Chart {
+    let events = r#""moveXEvents": [{"start": 0, "end": 1, "startTime": [0, 0, 1], "endTime": [4, 0, 1]}]"#;
+    chart(events, &[(2, 100, 300, 0.0)])
+}
+
+#[test]
+fn the_check_after_a_touch_always_advances() {
+    // At this offset, several checks can round to one song instant even at normal speed.
+    let mut chart = moving_hold();
+    chart.timing.offset = Rational::from_integer(1_000_000_000_000_000);
+    let at = chart.timing.offset.to_f64() + 0.5;
+    let mut judge = TouchJudge::new(&chart, 1.0).unwrap();
+    judge.touch_down(0, at, 0.0, 0.0).unwrap();
+    assert!(judge.next_check() > at);
+}
+
+#[test]
+fn a_rate_that_zeroes_the_grid_is_rejected() {
+    assert!(TouchJudge::new(&moving_hold(), f64::from_bits(1)).is_err());
+}
+
+#[test]
+fn long_motion_is_checked_before_advancing_the_judge() {
+    assert!(matches!(
+        TouchJudge::new(&moving_hold(), 1e-10),
+        Err(JudgeError::HoldCheckLimit {
+            limit: MAX_MOVING_HOLD_CHECKS
+        })
+    ));
+
+    let still = chart("", &[(2, 100, 300, 0.0)]);
+    let mut judge = TouchJudge::new(&still, 1e-10).unwrap();
+    judge.touch_down(0, 0.5, 0.0, 0.0).unwrap();
+    judge.finish();
+    assert_eq!(grades(&judge), [(Grade::Perfect, 1.5)]);
+    assert!(judge.checks < 8);
+}
+
+#[test]
+fn a_long_hold_only_pays_for_motion_that_overlaps_it() {
+    let events = concat!(
+        r#""moveXEvents": [{"start": 0, "end": 1, "startTime": [0, 0, 1], "endTime": [2, 0, 1]},"#,
+        r#"{"start": 1, "end": 2, "startTime": [20000000, 0, 1], "endTime": [40000000, 0, 1]}]"#,
+    );
+    let chart = chart(events, &[(2, 100, 1_000_000_000, 0.0)]);
+    let mut judge = TouchJudge::new(&chart, 1.0).unwrap();
+    let auto = judge.auto_touches().unwrap();
+    assert!(auto.len() < 40);
+    crate::replay::play_touches(&mut judge, &auto).unwrap();
+    judge.finish();
+    assert_eq!(grades(&judge), [(Grade::Perfect, 5_000_000.0)]);
+    assert!(judge.checks < 200);
+}
+
+#[test]
+fn touch_limits_apply_to_the_whole_replay_including_the_last_lift() {
+    let judge = TouchJudge::new(&busy_chart(), 1.0).unwrap();
+    let auto = judge.auto_touches().unwrap();
+    let limit = auto.len() - 1;
+    assert_eq!(judge.generate_touches(limit), Err(JudgeError::AutoTouchLimit { limit }));
+    assert_eq!(judge.generate_touches(auto.len()).unwrap(), auto);
+    assert_eq!(judge.generate_touches(0), Err(JudgeError::AutoTouchLimit { limit: 0 }));
+    let still = chart("", &[(2, 100, 300, 0.0)]);
+    let slow = TouchJudge::new(&still, 1e-25).unwrap();
+    assert_eq!(slow.auto_touches(), Err(JudgeError::TouchResolution));
+}
+
+#[test]
+fn the_check_grid_handles_overflow_in_the_quotient() {
+    assert_eq!(lattice_at_or_after(123.0, f64::from_bits(1)), 123.0);
+}
+
+#[test]
+fn tiny_grid_positions_still_resolve_a_fixed_line() {
+    let events = r#""moveXEvents": [{"start": 350, "end": 350, "startTime": [0, 0, 1], "endTime": [8, 0, 1]}]"#;
+    let chart = chart(events, &[(2, 0, 200, 0.0)]);
+    let mut judge = TouchJudge::new(&chart, 1e-200).unwrap();
+    let first = judge.window(CHECK_INTERVAL);
+    assert_eq!(judge.still_until(0, first), f64::INFINITY);
+    assert_eq!(judge.pose(judge.notes[0], first).x, 350.0);
+    let auto = judge.auto_touches().unwrap();
+    assert!(auto.len() < 10);
+    crate::replay::play_touches(&mut judge, &auto).unwrap();
+    judge.finish();
+    assert_eq!(grades(&judge), [(Grade::Perfect, 1.0)]);
+    assert!(judge.checks < 8);
 }

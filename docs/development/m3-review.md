@@ -18,6 +18,10 @@
 
 [播放时钟测试](../../apps/client/tests/preview.rs)覆盖不同倍率下的画面校正、暂停、负时间前奏、无音乐、过期采样、跨圈和跳到 B 点后继续播放。[媒体测试](../../apps/client/tests/media.test.mjs)用模拟输出验证视频元数据晚到、音画分别定位、循环首尾提示音和过期音效取消。[Worker 测试](../../apps/client/tests/worker.mjs)用《Unary》逐项对比校正后和直接定位的绘制数据。模拟输出无法测量声卡、扬声器或屏幕延迟。
 
+### 自动回放的边界
+
+[下落式测试](../../crates/gameplay/src/falling/touch/tests.rs)覆盖静止长按、只在开头移动 0.5 秒的 500 万秒 Hold，以及极小倍率和高时间偏移。检查动画重叠、父线和单独的判定层。[圆环式测试](../../crates/gameplay/src/ring/touch/tests.rs)覆盖扇形分支及慢速 Slide。两端核对预算恰好足够和差一个抬手事件的情况。[Wasm 测试](../../crates/wasm/tests/smoke.mjs)还核对超限时两种自动回放接口的错误和原输入记录。
+
 ## 原生与网页绘制对照
 
 [原生程序](../../apps/client/examples/stage_cases.rs)读取两套《Unary》，[网页对照](../../apps/client/tests/stage.mjs)调用构建后的 WebAssembly 播放器。对两种玩法分别检查 1280 × 720 的正常速度和 390 × 844 的 0.75 倍速、1.5 倍流速。取开头、5.25、31.125、68.25、120 秒和谱面结尾。逐项比较绘制参数、判定线文字、Combo 和分数。

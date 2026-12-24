@@ -162,13 +162,13 @@ fn assert_all_critical(judge: &TouchJudge) {
 #[test]
 fn auto_touches_play_every_note_critical_perfect() {
     let judge = TouchJudge::new(&chart(EVERYTHING), 1.0).unwrap();
-    let auto = judge.auto_touches();
+    let auto = judge.auto_touches().expect("complete replay");
     // The first Hold lets go just before the Tap after it.
     assert!(matches!(auto[1], Touch::Up { id: 0, at } if at < 0.5 && at > 0.49));
     for rate in [1.0, 0.5, 1.5] {
         let chart = chart(EVERYTHING);
         let mut judge = TouchJudge::new(&chart, rate).unwrap();
-        let auto = judge.auto_touches();
+        let auto = judge.auto_touches().expect("complete replay");
         crate::replay::play_touches(&mut judge, &auto).unwrap();
         judge.finish();
         assert_eq!(judge.judgments().len(), judge.key_judge().part_count());
@@ -180,7 +180,7 @@ fn auto_touches_play_every_note_critical_perfect() {
 #[test]
 fn a_fan_takes_three_fingers() {
     let judge = TouchJudge::new(&chart("1w5[4:1]"), 1.0).unwrap();
-    let auto = judge.auto_touches();
+    let auto = judge.auto_touches().expect("complete replay");
     let downs = auto.iter().filter(|touch| matches!(touch, Touch::Down { .. })).count();
     // The head and one finger for each line.
     assert_eq!(downs, 4);
@@ -190,7 +190,7 @@ fn a_fan_takes_three_fingers() {
         ..TouchJudge::SCHEMES
     };
     let mut judge = TouchJudge::with_rules(&chart("1w5[4:1]"), 1.0, schemes, Rules::default()).unwrap();
-    let auto = judge.auto_touches();
+    let auto = judge.auto_touches().expect("complete replay");
     assert_eq!(
         auto.iter().filter(|touch| matches!(touch, Touch::Down { .. })).count(),
         2
@@ -209,7 +209,7 @@ fn auto_touches_follow_the_schemes() {
         ..TouchJudge::SCHEMES
     };
     let mut judge = TouchJudge::with_rules(&chart("B3,E5h[4:1],C,1-5[4:1]"), 1.0, schemes, Rules::default()).unwrap();
-    let auto = judge.auto_touches();
+    let auto = judge.auto_touches().expect("complete replay");
     let first = &auto[0];
     assert!(matches!(*first, Touch::Down { x, y, .. } if geometry::touch_area_at(Point { x, y }) == area("A3")));
     crate::replay::play_touches(&mut judge, &auto).unwrap();
@@ -222,7 +222,7 @@ fn auto_touches_follow_the_schemes() {
         ..TouchJudge::SCHEMES
     };
     let judge = TouchJudge::with_rules(&chart("B3,Cm,1m"), 1.0, schemes, Rules::default()).unwrap();
-    assert!(judge.auto_touches().is_empty());
+    assert!(judge.auto_touches().expect("complete replay").is_empty());
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn fingers_and_keys_play_together() {
 fn humanized_auto_touches_judge_every_part() {
     let chart = chart(EVERYTHING);
     let mut judge = TouchJudge::new(&chart, 1.0).unwrap();
-    let human = crate::replay::humanize_touches(&judge.auto_touches(), 3, 0.03);
+    let human = crate::replay::humanize_touches(&judge.auto_touches().expect("complete replay"), 3, 0.03);
     crate::replay::play_touches(&mut judge, &human).unwrap();
     judge.finish();
     assert_eq!(judge.judgments().len(), judge.key_judge().part_count());
@@ -261,7 +261,7 @@ fn humanized_auto_touches_judge_every_part() {
 #[test]
 fn a_slide_with_no_star_is_followed_without_touching_its_key() {
     let mut judge = TouchJudge::new(&chart("1?-5[4:1]"), 1.0).unwrap();
-    let auto = judge.auto_touches();
+    let auto = judge.auto_touches().expect("complete replay");
     // A finger follows the path; nothing taps the hidden head on key 1 when the slide appears.
     let first = auto.first().expect("touches");
     assert!(matches!(*first, Touch::Down { at, .. } if at > 0.0), "{first:?}");
@@ -285,4 +285,31 @@ fn a_touch_that_comes_down_again_is_lifted_first() {
     assert!(!judge.key_judge().is_area_down(area("B3")));
     judge.finish();
     assert_all_critical(&judge);
+}
+
+#[test]
+fn a_slow_slide_cannot_exhaust_the_touch_budget() {
+    let judge = TouchJudge::new(&chart("1-5[4:1]"), 0.0001).unwrap();
+    assert_eq!(
+        judge.auto_touches(),
+        Err(JudgeError::AutoTouchLimit {
+            limit: MAX_AUTO_TOUCHES
+        })
+    );
+}
+
+#[test]
+fn touch_limits_include_all_branches_and_the_final_lift() {
+    let judge = TouchJudge::new(&chart("1w5[4:1]"), 1.0).unwrap();
+    let auto = judge.auto_touches().unwrap();
+    let limit = auto.len() - 1;
+    assert_eq!(judge.generate_touches(limit), Err(JudgeError::AutoTouchLimit { limit }));
+    assert_eq!(judge.generate_touches(auto.len()).unwrap(), auto);
+    let slow = TouchJudge::new(&chart("1-5[4:1]"), 1e-300).unwrap();
+    assert_eq!(
+        slow.auto_touches(),
+        Err(JudgeError::AutoTouchLimit {
+            limit: MAX_AUTO_TOUCHES
+        })
+    );
 }

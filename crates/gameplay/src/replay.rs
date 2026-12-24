@@ -466,6 +466,48 @@ impl Touch {
     }
 }
 
+/// Most events in one materialized auto-play touch replay. At 60 Hz this allows over an hour of continuous
+/// movement, with a bounded cost for sorting, humanizing and serializing a replay on the web. Seeking in the
+/// player's presentation or feeding inputs to a judge does not allocate this list.
+pub const MAX_AUTO_TOUCHES: usize = 250_000;
+
+/// Collect whole automatic replays. Never expose a prefix with a finger left down on failure.
+pub(crate) struct AutoTouches {
+    events: Vec<Touch>,
+    limit: usize,
+}
+
+impl AutoTouches {
+    pub(crate) fn new(limit: usize) -> Self {
+        Self {
+            events: Vec::new(),
+            limit,
+        }
+    }
+
+    pub(crate) fn check_room(&self, count: usize) -> Result<(), JudgeError> {
+        if count > self.limit - self.events.len() {
+            return Err(JudgeError::AutoTouchLimit { limit: self.limit });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn push(&mut self, touch: Touch) -> Result<(), JudgeError> {
+        self.check_room(1)?;
+        if !touch.at().is_finite() {
+            return Err(JudgeError::NotFinite(touch.at()));
+        }
+        self.events.push(touch);
+        Ok(())
+    }
+
+    pub(crate) fn finish(mut self) -> Vec<Touch> {
+        // A stable sort keeps each touch's inputs in order and earlier notes first at the same time.
+        self.events.sort_by(|a, b| a.at().total_cmp(&b.at()));
+        self.events
+    }
+}
+
 /// A judge that takes the touch inputs of a replay: [`crate::falling::TouchJudge`] or [`crate::ring::TouchJudge`].
 pub trait TouchInput {
     /// Gives `touch` to the judge.

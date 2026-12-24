@@ -41,7 +41,7 @@ use urg_urc::{Chart, ObjectId};
 
 use super::{AutoKinds, Grade, Judgment, Kind, Limits, Score};
 use crate::JudgeError;
-use crate::replay::Touch;
+use crate::replay::{AutoTouches, MAX_AUTO_TOUCHES, Touch};
 
 /// How far along its line from a note a touch may be and still be near it, as a share of the canvas width: Phira's
 /// 0.21 of a 16:9 screen's height on each side.
@@ -70,6 +70,10 @@ pub const AUTO_LIFT: f64 = 1.0 / 30.0;
 
 /// How often auto play moves a touch to follow the note of a Hold, in real seconds: once a frame at 60 Hz.
 pub const AUTO_FOLLOW: f64 = 1.0 / 60.0;
+
+/// The maximum estimated checks while a Hold's judgment line is moving. This covers the same amount of
+/// continuous movement as [`MAX_AUTO_TOUCHES`], at the higher sampling frequency of the judge.
+pub const MAX_MOVING_HOLD_CHECKS: usize = MAX_AUTO_TOUCHES * (AUTO_FOLLOW / CHECK_INTERVAL) as usize;
 
 /// How far each move of auto play's flick goes across its line, as a share of the canvas width.
 pub const AUTO_FLICK_STEP: f64 = 0.05;
@@ -209,7 +213,9 @@ impl TouchJudge {
     ///
     /// # Errors
     ///
-    /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero.
+    /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero, or
+    /// [`JudgeError::TouchResolution`] if the interval between checks underflows to zero.
+    /// Returns [`JudgeError::HoldCheckLimit`] for more than [`MAX_MOVING_HOLD_CHECKS`] estimated moving checks.
     pub fn new(chart: &Chart, rate: f64) -> Result<Self, JudgeError> {
         Self::with_limits(chart, rate, Limits::PHIRA)
     }
@@ -218,11 +224,16 @@ impl TouchJudge {
     ///
     /// # Errors
     ///
-    /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero, and
+    /// Returns [`JudgeError::InvalidRate`] when `rate` is not a finite number above zero,
+    /// [`JudgeError::TouchResolution`] if the interval between checks underflows to zero, and
     /// [`JudgeError::InvalidLimits`] when [`Limits::is_valid`] is false.
+    /// Returns [`JudgeError::HoldCheckLimit`] for more than [`MAX_MOVING_HOLD_CHECKS`] estimated moving checks.
     pub fn with_limits(chart: &Chart, rate: f64, limits: Limits) -> Result<Self, JudgeError> {
         if !rate.is_finite() || rate <= 0.0 {
             return Err(JudgeError::InvalidRate(rate));
+        }
+        if rate * CHECK_INTERVAL == 0.0 {
+            return Err(JudgeError::TouchResolution);
         }
         if !limits.is_valid() {
             return Err(JudgeError::InvalidLimits);
@@ -272,6 +283,7 @@ impl TouchJudge {
             pressed: Vec::with_capacity(notes.len()),
             notes,
         };
+        judge.check_motion_budget()?;
         let bad = judge.window(limits.bad);
         for index in 0..judge.notes.len() {
             let note = judge.notes[index];
@@ -292,6 +304,45 @@ impl TouchJudge {
             judge.last = judge.last.max(end + bad);
         }
         Ok(judge)
+    }
+
+    fn check_motion_budget(&self) -> Result<(), JudgeError> {
+        let Some(poser) = &self.poser else {
+            return Ok(());
+        };
+        let holds = self.notes.iter().filter_map(|note| match note.kind {
+            Kind::Hold { end } => Some((note.line, note.time, end)),
+            _ => None,
+        });
+        let mut remaining = self.window(CHECK_INTERVAL) * MAX_MOVING_HOLD_CHECKS as f64;
+        // A normal chart can fit even if the line never stops. Avoid building a second index in that case.
+        if holds.clone().map(|(_, start, end)| (end - start).max(0.0)).sum::<f64>() <= remaining {
+            return Ok(());
+        }
+
+        let mut spans_by_line = BTreeMap::new();
+        for (line, start, end) in holds {
+            let spans = spans_by_line.entry(line).or_insert_with(|| {
+                poser
+                    .judge_motion_spans(line)
+                    .into_iter()
+                    .map(|(a, b)| (self.timeline.seconds_at(a), self.timeline.seconds_at(b)))
+                    .collect::<Vec<_>>()
+            });
+            let first = spans.partition_point(|&(_, b)| b <= start);
+            for &(a, b) in &spans[first..] {
+                if a >= end {
+                    break;
+                }
+                remaining -= (end.min(b) - start.max(a)).max(0.0);
+                if remaining < 0.0 {
+                    return Err(JudgeError::HoldCheckLimit {
+                        limit: MAX_MOVING_HOLD_CHECKS,
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The same judge with every note's touch area `scale` times as large (D315), as the judge preset's
@@ -499,9 +550,18 @@ impl TouchJudge {
     /// Tap near it: a touch moves onto it at its time, as one held there already, and catches it. A Flick is moved onto
     /// in the same way and then twice more across its line, [`AUTO_FLICK_STEP`] at a time, fast enough to flick it.
     /// Times of [`AUTO_LIFT`], [`AUTO_FOLLOW`] and the flick's moves are real seconds, scaled by the rate.
-    #[must_use]
-    pub fn auto_touches(&self) -> Vec<Touch> {
-        let mut touches = Vec::new();
+    ///
+    /// # Errors
+    ///
+    /// Returns [`JudgeError::AutoTouchLimit`] instead of a partial replay when it would exceed
+    /// [`MAX_AUTO_TOUCHES`], or [`JudgeError::NotFinite`] for a non-finite event time.
+    /// Returns [`JudgeError::TouchResolution`] when successive Hold moves round to the same song time.
+    pub fn auto_touches(&self) -> Result<Vec<Touch>, JudgeError> {
+        self.generate_touches(MAX_AUTO_TOUCHES)
+    }
+
+    fn generate_touches(&self, limit: usize) -> Result<Vec<Touch>, JudgeError> {
+        let mut touches = AutoTouches::new(limit);
         for (index, &note) in self.notes.iter().enumerate().filter(|(_, note)| !note.is_auto) {
             let id = index as u64;
             let point = |at: f64, across: f64| {
@@ -519,8 +579,8 @@ impl TouchJudge {
                         at: note.time,
                         x,
                         y,
-                    });
-                    touches.push(Touch::Up { id, at: lift });
+                    })?;
+                    touches.push(Touch::Up { id, at: lift })?;
                 }
                 Kind::Hold { end } => {
                     touches.push(Touch::Down {
@@ -528,22 +588,27 @@ impl TouchJudge {
                         at: note.time,
                         x,
                         y,
-                    });
+                    })?;
                     let step = self.window(AUTO_FOLLOW);
+                    let mut previous = note.time;
                     let mut count = 1.0_f64;
                     loop {
                         let at = note.time + count * step;
                         if at >= end {
                             break;
                         }
+                        if at <= previous {
+                            return Err(JudgeError::TouchResolution);
+                        }
+                        previous = at;
                         let (x, y) = point(at, 0.0);
-                        touches.push(Touch::Move { id, at, x, y });
+                        touches.push(Touch::Move { id, at, x, y })?;
                         // While the line stands still the touch stays (D291), and moves again one step before the
                         // line does, so that how fast it then moves is measured over one step as before.
                         let still = ((self.still_until(note.line, at) - note.time) / step).floor() - 1.0;
                         count = if still > count + 1.0 { still } else { count + 1.0 };
                     }
-                    touches.push(Touch::Up { id, at: end });
+                    touches.push(Touch::Up { id, at: end })?;
                 }
                 Kind::Drag => {
                     touches.push(Touch::Move {
@@ -551,8 +616,8 @@ impl TouchJudge {
                         at: note.time,
                         x,
                         y,
-                    });
-                    touches.push(Touch::Up { id, at: lift });
+                    })?;
+                    touches.push(Touch::Up { id, at: lift })?;
                 }
                 Kind::Flick => {
                     touches.push(Touch::Move {
@@ -560,19 +625,17 @@ impl TouchJudge {
                         at: note.time,
                         x,
                         y,
-                    });
+                    })?;
                     for count in 1..=2_u32 {
                         let at = note.time + f64::from(count) * self.window(AUTO_FLICK_INTERVAL);
                         let (x, y) = point(at, f64::from(count) * AUTO_FLICK_STEP * self.width);
-                        touches.push(Touch::Move { id, at, x, y });
+                        touches.push(Touch::Move { id, at, x, y })?;
                     }
-                    touches.push(Touch::Up { id, at: lift });
+                    touches.push(Touch::Up { id, at: lift })?;
                 }
             }
         }
-        // A stable sort keeps each touch's inputs in order, and notes in time order, at the same time.
-        touches.sort_by(|a, b| a.at().total_cmp(&b.at()));
-        touches
+        Ok(touches.finish())
     }
 
     /// Settles everything that happened before song time `now`. Calling it is optional between inputs; it only makes
@@ -655,7 +718,8 @@ impl TouchJudge {
         if next <= self.checked {
             next = ((self.checked / step).floor() + 1.0) * step;
             if next <= self.checked {
-                next += step;
+                // One grid interval may be smaller than the spacing of representable song times.
+                next = (next + step).max(self.checked.next_up());
             }
         }
         #[cfg(test)]
@@ -729,7 +793,7 @@ impl TouchJudge {
         let Some(poser) = &self.poser else {
             return f64::INFINITY;
         };
-        let Ok(beat) = Rational::from_f64_decimal(self.timeline.beat_at(at)) else {
+        let Some(beat) = self.pose_beat(at) else {
             return at;
         };
         match poser.judge_pose_still_until(line, beat) {
@@ -775,9 +839,28 @@ impl TouchJudge {
         }
     }
 
+    /// Both pose and stillness must query the same beat. A decimal such as 1e-200 has a denominator too large
+    /// for a Rational, even on a line that never moves. Fall back to the preceding representable fraction in
+    /// that range, so a check before beat zero stays before zero. At the other extreme, large floats are integral.
+    fn pose_beat(&self, at: f64) -> Option<Rational> {
+        let beat = self.timeline.beat_at(at);
+        if !beat.is_finite() {
+            return None;
+        }
+        Rational::from_f64_decimal(beat)
+            .or_else(|_| {
+                if beat.abs() < 1.0 {
+                    Rational::new((beat * i128::MAX as f64).floor() as i128, i128::MAX)
+                } else {
+                    Rational::new(beat as i128, 1)
+                }
+            })
+            .ok()
+    }
+
     /// Where the line of `note` stands for judgment at song time `at`.
     fn pose(&self, note: Note, at: f64) -> LinePose {
-        let beat = Rational::from_f64_decimal(self.timeline.beat_at(at)).ok();
+        let beat = self.pose_beat(at);
         match (&self.poser, beat) {
             (Some(poser), Some(beat)) => poser.judge_pose(note.line, beat),
             _ => LinePose::default(),
@@ -972,6 +1055,10 @@ fn beyond_edge(distance: f64) -> f64 {
 /// The first point of the grid of `step` at or after `at`.
 fn lattice_at_or_after(at: f64, step: f64) -> f64 {
     let mut point = (at / step).ceil() * step;
+    if !point.is_finite() {
+        // With a finite time and a quotient too large for f64, the grid is finer than one representable step.
+        return at;
+    }
     if point < at {
         point += step;
     }

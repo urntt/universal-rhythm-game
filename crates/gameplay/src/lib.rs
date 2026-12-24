@@ -132,6 +132,21 @@ pub enum JudgeError {
     /// The playback rate must be a finite number above zero.
     #[error("the playback rate must be a finite number above zero, not {0}")]
     InvalidRate(f64),
+    /// A list of automatic touch inputs would exceed the replay budget.
+    #[error("auto play needs more than {limit} touch events; increase the rate or shorten the chart")]
+    AutoTouchLimit {
+        /// Maximum number of events in the complete replay.
+        limit: usize,
+    },
+    /// Sustained motion during Holds would require too many real-time checks to replay.
+    #[error("moving Holds need more than {limit} checks; increase the rate or shorten the motion")]
+    HoldCheckLimit {
+        /// Maximum estimated checks over the moving parts of all Holds.
+        limit: usize,
+    },
+    /// The rate is too low for the grid to advance at the precision of song time.
+    #[error("touch sampling cannot advance at this playback rate; increase the rate")]
+    TouchResolution,
     /// The falling judge's limits are finite, not below zero, and each window is inside the next.
     #[error("the judgment windows must be finite, not below zero, and each inside the next")]
     InvalidLimits,

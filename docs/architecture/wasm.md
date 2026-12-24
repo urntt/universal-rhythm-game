@@ -285,6 +285,8 @@ JSON.parse(chart.history());               // { undo: [], redo: ["删除音符"]
 | `judge.humanInputs(seed, spread)` | `keyJudge` 和 `ringJudge` 的方法（`urg_gameplay::replay::humanize`，D189）：在 `autoInputs()` 的基础上，按种子（32 位无符号整数）给每次按下和对应的松开加同一个正态分布的偏移，标准差为 `spread` 秒（歌曲时间），用于拟人自动游玩。格式与 `inputs()` 相同，交给新判定的 `replay` 即可。`spread` 不是大于 0 的有限数时不做改动 |
 | `version()` | 库的版本号 |
 
+自动触摸回放沿用 [urg-gameplay 的采样限制](README.md#urg-gameplay)。`autoTouches()` 和 `humanTouches(seed, spread)` 成功时返回完整 JSON。事件超过上限或采样精度不足时抛出错误，不改写已记录的手势。`touchJudge()` 在创建阶段也检查采样间隔和移动 Hold 的检查次数。遇到这些错误时可提高倍率或缩短动画后再试。
+
 ## 网页嵌入
 
 VISION 的[网页嵌入](../../VISION.md#网页嵌入)计划提供 Web Component `<urg-player>`（D158）。渲染器完成前组件本身还不能使用，`embed` 模块先确定它读取的属性：

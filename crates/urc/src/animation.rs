@@ -433,6 +433,11 @@ fn value_with<E: Borrow<Event>>(events: &[(E, f64, f64)], beat: Rational, before
     Some(from + (to - from) * event.easing.apply_with(progress, length, inputs))
 }
 
+// Even with equal endpoints an expression may evaluate to a non-number, so it still needs checking.
+fn interpolates(event: &Event, from: f64, to: f64) -> bool {
+    from != to || event.easing.expression.is_some()
+}
+
 /// The first beat after `beat` at which the value of `events`, sorted by start, may differ from its value at `beat`:
 /// `beat` itself while an event is changing the value there, and `None` when the value never changes again. The
 /// value is the same at every beat from `beat` up to, but not including, the beat returned.
@@ -444,9 +449,7 @@ fn still_until<E: Borrow<Event>>(events: &[(E, f64, f64)], beat: Rational) -> Op
             let (event, from, to) = &events[index - 1];
             let event = event.borrow();
             if beat < event.end {
-                // An event whose ends differ is changing the value; one whose ends are equal holds it, unless an
-                // expression eases it, which may give a value that is not a number.
-                if from != to || event.easing.expression.is_some() {
+                if interpolates(event, *from, *to) {
                     return Some(beat);
                 }
                 (*from, index)
@@ -521,13 +524,8 @@ impl MotionTracks {
         }
     }
 
-    /// The first beat after `beat` at which any of the tracks may change, as [`still_until`] gives it.
-    fn still_until(&self, beat: Rational) -> Option<Rational> {
-        [&self.move_x, &self.move_y, &self.rotate]
-            .into_iter()
-            .flatten()
-            .filter_map(|track| still_until(&track.events, beat))
-            .min()
+    fn tracks(&self) -> impl Iterator<Item = &OwnedTrack> {
+        [&self.move_x, &self.move_y, &self.rotate].into_iter().flatten()
     }
 }
 
@@ -645,20 +643,52 @@ impl Poser {
     /// so a judge can skip checks of touches held still on a line that does not move.
     #[must_use]
     pub fn judge_pose_still_until(&self, index: usize, beat: Rational) -> Option<Rational> {
-        let mut until: Option<Rational> = None;
-        let mut index = Some(index);
-        for _ in 0..=MAX_PARENT_DEPTH {
-            let Some(tracks) = index.and_then(|index| self.tracks.get(index)) else {
-                break;
-            };
-            let motion = tracks.judged.as_ref().unwrap_or(&tracks.drawn);
-            until = match (until, motion.still_until(beat)) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
-            index = tracks.parent.filter(|&parent| Some(parent) != index);
+        self.judge_tracks(index)
+            .filter_map(|track| still_until(&track.events, beat))
+            .min()
+    }
+
+    /// Non-overlapping half-open beat intervals in which the judgment pose may be interpolating. A later event on
+    /// the same track takes over even before its predecessor ends. Zero-length jumps are left out because no
+    /// intermediate samples are needed. A child includes its parents' motion, using the same tracks as
+    /// [`Self::judge_pose_still_until`].
+    ///
+    /// Sorts the moving events once per call. Cache the result when checking many notes on the same line.
+    #[must_use]
+    pub fn judge_motion_spans(&self, index: usize) -> Vec<(Rational, Rational)> {
+        let mut spans = Vec::new();
+        for track in self.judge_tracks(index) {
+            for (i, (event, from, to)) in track.events.iter().enumerate() {
+                let end = track
+                    .events
+                    .get(i + 1)
+                    .map_or(event.end, |next| next.0.start.min(event.end));
+                if event.start < end && interpolates(event, *from, *to) {
+                    spans.push((event.start, end));
+                }
+            }
         }
-        until
+        spans.sort_unstable();
+        let mut merged: Vec<(Rational, Rational)> = Vec::new();
+        for (start, end) in spans {
+            if let Some(last) = merged.last_mut()
+                && start <= last.1
+            {
+                last.1 = last.1.max(end);
+            } else {
+                merged.push((start, end));
+            }
+        }
+        merged
+    }
+
+    fn judge_tracks(&self, index: usize) -> impl Iterator<Item = &OwnedTrack> {
+        std::iter::successors(Some(index), |&i| {
+            self.tracks.get(i)?.parent.filter(|&parent| parent != i)
+        })
+        .take(MAX_PARENT_DEPTH + 1)
+        .map_while(|i| self.tracks.get(i))
+        .flat_map(|line| line.judged.as_ref().unwrap_or(&line.drawn).tracks())
     }
 
     fn pose_at_depth(&self, index: usize, beat: Rational, inputs: Inputs, judged: bool, depth: usize) -> LinePose {
@@ -1055,6 +1085,46 @@ mod tests {
         assert_eq!(poser.judge_pose_still_until(1, beat(15)), Some(beat(30)));
         assert_eq!(poser.judge_pose_still_until(2, beat(0)), None);
         assert_eq!(poser.judge_pose(1, beat(15)), poser.judge_pose(1, beat(29)));
+    }
+
+    #[test]
+    fn motion_spans_merge_judged_layers_and_respect_track_takeover() {
+        let moving = |start, end| event(start, end, 0.0, 1.0, EasingCurve::Linear);
+        let mut parent = line(
+            1,
+            vec![EventLayer {
+                rotate: vec![moving(0, 50)],
+                ..EventLayer::default()
+            }],
+        );
+        parent.judge_layers = Some(vec![EventLayer {
+            move_x: vec![
+                moving(2, 12),
+                event(4, 14, 1.0, 1.0, EasingCurve::Linear),
+                moving(15, 15),
+            ],
+            ..EventLayer::default()
+        }]);
+        let mut child = line(
+            2,
+            vec![EventLayer {
+                move_y: vec![moving(1, 3), moving(8, 10)],
+                rotate: vec![moving(4, 6), moving(7, 9)],
+                ..EventLayer::default()
+            }],
+        );
+        child.parent = Some(ObjectId(1));
+        let poser = Poser::new(&LinePlayfield {
+            lines: vec![parent, child],
+            ..LinePlayfield::default()
+        });
+        assert_eq!(poser.judge_motion_spans(0), [(beat(2), beat(4))]);
+        assert_eq!(poser.judge_motion_spans(1), [(beat(1), beat(6)), (beat(7), beat(10))]);
+        assert!(poser.judge_motion_spans(2).is_empty());
+        for at in 0..16 {
+            let in_motion = (1..6).contains(&at) || (7..10).contains(&at);
+            assert_eq!(poser.judge_pose_still_until(1, beat(at)) == Some(beat(at)), in_motion);
+        }
     }
 
     #[test]

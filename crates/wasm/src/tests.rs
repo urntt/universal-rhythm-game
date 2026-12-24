@@ -888,7 +888,8 @@ fn line_charts_give_a_touch_judge() {
     let auto = lines
         .touch_judge(None, 1.0, None)
         .expect("the judge is made")
-        .auto_touches();
+        .auto_touches()
+        .expect("complete replay");
     let mut played = lines.touch_judge(None, 1.0, None).expect("the judge is made");
     urg_gameplay::replay::play_touches(&mut played, &auto).expect("the touches play");
     played.finish();
@@ -1019,7 +1020,7 @@ fn ring_charts_give_a_touch_judge() {
         .ring_touch_judge(None, 1.0, None, None, RingRules::default(), Some(0.1))
         .expect("a judge");
     assert!((judge.finger_radius() - 0.1).abs() < 1e-12);
-    let auto = judge.auto_touches();
+    let auto = judge.auto_touches().expect("complete replay");
     urg_gameplay::replay::play_touches(&mut judge, &auto).expect("the touches play");
     judge.finish();
     assert_eq!(judge.judgments().len(), judge.key_judge().part_count());
@@ -1036,7 +1037,7 @@ fn ring_charts_give_a_touch_judge() {
     let mut judge = features
         .ring_touch_judge(None, 1.0, None, None, RingRules::default(), None)
         .expect("a judge");
-    let auto = judge.auto_touches();
+    let auto = judge.auto_touches().expect("complete replay");
     urg_gameplay::replay::play_touches(&mut judge, &auto).expect("the touches play");
     judge.finish();
     assert_eq!(judge.judgments().len(), judge.key_judge().part_count());
@@ -1680,7 +1681,11 @@ fn converted_slides_are_graded_from_their_check_points() {
     ));
 
     // Auto play's touches on the converted chart hit every check point, so the source scores in full.
-    let auto = lines.touch_judge(None, 1.0, None).expect("a judge").auto_touches();
+    let auto = lines
+        .touch_judge(None, 1.0, None)
+        .expect("a judge")
+        .auto_touches()
+        .expect("complete replay");
     let mut touched = lines.touch_judge(None, 1.0, None).expect("a judge");
     urg_gameplay::replay::play_touches(&mut touched, &auto).expect("the touches play");
     touched.finish();

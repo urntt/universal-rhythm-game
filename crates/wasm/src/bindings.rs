@@ -3897,7 +3897,8 @@ impl TouchJudge {
     /// to [`TouchJudge::replay`] on a new judge of the same chart at the same rate.
     #[wasm_bindgen(js_name = autoTouches)]
     pub fn auto_touches(&self) -> Result<String, JsError> {
-        serde_json::to_string(&self.judge.auto_touches()).map_err(|error| js_error(&error.into()))
+        let auto = self.judge.auto_touches().map_err(|error| js_error(&error.into()))?;
+        serde_json::to_string(&auto).map_err(|error| js_error(&error.into()))
     }
 
     /// The touches of `autoTouches()` with each touch moved as a whole by a random offset of normal spread `spread`
@@ -3905,7 +3906,8 @@ impl TouchJudge {
     /// person. A spread that is not a finite number above zero moves nothing.
     #[wasm_bindgen(js_name = humanTouches)]
     pub fn human_touches(&self, seed: u32, spread: f64) -> Result<String, JsError> {
-        let touches = urg_gameplay::replay::humanize_touches(&self.judge.auto_touches(), u64::from(seed), spread);
+        let auto = self.judge.auto_touches().map_err(|error| js_error(&error.into()))?;
+        let touches = urg_gameplay::replay::humanize_touches(&auto, u64::from(seed), spread);
         serde_json::to_string(&touches).map_err(|error| js_error(&error.into()))
     }
 
@@ -4256,14 +4258,16 @@ impl RingTouchJudge {
     /// their path. Pass them to [`RingTouchJudge::replay`] on a new judge of the same chart at the same rate.
     #[wasm_bindgen(js_name = autoTouches)]
     pub fn auto_touches(&self) -> Result<String, JsError> {
-        serde_json::to_string(&self.judge.auto_touches()).map_err(|error| js_error(&error.into()))
+        let auto = self.judge.auto_touches().map_err(|error| js_error(&error.into()))?;
+        serde_json::to_string(&auto).map_err(|error| js_error(&error.into()))
     }
 
     /// The touches of `autoTouches()` with each touch moved as a whole by a random offset of normal spread `spread`
     /// song seconds, picked from `seed`, as `touchJudge`'s `humanTouches` gives them.
     #[wasm_bindgen(js_name = humanTouches)]
     pub fn human_touches(&self, seed: u32, spread: f64) -> Result<String, JsError> {
-        let touches = urg_gameplay::replay::humanize_touches(&self.judge.auto_touches(), u64::from(seed), spread);
+        let auto = self.judge.auto_touches().map_err(|error| js_error(&error.into()))?;
+        let touches = urg_gameplay::replay::humanize_touches(&auto, u64::from(seed), spread);
         serde_json::to_string(&touches).map_err(|error| js_error(&error.into()))
     }
 
