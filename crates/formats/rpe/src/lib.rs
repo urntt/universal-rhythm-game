@@ -620,10 +620,21 @@ impl ChartFormat for Rpe {
 
         let (tempo, tempo_fields) = importer.tempo(take(&mut root, "BPMList"))?;
 
-        let offset_ms = take(&mut meta, "offset").and_then(|v| v.as_f64()).unwrap_or(0.0);
-        let offset = Rational::from_f64_decimal(offset_ms)
-            .and_then(|ms| ms.checked_div(Rational::from_integer(1000)))
-            .unwrap_or(Rational::ZERO);
+        let offset = match take(&mut meta, "offset") {
+            None => Rational::ZERO,
+            Some(value) => value
+                .as_f64()
+                .and_then(|ms| Rational::from_f64_decimal(ms).ok())
+                .and_then(|ms| ms.checked_div(Rational::from_integer(1000)).ok())
+                .unwrap_or_else(|| {
+                    importer.warn(
+                        "rpe.invalid_offset",
+                        "invalid millisecond offset; using zero",
+                        "META.offset",
+                    );
+                    Rational::ZERO
+                }),
+        };
 
         let mut document = Document::new();
         document.metadata.title = take_string(&mut meta, "name");
@@ -957,14 +968,30 @@ impl ChartFormat for Rpe {
             .tempo
             .changes()
             .iter()
-            .map(|change| {
+            .enumerate()
+            .map(|(index, change)| {
                 let mut entry = saved
                     .get("tempo")
                     .and_then(|tempo| tempo.get(change.beat.to_string()))
                     .and_then(Value::as_object)
                     .cloned()
                     .unwrap_or_default();
-                entry.insert("bpm".into(), f64_value(change.bpm.to_f64()));
+                // Compare with the decimal the reader reconstructs. Binary representation alone would
+                // incorrectly flag ordinary decimal tempos such as 123.45.
+                let bpm = change.bpm.to_f64();
+                if Rational::from_f64_decimal(bpm) != Ok(change.bpm) {
+                    diagnostics.push(
+                        Diagnostic::warning(
+                            "rpe.export.bpm_rounded",
+                            format!(
+                                "tempo at beat {} was rounded from {} to {bpm} BPM",
+                                change.beat, change.bpm
+                            ),
+                        )
+                        .at(Location::Path(format!("BPMList[{index}].bpm"))),
+                    );
+                }
+                entry.insert("bpm".into(), f64_value(bpm));
                 entry.insert("startTime".into(), triples.write(change.beat));
                 Value::Object(entry)
             })
@@ -991,10 +1018,13 @@ impl ChartFormat for Rpe {
         let offset = chart.timing.offset;
         let (millis, encoded) = fit_offset(offset)?;
         if encoded != offset {
-            diagnostics.push(Diagnostic::warning(
-                "rpe.export.offset_rounded",
-                format!("the chart offset was rounded from {offset} s to {millis} ms for RPE"),
-            ));
+            diagnostics.push(
+                Diagnostic::warning(
+                    "rpe.export.offset_rounded",
+                    format!("the chart offset was rounded from {offset} s to {millis} ms for RPE"),
+                )
+                .at(Location::Path("META.offset".into())),
+            );
         }
         meta.insert("offset".into(), Value::from(millis));
         meta.insert("song".into(), Value::String(resource_path(&chart.music)));
@@ -1450,6 +1480,20 @@ mod tests {
         assert_eq!(layers[2]["alphaEvents"][0]["start"].as_f64(), Some(102.0));
         assert_eq!(layers[2]["custom"], 3);
         assert_eq!(Rpe.import(&result.bytes).unwrap().document, first);
+    }
+
+    #[test]
+    fn invalid_offsets_are_reported_at_meta_instead_of_silently_changing_timing() {
+        for value in [r#""later""#, "1e-70"] {
+            let source = SAMPLE.replace("-25, \"song\"", &format!("{value}, \"song\""));
+            let input = Rpe.import(source.as_bytes()).unwrap();
+            assert_eq!(input.document.charts[0].timing.offset, Rational::ZERO);
+            let warning = input.diagnostics.iter().find(|d| d.code == "rpe.invalid_offset");
+            assert_eq!(
+                warning.and_then(|d| d.location.as_ref()),
+                Some(&Location::Path("META.offset".into()))
+            );
+        }
     }
 
     #[test]

@@ -73,14 +73,14 @@ Simai 的拍号和说明请分行写。例如先写 `||s7/8`，下一行再写 `
 
 如果想用同一批样谱比较不同播放器，可以[生成离线核对包](compatibility/player-checks.md#生成核对包)。打开包里的 `index.html`，选择导出格式和拍位。左声道标记节拍，右声道标记原谱的真实音符起点。两张图都由 URG 绘制。请把 `out/` 里的谱面包或完整曲目文件夹交给对应播放器，实测后再填写结果。页面只在本机保存记录，关闭前建议导出 JSON 备份。
 
-**把 Simai 谱面转成 RPE，并用浏览器查看报告。** 终端会逐项列出变化，最后一行是汇总，`report.html` 里有同样的内容和原谱中的位置：
+**把 Simai 谱面转成 RPE，并用浏览器查看报告。** 终端和 HTML 报告逐项列出原谱位置，并按诊断代码汇总近似、丢失和外观变化。JSON 报告的 `by_code` 提供相同的分类计数。一条音符可能有多处变化。
 
 ```bash
 urg convert tests/samples/simai/features --to rpe -o rpe-out --report report.html
 # Converted 32 object(s) into 125: 21 exact, 9 approximated, 2 lost, 1 cosmetic change(s).
 ```
 
-**只在能准确转换时才写出。** 加 `--strategy strict` 后，第一处需要近似的内容会让转换停止，退出码为 1，不写任何文件：
+**只在能准确转换时才写出。** `--strategy strict` 检查玩法映射和最终编码。遇到已识别的玩法丢失或时序近似时退出码为 1，不写出谱面或报告。`--json` 保留具体诊断代码和可用的位置。比如独立 RPE 要把偏移取整到毫秒，PEZ 则可以在 `info.yml` 保存余数。只影响外观的变化和缺少素材的提示不会触发严格停止。
 
 ```bash
 urg convert tests/samples/simai/features --to rpe -o rpe-out --strategy strict
@@ -212,7 +212,7 @@ urg stress --playfield lines --lines 200 --moves-per-beat 4 --notes-per-second 6
 用命令行工具（CLI）批量转换谱面时，可以先检查转换结果。直接预览原谱无需转换。
 
 1. **选择文件。** 指定目录或通配符，按需包含子目录。选择目标格式和转换预设。
-2. **运行预演（Dry Run）。** 在终端查看哪些音符、时序或演出会发生变化。预演不写入文件。例如，将 Simai 转为 RPE 时，可以先检查哪些 Slide 会被近似为多个 Drag。
+2. **运行预演（Dry Run）。** `--dry-run` 在终端列出逐项变化和位置，不写出文件。加 `--json` 时，每项任务的 `conversion` 给出统计，有玩法变化时 `changes` 列出详情。输入路径不存在或通配符无匹配时，默认记录该项失败并继续，`--fail-fast` 则在该项停止。
 3. **处理差异。** 希望遇到无法准确表达的内容就停止时，选“严格转换”。接受近似处理时，可以选“尽可能还原”。
 4. **执行转换。** 确认输出目录、文件命名和同名冲突处理方式，关闭预演后执行。可选择跳过出错文件并继续处理，或取消任务。需要留存结果时，导出 JSON 或 HTML 报告。
 
@@ -768,14 +768,14 @@ In a Simai song folder, both `maidata.txt` and `./maidata.txt` pick up the audio
 
 To compare the same samples across players, [build the offline player check kit](compatibility/player-checks.md#生成核对包) (in Chinese). Open `index.html` in the kit and select an export and a beat. The left channel marks beats and the right channel marks playable note starts in the original chart. URG renders both images. Open the package or complete song folder under `out/` in the target player before recording your observations. The page keeps records locally. Export a JSON backup before closing it.
 
-**Convert a Simai chart to RPE and read the report in a browser.** The terminal lists each change and ends with a summary; `report.html` holds the same entries with their places in the original chart:
+**Convert a Simai chart to RPE and read the report in a browser.** The terminal and HTML report list source locations and count approximations, losses and cosmetic changes by diagnostic code. JSON reports expose the same counts under `by_code`. One note can have several changes.
 
 ```bash
 urg convert tests/samples/simai/features --to rpe -o rpe-out --report report.html
 # Converted 32 object(s) into 125: 21 exact, 9 approximated, 2 lost, 1 cosmetic change(s).
 ```
 
-**Write the result only if nothing has to be approximated.** With `--strategy strict`, the first approximation stops the conversion with exit status 1, and nothing is written:
+**Check the conversion before writing.** `--strategy strict` checks both playfield mapping and final encoding. A detected gameplay loss or timing approximation stops the command with status 1 before writing the chart or report. `--json` keeps the specific diagnostic code and any available location. For example, standalone RPE rounds offsets to milliseconds, while PEZ can store the remainder in `info.yml`. Cosmetic changes and missing media warnings alone do not stop strict conversion.
 
 ```bash
 urg convert tests/samples/simai/features --to rpe -o rpe-out --strategy strict
@@ -907,7 +907,7 @@ To create a separate chart in another format, open the conversion page on deskto
 Use the command-line tool (CLI) to check a batch conversion before writing files. You can preview the original charts directly without converting them.
 
 1. **Select the files.** Specify a directory or wildcard pattern. Include subdirectories if needed. Choose the target format and a conversion preset.
-2. **Run a dry run.** Check the terminal for changes to notes, timing, or effects. A dry run writes no files. For example, when converting Simai to RPE, check which Slides would become sequences of Drags.
+2. **Preview the batch.** `--dry-run` lists individual changes and locations without writing files. With `--json`, each job has counts in `conversion` and details in `changes` when playfield changes occur. A missing path or unmatched pattern counts as a failed job. Processing continues by default and stops at that job with `--fail-fast`.
 3. **Review the differences.** Choose strict conversion to stop when the target format cannot represent something accurately. If approximations are acceptable, you can choose best-effort conversion.
 4. **Convert the files.** Confirm the output directory, naming pattern, and how to handle name conflicts. Turn off the dry run and start the conversion. You can skip failed files and continue or cancel the task. Export a JSON or HTML report to keep a record.
 

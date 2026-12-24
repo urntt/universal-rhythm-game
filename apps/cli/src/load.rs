@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
+use urg_converter::Strategy;
 use urg_core::Diagnostic;
 use urg_format_ma2::Ma2;
 use urg_format_pbc::Pbc;
@@ -810,6 +811,7 @@ pub struct ChartFile {
 /// Dry runs check all names and run each adapter without writing.
 pub fn plan_chart_folder(
     loaded: &Loaded,
+    strategy: Strategy,
     document: &Document,
     format: Format,
     dry_run: bool,
@@ -825,10 +827,19 @@ pub fn plan_chart_folder(
     let mut generated = Vec::with_capacity(charts.len());
     for ChartFile { chart, name } in charts {
         let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
+        strategy.check_export(&exported.diagnostics)?;
         diagnostics.extend(exported.diagnostics);
         generated.push((name, if dry_run { Vec::new() } else { exported.bytes }));
     }
     Song::plan(loaded, document, generated, &names, diagnostics)
+}
+
+/// Options shared by file, folder and archive writers. Only conversions can request strict encoding.
+#[derive(Default)]
+pub struct WriteOptions {
+    pub chart: Option<String>,
+    pub source: Option<Document>,
+    pub strategy: Strategy,
 }
 
 /// Writes a document in `format` to `output`. A path ending in `.urc`, `.json` or `.txt` is a single file; `-` is
@@ -839,8 +850,7 @@ pub fn save(
     document: &Document,
     destination: Destination,
     output: &Path,
-    chart: Option<String>,
-    source: Option<Document>,
+    write: WriteOptions,
 ) -> Result<Vec<Diagnostic>> {
     let format = destination.to;
     if format == Format::Pez {
@@ -848,15 +858,15 @@ pub fn save(
             loaded,
             document,
             output,
-            chart,
-            source,
+            write,
             destination.pez_format.unwrap_or_default(),
             false,
         );
     }
     if format == Format::Adx {
-        return save_adx(loaded, document, output, chart, source, false);
+        return save_adx(loaded, document, output, write, false);
     }
+    let WriteOptions { chart, strategy, .. } = write;
     let options = urg_urc::ExportOptions { chart };
     let urc = (format == Format::Urc)
         .then(|| options.urc_document(document))
@@ -868,6 +878,7 @@ pub fn save(
             None => package::document_to_json(document)?,
             Some(adapter) => {
                 let exported = adapter.export(document, &options)?;
+                strategy.check_export(&exported.diagnostics)?;
                 diagnostics.extend(exported.diagnostics);
                 exported.bytes
             }
@@ -921,6 +932,7 @@ pub fn save(
             if is_file {
                 let adapter = format.adapter().context("no adapter")?;
                 let exported = adapter.export(document, &options)?;
+                strategy.check_export(&exported.diagnostics)?;
                 diagnostics.extend(exported.diagnostics);
                 FileTarget::check(output, loaded)?
                     .stage(true)?
@@ -930,7 +942,7 @@ pub fn save(
                     chart: options.chart,
                     name: destination.chart_file().to_owned(),
                 };
-                plan_chart_folder(loaded, document, format, false, vec![file], &mut diagnostics)?.folder(
+                plan_chart_folder(loaded, strategy, document, format, false, vec![file], &mut diagnostics)?.folder(
                     &SourceFiles::for_chart(loaded)?,
                     output,
                     false,
@@ -946,12 +958,17 @@ pub fn save_pez(
     loaded: &Loaded,
     document: &Document,
     output: &Path,
-    chart: Option<String>,
-    source: Option<Document>,
+    write: WriteOptions,
     encoding: urg_format_pez::ChartEncoding,
     dry_run: bool,
 ) -> Result<Vec<Diagnostic>> {
+    let WriteOptions {
+        chart,
+        source,
+        strategy,
+    } = write;
     let exported = urg_format_pez::export_with_encoding(document, &urg_urc::ExportOptions { chart }, encoding)?;
+    strategy.check_export(&exported.diagnostics)?;
     let mut diagnostics = exported.diagnostics;
     let mut generated = vec![
         (encoding.chart_file().to_owned(), exported.chart),
@@ -981,11 +998,16 @@ pub fn save_adx(
     loaded: &Loaded,
     document: &Document,
     output: &Path,
-    chart: Option<String>,
-    source: Option<Document>,
+    write: WriteOptions,
     dry_run: bool,
 ) -> Result<Vec<Diagnostic>> {
+    let WriteOptions {
+        chart,
+        source,
+        strategy,
+    } = write;
     let exported = urg_format_adx::export(document, &urg_urc::ExportOptions { chart })?;
+    strategy.check_export(&exported.diagnostics)?;
     let mut diagnostics = exported.diagnostics;
     let mut generated = vec![(urg_format_simai::folder::CHART_FILE.to_owned(), exported.maidata)];
     if let Some(source) = source {

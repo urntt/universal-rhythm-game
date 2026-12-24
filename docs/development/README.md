@@ -1,5 +1,7 @@
 # 开发指南
 
+准备发布预览版时，先核对 [M2 逐项验收记录](m2-review.md)，再检查本次候选版本的产物。
+
 本页记录在干净的工作副本中验证过的开发命令。验证环境：Linux x86_64，Rust 1.97.0（stable）和 1.88.0（最低支持版本）。
 
 ## 准备工具链
@@ -38,6 +40,17 @@ CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式�
 文档和代码风格测试共用[工作区扫描规则](../../tests/src/lib.rs)。扫描时不跟随符号链接，跳过根目录下的 `temp/`、`dist/` 和网页示例的 `crates/wasm/examples/worker/pkg/`，以及各级 `target/`、`.git/`、`node_modules/` 和 `corpus/`。风格测试还跳过 `schemas/`，检查的[源码类型](../../tests/tests/style.rs)包括手写的 Python、Shell、HTML、CSS 和 Handlebars 文件。
 
 如果安全软件拦截构建产物，请暂停运行相关文件，按[安全软件告警排查](security-alerts.md)核对文件、工具链与构建阶段。
+
+## 验证独立 Rust 库
+
+在干净的工作副本中执行。已在 Windows x64、Rust 1.100.1 和 Python 3.14.3 上验证。第一步准备锁定的依赖，第二步在离线状态下运行，不需要发布权限。
+
+```powershell
+cargo fetch --locked
+python -B tools/check_rust_packages.py
+```
+
+[验证脚本](../../tools/check_rust_packages.py) 将 `crates/` 下的库分别打包。由于库之间尚不能通过公开注册表解析，脚本在独立项目里用原工作区的锁文件和本地解包的库解析依赖。它会编译归档中的源码，并[从外部调用 API](../../tools/rust_consumer.rs) 修改音符、撤销、重做、严格转换和重新读取。此检查不更改 `publish` 配置，也不验证注册表名称或发布权限。
 
 ## 网页转换示例
 
@@ -223,6 +236,8 @@ git diff --cached --check
 ```
 
 ## 发布 CLI
+
+macOS 发布任务安装与当前 Rust 工具链配套的 `llvm-tools-preview`。如果编译日志显示 `rust-objcopy` 找不到 `libLLVM.dylib`，链接后的程序可能残留本机路径。补齐该工具链的 LLVM 组件，换用新的目标目录重新构建，以免复用清理调试信息失败的程序。路径检查仍失败时，继续检查程序和许可文件，不要发布该包。
 
 `.github/workflows/release.yml` 为以下目标构建预编译的 `urg`：`x86_64` 与 `aarch64` 的 `unknown-linux-musl`（静态链接，不依赖系统 glibc 版本）、`pc-windows-msvc` 和 `apple-darwin`。每个压缩包含程序、`LICENSE-MIT.txt`、`LICENSE-APACHE.txt`、`README.txt`，以及用 `cargo-about` 按 `about.toml` 生成的 `THIRD-PARTY-LICENSES.html`（编译进程序的每个依赖的许可证）。打包入口 `apps/cli/release/package.sh` 调用仅使用 Python 标准库的 `package.py`。打包脚本直接用锁定的依赖编译指定目标，读取 Cargo 报告的目标目录，逐个读取上述五个文件并验证归档内的路径、类型、权限和字节。归档校验通过后，先备份并替换包内 CLI 的 SHA-256 摘要，再替换压缩包。第二步出错时会尝试恢复原摘要。两个文件无法一次原子替换，若被强制中断、发生并发写入或提示回滚失败，请重建并再次核对（D431）。构建工作流只上传指定归档和对应摘要。摘要有助于判断文件是否相同，无法代替代码签名或恶意软件分析。
 

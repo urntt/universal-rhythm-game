@@ -191,8 +191,14 @@ class ReleasePackage(unittest.TestCase):
             for name, codec in [("urg", "utf-8"), ("urg", "utf-16-le"), ("README.txt", "utf-8")]:
                 with self.subTest(name=name, codec=codec):
                     files[name] = str(self.root / "source.rs").encode(codec)
-                    with self.assertRaisesRegex(ValueError, "Local path remains"):
+                    with self.assertRaisesRegex(ValueError, "Local path remains") as caught:
                         package.build(target)
+                    self.assertNotIn(str(self.root), str(caught.exception))
+                    if name == "urg":
+                        self.assertIn("llvm-tools-preview", str(caught.exception))
+                        self.assertIn("rust-objcopy", str(caught.exception))
+                    else:
+                        self.assertNotIn("rust-objcopy", str(caught.exception))
                     self.assertEqual(output.read_bytes(), b"old archive")
                     self.assertEqual(list(dist.iterdir()), [output])
                     files[name] = self.files[name]

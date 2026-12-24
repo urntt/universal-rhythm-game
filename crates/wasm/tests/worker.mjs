@@ -89,6 +89,7 @@ export function checkWorker(urg, simai, rpe) {
     fails({ ...single, options: strict }, /strict conversion stopped/);
     const basic = run(single);
     assert.equal(basic.report.summary.source_objects, 1);
+    assert.equal(basic.report.by_code["convert.break_lost"].lost, 1);
     assert.equal(run({ ...frame, chart: "remaster" }).right, undefined);
     const exact = run({ ...single, chart: "remaster", options: strict, readback: true });
     assert.equal(exact.report.summary.source_objects, 2);

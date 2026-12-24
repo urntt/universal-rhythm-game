@@ -98,6 +98,26 @@ fn reports_point_back_into_the_source_text() {
 }
 
 #[test]
+fn strict_encoding_uses_the_final_package_precision() -> Result<(), ApiError> {
+    let input = Chart::read(b"&first=0.1235\n&inote_2=(120){4}1,2,E\n", Some(Format::Simai))?;
+    let (strict, _) = input.convert(Target::Lines, &Options::from(Strategy::Strict))?;
+    assert!(matches!(
+        strict.export(Format::Rpe, None),
+        Err(ApiError::Conversion(ConversionError::NotExact(entry)))
+            if entry.diagnostic.code == "rpe.export.offset_rounded"
+    ));
+    let (bytes, _) = strict.export(Format::Pez, None)?;
+    let read = Chart::read(&bytes, Some(Format::Pez))?;
+    assert_eq!(
+        read.document().charts[0].timing.offset,
+        input.document().charts[0].timing.offset
+    );
+    let (permissive, _) = input.convert(Target::Lines, &Options::default())?;
+    assert!(permissive.export(Format::Rpe, None).is_ok());
+    Ok(())
+}
+
+#[test]
 fn strict_conversion_stops() {
     let chart = Chart::read(SIMAI, None).expect("the Simai sample reads");
     let strict = Options::from(Strategy::Strict);

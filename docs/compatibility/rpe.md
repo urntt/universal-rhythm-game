@@ -1,6 +1,6 @@
 # RPE 兼容说明
 
-> 状态：M1，对应 `urg-format-rpe` 0.1.0-alpha.1。语义参考 Phira 的读取行为，只参考行为，不使用其代码。
+> 状态：M2 预览验收，对应 `urg-format-rpe` 0.1.0-alpha.1。语义参考 Phira 的读取行为，只参考行为，不使用其代码。
 
 ## 读取范围
 
@@ -63,6 +63,7 @@ URG 保留根对象、`META`、有效 BPM 条目、判定线、事件层、`exte
 | `rpe.missing_meta` / `rpe.missing_bpm` / `rpe.missing_lines` | 警告 | 缺少必要部分，按默认值继续 |
 | `rpe.late_first_bpm` | 警告 | 第一个 BPM 不在第 0 拍，指出排序前的源位置 |
 | `rpe.duplicate_bpm` | 警告 | 该拍位已有有效 BPM，跳过后来的重复条目 |
+| `rpe.invalid_offset` | 警告 | `META.offset` 存在但无法换算为秒，按零偏移读入。省略该字段时不警告 |
 | `rpe.invalid_bpm` / `rpe.invalid_time` / `rpe.invalid_event` / `rpe.invalid_event_value` | 警告 | 数值无法读取，跳过该项 |
 | `rpe.invalid_line` / `rpe.invalid_note` / `rpe.invalid_father` | 警告 | 判定线、音符或父线引用无效 |
 | `rpe.unknown_easing` / `rpe.unknown_note_type` | 警告 | 未知的缓动或音符类型 |
@@ -71,6 +72,7 @@ URG 保留根对象、`META`、有效 BPM 条目、判定线、事件层、`exte
 | `rpe.invalid_utf8` / `rpe.invalid_utf16` | 警告 | 谱面既不是有效的 UTF-8，也不能按 GBK 或 Shift-JIS 读取（或以 BOM 开头却不是有效的 UTF-16）；无效字节被替换后照常读取 |
 | `rpe.export.canvas_size` | 警告 | 画布不是 1350×900，坐标未缩放 |
 | `rpe.export.line_length` | 警告 | 判定线长度不是 4000 个单位，RPE 无法记录 |
+| `rpe.export.bpm_rounded` | 警告 | BPM 写成 JSON 数字后无法精确读回，列出拍位、原值、写出值和 `BPMList` 位置 |
 | `rpe.export.beat_rounded` | 警告 | 有拍位超出 Phira 能读的 32 位分数，已取整 |
 | `rpe.export.offset_rounded` | 警告 | 谱面偏移已取到最近的整数毫秒，附原值和写出值 |
 | `rpe.export.alpha_rounded` | 警告 | 有音符透明度取到最近整数，附音符数 |

@@ -26,7 +26,7 @@ use urg_converter::{Options, Report, Target};
 use urg_core::{Diagnostic, Severity};
 use urg_urc::{FormatError, package, source::SourcePolicy};
 
-use crate::load::{Destination, Format, Loaded, describe_path, is_stdio, load, load_level, save};
+use crate::load::{Destination, Format, Loaded, WriteOptions, describe_path, is_stdio, load, load_level, save};
 use crate::naming::NameTemplate;
 
 #[derive(Debug, Parser)]
@@ -859,8 +859,8 @@ fn finish(cli: &Cli, diagnostics: &[Diagnostic], report: Option<&Report>, output
     Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
-fn print_report(report: &Report) {
-    for entry in &report.entries {
+fn print_changes(entries: &[urg_converter::ReportEntry]) {
+    for entry in entries {
         let produced = if entry.produced.is_empty() {
             String::new()
         } else {
@@ -869,6 +869,16 @@ fn print_report(report: &Report) {
         };
         eprintln!("{}{produced}", entry.diagnostic);
     }
+    for (code, counts) in urg_converter::changes_by_code(entries) {
+        eprintln!(
+            "    {code}: {} approximated, {} lost, {} cosmetic",
+            counts.approximated, counts.lost, counts.cosmetic
+        );
+    }
+}
+
+fn print_report(report: &Report) {
+    print_changes(&report.entries);
     let summary = &report.summary;
     if summary.source_objects == 0 && summary.target_objects == 0 {
         return;
@@ -1302,7 +1312,13 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             check_output(cli, output)?;
             let loaded = read.load(input)?;
             let mut diagnostics = loaded.diagnostics.clone();
-            diagnostics.extend(save(&loaded, &loaded.document, Destination::URC, output, None, None)?);
+            diagnostics.extend(save(
+                &loaded,
+                &loaded.document,
+                Destination::URC,
+                output,
+                WriteOptions::default(),
+            )?);
             finish(cli, &diagnostics, None, Some(output.display().to_string()))
         }
         Command::Export {
@@ -1320,8 +1336,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 &loaded.document,
                 *destination,
                 output,
-                chart.clone(),
-                None,
+                WriteOptions {
+                    chart: chart.clone(),
+                    ..Default::default()
+                },
             )?);
             finish(cli, &diagnostics, None, Some(output.display().to_string()))
         }
@@ -1342,6 +1360,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             let mut loaded = read.load(input)?;
             let settings = conversion.settings(None, None)?;
+            let options = settings.options();
             let Adapted {
                 original,
                 report: converted,
@@ -1350,7 +1369,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 &mut loaded,
                 destination.to,
                 *playfield,
-                &settings.options(),
+                &options,
                 *keep_source,
                 chart.as_deref(),
                 convert_written_charts(destination.to, false),
@@ -1378,8 +1397,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 &loaded.document,
                 *destination,
                 output,
-                selected,
-                original,
+                WriteOptions {
+                    chart: selected,
+                    source: original,
+                    strategy: options.strategy,
+                },
             )?);
             if let (Some(pending), Some((target, report))) = (pending, &converted) {
                 write_report(pending, input, *target, report, &diagnostics)?;
@@ -1446,7 +1468,13 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 seed: *seed,
             };
             let loaded = load::generated(urg_editor::stress::stress(&settings)?);
-            let diagnostics = save(&loaded, &loaded.document, Destination::URC, output, None, None)?;
+            let diagnostics = save(
+                &loaded,
+                &loaded.document,
+                Destination::URC,
+                output,
+                WriteOptions::default(),
+            )?;
             finish(cli, &diagnostics, None, Some(output.display().to_string()))
         }
         Command::Batch { command } => run_batch(cli, command),
@@ -1564,7 +1592,7 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
             fail_fast,
             fingers,
         } => {
-            let jobs = batch::discover(inputs, None, batch::Select::Charts)?;
+            let jobs = batch::discover(inputs, None, batch::Select::Charts);
             batch::run_jobs(&jobs, cli.json, *fail_fast, cancel, |job| {
                 batch::validate_job(job, *fingers, package.policy())
             })
@@ -1597,7 +1625,7 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
                 name: settings.name.clone().unwrap_or_default(),
                 keep_source: *keep_source,
             };
-            let jobs = batch::discover(inputs, Some(output), batch::Select::Charts)?;
+            let jobs = batch::discover(inputs, Some(output), batch::Select::Charts);
             let mut paths = batch::BatchPaths::new(
                 &jobs,
                 batch::Select::Charts,
@@ -1636,7 +1664,7 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
             } else {
                 batch::Select::UrcArchives
             };
-            let jobs = batch::discover(inputs, Some(output), select)?;
+            let jobs = batch::discover(inputs, Some(output), select);
             let mut paths =
                 batch::BatchPaths::new(&jobs, select, output, settings.existing, SourcePolicy::Restore, cancel)?;
             batch::run_jobs(&jobs, cli.json, *fail_fast, cancel, |job| {
@@ -1658,6 +1686,16 @@ fn run_batch(cli: &Cli, command: &BatchCommand) -> Result<ExitCode> {
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// Keep the code and source coordinates available to tools, including through contextual errors.
+fn strict_diagnostic(error: &anyhow::Error) -> Option<Diagnostic> {
+    let urg_converter::ConversionError::NotExact(entry) = error.downcast_ref()? else {
+        return None;
+    };
+    let mut diagnostic = entry.diagnostic.clone();
+    diagnostic.severity = Severity::Error;
+    Some(diagnostic)
 }
 
 fn check_output_folder(output: &Path) -> Result<()> {
@@ -1738,7 +1776,8 @@ fn run_cli() -> ExitCode {
                     eprintln!("{diagnostic}");
                 }
             } else if cli.json {
-                let diagnostic = Diagnostic::new(Severity::Error, "cli.failed", describe(&error));
+                let diagnostic =
+                    strict_diagnostic(&error).unwrap_or_else(|| Diagnostic::error("cli.failed", describe(&error)));
                 let outcome = Outcome {
                     ok: false,
                     diagnostics: std::slice::from_ref(&diagnostic),

@@ -45,9 +45,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      - name: Install the LLVM library used by rust-objcopy on macOS
+        if: runner.os == 'macOS'
+        run: rustup component add llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: release-v2-${{ matrix.target }}
       - name: Install musl tools
         if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools

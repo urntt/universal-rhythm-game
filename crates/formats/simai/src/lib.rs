@@ -116,10 +116,18 @@ fn push_line(out: &mut String, key: &str, value: &str) {
     out.push('&');
     out.push_str(key);
     out.push('=');
-    if value.contains(['\r', '\n']) {
-        out.push_str(&value.replace(['\r', '\n'], " "));
-    } else {
-        out.push_str(value);
+    // Preserve multi-line messages. An edited continuation that looks like a command must stay
+    // inside the value, including when whitespace precedes its ampersand (see maidata::split).
+    for (index, line) in value.split('\n').enumerate() {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if index != 0 {
+            out.push(if line.trim_start().starts_with('&') { ' ' } else { '\n' });
+        }
+        if line.contains('\r') {
+            out.push_str(&line.replace('\r', " "));
+        } else {
+            out.push_str(line);
+        }
     }
     out.push('\n');
 }
@@ -806,6 +814,23 @@ mod tests {
         assert!(plan.iter().all(|slot| slot.chart != "extra7"));
         let text = String::from_utf8(exported.bytes).unwrap();
         assert!(text.contains("&inote_7=") && !text.contains("&inote_8="), "{text}");
+    }
+
+    #[test]
+    fn multiline_messages_retain_line_breaks_and_repeated_commands() {
+        let text = "&title=Song\r\n&smsg=first\r\n  next\r\n\r\nlast\r\n&smsg=again\r\n&inote_2=(120){4}1,E\r\n";
+        let (original, written) = round_trip(text);
+        assert_eq!(written.metadata.extensions, original.metadata.extensions);
+    }
+
+    #[test]
+    fn edited_multiline_fields_cannot_add_a_difficulty() {
+        let mut document = Simai.import(SAMPLE.as_bytes()).unwrap().document;
+        document.metadata.title = "Song\r\n  &inote_1=(150){4}2,E\nnew line".into();
+        let bytes = Simai.export(&document, &ExportOptions::default()).unwrap().bytes;
+        let written = Simai.import(&bytes).unwrap().document;
+        assert_eq!(written.charts.len(), 2);
+        assert!(written.metadata.title.ends_with("\nnew line"));
     }
 
     #[test]

@@ -756,6 +756,8 @@ pub struct Chart {
     /// The document and its undo history.
     project: Project,
     source_map: SourceMap,
+    // Only a converted chart carries a policy for subsequent exports. Fresh reads start permissive.
+    strategy: urg_converter::Strategy,
     format: Format,
     diagnostics: Vec<Diagnostic>,
     package: Option<Package>,
@@ -879,6 +881,7 @@ impl Chart {
             return Ok(Self {
                 project: Project::new(output.document),
                 source_map: output.source_map,
+                strategy: Default::default(),
                 format,
                 diagnostics,
                 package: Some(Package { root, levels }),
@@ -913,6 +916,7 @@ impl Chart {
                 Ok(Self {
                     project: Project::new(output.document),
                     source_map: output.source_map,
+                    strategy: Default::default(),
                     format,
                     diagnostics: output.diagnostics,
                     package: None,
@@ -939,6 +943,7 @@ impl Chart {
         Self {
             project: Project::new(document),
             source_map: SourceMap::new(),
+            strategy: Default::default(),
             format: Format::Urc,
             diagnostics: Vec::new(),
             package: None,
@@ -1029,6 +1034,7 @@ impl Chart {
         Ok((
             Self {
                 files: self.files.clone(),
+                strategy: options.strategy,
                 ..Self::from_document(document)
             },
             report,
@@ -2478,7 +2484,8 @@ impl Chart {
     ///
     /// # Errors
     ///
-    /// Returns an error when no chart can be written in the format.
+    /// Returns an error when no chart can be written or a strict conversion would lose timing or gameplay
+    /// information during encoding.
     pub fn export(&self, format: Format, chart: Option<String>) -> Result<(Vec<u8>, Vec<Diagnostic>), ApiError> {
         self.export_with_source(format, chart, None)
     }
@@ -2505,6 +2512,7 @@ impl Chart {
             Format::Pez => self.export_pez(urg_format_pez::ChartEncoding::default(), options.chart, source),
             Format::Adx => {
                 let exported = urg_format_adx::export(self.document(), &options)?;
+                self.strategy.check_export(&exported.diagnostics)?;
                 let mut diagnostics = exported.diagnostics;
                 let folder = format!("{}/", exported.folder);
                 let mut entries = vec![(
@@ -2533,6 +2541,7 @@ impl Chart {
                 }
                 Some(adapter) => {
                     let output = adapter.export(self.document(), &options)?;
+                    self.strategy.check_export(&output.diagnostics)?;
                     Ok((output.bytes, output.diagnostics))
                 }
             },
@@ -2553,6 +2562,7 @@ impl Chart {
     ) -> Result<(Vec<u8>, Vec<Diagnostic>), ApiError> {
         let options = ExportOptions { chart };
         let exported = urg_format_pez::export_with_encoding(self.document(), &options, encoding)?;
+        self.strategy.check_export(&exported.diagnostics)?;
         let mut diagnostics = exported.diagnostics;
         let mut entries = vec![
             (encoding.chart_file().to_owned(), exported.chart.into()),

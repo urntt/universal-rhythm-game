@@ -79,6 +79,21 @@ pub fn render_file(report: &FileReport, page: &ReportPage<'_>) -> String {
             html.push_str("<p>No playfield changes were reported.</p>\n");
         }
     }
+    if !report.entries.is_empty() {
+        html.push_str("<h2>Changes by code</h2>\n<table>\n");
+        html.push_str("<tr><th>Code</th><th>Approximated</th><th>Lost</th><th>Cosmetic</th></tr>\n");
+        for (code, counts) in crate::changes_by_code(&report.entries) {
+            let _ = writeln!(
+                html,
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                escape(code),
+                counts.approximated,
+                counts.lost,
+                counts.cosmetic
+            );
+        }
+        html.push_str("</table>\n");
+    }
     for (kind, class, heading) in [
         (ChangeKind::Lost, "lost", "Lost"),
         (ChangeKind::Approximated, "approximated", "Approximated"),

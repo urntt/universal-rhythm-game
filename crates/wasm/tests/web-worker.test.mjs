@@ -101,6 +101,18 @@ for (const [kind, name, at, to] of [["simai", "maidata.txt", 6.33, "pez"], ["rpe
     });
 }
 
+test("strict mode checks the final encoding and accepts the preserved PEZ remainder", async (context) => {
+    const worker = client(start);
+    context.after(() => worker.close());
+    const bytes = new TextEncoder().encode("&first=0.1235\n&inote_2=(120){4}1,2,E\n");
+    await worker.run("open", { bytes });
+    const plan = { target: "lines", chart: "basic", options: { strategy: "strict" } };
+    await assert.rejects(worker.run("convert", { ...plan, to: "rpe" }), /rpe.export.offset_rounded/);
+    const result = await worker.run("convert", { ...plan, to: "pez", readback: true });
+    assert.ok(result.readback.ok);
+    assert.equal(result.readback.timing.after.judged, 2);
+});
+
 test("strict mode and reports follow the exported difficulties, not the readback choice", async (context) => {
     const worker = client(start);
     context.after(() => worker.close());

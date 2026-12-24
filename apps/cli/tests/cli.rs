@@ -7,6 +7,8 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
+#[path = "cli/preview.rs"]
+mod preview;
 #[path = "cli/selection.rs"]
 mod selection;
 #[path = "cli/timing.rs"]

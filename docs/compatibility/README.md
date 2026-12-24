@@ -162,6 +162,8 @@ PBC 读入后按判定线谱面处理，可写成 RPE、Phira 谱面包或 PBC�
 
 ## 测试样谱与结果
 
+参见 [M2 逐项验收记录](../development/m2-review.md)。常规功能的原格式往返、跨玩法映射、最终文件编码和真实播放器观察分别记录。
+
 - [`tests/samples/`](../../tests/samples/README.md) 中的边界样谱由贡献者手写，按 CC0-1.0 发布。`simai/features/`、`ma2/features/`、`rpe/features/`、`pec/features/`、`pgr/features/` 和 `pbc/features/` 覆盖上表的常规功能，`broken/` 用来确认损坏的文件只会报告问题。
 - 原格式往返由各格式适配器的单元测试和 `tests/tests/edit_round_trip.rs` 检查；跨玩法转换由 [`crates/converter/tests/cross.rs`](../../crates/converter/tests/cross.rs) 和 CLI 测试检查，见[跨玩法转换的验证](conversion.md#验证)。
 - 每次推送都在 Windows、Linux 和 macOS 上运行全部测试，结果见 GitHub Actions 的 CI 工作流。Fuzz 工作流每周用随机输入检查读取器不会崩溃。

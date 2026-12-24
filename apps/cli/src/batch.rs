@@ -14,8 +14,8 @@ use urg_urc::package::{self, DOCUMENT_FILE, UnpackLimits};
 use urg_urc::source::SourcePolicy;
 
 use crate::load::{
-    ChartFile, Destination, Format, Loaded, extension_of, has_extension, is_chart_json, is_pez_folder, load,
-    load_level, plan_chart_folder, save, simai_chart_in,
+    ChartFile, Destination, Format, Loaded, WriteOptions, extension_of, has_extension, is_chart_json, is_pez_folder,
+    load, load_level, plan_chart_folder, save, simai_chart_in,
 };
 use crate::naming::NameTemplate;
 use crate::output::{FileTarget, FolderPlan, SourceFiles, check_parents, entry_exists, path_key};
@@ -47,6 +47,19 @@ pub struct Job {
     /// For an AstroDX package with several levels, the level folder this job reads, such as `Song/`. Each level
     /// is a job of its own, named after its folder inside the package's name.
     pub level: Option<String>,
+    /// A bad input occupies its position in the queue so it obeys the same fail-fast and progress rules.
+    discovery_error: Option<String>,
+}
+
+impl Job {
+    fn invalid(input: &Path, message: String) -> Self {
+        Self {
+            input: input.to_owned(),
+            name: PathBuf::new(),
+            level: None,
+            discovery_error: Some(message),
+        }
+    }
 }
 
 /// What a search collects.
@@ -118,31 +131,43 @@ pub fn expand(inputs: &[PathBuf]) -> Result<Vec<PathBuf>> {
 /// Finds the jobs in the inputs. A file, or a folder that `select` takes, given directly is one job. Any other
 /// folder is searched recursively for what `select` takes. Hidden entries, symbolic links and `exclude` are not
 /// searched.
-pub fn discover(inputs: &[PathBuf], exclude: Option<&Path>, select: Select) -> Result<Vec<Job>> {
+pub fn discover(inputs: &[PathBuf], exclude: Option<&Path>, select: Select) -> Vec<Job> {
     let exclude = exclude.and_then(|path| fs::canonicalize(path).ok());
     let mut jobs = Vec::new();
-    for input in &expand(inputs)? {
-        let base = PathBuf::from(file_stem(input));
-        if input.is_dir() {
-            if select.takes_folder(input) {
-                jobs.push(Job {
-                    input: input.clone(),
-                    name: base,
-                    level: None,
-                });
+    for arg in inputs {
+        let expanded = match expand(std::slice::from_ref(arg)) {
+            Ok(paths) => paths,
+            Err(error) => {
+                jobs.push(Job::invalid(arg, describe(&error)));
+                continue;
+            }
+        };
+        for input in expanded {
+            let name = PathBuf::from(file_stem(&input));
+            if input.is_dir() {
+                if select.takes_folder(&input) {
+                    jobs.push(Job {
+                        input,
+                        name,
+                        level: None,
+                        discovery_error: None,
+                    });
+                } else if let Err(error) = walk(&input, Path::new(""), exclude.as_deref(), select, &mut jobs) {
+                    jobs.push(Job::invalid(&input, describe(&error)));
+                }
+            } else if !input.is_file() {
+                jobs.push(Job::invalid(&input, format!("{} does not exist", input.display())));
+            } else if select == Select::UrcFolders {
+                jobs.push(Job::invalid(
+                    &input,
+                    format!("{} is a file; batch pack takes URC folders", input.display()),
+                ));
             } else {
-                walk(input, Path::new(""), exclude.as_deref(), select, &mut jobs)?;
+                push_file(splits_levels(select), input, name, &mut jobs);
             }
-        } else if input.is_file() {
-            if select == Select::UrcFolders {
-                bail!("{} is a file; batch pack takes URC folders", input.display());
-            }
-            push_file(splits_levels(select), input.clone(), base, &mut jobs);
-        } else {
-            bail!("{} does not exist", input.display());
         }
     }
-    Ok(jobs)
+    jobs
 }
 
 /// Whether the files a search finds are charts, whose AstroDX packages split into one job per level.
@@ -163,6 +188,7 @@ fn push_file(split_levels: bool, input: PathBuf, name: PathBuf, jobs: &mut Vec<J
             input,
             name,
             level: None,
+            discovery_error: None,
         });
         return;
     }
@@ -170,6 +196,7 @@ fn push_file(split_levels: bool, input: PathBuf, name: PathBuf, jobs: &mut Vec<J
         let folder = level.trim_end_matches('/');
         jobs.push(Job {
             input: input.clone(),
+            discovery_error: None,
             name: if folder.is_empty() {
                 name.clone()
             } else {
@@ -237,9 +264,10 @@ fn walk(folder: &Path, relative: &Path, exclude: Option<&Path>, select: Select, 
                     input: path,
                     name: relative,
                     level: None,
+                    discovery_error: None,
                 });
-            } else {
-                walk(&path, &relative, exclude, select, jobs)?;
+            } else if let Err(error) = walk(&path, &relative, exclude, select, jobs) {
+                jobs.push(Job::invalid(&path, describe(&error)));
             }
         } else if kind.is_file() && select.takes_file(&path) {
             push_file(
@@ -291,6 +319,9 @@ pub struct JobResult {
     /// The conversion counts, when the gameplay style changed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversion: Option<Summary>,
+    /// Individual changes are available without writing a report in preview mode.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<urg_converter::ReportEntry>,
 }
 
 /// Counts over the whole batch.
@@ -395,7 +426,10 @@ pub fn run_jobs(
             totals.not_run = jobs.len() - index;
             break;
         }
-        let mut result = step(job);
+        let mut result = match &job.discovery_error {
+            Some(message) => failed(&job.input, None, &anyhow::Error::msg(message.clone())),
+            None => step(job),
+        };
         result.level.clone_from(&job.level);
         match result.status {
             Status::Written => totals.written += 1,
@@ -405,6 +439,8 @@ pub fn run_jobs(
         }
         if !quiet {
             print_job(index + 1, jobs.len(), &result);
+            // A long terminal preview can release each chart's details immediately.
+            result.changes = Vec::new();
         }
         let failed = result.status == Status::Failed;
         results.push(result);
@@ -448,9 +484,12 @@ fn print_job(number: usize, count: usize, result: &JobResult) {
     if let Some(error) = &result.error {
         eprintln!("    error: {error}");
     }
-    for diagnostic in &result.diagnostics {
-        eprintln!("    {diagnostic}");
+    if result.error.is_none() {
+        for diagnostic in &result.diagnostics {
+            eprintln!("    {diagnostic}");
+        }
     }
+    crate::print_changes(&result.changes);
     if let Some(summary) = &result.conversion
         && (summary.source_objects > 0 || summary.target_objects > 0)
     {
@@ -497,8 +536,9 @@ fn failed(input: &Path, output: Option<&Path>, error: &anyhow::Error) -> JobResu
         report: None,
         status: Status::Failed,
         error: Some(describe(error)),
-        diagnostics: Vec::new(),
+        diagnostics: crate::strict_diagnostic(error).into_iter().collect(),
         conversion: None,
+        changes: Vec::new(),
     }
 }
 
@@ -532,6 +572,7 @@ pub fn validate_job(job: &Job, fingers: Option<usize>, policy: SourcePolicy) -> 
         error: None,
         diagnostics,
         conversion: None,
+        changes: Vec::new(),
     }
 }
 
@@ -565,7 +606,7 @@ impl BatchPaths {
             if job.input.is_file() {
                 paths.inputs.add(&job.input)?;
             }
-            if jobs.len() < 2 || select == Select::UrcArchives {
+            if job.discovery_error.is_some() || jobs.len() < 2 || select == Select::UrcArchives {
                 continue;
             }
             // Archives are self-contained. Do not unpack them, or hold all loaded charts in memory, for preflight.
@@ -725,6 +766,7 @@ fn claim(
                         error: None,
                         diagnostics: Vec::new(),
                         conversion: None,
+                        changes: Vec::new(),
                     }));
                 }
                 Existing::Overwrite | Existing::Rename => {}
@@ -823,6 +865,11 @@ fn convert_one(
         .map(|report| report.stage(settings.existing == Existing::Overwrite))
         .transpose()?;
     let destination = settings.destination;
+    let write = WriteOptions {
+        chart: selected,
+        source: original,
+        strategy: settings.options.strategy,
+    };
     if destination.to.adapter().is_some() {
         let charts = chart_files(document, destination, &mut diagnostics)?;
         if settings.keep_source {
@@ -830,6 +877,7 @@ fn convert_one(
         }
         let song = plan_chart_folder(
             loaded,
+            write.strategy,
             document,
             destination.to,
             settings.dry_run,
@@ -840,19 +888,12 @@ fn convert_one(
         song.folder(inputs, output, settings.dry_run)?;
     } else if settings.dry_run {
         FileTarget::check(output, loaded)?;
-        diagnostics.extend(check_archive(
-            loaded,
-            document,
-            destination,
-            output,
-            selected,
-            original,
-        )?);
+        diagnostics.extend(check_archive(loaded, document, destination, output, write)?);
     } else {
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
         }
-        diagnostics.extend(save(loaded, document, destination, output, selected, original)?);
+        diagnostics.extend(save(loaded, document, destination, output, write)?);
     }
     let mut report_path = None;
     if let (Some(pending), Some((target_style, report))) = (pending, &report) {
@@ -872,7 +913,11 @@ fn convert_one(
         status: status_of(&diagnostics, done),
         error: None,
         diagnostics,
-        conversion: report.map(|(_, report)| report.summary),
+        conversion: report.as_ref().map(|(_, report)| report.summary),
+        changes: report
+            .filter(|_| settings.dry_run)
+            .map(|(_, r)| r.entries)
+            .unwrap_or_default(),
     })
 }
 
@@ -882,15 +927,14 @@ fn check_archive(
     document: &urg_urc::Document,
     destination: Destination,
     output: &Path,
-    selected: Option<String>,
-    source: Option<urg_urc::Document>,
+    write: WriteOptions,
 ) -> Result<Vec<Diagnostic>> {
     match destination.to {
         Format::Pez => {
             let encoding = destination.pez_format.unwrap_or_default();
-            crate::load::save_pez(loaded, document, output, selected, source, encoding, true)
+            crate::load::save_pez(loaded, document, output, write, encoding, true)
         }
-        Format::Adx => crate::load::save_adx(loaded, document, output, selected, source, true),
+        Format::Adx => crate::load::save_adx(loaded, document, output, write, true),
         Format::Urc => {
             package::check_pack(document, None)?;
             package::document_to_json(document)?;
@@ -1039,6 +1083,7 @@ fn finish_job(job: &Job, output: &Path, result: Result<(Vec<Diagnostic>, Status)
             error: None,
             diagnostics,
             conversion: None,
+            changes: Vec::new(),
         },
         Err(error) => failed(&job.input, Some(output), &error),
     }
@@ -1069,6 +1114,7 @@ mod tests {
             input: PathBuf::from(name),
             name: PathBuf::from(name),
             level: None,
+            discovery_error: None,
         }
     }
 
@@ -1082,6 +1128,7 @@ mod tests {
             error: None,
             diagnostics: Vec::new(),
             conversion: None,
+            changes: Vec::new(),
         }
     }
 

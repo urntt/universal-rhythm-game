@@ -150,7 +150,18 @@ def build(target):
             "--target", target, "--locked", "--output-file", str(licenses), "apps/cli/release/about.hbs",
         ], cwd=ROOT, check=True)
         files = inputs(target_dir, target, binary, licenses)
-        check_paths(paths, *files.values())
+        # A failed Mach-O strip can leave object paths even after rustc remapped every Rust source.
+        # Only give this hint for the binary. A path in a notice needs a different fix.
+        try:
+            check_paths(paths, files[binary])
+        except ValueError as error:
+            if target.endswith("-apple-darwin"):
+                raise ValueError(
+                    f"{error} Check for rust-objcopy warnings. If libLLVM is missing, install "
+                    "llvm-tools-preview for the build toolchain and rebuild in a fresh target directory."
+                ) from error
+            raise
+        check_paths(paths, *(data for name, data in files.items() if name != binary))
     path = dist / (name + suffix)
     publish(path, name, files, binary)
     return path.relative_to(ROOT).as_posix()

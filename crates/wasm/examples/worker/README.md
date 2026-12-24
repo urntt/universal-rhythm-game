@@ -12,7 +12,7 @@
 | `worker.mjs` | Worker 入口，加载 WebAssembly 后逐个处理页面发来的请求 |
 | `convert.mjs` | 单次转换与会话操作，用完后释放 Wasm 对象 |
 
-请求的 `chart` 同时指定玩法转换和写出的谱面 ID。省略时，Simai、ADX 和两种 URC 输出处理全部难度，其他格式只处理第一张能写出的谱面。严格模式和转换统计使用同一范围，`readback.chart` 仅选择核对对象。`to: "pez"` 可用 `pezFormat` 指定包内的 `rpe`、`pec`、`pgr` 或 `pbc`。`keepSource` 只适用于 `pez` 与 `adx`，即使没有给出 `target` 也可以保留原谱。指定 `target` 时，返回的 `report` 与 `reportHtml` 包含读取和写出诊断的脱敏副本。查看完整本地诊断可用 `readDiagnostics` 和 `writeDiagnostics`，分享前请复核。
+请求的 `chart` 同时指定玩法转换和写出的谱面 ID。省略时，Simai、ADX 和两种 URC 输出处理全部难度，其他格式只处理第一张能写出的谱面。严格模式和转换统计使用同一范围，`readback.chart` 仅选择核对对象。`to: "pez"` 可用 `pezFormat` 指定包内的 `rpe`、`pec`、`pgr` 或 `pbc`。`keepSource` 只适用于 `pez` 与 `adx`，即使没有给出 `target` 也可以保留原谱。指定 `target` 时，返回的 `report` 与 `reportHtml` 包含读取和写出诊断的脱敏副本，`report.by_code` 按代码和还原等级统计变化。严格模式会在实际编码丢失时序或玩法信息时停止，例如把偏移取整到毫秒的独立 RPE。查看完整本地诊断可用 `readDiagnostics` 和 `writeDiagnostics`，分享前请复核。
 
 ### 重用谱面
 

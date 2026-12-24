@@ -1,6 +1,6 @@
 # Universal Rhythm Game 项目交接
 
-更新于 2026-12-24。**M1 功能已实现，M2 工具链预览版接近可发布。** 按 [16.11 正式开发前的准备工作](../VISION.md#正式开发前的准备工作)中暂定的方案 C，URC 0.1 草案与代码同步编写。Cargo Workspace、Simai 与 RPE 适配器、跨玩法转换和命令行工具 `urg` 已经可用，CI 在三个平台上通过。尚未发布预编译工具链。
+更新于 2026-12-24。**M1 功能已实现，M2 工具链预览版接近可发布。** 按 [16.11 正式开发前的准备工作](../VISION.md#正式开发前的准备工作)中暂定的方案 C，URC 0.1 草案与代码同步编写。Cargo Workspace、Simai 与 RPE 适配器、跨玩法转换和命令行工具 `urg` 已经可用，本轮已在三个桌面平台本地跑通测试和发布包，详见 [M2 逐项验收记录](development/m2-review.md)。本轮改动尚未通过远端 CI，预编译工具链尚未公开。
 
 ## 当前状态
 
@@ -80,10 +80,11 @@
 - 用《Unary》复核了 M2 工具链：`info`、`validate`、`import`、`export`、原格式往返、四种转换策略、`diff --timing`、`frame`、`pack`/`unpack` 和 `--keep-source`。发现一次只写出一张谱面时仍转换全部难度，报告和严格转换会混入未写出的曲目，已改为只转换将写出的难度（D449）。MA2 仍不保存 `&first` 偏移。
 - 采用 [RFC 0001](rfcs/0001-archive-paths.md) 的 `urg-archive` 依赖边界（D450）、[RFC 0002](rfcs/0002-playfield-timing.md) 的按玩法时间比较（D451）、[RFC 0003](rfcs/0003-wasm-package.md) 的预览包约定（D452），以及 M2 预览沿用的常规功能与复杂特性划分（D453）。
 - [D454](decisions/401-500.md#d454) 补齐 D449 的难度选择。CLI 的转换、Mod、绘图和判定只处理选中难度，网页转换器按导出范围生成报告。URC 的 JSON、文件夹和压缩包均支持只写一个难度。已用《Unary》和双难度小谱覆盖严格模式、原稿恢复和未选难度干扰，见 [CLI 测试](../apps/cli/tests/cli/selection.rs) 和 [Web Worker 测试](../crates/wasm/tests/web-worker.test.mjs)。
+- [M2 发布前审查](development/m2-review.md)已完成本地部分。修正编码阶段漏检的严格转换、批量预演与错误恢复、JSON 诊断、Simai 多行命令、RPE 偏移与 BPM 精度提示，补齐按变化代码和等级汇总的报告。新增 30 个 Rust 库的独立消费验证，macOS 发布工作流补齐 LLVM 工具，详见 [D455 至 D458](decisions/401-500.md#d455)。
 
 ## 下一步从哪里继续
 
-1. 切出首个 M2 预览发布：按[版本管理与兼容策略](../VISION.md#版本管理与兼容策略)决定 CLI、Rust 库和 `urg-wasm` 的预览版本号，更新 `apps/cli/Cargo.toml` 等版本，提交后推送 `cli-v<版本号>` 标签。工作流会构建 Windows、Linux musl 和 macOS 包并起草预发布 Release，维护者核对附件后再公开。本环境已通过 `python3 -B apps/cli/release/test_package.py` 的 12 项打包测试；正式 musl 包仍需在对应发布环境构建。
+1. 按[公开前清单](development/m2-review.md#公开前仍需完成)确定首个预览版的版本和分发范围。工作区仍限制发布，npm 包仍为私有。候选版本须区分本地已测的三个架构与待验证的三个发布目标。发布 CLI 标签只会触发 CLI 草稿流程，Rust 和 Wasm 库需各自核对。
 2. 用 Phira 打开《Unary》的 PEZ 原包与 `urg convert` 写出的 PEZ，用 AstroDX 打开 ADX 原包与转换结果，按[播放器实测清单](compatibility/player-checks.md)记录版本和观察。工具链自动检查不能代替实机游玩。
 3. 按[待确认事项](decisions/review.md)分批核对仍待试玩或设备确认的暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
 4. 处理 Fuzz 工作流发现的崩溃。CI 覆盖率任务列出未覆盖的行，优先补充联网、溢出和 I/O 失败分支。
@@ -115,7 +116,7 @@ D1 记录了早期的推送方式，不代表对后续操作的授权。
 ## 需要用户处理
 
 - [待确认事项](decisions/review.md)按试玩、设备、授权、存储和制谱等场景分组，记录了哪些参数和取舍仍待确认。
-- 当前重点是切出 M2 预览发布，并用 Phira、AstroDX 核对《Unary》实机表现。有试玩界面后再核对触摸判定、手感和演出。
+- 当前重点是核对 M2 预览版分发计划，并用 Phira、AstroDX 核对《Unary》实机表现。有试玩界面后再核对触摸判定、手感和演出。
 
 ## 工作区与交接
 

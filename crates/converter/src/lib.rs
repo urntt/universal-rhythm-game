@@ -54,7 +54,7 @@ use urg_urc::{Document, ObjectId, SourceMap};
 /// The playfield a chart is converted to.
 pub use urg_urc::PlayfieldKind as Target;
 
-pub use file_report::FileReport;
+pub use file_report::{ChangeCounts, FileReport, changes_by_code};
 pub use lines_to_ring::lines_to_ring;
 pub use ring_to_lines::{LANE_SPACING, LINE_Y, ring_to_lines};
 
@@ -79,6 +79,61 @@ impl Strategy {
     /// Whether the strategy stops at the first change that affects play.
     pub fn is_strict(self) -> bool {
         self == Self::Strict
+    }
+
+    /// Checks the final writer's diagnostics before publishing any bytes. In particular, PEZ can preserve a
+    /// remainder that the inner RPE writer had to round. Resource and purely visual warnings are independent.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConversionError::NotExact`] for the first reported timing or gameplay loss in strict mode.
+    pub fn check_export(self, diagnostics: &[Diagnostic]) -> Result<(), ConversionError> {
+        if !self.is_strict() {
+            return Ok(());
+        }
+        for diagnostic in diagnostics {
+            let kind = match diagnostic.code.as_str() {
+                "ma2.export.offset"
+                | "ma2.export.negative_beat"
+                | "ma2.export.mine"
+                | "ma2.export.empty_slide"
+                | "ma2.export.raw"
+                | "ma2.export.ex_slide"
+                | "ma2.export.slide_code"
+                | "ma2.export.speed_changes"
+                | "simai.export.negative_beat"
+                | "simai.export.foreign_raw"
+                | "simai.export.too_many_charts"
+                | "simai.export.no_ring"
+                | "pgr.export.fake_notes" => ChangeKind::Lost,
+                "rpe.export.offset_rounded"
+                | "rpe.export.bpm_rounded"
+                | "rpe.export.beat_rounded"
+                | "rpe.export.canvas_size"
+                | "pez.export.offset_rounded"
+                | "ma2.export.rounded"
+                | "ma2.export.bpm_rounded"
+                | "ma2.export.ambiguous_connection"
+                | "ma2.export.split_duration"
+                | "ma2.export.bend"
+                | "ma2.export.hidden_head"
+                | "simai.export.inexact_number"
+                | "simai.export.rounded"
+                | "pec.export.beat_rounded"
+                | "pbc.export.time_rounded"
+                | "pbc.export.time_range"
+                | "pgr.export.offset_rounded"
+                | "pgr.export.time_rounded"
+                | "pgr.export.tempo" => ChangeKind::Approximated,
+                _ => continue,
+            };
+            return Err(ConversionError::NotExact(Box::new(ReportEntry {
+                kind,
+                diagnostic: diagnostic.clone(),
+                produced: Vec::new(),
+            })));
+        }
+        Ok(())
     }
 }
 
@@ -331,7 +386,7 @@ pub struct SlidePoints {
 }
 
 /// Everything a conversion changed.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
     /// The entries, in source order.
     pub entries: Vec<ReportEntry>,
@@ -340,17 +395,14 @@ pub struct Report {
     /// Where every note of the converted playfields came from, fake ones included, in the order they were made.
     /// A player can use it to play a converted chart with the keys of the source chart. It is left out of the JSON
     /// report, which would otherwise grow by an entry for every note.
-    #[serde(skip)]
     pub origins: Vec<Origin>,
     /// The other source notes of converted notes made from several source notes merged together, such as a chain
     /// of Drags that became one slide: one entry for each converted note and each source note after the first, in
     /// the order they were made. With [`Self::origins`] it names every source note a converted note was made from.
     /// It is left out of the JSON report like [`Self::origins`].
-    #[serde(skip)]
     pub merged: Vec<Origin>,
     /// The check points of every slide path that became Drags, for grading slides as the source chart does. Like
     /// [`Self::origins`], it is left out of the JSON report.
-    #[serde(skip)]
     pub slide_points: Vec<SlidePoints>,
 }
 
