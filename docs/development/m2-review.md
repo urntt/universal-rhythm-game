@@ -48,10 +48,17 @@
 | 发布包 | Windows x64 MSVC、Linux x64 musl、macOS arm64 的打包测试各 12 项通过。每端实际解压运行，校验《Unary》两包并通过 34 项[离线核对包测试](../../tests/player-checks/test_build.py)。macOS 首次打包因 LLVM 动态库缺失被路径检查拦下，补齐组件后重新构建通过。 |
 | 网页与 SDK | Wasm 冒烟、34 项 Node 测试、网页示例和 SDK 打包各 5 项 Python 测试通过，临时 npm 消费项目离线安装通过。 |
 
+## 草稿候选构建
+
+2026-12-24，[候选提交 `68e3ede`](https://github.com/urntt/universal-rhythm-game/commit/68e3ede41e8f26542d6a64f2e142d7b8a3a7e48a) 通过[主 CI 的六项检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51637561364)和[手动草稿流程的十项任务](https://github.com/urntt/universal-rhythm-game/actions/runs/51637608466)。以下结果补充上表的早期验证。
+
+- Windows、macOS、Linux musl 各两个架构（x86_64、ARM64）均已运行压缩包内的 CLI，核对程序版本、摘要，读取并校验《Unary》的五张 ADX 谱面和一张 PEZ 谱面。macOS ARM64 首次因运行器排队超时取消，单独重试后通过。同一归档在 Mac mini 的 macOS 26.5.1 上也通过。已另外核对程序架构、归档文件列表、权限及许可文件。
+- 从 Actions 下载的 `urg-rust.tar.gz` 包含 30 个库，新增的 30 份 Cargo 版本控制记录均指向候选提交，其余 378 个文件与本地无 Git 元数据的构建逐字节一致。在 Windows 上用 Rust 1.101.0 离线运行其中的独立示例，并用 Node.js 22.21.0 离线安装 `urg-wasm.tgz`，两个入口均通过。
+- 草稿共 10 个附件，含 6 个 CLI 包、2 个开发包和 2 份清单。已独立生成清单，比对全部附件的 SHA-256。`SHA256SUMS` 的摘要为 `e27a980760a67c5e1058d6d43620bcd1a2690830a3196652bc60c3bfce58e966`，`PROGRAMS.sha256` 的摘要为 `2e9d596fa4eb2619addda3f9ff809444ace58320c2593f7b7d91be42c0158cbd`。
+
 ## 公开前仍需完成
 
-1. 当前仅准备 `0.1.0-alpha.1` 的 [GitHub 草稿](README.md#发布-cli)，包含六个 CLI 包、Rust 库源码及示例、Wasm 安装包和两份校验清单。保留 Cargo 和 npm 的发布限制。是否公开由维护者另行决定。
-2. 核对候选提交的 CI（含最低 Rust 版本检查）和[发布工作流](../../.github/workflows/release.yml)。六个目标均须核对归档中的实际程序、校验清单和第三方许可。工作流通过后仍需人工审阅草稿。
+维护者审阅 `urg 0.1.0-alpha.1` 的中英文说明和附件后决定是否公开。当前保留 [GitHub 草稿](README.md#发布-cli)，未推送公开标签，仍限制 Cargo 和 npm 发布。macOS 程序尚未公证。若改换候选提交，需要重新验证对应的附件。
 
 ## 后续播放器验证
 

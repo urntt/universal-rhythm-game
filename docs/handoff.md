@@ -1,6 +1,6 @@
 # Universal Rhythm Game 项目交接
 
-更新于 2026-12-24。**M1 功能已实现，M2 工具链预览版进入草稿准备阶段。** 按 [16.11 正式开发前的准备工作](../VISION.md#正式开发前的准备工作)中暂定的方案 C，URC 0.1 草案与代码同步编写。Cargo Workspace、Simai 与 RPE 适配器、跨玩法转换和命令行工具 `urg` 已经可用，本轮已在三个桌面平台本地跑通测试和发布包，详见 [M2 逐项验收记录](development/m2-review.md)。修复提交 `73850f7` 的[六项主 CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51636299011) 已通过，预编译工具链尚未公开。
+更新于 2026-12-24。**M1 功能已实现，M2 工具链预览版已存为 GitHub 草稿，尚未发布。** 按 [16.11 正式开发前的准备工作](../VISION.md#正式开发前的准备工作)中暂定的方案 C，URC 0.1 草案与代码同步编写。Cargo Workspace、Simai 与 RPE 适配器、跨玩法转换和命令行工具 `urg` 已经可用。候选提交 `68e3ede` 的主 CI 和草稿流程均已通过，六个 CLI 归档均已在对应平台和架构运行，详见 [M2 逐项验收记录](development/m2-review.md#草稿候选构建)。
 
 ## 当前状态
 
@@ -87,8 +87,8 @@
 
 ## 下一步从哪里继续
 
-1. 首个 M2 预览版沿用 `0.1.0-alpha.1`，目前仅准备 GitHub 草稿，等待维护者确认后再公开。保留 Cargo 发布限制与 npm 的私有标记。按[公开前清单](development/m2-review.md#公开前仍需完成)核对候选构建，区分归档校验与实际运行。
-2. [手动草稿流程](development/README.md#发布-cli)可在不先推送公开标签的情况下准备六个 CLI 包、Rust 源码包与 Wasm 安装包。核对同一提交的主 CI、六个归档实跑和附件摘要。草稿不能当作已发布版本。
+1. 维护者可在 [GitHub Releases](https://github.com/urntt/universal-rhythm-game/releases) 审阅 `urg 0.1.0-alpha.1` 的现有草稿和 10 个附件。按本次决定暂不公开，保留 Cargo 发布限制与 npm 的私有标记。见[公开前清单](development/m2-review.md#公开前仍需完成)。
+2. 草稿对应 `68e3ede`，后续文档提交不改变附件。不要为这份草稿另推同名标签或重复创建草稿。若需要更换候选构建，先核对[手动草稿流程](development/README.md#发布-cli)和既有的人工修改。
 3. 按[待确认事项](decisions/review.md)分批核对仍待试玩或设备确认的暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
 4. 处理 Fuzz 工作流发现的崩溃。CI 覆盖率任务列出未覆盖的行，优先补充联网、溢出和 I/O 失败分支。
 5. M2 发布后进入 M3 图形播放器。先做双视图、时间轴和自动演示，结合《Unary》核对演出与首音偏移。桌面端与网页端覆盖九项兼容目标及 URC 本地预览和图形化转换，首轮验证包括手机浏览器和 WebGL 2。另用 AstroDX 直接打开 ADX 原包与成品，补测 Phira 的 PEC、官方谱面和 PBC 内谱，按[已有记录](compatibility/player-checks.md#unary)记录版本和观察。滑条与触摸手感留到 M4 可游玩时验证。
