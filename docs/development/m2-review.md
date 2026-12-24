@@ -50,6 +50,9 @@
 
 ## 公开前仍需完成
 
-1. 按[独立版本策略](../../VISION.md#版本管理与兼容策略)确定要公开的库、版本及渠道，同步依赖版本。验证包名和权限，按发布范围处理保护开关。本轮没有向 crates.io、npm 或 GitHub Releases 上传产物。
-2. 在最终提交上运行 CI（含 Linux 最低 Rust 版本检查）和[发布工作流](../../.github/workflows/release.yml)。补齐 Windows arm64、Linux arm64 musl 和 macOS x64 的验证，核对程序、归档摘要和第三方许可。CLI 标签只会发起 CLI 构建及草稿流程。
-3. 用 AstroDX 直接导入《Unary》ADX 原包与成品，补测音画偏移、滑条与触摸手感。已记录 [Phira 和 MajdataPlay 的 Windows 实测](../compatibility/player-checks.md#unary)。另有[参考库与离屏对照](../compatibility/player-probes.md)，仅覆盖手写样谱。
+1. 当前仅准备 `0.1.0-alpha.1` 的 [GitHub 草稿](README.md#发布-cli)，包含六个 CLI 包、Rust 库源码及示例、Wasm 安装包和两份校验清单。保留 Cargo 和 npm 的发布限制。是否公开由维护者另行决定。
+2. 核对候选提交的 CI（含最低 Rust 版本检查）和[发布工作流](../../.github/workflows/release.yml)。六个目标均须核对归档中的实际程序、校验清单和第三方许可。工作流通过后仍需人工审阅草稿。
+
+## 后续播放器验证
+
+用 AstroDX 直接导入《Unary》ADX 原包与成品。已记录 [Phira 和 MajdataPlay 的 Windows 实测](../compatibility/player-checks.md#unary)。另有[参考库与离屏对照](../compatibility/player-probes.md)，仅覆盖手写样谱。M3 有双视图后继续对照演出与音画偏移，M4 可游玩后再验收滑条和触摸手感。

@@ -2,13 +2,19 @@ name: Release CLI
 
 # Builds the prebuilt `urg` archives. A pushed tag such as `cli-v0.1.0-alpha.1` also creates a draft GitHub release
 # with them; a maintainer reviews and publishes the draft by hand. Pushes that change the packaging only build, so
-# that the archives are known to work before a tag needs them.
+# that the archives are known to work before a tag needs them. Manual drafts on main include the SDKs and
+# point at the exact commit without pushing a tag first.
 on:
   push:
     tags: [cli-v*]
     branches: [main]
     paths: [.github/workflows/release.yml, apps/cli/release/**, tools/release_paths.py, about.toml]
   workflow_dispatch:
+    inputs:
+      draft:
+        description: Prepare a draft with CLI and SDKs from main (no publication)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -57,7 +63,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-about
+          tool: cargo-about@0.9.3
       - name: Check the tag matches the CLI version
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
@@ -93,6 +99,9 @@ jobs:
           actual=$(lipo -archs "$binary")
           echo "Packaged $TARGET: $actual"
           [[ "$actual" == "${expected/aarch64/arm64}" ]]
+      - name: Run the native archive with Unary
+        if: runner.arch == 'ARM64' || startsWith(matrix.target, 'x86_64-')
+        run: python -B apps/cli/release/smoke.py
       - uses: actions/upload-artifact@v4
         with:
           name: urg-${{ matrix.target }}
@@ -101,14 +110,88 @@ jobs:
             ${{ steps.package.outputs.archive }}.sha256
           if-no-files-found: error
 
+  cross-test:
+    name: Run ${{ matrix.target }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+          - target: aarch64-apple-darwin
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: urg-${{ matrix.target }}
+          path: dist
+      - name: Run the cross-compiled archive with Unary
+        run: python -B apps/cli/release/smoke.py
+
+  libraries:
+    name: Package and test Rust and WebAssembly libraries
+    if: github.event_name == 'workflow_dispatch' && inputs.draft && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.versions.outputs.cli }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Resolve versions from the locked workspace
+        id: versions
+        run: |
+          cargo fetch --locked
+          cargo metadata --locked --format-version 1 |
+            jq -r '.packages[] | select(.name == "urg-cli" or .name == "wasm-bindgen") |
+              (if .name == "urg-cli" then "cli" else "bindgen" end) + "=" + .version' >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3,wasm-bindgen@${{ steps.versions.outputs.bindgen }}
+      - name: Build and test both bundles in separate consumer projects
+        run: |
+          mkdir -p target
+          python3 -B tools/check_rust_packages.py --bundle target/urg-rust.tar.gz
+          python3 -B crates/wasm/release/npm_package.py target/urg-wasm.tgz
+          npm install --prefix target/sdk-tools --ignore-scripts --no-audit --no-fund \
+              --no-save --no-package-lock typescript@5.9.3
+          python3 -B crates/wasm/release/check_install.py target/urg-wasm.tgz \
+              --tsc target/sdk-tools/node_modules/typescript/bin/tsc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: urg-libraries
+          path: |
+            target/urg-rust.tar.gz
+            target/urg-wasm.tgz
+          if-no-files-found: error
+          retention-days: 1
+
   release:
     name: Draft the release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [cross-test, libraries]
+    if: >-
+      (!cancelled()) && needs.cross-test.result == 'success' &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cli-v')) ||
+      needs.libraries.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/cli/release
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -117,13 +200,42 @@ jobs:
       - name: Create a draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          CLI_VERSION: ${{ needs.libraries.outputs.version }}
+          WITH_LIBRARIES: ${{ needs.libraries.result == 'success' }}
         run: |
+          set -euo pipefail
           cd dist
-          archives=(urg-*.tar.gz urg-*.zip)
-          sha256sum "${archives[@]}" > SHA256SUMS
+          tag="$GITHUB_REF_NAME"
+          if [[ "$WITH_LIBRARIES" == true ]]; then
+            tag="cli-v${CLI_VERSION:?}"
+          fi
+          version="${tag#cli-v}"
+          archives=(urg-"$version"-*.tar.gz urg-"$version"-*.zip)
+          [[ ${#archives[@]} == 6 ]]
           for archive in "${archives[@]}"; do
             cat "$archive.sha256"
           done > PROGRAMS.sha256
-          gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft --prerelease \
-            --title "urg ${GITHUB_REF_NAME#cli-v}" --notes "Prebuilt urg command-line tool. See the user guide." \
+          notes=(--notes "Prebuilt urg command-line tool. See the user guide.")
+          if [[ "$WITH_LIBRARIES" == true ]]; then
+            archives+=(urg-rust.tar.gz urg-wasm.tgz)
+            sed "s|/main/|/$GITHUB_SHA/|g" ../apps/cli/release/preview.md > notes.md
+            notes=(--notes-file notes.md)
+          fi
+          sha256sum "${archives[@]}" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          releases="repos/$GITHUB_REPOSITORY/releases"
+          existing=$(gh api "$releases" --paginate | jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | .id')
+          if [[ -n "$existing" ]]; then
+            echo "::error::A release or draft already exists for $tag"
+            exit 1
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "urg $version" "${notes[@]}" \
             "${archives[@]}" SHA256SUMS PROGRAMS.sha256
+          gh api "$releases" --paginate |
+            jq -se --arg tag "$tag" '
+              [ .[][] | select(.tag_name == $tag and .draft and .prerelease) ] |
+              select(length == 1) | .[0].assets | select(all(.state == "uploaded" and .size > 0))' > assets.json
+          sha256sum "${archives[@]}" SHA256SUMS PROGRAMS.sha256 | sort > expected.txt
+          jq -r '.[] | (.digest | ltrimstr("sha256:")) + "  " + .name' assets.json | sort > uploaded.txt
+          diff -u expected.txt uploaded.txt

@@ -52,6 +52,12 @@ python -B tools/check_rust_packages.py
 
 [验证脚本](../../tools/check_rust_packages.py) 将 `crates/` 下的库分别打包。由于库之间尚不能通过公开注册表解析，脚本在独立项目里用原工作区的锁文件和本地解包的库解析依赖。它会编译归档中的源码，并[从外部调用 API](../../tools/rust_consumer.rs) 修改音符、撤销、重做、严格转换和重新读取。此检查不更改 `publish` 配置，也不验证注册表名称或发布权限。
 
+脚本把库源码、示例、示例的锁文件、[说明](../../tools/rust_bundle.md)和许可文件打成归档，再解压并用 `--locked --offline` 运行示例。默认只验证。要保留通过检查的归档，指定一个尚不存在的文件。以下命令已在 Windows x64 的干净副本上用 Rust 1.101.0 和 Python 3.14.3 验证。
+
+```powershell
+python -B tools/check_rust_packages.py --bundle urg-rust.tar.gz
+```
+
 ## 网页转换示例
 
 需要 Rust 的 `wasm32-unknown-unknown` 目标、与 `Cargo.lock` 的 `wasm-bindgen` 同版本的 `wasm-bindgen-cli`、Python 3.9 以上版本和 Node.js 22。以下命令在仓库根目录运行，`python` 在部分系统上叫 `python3`。如果设置了 `CARGO_TARGET_DIR`，把 `target/` 换成实际目录。
@@ -266,8 +272,11 @@ apps/cli/release/package.sh x86_64-unknown-linux-musl
 
 归档和单个目标的程序摘要写入 `dist/`。测试使用模拟数据，不执行受测程序。实际构建需安装目标平台的 Rust 工具链和 `cargo-about`。
 
-修改这些文件并推送到 `main` 时只构建、上传构件，不发布。发布步骤：
+推送打包脚本改动到 `main` 或手动运行默认设置时只构建、验证和上传 Actions 构件。工作流在对应架构的运行器上从归档读出程序，核对程序摘要和版本，实际读取和校验《Unary》的两个包。Windows 和 macOS 的 ARM64 程序在各自的 ARM64 运行器上单独运行。公开仓库的 Actions 构件与 Release 草稿的可见范围不同，构件中只能包含可公开的项目文件。
 
-1. 按[版本管理与兼容策略](../../VISION.md#版本管理与兼容策略)更新 `apps/cli/Cargo.toml` 的版本号，提交并推送。
-2. 推送标签 `cli-v<版本号>`，例如 `git tag cli-v0.1.0-alpha.1 && git push origin cli-v0.1.0-alpha.1`。标签与 `urg-cli` 的版本号不一致时工作流失败。
-3. 工作流构建全部目标，生成归档清单 `SHA256SUMS` 与程序清单 `PROGRAMS.sha256`，创建标为预发布的草稿 Release。维护者检查附件和说明后手动发布。正式版需同时使用无预发布后缀的版本号，并在发布时取消 GitHub 的预发布标记，否则 `urg check-update --channel stable` 会跳过它。
+按[版本管理与兼容策略](../../VISION.md#版本管理与兼容策略)核对组件版本和对应提交的 CI。以下两种方式任选其一，均只创建标为预发布的草稿。
+
+- **CLI 和开发包**。在 [Release CLI](https://github.com/urntt/universal-rhythm-game/actions/workflows/release.yml) 选择 Run workflow、`main`，勾选 `Prepare a draft with CLI and SDKs from main`。工作流从 `urg-cli` 读取版本，以本次提交为目标，无需先推送公开标签。附加的 `urg-rust.tar.gz` 和 `urg-wasm.tgz` 分别通过独立项目验证，不向 crates.io 或 npm 上架。检查[说明模板](../../apps/cli/release/preview.md)是否仍适用。
+- **只发 CLI**。推送公开标签 `cli-v<版本号>`。标签与 `urg-cli` 的版本号不一致时工作流失败。
+
+工作流生成归档清单 `SHA256SUMS` 与程序清单 `PROGRAMS.sha256`，上传后比对 GitHub 记录的每个附件摘要。已有同标签草稿或发布时会中止，避免覆盖人工编辑。若上传或检查失败，请先查看已有草稿。维护者核对附件和说明后再决定是否手动发布。正式版需使用无预发布后缀的版本号，并在发布时取消 GitHub 的预发布标记，否则 `urg check-update --channel stable` 会跳过它。

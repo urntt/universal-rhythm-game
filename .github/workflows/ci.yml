@@ -62,6 +62,7 @@ jobs:
         run: |
           cargo fetch --locked
           rustfmt --edition 2024 --check tools/rust_consumer.rs
+          python3 -B tools/test_rust_bundle.py
           python3 -B tools/check_rust_packages.py
 
   msrv:

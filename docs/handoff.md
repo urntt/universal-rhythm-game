@@ -1,6 +1,6 @@
 # Universal Rhythm Game 项目交接
 
-更新于 2026-12-24。**M1 功能已实现，M2 工具链预览版接近可发布。** 按 [16.11 正式开发前的准备工作](../VISION.md#正式开发前的准备工作)中暂定的方案 C，URC 0.1 草案与代码同步编写。Cargo Workspace、Simai 与 RPE 适配器、跨玩法转换和命令行工具 `urg` 已经可用，本轮已在三个桌面平台本地跑通测试和发布包，详见 [M2 逐项验收记录](development/m2-review.md)。审查提交 `fd6f767` 的[主 CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51583077207) 已通过，预编译工具链尚未公开。
+更新于 2026-12-24。**M1 功能已实现，M2 工具链预览版进入草稿准备阶段。** 按 [16.11 正式开发前的准备工作](../VISION.md#正式开发前的准备工作)中暂定的方案 C，URC 0.1 草案与代码同步编写。Cargo Workspace、Simai 与 RPE 适配器、跨玩法转换和命令行工具 `urg` 已经可用，本轮已在三个桌面平台本地跑通测试和发布包，详见 [M2 逐项验收记录](development/m2-review.md)。修复提交 `73850f7` 的[六项主 CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51636299011) 已通过，预编译工具链尚未公开。
 
 ## 当前状态
 
@@ -88,10 +88,10 @@
 ## 下一步从哪里继续
 
 1. 首个 M2 预览版沿用 `0.1.0-alpha.1`，目前仅准备 GitHub 草稿，等待维护者确认后再公开。保留 Cargo 发布限制与 npm 的私有标记。按[公开前清单](development/m2-review.md#公开前仍需完成)核对候选构建，区分归档校验与实际运行。
-2. 用 AstroDX 直接打开《Unary》的 ADX 原包与转换结果，按[已有记录](compatibility/player-checks.md#unary)补充版本和观察。人工检查首音偏移、滑条与触摸手感，另核对 Phira 的 PEC、官方谱面与 PBC 内谱。
+2. [手动草稿流程](development/README.md#发布-cli)可在不先推送公开标签的情况下准备六个 CLI 包、Rust 源码包与 Wasm 安装包。核对同一提交的主 CI、六个归档实跑和附件摘要。草稿不能当作已发布版本。
 3. 按[待确认事项](decisions/review.md)分批核对仍待试玩或设备确认的暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
 4. 处理 Fuzz 工作流发现的崩溃。CI 覆盖率任务列出未覆盖的行，优先补充联网、溢出和 I/O 失败分支。
-5. 进入 M3 图形播放器：桌面端与网页端覆盖九项兼容目标及 URC 本地预览，提供双视图、自动演示和图形化转换。两类谱面同等重要。首轮验证包括手机浏览器和 WebGL 2。
+5. M2 发布后进入 M3 图形播放器。先做双视图、时间轴和自动演示，结合《Unary》核对演出与首音偏移。桌面端与网页端覆盖九项兼容目标及 URC 本地预览和图形化转换，首轮验证包括手机浏览器和 WebGL 2。另用 AstroDX 直接打开 ADX 原包与成品，补测 Phira 的 PEC、官方谱面和 PBC 内谱，按[已有记录](compatibility/player-checks.md#unary)记录版本和观察。滑条与触摸手感留到 M4 可游玩时验证。
 6. MajSimai 的 `c` 标记、`||s` 拍号和 Slide Code 已经支持。Slide Code 路径还没有用 MajdataPlay 的实际画面核对。MA2 第 0 小节对应的时间待用游戏实际数据核实。
 7. 宿主解压皮肤和插件时继续使用 `urg-archive`（D394、D450），按 D383 只接受 UTF-8 文件名。
 

@@ -1,5 +1,7 @@
 """Build the independent Rust libraries from local .crate files, without contacting a registry."""
 
+import argparse
+import gzip
 import json
 from pathlib import Path
 import shutil
@@ -11,21 +13,39 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def unpack(archive, root):
+def unpack(archive, root, prefix=None):
     """Copy only regular files from the expected package directory into an empty consumer project."""
+    prefix = prefix or archive.stem
+    files = []
     with tarfile.open(archive, "r:gz") as source:
         for item in source:
             parts = item.name.split("/")
-            if (not item.isfile() or parts[0] != archive.stem or len(parts) < 2
+            if (not item.isfile() or parts[0] != prefix or len(parts) < 2
                     or any(part in ("", ".", "..") or "\\" in part or ":" in part for part in parts)):
                 raise ValueError(f"Unexpected Rust package entry: {item.name}")
             target = root.joinpath(*parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             with target.open("xb") as output:
                 shutil.copyfileobj(source.extractfile(item), output)
+            files.append(target)
+    return files
 
 
-def check():
+def bundle(archive, root, files):
+    """Only include named sources. Never walk a consumer's target directory or the Cargo cache."""
+    with archive.open("xb") as out, gzip.GzipFile(filename="", fileobj=out, mode="wb", mtime=0) as compressed:
+        with tarfile.open(fileobj=compressed, mode="w") as target:
+            for path in sorted(files, key=lambda file: file.relative_to(root).as_posix()):
+                if path.is_symlink() or not path.is_file():
+                    raise ValueError(f"Expected a regular file: {path.name}")
+                entry = tarfile.TarInfo("urg-rust/" + path.relative_to(root).as_posix())
+                entry.mode = 0o644
+                entry.size = path.stat().st_size
+                with path.open("rb") as source:
+                    target.addfile(entry, source)
+
+
+def check(output=None):
     metadata = json.loads(subprocess.check_output([
         "cargo", "metadata", "--offline", "--locked", "--format-version", "1", "--no-deps",
     ], cwd=ROOT))
@@ -48,18 +68,35 @@ def check():
         manifest = ['[package]', 'name = "check-urg"', 'version = "0.0.0"', 'edition = "2024"', 'publish = false']
         manifest.append("[dependencies]")
         patches = ["[patch.crates-io]"]
+        files = []
         for name, version in sorted(libraries.items()):
             package = f"{name}-{version}"
-            unpack(tmp / "build" / "package" / f"{package}.crate", tmp / "packages")
+            files.extend(unpack(tmp / "build" / "package" / f"{package}.crate", tmp / "packages"))
             manifest.append(f'{name} = "={version}"')
             patches.append(f'{name} = {{ path = "../packages/{package}" }}')
-        (consumer / "Cargo.toml").write_text("\n".join(manifest + patches) + "\n", encoding="utf-8")
+        (consumer / "Cargo.toml").write_bytes(("\n".join(manifest + patches) + "\n").encode())
         shutil.copyfile(ROOT / "Cargo.lock", consumer / "Cargo.lock")
         (consumer / "src").mkdir()
         shutil.copyfile(ROOT / "tools" / "rust_consumer.rs", consumer / "src" / "main.rs")
-        subprocess.run(["cargo", "run", "--offline", "--quiet"], cwd=consumer, check=True)
+        # Resolve the smaller consumer lockfile before distributing it. Test exactly what a reader extracts.
+        subprocess.run(["cargo", "metadata", "--offline", "--format-version", "1"], cwd=consumer,
+                       check=True, stdout=subprocess.DEVNULL)
+        files.extend([consumer / "Cargo.toml", consumer / "Cargo.lock", consumer / "src" / "main.rs"])
+        for license_name in ("MIT", "Apache-2.0", "CC-BY-4.0", "CC0-1.0"):
+            files.append(shutil.copyfile(ROOT / "LICENSES" / f"{license_name}.txt", tmp / f"{license_name}.txt"))
+        files.append(shutil.copyfile(ROOT / "tools" / "rust_bundle.md", tmp / "README.md"))
+        archive = tmp / "urg-rust.tar.gz"
+        bundle(archive, tmp, files)
+        unpack(archive, tmp / "check", "urg-rust")
+        subprocess.run(["cargo", "run", "--locked", "--offline", "--quiet"],
+                       cwd=tmp / "check" / "urg-rust" / "consumer", check=True)
+        if output is not None:
+            with archive.open("rb") as source, output.open("xb") as destination:
+                shutil.copyfileobj(source, destination)
         print(f"Checked {len(libraries)} packaged Rust libraries in an offline consumer")
 
 
 if __name__ == "__main__":
-    check()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bundle", type=Path, help="Save the checked .tar.gz to a new file")
+    check(parser.parse_args().bundle)

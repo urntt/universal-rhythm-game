@@ -12,6 +12,7 @@ import warnings
 import zipfile
 
 import package
+import smoke
 
 
 class ReleasePackage(unittest.TestCase):
@@ -40,6 +41,17 @@ class ReleasePackage(unittest.TestCase):
                 self.assertEqual(original, path.read_bytes())
                 checksum = path.with_name(path.name + ".sha256").read_bytes()
                 self.assertEqual(checksum, f"{package.digest(b'program')}  {self.name}/urg\n".encode())
+
+    def test_smoke_check_rejects_a_checksum_for_a_different_program_or_path(self):
+        for path, binary in [(self.zip, "urg.exe"), (self.tar, "urg")]:
+            with self.subTest(path=path):
+                package.publish(path, self.name, {binary: b"program"}, binary)
+                self.assertEqual(smoke.read_program(path), b"program")
+                sidecar = path.with_name(path.name + ".sha256")
+                for content, name in [(b"other", self.name), (b"program", "another-build")]:
+                    sidecar.write_bytes(f"{package.digest(content)}  {name}/{binary}\n".encode())
+                    with self.assertRaisesRegex(ValueError, "checksum"):
+                        smoke.read_program(path)
 
     def test_release_uses_only_the_cli_and_the_four_documentation_files(self):
         for target, binary in [("x86_64-pc-windows-msvc", "urg.exe"), ("aarch64-apple-darwin", "urg")]:
