@@ -6,7 +6,7 @@
 
 - 目标见 [M3 验收标准](../VISION.md#m3-验收标准)，设计和验证计划见 [RFC 0004](rfcs/0004-player.md)。分批推送到 `feat/player` 并运行与 `main` 相同的 CI。该分支上的推送不触发发布工作流。
 - [M3 验收记录](development/m3-review.md)按范围记录测试结果和待验证环境。已接入独立音符流速、圆环路径索引及下落式画布筛选，附《Unary》帧数据基准测试。
-- 两端共用 `urg_client::stage::Stage` 和 `urg_renderer::batch::Batch` 输出绘制实例，包含扇形分支、滑条星星、Hold、打击特效和模拟轨迹。已验证绘制列表的定位一致性。
+- 两端共用 `urg_client::stage::Stage` 和 `urg_renderer::batch::Batch` 输出绘制实例，包含扇形分支、滑条星星、Hold、打击特效和模拟轨迹。已验证绘制列表的定位一致性。 CI 新增[原生与网页绘制对照](development/m3-review.md#原生与网页绘制对照)，已修复箭头恰在折线顶点时的方向分歧。
 - 判定线 Hold 的打击特效改为按序号定位，已复现并修复松手多闪一次的问题，覆盖极小倍率（[D462](decisions/401-500.md#d462)）。
 - [演示判定](architecture/README.md#urg-gameplay)已支持按歌曲秒数查询两种玩法的判定、Combo、分数或达成率。已对照下落式全自动判定，覆盖同时音符、假音符、重叠按键、隐藏 Slide 头和多路径。修复了自然播完后直接重播无效的问题。
 - [客户端核心](architecture/README.md#urg-client)已接入双视图、难度切换、时间轴步进、变速与循环。用《Unary》验证原生 PEZ 的 1,024 个判定、ADX Re:Master 的 1,111 个判定及演出策略导出的 PEZ 的 1,770 个判定。转换后的 234 个假音符不计分，已检查五个时刻的 Touch 图形数量。

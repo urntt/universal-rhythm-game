@@ -144,6 +144,8 @@ jobs:
           node --test apps/client/tests/*.test.mjs
           node apps/client/tests/worker.mjs dist/player
           node apps/client/tests/browser.mjs dist/player/pkg
+          cargo run --locked -p urg-client --example stage_cases > target/stage-cases.jsonl
+          node apps/client/tests/stage.mjs dist/player/pkg target/stage-cases.jsonl
           cargo build -p urg-cli --locked
           node apps/client/tests/parity.mjs dist/player/pkg target/debug/urg
       - name: Build and install the local TypeScript package

@@ -203,24 +203,46 @@ impl Stage {
 // polyline once for all arrows, including the two additional paths of a fan.
 fn rail(batch: &mut Batch, space: Space, path: &Path, passed: f64, color: Paint) {
     let length = path.length();
-    if length <= 0.0 {
+    if !length.is_finite() || length <= 0.0 {
         return;
     }
-    let count = (length / 0.115).ceil().clamp(1.0, 192.0);
-    let mut index = (passed * count - 0.5).ceil().max(0.0);
+    // Accumulated arc lengths differ by a few ulps between native and Wasm math libraries.
+    let tolerance = 32.0 * f64::EPSILON * path.points.len() as f64;
+    let count = (length / 0.115 - tolerance).ceil().clamp(1.0, 192.0);
+    let mut index = (passed * count - 0.5 - tolerance).ceil().max(0.0);
     let mut walked = 0.0;
     let r = space.scale * 0.055;
-    for pair in path.points.windows(2) {
+    for (i, pair) in path.points.windows(2).enumerate() {
         let [ChartPoint { x, y }, next] = [pair[0], pair[1]];
         let (dx, dy) = (next.x - x, next.y - y);
         let segment = dx.hypot(dy);
         if segment <= 0.0 {
             continue;
         }
-        while index < count && (index + 0.5) * length / count <= walked + segment {
-            let f = ((index + 0.5) * length / count - walked) / segment;
-            let point = space.place(x + dx * f, y + dy * f);
-            let turn = (-dy).atan2(dx).to_degrees();
+        while index < count {
+            let target = (index + 0.5) * length / count;
+            let remaining = walked + segment - target;
+            if remaining < -tolerance * length {
+                break;
+            }
+            let mut direction = (dx, dy);
+            let point = if remaining <= tolerance * length {
+                // At a vertex use the angular bisector, independent of the lengths of the neighboring
+                // segments. A U-turn has no unique bisector, so retain the incoming direction.
+                if let Some(after) = path.points[i + 2..].iter().find(|&&p| p != next) {
+                    let outgoing = (after.x - next.x).hypot(after.y - next.y);
+                    let tx = dx / segment + (after.x - next.x) / outgoing;
+                    let ty = dy / segment + (after.y - next.y) / outgoing;
+                    if tx.hypot(ty) > tolerance {
+                        direction = (tx, ty);
+                    }
+                }
+                space.place(next.x, next.y)
+            } else {
+                let f = (target - walked) / segment;
+                space.place(x + dx * f, y + dy * f)
+            };
+            let turn = (-direction.1).atan2(direction.0).to_degrees();
             let tip = point.turned(turn, r * 0.5, 0.0);
             for side in [-1.0, 1.0] {
                 let tail = point.turned(turn, -r * 0.44, side * r);
@@ -230,5 +252,49 @@ fn rail(batch: &mut Batch, space: Space, path: &Path, passed: f64, color: Paint)
             index += 1.0;
         }
         walked += segment;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use urg_renderer::batch::STRIDE;
+
+    use super::*;
+
+    fn corner(last: ChartPoint) -> Batch {
+        let mut batch = Batch::default();
+        let mid = ChartPoint { x: 0.17, y: 0.0 };
+        let path = Path {
+            points: vec![ChartPoint::CENTER, mid, mid, last],
+            approximate: false,
+        };
+        let space = Space {
+            center: Point(200.0, 200.0),
+            scale: 100.0,
+        };
+        rail(&mut batch, space, &path, 0.0, SKY);
+        batch
+    }
+
+    #[test]
+    fn an_arrow_at_a_corner_bisects_both_segments_despite_rounding_and_repeated_points() {
+        let first = corner(ChartPoint {
+            x: 0.17,
+            y: 0.17 + 1e-15,
+        });
+        let second = corner(ChartPoint {
+            x: 0.17,
+            y: 0.17 - 1e-15,
+        });
+        assert_eq!(first.instances(), 12);
+        let a = &first.data()[4 * STRIDE..8 * STRIDE];
+        let b = &second.data()[4 * STRIDE..8 * STRIDE];
+        assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5));
+        // The two wing directions add to the bisector of east and north, even in screen coordinates.
+        let (x, y) = (a[2] + a[2 * STRIDE + 2], a[3] + a[2 * STRIDE + 3]);
+        assert!(x > 0.0 && (x + y).abs() < 1e-5);
+        let reverse = corner(ChartPoint::CENTER);
+        assert_eq!(reverse.instances(), 12);
+        assert!(reverse.data().iter().all(|n| n.is_finite()));
     }
 }
