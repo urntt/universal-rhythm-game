@@ -4,7 +4,6 @@ use std::io::Cursor;
 
 use serde_json::{Value, json};
 use urg_converter::Options;
-use urg_converter::html::{ReportPage, render_file};
 use urg_gameplay::demo::Value as Score;
 use urg_playback::Unit;
 use urg_renderer::batch::STRIDE;
@@ -14,7 +13,7 @@ use urg_wasm::{Chart, Format};
 use wasm_bindgen::prelude::*;
 
 use crate::Player;
-use crate::exchange::{PickedFiles, Request, archive};
+use crate::exchange::{Inspection, PickedFiles, Request, archive, html_report};
 use crate::stage::{Layers, Stage};
 
 /// One local file, used only in the player worker.
@@ -269,15 +268,7 @@ impl WebDocument {
 
     /// Describe and validate the document after all selected resources have been attached.
     pub fn inspect(&self) -> String {
-        let chart = &self.chart;
-        json!({
-            "info": chart.info(),
-            "read": chart.diagnostics(),
-            "validation": chart.validate(),
-            "missing": chart.missing_resources(),
-            "credits": chart.credits_text(),
-        })
-        .to_string()
+        json!(Inspection::new(&self.chart)).to_string()
     }
 
     /// Convert, encode and verify an independent copy. No filesystem or network access is required.
@@ -288,15 +279,7 @@ impl WebDocument {
             Ok(checked) => json!(checked),
             Err(problem) => json!({ "error": problem.to_string() }),
         };
-        let html = output.target.map(|target| {
-            render_file(
-                &output.report,
-                &ReportPage {
-                    source: self.chart.format().name(),
-                    target,
-                },
-            )
-        });
+        let html = html_report(self.chart.format(), output.target, &output.report);
         let details = json!({
             "format": output.format.name(),
             "report": output.report,

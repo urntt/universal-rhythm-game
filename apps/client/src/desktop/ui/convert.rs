@@ -1,0 +1,405 @@
+//! Desktop conversion, validation and readback. Wide windows align all three panes.
+//! A narrow window keeps the same order in a single scrollable column.
+
+mod choices;
+mod result;
+
+use super::*;
+use crate::Sample;
+use crate::convert::{Choice, Command, Done, FileKind, Preview, Section, Side, Task};
+
+#[derive(Clone, Copy)]
+enum Tone {
+    Normal,
+    Muted,
+    Alert,
+    Good,
+}
+
+enum Row {
+    Text(String, Tone),
+    Choice(&'static str, String, Command),
+    Actions(Vec<(&'static str, Command)>, bool),
+}
+
+impl Row {
+    fn height(&self) -> f32 {
+        match self {
+            Self::Text(_, _) => 24.0,
+            Self::Choice(..) => 46.0,
+            Self::Actions(..) => 49.0,
+        }
+    }
+}
+
+struct Pane {
+    icon: Icon,
+    title: &'static str,
+    rows: Vec<Row>,
+    width: f32,
+}
+
+impl Pane {
+    fn new(icon: Icon, title: &'static str, width: f32) -> Self {
+        Self {
+            icon,
+            title,
+            rows: Vec::new(),
+            width,
+        }
+    }
+
+    fn height(&self) -> f32 {
+        76.0 + self.rows.iter().map(Row::height).sum::<f32>()
+    }
+
+    fn text(&mut self, text: impl Into<String>, tone: Tone) {
+        self.rows.push(Row::Text(text.into(), tone));
+    }
+
+    fn message(&mut self, value: &str, tone: Tone) {
+        let limit = ((self.width - 40.0) / 7.9).max(4.0) as usize;
+        // Prefer spaces between words. Long paths and CJK runs still wrap by
+        // character. Keep the original text in the exported report.
+        let size = |ch: char| if ch.is_ascii() { 1 } else { 2 };
+        let mut line = String::new();
+        let mut used = 0;
+        let mut lines = 0;
+        for word in value.split_whitespace() {
+            let length: usize = word.chars().map(size).take(limit + 1).sum();
+            if used != 0 && used + 1 + length > limit && length <= limit {
+                if lines == 3 {
+                    line.push('…');
+                    break;
+                }
+                self.text(std::mem::take(&mut line), tone);
+                lines += 1;
+                used = 0;
+            }
+            if used != 0 && used < limit {
+                line.push(' ');
+                used += 1;
+            }
+            for ch in word.chars().filter(|ch| !ch.is_control()) {
+                if used + size(ch) > limit {
+                    if lines == 3 {
+                        line.push('…');
+                        self.text(line, tone);
+                        return;
+                    }
+                    self.text(std::mem::take(&mut line), tone);
+                    lines += 1;
+                    used = 0;
+                }
+                line.push(ch);
+                used += size(ch);
+            }
+        }
+        if !line.is_empty() {
+            self.text(line, tone);
+        }
+    }
+
+    fn diagnostic(&mut self, model: &Model, item: &urg_core::Diagnostic) {
+        self.text(&item.code, Tone::Alert);
+        if let Some(location) = &item.location {
+            self.text(location.to_string(), Tone::Muted);
+        }
+        self.message(model.explain(item), Tone::Normal);
+    }
+
+    fn set(&mut self, title: &'static str, value: impl Into<String>, choice: Choice) {
+        self.rows
+            .push(Row::Choice(title, value.into(), Command::Change(choice)));
+    }
+
+    fn browse(&mut self, model: &Model, section: Section, label: &'static str) -> usize {
+        let studio = &model.studio;
+        let count = studio.count(section);
+        let index = studio.index(section);
+        if count > 0 {
+            self.rows.push(Row::Choice(
+                label,
+                format!("{} / {count}", index + 1),
+                Command::Browse(section),
+            ));
+        }
+        index
+    }
+
+    fn actions(&mut self, items: Vec<(&'static str, Command)>, primary: bool) {
+        self.rows.push(Row::Actions(items, primary));
+    }
+
+    fn source(model: &Model, width: f32) -> Self {
+        let studio = &model.studio;
+        let mut pane = Self::new(Icon::Folder, model.t("输入与校验", "Input and validation"), width);
+        if model.song.is_some() {
+            pane.actions(
+                vec![(model.t("使用播放器当前谱面", "Use chart from player"), Command::Current)],
+                false,
+            );
+        }
+        pane.actions(
+            vec![
+                ("Unary  ·  ADX", Command::Demo(Sample::Adx)),
+                ("Unary  ·  PEZ", Command::Demo(Sample::Pez)),
+            ],
+            false,
+        );
+        let Some(input) = &studio.input else {
+            pane.message(
+                model.t(
+                    "拖入谱包，或用“打开文件”同时选择谱面和素材。",
+                    "Drop a package here or open a chart together with its media.",
+                ),
+                Tone::Muted,
+            );
+            return pane;
+        };
+        pane.text(&input.name, Tone::Normal);
+        let detected = studio
+            .loaded
+            .as_ref()
+            .map(|v| choices::format(v.source.chart.format()))
+            .unwrap_or("—");
+        let reader = input.format.map_or_else(
+            || format!("{} · {detected}", model.t("自动", "Auto")),
+            |f| choices::format(f).to_owned(),
+        );
+        pane.set(model.t("读取格式", "Read as"), reader, Choice::Reader);
+        if studio.can_restore() {
+            pane.set(
+                model.t("恢复原谱", "Restore source"),
+                choices::toggle(model, studio.restore),
+                Choice::Restore,
+            );
+        }
+        if let Some(loaded) = &studio.loaded {
+            let source = &loaded.source;
+            let info = &source.inspection.info;
+            if info.package_levels.len() > 1 {
+                pane.set(
+                    model.t("曲目目录", "Level folder"),
+                    info.package_level.as_deref().unwrap_or("."),
+                    Choice::Level,
+                );
+            }
+            let label = format!("{}  ·  {}", info.title, info.artist);
+            if !info.title.is_empty() || !info.artist.is_empty() {
+                pane.text(label, Tone::Normal);
+            }
+            pane.text(
+                format!(
+                    "{} {}   /   {} {}",
+                    info.charts.len(),
+                    model.t("个难度", "charts"),
+                    info.resources.len(),
+                    model.t("个资源", "resources")
+                ),
+                Tone::Muted,
+            );
+            let count = studio.count(Section::Input);
+            if count == 0 {
+                pane.text(
+                    model.t("读取与校验完成，未发现问题", "Read and validated without issues"),
+                    Tone::Good,
+                );
+            } else {
+                let index = pane.browse(model, Section::Input, model.t("读取与校验", "Input details"));
+                if let Some(diagnostic) = source.diagnostics().nth(index) {
+                    pane.diagnostic(model, diagnostic);
+                } else if let Some(missing) = source.inspection.missing.get(index - source.diagnostics().count()) {
+                    pane.text(model.t("缺少素材", "Missing resource"), Tone::Alert);
+                    pane.message(&missing.path, Tone::Muted);
+                }
+            }
+        }
+        if studio.has_package() {
+            pane.actions(
+                vec![(model.t("解包输入", "Unpack input"), Command::Unpack(Side::Input))],
+                false,
+            );
+        }
+        pane
+    }
+
+    fn options(model: &Model, width: f32) -> Self {
+        let mut pane = Self::new(Icon::Convert, model.t("转换选项", "Output options"), width);
+        let Some(loaded) = &model.studio.loaded else {
+            pane.message(
+                model.t(
+                    "选择输入后可指定输出格式和难度。",
+                    "Choose an input to select a format and difficulty.",
+                ),
+                Tone::Muted,
+            );
+            return pane;
+        };
+        let form = &loaded.form;
+        for key in form.controls(loaded.source.inspection.info.charts.len()) {
+            let (title, value) = choices::describe(model, loaded, key);
+            pane.set(title, value, key);
+        }
+        let run = if form.dest == crate::convert::Destination::Archive {
+            model.t("打包并检查", "Pack and check")
+        } else {
+            model.t("转换并检查", "Convert and check")
+        };
+        pane.actions(vec![(run, Command::Run)], true);
+        pane.message(
+            model.t(
+                "右键或按住 Shift 可反向切换选项。",
+                "Right-click or hold Shift to cycle in reverse.",
+            ),
+            Tone::Muted,
+        );
+        pane
+    }
+}
+
+impl Ui {
+    pub(super) fn convert(&mut self, model: &mut Model, area: Rect) {
+        let c = self.colors;
+        let wide = area.w >= 1040.0;
+        let margin = if wide { 30.0 } else { 14.0 };
+        let width = (area.w - margin * 2.0).min(if wide { 1440.0 } else { 690.0 });
+        let left = area.cx() - width * 0.5;
+        let h = if area.h < 400.0 { 42.0 } else { 64.0 };
+        let head = Rect::new(left, area.y, width, h);
+        let title = model.t("谱面转换", "Convert charts");
+        self.scene.label(
+            head,
+            title,
+            if h < 60.0 { 18.0 } else { 25.0 },
+            c.text,
+            800,
+            Align::Left,
+        );
+        let task = model.studio.task();
+        let status = match task {
+            Some(Task::Reading) => model.t("读取中…", "Reading…"),
+            Some(Task::Converting) => model.t("转换中…", "Converting…"),
+            Some(Task::Saving) => model.t("保存中…", "Saving…"),
+            Some(Task::Unpacking) => model.t("解包中…", "Unpacking…"),
+            None => model.t("本地处理", "Local only"),
+        };
+        self.scene.label(head, status, 13.0, c.muted, 500, Align::Right);
+
+        let top = head.bottom();
+        let viewport = area.bottom() - top - 10.0;
+        let gap = 14.0;
+        let w = if wide { (width - 2.0 * gap) / 3.0 } else { width };
+        let panes = [Pane::source(model, w), Pane::options(model, w), Pane::result(model, w)];
+        let mut boxes = Vec::new();
+        let mut total: f32 = 0.0;
+        for (i, pane) in panes.iter().enumerate() {
+            let x = left + if wide { i as f32 * (w + gap) } else { 0.0 };
+            let y = if wide || i == 0 { 0.0 } else { total + gap };
+            let bounds = Rect::new(x, y, w, pane.height());
+            total = total.max(bounds.bottom());
+            boxes.push(bounds);
+        }
+        self.scroll_limit = (total - viewport).max(0.0);
+        if std::mem::take(&mut model.studio.reveal_output) {
+            model.studio.scroll = boxes[2].y;
+        }
+        let scroll = model.studio.scroll.clamp(0.0, self.scroll_limit);
+        model.studio.scroll = scroll;
+        for (pane, mut r) in panes.into_iter().zip(boxes) {
+            r.y += top - scroll;
+            self.pane(pane, r, [top, top + viewport], task.is_none());
+        }
+        if self.scroll_limit > 0.0 {
+            let length = (viewport * viewport / total).max(15.0);
+            let y = top + scroll / self.scroll_limit * (viewport - length);
+            self.scene.panel(
+                Rect::new(left + width + 5.0, y, 4.0, length),
+                2.0,
+                Paint::hex(c.muted).fade(0.58),
+            );
+        }
+    }
+
+    fn pane(&mut self, pane: Pane, r: Rect, [top, bottom]: [f32; 2], enabled: bool) {
+        if r.y >= bottom || r.bottom() <= top {
+            return;
+        }
+        let c = self.colors;
+        let y = r.y.max(top);
+        let visible = Rect::new(r.x, y, r.w, r.bottom().min(bottom) - y);
+        self.scene.panel(visible, 15.0, Paint::hex(c.surface));
+        let heading = Rect::new(r.x + 48.0, r.y + 9.0, r.w - 63.0, 38.0);
+        if heading.y >= top && heading.bottom() <= bottom {
+            self.scene.icon(pane.icon, r.x + 26.0, heading.cy(), 20.0, c.accent);
+            self.scene.label(heading, pane.title, 17.0, c.text, 700, Align::Left);
+        }
+        let mut y = r.y + 55.0;
+        for item in pane.rows {
+            let h = item.height();
+            let row = Rect::new(r.x + 14.0, y, r.w - 28.0, h - 3.0);
+            y += h;
+            if row.y < top || row.bottom() > bottom {
+                continue;
+            }
+            match item {
+                Row::Text(text, tone) => {
+                    let color = match tone {
+                        Tone::Normal => c.text,
+                        Tone::Muted => c.muted,
+                        Tone::Alert => {
+                            if c.bg == LIGHT.bg {
+                                0x934500
+                            } else {
+                                0xffd197
+                            }
+                        }
+                        Tone::Good => {
+                            if c.bg == LIGHT.bg {
+                                0x006752
+                            } else {
+                                MINT
+                            }
+                        }
+                    };
+                    self.scene
+                        .label(row.inset(3.0, 0.0), text, 13.0, color, 500, Align::Left);
+                }
+                Row::Choice(title, value, command) => {
+                    let r = row.inset(0.0, 2.0);
+                    self.scene.panel(r, 8.0, Paint::hex(c.raised));
+                    let split = (r.w * 0.44).min(153.0);
+                    let name = Rect::new(r.x + 10.0, r.y, split - 10.0, r.h);
+                    let val = Rect::new(name.right() + 3.0, r.y, r.w - split - 28.0, r.h);
+                    self.scene.label(name, title, 13.0, c.muted, 500, Align::Left);
+                    self.scene.label(val, value, 13.0, c.text, 650, Align::Right);
+                    self.scene.icon(Icon::Right, r.right() - 13.0, r.cy(), 13.0, c.muted);
+                    if enabled {
+                        self.bind(r, Action::Convert(command));
+                    }
+                }
+                Row::Actions(items, primary) => {
+                    let w = (row.w + 6.0) / items.len() as f32;
+                    for (i, (label, cmd)) in items.into_iter().enumerate() {
+                        let r = Rect::new(row.x + i as f32 * w, row.y + 4.0, w - 6.0, row.h - 8.0);
+                        let bright = primary && i == 0 && enabled;
+                        self.scene
+                            .panel(r, 9.0, Paint::hex(if bright { PINK } else { c.raised }));
+                        let color = if bright {
+                            INK
+                        } else if enabled {
+                            c.text
+                        } else {
+                            c.muted
+                        };
+                        self.scene
+                            .label(r.inset(4.0, 0.0), label, 13.0, color, 650, Align::Center);
+                        if enabled {
+                            self.bind(r, Action::Convert(cmd));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

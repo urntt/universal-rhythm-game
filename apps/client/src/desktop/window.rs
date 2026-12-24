@@ -13,6 +13,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
+use crate::convert::Command;
 use crate::gpu::Screen;
 use crate::keys;
 use crate::model::{Action, Model, Page, Setting};
@@ -155,6 +156,27 @@ impl App {
                 }
             }
             Action::Fullscreen => self.fullscreen(),
+            Action::Convert(Command::Save(kind)) => {
+                if let Some(product) = &self.model.studio.product {
+                    let title = self.model.t("请另存为新文件", "Save as a new file");
+                    let picker = rfd::FileDialog::new()
+                        .set_title(title)
+                        .set_file_name(kind.name(product));
+                    if let Some(path) = picker.save_file()
+                        && let Err(error) = self.model.studio.save(kind, path)
+                    {
+                        self.model.tell(error.to_string());
+                    }
+                }
+            }
+            Action::Convert(Command::Unpack(side)) => {
+                let title = self.model.t("选择空目录解包", "Extract to an empty folder");
+                if let Some(path) = rfd::FileDialog::new().set_title(title).pick_folder()
+                    && let Err(error) = self.model.studio.unpack(side, path)
+                {
+                    self.model.tell(error.to_string());
+                }
+            }
             _ => {
                 if let Err(error) = self.model.apply(action, reverse, fraction) {
                     let title = self.model.t("操作未完成", "Could not finish");
@@ -175,7 +197,12 @@ impl App {
     }
 
     fn scroll(&mut self, delta: f32) {
-        if self.model.page == Page::Settings {
+        if self.model.page == Page::Convert {
+            self.model.studio.reveal_output = false;
+            self.model.studio.scroll = (self.model.studio.scroll + delta).clamp(0.0, self.ui.scroll_limit);
+            self.ui.focus = None;
+            self.redraw();
+        } else if self.model.page == Page::Settings {
             self.model.settings_scroll = (self.model.settings_scroll + delta).clamp(0.0, self.ui.scroll_limit);
             self.ui.focus = None;
             self.redraw();
@@ -205,8 +232,10 @@ impl App {
                     self.dispatch(Action::Page(back), false, None);
                 }
             }
-            KeyCode::ArrowDown | KeyCode::PageDown if page == Page::Settings => self.scroll(96.0),
-            KeyCode::ArrowUp | KeyCode::PageUp if page == Page::Settings => self.scroll(-96.0),
+            KeyCode::ArrowDown | KeyCode::PageDown if matches!(page, Page::Convert | Page::Settings) => {
+                self.scroll(96.0)
+            }
+            KeyCode::ArrowUp | KeyCode::PageUp if matches!(page, Page::Convert | Page::Settings) => self.scroll(-96.0),
             _ => {
                 let ring = self
                     .model
@@ -283,6 +312,11 @@ impl ApplicationHandler for App {
             return;
         };
         match event {
+            WindowEvent::CloseRequested if self.model.studio.writing() => {
+                self.model
+                    .tell(self.model.t("写入完成后再关闭", "Finish saving before closing."));
+                self.redraw();
+            }
             WindowEvent::CloseRequested => events.exit(),
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.redraw(),
             WindowEvent::RedrawRequested => {
@@ -367,7 +401,7 @@ impl ApplicationHandler for App {
         }
         let mut wake = self.dropped;
         let mut before = |time| wake = Some(wake.map_or(time, |earlier| earlier.min(time)));
-        if self.model.song.as_ref().is_some_and(|s| s.scanning()) {
+        if self.model.studio.task().is_some() || self.model.song.as_ref().is_some_and(|s| s.scanning()) {
             before(now + WORKER_POLL);
         }
         if let Some((_, until)) = self.model.notice {

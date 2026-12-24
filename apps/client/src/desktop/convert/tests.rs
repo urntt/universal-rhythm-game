@@ -1,0 +1,249 @@
+//! Exercise the same asynchronous handoffs, paths and readback used by the window.
+
+use super::*;
+use crate::Options;
+use crate::model::{Action, Model, Page};
+use crate::ui::Ui;
+use clap::Parser;
+use std::fs;
+use urg_converter::Strategy;
+
+fn wait(studio: &mut Studio) -> Result<()> {
+    studio.finish();
+    if let Some(error) = &studio.error {
+        bail!("{error}");
+    }
+    Ok(())
+}
+
+fn app(demo: &str) -> Result<Model> {
+    let options = Options::try_parse_from(["urg-player", "--convert", "--demo", demo, "--language", "en"])?;
+    let mut model = Model::new(&options)?;
+    assert!(model.song.is_none());
+    assert_eq!(model.page, Page::Convert);
+    assert_eq!(model.studio.task(), Some(Task::Reading));
+    wait(&mut model.studio)?;
+    Ok(model)
+}
+
+#[test]
+fn presentation_export_reopens_the_written_field_and_saves_verified_bytes_without_replacement() -> Result<()> {
+    let mut model = app("adx")?;
+    let studio = &mut model.studio;
+    studio.change(Choice::Policy, true)?;
+    studio.change(Choice::Original, false)?;
+    studio.run()?;
+    assert!(studio.change(Choice::Encoding, false).is_err());
+    assert!(studio.select(Input::demo(Sample::Pez), None).is_err());
+    wait(studio)?;
+    let out = studio.product.clone().context("output")?;
+    assert_eq!(out.report.entries.len(), 332);
+    assert_eq!(out.file.name, "URG-Unary.pez");
+    let check = &out.comparisons()[0];
+    assert_eq!(check.chart, "remaster");
+    assert_eq!(check.timing.after.judged, 1770);
+    assert_eq!(check.timing.after.fake, 234);
+    assert_eq!(check.field, Target::Lines);
+    let destination = tempfile::tempdir()?;
+    for kind in [FileKind::Chart, FileKind::Json, FileKind::Html] {
+        let path = destination.path().join(kind.name(&out));
+        studio.save(kind, path.clone())?;
+        assert!(studio.writing());
+        wait(studio)?;
+        let bytes = fs::read(&path)?;
+        match kind {
+            FileKind::Chart => assert_eq!(bytes.as_slice(), &*out.file.bytes),
+            FileKind::Json => {
+                let saved: serde_json::Value = serde_json::from_slice(&bytes)?;
+                assert_eq!(saved, serde_json::to_value(&out.report)?);
+            }
+            FileKind::Html => assert!(std::str::from_utf8(&bytes)?.contains("adx")),
+        }
+        fs::write(&path, b"keep this file")?;
+        studio.save(kind, path.clone())?;
+        assert!(wait(studio).is_err());
+        assert_eq!(fs::read(path)?, b"keep this file");
+    }
+    let extracted = destination.path().join("unpacked");
+    studio.unpack(Side::Output, extracted.clone())?;
+    wait(studio)?;
+    assert!(matches!(studio.done, Some(Done::Extracted(5))));
+    assert!(extracted.join("urg-source.json").is_file());
+    studio.unpack(Side::Input, extracted)?;
+    assert!(wait(studio).is_err());
+    assert_eq!(fs::read_dir(destination.path())?.count(), 4);
+    let at = studio.preview(Preview::Start)?.at.context("start")?;
+    model.apply(Action::Convert(Command::Preview(Preview::Start)), false, None)?;
+    let song = model.song.as_ref().context("preview")?;
+    assert_eq!(song.player.view().field(), Target::Lines);
+    assert_eq!(song.player.sample(0.0, None, 0.0).at, at);
+    assert_eq!(song.player.source().document().charts.len(), 1);
+    model.apply(Action::Page(Page::Convert), false, None)?;
+    assert!(model.studio.product.is_some());
+    model.apply(Action::Convert(Command::Current), false, None)?;
+    wait(&mut model.studio)?;
+    assert!(model.studio.product.is_none());
+    model.studio.change(Choice::Restore, false)?;
+    wait(&mut model.studio)?;
+    let original = model.studio.loaded.as_ref().context("original")?;
+    assert!(original.source.chart.chart(Some("remaster"))?.ring.is_some());
+    Ok(())
+}
+
+#[test]
+fn strict_failure_clears_the_old_file_and_form_changes_cannot_publish_stale_results() -> Result<()> {
+    let mut model = app("pez")?;
+    let studio = &mut model.studio;
+    studio.change(Choice::Policy, false)?;
+    studio.change(Choice::Policy, false)?;
+    studio.change(Choice::Original, false)?;
+    let f = &studio.loaded.as_ref().context("input")?.form;
+    assert_eq!(f.rules.strategy, Strategy::Gameplay);
+    studio.run()?;
+    wait(studio)?;
+    assert_eq!(studio.count(Section::Mapping), 25);
+    studio.browse(Section::Mapping, true)?;
+    assert_eq!(studio.index(Section::Mapping), 24);
+    let out = studio.product.as_ref().context("ADX")?;
+    assert_eq!(out.comparisons()[0].timing.after.judged, 932);
+    studio.change(Choice::Advanced, false)?;
+    assert!(studio.product.is_some());
+    studio.change(Choice::Policy, true)?;
+    assert!(studio.product.is_none());
+    studio.run()?;
+    assert!(wait(studio).is_err());
+    assert!(studio.preview(Preview::File).is_err());
+    assert!(studio.loaded.is_some());
+    studio.change(Choice::Destination, false)?;
+    studio.run()?;
+    wait(studio)?;
+    let out = studio.product.as_ref().context("URC")?;
+    assert_eq!(out.file.name, "URG-Unary.urc");
+    assert!(out.target.is_none());
+    assert!(out.packed);
+    assert!(out.file.read(false)?.missing_resources().is_empty());
+    Ok(())
+}
+
+#[test]
+fn single_and_multi_chart_writers_never_inherit_hidden_options() -> Result<()> {
+    let mut model = app("adx")?;
+    let studio = &mut model.studio;
+    let loaded = studio.loaded.as_mut().context("loaded")?;
+    let form = &mut loaded.form;
+    let source = &loaded.source.inspection;
+    form.keep = true;
+    form.all = true;
+    form.field = Some(Target::Ring);
+    form.encoding = Format::Pbc;
+    for &dest in Destination::ALL {
+        form.dest = dest;
+        let request = form.request(source);
+        assert_eq!(request.chart.is_none(), dest.multiple());
+        assert_eq!(request.keep_source, dest.keep_source());
+        assert_eq!(request.pez_format.is_some(), dest == Destination::File(Format::Pez));
+        if dest == Destination::File(Format::Pez) {
+            assert_eq!(request.chart.as_deref(), Some("remaster"));
+            assert_eq!(request.field, Some(Target::Lines));
+            assert_eq!(request.pez_format.as_deref(), Some("pbc"));
+        }
+    }
+    form.dest = Destination::Archive;
+    form.field = None;
+    studio.run()?;
+    wait(studio)?;
+    let out = studio.product.as_ref().context("URC")?;
+    assert_eq!(out.comparisons().len(), 5);
+    assert!(out.file.read(false)?.missing_resources().is_empty());
+    assert!(!studio.restore);
+    Ok(())
+}
+
+#[test]
+fn failed_reader_still_allows_reinterpretation_and_extraction() -> Result<()> {
+    let mut model = app("adx")?;
+    let studio = &mut model.studio;
+    studio.change(Choice::Reader, false)?;
+    assert!(wait(studio).is_err());
+    assert!(studio.loaded.is_none());
+    assert!(studio.has_package());
+    studio.change(Choice::Reader, true)?;
+    wait(studio)?;
+    assert!(studio.loaded.is_some());
+    let mut ui = Ui::default();
+    ui.render(&mut model, [1280.0, 800.0])?;
+    assert!(ui.hits.iter().any(|hit| hit.action == Action::Convert(Command::Run)));
+    model.apply(Action::Convert(Command::Run), false, None)?;
+    wait(&mut model.studio)?;
+    ui.render(&mut model, [390.0, 844.0])?;
+    assert!(model.studio.scroll > 0.0);
+    assert!(
+        ui.hits
+            .iter()
+            .any(|hit| hit.action == Action::Convert(Command::Preview(Preview::File)))
+    );
+    Ok(())
+}
+
+#[test]
+fn all_readers_and_writers_keep_identifiers_and_capabilities_in_sync() -> Result<()> {
+    for &dest in Destination::ALL {
+        assert_eq!(Destination::parse(dest.id())?, dest);
+        assert!(form::READERS.contains(&Some(dest.format())));
+        assert_eq!(dest.native(), dest.target(None).is_none());
+        assert_eq!(
+            dest.target(Some(Target::Ring)),
+            dest.target(None).or(Some(Target::Ring))
+        );
+        assert!(!dest.suffix().is_empty());
+    }
+    for &reader in form::READERS.iter().flatten() {
+        assert!(Destination::ALL.contains(&Destination::File(reader)));
+    }
+    Ok(())
+}
+
+#[test]
+fn both_keyboard_and_pointer_can_reach_all_output_controls_in_a_scrolled_narrow_window() -> Result<()> {
+    let mut model = app("adx")?;
+    model.studio.change(Choice::Advanced, false)?;
+    model.studio.run()?;
+    wait(&mut model.studio)?;
+    let mut ui = Ui::default();
+    model.studio.reveal_output = false;
+    let mut visited = Vec::new();
+    for step in 0..40 {
+        model.studio.scroll = step as f32 * 80.0;
+        ui.render(&mut model, [320.0, 280.0])?;
+        ui.focus = None;
+        for _ in 0..ui.hits.len() {
+            ui.tab(false);
+            let action = ui.focus.context("tab target")?;
+            let hit = ui.hits.iter().find(|h| h.action == action).context("hit")?;
+            let center = [hit.area.cx(), hit.area.cy()];
+            assert_eq!(ui.hit(center).map(|h| h.action), Some(action));
+            if let Action::Convert(command) = action {
+                visited.push(command);
+            }
+        }
+        if model.studio.scroll >= ui.scroll_limit {
+            break;
+        }
+    }
+    for command in [
+        Command::Demo(Sample::Adx),
+        Command::Change(Choice::Policy),
+        Command::Change(Choice::Slides),
+        Command::Run,
+        Command::Preview(Preview::Start),
+        Command::Save(FileKind::Chart),
+        Command::Save(FileKind::Json),
+        Command::Save(FileKind::Html),
+        Command::Unpack(Side::Output),
+        Command::Browse(Section::Encoding),
+        Command::Browse(Section::Mapping),
+    ] {
+        assert!(visited.contains(&command), "cannot reach {command:?}");
+    }
+    Ok(())
+}

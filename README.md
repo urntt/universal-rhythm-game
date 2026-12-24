@@ -41,7 +41,7 @@ urg frame demo.json --at 6.65 -o rpe.svg
 
 ### 预览播放器
 
-桌面端按[构建说明](docs/development/README.md#m3-桌面播放器)生成 `urg-player`，启动后选择《Unary》。也可以按[网页构建说明](docs/development/README.md#m3-网页播放器)在浏览器中打开。空格播放，`V` 切换圆环式和下落式。网页端还可在“转换”里导出后直接预览成品。
+桌面端按[构建说明](docs/development/README.md#m3-桌面播放器)生成 `urg-player`，启动后选择《Unary》。也可以按[网页构建说明](docs/development/README.md#m3-网页播放器)在浏览器中打开。空格播放，`V` 切换圆环式和下落式。两端均可在“转换”里校验、转换、打包、解包并打开成品。
 
 ### 官方谱面
 
@@ -110,7 +110,7 @@ The sample has no audio, so expect a `simai.missing_music` warning. Choose fresh
 
 ### Preview the player
 
-Follow the [desktop build instructions](docs/development/README.md#m3-桌面播放器), launch `urg-player` and choose Unary. You can also [start the browser player](docs/development/README.md#m3-网页播放器). Press Space to play and `V` to switch between ring and falling views. The browser’s Convert page also lets you preview the exported chart.
+Follow the [desktop build instructions](docs/development/README.md#m3-桌面播放器), launch `urg-player` and choose Unary. You can also [start the browser player](docs/development/README.md#m3-网页播放器). Press Space to play and `V` to switch between ring and falling views. In either player, use Convert to validate, convert, pack, unpack and reopen a chart.
 
 ### Official charts
 

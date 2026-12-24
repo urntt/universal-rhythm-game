@@ -1,6 +1,7 @@
 //! Responsive window layout. All dimensions below are logical pixels.
 
 mod controls;
+mod convert;
 mod pages;
 mod player;
 
@@ -101,6 +102,7 @@ impl Ui {
                 self.controls(model, footer);
             }
             Page::Settings => self.settings(model, body),
+            Page::Convert => self.convert(model, body),
         }
         if let Some((message, _)) = &model.notice {
             let width = (message.chars().count() as f32 * 12.0 + 42.0).clamp(160.0, size[0] - 24.0);
@@ -159,7 +161,7 @@ impl Ui {
 
     fn navigation(&mut self, model: &Model, area: Rect) {
         let c = self.colors;
-        let tiny = area.w < 620.0;
+        let tiny = area.w < 750.0;
         let pad = if tiny { 12.0 } else { 28.0 };
         let cy = area.cy();
         let s = if area.h < 50.0 { 28.0 } else { 34.0 };
@@ -181,6 +183,7 @@ impl Ui {
         let tabs = [
             (Page::Player, Icon::Ring, model.t("播放器", "Player")),
             (Page::Library, Icon::Library, model.t("曲库", "Library")),
+            (Page::Convert, Icon::Convert, model.t("转换", "Convert")),
         ];
         for (page, icon, title) in tabs {
             let active = model.page == page;

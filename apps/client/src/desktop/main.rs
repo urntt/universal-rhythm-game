@@ -1,5 +1,6 @@
 //! Native desktop entry point for the URG player.
 
+mod convert;
 mod draw;
 mod font;
 mod gpu;
@@ -61,6 +62,9 @@ struct Options {
     /// Render a PNG to a new file and exit without opening a window or sound device.
     #[arg(long, value_name = "PNG")]
     snapshot: Option<PathBuf>,
+    /// Start on the local conversion page.
+    #[arg(long, conflicts_with_all = ["view", "at", "settings"])]
+    convert: bool,
     /// Start on the preferences screen.
     #[arg(long)]
     settings: bool,

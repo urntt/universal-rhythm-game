@@ -30,6 +30,7 @@ desktop = [
     "dep:symphonia",
     "dep:sys-locale",
     "dep:taffy",
+    "dep:tempfile",
     "dep:urg-audio",
     "dep:wgpu",
     "dep:winit",
@@ -62,6 +63,7 @@ rfd = { workspace = true, optional = true }
 symphonia = { workspace = true, optional = true }
 sys-locale = { workspace = true, optional = true }
 taffy = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
 urg-audio = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 winit = { workspace = true, optional = true }

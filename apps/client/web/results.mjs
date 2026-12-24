@@ -1,5 +1,6 @@
 import { cue, fileSize, locationOf, safeTitle, shiftText } from "./model.mjs";
 import { button, download, el, t } from "./ui.mjs";
+import { explanations } from "./messages.mjs";
 
 // Build only the first few rows until the user asks for more, even for a dense converted chart.
 function disclosure(title, items, render) {
@@ -22,7 +23,15 @@ export function diagnostics(title, items) {
         const diagnostic = item.diagnostic ?? item;
         const line = el("li");
         const scope = [item.kind ?? diagnostic.severity, diagnostic.code, locationOf(diagnostic)];
-        line.append(el("strong", scope.filter(Boolean).join(" · ")), el("p", diagnostic.message));
+        line.append(el("strong", scope.filter(Boolean).join(" · ")));
+        const translated = Object.hasOwn(explanations, diagnostic.code) && t(explanations[diagnostic.code], "");
+        if (translated) {
+            const original = el("details");
+            original.append(el("summary", "原始诊断"), el("p", diagnostic.message));
+            line.append(el("p", translated), original);
+        } else {
+            line.append(el("p", diagnostic.message));
+        }
         return line;
     });
 }

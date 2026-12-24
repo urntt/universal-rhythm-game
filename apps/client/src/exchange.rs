@@ -8,6 +8,7 @@ use std::io::Cursor;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use urg_converter::html::{ReportPage, render_file};
 use urg_converter::{FileReport, Options, Report, Target};
 use urg_core::Diagnostic;
 use urg_format_pez::ChartEncoding;
@@ -80,6 +81,124 @@ impl PickedFiles {
     }
 }
 
+/// The validation pane for a document with its selected resources attached.
+#[derive(Debug, Serialize)]
+pub struct Inspection {
+    /// Metadata, source levels and chart counts.
+    pub info: urg_urc::summary::DocumentInfo,
+    /// Diagnostics emitted by the source adapter.
+    pub read: Vec<Diagnostic>,
+    /// Structural validation of the imported URC.
+    pub validation: Vec<Diagnostic>,
+    /// Resource references that the file selection did not resolve.
+    pub missing: Vec<urg_urc::bundle::Missing>,
+    /// Local attribution for the selected chart.
+    pub credits: String,
+}
+
+impl Inspection {
+    /// Inspect the input after attaching its media, independently of any later conversion.
+    pub fn new(chart: &Chart) -> Self {
+        Self {
+            info: chart.info(),
+            read: chart.diagnostics().to_vec(),
+            validation: chart.validate(),
+            missing: chart.missing_resources(),
+            credits: chart.credits_text(),
+        }
+    }
+}
+
+/// Output formats accepted by the local converter, distinguishing a ZIP from a bare URC document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Destination {
+    /// Write the selected format, using plain JSON for URC.
+    File(Format),
+    /// Pack the document and its available resources in a URC archive.
+    Archive,
+}
+
+impl Destination {
+    /// All supported destinations, including both forms of URC.
+    pub const ALL: &[Self] = &[
+        Self::File(Format::Pez),
+        Self::File(Format::Adx),
+        Self::Archive,
+        Self::File(Format::Urc),
+        Self::File(Format::Rpe),
+        Self::File(Format::Pec),
+        Self::File(Format::Pbc),
+        Self::File(Format::Pgr),
+        Self::File(Format::Simai),
+        Self::File(Format::Ma2),
+    ];
+
+    /// Parse the format identifier supplied by a host.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::UnknownFormat`] if there is no matching writer.
+    pub fn parse(id: &str) -> Result<Self, ApiError> {
+        if id == Self::Archive.id() {
+            Ok(Self::Archive)
+        } else {
+            Ok(Self::File(Format::parse(id)?))
+        }
+    }
+
+    /// Reader to use for the exact bytes returned by this writer.
+    pub fn format(self) -> Format {
+        match self {
+            Self::Archive => Format::Urc,
+            Self::File(format) => format,
+        }
+    }
+
+    /// Fixed playfield of the destination or the requested additional layout for a URC.
+    pub fn target(self, requested: Option<Target>) -> Option<Target> {
+        match self.format() {
+            Format::Urc => requested,
+            Format::Simai | Format::Ma2 | Format::Adx => Some(Target::Ring),
+            Format::Rpe | Format::Pgr | Format::Pec | Format::Pbc | Format::Pez => Some(Target::Lines),
+        }
+    }
+
+    /// Identifier for [`Request::to`].
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::File(format) => format.name(),
+            Self::Archive => "urc-archive",
+        }
+    }
+
+    /// Filename suffix for a suggested export path, without a leading dot.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Self::File(Format::Urc) => "urc.json",
+            Self::File(Format::Simai) => "txt",
+            Self::File(Format::Pgr) => "pgr.json",
+            Self::File(Format::Rpe) => "rpe.json",
+            Self::Archive => "urc",
+            _ => self.id(),
+        }
+    }
+
+    /// Whether the destination can preserve multiple playfields.
+    pub fn native(self) -> bool {
+        matches!(self, Self::Archive | Self::File(Format::Urc))
+    }
+
+    /// Whether the writer accepts more than one difficulty.
+    pub fn multiple(self) -> bool {
+        self.native() || matches!(self, Self::File(Format::Simai | Format::Adx))
+    }
+
+    /// Whether the package can embed a separate restorable original.
+    pub fn keep_source(self) -> bool {
+        matches!(self, Self::File(Format::Adx | Format::Pez))
+    }
+}
+
 /// Conversion settings. Use `urc-archive` for a packed URC and `urc` for the JSON document alone.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -136,6 +255,20 @@ pub struct Output {
     pub readback: Result<Readback, Error>,
 }
 
+/// A self-contained, redacted conversion report for a playfield writer.
+/// A plain archive operation without a playfield has no mapping to visualize.
+pub fn html_report(source: Format, target: Option<Target>, report: &FileReport) -> Option<String> {
+    target.map(|target| {
+        render_file(
+            report,
+            &ReportPage {
+                source: source.name(),
+                target,
+            },
+        )
+    })
+}
+
 impl Request {
     /// Write the selected charts and verify the resulting bytes without modifying the source.
     ///
@@ -143,21 +276,16 @@ impl Request {
     ///
     /// Rejects invalid options, unsupported combinations, unknown chart IDs and strict conversion losses.
     pub fn write(&self, source: &Chart) -> Result<Output, Error> {
-        let packed = self.to == "urc-archive";
-        let format = if packed { Format::Urc } else { Format::parse(&self.to)? };
-        let target = match format {
-            Format::Urc => self.field,
-            Format::Simai | Format::Ma2 | Format::Adx => Some(Target::Ring),
-            Format::Rpe | Format::Pgr | Format::Pec | Format::Pbc | Format::Pez => Some(Target::Lines),
-        };
+        let dest = Destination::parse(&self.to)?;
+        let format = dest.format();
+        let target = dest.target(self.field);
         if self.field.is_some() && target != self.field {
             return Err(Error::InvalidField(format.name()));
         }
-        let multiple = matches!(format, Format::Simai | Format::Urc | Format::Adx);
-        if !multiple && self.chart.is_none() && source.document().charts.len() > 1 {
+        if !dest.multiple() && self.chart.is_none() && source.document().charts.len() > 1 {
             return Err(Error::SelectChart(format.name()));
         }
-        if self.keep_source && !matches!(format, Format::Adx | Format::Pez) {
+        if self.keep_source && !dest.keep_source() {
             return Err(ApiError::SourceOutsidePackage(format.name()).into());
         }
         let encoding = match self.pez_format.as_deref() {
@@ -176,7 +304,7 @@ impl Request {
             (source, Report::default())
         };
         let original = self.keep_source.then_some(source);
-        let (bytes, written) = if packed {
+        let (bytes, written) = if dest == Destination::Archive {
             chart.pack_selected(self.chart.clone())?
         } else if format == Format::Pez {
             chart.export_pez(encoding, self.chart.clone(), original)?

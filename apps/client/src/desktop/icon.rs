@@ -10,6 +10,7 @@ pub enum Icon {
     Library,
     Settings,
     Folder,
+    Convert,
     Ring,
     Lines,
     Down,
@@ -88,6 +89,10 @@ impl Scene {
                 stroke(self, &[(3, 19), (21, 19)]);
                 line(self, &[(6, 6), (10, 6)], 4.0);
                 line(self, &[(14, 13), (18, 13)], 4.0);
+            }
+            Icon::Convert => {
+                stroke(self, &[(3, 8), (21, 8), (16, 3)]);
+                stroke(self, &[(21, 16), (3, 16), (8, 21)]);
             }
             Icon::Down => stroke(self, &[(6, 9), (12, 15), (18, 9)]),
             Icon::Play => {

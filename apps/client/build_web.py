@@ -45,6 +45,9 @@ def assemble(bindings):
     """Use a fixed inventory. Never pick up unrelated local test files or old generated code."""
     shell = {name: read(HERE / "web" / name) for name in SHELL}
     converter = {name: read(HERE / "web" / name) for name in CONVERTER}
+    messages = json.loads(read(HERE / "diagnostics.zh-CN.json"))
+    encoded = json.dumps(messages, ensure_ascii=False, indent=4)
+    converter["messages.mjs"] = f"export const explanations = {encoded};\n".encode()
     converter["model.mjs"] = read(ROOT / "crates" / "wasm" / "examples" / "worker" / "model.mjs")
     player = {"pkg/" + name: bindings.files[name] for name in WASM}
     player["worker.mjs"] = read(HERE / "web" / "worker.mjs")

@@ -1,0 +1,385 @@
+//! One local conversion workspace, independent of the playing chart.
+//!
+//! There is a single in-flight operation. The form cannot change while a worker
+//! is using it. Editing inputs or settings invalidates all previous output actions.
+
+mod files;
+mod form;
+#[cfg(test)]
+mod tests;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use urg_client::exchange::{Error, Inspection, Readback};
+use urg_converter::{FileReport, Target};
+use urg_wasm::{Chart, Format};
+
+pub use files::FileKind;
+pub use form::{Choice, Destination, Form};
+
+use crate::Sample;
+use crate::model::{cycle, next};
+use crate::song::Input;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Current,
+    Demo(Sample),
+    Change(Choice),
+    Run,
+    Save(FileKind),
+    Unpack(Side),
+    Preview(Preview),
+    Browse(Section),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preview {
+    File,
+    Start,
+    End,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Input,
+    Output,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Input,
+    Mapping,
+    Encoding,
+    Timing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Task {
+    Reading,
+    Converting,
+    Saving,
+    Unpacking,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Done {
+    Saved,
+    Extracted(usize),
+}
+
+pub struct Source {
+    pub chart: Chart,
+    pub inspection: Inspection,
+}
+
+pub struct Loaded {
+    pub source: Arc<Source>,
+    pub form: Form,
+}
+
+pub struct Product {
+    pub file: Input,
+    pub source: Format,
+    pub packed: bool,
+    pub target: Option<Target>,
+    pub report: FileReport,
+    pub readback: Result<Readback, Error>,
+}
+
+impl Product {
+    pub fn comparisons(&self) -> &[urg_client::exchange::CheckedTiming] {
+        self.readback.as_ref().map_or(&[], |check| check.charts.as_slice())
+    }
+
+    pub fn diagnostics(&self) -> impl Iterator<Item = &urg_core::Diagnostic> {
+        let check = self.readback.as_ref().ok();
+        self.report
+            .diagnostics
+            .iter()
+            .chain(check.into_iter().flat_map(|c| &c.diagnostics))
+    }
+}
+
+impl Source {
+    pub fn diagnostics(&self) -> impl Iterator<Item = &urg_core::Diagnostic> {
+        self.inspection.read.iter().chain(&self.inspection.validation)
+    }
+}
+
+enum Response {
+    Loaded(Loaded),
+    Product(Arc<Product>),
+    Finished(Done),
+}
+
+struct Pending {
+    task: Task,
+    handle: JoinHandle<Result<Response>>,
+}
+
+#[derive(Default)]
+pub struct Studio {
+    pub input: Option<Input>,
+    pub restore: bool,
+    pub loaded: Option<Loaded>,
+    pub product: Option<Arc<Product>>,
+    pub error: Option<String>,
+    pub done: Option<Done>,
+    pub scroll: f32,
+    pub reveal_output: bool,
+    input_index: usize,
+    change_index: usize,
+    diagnostic_index: usize,
+    timing_index: usize,
+    pending: Option<Pending>,
+}
+
+impl Studio {
+    pub fn task(&self) -> Option<Task> {
+        self.pending.as_ref().map(|p| p.task)
+    }
+
+    pub fn writing(&self) -> bool {
+        matches!(self.task(), Some(Task::Saving | Task::Unpacking))
+    }
+
+    fn idle(&self) -> Result<()> {
+        ensure!(self.pending.is_none(), "conversion workspace is busy");
+        Ok(())
+    }
+
+    fn spawn(&mut self, task: Task, work: impl FnOnce() -> Result<Response> + Send + 'static) -> Result<()> {
+        self.idle()?;
+        self.error = None;
+        self.done = None;
+        let handle = thread::Builder::new().name("urg-conversion".to_owned()).spawn(work)?;
+        self.pending = Some(Pending { task, handle });
+        Ok(())
+    }
+
+    pub fn poll(&mut self) -> bool {
+        if self.pending.as_ref().is_some_and(|p| p.handle.is_finished()) {
+            self.finish();
+            return true;
+        }
+        false
+    }
+
+    pub fn finish(&mut self) {
+        let Some(pending) = self.pending.take() else { return };
+        match pending
+            .handle
+            .join()
+            .unwrap_or_else(|_| Err(anyhow!("conversion worker stopped")))
+        {
+            Ok(Response::Loaded(loaded)) => self.loaded = Some(loaded),
+            Ok(Response::Product(product)) => {
+                self.product = Some(product);
+                self.reveal_output = true;
+            }
+            Ok(Response::Finished(done)) => self.done = Some(done),
+            Err(error) => {
+                self.error = Some(error.to_string());
+                self.reveal_output = true;
+            }
+        }
+    }
+
+    fn invalidate(&mut self) {
+        self.product = None;
+        self.change_index = 0;
+        self.diagnostic_index = 0;
+        self.timing_index = 0;
+        self.done = None;
+        self.error = None;
+        self.reveal_output = false;
+    }
+
+    pub fn select(&mut self, input: Input, id: Option<String>) -> Result<()> {
+        self.idle()?;
+        self.input = Some(input);
+        self.restore = false;
+        self.scroll = 0.0;
+        self.inspect(id)
+    }
+
+    fn inspect(&mut self, id: Option<String>) -> Result<()> {
+        self.invalidate();
+        self.loaded = None;
+        self.input_index = 0;
+        let input = self.input.clone().context("choose an input")?;
+        let restore = self.restore;
+        self.spawn(Task::Reading, move || {
+            let chart = input.read(restore)?;
+            let inspection = Inspection::new(&chart);
+            if let Some(id) = &id {
+                ensure!(
+                    inspection.info.charts.iter().any(|c| &c.id == id),
+                    "unknown chart: {id}"
+                );
+            }
+            let form = Form::new(&inspection, id.as_deref());
+            let source = Arc::new(Source { chart, inspection });
+            Ok(Response::Loaded(Loaded { source, form }))
+        })
+    }
+
+    pub fn change(&mut self, key: Choice, reverse: bool) -> Result<()> {
+        self.idle()?;
+        let input = self.input.as_mut().context("choose an input")?;
+        match key {
+            Choice::Reader => {
+                input.format = next(form::READERS, input.format, reverse);
+                input.level = None;
+                self.restore = false;
+                return self.inspect(None);
+            }
+            Choice::Restore => {
+                self.restore = !self.restore;
+                return self.inspect(None);
+            }
+            Choice::Level => {
+                let loaded = self.loaded.as_ref().context("choose a chart")?;
+                let info = &loaded.source.inspection.info;
+                let levels = &info.package_levels;
+                if levels.len() > 1 {
+                    let current = levels
+                        .iter()
+                        .position(|v| Some(v) == info.package_level.as_ref())
+                        .unwrap_or(0);
+                    let level = &levels[cycle(current, levels.len(), reverse)];
+                    input.level = Some(if level == "." { String::new() } else { level.clone() });
+                    return self.inspect(None);
+                }
+            }
+            _ => {
+                let loaded = self.loaded.as_mut().context("choose a chart")?;
+                loaded
+                    .form
+                    .change(key, loaded.source.inspection.info.charts.len(), reverse);
+                if key != Choice::Advanced {
+                    self.invalidate();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn run(&mut self) -> Result<()> {
+        self.idle()?;
+        self.invalidate();
+        let loaded = self.loaded.as_ref().context("choose a chart")?;
+        let source = loaded.source.clone();
+        let dest = loaded.form.dest;
+        let request = loaded.form.request(&source.inspection);
+        self.spawn(Task::Converting, move || {
+            let output = request.write(&source.chart)?;
+            Ok(Response::Product(Arc::new(Product::new(&source, dest, output))))
+        })
+    }
+
+    pub fn save(&mut self, kind: FileKind, path: PathBuf) -> Result<()> {
+        let product = self.product.clone().context("convert the chart first")?;
+        self.spawn(Task::Saving, move || {
+            product.save(kind, &path)?;
+            Ok(Response::Finished(Done::Saved))
+        })
+    }
+
+    pub fn unpack(&mut self, side: Side, path: PathBuf) -> Result<()> {
+        let file = match side {
+            Side::Input => self.input.clone().context("choose a package")?,
+            Side::Output => self.product.as_ref().context("convert the chart first")?.file.clone(),
+        };
+        self.spawn(Task::Unpacking, move || {
+            let count = files::unpack(&file, &path)?;
+            Ok(Response::Finished(Done::Extracted(count)))
+        })
+    }
+
+    pub fn preview(&self, kind: Preview) -> Result<Selection> {
+        let output = self.product.as_ref().context("convert the chart first")?;
+        let file = output.file.clone();
+        let Some(current) = output.comparisons().get(self.timing_index) else {
+            return Ok(Selection {
+                file,
+                id: None,
+                field: None,
+                at: None,
+            });
+        };
+        let shift = match kind {
+            Preview::File => None,
+            Preview::Start => current.timing.starts,
+            Preview::End => current.timing.ends,
+        };
+        Ok(Selection {
+            file,
+            id: Some(current.written.clone()),
+            field: Some(current.field),
+            at: shift.map(|s| s.after_seconds),
+        })
+    }
+
+    pub fn browse(&mut self, section: Section, reverse: bool) -> Result<()> {
+        let count = self.count(section);
+        if count == 0 {
+            bail!("no details available");
+        }
+        let index = match section {
+            Section::Input => &mut self.input_index,
+            Section::Mapping => &mut self.change_index,
+            Section::Encoding => &mut self.diagnostic_index,
+            Section::Timing => &mut self.timing_index,
+        };
+        *index = cycle(*index, count, reverse);
+        Ok(())
+    }
+
+    pub fn count(&self, section: Section) -> usize {
+        if section == Section::Input {
+            return self.loaded.as_ref().map_or(0, |l| {
+                l.source.diagnostics().count() + l.source.inspection.missing.len()
+            });
+        }
+        let Some(product) = &self.product else { return 0 };
+        match section {
+            Section::Input => 0,
+            Section::Encoding => product.diagnostics().count(),
+            Section::Mapping => product.report.entries.len(),
+            Section::Timing => product.comparisons().len(),
+        }
+    }
+
+    pub fn index(&self, section: Section) -> usize {
+        match section {
+            Section::Input => self.input_index,
+            Section::Mapping => self.change_index,
+            Section::Encoding => self.diagnostic_index,
+            Section::Timing => self.timing_index,
+        }
+    }
+
+    pub fn has_package(&self) -> bool {
+        self.input.as_ref().is_some_and(|file| file.bytes.starts_with(b"PK"))
+    }
+
+    pub fn can_restore(&self) -> bool {
+        self.restore
+            || self
+                .loaded
+                .as_ref()
+                .is_some_and(|l| files::is_package(l.source.chart.format()))
+    }
+}
+
+pub struct Selection {
+    pub file: Input,
+    pub id: Option<String>,
+    pub field: Option<Target>,
+    pub at: Option<f64>,
+}

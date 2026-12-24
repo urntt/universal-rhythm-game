@@ -2,7 +2,7 @@
 
 use serde_json::{from_value, json};
 use urg_client::Player;
-use urg_client::exchange::{Error, PickedFiles, Request, archive};
+use urg_client::exchange::{Error, Inspection, PickedFiles, Request, archive, html_report};
 use urg_converter::Target;
 use urg_wasm::{Chart, Format};
 
@@ -19,6 +19,14 @@ fn conversion_verifies_the_written_pez_when_it_holds_a_restorable_original() -> 
     }))?;
     let output = request.write(&input)?;
     assert_eq!(output.report.summary.source_objects, 1022);
+    let report = html_report(input.format(), output.target, &output.report).expect("playfield report");
+    assert!(report.contains("adx") && report.contains("1022"));
+    let inspection = Inspection::new(&input);
+    assert!(inspection.missing.is_empty());
+    assert_eq!(inspection.info.charts.len(), 5);
+    let json = serde_json::to_value(&inspection)?;
+    assert_eq!(json["info"]["title"], "Unary");
+    assert!(json["validation"].is_array() && json["read"].is_array());
     let checked = output.readback?;
     assert_eq!(checked.charts.len(), 1);
     assert_eq!(checked.charts[0].chart, "remaster");
@@ -127,5 +135,26 @@ fn invalid_or_lossy_requests_leave_the_input_available_for_another_export() -> R
         assert_eq!(output.format, Format::Pez);
     }
     assert_eq!(input.document().charts.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn strict_gui_export_checks_encoder_precision_and_cannot_reuse_the_last_success() -> Result {
+    let input = Chart::read(b"&first=0.1235\n&inote_2=(120){4}1,2,E\n", Some(Format::Simai))?;
+    let mut request: Request = from_value(json!({"to":"pez", "options":{"strategy":"strict"}}))?;
+    let output = request.write(&input)?;
+    let check = output.readback?;
+    let timing = check.charts[0].timing;
+    assert_eq!(timing.before.offset_seconds, timing.after.offset_seconds);
+    request.to = "rpe".to_owned();
+    assert!(request.write(&input).is_err());
+    request.to = "urc-archive".to_owned();
+    let archive = request.write(&input)?;
+    assert!(html_report(input.format(), archive.target, &archive.report).is_none());
+    let restored = Chart::read_as_written(&archive.bytes, Some(Format::Urc), None, true)?;
+    assert_eq!(
+        restored.document().charts[0].timing.offset,
+        input.document().charts[0].timing.offset
+    );
     Ok(())
 }

@@ -12,7 +12,7 @@ use urg_client::Player;
 use urg_client::audio::Track;
 use urg_client::exchange::PickedFiles;
 use urg_urc::PlayfieldKind;
-use urg_wasm::Chart;
+use urg_wasm::{Chart, Format};
 
 use crate::{Field, Sample};
 
@@ -27,6 +27,8 @@ pub struct Input {
     pub bytes: Arc<[u8]>,
     pub attachments: Vec<(String, Arc<[u8]>)>,
     pub sample: Option<Sample>,
+    pub format: Option<Format>,
+    pub level: Option<String>,
 }
 
 impl Input {
@@ -40,6 +42,8 @@ impl Input {
             bytes: Arc::from(data),
             attachments: Vec::new(),
             sample: Some(which),
+            format: None,
+            level: None,
         }
     }
 
@@ -83,14 +87,16 @@ impl Input {
             bytes,
             attachments,
             sample: None,
+            format: None,
+            level: None,
         })
     }
 
     pub fn read(&self, restore: bool) -> Result<Chart> {
         let mut chart = if restore {
-            Chart::read(&self.bytes, None)?
+            Chart::read_level(&self.bytes, self.format, self.level.as_deref())?
         } else {
-            Chart::read_as_written(&self.bytes, None, None, true)?
+            Chart::read_as_written(&self.bytes, self.format, self.level.as_deref(), true)?
         };
         let mut picked = PickedFiles::default();
         for (name, bytes) in &self.attachments {

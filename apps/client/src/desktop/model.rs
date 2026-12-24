@@ -1,5 +1,6 @@
 //! Desktop state transitions. Window events and clickable controls use the same operations.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -12,6 +13,7 @@ use urg_client::stage::Layers;
 use urg_playback::{SAME_BOOKMARK, Unit};
 use urg_urc::PlayfieldKind;
 
+use crate::convert::{Command, Studio};
 use crate::song::{Input, Song, sample_cover};
 use crate::{Field, Language, Options, Sample};
 
@@ -19,6 +21,7 @@ use crate::{Field, Language, Options, Sample};
 pub enum Page {
     Library,
     Player,
+    Convert,
     Settings,
 }
 
@@ -45,6 +48,7 @@ pub enum Setting {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Page(Page),
+    Convert(Command),
     Open,
     Sample(Sample),
     Toggle,
@@ -126,6 +130,8 @@ pub struct Model {
     pub song: Option<Song>,
     pub settings: Settings,
     pub page: Page,
+    pub studio: Studio,
+    explanations: BTreeMap<&'static str, &'static str>,
     pub sample_cover: Arc<RgbaImage>,
     pub notice: Option<(String, f64)>,
     pub monitor: String,
@@ -145,6 +151,8 @@ impl Model {
             song: None,
             settings: Settings::new(options.language),
             page: Page::Library,
+            studio: Studio::default(),
+            explanations: serde_json::from_str(include_str!("../../diagnostics.zh-CN.json"))?,
             sample_cover: sample_cover()?,
             notice: None,
             monitor: String::new(),
@@ -157,10 +165,28 @@ impl Model {
             plan: None,
             scan_sync: options.snapshot.is_some(),
         };
-        if let Some(demo) = options.demo {
-            model.open(Input::demo(demo), options.chart.as_deref(), options.at)?;
+        let input = if let Some(demo) = options.demo {
+            Some(Input::demo(demo))
         } else if !options.files.is_empty() {
-            model.open(Input::selected(&options.files)?, options.chart.as_deref(), options.at)?;
+            Some(Input::selected(&options.files)?)
+        } else {
+            None
+        };
+        if options.convert {
+            model.page = Page::Convert;
+            if let Some(input) = input {
+                let featured = (input.sample == Some(Sample::Adx)).then(|| "remaster".to_owned());
+                model.studio.select(input, options.chart.clone().or(featured))?;
+                if options.snapshot.is_some() {
+                    model.studio.finish();
+                    if model.studio.loaded.is_some() {
+                        model.studio.run()?;
+                        model.studio.finish();
+                    }
+                }
+            }
+        } else if let Some(input) = input {
+            model.open(input, options.chart.as_deref(), options.at)?;
         }
         if let Some(field) = options.view {
             model.song.as_mut().context("a view requires a chart")?.switch(field)?;
@@ -184,6 +210,15 @@ impl Model {
         }
     }
 
+    pub fn explain<'a>(&self, diagnostic: &'a urg_core::Diagnostic) -> &'a str {
+        if self.settings.language == Language::Chinese
+            && let Some(&message) = self.explanations.get(diagnostic.code.as_str())
+        {
+            return message;
+        }
+        &diagnostic.message
+    }
+
     pub fn tell(&mut self, message: impl Into<String>) {
         self.notice = Some((message.into(), self.clock() + 4.5));
     }
@@ -201,7 +236,12 @@ impl Model {
     }
 
     pub fn open_paths(&mut self, paths: &[PathBuf]) -> Result<()> {
-        self.open(Input::selected(paths)?, None, None)
+        let input = Input::selected(paths)?;
+        if self.page == Page::Convert {
+            self.studio.select(input, None)
+        } else {
+            self.open(input, None, None)
+        }
     }
 
     fn open(&mut self, input: Input, id: Option<&str>, at: Option<f64>) -> Result<()> {
@@ -232,7 +272,7 @@ impl Model {
     }
 
     pub fn poll(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.studio.poll();
         if self.notice.as_ref().is_some_and(|(_, until)| self.clock() >= *until) {
             self.notice = None;
             changed = true;
@@ -296,15 +336,51 @@ impl Model {
         }
     }
 
+    fn convert(&mut self, command: Command, reverse: bool) -> Result<()> {
+        match command {
+            Command::Current => {
+                let song = self.song.as_ref().context("no chart in the player")?;
+                self.studio
+                    .select(song.input.clone(), Some(song.player.id().to_owned()))
+            }
+            Command::Demo(which) => {
+                let id = (which == Sample::Adx).then(|| "remaster".to_owned());
+                self.studio.select(Input::demo(which), id)
+            }
+            Command::Change(key) => self.studio.change(key, reverse),
+            Command::Run => self.studio.run(),
+            Command::Browse(section) => self.studio.browse(section, reverse),
+            Command::Preview(kind) => {
+                let selection = self.studio.preview(kind)?;
+                self.open(selection.file, selection.id.as_deref(), selection.at)?;
+                if let Some(field) = selection.field
+                    && let Some(song) = &mut self.song
+                {
+                    song.switch(match field {
+                        PlayfieldKind::Ring => Field::Ring,
+                        PlayfieldKind::Lines => Field::Lines,
+                    })?;
+                }
+                Ok(())
+            }
+            // The window handles the path picker.
+            Command::Save(_) | Command::Unpack(_) => Ok(()),
+        }
+    }
+
     pub fn apply(&mut self, action: Action, reverse: bool, fraction: Option<f64>) -> Result<()> {
         match action {
+            Action::Convert(command) => return self.convert(command, reverse),
             Action::Sample(which) => return self.open(Input::demo(which), None, None),
             Action::Page(mut page) => {
                 if page == Page::Player && self.song.is_none() {
                     page = Page::Library;
                 }
-                if page == Page::Library {
+                if matches!(page, Page::Library | Page::Convert) {
                     self.pause();
+                }
+                if page == Page::Convert && self.studio.input.is_none() && self.song.is_some() {
+                    self.convert(Command::Current, false)?;
                 }
                 self.page = page;
                 self.settings_scroll = 0.0;
@@ -516,12 +592,12 @@ fn rebase(player: &mut urg_client::Player, audible: f64, wall: f64) {
     }
 }
 
-fn next<T: Copy + PartialEq>(items: &[T], current: T, reverse: bool) -> T {
+pub fn next<T: Copy + PartialEq>(items: &[T], current: T, reverse: bool) -> T {
     let i = items.iter().position(|v| *v == current).unwrap_or(0);
     items[cycle(i, items.len(), reverse)]
 }
 
-fn cycle(i: usize, len: usize, reverse: bool) -> usize {
+pub fn cycle(i: usize, len: usize, reverse: bool) -> usize {
     (i + if reverse { len - 1 } else { 1 }) % len
 }
 

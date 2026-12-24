@@ -41,6 +41,18 @@ class StaticDistribution(unittest.TestCase):
         for icon in app["icons"]:
             self.assertEqual(assets[icon["src"].removeprefix("./")]["group"], "shell")
 
+    def test_desktop_and_web_share_the_same_conversion_explanations(self):
+        files, assets = assemble(bindings())
+        self.assertEqual(assets["messages.mjs"]["group"], "converter")
+        messages = json.loads((HERE / "diagnostics.zh-CN.json").read_bytes())
+        source = files["messages.mjs"].decode().removeprefix("export const explanations = ").removesuffix(";\n")
+        self.assertEqual(json.loads(source), messages)
+        for direction in ("lines_to_ring", "ring_to_lines"):
+            implementation = ROOT / "crates" / "converter" / "src" / f"{direction}.rs"
+            codes = set(re.findall(r'"(convert\.[a-z_]+)"', implementation.read_text(encoding="utf-8")))
+            self.assertTrue(codes)
+            self.assertTrue(codes.issubset(messages), codes - messages.keys())
+
     def test_samples_and_license_notices_are_separate_from_application_code(self):
         files, assets = assemble(bindings())
         names = {name for name, item in assets.items() if item["group"] == "samples"}

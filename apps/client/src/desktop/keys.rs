@@ -3,6 +3,7 @@
 use winit::keyboard::{KeyCode, ModifiersState};
 
 use crate::Field;
+use crate::convert::Command;
 use crate::model::{Action, Page};
 
 pub fn shortcut(
@@ -22,7 +23,12 @@ pub fn shortcut(
     if modifiers.control_key() || modifiers.super_key() {
         return (!repeat && code == KeyO).then_some((Action::Open, false));
     }
-    if matches!(code, ArrowLeft | ArrowRight) && matches!(focus, Some(Action::Adjust(_))) {
+    if matches!(code, ArrowLeft | ArrowRight)
+        && matches!(
+            focus,
+            Some(Action::Adjust(_) | Action::Convert(Command::Change(_) | Command::Browse(_)))
+        )
+    {
         return Some((focus?, code == ArrowLeft));
     }
     if repeat && !matches!(code, ArrowLeft | ArrowRight | Comma | Period) {
@@ -33,6 +39,7 @@ pub fn shortcut(
         Enter | NumpadEnter => focus?,
         Space if focus.is_some() && !matches!(focus, Some(Action::Seek)) => focus?,
         KeyM if page != Page::Settings => Action::Page(Page::Settings),
+        KeyC if page != Page::Convert => Action::Page(Page::Convert),
         _ if page != Page::Player => return None,
         Space => Action::Toggle,
         ArrowLeft => Action::Step(-1),

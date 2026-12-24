@@ -66,9 +66,10 @@ python -B tools/check_rust_packages.py --bundle urg-rust.tar.gz
 cargo build --locked -p urg-client --features desktop --bin urg-player
 cargo run --locked -p urg-client --features desktop --bin urg-player -- --help
 cargo run --locked -p urg-client --features desktop --bin urg-player -- --demo adx --snapshot unary.png
+cargo run --locked -p urg-client --features desktop --bin urg-player -- --convert --demo adx --snapshot check.png
 ```
 
-最后一条命令在新路径写入 PNG，不覆盖已有文件，不打开窗口和声卡。去掉 `--snapshot unary.png` 即可打开窗口。可用 `--software` 请求系统软件适配器。参数和操作见[用户手册](../user-guide.md#m3-桌面播放器原型)。
+最后两条命令分别渲染播放器和转换检查页，只向新路径写入 PNG，不打开窗口和声卡。省略 `--snapshot` 及文件名即可打开窗口。可用 `--software` 请求系统软件适配器。参数和操作见[用户手册](../user-guide.md#m3-桌面播放器原型)。
 
 已安装软件适配器和字体时，还可在无窗口环境检查着色器、曲绘、文字、像素回读和视图切换。下列命令在 Windows DX12 软件设备上验证，Linux CI 安装 Mesa 的 Vulkan 驱动运行同一项测试。
 

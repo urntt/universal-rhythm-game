@@ -39,7 +39,7 @@ fn every_visible_target_is_inside_the_window_and_unambiguous() -> Result<()> {
         (1920, 1080),
     ] {
         let size = [width as f32, height as f32];
-        for page in [Page::Player, Page::Settings, Page::Library] {
+        for page in [Page::Player, Page::Settings, Page::Library, Page::Convert] {
             model.page = page;
             ui.render(&mut model, size)?;
             for (i, hit) in ui.hits.iter().enumerate() {

@@ -3866,6 +3866,7 @@ dependencies = [
  "symphonia",
  "sys-locale",
  "taffy",
+ "tempfile",
  "thiserror 2.0.21",
  "urg-audio",
  "urg-converter",
