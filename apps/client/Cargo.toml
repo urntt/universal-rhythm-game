@@ -12,13 +12,21 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 urg-converter.workspace = true
+urg-core.workspace = true
+urg-format-pez.workspace = true
+urg-format-simai.workspace = true
 urg-gameplay.workspace = true
 urg-playback.workspace = true
 urg-renderer.workspace = true
 urg-urc.workspace = true
 urg-wasm.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
 
 [lints]
 workspace = true

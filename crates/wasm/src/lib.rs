@@ -23,7 +23,7 @@
 //! # Ok::<(), urg_wasm::ApiError>(())
 //! ```
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "bindings"))]
 mod bindings;
 pub mod embed;
 pub mod timing;

@@ -1,0 +1,248 @@
+//! File operations shared by the player hosts. All inputs are supplied by the caller.
+//!
+//! The converter never edits the live preview. The readback step inspects the actual encoded playfield,
+//! even when the output package also holds a copy of the original chart for later editing.
+
+use std::collections::BTreeSet;
+use std::io::Cursor;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use urg_converter::{FileReport, Options, Report, Target};
+use urg_core::Diagnostic;
+use urg_format_pez::ChartEncoding;
+use urg_urc::ExportOptions;
+use urg_urc::package::{ArchiveFiles, PackageError};
+use urg_wasm::timing::TimingComparison;
+use urg_wasm::{ApiError, Chart, Format, LIMITS};
+
+/// A document or conversion option that cannot be used as requested.
+#[derive(Debug, Error)]
+pub enum Error {
+    /// The underlying reader, converter or writer rejected the input.
+    #[error(transparent)]
+    Chart(#[from] ApiError),
+    /// More than one resource has the name offered by a flat file picker.
+    #[error("ambiguous resource name: {0}")]
+    Ambiguous(String),
+    /// The selection would overwrite another selected file.
+    #[error("duplicate resource: {0}")]
+    Duplicate(String),
+    /// An output format holds just one difficulty.
+    #[error("select one difficulty for {0}")]
+    SelectChart(&'static str),
+    /// The requested playfield is incompatible with this writer.
+    #[error("incompatible playfield for {0}")]
+    InvalidField(&'static str),
+    /// The requested encoding is unavailable.
+    #[error("invalid PEZ chart encoding: {0}")]
+    InvalidEncoding(String),
+    /// The writer skipped a chart, or the reader could not find it again.
+    #[error("difficulty missing from the exported file: {0}")]
+    MissingChart(String),
+}
+
+/// Tracks sidecars selected together with one input document.
+#[derive(Debug, Default)]
+pub struct PickedFiles {
+    used: BTreeSet<String>,
+}
+
+impl PickedFiles {
+    /// Attach an explicitly selected file. A bare filename matches a nested path only when unique.
+    /// A relative path that includes directories is always used as supplied.
+    ///
+    /// # Errors
+    ///
+    /// Rejects duplicate or ambiguous selections, unsafe paths and files unrelated to the document.
+    pub fn attach(&mut self, chart: &mut Chart, name: &str, bytes: Vec<u8>) -> Result<(), Error> {
+        let path = if name.contains('/') {
+            name.to_owned()
+        } else {
+            let mut matches = chart
+                .document()
+                .resources
+                .iter()
+                .map(|item| item.path.as_str())
+                .filter(|path| path.rsplit('/').next() == Some(name));
+            let path = matches.next().unwrap_or(name);
+            if matches.any(|other| other != path) {
+                return Err(Error::Ambiguous(name.to_owned()));
+            }
+            path.to_owned()
+        };
+        if self.used.contains(&path) {
+            return Err(Error::Duplicate(path));
+        }
+        chart.set_file(&path, bytes)?;
+        self.used.insert(path);
+        Ok(())
+    }
+}
+
+/// Conversion settings. Use `urc-archive` for a packed URC and `urc` for the JSON document alone.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    /// Output format name as in the CLI.
+    pub to: String,
+    /// Source difficulty. Omit for multi-chart output or a single-chart input.
+    pub chart: Option<String>,
+    /// Optional playfield to add to URC. Other writers have a fixed playfield.
+    pub field: Option<Target>,
+    /// Conversion defaults follow the selected strategy.
+    #[serde(default)]
+    pub options: Options,
+    /// Embed a restorable original in an ADX or PEZ.
+    #[serde(default)]
+    pub keep_source: bool,
+    /// Inside a PEZ, write RPE by default, or PEC, official JSON or PBC.
+    pub pez_format: Option<String>,
+}
+
+/// What a second, independent read found in a written difficulty.
+#[derive(Debug, Serialize)]
+pub struct CheckedTiming {
+    /// Original chart ID.
+    pub chart: String,
+    /// ID assigned by the target reader.
+    pub written: String,
+    /// Playfield compared before and after encoding.
+    pub field: Target,
+    /// Ordered note counts and largest shifts in song seconds.
+    pub timing: TimingComparison,
+}
+
+/// A second reading of a complete output, independent of any retained source.
+#[derive(Debug, Serialize)]
+pub struct Readback {
+    /// File reader and structural validation diagnostics.
+    pub diagnostics: Vec<Diagnostic>,
+    /// Timing differences on the written playfields.
+    pub charts: Vec<CheckedTiming>,
+}
+
+/// Bytes ready to save and the results of the conversion and verification steps.
+pub struct Output {
+    /// The exact file that was checked.
+    pub bytes: Vec<u8>,
+    /// Format to pass to the preview reader, even when auto-detection is ambiguous.
+    pub format: Format,
+    /// The destination playfield, if any.
+    pub target: Option<Target>,
+    /// Redacted mapping changes and input/output diagnostics.
+    pub report: FileReport,
+    /// Keep useful output even when readback fails.
+    pub readback: Result<Readback, Error>,
+}
+
+impl Request {
+    /// Write the selected charts and verify the resulting bytes without modifying the source.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid options, unsupported combinations, unknown chart IDs and strict conversion losses.
+    pub fn write(&self, source: &Chart) -> Result<Output, Error> {
+        let packed = self.to == "urc-archive";
+        let format = if packed { Format::Urc } else { Format::parse(&self.to)? };
+        let target = match format {
+            Format::Urc => self.field,
+            Format::Simai | Format::Ma2 | Format::Adx => Some(Target::Ring),
+            Format::Rpe | Format::Pgr | Format::Pec | Format::Pbc | Format::Pez => Some(Target::Lines),
+        };
+        if self.field.is_some() && target != self.field {
+            return Err(Error::InvalidField(format.name()));
+        }
+        let multiple = matches!(format, Format::Simai | Format::Urc | Format::Adx);
+        if !multiple && self.chart.is_none() && source.document().charts.len() > 1 {
+            return Err(Error::SelectChart(format.name()));
+        }
+        if self.keep_source && !matches!(format, Format::Adx | Format::Pez) {
+            return Err(ApiError::SourceOutsidePackage(format.name()).into());
+        }
+        let encoding = match self.pez_format.as_deref() {
+            None => ChartEncoding::default(),
+            Some(id) if format == Format::Pez => {
+                ChartEncoding::from_id(id).ok_or_else(|| Error::InvalidEncoding(id.to_owned()))?
+            }
+            Some(id) => return Err(Error::InvalidEncoding(id.to_owned())),
+        };
+        let converted;
+        let (chart, report) = if let Some(field) = target {
+            let (document, report) = source.convert_selected(field, &self.options, self.chart.clone())?;
+            converted = document;
+            (&converted, report)
+        } else {
+            (source, Report::default())
+        };
+        let original = self.keep_source.then_some(source);
+        let (bytes, written) = if packed {
+            chart.pack_selected(self.chart.clone())?
+        } else if format == Format::Pez {
+            chart.export_pez(encoding, self.chart.clone(), original)?
+        } else {
+            chart.export_with_source(format, self.chart.clone(), original)?
+        };
+        let mut diagnostics = source.diagnostics().to_vec();
+        diagnostics.extend(written);
+        let report = FileReport::new(&report, &diagnostics);
+        let readback = self.check(chart, &bytes, format, target);
+        Ok(Output {
+            bytes,
+            format,
+            target,
+            report,
+            readback,
+        })
+    }
+
+    fn check(&self, chart: &Chart, bytes: &[u8], format: Format, target: Option<Target>) -> Result<Readback, Error> {
+        let written = Chart::read_as_written(bytes, Some(format), None, false)?;
+        let mut diagnostics = written.diagnostics().to_vec();
+        diagnostics.extend(written.validate());
+        let options = ExportOptions {
+            chart: self.chart.clone(),
+        };
+        let slots = if matches!(format, Format::Simai | Format::Adx) {
+            urg_format_simai::export_difficulties(chart.document(), &options).map_err(ApiError::from)?
+        } else {
+            Vec::new()
+        };
+        let mut charts = Vec::new();
+        for before in &chart.document().charts {
+            if self.chart.as_ref().is_some_and(|id| *id != before.id) {
+                continue;
+            }
+            let after = match format {
+                Format::Urc => Some(before.id.as_str()),
+                Format::Simai | Format::Adx => slots.iter().find(|s| s.chart == before.id).map(|s| s.read_id.as_str()),
+                _ => written.document().charts.first().map(|c| c.id.as_str()),
+            }
+            .ok_or_else(|| Error::MissingChart(before.id.clone()))?;
+            for field in [Target::Ring, Target::Lines] {
+                // A URC carries both layouts even when the request asked to add just one.
+                let omitted = format != Format::Urc && target != Some(field);
+                if omitted || !before.has_playfield(field) {
+                    continue;
+                }
+                charts.push(CheckedTiming {
+                    chart: before.id.clone(),
+                    written: after.to_owned(),
+                    field,
+                    timing: chart.compare_timing(&written, field, Some(&before.id), Some(after))?,
+                });
+            }
+        }
+        Ok(Readback { diagnostics, charts })
+    }
+}
+
+/// Open the original package, including unreferenced files, with the same path and size checks as the SDK.
+/// Callers must only publish an extracted file after its entire read succeeds.
+///
+/// # Errors
+///
+/// Rejects malformed directories, conflicting paths and entries exceeding the archive limits.
+pub fn archive(bytes: Vec<u8>) -> Result<ArchiveFiles<Cursor<Vec<u8>>>, PackageError> {
+    ArchiveFiles::open(Cursor::new(bytes), LIMITS)
+}

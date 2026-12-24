@@ -110,6 +110,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Compare the player bindings and the CLI
+        run: |
+          cargo clippy -p urg-client --target wasm32-unknown-unknown --locked
+          cargo build -p urg-client --target wasm32-unknown-unknown --profile wasm-release --locked
+          wasm-bindgen --target web --out-dir target/player-pkg \
+            target/wasm32-unknown-unknown/wasm-release/urg_client.wasm
+          node apps/client/tests/browser.mjs target/player-pkg
+          cargo build -p urg-cli --locked
+          node apps/client/tests/parity.mjs target/player-pkg target/debug/urg
       - name: Test offline review records
         run: |
           node --check tests/player-checks/viewer/app.js

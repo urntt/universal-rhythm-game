@@ -1,0 +1,142 @@
+// Exercise the actual browser bindings in Node without a server, audio device or GPU.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const pkg = resolve(process.argv[2]);
+const { default: init, WebDocument, WebArchive } = await import(pathToFileURL(resolve(pkg, "urg_client.js")));
+await init({ module_or_path: await readFile(resolve(pkg, "urg_client_bg.wasm")) });
+const song = (file) => readFile(new URL("../../../assets/songs/unary/" + file, import.meta.url));
+const chart = new WebDocument(await song("Unary.adx")).preview("remaster");
+const info = () => JSON.parse(chart.describe());
+const state = (cmd, now, a = 0, b = 0) => JSON.parse(chart.control(cmd, now, a, b));
+const render = (now, at) => {
+    const data = chart.draw(now, at, 1000, 700);
+    const hud = JSON.parse(chart.hud());
+    assert.equal(data.length % 12, 0);
+    assert.ok(data.every(Number.isFinite));
+    assert.equal(hud.truncated, false);
+    return { data, hud };
+};
+
+try {
+    const adx = info();
+    assert.equal(adx.title, "Unary");
+    assert.equal(adx.charts.length, 5);
+    assert.equal(adx.sounds.length, 1111);
+    assert.equal(adx.mapping, null);
+    assert.ok(chart.resource(adx.media.music).byteLength > 1_000_000);
+    assert.equal(chart.resource("outside.ogg"), undefined);
+    state("rate", 0, 0.75);
+    state("loop", 0, 10, 12);
+    state("play", 0);
+    const before = render(15);
+    assert.equal(before.hud.at, 11.25);
+    assert.ok(before.data.length > 0);
+    chart.layout("lines", "{}");
+    assert.equal(info().mapping.source_objects, 1022);
+    assert.equal(render(15).hud.playing, true);
+    chart.layout("ring", "{}");
+    assert.deepEqual(render(15), before);
+    state("pause", 15);
+    assert.equal(render(25).hud.at, 11.25);
+    assert.equal(render(26, 11.3).hud.at, 11.3);
+    assert.equal(state("auto", 27, 0).auto, false);
+    assert.equal(render(27).hud.score, null);
+    assert.throws(() => chart.select("unknown"));
+    assert.equal(info().id, "remaster");
+    chart.select("basic");
+    assert.equal(info().id, "basic");
+    assert.equal(state("state", 28).playing, false);
+} finally {
+    chart.free();
+}
+
+const pez = new WebDocument(await song("Unary.pez")).preview();
+try {
+    const meta = JSON.parse(pez.describe());
+    assert.equal(meta.field, "lines");
+    assert.equal(meta.sounds.length, 1024);
+    pez.draw(0, meta.end, 390, 740);
+    assert.equal(JSON.parse(pez.hud()).score, 1_000_000);
+} finally {
+    pez.free();
+}
+
+const doc = new WebDocument(await song("Unary.adx"));
+try {
+    const input = JSON.parse(doc.inspect());
+    assert.equal(input.info.charts.length, 5);
+    assert.deepEqual(input.missing, []);
+    assert.throws(() => doc.write('{"to":"rpe"}'), /select one difficulty/);
+    const file = doc.write(JSON.stringify({
+        to: "pez", keep_source: true, chart: "remaster", options: { strategy: "presentation" },
+    }));
+    const { format, report, check } = JSON.parse(file.details());
+    assert.equal(format, "pez");
+    assert.equal(report.summary.source_objects, 1022);
+    assert.equal(check.charts[0].timing.after.judged, 1770);
+    assert.equal(check.charts[0].timing.after.fake, 234);
+    assert.ok(file.html().includes("html"));
+    const written = file.take();
+    const preview = new WebDocument(written, format).preview();
+    assert.equal(JSON.parse(preview.describe()).sounds.length, 1770);
+    preview.free();
+    const restore = new WebDocument(written, format, undefined, true);
+    assert.ok(JSON.parse(restore.inspect()).info.charts.some((c) => c.id === "remaster" && c.ring));
+    restore.free();
+    const archive = new WebArchive(written);
+    assert.ok(archive.names().includes("urg-source.json"));
+    assert.ok(archive.read("urg-source.json").length > 1000);
+    assert.throws(() => archive.read("missing"));
+    archive.free();
+    const packed = new WebArchive(doc.write('{"to":"urc-archive"}').take());
+    const urc = new WebDocument(packed.read("urc.json"));
+    assert.equal(JSON.parse(urc.inspect()).info.charts.length, 5);
+    for (const path of packed.names().filter((name) => name !== "urc.json")) {
+        urc.attach(path, packed.read(path));
+    }
+    assert.deepEqual(JSON.parse(urc.inspect()).missing, []);
+    urc.free();
+    packed.free();
+} finally {
+    doc.free();
+}
+console.log("Browser playback, conversion and package checks passed for Unary");
+
+const inputs = [
+    ["simai", "maidata.txt"], ["ma2", "chart.ma2"], ["rpe", "chart.json"],
+    ["pec", "chart.pec"], ["pgr", "chart.json"], ["pbc", "chart.pbc"],
+];
+for (const [format, file] of inputs) {
+    const path = new URL("../".repeat(3) + "tests/samples/" + format + "/features/" + file, import.meta.url);
+    const input = new WebDocument(await readFile(path));
+    const meta = JSON.parse(input.inspect());
+    assert.equal(meta.info.source_format, format);
+    const packed = input.write('{"to":"urc-archive"}').take();
+    for (const test of [input, new WebDocument(packed)]) {
+        const preview = test.preview();
+        try {
+            const native = JSON.parse(preview.describe());
+            assert.ok(native.sounds.length > 0);
+            const draw = () => preview.draw(0, native.sounds[0][0], 720, 405);
+            const original = draw();
+            assert.ok(original.every(Number.isFinite) && original.length > 0, format);
+            preview.layout(native.field === "lines" ? "ring" : "lines", "{}");
+            assert.ok(draw().every(Number.isFinite));
+            preview.layout(native.field, "{}");
+            assert.deepEqual(draw(), original);
+        } finally {
+            preview.free();
+        }
+    }
+}
+
+const maj = new TextEncoder().encode("&title=Meter\n&inote_5=(120){4}\n||s3/4\n1,2,3,4,5,6,E\n");
+const input = new WebDocument(maj);
+assert.equal(JSON.parse(input.inspect()).info.charts[0].meters.length, 1);
+const meter = input.preview();
+assert.ok(JSON.parse(meter.describe()).bars.includes(1.5));
+meter.free();
+console.log("Both views passed for the hand-written samples, packed URC and MajSimai meter comment");

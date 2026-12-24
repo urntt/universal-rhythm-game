@@ -7,7 +7,8 @@
 ```text
 apps/client (urg-client)
  ├── crates/wasm (urg-wasm)
- └── crates/converter、crates/gameplay、crates/playback、crates/renderer、crates/urc
+ ├── crates/formats/pez、crates/formats/simai
+ └── crates/converter、crates/core、crates/gameplay、crates/playback、crates/renderer、crates/urc
 
 apps/cli (urg-cli)
  ├── crates/analyzer (urg-analyzer)
@@ -393,6 +394,10 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 供网页使用的 WebAssembly 谱面处理库，依赖转换器和各格式适配器，CLI 不依赖它。接口见 [WebAssembly 谱面处理库](wasm.md)。
 
 ### urg-client
+
+`exchange::Request` 为两个客户端提供同一套转换、打包和成品检查。只容纳单张谱面的格式在输入有多个难度时要求界面明确指定一个难度。读取成品时忽略包内原稿，按实际写出的难度 ID 对照时间。Simai 和 ADX 根据写入器分配的槽位对应，URC 核对所有保留的布局。时间比较按起点和终点分别排序，不推断单个音符的一一对应关系。解包用 `ArchiveFiles` 读取原始目录，包含谱面未引用的文件。
+
+客户端在 `wasm32` 下只引入 `urg-wasm` 的 Rust 接口，使用独立的 `WebDocument`、`WebPlayer`、`WebOutput`、`WebArchive` 绑定。按文件选择器提供的名称关联资源，只在文件名唯一时匹配子目录。独立构建 `urg-wasm` 仍默认启用 `bindings`，保留原网页 SDK 接口。
 
 `stage::Stage` 复用绘制列表。圆环从折线路径按弧长安排箭头，下落式使用判定线的位置、旋转、透明度、颜色和文字。文字按纯文本交给宿主排版。模拟手指的尾迹按歌曲时刻倒推采样，回退、换谱、切换视图后不依赖上一帧。
 

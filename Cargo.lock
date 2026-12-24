@@ -1870,13 +1870,19 @@ dependencies = [
 name = "urg-client"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "serde",
+ "serde_json",
  "thiserror",
  "urg-converter",
+ "urg-core",
+ "urg-format-pez",
+ "urg-format-simai",
  "urg-gameplay",
  "urg-playback",
  "urg-renderer",
  "urg-urc",
  "urg-wasm",
+ "wasm-bindgen",
 ]
 
 [[package]]

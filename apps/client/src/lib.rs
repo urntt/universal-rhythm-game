@@ -3,8 +3,11 @@
 //! Keep one immutable source, two lazily prepared playfields for one difficulty, and one transport.
 //! Rendering is a query at a song position. Neither drawing nor switching the view advances the clock.
 
+pub mod exchange;
 pub mod stage;
 mod view;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 use thiserror::Error;
 use urg_converter::Options;
