@@ -42,7 +42,7 @@ use std::collections::{BinaryHeap, HashMap};
 
 use urg_playback::Timeline;
 use urg_urc::animation::Poser;
-use urg_urc::line::LineNoteKind;
+use urg_urc::line::{LineNote, LineNoteKind};
 use urg_urc::{Chart, ObjectId};
 
 use crate::JudgeError;
@@ -188,6 +188,38 @@ enum Kind {
     Drag,
     Flick,
     Hold { end: f64 },
+}
+
+impl Kind {
+    fn timed(note: &LineNote, timeline: &Timeline) -> (f64, Self) {
+        let time = timeline.seconds_at(note.beat);
+        let kind = match note.kind {
+            LineNoteKind::Tap => Self::Tap,
+            LineNoteKind::Drag => Self::Drag,
+            LineNoteKind::Flick => Self::Flick,
+            LineNoteKind::Hold => Self::Hold {
+                end: timeline.seconds_at(note.end_beat).max(time),
+            },
+        };
+        (time, kind)
+    }
+}
+
+pub(crate) fn demo_hits(chart: &Chart) -> Vec<crate::demo::Hit> {
+    let timeline = Timeline::from_timing(&chart.timing);
+    let mut hits = Vec::new();
+    for (line, judge_line) in chart.lines.iter().flat_map(|field| &field.lines).enumerate() {
+        for note in judge_line.notes.iter().filter(|note| !note.is_fake) {
+            let (start, kind) = Kind::timed(note, &timeline);
+            hits.push(crate::demo::Hit {
+                id: note.id,
+                start,
+                at: if let Kind::Hold { end } = kind { end } else { start },
+                target: crate::demo::Target::Line { line, kind: note.kind },
+            });
+        }
+    }
+    hits
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -361,7 +393,7 @@ impl KeyJudge {
         rate: f64,
         limits: Limits,
         zones: u8,
-        mut zone_of: impl FnMut(usize, &urg_urc::line::LineNote) -> Option<u8>,
+        mut zone_of: impl FnMut(usize, &LineNote) -> Option<u8>,
     ) -> Result<Self, JudgeError> {
         if !rate.is_finite() || rate <= 0.0 {
             return Err(JudgeError::InvalidRate(rate));
@@ -388,15 +420,7 @@ impl KeyJudge {
                         Some(zone) => usize::from(zone),
                         None => zones,
                     };
-                    let time = timeline.seconds_at(note.beat);
-                    let kind = match note.kind {
-                        LineNoteKind::Tap => Kind::Tap,
-                        LineNoteKind::Drag => Kind::Drag,
-                        LineNoteKind::Flick => Kind::Flick,
-                        LineNoteKind::Hold => Kind::Hold {
-                            end: timeline.seconds_at(note.end_beat).max(time),
-                        },
-                    };
+                    let (time, kind) = Kind::timed(note, &timeline);
                     notes.push(Note {
                         id: note.id,
                         line,
@@ -1161,6 +1185,51 @@ mod tests {
             .document
             .charts
             .remove(0)
+    }
+
+    #[test]
+    fn demo_ignores_fakes_and_scores_holds_at_release_like_the_judge() {
+        use crate::demo::{Demo, Value};
+        use urg_urc::PlayfieldKind;
+
+        let chart = chart(&[
+            (1, 1, 1, false),
+            (2, 1, 4, false),
+            (4, 2, 2, true),
+            (3, 3, 3, false),
+            (4, 4, 4, false),
+        ]);
+        let demo = Demo::new(&chart, PlayfieldKind::Lines).unwrap();
+        let mut judge = KeyJudge::new(&chart, 1.0).unwrap().with_auto(AutoKinds {
+            tap: true,
+            hold: true,
+            drag: true,
+            flick: true,
+        });
+        assert_eq!(demo.hits().len(), 4);
+        assert_eq!(demo.at(1.0).combo, 1);
+        assert_eq!(demo.settled(1.5, 2.0).len(), 2);
+        for at in [0.0_f64, 0.499, 0.5, 1.0, 1.5, 1.999, 2.0, 4.0] {
+            // The input judge keeps the exact instant open for inputs. The renderer includes it.
+            judge.advance(at.next_up());
+            let state = demo.at(at);
+            assert_eq!(state.score, Value::Points(judge.score().score()));
+            assert_eq!(state.combo, judge.score().combo());
+        }
+        assert_eq!(demo.at(1.0).score, Value::Points(250_000));
+        assert_eq!(demo.at(2.0).score, Value::Points(1_000_000));
+        assert_eq!(demo.at(0.0).last, None);
+        assert_eq!(Demo::new(&chart, PlayfieldKind::Ring), None);
+    }
+
+    #[test]
+    fn an_empty_preview_has_no_unearned_points() {
+        use crate::demo::{Demo, Value};
+        use urg_urc::PlayfieldKind;
+
+        let demo = Demo::new(&chart(&[(4, 2, 2, true)]), PlayfieldKind::Lines).unwrap();
+        assert!(demo.hits().is_empty());
+        assert_eq!(demo.at(10.0).score, Value::Points(0));
     }
 
     #[test]

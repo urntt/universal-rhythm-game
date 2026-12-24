@@ -37,10 +37,9 @@ use std::collections::{BTreeMap, BinaryHeap};
 use urg_core::Rational;
 use urg_playback::Timeline;
 use urg_urc::animation::{LinePose, Poser};
-use urg_urc::line::LineNoteKind;
 use urg_urc::{Chart, ObjectId};
 
-use super::{AutoKinds, Grade, Judgment, Limits, Score};
+use super::{AutoKinds, Grade, Judgment, Kind, Limits, Score};
 use crate::JudgeError;
 use crate::replay::Touch;
 
@@ -78,14 +77,6 @@ pub const AUTO_FLICK_STEP: f64 = 0.05;
 /// How long apart auto play's moves of a flick are, in real seconds: a flick of [`AUTO_FLICK_STEP`] in this time is
 /// far above [`FLICK_SPEED`].
 const AUTO_FLICK_INTERVAL: f64 = 1.0 / 120.0;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Kind {
-    Tap,
-    Drag,
-    Flick,
-    Hold { end: f64 },
-}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum State {
@@ -241,15 +232,7 @@ impl TouchJudge {
         if let Some(playfield) = &chart.lines {
             for (line, judge_line) in playfield.lines.iter().enumerate() {
                 for note in judge_line.notes.iter().filter(|note| !note.is_fake) {
-                    let time = timeline.seconds_at(note.beat);
-                    let kind = match note.kind {
-                        LineNoteKind::Tap => Kind::Tap,
-                        LineNoteKind::Drag => Kind::Drag,
-                        LineNoteKind::Flick => Kind::Flick,
-                        LineNoteKind::Hold => Kind::Hold {
-                            end: timeline.seconds_at(note.end_beat).max(time),
-                        },
-                    };
+                    let (time, kind) = Kind::timed(note, &timeline);
                     notes.push(Note {
                         id: note.id,
                         line,

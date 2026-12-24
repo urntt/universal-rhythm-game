@@ -1,0 +1,129 @@
+//! Seekable perfect play for a chart preview, independent of the playback clock and input devices.
+//!
+//! Prepare a [`Demo`] once per playfield. Each lookup includes all hits at the requested time, even in
+//! a chord. Moving backwards, looping and revisiting the same time need no reset. These values describe
+//! the preview only and must not be saved as a player's run.
+
+use urg_urc::line::LineNoteKind;
+use urg_urc::{Chart, ObjectId, PlayfieldKind};
+
+use crate::{falling, ring};
+
+/// What earns one judgment in the preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// A ring note, a visible slide head or one path. Breaks use their own scoring weight.
+    Ring {
+        /// Which part of the note.
+        part: ring::Part,
+        /// How the part scores.
+        kind: ring::Kind,
+    },
+    /// A non-fake note on a judgment line.
+    Line {
+        /// The zero-based line index.
+        line: usize,
+        /// Which gesture is played.
+        kind: LineNoteKind,
+    },
+}
+
+/// One perfectly played part. Times are in song seconds, including the chart offset.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hit {
+    /// The source note. Several parts can share this ID.
+    pub id: ObjectId,
+    /// When the gesture begins, after the wait for a slide path.
+    pub start: f64,
+    /// When it earns its judgment, at the end for a Hold or a slide path.
+    pub at: f64,
+    /// What was played.
+    pub target: Target,
+}
+
+/// What the preview has earned so far, in the playfield's own units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Value {
+    /// Ring achievement in percent, from 0 to 101 including the Break bonus.
+    Achievement(f64),
+    /// Judgment-line points, from 0 to 1,000,000.
+    Points(u32),
+}
+
+/// A snapshot for the preview display.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct State {
+    /// How many parts have scored. Perfect play never breaks combo.
+    pub combo: usize,
+    /// Score from those parts. Zero before the first judgment, including on an empty field.
+    pub score: Value,
+    /// The last judgment so far, for timing the grade display.
+    pub last: Option<Hit>,
+}
+
+/// Results in settlement order and the score after each one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Demo {
+    hits: Vec<Hit>,
+    // prefix[0] is the initial value, prefix[i] includes exactly the first i hits.
+    prefix: Vec<Value>,
+}
+
+impl Demo {
+    /// Prepare the selected playfield. Returns `None` for a missing field, but includes empty fields.
+    pub fn new(chart: &Chart, field: PlayfieldKind) -> Option<Self> {
+        if !chart.has_playfield(field) {
+            return None;
+        }
+        let mut hits = match field {
+            PlayfieldKind::Ring => ring::KeyJudge::demo_hits(chart),
+            PlayfieldKind::Lines => falling::demo_hits(chart),
+        };
+        hits.sort_by(|a, b| a.at.total_cmp(&b.at));
+        let mut prefix = Vec::with_capacity(hits.len() + 1);
+        match field {
+            PlayfieldKind::Ring => {
+                let mut score = ring::Score::of_chart(chart);
+                prefix.push(Value::Achievement(0.0));
+                for hit in &hits {
+                    if let Target::Ring { kind, .. } = hit.target {
+                        score.add(kind, ring::Grade::CriticalPerfect, None);
+                    }
+                    prefix.push(Value::Achievement(score.achievement()));
+                }
+            }
+            PlayfieldKind::Lines => {
+                let mut score = falling::Score::new(hits.len());
+                prefix.push(Value::Points(0));
+                for _ in &hits {
+                    score.add_grade(falling::Grade::Perfect, None);
+                    prefix.push(Value::Points(score.score()));
+                }
+            }
+        }
+        Some(Self { hits, prefix })
+    }
+
+    /// All judgments sorted by [`Hit::at`]. A fake note earns no judgment.
+    pub fn hits(&self) -> &[Hit] {
+        &self.hits
+    }
+
+    /// Look up the score in logarithmic time, without allocating.
+    pub fn at(&self, seconds: f64) -> State {
+        let combo = self.hits.partition_point(|hit| hit.at <= seconds);
+        State {
+            combo,
+            score: self.prefix[combo],
+            last: self.hits[..combo].last().copied(),
+        }
+    }
+
+    /// Judgments after `previous` and up to and including `now`, for effects across frame boundaries.
+    /// A backwards step emits nothing. On a loop, query the two forward stretches separately.
+    pub fn settled(&self, previous: f64, now: f64) -> &[Hit] {
+        let start = self.hits.partition_point(|hit| hit.at <= previous);
+        let rest = &self.hits[start..];
+        &rest[..rest.partition_point(|hit| hit.at <= now)]
+    }
+}

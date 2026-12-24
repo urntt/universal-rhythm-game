@@ -455,6 +455,12 @@ pub struct KeyJudge {
     windows: f64,
 }
 
+struct Parts {
+    notes: Vec<Note>,
+    autos: Vec<Auto>,
+    traces: Vec<(usize, f64, Trace)>,
+}
+
 impl KeyJudge {
     /// A judge for the ring notes of `chart` played at `rate`, with Touches and slide paths played as `schemes`
     /// says. Raw notes are not judged.
@@ -509,6 +515,86 @@ impl KeyJudge {
         if !windows.is_finite() || windows <= 0.0 {
             return Err(JudgeError::InvalidWindows(windows));
         }
+        let Parts { notes, autos, traces } = Self::parts(chart, rate, schemes, is_slide_skipping);
+        let kinds = notes
+            .iter()
+            .map(|note| note.kind)
+            .chain(autos.iter().map(|auto| auto.kind))
+            .collect();
+        let mut judge = Self {
+            bodies: vec![None; notes.len()],
+            traces: vec![None; notes.len()],
+            open_traces: Vec::new(),
+            autos,
+            buttons: std::array::from_fn(|_| Vec::new()),
+            button_fronts: [0; LANES],
+            touches: std::array::from_fn(|_| Vec::new()),
+            touch_fronts: [0; LANES],
+            watched: std::array::from_fn(|_| Vec::new()),
+            stray_mines: Vec::new(),
+            stray_front: 0,
+            stray_watched: Vec::new(),
+            keys_down: [0; 8],
+            areas_down: [0; AREA_COUNT],
+            timers: BinaryHeap::new(),
+            timers_made: 0,
+            reached: f64::NEG_INFINITY,
+            rate,
+            is_any_button: schemes.buttons == ButtonScheme::AnyKey,
+            is_classic: mode == JudgeMode::Classic,
+            kinds,
+            judgments: Vec::new(),
+            strictness,
+            windows,
+            notes,
+        };
+        for (index, _, trace) in &traces {
+            judge.traces[*index] = Some(trace.clone());
+        }
+        let mut order: Vec<usize> = (0..judge.notes.len()).collect();
+        // A stable sort keeps the order of the chart for notes at the same time.
+        order.sort_by(|&a, &b| judge.notes[a].time.total_cmp(&judge.notes[b].time));
+        for index in order {
+            judge.prepare(index);
+        }
+        for (index, opens, _) in traces {
+            judge.schedule(opens, Event::TraceOpen(index));
+        }
+        for index in 0..judge.autos.len() {
+            judge.schedule(judge.autos[index].at, Event::Auto(index));
+        }
+        Ok(judge)
+    }
+
+    pub(crate) fn demo_hits(chart: &Chart) -> Vec<crate::demo::Hit> {
+        use crate::demo::{Hit, Target};
+
+        // All paths and touches play automatically. Button notes also hit perfectly in a preview,
+        // even for a chord no physical controller could play. Do not build a judge's queues or timers.
+        let Parts { notes, autos, .. } = Self::parts(chart, 1.0, Schemes::AUTO, false);
+        let mut hits = Vec::with_capacity(notes.len() + autos.len());
+        hits.extend(notes.into_iter().map(|note| Hit {
+            id: note.id,
+            start: note.time,
+            at: note.end.unwrap_or(note.time),
+            target: Target::Ring {
+                part: note.part,
+                kind: note.kind,
+            },
+        }));
+        hits.extend(autos.into_iter().map(|auto| Hit {
+            id: auto.id,
+            start: auto.from,
+            at: auto.at,
+            target: Target::Ring {
+                part: auto.part,
+                kind: auto.kind,
+            },
+        }));
+        hits
+    }
+
+    fn parts(chart: &Chart, rate: f64, schemes: Schemes, is_slide_skipping: bool) -> Parts {
         let tempo = &chart.timing.tempo;
         let timeline = Timeline::new(tempo.clone(), chart.timing.offset);
         let mut notes = Vec::new();
@@ -655,54 +741,7 @@ impl KeyJudge {
                 RingNoteKind::Raw { .. } => {}
             }
         }
-        let kinds = notes
-            .iter()
-            .map(|note| note.kind)
-            .chain(autos.iter().map(|auto| auto.kind))
-            .collect();
-        let mut judge = Self {
-            bodies: vec![None; notes.len()],
-            traces: vec![None; notes.len()],
-            open_traces: Vec::new(),
-            autos,
-            buttons: std::array::from_fn(|_| Vec::new()),
-            button_fronts: [0; LANES],
-            touches: std::array::from_fn(|_| Vec::new()),
-            touch_fronts: [0; LANES],
-            watched: std::array::from_fn(|_| Vec::new()),
-            stray_mines: Vec::new(),
-            stray_front: 0,
-            stray_watched: Vec::new(),
-            keys_down: [0; 8],
-            areas_down: [0; AREA_COUNT],
-            timers: BinaryHeap::new(),
-            timers_made: 0,
-            reached: f64::NEG_INFINITY,
-            rate,
-            is_any_button: schemes.buttons == ButtonScheme::AnyKey,
-            is_classic: mode == JudgeMode::Classic,
-            kinds,
-            judgments: Vec::new(),
-            strictness,
-            windows,
-            notes,
-        };
-        for (index, _, trace) in &traces {
-            judge.traces[*index] = Some(trace.clone());
-        }
-        let mut order: Vec<usize> = (0..judge.notes.len()).collect();
-        // A stable sort keeps the order of the chart for notes at the same time.
-        order.sort_by(|&a, &b| judge.notes[a].time.total_cmp(&judge.notes[b].time));
-        for index in order {
-            judge.prepare(index);
-        }
-        for (index, opens, _) in traces {
-            judge.schedule(opens, Event::TraceOpen(index));
-        }
-        for index in 0..judge.autos.len() {
-            judge.schedule(judge.autos[index].at, Event::Auto(index));
-        }
-        Ok(judge)
+        Parts { notes, autos, traces }
     }
 
     /// How many parts are judged: every Tap, Hold, Touch, Touch Hold, slide head and slide path.

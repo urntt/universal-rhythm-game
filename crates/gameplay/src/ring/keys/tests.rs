@@ -13,6 +13,45 @@ fn chart(notes: &str) -> Chart {
         .remove(0)
 }
 
+#[test]
+fn demo_settles_each_path_once_and_never_invents_a_hidden_head() {
+    use crate::demo::{Demo, Target, Value};
+    use urg_urc::PlayfieldKind;
+
+    let chart = chart("1-5[4:1]*-3[4:2],2?-6[4:1],3b/4h[4:1],Ch[4:1]/B1");
+    let demo = Demo::new(&chart, PlayfieldKind::Ring).unwrap();
+    assert_eq!(demo.hits().len(), 8);
+    assert_eq!(demo.at(-0.01).combo, 0);
+    assert_eq!(demo.at(0.0).combo, 1);
+    assert_eq!(demo.at(0.5).combo, 1);
+    assert_eq!(demo.at(1.0).combo, 3);
+    let chord = demo.settled(1.0, 1.5);
+    assert_eq!(chord.len(), 4);
+    assert!(chord.iter().any(|hit| matches!(
+        hit.target,
+        Target::Ring { part: Part::Path(1), .. } if hit.start == 0.5 && hit.at == 1.5
+    )));
+    assert!(demo.settled(1.5, 1.5).is_empty());
+    assert!(demo.settled(1.5, 0.0).is_empty());
+    assert_eq!(demo.at(2.0).score, Value::Achievement(101.0));
+    assert_eq!(demo.at(0.0).last, demo.hits().first().copied());
+    assert_eq!(Demo::new(&chart, PlayfieldKind::Lines), None);
+}
+
+#[test]
+fn demo_chords_do_not_lose_parts_on_overlapping_keys() {
+    use crate::demo::{Demo, Value};
+    use urg_urc::PlayfieldKind;
+
+    let chart = chart("1h[4:2]/1,1,1/1");
+    let demo = Demo::new(&chart, PlayfieldKind::Ring).unwrap();
+    let middle = demo.at(0.5);
+    assert_eq!(middle.combo, 2);
+    assert_eq!(demo.at(1.0).combo, 5);
+    assert_eq!(demo.at(1.0).score, Value::Achievement(100.0));
+    assert_eq!(demo.at(0.5), middle);
+}
+
 fn grades(judge: &KeyJudge) -> Vec<(u64, Part, Grade)> {
     judge
         .judgments()

@@ -24,6 +24,8 @@
 //!
 //! [`calibration`] suggests an input offset from taps along with a beat or from the press offsets of earlier runs.
 //!
+//! [`demo`] looks up the perfect auto-play hits, combo and score at any song position without replaying input.
+//!
 //! [`compound`] makes one result from the stages of a compound note by any of VISION's six methods (D205).
 //!
 //! [`cross`] scores a play of a ring chart converted to judgment lines as the source chart, by note or with each
@@ -97,6 +99,7 @@ pub mod calibration;
 pub mod challenge;
 pub mod compound;
 pub mod cross;
+pub mod demo;
 pub mod falling;
 pub mod history;
 pub mod migrate;
