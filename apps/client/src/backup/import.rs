@@ -139,6 +139,19 @@ impl<R: Read + Seek> Chain<R> {
         })
     }
 
+    /// Validate all metadata and every current original, including categories an increment would inherit.
+    /// Originals are checked one at a time, without retaining the entire archive in memory.
+    ///
+    /// # Errors
+    ///
+    /// Reports an unreadable, corrupt or incomplete backup before another link can be added.
+    pub fn verify(&mut self) -> Result<(), Error> {
+        for file in self.snapshot(self.available)?.originals {
+            self.original(&file.hash)?;
+        }
+        Ok(())
+    }
+
     /// Read one complete original, bounded by the declared length and checked against its digest.
     ///
     /// # Errors

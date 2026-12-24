@@ -1,4 +1,7 @@
 import init, { WebArchive, WebDocument } from "./pkg/urg_client.js";
+import { Archives } from "./archives.mjs";
+
+const archives = new Archives();
 
 let player;
 let source;
@@ -16,8 +19,8 @@ function describe(includeMedia, current = player) {
     return [{ info, media }, buffers(media)];
 }
 
-function read({ files, format, level, restore = false }) {
-    const chart = new WebDocument(files[0].data, format, level, restore);
+function read({ files, format, level, restore = false }, catalog = false) {
+    const chart = new WebDocument(files[0].data, format, level, restore, catalog ? files[0].name : undefined);
     try {
         for (const file of files.slice(1)) chart.attach(file.name, file.data);
         return chart;
@@ -30,10 +33,26 @@ function read({ files, format, level, restore = false }) {
 function run(request) {
     const { type, field, id, settings, now, size, audible, command, a, b } = request;
     switch (type) {
+        case "backup":
+            return archives.run(request);
+        case "catalog": {
+            const preview = read({ ...request, restore: false }, true).preview(id);
+            try {
+                return [JSON.parse(preview.record(Date.now()))];
+            } finally {
+                preview.free();
+            }
+        }
         case "open": {
-            const candidate = read({ ...request, restore: false }).preview(id);
+            const candidate = read({ ...request, restore: false }, true).preview(id);
             try {
                 const result = describe(true, candidate);
+                // An invalid catalog filename must not prevent a temporary preview.
+                try {
+                    result[0].info.record = JSON.parse(candidate.record(Date.now()));
+                } catch (error) {
+                    result[0].info.libraryError = error.message;
+                }
                 player?.free();
                 player = candidate;
                 return result;
@@ -95,7 +114,7 @@ self.onmessage = async ({ data }) => {
         return;
     }
     try {
-        const [value, transfer = []] = run(data);
+        const [value, transfer = []] = await run(data);
         self.postMessage({ serial, value }, transfer);
     } catch (error) {
         self.postMessage({ serial, error: error.message || String(error) });

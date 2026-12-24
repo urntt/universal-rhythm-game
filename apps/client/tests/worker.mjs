@@ -46,6 +46,14 @@ async function exercise(offline = false) {
         }
         const { info, media } = await call("open", { files, id: "remaster" });
         assert.equal(info.sounds.length, 1111);
+        const official = JSON.parse(await readFile(new URL("../official.json", import.meta.url)))[0];
+        const entry = info.record;
+        assert.equal(entry.selected, "remaster");
+        assert.deepEqual(entry.package, official.package);
+        assert.deepEqual(entry.ids, official.ids);
+        assert.equal(entry.card.id, official.card.id);
+        assert.deepEqual(entry.card.levels, official.card.levels);
+        await backup(call, entry, source.data);
         assert.ok(media.music.byteLength > 1_000_000);
         const draw = () => call("draw", { now: 5.2, size: [900, 540] });
         await call("control", { command: "play", now: 0 });
@@ -91,6 +99,59 @@ async function exercise(offline = false) {
     } finally {
         await thread.terminate();
     }
+}
+
+async function backup(call, entry, original) {
+    const op = (action, params) => call("backup", { ...params, action });
+    const selected = { settings: false, library: true, originals: true };
+    const current = structuredClone(entry);
+    current.card.favorite = true;
+    current.managed = true;
+    const hash = current.package.files[0].hash;
+    const request = { entries: [current], selected };
+    const start = await op("save", request);
+    assert.deepEqual(start.next, { hash, bytes: original.byteLength });
+    await assert.rejects(op("append", { bytes: original.subarray(1) }));
+    const { blob } = await op("append", { bytes: original });
+    assert.ok(blob.size > original.byteLength);
+    const info = await op("inspect", { files: [blob] });
+    assert.equal(info.depth, 1);
+    assert.deepEqual(info.available, selected);
+    assert.deepEqual(info.candidates, [start.next]);
+    current.marks[current.selected] = [{ position: 1.25, label: "Bridge" }];
+    const change = await op("save", { ...request, incremental: true });
+    assert.ok(change.blob.size < 32768);
+    await assert.rejects(op("inspect", { files: [change.blob] }));
+    const review = await op("inspect", { files: [change.blob, blob] });
+    assert.equal(review.depth, 2);
+    const partial = await op("preview", {
+        local: [], retained: [], selected: { ...selected, originals: false },
+    });
+    assert.equal(partial.missing, 1);
+    assert.equal(partial.added, 1);
+    assert.equal(partial.bookmarks, 1);
+    await assert.rejects(op("preview", { selected: { ...selected, settings: true } }));
+    await assert.rejects(op("restore", { selected: { settings: false, library: false, originals: false } }));
+    const indexOnly = await op("restore", { selected: { ...selected, originals: false } });
+    assert.equal(indexOnly.entries[0].managed, false);
+    await assert.rejects(op("original", { hash }));
+    const complete = await op("restore", { selected });
+    assert.deepEqual(complete.entries, [current]);
+    assert.equal(complete.summary.missing, 0);
+    const bytes = await op("original", { hash });
+    assert.deepEqual(bytes, new Uint8Array(original));
+    await assert.rejects(op("original", { hash: "../not-a-digest" }));
+    const duplicate = await op("preview", { local: [current], selected });
+    assert.equal(duplicate.added, 0);
+    assert.equal(duplicate.matched, 1);
+    assert.equal(duplicate.bookmarks, 0);
+    const loose = [
+        { name: "maidata.txt", data: new TextEncoder().encode("&title=Test\n&inote_5=(120){4}1,2,E\n") },
+        { name: "track.mp3", data: new Uint8Array([3, 1]) },
+        { name: "bg.png", data: new Uint8Array([4, 2]) },
+    ];
+    const index = await call("catalog", { files: loose });
+    assert.deepEqual(index.package.files.map((file) => file.name), ["maidata.txt", "bg.png", "track.mp3"]);
 }
 
 if (isMainThread) {

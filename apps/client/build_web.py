@@ -56,7 +56,8 @@ def assemble(bindings):
     converter["messages.mjs"] = f"export const explanations = {encoded};\n".encode()
     converter["model.mjs"] = read(ROOT / "crates" / "wasm" / "examples" / "worker" / "model.mjs")
     player = {"pkg/" + name: bindings.files[name] for name in WASM}
-    player["worker.mjs"] = read(HERE / "web" / "worker.mjs")
+    for name in ("worker.mjs", "archives.mjs"):
+        player[name] = read(HERE / "web" / name)
     notices = {"THIRD-PARTY-NOTICES.txt": bindings.notices.encode()}
     for license_id in LICENSES:
         name = f"LICENSES/{license_id}.txt"

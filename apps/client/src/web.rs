@@ -1,10 +1,13 @@
 //! Web Worker entry points. Keep the parsed chart, renderer and timeline on the Rust side.
 
+mod backups;
+
 use std::io::Cursor;
 
 use serde_json::{Value, json};
 use urg_converter::Options;
 use urg_gameplay::demo::Value as Score;
+use urg_library::local::{Entry, File, Package};
 use urg_playback::Unit;
 use urg_renderer::batch::STRIDE;
 use urg_urc::PlayfieldKind;
@@ -20,6 +23,7 @@ use crate::stage::{Layers, Stage};
 #[wasm_bindgen]
 pub struct WebPlayer {
     player: Player,
+    package: Option<Package>,
     stage: Stage,
     layers: Layers,
     hud: String,
@@ -38,6 +42,25 @@ fn field_name(field: PlayfieldKind) -> &'static str {
 
 #[wasm_bindgen]
 impl WebPlayer {
+    /// Create the same portable record as the desktop host without sending the original bytes back to JS.
+    pub fn record(&self, now: f64) -> Result<String, JsError> {
+        let package = self
+            .package
+            .clone()
+            .ok_or_else(|| JsError::new("missing file inventory"))?;
+        let source = self.player.source();
+        let entry = Entry::opened(
+            Package::new(package.files, package.selector).map_err(error)?,
+            source.document(),
+            source.format().name(),
+            "local",
+            self.player.id(),
+            backups::timestamp(now)?,
+        )
+        .map_err(error)?;
+        crate::backup::encode_entry(&entry).map_err(error)
+    }
+
     /// Copy one packaged resource, or return undefined when unavailable.
     pub fn resource(&self, name: &str) -> Option<Vec<u8>> {
         self.player.source().file_bytes(name).map(<[u8]>::to_vec)
@@ -226,6 +249,7 @@ impl WebPlayer {
 pub struct WebDocument {
     chart: Chart,
     picked: PickedFiles,
+    package: Option<Package>,
 }
 
 #[wasm_bindgen]
@@ -237,6 +261,7 @@ impl WebDocument {
         format: Option<String>,
         level: Option<String>,
         restore: bool,
+        name: Option<String>,
     ) -> Result<WebDocument, JsError> {
         let format = format.as_deref().map(Format::parse).transpose().map_err(error)?;
         let chart = if restore {
@@ -248,18 +273,28 @@ impl WebDocument {
         Ok(Self {
             chart,
             picked: PickedFiles::default(),
+            package: name.map(|name| Package {
+                files: vec![File::describe(&name, bytes)],
+                selector: level,
+            }),
         })
     }
 
     /// Resolve and attach an explicitly selected file.
     pub fn attach(&mut self, name: &str, bytes: Vec<u8>) -> Result<(), JsError> {
-        self.picked.attach(&mut self.chart, name, bytes).map_err(error)
+        let file = self.package.as_ref().map(|_| File::describe(name, &bytes));
+        self.picked.attach(&mut self.chart, name, bytes).map_err(error)?;
+        if let (Some(package), Some(file)) = (&mut self.package, file) {
+            package.files.push(file);
+        }
+        Ok(())
     }
 
     /// Transfer the chart to the live preview.
     pub fn preview(self, id: Option<String>) -> Result<WebPlayer, JsError> {
         Ok(WebPlayer {
             player: Player::open(self.chart, id.as_deref()).map_err(error)?,
+            package: self.package,
             stage: Stage::default(),
             layers: Layers::default(),
             hud: String::new(),

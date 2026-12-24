@@ -5,9 +5,60 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const pkg = resolve(process.argv[2]);
-const { default: init, WebDocument, WebArchive } = await import(pathToFileURL(resolve(pkg, "urg_client.js")));
+const bindings = await import(pathToFileURL(resolve(pkg, "urg_client.js")));
+const { default: init, WebDocument, WebArchive, WebBackupFiles, WebBackupWriter } = bindings;
 await init({ module_or_path: await readFile(resolve(pkg, "urg_client_bg.wasm")) });
 const song = (file) => readFile(new URL("../../../assets/songs/unary/" + file, import.meta.url));
+await backupVector();
+
+async function backupVector() {
+    const vector = JSON.parse(await readFile(new URL("./backup-vector.json", import.meta.url)));
+    const chart = new TextEncoder().encode(vector.chart);
+    const music = new TextEncoder().encode(vector.music);
+    const document = new WebDocument(chart, "simai", undefined, false, "maidata.txt");
+    document.attach("track.ogg", music);
+    const preview = document.preview();
+    assert.throws(() => preview.record(NaN));
+    const entry = JSON.parse(preview.record(10));
+    preview.free();
+    entry.card.favorite = entry.managed = true;
+    entry.selected = entry.ids[0];
+    const selected = { settings: true, library: true, originals: true };
+    const request = JSON.stringify({ now: 12, preferences: vector.preferences, selected, entries: [entry] });
+    const bytes = new Uint8Array(16384);
+    const writer = new WebBackupWriter({ writeAt: (at, data) => bytes.set(data, at) }, request);
+    for (let i = 0; i < 2; ++i) {
+        const file = JSON.parse(writer.next_file());
+        writer.append(file.bytes === music.length ? music : chart);
+    }
+    assert.equal(writer.next_file(), undefined);
+    const length = writer.finish();
+    assert.ok(length < bytes.length);
+    const input = new WebBackupFiles();
+    input.add({
+        readAt(at, size) {
+            assert.ok(at >= 0 && at + size <= length);
+            return bytes.subarray(at, at + size);
+        },
+    }, length);
+    const backup = input.inspect();
+    try {
+        const description = JSON.parse(backup.describe());
+        assert.deepEqual(description.ids, [vector.manifest]);
+        assert.deepEqual(description.snapshot.preferences, vector.preferences);
+        assert.deepEqual(description.snapshot.entries, [entry]);
+        assert.deepEqual(backup.original(entry.package.files[0].hash), chart);
+    } finally {
+        backup.free();
+    }
+    for (const readAt of [() => new Uint8Array(), () => { throw Error("unavailable"); }]) {
+        const files = new WebBackupFiles();
+        files.add({ readAt }, length);
+        assert.throws(() => files.inspect());
+    }
+    assert.throws(() => new WebBackupWriter({ writeAt() { throw Error("full"); } }, request));
+}
+
 const chart = new WebDocument(await song("Unary.adx")).preview("remaster");
 const info = () => JSON.parse(chart.describe());
 const state = (cmd, now, a = 0, b = 0) => JSON.parse(chart.control(cmd, now, a, b));

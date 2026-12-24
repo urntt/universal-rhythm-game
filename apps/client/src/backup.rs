@@ -98,7 +98,8 @@ impl Selection {
 }
 
 /// A managed original. Its SHA-256 digest is also its immutable storage key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Original {
     /// Lowercase hexadecimal SHA-256 digest of the original bytes.
     pub hash: String,

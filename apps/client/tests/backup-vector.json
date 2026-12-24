@@ -1,0 +1,26 @@
+{
+    "chart": "&title=Pulse\n&artist=Composer\n&inote_2=(120){4}1,2,E\n&inote_5=(120){4}2,3,E\n",
+    "music": "original audio",
+    "preferences": {
+        "lang": "zh-CN",
+        "theme": "light",
+        "rate": 0.75,
+        "scroll": 1.5,
+        "unit": "frames",
+        "music": 75,
+        "hits": 28,
+        "guide": 0,
+        "pitch": true,
+        "offset": -31,
+        "auto": true,
+        "effects": true,
+        "contacts": false,
+        "hud": true,
+        "wave": true,
+        "density": false,
+        "fps": 90,
+        "monitor": false,
+        "compatibility": false
+    },
+    "manifest": "933c96557b9868c7ae4c01dca94269abe3b70c1464036e9d3e2cb61534436993"
+}

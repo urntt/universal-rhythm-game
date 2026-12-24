@@ -226,14 +226,7 @@ pub(super) fn export(
     let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())?;
     let settings = current.portable()?;
     if let Some(review) = base {
-        // Do not build an increment on damaged content that unchanged items would have to reuse.
-        let mut chain = review.reopen()?;
-        // Unselected categories are carried forward too. A library-only increment must not
-        // give a damaged collection of originals the appearance of a verified new backup.
-        let snapshot = chain.snapshot(review.available)?;
-        for object in snapshot.originals {
-            chain.original(&object.hash)?;
-        }
+        review.reopen()?.verify()?;
     }
     let manifests = base.map_or(&[][..], |review| review.manifests.as_slice());
     let plan = Export::plan(now, selected, Some(&settings), &index, manifests)?;

@@ -25,7 +25,7 @@ const FILES_ONLY: Selection = Selection {
 fn entry(name: &str) -> Entry {
     let doc = Simai.import(CHART).unwrap().document;
     let package = Package::new(
-        vec![File::describe(name, CHART), File::describe("song.ogg", MUSIC)],
+        vec![File::describe(name, CHART), File::describe("track.ogg", MUSIC)],
         None,
     )
     .unwrap();
@@ -35,15 +35,12 @@ fn entry(name: &str) -> Entry {
     record
 }
 
+fn vector() -> serde_json::Value {
+    serde_json::from_str(include_str!("../../tests/backup-vector.json")).unwrap()
+}
+
 fn preferences() -> Preferences {
-    serde_json::from_str(
-        r#"{
-        "lang":"zh-CN","theme":"light","rate":0.75,"scroll":1.5,"unit":"frames","music":75,"hits":28,
-        "guide":0,"pitch":true,"offset":-31,"auto":true,"effects":true,"contacts":false,"hud":true,
-        "wave":true,"density":false,"fps":90,"monitor":false,"compatibility":false
-    }"#,
-    )
-    .unwrap()
+    serde_json::from_value(vector()["preferences"].take()).unwrap()
 }
 
 fn write(plan: Export) -> Vec<u8> {
@@ -265,4 +262,13 @@ fn invalid_preferences_and_unusable_indexes_are_rejected_before_writing() {
     assert!(Export::plan(1, INDEX_ONLY, None, &[record.clone(), record.clone()], &[]).is_err());
     record.selected = "missing".into();
     assert!(Export::plan(1, INDEX_ONLY, None, &[record], &[]).is_err());
+}
+
+#[test]
+fn native_and_web_exports_share_a_manifest_identity() {
+    let vector = vector();
+    assert_eq!(vector["chart"].as_str().unwrap().as_bytes(), CHART);
+    assert_eq!(vector["music"].as_str().unwrap().as_bytes(), MUSIC);
+    let data = full(&[entry("maidata.txt")]);
+    assert_eq!(open(&data).manifests()[0].id, vector["manifest"]);
 }
