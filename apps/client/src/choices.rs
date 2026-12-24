@@ -1,0 +1,55 @@
+//! Shared player limits and picker choices. The browser build embeds the same JSON without network I/O.
+
+use std::sync::LazyLock;
+
+use serde::Deserialize;
+
+/// Application limits, independent of platform storage and user preferences.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Choices {
+    /// Selectable music and note speed multipliers.
+    pub rates: Vec<f64>,
+    /// Selectable display frame limits. Zero follows the display.
+    pub fps: Vec<u32>,
+    /// Largest absolute presentation offset in milliseconds.
+    pub offset_limit_ms: i32,
+    /// Combined chart and attachment limit in MiB.
+    #[serde(rename = "maxOpenMiB")]
+    pub max_open_mib: u64,
+    /// File extensions identifying the chart when several files are selected.
+    pub extensions: Vec<String>,
+}
+
+impl Choices {
+    /// Maximum total number of original bytes in one selection.
+    pub fn max_open_bytes(&self) -> u64 {
+        self.max_open_mib * 1024 * 1024
+    }
+}
+
+/// The built-in configuration. No user-controlled input is read at initialization.
+pub static CHOICES: LazyLock<Choices> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../web/options.json")).expect("valid built-in playback choices")
+});
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choices_include_defaults_and_are_ordered() {
+        assert!(CHOICES.rates.contains(&1.0));
+        assert!(CHOICES.rates.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(CHOICES.fps.contains(&0));
+        assert!(CHOICES.fps.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(CHOICES.max_open_bytes() > 0);
+        assert!(CHOICES.offset_limit_ms > 0);
+        assert!(
+            CHOICES
+                .extensions
+                .iter()
+                .all(|ext| !ext.is_empty() && ext.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+        );
+    }
+}

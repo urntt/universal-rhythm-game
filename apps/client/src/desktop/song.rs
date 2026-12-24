@@ -10,6 +10,7 @@ use image::{ImageReader, RgbaImage};
 use urg_audio::analysis::Waveform;
 use urg_client::Player;
 use urg_client::audio::Track;
+use urg_client::choices::CHOICES;
 use urg_client::exchange::PickedFiles;
 use urg_urc::PlayfieldKind;
 use urg_wasm::{Chart, Format};
@@ -19,7 +20,6 @@ use crate::{Field, Sample};
 const ADX: &[u8] = include_bytes!("../../../../assets/songs/unary/Unary.adx");
 const PEZ: &[u8] = include_bytes!("../../../../assets/songs/unary/Unary.pez");
 const COVER: &[u8] = include_bytes!("../../../../assets/songs/unary/cover.png");
-pub const MAX_OPEN_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct Input {
@@ -48,7 +48,8 @@ impl Input {
     }
 
     pub fn selected(paths: &[PathBuf]) -> Result<Self> {
-        let mut remaining = MAX_OPEN_BYTES;
+        let mut remaining = CHOICES.max_open_bytes();
+        let limit_message = || format!("selection exceeds {} MiB", CHOICES.max_open_mib);
         let mut source = None;
         let mut attachments = Vec::new();
         for path in paths {
@@ -62,18 +63,13 @@ impl Input {
                 .and_then(|s| s.to_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
-            let is_chart = matches!(
-                extension.as_str(),
-                "adx" | "pez" | "urc" | "zip" | "json" | "pec" | "pbc" | "ma2" | "txt" | "simai" | "rpe" | "pgr"
-            );
+            let is_chart = CHOICES.extensions.contains(&extension);
             ensure!(path.is_file(), "choose a regular file");
             let file = std::fs::File::open(path)?;
-            ensure!(file.metadata()?.len() <= remaining, "selection exceeds 512 MiB");
+            ensure!(file.metadata()?.len() <= remaining, limit_message());
             let mut data = Vec::new();
             file.take(remaining + 1).read_to_end(&mut data)?;
-            remaining = remaining
-                .checked_sub(data.len() as u64)
-                .context("selection exceeds 512 MiB")?;
+            remaining = remaining.checked_sub(data.len() as u64).with_context(limit_message)?;
             let blob = (name, Arc::from(data));
             if paths.len() == 1 || is_chart {
                 ensure!(source.replace(blob).is_none(), "choose one chart and its media");

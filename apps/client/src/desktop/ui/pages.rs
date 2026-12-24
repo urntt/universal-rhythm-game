@@ -4,7 +4,7 @@ use urg_audio::speed::Pitch as PitchMode;
 
 use super::*;
 use crate::Language as LanguageCode;
-use crate::model::OFFSET_LIMIT_MS;
+use urg_client::choices::CHOICES;
 
 impl Ui {
     pub(super) fn settings(&mut self, model: &mut Model, area: Rect) {
@@ -128,7 +128,7 @@ impl Ui {
             Guide => number(s.controls.guide),
             Offset => (
                 format!("{:+} ms", s.offset_ms),
-                Some((s.offset_ms + OFFSET_LIMIT_MS) as f32 / (2 * OFFSET_LIMIT_MS) as f32),
+                Some((s.offset_ms + CHOICES.offset_limit_ms) as f32 / (2 * CHOICES.offset_limit_ms) as f32),
             ),
             FrameRate if s.fps == 0 => (model.t("不限", "Unlimited").to_owned(), None),
             FrameRate => (format!("{} FPS", s.fps), None),

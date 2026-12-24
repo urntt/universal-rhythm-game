@@ -1,4 +1,5 @@
 import { t } from "./ui.mjs";
+import options from "./options.mjs";
 
 function unavailable() {
     return Error(t("无法启动谱面引擎，请在设置中下载离线模块后重试。",
@@ -58,15 +59,19 @@ function compareName(a, b) {
 
 export async function localFiles(files) {
     const list = [...files];
-    const charts = list.filter((file) => /\.(?:urc|adx|pez|zip|pbc|ma2|pec|json|rpe|pgr|simai|txt)$/i.test(file.name));
+    const charts = list.filter(({ name }) => {
+        const dot = name.lastIndexOf(".");
+        return dot > 0 && options.extensions.includes(name.slice(dot + 1).toLowerCase());
+    });
     if (list.length !== 1 && charts.length !== 1) {
         throw Error(t("请选择一张谱面及其媒体文件", "Choose one chart and its media files."));
     }
     if (new Set(list.map((file) => file.name)).size !== list.length) {
         throw Error(t("选择的文件有重名，请去掉重复项", "Remove duplicate file names and try again."));
     }
-    if (list.reduce((sum, file) => sum + file.size, 0) > 512 * 1024 * 1024) {
-        throw Error(t("所选文件超过 512 MiB", "Selected files exceed 512 MiB."));
+    const limit = options.maxOpenMiB;
+    if (list.reduce((sum, file) => sum + file.size, 0) > limit * 1024 * 1024) {
+        throw Error(t(`所选文件超过 ${limit} MiB`, `Selected files exceed ${limit} MiB.`));
     }
     const chart = charts[0] ?? list[0];
     const ordered = [chart, ...list.filter((file) => file !== chart).sort(compareName)];

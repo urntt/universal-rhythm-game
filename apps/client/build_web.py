@@ -44,6 +44,9 @@ def manifest(groups):
 def assemble(bindings):
     """Use a fixed inventory. Never pick up unrelated local test files or old generated code."""
     shell = {name: read(HERE / "web" / name) for name in SHELL}
+    # Leave JSON imports out of the static distribution so older offline browsers can start.
+    choices = json.loads(read(HERE / "web" / "options.json"))
+    shell["options.mjs"] = f"export default {json.dumps(choices, indent=4)};\n".encode()
     official = json.loads(read(HERE / "official.json"))
     encoded = json.dumps(official, ensure_ascii=False, indent=4)
     shell["official.mjs"] = f"export const official = {encoded};\n".encode()

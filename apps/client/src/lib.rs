@@ -5,6 +5,7 @@
 
 #[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 pub mod audio;
+pub mod choices;
 pub mod exchange;
 pub mod stage;
 mod view;

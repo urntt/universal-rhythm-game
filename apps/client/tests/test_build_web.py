@@ -53,6 +53,12 @@ class StaticDistribution(unittest.TestCase):
             self.assertTrue(codes)
             self.assertTrue(codes.issubset(messages), codes - messages.keys())
 
+    def test_static_build_embeds_shared_options_without_browser_json_imports(self):
+        files, assets = assemble(bindings())
+        self.assertEqual(assets["options.mjs"]["group"], "shell")
+        data = files["options.mjs"].decode().removeprefix("export default ").removesuffix(";\n")
+        self.assertEqual(json.loads(data), json.loads((HERE / "web/options.json").read_bytes()))
+
     def test_official_index_matches_both_offline_sample_packages(self):
         files, assets = assemble(bindings())
         self.assertEqual(assets["official.mjs"]["group"], "shell")

@@ -13,7 +13,8 @@ use tempfile::NamedTempFile;
 use urg_library::local::{Entry, File, Package};
 use urg_wasm::Format;
 
-use crate::song::{Input, MAX_OPEN_BYTES};
+use crate::song::Input;
+use urg_client::choices::CHOICES;
 
 const DATABASE: &str = "library.sqlite3";
 const OBJECTS: &str = "originals";
@@ -189,8 +190,9 @@ fn validate(entry: &Entry) -> Result<()> {
     entry.check()?;
     Format::parse(&entry.card.format)?;
     ensure!(
-        entry.package.bytes().is_some_and(|n| n <= MAX_OPEN_BYTES),
-        "selection exceeds 512 MiB"
+        entry.package.bytes().is_some_and(|n| n <= CHOICES.max_open_bytes()),
+        "selection exceeds {} MiB",
+        CHOICES.max_open_mib
     );
     Ok(())
 }

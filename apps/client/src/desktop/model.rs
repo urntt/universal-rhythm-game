@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use image::RgbaImage;
 use urg_audio::speed::Pitch;
 use urg_client::audio::{Controls, Output, Plan, Track};
+use urg_client::choices::CHOICES;
 use urg_client::stage::Layers;
 use urg_playback::{SAME_BOOKMARK, Unit};
 use urg_urc::PlayfieldKind;
@@ -79,10 +80,6 @@ pub const UNITS: [Unit; 4] = [
     Unit::Measures,
     Unit::Frames { per_second: 60 },
 ];
-const RATES: &[f64] = &[0.25, 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0];
-const FPS: &[u32] = &[0, 30, 60, 90, 120, 144, 240];
-
-pub const OFFSET_LIMIT_MS: i32 = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -138,11 +135,11 @@ impl Settings {
             .into_iter()
             .all(|gain| (0.0..=1.0).contains(&gain))
             && matches!(controls.pitch, Pitch::Keep | Pitch::FollowSpeed)
-            && (-OFFSET_LIMIT_MS..=OFFSET_LIMIT_MS).contains(&self.offset_ms)
+            && (-CHOICES.offset_limit_ms..=CHOICES.offset_limit_ms).contains(&self.offset_ms)
             && self.unit < UNITS.len()
-            && RATES.contains(&self.rate)
-            && RATES.contains(&self.scroll)
-            && FPS.contains(&self.fps)
+            && CHOICES.rates.contains(&self.rate)
+            && CHOICES.rates.contains(&self.scroll)
+            && CHOICES.fps.contains(&self.fps)
     }
 }
 
@@ -653,13 +650,13 @@ impl Model {
                 self.plan = None;
             }
             Action::Speed => {
-                let rate = next(RATES, self.settings.rate, reverse);
+                let rate = next(&CHOICES.rates, self.settings.rate, reverse);
                 player.seek(at, position)?;
                 player.set_rate(at, rate)?;
                 self.settings.rate = rate;
             }
             Action::Scroll => {
-                let scroll = next(RATES, self.settings.scroll, reverse);
+                let scroll = next(&CHOICES.rates, self.settings.scroll, reverse);
                 player.set_scroll_rate(scroll)?;
                 self.settings.scroll = scroll;
                 return Ok(());
@@ -735,14 +732,15 @@ impl Model {
             Setting::Hits => s.controls.hits = volume(s.controls.hits),
             Setting::Guide => s.controls.guide = volume(s.controls.guide),
             Setting::Offset => {
+                let limit = CHOICES.offset_limit_ms;
                 s.offset_ms = fraction
                     .map_or_else(
                         || s.offset_ms + if reverse { -5 } else { 5 },
-                        |v| (v * f64::from(2 * OFFSET_LIMIT_MS)).round() as i32 - OFFSET_LIMIT_MS,
+                        |v| (v * f64::from(2 * limit)).round() as i32 - limit,
                     )
-                    .clamp(-OFFSET_LIMIT_MS, OFFSET_LIMIT_MS);
+                    .clamp(-limit, limit);
             }
-            Setting::FrameRate => s.fps = next(FPS, s.fps, reverse),
+            Setting::FrameRate => s.fps = next(&CHOICES.fps, s.fps, reverse),
             Setting::Vsync => s.vsync = !s.vsync,
             Setting::Monitor => s.monitor = !s.monitor,
             Setting::Effects => s.layers.effects = !s.layers.effects,

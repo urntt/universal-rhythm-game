@@ -1,4 +1,5 @@
 import { $, act, button, choice, el, format, notice, panel, row, slider, t, toggle, translate } from "./ui.mjs";
+import options from "./options.mjs";
 
 const KEY = "urg.preferences.1";
 const defaults = {
@@ -21,8 +22,13 @@ export function preferences() {
         }
         if (!["zh-CN", "en"].includes(result.lang)) result.lang = defaults.lang;
         if (!["best_effort", "gameplay", "presentation"].includes(result.strategy)) result.strategy = defaults.strategy;
-        if (!(result.rate >= 0.25 && result.rate <= 4)) result.rate = 1;
-        if (!(result.scroll >= 0.25 && result.scroll <= 4)) result.scroll = 1;
+        for (const key of ["rate", "scroll"]) {
+            if (!options.rates.includes(result[key])) result[key] = defaults[key];
+        }
+        if (!options.fps.includes(result.fps)) result.fps = defaults.fps;
+        if (!Number.isInteger(result.offset) || Math.abs(result.offset) > options.offsetLimitMs) {
+            result.offset = defaults.offset;
+        }
         if (!["measures", "frames", "beats", "seconds"].includes(result.unit)) result.unit = "seconds";
     } catch {
         notice(t("本次使用默认设置", "Using default settings for this session."));
@@ -61,7 +67,8 @@ export function panels(player, refresh, offline) {
         range(t("打击音", "Hit sounds"), "hits"),
         range(t("正解音", "Timing guide"), "guide"),
         check(t("变速保调", "Preserve pitch"), "pitch"),
-        slider(t("画面校正", "Visual offset"), prefs.offset, (n) => set("offset", n), -500, 500, " ms"),
+        slider(t("画面校正", "Visual offset"), prefs.offset, (n) => set("offset", n),
+            -options.offsetLimitMs, options.offsetLimitMs, " ms"),
         el("p", t("画面看起来偏晚时，调大画面校正。", "Increase this value if notes appear late."), "hint"),
     ]);
     const display = () => panel(t("预览选项", "View options"), [
@@ -107,7 +114,7 @@ export function panels(player, refresh, offline) {
             player.details();
         }),
         choice(t("帧率上限", "Frame limit"), [
-            [0, t("跟随显示器", "Display refresh")], [30, "30"], [60, "60"], [90, "90"], [120, "120"], [144, "144"],
+            ...options.fps.map((fps) => [fps, fps ? String(fps) : t("跟随显示器", "Display refresh")]),
         ], prefs.fps, (n) => set("fps", Number(n))),
         check(t("性能监视器", "Performance monitor"), "monitor"),
         toggle(t("兼容模式", "Compatibility mode"), prefs.compatibility, (yes) => {
@@ -155,8 +162,7 @@ export function playbackControls(player, library) {
     const timeline = player.timeline;
     const unit = $("unit");
     for (const key of ["rate", "scroll"]) {
-        const values = [0.25, 0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
-        for (const speed of values) $(key).add(new Option(speed + "×", speed));
+        for (const speed of options.rates) $(key).add(new Option(speed + "×", speed));
         $(key).value = prefs[key];
         $(key).onchange = act(async () => {
             const value = Number($(key).value);
