@@ -176,6 +176,8 @@ impl Ui {
             let r = Rect::new(x, yy, w, h - 6.0);
             if r.y >= top - 0.1 && r.bottom() <= area.bottom() - 6.0 {
                 self.setting(model, setting, title, r);
+            } else {
+                self.offscreen(Action::Adjust(setting), r, top, area.bottom() - 6.0);
             }
         }
         if self.scroll_limit > 0.0 {

@@ -212,23 +212,30 @@ fn both_keyboard_and_pointer_can_reach_all_output_controls_in_a_scrolled_narrow_
     let mut ui = Ui::default();
     model.studio.reveal_output = false;
     let mut visited = Vec::new();
-    for step in 0..40 {
-        model.studio.scroll = step as f32 * 80.0;
+    let mut order = Vec::new();
+    ui.render(&mut model, [320.0, 280.0])?;
+    for _ in 0..128 {
+        ui.tab(false);
         ui.render(&mut model, [320.0, 280.0])?;
-        ui.focus = None;
-        for _ in 0..ui.hits.len() {
-            ui.tab(false);
-            let action = ui.focus.context("tab target")?;
-            let hit = ui.hits.iter().find(|h| h.action == action).context("hit")?;
-            let center = [hit.area.cx(), hit.area.cy()];
-            assert_eq!(ui.hit(center).map(|h| h.action), Some(action));
-            if let Action::Convert(command) = action {
-                visited.push(command);
-            }
-        }
-        if model.studio.scroll >= ui.scroll_limit {
+        let action = ui.focus.context("tab target")?;
+        if Some(&action) == order.first() {
             break;
         }
+        assert!(!order.contains(&action), "duplicate tab stop {action:?}");
+        order.push(action);
+        let hit = ui.hits.iter().find(|h| h.action == action).context("hit")?;
+        let center = [hit.area.cx(), hit.area.cy()];
+        assert_eq!(ui.hit(center).map(|h| h.action), Some(action));
+        if let Action::Convert(command) = action {
+            visited.push(command);
+        }
+    }
+    assert_eq!(ui.focus.as_ref(), order.first());
+    for &action in order.iter().rev() {
+        ui.tab(true);
+        ui.render(&mut model, [320.0, 280.0])?;
+        assert_eq!(ui.focus, Some(action));
+        assert!(ui.hits.iter().any(|h| h.action == action));
     }
     for command in [
         Command::Demo(Sample::Adx),

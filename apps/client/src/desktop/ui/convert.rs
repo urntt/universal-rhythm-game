@@ -303,6 +303,7 @@ impl Ui {
         self.scroll_limit = (total - viewport).max(0.0);
         if std::mem::take(&mut model.studio.reveal_output) {
             model.studio.scroll = boxes[2].y;
+            self.focus = None;
         }
         let scroll = model.studio.scroll.clamp(0.0, self.scroll_limit);
         model.studio.scroll = scroll;
@@ -322,13 +323,12 @@ impl Ui {
     }
 
     fn pane(&mut self, pane: Pane, r: Rect, [top, bottom]: [f32; 2], enabled: bool) {
-        if r.y >= bottom || r.bottom() <= top {
-            return;
-        }
         let c = self.colors;
-        let y = r.y.max(top);
-        let visible = Rect::new(r.x, y, r.w, r.bottom().min(bottom) - y);
-        self.scene.panel(visible, 15.0, Paint::hex(c.surface));
+        if r.y < bottom && r.bottom() > top {
+            let y = r.y.max(top);
+            let visible = Rect::new(r.x, y, r.w, r.bottom().min(bottom) - y);
+            self.scene.panel(visible, 15.0, Paint::hex(c.surface));
+        }
         let heading = Rect::new(r.x + 48.0, r.y + 9.0, r.w - 63.0, 38.0);
         if heading.y >= top && heading.bottom() <= bottom {
             self.scene.icon(pane.icon, r.x + 26.0, heading.cy(), 20.0, c.accent);
@@ -340,6 +340,18 @@ impl Ui {
             let row = Rect::new(r.x + 14.0, y, r.w - 28.0, h - 3.0);
             y += h;
             if row.y < top || row.bottom() > bottom {
+                if enabled {
+                    let mut visit = |cmd| self.offscreen(Action::Convert(cmd), row, top, bottom);
+                    match item {
+                        Row::Text(..) => {}
+                        Row::Choice(_, _, cmd) => visit(cmd),
+                        Row::Actions(items, _) => {
+                            for (_, cmd) in items {
+                                visit(cmd);
+                            }
+                        }
+                    }
+                }
                 continue;
             }
             match item {

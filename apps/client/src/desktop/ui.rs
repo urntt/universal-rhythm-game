@@ -69,6 +69,8 @@ pub struct Ui {
     pub focus: Option<Action>,
     pub hits: Vec<Hit>,
     pub scroll_limit: f32,
+    // Action and the vertical movement needed to reveal it. Only visible targets belong in hits.
+    stops: Vec<(Action, f32)>,
     colors: Colors,
 }
 
@@ -80,6 +82,7 @@ impl Default for Ui {
             focus: None,
             hits: Vec::new(),
             scroll_limit: 0.0,
+            stops: Vec::new(),
             colors: DARK,
         }
     }
@@ -88,8 +91,28 @@ impl Default for Ui {
 impl Ui {
     pub fn render(&mut self, model: &mut Model, size: [f32; 2]) -> Result<()> {
         let size = [size[0].max(320.0), size[1].max(280.0)];
+        self.layout(model, size)?;
+        if let Some(focus) = self.focus
+            && !self.hits.iter().any(|hit| hit.action == focus)
+        {
+            if let Some(&(_, shift)) = self.stops.iter().find(|&&(action, _)| action == focus)
+                && shift != 0.0
+                && model.scroll_by(shift, self.scroll_limit)
+            {
+                self.layout(model, size)?;
+            }
+            // A conversion may finish between key presses and replace the controls.
+            if !self.hits.iter().any(|hit| hit.action == focus) {
+                self.focus = None;
+            }
+        }
+        Ok(())
+    }
+
+    fn layout(&mut self, model: &mut Model, size: [f32; 2]) -> Result<()> {
         self.colors = if model.settings.light { LIGHT } else { DARK };
         self.hits.clear();
+        self.stops.clear();
         self.scroll_limit = 0.0;
         self.scene.begin(size, self.colors.bg);
         let playing = model.page == Page::Player && model.song.is_some();
@@ -121,29 +144,38 @@ impl Ui {
     }
 
     pub fn tab(&mut self, reverse: bool) {
-        // The header and transport may lead to the same page. Focus is
-        // action-based, so include only the first occurrence in tab order.
-        let mut actions = Vec::with_capacity(self.hits.len());
-        for hit in &self.hits {
-            if !actions.contains(&hit.action) {
-                actions.push(hit.action);
-            }
-        }
-        let len = actions.len();
+        let len = self.stops.len();
         if len == 0 {
             return;
         }
-        let current = actions.iter().position(|&action| Some(action) == self.focus);
+        let current = self.stops.iter().position(|&(action, _)| Some(action) == self.focus);
         let next = match (current, reverse) {
             (Some(i), true) => (i + len - 1) % len,
             (Some(i), false) => (i + 1) % len,
             (None, true) => len - 1,
             _ => 0,
         };
-        self.focus = Some(actions[next]);
+        self.focus = Some(self.stops[next].0);
+    }
+
+    fn tab_stop(&mut self, action: Action, shift: f32) {
+        // The header and transport can lead to the same page. Only focus its first occurrence.
+        if !self.stops.iter().any(|&(item, _)| item == action) {
+            self.stops.push((action, shift));
+        }
+    }
+
+    fn offscreen(&mut self, action: Action, row: Rect, top: f32, bottom: f32) {
+        let shift = if row.y < top {
+            row.y - top - 3.0
+        } else {
+            row.bottom() - bottom + 3.0
+        };
+        self.tab_stop(action, shift);
     }
 
     fn bind(&mut self, area: Rect, action: Action) {
+        self.tab_stop(action, 0.0);
         let focused = Some(action) == self.focus && !self.hits.iter().any(|hit| hit.action == action);
         self.hits.push(Hit { area, action });
         if focused {

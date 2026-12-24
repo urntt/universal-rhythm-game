@@ -1,5 +1,7 @@
 //! Desktop window, input routing and presentation pacing.
 
+mod finger;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -13,6 +15,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
+use self::finger::{Event, Finger};
 use crate::convert::Command;
 use crate::gpu::Screen;
 use crate::keys;
@@ -25,25 +28,7 @@ const STATS_WINDOW: Duration = Duration::from_millis(500);
 
 pub fn run(model: Model, size: [u32; 2], software: bool) -> Result<()> {
     let event_loop = EventLoop::new()?;
-    let now = Instant::now();
-    let mut app = App {
-        screen: None,
-        size,
-        software,
-        model,
-        ui: Ui::default(),
-        error: None,
-        modifiers: ModifiersState::empty(),
-        drag: None,
-        finger: None,
-        files: Vec::new(),
-        dropped: None,
-        next_frame: now,
-        stats_start: now,
-        frames: 0,
-        advancing: false,
-        hidden: false,
-    };
+    let mut app = App::new(model, size, software);
     event_loop.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
 }
@@ -57,7 +42,7 @@ struct App {
     error: Option<anyhow::Error>,
     modifiers: ModifiersState,
     drag: Option<Hit>,
-    finger: Option<u64>,
+    finger: Option<Finger>,
     files: Vec<PathBuf>,
     dropped: Option<Instant>,
     next_frame: Instant,
@@ -68,6 +53,28 @@ struct App {
 }
 
 impl App {
+    fn new(model: Model, size: [u32; 2], software: bool) -> Self {
+        let now = Instant::now();
+        Self {
+            screen: None,
+            size,
+            software,
+            model,
+            ui: Ui::default(),
+            error: None,
+            modifiers: ModifiersState::empty(),
+            drag: None,
+            finger: None,
+            files: Vec::new(),
+            dropped: None,
+            next_frame: now,
+            stats_start: now,
+            frames: 0,
+            advancing: false,
+            hidden: false,
+        }
+    }
+
     fn open_window(&mut self, events: &ActiveEventLoop) -> Result<()> {
         let attrs = Window::default_attributes()
             .with_title("Universal Rhythm Game")
@@ -191,19 +198,13 @@ impl App {
         }
         if page != self.model.page {
             self.ui.focus = None;
-            self.drag = None;
+            self.cancel_input();
         }
         self.redraw();
     }
 
     fn scroll(&mut self, delta: f32) {
-        if self.model.page == Page::Convert {
-            self.model.studio.reveal_output = false;
-            self.model.studio.scroll = (self.model.studio.scroll + delta).clamp(0.0, self.ui.scroll_limit);
-            self.ui.focus = None;
-            self.redraw();
-        } else if self.model.page == Page::Settings {
-            self.model.settings_scroll = (self.model.settings_scroll + delta).clamp(0.0, self.ui.scroll_limit);
+        if self.model.scroll_by(delta, self.ui.scroll_limit) {
             self.ui.focus = None;
             self.redraw();
         } else if self.model.page == Page::Player && delta != 0.0 {
@@ -212,6 +213,9 @@ impl App {
     }
 
     fn key(&mut self, code: KeyCode, repeat: bool) {
+        if self.finger.is_some() {
+            self.cancel_input();
+        }
         let page = self.model.page;
         match code {
             KeyCode::Tab => {
@@ -232,10 +236,10 @@ impl App {
                     self.dispatch(Action::Page(back), false, None);
                 }
             }
-            KeyCode::ArrowDown | KeyCode::PageDown if matches!(page, Page::Convert | Page::Settings) => {
-                self.scroll(96.0)
-            }
-            KeyCode::ArrowUp | KeyCode::PageUp if matches!(page, Page::Convert | Page::Settings) => self.scroll(-96.0),
+            KeyCode::ArrowDown | KeyCode::PageDown if self.ui.scroll_limit > 0.0 => self.scroll(96.0),
+            KeyCode::ArrowUp | KeyCode::PageUp if self.ui.scroll_limit > 0.0 => self.scroll(-96.0),
+            KeyCode::Home if self.ui.scroll_limit > 0.0 => self.scroll(-self.ui.scroll_limit),
+            KeyCode::End if self.ui.scroll_limit > 0.0 => self.scroll(self.ui.scroll_limit),
             _ => {
                 let ring = self
                     .model
@@ -264,9 +268,37 @@ impl App {
         let previous = self.ui.mouse.and_then(|p| self.ui.hit(p)).map(|h| h.action);
         self.ui.mouse = Some(coords);
         if let Some(drag) = self.drag {
-            self.dispatch(drag.action, false, drag.fraction(point.x));
+            self.dispatch(drag.action, false, drag.fraction(coords[0]));
         } else if previous != hit.map(|h| h.action) {
             self.redraw();
+        }
+    }
+
+    fn touch(&mut self, id: u64, phase: TouchPhase, coords: [f32; 2]) {
+        let over = self.ui.hit(coords);
+        if phase == TouchPhase::Started && self.finger.is_none() {
+            self.drag = None;
+            self.ui.focus = None;
+            self.finger = Some(Finger::start(id, self.model.page, coords, over));
+        }
+        let Some(finger) = self.finger.as_mut().filter(|finger| finger.id == id) else {
+            return;
+        };
+        if finger.page != self.model.page || !coords.iter().all(|x| x.is_finite()) {
+            self.cancel_input();
+            return;
+        }
+
+        let event = finger.update(phase, coords, over, self.ui.scroll_limit > 0.0);
+        self.ui.mouse = finger.pending().then_some(coords);
+        if matches!(phase, TouchPhase::Cancelled | TouchPhase::Ended) {
+            self.finger = None;
+            self.ui.mouse = None;
+        }
+        match event {
+            Event::Activate(action, value) => self.dispatch(action, false, value),
+            Event::Scroll(delta) => self.scroll(delta),
+            Event::None => self.redraw(),
         }
     }
 
@@ -282,13 +314,17 @@ impl App {
         }
     }
 
-    fn interrupted(&mut self) {
-        self.model.pause();
-        self.modifiers = ModifiersState::empty();
+    fn cancel_input(&mut self) {
         self.drag = None;
         self.finger = None;
         self.ui.mouse = None;
         self.redraw();
+    }
+
+    fn interrupted(&mut self) {
+        self.model.pause();
+        self.modifiers = ModifiersState::empty();
+        self.cancel_input();
     }
 }
 
@@ -318,7 +354,7 @@ impl ApplicationHandler for App {
                 self.redraw();
             }
             WindowEvent::CloseRequested => events.exit(),
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.redraw(),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.cancel_input(),
             WindowEvent::RedrawRequested => {
                 if let Err(error) = self.paint() {
                     self.error = Some(error);
@@ -337,34 +373,23 @@ impl ApplicationHandler for App {
                     self.key(code, event.repeat);
                 }
             }
-            WindowEvent::CursorMoved { position, .. } => self.pointer(position),
+            WindowEvent::CursorMoved { position, .. } if self.finger.is_none() => self.pointer(position),
             WindowEvent::CursorLeft { .. } => {
                 self.ui.mouse = None;
                 self.redraw();
             }
-            WindowEvent::MouseInput { state, button, .. } => match (state, button) {
+            WindowEvent::MouseInput { state, button, .. } if self.finger.is_none() => match (state, button) {
                 (ElementState::Pressed, MouseButton::Left | MouseButton::Right) => {
                     self.press(button == MouseButton::Right || self.modifiers.shift_key());
                 }
                 (ElementState::Released, _) => self.drag = None,
                 _ => {}
             },
-            WindowEvent::Touch(touch) => match touch.phase {
-                TouchPhase::Started if self.finger.is_none() => {
-                    self.finger = Some(touch.id);
-                    self.pointer(touch.location);
-                    self.press(false);
-                }
-                TouchPhase::Moved if self.finger == Some(touch.id) => self.pointer(touch.location),
-                TouchPhase::Ended | TouchPhase::Cancelled if self.finger == Some(touch.id) => {
-                    self.finger = None;
-                    self.ui.mouse = None;
-                    self.drag = None;
-                    self.redraw();
-                }
-                _ => {}
-            },
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::Touch(touch) => {
+                let p = touch.location.to_logical::<f32>(screen.window.scale_factor());
+                self.touch(touch.id, touch.phase, [p.x, p.y]);
+            }
+            WindowEvent::MouseWheel { delta, .. } if self.finger.is_none() => {
                 let dy = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y * 36.0,
                     MouseScrollDelta::PixelDelta(p) => p.to_logical::<f32>(screen.window.scale_factor()).y,
@@ -418,3 +443,6 @@ impl ApplicationHandler for App {
         events.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }
+
+#[cfg(test)]
+mod tests;

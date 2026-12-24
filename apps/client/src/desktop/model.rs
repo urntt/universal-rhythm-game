@@ -518,6 +518,19 @@ impl Model {
         Ok(())
     }
 
+    pub fn scroll_by(&mut self, delta: f32, limit: f32) -> bool {
+        let scroll = match self.page {
+            Page::Convert => {
+                self.studio.reveal_output = false;
+                &mut self.studio.scroll
+            }
+            Page::Settings => &mut self.settings_scroll,
+            _ => return false,
+        };
+        *scroll = (*scroll + delta).clamp(0.0, limit);
+        true
+    }
+
     pub fn center(&mut self, position: f64) {
         if let Some(song) = &self.song {
             let start = song.player.start();
