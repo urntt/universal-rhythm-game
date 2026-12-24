@@ -116,3 +116,88 @@ fn astrodx_preserves_all_five_difficulties_and_media() -> std::io::Result<()> {
         ],
     )
 }
+
+fn report_sections(report: &serde_json::Value) -> Vec<String> {
+    report["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry["diagnostic"]["location"]["text"]["section"].as_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn converting_one_unary_difficulty_reports_only_that_chart() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source = song().join("Unary.adx");
+    let remaster = dir.path().join("remaster.pez");
+    let report = dir.path().join("remaster.json");
+    checked(&[
+        "convert",
+        path(&source),
+        "--as-written",
+        "--chart",
+        "remaster",
+        "--to",
+        "pez",
+        "-o",
+        path(&remaster),
+        "--report",
+        path(&report),
+    ]);
+    let remaster_report: serde_json::Value = serde_json::from_slice(&fs::read(&report)?)?;
+    let sections = report_sections(&remaster_report);
+    assert!(!sections.is_empty());
+    assert!(
+        sections.iter().all(|section| section == "inote_6"),
+        "remaster report mentioned {sections:?}"
+    );
+    let info = json(&checked(&["info", path(&remaster), "--as-written", "--json"]));
+    // A PEZ package holds one chart, which Phira reads as `chart`. Remaster converts to far more notes than Basic.
+    assert_eq!(info["charts"].as_array().expect("chart list").len(), 1);
+    assert!(
+        info["charts"][0]["lines"]["taps"].as_u64().expect("taps") > 800,
+        "{}",
+        info["charts"][0]
+    );
+
+    let default = dir.path().join("default.pez");
+    let default_report = dir.path().join("default.json");
+    checked(&[
+        "convert",
+        path(&source),
+        "--as-written",
+        "--to",
+        "pez",
+        "-o",
+        path(&default),
+        "--report",
+        path(&default_report),
+    ]);
+    let default_sections = report_sections(&serde_json::from_slice(&fs::read(&default_report)?)?);
+    assert!(!default_sections.is_empty());
+    assert!(
+        default_sections.iter().all(|section| section == "inote_2"),
+        "default PEZ report mentioned {default_sections:?}"
+    );
+
+    let strict = urg(&[
+        "convert",
+        path(&source),
+        "--as-written",
+        "--chart",
+        "remaster",
+        "--to",
+        "pez",
+        "--strategy",
+        "strict",
+        "-o",
+        path(&dir.path().join("strict.pez")),
+    ]);
+    let stderr = String::from_utf8_lossy(&strict.stderr);
+    assert!(!strict.status.success(), "{stderr}");
+    assert!(stderr.contains("inote_6"), "{stderr}");
+    assert!(!stderr.contains("inote_2"), "{stderr}");
+    Ok(())
+}

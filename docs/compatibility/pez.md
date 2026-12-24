@@ -54,7 +54,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 | [`pbc`](pbc.md) | `chart.pbc` | 由 PBC 自身的设置决定 |
 
 - RPE、PEC 和官方 JSON 在信息文件中用 `lineLength` 补偿单文件无法表达的线长。该值是 6 乘以原显示长度再除以目标的固有线长。PBC 自己记录线长，信息文件保留原包的缩放倍率。值为默认的 6 时省略。线长已由包表达的情况下不再报告单文件的线长丢失（D334）。
-- 一个包只放一张谱面。文档有多张谱面时写第一张有判定线玩法的谱面（或 `--chart` 指定的那张），并报告 `pez.export.one_chart`。没有音频时报告 `pez.export.no_music`，Phira 无法播放这样的包。
+- 一个包只放一张谱面。文档有多张谱面时写第一张有判定线玩法的谱面（或 `--chart` 指定的那张），并报告 `pez.export.one_chart`。`urg convert --to pez` 只转换将写出的那一张，报告和严格转换也只针对它（D449）。没有音频时报告 `pez.export.no_music`，Phira 无法播放这样的包。
 - 资源名与所选的谱面文件或信息文件重名时报告 `pez.export.reserved_path`，包内该路径留给谱面或信息文件。
 - 加 `--keep-source` 时，包内另有 `urg-source.json`，保存转换前的 URC 文档和实际写出的谱面、`info.yml` 的哈希，格式见 [URC 规范](../specifications/urc/README.md#随其他格式的谱面包附带)。再次读取时，这两个文件都没变就恢复原文档（报告 `urc.source.restored`），例如 Simai 转来的谱面包读回后仍是圆环式谱面。任何一个被改过时照常读取包内的谱面，报告 `urc.source.outdated`。只记录谱面的旧清单也必须列出当前选中的谱面。改选其他文件后，即使旧文件还在包里也不会恢复旧原稿。
 - 核对包内实际谱面时使用 `--as-written`。库调用 `urg_format_pez::import_with_policy` 并传入 `urg_urc::source::SourcePolicy::AsWritten` 可跳过原稿恢复，信息文件中的设置仍然生效。

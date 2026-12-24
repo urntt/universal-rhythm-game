@@ -2,7 +2,7 @@
 
 use urg_converter::{
     BreakLayout, ChangeKind, ConversionError, DragMapping, FlickMapping, LANE_SPACING, Options, Strategy, Target,
-    convert, convert_in_place, convert_with,
+    convert, convert_in_place, convert_selected_in_place, convert_with,
 };
 use urg_core::{Location, TextPosition};
 use urg_format_rpe::Rpe;
@@ -38,6 +38,40 @@ fn converting_in_place_keeps_the_source_allocations_and_matches_both_reports() {
     }
     assert_eq!(ring.charts[0].ring.as_ref().unwrap().notes.as_ptr(), ring_storage);
     assert_eq!(lines.charts[0].lines.as_ref().unwrap().lines.as_ptr(), line_storage);
+}
+
+#[test]
+fn converting_one_difficulty_leaves_the_others_and_reports_only_that_chart() {
+    let mut doc = Simai
+        .import(b"&inote_2=(120){4}1b,E\n&inote_6=(120){4}8b,E\n")
+        .unwrap()
+        .document;
+    assert_eq!(doc.charts.len(), 2);
+    let report = convert_selected_in_place(
+        &mut doc,
+        Target::Lines,
+        &Strategy::BestEffort.into(),
+        Some(&["remaster".to_owned()]),
+    )
+    .unwrap();
+    assert!(doc.charts[0].lines.is_none(), "basic stays on the ring");
+    assert!(doc.charts[1].lines.is_some(), "remaster gains judgment lines");
+    assert!(
+        report.entries.iter().all(|entry| match &entry.diagnostic.location {
+            Some(Location::Object { chart, .. }) => chart == "remaster",
+            Some(Location::Text { section, .. }) => section.as_deref() == Some("inote_6"),
+            _ => true,
+        }),
+        "{report:?}"
+    );
+    assert_eq!(report.summary.source_objects, 1, "{:?}", report.summary);
+    let unknown = convert_selected_in_place(
+        &mut doc,
+        Target::Lines,
+        &Strategy::BestEffort.into(),
+        Some(&["missing".to_owned()]),
+    );
+    assert!(matches!(unknown, Err(ConversionError::UnknownChart { chart }) if chart == "missing"));
 }
 
 #[test]

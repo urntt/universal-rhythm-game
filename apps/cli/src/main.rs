@@ -888,6 +888,27 @@ struct Adapted {
     report: Option<(Target, Report)>,
 }
 
+/// Which charts a conversion writes, so the report and a strict stop match the output.
+#[derive(Clone, Copy)]
+enum WrittenCharts {
+    /// Every difficulty the target format can hold.
+    All,
+    /// The chart `--chart` names, or the first chart the format would write.
+    One,
+}
+
+/// The first chart that already has `target`, or that can gain it from the other playfield.
+fn default_converted_chart(document: &urg_urc::Document, target: Target) -> Option<String> {
+    document
+        .charts
+        .iter()
+        .find(|chart| match target {
+            Target::Lines => chart.lines.is_some() || chart.ring.is_some(),
+            Target::Ring => chart.ring.is_some() || chart.lines.is_some(),
+        })
+        .map(|chart| chart.id.clone())
+}
+
 /// Converts the gameplay style for the target format and locates the report entries in the source file.
 fn adapt(
     loaded: &mut Loaded,
@@ -895,6 +916,8 @@ fn adapt(
     playfield: Option<PlayfieldArg>,
     options: &Options,
     keep_source: bool,
+    chart: Option<&str>,
+    written: WrittenCharts,
 ) -> Result<Adapted> {
     let target = match (to, playfield) {
         (Format::Simai | Format::Ma2 | Format::Adx, None | Some(PlayfieldArg::Ring)) => Target::Ring,
@@ -910,23 +933,47 @@ fn adapt(
         }
         (_, Some(playfield)) => bail!("{} charts cannot hold the {playfield:?} playfield", to.name()),
     };
-    let original = (keep_source && matches!(to, Format::Pez | Format::Adx)).then(|| loaded.document.clone());
-    let mut report = urg_converter::convert_in_place(&mut loaded.document, target, options).map_err(|error| {
-        let mut error_report = Report::default();
-        if let urg_converter::ConversionError::NotExact(entry) = &error {
-            error_report.entries.push((**entry).clone());
-            error_report.locate(&loaded.source_map);
-            if let Some(entry) = error_report.entries.first() {
-                return anyhow::anyhow!("strict conversion stopped: {}", entry.diagnostic);
-            }
+    let selected = if to == Format::Urc {
+        None
+    } else if let Some(id) = chart {
+        if loaded.document.chart(id).is_none() {
+            bail!("no chart has the ID `{id}`");
         }
-        anyhow::Error::new(error)
-    })?;
+        Some(vec![id.to_owned()])
+    } else if matches!(written, WrittenCharts::All) {
+        None
+    } else {
+        default_converted_chart(&loaded.document, target).map(|id| vec![id])
+    };
+    let original = (keep_source && matches!(to, Format::Pez | Format::Adx)).then(|| loaded.document.clone());
+    let mut report =
+        urg_converter::convert_selected_in_place(&mut loaded.document, target, options, selected.as_deref()).map_err(
+            |error| {
+                let mut error_report = Report::default();
+                if let urg_converter::ConversionError::NotExact(entry) = &error {
+                    error_report.entries.push((**entry).clone());
+                    error_report.locate(&loaded.source_map);
+                    if let Some(entry) = error_report.entries.first() {
+                        return anyhow::anyhow!("strict conversion stopped: {}", entry.diagnostic);
+                    }
+                }
+                anyhow::Error::new(error)
+            },
+        )?;
     report.locate(&loaded.source_map);
     Ok(Adapted {
         original,
         report: Some((target, report)),
     })
+}
+
+/// Charts a single `urg convert` writes. Batch conversion writes every matching difficulty except for PEZ.
+pub(crate) fn convert_written_charts(to: Format, batch: bool) -> WrittenCharts {
+    if (batch && to != Format::Pez) || matches!(to, Format::Urc | Format::Simai | Format::Adx) {
+        WrittenCharts::All
+    } else {
+        WrittenCharts::One
+    }
 }
 
 /// Writes a conversion report as a web page when the file name ends in `.html` or `.htm`, and as JSON otherwise.
@@ -1108,10 +1155,16 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let settings = conversion.settings(None, None)?;
             let mut diagnostics = std::mem::take(&mut loaded.diagnostics);
             let report = if let Some(playfield) = playfield {
-                let mut report = urg_converter::convert_in_place(
+                let target = Target::from(*playfield);
+                let selected = chart
+                    .clone()
+                    .or_else(|| default_converted_chart(&loaded.document, target))
+                    .map(|id| vec![id]);
+                let mut report = urg_converter::convert_selected_in_place(
                     &mut loaded.document,
-                    Target::from(*playfield),
+                    target,
                     &settings.options(),
+                    selected.as_deref(),
                 )
                 .context("cannot convert the chart to draw it")?;
                 report.locate(&loaded.source_map);
@@ -1233,9 +1286,19 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let mut diagnostics = loaded.diagnostics.clone();
             let (mut document, report) = match playfield {
                 Some(playfield) => {
-                    let (document, mut report) =
-                        urg_converter::convert_with(&loaded.document, Target::from(*playfield), &settings.options())
-                            .context("cannot convert the chart to judge it")?;
+                    let target = Target::from(*playfield);
+                    let selected = chart
+                        .clone()
+                        .or_else(|| default_converted_chart(&loaded.document, target))
+                        .map(|id| vec![id]);
+                    let mut document = loaded.document.clone();
+                    let mut report = urg_converter::convert_selected_in_place(
+                        &mut document,
+                        target,
+                        &settings.options(),
+                        selected.as_deref(),
+                    )
+                    .context("cannot convert the chart to judge it")?;
                     report.locate(&loaded.source_map);
                     (document, Some(report))
                 }
@@ -1336,6 +1399,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 *playfield,
                 &settings.options(),
                 *keep_source,
+                chart.as_deref(),
+                convert_written_charts(destination.to, false),
             )?;
             let mut diagnostics = std::mem::take(&mut loaded.diagnostics);
             diagnostics.extend(settings.mods().apply(&mut loaded.document, destination.to)?);

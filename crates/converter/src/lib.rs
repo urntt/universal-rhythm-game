@@ -460,6 +460,12 @@ pub enum ConversionError {
         /// The chart ID.
         chart: String,
     },
+    /// A selected chart ID is not in the document.
+    #[error("no chart has the ID `{chart}`")]
+    UnknownChart {
+        /// The requested chart ID.
+        chart: String,
+    },
 }
 
 pub(crate) fn object(chart: &str, id: ObjectId) -> Location {
@@ -506,11 +512,39 @@ pub fn convert_with(
 ///
 /// Strict conversion losses, unrepresentable times or exhausted object IDs leave `document` unchanged.
 pub fn convert_in_place(document: &mut Document, target: Target, options: &Options) -> Result<Report, ConversionError> {
+    convert_selected_in_place(document, target, options, None)
+}
+
+/// Converts only the listed chart IDs, or every chart when `charts` is `None`.
+///
+/// Unselected difficulties stay as they were. Use this when a host writes one difficulty, so the report and a
+/// strict stop describe that chart rather than every chart in the song.
+///
+/// # Errors
+///
+/// Returns [`ConversionError::UnknownChart`] when a listed ID is missing. Other failures match
+/// [`convert_in_place`] and leave `document` unchanged.
+pub fn convert_selected_in_place(
+    document: &mut Document,
+    target: Target,
+    options: &Options,
+    charts: Option<&[String]>,
+) -> Result<Report, ConversionError> {
+    if let Some(ids) = charts {
+        for id in ids {
+            if document.chart(id).is_none() {
+                return Err(ConversionError::UnknownChart { chart: id.clone() });
+            }
+        }
+    }
     let mut report = Report::default();
     // Keep only new playfields and their vacant slots. An error drops them without modifying any chart.
     let mut pending_lines = Vec::new();
     let mut pending_rings = Vec::new();
     for chart in &mut document.charts {
+        if charts.is_some_and(|ids| !ids.iter().any(|id| id == &chart.id)) {
+            continue;
+        }
         let changes = match (target, &chart.ring, &chart.lines) {
             (Target::Lines, Some(ring), None) => {
                 let (lines, changes) = ring_to_lines(chart, ring, options)?;

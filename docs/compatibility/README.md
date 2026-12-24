@@ -1,6 +1,6 @@
 # 兼容性清单
 
-> 状态：M2 开发中，对应工具链 0.1.0-alpha.1（`urg-format-simai`、`urg-format-ma2`、`urg-format-rpe`、`urg-format-pec`、`urg-format-pgr`、`urg-format-pbc`、`urg-format-pez`、`urg-format-adx`、`urg-converter`）。常规功能与复杂特性的划分是暂定决策 D37，见[项目交接](../handoff.md#暂定决策记录)。
+> 状态：M2 预览验收中，对应工具链 0.1.0-alpha.1（`urg-format-simai`、`urg-format-ma2`、`urg-format-rpe`、`urg-format-pec`、`urg-format-pgr`、`urg-format-pbc`、`urg-format-pez`、`urg-format-adx`、`urg-converter`）。常规功能与复杂特性按 D37 划分，M2 预览清单沿用该标准（D453）。
 
 本页按[兼容性与还原标准](../../VISION.md#兼容性与还原标准)列出工具链目前的支持情况。工具链只负责读取、写出和转换，所以这里评价两件事：
 
@@ -175,12 +175,20 @@ urntt 为[《Unary》](../../assets/songs/unary/README.md#中文)分别编写了
 | PEZ · RPE 160 | IN 1,024 | 5 条判定线，判定起止时间、音乐与曲绘均保持一致 |
 | ADX · Simai | Basic 217、Advanced 321、Expert 514、Master 823、Re:Master 1,022 | 5 个难度均保留，判定起止时间、音乐与曲绘均保持一致 |
 
-首次收录时，`urg diff` 对 ADX 未报告差异。PEZ 唯一的文档差异是写出时省略了 [`lineLength` 的默认值 6](pez.md#写出)。在 2.361、30.6、49.4、58.84、60、66.5、71.5、77.65、94.1、108.5、135.5 和 161.7 秒抽查六张谱面，72 对 `urg frame` 生成的 SVG 均逐字节相同。外部播放器实机表现仍待验证。
+首次收录时，`urg diff` 对 ADX 未报告差异。PEZ 唯一的文档差异是写出时省略了 [`lineLength` 的默认值 6](pez.md#写出)。Phira 在省略时使用同一默认值，判定起止时间不变。在 2.361、30.6、49.4、58.84、60、66.5、71.5、77.65、94.1、108.5、135.5 和 161.7 秒抽查六张谱面，72 对 `urg frame` 生成的 SVG 均逐字节相同。
+
+2026-12-24 在 Linux x86_64 上用当前工具链复核了 M2 命令。两份原包的 `info`、`validate --as-written` 均无诊断。导入 URC 后 `pack`/`unpack` 保持各难度内容哈希。ADX 再导出 Simai 后五个难度的判定起止时间仍为零容差匹配。PEZ 写成 RPE、PEC、官方谱面后，1,024 个判定对象的起止时间零容差匹配；写成 PBC 或 `--pez-format pbc` 时在 0.5 毫秒容差内匹配。`--keep-source` 的 PEZ 与 ADX 在未改内谱时恢复原稿。
+
+跨玩法转换方面，`--strategy strict` 会在第一处近似或丢失处停止且不写文件。`best-effort`、`gameplay` 与 `presentation` 都能写出并通过 `validate`。PEZ 的 IN 转为圆环式后得到 932 个目标对象：Tap、Hold 保持可判定，Flick 转为绝赞保护 Tap，相继 Drag 连成星星或 Hold，五条判定线的动画记为丢失并保留在报告中。ADX 各难度转为 PEZ 时，Touch 与 Slide 按[跨玩法转换](conversion.md)近似，Break 以假 Drag 标记，烟花在非表现优先策略下报告丢失。`--chart remaster` 只转换 Re:Master，报告位置均为 `inote_6`；省略 `--chart` 时默认只转换 Basic。`urg frame --playfield` 能为转换后的画面生成 SVG。
+
+Wasm 库能按 `--as-written` 读取两份原包，校验无诊断。将 ADX 转为判定线式再导出 Re:Master 的 PEZ 后，1,770 个判定对象的起止时间与转换结果一致；将 PEZ 转为圆环式再导出 ADX 后得到 932 个判定对象。
+
+已知限制：MA2 不保存 `&first` 偏移，写出 Unary 时报告 `ma2.export.offset`，读回后整体提前 2.361 秒。单文件 RPE/PEC/官方谱面/PBC/MA2 不附带音乐和曲绘。官方包装入的谱面本身不含授权字段，`urg credits` 会把授权标为未知。Phira、AstroDX 与 MajdataPlay 的实机游玩仍待验证。
 
 ## 已知问题
 
 - MA2 第 0 小节对应的时间尚未用游戏实际数据核实，见 [MA2 谱面兼容说明](ma2.md#时间)。
-- 两首手写样谱已通过 [Phira 与 MajSimai 解析、Phira 动画和离屏绘制核对](player-probes.md)。这组核对尚未覆盖《Unary》。表中的等级来自格式说明、参考播放器源码和自动化测试。[播放器实测清单](player-checks.md)提供 11 份带音频的转换样例生成步骤。URG 自动检查的结果与播放器观察分开记录。
+- 两首手写样谱已通过 [Phira 与 MajSimai 解析、Phira 动画和离屏绘制核对](player-probes.md)。这组核对尚未覆盖《Unary》。表中的等级来自格式说明、参考播放器源码和自动化测试。[播放器实测清单](player-checks.md)提供 11 份带音频的转换样例生成步骤。URG 自动检查的结果与播放器观察分开记录。《Unary》的工具链结果见上文，外部播放器实机仍待记录。
 - Simai 触摸区的坐标是估算值，只用于选择最近的轨道。
 - MajSimai Slide Code 的路径按 MajdataPlay 的构造规则自行计算（D303），还没有用 MajdataPlay 的实际画面核对。
 - 判定线式转圆环式时，Drag 之间的路径按直线处理；暂缓的布局见[跨玩法转换](conversion.md#暂缓的布局)。

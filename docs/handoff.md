@@ -1,6 +1,6 @@
 # Universal Rhythm Game 项目交接
 
-更新于 2026-12-23。**M1 功能已实现，M2 工具链预览版开发中。** 按 [16.11 正式开发前的准备工作](../VISION.md#正式开发前的准备工作)中暂定的方案 C，URC 0.1 草案与代码同步编写。Cargo Workspace、Simai 与 RPE 适配器、跨玩法转换和命令行工具 `urg` 已经可用，CI 在三个平台上通过。尚未发布预编译工具链。
+更新于 2026-12-24。**M1 功能已实现，M2 工具链预览版接近可发布。** 按 [16.11 正式开发前的准备工作](../VISION.md#正式开发前的准备工作)中暂定的方案 C，URC 0.1 草案与代码同步编写。Cargo Workspace、Simai 与 RPE 适配器、跨玩法转换和命令行工具 `urg` 已经可用，CI 在三个平台上通过。尚未发布预编译工具链。
 
 ## 当前状态
 
@@ -9,7 +9,7 @@
 | [M1 功能范围](../VISION.md#m1-功能范围) | URC 模型与序列化、时间系统、Simai、RPE、资源打包解包、原格式往返、跨玩法转换（严格与尽力）、校验、错误定位、转换报告、CLI 的 `info`、`validate`、`import`、`export`、`convert`、`pack`、`unpack` 均已实现 |
 | [M1 验收的四条路径](../VISION.md#m1-验收标准) | 均有自动化测试，见[跨玩法转换](compatibility/conversion.md#验证) |
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md)、[PEC](compatibility/pec.md)、[Phigros 官方谱面](compatibility/pgr.md)、[Phira 二进制谱面](compatibility/pbc.md)、[MA2](compatibility/ma2.md)、[Phira 谱面包](compatibility/pez.md) 和 [AstroDX 谱面包](compatibility/adx.md)兼容说明 |
-| 尚待实测 | 已有[离线核对包](compatibility/player-checks.md)和[官方曲目《Unary》](../assets/songs/unary/README.md#中文)，仍需外部播放器实机核对 |
+| 尚待实测 | 《Unary》的工具链往返与跨玩法转换已写入[兼容性清单](compatibility/README.md#unary)。[离线核对包](compatibility/player-checks.md)和外部播放器实机仍待核对 |
 | 规范与验证 | JSON Schema、属性测试、往返测试、模糊测试和基准测试见[已实现功能索引](decisions/progress.md#规范与测试)。 |
 | M2 已开始的部分 | 制谱、回放、判定、曲库、插件、命令行与 WebAssembly 等库和工具的实现，见[按功能分组的记录](decisions/progress.md)。 |
 
@@ -59,7 +59,7 @@
 - D429 修正 `Transport` 回绕时的位置、圈数和极大计数溢出。Windows 的 `urg-playback` 76 项测试和 9 个文档示例通过，加入 Wasm 短循环回归。
 - D430 网页 A–B 循环支持设置标记、越界暂停循环和短音轨回拖，已在浏览器中实测 320 像素与桌面布局。13 项控制测试、14 项网页转换与时序测试通过，含 72000 个静音时刻与 Wasm `Transport` 的逐帧核对。音乐按帧跳转，未验证声音无缝衔接。
 - D431 打包器核对 ZIP 权限，压缩包替换失败时恢复程序摘要。Windows x64、Linux x64 musl 与 macOS arm64 干净副本均通过 12 项打包测试，同平台连续两次构建的归档一致。三端实跑压缩包内的 CLI 生成核对包，158 个文件逐字节相同。尚未发布。
-- `urg-wasm` 可构建[本地 npm 包](development/README.md#本地-npm-包)供浏览器和 Node.js 离线安装（[RFC 0003](rfcs/0003-wasm-package.md)、D432）。三端通过安装和 TypeScript 检查，独立网页已验证导入与双侧预览。尚未发布，待确认命名、版本与兼容环境。
+- `urg-wasm` 可构建[本地 npm 包](development/README.md#本地-npm-包)供浏览器和 Node.js 离线安装（[RFC 0003](rfcs/0003-wasm-package.md)、D432、D452）。预览包名为 `urg-wasm`，版本随 Rust 库，面向 Node.js 22 与 ES 模块。尚未向 npm 发布。
 - CLI 更新检查同时识别 GitHub 预发布标记与版本后缀，忽略构建信息差异。多页共用请求预算，超限或中途失败会明确报错（D433）。测试在本机模拟 GitHub 响应，未发布新版本。
 - D434 修复对象编号到达 `u64` 上限时的解析、编辑和转换溢出。Rust 的 `IdAllocator::allocate()` 与 `transform::change_notes` 现在返回 `Result`。已覆盖 Simai 原位修改、跨玩法双向转换、辅助线、整谱 Touch 变换和编辑失败回滚。
 - D435 修复导入后先删除再新增、撤销后改写 Simai 文本等操作下的 ID 复用。读旧历史时合并可见的最大编号。Rust 宿主做多步文本编辑时用 `apply_chart_text_after` 传入 `Project::last_object_id`。
@@ -77,16 +77,18 @@
 - D447 修复多谱面包误恢复原稿的问题。PEZ 和 ADX 使用实际选中并解析的谱面核对原稿，保留旧版仅记录谱面的清单。
 - D448 用 MajSimai 3.0.1 的严格和宽松模式对照了 17 组拍号与段落注释。修复 `||sabi` 丢失和拍号误改，带说明的错误拍号修正后保留原文。上一个提交 `75eac39` 在 macOS 上全工作区 1,857 项测试通过，行覆盖率 97.83%。
 - 收录 urntt 的《Unary》为官方谱面和公开样例。两份成品包原样保存，展示图使用 PEZ 内的白底曲绘。作者已更新[分项授权](../assets/songs/unary/README.md#署名与授权)，音乐和两张曲绘采用 CC BY-SA 4.0，两套谱面数据采用 CC0 1.0，采样保留各自许可。首次发布时已授出的许可继续有效。六张谱面的[往返结果](compatibility/README.md#unary)和[回归测试](../apps/cli/tests/cli/unary.rs)已记录。
+- 用《Unary》复核了 M2 工具链：`info`、`validate`、`import`、`export`、原格式往返、四种转换策略、`diff --timing`、`frame`、`pack`/`unpack` 和 `--keep-source`。发现一次只写出一张谱面时仍转换全部难度，报告和严格转换会混入未写出的曲目，已改为只转换将写出的难度（D449）。MA2 仍不保存 `&first` 偏移。
+- 采用 [RFC 0001](rfcs/0001-archive-paths.md) 的 `urg-archive` 依赖边界（D450）、[RFC 0002](rfcs/0002-playfield-timing.md) 的按玩法时间比较（D451）、[RFC 0003](rfcs/0003-wasm-package.md) 的预览包约定（D452），以及 M2 预览沿用的常规功能与复杂特性划分（D453）。
 
 ## 下一步从哪里继续
 
-1. 按[待确认事项](decisions/review.md)分批核对暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
-2. 用《Unary》对照 Phira 和 AstroDX 的实际表现，继续收集覆盖不同版本与复杂演出的样谱。按作品记录来源与授权，和 `tests/samples/` 中的 CC0 边界样谱分开，验证结果写入 `docs/compatibility/`。
-3. 用 Phira 和 MajdataPlay 等现有播放器打开 `urg convert` 的输出，核对时间、位置和动画，其中包括 `--to pbc` 写出的 PBC（D56）。先按[播放器实测清单](compatibility/player-checks.md)生成核对包，记录播放器版本和观察结果（D71、D404）。表现优先（D39）的参数沿用旧项目的试玩结果。已有[解析、动画采样和离屏绘制对照](compatibility/player-probes.md)，仍需观察实际游玩与设备上的画面。
-4. 处理 Fuzz 工作流发现的崩溃。2026-12-17 的 `pbc` 目标发现官方谱面写出了读不回的超大时间，已改为写出时报错；`logs` 目标发现脱敏在多字节字符旁边按字节切分会出错，已修复。2026-12-18 起官方谱面和 PBC 也要求保存多次不变，当天的 `pbc` 目标随即发现截取远处 `range` 的缓动终点不精确，已修复（D387）。CI 覆盖率任务在运行页面列出未覆盖的行，优先补充联网、溢出和 I/O 失败分支。
-5. 根据样谱结果修订 URC 0.1，再讨论 M2 常规功能与复杂特性的界线。
-6. MajSimai 的 `c` 标记、`||s` 拍号（D50，D230 起读入拍号表）和 Slide Code（D51）已经支持。普通星星的 `p`、`q`、`pp`、`qq`、`s`、`z` 已按 MajdataPlay 的星星路径逐个核对（D300）；Slide Code 的路径按 MajdataPlay 的构造规则计算（D303），还没有用 MajdataPlay 的实际画面核对。MA2 第 0 小节对应的时间（D49）待用游戏实际数据核实。
-7. 包内路径规则已共用（D394）。宿主解压皮肤和插件时也应使用 `urg-archive`，按 D383 只接受 UTF-8 文件名。已在 WSL Ubuntu 的大小写敏感目录中验证未打包插件的同名文件及文件与目录冲突。
+1. 切出首个 M2 预览发布：按[版本管理与兼容策略](../VISION.md#版本管理与兼容策略)决定 CLI、Rust 库和 `urg-wasm` 的预览版本号，更新 `apps/cli/Cargo.toml` 等版本，提交后推送 `cli-v<版本号>` 标签。工作流会构建 Windows、Linux musl 和 macOS 包并起草预发布 Release，维护者核对附件后再公开。本环境已通过 `python3 -B apps/cli/release/test_package.py` 的 12 项打包测试；正式 musl 包仍需在对应发布环境构建。
+2. 用 Phira 打开《Unary》的 PEZ 原包与 `urg convert` 写出的 PEZ，用 AstroDX 打开 ADX 原包与转换结果，按[播放器实测清单](compatibility/player-checks.md)记录版本和观察。工具链自动检查不能代替实机游玩。
+3. 按[待确认事项](decisions/review.md)分批核对仍待试玩或设备确认的暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
+4. 处理 Fuzz 工作流发现的崩溃。CI 覆盖率任务列出未覆盖的行，优先补充联网、溢出和 I/O 失败分支。
+5. 进入 M3 图形播放器：桌面端与网页端覆盖九项兼容目标及 URC 本地预览，提供双视图、自动演示和图形化转换。两类谱面同等重要。首轮验证包括手机浏览器和 WebGL 2。
+6. MajSimai 的 `c` 标记、`||s` 拍号和 Slide Code 已经支持。Slide Code 路径还没有用 MajdataPlay 的实际画面核对。MA2 第 0 小节对应的时间待用游戏实际数据核实。
+7. 宿主解压皮肤和插件时继续使用 `urg-archive`（D394、D450），按 D383 只接受 UTF-8 文件名。
 
 ## 暂定决策记录
 
@@ -112,7 +114,7 @@ D1 记录了早期的推送方式，不代表对后续操作的授权。
 ## 需要用户处理
 
 - [待确认事项](decisions/review.md)按试玩、设备、授权、存储和制谱等场景分组，记录了哪些参数和取舍仍待确认。
-- 当前重点是《Unary》等样谱的真实播放器对照结果和[包路径校验的依赖边界](rfcs/0001-archive-paths.md)。有试玩界面后再核对触摸判定、手感和演出。
+- 当前重点是切出 M2 预览发布，并用 Phira、AstroDX 核对《Unary》实机表现。有试玩界面后再核对触摸判定、手感和演出。
 
 ## 工作区与交接
 

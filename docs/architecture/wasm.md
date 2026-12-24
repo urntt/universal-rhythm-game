@@ -16,7 +16,7 @@ wasm-bindgen --target web --out-dir pkg target/wasm32-unknown-unknown/wasm-relea
 
 ## 本地开发包
 
-按[开发指南](../development/README.md#本地-npm-包)构建 `urg-wasm.tgz`，在其他项目离线安装。用[同一个包](../../crates/wasm/release/README.md#中文)中的 ES 模块和类型声明即可开发。网页从 `urg-wasm` 导入，Node.js 从 `urg-wasm/node` 导入。两者都先调用 `await init()`，前者通过 URL 加载 Wasm，后者读取包内的模块文件。Node.js 入口可以在读取失败后重试，多次并发初始化共用一个 Promise。包中不包含网页界面和样谱。见 [RFC 0003](../rfcs/0003-wasm-package.md)。
+按[开发指南](../development/README.md#本地-npm-包)构建 `urg-wasm.tgz`，在其他项目离线安装。用[同一个包](../../crates/wasm/release/README.md#中文)中的 ES 模块和类型声明即可开发。网页从 `urg-wasm` 导入，Node.js 从 `urg-wasm/node` 导入。两者都先调用 `await init()`，前者通过 URL 加载 Wasm，后者读取包内的模块文件。Node.js 入口可以在读取失败后重试，多次并发初始化共用一个 Promise。包中不包含网页界面和样谱。预览约定见 [RFC 0003](../rfcs/0003-wasm-package.md)（D452）。
 
 ## JavaScript 接口
 

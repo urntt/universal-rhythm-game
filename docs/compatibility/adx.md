@@ -1,6 +1,6 @@
 # AstroDX 谱面包兼容说明
 
-> 状态：M2，对应 `urg-format-adx` 0.1.0-alpha.1（暂定决策 D47）。包结构依据 AstroDX 的[安装说明](https://wiki.astrodx.com/en/install/android)，谱面本身按 [Simai 兼容说明](simai.md)读写。还没有在 AstroDX 中实际导入过 `urg` 写出的包。
+> 状态：M2，对应 `urg-format-adx` 0.1.0-alpha.1（暂定决策 D47）。包结构依据 AstroDX 的[安装说明](https://wiki.astrodx.com/en/install/android)，谱面本身按 [Simai 兼容说明](simai.md)读写。《Unary》的 ADX 已通过工具链往返，见[兼容性清单](README.md#unary)。还没有在 AstroDX 中实际导入过 `urg` 写出的包。
 
 AstroDX 的谱面包（`.adx`）是改了扩展名的 zip 压缩包，里面放一个或多个关卡文件夹。每个关卡文件夹就是一首 Simai 歌曲：
 

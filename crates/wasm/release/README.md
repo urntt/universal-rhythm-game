@@ -4,7 +4,7 @@
 
 ## 中文
 
-Universal Rhythm Game 的 WebAssembly 谱面处理库。本地预览包采用 ES 模块，包含 TypeScript 声明。尚未发布到 npm。将压缩包放到现有项目目录，在该目录运行以下命令。若文件名不同，替换为实际相对路径。
+Universal Rhythm Game 的 WebAssembly 谱面处理库。本地预览包名为 `urg-wasm`，版本跟随对应 Rust 库，采用 ES 模块并包含 TypeScript 声明，面向 Node.js 22 与支持 ES 模块的浏览器。尚未发布到 npm。将压缩包放到现有项目目录，在该目录运行以下命令。若文件名不同，替换为实际相对路径。
 
 ```bash
 npm install --offline --ignore-scripts --no-audit --no-fund ./urg-wasm.tgz
@@ -32,7 +32,7 @@ try {
 
 ## English
 
-Universal Rhythm Game's WebAssembly chart library. This local preview contains ES modules and TypeScript declarations. It is unpublished on npm. Place the tarball in your project directory and run the command below. Adjust the relative path if you renamed the file.
+Universal Rhythm Game's WebAssembly chart library. The local preview package is named `urg-wasm`, follows the matching Rust crate version, and contains ES modules and TypeScript declarations for Node.js 22 and browsers with ES modules. It is unpublished on npm. Place the tarball in your project directory and run the command below. Adjust the relative path if you renamed the file.
 
 ```bash
 npm install --offline --ignore-scripts --no-audit --no-fund ./urg-wasm.tgz

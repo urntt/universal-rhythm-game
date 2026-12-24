@@ -59,7 +59,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 ### urg-archive
 
-`urg-archive` 只依赖标准库。调用方按各自的编码约定解码文件名，读取时用 `read_name` 统一分隔符，写入时用 `check_path` 检查文档中的路径。把文件列表交给 `first_conflict`，检查重复文件和同时用作文件、文件夹的名字。每个比较键只保存一次完整路径。设计与边界见 [RFC 0001](../rfcs/0001-archive-paths.md)（D394）。模板包经 `urg-urc` 使用相同规则。
+`urg-archive` 只依赖标准库。调用方按各自的编码约定解码文件名，读取时用 `read_name` 统一分隔符，写入时用 `check_path` 检查文档中的路径。把文件列表交给 `first_conflict`，检查重复文件和同时用作文件、文件夹的名字。每个比较键只保存一次完整路径。设计与边界见 [RFC 0001](../rfcs/0001-archive-paths.md)（D394、D450）。模板包经 `urg-urc` 使用相同规则。
 
 ### urg-core
 
@@ -99,7 +99,7 @@ crates/wasm (urg-wasm)：网页用，依赖 analyzer、converter、editor、game
 
 ### urg-converter
 
-只有一份工作文档时可用 `convert_in_place(&mut document, target, &options)`（D445）。转换器借用已有的源玩法，暂存目标玩法和报告。所有难度都成功后才填入原来空着的玩法，已存在的目标玩法保持不变。严格策略失败、时间溢出或对象 ID 耗尽时，整份文档保持原状。需要独立结果时仍可用 `convert` 和 `convert_with`。
+只有一份工作文档时可用 `convert_in_place(&mut document, target, &options)`（D445）。转换器借用已有的源玩法，暂存目标玩法和报告。所有难度都成功后才填入原来空着的玩法，已存在的目标玩法保持不变。严格策略失败、时间溢出或对象 ID 耗尽时，整份文档保持原状。需要独立结果时仍可用 `convert` 和 `convert_with`。只转换部分难度时用 `convert_selected_in_place`，未列出的谱面保持原样（D449）。
 
 CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的文档。为 PEZ 或 ADX 指定 `--keep-source` 时，在转换和变换前单独保留原稿，写包时按输出资源的路径更新这份原稿。按原谱打分的流程保留原始音符供核算。
 

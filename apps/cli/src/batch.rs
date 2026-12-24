@@ -796,6 +796,8 @@ fn convert_one(
         settings.playfield,
         &settings.options,
         settings.keep_source,
+        None,
+        crate::convert_written_charts(settings.destination.to, true),
     )?;
     let mut diagnostics = std::mem::take(&mut loaded.diagnostics);
     diagnostics.extend(settings.mods.apply(&mut loaded.document, settings.destination.to)?);

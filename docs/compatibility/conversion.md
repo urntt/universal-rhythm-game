@@ -4,6 +4,8 @@
 
 `urg convert` 在目标格式需要不同玩法时自动转换：导出 Simai 时转为圆环式，导出 RPE 时转为判定线式。转换结果里仍保留源玩法的数据：写成 Simai 或 RPE 时目标格式装不下它，但写成 URC 时两种玩法会并存，可用来核对原始动画。导出 URC 时用 `--playfield ring` 或 `--playfield lines` 指定要补上的玩法。
 
+一次只写出一张谱面的格式只转换将要写出的难度。`--chart` 指定该难度；省略时取第一张目标格式能写出的谱面。报告、严格转换、`urg frame --playfield` 和 `urg judge --playfield` 都按同一张谱面计算。Simai、ADX 与 `--to urc --playfield` 仍转换全部难度，以便多难度谱面包保持完整。`urg batch convert --to pez` 同样只转换每个谱包将写出的那一张；批量写出 RPE、MA2 等格式时仍转换全部对应难度，因为每张会各写一个文件。
+
 ## 策略
 
 生成音符或辅助判定线需要新的对象 ID。当源谱已用到 `u64` 上限，或剩余编号不足以完成转换时，返回错误。整谱变换 `all-touch` 会在修改星星头之前计算需要的所有新 ID，编号不足时保留原谱（D434）。
@@ -114,3 +116,5 @@
 2. RPE → URC → RPE：语义不变，未知字段保留。
 3. Simai → RPE：报告能定位到原 `maidata.txt` 中的星星。
 4. RPE → Simai：报告列出丢失的判定线事件。
+
+《Unary》的真实谱面核对见[兼容性清单](README.md#unary)。其中 `--chart remaster --to pez` 的报告只含 `inote_6`，默认 `--to pez` 只含 Basic 的 `inote_2`。

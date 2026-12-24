@@ -1,6 +1,6 @@
 # RFC 0003　供网页和 Node.js 本地安装的 Wasm 包
 
-状态为暂定，对应 [D432](../decisions/401-500.md#d432)。请在公开发布之前确认 npm 名称与作用域、最低运行环境、版本与 Rust 库的关系，以及是否需要 CommonJS 入口。
+状态为已采用（D452），对应 D432。预览包名为 `urg-wasm`（无作用域），版本跟随对应 Rust 库，支持 Node.js 22 与提供 ES 模块的浏览器，只提供 ES 模块入口，不提供 CommonJS。清单在公开发布前保持 `private: true`。
 
 ## 使用场景
 
