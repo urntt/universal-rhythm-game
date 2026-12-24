@@ -1,0 +1,99 @@
+//! Native desktop entry point for the URG player.
+
+mod draw;
+mod font;
+mod gpu;
+mod icon;
+mod keys;
+mod model;
+mod scene;
+mod song;
+#[cfg(test)]
+mod tests;
+mod ui;
+mod window;
+
+use std::path::PathBuf;
+
+use clap::{Parser, ValueEnum};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Field {
+    Ring,
+    Lines,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Sample {
+    Adx,
+    Pez,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Language {
+    #[value(name = "zh-CN", alias = "zh")]
+    Chinese,
+    #[value(name = "en")]
+    English,
+}
+
+#[derive(Debug, Parser)]
+#[command(name = "urg-player", version, about = "Preview and convert local rhythm charts")]
+struct Options {
+    /// Chart package or loose chart and its media files.
+    #[arg(conflicts_with = "demo")]
+    files: Vec<PathBuf>,
+    /// Open an included Unary package.
+    #[arg(long, value_enum)]
+    demo: Option<Sample>,
+    /// Select a chart by ID.
+    #[arg(long)]
+    chart: Option<String>,
+    /// Select a layout, approximating it if absent.
+    #[arg(long, value_enum)]
+    view: Option<Field>,
+    /// Initial position in song seconds.
+    #[arg(long, allow_hyphen_values = true)]
+    at: Option<f64>,
+    /// Interface language.
+    #[arg(long, value_enum)]
+    language: Option<Language>,
+    /// Render a PNG to a new file and exit without opening a window or sound device.
+    #[arg(long, value_name = "PNG")]
+    snapshot: Option<PathBuf>,
+    /// Start on the preferences screen.
+    #[arg(long)]
+    settings: bool,
+    /// Use light window colors.
+    #[arg(long)]
+    light: bool,
+    /// Request the system's software graphics adapter.
+    #[arg(long)]
+    software: bool,
+    /// Initial width in logical pixels.
+    #[arg(long, default_value_t = 1280, value_parser = clap::value_parser!(u32).range(320..=4096))]
+    width: u32,
+    /// Initial height in logical pixels.
+    #[arg(long, default_value_t = 800, value_parser = clap::value_parser!(u32).range(280..=4096))]
+    height: u32,
+}
+
+fn main() -> anyhow::Result<()> {
+    let options = Options::parse();
+    anyhow::ensure!(options.at.is_none_or(f64::is_finite), "invalid initial song position");
+    let mut model = model::Model::new(&options)?;
+    if options.light {
+        model.settings.light = true;
+    }
+    if options.settings {
+        model.page = model::Page::Settings;
+    }
+    let size = [options.width, options.height];
+    if let Some(path) = &options.snapshot {
+        let mut ui = ui::Ui::default();
+        ui.render(&mut model, size.map(|pixels| pixels as f32))?;
+        gpu::snapshot(&ui.scene, size, path, options.software)
+    } else {
+        window::run(model, size, options.software)
+    }
+}

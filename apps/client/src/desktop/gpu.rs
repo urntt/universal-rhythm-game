@@ -1,0 +1,315 @@
+//! A single wgpu path for live surfaces and windowless snapshots.
+
+use std::fs::File;
+use std::path::Path;
+use std::sync::{Arc, mpsc};
+
+use anyhow::{Context, Result, bail, ensure};
+use image::{ImageEncoder, RgbaImage, codecs::png::PngEncoder};
+use wgpu::{
+    Color, CommandEncoder, Device, DeviceDescriptor, Extent3d, Instance, LoadOp, Operations, PresentMode, Queue,
+    RenderPassColorAttachment, RenderPassDescriptor, RequestAdapterOptions, StoreOp, Surface, SurfaceConfiguration,
+    SurfaceError, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
+};
+use winit::window::Window;
+
+use crate::draw::Painter;
+use crate::font::Fonts;
+use crate::scene::Scene;
+
+const SNAPSHOT_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
+
+pub struct Screen {
+    surface: Surface<'static>,
+    config: SurfaceConfiguration,
+    renderer: Renderer,
+    pub window: Arc<Window>,
+}
+
+struct Renderer {
+    device: Device,
+    queue: Queue,
+    painter: Painter,
+    fonts: Fonts,
+    format: TextureFormat,
+    name: String,
+}
+
+fn background(rgb: u32, srgb: bool) -> Color {
+    let [_, r, g, b] = rgb.to_be_bytes();
+    let channel = |v: u8| {
+        let c = f64::from(v) / 255.0;
+        if !srgb {
+            c
+        } else if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    Color {
+        r: channel(r),
+        g: channel(g),
+        b: channel(b),
+        a: 1.0,
+    }
+}
+
+async fn adapter(instance: &Instance, surface: Option<&Surface<'_>>, software: bool) -> Result<wgpu::Adapter> {
+    let options = RequestAdapterOptions {
+        compatible_surface: surface,
+        force_fallback_adapter: software,
+        ..Default::default()
+    };
+    Ok(instance.request_adapter(&options).await?)
+}
+
+impl Renderer {
+    async fn new(adapter: &wgpu::Adapter, format: TextureFormat) -> Result<Self> {
+        let info = adapter.get_info();
+        let name = format!("{:?} · {:?}", info.backend, info.device_type);
+        let descriptor = DeviceDescriptor {
+            label: Some("URG player"),
+            required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+            ..Default::default()
+        };
+        let (device, queue) = adapter.request_device(&descriptor).await?;
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let painter = Painter::new(&device, format);
+        let fonts = Fonts::new(&device, &queue, format);
+        if let Some(error) = device.pop_error_scope().await {
+            return Err(error.into());
+        }
+        Ok(Self {
+            device,
+            queue,
+            painter,
+            fonts,
+            format,
+            name,
+        })
+    }
+
+    fn paint(&mut self, scene: &Scene, view: &TextureView, size: [u32; 2]) -> Result<CommandEncoder> {
+        let dpi = size[0] as f32 / scene.size[0];
+        self.painter
+            .prepare(&self.device, &self.queue, scene, &mut self.fonts, dpi)?;
+        self.fonts.prepare(&self.device, &self.queue, size, dpi, &scene.words)?;
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        {
+            let clear = background(scene.clear, self.format.is_srgb());
+            let attachment = RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                ops: Operations {
+                    load: LoadOp::Clear(clear),
+                    store: StoreOp::Store,
+                },
+            };
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("URG frame"),
+                color_attachments: &[Some(attachment)],
+                ..Default::default()
+            });
+            self.painter.render(&mut pass, size, dpi);
+            self.fonts.render(&mut pass)?;
+        }
+        self.fonts.trim();
+        Ok(encoder)
+    }
+
+    fn readback(&mut self, scene: &Scene, width: u32, height: u32) -> Result<RgbaImage> {
+        let limit = self.device.limits().max_texture_dimension_2d;
+        ensure!(
+            (1..=limit).contains(&width) && (1..=limit).contains(&height),
+            "unsupported snapshot size"
+        );
+        let size = Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let texture = self.device.create_texture(&TextureDescriptor {
+            label: Some("snapshot"),
+            size,
+            dimension: TextureDimension::D2,
+            mip_level_count: 1,
+            sample_count: 1,
+            format: SNAPSHOT_FORMAT,
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let mut encoder = self.paint(scene, &view, [width, height])?;
+        let stride = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let bytes = u64::from(stride) * u64::from(height);
+        ensure!(
+            bytes <= self.device.limits().max_buffer_size,
+            "snapshot exceeds readback limit"
+        );
+        let output = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("snapshot readback"),
+            size: bytes,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &output,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: Some(height),
+                },
+            },
+            size,
+        );
+        let submission = self.queue.submit([encoder.finish()]);
+        let slice = output.slice(..);
+        let (ready, wait) = mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = ready.send(result);
+        });
+        self.device.poll(wgpu::PollType::WaitForSubmissionIndex(submission))?;
+        wait.recv()??;
+        let data = slice.get_mapped_range();
+        let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+        for row in data.chunks_exact(stride as usize) {
+            pixels.extend_from_slice(&row[..width as usize * 4]);
+        }
+        drop(data);
+        output.unmap();
+        RgbaImage::from_raw(width, height, pixels).context("invalid snapshot layout")
+    }
+}
+
+pub fn snapshot(scene: &Scene, size: [u32; 2], path: &Path, software: bool) -> Result<()> {
+    ensure!(!path.exists(), "choose a new PNG path");
+    let instance = Instance::default();
+    let adapter = pollster::block_on(adapter(&instance, None, software))?;
+    let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT))?;
+    let [width, height] = size;
+    let image = renderer.readback(scene, width, height)?;
+    let file = File::create_new(path)?;
+    let mut encoded = std::io::BufWriter::new(file);
+    PngEncoder::new(&mut encoded).write_image(image.as_raw(), width, height, image::ExtendedColorType::Rgba8)?;
+    std::io::Write::flush(&mut encoded)?;
+    println!("Rendered {width} x {height} using {}", renderer.name);
+    Ok(())
+}
+
+impl Screen {
+    pub fn new(window: Arc<Window>, software: bool) -> Result<Self> {
+        let instance = Instance::default();
+        let surface = instance.create_surface(window.clone())?;
+        let adapter = pollster::block_on(adapter(&instance, Some(&surface), software))?;
+        let size = window.inner_size();
+        let mut config = surface
+            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .context("window surface unavailable")?;
+        let caps = surface.get_capabilities(&adapter);
+        if let Some(&format) = caps.formats.iter().find(|f| !f.is_srgb()) {
+            config.format = format;
+        }
+        config.present_mode = PresentMode::AutoVsync;
+        let renderer = pollster::block_on(Renderer::new(&adapter, config.format))?;
+        surface.configure(&renderer.device, &config);
+        Ok(Self {
+            surface,
+            config,
+            renderer,
+            window,
+        })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.renderer.name
+    }
+
+    pub fn vsync(&mut self, enabled: bool) {
+        self.config.present_mode = if enabled {
+            PresentMode::AutoVsync
+        } else {
+            PresentMode::AutoNoVsync
+        };
+        self.surface.configure(&self.renderer.device, &self.config);
+    }
+
+    pub fn draw(&mut self, scene: &Scene) -> Result<()> {
+        let size = self.window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            return Ok(());
+        }
+        if size.width != self.config.width || size.height != self.config.height {
+            self.config.width = size.width;
+            self.config.height = size.height;
+            self.surface.configure(&self.renderer.device, &self.config);
+        }
+        let frame = match self.surface.get_current_texture() {
+            Ok(frame) => frame,
+            Err(SurfaceError::Lost | SurfaceError::Outdated) => {
+                self.surface.configure(&self.renderer.device, &self.config);
+                self.window.request_redraw();
+                return Ok(());
+            }
+            Err(SurfaceError::Timeout) => {
+                self.window.request_redraw();
+                return Ok(());
+            }
+            Err(error) => bail!("could not present this frame: {error}"),
+        };
+        let view = frame.texture.create_view(&Default::default());
+        let encoder = self.renderer.paint(scene, &view, [size.width, size.height])?;
+        self.renderer.queue.submit([encoder.finish()]);
+        self.window.pre_present_notify();
+        frame.present();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Action, Model};
+    use crate::ui::Ui;
+    use crate::{Field, Options};
+    use clap::Parser;
+
+    #[test]
+    #[ignore = "requires a wgpu software adapter and installed fonts"]
+    fn software_readback_restores_the_same_pixels_after_switching_views() -> Result<()> {
+        let instance = Instance::default();
+        let adapter = pollster::block_on(adapter(&instance, None, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT))?;
+        let mut ui = Ui::default();
+        let mut model = Model::new(&Options::try_parse_from([
+            "urg-player",
+            "--demo",
+            "adx",
+            "--language",
+            "en",
+        ])?)?;
+        // A non-aligned row and a narrow intermediate window exercise stride,
+        // atlas reuse, stage clipping and the per-frame upload buffer.
+        let mut draw = |model: &mut Model, width, height| -> Result<RgbaImage> {
+            ui.render(model, [width as f32, height as f32])?;
+            renderer.readback(&ui.scene, width, height)
+        };
+        let ring = draw(&mut model, 997, 641)?;
+        assert_eq!(ring.dimensions(), (997, 641));
+        assert_eq!(ring.get_pixel(0, 0).0, [13, 14, 22, 255]);
+        assert!(ring.pixels().filter(|p| p.0[0] > 235 && p.0[1] < 140).count() > 1000);
+        model.apply(Action::Switch(Field::Lines), false, None)?;
+        let lines = draw(&mut model, 997, 641)?;
+        let changed = ring.pixels().zip(lines.pixels()).filter(|(a, b)| a != b).count();
+        assert!(changed > 3000, "only {changed} changed pixels");
+        let portrait = draw(&mut model, 390, 844)?;
+        assert_eq!(portrait.dimensions(), (390, 844));
+        model.apply(Action::Switch(Field::Ring), false, None)?;
+        let restored = draw(&mut model, 997, 641)?;
+        let changed = ring.pixels().zip(restored.pixels()).filter(|(a, b)| a != b).count();
+        assert_eq!(changed, 0, "restored view is not pixel-identical");
+        Ok(())
+    }
+}

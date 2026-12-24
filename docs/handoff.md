@@ -16,7 +16,8 @@
 - [变速保调](architecture/README.md#urg-audio)已实现立体声重采样和 WSOLA，支持在重叠解码窗口中接续。采用已有 `Speed` 设置，网页端仍用浏览器的变速保调功能。
 - 原生目标的 `desktop` 功能已接入 Symphonia 流式解码、增量波形、CPAL 系统输出和同一缓冲区内的循环混音。[桌面音频检查](development/m3-review.md#桌面音频)使用实际谱包和模拟输出，无须声卡。
 - 播放中切换视图和调音可用 `Output::update_mix`，不重设播放时钟或清空待播队列。定位、变速和改变循环区间用 `Output::apply` 开始新的输出。
-- 下一步把桌面音频接入窗口和图形后端，补全曲库备份、诊断与设备验证。
+- [桌面播放器](development/README.md#m3-桌面播放器)已接入 winit、Taffy、wgpu、glyphon 和原生音频。可打开《Unary》及本地文件，支持双视图、自动演示、时间轴、设置和离屏 PNG。已验证 Windows Vulkan 独显与 DX12 软件渲染，检查范围见[桌面画面与操作](development/m3-review.md#桌面画面与操作)。
+- 下一步把 `urg_client::exchange` 接入桌面转换页，补全桌面曲库、备份和诊断，验证窗口、音画同步及跨平台设备。
 
 ## 当前状态
 

@@ -1,0 +1,64 @@
+// One instance is three vec4s. For shapes the layout is urg_renderer::batch::Batch.
+struct Vertex {
+    @builtin(position) position: vec4f,
+    @location(0) local: vec2f,
+    @location(1) style: vec4f,
+    @location(2) tint: vec4f,
+};
+
+@group(0) @binding(0) var<uniform> viewport: vec4f;
+@group(1) @binding(0) var art: texture_2d<f32>;
+@group(1) @binding(1) var filtering: sampler;
+
+@vertex
+fn vertex(
+    @builtin(vertex_index) index: u32,
+    @location(0) pose: vec4f,
+    @location(1) style: vec4f,
+    @location(2) tint: vec4f,
+) -> Vertex {
+    let corner = vec2f(f32(index & 1u), f32(index >> 1u)) * 2.0 - 1.0;
+    let local = corner * (style.xy + 1.0);
+    let position = pose.xy + mat2x2f(pose.zw, vec2f(-pose.w, pose.z)) * local;
+    let clip = position / viewport.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
+    return Vertex(vec4f(clip, 0.0, 1.0), local, style, tint);
+}
+
+fn cover(d: f32) -> f32 {
+    let width = 0.75 / viewport.z;
+    return 1.0 - smoothstep(-width, width, d);
+}
+
+fn box_distance(local: vec2f, style: vec4f) -> f32 {
+    let q = abs(local) - style.xy + style.z;
+    return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - style.z;
+}
+
+fn output(rgb: vec3f, alpha: f32) -> vec4f {
+    if viewport.w > 0.5 {
+        let linear = select(pow((rgb + 0.055) / 1.055, vec3f(2.4)), rgb / 12.92, rgb <= vec3f(0.04045));
+        return vec4f(linear, alpha);
+    }
+    return vec4f(rgb, alpha);
+}
+
+@fragment
+fn shape(v: Vertex) -> @location(0) vec4f {
+    var d = box_distance(v.local, v.style);
+    if v.style.w > 0.0 {
+        d = max(d, -d - v.style.w);
+    }
+    var alpha = cover(d);
+    if v.style.w < 0.0 {
+        alpha = pow(clamp(-d / max(0.01, min(v.style.x, v.style.y)), 0.0, 1.0), 2.2);
+    }
+    return output(v.tint.rgb, alpha * v.tint.a);
+}
+
+@fragment
+fn picture(v: Vertex) -> @location(0) vec4f {
+    let uv = v.local / (2.0 * v.style.xy) * v.tint.zw + 0.5;
+    let color = textureSample(art, filtering, uv);
+    let alpha = cover(box_distance(v.local, v.style)) * color.a * v.tint.y;
+    return output(color.rgb * v.tint.x, alpha);
+}

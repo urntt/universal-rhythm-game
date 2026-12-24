@@ -4,7 +4,20 @@
 
 中文 | [English](#english) | [项目首页](../README.md#中文)
 
-> **设计阶段草案。** 目前可以从源码运行 M3 网页播放器原型、网页转换示例和命令行工具。其余流程描述计划中的使用体验。
+> **设计阶段草案。** 目前可以从源码运行 M3 桌面和网页播放器原型、网页转换示例和命令行工具。其余流程描述计划中的使用体验。
+
+## M3 桌面播放器原型
+
+按[开发指南](development/README.md#m3-桌面播放器)构建并启动 `urg-player`。曲库内置《Unary》的两套谱包。选择圆环式会停在 Re:Master 的 68.25 秒，按 `Home` 可回到开头。也可以把文件拖入窗口，或按 `Ctrl+O`（macOS 上用 `⌘+O`）一次选择一张谱面和配套文件，合计不超过 512 MiB。散装资源按选中的文件名关联，程序不搜索其他目录。
+
+- **预览。** 空格播放或暂停，`D` 切换同包难度，`V` 切换圆环与下落视图。缺少对应布局时会显示“近似映射”。`F` 切换全屏，窗口失焦时暂停。关闭自动演示不会记录成绩。
+- **时间轴。** 拖动波形定位，`Z` 循环切换缩放倍率。按 `U` 在秒、拍、小节和帧之间切换，用左右键步进，`,` 和 `.` 每次移动一帧（1/60 秒）。按 `End` 停在结尾。依次在两处按 `L` 设置循环，再按一次取消。用 `B` 添加或移除书签，`Shift+B` 跳到下一处。
+- **速度和声音。** `R` 改变播放倍率，默认保持音高。`S` 只改音符流速。按 `M` 打开设置，调节音乐、打击音、正解音和画面偏移。画面偏移只在播放时生效，正值让画面提前。没有音乐也可拖动看谱。
+- **界面。** 用 `Tab` 和 `Shift+Tab` 移动焦点，回车确认，`Esc` 退出全屏、清除焦点或返回。循环选择时可加按 Shift 或用鼠标右键反向调整。设置页可用滚轮或上下键滚动，左右键调整选中值。语言、明暗主题、帧率上限、垂直同步、性能显示和演示图层都可以调整。
+
+命令行可传入文件或用 `--demo adx`、`--demo pez` 打开内置谱包。用 `--chart` 指定难度 ID，`--view ring` 或 `--view lines` 选择视图，`--at` 指定歌曲秒数。`--snapshot` 后跟一个新 PNG 路径时只渲染一帧。可用 `--width`、`--height` 设置尺寸。若图形设备不可用，可尝试 `--software`，需要操作系统提供软件适配器。
+
+此阶段桌面端的设置和书签仅在内存中保留，换谱或切换难度会重建预览。背景视频、收藏和图形化转换可先用下方网页端。
 
 ## M3 网页播放器原型
 
@@ -710,7 +723,20 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 [中文](#中文) | English | [Project overview](../README.md#english)
 
-> **Design draft.** The M3 browser player prototype, example web converter and CLI run from source. Other workflows in this guide describe planned features.
+> **Design draft.** The M3 desktop and browser players, example web converter and CLI run from source. Other workflows in this guide describe planned features.
+
+## M3 desktop player prototype
+
+[Build and launch](development/README.md#m3-桌面播放器) `urg-player`. Both Unary packages are built in. The Ring entry opens Re:Master at 68.25 seconds. Press `Home` to return to the start. You can also drop files into the window or press `Ctrl+O` (`⌘+O` on macOS) to select one chart and its assets together, up to 512 MiB in total. Loose assets are matched by the selected filenames. The app does not search other directories.
+
+- **Preview.** Press Space to play or pause, `D` to change difficulty within a package and `V` to switch between ring and falling views. A generated layout is marked “Approximate”. Press `F` for fullscreen. Losing window focus pauses playback. Turning off the demo does not record scores.
+- **Timeline.** Drag the waveform to seek. Press `Z` to cycle zoom levels. Use `U` to select seconds, beats, bars or frames, then step with Left and Right. Each press of `,` or `.` steps one frame (1/60 second). `End` stops at the end. Press `L` twice to set a loop and again to clear it. Press `B` to add or remove a bookmark and `Shift+B` to jump to the next one.
+- **Speed and sound.** `R` changes playback rate, keeping pitch by default. `S` only changes note scroll speed. Press `M` to adjust music, hits, timing guide and visual offset. The offset applies during playback only. Positive values advance the picture. You can still seek without music.
+- **Interface.** Use `Tab` and `Shift+Tab` to move focus, Enter to confirm and `Esc` to leave fullscreen, clear focus or go back. Hold Shift or right-click to cycle choices in reverse. In Settings, scroll with the wheel or Up and Down. Left and Right adjust the focused value. Settings include language, light and dark themes, frame cap, VSync, performance display and demo layers.
+
+Pass local files or use `--demo adx` or `--demo pez` for a built-in package. Use `--chart` to select a chart ID, `--view ring` or `--view lines` to select the layout and `--at` to set the initial song time in seconds. Pass `--snapshot` with a new PNG path to render one frame. Set the dimensions with `--width` and `--height`. If the graphics device is unavailable, try `--software` on a system with a software adapter.
+
+The desktop prototype currently keeps preferences and bookmarks in memory. Selecting a different chart or difficulty rebuilds the preview. Use the browser player below for background video, favorites and graphical conversion.
 
 ## M3 browser player prototype
 

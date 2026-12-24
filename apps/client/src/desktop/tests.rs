@@ -1,0 +1,201 @@
+//! Unit tests for the actual window state and hit targets, without an audio or graphics device.
+
+use super::*;
+use crate::model::{Action, Model, Page, Setting};
+use crate::ui::Ui;
+use anyhow::{Context, Result};
+use urg_urc::PlayfieldKind;
+
+fn model() -> Result<Model> {
+    Model::new(&Options::try_parse_from([
+        "urg-player",
+        "--demo",
+        "adx",
+        "--language",
+        "en",
+    ])?)
+}
+
+#[test]
+fn every_visible_target_is_inside_the_window_and_unambiguous() -> Result<()> {
+    let mut model = model()?;
+    let mut ui = Ui::default();
+    for (width, height) in [
+        (320, 280),
+        (320, 480),
+        (390, 844),
+        (430, 460),
+        (480, 320),
+        (619, 360),
+        (620, 459),
+        (720, 510),
+        (760, 390),
+        (810, 800),
+        (844, 390),
+        (873, 690),
+        (874, 620),
+        (900, 520),
+        (1280, 800),
+        (1920, 1080),
+    ] {
+        let size = [width as f32, height as f32];
+        for page in [Page::Player, Page::Settings, Page::Library] {
+            model.page = page;
+            ui.render(&mut model, size)?;
+            for (i, hit) in ui.hits.iter().enumerate() {
+                let r = hit.area;
+                assert!(
+                    r.x >= 0.0 && r.y >= 0.0 && r.right() <= size[0] && r.bottom() <= size[1],
+                    "{size:?} {page:?} {hit:?}"
+                );
+                assert_eq!(ui.hit([r.cx(), r.cy()]).map(|h| h.action), Some(hit.action));
+                for previous in &ui.hits[..i] {
+                    let q = previous.area;
+                    assert!(
+                        r.x >= q.right() || q.x >= r.right() || r.y >= q.bottom() || q.y >= r.bottom(),
+                        "{size:?} {page:?} {hit:?} intersects {previous:?}"
+                    );
+                }
+            }
+            if page == Page::Player {
+                for action in [
+                    Action::Toggle,
+                    Action::Seek,
+                    Action::Step(-1),
+                    Action::Step(1),
+                    Action::Fullscreen,
+                ] {
+                    assert!(ui.hits.iter().any(|h| h.action == action));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn tab_visits_each_action_once_even_with_two_shortcuts_to_settings() -> Result<()> {
+    let mut model = model()?;
+    let mut ui = Ui::default();
+    ui.render(&mut model, [1280.0, 800.0])?;
+    let mut order = Vec::new();
+    for hit in &ui.hits {
+        if !order.contains(&hit.action) {
+            order.push(hit.action);
+        }
+    }
+    for reverse in [false, true] {
+        ui.focus = None;
+        if reverse {
+            order.reverse();
+        }
+        for &action in order.iter().chain(order.iter()) {
+            ui.tab(reverse);
+            assert_eq!(ui.focus, Some(action));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn settings_fit_after_scrolling_and_sliders_respond_to_keyboard_and_pointer() -> Result<()> {
+    let mut model = model()?;
+    model.apply(Action::Page(Page::Settings), false, None)?;
+    let mut ui = Ui::default();
+    ui.render(&mut model, [320.0, 280.0])?;
+    assert!(ui.scroll_limit > 0.0);
+    model.settings_scroll = ui.scroll_limit;
+    ui.render(&mut model, [320.0, 280.0])?;
+    assert!(ui.hits.iter().any(|h| h.action == Action::Adjust(Setting::Density)));
+    ui.render(&mut model, [1280.0, 800.0])?;
+    assert_eq!(model.settings_scroll, 0.0);
+    assert_eq!(ui.scroll_limit, 0.0);
+    let hit = ui
+        .hits
+        .iter()
+        .find(|h| h.action == Action::Adjust(Setting::Offset))
+        .context("slider")?;
+    model.apply(hit.action, false, hit.fraction(hit.area.cx()))?;
+    assert_eq!(model.settings.offset_ms, 0);
+    model.apply(hit.action, true, None)?;
+    assert_eq!(model.settings.offset_ms, -5);
+    model.apply(hit.action, false, hit.fraction(hit.area.right() + 100.0))?;
+    assert_eq!(model.settings.offset_ms, 500);
+    model.apply(Action::Adjust(Setting::Language), false, None)?;
+    model.apply(Action::Adjust(Setting::Theme), false, None)?;
+    ui.render(&mut model, [1280.0, 800.0])?;
+    assert!(model.settings.light);
+    assert!(ui.scene.words.iter().any(|w| w.value == "设置"));
+    Ok(())
+}
+
+#[test]
+fn opening_the_featured_demo_then_seeking_and_switching_restores_the_same_frame() -> Result<()> {
+    let mut model = model()?;
+    let mut ui = Ui::default();
+    let size = [1280.0, 800.0];
+    ui.render(&mut model, size)?;
+    let stage = ui.scene.stage.batch.data().to_vec();
+    assert!(ui.scene.words.iter().any(|t| t.value == "38.5466%"));
+    assert!(ui.scene.words.iter().any(|t| t.value == "441"));
+    let say = |m: &mut Model, a| m.apply(a, false, None);
+    say(&mut model, Action::Mark)?;
+    say(&mut model, Action::Loop)?;
+    say(&mut model, Action::Frame(1))?;
+    say(&mut model, Action::Step(2))?;
+    say(&mut model, Action::Loop)?;
+    let song = model.song.as_ref().context("selected")?;
+    let range = song.player.transport().loop_range().context("A-B")?;
+    assert_eq!(range.start(), 68.25);
+    assert!(range.end() > 70.0);
+    say(&mut model, Action::Loop)?;
+    say(&mut model, Action::Zoom)?;
+    assert_eq!(model.zoom, 2.0);
+    let seek = ui.hits.iter().find(|h| h.action == Action::Seek).context("timeline")?;
+    model.apply(Action::Seek, false, seek.fraction(seek.area.right()))?;
+    say(&mut model, Action::Switch(Field::Lines))?;
+    ui.render(&mut model, size)?;
+    assert!(ui.scene.words.iter().any(|t| t.value == "Approximate"));
+    say(&mut model, Action::Switch(Field::Ring))?;
+    say(&mut model, Action::NextMark)?;
+    ui.render(&mut model, size)?;
+    assert_eq!(stage, ui.scene.stage.batch.data());
+    say(&mut model, Action::Mark)?;
+    assert!(
+        model
+            .song
+            .as_ref()
+            .context("song")?
+            .player
+            .bookmarks()
+            .list()
+            .is_empty()
+    );
+    say(&mut model, Action::Difficulty)?;
+    let next = model.song.as_ref().context("new chart")?;
+    assert_eq!(next.player.view().field(), PlayfieldKind::Ring);
+    assert_ne!(next.player.id(), "remaster");
+    assert_eq!(model.zoom, 1.0);
+    assert!(!model.is_playing());
+    Ok(())
+}
+
+#[test]
+fn bad_cli_arguments_and_mixed_selections_do_not_replace_a_valid_preview() -> Result<()> {
+    assert!(Options::try_parse_from(["urg-player", "--demo", "adx", "another.pez"]).is_err());
+    assert!(Options::try_parse_from(["urg-player", "--width", "0"]).is_err());
+    let mut model = model()?;
+    let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/songs/unary");
+    assert!(
+        model
+            .open_paths(&[assets.join("Unary.adx"), assets.join("Unary.pez")])
+            .is_err()
+    );
+    assert!(model.open_paths(&[assets.join("cover.png")]).is_err());
+    assert_eq!(model.song.as_ref().context("song")?.player.id(), "remaster");
+    model.open_paths(&[assets.join("Unary.pez")])?;
+    let song = model.song.as_ref().context("song")?;
+    assert_eq!(song.player.view().field(), PlayfieldKind::Lines);
+    assert_eq!(song.title(), "Unary");
+    Ok(())
+}

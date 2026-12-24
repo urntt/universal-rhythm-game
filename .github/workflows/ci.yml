@@ -33,15 +33,18 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      - name: Install desktop audio headers
+      - name: Install desktop audio headers and software graphics
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev mesa-vulkan-drivers fonts-dejavu-core
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --features urg-client/desktop --locked
       - name: Tests
         run: cargo nextest run --workspace --features urg-client/desktop --locked
+      - name: Test player rendering on the software adapter
+        if: runner.os == 'Linux'
+        run: cargo nextest run --locked -p urg-client --features desktop --bin urg-player --run-ignored only
       - name: Doc tests
         run: cargo test --workspace --doc --features urg-client/desktop --locked
       - name: Test CLI archive verification

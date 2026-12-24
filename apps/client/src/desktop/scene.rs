@@ -1,0 +1,173 @@
+//! Logical UI coordinates shared by the window, input hit testing and PNG snapshots.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use image::RgbaImage;
+use urg_client::stage::Stage;
+use urg_renderer::batch::{Batch, Paint, Point};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Rect {
+    pub fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self {
+            x,
+            y,
+            w: w.max(0.0),
+            h: h.max(0.0),
+        }
+    }
+
+    pub fn right(self) -> f32 {
+        self.x + self.w
+    }
+
+    pub fn bottom(self) -> f32 {
+        self.y + self.h
+    }
+
+    pub fn cx(self) -> f32 {
+        self.x + self.w * 0.5
+    }
+
+    pub fn cy(self) -> f32 {
+        self.y + self.h * 0.5
+    }
+
+    pub fn inset(self, x: f32, y: f32) -> Self {
+        Self::new(self.x + x, self.y + y, self.w - 2.0 * x, self.h - 2.0 * y)
+    }
+
+    pub fn contains(self, point: [f32; 2]) -> bool {
+        (self.x..self.right()).contains(&point[0]) && (self.y..self.bottom()).contains(&point[1])
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+pub struct Text {
+    pub value: String,
+    pub area: Rect,
+    pub size: f32,
+    pub color: u32,
+    pub weight: u16,
+    pub align: Align,
+}
+
+pub struct Picture {
+    pub image: Arc<RgbaImage>,
+    pub area: Rect,
+    pub radius: f32,
+    pub gain: f32,
+}
+
+pub enum Layer {
+    Shapes(Range<usize>),
+    Picture(Picture),
+    Stage(Rect),
+}
+
+#[derive(Default)]
+pub struct Scene {
+    pub size: [f32; 2],
+    pub clear: u32,
+    pub stage: Stage,
+    pub shapes: Batch,
+    pub words: Vec<Text>,
+    pub layers: Vec<Layer>,
+    first: usize,
+}
+
+impl Scene {
+    pub fn begin(&mut self, size: [f32; 2], background: u32) {
+        self.size = size;
+        self.clear = background;
+        self.shapes.clear();
+        self.stage.batch.clear();
+        self.stage.labels.clear();
+        self.words.clear();
+        self.layers.clear();
+        self.first = 0;
+    }
+
+    pub fn flush(&mut self) {
+        let end = self.shapes.instances();
+        if end > self.first {
+            self.layers.push(Layer::Shapes(self.first..end));
+            self.first = end;
+        }
+    }
+
+    pub fn game(&mut self, area: Rect) {
+        self.flush();
+        self.layers.push(Layer::Stage(area));
+    }
+
+    pub fn picture(&mut self, image: &Arc<RgbaImage>, area: Rect, radius: f32, gain: f32) {
+        self.flush();
+        self.layers.push(Layer::Picture(Picture {
+            image: image.clone(),
+            area,
+            radius,
+            gain,
+        }));
+    }
+
+    pub fn panel(&mut self, r: Rect, radius: f32, paint: Paint) {
+        self.shapes.rect(
+            point(r.cx(), r.cy()),
+            [r.w.into(), r.h.into()],
+            0.0,
+            radius.into(),
+            paint,
+        );
+    }
+
+    pub fn line(&mut self, start: (f32, f32), end: (f32, f32), thickness: f32, paint: Paint) {
+        self.shapes
+            .line(point(start.0, start.1), point(end.0, end.1), thickness.into(), paint);
+    }
+
+    pub fn disc(&mut self, x: f32, y: f32, radius: f32, paint: Paint) {
+        self.shapes.circle(point(x, y), radius.into(), paint);
+    }
+
+    pub fn label(&mut self, area: Rect, text: impl Into<String>, size: f32, color: u32, weight: u16, align: Align) {
+        if area.w <= 1.0 || area.h <= 1.0 {
+            return;
+        }
+        let value = text.into();
+        if value.is_empty() {
+            return;
+        }
+        let value = if value.len() > 512 || value.contains(['\r', '\n']) {
+            value.chars().take(256).filter(|c| !c.is_control()).collect()
+        } else {
+            value
+        };
+        self.words.push(Text {
+            area,
+            value,
+            size,
+            color,
+            weight,
+            align,
+        });
+    }
+}
+
+pub fn point(x: f32, y: f32) -> Point {
+    Point(x.into(), y.into())
+}

@@ -233,6 +233,18 @@ impl Timeline {
         segment.beat + (since_zero - segment.seconds) / segment.seconds_per_beat
     }
 
+    /// The active tempo at a song time, including the change at that instant.
+    /// The first tempo also applies during the chart's lead-in. Uses the cached
+    /// segment boundaries so a heads-up display can query this on every frame.
+    pub fn bpm_at(&self, seconds: f64) -> Rational {
+        let since_zero = seconds - self.offset.to_f64();
+        let index = self
+            .segments
+            .partition_point(|segment| segment.seconds <= since_zero + SAME_LINE)
+            .saturating_sub(1);
+        self.tempo.changes()[index].bpm
+    }
+
     /// Where a song time falls in beats and measures.
     pub fn locate(&self, seconds: f64) -> Location {
         let beat = self.beat_at(seconds);
@@ -449,6 +461,17 @@ mod tests {
         assert_eq!(marks[1].bpm, Rational::from_integer(60));
         assert_eq!(timeline.tempo_marks(1.0, 3.0).len(), 1);
         assert!(timeline.tempo_marks(f64::NAN, 3.0).is_empty());
+    }
+
+    #[test]
+    fn tempo_display_includes_the_change_and_the_lead_in() {
+        let timeline = two_tempos();
+        for at in [-10.0, 1.0, 2.999_999] {
+            assert_eq!(timeline.bpm_at(at), Rational::from_integer(120));
+        }
+        for at in [3.0, 3.1, 9.0] {
+            assert_eq!(timeline.bpm_at(at), Rational::from_integer(60));
+        }
     }
 
     #[test]

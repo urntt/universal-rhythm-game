@@ -58,6 +58,24 @@ python -B tools/check_rust_packages.py
 python -B tools/check_rust_packages.py --bundle urg-rust.tar.gz
 ```
 
+## M3 桌面播放器
+
+在仓库根目录构建。已在 Windows x86_64 的干净副本上用 Rust 1.101.0 验证。Linux 上需安装 ALSA 开发包（Ubuntu 为 `libasound2-dev`）、系统字体和可用的图形驱动。Linux 文件选择使用 XDG Desktop Portal。构建后直接运行 Cargo 输出目录的 `debug/urg-player`（Windows 上为 `debug/urg-player.exe`）。
+
+```sh
+cargo build --locked -p urg-client --features desktop --bin urg-player
+cargo run --locked -p urg-client --features desktop --bin urg-player -- --help
+cargo run --locked -p urg-client --features desktop --bin urg-player -- --demo adx --snapshot unary.png
+```
+
+最后一条命令在新路径写入 PNG，不覆盖已有文件，不打开窗口和声卡。去掉 `--snapshot unary.png` 即可打开窗口。可用 `--software` 请求系统软件适配器。参数和操作见[用户手册](../user-guide.md#m3-桌面播放器原型)。
+
+已安装软件适配器和字体时，还可在无窗口环境检查着色器、曲绘、文字、像素回读和视图切换。下列命令在 Windows DX12 软件设备上验证，Linux CI 安装 Mesa 的 Vulkan 驱动运行同一项测试。
+
+```sh
+cargo nextest run --locked -p urg-client --features desktop --bin urg-player --run-ignored only
+```
+
 ## M3 桌面音频
 
 已在 Windows x86_64 的干净副本上用 Rust 1.101.0 验证。启用 `desktop` 可编译原生音频后端，测试使用合成信号、实际谱包及模拟设备回调，无须连接声卡。Linux 上需安装 ALSA 开发包（Ubuntu 为 `libasound2-dev`）。默认 CLI 和网页构建不依赖 CPAL 或 Symphonia。

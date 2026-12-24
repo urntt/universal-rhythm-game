@@ -11,8 +11,29 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[[bin]]
+name = "urg-player"
+path = "src/desktop/main.rs"
+required-features = ["desktop"]
+
 [features]
-desktop = ["dep:anyhow", "dep:cpal", "dep:crossbeam-queue", "dep:symphonia", "dep:urg-audio"]
+desktop = [
+    "dep:anyhow",
+    "dep:bytemuck",
+    "dep:clap",
+    "dep:cpal",
+    "dep:crossbeam-queue",
+    "dep:glyphon",
+    "dep:image",
+    "dep:pollster",
+    "dep:rfd",
+    "dep:symphonia",
+    "dep:sys-locale",
+    "dep:taffy",
+    "dep:urg-audio",
+    "dep:wgpu",
+    "dep:winit",
+]
 
 [dependencies]
 serde.workspace = true
@@ -30,10 +51,20 @@ urg-wasm.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 anyhow = { workspace = true, optional = true }
+bytemuck = { workspace = true, optional = true }
+clap = { workspace = true, optional = true }
 cpal = { workspace = true, optional = true }
 crossbeam-queue = { workspace = true, optional = true }
+glyphon = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
+pollster = { workspace = true, optional = true }
+rfd = { workspace = true, optional = true }
 symphonia = { workspace = true, optional = true }
+sys-locale = { workspace = true, optional = true }
+taffy = { workspace = true, optional = true }
 urg-audio = { workspace = true, optional = true }
+wgpu = { workspace = true, optional = true }
+winit = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen.workspace = true

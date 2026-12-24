@@ -1,0 +1,386 @@
+//! Desktop window, input routing and presentation pacing.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use urg_urc::PlayfieldKind;
+use winit::application::ApplicationHandler;
+use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
+
+use crate::gpu::Screen;
+use crate::keys;
+use crate::model::{Action, Model, Page, Setting};
+use crate::ui::{Hit, Ui};
+
+const DROP_WINDOW: Duration = Duration::from_millis(85);
+const WORKER_POLL: Duration = Duration::from_millis(50);
+const STATS_WINDOW: Duration = Duration::from_millis(500);
+
+pub fn run(model: Model, size: [u32; 2], software: bool) -> Result<()> {
+    let event_loop = EventLoop::new()?;
+    let now = Instant::now();
+    let mut app = App {
+        screen: None,
+        size,
+        software,
+        model,
+        ui: Ui::default(),
+        error: None,
+        modifiers: ModifiersState::empty(),
+        drag: None,
+        finger: None,
+        files: Vec::new(),
+        dropped: None,
+        next_frame: now,
+        stats_start: now,
+        frames: 0,
+        advancing: false,
+        hidden: false,
+    };
+    event_loop.run_app(&mut app)?;
+    app.error.map_or(Ok(()), Err)
+}
+
+struct App {
+    screen: Option<Screen>,
+    size: [u32; 2],
+    software: bool,
+    model: Model,
+    ui: Ui,
+    error: Option<anyhow::Error>,
+    modifiers: ModifiersState,
+    drag: Option<Hit>,
+    finger: Option<u64>,
+    files: Vec<PathBuf>,
+    dropped: Option<Instant>,
+    next_frame: Instant,
+    stats_start: Instant,
+    frames: u32,
+    advancing: bool,
+    hidden: bool,
+}
+
+impl App {
+    fn open_window(&mut self, events: &ActiveEventLoop) -> Result<()> {
+        let attrs = Window::default_attributes()
+            .with_title("Universal Rhythm Game")
+            .with_inner_size(LogicalSize::new(self.size[0], self.size[1]))
+            .with_min_inner_size(LogicalSize::new(320, 280));
+        let window = Arc::new(events.create_window(attrs)?);
+        let mut screen = Screen::new(window, self.software)?;
+        if !self.model.settings.vsync {
+            screen.vsync(false);
+        }
+        self.model.backend = screen.name().to_owned();
+        self.screen = Some(screen);
+        self.redraw();
+        Ok(())
+    }
+
+    fn redraw(&self) {
+        if let Some(screen) = &self.screen {
+            screen.window.request_redraw();
+        }
+    }
+
+    fn paint(&mut self) -> Result<()> {
+        let Some(screen) = self.screen.as_mut() else {
+            return Ok(());
+        };
+        let physical = screen.window.inner_size();
+        if physical.width == 0 || physical.height == 0 || self.hidden {
+            return Ok(());
+        }
+        let size = physical.to_logical::<f32>(screen.window.scale_factor());
+        let now = Instant::now();
+        self.advancing = self.model.is_playing();
+        if !self.advancing {
+            self.stats_start = now;
+            self.frames = 0;
+            self.model.monitor.clear();
+        } else {
+            self.frames += 1;
+            let elapsed = now - self.stats_start;
+            if elapsed >= STATS_WINDOW {
+                let fps = f64::from(self.frames) / elapsed.as_secs_f64();
+                self.model.monitor = format!("{fps:.1} FPS · {:.2} ms", 1000.0 / fps);
+                self.frames = 0;
+                self.stats_start = now;
+            }
+        }
+        let fps = self.model.settings.fps;
+        self.next_frame = if fps == 0 {
+            now
+        } else {
+            now + Duration::from_secs_f64(1.0 / f64::from(fps))
+        };
+        self.ui.render(&mut self.model, [size.width, size.height])?;
+        screen.draw(&self.ui.scene)
+    }
+
+    fn selected(&mut self, files: &[PathBuf]) {
+        if let Err(error) = self.model.open_paths(files) {
+            let title = self
+                .model
+                .t("无法打开，请选择一份谱面及其媒体", "Choose one chart and its media");
+            self.model.tell(format!("{title} · {error}"));
+        } else {
+            self.ui.focus = None;
+        }
+        self.redraw();
+    }
+
+    fn fullscreen(&self) {
+        if let Some(screen) = &self.screen {
+            let window = &screen.window;
+            let mode = window.fullscreen().is_none().then_some(Fullscreen::Borderless(None));
+            window.set_fullscreen(mode);
+        }
+    }
+
+    fn dispatch(&mut self, action: Action, reverse: bool, fraction: Option<f64>) {
+        let page = self.model.page;
+        match action {
+            Action::Open => {
+                self.model.pause();
+                let title = self.model.t("选择一份谱面及其媒体", "Choose a chart and its media");
+                if let Some(files) = rfd::FileDialog::new().set_title(title).pick_files() {
+                    self.selected(&files);
+                }
+            }
+            Action::Fullscreen => self.fullscreen(),
+            _ => {
+                if let Err(error) = self.model.apply(action, reverse, fraction) {
+                    let title = self.model.t("操作未完成", "Could not finish");
+                    self.model.tell(format!("{title} · {error}"));
+                }
+                if let Some(screen) = &mut self.screen
+                    && action == Action::Adjust(Setting::Vsync)
+                {
+                    screen.vsync(self.model.settings.vsync);
+                }
+            }
+        }
+        if page != self.model.page {
+            self.ui.focus = None;
+            self.drag = None;
+        }
+        self.redraw();
+    }
+
+    fn scroll(&mut self, delta: f32) {
+        if self.model.page == Page::Settings {
+            self.model.settings_scroll = (self.model.settings_scroll + delta).clamp(0.0, self.ui.scroll_limit);
+            self.ui.focus = None;
+            self.redraw();
+        } else if self.model.page == Page::Player && delta != 0.0 {
+            self.dispatch(Action::Step(if delta < 0.0 { 1 } else { -1 }), false, None);
+        }
+    }
+
+    fn key(&mut self, code: KeyCode, repeat: bool) {
+        let page = self.model.page;
+        match code {
+            KeyCode::Tab => {
+                self.ui.tab(self.modifiers.shift_key());
+                self.redraw();
+            }
+            KeyCode::Escape => {
+                if self.screen.as_ref().is_some_and(|s| s.window.fullscreen().is_some()) {
+                    self.fullscreen();
+                } else if self.ui.focus.take().is_some() {
+                    self.redraw();
+                } else if page != Page::Library {
+                    let back = if page == Page::Player {
+                        Page::Library
+                    } else {
+                        Page::Player
+                    };
+                    self.dispatch(Action::Page(back), false, None);
+                }
+            }
+            KeyCode::ArrowDown | KeyCode::PageDown if page == Page::Settings => self.scroll(96.0),
+            KeyCode::ArrowUp | KeyCode::PageUp if page == Page::Settings => self.scroll(-96.0),
+            _ => {
+                let ring = self
+                    .model
+                    .song
+                    .as_ref()
+                    .is_some_and(|s| s.player.view().field() == PlayfieldKind::Ring);
+                let binding = keys::shortcut(code, self.modifiers, page, self.ui.focus, ring, repeat);
+                if let Some((action, reverse)) = binding {
+                    self.dispatch(action, reverse, None);
+                }
+            }
+        }
+    }
+
+    fn pointer(&mut self, position: PhysicalPosition<f64>) {
+        let Some(screen) = &self.screen else { return };
+        let point = position.to_logical::<f32>(screen.window.scale_factor());
+        let coords = [point.x, point.y];
+        let hit = self.ui.hit(coords);
+        let cursor = if hit.is_some() {
+            CursorIcon::Pointer
+        } else {
+            CursorIcon::Default
+        };
+        screen.window.set_cursor(cursor);
+        let previous = self.ui.mouse.and_then(|p| self.ui.hit(p)).map(|h| h.action);
+        self.ui.mouse = Some(coords);
+        if let Some(drag) = self.drag {
+            self.dispatch(drag.action, false, drag.fraction(point.x));
+        } else if previous != hit.map(|h| h.action) {
+            self.redraw();
+        }
+    }
+
+    fn press(&mut self, reverse: bool) {
+        self.ui.focus = None;
+        let Some(position) = self.ui.mouse else { return };
+        if let Some(hit) = self.ui.hit(position) {
+            let value = hit.fraction(position[0]);
+            self.drag = value.map(|_| hit);
+            self.dispatch(hit.action, reverse, value);
+        } else {
+            self.redraw();
+        }
+    }
+
+    fn interrupted(&mut self) {
+        self.model.pause();
+        self.modifiers = ModifiersState::empty();
+        self.drag = None;
+        self.finger = None;
+        self.ui.mouse = None;
+        self.redraw();
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if self.screen.is_none()
+            && let Err(error) = self.open_window(events)
+        {
+            self.error = Some(error);
+            events.exit();
+        }
+    }
+
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.interrupted();
+        self.screen = None;
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let Some(screen) = self.screen.as_ref().filter(|s| s.window.id() == id) else {
+            return;
+        };
+        match event {
+            WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.redraw(),
+            WindowEvent::RedrawRequested => {
+                if let Err(error) = self.paint() {
+                    self.error = Some(error);
+                    events.exit();
+                }
+            }
+            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } => {
+                if event.state.is_pressed()
+                    && let PhysicalKey::Code(code) = event.physical_key
+                {
+                    self.key(code, event.repeat);
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => self.pointer(position),
+            WindowEvent::CursorLeft { .. } => {
+                self.ui.mouse = None;
+                self.redraw();
+            }
+            WindowEvent::MouseInput { state, button, .. } => match (state, button) {
+                (ElementState::Pressed, MouseButton::Left | MouseButton::Right) => {
+                    self.press(button == MouseButton::Right || self.modifiers.shift_key());
+                }
+                (ElementState::Released, _) => self.drag = None,
+                _ => {}
+            },
+            WindowEvent::Touch(touch) => match touch.phase {
+                TouchPhase::Started if self.finger.is_none() => {
+                    self.finger = Some(touch.id);
+                    self.pointer(touch.location);
+                    self.press(false);
+                }
+                TouchPhase::Moved if self.finger == Some(touch.id) => self.pointer(touch.location),
+                TouchPhase::Ended | TouchPhase::Cancelled if self.finger == Some(touch.id) => {
+                    self.finger = None;
+                    self.ui.mouse = None;
+                    self.drag = None;
+                    self.redraw();
+                }
+                _ => {}
+            },
+            WindowEvent::MouseWheel { delta, .. } => {
+                let dy = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y * 36.0,
+                    MouseScrollDelta::PixelDelta(p) => p.to_logical::<f32>(screen.window.scale_factor()).y,
+                };
+                self.scroll(-dy);
+            }
+            WindowEvent::DroppedFile(path) => {
+                // winit sends one event per path, including each asset in a single drop.
+                self.dropped = Some(Instant::now() + DROP_WINDOW);
+                self.files.push(path);
+            }
+            WindowEvent::Focused(false) => self.interrupted(),
+            WindowEvent::Occluded(hidden) => {
+                self.hidden = hidden;
+                if hidden {
+                    self.interrupted();
+                } else {
+                    self.redraw();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        let now = Instant::now();
+        if self.dropped.is_some_and(|deadline| deadline <= now) {
+            let files = std::mem::take(&mut self.files);
+            self.dropped = None;
+            self.selected(&files);
+        }
+        if self.model.poll() {
+            self.redraw();
+        }
+        let mut wake = self.dropped;
+        let mut before = |time| wake = Some(wake.map_or(time, |earlier| earlier.min(time)));
+        if self.model.song.as_ref().is_some_and(|s| s.scanning()) {
+            before(now + WORKER_POLL);
+        }
+        if let Some((_, until)) = self.model.notice {
+            before(self.model.origin + Duration::from_secs_f64(until));
+        }
+        // Draw one final frame at a natural end before sleeping on input.
+        if !self.hidden && self.screen.is_some() && (self.advancing || self.model.is_playing()) {
+            if self.next_frame <= now {
+                self.redraw();
+            } else {
+                before(self.next_frame);
+            }
+        }
+        events.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+}

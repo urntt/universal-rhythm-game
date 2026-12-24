@@ -1,0 +1,197 @@
+//! Timeline and playback controls.
+
+use super::*;
+
+fn time(seconds: f64) -> String {
+    let mark = if seconds < 0.0 { "−" } else { "" };
+    let cs = (seconds.abs() * 100.0).round() as u64;
+    format!("{mark}{}:{:02}.{:02}", cs / 6000, cs / 100 % 60, cs % 100)
+}
+
+impl Ui {
+    pub(super) fn controls(&mut self, model: &mut Model, area: Rect) {
+        let Some(song) = model.song.as_ref() else { return };
+        let now = model.audible();
+        let at = song.player.transport().position(now).position;
+        let playing = song.player.is_playing(now);
+        if at < model.timeline[0] || at > model.timeline[1] {
+            model.center(at);
+        }
+        let Some(song) = model.song.as_ref() else { return };
+        let c = self.colors;
+        let small = area.w < COMPACT;
+        let short = area.h < 100.0;
+        let inset = if small { 14.0 } else { 30.0 };
+        let label_w = if small { 60.0 } else { 80.0 };
+        let h = if short { 28.0 } else { 42.0 };
+        let first = Rect::new(inset, area.y + if short { 5.0 } else { 12.0 }, label_w, h);
+        let last = Rect {
+            x: area.w - inset - label_w,
+            ..first
+        };
+        let font = if small { 11.0 } else { 13.0 };
+        self.scene.label(first, time(at), font, c.text, 650, Align::Left);
+        self.scene
+            .label(last, time(song.player.end()), font, c.muted, 600, Align::Right);
+        let wave = Rect::new(first.right(), first.y, last.x - first.right(), h);
+        self.wave(model, wave, at);
+        self.bind(wave, Action::Seek);
+
+        let cy = wave.bottom() + if short { 24.0 } else { 34.0 };
+        let mid = area.cx();
+        let icon = if playing { Icon::Pause } else { Icon::Play };
+        let radius = if short { 19.0 } else { 23.0 };
+        self.scene.disc(mid, cy, radius, Paint::hex(PINK));
+        self.scene.icon(icon, mid, cy, 21.0, INK);
+        self.bind(
+            Rect::new(mid - radius, cy - radius, radius * 2.0, radius * 2.0),
+            Action::Toggle,
+        );
+        for (offset, icon, action) in [
+            (-100.0, Icon::Start, Action::Start),
+            (-54.0, Icon::Left, Action::Step(-1)),
+            (54.0, Icon::Right, Action::Step(1)),
+            (100.0, Icon::Zoom, Action::Zoom),
+        ] {
+            self.symbol(
+                Rect::new(mid + offset - 18.0, cy - 18.0, 36.0, 36.0),
+                icon,
+                c.text,
+                action,
+            );
+        }
+        let row = if small && !short { cy + 52.0 } else { cy };
+        let loop_on = song.pending_loop.is_some() || song.player.transport().loop_range().is_some();
+        let has_marks = !song.player.bookmarks().list().is_empty();
+        if !short || area.w >= 480.0 {
+            let x = if small && !short { mid - 152.0 } else { inset };
+            let w = if small { 74.0 } else { 92.0 };
+            for (i, (value, icon, action)) in [
+                (model.settings.rate, Icon::Speed, Action::Speed),
+                (model.settings.scroll, Icon::Lines, Action::Scroll),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let r = Rect::new(x + i as f32 * (w + 7.0), row - 17.0, w, 34.0);
+                self.scene.panel(r, 9.0, Paint::hex(c.surface));
+                self.scene.panel(r, 9.0, Paint::hex(c.muted).fade(0.22).stroke(1.0));
+                self.scene.icon(icon, r.x + 16.0, r.cy(), 17.0, c.muted);
+                let text = Rect::new(r.x + 26.0, r.y, w - 30.0, r.h);
+                self.scene
+                    .label(text, format!("{value}×"), 14.0, c.text, 600, Align::Center);
+                self.bind(r, action);
+                if small && short {
+                    break;
+                }
+            }
+            if !small || !short {
+                let x = x + 2.0 * (w + 7.0);
+                for (i, (icon, active, action)) in [
+                    (Icon::Loop, loop_on, Action::Loop),
+                    (Icon::Bookmark, has_marks, Action::Mark),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let r = Rect::new(x + i as f32 * 40.0, row - 18.0, 36.0, 36.0);
+                    self.symbol(r, icon, if active { c.accent } else { c.muted }, action);
+                }
+            }
+        }
+        let unit = [
+            model.t("秒", "Sec"),
+            model.t("拍", "Beat"),
+            model.t("小节", "Bar"),
+            model.t("帧", "Frame"),
+        ];
+        if !small || !short {
+            let x = if small {
+                mid + 101.0
+            } else {
+                area.right() - inset - 128.0
+            };
+            let r = Rect::new(x - 10.0, row - 17.0, if small { 62.0 } else { 86.0 }, 34.0);
+            self.scene.panel(r, 9.0, Paint::hex(c.surface));
+            self.scene
+                .label(r, unit[model.settings.unit], 13.0, c.text, 600, Align::Center);
+            self.bind(r, Action::Unit);
+        }
+        if !small || area.w >= 430.0 {
+            let r = Rect::new(area.right() - inset - 36.0, cy - 18.0, 36.0, 36.0);
+            self.symbol(r, Icon::Sound, c.text, Action::Page(Page::Settings));
+        }
+    }
+
+    fn wave(&mut self, model: &Model, r: Rect, at: f64) {
+        let Some(song) = &model.song else { return };
+        let c = self.colors;
+        let [a, b] = model.timeline;
+        let span = (b - a).max(f64::EPSILON);
+        let x = |time: f64| r.x + r.w * ((time - a) / span).clamp(0.0, 1.0) as f32;
+        let count = ((r.w / 2.0).floor() as usize).clamp(1, 4096);
+        let width = r.w / count as f32;
+        let peaks = song
+            .waveform
+            .as_ref()
+            .filter(|_| model.settings.wave)
+            .map(|w| w.columns(a, b, count));
+        let high = song.density.iter().copied().max().unwrap_or(1).max(1) as f32;
+        let h = r.h * 0.5 - 3.0;
+        let cursor = x(at);
+        let middle = r.cy();
+        self.scene
+            .line((r.x, middle), (r.right(), middle), 1.0, Paint::hex(c.muted).fade(0.4));
+        for i in 0..count {
+            let xx = r.x + (i as f32 + 0.5) * width;
+            let played = xx <= cursor;
+            let color = Paint::hex(if played { c.accent } else { c.muted });
+            let seconds = a + span * (i as f64 / count as f64);
+            let index = (seconds / song.bucket).floor() as usize;
+            let density = song.density.get(index).copied().unwrap_or(0) as f32 / high;
+            if model.settings.density && density > 0.0 && seconds >= 0.0 {
+                self.scene.line(
+                    (xx, middle + h * density),
+                    (xx, middle - h * density),
+                    width * 0.88,
+                    color.fade(0.46),
+                );
+            }
+            if let Some(peaks) = &peaks {
+                let amount = h * (peaks[i].rms * 2.0).sqrt().min(1.0);
+                let paint = color.fade(if played { 1.0 } else { 0.64 });
+                self.scene
+                    .line((xx, middle - amount), (xx, middle + amount), width * 0.76, paint);
+            }
+        }
+        let range = song.player.transport().loop_range();
+        if let Some(range) = range {
+            let left = x(range.start());
+            let right = x(range.end());
+            self.scene.panel(
+                Rect::new(left, r.y, right - left, r.h),
+                2.0,
+                Paint::hex(c.accent).fade(0.17),
+            );
+        }
+        for mark in song.player.bookmarks().in_range(a, b) {
+            let xx = x(mark.position);
+            let color = Paint::hex(if model.settings.light { 0x08796b } else { MINT });
+            self.scene.line((xx, r.y + 2.0), (xx, r.bottom() - 1.0), 1.6, color);
+            self.scene.disc(xx, r.y + 2.0, 3.0, color);
+        }
+        for time in [range.map(|p| p.start()), range.map(|p| p.end()), song.pending_loop]
+            .into_iter()
+            .flatten()
+        {
+            if (a..=b).contains(&time) {
+                self.scene
+                    .line((x(time), r.y), (x(time), r.bottom()), 2.0, Paint::hex(c.accent));
+                self.scene.disc(x(time), r.y, 3.4, Paint::hex(c.accent));
+            }
+        }
+        self.scene
+            .line((cursor, r.y), (cursor, r.bottom()), 2.0, Paint::hex(c.text));
+        self.scene.disc(cursor, r.y + 1.0, 3.6, Paint::hex(c.text));
+    }
+}
