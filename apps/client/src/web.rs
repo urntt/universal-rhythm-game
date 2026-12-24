@@ -5,8 +5,7 @@ use std::io::Cursor;
 use serde_json::{Value, json};
 use urg_converter::Options;
 use urg_converter::html::{ReportPage, render_file};
-use urg_gameplay::demo::{Target, Value as Score};
-use urg_gameplay::ring::Part;
+use urg_gameplay::demo::Value as Score;
 use urg_playback::Unit;
 use urg_renderer::batch::STRIDE;
 use urg_urc::PlayfieldKind;
@@ -87,21 +86,11 @@ impl WebPlayer {
             .collect();
         let preview = player.view();
         let bucket = (end / 1024.0).max(0.01);
-        let parts = preview.demo().hits();
-        let mut sounds: Vec<_> = parts
-            .iter()
-            .map(|hit| {
-                let is_path = matches!(
-                    hit.target,
-                    Target::Ring {
-                        part: Part::Path(_),
-                        ..
-                    }
-                );
-                [hit.start, hit.at, if is_path { 1.0 } else { 0.0 }]
-            })
+        let sounds: Vec<_> = preview
+            .cues()
+            .into_iter()
+            .map(|cue| [cue.start, cue.judged, if cue.is_path { 1.0 } else { 0.0 }])
             .collect();
-        sounds.sort_by(|a, b| a[0].total_cmp(&b[0]));
         let media = source.media_paths(Some(player.id())).map_err(error)?;
         let problems: Vec<_> = source.diagnostics().iter().map(|issue| &issue.code).collect();
         Ok(json!({

@@ -292,3 +292,24 @@ fn noise_has_a_weaker_beat_than_clicks() {
         .expect("a tempo");
     assert!(heard < 2.0 && clicked.strength > 3.0 * heard, "{heard} {clicked:?}");
 }
+
+#[test]
+fn packet_boundaries_do_not_change_the_waveform_or_the_last_partial_frame() {
+    let mut samples = tone(440.0, 0.75, 0.1);
+    samples.extend_from_slice(&[f32::NAN, -0.5, 1.0, f32::INFINITY, 0.25]);
+    for channels in [1, 2, 3, 6] {
+        let expected = Waveform::new(&samples, channels, RATE);
+        for size in [1, 13, BUCKET_SAMPLES, 511, 8192] {
+            let mut builder = WaveformBuilder::new(channels, RATE);
+            for packet in samples.chunks(size) {
+                builder.push(packet);
+                builder.push(&[]);
+                assert!(builder.pending.len() < BUCKET_SAMPLES * usize::from(channels));
+            }
+            assert_eq!(builder.finish(), expected);
+        }
+    }
+    let mut partial = WaveformBuilder::new(2, RATE);
+    partial.push(&[1.0]);
+    assert_eq!(partial.finish().duration(), 0.0);
+}

@@ -97,46 +97,92 @@ pub struct Waveform {
     levels: Vec<Vec<Peak>>,
 }
 
-impl Waveform {
-    /// Builds the waveform of `samples`, interleaved over `channels` channels at `sample_rate` frames a second. A
-    /// bucket takes the lowest and highest sample of any channel.
-    pub fn new(samples: &[f32], channels: u16, sample_rate: u32) -> Self {
-        let channels = usize::from(channels.max(1));
-        let frames = samples.len() / channels;
-        let first: Vec<Peak> = samples[..frames * channels]
-            .chunks(BUCKET_SAMPLES * channels)
-            .map(|bucket| {
-                let finite = bucket
-                    .iter()
-                    .copied()
-                    .map(|sample| if sample.is_finite() { sample } else { 0.0 });
-                let (mut min, mut max, mut squares) = (f32::INFINITY, f32::NEG_INFINITY, 0.0_f64);
-                for sample in finite {
-                    min = min.min(sample);
-                    max = max.max(sample);
-                    squares += f64::from(sample).powi(2);
-                }
-                #[expect(
-                    clippy::cast_precision_loss,
-                    clippy::cast_possible_truncation,
-                    reason = "bucket sizes are small, and a root mean square is no larger than the largest sample"
-                )]
-                let rms = (squares / bucket.len() as f64).sqrt() as f32;
-                Peak { min, max, rms }
-            })
-            .collect();
-        let mut levels = vec![first];
+/// Accumulate a waveform from decoder packets without retaining the original recording.
+/// Only the peak summaries and an unfinished bucket are kept. Packet boundaries may split a frame.
+pub struct WaveformBuilder {
+    sample_rate: u32,
+    channels: usize,
+    peaks: Vec<Peak>,
+    pending: Vec<f32>,
+}
+
+impl WaveformBuilder {
+    /// Start an empty recording. Zero channels or sample rate are treated as one, as for [`Waveform::new`].
+    pub fn new(channels: u16, sample_rate: u32) -> Self {
+        Self {
+            sample_rate: sample_rate.max(1),
+            channels: usize::from(channels.max(1)),
+            peaks: Vec::new(),
+            pending: Vec::new(),
+        }
+    }
+
+    /// Append interleaved samples. Non-finite values contribute silence.
+    pub fn push(&mut self, mut samples: &[f32]) {
+        let size = BUCKET_SAMPLES * self.channels;
+        if !self.pending.is_empty() {
+            let count = samples.len().min(size - self.pending.len());
+            self.pending.extend_from_slice(&samples[..count]);
+            samples = &samples[count..];
+            if self.pending.len() == size {
+                self.peaks.push(Self::peak(&self.pending));
+                self.pending.clear();
+            }
+        }
+        let chunks = samples.chunks_exact(size);
+        self.pending.extend_from_slice(chunks.remainder());
+        self.peaks.extend(chunks.map(Self::peak));
+    }
+
+    fn peak(bucket: &[f32]) -> Peak {
+        let finite = bucket
+            .iter()
+            .copied()
+            .map(|sample| if sample.is_finite() { sample } else { 0.0 });
+        let (mut min, mut max, mut squares) = (f32::INFINITY, f32::NEG_INFINITY, 0.0_f64);
+        for sample in finite {
+            min = min.min(sample);
+            max = max.max(sample);
+            squares += f64::from(sample).powi(2);
+        }
+        #[expect(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            reason = "bucket sizes are small, and a root mean square is no larger than the largest sample"
+        )]
+        let rms = (squares / bucket.len() as f64).sqrt() as f32;
+        Peak { min, max, rms }
+    }
+
+    /// Summarize the final partial bucket and build the zoom levels. Discard only an incomplete frame.
+    pub fn finish(mut self) -> Waveform {
+        let leftover = self.pending.len() / self.channels;
+        let frames = self.peaks.len() * BUCKET_SAMPLES + leftover;
+        if leftover != 0 {
+            self.peaks.push(Self::peak(&self.pending[..leftover * self.channels]));
+        }
+        let mut levels = vec![self.peaks];
         while levels.last().is_some_and(|level| level.len() > 1) {
             let next = levels
                 .last()
                 .map_or_else(Vec::new, |level| level.chunks(LEVEL_FACTOR).map(Peak::merge).collect());
             levels.push(next);
         }
-        Self {
-            sample_rate: sample_rate.max(1),
+        Waveform {
+            sample_rate: self.sample_rate,
             frames,
             levels,
         }
+    }
+}
+
+impl Waveform {
+    /// Builds the waveform of `samples`, interleaved over `channels` channels at `sample_rate` frames a second. A
+    /// bucket takes the lowest and highest sample of any channel.
+    pub fn new(samples: &[f32], channels: u16, sample_rate: u32) -> Self {
+        let mut builder = WaveformBuilder::new(channels, sample_rate);
+        builder.push(samples);
+        builder.finish()
     }
 
     /// The length of the sound in seconds.

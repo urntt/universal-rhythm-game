@@ -1,7 +1,8 @@
 //! Prepared layouts and deterministic frames for the two hosts.
 
 use urg_converter::{Options, Report};
-use urg_gameplay::demo::{Demo, State};
+use urg_gameplay::demo::{Demo, State, Target};
+use urg_gameplay::ring::Part;
 use urg_playback::{AutoFingers, Finger, NoteIndex};
 use urg_renderer::Preview;
 use urg_renderer::lines::{DrawnEffect, LineScene};
@@ -10,6 +11,17 @@ use urg_urc::PlayfieldKind;
 use urg_wasm::Chart;
 
 use crate::PlayerError;
+
+/// The two hosts play the same note onsets, even when judgment occurs on release.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cue {
+    /// When to sound the note or slide path, in song seconds.
+    pub start: f64,
+    /// When the preview awards the judgment.
+    pub judged: f64,
+    /// Slide paths have a sound distinct from taps.
+    pub is_path: bool,
+}
 
 /// Everything needed to paint one position. No time is accumulated between frames.
 #[derive(Debug, Clone, PartialEq)]
@@ -126,6 +138,28 @@ impl View {
     /// The preview's perfect judgments. Never a player's score.
     pub fn demo(&self) -> &Demo {
         &self.demo
+    }
+
+    /// Sound starts ordered by song time and timbre, including simultaneous gestures.
+    pub fn cues(&self) -> Vec<Cue> {
+        let mut cues: Vec<_> = self
+            .demo
+            .hits()
+            .iter()
+            .map(|hit| Cue {
+                start: hit.start,
+                judged: hit.at,
+                is_path: matches!(
+                    hit.target,
+                    Target::Ring {
+                        part: Part::Path(_),
+                        ..
+                    }
+                ),
+            })
+            .collect();
+        cues.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.is_path.cmp(&b.is_path)));
+        cues
     }
 
     pub(super) fn frame(&self, seconds: f64, rate: f64, preview: Preview) -> Frame {

@@ -11,6 +11,9 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+desktop = ["dep:anyhow", "dep:cpal", "dep:crossbeam-queue", "dep:symphonia", "dep:urg-audio"]
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
@@ -24,6 +27,13 @@ urg-playback.workspace = true
 urg-renderer.workspace = true
 urg-urc.workspace = true
 urg-wasm.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+anyhow = { workspace = true, optional = true }
+cpal = { workspace = true, optional = true }
+crossbeam-queue = { workspace = true, optional = true }
+symphonia = { workspace = true, optional = true }
+urg-audio = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen.workspace = true

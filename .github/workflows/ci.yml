@@ -33,14 +33,17 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
+      - name: Install desktop audio headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked
+        run: cargo clippy --workspace --all-targets --features urg-client/desktop --locked
       - name: Tests
-        run: cargo nextest run --workspace --locked
+        run: cargo nextest run --workspace --features urg-client/desktop --locked
       - name: Doc tests
-        run: cargo test --workspace --doc --locked
+        run: cargo test --workspace --doc --features urg-client/desktop --locked
       - name: Test CLI archive verification
         run: python -B apps/cli/release/test_package.py
       - name: Check player fixtures and exported charts
@@ -54,7 +57,7 @@ jobs:
         run: cargo test -p urg-tests --bench pipeline --locked
       - name: API docs
         if: matrix.os == 'ubuntu-latest'
-        run: cargo doc --workspace --no-deps --locked
+        run: cargo doc --workspace --no-deps --features urg-client/desktop --locked
         env:
           RUSTDOCFLAGS: -D warnings
       - name: Check packaged Rust libraries in an offline consumer
@@ -72,8 +75,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.88
       - uses: Swatinem/rust-cache@v2
+      - name: Install desktop audio headers
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Check
-        run: cargo check --workspace --all-targets --locked
+        run: cargo check --workspace --all-targets --features urg-client/desktop --locked
 
   wasm:
     name: WebAssembly library
@@ -162,8 +167,10 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov,cargo-nextest
+      - name: Install desktop audio headers
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Measure
-        run: cargo llvm-cov nextest --workspace --locked --lcov --output-path lcov.info
+        run: cargo llvm-cov nextest --workspace --locked --features urg-client/desktop --lcov --output-path lcov.info
       - name: Summarize
         run: |
           {

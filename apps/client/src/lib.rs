@@ -3,6 +3,8 @@
 //! Keep one immutable source, two lazily prepared playfields for one difficulty, and one transport.
 //! Rendering is a query at a song position. Neither drawing nor switching the view advances the clock.
 
+#[cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
+pub mod audio;
 pub mod exchange;
 pub mod stage;
 mod view;
@@ -15,7 +17,7 @@ use urg_playback::{Bookmarks, LoopRange, NoteIndex, PlaybackError, Timeline, Tra
 use urg_urc::PlayfieldKind;
 use urg_wasm::{ApiError, Chart, Format};
 
-pub use view::{Frame, Picture, Scene, View};
+pub use view::{Cue, Frame, Picture, Scene, View};
 
 /// How long to keep a silent chart open after the last note, including its release effects.
 const TAIL_SECONDS: f64 = 2.0;

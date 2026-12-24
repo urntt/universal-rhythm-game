@@ -58,6 +58,17 @@ python -B tools/check_rust_packages.py
 python -B tools/check_rust_packages.py --bundle urg-rust.tar.gz
 ```
 
+## M3 桌面音频
+
+已在 Windows x86_64 的干净副本上用 Rust 1.101.0 验证。启用 `desktop` 可编译原生音频后端，测试使用合成信号、实际谱包及模拟设备回调，无须连接声卡。Linux 上需安装 ALSA 开发包（Ubuntu 为 `libasound2-dev`）。默认 CLI 和网页构建不依赖 CPAL 或 Symphonia。
+
+```bash
+cargo clippy --locked -p urg-client -p urg-audio --features desktop --all-targets -- -D warnings
+cargo nextest run --locked -p urg-client -p urg-audio --features desktop
+```
+
+Linux、Windows 和 macOS 的工作区检查、最低 Rust 版本检查与覆盖率任务都启用 `urg-client/desktop`。详见[音频验证范围](m3-review.md#桌面音频)。
+
 ## M3 网页播放器
 
 在仓库根目录执行。需要 Rust 的 `wasm32-unknown-unknown` 目标、与 `Cargo.lock` 中 `wasm-bindgen` 版本一致的 `wasm-bindgen-cli`、带标准库许可文件的 Rust 工具链、cargo-about 0.9.3 和 Python 3.9 以上版本。首次获取依赖需要联网。以下构建、静态服务和测试已在 Windows x86_64 的干净副本中验证，使用 Rust 1.101.0、Python 3.14.3 和 Node.js 22。
