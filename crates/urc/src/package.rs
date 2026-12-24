@@ -771,6 +771,22 @@ impl<R: Read + Seek> ArchiveFiles<R> {
         self.files.iter().map(|(name, _, _)| name.clone()).collect()
     }
 
+    /// Extract the inspected archive to a new or empty directory, including unreferenced assets.
+    ///
+    /// This consumes the open reader. Hosts holding a package in memory can extract the exact bytes
+    /// they previewed without creating another archive or reopening a possibly changed source file.
+    /// Entries are streamed to a staging directory and checked before publishing any of them.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the target is not empty, reading an entry fails or the files cannot be written.
+    pub fn extract_to(self, target: &Path) -> Result<Vec<String>, PackageError> {
+        check_target(target)?;
+        let Self { mut zip, files, limits } = self;
+        let plan = files.into_iter().map(|(_, index, path)| (index, path)).collect();
+        extract_files(&mut zip, plan, target, limits, None)
+    }
+
     /// Reads one file by the name [`Self::names`] gives it.
     ///
     /// # Errors
@@ -1079,6 +1095,52 @@ mod tests {
             extract(&archive, &target, UnpackLimits::default()),
             Err(PackageError::TargetNotEmpty(_))
         ));
+    }
+
+    #[test]
+    fn extraction_from_the_inspected_reader_checks_the_last_file_before_publishing()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("Song/info.yml", options)?;
+        zip.write_all(b"name: test")?;
+        zip.start_file("Song/assets/track.ogg", options)?;
+        zip.write_all(b"last resource")?;
+        let mut bytes = zip.finish()?.into_inner();
+
+        let target = dir.path().join("output");
+        let limits = UnpackLimits::default();
+        let mut files = ArchiveFiles::open(io::Cursor::new(&bytes), limits)?;
+        let names = files.names();
+        assert_eq!(files.read(&names[1])?, b"last resource");
+        assert_eq!(files.extract_to(&target)?, names);
+        assert_eq!(fs::read(target.join(&names[0]))?, b"name: test");
+        assert_eq!(fs::read(target.join(&names[1]))?, b"last resource");
+        fs::write(target.join(&names[0]), b"retained")?;
+        let files = ArchiveFiles::open(io::Cursor::new(&bytes), limits)?;
+        assert!(matches!(
+            files.extract_to(&target),
+            Err(PackageError::TargetNotEmpty(_))
+        ));
+        assert_eq!(fs::read(target.join(&names[0]))?, b"retained");
+
+        let offset = bytes
+            .windows(13)
+            .position(|b| b == b"last resource")
+            .ok_or("test data not stored")?;
+        bytes[offset] ^= 1;
+        let empty = dir.path().join("empty");
+        fs::create_dir(&empty)?;
+        for destination in [&empty, &dir.path().join("absent")] {
+            let files = ArchiveFiles::open(io::Cursor::new(&bytes), limits)?;
+            assert!(files.extract_to(destination).is_err());
+            assert!(!destination.join("Song").exists());
+        }
+        assert!(!dir.path().join("absent").exists());
+        assert_eq!(fs::read_dir(empty)?.count(), 0);
+        assert_eq!(fs::read_dir(dir.path())?.count(), 2);
+        Ok(())
     }
 
     #[test]
