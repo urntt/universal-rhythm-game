@@ -521,6 +521,24 @@ assert.equal(urg.detectFormat(back.bytes), "simai");
 
 // The worker example's requests, run here without a worker.
 checkWorker(urg, simai, rpe);
+
+// Run the same real package as the CLI regression. The source map must survive difficulty selection.
+{
+    const bytes = readFileSync(join(samples, "../../assets/songs/unary/Unary.adx"));
+    const request = { bytes, chart: "remaster", target: "lines", to: "pez", asWritten: true, keepSource: true };
+    const result = handle(urg, request);
+    assert.ok(result.ok, result.error);
+    assert.equal(result.report.summary.source_objects, 1022);
+    const sections = result.report.entries.map((e) => e.diagnostic.location?.text?.section).filter(Boolean);
+    assert.deepEqual([...new Set(sections)], ["inote_6"]);
+    const source = urg.Chart.read(result.bytes);
+    assert.equal(JSON.parse(source.info()).charts.length, 5, "keepSource preserves the original difficulties");
+    source.free();
+    const stopped = handle(urg, { ...request, options: { strategy: "strict" } });
+    assert.equal(stopped.ok, false);
+    assert.match(stopped.error, /inote_6/);
+    assert.doesNotMatch(stopped.error, /basic|inote_2/);
+}
 const answer = handle(urg, {
     bytes: simai,
     files: { "track.ogg": new TextEncoder().encode("audio") },

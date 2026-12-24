@@ -790,7 +790,11 @@ fn convert_one(
     if settings.destination.to.adapter().is_none() {
         inputs.check(output)?;
     }
-    let crate::Adapted { original, report } = adapt(
+    let crate::Adapted {
+        original,
+        report,
+        selected,
+    } = adapt(
         loaded,
         settings.destination.to,
         settings.playfield,
@@ -800,7 +804,11 @@ fn convert_one(
         crate::convert_written_charts(settings.destination.to, true),
     )?;
     let mut diagnostics = std::mem::take(&mut loaded.diagnostics);
-    diagnostics.extend(settings.mods.apply(&mut loaded.document, settings.destination.to)?);
+    diagnostics.extend(
+        settings
+            .mods
+            .apply(&mut loaded.document, settings.destination.to, selected.as_deref())?,
+    );
     let document = &loaded.document;
     if settings.keep_source && settings.destination.to == Format::Urc {
         diagnostics.push(crate::load::source_not_kept());
@@ -832,12 +840,19 @@ fn convert_one(
         song.folder(inputs, output, settings.dry_run)?;
     } else if settings.dry_run {
         FileTarget::check(output, loaded)?;
-        diagnostics.extend(check_archive(loaded, document, destination, output, original)?);
+        diagnostics.extend(check_archive(
+            loaded,
+            document,
+            destination,
+            output,
+            selected,
+            original,
+        )?);
     } else {
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
         }
-        diagnostics.extend(save(loaded, document, destination, output, None, original)?);
+        diagnostics.extend(save(loaded, document, destination, output, selected, original)?);
     }
     let mut report_path = None;
     if let (Some(pending), Some((target_style, report))) = (pending, &report) {
@@ -867,14 +882,15 @@ fn check_archive(
     document: &urg_urc::Document,
     destination: Destination,
     output: &Path,
+    selected: Option<String>,
     source: Option<urg_urc::Document>,
 ) -> Result<Vec<Diagnostic>> {
     match destination.to {
         Format::Pez => {
             let encoding = destination.pez_format.unwrap_or_default();
-            crate::load::save_pez(loaded, document, output, None, source, encoding, true)
+            crate::load::save_pez(loaded, document, output, selected, source, encoding, true)
         }
-        Format::Adx => crate::load::save_adx(loaded, document, output, None, source, true),
+        Format::Adx => crate::load::save_adx(loaded, document, output, selected, source, true),
         Format::Urc => {
             package::check_pack(document, None)?;
             package::document_to_json(document)?;

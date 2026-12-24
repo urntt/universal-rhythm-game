@@ -468,6 +468,17 @@ pub enum ConversionError {
     },
 }
 
+impl ConversionError {
+    /// Resolves a strict stop to the same source position as the corresponding best-effort report entry.
+    #[must_use]
+    pub fn with_source_map(mut self, source_map: &SourceMap) -> Self {
+        if let Self::NotExact(entry) = &mut self {
+            source_map.locate(std::slice::from_mut(&mut entry.diagnostic));
+        }
+        self
+    }
+}
+
 pub(crate) fn object(chart: &str, id: ObjectId) -> Location {
     Location::Object {
         chart: chart.to_owned(),

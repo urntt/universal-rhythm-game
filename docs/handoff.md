@@ -79,6 +79,7 @@
 - 收录 urntt 的《Unary》为官方谱面和公开样例。两份成品包原样保存，展示图使用 PEZ 内的白底曲绘。作者已更新[分项授权](../assets/songs/unary/README.md#署名与授权)，音乐和两张曲绘采用 CC BY-SA 4.0，两套谱面数据采用 CC0 1.0，采样保留各自许可。首次发布时已授出的许可继续有效。六张谱面的[往返结果](compatibility/README.md#unary)和[回归测试](../apps/cli/tests/cli/unary.rs)已记录。
 - 用《Unary》复核了 M2 工具链：`info`、`validate`、`import`、`export`、原格式往返、四种转换策略、`diff --timing`、`frame`、`pack`/`unpack` 和 `--keep-source`。发现一次只写出一张谱面时仍转换全部难度，报告和严格转换会混入未写出的曲目，已改为只转换将写出的难度（D449）。MA2 仍不保存 `&first` 偏移。
 - 采用 [RFC 0001](rfcs/0001-archive-paths.md) 的 `urg-archive` 依赖边界（D450）、[RFC 0002](rfcs/0002-playfield-timing.md) 的按玩法时间比较（D451）、[RFC 0003](rfcs/0003-wasm-package.md) 的预览包约定（D452），以及 M2 预览沿用的常规功能与复杂特性划分（D453）。
+- [D454](decisions/401-500.md#d454) 补齐 D449 的难度选择。CLI 的转换、Mod、绘图和判定只处理选中难度，网页转换器按导出范围生成报告。URC 的 JSON、文件夹和压缩包均支持只写一个难度。已用《Unary》和双难度小谱覆盖严格模式、原稿恢复和未选难度干扰，见 [CLI 测试](../apps/cli/tests/cli/selection.rs) 和 [Web Worker 测试](../crates/wasm/tests/web-worker.test.mjs)。
 
 ## 下一步从哪里继续
 

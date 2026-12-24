@@ -101,6 +101,26 @@ for (const [kind, name, at, to] of [["simai", "maidata.txt", 6.33, "pez"], ["rpe
     });
 }
 
+test("strict mode and reports follow the exported difficulties, not the readback choice", async (context) => {
+    const worker = client(start);
+    context.after(() => worker.close());
+    const bytes = new TextEncoder().encode("&inote_2=(120){4}1b,E\n&inote_6=(120){4}3,4,E\n");
+    await worker.run("open", { bytes });
+    const chart = "remaster";
+    const readback = { chart };
+    for (const to of ["pez", "urc", "urc-archive"]) {
+        const settings = { to, chart, field: "lines", strategy: "strict" };
+        const selected = conversion(settings);
+        const result = await worker.run("convert", { ...selected, readback });
+        assert.equal(result.report.summary.source_objects, 2);
+        assert.equal(result.readback.timing.after.judged, 2);
+        assert.ok((await worker.run("frame", { chart, at: 0, view: "export" })).right.svg);
+        if (to === "pez") continue;
+        const all = conversion({ ...settings, all: "on" });
+        await assert.rejects(worker.run("convert", { ...all, readback }), /strict conversion stopped/);
+    }
+});
+
 test("readback follows the writer's difficulty slots and never reuses stale output", async (context) => {
     const worker = client(start);
     context.after(() => worker.close());

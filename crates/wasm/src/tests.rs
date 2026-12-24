@@ -108,6 +108,23 @@ fn strict_conversion_stops() {
 }
 
 #[test]
+fn selective_conversion_preserves_other_playfields_and_the_original_source() -> Result<(), ApiError> {
+    let song = Chart::read(b"&inote_2=(120){4}1b,E\n&inote_6=(120){4}3,4,E\n", Some(Format::Simai))?;
+    let strict = Options::from(Strategy::Strict);
+    let (converted, report) = song.convert_selected(Target::Lines, &strict, Some("remaster".into()))?;
+    assert_eq!(report.summary.source_objects, 2);
+    assert_eq!(converted.chart(Some("basic"))?, song.chart(Some("basic"))?);
+    assert!(song.chart(Some("remaster"))?.lines.is_none());
+    assert!(converted.chart(Some("remaster"))?.lines.is_some());
+    let (bytes, _) = converted.export(Format::Urc, Some("remaster".into()))?;
+    let written = Chart::read(&bytes, Some(Format::Urc))?;
+    assert_eq!(written.document().charts, [converted.chart(Some("remaster"))?.clone()]);
+    let (all, _) = converted.pack()?;
+    assert_eq!(Chart::read(&all, None)?.document().charts.len(), 2);
+    Ok(())
+}
+
+#[test]
 fn options_read_from_partial_json() {
     let options = parse_options(r#"{"flicks": "tap", "lane_width": 150}"#).expect("valid options");
     assert_eq!(options.flicks, FlickMapping::Tap);

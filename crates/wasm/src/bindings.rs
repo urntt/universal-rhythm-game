@@ -1856,12 +1856,15 @@ impl JsChart {
         serde_json::to_string(&comparison).map_err(|error| js_error(&error.into()))
     }
 
-    /// Converts every chart to `target` (`ring` or `lines`). `options` is JSON such as
+    /// Converts the named chart or all charts to `target` (`ring` or `lines`). `options` is JSON such as
     /// `{"strategy": "strict", "flicks": "tap"}`; missing fields keep their defaults.
-    pub fn convert(&self, target: &str, options: Option<String>) -> Result<Conversion, JsError> {
+    pub fn convert(&self, target: &str, options: Option<String>, chart: Option<String>) -> Result<Conversion, JsError> {
         let target = crate::parse_target(target).map_err(|error| js_error(&error))?;
         let options = crate::parse_options(options.as_deref().unwrap_or("")).map_err(|error| js_error(&error))?;
-        let (chart, report) = self.0.convert(target, &options).map_err(|error| js_error(&error))?;
+        let (chart, report) = self
+            .0
+            .convert_selected(target, &options, chart)
+            .map_err(|error| js_error(&error))?;
         let report_json = serde_json::to_string(&report).map_err(|error| js_error(&error.into()))?;
         Ok(Conversion {
             chart: Some(chart),
@@ -2982,7 +2985,7 @@ impl JsChart {
         serde_json::to_string(&plan).map_err(|error| js_error(&error.into()))
     }
 
-    /// Writes the chart in a format such as `rpe`. `chart` picks a chart by ID for formats that hold one. Packages
+    /// Writes the chart in a format such as `rpe`. `chart` limits the export to one difficulty by ID. Packages
     /// (`pez`, `adx`) include the resource files the chart holds. For `pez`, choose `rpe` (default), `pec`, `pgr`
     /// or `pbc` as the last argument.
     pub fn export(&self, format: &str, chart: Option<String>, pez_format: Option<String>) -> Result<Export, JsError> {
@@ -3002,9 +3005,9 @@ impl JsChart {
         write_export(&self.0, format, chart, Some(&source.0), pez_format)
     }
 
-    /// Writes the chart and the resource files it holds as a `.urc` archive.
-    pub fn pack(&self) -> Result<Export, JsError> {
-        let (bytes, diagnostics) = self.0.pack().map_err(|error| js_error(&error))?;
+    /// Writes the named difficulty or all charts with their shared resources as a `.urc` archive.
+    pub fn pack(&self, chart: Option<String>) -> Result<Export, JsError> {
+        let (bytes, diagnostics) = self.0.pack_selected(chart).map_err(|error| js_error(&error))?;
         Ok(Export {
             format: Format::Urc,
             bytes,

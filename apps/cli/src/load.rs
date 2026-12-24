@@ -857,12 +857,17 @@ pub fn save(
     if format == Format::Adx {
         return save_adx(loaded, document, output, chart, source, false);
     }
+    let options = urg_urc::ExportOptions { chart };
+    let urc = (format == Format::Urc)
+        .then(|| options.urc_document(document))
+        .transpose()?;
+    let document = urc.as_deref().unwrap_or(document);
     let mut diagnostics = Vec::new();
     if is_stdio(output) {
         let bytes = match format.adapter() {
             None => package::document_to_json(document)?,
             Some(adapter) => {
-                let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
+                let exported = adapter.export(document, &options)?;
                 diagnostics.extend(exported.diagnostics);
                 exported.bytes
             }
@@ -915,14 +920,14 @@ pub fn save(
         Format::Simai | Format::Ma2 | Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc => {
             if is_file {
                 let adapter = format.adapter().context("no adapter")?;
-                let exported = adapter.export(document, &urg_urc::ExportOptions { chart })?;
+                let exported = adapter.export(document, &options)?;
                 diagnostics.extend(exported.diagnostics);
                 FileTarget::check(output, loaded)?
                     .stage(true)?
                     .publish(&exported.bytes)?;
             } else {
                 let file = ChartFile {
-                    chart,
+                    chart: options.chart,
                     name: destination.chart_file().to_owned(),
                 };
                 plan_chart_folder(loaded, document, format, false, vec![file], &mut diagnostics)?.folder(

@@ -10,7 +10,7 @@ export function describe(to, field) {
         target: fixed ?? (field || undefined),
         native: !fixed,
         package: ["adx", "pez"].includes(to),
-        multiple: ["simai", "adx"].includes(to),
+        multiple: ["simai", "adx", "urc", "urc-archive"].includes(to),
     };
 }
 
@@ -26,7 +26,7 @@ export function conversion(settings) {
     const plan = { to, name };
     if (format.package && settings.keep) plan.keepSource = true;
     if (to === "pez") plan.pezFormat = settings.encoding;
-    if (!format.native && !(format.multiple && settings.all)) plan.chart = settings.chart;
+    if (!(format.multiple && settings.all)) plan.chart = settings.chart;
     if (format.target) {
         plan.target = format.target;
         const rules = format.target === "ring"

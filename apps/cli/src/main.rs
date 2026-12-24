@@ -194,11 +194,11 @@ pub(crate) struct Mods {
 }
 
 impl Mods {
-    /// Applies the mods to every chart of `document`, mirror first, then the rotation, the random mirror or rotation,
+    /// Applies the mods to the selected charts, mirror first, then the rotation, the random mirror or rotation,
     /// the S-Random shuffle, the phrase shuffle, the note change, the random note types, the line sway and the dynamic
     /// speed, and returns warnings for notes they left as they were or removed, for note changes when the output,
     /// written as `to`, keeps no ring notes, and for the line sway when it keeps no judgment lines.
-    pub(crate) fn apply(self, document: &mut urg_urc::Document, to: Format) -> Result<Vec<Diagnostic>> {
+    fn apply(self, document: &mut urg_urc::Document, to: Format, selected: Option<&str>) -> Result<Vec<Diagnostic>> {
         use urg_converter::transform::{
             DEFAULT_PHRASE_GAP, NoteChange, Transform, apply, change_notes, dynamic_speed, phrase_shuffle, random,
             random_types, shuffle, sway_lines,
@@ -220,6 +220,9 @@ impl Mods {
         });
         let mut diagnostics = Vec::new();
         for chart in &mut document.charts {
+            if selected.is_some_and(|id| chart.id != id) {
+                continue;
+            }
             let mut raw_notes = 0;
             let picked = self.random.map(|seed| random(chart, seed)).unwrap_or_default();
             for transform in transforms.into_iter().flatten().chain(picked) {
@@ -601,7 +604,7 @@ enum Command {
         /// The output file, a folder that also receives the resources, or `-` for standard output.
         #[arg(short, long)]
         output: PathBuf,
-        /// The chart to write, for formats that hold one chart per file.
+        /// Write only the chart with this ID, including for multi-chart formats.
         #[arg(long)]
         chart: Option<String>,
     },
@@ -616,7 +619,7 @@ enum Command {
         output: PathBuf,
         #[command(flatten)]
         read: ReadArgs,
-        /// The chart to write, for formats that hold one chart per file.
+        /// Convert and write only the chart with this ID, including for multi-chart formats.
         #[arg(long)]
         chart: Option<String>,
         /// Also write the conversion report to this file: as a web page if the name ends in .html or .htm, and as
@@ -886,6 +889,7 @@ fn print_report(report: &Report) {
 struct Adapted {
     original: Option<urg_urc::Document>,
     report: Option<(Target, Report)>,
+    selected: Option<String>,
 }
 
 /// Which charts a conversion writes, so the report and a strict stop match the output.
@@ -897,16 +901,18 @@ enum WrittenCharts {
     One,
 }
 
-/// The first chart that already has `target`, or that can gain it from the other playfield.
-fn default_converted_chart(document: &urg_urc::Document, target: Target) -> Option<String> {
-    document
-        .charts
-        .iter()
-        .find(|chart| match target {
-            Target::Lines => chart.lines.is_some() || chart.ring.is_some(),
-            Target::Ring => chart.ring.is_some() || chart.lines.is_some(),
-        })
-        .map(|chart| chart.id.clone())
+/// Pick once, before conversion adds a playfield. Either original playfield can supply the target.
+fn chart_to_play<'a>(document: &'a urg_urc::Document, requested: Option<&str>) -> Result<&'a urg_urc::Chart> {
+    match requested {
+        Some(id) => document
+            .chart(id)
+            .with_context(|| format!("no chart has the ID `{id}`")),
+        None => document
+            .charts
+            .iter()
+            .find(|chart| chart.lines.is_some() || chart.ring.is_some())
+            .context("no chart has judgment lines or ring notes"),
+    }
 }
 
 /// Converts the gameplay style for the target format and locates the report entries in the source file.
@@ -919,6 +925,10 @@ fn adapt(
     chart: Option<&str>,
     written: WrittenCharts,
 ) -> Result<Adapted> {
+    let selected = match (chart, written) {
+        (None, WrittenCharts::All) => None,
+        _ => Some(chart_to_play(&loaded.document, chart)?.id.clone()),
+    };
     let target = match (to, playfield) {
         (Format::Simai | Format::Ma2 | Format::Adx, None | Some(PlayfieldArg::Ring)) => Target::Ring,
         (Format::Rpe | Format::Pec | Format::Pgr | Format::Pbc | Format::Pez, None | Some(PlayfieldArg::Lines)) => {
@@ -929,42 +939,47 @@ fn adapt(
             return Ok(Adapted {
                 original: None,
                 report: None,
+                selected,
             });
         }
         (_, Some(playfield)) => bail!("{} charts cannot hold the {playfield:?} playfield", to.name()),
     };
-    let selected = if to == Format::Urc {
-        None
-    } else if let Some(id) = chart {
-        if loaded.document.chart(id).is_none() {
-            bail!("no chart has the ID `{id}`");
-        }
-        Some(vec![id.to_owned()])
-    } else if matches!(written, WrittenCharts::All) {
-        None
-    } else {
-        default_converted_chart(&loaded.document, target).map(|id| vec![id])
-    };
     let original = (keep_source && matches!(to, Format::Pez | Format::Adx)).then(|| loaded.document.clone());
-    let mut report =
-        urg_converter::convert_selected_in_place(&mut loaded.document, target, options, selected.as_deref()).map_err(
-            |error| {
-                let mut error_report = Report::default();
-                if let urg_converter::ConversionError::NotExact(entry) = &error {
-                    error_report.entries.push((**entry).clone());
-                    error_report.locate(&loaded.source_map);
-                    if let Some(entry) = error_report.entries.first() {
-                        return anyhow::anyhow!("strict conversion stopped: {}", entry.diagnostic);
-                    }
-                }
-                anyhow::Error::new(error)
-            },
-        )?;
+    let mut report = urg_converter::convert_selected_in_place(
+        &mut loaded.document,
+        target,
+        options,
+        selected.as_ref().map(std::slice::from_ref),
+    )
+    .map_err(|error| error.with_source_map(&loaded.source_map))?;
     report.locate(&loaded.source_map);
     Ok(Adapted {
         original,
         report: Some((target, report)),
+        selected,
     })
+}
+
+/// Drawing and judging both operate on one difficulty, even when no playfield conversion was requested.
+fn prepare_playfield(
+    loaded: &mut Loaded,
+    id: &str,
+    playfield: Option<PlayfieldArg>,
+    settings: &config::Settings,
+) -> Result<Option<Report>> {
+    let adapted = adapt(
+        loaded,
+        Format::Urc,
+        playfield,
+        &settings.options(),
+        false,
+        Some(id),
+        WrittenCharts::One,
+    )?;
+    loaded
+        .diagnostics
+        .extend(settings.mods().apply(&mut loaded.document, Format::Urc, Some(id))?);
+    Ok(adapted.report.map(|(_, report)| report))
 }
 
 /// Charts a single `urg convert` writes. Batch conversion writes every matching difficulty except for PEZ.
@@ -1153,44 +1168,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let mut loaded = read.load(input)?;
             run.check_outputs(&loaded, Some(output))?;
             let settings = conversion.settings(None, None)?;
-            let mut diagnostics = std::mem::take(&mut loaded.diagnostics);
-            let report = if let Some(playfield) = playfield {
-                let target = Target::from(*playfield);
-                let selected = chart
-                    .clone()
-                    .or_else(|| default_converted_chart(&loaded.document, target))
-                    .map(|id| vec![id]);
-                let mut report = urg_converter::convert_selected_in_place(
-                    &mut loaded.document,
-                    target,
-                    &settings.options(),
-                    selected.as_deref(),
-                )
-                .context("cannot convert the chart to draw it")?;
-                report.locate(&loaded.source_map);
-                Some(report)
-            } else {
-                None
-            };
-            diagnostics.extend(settings.mods().apply(&mut loaded.document, Format::Urc)?);
+            let id = chart_to_play(&loaded.document, chart.as_deref())?.id.clone();
+            let report = prepare_playfield(&mut loaded, &id, *playfield, &settings)
+                .context("cannot prepare the chart to draw it")?;
             let document = &loaded.document;
-            let has_playfield = |candidate: &urg_urc::Chart| match playfield {
-                Some(PlayfieldArg::Lines) => candidate.lines.is_some(),
-                Some(PlayfieldArg::Ring) => candidate.ring.is_some(),
-                None => candidate.lines.is_some() || candidate.ring.is_some(),
-            };
-            let picked = match chart {
-                Some(id) => document
-                    .charts
-                    .iter()
-                    .find(|candidate| &candidate.id == id)
-                    .ok_or_else(|| anyhow::anyhow!("no chart has the ID `{id}`"))?,
-                None => document
-                    .charts
-                    .iter()
-                    .find(|candidate| has_playfield(candidate))
-                    .ok_or_else(|| anyhow::anyhow!("no chart has judgment lines or ring notes to draw"))?,
-            };
+            let picked = chart_to_play(document, Some(&id))?;
             let lines = match playfield {
                 Some(PlayfieldArg::Ring) => None,
                 _ => urg_renderer::lines::LineScene::new(picked),
@@ -1265,7 +1247,12 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             } else {
                 output::FileTarget::new(output)?.stage(true)?.publish(svg.as_bytes())?;
             }
-            finish(cli, &diagnostics, report.as_ref(), Some(output.display().to_string()))
+            finish(
+                cli,
+                &loaded.diagnostics,
+                report.as_ref(),
+                Some(output.display().to_string()),
+            )
         }
         Command::Judge {
             input,
@@ -1280,59 +1267,24 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             if end_weight.is_some() && *playfield != Some(PlayfieldArg::Lines) {
                 bail!("--end-weight scores a ring chart played on judgment lines; it needs --playfield lines");
             }
-            let loaded = read.load(input)?;
+            let mut loaded = read.load(input)?;
             run.check_outputs(&loaded, None)?;
             let settings = conversion.settings(None, None)?;
-            let mut diagnostics = loaded.diagnostics.clone();
-            let (mut document, report) = match playfield {
-                Some(playfield) => {
-                    let target = Target::from(*playfield);
-                    let selected = chart
-                        .clone()
-                        .or_else(|| default_converted_chart(&loaded.document, target))
-                        .map(|id| vec![id]);
-                    let mut document = loaded.document.clone();
-                    let mut report = urg_converter::convert_selected_in_place(
-                        &mut document,
-                        target,
-                        &settings.options(),
-                        selected.as_deref(),
-                    )
-                    .context("cannot convert the chart to judge it")?;
-                    report.locate(&loaded.source_map);
-                    (document, Some(report))
-                }
-                None => (loaded.document.clone(), None),
-            };
-            diagnostics.extend(settings.mods().apply(&mut document, Format::Urc)?);
-            let has_playfield = |candidate: &urg_urc::Chart| match playfield {
-                Some(PlayfieldArg::Lines) => candidate.lines.is_some(),
-                Some(PlayfieldArg::Ring) => candidate.ring.is_some(),
-                None => candidate.lines.is_some() || candidate.ring.is_some(),
-            };
-            let picked = match chart {
-                Some(id) => document
-                    .charts
-                    .iter()
-                    .find(|candidate| &candidate.id == id)
-                    .ok_or_else(|| anyhow::anyhow!("no chart has the ID `{id}`"))?,
-                None => document
-                    .charts
-                    .iter()
-                    .find(|candidate| has_playfield(candidate))
-                    .ok_or_else(|| anyhow::anyhow!("no chart has judgment lines or ring notes to judge"))?,
-            };
+            let original = chart_to_play(&loaded.document, chart.as_deref())?;
+            let id = original.id.clone();
+            // Keep the source only for cross-playfield scoring, before conversion or mods change it.
+            let source = playfield
+                .filter(|field| match field {
+                    PlayfieldArg::Lines => original.lines.is_none(),
+                    PlayfieldArg::Ring => original.ring.is_none(),
+                })
+                .map(|_| original.clone());
+            let report = prepare_playfield(&mut loaded, &id, *playfield, &settings)
+                .context("cannot prepare the chart to judge it")?;
+            let picked = chart_to_play(&loaded.document, Some(&id))?;
             let is_lines = playfield.map(|playfield| playfield == PlayfieldArg::Lines);
             let mut outcome = run.judge(picked, is_lines)?;
-            // Only a chart the conversion gave the playfield it is played on has source notes to score by.
-            let source = loaded.document.charts.iter().find(|source| source.id == picked.id);
-            if let (Some(report), Some(source), Some(is_lines)) = (&report, source, is_lines)
-                && (if is_lines {
-                    source.lines.is_none()
-                } else {
-                    source.ring.is_none()
-                })
-            {
+            if let (Some(report), Some(source)) = (&report, &source) {
                 judge::add_source_score(&mut outcome, source, report, *end_weight);
             } else if end_weight.is_some() {
                 bail!("--end-weight needs a ring chart converted to judgment lines");
@@ -1341,7 +1293,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 println!("{}", serde_json::to_string_pretty(&outcome.json)?);
             } else {
                 print!("{}", outcome.text);
-                print_diagnostics(&diagnostics);
+                print_diagnostics(&loaded.diagnostics);
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -1393,6 +1345,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let Adapted {
                 original,
                 report: converted,
+                selected,
             } = adapt(
                 &mut loaded,
                 destination.to,
@@ -1403,7 +1356,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 convert_written_charts(destination.to, false),
             )?;
             let mut diagnostics = std::mem::take(&mut loaded.diagnostics);
-            diagnostics.extend(settings.mods().apply(&mut loaded.document, destination.to)?);
+            diagnostics.extend(
+                settings
+                    .mods()
+                    .apply(&mut loaded.document, destination.to, selected.as_deref())?,
+            );
             if *keep_source && original.is_none() {
                 diagnostics.push(load::source_not_kept());
             }
@@ -1421,7 +1378,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 &loaded.document,
                 *destination,
                 output,
-                chart.clone(),
+                selected,
                 original,
             )?);
             if let (Some(pending), Some((target, report))) = (pending, &converted) {

@@ -8,7 +8,7 @@ import { describe } from "./model.mjs";
 //     {
 //         bytes: Uint8Array,          // the chart file or package
 //         format: "simai",            // optional; detected when missing
-//         chart: "expert",           // optional; chart ID to export when the target holds one chart
+//         chart: "expert",           // optional; limit conversion and export to this difficulty
 //         level: "Song",              // optional; picks a level in an AstroDX package
 //         files: { "track.mp3": Uint8Array },  // optional; resource files picked next to a chart file
 //         // An array of { name, bytes } instead of a path map resolves unique resource basenames.
@@ -117,19 +117,25 @@ function write({ source, info, readDiagnostics }, request) {
     if (request.keepSource && !["pez", "adx"].includes(request.to)) {
         throw new Error("keepSource requires a pez or adx package");
     }
+    const plan = describe(request.to, request.target);
+    let selected = request.chart;
+    if (selected == null && !plan.multiple) {
+        // Conversion can supply the target playfield from either source. Without it, follow the writer.
+        selected = info.charts.find((item) => request.target ? item.lines || item.ring : item[plan.target])?.id;
+    }
     let conversion, converted, written, reports, preview;
     try {
         if (request.target) {
-            conversion = source.convert(request.target, JSON.stringify(request.options ?? {}));
+            conversion = source.convert(request.target, JSON.stringify(request.options ?? {}), selected);
             converted = conversion.takeChart();
         }
         const chart = converted ?? source;
         if (request.to === "urc-archive") {
-            written = chart.pack();
+            written = chart.pack(selected);
         } else if (request.keepSource) {
-            written = chart.exportWithSource(request.to, source, request.chart, request.pezFormat);
+            written = chart.exportWithSource(request.to, source, selected, request.pezFormat);
         } else {
-            written = chart.export(request.to, request.chart, request.pezFormat);
+            written = chart.export(request.to, selected, request.pezFormat);
         }
         const writeDiagnostics = JSON.parse(written.diagnostics);
         const answer = { ok: true, info, readDiagnostics, writeDiagnostics };
@@ -144,7 +150,7 @@ function write({ source, info, readDiagnostics }, request) {
             answer.readback = preview.result;
         }
         answer.bytes = written.takeBytes();
-        return { answer, converted, decoded: preview?.decoded };
+        return { answer, converted, selected, decoded: preview?.decoded };
     } catch (error) {
         preview?.decoded?.free();
         converted?.free();
@@ -262,10 +268,10 @@ export function createSession(urg) {
             }
             if (request.op === "convert") {
                 discard();
-                const { answer, converted, decoded } = write(input, request);
+                const { answer, converted, selected, decoded } = write(input, request);
                 const { chart: checked, field, writtenChart } = answer.readback ?? {};
                 output = {
-                    converted, decoded, target: request.target, chart: request.chart, checked, field, writtenChart,
+                    converted, decoded, target: request.target, chart: selected, checked, field, writtenChart,
                     switchable: Boolean(answer.readback?.timings),
                 };
                 return answer;

@@ -3,22 +3,11 @@
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Output;
 
-use super::{json, path, urg, zip_names};
+use super::{checked, codes, json, path, urg, zip_names};
 
 fn song() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/songs/unary")
-}
-
-fn checked(args: &[&str]) -> Output {
-    let output = urg(args);
-    assert!(
-        output.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    output
 }
 
 fn asset(package: &Path, name: &str) -> std::io::Result<Vec<u8>> {
@@ -139,6 +128,8 @@ fn converting_one_unary_difficulty_reports_only_that_chart() -> std::io::Result<
         "--as-written",
         "--chart",
         "remaster",
+        "--line-sway",
+        "7",
         "--to",
         "pez",
         "-o",
@@ -147,6 +138,8 @@ fn converting_one_unary_difficulty_reports_only_that_chart() -> std::io::Result<
         path(&report),
     ]);
     let remaster_report: serde_json::Value = serde_json::from_slice(&fs::read(&report)?)?;
+    assert_eq!(remaster_report["summary"]["source_objects"], 1022);
+    assert!(!codes(&remaster_report).iter().any(|code| code == "cli.mods.no_lines"));
     let sections = report_sections(&remaster_report);
     assert!(!sections.is_empty());
     assert!(

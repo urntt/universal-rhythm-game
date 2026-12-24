@@ -181,7 +181,7 @@ urntt 为[《Unary》](../../assets/songs/unary/README.md#中文)分别编写了
 
 跨玩法转换方面，`--strategy strict` 会在第一处近似或丢失处停止且不写文件。`best-effort`、`gameplay` 与 `presentation` 都能写出并通过 `validate`。PEZ 的 IN 转为圆环式后得到 932 个目标对象：Tap、Hold 保持可判定，Flick 转为绝赞保护 Tap，相继 Drag 连成星星或 Hold，五条判定线的动画记为丢失并保留在报告中。ADX 各难度转为 PEZ 时，Touch 与 Slide 按[跨玩法转换](conversion.md)近似，Break 以假 Drag 标记，烟花在非表现优先策略下报告丢失。`--chart remaster` 只转换 Re:Master，报告位置均为 `inote_6`；省略 `--chart` 时默认只转换 Basic。`urg frame --playfield` 能为转换后的画面生成 SVG。
 
-Wasm 库能按 `--as-written` 读取两份原包，校验无诊断。将 ADX 转为判定线式再导出 Re:Master 的 PEZ 后，1,770 个判定对象的起止时间与转换结果一致；将 PEZ 转为圆环式再导出 ADX 后得到 932 个判定对象。
+Wasm 库用 `Chart.readAsWritten` 读取两份原包，校验无诊断。CLI 和网页转换器将 ADX 的 Re:Master 转为 PEZ 时，转换报告均统计 1,022 个源对象，位置均为 `inote_6`。CLI 加 `--line-sway 7` 时不会为另外四个难度报告缺少判定线。将 ADX 转为判定线式再导出 Re:Master 的 PEZ 后，1,770 个判定对象的起止时间与转换结果一致；将 PEZ 转为圆环式再导出 ADX 后得到 932 个判定对象。
 
 已知限制：MA2 不保存 `&first` 偏移，写出 Unary 时报告 `ma2.export.offset`，读回后整体提前 2.361 秒。单文件 RPE/PEC/官方谱面/PBC/MA2 不附带音乐和曲绘。官方包装入的谱面本身不含授权字段，`urg credits` 会把授权标为未知。Phira、AstroDX 与 MajdataPlay 的实机游玩仍待验证。
 

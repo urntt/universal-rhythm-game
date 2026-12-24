@@ -174,11 +174,12 @@ function updateOptions() {
     $("scope").hidden = !charts.length;
     const lines = [];
     if (charts.length > 1) {
-        lines.push(native || all
+        lines.push(all
             ? t("导出全部难度。", "All difficulties will be exported.")
             : t("仅导出所选难度。", "Only the selected difficulty will be exported."));
     }
-    if (target && charts.length && charts.every((chart) => chart[target])) {
+    const affected = all ? charts : charts.filter((chart) => chart.id === $("difficulty").value);
+    if (target && affected.length && affected.every((chart) => chart[target])) {
         lines.push(t("沿用已有玩法，映射选项不生效。", "The target playfield exists. Mapping options have no effect."));
     }
     if (packaged && form.elements.keep.checked) {

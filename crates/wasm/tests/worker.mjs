@@ -69,6 +69,7 @@ export function checkWorker(urg, simai, rpe) {
     assert.equal(run({ op: "inspect", chart: "master" }).count, 4);
     fails({ op: "music" }, /No music/);
     const selected = run({ ...convert, chart: "master", pezFormat: "pec" });
+    assert.equal(selected.report.summary.source_objects, 4);
     assert.equal(run(frame).right, undefined);
     assert.equal(run({ ...frame, chart: "master" }).right.field, "lines");
     assert.equal(run({ op: "open", bytes: selected.bytes }).info.charts[0].lines.taps, 4);
@@ -79,6 +80,29 @@ export function checkWorker(urg, simai, rpe) {
     const restored = run({ op: "open", bytes: packaged.bytes });
     assert.ok(restored.readDiagnostics.some((item) => item.code === "urc.source.restored"));
     assert.ok(restored.info.package_levels.includes(restored.info.package_level));
+
+    // The first chart loses its break flag. The second can be converted exactly on its own.
+    const pairBytes = encode("&inote_2=(120){4}1b,E\n&inote_6=(120){4}3,4,E\n");
+    run({ op: "open", bytes: pairBytes });
+    const strict = { strategy: "strict" };
+    const single = { op: "convert", to: "rpe", target: "lines" };
+    fails({ ...single, options: strict }, /strict conversion stopped/);
+    const basic = run(single);
+    assert.equal(basic.report.summary.source_objects, 1);
+    assert.equal(run({ ...frame, chart: "remaster" }).right, undefined);
+    const exact = run({ ...single, chart: "remaster", options: strict, readback: true });
+    assert.equal(exact.report.summary.source_objects, 2);
+    assert.equal(exact.readback.timing.after.judged, 2);
+    fails({ ...single, chart: "unknown", options: strict }, /unknown/);
+    for (const to of ["urc", "urc-archive"]) {
+        const all = run({ ...single, to, readback: { chart: "remaster" } });
+        assert.equal(all.report.summary.source_objects, 3, "readback alone never restricts export");
+        const picked = run({ ...single, to, chart: "remaster", options: strict });
+        assert.equal(picked.report.summary.source_objects, 2);
+        assert.deepEqual(run({ op: "open", bytes: picked.bytes }).info.charts.map((c) => c.id), ["remaster"]);
+        run({ op: "open", bytes: pairBytes });
+        fails({ op: "convert", to, chart: "missing" }, /missing/);
+    }
 
     const lines = urg.Chart.read(rpe);
     const doc = JSON.parse(lines.toUrcJson());

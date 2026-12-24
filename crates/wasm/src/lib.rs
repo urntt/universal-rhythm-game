@@ -1002,7 +1002,29 @@ impl Chart {
     ///
     /// Returns [`ApiError::Conversion`] when a strict conversion meets content it cannot carry over exactly.
     pub fn convert(&self, target: Target, options: &Options) -> Result<(Self, Report), ApiError> {
-        let (document, mut report) = urg_converter::convert_with(self.document(), target, options)?;
+        self.convert_selected(target, options, None)
+    }
+
+    /// Converts only the given difficulty, or all of them for `None`. Other difficulties and resource files
+    /// stay available for preview and source restoration, but do not contribute to the report or strict stops.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Conversion`] for an unknown ID or a failed conversion.
+    pub fn convert_selected(
+        &self,
+        target: Target,
+        options: &Options,
+        chart: Option<String>,
+    ) -> Result<(Self, Report), ApiError> {
+        let mut document = self.document().clone();
+        let mut report = urg_converter::convert_selected_in_place(
+            &mut document,
+            target,
+            options,
+            chart.as_ref().map(std::slice::from_ref),
+        )
+        .map_err(|error| error.with_source_map(&self.source_map))?;
         report.locate(&self.source_map);
         Ok((
             Self {
@@ -2445,8 +2467,8 @@ impl Chart {
         self.files.remove(path).is_some()
     }
 
-    /// Writes the chart in `format`. Simai and RPE write the chart with the ID `chart`, or the first chart with
-    /// the playfield they need; URC writes `urc.json` text.
+    /// Writes only the named chart, or every eligible difficulty that fits in `format` when no ID is given.
+    /// URC writes `urc.json` text.
     ///
     /// `pez` and `adx` write a package archive with the resource files the chart holds, laid out as `urg convert`
     /// lays them out: a Phira package keeps the resource paths, and an AstroDX package puts everything in one
@@ -2505,7 +2527,10 @@ impl Chart {
                 Ok((zip(&entries)?, diagnostics))
             }
             _ => match format.adapter() {
-                None => Ok((package::document_to_json(self.document())?, Vec::new())),
+                None => {
+                    let document = options.urc_document(self.document())?;
+                    Ok((package::document_to_json(&document)?, Vec::new()))
+                }
                 Some(adapter) => {
                     let output = adapter.export(self.document(), &options)?;
                     Ok((output.bytes, output.diagnostics))
@@ -2553,9 +2578,19 @@ impl Chart {
     ///
     /// Returns an error when the document cannot be written as JSON.
     pub fn pack(&self) -> Result<(Vec<u8>, Vec<Diagnostic>), ApiError> {
+        self.pack_selected(None)
+    }
+
+    /// Packs a single difficulty or the entire document, retaining the shared resources in either case.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unknown chart ID or a document that cannot be packaged.
+    pub fn pack_selected(&self, chart: Option<String>) -> Result<(Vec<u8>, Vec<Diagnostic>), ApiError> {
+        let document = ExportOptions { chart }.urc_document(self.document())?;
         let mut archive = Cursor::new(Vec::new());
         let diagnostics = package::pack_with(
-            self.document(),
+            &document,
             |path| {
                 self.files
                     .get(path)

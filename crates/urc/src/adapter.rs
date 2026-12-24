@@ -1,5 +1,6 @@
 //! The interface every chart format adapter implements.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use thiserror::Error;
@@ -65,9 +66,35 @@ pub struct ImportOutput {
 /// Choices for writing a chart file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExportOptions {
-    /// The ID of the chart to write, for formats that hold one chart per file. `None` picks the first chart the
-    /// format can write.
+    /// The ID of the chart to write. Without an ID, multi-chart formats write all eligible charts and
+    /// single-chart formats write the first eligible chart.
     pub chart: Option<String>,
+}
+
+impl ExportOptions {
+    /// Selects the charts for URC JSON and archive writers. A filtered export keeps shared resources,
+    /// extensions and unknown fields. Unlike extracting a chart for a new project, it is a round trip.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnknownChart`] if the requested ID is missing.
+    pub fn urc_document<'a>(&self, document: &'a Document) -> Result<Cow<'a, Document>, FormatError> {
+        let Some(id) = &self.chart else {
+            return Ok(Cow::Borrowed(document));
+        };
+        let chart = document
+            .chart(id)
+            .ok_or_else(|| FormatError::UnknownChart(id.clone()))?;
+        Ok(Cow::Owned(Document {
+            format: (),
+            version: document.version,
+            metadata: document.metadata.clone(),
+            resources: document.resources.clone(),
+            charts: vec![chart.clone()],
+            extensions: document.extensions.clone(),
+            unknown_fields: document.unknown_fields.clone(),
+        }))
+    }
 }
 
 /// The result of writing a chart file.

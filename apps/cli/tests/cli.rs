@@ -7,6 +7,8 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
+#[path = "cli/selection.rs"]
+mod selection;
 #[path = "cli/timing.rs"]
 mod timing;
 #[path = "cli/unary.rs"]
@@ -22,6 +24,16 @@ fn urg(args: &[&str]) -> Output {
         .env_remove("URG_CONFIG")
         .output()
         .expect("the urg binary runs")
+}
+
+fn checked(args: &[&str]) -> Output {
+    let output = urg(args);
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
 }
 
 /// Runs `urg` with `input` on standard input.

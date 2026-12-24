@@ -31,6 +31,8 @@ test("only applicable settings reach the worker", () => {
             assert.equal(result.target, "lines");
             assert.equal(result.chart, undefined);
             assert.deepEqual(conversion({ ...settings, to, field: "" }), { to, name: "song.adx" });
+            assert.equal(conversion({ ...settings, to, all: false }).chart, "expert");
+            assert.equal(conversion({ ...settings, to, field: "", all: false }).chart, "expert");
         }
         assert.equal(result.keepSource, ["pez", "adx"].includes(to) || undefined);
         assert.equal(result.pezFormat, to === "pez" ? "pbc" : undefined);
