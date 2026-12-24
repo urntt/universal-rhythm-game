@@ -566,7 +566,12 @@ fn play_touches(chart: &urg_urc::Chart, rate: f64, limits: urg_gameplay::falling
             }
         })
         .collect();
-    let judge = || TouchJudge::with_limits(chart, rate, limits).expect("a valid rate and windows");
+    let initial = match TouchJudge::with_limits(chart, rate, limits) {
+        Ok(judge) => judge,
+        Err(urg_gameplay::JudgeError::HoldCheckLimit { .. }) => return,
+        Err(error) => panic!("a valid rate and windows: {error}"),
+    };
+    let judge = || initial.clone();
     let run = |updates: &[f64]| {
         let mut judge = judge();
         let mut next = 0;
@@ -593,7 +598,11 @@ fn play_touches(chart: &urg_urc::Chart, rate: f64, limits: urg_gameplay::falling
         "touch judgments do not depend on updates"
     );
     let mut auto = judge();
-    let auto_touches = auto.auto_touches();
+    let auto_touches = match auto.auto_touches() {
+        Ok(touches) => touches,
+        Err(urg_gameplay::JudgeError::AutoTouchLimit { .. } | urg_gameplay::JudgeError::TouchResolution) => return,
+        Err(error) => panic!("auto touches must be finite: {error}"),
+    };
     urg_gameplay::replay::play_touches(&mut auto, &auto_touches).expect("auto touches are in time order");
     assert_eq!(auto.touches_down(), 0, "auto play lifts every touch");
     auto.finish();

@@ -54,6 +54,9 @@ jobs:
         run: |
           cargo build --locked -p urg-cli
           python3 -B tests/player-checks/test_build.py
+      - name: Check the separate fuzz workspace against current APIs
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo check --manifest-path fuzz/Cargo.toml --all-targets --locked
       - name: Benchmarks run once
         if: matrix.os == 'ubuntu-latest'
         # Criterion runs each benchmark a single time under `cargo test`, so the generated charts keep converting.
