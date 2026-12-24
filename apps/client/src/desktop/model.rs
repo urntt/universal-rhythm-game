@@ -14,6 +14,7 @@ use urg_client::stage::Layers;
 use urg_playback::{SAME_BOOKMARK, Unit};
 use urg_urc::PlayfieldKind;
 
+use crate::backups::{Backups, Command as Backup, Task as BackupTask};
 use crate::convert::{Command, Studio};
 use crate::library::{Command as Browse, Event as LibraryEvent, Library};
 use crate::profile::Profile;
@@ -26,6 +27,7 @@ pub enum Page {
     Player,
     Convert,
     Settings,
+    Backups,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +54,7 @@ pub enum Setting {
 pub enum Action {
     Page(Page),
     Convert(Command),
+    Backup(Backup),
     Open,
     Browse(Browse),
     Favorite,
@@ -146,6 +149,7 @@ impl Settings {
 pub struct Model {
     pub profile: Profile,
     pub library: Library,
+    pub backups: Backups,
     pub song: Option<Song>,
     pub settings: Settings,
     pub page: Page,
@@ -181,6 +185,7 @@ impl Model {
         settings.light |= options.light;
         let mut model = Self {
             library: Library::load(&profile)?,
+            backups: Backups::default(),
             profile,
             song: None,
             settings,
@@ -224,6 +229,11 @@ impl Model {
         }
         if let Some(field) = options.view {
             model.song.as_mut().context("a view requires a chart")?.switch(field)?;
+        }
+        if options.settings {
+            model.page = Page::Settings;
+        } else if options.backups {
+            model.page = Page::Backups;
         }
         if model.library.issue {
             model.tell(model.t(
@@ -279,6 +289,10 @@ impl Model {
     }
 
     pub fn open_paths(&mut self, paths: &[PathBuf]) -> Result<()> {
+        anyhow::ensure!(
+            self.backups.task() != Some(BackupTask::Restore),
+            self.t("正在恢复", "Restore in progress")
+        );
         let input = Input::selected(paths)?;
         if self.page == Page::Convert {
             self.studio.select(input, None)
@@ -305,6 +319,7 @@ impl Model {
         self.plan = None;
         self.output = None;
         self.page = Page::Player;
+        self.backups.confirming = false;
         self.notice = None;
         if song.audio.is_none() {
             self.tell(self.t(
@@ -324,6 +339,7 @@ impl Model {
 
     pub fn poll(&mut self) -> bool {
         let mut changed = self.studio.poll();
+        changed |= self.poll_backup();
         let writing = self.library.writing();
         if let Some(result) = self.library.poll() {
             changed = true;
@@ -506,6 +522,10 @@ impl Model {
     }
 
     pub fn apply(&mut self, action: Action, reverse: bool, fraction: Option<f64>) -> Result<()> {
+        if self.backups.task() == Some(BackupTask::Restore) {
+            self.tell(self.t("恢复完成后可继续操作", "Wait for the restore to finish."));
+            return Ok(());
+        }
         let before = self.settings;
         let result = self.perform(action, reverse, fraction);
         if before != self.settings {
@@ -517,13 +537,16 @@ impl Model {
     fn perform(&mut self, action: Action, reverse: bool, fraction: Option<f64>) -> Result<()> {
         match action {
             Action::Convert(command) => return self.convert(command, reverse),
+            Action::Backup(Backup::Apply) => return self.start_backup(BackupTask::Restore, Vec::new()),
+            Action::Backup(command) => return self.backups.change(command),
             Action::Browse(command) => return self.browse(command, reverse),
             Action::Favorite => return self.favorite(),
             Action::Page(mut page) => {
                 if page == Page::Player && self.song.is_none() {
                     page = Page::Library;
                 }
-                if matches!(page, Page::Library | Page::Convert) {
+                self.backups.confirming = false;
+                if matches!(page, Page::Library | Page::Convert | Page::Backups) {
                     self.pause();
                 }
                 if page == Page::Convert && self.studio.input.is_none() && self.song.is_some() {
@@ -684,6 +707,7 @@ impl Model {
             }
             Page::Settings => &mut self.settings_scroll,
             Page::Library => &mut self.library.browser.scroll,
+            Page::Backups => &mut self.backups.scroll,
             _ => return false,
         };
         *scroll = (*scroll + delta).clamp(0.0, limit);

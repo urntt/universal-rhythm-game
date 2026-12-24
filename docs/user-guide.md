@@ -22,14 +22,21 @@
 - **预览。** 空格播放或暂停，`D` 切换同包难度，`V` 切换圆环与下落视图。缺少对应布局时会显示“近似映射”。`F` 切换全屏，窗口失焦时暂停。关闭自动演示不会记录成绩。
 - **时间轴。** 拖动波形定位，`Z` 循环切换缩放倍率。按 `U` 在秒、拍、小节和帧之间切换，用左右键步进，`,` 和 `.` 每次移动一帧（1/60 秒）。按 `End` 停在结尾。依次在两处按 `L` 设置循环，再按一次取消。用 `B` 添加或移除书签，`Shift+B` 跳到下一处。
 - **速度和声音。** `R` 改变播放倍率，默认保持音高。`S` 只改音符流速。按 `M` 打开设置，调节音乐、打击音、正解音和画面偏移。画面偏移只在播放时生效，正值让画面提前。没有音乐也可拖动看谱。
-- **界面。** 用 `Tab` 和 `Shift+Tab` 移动焦点，回车确认，`Esc` 退出全屏、清除焦点或返回。循环选择时可加按 Shift 或用鼠标右键反向调整。在曲库、设置和转换页，Tab 会滚动到屏外的控件。按左右键调整选中值，用滚轮或上下键滚动，`Home` 和 `End` 跳到页首和页尾。语言、明暗主题、帧率上限、垂直同步、性能显示和演示图层都可以调整。
-- **触摸。** 在同一按钮上轻触并松开即可执行操作。上下滑动曲库、设置和转换页，横向拖动滑块或轻触目标值。按住时间轴即可实时定位。操作期间只跟踪第一根手指。
+- **界面。** 用 `Tab` 和 `Shift+Tab` 移动焦点，回车确认，`Esc` 退出全屏、清除焦点或返回。循环选择时可加按 Shift 或用鼠标右键反向调整。在曲库、设置、备份和转换页，Tab 会滚动到屏外的控件。按左右键调整选中值，用滚轮或上下键滚动，`Home` 和 `End` 跳到页首和页尾。语言、明暗主题、帧率上限、垂直同步、性能显示和演示图层都可以调整。
+- **触摸。** 在同一按钮上轻触并松开即可执行操作。上下滑动曲库、设置、备份和转换页，横向拖动滑块或轻触目标值。按住时间轴即可实时定位。操作期间只跟踪第一根手指。
 
 命令行可传入文件或用 `--demo adx`、`--demo pez` 打开内置谱包。用 `--chart` 指定难度 ID 覆盖上次的选择，`--view ring` 或 `--view lines` 选择视图，`--at` 指定歌曲秒数。`--snapshot` 后跟一个新 PNG 路径时只渲染一帧。可用 `--width`、`--height` 设置尺寸。若图形设备不可用，可尝试 `--software`，需要操作系统提供软件适配器。
 
 桌面端在上次调整约 0.35 秒后自动保存语言、主题、声音、偏移、播放倍率、流速、步进单位和显示选项。默认位置是系统本地应用数据目录下的 `UniversalRhythmGame/settings.json`。也可用 `--data-dir <目录>` 指定数据目录，`--portable` 使用程序旁的 `data/`，`--temporary` 不读取或写入本地配置。这三个选项互斥。`--light` 和 `--language` 只覆盖本次启动的主题和语言，之后在设置里手动更改对应选项才会保存。
 
-`--snapshot` 默认使用独立设置。显式提供 `--data-dir` 或 `--portable` 时只读该配置。设置损坏、版本不兼容或被另一窗口修改时，程序会提示并保留原文件。关闭其他窗口，备份原配置并修正后重新启动，或用新的数据目录。此阶段书签仅在当前预览有效，背景视频和收藏可先用下方网页端。
+`--snapshot` 默认使用独立设置。显式提供 `--data-dir` 或 `--portable` 时只读该配置。设置损坏、版本不兼容或被另一窗口修改时，程序会提示并保留原文件。关闭其他窗口，备份原配置并修正后重新启动，或用新的数据目录。背景视频可先用下方网页端。
+
+### 桌面离线备份
+
+1. 在设置页点“备份”或按 `B`，也可用 `--backups` 直接启动。需要可写的数据目录。选择曲库、谱包原件和偏好设置中的一项或多项，点“新建备份”并给 ZIP 选一个新文件名。仅在本机预览过的文件需要自行保管。备份未加密，请妥善保存。
+2. 点“读取备份”，一次选中完整包和该次恢复所需的所有后续增量包，顺序不限。缺包或出现分支时请重新选择同一条链。要继续备份，选择这次有变动的类别，点“保存增量”。增量依赖以前的包，不能单独恢复。需要增加完整包中没有的类别时，请新建完整备份。
+3. 恢复前核对新增和已有谱包数、书签数、需要补齐原件的谱包及文件大小。重复谱包会合并收藏和书签，同位置的书签标签、访问记录和已选难度以本机为准。设置默认不勾选，勾选后会替换本机偏好。点“恢复”后再点“确认恢复”，或按 `Esc` 取消。
+4. 曲库与原件可以分两次恢复。缺少原件时重新选择相同文件，或再从包含原件的备份恢复。文件或曲库在预览后发生变化时请重新读取。若提示曲库已合并但设置未保存，请先处理设置冲突，然后单独恢复设置。
 
 ### 桌面转换页
 
@@ -764,14 +771,21 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 - **Preview.** Press Space to play or pause, `D` to change difficulty within a package and `V` to switch between ring and falling views. A generated layout is marked “Approximate”. Press `F` for fullscreen. Losing window focus pauses playback. Turning off the demo does not record scores.
 - **Timeline.** Drag the waveform to seek. Press `Z` to cycle zoom levels. Use `U` to select seconds, beats, bars or frames, then step with Left and Right. Each press of `,` or `.` steps one frame (1/60 second). `End` stops at the end. Press `L` twice to set a loop and again to clear it. Press `B` to add or remove a bookmark and `Shift+B` to jump to the next one.
 - **Speed and sound.** `R` changes playback rate, keeping pitch by default. `S` only changes note scroll speed. Press `M` to adjust music, hits, timing guide and visual offset. The offset applies during playback only. Positive values advance the picture. You can still seek without music.
-- **Interface.** Use `Tab` and `Shift+Tab` to move focus, Enter to confirm and `Esc` to leave fullscreen, clear focus or go back. Hold Shift or right-click to cycle choices in reverse. In Library, Settings and Convert, Tab scrolls offscreen controls into view. Use Left and Right to adjust a value, the wheel or Up and Down to scroll, and `Home` or `End` to jump to the top or bottom. Settings include language, light and dark themes, frame cap, VSync, performance display and demo layers.
-- **Touch.** Tap and release on the same button to activate it. Swipe vertically in Library, Settings and Convert, drag sliders horizontally or tap a value. Touch the timeline to scrub immediately. Only the first finger controls the gesture.
+- **Interface.** Use `Tab` and `Shift+Tab` to move focus, Enter to confirm and `Esc` to leave fullscreen, clear focus or go back. Hold Shift or right-click to cycle choices in reverse. In Library, Settings, Backups and Convert, Tab scrolls offscreen controls into view. Use Left and Right to adjust a value, the wheel or Up and Down to scroll, and `Home` or `End` to jump to the top or bottom. Settings include language, light and dark themes, frame cap, VSync, performance display and demo layers.
+- **Touch.** Tap and release on the same button to activate it. Swipe vertically in Library, Settings, Backups and Convert, drag sliders horizontally or tap a value. Touch the timeline to scrub immediately. Only the first finger controls the gesture.
 
 Pass local files or use `--demo adx` or `--demo pez` for a built-in package. Use `--chart` to override the last selection with a chart ID, `--view ring` or `--view lines` to select the layout and `--at` to set the initial song time in seconds. Pass `--snapshot` with a new PNG path to render one frame. Set the dimensions with `--width` and `--height`. If the graphics device is unavailable, try `--software` on a system with a software adapter.
 
 The desktop player saves language, theme, sound, offset, rate, note speed, step unit and display choices about 0.35 seconds after your last change. The default file is `UniversalRhythmGame/settings.json` in the system's local application data directory. Use `--data-dir <folder>` to select a data folder, `--portable` for `data/` alongside the executable, or `--temporary` to skip reading and writing a profile. These three options are mutually exclusive. `--light` and `--language` only override the current launch unless you then change the corresponding preference in Settings.
 
-`--snapshot` uses isolated settings by default. Explicit `--data-dir` or `--portable` options open that profile read-only. If settings are corrupt, incompatible or changed by another window, the player warns you and keeps the existing file. Close other windows, back up and correct the file before restarting, or use a fresh data folder. Bookmarks currently last for the open preview. Use the web player below for background video and favorites.
+`--snapshot` uses isolated settings by default. Explicit `--data-dir` or `--portable` options open that profile read-only. If settings are corrupt, incompatible or changed by another window, the player warns you and keeps the existing file. Close other windows, back up and correct the file before restarting, or use a fresh data folder. Use the web player below for background video.
+
+### Desktop offline backups
+
+1. In Settings, choose Backups or press `B`. You can also start with `--backups`. Use a writable data folder. Select one or more of Library, Originals and Preferences, then choose Save backup and a new ZIP filename. Keep your own copies of files you only previewed. Store backups securely. They are unencrypted.
+2. Choose Inspect backup and select the full archive and all increments up to the desired point together, in any order. If a link is missing or the history forks, select one complete chain. To continue backing up, select the categories changed on this device and choose Increment. Keep the earlier files. Each increment depends on them. To add a category missing from the full archive, start a new full backup.
+3. Review the new and existing package counts, bookmarks, missing packages and file sizes. For matches, the player combines favorites and bookmarks and keeps local labels at matching positions, visit history and difficulty choices. Preferences start unchecked. Selecting them replaces local preferences. Choose Restore, then Confirm restore, or press `Esc` to cancel.
+4. You can restore the index and originals separately. Reselect identical files or restore originals from an archive containing them. Inspect again if the files or library change after preview. If the library merged but settings could not be saved, resolve the conflict first, then restore preferences alone.
 
 ### Desktop conversion page
 

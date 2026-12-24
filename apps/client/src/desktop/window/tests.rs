@@ -305,3 +305,20 @@ fn leaving_search_and_history_confirmation_restores_normal_navigation() -> Resul
     assert_eq!(app.model.page, Page::Convert);
     Ok(())
 }
+
+#[test]
+fn backup_shortcut_and_focus_loss_do_not_leave_restore_armed() -> Result<()> {
+    let mut app = settings()?;
+    app.key(KeyCode::KeyB, false);
+    assert_eq!(app.model.page, Page::Backups);
+    app.model.backups.confirming = true;
+    app.key(KeyCode::Escape, false);
+    assert!(!app.model.backups.confirming);
+    assert_eq!(app.model.page, Page::Backups);
+    app.model.backups.confirming = true;
+    app.interrupted();
+    assert!(!app.model.backups.confirming);
+    app.key(KeyCode::Escape, false);
+    assert_eq!(app.model.page, Page::Settings);
+    Ok(())
+}

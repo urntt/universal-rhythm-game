@@ -16,6 +16,7 @@ use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
 use self::finger::{Event, Finger};
+use crate::backups::{Command as Backup, Task as BackupTask};
 use crate::convert::Command;
 use crate::gpu::Screen;
 use crate::keys;
@@ -171,7 +172,46 @@ impl App {
         }
     }
 
+    fn backup_dialog(&mut self, command: Backup) {
+        if self.model.backups.task().is_some() {
+            return;
+        }
+        let picker = rfd::FileDialog::new().add_filter("URG backup", &["zip"]);
+        let (task, paths) = if command == Backup::Inspect {
+            let title = self
+                .model
+                .t("选择完整备份及后续增量", "Select the full backup and its increments");
+            let Some(paths) = picker.set_title(title).pick_files() else {
+                return;
+            };
+            (BackupTask::Inspect, paths)
+        } else {
+            let incremental = command == Backup::Increment;
+            let task = if incremental {
+                BackupTask::Increment
+            } else {
+                BackupTask::Export
+            };
+            let title = self.model.t("备份另存为新文件", "Save backup as a new file");
+            let name = if incremental {
+                "urg-increment.zip"
+            } else {
+                "urg-backup.zip"
+            };
+            let Some(path) = picker.set_title(title).set_file_name(name).save_file() else {
+                return;
+            };
+            (task, vec![path])
+        };
+        if let Err(error) = self.model.start_backup(task, paths) {
+            self.model.tell(error.to_string());
+        }
+    }
+
     fn dispatch(&mut self, action: Action, reverse: bool, fraction: Option<f64>) {
+        if self.model.backups.task() == Some(BackupTask::Restore) {
+            return;
+        }
         let page = self.model.page;
         if !matches!(action, Action::Browse(Browse::Confirm)) {
             self.blur_search();
@@ -186,6 +226,9 @@ impl App {
                 {
                     self.model.tell(format!("{title} · {error}"));
                 }
+            }
+            Action::Backup(command @ (Backup::Inspect | Backup::Export | Backup::Increment)) => {
+                self.backup_dialog(command);
             }
             Action::Open => {
                 self.model.pause();
@@ -332,7 +375,10 @@ impl App {
                 self.redraw();
             }
             KeyCode::Escape => {
-                if self.model.library.browser.confirming {
+                if self.model.backups.confirming {
+                    self.model.backups.confirming = false;
+                    self.redraw();
+                } else if self.model.library.browser.confirming {
                     self.blur_search();
                     self.redraw();
                 } else if self.screen.as_ref().is_some_and(|s| s.window.fullscreen().is_some()) {
@@ -340,10 +386,10 @@ impl App {
                 } else if self.ui.focus.take().is_some() {
                     self.redraw();
                 } else if page != Page::Library {
-                    let back = if page == Page::Player {
-                        Page::Library
-                    } else {
-                        Page::Player
+                    let back = match page {
+                        Page::Player => Page::Library,
+                        Page::Backups => Page::Settings,
+                        _ => Page::Player,
                     };
                     self.dispatch(Action::Page(back), false, None);
                 }
@@ -435,6 +481,7 @@ impl App {
     }
 
     fn interrupted(&mut self) {
+        self.model.backups.confirming = false;
         self.blur_search();
         self.model.pause();
         self.modifiers = ModifiersState::empty();
@@ -462,7 +509,9 @@ impl ApplicationHandler for App {
             return;
         };
         match event {
-            WindowEvent::CloseRequested if self.model.studio.writing() || self.model.library.writing() => {
+            WindowEvent::CloseRequested
+                if self.model.studio.writing() || self.model.library.writing() || self.model.backups.writing() =>
+            {
                 self.model
                     .tell(self.model.t("写入完成后再关闭", "Finish saving before closing."));
                 self.redraw();
@@ -552,7 +601,13 @@ impl ApplicationHandler for App {
             }
         }
         let page = self.model.page;
+        let vsync = self.model.settings.vsync;
         if self.model.poll() {
+            if let Some(screen) = &mut self.screen
+                && vsync != self.model.settings.vsync
+            {
+                screen.vsync(self.model.settings.vsync);
+            }
             if page != self.model.page {
                 self.ui.focus = None;
                 self.cancel_input();
@@ -565,6 +620,7 @@ impl ApplicationHandler for App {
             before(time);
         }
         if self.model.studio.task().is_some()
+            || self.model.backups.task().is_some()
             || self.model.library.busy()
             || self.model.song.as_ref().is_some_and(|s| s.scanning())
         {

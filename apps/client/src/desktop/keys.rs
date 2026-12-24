@@ -49,6 +49,7 @@ pub fn shortcut(
         Enter | NumpadEnter => focus?,
         Space if focus.is_some() && !matches!(focus, Some(Action::Seek)) => focus?,
         KeyM if page != Page::Settings => Action::Page(Page::Settings),
+        KeyB if page == Page::Settings => Action::Page(Page::Backups),
         KeyC if page != Page::Convert => Action::Page(Page::Convert),
         _ if page != Page::Player => return None,
         Space => Action::Toggle,

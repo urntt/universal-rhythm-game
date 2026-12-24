@@ -1,0 +1,313 @@
+//! Cross the application boundary with real SQLite, profile files, ZIP archives and the worker.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use clap::Parser;
+use tempfile::tempdir;
+
+use super::*;
+use crate::Options;
+use crate::model::{Action, Model, Page, Setting};
+use crate::ui::Ui;
+
+fn load(path: &Path) -> Result<Model> {
+    let mut options = Options::try_parse_from(["urg-player", "--language", "en", "--backups"])?;
+    options.data_dir = Some(path.to_owned());
+    let model = Model::load(&options)?;
+    assert_eq!(model.page, Page::Backups);
+    Ok(model)
+}
+
+fn drain(model: &mut Model) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while model.library.busy() || model.backups.task().is_some() {
+        model.poll();
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+}
+
+fn run(model: &mut Model, task: Task, files: &[&Path]) -> Result<()> {
+    model.start_backup(task, files.iter().map(|path| path.to_path_buf()).collect())?;
+    if task != Task::Inspect {
+        assert!(model.backups.writing());
+    }
+    drain(model);
+    ensure!(model.backups.error.is_none(), "{:?}", model.backups.error);
+    ensure!(model.backups.success.is_some());
+    Ok(())
+}
+
+fn command(model: &mut Model, command: Command) -> Result<()> {
+    model.apply(Action::Backup(command), false, None)
+}
+
+fn restore(model: &mut Model) -> Result<()> {
+    command(model, Command::Arm)?;
+    command(model, Command::Apply)?;
+    drain(model);
+    ensure!(model.backups.error.is_none(), "{:?}", model.backups.error);
+    assert_eq!(model.backups.depth(), 0);
+    Ok(())
+}
+
+fn full(root: &Path) -> Result<(Model, PathBuf)> {
+    let path = root.join("maidata.txt");
+    std::fs::write(&path, b"&title=Orbit\n&artist=Local\n&inote_5=(120){4}1,2,E\n")?;
+    let mut model = load(&root.join("from"))?;
+    model.open_paths(&[path])?;
+    model.apply(Action::Mark, false, None)?;
+    model.apply(Action::Favorite, false, None)?;
+    drain(&mut model);
+    assert!(model.library.favorite());
+    model.apply(Action::Page(Page::Backups), false, None)?;
+    model.apply(Action::Adjust(Setting::Theme), false, None)?;
+    assert!(model.settings.light);
+    let zip = root.join("full.zip");
+    run(&mut model, Task::Export, &[&zip])?;
+    Ok((model, zip))
+}
+
+#[test]
+fn incremental_round_trip_reuses_the_full_original_and_requires_settings_opt_in() -> Result<()> {
+    let temp = tempdir()?;
+    let root = temp.path();
+    let (mut source, zip) = full(root)?;
+    let delta = root.join("delta.zip");
+    source.apply(Action::Seek, false, Some(0.75))?;
+    source.apply(Action::Mark, false, None)?;
+    run(&mut source, Task::Inspect, &[&zip])?;
+    assert_eq!(source.backups.summary.matched, 1);
+    assert_eq!(source.backups.summary.bookmarks, 0);
+    run(&mut source, Task::Increment, &[&delta])?;
+    let mut dest = load(&root.join("to"))?;
+    run(&mut dest, Task::Inspect, &[&delta, &zip])?;
+    assert_eq!(dest.backups.depth(), 2);
+    assert!(!dest.backups.selected.settings);
+    assert_eq!(dest.backups.summary.bookmarks, 2);
+    assert_eq!(dest.backups.summary.added, 1);
+    assert_eq!(dest.backups.summary.originals, 1);
+    assert!(command(&mut dest, Command::Apply).is_err());
+    command(&mut dest, Command::Arm)?;
+    command(&mut dest, Command::Cancel)?;
+    assert!(!dest.backups.confirming);
+    assert!(command(&mut dest, Command::Apply).is_err());
+    restore(&mut dest)?;
+    assert!(!dest.settings.light);
+    let store = dest.library.backend().context("store")?;
+    let entries = store.load()?;
+    assert_eq!(entries, source.library.backend().context("store")?.load()?);
+    assert_eq!(store.reopen(&entries[0])?.package()?, entries[0].package);
+    run(&mut dest, Task::Inspect, &[&zip, &delta])?;
+    assert_eq!(dest.backups.summary.matched, 1);
+    assert_eq!(dest.backups.summary.bookmarks, 0);
+    command(&mut dest, Command::Settings)?;
+    restore(&mut dest)?;
+    assert!(dest.settings.light);
+    assert!(load(&root.join("to"))?.settings.light);
+    assert_eq!(store.load()?, entries);
+    Ok(())
+}
+
+#[test]
+fn restoring_library_and_originals_in_either_order_reconnects_verified_files() -> Result<()> {
+    let root = tempdir()?;
+    let (_, zip) = full(root.path())?;
+    for library_first in [true, false] {
+        let path = root.path().join(if library_first { "index" } else { "charts" });
+        let mut dest = load(&path)?;
+        let store = dest.library.backend().context("store")?;
+        for (i, index) in [library_first, !library_first].into_iter().enumerate() {
+            run(&mut dest, Task::Inspect, &[&zip])?;
+            command(&mut dest, if index { Command::Originals } else { Command::Library })?;
+            assert_eq!(dest.backups.summary.missing, usize::from(index && i == 0));
+            restore(&mut dest)?;
+            if i == 0 {
+                assert_eq!(store.load()?.len(), usize::from(index));
+                assert_eq!(path.join("originals").exists(), !index);
+            }
+        }
+        let entries = store.load()?;
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].managed);
+        assert!(store.reopen(&entries[0]).is_ok());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_failed_save_keeps_the_previous_archive_and_inspected_chain() -> Result<()> {
+    let root = tempdir()?;
+    let (mut model, zip) = full(root.path())?;
+    let original = std::fs::read(&zip)?;
+    run(&mut model, Task::Inspect, &[&zip])?;
+    model.start_backup(Task::Increment, vec![zip.clone()])?;
+    drain(&mut model);
+    assert!(model.backups.error.is_some());
+    assert_eq!(model.backups.depth(), 1);
+    assert_eq!(std::fs::read(&zip)?, original);
+    let delta = root.path().join("delta.zip");
+    run(&mut model, Task::Increment, &[&delta])?;
+    assert_eq!(model.backups.depth(), 0);
+    model.start_backup(Task::Inspect, vec![delta])?;
+    drain(&mut model);
+    assert!(model.backups.error.is_some());
+    assert_eq!(model.backups.depth(), 0);
+    Ok(())
+}
+
+#[test]
+fn tampered_archive_or_concurrent_catalog_write_does_not_publish_staged_content() -> Result<()> {
+    let root = tempdir()?;
+    let (_, zip) = full(root.path())?;
+    for tamper in [false, true] {
+        let path = root.path().join(if tamper { "file" } else { "db" });
+        let mut model = load(&path)?;
+        let store = model.library.backend().context("store")?;
+        run(&mut model, Task::Inspect, &[&zip])?;
+        if tamper {
+            let mut bytes = std::fs::read(&zip)?;
+            let pos = bytes
+                .windows(6)
+                .position(|w| w == b"&title")
+                .context("stored original")?;
+            bytes[pos] = b'x';
+            std::fs::write(&zip, bytes)?;
+        } else {
+            load(&path)?.open_paths(&[root.path().join("maidata.txt")])?;
+        }
+        let before = store.load()?;
+        command(&mut model, Command::Arm)?;
+        command(&mut model, Command::Apply)?;
+        drain(&mut model);
+        assert!(model.backups.error.is_some());
+        assert_eq!(store.load()?, before);
+        let dir = path.join("originals");
+        assert!(!dir.exists() || dir.read_dir()?.count() == 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn settings_only_backup_needs_an_explicit_choice_and_rejects_a_stale_profile() -> Result<()> {
+    let root = tempdir()?;
+    let mut source = load(&root.path().join("from"))?;
+    source.apply(Action::Adjust(Setting::Theme), false, None)?;
+    command(&mut source, Command::Library)?;
+    command(&mut source, Command::Originals)?;
+    let zip = root.path().join("settings.zip");
+    run(&mut source, Task::Export, &[&zip])?;
+    let to = root.path().join("to");
+    let mut target = load(&to)?;
+    run(&mut target, Task::Inspect, &[&zip])?;
+    assert!(!target.backups.selected.any());
+    assert!(command(&mut target, Command::Arm).is_err());
+    assert!(command(&mut target, Command::Library).is_err());
+    command(&mut target, Command::Settings)?;
+    command(&mut target, Command::Arm)?;
+    let mut other = load(&to)?;
+    other.apply(Action::Adjust(Setting::Monitor), false, None)?;
+    assert_eq!(other.profile.flush(), Ok(()));
+    assert!(command(&mut target, Command::Apply).is_err());
+    assert!(!load(&to)?.settings.light);
+    assert_eq!(load(&to)?.settings.monitor, other.settings.monitor);
+    let mut current = load(&to)?;
+    run(&mut current, Task::Inspect, &[&zip])?;
+    command(&mut current, Command::Settings)?;
+    restore(&mut current)?;
+    assert!(current.settings.light);
+    assert!(!to.join("library.sqlite3").exists());
+    Ok(())
+}
+
+#[test]
+fn small_window_tab_and_double_click_cannot_skip_restore_confirmation() -> Result<()> {
+    let root = tempdir()?;
+    let (_, zip) = full(root.path())?;
+    let mut model = load(&root.path().join("to"))?;
+    run(&mut model, Task::Inspect, &[&zip])?;
+    let mut ui = Ui::default();
+    for size in [[320.0, 280.0], [390.0, 844.0], [1280.0, 800.0]] {
+        ui.render(&mut model, size)?;
+        let mut visited = Vec::new();
+        for _ in 0..25 {
+            ui.tab(false);
+            ui.render(&mut model, size)?;
+            let action = ui.focus.context("missing focus")?;
+            if visited.contains(&action) {
+                break;
+            }
+            visited.push(action);
+            assert!(ui.hits.iter().any(|hit| hit.action == action));
+        }
+        for action in [
+            Command::Library,
+            Command::Originals,
+            Command::Settings,
+            Command::Increment,
+            Command::Arm,
+        ] {
+            assert!(visited.contains(&Action::Backup(action)), "{action:?}");
+        }
+        let trigger = ui
+            .hits
+            .iter()
+            .find(|h| h.action == Action::Backup(Command::Arm))
+            .context("restore")?
+            .area;
+        ui.focus = None;
+        command(&mut model, Command::Arm)?;
+        ui.render(&mut model, size)?;
+        let next = ui.hit([trigger.cx(), trigger.cy()]).map(|hit| hit.action);
+        assert_ne!(next, Some(Action::Backup(Command::Apply)));
+        command(&mut model, Command::Cancel)?;
+        ui.render(&mut model, size)?;
+        assert!(!model.backups.confirming);
+    }
+    Ok(())
+}
+
+#[test]
+fn library_only_increment_rejects_a_broken_original_that_would_be_carried_forward() -> Result<()> {
+    let root = tempdir()?;
+    let (mut model, zip) = full(root.path())?;
+    run(&mut model, Task::Inspect, &[&zip])?;
+    command(&mut model, Command::Originals)?;
+    let mut bytes = std::fs::read(&zip)?;
+    let pos = bytes
+        .windows(6)
+        .position(|w| w == b"&title")
+        .context("stored original")?;
+    bytes[pos] = b'x';
+    std::fs::write(&zip, bytes)?;
+    let delta = root.path().join("unsafe.zip");
+    model.start_backup(Task::Increment, vec![delta.clone()])?;
+    drain(&mut model);
+    assert!(model.backups.error.is_some());
+    assert!(!delta.exists());
+    Ok(())
+}
+
+#[test]
+fn settings_conflict_after_index_commit_reports_both_outcomes() -> Result<()> {
+    let root = tempdir()?;
+    let (_, zip) = full(root.path())?;
+    let to = root.path().join("to");
+    let mut target = load(&to)?;
+    run(&mut target, Task::Inspect, &[&zip])?;
+    command(&mut target, Command::Settings)?;
+    command(&mut target, Command::Arm)?;
+    command(&mut target, Command::Apply)?;
+    let mut other = load(&to)?;
+    other.apply(Action::Adjust(Setting::Monitor), false, None)?;
+    assert_eq!(other.profile.flush(), Ok(()));
+    drain(&mut target);
+    let message = target.backups.error.context("conflict")?;
+    assert!(message.contains("Library merged") && message.contains("Settings changed"));
+    let current = load(&to)?;
+    assert_eq!(current.settings.monitor, other.settings.monitor);
+    assert!(!current.settings.light);
+    assert_eq!(current.library.backend().context("store")?.load()?.len(), 1);
+    Ok(())
+}

@@ -1,5 +1,6 @@
 //! Native desktop entry point for the URG player.
 
+mod backups;
 mod convert;
 mod draw;
 mod font;
@@ -81,6 +82,9 @@ struct Options {
     /// Start on the preferences screen.
     #[arg(long)]
     settings: bool,
+    /// Start on the offline backup page.
+    #[arg(long, conflicts_with_all = ["settings", "convert"])]
+    backups: bool,
     /// Use light window colors.
     #[arg(long)]
     light: bool,
@@ -99,9 +103,6 @@ fn main() -> anyhow::Result<()> {
     let options = Options::parse();
     anyhow::ensure!(options.at.is_none_or(f64::is_finite), "invalid initial song position");
     let mut model = model::Model::load(&options)?;
-    if options.settings {
-        model.page = model::Page::Settings;
-    }
     let size = [options.width, options.height];
     if let Some(path) = &options.snapshot {
         let mut ui = ui::Ui::default();

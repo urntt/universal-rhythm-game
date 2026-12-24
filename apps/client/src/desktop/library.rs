@@ -11,7 +11,7 @@ use urg_library::local::{Entry, Package};
 use urg_playback::{Bookmarks, SAME_BOOKMARK};
 
 pub use browse::{Browser, Command, Filter, Order};
-use store::Store;
+pub(crate) use store::Store;
 
 use crate::Sample;
 use crate::profile::Profile;
@@ -94,6 +94,25 @@ impl Library {
 
     pub fn temporary(&self) -> bool {
         self.store.is_none()
+    }
+
+    pub fn backend(&self) -> Option<Store> {
+        self.store.clone()
+    }
+
+    pub fn restored(&mut self, entries: Vec<Entry>, song: Option<&mut Song>) -> Result<()> {
+        self.replace(entries);
+        if let Some(active) = &mut self.active
+            && let Some(entry) = self.entries.iter().find(|entry| entry.card.id == active.card.id)
+        {
+            let selected = active.selected.clone();
+            active.clone_from(entry);
+            active.selected = selected;
+            if let Some(song) = song {
+                *song.player.bookmarks_mut() = active.bookmarks()?;
+            }
+        }
+        Ok(())
     }
 
     pub fn busy(&self) -> bool {

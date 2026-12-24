@@ -22,22 +22,29 @@ impl Ui {
             800,
             Align::Left,
         );
-        let status = model.profile.status(model.settings.language);
-        self.scene.label(
-            Rect::new(left + 115.0, y + 2.0, 110.0, 42.0),
-            status,
-            12.0,
-            if model.profile.issue().is_some() {
-                c.accent
-            } else {
-                c.muted
-            },
-            550,
-            Align::Left,
-        );
-        if area.w >= 620.0 {
+        let backup = Rect::new(left + width - 92.0, y + 3.0, 92.0, 36.0);
+        self.scene.panel(backup, 10.0, Paint::hex(c.raised));
+        self.scene
+            .label(backup, model.t("备份", "Backups"), 14.0, c.text, 650, Align::Center);
+        self.bind(backup, Action::Page(Page::Backups));
+        if width >= 316.0 {
+            let status = model.profile.status(model.settings.language);
             self.scene.label(
-                Rect::new(left, y, width, 42.0),
+                Rect::new(left + 115.0, y + 2.0, 110.0, 42.0),
+                status,
+                12.0,
+                if model.profile.issue().is_some() {
+                    c.accent
+                } else {
+                    c.muted
+                },
+                550,
+                Align::Left,
+            );
+        }
+        if width >= 580.0 {
+            self.scene.label(
+                Rect::new(left + 226.0, y, width - 336.0, 42.0),
                 model.sound_status(),
                 12.0,
                 c.muted,

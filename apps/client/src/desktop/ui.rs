@@ -1,5 +1,6 @@
 //! Responsive window layout. All dimensions below are logical pixels.
 
+mod backups;
 mod controls;
 mod convert;
 mod library;
@@ -126,6 +127,7 @@ impl Ui {
                 self.controls(model, footer);
             }
             Page::Settings => self.settings(model, body),
+            Page::Backups => self.backups(model, body),
             Page::Convert => self.convert(model, body),
         }
         if let Some((message, _)) = &model.notice {
@@ -335,4 +337,46 @@ fn panels([width, height]: [f32; 2], player: bool) -> Result<[Rect; 3]> {
         );
     }
     Ok(rects)
+}
+
+fn wrap(value: &str, width: f32) -> Vec<String> {
+    let limit = (width / 7.9).max(4.0) as usize;
+    // Prefer spaces between words. Long paths and CJK runs still wrap by
+    // character. Keep the original text in the exported report.
+    let size = |ch: char| if ch.is_ascii() { 1 } else { 2 };
+    let mut line = String::new();
+    let mut used = 0;
+    let mut out = Vec::new();
+    for word in value.split_whitespace() {
+        let length: usize = word.chars().map(size).take(limit + 1).sum();
+        if used != 0 && used + 1 + length > limit && length <= limit {
+            if out.len() == 3 {
+                line.push('…');
+                break;
+            }
+            out.push(std::mem::take(&mut line));
+            used = 0;
+        }
+        if used != 0 && used < limit {
+            line.push(' ');
+            used += 1;
+        }
+        for ch in word.chars().filter(|ch| !ch.is_control()) {
+            if used + size(ch) > limit {
+                if out.len() == 3 {
+                    line.push('…');
+                    out.push(line);
+                    return out;
+                }
+                out.push(std::mem::take(&mut line));
+                used = 0;
+            }
+            line.push(ch);
+            used += size(ch);
+        }
+    }
+    if !line.is_empty() {
+        out.push(line);
+    }
+    out
 }

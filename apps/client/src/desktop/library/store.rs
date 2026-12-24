@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
-use tempfile::NamedTempFile;
-use urg_client::backup::{MAX_RECORD, encode_entry};
+use tempfile::{NamedTempFile, TempPath};
+use urg_client::backup::{MAX_RECORD, Original, encode_entry};
 use urg_library::local::{Entry, File, Package};
 use urg_wasm::Format;
 
@@ -22,8 +22,13 @@ const APPLICATION_ID: i32 = i32::from_be_bytes(*b"URG3");
 const VERSION: i32 = 1;
 
 #[derive(Clone)]
-pub(super) struct Store {
+pub(crate) struct Store {
     root: PathBuf,
+}
+
+pub(crate) struct Staged {
+    original: File,
+    path: TempPath,
 }
 
 impl Store {
@@ -124,30 +129,92 @@ impl Store {
         encode_entry(entry)?;
         let files: BTreeMap<_, _> = input.files().collect();
         ensure!(files.len() == entry.package.files.len(), "file selection changed");
-        let dir = self.object_dir(true)?;
+        let mut staged = Vec::new();
         for file in &entry.package.files {
             let bytes = files.get(file.name.as_str()).context("missing original")?;
             ensure!(file.matches(bytes), "original has changed");
-            let path = dir.join(&file.hash);
-            if path.try_exists()? {
-                read_original(&dir, file)?;
-                continue;
-            }
-            let mut temp = NamedTempFile::new_in(&dir)?;
-            temp.write_all(bytes)?;
-            temp.as_file().sync_all()?;
-            if let Err(e) = temp.persist_noclobber(&path) {
-                if e.error.kind() != std::io::ErrorKind::AlreadyExists {
-                    return Err(e.error.into());
-                }
-                read_original(&dir, file)?;
+            if let Some(file) = self.stage(file, bytes)? {
+                staged.push(file);
             }
         }
+        self.publish(staged)?;
         self.change(entry, |saved| {
             saved.managed = true;
             saved.card.favorite = true;
             Ok(())
         })
+    }
+
+    fn stage(&self, file: &File, bytes: &[u8]) -> Result<Option<Staged>> {
+        let dir = self.object_dir(true)?;
+        let path = dir.join(&file.hash);
+        if path.try_exists()? {
+            read_original(&dir, file)?;
+            return Ok(None);
+        }
+        let mut temp = NamedTempFile::new_in(&dir)?;
+        temp.write_all(bytes)?;
+        temp.as_file().sync_all()?;
+        // Close the handle now. A large collection can contain more objects than the descriptor limit.
+        Ok(Some(Staged {
+            original: file.clone(),
+            path: temp.into_temp_path(),
+        }))
+    }
+
+    fn publish(&self, staged: Vec<Staged>) -> Result<()> {
+        if staged.is_empty() {
+            return Ok(());
+        }
+        let dir = self.object_dir(false)?;
+        for Staged { original, path } in staged {
+            if let Err(e) = path.persist_noclobber(dir.join(&original.hash)) {
+                if e.error.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(e.error.into());
+                }
+                read_original(&dir, &original)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn export(&self, object: &Original) -> Result<Vec<u8>> {
+        // The archive writer checks the digest before accepting the bytes.
+        read_bounded(&self.object_dir(false)?, &object_file(object)?)
+    }
+
+    pub fn stage_object(&self, object: &Original, bytes: &[u8]) -> Result<Option<Staged>> {
+        let file = object_file(object)?;
+        ensure!(file.matches(bytes), "backup original mismatch");
+        self.stage(&file, bytes)
+    }
+
+    pub fn available(&self, object: &Original) -> Result<bool> {
+        let file = object_file(object)?;
+        if !self.root.join(OBJECTS).try_exists()? {
+            return Ok(false);
+        }
+        let dir = self.object_dir(false)?;
+        if !dir.join(&file.hash).try_exists()? {
+            return Ok(false);
+        }
+        read_original(&dir, &file)?;
+        Ok(true)
+    }
+
+    pub fn restore(&self, previous: &[Entry], entries: &[Entry], staged: Vec<Staged>) -> Result<()> {
+        let mut db = self.connect(true)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        ensure!(read_all(&tx)? == previous, "library changed since preview");
+        for entry in entries {
+            let existing = previous.binary_search_by(|old| old.card.id.cmp(&entry.card.id));
+            if existing.is_err() || existing.is_ok_and(|i| &previous[i] != entry) {
+                write(&tx, entry)?;
+            }
+        }
+        self.publish(staged)?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn reopen(&self, entry: &Entry) -> Result<Input> {
@@ -213,7 +280,16 @@ fn read_all(db: &Connection) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
-fn read_original(dir: &Path, file: &File) -> Result<Arc<[u8]>> {
+fn object_file(object: &Original) -> Result<File> {
+    ensure!(object.valid(), "invalid original");
+    Ok(File {
+        name: object.hash.clone(),
+        hash: object.hash.clone(),
+        bytes: object.bytes,
+    })
+}
+
+fn read_bounded(dir: &Path, file: &File) -> Result<Vec<u8>> {
     let path = dir.join(&file.hash);
     let metadata = path.symlink_metadata()?;
     ensure!(
@@ -222,6 +298,11 @@ fn read_original(dir: &Path, file: &File) -> Result<Arc<[u8]>> {
     );
     let mut contents = Vec::new();
     fs::File::open(path)?.take(file.bytes + 1).read_to_end(&mut contents)?;
+    Ok(contents)
+}
+
+fn read_original(dir: &Path, file: &File) -> Result<Arc<[u8]>> {
+    let contents = read_bounded(dir, file)?;
     ensure!(file.matches(&contents), "original no longer matches the index");
     Ok(Arc::from(contents))
 }

@@ -277,6 +277,35 @@ impl Profile {
         Ok(finished)
     }
 
+    pub fn verify(&self) -> Result<(), Issue> {
+        if let Some(issue) = self.issue {
+            return Err(issue);
+        }
+        let root = self.root.as_deref().ok_or(Issue::Unavailable)?;
+        if read(&root.join(SETTINGS))? != self.original {
+            return Err(Issue::Conflict);
+        }
+        Ok(())
+    }
+
+    pub fn restore(&mut self, expected: Settings, next: Settings) -> Result<(), Issue> {
+        self.flush()?;
+        if let Some(issue) = self.issue {
+            return Err(issue);
+        }
+        if self.read_only {
+            return Err(Issue::Unavailable);
+        }
+        if self.saved != expected {
+            return Err(Issue::Conflict);
+        }
+        let root = self.root.as_deref().ok_or(Issue::Unavailable)?;
+        let original = save(root, self.original.as_deref(), next)?;
+        self.saved = next;
+        self.original = Some(original);
+        Ok(())
+    }
+
     pub fn flush(&mut self) -> Result<(), Issue> {
         self.join()?;
         if self.due.take().is_some()

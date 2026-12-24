@@ -33,7 +33,8 @@ const ORIGINALS: &str = "originals/";
 const MAX_HEADER: u64 = 8 * 1024 * 1024;
 const MAX_INDEX: u64 = 32 * 1024 * 1024;
 const MAX_SETTINGS: u64 = 64 * 1024;
-const MAX_CHAIN: usize = 128;
+/// Maximum number of archives to open together, including the full backup.
+pub const MAX_CHAIN: usize = 128;
 
 /// Maximum serialized size of a single card, also enforced by the native database.
 pub const MAX_RECORD: usize = 4 * 1024 * 1024;
@@ -106,6 +107,11 @@ pub struct Original {
 }
 
 impl Original {
+    /// Whether this is a safe storage key for a bounded original.
+    pub fn valid(&self) -> bool {
+        digest(&self.hash) && self.bytes <= CHOICES.max_open_bytes()
+    }
+
     fn item(&self) -> Item {
         Item {
             path: format!("{ORIGINALS}{}", self.hash),

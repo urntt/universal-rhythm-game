@@ -58,44 +58,7 @@ impl Pane {
     }
 
     fn message(&mut self, value: &str, tone: Tone) {
-        let limit = ((self.width - 40.0) / 7.9).max(4.0) as usize;
-        // Prefer spaces between words. Long paths and CJK runs still wrap by
-        // character. Keep the original text in the exported report.
-        let size = |ch: char| if ch.is_ascii() { 1 } else { 2 };
-        let mut line = String::new();
-        let mut used = 0;
-        let mut lines = 0;
-        for word in value.split_whitespace() {
-            let length: usize = word.chars().map(size).take(limit + 1).sum();
-            if used != 0 && used + 1 + length > limit && length <= limit {
-                if lines == 3 {
-                    line.push('…');
-                    break;
-                }
-                self.text(std::mem::take(&mut line), tone);
-                lines += 1;
-                used = 0;
-            }
-            if used != 0 && used < limit {
-                line.push(' ');
-                used += 1;
-            }
-            for ch in word.chars().filter(|ch| !ch.is_control()) {
-                if used + size(ch) > limit {
-                    if lines == 3 {
-                        line.push('…');
-                        self.text(line, tone);
-                        return;
-                    }
-                    self.text(std::mem::take(&mut line), tone);
-                    lines += 1;
-                    used = 0;
-                }
-                line.push(ch);
-                used += size(ch);
-            }
-        }
-        if !line.is_empty() {
+        for line in wrap(value, self.width - 40.0) {
             self.text(line, tone);
         }
     }
