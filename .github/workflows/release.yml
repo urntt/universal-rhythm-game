@@ -36,10 +36,11 @@ jobs:
             os: windows-latest
           - target: aarch64-pc-windows-msvc
             os: windows-latest
+          # Keep native arm64 tests on macos-latest in CI. Use the Intel pool for packaging both targets.
           - target: x86_64-apple-darwin
-            os: macos-latest
+            os: macos-26-intel
           - target: aarch64-apple-darwin
-            os: macos-latest
+            os: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -78,6 +79,20 @@ jobs:
         env:
           PYTHON: python
         run: apps/cli/release/package.sh "${{ matrix.target }}"
+      - name: Verify the packaged Mach-O architecture
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          stem=$(basename "$ARCHIVE" .tar.gz)
+          binary="$RUNNER_TEMP/urg"
+          tar -xOzf "$ARCHIVE" "$stem/urg" > "$binary"
+          expected=${TARGET%%-*}
+          actual=$(lipo -archs "$binary")
+          echo "Packaged $TARGET: $actual"
+          [[ "$actual" == "${expected/aarch64/arm64}" ]]
       - uses: actions/upload-artifact@v4
         with:
           name: urg-${{ matrix.target }}

@@ -237,6 +237,8 @@ git diff --cached --check
 
 ## 发布 CLI
 
+[主 CI](../../.github/workflows/ci.yml) 在 Apple Silicon 上原生运行 macOS 测试。[发布工作流](../../.github/workflows/release.yml) 使用 [GitHub 托管的 Intel Mac](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) 构建 x64 包和交叉编译 arm64 包，分散两条工作流的排队压力。上传前从每个压缩包中读出 `urg`，用 `lipo` 核对可执行文件的架构与目标是否一致。此项检查不运行程序。
+
 macOS 发布任务安装与当前 Rust 工具链配套的 `llvm-tools-preview`。如果编译日志显示 `rust-objcopy` 找不到 `libLLVM.dylib`，链接后的程序可能残留本机路径。补齐该工具链的 LLVM 组件，换用新的目标目录重新构建，以免复用清理调试信息失败的程序。路径检查仍失败时，继续检查程序和许可文件，不要发布该包。
 
 `.github/workflows/release.yml` 为以下目标构建预编译的 `urg`：`x86_64` 与 `aarch64` 的 `unknown-linux-musl`（静态链接，不依赖系统 glibc 版本）、`pc-windows-msvc` 和 `apple-darwin`。每个压缩包含程序、`LICENSE-MIT.txt`、`LICENSE-APACHE.txt`、`README.txt`，以及用 `cargo-about` 按 `about.toml` 生成的 `THIRD-PARTY-LICENSES.html`（编译进程序的每个依赖的许可证）。打包入口 `apps/cli/release/package.sh` 调用仅使用 Python 标准库的 `package.py`。打包脚本直接用锁定的依赖编译指定目标，读取 Cargo 报告的目标目录，逐个读取上述五个文件并验证归档内的路径、类型、权限和字节。归档校验通过后，先备份并替换包内 CLI 的 SHA-256 摘要，再替换压缩包。第二步出错时会尝试恢复原摘要。两个文件无法一次原子替换，若被强制中断、发生并发写入或提示回滚失败，请重建并再次核对（D431）。构建工作流只上传指定归档和对应摘要。摘要有助于判断文件是否相同，无法代替代码签名或恶意软件分析。

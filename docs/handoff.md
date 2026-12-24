@@ -1,6 +1,6 @@
 # Universal Rhythm Game 项目交接
 
-更新于 2026-12-24。**M1 功能已实现，M2 工具链预览版接近可发布。** 按 [16.11 正式开发前的准备工作](../VISION.md#正式开发前的准备工作)中暂定的方案 C，URC 0.1 草案与代码同步编写。Cargo Workspace、Simai 与 RPE 适配器、跨玩法转换和命令行工具 `urg` 已经可用，本轮已在三个桌面平台本地跑通测试和发布包，详见 [M2 逐项验收记录](development/m2-review.md)。本轮改动尚未通过远端 CI，预编译工具链尚未公开。
+更新于 2026-12-24。**M1 功能已实现，M2 工具链预览版接近可发布。** 按 [16.11 正式开发前的准备工作](../VISION.md#正式开发前的准备工作)中暂定的方案 C，URC 0.1 草案与代码同步编写。Cargo Workspace、Simai 与 RPE 适配器、跨玩法转换和命令行工具 `urg` 已经可用，本轮已在三个桌面平台本地跑通测试和发布包，详见 [M2 逐项验收记录](development/m2-review.md)。审查提交 `fd6f767` 的[主 CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51583077207) 已通过，预编译工具链尚未公开。
 
 ## 当前状态
 
@@ -84,7 +84,7 @@
 
 ## 下一步从哪里继续
 
-1. 按[公开前清单](development/m2-review.md#公开前仍需完成)确定首个预览版的版本和分发范围。工作区仍限制发布，npm 包仍为私有。候选版本须区分本地已测的三个架构与待验证的三个发布目标。发布 CLI 标签只会触发 CLI 草稿流程，Rust 和 Wasm 库需各自核对。
+1. 按[公开前清单](development/m2-review.md#公开前仍需完成)确定首个预览版的版本和分发范围。工作区仍限制发布，npm 包仍为私有。[发布工作流](../.github/workflows/release.yml) 的 macOS 打包任务已与主 CI 分开调度（[D459](decisions/401-500.md#d459)）。候选版本须区分归档校验与实际运行，补验 Windows arm64、Linux arm64 musl 和 macOS x64。发布 CLI 标签只会触发 CLI 草稿流程，Rust 和 Wasm 库需各自核对。
 2. 用 Phira 打开《Unary》的 PEZ 原包与 `urg convert` 写出的 PEZ，用 AstroDX 打开 ADX 原包与转换结果，按[播放器实测清单](compatibility/player-checks.md)记录版本和观察。工具链自动检查不能代替实机游玩。
 3. 按[待确认事项](decisions/review.md)分批核对仍待试玩或设备确认的暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
 4. 处理 Fuzz 工作流发现的崩溃。CI 覆盖率任务列出未覆盖的行，优先补充联网、溢出和 I/O 失败分支。
