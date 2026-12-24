@@ -1,7 +1,7 @@
 //! M1 acceptance: a chart edited through the Rust API and exported reads back with the edit applied and everything
 //! else intact. The `urg-editor` tests also undo and redo the edit before exporting, as the M2 editing core plans.
 
-use std::path::Path;
+use urg_tests::sample;
 
 use urg_core::Rational;
 use urg_editor::{Edit, Project};
@@ -10,10 +10,6 @@ use urg_format_simai::Simai;
 use urg_urc::line::EventValue;
 use urg_urc::ring::{Key, RingNoteKind};
 use urg_urc::{ChartFormat, Document, ExportOptions};
-
-fn sample(path: &str) -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("samples").join(path)).expect("the sample exists")
-}
 
 fn reread(format: &dyn ChartFormat, document: &Document) -> Document {
     let exported = format

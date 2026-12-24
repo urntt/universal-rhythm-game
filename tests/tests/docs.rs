@@ -394,6 +394,9 @@ fn translations_keep_the_shape_of_the_chinese_text() {
             problems.push(format!("{name} has no `{CHINESE}` and `{ENGLISH}` sections"));
             continue;
         };
+        if text[..chinese].lines().any(|line| line.starts_with("##")) {
+            problems.push(format!("{name}: a section appears before the first language"));
+        }
         let chinese = shapes(&text[chinese + CHINESE.len() + 2..english]);
         let english = shapes(&text[english + ENGLISH.len() + 2..]);
         if chinese.len() != english.len() {

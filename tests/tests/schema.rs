@@ -4,7 +4,8 @@
 //! After changing the model, run `URG_UPDATE_SCHEMA=1 cargo test -p urg-tests --test schema` to rewrite the file,
 //! then review the diff.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use urg_tests::root as repository;
 
 use serde_json::Value;
 use urg_converter::{Strategy, Target, convert};
@@ -15,10 +16,6 @@ use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::{ChartFormat, Document};
-
-fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-}
 
 fn schema_path() -> PathBuf {
     repository().join("schemas/urc/urc-0.1.schema.json")

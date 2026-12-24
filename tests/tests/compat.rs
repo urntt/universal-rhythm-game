@@ -1,7 +1,7 @@
 //! Documents this crate writes must read back without `urc.unknown_field` warnings, and fields it does not know must
 //! be reported where they are and survive edits to other parts of the chart.
 
-use std::path::Path;
+use urg_tests::sample;
 
 use serde_json::{Value, json};
 use urg_converter::{Strategy, Target, convert};
@@ -14,10 +14,6 @@ use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
 use urg_urc::package::{document_to_json, parse_document_with_diagnostics};
 use urg_urc::{ChartFormat, Document};
-
-fn sample(path: &str) -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("samples").join(path)).expect("the sample exists")
-}
 
 fn imported() -> Vec<(&'static str, Document)> {
     let simai = Simai

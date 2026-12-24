@@ -4,7 +4,7 @@
 //! After changing `urg_resources::urs::Description` or `urg_plugin::package::Description`, run
 //! `URG_UPDATE_SCHEMA=1 cargo test -p urg-tests --test pack_schemas` to rewrite the files, then review the diff.
 
-use std::path::{Path, PathBuf};
+use urg_tests::root as repository;
 
 use serde_json::{Value, json};
 
@@ -26,10 +26,6 @@ const URP: SchemaFile = SchemaFile {
     title: "Universal Rhythm Game plugin manifest (plugin.json)",
     generate: || schemars::schema_for!(urg_plugin::package::Description),
 };
-
-fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-}
 
 fn generated(file: &SchemaFile) -> Value {
     let mut schema = (file.generate)();

@@ -3,12 +3,31 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Returns the workspace root of the integration tests.
+/// Returns the workspace that is running the integration tests.
+///
+/// Cargo and nextest run tests from their package root. A shared target directory may contain a test
+/// binary compiled in another checkout, so compile-time absolute paths can silently check stale files.
+///
+/// # Panics
+///
+/// Panics when run outside the integration-test package or when the current directory is inaccessible.
 pub fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("the workspace root")
-        .to_path_buf()
+    let package = std::env::current_dir().expect("test package directory");
+    let root = package.parent().expect("the workspace root");
+    assert!(
+        package.ends_with("tests") && root.join("Cargo.toml").is_file(),
+        "invalid test root"
+    );
+    root.to_owned()
+}
+
+/// Read a workspace fixture from the same checkout as the running test.
+///
+/// # Panics
+///
+/// Panics when the fixture cannot be read.
+pub fn sample(path: &str) -> Vec<u8> {
+    std::fs::read(root().join("tests/samples").join(path)).expect("the sample exists")
 }
 
 /// Collects hand-written files in stable order without following links or reading private and generated folders.

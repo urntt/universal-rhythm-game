@@ -1,6 +1,6 @@
 //! Warnings and refusals for unusual input that the samples do not reach on their own.
 
-use std::path::Path;
+use urg_tests::sample as bytes;
 
 use serde_json::Value;
 use urg_converter::{Strategy, Target, convert};
@@ -10,10 +10,6 @@ use urg_format_simai::Simai;
 use urg_urc::line::LineNoteKind;
 use urg_urc::ring::RingNoteKind;
 use urg_urc::{ChartFormat, Document, ExportOptions, FormatError};
-
-fn bytes(path: &str) -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("samples").join(path)).expect("the sample exists")
-}
 
 fn ring() -> Document {
     Simai

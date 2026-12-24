@@ -1,8 +1,6 @@
 //! Each check of `urg_urc::validate`, triggered one at a time on a copy of a sample, must report its code at the
 //! broken object.
 
-use std::path::Path;
-
 use urg_core::{Location, Rational};
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
@@ -11,7 +9,7 @@ use urg_urc::ring::{PathStep, RingNoteKind, SlideDuration, SlideShape, TouchArea
 use urg_urc::{ChartFormat, Document, FormatVersion, validate};
 
 fn sample(format: &dyn ChartFormat, path: &str) -> Document {
-    let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("samples").join(path)).expect("sample");
+    let bytes = urg_tests::sample(path);
     let document = format.import(&bytes).expect("the sample reads").document;
     assert!(validate(&document).is_empty(), "the untouched sample {path} is valid");
     document

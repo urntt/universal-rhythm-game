@@ -1,12 +1,6 @@
 # URG 用户手册（User Guide）
 
-### 播放控制与设置
-
-
 ## 中文
-
-### Playback controls and settings
-
 
 中文 | [English](#english) | [项目首页](../README.md#中文)
 
@@ -23,11 +17,13 @@
 - 再按爱心取消收藏，已保存的副本仍可打开。清除最近记录需要再按一次确认，会保留收藏、原件和书签。索引位于数据目录中的 `library.sqlite3`，托管原件按内容摘要放在 `originals/`。若提示原件缺失或损坏，请用“打开文件”重选源文件。
 - 使用 `--temporary` 时，书签和记录只在当前窗口内有效，无法新增收藏。若启动时无法读取索引，播放器会保留旧文件并临时使用内存，检查目录权限或数据库版本后可重新启动。
 
+### 播放控制与设置
+
 - **预览。** 空格播放或暂停，`D` 切换同包难度，`V` 切换圆环与下落视图。缺少对应布局时会显示“近似映射”。`F` 切换全屏，窗口失焦时暂停。关闭自动演示不会记录成绩。
 - **时间轴。** 拖动波形定位，`Z` 循环切换缩放倍率。按 `U` 在秒、拍、小节和帧之间切换，用左右键步进，`,` 和 `.` 每次移动一帧（1/60 秒）。按 `End` 停在结尾。依次在两处按 `L` 设置循环，再按一次取消。用 `B` 添加或移除书签，`Shift+B` 跳到下一处。
 - **速度和声音。** `R` 改变播放倍率，默认保持音高。`S` 只改音符流速。按 `M` 打开设置，调节音乐、打击音、正解音和画面偏移。画面偏移只在播放时生效，正值让画面提前。没有音乐也可拖动看谱。
-- **界面。** 用 `Tab` 和 `Shift+Tab` 移动焦点，回车确认，`Esc` 退出全屏、清除焦点或返回。循环选择时可加按 Shift 或用鼠标右键反向调整。在设置和转换页，Tab 会滚动到屏外的控件。按左右键调整选中值，用滚轮或上下键滚动，`Home` 和 `End` 跳到页首和页尾。语言、明暗主题、帧率上限、垂直同步、性能显示和演示图层都可以调整。
-- **触摸。** 在同一按钮上轻触并松开即可执行操作。上下滑动设置和转换页，横向拖动滑块或轻触目标值。按住时间轴即可实时定位。操作期间只跟踪第一根手指。
+- **界面。** 用 `Tab` 和 `Shift+Tab` 移动焦点，回车确认，`Esc` 退出全屏、清除焦点或返回。循环选择时可加按 Shift 或用鼠标右键反向调整。在曲库、设置和转换页，Tab 会滚动到屏外的控件。按左右键调整选中值，用滚轮或上下键滚动，`Home` 和 `End` 跳到页首和页尾。语言、明暗主题、帧率上限、垂直同步、性能显示和演示图层都可以调整。
+- **触摸。** 在同一按钮上轻触并松开即可执行操作。上下滑动曲库、设置和转换页，横向拖动滑块或轻触目标值。按住时间轴即可实时定位。操作期间只跟踪第一根手指。
 
 命令行可传入文件或用 `--demo adx`、`--demo pez` 打开内置谱包。用 `--chart` 指定难度 ID 覆盖上次的选择，`--view ring` 或 `--view lines` 选择视图，`--at` 指定歌曲秒数。`--snapshot` 后跟一个新 PNG 路径时只渲染一帧。可用 `--width`、`--height` 设置尺寸。若图形设备不可用，可尝试 `--software`，需要操作系统提供软件适配器。
 
@@ -763,11 +759,13 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 - Press the heart again to remove the favorite. Saved copies remain playable. Choose Clear recent and confirm to clear visits while keeping favorites, originals and bookmarks. The data folder contains the index in `library.sqlite3` and retained files under `originals/`, named by content digest. If an original is missing or damaged, use Open file to select the source again.
 - With `--temporary`, bookmarks and visits last only for the current window and you cannot add favorites. If the index cannot be read at startup, the player keeps the old file and runs in memory. Check permissions or the database version and restart.
 
+### Playback controls and settings
+
 - **Preview.** Press Space to play or pause, `D` to change difficulty within a package and `V` to switch between ring and falling views. A generated layout is marked “Approximate”. Press `F` for fullscreen. Losing window focus pauses playback. Turning off the demo does not record scores.
 - **Timeline.** Drag the waveform to seek. Press `Z` to cycle zoom levels. Use `U` to select seconds, beats, bars or frames, then step with Left and Right. Each press of `,` or `.` steps one frame (1/60 second). `End` stops at the end. Press `L` twice to set a loop and again to clear it. Press `B` to add or remove a bookmark and `Shift+B` to jump to the next one.
 - **Speed and sound.** `R` changes playback rate, keeping pitch by default. `S` only changes note scroll speed. Press `M` to adjust music, hits, timing guide and visual offset. The offset applies during playback only. Positive values advance the picture. You can still seek without music.
-- **Interface.** Use `Tab` and `Shift+Tab` to move focus, Enter to confirm and `Esc` to leave fullscreen, clear focus or go back. Hold Shift or right-click to cycle choices in reverse. In Settings and Convert, Tab scrolls offscreen controls into view. Use Left and Right to adjust a value, the wheel or Up and Down to scroll, and `Home` or `End` to jump to the top or bottom. Settings include language, light and dark themes, frame cap, VSync, performance display and demo layers.
-- **Touch.** Tap and release on the same button to activate it. Swipe vertically in Settings and Convert, drag sliders horizontally or tap a value. Touch the timeline to scrub immediately. Only the first finger controls the gesture.
+- **Interface.** Use `Tab` and `Shift+Tab` to move focus, Enter to confirm and `Esc` to leave fullscreen, clear focus or go back. Hold Shift or right-click to cycle choices in reverse. In Library, Settings and Convert, Tab scrolls offscreen controls into view. Use Left and Right to adjust a value, the wheel or Up and Down to scroll, and `Home` or `End` to jump to the top or bottom. Settings include language, light and dark themes, frame cap, VSync, performance display and demo layers.
+- **Touch.** Tap and release on the same button to activate it. Swipe vertically in Library, Settings and Convert, drag sliders horizontally or tap a value. Touch the timeline to scrub immediately. Only the first finger controls the gesture.
 
 Pass local files or use `--demo adx` or `--demo pez` for a built-in package. Use `--chart` to override the last selection with a chart ID, `--view ring` or `--view lines` to select the layout and `--at` to set the initial song time in seconds. Pass `--snapshot` with a new PNG path to render one frame. Set the dimensions with `--width` and `--height`. If the graphics device is unavailable, try `--software` on a system with a software adapter.
 

@@ -9,7 +9,7 @@
 //! (and, with a single seed, the input) before it runs.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use urg_tests::sample;
 
 use urg_converter::{Strategy, Target, convert};
 use urg_format_ma2::Ma2;
@@ -34,10 +34,6 @@ impl Rng {
     fn below(&mut self, limit: usize) -> usize {
         usize::try_from(self.next() % limit.max(1) as u64).unwrap_or(0)
     }
-}
-
-fn sample(path: &str) -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("samples").join(path)).expect("the sample exists")
 }
 
 /// Bytes that matter to the parsers, so mutations hit interesting paths more often than random bytes would.

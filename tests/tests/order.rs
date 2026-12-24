@@ -2,8 +2,6 @@
 //! hand-written or foreign chart may list them in any order. Everything that reads a chart must give the same
 //! result for the same chart listed in another order (D351, D352): the same pictures and the same auto play.
 
-use std::path::Path;
-
 use urg_converter::{Strategy, Target, convert};
 use urg_format_ma2::Ma2;
 use urg_format_pbc::Pbc;
@@ -14,7 +12,7 @@ use urg_format_simai::Simai;
 use urg_urc::{Chart, ChartFormat, Document, ExportOptions};
 
 fn document(format: &dyn ChartFormat, path: &str) -> Document {
-    let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("samples").join(path)).expect("a sample");
+    let bytes = urg_tests::sample(path);
     format.import(&bytes).expect("the sample reads").document
 }
 
