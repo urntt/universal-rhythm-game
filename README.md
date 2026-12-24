@@ -45,6 +45,8 @@ urg frame demo.json --at 6.65 -o rpe.svg
 
 [**《Unary》 · urntt**](assets/songs/unary/README.md#中文) 是一首 102 BPM 的原创曲。[Phira 谱包](assets/songs/unary/Unary.pez) 收录 IN Lv.14，[AstroDX 谱包](assets/songs/unary/Unary.adx) 提供从 Basic 到 Re:Master 的五个难度。两套谱面分别编写，都附带音乐和曲绘。
 
+谱面数据采用 CC0 1.0，音乐和曲绘采用 CC BY-SA 4.0。详见[署名与授权](assets/songs/unary/README.md#署名与授权)。
+
 ### 格式与兼容性
 
 | 类型 | 可读写的格式 |
@@ -107,6 +109,8 @@ The sample has no audio, so expect a `simai.missing_music` warning. Choose fresh
 <img src="assets/songs/unary/cover.png" width="72" align="right" alt="Unary cover on a white background">
 
 [**Unary by urntt**](assets/songs/unary/README.md#english) is an original song at 102 BPM. Try IN Lv.14 in the [Phira package](assets/songs/unary/Unary.pez) or choose from five difficulties, Basic through Re:Master, in the [AstroDX package](assets/songs/unary/Unary.adx). The charts were written separately. Both packages include the music and cover art.
+
+The chart data uses CC0 1.0. The music and cover art use CC BY-SA 4.0. See [credits and licensing](assets/songs/unary/README.md#credits-and-licensing).
 
 ### Formats and compatibility
 

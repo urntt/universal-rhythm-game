@@ -34,7 +34,15 @@ urg frame assets/songs/unary/Unary.adx --as-written --chart remaster --at 60 -o 
 
 ### 署名与授权
 
-[《Unary》](https://github.com/urntt/universal-rhythm-game/tree/main/assets/songs/unary) © 2026 urntt。音乐、编曲、两套谱面与曲绘由 urntt 创作，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.zh-hans)。两个谱包按作者提供的原文件收录。本页的[白底曲绘](cover.png)直接取自 PEZ 包内的 `bg.png`。
+[《Unary》](https://github.com/urntt/universal-rhythm-game/tree/main/assets/songs/unary) © 2026 urntt。两个谱包按作者提供的原文件收录，包内各项内容分别授权。
+
+| 内容 | 文件 | 授权 |
+| --- | --- | --- |
+| 音乐和编曲 | PEZ 的 `track.ogg` 和 ADX 的 `Unary/track.ogg` | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans) |
+| 两张曲绘 | PEZ 的 `bg.png`（也是本页的[白底曲绘](cover.png)）和 ADX 的 `Unary/bg.png` | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans) |
+| Phira 和 Simai 谱面数据（全部六个难度） | PEZ 的 `chart.json`、`info.yml` 和 ADX 的 `Unary/maidata.txt` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.zh-hans) |
+
+CC0 仅适用于谱面数据。分享完整谱包时，请同时保留音乐、曲绘和采样的署名与许可信息。[首次发布](https://github.com/urntt/universal-rhythm-game/blob/af65d4fcdc1e8aa7e1799844681cd1ca1a3b7b5c/assets/songs/unary/README.md#署名与授权)时已授出的 CC BY 4.0 许可[继续有效](https://creativecommons.org/faq/#what-if-i-change-my-mind-about-using-a-cc-license)。
 
 音轨中的采样保留各自的许可。以下署名也随音轨保存在 `track.ogg` 的 `DESCRIPTION` 中。
 
@@ -74,7 +82,15 @@ The first notes land at about 2.361 seconds. In Phira, beat 0 has an 8 ms offset
 
 ### Credits and licensing
 
-[Unary](https://github.com/urntt/universal-rhythm-game/tree/main/assets/songs/unary) © 2026 urntt. Music, arrangement, both sets of charts and cover art by urntt, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Both packages are distributed unchanged. The [white-background cover](cover.png) on this page is the original `bg.png` from the PEZ package.
+[Unary](https://github.com/urntt/universal-rhythm-game/tree/main/assets/songs/unary) © 2026 urntt. Both packages are distributed unchanged. The terms below apply separately to each part.
+
+| Content | Files | Terms |
+| --- | --- | --- |
+| Music and arrangement | `track.ogg` in PEZ and `Unary/track.ogg` in ADX | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| Both covers | `bg.png` in PEZ (also the [white-background cover](cover.png) on this page) and `Unary/bg.png` in ADX | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| Phira and Simai chart data (all six difficulties) | `chart.json` and `info.yml` in PEZ and `Unary/maidata.txt` in ADX | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+
+CC0 applies only to the chart data. When sharing a complete package, include the credits and license details for the music, covers and samples. CC BY 4.0 grants from the [first release](https://github.com/urntt/universal-rhythm-game/blob/af65d4fcdc1e8aa7e1799844681cd1ca1a3b7b5c/assets/songs/unary/README.md#credits-and-licensing) [remain in effect](https://creativecommons.org/faq/#what-if-i-change-my-mind-about-using-a-cc-license).
 
 The samples retain their own licenses. These credits are also in the `DESCRIPTION` tag of `track.ogg`.
 

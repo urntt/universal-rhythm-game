@@ -1614,7 +1614,8 @@ URG 公开自有格式规范，方便第三方独立实现读写和转换。按�
 | URC、URS、URT、URP 格式规范、Schema 和示例数据 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.zh-hans) |
 | README、用户手册和设计文档正文 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.zh-hans) |
 | 文档中的示例代码、官方 Shader 和脚本代码 | `MIT OR Apache-2.0` |
-| 官方皮肤、界面主题、原创插画、音乐和视频 | CC BY 4.0 |
+| 未另行标注的官方皮肤、界面主题、原创插画、音乐和视频 | CC BY 4.0 |
+| [官方曲目《Unary》](assets/songs/unary/README.md#署名与授权) | 音乐和两张曲绘采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans)，两套谱面数据采用 CC0 1.0。采样保留各自的许可 |
 | 官方音符、动画和演出模板，以及基础纹理、粒子、打击音等通用素材 | CC0 1.0 |
 | 第三方字体、音乐及其他素材 | 保留各自的原始授权和署名信息 |
 | 用户创作的谱面、皮肤和模板 | 首次发布时由创作者自行选择 |
@@ -1997,10 +1998,10 @@ M3 之后，各里程碑按交付目标划分，相关开发可以并行推进�
 
 | 事项 | 已有依据 | 进展（暂定） |
 | --- | --- | --- |
-| 版本控制与授权 | [分组件授权](#分组件授权) | 已补充 `.gitattributes`、`LICENSE.md` 和 `LICENSES/` 下的 MIT、Apache-2.0、CC0-1.0、CC-BY-4.0 全文。GPL 和 AGPL 全文随客户端、服务端代码一起加入 |
+| 版本控制与授权 | [分组件授权](#分组件授权) | 已补充 `.gitattributes`、`LICENSE.md` 和 `LICENSES/` 下的 MIT、Apache-2.0、CC0-1.0、CC-BY-4.0、CC-BY-SA-4.0 全文。GPL 和 AGPL 全文随客户端、服务端代码一起加入 |
 | 社区协作 | [社区贡献与协作流程](#社区贡献与协作流程) | 已有 `CONTRIBUTING.md`、`SECURITY.md`、行为准则、Issue 和 PR 模板。GitHub Discussions 需要仓库管理员在设置中开启。行为准则的举报渠道为在 GitHub 上联系项目负责人，不设专用邮箱 |
 | 工程与验证 | [仓库与模块划分](#仓库与模块划分)、[测试约定](AGENTS.md#测试) | 已创建 Cargo Workspace 和首批 crate，GitHub Actions 在 Linux、Windows、macOS 上运行格式检查、Clippy 和测试，并检查最低支持版本 Rust 1.88。命令见[开发指南](docs/development/README.md) |
-| 格式与样谱 | [M1 验收标准](#m1-验收标准) | 已有手写的 CC0 边界样谱（`tests/samples/`），四条转换路径均有自动化测试。首轮格式版本暂按 Simai 社区语法和 RPE 1.5 至 1.6 的 JSON 结构。[官方曲目《Unary》](assets/songs/unary/README.md#中文)提供同曲独立制作的 RPE 和 Simai 谱面，作者选择 CC BY 4.0。其他作品逐项确认来源和授权 |
+| 格式与样谱 | [M1 验收标准](#m1-验收标准) | 已有手写的 CC0 边界样谱（`tests/samples/`），四条转换路径均有自动化测试。首轮格式版本暂按 Simai 社区语法和 RPE 1.5 至 1.6 的 JSON 结构。[官方曲目《Unary》](assets/songs/unary/README.md#中文)提供同曲独立制作的 RPE 和 Simai 谱面，授权见[格式规范与内容授权](#格式规范与内容授权)。其他作品逐项确认来源和授权 |
 
 #### 文档拆分
 

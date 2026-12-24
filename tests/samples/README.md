@@ -3,7 +3,7 @@
 这里的谱面全部由 URG 贡献者手写，只用于测试格式读写与转换，按 [CC0-1.0](../../LICENSES/CC0-1.0.txt) 发布。
 不要把来源不明或许可不允许再分发的谱面放进这里。
 
-需要带音乐和曲绘的完整谱面时，见[官方谱面《Unary》](../../assets/songs/unary/README.md#中文)。它单独收录在 `assets/songs/`，作者 urntt 选择了 CC BY 4.0，采样授权见曲目页。
+需要带音乐和曲绘的完整谱面时，见[官方谱面《Unary》](../../assets/songs/unary/README.md#中文)。两套谱面数据采用 CC0 1.0，音乐和曲绘采用 CC BY-SA 4.0。采样许可见[署名与授权](../../assets/songs/unary/README.md#署名与授权)。
 
 | 路径 | 内容 |
 | --- | --- |

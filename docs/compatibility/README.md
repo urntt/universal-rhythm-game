@@ -168,7 +168,7 @@ PBC 读入后按判定线谱面处理，可写成 RPE、Phira 谱面包或 PBC�
 
 ### Unary
 
-[《Unary》](../../assets/songs/unary/README.md#中文)（© 2026 urntt，CC BY 4.0）有两套独立原谱。[CLI 回归测试](../../apps/cli/tests/cli/unary.rs)将每份原包导入 URC，再导回原格式。使用 `--as-written` 读取实际写出的谱面，逐个难度比较判定起止时间，容差为零。
+urntt 为[《Unary》](../../assets/songs/unary/README.md#中文)分别编写了两套原谱。谱面数据、音乐和曲绘[分别授权](../../assets/songs/unary/README.md#署名与授权)。[CLI 回归测试](../../apps/cli/tests/cli/unary.rs)将每份原包导入 URC，再导回原格式。使用 `--as-written` 读取实际写出的谱面，逐个难度比较判定起止时间，容差为零。
 
 | 谱包 | 难度与判定对象数 | 往返结果 |
 | --- | --- | --- |
