@@ -572,6 +572,20 @@ fn preserve_rpe_offset(
     Ok(())
 }
 
+// Phira 0.8.3 displays a bare Simai level such as "14" as "14 Lv.14", losing the name "Re:Master".
+fn package_level(name: &str, level: &str) -> String {
+    let name = name.trim();
+    let value = level.trim();
+    let number = value.strip_suffix('+').unwrap_or(value);
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let numeric = digits(number) || number.split_once('.').is_some_and(|(a, b)| digits(a) && digits(b));
+    if numeric && !name.is_empty() && name != value {
+        format!("{name} Lv.{value}")
+    } else {
+        level.to_owned()
+    }
+}
+
 /// Writes a document as the chart and information file of a Phira package.
 ///
 /// The RPE chart holds the nearest integer millisecond. Only a nonzero remainder goes in the information file.
@@ -655,7 +669,7 @@ pub fn export_with_encoding(
     }) {
         info.insert("difficulty".into(), difficulty);
     }
-    info.insert("level".into(), chart.level.clone().into());
+    info.insert("level".into(), package_level(&chart.name, &chart.level).into());
     info.insert("charter".into(), chart.designer.clone().into());
     info.insert("composer".into(), document.metadata.artist.clone().into());
     info.insert("illustrator".into(), document.metadata.illustrator.clone().into());
@@ -745,6 +759,18 @@ mod tests {
         assert_eq!(imported.chart_file, "z-chart.json");
         assert_eq!(imported.output.document.metadata.title, "Meta name");
         Ok(())
+    }
+
+    #[test]
+    fn named_levels_keep_their_difficulty_without_rewriting_existing_labels() {
+        assert_eq!(package_level("Re:Master", "14"), "Re:Master Lv.14");
+        assert_eq!(package_level("Expert", "10+"), "Expert Lv.10+");
+        assert_eq!(package_level("AT", "15.4"), "AT Lv.15.4");
+        assert_eq!(package_level("", "14"), "14");
+        assert_eq!(package_level("14", "14"), "14");
+        assert_eq!(package_level("Master", "IN Lv.14"), "IN Lv.14");
+        assert_eq!(package_level("Another", "SP ?"), "SP ?");
+        assert_eq!(package_level("Hard", ""), "");
     }
 
     #[test]

@@ -185,12 +185,12 @@ urntt 为[《Unary》](../../assets/songs/unary/README.md#中文)分别编写了
 
 Wasm 库用 `Chart.readAsWritten` 读取两份原包，校验无诊断。CLI 和网页转换器将 ADX 的 Re:Master 转为 PEZ 时，转换报告均统计 1,022 个源对象，位置均为 `inote_6`。CLI 加 `--line-sway 7` 时不会为另外四个难度报告缺少判定线。将 ADX 转为判定线式再导出 Re:Master 的 PEZ 后，1,770 个判定对象的起止时间与转换结果一致；将 PEZ 转为圆环式再导出 ADX 后得到 932 个判定对象。
 
-已知限制：MA2 不保存 `&first` 偏移，写出 Unary 时报告 `ma2.export.offset`，读回后整体提前 2.361 秒。单文件 RPE/PEC/官方谱面/PBC/MA2 不附带音乐和曲绘。官方包装入的谱面本身不含授权字段，`urg credits` 会把授权标为未知。Phira、AstroDX 与 MajdataPlay 的实机游玩仍待验证。
+已知限制：MA2 不保存 `&first` 偏移，写出 Unary 时报告 `ma2.export.offset`，读回后整体提前 2.361 秒。单文件 RPE/PEC/官方谱面/PBC/MA2 不附带音乐和曲绘。官方包装入的谱面本身不含授权字段，`urg credits` 会把授权标为未知。已用 Windows 版 [Phira 与 MajdataPlay](player-checks.md#unary)核对部分谱面的导入、播放和结算。MajdataPlay 读取的是解包后的 Simai，AstroDX 直接导入 ADX 仍待验证。
 
 ## 已知问题
 
 - MA2 第 0 小节对应的时间尚未用游戏实际数据核实，见 [MA2 谱面兼容说明](ma2.md#时间)。
-- 两首手写样谱已通过 [Phira 与 MajSimai 解析、Phira 动画和离屏绘制核对](player-probes.md)。这组核对尚未覆盖《Unary》。表中的等级来自格式说明、参考播放器源码和自动化测试。[播放器实测清单](player-checks.md)提供 11 份带音频的转换样例生成步骤。URG 自动检查的结果与播放器观察分开记录。《Unary》的工具链结果见上文，外部播放器实机仍待记录。
+- 两首手写样谱已通过 [Phira 与 MajSimai 解析、Phira 动画和离屏绘制核对](player-probes.md)。这组核对尚未覆盖《Unary》。表中的等级来自格式说明、参考播放器源码和自动化测试。[播放器实测清单](player-checks.md)提供 11 份带音频的转换样例生成步骤。URG 自动检查的结果与播放器观察分开记录。《Unary》的[外部播放器记录](player-checks.md#unary)单独列出测试版本和覆盖范围。
 - Simai 触摸区的坐标是估算值，只用于选择最近的轨道。
 - MajSimai Slide Code 的路径按 MajdataPlay 的构造规则自行计算（D303），还没有用 MajdataPlay 的实际画面核对。
 - 判定线式转圆环式时，Drag 之间的路径按直线处理；暂缓的布局见[跨玩法转换](conversion.md#暂缓的布局)。

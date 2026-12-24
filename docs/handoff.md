@@ -9,7 +9,7 @@
 | [M1 功能范围](../VISION.md#m1-功能范围) | URC 模型与序列化、时间系统、Simai、RPE、资源打包解包、原格式往返、跨玩法转换（严格与尽力）、校验、错误定位、转换报告、CLI 的 `info`、`validate`、`import`、`export`、`convert`、`pack`、`unpack` 均已实现 |
 | [M1 验收的四条路径](../VISION.md#m1-验收标准) | 均有自动化测试，见[跨玩法转换](compatibility/conversion.md#验证) |
 | 文档 | [URC 0.1 规范草案](specifications/urc/README.md)、[架构概览](architecture/README.md)、[开发指南](development/README.md)、[兼容性清单](compatibility/README.md)、[Simai](compatibility/simai.md)、[RPE](compatibility/rpe.md)、[PEC](compatibility/pec.md)、[Phigros 官方谱面](compatibility/pgr.md)、[Phira 二进制谱面](compatibility/pbc.md)、[MA2](compatibility/ma2.md)、[Phira 谱面包](compatibility/pez.md) 和 [AstroDX 谱面包](compatibility/adx.md)兼容说明 |
-| 尚待实测 | 《Unary》的工具链往返与跨玩法转换已写入[兼容性清单](compatibility/README.md#unary)。[离线核对包](compatibility/player-checks.md)和外部播放器实机仍待核对 |
+| 播放器实测 | 《Unary》的[工具链结果](compatibility/README.md#unary)和 [Windows 播放器记录](compatibility/player-checks.md#unary)分开维护。待测 AstroDX 直接导入、人工音画同步与手感、两张手写样谱 |
 | 规范与验证 | JSON Schema、属性测试、往返测试、模糊测试和基准测试见[已实现功能索引](decisions/progress.md#规范与测试)。 |
 | M2 已开始的部分 | 制谱、回放、判定、曲库、插件、命令行与 WebAssembly 等库和工具的实现，见[按功能分组的记录](decisions/progress.md)。 |
 
@@ -81,11 +81,12 @@
 - 采用 [RFC 0001](rfcs/0001-archive-paths.md) 的 `urg-archive` 依赖边界（D450）、[RFC 0002](rfcs/0002-playfield-timing.md) 的按玩法时间比较（D451）、[RFC 0003](rfcs/0003-wasm-package.md) 的预览包约定（D452），以及 M2 预览沿用的常规功能与复杂特性划分（D453）。
 - [D454](decisions/401-500.md#d454) 补齐 D449 的难度选择。CLI 的转换、Mod、绘图和判定只处理选中难度，网页转换器按导出范围生成报告。URC 的 JSON、文件夹和压缩包均支持只写一个难度。已用《Unary》和双难度小谱覆盖严格模式、原稿恢复和未选难度干扰，见 [CLI 测试](../apps/cli/tests/cli/selection.rs) 和 [Web Worker 测试](../crates/wasm/tests/web-worker.test.mjs)。
 - [M2 发布前审查](development/m2-review.md)已完成本地部分。修正编码阶段漏检的严格转换、批量预演与错误恢复、JSON 诊断、Simai 多行命令、RPE 偏移与 BPM 精度提示，补齐按变化代码和等级汇总的报告。新增 30 个 Rust 库的独立消费验证，macOS 发布工作流补齐 LLVM 工具，详见 [D455 至 D458](decisions/401-500.md#d455)。
+- 在 Windows 上用 Phira 0.8.3 和 MajdataPlay 2.1.5 核对《Unary》。修正 Phira 曲库把 Re:Master 显示为 `14 Lv.14` 的问题（[D460](decisions/401-500.md#d460)）。[CLI 回归测试](../apps/cli/tests/cli/unary.rs)按播放器结算总数核对写出后实际内谱的模拟判定。
 
 ## 下一步从哪里继续
 
 1. 按[公开前清单](development/m2-review.md#公开前仍需完成)确定首个预览版的版本和分发范围。工作区仍限制发布，npm 包仍为私有。[发布工作流](../.github/workflows/release.yml) 的 macOS 打包任务已与主 CI 分开调度（[D459](decisions/401-500.md#d459)）。候选版本须区分归档校验与实际运行，补验 Windows arm64、Linux arm64 musl 和 macOS x64。发布 CLI 标签只会触发 CLI 草稿流程，Rust 和 Wasm 库需各自核对。
-2. 用 Phira 打开《Unary》的 PEZ 原包与 `urg convert` 写出的 PEZ，用 AstroDX 打开 ADX 原包与转换结果，按[播放器实测清单](compatibility/player-checks.md)记录版本和观察。工具链自动检查不能代替实机游玩。
+2. 用 AstroDX 直接打开《Unary》的 ADX 原包与转换结果，按[已有记录](compatibility/player-checks.md#unary)补充版本和观察。人工检查首音偏移、滑条与触摸手感，另核对 Phira 的 PEC、官方谱面与 PBC 内谱。
 3. 按[待确认事项](decisions/review.md)分批核对仍待试玩或设备确认的暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
 4. 处理 Fuzz 工作流发现的崩溃。CI 覆盖率任务列出未覆盖的行，优先补充联网、溢出和 I/O 失败分支。
 5. 进入 M3 图形播放器：桌面端与网页端覆盖九项兼容目标及 URC 本地预览，提供双视图、自动演示和图形化转换。两类谱面同等重要。首轮验证包括手机浏览器和 WebGL 2。
@@ -116,7 +117,7 @@ D1 记录了早期的推送方式，不代表对后续操作的授权。
 ## 需要用户处理
 
 - [待确认事项](decisions/review.md)按试玩、设备、授权、存储和制谱等场景分组，记录了哪些参数和取舍仍待确认。
-- 当前重点是核对 M2 预览版分发计划，并用 Phira、AstroDX 核对《Unary》实机表现。有试玩界面后再核对触摸判定、手感和演出。
+- 当前重点是核对 M2 预览版分发计划，并用 AstroDX 补测《Unary》原包和成品。有试玩界面后再核对触摸判定、手感和演出。
 
 ## 工作区与交接
 

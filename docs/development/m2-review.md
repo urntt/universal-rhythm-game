@@ -52,4 +52,4 @@
 
 1. 按[独立版本策略](../../VISION.md#版本管理与兼容策略)确定要公开的库、版本及渠道，同步依赖版本。验证包名和权限，按发布范围处理保护开关。本轮没有向 crates.io、npm 或 GitHub Releases 上传产物。
 2. 在最终提交上运行 CI（含 Linux 最低 Rust 版本检查）和[发布工作流](../../.github/workflows/release.yml)。补齐 Windows arm64、Linux arm64 musl 和 macOS x64 的验证，核对程序、归档摘要和第三方许可。CLI 标签只会发起 CLI 构建及草稿流程。
-3. 按[播放器清单](../compatibility/player-checks.md)用 Phira 与 AstroDX 打开《Unary》原包与成品，记录软件版本、音画偏移、滑条、触摸和演出。先前[参考库与离屏对照](../compatibility/player-probes.md)针对手写样谱。本轮没有把自动读回计作外部播放器实测。
+3. 用 AstroDX 直接导入《Unary》ADX 原包与成品，补测音画偏移、滑条与触摸手感。已记录 [Phira 和 MajdataPlay 的 Windows 实测](../compatibility/player-checks.md#unary)。另有[参考库与离屏对照](../compatibility/player-probes.md)，仅覆盖手写样谱。

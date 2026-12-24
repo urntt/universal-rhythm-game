@@ -32,7 +32,13 @@ fn official_packages_share_the_audio_and_publish_only_the_expected_files() -> st
     Ok(())
 }
 
-fn round_trip(format: &str, field: &str, folder: &str, charts: &[(&str, &str, u64)]) -> std::io::Result<()> {
+fn round_trip(
+    format: &str,
+    field: &str,
+    folder: &str,
+    charts: &[(&str, &str, u64)],
+    player_check: (&str, usize),
+) -> std::io::Result<()> {
     let dir = tempfile::tempdir()?;
     let original = song().join(format!("Unary.{format}"));
     let urc = dir.path().join("song.urc");
@@ -45,7 +51,9 @@ fn round_trip(format: &str, field: &str, folder: &str, charts: &[(&str, &str, u6
     assert_eq!(info["charts"].as_array().expect("chart list").len(), charts.len());
     checked(&["import", source, "--as-written", "-o", path(&urc)]);
     checked(&["export", path(&urc), "--to", format, "-o", result]);
+    let (id, judgments) = player_check;
     for package in [source, result] {
+        assert_judgments(Path::new(package), id, judgments);
         let check = json(&checked(&["validate", package, "--as-written", "--json"]));
         assert_eq!(check["diagnostics"], serde_json::json!([]));
     }
@@ -87,7 +95,7 @@ fn round_trip(format: &str, field: &str, folder: &str, charts: &[(&str, &str, u6
 
 #[test]
 fn phira_in_preserves_timing_and_media() -> std::io::Result<()> {
-    round_trip("pez", "lines", "", &[("chart", "IN Lv.14", 1024)])
+    round_trip("pez", "lines", "", &[("chart", "IN Lv.14", 1024)], ("chart", 1024))
 }
 
 #[test]
@@ -103,7 +111,65 @@ fn astrodx_preserves_all_five_difficulties_and_media() -> std::io::Result<()> {
             ("master", "13", 823),
             ("remaster", "14", 1022),
         ],
+        ("remaster", 1111),
     )
+}
+
+// Compare our simulated runs to the totals observed in docs/compatibility/player-checks.md.
+fn assert_judgments(package: &Path, chart: &str, expected: usize) {
+    let run = json(&checked(&[
+        "judge",
+        path(package),
+        "--chart",
+        chart,
+        "--as-written",
+        "--json",
+    ]));
+    assert_eq!(run["judgments"].as_array().expect("judgments").len(), expected);
+    assert_eq!(run["score"]["max_combo"], expected);
+    if run["playfield"] == "ring" {
+        assert_eq!(run["score"]["max_dx_score"], expected * 3);
+    }
+}
+
+#[test]
+fn unary_conversions_match_player_judgment_counts() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let lines = song().join("Unary.pez");
+    let ring = song().join("Unary.adx");
+    let presentation = dir.path().join("presentation.pez");
+    let converted = dir.path().join("converted.adx");
+
+    // Phira excludes the 234 fake notes used for presentation from the combo.
+    checked(&[
+        "convert",
+        path(&ring),
+        "--as-written",
+        "--chart",
+        "remaster",
+        "--strategy",
+        "presentation",
+        "--to",
+        "pez",
+        "-o",
+        path(&presentation),
+    ]);
+    let info = json(&checked(&["info", path(&presentation), "--as-written", "--json"]));
+    assert_eq!(info["charts"][0]["lines"]["fake"], 234);
+    assert_judgments(&presentation, "chart", 1770);
+
+    // MajdataPlay counts each slide path and each visible slide head separately.
+    checked(&[
+        "convert",
+        path(&lines),
+        "--as-written",
+        "--to",
+        "adx",
+        "-o",
+        path(&converted),
+    ]);
+    assert_judgments(&converted, "easy", 964);
+    Ok(())
 }
 
 fn report_sections(report: &serde_json::Value) -> Vec<String> {
@@ -147,6 +213,7 @@ fn converting_one_unary_difficulty_reports_only_that_chart() -> std::io::Result<
         "remaster report mentioned {sections:?}"
     );
     let info = json(&checked(&["info", path(&remaster), "--as-written", "--json"]));
+    assert_eq!(info["charts"][0]["level"], "Re:Master Lv.14");
     // A PEZ package holds one chart, which Phira reads as `chart`. Remaster converts to far more notes than Basic.
     assert_eq!(info["charts"].as_array().expect("chart list").len(), 1);
     assert!(

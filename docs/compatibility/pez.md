@@ -31,6 +31,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 - 三种信息文件都可以是 UTF-8（可带 BOM）或以 BOM 开头的 UTF-16。与 Phira 一样，不是 UTF-8 的文件按旧编码读取：用与 Simai 相同的规则在 GBK 和 Shift-JIS 中选择，并报告 `pez.legacy_encoding`（D375）。Phira 自行猜测编码，个别文件可能与它选得不同。
 - `info.txt` 的第一行必须是 `#`（可带 BOM），之后每行 `键: 值`。`info.csv` 第一行是表头，有多行记录时用最后一行。两者的 `Path`、`LastEditTime`、`Length`、`EditTime` 静默忽略，其他不认识的键报告 `pez.ignored_info_key`。与 Phira 一样，难度数值取 `Level` 末尾的数字，如 `IN Lv.13` 为 13。
 - `difficulty` 与 `level` 末尾的数字相同时不存入扩展字段，写出时重新算出。
+- 导出 PEZ 时，若 URC 分开记录难度名和数字等级，`info.yml` 将两者合写，例如 `Re:Master Lv.14`、`Expert Lv.10+`。已有的完整标签（如 `IN Lv.14`）、非数字等级和没有难度名的原始等级保持原样。此显示规则不修改内谱、音符或难度定数。
 
 ## 偏移
 
@@ -58,7 +59,7 @@ Phira 谱面包（`.pez`）是一个 zip 压缩包，装着一张谱面、音频
 - 资源名与所选的谱面文件或信息文件重名时报告 `pez.export.reserved_path`，包内该路径留给谱面或信息文件。
 - 加 `--keep-source` 时，包内另有 `urg-source.json`，保存转换前的 URC 文档和实际写出的谱面、`info.yml` 的哈希，格式见 [URC 规范](../specifications/urc/README.md#随其他格式的谱面包附带)。再次读取时，这两个文件都没变就恢复原文档（报告 `urc.source.restored`），例如 Simai 转来的谱面包读回后仍是圆环式谱面。任何一个被改过时照常读取包内的谱面，报告 `urc.source.outdated`。只记录谱面的旧清单也必须列出当前选中的谱面。改选其他文件后，即使旧文件还在包里也不会恢复旧原稿。
 - 核对包内实际谱面时使用 `--as-written`。库调用 `urg_format_pez::import_with_policy` 并传入 `urg_urc::source::SourcePolicy::AsWritten` 可跳过原稿恢复，信息文件中的设置仍然生效。
-- Rust 使用 `urg_format_pez::export_with_encoding` 和 `ChartEncoding::chart_file()`，网页接口见 [WebAssembly](../architecture/wasm.md)。自动化已核对四种编码的写入与读回，尚未在真实播放器中逐项验证。
+- Rust 使用 `urg_format_pez::export_with_encoding` 和 `ChartEncoding::chart_file()`，网页接口见 [WebAssembly](../architecture/wasm.md)。自动化已核对四种编码的写入与读回。[Phira 0.8.3 实测](player-checks.md#unary)覆盖《Unary》的 RPE 内谱，另三种编码仍待逐项验证。
 
 ## 扩展字段
 
