@@ -286,3 +286,70 @@ fn invalid_commands_preserve_the_loop_and_the_clock() -> Result {
     assert_eq!(player.transport(), &before);
     Ok(())
 }
+
+#[test]
+fn visual_offset_follows_speed_without_advancing_tones_or_a_paused_frame() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    player.set_rate(0.0, 2.0)?;
+    player.play(0.0);
+    let sample = player.sample(0.5, Some((0, 0.9375)), 0.125);
+    assert_eq!(sample.at, 0.9375);
+    assert_eq!(sample.visual, 1.1875);
+    assert!(!sample.resync);
+    assert_eq!(player.transport().position(0.5).position, 1.0);
+    let silent = player.sample(0.5, None, -0.125);
+    assert_eq!((silent.at, silent.visual), (1.0, 0.75));
+    assert!(!silent.resync);
+    for cursor in [f64::NAN, f64::INFINITY, -0.01, 0.5] {
+        let stale = player.sample(0.5, Some((0, cursor)), f64::NAN);
+        assert!(stale.resync);
+        assert_eq!((stale.at, stale.visual), (1.0, 1.0));
+    }
+    player.pause(0.5);
+    let still = player.sample(1.0, Some((0, 0.9375)), 0.125);
+    assert_eq!((still.at, still.visual), (1.0, 1.0));
+    player.play(1.0);
+    let end = player.sample(100.0, Some((0, 0.0)), -0.5);
+    assert_eq!((end.at, end.visual), (player.end(), player.end()));
+    Ok(())
+}
+
+#[test]
+fn samples_from_other_laps_and_outside_a_loop_do_not_leak_into_the_current_frame() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    player.set_loop(0.0, Some((1.0, 1.125)))?;
+    player.play(0.0);
+    let before = player.sample(1.0625, Some((0, 1.125)), 0.5);
+    assert!(before.resync && before.visual < 1.125);
+    let lap = player.sample(1.125, Some((0, 1.0625)), -0.5);
+    assert!(lap.resync);
+    assert_eq!((lap.at, lap.visual), (1.0, 1.0));
+    assert!(!player.sample(1.125, Some((1, 1.0625)), -0.5).resync);
+    assert!(player.sample(1.125, Some((1, 0.98)), 0.0).resync);
+    player.seek(1.125, 1.1875)?;
+    let beyond = player.sample(1.125, Some((0, 1.0625)), -0.25);
+    assert!(beyond.resync);
+    assert_eq!((beyond.at, beyond.visual), (1.1875, 1.125));
+    player.set_audio_length(1.25, Some(18.0))?;
+    player.set_loop(1.25, Some((15.0, 18.0)))?;
+    player.set_audio_length(1.25, None)?;
+    assert_eq!(player.sample(1.25, None, 100.0).visual, player.end());
+    Ok(())
+}
+
+#[test]
+fn replay_includes_notes_before_the_music_starts() -> Result {
+    let mut player = Player::read(b"&first=-0.5\n&inote_1=(120){4}1,2,3,E\n", Some(Format::Simai), None)?;
+    assert_eq!(player.start(), -0.5);
+    player.play(0.0);
+    let before = player.sample(0.375, Some((0, 0.0)), 0.0);
+    assert!(before.resync);
+    assert_eq!(before.at, -0.125);
+    player.play(100.0);
+    assert_eq!(player.sample(100.0, None, 0.0).at, -0.5);
+    player.set_loop(100.0, Some((0.0, 0.25)))?;
+    player.seek(100.0, player.end())?;
+    player.play(110.0);
+    assert_eq!(player.sample(110.0, None, 0.0).at, 0.0);
+    Ok(())
+}

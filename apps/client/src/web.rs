@@ -160,11 +160,21 @@ impl WebPlayer {
     }
 
     /// Produce the instance data and retain the corresponding HUD and line labels.
-    pub fn draw(&mut self, now: f64, audible: Option<f64>, width: f64, height: f64) -> Vec<f32> {
-        let head = self.player.transport().position(now);
-        let at = audible.filter(|v| v.is_finite()).unwrap_or(head.position);
-        let demo = self.stage.draw(&self.player, at, [width, height], self.layers);
-        let location = self.player.timeline().locate(at);
+    pub fn draw(
+        &mut self,
+        now: f64,
+        audible: Option<f64>,
+        width: f64,
+        height: f64,
+        laps: Option<f64>,
+        offset: Option<f64>,
+    ) -> Vec<f32> {
+        let media = audible.map(|time| (laps.unwrap_or_default() as u64, time));
+        let sample = self.player.sample(now, media, offset.unwrap_or_default());
+        let demo = self
+            .stage
+            .draw(&self.player, sample.visual, [width, height], self.layers);
+        let location = self.player.timeline().locate(sample.at);
         let labels: Vec<_> = self
             .stage
             .labels
@@ -179,7 +189,9 @@ impl WebPlayer {
             })
             .collect();
         let mut hud = self.status(now);
-        hud["at"] = json!(at);
+        hud["at"] = json!(sample.at);
+        hud["visual"] = json!(sample.visual);
+        hud["resync"] = json!(sample.resync);
         hud["measure"] = json!(location.measure);
         hud["beat"] = json!(location.beat_in_measure);
         hud["combo"] = json!(demo.map(|d| d.combo));

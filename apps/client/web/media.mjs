@@ -37,6 +37,7 @@ export class Mixer {
     #urls = [];
     #muted = new Set();
     #laps = 0;
+    #state;
     #generation = 0;
 
     constructor(prefs) {
@@ -65,6 +66,7 @@ export class Mixer {
     }
 
     pause() {
+        this.#state = undefined;
         this.cancel();
         music.pause();
         movie.pause();
@@ -115,6 +117,11 @@ export class Mixer {
             } else {
                 target.hidden = false;
                 if (target === illustration) cover.src = url;
+                if (target === movie) {
+                    movie.onloadedmetadata = () => {
+                        if (generation === this.#generation && this.#state) this.#syncTrack(movie, this.#state, true);
+                    };
+                }
             }
             target.src = url;
         }
@@ -127,38 +134,54 @@ export class Mixer {
     }
 
     sync(state, force = false) {
-        const jumped = force || this.#laps !== state.laps;
+        const wrapped = this.#laps !== state.laps;
+        const jumped = force || wrapped || state.resync;
         this.#laps = state.laps;
-        if (jumped) this.cancel();
-        const position = state.position;
-        for (const track of [music, movie]) {
-            if (!track.hasAttribute("src") || this.#muted.has(track) || !Number.isFinite(track.duration)) continue;
-            const where = Math.min(Math.max(0, position), track.duration);
-            const playing = state.playing && position >= 0 && position < track.duration;
-            if (track.playbackRate !== state.rate) track.playbackRate = state.rate;
-            const drift = Math.abs(track.currentTime - where);
-            if (jumped || (!track.seeking && drift > (playing ? 0.14 : 0.002))) {
-                if (drift > 0.002) track.currentTime = where;
+        this.#state = state;
+        if (jumped || !state.playing) {
+            this.cancel();
+            if (state.playing) {
+                // A lap can begin between two frames. Include A even if the first frame is just after it.
+                const looped = wrapped && !force && state.loop && state.laps > 0;
+                this.#through = looped ? state.loop[0] : state.at ?? state.position;
             }
-            if (!playing) track.pause();
-            else if (track.paused) {
-                const generation = this.#generation;
-                track.play().catch((error) => {
-                    if (generation !== this.#generation || error.name === "AbortError") return;
-                    this.#muted.add(track);
-                    notice(t("媒体无法播放，继续无声预览", "Playback unavailable. Silent preview enabled."));
-                });
-            }
+        }
+        this.#syncTrack(music, state, jumped);
+        this.#syncTrack(movie, state, jumped);
+    }
+
+    #syncTrack(track, state, jumped) {
+        if (!track.hasAttribute("src") || this.#muted.has(track) || !Number.isFinite(track.duration)) return;
+        const position = track === movie ? state.visual ?? state.position : state.position;
+        const where = Math.min(Math.max(0, position), track.duration);
+        const playing = state.playing && position >= 0 && position < track.duration;
+        if (track.playbackRate !== state.rate) track.playbackRate = state.rate;
+        const drift = Math.abs(track.currentTime - where);
+        const starting = playing && track.paused;
+        // The Rust clock rejects stale audio observations. Only the independent video needs a drift check here.
+        const late = track === movie && drift > 0.04 * state.rate;
+        if (drift > 0.002 && (jumped || (!track.seeking && (!playing || starting || late)))) {
+            track.currentTime = where;
+        }
+        if (!playing) track.pause();
+        else if (track.paused) {
+            const generation = this.#generation;
+            track.play().catch((error) => {
+                if (generation !== this.#generation || error.name === "AbortError") return;
+                this.#muted.add(track);
+                notice(t("媒体无法播放，继续无声预览", "Playback unavailable. Silent preview enabled."));
+            });
         }
     }
 
-    cues(state, sounds) {
+    cues(state, sounds, elapsed = 0) {
         const audio = this.#audio;
         if (!audio || !state.playing || (!this.prefs.hits && !this.prefs.guide)) return;
-        const at = state.at;
-        const end = state.loop && at < state.loop[1] ? state.loop[1] : state.end;
+        const at = state.at + Math.max(0, elapsed) * state.rate;
+        const end = state.loop && state.at < state.loop[1] ? state.loop[1] : state.end;
         const to = Math.min(end, at + 0.085 * state.rate);
-        const from = Math.max(this.#through ?? at - 0.02, at - 0.035 * state.rate);
+        const floor = state.laps && state.loop ? state.loop[0] : -Infinity;
+        const from = Math.max(this.#through ?? state.at, at - 0.035 * state.rate, floor);
         if (to <= from) return;
         this.#through = to;
         let first = 0;
@@ -178,7 +201,7 @@ export class Mixer {
     }
 
     #tone(at, pitch, volume, type) {
-        if (!volume || this.#queued.size > 64) return;
+        if (!volume || this.#queued.size >= 64) return;
         const audio = this.#audio;
         const source = audio.createOscillator();
         const gain = audio.createGain();

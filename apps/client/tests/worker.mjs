@@ -57,6 +57,22 @@ async function exercise(offline = false) {
         assert.deepEqual(await draw(), before);
         const consecutive = await Promise.all(Array.from({ length: 12 }, draw));
         for (const frame of consecutive) assert.deepEqual(frame, before);
+
+        const sample = (args) => call("draw", { now: 5.25, size: [900, 540], laps: 0, ...args });
+        const shifted = await sample({ audible: 5.2, offset: 0.2 });
+        assert.equal(shifted.hud.at, 5.2);
+        assert.equal(shifted.hud.position, 5.25);
+        assert.equal(shifted.hud.visual, 5.4);
+        assert.deepEqual(shifted.data, (await sample({ now: 5.4 })).data);
+        await call("control", { command: "loop", a: 5, b: 5.5, now: 5.25 });
+        const looped = await sample({ now: 5.51, audible: 5.49 });
+        assert.equal(looped.hud.laps, 1);
+        assert.equal(looped.hud.at, 5.01);
+        assert.equal(looped.hud.resync, true);
+        const same = await sample({ now: 5.51, audible: 5.02, laps: 1, offset: -0.1 });
+        assert.equal(same.hud.at, 5.02);
+        assert.equal(same.hud.visual, 5);
+        assert.equal(same.hud.resync, false);
         const converted = await call("layout", { field: "lines", settings: { strategy: "presentation" } });
         assert.equal(converted.info.sounds.length, 1770);
         const input = await call("inspect", { files });

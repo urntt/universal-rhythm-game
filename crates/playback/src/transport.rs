@@ -191,6 +191,12 @@ impl Transport {
     /// nothing, except when playback is holding at the start of the range after [`RangeEnd::Rewind`], where it plays
     /// the range again: every change counts that hold as a pause at the start.
     pub fn play(&mut self, now: f64) {
+        self.play_with_origin(now, 0.0);
+    }
+
+    /// Like [`play`](Self::play), with a chart-specific restart position such as a negative lead-in.
+    /// A valid loop still takes precedence. An origin outside the song's end or non-finite uses zero.
+    pub fn play_with_origin(&mut self, now: f64, origin: f64) {
         self.settle(now);
         // A running anchor can reach the end between commands without an explicit pause.
         let here = self.position(now);
@@ -200,7 +206,9 @@ impl Transport {
         let from = if here.has_ended {
             self.range
                 .map(LoopRange::start)
-                .filter(|&start| self.length.is_none_or(|length| start < length))
+                .into_iter()
+                .chain([origin])
+                .find(|&start| start.is_finite() && self.length.is_none_or(|length| start < length))
                 .unwrap_or(0.0)
         } else {
             here.position
@@ -356,6 +364,20 @@ mod tests {
         transport.seek(5.0, 3.0).unwrap();
         assert_eq!(transport.position(100.0).position, 3.0);
         assert!(!transport.is_playing());
+    }
+
+    #[test]
+    fn a_custom_origin_is_only_used_when_restarting_without_a_playable_loop() {
+        let mut transport = Transport::new();
+        transport.set_length(0.0, Some(2.0)).expect("valid duration");
+        transport.play_with_origin(0.0, -0.5);
+        transport.play_with_origin(1.0, -0.5);
+        assert_eq!(transport.position(1.0).position, 1.0);
+        for (origin, expected) in [(-0.5, -0.5), (0.75, 0.75), (f64::NAN, 0.0), (2.0, 0.0)] {
+            transport.seek(2.0, 2.0).expect("finite end");
+            transport.play_with_origin(2.0, origin);
+            assert_eq!(transport.position(2.0).position, expected);
+        }
     }
 
     #[test]

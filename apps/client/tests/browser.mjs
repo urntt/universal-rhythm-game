@@ -41,7 +41,7 @@ try {
     assert.deepEqual(render(15), before);
     state("pause", 15);
     assert.equal(render(25).hud.at, 11.25);
-    assert.equal(render(26, 11.3).hud.at, 11.3);
+    assert.equal(render(26, 11.3).hud.at, 11.25);
     assert.equal(state("auto", 27, 0).auto, false);
     assert.equal(render(27).hud.score, null);
     assert.throws(() => chart.select("unknown"));
@@ -58,7 +58,8 @@ try {
     const meta = JSON.parse(pez.describe());
     assert.equal(meta.field, "lines");
     assert.equal(meta.sounds.length, 1024);
-    pez.draw(0, meta.end, 390, 740);
+    pez.control("seek", 0, meta.end, 0);
+    pez.draw(0, undefined, 390, 740);
     assert.equal(JSON.parse(pez.hud()).score, 1_000_000);
 } finally {
     pez.free();
@@ -120,7 +121,8 @@ for (const [format, file] of inputs) {
         try {
             const native = JSON.parse(preview.describe());
             assert.ok(native.sounds.length > 0);
-            const draw = () => preview.draw(0, native.sounds[0][0], 720, 405);
+            preview.control("seek", 0, native.sounds[0][0], 0);
+            const draw = () => preview.draw(0, undefined, 720, 405);
             const original = draw();
             assert.ok(original.every(Number.isFinite) && original.length > 0, format);
             preview.layout(native.field === "lines" ? "ring" : "lines", "{}");

@@ -77,7 +77,7 @@ function run(request) {
         case "control":
             return [JSON.parse(player.control(command, now, a, b))];
         case "draw": {
-            const data = player.draw(now, audible, ...size);
+            const data = player.draw(now, audible, ...size, request.laps, request.offset);
             return [{ data, hud: JSON.parse(player.hud()), size }, [data.buffer]];
         }
         default:

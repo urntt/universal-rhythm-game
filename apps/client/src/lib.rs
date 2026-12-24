@@ -20,6 +20,20 @@ pub use view::{Frame, Picture, Scene, View};
 /// How long to keep a silent chart open after the last note, including its release effects.
 const TAIL_SECONDS: f64 = 2.0;
 
+/// Ignore a lagging media cursor once it is this far from the monotonic transport in wall seconds.
+const MAX_OUTPUT_DRIFT: f64 = 0.14;
+
+/// A single observation for all hosts. All positions are song seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sample {
+    /// The uncorrected cue, bookmark and timeline position.
+    pub at: f64,
+    /// The position for the stage, video, visual effects and score.
+    pub visual: f64,
+    /// The media cursor belongs to a different lap, has stalled or is outside this part of the song.
+    pub resync: bool,
+}
+
 /// A failed operation leaves the current preview usable.
 #[derive(Debug, Error)]
 pub enum PlayerError {
@@ -228,9 +242,54 @@ impl Player {
         self.transport.is_playing() && !self.transport.position(now).has_ended
     }
 
+    /// Resolve a host observation (lap number and media time) and a visual offset in wall seconds.
+    ///
+    /// Never let a stale audio sample undo a seek, advance a paused chart, or pull a new lap back to B.
+    /// A seek beyond B opts out of the loop until the transport returns to a position before B.
+    pub fn sample(&self, now: f64, audio: Option<(u64, f64)>, offset: f64) -> Sample {
+        let head = self.transport.position(now);
+        let position = head.position;
+        if !self.transport.is_playing() || head.has_ended {
+            return Sample {
+                at: position,
+                visual: position,
+                resync: false,
+            };
+        }
+        let mut low = self.start();
+        let mut high = self.end();
+        if let Some(range) = self.transport.loop_range()
+            && range.start() < high
+        {
+            if position < range.end() {
+                high = high.min(range.end()).next_down();
+                if position >= range.start() {
+                    low = range.start();
+                }
+            } else {
+                low = range.end();
+            }
+        }
+        let rate = self.transport.rate();
+        let output = audio.filter(|&(laps, time)| {
+            laps == head.laps
+                && position >= 0.0
+                && time >= 0.0
+                && (low..=high).contains(&time)
+                && (position - time).abs() <= MAX_OUTPUT_DRIFT * rate
+        });
+        let at = output.map_or(position, |(_, time)| time);
+        let correction = if offset.is_finite() { offset * rate } else { 0.0 };
+        Sample {
+            at,
+            visual: (at + correction).clamp(low, high),
+            resync: audio.is_some() && output.is_none(),
+        }
+    }
+
     /// Start or resume. At the end, replay this difficulty only.
     pub fn play(&mut self, now: f64) {
-        self.transport.play(now);
+        self.transport.play_with_origin(now, self.start());
     }
 
     /// Stop at the current position.

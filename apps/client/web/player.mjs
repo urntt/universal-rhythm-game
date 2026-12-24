@@ -229,10 +229,10 @@ export class Player {
         this.#dirty = false;
         try {
             const now = clock();
-            const audio = this.mixer.audible();
-            const offset = this.prefs.offset / 1000 * this.state.rate;
-            const audible = audio == null ? undefined : audio + offset;
-            const msg = await this.#client.call("draw", { now, audible, size: this.#painter.size() });
+            const audible = this.mixer.audible();
+            const offset = this.prefs.offset / 1000;
+            const laps = this.state.laps;
+            const msg = await this.#client.call("draw", { now, audible, offset, laps, size: this.#painter.size() });
             if (revision !== this.#revision) return;
             const { data, hud, size } = msg;
             this.#painter.draw(data, ...size);
@@ -242,7 +242,7 @@ export class Player {
             this.state = hud;
             if (changed) this.controls();
             this.mixer.sync(hud);
-            this.mixer.cues(hud, this.info.sounds);
+            this.mixer.cues(hud, this.info.sounds, clock() - now);
             this.timeline.render(hud);
             this.#hud(hud, size);
         } catch (error) {
@@ -266,7 +266,7 @@ export class Player {
             $("score").textContent = ring ? hud.score.toFixed(4) : String(hud.score).padStart(7, "0");
             if (ring) $("score").append(el("span", "%"));
             $("grade").textContent = ring ? "CRITICAL PERFECT" : "PERFECT";
-            $("grade").style.opacity = hud.last == null ? 0 : Math.min(1, 2 - (hud.at - hud.last) / hud.rate * 4);
+            $("grade").style.opacity = hud.last == null ? 0 : Math.min(1, 2 - (hud.visual - hud.last) / hud.rate * 4);
         }
         const tempo = this.info.tempo.findLast(([at]) => at <= hud.at) || this.info.tempo[0];
         $("tempo").textContent = tempo ? Number(tempo[1].toFixed(2)) + " BPM" : "";

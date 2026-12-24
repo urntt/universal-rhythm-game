@@ -12,7 +12,7 @@
 
 - **预览。** 选择难度，按空格播放或暂停，按 `V` 切换玩法。缺少对应布局时，界面会标明近似映射并提供报告。演示成绩来自自动判定。没有音乐时也可以看谱。
 - **定位。** 拖动时间轴，或用左右键按所选单位步进。用 `,` 和 `.` 前后移动一帧，`Home` 回到开头。依次在两个位置按 `L` 设置循环，再按一次取消。按 `B` 添加或移除当前难度的书签。
-- **播放设置。** 倍速和音符流速分开调整。`M` 打开音量和同步设置，可独立调整音乐、打击音、正解音及画面校正。`F` 切换全屏。设置里还可更改语言、主题和渲染方式。
+- **播放设置。** 倍速和音符流速分开调整。`M` 打开音量和同步设置，可独立调整音乐、打击音、正解音及画面校正。画面校正只在播放时移动画面，提示音、书签和暂停时的定位不受影响。`F` 切换全屏。设置里还可更改语言、主题和渲染方式。
 - **转换。** 选择当前谱面、本机文件或官方样例，指定难度、输出格式、玩法和转换策略。默认读取实际成品，恢复嵌入的原谱需要主动选择。导出后可核对变更、下载报告和文件，或重新打开成品。起止时间差来自排序后的对比，不能证明逐个音符等价。解包时可以单独下载包内文件。
 - **曲库。** 临时预览会留下最近记录和书签，收藏才会在此浏览器保存本机文件副本。取消收藏不会改动源文件。清除最近记录保留收藏和书签。
 - **离线。** 在 HTTPS 或本机地址打开“设置 → 离线使用”，按需下载播放器、转换工具或含许可文件的完整应用。两套《Unary》需要单独下载。等界面显示已就绪再断网。浏览器可能回收缓存，请另行保管原始谱包。
@@ -718,7 +718,7 @@ Follow the [build instructions](development/README.md#m3-网页播放器) and ke
 
 - **Preview.** Choose a difficulty, press Space to play or pause and `V` to switch layouts. If a layout is missing, the player labels the approximation and offers a report. Autoplay supplies the score. Preview also works without music.
 - **Navigation.** Drag the timeline or use the arrow keys to move by the selected unit. Use `,` and `.` to step one frame and `Home` to return to the start. Press `L` at two positions to loop the section, then again to clear it. Press `B` to toggle a bookmark for this difficulty.
-- **Playback settings.** Adjust playback speed and note scroll speed independently. Press `M` for separate music, hit, guide and visual offset controls. Press `F` for fullscreen. Settings also include language, theme and renderer choices.
+- **Playback settings.** Adjust playback speed and note scroll speed independently. Press `M` for separate music, hit, guide and visual offset controls. Visual offset affects the playing picture only. It leaves cues, bookmarks and paused positions intact. Press `F` for fullscreen. Settings also include language, theme and renderer choices.
 - **Convert.** Use the current chart, local files or an official sample. Select the difficulty, format, layout and conversion policy. Reading the file as written is the default. Restoring embedded source data is optional. Inspect changes, download reports and files or reopen the exported chart. Differences between sorted start and end times cannot establish note-by-note equivalence. Unpacking lets you download individual files.
 - **Library.** Temporary previews keep recent activity and bookmarks. Saving a favorite stores a copy of local files in this browser. Removing a favorite leaves the originals intact. Clearing recent activity preserves favorites and bookmarks.
 - **Offline.** On HTTPS or localhost, go to Settings → Offline use and download the player, conversion tools or the full app with notices. Download both Unary packages separately. Wait for Ready before disconnecting. Browsers may evict cached data, so keep your originals.
