@@ -168,3 +168,122 @@ proptest! {
         prop_assert_eq!(restored, last);
     }
 }
+
+#[test]
+fn plan_refuses_overflow_before_publishing_a_wrong_size() {
+    let mut files = data();
+    files[0].bytes = u64::MAX;
+    assert!(plan_backup("one", 1, &files, &SOME, &[]).is_err());
+    let plan = plan_backup("one", 1, &files, &[Category::Settings], &[]).unwrap();
+    assert_eq!(plan.bytes, u64::MAX);
+}
+
+#[test]
+fn the_origin_of_a_restored_file_must_be_unambiguous() {
+    let full = plan_backup("one", 1, &data(), &SOME, &[]).unwrap().manifest;
+    let chain = std::slice::from_ref(&full);
+    assert!(plan_backup("one", 2, &data(), &SOME, chain).is_err());
+    let mut next = plan_backup("two", 2, &data(), &SOME, chain).unwrap().manifest;
+    next.id.clone_from(&full.id);
+    assert!(restore(&[full, next], &SOME, &[]).is_err());
+}
+
+#[test]
+fn a_partial_increment_cannot_replace_an_unselected_category() {
+    let full = plan_backup("one", 1, &data(), &SOME, &[]).unwrap().manifest;
+    let chain = std::slice::from_ref(&full);
+    let replace = entry("scores.json", Category::Settings, "changed");
+    assert!(plan_backup("two", 2, &[replace], &[Category::Settings], chain).is_err());
+}
+
+#[test]
+fn reject_removals_and_replacements_outside_a_manifests_scope() {
+    let full = plan_backup("one", 1, &data(), &SOME, &[]).unwrap().manifest;
+    let chain = std::slice::from_ref(&full);
+    let plan = plan_backup("two", 2, &data(), &[Category::Scores], chain).unwrap();
+    let invalid = |next| restore(&[full.clone(), next], &SOME, &[]).is_err();
+    let mut next = plan.manifest.clone();
+    next.removed.push("settings.json".to_owned());
+    assert!(invalid(next));
+    let mut next = plan.manifest.clone();
+    next.files.push(entry("settings.json", Category::Scores, "other"));
+    assert!(invalid(next));
+    let mut next = plan.manifest.clone();
+    next.files.push(entry("scores.json", Category::Settings, "other"));
+    assert!(invalid(next));
+    let mut next = plan.manifest.clone();
+    next.categories.push(Category::Library);
+    assert!(invalid(next));
+    let mut next = plan.manifest;
+    next.files.push(entry("scores.json", Category::Scores, "new"));
+    next.removed.push("scores.json".to_owned());
+    assert!(invalid(next));
+}
+
+#[test]
+fn unsafe_or_colliding_relative_names_never_reach_a_restore_step() {
+    for path in ["/absolute", "../escape", r"folder\file", "C:/chart", "a//b", "A/./c"] {
+        let file = entry(path, Category::Settings, "s");
+        assert!(plan_backup("one", 1, &[file], &SOME, &[]).is_err(), "{path}");
+    }
+    let mut full = plan_backup("one", 1, &data(), &SOME, &[]).unwrap().manifest;
+    full.files[0].path = "../outside".to_owned();
+    assert!(restore(&[full], &SOME, &[]).is_err());
+    let first = entry("charts", Category::Settings, "s");
+    let other = entry("CHARTS/inner", Category::Charts, "c");
+    assert!(plan_backup("one", 1, &[first, other], &SOME, &[]).is_err());
+}
+
+#[test]
+fn partial_restore_preserves_local_files_not_in_the_backup() {
+    let full = plan_backup("one", 1, &data(), &SOME, &[]).unwrap().manifest;
+    let external = entry("scores.json", Category::Settings, "other");
+    let alias = entry("SCORES.JSON/sub", Category::Settings, "other");
+    let chain = std::slice::from_ref(&full);
+    assert_eq!(
+        restore(chain, &[Category::Scores], &[external]),
+        Err(BackupError::Category)
+    );
+    assert_eq!(
+        restore(chain, &[Category::Scores], &[alias]),
+        Err(BackupError::Conflict)
+    );
+    let mut inconsistent = data();
+    inconsistent[1].bytes += 1;
+    let steps = restore(chain, &SOME, &inconsistent).unwrap();
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].entry.path, "scores.json");
+    assert_eq!(
+        plan_backup("two", 2, &inconsistent, &SOME, chain).unwrap().copy,
+        ["scores.json"]
+    );
+}
+
+#[test]
+fn validate_loaded_manifests_before_selecting_a_subset() {
+    let mut full = plan_backup("one", 1, &data(), &SOME, &[]).unwrap().manifest;
+    assert_eq!(plan_backup(" ", 1, &data(), &SOME, &[]), Err(BackupError::Identity));
+    full.removed.push("missing".into());
+    assert_eq!(
+        restore(std::slice::from_ref(&full), &[], &[]),
+        Err(BackupError::Removal)
+    );
+    full.removed.clear();
+    full.files[0].bytes = u64::MAX;
+    assert_eq!(restore(&[full], &[], &[]), Err(BackupError::Size));
+}
+
+#[test]
+fn an_increment_may_move_a_file_if_both_categories_are_selected() {
+    let full = plan_backup("one", 1, &data(), &SOME, &[]).unwrap().manifest;
+    let mut current = data();
+    current[1].category = Category::Settings;
+    let both = [Category::Scores, Category::Settings];
+    let delta = plan_backup("two", 2, &current, &both, std::slice::from_ref(&full)).unwrap();
+    assert_eq!(delta.copy, ["scores.json"]);
+    let chain = [full, delta.manifest];
+    let steps = restore(&chain, &[Category::Settings], &[]).unwrap();
+    assert_eq!(steps[0].backup, "two");
+    assert_eq!(steps[1].backup, "one");
+    assert!(restore(&chain, &[Category::Scores], &[]).unwrap().is_empty());
+}

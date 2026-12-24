@@ -783,6 +783,12 @@ assert.deepEqual(backup.copy, ["scores.json"]);
 const fromBackup = JSON.parse(urg.planRestore(JSON.stringify([backup.manifest]), JSON.stringify(["scores"]), "[]"));
 assert.equal(fromBackup[0].backup, "one");
 assert.throws(() => urg.planRestore("[]", "[]", "[]"), /no backups/);
+const chain = JSON.stringify([backup.manifest]);
+assert.throws(() => urg.planBackup("one", 2, data, '["scores"]', chain), /backup ID/);
+assert.throws(() => urg.planRestore(chain.replace("scores.json", "../scores.json"), "[]", "[]"), /relative/);
+const oversized = '[{"path":"a","category":"scores","hash":"x","bytes":18446744073709551615},' +
+    '{"path":"b","category":"scores","hash":"y","bytes":1}]';
+assert.throws(() => urg.planBackup("two", 2, oversized, '["scores"]', "[]"), /size/);
 const monitor = new urg.PerformanceMonitor();
 for (let frame = 0; frame <= 60; frame += 1) {
     monitor.record(frame / 60, 0.004, undefined);

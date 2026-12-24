@@ -34,7 +34,7 @@
 //! assert_eq!(steps[0].backup, "two");
 //! ```
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -80,7 +80,7 @@ pub struct Entry {
     pub path: String,
     /// What kind of data the file holds.
     pub category: Category,
-    /// A hash of the file's content: two files with the same hash count as the same.
+    /// A content hash. Reuse also requires a matching byte count.
     pub hash: String,
     /// The file's size in bytes.
     pub bytes: u64,
@@ -89,7 +89,7 @@ pub struct Entry {
 /// What one backup holds, saved with its files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
-    /// The host's ID for the backup.
+    /// The host's non-empty ID, unique within this chain.
     pub id: String,
     /// When it was made, in milliseconds since the Unix epoch.
     pub created_at: i64,
@@ -148,6 +148,24 @@ pub enum BackupError {
     /// Two files share a path.
     #[error("two files have the path `{0}`")]
     DuplicatePath(String),
+    /// A path is absolute, escapes its root or otherwise cannot name a portable file.
+    #[error("invalid relative backup path")]
+    InvalidPath,
+    /// Two different spellings alias each other or a file would also have to be a directory.
+    #[error("conflicting backup paths")]
+    Conflict,
+    /// A backup needs a unique, non-empty identifier so a restore step has exactly one source.
+    #[error("empty or repeated backup ID")]
+    Identity,
+    /// An incremental change or a selective restore would modify a category that was not picked.
+    #[error("backup file outside the selected categories")]
+    Category,
+    /// A manifest tries to remove an absent file, or to both add and remove a file.
+    #[error("inconsistent list of removed backup files")]
+    Removal,
+    /// The combined size of the copied files exceeds the representable byte count.
+    #[error("backup size exceeds the supported range")]
+    Size,
     /// An incremental backup covers a category its chain has never backed up, which could not be restored in full.
     #[error("the backups so far do not cover {0:?}; make a full backup to add it")]
     NewCategory(Category),
@@ -161,9 +179,8 @@ pub enum BackupError {
 ///
 /// # Errors
 ///
-/// Returns a [`BackupError`] when two files share a path, when `chain` is not a full backup followed by the
-/// incremental ones that add to it, or when an incremental backup would cover a category the chain has never
-/// backed up.
+/// Returns a [`BackupError`] for unsafe or conflicting paths, ambiguous IDs, size overflow, a malformed chain,
+/// or an incremental change that affects an unselected or previously uncovered category.
 pub fn plan_backup(
     id: &str,
     now: i64,
@@ -171,6 +188,9 @@ pub fn plan_backup(
     categories: &[Category],
     chain: &[Manifest],
 ) -> Result<Plan, BackupError> {
+    if id.trim().is_empty() || chain.iter().any(|manifest| manifest.id == id) {
+        return Err(BackupError::Identity);
+    }
     let picked = |category: &Category| categories.contains(category);
     let current = by_path(files.iter().filter(|entry| picked(&entry.category)))?;
     let (base, before) = match chain.last() {
@@ -181,6 +201,15 @@ pub fn plan_backup(
                 return Err(BackupError::NewCategory(category));
             }
             let state = state(chain)?;
+            // A path in an unselected category is carried forward unchanged. Check the result as a whole,
+            // including aliases between the retained files and the current selection.
+            let carried = state.values().filter(|(entry, _)| !picked(&entry.category));
+            unambiguous(
+                current
+                    .keys()
+                    .copied()
+                    .chain(carried.map(|(entry, _)| entry.path.as_str())),
+            )?;
             let before = state
                 .into_iter()
                 .filter(|(_, (entry, _))| picked(&entry.category))
@@ -194,7 +223,7 @@ pub fn plan_backup(
         .filter(|entry| {
             before
                 .get(&entry.path)
-                .is_none_or(|old: &Entry| old.hash != entry.hash || old.category != entry.category)
+                .is_none_or(|old: &Entry| !same_file(old, entry) || old.category != entry.category)
         })
         .map(|&entry| entry.clone())
         .collect();
@@ -208,7 +237,7 @@ pub fn plan_backup(
     categories.dedup();
     Ok(Plan {
         copy: copied.iter().map(|entry| entry.path.clone()).collect(),
-        bytes: copied.iter().map(|entry| entry.bytes).sum(),
+        bytes: total_size(&copied)?,
         manifest: Manifest {
             id: id.to_owned(),
             created_at: now,
@@ -222,26 +251,38 @@ pub fn plan_backup(
 
 /// The files to restore from `chain`, a full backup and the incremental backups after it, in order: the latest
 /// version of every file in `categories`, each from the backup that holds it, sorted by path. Files that `local`,
-/// the data folder as it is, already has with the same hash are left out, and so is every file of the categories
+/// the data folder as it is, already has with the same hash and size are left out, as are files of the categories
 /// not picked, so that restoring only the scores and the library index keeps this device's calibration.
 ///
 /// # Errors
 ///
-/// Returns a [`BackupError`] for an empty chain, one that is not a full backup followed by the incremental ones
-/// that add to it, or two files with one path.
+/// Returns a [`BackupError`] for an empty or malformed chain, unsafe or conflicting paths, or overwriting local
+/// data in a category outside the restore selection.
 pub fn restore(chain: &[Manifest], categories: &[Category], local: &[Entry]) -> Result<Vec<Step>, BackupError> {
     let state = state(chain)?;
     let local = by_path(local.iter())?;
-    Ok(state
-        .into_values()
-        .filter(|(entry, _)| categories.contains(&entry.category))
-        .filter(|(entry, _)| {
-            local
-                .get(entry.path.as_str())
-                .is_none_or(|have| have.hash != entry.hash)
-        })
-        .map(|(entry, backup)| Step { entry, backup })
-        .collect())
+    let mut steps = Vec::new();
+    for (entry, backup) in state.into_values() {
+        if !categories.contains(&entry.category) {
+            continue;
+        }
+        if let Some(have) = local.get(entry.path.as_str()) {
+            if same_file(have, &entry) {
+                continue;
+            }
+            if !categories.contains(&have.category) {
+                return Err(BackupError::Category);
+            }
+        }
+        steps.push(Step { entry, backup });
+    }
+    // Restoration does not remove unrelated local files. Only exact destination paths can be replaced.
+    let new = steps
+        .iter()
+        .map(|step| step.entry.path.as_str())
+        .filter(|path| !local.contains_key(path));
+    unambiguous(local.keys().copied().chain(new))?;
+    Ok(steps)
 }
 
 /// Whether an automatic backup is due at `now`, when the last one was made at `last` (`None` for never) and they
@@ -259,6 +300,7 @@ fn state(chain: &[Manifest]) -> Result<BTreeMap<String, (Entry, String)>, Backup
     if first.base.is_some() {
         return Err(BackupError::NotFull(first.id.clone()));
     }
+    let mut ids = BTreeSet::new();
     let mut state: BTreeMap<String, (Entry, String)> = BTreeMap::new();
     for (index, manifest) in chain.iter().enumerate() {
         if index > 0 {
@@ -275,14 +317,37 @@ fn state(chain: &[Manifest]) -> Result<BTreeMap<String, (Entry, String)>, Backup
                 Some(_) => {}
             }
         }
-        by_path(manifest.files.iter())?;
+        if manifest.id.trim().is_empty() || !ids.insert(manifest.id.as_str()) {
+            return Err(BackupError::Identity);
+        }
+        for category in &manifest.categories {
+            if !first.categories.contains(category) {
+                return Err(BackupError::NewCategory(*category));
+            }
+        }
+        let added = by_path(manifest.files.iter())?;
+        total_size(&manifest.files)?;
         for path in &manifest.removed {
-            state.remove(path);
+            let (previous, _) = state.remove(path).ok_or(BackupError::Removal)?;
+            if added.contains_key(path.as_str()) {
+                return Err(BackupError::Removal);
+            }
+            if !manifest.categories.contains(&previous.category) {
+                return Err(BackupError::Category);
+            }
         }
         for entry in &manifest.files {
+            if !manifest.categories.contains(&entry.category)
+                || state
+                    .get(&entry.path)
+                    .is_some_and(|(old, _)| !manifest.categories.contains(&old.category))
+            {
+                return Err(BackupError::Category);
+            }
             state.insert(entry.path.clone(), (entry.clone(), manifest.id.clone()));
         }
     }
+    unambiguous(state.keys().map(String::as_str))?;
     Ok(state)
 }
 
@@ -291,13 +356,32 @@ fn covered(chain: &[Manifest]) -> Vec<Category> {
     chain.first().map(|full| full.categories.clone()).unwrap_or_default()
 }
 
+fn same_file(a: &Entry, b: &Entry) -> bool {
+    a.hash == b.hash && a.bytes == b.bytes
+}
+
+fn total_size(files: &[Entry]) -> Result<u64, BackupError> {
+    files.iter().try_fold(0_u64, |bytes, entry| {
+        bytes.checked_add(entry.bytes).ok_or(BackupError::Size)
+    })
+}
+
+fn unambiguous<'a>(names: impl Iterator<Item = &'a str>) -> Result<(), BackupError> {
+    if urg_archive::first_conflict(names).is_some() {
+        return Err(BackupError::Conflict);
+    }
+    Ok(())
+}
+
 fn by_path<'a>(entries: impl Iterator<Item = &'a Entry>) -> Result<BTreeMap<&'a str, &'a Entry>, BackupError> {
     let mut map = BTreeMap::new();
     for entry in entries {
+        urg_archive::check_path(&entry.path).map_err(|_| BackupError::InvalidPath)?;
         if map.insert(entry.path.as_str(), entry).is_some() {
             return Err(BackupError::DuplicatePath(entry.path.clone()));
         }
     }
+    unambiguous(map.keys().copied())?;
     Ok(map)
 }
 
