@@ -1,0 +1,83 @@
+"""Static player distribution and cache inventory checks."""
+
+import base64
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from build_web import HERE, ROOT, WASM, assemble, manifest, publish, web_bindings
+
+
+def bindings():
+    return web_bindings.Bindings({}, {name: name.encode() for name in WASM}, "Third-party notices")
+
+
+class StaticDistribution(unittest.TestCase):
+    def test_all_modules_and_their_dependencies_are_in_the_right_download_group(self):
+        files, assets = assemble(bindings())
+        self.assertEqual(set(files), set(assets) | {"sw.js"})
+        self.assertNotIn(b"__URG_ASSETS__", files["sw.js"])
+        modules = {path.name for path in (HERE / "web").glob("*.mjs")}
+        self.assertTrue(modules.issubset(files))
+        for name, file in files.items():
+            if name.endswith(".mjs"):
+                allowed = {"shell", assets[name]["group"]}
+                for dependency in re.findall(r'from "\./([^"]+)"', file.decode()):
+                    self.assertIn(assets[dependency]["group"], allowed, (name, dependency))
+                for lazy in re.findall(r'import\("\./([^"]+)"\)', file.decode()):
+                    self.assertIn(lazy, assets)
+        for name, asset in assets.items():
+            self.assertEqual(len(files[name]), asset["size"])
+            digest = base64.b64decode(asset["integrity"].removeprefix("sha256-"))
+            self.assertEqual(digest, hashlib.sha256(files[name]).digest())
+        app = json.loads(files["manifest.webmanifest"])
+        self.assertEqual(app["display"], "standalone")
+        self.assertEqual(app["start_url"], "./")
+        for icon in app["icons"]:
+            self.assertEqual(assets[icon["src"].removeprefix("./")]["group"], "shell")
+
+    def test_samples_and_license_notices_are_separate_from_application_code(self):
+        files, assets = assemble(bindings())
+        names = {name for name, item in assets.items() if item["group"] == "samples"}
+        self.assertEqual(names, {"samples/Unary.adx", "samples/Unary.pez"})
+        for name in names:
+            self.assertEqual(files[name], (ROOT / "assets/songs/unary" / Path(name).name).read_bytes())
+        self.assertIn(b"CC BY-SA 4.0", files["samples/README.md"])
+        self.assertIn(b"CC0 1.0", files["samples/README.md"])
+        self.assertEqual(files["THIRD-PARTY-NOTICES.txt"].decode(), bindings().notices)
+        self.assertIn("LICENSES/GPL-3.0-or-later.txt", files)
+        self.assertNotIn("pkg/urg_client.d.ts", files)
+
+    def test_invalid_inventories_and_existing_output_are_rejected(self):
+        with self.assertRaises(ValueError):
+            manifest({"one": {"empty": b""}})
+        with self.assertRaises(ValueError):
+            manifest({"one": {"file": b"1"}, "two": {"file": b"2"}})
+        with TemporaryDirectory() as folder:
+            site = Path(folder) / "player"
+            publish(site, {"index.html": b"old", "pkg/chart.js": b"module"})
+            with self.assertRaises(FileExistsError):
+                publish(site, {"index.html": b"new"})
+            self.assertEqual((site / "index.html").read_bytes(), b"old")
+            self.assertEqual((site / "pkg/chart.js").read_bytes(), b"module")
+
+    def test_the_binding_check_rejects_mixed_sdk_and_client_files(self):
+        expected = [name.replace("urg_wasm", "urg_client") for name in web_bindings.BINDINGS]
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in expected:
+                data = b"\0asm\x01\0\0\0" if name.endswith(".wasm") else name.encode()
+                (root / name).write_bytes(data)
+            self.assertEqual(set(web_bindings.read_bindings(root, expected)), set(expected))
+            (root / "urg_wasm.js").write_bytes(b"another module")
+            with self.assertRaises(ValueError):
+                web_bindings.read_bindings(root, expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

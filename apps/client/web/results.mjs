@@ -1,0 +1,114 @@
+import { cue, fileSize, locationOf, safeTitle, shiftText } from "./model.mjs";
+import { button, download, el, t } from "./ui.mjs";
+
+// Build only the first few rows until the user asks for more, even for a dense converted chart.
+function disclosure(title, items, render) {
+    const details = el("details");
+    const list = el("ol");
+    const more = button(t("显示更多", "Show more"), append);
+    let index = 0;
+    function append() {
+        const end = Math.min(index + 40, items.length);
+        for (; index < end; index++) list.append(render(items[index]));
+        more.hidden = index === items.length;
+    }
+    details.append(el("summary", title + " · " + items.length), list, more);
+    details.ontoggle = () => { if (details.open && !index) append(); };
+    return details;
+}
+
+export function diagnostics(title, items) {
+    return disclosure(title, items, (item) => {
+        const diagnostic = item.diagnostic ?? item;
+        const line = el("li");
+        const scope = [item.kind ?? diagnostic.severity, diagnostic.code, locationOf(diagnostic)];
+        line.append(el("strong", scope.filter(Boolean).join(" · ")), el("p", diagnostic.message));
+        return line;
+    });
+}
+
+function shifts(comparison, play) {
+    const { chart, written, field, timing } = comparison;
+    const { before, after, starts, ends } = timing;
+    const row = el("div", undefined, "verification");
+    const layout = field === "lines" ? t("下落", "Falling") : t("圆环", "Ring");
+    const label = chart === written ? chart : chart + " → " + written;
+    row.append(el("strong", label + " · " + layout));
+    row.append(el("span", t("计分音符", "Scoring notes") + " " + before.judged + " → " + after.judged),
+        el("span", t("假音符", "Fake") + " " + before.fake + " → " + after.fake));
+    if (!starts || !ends) {
+        row.append(el("span", t("数量不同或为空，无法按顺序比对", "Empty or unequal counts, timing not compared")));
+    } else {
+        for (const [label, shift] of [[t("起点", "Start"), starts], [t("终点", "End"), ends]]) {
+            const text = label + " " + shiftText(shift.delta_seconds);
+            const at = cue(shift);
+            row.append(at === undefined ? el("span", text) : button(text, () => play(written, at), "play"));
+        }
+    }
+    return row;
+}
+
+export function outcome(output, open, unpack) {
+    const { file, report, html, check } = output;
+    const { name, files } = file;
+    const play = (id, at) => open(file, id, at);
+    const box = el("section", undefined, "surface job outcome");
+    box.id = "converted";
+    box.setAttribute("aria-live", "polite");
+    box.append(el("h2", name + " · " + fileSize(files[0].data.length)));
+    const commands = el("div", undefined, "row");
+    commands.append(button(t("打开成品", "Preview output"), () => play(), "play", "primary"),
+        button(t("保存文件", "Save file"), () => download(name, files[0].data), "save", "secondary"));
+    if (/\.(?:pez|adx|urc)$/i.test(name)) {
+        commands.append(button(t("解包成品", "Unpack output"), () => unpack(file), "folder", "secondary"));
+    }
+    const saveReport = () => download(name + ".report.json", JSON.stringify(report, null, 4), "application/json");
+    commands.append(button(t("报告 JSON", "JSON report"), saveReport, "save"));
+    if (html) {
+        commands.append(button(t("报告 HTML", "HTML report"),
+            () => download(name + ".report.html", html, "text/html"), "save"));
+    }
+    box.append(commands);
+    if (check.error) {
+        box.append(el("p", t("回读失败。", "Readback failed. ") + check.error, "job-state"));
+    } else {
+        box.append(el("p", t(
+            "实际成品与编码前的时间对照。起点和终点分别排序，显示最大偏移，可点击定位。",
+            "File vs. pre-encoding timing. Starts and ends are sorted separately. Select a shift to preview it.",
+        )));
+        for (const comparison of check.charts) box.append(shifts(comparison, play));
+        if (check.diagnostics.length) {
+            box.append(diagnostics(t("回读校验", "Readback diagnostics"), check.diagnostics));
+        }
+    }
+    const { exact, approximated, lost, cosmetic, source_objects, target_objects } = report.summary;
+    if (source_objects || target_objects || report.entries.length) {
+        const headline = t(
+            `原样 ${exact} · 近似 ${approximated} · 丢失 ${lost} · 外观变化 ${cosmetic}`,
+            `${exact} exact · ${approximated} approximated · ${lost} lost · ${cosmetic} cosmetic`,
+        );
+        box.append(el("strong", source_objects + " → " + target_objects + "  /  " + headline));
+        if (report.entries.length) box.append(diagnostics(t("转换明细", "Changes"), report.entries));
+    }
+    if (report.diagnostics.length) {
+        box.append(diagnostics(t("读写诊断", "Reader and writer diagnostics"), report.diagnostics));
+    }
+    return box;
+}
+
+export function unpacked({ name, files }) {
+    const box = el("section", undefined, "surface job outcome");
+    box.id = "extracted";
+    const list = disclosure(t("包内文件", "Archive contents"), files, (file) => {
+        const item = el("li");
+        const save = () => download(safeTitle(file.name.split("/").at(-1)), file.data);
+        item.append(button(file.name, save, "save"), el("small", fileSize(file.data.length)));
+        return item;
+    });
+    list.open = true;
+    box.append(el("h2", t("已解包", "Unpacked") + " · " + name), el("p", t(
+        "选择文件逐个保存。每个文件保留原内容，下载时使用最后一级文件名。",
+        "Select a file to save its original bytes. Individual downloads use the last part of each path.",
+    )), list);
+    return box;
+}

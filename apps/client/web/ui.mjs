@@ -1,0 +1,162 @@
+const icons = {
+    disc: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M6 11a6 6 0 0 1 5-5",
+    library: "M3 4v16 M7 4v16 M12 5v15 M16 4l5 15",
+    convert: "M3 8h17l-4-4 M21 16H4l4 4",
+    settings: "M4 6h6 M14 6h6 M4 18h10 M18 18h2 M4 12h1 M9 12h11 M10 4h4v4h-4z M5 10h4v4H5z M14 16h4v4h-4z",
+    folder: "M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2 M3 19l2-8h17l-2 8z",
+    heart: "M12 21l-8-8C-2 6 7 0 12 7c5-7 14-1 8 6z",
+    fall: "M4 19h16 M5 4h5 M14 9h5 M7 12v3 M5 14l2 2 2-2 M16 3v2",
+    pulse: "M1 12h5l3-8 3 16 4-13 2 5h5",
+    expand: "M3 9V4h6 M15 4h6v5 M21 15v5h-6 M9 20H3v-5",
+    reduce: "M9 3v6H3 M15 3v6h6 M21 15h-6v6 M3 15h6v6",
+    speed: "M3 18a10 10 0 1 1 18 0H3z M12 14l4-5 M6 13h1 M12 7v1 M17 13h1",
+    scroll: "M6 4l6 6 6-6 M6 12l6 6 6-6",
+    loop: "M3 10V8a2 2 0 0 1 2-2h14l-3-3 M21 14v2a2 2 0 0 1-2 2H5l3 3 M19 6l-3 3 M5 18l3-3",
+    mark: "M6 3h12v18l-6-4-6 4z",
+    start: "M5 5v14 M19 5L8 12l11 7z",
+    back: "M5 5v14 M18 6l-7 6 7 6",
+    next: "M19 5v14 M6 6l7 6-7 6",
+    play: "M7 4l13 8-13 8z",
+    pause: "M6 5h4v14H6z M14 5h4v14h-4z",
+    volume: "M3 9h4l5-5v16l-5-5H3z M16 9a4 4 0 0 1 0 6 M19 6a8 8 0 0 1 0 12",
+    muted: "M3 9h4l5-5v16l-5-5H3z M16 9l6 6 M22 9l-6 6",
+    sliders: "M5 3v9 M5 16v5 M3 12h4v4H3z M12 3v3 M12 10v11 M10 6h4v4h-4z M19 3v12 M19 19v2 M17 15h4v4h-4z",
+    zoom: "M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6 M6 10h8 M10 6v8",
+    keys: "M2 5h20v14H2z M6 9h.2 M10 9h.2 M14 9h.2 M18 9h.2 M6 12h.2 M10 12h.2 M14 12h.2 M18 12h.2 M8 15h8",
+    close: "M5 5l14 14M5 19L19 5",
+    plus: "M12 4v16 M4 12h16",
+    trash: "M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7",
+    save: "M12 3v12 M7 10l5 5 5-5 M4 15v5h16v-5",
+};
+
+export const $ = (id) => document.getElementById(id);
+export const clock = () => performance.now() / 1000;
+export const t = (zh, en) => document.documentElement.lang === "en" ? en : zh;
+
+export function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+}
+
+export function icon(node, name) {
+    if (!icons[name]) throw Error("Unknown icon");
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", icons[name]);
+    svg.append(path);
+    node.querySelector(":scope > svg")?.remove();
+    node.prepend(svg);
+    node.dataset.icon = name;
+}
+
+export function tip(node, text) {
+    node.setAttribute("aria-label", text);
+    if (node.tagName !== "SECTION") node.title = text;
+}
+
+export function translate(lang) {
+    document.documentElement.lang = lang;
+    for (const node of document.querySelectorAll("[data-en]")) {
+        node.dataset.zh ??= node.textContent;
+        node.textContent = t(node.dataset.zh, node.dataset.en);
+    }
+    for (const node of document.querySelectorAll("[data-tip]")) tip(node, t(...node.dataset.tip.split("|")));
+}
+
+export function format(seconds, fraction = false) {
+    const ticks = Math.round(Math.abs(seconds) * 100);
+    const min = Math.floor(ticks / 6000);
+    const sec = String(Math.floor(ticks / 100) % 60).padStart(2, "0");
+    const sub = fraction ? "." + String(ticks % 100).padStart(2, "0") : "";
+    return (seconds < 0 ? "−" : "") + min + ":" + sec + sub;
+}
+
+let dismiss;
+export function notice(text, duration = 4200) {
+    clearTimeout(dismiss);
+    $("notice").textContent = text;
+    $("notice").hidden = false;
+    dismiss = setTimeout(() => $("notice").hidden = true, duration);
+}
+
+export function report(error) {
+    notice(t("操作未完成。", "Could not complete this action. ") + error.message, 7200);
+}
+
+export const act = (task) => async (...args) => {
+    try {
+        return await task(...args);
+    } catch (error) {
+        report(error);
+    }
+};
+
+export function panel(title, children) {
+    $("panelTitle").textContent = title;
+    $("panelContent").replaceChildren(...children);
+    $("panel").setAttribute("aria-labelledby", "panelTitle");
+    if (!$("panel").open) $("panel").showModal();
+}
+
+export function row(title, control) {
+    const label = el("label", undefined, "row");
+    label.append(el("span", title), control);
+    return label;
+}
+
+export function button(text, task, name = "", style = "") {
+    const node = el("button", text, style);
+    if (name) icon(node, name);
+    node.onclick = act(task);
+    return node;
+}
+
+export function toggle(title, checked, change) {
+    const input = el("input");
+    input.type = "checkbox";
+    input.checked = checked;
+    input.onchange = act(() => change(input.checked));
+    return row(title, input);
+}
+
+export function slider(title, value, change, min = 0, max = 100, unit = "%") {
+    const input = el("input");
+    input.type = "range";
+    input.min = min;
+    input.max = max;
+    input.value = value;
+    const out = el("output", value + unit);
+    const label = row(title, input);
+    label.append(out);
+    input.oninput = () => {
+        out.textContent = input.value + unit;
+        change(input.valueAsNumber);
+    };
+    return label;
+}
+
+export function choice(title, choices, value, change) {
+    const select = el("select");
+    for (const [key, text] of choices) select.add(new Option(text, key));
+    select.value = value;
+    select.onchange = act(() => change(select.value));
+    return row(title, select);
+}
+
+export function download(name, bytes, type = "application/octet-stream") {
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    const link = el("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+}

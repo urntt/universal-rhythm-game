@@ -8,7 +8,7 @@
 
 Universal Rhythm Game（URG）是一个开源音游项目。我们的目标是让你打开本地谱面，就能在圆环式和下落式玩法之间切换。
 
-目前可以从源码构建命令行工具 `urg` 和[网页转换器](docs/user-guide.md#在浏览器中转换谱面)，在本机转换、校验和预览谱面。可游玩的客户端尚未发布。
+目前可以从源码构建命令行工具 `urg`、[M3 网页播放器原型](docs/user-guide.md#m3-网页播放器原型)和[网页转换示例](docs/user-guide.md#在浏览器中转换谱面)。播放器支持自动演示和转换，尚未发布可游玩的客户端。
 
 <p align="center">
     <img src="docs/images/simai.svg" width="38%" alt="Simai 原谱，星星沿圆环内的两条黄色轨迹移动">
@@ -38,6 +38,10 @@ urg frame demo.json --at 6.65 -o rpe.svg
 用浏览器打开 `simai.svg` 和 `rpe.svg` 对照画面。在 `report.html` 里搜索 `inote_4 11:5`，可以看到原谱第 11 行的一颗双轨滑星如何变成 30 个音符。转换后的谱面保存在 `demo.json`。
 
 样谱没有配乐，出现 `simai.missing_music` 提示是正常的。换成自己的谱面时，请为结果另选文件名。
+
+### 预览播放器
+
+按[开发指南](docs/development/README.md#m3-网页播放器)构建并启动本机服务。打开曲库中的《Unary》，按空格播放，按 `V` 在圆环式和下落式之间切换。想核对转换效果时，在“转换”里导出后直接预览成品。
 
 ### 官方谱面
 
@@ -73,7 +77,7 @@ urg frame demo.json --at 6.65 -o rpe.svg
 
 Universal Rhythm Game (URG) is an open-source rhythm game project. Our goal is to let you open a local chart and switch between Ring and Falling modes.
 
-Today you can build the `urg` command-line tool and the [web converter](docs/user-guide.md#convert-charts-in-the-browser) from source to convert, validate and preview charts locally. The playable client has yet to be released.
+Build the `urg` CLI, [M3 browser player prototype](docs/user-guide.md#m3-browser-player-prototype) and [web converter example](docs/user-guide.md#convert-charts-in-the-browser) from source. The player supports autoplay and conversion. A playable game has yet to be released.
 
 <p align="center">
     <img src="docs/images/simai.svg" width="38%" alt="Original Simai chart with stars tracing two yellow paths inside the ring">
@@ -103,6 +107,10 @@ urg frame demo.json --at 6.65 -o rpe.svg
 Open `simai.svg` and `rpe.svg` in a browser to compare the frames. Search `report.html` for `inote_4 11:5` to see how a two-track slide on line 11 became 30 notes. The converted chart is in `demo.json`.
 
 The sample has no audio, so expect a `simai.missing_music` warning. Choose fresh output names when trying your own charts.
+
+### Preview the player
+
+Follow the [build instructions](docs/development/README.md#m3-网页播放器) to start a local server. Open Unary in the library, press Space to play and `V` to switch between ring and falling views. To check a conversion, export a chart in Convert and preview the result there.
 
 ### Official charts
 

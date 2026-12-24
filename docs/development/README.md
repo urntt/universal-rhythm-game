@@ -58,6 +58,27 @@ python -B tools/check_rust_packages.py
 python -B tools/check_rust_packages.py --bundle urg-rust.tar.gz
 ```
 
+## M3 网页播放器
+
+在仓库根目录执行。需要 Rust 的 `wasm32-unknown-unknown` 目标、与 `Cargo.lock` 中 `wasm-bindgen` 版本一致的 `wasm-bindgen-cli`、带标准库许可文件的 Rust 工具链、cargo-about 0.9.3 和 Python 3.9 以上版本。首次获取依赖需要联网。以下构建、静态服务和测试已在 Windows x86_64 的干净副本中验证，使用 Rust 1.101.0、Python 3.14.3 和 Node.js 22。
+
+```bash
+cargo fetch --locked
+python -B apps/client/build_web.py
+python -u -m http.server 47626 --bind 127.0.0.1 --directory dist/player
+```
+
+打开 [曲库](http://127.0.0.1:47626/) 或直接进入[《Unary》圆环预览](http://127.0.0.1:47626/#unary-adx)。用 Ctrl+C 结束服务。构建只写入新目录，已存在时可用 `--output` 指定别的路径，启动命令的 `--directory` 也要相应更改。更新离线版本时，先关闭此服务下的所有页面，再重新打开。切换端口会使用独立的浏览器存储。
+
+```bash
+python -B -m unittest discover -s apps/client/tests
+node --test apps/client/tests/*.test.mjs
+node apps/client/tests/worker.mjs dist/player
+node apps/client/tests/browser.mjs dist/player/pkg
+```
+
+CI 还会用同一工作区构建的 CLI 比对两套转换报告和包内文件。上述 Node.js 测试不启动浏览器，界面、断网和真机检查见 [M3 验收记录](m3-review.md)。
+
 ## 网页转换示例
 
 需要 Rust 的 `wasm32-unknown-unknown` 目标、与 `Cargo.lock` 的 `wasm-bindgen` 同版本的 `wasm-bindgen-cli`、Python 3.9 以上版本和 Node.js 22。以下命令在仓库根目录运行，`python` 在部分系统上叫 `python3`。如果设置了 `CARGO_TARGET_DIR`，把 `target/` 换成实际目录。
@@ -205,6 +226,7 @@ cargo bench -p urg-tests --bench pipeline -- convert
 | `urg-gameplay` | `crates/gameplay` | 判定与计分：下落式全屏按键模式，按输入时间戳判定，与更新频率无关；圆环式的评价、计分与原谱键位模式的按键判定；结算时保存成绩、回放和录像的规则；导入 MajdataPlay 的成绩备份；详情页的历史成绩与进步曲线；复合音符各阶段的结果合成；响应游玩的动画所读的连击、命中、Miss 与音乐状态 |
 | `urg-wasm` | `crates/wasm` | 供网页调用的 WebAssembly 谱面处理库，见[接口说明](../architecture/wasm.md) |
 | `urg-cli` | `apps/cli` | 命令行工具 `urg` |
+| `urg-client` | `apps/client` | M3 播放器与图形化转换工具，见[构建方法](#m3-网页播放器) |
 | `urg-tests` | `tests` | 跨包集成测试、Schema 一致性和健壮性测试；手写的 CC0 样例在 `tests/samples` |
 
 ## 命令行工具速查

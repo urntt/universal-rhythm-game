@@ -1,0 +1,300 @@
+import { Client } from "./client.mjs";
+import { createPainter } from "./draw.mjs";
+import { Mixer } from "./media.mjs";
+import { Timeline } from "./timeline.mjs";
+import { $, clock, el, icon, notice, report, t, tip } from "./ui.mjs";
+
+const INITIAL = { playing: false, position: 0, at: 0, rate: 1, scroll: 1, auto: true };
+
+export class Player {
+    #client = new Client();
+    #revision = 0;
+    #busy = false;
+    #dirty = false;
+    #tick = 0;
+    #stats = [];
+    #painter;
+    #timer;
+    #hasTruncated = false;
+    #lastDraw;
+    #song = 0;
+    info;
+    source;
+    state = INITIAL;
+    prefs;
+    timeline;
+    mixer;
+
+    constructor(prefs) {
+        this.prefs = prefs;
+        this.timeline = new Timeline(prefs);
+        this.mixer = new Mixer(prefs);
+        this.createPainter();
+        new ResizeObserver(() => this.invalidate()).observe($("graphics"));
+        new ResizeObserver(() => this.invalidate()).observe($("wave"));
+        this.appearance();
+    }
+
+    createPainter() {
+        this.#painter?.dispose();
+        this.#painter = createPainter($("graphics"), this.prefs.compatibility, (event) => {
+            event.preventDefault();
+            this.prefs.compatibility = true;
+            this.createPainter();
+            notice(t("图形设备已断开，已切换到兼容模式", "Graphics device lost. Using compatibility mode."));
+        });
+        if (!this.prefs.compatibility && this.#painter.name !== "WebGL 2") {
+            notice(t("WebGL 2 不可用，已切换到兼容模式", "WebGL 2 unavailable. Using compatibility mode."));
+        }
+        this.invalidate();
+    }
+
+    get backend() {
+        return this.#painter.name;
+    }
+
+    appearance() {
+        $("backdrop").style.setProperty("--brightness", this.prefs.brightness / 100);
+        $("stage").classList.toggle("no-hud", !this.prefs.hud);
+        $("performance").hidden = !this.prefs.monitor;
+        this.mixer.volume();
+        this.invalidate();
+    }
+
+    async open(source, id, at) {
+        const { files, format, level } = source;
+        await this.#replace("open", { files, format, level, id }, source, at);
+    }
+
+    async select(id) {
+        if (id !== this.info.id) await this.#replace("select", { id }, this.source);
+    }
+
+    async #replace(operation, data, source, at) {
+        if (this.#busy) throw Error(t("请等待当前谱面载入", "Please wait for the current chart to finish loading."));
+        this.#busy = true;
+        $("loading").hidden = false;
+        try {
+            if (this.state.playing) await this.control("pause");
+            ++this.#revision;
+            const { info, media } = await this.#read(operation, data);
+            this.#song++;
+            const generation = this.#song;
+            this.info = info;
+            this.source = source;
+            this.#hasTruncated = false;
+            this.timeline.set(info);
+            this.mixer.load(info, media, (duration) => {
+                if (generation === this.#song) this.control("audio", duration).catch(report);
+            }, (peaks) => {
+                this.timeline.audio = peaks;
+                this.invalidate();
+            });
+            for (const key of ["rate", "scroll", "auto", "effects", "contacts"]) {
+                await this.control(key, Number(this.prefs[key]));
+            }
+            if (Number.isFinite(at)) await this.control("seek", at);
+            this.details();
+            await this.onopen?.();
+        } catch (error) {
+            if (this.info) $("chart").value = this.info.id;
+            throw error;
+        } finally {
+            $("loading").hidden = true;
+            this.#busy = false;
+            this.invalidate();
+        }
+    }
+
+    async #read(operation, data) {
+        if (operation !== "open") return this.#client.call(operation, data);
+        // Keep the last preview alive until the next worker has a valid scene and media manifest.
+        // A fresh module also releases the old Wasm heap, which cannot shrink after a large package.
+        const candidate = new Client();
+        try {
+            const result = await candidate.call("open", data);
+            this.#client.dispose();
+            this.#client = candidate;
+            return result;
+        } catch (error) {
+            candidate.dispose();
+            throw error;
+        }
+    }
+
+    async layout(field, strategy = this.prefs.strategy) {
+        if (!this.info || this.#busy) return;
+        this.#busy = true;
+        ++this.#revision;
+        try {
+            const { info } = await this.#client.call("layout", { field, settings: { strategy } });
+            this.info = info;
+            this.timeline.info = info;
+            this.mixer.cancel();
+            this.details();
+        } finally {
+            this.#busy = false;
+            this.invalidate();
+        }
+    }
+
+    details() {
+        const info = this.info;
+        if (!info) return;
+        document.title = (info.title || this.source.name) + " · URG";
+        $("song").textContent = info.title || this.source.name;
+        $("song").title = $("song").textContent;
+        $("artist").textContent = info.artist || "—";
+        $("chart").replaceChildren();
+        for (const chart of info.charts) {
+            const level = chart.level ? "  " + chart.level : "";
+            const label = chart.name || (chart.level ? "" : chart.id);
+            $("chart").add(new Option((label + level).trim(), chart.id));
+        }
+        $("chart").value = info.id;
+        $("chart").disabled = info.charts.length < 2;
+        for (const field of ["ring", "lines"]) {
+            $(field).setAttribute("aria-pressed", String(info.field === field));
+        }
+        $("stage").classList.toggle("falling", info.field === "lines");
+        $("mapped").hidden = !info.mapping;
+        $("scoreLabel").textContent = info.field === "ring" ? t("达成率", "Achievement") : t("分数", "Score");
+        this.invalidate();
+    }
+
+    async control(command, a = 0, b = 0) {
+        if (!this.info) return;
+        const moving = ["seek", "seconds", "beats", "measures", "frames", "pause", "play", "rate", "loop", "clearLoop"];
+        if (command === "play") this.mixer.unlock();
+        if (command === "pause") this.mixer.pause();
+        const generation = this.#song;
+        ++this.#revision;
+        const state = await this.#client.call("control", { command, now: clock(), a, b });
+        if (generation !== this.#song) return;
+        this.state = { ...state, at: state.position };
+        if (command === "auto") this.mixer.cancel();
+        this.mixer.sync(state, moving.includes(command));
+        this.controls();
+        this.invalidate();
+        return state;
+    }
+
+    async toggle() {
+        await this.control(this.state.playing ? "pause" : "play");
+        this.reveal();
+    }
+
+    controls() {
+        const state = this.state;
+        const symbol = state.playing ? "pause" : "play";
+        if ($("play").dataset.icon !== symbol) icon($("play"), symbol);
+        tip($("play"), state.playing ? t("暂停 空格", "Pause Space") : t("播放 空格", "Play Space"));
+        $("autoFlag").hidden = !state.auto;
+        $("loop").setAttribute("aria-pressed", String(Boolean(state.loop) || this.timeline.pending != null));
+        $("rate").value = state.rate;
+        $("scroll").value = state.scroll;
+        if (!state.playing) this.reveal();
+    }
+
+    reveal() {
+        clearTimeout(this.#timer);
+        $("player").classList.remove("quiet");
+        if (this.state.playing && this.prefs.hide && !$("panel").open) {
+            this.#timer = setTimeout(() => {
+                if (this.state.playing && !this.timeline.dragging && !$("panel").open
+                    && !$("controls").matches(":focus-within:has(:focus-visible)")) {
+                    $("player").classList.add("quiet");
+                }
+            }, 3000);
+        }
+    }
+
+    invalidate() {
+        this.#dirty = true;
+        if (!this.#tick && !this.#lastDraw) this.#tick = requestAnimationFrame((time) => this.#update(time));
+    }
+
+    async #update(time) {
+        this.#tick = 0;
+        if (!this.info || this.#busy || $("player").hidden) return;
+        if (!this.#dirty && !this.state.playing) return;
+        const fps = Number(this.prefs.fps);
+        const last = this.#stats.at(-1);
+        if (!this.#dirty && fps && last && time - last < 1000 / fps - 1) {
+            this.#tick = requestAnimationFrame((next) => this.#update(next));
+            return;
+        }
+        const revision = this.#revision;
+        this.#lastDraw = true;
+        this.#dirty = false;
+        try {
+            const now = clock();
+            const audio = this.mixer.audible();
+            const offset = this.prefs.offset / 1000 * this.state.rate;
+            const audible = audio == null ? undefined : audio + offset;
+            const msg = await this.#client.call("draw", { now, audible, size: this.#painter.size() });
+            if (revision !== this.#revision) return;
+            const { data, hud, size } = msg;
+            this.#painter.draw(data, ...size);
+            this.#stats.push(time);
+            while (this.#stats.length > 90 || this.#stats[0] < time - 1200) this.#stats.shift();
+            const changed = hud.playing !== this.state.playing;
+            this.state = hud;
+            if (changed) this.controls();
+            this.mixer.sync(hud);
+            this.mixer.cues(hud, this.info.sounds);
+            this.timeline.render(hud);
+            this.#hud(hud, size);
+        } catch (error) {
+            if (revision !== this.#revision) return;
+            this.mixer.pause();
+            this.state.playing = false;
+            this.controls();
+            report(error);
+        } finally {
+            this.#lastDraw = false;
+            if (this.#dirty || this.state.playing) this.#tick = requestAnimationFrame((next) => this.#update(next));
+        }
+    }
+
+    #hud(hud, [width, height]) {
+        $("result").hidden = hud.score == null;
+        $("streak").hidden = !hud.combo;
+        const ring = this.info.field === "ring";
+        if (hud.score != null) {
+            $("combo").textContent = hud.combo;
+            $("score").textContent = ring ? hud.score.toFixed(4) : String(hud.score).padStart(7, "0");
+            if (ring) $("score").append(el("span", "%"));
+            $("grade").textContent = ring ? "CRITICAL PERFECT" : "PERFECT";
+            $("grade").style.opacity = hud.last == null ? 0 : Math.min(1, 2 - (hud.at - hud.last) / hud.rate * 4);
+        }
+        const tempo = this.info.tempo.findLast(([at]) => at <= hud.at) || this.info.tempo[0];
+        $("tempo").textContent = tempo ? Number(tempo[1].toFixed(2)) + " BPM" : "";
+        $("location").textContent = t("小节 ", "Bar ") + (hud.measure + 1) + " · " + (Math.floor(hud.beat) + 1);
+        if (this.prefs.monitor) {
+            const times = this.#stats;
+            const fps = Math.round(1000 * (times.length - 1) / (times.at(-1) - times[0])) || 0;
+            $("performance").textContent = this.backend + " · " + (hud.playing ? fps + " FPS" : t("暂停", "Paused"));
+        }
+        if (hud.truncated && !this.#hasTruncated) {
+            this.#hasTruncated = true;
+            notice(t("这一帧的图形过多，已省略部分图形", "Frame limit reached. Some shapes were omitted."));
+        }
+        const layer = $("labels");
+        if (hud.labels.length || layer.childElementCount) {
+            const scale = layer.clientWidth / width;
+            layer.replaceChildren(...hud.labels.map((label) => {
+                const span = el("span", label.text);
+                Object.assign(span.style, {
+                    left: label.x / width * 100 + "%",
+                    top: label.y / height * 100 + "%",
+                    fontSize: label.size * scale + "px",
+                    color: "rgb(" + label.color.join(",") + ")",
+                    opacity: label.opacity,
+                    transform: "translate(-50%, -50%) rotate(" + label.angle + "deg) scale(" + label.scale + ")",
+                });
+                return span;
+            }));
+        }
+    }
+}

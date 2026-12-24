@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#10111a">
+    <meta name="color-scheme" content="dark light">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval';
+        worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:;
+        connect-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <title>URG · Universal Rhythm Game</title>
+    <link rel="icon" href="./icon.svg" type="image/svg+xml">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+    <header id="top">
+        <a class="brand" href="#player" aria-label="Universal Rhythm Game">
+            <img src="./icon.svg" alt="" width="35" height="35">
+            <strong>URG</strong>
+        </a>
+        <nav>
+            <a href="#player" aria-current="page" data-icon="disc"><span data-en="Player">播放器</span></a>
+            <a href="#library" data-icon="library"><span data-en="Library">曲库</span></a>
+            <a href="#convert" data-icon="convert"><span data-en="Convert">转换</span></a>
+        </nav>
+        <div class="row end">
+            <button id="settings" class="square" data-icon="settings" data-tip="设置|Settings"></button>
+            <button class="primary" id="open" data-icon="folder"><span data-en="Open file">打开文件</span></button>
+            <input type="file" id="files" multiple hidden>
+        </div>
+    </header>
+    <main id="player" hidden>
+        <section id="stage" tabindex="0" data-tip="谱面预览，空格播放或暂停|Chart preview, Space to play or pause">
+            <div id="backdrop">
+                <img id="illustration" alt="" hidden>
+                <video id="movie" muted playsinline hidden></video>
+            </div>
+            <div id="graphics" aria-hidden="true"></div>
+            <div id="labels" aria-hidden="true"></div>
+            <div class="now">
+                <img id="cover" src="./icon.svg" alt="">
+                <div class="track">
+                    <h1 id="song">URG</h1>
+                    <p id="artist">Universal Rhythm Game</p>
+                </div>
+                <button id="favorite" class="square" data-icon="heart" data-tip="收藏|Favorite"></button>
+            </div>
+            <div class="difficulty">
+                <label class="select tier">
+                    <select id="chart" data-tip="选择难度|Difficulty"></select>
+                </label>
+                <button id="mapped" data-icon="convert" hidden><span data-en="Approximate">近似映射</span></button>
+            </div>
+            <div class="fields segmented">
+                <button id="ring" data-icon="disc" aria-pressed="true"><span data-en="Ring">圆环</span></button>
+                <button id="lines" data-icon="fall" aria-pressed="false"><span data-en="Falling">下落</span></button>
+            </div>
+            <div id="result" class="hud">
+                <small id="scoreLabel" data-en="Achievement">达成率</small>
+                <output id="score"></output>
+            </div>
+            <div id="streak" class="hud">
+                <b id="combo"></b>
+                <span>COMBO</span>
+                <em id="grade"></em>
+            </div>
+            <div class="stage-foot">
+                <div class="row stats">
+                    <span id="autoFlag" data-icon="pulse">AUTO</span>
+                    <span id="tempo"></span>
+                    <span id="location"></span>
+                </div>
+                <output id="performance" hidden></output>
+                <button id="fullscreen" class="square" data-icon="expand" data-tip="全屏 F|Fullscreen F"></button>
+            </div>
+            <div id="loading" role="status"><span data-en="Opening chart…">正在打开谱面…</span></div>
+        </section>
+        <section id="controls">
+            <div class="timeline">
+                <time id="elapsed">0:00.00</time>
+                <div id="wave">
+                    <canvas aria-hidden="true"></canvas>
+                    <input id="seek" type="range" min="0" max="1" step="any" value="0" data-tip="定位|Seek">
+                </div>
+                <time id="duration">0:00.00</time>
+            </div>
+            <div class="transport">
+                <div class="row speeds">
+                    <label class="select chip" data-icon="speed" data-tip="音乐倍速|Playback rate">
+                        <select id="rate" data-tip="音乐倍速|Playback rate"></select>
+                    </label>
+                    <label class="select chip" data-icon="scroll" data-tip="音符流速|Note speed">
+                        <select id="scroll" data-tip="音符流速|Note speed"></select>
+                    </label>
+                    <button class="square" id="loop" data-icon="loop" data-tip="A–B 循环|A–B loop"></button>
+                    <button class="square" id="marks" data-icon="mark" data-tip="书签 B|Bookmarks B"></button>
+                </div>
+                <div class="row center">
+                    <button id="start" class="square" data-icon="start" data-tip="回到开头 Home|Start Home"></button>
+                    <button id="back" class="square" data-icon="back" data-tip="后退 ←|Step back ←"></button>
+                    <button id="play" class="square play" data-icon="play" data-tip="播放 空格|Play Space"></button>
+                    <button id="next" class="square" data-icon="next" data-tip="前进 →|Step forward →"></button>
+                    <label class="select">
+                        <select id="unit" data-tip="步进单位|Step size">
+                            <option value="seconds" data-en="1 s">1 秒</option>
+                            <option value="beats" data-en="Beat">1 拍</option>
+                            <option value="measures" data-en="Bar">小节</option>
+                            <option value="frames" data-en="Frame">帧</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="row end tools">
+                    <button id="audio" class="square" data-icon="volume" data-tip="音量|Mixer"></button>
+                    <button id="display" class="square" data-icon="sliders" data-tip="预览选项|View options"></button>
+                    <button id="zoom" class="square" data-icon="zoom" data-tip="缩放时间轴|Zoom timeline"></button>
+                    <button id="shortcuts" class="square" data-icon="keys" data-tip="快捷键|Shortcuts"></button>
+                </div>
+            </div>
+        </section>
+        <audio id="music" preload="auto"></audio>
+    </main>
+    <main id="library" class="page" hidden></main>
+    <main id="convert" class="page" hidden></main>
+    <dialog id="panel">
+        <header>
+            <h2 id="panelTitle"></h2>
+            <button id="close" class="square" data-icon="close" data-tip="关闭|Close"></button>
+        </header>
+        <div id="panelContent"></div>
+    </dialog>
+    <div id="notice" role="status" hidden></div>
+    <div id="drop" hidden><span data-en="Drop a chart and its media">放入谱面和配套媒体</span></div>
+</body>
+</html>

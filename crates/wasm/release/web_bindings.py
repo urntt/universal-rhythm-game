@@ -87,12 +87,12 @@ def run(*command, env=None):
     subprocess.run(command, cwd=ROOT, env=env, check=True)
 
 
-def read_bindings(directory):
+def read_bindings(directory, expected=BINDINGS):
     """Reject incomplete output or new dependencies on modules that would be left out of the package."""
-    if {path.name for path in directory.iterdir()} != set(BINDINGS):
+    if {path.name for path in directory.iterdir()} != set(expected):
         raise ValueError("Unexpected set of wasm-bindgen outputs")
     files = {}
-    for name in BINDINGS:
+    for name in expected:
         path = directory / name
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"Expected a regular file for {name}")
@@ -106,22 +106,28 @@ def read_bindings(directory):
     return files
 
 
-def build():
+def build(package_name="urg-wasm"):
+    """Build the public SDK or the player's smaller set of host bindings."""
+    if package_name not in ("urg-wasm", "urg-client"):
+        raise ValueError("Unknown WebAssembly distribution")
+    stem = package_name.replace("-", "_")
+    expected = tuple(name.replace("urg_wasm", stem) for name in BINDINGS)
     sysroot = Path(capture("rustc", "--print", "sysroot"))
     metadata = json.loads(capture("cargo", "metadata", "--format-version", "1", "--locked", "--no-deps"))
     target = Path(metadata["target_directory"])
-    crate = next(item for item in metadata["packages"] if item["name"] == "urg-wasm")
+    crate = next(item for item in metadata["packages"] if item["name"] == package_name)
+    manifest = Path(crate["manifest_path"]).relative_to(ROOT)
     package = {key: crate[key] for key in ("name", "version", "description", "license", "repository")}
     paths = release_paths(ROOT, sysroot, target)
     env = build_env(paths)
-    module = target / TARGET / "wasm-release" / "urg_wasm.wasm"
-    run("cargo", "build", "-p", "urg-wasm", "--locked", "--target", TARGET, "--profile", "wasm-release", env=env)
+    module = target / TARGET / "wasm-release" / (stem + ".wasm")
+    run("cargo", "build", "-p", package_name, "--locked", "--target", TARGET, "--profile", "wasm-release", env=env)
     with tempfile.TemporaryDirectory() as folder:
         tmp = Path(folder)
         run("wasm-bindgen", "--target", "web", "--out-dir", folder, str(module))
-        files = read_bindings(tmp)
+        files = read_bindings(tmp, expected)
         inventory = tmp / "licenses.json"
-        run("cargo", "about", "generate", "--config", "about.toml", "--manifest-path", "crates/wasm/Cargo.toml",
+        run("cargo", "about", "generate", "--config", "about.toml", "--manifest-path", str(manifest),
             "--target", TARGET, "--locked", "--offline", "--format", "json", "--output-file", str(inventory))
         report = json.loads(inventory.read_bytes())
         library = sysroot / "share" / "doc" / "rust" / "COPYRIGHT-library.html"

@@ -1,0 +1,197 @@
+import { $, notice, t } from "./ui.mjs";
+
+const music = $("music");
+const movie = $("movie");
+const cover = $("cover");
+const illustration = $("illustration");
+const types = {
+    ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
+    m4a: "audio/mp4", aac: "audio/aac", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
+    jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif",
+};
+
+export function mediaBlob(name, bytes) {
+    const type = types[name.split(".").pop().toLowerCase()] || "application/octet-stream";
+    return new Blob([bytes], { type });
+}
+
+export async function waveform(bytes, count = 2400) {
+    const context = new OfflineAudioContext(1, 1, 12000);
+    const decoded = await context.decodeAudioData(bytes.slice().buffer);
+    const peaks = new Float32Array(count);
+    for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+        const data = decoded.getChannelData(channel);
+        for (let i = 0; i < data.length; ++i) {
+            const index = Math.floor(i * count / data.length);
+            peaks[index] = Math.max(peaks[index], Math.abs(data[i]));
+        }
+    }
+    return { duration: decoded.duration, peaks };
+}
+
+// Keep a short lookahead in output time. Re-seeking or changing rate cancels already queued tones.
+export class Mixer {
+    #audio;
+    #queued = new Set();
+    #through;
+    #urls = [];
+    #muted = new Set();
+    #laps = 0;
+    #generation = 0;
+
+    constructor(prefs) {
+        this.prefs = prefs;
+        this.volume();
+    }
+
+    volume() {
+        music.volume = this.prefs.music / 100;
+        music.preservesPitch = this.prefs.pitch;
+        if (!this.prefs.hits && !this.prefs.guide) this.cancel();
+    }
+
+    unlock() {
+        if (!window.AudioContext) return;
+        this.#audio ??= new AudioContext();
+        if (this.#audio.state === "suspended") this.#audio.resume().catch(() => {
+            notice(t("浏览器暂时无法播放打击音", "Hit sounds are unavailable in this browser"));
+        });
+    }
+
+    cancel() {
+        for (const tone of this.#queued) tone.stop();
+        this.#queued.clear();
+        this.#through = undefined;
+    }
+
+    pause() {
+        this.cancel();
+        music.pause();
+        movie.pause();
+    }
+
+    clear() {
+        ++this.#generation;
+        this.pause();
+        this.#muted.clear();
+        this.#laps = 0;
+        for (const element of [music, movie, illustration, cover]) {
+            element.onloadedmetadata = element.onerror = null;
+            element.removeAttribute("src");
+            if (element instanceof HTMLMediaElement) element.load();
+        }
+        for (const url of this.#urls) URL.revokeObjectURL(url);
+        this.#urls.length = 0;
+        cover.src = "./icon.svg";
+        movie.hidden = illustration.hidden = true;
+    }
+
+    load(info, media, duration, peaks) {
+        this.clear();
+        const generation = this.#generation;
+        for (const [key, target] of [["music", music], ["video", movie], ["illustration", illustration]]) {
+            const bytes = media[key];
+            if (!bytes) continue;
+            const url = URL.createObjectURL(mediaBlob(info.media[key], bytes));
+            this.#urls.push(url);
+            target.onerror = () => {
+                if (generation !== this.#generation) return;
+                this.#muted.add(target);
+                if (target !== music) target.hidden = true;
+                if (target === illustration) cover.src = "./icon.svg";
+                notice(t("媒体解码失败，继续看谱。", "Unsupported media. Preview continues. ") + info.media[key]);
+            };
+            if (target === music) {
+                music.onloadedmetadata = () => {
+                    if (Number.isFinite(music.duration)) duration(music.duration);
+                };
+                waveform(bytes).then((data) => {
+                    if (generation === this.#generation) peaks(data);
+                }).catch(() => {
+                    if (generation === this.#generation) {
+                        notice(t("无法生成波形，已保留音符密度", "Waveform unavailable. Note density is still shown."));
+                    }
+                });
+            } else {
+                target.hidden = false;
+                if (target === illustration) cover.src = url;
+            }
+            target.src = url;
+        }
+        if (!media.music) notice(t("找不到音乐，已启用无声预览", "Music unavailable. Silent preview enabled."));
+    }
+
+    audible() {
+        if (music.paused || music.seeking || music.readyState < 2 || this.#muted.has(music)) return undefined;
+        return music.currentTime;
+    }
+
+    sync(state, force = false) {
+        const jumped = force || this.#laps !== state.laps;
+        this.#laps = state.laps;
+        if (jumped) this.cancel();
+        const position = state.position;
+        for (const track of [music, movie]) {
+            if (!track.hasAttribute("src") || this.#muted.has(track) || !Number.isFinite(track.duration)) continue;
+            const where = Math.min(Math.max(0, position), track.duration);
+            const playing = state.playing && position >= 0 && position < track.duration;
+            if (track.playbackRate !== state.rate) track.playbackRate = state.rate;
+            const drift = Math.abs(track.currentTime - where);
+            if (jumped || (!track.seeking && drift > (playing ? 0.14 : 0.002))) {
+                if (drift > 0.002) track.currentTime = where;
+            }
+            if (!playing) track.pause();
+            else if (track.paused) {
+                const generation = this.#generation;
+                track.play().catch((error) => {
+                    if (generation !== this.#generation || error.name === "AbortError") return;
+                    this.#muted.add(track);
+                    notice(t("媒体无法播放，继续无声预览", "Playback unavailable. Silent preview enabled."));
+                });
+            }
+        }
+    }
+
+    cues(state, sounds) {
+        const audio = this.#audio;
+        if (!audio || !state.playing || (!this.prefs.hits && !this.prefs.guide)) return;
+        const at = state.at;
+        const end = state.loop && at < state.loop[1] ? state.loop[1] : state.end;
+        const to = Math.min(end, at + 0.085 * state.rate);
+        const from = Math.max(this.#through ?? at - 0.02, at - 0.035 * state.rate);
+        if (to <= from) return;
+        this.#through = to;
+        let first = 0;
+        let last = sounds.length;
+        while (first < last) {
+            const mid = (first + last) >>> 1;
+            if (sounds[mid][0] < from) first = mid + 1;
+            else last = mid;
+        }
+        for (let i = first; i < sounds.length && sounds[i][0] < to; i++) {
+            const [start, , path] = sounds[i];
+            if (i > first && start === sounds[i - 1][0] && path === sounds[i - 1][2]) continue;
+            const when = audio.currentTime + Math.max(0, (start - at) / state.rate);
+            if (state.auto) this.#tone(when, path ? 740 : 470, this.prefs.hits, "triangle");
+            this.#tone(when, 1410, this.prefs.guide, "sine");
+        }
+    }
+
+    #tone(at, pitch, volume, type) {
+        if (!volume || this.#queued.size > 64) return;
+        const audio = this.#audio;
+        const source = audio.createOscillator();
+        const gain = audio.createGain();
+        source.type = type;
+        source.frequency.setValueAtTime(pitch * 1.25, at);
+        source.frequency.exponentialRampToValueAtTime(pitch * 0.75, at + 0.035);
+        gain.gain.setValueAtTime(0, at);
+        gain.gain.linearRampToValueAtTime(volume * 0.0018, at + 0.0015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.055);
+        source.connect(gain).connect(audio.destination);
+        source.onended = () => this.#queued.delete(source);
+        this.#queued.add(source);
+        source.start(at);
+        source.stop(at + 0.06);
+    }
+}

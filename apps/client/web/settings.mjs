@@ -1,0 +1,261 @@
+import { $, act, button, choice, el, format, notice, panel, row, slider, t, toggle, translate } from "./ui.mjs";
+
+const KEY = "urg.preferences.1";
+const defaults = {
+    lang: navigator.language.startsWith("zh") ? "zh-CN" : "en",
+    theme: "dark", strategy: "best_effort", rate: 1, scroll: 1, unit: "seconds",
+    music: 75, hits: 28, guide: 0, pitch: true, offset: 0, brightness: 18,
+    auto: true, effects: true, contacts: true, hud: true, wave: true, density: true,
+    fps: 0, monitor: false, compatibility: false, hide: true,
+};
+
+export function preferences() {
+    const result = { ...defaults };
+    try {
+        const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+        for (const [key, value] of Object.entries(defaults)) {
+            if (typeof saved[key] === typeof value) result[key] = saved[key];
+        }
+        for (const key of ["music", "hits", "guide", "brightness"]) {
+            result[key] = Math.max(0, Math.min(100, result[key]));
+        }
+        if (!["zh-CN", "en"].includes(result.lang)) result.lang = defaults.lang;
+        if (!["best_effort", "gameplay", "presentation"].includes(result.strategy)) result.strategy = defaults.strategy;
+        if (!(result.rate >= 0.25 && result.rate <= 4)) result.rate = 1;
+        if (!(result.scroll >= 0.25 && result.scroll <= 4)) result.scroll = 1;
+        if (!["measures", "frames", "beats", "seconds"].includes(result.unit)) result.unit = "seconds";
+    } catch {
+        notice(t("本次使用默认设置", "Using default settings for this session."));
+    }
+    return result;
+}
+
+export function save(prefs) {
+    try {
+        localStorage.setItem(KEY, JSON.stringify(prefs));
+    } catch {
+        notice(t("无法写入浏览器存储，本次设置仅在当前页面有效", "Browser storage unavailable. Settings are temporary."));
+    }
+}
+
+export function appearance(prefs) {
+    document.documentElement.classList.toggle("light", prefs.theme === "light");
+    translate(prefs.lang);
+    $("unit").value = prefs.unit;
+}
+
+export function panels(player, refresh, offline) {
+    const prefs = player.prefs;
+    const set = (key, value) => {
+        prefs[key] = value;
+        save(prefs);
+        player.appearance();
+    };
+    const check = (name, key) => toggle(name, prefs[key], async (yes) => {
+        if (["auto", "effects", "contacts"].includes(key)) await player.control(key, Number(yes));
+        set(key, yes);
+    });
+    const range = (name, key) => slider(name, prefs[key], (value) => set(key, value));
+    const audio = () => panel(t("音量和同步", "Mixer & sync"), [
+        range(t("音乐", "Music"), "music"),
+        range(t("打击音", "Hit sounds"), "hits"),
+        range(t("正解音", "Timing guide"), "guide"),
+        check(t("变速保调", "Preserve pitch"), "pitch"),
+        slider(t("画面校正", "Visual offset"), prefs.offset, (n) => set("offset", n), -500, 500, " ms"),
+        el("p", t("画面看起来偏晚时，调大画面校正。", "Increase this value if notes appear late."), "hint"),
+    ]);
+    const display = () => panel(t("预览选项", "View options"), [
+        check(t("自动演示", "Auto play"), "auto"),
+        check(t("判定和分数", "Judgment and score"), "hud"),
+        check(t("触摸轨迹", "Touch trails"), "contacts"),
+        check(t("打击特效", "Hit effects"), "effects"),
+        range(t("背景亮度", "Background"), "brightness"),
+        check(t("音乐波形", "Waveform"), "wave"),
+        check(t("音符密度", "Note density"), "density"),
+        check(t("播放时隐藏控件", "Hide controls during playback"), "hide"),
+        choice(t("近似映射策略", "Mapping"), [
+            ["best_effort", t("尽力转换", "Best effort")],
+            ["presentation", t("演出优先", "Presentation")],
+            ["gameplay", t("玩法优先", "Gameplay")],
+        ], prefs.strategy, async (strategy) => {
+            if (player.info?.mapping) await player.layout(player.info.field, strategy);
+            set("strategy", strategy);
+        }),
+    ]);
+    const shortcuts = () => panel(t("快捷键", "Shortcuts"), [
+        [t("播放或暂停", "Play or pause"), "Space"],
+        [t("回到开头", "Start"), "Home"],
+        [t("按所选单位步进", "Selected step size"), "← →"],
+        [t("按帧步进", "Step frames"), ", ."],
+        [t("切换视图", "Switch layout"), "V"],
+        [t("设置或清除循环", "Loop A / B / Off"), "L"],
+        [t("切换书签", "Toggle bookmark"), "B"],
+        [t("全屏", "Fullscreen"), "F"],
+        [t("音量和同步", "Mixer & sync"), "M"],
+        [t("打开文件", "Open file"), "Ctrl + O"],
+    ].map(([label, key]) => row(label, el("kbd", key))));
+    const settings = () => panel(t("设置", "Settings"), [
+        choice(t("语言", "Language"), [["zh-CN", "简体中文"], ["en", "English"]], prefs.lang, (value) => {
+            set("lang", value);
+            appearance(prefs);
+            refresh();
+            settings();
+        }),
+        choice(t("主题", "Theme"), [["dark", t("深色", "Dark")], ["light", t("浅色", "Light")]], prefs.theme, (v) => {
+            set("theme", v);
+            appearance(prefs);
+            player.details();
+        }),
+        choice(t("帧率上限", "Frame limit"), [
+            [0, t("跟随显示器", "Display refresh")], [30, "30"], [60, "60"], [90, "90"], [120, "120"], [144, "144"],
+        ], prefs.fps, (n) => set("fps", Number(n))),
+        check(t("性能监视器", "Performance monitor"), "monitor"),
+        toggle(t("兼容模式", "Compatibility mode"), prefs.compatibility, (yes) => {
+            set("compatibility", yes);
+            player.createPainter();
+            settings();
+        }),
+        el("p", t("绘制后端 ", "Renderer ") + player.backend, "hint"),
+        button(t("预览选项", "View options"), display, "sliders"),
+        button(t("音量和同步", "Mixer & sync"), audio, "volume"),
+        button(t("快捷键", "Shortcuts"), shortcuts, "keys"),
+        button(t("离线使用", "Offline use"), offline, "save"),
+    ]);
+    $("settings").onclick = settings;
+    $("display").onclick = display;
+    $("audio").onclick = audio;
+    $("shortcuts").onclick = shortcuts;
+    $("close").onclick = () => $("panel").close();
+    $("panel").onclose = () => player.reveal();
+    $("panel").onclick = (event) => {
+        if (event.target !== $("panel")) return;
+        const r = $("panel").getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) {
+            $("panel").close();
+        }
+    };
+    $("mapped").onclick = () => {
+        const report = player.info.mapping;
+        panel(t("近似映射", "Approximate mapping"), [
+            el("p", t("当前视图从原谱转换而来，切回原视图可查看原始演出。",
+                "This layout was converted. Switch back to see the original presentation."), "hint"),
+            ...[
+                [t("源对象", "Source objects"), report.source_objects],
+                [t("目标对象", "Output objects"), report.target_objects],
+                [t("近似", "Approximated"), report.approximated],
+                [t("丢失", "Lost"), report.lost],
+                [t("外观差异", "Cosmetic"), report.cosmetic],
+            ].map(([label, count]) => row(label, el("strong", String(count)))),
+        ]);
+    };
+}
+
+export function playbackControls(player, library) {
+    const prefs = player.prefs;
+    const timeline = player.timeline;
+    const unit = $("unit");
+    for (const key of ["rate", "scroll"]) {
+        const values = [0.25, 0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+        for (const speed of values) $(key).add(new Option(speed + "×", speed));
+        $(key).value = prefs[key];
+        $(key).onchange = act(async () => {
+            const value = Number($(key).value);
+            await player.control(key, value);
+            prefs[key] = value;
+            save(prefs);
+        });
+    }
+    unit.onchange = () => { prefs.unit = unit.value; save(prefs); };
+    const step = (direction, which = unit.value) => player.control(which, direction, 60);
+    const fromStart = () => player.control("seek", player.info.start);
+    const loop = async () => {
+        const at = player.state.at;
+        if (player.state.loop) {
+            await player.control("clearLoop");
+            notice(t("已关闭循环", "Loop cleared"));
+        } else if (timeline.pending == null) {
+            timeline.pending = at;
+            notice(t("已设置 A，再按一次设置 B", "A set. Press again to set B."));
+        } else if (Math.abs(at - timeline.pending) < 0.001) {
+            timeline.pending = undefined;
+            notice(t("已取消设置 A", "A cleared"));
+        } else {
+            await player.control("loop", Math.min(at, timeline.pending), Math.max(at, timeline.pending));
+            await player.control("seek", Math.min(at, timeline.pending));
+            timeline.pending = undefined;
+        }
+        player.controls();
+        player.invalidate();
+    };
+    const bookmark = async (at = player.state.at) => {
+        const i = timeline.marks.findIndex((mark) => Math.abs(mark - at) < 0.001);
+        if (i < 0) timeline.marks.push(at);
+        else timeline.marks.splice(i, 1);
+        timeline.marks.sort((a, b) => a - b);
+        await library.marks(player);
+        player.invalidate();
+        notice((i < 0 ? t("已添加书签 ", "Bookmark saved ") : t("已删除书签 ", "Bookmark removed ")) + format(at, true));
+    };
+    const marks = () => panel(t("书签", "Bookmarks"), [
+        button(t("标记当前位置", "Bookmark this position"), async () => {
+            await bookmark();
+            marks();
+        }, "plus", "primary"),
+        ...timeline.marks.map((at) => {
+            const item = el("div", undefined, "row");
+            const go = button(format(at, true), async () => {
+                await player.control("seek", at);
+                $("panel").close();
+            });
+            const remove = button("", async () => {
+                await bookmark(at);
+                marks();
+            }, "trash", "square");
+            remove.setAttribute("aria-label", t("移除书签 ", "Remove bookmark ") + format(at, true));
+            item.append(go, remove);
+            return item;
+        }),
+    ]);
+    $("play").onclick = act(() => player.toggle());
+    $("start").onclick = act(fromStart);
+    $("back").onclick = act(() => step(-1));
+    $("next").onclick = act(() => step(1));
+    $("loop").onclick = act(loop);
+    $("marks").onclick = marks;
+    $("zoom").onclick = () => {
+        notice(t("时间轴 ", "Timeline ") + timeline.zoom(player.state.at) + "×");
+        player.invalidate();
+    };
+    for (const field of ["ring", "lines"]) $(field).onclick = act(() => player.layout(field));
+    $("chart").onchange = act(() => player.select($("chart").value));
+    $("favorite").onclick = act(() => library.favorite(player));
+    $("seek").onpointerdown = () => { timeline.dragging = true; };
+    for (const event of ["pointerup", "pointercancel", "blur"]) {
+        $("seek").addEventListener(event, () => { timeline.dragging = false; player.invalidate(); });
+    }
+    $("seek").oninput = act(() => player.control("seek", $("seek").valueAsNumber));
+    $("stage").onclick = (e) => {
+        if (!e.target.closest("button, input, select, label")) player.reveal();
+    };
+    for (const event of ["pointermove", "pointerdown", "focusin"]) {
+        $("player").addEventListener(event, () => player.reveal());
+    }
+    document.addEventListener("keydown", act(async (event) => {
+        if ($("panel").open || $("player").hidden || !player.info) return;
+        player.reveal();
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.target.closest("input, select, textarea, [contenteditable]")) return;
+        const actions = {
+            ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: fromStart,
+            ",": () => step(-1, "frames"), ".": () => step(1, "frames"),
+            v: () => player.layout(player.info.field === "ring" ? "lines" : "ring"),
+            b: () => bookmark(), l: loop, f: () => $("fullscreen").click(), m: () => $("audio").click(),
+        };
+        if (!event.target.closest("button, a")) actions[" "] = () => player.toggle();
+        const action = actions[event.key] ?? actions[event.key.toLowerCase()];
+        if (action) {
+            event.preventDefault();
+            await action();
+        }
+    }));
+}

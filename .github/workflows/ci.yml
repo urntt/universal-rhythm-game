@@ -110,15 +110,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Compare the player bindings and the CLI
-        run: |
-          cargo clippy -p urg-client --target wasm32-unknown-unknown --locked
-          cargo build -p urg-client --target wasm32-unknown-unknown --profile wasm-release --locked
-          wasm-bindgen --target web --out-dir target/player-pkg \
-            target/wasm32-unknown-unknown/wasm-release/urg_client.wasm
-          node apps/client/tests/browser.mjs target/player-pkg
-          cargo build -p urg-cli --locked
-          node apps/client/tests/parity.mjs target/player-pkg target/debug/urg
+      - name: Lint the player bindings
+        run: cargo clippy -p urg-client --target wasm32-unknown-unknown --locked
       - name: Test offline review records
         run: |
           node --check tests/player-checks/viewer/app.js
@@ -137,9 +130,19 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about@0.9.3
-      - name: Build and install the local TypeScript package
+      - name: Check the offline player distribution and compare both conversions with the CLI
         run: |
           cargo fetch --locked
+          python3 -B -m unittest discover -s apps/client/tests
+          python3 -B apps/client/build_web.py
+          for module in dist/player/*.mjs dist/player/sw.js; do node --check "$module"; done
+          node --test apps/client/tests/*.test.mjs
+          node apps/client/tests/worker.mjs dist/player
+          node apps/client/tests/browser.mjs dist/player/pkg
+          cargo build -p urg-cli --locked
+          node apps/client/tests/parity.mjs dist/player/pkg target/debug/urg
+      - name: Build and install the local TypeScript package
+        run: |
           python3 -B -m unittest discover -s crates/wasm/release
           python3 -B crates/wasm/release/npm_package.py target/urg-wasm.tgz
           npm install --prefix target/sdk-tools --ignore-scripts --no-audit --no-fund \

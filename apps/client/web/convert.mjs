@@ -1,0 +1,281 @@
+// Conversion owns a separate worker. A cancelled job can never dispose the live player.
+import { Client } from "./client.mjs";
+import { example } from "./library.mjs";
+import { conversion, describe, fileSize, safeTitle } from "./model.mjs";
+import { diagnostics, outcome, unpacked } from "./results.mjs";
+import { $, button, choice, el, row, t, toggle } from "./ui.mjs";
+
+const formats = [
+    ["pez", "PEZ"], ["adx", "ADX"], ["urc-archive", "URC"], ["urc", "urc.json"],
+    ["rpe", "RPE"], ["pec", "PEC"], ["pbc", "PBC"], ["pgr", "Phigros JSON"],
+    ["simai", "Simai / MajSimai"], ["ma2", "MA2"],
+];
+const suffix = {
+    "urc-archive": "urc", urc: "urc.json", rpe: "rpe.json", pgr: "pgr.json", simai: "txt",
+};
+let host;
+let open;
+let worker;
+let source;
+let checked;
+let selection;
+let options;
+let result;
+let extracted;
+let busy;
+let failure;
+
+function invalidate() {
+    result = extracted = failure = undefined;
+    // Numeric editing retains focus and defers the full redraw until a valid option is committed.
+    for (const id of ["converted", "extracted", "job-state"]) $(id)?.remove();
+}
+
+function focus(id) {
+    if ($("convert").hidden) return;
+    const node = $(id);
+    if (!node) return;
+    node.tabIndex = -1;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: "nearest" });
+}
+
+function repaint() {
+    if (!$("convert").hidden) render(host, open);
+}
+
+async function run(label, work, destination) {
+    if (busy) return;
+    busy = label;
+    failure = undefined;
+    repaint();
+    try {
+        await work();
+    } catch (error) {
+        failure = error.message;
+    } finally {
+        busy = undefined;
+        repaint();
+        focus(failure ? "job-state" : destination);
+    }
+}
+
+function initial(info, id) {
+    const first = info.charts.find((item) => item.id === id) ?? info.charts[0];
+    return {
+        to: first?.ring ? "pez" : "adx", strategy: "best_effort", encoding: "rpe",
+        field: "", all: false, chart: first?.id, keep: false,
+    };
+}
+
+export async function load(input, prefs = {}) {
+    if (busy) return;
+    source = input;
+    selection = { format: input.format, level: input.level, restore: false, ...prefs };
+    invalidate();
+    checked = undefined;
+    worker?.dispose();
+    worker = new Client();
+    await run(t("正在校验…", "Validating…"), async () => {
+        checked = await worker.call("inspect", { files: input.files, ...selection });
+        const id = input === host.source ? host.info.id : input.id;
+        options = initial(checked.info, id);
+    }, "checked");
+}
+
+function close() {
+    worker?.dispose();
+    source = checked = result = extracted = failure = worker = undefined;
+    repaint();
+}
+
+function change(key, value) {
+    options[key] = value;
+    invalidate();
+    const control = document.activeElement;
+    const label = control.closest("label")?.querySelector("span")?.textContent;
+    repaint();
+    if (!label) return;
+    for (const row of $("convert").querySelectorAll("label")) {
+        if (row.querySelector("span")?.textContent === label) row.querySelector("input, select")?.focus();
+    }
+}
+
+function select(key, label, choices) {
+    return choice(label, choices, options[key] ?? "", (v) => change(key, v));
+}
+
+function extra(field) {
+    const box = el("details");
+    box.open = options.expanded ?? false;
+    box.ontoggle = () => { if (box.isConnected) options.expanded = box.open; };
+    box.append(el("summary", t("映射细节", "Mapping details")));
+    const preset = ["", t("跟随策略", "Default")];
+    const add = (key, label, ...choices) => box.append(select(key, label, [preset, ...choices]));
+    if (field === "ring") {
+        add("lanes", t("按键位置", "Lane source"), ["screen", t("画面", "Screen")], ["line", t("判定线", "Line")]);
+        add("drags", "Drag", ["slide", "Slide"], ["tap", "Tap"]);
+        add("flicks", "Flick", ["break_ex", "Break EX"], ["break", "Break"], ["ex", "EX"], ["tap", "Tap"]);
+        const width = el("input");
+        width.type = "number";
+        width.min = "0.001";
+        width.step = "any";
+        width.placeholder = t("自动", "Auto");
+        width.value = options.lane_width ?? "";
+        width.oninput = () => {
+            options.lane_width = width.value;
+            invalidate();
+        };
+        box.append(row(t("轨道宽度", "Lane width"), width));
+    } else {
+        add("touches", "Touch", ["hover", t("悬停", "Hover")], ["line", t("落到判定线", "On the line")],
+            ["converge", t("汇聚", "Converge")]);
+        add("stars", t("星星", "Stars"), ["plain", t("静止", "Plain")], ["spin", t("旋转", "Spin")]);
+        add("fireworks", t("烟花", "Fireworks"), ["none", t("省略", "None")], ["lines", t("彩虹线", "Rainbow lines")]);
+        add("breaks", "Break", ["marker", t("标记", "Marker")], ["flick", "Flick"]);
+        add("slide_flicks", t("Slide 转 Flick", "Slide flicks"),
+            ["none", t("省略", "None")], ["head", t("起点", "Head")], ["end", t("终点", "End")]);
+    }
+    return box;
+}
+
+function execute() {
+    invalidate();
+    return run(t("正在写出并回读…", "Writing and checking…"), async () => {
+        if (options.lane_width && describe(options.to, options.field).target === "ring"
+            && !(Number(options.lane_width) > 0)) throw Error(t("轨道宽度必须大于零", "Lane width must be positive"));
+        const { to, chart, target, options: rules, keepSource, pezFormat } = conversion(options);
+        const settings = { to, chart, field: target, options: rules, keep_source: keepSource, pez_format: pezFormat };
+        const output = await worker.call("write", { settings });
+        const name = safeTitle(checked.info.title || source.name) + "." + (suffix[to] ?? to);
+        result = { ...output, file: { name, format: output.format, files: [{ name, data: output.data }] } };
+    }, "converted");
+}
+
+function configure() {
+    const column = el("section", undefined, "surface job");
+    column.append(el("h2", t("输出", "Output")), select("to", t("格式", "Format"), formats));
+    const format = describe(options.to, options.field);
+    const charts = checked.info.charts.map((c) => [c.id, [c.name, c.level].filter(Boolean).join(" ") || c.id]);
+    if (format.multiple && charts.length > 1) {
+        column.append(toggle(t("全部难度", "All difficulties"), options.all, (v) => change("all", v)));
+    }
+    if (charts.length && !(format.multiple && options.all)) {
+        column.append(select("chart", t("难度", "Difficulty"), charts));
+    }
+    if (format.native) {
+        column.append(select("field", t("附加玩法", "Add playfield"), [
+            ["", t("保留现有玩法", "Keep existing")], ["ring", t("圆环", "Ring")], ["lines", t("下落", "Falling")],
+        ]));
+    }
+    if (options.to === "pez") {
+        column.append(select("encoding", t("包内格式", "Inner format"),
+            formats.filter(([key]) => ["rpe", "pec", "pgr", "pbc"].includes(key))));
+    }
+    if (format.target) {
+        column.append(select("strategy", t("转换策略", "Strategy"), [
+            ["best_effort", t("尽力还原", "Best effort")], ["strict", t("严格", "Strict")],
+            ["gameplay", t("玩法优先", "Gameplay")], ["presentation", t("演出优先", "Presentation")],
+        ]));
+        column.append(extra(format.target));
+    }
+    if (format.package) {
+        column.append(toggle(t("附带转换前原谱", "Keep original chart"), options.keep, (v) => change("keep", v)));
+    }
+    const label = options.to === "urc-archive" ? t("打包并检查", "Pack and check") :
+        t("转换并检查", "Convert and check");
+    column.append(button(label, execute, "convert", "primary"));
+    return column;
+}
+
+function unpack(file) {
+    extracted = undefined;
+    return run(t("正在解包…", "Unpacking…"), async () => {
+        const files = await worker.call("unpack", { data: file.files[0].data });
+        extracted = { name: file.name, files };
+    }, "extracted");
+}
+
+function inputPanel() {
+    const column = el("section", undefined, "surface job");
+    column.id = "checked";
+    column.append(el("h2", t("输入", "Input")));
+    const { info, read, validation, missing, credits } = checked ?? {};
+    const size = source.files.reduce((sum, f) => sum + f.data.length, 0);
+    const caption = el("strong", info?.title || source.name);
+    column.append(caption, el("p", [source.name, fileSize(size), info?.artist].filter(Boolean).join(" · ")));
+    const reload = (changes) => load(source, { ...selection, ...changes });
+    const names = formats.filter(([id]) => id !== "urc-archive").map(([id, name]) => [id, id === "urc" ? "URC" : name]);
+    column.append(choice(t("输入格式", "Source format"), [
+        ["", t("自动识别", "Auto-detect")], ...names,
+    ], selection.format ?? "", (v) => reload({ format: v || undefined, level: undefined })));
+    if (info?.package_levels?.length > 1) {
+        const levels = info.package_levels.map((name) => [name === "." ? "" : name, name]);
+        column.append(choice(t("曲目目录", "Level folder"), levels, info.package_level === "." ? "" : info.package_level,
+            (level) => reload({ level })));
+    }
+    if (["pez", "adx"].includes(info?.source_format ?? selection.format)) {
+        column.append(toggle(t("恢复包内原谱", "Restore embedded original"), selection.restore,
+            (restore) => reload({ restore })));
+    }
+    if (info) {
+        const issues = [...read, ...validation];
+        const problems = issues.filter((issue) => issue.severity === "error").length;
+        column.append(el("p", t(
+            `${info.charts.length} 个难度 · ${problems} 个错误 · 缺少 ${missing.length} 个资源`,
+            `${info.charts.length} difficulties · ${problems} errors · ${missing.length} missing resources`,
+        )));
+        if (missing.length) column.append(el("p", missing.map((r) => r.path).join(", ")));
+        if (issues.length) column.append(diagnostics(t("读取和校验", "Reading and validation"), issues));
+        if (credits) {
+            const note = el("details");
+            note.append(el("summary", t("署名与授权", "Credits and licenses")), el("pre", credits));
+            column.append(note);
+        }
+    }
+    const actions = el("div", undefined, "row");
+    actions.append(button(t("重新校验", "Validate"), () => reload({})));
+    if (source.files[0].data[0] === 80 && source.files[0].data[1] === 75) {
+        actions.append(button(t("解包", "Unpack"), () => unpack(source), "folder", "secondary"));
+    }
+    actions.append(button(t("移除", "Remove"), close, "close"));
+    column.append(actions);
+    return column;
+}
+
+export function render(player, launch) {
+    host = player;
+    open = launch;
+    const root = $("convert");
+    const title = el("h1", t("谱面转换", "Chart converter"));
+    const bar = el("div", undefined, "row sources");
+    if (player.source && source !== player.source) {
+        bar.append(button(t("使用正在预览的谱面", "Use current chart"), () => load(player.source), "disc", "secondary"));
+    }
+    bar.append(button(t("选择谱面和资源", "Choose chart and media"), () => $("files").click(), "folder", "secondary"));
+    for (const type of ["adx", "pez"]) {
+        bar.append(button("Unary · " + type.toUpperCase(), async () => load(await example(type))));
+    }
+    const work = el("div", undefined, "exchange");
+    if (source) work.append(inputPanel());
+    if (checked) work.append(configure());
+    if (!source) {
+        const empty = el("section", undefined, "surface no-source");
+        empty.append(el("h2", t("拖入谱面或谱包", "Drop a chart or package here")), el("p", t(
+            "可一起选中配套音乐、曲绘和视频。读取、校验和转换均在本机完成。",
+            "Select matching music, artwork and video together. Validation and conversion stay on this device.",
+        )));
+        work.append(empty);
+    }
+    if (result) work.append(outcome(result, open, unpack));
+    if (extracted) work.append(unpacked(extracted));
+    for (const node of [bar, work]) node.inert = Boolean(busy);
+    root.replaceChildren(title, bar);
+    if (busy || failure) {
+        const status = el("p", busy ?? t("操作未完成。", "Could not finish. ") + failure, "job-state");
+        status.id = "job-state";
+        status.setAttribute("role", busy ? "status" : "alert");
+        root.append(status);
+    }
+    root.append(work);
+}
