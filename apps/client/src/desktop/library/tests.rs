@@ -151,6 +151,34 @@ fn unexpected_databases_and_invalid_updates_cannot_replace_records() -> Result<(
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn accepts_a_directory_alias_but_never_follows_a_database_symlink() -> Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let root = tempdir()?;
+    let physical = root.path().join("physical");
+    let alias = root.path().join("alias");
+    std::fs::create_dir(&physical)?;
+    symlink(&physical, &alias)?;
+    let store = Store::new(&alias.join("data"));
+    let entry = describe(&loose())?;
+    store.change(&entry, |_| Ok(()))?;
+    assert_eq!(store.load()?, std::slice::from_ref(&entry));
+    let data = physical.join("data");
+    assert_eq!(Store::new(&data).load()?, std::slice::from_ref(&entry));
+    let file = data.join("library.sqlite3");
+    let original = std::fs::read(&file)?;
+    let linked = root.path().join("linked");
+    std::fs::create_dir(&linked)?;
+    symlink(&file, linked.join("library.sqlite3"))?;
+    let other = Store::new(&linked);
+    assert!(other.load().is_err());
+    assert!(other.change(&entry, |_| Ok(())).is_err());
+    assert_eq!(std::fs::read(file)?, original);
+    Ok(())
+}
+
 mod integration {
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};

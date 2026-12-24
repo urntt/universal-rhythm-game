@@ -22,7 +22,7 @@
 - [触摸回放](architecture/README.md#urg-gameplay)已限制极慢倍率下的事件数和移动 Hold 的采样量。Rust 调用者需要处理 `auto_touches()` 的 `Result`。Wasm 已覆盖拒绝超大回放后保留原输入。 主 CI 另行编译检查 `fuzz/` 下所有目标，避免遗漏主工作区之外的调用者。
 - [桌面输入](development/m3-review.md#桌面画面与操作)已接入手指滚动、滑块水平拖动和时间轴实时定位，Tab 可自动滚到屏外控件。已验证窗口事件路径，仍需触摸屏真机验收。
 - 桌面端[本地设置](user-guide.md#m3-桌面播放器原型)已接入 `settings.json`、自定义目录、便携和临时模式。后台合并写入，检测并发冲突。截图默认隔离，显式目录只读。
-- [桌面曲库](user-guide.md#桌面曲库)使用 SQLite 保存谱包索引。支持搜索、筛选、排序、各难度书签、最近记录、重选临时文件和主动收藏原件。两端共用内置包元数据和散装媒体排序，见[验收记录](development/m3-review.md#桌面曲库)。
+- [桌面曲库](user-guide.md#桌面曲库)使用 SQLite 保存谱包索引。支持搜索、筛选、排序、各难度书签、最近记录、重选临时文件和主动收藏原件。两端共用内置包元数据和散装媒体排序，见[验收记录](development/m3-review.md#桌面曲库)。 Mac mini 实测已修复系统临时目录别名使 SQLite 拒绝打开曲库的问题，保留数据库文件本身的链接检查。
 - `urg-storage` 的完整、增量和部分恢复规划已校验清单 ID、总大小、路径和类别范围，Rust 与 WebAssembly 共用。[播放器备份模块](development/m3-review.md#离线备份)已接入[桌面设置页](user-guide.md#桌面离线备份)，可按类别导出、预览和恢复。网页接入待完成。
 - `urg-tests` 的文档、样谱与 Schema 从运行时工作副本读取。修复了共用 Cargo 缓存时误查另一副本的问题，已用原错误复现中英文手册章节错位。
 - 桌面和网页从同一份 [options.json](../apps/client/web/options.json) 读取倍率、帧率、偏移与选谱限制，浏览器切换到不可选的旧值时恢复默认选项。

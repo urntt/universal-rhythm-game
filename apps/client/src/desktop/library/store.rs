@@ -43,7 +43,19 @@ impl Store {
         } else {
             OpenFlags::SQLITE_OPEN_READ_ONLY
         };
-        let path = self.root.join(DATABASE);
+        // SQLite's Unix VFS applies NOFOLLOW to the entire path. macOS supplies /var/... as its temp
+        // directory, but /var itself aliases /private/var. Resolve only the host-selected directory.
+        // Leave the database component untouched so a link cannot redirect it outside that directory.
+        #[cfg(unix)]
+        let root = self.root.canonicalize()?;
+        #[cfg(not(unix))]
+        let root = &self.root;
+        let path = root.join(DATABASE);
+        match path.symlink_metadata() {
+            Ok(meta) => ensure!(meta.is_file(), "expected a regular library database"),
+            Err(error) if write && error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
         let mut db = Connection::open_with_flags(path, mode | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
         db.busy_timeout(Duration::ZERO)?;
         db.pragma_update(None, "trusted_schema", false)?;
@@ -72,8 +84,11 @@ impl Store {
     }
 
     pub fn load(&self) -> Result<Vec<Entry>> {
-        if !self.root.join(DATABASE).try_exists()? {
-            return Ok(Vec::new());
+        if let Err(error) = self.root.join(DATABASE).symlink_metadata() {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                return Ok(Vec::new());
+            }
+            return Err(error.into());
         }
         read_all(&self.connect(false)?)
     }
