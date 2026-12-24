@@ -18,6 +18,7 @@
 - 播放中切换视图和调音可用 `Output::update_mix`，不重设播放时钟或清空待播队列。定位、变速和改变循环区间用 `Output::apply` 开始新的输出。
 - [桌面播放器](development/README.md#m3-桌面播放器)已接入 winit、Taffy、wgpu、glyphon 和原生音频。可打开《Unary》及本地文件，支持双视图、自动演示、时间轴、设置和离屏 PNG。已验证 Windows Vulkan 独显与 DX12 软件渲染，检查范围见[桌面画面与操作](development/m3-review.md#桌面画面与操作)。
 - [桌面转换页](user-guide.md#桌面转换页)已接入本地异步读取、检查、打包和解包、报告导出、成品回读和跳转。与网页共用诊断解释和转换流程。覆盖《Unary》两个方向和失败后恢复，见[验收记录](development/m3-review.md#桌面转换)。
+- [时间轴](architecture/README.md#urg-playback)在小节、拍和帧的边界查找用二分法兜底。已覆盖密集网格的双向步进、节拍器分段和超出整数范围的时间值。
 - 下一步完善桌面曲库、设置保存和备份，处理触摸滚动、诊断报告、背景视频、窗口测试及真机验证。
 
 ## 当前状态

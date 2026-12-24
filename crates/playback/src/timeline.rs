@@ -275,32 +275,23 @@ impl Timeline {
     /// and `after` more behind: the last measure line at or before `from`, and the first at or after `to`, at least one
     /// measure later. A practice loop over a stretch of mistakes then starts and ends on the beat, with time to come
     /// in. Ends given the wrong way round are taken in order; ends that are not finite come back as they were.
+    /// If the expanded indices do not fit in an `i64`, returns the ordered span without widening it.
     pub fn measures_around(&self, from: f64, to: f64, before: u32, after: u32) -> (f64, f64) {
         if !from.is_finite() || !to.is_finite() {
             return (from, to);
         }
         let (from, to) = if from <= to { (from, to) } else { (to, from) };
-        let mut first = self.locate(from).measure;
-        // The float location may be a line off either way.
-        while self.measure_seconds(first) > from + SAME_LINE {
-            first -= 1;
-        }
-        while self.measure_seconds(first + 1) <= from + SAME_LINE {
-            first += 1;
-        }
-        let mut last = self.locate(to).measure;
-        while self.measure_seconds(last) < to - SAME_LINE {
-            last += 1;
-        }
-        while self.measure_seconds(last - 1) >= to - SAME_LINE {
-            last -= 1;
-        }
+        let first = grid_boundary(self.locate(from).measure, |i| {
+            self.measure_seconds(i) <= from + SAME_LINE
+        }) - 1;
+        let last = grid_boundary(self.locate(to).measure, |i| self.measure_seconds(i) < to - SAME_LINE);
         // A stretch on a single line still gets the measure after it.
-        last = last.max(first + 1);
-        (
-            self.measure_seconds(first.saturating_sub(i64::from(before))),
-            self.measure_seconds(last.saturating_add(i64::from(after))),
-        )
+        let start = i64::try_from(first - i128::from(before));
+        let end = i64::try_from(last.max(first + 1) + i128::from(after));
+        match (start, end) {
+            (Ok(a), Ok(b)) => (self.measure_seconds(a), self.measure_seconds(b)),
+            _ => (from, to),
+        }
     }
 
     /// The metronome clicks from `from` up to but not including `to`, in song seconds, with `per_beat` clicks to a
@@ -312,16 +303,16 @@ impl Timeline {
             return Vec::new();
         }
         let per_beat = i128::from(per_beat.max(1));
-        let step = |beat: f64| beat * per_beat as f64;
-        // The float estimate may be a click off; the exact times below settle it.
-        let mut index = float_to_index(step(self.beat_at(from)).floor()) - 1;
+        let start = from - SAME_LINE;
+        let estimate = float_to_index((self.beat_at(start) * per_beat as f64).floor());
+        let beat_at = |i| Rational::new(i128::from(i), per_beat);
+        let indices = grid_indices(estimate, |i| beat_at(i).is_ok_and(|beat| self.seconds_at(beat) < start));
         let mut clicks = Vec::new();
-        while clicks.len() < MAX_CLICKS {
-            let Ok(beat) = Rational::new(i128::from(index), per_beat) else {
+        for index in indices {
+            let Ok(beat) = beat_at(index) else {
                 break;
             };
             let at = self.seconds_at(beat);
-            index += 1;
             if at < from - SAME_LINE {
                 continue;
             }
@@ -364,15 +355,11 @@ impl Timeline {
         if !from.is_finite() || !to.is_finite() || to <= from {
             return Vec::new();
         }
-        let mut index = self.locate(from).measure;
-        // The float location may be a line off either way.
-        while index > i64::MIN && self.measure_seconds(index) >= from - SAME_LINE {
-            index -= 1;
-        }
+        let start = from - SAME_LINE;
+        let indices = grid_indices(self.locate(start).measure, |i| self.measure_seconds(i) < start);
         let mut lines = Vec::new();
-        while lines.len() < MAX_CLICKS && index < i64::MAX {
+        for index in indices {
             let at = self.measure_seconds(index);
-            index += 1;
             if at < from - SAME_LINE {
                 continue;
             }
@@ -388,6 +375,8 @@ impl Timeline {
     ///
     /// Seconds move by whole seconds. Beats, measures and frames move to the next or previous line, so one step
     /// forward from just before a beat line lands on that line, and a step from exactly on a line goes to the next.
+    /// Lines within one nanosecond count as the same line. If the starting position or target is outside the
+    /// addressable grid, the position stays put.
     pub fn step(&self, position: f64, unit: Unit, count: i32) -> f64 {
         match unit {
             Unit::Seconds => position + f64::from(count),
@@ -412,19 +401,54 @@ fn step_grid(position: f64, count: i32, estimate: f64, line: impl Fn(i64) -> f64
     if count == 0 || !position.is_finite() {
         return position;
     }
-    let mut index = float_to_index(estimate);
-    // The estimate comes from floats and may be a line off either way; settle on the last line at or before the
-    // position.
-    while line(index) > position + SAME_LINE {
-        index -= 1;
+    let estimate = float_to_index(estimate);
+    if (estimate == i64::MIN && position < line(i64::MIN) - SAME_LINE)
+        || (estimate == i64::MAX && position > line(i64::MAX) + SAME_LINE)
+    {
+        return position;
     }
-    while line(index + 1) <= position + SAME_LINE {
-        index += 1;
+    // A dense grid can have many lines inside the rounding tolerance. Skip them in the direction of travel.
+    let target = if count > 0 {
+        grid_boundary(estimate, |i| line(i) <= position + SAME_LINE) + i128::from(count) - 1
+    } else {
+        grid_boundary(estimate, |i| line(i) < position - SAME_LINE) + i128::from(count)
+    };
+    i64::try_from(target).map_or(position, line)
+}
+
+/// First index outside the monotone prefix, or one past i64::MAX. Keep the sentinel and all index arithmetic in
+/// i128. Usually the float estimate lands on the boundary or its predecessor. If many lines round to the same
+/// time or the estimate saturates, binary search takes at most 64 extra probes even across the entire grid.
+fn grid_boundary(estimate: i64, before: impl Fn(i64) -> bool) -> i128 {
+    let (mut low, mut high) = if before(estimate) {
+        let next = i128::from(estimate) + 1;
+        if estimate == i64::MAX || !before(estimate + 1) {
+            return next;
+        }
+        (next + 1, i128::from(i64::MAX) + 1)
+    } else {
+        if estimate == i64::MIN || before(estimate - 1) {
+            return i128::from(estimate);
+        }
+        (i128::from(i64::MIN), i128::from(estimate) - 1)
+    };
+    while low < high {
+        let mid = low + (high - low) / 2;
+        if before(mid as i64) {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
     }
-    // Back from between two lines, the first step is to the line just passed.
-    let between = line(index) < position - SAME_LINE;
-    let target = index + i64::from(count) + i64::from(count < 0 && between);
-    line(target)
+    low
+}
+
+/// Bound the number of candidates visited, even if rounding rejects a candidate after the search.
+fn grid_indices(estimate: i64, before: impl Fn(i64) -> bool) -> impl Iterator<Item = i64> {
+    i64::try_from(grid_boundary(estimate, before))
+        .into_iter()
+        .flat_map(|start| start..=i64::MAX)
+        .take(MAX_CLICKS)
 }
 
 /// Converts a whole float to a line index, saturating far outside the range.
@@ -643,6 +667,58 @@ mod tests {
     }
 
     #[test]
+    fn dense_grids_skip_the_entire_tolerance_in_both_directions() {
+        use std::cell::Cell;
+
+        let calls = Cell::new(0);
+        let line = |index: i64| {
+            calls.set(calls.get() + 1);
+            assert!(calls.get() < 150, "walked over individual grid lines");
+            index as f64 / 1e12
+        };
+        assert_eq!(step_grid(0.0, 1, 0.0, line), 1001.0 / 1e12);
+        assert_eq!(step_grid(0.0, -1, 0.0, line), -1001.0 / 1e12);
+    }
+
+    #[test]
+    fn reversed_steps_never_move_forward_at_high_frame_rates() {
+        let unit = Unit::Frames { per_second: u32::MAX };
+        let timeline = timeline();
+        for at in [-1.0, 0.0, 2.0] {
+            assert!(timeline.step(at, unit, -1) < at - SAME_LINE);
+            assert!(timeline.step(at, unit, 1) > at + SAME_LINE);
+        }
+    }
+
+    #[test]
+    fn steps_past_the_index_limits_stay_put() {
+        let timeline = timeline();
+        for unit in [Unit::Beats, Unit::Measures, Unit::Frames { per_second: 60 }] {
+            for at in [f64::MAX, f64::MIN] {
+                for count in [i32::MIN, i32::MAX] {
+                    assert_eq!(timeline.step(at, unit, count), at);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn loops_outside_the_measure_grid_keep_the_ordered_endpoints() {
+        let timeline = timeline();
+        assert_eq!(timeline.measures_around(f64::MAX, 0.0, 1, 1), (0.0, f64::MAX));
+        assert_eq!(timeline.measures_around(0.0, f64::MIN, 0, 0), (f64::MIN, 0.0));
+    }
+
+    #[test]
+    fn metronome_spans_beyond_the_index_limits_are_empty() {
+        let timeline = timeline();
+        for (start, end) in [(1e25, f64::MAX), (f64::MIN, -1e25)] {
+            assert!(timeline.clicks(start, end, 8).is_empty());
+            assert!(timeline.measure_lines(start, end).is_empty());
+        }
+    }
+
+    #[test]
     fn far_beats_fall_back_to_floats() {
         let timeline = timeline();
         let far = Rational::new(i128::MAX, 1).unwrap();
@@ -650,7 +726,43 @@ mod tests {
         assert!(timeline.measure_seconds(i64::MAX).is_finite());
     }
 
+    #[test]
+    fn dense_metronome_spans_join_without_gaps_or_duplicates() {
+        let timeline = Timeline::new(TempoMap::constant(r(60_000_000_000_000)).unwrap(), Rational::ZERO);
+        let mut clicks = timeline.clicks(0.0, SAME_LINE, 1);
+        let next = timeline.clicks(SAME_LINE, 2.0 * SAME_LINE, 1);
+        assert_eq!(clicks.len(), 1000);
+        assert_eq!(clicks[0].beat, r(-1000));
+        assert_eq!(next[0].beat, r(0));
+        clicks.extend(next);
+        assert_eq!(clicks, timeline.clicks(0.0, 2.0 * SAME_LINE, 1));
+        let lines = timeline.measure_lines(0.0, 2.0 * SAME_LINE);
+        assert_eq!(lines.len(), 500);
+        assert!(lines.iter().copied().eq(clicks.iter().step_by(4).map(|click| click.at)));
+    }
+
+    #[test]
+    fn a_grid_can_have_all_or_none_of_its_lines_before_a_boundary() {
+        for estimate in [i64::MIN, -1, 0, 1, i64::MAX] {
+            assert_eq!(grid_boundary(estimate, |_| true), i128::from(i64::MAX) + 1);
+            assert_eq!(grid_boundary(estimate, |_| false), i128::from(i64::MIN));
+            assert!(grid_indices(estimate, |_| true).next().is_none());
+            assert!(grid_indices(estimate, |i| i < i64::MAX).eq([i64::MAX]));
+        }
+    }
+
     proptest! {
+        #[test]
+        fn every_estimate_finds_the_same_boundary(estimate in any::<i64>(), target in any::<i64>()) {
+            let calls = std::cell::Cell::new(0);
+            let first = grid_boundary(estimate, |i| {
+                calls.set(calls.get() + 1);
+                i < target
+            });
+            prop_assert_eq!(first, i128::from(target));
+            prop_assert!(calls.get() <= 66);
+        }
+
         /// Measures found from floats agree with the exact bar positions of the time signatures.
         #[test]
         fn measures_agree_with_exact_bar_positions(
