@@ -60,7 +60,7 @@ def check(output=None):
         # Cargo cannot generate individual registry lockfiles before sibling packages are published.
         # Resolve the normalized manifests together below, with every URG dependency supplied locally.
         subprocess.run([
-            "cargo", "package", "--workspace", "--exclude", "urg-tests", "--exclude", "urg-cli",
+            "cargo", "package", *(arg for name in sorted(libraries) for arg in ("-p", name)),
             "--no-verify", "--exclude-lockfile", "--offline", "--locked", "--target-dir", str(tmp / "build"),
         ], cwd=ROOT, check=True)
         consumer = tmp / "consumer"

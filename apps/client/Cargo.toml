@@ -1,0 +1,24 @@
+[package]
+name = "urg-client"
+version = "0.1.0-alpha.1"
+description = "The desktop and web player for Universal Rhythm Game."
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license = "GPL-3.0-or-later"
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+thiserror.workspace = true
+urg-converter.workspace = true
+urg-gameplay.workspace = true
+urg-playback.workspace = true
+urg-renderer.workspace = true
+urg-urc.workspace = true
+urg-wasm.workspace = true
+
+[lints]
+workspace = true

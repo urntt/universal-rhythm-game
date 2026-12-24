@@ -5,7 +5,7 @@ URG 按组件和内容分别授权，详见[分组件授权](VISION.md#分组件
 | 组件或内容 | 许可证 | 全文 |
 | --- | --- | --- |
 | CLI、通用基础库、谱面解析与转换库、SDK、官方插件代码 | `MIT OR Apache-2.0` | [MIT](LICENSES/MIT.txt)、[Apache-2.0](LICENSES/Apache-2.0.txt) |
-| 客户端 | `GPL-3.0-or-later` | 随客户端代码一同添加 |
+| 客户端（`apps/client/`） | `GPL-3.0-or-later` | [GPL v3](LICENSES/GPL-3.0-or-later.txt) |
 | 服务端 | `AGPL-3.0-or-later` | 随服务端代码一同添加 |
 | 格式规范、Schema、格式示例数据（含[手写测试样谱](tests/samples/README.md)）、官方模板和通用素材 | `CC0-1.0` | [CC0 1.0](LICENSES/CC0-1.0.txt) |
 | [《Unary》](assets/songs/unary/README.md#署名与授权) 的原创音乐、编曲和两张曲绘，© 2026 urntt | `CC-BY-SA-4.0` | [CC BY-SA 4.0](LICENSES/CC-BY-SA-4.0.txt) |

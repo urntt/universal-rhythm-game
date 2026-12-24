@@ -1,10 +1,14 @@
-# M1 架构概览
+# 架构概览
 
-> 状态：**暂定**，描述 M1 现有代码。模块边界会随 M2 的 WebAssembly 库和播放器需求调整。
+以下按现有代码说明模块关系。播放器仍处于 M3 原型阶段，计划和待验证事项见 [RFC 0004](../rfcs/0004-player.md)。
 
 ## 依赖关系
 
 ```text
+apps/client (urg-client)
+ ├── crates/wasm (urg-wasm)
+ └── crates/converter、crates/gameplay、crates/playback、crates/renderer、crates/urc
+
 apps/cli (urg-cli)
  ├── crates/analyzer (urg-analyzer)
  │    └── crates/playback
@@ -383,6 +387,12 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 ### urg-wasm
 
 供网页使用的 WebAssembly 谱面处理库，依赖转换器和各格式适配器，CLI 不依赖它。接口见 [WebAssembly 谱面处理库](wasm.md)。
+
+### urg-client
+
+客户端核心位于 `apps/client`。打开成品谱包时用 `Chart::read_as_written` 读取播放器实际看到的谱面，保留媒体。编辑和转换工具如需恢复原谱，可单独使用 `Chart::read`。`Player` 持有不可变源文件和当前难度，共用一个 `Transport`。选择新难度前先尝试准备原生视图，失败时原进度、视图、书签和循环均保留。成功时暂停在新谱起点，保留速率，清空当前预览的书签和循环。
+
+每种视图独立准备场景、演示判定和音符索引。目标布局在原谱中缺失时，才用当前难度生成近似映射。用 `View::report` 区分映射和原生视图，切换转换策略时重新计算映射。切回原视图直接使用缓存。图形宿主可用 `frame` 查询单调时钟对应的帧，也可用 `frame_at` 按实际音频输出位置取得帧。没有音乐时仍可预览到末个音符结束后两秒，音频更长时以音频时长为准。
 
 ### urg-cli
 

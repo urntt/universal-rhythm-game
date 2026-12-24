@@ -1,0 +1,213 @@
+//! End-to-end preview checks with packaged and hand-written charts.
+
+use std::path::Path;
+
+use urg_client::{Picture, Player};
+use urg_converter::{Options, Strategy};
+use urg_gameplay::demo::Value;
+use urg_playback::Unit;
+use urg_urc::PlayfieldKind::{Lines, Ring};
+use urg_wasm::{Chart, Format};
+
+type Result = std::result::Result<(), Box<dyn std::error::Error>>;
+
+const SLIDE: &[u8] = b"&first=0\n&inote_5=(120){4}1-5[4:2],,3h[4:2],,4b,E\n";
+
+fn unary(file: &str) -> std::io::Result<Vec<u8>> {
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/songs/unary")
+            .join(file),
+    )
+}
+
+#[test]
+fn unary_pez_recovers_the_original_lines_and_media() -> Result {
+    let mut player = Player::read(&unary("Unary.pez")?, None, None)?;
+    assert_eq!(player.source().format(), Format::Pez);
+    assert_eq!(player.view().field(), Lines);
+    assert_eq!(player.view().notes().spans().len(), 1024);
+    assert_eq!(player.view().demo().hits().len(), 1024);
+    let end = player.view().demo().at(player.end());
+    assert_eq!(end.combo, 1024);
+    assert_eq!(end.score, Value::Points(1_000_000));
+    let media = player.source().media_paths(Some(player.id()))?;
+    for path in [media.music, media.illustration] {
+        assert!(player.source().file_bytes(path.expect("a media path")).is_some());
+    }
+    player.seek(1.0, 35.25)?;
+    let original = player.frame(1.0);
+    player.switch(Ring)?;
+    assert!(player.view().report().is_some());
+    assert!(!player.is_playing(7.0));
+    assert_eq!(player.frame(7.0).seconds, original.seconds);
+    player.switch(Lines)?;
+    assert!(player.view().report().is_none());
+    assert!(player.frame(9.0) == original);
+    assert!(player.source().chart(None)?.ring.is_none());
+    Ok(())
+}
+
+#[test]
+fn unary_presentation_previews_the_written_pez_without_scoring_its_touch_effects() -> Result {
+    let adx = Chart::read(&unary("Unary.adx")?, None)?;
+    let id = Some(String::from("remaster"));
+    let (converted, _) = adx.convert_selected(Lines, &Options::from(Strategy::Presentation), id.clone())?;
+    let (bytes, _) = converted.export_with_source(Format::Pez, id, Some(&adx))?;
+    let mut player = Player::read(&bytes, None, None)?;
+    assert_eq!(player.view().field(), Lines);
+    assert_eq!(player.view().notes().spans().len(), 1770 + 234);
+    assert_eq!(player.view().demo().at(player.end()).combo, 1770);
+    for enabled in [true, false] {
+        player.set_auto(enabled);
+        let lines = &player.source().chart(None)?.lines.as_ref().expect("lines").lines;
+        for (at, count) in [(2.33, 3), (5.2, 0), (18.7, 3), (60.0, 0), (162.5, 0)] {
+            let Picture::Lines { field, .. } = player.frame_at(at).picture else {
+                panic!("expected the exported line layout");
+            };
+            let pieces = field.notes.iter().filter(|note| {
+                let line = &lines[note.line];
+                line.name.starts_with("touch ") && line.notes.iter().any(|n| n.id == note.id && n.is_fake)
+            });
+            assert_eq!(pieces.count(), count, "touch pieces at {at} seconds");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn unary_adx_maps_only_the_selected_difficulty_and_keeps_its_source() -> Result {
+    let mut player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;
+    assert_eq!(player.source().format(), Format::Adx);
+    assert_eq!(player.source().document().charts.len(), 5);
+    assert_eq!(player.view().notes().spans().len(), 1022);
+    assert_eq!(player.view().demo().hits().len(), 1111);
+    player.set_rate(0.0, 0.75)?;
+    player.set_loop(0.0, Some((10.0, 12.0)))?;
+    player.play(0.0);
+    let before = player.frame(15.0);
+    assert_eq!(before.seconds, 11.25);
+    player.switch(Lines)?;
+    assert!(player.is_playing(15.0));
+    let mapped = player.frame(15.0);
+    assert_eq!(mapped.seconds, 11.25);
+    assert_eq!(player.view().report().expect("mapped").summary.source_objects, 1022);
+    assert!(
+        player
+            .source()
+            .document()
+            .charts
+            .iter()
+            .all(|chart| chart.lines.is_none())
+    );
+    assert!(player.select("missing").is_err());
+    assert!(player.frame(15.0) == mapped);
+    player.switch(Ring)?;
+    assert!(player.frame(15.0) == before);
+    player.select("basic")?;
+    assert_eq!(player.id(), "basic");
+    assert_eq!(player.view().notes().spans().len(), 217);
+    assert!(!player.is_playing(20.0));
+    assert!(player.transport().loop_range().is_none());
+    assert_eq!(player.transport().rate(), 0.75);
+    player.switch(Lines)?;
+    assert_eq!(player.view().report().expect("new map").summary.source_objects, 217);
+    Ok(())
+}
+
+#[test]
+fn seeking_into_a_slide_matches_continuous_play_and_looping() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    player.play(0.0);
+    for frame in 0..48 {
+        player.frame(f64::from(frame) / 60.0);
+    }
+    let expected = player.frame(0.875);
+    let Picture::Ring { fingers, .. } = &expected.picture else {
+        panic!("expected ring");
+    };
+    assert!(!fingers.is_empty());
+    player.pause(2.0);
+    player.seek(2.0, 0.875)?;
+    assert_eq!(expected, player.frame(3.0));
+    player.set_auto(false);
+    let off = player.frame(4.0);
+    assert_eq!(off.demo, None);
+    assert!(matches!(off.picture, Picture::Ring { fingers, .. } if fingers.is_empty()));
+    player.set_auto(true);
+    player.set_loop(5.0, Some((0.5, 1.0)))?;
+    player.play(6.0);
+    assert_eq!(expected, player.frame(7.0));
+    assert_eq!(player.transport().position(7.0).laps, 2);
+    player.switch(Lines)?;
+    player.switch(Ring)?;
+    assert_eq!(expected, player.frame(7.0));
+    Ok(())
+}
+
+#[test]
+fn both_native_fields_take_precedence_even_with_a_strict_mapping_policy() -> Result {
+    let (source, _) = Chart::read(SLIDE, None)?.convert(Lines, &Options::default())?;
+    let mut player = Player::open(source, None)?;
+    let strict = Options::from(Strategy::Strict);
+    player.switch_with(Lines, &strict)?;
+    assert!(player.view().report().is_none());
+    assert!(matches!(player.frame(0.0).picture, Picture::Lines { .. }));
+    player.switch_with(Ring, &strict)?;
+    assert!(player.view().report().is_none());
+    Ok(())
+}
+
+#[test]
+fn failed_strict_mapping_retains_both_working_views() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    let original = player.frame_at(1.125);
+    player.switch(Lines)?;
+    let mapped = player.frame_at(1.125);
+    assert!(player.switch_with(Lines, &Options::from(Strategy::Strict)).is_err());
+    assert_eq!(mapped, player.frame_at(1.125));
+    player.switch(Ring)?;
+    assert_eq!(original, player.frame_at(1.125));
+    Ok(())
+}
+
+#[test]
+fn a_silent_preview_steps_at_song_time_and_stops_before_rewinding() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    assert!(player.source().media_paths(None)?.music.is_none());
+    player.step(1.0, Unit::Measures, 1)?;
+    player.step(1.0, Unit::Beats, -1)?;
+    player.step(1.0, Unit::Seconds, -1)?;
+    player.step(1.0, Unit::Frames { per_second: 60 }, 1)?;
+    assert_eq!(player.frame(1.0).seconds, 31.0 / 60.0);
+    assert!(!player.is_playing(1.0));
+    let end = player.end();
+    player.set_audio_length(1.0, Some(60.0))?;
+    assert_eq!(player.end(), 60.0);
+    player.set_audio_length(1.0, None)?;
+    assert_eq!(player.end(), end);
+    player.play(1.0);
+    assert!(!player.is_playing(100.0));
+    player.seek(101.0, 1.0)?;
+    assert_eq!(player.frame(102.0).seconds, 1.0);
+    assert!(!player.is_playing(102.0));
+    player.seek(103.0, 500.0)?;
+    player.play(104.0);
+    assert_eq!(player.frame(104.5).seconds, 0.5);
+    Ok(())
+}
+
+#[test]
+fn invalid_commands_preserve_the_loop_and_the_clock() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    player.set_loop(0.0, Some((1.0, 2.0)))?;
+    player.play(0.0);
+    let before = player.transport().clone();
+    assert!(player.set_loop(1.0, Some((3.0, 2.0))).is_err());
+    assert!(player.set_loop(1.0, Some((f64::NAN, 2.0))).is_err());
+    assert!(player.seek(1.0, f64::NEG_INFINITY).is_err());
+    assert!(player.set_rate(1.0, 0.0).is_err());
+    assert!(player.set_audio_length(1.0, Some(f64::NAN)).is_err());
+    assert_eq!(player.transport(), &before);
+    Ok(())
+}

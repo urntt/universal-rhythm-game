@@ -1867,6 +1867,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "urg-client"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "thiserror",
+ "urg-converter",
+ "urg-gameplay",
+ "urg-playback",
+ "urg-renderer",
+ "urg-urc",
+ "urg-wasm",
+]
+
+[[package]]
 name = "urg-converter"
 version = "0.1.0-alpha.1"
 dependencies = [
