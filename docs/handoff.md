@@ -13,6 +13,7 @@
 - `urg_client::exchange` 与 WebAssembly 客户端绑定已接入原始成品回读，覆盖显式选择难度、四种 PEZ 编码、打包、解包及外置资源。分支 CI 对照《Unary》两个方向转换的 CLI 报告与包内文件，见 [M3 验收记录](development/m3-review.md#转换和网页绑定)。
 - [网页播放器](development/README.md#m3-网页播放器)已可从源码构建。WebGL 2 和 Canvas 2D 共用相同绘制列表。专用 Worker 负责解析、预览及转换。已接入本机曲库、书签、混音、时间轴、分组离线下载和图形化转换，已实测停止服务器后重新打开曲库及转换页。操作见[用户手册](user-guide.md#m3-网页播放器原型)。
 - `Player::sample` 分开处理音乐时间和画面校正，已修复循环读取上一圈音频、提示音越界、暂停后视频元数据晚到和重播跳过负时间前奏的问题。见[时钟测试](development/m3-review.md#双视图与时钟)。
+- [变速保调](architecture/README.md#urg-audio)已实现立体声重采样和 WSOLA，支持在重叠解码窗口中接续。采用已有 `Speed` 设置，网页端仍用浏览器的变速保调功能。
 - 下一步接入桌面宿主，补全曲库备份、诊断与设备验证。
 
 ## 当前状态

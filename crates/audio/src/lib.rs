@@ -14,6 +14,7 @@
 //!   practice loop or the editor's view needs.
 //! - [`speed`] turns the playback rate and the pitch setting into what the audio engine has to do: change tempo
 //!   alone, resample, or both.
+//! - [`stretch`] reads stereo frames at that speed, aligning overlapping grains to keep the pitch.
 //!
 //! The host decodes and plays the sound; this crate decides how, so that every platform behaves the same way.
 
@@ -25,3 +26,4 @@ pub mod keysound;
 pub mod loading;
 pub mod mix;
 pub mod speed;
+pub mod stretch;
