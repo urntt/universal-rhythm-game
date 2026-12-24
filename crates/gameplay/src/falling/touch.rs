@@ -76,7 +76,7 @@ pub const AUTO_FLICK_STEP: f64 = 0.05;
 
 /// How long apart auto play's moves of a flick are, in real seconds: a flick of [`AUTO_FLICK_STEP`] in this time is
 /// far above [`FLICK_SPEED`].
-const AUTO_FLICK_INTERVAL: f64 = 1.0 / 120.0;
+pub const AUTO_FLICK_INTERVAL: f64 = 1.0 / 120.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum State {

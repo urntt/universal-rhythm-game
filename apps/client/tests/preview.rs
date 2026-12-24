@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use urg_client::stage::{Layers, Stage};
 use urg_client::{Picture, Player};
 use urg_converter::{Options, Strategy};
 use urg_gameplay::demo::Value;
@@ -216,6 +217,58 @@ fn scroll_changes_keep_audio_time_fingers_and_score_across_layouts() -> Result {
     assert_eq!(player.transport().rate(), 1.0);
     player.switch(Ring)?;
     assert_eq!(player.frame(0.875), after);
+    Ok(())
+}
+
+#[test]
+fn drawing_a_slide_after_a_seek_does_not_carry_trails_between_frames() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    let mut stage = Stage::default();
+    for field in [Ring, Lines] {
+        player.switch(field)?;
+        for size in [[900.0, 540.0], [390.0, 740.0]] {
+            let layers = Layers::default();
+            for i in 0..=60 {
+                stage.draw(&player, f64::from(i) / 60.0, size, layers);
+            }
+            let expected = stage.clone();
+            assert!(!expected.batch.is_truncated());
+            assert!(expected.batch.instances() > 0);
+            stage.draw(&player, 2.0, size, layers);
+            stage.draw(&player, 1.0, size, layers);
+            assert!(stage == expected);
+            stage.draw(
+                &player,
+                1.0,
+                size,
+                Layers {
+                    contacts: false,
+                    effects: false,
+                },
+            );
+            assert!(stage.batch.instances() < expected.batch.instances());
+        }
+    }
+    stage.draw(&player, 1.0, [0.0, 0.0], Layers::default());
+    assert!(stage.batch.data().is_empty());
+    assert!(stage.labels.is_empty());
+    Ok(())
+}
+
+#[test]
+fn unary_draws_finite_instances_on_both_layouts() -> Result {
+    let mut stage = Stage::default();
+    let mut player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;
+    for field in [Ring, Lines] {
+        player.switch(field)?;
+        for i in 0..100 {
+            let at = f64::from(i) * player.end() / 100.0;
+            let result = stage.draw(&player, at, [1280.0, 640.0], Layers::default());
+            assert_eq!(result, Some(player.view().demo().at(at)));
+            assert!(!stage.batch.is_truncated());
+            assert!(stage.batch.data().iter().all(|n| n.is_finite()));
+        }
+    }
     Ok(())
 }
 

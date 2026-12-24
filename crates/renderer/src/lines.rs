@@ -462,6 +462,28 @@ impl LineScene {
         self.playfield.lines.iter().map(|line| line.id)
     }
 
+    /// The input target of a real note in canvas coordinates, including the judgment line's rotation.
+    /// This follows the line's judgment motion, which may differ from how it is drawn.
+    #[must_use]
+    pub fn contact(&self, id: ObjectId, at: f64) -> Option<(LineNoteKind, LinePose)> {
+        let &(line, index) = self.places.get(&id)?;
+        let note = &self.playfield.lines[line].notes[index];
+        if note.is_fake || !at.is_finite() {
+            return None;
+        }
+        let beat = Rational::from_f64_decimal(self.timeline.beat_at(at)).ok()?;
+        let pose = self.poser.judge_pose(line, beat);
+        let (x, y) = pose.point_along(note.position_x);
+        [x, y, pose.rotation].iter().all(|n| n.is_finite()).then_some((
+            note.kind,
+            LinePose {
+                x,
+                y,
+                rotation: pose.rotation,
+            },
+        ))
+    }
+
     /// What is drawn at song time `at` while each note has been played as `played` says. A line whose position,
     /// rotation or look is not a finite number at `at`, as events too large for a number make it, is left out with
     /// its notes, and so is a note or a hit effect placed or sized by such a number (D341).

@@ -1,0 +1,174 @@
+//! Shared, seekable drawing commands for the desktop and browser players.
+
+mod lines;
+mod ring;
+
+use urg_gameplay::demo::State;
+use urg_renderer::batch::{Batch, Paint, Point};
+
+use crate::{Picture, Player, Scene};
+
+const WHITE: Paint = Paint::hex(0xfffaff);
+const DARK: Paint = Paint::hex(0x121326);
+const PINK: Paint = Paint::hex(0xff508f);
+const MINT: Paint = Paint::hex(0x56ffda);
+const SKY: Paint = Paint::hex(0x66d8ff);
+const GOLD: Paint = Paint::hex(0xffdc63);
+const ORANGE: Paint = Paint::hex(0xff754e);
+const VIOLET: Paint = Paint::hex(0xb298ff);
+const TRACE_SAMPLES: usize = 9;
+const TRAIL_SECONDS: f64 = 0.12;
+
+/// Optional layers in the chart area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layers {
+    /// Show flashes, ripples and particles following a hit.
+    pub effects: bool,
+    /// Show simulated contacts, with a short history sampled in real time.
+    pub contacts: bool,
+}
+
+impl Default for Layers {
+    fn default() -> Self {
+        Self {
+            effects: true,
+            contacts: true,
+        }
+    }
+}
+
+/// Text placed by a line event. The host shapes the string with its available fonts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Label {
+    /// Text content, never markup.
+    pub text: String,
+    /// Center position in pixels from the top left.
+    pub center: Point,
+    /// Clockwise degrees.
+    pub angle: f64,
+    /// Signed horizontal and vertical scales.
+    pub scale: [f64; 2],
+    /// Unscaled font size in pixels.
+    pub size: f64,
+    /// sRGB channels.
+    pub color: [u8; 3],
+    /// Opacity from zero to one.
+    pub opacity: f64,
+}
+
+/// Reusable per-frame output. Background media, transport controls and HUD are separate from the chart.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stage {
+    /// Device-independent shape instances in draw order.
+    pub batch: Batch,
+    /// Text events on judgment lines.
+    pub labels: Vec<Label>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Space {
+    center: Point,
+    scale: f64,
+}
+
+impl Space {
+    fn place(self, x: f64, y: f64) -> Point {
+        self.center.offset(x * self.scale, -y * self.scale)
+    }
+}
+
+impl Stage {
+    /// Prepare a frame at `seconds` and return the HUD result, if auto play is enabled.
+    /// Every trail is reconstructed from the chart. Rendering earlier frames is unnecessary.
+    pub fn draw(&mut self, player: &Player, seconds: f64, size: [f64; 2], layers: Layers) -> Option<State> {
+        self.batch.clear();
+        self.labels.clear();
+        if !size.iter().all(|n| n.is_finite() && *n > 0.0) || !seconds.is_finite() {
+            return None;
+        }
+        let frame = player.frame_at(seconds);
+        let center = Point(size[0] * 0.5, size[1] * 0.5);
+        let screen = size[0].min(size[1]);
+        match (player.view().scene(), frame.picture) {
+            (Scene::Ring { scene, fingers }, Picture::Ring { notes, .. }) => {
+                let space = Space {
+                    center,
+                    scale: screen * 0.402,
+                };
+                self.disc(space);
+                for note in &notes.notes {
+                    self.ring_note(space, scene, note);
+                    if self.batch.is_truncated() {
+                        break;
+                    }
+                }
+                if frame.demo.is_some() {
+                    self.ring_contacts(space, player, seconds, fingers, layers);
+                }
+            }
+            (Scene::Lines(scene), Picture::Lines { field, effects }) => {
+                let (width, height) = scene.canvas_size();
+                let space = Space {
+                    center,
+                    scale: (size[0] / width).min(size[1] / height),
+                };
+                for line in field.lines {
+                    self.judgment_line(space, line);
+                }
+                for note in &field.notes {
+                    self.falling_note(space, note);
+                    if self.batch.is_truncated() {
+                        break;
+                    }
+                }
+                if layers.effects {
+                    for effect in effects {
+                        let paint = effect.tint.map_or(GOLD, Paint::rgb);
+                        self.flash(
+                            space.place(effect.x, effect.y),
+                            width * space.scale * 0.075,
+                            effect.progress,
+                            paint,
+                        );
+                    }
+                }
+                if layers.contacts && frame.demo.is_some() {
+                    self.line_contacts(space, player, seconds, scene);
+                }
+            }
+            // Both values are produced from one immutable view above.
+            _ => unreachable!("frame and scene must use the same layout"),
+        }
+        frame.demo
+    }
+
+    fn flash(&mut self, point: Point, radius: f64, progress: f64, paint: Paint) {
+        let life = (1.0 - progress).clamp(0.0, 1.0);
+        let reach = radius * (1.0 - 0.7 * life * life);
+        self.batch.circle(point, radius * 1.4, paint.fade(life * 0.72).glow());
+        self.batch
+            .circle(point, reach, WHITE.fade(life).stroke((radius * 0.07 * life).max(0.7)));
+        for i in 0..8 {
+            let turn = f64::from(i) * 45.0 + progress * 30.0;
+            let far = if i % 2 == 0 { 1.2 } else { 0.8 };
+            self.batch.line(
+                point.turned(turn, reach * far, 0.0),
+                point.turned(turn, (reach + radius * 0.35 * life) * far, 0.0),
+                radius * 0.055 * life,
+                paint.fade(life),
+            );
+        }
+    }
+
+    fn contact(&mut self, center: Point, radius: f64, fraction: f64) {
+        let color = MINT.fade(fraction);
+        if fraction == 1.0 {
+            self.batch.circle(center, radius * 2.4, color.fade(0.55).glow());
+            self.batch
+                .circle(center, radius, WHITE.fade(0.93).stroke((radius * 0.14).max(1.0)));
+            self.batch.circle(center, radius * 0.24, WHITE);
+        } else {
+            self.batch.circle(center, radius * 0.46 * fraction, color.fade(0.4));
+        }
+    }
+}
