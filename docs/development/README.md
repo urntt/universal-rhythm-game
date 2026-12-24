@@ -67,9 +67,10 @@ cargo build --locked -p urg-client --features desktop --bin urg-player
 cargo run --locked -p urg-client --features desktop --bin urg-player -- --help
 cargo run --locked -p urg-client --features desktop --bin urg-player -- --demo adx --snapshot unary.png
 cargo run --locked -p urg-client --features desktop --bin urg-player -- --convert --demo adx --snapshot check.png
+cargo run --locked -p urg-client --features desktop --bin urg-player -- --settings --data-dir profile --snapshot settings.png
 ```
 
-最后两条命令分别渲染播放器和转换检查页，只向新路径写入 PNG，不打开窗口和声卡。省略 `--snapshot` 及文件名即可打开窗口。可用 `--software` 请求系统软件适配器。参数和操作见[用户手册](../user-guide.md#m3-桌面播放器原型)。
+最后三条命令分别渲染播放器、转换检查页和设置页，只向新路径写入 PNG，不打开窗口和声卡。设置页示例只读 `profile/settings.json`，不存在时采用默认值。其他两张快照不接触本机设置。省略 `--snapshot` 及文件名即可打开窗口。可用 `--software` 请求系统软件适配器。参数和操作见[用户手册](../user-guide.md#m3-桌面播放器原型)。
 
 已安装软件适配器和字体时，还可在无窗口环境检查着色器、曲绘、文字、像素回读和视图切换。下列命令在 Windows DX12 软件设备上验证，Linux CI 安装 Mesa 的 Vulkan 驱动运行同一项测试。
 

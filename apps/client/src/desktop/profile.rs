@@ -1,0 +1,284 @@
+//! Session overrides, validated local settings and a single coalescing writer.
+
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use fs2::FileExt;
+use serde::{Deserialize, Serialize};
+use tempfile::NamedTempFile;
+use urg_storage::dirs::Kind;
+
+use crate::model::Settings;
+use crate::{Language, Options};
+
+const SETTINGS: &str = "settings.json";
+const VERSION: u32 = 1;
+const LIMIT: u64 = 64 * 1024;
+const DEBOUNCE: Duration = Duration::from_millis(350);
+const WRITER_POLL: Duration = Duration::from_millis(50);
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Preferences {
+    version: u32,
+    settings: Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Issue {
+    Unavailable,
+    Read,
+    Invalid,
+    Conflict,
+    Write,
+}
+
+impl Issue {
+    pub fn message(self, language: Language) -> &'static str {
+        match (self, language) {
+            (Self::Unavailable, Language::Chinese) => "没有本地数据目录，本次设置仅临时有效",
+            (Self::Read, Language::Chinese) => "无法读取设置，请检查权限。已保留原文件",
+            (Self::Invalid, Language::Chinese) => "设置损坏或版本不兼容，原文件已保留，本次使用默认设置",
+            (Self::Conflict, Language::Chinese) => "其他窗口已修改设置，请重启以加载最新版本",
+            (Self::Write, Language::Chinese) => "设置未保存，请检查目录权限或剩余空间",
+            (Self::Unavailable, _) => "No local data folder. Settings are temporary.",
+            (Self::Read, _) => "Cannot read settings. Check permissions. The file was left untouched.",
+            (Self::Invalid, _) => "Invalid or incompatible settings. Using defaults and keeping the original.",
+            (Self::Conflict, _) => "Settings changed elsewhere. Restart to load the latest version.",
+            (Self::Write, _) => "Settings were not saved. Check folder permissions or free space.",
+        }
+    }
+}
+
+fn folder(options: &Options) -> Option<PathBuf> {
+    if options.portable {
+        return Some(std::env::current_exe().ok()?.parent()?.join(Kind::Data.portable_name()));
+    }
+    if let Some(root) = &options.data_dir {
+        return std::path::absolute(root).ok();
+    }
+    Some(dirs::data_local_dir()?.join("UniversalRhythmGame"))
+}
+
+pub fn encode(settings: Settings) -> Result<Vec<u8>, Issue> {
+    if !settings.valid() {
+        return Err(Issue::Invalid);
+    }
+    let mut bytes = Vec::new();
+    let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+    let mut out = serde_json::Serializer::with_formatter(&mut bytes, formatter);
+    Preferences {
+        version: VERSION,
+        settings,
+    }
+    .serialize(&mut out)
+    .map_err(|_| Issue::Write)?;
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+pub fn decode(bytes: &[u8]) -> Result<Settings, Issue> {
+    if bytes.len() as u64 > LIMIT {
+        return Err(Issue::Invalid);
+    }
+    let parsed: Preferences = serde_json::from_slice(bytes).map_err(|_| Issue::Invalid)?;
+    if parsed.version != VERSION || !parsed.settings.valid() {
+        return Err(Issue::Invalid);
+    }
+    Ok(parsed.settings)
+}
+
+fn read(path: &Path) -> Result<Option<Vec<u8>>, Issue> {
+    match path.symlink_metadata() {
+        Ok(meta) if !meta.is_file() => return Err(Issue::Read),
+        Ok(meta) if meta.len() > LIMIT => return Err(Issue::Invalid),
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(Issue::Read),
+    }
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(LIMIT + 1).read_to_end(&mut bytes))
+        .map_err(|_| Issue::Read)?;
+    Ok(Some(bytes))
+}
+
+fn save(root: &Path, previous: Option<&[u8]>, settings: Settings) -> Result<Vec<u8>, Issue> {
+    let bytes = encode(settings)?;
+    fs::create_dir_all(root).map_err(|_| Issue::Write)?;
+    // Lock a separate inode: replacing settings.json would otherwise discard the lock with the old file.
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join(".settings.lock"))
+        .map_err(|_| Issue::Write)?;
+    FileExt::try_lock_exclusive(&lock).map_err(|_| Issue::Conflict)?;
+    let path = root.join(SETTINGS);
+    if read(&path)?.as_deref() != previous {
+        return Err(Issue::Conflict);
+    }
+
+    let mut temp = NamedTempFile::new_in(root).map_err(|_| Issue::Write)?;
+    temp.write_all(&bytes)
+        .and_then(|_| temp.as_file().sync_all())
+        .map_err(|_| Issue::Write)?;
+    if previous.is_some() {
+        temp.persist(&path).map_err(|_| Issue::Write)?;
+    } else {
+        temp.persist_noclobber(&path).map_err(|_| Issue::Write)?;
+    }
+    Ok(bytes)
+}
+
+#[derive(Default)]
+pub struct Profile {
+    root: Option<PathBuf>,
+    read_only: bool,
+    original: Option<Vec<u8>>,
+    saved: Settings,
+    issue: Option<Issue>,
+    due: Option<Instant>,
+    writer: Option<JoinHandle<Result<Vec<u8>, Issue>>>,
+}
+
+impl Profile {
+    pub fn temporary() -> Self {
+        Self::default()
+    }
+
+    pub fn load(options: &Options) -> Self {
+        let snapshot = options.snapshot.is_some();
+        if options.temporary || (snapshot && options.data_dir.is_none() && !options.portable) {
+            return Self::temporary();
+        }
+        let Some(root) = folder(options) else {
+            return Self {
+                issue: Some(Issue::Unavailable),
+                ..Self::default()
+            };
+        };
+        let mut profile = Self {
+            root: Some(root.clone()),
+            read_only: snapshot,
+            ..Self::default()
+        };
+        match read(&root.join(SETTINGS)) {
+            Ok(Some(bytes)) => match decode(&bytes) {
+                Ok(settings) => {
+                    profile.original = Some(bytes);
+                    profile.saved = settings;
+                }
+                Err(issue) => profile.issue = Some(issue),
+            },
+            Ok(None) => {}
+            Err(issue) => profile.issue = Some(issue),
+        }
+        profile
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.saved
+    }
+
+    pub fn issue(&self) -> Option<Issue> {
+        self.issue
+    }
+
+    pub fn status(&self, lang: Language) -> &'static str {
+        let (zh, en) = if self.issue.is_some() {
+            ("未保存", "Unsaved")
+        } else if self.read_only {
+            ("只读", "Read-only")
+        } else if self.root.is_none() {
+            ("临时", "Session only")
+        } else if self.due.is_some() || self.writer.is_some() {
+            ("保存中…", "Saving…")
+        } else {
+            ("本地", "Local")
+        };
+        if lang == Language::Chinese { zh } else { en }
+    }
+
+    pub fn update(&mut self, before: Settings, mut next: Settings, now: Instant) {
+        // --language and --light are session overrides until the user changes that particular control.
+        if before.language == next.language {
+            next.language = self.saved.language;
+        }
+        if before.light == next.light {
+            next.light = self.saved.light;
+        }
+        if self.saved != next && self.root.is_some() && !self.read_only && self.issue.is_none() {
+            self.saved = next;
+            self.due = Some(now + DEBOUNCE);
+        }
+    }
+
+    pub fn wake(&self) -> Option<Instant> {
+        if self.writer.is_some() {
+            Some(Instant::now() + WRITER_POLL)
+        } else {
+            self.due
+        }
+    }
+
+    fn complete(&mut self, result: Result<Vec<u8>, Issue>) -> Result<(), Issue> {
+        match result {
+            Ok(bytes) => {
+                self.original = Some(bytes);
+                Ok(())
+            }
+            Err(issue) => {
+                self.issue = Some(issue);
+                self.due = None;
+                Err(issue)
+            }
+        }
+    }
+
+    fn join(&mut self) -> Result<(), Issue> {
+        if let Some(writer) = self.writer.take() {
+            self.complete(writer.join().unwrap_or(Err(Issue::Write)))?;
+        }
+        Ok(())
+    }
+
+    pub fn poll(&mut self, now: Instant) -> Result<bool, Issue> {
+        let finished = self.writer.as_ref().is_some_and(JoinHandle::is_finished);
+        if finished {
+            self.join()?;
+        }
+        if self.writer.is_none()
+            && self.due.is_some_and(|due| due <= now)
+            && let Some(root) = self.root.clone()
+        {
+            self.due = None;
+            let previous = self.original.take();
+            let settings = self.saved;
+            match thread::Builder::new()
+                .name("urg-settings".into())
+                .spawn(move || save(&root, previous.as_deref(), settings))
+            {
+                Ok(writer) => self.writer = Some(writer),
+                Err(_) => self.complete(Err(Issue::Write))?,
+            }
+        }
+        Ok(finished)
+    }
+
+    pub fn flush(&mut self) -> Result<(), Issue> {
+        self.join()?;
+        if self.due.take().is_some()
+            && let Some(root) = &self.root
+        {
+            self.complete(save(root, self.original.as_deref(), self.saved))?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

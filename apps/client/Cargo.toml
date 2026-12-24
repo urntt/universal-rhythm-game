@@ -23,6 +23,8 @@ desktop = [
     "dep:clap",
     "dep:cpal",
     "dep:crossbeam-queue",
+    "dep:dirs",
+    "dep:fs2",
     "dep:glyphon",
     "dep:image",
     "dep:pollster",
@@ -32,6 +34,7 @@ desktop = [
     "dep:taffy",
     "dep:tempfile",
     "dep:urg-audio",
+    "dep:urg-storage",
     "dep:wgpu",
     "dep:winit",
 ]
@@ -56,6 +59,8 @@ bytemuck = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
 cpal = { workspace = true, optional = true }
 crossbeam-queue = { workspace = true, optional = true }
+dirs = { workspace = true, optional = true }
+fs2 = { workspace = true, optional = true }
 glyphon = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 pollster = { workspace = true, optional = true }
@@ -65,6 +70,7 @@ sys-locale = { workspace = true, optional = true }
 taffy = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 urg-audio = { workspace = true, optional = true }
+urg-storage = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 winit = { workspace = true, optional = true }
 

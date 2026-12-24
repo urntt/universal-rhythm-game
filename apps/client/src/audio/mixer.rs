@@ -15,7 +15,8 @@ const TONE_SECONDS: f64 = 0.060;
 const MAX_VOICES: usize = 64;
 
 /// Live levels are linear gains in [0, 1].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Controls {
     /// Gain of the song itself.
     pub music: f32,

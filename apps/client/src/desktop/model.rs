@@ -14,6 +14,7 @@ use urg_playback::{SAME_BOOKMARK, Unit};
 use urg_urc::PlayfieldKind;
 
 use crate::convert::{Command, Studio};
+use crate::profile::Profile;
 use crate::song::{Input, Song, sample_cover};
 use crate::{Field, Language, Options, Sample};
 
@@ -79,6 +80,10 @@ pub const UNITS: [Unit; 4] = [
 const RATES: &[f64] = &[0.25, 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0];
 const FPS: &[u32] = &[0, 30, 60, 90, 120, 144, 240];
 
+pub const OFFSET_LIMIT_MS: i32 = 500;
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub language: Language,
     pub light: bool,
@@ -97,15 +102,13 @@ pub struct Settings {
     pub monitor: bool,
 }
 
-impl Settings {
-    fn new(language: Option<Language>) -> Self {
-        let language = language.unwrap_or_else(|| {
-            if sys_locale::get_locale().is_some_and(|locale| locale.starts_with("zh")) {
-                Language::Chinese
-            } else {
-                Language::English
-            }
-        });
+impl Default for Settings {
+    fn default() -> Self {
+        let language = if sys_locale::get_locale().is_some_and(|locale| locale.starts_with("zh")) {
+            Language::Chinese
+        } else {
+            Language::English
+        };
         Self {
             language,
             light: false,
@@ -126,7 +129,23 @@ impl Settings {
     }
 }
 
+impl Settings {
+    pub fn valid(self) -> bool {
+        let controls = self.controls;
+        [controls.music, controls.hits, controls.guide]
+            .into_iter()
+            .all(|gain| (0.0..=1.0).contains(&gain))
+            && matches!(controls.pitch, Pitch::Keep | Pitch::FollowSpeed)
+            && (-OFFSET_LIMIT_MS..=OFFSET_LIMIT_MS).contains(&self.offset_ms)
+            && self.unit < UNITS.len()
+            && RATES.contains(&self.rate)
+            && RATES.contains(&self.scroll)
+            && FPS.contains(&self.fps)
+    }
+}
+
 pub struct Model {
+    pub profile: Profile,
     pub song: Option<Song>,
     pub settings: Settings,
     pub page: Page,
@@ -146,10 +165,24 @@ pub struct Model {
 }
 
 impl Model {
+    // Device-free tests always start with an isolated in-memory profile.
+    #[cfg(test)]
     pub fn new(options: &Options) -> Result<Self> {
+        Self::with_profile(options, Profile::temporary())
+    }
+
+    pub fn load(options: &Options) -> Result<Self> {
+        Self::with_profile(options, Profile::load(options))
+    }
+
+    fn with_profile(options: &Options, profile: Profile) -> Result<Self> {
+        let mut settings = profile.settings();
+        settings.language = options.language.unwrap_or(settings.language);
+        settings.light |= options.light;
         let mut model = Self {
+            profile,
             song: None,
-            settings: Settings::new(options.language),
+            settings,
             page: Page::Library,
             studio: Studio::default(),
             explanations: serde_json::from_str(include_str!("../../diagnostics.zh-CN.json"))?,
@@ -190,6 +223,9 @@ impl Model {
         }
         if let Some(field) = options.view {
             model.song.as_mut().context("a view requires a chart")?.switch(field)?;
+        }
+        if let Some(issue) = model.profile.issue() {
+            model.tell(issue.message(model.settings.language));
         }
         Ok(model)
     }
@@ -369,6 +405,15 @@ impl Model {
     }
 
     pub fn apply(&mut self, action: Action, reverse: bool, fraction: Option<f64>) -> Result<()> {
+        let before = self.settings;
+        let result = self.perform(action, reverse, fraction);
+        if before != self.settings {
+            self.profile.update(before, self.settings, Instant::now());
+        }
+        result
+    }
+
+    fn perform(&mut self, action: Action, reverse: bool, fraction: Option<f64>) -> Result<()> {
         match action {
             Action::Convert(command) => return self.convert(command, reverse),
             Action::Sample(which) => return self.open(Input::demo(which), None, None),
@@ -576,9 +621,9 @@ impl Model {
                 s.offset_ms = fraction
                     .map_or_else(
                         || s.offset_ms + if reverse { -5 } else { 5 },
-                        |v| (v * 1000.0).round() as i32 - 500,
+                        |v| (v * f64::from(2 * OFFSET_LIMIT_MS)).round() as i32 - OFFSET_LIMIT_MS,
                     )
-                    .clamp(-500, 500);
+                    .clamp(-OFFSET_LIMIT_MS, OFFSET_LIMIT_MS);
             }
             Setting::FrameRate => s.fps = next(FPS, s.fps, reverse),
             Setting::Vsync => s.vsync = !s.vsync,

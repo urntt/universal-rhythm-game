@@ -3,6 +3,7 @@
 use urg_audio::speed::Pitch as PitchMode;
 
 use super::*;
+use crate::model::OFFSET_LIMIT_MS;
 use crate::{Language as LanguageCode, Sample};
 
 impl Ui {
@@ -135,7 +136,20 @@ impl Ui {
             800,
             Align::Left,
         );
-        if area.w >= 540.0 {
+        let status = model.profile.status(model.settings.language);
+        self.scene.label(
+            Rect::new(left + 115.0, y + 2.0, 110.0, 42.0),
+            status,
+            12.0,
+            if model.profile.issue().is_some() {
+                c.accent
+            } else {
+                c.muted
+            },
+            550,
+            Align::Left,
+        );
+        if area.w >= 620.0 {
             self.scene.label(
                 Rect::new(left, y, width, 42.0),
                 model.sound_status(),
@@ -228,7 +242,7 @@ impl Ui {
             Guide => number(s.controls.guide),
             Offset => (
                 format!("{:+} ms", s.offset_ms),
-                Some((s.offset_ms + 500) as f32 / 1000.0),
+                Some((s.offset_ms + OFFSET_LIMIT_MS) as f32 / (2 * OFFSET_LIMIT_MS) as f32),
             ),
             FrameRate if s.fps == 0 => (model.t("不限", "Unlimited").to_owned(), None),
             FrameRate => (format!("{} FPS", s.fps), None),

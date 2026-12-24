@@ -29,7 +29,12 @@ const STATS_WINDOW: Duration = Duration::from_millis(500);
 pub fn run(model: Model, size: [u32; 2], software: bool) -> Result<()> {
     let event_loop = EventLoop::new()?;
     let mut app = App::new(model, size, software);
-    event_loop.run_app(&mut app)?;
+    let result = event_loop.run_app(&mut app);
+    app.model
+        .profile
+        .flush()
+        .map_err(|issue| anyhow::anyhow!(issue.message(app.model.settings.language)))?;
+    result?;
     app.error.map_or(Ok(()), Err)
 }
 
@@ -353,7 +358,14 @@ impl ApplicationHandler for App {
                     .tell(self.model.t("写入完成后再关闭", "Finish saving before closing."));
                 self.redraw();
             }
-            WindowEvent::CloseRequested => events.exit(),
+            WindowEvent::CloseRequested => {
+                if let Err(issue) = self.model.profile.flush() {
+                    self.model.tell(issue.message(self.model.settings.language));
+                    self.redraw();
+                } else {
+                    events.exit();
+                }
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.cancel_input(),
             WindowEvent::RedrawRequested => {
                 if let Err(error) = self.paint() {
@@ -421,11 +433,22 @@ impl ApplicationHandler for App {
             self.dropped = None;
             self.selected(&files);
         }
+        match self.model.profile.poll(now) {
+            Ok(true) => self.redraw(),
+            Ok(false) => {}
+            Err(issue) => {
+                self.model.tell(issue.message(self.model.settings.language));
+                self.redraw();
+            }
+        }
         if self.model.poll() {
             self.redraw();
         }
         let mut wake = self.dropped;
         let mut before = |time| wake = Some(wake.map_or(time, |earlier| earlier.min(time)));
+        if let Some(time) = self.model.profile.wake() {
+            before(time);
+        }
         if self.model.studio.task().is_some() || self.model.song.as_ref().is_some_and(|s| s.scanning()) {
             before(now + WORKER_POLL);
         }

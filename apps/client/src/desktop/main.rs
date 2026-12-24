@@ -7,6 +7,7 @@ mod gpu;
 mod icon;
 mod keys;
 mod model;
+mod profile;
 mod scene;
 mod song;
 #[cfg(test)]
@@ -30,11 +31,13 @@ enum Sample {
     Pez,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, serde::Serialize, serde::Deserialize)]
 enum Language {
     #[value(name = "zh-CN", alias = "zh")]
+    #[serde(rename = "zh-CN")]
     Chinese,
     #[value(name = "en")]
+    #[serde(rename = "en")]
     English,
 }
 
@@ -59,6 +62,15 @@ struct Options {
     /// Interface language.
     #[arg(long, value_enum)]
     language: Option<Language>,
+    /// Override the local data folder for this session.
+    #[arg(long, value_name = "DIR", conflicts_with_all = ["portable", "temporary"])]
+    data_dir: Option<PathBuf>,
+    /// Store local data under data/ next to the executable.
+    #[arg(long, conflicts_with = "temporary")]
+    portable: bool,
+    /// Run without reading or writing a player profile.
+    #[arg(long)]
+    temporary: bool,
     /// Render a PNG to a new file and exit without opening a window or sound device.
     #[arg(long, value_name = "PNG")]
     snapshot: Option<PathBuf>,
@@ -85,10 +97,7 @@ struct Options {
 fn main() -> anyhow::Result<()> {
     let options = Options::parse();
     anyhow::ensure!(options.at.is_none_or(f64::is_finite), "invalid initial song position");
-    let mut model = model::Model::new(&options)?;
-    if options.light {
-        model.settings.light = true;
-    }
+    let mut model = model::Model::load(&options)?;
     if options.settings {
         model.page = model::Page::Settings;
     }

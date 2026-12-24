@@ -20,7 +20,8 @@ const TRACE_SAMPLES: usize = 9;
 const TRAIL_SECONDS: f64 = 0.12;
 
 /// Optional layers in the chart area.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Layers {
     /// Show flashes, ripples and particles following a hit.
     pub effects: bool,

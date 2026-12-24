@@ -18,7 +18,9 @@
 
 命令行可传入文件或用 `--demo adx`、`--demo pez` 打开内置谱包。用 `--chart` 指定难度 ID，`--view ring` 或 `--view lines` 选择视图，`--at` 指定歌曲秒数。`--snapshot` 后跟一个新 PNG 路径时只渲染一帧。可用 `--width`、`--height` 设置尺寸。若图形设备不可用，可尝试 `--software`，需要操作系统提供软件适配器。
 
-此阶段桌面端的设置和书签仅在内存中保留，换谱或切换难度会重建预览。背景视频和收藏可先用下方网页端。
+桌面端在上次调整约 0.35 秒后自动保存语言、主题、声音、偏移、播放倍率、流速、步进单位和显示选项。默认位置是系统本地应用数据目录下的 `UniversalRhythmGame/settings.json`。也可用 `--data-dir <目录>` 指定数据目录，`--portable` 使用程序旁的 `data/`，`--temporary` 不读取或写入本地配置。这三个选项互斥。`--light` 和 `--language` 只覆盖本次启动的主题和语言，之后在设置里手动更改对应选项才会保存。
+
+`--snapshot` 默认使用独立设置。显式提供 `--data-dir` 或 `--portable` 时只读该配置。设置损坏、版本不兼容或被另一窗口修改时，程序会提示并保留原文件。关闭其他窗口，备份原配置并修正后重新启动，或用新的数据目录。此阶段书签仅在当前预览有效，背景视频和收藏可先用下方网页端。
 
 ### 桌面转换页
 
@@ -749,7 +751,9 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 Pass local files or use `--demo adx` or `--demo pez` for a built-in package. Use `--chart` to select a chart ID, `--view ring` or `--view lines` to select the layout and `--at` to set the initial song time in seconds. Pass `--snapshot` with a new PNG path to render one frame. Set the dimensions with `--width` and `--height`. If the graphics device is unavailable, try `--software` on a system with a software adapter.
 
-The desktop prototype currently keeps preferences and bookmarks in memory. Selecting a different chart or difficulty rebuilds the preview. Use the browser player below for background video and favorites.
+The desktop player saves language, theme, sound, offset, rate, note speed, step unit and display choices about 0.35 seconds after your last change. The default file is `UniversalRhythmGame/settings.json` in the system's local application data directory. Use `--data-dir <folder>` to select a data folder, `--portable` for `data/` alongside the executable, or `--temporary` to skip reading and writing a profile. These three options are mutually exclusive. `--light` and `--language` only override the current launch unless you then change the corresponding preference in Settings.
+
+`--snapshot` uses isolated settings by default. Explicit `--data-dir` or `--portable` options open that profile read-only. If settings are corrupt, incompatible or changed by another window, the player warns you and keeps the existing file. Close other windows, back up and correct the file before restarting, or use a fresh data folder. Bookmarks currently last for the open preview. Use the web player below for background video and favorites.
 
 ### Desktop conversion page
 
