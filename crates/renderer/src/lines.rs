@@ -469,13 +469,16 @@ impl LineScene {
         self.frame_with(at, |line, note| played(line.notes[note.index].id))
     }
 
-    /// What is drawn at song time `at` in auto play: each note is hit at its time, and a Hold held to its end.
+    /// Auto play hits each real note at its time and holds it to its end. Fake notes follow the line's cover rules.
     #[must_use]
     pub fn auto_frame(&self, at: f64) -> Frame {
-        self.frame_with(
-            at,
-            |_, note| if note.time <= at { Played::Hit } else { Played::Waiting },
-        )
+        self.frame_with(at, |line, note| {
+            if note.time <= at && !line.notes[note.index].is_fake {
+                Played::Hit
+            } else {
+                Played::Waiting
+            }
+        })
     }
 
     /// The hit effects shown at song time `at` while the song plays at `rate` times its speed, from the hits

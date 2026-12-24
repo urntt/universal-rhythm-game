@@ -367,6 +367,9 @@ pub(crate) fn converge_lines(mut touches: Vec<Touch>, tempo: &TempoMap) -> Resul
         let index = pool.take(start_seconds, |n| {
             ["top", "bottom", "left", "right"].map(|side| {
                 let mut line = helper_line(format!("touch {n} {side}"));
+                // Phira keeps fake notes past their time on an uncovered line. These lines stop scrolling
+                // and move to later touches, so each decorative piece must disappear when it arrives.
+                line.is_cover = side != "top";
                 if side == "left" || side == "right" {
                     // A quarter turn counter-clockwise, so that the line's "above" points left.
                     layer(&mut line).rotate = vec![hold(Rational::ZERO, -90.0)];

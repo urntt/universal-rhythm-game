@@ -4,6 +4,10 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use urg_format_rpe::Rpe;
+use urg_renderer::lines::{LineScene, Played};
+use urg_urc::ChartFormat;
+
 use super::{checked, codes, json, path, urg, zip_names};
 
 fn song() -> PathBuf {
@@ -157,6 +161,7 @@ fn unary_conversions_match_player_judgment_counts() -> std::io::Result<()> {
     let info = json(&checked(&["info", path(&presentation), "--as-written", "--json"]));
     assert_eq!(info["charts"][0]["lines"]["fake"], 234);
     assert_judgments(&presentation, "chart", 1770);
+    assert_touch_lifetimes(&asset(&presentation, "chart.json")?);
 
     // MajdataPlay counts each slide path and each visible slide head separately.
     checked(&[
@@ -170,6 +175,23 @@ fn unary_conversions_match_player_judgment_counts() -> std::io::Result<()> {
     ]);
     assert_judgments(&converted, "easy", 964);
     Ok(())
+}
+
+fn assert_touch_lifetimes(rpe: &[u8]) {
+    let imported = Rpe.import(rpe).expect("read the exported RPE");
+    let chart = &imported.document.charts[0];
+    let lines = &chart.lines.as_ref().expect("lines").lines;
+    let scene = LineScene::new(chart).expect("scene");
+    // Fake pieces are never judged. Check the gaps and the next use of the same helper lines.
+    for (time, expected) in [(2.33, 3), (5.2, 0), (18.7, 3), (60.0, 0), (162.5, 0)] {
+        for frame in [scene.frame(time, |_| Played::Waiting), scene.auto_frame(time)] {
+            let pieces = frame.notes.iter().filter(|note| {
+                let line = &lines[note.line];
+                line.name.starts_with("touch ") && line.notes.iter().any(|n| n.id == note.id && n.is_fake)
+            });
+            assert_eq!(pieces.count(), expected, "fake touch pieces at {time}s");
+        }
+    }
 }
 
 fn report_sections(report: &serde_json::Value) -> Vec<String> {

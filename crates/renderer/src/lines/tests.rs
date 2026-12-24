@@ -159,7 +159,9 @@ fn covering_lines_hide_what_is_below_and_fade_what_was_not_played() {
     assert_eq!(lines_of(&scene.frame(1.2, |_| Played::Waiting)), [1, 1]);
     // Played notes are not drawn on either line.
     assert!(scene.frame(0.0, |_| Played::Hit).notes.is_empty());
-    assert!(scene.auto_frame(1.0).notes.is_empty());
+    // Auto play judges the real notes only. The fake on the open line can still be seen after its time.
+    assert_eq!(lines_of(&scene.auto_frame(1.0)), [1]);
+    assert_eq!(lines_of(&scene.auto_frame(1.2)), [1]);
 }
 
 #[test]

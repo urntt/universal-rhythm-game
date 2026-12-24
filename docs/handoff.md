@@ -82,6 +82,7 @@
 - [D454](decisions/401-500.md#d454) 补齐 D449 的难度选择。CLI 的转换、Mod、绘图和判定只处理选中难度，网页转换器按导出范围生成报告。URC 的 JSON、文件夹和压缩包均支持只写一个难度。已用《Unary》和双难度小谱覆盖严格模式、原稿恢复和未选难度干扰，见 [CLI 测试](../apps/cli/tests/cli/selection.rs) 和 [Web Worker 测试](../crates/wasm/tests/web-worker.test.mjs)。
 - [M2 发布前审查](development/m2-review.md)已完成本地部分。修正编码阶段漏检的严格转换、批量预演与错误恢复、JSON 诊断、Simai 多行命令、RPE 偏移与 BPM 精度提示，补齐按变化代码和等级汇总的报告。新增 30 个 Rust 库的独立消费验证，macOS 发布工作流补齐 LLVM 工具，详见 [D455 至 D458](decisions/401-500.md#d455)。
 - 在 Windows 上用 Phira 0.8.3 和 MajdataPlay 2.1.5 核对《Unary》。修正 Phira 曲库把 Re:Master 显示为 `14 Lv.14` 的问题（[D460](decisions/401-500.md#d460)）。[CLI 回归测试](../apps/cli/tests/cli/unary.rs)按播放器结算总数核对写出后实际内谱的模拟判定。
+- [D461](decisions/401-500.md#d461) 修复 Touch 汇聚后假 Drag 悬停的问题，同时修正自动预览误判假音符。已用 Phira 0.8.3 对比[《Unary》修复前后的画面](compatibility/player-checks.md#unary)。已有转换包需要重新导出。
 
 ## 下一步从哪里继续
 
