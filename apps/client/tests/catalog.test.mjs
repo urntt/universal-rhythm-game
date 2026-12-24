@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { bookmarks, changeMark, legacyIdentity, recordView, visit } from "../web/catalog.mjs";
+import { digest, verify } from "../web/originals.mjs";
+
+function record() {
+    return {
+        card: { id: "key", favorite: false, levels: [{ name: "Hard" }, { level: "9" }] },
+        ids: ["hard", "__proto__"], selected: "hard", last_opened: 250, managed: false,
+        package: { files: [{ name: "chart", hash: "a" }, { name: "b", hash: "b" }, { name: "c", hash: "c" }] },
+        marks: { hard: [{ position: 1, label: "Verse" }, { position: 20, label: "Last" }] },
+    };
+}
+
+test("legacy bookmarks merge in position order without erasing labels or fabricating a visit", () => {
+    const row = record();
+    const old = {
+        id: "__proto__", last: 350, favorite: true,
+        marks: { hard: [10, 1.0001, 5, 19.9999, 5, -3, 0.9999, 10.0001] },
+    };
+    visit(row, record(), old, 0.001, false);
+    assert.deepEqual(bookmarks(row, "hard").map((m) => [m.position, m.label]), [
+        [-3, ""], [1, "Verse"], [5, ""], [10, ""], [20, "Last"],
+    ]);
+    assert.equal(row.card.favorite, true);
+    assert.equal(row.selected, "__proto__");
+    assert.equal(row.last_opened, 350);
+    assert.equal(recordView(row, false).levels[1][0], "__proto__");
+    visit(row, { ...record(), last_opened: 600 }, null, 0.001);
+    assert.equal(row.selected, "hard");
+    assert.equal(row.last_opened, 600);
+});
+
+test("a single mark edit preserves concurrent changes and accepts IDs shadowing object properties", () => {
+    const row = record();
+    assert.deepEqual(bookmarks(row, "__proto__"), []);
+    changeMark(row, "__proto__", 0, true, 0.001);
+    changeMark(row, "__proto__", 0.001, true, 0.001);
+    changeMark(row, "hard", 10, true, 0.001);
+    changeMark(row, "hard", 20, false, 0.001);
+    assert.deepEqual(bookmarks(row, "hard"), [{ position: 1, label: "Verse" }, { position: 10, label: "" }]);
+    assert.deepEqual(bookmarks(row, "__proto__"), [{ position: 0, label: "" }]);
+    assert.equal(Object.getPrototypeOf(row.marks), Object.prototype);
+    changeMark(row, "__proto__", 0, false, 0.001);
+    assert.equal(Object.hasOwn(row.marks, "__proto__"), false);
+    assert.throws(() => changeMark(row, "no", 1, true, 0.001));
+    assert.throws(() => changeMark(row, "hard", NaN, true, 0.001));
+    assert.throws(() => visit(row, record(), { marks: { no: [3] } }, 0.001));
+    assert.throws(() => visit(row, record(), { marks: { hard: ["bad"] } }, 0.001));
+});
+
+test("v1 file order is recoverable only when the same primary and set of names are available", async () => {
+    const row = record();
+    const pairs = [["chart", "a"], ["c", "c"], ["b", "b"]];
+    const expected = await digest(new TextEncoder().encode(JSON.stringify(pairs)));
+    assert.equal(await legacyIdentity(row, ["chart", "c", "b"]), expected);
+    assert.notEqual(await legacyIdentity(row, ["chart", "b", "c"]), expected);
+    await assert.rejects(legacyIdentity(row, ["b", "chart", "c"]));
+    await assert.rejects(legacyIdentity(row, ["chart", "c", "c"]));
+    await assert.rejects(legacyIdentity(row, ["chart", "unknown", "b"]));
+});
+
+test("published bytes require both their declared size and digest", async () => {
+    const data = new Uint8Array([1, 2, 3, 4]);
+    const file = { bytes: 4, hash: await digest(data) };
+    assert.equal(await verify(file, data), data);
+    await assert.rejects(verify({ ...file, hash: "../bad" }, data));
+    await assert.rejects(verify({ ...file, bytes: 5 }, data));
+    await assert.rejects(verify(file, data.reverse()));
+});

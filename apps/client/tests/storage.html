@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>URG • Browser storage tests</title>
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <main>
+        <h1>Browser storage tests</h1>
+        <p>Use a fresh loopback origin. Existing libraries are never upgraded by this test.</p>
+        <button type="button" id="run" class="primary">Run tests</button>
+        <ol id="results"></ol>
+        <p id="result" role="status"></p>
+        <a href="./index.html#library">Open the test library</a>
+        <button type="button" id="favorite" hidden>Favorite</button>
+        <p id="notice" hidden></p>
+    </main>
+    <script type="module" src="./storage.mjs"></script>
+</body>
+</html>

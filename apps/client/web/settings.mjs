@@ -1,5 +1,6 @@
 import { $, act, button, choice, el, format, notice, panel, row, slider, t, toggle, translate } from "./ui.mjs";
 import options from "./options.mjs";
+import * as db from "./database.mjs";
 
 const KEY = "urg.preferences.1";
 const defaults = {
@@ -10,16 +11,17 @@ const defaults = {
     fps: 0, monitor: false, compatibility: false, hide: true,
 };
 
-export function preferences() {
+export function preferences(saved) {
     const result = { ...defaults };
     try {
-        const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+        if (saved === undefined) saved = JSON.parse(localStorage.getItem(KEY) || "{}");
         for (const [key, value] of Object.entries(defaults)) {
             if (typeof saved[key] === typeof value) result[key] = saved[key];
         }
         for (const key of ["music", "hits", "guide", "brightness"]) {
             result[key] = Math.max(0, Math.min(100, result[key]));
         }
+        if (!["dark", "light"].includes(result.theme)) result.theme = defaults.theme;
         if (!["zh-CN", "en"].includes(result.lang)) result.lang = defaults.lang;
         if (!["best_effort", "gameplay", "presentation"].includes(result.strategy)) result.strategy = defaults.strategy;
         for (const key of ["rate", "scroll"]) {
@@ -36,12 +38,66 @@ export function preferences() {
     return result;
 }
 
-export function save(prefs) {
+let baseline;
+let writes = Promise.resolve();
+let writing = false;
+let pending = {};
+
+// Read the v1 profile only if this origin has no IndexedDB settings. A racing tab may migrate first.
+export async function loadPreferences() {
     try {
-        localStorage.setItem(KEY, JSON.stringify(prefs));
+        const stored = await db.settings() ?? await db.saveSettings(preferences(), {});
+        baseline = preferences(stored.data);
     } catch {
-        notice(t("无法写入浏览器存储，本次设置仅在当前页面有效", "Browser storage unavailable. Settings are temporary."));
+        baseline = preferences();
+        notice(t("本次设置仅在当前页面有效", "Settings are temporary for this session."));
     }
+    return { ...baseline };
+}
+
+export function save(prefs) {
+    const changed = Object.fromEntries(Object.entries(prefs).filter(([k, v]) => baseline?.[k] !== v));
+    baseline = { ...prefs };
+    Object.assign(pending, changed);
+    if (writing) return;
+    writing = true;
+    // Coalesce slider movement while the previous transaction commits. On failure keep the unsaved
+    // keys for the next attempt. Do not reapply untouched settings that another tab may have edited.
+    writes = Promise.resolve().then(async () => {
+        try {
+            while (Object.keys(pending).length) {
+                const delta = pending;
+                pending = {};
+                try {
+                    await db.saveSettings(defaults, delta);
+                } catch (error) {
+                    pending = { ...delta, ...pending };
+                    throw error;
+                }
+            }
+        } finally {
+            writing = false;
+        }
+    });
+    writes.catch(() => notice(t("无法保存设置，请检查存储空间和权限", "Cannot save settings. Check browser storage.")));
+}
+
+export function flushSettings() {
+    return writes;
+}
+
+export async function applySettings(player, next) {
+    const previous = { ...player.prefs };
+    baseline = preferences(next);
+    Object.assign(player.prefs, baseline);
+    appearance(player.prefs);
+    for (const key of ["rate", "scroll"]) $(key).value = baseline[key];
+    if (previous.compatibility !== baseline.compatibility) player.createPainter();
+    for (const key of ["rate", "scroll", "auto", "effects", "contacts"]) {
+        await player.control(key, Number(baseline[key]));
+    }
+    player.appearance();
+    player.details();
 }
 
 export function appearance(prefs) {
@@ -194,13 +250,10 @@ export function playbackControls(player, library) {
         player.invalidate();
     };
     const bookmark = async (at = player.state.at) => {
-        const i = timeline.marks.findIndex((mark) => Math.abs(mark - at) < 0.001);
-        if (i < 0) timeline.marks.push(at);
-        else timeline.marks.splice(i, 1);
-        timeline.marks.sort((a, b) => a - b);
-        await library.marks(player);
+        const added = await library.mark(player, at);
         player.invalidate();
-        notice((i < 0 ? t("已添加书签 ", "Bookmark saved ") : t("已删除书签 ", "Bookmark removed ")) + format(at, true));
+        const label = added ? t("已添加书签 ", "Bookmark saved ") : t("已删除书签 ", "Bookmark removed ");
+        notice(label + format(at, true));
     };
     const marks = () => panel(t("书签", "Bookmarks"), [
         button(t("标记当前位置", "Bookmark this position"), async () => {
@@ -209,7 +262,8 @@ export function playbackControls(player, library) {
         }, "plus", "primary"),
         ...timeline.marks.map((at) => {
             const item = el("div", undefined, "row");
-            const go = button(format(at, true), async () => {
+            const label = library.label(player.info.id, at);
+            const go = button([format(at, true), label].filter(Boolean).join(" · "), async () => {
                 await player.control("seek", at);
                 $("panel").close();
             });

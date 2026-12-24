@@ -77,7 +77,7 @@ export class Player {
         try {
             if (this.state.playing) await this.control("pause");
             ++this.#revision;
-            const { info, media } = await this.#read(operation, data);
+            const { info, media } = await this.#read(operation, data, source);
             this.#song++;
             const generation = this.#song;
             this.info = info;
@@ -106,13 +106,21 @@ export class Player {
         }
     }
 
-    async #read(operation, data) {
+    async #read(operation, data, source) {
         if (operation !== "open") return this.#client.call(operation, data);
         // Keep the last preview alive until the next worker has a valid scene and media manifest.
         // A fresh module also releases the old Wasm heap, which cannot shrink after a large package.
         const candidate = new Client();
         try {
-            const result = await candidate.call("open", data);
+            let result = await candidate.call("open", data);
+            if (data.id === undefined && result.info.record) {
+                const record = result.info.record;
+                const id = await this.preferred?.(record, source);
+                if (id && id !== result.info.id) {
+                    result = await candidate.call("select", { id });
+                    result.info.record = record;
+                }
+            }
             this.#client.dispose();
             this.#client = candidate;
             return result;

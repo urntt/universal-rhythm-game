@@ -1,4 +1,4 @@
-import init, { WebArchive, WebDocument } from "./pkg/urg_client.js";
+import init, { WebArchive, WebDocument, bookmarkTolerance } from "./pkg/urg_client.js";
 import { Archives } from "./archives.mjs";
 
 const archives = new Archives();
@@ -36,9 +36,13 @@ function run(request) {
         case "backup":
             return archives.run(request);
         case "catalog": {
+            if (!request.files) return [{ tolerance: bookmarkTolerance() }];
             const preview = read({ ...request, restore: false }, true).preview(id);
             try {
-                return [JSON.parse(preview.record(Date.now()))];
+                return [{
+                    record: JSON.parse(preview.record(Date.now())),
+                    tolerance: bookmarkTolerance(),
+                }];
             } finally {
                 preview.free();
             }

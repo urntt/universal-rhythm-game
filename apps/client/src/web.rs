@@ -19,6 +19,12 @@ use crate::Player;
 use crate::exchange::{Inspection, PickedFiles, Request, archive, html_report};
 use crate::stage::{Layers, Stage};
 
+/// Same-position window for importing numeric v1 marks without a live preview.
+#[wasm_bindgen(js_name = bookmarkTolerance)]
+pub fn bookmark_tolerance() -> f64 {
+    urg_playback::SAME_BOOKMARK
+}
+
 /// One local file, used only in the player worker.
 #[wasm_bindgen]
 pub struct WebPlayer {
@@ -117,6 +123,7 @@ impl WebPlayer {
         let problems: Vec<_> = source.diagnostics().iter().map(|issue| &issue.code).collect();
         Ok(json!({
             "version": env!("CARGO_PKG_VERSION"),
+            "bookmarkTolerance": urg_playback::SAME_BOOKMARK,
             "stride": STRIDE,
             "title": document.metadata.title,
             "artist": document.metadata.artist,

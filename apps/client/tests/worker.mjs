@@ -150,7 +150,8 @@ async function backup(call, entry, original) {
         { name: "track.mp3", data: new Uint8Array([3, 1]) },
         { name: "bg.png", data: new Uint8Array([4, 2]) },
     ];
-    const index = await call("catalog", { files: loose });
+    const { record: index, tolerance } = await call("catalog", { files: loose });
+    assert.equal(tolerance, 0.001);
     assert.deepEqual(index.package.files.map((file) => file.name), ["maidata.txt", "bg.png", "track.mp3"]);
 }
 

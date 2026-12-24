@@ -1,49 +1,13 @@
-// Keep chart bytes only after explicit collection. Temporary previews retain just a recent-list entry.
+// Keep original bytes after explicit collection. Temporary previews retain only the verified inventory.
 import { $, act, button, choice, el, notice, report, t } from "./ui.mjs";
 import { official } from "./official.mjs";
+import { Client, localFiles } from "./client.mjs";
+import { bookmarks, changeMark, legacyIdentity, recordView, visit } from "./catalog.mjs";
+import { digest, reopen, retainFiles, verify } from "./originals.mjs";
+import * as db from "./database.mjs";
 
-const database = "urg-local-player";
-const tables = ["entries", "files"];
-let opening;
-
-function db() {
-    opening ??= new Promise((resolve, reject) => {
-        const request = indexedDB.open(database, 1);
-        request.onupgradeneeded = () => {
-            for (const name of tables) request.result.createObjectStore(name);
-        };
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-    });
-    return opening;
-}
-
-async function transaction(mode, run) {
-    const connection = await db();
-    return new Promise((resolve, reject) => {
-        const tx = connection.transaction(tables, mode);
-        const result = run(tx.objectStore("entries"), tx.objectStore("files"));
-        tx.oncomplete = () => resolve(result?.result);
-        tx.onabort = () => reject(tx.error ?? Error("IndexedDB"));
-    });
-}
-
-async function fingerprint(files) {
-    const hash = async (bytes) => {
-        const data = await crypto.subtle.digest("SHA-256", bytes);
-        return Array.from(new Uint8Array(data), (n) => n.toString(16).padStart(2, "0")).join("");
-    };
-    const ids = await Promise.all(files.map(async (file) => [file.name, await hash(file.data)]));
-    return hash(new TextEncoder().encode(JSON.stringify(ids)));
-}
-
-// Retain the existing IndexedDB keys across upgrades. The picker and the desktop catalog share the metadata.
-const examples = official.map(({ card, ids, package: source, selected }) => ({
-    key: "sample-" + card.format, sample: true, title: card.title, artist: card.artist,
-    name: source.files[0].name, format: card.format, id: selected, last: 0, favorite: false,
-    designers: [...new Set(card.levels.map((item) => item.designer).filter(Boolean))],
-    levels: card.levels.map((level, i) => [ids[i], [level.name, level.level].filter(Boolean).join(" ") || ids[i]]),
-}));
+const samples = new Map(official.map((entry) => [entry.card.id, entry]));
+const examples = official.map((entry) => recordView(entry, true));
 
 export async function example(format) {
     const item = examples.find((entry) => entry.format === format);
@@ -51,11 +15,37 @@ export async function example(format) {
     const response = await fetch("./samples/" + item.name);
     if (!response.ok) throw Error(t("示例暂不可用", "Sample unavailable"));
     const data = new Uint8Array(await response.arrayBuffer());
+    await verify(samples.get(item.key).package.files[0], data);
     return { ...item, files: [{ name: item.name, data }] };
 }
 
+function mismatch() {
+    return Error(t("文件名或内容与原件不符，请重新选择", "Choose the matching original files and names."));
+}
+
+function oldSample(item) {
+    return item.sample && examples.find((sample) => item.key === "sample-" + sample.format);
+}
+
+async function checkLegacy(item, files) {
+    const sample = oldSample(item);
+    if (sample) {
+        if (files.length !== 1 || files[0].name !== sample.name) throw mismatch();
+        await verify(samples.get(sample.key).package.files[0], files[0].data);
+        return;
+    }
+    const pairs = [];
+    for (const file of files) pairs.push([file.name, await digest(file.data)]);
+    if (await digest(new TextEncoder().encode(JSON.stringify(pairs))) !== item.key) throw mismatch();
+}
+
+function activeMarks(entry, id) {
+    return bookmarks(entry, id).map((mark) => mark.position);
+}
+
 export class Library {
-    #entries = new Map();
+    #records = new Map();
+    #legacy = new Map();
     #active;
     #query = "";
     #filter = "all";
@@ -66,94 +56,238 @@ export class Library {
 
     async load() {
         try {
-            const entries = await transaction("readonly", (songs) => songs.getAll());
-            for (const entry of entries) this.#entries.set(entry.key, entry);
+            const data = await db.snapshot();
+            this.#records = new Map(data.entries.map((entry) => [entry.card.id, entry]));
+            this.#legacy = new Map(data.legacy.map((entry) => [entry.key, entry]));
+            this.#available = true;
         } catch (error) {
             this.#available = false;
             report(error);
         }
     }
 
-    #store(entry, files) {
-        if (!this.#available) return Promise.resolve();
-        const copy = structuredClone(entry);
-        const write = () => transaction("readwrite", (songs, contents) => {
-            songs.put(copy, copy.key);
-            if (files) contents.put(files, copy.key);
-            if (files === null) contents.delete(copy.key);
-        });
-        this.#save = this.#save.catch(() => {}).then(write);
-        return this.#save;
+    #queue(task) {
+        const call = this.#save.then(task);
+        // Fail the originating action, but a failed save must not block all future actions.
+        this.#save = call.catch(() => {});
+        return call;
+    }
+
+    async #prior(record, source) {
+        if (source.legacyKey) {
+            const old = this.#legacy.get(source.legacyKey);
+            if (!old) return;
+            if (oldSample(old)?.key === record.card.id) return old;
+            if (await legacyIdentity(record, source.names) !== old.key && record.card.id !== old.key) throw mismatch();
+            return old;
+        }
+        const sample = samples.get(record.card.id);
+        if (sample) {
+            const old = this.#legacy.get("sample-" + sample.card.format);
+            if (old) return old;
+        }
+        if (this.#legacy.has(record.card.id)) return this.#legacy.get(record.card.id);
+        if (this.#legacy.size && source.names) return this.#legacy.get(await legacyIdentity(record, source.names));
+    }
+
+    async preferred(record, source) {
+        if (!record) return;
+        const id = this.#records.get(record.card.id)?.selected ?? (await this.#prior(record, source))?.id;
+        if (record.ids.includes(id)) return id;
+    }
+
+    #sync(player, entry) {
+        if (entry?.card.id !== player.source?.key) return;
+        this.#active = entry;
+        const id = player.info.id;
+        player.timeline.marks = activeMarks(entry, id);
+        $("favorite").setAttribute("aria-pressed", String(entry.card.favorite));
+        player.invalidate();
+    }
+
+    // The transaction reads the current record and v1 row after writing any required original files.
+    async #visit(record, source, tolerance, opening) {
+        const legacy = await this.#prior(record, source);
+        const seed = structuredClone(record);
+        if (samples.has(seed.card.id)) seed.card.source = "official";
+        if (!opening) {
+            seed.last_opened = null;
+            seed.card.added_at = legacy?.last || 0;
+        }
+        if (legacy?.favorite) await retainFiles(seed, source.files);
+        const apply = (current, old) => {
+            const next = visit(current, record, old, tolerance, opening);
+            if (legacy?.favorite) next.managed = true;
+            return next;
+        };
+        const entry = this.#available ? await db.update(seed, apply, legacy?.key) :
+            apply(this.#records.get(seed.card.id) ?? seed);
+        if (legacy) this.#legacy.delete(legacy.key);
+        this.#records.set(entry.card.id, entry);
+        return entry;
     }
 
     async opened(player) {
         const { source, info } = player;
-        const key = source.key ?? await fingerprint(source.files);
-        if (info !== player.info) return;
-        source.key = key;
-        const entry = {
-            favorite: false, marks: {}, ...this.#entries.get(key),
-            key, title: info.title || source.name, artist: info.artist, name: source.name, format: info.format,
-            sample: Boolean(source.sample), id: info.id, last: Date.now(),
-            levels: info.charts.map((c) => [c.id, [c.name, c.level].filter(Boolean).join(" ") || c.id]),
-            designers: [...new Set(info.charts.map((c) => c.designer).filter(Boolean))],
-        };
-        this.#entries.set(key, entry);
-        this.#active = entry;
-        player.timeline.marks = Object.hasOwn(entry.marks, info.id) && Array.isArray(entry.marks[info.id]) ?
-            entry.marks[info.id].filter(Number.isFinite) : [];
-        $("favorite").setAttribute("aria-pressed", String(entry.favorite));
-        await this.#store(entry);
+        this.#active = null;
+        $("favorite").setAttribute("aria-pressed", "false");
+        source.record = info.record ?? source.record;
+        if (!source.record) {
+            notice(t("无法建立曲库索引，继续临时预览", "Could not index this selection. Continuing as a preview."));
+            return;
+        }
+        const record = { ...source.record, selected: info.id, last_opened: Date.now() };
+        source.key = record.card.id;
+        const entry = await this.#queue(() => this.#visit(record, source, info.bookmarkTolerance, true));
+        if (player.info === info) this.#sync(player, entry);
     }
 
     async favorite(player) {
-        const entry = this.#active;
-        if (!entry || entry.key !== player.source?.key) return;
         if (!this.#available) throw Error(t("本地存储不可用", "Local storage unavailable"));
-        const next = { ...entry, favorite: !entry.favorite };
-        await this.#store(next, next.favorite ? player.source.files : null);
-        this.#entries.set(next.key, next);
-        if (this.#active === entry) {
-            this.#active = next;
-            $("favorite").setAttribute("aria-pressed", String(next.favorite));
-        }
-        notice(next.favorite ? t("已在本机收藏原始谱包", "Original files saved locally") :
-            t("已取消收藏，原文件未改动", "Removed from favorites. Original files unchanged."));
+        const entry = this.#active;
+        if (!entry || entry.card.id !== player.source?.key) return;
+        const next = !entry.card.favorite;
+        const files = player.source.files;
+        await this.#queue(async () => {
+            const keep = next;
+            if (keep) await retainFiles(entry, files);
+            const result = await db.update(entry, (current) => {
+                current.card.favorite = next;
+                current.managed ||= keep;
+                return current;
+            });
+            this.#records.set(result.card.id, result);
+            this.#sync(player, result);
+        });
+        notice(next ? t("已在本机收藏", "Added to favorites") :
+            t("已取消收藏，保留已保存的副本", "Removed from favorites. Saved copies kept."));
     }
 
-    async marks(player) {
+    async mark(player, at) {
         const entry = this.#active;
-        if (!entry || entry.key !== player.source?.key) return;
-        entry.marks = { ...entry.marks, [player.info.id]: [...player.timeline.marks] };
-        await this.#store(entry);
+        const { id, bookmarkTolerance } = player.info;
+        const { marks } = player.timeline;
+        const index = marks.findIndex((pos) => Math.abs(pos - at) <= bookmarkTolerance);
+        const add = index < 0;
+        if (!entry || entry.card.id !== player.source?.key) {
+            if (add) marks.push(at);
+            else marks.splice(index, 1);
+            marks.sort((a, b) => a - b);
+            return add;
+        }
+        return this.#queue(async () => {
+            const update = (current) => changeMark(current, id, at, add, bookmarkTolerance);
+            const result = this.#available ? await db.update(entry, update) : update(entry);
+            this.#records.set(result.card.id, result);
+            this.#sync(player, result);
+            return add;
+        });
+    }
+
+    label(id, at) {
+        return bookmarks(this.#active, id).find((mark) => mark.position === at)?.label;
     }
 
     async #clear() {
-        await this.#save.catch(() => {});
-        const cleared = [...this.#entries.values()].map((entry) => ({ ...entry, last: 0 }));
-        if (this.#available) {
-            await transaction("readwrite", (songs) => {
-                for (const entry of cleared) {
-                    if (entry.favorite || Object.keys(entry.marks).length) songs.put(entry, entry.key);
-                    else songs.delete(entry.key);
+        await this.#queue(async () => {
+            if (this.#available) {
+                await db.clearRecent();
+                await this.load();
+            } else {
+                for (const [id, entry] of this.#records) {
+                    entry.last_opened = null;
+                    if (!entry.managed && !entry.card.favorite && !Object.keys(entry.marks).length) {
+                        this.#records.delete(id);
+                    }
                 }
-            });
-        }
-        this.#entries.clear();
-        for (const entry of cleared) {
-            if (entry.favorite || Object.keys(entry.marks).length) this.#entries.set(entry.key, entry);
-        }
-        if (this.#active) this.#active.last = 0;
+            }
+            if (this.#active) this.#active.last_opened = null;
+        });
     }
 
-    async #files(entry) {
-        if (entry.favorite) {
-            const files = await transaction("readonly", (_, store) => store.get(entry.key));
-            if (files) return { name: entry.name, sample: entry.sample, key: entry.key, files };
+    async #files(item, open) {
+        const legacy = this.#legacy.get(item.key);
+        const entry = this.#records.get(item.key);
+        if (legacy?.favorite) {
+            const files = await db.legacyFiles(item.key);
+            if (!files) throw mismatch();
+            await checkLegacy(legacy, files);
+            return open({ files, legacyKey: legacy.key, names: files.map((f) => f.name), name: item.name });
         }
-        if (entry.sample) return example(entry.format);
-        notice(t("临时预览未保留文件，请重新选择原谱", "Temporary preview. Please select the original file again."));
-        $("files").click();
+        if (entry?.managed) {
+            return open({
+                files: await reopen(entry), name: item.name, format: item.format,
+                level: entry.package.selector ?? undefined,
+            });
+        }
+        if (item.sample) return open(await example(item.format));
+        const picker = el("input");
+        picker.type = "file";
+        picker.multiple = true;
+        picker.onchange = act(async () => {
+            if (!picker.files.length) return;
+            const files = await localFiles(picker.files);
+            const names = [files[0].name, ...[...picker.files].map((f) => f.name).filter((n) => n !== files[0].name)];
+            if (entry) {
+                if (files.length !== entry.package.files.length) throw mismatch();
+                for (const [i, file] of files.entries()) {
+                    if (file.name !== entry.package.files[i].name) throw mismatch();
+                    await verify(entry.package.files[i], file.data);
+                }
+            } else if (legacy) {
+                const sorted = new Map(files.map((f) => [f.name, f]));
+                await checkLegacy(legacy, names.map((name) => sorted.get(name)));
+            }
+            await open({
+                files, names, legacyKey: legacy?.key, name: files[0].name, format: item.format,
+                level: entry?.package.selector ?? undefined,
+            });
+        });
+        notice(t("请选择原谱面及配套文件", "Choose the original chart and matching media files."));
+        picker.click();
+    }
+
+    // V1 temporary records have no file inventory and cannot be safely reconstructed from a title.
+    // Keep them selectable until the user supplies the exact files again.
+    async prepareBackup() {
+        await this.#save;
+        if (!this.#legacy.size) return;
+        const client = new Client();
+        try {
+            for (const old of [...this.#legacy.values()]) {
+                const files = old.favorite ? await db.legacyFiles(old.key) : null;
+                const sample = oldSample(old);
+                if (!files && (!sample || old.favorite)) continue;
+                if (files) await checkLegacy(old, files);
+                const { record, tolerance } = await client.call("catalog", { files, id: old.id });
+                const source = { files, legacyKey: old.key, names: files?.map((file) => file.name) };
+                await this.#queue(() => this.#visit(record ?? samples.get(sample.key), source, tolerance, false));
+            }
+        } finally {
+            client.dispose();
+        }
+    }
+
+    async refresh(player) {
+        await this.load();
+        const current = this.#records.get(player.source?.key);
+        if (current && player.info) this.#sync(player, current);
+    }
+
+    #items() {
+        const all = new Map(examples.map((e) => [e.key, e]));
+        for (const old of this.#legacy.values()) {
+            const sample = oldSample(old);
+            all.set(sample?.key ?? old.key, { ...old, managed: old.favorite, sample: Boolean(sample) });
+        }
+        for (const entry of this.#records.values()) {
+            const key = entry.card.id;
+            const item = recordView(entry, samples.has(key));
+            if (item.last || item.favorite || item.sample || item.managed || Object.keys(entry.marks).length) {
+                all.set(key, item);
+            }
+        }
+        return [...all.values()];
     }
 
     rememberPosition() {
@@ -166,6 +300,7 @@ export class Library {
         const filters = el("div", undefined, "row library-options");
         const search = el("input");
         search.type = "search";
+        search.id = "librarySearch";
         search.placeholder = t("搜索曲名、艺术家或谱师", "Search title, artist or charter");
         search.setAttribute("aria-label", search.placeholder);
         search.value = this.#query;
@@ -180,38 +315,36 @@ export class Library {
         const sort = choice(t("排序", "Sort"), [
             ["recent", t("最近打开", "Recently opened")], ["title", t("曲名", "Title")], ["artist", t("艺术家", "Artist")],
         ], this.#order, (v) => { this.#order = v; list(); });
-        filters.append(search, filter, sort, button(t("清除最近记录", "Clear recent"), async () => {
+        const clear = button(t("清除最近记录", "Clear recent"), async () => {
+            const message = t("清除最近记录？保留收藏、原件和书签。", "Clear recent visits? Keep favorites, files and bookmarks.");
+            if (!window.confirm(message)) return;
             await this.#clear();
             list();
-        }));
+        });
+        filters.append(search, filter, sort, clear);
         const grid = el("div", undefined, "songs");
         const list = () => {
-            const all = new Map(examples.map((e) => [e.key, e]));
-            for (const e of this.#entries.values()) {
-                if (e.last || e.favorite || e.sample) all.set(e.key, e);
-            }
-            const visible = [...all.values()].filter((e) => {
-                const fields = [e.title, e.artist, ...(e.designers ?? []), e.format, ...e.levels.flat()];
-                const matches = fields.join(" ").toLowerCase().includes(this.#query.trim().toLowerCase());
+            const query = this.#query.toLowerCase().trim().split(/\s+/);
+            const visible = this.#items().filter((e) => {
+                const fields = [e.title, e.artist, e.source, ...(e.designers ?? []), e.format, ...e.levels.flat()];
+                const text = fields.join(" ").toLowerCase();
                 const filter = this.#filter === "recent" ? e.last : this.#filter === "all" || e[this.#filter];
-                return filter && matches;
+                return filter && query.every((word) => text.includes(word));
             });
             visible.sort((a, b) => this.#order === "recent" ? b.last - a.last :
                 a[this.#order].localeCompare(b[this.#order]));
             grid.replaceChildren();
             for (const entry of visible) {
-                const launch = async (id) => {
-                    const source = await this.#files(entry);
-                    if (source) await open(source, id, entry.sample && id === "remaster" ? 68.25 : undefined);
-                };
+                const launch = (id) => this.#files(entry, (source) =>
+                    open(source, id, entry.sample && id === "remaster" ? 68.25 : undefined));
                 grid.append(card(entry, launch));
             }
             if (!visible.length) grid.append(el("p", t("没有符合条件的谱面", "No matching charts.")));
         };
         list();
         const hint = el("p", t(
-            "官方样例按需加载。打开本地文件只会临时预览，收藏后保留原始文件副本。",
-            "Samples load on demand. Only favorites keep a local copy of your original files.",
+            "官方样例按需加载。收藏后在本机保留副本，取消收藏仍可打开。",
+            "Samples load on demand. Favorites keep local copies even after you remove the star.",
         ), "hint");
         const credits = el("a", t("《Unary》署名与授权", "Unary credits and licenses"));
         credits.href = "./samples/README.md";
@@ -232,8 +365,8 @@ function card(entry, launch) {
     const caption = el("div");
     caption.append(el("h2", entry.title), el("p", entry.artist));
     const type = entry.format.toUpperCase();
-    const origin = entry.sample ? t("官方样例", "Official") : entry.favorite ?
-        t("已收藏", "Saved") : t("临时", "Temporary");
+    const origin = entry.sample ? t("官方样例", "Official") : entry.managed ?
+        t("已保留", "Saved") : t("临时", "Temporary");
     caption.append(el("small", [type, origin, ...entry.designers ?? ["urntt"]].join(" · ")));
     banner.append(caption);
     banner.onclick = act(() => launch(entry.id));

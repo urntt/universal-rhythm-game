@@ -2,10 +2,10 @@ import { localFiles } from "./client.mjs";
 import { example, Library } from "./library.mjs";
 import * as offline from "./offline.mjs";
 import { Player } from "./player.mjs";
-import { appearance, panels, playbackControls, preferences } from "./settings.mjs";
+import { appearance, loadPreferences, panels, playbackControls } from "./settings.mjs";
 import { $, act, button, el, icon, notice, report, t, tip } from "./ui.mjs";
 
-const prefs = preferences();
+const prefs = await loadPreferences();
 for (const node of document.querySelectorAll("[data-icon]")) icon(node, node.dataset.icon);
 appearance(prefs);
 tip($("open"), t("打开文件", "Open file"));
@@ -17,6 +17,7 @@ let active;
 let converter;
 let opening = false;
 
+player.preferred = (record, source) => library.preferred(record, source);
 player.onopen = async () => {
     try {
         await library.opened(player);
@@ -89,6 +90,8 @@ async function choose(files) {
         if (!converter) throw Error(t("请先载入转换模块", "Load the converter first."));
         await converter.load(source);
     } else {
+        const chart = selected[0].name;
+        source.names = [chart, ...[...files].map((file) => file.name).filter((name) => name !== chart)];
         await open(source);
     }
 }
@@ -124,7 +127,16 @@ $("files").onchange = act(async () => {
 $("fullscreen").onclick = act(fullscreen);
 document.onfullscreenchange = () => reflectFullscreen(Boolean(document.fullscreenElement));
 document.addEventListener("keydown", (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "o") {
+    if ($("panel").open) return;
+    const modifier = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (modifier && key === "f" && active === "library") {
+        event.preventDefault();
+        $("librarySearch").select();
+    } else if (modifier && key === "d" && active === "player") {
+        event.preventDefault();
+        if (!event.repeat) library.favorite(player).catch(report);
+    } else if (modifier && key === "o") {
         event.preventDefault();
         $("files").click();
     } else if (event.key === "Escape" && !$("panel").open && !document.fullscreenElement) {

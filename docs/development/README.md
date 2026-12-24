@@ -111,6 +111,12 @@ node apps/client/tests/browser.mjs dist/player/pkg
 
 CI 还会用同一工作区构建的 CLI 比对两套转换报告和包内文件。上述 Node.js 测试不启动浏览器，界面、断网和真机检查见 [M3 验收记录](m3-review.md)。
 
+在同一干净副本中可另起随机端口验证浏览器存储升级。运行下列命令，打开输出的回环地址，在空白来源中点 Run tests。页面会写入模拟的旧版收藏和设置，运行 IndexedDB、OPFS、备份与并发测试，并提供测试曲库链接。遇到现有数据会停止，重新运行命令可换用其他端口。按回车结束服务。测试页不打入正式静态目录。
+
+```bash
+python -B apps/client/tests/storage_server.py dist/player
+```
+
 ## 网页转换示例
 
 需要 Rust 的 `wasm32-unknown-unknown` 目标、与 `Cargo.lock` 的 `wasm-bindgen` 同版本的 `wasm-bindgen-cli`、Python 3.9 以上版本和 Node.js 22。以下命令在仓库根目录运行，`python` 在部分系统上叫 `python3`。如果设置了 `CARGO_TARGET_DIR`，把 `target/` 换成实际目录。

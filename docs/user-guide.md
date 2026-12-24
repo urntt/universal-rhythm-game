@@ -55,9 +55,11 @@
 
 - **预览。** 选择难度，按空格播放或暂停，按 `V` 切换玩法。缺少对应布局时，界面会标明近似映射并提供报告。演示成绩来自自动判定。没有音乐时也可以看谱。
 - **定位。** 拖动时间轴，或用左右键按所选单位步进。用 `,` 和 `.` 前后移动一帧，`Home` 回到开头。依次在两个位置按 `L` 设置循环，再按一次取消。按 `B` 添加或移除当前难度的书签。
-- **播放设置。** 倍速和音符流速分开调整。`M` 打开音量和同步设置，可独立调整音乐、打击音、正解音及画面校正。画面校正只在播放时移动画面，提示音、书签和暂停时的定位不受影响。`F` 切换全屏。设置里还可更改语言、主题和渲染方式。 两端共用倍率选项、±500 毫秒的画面校正范围和最高 240 FPS 的帧率限制选项。帧率上限不代表设备能够达到的帧率。
+- **播放设置。** 倍速和音符流速分开调整。`M` 打开音量和同步设置，可独立调整音乐、打击音、正解音及画面校正。画面校正只在播放时移动画面，提示音、书签和暂停时的定位不受影响。`F` 切换全屏。设置里还可更改语言、主题和渲染方式。两端共用倍率选项、±500 毫秒的画面校正范围和最高 240 FPS 的帧率限制选项。帧率上限不代表设备能够达到的帧率。
 - **转换。** 选择当前谱面、本机文件或官方样例，指定难度、输出格式、玩法和转换策略。默认读取实际成品，恢复嵌入的原谱需要主动选择。导出后可核对变更、下载报告和文件，或重新打开成品。起止时间差来自排序后的对比，不能证明逐个音符等价。解包时可以单独下载包内文件。
-- **曲库。** 临时预览会留下最近记录和书签，收藏才会在此浏览器保存本机文件副本。取消收藏不会改动源文件。清除最近记录保留收藏和书签。
+- **曲库。** 用空格分隔多个搜索词，也可按来源、最近记录或收藏筛选。点击难度直接预览，重新打开相同文件会选回上次的难度。临时预览只保存索引、访问记录和各难度书签。重新打开时如有提示，请选择同名、内容相同的谱面和配套文件。
+- **收藏与存储。** 点爱心后，浏览器在本机保存原件。取消收藏仍保留副本。清除最近记录需确认，保留收藏、已保存的原件和书签。设置和索引保存在 IndexedDB，原件优先用 OPFS，浏览器不提供相应写入接口时改存 IndexedDB。空间不足时请先备份重要文件，检查站点权限后重试。
+- **从旧版升级。** 若提示数据库正被占用，请关闭旧版标签页后刷新。首次读取会迁移旧设置，打开旧谱包时会校验原件后迁移收藏、所选难度和书签。旧临时预览没有完整的文件信息，请按原顺序重选同一组文件。
 - **离线。** 在 HTTPS 或本机地址打开“设置 → 离线使用”，按需下载播放器、转换工具或含许可文件的完整应用。两套《Unary》需要单独下载。等界面显示已就绪再断网。浏览器可能回收缓存，请另行保管原始谱包。
 
 ## 在浏览器中转换谱面
@@ -806,7 +808,9 @@ Follow the [build instructions](development/README.md#m3-网页播放器) and ke
 - **Navigation.** Drag the timeline or use the arrow keys to move by the selected unit. Use `,` and `.` to step one frame and `Home` to return to the start. Press `L` at two positions to loop the section, then again to clear it. Press `B` to toggle a bookmark for this difficulty.
 - **Playback settings.** Adjust playback speed and note scroll speed independently. Press `M` for separate music, hit, guide and visual offset controls. Visual offset affects the playing picture only. It leaves cues, bookmarks and paused positions intact. Press `F` for fullscreen. Settings also include language, theme and renderer choices. Both players use the same speed choices, a ±500 ms offset range and frame caps up to 240 FPS. The cap does not guarantee that frame rate on your device.
 - **Convert.** Use the current chart, local files or an official sample. Select the difficulty, format, layout and conversion policy. Reading the file as written is the default. Restoring embedded source data is optional. Inspect changes, download reports and files or reopen the exported chart. Differences between sorted start and end times cannot establish note-by-note equivalence. Unpacking lets you download individual files.
-- **Library.** Temporary previews keep recent activity and bookmarks. Saving a favorite stores a copy of local files in this browser. Removing a favorite leaves the originals intact. Clearing recent activity preserves favorites and bookmarks.
+- **Library.** Separate search terms with spaces or filter by source, recents or favorites. Select a difficulty to preview it. Reopening the same files recalls the last difficulty. A temporary preview keeps the index, visit and per-difficulty bookmarks. If prompted, select the matching original chart and media with identical names and contents.
+- **Favorites and storage.** Use the heart to keep original files in this browser. Removing a favorite keeps the copy. Clearing recents requires confirmation and preserves favorites, retained originals and bookmarks. Settings and the index use IndexedDB. Files use OPFS where the required write API is available, with IndexedDB as the fallback. If storage fills up, back up important files and check site permissions before retrying.
+- **Upgrading.** If an older tab blocks the database upgrade, close it and reload. Settings migrate on first read. Opening an old package verifies its files and migrates favorites, difficulty selection and bookmarks. Older temporary previews lack a full inventory. Reselect the same files in their original order.
 - **Offline.** On HTTPS or localhost, go to Settings → Offline use and download the player, conversion tools or the full app with notices. Download both Unary packages separately. Wait for Ready before disconnecting. Browsers may evict cached data, so keep your originals.
 
 ## Convert charts in the browser
