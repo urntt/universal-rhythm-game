@@ -8,6 +8,9 @@ use crate::scene::{Rect, Scene, point};
 pub enum Icon {
     Pulse,
     Library,
+    Heart,
+    Search,
+    Clear,
     Settings,
     Folder,
     Convert,
@@ -53,6 +56,30 @@ impl Scene {
                 .arc(pos(center), f64::from(r * k), angles, f64::from(1.9 * k), paint);
         };
         match icon {
+            Icon::Heart => stroke(
+                self,
+                &[
+                    (12, 21),
+                    (3, 12),
+                    (2, 8),
+                    (4, 5),
+                    (8, 4),
+                    (12, 7),
+                    (16, 4),
+                    (20, 5),
+                    (22, 8),
+                    (21, 12),
+                    (12, 21),
+                ],
+            ),
+            Icon::Search => {
+                circle(self, (10, 10), 6.8);
+                stroke(self, &[(15, 15), (21, 21)]);
+            }
+            Icon::Clear => {
+                stroke(self, &[(6, 6), (18, 18)]);
+                stroke(self, &[(18, 6), (6, 18)]);
+            }
             Icon::Pulse => line(
                 self,
                 &[(1, 13), (5, 13), (9, 4), (12, 20), (16, 7), (18, 13), (23, 13)],

@@ -45,6 +45,17 @@ impl Rect {
         Self::new(self.x + x, self.y + y, self.w - 2.0 * x, self.h - 2.0 * y)
     }
 
+    pub fn intersection(self, other: Self) -> Self {
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        Self::new(
+            x,
+            y,
+            self.right().min(other.right()) - x,
+            self.bottom().min(other.bottom()) - y,
+        )
+    }
+
     pub fn contains(self, point: [f32; 2]) -> bool {
         (self.x..self.right()).contains(&point[0]) && (self.y..self.bottom()).contains(&point[1])
     }
@@ -59,6 +70,7 @@ pub enum Align {
 
 pub struct Text {
     pub value: String,
+    pub bounds: Rect,
     pub area: Rect,
     pub size: f32,
     pub color: u32,
@@ -68,13 +80,14 @@ pub struct Text {
 
 pub struct Picture {
     pub image: Arc<RgbaImage>,
+    pub clip: Option<Rect>,
     pub area: Rect,
     pub radius: f32,
     pub gain: f32,
 }
 
 pub enum Layer {
-    Shapes(Range<usize>),
+    Shapes(Range<usize>, Option<Rect>),
     Picture(Picture),
     Stage(Rect),
 }
@@ -88,6 +101,7 @@ pub struct Scene {
     pub words: Vec<Text>,
     pub layers: Vec<Layer>,
     first: usize,
+    clip: Option<Rect>,
 }
 
 impl Scene {
@@ -100,12 +114,18 @@ impl Scene {
         self.words.clear();
         self.layers.clear();
         self.first = 0;
+        self.clip = None;
+    }
+
+    pub fn clip(&mut self, area: Option<Rect>) {
+        self.flush();
+        self.clip = area;
     }
 
     pub fn flush(&mut self) {
         let end = self.shapes.instances();
         if end > self.first {
-            self.layers.push(Layer::Shapes(self.first..end));
+            self.layers.push(Layer::Shapes(self.first..end, self.clip));
             self.first = end;
         }
     }
@@ -119,6 +139,7 @@ impl Scene {
         self.flush();
         self.layers.push(Layer::Picture(Picture {
             image: image.clone(),
+            clip: self.clip,
             area,
             radius,
             gain,
@@ -157,7 +178,12 @@ impl Scene {
         } else {
             value
         };
+        let bounds = self.clip.map_or(area, |clip| area.intersection(clip));
+        if bounds.w <= 0.0 || bounds.h <= 0.0 {
+            return;
+        }
         self.words.push(Text {
+            bounds,
             area,
             value,
             size,

@@ -73,13 +73,15 @@ fn temporary_and_snapshot_sessions_do_not_write_a_profile() -> Result<()> {
     let mut model = Model::load(&options(temp.path(), &["--snapshot", "check.png"])?)?;
     assert!(model.settings.light);
     assert_eq!(model.profile.status(Language::Chinese), "只读");
+    assert!(model.profile.read_only());
+    assert_eq!(model.profile.root(), Some(temp.path()));
     adjusted(&mut model, Setting::Hud)?;
     model.profile.flush().unwrap();
     assert_eq!(fs::read(&path)?, original);
     for flags in [vec!["--snapshot", "out.png"], vec!["--temporary"]] {
         let options = Options::try_parse_from(std::iter::once("urg-player").chain(flags))?;
         let profile = Profile::load(&options);
-        assert!(profile.root.is_none());
+        assert!(profile.root().is_none());
         assert_eq!(profile.status(Language::English), "Session only");
         assert!(profile.wake().is_none());
     }

@@ -2,6 +2,7 @@
 
 mod controls;
 mod convert;
+mod library;
 mod pages;
 mod player;
 
@@ -160,7 +161,10 @@ impl Ui {
 
     fn tab_stop(&mut self, action: Action, shift: f32) {
         // The header and transport can lead to the same page. Only focus its first occurrence.
-        if !self.stops.iter().any(|&(item, _)| item == action) {
+        // Each level occurs once. Avoid a quadratic scan when browsing large catalogs.
+        if matches!(action, Action::Browse(crate::library::Command::Pick(..)))
+            || !self.stops.iter().any(|&(item, _)| item == action)
+        {
             self.stops.push((action, shift));
         }
     }
@@ -193,7 +197,7 @@ impl Ui {
 
     fn navigation(&mut self, model: &Model, area: Rect) {
         let c = self.colors;
-        let tiny = area.w < 750.0;
+        let tiny = area.w < 800.0;
         let pad = if tiny { 12.0 } else { 28.0 };
         let cy = area.cy();
         let s = if area.h < 50.0 { 28.0 } else { 34.0 };
@@ -219,14 +223,14 @@ impl Ui {
         ];
         for (page, icon, title) in tabs {
             let active = model.page == page;
-            let w = if tiny { 42.0 } else { 110.0 };
+            let w = if tiny { 36.0 } else { 110.0 };
             let r = Rect::new(x, cy - 18.0, w, 36.0);
             let color = if active { c.text } else { c.muted };
             if active {
                 self.scene.panel(r, 10.0, Paint::hex(c.raised));
             }
             self.scene
-                .icon(icon, x + if tiny { 21.0 } else { 23.0 }, cy, 18.0, color);
+                .icon(icon, x + if tiny { 18.0 } else { 23.0 }, cy, 18.0, color);
             if !tiny {
                 self.scene.label(
                     Rect::new(x + 40.0, r.y, w - 42.0, r.h),
@@ -242,7 +246,18 @@ impl Ui {
         }
         let width = if tiny { 42.0 } else { 132.0 };
         let open = Rect::new(area.right() - pad - width, cy - 18.0, width, 36.0);
-        let preferences = Rect::new(open.x - 52.0, cy - 19.0, 38.0, 38.0);
+        let gap = if tiny { 43.0 } else { 52.0 };
+        let preferences = Rect::new(open.x - gap, cy - 19.0, 38.0, 38.0);
+        if model.page == Page::Player && model.song.is_some() {
+            let favorite = Rect::new(preferences.x - gap, cy - 19.0, 38.0, 38.0);
+            let color = if model.library.favorite() {
+                self.scene.panel(favorite, 11.0, Paint::hex(PINK));
+                INK
+            } else {
+                c.text
+            };
+            self.symbol(favorite, Icon::Heart, color, Action::Favorite);
+        }
         self.symbol(preferences, Icon::Settings, c.text, Action::Page(Page::Settings));
         self.scene.panel(open, 10.0, Paint::hex(PINK));
         self.scene.icon(Icon::Folder, open.x + 22.0, cy, 19.0, INK);

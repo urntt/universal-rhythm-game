@@ -53,6 +53,23 @@ class StaticDistribution(unittest.TestCase):
             self.assertTrue(codes)
             self.assertTrue(codes.issubset(messages), codes - messages.keys())
 
+    def test_official_index_matches_both_offline_sample_packages(self):
+        files, assets = assemble(bindings())
+        self.assertEqual(assets["official.mjs"]["group"], "shell")
+        source = files["official.mjs"].decode().removeprefix("export const official = ").removesuffix(";\n")
+        entries = json.loads(source)
+        self.assertEqual(entries, json.loads((HERE / "official.json").read_bytes()))
+        self.assertEqual({entry["card"]["format"] for entry in entries}, {"adx", "pez"})
+        for entry in entries:
+            [original] = entry["package"]["files"]
+            data = files["samples/" + original["name"]]
+            self.assertEqual(len(data), original["bytes"])
+            self.assertEqual(hashlib.sha256(data).hexdigest(), original["hash"])
+            pairs = json.dumps([[original["name"], original["hash"]]], separators=(",", ":"))
+            self.assertEqual(hashlib.sha256(pairs.encode()).hexdigest(), entry["card"]["id"])
+            self.assertEqual(len(entry["card"]["levels"]), len(entry["ids"]))
+            self.assertIn(entry["selected"], entry["ids"])
+
     def test_samples_and_license_notices_are_separate_from_application_code(self):
         files, assets = assemble(bindings())
         names = {name for name, item in assets.items() if item["group"] == "samples"}

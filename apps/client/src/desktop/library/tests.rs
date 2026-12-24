@@ -1,0 +1,356 @@
+use super::store::Store;
+use crate::Sample;
+use crate::song::Input;
+use anyhow::Result;
+use std::sync::Arc;
+use tempfile::tempdir;
+use urg_library::local::Entry;
+use urg_playback::Bookmarks;
+
+fn loose() -> Input {
+    Input {
+        name: "maidata.txt".into(),
+        bytes: Arc::from(b"&title=Test\n&inote_5=(120){4}1,2,E\n".as_slice()),
+        attachments: vec![
+            ("track.mp3".into(), Arc::from(b"original music".as_slice())),
+            ("bg.png".into(), Arc::from(b"original cover".as_slice())),
+        ],
+        sample: None,
+        format: None,
+        level: None,
+    }
+}
+
+fn describe(input: &Input) -> Result<Entry> {
+    let chart = input.read(false)?;
+    let doc = chart.document();
+    let selected = doc.chart("remaster").unwrap_or(&doc.charts[0]);
+    Ok(Entry::opened(
+        input.package()?,
+        doc,
+        chart.format().name(),
+        if input.sample.is_some() { "official" } else { "local" },
+        &selected.id,
+        0,
+    )?)
+}
+
+#[test]
+fn official_metadata_agrees_with_the_distributed_originals() -> Result<()> {
+    let mut entries = Vec::new();
+    for sample in [Sample::Adx, Sample::Pez] {
+        let mut entry = describe(&Input::demo(sample))?;
+        entry.last_opened = None;
+        entries.push(entry);
+    }
+    let expected: Vec<Entry> = serde_json::from_str(include_str!("../../../official.json"))?;
+    assert_eq!(entries, expected);
+    Ok(())
+}
+
+#[test]
+fn temporary_previews_store_no_files_and_collecting_keeps_exact_bytes() -> Result<()> {
+    let root = tempdir()?;
+    let store = Store::new(root.path());
+    assert!(store.load()?.is_empty());
+    assert_eq!(root.path().read_dir()?.count(), 0);
+    let input = loose();
+    let entry = describe(&input)?;
+    let preview = store.change(&entry, |_| Ok(()))?;
+    assert!(!preview.managed && !preview.card.favorite);
+    assert_eq!(root.path().read_dir()?.count(), 1);
+    assert!(store.reopen(&preview).is_err());
+    let saved = store.collect(&preview, &input)?;
+    assert!(saved.card.favorite && saved.managed);
+    assert_eq!(store.collect(&preview, &input)?, saved);
+    assert_eq!(root.path().join("originals").read_dir()?.count(), 3);
+    let reopened = Store::new(root.path()).load()?;
+    assert_eq!(reopened, [saved]);
+    let read = store.reopen(&reopened[0])?;
+    assert_eq!(read.package()?, input.package()?);
+    assert_eq!(read.bytes, input.bytes);
+    assert_eq!(read.read(false)?.document(), input.read(false)?.document());
+    Ok(())
+}
+
+#[test]
+fn altered_originals_are_detected_and_never_overwritten() -> Result<()> {
+    let root = tempdir()?;
+    let store = Store::new(root.path());
+    let input = loose();
+    let entry = describe(&input)?;
+    let saved = store.collect(&entry, &input)?;
+    let hash = &entry.package.files[0].hash;
+    let file = root.path().join("originals").join(hash);
+    let corrupt = vec![0x7f; input.bytes.len()];
+    std::fs::write(&file, &corrupt)?;
+    assert!(store.reopen(&saved).is_err());
+    assert!(store.collect(&saved, &input).is_err());
+    assert_eq!(std::fs::read(&file)?, corrupt);
+    std::fs::remove_file(file)?;
+    assert!(store.reopen(&saved).is_err());
+    assert!(store.collect(&entry, &input)?.managed);
+    Ok(())
+}
+
+#[test]
+fn concurrent_windows_merge_history_bookmarks_and_collection_without_lost_updates() -> Result<()> {
+    let root = tempdir()?;
+    let first = Store::new(root.path());
+    let second = Store::new(root.path());
+    let input = loose();
+    let seed = describe(&input)?;
+    let mut marks = Bookmarks::new();
+    marks.add(0.35, "cue")?;
+    first.change(&seed, |entry| {
+        entry.set_bookmarks(&marks);
+        Ok(())
+    })?;
+    second.collect(&seed, &input)?;
+    first.change(&seed, |entry| {
+        entry.last_opened = Some(1300);
+        Ok(())
+    })?;
+    let loaded = second.load()?.remove(0);
+    assert_eq!(loaded.bookmarks()?, marks);
+    assert!(loaded.card.favorite && loaded.managed);
+    assert_eq!(loaded.last_opened, Some(1300));
+    let mut other = loose();
+    other.name = "another.txt".into();
+    second.change(&describe(&other)?, |_| Ok(()))?;
+    assert_eq!(first.load()?.len(), 2);
+    let kept = first.clear_recent()?;
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].last_opened, None);
+    assert_eq!(kept[0].bookmarks()?, marks);
+    assert!(second.reopen(&kept[0]).is_ok());
+    Ok(())
+}
+
+#[test]
+fn unexpected_databases_and_invalid_updates_cannot_replace_records() -> Result<()> {
+    let root = tempdir()?;
+    let store = Store::new(root.path());
+    let entry = describe(&loose())?;
+    store.change(&entry, |_| Ok(()))?;
+    assert!(
+        store
+            .change(&entry, |bad| {
+                bad.package.files[0].hash = "../somewhere".into();
+                Ok(())
+            })
+            .is_err()
+    );
+    assert_eq!(store.load()?, std::slice::from_ref(&entry));
+    let path = root.path().join("library.sqlite3");
+    rusqlite::Connection::open(&path)?.pragma_update(None, "user_version", 999)?;
+    let bytes = std::fs::read(&path)?;
+    assert!(store.load().is_err());
+    assert!(store.change(&entry, |_| Ok(())).is_err());
+    assert_eq!(std::fs::read(&path)?, bytes);
+    Ok(())
+}
+
+mod integration {
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    use anyhow::Context;
+    use clap::Parser;
+
+    use super::*;
+    use crate::Options;
+    use crate::library::{Command, Filter};
+    use crate::model::{Action, Model, Page};
+
+    fn load(root: &Path) -> Result<Model> {
+        let mut options = Options::try_parse_from(["urg-player", "--language", "en"])?;
+        options.data_dir = Some(root.to_owned());
+        Model::load(&options)
+    }
+
+    fn browse(model: &mut Model, command: Command) -> Result<()> {
+        model.apply(Action::Browse(command), false, None)
+    }
+
+    fn selected(model: &Model) -> Result<&Entry> {
+        model.library.active().context("missing catalog entry")
+    }
+
+    fn index(model: &Model, format: &str) -> Result<usize> {
+        model
+            .library
+            .entries
+            .iter()
+            .position(|e| e.card.format == format)
+            .context("entry missing")
+    }
+
+    fn drain(model: &mut Model) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while model.library.busy() {
+            model.poll();
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+    }
+
+    fn source(root: &Path) -> Result<PathBuf> {
+        let chart = root.join("maidata.txt");
+        std::fs::write(&chart, b"&title=Orbit\n&artist=Local\n&inote_5=(120){4}1,2,E\n")?;
+        Ok(chart)
+    }
+
+    #[test]
+    fn retain_explicitly_then_reopen_permanent_original_after_unstar_and_clear() -> Result<()> {
+        let temp = tempdir()?;
+        let root = temp.path().join("library");
+        let path = source(temp.path())?;
+        let mut first = load(&root)?;
+        first.open_paths(std::slice::from_ref(&path))?;
+        assert_eq!(selected(&first)?.card.title, "Orbit");
+        assert!(!root.join("originals").exists());
+        first.apply(Action::Mark, false, None)?;
+        first.apply(Action::Favorite, false, None)?;
+        assert!(first.library.writing());
+        drain(&mut first);
+        assert!(first.library.favorite());
+        assert!(selected(&first)?.managed);
+        first.apply(Action::Favorite, false, None)?;
+        assert!(!first.library.favorite());
+        assert_eq!(
+            std::fs::read(&path)?,
+            first.song.as_ref().context("song")?.input.bytes.as_ref()
+        );
+        first.apply(Action::Page(Page::Library), false, None)?;
+        browse(&mut first, Command::Confirm)?;
+        assert!(selected(&first)?.last_opened.is_some());
+        browse(&mut first, Command::Clear)?;
+        browse(&mut first, Command::Confirm)?;
+        assert!(selected(&first)?.last_opened.is_none());
+        drop(first);
+        let mut next = load(&root)?;
+        let card = index(&next, "simai")?;
+        assert!(!next.library.needs_files(card));
+        assert!(next.library.entries[card].last_opened.is_none());
+        browse(&mut next, Command::Pick(card, 0))?;
+        drain(&mut next);
+        assert_eq!(next.page, Page::Player);
+        assert_eq!(next.song.as_ref().context("song")?.player.bookmarks().list().len(), 1);
+        assert!(selected(&next)?.last_opened.is_some());
+        assert!(!next.library.favorite());
+        Ok(())
+    }
+
+    #[test]
+    fn reselect_requires_same_bytes_and_cleared_previews_do_not_resurrect() -> Result<()> {
+        let root = tempdir()?;
+        let path = source(root.path())?;
+        let mut first = load(root.path())?;
+        first.open_paths(std::slice::from_ref(&path))?;
+        let mut next = load(root.path())?;
+        let card = index(&next, "simai")?;
+        assert!(next.library.needs_files(card));
+        let other = root.path().join("other.txt");
+        std::fs::copy(&path, &other)?;
+        assert!(next.reselect(card, 0, &[other]).is_err());
+        assert_eq!(next.page, Page::Library);
+        next.reselect(card, 0, &[path])?;
+        assert_eq!(next.page, Page::Player);
+        next.library.clear_recent()?;
+        assert_eq!(load(root.path())?.library.entries.len(), 2);
+        next.apply(Action::Mark, false, None)?;
+        assert!(selected(&next)?.last_opened.is_none());
+        assert!(!root.path().join("originals").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn selecting_a_level_restores_its_own_marks_even_when_another_window_switched() -> Result<()> {
+        let root = tempdir()?;
+        let mut first = load(root.path())?;
+        let card = index(&first, "adx")?;
+        browse(&mut first, Command::Pick(card, 2))?;
+        let level = selected(&first)?.selected.clone();
+        let mut other = load(root.path())?;
+        let second = index(&other, "adx")?;
+        browse(&mut other, Command::Pick(second, 0))?;
+        first.apply(Action::Mark, false, None)?;
+        let mut latest = load(root.path())?;
+        let card = index(&latest, "adx")?;
+        let entry = &latest.library.entries[card];
+        assert_eq!(entry.selected, entry.ids[0]);
+        assert_eq!(entry.marks[&level].len(), 1);
+        assert!(entry.bookmarks()?.list().is_empty());
+        browse(&mut latest, Command::Pick(card, 2))?;
+        assert_eq!(latest.song.as_ref().context("song")?.player.bookmarks().list().len(), 1);
+        latest.apply(Action::Mark, false, None)?;
+        assert!(selected(&latest)?.marks.is_empty());
+        latest.apply(Action::Favorite, false, None)?;
+        assert!(latest.library.favorite());
+        assert!(!root.path().join("originals").exists());
+        latest.apply(Action::Page(Page::Library), false, None)?;
+        browse(&mut latest, Command::Filter)?;
+        assert_eq!(latest.library.browser.filter, Filter::Favorites);
+        assert_eq!(latest.library.browser.hits.len(), 1);
+        assert_eq!(latest.library.browser.hits[0].card, card);
+        Ok(())
+    }
+
+    #[test]
+    fn index_failure_does_not_destroy_the_existing_file_or_disable_preview() -> Result<()> {
+        let root = tempdir()?;
+        let db = root.path().join("library.sqlite3");
+        std::fs::write(&db, b"unrelated file")?;
+        let mut model = load(root.path())?;
+        assert!(model.library.issue);
+        model.open_paths(&[source(root.path())?])?;
+        model.apply(Action::Mark, false, None)?;
+        model.apply(Action::Favorite, false, None)?;
+        assert!(!model.library.favorite());
+        assert_eq!(model.page, Page::Player);
+        assert_eq!(std::fs::read(db)?, b"unrelated file");
+        Ok(())
+    }
+
+    #[test]
+    fn another_page_cancels_late_reopen_without_losing_the_saved_card() -> Result<()> {
+        let root = tempdir()?;
+        let mut first = load(root.path())?;
+        first.open_paths(&[source(root.path())?])?;
+        first.apply(Action::Favorite, false, None)?;
+        drain(&mut first);
+        let mut model = load(root.path())?;
+        let card = index(&model, "simai")?;
+        browse(&mut model, Command::Pick(card, 0))?;
+        model.apply(Action::Page(Page::Settings), false, None)?;
+        drain(&mut model);
+        assert_eq!(model.page, Page::Settings);
+        assert!(model.song.is_none());
+        assert!(model.library.entries[card].card.favorite);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_late_collection_result_keeps_newer_bookmarks_and_history() -> Result<()> {
+    let mut library = super::Library::load(&crate::profile::Profile::temporary())?;
+    let mut early = describe(&loose())?;
+    early.managed = true;
+    early.card.favorite = true;
+    let mut later = early.clone();
+    later.last_opened = Some(50);
+    later.managed = false;
+    later.card.favorite = false;
+    let mut marks = Bookmarks::new();
+    marks.add(0.25, "intro")?;
+    later.set_bookmarks(&marks);
+    library.active = Some(later.clone());
+    library.insert(later.clone());
+    library.saved(early);
+    later.card.favorite = true;
+    later.managed = true;
+    assert_eq!(library.active(), Some(&later));
+    assert!(library.entries.contains(&later));
+    Ok(())
+}

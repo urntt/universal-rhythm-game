@@ -29,11 +29,13 @@ desktop = [
     "dep:image",
     "dep:pollster",
     "dep:rfd",
+    "dep:rusqlite",
     "dep:symphonia",
     "dep:sys-locale",
     "dep:taffy",
     "dep:tempfile",
     "dep:urg-audio",
+    "dep:urg-library",
     "dep:urg-storage",
     "dep:wgpu",
     "dep:winit",
@@ -65,11 +67,13 @@ glyphon = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 pollster = { workspace = true, optional = true }
 rfd = { workspace = true, optional = true }
+rusqlite = { workspace = true, optional = true }
 symphonia = { workspace = true, optional = true }
 sys-locale = { workspace = true, optional = true }
 taffy = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 urg-audio = { workspace = true, optional = true }
+urg-library = { workspace = true, optional = true }
 urg-storage = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 winit = { workspace = true, optional = true }

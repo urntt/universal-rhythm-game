@@ -1,126 +1,12 @@
-//! Local library and preference controls.
+//! Desktop preference controls.
 
 use urg_audio::speed::Pitch as PitchMode;
 
 use super::*;
+use crate::Language as LanguageCode;
 use crate::model::OFFSET_LIMIT_MS;
-use crate::{Language as LanguageCode, Sample};
 
 impl Ui {
-    pub(super) fn library(&mut self, model: &Model, area: Rect) {
-        let c = self.colors;
-        let wide = area.w >= 760.0;
-        let tiny = area.h < 390.0;
-        let margin = if wide { 40.0 } else { 18.0 };
-        let width = (area.w - 2.0 * margin).min(if wide { 1060.0 } else { 510.0 });
-        let x = area.cx() - width * 0.5;
-        let mut y = area.y + if tiny { 4.0 } else { (area.h * 0.115).clamp(22.0, 96.0) };
-        if !tiny {
-            let heading = Rect::new(x, y, width, 42.0);
-            self.scene.label(
-                heading,
-                model.t("本地曲库", "Local library"),
-                29.0,
-                c.text,
-                800,
-                Align::Left,
-            );
-            y = heading.bottom() + 6.0;
-            let prompt = model.t(
-                "拖入谱包，或选择内置曲目开始预览。",
-                "Drop a chart here or choose a built-in song.",
-            );
-            self.scene
-                .label(Rect::new(x, y, width, 23.0), prompt, 14.0, c.muted, 500, Align::Left);
-            y += if wide { 34.0 } else { 26.0 };
-        }
-        let remaining = area.bottom() - y - if tiny { 8.0 } else { 16.0 };
-        let stacked = !wide && remaining >= 420.0;
-        let h = remaining.min(if wide {
-            400.0
-        } else if stacked {
-            590.0
-        } else {
-            300.0
-        });
-        let card = Rect::new(x, y, width, h);
-        self.scene.panel(card, 22.0, Paint::hex(c.surface));
-        self.scene.panel(card, 22.0, Paint::hex(c.muted).fade(0.14).stroke(1.0));
-        let pad = if wide { 26.0 } else { 14.0 };
-        let mut left = x + pad;
-        let mut top = y + pad;
-        if wide || stacked {
-            let span = if wide {
-                (h - 2.0 * pad).min(width * 0.37)
-            } else {
-                (h - 266.0).min(width - 2.0 * pad)
-            };
-            let cover_x = if wide { left } else { card.cx() - span * 0.5 };
-            let cover_y = if wide { card.cy() - span * 0.5 } else { top };
-            let art = Rect::new(cover_x, cover_y, span, span);
-            self.scene.picture(&model.sample_cover, art, 14.0, 1.0);
-            if wide {
-                left = art.right() + (width * 0.045).min(50.0);
-            } else {
-                top = art.bottom() + 14.0;
-            }
-        }
-        let w = card.right() - pad - left;
-        let room = card.bottom() - pad - top;
-        let row_h = ((room - 72.0) * 0.5).clamp(46.0, 82.0);
-        let label_h = if room >= 255.0 { 64.0 } else { 46.0 };
-        top += ((room - label_h - 2.0 * row_h - 26.0) * 0.5).max(0.0);
-        let song = Rect::new(left, top, w, label_h);
-        let brand = model.t("官方曲目", "BUILT IN");
-        self.scene
-            .label(song, "Unary", if wide { 38.0 } else { 27.0 }, c.text, 800, Align::Left);
-        let author = Rect::new(left + if wide { 131.0 } else { 94.0 }, top + 2.0, 64.0, label_h);
-        self.scene.label(author, "urntt", 16.0, c.muted, 500, Align::Left);
-        self.scene.label(song, brand, 11.0, c.accent, 750, Align::Right);
-        top = song.bottom() + if room >= 255.0 { 12.0 } else { 6.0 };
-        let choices = [
-            (
-                Sample::Adx,
-                Icon::Ring,
-                PINK,
-                model.t("圆环式", "Ring"),
-                "ADX   /   Re:Master 14",
-            ),
-            (
-                Sample::Pez,
-                Icon::Lines,
-                MINT,
-                model.t("下落式", "Falling"),
-                "PEZ   /   IN Lv.14",
-            ),
-        ];
-        for (which, icon, color, label, info) in choices {
-            let r = Rect::new(left, top, w, row_h);
-            self.scene.panel(r, 12.0, Paint::hex(c.raised));
-            let cx = left + if wide { 36.0 } else { 26.0 };
-            let size = if row_h < 60.0 { 15.0 } else { 19.0 };
-            self.scene.disc(cx, r.cy(), size, Paint::hex(color));
-            self.scene.icon(icon, cx, r.cy(), 19.0, INK);
-            let name = Rect::new(cx + size + 13.0, r.cy() - 23.0, w - 95.0, 25.0);
-            self.scene.label(name, label, 16.0, c.text, 700, Align::Left);
-            self.scene.label(
-                Rect {
-                    y: r.cy(),
-                    h: 21.0,
-                    ..name
-                },
-                info,
-                12.0,
-                c.muted,
-                500,
-                Align::Left,
-            );
-            self.scene.icon(Icon::Right, r.right() - 24.0, r.cy(), 19.0, c.text);
-            self.bind(r, Action::Sample(which));
-            top = r.bottom() + 10.0;
-        }
-    }
-
     pub(super) fn settings(&mut self, model: &mut Model, area: Rect) {
         use Setting::*;
         let c = self.colors;

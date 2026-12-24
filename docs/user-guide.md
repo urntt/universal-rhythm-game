@@ -1,6 +1,12 @@
 # URG 用户手册（User Guide）
 
+### 播放控制与设置
+
+
 ## 中文
+
+### Playback controls and settings
+
 
 中文 | [English](#english) | [项目首页](../README.md#中文)
 
@@ -8,7 +14,14 @@
 
 ## M3 桌面播放器原型
 
-按[开发指南](development/README.md#m3-桌面播放器)构建并启动 `urg-player`。曲库内置《Unary》的两套谱包。选择圆环式会停在 Re:Master 的 68.25 秒，按 `Home` 可回到开头。也可以把文件拖入窗口，或按 `Ctrl+O`（macOS 上用 `⌘+O`）一次选择一张谱面和配套文件，合计不超过 512 MiB。散装资源按选中的文件名关联，程序不搜索其他目录。
+按[开发指南](development/README.md#m3-桌面播放器)构建并启动 `urg-player`。曲库内置《Unary》的两套谱包。点 ADX 卡上的 Re:Master 14 会停在 68.25 秒，按 `Home` 可回到开头。也可以把文件拖入窗口，或按 `Ctrl+O`（macOS 上用 `⌘+O`）一次选择一张谱面和配套文件，合计不超过 512 MiB。散装资源按选中的文件名关联，程序不搜索其他目录。
+
+### 桌面曲库
+
+- 每份谱包一张卡。点击难度开始预览，重新打开相同文件会选回上次的难度。按 `Ctrl+F`（macOS 上用 `⌘+F`）搜索曲名、艺术家、来源、难度名或谱师。多个词用空格分隔。回车打开首个结果，`Esc` 退出输入。筛选和排序按钮可循环切换，按住 Shift 反向切换。搜索框右侧的叉号重置搜索、排序和筛选。
+- 临时预览只记索引、所选难度、最近记录和各难度的书签。重新选择原件时要带上同名、内容相同的配套文件。按播放器顶栏的爱心或 `Ctrl+D`（macOS 上用 `⌘+D`）收藏，程序才会按原格式保存所选文件。内置谱包直接使用随应用提供的原件。
+- 再按爱心取消收藏，已保存的副本仍可打开。清除最近记录需要再按一次确认，会保留收藏、原件和书签。索引位于数据目录中的 `library.sqlite3`，托管原件按内容摘要放在 `originals/`。若提示原件缺失或损坏，请用“打开文件”重选源文件。
+- 使用 `--temporary` 时，书签和记录只在当前窗口内有效，无法新增收藏。若启动时无法读取索引，播放器会保留旧文件并临时使用内存，检查目录权限或数据库版本后可重新启动。
 
 - **预览。** 空格播放或暂停，`D` 切换同包难度，`V` 切换圆环与下落视图。缺少对应布局时会显示“近似映射”。`F` 切换全屏，窗口失焦时暂停。关闭自动演示不会记录成绩。
 - **时间轴。** 拖动波形定位，`Z` 循环切换缩放倍率。按 `U` 在秒、拍、小节和帧之间切换，用左右键步进，`,` 和 `.` 每次移动一帧（1/60 秒）。按 `End` 停在结尾。依次在两处按 `L` 设置循环，再按一次取消。用 `B` 添加或移除书签，`Shift+B` 跳到下一处。
@@ -16,7 +29,7 @@
 - **界面。** 用 `Tab` 和 `Shift+Tab` 移动焦点，回车确认，`Esc` 退出全屏、清除焦点或返回。循环选择时可加按 Shift 或用鼠标右键反向调整。在设置和转换页，Tab 会滚动到屏外的控件。按左右键调整选中值，用滚轮或上下键滚动，`Home` 和 `End` 跳到页首和页尾。语言、明暗主题、帧率上限、垂直同步、性能显示和演示图层都可以调整。
 - **触摸。** 在同一按钮上轻触并松开即可执行操作。上下滑动设置和转换页，横向拖动滑块或轻触目标值。按住时间轴即可实时定位。操作期间只跟踪第一根手指。
 
-命令行可传入文件或用 `--demo adx`、`--demo pez` 打开内置谱包。用 `--chart` 指定难度 ID，`--view ring` 或 `--view lines` 选择视图，`--at` 指定歌曲秒数。`--snapshot` 后跟一个新 PNG 路径时只渲染一帧。可用 `--width`、`--height` 设置尺寸。若图形设备不可用，可尝试 `--software`，需要操作系统提供软件适配器。
+命令行可传入文件或用 `--demo adx`、`--demo pez` 打开内置谱包。用 `--chart` 指定难度 ID 覆盖上次的选择，`--view ring` 或 `--view lines` 选择视图，`--at` 指定歌曲秒数。`--snapshot` 后跟一个新 PNG 路径时只渲染一帧。可用 `--width`、`--height` 设置尺寸。若图形设备不可用，可尝试 `--software`，需要操作系统提供软件适配器。
 
 桌面端在上次调整约 0.35 秒后自动保存语言、主题、声音、偏移、播放倍率、流速、步进单位和显示选项。默认位置是系统本地应用数据目录下的 `UniversalRhythmGame/settings.json`。也可用 `--data-dir <目录>` 指定数据目录，`--portable` 使用程序旁的 `data/`，`--temporary` 不读取或写入本地配置。这三个选项互斥。`--light` 和 `--language` 只覆盖本次启动的主题和语言，之后在设置里手动更改对应选项才会保存。
 
@@ -741,7 +754,14 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 ## M3 desktop player prototype
 
-[Build and launch](development/README.md#m3-桌面播放器) `urg-player`. Both Unary packages are built in. The Ring entry opens Re:Master at 68.25 seconds. Press `Home` to return to the start. You can also drop files into the window or press `Ctrl+O` (`⌘+O` on macOS) to select one chart and its assets together, up to 512 MiB in total. Loose assets are matched by the selected filenames. The app does not search other directories.
+[Build and launch](development/README.md#m3-桌面播放器) `urg-player`. Both Unary packages are built in. Choose Re:Master 14 on the ADX card to start at 68.25 seconds. Press `Home` to return to the start. You can also drop files into the window or press `Ctrl+O` (`⌘+O` on macOS) to select one chart and its assets together, up to 512 MiB in total. Loose assets are matched by the selected filenames. The app does not search other directories.
+
+### Desktop library
+
+- Each package has one card. Choose a difficulty to preview it. Reopening the same files restores the last selection. Press `Ctrl+F` (`⌘+F` on macOS) to search titles, artists, sources, difficulty names and designers. Separate terms with spaces. Enter opens the first match. `Esc` ends text entry. Cycle through filters and sort orders with the buttons, holding Shift to go backwards. The cross in the search field resets search, sort and filters.
+- A temporary preview keeps only the index, selected difficulty, recent visit and per-difficulty bookmarks. When reselecting originals, include the same named files with the same contents. Choose the heart in the player header or press `Ctrl+D` (`⌘+D` on macOS) to add a favorite and keep the original files in their source format. Built-in charts use the copies shipped with the app.
+- Press the heart again to remove the favorite. Saved copies remain playable. Choose Clear recent and confirm to clear visits while keeping favorites, originals and bookmarks. The data folder contains the index in `library.sqlite3` and retained files under `originals/`, named by content digest. If an original is missing or damaged, use Open file to select the source again.
+- With `--temporary`, bookmarks and visits last only for the current window and you cannot add favorites. If the index cannot be read at startup, the player keeps the old file and runs in memory. Check permissions or the database version and restart.
 
 - **Preview.** Press Space to play or pause, `D` to change difficulty within a package and `V` to switch between ring and falling views. A generated layout is marked “Approximate”. Press `F` for fullscreen. Losing window focus pauses playback. Turning off the demo does not record scores.
 - **Timeline.** Drag the waveform to seek. Press `Z` to cycle zoom levels. Use `U` to select seconds, beats, bars or frames, then step with Left and Right. Each press of `,` or `.` steps one frame (1/60 second). `End` stops at the end. Press `L` twice to set a loop and again to clear it. Press `B` to add or remove a bookmark and `Shift+B` to jump to the next one.
@@ -749,7 +769,7 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 - **Interface.** Use `Tab` and `Shift+Tab` to move focus, Enter to confirm and `Esc` to leave fullscreen, clear focus or go back. Hold Shift or right-click to cycle choices in reverse. In Settings and Convert, Tab scrolls offscreen controls into view. Use Left and Right to adjust a value, the wheel or Up and Down to scroll, and `Home` or `End` to jump to the top or bottom. Settings include language, light and dark themes, frame cap, VSync, performance display and demo layers.
 - **Touch.** Tap and release on the same button to activate it. Swipe vertically in Settings and Convert, drag sliders horizontally or tap a value. Touch the timeline to scrub immediately. Only the first finger controls the gesture.
 
-Pass local files or use `--demo adx` or `--demo pez` for a built-in package. Use `--chart` to select a chart ID, `--view ring` or `--view lines` to select the layout and `--at` to set the initial song time in seconds. Pass `--snapshot` with a new PNG path to render one frame. Set the dimensions with `--width` and `--height`. If the graphics device is unavailable, try `--software` on a system with a software adapter.
+Pass local files or use `--demo adx` or `--demo pez` for a built-in package. Use `--chart` to override the last selection with a chart ID, `--view ring` or `--view lines` to select the layout and `--at` to set the initial song time in seconds. Pass `--snapshot` with a new PNG path to render one frame. Set the dimensions with `--width` and `--height`. If the graphics device is unavailable, try `--software` on a system with a software adapter.
 
 The desktop player saves language, theme, sound, offset, rate, note speed, step unit and display choices about 0.35 seconds after your last change. The default file is `UniversalRhythmGame/settings.json` in the system's local application data directory. Use `--data-dir <folder>` to select a data folder, `--portable` for `data/` alongside the executable, or `--temporary` to skip reading and writing a profile. These three options are mutually exclusive. `--light` and `--language` only override the current launch unless you then change the corresponding preference in Settings.
 

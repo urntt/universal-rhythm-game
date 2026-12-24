@@ -44,6 +44,9 @@ def manifest(groups):
 def assemble(bindings):
     """Use a fixed inventory. Never pick up unrelated local test files or old generated code."""
     shell = {name: read(HERE / "web" / name) for name in SHELL}
+    official = json.loads(read(HERE / "official.json"))
+    encoded = json.dumps(official, ensure_ascii=False, indent=4)
+    shell["official.mjs"] = f"export const official = {encoded};\n".encode()
     converter = {name: read(HERE / "web" / name) for name in CONVERTER}
     messages = json.loads(read(HERE / "diagnostics.zh-CN.json"))
     encoded = json.dumps(messages, ensure_ascii=False, indent=4)

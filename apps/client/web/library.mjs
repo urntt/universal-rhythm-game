@@ -1,5 +1,6 @@
 // Keep chart bytes only after explicit collection. Temporary previews retain just a recent-list entry.
 import { $, act, button, choice, el, notice, report, t } from "./ui.mjs";
+import { official } from "./official.mjs";
 
 const database = "urg-local-player";
 const tables = ["entries", "files"];
@@ -36,18 +37,13 @@ async function fingerprint(files) {
     return hash(new TextEncoder().encode(JSON.stringify(ids)));
 }
 
-const sample = (format, id, levels) => ({
-    key: "sample-" + format, sample: true, title: "Unary", artist: "urntt",
-    name: "Unary." + format, format, id, levels, last: 0, favorite: false,
-});
-
-const examples = [
-    sample("adx", "remaster", [
-        ["basic", "Basic 3"], ["advanced", "Advanced 7"], ["expert", "Expert 10+"],
-        ["master", "Master 13"], ["remaster", "Re:Master 14"],
-    ]),
-    sample("pez", "chart", [["chart", "IN Lv.14"]]),
-];
+// Retain the existing IndexedDB keys across upgrades. The picker and the desktop catalog share the metadata.
+const examples = official.map(({ card, ids, package: source, selected }) => ({
+    key: "sample-" + card.format, sample: true, title: card.title, artist: card.artist,
+    name: source.files[0].name, format: card.format, id: selected, last: 0, favorite: false,
+    designers: [...new Set(card.levels.map((item) => item.designer).filter(Boolean))],
+    levels: card.levels.map((level, i) => [ids[i], [level.name, level.level].filter(Boolean).join(" ") || ids[i]]),
+}));
 
 export async function example(format) {
     const item = examples.find((entry) => entry.format === format);
@@ -104,7 +100,8 @@ export class Library {
         };
         this.#entries.set(key, entry);
         this.#active = entry;
-        player.timeline.marks = entry.marks[info.id] ?? [];
+        player.timeline.marks = Object.hasOwn(entry.marks, info.id) && Array.isArray(entry.marks[info.id]) ?
+            entry.marks[info.id].filter(Number.isFinite) : [];
         $("favorite").setAttribute("aria-pressed", String(entry.favorite));
         await this.#store(entry);
     }

@@ -693,7 +693,10 @@ name = "urg-library"
 version = "0.1.0-alpha.1"
 dependencies = [
  "serde",
+ "serde_json",
+ "thiserror",
  "urg-gameplay",
+ "urg-playback",
  "urg-urc",
 ]
 

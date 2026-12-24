@@ -1,0 +1,236 @@
+//! Portable records for an offline library. A record contains metadata and digests, never file contents
+//! or host paths. Managed originals belong to the storage backend. Recent previews need no file copy.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+use urg_playback::{Bookmark, Bookmarks, SAME_BOOKMARK};
+use urg_urc::Document;
+use urg_urc::source::sha256_hex;
+
+use crate::Card;
+
+/// A chart or one explicitly selected attachment. The name is for matching assets, never a host path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct File {
+    /// Relative name as supplied to the reader.
+    pub name: String,
+    /// Byte count of the original.
+    pub bytes: u64,
+    /// SHA-256 of the unmodified bytes, in lowercase hex.
+    pub hash: String,
+}
+
+impl File {
+    /// Describe one original without retaining it.
+    pub fn describe(name: &str, contents: &[u8]) -> Self {
+        Self {
+            name: name.to_owned(),
+            bytes: contents.len() as u64,
+            hash: sha256_hex(contents),
+        }
+    }
+
+    /// Whether these are the exact bytes identified by this record.
+    pub fn matches(&self, contents: &[u8]) -> bool {
+        self.bytes == contents.len() as u64 && self.hash == sha256_hex(contents)
+    }
+
+    fn valid(&self) -> bool {
+        self.hash.len() == 64
+            && self
+                .hash
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+            && urg_urc::validate::check_relative_path(&self.name).is_ok()
+    }
+}
+
+/// A package in its original format, including sidecars for a loose chart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Package {
+    /// The first file is the chart. Subsequent entries are the explicitly selected media in name order.
+    pub files: Vec<File>,
+    /// Optional reader-specific level, distinct from the selected chart ID of a multi-level package.
+    pub selector: Option<String>,
+}
+
+/// Why a local record cannot be used. Do not replace a valid record with invalid imported data.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// A name, digest, file order or byte count is invalid.
+    #[error("invalid set of original files")]
+    Files,
+    /// Cannot serialize the package identity.
+    #[error("cannot encode the original file list")]
+    Identity(#[from] serde_json::Error),
+    /// A record does not match its files.
+    #[error("the library key does not match the package")]
+    Key,
+    /// A level was lost, duplicated or selected outside the package.
+    #[error("invalid library difficulty")]
+    Difficulty,
+    /// A bookmark refers to another package or is out of order.
+    #[error("invalid chart bookmarks")]
+    Bookmarks,
+}
+
+impl Package {
+    /// Preserve the chart's role and sort sidecars independently of the file picker's order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Files`] for missing, duplicate or invalid names, invalid digests or byte count overflow.
+    pub fn new(mut files: Vec<File>, selector: Option<String>) -> Result<Self, Error> {
+        if let Some((_, rest)) = files.split_first_mut() {
+            rest.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+        let package = Self { files, selector };
+        package.check()?;
+        Ok(package)
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        let (primary, rest) = self.files.split_first().ok_or(Error::Files)?;
+        if !self.files.iter().all(File::valid)
+            || rest.iter().any(|file| file.name == primary.name)
+            || rest.windows(2).any(|w| w[0].name >= w[1].name)
+            || self.bytes().is_none()
+        {
+            return Err(Error::Files);
+        }
+        Ok(())
+    }
+
+    /// Total size of all originals, or `None` if their sum overflows.
+    pub fn bytes(&self) -> Option<u64> {
+        self.files
+            .iter()
+            .try_fold(0_u64, |sum, file| sum.checked_add(file.bytes))
+    }
+
+    /// Stable identity for this set of named files. Hash the compact JSON array of name/digest pairs, as in
+    /// the web player. A reader-specific selector, when present, separates independent imports of the same file.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid package data or if the identity cannot be serialized.
+    pub fn key(&self) -> Result<String, Error> {
+        self.check()?;
+        let pairs: Vec<_> = self.files.iter().map(|file| (&file.name, &file.hash)).collect();
+        let bytes = match &self.selector {
+            None => serde_json::to_vec(&pairs)?,
+            Some(selector) => serde_json::to_vec(&(pairs, selector))?,
+        };
+        Ok(sha256_hex(&bytes))
+    }
+}
+
+/// The index data of one package, including per-difficulty bookmarks. A host may keep a record when the
+/// originals are missing, for example after restoring an index-only backup.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Entry {
+    /// Searchable metadata, including the package key and favorite flag.
+    pub card: Card,
+    /// The selected chart and all files necessary to reopen it.
+    pub package: Package,
+    /// The chart ID of each level, in the order of [`Card::levels`].
+    pub ids: Vec<String>,
+    /// Most recently selected difficulty.
+    pub selected: String,
+    /// Last successful preview in Unix milliseconds. Clearing history sets it to `None`.
+    pub last_opened: Option<i64>,
+    /// Whether the backend has retained the original bytes separately from the index.
+    pub managed: bool,
+    /// Named song positions by chart ID.
+    pub marks: BTreeMap<String, Vec<Bookmark>>,
+}
+
+impl Entry {
+    /// Index a successful preview without implicitly importing the files.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the package or selected difficulty is invalid.
+    pub fn opened(
+        package: Package,
+        document: &Document,
+        format: &str,
+        source: &str,
+        selected: &str,
+        now: i64,
+    ) -> Result<Self, Error> {
+        let key = package.key()?;
+        let mut card = Card::of(&key, document, format, now);
+        if card.title.trim().is_empty() {
+            card.title.clone_from(&package.files[0].name);
+        }
+        card.source = source.to_owned();
+        let entry = Self {
+            card,
+            package,
+            ids: document.charts.iter().map(|chart| chart.id.clone()).collect(),
+            selected: selected.to_owned(),
+            last_opened: Some(now),
+            managed: false,
+            marks: BTreeMap::new(),
+        };
+        entry.check()?;
+        Ok(entry)
+    }
+
+    /// Validate an index entry before trusting names or using the selected difficulty.
+    ///
+    /// # Errors
+    ///
+    /// Reports malformed files, identity mismatches, invalid level IDs and inconsistent bookmarks.
+    pub fn check(&self) -> Result<(), Error> {
+        if self.package.key()? != self.card.id {
+            return Err(Error::Key);
+        }
+        let ids: BTreeSet<_> = self.ids.iter().map(String::as_str).collect();
+        if ids.len() != self.card.levels.len() || ids.len() != self.ids.len() || !ids.contains(self.selected.as_str()) {
+            return Err(Error::Difficulty);
+        }
+        for (id, marks) in &self.marks {
+            if !ids.contains(id.as_str())
+                || marks.iter().any(|mark| !mark.position.is_finite())
+                || marks.windows(2).any(|w| w[1].position - w[0].position <= SAME_BOOKMARK)
+            {
+                return Err(Error::Bookmarks);
+            }
+        }
+        Ok(())
+    }
+
+    /// Select the previously active difficulty's bookmarks.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Bookmarks`] if any position is non-finite.
+    pub fn bookmarks(&self) -> Result<Bookmarks, Error> {
+        Bookmarks::from_list(self.marks.get(&self.selected).into_iter().flatten().cloned())
+            .map_err(|_| Error::Bookmarks)
+    }
+
+    /// Save bookmarks only for the selected difficulty, keeping the others unchanged.
+    pub fn set_bookmarks(&mut self, bookmarks: &Bookmarks) {
+        if bookmarks.list().is_empty() {
+            self.marks.remove(&self.selected);
+        } else {
+            self.marks.insert(self.selected.clone(), bookmarks.list().to_vec());
+        }
+    }
+
+    /// Forget the visit. Returns whether the index should retain this record for another reason.
+    pub fn clear_recent(&mut self) -> bool {
+        self.last_opened = None;
+        self.managed || self.card.favorite || self.marks.values().any(|marks| !marks.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -8,6 +8,7 @@
 apps/client (urg-client)
  ├── crates/wasm (urg-wasm)
  ├── crates/formats/pez、crates/formats/simai
+ ├── desktop 功能使用 crates/audio、crates/library、crates/storage
  └── crates/converter、crates/core、crates/gameplay、crates/playback、crates/renderer、crates/urc
 
 apps/cli (urg-cli)
@@ -42,7 +43,7 @@ crates/editor (urg-editor)：制谱核心，依赖 crates/urc
 crates/playback (urg-playback)：播放控制、时间轴与音符时间，依赖 crates/audio 和 crates/urc
 crates/gameplay (urg-gameplay)：判定与计分，依赖 crates/audio、crates/playback 和 crates/urc
 crates/analyzer (urg-analyzer)：谱面分析，依赖 crates/playback 和 crates/urc
-crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay 和 crates/urc
+crates/library (urg-library)：曲库检索与选曲，依赖 crates/gameplay、crates/playback 和 crates/urc
 crates/input (urg-input)：键盘绑定、界面快捷键与手势，不依赖其他包
 crates/renderer (urg-renderer)：图形渲染，目前是判定线谱面在某一时刻画出的判定线与音符，依赖 crates/playback 和 crates/urc
 crates/video (urg-video)：视频播放策略，目前是背景视频跟随音频时钟的取帧规则，不依赖其他包
@@ -282,6 +283,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 ### urg-library
 
+[`local`](../../crates/library/src/local.rs) 描述无主机路径的本地记录。谱包用主文件和随后按 UTF-8 字节顺序排列的配套文件标识。逐个计算原始内容的 SHA-256，按文件名和摘要组成紧凑 JSON 数组，附带可选的读取器难度参数，再计算整个数组的 SHA-256。选择窗口中文件顺序的变化不影响身份。保留原始文件长度，拒绝重复文件名、无效路径、摘要、难度和书签。每个包有一个上次选择的难度，书签按难度 ID 分开。
+
 曲库的检索、筛选、排序和随机选曲（D128），对应 VISION 的[曲库与选曲](../../VISION.md#曲库与选曲)。曲库按谱包组织：`Card` 是一个谱包，记下宿主给的 ID、曲名、曲师、来源、格式、文件夹、标签、是否收藏、添加时间和包内各难度；`Level` 记下内容哈希、难度名、等级原文、定数、颜色、谱师、原生玩法、BPM 范围和长度。`Card::of` 从文档生成卡片，定数和颜色取谱面自己的 `constant` 和 `color`（D274）；谱面没写定数而等级是普通数字（如 `13.7`）时直接当作定数，`13+` 这类写法的定数由宿主补上。`Query` 组合文字搜索（每个词都要出现在曲名、曲师、来源、标签、难度名或谱师中，不分大小写，全角字母数字按半角算，片假名和半角片假名按平假名算（D361、D370）；按名称排序时也这样比较）、谱包条件（来源、格式、文件夹、全部标签、只看收藏、只看给定 ID 的谱包）和难度条件（原生玩法、定数范围、未达到的进度 `Goal`：未游玩、未通关、未 FC、未 AP），以及排序方式和方向；查询能整体存成 JSON，即筛选预设。`search(cards, history, query)` 返回找到的谱包和其中通过难度条件的难度，按难度排序时取通过条件的难度中排在最前的值，没有值的谱包（如从未游玩，或按曲名、曲师、谱师排序时没写曲名、曲师，或通过条件的难度都没写谱师，D338）不论升降序都排最后，同值按曲名再按曲库顺序，没有曲名的排在后面；按名字排序和同值比较曲名时忽略名字前后的空白（D353）。进度 `Progress` 从游玩历史现算：游玩次数和最近游玩时间计入所有记录，通关、FC、AP 和最佳成绩只看计入个人最佳的记录，只选一种玩法时只看这种玩法的记录。`pick(hits, seed)` 按种子随机选一张，相同种子在各平台结果相同。曲单由宿主存为谱包 ID 的有序列表（D134）：查询的 `cards` 只留下这些谱包，排序方式 `Listed` 按列表顺序排。`level_to_open(card, hit, last)` 在点开曲目卡时选难度：上次在这张卡选过的难度仍通过筛选时打开它，否则打开第一个，对应 VISION“应用记住上次选择”；`position(cards, hits, id)` 给出谱包在结果中的位置，返回曲库时用它滚动到原来选中的谱包或算出所在页。
 
 `browse` 模块对应[曲库视图与浏览方式](../../VISION.md#曲库视图与浏览方式)（D173）。`Settings` 保存视图（列表、网格、紧凑、表格，默认列表）、分页方式（连续滚动或分页，默认连续滚动）、每页数量（默认 50，可设 10～500）和表格列（默认曲名、曲师、难度、BPM、时长、最佳成绩），`check` 报告超出范围的每页数量、空的表格列和重复的列。`Metrics` 给出各视图的行高和网格的卡片宽度，宿主可以覆盖。`per_row` 算网格每行几张，其他视图每行一张；`window` 是虚拟列表，只返回可见范围前后各多 2 行（`OVERSCAN_ROWS`）的卡片，范围的起止都不超过结果数（D354）；`page_count` 和 `page_cards` 处理分页。离开曲库时宿主保存 `Place`（页码和滚动位置），返回时 `restore` 结合选中卡片在新结果中的位置（`position`）给出页码和滚动位置：选中的卡片仍可见时保持原位，不可见时滚动最少的距离让它露出来，分页模式下跳到它所在的页；找不到时保持原位并限制在新结果的范围内。
@@ -407,6 +410,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 ### urg-client
 
 桌面端 [`profile`](../../apps/client/src/desktop/profile.rs) 以版本化 JSON 保存本地设置。启动时只读取普通文件，限制 64 KiB，校验可选值、索引、音量和偏移。文件损坏、字段未知或版本不兼容时保留原件。界面更改延迟 350 ms 合并写入，后台写线程取得独占锁后复核先前读取的完整内容，在同目录同步临时文件后替换。关闭窗口时等待写入并补写最后一次修改。启动参数对语言和主题的覆盖仅在本次会话生效。
+
+桌面[曲库](../../apps/client/src/desktop/library.rs)将内置卡和 SQLite 索引合并，使用 `urg_library::search`，只在输入或条目改变时重新检索。两端从 [official.json](../../apps/client/official.json) 读取《Unary》元数据，测试按实物复核。窗口的命中区域、文字、图像和几何绘制使用相同的滚动视口。索引由应用 ID 和版本标识，每次修改都在写事务内重新读取当前记录，书签按位置合并。后台保存原件先校验再无覆盖落盘，最后更新收藏标志。重新打开时核对长度和摘要，不使用谱面中的路径访问主机文件。
 
 [`urg-player`](../../apps/client/src/desktop) 用 winit 和 Taffy 管理原生窗口和布局，`model` 统一处理控件和快捷键。曲绘与音乐只从内置或明确选中的文件读取。未选择音乐时仍可拖动或自动预览。波形计算支持在换谱时取消。
 

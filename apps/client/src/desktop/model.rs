@@ -14,6 +14,7 @@ use urg_playback::{SAME_BOOKMARK, Unit};
 use urg_urc::PlayfieldKind;
 
 use crate::convert::{Command, Studio};
+use crate::library::{Command as Browse, Event as LibraryEvent, Library};
 use crate::profile::Profile;
 use crate::song::{Input, Song, sample_cover};
 use crate::{Field, Language, Options, Sample};
@@ -51,7 +52,8 @@ pub enum Action {
     Page(Page),
     Convert(Command),
     Open,
-    Sample(Sample),
+    Browse(Browse),
+    Favorite,
     Toggle,
     Start,
     End,
@@ -146,6 +148,7 @@ impl Settings {
 
 pub struct Model {
     pub profile: Profile,
+    pub library: Library,
     pub song: Option<Song>,
     pub settings: Settings,
     pub page: Page,
@@ -180,6 +183,7 @@ impl Model {
         settings.language = options.language.unwrap_or(settings.language);
         settings.light |= options.light;
         let mut model = Self {
+            library: Library::load(&profile)?,
             profile,
             song: None,
             settings,
@@ -223,6 +227,12 @@ impl Model {
         }
         if let Some(field) = options.view {
             model.song.as_mut().context("a view requires a chart")?.switch(field)?;
+        }
+        if model.library.issue {
+            model.tell(model.t(
+                "无法读取曲库，已保留原文件，本次只在内存中记录",
+                "Cannot load the library. Keeping the original and using memory for this session.",
+            ));
         }
         if let Some(issue) = model.profile.issue() {
             model.tell(issue.message(model.settings.language));
@@ -281,6 +291,8 @@ impl Model {
     }
 
     fn open(&mut self, input: Input, id: Option<&str>, at: Option<f64>) -> Result<()> {
+        let package = self.library.identify(&input)?;
+        let id = id.or_else(|| self.library.preferred(&package));
         let featured = input.sample == Some(Sample::Adx) && id.is_none_or(|id| id == "remaster");
         let id = id.or(featured.then_some("remaster"));
         let mut song = Song::open(input, id, self.scan_sync)?;
@@ -303,12 +315,41 @@ impl Model {
                 "Music missing. Silent preview is available.",
             ));
         }
+        if self.library.visit(&mut song, package).is_err() {
+            self.tell(self.t(
+                "最近记录未保存，请检查曲库权限或关闭其他写入窗口",
+                "Recent item not saved. Check permissions or close other writers.",
+            ));
+        }
         self.song = Some(song);
         Ok(())
     }
 
     pub fn poll(&mut self) -> bool {
         let mut changed = self.studio.poll();
+        let writing = self.library.writing();
+        if let Some(result) = self.library.poll() {
+            changed = true;
+            match result {
+                Ok(LibraryEvent::Saved(entry)) => {
+                    self.library.saved(*entry);
+                    self.tell(self.t("已收藏，保留原始文件", "Added to favorites with the original files."));
+                }
+                Ok(LibraryEvent::Loaded(input, id)) => {
+                    if self.open(input, Some(&id), None).is_err() {
+                        self.tell(self.t("无法预览，请重新选择谱面", "Preview failed. Choose the chart again."));
+                    }
+                }
+                Err(_) if writing => self.tell(self.t(
+                    "未收藏，请检查存储空间、权限或原件完整性",
+                    "Could not save. Check space, permissions and file integrity.",
+                )),
+                Err(_) => self.tell(self.t(
+                    "原件缺失或损坏，请重新选择原始文件",
+                    "Original missing or damaged. Choose the original files again.",
+                )),
+            }
+        }
         if self.notice.as_ref().is_some_and(|(_, until)| self.clock() >= *until) {
             self.notice = None;
             changed = true;
@@ -404,6 +445,69 @@ impl Model {
         }
     }
 
+    pub fn reselect(&mut self, card: usize, level: usize, files: &[PathBuf]) -> Result<()> {
+        let (entry, id) = self.library.pick(card, level)?;
+        let input = Input::selected(files)?;
+        anyhow::ensure!(
+            input.package()? == entry.package,
+            self.t(
+                "请选择原谱面和相同的媒体文件",
+                "Select the original chart and the same media files."
+            )
+        );
+        self.open(input, Some(&id), None)
+    }
+
+    fn browse(&mut self, command: Browse, reverse: bool) -> Result<()> {
+        match command {
+            Browse::Pick(card, level) => {
+                let (entry, id) = self.library.pick(card, level)?;
+                if let Some(sample) = self.library.sample(&entry.card.id) {
+                    self.open(Input::demo(sample), Some(&id), None)?;
+                } else if let Some(song) = &self.song
+                    && self
+                        .library
+                        .active()
+                        .is_some_and(|active| active.card.id == entry.card.id)
+                {
+                    self.open(song.input.clone(), Some(&id), None)?;
+                } else {
+                    self.library.reopen(card, level)?;
+                }
+            }
+            Browse::Confirm if self.library.browser.confirming => {
+                self.library.clear_recent()?;
+                self.tell(self.t(
+                    "已清除最近记录，收藏和书签已保留",
+                    "History cleared. Favorites and bookmarks kept.",
+                ));
+            }
+            _ => self.library.browser.control(command, reverse, &self.library.entries),
+        }
+        Ok(())
+    }
+
+    fn favorite(&mut self) -> Result<()> {
+        let Some(song) = &self.song else { return Ok(()) };
+        if self.library.temporary() && !self.library.favorite() {
+            self.tell(self.t(
+                "本次未启用曲库存储，无法收藏",
+                "Enable local library storage before saving favorites.",
+            ));
+            return Ok(());
+        }
+        self.library.toggle(&song.input)?;
+        let message = if self.library.writing() {
+            self.t("正在保存原始文件…", "Saving original files…")
+        } else if self.library.favorite() {
+            self.t("已收藏", "Added to favorites.")
+        } else {
+            self.t("已取消收藏，原件已保留", "Removed from favorites. Originals kept.")
+        };
+        self.tell(message);
+        Ok(())
+    }
+
     pub fn apply(&mut self, action: Action, reverse: bool, fraction: Option<f64>) -> Result<()> {
         let before = self.settings;
         let result = self.perform(action, reverse, fraction);
@@ -416,7 +520,8 @@ impl Model {
     fn perform(&mut self, action: Action, reverse: bool, fraction: Option<f64>) -> Result<()> {
         match action {
             Action::Convert(command) => return self.convert(command, reverse),
-            Action::Sample(which) => return self.open(Input::demo(which), None, None),
+            Action::Browse(command) => return self.browse(command, reverse),
+            Action::Favorite => return self.favorite(),
             Action::Page(mut page) => {
                 if page == Page::Player && self.song.is_none() {
                     page = Page::Library;
@@ -427,6 +532,8 @@ impl Model {
                 if page == Page::Convert && self.studio.input.is_none() && self.song.is_some() {
                     self.convert(Command::Current, false)?;
                 }
+                self.library.browser.blur();
+                self.library.cancel_open();
                 self.page = page;
                 self.settings_scroll = 0.0;
                 return Ok(());
@@ -506,8 +613,17 @@ impl Model {
                 }
             }
             Action::Mark => {
-                if player.bookmarks_mut().remove_near(position, SAME_BOOKMARK).is_none() {
-                    player.bookmarks_mut().add(position, "")?;
+                let remove = player
+                    .bookmarks()
+                    .list()
+                    .iter()
+                    .any(|mark| (mark.position - position).abs() <= SAME_BOOKMARK);
+                match self.library.mark(position, remove) {
+                    Ok(marks) => *player.bookmarks_mut() = marks,
+                    Err(_) => self.tell(self.t(
+                        "未能保存书签，请检查曲库权限后重试",
+                        "Bookmark not saved. Check library permissions and try again.",
+                    )),
                 }
                 return Ok(());
             }
@@ -570,6 +686,7 @@ impl Model {
                 &mut self.studio.scroll
             }
             Page::Settings => &mut self.settings_scroll,
+            Page::Library => &mut self.library.browser.scroll,
             _ => return false,
         };
         *scroll = (*scroll + delta).clamp(0.0, limit);

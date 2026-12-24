@@ -59,6 +59,7 @@
 pub mod browse;
 pub mod identity;
 pub mod imports;
+pub mod local;
 pub mod migration;
 pub mod select;
 

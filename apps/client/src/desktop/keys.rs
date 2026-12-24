@@ -4,6 +4,7 @@ use winit::keyboard::{KeyCode, ModifiersState};
 
 use crate::Field;
 use crate::convert::Command;
+use crate::library::Command as Browse;
 use crate::model::{Action, Page};
 
 pub fn shortcut(
@@ -21,12 +22,21 @@ pub fn shortcut(
         return None;
     }
     if modifiers.control_key() || modifiers.super_key() {
-        return (!repeat && code == KeyO).then_some((Action::Open, false));
+        return match (code, page, repeat) {
+            (KeyO, _, false) => Some((Action::Open, false)),
+            (KeyF, Page::Library, false) => Some((Action::Browse(Browse::Search), false)),
+            (KeyD, Page::Player, false) => Some((Action::Favorite, false)),
+            _ => None,
+        };
     }
     if matches!(code, ArrowLeft | ArrowRight)
         && matches!(
             focus,
-            Some(Action::Adjust(_) | Action::Convert(Command::Change(_) | Command::Browse(_)))
+            Some(
+                Action::Adjust(_)
+                    | Action::Convert(Command::Change(_) | Command::Browse(_))
+                    | Action::Browse(Browse::Filter | Browse::Order)
+            )
         )
     {
         return Some((focus?, code == ArrowLeft));

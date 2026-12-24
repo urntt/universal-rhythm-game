@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use urg_urc::PlayfieldKind;
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
+use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
@@ -19,6 +19,7 @@ use self::finger::{Event, Finger};
 use crate::convert::Command;
 use crate::gpu::Screen;
 use crate::keys;
+use crate::library::Command as Browse;
 use crate::model::{Action, Model, Page, Setting};
 use crate::ui::{Hit, Ui};
 
@@ -134,10 +135,23 @@ impl App {
             now + Duration::from_secs_f64(1.0 / f64::from(fps))
         };
         self.ui.render(&mut self.model, [size.width, size.height])?;
+        if self.model.library.browser.editing
+            && let Some(hit) = self
+                .ui
+                .hits
+                .iter()
+                .find(|hit| hit.action == Action::Browse(Browse::Search))
+        {
+            let r = hit.area;
+            screen
+                .window
+                .set_ime_cursor_area(LogicalPosition::new(r.x + 42.0, r.y), LogicalSize::new(r.w - 42.0, r.h));
+        }
         screen.draw(&self.ui.scene)
     }
 
     fn selected(&mut self, files: &[PathBuf]) {
+        self.blur_search();
         if let Err(error) = self.model.open_paths(files) {
             let title = self
                 .model
@@ -159,7 +173,20 @@ impl App {
 
     fn dispatch(&mut self, action: Action, reverse: bool, fraction: Option<f64>) {
         let page = self.model.page;
+        if !matches!(action, Action::Browse(Browse::Confirm)) {
+            self.blur_search();
+        }
         match action {
+            Action::Browse(Browse::Pick(card, level)) if self.model.library.needs_files(card) => {
+                let title = self
+                    .model
+                    .t("选择原谱面及相同的媒体", "Select the original chart and its media");
+                if let Some(files) = rfd::FileDialog::new().set_title(title).pick_files()
+                    && let Err(error) = self.model.reselect(card, level, &files)
+                {
+                    self.model.tell(format!("{title} · {error}"));
+                }
+            }
             Action::Open => {
                 self.model.pause();
                 let title = self.model.t("选择一份谱面及其媒体", "Choose a chart and its media");
@@ -201,6 +228,12 @@ impl App {
                 }
             }
         }
+        if self.model.library.browser.editing {
+            self.ui.focus = Some(Action::Browse(Browse::Search));
+            if let Some(screen) = &self.screen {
+                screen.window.set_ime_allowed(true);
+            }
+        }
         if page != self.model.page {
             self.ui.focus = None;
             self.cancel_input();
@@ -217,6 +250,77 @@ impl App {
         }
     }
 
+    fn blur_search(&mut self) {
+        if self.model.library.browser.editing
+            && let Some(screen) = &self.screen
+        {
+            screen.window.set_ime_allowed(false);
+        }
+        self.model.library.browser.blur();
+    }
+
+    fn ime(&mut self, event: Ime) {
+        let library = &mut self.model.library;
+        if !library.browser.editing {
+            return;
+        }
+        match event {
+            Ime::Preedit(text, _) => library.browser.preedit(&text),
+            Ime::Commit(text) => library.browser.type_text(Some(&text), &library.entries),
+            Ime::Disabled => library.browser.preedit(""),
+            Ime::Enabled => return,
+        }
+        self.redraw();
+    }
+
+    fn keyboard(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
+        let library = &mut self.model.library;
+        if !library.browser.editing {
+            self.key(code, repeat);
+            return;
+        }
+        if !library.browser.composing.is_empty() {
+            // While composing, Enter, Space and Backspace belong to the input method.
+            return;
+        }
+        let modifier = self.modifiers.control_key() || self.modifiers.super_key();
+        match code {
+            KeyCode::Tab => {
+                self.blur_search();
+                self.ui.focus = Some(Action::Browse(Browse::Search));
+                self.key(code, repeat);
+            }
+            KeyCode::Escape => {
+                self.blur_search();
+                self.ui.focus = None;
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter if !repeat => {
+                let first = library
+                    .browser
+                    .hits
+                    .first()
+                    .map(|hit| Browse::Pick(hit.card, library.preferred_level(hit)));
+                if let Some(action) = first {
+                    self.dispatch(Action::Browse(action), false, None);
+                }
+            }
+            KeyCode::Backspace => {
+                if modifier {
+                    library.browser.text.clear();
+                }
+                library.browser.type_text(None, &library.entries);
+            }
+            KeyCode::KeyO if modifier => self.key(code, repeat),
+            _ if !modifier && !self.modifiers.alt_key() => {
+                if let Some(text) = text {
+                    library.browser.type_text(Some(text), &library.entries);
+                }
+            }
+            _ => return,
+        }
+        self.redraw();
+    }
+
     fn key(&mut self, code: KeyCode, repeat: bool) {
         if self.finger.is_some() {
             self.cancel_input();
@@ -228,7 +332,10 @@ impl App {
                 self.redraw();
             }
             KeyCode::Escape => {
-                if self.screen.as_ref().is_some_and(|s| s.window.fullscreen().is_some()) {
+                if self.model.library.browser.confirming {
+                    self.blur_search();
+                    self.redraw();
+                } else if self.screen.as_ref().is_some_and(|s| s.window.fullscreen().is_some()) {
                     self.fullscreen();
                 } else if self.ui.focus.take().is_some() {
                     self.redraw();
@@ -315,6 +422,7 @@ impl App {
             self.drag = value.map(|_| hit);
             self.dispatch(hit.action, reverse, value);
         } else {
+            self.blur_search();
             self.redraw();
         }
     }
@@ -327,6 +435,7 @@ impl App {
     }
 
     fn interrupted(&mut self) {
+        self.blur_search();
         self.model.pause();
         self.modifiers = ModifiersState::empty();
         self.cancel_input();
@@ -353,7 +462,7 @@ impl ApplicationHandler for App {
             return;
         };
         match event {
-            WindowEvent::CloseRequested if self.model.studio.writing() => {
+            WindowEvent::CloseRequested if self.model.studio.writing() || self.model.library.writing() => {
                 self.model
                     .tell(self.model.t("写入完成后再关闭", "Finish saving before closing."));
                 self.redraw();
@@ -374,6 +483,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
+            WindowEvent::Ime(event) => self.ime(event),
             WindowEvent::KeyboardInput {
                 event,
                 is_synthetic: false,
@@ -382,7 +492,7 @@ impl ApplicationHandler for App {
                 if event.state.is_pressed()
                     && let PhysicalKey::Code(code) = event.physical_key
                 {
-                    self.key(code, event.repeat);
+                    self.keyboard(code, event.text.as_deref(), event.repeat);
                 }
             }
             WindowEvent::CursorMoved { position, .. } if self.finger.is_none() => self.pointer(position),
@@ -441,7 +551,12 @@ impl ApplicationHandler for App {
                 self.redraw();
             }
         }
+        let page = self.model.page;
         if self.model.poll() {
+            if page != self.model.page {
+                self.ui.focus = None;
+                self.cancel_input();
+            }
             self.redraw();
         }
         let mut wake = self.dropped;
@@ -449,7 +564,10 @@ impl ApplicationHandler for App {
         if let Some(time) = self.model.profile.wake() {
             before(time);
         }
-        if self.model.studio.task().is_some() || self.model.song.as_ref().is_some_and(|s| s.scanning()) {
+        if self.model.studio.task().is_some()
+            || self.model.library.busy()
+            || self.model.song.as_ref().is_some_and(|s| s.scanning())
+        {
             before(now + WORKER_POLL);
         }
         if let Some((_, until)) = self.model.notice {

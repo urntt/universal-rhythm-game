@@ -257,7 +257,7 @@ impl Painter {
             ratio.min(1.0),
             (1.0 / ratio).min(1.0),
         ];
-        self.art(index, instance, None);
+        self.art(index, instance, picture.clip);
     }
 
     pub fn prepare(
@@ -276,14 +276,14 @@ impl Painter {
         for layer in &scene.layers {
             let first = self.count();
             match layer {
-                Layer::Shapes(range) => {
+                Layer::Shapes(range, clip) => {
                     let data = scene.shapes.data();
                     self.data
                         .extend_from_slice(&data[range.start * STRIDE..range.end * STRIDE]);
                     self.draws.push(Draw {
                         range: first..self.count(),
                         art: None,
-                        clip: None,
+                        clip: *clip,
                     });
                 }
                 Layer::Picture(picture) => self.photo(device, queue, picture),

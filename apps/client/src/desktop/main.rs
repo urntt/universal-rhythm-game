@@ -6,6 +6,7 @@ mod font;
 mod gpu;
 mod icon;
 mod keys;
+mod library;
 mod model;
 mod profile;
 mod scene;

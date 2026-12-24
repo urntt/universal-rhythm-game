@@ -180,6 +180,14 @@ impl Profile {
         profile
     }
 
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
+    }
+
+    pub fn read_only(&self) -> bool {
+        self.read_only
+    }
+
     pub fn settings(&self) -> Settings {
         self.saved
     }

@@ -19,7 +19,7 @@ use crate::{Field, Sample};
 const ADX: &[u8] = include_bytes!("../../../../assets/songs/unary/Unary.adx");
 const PEZ: &[u8] = include_bytes!("../../../../assets/songs/unary/Unary.pez");
 const COVER: &[u8] = include_bytes!("../../../../assets/songs/unary/cover.png");
-const MAX_OPEN_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_OPEN_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct Input {
@@ -99,7 +99,10 @@ impl Input {
             Chart::read_as_written(&self.bytes, self.format, self.level.as_deref(), true)?
         };
         let mut picked = PickedFiles::default();
-        for (name, bytes) in &self.attachments {
+        // Assign loose resources in the same stable order before and after collection.
+        let mut sidecars: Vec<_> = self.attachments.iter().collect();
+        sidecars.sort_by(|a, b| a.0.cmp(&b.0));
+        for (name, bytes) in sidecars {
             picked.attach(&mut chart, name, bytes.to_vec())?;
         }
         Ok(chart)

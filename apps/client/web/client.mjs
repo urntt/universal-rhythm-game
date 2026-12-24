@@ -44,12 +44,33 @@ export class Client {
     }
 }
 
+// Compare by Unicode scalar value, the order of Rust UTF-8 strings. Locale order and UTF-16 code units can
+// disagree between hosts, changing resource order when a loose chart is reopened from a collection.
+function compareName(a, b) {
+    const left = Array.from(a.name);
+    const right = Array.from(b.name);
+    for (let i = 0; i < Math.min(left.length, right.length); i++) {
+        const difference = left[i].codePointAt(0) - right[i].codePointAt(0);
+        if (difference) return difference;
+    }
+    return left.length - right.length;
+}
+
 export async function localFiles(files) {
     const list = [...files];
-    const chart = list.find((file) => /\.(?:urc|adx|pez|pbc|ma2|pec|json|rpe|simai|txt)$/i.test(file.name));
-    if (chart) list.unshift(...list.splice(list.indexOf(chart), 1));
-    if (!list.length) throw Error("No file selected");
-    return Promise.all(list.map(async (file) => ({
+    const charts = list.filter((file) => /\.(?:urc|adx|pez|zip|pbc|ma2|pec|json|rpe|pgr|simai|txt)$/i.test(file.name));
+    if (list.length !== 1 && charts.length !== 1) {
+        throw Error(t("请选择一张谱面及其媒体文件", "Choose one chart and its media files."));
+    }
+    if (new Set(list.map((file) => file.name)).size !== list.length) {
+        throw Error(t("选择的文件有重名，请去掉重复项", "Remove duplicate file names and try again."));
+    }
+    if (list.reduce((sum, file) => sum + file.size, 0) > 512 * 1024 * 1024) {
+        throw Error(t("所选文件超过 512 MiB", "Selected files exceed 512 MiB."));
+    }
+    const chart = charts[0] ?? list[0];
+    const ordered = [chart, ...list.filter((file) => file !== chart).sort(compareName)];
+    return Promise.all(ordered.map(async (file) => ({
         name: file.name,
         data: new Uint8Array(await file.arrayBuffer()),
     })));

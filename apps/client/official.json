@@ -1,0 +1,148 @@
+[
+    {
+        "card": {
+            "id": "8b01421718a8ec2483d75f1828957ba980e9d8e87a081270c18d3a4bb939671a",
+            "title": "Unary",
+            "artist": "urntt",
+            "source": "official",
+            "format": "adx",
+            "folder": null,
+            "tags": [],
+            "favorite": false,
+            "added_at": 0,
+            "levels": [
+                {
+                    "hash": "9177da204ba31883ece4a9b65e9996a83b89a165268e86239caeda852ce23ead",
+                    "name": "Basic",
+                    "level": "3",
+                    "constant": 3,
+                    "designer": "urntt",
+                    "playfields": [
+                        "ring"
+                    ],
+                    "bpm_min": 102,
+                    "bpm_max": 102,
+                    "length": 159.41176470588235
+                },
+                {
+                    "hash": "4d6b08029b677a9d2b41a10a1ddd47e2881c12bc6020c9a705556da5430b4acf",
+                    "name": "Advanced",
+                    "level": "7",
+                    "constant": 7,
+                    "designer": "urntt",
+                    "playfields": [
+                        "ring"
+                    ],
+                    "bpm_min": 102,
+                    "bpm_max": 102,
+                    "length": 159.41176470588235
+                },
+                {
+                    "hash": "1e90a4b511c24b580a3a8179c7dcffdad3268ea39e4db11bf7e3f296c89b4afb",
+                    "name": "Expert",
+                    "level": "10+",
+                    "constant": null,
+                    "designer": "urntt",
+                    "playfields": [
+                        "ring"
+                    ],
+                    "bpm_min": 102,
+                    "bpm_max": 102,
+                    "length": 159.41176470588235
+                },
+                {
+                    "hash": "c11d8a029702ac445bb0f8820b918ca78078e3c08e20f4fc0a15c79a2562e2b3",
+                    "name": "Master",
+                    "level": "13",
+                    "constant": 13,
+                    "designer": "urntt",
+                    "playfields": [
+                        "ring"
+                    ],
+                    "bpm_min": 102,
+                    "bpm_max": 102,
+                    "length": 159.41176470588235
+                },
+                {
+                    "hash": "b66600a72fba36752c103008d44c692649d98aaf276a9ffcfc916c0d3b3e8a94",
+                    "name": "Re:Master",
+                    "level": "14",
+                    "constant": 14,
+                    "designer": "urntt",
+                    "playfields": [
+                        "ring"
+                    ],
+                    "bpm_min": 102,
+                    "bpm_max": 102,
+                    "length": 159.41176470588235
+                }
+            ]
+        },
+        "package": {
+            "files": [
+                {
+                    "name": "Unary.adx",
+                    "bytes": 5186863,
+                    "hash": "b34fadb3edb6826d4940bec9aac5b0e8fe42793a2c98fe71360eeee100645854"
+                }
+            ],
+            "selector": null
+        },
+        "ids": [
+            "basic",
+            "advanced",
+            "expert",
+            "master",
+            "remaster"
+        ],
+        "selected": "remaster",
+        "last_opened": null,
+        "managed": false,
+        "marks": {}
+    },
+    {
+        "card": {
+            "id": "61c040cc70c2b81ec0ae05b732221e5811c3d88d44a49b2cba36625d8e8fbd76",
+            "title": "Unary",
+            "artist": "urntt",
+            "source": "official",
+            "format": "pez",
+            "folder": null,
+            "tags": [],
+            "favorite": false,
+            "added_at": 0,
+            "levels": [
+                {
+                    "hash": "3575d0a0b665bbc003c4e84cde39e98041a7694a71206eea3ad287f6fe853006",
+                    "name": "",
+                    "level": "IN Lv.14",
+                    "constant": null,
+                    "designer": "urntt",
+                    "playfields": [
+                        "lines"
+                    ],
+                    "bpm_min": 102,
+                    "bpm_max": 102,
+                    "length": 161.76470588235293
+                }
+            ]
+        },
+        "package": {
+            "files": [
+                {
+                    "name": "Unary.pez",
+                    "bytes": 5204043,
+                    "hash": "6ab26bef1b8aec51046d06965edc7c66d2eddfd18f42b970babe01776694da1d"
+                }
+            ],
+            "selector": null
+        },
+        "ids": [
+            "chart"
+        ],
+        "selected": "chart",
+        "last_opened": null,
+        "managed": false,
+        "marks": {}
+    }
+]

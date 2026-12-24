@@ -7,7 +7,7 @@ use crate::PlaybackError;
 pub const SAME_BOOKMARK: f64 = 0.001;
 
 /// A named position in a song.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Bookmark {
     /// The song position in seconds.
     pub position: f64,

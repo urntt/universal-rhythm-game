@@ -213,3 +213,95 @@ fn a_vertical_swipe_can_start_in_the_converter() -> Result<()> {
     assert!(app.model.studio.input.is_none());
     Ok(())
 }
+
+fn library() -> Result<App> {
+    let model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
+    let mut app = App::new(model, [320, 280], false);
+    app.ui.render(&mut app.model, SMALL)?;
+    Ok(app)
+}
+
+#[test]
+fn a_small_library_reveals_all_difficulties_by_keyboard() -> Result<()> {
+    let mut app = library()?;
+    let mut levels = Vec::new();
+    assert!(
+        app.ui
+            .hits
+            .iter()
+            .any(|hit| matches!(hit.action, Action::Browse(Browse::Pick(..))))
+    );
+    for _ in 0..26 {
+        app.keyboard(KeyCode::Tab, None, false);
+        app.ui.render(&mut app.model, SMALL)?;
+        let Some(action @ Action::Browse(Browse::Pick(card, i))) = app.ui.focus else {
+            continue;
+        };
+        if levels.contains(&(card, i)) {
+            break;
+        }
+        let hit = app
+            .ui
+            .hits
+            .iter()
+            .find(|hit| hit.action == action)
+            .context("missing focused level")?;
+        assert!(hit.area.y >= 130.0);
+        assert!(hit.area.bottom() <= SMALL[1]);
+        levels.push((card, i));
+    }
+    assert_eq!(levels.len(), 6);
+    assert!(app.model.library.browser.scroll > 0.0);
+    Ok(())
+}
+
+#[test]
+fn library_text_entry_handles_ime_before_shortcuts_and_searches_the_selected_package() -> Result<()> {
+    let mut app = library()?;
+    app.modifiers = ModifiersState::CONTROL;
+    app.keyboard(KeyCode::KeyF, Some("f"), false);
+    app.modifiers = ModifiersState::empty();
+    assert!(app.model.library.browser.editing);
+    app.keyboard(KeyCode::KeyC, Some("c"), false);
+    app.keyboard(KeyCode::KeyM, Some("m"), false);
+    app.keyboard(KeyCode::Space, Some(" "), false);
+    assert_eq!(app.model.library.browser.text, "cm ");
+    assert_eq!(app.model.page, Page::Library);
+    app.ime(Ime::Preedit("谱面".into(), Some((0, 6))));
+    app.keyboard(KeyCode::Enter, Some("\r"), false);
+    app.keyboard(KeyCode::Backspace, None, false);
+    assert_eq!(app.model.library.browser.text, "cm ");
+    app.ime(Ime::Commit("谱🌙".into()));
+    app.keyboard(KeyCode::Backspace, None, true);
+    assert_eq!(app.model.library.browser.text, "cm 谱");
+    app.modifiers = ModifiersState::SUPER;
+    app.keyboard(KeyCode::Backspace, None, false);
+    app.modifiers = ModifiersState::empty();
+    app.ime(Ime::Commit("ＵＮＡＲＹ master".into()));
+    assert_eq!(app.model.library.browser.hits.len(), 1);
+    app.keyboard(KeyCode::Enter, Some("\r"), false);
+    assert!(!app.model.library.browser.editing);
+    assert_eq!(app.model.page, Page::Player);
+    assert_eq!(app.model.song.as_ref().context("song")?.player.id(), "remaster");
+    Ok(())
+}
+
+#[test]
+fn leaving_search_and_history_confirmation_restores_normal_navigation() -> Result<()> {
+    let mut app = library()?;
+    app.dispatch(Action::Browse(Browse::Search), false, None);
+    app.keyboard(KeyCode::Tab, None, false);
+    assert!(!app.model.library.browser.editing);
+    assert_eq!(app.ui.focus, Some(Action::Browse(Browse::Filter)));
+    app.keyboard(KeyCode::ArrowLeft, None, false);
+    assert_eq!(app.model.library.browser.hits.len(), 1);
+    app.dispatch(Action::Browse(Browse::Clear), false, None);
+    assert!(app.model.library.browser.confirming);
+    app.keyboard(KeyCode::Escape, None, false);
+    assert!(!app.model.library.browser.confirming);
+    app.dispatch(Action::Browse(Browse::Reset), false, None);
+    assert_eq!(app.model.library.browser.hits.len(), 2);
+    app.keyboard(KeyCode::KeyC, Some("c"), false);
+    assert_eq!(app.model.page, Page::Convert);
+    Ok(())
+}
