@@ -83,10 +83,11 @@
 - [M2 发布前审查](development/m2-review.md)已完成本地部分。修正编码阶段漏检的严格转换、批量预演与错误恢复、JSON 诊断、Simai 多行命令、RPE 偏移与 BPM 精度提示，补齐按变化代码和等级汇总的报告。新增 30 个 Rust 库的独立消费验证，macOS 发布工作流补齐 LLVM 工具，详见 [D455 至 D458](decisions/401-500.md#d455)。
 - 在 Windows 上用 Phira 0.8.3 和 MajdataPlay 2.1.5 核对《Unary》。修正 Phira 曲库把 Re:Master 显示为 `14 Lv.14` 的问题（[D460](decisions/401-500.md#d460)）。[CLI 回归测试](../apps/cli/tests/cli/unary.rs)按播放器结算总数核对写出后实际内谱的模拟判定。
 - [D461](decisions/401-500.md#d461) 修复 Touch 汇聚后假 Drag 悬停的问题，同时修正自动预览误判假音符。已用 Phira 0.8.3 对比[《Unary》修复前后的画面](compatibility/player-checks.md#unary)。已有转换包需要重新导出。
+- Rust 1.101.0 的 Clippy 在 [`2d83690` 的 CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51635214554) 检出四处告警。已去掉速度采样闭包的多余借用，PBC 二次缓动在除法前显式检查分母。加速与减速退化时均有测试核对平均速度。
 
 ## 下一步从哪里继续
 
-1. 按[公开前清单](development/m2-review.md#公开前仍需完成)确定首个预览版的版本和分发范围。工作区仍限制发布，npm 包仍为私有。[发布工作流](../.github/workflows/release.yml) 的 macOS 打包任务已与主 CI 分开调度（[D459](decisions/401-500.md#d459)）。候选版本须区分归档校验与实际运行，补验 Windows arm64、Linux arm64 musl 和 macOS x64。发布 CLI 标签只会触发 CLI 草稿流程，Rust 和 Wasm 库需各自核对。
+1. 首个 M2 预览版沿用 `0.1.0-alpha.1`，目前仅准备 GitHub 草稿，等待维护者确认后再公开。保留 Cargo 发布限制与 npm 的私有标记。按[公开前清单](development/m2-review.md#公开前仍需完成)核对候选构建，区分归档校验与实际运行。
 2. 用 AstroDX 直接打开《Unary》的 ADX 原包与转换结果，按[已有记录](compatibility/player-checks.md#unary)补充版本和观察。人工检查首音偏移、滑条与触摸手感，另核对 Phira 的 PEC、官方谱面与 PBC 内谱。
 3. 按[待确认事项](decisions/review.md)分批核对仍待试玩或设备确认的暂定决策。改动较大的条目（如容器形式、Slide 方向、跨玩法映射）需要同步修改代码和规范。
 4. 处理 Fuzz 工作流发现的崩溃。CI 覆盖率任务列出未覆盖的行，优先补充联网、溢出和 I/O 失败分支。

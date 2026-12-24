@@ -609,6 +609,9 @@ fn quadratic_slowdowns_need_a_range_that_moves() {
     let height = frames(&[(0, 0.0, Tween::Clamped(QUAD_OUT, [1.0, 1.0])), (1000, 1.0, HOLD)]);
     let output = imported(&one_line(plain_object(), &height, |_| 0));
     assert_eq!(codes(&output), ["pbc.approximate_speed"]);
+    let speed = &lines(&output)[0].layers[0].speed[0];
+    let mean = number(rounded(1.0 / SPEED_RATIO, SPEED_DIGITS));
+    assert_eq!((&speed.from, &speed.to), (&mean, &mean));
 }
 
 #[test]

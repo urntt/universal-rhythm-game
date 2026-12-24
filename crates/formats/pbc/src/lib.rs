@@ -444,12 +444,21 @@ impl Converter {
                 Tween::Static(QUAD_OUT) => Some((2.0, 0.0)),
                 Tween::Clamped(QUAD_IN, [a, b]) => {
                     let (a, b) = (f64::from(a), f64::from(b));
-                    (a + b != 0.0).then(|| (2.0 * a / (a + b), 2.0 * b / (a + b)))
+                    let total = a + b;
+                    if total == 0.0 {
+                        None
+                    } else {
+                        Some((2.0 * a / total, 2.0 * b / total))
+                    }
                 }
                 Tween::Clamped(QUAD_OUT, [a, b]) => {
                     let (a, b) = (f64::from(a), f64::from(b));
                     let total = 2.0 - a - b;
-                    (total != 0.0).then(|| (2.0 * (1.0 - a) / total, 2.0 * (1.0 - b) / total))
+                    if total == 0.0 {
+                        None
+                    } else {
+                        Some((2.0 * (1.0 - a) / total, 2.0 * (1.0 - b) / total))
+                    }
                 }
                 _ => None,
             };

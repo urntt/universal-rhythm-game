@@ -683,7 +683,7 @@ fn note_speeds(
         .filter(|note| !note.is_fake)
         .map(|note| note.beat)
         .min();
-    let base = first.map_or(0.0, &speed_at);
+    let base = first.map_or(0.0, speed_at);
     if !(base.is_finite() && base > 0.0) {
         return Ok(Vec::new());
     }
@@ -710,7 +710,7 @@ fn note_speeds(
                 let middle = beat
                     .checked_add(next)
                     .and_then(|sum| sum.checked_div(Rational::from(2)));
-                speed = middle.map_or(speed, &speed_at);
+                speed = middle.map_or(speed, speed_at);
             }
         }
         let multiplier = (speed / base * SPEED_PLACES).round() / SPEED_PLACES;
