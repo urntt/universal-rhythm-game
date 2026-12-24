@@ -192,10 +192,11 @@ impl Transport {
     /// the range again: every change counts that hold as a pause at the start.
     pub fn play(&mut self, now: f64) {
         self.settle(now);
-        if self.is_playing() {
+        // A running anchor can reach the end between commands without an explicit pause.
+        let here = self.position(now);
+        if self.is_playing() && !here.has_ended {
             return;
         }
-        let here = self.position(now);
         let from = if here.has_ended {
             self.range
                 .map(LoopRange::start)
@@ -456,6 +457,24 @@ mod tests {
             assert_eq!(head.laps, u64::MAX);
             assert!((0.0..1e-30).contains(&head.position));
         }
+    }
+
+    #[test]
+    fn play_after_natural_end_restarts_without_an_extra_pause() {
+        let mut transport = Transport::new();
+        transport.set_length(0.0, Some(3.0)).unwrap();
+        transport.play(0.0);
+        transport.play(1.0);
+        assert!(transport.position(3.0).has_ended);
+        transport.play(4.0);
+        assert_eq!(transport.position(4.5).position, 0.5);
+        transport
+            .set_loop(5.0, Some(LoopRange::new(1.0, 2.0).unwrap()))
+            .unwrap();
+        transport.seek(5.0, 2.5).unwrap();
+        assert!(transport.position(6.0).has_ended);
+        transport.play(6.0);
+        assert_eq!(transport.position(6.0).position, 1.0);
     }
 
     #[test]
