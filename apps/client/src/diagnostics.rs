@@ -3,6 +3,7 @@
 //! Only fixed events cross the log boundary. The viewer and report generator work on a
 //! point-in-time copy, so the user can export exactly what they reviewed.
 
+mod crash;
 mod events;
 mod reports;
 #[cfg(test)]
@@ -11,6 +12,7 @@ mod tests;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
+pub use crash::{CRASH_BYTES, CRASH_PAGE, Cause, Crash, Frame, MAX_FRAMES, WEB_SOURCES};
 pub use events::{Event, Record};
 pub use reports::{Draft, Environment, MAX_TEXT, Renderer, diagnostic};
 use serde::{Deserialize, Serialize};
@@ -36,6 +38,8 @@ pub const CAPACITIES: [u16; 6] = [1, 5, 10, 25, 50, 100];
 pub const RECORD_BYTES: usize = 128;
 /// The largest viewer input under any policy. Limit untrusted storage reads before decoding.
 pub const MAX_RECORDS: usize = CAPACITIES[CAPACITIES.len() - 1] as usize * 1_000_000 / RECORD_BYTES;
+/// Latest UTC millisecond accepted by either host for newly captured diagnostics.
+pub const END_OF_YEAR_9999: i64 = 253_402_300_799_999;
 
 /// Local privacy and retention settings. Do not include these in portable song backups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

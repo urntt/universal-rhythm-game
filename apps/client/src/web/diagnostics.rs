@@ -6,13 +6,12 @@ use urg_logging::retention::DAY;
 use wasm_bindgen::prelude::*;
 
 use crate::diagnostics::{
-    CAPACITIES, DAYS, Draft, Environment, Event, Filter, LEVELS, MAX_RECORDS, MAX_TEXT, Policy, RECORD_BYTES, Record,
-    Renderer, diagnostic, log_text, modules, select,
+    CAPACITIES, DAYS, Draft, END_OF_YEAR_9999, Environment, Event, Filter, LEVELS, MAX_RECORDS, MAX_TEXT, Policy,
+    RECORD_BYTES, Record, Renderer, diagnostic, log_text, modules, select,
 };
 
 const PAGE: usize = 40;
 const CHUNK: usize = 4096;
-const END_OF_YEAR_9999: i64 = 253_402_300_799_999;
 
 /// Expose recording rules to the browser without keeping a second copy of the event table in JS.
 #[wasm_bindgen(js_name = logOptions)]

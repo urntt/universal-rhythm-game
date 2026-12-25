@@ -1,0 +1,333 @@
+//! Minimal local crash history. Treat data read back from the profile as untrusted.
+//! Neither an exception message nor any raw backtrace, URL or diagnostic draft belongs in a record.
+
+use serde::{Deserialize, Serialize};
+use urg_logging::report::{Kind, Report};
+
+use super::{Draft, END_OF_YEAR_9999, Environment, Record, Renderer, diagnostic, timestamp};
+
+/// Maximum recognized source locations per saved crash.
+pub const MAX_FRAMES: usize = 32;
+/// Reject larger database records before attempting JSON decoding.
+pub const CRASH_BYTES: usize = 8192;
+/// Number of saved reports read per page. Age, not page size, determines retention.
+pub const CRASH_PAGE: usize = 20;
+
+/// Stable script names for player stack frames. Never include a complete script URL.
+pub const WEB_SOURCES: &[&str] = &[
+    "app.mjs",
+    "archives.mjs",
+    "backups.mjs",
+    "calibration.mjs",
+    "catalog.mjs",
+    "client.mjs",
+    "convert.mjs",
+    "database.mjs",
+    "diagnostics.mjs",
+    "draw.mjs",
+    "faults.mjs",
+    "journal.mjs",
+    "library.mjs",
+    "media.mjs",
+    "offline.mjs",
+    "options.mjs",
+    "originals.mjs",
+    "player.mjs",
+    "results.mjs",
+    "settings.mjs",
+    "timeline.mjs",
+    "transfer.mjs",
+    "ui.mjs",
+    "worker.mjs",
+];
+
+// This is a disclosure allowlist, not a directory scan. A name here must be safe to display
+// even if a different module in a future version of the application emits the same frame.
+const NATIVE_SOURCES: &[&str] = &[
+    "audio/device.rs",
+    "audio/mixer.rs",
+    "audio/mod.rs",
+    "audio/track.rs",
+    "backup.rs",
+    "backup/export.rs",
+    "backup/import.rs",
+    "backup/merge.rs",
+    "backup/preferences.rs",
+    "calibration.rs",
+    "choices.rs",
+    "desktop/backups.rs",
+    "desktop/backups/io.rs",
+    "desktop/backups/settings.rs",
+    "desktop/calibrate.rs",
+    "desktop/convert.rs",
+    "desktop/convert/files.rs",
+    "desktop/convert/form.rs",
+    "desktop/database.rs",
+    "desktop/diagnostics.rs",
+    "desktop/diagnostics/fault.rs",
+    "desktop/diagnostics/input.rs",
+    "desktop/diagnostics/recorder.rs",
+    "desktop/diagnostics/store.rs",
+    "desktop/draw.rs",
+    "desktop/font.rs",
+    "desktop/gpu.rs",
+    "desktop/icon.rs",
+    "desktop/keys.rs",
+    "desktop/library.rs",
+    "desktop/library/browse.rs",
+    "desktop/library/store.rs",
+    "desktop/main.rs",
+    "desktop/model.rs",
+    "desktop/profile.rs",
+    "desktop/scene.rs",
+    "desktop/song.rs",
+    "desktop/ui.rs",
+    "desktop/ui/backups.rs",
+    "desktop/ui/calibration.rs",
+    "desktop/ui/controls.rs",
+    "desktop/ui/convert.rs",
+    "desktop/ui/convert/choices.rs",
+    "desktop/ui/convert/result.rs",
+    "desktop/ui/diagnostics.rs",
+    "desktop/ui/library.rs",
+    "desktop/ui/pages.rs",
+    "desktop/ui/player.rs",
+    "desktop/window.rs",
+    "desktop/window/finger.rs",
+    "desktop/window/logs.rs",
+    "diagnostics.rs",
+    "diagnostics/crash.rs",
+    "diagnostics/events.rs",
+    "diagnostics/reports.rs",
+    "exchange.rs",
+    "lib.rs",
+    "stage/lines.rs",
+    "stage/mod.rs",
+    "stage/ring.rs",
+    "view.rs",
+];
+
+/// A bounded category for an unrecoverable host failure or uncaught script error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Cause {
+    /// The main thread unwound out of the player.
+    Panic,
+    /// The desktop window or event loop failed.
+    Window,
+    /// Rendering could not continue.
+    Graphics,
+    /// An uncaught error reached the browser window.
+    Script,
+    /// An unhandled promise rejection originated in a player script.
+    Rejection,
+    /// A player worker reported an uncaught exception.
+    Worker,
+}
+
+impl Cause {
+    /// Stable English log text, with no original exception data.
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::Panic => "The main player thread stopped unexpectedly.",
+            Self::Window => "The window or event loop failed.",
+            Self::Graphics => "Rendering could not continue.",
+            Self::Script => "Uncaught error in a player script.",
+            Self::Rejection => "Unhandled promise rejection in the player.",
+            Self::Worker => "A player worker stopped unexpectedly.",
+        }
+    }
+}
+
+/// A recognized program location. Discard absolute paths, function names, arguments and addresses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Frame {
+    source: String,
+    line: u32,
+    column: u32,
+}
+
+impl Frame {
+    /// Project a Rust source location onto the fixed list of client modules.
+    pub fn native(file: &str, line: u32, column: u32) -> Option<Self> {
+        let path = file.replace('\\', "/");
+        let path = path
+            .strip_prefix("apps/client/src/")
+            .or_else(|| path.rsplit_once("/apps/client/src/").map(|(_, suffix)| suffix))?;
+        let source = NATIVE_SOURCES.iter().find(|&&name| name == path)?;
+        (line > 0).then(|| Self {
+            source: (*source).to_owned(),
+            line,
+            column,
+        })
+    }
+
+    /// Parse a single Rust backtrace location, never the symbol above it.
+    pub fn location(location: &str) -> Option<Self> {
+        let raw = location.trim().strip_prefix("at ")?;
+        let (raw, last) = raw.rsplit_once(':')?;
+        let last = last.parse().ok()?;
+        if let Some((path, line)) = raw.rsplit_once(':')
+            && let Ok(line) = line.parse()
+        {
+            return Self::native(path, line, last);
+        }
+        Self::native(raw, last, 0)
+    }
+
+    fn valid(&self, web: bool) -> bool {
+        let sources = if web { WEB_SOURCES } else { NATIVE_SOURCES };
+        self.line > 0 && sources.contains(&self.source.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Payload {
+    at: i64,
+    version: String,
+    cause: Cause,
+    platform: String,
+    target: String,
+    renderer: Renderer,
+    frames: Vec<Frame>,
+}
+
+/// Validated crash context for local storage. Free text and attached logs are never persisted here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Crash(Payload);
+
+fn valid_version(version: &str) -> bool {
+    let numeric = |s: &str| !s.is_empty() && s.len() <= 10 && s.bytes().all(|b| b.is_ascii_digit());
+    let core = if let Some((core, suffix)) = version.split_once('-') {
+        let Some((label, number)) = suffix.split_once('.') else {
+            return false;
+        };
+        if !matches!(label, "alpha" | "beta" | "rc" | "dev") || !numeric(number) {
+            return false;
+        }
+        core
+    } else {
+        version
+    };
+    core.split('.').count() == 3 && core.split('.').all(numeric)
+}
+
+impl Crash {
+    /// Capture the current build and recognized native locations.
+    pub fn native(at: i64, cause: Cause, renderer: Renderer, frames: impl IntoIterator<Item = Frame>) -> Option<Self> {
+        Self::validate(Payload {
+            at,
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            cause,
+            platform: std::env::consts::OS.to_owned(),
+            target: std::env::consts::ARCH.to_owned(),
+            renderer,
+            frames: frames.into_iter().take(MAX_FRAMES).collect(),
+        })
+    }
+
+    fn validate(payload: Payload) -> Option<Self> {
+        let web = payload.platform == "web";
+        let runtime = match payload.platform.as_str() {
+            "web" => {
+                payload.target == "wasm32"
+                    && matches!(
+                        payload.renderer,
+                        Renderer::Unknown | Renderer::Canvas2d | Renderer::WebGl2
+                    )
+                    && matches!(payload.cause, Cause::Script | Cause::Rejection | Cause::Worker)
+            }
+            "macos" | "windows" | "linux" => {
+                matches!(
+                    payload.target.as_str(),
+                    "x86_64" | "aarch64" | "x86" | "arm" | "riscv64"
+                ) && !matches!(payload.renderer, Renderer::Canvas2d | Renderer::WebGl2)
+                    && matches!(payload.cause, Cause::Panic | Cause::Window | Cause::Graphics)
+            }
+            _ => false,
+        };
+        (runtime
+            && (0..=END_OF_YEAR_9999).contains(&payload.at)
+            && valid_version(&payload.version)
+            && payload.frames.len() <= MAX_FRAMES
+            && payload.frames.iter().all(|frame| frame.valid(web)))
+        .then_some(Self(payload))
+    }
+
+    /// Read a bounded database record. Reject the whole row if any field is unrecognized.
+    pub fn decode(json: &str) -> Option<Self> {
+        if json.len() > CRASH_BYTES {
+            return None;
+        }
+        Self::validate(serde_json::from_str(json).ok()?)
+    }
+
+    /// Write a validated history entry, without any report attachments.
+    ///
+    /// # Errors
+    /// Returns a serialization error if the payload cannot be encoded as JSON.
+    pub fn encode(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string(&self.0)
+    }
+
+    /// UTC milliseconds at which the failure was recorded.
+    pub fn at(&self) -> i64 {
+        self.0.at
+    }
+
+    /// Whether there are any recognized frames to attach.
+    pub fn has_stack(&self) -> bool {
+        !self.0.frames.is_empty()
+    }
+
+    /// Whether this report originated in a browser.
+    pub fn web(&self) -> bool {
+        self.0.platform == "web"
+    }
+
+    fn add(&self, report: &mut Report, environment: bool, stack: bool) {
+        if environment {
+            report.environment.insert("platform".into(), self.0.platform.clone());
+            report.environment.insert("target".into(), self.0.target.clone());
+            report
+                .environment
+                .insert("renderer".into(), format!("{:?}", self.0.renderer));
+        }
+        if stack && self.has_stack() {
+            let frames = self
+                .0
+                .frames
+                .iter()
+                .map(|f| format!("{}:{}:{}", f.source, f.line, f.column));
+            report.stack = Some(frames.collect::<Vec<_>>().join("\n"));
+        }
+    }
+
+    /// Preview the saved crash. Exporting this report does not mark it as uploaded.
+    pub fn report(&self, environment: bool, stack: bool) -> Report {
+        let time = self.at();
+        let mut report = Report::new(&format!("crash-{time}"), Kind::Crash, time, &self.0.version);
+        report.description = self.0.cause.description().to_owned();
+        self.add(&mut report, environment, stack);
+        report
+    }
+
+    /// Generate a new diagnostic from this crash. Only explicitly selected, still retained
+    /// events up to and including the crash time can appear. The original crash stays unchanged.
+    pub fn diagnostic(&self, now: i64, selected: &[Record], draft: &Draft, stack: bool) -> Option<Report> {
+        let end = selected.partition_point(|r| r.at <= self.at());
+        let mut report = diagnostic(now, Environment::default(), &selected[..end], draft)?;
+        report.environment.clear();
+        report.version.clone_from(&self.0.version);
+        report.description = format!(
+            "{} · {}\n{}",
+            timestamp(self.at()),
+            self.0.cause.description(),
+            report.description
+        );
+        self.add(&mut report, draft.environment, stack);
+        Some(report)
+    }
+}
