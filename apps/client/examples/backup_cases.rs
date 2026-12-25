@@ -1,0 +1,76 @@
+//! Exchange real ZIP files with the deployed browser worker. Use a fresh directory for each run.
+
+use std::error::Error;
+use std::fs::{self, File};
+use std::path::PathBuf;
+
+use serde::Deserialize;
+use urg_client::backup::{Chain, Export, Preferences, Selection};
+use urg_library::local::Entry;
+use urg_playback::Bookmark;
+
+#[derive(Deserialize)]
+struct Vector {
+    preferences: Preferences,
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut args = std::env::args_os().skip(1);
+    let mode = args.next().ok_or("expected write or check")?;
+    let dir = PathBuf::from(args.next().ok_or("expected a test output directory")?);
+    let mut records: Vec<Entry> = serde_json::from_str(include_str!("../official.json"))?;
+    let mut entry = records.drain(..).next().ok_or("missing sample")?;
+    let original = fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/songs/unary/Unary.adx"))?;
+    assert!(entry.package.files[0].matches(&original));
+    entry.managed = true;
+    entry.card.favorite = true;
+    entry.marks.insert(
+        entry.selected.clone(),
+        vec![Bookmark {
+            position: 68.25,
+            label: "副歌".into(),
+        }],
+    );
+    let Vector { mut preferences } = serde_json::from_str(include_str!("../tests/backup-vector.json"))?;
+    preferences.compatibility = None;
+    preferences.vsync = Some(false);
+    let native = dir.join("native.zip");
+    if mode == "write" {
+        let plan = Export::plan(1_700_000_000_000, Selection::ALL, Some(&preferences), &[entry], &[])?;
+        fs::create_dir(&dir)?;
+        let mut writer = plan.begin(File::create_new(native)?)?;
+        writer.append(&original)?;
+        writer.finish()?.sync_all()?;
+        return Ok(());
+    }
+    if mode != "check" {
+        return Err("expected write or check".into());
+    }
+    preferences.offset = 22;
+    preferences.compatibility = Some(true);
+    preferences.vsync = None;
+    entry
+        .marks
+        .get_mut(&entry.selected)
+        .ok_or("missing marks")?
+        .push(Bookmark {
+            position: 72.0,
+            label: "Bridge".into(),
+        });
+    let expected = [entry];
+    for inputs in [
+        vec![File::open(dir.join("web.zip"))?],
+        vec![File::open(dir.join("delta.zip"))?, File::open(&native)?],
+    ] {
+        let depth = inputs.len();
+        let mut chain = Chain::open(inputs)?;
+        assert_eq!(chain.manifests().len(), depth);
+        let snapshot = chain.snapshot(Selection::ALL)?;
+        assert_eq!(snapshot.preferences.as_ref(), Some(&preferences));
+        assert_eq!(snapshot.entries.as_deref(), Some(expected.as_slice()));
+        assert_eq!(snapshot.originals.len(), 1);
+        assert_eq!(chain.original(&snapshot.originals[0].hash)?, original);
+    }
+    println!("Verified browser full backup and browser increment on native ZIP");
+    Ok(())
+}

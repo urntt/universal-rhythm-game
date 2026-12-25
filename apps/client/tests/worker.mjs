@@ -1,6 +1,6 @@
 // Test the actual deployed module and worker messages. The only available fetch is its packaged Wasm.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
@@ -54,6 +54,7 @@ async function exercise(offline = false) {
         assert.equal(entry.card.id, official.card.id);
         assert.deepEqual(entry.card.levels, official.card.levels);
         await backup(call, entry, source.data);
+        if (process.argv[3]) await exchange(call, process.argv[3], source.data);
         assert.ok(media.music.byteLength > 1_000_000);
         const draw = () => call("draw", { now: 5.2, size: [900, 540] });
         await call("control", { command: "play", now: 0 });
@@ -153,6 +154,42 @@ async function backup(call, entry, original) {
     const { record: index, tolerance } = await call("catalog", { files: loose });
     assert.equal(tolerance, 0.001);
     assert.deepEqual(index.package.files.map((file) => file.name), ["maidata.txt", "bg.png", "track.mp3"]);
+}
+
+// The Rust example creates the base archive and checks both outputs with the native reader.
+async function exchange(call, directory, original) {
+    const op = (action, params) => call("backup", { ...params, action });
+    const selected = { settings: true, library: true, originals: true };
+    const file = new Blob([await readFile(resolve(directory, "native.zip"))]);
+    const info = await op("inspect", { files: [file] });
+    assert.deepEqual(info.available, selected);
+    const preview = await op("preview", { local: [], retained: [], selected });
+    assert.equal(preview.bookmarks, 1);
+    const { entries, preferences, originals } = await op("restore", { selected });
+    const blank = structuredClone(entries[0]);
+    blank.marks.remaster[0].label = "";
+    const same = await op("preview", { selected, local: [blank], retained: originals });
+    assert.equal(same.bookmarks, 0);
+    const filled = await op("restore", { selected });
+    assert.deepEqual(filled.entries, entries);
+    const marks = entries[0].marks.remaster;
+    assert.deepEqual(marks, [{ position: 68.25, label: "副歌" }]);
+    assert.equal(preferences.vsync, false);
+    assert.equal(preferences.offset, -31);
+    assert.deepEqual(await op("original", { hash: originals[0].hash }), new Uint8Array(original));
+    marks.push({ position: 72, label: "Bridge" });
+    delete preferences.vsync;
+    preferences.compatibility = true;
+    preferences.offset = 22;
+    const request = { entries, selected, preferences };
+    const delta = await op("save", { ...request, incremental: true });
+    assert.ok(delta.blob.size < 32_768);
+    assert.deepEqual((await op("save", request)).next, originals[0]);
+    const complete = await op("append", { bytes: original });
+    for (const [name, { blob }] of [["delta.zip", delta], ["web.zip", complete]]) {
+        await writeFile(resolve(directory, name), new Uint8Array(await blob.arrayBuffer()), { flag: "wx" });
+    }
+    console.log("Verified native ZIP in the deployed browser worker");
 }
 
 if (isMainThread) {

@@ -22,7 +22,8 @@ pub struct Merge {
 }
 
 /// Combine the selected backup index with the current local index. Keep existing card metadata, visits,
-/// selected difficulties and bookmark labels on conflicts. Favorites and distinct positions are combined.
+/// selected difficulties and non-empty bookmark labels on conflicts. Fill unnamed positions from the backup.
+/// Favorites and distinct positions are combined.
 /// Only keep an incoming managed flag if all required originals have been supplied. Passing no imported
 /// entries also works for a charts-only restore that reconnects previously restored index records.
 ///
@@ -106,16 +107,25 @@ fn union(local: &mut Vec<Bookmark>, incoming: &[Bookmark]) -> usize {
     let mut merged = Vec::with_capacity(before + incoming.len());
     let mut cursor = 0;
     for mark in incoming {
-        while cursor < before && local[cursor].position < mark.position {
+        // Delay copying a local position until it can no longer match any incoming label.
+        while cursor < before && mark.position - local[cursor].position > SAME_BOOKMARK {
             merged.push(local[cursor].clone());
             cursor += 1;
         }
-        if cursor > 0 && mark.position - local[cursor - 1].position <= SAME_BOOKMARK
-            || cursor < before && local[cursor].position - mark.position <= SAME_BOOKMARK
-        {
+        if cursor == before || local[cursor].position - mark.position > SAME_BOOKMARK {
+            merged.push(mark.clone());
             continue;
         }
-        merged.push(mark.clone());
+        // Both lists are strictly spaced by more than SAME_BOOKMARK, so at most two local
+        // candidates can match. Prefer the earlier on ties, just like Bookmarks::add.
+        let distance = (mark.position - local[cursor].position).abs();
+        let nearer = local
+            .get(cursor + 1)
+            .is_some_and(|next| (next.position - mark.position).abs() < distance);
+        let target = &mut local[cursor + usize::from(nearer)];
+        if target.label.is_empty() {
+            target.label.clone_from(&mark.label);
+        }
     }
     merged.extend_from_slice(&local[cursor..]);
     *local = merged;

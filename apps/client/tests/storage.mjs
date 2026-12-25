@@ -2,7 +2,8 @@
 import { $, el } from "./ui.mjs";
 import { Library } from "./library.mjs";
 import { Client } from "./client.mjs";
-import { digest, original, reopen } from "./originals.mjs";
+import { available, digest, original, reopen, retain } from "./originals.mjs";
+import { Transfer } from "./transfer.mjs";
 import * as db from "./database.mjs";
 import { loadPreferences, save, flushSettings } from "./settings.mjs";
 
@@ -41,6 +42,73 @@ function seed(records) {
             else reject(Error("Existing library. Restart the test server for a fresh origin."));
         };
     });
+}
+
+async function backupChecks(library, saved, id) {
+    const flow = new Transfer();
+    const all = { library: true, settings: true, originals: true };
+    const index = { library: true, settings: false, originals: false };
+    const progress = [];
+    const report = (done) => progress.push(done);
+    try {
+        const inventory = await flow.load(library);
+        check(inventory.packages === 2 && inventory.files === 3 && !inventory.failed, "Backup inventory");
+        const full = new File([await flow.save(all, false, report)], "full.zip");
+        check(progress.join(",") === "1,2,3", "Each original written once");
+        await db.update(saved, (entry) => {
+            entry.marks[id].push({ position: 4, label: "After full backup" });
+            return entry;
+        });
+        await rejects(() => flow.save(all, false, report), "Outdated export refused");
+        await flow.load(library);
+        const base = await flow.inspect([full]);
+        check(base.depth === 1 && base.categories.settings, "Full backup is selectable");
+        progress.length = 0;
+        const increment = new File([await flow.save(index, true, report)], "delta.zip");
+        check(!progress.length, "Index-only increment does not request original bytes");
+        await rejects(() => flow.inspect([increment]), "Detached increment refused");
+        await db.update(saved, (entry) => {
+            entry.marks[id].pop();
+            return entry;
+        });
+        await flow.load(library);
+        const chain = await flow.inspect([increment, full]);
+        check(chain.depth === 2 && chain.categories.originals, "Out-of-order selection resolves to the complete chain");
+        const preview = await flow.preview(all);
+        check(preview.matched === 2 && preview.bookmarks === 1 && preview.originals === 3, "Preview finds delta");
+        await rejects(() => flow.restore(index, report), "Unreviewed selection refused");
+        await db.saveSettings({}, { rate: 2 });
+        await rejects(() => flow.restore(all, report), "Concurrent preference change blocks combined restore");
+        const local = await db.snapshot();
+        check(local.entries.find((e) => e.card.id === saved.card.id).marks[id].length === 3,
+            "Refused restore leaves marks unchanged");
+        await flow.preview(index);
+        const merged = await flow.restore(index, report);
+        const result = await db.snapshot();
+        const marks = result.entries.find((e) => e.card.id === saved.card.id).marks[id];
+        check(!merged.prefs && result.prefs.data.rate === 2 && marks.at(-1).label === "After full backup",
+            "Selective restore preserves current preferences");
+        await flow.load(library);
+        await flow.inspect([increment, full]);
+        await flow.preview(all);
+        const applied = await flow.restore(all, report);
+        check(applied.prefs.rate === 1 && applied.missing === 0, "Increments inherit unselected categories");
+    } finally {
+        flow.close();
+    }
+}
+
+async function damagedChecks() {
+    const data = new Uint8Array([4, 5, 6]);
+    const file = { bytes: data.length, hash: await digest(data) };
+    const corrupt = { blob: new Blob([new Uint8Array([1, 1, 1])]) };
+    await db.publish(file.hash, corrupt);
+    await rejects(() => original(file), "Corrupt blob refused");
+    await rejects(() => retain(file, new Uint8Array([9])), "Invalid repair refused");
+    check(!(await available([file])).length, "Damaged original does not block backup inspection");
+    await Promise.all([retain(file, data), retain(file, data)]);
+    check((await original(file))[1] === 5, "Verified original repairs a damaged copy even with concurrent writers");
+    check(!await db.publish(file.hash, corrupt, corrupt), "Stale repair cannot replace the verified copy");
 }
 
 async function run() {
@@ -134,6 +202,8 @@ async function run() {
     const cleared = await db.snapshot();
     check(cleared.entries.length === 2 && cleared.entries.every((e) => !e.last_opened), "Clear preserves marks");
     client.dispose();
+    await backupChecks(library, saved, id);
+    await damagedChecks();
 }
 
 $("run").onclick = async () => {

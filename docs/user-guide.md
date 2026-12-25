@@ -35,7 +35,7 @@
 
 1. 在设置页点“备份”或按 `B`，也可用 `--backups` 直接启动。需要可写的数据目录。选择曲库、谱包原件和偏好设置中的一项或多项，点“新建备份”并给 ZIP 选一个新文件名。仅在本机预览过的文件需要自行保管。备份未加密，请妥善保存。
 2. 点“读取备份”，一次选中完整包和该次恢复所需的所有后续增量包，顺序不限。缺包或出现分支时请重新选择同一条链。要继续备份，选择这次有变动的类别，点“保存增量”。增量依赖以前的包，不能单独恢复。需要增加完整包中没有的类别时，请新建完整备份。
-3. 恢复前核对新增和已有谱包数、书签数、需要补齐原件的谱包及文件大小。重复谱包会合并收藏和书签，同位置的书签标签、访问记录和已选难度以本机为准。设置默认不勾选，勾选后会替换本机偏好。点“恢复”后再点“确认恢复”，或按 `Esc` 取消。
+3. 恢复前核对新增和已有谱包数、书签数、需要补齐原件的谱包及文件大小。重复谱包会合并收藏和书签，保留本机的访问记录、已选难度和已有标签，同位置的空白标签用备份补齐。设置默认不勾选，勾选后会替换本机偏好。点“恢复”后再点“确认恢复”，或按 `Esc` 取消。
 4. 曲库与原件可以分两次恢复。缺少原件时重新选择相同文件，或再从包含原件的备份恢复。文件或曲库在预览后发生变化时请重新读取。若提示曲库已合并但设置未保存，请先处理设置冲突，然后单独恢复设置。
 
 ### 桌面转换页
@@ -61,6 +61,13 @@
 - **收藏与存储。** 点爱心后，浏览器在本机保存原件。取消收藏仍保留副本。清除最近记录需确认，保留收藏、已保存的原件和书签。设置和索引保存在 IndexedDB，原件优先用 OPFS，浏览器不提供相应写入接口时改存 IndexedDB。空间不足时请先备份重要文件，检查站点权限后重试。
 - **从旧版升级。** 若提示数据库正被占用，请关闭旧版标签页后刷新。首次读取会迁移旧设置，打开旧谱包时会校验原件后迁移收藏、所选难度和书签。旧临时预览没有完整的文件信息，请按原顺序重选同一组文件。
 - **离线。** 在 HTTPS 或本机地址打开“设置 → 离线使用”，按需下载播放器、转换工具或含许可文件的完整应用。两套《Unary》需要单独下载。等界面显示已就绪再断网。浏览器可能回收缓存，请另行保管原始谱包。
+
+### 网页离线备份
+
+1. 打开“设置 → 离线备份”。选择曲库、谱包原件、偏好设置中的一项或多项，点“新建备份”，再点“下载 ZIP”。备份未加密，可在桌面端和网页端互用。只导出已保存的原件。旧版记录无法迁移时，面板会显示未导出的条数，原记录仍留在此浏览器。
+2. 点“读取备份”，一次选中可信的完整 ZIP 和截至目标时刻的全部增量，顺序不限。要继续备份，勾选这次要更新的类别，点“保存增量”，下载并保留所有旧包。增量无法单独恢复。需要加入未包含的类别时，请新建完整备份。
+3. 恢复前核对新谱包、匹配项、新书签和原件数量。相同谱包合并收藏和书签，补齐空白标签，保留本机已有的标签、已选难度和访问记录。偏好设置默认不勾选，勾选后会替换本机对应的设置。点“恢复”，再点“确认恢复”。按 `Esc` 可取消本次确认。
+4. 缺原件时可另行恢复原件。若浏览器提示本机数据已变动，关闭备份页再打开，重新核对后恢复。空间不足或保存失败时，请保留所有 ZIP，检查站点存储和下载位置。“离线使用”缓存的应用和样例需要另行下载。
 
 ## 在浏览器中转换谱面
 
@@ -786,7 +793,7 @@ The desktop player saves language, theme, sound, offset, rate, note speed, step 
 
 1. In Settings, choose Backups or press `B`. You can also start with `--backups`. Use a writable data folder. Select one or more of Library, Originals and Preferences, then choose Save backup and a new ZIP filename. Keep your own copies of files you only previewed. Store backups securely. They are unencrypted.
 2. Choose Inspect backup and select the full archive and all increments up to the desired point together, in any order. If a link is missing or the history forks, select one complete chain. To continue backing up, select the categories changed on this device and choose Increment. Keep the earlier files. Each increment depends on them. To add a category missing from the full archive, start a new full backup.
-3. Review the new and existing package counts, bookmarks, missing packages and file sizes. For matches, the player combines favorites and bookmarks and keeps local labels at matching positions, visit history and difficulty choices. Preferences start unchecked. Selecting them replaces local preferences. Choose Restore, then Confirm restore, or press `Esc` to cancel.
+3. Review the new and existing package counts, bookmarks, missing packages and file sizes. For matches, the player combines favorites and bookmarks and keeps local names, visits and difficulty choices. A matching bookmark with a blank label takes the name from the backup. Preferences start unchecked. Selecting them replaces local preferences. Choose Restore, then Confirm restore, or press `Esc` to cancel.
 4. You can restore the index and originals separately. Reselect identical files or restore originals from an archive containing them. Inspect again if the files or library change after preview. If the library merged but settings could not be saved, resolve the conflict first, then restore preferences alone.
 
 ### Desktop conversion page
@@ -812,6 +819,13 @@ Follow the [build instructions](development/README.md#m3-网页播放器) and ke
 - **Favorites and storage.** Use the heart to keep original files in this browser. Removing a favorite keeps the copy. Clearing recents requires confirmation and preserves favorites, retained originals and bookmarks. Settings and the index use IndexedDB. Files use OPFS where the required write API is available, with IndexedDB as the fallback. If storage fills up, back up important files and check site permissions before retrying.
 - **Upgrading.** If an older tab blocks the database upgrade, close it and reload. Settings migrate on first read. Opening an old package verifies its files and migrates favorites, difficulty selection and bookmarks. Older temporary previews lack a full inventory. Reselect the same files in their original order.
 - **Offline.** On HTTPS or localhost, go to Settings → Offline use and download the player, conversion tools or the full app with notices. Download both Unary packages separately. Wait for Ready before disconnecting. Browsers may evict cached data, so keep your originals.
+
+### Browser offline backups
+
+1. Open Settings → Offline backups. Choose the library, original files, preferences or any combination. Choose Save backup and then Download ZIP. Desktop and browser players can use each other's unencrypted backups. Only retained originals are included. The panel counts skipped older records. They stay in this browser.
+2. Choose Inspect backup. Select a trusted full ZIP and all increments up to the desired point together, in any order. To continue backing up, select the categories to update, choose Increment and download the result. Keep all earlier archives. An increment cannot restore on its own. Start a new full backup to add a category absent from the chain.
+3. Check new and matching packages, new bookmarks and file counts. Matching packages combine favorites and bookmarks and fill blank labels. Existing names, difficulty choices and visits stay local. Preferences start unchecked. Selecting them replaces matching local settings. Choose Restore and then Confirm restore. Press `Esc` to cancel confirmation.
+4. You can restore missing originals separately. If data changed, close and reopen Backups to review the current data. If storage fills up or saving fails, keep every ZIP and check site storage and the download destination. Download the app and sample caches separately under Offline use.
 
 ## Convert charts in the browser
 

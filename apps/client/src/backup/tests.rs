@@ -250,6 +250,38 @@ fn merge_keeps_local_visits_and_labels_even_if_the_backup_mark_is_earlier() {
 }
 
 #[test]
+fn restore_fills_only_the_nearest_unnamed_bookmark_without_moving_it() {
+    let mut here = entry("name.txt");
+    let mut there = here.clone();
+    let mut marks = Bookmarks::new();
+    for at in [5.0, 5.0015, 68.25] {
+        marks.add(at, "").unwrap();
+    }
+    here.set_bookmarks(&marks);
+    let mut source = Bookmarks::new();
+    source.add(5.0009, "Near second").unwrap();
+    source.add(68.25, "副歌").unwrap();
+    source.add(72.0, "Bridge").unwrap();
+    there.set_bookmarks(&source);
+    let incoming = [there];
+    let result = merge(&[here], &incoming, &[]).unwrap();
+    assert_eq!(result.bookmarks, 1);
+    let marks = result.entries[0].bookmarks().unwrap();
+    let actual: Vec<_> = marks
+        .list()
+        .iter()
+        .map(|mark| (mark.position, mark.label.as_str()))
+        .collect();
+    assert_eq!(
+        actual,
+        [(5.0, ""), (5.0015, "Near second"), (68.25, "副歌"), (72.0, "Bridge")]
+    );
+    let again = merge(&result.entries, &incoming, &[]).unwrap();
+    assert_eq!(again.entries, result.entries);
+    assert_eq!(again.bookmarks, 0);
+}
+
+#[test]
 fn invalid_preferences_and_unusable_indexes_are_rejected_before_writing() {
     let mut bad = preferences();
     bad.offset = CHOICES.offset_limit_ms + 1;

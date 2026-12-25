@@ -1,3 +1,4 @@
+import { backups } from "./backups.mjs";
 import { localFiles } from "./client.mjs";
 import { example, Library } from "./library.mjs";
 import * as offline from "./offline.mjs";
@@ -116,7 +117,8 @@ async function fullscreen() {
     }
 }
 
-panels(player, () => show(active).catch(report), () => offline.open());
+const refresh = () => show(active);
+panels(player, () => refresh().catch(report), () => offline.open(), () => backups(player, library, refresh));
 playbackControls(player, library);
 $("open").onclick = () => $("files").click();
 $("files").onchange = act(async () => {
@@ -157,7 +159,7 @@ document.querySelector('a[href="#player"][data-icon]').addEventListener("click",
 });
 document.ondragover = (event) => {
     event.preventDefault();
-    if (event.dataTransfer.types.includes("Files")) $("drop").hidden = false;
+    if (!$("panel").open && event.dataTransfer.types.includes("Files")) $("drop").hidden = false;
 };
 document.ondragleave = (event) => {
     if (!event.relatedTarget) $("drop").hidden = true;
@@ -165,7 +167,7 @@ document.ondragleave = (event) => {
 document.ondrop = act(async (event) => {
     event.preventDefault();
     $("drop").hidden = true;
-    if (event.dataTransfer.files.length) await choose(event.dataTransfer.files);
+    if (!$("panel").open && event.dataTransfer.files.length) await choose(event.dataTransfer.files);
 });
 
 void offline.start();

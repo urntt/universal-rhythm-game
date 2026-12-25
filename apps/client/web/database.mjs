@@ -76,10 +76,15 @@ export const legacyFiles = (key) => get("files", key);
 export const object = (hash) => get("objects", hash);
 export const settings = () => get("meta", "settings");
 
-export function publish(hash, value) {
+// Replace a damaged mapping only if it is still the one we verified. Early v2 blobs did not
+// have a token. Their first replacement always carries a fresh token or an OPFS name.
+export function publish(hash, value, previous) {
     return atomic(["objects"], "readwrite", (s) => [s.objects.get(hash)], (s, current) => {
-        if (current !== undefined) return false;
-        s.objects.add(value, hash);
+        if (current === undefined ? previous !== undefined :
+            previous === undefined || current?.name !== previous?.name || current?.token !== previous?.token) {
+            return false;
+        }
+        s.objects.put(value, hash);
         return true;
     });
 }
@@ -138,13 +143,19 @@ export function clearRecent() {
     });
 }
 
+export class Conflict extends Error {
+    constructor() {
+        super(t("数据已变动，请重新打开备份页", "Data changed. Reopen Backups."));
+    }
+}
+
 export function restore(expected, entries, preferences) {
     return atomic(["records", "meta"], "readwrite", (s) => [
         s.meta.get("revision"), s.meta.get("settings"),
     ], (s, revision = 0, settings) => {
         if ((entries && revision !== expected.revision) ||
             (preferences && settings?.revision !== expected.prefs?.revision)) {
-            throw Error(t("数据已变动，请重新读取备份", "Data changed. Inspect the backup again."));
+            throw new Conflict();
         }
         if (entries) {
             for (const entry of entries) s.records.put(entry, entry.card.id);

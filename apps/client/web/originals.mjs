@@ -11,8 +11,10 @@ export async function digest(bytes) {
     return hex(new Uint8Array(hash));
 }
 
+class DamagedOriginal extends Error {}
+
 function damaged() {
-    return Error(t("原件缺失或损坏，请重新选择源文件", "Original missing or damaged. Reselect the original files."));
+    return new DamagedOriginal(t("原件缺失或损坏，请重新选择源文件", "Original missing or damaged. Reselect the original files."));
 }
 
 function checkFile(file) {
@@ -53,27 +55,39 @@ export async function original(file) {
     return load(file, entry);
 }
 
-export async function available(candidates) {
+// A missing OPFS file or a digest mismatch can be repaired from a checked backup. A permission or I/O
+// error does not prove that the indexed file is damaged, so never replace it in response to such errors.
+async function intact(file, entry) {
+    try {
+        await load(file, entry);
+        return true;
+    } catch (error) {
+        if (error instanceof DamagedOriginal || error.name === "NotFoundError") return false;
+        throw error;
+    }
+}
+
+export async function available(candidates, reportDamage) {
     const retained = [];
     for (const file of candidates) {
         checkFile(file);
         const entry = await db.object(file.hash);
         if (entry) {
-            await load(file, entry);
-            retained.push(file);
+            if (await intact(file, entry)) retained.push(file);
+            else reportDamage?.(file);
         }
     }
     return retained;
 }
 
-async function persist(file, data) {
+async function persist(file, data, previous) {
+    const name = hex(crypto.getRandomValues(new Uint8Array(16)));
     if (!navigator.storage?.getDirectory || !globalThis.FileSystemFileHandle?.prototype.createWritable) {
         // Browsers without OPFS can still retain explicit favorites as IndexedDB Blobs.
         const blob = new Blob([data]);
-        return db.publish(file.hash, { blob });
+        return db.publish(file.hash, { blob, token: name }, previous);
     }
     const directory = await folder(true);
-    const name = hex(crypto.getRandomValues(new Uint8Array(16)));
     const handle = await directory.getFileHandle(name, { create: true });
     let published = false;
     try {
@@ -86,7 +100,7 @@ async function persist(file, data) {
         }
         await sink.close();
         await load(file, { name });
-        published = await db.publish(file.hash, { name });
+        published = await db.publish(file.hash, { name }, previous);
         return published;
     } finally {
         // Only the writer's own unreferenced stage may be discarded after a concurrent publish.
@@ -96,7 +110,9 @@ async function persist(file, data) {
 
 export async function retain(file, data) {
     await verify(file, data);
-    if (await db.object(file.hash) || !await persist(file, data)) await original(file);
+    const previous = await db.object(file.hash);
+    if (previous && await intact(file, previous)) return;
+    if (!await persist(file, data, previous)) await original(file);
 }
 
 export async function retainFiles(entry, files) {

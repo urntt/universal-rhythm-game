@@ -106,7 +106,7 @@ export function appearance(prefs) {
     $("unit").value = prefs.unit;
 }
 
-export function panels(player, refresh, offline) {
+export function panels(player, refresh, offline, backups) {
     const prefs = player.prefs;
     const set = (key, value) => {
         prefs[key] = value;
@@ -182,6 +182,7 @@ export function panels(player, refresh, offline) {
         button(t("预览选项", "View options"), display, "sliders"),
         button(t("音量和同步", "Mixer & sync"), audio, "volume"),
         button(t("快捷键", "Shortcuts"), shortcuts, "keys"),
+        button(t("离线备份", "Offline backups"), backups, "save"),
         button(t("离线使用", "Offline use"), offline, "save"),
     ]);
     $("settings").onclick = settings;

@@ -334,8 +334,8 @@ fn backup_summary(model: &Model) -> Vec<(String, bool)> {
             lines.push((
                 model
                     .t(
-                        "冲突时保留本机书签标签和访问记录",
-                        "Keep local labels and visit history.",
+                        "补齐空白标签，保留已有标签和记录",
+                        "Fill blank labels. Keep local names and visits.",
                     )
                     .to_owned(),
                 false,

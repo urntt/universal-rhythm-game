@@ -148,7 +148,9 @@ jobs:
           python3 -B apps/client/build_web.py
           for module in dist/player/*.mjs dist/player/sw.js; do node --check "$module"; done
           node --test apps/client/tests/*.test.mjs
-          node apps/client/tests/worker.mjs dist/player
+          cargo run --locked -p urg-client --example backup_cases -- write "$RUNNER_TEMP/urg-backups"
+          node apps/client/tests/worker.mjs dist/player "$RUNNER_TEMP/urg-backups"
+          cargo run --locked -p urg-client --example backup_cases -- check "$RUNNER_TEMP/urg-backups"
           node apps/client/tests/browser.mjs dist/player/pkg
           cargo run --locked -p urg-client --example stage_cases > target/stage-cases.jsonl
           node apps/client/tests/stage.mjs dist/player/pkg target/stage-cases.jsonl

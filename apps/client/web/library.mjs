@@ -113,6 +113,7 @@ export class Library {
         if (!opening) {
             seed.last_opened = null;
             seed.card.added_at = legacy?.last || 0;
+            if (seed.ids.includes(legacy?.id)) seed.selected = legacy.id;
         }
         if (legacy?.favorite) await retainFiles(seed, source.files);
         const apply = (current, old) => {
@@ -251,21 +252,33 @@ export class Library {
     // Keep them selectable until the user supplies the exact files again.
     async prepareBackup() {
         await this.#save;
-        if (!this.#legacy.size) return;
+        // Re-read v1 rows before migration. A second tab may have moved them or cleared recent visits.
+        await this.load();
+        if (!this.#available) throw Error(t("本地存储不可用", "Local storage unavailable"));
+        if (!this.#legacy.size) return 0;
         const client = new Client();
+        let failed = 0;
         try {
             for (const old of [...this.#legacy.values()]) {
-                const files = old.favorite ? await db.legacyFiles(old.key) : null;
-                const sample = oldSample(old);
-                if (!files && (!sample || old.favorite)) continue;
-                if (files) await checkLegacy(old, files);
-                const { record, tolerance } = await client.call("catalog", { files, id: old.id });
-                const source = { files, legacyKey: old.key, names: files?.map((file) => file.name) };
-                await this.#queue(() => this.#visit(record ?? samples.get(sample.key), source, tolerance, false));
+                try {
+                    const files = old.favorite ? await db.legacyFiles(old.key) : null;
+                    const sample = oldSample(old);
+                    if (!files && !sample && !old.favorite) continue;
+                    if (files) await checkLegacy(old, files);
+                    else if (old.favorite) throw mismatch();
+                    const { record, tolerance } = await client.call("catalog", { files, id: old.id });
+                    const source = { files, legacyKey: old.key, names: files?.map((file) => file.name) };
+                    const seed = record ?? samples.get(sample.key);
+                    await this.#queue(() => this.#visit(seed, source, tolerance, false));
+                } catch {
+                    // Keep the original v1 row and files. The dialog reports incomplete migration before export.
+                    ++failed;
+                }
             }
         } finally {
             client.dispose();
         }
+        return failed;
     }
 
     async refresh(player) {
