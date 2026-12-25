@@ -186,12 +186,20 @@ impl Context<'_> {
     /// Turns the note `id` of kind `kind`, on the judgment line or on a star's line, into a flick. Returns whether it
     /// found the note.
     fn flick_kind(&mut self, id: ObjectId, kind: LineNoteKind) -> bool {
-        let note = self
-            .notes
-            .iter_mut()
-            .chain(self.stars.iter_mut().map(|star| &mut star.note))
-            .find(|note| note.id == id && note.kind == kind);
-        note.map(|note| note.kind = LineNoteKind::Flick).is_some()
+        // Both lists are append-only in allocator order until conversion finishes. They can have
+        // holes (detached touches, or stars on their own lines), so look up IDs before sorting by beat.
+        let note = if let Ok(i) = self.notes.binary_search_by_key(&id, |note| note.id) {
+            &mut self.notes[i]
+        } else if let Ok(i) = self.stars.binary_search_by_key(&id, |star| star.note.id) {
+            &mut self.stars[i].note
+        } else {
+            return false;
+        };
+        if note.kind != kind {
+            return false;
+        }
+        note.kind = LineNoteKind::Flick;
+        true
     }
 
     /// Makes a note for a helper line, outside the notes of the judgment line.

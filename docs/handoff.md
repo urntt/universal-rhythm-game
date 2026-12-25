@@ -1,11 +1,11 @@
 # Universal Rhythm Game 项目交接
 
-更新于 2026-12-24。**M3 已在 `feat/player` 开始开发，M2 工具链预览版保持 GitHub 草稿，尚未发布。** 按维护者决定，播放器和工具链在该分支上并行推进，无需等待 M2 公开。M2 候选提交 `68e3ede` 的主 CI 和草稿流程均已通过，六个 CLI 归档均已在对应平台和架构运行，详见 [M2 逐项验收记录](development/m2-review.md#草稿候选构建)。
+更新于 2026-12-25。**M3 已在 `feat/player` 开始开发，M2 工具链预览版保持 GitHub 草稿，尚未发布。** 按维护者决定，播放器和工具链在该分支上并行推进，无需等待 M2 公开。M2 候选提交 `68e3ede` 的主 CI 和草稿流程均已通过，六个 CLI 归档均已在对应平台和架构运行，详见 [M2 逐项验收记录](development/m2-review.md#草稿候选构建)。
 
 ## M3 进展
 
 - 目标见 [M3 验收标准](../VISION.md#m3-验收标准)，设计和验证计划见 [RFC 0004](rfcs/0004-player.md)。分批推送到 `feat/player` 并运行与 `main` 相同的 CI。该分支上的推送不触发发布工作流。
-- [M3 验收记录](development/m3-review.md)按范围记录测试结果和待验证环境。已接入独立音符流速、圆环路径索引及下落式画布筛选，附《Unary》帧数据基准测试。
+- [M3 验收记录](development/m3-review.md)按范围记录测试结果和待验证环境。已接入独立音符流速、圆环路径索引及下落式画布筛选，附《Unary》帧数据基准测试。 圆环转下落式时按递增 ID 查找 Flick 目标，用区间最小值查找首个空闲的辅助判定线组。见[Flick 和演出判定线](development/m3-review.md#flick-和演出判定线)。
 - 两端共用 `urg_client::stage::Stage` 和 `urg_renderer::batch::Batch` 输出绘制实例，包含扇形分支、滑条星星、Hold、打击特效和模拟轨迹。已验证绘制列表的定位一致性。CI 已覆盖九项兼容目标和两种 URC 的[原生与网页绘制对照](development/m3-review.md#原生与网页绘制对照)，已修复箭头恰在折线顶点时的方向分歧，以及 Advanced 和 Expert 的直径滑条落在判定区边界时 Drag 时间相差一格的问题。
 - 判定线 Hold 的打击特效改为按序号定位，已复现并修复松手多闪一次的问题，覆盖极小倍率（[D462](decisions/401-500.md#d462)）。
 - [演示判定](architecture/README.md#urg-gameplay)已支持按歌曲秒数查询两种玩法的判定、Combo、分数或达成率。已对照下落式全自动判定，覆盖同时音符、假音符、重叠按键、隐藏 Slide 头和多路径。修复了自然播完后直接重播无效的问题。

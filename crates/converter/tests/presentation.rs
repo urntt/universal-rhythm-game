@@ -171,6 +171,27 @@ fn touches_far_apart_share_their_helper_lines() {
 }
 
 #[test]
+fn a_held_touch_protects_its_lines_until_release_then_regains_priority() {
+    let simai = "&inote_5=(120){4},Ch[4:6]/D1h[4:1],,,,B2,,,,,C,E\n";
+    let imported = Simai.import(simai.as_bytes()).unwrap();
+    assert!(imported.diagnostics.is_empty(), "{:?}", imported.diagnostics);
+    let (converted, _) = convert(&imported.document, Target::Lines, Strategy::Presentation).unwrap();
+    let playfield = converted.charts[0].lines.as_ref().unwrap();
+    assert_eq!(named(playfield, "touch").len(), 8);
+    assert_eq!(judged_notes(playfield), 4);
+    // At beat 5 only the second set is free. At beat 10 both are free; choose the first again.
+    for (index, last) in [(0, 10), (1, 5)] {
+        let lines = named(playfield, &format!("touch {index} "));
+        assert_eq!(lines.len(), 4);
+        for line in lines {
+            assert_eq!(line.notes.len(), 2);
+            assert_eq!(line.notes[0].beat, Rational::ONE);
+            assert_eq!(line.notes[1].beat, Rational::from_integer(last));
+        }
+    }
+}
+
+#[test]
 fn fireworks_lines_flash_in_rainbow_colors() {
     let (shown, _) = lines(Strategy::Presentation);
     let bursts = named(&shown, "firework");

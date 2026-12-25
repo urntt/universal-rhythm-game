@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use urg_converter::{Strategy, Target, convert};
+use urg_converter::{BreakLayout, Options, StarLayout, Strategy, Target, convert, convert_with};
 use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
@@ -212,6 +212,58 @@ fn conversion(c: &mut Criterion) {
                 b.iter(|| convert(black_box(document), Target::Ring, Strategy::BestEffort));
             },
         );
+    }
+    group.finish();
+}
+
+/// Isolate lookups on the judgment line and on sets of simultaneous spinning star lines.
+/// The stacked case deliberately stresses the maximum number of busy helpers, not a playable rhythm.
+fn effect_conversion(c: &mut Criterion) {
+    let mut group = c.benchmark_group("effects");
+    for count in [512, 8_192] {
+        for (name, pattern) in [
+            ("break_flick", "1b,3b,5b,7b,"),
+            ("spaced_stars", "1$,3$,5$,7$,"),
+            ("stacked_stars", "1$,3$,5$,7$,"),
+        ] {
+            let text = format!("&inote_5=(180){{16}}{}E\n", pattern.repeat(count / 4));
+            let mut chart = Simai
+                .import(text.as_bytes())
+                .expect("the generated effects read")
+                .document;
+            let ring = chart.charts[0].ring.as_mut().expect("a ring chart");
+            assert_eq!(ring.notes.len(), count);
+            if name == "stacked_stars" {
+                for note in &mut ring.notes {
+                    note.beat = urg_core::Rational::ONE;
+                }
+            }
+            let options = Options {
+                breaks: BreakLayout::Flick,
+                stars: StarLayout::Spin,
+                ..Options::default()
+            };
+            let (output, _) = convert_with(&chart, Target::Lines, &options).expect("effects convert");
+            let lines = &output.charts[0].lines.as_ref().expect("judgment lines").lines;
+            if name == "stacked_stars" {
+                assert_eq!(lines.len(), 1 + count);
+            } else if name == "spaced_stars" {
+                assert!((2..count).contains(&lines.len()));
+                assert_eq!(lines.iter().map(|line| line.notes.len()).sum::<usize>(), count);
+            } else {
+                assert_eq!(lines[0].notes.len(), count);
+                assert!(
+                    lines[0]
+                        .notes
+                        .iter()
+                        .all(|note| note.kind == urg_urc::line::LineNoteKind::Flick)
+                );
+            }
+            group.throughput(Throughput::Elements(count as u64));
+            group.bench_with_input(BenchmarkId::new(name, count), &chart, |b, doc| {
+                b.iter(|| convert_with(black_box(doc), Target::Lines, &options));
+            });
+        }
     }
     group.finish();
 }
@@ -454,5 +506,16 @@ fn edit(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, read, slide_areas, conversion, write, urc, judge, render, edit);
+criterion_group!(
+    benches,
+    read,
+    slide_areas,
+    conversion,
+    effect_conversion,
+    write,
+    urc,
+    judge,
+    render,
+    edit
+);
 criterion_main!(benches);

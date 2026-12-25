@@ -7,6 +7,9 @@
 //! a line of its own that carries the note or is the effect. Lines whose uses do not overlap in time are reused, and
 //! jump to the next position when they are free.
 
+mod pool;
+
+use pool::Pool;
 use urg_core::{Rational, RationalError, TempoError, TempoMap};
 use urg_urc::line::{
     Easing, EasingCurve, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine, LineNote, LineSide,
@@ -260,24 +263,6 @@ fn layer(line: &mut JudgeLine) -> &mut EventLayer {
     &mut line.layers[0]
 }
 
-/// A pool of helper lines (or sets of lines) that are reused once free.
-struct Pool<T> {
-    /// Each entry with the time in seconds from which it is free.
-    entries: Vec<(f64, T)>,
-}
-
-impl<T> Pool<T> {
-    /// Returns the index of an entry free at `seconds`, making a new one with `make` when none is.
-    fn take(&mut self, seconds: f64, make: impl FnOnce(usize) -> T) -> usize {
-        if let Some(index) = self.entries.iter().position(|entry| entry.0 <= seconds) {
-            return index;
-        }
-        let index = self.entries.len();
-        self.entries.push((f64::NEG_INFINITY, make(index)));
-        index
-    }
-}
-
 /// Puts every star on a line of its own that falls from above the canvas in step with the judgment line's notes and
 /// turns clockwise as it goes, then lies level before the star can be judged. The line does not scroll, so the star
 /// sits on it.
@@ -285,7 +270,7 @@ pub(crate) fn spin_lines(mut stars: Vec<Star>, tempo: &TempoMap) -> Result<Vec<J
     let clock = Clock { tempo };
     let fall = BASE_SPEED * PHIRA_SPEED_UNIT;
     stars.sort_by_key(|star| star.beat);
-    let mut pool = Pool { entries: Vec::new() };
+    let mut pool = Pool::new();
     for star in stars {
         let t = star.beat;
         let t_seconds = clock.seconds(t)?;
@@ -294,8 +279,9 @@ pub(crate) fn spin_lines(mut stars: Vec<Star>, tempo: &TempoMap) -> Result<Vec<J
         let run_up = t_seconds - start_seconds;
         let stop = Clock::floor(clock.shifted(t, -SPIN_SETTLE)?)?.max(start);
         let turn = SPIN_RATE * (clock.seconds(stop)? - start_seconds);
-        let index = pool.take(start_seconds, |n| helper_line(format!("star spin {n}")));
-        let (free, line) = &mut pool.entries[index];
+        let line = pool.take(start_seconds, t_seconds + SETTLE, |n| {
+            helper_line(format!("star spin {n}"))
+        });
         let events = layer(line);
         events.move_x.push(hold(start, star.x));
         clock.push_timed(
@@ -312,9 +298,8 @@ pub(crate) fn spin_lines(mut stars: Vec<Star>, tempo: &TempoMap) -> Result<Vec<J
         note.position_x = 0.0;
         note.visible_time = (run_up * 1000.0).round() / 1000.0;
         line.notes.push(note);
-        *free = t_seconds + SETTLE;
     }
-    Ok(pool.entries.into_iter().map(|(_, line)| finish(line)).collect())
+    Ok(pool.into_entries().map(finish).collect())
 }
 
 /// Shows every touch as four pieces on four invisible lines that form a square around its position. The pieces sit
@@ -335,7 +320,7 @@ pub(crate) fn converge_lines(mut touches: Vec<Touch>, tempo: &TempoMap) -> Resul
         })
         .sum();
     touches.sort_by_key(|touch| touch.beat);
-    let mut pool: Pool<[JudgeLine; 4]> = Pool { entries: Vec::new() };
+    let mut pool: Pool<[JudgeLine; 4]> = Pool::new();
     for touch in touches {
         let t = touch.beat;
         let t_seconds = clock.seconds(t)?;
@@ -364,7 +349,7 @@ pub(crate) fn converge_lines(mut touches: Vec<Touch>, tempo: &TempoMap) -> Resul
             )?;
             previous = next;
         }
-        let index = pool.take(start_seconds, |n| {
+        let lines = pool.take(start_seconds, t_seconds.max(end_seconds) + SETTLE, |n| {
             ["top", "bottom", "left", "right"].map(|side| {
                 let mut line = helper_line(format!("touch {n} {side}"));
                 // Phira keeps fake notes past their time on an uncovered line. These lines stop scrolling
@@ -377,7 +362,6 @@ pub(crate) fn converge_lines(mut touches: Vec<Touch>, tempo: &TempoMap) -> Resul
                 line
             })
         });
-        let (free, lines) = &mut pool.entries[index];
         let y = LINE_Y + touch.height;
         let positions = [
             (touch.x, y + half),
@@ -406,14 +390,8 @@ pub(crate) fn converge_lines(mut touches: Vec<Touch>, tempo: &TempoMap) -> Resul
             note.visible_time = (run_up * 1000.0).round() / 1000.0;
             line.notes.push(note);
         }
-        *free = t_seconds.max(end_seconds) + SETTLE;
     }
-    Ok(pool
-        .entries
-        .into_iter()
-        .flat_map(|(_, lines)| lines)
-        .map(finish)
-        .collect())
+    Ok(pool.into_entries().flatten().map(finish).collect())
 }
 
 /// Adds six semi-transparent rainbow lines through each firework's position, 30 degrees apart. They fade in, then
@@ -422,7 +400,7 @@ pub(crate) fn converge_lines(mut touches: Vec<Touch>, tempo: &TempoMap) -> Resul
 pub(crate) fn burst_lines(mut bursts: Vec<Burst>, tempo: &TempoMap) -> Result<Vec<JudgeLine>, Overflow> {
     let clock = Clock { tempo };
     bursts.sort_by_key(|burst| burst.beat);
-    let mut pool: Pool<[JudgeLine; 6]> = Pool { entries: Vec::new() };
+    let mut pool: Pool<[JudgeLine; 6]> = Pool::new();
     for burst in bursts {
         let t = burst.beat;
         let t_seconds = clock.seconds(t)?;
@@ -432,7 +410,7 @@ pub(crate) fn burst_lines(mut bursts: Vec<Burst>, tempo: &TempoMap) -> Result<Ve
         };
         let fade_in = later(BURST_IN, t)?;
         let fade_out = later(BURST_IN + BURST_OUT, fade_in)?;
-        let set = pool.take(t_seconds, |n| {
+        let lines = pool.take(t_seconds, clock.seconds(fade_out)? + SETTLE, |n| {
             let mut number = 0;
             BURST_COLORS.map(|color| {
                 let mut line = helper_line(format!("firework {n} {number}"));
@@ -445,7 +423,6 @@ pub(crate) fn burst_lines(mut bursts: Vec<Burst>, tempo: &TempoMap) -> Result<Ve
                 line
             })
         });
-        let (free, lines) = &mut pool.entries[set];
         for (number, line) in lines.iter_mut().enumerate() {
             let from = -(180.0 / BURST_COLORS.len() as f64) * number as f64;
             let events = layer(line);
@@ -471,12 +448,6 @@ pub(crate) fn burst_lines(mut bursts: Vec<Burst>, tempo: &TempoMap) -> Result<Ve
                 EasingCurve::Linear,
             )?;
         }
-        *free = clock.seconds(fade_out)? + SETTLE;
     }
-    Ok(pool
-        .entries
-        .into_iter()
-        .flat_map(|(_, lines)| lines)
-        .map(finish)
-        .collect())
+    Ok(pool.into_entries().flatten().map(finish).collect())
 }
