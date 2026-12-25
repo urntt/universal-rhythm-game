@@ -323,6 +323,63 @@ fn backup_shortcut_and_focus_loss_do_not_leave_restore_armed() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn chart_slider_defers_the_edit_until_release_and_drops_cancelled_input() -> Result<()> {
+    let action = Action::Adjust(Setting::ChartOffset);
+    let mut blank = settings()?;
+    blank.ui.render(&mut blank.model, [1280.0, 800.0])?;
+    assert!(control(&blank, action).is_err());
+
+    let mut model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
+    model.apply(Action::Page(Page::Settings), false, None)?;
+    let mut app = App::new(model, [1280, 800]);
+    app.ui.render(&mut app.model, [1280.0, 800.0])?;
+    let rect = control(&app, action)?.area;
+    let origin = [rect.cx(), rect.cy()];
+    let right = [rect.x + rect.w * 0.75, rect.cy()];
+    for phase in [Cancelled, Ended] {
+        app.touch(1, Started, origin);
+        app.touch(1, Moved, right);
+        assert_eq!(app.model.library.chart_offset(), 0);
+        assert_eq!(app.ui.chart_drag.map(crate::model::offset_at), Some(250));
+        app.touch(1, phase, right);
+        assert_eq!(app.model.library.chart_offset(), if phase == Ended { 250 } else { 0 });
+        assert!(app.ui.chart_drag.is_none());
+    }
+    app.ui.mouse = Some(origin);
+    app.press(false);
+    assert_eq!(app.model.library.chart_offset(), 250);
+    app.cancel_input();
+    app.end_drag();
+    assert_eq!(app.model.library.chart_offset(), 250);
+    app.ui.mouse = Some([rect.x + rect.w * 0.25, rect.cy()]);
+    app.press(false);
+    app.end_drag();
+    assert_eq!(app.model.library.chart_offset(), -250);
+    let clear = control(&app, Action::ResetChartOffset)?.area;
+    app.ui.mouse = Some([clear.cx(), clear.cy()]);
+    app.press(false);
+    assert_eq!(app.model.library.chart_offset(), 0);
+    app.dispatch(action, true, None);
+    assert_eq!(app.model.library.chart_offset(), -5);
+    assert_eq!(app.model.settings.offset_ms, 0);
+
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(control(&app, action).is_err());
+    for _ in 0..24 {
+        app.key(KeyCode::Tab, false);
+        app.ui.render(&mut app.model, SMALL)?;
+        if app.ui.focus == Some(Action::ResetChartOffset) {
+            break;
+        }
+    }
+    assert_eq!(app.ui.focus, Some(Action::ResetChartOffset));
+    control(&app, Action::ResetChartOffset)?;
+    app.key(KeyCode::Enter, false);
+    assert_eq!(app.model.library.chart_offset(), 0);
+    Ok(())
+}
+
 #[cfg(any(target_os = "linux", windows))]
 #[test]
 #[ignore = "needs a native display, software adapter and fonts"]

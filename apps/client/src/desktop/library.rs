@@ -199,6 +199,7 @@ impl Library {
             seed.card.favorite = saved.card.favorite;
             seed.managed = saved.managed;
             seed.marks.clone_from(&saved.marks);
+            seed.visual_offsets_ms.clone_from(&saved.visual_offsets_ms);
         }
         let result = self.change(&seed, |entry| {
             entry.selected.clone_from(&seed.selected);
@@ -213,12 +214,23 @@ impl Library {
         result.map(|_| ())
     }
 
-    pub fn mark(&mut self, position: f64, remove: bool) -> Result<Bookmarks> {
+    fn change_level(&mut self, update: impl FnOnce(&mut Entry) -> Result<()>) -> Result<&Entry> {
         let seed = self.active.as_ref().context("no active library entry")?;
         let selected = seed.selected.clone();
         let mut saved = self.change(seed, |entry| {
-            // Edit just this position, even if another window has since switched difficulty.
+            // Another window can select a different difficulty between opening this one and making an edit.
             let previous = std::mem::replace(&mut entry.selected, seed.selected.clone());
+            update(entry)?;
+            entry.selected = previous;
+            Ok(())
+        })?;
+        self.insert(saved.clone());
+        saved.selected = selected;
+        Ok(self.active.insert(saved))
+    }
+
+    pub fn mark(&mut self, position: f64, remove: bool) -> Result<Bookmarks> {
+        let saved = self.change_level(|entry| {
             let mut marks = entry.bookmarks()?;
             if remove {
                 marks.remove_near(position, SAME_BOOKMARK);
@@ -226,14 +238,18 @@ impl Library {
                 marks.add(position, "")?;
             }
             entry.set_bookmarks(&marks);
-            entry.selected = previous;
             Ok(())
         })?;
-        self.insert(saved.clone());
-        saved.selected = selected;
-        let marks = saved.bookmarks()?;
-        self.active = Some(saved);
-        Ok(marks)
+        Ok(saved.bookmarks()?)
+    }
+
+    pub fn chart_offset(&self) -> i32 {
+        self.active.as_ref().map_or(0, Entry::visual_offset_ms)
+    }
+
+    pub fn set_chart_offset(&mut self, ms: i32) -> Result<()> {
+        self.change_level(|entry| Ok(entry.set_visual_offset_ms(ms)?))?;
+        Ok(())
     }
 
     pub fn toggle(&mut self, input: &Input) -> Result<()> {
@@ -265,6 +281,7 @@ impl Library {
             entry.selected.clone_from(&current.selected);
             entry.last_opened = current.last_opened;
             entry.marks.clone_from(&current.marks);
+            entry.visual_offsets_ms.clone_from(&current.visual_offsets_ms);
         }
         if let Some(active) = self.active.as_mut().filter(|active| active.card.id == entry.card.id) {
             active.card.favorite = entry.card.favorite;

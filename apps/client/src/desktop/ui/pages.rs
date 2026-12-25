@@ -65,9 +65,15 @@ impl Ui {
             );
         }
         if width >= 660.0 {
+            let mut status = model.sound_status();
+            if let Some(song) = &model.song
+                && width >= 880.0
+            {
+                status = format!("{}   ·   {status}", song.level());
+            }
             self.scene.label(
                 Rect::new(left + 226.0, y, width - 502.0, 42.0),
-                model.sound_status(),
+                status,
                 12.0,
                 c.muted,
                 500,
@@ -76,7 +82,7 @@ impl Ui {
         }
         let top = tools_y + 51.0;
         let available = area.bottom() - top - 14.0;
-        let params = [
+        let mut params = vec![
             (Language, model.t("语言", "Language")),
             (Theme, model.t("外观", "Theme")),
             (Auto, model.t("自动演示", "Auto demo")),
@@ -85,6 +91,7 @@ impl Ui {
             (Hits, model.t("打击音", "Hit sounds")),
             (Guide, model.t("正解音", "Timing guide")),
             (Offset, model.t("画面偏移", "Visual offset")),
+            (ChartOffset, model.t("本谱画面", "This chart")),
             (FrameRate, model.t("帧率上限", "Frame limit")),
             (Vsync, model.t("垂直同步", "VSync")),
             (
@@ -105,6 +112,9 @@ impl Ui {
             (Wave, model.t("波形", "Waveform")),
             (Density, model.t("音符密度", "Note density")),
         ];
+        if model.library.active().is_none() {
+            params.retain(|(setting, _)| *setting != ChartOffset);
+        }
         let rows = if wide { params.len().div_ceil(2) } else { params.len() };
         let h = (available / rows as f32).clamp(48.0, 70.0);
         self.scroll_limit = (h * rows as f32 - available).max(0.0);
@@ -118,6 +128,9 @@ impl Ui {
                 self.setting(model, setting, title, r);
             } else {
                 self.offscreen(Action::Adjust(setting), r, top, area.bottom() - 6.0);
+                if setting == ChartOffset {
+                    self.offscreen(Action::ResetChartOffset, r, top, area.bottom() - 6.0);
+                }
             }
         }
         if self.scroll_limit > 0.0 {
@@ -149,6 +162,9 @@ impl Ui {
                 toggle(enabled)
             }
         };
+        let chart_ms = self
+            .chart_drag
+            .map_or_else(|| model.library.chart_offset(), crate::model::offset_at);
         let (value, slider) = match key {
             Language => (
                 if s.language == LanguageCode::Chinese {
@@ -173,10 +189,11 @@ impl Ui {
             Music => number(s.controls.music),
             Hits => number(s.controls.hits),
             Guide => number(s.controls.guide),
-            Offset => (
-                format!("{:+} ms", s.offset_ms),
-                Some((s.offset_ms + CHOICES.offset_limit_ms) as f32 / (2 * CHOICES.offset_limit_ms) as f32),
-            ),
+            Offset | ChartOffset => {
+                let ms = if key == Offset { s.offset_ms } else { chart_ms };
+                let limit = CHOICES.offset_limit_ms;
+                (format!("{ms:+} ms"), Some((ms + limit) as f32 / (2 * limit) as f32))
+            }
             FrameRate if s.fps == 0 => (model.t("不限", "Unlimited").to_owned(), None),
             FrameRate => (format!("{} FPS", s.fps), None),
             Vsync => (model.sync_label(), None),
@@ -202,12 +219,36 @@ impl Ui {
         };
         self.scene.panel(r, 10.0, Paint::hex(c.surface));
         let title = Rect::new(r.x + 14.0, r.y, 115.0, r.h);
-        self.scene.label(title, name, 14.0, c.text, 550, Align::Left);
+        if key == ChartOffset {
+            let total = format!("{} {:+} ms", model.t("合计", "Total"), s.offset_ms + chart_ms);
+            self.scene
+                .label(Rect { h: r.h * 0.5, ..title }, name, 14.0, c.text, 550, Align::Left);
+            self.scene.label(
+                Rect {
+                    y: r.cy(),
+                    h: r.h * 0.5,
+                    ..title
+                },
+                total,
+                11.0,
+                c.muted,
+                500,
+                Align::Left,
+            );
+        } else {
+            self.scene.label(title, name, 14.0, c.text, 550, Align::Left);
+        }
         let action = Action::Adjust(key);
         if let Some(progress) = slider {
-            let rect = Rect::new(r.x + 126.0, r.y, r.w - 208.0, r.h);
-            self.scene
-                .label(r.inset(14.0, 0.0), value, 13.0, c.text, 500, Align::Right);
+            let left = if key == ChartOffset && r.w < 340.0 {
+                109.0
+            } else {
+                126.0
+            };
+            let right = if key == ChartOffset { 110.0 } else { 82.0 };
+            let rect = Rect::new(r.x + left, r.y, r.w - left - right, r.h);
+            let label = Rect::new(rect.right() + 6.0, r.y, 62.0, r.h);
+            self.scene.label(label, value, 13.0, c.text, 500, Align::Right);
             let x = rect.x + rect.w * progress;
             self.scene
                 .line((rect.x, r.cy()), (rect.right(), r.cy()), 4.0, Paint::hex(c.raised));
@@ -215,6 +256,10 @@ impl Ui {
                 .line((rect.x, r.cy()), (x, r.cy()), 4.0, Paint::hex(c.accent));
             self.scene.disc(x, r.cy(), 6.0, Paint::hex(c.accent));
             self.bind(rect, action);
+            if key == ChartOffset {
+                let reset = Rect::new(r.right() - 38.0, r.y, 36.0, r.h);
+                self.symbol(reset, Icon::Clear, c.muted, Action::ResetChartOffset);
+            }
         } else {
             self.scene
                 .label(r.inset(35.0, 0.0), value, 14.0, c.accent, 650, Align::Right);

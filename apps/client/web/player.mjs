@@ -21,6 +21,7 @@ export class Player {
     #song = 0;
     info;
     source;
+    chartOffsetMs;
     state = INITIAL;
     prefs;
     timeline;
@@ -87,6 +88,7 @@ export class Player {
             const generation = this.#song;
             this.info = info;
             this.source = source;
+            this.chartOffsetMs = undefined;
             this.#hasTruncated = false;
             this.timeline.set(info);
             this.mixer.load(info, media, (duration) => {
@@ -254,7 +256,7 @@ export class Player {
         try {
             const now = clock();
             const audible = this.mixer.audible();
-            const offset = this.prefs.offset / 1000;
+            const offset = (this.prefs.offset + (this.chartOffsetMs ?? 0)) / 1000;
             const laps = this.state.laps;
             const msg = await this.#client.call("draw", { now, audible, offset, laps, size: this.#painter.size() });
             if (revision !== this.#revision) return;

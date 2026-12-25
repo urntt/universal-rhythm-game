@@ -128,7 +128,7 @@ async function fullscreen() {
 }
 
 const refresh = () => show(active);
-panels(player, () => refresh().catch(report), () => offline.open(), () => backups(player, library, refresh));
+panels(player, library, () => refresh().catch(report), () => offline.open(), () => backups(player, library, refresh));
 playbackControls(player, library);
 $("open").onclick = () => $("files").click();
 $("files").onchange = act(async () => {

@@ -12,7 +12,7 @@ impl Ui {
         let audible = model.audible();
         let sampled = song
             .player
-            .sample(audible, None, f64::from(model.settings.offset_ms) / 1000.0);
+            .sample(audible, None, f64::from(model.visual_offset_ms()) / 1000.0);
         let movie = model.movie_frame(sampled.visual, song.player.is_playing(audible));
         let Some(song) = model.song.as_ref() else { return };
         let settings = &model.settings;

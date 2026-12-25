@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use urg_playback::{Bookmark, Bookmarks, SAME_BOOKMARK};
+use urg_playback::{Bookmark, Bookmarks, MAX_OFFSET, SAME_BOOKMARK};
 use urg_urc::Document;
 use urg_urc::source::sha256_hex;
 
@@ -75,6 +75,9 @@ pub enum Error {
     /// A bookmark refers to another package or is out of order.
     #[error("invalid chart bookmarks")]
     Bookmarks,
+    /// A visual correction refers to another difficulty or exceeds the calibration range.
+    #[error("invalid chart visual offset")]
+    VisualOffset,
 }
 
 impl Package {
@@ -147,6 +150,13 @@ pub struct Entry {
     pub managed: bool,
     /// Named song positions by chart ID.
     pub marks: BTreeMap<String, Vec<Bookmark>>,
+    /// Additional visual correction in wall milliseconds by difficulty. Positive values advance the image.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub visual_offsets_ms: BTreeMap<String, i32>,
+}
+
+fn valid_visual_offset(ms: i32) -> bool {
+    f64::from(ms).abs() <= MAX_OFFSET * 1000.0
 }
 
 impl Entry {
@@ -177,6 +187,7 @@ impl Entry {
             last_opened: Some(now),
             managed: false,
             marks: BTreeMap::new(),
+            visual_offsets_ms: BTreeMap::new(),
         };
         entry.check()?;
         Ok(entry)
@@ -186,7 +197,7 @@ impl Entry {
     ///
     /// # Errors
     ///
-    /// Reports malformed files, identity mismatches, invalid level IDs and inconsistent bookmarks.
+    /// Reports malformed files, identity mismatches, invalid levels, bookmarks or visual adjustments.
     pub fn check(&self) -> Result<(), Error> {
         if self.package.key()? != self.card.id {
             return Err(Error::Key);
@@ -194,6 +205,11 @@ impl Entry {
         let ids: BTreeSet<_> = self.ids.iter().map(String::as_str).collect();
         if ids.len() != self.card.levels.len() || ids.len() != self.ids.len() || !ids.contains(self.selected.as_str()) {
             return Err(Error::Difficulty);
+        }
+        for (id, &ms) in &self.visual_offsets_ms {
+            if !ids.contains(id.as_str()) || ms == 0 || !valid_visual_offset(ms) {
+                return Err(Error::VisualOffset);
+            }
         }
         for (id, marks) in &self.marks {
             if !ids.contains(id.as_str())
@@ -225,10 +241,35 @@ impl Entry {
         }
     }
 
+    /// Additional visual correction for the selected chart, independent of the host's calibration.
+    pub fn visual_offset_ms(&self) -> i32 {
+        self.visual_offsets_ms.get(&self.selected).copied().unwrap_or_default()
+    }
+
+    /// Set the selected chart's correction or remove it with zero. Does not change the source or package key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::VisualOffset`] if the selection is invalid or the correction exceeds [`MAX_OFFSET`].
+    pub fn set_visual_offset_ms(&mut self, ms: i32) -> Result<(), Error> {
+        if !self.ids.contains(&self.selected) || !valid_visual_offset(ms) {
+            return Err(Error::VisualOffset);
+        }
+        if ms == 0 {
+            self.visual_offsets_ms.remove(&self.selected);
+        } else {
+            self.visual_offsets_ms.insert(self.selected.clone(), ms);
+        }
+        Ok(())
+    }
+
     /// Forget the visit. Returns whether the index should retain this record for another reason.
     pub fn clear_recent(&mut self) -> bool {
         self.last_opened = None;
-        self.managed || self.card.favorite || self.marks.values().any(|marks| !marks.is_empty())
+        self.managed
+            || self.card.favorite
+            || !self.visual_offsets_ms.is_empty()
+            || self.marks.values().any(|marks| !marks.is_empty())
     }
 }
 

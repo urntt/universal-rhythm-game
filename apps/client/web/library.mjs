@@ -3,7 +3,7 @@ import { logEvent } from "./journal.mjs";
 import { $, act, button, choice, el, notice, report, t } from "./ui.mjs";
 import { official } from "./official.mjs";
 import { Client, localFiles } from "./client.mjs";
-import { bookmarks, changeMark, legacyIdentity, recordView, visit } from "./catalog.mjs";
+import { bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, recordView, visit } from "./catalog.mjs";
 import { digest, reopen, retainFiles, verify } from "./originals.mjs";
 import * as db from "./database.mjs";
 
@@ -104,6 +104,7 @@ export class Library {
         this.#active = entry;
         const id = player.info.id;
         player.timeline.marks = activeMarks(entry, id);
+        player.chartOffsetMs = chartOffset(entry, id);
         $("favorite").setAttribute("aria-pressed", String(entry.card.favorite));
         player.invalidate();
     }
@@ -135,6 +136,7 @@ export class Library {
     async opened(player) {
         const { source, info } = player;
         this.#active = null;
+        player.chartOffsetMs = undefined;
         $("favorite").setAttribute("aria-pressed", "false");
         source.record = info.record ?? source.record;
         if (!source.record) {
@@ -189,6 +191,23 @@ export class Library {
         });
     }
 
+    get temporary() {
+        return !this.#available;
+    }
+
+    async setChartOffset(player, value, info = player.info) {
+        const entry = this.#active;
+        if (!entry || info !== player.info || entry.card.id !== player.source?.key) {
+            throw Error(t("请重新打开谱面", "Please reopen the chart."));
+        }
+        await this.#queue(async () => {
+            const update = (current) => changeOffset(current, info.id, value);
+            const result = this.#available ? await db.update(entry, update) : update(entry);
+            this.#records.set(result.card.id, result);
+            this.#sync(player, result);
+        });
+    }
+
     label(id, at) {
         return bookmarks(this.#active, id).find((mark) => mark.position === at)?.label;
     }
@@ -201,7 +220,7 @@ export class Library {
             } else {
                 for (const [id, entry] of this.#records) {
                     entry.last_opened = null;
-                    if (!entry.managed && !entry.card.favorite && !Object.keys(entry.marks).length) {
+                    if (!db.keepEntry(entry)) {
                         this.#records.delete(id);
                     }
                 }
@@ -300,7 +319,7 @@ export class Library {
         for (const entry of this.#records.values()) {
             const key = entry.card.id;
             const item = recordView(entry, samples.has(key));
-            if (item.last || item.favorite || item.sample || item.managed || Object.keys(entry.marks).length) {
+            if (item.last || item.sample || db.keepEntry(entry)) {
                 all.set(key, item);
             }
         }
@@ -333,7 +352,8 @@ export class Library {
             ["recent", t("最近打开", "Recently opened")], ["title", t("曲名", "Title")], ["artist", t("艺术家", "Artist")],
         ], this.#order, (v) => { this.#order = v; list(); });
         const clear = button(t("清除最近记录", "Clear recent"), async () => {
-            const message = t("清除最近记录？保留收藏、原件和书签。", "Clear recent visits? Keep favorites, files and bookmarks.");
+            const message = t("清除最近记录？保留收藏、原件、书签和校正。",
+                "Clear recent visits? Keep favorites, files, bookmarks and chart offsets.");
             if (!window.confirm(message)) return;
             await this.#clear();
             list();

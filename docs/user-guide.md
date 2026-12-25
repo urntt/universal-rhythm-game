@@ -17,8 +17,8 @@
 ### 桌面曲库
 
 - 每份谱包一张卡。点击难度开始预览，重新打开相同文件会选回上次的难度。按 `Ctrl+F`（macOS 上用 `⌘+F`）搜索曲名、艺术家、来源、难度名或谱师。多个词用空格分隔。回车打开首个结果，`Esc` 退出输入。筛选和排序按钮可循环切换，按住 Shift 反向切换。搜索框右侧的叉号重置搜索、排序和筛选。
-- 临时预览只记索引、所选难度、最近记录和各难度的书签。重新选择原件时要带上同名、内容相同的配套文件。按播放器顶栏的爱心或 `Ctrl+D`（macOS 上用 `⌘+D`）收藏，程序才会按原格式保存所选文件。内置谱包直接使用随应用提供的原件。
-- 再按爱心取消收藏，已保存的副本仍可打开。清除最近记录需要再按一次确认，会保留收藏、原件和书签。索引位于数据目录中的 `library.sqlite3`，托管原件按内容摘要放在 `originals/`。若提示原件缺失或损坏，请用“打开文件”重选源文件。
+- 临时预览只记索引、所选难度、最近记录和各难度的书签和画面校正。重新选择原件时要带上同名、内容相同的配套文件。按播放器顶栏的爱心或 `Ctrl+D`（macOS 上用 `⌘+D`）收藏，程序才会按原格式保存所选文件。内置谱包直接使用随应用提供的原件。
+- 再按爱心取消收藏，已保存的副本仍可打开。清除最近记录需要再按一次确认，会保留收藏、原件、书签和本谱校正。索引位于数据目录中的 `library.sqlite3`，托管原件按内容摘要放在 `originals/`。若提示原件缺失或损坏，请用“打开文件”重选源文件。
 - 使用 `--temporary` 时，书签和记录只在当前窗口内有效，无法新增收藏。若启动时无法读取索引，播放器会保留旧文件并临时使用内存，检查目录权限或数据库版本后可重新启动。
 
 ### 播放控制与设置
@@ -26,6 +26,7 @@
 - **预览。** 空格播放或暂停，`D` 切换同包难度，`V` 切换圆环与下落视图。缺少对应布局时会显示“近似映射”。`F` 切换全屏，窗口失焦时暂停。关闭自动演示不会记录成绩。
 - **时间轴。** 拖动波形定位，`Z` 循环切换缩放倍率。按 `U` 在秒、拍、小节和帧之间切换，用左右键步进，`,` 和 `.` 每次移动一帧（1/60 秒）。按 `End` 停在结尾。依次在两处按 `L` 设置循环，再按一次取消。用 `B` 添加或移除书签，`Shift+B` 跳到下一处。
 - **速度和声音。** `R` 改变播放倍率，默认保持音高。`S` 只改音符流速。按 `M` 打开设置，调节音乐、打击音、正解音和画面偏移。画面偏移只在播放时生效，正值让画面提前。没有音乐也可拖动看谱。
+- **只调这一张谱。** 打开谱面后按 `M`，拖动“本谱画面”，松开时保存。全局和本谱各可调 ±500 毫秒，按实际时间相加。例如全局 −20 毫秒、本谱 +35 毫秒，合计提前 15 毫秒。按右侧的 × 只清除这一难度的校正。校正不改音乐、提示音、书签、暂停定位或导出的谱面。
 - **背景。** 设置里可以开关背景视频，或调整曲绘和视频的亮度。默认亮度为 18%，设为零时停止解码。备份包含亮度，恢复时保留本机的视频开关。
 - **界面。** 用 `Tab` 和 `Shift+Tab` 移动焦点，回车确认，`Esc` 退出全屏、清除焦点或返回。循环选择时可加按 Shift 或用鼠标右键反向调整。在曲库、设置、日志、备份和转换页，Tab 会滚动到屏外的控件。按左右键调整选中值，用滚轮或上下键滚动，`Home` 和 `End` 跳到页首和页尾。语言、明暗主题、帧率上限、垂直同步、性能显示和演示图层都可以调整。
 - **垂直同步。** 在设置中选择开启、关闭、自适应或快速。设备不支持时，箭头左边是你的选择，右边是当前生效的模式。换用其他设备时会重新尝试。帧率上限单独设置。
@@ -49,7 +50,7 @@
 
 找不到解码器或视频不可用时会退回静态背景。可用 `--no-video` 在本次启动关闭视频。图形和视频均需软件处理时使用 `--software`。
 
-桌面端在上次调整约 0.35 秒后自动保存语言、主题、声音、偏移、播放倍率、流速、步进单位和显示选项。默认位置是系统本地应用数据目录下的 `UniversalRhythmGame/settings.json`。也可用 `--data-dir <目录>` 指定数据目录，`--portable` 使用程序旁的 `data/`，`--temporary` 不读取或写入本地配置。这三个选项互斥。`--light`、`--language`、`--no-video`、`--renderer` 和 `--compatibility` 只覆盖本次启动的设置，之后在设置里手动更改对应选项才会保存。
+桌面端在上次调整约 0.35 秒后自动保存语言、主题、声音、全局偏移、播放倍率、流速、步进单位和显示选项。默认位置是系统本地应用数据目录下的 `UniversalRhythmGame/settings.json`。也可用 `--data-dir <目录>` 指定数据目录，`--portable` 使用程序旁的 `data/`，`--temporary` 不读取或写入本地配置。这三个选项互斥。`--light`、`--language`、`--no-video`、`--renderer` 和 `--compatibility` 只覆盖本次启动的设置，之后在设置里手动更改对应选项才会保存。
 
 `--snapshot` 默认使用独立设置。显式提供 `--data-dir` 或 `--portable` 时只读该配置。设置损坏、版本不兼容或被另一窗口修改时，程序会提示并保留原文件。关闭其他窗口，备份原配置并修正后重新启动，或用新的数据目录。
 
@@ -61,7 +62,7 @@
 
 1. 点“听节拍”。听到声音时在面板上点击或按空格。点“看过线”开始静音测试，圆点经过中线时用同一种方式点击。每轮 12 拍，前 2 拍热身，余下至少跟准 6 拍。重复点击同一拍只取最近的一次。
 2. 每轮显示点击相对目标的中位偏差和波动，单位为毫秒。建议值用画面偏差减去声音偏差，正值让画面提前。它包含人的节奏误差，不能当作硬件延迟实测值。波动大时可重做任意一轮。
-3. 点“试听当前”和“试听建议”比较声画。只有“采用建议”会替换画面校正。按 `Esc` 或切出窗口会中止正在进行的测试。离开校准页后丢弃本轮数据。切换输出设备后建议重新测试。
+3. 点“试听当前”和“试听建议”比较声画。只有“采用建议”会替换全局画面校正，本谱校正不参与测试。按 `Esc` 或切出窗口会中止正在进行的测试。离开校准页后丢弃本轮数据。切换输出设备后建议重新测试。
 
 ### 桌面日志和诊断
 
@@ -78,7 +79,7 @@
 
 1. 在设置页点“备份”或按 `B`，也可用 `--backups` 直接启动。需要可写的数据目录。选择曲库、谱包原件和偏好设置中的一项或多项，点“新建备份”并给 ZIP 选一个新文件名。仅在本机预览过的文件需要自行保管。备份未加密，请妥善保存。
 2. 点“读取备份”，一次选中完整包和该次恢复所需的所有后续增量包，顺序不限。缺包或出现分支时请重新选择同一条链。要继续备份，选择这次有变动的类别，点“保存增量”。增量依赖以前的包，不能单独恢复。需要增加完整包中没有的类别时，请新建完整备份。
-3. 恢复前核对新增和已有谱包数、书签数、需要补齐原件的谱包及文件大小。重复谱包会合并收藏和书签，保留本机的访问记录、已选难度和已有标签，同位置的空白标签用备份补齐。设置默认不勾选，勾选后会替换本机偏好。点“恢复”后再点“确认恢复”，或按 `Esc` 取消。
+3. 恢复前核对新增和已有谱包数、新增书签和本谱校正数、需要补齐原件的谱包及文件大小。重复谱包会合并收藏和书签，保留本机的访问记录、已选难度和已有标签，同位置的空白标签用备份补齐。本谱校正随曲库恢复，只补入本机尚未设值的难度。设置默认不勾选，勾选后会替换本机偏好。点“恢复”后再点“确认恢复”，或按 `Esc` 取消。
 4. 曲库与原件可以分两次恢复。缺少原件时重新选择相同文件，或再从包含原件的备份恢复。文件或曲库在预览后发生变化时请重新读取。若提示曲库已合并但设置未保存，请先处理设置冲突，然后单独恢复设置。
 
 ### 桌面转换页
@@ -98,12 +99,13 @@
 
 - **预览。** 选择难度，按空格播放或暂停，按 `V` 切换玩法。缺少对应布局时，点“近似映射”查看报告。较小的横屏和分屏窗口用“≈”标记这个按钮。演示成绩来自自动判定。没有音乐时也可以看谱。
 - **定位。** 拖动时间轴，或用左右键按所选单位步进。用 `,` 和 `.` 前后移动一帧，`Home` 回到开头。依次在两个位置按 `L` 设置循环，再按一次取消。按 `B` 添加或移除当前难度的书签。
-- **播放设置。** 倍速和音符流速分开调整。`M` 打开音量和同步设置，可独立调整音乐、打击音、正解音及画面校正。画面校正只在播放时移动画面，提示音、书签和暂停时的定位不受影响。`F` 切换全屏。设置里还可更改语言、主题和渲染方式。两端共用倍率选项、±500 毫秒的画面校正范围和最高 240 FPS 的帧率限制选项。帧率上限不代表设备能够达到的帧率。
+- **播放设置。** 倍速和音符流速分开调整。`M` 打开音量和同步设置，可独立调整音乐、打击音、正解音及画面校正。画面校正只在播放时移动画面，提示音、书签和暂停时的定位不受影响。`F` 切换全屏。设置里还可更改语言、主题和渲染方式。两端共用倍率选项、每项 ±500 毫秒的画面校正范围和最高 240 FPS 的帧率限制选项。帧率上限不代表设备能够达到的帧率。
+- **只调这一张谱。** 在“音量和同步”里用“本谱画面”调整当前难度。下方显示难度和全局加本谱的合计值，正值使画面提前。切换难度或重新打开会读回各自的值。“重置本谱校正”只清除当前难度的调整。校准试听与建议只针对全局值。
 - **背景视频。** 在“预览选项”中调节背景亮度和视频开关。播放前奏、等待定位或浏览器无法播放视频时显示曲绘。关闭视频或将亮度调至零会停止解码。重新开启后按当前画面时间定位。恢复备份会取回亮度，保留本机开关。
 - **音画校准。** 在“音量和同步”里进入“音画校准”。和[桌面版](#桌面音画校准)一样，用空格或点按测试区跟随节拍声和圆点过线。试听当前值和建议值后，选“应用建议值”才会保存。使用音乐音量，静音时仍可单独做画面测试。切到后台会取消当前测试。
 - **转换。** 选择当前谱面、本机文件或官方样例，指定难度、输出格式、玩法和转换策略。默认读取实际成品，恢复嵌入的原谱需要主动选择。导出后可核对变更、下载报告和文件，或重新打开成品。起止时间差来自排序后的对比，不能证明逐个音符等价。解包时可以单独下载包内文件。
-- **曲库。** 用空格分隔多个搜索词，也可按来源、最近记录或收藏筛选。点击难度直接预览，重新打开相同文件会选回上次的难度。临时预览只保存索引、访问记录和各难度书签。重新打开时如有提示，请选择同名、内容相同的谱面和配套文件。
-- **收藏与存储。** 点爱心后，浏览器在本机保存原件。取消收藏仍保留副本。清除最近记录需确认，保留收藏、已保存的原件和书签。设置和索引保存在 IndexedDB，原件优先用 OPFS，浏览器不提供相应写入接口时改存 IndexedDB。空间不足时请先备份重要文件，检查站点权限后重试。
+- **曲库。** 用空格分隔多个搜索词，也可按来源、最近记录或收藏筛选。点击难度直接预览，重新打开相同文件会选回上次的难度。临时预览只保存索引、访问记录和各难度的书签和画面校正。重新打开时如有提示，请选择同名、内容相同的谱面和配套文件。
+- **收藏与存储。** 点爱心后，浏览器在本机保存原件。取消收藏仍保留副本。清除最近记录需确认，保留收藏、已保存的原件、书签和本谱校正。设置和索引保存在 IndexedDB，原件优先用 OPFS，浏览器不提供相应写入接口时改存 IndexedDB。空间不足时请先备份重要文件，检查站点权限后重试。
 - **从旧版升级。** 若提示数据库正被占用，请关闭旧版标签页后刷新。首次读取会迁移旧设置，打开旧谱包时会校验原件后迁移收藏、所选难度和书签。旧临时预览没有完整的文件信息，请按原顺序重选同一组文件。
 - **离线。** 在 HTTPS 或本机地址打开“设置 → 离线使用”，按需下载播放器、转换工具或含许可文件的完整应用。两套《Unary》需要单独下载。等界面显示已就绪再断网。浏览器可能回收缓存，请另行保管原始谱包。 “界面字体与授权”可离线查看，界面用字随应用缓存。
 
@@ -122,7 +124,7 @@
 
 1. 打开“设置 → 离线备份”。选择曲库、谱包原件、偏好设置中的一项或多项，点“新建备份”，再点“下载 ZIP”。备份未加密，可在桌面端和网页端互用。只导出已保存的原件。旧版记录无法迁移时，面板会显示未导出的条数，原记录仍留在此浏览器。
 2. 点“读取备份”，一次选中可信的完整 ZIP 和截至目标时刻的全部增量，顺序不限。要继续备份，勾选这次要更新的类别，点“保存增量”，下载并保留所有旧包。增量无法单独恢复。需要加入未包含的类别时，请新建完整备份。
-3. 恢复前核对新谱包、匹配项、新书签和原件数量。相同谱包合并收藏和书签，补齐空白标签，保留本机已有的标签、已选难度和访问记录。偏好设置默认不勾选，勾选后会替换本机对应的设置。点“恢复”，再点“确认恢复”。按 `Esc` 可取消本次确认。
+3. 恢复前核对新谱包、匹配项、新书签、本谱校正和原件数量。相同谱包合并收藏和书签，补齐空白标签，保留本机已有的标签、已选难度和访问记录。本谱校正随曲库恢复，只补入本机尚未设值的难度。偏好设置默认不勾选，勾选后会替换本机对应的设置。点“恢复”，再点“确认恢复”。按 `Esc` 可取消本次确认。
 4. 缺原件时可另行恢复原件。若浏览器提示本机数据已变动，关闭备份页再打开，重新核对后恢复。空间不足或保存失败时，请保留所有 ZIP，检查站点存储和下载位置。“离线使用”缓存的应用和样例需要另行下载。
 
 ## 在浏览器中转换谱面
@@ -831,8 +833,8 @@ A [bundled fallback font](../assets/fonts/README.md) keeps the interface readabl
 ### Desktop library
 
 - Each package has one card. Choose a difficulty to preview it. Reopening the same files restores the last selection. Press `Ctrl+F` (`⌘+F` on macOS) to search titles, artists, sources, difficulty names and designers. Separate terms with spaces. Enter opens the first match. `Esc` ends text entry. Cycle through filters and sort orders with the buttons, holding Shift to go backwards. The cross in the search field resets search, sort and filters.
-- A temporary preview keeps only the index, selected difficulty, recent visit and per-difficulty bookmarks. When reselecting originals, include the same named files with the same contents. Choose the heart in the player header or press `Ctrl+D` (`⌘+D` on macOS) to add a favorite and keep the original files in their source format. Built-in charts use the copies shipped with the app.
-- Press the heart again to remove the favorite. Saved copies remain playable. Choose Clear recent and confirm to clear visits while keeping favorites, originals and bookmarks. The data folder contains the index in `library.sqlite3` and retained files under `originals/`, named by content digest. If an original is missing or damaged, use Open file to select the source again.
+- A temporary preview keeps only the index, selected difficulty, recent visit and per-difficulty bookmarks and visual offsets. When reselecting originals, include the same named files with the same contents. Choose the heart in the player header or press `Ctrl+D` (`⌘+D` on macOS) to add a favorite and keep the original files in their source format. Built-in charts use the copies shipped with the app.
+- Press the heart again to remove the favorite. Saved copies remain playable. Choose Clear recent and confirm to clear visits while keeping favorites, originals, bookmarks and chart offsets. The data folder contains the index in `library.sqlite3` and retained files under `originals/`, named by content digest. If an original is missing or damaged, use Open file to select the source again.
 - With `--temporary`, bookmarks and visits last only for the current window and you cannot add favorites. If the index cannot be read at startup, the player keeps the old file and runs in memory. Check permissions or the database version and restart.
 
 ### Playback controls and settings
@@ -840,6 +842,7 @@ A [bundled fallback font](../assets/fonts/README.md) keeps the interface readabl
 - **Preview.** Press Space to play or pause, `D` to change difficulty within a package and `V` to switch between ring and falling views. A generated layout is marked “Approximate”. Press `F` for fullscreen. Losing window focus pauses playback. Turning off the demo does not record scores.
 - **Timeline.** Drag the waveform to seek. Press `Z` to cycle zoom levels. Use `U` to select seconds, beats, bars or frames, then step with Left and Right. Each press of `,` or `.` steps one frame (1/60 second). `End` stops at the end. Press `L` twice to set a loop and again to clear it. Press `B` to add or remove a bookmark and `Shift+B` to jump to the next one.
 - **Speed and sound.** `R` changes playback rate, keeping pitch by default. `S` only changes note scroll speed. Press `M` to adjust music, hits, timing guide and visual offset. The offset applies during playback only. Positive values advance the picture. You can still seek without music.
+- **Adjust just one chart.** With a chart open, press `M` and drag This chart. Release to save. The global and chart offsets each allow ±500 ms and add in real time. For example, −20 ms globally and +35 ms for the chart advance the picture by 15 ms. Choose × on the right to clear only this difficulty. Music, cues, bookmarks, paused positions and exported charts stay unchanged.
 - **Background.** In Settings, turn background video on or off or adjust the brightness of both artwork and video. The default is 18%. Zero stops decoding. Backups include brightness and preserve the local video switch on restore.
 - **Interface.** Use `Tab` and `Shift+Tab` to move focus, Enter to confirm and `Esc` to leave fullscreen, clear focus or go back. Hold Shift or right-click to cycle choices in reverse. In Library, Settings, Logs, Backups and Convert, Tab scrolls offscreen controls into view. Use Left and Right to adjust a value, the wheel or Up and Down to scroll, and `Home` or `End` to jump to the top or bottom. Settings include language, light and dark themes, frame cap, VSync, performance display and demo layers.
 - **VSync.** Choose On, Off, Adaptive or Fast in Settings. When a mode is unavailable, the arrow points from your preference to the active mode. The player tries your preference again on another device. The frame limit is independent.
@@ -863,7 +866,7 @@ For background video, install FFmpeg with a suitable decoder in an absolute dire
 
 A missing decoder or unusable video leaves a static background. Launch with `--no-video` to turn video off for the session. Use `--software` for software graphics and video decoding.
 
-The desktop player saves language, theme, sound, offset, rate, note speed, step unit and display choices about 0.35 seconds after your last change. The default file is `UniversalRhythmGame/settings.json` in the system's local application data directory. Use `--data-dir <folder>` to select a data folder, `--portable` for `data/` alongside the executable, or `--temporary` to skip reading and writing a profile. These three options are mutually exclusive. `--light`, `--language`, `--no-video`, `--renderer` and `--compatibility` only override the current launch unless you then change the corresponding preference in Settings.
+The desktop player saves language, theme, sound, global offset, rate, note speed, step unit and display choices about 0.35 seconds after your last change. The default file is `UniversalRhythmGame/settings.json` in the system's local application data directory. Use `--data-dir <folder>` to select a data folder, `--portable` for `data/` alongside the executable, or `--temporary` to skip reading and writing a profile. These three options are mutually exclusive. `--light`, `--language`, `--no-video`, `--renderer` and `--compatibility` only override the current launch unless you then change the corresponding preference in Settings.
 
 `--snapshot` uses isolated settings by default. Explicit `--data-dir` or `--portable` options open that profile read-only. If settings are corrupt, incompatible or changed by another window, the player warns you and keeps the existing file. Close other windows, back up and correct the file before restarting, or use a fresh data folder.
 
@@ -875,7 +878,7 @@ In Settings choose Calibrate or press `K`, or start with `--calibrate`. This pau
 
 1. Choose Listen. Tap the panel or press Space with the sound. Choose Watch to start the silent trial. Use the same input as the dots cross the center. Each trial has 12 beats, including 2 warmup beats. Match at least 6 of the remaining beats. Only the closest tap per beat counts.
 2. Each trial shows median tap offset and spread in milliseconds. The estimate subtracts the sound offset from the visual offset. Positive values advance the picture. Your timing affects the result, so it cannot measure physical hardware latency. Repeat either trial if the spread is large.
-3. Compare Play current and Play estimate. Only Apply replaces the visual offset. Press `Esc` or switch away from the window to stop an active trial. Leaving the page discards its samples. Repeat the test after changing output devices.
+3. Compare Play current and Play estimate. Only Apply replaces the global visual offset. The trial ignores chart offsets. Press `Esc` or switch away from the window to stop an active trial. Leaving the page discards its samples. Repeat the test after changing output devices.
 
 ### Desktop logs and diagnostics
 
@@ -892,7 +895,7 @@ If the main thread panics or a window or rendering failure stops the player, the
 
 1. In Settings, choose Backups or press `B`. You can also start with `--backups`. Use a writable data folder. Select one or more of Library, Originals and Preferences, then choose Save backup and a new ZIP filename. Keep your own copies of files you only previewed. Store backups securely. They are unencrypted.
 2. Choose Inspect backup and select the full archive and all increments up to the desired point together, in any order. If a link is missing or the history forks, select one complete chain. To continue backing up, select the categories changed on this device and choose Increment. Keep the earlier files. Each increment depends on them. To add a category missing from the full archive, start a new full backup.
-3. Review the new and existing package counts, bookmarks, missing packages and file sizes. For matches, the player combines favorites and bookmarks and keeps local names, visits and difficulty choices. A matching bookmark with a blank label takes the name from the backup. Preferences start unchecked. Selecting them replaces local preferences. Choose Restore, then Confirm restore, or press `Esc` to cancel.
+3. Review the new and existing package counts, new bookmarks and chart offsets, missing packages and file sizes. For matches, the player combines favorites and bookmarks and keeps local names, visits and difficulty choices. A matching bookmark with a blank label takes the name from the backup. Library restore fills chart offsets only on difficulties with no local value. Preferences start unchecked. Selecting them replaces local preferences. Choose Restore, then Confirm restore, or press `Esc` to cancel.
 4. You can restore the index and originals separately. Reselect identical files or restore originals from an archive containing them. Inspect again if the files or library change after preview. If the library merged but settings could not be saved, resolve the conflict first, then restore preferences alone.
 
 ### Desktop conversion page
@@ -912,12 +915,13 @@ Follow the [build instructions](development/README.md#m3-网页播放器) and ke
 
 - **Preview.** Choose a difficulty, press Space to play or pause and `V` to switch layouts. If a layout is missing, choose Approximate to see the report. In small landscape and split-screen windows this button reads “≈”. Autoplay supplies the score. Preview also works without music.
 - **Navigation.** Drag the timeline or use the arrow keys to move by the selected unit. Use `,` and `.` to step one frame and `Home` to return to the start. Press `L` at two positions to loop the section, then again to clear it. Press `B` to toggle a bookmark for this difficulty.
-- **Playback settings.** Adjust playback speed and note scroll speed independently. Press `M` for separate music, hit, guide and visual offset controls. Visual offset affects the playing picture only. It leaves cues, bookmarks and paused positions intact. Press `F` for fullscreen. Settings also include language, theme and renderer choices. Both players use the same speed choices, a ±500 ms offset range and frame caps up to 240 FPS. The cap does not guarantee that frame rate on your device.
+- **Playback settings.** Adjust playback speed and note scroll speed independently. Press `M` for separate music, hit, guide and visual offset controls. Visual offset affects the playing picture only. It leaves cues, bookmarks and paused positions intact. Press `F` for fullscreen. Settings also include language, theme and renderer choices. Both players use the same speed choices, a ±500 ms range for each offset and frame caps up to 240 FPS. The cap does not guarantee that frame rate on your device.
+- **Adjust just one chart.** Use This chart in Mixer & sync to adjust the current difficulty. The line below shows the difficulty and the sum of the global and chart offsets. Positive values advance the picture. Changing levels or reopening recalls each value. Reset chart offset clears only the current difficulty. Calibration trials and estimates use only the global value.
 - **Background video.** Use View options to change brightness and switch video on or off. Cover art appears during pre-roll, while seeking or when video is unavailable. Turning off video or setting brightness to zero stops decoding. Turning it back on seeks to the current visual time. Restoring a backup imports brightness and keeps the local switch.
 - **Timing calibration.** Open Mixer & sync → Timing calibration. As on [desktop](#desktop-av-calibration), press Space or tap the pad to match the sound and the dots crossing the line. Compare both previews and choose Apply to save the estimate. Tones use the music volume. Watch works even when muted. Leaving the tab cancels the active trial.
 - **Convert.** Use the current chart, local files or an official sample. Select the difficulty, format, layout and conversion policy. Reading the file as written is the default. Restoring embedded source data is optional. Inspect changes, download reports and files or reopen the exported chart. Differences between sorted start and end times cannot establish note-by-note equivalence. Unpacking lets you download individual files.
-- **Library.** Separate search terms with spaces or filter by source, recents or favorites. Select a difficulty to preview it. Reopening the same files recalls the last difficulty. A temporary preview keeps the index, visit and per-difficulty bookmarks. If prompted, select the matching original chart and media with identical names and contents.
-- **Favorites and storage.** Use the heart to keep original files in this browser. Removing a favorite keeps the copy. Clearing recents requires confirmation and preserves favorites, retained originals and bookmarks. Settings and the index use IndexedDB. Files use OPFS where the required write API is available, with IndexedDB as the fallback. If storage fills up, back up important files and check site permissions before retrying.
+- **Library.** Separate search terms with spaces or filter by source, recents or favorites. Select a difficulty to preview it. Reopening the same files recalls the last difficulty. A temporary preview keeps the index, visit and per-difficulty bookmarks and visual offsets. If prompted, select the matching original chart and media with identical names and contents.
+- **Favorites and storage.** Use the heart to keep original files in this browser. Removing a favorite keeps the copy. Clearing recents requires confirmation and preserves favorites, retained originals, bookmarks and chart offsets. Settings and the index use IndexedDB. Files use OPFS where the required write API is available, with IndexedDB as the fallback. If storage fills up, back up important files and check site permissions before retrying.
 - **Upgrading.** If an older tab blocks the database upgrade, close it and reload. Settings migrate on first read. Opening an old package verifies its files and migrates favorites, difficulty selection and bookmarks. Older temporary previews lack a full inventory. Reselect the same files in their original order.
 - **Offline.** On HTTPS or localhost, go to Settings → Offline use and download the player, conversion tools or the full app with notices. Download both Unary packages separately. Wait for Ready before disconnecting. Browsers may evict cached data, so keep your originals. The interface font and its notice are cached with the app. Open Interface font license while offline to read the terms.
 
@@ -936,7 +940,7 @@ The browser tries to save uncaught errors traced to player scripts and worker fa
 
 1. Open Settings → Offline backups. Choose the library, original files, preferences or any combination. Choose Save backup and then Download ZIP. Desktop and browser players can use each other's unencrypted backups. Only retained originals are included. The panel counts skipped older records. They stay in this browser.
 2. Choose Inspect backup. Select a trusted full ZIP and all increments up to the desired point together, in any order. To continue backing up, select the categories to update, choose Increment and download the result. Keep all earlier archives. An increment cannot restore on its own. Start a new full backup to add a category absent from the chain.
-3. Check new and matching packages, new bookmarks and file counts. Matching packages combine favorites and bookmarks and fill blank labels. Existing names, difficulty choices and visits stay local. Preferences start unchecked. Selecting them replaces matching local settings. Choose Restore and then Confirm restore. Press `Esc` to cancel confirmation.
+3. Check new and matching packages, new bookmarks, chart offsets and file counts. Matching packages combine favorites and bookmarks and fill blank labels. Existing names, difficulty choices and visits stay local. Library restore fills chart offsets only on difficulties with no local value. Preferences start unchecked. Selecting them replaces matching local settings. Choose Restore and then Confirm restore. Press `Esc` to cancel confirmation.
 4. You can restore missing originals separately. If data changed, close and reopen Backups to review the current data. If storage fills up or saving fails, keep every ZIP and check site storage and the download destination. Download the app and sample caches separately under Offline use.
 
 ## Convert charts in the browser

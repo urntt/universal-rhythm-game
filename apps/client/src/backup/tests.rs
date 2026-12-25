@@ -250,6 +250,35 @@ fn merge_keeps_local_visits_and_labels_even_if_the_backup_mark_is_earlier() {
 }
 
 #[test]
+fn library_backup_restores_chart_corrections_without_replacing_local_ones() {
+    let mut local = entry("name.txt");
+    local.set_visual_offset_ms(-10).unwrap();
+    let mut source = entry("name.txt");
+    source.set_visual_offset_ms(50).unwrap();
+    source.selected = source.ids[1].clone();
+    source.set_visual_offset_ms(CHOICES.offset_limit_ms).unwrap();
+    let data = full(std::slice::from_ref(&source));
+    let snapshot = open(&data).snapshot(INDEX_ONLY).unwrap();
+    assert!(snapshot.preferences.is_none());
+    let incoming = snapshot.entries.unwrap();
+    assert_eq!(incoming, [source.clone()]);
+    assert_eq!(merge(&[], &incoming, &[]).unwrap().offsets, 2);
+    let merged = merge(&[local], &incoming, &[]).unwrap();
+    assert_eq!(merged.offsets, 1);
+    assert_eq!(merge(&merged.entries, &incoming, &[]).unwrap().offsets, 0);
+    let result = &merged.entries[0];
+    assert_eq!(result.visual_offset_ms(), -10);
+    assert_eq!(result.visual_offsets_ms[&source.selected], CHOICES.offset_limit_ms);
+    assert_eq!(merge(&merged.entries, &incoming, &[]).unwrap().entries, merged.entries);
+
+    for ms in [-CHOICES.offset_limit_ms - 1, CHOICES.offset_limit_ms + 1] {
+        source.visual_offsets_ms.insert(source.selected.clone(), ms);
+        assert!(matches!(encode_entry(&source), Err(Error::Index)));
+        assert!(matches!(merge(&[], &[source.clone()], &[]), Err(Error::Index)));
+    }
+}
+
+#[test]
 fn restore_fills_only_the_nearest_unnamed_bookmark_without_moving_it() {
     let mut here = entry("name.txt");
     let mut there = here.clone();

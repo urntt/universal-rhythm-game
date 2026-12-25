@@ -48,6 +48,7 @@ pub enum Setting {
     Hits,
     Guide,
     Offset,
+    ChartOffset,
     FrameRate,
     Vsync,
     Renderer,
@@ -89,6 +90,12 @@ pub enum Action {
     Difficulty,
     Fullscreen,
     Adjust(Setting),
+    ResetChartOffset,
+}
+
+pub fn offset_at(fraction: f64) -> i32 {
+    let limit = CHOICES.offset_limit_ms;
+    (fraction.clamp(0.0, 1.0) * f64::from(2 * limit)).round() as i32 - limit
 }
 
 pub const UNITS: [Unit; 4] = [
@@ -634,8 +641,8 @@ impl Model {
             Browse::Confirm if self.library.browser.confirming => {
                 self.library.clear_recent()?;
                 self.tell(self.t(
-                    "已清除最近记录，收藏和书签已保留",
-                    "History cleared. Favorites and bookmarks kept.",
+                    "已清除最近记录，保留收藏、书签和校正",
+                    "History cleared. Favorites, bookmarks and offsets kept.",
                 ));
             }
             _ => self.library.browser.control(command, reverse, &self.library.entries),
@@ -726,8 +733,9 @@ impl Model {
                 self.settings_scroll = 0.0;
                 return Ok(());
             }
+            Action::ResetChartOffset => return self.set_chart_offset(0),
             Action::Adjust(key) => {
-                self.adjust(key, reverse, fraction);
+                self.adjust(key, reverse, fraction)?;
                 if !matches!(
                     key,
                     Setting::Pitch | Setting::Auto | Setting::Music | Setting::Hits | Setting::Guide
@@ -911,7 +919,19 @@ impl Model {
         }
     }
 
-    fn adjust(&mut self, key: Setting, reverse: bool, fraction: Option<f64>) {
+    pub fn visual_offset_ms(&self) -> i32 {
+        self.settings.offset_ms + self.library.chart_offset()
+    }
+
+    fn set_chart_offset(&mut self, ms: i32) -> Result<()> {
+        let message = self.t(
+            "无法保存本谱画面校正，请检查曲库权限后重试",
+            "Cannot save this chart offset. Check library permissions and retry.",
+        );
+        self.library.set_chart_offset(ms).context(message)
+    }
+
+    fn adjust(&mut self, key: Setting, reverse: bool, fraction: Option<f64>) -> Result<()> {
         let s = &mut self.settings;
         let volume = |value: f32| {
             fraction.map_or_else(
@@ -942,14 +962,21 @@ impl Model {
             Setting::Music => s.controls.music = volume(s.controls.music),
             Setting::Hits => s.controls.hits = volume(s.controls.hits),
             Setting::Guide => s.controls.guide = volume(s.controls.guide),
-            Setting::Offset => {
+            Setting::Offset | Setting::ChartOffset => {
                 let limit = CHOICES.offset_limit_ms;
-                s.offset_ms = fraction
-                    .map_or_else(
-                        || s.offset_ms + if reverse { -5 } else { 5 },
-                        |v| (v * f64::from(2 * limit)).round() as i32 - limit,
-                    )
-                    .clamp(-limit, limit);
+                let current = if key == Setting::Offset {
+                    s.offset_ms
+                } else {
+                    self.library.chart_offset()
+                };
+                let value = fraction.map_or_else(
+                    || (current + if reverse { -5 } else { 5 }).clamp(-limit, limit),
+                    offset_at,
+                );
+                if key == Setting::ChartOffset {
+                    return self.set_chart_offset(value);
+                }
+                s.offset_ms = value;
             }
             Setting::FrameRate => s.fps = next(&CHOICES.fps, s.fps, reverse),
             Setting::Vsync => {
@@ -982,6 +1009,7 @@ impl Model {
                 "Compatibility mode pauses video, hit effects and contacts.",
             ));
         }
+        Ok(())
     }
 }
 

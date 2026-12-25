@@ -131,7 +131,7 @@ export async function backups(player, library, refresh) {
 
     function categories() {
         const labels = [
-            ["library", t("曲库、收藏和书签", "Library, favorites and bookmarks")],
+            ["library", t("曲库、收藏、书签和本谱校正", "Library, favorites, bookmarks and chart offsets")],
             ["originals", t("谱包原件和配套文件", "Original charts and media")],
             ["settings", t("偏好设置", "Preferences")],
         ];
@@ -184,9 +184,10 @@ export async function backups(player, library, refresh) {
                 [t("已有谱包", "Matches"), summary.matched],
                 [t("新增书签", "New marks"), summary.bookmarks],
             ]));
+            if (summary.offsets) rows.push(text(t("新增本谱校正 ", "New chart offsets ") + summary.offsets));
             if (summary.matched) rows.push(text(t(
-                "合并收藏和书签，补齐空白标签。保留已有标签、难度和访问记录。",
-                "Combine favorites and marks. Fill blank labels. Keep local names, difficulties and visits.",
+                "合并收藏和书签，补齐空白标签和缺少的本谱校正。保留已有标签、难度和访问记录。",
+                "Merge favorites and marks. Fill missing labels and chart offsets. Keep local levels and visits.",
             )));
             if (summary.missing) rows.push(text(t(
                 `还需为 ${summary.missing} 份谱包补齐原件。`,

@@ -45,7 +45,7 @@ pub const MAX_RECORD: usize = 4 * 1024 * 1024;
 pub struct Selection {
     /// Language, theme, controls and calibration.
     pub settings: bool,
-    /// Cards, difficulty selection, visits, favorites and bookmarks.
+    /// Cards, difficulty selection, visits, favorites, bookmarks and per-chart visual corrections.
     pub library: bool,
     /// Managed original files and their explicitly selected attachments.
     pub originals: bool,
@@ -238,6 +238,10 @@ fn validate_manifest(manifest: &Manifest) -> Result<(), Error> {
 /// Returns an error for malformed metadata, unknown formats, or a selection too large to reopen.
 pub fn encode_entry(entry: &Entry) -> Result<String, Error> {
     entry.check().map_err(|_| Error::Index)?;
+    let range = -CHOICES.offset_limit_ms..=CHOICES.offset_limit_ms;
+    if !entry.visual_offsets_ms.values().all(|ms| range.contains(ms)) {
+        return Err(Error::Index);
+    }
     urg_wasm::Format::parse(&entry.card.format).map_err(|_| Error::Index)?;
     let encoded = serde_json::to_string(entry)?;
     if entry

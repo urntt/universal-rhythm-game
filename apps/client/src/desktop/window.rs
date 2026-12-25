@@ -506,7 +506,7 @@ impl App {
     }
 
     fn key(&mut self, code: KeyCode, repeat: bool) {
-        if self.finger.is_some() {
+        if self.finger.is_some() || self.ui.chart_drag.is_some() {
             self.cancel_input();
         }
         let page = self.model.page;
@@ -563,6 +563,23 @@ impl App {
         }
     }
 
+    fn pointer_action(&mut self, action: Action, reverse: bool, fraction: Option<f64>) {
+        // Avoid one synchronous library transaction per pointer event. Cancelling drops the preview.
+        if action == Action::Adjust(Setting::ChartOffset) && fraction.is_some() {
+            self.ui.chart_drag = fraction;
+            self.redraw();
+        } else {
+            self.dispatch(action, reverse, fraction);
+        }
+    }
+
+    fn end_drag(&mut self) {
+        self.drag = None;
+        if let Some(fraction) = self.ui.chart_drag.take() {
+            self.dispatch(Action::Adjust(Setting::ChartOffset), false, Some(fraction));
+        }
+    }
+
     fn pointer(&mut self, position: PhysicalPosition<f64>) {
         let Some(screen) = &self.screen else { return };
         let point = position.to_logical::<f32>(screen.window.scale_factor());
@@ -577,7 +594,7 @@ impl App {
         let previous = self.ui.mouse.and_then(|p| self.ui.hit(p)).map(|h| h.action);
         self.ui.mouse = Some(coords);
         if let Some(drag) = self.drag {
-            self.dispatch(drag.action, false, drag.fraction(coords[0]));
+            self.pointer_action(drag.action, false, drag.fraction(coords[0]));
         } else if previous != hit.map(|h| h.action) {
             self.redraw();
         }
@@ -587,6 +604,7 @@ impl App {
         let over = self.ui.hit(coords);
         if phase == TouchPhase::Started && self.finger.is_none() {
             self.drag = None;
+            self.ui.chart_drag = None;
             self.ui.focus = None;
             self.finger = Some(Finger::start(id, self.model.page, coords, over));
         }
@@ -605,19 +623,26 @@ impl App {
             self.ui.mouse = None;
         }
         match event {
-            Event::Activate(action, value) => self.dispatch(action, false, value),
+            Event::Activate(action, value) => self.pointer_action(action, false, value),
             Event::Scroll(delta) => self.scroll(delta),
             Event::None => self.redraw(),
+        }
+        match phase {
+            TouchPhase::Ended => self.end_drag(),
+            TouchPhase::Cancelled => self.ui.chart_drag = None,
+            _ => {}
         }
     }
 
     fn press(&mut self, reverse: bool) {
+        self.drag = None;
+        self.ui.chart_drag = None;
         self.ui.focus = None;
         let Some(position) = self.ui.mouse else { return };
         if let Some(hit) = self.ui.hit(position) {
             let value = hit.fraction(position[0]);
             self.drag = value.map(|_| hit);
-            self.dispatch(hit.action, reverse, value);
+            self.pointer_action(hit.action, reverse, value);
         } else {
             self.blur_search();
             self.redraw();
@@ -626,6 +651,7 @@ impl App {
 
     fn cancel_input(&mut self) {
         self.drag = None;
+        self.ui.chart_drag = None;
         self.finger = None;
         self.ui.mouse = None;
         self.redraw();
@@ -713,7 +739,7 @@ impl ApplicationHandler for App {
                 (ElementState::Pressed, MouseButton::Left | MouseButton::Right) => {
                     self.press(button == MouseButton::Right || self.modifiers.shift_key());
                 }
-                (ElementState::Released, _) => self.drag = None,
+                (ElementState::Released, MouseButton::Left | MouseButton::Right) => self.end_drag(),
                 _ => {}
             },
             WindowEvent::Touch(touch) => {

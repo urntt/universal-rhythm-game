@@ -25,6 +25,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     assert!(entry.package.files[0].matches(&original));
     entry.managed = true;
     entry.card.favorite = true;
+    entry.set_visual_offset_ms(-18)?;
     entry.marks.insert(
         entry.selected.clone(),
         vec![Bookmark {
@@ -48,6 +49,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("expected write or check".into());
     }
     preferences.offset = 22;
+    entry.set_visual_offset_ms(33)?;
+    entry.visual_offsets_ms.insert("advanced".into(), -5);
     preferences.compatibility = Some(true);
     preferences.vsync = None;
     entry

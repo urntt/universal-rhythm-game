@@ -72,6 +72,51 @@ fn malformed_file_references_cannot_be_used_as_storage_keys() {
 }
 
 #[test]
+fn visual_offsets_are_sparse_per_difficulty_and_survive_history_cleanup() {
+    let mut entry = opened();
+    let old = serde_json::to_string(&entry).unwrap();
+    assert!(!old.contains("visual_offsets_ms"));
+    assert_eq!(serde_json::from_str::<Entry>(&old).unwrap().visual_offset_ms(), 0);
+
+    let key = entry.card.id.clone();
+    entry.set_visual_offset_ms(-123).unwrap();
+    entry.selected = entry.ids[1].clone();
+    assert_eq!(entry.visual_offset_ms(), 0);
+    entry.set_visual_offset_ms(50).unwrap();
+    let mut loaded: Entry = serde_json::from_str(&serde_json::to_string(&entry).unwrap()).unwrap();
+    loaded.check().unwrap();
+    assert!(loaded.clear_recent());
+    assert_eq!(loaded.card.id, key);
+    assert_eq!(loaded.visual_offset_ms(), 50);
+    loaded.set_visual_offset_ms(0).unwrap();
+    assert!(loaded.clear_recent());
+    loaded.selected = loaded.ids[0].clone();
+    assert_eq!(loaded.visual_offset_ms(), -123);
+    loaded.set_visual_offset_ms(0).unwrap();
+    assert!(!loaded.clear_recent());
+    assert!(!serde_json::to_string(&loaded).unwrap().contains("visual_offsets_ms"));
+}
+
+#[test]
+fn invalid_chart_offsets_do_not_replace_previous_values_or_pass_validation() {
+    let mut entry = opened();
+    let limit = (urg_playback::MAX_OFFSET * 1000.0) as i32;
+    for ms in [limit, -limit] {
+        entry.set_visual_offset_ms(ms).unwrap();
+        entry.check().unwrap();
+    }
+    for ms in [i32::MIN, -limit - 1, limit + 1, i32::MAX] {
+        assert!(entry.set_visual_offset_ms(ms).is_err());
+        assert_eq!(entry.visual_offset_ms(), -limit);
+        let mut invalid = entry.clone();
+        invalid.visual_offsets_ms.insert(invalid.selected.clone(), ms);
+        assert!(matches!(invalid.check(), Err(Error::VisualOffset)));
+    }
+    entry.visual_offsets_ms.insert("absent".into(), 5);
+    assert!(matches!(entry.check(), Err(Error::VisualOffset)));
+}
+
+#[test]
 fn each_level_recovers_its_own_marks_after_a_json_round_trip() {
     let mut entry = opened();
     let mut first = Bookmarks::new();

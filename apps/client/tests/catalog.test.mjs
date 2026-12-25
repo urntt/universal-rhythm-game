@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bookmarks, changeMark, legacyIdentity, recordView, visit } from "../web/catalog.mjs";
+import {
+    bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, recordView, visit,
+} from "../web/catalog.mjs";
+import { keepEntry } from "../web/database.mjs";
+import options from "../web/options.mjs";
 import { digest, verify } from "../web/originals.mjs";
 
 function record() {
@@ -67,4 +71,30 @@ test("published bytes require both their declared size and digest", async () => 
     await assert.rejects(verify({ ...file, hash: "../bad" }, data));
     await assert.rejects(verify({ ...file, bytes: 5 }, data));
     await assert.rejects(verify(file, data.reverse()));
+});
+
+test("visual offsets preserve unrelated difficulties and keep only nonzero corrections after clearing history", () => {
+    const entry = record();
+    entry.marks = {};
+    assert.equal(keepEntry(entry), false);
+    assert.equal(chartOffset(entry, "__proto__"), 0);
+    const limit = options.offsetLimitMs;
+    changeOffset(entry, "__proto__", limit);
+    changeOffset(entry, "hard", -limit);
+    assert.equal(chartOffset(entry, "__proto__"), limit);
+    assert.equal(chartOffset(entry, "hard"), -limit);
+    assert.equal(Object.getPrototypeOf(entry.visual_offsets_ms), Object.prototype);
+    assert.equal(entry.selected, "hard");
+    changeOffset(entry, "hard", 0);
+    assert.equal(chartOffset(entry, "hard"), 0);
+    assert.equal(keepEntry(entry), true);
+    changeOffset(entry, "__proto__", 0);
+    assert.equal(Object.hasOwn(entry, "visual_offsets_ms"), false);
+    assert.equal(keepEntry(entry), false);
+    assert.throws(() => changeOffset(entry, "constructor", 1));
+    for (const ms of [limit + 1, -limit - 1, 1.5, Infinity, NaN, "1", null]) {
+        assert.throws(() => changeOffset(entry, "hard", ms));
+        assert.throws(() => chartOffset({ ...entry, visual_offsets_ms: { hard: ms } }, "hard"));
+    }
+    assert.throws(() => chartOffset({ ...entry, visual_offsets_ms: { hard: 0 } }, "hard"));
 });

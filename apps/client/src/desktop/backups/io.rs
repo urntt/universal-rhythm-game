@@ -21,6 +21,7 @@ pub struct Summary {
     pub matched: usize,
     pub missing: usize,
     pub bookmarks: usize,
+    pub offsets: usize,
     pub originals: usize,
     pub bytes: u64,
 }
@@ -140,6 +141,7 @@ impl Review {
             matched: result.matched,
             missing: result.missing,
             bookmarks: result.bookmarks,
+            offsets: result.offsets,
             originals: if selected.originals {
                 self.snapshot.originals.len()
             } else {

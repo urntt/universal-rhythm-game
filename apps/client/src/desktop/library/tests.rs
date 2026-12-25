@@ -189,7 +189,7 @@ mod integration {
     use super::*;
     use crate::Options;
     use crate::library::{Command, Filter};
-    use crate::model::{Action, Model, Page};
+    use crate::model::{Action, Model, Page, Setting};
 
     fn load(root: &Path) -> Result<Model> {
         let mut options = Options::try_parse_from(["urg-player", "--language", "en"])?;
@@ -326,6 +326,44 @@ mod integration {
     }
 
     #[test]
+    fn two_windows_keep_chart_offsets_separate_and_preserve_the_latest_selection() -> Result<()> {
+        let root = tempdir()?;
+        let mut first = load(root.path())?;
+        let card = index(&first, "adx")?;
+        browse(&mut first, Command::Pick(card, 2))?;
+        let mut second = load(root.path())?;
+        let card = index(&second, "adx")?;
+        browse(&mut second, Command::Pick(card, 0))?;
+
+        let action = Action::Adjust(Setting::ChartOffset);
+        first.apply(Action::Adjust(Setting::Offset), false, Some(0.48))?;
+        first.apply(action, false, Some(0.6))?;
+        assert_eq!(first.visual_offset_ms(), 80);
+        assert_eq!(second.visual_offset_ms(), 0);
+        second.apply(action, false, Some(0.45))?;
+        first.apply(Action::Mark, false, None)?;
+        first.library.clear_recent()?;
+        let mut latest = load(root.path())?;
+        let card = index(&latest, "adx")?;
+        let entry = &latest.library.entries[card];
+        assert_eq!(entry.selected, entry.ids[0]);
+        assert_eq!(entry.visual_offset_ms(), -50);
+        assert_eq!(entry.visual_offsets_ms[&entry.ids[2]], 100);
+        assert!(entry.last_opened.is_none());
+        browse(&mut latest, Command::Pick(card, 2))?;
+        assert_eq!(latest.library.chart_offset(), 100);
+        latest.apply(Action::ResetChartOffset, false, None)?;
+        latest.apply(Action::Difficulty, false, None)?;
+        assert_eq!(latest.library.chart_offset(), 0);
+        let mut next = load(root.path())?;
+        let card = index(&next, "adx")?;
+        browse(&mut next, Command::Pick(card, 0))?;
+        assert_eq!(next.library.chart_offset(), -50);
+        assert_eq!(selected(&next)?.visual_offsets_ms.len(), 1);
+        Ok(())
+    }
+
+    #[test]
     fn index_failure_does_not_destroy_the_existing_file_or_disable_preview() -> Result<()> {
         let root = tempdir()?;
         let db = root.path().join("library.sqlite3");
@@ -373,6 +411,7 @@ fn a_late_collection_result_keeps_newer_bookmarks_and_history() -> Result<()> {
     let mut marks = Bookmarks::new();
     marks.add(0.25, "intro")?;
     later.set_bookmarks(&marks);
+    later.set_visual_offset_ms(-13)?;
     library.active = Some(later.clone());
     library.insert(later.clone());
     library.saved(early);

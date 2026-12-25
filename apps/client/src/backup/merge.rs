@@ -19,11 +19,13 @@ pub struct Merge {
     pub missing: usize,
     /// Number of bookmark positions newly contributed by the backup.
     pub bookmarks: usize,
+    /// Number of previously unset difficulties receiving a visual correction.
+    pub offsets: usize,
 }
 
 /// Combine the selected backup index with the current local index. Keep existing card metadata, visits,
 /// selected difficulties and non-empty bookmark labels on conflicts. Fill unnamed positions from the backup.
-/// Favorites and distinct positions are combined.
+/// Favorites and distinct positions are combined. Keep each local visual correction, filling only absent ones.
 /// Only keep an incoming managed flag if all required originals have been supplied. Passing no imported
 /// entries also works for a charts-only restore that reconnects previously restored index records.
 ///
@@ -47,6 +49,7 @@ pub fn merge(local: &[Entry], incoming: &[Entry], originals: &[Original]) -> Res
     let mut entries = local.to_vec();
     let known: BTreeMap<_, _> = local.iter().enumerate().map(|(i, entry)| (&entry.card.id, i)).collect();
     let mut bookmarks = 0;
+    let mut offsets = 0;
     let mut matched = 0;
     let mut missing = 0;
     for source in incoming {
@@ -58,12 +61,18 @@ pub fn merge(local: &[Entry], incoming: &[Entry], originals: &[Original]) -> Res
             }
             matched += 1;
             target.card.favorite |= source.card.favorite;
+            let previous_offsets = target.visual_offsets_ms.len();
+            for (id, &ms) in &source.visual_offsets_ms {
+                target.visual_offsets_ms.entry(id.clone()).or_insert(ms);
+            }
+            offsets += target.visual_offsets_ms.len() - previous_offsets;
             for (id, list) in &source.marks {
                 let current = target.marks.entry(id.clone()).or_default();
                 bookmarks += union(current, list);
             }
             encode_entry(target)?;
         } else {
+            offsets += source.visual_offsets_ms.len();
             bookmarks += source.marks.values().map(Vec::len).sum::<usize>();
             let mut entry = source.clone();
             entry.managed = false;
@@ -97,6 +106,7 @@ pub fn merge(local: &[Entry], incoming: &[Entry], originals: &[Original]) -> Res
         matched,
         missing,
         bookmarks,
+        offsets,
     })
 }
 

@@ -1,5 +1,6 @@
 // Pure operations on the portable index. Treat every level ID as data, including "__proto__".
 import { digest } from "./originals.mjs";
+import options from "./options.mjs";
 
 export function recordView(entry, sample) {
     const { card, package: source, ids, selected, last_opened, managed } = entry;
@@ -15,6 +16,29 @@ export function recordView(entry, sample) {
 export function bookmarks(entry, id) {
     const marks = entry?.marks;
     return marks && Object.hasOwn(marks, id) && Array.isArray(marks[id]) ? marks[id] : [];
+}
+
+function checkOffset(entry, id, ms) {
+    if (!entry.ids.includes(id) || !Number.isInteger(ms) || Math.abs(ms) > options.offsetLimitMs) {
+        throw Error("Invalid chart offset");
+    }
+}
+
+export function chartOffset(entry, id) {
+    const offsets = entry.visual_offsets_ms;
+    if (offsets === undefined || !Object.hasOwn(offsets, id)) return 0;
+    checkOffset(entry, id, offsets[id]);
+    if (!offsets[id]) throw Error("Invalid stored chart offset");
+    return offsets[id];
+}
+
+export function changeOffset(entry, id, ms) {
+    checkOffset(entry, id, ms);
+    const next = { ...entry.visual_offsets_ms, [id]: ms };
+    if (!ms) delete next[id];
+    if (Object.keys(next).length) entry.visual_offsets_ms = next;
+    else delete entry.visual_offsets_ms;
+    return entry;
 }
 
 function setMarks(entry, id, positions) {

@@ -63,7 +63,12 @@ impl Hit {
             self.action,
             Action::Seek
                 | Action::Adjust(
-                    Setting::Music | Setting::Hits | Setting::Guide | Setting::Offset | Setting::Brightness
+                    Setting::Music
+                        | Setting::Hits
+                        | Setting::Guide
+                        | Setting::Offset
+                        | Setting::ChartOffset
+                        | Setting::Brightness
                 )
         );
         slider.then(|| f64::from(((x - self.area.x) / self.area.w).clamp(0.0, 1.0)))
@@ -76,6 +81,7 @@ pub struct Ui {
     pub focus: Option<Action>,
     pub hits: Vec<Hit>,
     pub scroll_limit: f32,
+    pub chart_drag: Option<f64>,
     // Action and the vertical movement needed to reveal it. Only visible targets belong in hits.
     stops: Vec<(Action, f32)>,
     colors: Colors,
@@ -89,6 +95,7 @@ impl Default for Ui {
             focus: None,
             hits: Vec::new(),
             scroll_limit: 0.0,
+            chart_drag: None,
             stops: Vec::new(),
             colors: DARK,
         }

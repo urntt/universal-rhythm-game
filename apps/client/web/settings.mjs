@@ -120,7 +120,7 @@ export function appearance(prefs) {
     $("unit").value = prefs.unit;
 }
 
-export function panels(player, refresh, offline, backups) {
+export function panels(player, library, refresh, offline, backups) {
     const prefs = player.prefs;
     const set = (key, value) => {
         prefs[key] = value;
@@ -132,16 +132,47 @@ export function panels(player, refresh, offline, backups) {
         set(key, yes);
     });
     const range = (name, key) => slider(name, prefs[key], (value) => set(key, value));
-    const audio = () => panel(t("音量和同步", "Mixer & sync"), [
-        range(t("音乐", "Music"), "music"),
-        range(t("打击音", "Hit sounds"), "hits"),
-        range(t("正解音", "Timing guide"), "guide"),
-        check(t("变速保调", "Preserve pitch"), "pitch"),
-        slider(t("画面校正", "Visual offset"), prefs.offset, (n) => set("offset", n),
-            -options.offsetLimitMs, options.offsetLimitMs, " ms"),
-        el("p", t("画面看起来偏晚时，调大画面校正。", "Increase this value if notes appear late."), "hint"),
-        button(t("音画校准", "Timing calibration"), () => calibration(player, set, audio), "pulse"),
-    ]);
+    const audio = () => {
+        const { info } = player;
+        const limit = options.offsetLimitMs;
+        const total = el("p", undefined, "hint");
+        let adjustment = player.chartOffsetMs;
+        const sum = () => {
+            const ms = prefs.offset + adjustment;
+            const level = $("chart").selectedOptions[0]?.textContent ?? info.id;
+            total.textContent = level + t(" · 合计 ", " · Total ") + (ms > 0 ? "+" : "") + ms + " ms";
+        };
+        const controls = [
+            range(t("音乐", "Music"), "music"),
+            range(t("打击音", "Hit sounds"), "hits"),
+            range(t("正解音", "Timing guide"), "guide"),
+            check(t("变速保调", "Preserve pitch"), "pitch"),
+            slider(t("画面校正", "Visual offset"), prefs.offset, (n) => {
+                set("offset", n);
+                if (Number.isInteger(adjustment)) sum();
+            }, -limit, limit, " ms"),
+        ];
+        if (Number.isInteger(adjustment)) {
+            sum();
+            const chart = slider(t("本谱画面", "This chart"), adjustment, (n) => {
+                adjustment = n;
+                sum();
+            }, -limit, limit, " ms", (n) => library.setChartOffset(player, n, info));
+            controls.push(chart, total, button(t("重置本谱校正", "Reset chart offset"), async () => {
+                await library.setChartOffset(player, 0, info);
+                if (total.isConnected && $("panel").open) audio();
+            }, "close"));
+            if (library.temporary) {
+                controls.push(el("p", t("曲库不可用，本谱校正仅本次有效。",
+                    "Library unavailable. Chart offset lasts for this session."), "hint"));
+            }
+        }
+        controls.push(
+            el("p", t("画面看起来偏晚时，调大画面校正。", "Increase the offset if notes appear late."), "hint"),
+            button(t("音画校准", "Timing calibration"), () => calibration(player, set, audio), "pulse"),
+        );
+        panel(t("音量和同步", "Mixer & sync"), controls);
+    };
     const display = () => panel(t("预览选项", "View options"), [
         check(t("自动演示", "Auto play"), "auto"),
         check(t("判定和分数", "Judgment and score"), "hud"),

@@ -1,6 +1,7 @@
 // Browser-only integration tests. The loopback server mounts this file beside the static distribution.
 import { $, el } from "./ui.mjs";
 import { Library } from "./library.mjs";
+import { official } from "./official.mjs";
 import { Journal, journal, openJournal } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { available, digest, original, reopen, retain } from "./originals.mjs";
@@ -99,6 +100,50 @@ async function backupChecks(library, saved, id) {
     } finally {
         flow.close();
     }
+}
+
+async function offsetChecks(record, bookmarkTolerance) {
+    const make = (id) => ({
+        source: {}, info: { record, id, bookmarkTolerance }, timeline: {}, invalidate() {},
+    });
+    const view = new Library();
+    const other = new Library();
+    await view.load();
+    await other.load();
+    const a = make(record.ids[0]);
+    const b = make(record.ids[1]);
+    await view.opened(a);
+    await other.opened(b);
+    check(a.chartOffsetMs === 0 && b.chartOffsetMs === 0, "No correction by default");
+    await Promise.all([view.setChartOffset(a, 18), other.setChartOffset(b, -22)]);
+    const lookup = async () => (await db.snapshot()).entries.find((e) => e.card.id === record.card.id);
+    const saved = await lookup();
+    check(saved.visual_offsets_ms[a.info.id] === 18 && saved.visual_offsets_ms[b.info.id] === -22,
+        "Concurrent corrections stay separate by difficulty");
+    check(saved.selected === b.info.id, "Editing an offset preserves the last selected difficulty");
+    await rejects(() => view.setChartOffset(a, 0, b.info), "An obsolete settings panel cannot edit a new chart");
+    const before = await db.snapshot();
+    await rejects(() => view.setChartOffset(a, 1.2), "Invalid offset rejected inside transaction");
+    check((await db.snapshot()).revision === before.revision, "A rejected offset does not change the library");
+    await view.setChartOffset(a, 0);
+    await other.setChartOffset(b, 0);
+    check(!(await lookup()).visual_offsets_ms, "Clearing both offsets restores the original representation");
+
+    const single = official.find((entry) => entry.card.format === "pez");
+    const sample = make(single.selected);
+    sample.info.record = single;
+    await view.opened(sample);
+    await view.setChartOffset(sample, -50);
+    await db.clearRecent();
+    const kept = (await db.snapshot()).entries.find((e) => e.card.id === single.card.id);
+    check(kept.visual_offsets_ms[single.selected] === -50 && !kept.last_opened,
+        "Clearing history retains an offset-only record");
+    await other.opened(sample);
+    check(sample.chartOffsetMs === -50, "Reopening restores the offset even after clearing history");
+    await other.setChartOffset(sample, 0);
+    await db.clearRecent();
+    check(!(await db.snapshot()).entries.some((e) => e.card.id === single.card.id),
+        "Clearing history drops an unreferenced preview after reset");
 }
 
 async function damagedChecks() {
@@ -260,6 +305,7 @@ async function run() {
         entry.marks[id].push({ position: 2, label: "Outro" });
         return entry;
     });
+    await library.setChartOffset(player, -17);
     await library.mark(player, 0.5);
     const updated = (await db.snapshot()).entries.find((entry) => entry.card.id === saved.card.id);
     check(updated.managed && !updated.card.favorite, "Unstar preserves retained originals");
@@ -274,7 +320,9 @@ async function run() {
     check(info.depth === 1 && info.candidates.length === 3, "ZIP reads through the browser worker");
     const summary = await op("preview", { local: [], retained: [], selected });
     check(summary.added === 1 && summary.missing === 0, "Preview verifies complete original set");
+    check(summary.offsets === 1, "Preview counts new chart corrections");
     const restored = await op("restore", { selected });
+    check(restored.entries[0].visual_offsets_ms[id] === -17, "Chart correction round-trips in the ZIP index");
     const before = await db.snapshot();
     await db.restore(before, restored.entries, restored.preferences);
     const after = await db.snapshot();
@@ -288,6 +336,7 @@ async function run() {
     check(cleared.entries.length === 2 && cleared.entries.every((e) => !e.last_opened), "Clear preserves marks");
     client.dispose();
     await backupChecks(library, saved, id);
+    await offsetChecks(adx, tolerance);
     await damagedChecks();
     await diagnosticChecks();
 }

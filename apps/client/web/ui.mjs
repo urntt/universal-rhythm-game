@@ -131,7 +131,7 @@ export function toggle(title, checked, change) {
     return row(title, input);
 }
 
-export function slider(title, value, change, min = 0, max = 100, unit = "%") {
+export function slider(title, value, change, min = 0, max = 100, unit = "%", commit) {
     const input = el("input");
     input.type = "range";
     input.min = min;
@@ -144,6 +144,20 @@ export function slider(title, value, change, min = 0, max = 100, unit = "%") {
         out.textContent = input.value + unit;
         change(input.valueAsNumber);
     };
+    // IDB changes are serialized. Keep keyboard focus while saves run, and roll back only the latest preview.
+    if (commit) input.onchange = act(async () => {
+        const next = input.valueAsNumber;
+        try {
+            await commit(next);
+            value = next;
+        } catch (error) {
+            if (input.valueAsNumber === next) {
+                input.value = value;
+                input.oninput();
+            }
+            throw error;
+        }
+    });
     return label;
 }
 

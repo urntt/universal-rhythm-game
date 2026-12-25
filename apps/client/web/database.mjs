@@ -123,13 +123,18 @@ export function update(seed, change, legacyKey) {
     });
 }
 
+export function keepEntry(entry) {
+    return entry.card.favorite || entry.managed || Object.keys(entry.marks).length > 0 ||
+        Object.keys(entry.visual_offsets_ms ?? {}).length > 0;
+}
+
 export function clearRecent() {
     return atomic(catalog, "readwrite", (s) => [
         s.records.getAll(), s.entries.getAll(), s.meta.get("revision"),
     ], (s, records, legacy, revision = 0) => {
         for (const entry of records) {
             const id = entry.card.id;
-            if (entry.card.favorite || entry.managed || Object.keys(entry.marks).length) {
+            if (keepEntry(entry)) {
                 s.records.put({ ...entry, last_opened: null }, id);
             } else {
                 s.records.delete(id);
