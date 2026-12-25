@@ -2,8 +2,9 @@
 
 use urg_core::{Rational, TempoMap};
 use urg_urc::Timing;
+use urg_urc::geometry::{self, Path};
 use urg_urc::meter::{self, Meter};
-use urg_urc::ring::SlideTrack;
+use urg_urc::ring::{Key, SlideSegment, SlideTrack};
 
 /// A unit to step the position by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,6 +241,37 @@ impl Timeline {
         let start = song_time(start).unwrap_or_else(|| self.seconds_at(head) + wait.to_f64());
         let end = song_time(end).unwrap_or_else(|| start + moving.to_f64());
         (start, end.max(start))
+    }
+
+    /// End time in song seconds and path for each timed section of a slide or fan branch.
+    ///
+    /// The first section starts at the movement start from [`Self::slide_times`]. A malformed timing
+    /// falls back to one section so the preview can still follow the available geometry.
+    pub fn slide_paths(
+        &self,
+        key: Key,
+        segments: &[SlideSegment],
+        track: &SlideTrack,
+        head: Rational,
+    ) -> Vec<(f64, Path)> {
+        let (start, end) = self.slide_times(head, track);
+        let Ok(sections) = geometry::slide_sections(key, segments, track, head, &self.tempo) else {
+            return vec![(end, geometry::slide_path(key, segments))];
+        };
+        let mut previous = start;
+        let last = sections.len() - 1;
+        sections
+            .into_iter()
+            .enumerate()
+            .map(|(index, section)| {
+                previous = if index == last {
+                    end
+                } else {
+                    self.seconds_at(section.end).clamp(previous, end)
+                };
+                (previous, section.path)
+            })
+            .collect()
     }
 
     /// The song time, in seconds, of a beat given as a float.

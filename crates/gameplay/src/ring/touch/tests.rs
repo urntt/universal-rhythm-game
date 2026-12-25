@@ -60,6 +60,16 @@ fn slide_playback_releases_on_the_same_clock_as_the_note_index() {
 }
 
 #[test]
+fn connected_slides_move_the_touch_to_the_joint_at_the_written_time() {
+    let judge = TouchJudge::new(&chart("1-5[4:1]-1[2:1]"), 1.0).unwrap();
+    let touches = judge.auto_touches().unwrap();
+    let joint = geometry::key_position(urg_urc::ring::Key::new(5).unwrap());
+    assert!(touches.iter().any(|touch| matches!(touch,
+        Touch::Move { at, x, y, .. } if *at == 1.0 && (x - joint.x).hypot(y - joint.y) < 1e-9
+    )));
+}
+
+#[test]
 fn fingers_hit_taps_by_their_a_area_and_touches_by_their_own() {
     let mut judge = TouchJudge::new(&chart("1,B3,C"), 1.0).unwrap();
     tap(&mut judge, 1, 0.0, "A1");

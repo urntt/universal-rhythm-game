@@ -193,9 +193,10 @@ const meter = input.preview();
 const paths = JSON.parse(meter.describe());
 assert.equal(paths.start, -0.25);
 assert.deepEqual(paths.tempo, [[-0.25, 120], [5.75, 150]]);
-assert.deepEqual(paths.bars, [-0.25, 1.25, 2.75, 4.25, 5.75, 7.35, 8.95]);
-assert.equal(paths.sounds.length, 21);
-assert.equal(paths.sounds.filter((cue) => cue[2] === 1).length, 6);
+assert.deepEqual(paths.bars, [-0.25, 1.25, 2.75, 4.25, 5.75, 7.35, 8.95, 10.55, 12.15]);
+assert.equal(paths.sounds.length, 23);
+assert.equal(paths.sounds.filter((cue) => cue[2] === 1).length, 7);
+assert.deepEqual(paths.sounds.at(-1), [9.35, 10.55, 1]);
 for (const [at, combo] of [[6.55, 16], [7.35, 18]]) {
     assert.equal(paths.sounds.filter((cue) => cue[1] === at).length, 2);
     meter.control("seek", 0, at, 0);

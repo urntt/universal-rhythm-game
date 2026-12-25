@@ -691,18 +691,15 @@ fn slide_paths_are_followed_by_key() {
 
 #[test]
 fn paths_through_the_center_and_fans_take_the_ring_keys() {
-    assert_eq!(
-        trace_lanes(Key::new(1).unwrap(), &chart_track("1v5[4:1]"), false).0,
-        [vec![0, 4]]
-    );
-    let (lanes, _, _) = trace_lanes(Key::new(1).unwrap(), &chart_track("1>3[4:1]"), false);
+    assert_eq!(chart_lanes("1v5[4:1]"), [vec![0, 4]]);
+    let lanes = chart_lanes("1>3[4:1]");
     assert_eq!(lanes, [vec![0, 1, 2]]);
     // A fan is three lines, as MajdataPlay's wifi table has them: through B2 and B3 to A4, through B1 and the
     // center to A5, and through B8 and B7 to A6.
-    let (lanes, _, _) = trace_lanes(Key::new(1).unwrap(), &chart_track("1w5[4:1]"), false);
+    let lanes = chart_lanes("1w5[4:1]");
     assert_eq!(lanes, [vec![0, 1, 2, 3], vec![0, 4], vec![0, 7, 6, 5]]);
     // A fan earlier in a connected slide is followed along its middle line.
-    let (lanes, _, _) = trace_lanes(Key::new(1).unwrap(), &chart_track("1w5-1[4:1]"), false);
+    let lanes = chart_lanes("1w5-1[4:1]");
     assert_eq!(lanes.len(), 1);
 }
 
@@ -786,12 +783,13 @@ fn a_path_followed_by_key_says_how_far_it_is_passed() {
     assert!(auto.paths_passed().is_empty());
 }
 
-fn chart_track(slide: &str) -> Vec<urg_urc::ring::SlideSegment> {
-    let chart = chart(slide);
-    match &chart.ring.unwrap().notes[0].kind {
-        RingNoteKind::Slide { tracks, .. } => tracks[0].segments.clone(),
-        other => panic!("not a slide: {other:?}"),
-    }
+fn chart_lanes(slide: &str) -> Vec<Vec<usize>> {
+    let source = chart(slide);
+    let note = &source.ring.as_ref().unwrap().notes[0];
+    let RingNoteKind::Slide { key, tracks, .. } = &note.kind else {
+        panic!("not a slide");
+    };
+    trace_lanes(*key, &tracks[0], note.beat, &source.timing.tempo, false).0
 }
 
 #[test]
@@ -1056,6 +1054,17 @@ fn touches_by_area_take_only_their_own_area() {
     judge.press(3, 0.0).unwrap();
     judge.finish();
     assert_eq!(grades(&judge), [(1, Part::Note, Grade::Miss)]);
+}
+
+#[test]
+fn connected_slides_keep_distance_for_the_trail_and_time_for_judgment() {
+    let judge = KeyJudge::new(&chart("1-5[4:1]-1[2:1]"), 1.0, AREAS).unwrap();
+    let trace = judge.traces.iter().flatten().next().expect("a slide");
+    // The final A1 starts 80% into the second diameter, after the 0.5 s wait and 0.5 s first leg.
+    assert!((trace.judge_at - 1.8).abs() < 1e-9, "{}", trace.judge_at);
+    let mut passed = trace.clone();
+    passed.next[0] = 1;
+    assert!((passed.passed() - 0.1).abs() < 1e-9);
 }
 
 #[test]

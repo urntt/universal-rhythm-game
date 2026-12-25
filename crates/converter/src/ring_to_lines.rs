@@ -7,7 +7,7 @@
 //! areas they pass.
 
 use urg_core::{Location, Rational, TempoMap};
-use urg_urc::geometry::{self, Path};
+use urg_urc::geometry::{self, Path, SlideTiming};
 use urg_urc::line::{
     Easing, Event, EventLayer, EventValue, ExtendedEvents, JudgeLine, LineNote, LineNoteKind, LinePlayfield, LineSide,
 };
@@ -118,9 +118,19 @@ fn line_note(id: ObjectId, kind: LineNoteKind, beat: Rational, end_beat: Rationa
 }
 
 /// Returns the paths of a track. A fan (Simai `w`) has three: straight lines to its end and the keys on either side.
-fn track_paths(start: Key, segments: &[SlideSegment]) -> Vec<Path> {
+fn track_paths(
+    start: Key,
+    head: Rational,
+    track: &SlideTrack,
+    tempo: &TempoMap,
+) -> Result<Vec<(Path, SlideTiming)>, urg_core::TempoError> {
+    let segments = &track.segments;
+    let prepare = |line: &[SlideSegment]| {
+        let timing = SlideTiming::new(start, line, track, head, tempo)?;
+        Ok((geometry::slide_path(start, line), timing))
+    };
     if !segments.iter().any(|segment| segment.shape == SlideShape::Fan) {
-        return vec![geometry::slide_path(start, segments)];
+        return Ok(vec![prepare(segments)?]);
     }
     [-1, 0, 1]
         .into_iter()
@@ -136,7 +146,7 @@ fn track_paths(start: Key, segments: &[SlideSegment]) -> Vec<Path> {
                     _ => segment.clone(),
                 })
                 .collect();
-            geometry::slide_path(start, &spread)
+            prepare(&spread)
         })
         .collect()
 }
@@ -261,7 +271,7 @@ impl Context<'_> {
         };
 
         let mut edges: Vec<(f64, f64, f64, f64, f64)> = Vec::new();
-        for path in track_paths(start_key, &track.segments) {
+        for (path, timing) in track_paths(start_key, beat, track, tempo).map_err(|_| self.overflow())? {
             let visits = geometry::judgment_areas(&path);
             let last = visits.len().saturating_sub(1);
             let mut corners: Vec<(f64, f64)> = visits
@@ -271,7 +281,9 @@ impl Context<'_> {
                     let fraction = match index {
                         0 => 0.0,
                         _ if index == last => 1.0,
-                        _ => f64::midpoint(visit.enter, visit.leave),
+                        // A connected slide can change speed at a joint. The area midpoint is a distance,
+                        // whereas the target grid and the time sampling bound both use elapsed time.
+                        _ => timing.time_at(f64::midpoint(visit.enter, visit.leave)),
                     };
                     (fraction, area_x(visit.area))
                 })

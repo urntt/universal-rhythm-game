@@ -43,8 +43,8 @@ struct Finger {
 enum Motion {
     /// It stays at one point.
     Still(Point),
-    /// It moves along the path at an even speed.
-    Along(Path),
+    /// A connected slide keeps one finger down, with each section ending at its own song time.
+    Along(Vec<(f64, Path)>),
 }
 
 /// One finger of auto play.
@@ -58,10 +58,10 @@ struct Stroke {
 }
 
 impl Stroke {
-    fn point(&self, fraction: f64) -> Point {
+    fn first(&self) -> Point {
         match &self.motion {
             Motion::Still(point) => *point,
-            Motion::Along(path) => path.point_at(fraction),
+            Motion::Along(paths) => paths.first().map_or(Point::CENTER, |(_, path)| path.point_at(0.0)),
         }
     }
 }
@@ -322,7 +322,7 @@ impl TouchJudge {
     /// touched inside the A area of its key, and a Touch or Touch Hold at [`geometry::touch_position`] of its area,
     /// or of the A area of its number for [`TouchScheme::Keys`]. The touch goes up two frames later, or at the end of
     /// a Hold or Touch Hold. A slide path of [`SlideScheme::Areas`] or [`SlideScheme::HoldAnyKey`] is followed from
-    /// the time its star starts to move to the time it stops, at an even speed, moving every frame and at least every
+    /// the time its star starts to move to the time it stops, at uniform speed per timed section, every frame and every
     /// [`AUTO_STEP`]; a fan that ends the slide is followed by three touches, one along each of its lines. Mines,
     /// Touches of [`TouchScheme::Auto`] and paths of [`SlideScheme::Auto`] and [`SlideScheme::Keys`] get none. Where
     /// a touch would come down on an area that an earlier touch resting there still covers, the earlier touch goes up
@@ -345,31 +345,36 @@ impl TouchJudge {
         let mut touches = AutoTouches::new(limit);
         for stroke in &self.strokes {
             let id = stroke.finger;
-            let first = stroke.point(0.0);
+            let first = stroke.first();
             touches.push(Touch::Down {
                 id,
                 at: stroke.start,
                 x: first.x,
                 y: first.y,
             })?;
-            if let Motion::Along(path) = &stroke.motion {
-                let by_time = ((stroke.end - stroke.start) / frame).ceil();
-                let by_length = (path.length() / AUTO_STEP).ceil();
-                let steps = by_time.max(by_length).max(1.0) as u32;
-                // Check the entire path before generating any of its points, including a saturated count.
-                touches.check_room(steps as usize)?;
-                for (fraction, point) in path.samples(steps).skip(1) {
-                    touches.push(Touch::Move {
-                        id,
-                        // Keep the last move at the lift, even if subtracting and adding the start loses one ulp.
-                        at: if fraction == 1.0 {
-                            stroke.end
-                        } else {
-                            (stroke.start + (stroke.end - stroke.start) * fraction).min(stroke.end)
-                        },
-                        x: point.x,
-                        y: point.y,
-                    })?;
+            if let Motion::Along(paths) = &stroke.motion {
+                let mut start = stroke.start;
+                for (end, path) in paths {
+                    let span = end - start;
+                    let by_time = (span / frame).ceil();
+                    let by_length = (path.length() / AUTO_STEP).ceil();
+                    let steps = by_time.max(by_length).max(1.0) as u32;
+                    // Check the entire section, including a saturated count, before sampling it.
+                    touches.check_room(steps as usize)?;
+                    for (fraction, point) in path.samples(steps).skip(1) {
+                        touches.push(Touch::Move {
+                            id,
+                            // Preserve exact joints and keep the last move at the lift.
+                            at: if fraction == 1.0 {
+                                *end
+                            } else {
+                                (start + span * fraction).min(*end)
+                            },
+                            x: point.x,
+                            y: point.y,
+                        })?;
+                    }
+                    start = *end;
                 }
             }
             touches.push(Touch::Up { id, at: stroke.end })?;
@@ -474,7 +479,7 @@ impl TouchJudge {
                                 finger: 0,
                                 start,
                                 end,
-                                motion: Motion::Along(geometry::slide_path(*key, &line)),
+                                motion: Motion::Along(timeline.slide_paths(*key, &line, track, note.beat)),
                             });
                         }
                     }
@@ -497,7 +502,7 @@ impl TouchJudge {
         let gap = AUTO_GAP * self.rate;
         for later in 1..strokes.len() {
             let start = strokes[later].start;
-            let first = strokes[later].point(0.0);
+            let first = strokes[later].first();
             let areas = self.areas_at(first.x, first.y);
             for earlier in 0..later {
                 let stroke = &strokes[earlier];

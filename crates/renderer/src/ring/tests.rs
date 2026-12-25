@@ -21,6 +21,29 @@ fn speed() -> f64 {
 }
 
 #[test]
+fn connected_slides_follow_each_segment_clock() {
+    // Both segments are diameters, but their times are 0.5 s and 1 s after the 0.5 s wait.
+    let scene = scene("(120){4}1-5[4:1]-1[2:1],E");
+    for (at, distance) in [(0.75, 0.25), (1.0, 0.5), (1.5, 0.75)] {
+        let frame = scene.auto_frame(at);
+        let RingPart::SlidePath { progress, passed, .. } = frame.notes[0].part else {
+            panic!("expected a slide path");
+        };
+        assert!(
+            close(progress, distance) && close(passed, distance),
+            "{at}: {progress}, {passed}"
+        );
+        let star = &frame.notes[1];
+        let point = if at == 1.0 {
+            key_position(Key::new(5).unwrap())
+        } else {
+            Point::CENTER
+        };
+        assert!(close(star.x, point.x) && close(star.y, point.y));
+    }
+}
+
+#[test]
 fn faster_approach_moves_the_next_head_without_accelerating_the_active_star() {
     let scene = scene("(120){4}1-5[4:2],,3,E");
     let fast = crate::Preview {

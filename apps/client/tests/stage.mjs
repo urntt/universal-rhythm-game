@@ -128,6 +128,11 @@ try {
 assert.equal(sources.size, 9 * 3);
 assert.equal(views.size, 13 * 2);
 assert.equal(cases.length, views.size * 3);
-assert.equal(frames, cases.length * 20);
+assert.ok(cases.every((view) => view.frames.length >= 20));
+for (const sample of ["majsimai", "ma2"]) {
+    const connected = cases.filter((view) => view.file.includes("/" + sample + "/"));
+    assert.equal(connected.length, 6);
+    assert.ok(connected.every((view) => view.frames.length >= 26), sample + " joint missing");
+}
 assert.ok(moving > frames / 2 && shapes > 0);
 console.log(`${frames} frames and ${shapes} shapes match across native and Wasm, ${moving} also after live switching`);

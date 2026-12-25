@@ -3,10 +3,10 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
-use urg_core::Span;
+use urg_core::{Rational, Span, TempoMap};
 use urg_playback::Timeline;
 use urg_urc::geometry;
-use urg_urc::ring::{Key, RingNoteKind, SlideHead, SlideSegment, SlideShape, TouchArea, TouchGroup};
+use urg_urc::ring::{Key, RingNoteKind, SlideHead, SlideSegment, SlideShape, SlideTrack, TouchArea, TouchGroup};
 use urg_urc::{Chart, ObjectId};
 
 use super::{FRAME, Grade, Group, Kind, Score, Strictness, Timing};
@@ -246,13 +246,20 @@ enum Sensor {
     Trace,
 }
 
+/// A trail is hidden by distance, while an automatic button press is scheduled by time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AreaExit {
+    distance: f64,
+    elapsed: f64,
+}
+
 /// The keys a slide path followed by key still needs.
 #[derive(Debug, Clone, PartialEq)]
 struct Trace {
     /// The keys of each line of the path, in order: one line, or three for a fan.
     lanes: Vec<Vec<usize>>,
-    /// Where each line leaves the area of each of its keys, as a fraction of the line's length.
-    leaves: Vec<Vec<f64>>,
+    /// Where and when each line leaves the area of each of its keys.
+    leaves: Vec<Vec<AreaExit>>,
     /// How many keys of each line are done.
     next: Vec<usize>,
     /// When the star sets off along the path.
@@ -275,7 +282,7 @@ impl Trace {
         self.leaves
             .iter()
             .zip(&self.next)
-            .map(|(leaves, &next)| next.checked_sub(1).map_or(0.0, |last| leaves[last]))
+            .map(|(leaves, &next)| next.checked_sub(1).map_or(0.0, |last| leaves[last].distance))
             .fold(1.0, f64::min)
     }
 
@@ -684,7 +691,7 @@ impl KeyJudge {
                             }),
                             SlideScheme::Keys | SlideScheme::Areas => {
                                 let by_area = schemes.slide == SlideScheme::Areas;
-                                let (lanes, leaves, judged) = trace_lanes(*key, &track.segments, by_area);
+                                let (lanes, leaves, judged) = trace_lanes(*key, track, note.beat, tempo, by_area);
                                 let judge_at = start + (end - start) * judged;
                                 notes.push(Note {
                                     id: note.id,
@@ -1714,7 +1721,7 @@ fn trace_presses(trace: &Trace, length: f64) -> Vec<(usize, f64, f64)> {
             } else {
                 position
                     .checked_sub(1)
-                    .map_or(trace.from, |before| trace.from + span * leaves[before])
+                    .map_or(trace.from, |before| trace.from + span * leaves[before].elapsed)
             };
             // The lines of a fan share their first keys, which are pressed once.
             if !presses
@@ -1728,18 +1735,32 @@ fn trace_presses(trace: &Trace, length: f64) -> Vec<(usize, f64, f64)> {
     presses
 }
 
-/// The lanes each line of a slide path followed by key or by area needs, in order, and the fraction of the path at
-/// which the star reaches the last area of its latest line.
-fn trace_lanes(start: Key, segments: &[SlideSegment], by_area: bool) -> (Vec<Vec<usize>>, Vec<Vec<f64>>, f64) {
-    let lines = path_lines(segments);
+/// Lanes in each branch, exits from them, and the elapsed fraction when all branches reach their last area.
+fn trace_lanes(
+    start: Key,
+    track: &SlideTrack,
+    head: Rational,
+    tempo: &TempoMap,
+    by_area: bool,
+) -> (Vec<Vec<usize>>, Vec<Vec<AreaExit>>, f64) {
+    let lines = path_lines(&track.segments);
     let mut lanes = Vec::with_capacity(lines.len());
     let mut leaves = Vec::with_capacity(lines.len());
     let mut judged: f64 = 0.0;
     for line in &lines {
-        let (keys, line_leaves, enter) = line_lanes(start, line, by_area);
+        let timing = geometry::SlideTiming::new(start, line, track, head, tempo).unwrap_or_default();
+        let (keys, distances, enter) = line_lanes(start, line, by_area);
         lanes.push(keys);
-        leaves.push(line_leaves);
-        judged = judged.max(enter);
+        leaves.push(
+            distances
+                .into_iter()
+                .map(|distance| AreaExit {
+                    distance,
+                    elapsed: timing.time_at(distance),
+                })
+                .collect(),
+        );
+        judged = judged.max(timing.time_at(enter));
     }
     (lanes, leaves, judged.clamp(0.0, 1.0))
 }

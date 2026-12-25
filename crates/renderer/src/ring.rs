@@ -34,7 +34,7 @@ use urg_core::Rational;
 use urg_playback::Timeline;
 use urg_urc::Chart;
 use urg_urc::ObjectId;
-use urg_urc::geometry::{Path, Point, key_angle, key_position, slide_path};
+use urg_urc::geometry::{Path, Point, SlideTiming, key_angle, key_position, slide_path};
 use urg_urc::ring::{
     Key, NoteModifiers, RingNoteKind, RingPlayfield, SlideHead, SlideShape, SpeedTarget, TapStyle, TouchArea,
     TouchGroup,
@@ -164,6 +164,7 @@ enum SceneShape {
     Path {
         track: usize,
         path: Path,
+        timing: SlideTiming,
         modifiers: NoteModifiers,
         is_each: bool,
         speed: f64,
@@ -370,6 +371,8 @@ impl RingScene {
                         push(SceneShape::Path {
                             track: index,
                             path: slide_path(*key, &track.segments),
+                            timing: SlideTiming::new(*key, &track.segments, track, note.beat, tempo)
+                                .unwrap_or_default(),
                             modifiers: track.modifiers,
                             is_each: false,
                             speed: speed.abs(),
@@ -661,6 +664,7 @@ impl RingScene {
                 SceneShape::Path {
                     track,
                     path,
+                    timing,
                     modifiers,
                     is_each,
                     speed,
@@ -677,12 +681,12 @@ impl RingScene {
                     let Some(opacity) = path_opacity(at, fade_in, note.time, *fades_in) else {
                         continue;
                     };
-                    let progress = if end > start {
-                        ((at - start) / (end - start)).clamp(0.0, 1.0)
-                    } else if at >= *start {
-                        1.0
-                    } else {
+                    let progress = if at < *start {
                         0.0
+                    } else if end > start {
+                        timing.distance_at((at - start) / (end - start))
+                    } else {
+                        1.0
                     };
                     let first = path.point_at(0.0);
                     let passed = passed(note.id, *track)

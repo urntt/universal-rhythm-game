@@ -9,6 +9,7 @@ use urg_client::exchange::Request;
 use urg_client::stage::{Layers, Stage};
 use urg_gameplay::demo::Value as Score;
 use urg_urc::PlayfieldKind::{Lines, Ring};
+use urg_urc::ring::{RingNoteKind, SlideDuration};
 use urg_wasm::Chart;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -49,6 +50,7 @@ fn write_views(out: &mut impl Write, file: &str, to: Option<&str>, chart: Chart)
     let mut player = Player::open(chart, Some(ids.first().ok_or("empty sample")?))?;
     for id in ids {
         player.select(&id)?;
+        let joints = slide_joints(&player)?;
         let start = player.start();
         let end = player.end();
         let tempo: Vec<_> = player
@@ -86,7 +88,7 @@ fn write_views(out: &mut impl Write, file: &str, to: Option<&str>, chart: Chart)
                 .ok_or("no cues")?;
             let hit = cue.judged;
             let middle = cue.start.midpoint(hit);
-            let positions = [
+            let mut positions = vec![
                 start,
                 a,
                 b,
@@ -98,7 +100,8 @@ fn write_views(out: &mut impl Write, file: &str, to: Option<&str>, chart: Chart)
                 hit,
                 (hit + 0.001).min(end),
             ];
-            case["frames"] = frames(&mut player, positions)?.into();
+            positions.extend(&joints);
+            case["frames"] = frames(&mut player, &positions)?.into();
             serde_json::to_writer(&mut *out, &case)?;
             writeln!(out)?;
         }
@@ -106,13 +109,33 @@ fn write_views(out: &mut impl Write, file: &str, to: Option<&str>, chart: Chart)
     Ok(())
 }
 
-fn frames(player: &mut Player, positions: [f64; 10]) -> Result<Vec<Value>> {
+fn slide_joints(player: &Player) -> Result<Vec<f64>> {
+    let chart = player.source().chart(Some(player.id()))?;
+    let mut times = Vec::new();
+    for note in chart.ring.iter().flat_map(|ring| &ring.notes) {
+        let RingNoteKind::Slide { key, tracks, .. } = &note.kind else {
+            continue;
+        };
+        for track in tracks {
+            if matches!(&track.duration, SlideDuration::PerSegment(spans) if spans.len() > 1) {
+                let paths = player.timeline().slide_paths(*key, &track.segments, track, note.beat);
+                for pair in paths.windows(2) {
+                    let at = pair[0].0;
+                    times.extend([at - 0.001, at, at + 0.001]);
+                }
+            }
+        }
+    }
+    Ok(times)
+}
+
+fn frames(player: &mut Player, positions: &[f64]) -> Result<Vec<Value>> {
     let mut stage = Stage::default();
     let mut frames = Vec::new();
     for (size, rate, scroll) in [([1280.0, 720.0], 1.0, 1.0), ([390.0, 844.0], 0.75, 1.5)] {
         player.set_rate(0.0, rate)?;
         player.set_scroll_rate(scroll)?;
-        for at in positions {
+        for &at in positions {
             player.seek(0.0, at)?;
             let at = player.sample(0.0, None, 0.0).visual;
             let location = player.timeline().locate(at);

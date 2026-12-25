@@ -73,6 +73,15 @@ fn slides_follow_their_path_after_the_wait() {
 }
 
 #[test]
+fn instant_sections_finish_at_the_joint_without_an_extra_frame() {
+    let fingers = AutoFingers::new(&chart("&first=0\n&inote_5=(120){4}1-5[4:1]-1[4:0]-5[4:1],E\n"));
+    let finger = |at| fingers.at(at).into_iter().find(|f| f.track.is_some()).unwrap().point;
+    assert!(close(finger(1.0_f64.next_down()), key(5)));
+    assert!(close(finger(1.0), key(1)));
+    assert!(close(finger(1.25), Point::CENTER));
+}
+
+#[test]
 fn each_segment_keeps_its_own_length() {
     // A chain whose first segment takes a quarter note and whose second takes a half note.
     let fingers = AutoFingers::new(&chart("&first=0\n&inote_5=(120){4}1-5[4:1]-1[2:1],E\n"));

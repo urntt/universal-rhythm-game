@@ -6,9 +6,9 @@
 //! nothing but the time asked about, so seeking to the middle of a slide shows the finger where playing up to it
 //! would.
 
-use urg_core::{Rational, TempoMap};
+use urg_core::TempoMap;
 use urg_urc::geometry::{self, Path, Point};
-use urg_urc::ring::{Key, RingNote, RingNoteKind, SlideDuration, SlideHead, SlideTrack};
+use urg_urc::ring::{Key, RingNote, RingNoteKind, SlideHead, SlideTrack};
 use urg_urc::{Chart, ObjectId};
 
 use crate::Timeline;
@@ -98,16 +98,14 @@ impl Stroke {
         match &self.motion {
             Motion::Still(point) => *point,
             Motion::Along(paths) => {
-                let mut from = self.start;
-                for (until, path) in paths {
-                    if seconds <= *until {
-                        let length = until - from;
-                        let fraction = if length > 0.0 { (seconds - from) / length } else { 1.0 };
-                        return path.point_at(fraction);
-                    }
-                    from = *until;
+                // The last joint at an instant wins, including zero-duration sections at this very beat.
+                let index = paths.partition_point(|(until, _)| *until <= seconds);
+                if let Some((until, path)) = paths.get(index) {
+                    let from = index.checked_sub(1).map_or(self.start, |previous| paths[previous].0);
+                    path.point_at((seconds - from) / (until - from))
+                } else {
+                    paths.last().map_or(Point::CENTER, |(_, path)| path.point_at(1.0))
                 }
-                paths.last().map_or(Point::CENTER, |(_, path)| path.point_at(1.0))
             }
         }
     }
@@ -384,52 +382,26 @@ fn push_strokes(note: &RingNote, timeline: &Timeline, tempo: &TempoMap, strokes:
                 strokes.push(press(geometry::key_position(*key), None));
             }
             for (index, track) in tracks.iter().enumerate() {
-                if let Some(stroke) = slide_stroke(note, *key, index, track, timeline, tempo) {
-                    strokes.push(stroke);
-                }
+                strokes.push(slide_stroke(note, *key, index, track, timeline));
             }
         }
         RingNoteKind::Raw { .. } => {}
     }
 }
 
-/// The finger that follows one slide path, or `None` when its timing does not fit.
-fn slide_stroke(
-    note: &RingNote,
-    key: Key,
-    index: usize,
-    track: &SlideTrack,
-    timeline: &Timeline,
-    tempo: &TempoMap,
-) -> Option<Stroke> {
-    let moving: Rational = track.wait.end_beat(note.beat, tempo).ok()?;
-    let start = timeline.seconds_at(moving);
-    let paths = match &track.duration {
-        SlideDuration::Total(span) => {
-            let end = timeline.seconds_at(span.end_beat(moving, tempo).ok()?);
-            vec![(end.max(start), geometry::slide_path(key, &track.segments))]
-        }
-        SlideDuration::PerSegment(spans) => {
-            let mut paths = Vec::with_capacity(spans.len());
-            let (mut from, mut at, mut previous) = (key, moving, start);
-            for (segment, span) in track.segments.iter().zip(spans) {
-                at = span.end_beat(at, tempo).ok()?;
-                previous = timeline.seconds_at(at).max(previous);
-                paths.push((previous, geometry::slide_path(from, std::slice::from_ref(segment))));
-                from = segment.end;
-            }
-            paths
-        }
-    };
+/// The finger that follows one slide path.
+fn slide_stroke(note: &RingNote, key: Key, index: usize, track: &SlideTrack, timeline: &Timeline) -> Stroke {
+    let (start, _) = timeline.slide_times(note.beat, track);
+    let paths = timeline.slide_paths(key, &track.segments, track, note.beat);
     let end = paths.last().map_or(start, |(end, _)| *end);
-    Some(Stroke {
+    Stroke {
         note: note.id,
         track: Some(index),
         start,
         end,
         is_instant: false,
         motion: Motion::Along(paths),
-    })
+    }
 }
 
 #[cfg(test)]

@@ -347,6 +347,26 @@ fn a_very_long_slide_gets_a_bounded_number_of_drags() {
 }
 
 #[test]
+fn connected_slides_reach_the_turning_lane_at_the_written_beat() {
+    let source = Simai.import(b"&inote_1=(120){4}1-5[4:1]-1[2:1],E\n").unwrap();
+    let (converted, _) = convert(&source.document, Target::Lines, Strategy::BestEffort).unwrap();
+    let line = &converted.charts[0].lines.as_ref().unwrap().lines[0];
+    // The first C crossing is halfway through the one-beat outbound leg after one beat of waiting.
+    let center = line
+        .notes
+        .iter()
+        .find(|note| note.position_x == 0.0)
+        .expect("a Drag at C");
+    assert_eq!(center.beat, urg_core::Rational::new(3, 2).unwrap());
+    assert!(
+        line.notes
+            .iter()
+            .any(|note| note.position_x == 0.5 * LANE_SPACING && note.beat.to_f64() == 2.0)
+    );
+    assert_eq!(line.notes.last().unwrap().beat, urg_core::Rational::from_integer(4));
+}
+
+#[test]
 fn slide_code_becomes_drags_along_its_path() {
     let text = "&inote_1=(120){4}1Q05K5[1:1],E\n";
     let imported = Simai.import(text.as_bytes()).unwrap();
