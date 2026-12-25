@@ -49,6 +49,8 @@
 
 `--snapshot` 默认使用独立设置。显式提供 `--data-dir` 或 `--portable` 时只读该配置。设置损坏、版本不兼容或被另一窗口修改时，程序会提示并保留原文件。关闭其他窗口，备份原配置并修正后重新启动，或用新的数据目录。
 
+只想检查安装时，单独运行 `urg-player --self-check`。它在内存中检查官方谱面、音乐、曲绘、双视图和双向转换，成功时在终端输出一份 JSON，失败时给出错误并返回非零退出码。此选项单独使用，既不访问个人曲库，也不打开窗口或声卡。显示、声音和实际延迟还需要在设备上确认。
+
 ### 桌面音画校准
 
 在设置中选“音画校准”或按 `K`，也可用 `--calibrate` 启动。进入时会暂停歌曲，测试由你手动开始。使用当前音乐音量，可以先调低再试听。
@@ -856,6 +858,8 @@ A missing decoder or unusable video leaves a static background. Launch with `--n
 The desktop player saves language, theme, sound, offset, rate, note speed, step unit and display choices about 0.35 seconds after your last change. The default file is `UniversalRhythmGame/settings.json` in the system's local application data directory. Use `--data-dir <folder>` to select a data folder, `--portable` for `data/` alongside the executable, or `--temporary` to skip reading and writing a profile. These three options are mutually exclusive. `--light`, `--language`, `--no-video`, `--renderer` and `--compatibility` only override the current launch unless you then change the corresponding preference in Settings.
 
 `--snapshot` uses isolated settings by default. Explicit `--data-dir` or `--portable` options open that profile read-only. If settings are corrupt, incompatible or changed by another window, the player warns you and keeps the existing file. Close other windows, back up and correct the file before restarting, or use a fresh data folder.
+
+To check an installation, run `urg-player --self-check` on its own. It verifies the included charts, music, covers, both views and both conversion directions in memory. It writes JSON on success or reports an error and exits with a nonzero status on failure. It leaves your library untouched and opens no window or sound device. Check display, sound and actual latency on the device separately.
 
 ### Desktop AV calibration
 

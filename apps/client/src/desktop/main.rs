@@ -15,6 +15,7 @@ mod model;
 mod movie;
 mod profile;
 mod scene;
+mod self_check;
 mod song;
 mod startup;
 #[cfg(test)]
@@ -51,6 +52,9 @@ enum Language {
 #[derive(Debug, Parser)]
 #[command(name = "urg-player", version, about = "Preview and convert local rhythm charts")]
 struct Options {
+    /// Check the built-in charts, audio, views and exports in memory and print JSON. No GPU or sound card required.
+    #[arg(long, exclusive = true)]
+    self_check: bool,
     /// Chart package or loose chart and its media files.
     #[arg(conflicts_with = "demo")]
     files: Vec<PathBuf>,
@@ -124,6 +128,9 @@ struct Options {
 
 fn main() -> anyhow::Result<()> {
     let options = Options::parse();
+    if options.self_check {
+        return self_check::run();
+    }
     anyhow::ensure!(options.at.is_none_or(f64::is_finite), "invalid initial song position");
     if options.temporary || options.snapshot.is_some() {
         return run(options);

@@ -38,19 +38,24 @@ pub struct Library {
     job: Option<Job>,
 }
 
+pub(crate) fn official_entries() -> Result<Vec<(Sample, Entry)>> {
+    let entries: Vec<Entry> = serde_json::from_str(include_str!("../../official.json"))?;
+    let mut official = Vec::new();
+    for entry in entries {
+        entry.check()?;
+        let sample = match entry.card.format.as_str() {
+            "adx" => Sample::Adx,
+            "pez" => Sample::Pez,
+            _ => anyhow::bail!("unsupported built-in sample"),
+        };
+        official.push((sample, entry));
+    }
+    Ok(official)
+}
+
 impl Library {
     pub fn load(profile: &Profile) -> Result<Self> {
-        let entries: Vec<Entry> = serde_json::from_str(include_str!("../../official.json"))?;
-        let mut official = Vec::new();
-        for entry in entries {
-            entry.check()?;
-            let sample = match entry.card.format.as_str() {
-                "adx" => Sample::Adx,
-                "pez" => Sample::Pez,
-                _ => anyhow::bail!("unsupported built-in sample"),
-            };
-            official.push((sample, entry));
-        }
+        let official = official_entries()?;
         let store = profile.root().map(Store::new);
         let loaded = store.as_ref().map(Store::load).transpose();
         let issue = loaded.is_err();

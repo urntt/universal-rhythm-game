@@ -65,6 +65,7 @@ python -B tools/check_rust_packages.py --bundle urg-rust.tar.gz
 ```sh
 cargo build --locked -p urg-client --features desktop --bin urg-player
 cargo run --locked -p urg-client --features desktop --bin urg-player -- --help
+cargo run --locked -p urg-client --features desktop --bin urg-player -- --self-check
 cargo run --locked -p urg-client --features desktop --bin urg-player -- --demo adx --snapshot unary.png
 cargo run --locked -p urg-client --features desktop --bin urg-player -- --convert --demo adx --snapshot check.png
 cargo run --locked -p urg-client --features desktop --bin urg-player -- --settings --data-dir profile --snapshot settings.png
@@ -73,6 +74,8 @@ cargo run --locked -p urg-client --features desktop --bin urg-player -- --calibr
 cargo run --locked -p urg-client --features desktop --bin urg-player -- --diagnostics --language zh-CN --snapshot logs.png
 cargo run --locked -p urg-client --features desktop --bin urg-player -- --safe-mode --settings --snapshot safe.png
 ```
+
+`--self-check` 在内存中检查内置谱包、两个视图、双向转换和媒体回读，向标准输出写入 JSON。它不需要图形设备、显示器或声卡。该命令已在干净的 Windows 副本中验证，见[安装自检](m3-review.md#安装自检)。
 
 最后七条命令分别渲染播放器、转换检查页、设置页、离线备份页、音画校准页、日志页和安全模式设置页，只向新路径写入 PNG，不打开窗口和声卡。设置页示例只读 `profile/settings.json`，不存在时采用默认值。其他六张快照不接触本机设置。快照中的备份按钮禁用。日志快照只在显式指定配置目录时查阅已有的 `diagnostics.sqlite3`。`--calibrate` 只打开校准页，测试需手动启动。省略 `--snapshot` 及文件名即可打开窗口。`--renderer` 可指定首选后端，`--compatibility` 暂停视频、打击特效和触点轨迹。`--software` 只尝试系统软件适配器。后端不可用时，截图会在标准错误中给出回退原因，成功时在标准输出给出实际接口和设备类别。参数和操作见[用户手册](../user-guide.md#m3-桌面播放器原型)。
 
