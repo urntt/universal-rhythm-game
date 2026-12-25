@@ -19,7 +19,8 @@ use urg_client::diagnostics::{
 
 pub use input::Field;
 use input::Fields;
-use recorder::{Recorder, now};
+use recorder::Recorder;
+pub(crate) use recorder::now;
 use store::{Request, Snapshot};
 
 use crate::model::{Model, Page, cycle, next};

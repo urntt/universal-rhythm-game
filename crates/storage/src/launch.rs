@@ -138,15 +138,16 @@ pub struct Launches {
 }
 
 impl Launches {
-    /// Starts a run at `now` of `version`, in safe mode when `safe_mode` is given, and says how the last one ended.
-    pub fn start(&mut self, now: i64, version: &str, safe_mode: Option<SafeMode>) -> StartCheck {
+    /// Inspect the last run without creating a new one. Hosts can ask whether to enter safe mode and
+    /// keep the previous run untouched when the user cancels.
+    pub fn check(&self, version: &str) -> StartCheck {
         let failed_starts_in_a_row = self
             .runs
             .iter()
             .rev()
             .take_while(|run| !run.is_ready && !run.is_clean_exit)
             .count();
-        let check = match self.runs.last() {
+        match self.runs.last() {
             Some(last) => {
                 let failed_to_start = !last.is_ready && !last.is_clean_exit;
                 StartCheck {
@@ -171,7 +172,12 @@ impl Launches {
                 suspect: None,
                 version_changed: false,
             },
-        };
+        }
+    }
+
+    /// Starts a run at `now` of `version`, in safe mode when `safe_mode` is given, and says how the last one ended.
+    pub fn start(&mut self, now: i64, version: &str, safe_mode: Option<SafeMode>) -> StartCheck {
+        let check = self.check(version);
         self.runs.push(Run {
             started_at: now,
             version: version.to_owned(),
@@ -245,6 +251,19 @@ mod tests {
         assert!(check.stopped_unexpectedly && !check.failed_to_start && !check.offer_safe_mode);
         assert_eq!(check.stage, None);
         assert!(check.version_changed);
+    }
+
+    #[test]
+    fn checking_before_the_safe_mode_prompt_does_not_record_a_launch() {
+        let mut launches = Launches::default();
+        launches.start(10, "1.0.0", None);
+        launches.reach("renderer");
+        let previous = launches.clone();
+        let check = launches.check("2.0.0");
+        assert_eq!(launches, previous);
+        assert!(check.offer_safe_mode && check.version_changed);
+        assert_eq!(launches.start(20, "2.0.0", Some(SafeMode::default())), check);
+        assert_eq!(launches.runs.len(), 2);
     }
 
     #[test]

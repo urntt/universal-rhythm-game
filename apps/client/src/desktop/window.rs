@@ -26,13 +26,15 @@ use crate::gpu::Screen;
 use crate::keys;
 use crate::library::Command as Browse;
 use crate::model::{Action, Model, Page, Setting};
+use crate::startup::Stage;
 use crate::ui::{Hit, Ui};
 
 const DROP_WINDOW: Duration = Duration::from_millis(85);
 const WORKER_POLL: Duration = Duration::from_millis(50);
 const STATS_WINDOW: Duration = Duration::from_millis(500);
 
-pub fn run(model: Model, size: [u32; 2]) -> Result<()> {
+pub fn run(mut model: Model, size: [u32; 2]) -> Result<()> {
+    model.session.reach(Stage::Window);
     let event_loop = EventLoop::new().inspect_err(|_| fault::record(model.profile.root(), Cause::Window, vec![]))?;
     let mut app = App::new(model, size);
     let result = event_loop.run_app(&mut app);
@@ -41,6 +43,8 @@ pub fn run(model: Model, size: [u32; 2]) -> Result<()> {
         // Finish any pending startup acknowledgement before writing the next one.
         app.model.logs.finish();
         fault::record(app.model.profile.root(), app.failure, vec![]);
+    } else {
+        app.model.session.finish();
     }
     app.model
         .profile
@@ -110,8 +114,10 @@ impl App {
     }
 
     fn attach(&mut self, window: Arc<Window>) -> Result<()> {
+        self.model.session.reach(Stage::Renderer);
         let screen = Screen::new(window, &mut self.model.graphics, self.model.settings.vsync.0)
             .inspect_err(|_| self.failure = Cause::Graphics)?;
+        self.model.session.reach(Stage::FirstFrame);
         self.model.backend = screen.name().to_owned();
         fault::renderer(&self.model.backend);
         if self.first_window {
@@ -215,7 +221,12 @@ impl App {
             );
         }
         match screen.draw(&self.ui.scene) {
-            Ok(submitted) => Ok(submitted),
+            Ok(submitted) => {
+                if submitted && self.model.session.ready() {
+                    self.startup_notice();
+                }
+                Ok(submitted)
+            }
             Err(problem) => {
                 // Release the old surface before binding the replacement to the same native window.
                 let window = screen.window.clone();
@@ -239,6 +250,28 @@ impl App {
                 self.model.tell(format!("{message} · {}", self.model.backend));
                 Ok(false)
             }
+        }
+    }
+
+    fn startup_notice(&mut self) {
+        let message = if self.model.session.unavailable {
+            self.model.logs.record(LogEvent::LaunchUnavailable);
+            self.model.t(
+                "无法保存启动记录，请检查数据目录",
+                "Could not track startup. Check the data folder.",
+            )
+        } else if self.model.session.interrupted {
+            self.model.logs.record(LogEvent::UncleanExit);
+            self.model.t(
+                "上次异常退出，可在日志中检查",
+                "Last run ended unexpectedly. Check Logs.",
+            )
+        } else {
+            return;
+        };
+        if self.model.notice.is_none() {
+            self.model.tell(message);
+            self.redraw();
         }
     }
 

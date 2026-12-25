@@ -15,7 +15,7 @@ const BACKLOG: usize = 256;
 const FLUSH: Duration = Duration::from_millis(25);
 const IN_MEMORY: usize = 2048;
 
-pub(super) fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))

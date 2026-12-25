@@ -31,6 +31,8 @@ macro_rules! events {
 
 events! {
     Started, Info, "app", "Player started.";
+    UncleanExit, Warn, "app", "The previous run ended unexpectedly.";
+    LaunchUnavailable, Warn, "app", "Local startup history unavailable.";
     SettingsChanged, Debug, "app", "Playback or display setting changed.";
     SettingsUnavailable, Warn, "app", "Settings unavailable. Using session defaults.";
     SettingsFailed, Error, "app", "Could not save settings.";

@@ -347,7 +347,8 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
     }
 
     fn check(events: &ActiveEventLoop) -> Result<()> {
-        let options = Options::try_parse_from([
+        let folder = tempfile::tempdir()?;
+        let mut options = Options::try_parse_from([
             "urg-player",
             "--demo",
             "adx",
@@ -355,18 +356,36 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
             "--software",
             "--renderer",
             "metal",
+            "--safe-mode",
         ])?;
-        let model = Model::new(&options)?;
+        options.data_dir = Some(folder.path().to_owned());
+        let profile = crate::profile::Profile::load(&options);
+        let session = crate::startup::Session::prepare(&profile, &mut options).context("cancelled")?;
+        let mut model = Model::with_profile(&options, profile)?;
+        model.session = session;
+        let ready = || -> Result<bool> {
+            let data = std::fs::read(folder.path().join("launches.json"))?;
+            let record: serde_json::Value = serde_json::from_slice(&data)?;
+            record["history"]["runs"][0]["is_ready"]
+                .as_bool()
+                .context("launch record")
+        };
         let mut app = App::new(model, [800, 500]);
         let attrs = Window::default_attributes()
             .with_visible(false)
             .with_inner_size(LogicalSize::new(800, 500));
         app.attach(Arc::new(events.create_window(attrs)?))?;
+        assert!(!ready()?);
+        app.hidden = true;
+        assert!(!app.paint()?);
+        assert!(!ready()?);
+        app.hidden = false;
         for mode in [VSync::On, VSync::Off, VSync::Adaptive, VSync::Fast] {
             assert_eq!(app.model.settings.vsync.0, mode);
             let active = app.model.active_sync.context("missing sync mode")?;
             println!("{} · {mode:?} -> {active:?}", app.model.backend);
             assert!(app.paint()?);
+            assert!(ready()?);
             app.dispatch(Action::Adjust(Setting::Vsync), false, None);
         }
         assert_eq!(app.model.active_sync, Some(VSync::On));
@@ -420,6 +439,7 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         assert_eq!(app.model.graphics.preferred(), app.model.settings.renderer);
         assert!(app.model.graphics.software_only);
         assert_eq!(app.screen.as_ref().context("switched window")?.window.id(), id);
+        app.model.session.finish();
         Ok(())
     }
 

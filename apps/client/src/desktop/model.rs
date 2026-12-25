@@ -182,6 +182,7 @@ impl Settings {
 
 pub struct Model {
     pub profile: Profile,
+    pub session: crate::startup::Session,
     pub library: Library,
     pub backups: Backups,
     pub calibration: Calibration,
@@ -213,11 +214,12 @@ impl Model {
         Self::with_profile(options, Profile::temporary())
     }
 
+    #[cfg(test)]
     pub fn load(options: &Options) -> Result<Self> {
         Self::with_profile(options, Profile::load(options))
     }
 
-    fn with_profile(options: &Options, mut profile: Profile) -> Result<Self> {
+    pub(super) fn with_profile(options: &Options, mut profile: Profile) -> Result<Self> {
         let mut settings = profile.settings();
         if options.safe_mode {
             profile.protect_settings();
@@ -235,6 +237,7 @@ impl Model {
         settings.renderer = options.renderer.unwrap_or(settings.renderer);
         let mut model = Self {
             library: Library::load(&profile)?,
+            session: crate::startup::Session::default(),
             backups: Backups::default(),
             calibration: Calibration::default(),
             logs: Viewer::default(),
@@ -674,6 +677,11 @@ impl Model {
         if before != self.settings {
             self.logs.record(Event::SettingsChanged);
             self.profile.update(before, self.settings, Instant::now());
+            if self.profile.safe_mode()
+                && let Action::Adjust(control) = action
+            {
+                self.session.trial(control, self.settings);
+            }
         }
         result
     }

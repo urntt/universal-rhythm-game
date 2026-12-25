@@ -91,7 +91,7 @@ pub fn decode(bytes: &[u8]) -> Result<Settings, Issue> {
     Ok(parsed.settings)
 }
 
-fn read(path: &Path) -> Result<Option<Vec<u8>>, Issue> {
+pub(super) fn read(path: &Path) -> Result<Option<Vec<u8>>, Issue> {
     match path.symlink_metadata() {
         Ok(meta) if !meta.is_file() => return Err(Issue::Read),
         Ok(meta) if meta.len() > LIMIT => return Err(Issue::Invalid),
@@ -106,24 +106,38 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, Issue> {
     Ok(Some(bytes))
 }
 
-fn save(root: &Path, previous: Option<&[u8]>, settings: Settings) -> Result<Vec<u8>, Issue> {
-    let bytes = encode(settings)?;
+// Keep the lock separate: atomic replacement would otherwise discard the lock with the old file.
+pub(super) fn claim(root: &Path, name: &str) -> Result<File, Issue> {
     fs::create_dir_all(root).map_err(|_| Issue::Write)?;
-    // Lock a separate inode: replacing settings.json would otherwise discard the lock with the old file.
+    let path = root.join(name);
+    match path.symlink_metadata() {
+        Ok(meta) if !meta.is_file() => return Err(Issue::Write),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(Issue::Write),
+        _ => {}
+    }
     let lock = File::options()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(root.join(".settings.lock"))
+        .open(path)
         .map_err(|_| Issue::Write)?;
-    FileExt::try_lock_exclusive(&lock).map_err(|_| Issue::Conflict)?;
-    let path = root.join(SETTINGS);
+    FileExt::try_lock_exclusive(&lock).map_err(|error| {
+        if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() {
+            Issue::Conflict
+        } else {
+            Issue::Write
+        }
+    })?;
+    Ok(lock)
+}
+
+pub(super) fn replace(root: &Path, name: &str, previous: Option<&[u8]>, bytes: &[u8]) -> Result<(), Issue> {
+    let path = root.join(name);
     if read(&path)?.as_deref() != previous {
         return Err(Issue::Conflict);
     }
-
     let mut temp = NamedTempFile::new_in(root).map_err(|_| Issue::Write)?;
-    temp.write_all(&bytes)
+    temp.write_all(bytes)
         .and_then(|_| temp.as_file().sync_all())
         .map_err(|_| Issue::Write)?;
     if previous.is_some() {
@@ -131,6 +145,13 @@ fn save(root: &Path, previous: Option<&[u8]>, settings: Settings) -> Result<Vec<
     } else {
         temp.persist_noclobber(&path).map_err(|_| Issue::Write)?;
     }
+    Ok(())
+}
+
+fn save(root: &Path, previous: Option<&[u8]>, settings: Settings) -> Result<Vec<u8>, Issue> {
+    let bytes = encode(settings)?;
+    let _lock = claim(root, ".settings.lock")?;
+    replace(root, SETTINGS, previous, &bytes)?;
     Ok(bytes)
 }
 

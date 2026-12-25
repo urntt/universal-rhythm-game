@@ -16,6 +16,7 @@ mod movie;
 mod profile;
 mod scene;
 mod song;
+mod startup;
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -125,14 +126,20 @@ fn main() -> anyhow::Result<()> {
     let options = Options::parse();
     anyhow::ensure!(options.at.is_none_or(f64::is_finite), "invalid initial song position");
     if options.temporary || options.snapshot.is_some() {
-        return run(&options);
+        return run(options);
     }
     let root = profile::folder(&options);
-    diagnostics::fault::guard(root.as_deref(), || run(&options))
+    diagnostics::fault::guard(root.as_deref(), || run(options))
 }
 
-fn run(options: &Options) -> anyhow::Result<()> {
-    let mut model = model::Model::load(options)?;
+fn run(mut options: Options) -> anyhow::Result<()> {
+    let profile = profile::Profile::load(&options);
+    let Some(mut session) = startup::Session::prepare(&profile, &mut options) else {
+        return Ok(());
+    };
+    // A rejected chart or invalid CLI combination is an ordinary error, not a crash on startup.
+    let mut model = model::Model::with_profile(&options, profile).inspect_err(|_| session.finish())?;
+    model.session = session;
     let size = [options.width, options.height];
     if let Some(path) = &options.snapshot {
         anyhow::ensure!(!path.exists(), "choose a new PNG path");
