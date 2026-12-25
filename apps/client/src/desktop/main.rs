@@ -101,6 +101,12 @@ struct Options {
     /// Start with background video decoding disabled for this session.
     #[arg(long)]
     no_video: bool,
+    /// Prefer a graphics API for this session. Unavailable choices fall back automatically.
+    #[arg(long, value_enum)]
+    renderer: Option<gpu::Backend>,
+    /// Suspend video, hit effects and touch trails for this session.
+    #[arg(long)]
+    compatibility: bool,
     /// Request software graphics and video decoding.
     #[arg(long)]
     software: bool,
@@ -126,10 +132,16 @@ fn run(options: &Options) -> anyhow::Result<()> {
     let mut model = model::Model::load(options)?;
     let size = [options.width, options.height];
     if let Some(path) = &options.snapshot {
+        anyhow::ensure!(!path.exists(), "choose a new PNG path");
+        let renderer = gpu::Snapshot::new(&mut model.graphics)?;
+        model.backend = renderer.name().to_owned();
+        if let Some(message) = model.graphics.fallback(model.settings.language) {
+            eprintln!("{message}");
+        }
         let mut ui = ui::Ui::default();
         ui.render(&mut model, size.map(|pixels| pixels as f32))?;
-        gpu::snapshot(&ui.scene, size, path, options.software)
+        renderer.save(&ui.scene, size, path)
     } else {
-        window::run(model, size, options.software)
+        window::run(model, size)
     }
 }

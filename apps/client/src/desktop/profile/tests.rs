@@ -213,3 +213,38 @@ fn existing_profiles_get_video_defaults_and_reject_invalid_brightness() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn compatibility_and_renderer_overrides_do_not_leak_into_settings() -> Result<()> {
+    use crate::gpu::Backend;
+
+    let temp = tempdir()?;
+    let root = temp.path();
+    let opts = options(root, &["--renderer", "d3d12", "--compatibility"])?;
+    let mut model = Model::load(&opts)?;
+    let previous = model.settings.layers;
+    assert_eq!(model.settings.renderer, Backend::D3d12);
+    assert!(model.settings.compatibility);
+    assert!(!model.settings.video_enabled());
+    let active = model.settings.active_layers();
+    assert!(!active.contacts && !active.effects);
+    adjusted(&mut model, Setting::Theme)?;
+    assert_eq!(model.profile.flush(), Ok(()));
+    let original = Profile::load(&opts).settings();
+    assert!(!original.compatibility);
+    assert_eq!(original.renderer, Backend::Auto);
+    assert!(original.light);
+    assert_eq!(original.layers, previous);
+    adjusted(&mut model, Setting::Compatibility)?;
+    assert_eq!(model.settings.active_layers(), previous);
+    assert!(model.settings.video_enabled());
+    adjusted(&mut model, Setting::Compatibility)?;
+    adjusted(&mut model, Setting::Renderer)?;
+    assert_eq!(model.profile.flush(), Ok(()));
+    let saved = Profile::load(&opts).settings();
+    assert!(saved.compatibility);
+    assert_eq!(saved.layers, previous);
+    assert!(saved.video);
+    assert_eq!(saved.renderer, model.settings.renderer);
+    Ok(())
+}

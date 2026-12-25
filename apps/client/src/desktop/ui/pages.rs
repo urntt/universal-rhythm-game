@@ -83,6 +83,8 @@ impl Ui {
             (Offset, model.t("画面偏移", "Visual offset")),
             (FrameRate, model.t("帧率上限", "Frame limit")),
             (Vsync, model.t("垂直同步", "VSync")),
+            (Renderer, model.t("启动后端", "Renderer")),
+            (Compatibility, model.t("兼容模式", "Compatibility")),
             (Monitor, model.t("性能监视器", "Performance")),
             (Effects, model.t("打击特效", "Hit effects")),
             (Trails, model.t("触点轨迹", "Contacts")),
@@ -129,6 +131,13 @@ impl Ui {
                 None,
             )
         };
+        let layer = |enabled: bool| {
+            if enabled && s.compatibility {
+                (model.t("开 · 已暂停", "On · paused").to_owned(), None)
+            } else {
+                toggle(enabled)
+            }
+        };
         let (value, slider) = match key {
             Language => (
                 if s.language == LanguageCode::Chinese {
@@ -160,11 +169,22 @@ impl Ui {
             FrameRate if s.fps == 0 => (model.t("不限", "Unlimited").to_owned(), None),
             FrameRate => (format!("{} FPS", s.fps), None),
             Vsync => (model.sync_label(), None),
+            Renderer => {
+                let label = s.renderer.label(s.language);
+                let value = match model.graphics.current() {
+                    Some(api) if !model.backend.is_empty() && api != s.renderer => {
+                        format!("{label} → {}", api.label(s.language))
+                    }
+                    _ => label.to_owned(),
+                };
+                (value, None)
+            }
+            Compatibility => toggle(s.compatibility),
             Monitor => toggle(s.monitor),
-            Effects => toggle(s.layers.effects),
-            Trails => toggle(s.layers.contacts),
+            Effects => layer(s.layers.effects),
+            Trails => layer(s.layers.contacts),
             Hud => toggle(s.hud),
-            Video => toggle(s.video),
+            Video => layer(s.video),
             Brightness => number((s.brightness / 100.0) as f32),
             Wave => toggle(s.wave),
             Density => toggle(s.density),

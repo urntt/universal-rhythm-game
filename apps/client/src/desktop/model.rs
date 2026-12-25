@@ -21,6 +21,7 @@ use crate::backups::{Backups, Command as Backup, Task as BackupTask};
 use crate::calibrate::{Calibration, Command as Calibrate};
 use crate::convert::{Command, Studio, Task as Conversion};
 use crate::diagnostics::{Command as Log, Viewer};
+use crate::gpu::{Backend, Selection};
 use crate::library::{Command as Browse, Event as LibraryEvent, Library};
 use crate::profile::Profile;
 use crate::song::{Input, Song, sample_cover};
@@ -49,6 +50,8 @@ pub enum Setting {
     Offset,
     FrameRate,
     Vsync,
+    Renderer,
+    Compatibility,
     Monitor,
     Effects,
     Trails,
@@ -114,6 +117,8 @@ pub struct Settings {
     pub scroll: f64,
     pub fps: u32,
     pub vsync: VerticalSync,
+    pub renderer: Backend,
+    pub compatibility: bool,
     pub monitor: bool,
 }
 
@@ -141,12 +146,25 @@ impl Default for Settings {
             scroll: 1.0,
             fps: 0,
             vsync: VerticalSync::default(),
+            renderer: Backend::Auto,
+            compatibility: false,
             monitor: false,
         }
     }
 }
 
 impl Settings {
+    pub fn video_enabled(self) -> bool {
+        self.video && !self.compatibility && self.brightness > 0.0
+    }
+
+    pub fn active_layers(self) -> Layers {
+        Layers {
+            effects: self.layers.effects && !self.compatibility,
+            contacts: self.layers.contacts && !self.compatibility,
+        }
+    }
+
     pub fn valid(self) -> bool {
         let controls = self.controls;
         [controls.music, controls.hits, controls.guide]
@@ -185,7 +203,7 @@ pub struct Model {
     output: Option<Output>,
     plan: Option<Plan>,
     scan_sync: bool,
-    software: bool,
+    pub graphics: Selection,
 }
 
 impl Model {
@@ -204,6 +222,8 @@ impl Model {
         settings.language = options.language.unwrap_or(settings.language);
         settings.light |= options.light;
         settings.video &= !options.no_video;
+        settings.compatibility |= options.compatibility;
+        settings.renderer = options.renderer.unwrap_or(settings.renderer);
         let mut model = Self {
             library: Library::load(&profile)?,
             backups: Backups::default(),
@@ -227,7 +247,7 @@ impl Model {
             output: None,
             plan: None,
             scan_sync: options.snapshot.is_some(),
-            software: options.software,
+            graphics: Selection::new(settings.renderer, options.software),
         };
         let input = if let Some(demo) = options.demo {
             Some(Input::demo(demo))
@@ -395,11 +415,11 @@ impl Model {
 
     pub fn movie_frame(&mut self, visual: f64, playing: bool) -> Option<Arc<RgbaImage>> {
         let movie = self.song.as_mut()?.movie.as_mut()?;
-        if !self.settings.video || self.settings.brightness == 0.0 {
+        if !self.settings.video_enabled() {
             movie.reset();
             return None;
         }
-        match movie.frame(visual, playing, self.software) {
+        match movie.frame(visual, playing, self.graphics.software_only) {
             Ok(frame) => frame,
             Err(issue) => {
                 self.logs.record(Event::MediaSkipped);
@@ -916,6 +936,8 @@ impl Model {
                 let modes = [VSync::On, VSync::Off, VSync::Adaptive, VSync::Fast];
                 s.vsync.0 = next(&modes, s.vsync.0, reverse);
             }
+            Setting::Renderer => s.renderer = s.renderer.cycle(reverse),
+            Setting::Compatibility => s.compatibility = !s.compatibility,
             Setting::Monitor => s.monitor = !s.monitor,
             Setting::Effects => s.layers.effects = !s.layers.effects,
             Setting::Trails => s.layers.contacts = !s.layers.contacts,
@@ -927,10 +949,18 @@ impl Model {
             Setting::Wave => s.wave = !s.wave,
             Setting::Density => s.density = !s.density,
         }
-        if (!s.video || s.brightness == 0.0)
+        if !s.video_enabled()
             && let Some(movie) = self.song.as_mut().and_then(|song| song.movie.as_mut())
         {
             movie.reset();
+        }
+        if key == Setting::Renderer {
+            self.tell(self.t("下次启动时尝试所选后端", "The selection applies on the next launch."));
+        } else if key == Setting::Compatibility && self.settings.compatibility {
+            self.tell(self.t(
+                "兼容模式已暂停视频、打击特效与触点轨迹",
+                "Compatibility mode pauses video, hit effects and contacts.",
+            ));
         }
     }
 }

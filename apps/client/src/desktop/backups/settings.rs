@@ -82,13 +82,13 @@ impl Settings {
                 contacts: source.contacts,
             },
             hud: source.hud,
-            video: self.video,
             brightness: source.brightness.unwrap_or(self.brightness),
             wave: source.wave,
             density: source.density,
             fps: source.fps,
             monitor: source.monitor,
             vsync: source.vsync.unwrap_or(self.vsync),
+            ..self
         })
     }
 }

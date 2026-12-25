@@ -222,6 +222,12 @@ impl Profile {
         if before.video == next.video {
             next.video = self.saved.video;
         }
+        if before.renderer == next.renderer {
+            next.renderer = self.saved.renderer;
+        }
+        if before.compatibility == next.compatibility {
+            next.compatibility = self.saved.compatibility;
+        }
         if self.saved != next && self.root.is_some() && !self.read_only && self.issue.is_none() {
             self.saved = next;
             self.due = Some(now + DEBOUNCE);

@@ -291,7 +291,14 @@ impl crate::model::Model {
                 song.player.set_scroll_rate(next.scroll)?;
                 song.player.set_auto(next.auto);
             }
-            self.settings = next;
+            // The worker merged portable preferences into the stored profile. The running session
+            // may have stricter, temporary device settings, e.g. a disabled video decoder.
+            self.settings = crate::model::Settings {
+                video: self.settings.video,
+                renderer: self.settings.renderer,
+                compatibility: self.settings.compatibility,
+                ..next
+            };
         }
         let mut message = self.t("恢复完成", "Restore complete").to_owned();
         if restored.summary.missing > 0 {

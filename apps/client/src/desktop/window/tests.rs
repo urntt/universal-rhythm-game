@@ -12,7 +12,7 @@ const SMALL: [f32; 2] = [320.0, 280.0];
 fn settings() -> Result<App> {
     let mut model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
     model.apply(Action::Page(Page::Settings), false, None)?;
-    let mut app = App::new(model, [320, 280], false);
+    let mut app = App::new(model, [320, 280]);
     app.ui.render(&mut app.model, SMALL)?;
     Ok(app)
 }
@@ -174,7 +174,7 @@ fn the_keyboard_can_reach_both_scroll_extremes() -> Result<()> {
 #[test]
 fn a_scrub_is_live_from_first_contact_and_never_switches_controls() -> Result<()> {
     let model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
-    let mut app = App::new(model, [800, 500], false);
+    let mut app = App::new(model, [800, 500]);
     app.ui.render(&mut app.model, [800.0, 500.0])?;
     let timeline = control(&app, Action::Seek)?.area;
     let at = |app: &App| -> Result<f64> {
@@ -203,7 +203,7 @@ fn a_scrub_is_live_from_first_contact_and_never_switches_controls() -> Result<()
 #[test]
 fn a_vertical_swipe_can_start_in_the_converter() -> Result<()> {
     let model = Model::new(&Options::try_parse_from(["urg-player", "--convert"])?)?;
-    let mut app = App::new(model, [320, 280], false);
+    let mut app = App::new(model, [320, 280]);
     app.ui.render(&mut app.model, SMALL)?;
     let pos = [120.0, 230.0];
     app.touch(7, Started, pos);
@@ -216,7 +216,7 @@ fn a_vertical_swipe_can_start_in_the_converter() -> Result<()> {
 
 fn library() -> Result<App> {
     let model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
-    let mut app = App::new(model, [320, 280], false);
+    let mut app = App::new(model, [320, 280]);
     app.ui.render(&mut app.model, SMALL)?;
     Ok(app)
 }
@@ -347,9 +347,17 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
     }
 
     fn check(events: &ActiveEventLoop) -> Result<()> {
-        let options = Options::try_parse_from(["urg-player", "--demo", "adx", "--settings", "--software"])?;
+        let options = Options::try_parse_from([
+            "urg-player",
+            "--demo",
+            "adx",
+            "--settings",
+            "--software",
+            "--renderer",
+            "metal",
+        ])?;
         let model = Model::new(&options)?;
-        let mut app = App::new(model, [800, 500], true);
+        let mut app = App::new(model, [800, 500]);
         let attrs = Window::default_attributes()
             .with_visible(false)
             .with_inner_size(LogicalSize::new(800, 500));
@@ -362,6 +370,19 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
             app.dispatch(Action::Adjust(Setting::Vsync), false, None);
         }
         assert_eq!(app.model.active_sync, Some(VSync::On));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.model.logs.busy() {
+            app.model.poll_logs();
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        app.model.log_action(Log::Show(LogMode::Runtime), false);
+        let report = app.model.logs.export(crate::diagnostics::Export::Runtime)?;
+        assert!(report.contains("rejected Metal"));
+        assert!(report.contains("device class: Cpu"));
+        assert!(report.contains("active sync: On"));
+        assert!(report.contains("supported presentation modes:"));
+        println!("{report}");
         app.dispatch(Action::Page(Page::Player), false, None);
         assert!(app.paint()?);
         app.dispatch(Action::Switch(Field::Lines), false, None);

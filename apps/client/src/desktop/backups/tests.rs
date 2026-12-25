@@ -311,3 +311,35 @@ fn settings_conflict_after_index_commit_reports_both_outcomes() -> Result<()> {
     assert_eq!(current.library.backend().context("store")?.load()?.len(), 1);
     Ok(())
 }
+
+#[test]
+fn restoring_preferences_keeps_decoder_and_renderer_overrides_for_this_run() -> Result<()> {
+    use crate::gpu::Backend;
+
+    let root = tempdir()?;
+    let (_, zip) = full(root.path())?;
+    let target = root.path().join("to");
+    let mut options = Options::try_parse_from([
+        "urg-player",
+        "--backups",
+        "--no-video",
+        "--renderer",
+        "metal",
+        "--compatibility",
+    ])?;
+    options.data_dir = Some(target.clone());
+    let mut model = Model::load(&options)?;
+    run(&mut model, Task::Inspect, &[&zip])?;
+    command(&mut model, Command::Settings)?;
+    restore(&mut model)?;
+    assert!(model.settings.light);
+    assert!(!model.settings.video);
+    assert!(model.settings.compatibility);
+    assert_eq!(model.settings.renderer, Backend::Metal);
+    let fresh = load(&target)?.settings;
+    assert!(fresh.video);
+    assert!(!fresh.compatibility);
+    assert_eq!(fresh.renderer, Backend::Auto);
+    assert!(fresh.light);
+    Ok(())
+}

@@ -177,6 +177,11 @@ fn simai_video_uses_the_sampled_position_and_respects_host_settings() -> anyhow:
     model.apply(Action::Adjust(Setting::Brightness), false, Some(0.25))?;
     model.apply(Action::Adjust(Setting::Video), false, None)?;
     assert_eq!(check(&mut model, &mut ui)?, Some(([31, 219, 65, 255], 0.25)));
+    model.apply(Action::Adjust(Setting::Compatibility), false, None)?;
+    assert!(model.settings.video);
+    assert_eq!(check(&mut model, &mut ui)?, None);
+    model.apply(Action::Adjust(Setting::Compatibility), false, None)?;
+    assert_eq!(check(&mut model, &mut ui)?, Some(([31, 219, 65, 255], 0.25)));
     model.apply(Action::Adjust(Setting::Brightness), false, Some(0.0))?;
     assert_eq!(check(&mut model, &mut ui)?, None);
     let movie = model

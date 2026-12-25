@@ -18,6 +18,10 @@ impl Modes {
         Self(modes.collect())
     }
 
+    pub fn supported(&self) -> &[PresentMode] {
+        &self.0
+    }
+
     pub fn select(&self, wanted: VSync) -> (Native, VSync) {
         match present_mode(wanted, &self.0) {
             PresentMode::Fifo => (Native::Fifo, VSync::On),

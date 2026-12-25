@@ -29,11 +29,15 @@
 
 命令行可传入文件或用 `--demo adx`、`--demo pez` 打开内置谱包。用 `--chart` 指定难度 ID 覆盖上次的选择，`--view ring` 或 `--view lines` 选择视图，`--at` 指定歌曲秒数。`--snapshot` 后跟一个新 PNG 路径时只渲染一帧。可用 `--width`、`--height` 设置尺寸。若图形设备不可用，可尝试 `--software`，需要操作系统提供软件适配器。
 
+在设置里切换“启动后端”，下次启动时优先尝试所选接口。箭头左侧是偏好，右侧是本次实际使用的接口。也可单次指定 `--renderer auto`、`vulkan`、`d3d12`、`metal` 或 `opengl`。接口不可用时会尝试其他后端，最后尝试软件适配器。`--software` 只尝试软件适配器。到“日志 → 当前运行环境”查看回退原因。
+
+打开“兼容模式”或用 `--compatibility` 启动，暂时停用背景视频、打击特效和触点轨迹。关闭兼容模式后按各自的开关恢复。桌面端的后端偏好、兼容模式和视频开关只在本机生效，恢复备份也会保留本次启动时的覆盖值。
+
 要预览背景视频，请安装带对应解码器的 FFmpeg，将程序放在 `PATH` 的绝对目录下，或将 `URG_FFMPEG` 设为可执行文件的绝对路径。用谱包中引用的视频，或同时打开 `maidata.txt` 和 `pv.mp4` 等配套文件。当前桌面后端尝试 MP4、MOV 和 WebM，视频从歌曲零秒开始，跟随画面校正，结束后保留最后一帧。只播放谱面的音乐。视频会在系统临时目录暂存，正常关闭后清理。
 
 找不到解码器或视频不可用时会退回静态背景。可用 `--no-video` 在本次启动关闭视频。图形和视频均需软件处理时使用 `--software`。
 
-桌面端在上次调整约 0.35 秒后自动保存语言、主题、声音、偏移、播放倍率、流速、步进单位和显示选项。默认位置是系统本地应用数据目录下的 `UniversalRhythmGame/settings.json`。也可用 `--data-dir <目录>` 指定数据目录，`--portable` 使用程序旁的 `data/`，`--temporary` 不读取或写入本地配置。这三个选项互斥。`--light`、`--language` 和 `--no-video` 只覆盖本次启动的主题、语言和视频开关，之后在设置里手动更改对应选项才会保存。
+桌面端在上次调整约 0.35 秒后自动保存语言、主题、声音、偏移、播放倍率、流速、步进单位和显示选项。默认位置是系统本地应用数据目录下的 `UniversalRhythmGame/settings.json`。也可用 `--data-dir <目录>` 指定数据目录，`--portable` 使用程序旁的 `data/`，`--temporary` 不读取或写入本地配置。这三个选项互斥。`--light`、`--language`、`--no-video`、`--renderer` 和 `--compatibility` 只覆盖本次启动的设置，之后在设置里手动更改对应选项才会保存。
 
 `--snapshot` 默认使用独立设置。显式提供 `--data-dir` 或 `--portable` 时只读该配置。设置损坏、版本不兼容或被另一窗口修改时，程序会提示并保留原文件。关闭其他窗口，备份原配置并修正后重新启动，或用新的数据目录。
 
@@ -52,7 +56,7 @@
 1. 按 `Ctrl+F`（macOS 用 `⌘F`）查找模块或消息，选择级别和模块。起止时间用 UTC，如 `2026-12-24 09:30`，可省略时分或加秒。点“筛选”或在输入框中按回车，包含更严重的事件，不含截止时间。点“刷新”读取最新记录。结果按时间倒序显示，复制匹配项或导出日志时按时间正序排列。
 2. 点“生成诊断报告”，填写问题描述和复现步骤。用 `Shift+Enter` 换行。可关闭运行环境或最近 500 条匹配事件。检查脱敏后的预览，必要时返回修改。复制或另存时使用当前预览，选择新文件名，程序不会覆盖已有文件或自动上传。离开日志页会丢弃草稿。
 3. 在“日志设置”里选择记录级别、保留天数和容量，点“应用设置”。默认最多 14 天、100 MB，降低上限会清理旧记录。关闭记录保留已有日志，清除需再次确认。存储不可用时记录默认关闭，此时更改只对本次会话生效。检查数据目录的权限和剩余空间后重启。
-4. “当前运行环境”可单独导出版本、平台、构建目标和绘制接口。“崩溃历史”按 UTC 时间列出未上传的本地报告。打开后可以去掉环境或堆栈，复制、另存或生成诊断报告。后者默认不附日志，开启后只取故障时或之前仍保留的匹配事件，可能包括同一目录下的其他窗口。
+4. “当前运行环境”可单独导出版本、平台、构建目标和图形兼容性信息，包括实际接口、设备类别、纹理尺寸上限、窗口支持的呈现模式和回退步骤。设备名称和驱动报错原文不会写入该报告。“崩溃历史”按 UTC 时间列出未上传的本地报告。打开后可以去掉环境或堆栈，复制、另存或生成诊断报告。后者默认不附日志，开启后只取故障时或之前仍保留的匹配事件，可能包括同一目录下的其他窗口。
 
 窗口或渲染无法继续、主线程崩溃时，桌面版会尝试在本地保存报告，下次成功打开窗口时提示。报告只保留识别出的程序位置，不保留原始异常文字。强制结束进程、断电或存储不可用时可能没有报告。关闭日志不影响崩溃报告，默认保留 90 天，可在日志设置中调整或在历史页单独清除。临时模式和截图不保存报告。
 
@@ -825,11 +829,15 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 Pass local files or use `--demo adx` or `--demo pez` for a built-in package. Use `--chart` to override the last selection with a chart ID, `--view ring` or `--view lines` to select the layout and `--at` to set the initial song time in seconds. Pass `--snapshot` with a new PNG path to render one frame. Set the dimensions with `--width` and `--height`. If the graphics device is unavailable, try `--software` on a system with a software adapter.
 
+Change Renderer in Settings to prefer an API at the next launch. The arrow points from your preference to the API in use. For one session, use `--renderer` with `auto`, `vulkan`, `d3d12`, `metal` or `opengl`. The player tries other APIs if necessary, then software adapters. `--software` restricts the search to software adapters. Logs → Environment shows why attempts failed.
+
+Switch on Compatibility in Settings or launch with `--compatibility` to suspend video, hit effects and contacts. Turning it off restores the individual switches. Renderer, compatibility mode and video are local to this device. Restoring a backup preserves their session overrides.
+
 For background video, install FFmpeg with a suitable decoder in an absolute directory on `PATH`, or set `URG_FFMPEG` to its absolute executable path. Use a video referenced in a package or open `maidata.txt` with a companion file such as `pv.mp4`. The current desktop backend tries MP4, MOV and WebM. Video starts at song time zero, follows the visual offset and holds the last frame at the end. Only the chart music plays. The player stages video in a system temporary folder and cleans it up on normal close.
 
 A missing decoder or unusable video leaves a static background. Launch with `--no-video` to turn video off for the session. Use `--software` for software graphics and video decoding.
 
-The desktop player saves language, theme, sound, offset, rate, note speed, step unit and display choices about 0.35 seconds after your last change. The default file is `UniversalRhythmGame/settings.json` in the system's local application data directory. Use `--data-dir <folder>` to select a data folder, `--portable` for `data/` alongside the executable, or `--temporary` to skip reading and writing a profile. These three options are mutually exclusive. `--light`, `--language` and `--no-video` only override the current launch unless you then change the corresponding preference in Settings.
+The desktop player saves language, theme, sound, offset, rate, note speed, step unit and display choices about 0.35 seconds after your last change. The default file is `UniversalRhythmGame/settings.json` in the system's local application data directory. Use `--data-dir <folder>` to select a data folder, `--portable` for `data/` alongside the executable, or `--temporary` to skip reading and writing a profile. These three options are mutually exclusive. `--light`, `--language`, `--no-video`, `--renderer` and `--compatibility` only override the current launch unless you then change the corresponding preference in Settings.
 
 `--snapshot` uses isolated settings by default. Explicit `--data-dir` or `--portable` options open that profile read-only. If settings are corrupt, incompatible or changed by another window, the player warns you and keeps the existing file. Close other windows, back up and correct the file before restarting, or use a fresh data folder.
 
@@ -848,7 +856,7 @@ Choose Logs in Settings, press `L` there or launch with `--diagnostics`. The pla
 1. Press `Ctrl+F` (`⌘F` on macOS) to find a module or message. Choose a level and module. Enter UTC bounds such as `2026-12-24 09:30`. You can omit the time or include seconds. Choose Filter or press Enter in a field. The filter includes more severe events and excludes the end time. Choose Refresh to read newer records. The viewer lists newest events first. Copied matches and exported logs are chronological.
 2. Choose Create report and add a description and steps to reproduce. Use `Shift+Enter` for a new line. You can omit runtime information or the latest 500 matching events. Review the redacted preview and go back to edit as needed. Copy and Save as use the current preview. Choose a new filename. The player never overwrites existing files or uploads the report automatically. Leaving Logs discards the draft.
 3. In Log settings choose a level, retention time and capacity, then Apply settings. The defaults are 14 days and 100 MB. Lower limits prune older records. Off keeps existing logs. Clearing requires confirmation. If storage is unavailable, recording defaults to Off and changes apply only to this session. Check permissions and free space in the data folder, then restart.
-4. Choose Environment to export just the version, platform, target and renderer. Crash history lists local reports by UTC time with their upload status. Open a report to omit the environment or stack, copy, save or create a diagnostic report. Attaching logs to a crash is off by default. Enabling it includes only retained matches up to the crash time, possibly from other windows sharing this profile.
+4. Choose Environment to export the version, platform, target and graphics compatibility information, including the active API, device class, maximum texture size, supported presentation modes and fallback steps. The export excludes device names and raw driver messages. Crash history lists local reports by UTC time with their upload status. Open a report to omit the environment or stack, copy, save or create a diagnostic report. Attaching logs to a crash is off by default. Enabling it includes only retained matches up to the crash time, possibly from other windows sharing this profile.
 
 If the main thread panics or a window or rendering failure stops the player, the desktop app tries to save a local report and notify you when a window next opens successfully. Reports keep only recognized program locations and omit raw exception text. Forced termination, power loss or unavailable storage may leave no report. Turning off logs does not disable crash reports. The default retention is 90 days. Adjust it in Log settings or clear reports separately in Crash history. Temporary mode and snapshots never save reports.
 

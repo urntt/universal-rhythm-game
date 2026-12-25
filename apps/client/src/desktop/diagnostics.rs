@@ -451,6 +451,10 @@ impl Model {
                 self.t("操作未完成，请刷新日志后重试", "Refresh the log and try again.")
             };
             self.tell(message);
+        } else if command == Command::Show(Mode::Runtime) {
+            self.logs
+                .preview
+                .push_str(&self.graphics.report(self.settings, self.active_sync));
         }
     }
 }

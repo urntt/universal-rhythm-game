@@ -32,9 +32,9 @@ const DROP_WINDOW: Duration = Duration::from_millis(85);
 const WORKER_POLL: Duration = Duration::from_millis(50);
 const STATS_WINDOW: Duration = Duration::from_millis(500);
 
-pub fn run(model: Model, size: [u32; 2], software: bool) -> Result<()> {
+pub fn run(model: Model, size: [u32; 2]) -> Result<()> {
     let event_loop = EventLoop::new().inspect_err(|_| fault::record(model.profile.root(), Cause::Window, vec![]))?;
-    let mut app = App::new(model, size, software);
+    let mut app = App::new(model, size);
     let result = event_loop.run_app(&mut app);
     if result.is_err() || app.error.is_some() {
         app.model.logs.record(LogEvent::Terminated);
@@ -54,7 +54,6 @@ struct App {
     screen: Option<Screen>,
     clipboard: Option<arboard::Clipboard>,
     size: [u32; 2],
-    software: bool,
     model: Model,
     ui: Ui,
     error: Option<anyhow::Error>,
@@ -73,13 +72,12 @@ struct App {
 }
 
 impl App {
-    fn new(model: Model, size: [u32; 2], software: bool) -> Self {
+    fn new(model: Model, size: [u32; 2]) -> Self {
         let now = Instant::now();
         Self {
             screen: None,
             clipboard: None,
             size,
-            software,
             model,
             ui: Ui::default(),
             error: None,
@@ -107,7 +105,7 @@ impl App {
     }
 
     fn attach(&mut self, window: Arc<Window>) -> Result<()> {
-        let screen = Screen::new(window, self.software, self.model.settings.vsync.0)
+        let screen = Screen::new(window, &mut self.model.graphics, self.model.settings.vsync.0)
             .inspect_err(|_| self.failure = Cause::Graphics)?;
         self.model.backend = screen.name().to_owned();
         fault::renderer(&self.model.backend);
@@ -119,8 +117,11 @@ impl App {
             }
         }
         self.model.logs.record(LogEvent::RendererReady);
-        if self.software {
+        if let Some(message) = self.model.graphics.fallback(self.model.settings.language) {
             self.model.logs.record(LogEvent::Fallback);
+            if self.model.notice.is_none() {
+                self.model.tell(message);
+            }
         }
         self.screen = Some(screen);
         self.refresh_sync();

@@ -1,6 +1,10 @@
 //! A single wgpu path for live surfaces and windowless snapshots.
 
+mod choice;
 mod sync;
+
+use choice::{Attempt, Issue};
+pub use choice::{Backend, Selection};
 
 use std::fs::File;
 use std::path::Path;
@@ -37,6 +41,7 @@ struct Renderer {
     fonts: Fonts,
     format: TextureFormat,
     name: String,
+    class: wgpu::DeviceType,
 }
 
 fn background(rgb: u32, srgb: bool) -> Color {
@@ -91,6 +96,7 @@ impl Renderer {
             fonts,
             format,
             name,
+            class: info.device_type,
         })
     }
 
@@ -188,38 +194,73 @@ impl Renderer {
     }
 }
 
-pub fn snapshot(scene: &Scene, size: [u32; 2], path: &Path, software: bool) -> Result<()> {
-    ensure!(!path.exists(), "choose a new PNG path");
-    let instance = Instance::default();
-    let adapter = pollster::block_on(adapter(&instance, None, software))?;
-    let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT))?;
-    let [width, height] = size;
-    let image = renderer.readback(scene, width, height)?;
-    let file = File::create_new(path)?;
-    let mut encoded = std::io::BufWriter::new(file);
-    PngEncoder::new(&mut encoded).write_image(image.as_raw(), width, height, image::ExtendedColorType::Rgba8)?;
-    std::io::Write::flush(&mut encoded)?;
-    println!("Rendered {width} x {height} using {}", renderer.name);
-    Ok(())
+pub struct Snapshot(Renderer);
+
+impl Snapshot {
+    pub fn new(selection: &mut Selection) -> Result<Self> {
+        let snapshot = selection.open(|attempt| {
+            let instance = attempt.instance();
+            let adapter = pollster::block_on(adapter(&instance, None, attempt.software)).context(Issue::Adapter)?;
+            attempt.check(adapter.get_info().device_type)?;
+            let renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT)).context(Issue::Device)?;
+            Ok(Self(renderer))
+        })?;
+        selection.record(
+            snapshot.0.class,
+            snapshot.0.device.limits().max_texture_dimension_2d,
+            &[],
+        );
+        Ok(snapshot)
+    }
+
+    pub fn name(&self) -> &str {
+        &self.0.name
+    }
+
+    pub fn save(mut self, scene: &Scene, [width, height]: [u32; 2], path: &Path) -> Result<()> {
+        let image = self.0.readback(scene, width, height)?;
+        let file = File::create_new(path)?;
+        let mut encoded = std::io::BufWriter::new(file);
+        PngEncoder::new(&mut encoded).write_image(image.as_raw(), width, height, image::ExtendedColorType::Rgba8)?;
+        std::io::Write::flush(&mut encoded)?;
+        println!("Rendered {width} x {height} using {}", self.name());
+        Ok(())
+    }
 }
 
 impl Screen {
-    pub fn new(window: Arc<Window>, software: bool, vsync: VSync) -> Result<Self> {
-        let instance = Instance::default();
-        let surface = instance.create_surface(window.clone())?;
-        let adapter = pollster::block_on(adapter(&instance, Some(&surface), software))?;
+    pub fn new(window: Arc<Window>, selection: &mut Selection, vsync: VSync) -> Result<Self> {
+        let screen = selection.open(|attempt| Self::open(window.clone(), attempt, vsync))?;
+        selection.record(
+            screen.renderer.class,
+            screen.renderer.device.limits().max_texture_dimension_2d,
+            screen.modes.supported(),
+        );
+        Ok(screen)
+    }
+
+    fn open(window: Arc<Window>, attempt: Attempt, vsync: VSync) -> Result<Self> {
+        let instance = attempt.instance();
+        let surface = instance.create_surface(window.clone()).context(Issue::Surface)?;
+        let adapter =
+            pollster::block_on(adapter(&instance, Some(&surface), attempt.software)).context(Issue::Adapter)?;
+        attempt.check(adapter.get_info().device_type)?;
         let size = window.inner_size();
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
-            .context("window surface unavailable")?;
+            .context(Issue::Configure)?;
         let caps = surface.get_capabilities(&adapter);
         if let Some(&format) = caps.formats.iter().find(|f| !f.is_srgb()) {
             config.format = format;
         }
         let modes = sync::Modes::new(&caps.present_modes);
         config.present_mode = modes.select(vsync).0;
-        let renderer = pollster::block_on(Renderer::new(&adapter, config.format))?;
+        let renderer = pollster::block_on(Renderer::new(&adapter, config.format)).context(Issue::Device)?;
+        renderer.device.push_error_scope(wgpu::ErrorFilter::Validation);
         surface.configure(&renderer.device, &config);
+        if let Some(error) = pollster::block_on(renderer.device.pop_error_scope()) {
+            return Err(error).context(Issue::Configure);
+        }
         Ok(Self {
             surface,
             config,

@@ -44,7 +44,7 @@ impl Ui {
             player,
             sampled.visual,
             [f64::from(game.w), f64::from(game.h)],
-            settings.layers,
+            settings.active_layers(),
         );
         self.scene.game(game);
 
