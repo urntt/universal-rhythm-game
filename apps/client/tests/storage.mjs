@@ -6,7 +6,7 @@ import { Client } from "./client.mjs";
 import { available, digest, original, reopen, retain } from "./originals.mjs";
 import { Transfer } from "./transfer.mjs";
 import * as db from "./database.mjs";
-import { loadPreferences, save, flushSettings } from "./settings.mjs";
+import { loadPreferences, save, flushSettings, portablePreferences } from "./settings.mjs";
 
 function check(condition, description) {
     if (!condition) throw Error(description);
@@ -78,7 +78,7 @@ async function backupChecks(library, saved, id) {
         const preview = await flow.preview(all);
         check(preview.matched === 2 && preview.bookmarks === 1 && preview.originals === 3, "Preview finds delta");
         await rejects(() => flow.restore(index, report), "Unreviewed selection refused");
-        await db.saveSettings({}, { rate: 2 });
+        await db.saveSettings({}, { rate: 2, video: false, brightness: 0 });
         await rejects(() => flow.restore(all, report), "Concurrent preference change blocks combined restore");
         const local = await db.snapshot();
         check(local.entries.find((e) => e.card.id === saved.card.id).marks[id].length === 3,
@@ -94,6 +94,8 @@ async function backupChecks(library, saved, id) {
         await flow.preview(all);
         const applied = await flow.restore(all, report);
         check(applied.prefs.rate === 1 && applied.missing === 0, "Increments inherit unselected categories");
+        check(applied.prefs.video === false && applied.prefs.brightness > 0,
+            "Restore keeps the local video switch and imports brightness");
     } finally {
         flow.close();
     }
@@ -265,7 +267,7 @@ async function run() {
     await rejects(() => db.restore(data, data.entries, null), "Stale restore refused before publishing");
     const op = (action, params) => client.call("backup", { ...params, action });
     const selected = { settings: true, library: true, originals: true };
-    let result = await op("save", { selected, entries: [updated], preferences: prefs });
+    let result = await op("save", { selected, entries: [updated], preferences: portablePreferences(prefs) });
     while (result.next) result = await op("append", { bytes: await original(result.next) });
     const file = new File([result.blob], "test.zip");
     const info = await op("inspect", { files: [file] });

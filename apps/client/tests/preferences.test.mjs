@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import options from "../web/options.mjs";
-import { preferences } from "../web/settings.mjs";
+import { portablePreferences, preferences } from "../web/settings.mjs";
 
 function read(input) {
     globalThis.localStorage = { getItem: () => JSON.stringify(input) };
@@ -28,4 +28,18 @@ test("all shared frame limits, speed choices and calibration endpoints can be re
     for (const offset of [options.offsetLimitMs, -options.offsetLimitMs]) {
         assert.equal(read({ offset }).offset, offset);
     }
+});
+
+test("desktop and web share the default brightness but keep decoder preferences local", () => {
+    const old = read({});
+    assert.equal(old.brightness, options.backgroundPercent);
+    assert.equal(old.video, true);
+    const local = read({ video: false, brightness: 25.75 });
+    const portable = portablePreferences(local);
+    assert.equal(portable.brightness, local.brightness);
+    assert.equal(local.video, false);
+    assert.ok(!("video" in portable));
+    assert.equal(preferences({ ...local, ...portablePreferences(old) }).video, false);
+    assert.equal(read({ video: 0, brightness: -0.1 }).brightness, 0);
+    assert.equal(read({ video: 0 }).video, true);
 });

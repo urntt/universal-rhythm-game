@@ -11,7 +11,7 @@ const defaults = {
     theme: "dark", strategy: "best_effort", rate: 1, scroll: 1, unit: "seconds",
     music: 75, hits: 28, guide: 0, pitch: true, offset: 0, brightness: options.backgroundPercent,
     auto: true, effects: true, contacts: true, hud: true, wave: true, density: true,
-    fps: 0, monitor: false, compatibility: false, hide: true,
+    fps: 0, monitor: false, compatibility: false, hide: true, video: true,
 };
 
 export function preferences(saved) {
@@ -38,6 +38,13 @@ export function preferences(saved) {
     } catch {
         notice(t("本次使用默认设置", "Using default settings for this session."));
     }
+    return result;
+}
+
+// The local decoder switch belongs to the device. Keep it out of the portable schema.
+export function portablePreferences(saved) {
+    const result = preferences(saved);
+    delete result.video;
     return result;
 }
 
@@ -140,6 +147,7 @@ export function panels(player, refresh, offline, backups) {
         check(t("判定和分数", "Judgment and score"), "hud"),
         check(t("触摸轨迹", "Touch trails"), "contacts"),
         check(t("打击特效", "Hit effects"), "effects"),
+        check(t("背景视频", "Background video"), "video"),
         range(t("背景亮度", "Background"), "brightness"),
         check(t("音乐波形", "Waveform"), "wave"),
         check(t("音符密度", "Note density"), "density"),

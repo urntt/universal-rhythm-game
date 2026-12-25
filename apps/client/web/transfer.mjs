@@ -3,7 +3,7 @@
 import { Client } from "./client.mjs";
 import { available, original, retain } from "./originals.mjs";
 import * as db from "./database.mjs";
-import { flushSettings, preferences } from "./settings.mjs";
+import { flushSettings, portablePreferences, preferences } from "./settings.mjs";
 import { t } from "./ui.mjs";
 
 function inventory(entries) {
@@ -65,7 +65,7 @@ export class Transfer {
         }
         const input = {
             selected, incremental, entries: selected.library || selected.originals ? this.#local.entries : [],
-            preferences: selected.settings ? preferences(this.#local.prefs?.data ?? {}) : null,
+            preferences: selected.settings ? portablePreferences(this.#local.prefs?.data ?? {}) : null,
         };
         let result = await this.#run("save", input);
         let completed = 0;

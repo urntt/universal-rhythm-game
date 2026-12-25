@@ -117,8 +117,11 @@ node apps/client/tests/browser.mjs dist/player/pkg
 
 在同一干净副本中可另起随机端口验证浏览器存储升级。运行下列命令，打开输出的回环地址，在空白来源中点 Run tests。页面会写入模拟的旧版收藏和设置，运行 IndexedDB、OPFS、备份、日志保留、崩溃历史与并发测试，留下 1 份合成报告并提供测试曲库链接。遇到现有数据会停止，重新运行命令可换用其他端口。按回车结束服务。测试页不打入正式静态目录。
 
+已安装与[桌面视频测试](#m3-桌面播放器)相同的 FFmpeg 时，还可加 `--video`。打开输出的 `video.html` 地址，点 Test video，浏览器会读取临时生成的无声 WebM 并核对解码像素。测试使用浏览器自身的视频支持，FFmpeg 只负责生成测试文件。
+
 ```bash
 python -B apps/client/tests/storage_server.py dist/player
+python -B apps/client/tests/storage_server.py dist/player --video
 ```
 
 ## 网页转换示例

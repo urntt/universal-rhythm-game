@@ -80,6 +80,7 @@
 - **预览。** 选择难度，按空格播放或暂停，按 `V` 切换玩法。缺少对应布局时，界面会标明近似映射并提供报告。演示成绩来自自动判定。没有音乐时也可以看谱。
 - **定位。** 拖动时间轴，或用左右键按所选单位步进。用 `,` 和 `.` 前后移动一帧，`Home` 回到开头。依次在两个位置按 `L` 设置循环，再按一次取消。按 `B` 添加或移除当前难度的书签。
 - **播放设置。** 倍速和音符流速分开调整。`M` 打开音量和同步设置，可独立调整音乐、打击音、正解音及画面校正。画面校正只在播放时移动画面，提示音、书签和暂停时的定位不受影响。`F` 切换全屏。设置里还可更改语言、主题和渲染方式。两端共用倍率选项、±500 毫秒的画面校正范围和最高 240 FPS 的帧率限制选项。帧率上限不代表设备能够达到的帧率。
+- **背景视频。** 在“预览选项”中调节背景亮度和视频开关。播放前奏、等待定位或浏览器无法播放视频时显示曲绘。关闭视频或将亮度调至零会停止解码。重新开启后按当前画面时间定位。恢复备份会取回亮度，保留本机开关。
 - **音画校准。** 在“音量和同步”里进入“音画校准”。和[桌面版](#桌面音画校准)一样，用空格或点按测试区跟随节拍声和圆点过线。试听当前值和建议值后，选“应用建议值”才会保存。使用音乐音量，静音时仍可单独做画面测试。切到后台会取消当前测试。
 - **转换。** 选择当前谱面、本机文件或官方样例，指定难度、输出格式、玩法和转换策略。默认读取实际成品，恢复嵌入的原谱需要主动选择。导出后可核对变更、下载报告和文件，或重新打开成品。起止时间差来自排序后的对比，不能证明逐个音符等价。解包时可以单独下载包内文件。
 - **曲库。** 用空格分隔多个搜索词，也可按来源、最近记录或收藏筛选。点击难度直接预览，重新打开相同文件会选回上次的难度。临时预览只保存索引、访问记录和各难度书签。重新打开时如有提示，请选择同名、内容相同的谱面和配套文件。
@@ -650,7 +651,7 @@ URG 会标记授权未知的素材，并列出潜在冲突及原因。提示不�
 
 其他辅助设置包括：
 
-- **视觉。** 字体放大到最多 2 倍，高对比度界面，音符描边，背景亮度（默认 60%），用形状区分音符种类。
+- **视觉。** 字体放大到最多 2 倍，高对比度界面，音符描边，背景亮度（无障碍配置默认 60%，当前 M3 播放器单独调节背景图层的不透明度，默认 18%），用形状区分音符种类。
 - **听觉。** 在画面上提示节拍，为 Miss、倒计时等声音提供视觉提示。
 - **振动。** 调整强度和时长（5～100 毫秒），选择在击中、Miss、节拍或界面操作时振动。默认只在界面操作时振动。
 - **操作。** 单手操作会把常用按钮集中到一侧，方便用一只手的拇指够到；可选左手或右手布局（默认右手）。开启“长按代替连续点击”后，按住偏移、倍率等调整按钮 0.5 秒开始连续调整，每 0.1 秒调整一次，等待和间隔都可以修改。
@@ -874,6 +875,7 @@ Follow the [build instructions](development/README.md#m3-网页播放器) and ke
 - **Preview.** Choose a difficulty, press Space to play or pause and `V` to switch layouts. If a layout is missing, the player labels the approximation and offers a report. Autoplay supplies the score. Preview also works without music.
 - **Navigation.** Drag the timeline or use the arrow keys to move by the selected unit. Use `,` and `.` to step one frame and `Home` to return to the start. Press `L` at two positions to loop the section, then again to clear it. Press `B` to toggle a bookmark for this difficulty.
 - **Playback settings.** Adjust playback speed and note scroll speed independently. Press `M` for separate music, hit, guide and visual offset controls. Visual offset affects the playing picture only. It leaves cues, bookmarks and paused positions intact. Press `F` for fullscreen. Settings also include language, theme and renderer choices. Both players use the same speed choices, a ±500 ms offset range and frame caps up to 240 FPS. The cap does not guarantee that frame rate on your device.
+- **Background video.** Use View options to change brightness and switch video on or off. Cover art appears during pre-roll, while seeking or when video is unavailable. Turning off video or setting brightness to zero stops decoding. Turning it back on seeks to the current visual time. Restoring a backup imports brightness and keeps the local switch.
 - **Timing calibration.** Open Mixer & sync → Timing calibration. As on [desktop](#desktop-av-calibration), press Space or tap the pad to match the sound and the dots crossing the line. Compare both previews and choose Apply to save the estimate. Tones use the music volume. Watch works even when muted. Leaving the tab cancels the active trial.
 - **Convert.** Use the current chart, local files or an official sample. Select the difficulty, format, layout and conversion policy. Reading the file as written is the default. Restoring embedded source data is optional. Inspect changes, download reports and files or reopen the exported chart. Differences between sorted start and end times cannot establish note-by-note equivalence. Unpacking lets you download individual files.
 - **Library.** Separate search terms with spaces or filter by source, recents or favorites. Select a difficulty to preview it. Reopening the same files recalls the last difficulty. A temporary preview keeps the index, visit and per-difficulty bookmarks. If prompted, select the matching original chart and media with identical names and contents.
@@ -1444,7 +1446,7 @@ Turning on Reduce Visual Stimulation limits strong flashes, rapid color changes,
 
 Other assistance settings include:
 
-- **Vision.** Text up to 2× larger, a high-contrast interface, note outlines, background brightness (60% by default), and different shapes for each note type.
+- **Vision.** Text up to 2× larger, a high-contrast interface, note outlines, background brightness (60% in the accessibility profile, with a separate 18% default background opacity in the current M3 player), and different shapes for each note type.
 - **Hearing.** An on-screen beat cue and visual cues for sounds such as misses and countdowns.
 - **Vibration.** Adjust strength and length (5–100 ms), and choose whether to vibrate on hits, misses, beats, or interface actions. By default, only interface actions vibrate.
 - **Operation.** One-handed mode gathers the most-used buttons on one side, within reach of one thumb. Choose a left- or right-handed layout (right-handed by default). With Hold Instead of Repeated Taps on, holding a button that steps a value, such as the offset or rate, starts repeating after 0.5 seconds and then steps every 0.1 seconds. You can change both times.

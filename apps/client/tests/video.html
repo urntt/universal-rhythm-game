@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>URG • Browser video tests</title>
+    <style>
+        body { margin: 4vw auto; max-width: 42rem; padding: 1rem; font: 1rem/1.55 system-ui; color: #252238; }
+        button { padding: .6rem 1rem; border: 0; border-radius: .5rem; font: inherit; background: #ffe2ec; }
+        #result { font-weight: 600; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Browser video tests</h1>
+        <p>Read pixels from a muted WebM with an embedded frame number. No music or library required.</p>
+        <button id="run" type="button">Test video</button>
+        <audio id="music" muted></audio>
+        <img id="cover" alt="" hidden>
+        <img id="illustration" alt="Still" width="64" height="36" hidden>
+        <video id="movie" width="64" height="36" preload="auto" muted playsinline hidden></video>
+        <ol id="results"></ol>
+        <p id="result" role="status"></p>
+        <p id="notice" hidden></p>
+    </main>
+    <script type="module" src="./video.mjs"></script>
+</body>
+</html>

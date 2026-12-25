@@ -184,3 +184,112 @@ test("a failed tone schedule cancels already queued beats", async (test) => {
     assert.equal(tones.length, 1);
     assert.equal(tones[0].source.stopAt, undefined);
 });
+
+function videoTest(test, options = {}) {
+    test.mock.method(globalThis, "setTimeout", () => 0);
+    const mixer = new Mixer({ ...prefs, brightness: 18, video: true, ...options });
+    const media = { video: "clip.mp4", illustration: "cover.png" };
+    mixer.load({ media }, { video: new Uint8Array(10), illustration: new Uint8Array(10) });
+    test.after(() => mixer.clear());
+    return mixer;
+}
+
+test("pre-roll, late data and pending seeks show the cover until the requested frame arrives", (test) => {
+    const mixer = videoTest(test);
+    const cover = elements.illustration;
+    assert.equal(movie.hidden, true);
+    movie.duration = 10;
+    mixer.sync({ ...frame, visual: -0.1 });
+    assert.equal(movie.hidden, true);
+    assert.equal(cover.hidden, false);
+    movie.readyState = 1;
+    mixer.sync(frame, true);
+    assert.equal(movie.hidden, true);
+    movie.readyState = 2;
+    movie.onloadeddata?.();
+    assert.equal(movie.hidden, false);
+    assert.equal(cover.hidden, true);
+    movie.seeking = true;
+    mixer.sync({ ...frame, visual: 2, playing: false }, true);
+    assert.equal(movie.hidden, true);
+    movie.seeking = false;
+    movie.onseeked?.();
+    assert.equal(movie.hidden, false);
+    assert.equal(movie.currentTime, 2);
+    mixer.sync({ ...frame, visual: 11 });
+    assert.equal(movie.currentTime, 10);
+    assert.equal(movie.hidden, false);
+    assert.equal(movie.paused, true);
+    mixer.sync({ ...frame, visual: -1 });
+    assert.equal(movie.hidden, true);
+    assert.equal(cover.hidden, false);
+});
+
+test("local video switch and zero brightness detach the decoder, then restore the latest frame", (test) => {
+    const mixer = videoTest(test, { video: false });
+    assert.equal(movie.hasAttribute("src"), false);
+    assert.equal(elements.illustration.hidden, false);
+    mixer.sync(frame);
+    mixer.prefs.video = true;
+    mixer.volume();
+    assert.ok(movie.src);
+    movie.duration = 10;
+    movie.onloadedmetadata?.();
+    assert.equal(movie.currentTime, frame.visual);
+    assert.equal(movie.hidden, false);
+    mixer.prefs.brightness = 0;
+    mixer.volume();
+    assert.equal(movie.paused, true);
+    assert.equal(movie.hidden, true);
+    assert.equal(movie.hasAttribute("src"), false);
+    mixer.sync({ ...frame, playing: false, visual: 2.75 });
+    mixer.prefs.brightness = 10;
+    mixer.volume();
+    movie.duration = 10;
+    movie.onloadedmetadata?.();
+    assert.equal(movie.currentTime, 2.75);
+    assert.equal(movie.paused, true);
+    assert.equal(movie.hidden, false);
+});
+
+test("a rejected movie leaves the cover and soundtrack available", async (test) => {
+    const mixer = videoTest(test);
+    music.src = "audio";
+    music.duration = movie.duration = 10;
+    test.mock.method(movie, "play", () => Promise.reject(new Error("video rejected")));
+    mixer.sync(frame, true);
+    await Promise.resolve();
+    assert.equal(movie.hidden, true);
+    assert.equal(elements.illustration.hidden, false);
+    assert.equal(mixer.audible(), frame.position);
+    assert.match(elements.notice.textContent, /video/i);
+});
+
+test("a synchronous video error does not interrupt music or the render loop", (test) => {
+    const mixer = videoTest(test);
+    music.src = "audio";
+    music.duration = movie.duration = 10;
+    test.mock.method(movie, "play", () => { throw new Error("unsupported"); });
+    assert.doesNotThrow(() => mixer.sync(frame, true));
+    assert.equal(movie.hidden, true);
+    assert.equal(elements.illustration.hidden, false);
+    assert.equal(mixer.audible(), frame.position);
+});
+
+test("a slow rejection after changing the video setting cannot hide a fresh stream", async (test) => {
+    const mixer = videoTest(test);
+    movie.duration = 10;
+    let fail;
+    test.mock.method(movie, "play", () => new Promise((_, reject) => { fail = reject; }), { times: 1 });
+    mixer.sync(frame, true);
+    mixer.prefs.video = false;
+    mixer.volume();
+    mixer.prefs.video = true;
+    mixer.volume();
+    movie.duration = 10;
+    movie.onloadedmetadata?.();
+    fail(new Error("old request"));
+    await Promise.resolve();
+    assert.equal(movie.hidden, false);
+    assert.equal(elements.illustration.hidden, true);
+});

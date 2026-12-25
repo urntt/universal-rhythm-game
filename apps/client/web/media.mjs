@@ -65,6 +65,8 @@ export class Mixer {
     #laps = 0;
     #state;
     #generation = 0;
+    #movieUrl;
+    #attempts = new Map();
 
     constructor(prefs) {
         this.prefs = prefs;
@@ -74,6 +76,7 @@ export class Mixer {
     volume() {
         music.volume = this.prefs.music / 100;
         music.preservesPitch = this.prefs.pitch;
+        this.#attachMovie();
         if (!this.prefs.hits && !this.prefs.guide) this.cancel();
     }
 
@@ -123,6 +126,7 @@ export class Mixer {
 
     pause() {
         this.#state = undefined;
+        this.#attempts.clear();
         this.cancel();
         music.pause();
         movie.pause();
@@ -132,6 +136,8 @@ export class Mixer {
         ++this.#generation;
         this.pause();
         this.#muted.clear();
+        this.#movieUrl = undefined;
+        movie.onloadeddata = movie.onseeked = null;
         this.#laps = 0;
         for (const element of [music, movie, illustration, cover]) {
             element.onloadedmetadata = element.onerror = null;
@@ -153,8 +159,10 @@ export class Mixer {
             const url = URL.createObjectURL(mediaBlob(info.media[key], bytes));
             this.#urls.push(url);
             target.onerror = () => {
-                if (generation !== this.#generation) return;
+                if (generation !== this.#generation || !target.hasAttribute("src")) return;
+                this.#attempts.delete(target);
                 this.#muted.add(target);
+                if (target === movie) this.#showMovie(false);
                 if (target !== music) target.hidden = true;
                 if (target === illustration) cover.src = "./icon.svg";
                 logEvent("mediaSkipped");
@@ -171,21 +179,53 @@ export class Mixer {
                         notice(t("无法生成波形，已保留音符密度", "Waveform unavailable. Note density is still shown."));
                     }
                 });
+            } else if (target === movie) {
+                this.#movieUrl = url;
+                movie.onloadedmetadata = () => {
+                    if (generation === this.#generation && this.#state) this.#syncTrack(movie, this.#state, true);
+                };
+                movie.onloadeddata = movie.onseeked = () => {
+                    if (generation === this.#generation && this.#state) this.#presentMovie(this.#state);
+                };
+                continue;
             } else {
                 target.hidden = false;
-                if (target === illustration) cover.src = url;
-                if (target === movie) {
-                    movie.onloadedmetadata = () => {
-                        if (generation === this.#generation && this.#state) this.#syncTrack(movie, this.#state, true);
-                    };
-                }
+                cover.src = url;
             }
             target.src = url;
         }
+        this.#attachMovie();
         if (!media.music) {
             logEvent("mediaSkipped");
             notice(t("找不到音乐，已启用无声预览", "Music unavailable. Silent preview enabled."));
         }
+    }
+
+    #attachMovie() {
+        if (!this.#movieUrl) return;
+        const enabled = this.prefs.video !== false && this.prefs.brightness !== 0;
+        if (enabled === movie.hasAttribute("src")) return;
+        this.#attempts.delete(movie);
+        this.#muted.delete(movie);
+        this.#showMovie(false);
+        if (enabled) {
+            movie.src = this.#movieUrl;
+        } else {
+            movie.pause();
+            movie.removeAttribute("src");
+            movie.load();
+        }
+    }
+
+    #showMovie(visible) {
+        movie.hidden = !visible;
+        illustration.hidden = visible || !illustration.hasAttribute("src") || this.#muted.has(illustration);
+    }
+
+    #presentMovie(state) {
+        const visual = state.visual ?? state.position;
+        this.#showMovie(movie.hasAttribute("src") && !this.#muted.has(movie) &&
+            visual >= 0 && Number.isFinite(movie.duration) && movie.readyState >= 2 && !movie.seeking);
     }
 
     audible() {
@@ -210,28 +250,49 @@ export class Mixer {
         this.#syncTrack(movie, state, jumped);
     }
 
+    #failed(track) {
+        this.#attempts.delete(track);
+        this.#muted.add(track);
+        track.pause();
+        logEvent("mediaSkipped");
+        if (track === movie) {
+            this.#showMovie(false);
+            notice(t("视频无法播放，改用静态背景", "Video unavailable. Using a static background."));
+        } else {
+            notice(t("音乐无法播放，继续无声预览", "Music unavailable. Silent preview enabled."));
+        }
+    }
+
     #syncTrack(track, state, jumped) {
         if (!track.hasAttribute("src") || this.#muted.has(track) || !Number.isFinite(track.duration)) return;
         const position = track === movie ? state.visual ?? state.position : state.position;
         const where = Math.min(Math.max(0, position), track.duration);
         const playing = state.playing && position >= 0 && position < track.duration;
-        if (track.playbackRate !== state.rate) track.playbackRate = state.rate;
         const drift = Math.abs(track.currentTime - where);
         const starting = playing && track.paused;
         // The Rust clock rejects stale audio observations. Only the independent video needs a drift check here.
         const late = track === movie && drift > 0.04 * state.rate;
-        if (drift > 0.002 && (jumped || (!track.seeking && (!playing || starting || late)))) {
-            track.currentTime = where;
-        }
-        if (!playing) track.pause();
-        else if (track.paused) {
-            const generation = this.#generation;
-            track.play().catch((error) => {
-                if (generation !== this.#generation || error.name === "AbortError") return;
-                this.#muted.add(track);
-                logEvent("mediaSkipped");
-                notice(t("媒体无法播放，继续无声预览", "Playback unavailable. Silent preview enabled."));
-            });
+        try {
+            if (track.playbackRate !== state.rate) track.playbackRate = state.rate;
+            if (drift > 0.002 && (jumped || (!track.seeking && (!playing || starting || late)))) {
+                track.currentTime = where;
+            }
+            if (!playing) {
+                this.#attempts.delete(track);
+                track.pause();
+            } else if (track.paused) {
+                // A rejection from a previous play request can arrive after a pause, file
+                // change or decoder restart. It must not mute the new stream.
+                const attempt = Symbol();
+                this.#attempts.set(track, attempt);
+                track.play().catch((error) => {
+                    if (this.#attempts.get(track) !== attempt || error?.name === "AbortError") return;
+                    this.#failed(track);
+                });
+            }
+            if (track === movie) this.#presentMovie(state);
+        } catch {
+            this.#failed(track);
         }
     }
 

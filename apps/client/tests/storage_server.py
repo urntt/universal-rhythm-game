@@ -1,7 +1,9 @@
 """Serve the built player and a browser integration test on a fresh loopback origin."""
 
 import argparse
+import os
 import shutil
+import subprocess
 import tempfile
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -16,7 +18,27 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
-def serve(site: Path) -> None:
+def video_case(output: Path) -> None:
+    """Encode a local test stream with the same numbered frames as the native seek test."""
+    program = Path(os.environ.get("URG_FFMPEG") or shutil.which("ffmpeg") or "")
+    if not program.is_absolute() or not program.is_file() or (os.name == "nt" and program.suffix.lower() != ".exe"):
+        raise ValueError("Provide an absolute URG_FFMPEG path for the video test.")
+    data = b"".join(bytes((frame, 250 - frame, 65)) * 64 * 36 for frame in range(90))
+    subprocess.run(
+        [
+            str(program), "-v", "error", "-f", "rawvideo", "-s", "64x36", "-r", "24", "-pix_fmt", "rgb24",
+            "-i", "pipe:0", "-an", "-threads", "1", "-g", "30", "-c:v", "libvpx-vp9", "-lossless", "1",
+            "-pix_fmt", "gbrp", str(output / "numbered.webm"),
+        ],
+        input=data, check=True, timeout=30,
+        env={key: value for key, value in os.environ.items() if key != "FFREPORT"},
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+    )
+    for name in ("video.html", "video.mjs"):
+        shutil.copyfile(Path(__file__).with_name(name), output / name)
+
+
+def serve(site: Path, video: bool) -> None:
     if not (site / "index.html").is_file() or not (site / "pkg/urg_client.js").is_file():
         raise ValueError("Build the static player before running this check.")
     with tempfile.TemporaryDirectory(prefix="urg-player-storage-") as directory:
@@ -24,11 +46,16 @@ def serve(site: Path) -> None:
         shutil.copytree(site, output)
         for name in ("storage.html", "storage.mjs"):
             shutil.copyfile(Path(__file__).with_name(name), output / name)
+        if video:
+            video_case(output)
         with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=output)) as server:
             worker = Thread(target=server.serve_forever, daemon=True)
             worker.start()
             try:
-                print(f"http://127.0.0.1:{server.server_port}/storage.html", flush=True)
+                root = f"http://127.0.0.1:{server.server_port}"
+                print(f"{root}/storage.html", flush=True)
+                if video:
+                    print(f"{root}/video.html", flush=True)
                 input("Press Enter to stop the server. ")
             finally:
                 server.shutdown()
@@ -38,4 +65,6 @@ def serve(site: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("site", type=Path)
-    serve(parser.parse_args().site)
+    parser.add_argument("--video", action="store_true", help="Also test video using a synthetic FFmpeg clip.")
+    args = parser.parse_args()
+    serve(args.site, args.video)
