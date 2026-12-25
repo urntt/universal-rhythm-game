@@ -36,6 +36,7 @@ pub enum Page {
     Convert,
     Settings,
     Outputs,
+    Device(OutputKey),
     Backups,
     Calibration,
     Diagnostics,
@@ -99,6 +100,8 @@ pub enum Action {
     ResetOutputOffset,
     RefreshOutputs,
     SelectOutput(Option<OutputKey>),
+    Tune(crate::outputs::Control),
+    ResetTuning,
 }
 
 pub fn offset_at(fraction: f64) -> i32 {
@@ -629,6 +632,8 @@ impl Model {
         let controls = self.settings.controls;
         let plan = self.plan.get_or_insert_with(|| Plan::new(&song.player, controls));
         plan.update(&song.player, controls);
+        let actual = self.profile.tuning(output.endpoint().key);
+        plan.set_output_profile(actual.profile())?;
         if mix_only {
             output.update_mix(plan.clone())
         } else {
@@ -780,6 +785,8 @@ impl Model {
             Action::Backup(command) => return self.backups.change(command),
             Action::Calibrate(command) => return self.calibrate(command),
             Action::SelectOutput(key) => return self.select_output(key),
+            Action::Tune(control) => return self.tune(Some(control), reverse, fraction),
+            Action::ResetTuning => return self.tune(None, false, None),
             Action::RefreshOutputs if self.page == Page::Outputs => {
                 self.outputs.refresh();
                 return Ok(());
@@ -811,13 +818,17 @@ impl Model {
                         | Page::Calibration
                         | Page::Diagnostics
                         | Page::Outputs
+                        | Page::Device(_)
                 ) {
                     self.pause();
                 }
                 if page == Page::Convert && self.studio.input.is_none() && self.song.is_some() {
                     self.convert(Command::Current, false)?;
                 }
-                if page == Page::Outputs {
+                if let Page::Device(key) = page {
+                    self.check_device(key)?;
+                }
+                if page == Page::Outputs && !matches!(self.page, Page::Device(_)) {
                     self.outputs.refresh();
                 }
                 self.library.browser.blur();
@@ -1016,7 +1027,12 @@ impl Model {
     }
 
     pub fn visual_offset_ms(&self) -> i32 {
-        self.settings.output_offset_ms() + self.library.chart_offset()
+        self.visual_for_chart(self.library.chart_offset())
+    }
+
+    pub fn visual_for_chart(&self, chart_ms: i32) -> i32 {
+        let actual = self.live_output().and_then(|device| device.key);
+        self.settings.output_offset_ms() + chart_ms - self.profile.tuning(actual).audio_ms
     }
 
     fn set_chart_offset(&mut self, ms: i32) -> Result<()> {

@@ -38,6 +38,7 @@ pub fn shortcut(
             focus,
             Some(
                 Action::Adjust(_)
+                    | Action::Tune(_)
                     | Action::Convert(Command::Change(_) | Command::Browse(_))
                     | Action::Browse(Browse::Filter | Browse::Order)
             )

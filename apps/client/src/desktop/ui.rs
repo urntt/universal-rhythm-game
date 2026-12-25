@@ -9,6 +9,7 @@ mod library;
 mod outputs;
 mod pages;
 mod player;
+mod tuning;
 
 use anyhow::Result;
 use taffy::prelude::{AvailableSpace, FlexDirection, Size, Style, TaffyTree, length};
@@ -63,6 +64,7 @@ impl Hit {
         let slider = matches!(
             self.action,
             Action::Seek
+                | Action::Tune(_)
                 | Action::Adjust(
                     Setting::Music
                         | Setting::Hits
@@ -141,6 +143,7 @@ impl Ui {
             }
             Page::Settings => self.settings(model, body),
             Page::Outputs => self.outputs(model, body),
+            Page::Device(key) => self.device_tuning(model, body, key),
             Page::Backups => self.backups(model, body),
             Page::Calibration => self.calibration(model, body),
             Page::Diagnostics => self.diagnostics(model, body),

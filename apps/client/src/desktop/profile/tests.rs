@@ -394,3 +394,114 @@ fn device_selection_survives_restart_without_storing_a_name_or_id() -> Result<()
     assert_eq!(Model::load(&opts)?.settings.preferred_output, None);
     Ok(())
 }
+
+#[test]
+fn device_tuning_follows_the_actual_endpoint_through_writes_conflicts_and_safe_mode() -> Result<()> {
+    use devices::Tuning;
+    let temp = tempdir()?;
+    let root = temp.path();
+    let opts = options(root, &[])?;
+    let mut profile = Profile::load(&opts);
+    let headphones = OutputKey::from_identifier("host:private-headphones");
+    let speakers = OutputKey::from_identifier("host:private-speakers");
+    let preset = Tuning {
+        audio_ms: 150,
+        hitsound_ms: -32,
+        voices: 24,
+    };
+    let backup = Tuning {
+        audio_ms: -20,
+        ..Tuning::default()
+    };
+    let now = Instant::now();
+    assert_eq!(profile.set_tuning(headphones, preset, now), Ok(true));
+    assert_eq!(profile.set_tuning(headphones, preset, now), Ok(false));
+    assert_eq!(profile.poll(now + DEBOUNCE), Ok(false));
+    assert!(profile.writer.is_some());
+    assert_eq!(profile.set_tuning(speakers, backup, now), Ok(true));
+    let old = profile.settings();
+    profile.update(
+        old,
+        Settings {
+            preferred_output: Some(headphones),
+            ..old
+        },
+        now,
+    );
+    profile.flush().unwrap();
+    let text = fs::read_to_string(root.join(SETTINGS))?;
+    assert!(!text.contains("private") && !text.contains("headphones"));
+    let mut first = Profile::load(&opts);
+    assert_eq!(first.settings().preferred_output, Some(headphones));
+    assert_eq!(first.tuning(Some(headphones)), preset);
+    assert_eq!(first.tuning(Some(speakers)), backup);
+    assert_eq!(first.tuning(None), Tuning::default());
+    let selected = first.tuning(Some(headphones)).profile().check()?;
+    assert_eq!(
+        (selected.audio_offset, selected.hitsound_offset, selected.max_voices),
+        (0.15, -0.032, 24)
+    );
+    let mut safe = Model::load(&options(root, &["--safe-mode"])?)?;
+    assert_eq!(safe.profile.tuning(Some(speakers)), Tuning::default());
+    assert_eq!(safe.profile.set_tuning(headphones, backup, now), Ok(true));
+    safe.profile.flush().unwrap();
+    assert_eq!(fs::read_to_string(root.join(SETTINGS))?, text);
+
+    let mut stale = Profile::load(&opts);
+    first.set_tuning(headphones, Tuning::default(), now).unwrap();
+    first.flush().unwrap();
+    stale.set_tuning(speakers, preset, now).unwrap();
+    assert_eq!(stale.flush(), Err(Issue::Conflict));
+    let reloaded = Profile::load(&opts);
+    assert_eq!(reloaded.device_keys().collect::<Vec<_>>(), [speakers]);
+    assert_eq!(reloaded.tuning(Some(speakers)), backup);
+    Ok(())
+}
+
+#[test]
+fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched() {
+    use devices::{MAX_RECORDS, Tuning};
+    use urg_audio::devices::MAX_VOICES;
+    use urg_client::choices::CHOICES;
+
+    let mut profile = Profile::temporary();
+    let now = Instant::now();
+    let key = |i: usize| OutputKey::from_identifier(&format!("host:{i}"));
+    let valid = Tuning {
+        audio_ms: -CHOICES.offset_limit_ms,
+        hitsound_ms: -CHOICES.offset_limit_ms,
+        voices: MAX_VOICES,
+    };
+    profile.saved.settings.preferred_output = Some(key(0));
+    for i in 0..MAX_RECORDS {
+        assert_eq!(profile.set_tuning(key(i), valid, now), Ok(true));
+    }
+    let bytes = profile.saved.encode().unwrap();
+    let loaded = Preferences::decode(&bytes).unwrap();
+    assert_eq!(loaded.device_audio.len(), MAX_RECORDS);
+    assert_eq!(profile.set_tuning(key(MAX_RECORDS), valid, now), Err(Issue::Invalid));
+    for bad in [
+        Tuning {
+            audio_ms: CHOICES.offset_limit_ms + 1,
+            ..valid
+        },
+        Tuning {
+            hitsound_ms: i32::MIN,
+            ..valid
+        },
+        Tuning { voices: 0, ..valid },
+        Tuning {
+            voices: MAX_VOICES + 1,
+            ..valid
+        },
+    ] {
+        assert_eq!(profile.set_tuning(key(0), bad, now), Err(Issue::Invalid));
+        let mut invalid = serde_json::to_value(&loaded).unwrap();
+        invalid["device_audio"][String::from(key(0))] = serde_json::to_value(bad).unwrap();
+        assert_eq!(decode(&serde_json::to_vec(&invalid).unwrap()), Err(Issue::Invalid));
+    }
+    assert_eq!(profile.saved.encode().unwrap(), bytes);
+    assert_eq!(profile.set_tuning(key(0), Tuning::default(), now), Ok(true));
+    assert_eq!(profile.set_tuning(key(MAX_RECORDS), valid, now), Ok(true));
+    assert!(profile.wake().is_none());
+}

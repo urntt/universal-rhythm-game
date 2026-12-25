@@ -67,7 +67,14 @@ impl Ui {
         let top = head + 76.0;
         let bottom = area.bottom() - 8.0;
         let row = if area.h < 360.0 { 50.0 } else { 62.0 };
-        let count = 1 + devices.iter().filter(|device| device.key.is_some()).count();
+        // Disconnected endpoints have no stored label. Keep their settings reachable for removal,
+        // but never offer them as playback routes or expose their keys.
+        let saved: Vec<_> = model
+            .profile
+            .device_keys()
+            .filter(|key| model.outputs.scanned && model.outputs.find(*key).is_none())
+            .collect();
+        let count = 1 + devices.iter().filter(|device| device.key.is_some()).count() + saved.len();
         let content = count as f32 * row - 6.0;
         self.scroll_limit = (content - (bottom - top)).max(0.0);
         model.outputs.scroll = model.outputs.scroll.clamp(0.0, self.scroll_limit);
@@ -85,12 +92,71 @@ impl Ui {
                 Some((Some(key), name, kind))
             }),
         );
+        let position = |i: usize| Rect::new(left, top + i as f32 * row - model.outputs.scroll, width, row - 6.0);
+        let hidden = |r: Rect| r.y < top - 0.1 || r.bottom() > bottom + 0.1;
         for (index, (key, name, detail)) in choices.enumerate() {
-            let rect = Rect::new(left, top + index as f32 * row - model.outputs.scroll, width, row - 6.0);
-            if rect.y < top - 0.1 || rect.bottom() > bottom + 0.1 {
+            let rect = position(index);
+            if hidden(rect) {
                 self.offscreen(Action::SelectOutput(key), rect, top, bottom);
+                if let Some(key) = key {
+                    self.offscreen(Action::Page(Page::Device(key)), rect, top, bottom);
+                }
             } else {
-                self.output_row(rect, key, name, detail, key == preferred);
+                let w = if key.is_some() { rect.w - 50.0 } else { rect.w };
+                self.output_row(Rect { w, ..rect }, key, name, detail, key == preferred);
+                if let Some(key) = key {
+                    let edit = Rect::new(rect.right() - 44.0, rect.y, 44.0, rect.h);
+                    self.scene.panel(edit, 11.0, Paint::hex(c.surface));
+                    let changed = model.profile.tuning(Some(key)) != Default::default();
+                    let color = if changed { c.accent } else { c.muted };
+                    self.symbol(edit, Icon::Settings, color, Action::Page(Page::Device(key)));
+                }
+            }
+        }
+        for (index, &key) in saved.iter().enumerate() {
+            let rect = position(count - saved.len() + index);
+            let action = Action::Page(Page::Device(key));
+            if hidden(rect) {
+                self.offscreen(action, rect, top, bottom);
+            } else {
+                let title = if Some(key) == preferred {
+                    model.t("指定设备已离线", "Selected device offline")
+                } else {
+                    model.t("离线设备", "Disconnected output")
+                };
+                let value = model.profile.tuning(Some(key));
+                let detail = format!(
+                    "{:+} ms  ·  {:+} ms  ·  {}",
+                    value.audio_ms, value.hitsound_ms, value.voices
+                );
+                self.scene.panel(rect, 11.0, Paint::hex(c.surface));
+                let label = rect.inset(14.0, 0.0);
+                self.scene.label(
+                    Rect {
+                        h: rect.h * 0.55,
+                        ..label
+                    },
+                    title,
+                    14.0,
+                    c.text,
+                    600,
+                    Align::Left,
+                );
+                self.scene.label(
+                    Rect {
+                        y: rect.cy(),
+                        h: rect.h * 0.45,
+                        ..label
+                    },
+                    detail,
+                    12.0,
+                    c.muted,
+                    500,
+                    Align::Left,
+                );
+                self.scene
+                    .icon(Icon::Settings, rect.right() - 22.0, rect.cy(), 18.0, c.muted);
+                self.bind(rect, action);
             }
         }
         if self.scroll_limit > 0.0 {

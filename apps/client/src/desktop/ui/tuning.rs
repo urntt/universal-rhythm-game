@@ -1,0 +1,111 @@
+//! Endpoint-specific adjustments use the same mouse, touch and keyboard path as playback settings.
+
+use urg_audio::devices::MAX_VOICES;
+use urg_client::audio::OutputKey;
+use urg_client::choices::CHOICES;
+
+use super::*;
+use crate::outputs::Control;
+use crate::profile::devices::Tuning;
+
+impl Ui {
+    pub(super) fn device_tuning(&mut self, model: &Model, area: Rect, key: OutputKey) {
+        let c = self.colors;
+        let width = (area.w - 32.0).min(620.0);
+        let left = area.cx() - width * 0.5;
+        let top = area.y + ((area.h - 400.0) * 0.28).clamp(5.0, 100.0);
+        let back = Rect::new(left, top, 40.0, 40.0);
+        self.scene.panel(back, 10.0, Paint::hex(c.raised));
+        self.symbol(back, Icon::Left, c.text, Action::Page(Page::Outputs));
+        let endpoint = model.outputs.find(key);
+        let name = match endpoint {
+            None => model.t("离线设备", "Disconnected output"),
+            Some(d) if d.name.is_empty() => model.t("未命名设备", "Unnamed output"),
+            Some(d) => &d.name,
+        };
+        let value = model.profile.tuning(Some(key));
+        let reset = Rect::new(left + width - 74.0, top, 74.0, 40.0);
+        let active = value != Tuning::default() || endpoint.is_none();
+        self.scene.panel(reset, 10.0, Paint::hex(c.raised));
+        self.scene.label(
+            reset,
+            model.t("重置", "Reset"),
+            14.0,
+            if active { c.text } else { c.muted },
+            650,
+            Align::Center,
+        );
+        if active {
+            self.bind(reset, Action::ResetTuning);
+        }
+        let heading = Rect::new(left + 50.0, top, width - 134.0, 40.0);
+        self.scene.name(heading, name, 17.0, c.text, 700, Align::Left);
+
+        let intro = if endpoint.is_none() {
+            model.t("仅可重置，请连接设备后调整", "Reset only. Reconnect to edit.")
+        } else if model.profile.safe_mode() || model.profile.root().is_none() {
+            model.t("仅本次有效，不更改系统设置", "Session only. No system changes.")
+        } else {
+            model.t("仅此设备，下次播放时生效", "For this device on the next play.")
+        };
+        self.scene.label(
+            Rect::new(left, top + 41.0, width, 24.0),
+            intro,
+            13.0,
+            c.muted,
+            500,
+            Align::Left,
+        );
+        let start = top + 67.0;
+        let row = ((area.bottom() - start) / 3.0).min(90.0);
+        let limit = CHOICES.offset_limit_ms;
+        for (index, control) in [Control::Audio, Control::Hits, Control::Voices].into_iter().enumerate() {
+            let r = Rect::new(left, start + row * index as f32, width, row - 7.0);
+            let (label, hint, amount) = match control {
+                Control::Audio => (
+                    model.t("声音延迟", "Audio delay"),
+                    model.t("正值让画面推后", "Positive delays the picture"),
+                    value.audio_ms,
+                ),
+                Control::Hits => (
+                    model.t("打击音延迟", "Hit delay"),
+                    model.t("正值让打击音提前", "Positive starts hits earlier"),
+                    value.hitsound_ms,
+                ),
+                Control::Voices => (
+                    model.t("发声数", "Voices"),
+                    model.t("同时播放的提示音上限", "Simultaneous cue limit"),
+                    i32::from(value.voices),
+                ),
+            };
+            let (text, fraction) = if control == Control::Voices {
+                (amount.to_string(), (amount - 1) as f32 / f32::from(MAX_VOICES - 1))
+            } else {
+                (format!("{amount:+} ms"), (amount + limit) as f32 / (2 * limit) as f32)
+            };
+            let accent = if endpoint.is_some() { c.accent } else { c.muted };
+            self.scene.panel(r, 11.0, Paint::hex(c.surface));
+            let tall = r.h >= 68.0;
+            let title = Rect::new(left + 13.0, r.y, r.w - 104.0, if tall { 29.0 } else { r.h });
+            let amount = Rect::new(r.right() - 86.0, title.y, 73.0, title.h);
+            self.scene.label(title, label, 14.0, c.text, 650, Align::Left);
+            self.scene.label(amount, text, 13.0, c.text, 600, Align::Right);
+            let slider = if tall {
+                let detail = Rect::new(title.x, title.bottom() - 3.0, width - 26.0, 18.0);
+                self.scene.label(detail, hint, 12.0, c.muted, 500, Align::Left);
+                Rect::new(left + 17.0, r.bottom() - 37.0, width - 34.0, 34.0)
+            } else {
+                Rect::new(left + 109.0, r.y, width - 197.0, r.h)
+            };
+            let x = slider.x + fraction * slider.w;
+            let y = slider.cy();
+            self.scene
+                .line((slider.x, y), (slider.right(), y), 4.0, Paint::hex(c.raised));
+            self.scene.line((slider.x, y), (x, y), 4.0, Paint::hex(accent));
+            self.scene.disc(x, y, 6.0, Paint::hex(accent));
+            if endpoint.is_some() {
+                self.bind(slider, Action::Tune(control));
+            }
+        }
+    }
+}

@@ -3,8 +3,9 @@
 use std::time::Instant;
 
 use anyhow::{Result, ensure};
-use urg_client::audio::{Output, Plan};
+use urg_client::audio::{Output, OutputKey, Plan};
 use urg_client::calibration::{Assessment, Trial, assess, pattern};
+use urg_client::choices::CHOICES;
 
 use crate::model::{Model, Page};
 
@@ -26,8 +27,15 @@ pub enum Mode {
     Preview(i32),
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Route {
+    key: Option<OutputKey>,
+    audio_ms: i32,
+}
+
 struct Run {
     mode: Mode,
+    route: Route,
     started: f64,
     output: Option<Output>,
     data: Trial,
@@ -55,6 +63,7 @@ pub struct Frame {
 pub struct Calibration {
     running: Option<Run>,
     sound: Trial,
+    measured: Option<Route>,
     sight: Trial,
     pub attempted: [bool; 2],
 }
@@ -65,10 +74,40 @@ impl Calibration {
     }
 
     pub fn result(&self) -> Assessment {
-        assess(&self.sound, &self.sight)
+        let mut estimate = assess(&self.sound, &self.sight);
+        // Both trials are raw. The visual setting must recover their net difference after the
+        // player subtracts the output's residual delay. Do not silently clip an unsafe estimate.
+        let delay = self.measured.map_or(0, |route| route.audio_ms);
+        let limit = CHOICES.offset_limit_ms;
+        estimate.suggested_ms = estimate
+            .suggested_ms
+            .and_then(|value| value.checked_add(delay))
+            .filter(|ms| (-limit..=limit).contains(ms));
+        estimate
     }
 
-    fn start(&mut self, mode: Mode, origin: Instant, gain: f32, mut output: Option<Output>) -> Result<()> {
+    fn invalidate_sound(&mut self) {
+        self.sound = Trial::default();
+        self.measured = None;
+        self.attempted[0] = false;
+    }
+
+    fn changed_route(&mut self, route: Route) -> bool {
+        if self.measured.is_some_and(|previous| previous != route) {
+            self.invalidate_sound();
+            return true;
+        }
+        false
+    }
+
+    fn start(
+        &mut self,
+        mode: Mode,
+        origin: Instant,
+        gain: f32,
+        mut output: Option<Output>,
+        route: Route,
+    ) -> Result<()> {
         // Opening a device can be slow. Anchor the trial only after the output is ready.
         let started = origin.elapsed().as_secs_f64();
         if let Some(device) = &mut output {
@@ -76,6 +115,7 @@ impl Calibration {
         }
         self.running = Some(Run {
             mode,
+            route,
             started,
             output,
             data: Trial::default(),
@@ -102,7 +142,7 @@ impl Calibration {
             run.data.frame(elapsed);
         }
         let correction = match run.mode {
-            Mode::Preview(ms) => f64::from(ms) / 1000.0,
+            Mode::Preview(ms) => f64::from(ms - run.route.audio_ms) / 1000.0,
             _ => 0.0,
         };
         Some(Frame {
@@ -125,6 +165,7 @@ impl Calibration {
             Mode::Sound => {
                 self.attempted[0] = true;
                 self.sound = run.data;
+                self.measured = Some(run.route);
             }
             Mode::Sight => {
                 self.attempted[1] = true;
@@ -195,8 +236,17 @@ impl Model {
             );
             Some(output)
         };
+        let key = output.as_ref().and_then(|device| device.endpoint().key);
+        let route = Route {
+            key,
+            audio_ms: self.profile.tuning(key).audio_ms,
+        };
+        if output.is_some() && self.calibration.changed_route(route) && command == Command::Suggested {
+            self.tell(self.t("声音输出已更换，请重测声音", "Output changed. Repeat the sound trial."));
+            return Ok(());
+        }
         self.calibration
-            .start(mode, self.origin, gain, output)
+            .start(mode, self.origin, gain, output, route)
             .map_err(|_| anyhow::anyhow!(failure))
     }
 
@@ -204,6 +254,7 @@ impl Model {
         let now = self.clock();
         if self.calibration.running.as_ref().is_some_and(Run::failed) {
             self.calibration.stop();
+            self.calibration.invalidate_sound();
             self.tell(self.t("测试音中断，请重新测试", "Audio interrupted. Repeat the trial."));
             return true;
         }

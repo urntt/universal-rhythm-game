@@ -1,7 +1,9 @@
 //! Session overrides, validated local settings and a single coalescing writer.
 
+pub mod devices;
 pub mod offsets;
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -11,6 +13,7 @@ use std::time::{Duration, Instant};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
+use urg_client::audio::OutputKey;
 use urg_storage::dirs::Kind;
 
 use crate::model::Settings;
@@ -22,11 +25,13 @@ const LIMIT: u64 = 64 * 1024;
 const DEBOUNCE: Duration = Duration::from_millis(350);
 const WRITER_POLL: Duration = Duration::from_millis(50);
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Preferences {
     version: u32,
     settings: Settings,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    device_audio: BTreeMap<OutputKey, devices::Tuning>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,32 +70,63 @@ pub fn folder(options: &Options) -> Option<PathBuf> {
     Some(dirs::data_local_dir()?.join("UniversalRhythmGame"))
 }
 
-pub fn encode(settings: Settings) -> Result<Vec<u8>, Issue> {
-    if !settings.valid() {
-        return Err(Issue::Invalid);
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            version: VERSION,
+            settings: Settings::default(),
+            device_audio: BTreeMap::new(),
+        }
     }
-    let mut bytes = Vec::new();
-    let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
-    let mut out = serde_json::Serializer::with_formatter(&mut bytes, formatter);
-    Preferences {
-        version: VERSION,
-        settings,
-    }
-    .serialize(&mut out)
-    .map_err(|_| Issue::Write)?;
-    bytes.push(b'\n');
-    Ok(bytes)
 }
 
+impl Preferences {
+    fn validate(&self) -> Result<(), Issue> {
+        if self.version != VERSION
+            || !self.settings.valid()
+            || self.device_audio.len() > devices::MAX_RECORDS
+            || self.device_audio.values().any(|value| !value.valid())
+        {
+            return Err(Issue::Invalid);
+        }
+        Ok(())
+    }
+
+    fn encode(&self) -> Result<Vec<u8>, Issue> {
+        self.validate()?;
+        let mut bytes = Vec::new();
+        let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+        let mut out = serde_json::Serializer::with_formatter(&mut bytes, formatter);
+        self.serialize(&mut out).map_err(|_| Issue::Write)?;
+        bytes.push(b'\n');
+        if bytes.len() as u64 > LIMIT {
+            return Err(Issue::Invalid);
+        }
+        Ok(bytes)
+    }
+
+    fn decode(bytes: &[u8]) -> Result<Self, Issue> {
+        if bytes.len() as u64 > LIMIT {
+            return Err(Issue::Invalid);
+        }
+        let parsed: Self = serde_json::from_slice(bytes).map_err(|_| Issue::Invalid)?;
+        parsed.validate()?;
+        Ok(parsed)
+    }
+}
+
+#[cfg(test)]
+pub fn encode(settings: Settings) -> Result<Vec<u8>, Issue> {
+    Preferences {
+        settings,
+        ..Preferences::default()
+    }
+    .encode()
+}
+
+#[cfg(test)]
 pub fn decode(bytes: &[u8]) -> Result<Settings, Issue> {
-    if bytes.len() as u64 > LIMIT {
-        return Err(Issue::Invalid);
-    }
-    let parsed: Preferences = serde_json::from_slice(bytes).map_err(|_| Issue::Invalid)?;
-    if parsed.version != VERSION || !parsed.settings.valid() {
-        return Err(Issue::Invalid);
-    }
-    Ok(parsed.settings)
+    Ok(Preferences::decode(bytes)?.settings)
 }
 
 pub(super) fn read(path: &Path) -> Result<Option<Vec<u8>>, Issue> {
@@ -150,8 +186,8 @@ pub(super) fn replace(root: &Path, name: &str, previous: Option<&[u8]>, bytes: &
     Ok(())
 }
 
-fn save(root: &Path, previous: Option<&[u8]>, settings: Settings) -> Result<Vec<u8>, Issue> {
-    let bytes = encode(settings)?;
+fn save(root: &Path, previous: Option<&[u8]>, preferences: &Preferences) -> Result<Vec<u8>, Issue> {
+    let bytes = preferences.encode()?;
     let _lock = claim(root, ".settings.lock")?;
     replace(root, SETTINGS, previous, &bytes)?;
     Ok(bytes)
@@ -163,7 +199,7 @@ pub struct Profile {
     read_only: bool,
     safe_mode: bool,
     original: Option<Vec<u8>>,
-    saved: Settings,
+    saved: Preferences,
     issue: Option<Issue>,
     due: Option<Instant>,
     writer: Option<JoinHandle<Result<Vec<u8>, Issue>>>,
@@ -191,7 +227,7 @@ impl Profile {
             ..Self::default()
         };
         match read(&root.join(SETTINGS)) {
-            Ok(Some(bytes)) => match decode(&bytes) {
+            Ok(Some(bytes)) => match Preferences::decode(&bytes) {
                 Ok(settings) => {
                     profile.original = Some(bytes);
                     profile.saved = settings;
@@ -210,6 +246,7 @@ impl Profile {
 
     pub fn protect_settings(&mut self) {
         self.safe_mode = true;
+        self.saved.device_audio.clear();
     }
 
     pub fn safe_mode(&self) -> bool {
@@ -225,7 +262,7 @@ impl Profile {
     }
 
     pub fn settings(&self) -> Settings {
-        self.saved
+        self.saved.settings
     }
 
     pub fn issue(&self) -> Option<Issue> {
@@ -255,24 +292,28 @@ impl Profile {
         }
         // Session overrides last until the user changes that particular control.
         if before.language == next.language {
-            next.language = self.saved.language;
+            next.language = self.saved.settings.language;
         }
         if before.light == next.light {
-            next.light = self.saved.light;
+            next.light = self.saved.settings.light;
         }
         if before.video == next.video {
-            next.video = self.saved.video;
+            next.video = self.saved.settings.video;
         }
         if before.renderer == next.renderer {
-            next.renderer = self.saved.renderer;
+            next.renderer = self.saved.settings.renderer;
         }
         if before.compatibility == next.compatibility {
-            next.compatibility = self.saved.compatibility;
+            next.compatibility = self.saved.settings.compatibility;
         }
-        if self.saved != next && self.root.is_some() && !self.read_only && self.issue.is_none() {
-            self.saved = next;
+        if self.saved.settings != next && self.writable() {
+            self.saved.settings = next;
             self.due = Some(now + DEBOUNCE);
         }
+    }
+
+    fn writable(&self) -> bool {
+        self.root.is_some() && !self.read_only && !self.safe_mode && self.issue.is_none()
     }
 
     pub fn wake(&self) -> Option<Instant> {
@@ -315,10 +356,10 @@ impl Profile {
         {
             self.due = None;
             let previous = self.original.take();
-            let settings = self.saved;
+            let settings = self.saved.clone();
             match thread::Builder::new()
                 .name("urg-settings".into())
-                .spawn(move || save(&root, previous.as_deref(), settings))
+                .spawn(move || save(&root, previous.as_deref(), &settings))
             {
                 Ok(writer) => self.writer = Some(writer),
                 Err(_) => self.complete(Err(Issue::Write))?,
@@ -346,12 +387,15 @@ impl Profile {
         if self.read_only || self.safe_mode {
             return Err(Issue::Unavailable);
         }
-        if self.saved != expected {
+        if self.saved.settings != expected {
             return Err(Issue::Conflict);
         }
         let root = self.root.as_deref().ok_or(Issue::Unavailable)?;
-        let original = save(root, self.original.as_deref(), next)?;
-        self.saved = next;
+        // A restore can replace portable choices but must keep this machine's endpoints.
+        let mut updated = self.saved.clone();
+        updated.settings = next;
+        let original = save(root, self.original.as_deref(), &updated)?;
+        self.saved = updated;
         self.original = Some(original);
         Ok(())
     }
@@ -361,7 +405,7 @@ impl Profile {
         if self.due.take().is_some()
             && let Some(root) = &self.root
         {
-            self.complete(save(root, self.original.as_deref(), self.saved))?;
+            self.complete(save(root, self.original.as_deref(), &self.saved))?;
         }
         Ok(())
     }

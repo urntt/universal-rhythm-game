@@ -539,6 +539,7 @@ impl App {
                 } else if page != Page::Library {
                     let back = match page {
                         Page::Player => Page::Library,
+                        Page::Device(_) => Page::Outputs,
                         Page::Backups | Page::Calibration | Page::Outputs => Page::Settings,
                         _ => Page::Player,
                     };

@@ -27,9 +27,11 @@
 - **时间轴。** 拖动波形定位，`Z` 循环切换缩放倍率。按 `U` 在秒、拍、小节和帧之间切换，用左右键步进，`,` 和 `.` 每次移动一帧（1/60 秒）。按 `End` 停在结尾。依次在两处按 `L` 设置循环，再按一次取消。用 `B` 添加或移除书签，`Shift+B` 跳到下一处。
 - **速度和声音。** `R` 改变播放倍率，默认保持音高。`S` 只改音符流速。按 `M` 打开设置，调节音乐、打击音、正解音和画面偏移。画面偏移只在播放时生效，正值让画面提前。没有音乐也可拖动看谱。
 - **选择音频输出。** 在设置中打开“输出设备”会暂停预览，选择“跟随系统”或指定一个设备。可以刷新列表。这里只改变 URG 的输出，按播放后生效。指定设备离线时，播放暂用系统默认或首个可用设备，下次播放会再找原设备。请先接回耳机或检查音量。音画校准会等你改选或接回指定设备。安全模式先跟随系统。
+- **调整一台设备。** 点设备右侧的齿轮。声音延迟填设备仍未补偿的部分，正值让画面推后。打击音延迟只调自动打击音，正值让它提前，正解音仍在原时刻。两项各可调 ±500 毫秒，左右键每次调 1 毫秒。若调整会让打击音越过播放起点或循环终点，就保留原时刻。发声数可设为 1 到 256，默认 64。
+- **切换和重置。** 下次播放自动使用实际出声设备的参数，含临时备用设备。设备设置保存在本机，不随备份迁移。最多保存 256 份，安全模式忽略已有值。离线设备按参数列出，只能重置。重置会删除这台设备的参数，保留首选设备和画面校正方案。
 - **为不同输出保存校正。** 在设置中用“校正方案”选择全局、扬声器、有线耳机、蓝牙耳机或外接声卡。每个方案沿用全局值，直到你单独调节“画面偏移”或采用校准建议。设为 0 毫秒会保留这个值，按对应滑块右侧的 × 才会重新沿用全局值。选择方案不改变系统的声音输出。
 - **输出中断。** 播放中若系统报告设备断开或改道，播放器会暂停。设备连续 3 秒没有送出新音频也会暂停。检查输出后按空格继续，播放器会从保留的位置重新同步。打开时无法使用声卡或解码音乐仍可无声看谱，修复后可暂停再播放。
-- **只调这一张谱。** 打开谱面后按 `M`，拖动“本谱画面”，松开时保存。所选方案和本谱各可调 ±500 毫秒，按实际时间相加。例如所选方案 −20 毫秒、本谱 +35 毫秒，合计提前 15 毫秒。按右侧的 × 只清除这一难度的校正。校正不改音乐、提示音、书签、暂停定位或导出的谱面。
+- **只调这一张谱。** 打开谱面后按 `M`，拖动“本谱画面”，松开时保存。所选方案和本谱各可调 ±500 毫秒，按实际时间相加。例如声音延迟为 0 时，所选方案 −20 毫秒、本谱 +35 毫秒，合计提前 15 毫秒。按右侧的 × 只清除这一难度的校正。校正不改音乐、提示音、书签、暂停定位或导出的谱面。
 - **背景。** 设置里可以开关背景视频，或调整曲绘和视频的亮度。默认亮度为 18%，设为零时停止解码。备份包含亮度，恢复时保留本机的视频开关。
 - **界面。** 用 `Tab` 和 `Shift+Tab` 移动焦点，回车确认，`Esc` 退出全屏、清除焦点或返回。循环选择时可加按 Shift 或用鼠标右键反向调整。在曲库、设置、日志、备份和转换页，Tab 会滚动到屏外的控件。按左右键调整选中值，用滚轮或上下键滚动，`Home` 和 `End` 跳到页首和页尾。语言、明暗主题、帧率上限、垂直同步、性能显示和演示图层都可以调整。
 - **垂直同步。** 在设置中选择开启、关闭、自适应或快速。设备不支持时，箭头左边是你的选择，右边是当前生效的模式。换用其他设备时会重新尝试。帧率上限单独设置。
@@ -53,7 +55,7 @@
 
 找不到解码器或视频不可用时会退回静态背景。可用 `--no-video` 在本次启动关闭视频。图形和视频均需软件处理时使用 `--software`。
 
-桌面端在上次调整约 0.35 秒后自动保存语言、主题、声音、校正方案及其偏移、播放倍率、流速、步进单位和显示选项。默认位置是系统本地应用数据目录下的 `UniversalRhythmGame/settings.json`。也可用 `--data-dir <目录>` 指定数据目录，`--portable` 使用程序旁的 `data/`，`--temporary` 不读取或写入本地配置。这三个选项互斥。`--light`、`--language`、`--no-video`、`--renderer` 和 `--compatibility` 只覆盖本次启动的设置，之后在设置里手动更改对应选项才会保存。
+桌面端在上次调整约 0.35 秒后自动保存语言、主题、声音、设备参数、校正方案及其偏移、播放倍率、流速、步进单位和显示选项。默认位置是系统本地应用数据目录下的 `UniversalRhythmGame/settings.json`。也可用 `--data-dir <目录>` 指定数据目录，`--portable` 使用程序旁的 `data/`，`--temporary` 不读取或写入本地配置。这三个选项互斥。`--light`、`--language`、`--no-video`、`--renderer` 和 `--compatibility` 只覆盖本次启动的设置，之后在设置里手动更改对应选项才会保存。
 
 `--snapshot` 默认使用独立设置。显式提供 `--data-dir` 或 `--portable` 时只读该配置。设置损坏、版本不兼容或被另一窗口修改时，程序会提示并保留原文件。关闭其他窗口，备份原配置并修正后重新启动，或用新的数据目录。
 
@@ -65,7 +67,7 @@
 
 1. 点“听节拍”。听到声音时在面板上点击或按空格。点“看过线”开始静音测试，圆点经过中线时用同一种方式点击。每轮 12 拍，前 2 拍热身，余下至少跟准 6 拍。重复点击同一拍只取最近的一次。
 2. 每轮显示点击相对目标的中位偏差和波动，单位为毫秒。建议值用画面偏差减去声音偏差，正值让画面提前。它包含人的节奏误差，不能当作硬件延迟实测值。波动大时可重做任意一轮。
-3. 点“试听当前”和“试听建议”比较声画。只有“采用建议”会替换当前方案的画面校正，本谱校正不参与测试。按 `Esc` 或切出窗口会中止正在进行的测试。离开校准页后丢弃本轮数据。切换声音输出后请选择对应方案，必要时重新测试。
+3. 点“试听当前”和“试听建议”比较声画。只有“采用建议”会替换当前方案的画面校正，本谱校正不参与测试。按 `Esc` 或切出窗口会中止正在进行的测试。离开校准页后丢弃本轮数据。切换声音输出后请选择对应方案，必要时重新测试。 两轮测量使用原始声画，建议值已计入当前设备的声音延迟。若试听时发现设备变了，请重测声音。
 
 ### 桌面日志和诊断
 
@@ -848,9 +850,11 @@ A [bundled fallback font](../assets/fonts/README.md) keeps the interface readabl
 - **Timeline.** Drag the waveform to seek. Press `Z` to cycle zoom levels. Use `U` to select seconds, beats, bars or frames, then step with Left and Right. Each press of `,` or `.` steps one frame (1/60 second). `End` stops at the end. Press `L` twice to set a loop and again to clear it. Press `B` to add or remove a bookmark and `Shift+B` to jump to the next one.
 - **Speed and sound.** `R` changes playback rate, keeping pitch by default. `S` only changes note scroll speed. Press `M` to adjust music, hits, timing guide and visual offset. The offset applies during playback only. Positive values advance the picture. You can still seek without music.
 - **Choose an audio output.** Open Output device in Settings to pause the preview. Choose Follow system or pin an output. Refresh updates the list. The choice affects URG only and takes effect on play. If the pinned device is offline, playback uses the system default or the first available output and retries the pin on the next play. Reconnect headphones or check the volume first. To calibrate, reconnect the pin or select another output. Safe mode starts with the system default.
+- **Adjust one device.** Choose the gear beside an output. Set Audio delay to any remaining unreported latency. Positive values delay the picture. Hit delay affects automatic hits only. Positive values start them earlier while the guide stays on the original beat. Each delay allows ±500 ms. Left and Right change it by 1 ms. A hit keeps its original onset if compensation would move it outside the current playback or loop interval. Voices ranges from 1 to 256 and defaults to 64.
+- **Switch or reset.** Each playback uses the settings of the actual output, including a temporary fallback. Up to 256 records stay on this computer. Backups exclude them and safe mode ignores saved values. Disconnected outputs appear by their values and can only be reset. Reset clears that device’s adjustments and keeps your output selection and visual profiles.
 - **Save adjustments for different outputs.** In Settings, cycle Calibration through Global, Speakers, Wired, Bluetooth and Interface. Each group follows Global until you adjust Visual offset or apply a calibration estimate. Setting it to 0 ms keeps an explicit zero. Choose × beside Visual offset to follow Global again. Changing profiles leaves system audio routing unchanged.
 - **Audio interruption.** Playback pauses if the system reports a lost or rerouted output, or if the output stops delivering samples for 3 seconds. Check the device and press Space to resync from the saved position. If the device or music decoder cannot start, you can still preview silently. Pause and play to retry.
-- **Adjust just one chart.** With a chart open, press `M` and drag This chart. Release to save. The profile and chart offsets each allow ±500 ms and add in real time. For example, −20 ms for the selected profile and +35 ms for the chart advance the picture by 15 ms. Choose × on the right to clear only this difficulty. Music, cues, bookmarks, paused positions and exported charts stay unchanged.
+- **Adjust just one chart.** With a chart open, press `M` and drag This chart. Release to save. The profile and chart offsets each allow ±500 ms and add in real time. For example, with zero audio delay, −20 ms for the selected profile and +35 ms for the chart advance the picture by 15 ms. Choose × on the right to clear only this difficulty. Music, cues, bookmarks, paused positions and exported charts stay unchanged.
 - **Background.** In Settings, turn background video on or off or adjust the brightness of both artwork and video. The default is 18%. Zero stops decoding. Backups include brightness and preserve the local video switch on restore.
 - **Interface.** Use `Tab` and `Shift+Tab` to move focus, Enter to confirm and `Esc` to leave fullscreen, clear focus or go back. Hold Shift or right-click to cycle choices in reverse. In Library, Settings, Logs, Backups and Convert, Tab scrolls offscreen controls into view. Use Left and Right to adjust a value, the wheel or Up and Down to scroll, and `Home` or `End` to jump to the top or bottom. Settings include language, light and dark themes, frame cap, VSync, performance display and demo layers.
 - **VSync.** Choose On, Off, Adaptive or Fast in Settings. When a mode is unavailable, the arrow points from your preference to the active mode. The player tries your preference again on another device. The frame limit is independent.
@@ -874,7 +878,7 @@ For background video, install FFmpeg with a suitable decoder in an absolute dire
 
 A missing decoder or unusable video leaves a static background. Launch with `--no-video` to turn video off for the session. Use `--software` for software graphics and video decoding.
 
-The desktop player saves language, theme, sound, calibration profile and offsets, rate, note speed, step unit and display choices about 0.35 seconds after your last change. The default file is `UniversalRhythmGame/settings.json` in the system's local application data directory. Use `--data-dir <folder>` to select a data folder, `--portable` for `data/` alongside the executable, or `--temporary` to skip reading and writing a profile. These three options are mutually exclusive. `--light`, `--language`, `--no-video`, `--renderer` and `--compatibility` only override the current launch unless you then change the corresponding preference in Settings.
+The desktop player saves language, theme, sound, device adjustments, calibration profile and offsets, rate, note speed, step unit and display choices about 0.35 seconds after your last change. The default file is `UniversalRhythmGame/settings.json` in the system's local application data directory. Use `--data-dir <folder>` to select a data folder, `--portable` for `data/` alongside the executable, or `--temporary` to skip reading and writing a profile. These three options are mutually exclusive. `--light`, `--language`, `--no-video`, `--renderer` and `--compatibility` only override the current launch unless you then change the corresponding preference in Settings.
 
 `--snapshot` uses isolated settings by default. Explicit `--data-dir` or `--portable` options open that profile read-only. If settings are corrupt, incompatible or changed by another window, the player warns you and keeps the existing file. Close other windows, back up and correct the file before restarting, or use a fresh data folder.
 
@@ -886,7 +890,7 @@ In Settings choose Calibrate or press `K`, or start with `--calibrate`. This pau
 
 1. Choose Listen. Tap the panel or press Space with the sound. Choose Watch to start the silent trial. Use the same input as the dots cross the center. Each trial has 12 beats, including 2 warmup beats. Match at least 6 of the remaining beats. Only the closest tap per beat counts.
 2. Each trial shows median tap offset and spread in milliseconds. The estimate subtracts the sound offset from the visual offset. Positive values advance the picture. Your timing affects the result, so it cannot measure physical hardware latency. Repeat either trial if the spread is large.
-3. Compare Play current and Play estimate. Only Apply replaces the selected profile's visual offset. The trial ignores chart offsets. Press `Esc` or switch away from the window to stop an active trial. Leaving the page discards its samples. When changing audio outputs, select the matching profile and repeat the test if needed.
+3. Compare Play current and Play estimate. Only Apply replaces the selected profile's visual offset. The trial ignores chart offsets. Press `Esc` or switch away from the window to stop an active trial. Leaving the page discards its samples. When changing audio outputs, select the matching profile and repeat the test if needed. Both trials use uncorrected timing. The estimate accounts for the current device’s audio delay. Repeat the sound trial if the output changes during preview.
 
 ### Desktop logs and diagnostics
 

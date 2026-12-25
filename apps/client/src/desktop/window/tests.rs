@@ -324,6 +324,89 @@ fn backup_shortcut_and_focus_loss_do_not_leave_restore_armed() -> Result<()> {
 }
 
 #[test]
+fn output_tuning_works_without_pinning_and_disconnected_records_can_only_be_cleared() -> Result<()> {
+    use crate::outputs::Control;
+    use crate::profile::devices::Tuning;
+    use urg_client::audio::{Endpoint, OutputKey};
+
+    let mut app = settings()?;
+    let key = OutputKey::from_identifier("unselected");
+    app.model.page = Page::Outputs;
+    app.model.outputs.scanned = true;
+    app.model.outputs.devices.push(Endpoint {
+        key: Some(key),
+        name: "Personal output".repeat(12),
+        is_default: true,
+    });
+    let edit = Action::Page(Page::Device(key));
+    let sound = Action::Tune(Control::Audio);
+    let hits = Action::Tune(Control::Hits);
+    let voices = Action::Tune(Control::Voices);
+    app.ui.render(&mut app.model, SMALL)?;
+    let row = control(&app, Action::SelectOutput(Some(key)))?;
+    let gear = control(&app, edit)?;
+    assert!(gear.area.x > row.area.right());
+    app.ui.focus = Some(edit);
+    app.key(KeyCode::Enter, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.model.page, Page::Device(key));
+    assert!(control(&app, Action::ResetTuning).is_err());
+    app.ui.focus = Some(sound);
+    app.key(KeyCode::ArrowRight, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    app.key(KeyCode::Tab, false);
+    assert_eq!(app.ui.focus, Some(hits));
+    app.key(KeyCode::ArrowLeft, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    app.key(KeyCode::Tab, false);
+    assert_eq!(app.ui.focus, Some(voices));
+    app.key(KeyCode::ArrowLeft, false);
+    let profile = &app.model.profile;
+    let value = profile.tuning(Some(key));
+    assert_eq!((value.audio_ms, value.hitsound_ms, value.voices), (1, -1, 63));
+    assert_eq!(app.model.settings.preferred_output, None);
+    assert_eq!(profile.tuning(None), Tuning::default());
+    for size in [SMALL, [390.0, 844.0], [1090.0, 700.0]] {
+        app.ui.render(&mut app.model, size)?;
+        let a = control(&app, sound)?.area;
+        let h = control(&app, hits)?.area;
+        let v = control(&app, voices)?.area;
+        assert!(a.w > 64.0 && a.bottom() < h.y && h.bottom() < v.y && v.bottom() < size[1]);
+        assert_eq!(control(&app, hits)?.fraction(h.cx()), Some(0.5));
+    }
+    app.ui.render(&mut app.model, SMALL)?;
+    let slider = control(&app, sound)?.area;
+    let pos = [slider.x + slider.w * 0.625, slider.cy()];
+    app.touch(1, Started, pos);
+    app.touch(1, Ended, pos);
+    assert_eq!(app.model.profile.tuning(Some(key)).audio_ms, 125);
+    app.ui.focus = None;
+    app.key(KeyCode::Escape, false);
+    assert_eq!(app.model.page, Page::Outputs);
+    assert!(!app.model.outputs.busy());
+    app.model.outputs.devices.clear();
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, edit)?;
+    assert!(control(&app, Action::SelectOutput(Some(key))).is_err());
+    app.ui.focus = Some(edit);
+    app.key(KeyCode::Enter, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    for action in [sound, hits, voices] {
+        assert!(control(&app, action).is_err());
+        assert!(app.model.apply(action, false, None).is_err());
+    }
+    control(&app, Action::ResetTuning)?;
+    app.ui.focus = Some(Action::ResetTuning);
+    app.key(KeyCode::Enter, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.model.page, Page::Outputs);
+    assert_eq!(app.model.profile.device_keys().count(), 0);
+    assert!(control(&app, edit).is_err());
+    assert!(app.model.apply(edit, false, None).is_err());
+    Ok(())
+}
+
+#[test]
 fn compact_output_list_scrolls_to_pinned_devices_and_rejects_stale_choices() -> Result<()> {
     use urg_client::audio::{Endpoint, OutputKey};
 
@@ -346,10 +429,19 @@ fn compact_output_list_scrolls_to_pinned_devices_and_rejects_stale_choices() -> 
     control(&app, Action::SelectOutput(None))?;
     control(&app, Action::SelectOutput(app.model.outputs.devices[1].key))?;
     assert!(control(&app, pin).is_err());
-    for _ in 0..18 {
-        app.key(KeyCode::Tab, false);
-        app.ui.render(&mut app.model, SMALL)?;
+    for index in 0..18 {
+        let device = app.model.outputs.devices[index].key.context("key")?;
+        for action in [Action::SelectOutput(Some(device)), Action::Page(Page::Device(device))] {
+            app.key(KeyCode::Tab, false);
+            app.ui.render(&mut app.model, SMALL)?;
+            assert_eq!(app.ui.focus, Some(action));
+            control(&app, action)?;
+        }
     }
+    app.modifiers = ModifiersState::SHIFT;
+    app.key(KeyCode::Tab, false);
+    app.modifiers = ModifiersState::empty();
+    app.ui.render(&mut app.model, SMALL)?;
     assert_eq!(app.ui.focus, Some(pin));
     control(&app, pin)?;
     assert!(app.model.outputs.scroll > 0.0);

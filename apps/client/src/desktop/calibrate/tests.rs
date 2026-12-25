@@ -18,6 +18,7 @@ fn simulate(state: &mut Calibration, mode: Mode, tap: f64) -> Result<()> {
     let start = 10.0;
     state.running = Some(Run {
         mode,
+        route: Route::default(),
         started: start,
         output: None,
         data: Trial::default(),
@@ -117,5 +118,41 @@ fn applying_an_estimate_only_changes_the_selected_output_and_keeps_chart_correct
     model.apply(Action::Page(Page::Settings), false, None)?;
     model.apply(Action::Adjust(Setting::CalibrationTarget), true, None)?;
     assert_eq!(model.visual_offset_ms(), 70);
+    Ok(())
+}
+
+#[test]
+fn residual_audio_delay_is_removed_once_and_a_new_route_invalidates_only_the_sound_trial() -> Result<()> {
+    let mut model = calibration()?;
+    let route = Route {
+        key: Some(OutputKey::from_identifier("headphones")),
+        audio_ms: 125,
+    };
+    simulate(&mut model.calibration, Mode::Sound, 0.05)?;
+    model.calibration.measured = Some(route);
+    simulate(&mut model.calibration, Mode::Sight, 0.1)?;
+    let visual = model.calibration.result().suggested_ms.context("estimate")?;
+    assert_eq!(visual, 165);
+    model.calibrate(Command::Apply)?;
+    assert_eq!(model.settings.output_offset_ms(), visual);
+    model
+        .calibration
+        .start(Mode::Preview(visual), model.origin, 0.5, None, route)?;
+    let start = model.calibration.running.as_ref().context("preview")?.started;
+    let preview = model.calibration.frame(start + 1.0).context("frame")?;
+    assert!((preview.visual - 1.04).abs() < 1e-9);
+    model.calibration.stop();
+    assert!(!model.calibration.changed_route(route));
+    model.calibration.measured = Some(Route { audio_ms: 500, ..route });
+    assert!(model.calibration.result().suggested_ms.is_none());
+    model.calibration.measured = Some(route);
+    let other = Route {
+        key: Some(OutputKey::from_identifier("speakers")),
+        ..route
+    };
+    assert!(model.calibration.changed_route(other));
+    let result = model.calibration.result();
+    assert!(result.sound.is_none() && result.sight.is_some() && result.suggested_ms.is_none());
+    assert_eq!(model.calibration.attempted, [false, true]);
     Ok(())
 }

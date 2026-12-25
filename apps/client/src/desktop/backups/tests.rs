@@ -381,3 +381,54 @@ fn safe_mode_exports_saved_preferences_and_refuses_to_restore_them_before_librar
     assert!(normal.settings.layers.contacts);
     Ok(())
 }
+
+#[test]
+fn portable_preferences_neither_expose_nor_replace_local_output_tuning() -> Result<()> {
+    use crate::profile::devices::Tuning;
+    use std::io::Read;
+    use urg_client::audio::OutputKey;
+
+    let temp = tempdir()?;
+    let file = temp.path().join("preferences.zip");
+    let key = OutputKey::from_identifier("private-source");
+    let own = OutputKey::from_identifier("private-destination");
+    let a = Tuning {
+        audio_ms: 474,
+        hitsound_ms: -230,
+        voices: 11,
+    };
+    let b = Tuning {
+        audio_ms: -87,
+        hitsound_ms: 152,
+        voices: 46,
+    };
+
+    let mut source = load(&temp.path().join("from"))?;
+    source.apply(Action::Adjust(Setting::Theme), false, None)?;
+    source.profile.set_tuning(key, a, Instant::now()).unwrap();
+    command(&mut source, Command::Library)?;
+    command(&mut source, Command::Originals)?;
+    run(&mut source, Task::Export, &[&file])?;
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&file)?)?;
+    assert!(!archive.is_empty());
+    for index in 0..archive.len() {
+        let mut bytes = Vec::new();
+        archive.by_index(index)?.read_to_end(&mut bytes)?;
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(!text.contains(&String::from(key)) && !text.contains("device_audio"));
+        assert!(!text.contains("hitsound_ms") && !text.contains("private-source"));
+    }
+    let to = temp.path().join("to");
+    let mut target = load(&to)?;
+    target.profile.set_tuning(own, b, Instant::now()).unwrap();
+    target.profile.flush().unwrap();
+    run(&mut target, Task::Inspect, &[&file])?;
+    command(&mut target, Command::Settings)?;
+    restore(&mut target)?;
+    for result in [target, load(&to)?] {
+        assert!(result.settings.light);
+        assert_eq!(result.profile.tuning(Some(key)), Tuning::default());
+        assert_eq!(result.profile.tuning(Some(own)), b);
+    }
+    Ok(())
+}

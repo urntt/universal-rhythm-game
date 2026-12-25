@@ -230,7 +230,7 @@ impl Ui {
             Some(format!(
                 "{} {:+} ms",
                 model.t("合计", "Total"),
-                s.output_offset_ms() + chart_ms
+                model.visual_for_chart(chart_ms)
             ))
         } else if output {
             Some(if s.outputs.current().is_some() {
