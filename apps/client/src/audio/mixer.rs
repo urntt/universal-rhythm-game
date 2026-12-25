@@ -4,15 +4,15 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use anyhow::{Result, ensure};
+use urg_audio::devices::{self, Profile};
 use urg_audio::speed::{Pitch, Speed};
 use urg_audio::stretch::{Stereo, Stretch};
-use urg_playback::Transport;
+use urg_playback::{Offsets, Transport};
 
 use super::Track;
-use crate::{Cue, Player};
+use crate::Player;
 
 const TONE_SECONDS: f64 = 0.060;
-const MAX_VOICES: usize = 64;
 
 /// Live levels are linear gains in [0, 1].
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -39,11 +39,21 @@ impl Default for Controls {
     }
 }
 
+/// The timing guide follows the original onset even when the hit needs output compensation.
+#[derive(Clone, Copy, Debug)]
+struct Trigger {
+    start: f64,
+    hit: Option<usize>,
+    guide: bool,
+}
+
 /// A snapshot of the transport, sound starts and mixer controls. Reuse between control changes.
 #[derive(Clone, Debug)]
 pub struct Plan {
     transport: Transport,
-    cues: Arc<[Cue]>,
+    cues: Arc<[Trigger]>,
+    hitsound_offset: f64,
+    max_voices: u16,
     controls: Controls,
 }
 
@@ -55,7 +65,16 @@ impl Plan {
         cues.dedup_by(|a, b| a.start == b.start && a.is_path == b.is_path);
         let mut plan = Self {
             transport: player.transport().clone(),
-            cues: cues.into(),
+            cues: cues
+                .into_iter()
+                .map(|cue| Trigger {
+                    start: cue.start,
+                    hit: Some(usize::from(cue.is_path)),
+                    guide: true,
+                })
+                .collect(),
+            hitsound_offset: 0.0,
+            max_voices: devices::DEFAULT_VOICES,
             controls,
         };
         plan.update(player, controls);
@@ -76,14 +95,16 @@ impl Plan {
         let mut transport = Transport::new();
         transport.set_length(now, Some(pattern.duration))?;
         transport.play(now);
-        let cues = pattern.beats.map(|start| Cue {
+        let cues = pattern.beats.map(|start| Trigger {
             start,
-            judged: start,
-            is_path: false,
+            hit: None,
+            guide: true,
         });
         Ok(Self {
             transport,
             cues: cues.into(),
+            hitsound_offset: 0.0,
+            max_voices: devices::DEFAULT_VOICES,
             controls: Controls {
                 music: 0.0,
                 hits: 0.0,
@@ -100,6 +121,59 @@ impl Plan {
         if !player.is_auto() {
             self.controls.hits = 0.0;
         }
+    }
+
+    /// Set hit sound compensation and voice count for the actual output. Positive offsets start hits
+    /// earlier. The host handles the shared music delay on its presentation clock, not in the PCM.
+    /// Apply a timing change at a transport restart to avoid moving already scheduled hits.
+    ///
+    /// # Errors
+    ///
+    /// An invalid device profile leaves this plan unchanged.
+    pub fn set_output_profile(&mut self, profile: Profile) -> Result<(), devices::Invalid> {
+        let profile = profile.check()?;
+        self.hitsound_offset = profile.hitsound_offset;
+        self.max_voices = profile.max_voices;
+        Ok(())
+    }
+
+    /// Only schedule notes belonging to this seek or lap. If there is no room for compensation at
+    /// either edge, keep the original onset instead of dropping it or leaking into another lap.
+    fn schedule(&self, first: f64) -> Arc<[Trigger]> {
+        if self.hitsound_offset == 0.0 || self.controls.hits == 0.0 {
+            return self.cues.clone();
+        }
+        let mut end = self.transport.length().unwrap_or(f64::INFINITY);
+        if let Some(region) = self.transport.loop_range()
+            && first < region.end()
+            && region.start() < end
+        {
+            end = end.min(region.end());
+        }
+        let offsets = Offsets {
+            hitsound: self.hitsound_offset,
+            ..Offsets::default()
+        };
+        let begin = self.cues.partition_point(|cue| cue.start < first);
+        let stop = self.cues.partition_point(|cue| cue.start < end);
+        let mut events = Vec::new();
+        for &cue in &self.cues[begin..stop] {
+            let start = offsets.hitsound_at(cue.start, self.transport.rate());
+            if cue.hit.is_some() && (first..end).contains(&start) && start != cue.start {
+                events.push(Trigger {
+                    start,
+                    guide: false,
+                    ..cue
+                });
+                if self.controls.guide > 0.0 {
+                    events.push(Trigger { hit: None, ..cue });
+                }
+            } else {
+                events.push(cue);
+            }
+        }
+        events.sort_by(|a, b| a.start.total_cmp(&b.start));
+        events.into()
     }
 
     fn validate_gains(&self) -> Result<()> {
@@ -136,22 +210,24 @@ impl Tones {
         Self { samples }
     }
 
-    fn at(&self, plan: &Plan, position: f64, floor: f64, rate: f64) -> f32 {
+    fn at(&self, state: &Playing, position: f64, rate: f64) -> f32 {
+        let plan = &state.plan;
         let controls = plan.controls;
         if controls.guide == 0.0 && controls.hits == 0.0 {
             return 0.0;
         }
         let tempo = plan.transport.rate();
-        let earliest = floor.max(position - TONE_SECONDS * tempo);
-        let last = plan.cues.partition_point(|cue| cue.start <= position);
+        let earliest = state.first.max(position - TONE_SECONDS * tempo);
+        let last = state.schedule.partition_point(|cue| cue.start <= position);
         let mut sum = 0.0;
-        for cue in plan.cues[..last].iter().rev().take(MAX_VOICES) {
+        for cue in state.schedule[..last].iter().rev().take(usize::from(plan.max_voices)) {
             if cue.start < earliest {
                 break;
             }
             let index = ((position - cue.start) * rate / tempo).round() as usize;
             if let Some(tones) = self.samples.get(index) {
-                sum += tones[usize::from(cue.is_path)] * controls.hits + tones[2] * controls.guide;
+                let hit = cue.hit.map_or(0.0, |i| tones[i] * controls.hits);
+                sum += hit + if cue.guide { tones[2] * controls.guide } else { 0.0 };
             }
         }
         sum
@@ -160,6 +236,7 @@ impl Tones {
 
 struct Playing {
     plan: Plan,
+    schedule: Arc<[Trigger]>,
     sampler: Stretch,
     since: f64,
     written: u64,
@@ -208,7 +285,8 @@ impl Mixer {
         let input = self.track.as_ref().map_or(self.output, Track::rate);
         let sampler = Stretch::new(input, self.output, speed)?;
         let head = plan.transport.position(now);
-        self.playing = plan.active(now).then_some(Playing {
+        self.playing = plan.active(now).then(|| Playing {
+            schedule: plan.schedule(head.position),
             plan,
             sampler,
             since: now,
@@ -219,7 +297,7 @@ impl Mixer {
         Ok(())
     }
 
-    /// Change gains, cues or pitch at the next unmixed sample. The supplied transport is ignored.
+    /// Change gains, cues, voice count or pitch at the next unmixed sample. Keep the active clock and hit offset.
     /// Unlike a seek, switching views must not skip ahead by the device latency or replay a note.
     ///
     /// # Errors
@@ -236,8 +314,16 @@ impl Mixer {
             let input = self.track.as_ref().map_or(self.output, Track::rate);
             state.sampler = Stretch::new(input, self.output, speed)?;
         }
+        // Muted layers do not occupy voices. Rebuild on enabling/disabling them, not on every fader step.
+        let old = state.plan.controls;
+        let gains_changed = state.plan.hitsound_offset != 0.0
+            && ((old.hits == 0.0) != (plan.controls.hits == 0.0) || (old.guide == 0.0) != (plan.controls.guide == 0.0));
         state.plan.controls = plan.controls;
-        state.plan.cues = plan.cues;
+        state.plan.max_voices = plan.max_voices;
+        if gains_changed || !Arc::ptr_eq(&state.plan.cues, &plan.cues) {
+            state.plan.cues = plan.cues;
+            state.schedule = state.plan.schedule(state.first);
+        }
         Ok(())
     }
 
@@ -270,7 +356,11 @@ impl Mixer {
             }
             if state.laps != head.laps {
                 state.laps = head.laps;
-                state.first = range.map_or(head.position, |r| r.start());
+                let first = range.map_or(head.position, |r| r.start());
+                if state.first != first {
+                    state.first = first;
+                    state.schedule = state.plan.schedule(first);
+                }
                 state.sampler.reset();
             }
             let position = head.position;
@@ -290,7 +380,7 @@ impl Mixer {
                 let window = track.window(position, bounds)?;
                 signal = state.sampler.window(window.frames, window.first, position);
             }
-            let tone = self.tones.at(plan, position, state.first, output);
+            let tone = self.tones.at(state, position, output);
             *frame = signal.map(|value| (value * volume + tone).clamp(-1.0, 1.0));
             state.written += 1;
         }

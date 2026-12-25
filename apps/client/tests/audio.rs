@@ -2,6 +2,9 @@
 
 #![cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 
+#[path = "audio/timing.rs"]
+mod timing;
+
 use std::path::Path;
 use std::sync::Arc;
 
