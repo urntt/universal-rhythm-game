@@ -8,8 +8,8 @@ from pathlib import Path
 import sys
 import tempfile
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
+from release_files import HERE, ROOT, SAMPLES, notices, read
+
 sys.path.insert(0, str(ROOT / "crates" / "wasm" / "release"))
 import web_bindings
 
@@ -21,13 +21,6 @@ SHELL = (
 )
 CONVERTER = ("convert.mjs", "results.mjs")
 WASM = ("urg_client_bg.wasm", "urg_client.js")
-LICENSES = ("GPL-3.0-or-later", "MIT", "Apache-2.0", "CC-BY-SA-4.0", "CC0-1.0")
-
-
-def read(path):
-    if path.is_symlink() or not path.is_file():
-        raise ValueError(f"Expected a regular file for {path.name}")
-    return path.read_bytes()
 
 
 def manifest(groups):
@@ -59,15 +52,13 @@ def assemble(bindings):
     player = {"pkg/" + name: bindings.files[name] for name in WASM}
     for name in ("worker.mjs", "archives.mjs"):
         player[name] = read(HERE / "web" / name)
-    notices = {"THIRD-PARTY-NOTICES.txt": bindings.notices.encode()}
-    for license_id in LICENSES:
-        name = f"LICENSES/{license_id}.txt"
-        notices[name] = read(ROOT / name)
-    samples = ROOT / "assets" / "songs" / "unary"
     for name in ("cover.png", "README.md"):
-        shell["samples/" + name] = read(samples / name)
-    songs = {"samples/" + name: read(samples / name) for name in ("Unary.adx", "Unary.pez")}
-    groups = {"shell": shell, "player": player, "converter": converter, "notices": notices, "samples": songs}
+        shell["samples/" + name] = read(SAMPLES / name)
+    songs = {"samples/" + name: read(SAMPLES / name) for name in ("Unary.adx", "Unary.pez")}
+    groups = {
+        "shell": shell, "player": player, "converter": converter,
+        "notices": notices(bindings.notices), "samples": songs,
+    }
     assets = manifest(groups)
     script = read(HERE / "service-worker.js").decode("utf-8")
     if script.count("__URG_ASSETS__") != 1:

@@ -85,6 +85,23 @@ cargo run --locked -p urg-client --features desktop --bin urg-player -- --safe-m
 cargo nextest run --locked -p urg-client --features desktop --bin urg-player --run-ignored only
 ```
 
+### 桌面离线包
+
+在仓库根目录运行。需要上述桌面构建环境、Python 3.9 以上版本、cargo-about 0.9.3 和 Rust 的 `share/doc/rust/COPYRIGHT-library.html`。macOS 还需要系统的 `codesign`。首次取依赖时不要限制目标平台，cargo-about 在离线分析依赖时还会读取其他平台的元数据。
+
+```sh
+cargo fetch --locked
+python -B apps/client/tests/test_build_desktop.py
+python -B apps/client/build_desktop.py --check-licenses
+python -B apps/client/build_desktop.py --render
+```
+
+命令在 Windows x86_64 干净副本上用 Rust 1.101.0、Python 3.14.3 验证。macOS 与 Linux 用 `python3`。第三步分别核对 Windows MSVC、Linux GNU 和 macOS 的 x86_64 与 aarch64 清单，CI 也运行这一步。第四步只构建当前宿主的 release 程序，核对路径、归档成员、权限和内容，再在空目录运行从归档读回的程序。省略 `--render` 仍运行版本检查和内置谱包自检，适合没有图形设备的环境。
+
+输出目录 `dist/desktop/` 必须尚不存在，也可以用 `--output` 另选新目录。通过全部检查后才写出最终目录。Windows 生成 ZIP，Linux 和 macOS 生成 tar.gz。相邻的 `.sha256` 对应整个归档，`self-check.json` 记录运行结果，`--render` 还生成圆环和转换页的 PNG。程序、文件清单和署名见[随包说明](../../apps/client/release/README.txt)。在干净的 Git 工作区中，`SOURCES.txt` 会给出精确的源码提交，否则明确标注为本地源码。
+
+这些命令只用于本机测试，不上传产物。macOS 在临时副本中为应用包制作不含证书的 ad hoc 签名，并复核归档中的完整应用。公开发行前仍需核对对应源码、平台签名、公证和运行要求。Linux 包动态链接系统库，构建环境会影响可用的发行版范围。跨平台实测见[安装自检](m3-review.md#安装自检)。
+
 ## M3 桌面音频
 
 已在 Windows x86_64 的干净副本上用 Rust 1.101.0 验证。启用 `desktop` 可编译原生音频后端，测试使用合成信号、实际谱包及模拟设备回调，无须连接声卡。Linux 上需安装 ALSA 开发包（Ubuntu 为 `libasound2-dev`）。默认 CLI 和网页构建不依赖 CPAL 或 Symphonia。

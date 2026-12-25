@@ -10,6 +10,8 @@
 
 按[开发指南](development/README.md#m3-桌面播放器)构建并启动 `urg-player`。曲库内置《Unary》的两套谱包。点 ADX 卡上的 Re:Master 14 会停在 68.25 秒，按 `Home` 可回到开头。也可以把文件拖入窗口，或按 `Ctrl+O`（macOS 上用 `⌘+O`）一次选择一张谱面和配套文件，合计不超过 512 MiB。散装资源按选中的文件名关联，程序不搜索其他目录。
 
+如果已在本机生成[离线测试包](development/README.md#桌面离线包)，请完整解压。Windows 打开 `urg-player.exe`，macOS 打开 `Universal Rhythm Game.app`，Linux 在解压出的子目录运行 `./urg-player`。随包的 `README.txt` 列出运行要求和许可位置。测试包尚未做公开发行签名或公证。系统拦截时可从源码构建，请保留系统防护。
+
 ### 桌面曲库
 
 - 每份谱包一张卡。点击难度开始预览，重新打开相同文件会选回上次的难度。按 `Ctrl+F`（macOS 上用 `⌘+F`）搜索曲名、艺术家、来源、难度名或谱师。多个词用空格分隔。回车打开首个结果，`Esc` 退出输入。筛选和排序按钮可循环切换，按住 Shift 反向切换。搜索框右侧的叉号重置搜索、排序和筛选。
@@ -819,6 +821,8 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 ## M3 desktop player prototype
 
 [Build and launch](development/README.md#m3-桌面播放器) `urg-player`. Both Unary packages are built in. Choose Re:Master 14 on the ADX card to start at 68.25 seconds. Press `Home` to return to the start. You can also drop files into the window or press `Ctrl+O` (`⌘+O` on macOS) to select one chart and its assets together, up to 512 MiB in total. Loose assets are matched by the selected filenames. The app does not search other directories.
+
+If you have made a local [offline test archive](development/README.md#桌面离线包), extract it in full. Open `urg-player.exe` on Windows or `Universal Rhythm Game.app` on macOS. On Linux, run `./urg-player` inside the extracted folder. See `README.txt` for runtime requirements and license locations. This build has no distribution signature or notarization. If your OS blocks it, build from source and keep system protections enabled.
 
 ### Desktop library
 

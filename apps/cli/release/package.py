@@ -1,29 +1,20 @@
 """Build and verify a CLI release archive without traversing the build or staging directories."""
 
-import gzip
-import hashlib
-import io
 import json
 import os
 from pathlib import Path
 import re
 import shutil
-import stat
 import subprocess
 import sys
-import tarfile
 import tempfile
-import zipfile
 
 
 RELEASE_DIR = Path(__file__).resolve().parent
 ROOT = RELEASE_DIR.parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+from release_archive import digest, verify, write_archive
 from release_paths import build_env, check_paths, release_paths
-
-
-def digest(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def inputs(target_dir, target, binary, licenses):
@@ -42,55 +33,6 @@ def inputs(target_dir, target, binary, licenses):
         if not files[name]:
             raise ValueError(f"empty release input: {name}")
     return files
-
-
-def write_archive(path, name, files, binary):
-    # Fixed metadata keeps local paths, timestamps, owners and the runner's umask out of the archive.
-    if path.suffix == ".zip":
-        with zipfile.ZipFile(path, "w") as archive:
-            for member, data in files.items():
-                entry = zipfile.ZipInfo(f"{name}/{member}")
-                entry.create_system = 3
-                entry.external_attr = (stat.S_IFREG | (0o755 if member == binary else 0o644)) << 16
-                archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
-    else:
-        with path.open("wb") as file, gzip.GzipFile(filename="", fileobj=file, mode="wb", mtime=0) as compressed:
-            with tarfile.open(fileobj=compressed, mode="w") as archive:
-                for member, data in files.items():
-                    entry = tarfile.TarInfo(f"{name}/{member}")
-                    entry.size = len(data)
-                    entry.mode = 0o755 if member == binary else 0o644
-                    archive.addfile(entry, io.BytesIO(data))
-
-
-def verify(path, name, files, binary):
-    """Require each original file to occur exactly once, with its original bytes, without extracting it."""
-    remaining = {f"{name}/{member}": data for member, data in files.items()}
-
-    def permissions(member):
-        return 0o755 if member == f"{name}/{binary}" else 0o644
-
-    def check(member, size, read):
-        expected = remaining.pop(member, None)
-        if expected is None or size != len(expected) or read() != expected:
-            raise ValueError(f"unexpected, duplicate or changed release entry: {member}")
-
-    if path.suffix == ".zip":
-        with zipfile.ZipFile(path) as archive:
-            for entry in archive.infolist():
-                if entry.is_dir() or not stat.S_ISREG(entry.external_attr >> 16):
-                    raise ValueError(f"not a regular file: {entry.filename}")
-                if entry.create_system != 3 or stat.S_IMODE(entry.external_attr >> 16) != permissions(entry.filename):
-                    raise ValueError(f"incorrect permissions: {entry.filename}")
-                check(entry.filename, entry.file_size, lambda: archive.read(entry))
-    else:
-        with tarfile.open(path, "r:gz") as archive:
-            for entry in archive:
-                if not entry.isfile() or entry.mode != permissions(entry.name):
-                    raise ValueError(f"incorrect file type or permissions: {entry.name}")
-                check(entry.name, entry.size, lambda: archive.extractfile(entry).read())
-    if remaining:
-        raise ValueError(f"missing release files: {', '.join(remaining)}")
 
 
 def publish(path, name, files, binary):

@@ -86,6 +86,7 @@ class StaticDistribution(unittest.TestCase):
         self.assertIn(b"CC0 1.0", files["samples/README.md"])
         self.assertEqual(files["THIRD-PARTY-NOTICES.txt"].decode(), bindings().notices)
         self.assertIn("LICENSES/GPL-3.0-or-later.txt", files)
+        self.assertIn("LICENSES/CC-BY-4.0.txt", files)
         self.assertNotIn("pkg/urg_client.d.ts", files)
 
     def test_invalid_inventories_and_existing_output_are_rejected(self):

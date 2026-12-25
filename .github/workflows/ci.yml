@@ -50,8 +50,10 @@ jobs:
         run: xvfb-run -a cargo nextest run --locked -p urg-client --features desktop --bin urg-player --run-ignored only
       - name: Doc tests
         run: cargo test --workspace --doc --features urg-client/desktop --locked
-      - name: Test CLI archive verification
-        run: python -B apps/cli/release/test_package.py
+      - name: Test CLI and desktop archive verification
+        run: |
+          python -B apps/cli/release/test_package.py
+          python -B apps/client/tests/test_build_desktop.py
       - name: Check player fixtures and exported charts
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -144,9 +146,12 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about@0.9.3
-      - name: Check offline playback and compare conversion reports, files and timing with the CLI
+      - name: Verify desktop dependency notices for x64 and ARM64 on Windows, Linux and macOS
         run: |
           cargo fetch --locked
+          python3 -B apps/client/build_desktop.py --check-licenses
+      - name: Check offline playback and compare conversion reports, files and timing with the CLI
+        run: |
           python3 -B -m unittest discover -s apps/client/tests
           python3 -B apps/client/build_web.py
           for module in dist/player/*.mjs dist/player/sw.js; do node --check "$module"; done
