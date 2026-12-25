@@ -359,9 +359,7 @@ impl TouchJudge {
                 let steps = by_time.max(by_length).max(1.0) as u32;
                 // Check the entire path before generating any of its points, including a saturated count.
                 touches.check_room(steps as usize)?;
-                for step in 1..=steps {
-                    let fraction = f64::from(step) / f64::from(steps);
-                    let point = path.point_at(fraction);
+                for (fraction, point) in path.samples(steps).skip(1) {
                     touches.push(Touch::Move {
                         id,
                         at: at(fraction),

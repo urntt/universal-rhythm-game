@@ -235,7 +235,7 @@ cargo +nightly fuzz run simai -- -max_total_time=60
 
 ## 性能基准
 
-`tests/benches/pipeline.rs` 用 `criterion` 测量 Simai、RPE、PEC、官方谱面和 PBC 的读写、两个方向的转换，URC JSON 的序列化、读取、带诊断读取（`parse_diagnostics`）、含未知字段时的带诊断读取（`parse_unknown`）和校验，以及用两种按键判定游玩整张谱面（`judge` 组：每帧按下一个键，八个键轮流，圆环式用原谱键位的 Touch 和 Slide 方案）。谱面是生成的：Simai 谱面每小节 16 个音符，含 Tap、双押、Hold、多种 Slide、Touch、绝赞和 EX，每 8 小节变一次 BPM；另有一张 RPE 谱面，两条判定线每拍都移动、旋转和变速，第二条跟随第一条。都分 20 和 200 小节两种长度。结果只用来比较同一台机器上的不同提交，不代表真实谱面或目标设备。
+`tests/benches/pipeline.rs` 用 `criterion` 测量 Simai、RPE、PEC、官方谱面和 PBC 的读写、两个方向的转换，URC JSON 的序列化、读取、带诊断读取（`parse_diagnostics`）、含未知字段时的带诊断读取（`parse_unknown`）和校验，以及用两种按键判定游玩整张谱面（`judge` 组：每帧按下一个键，八个键轮流，圆环式用原谱键位的 Touch 和 Slide 方案）。谱面是生成的：Simai 谱面每小节 16 个音符，含 Tap、双押、Hold、多种 Slide、Touch、绝赞和 EX，每 8 小节变一次 BPM；另有一张 RPE 谱面，两条判定线每拍都移动、旋转和变速，第二条跟随第一条。谱面分 20 和 200 小节两种长度。`slide_areas` 另用一圈和十圈的连续圆弧，检查判定区采样在路径顶点数和采样数同时增大时的开销。结果只用来比较同一台机器上的不同提交，不代表真实谱面或目标设备。
 
 ```bash
 cargo bench -p urg-tests --bench pipeline

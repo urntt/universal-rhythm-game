@@ -18,6 +18,8 @@ use urg_format_pec::Pec;
 use urg_format_pgr::Pgr;
 use urg_format_rpe::Rpe;
 use urg_format_simai::Simai;
+use urg_urc::geometry::{judgment_areas, slide_path};
+use urg_urc::ring::{Key, SlideSegment, SlideShape};
 use urg_urc::{ChartFormat, Document, ExportOptions};
 
 /// The judgment line formats, each read from what it writes for the converted chart.
@@ -162,6 +164,24 @@ fn read(c: &mut Criterion) {
                 b.iter(|| format.import(black_box(input)));
             });
         }
+    }
+    group.finish();
+}
+
+/// Compare one revolution with a tenfold increase in both vertices and samples, keeping the same corner angles.
+fn slide_areas(c: &mut Criterion) {
+    let mut group = c.benchmark_group("slide_areas");
+    let key = Key::new(1).expect("the first key");
+    let arc = SlideSegment {
+        shape: SlideShape::Arc { clockwise: true },
+        end: key,
+        via: None,
+    };
+    for turns in [1, 10] {
+        let path = slide_path(key, &vec![arc.clone(); turns]);
+        group.bench_with_input(BenchmarkId::from_parameter(turns), &path, |b, path| {
+            b.iter(|| judgment_areas(black_box(path)));
+        });
     }
     group.finish();
 }
@@ -434,5 +454,5 @@ fn edit(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, read, conversion, write, urc, judge, render, edit);
+criterion_group!(benches, read, slide_areas, conversion, write, urc, judge, render, edit);
 criterion_main!(benches);

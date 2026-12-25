@@ -82,22 +82,50 @@ impl Path {
 
     /// Returns the point at `fraction` (0 to 1) of the way along the path, by length.
     pub fn point_at(&self, fraction: f64) -> Point {
-        let Some(&first) = self.points.first() else {
-            return Point::CENTER;
-        };
-        let total = self.length();
-        if total <= 0.0 {
-            return first;
-        }
-        let mut remaining = fraction.clamp(0.0, 1.0) * total;
-        for pair in self.points.windows(2) {
-            let segment = pair[0].distance(pair[1]);
-            if remaining <= segment && segment > 0.0 {
-                return pair[0].lerp(pair[1], remaining / segment);
+        self.forward()(fraction)
+    }
+
+    /// Divide the path into `steps` equal distances and yield (fraction, point) including both ends.
+    /// Zero steps yield just the start. Empty paths stay at the center.
+    ///
+    /// Walks the segments in order, using constant extra space and time linear in vertices plus samples.
+    pub fn samples(&self, steps: u32) -> impl Iterator<Item = (f64, Point)> + '_ {
+        let mut point = self.forward();
+        (0..=steps).map(move |step| {
+            let fraction = f64::from(step) / f64::from(steps.max(1));
+            (fraction, point(fraction))
+        })
+    }
+
+    /// The caller supplies nondecreasing fractions. Keep absolute distances so a skipped vertex or
+    /// repeated coordinate cannot shift later samples. Random access uses a fresh cursor.
+    fn forward(&self) -> impl FnMut(f64) -> Point + '_ {
+        let first = self.points.first().copied().unwrap_or(Point::CENTER);
+        let last = self.points.last().copied().unwrap_or(first);
+        let length = self.length();
+        let mut segments = self.points.windows(2).filter_map(|pair| {
+            let distance = pair[0].distance(pair[1]);
+            (distance > 0.0).then_some((pair[0], pair[1], distance))
+        });
+        let mut segment = segments.next();
+        let mut offset = 0.0;
+        move |fraction| {
+            if fraction <= 0.0 || length <= 0.0 {
+                return first;
             }
-            remaining -= segment;
+            if fraction >= 1.0 {
+                return last;
+            }
+            let target = fraction * length;
+            while let Some((start, end, distance)) = segment {
+                if target <= offset + distance {
+                    return start.lerp(end, ((target - offset) / distance).clamp(0.0, 1.0));
+                }
+                offset += distance;
+                segment = segments.next();
+            }
+            last
         }
-        self.points.last().copied().unwrap_or(first)
     }
 }
 
@@ -554,9 +582,8 @@ pub fn judgment_areas(path: &Path) -> Vec<AreaVisit> {
     // Diameters must always have exactly 1,000 intervals, independent of their rotation.
     let samples = (((path.length() - AREA_ROUNDOFF) / AREA_STEP).ceil() as u32).max(256);
     let mut visits: Vec<AreaVisit> = Vec::new();
-    for step in 0..=samples {
-        let fraction = f64::from(step) / f64::from(samples);
-        let area = touch_area_at(path.point_at(fraction));
+    for (fraction, point) in path.samples(samples) {
+        let area = touch_area_at(point);
         if matches!(area.group(), TouchGroup::D | TouchGroup::E) {
             continue;
         }
@@ -600,6 +627,49 @@ mod tests {
         let middle = path.point_at(0.5);
         assert!(middle.x.abs() < 1e-9 && middle.y.abs() < 1e-9);
         assert!(!path.approximate);
+    }
+
+    #[test]
+    fn sampling_handles_repeated_vertices_and_unequal_edges() {
+        let origin = Point::CENTER;
+        let short = Point { x: 0.25, y: 0.0 };
+        let end = Point { x: 0.25, y: 0.75 };
+        let path = Path {
+            points: vec![origin, origin, short, short, end, end],
+            approximate: false,
+        };
+        let points: Vec<_> = path.samples(4).collect();
+        assert_eq!(points[0], (0.0, origin));
+        assert_eq!(points[1], (0.25, short));
+        assert_eq!(points[2], (0.5, Point { x: 0.25, y: 0.25 }));
+        assert_eq!(points[3], (0.75, Point { x: 0.25, y: 0.5 }));
+        assert_eq!(points[4], (1.0, end));
+        assert_eq!(path.samples(0).collect::<Vec<_>>(), [(0.0, origin)]);
+        for points in [vec![], vec![short], vec![end, end]] {
+            let start = points.first().copied().unwrap_or(origin);
+            let flat = Path {
+                points,
+                approximate: false,
+            };
+            assert!(flat.samples(10).all(|(_, point)| point == start));
+        }
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn forward_sampling_matches_random_access(
+            points in proptest::collection::vec((-16..=16_i32, -16..=16_i32), 0..32),
+            steps in 0..100_u32,
+        ) {
+            let points = points.into_iter().map(|(x,y)| Point {x:f64::from(x),y:f64::from(y)}).collect();
+            let path = Path { points, approximate:false };
+            let sampled: Vec<_> = path.samples(steps).collect();
+            proptest::prop_assert_eq!(sampled.len(), steps as usize + 1);
+            for (step, (fraction, point)) in sampled.into_iter().enumerate() {
+                proptest::prop_assert_eq!(fraction, step as f64 / f64::from(steps.max(1)));
+                proptest::prop_assert_eq!(point, path.point_at(fraction));
+            }
+        }
     }
 
     #[test]
