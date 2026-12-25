@@ -51,6 +51,8 @@ pub enum Setting {
     Effects,
     Trails,
     Hud,
+    Video,
+    Brightness,
     Wave,
     Density,
 }
@@ -100,6 +102,8 @@ pub struct Settings {
     pub offset_ms: i32,
     pub auto: bool,
     pub hud: bool,
+    pub video: bool,
+    pub brightness: f64,
     pub layers: Layers,
     pub wave: bool,
     pub density: bool,
@@ -125,6 +129,8 @@ impl Default for Settings {
             offset_ms: 0,
             auto: true,
             hud: true,
+            video: true,
+            brightness: f64::from(CHOICES.background_percent),
             layers: Layers::default(),
             wave: true,
             density: true,
@@ -146,6 +152,7 @@ impl Settings {
             .all(|gain| (0.0..=1.0).contains(&gain))
             && matches!(controls.pitch, Pitch::Keep | Pitch::FollowSpeed)
             && (-CHOICES.offset_limit_ms..=CHOICES.offset_limit_ms).contains(&self.offset_ms)
+            && (0.0..=100.0).contains(&self.brightness)
             && self.unit < UNITS.len()
             && CHOICES.rates.contains(&self.rate)
             && CHOICES.rates.contains(&self.scroll)
@@ -175,6 +182,7 @@ pub struct Model {
     output: Option<Output>,
     plan: Option<Plan>,
     scan_sync: bool,
+    software: bool,
 }
 
 impl Model {
@@ -192,6 +200,7 @@ impl Model {
         let mut settings = profile.settings();
         settings.language = options.language.unwrap_or(settings.language);
         settings.light |= options.light;
+        settings.video &= !options.no_video;
         let mut model = Self {
             library: Library::load(&profile)?,
             backups: Backups::default(),
@@ -214,6 +223,7 @@ impl Model {
             output: None,
             plan: None,
             scan_sync: options.snapshot.is_some(),
+            software: options.software,
         };
         let input = if let Some(demo) = options.demo {
             Some(Input::demo(demo))
@@ -365,6 +375,27 @@ impl Model {
         Ok(())
     }
 
+    pub fn movie_frame(&mut self, visual: f64, playing: bool) -> Option<Arc<RgbaImage>> {
+        let movie = self.song.as_mut()?.movie.as_mut()?;
+        if !self.settings.video || self.settings.brightness == 0.0 {
+            movie.reset();
+            return None;
+        }
+        match movie.frame(visual, playing, self.software) {
+            Ok(frame) => frame,
+            Err(issue) => {
+                self.logs.record(Event::MediaSkipped);
+                let message = issue.message(self.settings.language);
+                if self.scan_sync {
+                    eprintln!("{message}");
+                } else {
+                    self.tell(message);
+                }
+                None
+            }
+        }
+    }
+
     pub fn poll(&mut self) -> bool {
         let task = self.studio.task();
         let mut changed = self.studio.poll();
@@ -419,8 +450,9 @@ impl Model {
             self.notice = None;
             changed = true;
         }
+        let playing = self.is_playing();
         if let Some(song) = &mut self.song {
-            changed |= song.poll();
+            changed |= song.poll(playing);
             if let Some(error) = song.error.take() {
                 self.logs.record(Event::MediaSkipped);
                 self.tell(format!("{} · {error}", self.t("部分媒体不可用", "Media unavailable")));
@@ -867,8 +899,17 @@ impl Model {
             Setting::Effects => s.layers.effects = !s.layers.effects,
             Setting::Trails => s.layers.contacts = !s.layers.contacts,
             Setting::Hud => s.hud = !s.hud,
+            Setting::Video => s.video = !s.video,
+            Setting::Brightness => {
+                s.brightness = (100.0 * f64::from(volume((s.brightness / 100.0) as f32))).round();
+            }
             Setting::Wave => s.wave = !s.wave,
             Setting::Density => s.density = !s.density,
+        }
+        if (!s.video || s.brightness == 0.0)
+            && let Some(movie) = self.song.as_mut().and_then(|song| song.movie.as_mut())
+        {
+            movie.reset();
         }
     }
 }

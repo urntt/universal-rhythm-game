@@ -9,7 +9,7 @@ const KEY = "urg.preferences.1";
 const defaults = {
     lang: navigator.language.startsWith("zh") ? "zh-CN" : "en",
     theme: "dark", strategy: "best_effort", rate: 1, scroll: 1, unit: "seconds",
-    music: 75, hits: 28, guide: 0, pitch: true, offset: 0, brightness: 18,
+    music: 75, hits: 28, guide: 0, pitch: true, offset: 0, brightness: options.backgroundPercent,
     auto: true, effects: true, contacts: true, hud: true, wave: true, density: true,
     fps: 0, monitor: false, compatibility: false, hide: true,
 };

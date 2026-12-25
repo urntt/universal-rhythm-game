@@ -12,6 +12,7 @@ mod icon;
 mod keys;
 mod library;
 mod model;
+mod movie;
 mod profile;
 mod scene;
 mod song;
@@ -97,7 +98,10 @@ struct Options {
     /// Use light window colors.
     #[arg(long)]
     light: bool,
-    /// Request the system's software graphics adapter.
+    /// Start with background video decoding disabled for this session.
+    #[arg(long)]
+    no_video: bool,
+    /// Request software graphics and video decoding.
     #[arg(long)]
     software: bool,
     /// Initial width in logical pixels.

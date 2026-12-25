@@ -48,7 +48,7 @@ impl Settings {
             vsync: Some(self.vsync),
             compatibility: None,
             hide: None,
-            brightness: None,
+            brightness: Some(self.brightness),
             strategy: None,
         })
     }
@@ -82,11 +82,44 @@ impl Settings {
                 contacts: source.contacts,
             },
             hud: source.hud,
+            video: self.video,
+            brightness: source.brightness.unwrap_or(self.brightness),
             wave: source.wave,
             density: source.density,
             fps: source.fps,
             monitor: source.monitor,
             vsync: source.vsync.unwrap_or(self.vsync),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn brightness_round_trips_without_overriding_local_decoder_choices() -> Result<()> {
+        let current = Settings {
+            video: false,
+            brightness: 65.0,
+            ..Settings::default()
+        };
+        let mut portable = Settings {
+            video: true,
+            brightness: 23.75,
+            ..current
+        }
+        .portable()?;
+        let restored = current.importing(&portable)?;
+        assert_eq!(
+            restored,
+            Settings {
+                brightness: 23.75,
+                ..current
+            }
+        );
+        portable.brightness = None;
+        assert_eq!(current.importing(&portable)?, current);
+        Ok(())
     }
 }

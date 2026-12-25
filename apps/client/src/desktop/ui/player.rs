@@ -7,7 +7,13 @@ use super::*;
 use crate::Field;
 
 impl Ui {
-    pub(super) fn player(&mut self, model: &Model, area: Rect) {
+    pub(super) fn player(&mut self, model: &mut Model, area: Rect) {
+        let Some(song) = model.song.as_ref() else { return };
+        let audible = model.audible();
+        let sampled = song
+            .player
+            .sample(audible, None, f64::from(model.settings.offset_ms) / 1000.0);
+        let movie = model.movie_frame(sampled.visual, song.player.is_playing(audible));
         let Some(song) = model.song.as_ref() else { return };
         let settings = &model.settings;
         let player = &song.player;
@@ -18,11 +24,13 @@ impl Ui {
         let x = r.x + pad;
         let top = r.y + if compact { 8.0 } else { pad };
         let radius = if narrow { 12.0 } else { 18.0 };
-        let sampled = player.sample(model.audible(), None, f64::from(settings.offset_ms) / 1000.0);
         let ring = player.view().field() == PlayfieldKind::Ring;
         self.scene.panel(r, radius, Paint::hex(0x141526));
-        if let Some(cover) = &song.cover {
-            self.scene.picture(cover, r, radius, 0.26);
+        if settings.brightness > 0.0
+            && let Some(background) = movie.as_ref().or(song.cover.as_ref())
+        {
+            self.scene
+                .picture(background, r, radius, (settings.brightness / 100.0) as f32);
         }
         self.scene.panel(r, radius, Paint::hex(0x100f21).fade(0.52));
         self.scene.panel(r, radius, Paint::hex(WHITE).fade(0.10).stroke(1.0));

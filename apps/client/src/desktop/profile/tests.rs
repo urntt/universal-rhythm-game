@@ -39,6 +39,8 @@ fn settings_round_trip_and_startup_overrides_are_session_only() -> Result<()> {
     adjusted(&mut model, Setting::Vsync)?;
     adjusted(&mut model, Setting::Offset)?;
     model.apply(Action::Adjust(Setting::Guide), false, Some(0.36))?;
+    model.apply(Action::Adjust(Setting::Brightness), false, Some(0.47))?;
+    assert_eq!(model.settings.brightness, 47.0);
     assert!(model.profile.wake().is_some());
     assert!(!root.join(SETTINGS).exists());
     model.profile.flush().unwrap();
@@ -46,7 +48,8 @@ fn settings_round_trip_and_startup_overrides_are_session_only() -> Result<()> {
     assert_eq!(model.settings.controls.pitch, Pitch::FollowSpeed);
     assert_eq!(model.settings, Profile::load(&opts).settings());
 
-    let mut override_run = Model::load(&options(&root, &["--language", "zh-CN", "--light"])?)?;
+    let mut override_run = Model::load(&options(&root, &["--language", "zh-CN", "--light", "--no-video"])?)?;
+    assert!(!override_run.settings.video);
     assert_eq!(override_run.settings.language, Language::Chinese);
     assert!(override_run.settings.light);
     adjusted(&mut override_run, Setting::Wave)?;
@@ -193,5 +196,20 @@ fn unreadable_paths_and_write_failures_disable_overwrites() -> Result<()> {
     assert!(profile.wake().is_none());
     fs::create_dir(temp.path().join(SETTINGS))?;
     assert_eq!(Profile::load(&opts).issue(), Some(Issue::Read));
+    Ok(())
+}
+
+#[test]
+fn existing_profiles_get_video_defaults_and_reject_invalid_brightness() -> Result<()> {
+    let mut stored: serde_json::Value = serde_json::from_slice(&encode(Settings::default()).unwrap())?;
+    let settings = stored["settings"].as_object_mut().unwrap();
+    settings.remove("video");
+    settings.remove("brightness");
+    let legacy = decode(&serde_json::to_vec(&stored)?).unwrap();
+    assert_eq!(legacy, Settings::default());
+    for brightness in [-0.1, 100.01] {
+        stored["settings"]["brightness"] = brightness.into();
+        assert_eq!(decode(&serde_json::to_vec(&stored)?), Err(Issue::Invalid));
+    }
     Ok(())
 }

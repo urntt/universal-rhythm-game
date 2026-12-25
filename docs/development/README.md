@@ -75,7 +75,7 @@ cargo run --locked -p urg-client --features desktop --bin urg-player -- --diagno
 
 最后六条命令分别渲染播放器、转换检查页、设置页、离线备份页、音画校准页和日志页，只向新路径写入 PNG，不打开窗口和声卡。设置页示例只读 `profile/settings.json`，不存在时采用默认值。其他五张快照不接触本机设置。快照中的备份按钮禁用。日志快照只在显式指定配置目录时查阅已有的 `diagnostics.sqlite3`。`--calibrate` 只打开校准页，测试需手动启动。省略 `--snapshot` 及文件名即可打开窗口。可用 `--software` 请求系统软件适配器。参数和操作见[用户手册](../user-guide.md#m3-桌面播放器原型)。
 
-已安装软件适配器和字体时，还可在无窗口环境检查着色器、曲绘、文字、像素回读和视图切换。下列命令在 Windows DX12 软件设备上验证，Linux CI 安装 Mesa 的 Vulkan 驱动运行同一项测试。
+背景视频使用可选的 FFmpeg 程序，可通过 `URG_FFMPEG` 指定绝对路径。没有安装时仍可构建，预览使用曲绘。用 `--no-video` 单次禁用，`--software` 也会关闭硬件视频解码。下列无窗口测试需要系统字体、软件适配器及带 libx264rgb 和 libvpx-vp9 编码器的 FFmpeg。已在 Windows DX12 软件设备和 FFmpeg 9.0.2 上用干净副本验证，Linux CI 安装 Mesa 的 Vulkan 驱动及 FFmpeg。测试会临时合成视频，检查拖动前后的帧号、纹理复用、着色器、曲绘、文字、像素回读和视图切换。
 
 ```sh
 cargo nextest run --locked -p urg-client --features desktop --bin urg-player --run-ignored only
@@ -259,7 +259,7 @@ cargo bench -p urg-tests --bench pipeline -- convert
 | `urg-playback` | `crates/playback` | 播放、暂停、定位、倍率和 A–B 循环，按秒、拍、小节或帧移动，查找某段时间内的音符，性能监视器的帧率统计，基准测试报告的保存与对比，供音效提示跟随的音符与动画时刻 |
 | `urg-analyzer` | `crates/analyzer` | 谱面分析：音符密度、多押、长音符、节奏和变速，汇总为难度雷达 |
 | `urg-renderer` | `crates/renderer` | 图形渲染：判定线谱面在某一时刻每条判定线与每个音符的位置、角度、宽度、不透明度和 Hold 长度 |
-| `urg-video` | `crates/video` | 视频播放策略：背景视频在歌曲时间轴上的位置、循环与结束，以及解码帧显示、等待、丢弃或重新定位的规则 |
+| `urg-video` | `crates/video` | 视频播放策略：背景视频在歌曲时间轴上的位置、固定帧率取样、循环与结束，以及解码帧显示、等待、丢弃或重新定位的规则 |
 | `urg-plugin` | `crates/plugin` | 插件系统：读取插件包与文件夹、插件包清单、需要单独授予的权限、依赖版本检查与加载顺序、更新检查、版本锁定与回退 |
 | `urg-protocol` | `crates/protocol` | 网络协议与共享数据类型：外部制谱器实时预览的消息、协议版本协商与按权限授权，分享链接的网页与客户端地址，谱面可见性与审核规则，在线曲库的搜索与服务器能力，授权提示的处理与争议流程 |
 | `urg-network` | `crates/network` | 网络客户端：每个本地档案的服务器与账号、启动时的登录、默认服务器和成绩上传目标 |

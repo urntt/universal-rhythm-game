@@ -1,0 +1,99 @@
+//! A single forward decoder. Large skips reopen on an integral second and preserve
+//! the phase of the output grid. A direct jump past EOF also needs the final image.
+
+use std::sync::Arc;
+
+use urg_video::grid::Grid;
+
+use super::ffmpeg::{Source, Start, Stream};
+use super::{Issue, Sample};
+
+pub(super) struct Decoder {
+    // Drop the process before removing its input.
+    stream: Option<Stream>,
+    source: Source,
+    hardware: bool,
+    previous: Option<Sample>,
+}
+
+impl Decoder {
+    pub(super) fn new(source: Source, hardware: bool) -> Self {
+        Self {
+            source,
+            hardware,
+            stream: None,
+            previous: None,
+        }
+    }
+
+    pub(super) fn read(&mut self, target: u64, cancelled: impl Fn() -> bool) -> Result<Sample, Issue> {
+        if let Some(last) = &self.previous
+            && last.matches(target)
+        {
+            return Ok(last.clone());
+        }
+        let result = self.decode(target, &cancelled);
+        if result.is_err() {
+            self.stream = None;
+        }
+        match result {
+            Err(Issue::Decode | Issue::Timeout) if self.hardware && !cancelled() => {
+                self.hardware = false;
+                self.decode(target, &cancelled)
+            }
+            result => result,
+        }
+    }
+
+    fn decode(&mut self, target: u64, cancelled: &impl Fn() -> bool) -> Result<Sample, Issue> {
+        let grid = Grid::default();
+        let next = self
+            .stream
+            .as_ref()
+            .and_then(|_| self.previous.as_ref()?.index.checked_add(1));
+        let plan = grid.read(next, target);
+        if let Some(second) = plan.restart {
+            self.stream = None;
+            self.previous = None;
+            if cancelled() {
+                return Err(Issue::Stopped);
+            }
+            self.stream = Some(self.source.open(Start::At(second), self.hardware)?);
+        }
+        let stream = self.stream.as_mut().ok_or(Issue::Decode)?;
+        for index in target - plan.discard..=target {
+            let Some(frame) = stream.next(cancelled)? else {
+                self.stream = None;
+                if let Some(sample) = &mut self.previous {
+                    sample.last = true;
+                    return Ok(sample.clone());
+                }
+                if cancelled() {
+                    return Err(Issue::Stopped);
+                }
+                if plan.restart == Some(0) {
+                    return Err(Issue::Decode);
+                }
+                // No frames after the requested second. Decode the tail with the original
+                // timestamps. Its exact duration is unknown, so a backwards seek must recheck.
+                let mut tail = self.source.open(Start::Tail, self.hardware)?;
+                let mut image = None;
+                while let Some(frame) = tail.next(cancelled)? {
+                    image = Some(frame);
+                }
+                self.previous = Some(Sample {
+                    index: target,
+                    image: Arc::new(image.ok_or(Issue::Decode)?),
+                    last: true,
+                });
+                break;
+            };
+            self.previous = Some(Sample {
+                index,
+                image: Arc::new(frame),
+                last: false,
+            });
+        }
+        self.previous.clone().ok_or(Issue::Decode)
+    }
+}

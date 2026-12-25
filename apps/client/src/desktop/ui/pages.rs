@@ -87,10 +87,12 @@ impl Ui {
             (Effects, model.t("打击特效", "Hit effects")),
             (Trails, model.t("触点轨迹", "Contacts")),
             (Hud, model.t("演示成绩", "Demo score")),
+            (Video, model.t("背景视频", "Video")),
+            (Brightness, model.t("背景亮度", "Background")),
             (Wave, model.t("波形", "Waveform")),
             (Density, model.t("音符密度", "Note density")),
         ];
-        let rows = if wide { params.len() / 2 } else { params.len() };
+        let rows = if wide { params.len().div_ceil(2) } else { params.len() };
         let h = (available / rows as f32).clamp(48.0, 70.0);
         self.scroll_limit = (h * rows as f32 - available).max(0.0);
         model.settings_scroll = model.settings_scroll.clamp(0.0, self.scroll_limit);
@@ -162,6 +164,8 @@ impl Ui {
             Effects => toggle(s.layers.effects),
             Trails => toggle(s.layers.contacts),
             Hud => toggle(s.hud),
+            Video => toggle(s.video),
+            Brightness => number((s.brightness / 100.0) as f32),
             Wave => toggle(s.wave),
             Density => toggle(s.density),
         };

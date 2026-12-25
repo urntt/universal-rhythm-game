@@ -15,6 +15,7 @@ use urg_client::exchange::PickedFiles;
 use urg_urc::PlayfieldKind;
 use urg_wasm::{Chart, Format};
 
+use crate::movie::Movie;
 use crate::{Field, Sample};
 
 const ADX: &[u8] = include_bytes!("../../../../assets/songs/unary/Unary.adx");
@@ -155,6 +156,7 @@ pub struct Song {
     pub input: Input,
     pub player: Player,
     pub cover: Option<Arc<RgbaImage>>,
+    pub movie: Option<Movie>,
     pub audio: Option<Arc<[u8]>>,
     pub waveform: Option<Waveform>,
     pub pending_loop: Option<f64>,
@@ -180,6 +182,10 @@ impl Song {
                     None
                 }
             });
+        let movie = paths
+            .video
+            .and_then(|p| player.source().shared_file(p))
+            .map(|bytes| Movie::new(bytes, sync));
         let mut audio = paths.music.and_then(|p| player.source().shared_file(p));
         let mut scan = None;
         let mut waveform = None;
@@ -211,6 +217,7 @@ impl Song {
             input,
             player,
             cover,
+            movie,
             audio,
             waveform,
             pending_loop: None,
@@ -221,12 +228,14 @@ impl Song {
         })
     }
 
-    pub fn poll(&mut self) -> bool {
-        let Some(scan) = &self.scan else { return false };
+    pub fn poll(&mut self, playing: bool) -> bool {
+        // Playback already has a scheduled frame. A paused seek needs one extra redraw.
+        let changed = self.movie.as_ref().is_some_and(Movie::poll) && !playing;
+        let Some(scan) = &self.scan else { return changed };
         match scan.rx.try_recv() {
             Ok(Ok(wave)) => self.waveform = wave,
             Ok(Err(e)) => self.error = Some(e.to_string()),
-            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Empty) => return changed,
             Err(mpsc::TryRecvError::Disconnected) => self.error = Some("waveform scan stopped".into()),
         }
         self.scan = None;
@@ -234,7 +243,7 @@ impl Song {
     }
 
     pub fn scanning(&self) -> bool {
-        self.scan.is_some()
+        self.scan.is_some() || self.movie.as_ref().is_some_and(Movie::pending)
     }
 
     pub fn switch(&mut self, field: Field) -> Result<()> {

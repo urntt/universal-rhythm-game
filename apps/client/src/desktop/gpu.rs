@@ -278,6 +278,36 @@ mod tests {
 
     #[test]
     #[ignore = "requires a wgpu software adapter and installed fonts"]
+    fn new_movie_frames_reuse_storage_without_overwriting_the_cover() -> Result<()> {
+        use crate::scene::Rect;
+        use image::Rgba;
+
+        let instance = Instance::default();
+        let adapter = pollster::block_on(adapter(&instance, None, true))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT))?;
+        let mut scene = Scene::default();
+        let cover = Arc::new(RgbaImage::from_pixel(31, 19, Rgba([12, 72, 93, 255])));
+        let mut original = None;
+        for red in [213, 160, 35, 0, 213] {
+            let frame = Arc::new(RgbaImage::from_pixel(31, 19, Rgba([red, 55, 89, 255])));
+            scene.begin([128.0, 80.0], 0x010203);
+            scene.picture(&frame, Rect::new(0.0, 0.0, 128.0, 80.0), 0.0, 1.0);
+            scene.picture(&cover, Rect::new(42.0, 26.0, 44.0, 28.0), 0.0, 1.0);
+            let image = renderer.readback(&scene, 128, 80)?;
+            assert_eq!(image.get_pixel(6, 6), frame.get_pixel(0, 0));
+            assert_eq!(image.get_pixel(64, 40), cover.get_pixel(0, 0));
+            let textures = renderer.painter.textures();
+            assert_eq!(textures.len(), 2);
+            assert_eq!(&textures, original.get_or_insert_with(|| textures.clone()));
+        }
+        scene.begin([128.0, 80.0], 0);
+        renderer.readback(&scene, 128, 80)?;
+        assert_eq!(renderer.painter.textures().len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a wgpu software adapter and installed fonts"]
     fn software_readback_restores_the_same_pixels_after_switching_views() -> Result<()> {
         let instance = Instance::default();
         let adapter = pollster::block_on(adapter(&instance, None, true))?;

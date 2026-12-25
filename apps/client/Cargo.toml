@@ -36,6 +36,7 @@ desktop = [
     "dep:taffy",
     "dep:tempfile",
     "dep:urg-audio",
+    "dep:urg-video",
     "dep:wgpu",
     "dep:winit",
 ]
@@ -78,6 +79,7 @@ sys-locale = { workspace = true, optional = true }
 taffy = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 urg-audio = { workspace = true, optional = true }
+urg-video = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 winit = { workspace = true, optional = true }
 

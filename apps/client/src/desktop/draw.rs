@@ -24,6 +24,7 @@ const INITIAL_BYTES: u64 = 65536;
 
 struct Uploaded {
     source: Weak<RgbaImage>,
+    storage: wgpu::Texture,
     texture: BindGroup,
 }
 
@@ -176,12 +177,37 @@ impl Painter {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn textures(&self) -> Vec<wgpu::Texture> {
+        self.images.iter().map(|entry| entry.storage.clone()).collect()
+    }
+
     fn upload(&mut self, device: &Device, queue: &Queue, image: &Arc<RgbaImage>) -> usize {
         let source = Arc::downgrade(image);
         if let Some(index) = self.images.iter().position(|stored| stored.source.ptr_eq(&source)) {
             return index;
         }
-        let texture = device.create_texture_with_data(
+        // A movie replaces its image every frame. Reuse only a dead source of the
+        // same dimensions. A live cover may be drawn twice or shared with the library.
+        if let Some((index, spare)) = self.images.iter_mut().enumerate().find(|(_, image_slot)| {
+            image_slot.source.strong_count() == 0
+                && image_slot.storage.width() == image.width()
+                && image_slot.storage.height() == image.height()
+        }) {
+            queue.write_texture(
+                spare.storage.as_image_copy(),
+                image.as_raw(),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * image.width()),
+                    rows_per_image: None,
+                },
+                spare.storage.size(),
+            );
+            spare.source = source;
+            return index;
+        }
+        let storage = device.create_texture_with_data(
             queue,
             &TextureDescriptor {
                 label: Some("local picture"),
@@ -194,13 +220,13 @@ impl Painter {
                 sample_count: 1,
                 dimension: TextureDimension::D2,
                 format: TextureFormat::Rgba8Unorm,
-                usage: TextureUsages::TEXTURE_BINDING,
+                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
             image.as_raw(),
         );
-        let view = texture.create_view(&Default::default());
+        let view = storage.create_view(&Default::default());
         let texture = device.create_bind_group(&BindGroupDescriptor {
             label: Some("image and sampler"),
             layout: &self.image_layout,
@@ -216,7 +242,11 @@ impl Painter {
             ],
         });
         let index = self.images.len();
-        self.images.push(Uploaded { source, texture });
+        self.images.push(Uploaded {
+            source,
+            storage,
+            texture,
+        });
         index
     }
 
@@ -270,7 +300,22 @@ impl Painter {
     ) -> Result<()> {
         self.data.clear();
         self.draws.clear();
-        self.images.retain(|item| item.source.strong_count() != 0);
+        let mut spare = false;
+        self.images.retain(|item| {
+            if item.source.strong_count() != 0 {
+                return true;
+            }
+            if spare
+                || !scene.layers.iter().any(|layer| {
+                    matches!(layer, Layer::Picture(p)
+                    if p.image.dimensions() == (item.storage.width(), item.storage.height()))
+                })
+            {
+                return false;
+            }
+            spare = true;
+            true
+        });
         let view = [scene.size[0], scene.size[1], dpi, if self.srgb { 1.0 } else { 0.0 }];
         queue.write_buffer(&self.globals, 0, bytemuck::cast_slice(&view));
         for layer in &scene.layers {

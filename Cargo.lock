@@ -4109,6 +4109,7 @@ dependencies = [
  "urg-renderer",
  "urg-storage",
  "urg-urc",
+ "urg-video",
  "urg-wasm",
  "wasm-bindgen",
  "wgpu",

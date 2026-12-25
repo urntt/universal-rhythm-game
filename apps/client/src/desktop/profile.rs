@@ -212,12 +212,15 @@ impl Profile {
     }
 
     pub fn update(&mut self, before: Settings, mut next: Settings, now: Instant) {
-        // --language and --light are session overrides until the user changes that particular control.
+        // Session overrides last until the user changes that particular control.
         if before.language == next.language {
             next.language = self.saved.language;
         }
         if before.light == next.light {
             next.light = self.saved.light;
+        }
+        if before.video == next.video {
+            next.video = self.saved.video;
         }
         if self.saved != next && self.root.is_some() && !self.read_only && self.issue.is_none() {
             self.saved = next;

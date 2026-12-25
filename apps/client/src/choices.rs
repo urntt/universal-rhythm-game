@@ -14,6 +14,8 @@ pub struct Choices {
     pub fps: Vec<u32>,
     /// Largest absolute presentation offset in milliseconds.
     pub offset_limit_ms: i32,
+    /// Default percentage opacity of the background image or movie.
+    pub background_percent: u8,
     /// Combined chart and attachment limit in MiB.
     #[serde(rename = "maxOpenMiB")]
     pub max_open_mib: u64,
@@ -45,6 +47,7 @@ mod tests {
         assert!(CHOICES.fps.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(CHOICES.max_open_bytes() > 0);
         assert!(CHOICES.offset_limit_ms > 0);
+        assert!(CHOICES.background_percent <= 100);
         assert!(
             CHOICES
                 .extensions

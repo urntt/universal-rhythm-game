@@ -61,7 +61,10 @@ impl Hit {
     pub fn fraction(self, x: f32) -> Option<f64> {
         let slider = matches!(
             self.action,
-            Action::Seek | Action::Adjust(Setting::Music | Setting::Hits | Setting::Guide | Setting::Offset)
+            Action::Seek
+                | Action::Adjust(
+                    Setting::Music | Setting::Hits | Setting::Guide | Setting::Offset | Setting::Brightness
+                )
         );
         slider.then(|| f64::from(((x - self.area.x) / self.area.w).clamp(0.0, 1.0)))
     }
