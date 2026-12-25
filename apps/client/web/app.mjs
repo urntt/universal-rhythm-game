@@ -57,7 +57,7 @@ async function show(page) {
     if (!pages.includes(page)) page = "library";
     if (page === "player" && !player.info) page = "library";
     if (active === "library" && page !== "library") library.rememberPosition();
-    if (page !== "player" && player.state.playing) await player.control("pause");
+    if (page !== "player") await player.suspend();
     if (page !== "player" && $("player").classList.contains("expanded")) await fullscreen();
     active = page;
     for (const name of pages) {
@@ -156,10 +156,10 @@ document.addEventListener("keydown", (event) => {
     }
 });
 document.addEventListener("visibilitychange", () => {
-    if (document.hidden && player.state.playing) player.control("pause").catch(report);
+    if (document.hidden) player.suspend().catch(report);
     if (!document.hidden) player.invalidate();
 });
-window.addEventListener("pagehide", () => player.mixer.pause());
+window.addEventListener("pagehide", () => player.suspend().catch(report));
 window.addEventListener("hashchange", act(() => show(location.hash.slice(1))));
 document.querySelector('a[href="#player"][data-icon]').addEventListener("click", (event) => {
     if (!player.info) {

@@ -30,7 +30,7 @@ function text(message, warning = false) {
 }
 
 export async function backups(player, library, refresh) {
-    if (player.state.playing) await player.control("pause");
+    await player.suspend();
     const dialog = $("panel");
     const flow = new Transfer();
     const session = new AbortController();

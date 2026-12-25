@@ -63,8 +63,7 @@ async function open(test, prefs = { offset: 57 }) {
     const events = [];
     const player = {
         prefs,
-        state: { playing: true },
-        control: (key) => events.push(key),
+        suspend: () => events.push("pause"),
         mixer: {
             async calibration(beats, signal) {
                 events.push("tones");

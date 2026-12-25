@@ -210,7 +210,7 @@ export async function calibration(player, set, back) {
 
     show(caption(t("准备校准…", "Preparing…")), exit());
     try {
-        if (player.state.playing) await player.control("pause");
+        await player.suspend();
         if (signal.aborted) return;
         ({ pattern, result } = await client.call("calibrate"));
         if (!signal.aborted && dialog.open) home();

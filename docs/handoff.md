@@ -14,7 +14,7 @@
 - [网页播放器](development/README.md#m3-网页播放器)已可从源码构建。WebGL 2 和 Canvas 2D 共用相同绘制列表。专用 Worker 负责解析、预览及转换。已接入本机曲库、书签、混音、时间轴、分组离线下载和图形化转换，已实测停止服务器后重新打开曲库及转换页。操作见[用户手册](user-guide.md#m3-网页播放器原型)。
 - `Player::sample` 分开处理音乐时间和画面校正，已修复循环读取上一圈音频、提示音越界、暂停后视频元数据晚到和重播跳过负时间前奏的问题。见[时钟测试](development/m3-review.md#双视图与时钟)。
 - [变速保调](architecture/README.md#urg-audio)已实现立体声重采样和 WSOLA，支持在重叠解码窗口中接续。采用已有 `Speed` 设置，网页端仍用浏览器的变速保调功能。
-- 原生目标的 `desktop` 功能已接入 Symphonia 流式解码、增量波形、CPAL 系统输出和同一缓冲区内的循环混音。[桌面音频检查](development/m3-review.md#桌面音频)使用实际谱包和模拟输出，无须声卡。
+- 原生目标的 `desktop` 功能已接入 Symphonia 流式解码、增量波形、CPAL 系统输出和同一缓冲区内的循环混音。[桌面音频检查](development/m3-review.md#桌面音频)使用实际谱包和模拟输出，无须声卡。桌面时钟已限制到实际送出的采样。收到设备断开、改道或回调超时后暂停。网页端拦截系统暂停、音频挂起、输出变更和进入后台时仍在途的播放请求。
 - 播放中切换视图和调音可用 `Output::update_mix`，不重设播放时钟或清空待播队列。定位、变速和改变循环区间用 `Output::apply` 开始新的输出。
 - [桌面播放器](development/README.md#m3-桌面播放器)已接入 winit、Taffy、wgpu、glyphon 和原生音频。可打开《Unary》及本地文件，支持双视图、自动演示、时间轴、设置和离屏 PNG。已验证 Windows Vulkan 独显与 DX12 软件渲染，检查范围见[桌面画面与操作](development/m3-review.md#桌面画面与操作)。
 - [桌面转换页](user-guide.md#桌面转换页)已接入本地异步读取、检查、打包和解包、报告导出、成品回读和跳转。与网页共用诊断解释和转换流程。覆盖《Unary》两个方向和失败后恢复，见[验收记录](development/m3-review.md#桌面转换)。
@@ -37,7 +37,7 @@
 - [网页小屏验收](development/m3-review.md#网页播放器实测)已修复进度条和播放按钮超出视口、映射报告入口被盖住与判定文字重叠。两种语言共 384 组布局通过，仍需手机真机复核。
 - `--safe-mode` 可临时停用图形特性、试调设置及当场切换后端，保护原有偏好。已接入[启动阶段记录](development/m3-review.md#桌面设置保存)与故障后提示。[滑条采样基准](development/m3-review.md#滑条采样与转换耗时)已验证线性遍历并核对全部原生帧输出。
 - 滑条、Hold 和 Touch Hold 已按绝对结束时间绘制，同拍的星星头和滑条结尾同时判定。分段滑条的判定、演示、触摸回放和转换已采用[逐段时值](rfcs/0004-player.md#连接滑条的时间和路径)。超长轨迹已覆盖[每条 256 个 Drag 上限](compatibility/conversion.md)、扇形终点和 RPE 导出回读。极短轨迹舍入后保持原起止范围和终点 Flick 方向。桌面端已分别显示起止时间的最大偏移、位次和假音符变化。[安装自检](development/m3-review.md#安装自检)已覆盖六个难度和两套谱包的成品素材。设备分组、触摸区域、单谱面校准及物理延迟实测仍待推进。
-- [桌面离线包](development/README.md#桌面离线包)已验证 Windows x64、macOS ARM64、WSL Ubuntu x64 的本机构建、解包自检与渲染。CI 核对六份依赖清单，不创建发布。macOS 只做本机 ad hoc 签名。已补[内置界面字体](development/m3-review.md#界面字体)，在无中文系统字体的 Linux 上重验转换截图。新增界面文字时按[开发指南](development/README.md#更新界面字体子集)核对字表。下一步在桌面端接入输出设备切换与失联恢复，保留手动方案作为回退。
+- [桌面离线包](development/README.md#桌面离线包)已验证 Windows x64、macOS ARM64、WSL Ubuntu x64 的本机构建、解包自检与渲染。CI 核对六份依赖清单，不创建发布。macOS 只做本机 ad hoc 签名。已补[内置界面字体](development/m3-review.md#界面字体)，在无中文系统字体的 Linux 上重验转换截图。新增界面文字时按[开发指南](development/README.md#更新界面字体子集)核对字表。下一步在桌面端接入输出设备选择和实机热插拔检查，保留手动方案作为回退。
 
 ## 当前状态
 

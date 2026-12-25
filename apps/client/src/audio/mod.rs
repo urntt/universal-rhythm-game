@@ -4,6 +4,6 @@ mod device;
 mod mixer;
 mod track;
 
-pub use device::Output;
+pub use device::{Output, OutputInterrupted};
 pub use mixer::{Controls, Mixer, Plan};
 pub use track::{Track, Window};

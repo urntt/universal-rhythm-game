@@ -32,7 +32,7 @@ export async function waveform(bytes, count = 2400) {
 
 // Estimate when each scheduled sample reaches the output device. A suspended context or a stale
 // timestamp must never turn the trial into a free-running wall clock.
-function trialClock(audio, start) {
+function trialClock(audio, start, invalidated) {
     const latency = [audio.baseLatency, audio.outputLatency]
         .reduce((sum, value) => sum + (Number.isFinite(value) && value > 0 ? value : 0), 0);
     let previous = start;
@@ -42,7 +42,7 @@ function trialClock(audio, start) {
         const now = performance.now();
         const head = audio.currentTime;
         if (head > previous) lastProgress = now;
-        if (audio.state !== "running" || head < previous || now - lastProgress > 1000) {
+        if (invalidated() || audio.state !== "running" || head < previous || now - lastProgress > 1000) {
             throw Error(t("音频已中断，请重新开始。", "Audio interrupted. Start the trial again."));
         }
         previous = head;
@@ -68,9 +68,47 @@ export class Mixer {
     #movieUrl;
     #attempts = new Map();
 
-    constructor(prefs) {
+    #route = 0;
+    #stopTrial;
+    #onInterrupt;
+
+    constructor(prefs, onInterrupt) {
         this.prefs = prefs;
+        this.#onInterrupt = onInterrupt;
         this.volume();
+        music.onpause = () => this.#checkPause();
+    }
+
+    #checkPause() {
+        // Our own pauses retire the play attempt first. A queued event from a previous
+        // song can also arrive after the current track is already playing.
+        if (!this.#attempts.has(music) || !music.paused || music.ended || music.error) return false;
+        this.#interrupt();
+        return true;
+    }
+
+    #interrupt() {
+        ++this.#route;
+        this.#stopTrial?.();
+        this.pause();
+        this.#onInterrupt?.();
+    }
+
+    #context() {
+        if (this.#audio && this.#audio.state !== "closed") return this.#audio;
+        const audio = this.#audio = new AudioContext();
+        let running = audio.state === "running";
+        audio.onstatechange = () => {
+            if (audio !== this.#audio) return;
+            const wasRunning = running;
+            running = audio.state === "running";
+            if (wasRunning && !running) this.#interrupt();
+        };
+        // Use only the output events exposed by this browser. No device enumeration or input permission.
+        audio.onsinkchange = () => {
+            if (audio === this.#audio) this.#interrupt();
+        };
+        return audio;
     }
 
     volume() {
@@ -82,8 +120,8 @@ export class Mixer {
 
     unlock() {
         if (!window.AudioContext) return;
-        this.#audio ??= new AudioContext();
-        if (this.#audio.state === "suspended") this.#audio.resume().catch(() => {
+        const audio = this.#context();
+        if (audio.state === "suspended" || audio.state === "interrupted") audio.resume().catch(() => {
             notice(t("浏览器暂时无法播放打击音", "Hit sounds are unavailable in this browser"));
         });
     }
@@ -97,17 +135,20 @@ export class Mixer {
         if (!window.AudioContext) {
             throw Error(t("此浏览器无法播放校准音。", "This browser cannot play the calibration tones."));
         }
-        const audio = this.#audio ??= new AudioContext();
+        const route = this.#route;
+        const audio = this.#context();
         if (audio.state !== "running") await audio.resume();
         signal.throwIfAborted();
         const start = audio.currentTime;
-        const elapsed = trialClock(audio, start);
+        const elapsed = trialClock(audio, start, () => route !== this.#route);
         elapsed();
         const queue = new Set();
         const stop = () => {
+            if (this.#stopTrial === stop) this.#stopTrial = undefined;
             for (const tone of queue) tone.stop();
             queue.clear();
         };
+        this.#stopTrial = stop;
         signal.addEventListener("abort", stop, { once: true });
         try {
             for (const beat of beats) this.#tone(start + beat, 1410, this.prefs.music, "sine", queue);
@@ -234,6 +275,8 @@ export class Mixer {
     }
 
     sync(state, force = false) {
+        // A frame can run between a native media pause and its queued DOM event.
+        if (state.playing && this.#checkPause()) return;
         const wrapped = this.#laps !== state.laps;
         const jumped = force || wrapped || state.resync;
         this.#laps = state.laps;
@@ -298,7 +341,7 @@ export class Mixer {
 
     cues(state, sounds, elapsed = 0) {
         const audio = this.#audio;
-        if (!audio || !state.playing || (!this.prefs.hits && !this.prefs.guide)) return;
+        if (!audio || !this.#state?.playing || !state.playing || (!this.prefs.hits && !this.prefs.guide)) return;
         const at = state.at + Math.max(0, elapsed) * state.rate;
         const end = state.loop && state.at < state.loop[1] ? state.loop[1] : state.end;
         const to = Math.min(end, at + 0.085 * state.rate);

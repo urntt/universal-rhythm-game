@@ -8,7 +8,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use image::RgbaImage;
 use urg_audio::speed::Pitch;
-use urg_client::audio::{Controls, Output, Plan, Track};
+use urg_client::audio::{Controls, Output, OutputInterrupted, Plan, Track};
 use urg_client::backup::VerticalSync;
 use urg_client::choices::CHOICES;
 use urg_client::diagnostics::Event;
@@ -537,12 +537,36 @@ impl Model {
         if let Some(output) = &self.output
             && let Err(error) = output.check()
         {
-            self.logs.record(Event::OutputLost);
-            self.output = None;
-            self.tell(format!("{} · {error}", self.t("继续无声预览", "Continuing silently")));
+            self.output_failure(self.audible(), error);
             changed = true;
         }
         changed
+    }
+
+    fn output_failure(&mut self, audible: f64, error: anyhow::Error) {
+        self.logs.record(Event::OutputLost);
+        self.output = None;
+        self.plan = None;
+        if error.is::<OutputInterrupted>() {
+            if let Some(song) = &mut self.song {
+                song.player.pause(audible);
+            }
+            self.tell(self.t(
+                "音频输出中断，已暂停。检查设备后按播放继续",
+                "Audio interrupted. Check the output, then press Play to resume.",
+            ));
+        } else {
+            // A decoder or startup error still allows a silent preview. Change clock domains
+            // at the last audible sample so losing the device latency does not skip ahead.
+            let wall = self.clock();
+            if let Some(song) = &mut self.song {
+                rebase(&mut song.player, audible, wall);
+            }
+            self.tell(self.t(
+                "音频不可用，继续无声预览。检查音乐和设备，暂停后重试",
+                "Silent preview. Check the music and output, then pause and play to retry.",
+            ));
+        }
     }
 
     pub fn sound_status(&self) -> String {
@@ -552,12 +576,16 @@ impl Model {
                 let delay = o
                     .delay()
                     .map_or_else(|| "…".to_owned(), |d| format!("≈{:.1} ms", d * 1000.0));
-                format!(
+                let mut status = format!(
                     "{} Hz  ·  {delay}  ·  {} {}",
                     o.rate(),
                     o.underruns(),
                     self.t("次欠载", "underruns")
-                )
+                );
+                if o.priority_limited() {
+                    status.push_str(self.t("  ·  普通优先级", "  ·  Normal priority"));
+                }
+                status
             },
         )
     }
@@ -914,9 +942,7 @@ impl Model {
         }
         let mix_only = matches!(action, Action::Adjust(_) | Action::Switch(_));
         if let Err(error) = self.sync(at, start, mix_only) {
-            self.logs.record(Event::OutputLost);
-            self.output = None;
-            self.tell(format!("{} · {error}", self.t("继续无声预览", "Continuing silently")));
+            self.output_failure(at, error);
         }
         Ok(())
     }
@@ -1068,7 +1094,68 @@ pub fn cycle(i: usize, len: usize, reverse: bool) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
     use urg_client::Player;
+
+    #[test]
+    fn output_interruption_pauses_the_audible_loop_until_explicit_resume() -> Result<()> {
+        let mut model = Model::new(&Options::try_parse_from([
+            "urg-player",
+            "--demo",
+            "adx",
+            "--language",
+            "en",
+        ])?)?;
+        let player = &mut model.song.as_mut().context("demo")?.player;
+        player.set_loop(1.0, Some((0.25, 1.25)))?;
+        player.seek(1.0, 0.75)?;
+        player.set_rate(1.0, 2.0)?;
+        player.bookmarks_mut().add(0.5, "test")?;
+        player.play(1.0);
+        model.plan = Some(Plan::new(player, Controls::default()));
+        model.output_failure(1.375, OutputInterrupted.into());
+        assert!(model.notice.as_ref().is_some_and(|(msg, _)| msg.contains("press Play")));
+        assert!(model.plan.is_none());
+        let player = &mut model.song.as_mut().context("demo")?.player;
+        assert!(!player.is_playing(10.0));
+        assert_eq!(player.transport().position(10.0).position, 0.5);
+        assert_eq!(player.bookmarks().list()[0].position, 0.5);
+        assert!(player.transport().loop_range().is_some());
+        player.play(10.0);
+        assert_eq!(player.transport().position(10.125).position, 0.75);
+        Ok(())
+    }
+
+    #[test]
+    fn an_unavailable_track_keeps_silent_preview_without_leaking_paths() -> Result<()> {
+        let mut model = Model::new(&Options::try_parse_from([
+            "urg-player",
+            "--demo",
+            "adx",
+            "--language",
+            "en",
+        ])?)?;
+        let player = &mut model.song.as_mut().context("demo")?.player;
+        player.seek(1.0, 0.25)?;
+        player.play(1.0);
+        model.output_failure(1.125, anyhow::anyhow!("error in /home/private/a.wav"));
+        assert!(model.is_playing());
+        let message = &model.notice.as_ref().context("notice")?.0;
+        assert!(message.starts_with("Silent preview"));
+        assert!(!message.contains("private"));
+        assert_eq!(
+            model
+                .song
+                .as_ref()
+                .context("demo")?
+                .player
+                .transport()
+                .position(0.0)
+                .position,
+            0.375
+        );
+        Ok(())
+    }
 
     #[test]
     fn a_fresh_device_anchor_does_not_accumulate_previous_buffer_delays() -> Result<()> {

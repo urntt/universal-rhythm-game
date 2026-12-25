@@ -293,3 +293,126 @@ test("a slow rejection after changing the video setting cannot hide a fresh stre
     assert.equal(movie.hidden, false);
     assert.equal(elements.illustration.hidden, true);
 });
+
+test("a pause supersedes even an in-flight play, and no late reply restarts music", async (test) => {
+    const { Client } = await import("../web/client.mjs");
+    const { Player } = await import("../web/player.mjs");
+    globalThis.ResizeObserver = class { observe() {} };
+    elements.wave = { querySelector() {} };
+    for (const method of ["controls", "createPainter", "appearance", "invalidate", "reveal"]) {
+        test.mock.method(Player.prototype, method, () => {});
+    }
+    const calls = [];
+    test.mock.method(Client.prototype, "call", (_, { command }) =>
+        new Promise((resolve) => calls.push({ command, resolve })));
+    const player = new Player(prefs);
+    player.info = {};
+    player.mixer.clear();
+    music.src = "test";
+    music.duration = 10;
+    const play = player.toggle();
+    const pause = player.toggle();
+    assert.deepEqual(calls.map((call) => call.command), ["play", "pause"]);
+    calls[0].resolve(frame);
+    await play;
+    assert.equal(music.paused, true);
+    calls[1].resolve({ ...frame, playing: false });
+    await pause;
+    assert.equal(player.state.playing, false);
+    const retry = player.toggle();
+    const hidden = player.suspend();
+    await player.suspend();
+    assert.deepEqual(calls.slice(2).map((call) => call.command), ["play", "pause"]);
+    calls[3].resolve({ ...frame, playing: false });
+    await hidden;
+    calls[2].resolve(frame);
+    await retry;
+    assert.equal(music.paused, true);
+    const manual = player.toggle();
+    calls[4].resolve(frame);
+    await manual;
+    assert.equal(music.paused, false);
+    player.mixer.clear();
+});
+
+test("suspension and output reroutes silence queued hits and require manual playback", (test) => {
+    const audio = calibrationAudio(test);
+    let events = 0;
+    const mixer = new Mixer(prefs, () => events++);
+    mixer.clear();
+    music.src = "audio";
+    music.duration = 10;
+    mixer.unlock();
+    mixer.sync(frame, true);
+    mixer.cues(frame, [[5.3]]);
+    audio.state = "interrupted";
+    audio.onstatechange?.();
+    assert.equal(events, 1);
+    assert.equal(music.paused, true);
+    assert.equal(tones[0].source.stopAt, undefined);
+    audio.state = "running";
+    audio.onstatechange?.();
+    assert.equal(music.paused, true);
+    mixer.sync(frame, true);
+    audio.onsinkchange?.();
+    assert.equal(events, 2);
+    assert.equal(music.paused, true);
+    mixer.clear();
+});
+
+test("an external media pause is distinct from a seek, natural end, failure or manual pause", () => {
+    let events = 0;
+    const mixer = new Mixer(prefs, () => events++);
+    mixer.clear();
+    music.src = "audio";
+    music.duration = 10;
+    mixer.sync(frame, true);
+    mixer.sync({ ...frame, position: -0.5 });
+    music.onpause?.();
+    mixer.sync(frame, true);
+    mixer.pause();
+    music.onpause?.();
+    mixer.sync(frame, true);
+    music.pause();
+    music.ended = true;
+    music.onpause?.();
+    music.ended = false;
+    music.error = new Error("decode");
+    music.onpause?.();
+    music.error = null;
+    assert.equal(events, 0);
+    music.onpause?.();
+    music.onpause?.();
+    assert.equal(events, 1);
+    mixer.clear();
+});
+
+test("a route change invalidates a calibration even when the context remains running", async (test) => {
+    const audio = calibrationAudio(test);
+    const mixer = new Mixer(prefs);
+    const trial = new AbortController();
+    const elapsed = await mixer.calibration([1, 2], trial.signal);
+    audio.onsinkchange?.();
+    assert.ok(tones.every(({ source }) => source.stopAt === undefined));
+    assert.throws(elapsed, /interrupted/);
+    trial.abort();
+});
+
+test("a frame racing the media pause event cannot restart audio or queue new hits", (test) => {
+    calibrationAudio(test);
+    let events = 0;
+    const mixer = new Mixer(prefs, () => events++);
+    mixer.clear();
+    mixer.unlock();
+    music.src = "audio";
+    music.duration = 10;
+    mixer.sync(frame, true);
+    music.pause();
+    mixer.sync(frame);
+    mixer.cues(frame, [[5.3]]);
+    music.onpause?.();
+    assert.equal(music.paused, true);
+    assert.equal(tones.length, 0);
+    assert.equal(events, 1);
+    mixer.clear();
+});

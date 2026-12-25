@@ -38,10 +38,10 @@ impl Run {
         self.output.as_ref().map_or(now, |o| o.audible_time(now)) - self.started
     }
 
-    fn failed(&self, now: f64) -> bool {
-        self.output.as_ref().is_some_and(|output| {
-            output.check().is_err() || output.underruns() > 0 || (output.delay().is_none() && now - self.started > 3.0)
-        })
+    fn failed(&self) -> bool {
+        self.output
+            .as_ref()
+            .is_some_and(|output| output.check().is_err() || output.underruns() > 0)
     }
 }
 
@@ -191,7 +191,7 @@ impl Model {
 
     pub fn poll_calibration(&mut self) -> bool {
         let now = self.clock();
-        if self.calibration.running.as_ref().is_some_and(|run| run.failed(now)) {
+        if self.calibration.running.as_ref().is_some_and(Run::failed) {
             self.calibration.stop();
             self.tell(self.t("测试音中断，请重新测试", "Audio interrupted. Repeat the trial."));
             return true;

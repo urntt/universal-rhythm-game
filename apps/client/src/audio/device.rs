@@ -4,7 +4,7 @@
 //! transport changes and time stretching stay on the producer side. The callback only drains ready frames.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -20,11 +20,18 @@ use super::{Mixer, Plan, Track};
 const FRAMES: usize = 256;
 const PREFETCH: f64 = 0.050;
 const REFILL: Duration = Duration::from_millis(1);
+const STALL_LIMIT: f64 = 3.0;
+
+/// Audio delivery stopped or changed route. Pause at the audible position before replacing the stream.
+#[derive(Debug, thiserror::Error)]
+#[error("audio output interrupted")]
+pub struct OutputInterrupted;
 
 struct Block {
     revision: u64,
     first_time: f64,
     samples: [Stereo; FRAMES],
+    is_last: bool,
 }
 
 struct Shared {
@@ -33,6 +40,9 @@ struct Shared {
     observed: AtomicU64,
     ended: AtomicU64,
     delay: AtomicU64,
+    through: AtomicU64,
+    interrupted_at: AtomicU64,
+    priority_limited: AtomicBool,
     underruns: AtomicU64,
 }
 
@@ -45,12 +55,57 @@ impl Shared {
             observed: AtomicU64::new(0),
             ended: AtomicU64::new(0),
             delay: AtomicU64::new(0),
+            through: AtomicU64::new(0),
+            interrupted_at: AtomicU64::new(f64::INFINITY.to_bits()),
+            priority_limited: AtomicBool::new(false),
             underruns: AtomicU64::new(0),
         }
     }
 
     fn current(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
+    }
+
+    fn event(&self, kind: ErrorKind, now: f64) {
+        match kind {
+            ErrorKind::Xrun => {
+                self.underruns.fetch_add(1, Ordering::Relaxed);
+            }
+            ErrorKind::RealtimeDenied => self.priority_limited.store(true, Ordering::Relaxed),
+            _ => {
+                // Also stop on transparent reroutes. The new speakers may have different latency and
+                // must not receive the old session's audio. Elapsed times are non-negative and bit-ordered.
+                self.interrupted_at.fetch_min(now.to_bits(), Ordering::AcqRel);
+            }
+        }
+    }
+
+    fn interrupted_at(&self) -> f64 {
+        f64::from_bits(self.interrupted_at.load(Ordering::Acquire))
+    }
+
+    fn through(&self) -> f64 {
+        f64::from_bits(self.through.load(Ordering::Acquire))
+    }
+
+    fn audible_time(&self, start: Option<f64>, now: f64) -> f64 {
+        let Some(start) = start else { return now };
+        let Some(lag) = self.delay() else { return start };
+        // The callback only promises the samples it filled, even if the hardware never calls again.
+        (now.min(self.interrupted_at()) - lag).min(self.through()).max(start)
+    }
+
+    fn check_progress(&self, start: Option<f64>, now: f64) -> Result<(), OutputInterrupted> {
+        if self.interrupted_at().is_finite() {
+            return Err(OutputInterrupted);
+        }
+        if let Some(start) = start {
+            let expected = self.delay().map_or(start, |lag| self.through() + lag);
+            if now > expected + STALL_LIMIT && self.ended.load(Ordering::Acquire) != self.current() {
+                return Err(OutputInterrupted);
+            }
+        }
+        Ok(())
     }
 
     fn delay(&self) -> Option<f64> {
@@ -86,7 +141,7 @@ impl Reader {
         let mut written = 0;
         let mut measured = None;
         let total = data.len() / self.channels;
-        while written < total {
+        while written < total && !self.shared.interrupted_at().is_finite() {
             if !self.next() {
                 if self.shared.ended.load(Ordering::Acquire) != self.shared.current() && self.shared.delay().is_some() {
                     self.shared.underruns.fetch_add(1, Ordering::Relaxed);
@@ -103,7 +158,6 @@ impl Reader {
                 self.shared
                     .delay
                     .store((wall - cursor).max(0.0).to_bits(), Ordering::Relaxed);
-                self.shared.observed.store(revision, Ordering::Release);
                 measured = Some(revision);
             }
             let count = (FRAMES - self.index).min(total - written);
@@ -119,6 +173,15 @@ impl Reader {
             }
             written += count;
             self.index += count;
+            let through = block.first_time + self.index as f64 / self.rate;
+            self.shared.through.store(through.to_bits(), Ordering::Release);
+            self.shared.observed.store(revision, Ordering::Release);
+            if block.is_last && self.index == FRAMES {
+                self.shared.ended.store(revision, Ordering::Release);
+            }
+        }
+        if written > 0 && self.shared.interrupted_at().is_finite() {
+            data.fill(T::EQUILIBRIUM);
         }
     }
 }
@@ -168,8 +231,10 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
                 revision,
                 first_time,
                 samples: [[0.0; 2]; FRAMES],
+                is_last: false,
             };
             mixer.render(&mut block.samples)?;
+            block.is_last = mixer.next_time().is_none();
             if shared.current() == revision {
                 // Only this thread pushes and it checked for a free slot before rendering.
                 ensure!(
@@ -178,15 +243,13 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
                 );
             }
         }
-        if mixer.next_time().is_none() {
-            shared.ended.store(revision, Ordering::Release);
-        }
     }
 }
 
 /// The default output device for one song. Use the same monotonic origin as the player's transport.
 pub struct Output {
     _stream: cpal::Stream,
+    origin: Instant,
     worker: Option<JoinHandle<()>>,
     sender: Option<Sender<Change>>,
     errors: Receiver<anyhow::Error>,
@@ -220,7 +283,7 @@ impl Output {
         };
         macro_rules! stream {
             ($sample:ty) => {
-                stream::<$sample>(&device, config, reader, origin, fail.clone())?
+                stream::<$sample>(&device, config, reader, origin)?
             };
         }
         let stream = match supported.sample_format() {
@@ -247,6 +310,7 @@ impl Output {
         })?;
         Ok(Self {
             _stream: stream,
+            origin,
             sender: Some(sender),
             worker: Some(worker),
             errors,
@@ -295,8 +359,11 @@ impl Output {
     ///
     /// # Errors
     ///
-    /// Returns the next reported error. Replace this output or continue in silent preview mode.
+    /// Returns [`OutputInterrupted`] when a device changes or stops delivering samples.
+    /// Other failures may be recovered by continuing in silent preview mode.
     pub fn check(&self) -> Result<()> {
+        self.shared
+            .check_progress(self.start, self.origin.elapsed().as_secs_f64())?;
         if let Ok(error) = self.errors.try_recv() {
             return Err(error);
         }
@@ -309,8 +376,7 @@ impl Output {
 
     /// Estimate the monotonic time of the audible sample. Hold the start during initial buffering.
     pub fn audible_time(&self, now: f64) -> f64 {
-        self.start
-            .map_or(now, |start| self.delay().map_or(start, |lag| (now - lag).max(start)))
+        self.shared.audible_time(self.start, now)
     }
 
     /// Estimated seconds from the start of mixing to delivery, based on callback timestamps.
@@ -321,6 +387,11 @@ impl Output {
     /// Number of callbacks that ran out of prepared samples after playback started.
     pub fn underruns(&self) -> u64 {
         self.shared.underruns.load(Ordering::Relaxed)
+    }
+
+    /// Whether the audio thread was denied real-time scheduling but can still play.
+    pub fn priority_limited(&self) -> bool {
+        self.shared.priority_limited.load(Ordering::Relaxed)
     }
 
     /// Actual sample rate requested from the system device.
@@ -344,7 +415,6 @@ fn stream<T: SizedSample + FromSample<f32>>(
     config: StreamConfig,
     mut reader: Reader,
     origin: Instant,
-    errors: Sender<anyhow::Error>,
 ) -> Result<cpal::Stream> {
     let diagnostics = reader.shared.clone();
     Ok(device.build_output_stream(
@@ -354,15 +424,7 @@ fn stream<T: SizedSample + FromSample<f32>>(
             let lead = timestamp.playback.duration_since(timestamp.callback);
             reader.fill(data, origin.elapsed().as_secs_f64() + lead.as_secs_f64());
         },
-        move |error| match error.kind() {
-            ErrorKind::DeviceChanged => {}
-            ErrorKind::Xrun => {
-                diagnostics.underruns.fetch_add(1, Ordering::Relaxed);
-            }
-            _ => {
-                let _ = errors.send(error.into());
-            }
-        },
+        move |error| diagnostics.event(error.kind(), origin.elapsed().as_secs_f64()),
         None,
     )?)
 }
@@ -372,6 +434,7 @@ mod tests {
     use super::*;
     use crate::Player;
     use crate::audio::Controls;
+    use cpal::Sample;
 
     fn reader(channels: usize) -> Reader {
         let shared = Arc::new(Shared::new(8192));
@@ -392,7 +455,8 @@ mod tests {
                 .push(Block {
                     revision,
                     first_time,
-                    samples: [frame; FRAMES]
+                    samples: [frame; FRAMES],
+                    is_last: false,
                 })
                 .is_ok()
         );
@@ -419,6 +483,86 @@ mod tests {
         reader.fill(&mut values, 2.0);
         assert_eq!(values, [0.0; 64]);
         assert_eq!(reader.shared.underruns.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_stalled_device_cannot_advance_past_the_last_delivered_sample() {
+        let mut reader = reader(2);
+        let clock = reader.shared.clone();
+        push(&clock, 1, 2.0, [0.2, -0.3]);
+        let start = Some(2.0);
+        assert_eq!(clock.audible_time(start, 2.12), 2.0);
+        reader.fill(&mut [0.0f32; 256], 2.125);
+        assert_eq!(clock.audible_time(start, 2.1328125), 2.0078125);
+        assert_eq!(clock.audible_time(start, 8.0), 2.015625);
+        assert_eq!(clock.audible_time(None, 9.0), 9.0);
+        clock.revision.store(2, Ordering::Release);
+        assert_eq!(clock.audible_time(Some(8.0), 8.5), 8.0);
+    }
+
+    #[test]
+    fn route_changes_mute_the_old_stream_and_freeze_at_the_first_interruption() {
+        for kind in [
+            ErrorKind::DeviceChanged,
+            ErrorKind::DeviceNotAvailable,
+            ErrorKind::StreamInvalidated,
+        ] {
+            let mut reader = reader(2);
+            let shared = reader.shared.clone();
+            push(&shared, 1, 1.0, [0.5, 0.5]);
+            push(&shared, 1, 1.03125, [0.5, 0.5]);
+            reader.fill(&mut [0.0f32; 256], 1.125);
+            shared.event(kind, 1.1328125);
+            shared.event(ErrorKind::DeviceNotAvailable, 1.25);
+            assert!(shared.check_progress(Some(1.0), 1.26).is_err());
+            assert_eq!(shared.audible_time(Some(1.0), 1.26), 1.0078125);
+            let mut buffer = [0u16; FRAMES * 2];
+            reader.fill(&mut buffer, 1.5);
+            assert_eq!(buffer, [u16::EQUILIBRIUM; FRAMES * 2]);
+            assert_eq!(reader.index, 128);
+            assert_eq!(shared.queue.len(), 1);
+            assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
+        }
+    }
+
+    #[test]
+    fn harmless_device_warnings_do_not_end_the_stream() {
+        let mut reader = reader(1);
+        let shared = reader.shared.clone();
+        shared.event(ErrorKind::RealtimeDenied, 0.0);
+        shared.event(ErrorKind::Xrun, 0.125);
+        assert!(shared.priority_limited.load(Ordering::Relaxed));
+        assert_eq!(shared.underruns.load(Ordering::Relaxed), 1);
+        push(&shared, 1, 0.0, [0.5, 0.5]);
+        let mut buffer = [0.0f32; FRAMES];
+        reader.fill(&mut buffer, 0.25);
+        assert_eq!(buffer, [0.5; FRAMES]);
+        assert!(shared.check_progress(Some(0.0), 0.3).is_ok());
+    }
+
+    #[test]
+    fn stuck_output_is_detected_during_startup_and_until_the_last_block_is_drained() {
+        let mut reader = reader(1);
+        let shared = reader.shared.clone();
+        let start = Some(1.0);
+        let deadline = 1.0 + STALL_LIMIT;
+        assert!(shared.check_progress(None, deadline + 1.0).is_ok());
+        assert!(shared.check_progress(start, deadline).is_ok());
+        assert!(shared.check_progress(start, deadline + 0.001).is_err());
+        push(&shared, 1, 1.0, [0.5, 0.5]);
+        let mut block = shared.queue.pop().expect("queued block");
+        block.is_last = true;
+        assert!(shared.queue.push(block).is_ok());
+        reader.fill(&mut [0.0f32; FRAMES / 2], 1.125);
+        let due = deadline + 0.125 + 0.015625;
+        assert!(shared.check_progress(start, due).is_ok());
+        assert!(shared.check_progress(start, due + 0.001).is_err());
+        reader.fill(&mut [0.0f32; FRAMES / 2], 1.140625);
+        assert!(shared.check_progress(start, 60.0).is_ok());
+        assert_eq!(shared.audible_time(start, 60.0), 1.03125);
+        assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
+        shared.revision.store(2, Ordering::Release);
+        assert!(shared.check_progress(Some(60.0), 64.0).is_err());
     }
 
     #[test]

@@ -27,6 +27,7 @@
 - **时间轴。** 拖动波形定位，`Z` 循环切换缩放倍率。按 `U` 在秒、拍、小节和帧之间切换，用左右键步进，`,` 和 `.` 每次移动一帧（1/60 秒）。按 `End` 停在结尾。依次在两处按 `L` 设置循环，再按一次取消。用 `B` 添加或移除书签，`Shift+B` 跳到下一处。
 - **速度和声音。** `R` 改变播放倍率，默认保持音高。`S` 只改音符流速。按 `M` 打开设置，调节音乐、打击音、正解音和画面偏移。画面偏移只在播放时生效，正值让画面提前。没有音乐也可拖动看谱。
 - **为不同输出保存校正。** 在设置中用“校正方案”选择全局、扬声器、有线耳机、蓝牙耳机或外接声卡。每个方案沿用全局值，直到你单独调节“画面偏移”或采用校准建议。设为 0 毫秒会保留这个值，按对应滑块右侧的 × 才会重新沿用全局值。选择方案不改变系统的声音输出。
+- **输出中断。** 播放中若系统报告设备断开或改道，播放器会暂停。设备连续 3 秒没有送出新音频也会暂停。检查输出后按空格继续，播放器会从保留的位置重新同步。打开时无法使用声卡或解码音乐仍可无声看谱，修复后可暂停再播放。
 - **只调这一张谱。** 打开谱面后按 `M`，拖动“本谱画面”，松开时保存。所选方案和本谱各可调 ±500 毫秒，按实际时间相加。例如所选方案 −20 毫秒、本谱 +35 毫秒，合计提前 15 毫秒。按右侧的 × 只清除这一难度的校正。校正不改音乐、提示音、书签、暂停定位或导出的谱面。
 - **背景。** 设置里可以开关背景视频，或调整曲绘和视频的亮度。默认亮度为 18%，设为零时停止解码。备份包含亮度，恢复时保留本机的视频开关。
 - **界面。** 用 `Tab` 和 `Shift+Tab` 移动焦点，回车确认，`Esc` 退出全屏、清除焦点或返回。循环选择时可加按 Shift 或用鼠标右键反向调整。在曲库、设置、日志、备份和转换页，Tab 会滚动到屏外的控件。按左右键调整选中值，用滚轮或上下键滚动，`Home` 和 `End` 跳到页首和页尾。语言、明暗主题、帧率上限、垂直同步、性能显示和演示图层都可以调整。
@@ -37,7 +38,7 @@
 
 在设置里切换“启动后端”，下次启动时优先尝试所选接口。箭头左侧是偏好，右侧是本次实际使用的接口。也可单次指定 `--renderer auto`、`vulkan`、`d3d12`、`metal` 或 `opengl`。接口不可用时会尝试其他后端，最后尝试软件适配器。`--software` 只尝试软件适配器。到“日志 → 当前运行环境”查看回退原因。
 
-设备失联时，播放器会暂停播放并尝试在同一窗口重建画面，保留谱面、视图和位置。收到恢复提示后按空格继续。重复中断会尝试其他后端，各项都失败才会退出。
+图形设备失联时，播放器会暂停播放并尝试在同一窗口重建画面，保留谱面、视图和位置。收到恢复提示后按空格继续。重复中断会尝试其他后端，各项都失败才会退出。
 
 打开“兼容模式”或用 `--compatibility` 启动，暂时停用背景视频、打击特效和触点轨迹。关闭兼容模式后按各自的开关恢复。桌面端的后端偏好、兼容模式和视频开关只在本机生效，恢复备份也会保留本次启动时的覆盖值。
 
@@ -102,6 +103,7 @@
 - **定位。** 拖动时间轴，或用左右键按所选单位步进。用 `,` 和 `.` 前后移动一帧，`Home` 回到开头。依次在两个位置按 `L` 设置循环，再按一次取消。按 `B` 添加或移除当前难度的书签。
 - **播放设置。** 倍速和音符流速分开调整。`M` 打开音量和同步设置，可独立调整音乐、打击音、正解音及画面校正。画面校正只在播放时移动画面，提示音、书签和暂停时的定位不受影响。`F` 切换全屏。设置里还可更改语言、主题和渲染方式。两端共用倍率选项、每项 ±500 毫秒的画面校正范围和最高 240 FPS 的帧率限制选项。帧率上限不代表设备能够达到的帧率。
 - **为不同输出保存校正。** 在“音量和同步”中用“校正方案”手动切换全局、扬声器、有线耳机、蓝牙耳机或外接声卡。切换方案不会切换系统输出。单独调整后即使设为 0 毫秒也会保留，点“沿用全局”可取消该方案的独立值。
+- **输出中断。** 浏览器报告音频挂起、输出改变或系统暂停音乐时，预览会暂停，进行中的声音校准会取消。切到后台也会暂停。回来后检查输出，再按播放。部分浏览器不会通知网页每次硬件变化。
 - **只调这一张谱。** 在“音量和同步”里用“本谱画面”调整当前难度。下方显示难度和当前方案加本谱的合计值，正值使画面提前。切换难度或重新打开会读回各自的值。“重置本谱校正”只清除当前难度的调整。校准试听与建议只针对当前方案。
 - **背景视频。** 在“预览选项”中调节背景亮度和视频开关。播放前奏、等待定位或浏览器无法播放视频时显示曲绘。关闭视频或将亮度调至零会停止解码。重新开启后按当前画面时间定位。恢复备份会取回亮度，保留本机开关。
 - **音画校准。** 在“音量和同步”里进入“音画校准”。和[桌面版](#桌面音画校准)一样，用空格或点按测试区跟随节拍声和圆点过线。试听当前值和建议值后，选“应用建议值”才会保存。使用音乐音量，静音时仍可单独做画面测试。切到后台会取消当前测试。
@@ -845,6 +847,7 @@ A [bundled fallback font](../assets/fonts/README.md) keeps the interface readabl
 - **Timeline.** Drag the waveform to seek. Press `Z` to cycle zoom levels. Use `U` to select seconds, beats, bars or frames, then step with Left and Right. Each press of `,` or `.` steps one frame (1/60 second). `End` stops at the end. Press `L` twice to set a loop and again to clear it. Press `B` to add or remove a bookmark and `Shift+B` to jump to the next one.
 - **Speed and sound.** `R` changes playback rate, keeping pitch by default. `S` only changes note scroll speed. Press `M` to adjust music, hits, timing guide and visual offset. The offset applies during playback only. Positive values advance the picture. You can still seek without music.
 - **Save adjustments for different outputs.** In Settings, cycle Calibration through Global, Speakers, Wired, Bluetooth and Interface. Each group follows Global until you adjust Visual offset or apply a calibration estimate. Setting it to 0 ms keeps an explicit zero. Choose × beside Visual offset to follow Global again. Changing profiles leaves system audio routing unchanged.
+- **Audio interruption.** Playback pauses if the system reports a lost or rerouted output, or if the output stops delivering samples for 3 seconds. Check the device and press Space to resync from the saved position. If the device or music decoder cannot start, you can still preview silently. Pause and play to retry.
 - **Adjust just one chart.** With a chart open, press `M` and drag This chart. Release to save. The profile and chart offsets each allow ±500 ms and add in real time. For example, −20 ms for the selected profile and +35 ms for the chart advance the picture by 15 ms. Choose × on the right to clear only this difficulty. Music, cues, bookmarks, paused positions and exported charts stay unchanged.
 - **Background.** In Settings, turn background video on or off or adjust the brightness of both artwork and video. The default is 18%. Zero stops decoding. Backups include brightness and preserve the local video switch on restore.
 - **Interface.** Use `Tab` and `Shift+Tab` to move focus, Enter to confirm and `Esc` to leave fullscreen, clear focus or go back. Hold Shift or right-click to cycle choices in reverse. In Library, Settings, Logs, Backups and Convert, Tab scrolls offscreen controls into view. Use Left and Right to adjust a value, the wheel or Up and Down to scroll, and `Home` or `End` to jump to the top or bottom. Settings include language, light and dark themes, frame cap, VSync, performance display and demo layers.
@@ -855,7 +858,7 @@ Pass local files or use `--demo adx` or `--demo pez` for a built-in package. Use
 
 Change Renderer in Settings to prefer an API at the next launch. The arrow points from your preference to the API in use. For one session, use `--renderer` with `auto`, `vulkan`, `d3d12`, `metal` or `opengl`. The player tries other APIs if necessary, then software adapters. `--software` restricts the search to software adapters. Logs → Environment shows why attempts failed.
 
-If the device is lost, playback pauses while the player rebuilds the display in the same window. Your chart, view and position stay in place. Press Space to resume after recovery. Repeated interruptions trigger attempts with other backends. The app exits if no option works.
+If the graphics device is lost, playback pauses while the player rebuilds the display in the same window. Your chart, view and position stay in place. Press Space to resume after recovery. Repeated interruptions trigger attempts with other backends. The app exits if no option works.
 
 Switch on Compatibility in Settings or launch with `--compatibility` to suspend video, hit effects and contacts. Turning it off restores the individual switches. Renderer, compatibility mode and video are local to this device. Restoring a backup preserves their session overrides.
 
@@ -920,6 +923,7 @@ Follow the [build instructions](development/README.md#m3-网页播放器) and ke
 - **Navigation.** Drag the timeline or use the arrow keys to move by the selected unit. Use `,` and `.` to step one frame and `Home` to return to the start. Press `L` at two positions to loop the section, then again to clear it. Press `B` to toggle a bookmark for this difficulty.
 - **Playback settings.** Adjust playback speed and note scroll speed independently. Press `M` for separate music, hit, guide and visual offset controls. Visual offset affects the playing picture only. It leaves cues, bookmarks and paused positions intact. Press `F` for fullscreen. Settings also include language, theme and renderer choices. Both players use the same speed choices, a ±500 ms range for each offset and frame caps up to 240 FPS. The cap does not guarantee that frame rate on your device.
 - **Save adjustments for different outputs.** In Mixer & sync, choose Global, Speakers, Wired, Bluetooth or Interface under Calibration. Switching profiles leaves system audio routing unchanged. A value of 0 ms stays in effect until you choose Use global to remove that profile's override.
+- **Audio interruption.** Playback pauses if the browser reports suspended audio, a change of output or a system pause. This also cancels an active sound calibration. Switching to the background pauses playback. Check the output and press Play to resume. Some browsers do not report every hardware change.
 - **Adjust just one chart.** Use This chart in Mixer & sync to adjust the current difficulty. The line below shows the difficulty and the sum of the profile and chart offsets. Positive values advance the picture. Changing levels or reopening recalls each value. Reset chart offset clears only the current difficulty. Calibration trials and estimates use only the selected profile.
 - **Background video.** Use View options to change brightness and switch video on or off. Cover art appears during pre-roll, while seeking or when video is unavailable. Turning off video or setting brightness to zero stops decoding. Turning it back on seeks to the current visual time. Restoring a backup imports brightness and keeps the local switch.
 - **Timing calibration.** Open Mixer & sync → Timing calibration. As on [desktop](#desktop-av-calibration), press Space or tap the pad to match the sound and the dots crossing the line. Compare both previews and choose Apply to save the estimate. Tones use the music volume. Watch works even when muted. Leaving the tab cancels the active trial.

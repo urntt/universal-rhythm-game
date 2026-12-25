@@ -11,6 +11,7 @@ const INITIAL = { playing: false, position: 0, at: 0, rate: 1, scroll: 1, auto: 
 export class Player {
     #client = new Client();
     #revision = 0;
+    #intent;
     #busy = false;
     #dirty = false;
     #tick = 0;
@@ -31,7 +32,13 @@ export class Player {
     constructor(prefs) {
         this.prefs = prefs;
         this.timeline = new Timeline(prefs);
-        this.mixer = new Mixer(prefs);
+        this.mixer = new Mixer(prefs, () => {
+            if (!this.#playing) return;
+            logEvent("outputLost");
+            this.suspend().catch(report);
+            notice(t("音频输出中断，已暂停。检查设备后按播放继续",
+                "Audio interrupted. Check the output, then press Play to resume."));
+        });
         this.createPainter();
         new ResizeObserver(() => this.invalidate()).observe($("graphics"));
         new ResizeObserver(() => this.invalidate()).observe($("wave"));
@@ -82,7 +89,7 @@ export class Player {
         this.#busy = true;
         $("loading").hidden = false;
         try {
-            if (this.state.playing) await this.control("pause");
+            await this.suspend();
             ++this.#revision;
             const { info, media } = await this.#read(operation, data, source);
             this.#song++;
@@ -183,15 +190,33 @@ export class Player {
         this.invalidate();
     }
 
+    get #playing() {
+        return this.#intent?.pending ?? this.state.playing;
+    }
+
+    async suspend() {
+        if (this.#playing) await this.control("pause");
+    }
+
     async control(command, a = 0, b = 0) {
         if (!this.info) return;
         const moving = ["seek", "seconds", "beats", "measures", "frames", "pause", "play", "rate", "loop", "clearLoop"];
-        if (command === "play") this.mixer.unlock();
-        if (command === "pause") this.mixer.pause();
+        // Pause must also supersede a pending play (or seek) before the worker has replied.
+        // Keep the token after settlement so even an out-of-order reply stays obsolete.
+        const transport = command === "play" || command === "pause";
+        if (transport) this.#intent = { pending: command === "play" };
+        const intent = this.#intent;
         const generation = this.#song;
         ++this.#revision;
-        const state = await this.#client.call("control", { command, now: clock(), a, b });
-        if (generation !== this.#song) return;
+        let state;
+        try {
+            if (command === "play") this.mixer.unlock();
+            if (command === "pause") this.mixer.pause();
+            state = await this.#client.call("control", { command, now: clock(), a, b });
+        } finally {
+            if (transport) intent.pending = undefined;
+        }
+        if (generation !== this.#song || intent !== this.#intent) return;
         this.state = { ...state, at: state.position };
         if (command === "auto") this.mixer.cancel();
         this.mixer.sync(state, moving.includes(command));
@@ -207,7 +232,7 @@ export class Player {
     }
 
     async toggle() {
-        await this.control(this.state.playing ? "pause" : "play");
+        await this.control(this.#playing ? "pause" : "play");
         this.reveal();
     }
 
