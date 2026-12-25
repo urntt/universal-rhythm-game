@@ -1,6 +1,7 @@
 //! Web Worker entry points. Keep the parsed chart, renderer and timeline on the Rust side.
 
 mod backups;
+mod diagnostics;
 
 use std::io::Cursor;
 

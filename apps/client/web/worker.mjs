@@ -1,8 +1,11 @@
-import init, { WebArchive, WebDocument, assessCalibration, bookmarkTolerance } from "./pkg/urg_client.js";
+import init, {
+    WebArchive, WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logOptions,
+} from "./pkg/urg_client.js";
 import { Archives } from "./archives.mjs";
 
 const archives = new Archives();
 
+let logs;
 let player;
 let source;
 let ready;
@@ -33,6 +36,23 @@ function read({ files, format, level, restore = false }, catalog = false) {
 function run(request) {
     const { type, field, id, settings, now, size, audible, command, a, b } = request;
     switch (type) {
+        case "logOptions":
+            return [JSON.parse(logOptions())];
+        case "logStart":
+            logs?.free();
+            logs = WebLogs.empty();
+            return [null];
+        case "logBatch":
+            logs.append(JSON.stringify(request.records));
+            return [null];
+        case "logSearch":
+            return [JSON.parse(logs.search(JSON.stringify(request.filter)))];
+        case "logPage":
+            return [JSON.parse(logs.page(request.offset))];
+        case "logText":
+            return [logs.text(request.all)];
+        case "logReport":
+            return [logs.report(now, request.renderer, JSON.stringify(request.draft))];
         case "calibrate":
             return [JSON.parse(assessCalibration(
                 JSON.stringify(request.sound ?? {}), JSON.stringify(request.sight ?? {}),
@@ -121,10 +141,12 @@ self.onmessage = async ({ data }) => {
         self.postMessage({ serial, unavailable: true });
         return;
     }
+    // Do not start the chart engine solely to log a visit to the library shell.
+    const recording = data.requestLogOptions ? JSON.parse(logOptions()) : undefined;
     try {
         const [value, transfer = []] = await run(data);
-        self.postMessage({ serial, value }, transfer);
+        self.postMessage({ serial, value, recording }, transfer);
     } catch (error) {
-        self.postMessage({ serial, error: error.message || String(error) });
+        self.postMessage({ serial, error: error.message || String(error), recording });
     }
 };

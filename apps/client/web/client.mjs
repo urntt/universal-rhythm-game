@@ -1,5 +1,6 @@
 import { t } from "./ui.mjs";
 import options from "./options.mjs";
+import { journal } from "./journal.mjs";
 
 function unavailable() {
     return Error(t("无法启动谱面引擎，请在设置中下载离线模块后重试。",
@@ -16,6 +17,7 @@ export class Client {
     #start() {
         this.#worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
         this.#worker.onmessage = ({ data }) => {
+            if (data.recording) journal.configure(data.recording);
             const request = this.#waiting.get(data.serial);
             if (!request) return;
             this.#waiting.delete(data.serial);
@@ -32,7 +34,7 @@ export class Client {
         return new Promise((resolve, reject) => {
             if (!this.#worker) this.#start();
             const serial = ++this.#serial;
-            this.#worker.postMessage({ ...params, type, serial }, transfer);
+            this.#worker.postMessage({ ...params, type, serial, requestLogOptions: !journal.options }, transfer);
             this.#waiting.set(serial, { resolve, reject });
         });
     }

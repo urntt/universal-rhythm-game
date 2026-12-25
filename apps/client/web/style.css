@@ -606,3 +606,28 @@ button.trial-pad:active { border-color: var(--accent); }
 .pulse-lane::before { content: ""; width: 2px; height: 100%; background: var(--sub); }
 .pulse-target { width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--fg); }
 .pulse-dot { background: var(--accent); border-radius: 50%; width: 22px; height: 22px; }
+
+/* Local diagnostics */
+dialog.log-view { width: min(690px, 94vw); }
+.log-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.log-actions > * { flex: 1 1 auto; min-width: 0; }
+#panelContent .log-actions button { height: auto; min-height: 42px; white-space: normal; }
+.log-controls { display: grid; gap: 8px; }
+#panelContent .log-controls .row { border: none; padding: 0; gap: 8px; font-size: 13px; }
+.log-controls input[type=datetime-local] {
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 7px;
+    font-size: 13px;
+}
+.log-controls input, .log-controls select { min-width: 0; flex: 1; max-width: 100%; }
+.log-output, .log-note { min-width: 0; width: 100%; resize: vertical; }
+.log-output { height: clamp(150px, 23dvh, 320px); font: 13px/1.55 "Cascadia Mono", Consolas, monospace; }
+.log-view .log-output:only-of-type:nth-child(2) { height: min(44dvh, 460px); }
+.log-note { min-height: 108px; }
+@media (max-width: 610px) {
+    .log-controls .log-actions label { flex-basis: 100%; }
+    .log-controls .log-actions label span { min-width: 54px; }
+    .log-view #panelContent { padding-inline: 14px; }
+}

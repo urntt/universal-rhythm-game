@@ -1,4 +1,5 @@
 // Local backup and restore. A new worker is created for each dialog and released with the dialog.
+import { logEvent } from "./journal.mjs";
 import { Transfer } from "./transfer.mjs";
 import { Conflict } from "./database.mjs";
 import { applySettings } from "./settings.mjs";
@@ -98,6 +99,7 @@ export async function backups(player, library, refresh) {
             if (closed()) return;
             confirming = false;
             status.className = "backup-warning";
+            logEvent("backupFailed");
             const reason = error.name === "QuotaExceededError" ?
                 t("存储空间不足，请检查站点额度", "Storage full. Check site storage.") : failure;
             status.textContent = error instanceof Conflict ? error.message : reason ?? error.message;
@@ -205,6 +207,7 @@ export async function backups(player, library, refresh) {
             if (closed()) return;
             release();
             downloadUrl = URL.createObjectURL(blob);
+            logEvent("backupReady");
             success = t("备份已生成，请下载并妥善保存。", "Backup ready. Download and keep it safe.") + " " + size(blob.size);
         }, t("未生成备份。请检查空间和原件，重新打开备份页。", "Check space and originals, then reopen Backups."));
     }
@@ -213,6 +216,7 @@ export async function backups(player, library, refresh) {
         if (!confirming) return;
         return run(t("正在校验并恢复…", "Checking and restoring…"), async () => {
             const restored = await flow.restore(selected, progress);
+            logEvent("restored");
             confirming = false;
             chain = null;
             summary = undefined;
@@ -297,6 +301,7 @@ export async function backups(player, library, refresh) {
         if (!files.length) return;
         return run(t("正在检查备份链…", "Inspecting backup chain…"), async () => {
             chain = await flow.inspect(files);
+            logEvent("inspected");
             Object.assign(selected, chain.categories, { settings: false });
             await preview();
         }, t("无法读取。请选择同一份完整备份和全部后续增量。", "Check the full backup and all increments."));

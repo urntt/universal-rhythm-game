@@ -1,3 +1,4 @@
+import { logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { createPainter } from "./draw.mjs";
 import { Mixer } from "./media.mjs";
@@ -41,9 +42,12 @@ export class Player {
             event.preventDefault();
             this.prefs.compatibility = true;
             this.createPainter();
+            logEvent("deviceLost");
             notice(t("图形设备已断开，已切换到兼容模式", "Graphics device lost. Using compatibility mode."));
         });
+        logEvent("rendererReady");
         if (!this.prefs.compatibility && this.#painter.name !== "WebGL 2") {
+            logEvent("fallback");
             notice(t("WebGL 2 不可用，已切换到兼容模式", "WebGL 2 unavailable. Using compatibility mode."));
         }
         this.invalidate();
@@ -96,7 +100,10 @@ export class Player {
             if (Number.isFinite(at)) await this.control("seek", at);
             this.details();
             await this.onopen?.();
+            logEvent("loaded");
+            if (info.mapping) logEvent("approximation");
         } catch (error) {
+            logEvent("loadFailed");
             if (this.info) $("chart").value = this.info.id;
             throw error;
         } finally {
@@ -138,6 +145,8 @@ export class Player {
             const { info } = await this.#client.call("layout", { field, settings: { strategy } });
             this.info = info;
             this.timeline.info = info;
+            logEvent("layout");
+            if (info.mapping) logEvent("approximation");
             this.mixer.cancel();
             this.details();
         } finally {
@@ -182,6 +191,12 @@ export class Player {
         this.state = { ...state, at: state.position };
         if (command === "auto") this.mixer.cancel();
         this.mixer.sync(state, moving.includes(command));
+        if (!this.#busy) {
+            if (command === "play" || command === "pause") logEvent(command);
+            else if (command === "rate") logEvent("speed");
+            else if (command === "loop" || command === "clearLoop") logEvent("loop");
+            else if (moving.includes(command)) logEvent("seek");
+        }
         this.controls();
         this.invalidate();
         return state;

@@ -1,3 +1,4 @@
+import { logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { $, button, clock, el, panel, t, tip } from "./ui.mjs";
 
@@ -104,6 +105,7 @@ export async function calibration(player, set, back) {
                 "Estimates the visual offset relative to sound. Hardware latency is unknown.")));
             items.push(button(t("应用建议值 ", "Apply ") + ms(estimate), () => {
                 set("offset", estimate);
+                logEvent("calibrated");
                 mixer();
             }, "", "primary"));
         }

@@ -17,7 +17,7 @@ SHELL = (
     "index.html", "manifest.webmanifest", "icon.svg", "style.css", "app.mjs", "ui.mjs",
     "library.mjs", "client.mjs", "settings.mjs", "player.mjs", "draw.mjs", "timeline.mjs",
     "media.mjs", "offline.mjs", "database.mjs", "originals.mjs", "catalog.mjs", "transfer.mjs", "backups.mjs",
-    "calibration.mjs",
+    "calibration.mjs", "journal.mjs", "diagnostics.mjs",
 )
 CONVERTER = ("convert.mjs", "results.mjs")
 WASM = ("urg_client_bg.wasm", "urg_client.js")

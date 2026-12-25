@@ -1,4 +1,5 @@
 // Keep original bytes after explicit collection. Temporary previews retain only the verified inventory.
+import { logEvent } from "./journal.mjs";
 import { $, act, button, choice, el, notice, report, t } from "./ui.mjs";
 import { official } from "./official.mjs";
 import { Client, localFiles } from "./client.mjs";
@@ -59,9 +60,11 @@ export class Library {
             const data = await db.snapshot();
             this.#records = new Map(data.entries.map((entry) => [entry.card.id, entry]));
             this.#legacy = new Map(data.legacy.map((entry) => [entry.key, entry]));
+            logEvent("libraryReady");
             this.#available = true;
         } catch (error) {
             this.#available = false;
+            logEvent("libraryUnavailable");
             report(error);
         }
     }
@@ -69,7 +72,7 @@ export class Library {
     #queue(task) {
         const call = this.#save.then(task);
         // Fail the originating action, but a failed save must not block all future actions.
-        this.#save = call.catch(() => {});
+        this.#save = call.catch(() => logEvent("storageFailed"));
         return call;
     }
 
@@ -125,6 +128,7 @@ export class Library {
             apply(this.#records.get(seed.card.id) ?? seed);
         if (legacy) this.#legacy.delete(legacy.key);
         this.#records.set(entry.card.id, entry);
+        logEvent("libraryUpdated");
         return entry;
     }
 

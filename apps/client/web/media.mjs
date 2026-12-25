@@ -1,3 +1,4 @@
+import { logEvent } from "./journal.mjs";
 import { $, notice, t } from "./ui.mjs";
 
 const music = $("music");
@@ -156,6 +157,7 @@ export class Mixer {
                 this.#muted.add(target);
                 if (target !== music) target.hidden = true;
                 if (target === illustration) cover.src = "./icon.svg";
+                logEvent("mediaSkipped");
                 notice(t("媒体解码失败，继续看谱。", "Unsupported media. Preview continues. ") + info.media[key]);
             };
             if (target === music) {
@@ -180,7 +182,10 @@ export class Mixer {
             }
             target.src = url;
         }
-        if (!media.music) notice(t("找不到音乐，已启用无声预览", "Music unavailable. Silent preview enabled."));
+        if (!media.music) {
+            logEvent("mediaSkipped");
+            notice(t("找不到音乐，已启用无声预览", "Music unavailable. Silent preview enabled."));
+        }
     }
 
     audible() {
@@ -224,6 +229,7 @@ export class Mixer {
             track.play().catch((error) => {
                 if (generation !== this.#generation || error.name === "AbortError") return;
                 this.#muted.add(track);
+                logEvent("mediaSkipped");
                 notice(t("媒体无法播放，继续无声预览", "Playback unavailable. Silent preview enabled."));
             });
         }

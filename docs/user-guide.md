@@ -71,6 +71,14 @@
 - **从旧版升级。** 若提示数据库正被占用，请关闭旧版标签页后刷新。首次读取会迁移旧设置，打开旧谱包时会校验原件后迁移收藏、所选难度和书签。旧临时预览没有完整的文件信息，请按原顺序重选同一组文件。
 - **离线。** 在 HTTPS 或本机地址打开“设置 → 离线使用”，按需下载播放器、转换工具或含许可文件的完整应用。两套《Unary》需要单独下载。等界面显示已就绪再断网。浏览器可能回收缓存，请另行保管原始谱包。
 
+### 网页日志和诊断
+
+打开“设置 → 日志与诊断”。日志内容使用英文。首次使用播放器模块后，浏览器按当前级别把事件时间与代码存入独立的 IndexedDB。离线使用前需下载播放器模块。日志和记录策略不随曲库备份迁移。
+
+1. 输入关键词或选择级别、模块与本地起止时间，点“筛选”。包括更严重的事件，不含截止时间。画面按 UTC 从新到旧排列，点“刷新日志”读取最新记录。“导出筛选结果”和“导出全部”按时间正序提供文本预览、复制及下载。
+2. 点“生成诊断报告”。可补充问题描述、复现步骤，选择是否附上运行环境与最近 500 条匹配日志。检查脱敏后的预览，必要时点“修改内容”。导出仅生成本地文本，分享前请自行复核。
+3. 在“日志设置”里调整记录级别、保留时间和容量，点“应用设置”。默认最多 14 天、100 MB，降低上限时会清理超出的旧日志。关闭记录保留已有内容，清除运行日志需再次确认。存储不可用时，记录默认关闭，手动开启只对本次页面有效。
+
 ### 网页离线备份
 
 1. 打开“设置 → 离线备份”。选择曲库、谱包原件、偏好设置中的一项或多项，点“新建备份”，再点“下载 ZIP”。备份未加密，可在桌面端和网页端互用。只导出已保存的原件。旧版记录无法迁移时，面板会显示未导出的条数，原记录仍留在此浏览器。
@@ -837,6 +845,14 @@ Follow the [build instructions](development/README.md#m3-网页播放器) and ke
 - **Favorites and storage.** Use the heart to keep original files in this browser. Removing a favorite keeps the copy. Clearing recents requires confirmation and preserves favorites, retained originals and bookmarks. Settings and the index use IndexedDB. Files use OPFS where the required write API is available, with IndexedDB as the fallback. If storage fills up, back up important files and check site permissions before retrying.
 - **Upgrading.** If an older tab blocks the database upgrade, close it and reload. Settings migrate on first read. Opening an old package verifies its files and migrates favorites, difficulty selection and bookmarks. Older temporary previews lack a full inventory. Reselect the same files in their original order.
 - **Offline.** On HTTPS or localhost, go to Settings → Offline use and download the player, conversion tools or the full app with notices. Download both Unary packages separately. Wait for Ready before disconnecting. Browsers may evict cached data, so keep your originals.
+
+### Browser logs and diagnostics
+
+Open Settings → Logs & diagnostics. Log messages are in English. Once the player module loads, the browser stores event times and codes in a separate IndexedDB according to your log level. Download the player module before going offline. Library backups omit logs and recording preferences.
+
+1. Enter search text or select severity, module and local start and end times. Choose Filter. This includes more severe events and excludes the end time. The viewer shows UTC, newest first. Use Refresh logs to get newer entries. Export matches and Export all provide chronological text for preview, copying or download.
+2. Choose Create report. Add an optional description and steps to reproduce. Choose whether to attach runtime information and up to 500 recent matching events. Check the redacted preview and use Edit report to revise it. Export stays local. Review the text before sharing.
+3. In Log settings choose the level, retention time and capacity, then Apply settings. The defaults are 14 days and 100 MB. Lower limits prune older events. Off keeps existing logs. Clearing requires confirmation. If storage is unavailable, logging defaults to Off and enabling it only affects the current page.
 
 ### Browser offline backups
 

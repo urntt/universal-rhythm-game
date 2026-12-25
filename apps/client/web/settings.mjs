@@ -1,7 +1,9 @@
+import { logEvent } from "./journal.mjs";
 import { $, act, button, choice, el, format, notice, panel, row, slider, t, toggle, translate } from "./ui.mjs";
 import options from "./options.mjs";
 import * as db from "./database.mjs";
 import { calibration } from "./calibration.mjs";
+import { diagnostics } from "./diagnostics.mjs";
 
 const KEY = "urg.preferences.1";
 const defaults = {
@@ -51,6 +53,7 @@ export async function loadPreferences() {
         baseline = preferences(stored.data);
     } catch {
         baseline = preferences();
+        logEvent("settingsUnavailable");
         notice(t("本次设置仅在当前页面有效", "Settings are temporary for this session."));
     }
     return { ...baseline };
@@ -80,7 +83,10 @@ export function save(prefs) {
             writing = false;
         }
     });
-    writes.catch(() => notice(t("无法保存设置，请检查存储空间和权限", "Cannot save settings. Check browser storage.")));
+    writes.catch(() => {
+        logEvent("settingsFailed");
+        notice(t("无法保存设置，请检查存储空间和权限", "Cannot save settings. Check browser storage."));
+    });
 }
 
 export function flushSettings() {
@@ -184,6 +190,7 @@ export function panels(player, refresh, offline, backups) {
         button(t("预览选项", "View options"), display, "sliders"),
         button(t("音量和同步", "Mixer & sync"), audio, "volume"),
         button(t("快捷键", "Shortcuts"), shortcuts, "keys"),
+        button(t("日志与诊断", "Logs & diagnostics"), () => diagnostics(player), "pulse"),
         button(t("离线备份", "Offline backups"), backups, "save"),
         button(t("离线使用", "Offline use"), offline, "save"),
     ]);

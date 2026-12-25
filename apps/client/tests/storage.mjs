@@ -1,6 +1,7 @@
 // Browser-only integration tests. The loopback server mounts this file beside the static distribution.
 import { $, el } from "./ui.mjs";
 import { Library } from "./library.mjs";
+import { Journal, journal, openJournal } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { available, digest, original, reopen, retain } from "./originals.mjs";
 import { Transfer } from "./transfer.mjs";
@@ -111,6 +112,48 @@ async function damagedChecks() {
     check(!await db.publish(file.hash, corrupt, corrupt), "Stale repair cannot replace the verified copy");
 }
 
+async function diagnosticChecks() {
+    const name = "urg-storage-test-" + crypto.randomUUID();
+    const start = Date.now();
+    let now = start;
+    const first = new Journal(() => openJournal(name), () => now);
+    const other = new Journal(() => openJournal(name), () => now);
+    const options = { ...journal.options, recordBytes: 300000 };
+    const defaults = options.defaults;
+    first.record("started");
+    first.configure(options);
+    other.configure(options);
+    await first.read();
+    check(!first.temporary && !other.temporary, "Dedicated log store available");
+    first.record("play");
+    first.record("mediaSkipped");
+    other.record("loaded");
+    other.record("arbitrary text");
+    await Promise.all([first.read(), other.read()]);
+    const entries = (await first.read()).records;
+    check(entries.length === 3 && entries.every((r) => r.at === now),
+        "Two writers share one millisecond without storing unknown or debug events");
+    const off = { ...defaults, level: null };
+    await first.save(off);
+    other.record("actionFailed");
+    const disabled = await other.read();
+    check(disabled.records.length === 3 && disabled.policy.level === null, "Other tabs honor disabled logging");
+    const stale = await other.save({ ...defaults, days: 1 }, defaults);
+    check(stale.conflict && stale.policy.level === null, "Stale settings cannot silently turn logs back on");
+    await first.save({ ...defaults, capacity: 1, days: 1 }, off);
+    now++;
+    other.record("loaded");
+    other.record("restored");
+    const latest = await other.read();
+    check(latest.records.length === 3 && latest.records[2].event === "restored", "Capacity prunes oldest events");
+    now = start + options.dayMs;
+    check((await first.read()).records.length === 3, "Age cutoff includes its boundary");
+    now++;
+    check((await first.read()).records.length === 2, "Retention removes records beyond the limit");
+    await first.clear();
+    check(!(await other.read()).records.length, "Clearing a test log is visible across connections");
+}
+
 async function run() {
     if (location.hostname !== "127.0.0.1") throw Error("Loopback only");
     if (localStorage.getItem("urg.preferences.1") !== null) throw Error("Existing settings. Restart the test server.");
@@ -204,6 +247,7 @@ async function run() {
     client.dispose();
     await backupChecks(library, saved, id);
     await damagedChecks();
+    await diagnosticChecks();
 }
 
 $("run").onclick = async () => {

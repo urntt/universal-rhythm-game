@@ -1,3 +1,5 @@
+import { logEvent } from "./journal.mjs";
+
 const icons = {
     disc: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M6 11a6 6 0 0 1 5-5",
     library: "M3 4v16 M7 4v16 M12 5v15 M16 4l5 15",
@@ -89,6 +91,7 @@ export function notice(text, duration = 4200) {
 }
 
 export function report(error) {
+    logEvent("actionFailed");
     notice(t("操作未完成。", "Could not complete this action. ") + error.message, 7200);
 }
 

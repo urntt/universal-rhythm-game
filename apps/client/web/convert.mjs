@@ -1,4 +1,5 @@
 // Conversion owns a separate worker. A cancelled job can never dispose the live player.
+import { logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { example } from "./library.mjs";
 import { conversion, describe, fileSize, safeTitle } from "./model.mjs";
@@ -53,6 +54,7 @@ async function run(label, work, destination) {
         await work();
     } catch (error) {
         failure = error.message;
+        logEvent("conversionFailed");
     } finally {
         busy = undefined;
         repaint();
@@ -146,8 +148,10 @@ function execute() {
             && !(Number(options.lane_width) > 0)) throw Error(t("轨道宽度必须大于零", "Lane width must be positive"));
         const { to, chart, target, options: rules, keepSource, pezFormat } = conversion(options);
         const settings = { to, chart, field: target, options: rules, keep_source: keepSource, pez_format: pezFormat };
+        logEvent("conversionStarted");
         const output = await worker.call("write", { settings });
         const name = safeTitle(checked.info.title || source.name) + "." + (suffix[to] ?? to);
+        logEvent("converted");
         result = { ...output, file: { name, format: output.format, files: [{ name, data: output.data }] } };
     }, "converted");
 }

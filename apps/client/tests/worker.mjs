@@ -44,6 +44,7 @@ async function exercise(offline = false) {
             await assert.rejects(call("open", { files }), /offline/);
             return;
         }
+        await diagnostics(call);
         await calibration(call);
         const { info, media } = await call("open", { files, id: "remaster" });
         assert.equal(info.sounds.length, 1111);
@@ -101,6 +102,42 @@ async function exercise(offline = false) {
     } finally {
         await thread.terminate();
     }
+}
+
+async function diagnostics(call) {
+    const rules = await call("logOptions");
+    assert.equal(rules.defaults.level, "info");
+    assert.equal(rules.defaults.days, 14);
+    assert.ok(rules.events.some((e) => e.name === "mediaSkipped" && e.level === "warn"));
+    await call("logStart");
+    const count = rules.maxAttached + 1;
+    const records = Array.from({ length: count }, (_, index) => ({ at: index, event: "loaded" }));
+    await call("logBatch", { records: [...records, { at: 50, event: "actionFailed" }] });
+    for (const bad of [{ event: "custom" }, { event: "loaded", text: "private" }, { event: "loaded", at: -1 }]) {
+        await assert.rejects(call("logBatch", { records: [{ at: 22, ...bad }] }));
+    }
+    const filter = { modules: ["player"], text: "PREVIEW", level: "info" };
+    const page = await call("logSearch", { filter });
+    assert.equal(page.count, count);
+    assert.equal(page.total, count + 1);
+    assert.equal(page.text.trim().split("\n").length, rules.page);
+    const next = await call("logPage", { offset: rules.page });
+    assert.equal(next.offset, rules.page);
+    assert.notEqual(next.text, page.text);
+    assert.doesNotMatch(await call("logText"), /Action failed/);
+    assert.match(await call("logText", { all: true }), /Action failed/);
+    const draft = { description: "mail test@example.com", steps: "token='demo value'", log: true, environment: true };
+    const details = { now: 1000, renderer: "WebGL 2", draft };
+    const result = await call("logReport", details);
+    assert.match(result, /platform: web/);
+    assert.match(result, /renderer: WebGl2/);
+    assert.doesNotMatch(result, /example.com|demo value|Action failed/);
+    assert.equal(result.match(/Preview loaded/g).length, rules.maxAttached);
+    const trimmed = await call("logReport", { ...details, draft: {} });
+    assert.doesNotMatch(trimmed, /\[log\]|\[environment\]|\[description\]|\[steps\]/);
+    await assert.rejects(call("logReport", { ...details, draft: { steps: "a".repeat(rules.maxText + 1) } }));
+    await call("logStart");
+    assert.equal((await call("logSearch", { filter: {} })).count, 0);
 }
 
 async function calibration(call) {

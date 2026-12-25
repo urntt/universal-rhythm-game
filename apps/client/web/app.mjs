@@ -1,3 +1,4 @@
+import { logEvent } from "./journal.mjs";
 import { backups } from "./backups.mjs";
 import { localFiles } from "./client.mjs";
 import { example, Library } from "./library.mjs";
@@ -6,6 +7,7 @@ import { Player } from "./player.mjs";
 import { appearance, loadPreferences, panels, playbackControls } from "./settings.mjs";
 import { $, act, button, el, icon, notice, report, t, tip } from "./ui.mjs";
 
+logEvent("started");
 const prefs = await loadPreferences();
 for (const node of document.querySelectorAll("[data-icon]")) icon(node, node.dataset.icon);
 appearance(prefs);
