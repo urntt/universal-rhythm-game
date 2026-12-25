@@ -60,7 +60,7 @@ python -B tools/check_rust_packages.py --bundle urg-rust.tar.gz
 
 ## M3 桌面播放器
 
-在仓库根目录构建。已在 Windows x86_64 的干净副本上用 Rust 1.101.0 验证。Linux 上需安装 ALSA 开发包（Ubuntu 为 `libasound2-dev`）、系统字体和可用的图形驱动。X11 窗口还需要 `libxkbcommon-x11.so.0`（Ubuntu 为 `libxkbcommon-x11-0`），仅在离屏渲染时无需 X11。Linux 文件选择使用 XDG Desktop Portal。构建后直接运行 Cargo 输出目录的 `debug/urg-player`（Windows 上为 `debug/urg-player.exe`）。
+在仓库根目录构建。已在 Windows x86_64 的干净副本上用 Rust 1.101.0 验证。Linux 上需安装 ALSA 开发包（Ubuntu 为 `libasound2-dev`）和可用的图形驱动。X11 窗口还需要 `libxkbcommon-x11.so.0`（Ubuntu 为 `libxkbcommon-x11-0`），仅在离屏渲染时无需 X11。Linux 文件选择使用 XDG Desktop Portal。构建后直接运行 Cargo 输出目录的 `debug/urg-player`（Windows 上为 `debug/urg-player.exe`）。
 
 ```sh
 cargo build --locked -p urg-client --features desktop --bin urg-player
@@ -79,7 +79,7 @@ cargo run --locked -p urg-client --features desktop --bin urg-player -- --safe-m
 
 最后七条命令分别渲染播放器、转换检查页、设置页、离线备份页、音画校准页、日志页和安全模式设置页，只向新路径写入 PNG，不打开窗口和声卡。设置页示例只读 `profile/settings.json`，不存在时采用默认值。其他六张快照不接触本机设置。快照中的备份按钮禁用。日志快照只在显式指定配置目录时查阅已有的 `diagnostics.sqlite3`。`--calibrate` 只打开校准页，测试需手动启动。省略 `--snapshot` 及文件名即可打开窗口。`--renderer` 可指定首选后端，`--compatibility` 暂停视频、打击特效和触点轨迹。`--software` 只尝试系统软件适配器。后端不可用时，截图会在标准错误中给出回退原因，成功时在标准输出给出实际接口和设备类别。参数和操作见[用户手册](../user-guide.md#m3-桌面播放器原型)。
 
-背景视频使用可选的 FFmpeg 程序，可通过 `URG_FFMPEG` 指定绝对路径。没有安装时仍可构建，预览使用曲绘。用 `--no-video` 单次禁用，`--software` 也会关闭硬件视频解码。下列测试需要系统字体、软件适配器及带 libx264rgb 和 libvpx-vp9 编码器的 FFmpeg。已在 Windows DX12 软件设备和 FFmpeg 9.0.2 上用干净副本验证，窗口呈现测试在 Windows 和 Linux 上还需要显示环境。Linux CI 使用 Xvfb、Mesa 的 Vulkan 驱动及 FFmpeg。测试会临时合成视频，检查拖动前后的帧号、纹理复用、着色器、曲绘、文字、像素回读、视图切换和四种垂直同步模式。窗口呈现测试创建隐藏窗口，不打开声卡。
+背景视频使用可选的 FFmpeg 程序，可通过 `URG_FFMPEG` 指定绝对路径。没有安装时仍可构建，预览使用曲绘。用 `--no-video` 单次禁用，`--software` 也会关闭硬件视频解码。下列测试需要软件适配器及带 libx264rgb 和 libvpx-vp9 编码器的 FFmpeg。已在 Windows DX12 软件设备和 FFmpeg 9.0.2 上用干净副本验证，窗口呈现测试在 Windows 和 Linux 上还需要显示环境。Linux CI 使用 Xvfb、Mesa 的 Vulkan 驱动及 FFmpeg。测试会临时合成视频，检查拖动前后的帧号、纹理复用、着色器、曲绘、文字、像素回读、视图切换和四种垂直同步模式。窗口呈现测试创建隐藏窗口，不打开声卡。
 
 ```sh
 cargo nextest run --locked -p urg-client --features desktop --bin urg-player --run-ignored only
@@ -148,6 +148,17 @@ node apps/client/tests/parity.mjs dist/player/pkg target/debug/urg
 python -B apps/client/tests/storage_server.py dist/player
 python -B apps/client/tests/storage_server.py dist/player --video
 ```
+
+## 更新界面字体子集
+
+普通构建直接使用[内置字体](../../assets/fonts/README.md)。界面文字增加后若 `test_build_web.py` 报告缺字，在仓库根目录准备[指定版本的 Noto Sans SC](../../assets/fonts/README.md#来源与修改)，保存为 `NotoSansSC.ttf`。只有重新生成时需要 fontTools 和 Brotli。以下命令已在 Windows x86_64 干净副本用 Python 3.14.3、fontTools 4.63.0、Brotli 1.2.0 验证。
+
+```sh
+python -B tools/player_font.py NotoSansSC.ttf
+python -B tools/player_font.py NotoSansSC.ttf --output dist/fonts
+```
+
+第一条命令逐字节核对现有 TTF、WOFF2 和 `coverage.json`，字表改变时预期会报告差异。第二条命令在新目录中生成三份文件。核对变动后，将这三份文件一起更新到 `assets/fonts/`，再运行第一条命令、播放器打包测试和桌面排版测试。不要提交原始大字体。变更上游版本时同步检查摘要、授权和署名。
 
 ## 网页转换示例
 

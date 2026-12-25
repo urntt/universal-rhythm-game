@@ -37,7 +37,7 @@
 - [网页小屏验收](development/m3-review.md#网页播放器实测)已修复进度条和播放按钮超出视口、映射报告入口被盖住与判定文字重叠。两种语言共 384 组布局通过，仍需手机真机复核。
 - `--safe-mode` 可临时停用图形特性、试调设置及当场切换后端，保护原有偏好。已接入[启动阶段记录](development/m3-review.md#桌面设置保存)与故障后提示。[滑条采样基准](development/m3-review.md#滑条采样与转换耗时)已验证线性遍历并核对全部原生帧输出。
 - 滑条、Hold 和 Touch Hold 已按绝对结束时间绘制，同拍的星星头和滑条结尾同时判定。分段滑条的判定、演示、触摸回放和转换已采用[逐段时值](rfcs/0004-player.md#连接滑条的时间和路径)。超长轨迹已覆盖[每条 256 个 Drag 上限](compatibility/conversion.md)、扇形终点和 RPE 导出回读。极短轨迹舍入后保持原起止范围和终点 Flick 方向。桌面端已分别显示起止时间的最大偏移、位次和假音符变化。[安装自检](development/m3-review.md#安装自检)已覆盖六个难度和两套谱包的成品素材。设备分组、触摸区域、单谱面校准及物理延迟实测仍待推进。
-- [桌面离线包](development/README.md#桌面离线包)已验证 Windows x64、macOS ARM64、WSL Ubuntu x64 的本机构建、解包自检与渲染。CI 核对六份依赖清单，不创建发布。macOS 只做本机 ad hoc 签名。Linux 缺少中文字形时，转换截图有方框，下一步补离线字体回退与验收。
+- [桌面离线包](development/README.md#桌面离线包)已验证 Windows x64、macOS ARM64、WSL Ubuntu x64 的本机构建、解包自检与渲染。CI 核对六份依赖清单，不创建发布。macOS 只做本机 ad hoc 签名。已补[内置界面字体](development/m3-review.md#界面字体)，在无中文系统字体的 Linux 上重验转换截图。新增界面文字时按[开发指南](development/README.md#更新界面字体子集)核对字表。下一步做单谱面偏移与设备校准的隔离。
 
 ## 当前状态
 

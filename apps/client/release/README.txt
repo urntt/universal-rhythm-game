@@ -7,7 +7,7 @@ Universal Rhythm Game · 桌面播放器
 
 打开曲库即可离线试听 urntt 的《Unary》。也可拖入自己的谱包，或用转换页预览和导出。
 音频和曲绘随播放器提供。背景视频可选，需另行安装 FFmpeg，本包不含 FFmpeg。
-Linux 版需要与构建环境兼容的 glibc、ALSA、X11 环境及 libxkbcommon-x11、系统字体和图形驱动。
+Linux 版需要与构建环境兼容的 glibc、ALSA、桌面环境和图形驱动。使用 X11 时还需要 libxkbcommon-x11。
 选择本地文件还需可用的桌面门户。
 
 在终端运行 urg-player --self-check 可核对内置音频、谱面、画面数据和转换结果。
@@ -16,6 +16,7 @@ macOS 的可执行文件在应用包的 Contents/MacOS 内，资源在 Contents/
 
 SOURCES.txt 记录源码信息。客户端采用 GPL-3.0-or-later，共享库采用 MIT 或 Apache-2.0。
 许可全文见 LICENSES，第三方许可见 THIRD-PARTY-NOTICES.txt。本说明采用 CC BY 4.0。
+内置 URG Interface 字体子集采用 SIL OFL 1.1，详见 fonts/NOTICE.txt。其他文字可使用系统字体。
 《Unary》的音乐与两张曲绘采用 CC BY-SA 4.0，谱面数据采用 CC0 1.0。
 音乐采样、原作者和授权细节见 Unary/CREDITS.md，转发作品时请保留这些信息。
 
@@ -29,7 +30,7 @@ signature or notarization. If your OS blocks it, build from source and keep syst
 Open the library to play Unary by urntt offline. Drop your own charts into the window or open the
 converter to preview and export them. The player includes the music and cover art. Optional video
 backgrounds require a separately installed FFmpeg. This archive does not include FFmpeg.
-On Linux, use a compatible glibc, ALSA, X11 with libxkbcommon-x11, system fonts and graphics drivers.
+On Linux, use a compatible glibc, ALSA, desktop environment and graphics drivers. X11 needs libxkbcommon-x11.
 File pickers also need a desktop portal.
 
 Run urg-player --self-check from a terminal to check the built-in music, charts, scene data and exports.
@@ -38,6 +39,7 @@ On macOS the executable is under Contents/MacOS and the resources are under Cont
 
 See SOURCES.txt for source information. The client uses GPL-3.0-or-later. Shared libraries use MIT
 or Apache-2.0. See LICENSES and THIRD-PARTY-NOTICES.txt for full terms. This guide uses CC BY 4.0.
+The URG Interface font subset uses SIL OFL 1.1. See fonts/NOTICE.txt. System fonts can supply other glyphs.
 The music and both covers for Unary use CC BY-SA 4.0. The chart data uses CC0 1.0.
 Keep the authorship, sample credits and licenses in Unary/CREDITS.md with the work.
 

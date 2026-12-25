@@ -12,6 +12,8 @@
 
 如果已在本机生成[离线测试包](development/README.md#桌面离线包)，请完整解压。Windows 打开 `urg-player.exe`，macOS 打开 `Universal Rhythm Game.app`，Linux 在解压出的子目录运行 `./urg-player`。随包的 `README.txt` 列出运行要求和许可位置。测试包尚未做公开发行签名或公证。系统拦截时可从源码构建，请保留系统防护。
 
+桌面端内置[界面备用字体](../assets/fonts/README.md)，缺少系统中文字体也能显示界面。若某些曲名、谱师名或歌词仍显示方框，请为相应语言安装系统字体并重新启动播放器。
+
 ### 桌面曲库
 
 - 每份谱包一张卡。点击难度开始预览，重新打开相同文件会选回上次的难度。按 `Ctrl+F`（macOS 上用 `⌘+F`）搜索曲名、艺术家、来源、难度名或谱师。多个词用空格分隔。回车打开首个结果，`Esc` 退出输入。筛选和排序按钮可循环切换，按住 Shift 反向切换。搜索框右侧的叉号重置搜索、排序和筛选。
@@ -103,7 +105,7 @@
 - **曲库。** 用空格分隔多个搜索词，也可按来源、最近记录或收藏筛选。点击难度直接预览，重新打开相同文件会选回上次的难度。临时预览只保存索引、访问记录和各难度书签。重新打开时如有提示，请选择同名、内容相同的谱面和配套文件。
 - **收藏与存储。** 点爱心后，浏览器在本机保存原件。取消收藏仍保留副本。清除最近记录需确认，保留收藏、已保存的原件和书签。设置和索引保存在 IndexedDB，原件优先用 OPFS，浏览器不提供相应写入接口时改存 IndexedDB。空间不足时请先备份重要文件，检查站点权限后重试。
 - **从旧版升级。** 若提示数据库正被占用，请关闭旧版标签页后刷新。首次读取会迁移旧设置，打开旧谱包时会校验原件后迁移收藏、所选难度和书签。旧临时预览没有完整的文件信息，请按原顺序重选同一组文件。
-- **离线。** 在 HTTPS 或本机地址打开“设置 → 离线使用”，按需下载播放器、转换工具或含许可文件的完整应用。两套《Unary》需要单独下载。等界面显示已就绪再断网。浏览器可能回收缓存，请另行保管原始谱包。
+- **离线。** 在 HTTPS 或本机地址打开“设置 → 离线使用”，按需下载播放器、转换工具或含许可文件的完整应用。两套《Unary》需要单独下载。等界面显示已就绪再断网。浏览器可能回收缓存，请另行保管原始谱包。 “界面字体与授权”可离线查看，界面用字随应用缓存。
 
 ### 网页日志和诊断
 
@@ -824,6 +826,8 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 If you have made a local [offline test archive](development/README.md#桌面离线包), extract it in full. Open `urg-player.exe` on Windows or `Universal Rhythm Game.app` on macOS. On Linux, run `./urg-player` inside the extracted folder. See `README.txt` for runtime requirements and license locations. This build has no distribution signature or notarization. If your OS blocks it, build from source and keep system protections enabled.
 
+A [bundled fallback font](../assets/fonts/README.md) keeps the interface readable even without a Chinese system font. If a song title, chart author or lyric still shows missing glyphs, install a system font for that language and restart the player.
+
 ### Desktop library
 
 - Each package has one card. Choose a difficulty to preview it. Reopening the same files restores the last selection. Press `Ctrl+F` (`⌘+F` on macOS) to search titles, artists, sources, difficulty names and designers. Separate terms with spaces. Enter opens the first match. `Esc` ends text entry. Cycle through filters and sort orders with the buttons, holding Shift to go backwards. The cross in the search field resets search, sort and filters.
@@ -915,7 +919,7 @@ Follow the [build instructions](development/README.md#m3-网页播放器) and ke
 - **Library.** Separate search terms with spaces or filter by source, recents or favorites. Select a difficulty to preview it. Reopening the same files recalls the last difficulty. A temporary preview keeps the index, visit and per-difficulty bookmarks. If prompted, select the matching original chart and media with identical names and contents.
 - **Favorites and storage.** Use the heart to keep original files in this browser. Removing a favorite keeps the copy. Clearing recents requires confirmation and preserves favorites, retained originals and bookmarks. Settings and the index use IndexedDB. Files use OPFS where the required write API is available, with IndexedDB as the fallback. If storage fills up, back up important files and check site permissions before retrying.
 - **Upgrading.** If an older tab blocks the database upgrade, close it and reload. Settings migrate on first read. Opening an old package verifies its files and migrates favorites, difficulty selection and bookmarks. Older temporary previews lack a full inventory. Reselect the same files in their original order.
-- **Offline.** On HTTPS or localhost, go to Settings → Offline use and download the player, conversion tools or the full app with notices. Download both Unary packages separately. Wait for Ready before disconnecting. Browsers may evict cached data, so keep your originals.
+- **Offline.** On HTTPS or localhost, go to Settings → Offline use and download the player, conversion tools or the full app with notices. Download both Unary packages separately. Wait for Ready before disconnecting. Browsers may evict cached data, so keep your originals. The interface font and its notice are cached with the app. Open Interface font license while offline to read the terms.
 
 ### Browser logs and diagnostics
 

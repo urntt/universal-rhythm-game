@@ -75,6 +75,8 @@ async function sample(kind) {
         if (performance.now() - start > 15000) throw Error("No player for " + kind);
         await nextFrame();
     }
+    const fonts = await doc.fonts.load('16px "URG Interface"', "谱面转换 Playback 1.00");
+    if (fonts.length !== 1 || fonts[0].status !== "loaded") throw Error("The interface font did not load");
     await doc.fonts.ready;
     // A transient status belongs to the display layer, even while its text spans the
     // playback buttons. Keep a long one present during all pointer hit tests.

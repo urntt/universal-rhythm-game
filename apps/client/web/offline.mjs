@@ -117,7 +117,8 @@ export async function open(action = "status", group) {
             "Update ready. Close all tabs of this site and reopen it to switch versions.",
         ), "hint"));
         rows.push(link(t("第三方声明", "Third-party notices"), "./THIRD-PARTY-NOTICES.txt"),
-            link("GPL-3.0-or-later", "./LICENSES/GPL-3.0-or-later.txt"));
+            link("GPL-3.0-or-later", "./LICENSES/GPL-3.0-or-later.txt"),
+            link(t("界面字体与授权", "Interface font license"), "./fonts/NOTICE.txt"));
         panel(title, rows);
     } catch (error) {
         if (!$("panel").open || !loading.isConnected) return;

@@ -220,7 +220,7 @@ fn text_edits_keep_unicode_boundaries_and_reject_whole_oversized_pastes() {
     assert_eq!(fields.value(Field::Search), "raphics");
     fields.begin(Field::Description);
     assert!(fields.insert("一\r\n二"));
-    assert_eq!(fields.display(Field::Description, 12), "一↵二│");
+    assert_eq!(fields.display(Field::Description, 12), "一⏎二│");
     fields.editor.selected = true;
     fields.shift(true, false, true);
     assert_eq!(fields.value(Field::Description), "");

@@ -182,9 +182,15 @@
 | --- | --- | --- |
 | Windows x86_64、Python 3.14.3 | ZIP 解压与读回自检，英文播放页、中文转换页 | 没有公开发行签名 |
 | macOS aarch64、Python 3.9.6 | 应用包、Info.plist、Metal 离屏绘制、解包后严格签名检查 | 链接器生成的签名未覆盖资源，已改为封装后 ad hoc 签名。未做 Developer ID 签名或公证 |
-| WSL Ubuntu 26.04 x86_64、Python 3.14.4 | tar.gz、ALSA 运行库、Mesa Vulkan CPU 离屏绘制 | 本次构建引用 GLIBC_2.43。系统没有中文字体时，初版截图会显示方框，需补内置字体回退 |
+| WSL Ubuntu 26.04 x86_64、Python 3.14.4 | tar.gz、ALSA 运行库、Mesa Vulkan CPU 离屏绘制 | 本次构建引用 GLIBC_2.43，仅代表这一个构建 |
 
 [打包测试](../../apps/client/tests/test_build_desktop.py)还覆盖错误目标、程序被替换、意外写入资料、路径残留、签名失败和输出冲突。六种架构与平台组合都已验证第三方许可清单。Windows ARM64、macOS x86_64 与 Linux ARM64 的播放器尚未在对应宿主运行。
+
+### 界面字体
+
+WSL 上没有安装中文字体，首次打开转换页时所有中文都显示成方框。将字体数据库置空还会触发 `no default font found`。加入[内置子集](../../assets/fonts/README.md)后，在相同环境重新构建离线包并核对截图，中文标题、按钮和诊断均可读。[排版测试](../../apps/client/src/desktop/font.rs)使用空的系统字体库检查粗体、常规字重及整套界面用字的字形编号。
+
+网页布局检查会显式加载 WOFF2 验证浏览器可解码该子集。实测中英文各通过 192 种曲目、视图与窗口尺寸组合。关闭服务器后，仍可重新打开曲库和界面字体的署名文件。未覆盖用户导入谱面可能使用的所有语言。
 
 ## 待验证范围
 

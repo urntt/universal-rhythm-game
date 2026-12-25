@@ -5,6 +5,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SAMPLES = ROOT / "assets" / "songs" / "unary"
+FONTS = ROOT / "assets" / "fonts"
 LICENSES = ("GPL-3.0-or-later", "MIT", "Apache-2.0", "CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0")
 
 
@@ -15,6 +16,10 @@ def read(path):
     if not data:
         raise ValueError(f"Empty input: {path.name}")
     return data
+
+
+def font_notice():
+    return {"fonts/NOTICE.txt": read(FONTS / "NOTICE.txt")}
 
 
 def notices(third_party):

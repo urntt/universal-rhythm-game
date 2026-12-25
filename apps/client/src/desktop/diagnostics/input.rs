@@ -99,7 +99,7 @@ impl Fields {
         if chars.next().is_some() {
             clipped.push('…');
         }
-        clipped.replace('\n', "↵")
+        clipped.replace('\n', "⏎")
     }
 
     /// Reject a paste that does not fit as a whole. Do not silently truncate an error description.

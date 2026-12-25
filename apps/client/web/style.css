@@ -1,3 +1,8 @@
+@font-face {
+    font-family: "URG Interface";
+    src: url("./fonts/urg-interface.woff2") format("woff2");
+    font-display: swap;
+}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 :root {
@@ -14,7 +19,7 @@
     --mint: #62efcc;
     --gap: clamp(12px, 2.5vw, 42px);
     --bar: 72px;
-    font: 15px/1.5 Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font: 15px/1.5 Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, "URG Interface", sans-serif;
     background: var(--bg);
     color: var(--fg);
     font-variant-numeric: tabular-nums;

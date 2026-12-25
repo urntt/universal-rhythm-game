@@ -12,6 +12,9 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from build_web import HERE, ROOT, WASM, assemble, manifest, publish, web_bindings
 
+sys.path.insert(0, str(ROOT / "tools"))
+from player_font import FONTS, interface
+
 
 def bindings():
     return web_bindings.Bindings({}, {name: name.encode() for name in WASM}, "Third-party notices")
@@ -75,6 +78,26 @@ class StaticDistribution(unittest.TestCase):
             self.assertEqual(hashlib.sha256(pairs.encode()).hexdigest(), entry["card"]["id"])
             self.assertEqual(len(entry["card"]["levels"]), len(entry["ids"]))
             self.assertIn(entry["selected"], entry["ids"])
+
+    def test_interface_fonts_cover_the_current_localized_strings_and_have_verified_bytes(self):
+        manifest = json.loads((FONTS / "coverage.json").read_bytes())
+        included = set("".join(manifest["interface"]))
+        self.assertTrue(set("URG播放器转换") <= included)
+        missing = interface() - included
+        self.assertFalse(missing, "Update the URG interface subsets: " + "".join(sorted(missing)))
+        self.assertEqual(set(manifest["sha256"]), {"urg-interface.woff2", "urg-interface.ttf"})
+        for name, digest in manifest["sha256"].items():
+            self.assertEqual(hashlib.sha256((FONTS / name).read_bytes()).hexdigest(), digest)
+
+    def test_browser_keeps_only_the_small_subset_and_its_notice_in_the_offline_shell(self):
+        files, assets = assemble(bindings())
+        for name in ("fonts/NOTICE.txt", "fonts/urg-interface.woff2"):
+            self.assertEqual(assets[name]["group"], "shell")
+            self.assertEqual(files[name], (ROOT / "assets" / name).read_bytes())
+        self.assertIn(b"SIL OPEN FONT LICENSE", files["fonts/NOTICE.txt"])
+        self.assertIn(b"./fonts/urg-interface.woff2", files["style.css"])
+        self.assertTrue(files["fonts/urg-interface.woff2"].startswith(b"wOF2"))
+        self.assertFalse(any(name.endswith(".ttf") for name in files))
 
     def test_samples_and_license_notices_are_separate_from_application_code(self):
         files, assets = assemble(bindings())

@@ -54,7 +54,7 @@ class DesktopArchive(unittest.TestCase):
     def test_input_allowlist_includes_credits_and_licenses_without_loose_media_or_debug_files(self):
         (self.root / "player.pdb").write_bytes(b"private debug file")
         expected = {
-            "SOURCES.txt", "Unary/CREDITS.md", "Unary/cover.png", "THIRD-PARTY-NOTICES.txt",
+            "SOURCES.txt", "Unary/CREDITS.md", "Unary/cover.png", "THIRD-PARTY-NOTICES.txt", "fonts/NOTICE.txt",
             "LICENSES/MIT.txt", "LICENSES/Apache-2.0.txt", "LICENSES/GPL-3.0-or-later.txt",
             "LICENSES/CC-BY-4.0.txt", "LICENSES/CC-BY-SA-4.0.txt", "LICENSES/CC0-1.0.txt",
         }

@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from release_files import HERE, ROOT, SAMPLES, notices, read
+from release_files import FONTS, HERE, ROOT, SAMPLES, font_notice, notices, read
 
 sys.path.insert(0, str(ROOT / "crates" / "wasm" / "release"))
 import web_bindings
@@ -38,6 +38,8 @@ def manifest(groups):
 def assemble(bindings):
     """Use a fixed inventory. Never pick up unrelated local test files or old generated code."""
     shell = {name: read(HERE / "web" / name) for name in SHELL}
+    shell.update(font_notice())
+    shell["fonts/urg-interface.woff2"] = read(FONTS / "urg-interface.woff2")
     # Leave JSON imports out of the static distribution so older offline browsers can start.
     choices = json.loads(read(HERE / "web" / "options.json"))
     shell["options.mjs"] = f"export default {json.dumps(choices, indent=4)};\n".encode()

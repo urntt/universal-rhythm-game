@@ -5,7 +5,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use glyphon::{
     Attrs, Buffer, Cache, Color, Family, FontSystem, Metrics, Resolution, Shaping, SwashCache, TextArea, TextAtlas,
-    TextBounds, TextRenderer, Viewport, Weight, Wrap,
+    TextBounds, TextRenderer, Viewport, Weight, Wrap, fontdb,
 };
 use image::{Rgba, RgbaImage};
 use urg_client::stage::Label;
@@ -59,26 +59,44 @@ pub struct Fonts {
     captions: Vec<Caption>,
 }
 
-impl Fonts {
-    pub fn new(device: &Device, queue: &Queue, format: TextureFormat) -> Self {
-        let mut system = FontSystem::new();
-        #[cfg(target_os = "windows")]
-        system.db_mut().set_sans_serif_family("Segoe UI");
-        #[cfg(target_os = "macos")]
-        system.db_mut().set_sans_serif_family("Helvetica Neue");
-        // Prefer an installed, scalable sans face even on minimal desktops with no fontconfig aliases.
-        if cfg!(target_os = "linux") {
-            for family in ["Noto Sans", "DejaVu Sans", "Liberation Sans"] {
-                if system
-                    .db()
-                    .faces()
-                    .any(|f| f.families.iter().any(|(name, _)| name == family))
-                {
-                    system.db_mut().set_sans_serif_family(family);
-                    break;
-                }
+const INTERFACE: &[u8] = include_bytes!("../../../../assets/fonts/urg-interface.ttf");
+const FAMILY: &str = "URG Interface";
+
+fn configure(mut system: FontSystem) -> FontSystem {
+    // Keep the host's normal UI face. The subset fills in missing characters, even without fontconfig or network.
+    system
+        .db_mut()
+        .load_font_source(fontdb::Source::Binary(Arc::new(INTERFACE)));
+    #[cfg(target_os = "windows")]
+    system.db_mut().set_sans_serif_family("Segoe UI");
+    #[cfg(target_os = "macos")]
+    system.db_mut().set_sans_serif_family("Helvetica Neue");
+    // Prefer an installed, scalable sans face even on minimal desktops with no fontconfig aliases.
+    if cfg!(target_os = "linux") {
+        for family in ["Noto Sans", "DejaVu Sans", "Liberation Sans"] {
+            if system
+                .db()
+                .faces()
+                .any(|f| f.families.iter().any(|(name, _)| name == family))
+            {
+                system.db_mut().set_sans_serif_family(family);
+                break;
             }
         }
+    }
+    let query = fontdb::Query {
+        families: &[Family::SansSerif],
+        ..Default::default()
+    };
+    if system.db().query(&query).is_none() {
+        system.db_mut().set_sans_serif_family(FAMILY);
+    }
+    system
+}
+
+impl Fonts {
+    pub fn new(device: &Device, queue: &Queue, format: TextureFormat) -> Self {
+        let system = configure(FontSystem::new());
         let cache = Cache::new(device);
         let viewport = Viewport::new(device, &cache);
         // Non-sRGB surfaces take display values directly, like draw.wgsl.
@@ -208,5 +226,48 @@ impl Fonts {
             image: image.clone(),
         });
         image
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_bundled_interface_characters_have_glyphs() {
+        let mut system = configure(FontSystem::new_with_locale_and_db(
+            "zh-CN".into(),
+            fontdb::Database::new(),
+        ));
+        let id = system.db().faces().next().unwrap().id;
+        let font = system.get_font(id).unwrap();
+        let map = font.as_swash().charmap();
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../assets/fonts/coverage.json")).unwrap();
+        for text in manifest["interface"].as_array().unwrap() {
+            for c in text.as_str().unwrap().chars() {
+                assert_ne!(map.map(c), 0, "missing U+{:04X}", c as u32);
+            }
+        }
+    }
+
+    #[test]
+    fn interface_shapes_in_both_languages_without_system_fonts() {
+        let mut system = configure(FontSystem::new_with_locale_and_db(
+            "en-US".into(),
+            fontdb::Database::new(),
+        ));
+        let labels = [("播放器 曲库 谱面转换 打开文件", 700), ("音画校准 Start 1:08.25", 400)];
+        for (text, weight) in labels {
+            let run = Run::new(&mut system, text, 18.0, weight);
+            let glyphs = run
+                .buffer
+                .layout_runs()
+                .flat_map(|line| line.glyphs)
+                .collect::<Vec<_>>();
+            assert_eq!(glyphs.len(), text.chars().count());
+            assert!(glyphs.iter().all(|g| g.glyph_id != 0));
+            assert!(run.width >= 100.0);
+        }
     }
 }

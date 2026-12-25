@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from release_files import HERE, ROOT, SAMPLES, notices, read
+from release_files import HERE, ROOT, SAMPLES, font_notice, notices, read
 
 sys.path.insert(0, str(ROOT / "tools"))
 from release_archive import digest, verify, write_archive
@@ -127,6 +127,7 @@ def inputs(layout, program, third_party, sources):
         "README.txt": read(HERE / "release/README.txt"),
     }
     resources = notices(third_party)
+    resources.update(font_notice())
     resources["SOURCES.txt"] = sources.encode("utf-8")
     resources["Unary/CREDITS.md"] = credits()
     resources["Unary/cover.png"] = read(SAMPLES / "cover.png")
