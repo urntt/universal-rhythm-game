@@ -6,7 +6,7 @@ Universal Rhythm Game（简称 URG）是一个本地优先、面向多种音游�
 
 曲库负责收纳与选曲，播放器负责预览、练习和游玩，制谱工作台支持从零创作和修改已有作品。谱面工具负责导入、转换和导出。
 
-本文记录已确认的产品方向和仍需讨论的问题。项目目前处于设计阶段。
+本文记录已确认的产品方向和仍需讨论的问题。各阶段的目标与验收标准见[开发路线](#开发路线)。
 
 当前进度和下一步见[项目交接](docs/handoff.md)。按主题查找已确认和待讨论事项，可从[讨论提纲](#讨论提纲)开始。
 
@@ -1590,7 +1590,7 @@ URG 提供声明式配置、Lua 脚本和插件三类扩展。谱师无需编写
 
 #### 代码许可证
 
-下表记录已选定的代码许可证。项目仍处于设计阶段，具体适用范围按组件划分。
+下表按组件列出已选定的代码许可证。仓库中的适用范围和许可全文见[许可证说明](LICENSE.md)。
 
 | 组件 | 许可证标识 |
 | --- | --- |
@@ -1998,7 +1998,7 @@ M3 之后，各里程碑按交付目标划分，相关开发可以并行推进�
 
 | 事项 | 已有依据 | 进展（暂定） |
 | --- | --- | --- |
-| 版本控制与授权 | [分组件授权](#分组件授权) | 已补充 `.gitattributes`、`LICENSE.md` 和 `LICENSES/` 下的 MIT、Apache-2.0、CC0-1.0、CC-BY-4.0、CC-BY-SA-4.0 全文。GPL 和 AGPL 全文随客户端、服务端代码一起加入 |
+| 版本控制与授权 | [分组件授权](#分组件授权) | 已补充 `.gitattributes` 和[许可证说明](LICENSE.md)。[许可全文](LICENSES/)已包含客户端的 GPL v3，AGPL 全文随服务端代码加入 |
 | 社区协作 | [社区贡献与协作流程](#社区贡献与协作流程) | 已有 `CONTRIBUTING.md`、`SECURITY.md`、行为准则、Issue 和 PR 模板。GitHub Discussions 需要仓库管理员在设置中开启。行为准则的举报渠道为在 GitHub 上联系项目负责人，不设专用邮箱 |
 | 工程与验证 | [仓库与模块划分](#仓库与模块划分)、[测试约定](AGENTS.md#测试) | 已创建 Cargo Workspace 和首批 crate，GitHub Actions 在 Linux、Windows、macOS 上运行格式检查、Clippy 和测试，并检查最低支持版本 Rust 1.88。命令见[开发指南](docs/development/README.md) |
 | 格式与样谱 | [M1 验收标准](#m1-验收标准) | 已有手写的 CC0 边界样谱（`tests/samples/`），四条转换路径均有自动化测试。首轮格式版本暂按 Simai 社区语法和 RPE 1.5 至 1.6 的 JSON 结构。[官方曲目《Unary》](assets/songs/unary/README.md#中文)提供同曲独立制作的 RPE 和 Simai 谱面，授权见[格式规范与内容授权](#格式规范与内容授权)。其他作品逐项确认来源和授权 |
@@ -2010,10 +2010,10 @@ M3 之后，各里程碑按交付目标划分，相关开发可以并行推进�
 | 位置 | 内容 | 现有文档 |
 | --- | --- | --- |
 | `docs/specifications/` | 分设 `urc/`、`urs/`、`urt/`、`urp/`，存放格式规范正文。机器可读的 Schema 放在仓库根目录的 `schemas/` | [URC 0.1 规范草案](docs/specifications/urc/README.md)、[URS 1 规范草案](docs/specifications/urs/README.md)、[URT 1 规范草案](docs/specifications/urt/README.md)、[URP 规范草案](docs/specifications/urp/README.md) |
-| `docs/architecture/` | 模块接口、依赖关系与核心算法 | [M1 架构概览](docs/architecture/README.md) |
+| `docs/architecture/` | 模块接口、依赖关系与核心算法 | [架构概览](docs/architecture/README.md) |
 | `docs/development/` | 开发环境、构建、调试、测试和发布流程 | [开发指南](docs/development/README.md) |
 | `docs/compatibility/` | 格式版本与样谱验证结果、平台和设备兼容性 | [Simai](docs/compatibility/simai.md)、[RPE](docs/compatibility/rpe.md)、[跨玩法转换](docs/compatibility/conversion.md) |
-| `docs/rfcs/` | 沿用已约定的架构与重要设计提案目录 | 暂无 |
+| `docs/rfcs/` | 架构与重要设计提案 | 已采用[归档路径](docs/rfcs/0001-archive-paths.md)、[按玩法比较时间](docs/rfcs/0002-playfield-timing.md)和 [Wasm 预览包](docs/rfcs/0003-wasm-package.md)提案。[本地播放器](docs/rfcs/0004-player.md)正在验证原型 |
 
 #### 开始实现的时机
 
@@ -2023,7 +2023,7 @@ M3 之后，各里程碑按交付目标划分，相关开发可以并行推进�
 | B | 完成全部 URC 详细规范，其余三种格式随开发推进 |
 | C（暂定采用） | 完成 URC 整体设计和 [M1 涉及部分](#m1-功能范围)的详细规范，再用真实样谱验证和修订 |
 
-按方案 C，URC 0.1 草案与实现同步编写，用样谱和往返测试检验后再修订。M2 常规功能与复杂特性的界线仍需另行确定。
+按方案 C，URC 0.1 草案与实现同步编写，用样谱和往返测试检验后再修订。M2 预览按 [D453](docs/decisions/401-500.md#d453) 沿用[兼容性清单中的分类](docs/compatibility/README.md#常规功能与复杂特性)。
 
 ## 讨论提纲
 

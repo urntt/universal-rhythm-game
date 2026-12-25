@@ -37,7 +37,7 @@
 - [网页小屏验收](development/m3-review.md#网页播放器实测)已修复进度条和播放按钮超出视口、映射报告入口被盖住与判定文字重叠。两种语言共 384 组布局通过，仍需手机真机复核。
 - `--safe-mode` 可临时停用图形特性、试调设置及当场切换后端，保护原有偏好。已接入[启动阶段记录](development/m3-review.md#桌面设置保存)与故障后提示。[滑条采样基准](development/m3-review.md#滑条采样与转换耗时)已验证线性遍历并核对全部原生帧输出。
 - 滑条、Hold 和 Touch Hold 已按绝对结束时间绘制，同拍的星星头和滑条结尾同时判定。分段滑条的判定、演示、触摸回放和转换已采用[逐段时值](rfcs/0004-player.md#连接滑条的时间和路径)。超长轨迹已覆盖[每条 256 个 Drag 上限](compatibility/conversion.md)、扇形终点和 RPE 导出回读。[变速样谱](../tests/samples/simai/tempo/maidata.txt)已覆盖 Slide 途中升降速的 Drag 间距和三分支终点。极短轨迹舍入后保持原起止范围和终点 Flick 方向。桌面端已分别显示起止时间的最大偏移、位次和假音符变化。[安装自检](development/m3-review.md#安装自检)已覆盖六个难度和两套谱包的成品素材。已实现输出分组和单谱面画面校正，仍需真机检查触摸区域与物理延迟。
-- [桌面离线包](development/README.md#桌面离线包)已验证 Windows x64、macOS ARM64、WSL Ubuntu x64 的本机构建、解包自检与渲染。CI 核对六份依赖清单，不创建发布。macOS 只做本机 ad hoc 签名。已补[内置界面字体](development/m3-review.md#界面字体)，在无中文系统字体的 Linux 上重验转换截图。新增界面文字时按[开发指南](development/README.md#更新界面字体子集)核对字表。已接入按设备恢复延迟和发声数，手动校正方案保持独立。下一步用真实设备验证热插拔与声画延迟，核对移动浏览器触控和离线安装。采样率、缓冲区与独占模式仍待宿主接入。
+- [桌面离线包](development/README.md#桌面离线包)已验证 Windows x64、macOS ARM64、WSL Ubuntu x64 的本机构建、解包自检与渲染。CI 核对六份依赖清单，不创建发布。macOS 只做本机 ad hoc 签名。已补[内置界面字体](development/m3-review.md#界面字体)，在无中文系统字体的 Linux 上重验转换截图。新增界面文字时按[开发指南](development/README.md#更新界面字体子集)核对字表。
 
 ## 当前状态
 
@@ -57,7 +57,7 @@
 - RPE 往返保留 BPM 和事件层的附加字段，替换未知音符、缓动和控制曲线后能正确写回。已用编辑器验证撤销与重做（D389、D390）。
 - URC 打包提前检查路径冲突并保护旧文件（D391），同一路径上的外部引用不再被另一个 ID 意外内嵌（D392）。已覆盖 CLI、批量预演和 WebAssembly。
 - `read_archive`、解包预演和解包统一检查目录，预演校验每个文件的完整性，解包分块写临时目录（D393）。
-- 包内路径校验已提取到仅依赖标准库的 `urg-archive`（D394）。四种格式共用样本验证。待确认[依赖边界](rfcs/0001-archive-paths.md)。
+- 包内路径校验已提取到仅依赖标准库的 `urg-archive`（D394）。四种格式共用样本验证。[依赖边界](rfcs/0001-archive-paths.md)已采用（D450）。
 - 已在 macOS arm64 核对 `0123bf7` 的工作区覆盖率。1,737 项测试通过，行覆盖率 97.77%，区域覆盖率 96.26%。测试卷不区分大小写。
 - D1 至 D394 已按编号分卷，保留每项的理由和原有状态。当前进展、验证缺口和待确认事项分别维护。
 - CLI 发布打包已改为逐文件验证（D395）。在 macOS arm64 实包中复现并修复旧文件混入，两次独立打包结果一致。Windows ZIP 与 tar.gz 的模拟测试通过。Windows 覆盖率测试产物曾被安全软件拦截，[原因待复核](development/security-alerts.md#已知观察)。
@@ -123,6 +123,16 @@
 - Rust 1.101.0 的 Clippy 在 [`2d83690` 的 CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51635214554) 检出四处告警。已去掉速度采样闭包的多余借用，PBC 二次缓动在除法前显式检查分母。加速与减速退化时均有测试核对平均速度。
 
 ## 下一步从哪里继续
+
+**建议先在 `feat/player` 接入桌面输出采样率和缓冲区。** [D153](decisions/101-200.md#d153) 已定义设备偏好，但[桌面设置](../apps/client/src/desktop/profile/devices.rs)只保存两项延迟和发声数，[打开输出流](../apps/client/src/audio/device.rs)仍用设备默认配置。先用模拟设备验证以下场景，无需等待声卡实测。
+
+- 按实际选中的端点读取偏好，再打开音频流。播放和校准共用选择逻辑，保留[校准不接受替代设备](rfcs/0004-player.md#原生音频原型)的约束。
+- 设备不支持所选参数时，建议本次回退并提示，保留原偏好。区分请求的缓冲帧数和实际回调长度。复测旧设置、[256 份设备记录的容量边界](../apps/client/src/desktop/profile/tests.rs)和备份隔离。
+- 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
+
+`cbff7f4` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51754310214) 中，Linux、Windows、最低 Rust 版本、Wasm 和覆盖率任务通过。macOS ARM64 托管运行器容量不足，[任务](https://github.com/urntt/universal-rhythm-game/actions/runs/51754310214/job/159994234121)未开始执行即取消，待补验。
+
+### 其他跟进事项
 
 1. 维护者可在 [GitHub Releases](https://github.com/urntt/universal-rhythm-game/releases) 审阅 `urg 0.1.0-alpha.1` 的现有草稿和 10 个附件。按本次决定暂不公开，保留 Cargo 发布限制与 npm 的私有标记。见[公开前清单](development/m2-review.md#公开前仍需完成)。
 2. 草稿对应 `68e3ede`，后续文档提交不改变附件。不要为这份草稿另推同名标签或重复创建草稿。若需要更换候选构建，先核对[手动草稿流程](development/README.md#发布-cli)和既有的人工修改。
