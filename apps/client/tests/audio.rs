@@ -294,3 +294,38 @@ fn changing_hits_does_not_restart_a_tone_or_replay_a_skipped_onset() -> Result<(
     assert!(data.iter().all(|s| s[0] == 0.0));
     Ok(())
 }
+
+#[test]
+fn calibration_clicks_use_the_device_clock_and_stop_without_a_chart() -> Result<()> {
+    use urg_client::calibration::pattern;
+
+    let start = 123.25;
+    assert!(Plan::calibration(f64::NAN, 1.0).is_err());
+    assert!(Plan::calibration(start, -0.1).is_err());
+    for (rate, block) in [(44_100, 311), (48_000, 1024)] {
+        let mut mixer = Mixer::new(None, rate)?;
+        mixer.apply(Plan::calibration(start, 0.5)?, start)?;
+        let mut frames = vec![[0.0; 2]; ((pattern().duration + 0.1) * f64::from(rate)) as usize];
+        for chunk in frames.chunks_mut(block) {
+            mixer.render(chunk)?;
+        }
+        assert!(mixer.next_time().is_none());
+        let mut peaks = Vec::new();
+        let mut last = None;
+        for (index, [left, right]) in frames.iter().copied().enumerate() {
+            assert_eq!(left, right);
+            if left.abs() > 1e-5 {
+                let at = index as f64 / f64::from(rate);
+                if last.is_none_or(|previous| at - previous > 0.1) {
+                    peaks.push(at);
+                }
+                last = Some(at);
+            }
+        }
+        assert_eq!(peaks.len(), pattern().beats.len());
+        for (time, beat) in peaks.into_iter().zip(pattern().beats) {
+            assert!((0.0..0.001).contains(&(time - beat)));
+        }
+    }
+    Ok(())
+}

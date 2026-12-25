@@ -26,6 +26,7 @@
 - `urg-storage` 的完整、增量和部分恢复规划已校验清单 ID、总大小、路径和类别范围，Rust 与 WebAssembly 共用。[播放器备份模块](development/m3-review.md#离线备份)已接入[桌面设置页](user-guide.md#桌面离线备份)，可按类别导出、预览和恢复。[网页端](user-guide.md#网页离线备份)已接入同一套 ZIP 规则、旧库迁移和分项恢复。已验证 IndexedDB 和 OPFS、并发冲突、修复损坏的浏览器副本，以及原生完整包与网页增量包互导。
 - `urg-tests` 的文档、样谱与 Schema 从运行时工作副本读取。修复了共用 Cargo 缓存时误查另一副本的问题，已用原错误复现中英文手册章节错位。
 - 桌面和网页从同一份 [options.json](../apps/client/web/options.json) 读取倍率、帧率、偏移与选谱限制，浏览器切换到不可选的旧值时恢复默认选项。
+- [音画校准](development/m3-review.md#音画校准)的双轮计算、原生混音和 WebAssembly 绑定已通过模拟时序测试，待接入两端操作界面。
 - 下一步完善日志及诊断报告、音画校准、背景视频、窗口测试及真机验证。
 
 ## 当前状态

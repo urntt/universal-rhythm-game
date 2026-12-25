@@ -1,4 +1,4 @@
-import init, { WebArchive, WebDocument, bookmarkTolerance } from "./pkg/urg_client.js";
+import init, { WebArchive, WebDocument, assessCalibration, bookmarkTolerance } from "./pkg/urg_client.js";
 import { Archives } from "./archives.mjs";
 
 const archives = new Archives();
@@ -33,6 +33,10 @@ function read({ files, format, level, restore = false }, catalog = false) {
 function run(request) {
     const { type, field, id, settings, now, size, audible, command, a, b } = request;
     switch (type) {
+        case "calibrate":
+            return [JSON.parse(assessCalibration(
+                JSON.stringify(request.sound ?? {}), JSON.stringify(request.sight ?? {}),
+            ))];
         case "backup":
             return archives.run(request);
         case "catalog": {

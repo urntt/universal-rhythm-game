@@ -44,6 +44,7 @@ async function exercise(offline = false) {
             await assert.rejects(call("open", { files }), /offline/);
             return;
         }
+        await calibration(call);
         const { info, media } = await call("open", { files, id: "remaster" });
         assert.equal(info.sounds.length, 1111);
         const official = JSON.parse(await readFile(new URL("../official.json", import.meta.url)))[0];
@@ -100,6 +101,22 @@ async function exercise(offline = false) {
     } finally {
         await thread.terminate();
     }
+}
+
+async function calibration(call) {
+    const { pattern, result } = await call("calibrate");
+    const { beats, warmup, required } = pattern;
+    assert.equal(result.suggestedMs, null);
+    const sound = { taps: beats.map((at) => at + 0.075) };
+    const frames = beats.map((at) => Math.ceil(at * 59.94) / 59.94);
+    const sight = { frames, taps: frames.map((at) => at + 0.043) };
+    const measured = (await call("calibrate", { sound, sight })).result;
+    assert.equal(measured.suggestedMs, -32);
+    assert.equal(measured.sound.count, beats.length - warmup);
+    assert.equal(measured.sight.spreadMs, 0);
+    sight.taps.length = required + warmup - 1;
+    assert.equal((await call("calibrate", { sound, sight })).result.suggestedMs, null);
+    await assert.rejects(call("calibrate", { sound: { path: "bad" } }));
 }
 
 async function backup(call, entry, original) {

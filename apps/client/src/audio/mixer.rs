@@ -62,6 +62,37 @@ impl Plan {
         plan
     }
 
+    /// Schedule a finite, chart-independent calibration beat on the normal output clock.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a non-finite clock or a gain outside the inclusive range 0 to 1.
+    pub fn calibration(now: f64, gain: f32) -> Result<Self> {
+        ensure!(
+            now.is_finite() && (0.0..=1.0).contains(&gain),
+            "invalid calibration trigger"
+        );
+        let pattern = crate::calibration::pattern();
+        let mut transport = Transport::new();
+        transport.set_length(now, Some(pattern.duration))?;
+        transport.play(now);
+        let cues = pattern.beats.map(|start| Cue {
+            start,
+            judged: start,
+            is_path: false,
+        });
+        Ok(Self {
+            transport,
+            cues: cues.into(),
+            controls: Controls {
+                music: 0.0,
+                hits: 0.0,
+                guide: gain,
+                ..Controls::default()
+            },
+        })
+    }
+
     /// Reuse the cue list when only transport, volume, pitch or auto play changed.
     pub fn update(&mut self, player: &Player, controls: Controls) {
         self.transport = player.transport().clone();

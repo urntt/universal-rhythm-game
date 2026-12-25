@@ -25,6 +25,26 @@ pub fn bookmark_tolerance() -> f64 {
     urg_playback::SAME_BOOKMARK
 }
 
+/// Return the shared schedule and assessment without opening a chart or touching player settings.
+///
+/// # Errors
+///
+/// Reports malformed or oversized trial input.
+#[wasm_bindgen(js_name = assessCalibration)]
+pub fn assess_calibration(sound: &str, sight: &str) -> Result<String, JsError> {
+    use crate::calibration::{assess, pattern};
+
+    let schedule = pattern();
+    let limit = (schedule.max_frames + schedule.max_taps) * 32;
+    if sound.len() > limit || sight.len() > limit {
+        return Err(JsError::new("calibration trial too large"));
+    }
+    let result = assess(&serde_json::from_str(sound)?, &serde_json::from_str(sight)?);
+    Ok(serde_json::to_string(
+        &json!({ "pattern": schedule, "result": result }),
+    )?)
+}
+
 /// One local file, used only in the player worker.
 #[wasm_bindgen]
 pub struct WebPlayer {
