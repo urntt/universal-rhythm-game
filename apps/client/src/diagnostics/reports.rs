@@ -1,5 +1,7 @@
 //! Report composition never reads a device, the filesystem, the network or the user's environment variables.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use urg_logging::Redactor;
 use urg_logging::report::{Kind, MAX_LOG_ENTRIES, Report};
@@ -52,19 +54,26 @@ pub struct Environment {
 }
 
 impl Environment {
-    pub(super) fn add(self, report: &mut Report) {
+    fn fields(self) -> BTreeMap<String, String> {
         let host = if cfg!(target_arch = "wasm32") {
             "web"
         } else {
             std::env::consts::OS
         };
-        report.environment.insert("platform".into(), host.into());
-        report
-            .environment
-            .insert("target".into(), std::env::consts::ARCH.into());
-        report
-            .environment
-            .insert("renderer".into(), format!("{:?}", self.renderer));
+        BTreeMap::from([
+            ("platform".into(), host.into()),
+            ("target".into(), std::env::consts::ARCH.into()),
+            ("renderer".into(), format!("{:?}", self.renderer)),
+        ])
+    }
+
+    /// Export the current runtime alone, without any events, exception data or draft fields.
+    pub fn to_text(self) -> String {
+        let mut text = format!("URG {}\n[environment]\n", env!("CARGO_PKG_VERSION"));
+        for (key, value) in self.fields() {
+            text.push_str(&format!("{key}: {value}\n"));
+        }
+        text
     }
 }
 
@@ -107,7 +116,7 @@ pub fn diagnostic(now: i64, environment: Environment, selected: &[Record], draft
         env!("CARGO_PKG_VERSION"),
     );
     if draft.environment {
-        environment.add(&mut report);
+        report.environment = environment.fields();
     }
     if draft.log {
         attach(&mut report, selected);

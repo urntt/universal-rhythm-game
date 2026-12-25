@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use urg_client::diagnostics::Event as LogEvent;
+use urg_client::diagnostics::{Cause, Event as LogEvent};
 use urg_urc::PlayfieldKind;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
@@ -21,7 +21,7 @@ use self::finger::{Event, Finger};
 use crate::backups::{Command as Backup, Task as BackupTask};
 use crate::calibrate::Command as Calibrate;
 use crate::convert::Command;
-use crate::diagnostics::{Command as Log, Mode as LogMode};
+use crate::diagnostics::{Command as Log, Mode as LogMode, fault};
 use crate::gpu::Screen;
 use crate::keys;
 use crate::library::Command as Browse;
@@ -32,13 +32,16 @@ const DROP_WINDOW: Duration = Duration::from_millis(85);
 const WORKER_POLL: Duration = Duration::from_millis(50);
 const STATS_WINDOW: Duration = Duration::from_millis(500);
 
-pub fn run(mut model: Model, size: [u32; 2], software: bool) -> Result<()> {
-    let event_loop = EventLoop::new()?;
-    if model.start_recording().is_err() {
-        model.tell(model.t("日志不可用，继续运行", "Log unavailable. Continuing."));
-    }
+pub fn run(model: Model, size: [u32; 2], software: bool) -> Result<()> {
+    let event_loop = EventLoop::new().inspect_err(|_| fault::record(model.profile.root(), Cause::Window, vec![]))?;
     let mut app = App::new(model, size, software);
     let result = event_loop.run_app(&mut app);
+    if result.is_err() || app.error.is_some() {
+        app.model.logs.record(LogEvent::Terminated);
+        // Finish any pending startup acknowledgement before writing the next one.
+        app.model.logs.finish();
+        fault::record(app.model.profile.root(), app.failure, vec![]);
+    }
     app.model
         .profile
         .flush()
@@ -55,6 +58,8 @@ struct App {
     model: Model,
     ui: Ui,
     error: Option<anyhow::Error>,
+    failure: Cause,
+    first_window: bool,
     modifiers: ModifiersState,
     drag: Option<Hit>,
     finger: Option<Finger>,
@@ -78,6 +83,8 @@ impl App {
             model,
             ui: Ui::default(),
             error: None,
+            failure: Cause::Window,
+            first_window: true,
             modifiers: ModifiersState::empty(),
             drag: None,
             finger: None,
@@ -97,11 +104,19 @@ impl App {
             .with_inner_size(LogicalSize::new(self.size[0], self.size[1]))
             .with_min_inner_size(LogicalSize::new(320, 280));
         let window = Arc::new(events.create_window(attrs)?);
-        let mut screen = Screen::new(window, self.software)?;
+        let mut screen = Screen::new(window, self.software).inspect_err(|_| self.failure = Cause::Graphics)?;
         if !self.model.settings.vsync {
             screen.vsync(false);
         }
         self.model.backend = screen.name().to_owned();
+        fault::renderer(&self.model.backend);
+        if self.first_window {
+            self.first_window = false;
+            if self.model.start_recording().is_err() {
+                self.model
+                    .tell(self.model.t("日志不可用，继续运行", "Log unavailable. Continuing."));
+            }
+        }
         self.model.logs.record(LogEvent::RendererReady);
         if self.software {
             self.model.logs.record(LogEvent::Fallback);
@@ -526,8 +541,12 @@ impl App {
 
     fn interrupted(&mut self) {
         self.model.backups.confirming = false;
-        if self.model.logs.mode == LogMode::Clear {
-            self.model.logs.mode = LogMode::Settings;
+        if matches!(self.model.logs.mode, LogMode::Clear | LogMode::ClearHistory) {
+            self.model.logs.mode = if self.model.logs.mode == LogMode::Clear {
+                LogMode::Settings
+            } else {
+                LogMode::History
+            };
             self.ui.focus = None;
         }
         self.blur_search();
@@ -575,6 +594,7 @@ impl ApplicationHandler for App {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.cancel_input(),
             WindowEvent::RedrawRequested => {
                 if let Err(error) = self.paint() {
+                    self.failure = Cause::Graphics;
                     self.error = Some(error);
                     events.exit();
                 }

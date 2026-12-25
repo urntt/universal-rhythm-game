@@ -46,6 +46,9 @@
 1. 按 `Ctrl+F`（macOS 用 `⌘F`）查找模块或消息，选择级别和模块。起止时间用 UTC，如 `2026-12-24 09:30`，可省略时分或加秒。点“筛选”或在输入框中按回车，包含更严重的事件，不含截止时间。点“刷新”读取最新记录。结果按时间倒序显示，复制匹配项或导出日志时按时间正序排列。
 2. 点“生成诊断报告”，填写问题描述和复现步骤。用 `Shift+Enter` 换行。可关闭运行环境或最近 500 条匹配事件。检查脱敏后的预览，必要时返回修改。复制或另存时使用当前预览，选择新文件名，程序不会覆盖已有文件或自动上传。离开日志页会丢弃草稿。
 3. 在“日志设置”里选择记录级别、保留天数和容量，点“应用设置”。默认最多 14 天、100 MB，降低上限会清理旧记录。关闭记录保留已有日志，清除需再次确认。存储不可用时记录默认关闭，此时更改只对本次会话生效。检查数据目录的权限和剩余空间后重启。
+4. “当前运行环境”可单独导出版本、平台、构建目标和绘制接口。“崩溃历史”按 UTC 时间列出未上传的本地报告。打开后可以去掉环境或堆栈，复制、另存或生成诊断报告。后者默认不附日志，开启后只取故障时或之前仍保留的匹配事件，可能包括同一目录下的其他窗口。
+
+窗口或渲染无法继续、主线程崩溃时，桌面版会尝试在本地保存报告，下次成功打开窗口时提示。报告只保留识别出的程序位置，不保留原始异常文字。强制结束进程、断电或存储不可用时可能没有报告。关闭日志不影响崩溃报告，默认保留 90 天，可在日志设置中调整或在历史页单独清除。临时模式和截图不保存报告。
 
 ### 桌面离线备份
 
@@ -829,6 +832,9 @@ Choose Logs in Settings, press `L` there or launch with `--diagnostics`. The pla
 1. Press `Ctrl+F` (`⌘F` on macOS) to find a module or message. Choose a level and module. Enter UTC bounds such as `2026-12-24 09:30`. You can omit the time or include seconds. Choose Filter or press Enter in a field. The filter includes more severe events and excludes the end time. Choose Refresh to read newer records. The viewer lists newest events first. Copied matches and exported logs are chronological.
 2. Choose Create report and add a description and steps to reproduce. Use `Shift+Enter` for a new line. You can omit runtime information or the latest 500 matching events. Review the redacted preview and go back to edit as needed. Copy and Save as use the current preview. Choose a new filename. The player never overwrites existing files or uploads the report automatically. Leaving Logs discards the draft.
 3. In Log settings choose a level, retention time and capacity, then Apply settings. The defaults are 14 days and 100 MB. Lower limits prune older records. Off keeps existing logs. Clearing requires confirmation. If storage is unavailable, recording defaults to Off and changes apply only to this session. Check permissions and free space in the data folder, then restart.
+4. Choose Environment to export just the version, platform, target and renderer. Crash history lists local reports by UTC time with their upload status. Open a report to omit the environment or stack, copy, save or create a diagnostic report. Attaching logs to a crash is off by default. Enabling it includes only retained matches up to the crash time, possibly from other windows sharing this profile.
+
+If the main thread panics or a window or rendering failure stops the player, the desktop app tries to save a local report and notify you when a window next opens successfully. Reports keep only recognized program locations and omit raw exception text. Forced termination, power loss or unavailable storage may leave no report. Turning off logs does not disable crash reports. The default retention is 90 days. Adjust it in Log settings or clear reports separately in Crash history. Temporary mode and snapshots never save reports.
 
 ### Desktop offline backups
 

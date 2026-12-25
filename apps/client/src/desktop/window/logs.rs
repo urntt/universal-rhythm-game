@@ -129,7 +129,7 @@ impl App {
     }
 
     pub(super) fn log_back(&mut self) {
-        let back = crate::ui::diagnostics::back(self.model.logs.mode);
+        let back = crate::ui::diagnostics::back(&self.model.logs);
         self.dispatch(back, false, None);
     }
 }

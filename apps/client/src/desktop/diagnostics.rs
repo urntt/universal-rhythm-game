@@ -1,5 +1,6 @@
 //! Local log and report viewer. Keep the query, window focus and preview separate from recording.
 
+pub mod fault;
 mod input;
 mod recorder;
 mod store;
@@ -12,7 +13,8 @@ use std::path::Path;
 use anyhow::{Context, Result, bail, ensure};
 use tempfile::NamedTempFile;
 use urg_client::diagnostics::{
-    CAPACITIES, DAYS, Draft, Event, Filter, LEVELS, Policy, Record, Renderer, diagnostic, log_text, modules, select,
+    CAPACITIES, CRASH_PAGE, Crash, DAYS, Draft, Event, Filter, LEVELS, Policy, Record, Renderer, diagnostic, log_text,
+    modules, select,
 };
 
 pub use input::Field;
@@ -31,6 +33,10 @@ pub enum Mode {
     Events,
     Settings,
     Clear,
+    History,
+    Crash,
+    ClearHistory,
+    Runtime,
     Draft,
     Preview,
 }
@@ -39,6 +45,8 @@ pub enum Mode {
 pub enum Export {
     All,
     Filtered,
+    Runtime,
+    Crash,
     Report,
 }
 
@@ -47,6 +55,8 @@ impl Export {
         match self {
             Self::All => "urg-log.txt",
             Self::Filtered => "urg-filtered.txt",
+            Self::Runtime => "urg-environment.txt",
+            Self::Crash => "urg-crash.txt",
             Self::Report => "urg-diagnostic.txt",
         }
     }
@@ -75,7 +85,12 @@ pub enum Command {
     Newer,
     Record,
     Days,
+    CrashDays,
     Capacity,
+    History(usize),
+    Inspect(usize),
+    ClearHistory,
+    Stack,
     Save,
     Clear,
     Log,
@@ -95,6 +110,9 @@ pub struct Viewer {
     pub selected: Vec<Record>,
     pub preferences: Policy,
     pub preview: String,
+    pub stack: bool,
+    source: Option<usize>,
+    previous: Option<Draft>,
     filter: Filter,
     snapshot: Snapshot,
     recorder: Option<Recorder>,
@@ -122,6 +140,10 @@ impl Viewer {
         }
     }
 
+    pub fn finish(&mut self) {
+        self.recorder.take();
+    }
+
     pub fn busy(&self) -> bool {
         self.recorder.as_ref().is_some_and(|r| r.pending)
     }
@@ -131,7 +153,31 @@ impl Viewer {
     }
 
     pub fn dropped(&self) -> usize {
-        self.snapshot.skipped + self.recorder.as_ref().map_or(0, |writer| writer.dropped)
+        self.snapshot.skipped
+            + self.snapshot.history.skipped
+            + self.recorder.as_ref().map_or(0, |writer| writer.dropped)
+    }
+
+    pub fn crashes(&self) -> &[Crash] {
+        &self.snapshot.history.rows
+    }
+
+    pub fn history_offset(&self) -> usize {
+        self.snapshot.history.offset
+    }
+
+    pub fn history_count(&self) -> usize {
+        self.snapshot.history.count
+    }
+
+    pub fn source(&self) -> Option<&Crash> {
+        self.source.and_then(|index| self.crashes().get(index))
+    }
+
+    pub fn attachable(&self) -> usize {
+        self.source().map_or(self.selected.len(), |crash| {
+            self.selected.partition_point(|r| r.at <= crash.at())
+        })
     }
 
     pub fn total(&self) -> usize {
@@ -153,12 +199,34 @@ impl Viewer {
     }
 
     fn accept(&mut self, snapshot: Snapshot) {
+        self.detach();
+        self.offset = 0;
+        self.scroll = 0.0;
+        if snapshot.history_only {
+            self.snapshot.history = snapshot.history;
+            self.mode = Mode::History;
+            return;
+        }
         self.preferences = snapshot.policy;
         self.snapshot = snapshot;
         self.selected = select(&self.snapshot.records, &self.filter);
         self.mode = Mode::Events;
-        self.offset = 0;
-        self.scroll = 0.0;
+    }
+
+    fn detach(&mut self) {
+        self.preview.clear();
+        self.stack = false;
+        self.source = None;
+        if let Some(draft) = self.previous.take() {
+            self.fields.draft = draft;
+        }
+    }
+
+    fn preview_crash(&mut self) -> Result<()> {
+        let crash = self.source().context("missing crash")?;
+        self.preview = crash.report(self.fields.draft.environment, self.stack).to_text();
+        self.mode = Mode::Crash;
+        Ok(())
     }
 
     pub fn reset(&mut self) {
@@ -200,6 +268,8 @@ impl Viewer {
             Export::All => log_text(&self.snapshot.records),
             Export::Filtered if !self.dirty() => log_text(&self.selected),
             Export::Report if self.mode == Mode::Preview => self.preview.clone(),
+            Export::Crash if self.mode == Mode::Crash => self.preview.clone(),
+            Export::Runtime if self.mode == Mode::Runtime => self.preview.clone(),
             _ => bail!("stale selection"),
         };
         ensure!(!text.is_empty(), "empty selection");
@@ -211,25 +281,59 @@ impl Viewer {
         self.fields.blur();
         if matches!(
             command,
-            Command::Show(_) | Command::Apply | Command::Reset | Command::Older | Command::Newer
+            Command::Show(_) | Command::Apply | Command::Reset | Command::Older | Command::Newer | Command::Inspect(_)
         ) {
             self.scroll = 0.0;
         }
         let mut focus = None;
         let prefs = &mut self.preferences;
         match command {
+            Inspect(index) if self.mode == Mode::History => {
+                let crash = self.crashes().get(index).context("unknown crash")?;
+                self.stack = crash.has_stack();
+                self.source = Some(index);
+                let draft = Draft {
+                    environment: true,
+                    ..Draft::default()
+                };
+                self.previous = Some(std::mem::replace(&mut self.fields.draft, draft));
+                self.preview_crash()?;
+            }
+            Show(Mode::Crash) => self.preview_crash()?,
+            Show(Mode::Runtime) => {
+                let runtime = urg_client::diagnostics::Environment {
+                    renderer: Renderer::from_label(backend),
+                };
+                self.preview = runtime.to_text();
+                self.mode = Mode::Runtime;
+            }
+            Stack => {
+                self.stack ^= true;
+                if self.mode == Mode::Crash {
+                    self.preview_crash()?;
+                }
+            }
+            History(offset) if self.mode == Mode::History && offset % CRASH_PAGE == 0 => {
+                self.request(Request::History(offset))?;
+            }
             Show(Mode::Preview) => {
                 ensure!(!self.dirty(), "apply filters first");
                 let runtime = urg_client::diagnostics::Environment {
                     renderer: Renderer::from_label(backend),
                 };
-                let report =
-                    diagnostic(now(), runtime, &self.selected, &self.fields.draft).context("invalid report draft")?;
+                let report = match self.source() {
+                    Some(crash) => crash.diagnostic(now(), &self.selected, &self.fields.draft, self.stack),
+                    None => diagnostic(now(), runtime, &self.selected, &self.fields.draft),
+                }
+                .context("invalid report draft")?;
                 self.preview = report.to_text();
                 self.mode = Mode::Preview;
             }
             Show(mode) => {
                 self.preview.clear();
+                if matches!(mode, Mode::Events | Mode::History) {
+                    self.detach();
+                }
                 if mode == Mode::Settings && self.mode != Mode::Clear {
                     self.preferences = self.snapshot.policy;
                 }
@@ -238,7 +342,7 @@ impl Viewer {
             Edit(field) => {
                 if !field.multiline() && self.mode != Mode::Events {
                     self.mode = Mode::Events;
-                    self.preview.clear();
+                    self.detach();
                 }
                 focus = Some(field);
             }
@@ -259,15 +363,24 @@ impl Viewer {
             Newer => self.offset = self.offset.saturating_sub(PAGE),
             Record => prefs.level = next(&LEVELS, prefs.level, reverse),
             Days => prefs.days = next(&DAYS, prefs.days, reverse),
+            CrashDays => prefs.crash_days = next(&DAYS, prefs.crash_days, reverse),
             Capacity => prefs.capacity = next(&CAPACITIES, prefs.capacity, reverse),
             Save => self.request(Request::Save {
                 expected: self.snapshot.policy,
                 next: self.preferences,
             })?,
             Clear if self.mode == Mode::Clear => self.request(Request::Clear)?,
+            ClearHistory if self.mode == Mode::ClearHistory => self.request(Request::ClearHistory)?,
             Log => self.fields.draft.log ^= true,
-            Environment => self.fields.draft.environment ^= true,
-            Clear | Older | Copy(_) | Export(_) => bail!("invalid journal action"),
+            Environment => {
+                self.fields.draft.environment ^= true;
+                if self.mode == Mode::Crash {
+                    self.preview_crash()?;
+                }
+            }
+            Clear | ClearHistory | History(_) | Inspect(_) | Older | Copy(_) | Export(_) => {
+                bail!("invalid journal action")
+            }
         }
         if let Some(field) = focus {
             self.fields.begin(field);
@@ -291,6 +404,7 @@ impl Model {
         if self.song.is_some() {
             self.logs.record(Event::Loaded);
         }
+        self.logs.request(Request::Startup)?;
         if self.page == Page::Diagnostics {
             self.logs.enter()?;
         }
@@ -301,6 +415,18 @@ impl Model {
         let Some(snapshot) = self.logs.recorder.as_mut().and_then(Recorder::poll) else {
             return false;
         };
+        if snapshot.startup {
+            if snapshot.notice {
+                self.tell(self.t(
+                    "上次异常退出，可在设置 → 日志查看报告",
+                    "Unexpected exit. See Settings → Logs.",
+                ));
+            }
+            if self.page == Page::Diagnostics && self.logs.request(Request::Read).is_err() {
+                self.tell(self.t("请刷新日志后重试", "Refresh the log and try again."));
+            }
+            return true;
+        }
         if self.page != Page::Diagnostics {
             return false;
         }

@@ -53,7 +53,7 @@ impl Issue {
     }
 }
 
-fn folder(options: &Options) -> Option<PathBuf> {
+pub fn folder(options: &Options) -> Option<PathBuf> {
     if options.portable {
         return Some(std::env::current_exe().ok()?.parent()?.join(Kind::Data.portable_name()));
     }

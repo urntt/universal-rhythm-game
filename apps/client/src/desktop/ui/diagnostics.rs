@@ -1,8 +1,8 @@
 //! Scrollable diagnostic forms. Report previews keep every line, including long unbroken text.
 
 use super::*;
-use crate::diagnostics::{Command, Export, Field, Mode, PAGE};
-use urg_client::diagnostics::{LEVELS, Level, modules, timestamp};
+use crate::diagnostics::{Command, Export, Field, Mode, PAGE, Viewer};
+use urg_client::diagnostics::{CRASH_PAGE, LEVELS, Level, modules, timestamp};
 
 struct Control {
     label: String,
@@ -52,10 +52,12 @@ impl Row {
     }
 }
 
-pub(crate) fn back(mode: Mode) -> Action {
-    match mode {
+pub(crate) fn back(viewer: &Viewer) -> Action {
+    match viewer.mode {
         Mode::Events => Action::Page(Page::Settings),
-        Mode::Settings | Mode::Draft => Action::Log(Command::Show(Mode::Events)),
+        Mode::Draft if viewer.source().is_some() => Action::Log(Command::Show(Mode::Crash)),
+        Mode::Settings | Mode::Draft | Mode::History | Mode::Runtime => Action::Log(Command::Show(Mode::Events)),
+        Mode::ClearHistory | Mode::Crash => Action::Log(Command::Show(Mode::History)),
         Mode::Clear => Action::Log(Command::Show(Mode::Settings)),
         Mode::Preview => Action::Log(Command::Show(Mode::Draft)),
     }
@@ -72,11 +74,15 @@ impl Ui {
         let x = area.cx() - width / 2.0;
         let rect = Rect::new(x, top, 36.0, 36.0);
         self.scene.panel(rect, 10.0, Paint::hex(c.raised));
-        self.symbol(rect, Icon::Left, c.text, back(model.logs.mode));
+        self.symbol(rect, Icon::Left, c.text, back(&model.logs));
         let title = match model.logs.mode {
             Mode::Events => model.t("日志与诊断", "Logs & diagnostics"),
             Mode::Settings => model.t("日志设置", "Log settings"),
             Mode::Clear => model.t("清除运行日志？", "Clear run log?"),
+            Mode::History => model.t("崩溃历史", "Crash history"),
+            Mode::Runtime => model.t("当前运行环境", "Current environment"),
+            Mode::Crash => model.t("崩溃报告", "Crash report"),
+            Mode::ClearHistory => model.t("清除崩溃历史？", "Clear crash history?"),
             Mode::Draft => model.t("生成诊断报告", "Create report"),
             Mode::Preview => model.t("报告预览", "Report preview"),
         };
@@ -273,11 +279,16 @@ fn rows(model: &Model, c: Colors, width: f32) -> Vec<Row> {
                 option(tr("保留", "Keep"), format!("{}{day}", prefs.days), Days),
                 option(tr("上限", "Limit"), format!("{} MB", prefs.capacity), Capacity),
             ]));
+            out.push(Buttons(vec![option(
+                tr("崩溃报告保留", "Keep crash reports"),
+                format!("{}{day}", prefs.crash_days),
+                CrashDays,
+            )]));
             hint(
                 &mut out,
                 tr(
-                    "只记时间和内置事件。降低上限会清理旧记录。关闭记录会保留已保存的日志。",
-                    "Only event codes and times. Lower limits prune older events. Off keeps existing history.",
+                    "降低上限会清理旧记录。关闭运行日志保留已有内容，崩溃报告单独保存。",
+                    "Lower limits prune history. Off keeps existing logs. Crash reports are separate.",
                 ),
                 width,
                 c.muted,
@@ -305,8 +316,46 @@ fn rows(model: &Model, c: Colors, width: f32) -> Vec<Row> {
             ]));
             out.push(Buttons(vec![Button::new(tr("确认清除", "Confirm clear"), Clear)]));
         }
+        Mode::History => history(&mut out, model, c, width),
+        Mode::ClearHistory => {
+            hint(
+                &mut out,
+                tr(
+                    "将清除本机当前配置目录的所有崩溃报告，保留已导出文件和运行日志。",
+                    "Clear all crash reports for this profile. Exported files and run logs are kept.",
+                ),
+                width,
+                c.accent,
+            );
+            out.push(Buttons(vec![
+                Button::new(tr("取消", "Cancel"), Show(Mode::History)).primary(),
+            ]));
+            out.push(Buttons(vec![Button::new(
+                tr("确认清除", "Confirm clear"),
+                ClearHistory,
+            )]));
+        }
         Mode::Draft => {
             let draft = &logs.fields.draft;
+            if let Some(crash) = logs.source() {
+                out.push(Section(timestamp(crash.at())));
+                hint(
+                    &mut out,
+                    tr(
+                        "仅附故障时或之前的匹配事件，可能来自其他窗口。",
+                        "Matches up to the crash time may include other windows.",
+                    ),
+                    width,
+                    c.muted,
+                );
+                if crash.has_stack() {
+                    out.push(Buttons(vec![option(
+                        tr("堆栈", "Stack"),
+                        yes(logs.stack).into(),
+                        Stack,
+                    )]));
+                }
+            }
             let optional = tr("选填，请勿输入隐私信息", "Optional. Omit personal data.");
             out.push(Input(
                 Field::Description,
@@ -319,7 +368,7 @@ fn rows(model: &Model, c: Colors, width: f32) -> Vec<Row> {
                 yes(draft.environment).to_owned(),
                 Environment,
             )]));
-            let count = logs.selected.len().min(urg_logging::report::MAX_LOG_ENTRIES);
+            let count = logs.attachable().min(urg_logging::report::MAX_LOG_ENTRIES);
             out.push(Buttons(vec![Button::new(
                 format!(
                     "{} · {count} · {}",
@@ -341,8 +390,29 @@ fn rows(model: &Model, c: Colors, width: f32) -> Vec<Row> {
                 Button::new(tr("生成预览", "Preview report"), Show(Mode::Preview)).primary(),
             ]));
         }
-        Mode::Preview => {
+        Mode::Preview | Mode::Crash | Mode::Runtime => {
             use crate::diagnostics::Export as Target;
+            let crash = logs.mode == Mode::Crash;
+            let target = match logs.mode {
+                Mode::Crash => Target::Crash,
+                Mode::Runtime => Target::Runtime,
+                _ => Target::Report,
+            };
+            if crash {
+                out.push(Section(tr("仅本机 · 未上传", "Local only · Not uploaded").to_owned()));
+                out.push(Buttons(vec![
+                    option(
+                        tr("环境", "System"),
+                        yes(logs.fields.draft.environment).into(),
+                        Environment,
+                    ),
+                    option(tr("堆栈", "Stack"), yes(logs.stack).into(), Stack)
+                        .enabled(logs.source().is_some_and(|item| item.has_stack())),
+                ]));
+                out.push(Buttons(vec![
+                    Button::new(tr("生成诊断报告", "Create report"), Show(Mode::Draft)).enabled(!logs.dirty()),
+                ]));
+            }
             hint(
                 &mut out,
                 tr(
@@ -353,9 +423,15 @@ fn rows(model: &Model, c: Colors, width: f32) -> Vec<Row> {
                 c.muted,
             );
             out.push(Buttons(vec![
-                Button::new(tr("修改内容", "Edit"), Show(Mode::Draft)),
-                Button::new(tr("复制", "Copy"), Copy(Target::Report)),
-                Button::new(tr("另存为", "Save as"), Export(Target::Report)).primary(),
+                if crash {
+                    Button::new(tr("历史", "History"), Show(Mode::History))
+                } else if logs.mode == Mode::Runtime {
+                    Button::new(tr("日志", "Logs"), Show(Mode::Events))
+                } else {
+                    Button::new(tr("修改内容", "Edit"), Show(Mode::Draft))
+                },
+                Button::new(tr("复制", "Copy"), Copy(target)),
+                Button::new(tr("另存为", "Save as"), Export(target)).primary(),
             ]));
             for line in review_lines(&logs.preview, width) {
                 let color = if line.starts_with('[') { c.accent } else { c.text };
@@ -364,6 +440,40 @@ fn rows(model: &Model, c: Colors, width: f32) -> Vec<Row> {
         }
     }
     out
+}
+
+fn history(out: &mut Vec<Row>, model: &Model, c: Colors, width: f32) {
+    use Row::{Buttons, Section};
+    let tr = |zh, en| model.t(zh, en);
+    let logs = &model.logs;
+    let count = logs.history_count();
+    let offset = logs.history_offset();
+    let end = (offset + CRASH_PAGE).min(count);
+    if count == 0 {
+        hint(out, tr("暂无崩溃报告", "No crash reports."), width, c.muted);
+        return;
+    }
+    out.push(Section(format!(
+        "{} · {}–{end} / {count}",
+        tr("未上传", "Not uploaded"),
+        offset + 1
+    )));
+    if count > CRASH_PAGE {
+        out.push(Buttons(vec![
+            Control::new(tr("较新", "Newer"), Command::History(offset.saturating_sub(CRASH_PAGE))).enabled(offset > 0),
+            Control::new(tr("较早", "Older"), Command::History(end)).enabled(end < count),
+        ]));
+    }
+    for (index, crash) in logs.crashes().iter().enumerate() {
+        out.push(Buttons(vec![Control::new(
+            timestamp(crash.at()),
+            Command::Inspect(index),
+        )]));
+    }
+    out.push(Buttons(vec![Control::new(
+        tr("清除崩溃历史", "Clear crash history"),
+        Command::Show(Mode::ClearHistory),
+    )]));
 }
 
 fn filters(out: &mut Vec<Row>, model: &Model) {
@@ -378,6 +488,13 @@ fn filters(out: &mut Vec<Row>, model: &Model) {
             .enabled(!dirty)
             .primary(),
         Button::new(tr("日志设置", "Log settings"), Cmd::Show(Mode::Settings)),
+    ]));
+    out.push(Buttons(vec![
+        Button::new(
+            format!("{} · {}", tr("崩溃历史", "Crash history"), logs.history_count()),
+            Cmd::Show(Mode::History),
+        ),
+        Button::new(tr("当前运行环境", "Environment"), Cmd::Show(Mode::Runtime)),
     ]));
     out.push(Input(
         Field::Search,

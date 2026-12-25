@@ -128,7 +128,8 @@ fn temporary(state: &mut Snapshot, at: i64, batch: &[Record], request: Option<Re
     }
     state.records.retain(|record| record.at >= state.policy.since(at));
     state.records.drain(..state.records.len().saturating_sub(IN_MEMORY));
-    request.map(|_| Snapshot {
+    request.map(|request| Snapshot {
+        startup: request == Request::Startup,
         records: state.records.clone(),
         policy: state.policy,
         unavailable: state.unavailable,

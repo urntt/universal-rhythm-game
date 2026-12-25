@@ -111,7 +111,15 @@ struct Options {
 fn main() -> anyhow::Result<()> {
     let options = Options::parse();
     anyhow::ensure!(options.at.is_none_or(f64::is_finite), "invalid initial song position");
-    let mut model = model::Model::load(&options)?;
+    if options.temporary || options.snapshot.is_some() {
+        return run(&options);
+    }
+    let root = profile::folder(&options);
+    diagnostics::fault::guard(root.as_deref(), || run(&options))
+}
+
+fn run(options: &Options) -> anyhow::Result<()> {
+    let mut model = model::Model::load(options)?;
     let size = [options.width, options.height];
     if let Some(path) = &options.snapshot {
         let mut ui = ui::Ui::default();

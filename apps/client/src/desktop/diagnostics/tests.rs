@@ -318,3 +318,198 @@ fn report_wrapping_never_elides_content_and_local_exports_never_replace_files() 
     assert_eq!(fs::read_dir(dir.path())?.count(), 1);
     Ok(())
 }
+
+fn crash(at: i64) -> Result<Crash> {
+    let frame = urg_client::diagnostics::Frame::native("apps/client/src/desktop/window.rs", 16, 42);
+    Crash::native(at, urg_client::diagnostics::Cause::Graphics, Renderer::Dx12, frame).context("native report")
+}
+
+#[test]
+fn a_main_thread_panic_saves_only_program_frames_and_notifies_the_next_start_once() -> Result<()> {
+    const CHILD: &str = "URG_FAULT_TEST_CHILD";
+    const SECRET: &str = "deliberately-private-message";
+    // The panic hook is process-global. Isolate it even under a multi-threaded cargo test run.
+    if std::env::var_os(CHILD).is_some() {
+        let profile = tempdir()?;
+        let root = profile.path();
+        fault::renderer("Vulkan · Sensitive device");
+        fault::guard(Some(root), || {
+            let handled = std::panic::catch_unwind(|| panic!("{SECRET}"));
+            assert!(handled.is_err());
+            Ok(())
+        })?;
+        assert!(!root.join("diagnostics.sqlite3").exists());
+        let result = std::panic::catch_unwind(|| fault::guard(Some(root), || panic!("{SECRET}")));
+        assert!(result.is_err());
+        let seen = store::inspect(root, now())?;
+        let entry = seen.history.rows.first().context("missing crash")?;
+        let text = entry.report(true, true).to_text();
+        assert!(text.contains("main player thread") && text.contains("Vulkan"));
+        assert!(!text.contains(SECRET) && !text.contains("Sensitive device"));
+        let db = fs::read(root.join("diagnostics.sqlite3"))?;
+        assert!(!db.windows(SECRET.len()).any(|v| v == SECRET.as_bytes()));
+        let check = || store::transact(root, now(), &[], Some(Request::Startup))?.context("startup");
+        assert!(check()?.notice);
+        assert!(!check()?.notice);
+        assert_eq!(store::inspect(root, now())?.history.rows.len(), 1);
+        return Ok(());
+    }
+    let name = "diagnostics::tests::a_main_thread_panic_saves_only_program_frames_and_notifies_the_next_start_once";
+    let child = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", name, "--nocapture"])
+        .env(CHILD, "1")
+        .output()?;
+    let stdout = String::from_utf8_lossy(&child.stdout);
+    let stderr = String::from_utf8_lossy(&child.stderr);
+    assert!(
+        child.status.success() && stdout.contains("1 passed"),
+        "{stdout} {stderr}"
+    );
+    assert!(stderr.contains("player stopped unexpectedly"));
+    assert!(!stderr.contains(SECRET));
+    Ok(())
+}
+
+#[test]
+fn crash_age_pages_and_clear_are_independent_of_recording_and_log_retention() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let at = 10_000_000_000;
+    let initial = Policy::default();
+    let off = Policy {
+        level: None,
+        crash_days: 1,
+        ..initial
+    };
+    let events = [record(at, Event::LoadFailed)];
+    store::transact(
+        root,
+        at,
+        &events,
+        Some(Request::Save {
+            expected: initial,
+            next: off,
+        }),
+    )?;
+    let boundary = off.crashes_since(at);
+    store::save_crash(root, &crash(boundary - 1)?)?;
+    store::save_crash(root, &crash(boundary)?)?;
+    for i in 0..CRASH_PAGE {
+        store::save_crash(root, &crash(at - i64::try_from(CRASH_PAGE - i)?)?)?;
+    }
+    let read = |request| store::transact(root, at, &events, Some(request))?.context("query");
+    let snapshot = read(Request::Read)?;
+    assert_eq!(snapshot.records, events);
+    assert_eq!(snapshot.history.count, CRASH_PAGE + 1);
+    assert_eq!(snapshot.history.rows.len(), CRASH_PAGE);
+    assert_eq!(snapshot.history.rows[0].at(), at - 1);
+    let older = read(Request::History(CRASH_PAGE))?;
+    assert!(older.history_only && older.records.is_empty());
+    assert_eq!(older.history.rows, vec![crash(boundary)?]);
+    let cleared = read(Request::Clear)?;
+    assert!(cleared.records.is_empty());
+    assert_eq!(cleared.history.count, CRASH_PAGE + 1);
+    let reports = read(Request::ClearHistory)?;
+    assert!(reports.history.rows.is_empty());
+    assert_eq!(reports.policy, off);
+    assert!(!read(Request::Startup)?.notice);
+    Ok(())
+}
+
+#[test]
+fn reject_mismatched_crash_times_and_invalid_or_excessive_rows() -> Result<()> {
+    let dir = tempdir()?;
+    store::save_crash(dir.path(), &crash(1)?)?;
+    let db = Connection::open(dir.path().join("diagnostics.sqlite3"))?;
+    for row in [crash(2)?.encode()?, "{}".to_owned(), " ".repeat(10_000)] {
+        db.execute("INSERT INTO crashes(at, report) VALUES (1, ?)", [row])?;
+    }
+    let seen = store::inspect(dir.path(), 2)?;
+    assert_eq!(seen.history.rows, vec![crash(1)?]);
+    assert_eq!(seen.history.skipped, 3);
+    Ok(())
+}
+
+#[test]
+fn crash_diagnostics_bind_the_original_report_and_restore_the_other_draft() -> Result<()> {
+    let dir = tempdir()?;
+    store::save_crash(dir.path(), &crash(2)?)?;
+    let log = [record(1, Event::Loaded), record(3, Event::Converted)];
+    store::transact(dir.path(), 3, &log, None)?;
+    let mut viewer = Viewer::default();
+    viewer.enter()?;
+    viewer.accept(store::inspect(dir.path(), 3)?);
+    viewer.fields.draft.description = "preserve unrelated draft".into();
+    let action = |v: &mut Viewer, cmd| v.change(cmd, false, "Vulkan");
+    assert!(action(&mut viewer, Command::ClearHistory).is_err());
+    action(&mut viewer, Command::Show(Mode::History))?;
+    action(&mut viewer, Command::Inspect(0))?;
+    let original = viewer.export(Export::Crash)?;
+    assert!(original.contains("window.rs") && original.contains("Dx12"));
+    assert!(viewer.fields.draft.description.is_empty());
+    action(&mut viewer, Command::Environment)?;
+    action(&mut viewer, Command::Stack)?;
+    let reduced = viewer.export(Export::Crash)?;
+    assert!(!reduced.contains("[environment]") && !reduced.contains("[stack]"));
+    action(&mut viewer, Command::Show(Mode::Draft))?;
+    assert_eq!(viewer.attachable(), 1);
+    assert!(!viewer.fields.draft.log);
+    action(&mut viewer, Command::Log)?;
+    action(&mut viewer, Command::Show(Mode::Preview))?;
+    let text = viewer.export(Export::Report)?;
+    assert!(text.contains("Preview loaded."));
+    assert!(!text.contains("preserve unrelated") && !text.contains("Conversion completed."));
+    action(&mut viewer, Command::Show(Mode::History))?;
+    assert_eq!(viewer.fields.draft.description, "preserve unrelated draft");
+    action(&mut viewer, Command::Inspect(0))?;
+    assert_eq!(viewer.export(Export::Crash)?, original);
+    Ok(())
+}
+
+#[test]
+fn runtime_export_is_independent_and_never_contains_hardware_details() -> Result<()> {
+    let mut viewer = Viewer::default();
+    viewer.fields.draft.steps = "private draft".into();
+    viewer.change(Command::Show(Mode::Runtime), false, "Metal · private model")?;
+    let text = viewer.export(Export::Runtime)?;
+    assert!(text.contains("renderer: Metal"));
+    assert!(!text.contains("private") && !text.contains("[log]"));
+    viewer.change(Command::Show(Mode::Events), false, "")?;
+    assert!(viewer.export(Export::Runtime).is_err());
+    Ok(())
+}
+
+#[test]
+fn history_navigation_and_unuploaded_state_remain_reachable_in_a_small_window() -> Result<()> {
+    use crate::ui::{Ui, diagnostics::back};
+    use clap::Parser;
+
+    let dir = tempdir()?;
+    store::save_crash(dir.path(), &crash(123)?)?;
+    let mut model = Model::new(&crate::Options::try_parse_from(["urg-player", "--language", "en"])?)?;
+    let mut ui = Ui::default();
+    model.apply(crate::model::Action::Page(Page::Diagnostics), false, None)?;
+    model.logs.accept(store::inspect(dir.path(), 124)?);
+    let small = [320.0, 280.0];
+    let mut choose = |model: &mut Model, command| -> Result<()> {
+        let action = crate::model::Action::Log(command);
+        ui.focus = Some(action);
+        ui.render(model, small)?;
+        assert!(ui.hits.iter().any(|h| h.action == action), "{command:?}");
+        ui.focus = None;
+        model.apply(action, false, None)
+    };
+    choose(&mut model, Command::Show(Mode::History))?;
+    choose(&mut model, Command::Inspect(0))?;
+    choose(&mut model, Command::Show(Mode::Draft))?;
+    choose(&mut model, Command::Show(Mode::Preview))?;
+    for expected in [Mode::Draft, Mode::Crash, Mode::History, Mode::Events] {
+        model.apply(back(&model.logs), false, None)?;
+        assert_eq!(model.logs.mode, expected);
+        ui.render(&mut model, small)?;
+        if expected == Mode::Crash {
+            assert!(ui.scene.words.iter().any(|w| w.value.contains("Not uploaded")));
+        }
+    }
+    Ok(())
+}
