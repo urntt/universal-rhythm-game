@@ -60,7 +60,7 @@ python -B tools/check_rust_packages.py --bundle urg-rust.tar.gz
 
 ## M3 桌面播放器
 
-在仓库根目录构建。已在 Windows x86_64 的干净副本上用 Rust 1.101.0 验证。Linux 上需安装 ALSA 开发包（Ubuntu 为 `libasound2-dev`）、系统字体和可用的图形驱动。Linux 文件选择使用 XDG Desktop Portal。构建后直接运行 Cargo 输出目录的 `debug/urg-player`（Windows 上为 `debug/urg-player.exe`）。
+在仓库根目录构建。已在 Windows x86_64 的干净副本上用 Rust 1.101.0 验证。Linux 上需安装 ALSA 开发包（Ubuntu 为 `libasound2-dev`）、系统字体和可用的图形驱动。X11 窗口还需要 `libxkbcommon-x11.so.0`（Ubuntu 为 `libxkbcommon-x11-0`），仅在离屏渲染时无需 X11。Linux 文件选择使用 XDG Desktop Portal。构建后直接运行 Cargo 输出目录的 `debug/urg-player`（Windows 上为 `debug/urg-player.exe`）。
 
 ```sh
 cargo build --locked -p urg-client --features desktop --bin urg-player
