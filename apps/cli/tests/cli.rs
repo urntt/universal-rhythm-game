@@ -1816,6 +1816,7 @@ const BATCH_SAMPLES: &[(&str, &str)] = &[
     ("pgr/features/chart.json", "chart/chart"),
     ("rpe/features/chart.json", "URG contributors/URG Sample Lines"),
     ("simai/features", "URG contributors/URG Sample Features"),
+    ("simai/tempo", "URG contributors/URG Sample Tempo"),
 ];
 
 #[test]

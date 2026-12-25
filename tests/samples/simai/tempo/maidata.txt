@@ -1,0 +1,12 @@
+&title=URG Sample Tempo
+&artist=URG contributors
+&des=URG contributors
+&first=0
+&lv_5=11
+&inote_5=(120){4}
+1-5[0.05##2],B3f/6b,
+(480)B4,,,,Chf[4:2],,,,D2/D8,,,,
+1w5[0.05##2],,,,
+(120)B4f,Ch[4:1],3x,,
+(480){1}1w5[0.05##6],,B3f,6b,,B4,,,E5h[1:1],,,,,
+1$/5b,E

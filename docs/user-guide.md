@@ -807,7 +807,7 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 
 **转换后的谱面和原谱不一样，怎么知道改了什么？** 加 `--report report.html` 再转换一次，用浏览器打开报告。报告逐项列出近似处理、丢失的内容和外观变化，并指出原谱中的位置。即使玩法没有变化，也请查看读写诊断，目标格式仍可能对时间取整或丢失动画。保存的 JSON 报告在 `diagnostics` 中列出这些信息。分享前请复核脱敏结果。只想检查而不写出谱面时，批量转换可以加 `--dry-run`。想逐个音符核对，把结果转回原格式或玩法，再用 `urg diff` 和原谱比较，见[转换示例](#转换示例)。
 
-**为什么一条 Slide 变成了很多 Drag？** 判定线式谱面没有星星，转换时用一个 Tap 表示星星头，再沿路径每隔一段放一个 Drag，让手指跟着路径滑。报告里的 `convert.slide_to_drags` 指出原谱中的位置，并列出生成的音符。转回圆环式时，这些 Drag 会尽量合回一条 Slide。 每条轨迹最多生成 256 个 Drag。看到 `convert.slide_thinned` 时，说明部分点的间距已加大，建议在预览中检查转弯和终点。
+**为什么一条 Slide 变成了很多 Drag？** 判定线式谱面没有星星，转换时用一个 Tap 表示星星头，再沿路径每隔一段放一个 Drag，让手指跟着路径滑。途中变速时，Drag 的间隔也会跟着调整。报告里的 `convert.slide_to_drags` 指出原谱中的位置，并列出生成的音符。转回圆环式时，这些 Drag 会尽量合回一条 Slide。每条轨迹最多生成 256 个 Drag。看到 `convert.slide_thinned` 时，说明部分点的间距已加大，建议在预览中检查转弯和终点。
 
 **`cargo install` 提示 Rust 版本太旧怎么办？** `urg` 需要 Rust 1.88 或更新版本。用 rustup 安装的，运行 `rustup update` 后重试。
 
@@ -1628,7 +1628,7 @@ When the last start did not finish, URG says at the next start which step it sto
 
 **The converted chart differs from the original. How do I see what changed?** Convert again with `--report report.html` and open the report in a browser. It lists each approximation, loss and visual change with its location in the original chart. Even if the playfield is unchanged, check the file diagnostics for changes such as rounded times or lost animations. The saved JSON report includes these in `diagnostics`. Review the redacted text before sharing. To check without writing charts, add `--dry-run` to a batch conversion. To check note by note, convert the result back to the original format or gameplay style and compare it with the original using `urg diff`; see the [conversion examples](#conversion-examples).
 
-**Why did one slide become many drags?** Judgment-line charts have no stars. The conversion marks the star's head with a tap and places drags along the path at short intervals, so the finger follows it. The `convert.slide_to_drags` entry in the report points at the slide in the original chart and lists the notes made from it. Converting back to the ring joins those drags into one slide where it can. Each track produces at most 256 drags. If the report lists `convert.slide_thinned`, some drags are spaced farther apart. Check turns and endpoints in the preview.
+**Why did one slide become many drags?** Judgment-line charts have no stars. The conversion marks the star's head with a tap and places drags along the path at short intervals, so the finger follows it. Spacing adjusts to tempo changes along the path. The `convert.slide_to_drags` entry in the report points at the slide in the original chart and lists the notes made from it. Converting back to the ring joins those drags into one slide where it can. Each track produces at most 256 drags. If the report lists `convert.slide_thinned`, some drags are spaced farther apart. Check turns and endpoints in the preview.
 
 **`cargo install` says my Rust is too old. What now?** `urg` needs Rust 1.88 or newer. If you installed Rust with rustup, run `rustup update` and try again.
 

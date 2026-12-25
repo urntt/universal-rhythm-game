@@ -125,14 +125,24 @@ try {
 } finally {
     player?.free();
 }
-assert.equal(sources.size, 9 * 3);
-assert.equal(views.size, 13 * 2);
+assert.equal(sources.size, 10 * 3);
+assert.equal(views.size, 14 * 2);
 assert.equal(cases.length, views.size * 3);
 assert.ok(cases.every((view) => view.frames.length >= 20));
 for (const sample of ["majsimai", "ma2"]) {
     const connected = cases.filter((view) => view.file.includes("/" + sample + "/"));
     assert.equal(connected.length, 6);
     assert.ok(connected.every((view) => view.frames.length >= 26), sample + " joint missing");
+}
+const tempoCases = cases.filter((view) => view.file.includes("/simai/tempo/"));
+assert.equal(tempoCases.length, 6);
+for (const view of tempoCases) {
+    assert.deepEqual(view.tempo, [[0, 120], [1, 480], [3, 120], [5, 480]]);
+    for (const boundary of [1, 3, 5]) {
+        for (const at of [boundary - 0.001, boundary, boundary + 0.001]) {
+            assert.equal(view.frames.filter((frame) => frame.at === at).length, 2);
+        }
+    }
 }
 assert.ok(moving > frames / 2 && shapes > 0);
 console.log(`${frames} frames and ${shapes} shapes match across native and Wasm, ${moving} also after live switching`);

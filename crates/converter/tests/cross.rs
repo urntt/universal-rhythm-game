@@ -426,6 +426,178 @@ fn slide_thinning_and_flicks_apply_to_each_track_separately() {
 }
 
 #[test]
+fn drag_spacing_is_bounded_on_both_sides_of_a_tempo_change() {
+    for (initial, next) in [(120, 480), (480, 120)] {
+        let text = format!("&inote_1=({initial}){{4}}1-5[0.05##2],,({next}),E\n");
+        let chart = Simai.import(text.as_bytes()).unwrap();
+        let (converted, report) = convert(&chart.document, Target::Lines, Strategy::BestEffort).unwrap();
+        assert!(
+            !report
+                .entries
+                .iter()
+                .any(|entry| entry.diagnostic.code == "convert.slide_thinned")
+        );
+        let notes = &converted.charts[0].lines.as_ref().unwrap().lines[0].notes[1..];
+        let widest = notes
+            .windows(2)
+            .map(|pair| pair[1].beat.to_f64() - pair[0].beat.to_f64())
+            .fold(0.0, f64::max);
+        assert!(
+            widest <= 0.125 + 1.0 / 1920.0,
+            "{initial} to {next} BPM, widest gap {widest}"
+        );
+        assert!(
+            notes
+                .windows(2)
+                .all(|pair| { (pair[1].position_x - pair[0].position_x).abs() <= 0.75 * LANE_SPACING + 1e-7 })
+        );
+    }
+}
+
+#[test]
+fn tempo_sample_keeps_real_endpoints_separate_from_effects_and_only_thins_the_long_fan() {
+    use std::collections::BTreeMap;
+    use urg_core::Rational;
+
+    let imported = Simai
+        .import(include_bytes!("../../../tests/samples/simai/tempo/maidata.txt"))
+        .unwrap();
+    assert!(imported.diagnostics.is_empty(), "{:?}", imported.diagnostics);
+    let chart = &imported.document.charts[0];
+    for strategy in [Strategy::Gameplay, Strategy::BestEffort, Strategy::Presentation] {
+        let (converted, report) = convert(&imported.document, Target::Lines, strategy).unwrap();
+        let notes: BTreeMap<_, _> = converted.charts[0]
+            .lines
+            .as_ref()
+            .unwrap()
+            .lines
+            .iter()
+            .flat_map(|line| &line.notes)
+            .map(|note| (note.id, note))
+            .collect();
+        let warnings: Vec<_> = report
+            .entries
+            .iter()
+            .filter(|entry| entry.diagnostic.code == "convert.slide_thinned")
+            .collect();
+        assert_eq!(report.slide_points.len(), 3);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].produced, report.slide_points[2].points);
+        for (i, (start, end)) in [(1, 41), (51, 91), (101, 221)].into_iter().enumerate() {
+            let points: Vec<_> = report.slide_points[i].points.iter().map(|id| notes[id]).collect();
+            assert!(points.len() <= 256);
+            assert!(points.iter().all(|note| !note.is_fake));
+            let seconds = |beat| chart.timing.tempo.seconds_at(beat).unwrap();
+            assert_eq!(seconds(points[0].beat), Rational::new(start, 20).unwrap());
+            let last = points.last().unwrap().beat;
+            assert_eq!(seconds(last), Rational::new(end, 20).unwrap());
+            if i == 0 {
+                for pair in points.windows(2) {
+                    let gap = pair[1].beat.checked_sub(pair[0].beat).unwrap();
+                    assert!(gap >= Rational::ZERO && gap <= Rational::new(241, 1920).unwrap());
+                }
+            } else {
+                let lanes: Vec<_> = points
+                    .iter()
+                    .filter(|p| p.beat == last)
+                    .map(|p| p.position_x / LANE_SPACING)
+                    .collect();
+                assert_eq!(lanes, [-0.5, 0.5, 1.5]);
+            }
+        }
+    }
+}
+
+#[test]
+fn dense_tempo_changes_are_control_points_not_reserved_drags() {
+    use urg_core::{Rational, TempoChange, TempoMap};
+
+    let tempo = TempoMap::new(
+        (0..=768)
+            .map(|i| TempoChange {
+                beat: Rational::new(i, 256).unwrap(),
+                bpm: Rational::from_integer(if i % 2 == 0 { 120 } else { 240 }),
+            })
+            .collect(),
+    )
+    .unwrap();
+    for (shape, duration, thinned) in [("-5", 2, false), ("w5", 2, false), ("w5", 64, true)] {
+        let text = format!("&inote_1=(120){{4}}1{shape}[0.05##{duration}],E\n");
+        let mut chart = Simai.import(text.as_bytes()).unwrap().document;
+        chart.charts[0].timing.tempo = tempo.clone();
+        let (converted, report) = convert(&chart, Target::Lines, Strategy::BestEffort).unwrap();
+        assert_eq!(
+            thinned,
+            report
+                .entries
+                .iter()
+                .any(|entry| entry.diagnostic.code == "convert.slide_thinned")
+        );
+        let track = &report.slide_points[0].points;
+        assert!(track.len() <= 256);
+        let exported = Rpe.export(&converted, &ExportOptions::default()).unwrap();
+        let back = Rpe.import(&exported.bytes).unwrap();
+        let notes = &back.document.charts[0].lines.as_ref().unwrap().lines[0].notes[1..];
+        assert_eq!(notes.len(), track.len());
+        let end = tempo.beat_at(Rational::new(duration * 20 + 1, 20).unwrap()).unwrap();
+        let lanes: Vec<_> = notes
+            .iter()
+            .filter(|n| n.beat == end)
+            .map(|n| n.position_x / LANE_SPACING)
+            .collect();
+        if shape == "w5" {
+            assert_eq!(lanes, [-0.5, 0.5, 1.5]);
+        } else {
+            assert_eq!(lanes, [0.5]);
+            assert!(
+                notes
+                    .windows(2)
+                    .all(|pair| { pair[1].beat.to_f64() - pair[0].beat.to_f64() <= 0.125 + 1.0 / 1920.0 + 1e-12 })
+            );
+        }
+    }
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(64))]
+
+    #[test]
+    fn unthinned_drags_stay_in_range_across_alternating_tempos(
+        rates in proptest::collection::vec(0_u8..5, 1..=20),
+        spacing in 1_i128..8,
+        shape in proptest::sample::select(vec!["-5", ">7", "p3", "V35", "-7-3"]),
+    ) {
+        use urg_core::{Rational, TempoChange, TempoMap};
+        let source = format!("&inote_1=(120){{4}}1{shape}[0.05##2],E\n");
+        let mut chart = Simai.import(source.as_bytes()).unwrap().document;
+        let tempo = TempoMap::new(
+            rates.iter().enumerate().map(|(i, power)| TempoChange {
+                beat: Rational::new(i as i128 * spacing, 8).unwrap(),
+                bpm: Rational::from_integer(30 << power),
+            }).collect(),
+        ).unwrap();
+        let first = tempo.beat_at(Rational::new(1, 20).unwrap()).unwrap();
+        let last = tempo.beat_at(Rational::new(41, 20).unwrap()).unwrap();
+        chart.charts[0].timing.tempo = tempo;
+        let (converted, report) = convert(&chart, Target::Lines, Strategy::BestEffort).unwrap();
+        let notes = &converted.charts[0].lines.as_ref().unwrap().lines[0].notes[1..];
+        proptest::prop_assert!(notes.len() <= 256);
+        proptest::prop_assert_eq!(notes[0].beat, first);
+        proptest::prop_assert_eq!(notes[notes.len() - 1].beat, last);
+        let thinned = report.entries.iter().any(|entry| entry.diagnostic.code == "convert.slide_thinned");
+        for pair in notes.windows(2) {
+            let gap = pair[1].beat.to_f64() - pair[0].beat.to_f64();
+            let distance = (pair[1].position_x - pair[0].position_x).abs() / LANE_SPACING;
+            proptest::prop_assert!(gap >= 0.0 && distance.is_finite());
+            if !thinned {
+                proptest::prop_assert!(gap <= 0.125 + 1.0 / 1920.0 + 1e-12, "beat gap {}", gap);
+                proptest::prop_assert!(distance <= 0.75 + 1e-7, "lane gap {}", distance);
+            }
+        }
+    }
+}
+
+#[test]
 fn drag_rounding_cannot_move_points_outside_the_written_time_range() {
     use urg_core::Rational;
 

@@ -14,10 +14,11 @@ use urg_wasm::Chart;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const SOURCES: [&str; 9] = [
+const SOURCES: [&str; 10] = [
     "assets/songs/unary/Unary.pez",
     "assets/songs/unary/Unary.adx",
     "tests/samples/simai/features/maidata.txt",
+    "tests/samples/simai/tempo/maidata.txt",
     "tests/samples/majsimai/features/maidata.txt",
     "tests/samples/ma2/features/chart.ma2",
     "tests/samples/rpe/features/chart.json",
@@ -101,6 +102,11 @@ fn write_views(out: &mut impl Write, file: &str, to: Option<&str>, chart: Chart)
                 (hit + 0.001).min(end),
             ];
             positions.extend(&joints);
+            for &[at, _] in tempo.iter().skip(1) {
+                if start < at && at < end {
+                    positions.extend([at - 0.001, at, at + 0.001]);
+                }
+            }
             case["frames"] = frames(&mut player, &positions)?.into();
             serde_json::to_writer(&mut *out, &case)?;
             writeln!(out)?;

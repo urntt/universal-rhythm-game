@@ -132,6 +132,7 @@ const cases = [
     })),
     { ...lines, path: "assets/songs/unary/Unary.pez" },
     { ...ring, path: "tests/samples/simai/features/maidata.txt", chart: "expert" },
+    { ...ring, path: "tests/samples/simai/tempo/maidata.txt", chart: "master", strategy: "presentation" },
     { ...ring, path: "tests/samples/majsimai/features/maidata.txt", chart: "master", strategy: "presentation" },
     { ...ring, path: "tests/samples/ma2/features/chart.ma2", chart: "chart" },
     { ...lines, path: "tests/samples/rpe/features/chart.json", missing: ["music.ogg", "illustration.png"] },

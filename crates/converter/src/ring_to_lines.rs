@@ -266,7 +266,27 @@ impl Context<'_> {
         };
 
         let paths = track_paths(start_key, beat, track, tempo).map_err(|_| self.overflow())?;
-        let drags::Samples { mut points, thinned } = drags::sample(start_key, &paths, beat_of)?;
+        let mut changes = Vec::new();
+        let tempos = tempo.changes();
+        let start = tempos.partition_point(|change| change.beat <= first_beat);
+        for pair in tempos[start.saturating_sub(1)..].windows(2) {
+            let change = pair[1];
+            if change.beat >= last_beat {
+                break;
+            }
+            if pair[0].bpm == change.bpm {
+                continue;
+            }
+            let elapsed = tempo
+                .seconds_at(change.beat)
+                .and_then(|at| Ok(at.checked_sub(begin)?))
+                .map_err(|_| self.overflow())?;
+            changes.push(drags::TempoCut {
+                fraction: elapsed.to_f64() / length.to_f64(),
+                beat: change.beat.to_f64(),
+            });
+        }
+        let drags::Samples { mut points, thinned } = drags::sample(start_key, &paths, &changes, beat_of)?;
         if let Some(head) = head {
             points.retain(|point| !(point.beat == head.0 && (point.x - head.1).abs() < 1e-6));
         }

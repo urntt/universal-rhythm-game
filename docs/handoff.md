@@ -10,7 +10,7 @@
 - 判定线 Hold 的打击特效改为按序号定位，已复现并修复松手多闪一次的问题，覆盖极小倍率（[D462](decisions/401-500.md#d462)）。
 - [演示判定](architecture/README.md#urg-gameplay)已支持按歌曲秒数查询两种玩法的判定、Combo、分数或达成率。已对照下落式全自动判定，覆盖同时音符、假音符、重叠按键、隐藏 Slide 头和多路径。修复了自然播完后直接重播无效的问题。
 - [客户端核心](architecture/README.md#urg-client)已接入双视图、难度切换、时间轴步进、变速与循环。用《Unary》验证原生 PEZ 的 1,024 个判定、ADX Re:Master 的 1,111 个判定及演出策略导出的 PEZ 的 1,770 个判定。转换后的 234 个假音符不计分，已检查五个时刻的 Touch 图形数量。
-- `urg_client::exchange` 与 WebAssembly 客户端绑定已接入原始成品回读，覆盖显式选择难度、四种 PEZ 编码、打包、解包及外置资源。分支 CI 已扩至 16 组转换，按相同输入对照 CLI 与网页绑定的报告、包内文件和成品时间，见 [M3 验收记录](development/m3-review.md#转换和网页绑定)。
+- `urg_client::exchange` 与 WebAssembly 客户端绑定已接入原始成品回读，覆盖显式选择难度、四种 PEZ 编码、打包、解包及外置资源。分支 CI 已扩至 17 组转换，按相同输入对照 CLI 与网页绑定的报告、包内文件和成品时间，见 [M3 验收记录](development/m3-review.md#转换和网页绑定)。
 - [网页播放器](development/README.md#m3-网页播放器)已可从源码构建。WebGL 2 和 Canvas 2D 共用相同绘制列表。专用 Worker 负责解析、预览及转换。已接入本机曲库、书签、混音、时间轴、分组离线下载和图形化转换，已实测停止服务器后重新打开曲库及转换页。操作见[用户手册](user-guide.md#m3-网页播放器原型)。
 - `Player::sample` 分开处理音乐时间和画面校正，已修复循环读取上一圈音频、提示音越界、暂停后视频元数据晚到和重播跳过负时间前奏的问题。见[时钟测试](development/m3-review.md#双视图与时钟)。
 - [变速保调](architecture/README.md#urg-audio)已实现立体声重采样和 WSOLA，支持在重叠解码窗口中接续。采用已有 `Speed` 设置，网页端仍用浏览器的变速保调功能。
@@ -36,7 +36,7 @@
 - [网页背景视频](development/m3-review.md#双视图与时钟)前奏和定位保留曲绘，失败后继续音乐。两端均可关闭视频。已通过 HTML Video 取帧检查和备份恢复后保留设备开关的测试。
 - [网页小屏验收](development/m3-review.md#网页播放器实测)已修复进度条和播放按钮超出视口、映射报告入口被盖住与判定文字重叠。两种语言共 384 组布局通过，仍需手机真机复核。
 - `--safe-mode` 可临时停用图形特性、试调设置及当场切换后端，保护原有偏好。已接入[启动阶段记录](development/m3-review.md#桌面设置保存)与故障后提示。[滑条采样基准](development/m3-review.md#滑条采样与转换耗时)已验证线性遍历并核对全部原生帧输出。
-- 滑条、Hold 和 Touch Hold 已按绝对结束时间绘制，同拍的星星头和滑条结尾同时判定。分段滑条的判定、演示、触摸回放和转换已采用[逐段时值](rfcs/0004-player.md#连接滑条的时间和路径)。超长轨迹已覆盖[每条 256 个 Drag 上限](compatibility/conversion.md)、扇形终点和 RPE 导出回读。极短轨迹舍入后保持原起止范围和终点 Flick 方向。桌面端已分别显示起止时间的最大偏移、位次和假音符变化。[安装自检](development/m3-review.md#安装自检)已覆盖六个难度和两套谱包的成品素材。设备分组、触摸区域、单谱面校准及物理延迟实测仍待推进。
+- 滑条、Hold 和 Touch Hold 已按绝对结束时间绘制，同拍的星星头和滑条结尾同时判定。分段滑条的判定、演示、触摸回放和转换已采用[逐段时值](rfcs/0004-player.md#连接滑条的时间和路径)。超长轨迹已覆盖[每条 256 个 Drag 上限](compatibility/conversion.md)、扇形终点和 RPE 导出回读。[变速样谱](../tests/samples/simai/tempo/maidata.txt)已覆盖 Slide 途中升降速的 Drag 间距和三分支终点。极短轨迹舍入后保持原起止范围和终点 Flick 方向。桌面端已分别显示起止时间的最大偏移、位次和假音符变化。[安装自检](development/m3-review.md#安装自检)已覆盖六个难度和两套谱包的成品素材。已实现输出分组和单谱面画面校正，仍需真机检查触摸区域与物理延迟。
 - [桌面离线包](development/README.md#桌面离线包)已验证 Windows x64、macOS ARM64、WSL Ubuntu x64 的本机构建、解包自检与渲染。CI 核对六份依赖清单，不创建发布。macOS 只做本机 ad hoc 签名。已补[内置界面字体](development/m3-review.md#界面字体)，在无中文系统字体的 Linux 上重验转换截图。新增界面文字时按[开发指南](development/README.md#更新界面字体子集)核对字表。下一步在桌面端补充按设备恢复音频设置和实机热插拔检查，保留手动方案作为回退。
 
 ## 当前状态

@@ -9,6 +9,7 @@
 | 路径 | 内容 |
 | --- | --- |
 | `simai/features/` | 一张 Simai 谱面，覆盖 Tap、Hold、Touch、Touch Hold、Slide、Each、伪双押、变速、HS 和秒数时值 |
+| `simai/tempo/` | 直线和扇形 Slide 途中在 120 与 480 BPM 间变速，另有一条需要抽稀的长扇形、同时和重复出现的 Touch、带烟花的 Touch Hold、绝赞和星星 |
 | `majsimai/features/` | 一张 MajSimai 扩展样谱，包含负时间前奏、3/4 转 4/4、六个 Slide 和七条轨迹，覆盖 Slide Code、同头多轨、每段时长不同的连接 Slide、`c`、HS 和 SV |
 | `ma2/features/` | 一张 MA2 谱面（1.04 版记录名），按 `crates/formats/ma2` 写出的格式手写，覆盖 BPM 变化、Tap、绝赞、保护、绝赞保护星星、Hold、中心 Touch 与烟花、Touch Hold、带连接星星的两段滑动和 Tap 头的绝赞滑动 |
 | `rpe/features/` | 一张 RPE 谱面，覆盖父子判定线、缓动事件、四种 Note、假 Note、下方 Note、BPM 变化和未知字段 |
