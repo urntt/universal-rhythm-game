@@ -475,6 +475,25 @@ fn loose_media_use_the_simai_folder_case_rules_without_claiming_other_paths() {
 }
 
 #[test]
+fn decoder_handles_share_selected_bytes_and_survive_resource_replacement() -> Result<(), ApiError> {
+    let mut chart = Chart::read(SIMAI, None)?;
+    chart.set_file("pv.mp4", vec![1, 2, 3])?;
+    let path = chart.media_paths(None)?.video.expect("selected video");
+    let original = chart.shared_file(path).expect("video bytes");
+    assert_eq!(
+        original.as_ptr(),
+        chart.file_bytes(path).expect("borrowed bytes").as_ptr()
+    );
+    assert!(chart.shared_file("../pv.mp4").is_none());
+    assert!(chart.shared_file("PV.mp4").is_none());
+    chart.set_file("pv.mp4", vec![4])?;
+    assert_eq!(chart.file_bytes("pv.mp4"), Some([4].as_slice()));
+    drop(chart);
+    assert_eq!(&*original, [1, 2, 3]);
+    Ok(())
+}
+
+#[test]
 fn preview_resolves_the_selected_difficulty_before_looking_up_loaded_bytes() {
     let mut document = Chart::read(RPE, None).expect("read").document().clone();
     let mut song = document.resource("music").expect("music").clone();

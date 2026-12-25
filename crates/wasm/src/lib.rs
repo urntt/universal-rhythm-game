@@ -2405,6 +2405,13 @@ impl Chart {
         self.files.get(path).map(AsRef::as_ref)
     }
 
+    /// Keep shared, immutable resource bytes for a decoder running on another thread. This uses
+    /// the exact same lookup as [`Self::file_bytes`]. It never resolves a path on the host.
+    /// Replacing a resource or closing the chart does not invalidate an existing handle.
+    pub fn shared_file(&self, path: &str) -> Option<Arc<[u8]>> {
+        self.files.get(path).cloned()
+    }
+
     /// Gives the chart the bytes of a resource file, such as the audio a page picked next to a `maidata.txt`,
     /// replacing any it already holds for that path.
     ///

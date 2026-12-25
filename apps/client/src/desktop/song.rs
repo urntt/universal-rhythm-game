@@ -180,7 +180,7 @@ impl Song {
                     None
                 }
             });
-        let mut audio: Option<Arc<[u8]>> = paths.music.and_then(|p| player.source().file_bytes(p)).map(Arc::from);
+        let mut audio = paths.music.and_then(|p| player.source().shared_file(p));
         let mut scan = None;
         let mut waveform = None;
         if let Some(bytes) = &audio {

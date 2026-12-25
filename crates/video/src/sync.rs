@@ -53,7 +53,7 @@ impl Clip {
             return Frame::Before;
         }
         let elapsed = song_time - self.start;
-        if elapsed < 0.0 {
+        if !elapsed.is_finite() || elapsed < 0.0 {
             Frame::Before
         } else if elapsed < self.duration {
             Frame::At(elapsed)
@@ -122,6 +122,16 @@ mod tests {
     use super::*;
 
     const FRAME: f64 = 1.0 / 30.0;
+
+    #[test]
+    fn a_loop_cannot_return_a_non_finite_time_after_subtraction_overflow() {
+        let clip = Clip {
+            start: -f64::MAX,
+            duration: 2.0,
+            loops: true,
+        };
+        assert_eq!(clip.frame_at(f64::MAX), Frame::Before);
+    }
 
     #[test]
     fn the_video_starts_at_its_song_time() {
