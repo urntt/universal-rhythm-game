@@ -1,4 +1,4 @@
-import { logEvent } from "./journal.mjs";
+import { journal, logEvent } from "./journal.mjs";
 import { backups } from "./backups.mjs";
 import { localFiles } from "./client.mjs";
 import { example, Library } from "./library.mjs";
@@ -7,6 +7,14 @@ import { Player } from "./player.mjs";
 import { appearance, loadPreferences, panels, playbackControls } from "./settings.mjs";
 import { $, act, button, el, icon, notice, report, t, tip } from "./ui.mjs";
 
+window.addEventListener("error", (event) => {
+    if (event.target === window) journal.fault("script", event);
+});
+window.addEventListener("unhandledrejection", (event) => journal.fault("rejection", event));
+journal.onNotice = () => notice(t(
+    "上次会话有未处理的错误，可在设置 → 日志与诊断查看。",
+    "A previous session had an uncaught error. See Settings → Logs & diagnostics.",
+), 7200);
 logEvent("started");
 const prefs = await loadPreferences();
 for (const node of document.querySelectorAll("[data-icon]")) icon(node, node.dataset.icon);

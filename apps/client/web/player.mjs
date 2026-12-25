@@ -1,4 +1,4 @@
-import { logEvent } from "./journal.mjs";
+import { journal, logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { createPainter } from "./draw.mjs";
 import { Mixer } from "./media.mjs";
@@ -45,6 +45,7 @@ export class Player {
             logEvent("deviceLost");
             notice(t("图形设备已断开，已切换到兼容模式", "Graphics device lost. Using compatibility mode."));
         });
+        journal.renderer = this.#painter.name;
         logEvent("rendererReady");
         if (!this.prefs.compatibility && this.#painter.name !== "WebGL 2") {
             logEvent("fallback");

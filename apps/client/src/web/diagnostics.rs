@@ -6,8 +6,9 @@ use urg_logging::retention::DAY;
 use wasm_bindgen::prelude::*;
 
 use crate::diagnostics::{
-    CAPACITIES, DAYS, Draft, END_OF_YEAR_9999, Environment, Event, Filter, LEVELS, MAX_RECORDS, MAX_TEXT, Policy,
-    RECORD_BYTES, Record, Renderer, diagnostic, log_text, modules, select,
+    CAPACITIES, CRASH_BYTES, CRASH_PAGE, Crash, DAYS, Draft, END_OF_YEAR_9999, Environment, Event, Filter, LEVELS,
+    MAX_FRAMES, MAX_RECORDS, MAX_TEXT, Policy, RECORD_BYTES, Record, Renderer, WEB_SOURCES, diagnostic, log_text,
+    modules, select, timestamp,
 };
 
 const PAGE: usize = 40;
@@ -34,8 +35,36 @@ pub fn log_options() -> String {
         "maxAttached": MAX_LOG_ENTRIES,
         "chunk": CHUNK,
         "page": PAGE,
+        "version": env!("CARGO_PKG_VERSION"),
+        "crashPage": CRASH_PAGE,
+        "crashBytes": CRASH_BYTES,
+        "maxFrames": MAX_FRAMES,
+        "sources": WEB_SOURCES,
+        "latest": END_OF_YEAR_9999,
     })
     .to_string()
+}
+
+/// Export just the currently active display API and build target.
+#[wasm_bindgen(js_name = logEnvironment)]
+pub fn log_environment(label: &str) -> String {
+    Environment {
+        renderer: Renderer::from_label(label),
+    }
+    .to_text()
+}
+
+fn draft(now: f64, text: &str) -> Result<Draft, JsError> {
+    if !(0.0..=END_OF_YEAR_9999 as f64).contains(&now) || now.fract() != 0.0 || text.len() > MAX_TEXT * 13 {
+        return Err(JsError::new("invalid diagnostic report"));
+    }
+    Ok(serde_json::from_str(text)?)
+}
+
+fn crash(at: f64, record: &str) -> Result<Crash, JsError> {
+    Crash::decode(record)
+        .filter(|saved| saved.web() && saved.at() as f64 == at)
+        .ok_or_else(|| JsError::new("invalid crash report"))
 }
 
 /// One browser log snapshot. Drop the worker to release this state.
@@ -118,14 +147,42 @@ impl WebLogs {
     ///
     /// Returns an error for an invalid date, malformed draft or oversized input.
     pub fn report(&self, now: f64, label: &str, draft: &str) -> Result<String, JsError> {
-        if !(0.0..=END_OF_YEAR_9999 as f64).contains(&now) || now.fract() != 0.0 || draft.len() > MAX_TEXT * 13 {
-            return Err(JsError::new("invalid diagnostic report"));
-        }
-        let draft: Draft = serde_json::from_str(draft)?;
+        let draft = self::draft(now, draft)?;
         let runtime = Environment {
             renderer: Renderer::from_label(label),
         };
         diagnostic(now as i64, runtime, &self.selected, &draft)
+            .map(|report| report.to_text())
+            .ok_or_else(|| JsError::new("large diagnostic report"))
+    }
+
+    /// Preview one validated crash and count matches eligible for a separate report.
+    ///
+    /// # Errors
+    /// Rejects invalid records or timestamps that differ from the storage key.
+    #[wasm_bindgen(js_name = crashPreview)]
+    pub fn crash_preview(&self, at: f64, text: &str, environment: bool, stack: bool) -> Result<String, JsError> {
+        let saved = crash(at, text)?;
+        let count = self.selected.partition_point(|r| r.at <= saved.at());
+        Ok(json!({
+            "text": saved.report(environment, stack).to_text(),
+            "timestamp": timestamp(saved.at()),
+            "hasStack": saved.has_stack(),
+            "count": count.min(MAX_LOG_ENTRIES)
+        })
+        .to_string())
+    }
+
+    /// Annotate a saved crash without changing the stored version.
+    ///
+    /// # Errors
+    /// Rejects invalid crashes, timestamps and drafts.
+    #[wasm_bindgen(js_name = crashReport)]
+    pub fn crash_report(&self, at: f64, text: &str, now: f64, draft: &str, stack: bool) -> Result<String, JsError> {
+        let saved = crash(at, text)?;
+        let draft = self::draft(now, draft)?;
+        saved
+            .diagnostic(now as i64, &self.selected, &draft, stack)
             .map(|report| report.to_text())
             .ok_or_else(|| JsError::new("large diagnostic report"))
     }

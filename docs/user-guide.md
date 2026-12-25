@@ -89,6 +89,9 @@
 1. 输入关键词或选择级别、模块与本地起止时间，点“筛选”。包括更严重的事件，不含截止时间。画面按 UTC 从新到旧排列，点“刷新日志”读取最新记录。“导出筛选结果”和“导出全部”按时间正序提供文本预览、复制及下载。
 2. 点“生成诊断报告”。可补充问题描述、复现步骤，选择是否附上运行环境与最近 500 条匹配日志。检查脱敏后的预览，必要时点“修改内容”。导出仅生成本地文本，分享前请自行复核。
 3. 在“日志设置”里调整记录级别、保留时间和容量，点“应用设置”。默认最多 14 天、100 MB，降低上限时会清理超出的旧日志。关闭记录保留已有内容，清除运行日志需再次确认。存储不可用时，记录默认关闭，手动开启只对本次页面有效。
+4. 选择“当前运行环境”可单独导出版本、平台、构建目标和绘制接口。“崩溃历史”列出未上传的本地报告。打开后可省略堆栈和运行环境，复制或下载预览，也可据此生成诊断报告。默认不附日志。手动开启后仅取故障时及以前的匹配记录，可能来自本站点的其他标签页。
+
+网页端尽量保存能定位到播放器脚本的未处理异常和 Worker 故障。每个页面每分钟最多保存 8 份，默认保留 90 天。下次载入播放器模块时提示。可在日志设置中调整期限，也可在历史页单独清除。关闭运行日志不影响报告。模块尚未载入、浏览器强制结束标签页或存储不可用时，报告可能无法持久保存。
 
 ### 网页离线备份
 
@@ -875,6 +878,9 @@ Open Settings → Logs & diagnostics. Log messages are in English. Once the play
 1. Enter search text or select severity, module and local start and end times. Choose Filter. This includes more severe events and excludes the end time. The viewer shows UTC, newest first. Use Refresh logs to get newer entries. Export matches and Export all provide chronological text for preview, copying or download.
 2. Choose Create report. Add an optional description and steps to reproduce. Choose whether to attach runtime information and up to 500 recent matching events. Check the redacted preview and use Edit report to revise it. Export stays local. Review the text before sharing.
 3. In Log settings choose the level, retention time and capacity, then Apply settings. The defaults are 14 days and 100 MB. Lower limits prune older events. Off keeps existing logs. Clearing requires confirmation. If storage is unavailable, logging defaults to Off and enabling it only affects the current page.
+4. Choose Environment to export just the version, platform, target and renderer. Crash history lists local reports with their upload status. You can omit the stack and runtime environment, copy or download the preview, or create a diagnostic report from it. Attaching logs is off by default. If enabled, only matches up to the failure time are included. They may come from other tabs on this site.
+
+The browser tries to save uncaught errors traced to player scripts and worker failures. Each page can save up to eight reports per minute, kept for 90 days by default. A notice appears the next time the player module loads. Adjust retention in Log settings or clear reports separately in Crash history. Off only affects run logs. Reports may be lost if the module has not loaded, the browser terminates the tab or storage is unavailable.
 
 ### Browser offline backups
 

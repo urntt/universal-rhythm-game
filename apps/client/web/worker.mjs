@@ -1,5 +1,5 @@
 import init, {
-    WebArchive, WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logOptions,
+    WebArchive, WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logEnvironment, logOptions,
 } from "./pkg/urg_client.js";
 import { Archives } from "./archives.mjs";
 
@@ -53,6 +53,12 @@ function run(request) {
             return [logs.text(request.all)];
         case "logReport":
             return [logs.report(now, request.renderer, JSON.stringify(request.draft))];
+        case "logEnvironment":
+            return [logEnvironment(request.renderer)];
+        case "crashPreview":
+            return [JSON.parse(logs.crashPreview(request.at, request.text, request.environment, request.stack))];
+        case "crashReport":
+            return [logs.crashReport(request.at, request.text, now, JSON.stringify(request.draft), request.stack)];
         case "calibrate":
             return [JSON.parse(assessCalibration(
                 JSON.stringify(request.sound ?? {}), JSON.stringify(request.sight ?? {}),
@@ -147,6 +153,10 @@ self.onmessage = async ({ data }) => {
         const [value, transfer = []] = await run(data);
         self.postMessage({ serial, value, recording }, transfer);
     } catch (error) {
-        self.postMessage({ serial, error: error.message || String(error), recording });
+        if (error instanceof WebAssembly.RuntimeError) {
+            self.postMessage({ serial, trap: true, recording });
+        } else {
+            self.postMessage({ serial, error: error.message || String(error), recording });
+        }
     }
 };

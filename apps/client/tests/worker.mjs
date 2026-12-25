@@ -136,6 +136,32 @@ async function diagnostics(call) {
     const trimmed = await call("logReport", { ...details, draft: {} });
     assert.doesNotMatch(trimmed, /\[log\]|\[environment\]|\[description\]|\[steps\]/);
     await assert.rejects(call("logReport", { ...details, draft: { steps: "a".repeat(rules.maxText + 1) } }));
+    const current = await call("logEnvironment", { renderer: "Canvas 2D · Private" });
+    assert.match(current, /renderer: Canvas2d/);
+    assert.doesNotMatch(current, /Private|Preview loaded/);
+    assert.ok(rules.sources.includes("app.mjs") && rules.crashPage > 1 && rules.maxFrames > 0);
+    const raw = {
+        at: 7, platform: "web", target: "wasm32", renderer: "WebGl2", cause: "script", version: "0.0.9",
+        frames: [{ source: "app.mjs", line: 8, column: 9 }],
+    };
+    const saved = { at: 7, text: JSON.stringify(raw), stack: true, environment: true };
+    const review = await call("crashPreview", saved);
+    assert.ok(review.hasStack && review.count === 8);
+    assert.match(review.text, /app\.mjs:8:9/);
+    assert.match(review.text, /version: 0\.0\.9/);
+    const reduced = await call("crashPreview", { ...saved, stack: false, environment: false });
+    assert.doesNotMatch(reduced.text, /app\.mjs|WebGl2/);
+    const related = await call("crashReport", { ...saved, ...details });
+    assert.equal(related.match(/Preview loaded/g).length, 8);
+    assert.doesNotMatch(related, /example.com|demo value/);
+    for (const bad of [
+        { at: 8 }, { text: " ".repeat(rules.crashBytes) + saved.text },
+        { text: JSON.stringify({ ...raw, email: "private" }) },
+        { text: JSON.stringify({ ...raw, frames: [{ source: "/private/app.mjs", line: 1, column: 0 }] }) },
+    ]) {
+        await assert.rejects(call("crashPreview", { ...saved, ...bad }));
+        await assert.rejects(call("crashReport", { ...saved, ...details, ...bad }));
+    }
     await call("logStart");
     assert.equal((await call("logSearch", { filter: {} })).count, 0);
 }

@@ -41,7 +41,9 @@ export async function diagnostics(player) {
     let page;
     let message = "";
     let filter = {};
-    const draft = { description: "", steps: "", environment: true, log: true };
+    const ordinary = { description: "", steps: "", environment: true, log: true };
+    const historyTitle = () => t("崩溃历史", "Crash history");
+    const environmentTitle = () => t("当前运行环境", "Environment");
     const finish = () => {
         closed = true;
         worker.dispose();
@@ -86,7 +88,7 @@ export async function diagnostics(player) {
         for (let i = 0; i < state.records.length; i += options.chunk) {
             await worker.call("logBatch", { records: state.records.slice(i, i + options.chunk) });
         }
-        snapshot = { policy: state.policy };
+        snapshot = { policy: state.policy, crashCount: state.crashCount };
         await search();
     });
 
@@ -102,7 +104,7 @@ export async function diagnostics(player) {
         home();
     }
 
-    function view(label, text, file, again) {
+    function view(label, text, file, again, before = []) {
         const preview = textArea(label, text);
         const status = hint(t("仅保存在本地。分享前请检查内容。", "Local only. Review the text before sharing."));
         status.setAttribute("role", "status");
@@ -118,10 +120,12 @@ export async function diagnostics(player) {
         });
         const save = button(t("下载文本", "Download text"),
             () => download(file, text, "text/plain;charset=utf-8"), "save", "primary");
-        show(label, status, preview, group(copy, save), ...again, back());
+        show(label, ...before, status, preview, group(copy, save), ...again, back());
     }
 
-    function compose() {
+    const stackToggle = (checked, change) => toggle(t("堆栈", "Stack"), checked, change);
+
+    function compose(source, draft = ordinary) {
         const description = t("问题描述", "Problem description");
         const steps = t("复现步骤", "Steps to reproduce");
         const field = (name, key) => {
@@ -131,20 +135,96 @@ export async function diagnostics(player) {
             node.oninput = () => { draft[key] = node.value; };
             return node;
         };
-        const count = Math.min(options.maxAttached, page.count);
+        const count = source?.count ?? Math.min(options.maxAttached, page.count);
         const preview = button(t("生成预览", "Preview report"), () => run(async () => {
-            const text = await worker.call("logReport", { now: Date.now(), renderer: player.backend, draft });
+            const now = Date.now();
+            const text = source
+                ? await worker.call("crashReport", { ...source.row, now, draft, stack: source.stack })
+                : await worker.call("logReport", { now, renderer: player.backend, draft });
             view(t("诊断报告", "Diagnostic report"), text, "urg-diagnostic.txt",
-                [button(t("修改内容", "Edit report"), compose)]);
+                [button(t("修改内容", "Edit report"), () => compose(source, draft))]);
         }), "", "primary");
+        const context = [];
+        if (source) {
+            context.push(el("strong", source.timestamp),
+                hint(t("仅附故障时或之前的匹配事件，可能来自其他标签页。",
+                    "Matches up to the crash time may include other tabs.")));
+            if (source.hasStack) context.push(stackToggle(source.stack, (value) => { source.stack = value; }));
+        }
         show(t("生成诊断报告", "Create diagnostic report"),
             hint(t("可省略任何一项。请勿填写密码、账号或其他隐私信息。预览会遮盖识别出的敏感内容。",
                 "All fields are optional. Omit personal information. The preview masks recognized sensitive text.")),
-            field(description, "description"), field(steps, "steps"),
+            ...context, field(description, "description"), field(steps, "steps"),
             toggle(t("运行环境", "Runtime environment"), draft.environment, (v) => { draft.environment = v; }),
             toggle(t(`筛选结果中最近 ${count} 条`, `Latest matching events (${count})`),
                 draft.log, (v) => { draft.log = v; }),
-            preview, back());
+            preview, ...(source ? [button(historyTitle(), () => history(source.offset))] : []), back());
+    }
+
+    const environment = () => run(async () => {
+        const text = await worker.call("logEnvironment", { renderer: player.backend });
+        view(environmentTitle(), text, "urg-environment.txt", []);
+    });
+
+    function history(offset = 0) {
+        return run(async () => {
+            const page = await journal.history(offset);
+            const count = page.crashCount;
+            snapshot.crashCount = count;
+            const start = page.offset;
+            const end = Math.min(start + options.crashPage, count);
+            const rows = [...storage()];
+            if (!count) {
+                show(historyTitle(), ...rows, hint(t("暂无崩溃报告。", "No crash reports.")), back());
+                return;
+            }
+            const seen = t("未上传", "Not uploaded");
+            rows.push(el("strong", seen + " · " + (start + 1) + "–" + end + " / " + count));
+            if (count > options.crashPage) {
+                const newer = button(t("较新", "Newer"), () => history(start - options.crashPage));
+                const older = button(t("较早", "Older"), () => history(end));
+                newer.disabled = start === 0;
+                older.disabled = end === count;
+                rows.push(group(newer, older));
+            }
+            const valid = await Promise.all(page.crashes.map(async (row) => {
+                try {
+                    const info = await worker.call("crashPreview", { ...row, environment: true, stack: true });
+                    return button(info.timestamp, () => inspect(row, start));
+                } catch {
+                    return null;
+                }
+            }));
+            const skipped = page.skipped + valid.filter((entry) => !entry).length;
+            if (skipped) rows.push(warning(t(
+                "无法读取 " + skipped + " 条报告。", "Could not read " + skipped + " reports.",
+            )));
+            const erase = () => show(t("清除崩溃历史？", "Clear crash history?"), ...storage(),
+                warning(t("清除本站点的全部崩溃报告，保留运行日志和已导出的文件。",
+                    "Clear all crash reports for this site. Run logs and exported files are kept.")),
+                button(t("取消", "Cancel"), () => history(start)),
+                button(t("确认清除", "Confirm clear"), () => refresh(() => journal.clearCrashes()), "trash"));
+            show(historyTitle(), ...rows, ...valid.filter(Boolean),
+                button(t("清除崩溃历史", "Clear crash history"), erase, "trash"), back());
+        });
+    }
+
+    function inspect(row, offset, environment = true, stack = true) {
+        return run(async () => {
+            const info = await worker.call("crashPreview", { ...row, environment, stack });
+            const { timestamp, count, hasStack } = info;
+            const source = { row, stack, offset, timestamp, count, hasStack };
+            const create = () => compose(source, { description: "", steps: "", log: false, environment });
+            const before = [
+                el("strong", t("仅本地 · 未上传", "Local only · Not uploaded")),
+                toggle(t("运行环境", "Runtime environment"), environment, (value) => inspect(row, offset, value, stack)),
+            ];
+            if (info.hasStack) before.push(stackToggle(stack, (value) => inspect(row, offset, environment, value)));
+            view(t("崩溃报告", "Crash report"), info.text, "urg-crash.txt", [
+                button(t("生成诊断报告", "Create report"), create, "pulse"),
+                button(historyTitle(), () => history(offset)),
+            ], before);
+        });
     }
 
     function settings() {
@@ -164,9 +244,10 @@ export async function diagnostics(player) {
             choice(t("记录级别", "Log level"), levels, prefs.level ?? "", (v) => { prefs.level = v || null; }),
             choice(t("保留时间", "Keep logs for"), durations, prefs.days, (v) => { prefs.days = Number(v); }),
             choice(t("日志上限", "Log limit"), capacity, prefs.capacity, (v) => { prefs.capacity = Number(v); }),
-            hint(t("仅记录时间与内置事件。新上限会立即清理超出的旧记录，关闭记录会保留已有日志。",
-                "Only timestamps and built-in events are logged. Applying lower limits prunes older events. " +
-                "Off preserves existing history.")),
+            choice(t("崩溃报告保留", "Keep crash reports for"), durations,
+                prefs.crashDays, (v) => { prefs.crashDays = Number(v); }),
+            hint(t("降低上限会清理旧记录。关闭日志保留已有内容，崩溃报告单独保存。",
+                "Lower limits prune older records. Off keeps existing logs. Crash reports are separate.")),
             save, button(t("清除运行日志", "Clear run log"), erase, "trash"), back());
     }
 
@@ -227,18 +308,20 @@ export async function diagnostics(player) {
         const count = t(`匹配 ${page.count} / ${page.total} 条`, `${page.count} of ${page.total} events`);
         const status = el("strong", count + " · " + levelName(snapshot.policy.level));
         status.setAttribute("role", "status");
-        const create = button(t("生成诊断报告", "Create report"), compose, "pulse", "primary");
+        const create = button(t("生成诊断报告", "Create report"), () => compose(), "pulse", "primary");
+        const crashes = button(historyTitle() + " · " + snapshot.crashCount, () => history());
         const matches = exporter(false, t("导出筛选结果", "Export matches"));
         const changed = warning(t("请先应用或重置筛选条件。", "Apply or reset the changed filters first."));
         const lock = () => {
             changed.hidden = false;
-            for (const node of [matches, create, newer, older]) node.disabled = true;
+            for (const node of [matches, create, crashes, newer, older]) node.disabled = true;
         };
         changed.hidden = true;
         controls.oninput = controls.onchange = lock;
         const rows = [
             ...storage(), ...(message ? [warning(message)] : []),
             group(create, button(t("日志设置", "Log settings"), settings, "sliders")),
+            group(crashes, button(environmentTitle(), environment)),
             controls, changed,
             hint(t("包括更严重的事件。按本地时间筛选，不含截止时间。按 UTC 显示，最新在前。",
                 "Includes more severe events. Filter in local time, end excluded. Newest first in UTC.")),

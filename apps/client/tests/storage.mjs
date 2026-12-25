@@ -152,6 +152,46 @@ async function diagnosticChecks() {
     check((await first.read()).records.length === 2, "Retention removes records beyond the limit");
     await first.clear();
     check(!(await other.read()).records.length, "Clearing a test log is visible across connections");
+
+    const filename = new URL("./player.mjs?secret=private", location.href).href;
+    const event = { filename, lineno: 50, colno: 3, message: "private" };
+    await first.save({ ...defaults, level: null, crashDays: 1 });
+    first.fault("script", event);
+    other.fault("worker", { trap: true });
+    first.fault("script", { ...event, lineno: 51 });
+    await Promise.all([first.read(), other.read()]);
+    const state = await first.read();
+    check(state.crashCount === 3 && !state.records.length, "Simultaneous crash reports survive disabled logs");
+    const page = await other.history();
+    check(page.crashes.length === 3 && page.crashes.every((r) => r.at === now && !r.text.includes("private")),
+        "Reports contain no original exception or URL");
+    let alerts = 0;
+    for (let i = 0; i < 2; i++) {
+        const next = new Journal(() => openJournal(name), () => now);
+        next.onNotice = () => alerts++;
+        next.configure({ ...options, crashPage: 2 });
+        const recent = await next.history();
+        const older = await next.history(2);
+        check(recent.crashes.length === 2 && older.crashes.length === 1 &&
+            new Set([...recent.crashes, ...older.crashes].map((r) => r.text)).size === 3,
+        "Crash pages preserve every tied timestamp");
+    }
+    check(alerts === 1, "Only one subsequent session acknowledges a failure");
+    now += options.dayMs;
+    check((await first.clear()).crashCount === 3, "Clearing logs preserves crashes at the exact age cutoff");
+    now++;
+    check(!(await other.history()).crashCount, "Expired reports disappear in other tabs");
+    await first.save(defaults);
+    other.record("loaded");
+    other.fault("script", event);
+    await other.read();
+    const retained = await first.clearCrashes();
+    check(retained.crashCount === 0 && retained.records[0].event === "loaded",
+        "Clearing crash history preserves the current run log");
+    // Leave one synthetic report for the viewer check on this fresh, isolated test origin.
+    journal.renderer = "WebGL 2";
+    journal.fault("script", event);
+    check((await journal.read()).crashCount === 1, "The demo library has a synthetic report for preview");
 }
 
 async function run() {

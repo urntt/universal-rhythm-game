@@ -7,6 +7,11 @@ function unavailable() {
         "Could not start the engine. Download the offline modules in Settings and retry."));
 }
 
+function stopped() {
+    return Error(t("播放器模块意外停止，请重新打开谱面或刷新页面。",
+        "A player module stopped unexpectedly. Reopen the chart or reload the page."));
+}
+
 // One worker owns the entire live preview. A failed message never leaves its caller waiting.
 export class Client {
     #worker;
@@ -18,6 +23,11 @@ export class Client {
         this.#worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
         this.#worker.onmessage = ({ data }) => {
             if (data.recording) journal.configure(data.recording);
+            if (data.trap) {
+                journal.fault("worker", { trap: true });
+                this.dispose(stopped());
+                return;
+            }
             const request = this.#waiting.get(data.serial);
             if (!request) return;
             this.#waiting.delete(data.serial);
@@ -25,7 +35,10 @@ export class Client {
             else if (data.error) request.reject(Error(data.error));
             else request.resolve(data.value);
         };
-        this.#worker.onerror = (event) => this.dispose(event.message ? Error(event.message) : unavailable());
+        this.#worker.onerror = (event) => {
+            journal.fault("worker", event);
+            this.dispose(event.filename ? stopped() : unavailable());
+        };
         this.#worker.onmessageerror = () => this.dispose(Error("Worker message"));
     }
 
