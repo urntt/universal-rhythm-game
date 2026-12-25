@@ -61,8 +61,22 @@ fn corners(
     Ok(result)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Progress {
+    Start,
+    Along(usize),
+    End,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Point {
+    pub beat: Rational,
+    pub x: f64,
+    progress: Progress,
+}
+
 pub(super) struct Samples {
-    pub points: Vec<(Rational, f64)>,
+    pub points: Vec<Point>,
     pub thinned: bool,
 }
 
@@ -88,7 +102,19 @@ pub(super) fn sample(
     let mut weight = 0.0;
     let mut points = Vec::with_capacity((requested as usize).min(MAX_DRAGS_PER_TRACK));
     for arm in &branches {
-        points.push((beat_of(0.0)?, arm[0].x));
+        let start = points.len();
+        let mut push = |fraction, x| -> Result<(), ConversionError> {
+            // Within a single path the point order is meaningful even for instantaneous sections.
+            // Simultaneous fan arms have no relative path order. Keep their stable left-to-right order.
+            let ordinal = if branches.len() == 1 { points.len() } else { 0 };
+            points.push(Point {
+                beat: beat_of(fraction)?,
+                x,
+                progress: Progress::Along(ordinal),
+            });
+            Ok(())
+        };
+        push(0.0, arm[0].x)?;
         let size = if keep_corners { 2 } else { arm.len() };
         for span in arm.windows(size) {
             let end = span[span.len() - 1];
@@ -106,12 +132,27 @@ pub(super) fn sample(
                 let (a, b) = (span[edge - 1], span[edge]);
                 let share = (rank - a.index) / (b.index - a.index);
                 let fraction = a.fraction + (b.fraction - a.fraction) * share;
-                points.push((beat_of(fraction)?, a.x + (b.x - a.x) * share));
+                push(fraction, a.x + (b.x - a.x) * share)?;
             }
             // Keep endpoints exact, even if interpolating to 1.0 would round back into the time grid.
-            points.push((beat_of(end.fraction)?, end.x));
+            push(end.fraction, end.x)?;
         }
+        let end = points.len() - 1;
+        points[start].progress = Progress::Start;
+        points[end].progress = Progress::End;
     }
+    // Deduplicate coincident arms and corners by grid position, but retain a true endpoint for end flicks.
+    points.sort_by(|a, b| a.beat.cmp(&b.beat).then(a.x.total_cmp(&b.x)));
+    points.dedup_by(|later, earlier| {
+        if later.beat != earlier.beat || (later.x - earlier.x).abs() >= 1e-6 {
+            return false;
+        }
+        if later.progress == Progress::End {
+            *earlier = *later;
+        }
+        true
+    });
+    points.sort_by_key(|point| (point.beat, point.progress));
     Ok(Samples {
         points,
         thinned: requested > MAX_DRAGS_PER_TRACK as f64,

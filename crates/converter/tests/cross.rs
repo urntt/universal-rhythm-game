@@ -426,6 +426,59 @@ fn slide_thinning_and_flicks_apply_to_each_track_separately() {
 }
 
 #[test]
+fn drag_rounding_cannot_move_points_outside_the_written_time_range() {
+    use urg_core::Rational;
+
+    for (span, start, end) in [("0.00001##0.00005", 1, 6), ("0.00018##0.00002", 18, 20)] {
+        let text = format!("&inote_1=(120){{4}}1-5[{span}],E\n");
+        let chart = Simai.import(text.as_bytes()).unwrap();
+        let (converted, _) = convert(&chart.document, Target::Lines, Strategy::BestEffort).unwrap();
+        let notes = &converted.charts[0].lines.as_ref().unwrap().lines[0].notes;
+        let range = Rational::new(start, 50_000).unwrap()..=Rational::new(end, 50_000).unwrap();
+        assert!(notes.len() > 2);
+        for drag in &notes[1..] {
+            assert!(
+                range.contains(&drag.beat),
+                "{span} produced a Drag at {} beats",
+                drag.beat
+            );
+        }
+    }
+}
+
+#[test]
+fn drag_order_preserves_the_end_flick_when_the_whole_track_shares_a_grid_point() {
+    use urg_converter::SlideFlickLayout;
+    use urg_urc::line::LineNoteKind;
+
+    let chart = Simai.import(b"&inote_1=(120){4}5-1[0.5##0],E\n").unwrap();
+    let options = Options {
+        slide_flicks: SlideFlickLayout::End,
+        ..Options::default()
+    };
+    let (converted, report) = convert_with(&chart.document, Target::Lines, &options).unwrap();
+    let notes = &converted.charts[0].lines.as_ref().unwrap().lines[0].notes;
+    let end = notes.iter().find(|note| note.kind == LineNoteKind::Flick).unwrap();
+    assert_eq!(end.position_x, -3.5 * LANE_SPACING);
+    assert_eq!(end.beat, urg_core::Rational::ONE);
+    assert_eq!(Some(&end.id), report.slide_points[0].points.last());
+    assert_eq!(notes[1].position_x, 0.5 * LANE_SPACING);
+}
+
+#[test]
+fn simultaneous_fan_arms_remain_in_lane_order_after_quantization() {
+    let chart = Simai.import(b"&inote_1=(102){4}1w5[8:1],E\n").unwrap();
+    let (converted, _) = convert(&chart.document, Target::Lines, Strategy::BestEffort).unwrap();
+    let notes = &converted.charts[0].lines.as_ref().unwrap().lines[0].notes;
+    let mut simultaneous = 0;
+    for pair in notes.windows(2).filter(|pair| pair[0].beat == pair[1].beat) {
+        assert!(pair[0].position_x < pair[1].position_x, "fan at {}", pair[0].beat);
+        simultaneous += 1;
+    }
+    assert!(simultaneous >= 3);
+}
+
+#[test]
 fn connected_slides_reach_the_turning_lane_at_the_written_beat() {
     let source = Simai.import(b"&inote_1=(120){4}1-5[4:1]-1[2:1],E\n").unwrap();
     let (converted, _) = convert(&source.document, Target::Lines, Strategy::BestEffort).unwrap();

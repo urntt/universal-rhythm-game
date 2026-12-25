@@ -260,20 +260,20 @@ impl Context<'_> {
                 .ok()
                 .and_then(|seconds| tempo.beat_at(seconds).ok())
                 .and_then(|beat| beat.round_to(DRAG_TIME_STEPS).ok())
+                // A track can be shorter than one grid interval and need not start on the grid.
+                .map(|beat| beat.max(first_beat).min(last_beat))
                 .ok_or_else(|| self.overflow())
         };
 
         let paths = track_paths(start_key, beat, track, tempo).map_err(|_| self.overflow())?;
         let drags::Samples { mut points, thinned } = drags::sample(start_key, &paths, beat_of)?;
-        points.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        points.dedup_by(|later, earlier| later.0 == earlier.0 && (later.1 - earlier.1).abs() < 1e-6);
         if let Some(head) = head {
-            points.retain(|point| !(point.0 == head.0 && (point.1 - head.1).abs() < 1e-6));
+            points.retain(|point| !(point.beat == head.0 && (point.x - head.1).abs() < 1e-6));
         }
         let ids = points
             .into_iter()
-            .map(|(beat, x)| {
-                let id = self.add(LineNoteKind::Drag, beat, beat, x)?;
+            .map(|point| {
+                let id = self.add(LineNoteKind::Drag, point.beat, point.beat, point.x)?;
                 if let Some(note) = self.notes.last_mut() {
                     note.judge_area = judge_area(5.0);
                 }
