@@ -90,6 +90,7 @@ impl Ui {
             (Music, model.t("音乐", "Music")),
             (Hits, model.t("打击音", "Hit sounds")),
             (Guide, model.t("正解音", "Timing guide")),
+            (OutputDevice, model.t("输出设备", "Output device")),
             (CalibrationTarget, model.t("校正方案", "Calibration")),
             (Offset, model.t("画面偏移", "Visual offset")),
             (ChartOffset, model.t("本谱画面", "This chart")),
@@ -192,6 +193,7 @@ impl Ui {
             Music => number(s.controls.music),
             Hits => number(s.controls.hits),
             Guide => number(s.controls.guide),
+            OutputDevice => (model.output_label().to_owned(), None),
             CalibrationTarget => (model.output_group_name().to_owned(), None),
             Offset | ChartOffset => {
                 let ms = if key == Offset { s.output_offset_ms() } else { chart_ms };
@@ -282,8 +284,12 @@ impl Ui {
                 self.symbol(reset, Icon::Clear, c.muted, action);
             }
         } else {
-            self.scene
-                .label(r.inset(35.0, 0.0), value, 14.0, c.accent, 650, Align::Right);
+            let value_box = if key == OutputDevice {
+                Rect::new(r.x + 124.0, r.y, r.w - 159.0, r.h)
+            } else {
+                r.inset(35.0, 0.0)
+            };
+            self.scene.name(value_box, value, 14.0, c.accent, 650, Align::Right);
             self.scene.icon(Icon::Down, r.right() - 18.0, r.cy(), 13.0, c.muted);
             self.bind(r, action);
         }

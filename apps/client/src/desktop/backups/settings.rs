@@ -127,8 +127,10 @@ mod tests {
 
     #[test]
     fn restoring_preferences_never_transfers_the_selected_output_or_its_calibration() -> Result<()> {
+        use urg_client::audio::OutputKey;
         let mut sender = Settings {
             offset_ms: -30,
+            preferred_output: Some(OutputKey::from_identifier("sending-device")),
             ..Settings::default()
         };
         sender.outputs.advance(false);
@@ -137,11 +139,16 @@ mod tests {
         assert_eq!(portable.offset, -30);
         let json = serde_json::to_string(&portable)?;
         assert!(!json.contains("speakers") && !json.contains("170"));
-        let mut receiver = Settings::default();
+        assert!(!json.contains(&String::from(sender.preferred_output.context("device")?)));
+        let mut receiver = Settings {
+            preferred_output: Some(OutputKey::from_identifier("receiving-device")),
+            ..Settings::default()
+        };
         receiver.outputs.advance(true);
         receiver.set_output_offset(0);
         let restored = receiver.importing(&portable)?;
         assert_eq!(restored.outputs, receiver.outputs);
+        assert_eq!(restored.preferred_output, receiver.preferred_output);
         assert_eq!(restored.offset_ms, -30);
         assert_eq!(restored.output_offset_ms(), 0);
         Ok(())

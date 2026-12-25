@@ -8,7 +8,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use image::RgbaImage;
 use urg_audio::speed::Pitch;
-use urg_client::audio::{Controls, Output, OutputInterrupted, Plan, Track};
+use urg_client::audio::{Controls, Output, OutputInterrupted, OutputKey, Plan, Track};
 use urg_client::backup::VerticalSync;
 use urg_client::choices::CHOICES;
 use urg_client::diagnostics::Event;
@@ -23,6 +23,7 @@ use crate::convert::{Command, Studio, Task as Conversion};
 use crate::diagnostics::{Command as Log, Viewer};
 use crate::gpu::{Backend, Selection};
 use crate::library::{Command as Browse, Event as LibraryEvent, Library};
+use crate::outputs::Outputs;
 use crate::profile::Profile;
 use crate::profile::offsets::OutputOffsets;
 use crate::song::{Input, Song, sample_cover};
@@ -34,6 +35,7 @@ pub enum Page {
     Player,
     Convert,
     Settings,
+    Outputs,
     Backups,
     Calibration,
     Diagnostics,
@@ -48,6 +50,7 @@ pub enum Setting {
     Music,
     Hits,
     Guide,
+    OutputDevice,
     CalibrationTarget,
     Offset,
     ChartOffset,
@@ -94,6 +97,8 @@ pub enum Action {
     Adjust(Setting),
     ResetChartOffset,
     ResetOutputOffset,
+    RefreshOutputs,
+    SelectOutput(Option<OutputKey>),
 }
 
 pub fn offset_at(fraction: f64) -> i32 {
@@ -117,6 +122,8 @@ pub struct Settings {
     pub offset_ms: i32,
     #[serde(skip_serializing_if = "OutputOffsets::is_default")]
     pub outputs: OutputOffsets,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preferred_output: Option<OutputKey>,
     pub auto: bool,
     pub hud: bool,
     pub video: bool,
@@ -147,6 +154,7 @@ impl Default for Settings {
             controls: Controls::default(),
             offset_ms: 0,
             outputs: OutputOffsets::default(),
+            preferred_output: None,
             auto: true,
             hud: true,
             video: true,
@@ -200,6 +208,7 @@ pub struct Model {
     pub library: Library,
     pub backups: Backups,
     pub calibration: Calibration,
+    pub outputs: Outputs,
     pub logs: Viewer,
     pub song: Option<Song>,
     pub settings: Settings,
@@ -237,6 +246,7 @@ impl Model {
         let mut settings = profile.settings();
         if options.safe_mode {
             profile.protect_settings();
+            settings.preferred_output = None;
             settings.renderer = Backend::Auto;
             settings.vsync = VerticalSync(VSync::On);
             settings.compatibility = false;
@@ -270,6 +280,7 @@ impl Model {
             backend: String::new(),
             active_sync: None,
             settings_scroll: 0.0,
+            outputs: Outputs::default(),
             output: None,
             plan: None,
             scan_sync: options.snapshot.is_some(),
@@ -476,6 +487,7 @@ impl Model {
                 }
             }
         }
+        changed |= self.outputs.poll();
         changed |= self.poll_logs();
         changed |= self.poll_backup();
         if self.calibration.active() {
@@ -569,6 +581,10 @@ impl Model {
         }
     }
 
+    pub(super) fn live_output(&self) -> Option<&urg_client::audio::Endpoint> {
+        self.output.as_ref().map(Output::endpoint)
+    }
+
     pub fn sound_status(&self) -> String {
         self.output.as_ref().map_or_else(
             || "—".to_owned(),
@@ -592,13 +608,18 @@ impl Model {
 
     fn sync(&mut self, at: f64, start: bool, mix_only: bool) -> Result<()> {
         let Some(song) = &mut self.song else { return Ok(()) };
+        let preferred = self.settings.preferred_output;
+        // A missing pin is temporary. Recheck before the next explicit play, never in a callback.
+        if start && preferred.is_some() && self.output.as_ref().is_some_and(|o| o.endpoint().key != preferred) {
+            self.output = None;
+        }
         if start && self.output.is_none() {
             let track = song
                 .audio
                 .as_ref()
                 .map(|bytes| Track::open(bytes.clone()))
                 .transpose()?;
-            self.output = Some(Output::open(self.origin, track)?);
+            self.output = Some(Output::open_on(self.origin, track, preferred)?);
         }
         let Some(output) = &mut self.output else { return Ok(()) };
         let now = self.origin.elapsed().as_secs_f64();
@@ -612,7 +633,14 @@ impl Model {
             output.update_mix(plan.clone())
         } else {
             output.apply(plan.clone(), now)
+        }?;
+        if start && preferred.is_some() && output.endpoint().key != preferred {
+            self.tell(self.t(
+                "指定设备已离线，暂用其他输出。下次播放时重试",
+                "Selected device offline. Using another output until the next play.",
+            ));
         }
+        Ok(())
     }
 
     fn convert(&mut self, command: Command, reverse: bool) -> Result<()> {
@@ -751,6 +779,11 @@ impl Model {
             Action::Backup(Backup::Apply) => return self.start_backup(BackupTask::Restore, Vec::new()),
             Action::Backup(command) => return self.backups.change(command),
             Action::Calibrate(command) => return self.calibrate(command),
+            Action::SelectOutput(key) => return self.select_output(key),
+            Action::RefreshOutputs if self.page == Page::Outputs => {
+                self.outputs.refresh();
+                return Ok(());
+            }
             Action::Log(command) if self.page == Page::Diagnostics => {
                 self.log_action(command, reverse);
                 return Ok(());
@@ -772,12 +805,20 @@ impl Model {
                 }
                 if matches!(
                     page,
-                    Page::Library | Page::Convert | Page::Backups | Page::Calibration | Page::Diagnostics
+                    Page::Library
+                        | Page::Convert
+                        | Page::Backups
+                        | Page::Calibration
+                        | Page::Diagnostics
+                        | Page::Outputs
                 ) {
                     self.pause();
                 }
                 if page == Page::Convert && self.studio.input.is_none() && self.song.is_some() {
                     self.convert(Command::Current, false)?;
+                }
+                if page == Page::Outputs {
+                    self.outputs.refresh();
                 }
                 self.library.browser.blur();
                 self.library.cancel_open();
@@ -954,6 +995,7 @@ impl Model {
                 &mut self.studio.scroll
             }
             Page::Settings => &mut self.settings_scroll,
+            Page::Outputs => &mut self.outputs.scroll,
             Page::Library => &mut self.library.browser.scroll,
             Page::Backups => &mut self.backups.scroll,
             Page::Diagnostics => &mut self.logs.scroll,
@@ -1017,6 +1059,7 @@ impl Model {
             Setting::Music => s.controls.music = volume(s.controls.music),
             Setting::Hits => s.controls.hits = volume(s.controls.hits),
             Setting::Guide => s.controls.guide = volume(s.controls.guide),
+            Setting::OutputDevice => return self.perform(Action::Page(Page::Outputs), reverse, None),
             Setting::CalibrationTarget => s.outputs.advance(reverse),
             Setting::Offset | Setting::ChartOffset => {
                 let limit = CHOICES.offset_limit_ms;

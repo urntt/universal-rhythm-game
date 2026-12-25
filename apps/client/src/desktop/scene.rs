@@ -76,6 +76,7 @@ pub struct Text {
     pub color: u32,
     pub weight: u16,
     pub align: Align,
+    pub shorten_middle: bool,
 }
 
 pub struct Picture {
@@ -165,6 +166,15 @@ impl Scene {
         self.shapes.circle(point(x, y), radius.into(), paint);
     }
 
+    // Preserve distinguishing model numbers and filename extensions on narrow screens.
+    pub fn name(&mut self, area: Rect, text: impl Into<String>, size: f32, color: u32, weight: u16, align: Align) {
+        let index = self.words.len();
+        self.label(area, text, size, color, weight, align);
+        if let Some(word) = self.words.get_mut(index) {
+            word.shorten_middle = true;
+        }
+    }
+
     pub fn label(&mut self, area: Rect, text: impl Into<String>, size: f32, color: u32, weight: u16, align: Align) {
         if area.w <= 1.0 || area.h <= 1.0 {
             return;
@@ -190,6 +200,7 @@ impl Scene {
             color,
             weight,
             align,
+            shorten_middle: false,
         });
     }
 }

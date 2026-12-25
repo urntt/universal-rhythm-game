@@ -13,6 +13,7 @@ mod keys;
 mod library;
 mod model;
 mod movie;
+mod outputs;
 mod profile;
 mod scene;
 mod self_check;

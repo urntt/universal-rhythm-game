@@ -46,6 +46,7 @@ fn every_visible_target_is_inside_the_window_and_unambiguous() -> Result<()> {
             Page::Convert,
             Page::Backups,
             Page::Calibration,
+            Page::Outputs,
             Page::Diagnostics,
         ] {
             model.page = page;

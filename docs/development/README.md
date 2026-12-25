@@ -111,6 +111,12 @@ cargo clippy --locked -p urg-client -p urg-audio --features desktop --all-target
 cargo nextest run --locked -p urg-client -p urg-audio --features desktop
 ```
 
+有可用的默认输出且设备有稳定标识时，可再做一次真实回调检查。以下命令在 Windows x86_64 干净副本中验证过。它先跟随系统再指定同一个设备，只向共享输出写入静音。它不录音、不改变系统音量，也不测量声学延迟。没有声卡的环境跳过本条。
+
+```bash
+cargo nextest run --locked -p urg-client --features desktop --lib --run-ignored only system_and_pinned_output
+```
+
 Linux、Windows 和 macOS 的工作区检查、最低 Rust 版本检查与覆盖率任务都启用 `urg-client/desktop`。详见[音频验证范围](m3-review.md#桌面音频)。
 
 ## M3 网页播放器

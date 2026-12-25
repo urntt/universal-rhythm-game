@@ -324,6 +324,48 @@ fn backup_shortcut_and_focus_loss_do_not_leave_restore_armed() -> Result<()> {
 }
 
 #[test]
+fn compact_output_list_scrolls_to_pinned_devices_and_rejects_stale_choices() -> Result<()> {
+    use urg_client::audio::{Endpoint, OutputKey};
+
+    let mut app = settings()?;
+    app.ui.focus = Some(Action::Adjust(Setting::OutputDevice));
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, Action::Adjust(Setting::OutputDevice))?;
+    app.model.page = Page::Outputs;
+    app.model.outputs.scanned = true;
+    let choices = (0..18).map(|index| Endpoint {
+        key: Some(OutputKey::from_identifier(&format!("test-device-{index}"))),
+        name: format!("Long device name {index}").repeat(6),
+        is_default: index == 0,
+    });
+    app.model.outputs.devices.extend(choices);
+    let key = app.model.outputs.devices[17].key;
+    let pin = Action::SelectOutput(key);
+    app.ui.focus = Some(Action::SelectOutput(None));
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, Action::SelectOutput(None))?;
+    control(&app, Action::SelectOutput(app.model.outputs.devices[1].key))?;
+    assert!(control(&app, pin).is_err());
+    for _ in 0..18 {
+        app.key(KeyCode::Tab, false);
+        app.ui.render(&mut app.model, SMALL)?;
+    }
+    assert_eq!(app.ui.focus, Some(pin));
+    control(&app, pin)?;
+    assert!(app.model.outputs.scroll > 0.0);
+    app.key(KeyCode::Enter, false);
+    assert_eq!(app.model.settings.preferred_output, key);
+    assert_eq!(app.model.page, Page::Settings);
+    app.model.page = Page::Outputs;
+    app.model.outputs.devices.clear();
+    assert!(app.model.apply(pin, false, None).is_err());
+    assert_eq!(app.model.settings.preferred_output, key);
+    app.key(KeyCode::Escape, false);
+    assert_eq!(app.model.page, Page::Settings);
+    Ok(())
+}
+
+#[test]
 fn keyboard_switches_calibration_targets_and_reveals_device_reset_on_small_windows() -> Result<()> {
     let mut app = settings()?;
     app.ui.focus = Some(Action::Adjust(Setting::CalibrationTarget));

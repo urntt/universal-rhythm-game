@@ -539,7 +539,7 @@ impl App {
                 } else if page != Page::Library {
                     let back = match page {
                         Page::Player => Page::Library,
-                        Page::Backups | Page::Calibration => Page::Settings,
+                        Page::Backups | Page::Calibration | Page::Outputs => Page::Settings,
                         _ => Page::Player,
                     };
                     self.dispatch(Action::Page(back), false, None);
@@ -806,6 +806,7 @@ impl ApplicationHandler for App {
         }
         if self.model.studio.task().is_some()
             || self.model.backups.task().is_some()
+            || self.model.outputs.busy()
             || self.model.library.busy()
             || self.model.logs.busy()
             || self.model.song.as_ref().is_some_and(|s| s.scanning())

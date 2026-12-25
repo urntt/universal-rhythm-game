@@ -10,12 +10,12 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
 use crossbeam_queue::ArrayQueue;
 use urg_audio::stretch::Stereo;
 
-use super::{Mixer, Plan, Track};
+use super::{Endpoint, Mixer, OutputKey, Plan, Track, routes};
 
 const FRAMES: usize = 256;
 const PREFETCH: f64 = 0.050;
@@ -246,9 +246,10 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
     }
 }
 
-/// The default output device for one song. Use the same monotonic origin as the player's transport.
+/// The audio output for one song. Use the same monotonic origin as the player's transport.
 pub struct Output {
     _stream: cpal::Stream,
+    endpoint: Endpoint,
     origin: Instant,
     worker: Option<JoinHandle<()>>,
     sender: Option<Sender<Change>>,
@@ -265,8 +266,17 @@ impl Output {
     ///
     /// Reports unavailable devices, a format the mixer cannot support, or failure to start the worker.
     pub fn open(origin: Instant, track: Option<Track>) -> Result<Self> {
-        let host = cpal::default_host();
-        let device = host.default_output_device().context("no default output device")?;
+        Self::open_on(origin, track, None)
+    }
+
+    /// Open a pinned endpoint when connected, falling back to the default or first available output.
+    /// Check [`Self::endpoint`] before starting playback or calibration.
+    ///
+    /// # Errors
+    ///
+    /// Reports unavailable devices, a format the mixer cannot support, or failure to start the worker.
+    pub fn open_on(origin: Instant, track: Option<Track>, preferred: Option<OutputKey>) -> Result<Self> {
+        let (endpoint, device) = routes::resolve(preferred)?;
         let supported = device.default_output_config()?;
         let config = supported.config();
         let rate = config.sample_rate;
@@ -310,6 +320,7 @@ impl Output {
         })?;
         Ok(Self {
             _stream: stream,
+            endpoint,
             origin,
             sender: Some(sender),
             worker: Some(worker),
@@ -318,6 +329,11 @@ impl Output {
             start: None,
             rate,
         })
+    }
+
+    /// Actual output selected at stream creation. Its key may differ from an unplugged preference.
+    pub fn endpoint(&self) -> &Endpoint {
+        &self.endpoint
     }
 
     /// Invalidate all queued samples and continue with the new playback plan.

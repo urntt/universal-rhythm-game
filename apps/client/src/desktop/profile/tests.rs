@@ -353,3 +353,44 @@ fn old_and_out_of_range_output_settings_are_distinguished() {
         ));
     }
 }
+
+#[test]
+fn device_selection_survives_restart_without_storing_a_name_or_id() -> Result<()> {
+    use crate::model::Page;
+    use urg_client::audio::{Endpoint, OutputKey};
+
+    let scratch = tempdir()?;
+    let root = scratch.path();
+    let opts = options(root, &["--language", "en"])?;
+    let mut state = Model::load(&opts)?;
+    let device = Some(OutputKey::from_identifier("host:secret-speakers"));
+    state.page = Page::Outputs;
+    state.outputs.scanned = true;
+    state.outputs.devices.push(Endpoint {
+        key: device,
+        name: "Personal speakers".into(),
+        is_default: false,
+    });
+    state.apply(Action::SelectOutput(device), false, None)?;
+    assert_eq!(state.page, Page::Settings);
+    assert_eq!(state.output_label(), "Personal speakers");
+    state.profile.flush().unwrap();
+    let text = fs::read_to_string(root.join(SETTINGS))?;
+    assert!(text.contains("preferred_output") && !text.contains("speakers"));
+    let mut next = Model::load(&opts)?;
+    assert_eq!(next.settings.preferred_output, device);
+    assert_eq!(next.output_label(), "Selected device");
+    next.page = Page::Outputs;
+    next.outputs.scanned = true;
+    assert_eq!(next.output_label(), "Disconnected");
+    assert!(next.apply(Action::SelectOutput(device), false, None).is_err());
+    assert_eq!(next.settings.preferred_output, device);
+    let safe = Model::load(&options(root, &["--safe-mode"])?)?;
+    assert_eq!(safe.settings.preferred_output, None);
+    assert_eq!(fs::read_to_string(root.join(SETTINGS))?, text);
+    next.apply(Action::SelectOutput(None), false, None)?;
+    next.profile.flush().unwrap();
+    assert!(!fs::read_to_string(root.join(SETTINGS))?.contains("preferred_output"));
+    assert_eq!(Model::load(&opts)?.settings.preferred_output, None);
+    Ok(())
+}

@@ -6,6 +6,7 @@ mod controls;
 mod convert;
 pub(crate) mod diagnostics;
 mod library;
+mod outputs;
 mod pages;
 mod player;
 
@@ -139,6 +140,7 @@ impl Ui {
                 self.controls(model, footer);
             }
             Page::Settings => self.settings(model, body),
+            Page::Outputs => self.outputs(model, body),
             Page::Backups => self.backups(model, body),
             Page::Calibration => self.calibration(model, body),
             Page::Diagnostics => self.diagnostics(model, body),

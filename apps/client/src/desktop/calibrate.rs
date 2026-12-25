@@ -68,12 +68,7 @@ impl Calibration {
         assess(&self.sound, &self.sight)
     }
 
-    fn start(&mut self, mode: Mode, origin: Instant, gain: f32) -> Result<()> {
-        let mut output = if mode == Mode::Sight {
-            None
-        } else {
-            Some(Output::open(origin, None)?)
-        };
+    fn start(&mut self, mode: Mode, origin: Instant, gain: f32, mut output: Option<Output>) -> Result<()> {
         // Opening a device can be slow. Anchor the trial only after the output is ready.
         let started = origin.elapsed().as_secs_f64();
         if let Some(device) = &mut output {
@@ -181,12 +176,28 @@ impl Model {
             self.t("请先调高音乐音量", "Raise the music volume first.")
         );
         self.notice = None;
-        self.calibration.start(mode, self.origin, gain).map_err(|_| {
-            anyhow::anyhow!(self.t(
-                "无法播放校准音，请检查音频输出",
-                "Cannot play test tones. Check the audio output.",
-            ))
-        })
+        let failure = self.t(
+            "无法播放校准音，请检查音频输出",
+            "Cannot play test tones. Check the audio output.",
+        );
+        let output = if mode == Mode::Sight {
+            None
+        } else {
+            let preferred = self.settings.preferred_output;
+            let output = Output::open_on(self.origin, None, preferred).map_err(|_| anyhow::anyhow!(failure))?;
+            // Fallback is fine for listening, but measuring another endpoint would corrupt calibration.
+            ensure!(
+                preferred.is_none() || preferred == output.endpoint().key,
+                self.t(
+                    "指定设备已离线，请先更换输出设备",
+                    "Selected device offline. Choose another output first."
+                )
+            );
+            Some(output)
+        };
+        self.calibration
+            .start(mode, self.origin, gain, output)
+            .map_err(|_| anyhow::anyhow!(failure))
     }
 
     pub fn poll_calibration(&mut self) -> bool {

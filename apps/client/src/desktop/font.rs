@@ -19,6 +19,7 @@ struct Run {
     weight: u16,
     buffer: Buffer,
     width: f32,
+    constraint: Option<f32>,
 }
 
 impl Run {
@@ -38,7 +39,46 @@ impl Run {
             weight,
             buffer,
             width,
+            constraint: None,
         }
+    }
+
+    fn fit(mut self, fonts: &mut FontSystem, constraint: Option<f32>) -> Self {
+        self.constraint = constraint;
+        let Some(limit) = constraint.filter(|&width| width < self.width) else {
+            return self;
+        };
+        // Split at actual shaping cluster boundaries, never inside UTF-8, a combining mark
+        // sequence or a ligature. The layout can report glyphs in visual rather than logical order.
+        let mut edges = vec![0, self.text.len()];
+        edges.extend(
+            self.buffer
+                .layout_runs()
+                .flat_map(|line| line.glyphs.iter().map(|g| g.start)),
+        );
+        edges.sort_unstable();
+        edges.dedup();
+        let mut low = 0;
+        let mut high = edges.len().saturating_sub(1);
+        let mut best = None;
+        while low < high {
+            let kept = (low + high) / 2;
+            let head = self.text[..edges[kept.div_ceil(2)]].trim_end();
+            let tail = self.text[edges[edges.len() - 1 - kept / 2]..].trim_start();
+            let candidate = Self::new(fonts, &format!("{head}…{tail}"), self.pixels, self.weight);
+            if candidate.width <= limit {
+                best = Some(candidate);
+                low = kept + 1;
+            } else {
+                high = kept;
+            }
+        }
+        // Retain the original text and constraint as the cache key. A resize can restore the full name.
+        if let Some(short) = best {
+            self.buffer = short.buffer;
+            self.width = short.width;
+        }
+        self
     }
 }
 
@@ -129,14 +169,16 @@ impl Fonts {
         self.runs.truncate(words.len());
         for (i, word) in words.iter().enumerate() {
             let pixels = (word.size * dpi).max(1.0);
+            let constraint = word.shorten_middle.then_some((word.area.w * dpi).floor());
             if let Some(old) = self.runs.get(i)
                 && old.text == word.value
                 && old.pixels == pixels
                 && old.weight == word.weight
+                && old.constraint == constraint
             {
                 continue;
             }
-            let run = Run::new(&mut self.system, &word.value, pixels, word.weight);
+            let run = Run::new(&mut self.system, &word.value, pixels, word.weight).fit(&mut self.system, constraint);
             if let Some(old) = self.runs.get_mut(i) {
                 *old = run;
             } else {
@@ -248,6 +290,29 @@ mod tests {
             for c in text.as_str().unwrap().chars() {
                 assert_ne!(map.map(c), 0, "missing U+{:04X}", c as u32);
             }
+        }
+    }
+
+    #[test]
+    fn long_names_keep_both_ends_and_unabridged_cache_keys() {
+        let mut system = configure(FontSystem::new_with_locale_and_db(
+            "en-US".into(),
+            fontdb::Database::new(),
+        ));
+        for name in [
+            "Studio Wireless Headphones (HD 450)",
+            "内置扬声器与外接声卡设备接口 02",
+            "Long title e\u{301}mix - 002.pez",
+        ] {
+            let short = Run::new(&mut system, name, 16.0, 650).fit(&mut system, Some(118.0));
+            let visible = short.buffer.lines[0].text();
+            assert!(visible.contains('…') && short.width <= 118.0, "{visible}");
+            assert_eq!(visible.chars().next(), name.chars().next());
+            assert_eq!(visible.chars().last(), name.chars().last());
+            assert_eq!(short.text, name);
+            assert_eq!(short.constraint, Some(118.0));
+            let wide = Run::new(&mut system, name, 16.0, 650).fit(&mut system, Some(900.0));
+            assert_eq!(wide.buffer.lines[0].text(), name);
         }
     }
 
