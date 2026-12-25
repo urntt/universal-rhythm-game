@@ -15,6 +15,7 @@ use urg_playback::{SAME_BOOKMARK, Unit};
 use urg_urc::PlayfieldKind;
 
 use crate::backups::{Backups, Command as Backup, Task as BackupTask};
+use crate::calibrate::{Calibration, Command as Calibrate};
 use crate::convert::{Command, Studio};
 use crate::library::{Command as Browse, Event as LibraryEvent, Library};
 use crate::profile::Profile;
@@ -28,6 +29,7 @@ pub enum Page {
     Convert,
     Settings,
     Backups,
+    Calibration,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +57,7 @@ pub enum Action {
     Page(Page),
     Convert(Command),
     Backup(Backup),
+    Calibrate(Calibrate),
     Open,
     Browse(Browse),
     Favorite,
@@ -150,6 +153,7 @@ pub struct Model {
     pub profile: Profile,
     pub library: Library,
     pub backups: Backups,
+    pub calibration: Calibration,
     pub song: Option<Song>,
     pub settings: Settings,
     pub page: Page,
@@ -186,6 +190,7 @@ impl Model {
         let mut model = Self {
             library: Library::load(&profile)?,
             backups: Backups::default(),
+            calibration: Calibration::default(),
             profile,
             song: None,
             settings,
@@ -234,6 +239,8 @@ impl Model {
             model.page = Page::Settings;
         } else if options.backups {
             model.page = Page::Backups;
+        } else if options.calibrate {
+            model.page = Page::Calibration;
         }
         if model.library.issue {
             model.tell(model.t(
@@ -280,7 +287,12 @@ impl Model {
         self.song.as_ref().is_some_and(|s| s.player.is_playing(self.audible()))
     }
 
+    pub fn animating(&self) -> bool {
+        self.is_playing() || self.calibration.active()
+    }
+
     pub fn pause(&mut self) {
+        self.calibration.stop();
         let at = self.audible();
         if let Some(song) = &mut self.song {
             song.player.pause(at);
@@ -318,6 +330,7 @@ impl Model {
         self.zoom = 1.0;
         self.plan = None;
         self.output = None;
+        self.calibration = Calibration::default();
         self.page = Page::Player;
         self.backups.confirming = false;
         self.notice = None;
@@ -340,6 +353,9 @@ impl Model {
     pub fn poll(&mut self) -> bool {
         let mut changed = self.studio.poll();
         changed |= self.poll_backup();
+        if self.calibration.active() {
+            changed |= self.poll_calibration();
+        }
         let writing = self.library.writing();
         if let Some(result) = self.library.poll() {
             changed = true;
@@ -539,6 +555,7 @@ impl Model {
             Action::Convert(command) => return self.convert(command, reverse),
             Action::Backup(Backup::Apply) => return self.start_backup(BackupTask::Restore, Vec::new()),
             Action::Backup(command) => return self.backups.change(command),
+            Action::Calibrate(command) => return self.calibrate(command),
             Action::Browse(command) => return self.browse(command, reverse),
             Action::Favorite => return self.favorite(),
             Action::Page(mut page) => {
@@ -546,7 +563,10 @@ impl Model {
                     page = Page::Library;
                 }
                 self.backups.confirming = false;
-                if matches!(page, Page::Library | Page::Convert | Page::Backups) {
+                if self.page == Page::Calibration {
+                    self.calibration = Calibration::default();
+                }
+                if matches!(page, Page::Library | Page::Convert | Page::Backups | Page::Calibration) {
                     self.pause();
                 }
                 if page == Page::Convert && self.studio.input.is_none() && self.song.is_some() {

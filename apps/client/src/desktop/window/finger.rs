@@ -2,6 +2,7 @@
 
 use winit::event::TouchPhase;
 
+use crate::calibrate::Command as Calibrate;
 use crate::model::{Action, Page};
 use crate::ui::Hit;
 
@@ -72,6 +73,16 @@ impl Finger {
             Motion::Scrolling if previous[1] != pos[1] => Event::Scroll(previous[1] - pos[1]),
             Motion::Sliding(hit) if phase == TouchPhase::Started || previous[0] != pos[0] => {
                 Event::Activate(hit.action, hit.fraction(pos[0]))
+            }
+            // Match keyboard and mouse press timestamps. Waiting for release adds the finger's hold time.
+            Motion::Pending
+                if phase == TouchPhase::Started
+                    && self
+                        .target
+                        .is_some_and(|hit| hit.action == Action::Calibrate(Calibrate::Tap)) =>
+            {
+                self.motion = Motion::Cancelled;
+                Event::Activate(Action::Calibrate(Calibrate::Tap), None)
             }
             Motion::Pending if phase == TouchPhase::Ended => {
                 if let (Some(initial), Some(current)) = (self.target, over)

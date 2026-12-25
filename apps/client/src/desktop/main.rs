@@ -1,6 +1,7 @@
 //! Native desktop entry point for the URG player.
 
 mod backups;
+mod calibrate;
 mod convert;
 mod draw;
 mod font;
@@ -85,6 +86,9 @@ struct Options {
     /// Start on the offline backup page.
     #[arg(long, conflicts_with_all = ["settings", "convert"])]
     backups: bool,
+    /// Open the calibration page without starting a trial.
+    #[arg(long, conflicts_with_all = ["settings", "convert", "backups"])]
+    calibrate: bool,
     /// Use light window colors.
     #[arg(long)]
     light: bool,

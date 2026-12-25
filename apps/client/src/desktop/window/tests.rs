@@ -322,3 +322,40 @@ fn backup_shortcut_and_focus_loss_do_not_leave_restore_armed() -> Result<()> {
     assert_eq!(app.model.page, Page::Settings);
     Ok(())
 }
+
+#[test]
+fn calibration_uses_press_edges_and_cancels_on_focus_loss_or_escape() -> Result<()> {
+    let mut app = settings()?;
+    control(&app, Action::Page(Page::Calibration))?;
+    app.key(KeyCode::KeyK, false);
+    assert_eq!(app.model.page, Page::Calibration);
+    app.ui.render(&mut app.model, SMALL)?;
+    let start = control(&app, Action::Calibrate(Calibrate::Watch))?;
+    app.dispatch(start.action, false, None);
+    app.ui.render(&mut app.model, SMALL)?;
+    let r = control(&app, Action::Calibrate(Calibrate::Tap))?.area;
+    let point = [r.cx(), r.cy()];
+    let count = |app: &mut App| {
+        let clock = app.model.clock();
+        app.model.calibration.frame(clock).map(|frame| frame.taps)
+    };
+    app.touch(1, Started, point);
+    assert_eq!(count(&mut app), Some(1));
+    app.touch(1, Ended, point);
+    app.key(KeyCode::Space, false);
+    app.key(KeyCode::Space, true);
+    assert_eq!(count(&mut app), Some(2));
+    app.ui.mouse = Some(point);
+    app.press(false);
+    assert_eq!(count(&mut app), Some(3));
+    app.interrupted();
+    assert!(!app.model.animating());
+    assert_eq!(app.model.calibration.attempted, [false; 2]);
+    app.dispatch(start.action, false, None);
+    app.key(KeyCode::Escape, false);
+    assert!(!app.model.animating());
+    assert_eq!(app.model.page, Page::Calibration);
+    app.key(KeyCode::Escape, false);
+    assert_eq!(app.model.page, Page::Settings);
+    Ok(())
+}

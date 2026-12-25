@@ -15,19 +15,30 @@ impl Ui {
         let left = area.cx() - width * 0.5;
         let y = area.y + if area.h < 400.0 { 4.0 } else { 22.0 };
         self.scene.label(
-            Rect::new(left, y, width, 42.0),
+            Rect::new(left, y, width - 194.0, 42.0),
             model.t("设置", "Settings"),
-            24.0,
+            if width < 320.0 { 19.0 } else { 24.0 },
             c.text,
             800,
             Align::Left,
         );
-        let backup = Rect::new(left + width - 92.0, y + 3.0, 92.0, 36.0);
+        let calibration = Rect::new(left + width - 184.0, y + 2.0, 96.0, 38.0);
+        self.scene.panel(calibration, 10.0, Paint::hex(c.raised));
+        self.scene.label(
+            calibration,
+            model.t("音画校准", "Calibrate"),
+            14.0,
+            c.text,
+            650,
+            Align::Center,
+        );
+        self.bind(calibration, Action::Page(Page::Calibration));
+        let backup = Rect::new(left + width - 80.0, y + 2.0, 80.0, 38.0);
         self.scene.panel(backup, 10.0, Paint::hex(c.raised));
         self.scene
             .label(backup, model.t("备份", "Backups"), 14.0, c.text, 650, Align::Center);
         self.bind(backup, Action::Page(Page::Backups));
-        if width >= 316.0 {
+        if width >= 420.0 {
             let status = model.profile.status(model.settings.language);
             self.scene.label(
                 Rect::new(left + 115.0, y + 2.0, 110.0, 42.0),
@@ -42,9 +53,9 @@ impl Ui {
                 Align::Left,
             );
         }
-        if width >= 580.0 {
+        if width >= 660.0 {
             self.scene.label(
-                Rect::new(left + 226.0, y, width - 336.0, 42.0),
+                Rect::new(left + 226.0, y, width - 426.0, 42.0),
                 model.sound_status(),
                 12.0,
                 c.muted,

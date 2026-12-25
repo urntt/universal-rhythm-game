@@ -31,6 +31,14 @@
 
 `--snapshot` 默认使用独立设置。显式提供 `--data-dir` 或 `--portable` 时只读该配置。设置损坏、版本不兼容或被另一窗口修改时，程序会提示并保留原文件。关闭其他窗口，备份原配置并修正后重新启动，或用新的数据目录。背景视频可先用下方网页端。
 
+### 桌面音画校准
+
+在设置中选“音画校准”或按 `K`，也可用 `--calibrate` 启动。进入时会暂停歌曲，测试由你手动开始。使用当前音乐音量，可以先调低再试听。
+
+1. 点“听节拍”。听到声音时在面板上点击或按空格。点“看过线”开始静音测试，圆点经过中线时用同一种方式点击。每轮 12 拍，前 2 拍热身，余下至少跟准 6 拍。重复点击同一拍只取最近的一次。
+2. 每轮显示点击相对目标的中位偏差和波动，单位为毫秒。建议值用画面偏差减去声音偏差，正值让画面提前。它包含人的节奏误差，不能当作硬件延迟实测值。波动大时可重做任意一轮。
+3. 点“试听当前”和“试听建议”比较声画。只有“采用建议”会替换画面校正。按 `Esc` 或切出窗口会中止正在进行的测试。离开校准页后丢弃本轮数据。切换输出设备后建议重新测试。
+
 ### 桌面离线备份
 
 1. 在设置页点“备份”或按 `B`，也可用 `--backups` 直接启动。需要可写的数据目录。选择曲库、谱包原件和偏好设置中的一项或多项，点“新建备份”并给 ZIP 选一个新文件名。仅在本机预览过的文件需要自行保管。备份未加密，请妥善保存。
@@ -788,6 +796,14 @@ Pass local files or use `--demo adx` or `--demo pez` for a built-in package. Use
 The desktop player saves language, theme, sound, offset, rate, note speed, step unit and display choices about 0.35 seconds after your last change. The default file is `UniversalRhythmGame/settings.json` in the system's local application data directory. Use `--data-dir <folder>` to select a data folder, `--portable` for `data/` alongside the executable, or `--temporary` to skip reading and writing a profile. These three options are mutually exclusive. `--light` and `--language` only override the current launch unless you then change the corresponding preference in Settings.
 
 `--snapshot` uses isolated settings by default. Explicit `--data-dir` or `--portable` options open that profile read-only. If settings are corrupt, incompatible or changed by another window, the player warns you and keeps the existing file. Close other windows, back up and correct the file before restarting, or use a fresh data folder. Use the web player below for background video.
+
+### Desktop AV calibration
+
+In Settings choose Calibrate or press `K`, or start with `--calibrate`. This pauses the song. Start each trial manually. The test tones use your music volume, so you can turn it down before listening.
+
+1. Choose Listen. Tap the panel or press Space with the sound. Choose Watch to start the silent trial. Use the same input as the dots cross the center. Each trial has 12 beats, including 2 warmup beats. Match at least 6 of the remaining beats. Only the closest tap per beat counts.
+2. Each trial shows median tap offset and spread in milliseconds. The estimate subtracts the sound offset from the visual offset. Positive values advance the picture. Your timing affects the result, so it cannot measure physical hardware latency. Repeat either trial if the spread is large.
+3. Compare Play current and Play estimate. Only Apply replaces the visual offset. Press `Esc` or switch away from the window to stop an active trial. Leaving the page discards its samples. Repeat the test after changing output devices.
 
 ### Desktop offline backups
 

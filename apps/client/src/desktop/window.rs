@@ -17,6 +17,7 @@ use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
 use self::finger::{Event, Finger};
 use crate::backups::{Command as Backup, Task as BackupTask};
+use crate::calibrate::Command as Calibrate;
 use crate::convert::Command;
 use crate::gpu::Screen;
 use crate::keys;
@@ -114,7 +115,7 @@ impl App {
         }
         let size = physical.to_logical::<f32>(screen.window.scale_factor());
         let now = Instant::now();
-        self.advancing = self.model.is_playing();
+        self.advancing = self.model.animating();
         if !self.advancing {
             self.stats_start = now;
             self.frames = 0;
@@ -370,6 +371,14 @@ impl App {
         }
         let page = self.model.page;
         match code {
+            KeyCode::Space if self.model.calibration.active() => {
+                if !repeat && self.modifiers.is_empty() {
+                    self.dispatch(Action::Calibrate(Calibrate::Tap), false, None);
+                }
+            }
+            KeyCode::Escape if self.model.calibration.active() => {
+                self.dispatch(Action::Calibrate(Calibrate::Stop), false, None);
+            }
             KeyCode::Tab => {
                 self.ui.tab(self.modifiers.shift_key());
                 self.redraw();
@@ -388,7 +397,7 @@ impl App {
                 } else if page != Page::Library {
                     let back = match page {
                         Page::Player => Page::Library,
-                        Page::Backups => Page::Settings,
+                        Page::Backups | Page::Calibration => Page::Settings,
                         _ => Page::Player,
                     };
                     self.dispatch(Action::Page(back), false, None);
@@ -630,7 +639,7 @@ impl ApplicationHandler for App {
             before(self.model.origin + Duration::from_secs_f64(until));
         }
         // Draw one final frame at a natural end before sleeping on input.
-        if !self.hidden && self.screen.is_some() && (self.advancing || self.model.is_playing()) {
+        if !self.hidden && self.screen.is_some() && (self.advancing || self.model.animating()) {
             if self.next_frame <= now {
                 self.redraw();
             } else {

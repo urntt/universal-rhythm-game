@@ -1,6 +1,7 @@
 //! Responsive window layout. All dimensions below are logical pixels.
 
 mod backups;
+mod calibration;
 mod controls;
 mod convert;
 mod library;
@@ -128,6 +129,7 @@ impl Ui {
             }
             Page::Settings => self.settings(model, body),
             Page::Backups => self.backups(model, body),
+            Page::Calibration => self.calibration(model, body),
             Page::Convert => self.convert(model, body),
         }
         if let Some((message, _)) = &model.notice {
