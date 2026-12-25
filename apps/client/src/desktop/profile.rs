@@ -138,6 +138,7 @@ fn save(root: &Path, previous: Option<&[u8]>, settings: Settings) -> Result<Vec<
 pub struct Profile {
     root: Option<PathBuf>,
     read_only: bool,
+    safe_mode: bool,
     original: Option<Vec<u8>>,
     saved: Settings,
     issue: Option<Issue>,
@@ -184,6 +185,18 @@ impl Profile {
         self.root.as_deref()
     }
 
+    pub fn protect_settings(&mut self) {
+        self.safe_mode = true;
+    }
+
+    pub fn safe_mode(&self) -> bool {
+        self.safe_mode
+    }
+
+    pub fn live_renderer(&self) -> bool {
+        self.safe_mode || self.root.is_none()
+    }
+
     pub fn read_only(&self) -> bool {
         self.read_only
     }
@@ -199,6 +212,8 @@ impl Profile {
     pub fn status(&self, lang: Language) -> &'static str {
         let (zh, en) = if self.issue.is_some() {
             ("未保存", "Unsaved")
+        } else if self.safe_mode {
+            ("本次有效", "Session only")
         } else if self.read_only {
             ("只读", "Read-only")
         } else if self.root.is_none() {
@@ -212,6 +227,9 @@ impl Profile {
     }
 
     pub fn update(&mut self, before: Settings, mut next: Settings, now: Instant) {
+        if self.safe_mode {
+            return;
+        }
         // Session overrides last until the user changes that particular control.
         if before.language == next.language {
             next.language = self.saved.language;
@@ -302,7 +320,7 @@ impl Profile {
         if let Some(issue) = self.issue {
             return Err(issue);
         }
-        if self.read_only {
+        if self.read_only || self.safe_mode {
             return Err(Issue::Unavailable);
         }
         if self.saved != expected {

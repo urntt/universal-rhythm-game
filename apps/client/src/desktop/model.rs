@@ -217,8 +217,17 @@ impl Model {
         Self::with_profile(options, Profile::load(options))
     }
 
-    fn with_profile(options: &Options, profile: Profile) -> Result<Self> {
+    fn with_profile(options: &Options, mut profile: Profile) -> Result<Self> {
         let mut settings = profile.settings();
+        if options.safe_mode {
+            profile.protect_settings();
+            settings.renderer = Backend::Auto;
+            settings.vsync = VerticalSync(VSync::On);
+            settings.compatibility = false;
+            settings.video = false;
+            settings.layers.effects = false;
+            settings.layers.contacts = false;
+        }
         settings.language = options.language.unwrap_or(settings.language);
         settings.light |= options.light;
         settings.video &= !options.no_video;
@@ -286,6 +295,9 @@ impl Model {
             if options.snapshot.is_some() {
                 model.logs.inspect(&model.profile)?;
             }
+        }
+        if options.safe_mode && !model.scan_sync {
+            model.tell(model.t("安全模式 · 试调不会保存", "Safe mode · Changes are temporary"));
         }
         if model.library.issue {
             model.tell(model.t(
@@ -954,7 +966,7 @@ impl Model {
         {
             movie.reset();
         }
-        if key == Setting::Renderer {
+        if key == Setting::Renderer && !self.profile.live_renderer() {
             self.tell(self.t("下次启动时尝试所选后端", "The selection applies on the next launch."));
         } else if key == Setting::Compatibility && self.settings.compatibility {
             self.tell(self.t(

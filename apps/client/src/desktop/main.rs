@@ -107,6 +107,9 @@ struct Options {
     /// Suspend video, hit effects and touch trails for this session.
     #[arg(long)]
     compatibility: bool,
+    /// Start with conservative graphics and keep preference changes in memory.
+    #[arg(long)]
+    safe_mode: bool,
     /// Request software graphics and video decoding.
     #[arg(long)]
     software: bool,

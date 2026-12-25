@@ -98,7 +98,12 @@ impl App {
 
     fn open_window(&mut self, events: &ActiveEventLoop) -> Result<()> {
         let attrs = Window::default_attributes()
-            .with_title("Universal Rhythm Game")
+            .with_title(if self.model.profile.safe_mode() {
+                self.model
+                    .t("Universal Rhythm Game · 安全模式", "Universal Rhythm Game · Safe mode")
+            } else {
+                "Universal Rhythm Game"
+            })
             .with_inner_size(LogicalSize::new(self.size[0], self.size[1]))
             .with_min_inner_size(LogicalSize::new(320, 280));
         self.attach(Arc::new(events.create_window(attrs)?))
@@ -147,6 +152,23 @@ impl App {
     }
 
     fn paint(&mut self) -> Result<bool> {
+        // Temporary sessions cannot defer a renderer change to the next launch.
+        let selected = self.model.settings.renderer;
+        if self.model.profile.live_renderer()
+            && self.model.graphics.preferred() != selected
+            && let Some(window) = self.screen.as_ref().map(|screen| screen.window.clone())
+        {
+            self.interrupted();
+            self.screen = None;
+            self.model.graphics = crate::gpu::Selection::new(selected, self.model.graphics.software_only);
+            self.attach(window)?;
+            let text = self
+                .model
+                .graphics
+                .fallback(self.model.settings.language)
+                .unwrap_or_else(|| self.model.backend.clone());
+            self.model.tell(text);
+        }
         let Some(screen) = self.screen.as_mut() else {
             return Ok(false);
         };

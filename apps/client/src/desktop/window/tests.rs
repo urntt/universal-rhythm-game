@@ -413,6 +413,13 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
                 .export(crate::diagnostics::Export::Runtime)?
                 .contains("retry ")
         );
+
+        app.dispatch(Action::Page(Page::Settings), false, None);
+        app.dispatch(Action::Adjust(Setting::Renderer), false, None);
+        assert!(app.paint()?);
+        assert_eq!(app.model.graphics.preferred(), app.model.settings.renderer);
+        assert!(app.model.graphics.software_only);
+        assert_eq!(app.screen.as_ref().context("switched window")?.window.id(), id);
         Ok(())
     }
 

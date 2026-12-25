@@ -202,6 +202,10 @@ impl Selection {
         }
     }
 
+    pub fn preferred(&self) -> Backend {
+        self.preferred
+    }
+
     pub fn current(&self) -> Option<Backend> {
         self.pending.front().map(|choice| choice.api)
     }

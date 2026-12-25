@@ -35,6 +35,8 @@
 
 打开“兼容模式”或用 `--compatibility` 启动，暂时停用背景视频、打击特效和触点轨迹。关闭兼容模式后按各自的开关恢复。桌面端的后端偏好、兼容模式和视频开关只在本机生效，恢复备份也会保留本次启动时的覆盖值。
 
+用 `--safe-mode` 暂时忽略保存的后端偏好，采用自动选择和常规垂直同步，关闭视频、打击特效与触点轨迹。可在设置里逐项打开，或加 `--renderer` 测试指定接口。安全模式和 `--temporary` 中切换渲染后端会暂停播放并立即尝试。本次偏好调整不会写入磁盘。安全模式仍可使用曲库和日志，备份导出原有偏好。如需恢复备份中的偏好，请正常启动后操作。
+
 要预览背景视频，请安装带对应解码器的 FFmpeg，将程序放在 `PATH` 的绝对目录下，或将 `URG_FFMPEG` 设为可执行文件的绝对路径。用谱包中引用的视频，或同时打开 `maidata.txt` 和 `pv.mp4` 等配套文件。当前桌面后端尝试 MP4、MOV 和 WebM，视频从歌曲零秒开始，跟随画面校正，结束后保留最后一帧。只播放谱面的音乐。视频会在系统临时目录暂存，正常关闭后清理。
 
 找不到解码器或视频不可用时会退回静态背景。可用 `--no-video` 在本次启动关闭视频。图形和视频均需软件处理时使用 `--software`。
@@ -836,6 +838,8 @@ Change Renderer in Settings to prefer an API at the next launch. The arrow point
 If the device is lost, playback pauses while the player rebuilds the display in the same window. Your chart, view and position stay in place. Press Space to resume after recovery. Repeated interruptions trigger attempts with other backends. The app exits if no option works.
 
 Switch on Compatibility in Settings or launch with `--compatibility` to suspend video, hit effects and contacts. Turning it off restores the individual switches. Renderer, compatibility mode and video are local to this device. Restoring a backup preserves their session overrides.
+
+Use `--safe-mode` to ignore the saved renderer, select an API automatically, turn on standard VSync and turn off video, hit effects and contacts. Enable individual options in Settings or add `--renderer` to test a specific API. In safe mode or with `--temporary`, changing the renderer pauses playback and tries the new API immediately. Preference changes last for this session. Safe mode still allows access to the library and logs. Backups export saved preferences. To restore preferences, launch normally.
 
 For background video, install FFmpeg with a suitable decoder in an absolute directory on `PATH`, or set `URG_FFMPEG` to its absolute executable path. Use a video referenced in a package or open `maidata.txt` with a companion file such as `pv.mp4`. The current desktop backend tries MP4, MOV and WebM. Video starts at song time zero, follows the visual offset and holds the last frame at the end. Only the chart music plays. The player stages video in a system temporary folder and cleans it up on normal close.
 

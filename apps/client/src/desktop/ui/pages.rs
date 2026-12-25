@@ -18,7 +18,11 @@ impl Ui {
         let tools_y = if narrow { y + 43.0 } else { y + 2.0 };
         self.scene.label(
             Rect::new(left, y, if narrow { width } else { width - 270.0 }, 42.0),
-            model.t("设置", "Settings"),
+            if model.profile.safe_mode() {
+                model.t("安全模式", "Safe mode")
+            } else {
+                model.t("设置", "Settings")
+            },
             if width < 320.0 { 19.0 } else { 24.0 },
             c.text,
             800,
@@ -83,7 +87,14 @@ impl Ui {
             (Offset, model.t("画面偏移", "Visual offset")),
             (FrameRate, model.t("帧率上限", "Frame limit")),
             (Vsync, model.t("垂直同步", "VSync")),
-            (Renderer, model.t("启动后端", "Renderer")),
+            (
+                Renderer,
+                if model.profile.live_renderer() {
+                    model.t("渲染后端", "Renderer")
+                } else {
+                    model.t("启动后端", "Renderer")
+                },
+            ),
             (Compatibility, model.t("兼容模式", "Compatibility")),
             (Monitor, model.t("性能监视器", "Performance")),
             (Effects, model.t("打击特效", "Hit effects")),

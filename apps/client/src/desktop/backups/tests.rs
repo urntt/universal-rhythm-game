@@ -343,3 +343,41 @@ fn restoring_preferences_keeps_decoder_and_renderer_overrides_for_this_run() -> 
     assert!(fresh.light);
     Ok(())
 }
+
+#[test]
+fn safe_mode_exports_saved_preferences_and_refuses_to_restore_them_before_library_changes() -> Result<()> {
+    let root = tempdir()?;
+    let (_, zip) = full(root.path())?;
+    let folder = root.path().join("safe");
+    let mut options = Options::try_parse_from(["urg-player", "--safe-mode", "--backups"])?;
+    options.data_dir = Some(folder.clone());
+    let mut safe = Model::load(&options)?;
+    assert!(!safe.profile.settings().light);
+    safe.apply(Action::Adjust(Setting::Theme), false, None)?;
+    assert!(safe.settings.light);
+    let outgoing = root.path().join("original.zip");
+    run(&mut safe, Task::Export, &[&outgoing])?;
+    run(&mut safe, Task::Inspect, &[&zip])?;
+    command(&mut safe, Command::Settings)?;
+    assert!(safe.restore_protected());
+    let mut ui = Ui::default();
+    ui.render(&mut safe, [1000.0, 740.0])?;
+    assert!(!ui.hits.iter().any(|hit| hit.action == Action::Backup(Command::Arm)));
+    command(&mut safe, Command::Arm)?;
+    assert!(command(&mut safe, Command::Apply).is_err());
+    assert!(!safe.library.writing());
+    assert!(safe.library.backend().context("store")?.load()?.is_empty());
+    command(&mut safe, Command::Settings)?;
+    restore(&mut safe)?;
+    assert_eq!(safe.library.backend().context("store")?.load()?.len(), 1);
+    assert!(!folder.join("settings.json").exists());
+
+    let mut normal = load(&root.path().join("normal"))?;
+    normal.apply(Action::Adjust(Setting::Theme), false, None)?;
+    run(&mut normal, Task::Inspect, &[&outgoing])?;
+    command(&mut normal, Command::Settings)?;
+    restore(&mut normal)?;
+    assert!(!normal.settings.light);
+    assert!(normal.settings.layers.contacts);
+    Ok(())
+}

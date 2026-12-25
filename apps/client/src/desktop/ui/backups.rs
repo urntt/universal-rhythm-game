@@ -161,18 +161,19 @@ impl Ui {
         let c = self.colors;
         let state = &model.backups;
         let enabled = ready && state.selected.any();
+        let can_restore = enabled && !model.restore_protected();
         let mut actions = Vec::new();
         if state.depth() == 0 {
             actions.push((Inspect, model.t("读取备份", "Inspect backup"), ready));
             actions.push((Export, model.t("新建备份", "Save backup"), enabled));
         } else if state.confirming {
             // Place confirmation away from Restore so a double click cannot perform the restore.
-            actions.push((Apply, model.t("确认恢复", "Confirm restore"), enabled));
+            actions.push((Apply, model.t("确认恢复", "Confirm restore"), can_restore));
             actions.push((Cancel, model.t("取消", "Cancel"), ready));
         } else {
             actions.push((Close, model.t("关闭", "Close"), ready));
             actions.push((Increment, model.t("保存增量", "Increment"), enabled));
-            actions.push((Arm, model.t("恢复", "Restore"), enabled));
+            actions.push((Arm, model.t("恢复", "Restore"), can_restore));
         }
         let n = actions.len();
         let w = (area.w + 8.0) / n as f32 - 8.0;
@@ -234,7 +235,11 @@ fn choices(model: &Model) -> [Choice; 3] {
         choice(
             Command::Settings,
             model.t("偏好设置", "Preferences"),
-            model.t("恢复时会替换本机的播放设置", "Replaces playback preferences"),
+            if model.profile.safe_mode() {
+                model.t("安全模式仅导出原有偏好", "Safe mode exports saved preferences only")
+            } else {
+                model.t("恢复时会替换本机的播放设置", "Replaces playback preferences")
+            },
             selection.settings,
             available.settings,
         ),
@@ -355,9 +360,15 @@ fn backup_summary(model: &Model) -> Vec<(String, bool)> {
     }
     if state.selected.settings {
         lines.push((
-            model
-                .t("恢复后将使用备份中的设置", "Restore overwrites local preferences.")
-                .to_owned(),
+            if model.restore_protected() {
+                model.t(
+                    "恢复前取消勾选偏好或退出安全模式",
+                    "Deselect preferences or leave safe mode.",
+                )
+            } else {
+                model.t("恢复后将使用备份中的设置", "Restore overwrites local preferences.")
+            }
+            .to_owned(),
             true,
         ));
     }

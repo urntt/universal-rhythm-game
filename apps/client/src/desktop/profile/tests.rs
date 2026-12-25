@@ -248,3 +248,46 @@ fn compatibility_and_renderer_overrides_do_not_leak_into_settings() -> Result<()
     assert_eq!(saved.renderer, model.settings.renderer);
     Ok(())
 }
+
+#[test]
+fn safe_mode_isolates_preference_edits_and_can_test_individual_features() -> Result<()> {
+    use crate::gpu::Backend;
+    use urg_platform::graphics::VSync;
+
+    let scratch = tempdir()?;
+    let root = scratch.path();
+    let original = Settings {
+        renderer: Backend::Metal,
+        vsync: urg_client::backup::VerticalSync(VSync::Fast),
+        compatibility: true,
+        ..Settings::default()
+    };
+    let bytes = encode(original).unwrap();
+    fs::write(root.join(SETTINGS), &bytes)?;
+    let mut session = Model::load(&options(root, &["--safe-mode", "--settings"])?)?;
+    assert!(session.profile.safe_mode());
+    assert_eq!(session.settings.renderer, Backend::Auto);
+    assert_eq!(session.settings.vsync.0, VSync::On);
+    assert!(!session.settings.compatibility);
+    assert!(!session.settings.video);
+    assert!(!session.settings.layers.contacts);
+    assert!(!session.settings.layers.effects);
+    adjusted(&mut session, Setting::Trails)?;
+    assert!(session.settings.active_layers().contacts);
+    assert!(!session.settings.active_layers().effects);
+    adjusted(&mut session, Setting::Theme)?;
+    adjusted(&mut session, Setting::Renderer)?;
+    assert_ne!(session.settings.renderer, Backend::Auto);
+    assert_eq!(session.profile.wake(), None);
+    assert_eq!(session.profile.flush(), Ok(()));
+    assert_eq!(session.profile.settings(), original);
+    assert_eq!(
+        session.profile.restore(original, session.settings),
+        Err(Issue::Unavailable)
+    );
+    assert_eq!(fs::read(root.join(SETTINGS))?, bytes);
+    let explicit = Model::load(&options(root, &["--safe-mode", "--renderer", "vulkan"])?)?;
+    assert_eq!(explicit.settings.renderer, Backend::Vulkan);
+    assert_eq!(Model::load(&options(root, &[])?)?.settings, original);
+    Ok(())
+}

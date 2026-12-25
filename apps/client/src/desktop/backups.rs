@@ -191,7 +191,18 @@ impl Backups {
 }
 
 impl crate::model::Model {
+    pub fn restore_protected(&self) -> bool {
+        self.profile.safe_mode() && self.backups.selected.settings
+    }
+
     pub fn start_backup(&mut self, task: Task, paths: Vec<PathBuf>) -> Result<()> {
+        ensure!(
+            task != Task::Restore || !self.restore_protected(),
+            self.t(
+                "请退出安全模式或取消恢复偏好设置",
+                "Leave safe mode or deselect preferences."
+            )
+        );
         ensure!(
             !self.library.busy() && self.backups.task().is_none(),
             self.t("请等待上一次曲库操作完成", "Wait for the library operation to finish.")
