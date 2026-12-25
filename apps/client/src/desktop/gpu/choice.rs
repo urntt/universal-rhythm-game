@@ -89,6 +89,8 @@ pub(super) enum Issue {
     Adapter,
     Device,
     Configure,
+    Interrupted,
+    RepeatedLoss,
 }
 
 impl Issue {
@@ -99,6 +101,8 @@ impl Issue {
             Self::Adapter => ("没有匹配的适配器", "no matching adapter"),
             Self::Device => ("设备或着色器初始化失败", "device or shader unavailable"),
             Self::Configure => ("窗口配置失败", "surface setup failed"),
+            Self::Interrupted => ("画面中断，重建设备", "presentation interrupted, retrying"),
+            Self::RepeatedLoss => ("重复中断", "repeated presentation failure"),
         };
         if language == Language::Chinese { zh } else { en }
     }
@@ -184,6 +188,20 @@ impl Selection {
         }
     }
 
+    pub fn interrupt(&mut self) {
+        self.device = None;
+        if let Some(&attempt) = self.pending.front() {
+            // A device reset can leave the API itself healthy. Recreate once even on a single-API host.
+            // A second loss on the same candidate must advance the queue, including after a successful frame.
+            let interruption = (attempt, Issue::Interrupted);
+            if self.failures.last() == Some(&interruption) {
+                self.reject(Issue::RepeatedLoss);
+            } else {
+                self.failures.push(interruption);
+            }
+        }
+    }
+
     pub fn current(&self) -> Option<Backend> {
         self.pending.front().map(|choice| choice.api)
     }
@@ -220,7 +238,12 @@ impl Selection {
         for (attempt, reason) in &self.failures {
             let api = attempt.api.label(Language::English);
             let class = if attempt.software { "CPU" } else { "default" };
-            lines.push(format!("rejected {api} ({class}): {reason}"));
+            let status = if *reason == Issue::Interrupted {
+                "retry"
+            } else {
+                "rejected"
+            };
+            lines.push(format!("{status} {api} ({class}): {reason}"));
         }
         lines.join("\n") + "\n"
     }
@@ -242,6 +265,21 @@ mod tests {
     use clap::Parser;
 
     const WIN: Backends = Backends::VULKAN.union(Backends::DX12).union(Backends::GL);
+
+    #[test]
+    fn each_device_can_be_recreated_once_without_looping_or_overriding_software_only() -> Result<()> {
+        let mut selection = Selection::with_backends(Backend::Vulkan, true, WIN);
+        for api in [Backend::Vulkan, Backend::D3d12, Backend::OpenGl] {
+            for _ in 0..2 {
+                let selected = selection.open(Ok)?;
+                assert!(selected.software);
+                assert_eq!(selected.api, api);
+                selection.interrupt();
+            }
+        }
+        assert!(selection.open(Ok).is_err());
+        Ok(())
+    }
 
     #[test]
     fn command_line_and_preferences_use_the_same_backend_names() -> Result<()> {

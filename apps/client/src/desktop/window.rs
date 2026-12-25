@@ -192,7 +192,32 @@ impl App {
                 LogicalSize::new(r.w - inset, r.h),
             );
         }
-        screen.draw(&self.ui.scene)
+        match screen.draw(&self.ui.scene) {
+            Ok(submitted) => Ok(submitted),
+            Err(problem) => {
+                // Release the old surface before binding the replacement to the same native window.
+                let window = screen.window.clone();
+                self.interrupted();
+                self.screen = None;
+                self.model
+                    .logs
+                    .record(match problem.downcast_ref::<crate::gpu::Fault>() {
+                        Some(crate::gpu::Fault::Lost) => LogEvent::DeviceLost,
+                        _ => LogEvent::PresentationFailed,
+                    });
+                self.model.graphics.interrupt();
+                self.attach(window).map_err(|error| error.context(problem))?;
+                if self.model.logs.mode == LogMode::Runtime {
+                    self.model.log_action(Log::Show(LogMode::Runtime), false);
+                }
+                self.advancing = false;
+                self.frames = 0;
+                self.stats_start = Instant::now();
+                let message = self.model.t("图形设备已重建", "Graphics device restored");
+                self.model.tell(format!("{message} · {}", self.model.backend));
+                Ok(false)
+            }
+        }
     }
 
     fn selected(&mut self, files: &[PathBuf]) {

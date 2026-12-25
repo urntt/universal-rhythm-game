@@ -1,22 +1,24 @@
 //! A single wgpu path for live surfaces and windowless snapshots.
 
 mod choice;
+mod recovery;
 mod sync;
 
 use choice::{Attempt, Issue};
 pub use choice::{Backend, Selection};
+pub use recovery::Fault;
 
 use std::fs::File;
 use std::path::Path;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Weak, mpsc};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use image::{ImageEncoder, RgbaImage, codecs::png::PngEncoder};
 use urg_platform::graphics::VSync;
 use wgpu::{
     Color, CommandEncoder, Device, DeviceDescriptor, Extent3d, Instance, LoadOp, Operations, Queue,
     RenderPassColorAttachment, RenderPassDescriptor, RequestAdapterOptions, StoreOp, Surface, SurfaceConfiguration,
-    SurfaceError, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
+    TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
 };
 use winit::window::Window;
 
@@ -30,6 +32,8 @@ pub struct Screen {
     surface: Surface<'static>,
     config: SurfaceConfiguration,
     modes: sync::Modes,
+    retries: recovery::Retries,
+    dirty: bool,
     renderer: Renderer,
     pub window: Arc<Window>,
 }
@@ -42,6 +46,7 @@ struct Renderer {
     format: TextureFormat,
     name: String,
     class: wgpu::DeviceType,
+    watch: recovery::Watch,
 }
 
 fn background(rgb: u32, srgb: bool) -> Color {
@@ -74,7 +79,7 @@ async fn adapter(instance: &Instance, surface: Option<&Surface<'_>>, software: b
 }
 
 impl Renderer {
-    async fn new(adapter: &wgpu::Adapter, format: TextureFormat) -> Result<Self> {
+    async fn new(adapter: &wgpu::Adapter, format: TextureFormat, window: Weak<Window>) -> Result<Self> {
         let info = adapter.get_info();
         let name = format!("{:?} · {:?}", info.backend, info.device_type);
         let descriptor = DeviceDescriptor {
@@ -83,13 +88,16 @@ impl Renderer {
             ..Default::default()
         };
         let (device, queue) = adapter.request_device(&descriptor).await?;
+        let watch = recovery::Watch::new(&device, window);
         device.push_error_scope(wgpu::ErrorFilter::Validation);
         let painter = Painter::new(&device, format);
         let fonts = Fonts::new(&device, &queue, format);
         if let Some(error) = device.pop_error_scope().await {
             return Err(error.into());
         }
+        watch.check()?;
         Ok(Self {
+            watch,
             device,
             queue,
             painter,
@@ -101,6 +109,7 @@ impl Renderer {
     }
 
     fn paint(&mut self, scene: &Scene, view: &TextureView, size: [u32; 2]) -> Result<CommandEncoder> {
+        self.watch.check()?;
         let dpi = size[0] as f32 / scene.size[0];
         self.painter
             .prepare(&self.device, &self.queue, scene, &mut self.fonts, dpi)?;
@@ -125,6 +134,7 @@ impl Renderer {
             self.fonts.render(&mut pass)?;
         }
         self.fonts.trim();
+        self.watch.check()?;
         Ok(encoder)
     }
 
@@ -176,12 +186,14 @@ impl Renderer {
             size,
         );
         let submission = self.queue.submit([encoder.finish()]);
+        self.watch.check()?;
         let slice = output.slice(..);
         let (ready, wait) = mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = ready.send(result);
         });
         self.device.poll(wgpu::PollType::WaitForSubmissionIndex(submission))?;
+        self.watch.check()?;
         wait.recv()??;
         let data = slice.get_mapped_range();
         let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
@@ -202,7 +214,8 @@ impl Snapshot {
             let instance = attempt.instance();
             let adapter = pollster::block_on(adapter(&instance, None, attempt.software)).context(Issue::Adapter)?;
             attempt.check(adapter.get_info().device_type)?;
-            let renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT)).context(Issue::Device)?;
+            let renderer =
+                pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new())).context(Issue::Device)?;
             Ok(Self(renderer))
         })?;
         selection.record(
@@ -255,13 +268,17 @@ impl Screen {
         }
         let modes = sync::Modes::new(&caps.present_modes);
         config.present_mode = modes.select(vsync).0;
-        let renderer = pollster::block_on(Renderer::new(&adapter, config.format)).context(Issue::Device)?;
+        let renderer = pollster::block_on(Renderer::new(&adapter, config.format, Arc::downgrade(&window)))
+            .context(Issue::Device)?;
         renderer.device.push_error_scope(wgpu::ErrorFilter::Validation);
         surface.configure(&renderer.device, &config);
         if let Some(error) = pollster::block_on(renderer.device.pop_error_scope()) {
             return Err(error).context(Issue::Configure);
         }
+        renderer.watch.check().context(Issue::Configure)?;
         Ok(Self {
+            retries: recovery::Retries::default(),
+            dirty: false,
             surface,
             config,
             modes,
@@ -278,12 +295,25 @@ impl Screen {
         let (mode, actual) = self.modes.select(wanted);
         if self.config.present_mode != mode {
             self.config.present_mode = mode;
-            self.surface.configure(&self.renderer.device, &self.config);
+            self.dirty = true;
         }
         actual
     }
 
+    #[cfg(all(test, any(windows, target_os = "linux")))]
+    pub fn disconnect_device(&self) -> Result<()> {
+        self.renderer.device.poll(wgpu::PollType::Wait)?;
+        self.renderer.device.destroy();
+        self.renderer.device.poll(wgpu::PollType::Poll)?;
+        ensure!(
+            self.renderer.watch.check().is_err(),
+            "device loss callback did not fire"
+        );
+        Ok(())
+    }
+
     pub fn draw(&mut self, scene: &Scene) -> Result<bool> {
+        self.renderer.watch.check()?;
         let size = self.window.inner_size();
         if size.width == 0 || size.height == 0 {
             return Ok(false);
@@ -291,26 +321,31 @@ impl Screen {
         if size.width != self.config.width || size.height != self.config.height {
             self.config.width = size.width;
             self.config.height = size.height;
+            self.retries.reset();
+            self.dirty = true;
+        }
+        if self.dirty {
             self.surface.configure(&self.renderer.device, &self.config);
+            self.renderer.watch.check()?;
+            self.dirty = false;
         }
         let frame = match self.surface.get_current_texture() {
             Ok(frame) => frame,
-            Err(SurfaceError::Lost | SurfaceError::Outdated) => {
-                self.surface.configure(&self.renderer.device, &self.config);
+            Err(error) => {
+                self.renderer.watch.check()?;
+                self.dirty = self.retries.reconfigure(error)?;
                 self.window.request_redraw();
                 return Ok(false);
             }
-            Err(SurfaceError::Timeout) => {
-                self.window.request_redraw();
-                return Ok(false);
-            }
-            Err(error) => bail!("could not present this frame: {error}"),
         };
         let view = frame.texture.create_view(&Default::default());
         let encoder = self.renderer.paint(scene, &view, [size.width, size.height])?;
         self.renderer.queue.submit([encoder.finish()]);
+        self.renderer.watch.check()?;
         self.window.pre_present_notify();
         frame.present();
+        self.renderer.watch.check()?;
+        self.retries.reset();
         Ok(true)
     }
 }
@@ -331,7 +366,7 @@ mod tests {
 
         let instance = Instance::default();
         let adapter = pollster::block_on(adapter(&instance, None, true))?;
-        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new()))?;
         let mut scene = Scene::default();
         let cover = Arc::new(RgbaImage::from_pixel(31, 19, Rgba([12, 72, 93, 255])));
         let mut original = None;
@@ -358,7 +393,7 @@ mod tests {
     fn software_readback_restores_the_same_pixels_after_switching_views() -> Result<()> {
         let instance = Instance::default();
         let adapter = pollster::block_on(adapter(&instance, None, true))?;
-        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT))?;
+        let mut renderer = pollster::block_on(Renderer::new(&adapter, SNAPSHOT_FORMAT, Weak::new()))?;
         let mut ui = Ui::default();
         let mut model = Model::new(&Options::try_parse_from([
             "urg-player",

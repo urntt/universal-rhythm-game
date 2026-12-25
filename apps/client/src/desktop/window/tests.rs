@@ -386,7 +386,33 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         app.dispatch(Action::Page(Page::Player), false, None);
         assert!(app.paint()?);
         app.dispatch(Action::Switch(Field::Lines), false, None);
+        app.dispatch(Action::Seek, false, Some(0.375));
         assert!(app.paint()?);
+        let before = app
+            .model
+            .song
+            .as_ref()
+            .context("song")?
+            .player
+            .transport()
+            .position(app.model.audible())
+            .position;
+        let screen = app.screen.as_ref().context("missing window")?;
+        let id = screen.window.id();
+        screen.disconnect_device()?;
+        assert!(!app.paint()?);
+        assert!(app.paint()?);
+        let song = app.model.song.as_ref().context("missing song after recovery")?;
+        assert_eq!(song.player.view().field(), PlayfieldKind::Lines);
+        assert_eq!(song.player.transport().position(app.model.audible()).position, before);
+        assert!(!app.model.is_playing());
+        assert_eq!(app.screen.as_ref().context("restored window")?.window.id(), id);
+        assert!(
+            app.model
+                .logs
+                .export(crate::diagnostics::Export::Runtime)?
+                .contains("retry ")
+        );
         Ok(())
     }
 

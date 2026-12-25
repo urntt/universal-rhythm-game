@@ -40,6 +40,7 @@ events! {
     Fallback, Warn, "graphics", "Using the compatibility renderer.";
     SyncFallback, Warn, "graphics", "Requested presentation mode unavailable. Using a supported mode.";
     DeviceLost, Error, "graphics", "Graphics device lost.";
+    PresentationFailed, Error, "graphics", "Could not present a frame. Rebuilding the renderer.";
     Loaded, Info, "player", "Preview loaded.";
     LoadFailed, Error, "player", "Could not open preview.";
     Layout, Info, "player", "Switched view.";

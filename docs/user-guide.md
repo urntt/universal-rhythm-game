@@ -31,6 +31,8 @@
 
 在设置里切换“启动后端”，下次启动时优先尝试所选接口。箭头左侧是偏好，右侧是本次实际使用的接口。也可单次指定 `--renderer auto`、`vulkan`、`d3d12`、`metal` 或 `opengl`。接口不可用时会尝试其他后端，最后尝试软件适配器。`--software` 只尝试软件适配器。到“日志 → 当前运行环境”查看回退原因。
 
+设备失联时，播放器会暂停播放并尝试在同一窗口重建画面，保留谱面、视图和位置。收到恢复提示后按空格继续。重复中断会尝试其他后端，各项都失败才会退出。
+
 打开“兼容模式”或用 `--compatibility` 启动，暂时停用背景视频、打击特效和触点轨迹。关闭兼容模式后按各自的开关恢复。桌面端的后端偏好、兼容模式和视频开关只在本机生效，恢复备份也会保留本次启动时的覆盖值。
 
 要预览背景视频，请安装带对应解码器的 FFmpeg，将程序放在 `PATH` 的绝对目录下，或将 `URG_FFMPEG` 设为可执行文件的绝对路径。用谱包中引用的视频，或同时打开 `maidata.txt` 和 `pv.mp4` 等配套文件。当前桌面后端尝试 MP4、MOV 和 WebM，视频从歌曲零秒开始，跟随画面校正，结束后保留最后一帧。只播放谱面的音乐。视频会在系统临时目录暂存，正常关闭后清理。
@@ -830,6 +832,8 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 Pass local files or use `--demo adx` or `--demo pez` for a built-in package. Use `--chart` to override the last selection with a chart ID, `--view ring` or `--view lines` to select the layout and `--at` to set the initial song time in seconds. Pass `--snapshot` with a new PNG path to render one frame. Set the dimensions with `--width` and `--height`. If the graphics device is unavailable, try `--software` on a system with a software adapter.
 
 Change Renderer in Settings to prefer an API at the next launch. The arrow points from your preference to the API in use. For one session, use `--renderer` with `auto`, `vulkan`, `d3d12`, `metal` or `opengl`. The player tries other APIs if necessary, then software adapters. `--software` restricts the search to software adapters. Logs → Environment shows why attempts failed.
+
+If the device is lost, playback pauses while the player rebuilds the display in the same window. Your chart, view and position stay in place. Press Space to resume after recovery. Repeated interruptions trigger attempts with other backends. The app exits if no option works.
 
 Switch on Compatibility in Settings or launch with `--compatibility` to suspend video, hit effects and contacts. Turning it off restores the individual switches. Renderer, compatibility mode and video are local to this device. Restoring a backup preserves their session overrides.
 
