@@ -1,0 +1,214 @@
+import { Client } from "./client.mjs";
+import { $, button, clock, el, panel, t, tip } from "./ui.mjs";
+
+const ms = (value) => (value > 0 ? "+" : "") + value + " ms";
+const title = () => t("音画校准", "Timing calibration");
+
+function track(pattern) {
+    const lane = el("span", undefined, "pulse-lane");
+    lane.setAttribute("aria-hidden", "true");
+    lane.append(el("span", undefined, "pulse-target"));
+    const dots = pattern.beats.map(() => el("span", undefined, "pulse-dot"));
+    lane.append(...dots);
+    const draw = (elapsed) => {
+        for (const [index, beat] of pattern.beats.entries()) {
+            const delta = (beat - elapsed) / pattern.period;
+            const dot = dots[index];
+            dot.hidden = Math.abs(delta) > 1.7;
+            if (!dot.hidden) dot.style.left = (50 + delta * 100 / 3) + "%";
+        }
+    };
+    return { lane, draw };
+}
+
+// This dialog owns a short-lived worker. No song, device identifier, or individual tap is persisted.
+export async function calibration(player, set, back) {
+    const dialog = $("panel");
+    const client = new Client();
+    const session = new AbortController();
+    const { signal } = session;
+    const trials = {};
+    const caption = (message) => el("p", message, "hint");
+    let current;
+    let pattern;
+    let result;
+
+    const show = (...items) => {
+        panel(title(), items);
+        dialog.scrollTop = 0;
+    };
+    const finish = () => {
+        current?.abort();
+        current = undefined;
+    };
+    const leave = () => {
+        finish();
+        session.abort();
+        client.dispose();
+    };
+    const mixer = () => {
+        leave();
+        back();
+        dialog.scrollTop = 0;
+    };
+    const exit = () => button(t("返回音量和同步", "Back to mixer"), mixer, "back");
+    const cancel = () => {
+        if (!current) return;
+        finish();
+        home(t("本轮已取消，之前的结果保留。", "Trial cancelled. Previous results kept."));
+    };
+    dialog.addEventListener("close", leave, { signal });
+    window.addEventListener("hashchange", () => dialog.close(), { signal });
+    window.addEventListener("pagehide", cancel, { signal });
+    window.addEventListener("blur", cancel, { signal });
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) cancel();
+    }, { signal });
+    dialog.addEventListener("cancel", (event) => {
+        if (current) {
+            event.preventDefault();
+            cancel();
+        }
+    }, { signal });
+
+    function home(message) {
+        const count = pattern.beats.length - pattern.warmup;
+        const choice = (kind, label, icon) => {
+            const stats = result[kind];
+            const node = button(label, () => start(kind), icon, "trial");
+            const score = stats ? ms(stats.medianMs) + " · MAD " + stats.spreadMs + " ms" :
+                trials[kind] ? t("请重试", "Try again") : t("开始", "Start");
+            node.append(el("span", (stats?.count ?? 0) + "/" + count + " · " + score, "trial-score"));
+            if (stats?.count >= pattern.required) node.classList.add("matched");
+            return node;
+        };
+        const items = [
+            caption(t(`按同样的方式跟拍。每轮 ${pattern.beats.length} 拍，前 ${pattern.warmup} 拍热身，` +
+                `之后至少跟上 ${pattern.required} 拍。正值表示偏晚，MAD 表示离散程度。`,
+                `Tap the same way in both trials. Match at least ${pattern.required} of ${count} beats after ` +
+                `${pattern.warmup} warmups. Positive means late. MAD measures scatter.`)),
+            choice("sound", t("听节拍", "Listen"), "volume"),
+            choice("sight", t("看过线", "Watch"), "pulse"),
+        ];
+        const estimate = result.suggestedMs;
+        const status = el("p", message, "trial-status");
+        status.setAttribute("role", "status");
+        if (message) items.push(status);
+        if (result.unsteady) items.push(caption(t("跟拍波动较大，建议重试。", "High scatter. Try again.")));
+        const value = player.prefs.offset;
+        const preview = (label, offset) => button(label + "  " + ms(offset), () => start("preview", offset), "play");
+        items.push(preview(t("试听当前值", "Try current"), value));
+        if (estimate != null) {
+            items.push(preview(t("试听建议值", "Try estimate"), estimate));
+            items.push(caption(t("仅估算画面相对声音的校正量，不能测出硬件延迟。",
+                "Estimates the visual offset relative to sound. Hardware latency is unknown.")));
+            items.push(button(t("应用建议值 ", "Apply ") + ms(estimate), () => {
+                set("offset", estimate);
+                mixer();
+            }, "", "primary"));
+        }
+        show(...items, exit());
+    }
+
+    async function start(kind, offset = 0) {
+        if (current || signal.aborted) return;
+        const run = current = new AbortController();
+        const preview = kind === "preview";
+        const silent = kind === "sight";
+        const visible = kind !== "sound";
+        const trial = { frames: [], taps: [] };
+        const stage = track(pattern);
+        const pad = el(preview ? "div" : "button", undefined, "trial-pad");
+        const counter = el("span", preview ? ms(offset) : t("轻触或按空格", "Tap or press Space"));
+        const instruction = preview ? t("比较节拍声与圆点过线的时机", "Compare the sound and the crossing") :
+            silent ? t("圆点经过中线时跟拍", "Tap as each dot crosses the line") :
+                t("听到节拍声时跟拍", "Tap along with the sound");
+        if (visible) pad.append(stage.lane);
+        if (!preview) tip(pad, instruction);
+        pad.append(counter);
+        const stop = button(t("停止", "Stop"), cancel);
+        show(el("strong", instruction), pad, stop);
+        (preview ? stop : pad).focus({ preventScroll: true });
+        const fail = (error) => {
+            if (run.signal.aborted) return;
+            finish();
+            home(t("校准中断。", "Trial interrupted. ") + error.message);
+        };
+        try {
+            const origin = clock();
+            const elapsed = silent ? () => clock() - origin :
+                await player.mixer.calibration(pattern.beats, run.signal);
+            if (run.signal.aborted) return;
+            let frame;
+            const listen = { signal: run.signal };
+            run.signal.addEventListener("abort", () => cancelAnimationFrame(frame), { once: true });
+            const tap = (event) => {
+                try {
+                    const now = elapsed();
+                    // DOM timestamps use the performance time origin in modern browsers. Ignore
+                    // incompatible wall-clock stamps instead of projecting them into another beat.
+                    const lag = performance.now() - event.timeStamp;
+                    const at = lag >= 0 && lag < 1000 ? now - lag / 1000 : now;
+                    if (at < 0 || at >= pattern.duration || trial.taps.length >= pattern.maxTaps) return;
+                    trial.taps.push(at);
+                    counter.textContent = t("已按 ", "Taps · ") + trial.taps.length;
+                } catch (error) {
+                    fail(error);
+                }
+            };
+            if (!preview) {
+                pad.addEventListener("pointerdown", (event) => {
+                    if (event.button !== 0 || !event.isPrimary) return;
+                    event.preventDefault();
+                    tap(event);
+                }, listen);
+                pad.addEventListener("keydown", (event) => {
+                    if (event.key !== " " && event.key !== "Enter") return;
+                    event.preventDefault();
+                    if (!event.repeat) tap(event);
+                }, listen);
+                pad.addEventListener("click", (event) => {
+                    if (event.detail === 0) tap(event);
+                }, listen);
+            }
+            const update = async () => {
+                try {
+                    const at = elapsed();
+                    if (at >= pattern.duration) {
+                        if (!preview) {
+                            const next = { ...trials, [kind]: trial };
+                            const reply = await client.call("calibrate", next);
+                            if (run.signal.aborted) return;
+                            trials[kind] = trial;
+                            result = reply.result;
+                        }
+                        finish();
+                        const short = !preview && (result[kind]?.count ?? 0) < pattern.required;
+                        home(short ? t("有效节拍不足，请重试。", "Too few matched beats. Try again.") : "");
+                        return;
+                    }
+                    if (visible) stage.draw(at + offset / 1000);
+                    if (silent && trial.frames.length < pattern.maxFrames && at > (trial.frames.at(-1) ?? -1)) {
+                        trial.frames.push(at);
+                    }
+                    frame = requestAnimationFrame(update);
+                } catch (error) {
+                    fail(error);
+                }
+            };
+            frame = requestAnimationFrame(update);
+        } catch (error) {
+            fail(error);
+        }
+    }
+
+    show(caption(t("准备校准…", "Preparing…")), exit());
+    try {
+        if (player.state.playing) await player.control("pause");
+        if (signal.aborted) return;
+        ({ pattern, result } = await client.call("calibrate"));
+        if (!signal.aborted && dialog.open) home();
+    } catch (error) {
+        if (!signal.aborted && dialog.open) show(caption(error.message), exit());
+    }
+}

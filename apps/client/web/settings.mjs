@@ -1,6 +1,7 @@
 import { $, act, button, choice, el, format, notice, panel, row, slider, t, toggle, translate } from "./ui.mjs";
 import options from "./options.mjs";
 import * as db from "./database.mjs";
+import { calibration } from "./calibration.mjs";
 
 const KEY = "urg.preferences.1";
 const defaults = {
@@ -126,6 +127,7 @@ export function panels(player, refresh, offline, backups) {
         slider(t("画面校正", "Visual offset"), prefs.offset, (n) => set("offset", n),
             -options.offsetLimitMs, options.offsetLimitMs, " ms"),
         el("p", t("画面看起来偏晚时，调大画面校正。", "Increase this value if notes appear late."), "hint"),
+        button(t("音画校准", "Timing calibration"), () => calibration(player, set, audio), "pulse"),
     ]);
     const display = () => panel(t("预览选项", "View options"), [
         check(t("自动演示", "Auto play"), "auto"),

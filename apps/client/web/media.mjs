@@ -29,6 +29,31 @@ export async function waveform(bytes, count = 2400) {
     return { duration: decoded.duration, peaks };
 }
 
+// Estimate when each scheduled sample reaches the output device. A suspended context or a stale
+// timestamp must never turn the trial into a free-running wall clock.
+function trialClock(audio, start) {
+    const latency = [audio.baseLatency, audio.outputLatency]
+        .reduce((sum, value) => sum + (Number.isFinite(value) && value > 0 ? value : 0), 0);
+    let previous = start;
+    let lastProgress = performance.now();
+    let elapsed = 0;
+    return () => {
+        const now = performance.now();
+        const head = audio.currentTime;
+        if (head > previous) lastProgress = now;
+        if (audio.state !== "running" || head < previous || now - lastProgress > 1000) {
+            throw Error(t("音频已中断，请重新开始。", "Audio interrupted. Start the trial again."));
+        }
+        previous = head;
+        const sample = audio.getOutputTimestamp?.();
+        const age = now - sample?.performanceTime;
+        const fresh = age >= 0 && age < 250 && sample.contextTime > 0 && sample.contextTime <= head;
+        const audible = fresh ? Math.min(head, sample.contextTime + age / 1000) : head - latency;
+        elapsed = Math.max(elapsed, audible - start);
+        return elapsed;
+    };
+}
+
 // Keep a short lookahead in output time. Re-seeking or changing rate cancels already queued tones.
 export class Mixer {
     #audio;
@@ -57,6 +82,36 @@ export class Mixer {
         if (this.#audio.state === "suspended") this.#audio.resume().catch(() => {
             notice(t("浏览器暂时无法播放打击音", "Hit sounds are unavailable in this browser"));
         });
+    }
+
+    // A paused chart can redraw while the dialog is open. Keep its cue queue separate so that a
+    // resize, a late waveform, or a video metadata update cannot silently cancel the trial.
+    async calibration(beats, signal) {
+        if (!this.prefs.music) {
+            throw Error(t("请先调高音乐音量。", "Turn up Music first."));
+        }
+        if (!window.AudioContext) {
+            throw Error(t("此浏览器无法播放校准音。", "This browser cannot play the calibration tones."));
+        }
+        const audio = this.#audio ??= new AudioContext();
+        if (audio.state !== "running") await audio.resume();
+        signal.throwIfAborted();
+        const start = audio.currentTime;
+        const elapsed = trialClock(audio, start);
+        elapsed();
+        const queue = new Set();
+        const stop = () => {
+            for (const tone of queue) tone.stop();
+            queue.clear();
+        };
+        signal.addEventListener("abort", stop, { once: true });
+        try {
+            for (const beat of beats) this.#tone(start + beat, 1410, this.prefs.music, "sine", queue);
+            return elapsed;
+        } catch (error) {
+            stop();
+            throw error;
+        }
     }
 
     cancel() {
@@ -200,8 +255,8 @@ export class Mixer {
         }
     }
 
-    #tone(at, pitch, volume, type) {
-        if (!volume || this.#queued.size >= 64) return;
+    #tone(at, pitch, volume, type, queue = this.#queued) {
+        if (!volume || queue.size >= 64) return;
         const audio = this.#audio;
         const source = audio.createOscillator();
         const gain = audio.createGain();
@@ -212,9 +267,9 @@ export class Mixer {
         gain.gain.linearRampToValueAtTime(volume * 0.0018, at + 0.0015);
         gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.055);
         source.connect(gain).connect(audio.destination);
-        source.onended = () => this.#queued.delete(source);
-        this.#queued.add(source);
+        source.onended = () => queue.delete(source);
         source.start(at);
+        queue.add(source);
         source.stop(at + 0.06);
     }
 }

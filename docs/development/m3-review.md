@@ -74,6 +74,7 @@
 - [共用测试](../../apps/client/src/calibration/tests.rs)用模拟点击在 24、30、59.94、60、90、144 和 240 Hz 检查偏移方向、共同输入延迟抵消、缺拍与热身、重复点击、抖动提示和极值。两个中位数相减后才按毫秒取整。
 - [混音测试](../../apps/client/tests/audio.rs)以 44.1 kHz、48 kHz 和两种缓冲长度核对节拍音的起点、个数、左右声道及自然停止。[Worker](../../apps/client/tests/worker.mjs)在未载入谱面的情况下用实际 WebAssembly 复核 −32 ms 和样本不足。上述结果仅验证软件时序。
 - [桌面端](../../apps/client/src/desktop/calibrate/tests.rs)验证校准建议需要主动采用、试听与实际偏移相互独立、静音时仍能做画面测试。窗口测试验证最小尺寸的按下计时、过滤键盘重复、失焦与 Esc 退出。Windows Vulkan 离屏检查 1280 × 800 中文、390 × 844 和 320 × 280 英文。
+- [网页校准页测试](../../apps/client/tests/calibration.test.mjs)用手动帧时钟验证两次试听不保存、应用绝对值、取消保留结果、过滤按键重复及重复帧。[Web Audio 测试](../../apps/client/tests/media.test.mjs)覆盖过时的输出时戳、延迟回退、播放器重绘、挂起、唤醒中取消及部分排程失败。内置浏览器实测 320 × 568 与 568 × 320 的静音提示、过线、点按、空格、回车、样本不足和 Esc。音频设备实测留待真机。
 
 ## 桌面音频
 

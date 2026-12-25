@@ -565,3 +565,44 @@ kbd { font: 600 13px/1.3 monospace; padding: 4px 7px; background: var(--raised);
 #panelContent .absent { opacity: .6; }
 #panelContent .hint:empty { display: none; }
 #panelContent a.button.primary { color: #24101d; text-decoration: none; min-height: 44px; }
+
+/* Timing calibration */
+button.trial { justify-content: flex-start; min-height: 64px; white-space: normal; flex-wrap: wrap; }
+.trial-score { color: var(--sub); font-size: 13px; margin-inline-start: auto; }
+.matched .trial-score, .trial-status { color: var(--accent); }
+.trial-status { font-size: 14px; }
+.trial-pad {
+    display: flex;
+    position: relative;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    height: clamp(100px, 28dvh, 188px);
+    padding: 0;
+    background: var(--raised);
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    font-size: 17px;
+    font-weight: 600;
+    touch-action: none;
+    user-select: none;
+}
+button.trial-pad:active { border-color: var(--accent); }
+.pulse-lane {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: clamp(48px, 11dvh, 76px);
+    overflow: hidden;
+    background: linear-gradient(var(--line), var(--line)) center/100% 2px no-repeat;
+}
+.pulse-lane::before, .pulse-dot, .pulse-target {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+}
+.pulse-lane::before { content: ""; width: 2px; height: 100%; background: var(--sub); }
+.pulse-target { width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--fg); }
+.pulse-dot { background: var(--accent); border-radius: 50%; width: 22px; height: 22px; }

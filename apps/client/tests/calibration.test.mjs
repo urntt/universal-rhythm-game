@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+// Drive the dialog with a manual frame clock. The real worker and Rust estimator have their
+// own numerical tests. Here the contract under test is which operations may change preferences.
+class Element extends EventTarget {
+    children = [];
+    dataset = {};
+    classList = { add() {} };
+    constructor(tag) { super(); this.tagName = tag.toUpperCase(); }
+    append(...items) { this.children.push(...items); }
+    prepend(...items) { this.children.unshift(...items); }
+    replaceChildren(...items) { this.children = items; }
+    querySelector() { return null; }
+    setAttribute(key, value) { this[key] = value; }
+    focus() {}
+    close() {
+        this.open = false;
+        this.dispatchEvent(new Event("close"));
+    }
+}
+
+const dialog = new Element("dialog");
+const content = new Element("div");
+const nodes = { panel: dialog, panelContent: content, panelTitle: new Element("h2") };
+globalThis.window = new EventTarget();
+globalThis.document = Object.assign(new EventTarget(), {
+    documentElement: { lang: "en" },
+    createElement: (tag) => new Element(tag),
+    createElementNS: (_, tag) => new Element(tag),
+    getElementById: (id) => nodes[id],
+});
+
+const pattern = { beats: [], duration: 8, warmup: 0, required: 6, maxFrames: 4, maxTaps: 4 };
+const stats = { count: 6, medianMs: 25, spreadMs: 6 };
+let calls;
+let closed;
+globalThis.Worker = class {
+    postMessage({ serial, type, ...params }) {
+        assert.equal(type, "calibrate");
+        calls.push(params);
+        const sound = params.sound ? stats : null;
+        const sight = params.sight ? stats : null;
+        const result = { sound, sight, suggestedMs: sound && sight ? -32 : null };
+        queueMicrotask(() => this.onmessage({ data: { serial, value: { pattern, result } } }));
+    }
+    terminate() { closed = true; }
+};
+
+const { calibration } = await import("../web/calibration.mjs");
+const find = (label) => content.children.find((node) => node.textContent?.startsWith(label));
+
+async function open(test) {
+    calls = [];
+    closed = false;
+    dialog.open = true;
+    test.after(() => dialog.close());
+    let current = 0;
+    let frame;
+    test.mock.method(performance, "now", () => current * 1000);
+    globalThis.requestAnimationFrame = (next) => { frame = next; return 1; };
+    globalThis.cancelAnimationFrame = () => { frame = null; };
+    const events = [];
+    const player = {
+        prefs: { offset: 57 },
+        state: { playing: true },
+        control: (key) => events.push(key),
+        mixer: {
+            async calibration(beats, signal) {
+                events.push("tones");
+                signal.addEventListener("abort", () => events.push("clear"));
+                const start = current;
+                return () => current - start;
+            },
+        },
+    };
+    await calibration(player, (...change) => events.push(change), () => events.push("back"));
+    return {
+        events,
+        step(seconds) { current += seconds; return frame(); },
+        active() { return Boolean(frame); },
+    };
+}
+
+test("both previews leave the current value intact until Apply stores the absolute estimate", async (test) => {
+    const { events, step } = await open(test);
+    assert.deepEqual(events, ["pause"]);
+    await find("Listen").onclick();
+    await step(8);
+    assert.equal(find("Apply"), undefined);
+    await find("Watch").onclick();
+    const pad = content.children.find((node) => node.className === "trial-pad");
+    await step(0.125);
+    await step(0);
+    const key = (repeat) => pad.dispatchEvent(Object.assign(new Event("keydown"), { key: " ", repeat }));
+    key(false);
+    key(true);
+    pad.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 0, isPrimary: true }));
+    pad.dispatchEvent(Object.assign(new Event("click"), { detail: 1 }));
+    await step(8);
+    assert.deepEqual(calls.at(-1).sight.frames, [0.125]);
+    assert.equal(calls.at(-1).sight.taps.length, 2);
+    for (const preview of ["Try current  +57 ms", "Try estimate  -32 ms"]) {
+        await find(preview).onclick();
+        await step(8);
+    }
+    assert.deepEqual(events, ["pause", "tones", "clear", "tones", "clear", "tones", "clear"]);
+    assert.equal(calls.length, 3);
+    await find("Apply -32 ms").onclick();
+    assert.deepEqual(events.slice(-2), [["offset", -32], "back"]);
+    assert.ok(closed);
+});
+
+test("blur, Escape and dialog close discard active samples and cancel audio", async (test) => {
+    const { events, active } = await open(test);
+    await find("Listen").onclick();
+    window.dispatchEvent(new Event("blur"));
+    assert.equal(active(), false);
+    assert.ok(find("Trial cancelled"));
+    await find("Watch").onclick();
+    const escape = new Event("cancel", { cancelable: true });
+    dialog.dispatchEvent(escape);
+    assert.ok(escape.defaultPrevented);
+    await find("Listen").onclick();
+    dialog.close();
+    assert.ok(closed);
+    assert.equal(active(), false);
+    assert.deepEqual(events, ["pause", "tones", "clear", "tones", "clear"]);
+    assert.equal(calls.length, 1);
+});
