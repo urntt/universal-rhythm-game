@@ -104,13 +104,23 @@ export function snapshot() {
     ], (_, entries, legacy, revision = 0, prefs) => ({ entries, legacy, revision, prefs }));
 }
 
+// A preview with no user data can be removed by another tab. Never reconstruct it from cached visits,
+// ownership, favorites, bookmarks or offsets. A new visit or a v1 migration adds its own data below.
+export function freshEntry(seed) {
+    return structuredClone({
+        card: { ...seed.card, favorite: false, added_at: 0 },
+        package: seed.package, selected: seed.selected, ids: seed.ids,
+        last_opened: null, managed: false, marks: {},
+    });
+}
+
 // The caller supplies a synchronous mutation of the latest record, not a stale version from another tab.
 // Retire a v1 favorite only after the content-addressed copy of all its originals has been published.
 export function update(seed, change, legacyKey) {
     return atomic([...catalog, "files"], "readwrite", (s) => [
         s.records.get(seed.card.id), s.meta.get("revision"), ...(legacyKey ? [s.entries.get(legacyKey)] : []),
     ], (s, current, revision = 0, legacy) => {
-        const next = change(current ?? structuredClone(seed), legacy);
+        const next = change(current ?? freshEntry(seed), legacy, !current);
         if (next.card.id !== seed.card.id) throw Error("Invalid library key");
         s.records.put(next, next.card.id);
         if (legacy) {

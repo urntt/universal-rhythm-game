@@ -364,6 +364,68 @@ mod integration {
     }
 
     #[test]
+    fn editing_after_another_window_cleared_a_preview_never_restores_old_data() -> Result<()> {
+        for (action, builtin) in [
+            (Some(Action::Mark), false),
+            (Some(Action::Adjust(Setting::ChartOffset)), false),
+            (Some(Action::Favorite), false),
+            (Some(Action::Favorite), true),
+            (None, false),
+        ] {
+            let root = tempdir()?;
+            let input = source(root.path())?;
+            let open = || -> Result<Model> {
+                let mut model = load(root.path())?;
+                if builtin {
+                    let card = index(&model, "adx")?;
+                    browse(&mut model, Command::Pick(card, 0))?;
+                } else {
+                    model.open_paths(std::slice::from_ref(&input))?;
+                }
+                Ok(model)
+            };
+            let mut first = open()?;
+            first.apply(Action::Adjust(Setting::ChartOffset), false, Some(0.7))?;
+            first.apply(Action::Mark, false, None)?;
+
+            let mut second = open()?;
+            second.apply(Action::ResetChartOffset, false, None)?;
+            second.apply(Action::Mark, false, None)?;
+            second.library.clear_recent()?;
+            assert!(Store::new(root.path()).load()?.is_empty());
+
+            let Some(action) = action else {
+                first.open_paths(std::slice::from_ref(&input))?;
+                let entry = selected(&first)?;
+                assert!(entry.last_opened.is_some());
+                assert!(entry.marks.is_empty() && entry.visual_offsets_ms.is_empty());
+                assert_eq!(Store::new(root.path()).load()?, std::slice::from_ref(entry));
+                continue;
+            };
+            first.apply(Action::Step(1), false, None)?;
+            first.apply(action, false, Some(0.6))?;
+            drain(&mut first);
+            let expected = if action == Action::Adjust(Setting::ChartOffset) {
+                100
+            } else {
+                0
+            };
+            let records = Store::new(root.path()).load()?;
+            let stored = records.first().context("edited row")?;
+            for entry in [stored, selected(&first)?] {
+                assert_eq!(entry.last_opened, None);
+                assert_eq!(entry.card.favorite, action == Action::Favorite);
+                assert_eq!(entry.managed, action == Action::Favorite && !builtin);
+                assert_eq!(entry.visual_offset_ms(), expected);
+                assert_eq!(entry.bookmarks()?.list().len(), usize::from(action == Action::Mark));
+            }
+            let player = &first.song.as_ref().context("song")?.player;
+            assert_eq!(*player.bookmarks(), stored.bookmarks()?);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn index_failure_does_not_destroy_the_existing_file_or_disable_preview() -> Result<()> {
         let root = tempdir()?;
         let db = root.path().join("library.sqlite3");
@@ -401,22 +463,24 @@ mod integration {
 #[test]
 fn a_late_collection_result_keeps_newer_bookmarks_and_history() -> Result<()> {
     let mut library = super::Library::load(&crate::profile::Profile::temporary())?;
-    let mut early = describe(&loose())?;
-    early.managed = true;
-    early.card.favorite = true;
-    let mut later = early.clone();
-    later.last_opened = Some(50);
-    later.managed = false;
-    later.card.favorite = false;
-    let mut marks = Bookmarks::new();
-    marks.add(0.25, "intro")?;
-    later.set_bookmarks(&marks);
-    later.set_visual_offset_ms(-13)?;
+    let root = tempdir()?;
+    let store = Store::new(root.path());
+    let input = loose();
+    let seed = describe(&input)?;
+    let early = store.collect(&seed, &input)?;
+    // Reproduce a local edit that sees the committed collection before the completion notification.
+    let later = store.edit(&seed, |entry| {
+        entry.last_opened = Some(50);
+        let mut marks = Bookmarks::new();
+        marks.add(0.25, "intro")?;
+        entry.set_bookmarks(&marks);
+        entry.set_visual_offset_ms(-13)?;
+        Ok(())
+    })?;
+    assert!(later.managed && later.card.favorite);
     library.active = Some(later.clone());
     library.insert(later.clone());
     library.saved(early);
-    later.card.favorite = true;
-    later.managed = true;
     assert_eq!(library.active(), Some(&later));
     assert!(library.entries.contains(&later));
     Ok(())

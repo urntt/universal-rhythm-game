@@ -488,7 +488,15 @@ impl Model {
                 Ok(LibraryEvent::Saved(entry)) => {
                     self.logs.record(Event::LibraryUpdated);
                     self.library.saved(*entry);
-                    self.tell(self.t("已收藏，保留原始文件", "Added to favorites with the original files."));
+                    if self.refresh_bookmarks().is_ok() {
+                        self.tell(self.t("已收藏，保留原始文件", "Added to favorites with the original files."));
+                    } else {
+                        self.logs.record(Event::StorageFailed);
+                        self.tell(self.t(
+                            "已收藏，重新打开谱面可刷新书签",
+                            "Saved. Reopen the chart to reload bookmarks.",
+                        ));
+                    }
                 }
                 Ok(LibraryEvent::Loaded(input, id)) => {
                     if self.open(input, Some(&id), None).is_err() {
@@ -650,6 +658,14 @@ impl Model {
         Ok(())
     }
 
+    // Each index transaction reads the latest row, including changes from another window.
+    fn refresh_bookmarks(&mut self) -> Result<()> {
+        if let (Some(song), Some(entry)) = (&mut self.song, self.library.active()) {
+            *song.player.bookmarks_mut() = entry.bookmarks()?;
+        }
+        Ok(())
+    }
+
     fn favorite(&mut self) -> Result<()> {
         let Some(song) = &self.song else { return Ok(()) };
         if self.library.temporary() && !self.library.favorite() {
@@ -660,6 +676,7 @@ impl Model {
             return Ok(());
         }
         self.library.toggle(&song.input)?;
+        self.refresh_bookmarks()?;
         let message = if self.library.writing() {
             self.t("正在保存原始文件…", "Saving original files…")
         } else if self.library.favorite() {
@@ -928,7 +945,8 @@ impl Model {
             "无法保存本谱画面校正，请检查曲库权限后重试",
             "Cannot save this chart offset. Check library permissions and retry.",
         );
-        self.library.set_chart_offset(ms).context(message)
+        self.library.set_chart_offset(ms).context(message)?;
+        self.refresh_bookmarks().context(message)
     }
 
     fn adjust(&mut self, key: Setting, reverse: bool, fraction: Option<f64>) -> Result<()> {

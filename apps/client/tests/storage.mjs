@@ -144,6 +144,12 @@ async function offsetChecks(record, bookmarkTolerance) {
     await db.clearRecent();
     check(!(await db.snapshot()).entries.some((e) => e.card.id === single.card.id),
         "Clearing history drops an unreferenced preview after reset");
+    await view.mark(sample, 0.25);
+    const edited = (await db.snapshot()).entries.find((e) => e.card.id === single.card.id);
+    check(edited.last_opened === null && !edited.visual_offsets_ms && sample.chartOffsetMs === 0,
+        "A stale tab cannot recreate cleared visits or offsets when adding a bookmark");
+    await view.mark(sample, 0.25);
+    await db.clearRecent();
 }
 
 async function damagedChecks() {

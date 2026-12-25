@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
     bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, recordView, visit,
 } from "../web/catalog.mjs";
-import { keepEntry } from "../web/database.mjs";
+import { freshEntry, keepEntry } from "../web/database.mjs";
 import options from "../web/options.mjs";
 import { digest, verify } from "../web/originals.mjs";
 
@@ -97,4 +97,26 @@ test("visual offsets preserve unrelated difficulties and keep only nonzero corre
         assert.throws(() => chartOffset({ ...entry, visual_offsets_ms: { hard: ms } }, "hard"));
     }
     assert.throws(() => chartOffset({ ...entry, visual_offsets_ms: { hard: 0 } }, "hard"));
+});
+
+test("an edit to a deleted preview starts from the inventory alone and leaves the old view untouched", () => {
+    const previous = record();
+    previous.card.added_at = 101;
+    previous.card.favorite = previous.managed = true;
+    changeOffset(previous, "__proto__", 12);
+    const seed = freshEntry(previous);
+    assert.deepEqual(seed.card, { ...previous.card, favorite: false, added_at: 0 });
+    assert.equal(seed.last_opened, null);
+    assert.equal(keepEntry(seed), false);
+    assert.equal(chartOffset(seed, "__proto__"), 0);
+    changeMark(seed, "hard", 1.5, true, 0.001);
+    assert.equal(seed.marks.hard.length, 1);
+    assert.equal(previous.marks.hard.length, 2);
+    assert.equal(previous.last_opened, 250);
+    assert.equal(previous.card.favorite, true);
+    assert.equal(chartOffset(previous, "__proto__"), 12);
+    seed.card.levels[0].name = "Other";
+    seed.ids[0] = "other";
+    assert.deepEqual(previous.ids, ["hard", "__proto__"]);
+    assert.equal(previous.card.levels[0].name, "Hard");
 });

@@ -120,9 +120,10 @@ export class Library {
             if (seed.ids.includes(legacy?.id)) seed.selected = legacy.id;
         }
         if (legacy?.favorite) await retainFiles(seed, source.files);
-        const apply = (current, old) => {
+        const apply = (current, old, fresh) => {
+            if (fresh) current.card.added_at = opening ? record.last_opened : old?.last ?? 0;
             const next = visit(current, record, old, tolerance, opening);
-            if (legacy?.favorite) next.managed = true;
+            if (old?.favorite) next.managed = true;
             return next;
         };
         const entry = this.#available ? await db.update(seed, apply, legacy?.key) :

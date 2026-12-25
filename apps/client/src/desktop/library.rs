@@ -163,9 +163,9 @@ impl Library {
             .map(|entry| entry.selected.as_str())
     }
 
-    fn change(&self, seed: &Entry, update: impl FnOnce(&mut Entry) -> Result<()>) -> Result<Entry> {
+    fn edit(&self, seed: &Entry, update: impl FnOnce(&mut Entry) -> Result<()>) -> Result<Entry> {
         if let Some(store) = &self.store {
-            return store.change(seed, update);
+            return store.edit(seed, update);
         }
         let mut copy = seed.clone();
         update(&mut copy)?;
@@ -194,30 +194,41 @@ impl Library {
             player.id(),
             now,
         )?;
-        if let Some(saved) = self.entries.iter().find(|e| e.card.id == seed.card.id) {
-            seed.card.added_at = saved.card.added_at;
-            seed.card.favorite = saved.card.favorite;
-            seed.managed = saved.managed;
-            seed.marks.clone_from(&saved.marks);
-            seed.visual_offsets_ms.clone_from(&saved.visual_offsets_ms);
-        }
-        let result = self.change(&seed, |entry| {
-            entry.selected.clone_from(&seed.selected);
-            entry.last_opened = Some(now);
-            Ok(())
+        let result = self.store.as_ref().map(|store| {
+            store.change(&seed, |entry| {
+                entry.selected.clone_from(&seed.selected);
+                entry.last_opened = Some(now);
+                Ok(())
+            })
         });
-        // A locked index must not prevent preview. Keep the current visit and marks usable in memory.
-        let entry = result.as_ref().unwrap_or(&seed);
-        *player.bookmarks_mut() = entry.bookmarks()?;
-        self.active = Some(entry.clone());
-        self.insert(entry.clone());
-        result.map(|_| ())
+        // In-memory visits and locked databases can use the previous view. A missing row in a successful
+        // transaction must start from the fresh chart, even when this window has a cached copy.
+        let status = match result {
+            Some(Ok(saved)) => {
+                seed = saved;
+                Ok(())
+            }
+            other => {
+                if let Some(saved) = self.entries.iter().find(|e| e.card.id == seed.card.id) {
+                    seed.card.added_at = saved.card.added_at;
+                    seed.card.favorite = saved.card.favorite;
+                    seed.managed = saved.managed;
+                    seed.marks.clone_from(&saved.marks);
+                    seed.visual_offsets_ms.clone_from(&saved.visual_offsets_ms);
+                }
+                other.transpose().map(|_| ())
+            }
+        };
+        *player.bookmarks_mut() = seed.bookmarks()?;
+        self.active = Some(seed.clone());
+        self.insert(seed);
+        status
     }
 
     fn change_level(&mut self, update: impl FnOnce(&mut Entry) -> Result<()>) -> Result<&Entry> {
         let seed = self.active.as_ref().context("no active library entry")?;
         let selected = seed.selected.clone();
-        let mut saved = self.change(seed, |entry| {
+        let mut saved = self.edit(seed, |entry| {
             // Another window can select a different difficulty between opening this one and making an edit.
             let previous = std::mem::replace(&mut entry.selected, seed.selected.clone());
             update(entry)?;
@@ -265,29 +276,36 @@ impl Library {
             let entry = seed.clone();
             self.spawn(true, move || Ok(Event::Saved(Box::new(store.collect(&entry, &input)?))))?;
         } else {
-            let saved = self.change(seed, |entry| {
+            let saved = self.edit(seed, |entry| {
                 entry.card.favorite = favorite;
                 Ok(())
             })?;
-            self.saved(saved);
+            self.accept(saved);
         }
         Ok(())
     }
 
+    fn accept(&mut self, entry: Entry) {
+        if let Some(active) = self.active.as_mut().filter(|a| a.card.id == entry.card.id) {
+            let selected = active.selected.clone();
+            active.clone_from(&entry);
+            active.selected = selected;
+        }
+        self.insert(entry);
+    }
+
     pub fn saved(&mut self, mut entry: Entry) {
-        // A background collection may have finished just before a bookmark or difficulty change.
-        // Apply only the fields that this request changed to the newer in-memory view.
-        if let Some(current) = self.entries.iter().find(|e| e.card.id == entry.card.id) {
+        // Collection starts only on unmanaged previews. An intervening local edit that saw the managed
+        // flag already read a transaction at least as recent as the collection. Preserve its newer fields.
+        if let Some(current) = self.entries.iter().find(|e| e.card.id == entry.card.id)
+            && current.managed
+        {
             entry.selected.clone_from(&current.selected);
             entry.last_opened = current.last_opened;
             entry.marks.clone_from(&current.marks);
             entry.visual_offsets_ms.clone_from(&current.visual_offsets_ms);
         }
-        if let Some(active) = self.active.as_mut().filter(|active| active.card.id == entry.card.id) {
-            active.card.favorite = entry.card.favorite;
-            active.managed = entry.managed;
-        }
-        self.insert(entry);
+        self.accept(entry);
     }
 
     pub fn clear_recent(&mut self) -> Result<()> {

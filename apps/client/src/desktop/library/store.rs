@@ -54,21 +54,51 @@ impl Store {
         read_all(&self.connect(false)?)
     }
 
+    /// An edit can outlive the row: another window may have removed the final mark and cleared history.
+    /// In that case only the package description and the difficulty being edited are still authoritative.
+    pub fn edit(&self, active: &Entry, update: impl FnOnce(&mut Entry) -> Result<()>) -> Result<Entry> {
+        let missing = || {
+            let mut card = active.card.clone();
+            card.favorite = false;
+            card.added_at = 0;
+            Entry {
+                card,
+                package: active.package.clone(),
+                ids: active.ids.clone(),
+                selected: active.selected.clone(),
+                last_opened: None,
+                managed: false,
+                marks: BTreeMap::new(),
+                visual_offsets_ms: BTreeMap::new(),
+            }
+        };
+        self.write_change(&active.card.id, missing, update)
+    }
+
     /// Re-read under the write lock so one window's visit cannot erase a bookmark added by another window.
     pub fn change(&self, seed: &Entry, update: impl FnOnce(&mut Entry) -> Result<()>) -> Result<Entry> {
+        self.write_change(&seed.card.id, || seed.clone(), update)
+    }
+
+    fn write_change(
+        &self,
+        id: &str,
+        missing: impl FnOnce() -> Entry,
+        update: impl FnOnce(&mut Entry) -> Result<()>,
+    ) -> Result<Entry> {
         let mut db = self.connect(true)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let row = tx
-            .query_row("SELECT record FROM packages WHERE id = ?1", [&seed.card.id], |r| {
+            .query_row("SELECT record FROM packages WHERE id = ?1", [id], |r| {
                 r.get::<_, String>(0)
             })
             .optional()?;
         let mut entry = match row {
-            Some(row) => decode(&seed.card.id, &row)?,
-            None => seed.clone(),
+            Some(row) => decode(id, &row)?,
+            None => missing(),
         };
         update(&mut entry)?;
-        ensure!(entry.card.id == seed.card.id, "library key changed");
+        ensure!(entry.card.id == id, "library key changed");
         write(&tx, &entry)?;
         tx.commit()?;
         Ok(entry)
@@ -114,7 +144,7 @@ impl Store {
             }
         }
         self.publish(staged)?;
-        self.change(entry, |saved| {
+        self.edit(entry, |saved| {
             saved.managed = true;
             saved.card.favorite = true;
             Ok(())

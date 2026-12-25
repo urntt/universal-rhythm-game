@@ -18,7 +18,7 @@
 
 - 每份谱包一张卡。点击难度开始预览，重新打开相同文件会选回上次的难度。按 `Ctrl+F`（macOS 上用 `⌘+F`）搜索曲名、艺术家、来源、难度名或谱师。多个词用空格分隔。回车打开首个结果，`Esc` 退出输入。筛选和排序按钮可循环切换，按住 Shift 反向切换。搜索框右侧的叉号重置搜索、排序和筛选。
 - 临时预览只记索引、所选难度、最近记录和各难度的书签和画面校正。重新选择原件时要带上同名、内容相同的配套文件。按播放器顶栏的爱心或 `Ctrl+D`（macOS 上用 `⌘+D`）收藏，程序才会按原格式保存所选文件。内置谱包直接使用随应用提供的原件。
-- 再按爱心取消收藏，已保存的副本仍可打开。清除最近记录需要再按一次确认，会保留收藏、原件、书签和本谱校正。索引位于数据目录中的 `library.sqlite3`，托管原件按内容摘要放在 `originals/`。若提示原件缺失或损坏，请用“打开文件”重选源文件。
+- 再按爱心取消收藏，已保存的副本仍可打开。清除最近记录需要再按一次确认，会保留收藏、原件、书签和本谱校正。清除后在旧窗口加书签或收藏不会恢复访问记录，重新打开才记为一次访问。索引位于数据目录中的 `library.sqlite3`，托管原件按内容摘要放在 `originals/`。若提示原件缺失或损坏，请用“打开文件”重选源文件。
 - 使用 `--temporary` 时，书签和记录只在当前窗口内有效，无法新增收藏。若启动时无法读取索引，播放器会保留旧文件并临时使用内存，检查目录权限或数据库版本后可重新启动。
 
 ### 播放控制与设置
@@ -105,7 +105,7 @@
 - **音画校准。** 在“音量和同步”里进入“音画校准”。和[桌面版](#桌面音画校准)一样，用空格或点按测试区跟随节拍声和圆点过线。试听当前值和建议值后，选“应用建议值”才会保存。使用音乐音量，静音时仍可单独做画面测试。切到后台会取消当前测试。
 - **转换。** 选择当前谱面、本机文件或官方样例，指定难度、输出格式、玩法和转换策略。默认读取实际成品，恢复嵌入的原谱需要主动选择。导出后可核对变更、下载报告和文件，或重新打开成品。起止时间差来自排序后的对比，不能证明逐个音符等价。解包时可以单独下载包内文件。
 - **曲库。** 用空格分隔多个搜索词，也可按来源、最近记录或收藏筛选。点击难度直接预览，重新打开相同文件会选回上次的难度。临时预览只保存索引、访问记录和各难度的书签和画面校正。重新打开时如有提示，请选择同名、内容相同的谱面和配套文件。
-- **收藏与存储。** 点爱心后，浏览器在本机保存原件。取消收藏仍保留副本。清除最近记录需确认，保留收藏、已保存的原件、书签和本谱校正。设置和索引保存在 IndexedDB，原件优先用 OPFS，浏览器不提供相应写入接口时改存 IndexedDB。空间不足时请先备份重要文件，检查站点权限后重试。
+- **收藏与存储。** 点爱心后，浏览器在本机保存原件。取消收藏仍保留副本。清除最近记录需确认，保留收藏、已保存的原件、书签和本谱校正。清除后在旧标签页加书签或收藏不会恢复访问记录，重新打开才记为一次访问。设置和索引保存在 IndexedDB，原件优先用 OPFS，浏览器不提供相应写入接口时改存 IndexedDB。空间不足时请先备份重要文件，检查站点权限后重试。
 - **从旧版升级。** 若提示数据库正被占用，请关闭旧版标签页后刷新。首次读取会迁移旧设置，打开旧谱包时会校验原件后迁移收藏、所选难度和书签。旧临时预览没有完整的文件信息，请按原顺序重选同一组文件。
 - **离线。** 在 HTTPS 或本机地址打开“设置 → 离线使用”，按需下载播放器、转换工具或含许可文件的完整应用。两套《Unary》需要单独下载。等界面显示已就绪再断网。浏览器可能回收缓存，请另行保管原始谱包。 “界面字体与授权”可离线查看，界面用字随应用缓存。
 
@@ -834,7 +834,7 @@ A [bundled fallback font](../assets/fonts/README.md) keeps the interface readabl
 
 - Each package has one card. Choose a difficulty to preview it. Reopening the same files restores the last selection. Press `Ctrl+F` (`⌘+F` on macOS) to search titles, artists, sources, difficulty names and designers. Separate terms with spaces. Enter opens the first match. `Esc` ends text entry. Cycle through filters and sort orders with the buttons, holding Shift to go backwards. The cross in the search field resets search, sort and filters.
 - A temporary preview keeps only the index, selected difficulty, recent visit and per-difficulty bookmarks and visual offsets. When reselecting originals, include the same named files with the same contents. Choose the heart in the player header or press `Ctrl+D` (`⌘+D` on macOS) to add a favorite and keep the original files in their source format. Built-in charts use the copies shipped with the app.
-- Press the heart again to remove the favorite. Saved copies remain playable. Choose Clear recent and confirm to clear visits while keeping favorites, originals, bookmarks and chart offsets. The data folder contains the index in `library.sqlite3` and retained files under `originals/`, named by content digest. If an original is missing or damaged, use Open file to select the source again.
+- Press the heart again to remove the favorite. Saved copies remain playable. Choose Clear recent and confirm to clear visits while keeping favorites, originals, bookmarks and chart offsets. Adding a bookmark or favorite in an older window leaves cleared history empty. Reopening counts as a new visit. The data folder contains the index in `library.sqlite3` and retained files under `originals/`, named by content digest. If an original is missing or damaged, use Open file to select the source again.
 - With `--temporary`, bookmarks and visits last only for the current window and you cannot add favorites. If the index cannot be read at startup, the player keeps the old file and runs in memory. Check permissions or the database version and restart.
 
 ### Playback controls and settings
@@ -921,7 +921,7 @@ Follow the [build instructions](development/README.md#m3-网页播放器) and ke
 - **Timing calibration.** Open Mixer & sync → Timing calibration. As on [desktop](#desktop-av-calibration), press Space or tap the pad to match the sound and the dots crossing the line. Compare both previews and choose Apply to save the estimate. Tones use the music volume. Watch works even when muted. Leaving the tab cancels the active trial.
 - **Convert.** Use the current chart, local files or an official sample. Select the difficulty, format, layout and conversion policy. Reading the file as written is the default. Restoring embedded source data is optional. Inspect changes, download reports and files or reopen the exported chart. Differences between sorted start and end times cannot establish note-by-note equivalence. Unpacking lets you download individual files.
 - **Library.** Separate search terms with spaces or filter by source, recents or favorites. Select a difficulty to preview it. Reopening the same files recalls the last difficulty. A temporary preview keeps the index, visit and per-difficulty bookmarks and visual offsets. If prompted, select the matching original chart and media with identical names and contents.
-- **Favorites and storage.** Use the heart to keep original files in this browser. Removing a favorite keeps the copy. Clearing recents requires confirmation and preserves favorites, retained originals, bookmarks and chart offsets. Settings and the index use IndexedDB. Files use OPFS where the required write API is available, with IndexedDB as the fallback. If storage fills up, back up important files and check site permissions before retrying.
+- **Favorites and storage.** Use the heart to keep original files in this browser. Removing a favorite keeps the copy. Clearing recents requires confirmation and preserves favorites, retained originals, bookmarks and chart offsets. Adding a bookmark or favorite in an older tab leaves cleared history empty. Reopening counts as a new visit. Settings and the index use IndexedDB. Files use OPFS where the required write API is available, with IndexedDB as the fallback. If storage fills up, back up important files and check site permissions before retrying.
 - **Upgrading.** If an older tab blocks the database upgrade, close it and reload. Settings migrate on first read. Opening an old package verifies its files and migrates favorites, difficulty selection and bookmarks. Older temporary previews lack a full inventory. Reselect the same files in their original order.
 - **Offline.** On HTTPS or localhost, go to Settings → Offline use and download the player, conversion tools or the full app with notices. Download both Unary packages separately. Wait for Ready before disconnecting. Browsers may evict cached data, so keep your originals. The interface font and its notice are cached with the app. Open Interface font license while offline to read the terms.
 
