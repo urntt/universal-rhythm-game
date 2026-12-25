@@ -292,9 +292,69 @@ fn an_address_after_a_wide_character_is_hidden() {
     let redactor = Redactor::new();
     assert_eq!(redactor.redact("\u{fffd}@d.kn"), "\u{fffd}@d.kn");
     assert_eq!(redactor.redact("邮箱：kim@example.com"), "邮箱：<email>");
-    assert_eq!(redactor.redact("é@example.com"), "é@example.com");
+    assert_eq!(redactor.redact("é@example.com"), "<email>");
+    assert_eq!(redactor.redact("e\u{301}@example.com"), "<email>");
     assert_eq!(
         redactor.redact("\u{fffd}:\\Users\\kim\\a"),
         "\u{fffd}:\\Users\\<user>\\a"
     );
+}
+
+#[test]
+fn pasted_json_and_headers_hide_complete_values_without_hiding_other_fields() {
+    let redactor = Redactor::new();
+    for (line, expected) in [
+        (
+            r#"{"password": "long \"quoted\", phrase!", "status":"ok"}"#,
+            r#"{"password": "<redacted>", "status":"ok"}"#,
+        ),
+        ("tag api-key = 'one two & three' ok", "tag api-key = '<redacted>' ok"),
+        ("token='partial secret", "token='<redacted>"),
+        ("token = '' user=visible", "token = '' user=visible"),
+        (
+            "Authorization:\tBearer   session-key",
+            "Authorization:\tBearer   <redacted>",
+        ),
+        ("Authorization: Basic\tvalue", "Authorization: Basic\t<redacted>"),
+        ("Bearer\tvalue done", "Bearer\t<redacted> done"),
+        ("cookie: a=b; sid=private\nstatus: ok", "cookie: <redacted>\nstatus: ok"),
+        ("refreshToken=test&count=1", "refreshToken=<redacted>&count=1"),
+        ("tokenType=OK; validTokens=7", "tokenType=OK; validTokens=7"),
+        (r#"password="a token=hidden & more""#, r#"password="<redacted>""#),
+    ] {
+        assert_eq!(redactor.redact(line), expected, "{line}");
+        assert_eq!(redactor.redact(expected), expected);
+    }
+}
+
+#[test]
+fn redacting_account_names_cannot_disable_key_recognition() {
+    let mut redactor = Redactor::new();
+    redactor.hide("secret", "account");
+    let once = redactor.redact("secret=value");
+    assert_eq!(once, "<account>=<redacted>");
+    assert_eq!(redactor.redact(&once), once);
+}
+
+#[test]
+fn escaped_home_paths_and_international_addresses_do_not_expose_usernames() {
+    let redactor = Redactor::new();
+    for (line, expected) in [
+        (
+            r#"{"dir":"C:\\Users\\Demo User\\a"}"#,
+            r#"{"dir":"C:\\Users\\<user>\\a"}"#,
+        ),
+        (r"E:\UsErS/user/a", r"E:\UsErS/<user>/a"),
+        (r"Z:/Users\name\chart", r"Z:/Users\<user>\chart"),
+        (r"C:\\Users\\Public\\a", r"C:\\Users\\Public\\a"),
+        ("/home/public/a", "/home/<user>/a"),
+        (
+            "contact 小明@例子.测试 or émilie@example.org",
+            "contact <email> or <email>",
+        ),
+        ("昵称：小明@example.net。", "昵称：<email>。"),
+    ] {
+        assert_eq!(redactor.redact(line), expected);
+        assert_eq!(redactor.redact(expected), expected);
+    }
 }

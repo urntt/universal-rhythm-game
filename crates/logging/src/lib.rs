@@ -113,15 +113,20 @@ const HOME_FOLDERS: [&str; 3] = ["/home/", "/Users/", "/var/mobile/"];
 const SHARED_PROFILES: [&str; 3] = ["public", "default", "all users"];
 
 /// Keys whose values are hidden, ignoring case: `password=…`, `"token": "…"` and the like.
-const SECRET_KEYS: [&str; 8] = [
+const SECRET_KEYS: [&str; 13] = [
     "password",
     "passwd",
     "token",
     "secret",
-    "api_key",
     "apikey",
     "authorization",
     "session",
+    "sessionid",
+    "accesstoken",
+    "refreshtoken",
+    "idtoken",
+    "clientsecret",
+    "privatekey",
 ];
 
 /// Hides private data in log text.
@@ -157,13 +162,15 @@ impl Redactor {
             .map(|label| format!("<{label}>"))
             .collect();
         labels.extend(self.secrets.iter().map(|(_, label)| format!("<{label}>")));
-        let mut text = text.to_owned();
+        // A custom account name can coincide with a key or part of a path. Find credentials on
+        // the original input before replacing any words that we need to recognize them.
+        let text = hide_secret_values(text);
+        let text = hide_home_folders(&text);
+        let mut text = hide_emails(&text);
         for (secret, label) in &self.secrets {
             text = replace_outside(&text, secret, &format!("<{label}>"), &labels);
         }
-        let text = hide_home_folders(&text);
-        let text = hide_emails(&text);
-        hide_secret_values(&text)
+        text
     }
 }
 
@@ -208,57 +215,52 @@ fn name_end(text: &str) -> usize {
 fn hide_home_folders(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while !rest.is_empty() {
-        let (before, after) = match next_home_folder(rest) {
-            Some(found) => found,
-            None => {
-                out.push_str(rest);
-                break;
-            }
-        };
-        out.push_str(&rest[..before]);
+    while let Some((after, windows)) = next_home_folder(rest) {
+        out.push_str(&rest[..after]);
         let name_end = after + name_end(&rest[after..]);
         let name = &rest[after..name_end];
-        out.push_str(&rest[before..after]);
-        if name.is_empty() || name.starts_with('<') || SHARED_PROFILES.contains(&name.to_lowercase().as_str()) {
+        let shared = windows && SHARED_PROFILES.iter().any(|profile| name.eq_ignore_ascii_case(profile));
+        if shared || name.is_empty() {
             out.push_str(name);
         } else {
             out.push_str("<user>");
         }
         rest = &rest[name_end..];
     }
+    out.push_str(rest);
     out
 }
 
-/// The first home folder in `text`: where it starts and where the user name after it starts.
-fn next_home_folder(text: &str) -> Option<(usize, usize)> {
-    let unix = HOME_FOLDERS
-        .iter()
-        .filter_map(|folder| text.find(folder).map(|at| (at, at + folder.len())));
-    let lower = text.to_ascii_lowercase();
-    let windows = [":\\users\\", ":/users/"].into_iter().filter_map(|folder| {
-        lower
-            .find(folder)
-            .map(|at| (drive_start(&lower, at), at + folder.len()))
-    });
-    unix.chain(windows).min()
-}
-
-/// Where a Windows path whose `:` is at `colon` starts: at its drive letter, or at the `:` when the character before
-/// it is not one, which may take more than a byte.
-fn drive_start(text: &str, colon: usize) -> usize {
-    match text.as_bytes()[..colon].last() {
-        Some(letter) if letter.is_ascii_alphabetic() => colon - 1,
-        _ => colon,
-    }
+/// Index of the next profile name and whether it has a Windows prefix. Stop at the first
+/// match rather than rescanning the tail for each possible root on every path in a stack.
+fn next_home_folder(text: &str) -> Option<(usize, bool)> {
+    text.match_indices(['/', ':']).find_map(|(at, delimiter)| {
+        if delimiter == "/" {
+            return HOME_FOLDERS
+                .iter()
+                .find(|folder| text[at..].starts_with(**folder))
+                .map(|folder| (at + folder.len(), false));
+        }
+        // JSON strings often have doubled backslashes. Keep the original spelling.
+        let rest = &text[at + 1..];
+        let root = rest.trim_start_matches(['/', '\\']);
+        if root.len() == rest.len() || !root.get(..5)?.eq_ignore_ascii_case("users") {
+            return None;
+        }
+        let path = &root[5..];
+        let name = path.trim_start_matches(['/', '\\']);
+        (name.len() < path.len()).then_some((text.len() - name.len(), true))
+    })
 }
 
 fn is_email_local(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-')
+    is_email_domain(c) || matches!(c, '_' | '%' | '+')
 }
 
 fn is_email_domain(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '.' | '-')
+    // Cover decomposed accents as well as precomposed letters, without normalizing the original
+    // bytes. The offsets are used to copy unrelated text on either side of the address.
+    c.is_alphanumeric() || matches!(c, '.' | '-' | '\u{0300}'..='\u{036f}')
 }
 
 fn hide_emails(text: &str) -> String {
@@ -300,45 +302,78 @@ fn ends_value(c: char) -> bool {
     matches!(c, '&' | ',' | ';' | '"' | '\'' | '}' | ')' | ']') || c.is_whitespace()
 }
 
+/// Return the first unescaped matching quote, or the end of a truncated line.
+fn quoted_length(value: &str, quote: char) -> usize {
+    let mut escaped = false;
+    for (at, c) in value.char_indices() {
+        if matches!(c, '\r' | '\n') || (!escaped && c == quote) {
+            return at;
+        }
+        escaped = !escaped && c == '\\';
+    }
+    value.len()
+}
+
+fn key_before(text: &str) -> &str {
+    let key = text.trim_end_matches([' ', '\t', '"', '\'']);
+    key.rsplit(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+        .next()
+        .unwrap_or_default()
+}
+
+fn sensitive(key: &str) -> bool {
+    // Match whole components, so "access_token" and "X-Api-Key" qualify, but "tokens" does not.
+    let mut previous = "";
+    for part in key.split(['-', '_']) {
+        if SECRET_KEYS.contains(&part) || (part == "key" && matches!(previous, "api" | "private")) {
+            return true;
+        }
+        previous = part;
+    }
+    false
+}
+
 fn hide_secret_values(text: &str) -> String {
     let lower = text.to_ascii_lowercase();
     let mut hidden: Vec<(usize, usize)> = Vec::new();
-    for key in SECRET_KEYS {
-        for (at, _) in lower.match_indices(key) {
-            // The key may be part of a longer one joined by `_`, such as `access_token` or `password_hash`, but not
-            // of another word, such as `tokens` or `obsession`.
-            let mut index = at + key.len();
-            let is_word = |c: char| c.is_ascii_alphanumeric();
-            if lower[..at].chars().next_back().is_some_and(is_word) || lower[index..].starts_with(is_word) {
-                continue;
+    for (at, delimiter) in lower.match_indices(['=', ':']) {
+        if hidden.last().is_some_and(|&(_, end)| at < end) {
+            continue;
+        }
+        let key = key_before(&lower[..at]);
+        let cookie = delimiter == ":" && matches!(key, "cookie" | "set-cookie");
+        if !cookie && !sensitive(key) {
+            continue;
+        }
+        let mut rest = lower[at + 1..].trim_start_matches([' ', '\t']);
+        let length = if cookie {
+            // Cookie values can contain several unrelated key/value pairs.
+            rest.find(['\r', '\n']).unwrap_or(rest.len())
+        } else if let Some(quote @ ('"' | '\'')) = rest.chars().next() {
+            rest = &rest[1..];
+            quoted_length(rest, quote)
+        } else {
+            if key.ends_with("authorization")
+                && let Some((scheme, value)) = rest.split_once([' ', '\t'])
+                && matches!(scheme, "bearer" | "basic")
+            {
+                rest = value.trim_start_matches([' ', '\t']);
             }
-            index += lower[index..]
-                .find(|c: char| !(is_word(c) || c == '_'))
-                .unwrap_or(lower.len() - index);
-            let bytes = lower.as_bytes();
-            let skip_quotes_and_spaces = |mut index: usize| {
-                while index < bytes.len() && matches!(bytes[index], b' ' | b'"' | b'\'') {
-                    index += 1;
-                }
-                index
-            };
-            let after_key = skip_quotes_and_spaces(index);
-            if after_key >= bytes.len() || !matches!(bytes[after_key], b'=' | b':') {
-                continue;
-            }
-            let mut start = skip_quotes_and_spaces(after_key + 1);
-            if lower[start..].starts_with("bearer ") || lower[start..].starts_with("basic ") {
-                start += lower[start..].find(' ').map_or(0, |space| space + 1);
-            }
-            let end = text[start..].find(ends_value).map_or(text.len(), |end| start + end);
-            if end > start {
-                hidden.push((start, end));
-            }
+            rest.find(ends_value).unwrap_or(rest.len())
+        };
+        if length > 0 {
+            let start = text.len() - rest.len();
+            hidden.push((start, start + length));
         }
     }
-    for (at, _) in lower.match_indices("bearer ") {
-        let start = at + "bearer ".len();
-        let end = text[start..].find(ends_value).map_or(text.len(), |end| start + end);
+    for (at, _) in lower.match_indices("bearer") {
+        let after = &lower[at + "bearer".len()..];
+        let value = after.trim_start_matches([' ', '\t']);
+        if value.len() == after.len() || lower[..at].ends_with(|c: char| c.is_ascii_alphanumeric()) {
+            continue;
+        }
+        let start = text.len() - value.len();
+        let end = value.find(ends_value).map_or(text.len(), |end| start + end);
         if end > start {
             hidden.push((start, end));
         }
@@ -347,12 +382,11 @@ fn hide_secret_values(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
     for (start, end) in hidden {
-        if start < copied {
-            continue;
+        if start >= copied {
+            out.push_str(&text[copied..start]);
+            out.push_str("<redacted>");
         }
-        out.push_str(&text[copied..start]);
-        out.push_str("<redacted>");
-        copied = end;
+        copied = copied.max(end);
     }
     out.push_str(&text[copied..]);
     out

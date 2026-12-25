@@ -1158,6 +1158,13 @@ const logEntries = [
 ];
 assert.deepEqual(Array.from(urg.filterLog(JSON.stringify(logEntries), '{"level": "info"}')), [0]);
 assert.equal(urg.redactLog("token=abc for x@example.com", "[]"), "token=<redacted> for <email>");
+assert.equal(
+    urg.redactLog(
+        String.raw`{"dir":"C:\\Users\\A B\\d","secret":"a \"b\", c"}`,
+        '[{"text":"secret","label":"account"}]',
+    ),
+    String.raw`{"dir":"C:\\Users\\<user>\\d","<account>":"<redacted>"}`,
+);
 const logFiles = [{ name: "a.log", kind: "log", created_at: 0, bytes: 1 }];
 assert.deepEqual(JSON.parse(urg.planLogCleanup(JSON.stringify(logFiles), 30 * 86400000)), ["a.log"]);
 assert.throws(() => urg.filterLog("{}", "{}"), /invalid log data/);
