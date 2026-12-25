@@ -27,6 +27,7 @@
     "convert.raw_dropped": "无法解析的谱面片段未写入目标布局。",
     "convert.slide_flick": "Slide 的头部或尾部按当前选项加入了 Flick。",
     "convert.slide_speed_lost": "目标玩法无法逐段保留滑条速度。",
+    "convert.slide_thinned": "这条 Slide 的采样点超过上限，已保留端点并加大 Drag 间距。",
     "convert.slide_to_drags": "沿 Slide 路径生成了一组 Drag。",
     "convert.star_spin": "星星头的旋转用判定线演出呈现。",
     "convert.star_tap": "星星头已改为普通点按音符。",

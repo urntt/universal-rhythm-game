@@ -25,6 +25,7 @@ const conversion = new Map(Object.entries({
     raw_dropped: "无法转换保留的原始文本。",
     slide_flick: "在 Slide 的指定位置加入 Flick。",
     slide_speed_lost: "目标玩法无法保留 Slide 变速。",
+    slide_thinned: "Slide 采样点超过上限，已保留端点并加大 Drag 间距。",
     slide_to_drags: "以沿路径分布的 Drag 模拟 Slide。",
     star_spin: "用单独旋转的判定线模拟星星旋转。",
     star_tap: "星星头改为普通 Tap。",

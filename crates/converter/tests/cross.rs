@@ -347,6 +347,85 @@ fn a_very_long_slide_gets_a_bounded_number_of_drags() {
 }
 
 #[test]
+fn drag_budget_counts_the_start_and_bounds_tracks_with_more_corners_than_slots() {
+    for shape in ["-5-1".repeat(40) + "-5", "-5".to_owned(), "w5".to_owned()] {
+        let text = format!("&inote_1=(120){{4}}1{shape}[1:64],E\n");
+        let imported = Simai.import(text.as_bytes()).unwrap();
+        assert!(imported.diagnostics.is_empty(), "{:?}", imported.diagnostics);
+        let (converted, mut report) = convert(&imported.document, Target::Lines, Strategy::BestEffort).unwrap();
+        let track = &report.slide_points[0];
+        assert!(
+            (250..=256).contains(&track.points.len()),
+            "{shape} gave {} drags",
+            track.points.len()
+        );
+
+        let exported = Rpe.export(&converted, &ExportOptions::default()).unwrap();
+        let back = Rpe.import(&exported.bytes).unwrap();
+        assert!(back.diagnostics.is_empty(), "{:?}", back.diagnostics);
+        let notes = &back.document.charts[0].lines.as_ref().unwrap().lines[0].notes;
+        assert_eq!(notes.len(), track.points.len() + 1);
+        assert!(notes.windows(2).all(|pair| pair[0].beat <= pair[1].beat));
+        assert_eq!(notes[1].beat.to_f64(), 1.0);
+        assert_eq!(notes[1].position_x, -3.5 * LANE_SPACING);
+        assert_eq!(notes.last().unwrap().beat.to_f64(), 257.0);
+        let end_lanes: Vec<_> = notes
+            .iter()
+            .filter(|note| note.beat.to_f64() == 257.0)
+            .map(|note| note.position_x / LANE_SPACING)
+            .collect();
+        if shape == "w5" {
+            assert_eq!(end_lanes, [-0.5, 0.5, 1.5]);
+        } else {
+            assert_eq!(end_lanes, [0.5]);
+        }
+        report.locate(&imported.source_map);
+        let warning = report
+            .entries
+            .iter()
+            .find(|entry| entry.diagnostic.code == "convert.slide_thinned")
+            .expect("the report explains the wider gaps");
+        assert!(matches!(warning.diagnostic.location, Some(Location::Text { .. })));
+    }
+}
+
+#[test]
+fn slide_thinning_and_flicks_apply_to_each_track_separately() {
+    use urg_converter::SlideFlickLayout;
+    use urg_urc::line::LineNoteKind;
+
+    let chart = Simai.import(b"&inote_1=(120){4}1-5[4:1]*-7[1:64],E\n").unwrap();
+    let options = Options {
+        slide_flicks: SlideFlickLayout::End,
+        ..Options::default()
+    };
+    let (converted, report) = convert_with(&chart.document, Target::Lines, &options).unwrap();
+    let notes = &converted.charts[0].lines.as_ref().unwrap().lines[0].notes;
+    assert_eq!(report.slide_points.len(), 2);
+    let first = &report.slide_points[0].points;
+    let second = &report.slide_points[1].points;
+    let short = Simai.import(b"&inote_1=(120){4}1-5[4:1],E\n").unwrap();
+    let (_, short_report) = convert_with(&short.document, Target::Lines, &options).unwrap();
+    assert_eq!(first, &short_report.slide_points[0].points);
+    assert_eq!(second.len(), 256);
+    for track in [first, second] {
+        let end = track.last().unwrap();
+        assert!(
+            notes
+                .iter()
+                .any(|note| &note.id == end && note.kind == LineNoteKind::Flick)
+        );
+    }
+    let warnings: Vec<_> = report
+        .entries
+        .iter()
+        .filter(|entry| entry.diagnostic.code == "convert.slide_thinned")
+        .collect();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(&warnings[0].produced, second);
+}
+
+#[test]
 fn connected_slides_reach_the_turning_lane_at_the_written_beat() {
     let source = Simai.import(b"&inote_1=(120){4}1-5[4:1]-1[2:1],E\n").unwrap();
     let (converted, _) = convert(&source.document, Target::Lines, Strategy::BestEffort).unwrap();

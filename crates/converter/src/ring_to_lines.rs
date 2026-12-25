@@ -6,6 +6,8 @@
 //! left, touch notes hovering above the lane with their area number, and slides drawn as drags along the judgment
 //! areas they pass.
 
+mod drags;
+
 use urg_core::{Location, Rational, TempoMap};
 use urg_urc::geometry::{self, Path, SlideTiming};
 use urg_urc::line::{
@@ -37,14 +39,8 @@ pub(crate) const PHIRA_NOTE_WIDTH: f64 = 0.131_75 * 1350.0;
 pub const NOTE_SIZE: f64 = 0.95 * LANE_SPACING / PHIRA_NOTE_WIDTH;
 /// How far Phira judges a touch from a note with `judge_area` 1, along the line, in canvas units on each side.
 const PHIRA_JUDGE_REACH: f64 = 159.5;
-/// The longest gap between two drags of a slide, in beats.
-const DRAG_STEP_BEATS: f64 = 1.0 / 8.0;
-/// The widest gap between two drags of a slide, in lanes.
-const DRAG_STEP_LANES: f64 = 0.75;
 /// The grid that the times of generated drags are rounded to, in steps per beat.
 const DRAG_TIME_STEPS: i128 = 1920;
-/// The most drags a single slide track turns into.
-const MAX_DRAGS_PER_TRACK: u32 = 256;
 /// How far above the line a break's marker sits, per unit of note size.
 const BREAK_MARKER_OFFSET: f64 = 21.0;
 
@@ -233,19 +229,16 @@ impl Context<'_> {
         self.report.push(entry, self.strategy)
     }
 
-    /// Adds the drags of one slide track and returns their IDs.
-    ///
-    /// The drags follow a polyline through the judgment areas of the path: one corner per area, in the lane of that
-    /// area. The first area is reached when the slide starts moving, the last when it ends, and the others when the
-    /// star is halfway through them. The polyline is sampled at least every 1/8 beat and every 3/4 lane, so a slide
-    /// across keys 8 and 1, which sit at the two ends of the line, becomes one continuous sweep.
+    /// Adds one track's drags and returns their IDs and whether the track needed thinning.
+    /// The first area is reached when the slide starts moving, the last when it ends, and the others when the
+    /// star is halfway through them. Short steps keep even the sweep across lanes 8 and 1 continuous.
     fn slide_drags(
         &mut self,
         start_key: Key,
         beat: Rational,
         track: &SlideTrack,
         head: Option<(Rational, f64)>,
-    ) -> Result<Vec<ObjectId>, ConversionError> {
+    ) -> Result<(Vec<ObjectId>, bool), ConversionError> {
         let tempo = self.tempo;
         let hit = tempo.seconds_at(beat).map_err(|_| self.overflow())?;
         let (wait, length) = track.seconds(beat, tempo).map_err(|_| self.overflow())?;
@@ -270,59 +263,14 @@ impl Context<'_> {
                 .ok_or_else(|| self.overflow())
         };
 
-        let mut edges: Vec<(f64, f64, f64, f64, f64)> = Vec::new();
-        for (path, timing) in track_paths(start_key, beat, track, tempo).map_err(|_| self.overflow())? {
-            let visits = geometry::judgment_areas(&path);
-            let last = visits.len().saturating_sub(1);
-            let mut corners: Vec<(f64, f64)> = visits
-                .iter()
-                .enumerate()
-                .map(|(index, visit)| {
-                    let fraction = match index {
-                        0 => 0.0,
-                        _ if index == last => 1.0,
-                        // A connected slide can change speed at a joint. The area midpoint is a distance,
-                        // whereas the target grid and the time sampling bound both use elapsed time.
-                        _ => timing.time_at(f64::midpoint(visit.enter, visit.leave)),
-                    };
-                    (fraction, area_x(visit.area))
-                })
-                .collect();
-            if corners.len() < 2 {
-                let x = corners.first().map_or_else(|| lane_x(start_key), |corner| corner.1);
-                corners = vec![(0.0, x), (1.0, x)];
-            }
-            for pair in corners.windows(2) {
-                let ((f0, x0), (f1, x1)) = (pair[0], pair[1]);
-                let beats = beat_of(f1)?.to_f64() - beat_of(f0)?.to_f64();
-                let steps = (beats / DRAG_STEP_BEATS)
-                    .ceil()
-                    .max(((x1 - x0).abs() / (DRAG_STEP_LANES * LANE_SPACING)).ceil())
-                    .max(1.0);
-                edges.push((f0, x0, f1, x1, steps));
-            }
-        }
-        // Very long slides would otherwise produce millions of drags, so the steps are thinned evenly.
-        let total: f64 = edges.iter().map(|edge| edge.4).sum();
-        let scale = (f64::from(MAX_DRAGS_PER_TRACK) / total).min(1.0);
-        let mut points: Vec<(Rational, f64)> = Vec::new();
-        for (f0, x0, f1, x1, steps) in edges {
-            // Every path's first edge starts at fraction zero, so this adds each path's starting point.
-            if f0 <= 0.0 {
-                points.push((beat_of(f0)?, x0));
-            }
-            let steps = (steps * scale).floor().max(1.0) as u32;
-            for step in 1..=steps {
-                let t = f64::from(step) / f64::from(steps);
-                points.push((beat_of(f0 + (f1 - f0) * t)?, x0 + (x1 - x0) * t));
-            }
-        }
+        let paths = track_paths(start_key, beat, track, tempo).map_err(|_| self.overflow())?;
+        let drags::Samples { mut points, thinned } = drags::sample(start_key, &paths, beat_of)?;
         points.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         points.dedup_by(|later, earlier| later.0 == earlier.0 && (later.1 - earlier.1).abs() < 1e-6);
         if let Some(head) = head {
             points.retain(|point| !(point.0 == head.0 && (point.1 - head.1).abs() < 1e-6));
         }
-        points
+        let ids = points
             .into_iter()
             .map(|(beat, x)| {
                 let id = self.add(LineNoteKind::Drag, beat, beat, x)?;
@@ -331,7 +279,8 @@ impl Context<'_> {
                 }
                 Ok(id)
             })
-            .collect()
+            .collect::<Result<_, ConversionError>>()?;
+        Ok((ids, thinned))
     }
 }
 
@@ -525,7 +474,22 @@ pub fn ring_to_lines(
                     }
                 }
                 for (index, track) in tracks.iter().enumerate() {
-                    let drags = context.slide_drags(*key, note.beat, track, head_point)?;
+                    let (drags, thinned) = context.slide_drags(*key, note.beat, track, head_point)?;
+                    if thinned {
+                        context.entry(
+                            ReportEntry::new(
+                                ChangeKind::Approximated,
+                                "convert.slide_thinned",
+                                format!(
+                                    "slide track {} was sampled more sparsely to fit the limit of {} drags",
+                                    index + 1,
+                                    drags::MAX_DRAGS_PER_TRACK,
+                                ),
+                                source.clone(),
+                            )
+                            .produced(drags.clone()),
+                        )?;
+                    }
                     context.report.slide_points.push(SlidePoints {
                         chart: chart_id.to_owned(),
                         source: note.id,
