@@ -46,6 +46,7 @@ fn every_visible_target_is_inside_the_window_and_unambiguous() -> Result<()> {
             Page::Convert,
             Page::Backups,
             Page::Calibration,
+            Page::Diagnostics,
         ] {
             model.page = page;
             ui.render(&mut model, size)?;
@@ -191,6 +192,9 @@ fn opening_the_featured_demo_then_seeking_and_switching_restores_the_same_frame(
 fn bad_cli_arguments_and_mixed_selections_do_not_replace_a_valid_preview() -> Result<()> {
     assert!(Options::try_parse_from(["urg-player", "--demo", "adx", "another.pez"]).is_err());
     assert!(Options::try_parse_from(["urg-player", "--width", "0"]).is_err());
+    for other in ["--settings", "--convert", "--backups", "--calibrate"] {
+        assert!(Options::try_parse_from(["urg-player", "--diagnostics", other]).is_err());
+    }
     let mut model = model()?;
     let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/songs/unary");
     assert!(

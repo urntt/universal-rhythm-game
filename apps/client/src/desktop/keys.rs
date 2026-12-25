@@ -26,6 +26,10 @@ pub fn shortcut(
             (KeyO, _, false) => Some((Action::Open, false)),
             (KeyF, Page::Library, false) => Some((Action::Browse(Browse::Search), false)),
             (KeyD, Page::Player, false) => Some((Action::Favorite, false)),
+            (KeyF, Page::Diagnostics, false) => Some((
+                Action::Log(crate::diagnostics::Command::Edit(crate::diagnostics::Field::Search)),
+                false,
+            )),
             _ => None,
         };
     }
@@ -51,6 +55,7 @@ pub fn shortcut(
         KeyM if page != Page::Settings => Action::Page(Page::Settings),
         KeyB if page == Page::Settings => Action::Page(Page::Backups),
         KeyK if page == Page::Settings => Action::Page(Page::Calibration),
+        KeyL if page == Page::Settings => Action::Page(Page::Diagnostics),
         KeyC if page != Page::Convert => Action::Page(Page::Convert),
         _ if page != Page::Player => return None,
         Space => Action::Toggle,

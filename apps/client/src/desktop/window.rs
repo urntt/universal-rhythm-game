@@ -1,12 +1,14 @@
 //! Desktop window, input routing and presentation pacing.
 
 mod finger;
+mod logs;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use urg_client::diagnostics::Event as LogEvent;
 use urg_urc::PlayfieldKind;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
@@ -19,6 +21,7 @@ use self::finger::{Event, Finger};
 use crate::backups::{Command as Backup, Task as BackupTask};
 use crate::calibrate::Command as Calibrate;
 use crate::convert::Command;
+use crate::diagnostics::{Command as Log, Mode as LogMode};
 use crate::gpu::Screen;
 use crate::keys;
 use crate::library::Command as Browse;
@@ -29,8 +32,11 @@ const DROP_WINDOW: Duration = Duration::from_millis(85);
 const WORKER_POLL: Duration = Duration::from_millis(50);
 const STATS_WINDOW: Duration = Duration::from_millis(500);
 
-pub fn run(model: Model, size: [u32; 2], software: bool) -> Result<()> {
+pub fn run(mut model: Model, size: [u32; 2], software: bool) -> Result<()> {
     let event_loop = EventLoop::new()?;
+    if model.start_recording().is_err() {
+        model.tell(model.t("日志不可用，继续运行", "Log unavailable. Continuing."));
+    }
     let mut app = App::new(model, size, software);
     let result = event_loop.run_app(&mut app);
     app.model
@@ -43,6 +49,7 @@ pub fn run(model: Model, size: [u32; 2], software: bool) -> Result<()> {
 
 struct App {
     screen: Option<Screen>,
+    clipboard: Option<arboard::Clipboard>,
     size: [u32; 2],
     software: bool,
     model: Model,
@@ -65,6 +72,7 @@ impl App {
         let now = Instant::now();
         Self {
             screen: None,
+            clipboard: None,
             size,
             software,
             model,
@@ -94,6 +102,10 @@ impl App {
             screen.vsync(false);
         }
         self.model.backend = screen.name().to_owned();
+        self.model.logs.record(LogEvent::RendererReady);
+        if self.software {
+            self.model.logs.record(LogEvent::Fallback);
+        }
         self.screen = Some(screen);
         self.redraw();
         Ok(())
@@ -137,17 +149,19 @@ impl App {
             now + Duration::from_secs_f64(1.0 / f64::from(fps))
         };
         self.ui.render(&mut self.model, [size.width, size.height])?;
-        if self.model.library.browser.editing
-            && let Some(hit) = self
-                .ui
-                .hits
-                .iter()
-                .find(|hit| hit.action == Action::Browse(Browse::Search))
+        let editor = match self.model.logs.fields.editor.field {
+            Some(field) => Some((Action::Log(Log::Edit(field)), 11.0)),
+            None if self.model.library.browser.editing => Some((Action::Browse(Browse::Search), 42.0)),
+            None => None,
+        };
+        if let Some((action, inset)) = editor
+            && let Some(hit) = self.ui.hits.iter().find(|hit| hit.action == action)
         {
             let r = hit.area;
-            screen
-                .window
-                .set_ime_cursor_area(LogicalPosition::new(r.x + 42.0, r.y), LogicalSize::new(r.w - 42.0, r.h));
+            screen.window.set_ime_cursor_area(
+                LogicalPosition::new(r.x + inset, r.y),
+                LogicalSize::new(r.w - inset, r.h),
+            );
         }
         screen.draw(&self.ui.scene)
     }
@@ -155,6 +169,7 @@ impl App {
     fn selected(&mut self, files: &[PathBuf]) {
         self.blur_search();
         if let Err(error) = self.model.open_paths(files) {
+            self.model.logs.record(LogEvent::LoadFailed);
             let title = self
                 .model
                 .t("无法打开，请选择一份谱面及其媒体", "Choose one chart and its media");
@@ -214,6 +229,7 @@ impl App {
             return;
         }
         let page = self.model.page;
+        let mode = self.model.logs.mode;
         if !matches!(action, Action::Browse(Browse::Confirm)) {
             self.blur_search();
         }
@@ -239,6 +255,8 @@ impl App {
                 }
             }
             Action::Fullscreen => self.fullscreen(),
+            Action::Log(Log::Copy(target)) => self.copy_log(target),
+            Action::Log(Log::Export(target)) => self.export_log(target),
             Action::Convert(Command::Save(kind)) => {
                 if let Some(product) = &self.model.studio.product {
                     let title = self.model.t("请另存为新文件", "Save as a new file");
@@ -272,13 +290,19 @@ impl App {
                 }
             }
         }
+        if let Some(field) = self.model.logs.fields.editor.field {
+            self.ui.focus = Some(Action::Log(Log::Edit(field)));
+            if let Some(screen) = &self.screen {
+                screen.window.set_ime_allowed(true);
+            }
+        }
         if self.model.library.browser.editing {
             self.ui.focus = Some(Action::Browse(Browse::Search));
             if let Some(screen) = &self.screen {
                 screen.window.set_ime_allowed(true);
             }
         }
-        if page != self.model.page {
+        if page != self.model.page || mode != self.model.logs.mode && self.model.logs.fields.editor.field.is_none() {
             self.ui.focus = None;
             self.cancel_input();
         }
@@ -295,15 +319,20 @@ impl App {
     }
 
     fn blur_search(&mut self) {
-        if self.model.library.browser.editing
+        if (self.model.library.browser.editing || self.model.logs.fields.editor.field.is_some())
             && let Some(screen) = &self.screen
         {
             screen.window.set_ime_allowed(false);
         }
         self.model.library.browser.blur();
+        self.model.logs.fields.blur();
     }
 
     fn ime(&mut self, event: Ime) {
+        if self.model.logs.fields.editor.field.is_some() {
+            self.log_ime(event);
+            return;
+        }
         let library = &mut self.model.library;
         if !library.browser.editing {
             return;
@@ -318,6 +347,10 @@ impl App {
     }
 
     fn keyboard(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
+        if let Some(field) = self.model.logs.fields.editor.field {
+            self.log_key(field, code, text, repeat);
+            return;
+        }
         let library = &mut self.model.library;
         if !library.browser.editing {
             self.key(code, repeat);
@@ -376,6 +409,7 @@ impl App {
                     self.dispatch(Action::Calibrate(Calibrate::Tap), false, None);
                 }
             }
+            KeyCode::Escape if repeat => {}
             KeyCode::Escape if self.model.calibration.active() => {
                 self.dispatch(Action::Calibrate(Calibrate::Stop), false, None);
             }
@@ -383,6 +417,7 @@ impl App {
                 self.ui.tab(self.modifiers.shift_key());
                 self.redraw();
             }
+            KeyCode::Escape if page == Page::Diagnostics => self.log_back(),
             KeyCode::Escape => {
                 if self.model.backups.confirming {
                     self.model.backups.confirming = false;
@@ -491,6 +526,10 @@ impl App {
 
     fn interrupted(&mut self) {
         self.model.backups.confirming = false;
+        if self.model.logs.mode == LogMode::Clear {
+            self.model.logs.mode = LogMode::Settings;
+            self.ui.focus = None;
+        }
         self.blur_search();
         self.model.pause();
         self.modifiers = ModifiersState::empty();
@@ -605,6 +644,7 @@ impl ApplicationHandler for App {
             Ok(true) => self.redraw(),
             Ok(false) => {}
             Err(issue) => {
+                self.model.logs.record(LogEvent::SettingsFailed);
                 self.model.tell(issue.message(self.model.settings.language));
                 self.redraw();
             }
@@ -631,6 +671,7 @@ impl ApplicationHandler for App {
         if self.model.studio.task().is_some()
             || self.model.backups.task().is_some()
             || self.model.library.busy()
+            || self.model.logs.busy()
             || self.model.song.as_ref().is_some_and(|s| s.scanning())
         {
             before(now + WORKER_POLL);

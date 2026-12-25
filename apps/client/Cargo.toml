@@ -19,6 +19,7 @@ required-features = ["desktop"]
 [features]
 desktop = [
     "dep:anyhow",
+    "dep:arboard",
     "dep:bytemuck",
     "dep:clap",
     "dep:cpal",
@@ -60,6 +61,7 @@ zip.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 anyhow = { workspace = true, optional = true }
+arboard = { workspace = true, optional = true }
 bytemuck = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
 cpal = { workspace = true, optional = true }

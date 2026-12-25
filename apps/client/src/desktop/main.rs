@@ -3,6 +3,8 @@
 mod backups;
 mod calibrate;
 mod convert;
+mod database;
+mod diagnostics;
 mod draw;
 mod font;
 mod gpu;
@@ -89,6 +91,9 @@ struct Options {
     /// Open the calibration page without starting a trial.
     #[arg(long, conflicts_with_all = ["settings", "convert", "backups"])]
     calibrate: bool,
+    /// Open the local log and report viewer.
+    #[arg(long, conflicts_with_all = ["settings", "convert", "backups", "calibrate"])]
+    diagnostics: bool,
     /// Use light window colors.
     #[arg(long)]
     light: bool,

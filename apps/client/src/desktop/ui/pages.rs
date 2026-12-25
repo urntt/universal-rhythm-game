@@ -14,15 +14,22 @@ impl Ui {
         let width = (area.w - if wide { 84.0 } else { 32.0 }).min(if wide { 1120.0 } else { 680.0 });
         let left = area.cx() - width * 0.5;
         let y = area.y + if area.h < 400.0 { 4.0 } else { 22.0 };
+        let narrow = width < 372.0;
+        let tools_y = if narrow { y + 43.0 } else { y + 2.0 };
         self.scene.label(
-            Rect::new(left, y, width - 194.0, 42.0),
+            Rect::new(left, y, if narrow { width } else { width - 270.0 }, 42.0),
             model.t("设置", "Settings"),
             if width < 320.0 { 19.0 } else { 24.0 },
             c.text,
             800,
             Align::Left,
         );
-        let calibration = Rect::new(left + width - 184.0, y + 2.0, 96.0, 38.0);
+        let logs = Rect::new(left + width - 264.0, tools_y, 72.0, 38.0);
+        self.scene.panel(logs, 10.0, Paint::hex(c.raised));
+        self.scene
+            .label(logs, model.t("日志", "Logs"), 14.0, c.text, 650, Align::Center);
+        self.bind(logs, Action::Page(Page::Diagnostics));
+        let calibration = Rect::new(left + width - 184.0, tools_y, 96.0, 38.0);
         self.scene.panel(calibration, 10.0, Paint::hex(c.raised));
         self.scene.label(
             calibration,
@@ -33,12 +40,12 @@ impl Ui {
             Align::Center,
         );
         self.bind(calibration, Action::Page(Page::Calibration));
-        let backup = Rect::new(left + width - 80.0, y + 2.0, 80.0, 38.0);
+        let backup = Rect::new(left + width - 80.0, tools_y, 80.0, 38.0);
         self.scene.panel(backup, 10.0, Paint::hex(c.raised));
         self.scene
             .label(backup, model.t("备份", "Backups"), 14.0, c.text, 650, Align::Center);
         self.bind(backup, Action::Page(Page::Backups));
-        if width >= 420.0 {
+        if width >= 500.0 || narrow {
             let status = model.profile.status(model.settings.language);
             self.scene.label(
                 Rect::new(left + 115.0, y + 2.0, 110.0, 42.0),
@@ -55,7 +62,7 @@ impl Ui {
         }
         if width >= 660.0 {
             self.scene.label(
-                Rect::new(left + 226.0, y, width - 426.0, 42.0),
+                Rect::new(left + 226.0, y, width - 502.0, 42.0),
                 model.sound_status(),
                 12.0,
                 c.muted,
@@ -63,7 +70,7 @@ impl Ui {
                 Align::Right,
             );
         }
-        let top = y + 53.0;
+        let top = tools_y + 51.0;
         let available = area.bottom() - top - 14.0;
         let params = [
             (Language, model.t("语言", "Language")),

@@ -324,6 +324,91 @@ fn backup_shortcut_and_focus_loss_do_not_leave_restore_armed() -> Result<()> {
 }
 
 #[test]
+fn journal_search_and_draft_editing_keep_ime_and_shortcuts_separate() -> Result<()> {
+    use crate::diagnostics::Field;
+
+    let mut app = settings()?;
+    app.key(KeyCode::KeyL, false);
+    assert_eq!(app.model.page, Page::Diagnostics);
+    app.ui.render(&mut app.model, SMALL)?;
+    app.modifiers = ModifiersState::SUPER;
+    app.keyboard(KeyCode::KeyF, Some("f"), false);
+    app.modifiers = ModifiersState::empty();
+    app.ime(Ime::Preedit("组合".into(), None));
+    app.keyboard(KeyCode::Enter, Some("\r"), false);
+    app.keyboard(KeyCode::KeyC, Some("c"), false);
+    assert_eq!(app.model.logs.fields.value(Field::Search), "");
+    app.ime(Ime::Commit("声音🌙".into()));
+    app.keyboard(KeyCode::Backspace, None, true);
+    app.keyboard(KeyCode::ArrowLeft, None, false);
+    app.keyboard(KeyCode::KeyM, Some("m"), false);
+    assert_eq!(app.model.logs.fields.value(Field::Search), "声m音");
+    app.modifiers = ModifiersState::CONTROL;
+    app.keyboard(KeyCode::KeyA, Some("a"), false);
+    app.modifiers = ModifiersState::empty();
+    app.ime(Ime::Commit("app".into()));
+    assert!(app.model.logs.dirty());
+    app.keyboard(KeyCode::Enter, None, false);
+    assert!(!app.model.logs.dirty());
+    assert_eq!(app.model.logs.fields.value(Field::Search), "app");
+
+    app.dispatch(Action::Log(Log::Show(LogMode::Draft)), false, None);
+    app.dispatch(Action::Log(Log::Edit(Field::Description)), false, None);
+    app.ime(Ime::Commit("第一行".into()));
+    app.modifiers = ModifiersState::SHIFT;
+    app.keyboard(KeyCode::Enter, None, false);
+    app.modifiers = ModifiersState::empty();
+    app.ime(Ime::Commit("第二行".into()));
+    assert_eq!(app.model.logs.fields.draft.description, "第一行\n第二行");
+    app.ui.render(&mut app.model, SMALL)?;
+    app.keyboard(KeyCode::Tab, None, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    let steps = Action::Log(Log::Edit(Field::Steps));
+    assert_eq!(app.ui.focus, Some(steps));
+    control(&app, steps)?;
+    app.keyboard(KeyCode::Enter, None, false);
+    assert_eq!(app.model.logs.fields.editor.field, Some(Field::Steps));
+    app.keyboard(KeyCode::Escape, None, false);
+    app.keyboard(KeyCode::Escape, None, true);
+    assert_eq!(app.model.logs.mode, LogMode::Draft);
+    app.keyboard(KeyCode::Escape, None, false);
+    assert_eq!(app.model.logs.mode, LogMode::Events);
+    app.keyboard(KeyCode::Escape, None, false);
+    assert_eq!(app.model.page, Page::Settings);
+    assert!(app.model.logs.fields.draft.description.is_empty());
+    Ok(())
+}
+
+#[test]
+fn journal_tab_reaches_scrolled_filters_and_blur_disarms_clear() -> Result<()> {
+    use crate::diagnostics::Field;
+
+    let mut app = settings()?;
+    app.key(KeyCode::KeyL, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    let until = Action::Log(Log::Edit(Field::Until));
+    for _ in 0..25 {
+        app.key(KeyCode::Tab, false);
+        app.ui.render(&mut app.model, SMALL)?;
+        if app.ui.focus == Some(until) {
+            break;
+        }
+    }
+    assert_eq!(app.ui.focus, Some(until));
+    assert!(app.model.logs.scroll > 0.0);
+    control(&app, until)?;
+    app.dispatch(Action::Log(Log::Show(LogMode::Settings)), false, None);
+    app.dispatch(Action::Log(Log::Show(LogMode::Clear)), false, None);
+    app.ui.focus = Some(Action::Log(Log::Clear));
+    app.interrupted();
+    assert_eq!(app.model.logs.mode, LogMode::Settings);
+    assert_eq!(app.ui.focus, None);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(control(&app, Action::Log(Log::Clear)).is_err());
+    Ok(())
+}
+
+#[test]
 fn calibration_uses_press_edges_and_cancels_on_focus_loss_or_escape() -> Result<()> {
     let mut app = settings()?;
     control(&app, Action::Page(Page::Calibration))?;

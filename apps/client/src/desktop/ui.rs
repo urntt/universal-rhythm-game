@@ -4,6 +4,7 @@ mod backups;
 mod calibration;
 mod controls;
 mod convert;
+pub(crate) mod diagnostics;
 mod library;
 mod pages;
 mod player;
@@ -130,6 +131,7 @@ impl Ui {
             Page::Settings => self.settings(model, body),
             Page::Backups => self.backups(model, body),
             Page::Calibration => self.calibration(model, body),
+            Page::Diagnostics => self.diagnostics(model, body),
             Page::Convert => self.convert(model, body),
         }
         if let Some((message, _)) = &model.notice {

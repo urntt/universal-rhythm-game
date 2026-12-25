@@ -10,13 +10,15 @@ use image::RgbaImage;
 use urg_audio::speed::Pitch;
 use urg_client::audio::{Controls, Output, Plan, Track};
 use urg_client::choices::CHOICES;
+use urg_client::diagnostics::Event;
 use urg_client::stage::Layers;
 use urg_playback::{SAME_BOOKMARK, Unit};
 use urg_urc::PlayfieldKind;
 
 use crate::backups::{Backups, Command as Backup, Task as BackupTask};
 use crate::calibrate::{Calibration, Command as Calibrate};
-use crate::convert::{Command, Studio};
+use crate::convert::{Command, Studio, Task as Conversion};
+use crate::diagnostics::{Command as Log, Viewer};
 use crate::library::{Command as Browse, Event as LibraryEvent, Library};
 use crate::profile::Profile;
 use crate::song::{Input, Song, sample_cover};
@@ -30,6 +32,7 @@ pub enum Page {
     Settings,
     Backups,
     Calibration,
+    Diagnostics,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +61,7 @@ pub enum Action {
     Convert(Command),
     Backup(Backup),
     Calibrate(Calibrate),
+    Log(Log),
     Open,
     Browse(Browse),
     Favorite,
@@ -154,6 +158,7 @@ pub struct Model {
     pub library: Library,
     pub backups: Backups,
     pub calibration: Calibration,
+    pub logs: Viewer,
     pub song: Option<Song>,
     pub settings: Settings,
     pub page: Page,
@@ -191,6 +196,7 @@ impl Model {
             library: Library::load(&profile)?,
             backups: Backups::default(),
             calibration: Calibration::default(),
+            logs: Viewer::default(),
             profile,
             song: None,
             settings,
@@ -241,6 +247,11 @@ impl Model {
             model.page = Page::Backups;
         } else if options.calibrate {
             model.page = Page::Calibration;
+        } else if options.diagnostics {
+            model.page = Page::Diagnostics;
+            if options.snapshot.is_some() {
+                model.logs.inspect(&model.profile)?;
+            }
         }
         if model.library.issue {
             model.tell(model.t(
@@ -331,16 +342,20 @@ impl Model {
         self.plan = None;
         self.output = None;
         self.calibration = Calibration::default();
+        self.logs.reset();
+        self.logs.record(Event::Loaded);
         self.page = Page::Player;
         self.backups.confirming = false;
         self.notice = None;
         if song.audio.is_none() {
+            self.logs.record(Event::MediaSkipped);
             self.tell(self.t(
                 "找不到音乐，继续无声预览",
                 "Music missing. Silent preview is available.",
             ));
         }
         if self.library.visit(&mut song, package).is_err() {
+            self.logs.record(Event::StorageFailed);
             self.tell(self.t(
                 "最近记录未保存，请检查曲库权限或关闭其他写入窗口",
                 "Recent item not saved. Check permissions or close other writers.",
@@ -351,7 +366,19 @@ impl Model {
     }
 
     pub fn poll(&mut self) -> bool {
+        let task = self.studio.task();
         let mut changed = self.studio.poll();
+        if changed {
+            if self.studio.error.is_some() {
+                self.logs.record(Event::ConversionFailed);
+            } else if task == Some(Conversion::Converting) {
+                self.logs.record(Event::Converted);
+                if self.studio.product.as_ref().is_some_and(|p| p.readback.is_ok()) {
+                    self.logs.record(Event::Readback);
+                }
+            }
+        }
+        changed |= self.poll_logs();
         changed |= self.poll_backup();
         if self.calibration.active() {
             changed |= self.poll_calibration();
@@ -359,13 +386,22 @@ impl Model {
         let writing = self.library.writing();
         if let Some(result) = self.library.poll() {
             changed = true;
+            if result.is_err() {
+                self.logs.record(if writing {
+                    Event::StorageFailed
+                } else {
+                    Event::LoadFailed
+                });
+            }
             match result {
                 Ok(LibraryEvent::Saved(entry)) => {
+                    self.logs.record(Event::LibraryUpdated);
                     self.library.saved(*entry);
                     self.tell(self.t("已收藏，保留原始文件", "Added to favorites with the original files."));
                 }
                 Ok(LibraryEvent::Loaded(input, id)) => {
                     if self.open(input, Some(&id), None).is_err() {
+                        self.logs.record(Event::LoadFailed);
                         self.tell(self.t("无法预览，请重新选择谱面", "Preview failed. Choose the chart again."));
                     }
                 }
@@ -386,6 +422,7 @@ impl Model {
         if let Some(song) = &mut self.song {
             changed |= song.poll();
             if let Some(error) = song.error.take() {
+                self.logs.record(Event::MediaSkipped);
                 self.tell(format!("{} · {error}", self.t("部分媒体不可用", "Media unavailable")));
                 changed = true;
             }
@@ -393,6 +430,7 @@ impl Model {
         if let Some(output) = &self.output
             && let Err(error) = output.check()
         {
+            self.logs.record(Event::OutputLost);
             self.output = None;
             self.tell(format!("{} · {error}", self.t("继续无声预览", "Continuing silently")));
             changed = true;
@@ -454,7 +492,11 @@ impl Model {
                 self.studio.select(Input::demo(which), id)
             }
             Command::Change(key) => self.studio.change(key, reverse),
-            Command::Run => self.studio.run(),
+            Command::Run => {
+                self.studio.run()?;
+                self.logs.record(Event::ConversionStarted);
+                Ok(())
+            }
             Command::Browse(section) => self.studio.browse(section, reverse),
             Command::Preview(kind) => {
                 let selection = self.studio.preview(kind)?;
@@ -544,7 +586,11 @@ impl Model {
         }
         let before = self.settings;
         let result = self.perform(action, reverse, fraction);
+        if result.is_err() {
+            self.logs.record(Event::ActionFailed);
+        }
         if before != self.settings {
+            self.logs.record(Event::SettingsChanged);
             self.profile.update(before, self.settings, Instant::now());
         }
         result
@@ -556,6 +602,10 @@ impl Model {
             Action::Backup(Backup::Apply) => return self.start_backup(BackupTask::Restore, Vec::new()),
             Action::Backup(command) => return self.backups.change(command),
             Action::Calibrate(command) => return self.calibrate(command),
+            Action::Log(command) if self.page == Page::Diagnostics => {
+                self.log_action(command, reverse);
+                return Ok(());
+            }
             Action::Browse(command) => return self.browse(command, reverse),
             Action::Favorite => return self.favorite(),
             Action::Page(mut page) => {
@@ -566,7 +616,15 @@ impl Model {
                 if self.page == Page::Calibration {
                     self.calibration = Calibration::default();
                 }
-                if matches!(page, Page::Library | Page::Convert | Page::Backups | Page::Calibration) {
+                if page == Page::Diagnostics {
+                    self.logs.enter()?;
+                } else if self.page == Page::Diagnostics {
+                    self.logs.reset();
+                }
+                if matches!(
+                    page,
+                    Page::Library | Page::Convert | Page::Backups | Page::Calibration | Page::Diagnostics
+                ) {
                     self.pause();
                 }
                 if page == Page::Convert && self.studio.input.is_none() && self.song.is_some() {
@@ -690,6 +748,10 @@ impl Model {
                     return Ok(());
                 }
                 song.switch(field)?;
+                self.logs.record(Event::Layout);
+                if song.player.view().report().is_some() {
+                    self.logs.record(Event::Approximation);
+                }
                 self.plan = None;
             }
             Action::Speed => {
@@ -711,8 +773,22 @@ impl Model {
             self.center(position);
             return Ok(());
         }
+        let event = match action {
+            Action::Toggle if playing => Some(Event::Pause),
+            Action::Toggle => Some(Event::Play),
+            Action::Loop => Some(Event::Loop),
+            Action::Speed => Some(Event::Speed),
+            Action::Seek | Action::Step(_) | Action::Frame(_) | Action::Start | Action::End | Action::NextMark => {
+                Some(Event::Seek)
+            }
+            _ => None,
+        };
+        if let Some(event) = event {
+            self.logs.record(event);
+        }
         let mix_only = matches!(action, Action::Adjust(_) | Action::Switch(_));
         if let Err(error) = self.sync(at, start, mix_only) {
+            self.logs.record(Event::OutputLost);
             self.output = None;
             self.tell(format!("{} · {error}", self.t("继续无声预览", "Continuing silently")));
         }
@@ -728,6 +804,7 @@ impl Model {
             Page::Settings => &mut self.settings_scroll,
             Page::Library => &mut self.library.browser.scroll,
             Page::Backups => &mut self.backups.scroll,
+            Page::Diagnostics => &mut self.logs.scroll,
             _ => return false,
         };
         *scroll = (*scroll + delta).clamp(0.0, limit);

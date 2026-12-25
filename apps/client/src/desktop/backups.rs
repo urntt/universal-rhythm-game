@@ -231,6 +231,13 @@ impl crate::model::Model {
             )),
             Event::Restored(outcome) => self.finish_restore(*outcome),
         });
+        use urg_client::diagnostics::Event as Log;
+        self.logs.record(match (&result, task) {
+            (Err(_), _) => Log::BackupFailed,
+            (_, Task::Inspect) => Log::Inspected,
+            (_, Task::Restore) => Log::Restored,
+            (_, Task::Export | Task::Increment) => Log::BackupReady,
+        });
         match result {
             Ok(message) => self.backups.success = Some(message),
             Err(error) => {

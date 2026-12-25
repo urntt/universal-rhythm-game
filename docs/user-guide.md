@@ -22,8 +22,8 @@
 - **预览。** 空格播放或暂停，`D` 切换同包难度，`V` 切换圆环与下落视图。缺少对应布局时会显示“近似映射”。`F` 切换全屏，窗口失焦时暂停。关闭自动演示不会记录成绩。
 - **时间轴。** 拖动波形定位，`Z` 循环切换缩放倍率。按 `U` 在秒、拍、小节和帧之间切换，用左右键步进，`,` 和 `.` 每次移动一帧（1/60 秒）。按 `End` 停在结尾。依次在两处按 `L` 设置循环，再按一次取消。用 `B` 添加或移除书签，`Shift+B` 跳到下一处。
 - **速度和声音。** `R` 改变播放倍率，默认保持音高。`S` 只改音符流速。按 `M` 打开设置，调节音乐、打击音、正解音和画面偏移。画面偏移只在播放时生效，正值让画面提前。没有音乐也可拖动看谱。
-- **界面。** 用 `Tab` 和 `Shift+Tab` 移动焦点，回车确认，`Esc` 退出全屏、清除焦点或返回。循环选择时可加按 Shift 或用鼠标右键反向调整。在曲库、设置、备份和转换页，Tab 会滚动到屏外的控件。按左右键调整选中值，用滚轮或上下键滚动，`Home` 和 `End` 跳到页首和页尾。语言、明暗主题、帧率上限、垂直同步、性能显示和演示图层都可以调整。
-- **触摸。** 在同一按钮上轻触并松开即可执行操作。上下滑动曲库、设置、备份和转换页，横向拖动滑块或轻触目标值。按住时间轴即可实时定位。操作期间只跟踪第一根手指。
+- **界面。** 用 `Tab` 和 `Shift+Tab` 移动焦点，回车确认，`Esc` 退出全屏、清除焦点或返回。循环选择时可加按 Shift 或用鼠标右键反向调整。在曲库、设置、日志、备份和转换页，Tab 会滚动到屏外的控件。按左右键调整选中值，用滚轮或上下键滚动，`Home` 和 `End` 跳到页首和页尾。语言、明暗主题、帧率上限、垂直同步、性能显示和演示图层都可以调整。
+- **触摸。** 在同一按钮上轻触并松开即可执行操作。上下滑动曲库、设置、日志、备份和转换页，横向拖动滑块或轻触目标值。按住时间轴即可实时定位。操作期间只跟踪第一根手指。
 
 命令行可传入文件或用 `--demo adx`、`--demo pez` 打开内置谱包。用 `--chart` 指定难度 ID 覆盖上次的选择，`--view ring` 或 `--view lines` 选择视图，`--at` 指定歌曲秒数。`--snapshot` 后跟一个新 PNG 路径时只渲染一帧。可用 `--width`、`--height` 设置尺寸。若图形设备不可用，可尝试 `--software`，需要操作系统提供软件适配器。
 
@@ -38,6 +38,14 @@
 1. 点“听节拍”。听到声音时在面板上点击或按空格。点“看过线”开始静音测试，圆点经过中线时用同一种方式点击。每轮 12 拍，前 2 拍热身，余下至少跟准 6 拍。重复点击同一拍只取最近的一次。
 2. 每轮显示点击相对目标的中位偏差和波动，单位为毫秒。建议值用画面偏差减去声音偏差，正值让画面提前。它包含人的节奏误差，不能当作硬件延迟实测值。波动大时可重做任意一轮。
 3. 点“试听当前”和“试听建议”比较声画。只有“采用建议”会替换画面校正。按 `Esc` 或切出窗口会中止正在进行的测试。离开校准页后丢弃本轮数据。切换输出设备后建议重新测试。
+
+### 桌面日志和诊断
+
+在设置里点“日志”或按 `L`，也可用 `--diagnostics` 启动。播放器在数据目录的 `diagnostics.sqlite3` 中记录时间和内置事件，消息使用英文。曲库备份不含日志或记录策略。`--temporary` 只在内存里保留最近 2048 条。`--snapshot` 不写入或清理记录。
+
+1. 按 `Ctrl+F`（macOS 用 `⌘F`）查找模块或消息，选择级别和模块。起止时间用 UTC，如 `2026-12-24 09:30`，可省略时分或加秒。点“筛选”或在输入框中按回车，包含更严重的事件，不含截止时间。点“刷新”读取最新记录。结果按时间倒序显示，复制匹配项或导出日志时按时间正序排列。
+2. 点“生成诊断报告”，填写问题描述和复现步骤。用 `Shift+Enter` 换行。可关闭运行环境或最近 500 条匹配事件。检查脱敏后的预览，必要时返回修改。复制或另存时使用当前预览，选择新文件名，程序不会覆盖已有文件或自动上传。离开日志页会丢弃草稿。
+3. 在“日志设置”里选择记录级别、保留天数和容量，点“应用设置”。默认最多 14 天、100 MB，降低上限会清理旧记录。关闭记录保留已有日志，清除需再次确认。存储不可用时记录默认关闭，此时更改只对本次会话生效。检查数据目录的权限和剩余空间后重启。
 
 ### 桌面离线备份
 
@@ -797,8 +805,8 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 - **Preview.** Press Space to play or pause, `D` to change difficulty within a package and `V` to switch between ring and falling views. A generated layout is marked “Approximate”. Press `F` for fullscreen. Losing window focus pauses playback. Turning off the demo does not record scores.
 - **Timeline.** Drag the waveform to seek. Press `Z` to cycle zoom levels. Use `U` to select seconds, beats, bars or frames, then step with Left and Right. Each press of `,` or `.` steps one frame (1/60 second). `End` stops at the end. Press `L` twice to set a loop and again to clear it. Press `B` to add or remove a bookmark and `Shift+B` to jump to the next one.
 - **Speed and sound.** `R` changes playback rate, keeping pitch by default. `S` only changes note scroll speed. Press `M` to adjust music, hits, timing guide and visual offset. The offset applies during playback only. Positive values advance the picture. You can still seek without music.
-- **Interface.** Use `Tab` and `Shift+Tab` to move focus, Enter to confirm and `Esc` to leave fullscreen, clear focus or go back. Hold Shift or right-click to cycle choices in reverse. In Library, Settings, Backups and Convert, Tab scrolls offscreen controls into view. Use Left and Right to adjust a value, the wheel or Up and Down to scroll, and `Home` or `End` to jump to the top or bottom. Settings include language, light and dark themes, frame cap, VSync, performance display and demo layers.
-- **Touch.** Tap and release on the same button to activate it. Swipe vertically in Library, Settings, Backups and Convert, drag sliders horizontally or tap a value. Touch the timeline to scrub immediately. Only the first finger controls the gesture.
+- **Interface.** Use `Tab` and `Shift+Tab` to move focus, Enter to confirm and `Esc` to leave fullscreen, clear focus or go back. Hold Shift or right-click to cycle choices in reverse. In Library, Settings, Logs, Backups and Convert, Tab scrolls offscreen controls into view. Use Left and Right to adjust a value, the wheel or Up and Down to scroll, and `Home` or `End` to jump to the top or bottom. Settings include language, light and dark themes, frame cap, VSync, performance display and demo layers.
+- **Touch.** Tap and release on the same button to activate it. Swipe vertically in Library, Settings, Logs, Backups and Convert, drag sliders horizontally or tap a value. Touch the timeline to scrub immediately. Only the first finger controls the gesture.
 
 Pass local files or use `--demo adx` or `--demo pez` for a built-in package. Use `--chart` to override the last selection with a chart ID, `--view ring` or `--view lines` to select the layout and `--at` to set the initial song time in seconds. Pass `--snapshot` with a new PNG path to render one frame. Set the dimensions with `--width` and `--height`. If the graphics device is unavailable, try `--software` on a system with a software adapter.
 
@@ -813,6 +821,14 @@ In Settings choose Calibrate or press `K`, or start with `--calibrate`. This pau
 1. Choose Listen. Tap the panel or press Space with the sound. Choose Watch to start the silent trial. Use the same input as the dots cross the center. Each trial has 12 beats, including 2 warmup beats. Match at least 6 of the remaining beats. Only the closest tap per beat counts.
 2. Each trial shows median tap offset and spread in milliseconds. The estimate subtracts the sound offset from the visual offset. Positive values advance the picture. Your timing affects the result, so it cannot measure physical hardware latency. Repeat either trial if the spread is large.
 3. Compare Play current and Play estimate. Only Apply replaces the visual offset. Press `Esc` or switch away from the window to stop an active trial. Leaving the page discards its samples. Repeat the test after changing output devices.
+
+### Desktop logs and diagnostics
+
+Choose Logs in Settings, press `L` there or launch with `--diagnostics`. The player records times and built-in events in `diagnostics.sqlite3` in your data folder. Messages are in English. Library backups omit logs and recording preferences. With `--temporary`, only the latest 2,048 events stay in memory. Screenshots taken with `--snapshot` do not write or prune records.
+
+1. Press `Ctrl+F` (`⌘F` on macOS) to find a module or message. Choose a level and module. Enter UTC bounds such as `2026-12-24 09:30`. You can omit the time or include seconds. Choose Filter or press Enter in a field. The filter includes more severe events and excludes the end time. Choose Refresh to read newer records. The viewer lists newest events first. Copied matches and exported logs are chronological.
+2. Choose Create report and add a description and steps to reproduce. Use `Shift+Enter` for a new line. You can omit runtime information or the latest 500 matching events. Review the redacted preview and go back to edit as needed. Copy and Save as use the current preview. Choose a new filename. The player never overwrites existing files or uploads the report automatically. Leaving Logs discards the draft.
+3. In Log settings choose a level, retention time and capacity, then Apply settings. The defaults are 14 days and 100 MB. Lower limits prune older records. Off keeps existing logs. Clearing requires confirmation. If storage is unavailable, recording defaults to Off and changes apply only to this session. Check permissions and free space in the data folder, then restart.
 
 ### Desktop offline backups
 

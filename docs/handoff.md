@@ -27,8 +27,8 @@
 - `urg-tests` 的文档、样谱与 Schema 从运行时工作副本读取。修复了共用 Cargo 缓存时误查另一副本的问题，已用原错误复现中英文手册章节错位。
 - 桌面和网页从同一份 [options.json](../apps/client/web/options.json) 读取倍率、帧率、偏移与选谱限制，浏览器切换到不可选的旧值时恢复默认选项。
 - [音画校准](development/m3-review.md#音画校准)的双轮计算、原生混音和 WebAssembly 绑定已通过模拟时序测试，已接入[桌面校准页](user-guide.md#桌面音画校准)和网页端的“音量和同步”。两端仅主动采用时写入全局画面校正。
-- [本地诊断](../apps/client/src/diagnostics.rs)的固定事件、筛选、完整日志、可删减报告及保留策略已共用。已修复带引号密钥、JSON Windows 路径和非 ASCII 邮箱的脱敏。[网页日志页](user-guide.md#网页日志和诊断)已接入，独立 IndexedDB、多连接写入、筛选导出和报告预览见[验收](development/m3-review.md#本地日志和诊断)。
-- 下一步完善桌面日志和诊断、两端崩溃历史、背景视频、窗口测试及真机验证。设备分组、触摸区域、单谱面校准及物理延迟实测仍待推进。
+- [本地诊断](../apps/client/src/diagnostics.rs)的固定事件、筛选、完整日志、可删减报告及保留策略已共用。已修复带引号密钥、JSON Windows 路径和非 ASCII 邮箱的脱敏。[桌面日志页](user-guide.md#桌面日志和诊断)和[网页日志页](user-guide.md#网页日志和诊断)分别使用独立的 SQLite 和 IndexedDB。多窗口写入、筛选导出和报告预览见[验收](development/m3-review.md#本地日志和诊断)。
+- 下一步完善两端崩溃历史、背景视频、窗口测试及真机验证。设备分组、触摸区域、单谱面校准及物理延迟实测仍待推进。
 
 ## 当前状态
 

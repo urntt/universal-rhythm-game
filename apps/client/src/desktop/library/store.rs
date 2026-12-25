@@ -8,18 +8,22 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tempfile::{NamedTempFile, TempPath};
 use urg_client::backup::{MAX_RECORD, Original, encode_entry};
 use urg_library::local::{Entry, File, Package};
 use urg_wasm::Format;
 
+use crate::database::Schema;
 use crate::song::Input;
 
-const DATABASE: &str = "library.sqlite3";
 const OBJECTS: &str = "originals";
-const APPLICATION_ID: i32 = i32::from_be_bytes(*b"URG3");
-const VERSION: i32 = 1;
+const DATABASE: Schema = Schema {
+    name: "library.sqlite3",
+    id: i32::from_be_bytes(*b"URG3"),
+    version: 1,
+    create: "CREATE TABLE packages (id TEXT PRIMARY KEY NOT NULL, record TEXT NOT NULL) STRICT;",
+};
 
 #[derive(Clone)]
 pub(crate) struct Store {
@@ -37,54 +41,11 @@ impl Store {
     }
 
     fn connect(&self, write: bool) -> Result<Connection> {
-        let mode = if write {
-            fs::create_dir_all(&self.root)?;
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
-        } else {
-            OpenFlags::SQLITE_OPEN_READ_ONLY
-        };
-        // SQLite's Unix VFS applies NOFOLLOW to the entire path. macOS supplies /var/... as its temp
-        // directory, but /var itself aliases /private/var. Resolve only the host-selected directory.
-        // Leave the database component untouched so a link cannot redirect it outside that directory.
-        #[cfg(unix)]
-        let root = self.root.canonicalize()?;
-        #[cfg(not(unix))]
-        let root = &self.root;
-        let path = root.join(DATABASE);
-        match path.symlink_metadata() {
-            Ok(meta) => ensure!(meta.is_file(), "expected a regular library database"),
-            Err(error) if write && error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-        let mut db = Connection::open_with_flags(path, mode | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
-        db.busy_timeout(Duration::ZERO)?;
-        db.pragma_update(None, "trusted_schema", false)?;
-        let transaction = db.transaction_with_behavior(if write {
-            TransactionBehavior::Immediate
-        } else {
-            TransactionBehavior::Deferred
-        })?;
-        let id: i32 = transaction.pragma_query_value(None, "application_id", |r| r.get(0))?;
-        let version: i32 = transaction.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if write && id == 0 && version == 0 {
-            let count: i64 = transaction.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
-            ensure!(count == 0, "unrecognized library database");
-            transaction
-                .execute_batch("CREATE TABLE packages (id TEXT PRIMARY KEY NOT NULL, record TEXT NOT NULL) STRICT;")?;
-            transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
-            transaction.pragma_update(None, "user_version", VERSION)?;
-        } else {
-            ensure!(
-                id == APPLICATION_ID && version == VERSION,
-                "unsupported library database"
-            );
-        }
-        transaction.commit()?;
-        Ok(db)
+        DATABASE.connect(&self.root, write, Duration::ZERO)
     }
 
     pub fn load(&self) -> Result<Vec<Entry>> {
-        if let Err(error) = self.root.join(DATABASE).symlink_metadata() {
+        if let Err(error) = self.root.join(DATABASE.name).symlink_metadata() {
             if error.kind() == std::io::ErrorKind::NotFound {
                 return Ok(Vec::new());
             }

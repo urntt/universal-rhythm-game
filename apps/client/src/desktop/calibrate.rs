@@ -167,6 +167,7 @@ impl Model {
                 };
                 if command == Command::Apply {
                     self.settings.offset_ms = ms;
+                    self.logs.record(urg_client::diagnostics::Event::Calibrated);
                     self.tell(self.t("已采用画面校正", "Visual offset applied."));
                     return Ok(());
                 }
