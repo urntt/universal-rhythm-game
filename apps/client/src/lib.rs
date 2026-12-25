@@ -8,6 +8,7 @@ pub mod audio;
 pub mod backup;
 pub mod calibration;
 pub mod choices;
+pub mod diagnostics;
 pub mod exchange;
 pub mod stage;
 mod view;

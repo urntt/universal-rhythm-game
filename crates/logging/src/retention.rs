@@ -16,7 +16,14 @@
 
 use serde::{Deserialize, Serialize};
 
-const DAY: i64 = 24 * 60 * 60 * 1000;
+/// Milliseconds per retention day. Retention is independent of calendar time zones.
+pub const DAY: i64 = 24 * 60 * 60 * 1000;
+/// Default maximum age of run logs, in days.
+pub const LOG_DAYS: u16 = 14;
+/// Default capacity of the run log, in decimal megabytes.
+pub const LOG_MB: u16 = 100;
+/// Default maximum age of a local crash report, in days.
+pub const CRASH_DAYS: u16 = 90;
 
 /// What a file holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -58,9 +65,9 @@ pub struct Retention {
 impl Default for Retention {
     fn default() -> Self {
         Self {
-            log_age: Some(14 * DAY),
-            log_bytes: Some(100 * 1000 * 1000),
-            crash_report_age: Some(90 * DAY),
+            log_age: Some(i64::from(LOG_DAYS) * DAY),
+            log_bytes: Some(u64::from(LOG_MB) * 1_000_000),
+            crash_report_age: Some(i64::from(CRASH_DAYS) * DAY),
         }
     }
 }

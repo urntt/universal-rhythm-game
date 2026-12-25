@@ -108,6 +108,7 @@ sys-locale = "0.3"
 taffy = { version = "0.17", default-features = false, features = ["std", "flexbox", "taffy_tree"] }
 tempfile = "3"
 thiserror = "2"
+time = { version = "0.3", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 same-file = "1"
 semver = { version = "1", features = ["serde"] }
