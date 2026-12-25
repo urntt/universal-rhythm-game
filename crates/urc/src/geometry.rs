@@ -497,6 +497,9 @@ const D_INNER_RADIUS: f64 = 0.85;
 const D_HALF_WIDTH: f64 = 8.0;
 /// The most distance between two points along a path that are tested when finding the areas it passes through.
 const AREA_STEP: f64 = 0.002;
+/// Trigonometry and interpolation can place the same boundary point a few ulps to either side on different hosts.
+/// Apply the inclusive side of each test within this distance (or angle in degrees), well below a sample step.
+const AREA_ROUNDOFF: f64 = 1e-12;
 
 /// Returns the touch area that a point of the playfield is in.
 ///
@@ -505,28 +508,35 @@ const AREA_STEP: f64 = 0.002;
 /// of the A and B areas between two keys, and D areas are thin wedges between two A areas near the ring. The sizes
 /// are URG's own, chosen so that every standard slide passes the A, B and C areas that MajdataPlay's judge tables
 /// list for it; they are not the shapes of any cabinet's touch sensors.
+/// A circular boundary belongs to the outer area, a sector edge to the clockwise area. E includes its edges
+/// and D excludes them.
 pub fn touch_area_at(point: Point) -> TouchArea {
     let radius = point.x.hypot(point.y);
     let make = |group, index: usize| {
         // Indices are always 1 to 8, so the area exists.
         TouchArea::new(group, u8::try_from(index % 8 + 1).unwrap_or(1)).unwrap_or(TouchArea::CENTER)
     };
-    if radius < C_RADIUS {
+    if radius < C_RADIUS - AREA_ROUNDOFF {
         return TouchArea::CENTER;
     }
     let degrees = point.x.atan2(point.y).to_degrees().rem_euclid(360.0);
     let border = (degrees / 45.0).round();
-    let from_border = (degrees - 45.0 * border).to_radians();
+    let angle = degrees - 45.0 * border;
+    let from_border = angle.to_radians();
     let border = border as usize;
     let along = radius * from_border.cos() - E_CENTER_RADIUS;
     let across = radius * from_border.sin();
-    if (along.abs() + across.abs()) / E_HALF_DIAGONAL <= 1.0 {
+    if along.abs() + across.abs() <= E_HALF_DIAGONAL + AREA_ROUNDOFF {
         return make(TouchGroup::E, border);
     }
-    let sector = (degrees / 45.0) as usize;
-    if radius < B_OUTER_RADIUS {
+    let sector = if angle.abs() <= AREA_ROUNDOFF {
+        border
+    } else {
+        (degrees / 45.0) as usize
+    };
+    if radius < B_OUTER_RADIUS - AREA_ROUNDOFF {
         make(TouchGroup::B, sector)
-    } else if radius > D_INNER_RADIUS && from_border.to_degrees().abs() < D_HALF_WIDTH {
+    } else if radius > D_INNER_RADIUS + AREA_ROUNDOFF && angle.abs() < D_HALF_WIDTH - AREA_ROUNDOFF {
         make(TouchGroup::D, border)
     } else {
         make(TouchGroup::A, sector)
@@ -541,7 +551,8 @@ pub fn touch_area_at(point: Point) -> TouchArea {
 /// tables: `1-5` passes A1, B1, C, B5 and A5, `1-4` passes A1, B2, B3 and A4, and `2^4` passes A2, A3 and A4. Where
 /// those tables accept either of two areas the path runs along their border, and this returns one of them.
 pub fn judgment_areas(path: &Path) -> Vec<AreaVisit> {
-    let samples = ((path.length() / AREA_STEP).ceil() as u32).max(256);
+    // Diameters must always have exactly 1,000 intervals, independent of their rotation.
+    let samples = (((path.length() - AREA_ROUNDOFF) / AREA_STEP).ceil() as u32).max(256);
     let mut visits: Vec<AreaVisit> = Vec::new();
     for step in 0..=samples {
         let fraction = f64::from(step) / f64::from(samples);
@@ -632,6 +643,47 @@ mod tests {
         assert_eq!(visits[0].enter, 0.0);
         assert_eq!(visits[4].leave, 1.0);
         assert!((visits[2].enter + visits[2].leave - 1.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn diameter_crossings_keep_the_same_timing_at_every_rotation() {
+        // A diameter is exactly 1,000 steps. Samples at both circular boundaries belong to the outer area.
+        let expected = [(0.0, 0.2), (0.201, 0.375), (0.376, 0.624), (0.625, 0.799), (0.8, 1.0)];
+        for start in 1..=8 {
+            let from = key(start);
+            let to = from.rotate(4);
+            for shape in [SlideShape::Straight, SlideShape::ThroughCenter, SlideShape::Fan] {
+                let segment = SlideSegment {
+                    shape,
+                    end: to,
+                    via: None,
+                };
+                let path = slide_path(from, &[segment]);
+                let actual: Vec<_> = judgment_areas(&path).iter().map(|v| (v.enter, v.leave)).collect();
+                assert_eq!(actual, expected, "{from:?} to {to:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn touch_area_boundaries_have_consistent_owners() {
+        for key_number in 1..=8 {
+            let angle = key_angle(key(key_number));
+            let border = angle - 22.5;
+            let group = |radius, degrees| touch_area_at(Point::polar(radius, degrees)).group();
+            assert_eq!(group(0.25, angle), TouchGroup::B);
+            assert_eq!(group(0.6, angle), TouchGroup::A);
+            assert_eq!(group(0.45, border), TouchGroup::E);
+            assert_eq!(group(0.75, border), TouchGroup::E);
+            assert_eq!(group(0.85, border), TouchGroup::A);
+            assert_eq!(group(1.0, border + 8.0), TouchGroup::A);
+            assert_eq!(group(1.0, border - 8.0), TouchGroup::A);
+            assert_eq!(touch_area_at(Point::polar(0.4, border)).index(), key_number);
+            assert_eq!(group(0.25 - 1e-10, angle), TouchGroup::C);
+            assert_eq!(group(0.6 - 1e-10, angle), TouchGroup::B);
+            assert_eq!(group(0.85 + 1e-10, border), TouchGroup::D);
+            assert_eq!(group(1.0, border + 8.0 - 1e-10), TouchGroup::D);
+        }
     }
 
     #[test]

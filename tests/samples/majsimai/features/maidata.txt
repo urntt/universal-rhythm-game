@@ -1,0 +1,15 @@
+&title=URG Sample Paths
+&artist=URG contributors
+&first=-0.25
+&lv_5=9
+&des_5=URG contributors
+&inote_5=(120){4}
+||s3/4
+6$,7$$,8,
+1A357K1[2:1],,Cf,
+1B3Q05K6[2:1],,E3,
+<SV*1.5>1c-5[4:1]*-3c[4:1],,4,
+||s4/4
+(150){8}<SV*1><HS*0.75>2-4A6K8[4:1],,,,3CK3b[4:1],,,,
+<HS*1>{4}5h[2:1]/B4,Ch[4:1],,1b,
+E

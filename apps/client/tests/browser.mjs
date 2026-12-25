@@ -186,10 +186,15 @@ for (const [format, file] of inputs) {
     }
 }
 
-const maj = new TextEncoder().encode("&title=Meter\n&inote_5=(120){4}\n||s3/4\n1,2,3,4,5,6,E\n");
-const input = new WebDocument(maj);
-assert.equal(JSON.parse(input.inspect()).info.charts[0].meters.length, 1);
+const maj = new URL("../../../tests/samples/majsimai/features/maidata.txt", import.meta.url);
+const input = new WebDocument(await readFile(maj));
+assert.equal(JSON.parse(input.inspect()).info.charts[0].meters.length, 2);
 const meter = input.preview();
-assert.ok(JSON.parse(meter.describe()).bars.includes(1.5));
+const paths = JSON.parse(meter.describe());
+assert.equal(paths.start, -0.25);
+assert.deepEqual(paths.tempo, [[-0.25, 120], [5.75, 150]]);
+assert.deepEqual(paths.bars, [-0.25, 1.25, 2.75, 4.25, 5.75, 7.35, 8.95]);
+assert.equal(paths.sounds.length, 21);
+assert.equal(paths.sounds.filter((cue) => cue[2] === 1).length, 6);
 meter.free();
-console.log("Both views passed for the hand-written samples, packed URC and MajSimai meter comment");
+console.log("Both views passed for the hand-written samples, packed URC and MajSimai paths");

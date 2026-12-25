@@ -3,22 +3,20 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 const pkg = resolve(process.argv[2]);
 const { default: init, WebDocument } = await import(pathToFileURL(resolve(pkg, "urg_client.js")));
 await init({ module_or_path: await readFile(resolve(pkg, "urg_client_bg.wasm")) });
 const cases = (await readFile(process.argv[3], "utf8")).trim().split(/\r?\n/).map((line) => JSON.parse(line));
-let key;
-let player;
-let count = 0;
-const groups = new Set();
+
 function compare(actual, expected, where) {
     assert.equal(actual.length, expected.length, where);
     for (let index = 0; index < expected.length; index++) {
         const value = expected[index];
         if (Array.isArray(value)) compare(actual[index], value, where + "/" + index);
+        // The native fixture serializes f32 positions as decimal text. Allow platform math and rounding.
         else if (typeof value === "number") {
-            // The native fixture serializes f32 positions as decimal text. Allow platform math and rounding.
             const delta = Math.abs(actual[index] - value);
             if (!(delta <= 0.0001 + Math.abs(value) * 1e-6)) {
                 assert.fail(`${where} [${index}] expected ${value}, received ${actual[index]}`);
@@ -27,38 +25,109 @@ function compare(actual, expected, where) {
     }
 }
 
+async function open({ file, id, to }) {
+    const data = await readFile(new URL("../../../" + file, import.meta.url));
+    const original = new WebDocument(data);
+    if (!to) return original.preview(id);
+    try {
+        const output = original.write(JSON.stringify({ to }));
+        assert.ok(JSON.parse(output.details()).check.charts.length > 0);
+        return new WebDocument(output.take()).preview(id);
+    } finally {
+        original.free();
+    }
+}
+
+function checkView(player, view, name) {
+    player.layout(view.field, "{}");
+    const actual = JSON.parse(player.describe());
+    for (const key of ["title", "artist", "format", "id", "field", "mapping"]) {
+        assert.deepEqual(actual[key], view[key], name + " " + key);
+    }
+    assert.ok(actual.sounds.length > 0, name);
+    for (const key of ["start", "end", "tempo", "bars"]) assert.deepEqual(actual[key], view[key], name + " " + key);
+    assert.equal(actual.sounds.length, view.sounds.length, name);
+    view.sounds.forEach((cue, i) => assert.deepEqual(actual.sounds[i], cue, name + " sound " + i));
+}
+
+let frames = 0;
+let moving = 0;
+let shapes = 0;
+function checkFrame(player, view, frame, name) {
+    const { size, rate, scroll, at } = frame;
+    const where = [name, size.join("x"), rate, scroll, "at", at].join(" ");
+    player.control("rate", 0, rate, 0);
+    player.control("scroll", 0, scroll, 0);
+    player.control("seek", 0, at, 0);
+    const data = player.draw(0, undefined, ...size);
+    const hud = JSON.parse(player.hud());
+    assert.equal(hud.at, at, where);
+    assert.equal(hud.measure, frame.measure, where);
+    assert.equal(hud.combo, frame.combo, where);
+    assert.equal(hud.truncated, false, where);
+    assert.equal(frame.truncated, false, where);
+    assert.equal(hud.last, frame.last, where);
+    assert.equal(hud.beat, frame.beat, where);
+    assert.equal(hud.score, frame.score, where);
+    compare(data, frame.data, where);
+    compare(hud.labels.map((l) => [l.text, l.x, l.y, l.angle, l.size, l.scale, l.color, l.opacity]),
+        frame.labels, where);
+    shapes += data.length / 12;
+    frames++;
+
+    // Advance in real time from an earlier position, switching away and back mid-playback.
+    // Use an exactly representable interval so the two samples land on the same side of a hit.
+    const dt = 0.125;
+    const before = at - dt * rate;
+    if (before < view.start || before + dt * rate !== at) return;
+    player.control("seek", 0, before, 0);
+    player.control("play", 0, 0, 0);
+    player.layout(view.field === "ring" ? "lines" : "ring", "{}");
+    player.draw(dt / 2, undefined, ...size);
+    player.layout(view.field, "{}");
+    const later = player.draw(dt, undefined, ...size);
+    const playing = JSON.parse(player.hud());
+    assert.equal(playing.at, at, where);
+    assert.equal(playing.combo, hud.combo, where);
+    assert.equal(playing.score, hud.score, where);
+    assert.deepEqual(playing.labels, hud.labels, where);
+    assert.ok(isDeepStrictEqual(later, data), where + " after advancing");
+    player.control("pause", dt, 0, 0);
+    moving++;
+}
+
+let key;
+let player;
+const views = new Map();
+const sources = new Set();
+const variants = new Set();
 try {
-    for (const frame of cases) {
-        const { file, id, at, size, rate, scroll, field } = frame;
-        const source = file + "/" + id;
+    for (const { to, format, ...view } of cases) {
+        const { file, id, field } = view;
+        const source = [file, to ?? "original"].join(" ");
+        const variant = [source, id, field].join(" ");
+        assert.ok(!variants.has(variant), "duplicate " + variant);
+        variants.add(variant);
         if (key !== source) {
             player?.free();
-            const data = await readFile(new URL("../../../assets/songs/unary/" + file, import.meta.url));
-            player = new WebDocument(data).preview(id);
+            player = undefined;
+            player = await open({ file, id, to });
             key = source;
-        }
-        player.layout(field, "{}");
-        player.control("rate", 0, rate, 0);
-        player.control("scroll", 0, scroll, 0);
-        player.control("seek", 0, at, 0);
-        const data = player.draw(0, undefined, ...size);
-        const hud = JSON.parse(player.hud());
-        const name = [source, field, size.join("x"), rate, scroll].join(" ");
-        groups.add(name);
-        const where = name + " at " + at;
-        assert.equal(hud.combo, frame.combo, where);
-        assert.equal(hud.truncated, false, where);
-        assert.equal(frame.truncated, false, where);
-        compare([hud.score], [frame.score], where);
-        compare(data, frame.data, where);
-        compare(hud.labels.map((l) => [l.text, l.x, l.y, l.angle, l.size, l.scale, l.color, l.opacity]),
-            frame.labels, where);
-        count += data.length / 12;
+        } else player.select(id);
+        checkView(player, { ...view, format }, variant);
+        for (const frame of view.frames) checkFrame(player, view, frame, variant);
+        // A URC should retain the complete result, including negative time, paths and line events.
+        const group = [file, id, field].join(" ");
+        if (views.has(group)) assert.ok(isDeepStrictEqual(view, views.get(group)), variant + " after URC round trip");
+        views.set(group, view);
+        sources.add(source);
     }
 } finally {
     player?.free();
 }
-assert.equal(groups.size, 8);
-assert.equal(cases.length, 48);
-assert.ok(count > 0);
-console.log(`${cases.length} frames, ${count} shape instances and both layouts match across native and Wasm`);
+assert.equal(sources.size, 9 * 3);
+assert.equal(views.size, 13 * 2);
+assert.equal(cases.length, views.size * 3);
+assert.equal(frames, cases.length * 20);
+assert.ok(moving > frames / 2 && shapes > 0);
+console.log(`${frames} frames and ${shapes} shapes match across native and Wasm, ${moving} also after live switching`);

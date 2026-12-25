@@ -20,6 +20,10 @@ fn imported() -> Vec<(&'static str, Document)> {
         .import(&sample("simai/features/maidata.txt"))
         .expect("the sample imports")
         .document;
+    let majsimai = Simai
+        .import(&sample("majsimai/features/maidata.txt"))
+        .expect("the sample imports")
+        .document;
     let rpe = Rpe
         .import(&sample("rpe/features/chart.json"))
         .expect("the sample imports")
@@ -42,6 +46,7 @@ fn imported() -> Vec<(&'static str, Document)> {
         .document;
     let mut documents = vec![
         ("simai", simai.clone()),
+        ("majsimai", majsimai),
         ("rpe", rpe.clone()),
         ("pec", pec),
         ("pgr", pgr),

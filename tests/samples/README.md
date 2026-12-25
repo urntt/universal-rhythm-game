@@ -1,6 +1,6 @@
 # 测试样例
 
-这里的谱面全部由 URG 贡献者手写，只用于测试格式读写与转换，按 [CC0-1.0](../../LICENSES/CC0-1.0.txt) 发布。
+这里的谱面全部由 URG 贡献者手写，用于测试格式读写、转换和播放，按 [CC0-1.0](../../LICENSES/CC0-1.0.txt) 发布。
 不要把来源不明或许可不允许再分发的谱面放进这里。
 
 需要带音乐和曲绘的完整谱面时，见[官方谱面《Unary》](../../assets/songs/unary/README.md#中文)。两套谱面数据采用 CC0 1.0，音乐和曲绘采用 CC BY-SA 4.0。采样许可见[署名与授权](../../assets/songs/unary/README.md#署名与授权)。
@@ -8,6 +8,7 @@
 | 路径 | 内容 |
 | --- | --- |
 | `simai/features/` | 一张 Simai 谱面，覆盖 Tap、Hold、Touch、Touch Hold、Slide、Each、伪双押、变速、HS 和秒数时值 |
+| `majsimai/features/` | 一张 MajSimai 扩展样谱，包含负时间前奏、3/4 转 4/4、五个 Slide 和六条轨迹，覆盖 Slide Code、同头多轨、`c`、HS 和 SV |
 | `ma2/features/` | 一张 MA2 谱面（1.04 版记录名），按 `crates/formats/ma2` 写出的格式手写，覆盖 BPM 变化、Tap、绝赞、保护、绝赞保护星星、Hold、中心 Touch 与烟花、Touch Hold、带连接星星的两段滑动和 Tap 头的绝赞滑动 |
 | `rpe/features/` | 一张 RPE 谱面，覆盖父子判定线、缓动事件、四种 Note、假 Note、下方 Note、BPM 变化和未知字段 |
 | `pec/features/` | 一张 PEC 谱面，覆盖两条判定线（第二条为零流速）、瞬时与缓动事件、淡入淡出、变速、四种 Note、假 Note、下方 Note、同一行和单独一行的 `#` 与 `&`、BPM 变化 |
