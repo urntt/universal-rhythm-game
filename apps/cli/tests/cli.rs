@@ -1806,6 +1806,18 @@ fn conversion_choices_change_what_flicks_and_drags_become() {
     assert!(!refused.status.success());
 }
 
+// Relative input (Simai songs are folders) and the expected {artist}/{title} stem, before conflict resolution.
+const BATCH_SAMPLES: &[(&str, &str)] = &[
+    ("broken", "broken/Broken"),
+    ("ma2/features/chart.ma2", "chart/chart"),
+    ("majsimai/features", "URG contributors/URG Sample Paths"),
+    ("pbc/features/chart.pbc", "chart/chart"),
+    ("pec/features/chart.pec", "chart/chart"),
+    ("pgr/features/chart.json", "chart/chart"),
+    ("rpe/features/chart.json", "URG contributors/URG Sample Lines"),
+    ("simai/features", "URG contributors/URG Sample Features"),
+];
+
 #[test]
 fn batch_validate_finds_every_sample() {
     let output = urg(&["--json", "batch", "validate", path(&samples())]);
@@ -1817,18 +1829,14 @@ fn batch_validate_finds_every_sample() {
         .iter()
         .filter_map(|job| job["input"].as_str())
         .collect();
-    assert_eq!(inputs.len(), 7, "{inputs:?}");
-    assert!(inputs.iter().any(|input| input.ends_with("chart.json")));
-    assert!(inputs.iter().any(|input| input.ends_with("chart.pec")));
-    assert!(inputs.iter().any(|input| input.contains("pgr")));
-    assert!(inputs.iter().any(|input| input.ends_with("chart.pbc")));
-    assert!(inputs.iter().any(|input| input.ends_with("chart.ma2")));
-    assert!(
-        inputs
-            .iter()
-            .any(|input| input.ends_with("features") && input.contains("simai"))
-    );
-    assert_eq!(value["totals"]["checked"], 7);
+    assert_eq!(inputs.len(), BATCH_SAMPLES.len(), "{inputs:?}");
+    for &(sample, _) in BATCH_SAMPLES {
+        assert!(
+            inputs.iter().any(|input| Path::new(input).ends_with(sample)),
+            "{sample}: {inputs:?}"
+        );
+    }
+    assert_eq!(value["totals"]["checked"], BATCH_SAMPLES.len());
 }
 
 #[test]
@@ -1853,24 +1861,25 @@ fn batch_convert_mirrors_folders_and_respects_existing_outputs() {
 
     let dry = run(&["--dry-run"]);
     assert!(dry.status.success(), "{}", String::from_utf8_lossy(&dry.stderr));
-    assert_eq!(json(&dry)["totals"]["checked"], 7);
+    assert_eq!(json(&dry)["totals"]["checked"], BATCH_SAMPLES.len());
     assert!(!out.exists(), "a dry run writes nothing");
 
     let first = run(&[]);
     assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
-    assert_eq!(json(&first)["totals"]["written"], 7);
-    assert!(out.join("rpe/features/chart/maidata.txt").is_file());
-    assert!(out.join("pec/features/chart/maidata.txt").is_file());
-    assert!(out.join("pgr/features/chart/maidata.txt").is_file());
-    assert!(out.join("pbc/features/chart/maidata.txt").is_file());
-    assert!(out.join("ma2/features/chart/maidata.txt").is_file());
-    assert!(out.join("simai/features/maidata.txt").is_file());
-    assert!(out.join("broken/maidata.txt").is_file());
+    assert_eq!(json(&first)["totals"]["written"], BATCH_SAMPLES.len());
+    for &(sample, _) in BATCH_SAMPLES {
+        let folder = Path::new(sample).with_extension("");
+        assert!(out.join(folder).join("maidata.txt").is_file(), "{sample}");
+    }
     let rpe_job = json(&first)["jobs"]
         .as_array()
         .expect("jobs")
         .iter()
-        .find(|job| job["input"].as_str().is_some_and(|input| input.ends_with("chart.json")))
+        .find(|job| {
+            job["input"]
+                .as_str()
+                .is_some_and(|input| Path::new(input).ends_with("rpe/features/chart.json"))
+        })
         .cloned()
         .expect("the RPE chart");
     assert!(
@@ -1881,15 +1890,15 @@ fn batch_convert_mirrors_folders_and_respects_existing_outputs() {
 
     let again = run(&[]);
     assert!(!again.status.success(), "existing outputs fail by default");
-    assert_eq!(json(&again)["totals"]["failed"], 7);
+    assert_eq!(json(&again)["totals"]["failed"], BATCH_SAMPLES.len());
 
     let skipped = run(&["--existing", "skip"]);
     assert!(skipped.status.success());
-    assert_eq!(json(&skipped)["totals"]["skipped"], 7);
+    assert_eq!(json(&skipped)["totals"]["skipped"], BATCH_SAMPLES.len());
 
     let overwritten = run(&["--existing", "overwrite"]);
     assert!(overwritten.status.success());
-    assert_eq!(json(&overwritten)["totals"]["written"], 7);
+    assert_eq!(json(&overwritten)["totals"]["written"], BATCH_SAMPLES.len());
 }
 
 #[test]
@@ -1915,22 +1924,28 @@ fn batch_convert_names_outputs_from_a_template_and_renames_on_conflict() {
     };
 
     let first = run(&[]);
-    assert!(out.join("URG contributors/URG Sample Features.urc").is_file());
-    assert!(out.join("URG contributors/URG Sample Lines.urc").is_file());
-    // The broken sample has a title and no artist, so `{artist}` falls back to its folder name.
-    assert!(out.join("broken/Broken.urc").is_file());
-    // The PEC, official Phigros, Phira binary and MA2 samples have neither, so all four fall back to `chart/chart`.
-    // All but the first fail without `--existing rename`.
+    // Four untitled files fall back to "chart/chart". The first succeeds and each further collision fails.
+    let mut occurrences = std::collections::BTreeMap::new();
+    for &(_, stem) in BATCH_SAMPLES {
+        assert!(out.join(format!("{stem}.urc")).is_file(), "{stem}");
+        *occurrences.entry(stem).or_insert(0usize) += 1;
+    }
     assert_eq!(first.status.code(), Some(1));
-    assert_eq!(json(&first)["totals"]["written"], 4);
-    assert_eq!(json(&first)["totals"]["failed"], 3);
-    assert!(out.join("chart/chart.urc").is_file());
+    assert_eq!(json(&first)["totals"]["written"], occurrences.len());
+    assert_eq!(
+        json(&first)["totals"]["failed"],
+        BATCH_SAMPLES.len() - occurrences.len()
+    );
 
     let renamed = run(&["--existing", "rename", "--playfield", "ring", "--reports", "json"]);
     assert!(renamed.status.success(), "{}", String::from_utf8_lossy(&renamed.stderr));
-    assert_eq!(json(&renamed)["totals"]["written"], 7);
-    assert!(out.join("URG contributors/URG Sample Features (2).urc").is_file());
-    assert!(out.join("chart/chart (2).urc").is_file() && out.join("chart/chart (5).urc").is_file());
+    assert_eq!(json(&renamed)["totals"]["written"], BATCH_SAMPLES.len());
+    for (stem, count) in occurrences {
+        for copy in 2..=count + 1 {
+            let base = format!("{stem} ({copy})");
+            assert!(out.join(format!("{base}.urc")).is_file(), "{base}");
+        }
+    }
     assert!(
         out.join("URG contributors/URG Sample Lines (2).report.json").is_file(),
         "the report follows the new name"
@@ -1990,12 +2005,16 @@ fn batch_convert_writes_a_report_per_converted_chart() {
         .collect();
     assert_eq!(
         reported.len(),
-        7,
+        BATCH_SAMPLES.len(),
         "every chart gets a report, even when nothing changed: {reported:?}"
     );
-    // Paths compare by component, so `/` and `\` match on Windows.
-    assert!(reported.contains(&report), "{reported:?}");
-    assert!(out.join("simai/features.report.json").is_file());
+    for &(sample, _) in BATCH_SAMPLES {
+        let expected = out.join(sample).with_extension("report.json");
+        assert!(
+            expected.is_file() && reported.contains(&expected),
+            "{sample}: {reported:?}"
+        );
+    }
 }
 
 fn two_difficulties(root: &Path) -> std::io::Result<PathBuf> {

@@ -2,6 +2,7 @@
 
 这里的谱面全部由 URG 贡献者手写，用于测试格式读写、转换和播放，按 [CC0-1.0](../../LICENSES/CC0-1.0.txt) 发布。
 不要把来源不明或许可不允许再分发的谱面放进这里。
+批量命令按[CLI 测试清单](../../apps/cli/tests/cli.rs)中的 `BATCH_SAMPLES` 逐个核对输入、镜像输出、重名处理和报告路径。增删可被自动发现的谱面时一并更新该清单。`broken/` 含 `maidata.txt`，按一个目录谱面计入。
 
 需要带音乐和曲绘的完整谱面时，见[官方谱面《Unary》](../../assets/songs/unary/README.md#中文)。两套谱面数据采用 CC0 1.0，音乐和曲绘采用 CC BY-SA 4.0。采样许可见[署名与授权](../../assets/songs/unary/README.md#署名与授权)。
 
