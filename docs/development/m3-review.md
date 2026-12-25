@@ -128,7 +128,9 @@
 ## 转换和网页绑定
 
 - [原生检查](../../apps/client/tests/exchange.rs)覆盖四种 PEZ 内部编码、严格模式失败后重新导出、只打包一个难度、双布局 URC、文件选择器同名冲突和资源回读。
-- [WebAssembly 检查](../../apps/client/tests/browser.mjs)在 Node.js 中调用网页实际使用的绑定，核对《Unary》、六份[手写测试谱面](../../tests/samples/README.md)、MajSimai 拍号注释及打包为 URC 后的预览。检查原生视图、切换后返回、定位和实际输出的回读。这些用例不评价整个格式的还原度。
+- [CLI 对照](../../apps/client/tests/parity.mjs)使用工作区内的 CLI 和实际网页绑定，逐项检查报告汇总、按代码统计和映射明细，逐文件比较解压后的字节。另存写出前的 URC，以 `urg diff --as-written --timing` 独立核对判定数、假音符数、起止范围与最大偏移的位次和秒数。保留原谱的 PEZ 与 ADX 也读取目标成品。
+- 2026-12-24 在干净的 Windows 副本中完成 16 组对照。《Unary》五个难度转 RPE 的起止偏移均为 0。用演出策略转换 Re:Master，四种 PEZ 都保留 1,770 个判定。RPE、PEC、PBC 各保留 234 个假音符，PGR 读回 0 个。PEC、PGR、PBC 的最大偏移分别约为 294 纳秒、6.13 纳秒和 0.5 毫秒。这些是编码差值，不代表设备精度。《Unary》PEZ 按玩法优先转 ADX 有 932 个判定，起止偏移均为 0。
+- 其余 7 组覆盖 Simai、MajSimai、MA2、RPE、PGR、PEC 和 PBC，命令行从标准输入读取同一份文件，避免自动查找目录中的资源。RPE 样谱缺少音乐和曲绘，分别核对 CLI 与 WebAssembly 各自的资源警告代码、级别和路径。其余读写诊断直接比较。
 - [CLI 对照](../../apps/client/tests/parity.mjs)分别从《Unary》的 ADX Re:Master 按演出策略转换为 PEZ，从 PEZ 按玩法优先转换为 ADX，均保留原谱。2026-12-24 在 Windows 上核对，前者 5 个包内文件和 332 条变更，后者 4 个包内文件和 25 条变更。按路径比较解压后的文件字节，同时比较报告汇总、按代码统计、变更明细与读写诊断。两组均一致。
 
 ## 网页播放器实测

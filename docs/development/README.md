@@ -112,9 +112,11 @@ cargo run --locked -p urg-client --example backup_cases -- write dist/backup-cas
 node apps/client/tests/worker.mjs dist/player dist/backup-cases
 cargo run --locked -p urg-client --example backup_cases -- check dist/backup-cases
 node apps/client/tests/browser.mjs dist/player/pkg
+cargo build --locked -p urg-cli
+node apps/client/tests/parity.mjs dist/player/pkg target/debug/urg
 ```
 
-上述命令用《Unary》在原生端生成含书签和偏好的完整备份，再用打包后的网页 Worker 读取、修改书签和偏好、生成完整包和增量包，最后回到原生端核对两种恢复结果。`dist/backup-cases` 必须为新目录，重复测试时同时替换三条命令中的路径。CI 还会用同一工作区构建的 CLI 比对两套转换报告和包内文件。上述 Node.js 测试不启动浏览器，界面、断网和真机检查见 [M3 验收记录](m3-review.md)。
+上述命令用《Unary》在原生端生成含书签和偏好的完整备份，再用打包后的网页 Worker 读取、修改书签和偏好、生成完整包和增量包，最后回到原生端核对两种恢复结果。`dist/backup-cases` 必须为新目录，重复测试时同时替换三条命令中的路径。最后两条命令与 CI 一样，在 16 组转换中对照网页与 CLI 的报告、包内文件和成品时间。设置了 `CARGO_TARGET_DIR` 时，最后一个参数改为该目录下的 `debug/urg`。上述 Node.js 测试不启动浏览器，界面、断网和真机检查见 [M3 验收记录](m3-review.md)。
 
 在同一干净副本中可另起随机端口验证浏览器存储升级。运行下列命令，打开输出的回环地址，在空白来源中点 Run tests。页面会写入模拟的旧版收藏和设置，运行 IndexedDB、OPFS、备份、日志保留、崩溃历史与并发测试，留下 1 份合成报告并提供测试曲库链接。遇到现有数据会停止，重新运行命令可换用其他端口。按回车结束服务。测试页不打入正式静态目录。
 

@@ -144,7 +144,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about@0.9.3
-      - name: Check the offline player distribution and compare both conversions with the CLI
+      - name: Check offline playback and compare conversion reports, files and timing with the CLI
         run: |
           cargo fetch --locked
           python3 -B -m unittest discover -s apps/client/tests
