@@ -126,6 +126,37 @@ fn strict_failure_clears_the_old_file_and_form_changes_cannot_publish_stale_resu
 }
 
 #[test]
+fn pgr_readback_shows_removed_fakes_and_nonzero_sub_microsecond_shifts() -> Result<()> {
+    let mut model = app("adx")?;
+    let studio = &mut model.studio;
+    studio.change(Choice::Policy, true)?;
+    studio.change(Choice::Encoding, true)?;
+    studio.run()?;
+    wait(studio)?;
+    let timing = studio.product.as_ref().context("PEZ")?.comparisons()[0].timing;
+    assert_eq!((timing.before.fake, timing.after.fake), (234, 0));
+    let largest = timing.starts.context("starts")?;
+    assert!(largest.delta_seconds != 0.0 && largest.delta_seconds.abs() < 1e-6);
+    let mut ui = Ui::default();
+    ui.render(&mut model, [1440.0, 1080.0])?;
+    let rows = ui
+        .scene
+        .words
+        .iter()
+        .map(|text| text.value.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let number = format!("{:+.9}", largest.delta_seconds * 1000.0);
+    assert!(rows.contains(number.trim_end_matches('0')), "{rows}");
+    assert!(rows.contains("Max start shift"), "{rows}");
+    assert!(rows.contains("Max end shift"), "{rows}");
+    assert!(rows.contains(&format!("ms · #{}", largest.rank)), "{rows}");
+    assert!(rows.contains("Fake 234 → 0"), "{rows}");
+    assert!(rows.contains("Judged 1770 → 1770"), "{rows}");
+    Ok(())
+}
+
+#[test]
 fn single_and_multi_chart_writers_never_inherit_hidden_options() -> Result<()> {
     let mut model = app("adx")?;
     let studio = &mut model.studio;

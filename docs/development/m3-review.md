@@ -128,6 +128,7 @@
 ## 转换和网页绑定
 
 - [原生检查](../../apps/client/tests/exchange.rs)覆盖四种 PEZ 内部编码、严格模式失败后重新导出、只打包一个难度、双布局 URC、文件选择器同名冲突和资源回读。
+- [桌面转换界面](../../apps/client/src/desktop/convert/tests.rs)使用《Unary》演出策略的 PGR 内谱，检查 1,770 个判定不变，假音符从 234 变为 0，并核对起点偏移的位次和符号。修复前只显示“Fake 0”，起止偏移均被显示为 `+0.000`。
 - [CLI 对照](../../apps/client/tests/parity.mjs)使用工作区内的 CLI 和实际网页绑定，逐项检查报告汇总、按代码统计和映射明细，逐文件比较解压后的字节。另存写出前的 URC，以 `urg diff --as-written --timing` 独立核对判定数、假音符数、起止范围与最大偏移的位次和秒数。保留原谱的 PEZ 与 ADX 也读取目标成品。
 - 2026-12-24 在干净的 Windows 副本中完成 16 组对照。《Unary》五个难度转 RPE 的起止偏移均为 0。用演出策略转换 Re:Master，四种 PEZ 都保留 1,770 个判定。RPE、PEC、PBC 各保留 234 个假音符，PGR 读回 0 个。PEC、PGR、PBC 的最大偏移分别约为 294 纳秒、6.13 纳秒和 0.5 毫秒。这些是编码差值，不代表设备精度。《Unary》PEZ 按玩法优先转 ADX 有 932 个判定，起止偏移均为 0。
 - 其余 7 组覆盖 Simai、MajSimai、MA2、RPE、PGR、PEC 和 PBC，命令行从标准输入读取同一份文件，避免自动查找目录中的资源。RPE 样谱缺少音乐和曲绘，分别核对 CLI 与 WebAssembly 各自的资源警告代码、级别和路径。其余读写诊断直接比较。

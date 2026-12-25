@@ -182,20 +182,6 @@ struct TimingDiff<'a> {
     comparison: TimingComparison,
 }
 
-fn signed_ms(seconds: f64) -> String {
-    let ms = seconds * 1000.0;
-    if ms == 0.0 {
-        return "0".to_owned();
-    }
-    if ms.abs() < 0.000001 {
-        return format!("{ms:+.3e}");
-    }
-    format!("{ms:+.9}")
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .to_owned()
-}
-
 impl TimingDiff<'_> {
     fn print(&self) {
         let data = &self.comparison;
@@ -213,7 +199,7 @@ impl TimingDiff<'_> {
             if let Some(shift) = shift {
                 println!(
                     "Largest {kind} shift: {} ms at rank {} ({} s -> {} s)",
-                    signed_ms(shift.delta_seconds),
+                    shift.signed_milliseconds(),
                     shift.rank,
                     shift.before_seconds,
                     shift.after_seconds,

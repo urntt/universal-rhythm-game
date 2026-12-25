@@ -2,7 +2,7 @@
 
 use proptest::prelude::*;
 use urg_core::Rational;
-use urg_playback::timing::TimingProfile;
+use urg_playback::timing::{TimingProfile, TimingShift};
 use urg_playback::{NoteIndex, Place};
 use urg_urc::{Chart, ChartFormat, ObjectId, PlayfieldKind};
 
@@ -13,6 +13,27 @@ fn chart() -> Chart {
         .document
         .charts
         .remove(0)
+}
+
+#[test]
+fn signed_milliseconds_preserve_tiny_deltas_without_padding_zero() {
+    for (delta_seconds, expected) in [
+        (0.0, "0"),
+        (-0.0, "0"),
+        (0.0005, "+0.5"),
+        (0.123, "+123"),
+        (-0.00000029411765, "-0.000294118"),
+        (6.127465e-9, "+0.000006127"),
+        (-8.0e-12, "-8.000e-9"),
+    ] {
+        let shift = TimingShift {
+            rank: 1,
+            before_seconds: 0.0,
+            after_seconds: delta_seconds,
+            delta_seconds,
+        };
+        assert_eq!(shift.signed_milliseconds(), expected);
+    }
 }
 
 #[test]

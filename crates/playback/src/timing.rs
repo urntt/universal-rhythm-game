@@ -34,6 +34,25 @@ pub struct TimingShift {
     pub delta_seconds: f64,
 }
 
+impl TimingShift {
+    /// Formats the signed shift in milliseconds, without a unit. A positive value means a later time in the
+    /// exported file. Very small shifts use scientific notation so only an exact match is displayed as zero.
+    #[must_use]
+    pub fn signed_milliseconds(self) -> String {
+        let ms = self.delta_seconds * 1000.0;
+        if ms == 0.0 {
+            return "0".to_owned();
+        }
+        if ms.abs() < 0.000001 {
+            return format!("{ms:+.3e}");
+        }
+        format!("{ms:+.9}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_owned()
+    }
+}
+
 /// Two playfields' note timing, ordered by start and end independently. A chord can be written in any order.
 /// If there are no judged notes or the counts differ, there is no rank comparison.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]

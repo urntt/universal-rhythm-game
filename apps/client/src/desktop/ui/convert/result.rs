@@ -113,28 +113,25 @@ impl Pane {
             format!("{name}   ·   {}", choices::field(model, check.field)),
             Tone::Normal,
         );
-        let changed = timing.before.judged != timing.after.judged;
-        self.text(
-            format!(
-                "{} {} → {}   ·   {} {}",
-                model.t("判定", "Judged"),
-                timing.before.judged,
-                timing.after.judged,
-                model.t("假音符", "Fake"),
-                timing.after.fake
-            ),
-            if changed { Tone::Alert } else { Tone::Good },
-        );
-        if let (Some(start), Some(end)) = (timing.starts, timing.ends) {
-            let label = model.t("最大排序偏移 · 毫秒", "Largest shifts by rank · ms");
-            self.text(
-                format!(
-                    "{label}   {:+.3} / {:+.3}",
-                    start.delta_seconds * 1000.0,
-                    end.delta_seconds * 1000.0
-                ),
-                Tone::Muted,
+        for (label, before, after) in [
+            (model.t("判定", "Judged"), timing.before.judged, timing.after.judged),
+            (model.t("假音符", "Fake"), timing.before.fake, timing.after.fake),
+        ] {
+            self.message(
+                &format!("{label} {before} → {after}"),
+                if before == after { Tone::Good } else { Tone::Alert },
             );
+        }
+        if let (Some(start), Some(end)) = (timing.starts, timing.ends) {
+            for (label, shift) in [
+                (model.t("起点最大偏移", "Max start shift"), start),
+                (model.t("终点最大偏移", "Max end shift"), end),
+            ] {
+                self.message(
+                    &format!("{label} {} ms   ·   #{}", shift.signed_milliseconds(), shift.rank),
+                    Tone::Muted,
+                );
+            }
             self.actions(
                 vec![
                     (model.t("定位起点", "Go to start"), Command::Preview(Preview::Start)),
