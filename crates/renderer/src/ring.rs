@@ -153,13 +153,13 @@ enum SceneShape {
     Hold {
         key: Key,
         speed: f64,
-        length: f64,
+        end: f64,
     },
     Touch {
         area: TouchArea,
         speed: f64,
-        /// The length of a Touch Hold.
-        length: Option<f64>,
+        /// The absolute end of a Touch Hold in song seconds.
+        end: Option<f64>,
     },
     Path {
         track: usize,
@@ -170,7 +170,7 @@ enum SceneShape {
         has_star: bool,
         fades_in: bool,
         start: f64,
-        length: f64,
+        end: f64,
         /// For a fan, the lines from the start key to the neighbors of the end key that its two outer stars follow:
         /// counterclockwise, then clockwise.
         fan: Option<[Path; 2]>,
@@ -320,26 +320,22 @@ impl RingScene {
                 RingNoteKind::Hold { key, duration } => push(SceneShape::Hold {
                     key: *key,
                     speed: speed.abs(),
-                    length: seconds(duration.end_beat(note.beat, tempo).ok()) - time,
+                    end: seconds(duration.end_beat(note.beat, tempo).ok()),
                 }),
                 RingNoteKind::Touch { area, .. } => push(SceneShape::Touch {
                     area: *area,
                     speed: touch_speed,
-                    length: None,
+                    end: None,
                 }),
                 RingNoteKind::TouchHold { area, duration, .. } => push(SceneShape::Touch {
                     area: *area,
                     speed: touch_speed,
-                    length: Some(seconds(duration.end_beat(note.beat, tempo).ok()) - time),
+                    end: Some(seconds(duration.end_beat(note.beat, tempo).ok())),
                 }),
                 RingNoteKind::Slide { key, head, tracks } => {
                     let times: Vec<(f64, f64)> = tracks
                         .iter()
-                        .map(|track| {
-                            track.seconds(note.beat, tempo).map_or((0.0, 0.0), |(wait, length)| {
-                                (wait.to_f64().max(0.0), length.to_f64().max(0.0))
-                            })
-                        })
+                        .map(|track| timeline.slide_times(note.beat, track))
                         .collect();
                     let (has_star, fades_in) = match head {
                         SlideHead::Star | SlideHead::Tap => (true, true),
@@ -352,7 +348,7 @@ impl RingScene {
                             TapStyle::Star
                         };
                         let spin = match times.first() {
-                            Some(&(_, length)) if length > 0.0 => 180.0 / length,
+                            Some(&(start, end)) if end > start => 180.0 / (end - start),
                             _ => 0.0,
                         };
                         push(SceneShape::Tap {
@@ -363,7 +359,7 @@ impl RingScene {
                             is_head: true,
                         });
                     }
-                    for (index, (track, (wait, length))) in tracks.iter().zip(times).enumerate() {
+                    for (index, (track, (start, end))) in tracks.iter().zip(times).enumerate() {
                         let fan = match track.segments.as_slice() {
                             [segment] if segment.shape == SlideShape::Fan => Some([-1, 1].map(|side| Path {
                                 points: vec![key_position(*key), key_position(segment.end.rotate(side))],
@@ -379,8 +375,8 @@ impl RingScene {
                             speed: speed.abs(),
                             has_star,
                             fades_in,
-                            start: time + wait,
-                            length,
+                            start,
+                            end,
                             fan,
                         });
                     }
@@ -586,8 +582,8 @@ impl RingScene {
                         note.is_each,
                     );
                 }
-                SceneShape::Hold { key, speed, length } => {
-                    if at >= note.time + length {
+                SceneShape::Hold { key, speed, end } => {
+                    if at >= *end {
                         continue;
                     }
                     let timing = at - note.time;
@@ -599,17 +595,17 @@ impl RingScene {
                         (START, START, approach.guide)
                     } else {
                         let head = approach.distance.min(RING);
-                        let tail = (timing - length) * speed + RING;
+                        let tail = (at - end) * speed + RING;
                         (head, tail.max(START), Some((head / RING).abs().min(1.0)))
                     };
                     let angle = key_angle(*key);
                     let point = Point::polar(head / RING, angle);
-                    let end = Point::polar(tail / RING, angle);
+                    let tail_end = Point::polar(tail / RING, angle);
                     let part = RingPart::Hold {
                         key: *key,
-                        tail_x: end.x,
-                        tail_y: end.y,
-                        has_tail: approach.distance > START && (timing - length) * speed + RING >= START,
+                        tail_x: tail_end.x,
+                        tail_y: tail_end.y,
+                        has_tail: approach.distance > START && (at - end) * speed + RING >= START,
                         guide,
                     };
                     let opacity = if played == Played::Missed { 0.5 } else { 1.0 };
@@ -624,9 +620,9 @@ impl RingScene {
                         note.is_each,
                     );
                 }
-                SceneShape::Touch { area, speed, length } => {
-                    match length {
-                        Some(length) if at >= note.time + length => continue,
+                SceneShape::Touch { area, speed, end } => {
+                    match end {
+                        Some(end) if at >= *end => continue,
                         None if matches!(played, Played::Hit | Played::Missed | Played::Holding) => continue,
                         _ => {}
                     }
@@ -634,7 +630,8 @@ impl RingScene {
                         continue;
                     };
                     let timing = at - note.time;
-                    let hold = length.map(|length| {
+                    let hold = end.map(|end| {
+                        let length = end - note.time;
                         if length > 0.0 {
                             (timing / length).clamp(0.0, 1.0)
                         } else {
@@ -653,12 +650,12 @@ impl RingScene {
                         has_border: timing >= 0.0,
                         hold: hold.filter(|_| timing >= 0.0),
                     };
-                    let opacity = if length.is_some() && played == Played::Missed {
+                    let opacity = if end.is_some() && played == Played::Missed {
                         opacity * 0.5
                     } else {
                         opacity
                     };
-                    let layer = if length.is_some() { 3 } else { 4 };
+                    let layer = if end.is_some() { 3 } else { 4 };
                     push(layer, part, point, rotation, 1.0, opacity, note.modifiers, note.is_each);
                 }
                 SceneShape::Path {
@@ -670,18 +667,18 @@ impl RingScene {
                     has_star,
                     fades_in,
                     start,
-                    length,
+                    end,
                     fan,
                 } => {
-                    if at >= start + length {
+                    if at >= *end {
                         continue;
                     }
                     let fade_in = note.time - 3.926_913 / (speed * scroll) + self.settings.slide_fade_in_offset;
                     let Some(opacity) = path_opacity(at, fade_in, note.time, *fades_in) else {
                         continue;
                     };
-                    let progress = if *length > 0.0 {
-                        ((at - start) / length).clamp(0.0, 1.0)
+                    let progress = if end > start {
+                        ((at - start) / (end - start)).clamp(0.0, 1.0)
                     } else if at >= *start {
                         1.0
                     } else {
@@ -737,8 +734,8 @@ impl SceneNote {
     /// When the note is over, for auto play.
     fn end(&self) -> f64 {
         match self.shape {
-            SceneShape::Hold { length, .. } => self.time + length,
-            SceneShape::Touch { length, .. } => self.time + length.unwrap_or(0.0),
+            SceneShape::Hold { end, .. } => end,
+            SceneShape::Touch { end, .. } => end.unwrap_or(self.time),
             SceneShape::Tap { .. } | SceneShape::Path { .. } => self.time,
         }
     }

@@ -345,7 +345,6 @@ impl TouchJudge {
         let mut touches = AutoTouches::new(limit);
         for stroke in &self.strokes {
             let id = stroke.finger;
-            let at = |fraction: f64| stroke.start + (stroke.end - stroke.start) * fraction;
             let first = stroke.point(0.0);
             touches.push(Touch::Down {
                 id,
@@ -362,7 +361,12 @@ impl TouchJudge {
                 for (fraction, point) in path.samples(steps).skip(1) {
                     touches.push(Touch::Move {
                         id,
-                        at: at(fraction),
+                        // Keep the last move at the lift, even if subtracting and adding the start loses one ulp.
+                        at: if fraction == 1.0 {
+                            stroke.end
+                        } else {
+                            (stroke.start + (stroke.end - stroke.start) * fraction).min(stroke.end)
+                        },
                         x: point.x,
                         y: point.y,
                     })?;
@@ -458,11 +462,7 @@ impl TouchJudge {
                         continue;
                     }
                     for track in tracks {
-                        let (wait, moving) = track
-                            .seconds(note.beat, tempo)
-                            .map_or((0.0, 0.0), |(wait, moving)| (wait.to_f64(), moving.to_f64()));
-                        let start = time + wait.max(0.0);
-                        let end = start + moving.max(0.0);
+                        let (start, end) = timeline.slide_times(note.beat, track);
                         let mut lines = path_lines(&track.segments);
                         if schemes.slide == SlideScheme::HoldAnyKey {
                             // Holding anything is enough, so one finger along the middle line does.

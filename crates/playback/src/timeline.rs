@@ -3,6 +3,7 @@
 use urg_core::{Rational, TempoMap};
 use urg_urc::Timing;
 use urg_urc::meter::{self, Meter};
+use urg_urc::ring::SlideTrack;
 
 /// A unit to step the position by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,6 +211,35 @@ impl Timeline {
             .seconds_at(beat)
             .and_then(|seconds| Ok(seconds.checked_add(self.offset)?))
             .map_or_else(|_| self.seconds_at_f64(beat.to_f64()), Rational::to_f64)
+    }
+
+    /// The absolute start and end of a slide's movement, in song seconds.
+    ///
+    /// Add the wait, movement and chart offset before rounding each endpoint to a float. This keeps a
+    /// release on the next note's beat simultaneous with that note, even after tempo changes. Negative
+    /// spans collapse to zero and an unreadable track stays at the head. When only an absolute sum
+    /// overflows, fall back to float addition as in [`Self::seconds_at`].
+    pub fn slide_times(&self, head: Rational, track: &SlideTrack) -> (f64, f64) {
+        let Ok((wait, moving)) = track.seconds(head, &self.tempo) else {
+            let at = self.seconds_at(head);
+            return (at, at);
+        };
+        let wait = wait.max(Rational::ZERO);
+        let moving = moving.max(Rational::ZERO);
+        let start = self
+            .tempo
+            .seconds_at(head)
+            .ok()
+            .and_then(|at| at.checked_add(wait).ok());
+        let end = start.and_then(|at| at.checked_add(moving).ok());
+        let song_time = |seconds: Option<Rational>| {
+            seconds
+                .and_then(|at| at.checked_add(self.offset).ok())
+                .map(Rational::to_f64)
+        };
+        let start = song_time(start).unwrap_or_else(|| self.seconds_at(head) + wait.to_f64());
+        let end = song_time(end).unwrap_or_else(|| start + moving.to_f64());
+        (start, end.max(start))
     }
 
     /// The song time, in seconds, of a beat given as a float.
@@ -475,6 +505,30 @@ mod tests {
         ])
         .unwrap();
         Timeline::new(tempo, Rational::from_integer(1))
+    }
+
+    #[test]
+    fn slide_times_cross_tempo_changes_and_collapse_invalid_spans() {
+        use urg_core::Span;
+        use urg_urc::ring::SlideDuration;
+
+        let timeline = two_tempos();
+        let mut track = SlideTrack {
+            segments: vec![],
+            wait: Span::Beats(r(1)),
+            duration: SlideDuration::PerSegment(vec![Span::Beats(r(2)), Span::Seconds(r(1))]),
+            modifiers: Default::default(),
+        };
+        // At beat 3 there is one beat left at 120 BPM, followed by one at 60 BPM and one wall second.
+        assert_eq!(timeline.slide_times(r(2), &track), (2.5, 5.0));
+        track.wait = Span::Seconds(r(-1));
+        track.duration = SlideDuration::Total(Span::Beats(r(-1)));
+        assert_eq!(timeline.slide_times(r(2), &track), (2.0, 2.0));
+        track.wait = Span::FixedTempo { beats: r(1), bpm: r(0) };
+        assert_eq!(timeline.slide_times(r(3), &track), (2.5, 2.5));
+        track.wait = Span::ZERO;
+        track.duration = SlideDuration::Total(Span::Seconds(Rational::new(i128::MAX, 1).unwrap()));
+        assert_eq!(timeline.slide_times(r(2), &track), (2.0, i128::MAX as f64));
     }
 
     #[test]

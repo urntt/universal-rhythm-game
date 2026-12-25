@@ -1,6 +1,6 @@
 //! When each note starts and ends in song seconds, and which notes fall in a stretch of time.
 
-use urg_core::{Rational, TempoMap};
+use urg_core::TempoMap;
 use urg_urc::ring::{RingNote, RingNoteKind};
 use urg_urc::{Chart, ObjectId, PlayfieldKind};
 
@@ -138,13 +138,12 @@ impl NoteIndex {
 pub(super) fn visit_spans(chart: &Chart, field: Option<PlayfieldKind>, mut emit: impl FnMut(NoteSpan)) -> usize {
     let timeline = Timeline::from_timing(&chart.timing);
     let tempo = &chart.timing.tempo;
-    let offset = chart.timing.offset;
     let mut raw = 0;
     if field != Some(PlayfieldKind::Lines)
         && let Some(ring) = &chart.ring
     {
         for note in &ring.notes {
-            if let Some((start, end)) = ring_times(note, &timeline, tempo, offset) {
+            if let Some((start, end)) = ring_times(note, &timeline, tempo) {
                 emit(NoteSpan {
                     id: note.id,
                     place: Place::Ring,
@@ -177,7 +176,7 @@ pub(super) fn visit_spans(chart: &Chart, field: Option<PlayfieldKind>, mut emit:
 }
 
 /// The start and end of a ring note, or `None` for text the importer kept as source.
-fn ring_times(note: &RingNote, timeline: &Timeline, tempo: &TempoMap, offset: Rational) -> Option<(f64, f64)> {
+fn ring_times(note: &RingNote, timeline: &Timeline, tempo: &TempoMap) -> Option<(f64, f64)> {
     let start = timeline.seconds_at(note.beat);
     let end = match &note.kind {
         RingNoteKind::Raw { .. } => return None,
@@ -187,19 +186,7 @@ fn ring_times(note: &RingNote, timeline: &Timeline, tempo: &TempoMap, offset: Ra
             .map_or(start, |end| timeline.seconds_at(end)),
         RingNoteKind::Slide { tracks, .. } => tracks
             .iter()
-            .filter_map(|track| {
-                let (wait, length) = track.seconds(note.beat, tempo).ok()?;
-                let seconds = tempo
-                    .seconds_at(note.beat)
-                    .ok()?
-                    .checked_add(wait)
-                    .ok()?
-                    .checked_add(length)
-                    .ok()?
-                    .checked_add(offset)
-                    .ok()?;
-                Some(seconds.to_f64())
-            })
+            .map(|track| timeline.slide_times(note.beat, track).1)
             .fold(start, f64::max),
     };
     Some((start, end.max(start)))

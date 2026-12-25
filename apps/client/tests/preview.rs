@@ -23,6 +23,42 @@ fn unary(file: &str) -> std::io::Result<Vec<u8>> {
 }
 
 #[test]
+fn a_slide_release_and_the_next_head_share_one_instant() -> Result {
+    let sample = include_bytes!("../../../tests/samples/majsimai/features/maidata.txt");
+    let player = Player::read(sample, None, None)?;
+    let demo = player.view().demo();
+    for (at, combo) in [(6.55_f64, 16), (7.35, 18)] {
+        assert_eq!(demo.at(at.next_down()).combo, combo - 2);
+        assert_eq!(demo.at(at).combo, combo, "at {at}");
+        let pair = demo.settled(at.next_down(), at);
+        let slide = pair.iter().find(|hit| hit.start < at).ok_or("missing slide release")?;
+        let span = player.view().notes().spans().iter().find(|span| span.id == slide.id);
+        assert_eq!(span.map(|note| note.end), Some(at));
+        let Picture::Ring { notes, .. } = player.frame_at(at).picture else {
+            return Err("expected a ring playfield".into());
+        };
+        assert!(
+            !notes.notes.iter().any(|note| note.id == slide.id),
+            "lingering path at {at}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn holds_crossing_zero_last_until_the_exact_release() -> Result {
+    let player = Player::read(b"&first=-0.25\n&inote_1=(120){4}1h[#0.35]/Ch[#0.35],,E\n", None, None)?;
+    for (at, visible, combo) in [(0.1_f64.next_down(), 2, 0), (0.1, 0, 2)] {
+        let Picture::Ring { notes, .. } = player.frame_at(at).picture else {
+            return Err("expected a ring playfield".into());
+        };
+        assert_eq!(notes.notes.len(), visible, "at {at}");
+        assert_eq!(player.view().demo().at(at).combo, combo);
+    }
+    Ok(())
+}
+
+#[test]
 fn unary_pez_recovers_the_original_lines_and_media() -> Result {
     let mut player = Player::read(&unary("Unary.pez")?, None, None)?;
     assert_eq!(player.source().format(), Format::Pez);

@@ -36,6 +36,30 @@ fn tap(judge: &mut TouchJudge, id: u64, time: f64, name: &str) {
 }
 
 #[test]
+fn slide_playback_releases_on_the_same_clock_as_the_note_index() {
+    let source = chart("1-5[0.1##0.2]");
+    let touches = TouchJudge::new(&source, 1.0).unwrap().auto_touches().unwrap();
+    assert!(
+        touches
+            .iter()
+            .any(|t| matches!(t, Touch::Down { at, .. } if *at == 0.1))
+    );
+    assert!(matches!(touches.last(), Some(Touch::Up { at, .. }) if *at == 0.3));
+    let notes = urg_playback::NoteIndex::new(&source);
+    assert_eq!(notes.end(), Some(0.3));
+
+    // Adding the floating duration back to 0.03 can move the last point one ulp past the lift at 0.29.
+    let touches = TouchJudge::new(&chart("1-5[0.03##0.26]"), 1.0)
+        .unwrap()
+        .auto_touches()
+        .unwrap();
+    assert!(matches!(
+        touches.as_slice(),
+        [.., Touch::Move { at: last, .. }, Touch::Up { at, .. }] if *last == 0.29 && *last == *at
+    ));
+}
+
+#[test]
 fn fingers_hit_taps_by_their_a_area_and_touches_by_their_own() {
     let mut judge = TouchJudge::new(&chart("1,B3,C"), 1.0).unwrap();
     tap(&mut judge, 1, 0.0, "A1");

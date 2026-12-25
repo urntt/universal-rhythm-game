@@ -196,5 +196,11 @@ assert.deepEqual(paths.tempo, [[-0.25, 120], [5.75, 150]]);
 assert.deepEqual(paths.bars, [-0.25, 1.25, 2.75, 4.25, 5.75, 7.35, 8.95]);
 assert.equal(paths.sounds.length, 21);
 assert.equal(paths.sounds.filter((cue) => cue[2] === 1).length, 6);
+for (const [at, combo] of [[6.55, 16], [7.35, 18]]) {
+    assert.equal(paths.sounds.filter((cue) => cue[1] === at).length, 2);
+    meter.control("seek", 0, at, 0);
+    meter.draw(0, undefined, 720, 405);
+    assert.equal(JSON.parse(meter.hud()).combo, combo);
+}
 meter.free();
 console.log("Both views passed for the hand-written samples, packed URC and MajSimai paths");

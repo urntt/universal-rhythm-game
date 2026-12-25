@@ -668,11 +668,7 @@ impl KeyJudge {
                         notes.push(played(Part::Head, Kind::Tap, Sensor::Button, button_lane(*key), None));
                     }
                     for (index, track) in tracks.iter().enumerate() {
-                        let (wait, moving) = track
-                            .seconds(note.beat, tempo)
-                            .map_or((0.0, 0.0), |(wait, moving)| (wait.to_f64(), moving.to_f64()));
-                        let start = time + wait.max(0.0);
-                        let end = start + moving.max(0.0);
+                        let (start, end) = timeline.slide_times(note.beat, track);
                         let kind = if track.modifiers.is_break {
                             Kind::Break
                         } else {
