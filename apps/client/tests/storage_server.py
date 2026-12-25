@@ -44,7 +44,7 @@ def serve(site: Path, video: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="urg-player-storage-") as directory:
         output = Path(directory) / "player"
         shutil.copytree(site, output)
-        for name in ("storage.html", "storage.mjs"):
+        for name in ("storage.html", "storage.mjs", "layout.html", "layout.mjs"):
             shutil.copyfile(Path(__file__).with_name(name), output / name)
         if video:
             video_case(output)
@@ -54,6 +54,7 @@ def serve(site: Path, video: bool) -> None:
             try:
                 root = f"http://127.0.0.1:{server.server_port}"
                 print(f"{root}/storage.html", flush=True)
+                print(f"{root}/layout.html", flush=True)
                 if video:
                     print(f"{root}/video.html", flush=True)
                 input("Press Enter to stop the server. ")

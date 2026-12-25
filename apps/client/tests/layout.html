@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>URG • Browser layout tests</title>
+    <style>
+        body { margin: 1rem; font: 1rem/1.5 system-ui; color: #252238; }
+        button { padding: .6rem 1rem; border: 0; border-radius: .5rem; font: inherit; background: #ffe2ec; }
+        #result { font-weight: 600; }
+        #target { overflow: hidden; height: 210px; margin-top: 1rem; }
+        iframe { border: none; transform-origin: left top; transform: scale(.25); }
+        li[data-error] { color: #b11f2d; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Browser layout tests</h1>
+        <p>Uses the built-in Unary charts on this test origin. Playback stays paused.</p>
+        <button id="run" type="button">Test layout</button>
+        <p id="result" role="status"></p>
+        <div id="target"></div>
+        <ol id="results"></ol>
+    </main>
+    <script type="module" src="./layout.mjs"></script>
+</body>
+</html>

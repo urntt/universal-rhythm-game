@@ -1,0 +1,124 @@
+// Exercise the distributed page, including its own navigation, fonts and renderer.
+const viewports = [
+    [320, 480], [320, 568], [340, 610], [360, 640], [370, 645], [371, 645], [375, 667], [390, 844], [430, 932],
+    [320, 280], [320, 320], [320, 390], [350, 440], [360, 320], [400, 400], [401, 320], [431, 320], [479, 320],
+    [320, 455], [320, 456], [390, 680], [390, 681], [400, 280], [480, 280], [620, 280], [900, 280],
+    [480, 320], [500, 350], [540, 320], [568, 320], [640, 360], [667, 375], [755, 420], [756, 420],
+    [620, 320], [621, 320], [640, 540], [680, 620], [681, 670], [768, 1024], [780, 900], [781, 900], [800, 700],
+    [844, 390], [1024, 768], [1031, 680], [1280, 720], [1440, 900],
+];
+
+const result = document.getElementById("result");
+const run = document.getElementById("run");
+const results = document.getElementById("results");
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+function verify(doc, width, height) {
+    const issues = [];
+    const root = doc.documentElement;
+    if (root.scrollWidth > width + 1 || root.scrollHeight > height + 1) {
+        issues.push(`document ${root.scrollWidth}×${root.scrollHeight}`);
+    }
+    const graphics = doc.getElementById("graphics").getBoundingClientRect();
+    if (graphics.width < 100 || graphics.height < 100) issues.push("preview too small");
+    const icons = doc.querySelectorAll(".speeds .chip svg");
+    if (icons.length !== 2 || [...icons].some((icon) => !icon.getBoundingClientRect().width)) {
+        issues.push("indistinguishable speed controls");
+    }
+    const controls = doc.querySelectorAll("#top :is(button, a), #player :is(button, select, input)");
+    const visible = [];
+    for (const control of controls) {
+        const rect = control.getBoundingClientRect();
+        if (!rect.width || !rect.height) continue;
+        const label = control.id || control.getAttribute("href");
+        visible.push({ label, rect });
+        if (rect.left < -1 || rect.top < -1 || rect.right > width + 1 || rect.bottom > height + 1) {
+            issues.push(label + " outside");
+            continue;
+        }
+        const at = doc.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        if (!at || !control.contains(at)) issues.push(label + " covered");
+    }
+    for (const id of ["play", "seek", "display", "rate", "scroll", "lines", "ring", "audio", "unit", "fullscreen"]) {
+        if (!visible.some(({ label }) => label === id)) issues.push(id + " missing");
+    }
+    for (const label of ["song", "artist", "score", "grade", "combo", "performance", "tempo", "location"]) {
+        const node = doc.getElementById(label);
+        const rect = node.getBoundingClientRect();
+        if (!rect.width || !rect.height || !Number(getComputedStyle(node).opacity)) continue;
+        visible.push({ label, rect });
+        if (rect.left < -1 || rect.top < -1 || rect.right > width + 1 || rect.bottom > height + 1) {
+            issues.push(label + " outside");
+        }
+    }
+    for (const [i, { label, rect: a }] of visible.entries()) {
+        for (const { label: other, rect: b } of visible.slice(i + 1)) {
+            if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) issues.push(label + "/" + other);
+        }
+    }
+    return issues;
+}
+
+async function sample(kind) {
+    const frame = document.createElement("iframe");
+    frame.title = "Preview";
+    frame.width = 800;
+    frame.height = 600;
+    frame.src = "./index.html#unary-" + kind;
+    const loaded = new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+    document.getElementById("target").replaceChildren(frame);
+    await loaded;
+    const doc = frame.contentDocument;
+    const start = performance.now();
+    while (!doc.getElementById("loading")?.hidden || !doc.querySelector("#graphics canvas")) {
+        if (performance.now() - start > 15000) throw Error("No player for " + kind);
+        await nextFrame();
+    }
+    await doc.fonts.ready;
+    // A transient status belongs to the display layer, even while its text spans the
+    // playback buttons. Keep a long one present during all pointer hit tests.
+    const notice = doc.getElementById("notice");
+    notice.textContent = "Temporary notification while using the playback controls";
+    notice.hidden = false;
+    let failures = 0;
+    for (const view of ["native", "mapped"]) {
+        if (view === "mapped") {
+            doc.getElementById(kind === "adx" ? "lines" : "ring").click();
+            const begin = performance.now();
+            while (doc.getElementById("mapped").hidden) {
+                if (performance.now() - begin > 5000) throw Error("No approximate mapping for " + kind);
+                await nextFrame();
+            }
+        }
+        for (const [width, height] of viewports) {
+            frame.width = width;
+            frame.height = height;
+            await nextFrame();
+            await nextFrame();
+            const issues = verify(doc, width, height);
+            const row = document.createElement("li");
+            row.textContent = kind + " " + view + " " + width + "×" + height + " " + (issues.join(", ") || "OK");
+            if (issues.length) {
+                row.dataset.error = "true";
+                ++failures;
+            }
+            results.append(row);
+        }
+    }
+    return failures;
+}
+
+run.onclick = async () => {
+    run.disabled = true;
+    results.replaceChildren();
+    result.textContent = "Running…";
+    try {
+        const failures = await sample("adx") + await sample("pez");
+        result.textContent = failures ? "Failed: " + failures + " layouts" : "All browser layout tests passed";
+    } catch (error) {
+        result.textContent = "Failed: " + error.message;
+    } finally {
+        run.disabled = false;
+    }
+};

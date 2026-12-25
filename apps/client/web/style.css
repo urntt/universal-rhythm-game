@@ -101,7 +101,7 @@ nav a[aria-current] svg { color: var(--action); }
 #top .end { margin-left: auto; gap: 16px; }
 #player {
     height: calc(100dvh - var(--bar));
-    min-height: 500px;
+    min-height: 230px;
     display: flex;
     flex-direction: column;
     padding: 0 var(--gap) 20px;
@@ -118,6 +118,8 @@ nav a[aria-current] svg { color: var(--action); }
     background: #121321;
     border-radius: 20px 20px 0 0;
     --pad: clamp(14px, 2.3vw, 36px);
+    --play-top: 0px;
+    --play-bottom: 0px;
     user-select: none;
 }
 #backdrop, #graphics, #labels, #backdrop::after, #loading { position: absolute; inset: 0; }
@@ -130,7 +132,11 @@ nav a[aria-current] svg { color: var(--action); }
     background: radial-gradient(ellipse at 52% 48%, #27224748 3%, #12132730 55%, #090b1aaf),
         linear-gradient(130deg, #29183872 0%, #16162530 45%, #09273e5c 100%);
 }
-#graphics, #labels { z-index: -1; pointer-events: none; }
+#graphics, #labels {
+    z-index: -1;
+    pointer-events: none;
+    inset-block: var(--play-top) var(--play-bottom);
+}
 #labels > span { position: absolute; line-height: 1; white-space: pre; }
 .now, .difficulty, .fields, .stage-foot, #result, #streak { position: absolute; }
 .now {
@@ -147,6 +153,7 @@ nav a[aria-current] svg { color: var(--action); }
 .track h1, .track p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .track h1 { font-size: clamp(20px, 2.1vw, 30px); line-height: 1.2; letter-spacing: -.6px; }
 .track p { font-size: 15px; margin-top: 3px; color: #ffffffb8; }
+#stage:focus-visible { outline-width: 2px; outline-offset: -2px; }
 #stage button { color: #f7f6ffcd; }
 #stage button:hover { background: #ffffff19; color: white; }
 #favorite[aria-pressed=true] svg { color: var(--action); fill: currentColor; }
@@ -155,7 +162,6 @@ nav a[aria-current] svg { color: var(--action); }
     top: calc(var(--pad) + 78px);
     display: flex;
     gap: 10px;
-    flex-wrap: wrap;
     max-width: 38%;
 }
 .select { position: relative; padding: 0; color: var(--fg); }
@@ -190,9 +196,17 @@ option { color: CanvasText; background: Canvas; }
     min-height: 29px;
     max-width: 100%;
 }
-.tier select { min-height: 28px; padding-inline: 10px 26px; }
+.tier { min-width: 0; }
+.tier select { min-height: 28px; padding-inline: 10px 26px; text-overflow: ellipsis; }
 .tier::after { right: 11px; }
-#mapped { border-color: #ffc2616e; background: #52391996; color: #ffe4b1; font-size: 12px; padding: 3px 8px; }
+#mapped {
+    flex-shrink: 0;
+    border-color: #ffc2616e;
+    background: #52391996;
+    color: #ffe4b1;
+    font-size: 12px;
+    padding: 3px 8px;
+}
 #mapped svg { width: 15px; }
 .segmented {
     display: flex;
@@ -216,9 +230,11 @@ option { color: CanvasText; background: Canvas; }
     letter-spacing: -1px;
 }
 #score span { font-size: .54em; margin-left: 2px; }
+/* Anchor the combo to the same region as the note canvas, even when controls move. */
 #streak {
+    --position: .5;
     text-align: center;
-    top: 50%;
+    top: max(24px, calc(var(--play-top) + (100% - var(--play-top) - var(--play-bottom)) * var(--position)));
     left: 50%;
     transform: translate(-50%, -50%);
     line-height: 1;
@@ -238,7 +254,7 @@ option { color: CanvasText; background: Canvas; }
     color: #ffdf83;
     letter-spacing: .5px;
 }
-#stage.falling #streak { top: 14%; }
+#stage.falling #streak { --position: .14; }
 .falling #combo { font-size: clamp(22px, 4vh, 38px); }
 .stage-foot {
     display: flex;
@@ -303,7 +319,7 @@ option { color: CanvasText; background: Canvas; }
 #player:is(:fullscreen,.expanded) > section { border-radius: 0; }
 #player.quiet { cursor: none; }
 #player.quiet :is(.fields,.difficulty,#favorite,.stage-foot,#controls) { visibility: hidden; }
-#player.quiet #controls { position: absolute; pointer-events: none; }
+#player.quiet #controls { position: absolute; inset-inline: 0; overflow: hidden; pointer-events: none; }
 #player.quiet #stage { border-radius: 16px; }
 .no-hud .hud, .no-hud .now, .no-hud .stats { display: none; }
 
@@ -359,6 +375,7 @@ dialog h2 { font-size: 18px; }
 kbd { font: 600 13px/1.3 monospace; padding: 4px 7px; background: var(--raised); border-radius: 6px; }
 #notice {
     position: fixed;
+    pointer-events: none;
     left: 50%;
     bottom: 18px;
     transform: translateX(-50%);
@@ -399,7 +416,7 @@ kbd { font: 600 13px/1.3 monospace; padding: 4px 7px; background: var(--raised);
     .fields { top: calc(var(--pad) + 132px); }
 }
 @media (max-width: 780px) and (orientation: portrait), (max-aspect-ratio: 9/11) {
-    #stage { --pad: 16px; }
+    #stage { --pad: 16px; --play-top: 104px; --play-bottom: 101px; }
     #top { gap: 18px; }
     .brand strong, nav svg { display: none; }
     .now { max-width: 60%; gap: 8px; }
@@ -408,9 +425,7 @@ kbd { font: 600 13px/1.3 monospace; padding: 4px 7px; background: var(--raised);
     .difficulty { top: 72px; max-width: 83%; gap: 6px; }
     .fields { top: auto; left: 50%; transform: translateX(-50%); bottom: 55px; }
     .stage-foot { bottom: 8px; }
-    #graphics, #labels { top: 104px; bottom: 101px; }
-    #stage.falling #streak { top: 25%; }
-    .transport { grid-template-columns: 1fr 1fr; margin-top: 0; }
+    .transport { grid-template-columns: minmax(0, 1fr) auto; margin-top: 0; }
     .transport .center { grid-row: 1; grid-column: 1/-1; gap: 16px; }
     .transport .tools { gap: 6px; }
     #top .end { gap: 3px; }
@@ -420,8 +435,8 @@ kbd { font: 600 13px/1.3 monospace; padding: 4px 7px; background: var(--raised);
     .timeline time { font-size: 11px; min-width: 46px; }
     #wave { height: 38px; }
     #controls { padding: 6px 10px; }
-    #player { min-height: 620px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
-    #player.quiet :is(#graphics,#labels) { inset: 54px 0 12px; }
+    #player { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+    #player.quiet #stage { --play-top: 54px; --play-bottom: 12px; }
     .transport .play { height: 48px; width: 48px; }
     .stats { gap: 10px; font-size: 12px; }
     #performance { font-size: 11px; }
@@ -443,13 +458,17 @@ kbd { font: 600 13px/1.3 monospace; padding: 4px 7px; background: var(--raised);
     .transport .square:not(.play) svg { width: 19px; }
 }
 @media (max-width: 370px) {
-    #cover, #location, .chip svg, #top .brand { display: none; }
-    .chip { padding-left: 4px; }
+    #cover, #location, #top .brand { display: none; }
+    .transport { gap: 4px; }
+    .chip { padding-left: 0; min-width: 0; }
+    .chip select { padding-inline: 3px 16px; }
+    .chip::after { right: 5px; }
     .transport .center { gap: 6px; }
+    #controls { padding-inline: 6px; }
 }
 @media (max-height: 610px) and (orientation: landscape) {
     :root { --bar: 48px; --gap: 8px; }
-    #player { padding-bottom: 5px; min-height: 300px; }
+    #player { padding-bottom: max(5px, env(safe-area-inset-bottom)); }
     #top .brand img { width: 29px; height: 29px; }
     #top .brand strong { font-size: 20px; }
     nav a[aria-current]::after { bottom: 2px; }
@@ -467,12 +486,123 @@ kbd { font: 600 13px/1.3 monospace; padding: 4px 7px; background: var(--raised);
     .stats { font-size: 11px; gap: 8px; }
 }
 @media (max-width: 755px) and (orientation: landscape) {
-    .transport .chip svg, #shortcuts, #top .brand strong, #zoom, nav svg { display: none; }
+    #shortcuts, #top .brand strong, #zoom, nav svg { display: none; }
     .row, .transport .row { gap: 2px; }
     #top { gap: 10px; }
     #top .end { gap: 4px; }
     .transport .square:not(.play) { width: 30px; }
     #location, #cover { display: none; }
+}
+/* A short portrait viewport has room for one compact footer beneath the playfield. */
+@media (max-height: 680px) and (orientation: portrait) {
+    :root { --bar: 48px; --gap: 7px; }
+    #stage { --pad: 10px; --play-top: 92px; --play-bottom: 52px; }
+    .track h1 { font-size: 18px; }
+    .track p { font-size: 12px; margin-top: 0; }
+    #cover { width: 37px; height: 37px; }
+    .difficulty { top: 61px; max-width: calc(100% - 2 * var(--pad)); }
+    .fields, .stage-foot { bottom: 6px; }
+    .stage-foot { pointer-events: none; }
+    .stage-foot button { pointer-events: auto; margin-left: auto; }
+    .stats { flex-direction: column; align-items: start; gap: 0; font-size: 11px; }
+    #autoFlag { font-size: 10px; }
+    #autoFlag svg, #location { display: none; }
+    #performance { position: absolute; right: 0; bottom: 42px; }
+    #stage.falling #streak { --position: .17; }
+    #wave { height: 34px; }
+    #controls { padding-block: 4px; }
+    .transport .play { height: 44px; width: 44px; }
+}
+
+/* Keep all transport actions on screen when the software keyboard or browser chrome
+   reduces the viewport. Let the content choose the row width, never the document. */
+@media (max-width: 620px) and (orientation: landscape) {
+    :root { --gap: 6px; --bar: 44px; }
+    #stage { --pad: 10px; }
+    .track h1 { font-size: 18px; }
+    .track p { margin-top: 0; }
+    .difficulty { top: 54px; max-width: 35%; gap: 3px; }
+    .fields button svg { display: none; }
+    .fields { top: 92px; }
+    .fields button { padding-inline: 8px; }
+    .stage-foot { bottom: 2px; }
+    #controls { padding-inline: 7px; }
+    .transport { gap: 4px; }
+    .chip { padding-left: 0; }
+    .select:not(.tier) select { padding-inline: 3px 17px; font-size: 12px; }
+    .select:not(.tier)::after { right: 5px; }
+    .timeline { gap: 6px; }
+    .timeline time { font-size: 11px; min-width: 46px; }
+}
+@media (max-width: 479px) and (orientation: landscape) {
+    .transport { grid-template-columns: minmax(0,1fr) auto; }
+    .transport .center { grid-column: 1/-1; grid-row: 1; gap: 10px; }
+    .transport .square:not(.play), .transport .select select, .transport .select { height: 32px; min-height: 32px; }
+    #wave { height: 26px; }
+    #cover, .track p, .stage-foot .stats { display: none; }
+    .fields { top: auto; bottom: 4px; }
+    .stage-foot { left: auto; }
+    #top .brand, #open span { display: none; }
+    #open { padding-inline: 8px; }
+    .now { top: 5px; }
+    .difficulty { top: 46px; }
+}
+@media (max-width: 400px), (max-width: 755px) and (orientation: landscape) {
+    /* Keep the two different speed icons, even when both values are identical. */
+    .transport .chip { padding-left: 3px; }
+    .transport .chip::after { display: none; }
+    .transport .chip svg { width: 13px; height: 13px; }
+    .transport .chip select { padding-inline: 1px 3px; font-size: 12px; }
+}
+@media (max-width: 755px) and (orientation: landscape), (max-height: 455px) and (orientation: portrait) {
+    #mapped { padding-inline: 5px; }
+    #mapped span, #mapped svg { display: none; }
+    #mapped::after { content: "≈"; font-size: 16px; }
+}
+@media (max-height: 455px) and (orientation: portrait), (max-height: 319px),
+    (max-width: 400px) and (orientation: landscape) {
+    /* Square split panes need the same side rail as a landscape phone. */
+    :root { --gap: 5px; --bar: 44px; }
+    #stage { --pad: 6px; }
+    .track h1 { font-size: 16px; }
+    #cover, .track p, .stage-foot .stats { display: none; }
+    .now { top: 2px; gap: 0; max-width: 35%; }
+    .difficulty { top: 42px; max-width: 33%; gap: 3px; }
+    .tier select { padding-inline: 4px 15px; font-size: 11px; }
+    .tier::after { right: 5px; }
+    .fields button span { display: none; }
+    .fields { top: auto; bottom: 3px; left: var(--pad); transform: none; padding: 2px; }
+    .fields button { padding-inline: 9px; }
+    .fields button svg { display: block; }
+    .stage-foot { left: auto; bottom: 2px; }
+    #performance {
+        position: absolute;
+        bottom: 40px;
+        right: 0;
+        width: 80px;
+        text-align: right;
+        font-size: 11px;
+        line-height: 1.2;
+    }
+    #score { font-size: 17px; }
+    #result small { font-size: 10px; letter-spacing: 0; }
+    #stage, #player.quiet #stage { --play-top: 0px; --play-bottom: 0px; }
+    #stage.falling #streak { --position: .23; }
+    #combo { font-size: 21px; }
+}
+@media (max-width: 390px) {
+    #panelContent .row:has(input[type=range]) {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 2px 8px;
+    }
+    #panelContent .row input[type=range] {
+        grid-column: 1/-1;
+        grid-row: 2;
+        margin: 0;
+        width: 100%;
+        min-height: 30px;
+    }
 }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; }

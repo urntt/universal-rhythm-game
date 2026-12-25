@@ -51,11 +51,17 @@
                 <label class="select tier">
                     <select id="chart" data-tip="选择难度|Difficulty"></select>
                 </label>
-                <button id="mapped" data-icon="convert" hidden><span data-en="Approximate">近似映射</span></button>
+                <button id="mapped" data-icon="convert" data-tip="近似映射|Approximate" hidden>
+                    <span data-en="Approximate">近似映射</span>
+                </button>
             </div>
             <div class="fields segmented">
-                <button id="ring" data-icon="disc" aria-pressed="true"><span data-en="Ring">圆环</span></button>
-                <button id="lines" data-icon="fall" aria-pressed="false"><span data-en="Falling">下落</span></button>
+                <button id="ring" data-icon="disc" data-tip="圆环|Ring" aria-pressed="true">
+                    <span data-en="Ring">圆环</span>
+                </button>
+                <button id="lines" data-icon="fall" data-tip="下落|Falling" aria-pressed="false">
+                    <span data-en="Falling">下落</span>
+                </button>
             </div>
             <div id="result" class="hud">
                 <small id="scoreLabel" data-en="Achievement">达成率</small>
