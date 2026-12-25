@@ -5,8 +5,9 @@ use std::fs::{self, File};
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use urg_client::backup::{Chain, Export, Preferences, Selection};
+use urg_client::backup::{Chain, Export, Preferences, Selection, VerticalSync};
 use urg_library::local::Entry;
+use urg_platform::graphics::VSync;
 use urg_playback::Bookmark;
 
 #[derive(Deserialize)]
@@ -33,7 +34,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
     let Vector { mut preferences } = serde_json::from_str(include_str!("../tests/backup-vector.json"))?;
     preferences.compatibility = None;
-    preferences.vsync = Some(false);
+    preferences.vsync = Some(VerticalSync(VSync::Off));
     let native = dir.join("native.zip");
     if mode == "write" {
         let plan = Export::plan(1_700_000_000_000, Selection::ALL, Some(&preferences), &[entry], &[])?;

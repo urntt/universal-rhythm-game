@@ -4105,6 +4105,7 @@ dependencies = [
  "urg-gameplay",
  "urg-library",
  "urg-logging",
+ "urg-platform",
  "urg-playback",
  "urg-renderer",
  "urg-storage",

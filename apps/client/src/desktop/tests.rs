@@ -210,3 +210,24 @@ fn bad_cli_arguments_and_mixed_selections_do_not_replace_a_valid_preview() -> Re
     assert_eq!(song.title(), "Unary");
     Ok(())
 }
+
+#[test]
+fn vertical_sync_changes_both_ways_and_shows_only_real_substitutions() -> Result<()> {
+    use urg_platform::graphics::VSync;
+    let mut state = Model::new(&Options::try_parse_from(["urg-player", "--language", "zh"])?)?;
+    assert_eq!(state.sync_label(), "开启");
+    state.apply(Action::Adjust(Setting::Vsync), true, None)?;
+    assert_eq!(state.sync_label(), "快速");
+    state.active_sync = Some(VSync::On);
+    assert_eq!(state.sync_label(), "快速 → 开启");
+    state.apply(Action::Adjust(Setting::Language), false, None)?;
+    assert_eq!(state.sync_label(), "Fast → On");
+    for label in ["On", "Off → On", "Adaptive → On", "Fast → On"] {
+        state.apply(Action::Adjust(Setting::Vsync), false, None)?;
+        assert_eq!(state.sync_label(), label);
+    }
+    state.active_sync = Some(VSync::Fast);
+    assert_eq!(state.sync_label(), "Fast");
+    assert_eq!(state.settings.fps, 0);
+    Ok(())
+}

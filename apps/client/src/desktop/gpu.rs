@@ -1,13 +1,16 @@
 //! A single wgpu path for live surfaces and windowless snapshots.
 
+mod sync;
+
 use std::fs::File;
 use std::path::Path;
 use std::sync::{Arc, mpsc};
 
 use anyhow::{Context, Result, bail, ensure};
 use image::{ImageEncoder, RgbaImage, codecs::png::PngEncoder};
+use urg_platform::graphics::VSync;
 use wgpu::{
-    Color, CommandEncoder, Device, DeviceDescriptor, Extent3d, Instance, LoadOp, Operations, PresentMode, Queue,
+    Color, CommandEncoder, Device, DeviceDescriptor, Extent3d, Instance, LoadOp, Operations, Queue,
     RenderPassColorAttachment, RenderPassDescriptor, RequestAdapterOptions, StoreOp, Surface, SurfaceConfiguration,
     SurfaceError, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
 };
@@ -22,6 +25,7 @@ const SNAPSHOT_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 pub struct Screen {
     surface: Surface<'static>,
     config: SurfaceConfiguration,
+    modes: sync::Modes,
     renderer: Renderer,
     pub window: Arc<Window>,
 }
@@ -200,7 +204,7 @@ pub fn snapshot(scene: &Scene, size: [u32; 2], path: &Path, software: bool) -> R
 }
 
 impl Screen {
-    pub fn new(window: Arc<Window>, software: bool) -> Result<Self> {
+    pub fn new(window: Arc<Window>, software: bool, vsync: VSync) -> Result<Self> {
         let instance = Instance::default();
         let surface = instance.create_surface(window.clone())?;
         let adapter = pollster::block_on(adapter(&instance, Some(&surface), software))?;
@@ -212,12 +216,14 @@ impl Screen {
         if let Some(&format) = caps.formats.iter().find(|f| !f.is_srgb()) {
             config.format = format;
         }
-        config.present_mode = PresentMode::AutoVsync;
+        let modes = sync::Modes::new(&caps.present_modes);
+        config.present_mode = modes.select(vsync).0;
         let renderer = pollster::block_on(Renderer::new(&adapter, config.format))?;
         surface.configure(&renderer.device, &config);
         Ok(Self {
             surface,
             config,
+            modes,
             renderer,
             window,
         })
@@ -227,19 +233,19 @@ impl Screen {
         &self.renderer.name
     }
 
-    pub fn vsync(&mut self, enabled: bool) {
-        self.config.present_mode = if enabled {
-            PresentMode::AutoVsync
-        } else {
-            PresentMode::AutoNoVsync
-        };
-        self.surface.configure(&self.renderer.device, &self.config);
+    pub fn vsync(&mut self, wanted: VSync) -> VSync {
+        let (mode, actual) = self.modes.select(wanted);
+        if self.config.present_mode != mode {
+            self.config.present_mode = mode;
+            self.surface.configure(&self.renderer.device, &self.config);
+        }
+        actual
     }
 
-    pub fn draw(&mut self, scene: &Scene) -> Result<()> {
+    pub fn draw(&mut self, scene: &Scene) -> Result<bool> {
         let size = self.window.inner_size();
         if size.width == 0 || size.height == 0 {
-            return Ok(());
+            return Ok(false);
         }
         if size.width != self.config.width || size.height != self.config.height {
             self.config.width = size.width;
@@ -251,11 +257,11 @@ impl Screen {
             Err(SurfaceError::Lost | SurfaceError::Outdated) => {
                 self.surface.configure(&self.renderer.device, &self.config);
                 self.window.request_redraw();
-                return Ok(());
+                return Ok(false);
             }
             Err(SurfaceError::Timeout) => {
                 self.window.request_redraw();
-                return Ok(());
+                return Ok(false);
             }
             Err(error) => bail!("could not present this frame: {error}"),
         };
@@ -264,7 +270,7 @@ impl Screen {
         self.renderer.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();
         frame.present();
-        Ok(())
+        Ok(true)
     }
 }
 

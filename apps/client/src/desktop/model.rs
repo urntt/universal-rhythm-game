@@ -9,9 +9,11 @@ use anyhow::{Context, Result};
 use image::RgbaImage;
 use urg_audio::speed::Pitch;
 use urg_client::audio::{Controls, Output, Plan, Track};
+use urg_client::backup::VerticalSync;
 use urg_client::choices::CHOICES;
 use urg_client::diagnostics::Event;
 use urg_client::stage::Layers;
+use urg_platform::graphics::VSync;
 use urg_playback::{SAME_BOOKMARK, Unit};
 use urg_urc::PlayfieldKind;
 
@@ -111,7 +113,7 @@ pub struct Settings {
     pub rate: f64,
     pub scroll: f64,
     pub fps: u32,
-    pub vsync: bool,
+    pub vsync: VerticalSync,
     pub monitor: bool,
 }
 
@@ -138,7 +140,7 @@ impl Default for Settings {
             rate: 1.0,
             scroll: 1.0,
             fps: 0,
-            vsync: true,
+            vsync: VerticalSync::default(),
             monitor: false,
         }
     }
@@ -178,6 +180,7 @@ pub struct Model {
     pub zoom: f64,
     pub timeline: [f64; 2],
     pub backend: String,
+    pub active_sync: Option<VSync>,
     pub settings_scroll: f32,
     output: Option<Output>,
     plan: Option<Plan>,
@@ -219,6 +222,7 @@ impl Model {
             zoom: 1.0,
             timeline: [0.0, 1.0],
             backend: String::new(),
+            active_sync: None,
             settings_scroll: 0.0,
             output: None,
             plan: None,
@@ -298,6 +302,20 @@ impl Model {
             return message;
         }
         &diagnostic.message
+    }
+
+    pub fn sync_label(&self) -> String {
+        let label = |mode| match mode {
+            VSync::On => self.t("开启", "On"),
+            VSync::Off => self.t("关闭", "Off"),
+            VSync::Adaptive => self.t("自适应", "Adaptive"),
+            VSync::Fast => self.t("快速", "Fast"),
+        };
+        let wanted = self.settings.vsync.0;
+        match self.active_sync {
+            Some(actual) if actual != wanted => format!("{} → {}", label(wanted), label(actual)),
+            _ => label(wanted).to_owned(),
+        }
     }
 
     pub fn tell(&mut self, message: impl Into<String>) {
@@ -894,7 +912,10 @@ impl Model {
                     .clamp(-limit, limit);
             }
             Setting::FrameRate => s.fps = next(&CHOICES.fps, s.fps, reverse),
-            Setting::Vsync => s.vsync = !s.vsync,
+            Setting::Vsync => {
+                let modes = [VSync::On, VSync::Off, VSync::Adaptive, VSync::Fast];
+                s.vsync.0 = next(&modes, s.vsync.0, reverse);
+            }
             Setting::Monitor => s.monitor = !s.monitor,
             Setting::Effects => s.layers.effects = !s.layers.effects,
             Setting::Trails => s.layers.contacts = !s.layers.contacts,

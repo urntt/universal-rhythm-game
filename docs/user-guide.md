@@ -24,6 +24,7 @@
 - **速度和声音。** `R` 改变播放倍率，默认保持音高。`S` 只改音符流速。按 `M` 打开设置，调节音乐、打击音、正解音和画面偏移。画面偏移只在播放时生效，正值让画面提前。没有音乐也可拖动看谱。
 - **背景。** 设置里可以开关背景视频，或调整曲绘和视频的亮度。默认亮度为 18%，设为零时停止解码。备份包含亮度，恢复时保留本机的视频开关。
 - **界面。** 用 `Tab` 和 `Shift+Tab` 移动焦点，回车确认，`Esc` 退出全屏、清除焦点或返回。循环选择时可加按 Shift 或用鼠标右键反向调整。在曲库、设置、日志、备份和转换页，Tab 会滚动到屏外的控件。按左右键调整选中值，用滚轮或上下键滚动，`Home` 和 `End` 跳到页首和页尾。语言、明暗主题、帧率上限、垂直同步、性能显示和演示图层都可以调整。
+- **垂直同步。** 在设置中选择开启、关闭、自适应或快速。设备不支持时，箭头左边是你的选择，右边是当前生效的模式。换用其他设备时会重新尝试。帧率上限单独设置。
 - **触摸。** 在同一按钮上轻触并松开即可执行操作。上下滑动曲库、设置、日志、备份和转换页，横向拖动滑块或轻触目标值。按住时间轴即可实时定位。操作期间只跟踪第一根手指。
 
 命令行可传入文件或用 `--demo adx`、`--demo pez` 打开内置谱包。用 `--chart` 指定难度 ID 覆盖上次的选择，`--view ring` 或 `--view lines` 选择视图，`--at` 指定歌曲秒数。`--snapshot` 后跟一个新 PNG 路径时只渲染一帧。可用 `--width`、`--height` 设置尺寸。若图形设备不可用，可尝试 `--software`，需要操作系统提供软件适配器。
@@ -819,6 +820,7 @@ URG 会询问你是否开启使用情况统计。**只有明确同意后才会�
 - **Speed and sound.** `R` changes playback rate, keeping pitch by default. `S` only changes note scroll speed. Press `M` to adjust music, hits, timing guide and visual offset. The offset applies during playback only. Positive values advance the picture. You can still seek without music.
 - **Background.** In Settings, turn background video on or off or adjust the brightness of both artwork and video. The default is 18%. Zero stops decoding. Backups include brightness and preserve the local video switch on restore.
 - **Interface.** Use `Tab` and `Shift+Tab` to move focus, Enter to confirm and `Esc` to leave fullscreen, clear focus or go back. Hold Shift or right-click to cycle choices in reverse. In Library, Settings, Logs, Backups and Convert, Tab scrolls offscreen controls into view. Use Left and Right to adjust a value, the wheel or Up and Down to scroll, and `Home` or `End` to jump to the top or bottom. Settings include language, light and dark themes, frame cap, VSync, performance display and demo layers.
+- **VSync.** Choose On, Off, Adaptive or Fast in Settings. When a mode is unavailable, the arrow points from your preference to the active mode. The player tries your preference again on another device. The frame limit is independent.
 - **Touch.** Tap and release on the same button to activate it. Swipe vertically in Library, Settings, Logs, Backups and Convert, drag sliders horizontally or tap a value. Touch the timeline to scrub immediately. Only the first finger controls the gesture.
 
 Pass local files or use `--demo adx` or `--demo pez` for a built-in package. Use `--chart` to override the last selection with a chart ID, `--view ring` or `--view lines` to select the layout and `--at` to set the initial song time in seconds. Pass `--snapshot` with a new PNG path to render one frame. Set the dimensions with `--width` and `--height`. If the graphics device is unavailable, try `--software` on a system with a software adapter.

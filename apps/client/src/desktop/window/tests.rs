@@ -323,6 +323,61 @@ fn backup_shortcut_and_focus_loss_do_not_leave_restore_armed() -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+#[ignore = "needs a native display, software adapter and fonts"]
+fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
+    use crate::Field;
+    use urg_platform::graphics::VSync;
+    #[cfg(windows)]
+    use winit::platform::windows::EventLoopBuilderExtWindows;
+    #[cfg(target_os = "linux")]
+    use winit::platform::x11::EventLoopBuilderExtX11;
+
+    #[derive(Default)]
+    struct Trial(Option<Result<()>>);
+
+    impl ApplicationHandler for Trial {
+        fn resumed(&mut self, events: &ActiveEventLoop) {
+            self.0 = Some(check(events));
+            events.exit();
+        }
+
+        fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
+    }
+
+    fn check(events: &ActiveEventLoop) -> Result<()> {
+        let options = Options::try_parse_from(["urg-player", "--demo", "adx", "--settings", "--software"])?;
+        let model = Model::new(&options)?;
+        let mut app = App::new(model, [800, 500], true);
+        let attrs = Window::default_attributes()
+            .with_visible(false)
+            .with_inner_size(LogicalSize::new(800, 500));
+        app.attach(Arc::new(events.create_window(attrs)?))?;
+        for mode in [VSync::On, VSync::Off, VSync::Adaptive, VSync::Fast] {
+            assert_eq!(app.model.settings.vsync.0, mode);
+            let active = app.model.active_sync.context("missing sync mode")?;
+            println!("{} · {mode:?} -> {active:?}", app.model.backend);
+            assert!(app.paint()?);
+            app.dispatch(Action::Adjust(Setting::Vsync), false, None);
+        }
+        assert_eq!(app.model.active_sync, Some(VSync::On));
+        app.dispatch(Action::Page(Page::Player), false, None);
+        assert!(app.paint()?);
+        app.dispatch(Action::Switch(Field::Lines), false, None);
+        assert!(app.paint()?);
+        Ok(())
+    }
+
+    let mut builder = EventLoop::builder();
+    #[cfg(target_os = "linux")]
+    builder.with_x11();
+    let event_loop = builder.with_any_thread(true).build()?;
+    let mut trial = Trial::default();
+    event_loop.run_app(&mut trial)?;
+    trial.0.context("display was never ready")?
+}
+
 #[test]
 fn journal_search_and_draft_editing_keep_ime_and_shortcuts_separate() -> Result<()> {
     use crate::diagnostics::Field;

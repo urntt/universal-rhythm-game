@@ -159,7 +159,7 @@ impl Ui {
             ),
             FrameRate if s.fps == 0 => (model.t("不限", "Unlimited").to_owned(), None),
             FrameRate => (format!("{} FPS", s.fps), None),
-            Vsync => toggle(s.vsync),
+            Vsync => (model.sync_label(), None),
             Monitor => toggle(s.monitor),
             Effects => toggle(s.layers.effects),
             Trails => toggle(s.layers.contacts),

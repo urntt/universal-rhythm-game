@@ -103,11 +103,12 @@ impl App {
             .with_title("Universal Rhythm Game")
             .with_inner_size(LogicalSize::new(self.size[0], self.size[1]))
             .with_min_inner_size(LogicalSize::new(320, 280));
-        let window = Arc::new(events.create_window(attrs)?);
-        let mut screen = Screen::new(window, self.software).inspect_err(|_| self.failure = Cause::Graphics)?;
-        if !self.model.settings.vsync {
-            screen.vsync(false);
-        }
+        self.attach(Arc::new(events.create_window(attrs)?))
+    }
+
+    fn attach(&mut self, window: Arc<Window>) -> Result<()> {
+        let screen = Screen::new(window, self.software, self.model.settings.vsync.0)
+            .inspect_err(|_| self.failure = Cause::Graphics)?;
         self.model.backend = screen.name().to_owned();
         fault::renderer(&self.model.backend);
         if self.first_window {
@@ -122,8 +123,20 @@ impl App {
             self.model.logs.record(LogEvent::Fallback);
         }
         self.screen = Some(screen);
+        self.refresh_sync();
         self.redraw();
         Ok(())
+    }
+
+    fn refresh_sync(&mut self) {
+        if let Some(screen) = &mut self.screen {
+            let wanted = self.model.settings.vsync.0;
+            let active = screen.vsync(wanted);
+            self.model.active_sync = Some(active);
+            if active != wanted {
+                self.model.logs.record(LogEvent::SyncFallback);
+            }
+        }
     }
 
     fn redraw(&self) {
@@ -132,13 +145,13 @@ impl App {
         }
     }
 
-    fn paint(&mut self) -> Result<()> {
+    fn paint(&mut self) -> Result<bool> {
         let Some(screen) = self.screen.as_mut() else {
-            return Ok(());
+            return Ok(false);
         };
         let physical = screen.window.inner_size();
         if physical.width == 0 || physical.height == 0 || self.hidden {
-            return Ok(());
+            return Ok(false);
         }
         let size = physical.to_logical::<f32>(screen.window.scale_factor());
         let now = Instant::now();
@@ -298,10 +311,8 @@ impl App {
                     let title = self.model.t("操作未完成", "Could not finish");
                     self.model.tell(format!("{title} · {error}"));
                 }
-                if let Some(screen) = &mut self.screen
-                    && action == Action::Adjust(Setting::Vsync)
-                {
-                    screen.vsync(self.model.settings.vsync);
+                if action == Action::Adjust(Setting::Vsync) {
+                    self.refresh_sync();
                 }
             }
         }
@@ -672,10 +683,8 @@ impl ApplicationHandler for App {
         let page = self.model.page;
         let vsync = self.model.settings.vsync;
         if self.model.poll() {
-            if let Some(screen) = &mut self.screen
-                && vsync != self.model.settings.vsync
-            {
-                screen.vsync(self.model.settings.vsync);
+            if vsync != self.model.settings.vsync {
+                self.refresh_sync();
             }
             if page != self.model.page {
                 self.ui.focus = None;

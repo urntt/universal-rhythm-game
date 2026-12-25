@@ -98,6 +98,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn new_modes_and_legacy_booleans_survive_local_profiles_and_portable_backups() -> Result<()> {
+        use crate::profile;
+        use serde_json::{Value, json};
+        use urg_platform::graphics::VSync;
+
+        for (value, mode) in [
+            (json!(true), VSync::On),
+            (json!(false), VSync::Off),
+            (json!("fast"), VSync::Fast),
+            (json!("adaptive"), VSync::Adaptive),
+        ] {
+            let input = json!({ "version": 1, "settings": {"vsync": value} });
+            let settings = profile::decode(&serde_json::to_vec(&input)?).map_err(|_| anyhow::anyhow!("profile"))?;
+            assert_eq!(settings.vsync.0, mode);
+            let copy = profile::encode(settings).map_err(|_| anyhow::anyhow!("encode"))?;
+            assert_eq!(serde_json::from_slice::<Value>(&copy)?["settings"]["vsync"], value);
+            let portable = serde_json::to_value(settings.portable()?)?;
+            assert_eq!(portable["vsync"], value);
+            let mut decoded: Preferences = serde_json::from_value(portable)?;
+            assert_eq!(Settings::default().importing(&decoded)?.vsync.0, mode);
+            decoded.vsync = None;
+            assert_eq!(settings.importing(&decoded)?.vsync.0, mode);
+        }
+        assert!(profile::decode(br#"{"version":1,"settings":{"vsync":"unknown"}}"#).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn brightness_round_trips_without_overriding_local_decoder_choices() -> Result<()> {
         let current = Settings {
             video: false,

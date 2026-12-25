@@ -53,6 +53,7 @@ urg-format-simai.workspace = true
 urg-gameplay.workspace = true
 urg-library.workspace = true
 urg-logging.workspace = true
+urg-platform.workspace = true
 urg-playback.workspace = true
 urg-renderer.workspace = true
 urg-storage.workspace = true

@@ -1,8 +1,41 @@
 //! Cross-host preferences. Device-specific switches can be omitted when exporting from the other host.
 
 use serde::{Deserialize, Serialize};
+use urg_platform::graphics::VSync;
 
 use crate::choices::CHOICES;
+
+/// A vertical sync setting with the original on/off JSON representation for basic modes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "StoredSync", into = "StoredSync")]
+pub struct VerticalSync(pub VSync);
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum StoredSync {
+    Toggle(bool),
+    Mode(VSync),
+}
+
+impl From<StoredSync> for VerticalSync {
+    fn from(value: StoredSync) -> Self {
+        Self(match value {
+            StoredSync::Toggle(true) => VSync::On,
+            StoredSync::Toggle(false) => VSync::Off,
+            StoredSync::Mode(mode) => mode,
+        })
+    }
+}
+
+impl From<VerticalSync> for StoredSync {
+    fn from(value: VerticalSync) -> Self {
+        match value.0 {
+            VSync::On => Self::Toggle(true),
+            VSync::Off => Self::Toggle(false),
+            mode => Self::Mode(mode),
+        }
+    }
+}
 
 /// Portable settings for the two player hosts. Volumes are percentages. The backup header versions this schema.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -52,7 +85,7 @@ pub struct Preferences {
     pub monitor: bool,
     /// Desktop vertical synchronization.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub vsync: Option<bool>,
+    pub vsync: Option<VerticalSync>,
     /// Prefer the browser's compatibility renderer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compatibility: Option<bool>,
