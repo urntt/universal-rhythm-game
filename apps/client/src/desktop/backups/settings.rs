@@ -126,6 +126,28 @@ mod tests {
     }
 
     #[test]
+    fn restoring_preferences_never_transfers_the_selected_output_or_its_calibration() -> Result<()> {
+        let mut sender = Settings {
+            offset_ms: -30,
+            ..Settings::default()
+        };
+        sender.outputs.advance(false);
+        sender.set_output_offset(170);
+        let portable = sender.portable()?;
+        assert_eq!(portable.offset, -30);
+        let json = serde_json::to_string(&portable)?;
+        assert!(!json.contains("speakers") && !json.contains("170"));
+        let mut receiver = Settings::default();
+        receiver.outputs.advance(true);
+        receiver.set_output_offset(0);
+        let restored = receiver.importing(&portable)?;
+        assert_eq!(restored.outputs, receiver.outputs);
+        assert_eq!(restored.offset_ms, -30);
+        assert_eq!(restored.output_offset_ms(), 0);
+        Ok(())
+    }
+
+    #[test]
     fn brightness_round_trips_without_overriding_local_decoder_choices() -> Result<()> {
         let current = Settings {
             video: false,

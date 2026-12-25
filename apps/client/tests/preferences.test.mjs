@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import options from "../web/options.mjs";
+import { offsetKey, outputOffset } from "../web/offsets.mjs";
 import { portablePreferences, preferences } from "../web/settings.mjs";
 
 function read(input) {
@@ -42,4 +43,32 @@ test("desktop and web share the default brightness but keep decoder preferences 
     assert.equal(preferences({ ...local, ...portablePreferences(old) }).video, false);
     assert.equal(read({ video: 0, brightness: -0.1 }).brightness, 0);
     assert.equal(read({ video: 0 }).video, true);
+});
+
+test("output-specific corrections override the global value, including zero, but never travel in backups", () => {
+    const prefs = read({ offset: 25 });
+    assert.equal(prefs.calibrationTarget, "global");
+    const limit = options.offsetLimitMs;
+    const values = [0, 17, -limit, limit];
+    for (const [index, group] of options.calibrationTargets.slice(1).entries()) {
+        prefs.calibrationTarget = group.id;
+        assert.equal(outputOffset(prefs), 25);
+        const key = offsetKey(prefs);
+        prefs[key] = values[index];
+        assert.equal(outputOffset(read(prefs)), values[index]);
+        assert.equal(outputOffset(read({ ...prefs, [key]: null })), 25);
+        for (const invalid of [-limit - 1, limit + 1, 2.2, "3", false]) {
+            assert.equal(outputOffset(read({ ...prefs, [key]: invalid })), 25);
+        }
+    }
+    const portable = portablePreferences(prefs);
+    assert.equal(portable.offset, 25);
+    assert.equal("calibrationTarget" in portable, false);
+    assert.deepEqual(Object.keys(portable).filter((key) => key.endsWith("Offset")), []);
+    const local = read({ calibrationTarget: "speakers", speakersOffset: 0, ...portable });
+    assert.equal(outputOffset(local), 0);
+    assert.equal(outputOffset({ ...local, calibrationTarget: "wired" }), 25);
+    for (const name of ["unknown", "constructor", "__proto__", null]) {
+        assert.equal(read({ calibrationTarget: name }).calibrationTarget, "global");
+    }
 });

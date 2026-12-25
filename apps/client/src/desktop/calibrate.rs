@@ -159,14 +159,14 @@ impl Model {
         let mode = match command {
             Command::Listen => Mode::Sound,
             Command::Watch => Mode::Sight,
-            Command::Current => Mode::Preview(self.settings.offset_ms),
+            Command::Current => Mode::Preview(self.settings.output_offset_ms()),
             Command::Suggested | Command::Apply => {
                 let Some(ms) = self.calibration.result().suggested_ms else {
                     self.tell(self.t("请先完成两轮测试", "Complete both trials first."));
                     return Ok(());
                 };
                 if command == Command::Apply {
-                    self.settings.offset_ms = ms;
+                    self.settings.set_output_offset(ms);
                     self.logs.record(urg_client::diagnostics::Event::Calibrated);
                     self.tell(self.t("已采用画面校正", "Visual offset applied."));
                     return Ok(());

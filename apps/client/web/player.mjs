@@ -3,6 +3,7 @@ import { Client } from "./client.mjs";
 import { createPainter } from "./draw.mjs";
 import { Mixer } from "./media.mjs";
 import { Timeline } from "./timeline.mjs";
+import { outputOffset } from "./offsets.mjs";
 import { $, clock, el, icon, notice, report, t, tip } from "./ui.mjs";
 
 const INITIAL = { playing: false, position: 0, at: 0, rate: 1, scroll: 1, auto: true };
@@ -256,7 +257,7 @@ export class Player {
         try {
             const now = clock();
             const audible = this.mixer.audible();
-            const offset = (this.prefs.offset + (this.chartOffsetMs ?? 0)) / 1000;
+            const offset = (outputOffset(this.prefs) + (this.chartOffsetMs ?? 0)) / 1000;
             const laps = this.state.laps;
             const msg = await this.#client.call("draw", { now, audible, offset, laps, size: this.#painter.size() });
             if (revision !== this.#revision) return;

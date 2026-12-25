@@ -50,7 +50,7 @@ globalThis.Worker = class {
 const { calibration } = await import("../web/calibration.mjs");
 const find = (label) => content.children.find((node) => node.textContent?.startsWith(label));
 
-async function open(test) {
+async function open(test, prefs = { offset: 57 }) {
     calls = [];
     closed = false;
     dialog.open = true;
@@ -62,7 +62,7 @@ async function open(test) {
     globalThis.cancelAnimationFrame = () => { frame = null; };
     const events = [];
     const player = {
-        prefs: { offset: 57 },
+        prefs,
         state: { playing: true },
         control: (key) => events.push(key),
         mixer: {
@@ -127,4 +127,18 @@ test("blur, Escape and dialog close discard active samples and cancel audio", as
     assert.equal(active(), false);
     assert.deepEqual(events, ["pause", "tones", "clear", "tones", "clear"]);
     assert.equal(calls.length, 1);
+});
+
+test("current preview and Apply use the selected local output without changing the global offset", async (test) => {
+    const prefs = { offset: -45, calibrationTarget: "wired", wiredOffset: 0 };
+    const { events, step } = await open(test, prefs);
+    assert.ok(find("Calibration · Wired"));
+    assert.ok(find("Try current  0 ms"));
+    await find("Listen").onclick();
+    await step(8);
+    await find("Watch").onclick();
+    await step(8);
+    await find("Apply -32 ms").onclick();
+    assert.deepEqual(events.slice(-2), [["wiredOffset", -32], "back"]);
+    assert.equal(prefs.offset, -45);
 });

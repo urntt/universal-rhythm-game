@@ -1,5 +1,7 @@
 //! Session overrides, validated local settings and a single coalescing writer.
 
+pub mod offsets;
+
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};

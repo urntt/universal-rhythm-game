@@ -89,3 +89,33 @@ fn starting_views_are_exclusive() {
         assert!(Options::try_parse_from(["urg-player", "--calibrate", option]).is_err());
     }
 }
+
+#[test]
+fn applying_an_estimate_only_changes_the_selected_output_and_keeps_chart_correction() -> Result<()> {
+    use crate::model::Setting;
+
+    let mut model = Model::new(&Options::try_parse_from([
+        "urg-player",
+        "--demo",
+        "adx",
+        "--language",
+        "en",
+    ])?)?;
+    model.apply(Action::Adjust(Setting::Offset), false, Some(0.6))?;
+    model.apply(Action::Adjust(Setting::ChartOffset), false, Some(0.47))?;
+    model.apply(Action::Adjust(Setting::CalibrationTarget), false, None)?;
+    assert_eq!(model.visual_offset_ms(), 70);
+    model.apply(Action::Page(Page::Calibration), false, None)?;
+    simulate(&mut model.calibration, Mode::Sound, 0.05)?;
+    simulate(&mut model.calibration, Mode::Sight, 0.1)?;
+    assert_eq!(model.settings.outputs.current(), None);
+    model.apply(Action::Calibrate(Command::Apply), false, None)?;
+    assert_eq!(model.settings.outputs.current(), Some(40));
+    assert_eq!(model.settings.offset_ms, 100);
+    assert_eq!(model.library.chart_offset(), -30);
+    assert_eq!(model.visual_offset_ms(), 10);
+    model.apply(Action::Page(Page::Settings), false, None)?;
+    model.apply(Action::Adjust(Setting::CalibrationTarget), true, None)?;
+    assert_eq!(model.visual_offset_ms(), 70);
+    Ok(())
+}

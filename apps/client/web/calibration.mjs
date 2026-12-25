@@ -1,5 +1,6 @@
 import { logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
+import { calibrationTarget, offsetKey, outputOffset } from "./offsets.mjs";
 import { $, button, clock, el, panel, t, tip } from "./ui.mjs";
 
 const ms = (value) => (value > 0 ? "+" : "") + value + " ms";
@@ -33,6 +34,8 @@ export async function calibration(player, set, back) {
     let current;
     let pattern;
     let result;
+    const target = calibrationTarget(player.prefs);
+    const key = offsetKey(player.prefs);
 
     const show = (...items) => {
         panel(title(), items);
@@ -84,6 +87,7 @@ export async function calibration(player, set, back) {
             return node;
         };
         const items = [
+            caption(t("校正方案 · ", "Calibration · ") + t(target.zh, target.en)),
             caption(t(`按同样的方式跟拍。每轮 ${pattern.beats.length} 拍，前 ${pattern.warmup} 拍热身，` +
                 `之后至少跟上 ${pattern.required} 拍。正值表示偏晚，MAD 表示离散程度。`,
                 `Tap the same way in both trials. Match at least ${pattern.required} of ${count} beats after ` +
@@ -96,7 +100,7 @@ export async function calibration(player, set, back) {
         status.setAttribute("role", "status");
         if (message) items.push(status);
         if (result.unsteady) items.push(caption(t("跟拍波动较大，建议重试。", "High scatter. Try again.")));
-        const value = player.prefs.offset;
+        const value = outputOffset(player.prefs);
         const preview = (label, offset) => button(label + "  " + ms(offset), () => start("preview", offset), "play");
         items.push(preview(t("试听当前值", "Try current"), value));
         if (estimate != null) {
@@ -104,7 +108,7 @@ export async function calibration(player, set, back) {
             items.push(caption(t("仅估算画面相对声音的校正量，不能测出硬件延迟。",
                 "Estimates the visual offset relative to sound. Hardware latency is unknown.")));
             items.push(button(t("应用建议值 ", "Apply ") + ms(estimate), () => {
-                set("offset", estimate);
+                set(key, estimate);
                 logEvent("calibrated");
                 mixer();
             }, "", "primary"));

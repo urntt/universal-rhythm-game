@@ -2,7 +2,36 @@
 
 use std::sync::LazyLock;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+
+/// Which local visual calibration to use with the current audio output.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum OutputGroup {
+    /// The shared fallback for any unconfigured group.
+    #[default]
+    Global,
+    /// Built-in or external speakers.
+    Speakers,
+    /// Wired headphones.
+    Wired,
+    /// Bluetooth headphones.
+    Bluetooth,
+    /// An external audio interface.
+    Interface,
+}
+
+/// A named calibration target, presented in the same order on desktop and web.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalibrationTarget {
+    /// Stable key independent of the selected language.
+    pub id: OutputGroup,
+    /// Simplified Chinese name.
+    pub zh: String,
+    /// English name.
+    pub en: String,
+}
 
 /// Application limits, independent of platform storage and user preferences.
 #[derive(Debug, Deserialize)]
@@ -14,6 +43,8 @@ pub struct Choices {
     pub fps: Vec<u32>,
     /// Largest absolute presentation offset in milliseconds.
     pub offset_limit_ms: i32,
+    /// Selectable output profiles. Picking one never changes the system output.
+    pub calibration_targets: Vec<CalibrationTarget>,
     /// Default percentage opacity of the background image or movie.
     pub background_percent: u8,
     /// Combined chart and attachment limit in MiB.
@@ -47,6 +78,15 @@ mod tests {
         assert!(CHOICES.fps.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(CHOICES.max_open_bytes() > 0);
         assert!(CHOICES.offset_limit_ms > 0);
+        use OutputGroup::*;
+        let groups: Vec<_> = CHOICES.calibration_targets.iter().map(|t| t.id).collect();
+        assert_eq!(groups, [Global, Speakers, Wired, Bluetooth, Interface]);
+        assert!(
+            CHOICES
+                .calibration_targets
+                .iter()
+                .all(|t| !t.zh.is_empty() && !t.en.is_empty())
+        );
         assert!(CHOICES.background_percent <= 100);
         assert!(
             CHOICES

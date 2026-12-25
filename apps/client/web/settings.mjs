@@ -3,13 +3,14 @@ import { $, act, button, choice, el, format, notice, panel, row, slider, t, togg
 import options from "./options.mjs";
 import * as db from "./database.mjs";
 import { calibration } from "./calibration.mjs";
+import { excludeOutputs, offsetKey, outputOffset, readOffsets } from "./offsets.mjs";
 import { diagnostics } from "./diagnostics.mjs";
 
 const KEY = "urg.preferences.1";
 const defaults = {
     lang: navigator.language.startsWith("zh") ? "zh-CN" : "en",
     theme: "dark", strategy: "best_effort", rate: 1, scroll: 1, unit: "seconds",
-    music: 75, hits: 28, guide: 0, pitch: true, offset: 0, brightness: options.backgroundPercent,
+    music: 75, hits: 28, guide: 0, pitch: true, ...readOffsets(), brightness: options.backgroundPercent,
     auto: true, effects: true, contacts: true, hud: true, wave: true, density: true,
     fps: 0, monitor: false, compatibility: false, hide: true, video: true,
 };
@@ -31,9 +32,7 @@ export function preferences(saved) {
             if (!options.rates.includes(result[key])) result[key] = defaults[key];
         }
         if (!options.fps.includes(result.fps)) result.fps = defaults.fps;
-        if (!Number.isInteger(result.offset) || Math.abs(result.offset) > options.offsetLimitMs) {
-            result.offset = defaults.offset;
-        }
+        Object.assign(result, readOffsets(saved));
         if (!["measures", "frames", "beats", "seconds"].includes(result.unit)) result.unit = "seconds";
     } catch {
         notice(t("本次使用默认设置", "Using default settings for this session."));
@@ -41,10 +40,11 @@ export function preferences(saved) {
     return result;
 }
 
-// The local decoder switch belongs to the device. Keep it out of the portable schema.
+// The decoder and output-specific calibrations belong to this device. The general offset remains portable.
 export function portablePreferences(saved) {
     const result = preferences(saved);
     delete result.video;
+    excludeOutputs(result);
     return result;
 }
 
@@ -138,22 +138,41 @@ export function panels(player, library, refresh, offline, backups) {
         const total = el("p", undefined, "hint");
         let adjustment = player.chartOffsetMs;
         const sum = () => {
-            const ms = prefs.offset + adjustment;
+            const ms = outputOffset(prefs) + adjustment;
             const level = $("chart").selectedOptions[0]?.textContent ?? info.id;
             total.textContent = level + t(" · 合计 ", " · Total ") + (ms > 0 ? "+" : "") + ms + " ms";
         };
+        const output = el("div", undefined, "output-offset");
+        const updateOutput = () => {
+            const key = offsetKey(prefs);
+            const inherit = button(t("沿用全局", "Use global") + " (" + prefs.offset + " ms)", () => {
+                set(key, null);
+                updateOutput();
+                output.querySelector("input").focus();
+            }, "back");
+            inherit.disabled = prefs[key] == null;
+            output.replaceChildren(slider(t("画面校正", "Visual offset"), outputOffset(prefs), (n) => {
+                set(key, n);
+                inherit.disabled = false;
+                if (Number.isInteger(adjustment)) sum();
+            }, -limit, limit, " ms"));
+            if (key !== "offset") output.append(inherit);
+            if (Number.isInteger(adjustment)) sum();
+        };
+        updateOutput();
+        const targets = options.calibrationTargets.map(({ id, zh, en }) => [id, t(zh, en)]);
         const controls = [
             range(t("音乐", "Music"), "music"),
             range(t("打击音", "Hit sounds"), "hits"),
             range(t("正解音", "Timing guide"), "guide"),
             check(t("变速保调", "Preserve pitch"), "pitch"),
-            slider(t("画面校正", "Visual offset"), prefs.offset, (n) => {
-                set("offset", n);
-                if (Number.isInteger(adjustment)) sum();
-            }, -limit, limit, " ms"),
+            choice(t("校正方案", "Calibration"), targets, prefs.calibrationTarget, (id) => {
+                set("calibrationTarget", id);
+                updateOutput();
+            }),
+            output,
         ];
         if (Number.isInteger(adjustment)) {
-            sum();
             const chart = slider(t("本谱画面", "This chart"), adjustment, (n) => {
                 adjustment = n;
                 sum();
@@ -168,7 +187,8 @@ export function panels(player, library, refresh, offline, backups) {
             }
         }
         controls.push(
-            el("p", t("画面看起来偏晚时，调大画面校正。", "Increase the offset if notes appear late."), "hint"),
+            el("p", t("画面偏晚时调大校正。切换方案不更改声音输出。",
+                "Increase the offset if notes appear late. Profiles leave audio routing unchanged."), "hint"),
             button(t("音画校准", "Timing calibration"), () => calibration(player, set, audio), "pulse"),
         );
         panel(t("音量和同步", "Mixer & sync"), controls);

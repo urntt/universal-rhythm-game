@@ -324,6 +324,37 @@ fn backup_shortcut_and_focus_loss_do_not_leave_restore_armed() -> Result<()> {
 }
 
 #[test]
+fn keyboard_switches_calibration_targets_and_reveals_device_reset_on_small_windows() -> Result<()> {
+    let mut app = settings()?;
+    app.ui.focus = Some(Action::Adjust(Setting::CalibrationTarget));
+    app.ui.render(&mut app.model, SMALL)?;
+    let reset = Action::ResetOutputOffset;
+    control(&app, Action::Adjust(Setting::CalibrationTarget))?;
+    app.key(KeyCode::ArrowLeft, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.model.output_group_name(), "Interface");
+    app.key(KeyCode::Tab, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.ui.focus, Some(Action::Adjust(Setting::Offset)));
+    assert!(control(&app, reset).is_err());
+    app.key(KeyCode::ArrowRight, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.model.settings.outputs.current(), Some(5));
+    assert_eq!(app.model.settings.offset_ms, 0);
+    app.key(KeyCode::Tab, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.ui.focus, Some(reset));
+    let hit = control(&app, reset)?;
+    assert!(hit.area.x > control(&app, Action::Adjust(Setting::Offset))?.area.right());
+    app.key(KeyCode::Enter, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.model.settings.outputs.current(), None);
+    assert_eq!(app.model.visual_offset_ms(), 0);
+    assert!(control(&app, reset).is_err());
+    Ok(())
+}
+
+#[test]
 fn chart_slider_defers_the_edit_until_release_and_drops_cancelled_input() -> Result<()> {
     let action = Action::Adjust(Setting::ChartOffset);
     let mut blank = settings()?;

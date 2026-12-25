@@ -4,7 +4,7 @@ use urg_audio::speed::Pitch as PitchMode;
 
 use super::*;
 use crate::Language as LanguageCode;
-use urg_client::choices::CHOICES;
+use urg_client::choices::{CHOICES, OutputGroup};
 
 impl Ui {
     pub(super) fn settings(&mut self, model: &mut Model, area: Rect) {
@@ -90,6 +90,7 @@ impl Ui {
             (Music, model.t("音乐", "Music")),
             (Hits, model.t("打击音", "Hit sounds")),
             (Guide, model.t("正解音", "Timing guide")),
+            (CalibrationTarget, model.t("校正方案", "Calibration")),
             (Offset, model.t("画面偏移", "Visual offset")),
             (ChartOffset, model.t("本谱画面", "This chart")),
             (FrameRate, model.t("帧率上限", "Frame limit")),
@@ -130,6 +131,8 @@ impl Ui {
                 self.offscreen(Action::Adjust(setting), r, top, area.bottom() - 6.0);
                 if setting == ChartOffset {
                     self.offscreen(Action::ResetChartOffset, r, top, area.bottom() - 6.0);
+                } else if setting == Offset && model.settings.outputs.current().is_some() {
+                    self.offscreen(Action::ResetOutputOffset, r, top, area.bottom() - 6.0);
                 }
             }
         }
@@ -189,8 +192,9 @@ impl Ui {
             Music => number(s.controls.music),
             Hits => number(s.controls.hits),
             Guide => number(s.controls.guide),
+            CalibrationTarget => (model.output_group_name().to_owned(), None),
             Offset | ChartOffset => {
-                let ms = if key == Offset { s.offset_ms } else { chart_ms };
+                let ms = if key == Offset { s.output_offset_ms() } else { chart_ms };
                 let limit = CHOICES.offset_limit_ms;
                 (format!("{ms:+} ms"), Some((ms + limit) as f32 / (2 * limit) as f32))
             }
@@ -219,8 +223,24 @@ impl Ui {
         };
         self.scene.panel(r, 10.0, Paint::hex(c.surface));
         let title = Rect::new(r.x + 14.0, r.y, 115.0, r.h);
-        if key == ChartOffset {
-            let total = format!("{} {:+} ms", model.t("合计", "Total"), s.offset_ms + chart_ms);
+        let output = key == Offset && s.outputs.group != OutputGroup::Global;
+        let detail = if key == ChartOffset {
+            Some(format!(
+                "{} {:+} ms",
+                model.t("合计", "Total"),
+                s.output_offset_ms() + chart_ms
+            ))
+        } else if output {
+            Some(if s.outputs.current().is_some() {
+                model.t("独立校正", "Override").to_owned()
+            } else {
+                model.t("沿用全局", "From global").to_owned()
+            })
+        } else {
+            None
+        };
+        let resettable = detail.is_some();
+        if let Some(detail) = detail {
             self.scene
                 .label(Rect { h: r.h * 0.5, ..title }, name, 14.0, c.text, 550, Align::Left);
             self.scene.label(
@@ -229,7 +249,7 @@ impl Ui {
                     h: r.h * 0.5,
                     ..title
                 },
-                total,
+                detail,
                 11.0,
                 c.muted,
                 500,
@@ -240,12 +260,8 @@ impl Ui {
         }
         let action = Action::Adjust(key);
         if let Some(progress) = slider {
-            let left = if key == ChartOffset && r.w < 340.0 {
-                109.0
-            } else {
-                126.0
-            };
-            let right = if key == ChartOffset { 110.0 } else { 82.0 };
+            let left = if resettable && r.w < 340.0 { 109.0 } else { 126.0 };
+            let right = if resettable { 110.0 } else { 82.0 };
             let rect = Rect::new(r.x + left, r.y, r.w - left - right, r.h);
             let label = Rect::new(rect.right() + 6.0, r.y, 62.0, r.h);
             self.scene.label(label, value, 13.0, c.text, 500, Align::Right);
@@ -256,9 +272,14 @@ impl Ui {
                 .line((rect.x, r.cy()), (x, r.cy()), 4.0, Paint::hex(c.accent));
             self.scene.disc(x, r.cy(), 6.0, Paint::hex(c.accent));
             self.bind(rect, action);
-            if key == ChartOffset {
+            if key == ChartOffset || output && s.outputs.current().is_some() {
                 let reset = Rect::new(r.right() - 38.0, r.y, 36.0, r.h);
-                self.symbol(reset, Icon::Clear, c.muted, Action::ResetChartOffset);
+                let action = if key == ChartOffset {
+                    Action::ResetChartOffset
+                } else {
+                    Action::ResetOutputOffset
+                };
+                self.symbol(reset, Icon::Clear, c.muted, action);
             }
         } else {
             self.scene

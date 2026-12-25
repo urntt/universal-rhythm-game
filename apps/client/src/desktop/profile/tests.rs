@@ -291,3 +291,65 @@ fn safe_mode_isolates_preference_edits_and_can_test_individual_features() -> Res
     assert_eq!(Model::load(&options(root, &[])?)?.settings, original);
     Ok(())
 }
+
+#[test]
+fn output_groups_keep_explicit_zero_and_inherit_global_only_after_reset() -> Result<()> {
+    use urg_client::choices::{CHOICES, OutputGroup};
+
+    let root = tempdir()?;
+    let opts = options(root.path(), &["--language", "en"])?;
+    let mut model = Model::load(&opts)?;
+    assert_eq!(model.settings.outputs.group, OutputGroup::Global);
+    let adjust = Action::Adjust(Setting::Offset);
+    model.apply(adjust, false, Some(0.45))?;
+    let base = model.settings.offset_ms;
+    assert_eq!(base, -50);
+    for (target, at) in CHOICES.calibration_targets.iter().skip(1).zip([0.5, 0.4, 0.75, 1.0]) {
+        adjusted(&mut model, Setting::CalibrationTarget)?;
+        assert_eq!(model.output_group_name(), target.en);
+        assert_eq!(model.settings.outputs.current(), None);
+        assert_eq!(model.visual_offset_ms(), base);
+        model.apply(adjust, false, Some(at))?;
+        assert_eq!(model.settings.offset_ms, base);
+        assert_eq!(model.settings.outputs.current(), Some(crate::model::offset_at(at)));
+    }
+    model.profile.flush().unwrap();
+    let mut next = Model::load(&opts)?;
+    assert_eq!(next.settings.outputs, model.settings.outputs);
+    for expected in [500, 250, -100, 0] {
+        assert_eq!(next.visual_offset_ms(), expected);
+        next.apply(Action::Adjust(Setting::CalibrationTarget), true, None)?;
+    }
+    assert_eq!(next.visual_offset_ms(), base);
+    next.apply(Action::ResetOutputOffset, false, None)?;
+    assert_eq!(next.visual_offset_ms(), base);
+    next.apply(adjust, false, Some(0.54))?;
+    adjusted(&mut next, Setting::CalibrationTarget)?;
+    assert_eq!(next.visual_offset_ms(), 0);
+    next.apply(Action::ResetOutputOffset, false, None)?;
+    assert_eq!(next.visual_offset_ms(), 40);
+    next.profile.flush().unwrap();
+    assert_eq!(Model::load(&opts)?.visual_offset_ms(), 40);
+    Ok(())
+}
+
+#[test]
+fn old_and_out_of_range_output_settings_are_distinguished() {
+    let before = Settings::default();
+    let packed = encode(before).unwrap();
+    assert!(!String::from_utf8_lossy(&packed).contains("outputs"));
+    assert_eq!(decode(&packed), Ok(before));
+    for malformed in [
+        serde_json::json!({"group":"unknown"}),
+        serde_json::json!({"speakers":-501}),
+        serde_json::json!({"interface":i32::MIN}),
+        serde_json::json!({"wired":1.5}),
+    ] {
+        let mut raw: serde_json::Value = serde_json::from_slice(&packed).unwrap();
+        raw["settings"]["outputs"] = malformed;
+        assert!(matches!(
+            decode(&serde_json::to_vec(&raw).unwrap()),
+            Err(Issue::Invalid)
+        ));
+    }
+}

@@ -79,7 +79,9 @@ async function backupChecks(library, saved, id) {
         const preview = await flow.preview(all);
         check(preview.matched === 2 && preview.bookmarks === 1 && preview.originals === 3, "Preview finds delta");
         await rejects(() => flow.restore(index, report), "Unreviewed selection refused");
-        await db.saveSettings({}, { rate: 2, video: false, brightness: 0 });
+        await db.saveSettings({}, {
+            rate: 2, video: false, brightness: 0, calibrationTarget: "wired", wiredOffset: 0, bluetoothOffset: -75,
+        });
         await rejects(() => flow.restore(all, report), "Concurrent preference change blocks combined restore");
         const local = await db.snapshot();
         check(local.entries.find((e) => e.card.id === saved.card.id).marks[id].length === 3,
@@ -97,6 +99,10 @@ async function backupChecks(library, saved, id) {
         check(applied.prefs.rate === 1 && applied.missing === 0, "Increments inherit unselected categories");
         check(applied.prefs.video === false && applied.prefs.brightness > 0,
             "Restore keeps the local video switch and imports brightness");
+        const stored = (await db.settings()).data;
+        check(applied.prefs.calibrationTarget === "wired" && stored.wiredOffset === 0 && stored.bluetoothOffset === -75,
+            "Preference restore keeps the local output selection and explicit zero");
+        await db.saveSettings({}, { calibrationTarget: "global" });
     } finally {
         flow.close();
     }

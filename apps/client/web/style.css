@@ -368,7 +368,10 @@ dialog h2 { font-size: 18px; }
 #panelContent > * { min-width: 0; }
 #panelContent .row { gap: 12px; min-height: 40px; justify-content: space-between; flex-wrap: wrap; }
 #panelContent .hint { font-size: 13px; margin-block: 5px; }
-#panelContent .row + .row { border-top: 1px solid var(--line); padding-top: 8px; }
+#panelContent .output-offset { display: grid; gap: 6px; }
+#panelContent .row + .row,
+#panelContent .output-offset,
+#panelContent .output-offset + .row { border-top: 1px solid var(--line); padding-top: 8px; }
 #panelContent .row input[type=range] { flex: 1; min-width: 72px; }
 #panelContent .row output { min-width: 44px; text-align: end; }
 #panelContent .row:has(input[type=checkbox]) { flex-wrap: nowrap; min-height: 44px; }

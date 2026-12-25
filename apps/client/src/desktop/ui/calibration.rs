@@ -16,7 +16,15 @@ impl Ui {
         self.symbol(back, Icon::Left, c.text, Action::Page(Page::Settings));
         self.scene.label(
             Rect::new(left + 46.0, top, width - 125.0, 36.0),
-            model.t("音画校准", "AV calibration"),
+            if width < 430.0 {
+                format!("{} · {}", model.t("校准", "Sync"), model.output_group_name())
+            } else {
+                format!(
+                    "{}   ·   {}",
+                    model.t("音画校准", "AV calibration"),
+                    model.output_group_name()
+                )
+            },
             if width < 385.0 { 17.0 } else { 23.0 },
             c.text,
             800,
@@ -40,7 +48,7 @@ impl Ui {
         }
         let result = model.calibration.result();
         let suggested = result.suggested_ms;
-        let current = model.settings.offset_ms;
+        let current = model.settings.output_offset_ms();
         let compact = area.h < 400.0;
         let intro = if compact { 0.0 } else { 74.0 };
         if !compact {

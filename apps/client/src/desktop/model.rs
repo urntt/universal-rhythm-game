@@ -24,6 +24,7 @@ use crate::diagnostics::{Command as Log, Viewer};
 use crate::gpu::{Backend, Selection};
 use crate::library::{Command as Browse, Event as LibraryEvent, Library};
 use crate::profile::Profile;
+use crate::profile::offsets::OutputOffsets;
 use crate::song::{Input, Song, sample_cover};
 use crate::{Field, Language, Options, Sample};
 
@@ -47,6 +48,7 @@ pub enum Setting {
     Music,
     Hits,
     Guide,
+    CalibrationTarget,
     Offset,
     ChartOffset,
     FrameRate,
@@ -91,6 +93,7 @@ pub enum Action {
     Fullscreen,
     Adjust(Setting),
     ResetChartOffset,
+    ResetOutputOffset,
 }
 
 pub fn offset_at(fraction: f64) -> i32 {
@@ -112,6 +115,8 @@ pub struct Settings {
     pub light: bool,
     pub controls: Controls,
     pub offset_ms: i32,
+    #[serde(skip_serializing_if = "OutputOffsets::is_default")]
+    pub outputs: OutputOffsets,
     pub auto: bool,
     pub hud: bool,
     pub video: bool,
@@ -141,6 +146,7 @@ impl Default for Settings {
             light: false,
             controls: Controls::default(),
             offset_ms: 0,
+            outputs: OutputOffsets::default(),
             auto: true,
             hud: true,
             video: true,
@@ -179,6 +185,7 @@ impl Settings {
             .all(|gain| (0.0..=1.0).contains(&gain))
             && matches!(controls.pitch, Pitch::Keep | Pitch::FollowSpeed)
             && (-CHOICES.offset_limit_ms..=CHOICES.offset_limit_ms).contains(&self.offset_ms)
+            && self.outputs.valid()
             && (0.0..=100.0).contains(&self.brightness)
             && self.unit < UNITS.len()
             && CHOICES.rates.contains(&self.rate)
@@ -751,6 +758,10 @@ impl Model {
                 return Ok(());
             }
             Action::ResetChartOffset => return self.set_chart_offset(0),
+            Action::ResetOutputOffset => {
+                self.settings.outputs.reset();
+                return Ok(());
+            }
             Action::Adjust(key) => {
                 self.adjust(key, reverse, fraction)?;
                 if !matches!(
@@ -937,7 +948,7 @@ impl Model {
     }
 
     pub fn visual_offset_ms(&self) -> i32 {
-        self.settings.offset_ms + self.library.chart_offset()
+        self.settings.output_offset_ms() + self.library.chart_offset()
     }
 
     fn set_chart_offset(&mut self, ms: i32) -> Result<()> {
@@ -980,10 +991,11 @@ impl Model {
             Setting::Music => s.controls.music = volume(s.controls.music),
             Setting::Hits => s.controls.hits = volume(s.controls.hits),
             Setting::Guide => s.controls.guide = volume(s.controls.guide),
+            Setting::CalibrationTarget => s.outputs.advance(reverse),
             Setting::Offset | Setting::ChartOffset => {
                 let limit = CHOICES.offset_limit_ms;
                 let current = if key == Setting::Offset {
-                    s.offset_ms
+                    s.output_offset_ms()
                 } else {
                     self.library.chart_offset()
                 };
@@ -994,7 +1006,7 @@ impl Model {
                 if key == Setting::ChartOffset {
                     return self.set_chart_offset(value);
                 }
-                s.offset_ms = value;
+                s.set_output_offset(value);
             }
             Setting::FrameRate => s.fps = next(&CHOICES.fps, s.fps, reverse),
             Setting::Vsync => {
