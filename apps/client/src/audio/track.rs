@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::Decoder;
+use symphonia::core::codecs::{CODEC_TYPE_AAC, Decoder};
 use symphonia::core::errors::Error;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
@@ -90,7 +90,13 @@ impl Stream {
         let ts = self.base.calc_timestamp(Time::from(time)).saturating_add(self.start);
         self.source
             .seek(SeekMode::Accurate, SeekTo::TimeStamp { ts, track_id: self.id })?;
-        self.decoder.reset();
+        if self.decoder.codec_params().codec == CODEC_TYPE_AAC {
+            // Symphonia 0.5 resets the overlap buffers but keeps the AAC noise
+            // generator's state. A seek must not inherit noise from an unrelated section.
+            self.decoder = symphonia::default::get_codecs().make(self.decoder.codec_params(), &Default::default())?;
+        } else {
+            self.decoder.reset();
+        }
         #[cfg(test)]
         {
             self.work.seeks += 1;

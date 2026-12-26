@@ -66,6 +66,45 @@ fn a_validated_song_waits_for_the_first_in_range_sample_to_decode_its_playback_w
 }
 
 #[test]
+fn aac_noise_substitution_restarts_on_repeated_seeks_and_cache_eviction() -> Result<()> {
+    // One synthetic 44.1 kHz mono ADTS frame. The AAC-LC single channel element
+    // uses gain 172 and one long-window band with the noise codebook (13),
+    // neutral energy delta, no pulse, TNS or gain control, then ID_END.
+    const FRAME: [u8; 14] = [
+        0xff, 0xf1, 0x50, 0x40, 0x01, 0xdf, 0xfc, 0x01, 0x58, 0x00, 0xb4, 0x30, 0x01, 0xc0,
+    ];
+    let data: Arc<[u8]> = FRAME.repeat(512).into();
+    let segment = |track: &mut Track, at: f64| -> Result<Vec<Stereo>> {
+        let first = (at * f64::from(track.rate().get())) as usize;
+        let window = track.window(at, 0.0..f64::INFINITY)?;
+        let offset = first - window.first;
+        Ok(window.frames[offset..offset + 4096].to_vec())
+    };
+    let one_chunk = 2 * 44_100 * size_of::<Stereo>();
+    for mut track in [Track::open(data.clone())?, Track::cached(data, one_chunk)?] {
+        let intro = segment(&mut track, 0.0)?;
+        let middle = segment(&mut track, 4.5)?;
+        assert!(middle.iter().any(|frame| frame[0].abs() > 0.001));
+        for away in [8.5, 2.375, 9.0] {
+            segment(&mut track, away)?;
+            let repeated = segment(&mut track, 4.5)?;
+            let error = middle
+                .iter()
+                .zip(&repeated)
+                .map(|(a, b)| (a[0] - b[0]).abs())
+                .fold(0.0, f32::max);
+            assert!(
+                error < 1e-6,
+                "after {away} s, {:?} changed by {error}",
+                track.strategy()
+            );
+        }
+        assert_eq!(segment(&mut track, 0.0)?, intro);
+    }
+    Ok(())
+}
+
+#[test]
 fn streaming_keeps_short_loops_in_the_window_but_long_loops_still_slide() -> Result<()> {
     let source = unary()?;
     let mut reference = Track::open(source.clone())?;
