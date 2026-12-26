@@ -68,18 +68,19 @@ async function open(test, prefs = { offset: 57 }) {
     const player = {
         prefs,
         suspend: () => events.push("pause"),
-        mixer: {
+        mixer: Object.assign(new EventTarget(), {
             async calibration(beats, signal) {
                 events.push("tones");
                 signal.addEventListener("abort", () => events.push("clear"));
                 const start = current;
                 return () => current - start;
             },
-        },
+        }),
     };
     await calibration(player, (...change) => events.push(change), () => events.push("back"));
     return {
         events,
+        reroute() { player.mixer.dispatchEvent(new Event("sinkchange")); },
         step(seconds) { current += seconds; return frame(); },
         active() { return Boolean(frame); },
     };
@@ -200,4 +201,95 @@ test("holding Escape stops only the preview and returns to its button even when 
     }
     assert.equal(escape(false), true);
     assert.deepEqual(events, ["pause", "tones", "clear", "tones", "clear", "tones", "clear"]);
+});
+
+test("changing outputs revokes the old estimate and keeps the completed sight trial", async (test) => {
+    const { events, reroute, step } = await open(test);
+    await find("Listen").onclick();
+    await step(8);
+    await find("Watch").onclick();
+    await step(8);
+    const old = find("Apply");
+    const preview = find("Try estimate");
+    assert.ok(old);
+    reroute();
+    assert.ok(find("Output changed"));
+    assert.equal(find("Apply"), undefined);
+    assert.equal(find("Try estimate"), undefined);
+    assert.equal(document.activeElement, find("Listen"));
+    assert.match(find("Listen").children.at(-1).textContent, /Start/);
+    assert.match(find("Watch").children.at(-1).textContent, /MAD/);
+    await old.onclick();
+    await preview.onclick();
+    assert.deepEqual(events, ["pause", "tones", "clear"]);
+    await find("Listen").onclick();
+    await step(8);
+    assert.ok(find("Apply"));
+    assert.equal(find("Output changed"), undefined);
+    assert.deepEqual(calls.at(-1).sight, calls[2].sight);
+    await find("Apply").onclick();
+    panel("Settings", []);
+    reroute();
+    assert.equal(nodes.panelTitle.textContent, "Settings");
+    assert.deepEqual(events.slice(-2), [["offset", -32], "back"]);
+});
+
+test("a late score cannot reopen the page while its close event is pending", async (test) => {
+    const { active, events, reroute, step } = await open(test);
+    await find("Listen").onclick();
+    await step(8);
+    await find("Watch").onclick();
+    const pending = step(8);
+    dialog.open = false;
+    reroute();
+    await pending;
+    assert.ok(!dialog.open);
+    dialog.dispatchEvent(new Event("close"));
+    assert.ok(closed);
+    assert.ok(!active());
+    assert.deepEqual(events, ["pause", "tones", "clear"]);
+});
+
+test("an output change during a pending sight score cannot revive the old sound", async (test) => {
+    const { active, reroute, step } = await open(test);
+    await find("Listen").onclick();
+    await step(8);
+    await find("Watch").onclick();
+    await step(0.125);
+    const pending = step(8);
+    reroute();
+    await pending;
+    assert.ok(!active());
+    assert.equal(find("Apply"), undefined);
+    assert.match(find("Watch").children.at(-1).textContent, /MAD/);
+    assert.ok(find("Output changed"));
+    await find("Listen").onclick();
+    await step(8);
+    assert.deepEqual(calls.at(-1).sight.frames, [0.125]);
+    assert.ok(find("Apply"));
+});
+
+test("an output change stops the tones but leaves a silent trial running", async (test) => {
+    const { active, events, reroute, step } = await open(test);
+    await find("Listen").onclick();
+    await step(8);
+    await find("Watch").onclick();
+    reroute();
+    assert.ok(active());
+    await step(8);
+    assert.ok(!active());
+    assert.equal(calls.at(-1).sound, undefined);
+    assert.equal(find("Apply"), undefined);
+    await find("Listen").onclick();
+    await step(8);
+    await find("Try estimate").onclick();
+    assert.ok(active());
+    reroute();
+    assert.ok(!active());
+    assert.equal(find("Apply"), undefined);
+    assert.ok(find("Output changed"));
+    assert.deepEqual(events, ["pause", "tones", "clear", "tones", "clear", "tones", "clear"]);
+    dialog.close();
+    reroute();
+    assert.ok(!dialog.open);
 });

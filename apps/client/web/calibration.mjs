@@ -33,6 +33,7 @@ export async function calibration(player, set, back) {
     const caption = (message) => el("p", message, "hint");
     let current;
     let source;
+    let repeatSound = false;
     let pattern;
     let result;
     const target = calibrationTarget(player.prefs);
@@ -59,8 +60,20 @@ export async function calibration(player, set, back) {
     const cancel = () => {
         if (!current) return;
         finish();
-        home(t("本轮已取消，之前的结果保留。", "Trial cancelled. Previous results kept."));
+        home(repeatSound ? "" : t("本轮已取消，之前的结果保留。", "Trial cancelled. Previous results kept."));
     };
+    player.mixer.addEventListener("sinkchange", () => {
+        if (!dialog.open || (!trials.sound && (!current || source === "sight"))) return;
+        // Sound and its estimate belong to the previous output. Sight records
+        // only frame and input times, so even an active silent trial can finish.
+        repeatSound = true;
+        delete trials.sound;
+        result = { sight: result.sight };
+        if (current && source === "sight") return;
+        finish();
+        source = "sound";
+        home();
+    }, { signal });
     window.addEventListener("hashchange", () => dialog.close(), { signal });
     window.addEventListener("pagehide", cancel, { signal });
     window.addEventListener("blur", cancel, { signal });
@@ -82,10 +95,17 @@ export async function calibration(player, set, back) {
     }, { signal });
 
     function home(message) {
+        if (!dialog.open || signal.aborted) return;
+        if (repeatSound && !message) {
+            message = t("声音输出已更换，请重测声音。", "Output changed. Repeat the sound trial.");
+        }
         const count = pattern.beats.length - pattern.warmup;
+        const assessment = result;
+        const available = () => dialog.open && !signal.aborted && !current && assessment === result;
         let restore;
         const action = (kind, label, icon, offset) => {
-            const node = button(label, () => start(kind, offset), icon, offset == null ? "trial" : "");
+            const run = () => available() && start(kind, offset);
+            const node = button(label, run, icon, offset == null ? "trial" : "");
             if (kind === source) restore = node;
             return node;
         };
@@ -107,7 +127,7 @@ export async function calibration(player, set, back) {
             choice("sound", t("听节拍", "Listen"), "volume"),
             choice("sight", t("看过线", "Watch"), "pulse"),
         ];
-        const estimate = result.suggestedMs;
+        const estimate = assessment.suggestedMs;
         if (result.unsteady) items.push(caption(t("跟拍波动较大，建议重试。", "High scatter. Try again.")));
         const value = outputOffset(player.prefs);
         items.push(action("current", t("试听当前值", "Try current") + "  " + ms(value), "play", value));
@@ -116,6 +136,7 @@ export async function calibration(player, set, back) {
             items.push(caption(t("仅估算画面相对声音的校正量，不能测出硬件延迟。",
                 "Estimates the visual offset relative to sound. Hardware latency is unknown.")));
             items.push(button(t("应用建议值 ", "Apply ") + ms(estimate), () => {
+                if (!available()) return;
                 set(key, estimate);
                 logEvent("calibrated");
                 mixer();
@@ -140,7 +161,6 @@ export async function calibration(player, set, back) {
     }
 
     async function start(kind, offset) {
-        if (current || signal.aborted) return;
         const run = current = new AbortController();
         source = kind;
         const preview = offset != null;
@@ -207,10 +227,17 @@ export async function calibration(player, set, back) {
                     if (at >= pattern.duration) {
                         if (!preview) {
                             const next = { ...trials, [kind]: trial };
-                            const reply = await client.call("calibrate", next);
+                            let reply = await client.call("calibrate", next);
                             if (run.signal.aborted) return;
+                            // The worker may have combined the new sight taps with
+                            // sound from a route that disappeared while scoring.
+                            if (kind === "sight" && next.sound && !trials.sound) {
+                                reply = await client.call("calibrate", { sight: trial });
+                                if (run.signal.aborted) return;
+                            }
                             trials[kind] = trial;
                             result = reply.result;
+                            if (kind === "sound") repeatSound = false;
                         }
                         finish();
                         const short = !preview && (result[kind]?.count ?? 0) < pattern.required;

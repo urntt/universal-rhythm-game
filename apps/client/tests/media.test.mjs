@@ -1294,9 +1294,12 @@ test("an external media pause is distinct from a seek, natural end, failure or m
 test("a route change invalidates a calibration even when the context remains running", async (test) => {
     const audio = calibrationAudio(test);
     const mixer = new Mixer(prefs);
+    let changes = 0;
+    mixer.addEventListener("sinkchange", () => ++changes);
     const trial = new AbortController();
     const elapsed = await mixer.calibration([1, 2], trial.signal);
     audio.onsinkchange?.();
+    assert.equal(changes, 1);
     assert.ok(tones.every(({ source }) => source.stopAt === undefined));
     assert.throws(elapsed, /interrupted/);
     trial.abort();

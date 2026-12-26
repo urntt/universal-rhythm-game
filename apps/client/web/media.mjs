@@ -88,7 +88,7 @@ function bufferedSeconds(ranges, at) {
 }
 
 // Keep a short lookahead in output time. Re-seeking or changing rate cancels already queued tones.
-export class Mixer {
+export class Mixer extends EventTarget {
     #audio;
     #primed = new Map();
     #toneFailure = false;
@@ -119,6 +119,7 @@ export class Mixer {
     #onInterrupt;
 
     constructor(prefs, onInterrupt) {
+        super();
         this.prefs = prefs;
         this.#onInterrupt = onInterrupt;
         this.volume();
@@ -165,7 +166,9 @@ export class Mixer {
         };
         // Use only the output events exposed by this browser. No device enumeration or input permission.
         audio.onsinkchange = () => {
-            if (audio === this.#audio) this.#interrupt();
+            if (audio !== this.#audio) return;
+            this.#interrupt();
+            this.dispatchEvent(new Event("sinkchange"));
         };
         return audio;
     }
