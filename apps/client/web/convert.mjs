@@ -25,9 +25,16 @@ let result;
 let extracted;
 let busy;
 let failure;
+let returnFocus;
+
+export function rememberPreview(file, trigger) {
+    // A result is immutable until it is invalidated. Identical labels and
+    // chart IDs can occur in both playfields of the same timing report.
+    returnFocus = file === result?.file && trigger === document.activeElement ? trigger?.id : undefined;
+}
 
 function invalidate() {
-    result = extracted = failure = undefined;
+    result = extracted = failure = returnFocus = undefined;
     // Numeric editing retains focus and defers the full redraw until a valid option is committed.
     for (const id of ["converted", "extracted", "job-state"]) $(id)?.remove();
 }
@@ -36,8 +43,8 @@ function focus(id) {
     if ($("convert").hidden) return;
     const node = $(id);
     if (!node) return;
-    node.tabIndex = -1;
-    node.focus({ preventScroll: true });
+    if (!node.matches("button")) node.tabIndex = -1;
+    node.focus({ preventScroll: true, focusVisible: true });
     node.scrollIntoView({ block: "nearest" });
 }
 
@@ -50,6 +57,7 @@ async function run(label, work, destination) {
     busy = label;
     failure = undefined;
     repaint();
+    const previous = document.activeElement;
     try {
         await work();
     } catch (error) {
@@ -58,7 +66,11 @@ async function run(label, work, destination) {
     } finally {
         busy = undefined;
         repaint();
-        focus(failure ? "job-state" : destination);
+        // The disabled form may lose focus. Leave a new selection in the
+        // header or a dialog alone if the user moved on during the job.
+        if (document.activeElement === previous || document.activeElement === document.body) {
+            focus(failure ? "job-state" : destination);
+        }
     }
 }
 
@@ -87,7 +99,7 @@ export async function load(input, prefs = {}) {
 
 function close() {
     worker?.dispose();
-    source = checked = result = extracted = failure = worker = undefined;
+    source = checked = result = extracted = failure = worker = returnFocus = undefined;
     repaint();
 }
 
@@ -241,9 +253,14 @@ function inputPanel() {
     if (info) {
         const issues = [...read, ...validation];
         const problems = issues.filter((issue) => issue.severity === "error").length;
+        const count = (n, single, plural = single + "s") => n + " " + (n === 1 ? single : plural);
         column.append(el("p", t(
             `${info.charts.length} 个难度 · ${problems} 个错误 · 缺少 ${missing.length} 个资源`,
-            `${info.charts.length} difficulties · ${problems} errors · ${missing.length} missing resources`,
+            [
+                count(info.charts.length, "difficulty", "difficulties"),
+                count(problems, "error"),
+                count(missing.length, "missing resource"),
+            ].join(" · "),
         )));
         if (missing.length) column.append(el("p", missing.map((r) => r.path).join(", ")));
         if (issues.length) column.append(diagnostics(t("读取和校验", "Reading and validation"), issues));
@@ -298,4 +315,8 @@ export function render(player, launch) {
         root.append(status);
     }
     root.append(work);
+    if (returnFocus) {
+        focus(returnFocus);
+        returnFocus = undefined;
+    }
 }

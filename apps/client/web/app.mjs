@@ -41,7 +41,7 @@ player.onopen = async () => {
     }
 };
 
-async function open(source, id, at, { link, field } = {}) {
+async function open(source, id, at, { link, field, trigger } = {}) {
     if (opening) return;
     if (!link) sampleRequest?.abort();
     const from = location.hash;
@@ -50,10 +50,11 @@ async function open(source, id, at, { link, field } = {}) {
         opening = player.open(source, id, at, field);
         await opening;
         if (link?.aborted || location.hash !== from) return;
+        if (active === "convert") converter?.rememberPreview(source, trigger);
         // A native hash jump blurs the library selection before show() can save
         // it and dispatches a second navigation. Keep Back without moving focus.
         if (!link && from !== "#player") history.pushState(null, "", "#player");
-        await show("player", Boolean(link));
+        await show("player", Boolean(link), trigger);
         $("stage").focus({ preventScroll: true });
     } finally {
         $("open").disabled = false;
@@ -61,11 +62,11 @@ async function open(source, id, at, { link, field } = {}) {
     }
 }
 
-async function show(page, keepLink = false) {
+async function show(page, keepLink = false, trigger) {
     const from = location.hash;
     if (!pages.includes(page)) page = "library";
     if (page === "player" && !player.info) page = "library";
-    if (active === "library" && page !== "library") library.rememberPosition();
+    if (active === "library" && page !== "library") library.rememberPosition(trigger);
     if (page !== "player") await player.suspend();
     if (page !== "player" && $("player").classList.contains("expanded")) await fullscreen();
     if (location.hash !== from) return;

@@ -492,7 +492,9 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 [网页播放器](../../apps/client/web)由静态页面、专用 Worker 和 Service Worker 组成。前台处理交互、媒体播放、时间轴和绘制，优先用 WebGL 2，兼容模式使用 Canvas 2D。专用 Worker 持有谱面和 Rust 播放器，按请求返回当前帧，独立的转换任务从成品字节重新读取预览。音频元素提供音乐位置，Web Audio 用于波形和提示音。浏览器曲库通过 IndexedDB 保存元数据、书签及用户收藏的本机文件。
 
-[网页导航](../../apps/client/web/app.mjs)用 `history.pushState` 为新打开的谱面保留后退路径，样例直达链接保留自己的地址。离开[曲库](../../apps/client/web/library.mjs)时只记录一次位置。按 [D518](../decisions/501-600.md#d518) 同时记下可见的键盘焦点，返回时按谱包和难度标识查找，列表重建后只恢复一次。
+[网页导航](../../apps/client/web/app.mjs)用 `history.pushState` 为新打开的谱面保留后退路径，样例直达链接保留自己的地址。离开[曲库](../../apps/client/web/library.mjs)时只记录一次位置。按 [D518](../decisions/501-600.md#d518) 同时记下用键盘激活且打开成功时仍有焦点的按钮，返回时按谱包和难度标识查找，列表重建后只恢复一次。
+
+按 [D522](../decisions/501-600.md#d522)，[按钮事件](../../apps/client/web/ui.mjs)在异步读取前传递无指针点击次数的触发控件。成功打开后再检查焦点。网页[转换页](../../apps/client/web/convert.mjs)还核对输出文件对象，只在同一次回读中用行序号和起终点匹配[时间偏移按钮](../../apps/client/web/results.mjs)。重新渲染结果时保留按钮原有的 Tab 顺序。
 
 [网页临时提示](../../apps/client/web/ui.mjs)按 [D520](../decisions/501-600.md#d520) 读取预览区按钮的位置，在上下或左右两排控件之间排版。只观察提供布局尺寸的元素，避免因提示本身换行而反复触发尺寸通知。曲库和转换页根据焦点与可见高度定位。
 

@@ -32,6 +32,9 @@ const icons = {
 };
 
 export const $ = (id) => document.getElementById(id);
+// A tap can leave :focus-visible set, and a key press after a tap can leave it
+// unset. Keyboard and assistive activations have no pointer click count.
+export const keyboardTrigger = (event) => event.detail === 0 ? event.currentTarget : undefined;
 export const clock = () => performance.now() / 1000;
 // Longer waits wrap to a near-zero timeout. Callers recheck their monotonic deadline.
 export const timerDelay = (seconds) => Math.min(0x7fffffff, Math.ceil(seconds * 1000));

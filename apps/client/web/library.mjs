@@ -1,6 +1,6 @@
 // Keep original bytes after explicit collection. Temporary previews retain only the verified inventory.
 import { logEvent } from "./journal.mjs";
-import { $, act, button, choice, el, notice, report, t } from "./ui.mjs";
+import { $, act, button, choice, el, keyboardTrigger, notice, report, t } from "./ui.mjs";
 import { official } from "./official.mjs";
 import { Client, localFiles } from "./client.mjs";
 import { bookmarks, changeMark, changeOffset, chartOffset, legacyIdentity, recordView, visit } from "./catalog.mjs";
@@ -337,12 +337,11 @@ export class Library {
         return [...all.values()];
     }
 
-    rememberPosition() {
+    rememberPosition(trigger) {
         this.#scroll = window.scrollY;
-        const node = document.activeElement;
-        const card = node.closest("#library .song-card");
-        this.#returnFocus = card && node.matches(":focus-visible")
-            ? { key: card.dataset.key, level: node.dataset.level } : undefined;
+        const card = trigger?.closest("#library .song-card");
+        this.#returnFocus = card && trigger === document.activeElement
+            ? { key: card.dataset.key, level: trigger.dataset.level } : undefined;
     }
 
     render(open) {
@@ -387,8 +386,8 @@ export class Library {
                 a[this.#order].localeCompare(b[this.#order]));
             grid.replaceChildren();
             for (const entry of visible) {
-                const launch = (id) => this.#files(entry, (source) =>
-                    open(source, id, entry.sample && id === "remaster" ? 68.25 : undefined));
+                const launch = (id, trigger) => this.#files(entry, (source) =>
+                    open(source, id, entry.sample && id === "remaster" ? 68.25 : undefined, { trigger }));
                 grid.append(card(entry, launch));
             }
             if (!visible.length) grid.append(el("p", t("没有符合条件的谱面", "No matching charts.")));
@@ -412,7 +411,7 @@ export class Library {
             const song = [...grid.children].find(node => node.dataset.key === key);
             const controls = song ? [...song.querySelectorAll("button")] : [];
             const target = controls.find(node => node.dataset.level === level) ?? controls[0] ?? search;
-            target.focus({ preventScroll: true });
+            target.focus({ preventScroll: true, focusVisible: true });
             target.scrollIntoView({ block: "nearest" });
         }
     }
@@ -433,10 +432,10 @@ function card(entry, launch) {
         t("已保留", "Saved") : t("临时", "Temporary");
     caption.append(el("small", [type, origin, ...entry.designers ?? ["urntt"]].join(" · ")));
     banner.append(caption);
-    banner.onclick = act(() => launch(entry.id));
+    banner.onclick = act((event) => launch(entry.id, keyboardTrigger(event)));
     const levels = el("div", undefined, "row");
     for (const [id, label] of entry.levels) {
-        const level = button(label, () => launch(id));
+        const level = button(label, (event) => launch(id, keyboardTrigger(event)));
         level.dataset.level = id;
         level.classList.toggle("active", id === entry.id);
         levels.append(level);

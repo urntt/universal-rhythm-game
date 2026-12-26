@@ -1,5 +1,5 @@
 import { fileSize, locationOf, safeTitle, shiftText } from "./model.mjs";
-import { button, download, el, t } from "./ui.mjs";
+import { button, download, el, keyboardTrigger, t } from "./ui.mjs";
 import { explanations } from "./messages.mjs";
 
 // Build only the first few rows until the user asks for more, even for a dense converted chart.
@@ -36,7 +36,7 @@ export function diagnostics(title, items) {
     });
 }
 
-function shifts(comparison, play) {
+function shifts(comparison, play, index) {
     const { chart, written, field, timing } = comparison;
     const { before, after, starts, ends } = timing;
     const row = el("div", undefined, "verification");
@@ -50,10 +50,13 @@ function shifts(comparison, play) {
     if (!starts || !ends) {
         row.append(el("span", t("数量不同或为空，无法按顺序比对", "Empty or unequal counts, timing not compared")));
     } else {
-        for (const [label, shift] of [[t("起点", "Start"), starts], [t("终点", "End"), ends]]) {
+        for (const [key, shift] of [["start", starts], ["end", ends]]) {
             // This is the exported chart itself, so seek to its exact time, including pre-roll.
+            const label = key === "start" ? t("起点", "Start") : t("终点", "End");
             const text = label + " " + shiftText(shift.delta_seconds) + " · #" + shift.rank;
-            row.append(button(text, () => play(written, shift.after_seconds, field), "play"));
+            const jump = button(text, (event) => play(event, written, shift.after_seconds, field), "play");
+            jump.id = `preview-${index}-${key}`;
+            row.append(jump);
         }
     }
     return row;
@@ -62,14 +65,15 @@ function shifts(comparison, play) {
 export function outcome(output, open, unpack) {
     const { file, report, html, check } = output;
     const { name, files } = file;
-    const play = (id, at, field) => open(file, id, at, { field });
+    const play = (event, id, at, field) => open(file, id, at, { field, trigger: keyboardTrigger(event) });
     const box = el("section", undefined, "surface job outcome");
     box.id = "converted";
     box.setAttribute("aria-live", "polite");
     box.append(el("h2", name + " · " + fileSize(files[0].data.length)));
     const commands = el("div", undefined, "row");
-    commands.append(button(t("打开成品", "Preview output"), () => play(), "play", "primary"),
-        button(t("保存文件", "Save file"), () => download(name, files[0].data), "save", "secondary"));
+    const preview = button(t("打开成品", "Preview output"), play, "play", "primary");
+    preview.id = "previewOutput";
+    commands.append(preview, button(t("保存文件", "Save file"), () => download(name, files[0].data), "save", "secondary"));
     if (/\.(?:pez|adx|urc)$/i.test(name)) {
         commands.append(button(t("解包成品", "Unpack output"), () => unpack(file), "folder", "secondary"));
     }
@@ -87,7 +91,7 @@ export function outcome(output, open, unpack) {
             "实际成品与编码前的时间对照。起点和终点分别排序，显示最大偏移，可点击定位。",
             "File vs. pre-encoding timing. Starts and ends are sorted separately. Select a shift to preview it.",
         )));
-        for (const comparison of check.charts) box.append(shifts(comparison, play));
+        for (const [index, comparison] of check.charts.entries()) box.append(shifts(comparison, play, index));
         if (check.diagnostics.length) {
             box.append(diagnostics(t("回读校验", "Readback diagnostics"), check.diagnostics));
         }

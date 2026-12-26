@@ -909,6 +909,19 @@ def library_keyboard(page: Page):
     tab.press("Enter")
     expect(banner).to_be_focused()
     expect(banner).to_be_in_viewport(ratio=1)
+    # Touch a keyboard selection, then use the keyboard just after a touch.
+    # The most recent activation determines whether to restore focus.
+    banner.tap()
+    preview(page, "ring")
+    page.go_back()
+    expect(banner).to_be_visible()
+    expect(banner).not_to_be_focused()
+    search.tap()
+    level.press("Enter")
+    preview(page, "ring")
+    page.go_back()
+    expect(level).to_be_focused()
+    expect(level).to_be_in_viewport(ratio=1)
     # Opening an older package moves it to the top. Follow its identity
     # without moving focus to the package now occupying the same row.
     search.fill("")
@@ -969,7 +982,14 @@ def convert(page: Page, local: Path):
     button(page, "Choose chart and media").wait_for()
     page.locator("#files").set_input_files(local)
     page.locator("#checked").wait_for()
-    button(page, "Validate").tap()
+    # Move focus before the inspection worker can answer the second request.
+    expect(page.locator("#checked strong")).to_have_text("Unary")
+    button(page, "Validate").evaluate("""node => {
+        node.click();
+        document.getElementById("settings").focus();
+    }""")
+    expect(page.locator("#checked")).to_contain_text("1 difficulty · 0 errors · 0 missing resources")
+    expect(page.locator("#settings")).to_be_focused()
     page.get_by_role("checkbox", name="Keep original chart").check()
     button(page, "Convert and check").tap()
     page.locator("#converted").wait_for()
@@ -983,13 +1003,24 @@ def convert(page: Page, local: Path):
         assert any(path.endswith("urg-source.json") for path in names), names
     button(page, "Unpack output").tap()
     expect(page.locator("#extracted")).to_contain_text("maidata.txt")
-    button(page, "Preview output").tap()
+    preview_output = button(page, "Preview output")
+    preview_output.press("Enter")
+    preview(page, "ring")
+    page.go_back()
+    expect(preview_output).to_be_focused()
+    expect(preview_output).to_be_in_viewport(ratio=1)
+    page.keyboard.press("Tab")
+    expect(button(page, "Save file")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(preview_output).to_be_focused()
+    preview_output.tap()
     preview(page, "ring")
     print("Verified local PEZ validation, conversion, ADX download, unpacking and preview.")
 
     # Re-open the ADX that is still playing. Changing the reader must drop
     # the opt-in even when auto-detection selects exactly the same format.
     page.locator('nav a[href="#convert"]').tap()
+    expect(preview_output).not_to_be_focused()
     button(page, "Use current chart").tap()
     output = page.get_by_role("combobox", name="Format", exact=True)
     restore = page.get_by_role("checkbox", name="Restore embedded original")
@@ -1115,9 +1146,23 @@ def timing_links(page: Page):
         expect(page.locator("#chart")).to_have_value("master")
         expect(page.locator("#" + field)).to_have_attribute("aria-pressed", "true")
         expect(page.locator("#mapped")).to_be_hidden()
-        page.wait_for_function("() => Math.abs(document.getElementById('seek').valueAsNumber + 0.25) < 1e-6")
-        page.locator('nav a[href="#convert"]').tap()
-    print("Verified both native URC layouts and exact pre-roll positions from the readback rows.")
+        position = "() => Math.abs(document.getElementById('seek').valueAsNumber + 0.25) < 1e-6"
+        page.wait_for_function(position)
+        tab = page.locator('nav a[href="#convert"]')
+        tab.tap()
+        expect(link).to_be_visible()
+        expect(link).not_to_be_focused()
+        link.press("Enter")
+        page.locator("#player").wait_for()
+        expect(page.locator("#" + field)).to_have_attribute("aria-pressed", "true")
+        page.wait_for_function(position)
+        if field == "lines":
+            page.go_back()
+        else:
+            tab.press("Enter")
+        expect(link).to_be_focused()
+        expect(link).to_be_in_viewport(ratio=1)
+    print("Verified both native URC layouts, exact pre-roll and keyboard return to the matching timing row.")
 
 
 def remove_samples(page: Page, url: str):
