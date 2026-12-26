@@ -155,6 +155,7 @@ impl Ui {
             Page::Diagnostics => self.diagnostics(model, body),
             Page::Convert => self.convert(model, body),
         }
+        self.focus_outline();
         if let Some((message, _)) = &model.notice {
             let units = message.chars().map(wrap_units).sum::<usize>();
             let width = (units as f32 * WRAP_UNIT + 42.0).clamp(160.0, size[0] - 24.0);
@@ -256,14 +257,27 @@ impl Ui {
 
     fn bind(&mut self, area: Rect, action: Action) {
         self.tab_stop(action, 0.0);
-        let focused = Some(action) == self.focus && !self.hits.iter().any(|hit| hit.action == action);
         self.hits.push(Hit { area, action });
-        if focused {
-            self.scene
-                .panel(area.inset(-2.0, -2.0), 11.0, Paint::hex(self.colors.accent).stroke(2.0));
-        } else if self.mouse.is_some_and(|p| area.contains(p)) {
+        if self.focus != Some(action) && self.mouse.is_some_and(|p| area.contains(p)) {
             self.scene.panel(area, 9.0, Paint::hex(self.colors.text).fade(0.10));
         }
+    }
+
+    fn focus_outline(&mut self) {
+        let Some(action) = self.focus else { return };
+        let Some(hit) = self.hits.iter().find(|hit| hit.action == action) else {
+            return;
+        };
+        // Draw above adjacent buttons. The inner stroke separates the accent
+        // from a primary button or a selected level filled with the same color.
+        let r = hit.area;
+        let radius = if action == Action::Toggle { r.h * 0.5 } else { 9.0 };
+        self.scene.panel(
+            r.inset(-2.0, -2.0),
+            radius + 2.0,
+            Paint::hex(self.colors.accent).stroke(2.0),
+        );
+        self.scene.panel(r, radius, Paint::hex(self.colors.bg).stroke(2.0));
     }
 
     fn symbol(&mut self, r: Rect, icon: Icon, color: u32, action: Action) {

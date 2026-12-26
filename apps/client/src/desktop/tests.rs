@@ -267,6 +267,53 @@ fn every_visible_target_is_inside_the_window_and_unambiguous() -> Result<()> {
 }
 
 #[test]
+fn keyboard_focus_has_two_contrasting_edges_even_on_a_filled_button() -> Result<()> {
+    use urg_renderer::batch::STRIDE;
+
+    fn luminance(shape: &[f32]) -> f32 {
+        let [r, g, b] = [shape[8], shape[9], shape[10]].map(|c| {
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    let mut model = model()?;
+    let mut ui = Ui::default();
+    for light in [false, true] {
+        model.settings.light = light;
+        for size in [[320.0, 280.0], [1280.0, 800.0]] {
+            ui.focus = None;
+            ui.render(&mut model, size)?;
+            let plain = ui.scene.shapes.instances();
+            for action in [Action::Open, Action::Toggle, Action::Page(Page::Settings)] {
+                let hit = ui.hits.iter().find(|hit| hit.action == action).context("button")?.area;
+                ui.focus = Some(action);
+                ui.render(&mut model, size)?;
+                assert_eq!(ui.hit([hit.cx(), hit.cy()]).context("hit")?.area, hit);
+                // The two strokes must be adjacent and drawn above neighboring controls.
+                let extra = &ui.scene.shapes.data()[plain * STRIDE..];
+                assert_eq!(extra.len(), 2 * STRIDE, "{action:?}");
+                let (outer, inner) = extra.split_at(STRIDE);
+                for stroke in [outer, inner] {
+                    assert_eq!(&stroke[..2], &[hit.cx(), hit.cy()]);
+                    assert!(stroke[7] >= 2.0);
+                    assert_eq!(stroke[11], 1.0);
+                }
+                assert_eq!(outer[4] - outer[7], inner[4]);
+                assert_eq!(outer[5] - outer[7], inner[5]);
+                let (a, b) = (luminance(outer), luminance(inner));
+                assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 3.0);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn tab_visits_each_action_once_even_with_two_shortcuts_to_settings() -> Result<()> {
     let mut model = model()?;
     let mut ui = Ui::default();
