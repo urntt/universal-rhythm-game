@@ -31,6 +31,39 @@ fn visit(track: &mut Track, at: f64, bounds: Range<f64>) -> Result<Stereo> {
 }
 
 #[test]
+fn streaming_keeps_short_loops_in_the_window_but_long_loops_still_slide() -> Result<()> {
+    let source = unary()?;
+    let mut reference = Track::open(source.clone())?;
+    let mut track = Track::open(source)?;
+    assert_eq!(track.strategy(), Strategy::Stream);
+    for (start, ticks) in [(68.25, 56), (5.75, 128), (105.5, 8), (53.25, 129)] {
+        let bounds = start..start + f64::from(ticks) / 64.0;
+        let lap = |track: &mut Track| -> Result<Vec<Stereo>> {
+            (0..ticks)
+                .map(|i| visit(track, start + f64::from(i) / 64.0, bounds.clone()))
+                .collect()
+        };
+        let first = lap(&mut track)?;
+        let warmed = work(&track);
+        assert_eq!(lap(&mut track)?, first);
+        if bounds.end - bounds.start <= Limits::default().chunk_seconds {
+            assert_eq!(work(&track), warmed, "started at {start}");
+        } else {
+            assert!(work(&track).seeks > warmed.seeks);
+        }
+        // Releasing the loop restores the samples on both sides of the old bounds.
+        for at in [bounds.end + 0.0625, bounds.start - 0.125] {
+            let actual = visit(&mut track, at, 0.0..f64::INFINITY)?;
+            let expected = visit(&mut reference, at, 0.0..f64::INFINITY)?;
+            for (a, b) in actual.into_iter().zip(expected) {
+                assert!((a - b).abs() < 1e-5, "at {at}: {a} vs {b}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn repeated_unary_seeks_and_loops_need_no_more_packets_after_warmup() -> Result<()> {
     let source = unary()?;
     for looping in [false, true] {

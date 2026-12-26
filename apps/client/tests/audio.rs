@@ -267,6 +267,54 @@ fn cached_mixing_matches_streaming_across_chunk_and_loop_boundaries() -> Result<
 }
 
 #[test]
+fn streamed_loop_edges_and_seeks_match_a_complete_track_at_different_rates() -> Result<()> {
+    let bytes: Arc<[u8]> = wave(96_000).into();
+    let loaded = Arc::new(Recording::open(
+        bytes.clone(),
+        Loading {
+            strategy: Some(Strategy::Decode),
+            ..Loading::default()
+        },
+    )?);
+    loaded.scan(|| false)?.context("waveform")?;
+    let mut expected = Mixer::new(Some(loaded.track()?), 8000)?;
+    let mut streaming = Mixer::new(Some(Track::open(bytes)?), 8000)?;
+    let mut player = preview()?;
+    player.set_audio_length(0.0, Some(12.0))?;
+    for (start, span, speed, at) in [
+        (4.5, 0.875, 0.75, 4.5),
+        (4.5, 2.0, 4.0, 6.25),
+        (5.21503, 0.333, 0.25, 5.37),
+        (4.375, 2.25, 1.5, 4.25),
+        (11.5, 0.5, 1.0, 11.5),
+        (0.0, 0.125, 0.5, 0.0),
+    ] {
+        player.set_loop(0.0, None)?;
+        player.seek(0.0, at)?;
+        player.set_loop(0.0, Some((start, start + span)))?;
+        player.set_rate(0.0, speed)?;
+        player.play(0.0);
+        let plan = Plan::new(&player, Controls::default());
+        expected.apply(plan.clone(), 0.0)?;
+        streaming.apply(plan, 0.0)?;
+        let mut reference = vec![[0.0; 2]; (3.0 * span * 8000.0 / speed).ceil() as usize];
+        let mut actual = reference.clone();
+        expected.render(&mut reference)?;
+        for block in actual.chunks_mut(257) {
+            streaming.render(block)?;
+        }
+        assert!(reference.iter().any(|v| v[0] > 0.01));
+        for (i, (a, b)) in actual.iter().flatten().zip(reference.iter().flatten()).enumerate() {
+            assert!(
+                (a - b).abs() < 1e-5,
+                "start {start}, rate {speed}, sample {i}: {a} vs {b}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn the_waveform_worker_publishes_one_complete_track_without_restarting_playback() -> Result<()> {
     let bytes: Arc<[u8]> = wave(96_000).into();
     let mut options = Loading {

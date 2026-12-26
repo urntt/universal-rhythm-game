@@ -265,7 +265,7 @@ impl Track {
             cursor: 0,
             decoded_end: None,
         };
-        track.fill(0)?;
+        track.fill(0, 0..usize::MAX)?;
         ensure!(!track.pcm.is_empty(), "empty recording");
         if track.strategy == Strategy::Decode {
             return Ok(Self::complete(rate, Arc::new(track.pcm)));
@@ -347,15 +347,15 @@ impl Track {
         if self.length().is_some_and(|end| at >= end) || at > usize::MAX - MAX_PACKET_SAMPLES * 2 {
             return Ok(Window { first: 0, frames: &[] });
         }
+        let low = (bounds.start * rate).ceil() as usize;
+        let high = (bounds.end * rate).ceil() as usize;
         let (first, frames) = match &mut self.source {
             Source::Live(reader) => {
-                reader.fill(at)?;
+                reader.fill(at, low..high)?;
                 (reader.first, reader.pcm.as_slice())
             }
             Source::Complete(samples) => (0, samples.as_slice()),
         };
-        let low = (bounds.start * rate).ceil() as usize;
-        let high = (bounds.end * rate).ceil() as usize;
         let left = low.saturating_sub(first).min(frames.len());
         let right = high.saturating_sub(first).min(frames.len()).max(left);
         Ok(Window {
@@ -366,25 +366,34 @@ impl Track {
 }
 
 impl Reader {
-    fn fill(&mut self, at: usize) -> Result<()> {
+    fn fill(&mut self, at: usize, bounds: Range<usize>) -> Result<()> {
         let rate = f64::from(self.stream.rate.get());
         let overlap = (rate * OVERLAP).ceil() as usize;
-        let low = at.saturating_sub(overlap);
+        let low = at.saturating_sub(overlap).max(bounds.start);
+        let enough = at.saturating_add(overlap + 1).min(bounds.end);
         let next = self.first + self.pcm.len();
         if low < self.first || low > next {
             self.pcm.clear();
             self.first = low;
-        } else if self.decoded_end == Some(next) || next > at.saturating_add(overlap) {
+        } else if self.decoded_end == Some(next) || next >= enough {
             return Ok(());
         } else if self.strategy != Strategy::Decode && low > self.first {
-            self.pcm.drain(..low - self.first);
-            self.first = low;
+            // A short loop is itself the sliding window. Keep A once reached, without
+            // forcing a cold seek in the middle to decode the section before it.
+            let limit = (Limits::default().chunk_seconds * rate).ceil() as usize;
+            let keep = if bounds.len() <= limit {
+                bounds.start.max(self.first)
+            } else {
+                low
+            };
+            self.pcm.drain(..keep - self.first);
+            self.first = keep;
         }
-        let goal = at.saturating_add((rate * AHEAD).ceil() as usize);
+        let goal = at.saturating_add((rate * AHEAD).ceil() as usize).min(bounds.end);
         if let Some(cache) = &mut self.cache {
             cache.append(self.first + self.pcm.len()..goal, &mut self.pcm);
             let next = self.first + self.pcm.len();
-            if self.decoded_end == Some(next) || next > at.saturating_add(overlap) {
+            if self.decoded_end == Some(next) || next >= enough {
                 return Ok(());
             }
         }
