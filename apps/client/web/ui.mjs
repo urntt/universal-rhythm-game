@@ -116,10 +116,15 @@ export const act = (task) => async (...args) => {
 };
 
 export function panel(title, children) {
+    const dialog = $("panel");
+    const content = $("panelContent");
+    const entering = !dialog.open || $("panelTitle").textContent !== title;
     $("panelTitle").textContent = title;
-    $("panelContent").replaceChildren(...children);
-    $("panel").setAttribute("aria-labelledby", "panelTitle");
-    if (!$("panel").open) $("panel").showModal();
+    content.replaceChildren(...children);
+    dialog.setAttribute("aria-labelledby", "panelTitle");
+    if (!dialog.open) dialog.showModal();
+    else if (!dialog.contains(document.activeElement)) $("close").focus({ preventScroll: true });
+    if (entering) content.scrollTop = 0;
 }
 
 export function row(title, control) {

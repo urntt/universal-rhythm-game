@@ -5,6 +5,7 @@ import * as db from "./database.mjs";
 import { calibration } from "./calibration.mjs";
 import { excludeOutputs, offsetKey, outputOffset, readOffsets } from "./offsets.mjs";
 import { diagnostics } from "./diagnostics.mjs";
+import { ZOOM_LEVELS } from "./timeline.mjs";
 
 const KEY = "urg.preferences.1";
 const defaults = {
@@ -193,7 +194,13 @@ export function panels(player, library, refresh, offline, backups) {
         );
         panel(t("音量和同步", "Mixer & sync"), controls);
     };
+    const zoom = () => choice(t("缩放时间轴", "Zoom timeline"),
+        ZOOM_LEVELS.map((level) => [level, level + "×"]), player.timeline.scale, (value) => {
+            player.timeline.zoom(player.state.at, Number(value));
+            player.invalidate();
+        });
     const display = () => panel(t("预览选项", "View options"), [
+        ...(player.info && !$("player").hidden ? [zoom()] : []),
         check(t("自动演示", "Auto play"), "auto"),
         check(t("判定和分数", "Judgment and score"), "hud"),
         check(t("触摸轨迹", "Touch trails"), "contacts"),
@@ -211,12 +218,15 @@ export function panels(player, library, refresh, offline, backups) {
             if (player.info?.mapping) await player.layout(player.info.field, strategy);
             set("strategy", strategy);
         }),
+        button(t("快捷键", "Shortcuts"), shortcuts, "keys"),
     ]);
     const shortcuts = () => panel(t("快捷键", "Shortcuts"), [
         [t("播放或暂停", "Play or pause"), "Space"],
         [t("回到开头", "Start"), "Home"],
+        [t("跳到结尾", "Go to end"), "End"],
         [t("按所选单位步进", "Selected step size"), "← →"],
         [t("按帧步进", "Step frames"), ", ."],
+        [t("缩放时间轴", "Zoom timeline"), "Z"],
         [t("切换视图", "Switch layout"), "V"],
         [t("设置或清除循环", "Loop A / B / Off"), "L"],
         [t("切换书签", "Toggle bookmark"), "B"],
@@ -366,13 +376,16 @@ export function playbackControls(player, library) {
         $("player").addEventListener(event, () => player.reveal());
     }
     document.addEventListener("keydown", act(async (event) => {
+        if (event.defaultPrevented || event.isComposing) return;
         if ($("panel").open || $("player").hidden || !player.info) return;
         player.reveal();
         if (event.ctrlKey || event.metaKey || event.altKey) return;
         if (event.target.closest("input, select, textarea, [contenteditable]")) return;
         const actions = {
             ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: fromStart,
+            End: () => player.control("seek", player.state.end),
             ",": () => step(-1, "frames"), ".": () => step(1, "frames"),
+            z: () => $("zoom").click(),
             v: () => player.layout(player.info.field === "ring" ? "lines" : "ring"),
             b: () => bookmark(), l: loop, f: () => $("fullscreen").click(), m: () => $("audio").click(),
         };
@@ -380,6 +393,7 @@ export function playbackControls(player, library) {
         const action = actions[event.key] ?? actions[event.key.toLowerCase()];
         if (action) {
             event.preventDefault();
+            if (event.repeat && !["ArrowLeft", "ArrowRight", ",", "."].includes(event.key)) return;
             await action();
         }
     }));

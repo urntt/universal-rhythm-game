@@ -322,8 +322,8 @@ export class Player {
         $("player").classList.remove("quiet");
         if (this.state.playing && this.prefs.hide && !$("panel").open) {
             this.#timer = setTimeout(() => {
-                if (this.state.playing && !this.timeline.dragging && !$("panel").open
-                    && !$("controls").matches(":focus-within:has(:focus-visible)")) {
+                const focused = $("player").querySelector(":is(button, select, input):focus-visible");
+                if (this.state.playing && !this.timeline.dragging && !$("panel").open && !focused) {
                     $("player").classList.add("quiet");
                 }
             }, 3000);

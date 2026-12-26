@@ -56,7 +56,7 @@ export async function diagnostics(player) {
     const show = (heading, ...rows) => {
         if (closed || !dialog.open) return;
         panel(heading, rows);
-        dialog.scrollTop = 0;
+        $("panelContent").scrollTop = 0;
     };
     const back = () => button(t("返回日志", "Back to logs"), home, "back");
     const storage = () => journal.temporary ? [

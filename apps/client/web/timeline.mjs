@@ -1,5 +1,7 @@
 import { $, format } from "./ui.mjs";
 
+export const ZOOM_LEVELS = [1, 2, 4, 8, 16];
+
 export class Timeline {
     #canvas = $("wave").querySelector("canvas");
     #start = 0;
@@ -87,8 +89,13 @@ export class Timeline {
         $("zoom").setAttribute("aria-pressed", "false");
     }
 
-    zoom(at) {
-        this.#zoom = this.#zoom >= 16 ? 1 : this.#zoom * 2;
+    get scale() {
+        return this.#zoom;
+    }
+
+    zoom(at, scale) {
+        const next = ZOOM_LEVELS.indexOf(this.#zoom) + 1;
+        this.#zoom = scale ?? ZOOM_LEVELS[next] ?? ZOOM_LEVELS[0];
         this.#center(at);
         $("zoom").setAttribute("aria-pressed", String(this.#zoom !== 1));
         return this.#zoom;

@@ -125,7 +125,8 @@
                 <div class="row end tools">
                     <button id="audio" class="square" data-icon="volume" data-tip="音量|Mixer"></button>
                     <button id="display" class="square" data-icon="sliders" data-tip="预览选项|View options"></button>
-                    <button id="zoom" class="square" data-icon="zoom" data-tip="缩放时间轴|Zoom timeline"></button>
+                    <button id="zoom" class="square" data-icon="zoom" aria-keyshortcuts="Z"
+                        data-tip="缩放时间轴 Z|Zoom timeline Z"></button>
                     <button id="shortcuts" class="square" data-icon="keys" data-tip="快捷键|Shortcuts"></button>
                 </div>
             </div>
@@ -139,7 +140,7 @@
             <h2 id="panelTitle"></h2>
             <button id="close" class="square" data-icon="close" data-tip="关闭|Close"></button>
         </header>
-        <div id="panelContent"></div>
+        <div id="panelContent" role="region" aria-labelledby="panelTitle" tabindex="0"></div>
     </dialog>
     <div id="notice" role="status" hidden></div>
     <div id="drop" hidden><span data-en="Drop a chart and its media">放入谱面和配套媒体</span></div>

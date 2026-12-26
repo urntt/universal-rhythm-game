@@ -39,7 +39,7 @@ export async function calibration(player, set, back) {
 
     const show = (...items) => {
         panel(title(), items);
-        dialog.scrollTop = 0;
+        $("panelContent").scrollTop = 0;
     };
     const finish = () => {
         current?.abort();
@@ -53,7 +53,7 @@ export async function calibration(player, set, back) {
     const mixer = () => {
         leave();
         back();
-        dialog.scrollTop = 0;
+        $("panelContent").scrollTop = 0;
     };
     const exit = () => button(t("返回音量和同步", "Back to mixer"), mixer, "back");
     const cancel = () => {

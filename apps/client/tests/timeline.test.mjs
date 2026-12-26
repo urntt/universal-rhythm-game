@@ -75,6 +75,27 @@ test("rounded Home and End input stays inside the zoomed viewport", () => {
     }
 });
 
+test("the zoom picker and keyboard cycle share one scale and the full song bounds", () => {
+    const { timeline, range, seeks } = setup();
+    assert.equal(timeline.scale, 1);
+    timeline.zoom(76, 8);
+    assert.equal(timeline.scale, 8);
+    timeline.render({ at: 76, end: 156 });
+    assert.deepEqual([range.min, range.max], [66, 86]);
+    range.pointer("pointerdown", 0.75);
+    range.pointer("pointerup", 0.75);
+    assert.deepEqual(seeks, [81]);
+    assert.equal(timeline.zoom(81), 16);
+    assert.equal(timeline.zoom(81), 1);
+    timeline.render({ at: 81, end: 156 });
+    assert.deepEqual([range.min, range.max], [-4, 156]);
+    timeline.zoom(150, 4);
+    timeline.render({ at: 150, end: 156 });
+    assert.deepEqual([range.min, range.max], [116, 156]);
+    timeline.set({ start: 0, end: 30 });
+    assert.equal(timeline.scale, 1);
+});
+
 test("a second contact, a non-primary button and a native slider echo cannot override the drag", () => {
     const { range, seeks, timeline } = setup();
     range.pointer("pointerdown", 0.5, 1, { button: 2 });

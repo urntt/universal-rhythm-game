@@ -114,7 +114,11 @@ async function choose(files) {
 }
 
 function reflectFullscreen(yes) {
+    const focusPreview = yes && $("top").contains(document.activeElement);
+    // Both fullscreen modes cover the header without removing it from the DOM.
+    $("top").inert = yes;
     $("player").classList.toggle("expanded", yes);
+    if (focusPreview) $("stage").focus({ preventScroll: true });
     icon($("fullscreen"), yes ? "reduce" : "expand");
     tip($("fullscreen"), yes ? t("退出全屏", "Exit fullscreen") : t("全屏 F", "Fullscreen F"));
     player.invalidate();
@@ -145,7 +149,7 @@ $("files").onchange = act(async () => {
 $("fullscreen").onclick = act(fullscreen);
 document.onfullscreenchange = () => reflectFullscreen(Boolean(document.fullscreenElement));
 document.addEventListener("keydown", (event) => {
-    if ($("panel").open) return;
+    if ($("panel").open || event.defaultPrevented || event.isComposing || event.altKey) return;
     const modifier = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (modifier && key === "f" && active === "library") {
@@ -156,8 +160,8 @@ document.addEventListener("keydown", (event) => {
         if (!event.repeat) library.favorite(player).catch(report);
     } else if (modifier && key === "o") {
         event.preventDefault();
-        $("files").click();
-    } else if (event.key === "Escape" && !$("panel").open && !document.fullscreenElement) {
+        if (!event.repeat) $("files").click();
+    } else if (event.key === "Escape" && !document.fullscreenElement) {
         reflectFullscreen(false);
     }
 });

@@ -350,6 +350,87 @@ def loop_without_frames(page: Page):
     print("Verified timed hits, two returns to A and an external pause without animation frames.")
 
 
+def compact_keyboard(page: Page):
+    # Exercise the windowed fallback in engines with or without a fullscreen permission.
+    size = page.viewport_size
+    page.set_viewport_size({"width": 568, "height": 320})
+    stage = page.locator("#stage")
+    dialog = page.locator("#panel")
+    page.evaluate("Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true })")
+    try:
+        stage.press("f")
+        expect(page.locator("#player")).to_have_class("expanded")
+        assert page.locator("#open").evaluate("node => { node.focus(); return node !== document.activeElement; }")
+        page.keyboard.press("Escape")
+        expect(page.locator("#player")).not_to_have_class("expanded")
+        page.locator("#settings").press("Enter")
+        dialog.get_by_role("button", name="Shortcuts", exact=True).press("Enter")
+        expect(page.locator("#panelTitle")).to_have_text("Shortcuts")
+        expect(page.locator("#close")).to_be_focused()
+        assert dialog.evaluate("""node => {
+            const row = node.querySelector(".row").getBoundingClientRect();
+            return row.top >= node.querySelector("header").getBoundingClientRect().bottom - 1
+                && row.bottom <= node.getBoundingClientRect().bottom + 1;
+        }""")
+        page.keyboard.press("Escape")
+        expect(page.locator("#settings")).to_be_focused()
+        page.locator("#audio").press("Enter")
+        # Return from the last slider to the first. Neither the header nor
+        # a following row can cover a focused control, even in a split pane.
+        for width, height in [(568, 320), (320, 280)]:
+            page.set_viewport_size({"width": width, "height": height})
+            missed = dialog.evaluate("""async dialog => {
+                const sliders = [...dialog.querySelectorAll("input[type=range]")];
+                const missed = [];
+                for (const node of sliders.reverse()) {
+                    node.focus();
+                    // WebKit scrolls the focused element into view on the next frame.
+                    await new Promise(requestAnimationFrame);
+                    const rect = node.getBoundingClientRect();
+                    const at = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                    if (node !== document.activeElement || at !== node) missed.push(node.labels[0].textContent);
+                }
+                return missed;
+            }""")
+            assert not missed, (width, height, missed)
+        page.keyboard.press("Escape")
+        expect(page.locator("#audio")).to_be_focused()
+        page.set_viewport_size({"width": 568, "height": 320})
+        stage.focus()
+        page.keyboard.down("l")
+        page.keyboard.down("l")
+        page.keyboard.up("l")
+        expect(page.locator("#loop")).to_have_attribute("aria-pressed", "true")
+        page.keyboard.press("l")
+        expect(page.locator("#loop")).to_have_attribute("aria-pressed", "false")
+        seek = page.locator("#seek")
+        before = seek.evaluate("node => [node.valueAsNumber, node.max - node.min]")
+        expect(page.locator("#zoom")).to_be_hidden()
+        page.keyboard.press("z")
+        expect(page.locator("#zoom")).to_have_attribute("aria-pressed", "true")
+        page.locator("#display").tap()
+        zoom = dialog.get_by_role("combobox", name="Zoom timeline")
+        expect(zoom).to_have_value("2")
+        zoom.select_option("8")
+        page.locator("#close").tap()
+        page.wait_for_function("""([at, span]) => {
+            const node = document.getElementById("seek");
+            return Math.abs(node.valueAsNumber - at) < 0.01 && Math.abs((node.max - node.min) * 8 - span) < 0.01;
+        }""", arg=before)
+        stage.press("z")
+        page.keyboard.press("z")
+        expect(page.locator("#zoom")).to_have_attribute("aria-pressed", "false")
+        stage.press("End")
+        page.wait_for_function("""() => {
+            const node = document.getElementById("seek");
+            return Math.abs(node.valueAsNumber - node.max) < 0.01;
+        }""")
+    finally:
+        page.evaluate("delete document.fullscreenEnabled")
+        page.set_viewport_size(size)
+    print("Verified fullscreen focus, compact dialogs, focus return, key repeat and timeline zoom.")
+
+
 def convert(page: Page, local: Path):
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
@@ -551,6 +632,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             links(page, url)
             reopen(page, site / "samples" / "Unary.adx")
             loop_without_frames(page)
+            compact_keyboard(page)
             convert(page, site / "samples" / "Unary.pez")
             missing_media(page)
             damaged_media(page)

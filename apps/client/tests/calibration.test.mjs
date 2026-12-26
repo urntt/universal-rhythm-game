@@ -12,6 +12,7 @@ class Element extends EventTarget {
     prepend(...items) { this.children.unshift(...items); }
     replaceChildren(...items) { this.children = items; }
     querySelector() { return null; }
+    contains(item) { return this === item || this.children.includes(item); }
     setAttribute(key, value) { this[key] = value; }
     focus() {}
     close() {
@@ -22,7 +23,7 @@ class Element extends EventTarget {
 
 const dialog = new Element("dialog");
 const content = new Element("div");
-const nodes = { panel: dialog, panelContent: content, panelTitle: new Element("h2") };
+const nodes = { panel: dialog, panelContent: content, panelTitle: new Element("h2"), close: new Element("button") };
 globalThis.window = new EventTarget();
 globalThis.document = Object.assign(new EventTarget(), {
     documentElement: { lang: "en" },

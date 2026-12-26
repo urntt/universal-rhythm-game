@@ -308,7 +308,7 @@ export async function backups(player, library, refresh) {
         }, t("无法读取。请选择同一份完整备份和全部后续增量。", "Check the full backup and all increments."));
     };
     panel(title(), [status]);
-    dialog.scrollTop = 0;
+    $("panelContent").scrollTop = 0;
     $("close").focus();
     await run(t("正在读取本机曲库…", "Reading local library…"), async () => {
         info = await flow.load(library);

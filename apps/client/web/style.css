@@ -359,19 +359,27 @@ dialog {
     box-shadow: 0 20px 90px #02041166;
 }
 dialog::backdrop { background: #08091ca1; backdrop-filter: blur(6px); }
+/* Keep keyboard focus out from under the header when tabbing backwards. */
+dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 dialog header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 14px 14px 12px 22px;
-    position: sticky;
-    top: 0;
-    z-index: 1;
     background: var(--surface);
     border-bottom: 1px solid var(--line);
 }
 dialog h2 { font-size: 18px; }
-#panelContent { padding: 12px 22px 22px; display: grid; gap: 8px; }
+#panelContent {
+    padding: 12px 22px 22px;
+    display: grid;
+    grid-auto-rows: max-content;
+    gap: 8px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 8px;
+}
+#panelContent:focus-visible { outline-offset: -3px; }
 #panelContent > * { min-width: 0; }
 #panelContent .row { gap: 12px; min-height: 40px; justify-content: space-between; flex-wrap: wrap; }
 #panelContent .hint { font-size: 13px; margin-block: 5px; }
