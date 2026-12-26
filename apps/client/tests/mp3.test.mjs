@@ -118,8 +118,9 @@ test("Xing after ID3 can describe MPEG-2 and MPEG-2.5 stereo with optional field
     for (const [version, rate] of [[0xf3, 22050], [0xe3, 11025]]) {
         frame[1] = version;
         const timing = { rate, raw: 18432 / rate, start: 1105 / rate, duration: 16776 / rate };
-        assert.deepEqual(mp3Timing(bytes), timing);
-        assert.deepEqual(mp3Timing(frame), timing);
+        const size = Math.floor(576 * 125 * 64 / rate);
+        assert.deepEqual(mp3Timing(bytes), { ...timing, payload: [metadata + size, bytes.length] });
+        assert.deepEqual(mp3Timing(frame), { ...timing, payload: [size, frame.length] });
         assert.equal(retainedPadding(timing, timing.raw - 1 / rate, 48000), timing);
         assert.equal(retainedPadding(timing, timing.raw + 1 / 12000, 12000), timing);
         assert.equal(retainedPadding(timing, timing.duration, 48000), undefined);
@@ -135,7 +136,8 @@ test("Xing after ID3 can describe MPEG-2 and MPEG-2.5 stereo with optional field
 
 test("missing, unknown or incomplete MPEG metadata never warrants cutting samples", () => {
     const bytes = paddedMp3();
-    assert.deepEqual(mp3Timing(bytes), { rate: 48000, raw: 4.032, start: 1105 / 48000, duration: 4 });
+    const timing = { rate: 48000, raw: 4.032, start: 1105 / 48000, duration: 4, payload: [384, bytes.length] };
+    assert.deepEqual(mp3Timing(bytes), timing);
     for (let length = 0; length < 384; ++length) {
         assert.equal(mp3Timing(bytes.subarray(0, length)), undefined);
     }
@@ -149,4 +151,88 @@ test("missing, unknown or incomplete MPEG metadata never warrants cutting sample
         assert.equal(mp3Timing(damaged), undefined, "byte " + at);
     }
     assert.equal(retainedPadding(undefined, 4.032), undefined);
+});
+
+function decoded(rate, duration, offset = 0) {
+    const samples = new Float32Array(Math.round(rate * duration));
+    if (offset) {
+        samples[offset - 1] = samples[offset + 4 * rate] = 1;
+        samples[offset] = 0.5;
+        samples[offset + 4 * rate - 1] = 0.75;
+    }
+    return { sampleRate: rate, duration, length: samples.length, numberOfChannels: 1, getChannelData: () => samples };
+}
+
+test("a short MP3 decode can recover the final peak from the audio frames alone", async (test) => {
+    const { mixer } = player(test);
+    const bytes = paddedMp3(), peaks = [], reads = [];
+    test.mock.method(OfflineAudioContext.prototype, "decodeAudioData", async (buffer) => {
+        reads.push(buffer.byteLength);
+        if (reads.length === 1) return decoded(12000, 3.97);
+        if (reads.length === 2) return decoded(12000, 4.032, Math.round(1105 / 4));
+        return decoded(48000, 4.032, 1105);
+    });
+    await mixer.load({ media: { music: "short.mp3" } }, { music: bytes }, () => {}, (data) => peaks.push(data));
+    music.duration = 4;
+    music.onloadedmetadata();
+    await new Promise(setImmediate);
+    assert.equal(peaks[0].duration, 4);
+    assert.equal(peaks[0].peaks[0], 0.5);
+    assert.equal(peaks[0].peaks.at(-1), 0.75);
+    const copy = new DataView((await temporaryPcm(bytes, peaks[0], () => true)).buffer);
+    assert.equal(copy.byteLength, 44 + 4 * 48000 * 2);
+    assert.equal(copy.getInt16(44, true), 16384);
+    assert.equal(copy.getInt16(copy.byteLength - 2, true), 24576);
+    assert.deepEqual(reads, [bytes.length, bytes.length - 384, bytes.length - 384]);
+    assert.deepEqual(bytes, paddedMp3());
+});
+
+test("an invalid MP3 retry keeps the original analysis and cannot leak padding into PCM", async (test) => {
+    const { waveform } = await import("../web/media.mjs");
+    player(test);
+    const original = decoded(12000, 3.95);
+    const bytes = paddedMp3();
+    let result;
+    const read = test.mock.method(OfflineAudioContext.prototype, "decodeAudioData", async (buffer) => {
+        if (buffer.byteLength === bytes.length) return original;
+        if (!result) throw Error("not a supported stream");
+        return result;
+    });
+    for (const value of [null, decoded(12000, 4.02)]) {
+        result = value;
+        const wave = await waveform(bytes);
+        assert.equal(wave.duration, original.duration);
+    }
+    assert.equal(read.mock.callCount(), 4);
+    result = decoded(12000, 4.032);
+    const repaired = await waveform(bytes);
+    result = decoded(48000, 4.01);
+    assert.equal(await temporaryPcm(bytes, repaired, () => true), undefined);
+    assert.equal(read.mock.callCount(), 7);
+});
+
+test("a switched song retires its short MP3 analysis before a second decoder can start", async (test) => {
+    const { mixer, ready } = player(test);
+    const read = test.mock.method(OfflineAudioContext.prototype, "decodeAudioData");
+    await mixer.load({ media: { music: "old.mp3" } }, { music: paddedMp3() }, () => {}, () => assert.fail("stale"));
+    music.duration = 4;
+    music.onloadedmetadata();
+    mixer.clear();
+    ready.resolve(decoded(12000, 3.95));
+    await new Promise(setImmediate);
+    assert.equal(read.mock.callCount(), 1);
+});
+
+test("the full MP3 frame count controls the retry budget even for a short decode", async (test) => {
+    const { waveform } = await import("../web/media.mjs");
+    player(test);
+    // 32 kbit/s MPEG-1 frames at 48 kHz occupy at least 96 bytes.
+    const bytes = new Uint8Array(384 + 96 * 30000);
+    bytes.set(paddedMp3());
+    new DataView(bytes.buffer).setUint32(29, 30000);
+    assert.equal(mp3Timing(bytes).raw, 720);
+    const original = { ...decoded(12000, 3.95), numberOfChannels: 2 };
+    const read = test.mock.method(OfflineAudioContext.prototype, "decodeAudioData", async () => original);
+    assert.equal((await waveform(bytes)).duration, 3.95);
+    assert.equal(read.mock.callCount(), 1);
 });

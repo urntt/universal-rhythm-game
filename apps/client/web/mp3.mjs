@@ -5,6 +5,7 @@ const MPEG1_KBPS = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256,
 const MPEG2_KBPS = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
 // Layer III synthesis delay plus the first output sample, as used by Symphonia.
 const DECODER_DELAY = 529;
+const ROUNDING_FRAMES = 1.5;
 
 function firstFrame(bytes) {
     if (bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) return 0;
@@ -53,11 +54,29 @@ export function mp3Timing(bytes) {
     const total = samples * count;
     if (delay + padding >= total || padding < DECODER_DELAY) return;
     const duration = (total - delay - padding) / rate;
-    return { rate, raw: total / rate, start: (delay + DECODER_DELAY) / rate, duration };
+    const payload = [start + size, start + length];
+    return { rate, raw: total / rate, start: (delay + DECODER_DELAY) / rate, duration, payload };
 }
 
 // Allow rounding in both sample rates. An unknown length or a decoder
 // already returning song time is not evidence that padding should be removed.
 export function retainedPadding(timing, seconds, rate = timing?.rate) {
-    if (timing && Math.abs(seconds - timing.raw) * Math.min(rate, timing.rate) <= 1.5) return timing;
+    if (timing && Math.abs(seconds - timing.raw) * Math.min(rate, timing.rate) <= ROUNDING_FRAMES) return timing;
+}
+
+// Firefox can remove the end padding of a VBR track more than once.
+// Omit the metadata frame only for an unexpectedly short decode. Every
+// audio frame must be accounted for before we can trim the raw samples.
+export async function retryShortMp3(context, bytes, timing, decoded) {
+    const rate = Math.min(decoded.sampleRate, timing.rate);
+    const missing = (timing.duration - decoded.duration) * rate;
+    if (!Number.isFinite(missing) || missing <= ROUNDING_FRAMES) return;
+    try {
+        const raw = await context.decodeAudioData(bytes.slice(...timing.payload).buffer);
+        if (raw.numberOfChannels === decoded.numberOfChannels && raw.sampleRate === decoded.sampleRate &&
+            retainedPadding(timing, raw.duration, rate)) return raw;
+    } catch {
+        // A browser may need the metadata to recognize the stream. Keep
+        // its first result, with the actual decoded duration.
+    }
 }

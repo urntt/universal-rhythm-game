@@ -1,8 +1,8 @@
 import { skipsAacPacket } from "./aac.mjs";
 import { logEvent } from "./journal.mjs";
 import { loopEnd, MediaClock } from "./media-clock.mjs";
-import { mp3Timing, retainedPadding } from "./mp3.mjs";
-import { temporaryPcm } from "./pcm.mjs";
+import { mp3Timing, retainedPadding, retryShortMp3 } from "./mp3.mjs";
+import { fitsPreview, temporaryPcm } from "./pcm.mjs";
 import { $, clock, notice, t, timerDelay } from "./ui.mjs";
 import { LAST_FRAME_INSET, VideoSync, videoWindow } from "./video-sync.mjs";
 
@@ -39,12 +39,17 @@ export async function mediaBlob(name, bytes) {
     return new Blob([bytes], { type });
 }
 
-export async function waveform(bytes, end = Infinity, count = 2400) {
+export async function waveform(bytes, end = Infinity, count = 2400, current = () => true) {
     const context = new OfflineAudioContext(1, 1, 12000);
-    const decoded = await context.decodeAudioData(bytes.slice().buffer);
+    const initial = await context.decodeAudioData(bytes.slice().buffer);
+    const mp3 = mp3Timing(bytes);
+    // Two 12 kHz float buffers cost as much as one 48 kHz 16-bit copy.
+    // Bound a retry using the untrimmed frame count, not the short result.
+    const retry = mp3 && current() && fitsPreview(initial.numberOfChannels, mp3.raw);
+    const raw = retry ? await retryShortMp3(context, bytes, mp3, initial) : undefined;
+    const decoded = raw ?? initial;
     // Some MP4 decoders honor the edit start but return the entire remaining
     // track. Exclude the tail before binning to preserve times inside the edit.
-    const mp3 = mp3Timing(bytes);
     const trim = retainedPadding(mp3, decoded.duration, decoded.sampleRate);
     const first = trim ? Math.round(trim.start * decoded.sampleRate) : 0;
     const duration = trim?.duration ?? Math.min(decoded.duration, end);
@@ -58,7 +63,10 @@ export async function waveform(bytes, end = Infinity, count = 2400) {
             peaks[index] = Math.max(peaks[index], Math.abs(data[first + i]));
         }
     }
-    return { duration, decodedDuration: decoded.duration, end, mp3, channels: decoded.numberOfChannels, peaks };
+    return {
+        duration, decodedDuration: decoded.duration, end, mp3, framesOnly: !!raw,
+        channels: decoded.numberOfChannels, peaks,
+    };
 }
 
 function trialAudioError(cause) {
@@ -748,7 +756,7 @@ export class Mixer extends EventTarget {
         // header has loaded or the element has failed and we still need a waveform.
         if (asset.waveformGeneration === generation) return;
         asset.waveformGeneration = generation;
-        asset.waveform ??= waveform(asset.bytes, asset.end);
+        asset.waveform ??= waveform(asset.bytes, asset.end, undefined, () => this.#assets.get("music") === asset);
         asset.bytes = undefined;
         asset.waveform.then((data) => {
             if (generation === this.#generation) peaks(data);
