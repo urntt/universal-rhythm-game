@@ -1177,7 +1177,7 @@ def damaged_media(page: Page):
     files.set_input_files(SAMPLES / "rpe" / "features" / "chart.json")
     expect(page.locator("#song")).to_have_text("URG Sample Lines")
     notice = page.locator("#notice")
-    expect(notice).to_contain_text("Silent preview")
+    expect(notice).to_contain_text("Music unavailable")
     expect(notice).to_contain_text("Artwork unavailable")
     page.locator("#loading").wait_for(state="hidden")
     chart = SAMPLES / "simai" / "features" / "maidata.txt"
@@ -1190,7 +1190,7 @@ def damaged_media(page: Page):
     expect(page.locator("#song")).to_have_text("URG Sample Features")
     expect(notice).to_contain_text("Video unavailable")
     expect(notice).to_contain_text("Artwork unavailable")
-    expect(notice).to_contain_text("Silent preview")
+    expect(notice).to_contain_text("Music unavailable")
     expect(page.locator("#movie")).to_be_hidden()
     expect(page.locator("#illustration")).to_be_hidden()
     expect(page.locator("#cover")).to_have_attribute("src", "./icon.svg")

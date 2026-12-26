@@ -196,7 +196,7 @@ test("a rejected stream can recover as bounded local PCM once and then fails clo
     music.onerror();
     await new Promise(setImmediate);
     assert.equal(create.mock.callCount(), 2);
-    assert.match(elements.notice.textContent, /silent/i);
+    assert.match(elements.notice.textContent, /chart preview/i);
     assert.doesNotMatch(elements.notice.textContent, /temporary/i);
     assert.equal(mixer.audible(), undefined);
     assert.deepEqual(mixer.reusable, {});
@@ -293,7 +293,7 @@ test("shared difficulties bound retries for the original and for its temporary W
     assert.equal(elements.notice.hidden, true);
     music.onstalled?.();
     music.onstalled?.();
-    assert.match(elements.notice.textContent, /silent/i);
+    assert.match(elements.notice.textContent, /chart preview/i);
     assert.deepEqual(mixer.reusable, {});
     assert.deepEqual(decodes, [12000, 48000]);
     assert.equal(create.mock.callCount(), 2);
@@ -306,7 +306,7 @@ test("an over-budget track stays silent without a second full-rate decode", asyn
     await new Promise(setImmediate);
     assert.deepEqual(decodes, [12000]);
     assert.equal(create.mock.callCount(), 1);
-    assert.match(elements.notice.textContent, /silent/i);
+    assert.match(elements.notice.textContent, /chart preview/i);
 });
 
 test("a slow decode reports progress only while the same recovery is pending", async (test) => {
@@ -405,7 +405,12 @@ test("a second decoder failure gives a single localized warning and leaves no re
     pending.reject(Error("private details"));
     await new Promise(setImmediate);
     assert.equal(create.mock.callCount(), 1);
-    assert.equal(elements.notice.textContent, "音乐不可用，继续无声预览。");
+    const load = test.mock.method(music, "load");
+    mixer.unlock();
+    mixer.sync(frame, true);
+    assert.equal(load.mock.callCount(), 0);
+    assert.ok(music.paused);
+    assert.equal(elements.notice.textContent, "音乐不可用，仍可看谱。");
     assert.deepEqual(mixer.reusable, {});
 });
 
@@ -439,7 +444,7 @@ test("a newer package cancels pending PCM recovery, including a late success", a
     assert.equal(elements.notice.hidden, true);
 });
 
-test("unreadable local audio keeps the cover and reports a silent preview", async (test) => {
+test("unreadable local audio keeps the cover and reports the missing soundtrack", async (test) => {
     const { mixer } = mediaTest(test);
     test.mock.method(Response.prototype, "blob", async () => { throw Error("private details"); });
     const bytes = new Uint8Array(4);
@@ -447,7 +452,7 @@ test("unreadable local audio keeps the cover and reports a silent preview", asyn
     await mixer.load({ media }, { music: bytes, illustration: bytes });
     assert.equal(music.hasAttribute("src"), false);
     assert.equal(elements.illustration.hidden, false);
-    assert.match(elements.notice.textContent, /silent/i);
+    assert.match(elements.notice.textContent, /chart preview/i);
     assert.doesNotMatch(elements.notice.textContent, /private/i);
 });
 
@@ -481,8 +486,8 @@ test("decoder failures stay grouped for this chart even when waveform analysis f
     ready.reject(Error("private decoder details"));
     await new Promise(setImmediate);
     const message = elements.notice.textContent;
-    for (const part of [/music/i, /silent/i, /video/i, /artwork/i]) assert.match(message, part);
-    assert.doesNotMatch(message, /private|waveform/i);
+    for (const part of [/music/i, /chart preview/i, /video/i, /artwork/i]) assert.match(message, part);
+    assert.doesNotMatch(message, /private|waveform|silent/i);
     assert.equal(mixer.audible(), undefined);
     assert.equal(movie.hidden, true);
     assert.equal(elements.cover.src, "./icon.svg");
@@ -494,7 +499,7 @@ test("changing charts clears only media notices and does not seek a new video to
     document.documentElement.lang = "zh-CN";
     await mixer.load({ media: { music: "track.ogg", video: "pv.mp4" } }, {});
     mixer.sync(frame);
-    assert.match(elements.notice.textContent, /无声/);
+    assert.match(elements.notice.textContent, /音乐不可用/);
     assert.match(elements.notice.textContent, /视频/);
     notice("Another action");
     const media = { music: "other.ogg", video: "other.mp4" };
@@ -569,6 +574,158 @@ test("seeking to the end leaves the paused music decoder reusable for replay", (
     mixer.sync({ ...frame, position: 0, visual: 0 }, true);
     assert.equal(mixer.audible(), 0);
     assert.equal(movie.currentTime, 0);
+});
+
+async function interruptedSong(test) {
+    const { mixer } = mediaTest(test);
+    await mixer.load({ media: { music: "song.ogg" } }, { music: new Uint8Array(4) }, () => {}, () => {});
+    music.duration = 10;
+    music.onloadedmetadata();
+    mixer.sync(frame, true);
+    assert.equal(music.paused, false);
+    music.error = { code: 3 };
+    music.onerror();
+    assert.equal(mixer.audible(), undefined);
+    const load = test.mock.method(music, "load", () => {
+        music.duration = NaN;
+        music.currentTime = 0;
+        music.error = null;
+    });
+    const play = test.mock.method(music, "play");
+    mixer.onReady = () => {};
+    return { mixer, load, play };
+}
+
+test("a playback error stops the failed stream and only another play can retry the same music", async (test) => {
+    const { mixer, load, play } = await interruptedSong(test);
+    assert.equal(music.paused, true);
+    assert.match(elements.notice.textContent, /play again/i);
+    const url = music.src;
+    mixer.sync(frame);
+    mixer.sync({ ...frame, laps: 1 }, true);
+    mixer.pause();
+    assert.equal(load.mock.callCount(), 0);
+    assert.equal(play.mock.callCount(), 0);
+    mixer.unlock();
+    assert.equal(load.mock.callCount(), 1);
+    assert.equal(music.src, url);
+    assert.equal(elements.notice.hidden, true);
+    mixer.sync(frame, true);
+    assert.ok(mixer.starting);
+    const latest = { ...frame, position: 8.25, at: 8.25 };
+    mixer.sync(latest, true);
+    mixer.sync(latest);
+    assert.ok(mixer.starting);
+    assert.equal(play.mock.callCount(), 0);
+    music.duration = 10;
+    music.onloadedmetadata();
+    assert.equal(play.mock.callCount(), 1);
+    assert.equal(music.currentTime, latest.position);
+    assert.equal(music.paused, false);
+    assert.equal(mixer.audible(), latest.position);
+    assert.equal(load.mock.callCount(), 1);
+});
+
+test("late metadata after a retry cannot override a pause, a new package or a silent chart tail", async (test) => {
+    for (const action of ["pause", "replace", "tail"]) {
+        const { mixer, load, play } = await interruptedSong(test);
+        mixer.pause();
+        mixer.unlock();
+        mixer.sync(frame, true);
+        assert.equal(load.mock.callCount(), 1);
+        const metadata = music.onloadedmetadata;
+        if (action === "pause") mixer.pause();
+        if (action === "replace") await mixer.load({ media: {} }, {});
+        if (action === "tail") mixer.sync({ ...frame, position: 11, at: 11 }, true);
+        assert.equal(mixer.starting, false);
+        music.duration = 10;
+        metadata();
+        assert.equal(play.mock.callCount(), 0);
+        assert.equal(music.paused, true);
+        mixer.clear();
+        load.mock.restore();
+        play.mock.restore();
+    }
+});
+
+test("a retry that fails again keeps the music off until another explicit request", async (test) => {
+    const { mixer, load, play } = await interruptedSong(test);
+    mixer.pause();
+    mixer.unlock();
+    mixer.sync(frame, true);
+    music.error = { code: 3 };
+    music.onerror();
+    mixer.sync(frame);
+    mixer.sync(frame, true);
+    assert.equal(load.mock.callCount(), 1);
+    assert.equal(play.mock.callCount(), 0);
+    assert.equal(mixer.starting, false);
+    assert.match(elements.notice.textContent, /chart preview/i);
+    assert.deepEqual(mixer.reusable, {});
+});
+
+test("a stalled retry stops holding the clock and cannot play on late metadata", async (test) => {
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    const { mixer, load, play } = await interruptedSong(test);
+    mixer.pause();
+    mixer.unlock();
+    let ready = 0;
+    mixer.onReady = () => ++ready;
+    mixer.sync(frame, true);
+    const poll = setTimeout.mock.calls.at(-1).arguments[0];
+    now = 2000;
+    poll();
+    assert.ok(mixer.starting);
+    assert.equal(mixer.time, 0);
+    now = 3001;
+    poll();
+    assert.equal(ready, 1);
+    assert.equal(mixer.starting, false);
+    music.duration = 10;
+    music.onloadedmetadata();
+    mixer.sync(frame);
+    assert.equal(play.mock.callCount(), 0);
+    assert.equal(load.mock.callCount(), 1);
+});
+
+test("a rejected play retries the intact decoder only on a new unmuted gesture", async (test) => {
+    const { mixer } = mediaTest(test);
+    await mixer.load({ media: { music: "song.ogg" } }, { music: new Uint8Array(4) }, () => {}, () => {});
+    music.duration = 10;
+    music.onloadedmetadata();
+    const load = test.mock.method(music, "load");
+    const denied = new DOMException("denied", "NotAllowedError");
+    test.mock.method(music, "play", () => Promise.reject(denied), { times: 1 });
+    mixer.sync(frame, true);
+    await new Promise(setImmediate);
+    mixer.sync(frame, true);
+    assert.ok(music.paused);
+    music.muted = true;
+    test.after(() => { music.muted = false; });
+    mixer.unlock();
+    mixer.sync(frame, true);
+    assert.ok(music.paused);
+    music.muted = false;
+    mixer.unlock();
+    mixer.sync(frame, true);
+    assert.equal(music.paused, false);
+    assert.equal(load.mock.callCount(), 0);
+});
+
+test("cue failure and decoder failure both remain visible before a retry", async (test) => {
+    const { mixer } = mediaTest(test);
+    await mixer.load({ media: { music: "song.ogg" } }, { music: new Uint8Array(4) }, () => {}, () => {});
+    music.duration = 10;
+    music.onloadedmetadata();
+    test.mock.method(globalThis, "AudioContext", function () { throw Error("Device missing"); });
+    mixer.unlock();
+    mixer.sync(frame, true);
+    music.error = { code: 3 };
+    music.onerror();
+    assert.match(elements.notice.textContent, /Hit sounds/);
+    assert.match(elements.notice.textContent, /Music/);
+    assert.match(elements.notice.textContent, /play again/);
 });
 
 test("the chart tail cancels a deferred seek without seeking past the final audio sample", (test) => {

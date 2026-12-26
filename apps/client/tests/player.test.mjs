@@ -343,7 +343,7 @@ test("pausing a pending audio start keeps the original position and cancels the 
     assert.equal(music.paused, true);
 });
 
-test("a stalled start switches to silent playback once and cannot keep the preview frozen", async (test) => {
+test("a stalled start disables the music once and cannot keep the preview frozen", async (test) => {
     const { player, calls, tick } = timedPlayer(test, false);
     const play = player.toggle();
     calls[0].resolve(frame);
@@ -351,7 +351,7 @@ test("a stalled start switches to silent playback once and cannot keep the previ
     tick(3200);
     assert.equal(calls[1].command, "state");
     assert.equal(music.paused, true);
-    assert.match(elements.notice.textContent, /silent/i);
+    assert.match(elements.notice.textContent, /chart preview/i);
     calls[1].resolve(frame);
     await new Promise(setImmediate);
     tick(4400);

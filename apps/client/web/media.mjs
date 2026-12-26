@@ -113,7 +113,6 @@ export class Mixer extends EventTarget {
     #audio;
     #primed = new Map();
     #toneFailure = false;
-    #dismissTones;
     #queued = new Set();
     #through;
     #cueTimer;
@@ -209,9 +208,9 @@ export class Mixer extends EventTarget {
     }
 
     unlock() {
-        this.#dismissTones?.();
-        this.#dismissTones = undefined;
+        if (this.#issues.delete("tones")) this.#dismissNotice?.();
         this.#toneFailure = false;
+        this.#retryMusic();
         if (!window.AudioContext) {
             if (this.prefs.hits || this.prefs.guide) this.#disableTones();
             return;
@@ -226,6 +225,26 @@ export class Mixer extends EventTarget {
             }
         } catch {
             this.#disableTones();
+        }
+    }
+
+    #retryMusic() {
+        // A device failure can surface as a decode error even after the whole header
+        // was valid. Only a new Play gesture may retry it, never a seek or a loop.
+        const asset = this.#assets.get("music");
+        if (!asset?.duration || !this.#muted.has(music) || music.src !== asset.url || music.muted || !music.volume) {
+            return;
+        }
+        this.#muted.delete(music);
+        this.#issues.delete("music");
+        this.#dismissNotice?.();
+        // A rejected play request can leave the decoder intact.
+        if (!music.error && Number.isFinite(music.duration)) return;
+        asset.reopening = true;
+        try {
+            music.load();
+        } catch {
+            this.#failed(music);
         }
     }
 
@@ -269,8 +288,7 @@ export class Mixer extends EventTarget {
         this.#toneFailure = true;
         this.#stopCueStart();
         this.cancel();
-        this.#dismissTones = notice(t("提示音不可用，请检查输出后重新播放。",
-            "Hit sounds unavailable. Check your audio output and try playing again."));
+        this.#mediaNotice("tones");
     }
 
     // A paused chart can redraw while the dialog is open. Keep its cue queue separate so that a
@@ -451,8 +469,6 @@ export class Mixer extends EventTarget {
     clear(keep = []) {
         ++this.#generation;
         this.pause();
-        this.#dismissTones?.();
-        this.#dismissTones = undefined;
         this.#dismissNotice?.();
         this.#dismissNotice = undefined;
         this.#issues.clear();
@@ -475,7 +491,7 @@ export class Mixer extends EventTarget {
 
     #mediaNotice(kind) {
         // Audio decoding and waveform analysis can fail in either order. Do not let
-        // a secondary waveform error hide the reason playback is silent.
+        // a secondary waveform error hide why the music is unavailable.
         const issues = this.#issues;
         if (issues.has(kind) || (kind === "waveform" && issues.has("music"))) return;
         if (kind === "music") {
@@ -488,7 +504,11 @@ export class Mixer extends EventTarget {
         if (kind === "videoRate") logEvent("videoRateLimited");
         else if (kind !== "recovering") logEvent(kind === "recovered" ? "musicRecovered" : "mediaSkipped");
         const messages = [];
-        if (issues.has("music")) messages.push(t("音乐不可用，继续无声预览。", "Music unavailable. Silent preview enabled."));
+        if (issues.has("music")) messages.push(t("音乐不可用，仍可看谱。", "Music unavailable. Chart preview still works."));
+        if (issues.has("tones")) messages.push(t("提示音不可用。", "Hit sounds unavailable."));
+        if (issues.has("tones") || (issues.has("music") && this.#assets.get("music")?.duration)) {
+            messages.push(t("请检查输出后暂停再播放。", "Check the output, then pause and play again."));
+        }
         if (issues.has("recovering")) messages.push(t(
             "正在本机重新读取音乐。", "Preparing a local copy of the music.",
         ));
@@ -543,6 +563,8 @@ export class Mixer extends EventTarget {
                         this.#recoverMusic(asset, original);
                         return;
                     }
+                    this.#failed(music);
+                    return;
                 }
                 this.#attempts.delete(target);
                 this.#muted.add(target);
@@ -588,7 +610,14 @@ export class Mixer extends EventTarget {
                         this.#mediaNotice("recovered");
                         asset.confirmRecovery = false;
                     }
-                    if (Number.isFinite(music.duration)) duration(music.duration);
+                    if (Number.isFinite(music.duration)) {
+                        asset.duration = music.duration;
+                        duration(music.duration);
+                    }
+                    if (asset.reopening) {
+                        asset.reopening = false;
+                        if (this.#starting && this.#state?.playing) this.#syncTrack(music, this.#state, true);
+                    }
                     this.#analyze(asset, generation, peaks);
                 };
                 // A newly selected chart has a fresh transport and timeline. Give it the
@@ -767,8 +796,15 @@ export class Mixer extends EventTarget {
                 this.#through = looped ? state.loop[0] : state.at ?? state.position;
             }
         }
-        if (this.#syncTrack(music, state, jumped)) this.#waitForStart(state, now);
-        else if (!state.playing || (music.paused && !this.#deferredMusicSeek)) this.#finishStart();
+        // A reloaded stream has no duration until its next metadata event. Hold the
+        // transport only inside the previously known music interval, with the same
+        // startup timeout as an ordinary seek. A late header reads the latest state.
+        const asset = this.#assets.get("music");
+        const opening = asset?.reopening && state.playing && this.#waitsForMusic &&
+            state.position >= 0 && state.position < asset.duration;
+        const start = opening ? jumped || !this.#starting : this.#syncTrack(music, state, jumped);
+        if (start) this.#waitForStart(state, now);
+        else if (!state.playing || (music.paused && !opening && !this.#deferredMusicSeek)) this.#finishStart();
         else if (this.#starting) this.#starting.rate = state.rate;
         this.#syncMovie(jumped, videoAt);
     }
@@ -811,6 +847,11 @@ export class Mixer extends EventTarget {
         this.#attempts.delete(track);
         this.#muted.add(track);
         track.pause();
+        if (track === music) {
+            this.#deferredMusicSeek = false;
+            const asset = this.#assets.get("music");
+            if (asset) asset.reopening = false;
+        }
         if (track === movie) {
             this.#cancelMovie();
             this.#showMovie(false);
