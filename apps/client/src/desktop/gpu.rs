@@ -366,7 +366,7 @@ impl Screen {
         self.timer.as_ref()?.milliseconds
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, any(windows, target_os = "linux")))]
     pub fn timing_active(&self) -> bool {
         self.timer.is_some()
     }

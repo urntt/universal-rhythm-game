@@ -176,6 +176,8 @@
 
 `3021d1a` 的[音频监视器检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51936455957)六项通过，包含三种桌面系统、三种浏览器和 Linux 虚拟音频。`48d3d11` 的[欠载分项检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51937791878)六项均通过。 `a8c71a0` 的[资源监视器检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51940876284)六项通过，含 macOS 和三种浏览器。
 
+`b8901cf` 的[桌面计时检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51942757559)五项通过，macOS 首次因 arm64 运行器容量不足取消。单独重跑后，Clippy 报告测试方法 `Screen::timing_active` 在 macOS 没有调用者。现已与使用它的隐藏窗口测试一样仅在 Windows 和 Linux 测试时编译，保留 macOS 正式计时路径。
+
 ### 其他跟进事项
 
 1. 维护者可在 [GitHub Releases](https://github.com/urntt/universal-rhythm-game/releases) 审阅 `urg 0.1.0-alpha.1` 的现有草稿和 10 个附件。按本次决定暂不公开，保留 Cargo 发布限制与 npm 的私有标记。见[公开前清单](development/m2-review.md#公开前仍需完成)。
