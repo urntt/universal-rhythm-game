@@ -183,6 +183,15 @@ jobs:
           python3 -m playwright install --with-deps firefox webkit
           python3 -B apps/client/tests/browser_check.py dist/player --engine firefox
           python3 -B apps/client/tests/browser_check.py dist/player --engine webkit
+      - name: Restore native backups offline and download increments in each browser
+        run: |
+          export PYTHONPATH="$RUNNER_TEMP/urg-browser"
+          archive="$RUNNER_TEMP/urg-backups/native.zip"
+          python3 -B apps/client/tests/browser_check.py dist/player --backup-only "$archive" \
+            --browser "$(command -v google-chrome)"
+          for engine in firefox webkit; do
+            python3 -B apps/client/tests/browser_check.py dist/player --backup-only "$archive" --engine "$engine"
+          done
       - name: Verify decoded frames, speed correction and paused seeks in each browser
         run: |
           export PYTHONPATH="$RUNNER_TEMP/urg-browser"

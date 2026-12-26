@@ -185,6 +185,12 @@ python -B apps/client/tests/browser_check.py dist/player
 
 测试先用独立的临时浏览器资料目录运行 `storage.html`，检查迁移、分项恢复、同一条目缺件和原件修复。WebKit 还会在临时会话中再运行同一组存储测试，覆盖 IndexedDB 写入 Blob 失败时的恢复。离线测试换一个空白资料目录打开子路径下的应用。下载完整应用和样例后，关闭浏览器与本机服务器，重新启动浏览器并设为断网。检查导航来自 Service Worker，再用软件 WebGL 2 运行[触摸定位、转换和成品回读](m3-review.md#网页离线冷启动)。测试只核对浏览器报告的安装条件，不创建系统快捷方式，不读取已有浏览器资料。另用模拟接口检查[站点存储](m3-review.md#站点存储)申请、拒绝和返回下载列表的流程，保留浏览器的实际权限设置。另用模拟安装请求检查触摸、键盘和取消后的[安装提示](m3-review.md#网页安装入口)。
 
+如已按上面的 `backup_cases` 步骤生成 `dist/backup-cases/native.zip`，用以下命令单独运行[网页离线恢复检查](m3-review.md#桌面窗口和网页离线互导)。它只下载完整应用，断网后从原生 ZIP 恢复《Unary》，核对书签、偏好选择和谱面校正，另存增量和完整包，再退出浏览器重开。只在临时目录内保存下载，不修改输入备份。CI 也在 Firefox 和 WebKit 上运行这项检查。
+
+```bash
+python -B apps/client/tests/browser_check.py dist/player --backup-only dist/backup-cases/native.zip
+```
+
 在支持 DevTools Protocol 的 `PWA` 安装命令的 Linux 版 Chromium 或 Google Chrome 中，还可用相同的 Playwright 环境运行[独立窗口检查](m3-review.md#网页安装与独立窗口)。以下命令已在 Chromium 156、带 `xdg-utils` 的 Debian 13 上验证。测试只在临时 HOME、XDG 和浏览器资料目录中安装两份应用。第一份从独立窗口补下载，核对[更新期间的失败与重试](m3-review.md#已安装窗口中的更新)。第二份在安装前下载。停止本机服务、退出浏览器后，分别断网启动、核对内容并卸载。离线启动时也会解码安装图标，检查尺寸和裁剪安全区。
 
 ```bash

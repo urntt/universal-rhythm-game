@@ -1082,7 +1082,112 @@ def video(page: Page, url: str):
     print(f"Verified {page.locator('#results li').count()} decoded video and synchronization checks.")
 
 
-def check(site: Path, engine: str, executable: str | None, video_only: bool = False):
+def offline_page(context, url: str, webkit: bool):
+    # Playwright's WebKit offline switch also blocks service worker navigation.
+    # The server is already stopped and no-store prevents ordinary HTTP cache hits.
+    if not webkit:
+        context.set_offline(True)
+    # Chromium may restore the previous tab. Force a new navigation rather than just a hash change.
+    page = context.new_page()
+    for other in context.pages:
+        if other != page:
+            other.close()
+    response = page.goto(url)
+    assert response and response.from_service_worker, "not an offline navigation"
+    assert response.ok, f"offline navigation failed with status {response.status}"
+    return page
+
+
+def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
+    """Recover a native ZIP with no sample cache, then download and inspect a full and incremental backup."""
+    with ZipFile(native) as archive:
+        [source] = json.loads(archive.read("library.json"))
+        name = "originals/" + source["package"]["files"][0]["hash"]
+        original = archive.read(name)
+    level = source["selected"]
+    [first] = source["marks"][level]
+
+    def backups(page):
+        page.locator("#settings").tap()
+        button(page, "Offline backups").tap()
+        expect(page.locator("#backup-library")).to_be_visible()
+        page.locator("#panelContent input[type=file]").set_input_files(native)
+        expect(button(page, "Restore")).to_be_enabled()
+        expect(page.locator("#backup-originals")).to_be_checked()
+        expect(page.locator("#backup-library")).to_be_checked()
+        expect(page.locator("#backup-settings")).not_to_be_checked()
+
+    def open_song(page, count):
+        page.locator("#library .song-banner").filter(has_text="ADX").tap()
+        preview(page, "ring")
+        expect(page.locator("#chart")).to_have_value(level)
+        page.locator("#marks").tap()
+        expect(page.locator("#panelContent")).to_contain_text(first["label"])
+        expect(page.locator("#panelContent [aria-label^='Remove bookmark']")).to_have_count(count)
+        page.locator("#close").tap()
+
+    def inspect_download(page, increment):
+        with page.expect_download() as pending:
+            page.get_by_role("link", name="Download ZIP").tap()
+        download = pending.value
+        filename = "urg-increment.zip" if increment else "urg-backup.zip"
+        assert download.suggested_filename == filename
+        path = root / filename
+        download.save_as(path)
+        with ZipFile(path) as written:
+            assert written.testzip() is None
+            [record] = json.loads(written.read("library.json"))
+            assert record["package"] == source["package"]
+            assert record["managed"] and record["card"]["favorite"]
+            assert record["visual_offsets_ms"] == source["visual_offsets_ms"]
+            assert record["marks"][level] == [first, {"position": second, "label": ""}]
+            if increment:
+                assert set(written.namelist()) == {"manifest.json", "library.json"}
+            else:
+                assert written.read(name) == original
+
+    with loopback(www, NoStore) as origin, launch("backup") as context:
+        url = origin + "/player/"
+        page = context.pages[0]
+        page.goto(url)
+        page.locator("#library").wait_for()
+        page.locator("#settings").tap()
+        button(page, "Offline use").tap()
+        button(page, "Download Full app").tap()
+        expect(button(page, "Ready Full app")).to_be_disabled(timeout=60000)
+        expect(button(page, "Download Both Unary samples")).to_be_enabled()
+    with launch("backup") as context:
+        page = offline_page(context, url, webkit)
+        page.locator("#library").wait_for()
+        backups(page)
+        button(page, "Restore").tap()
+        expect(button(page, "Cancel")).to_be_focused()
+        page.keyboard.press("Escape")
+        button(page, "Restore").tap()
+        button(page, "Confirm restore").tap()
+        expect(page.locator("#panelContent")).to_contain_text("Restore complete")
+        page.locator("#close").tap()
+        open_song(page, 1)
+        page.locator("#next").tap()
+        page.wait_for_function("t => document.getElementById('seek').valueAsNumber > t", arg=first["position"])
+        second = float(page.locator("#seek").input_value())
+        page.locator("#marks").tap()
+        button(page, "Bookmark this position").tap()
+        expect(page.locator("#panelContent [aria-label^='Remove bookmark']")).to_have_count(2)
+        page.locator("#close").tap()
+        page.locator('a[href="#library"]').tap()
+        backups(page)
+        button(page, "Increment").tap()
+        inspect_download(page, True)
+        button(page, "Back").tap()
+        button(page, "Save backup").tap()
+        inspect_download(page, False)
+    with launch("backup") as context:
+        open_song(offline_page(context, url, webkit), 2)
+    print("Verified offline native backup restore, bookmarks, increment, full download and cold restart.")
+
+
+def check(site: Path, engine: str, executable: str | None, video_only: bool = False, backup_only: Path | None = None):
     chromium = engine == "chromium"
     errors = []
     expect.set_options(timeout=30000)
@@ -1103,6 +1208,10 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             context.on("weberror", lambda event: errors.append(str(event.error)))
             return context
 
+        if backup_only:
+            backup_check(launch, engine == "webkit", root, www, backup_only)
+            assert not errors, errors
+            return
         if video_only:
             video_case(www / "player")
             with loopback(www, NoStore) as origin, launch() as context:
@@ -1126,19 +1235,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
 
         # End both the HTTP server and the browser before trying the cached shell and Wasm.
         with launch() as context:
-            # Playwright's WebKit offline switch blocks even a service worker navigation.
-            # The host is already stopped and no-store prevents HTTP cache hits in all engines.
-            if engine != "webkit":
-                context.set_offline(True)
-            # Chromium may restore the previous library tab. A hash change within that
-            # document does not navigate and would return no response at all.
-            page = context.new_page()
-            for other in context.pages:
-                if other != page:
-                    other.close()
-            response = page.goto(url + "#unary-adx")
-            assert response and response.from_service_worker, "not an offline navigation"
-            assert response.ok, f"offline navigation failed with status {response.status}"
+            page = offline_page(context, url + "#unary-adx", engine == "webkit")
             print("Verified navigation from the service worker with the HTTP server shut down.")
             touch(page, chromium)
             difficulties(page)
@@ -1167,11 +1264,13 @@ if __name__ == "__main__":
     parser.add_argument("site", type=Path)
     parser.add_argument("--engine", choices=("chromium", "firefox", "webkit"), default="chromium")
     parser.add_argument("--browser", help="Override the executable for the selected engine")
-    parser.add_argument("--video-only", action="store_true", help="Check only the local FFmpeg video fixture")
+    case = parser.add_mutually_exclusive_group()
+    case.add_argument("--backup-only", type=Path, help="Check only the native ZIP from backup_cases")
+    case.add_argument("--video-only", action="store_true", help="Check only the local FFmpeg video fixture")
     args = parser.parse_args()
     browser = args.browser
     if args.engine == "chromium" and not browser:
         browser = shutil.which("chromium") or shutil.which("google-chrome")
         if not browser:
             parser.error("Provide --browser or install Chromium or Google Chrome on PATH.")
-    check(args.site.resolve(), args.engine, browser, args.video_only)
+    check(args.site.resolve(), args.engine, browser, args.video_only, args.backup_only)
