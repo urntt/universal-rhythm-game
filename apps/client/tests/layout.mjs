@@ -21,6 +21,10 @@ function verify(doc, width, height) {
     }
     const graphics = doc.getElementById("graphics").getBoundingClientRect();
     if (graphics.width < 100 || graphics.height < 100) issues.push("preview too small");
+    const monitor = doc.getElementById("performance");
+    if (monitor.scrollWidth > monitor.clientWidth + 1 || monitor.scrollHeight > monitor.clientHeight + 1) {
+        issues.push("timings clipped");
+    }
     const icons = doc.querySelectorAll(".speeds .chip svg");
     if (icons.length !== 2 || [...icons].some((icon) => !icon.getBoundingClientRect().width)) {
         issues.push("indistinguishable speed controls");
@@ -83,6 +87,18 @@ async function sample(kind) {
     const notice = doc.getElementById("notice");
     notice.textContent = "Temporary notification while using the playback controls";
     notice.hidden = false;
+    // Check the widest active readouts on a static frame without waiting for
+    // several hundred submissions at each viewport size.
+    const showTiming = () => {
+        doc.getElementById("performance").hidden = false;
+        doc.getElementById("frameBackend").textContent = "Canvas 2D";
+        doc.getElementById("frameRate").textContent = "120.0 FPS";
+        const english = doc.documentElement.lang === "en";
+        doc.getElementById("frameAverage").textContent = (english ? "Avg " : "平均 ") + "119.5   1% Low 100.1";
+        doc.getElementById("frameWork").textContent = english ?
+            "To submit 12.0 ms   Stutters 100/10000" : "提交前 12.0 ms   卡顿 100/10000";
+        doc.getElementById("frameCurve").hidden = false;
+    };
     let failures = 0;
     for (const view of ["native", "mapped"]) {
         if (view === "mapped") {
@@ -98,6 +114,7 @@ async function sample(kind) {
             frame.height = height;
             await nextFrame();
             await nextFrame();
+            showTiming();
             const issues = verify(doc, width, height);
             const row = document.createElement("li");
             row.textContent = kind + " " + view + " " + width + "×" + height + " " + (issues.join(", ") || "OK");

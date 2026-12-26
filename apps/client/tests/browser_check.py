@@ -357,6 +357,42 @@ def difficulties(page: Page):
     print("Verified independent paused selections with shared music and artwork across all five difficulties.")
 
 
+def frame_monitor(page: Page):
+    def setting(enabled):
+        page.locator("#settings").tap()
+        toggle = page.get_by_role("checkbox", name="Performance monitor")
+        toggle.set_checked(enabled)
+        page.locator("#close").tap()
+
+    output = page.locator("#performance")
+    rate = page.locator("#frameRate")
+    expect(output).to_be_hidden()
+    setting(True)
+    expect(rate).to_have_text("Paused")
+    muted = page.locator("#music").evaluate("node => node.muted")
+    page.locator("#music").evaluate("node => node.muted = true")
+    page.locator("#play").tap()
+    page.evaluate("() => document.activeElement?.blur()")
+    expect(rate).to_have_text(re.compile(r"\d+\.\d FPS"))
+    expect(page.locator("#frameAverage")).to_contain_text("1% Low")
+    expect(page.locator("#frameWork")).to_contain_text("Stutters")
+    expect(page.locator("#frameCurve")).to_be_visible()
+    page.locator("#player.quiet").wait_for()
+    expect(output).to_be_visible()
+    expect(page.locator("#fullscreen")).to_be_hidden()
+    page.set_viewport_size({"width": 900, "height": 280})
+    assert output.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.keyboard.press("Space")
+    expect(rate).to_have_text("Paused")
+    expect(page.locator("#frameAverage")).to_be_empty()
+    expect(page.locator("#frameCurve")).to_be_hidden()
+    page.locator("#music").evaluate("(node, muted) => node.muted = muted", muted)
+    setting(False)
+    expect(output).to_be_hidden()
+    print("Verified frame timing, control auto-hide, pause and opt-out in the offline player.")
+
+
 def links(page: Page, url: str):
     # Navigate within one document. The history entry must retain the sample link on reload/Back.
     expect(page).to_have_url(url + "#unary-adx")
@@ -872,6 +908,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             print("Verified navigation from the service worker with the HTTP server shut down.")
             touch(page, chromium)
             difficulties(page)
+            frame_monitor(page)
             links(page, url)
             reopen(page, site / "samples" / "Unary.adx")
             loop_without_frames(page)

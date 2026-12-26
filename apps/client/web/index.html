@@ -84,7 +84,14 @@
                     <span id="tempo"></span>
                     <span id="location"></span>
                 </div>
-                <output id="performance" hidden></output>
+                <output id="performance" aria-live="off" hidden>
+                    <span id="frameBackend"></span>
+                    <span>
+                        <span id="frameRate"></span> <span id="frameAverage"></span>
+                        <span id="frameWork"></span>
+                    </span>
+                    <canvas id="frameCurve" width="120" height="32" aria-hidden="true" hidden></canvas>
+                </output>
                 <button id="fullscreen" class="square" data-icon="expand" data-tip="全屏 F|Fullscreen F"></button>
             </div>
             <div id="loading" role="status"><span data-en="Opening chart…">正在打开谱面…</span></div>

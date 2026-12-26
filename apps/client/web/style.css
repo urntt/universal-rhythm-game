@@ -270,9 +270,35 @@ option { color: CanvasText; background: Canvas; }
     align-items: center;
     inset: auto var(--pad) 16px;
 }
-.stats, #performance { color: #ffffffbf; font-size: 13px; font-weight: 500; }
-.stats { gap: 18px; }
-#performance { margin-left: auto; }
+.stats { color: #ffffffbf; font-size: 13px; font-weight: 500; gap: 18px; }
+#performance {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    text-align: right;
+    color: var(--mint);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.55;
+    white-space: nowrap;
+    pointer-events: none;
+    text-shadow: 0 1px 3px #09091b;
+}
+#frameBackend { color: #ffffffbf; font-weight: 500; }
+#frameAverage, #frameWork { white-space: pre; }
+#frameAverage:not(:empty) { margin-left: 10px; }
+#frameWork { display: block; color: white; font-weight: 500; }
+#frameCurve { background: #151322dc; border-radius: 2px; }
+@media (max-width: 1000px) {
+    #frameBackend { display: none; }
+}
+@media (max-width: 815px) {
+    #frameCurve { display: none; }
+}
+@media (max-width: 620px), (max-height: 680px) and (orientation: portrait) {
+    #frameAverage, #frameWork { display: none; }
+}
 #autoFlag {
     display: inline-flex;
     align-items: center;
@@ -326,6 +352,7 @@ option { color: CanvasText; background: Canvas; }
 #player:is(:fullscreen,.expanded) > section { border-radius: 0; }
 #player.quiet { cursor: none; }
 #player.quiet :is(.fields,.difficulty,#favorite,.stage-foot,#controls) { visibility: hidden; }
+#player.quiet #performance { visibility: visible; position: absolute; right: 0; bottom: 0; }
 #player.quiet #controls { position: absolute; inset-inline: 0; overflow: hidden; pointer-events: none; }
 #player.quiet #stage { border-radius: 16px; }
 .no-hud .hud, .no-hud .now, .no-hud .stats { display: none; }
@@ -610,7 +637,7 @@ kbd { font: 600 13px/1.3 monospace; padding: 4px 7px; background: var(--raised);
         position: absolute;
         bottom: 40px;
         right: 0;
-        width: 80px;
+        width: max-content;
         text-align: right;
         font-size: 11px;
         line-height: 1.2;

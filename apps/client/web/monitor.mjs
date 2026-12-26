@@ -1,0 +1,74 @@
+import { $, t, updateText } from "./ui.mjs";
+
+const decimal = (value) => Number.isFinite(value) ? value.toFixed(1) : "—";
+
+function plot(canvas, timing) {
+    canvas.hidden = !timing?.graph.length;
+    if (canvas.hidden) return;
+    const context = canvas.getContext("2d");
+    if (!context) {
+        canvas.hidden = true;
+        return;
+    }
+    const { width, height } = canvas;
+    context.clearRect(0, 0, width, height);
+    const step = Math.min(2, width / timing.graph.length);
+    let x = width - step * timing.graph.length;
+    for (const { ms, stutter } of timing.graph) {
+        const h = height * Math.min(1, ms / timing.scaleMs);
+        context.fillStyle = stutter ? "#ff609c" : "#62efcc";
+        context.fillRect(x, height - h, step * 0.75, h);
+        x += step;
+    }
+}
+
+// Only one draw can be outstanding. Carry one completed frame on the next request,
+// even if that request is later superseded. Never time a cancelled or failed draw.
+export class FrameMonitor {
+    #session;
+    #pending;
+    #report;
+
+    configure(enabled, playing, backend, restart = false) {
+        const active = Boolean(enabled && playing);
+        if (restart || active !== Boolean(this.#session)) {
+            if (this.#session) this.#pending = null;
+            this.#session = active ? {} : undefined;
+            this.#report = undefined;
+        }
+        $("performance").hidden = !enabled;
+        if (!enabled) return;
+        updateText($("frameBackend"), backend);
+        this.#render();
+    }
+
+    begin(request) {
+        if (this.#pending !== undefined) {
+            request.frame = this.#pending;
+            this.#pending = undefined;
+        }
+        if (this.#session) this.#session.start = performance.now();
+        return this.#session;
+    }
+
+    submitted(session, timing) {
+        if (!session || session !== this.#session) return;
+        const at = performance.now();
+        this.#pending = [at, at - session.start];
+        if (timing) {
+            this.#report = timing;
+            this.#render();
+        }
+    }
+
+    #render() {
+        const stats = this.#report;
+        updateText($("frameRate"), this.#session ? decimal(stats?.fps) + " FPS" : t("暂停", "Paused"));
+        updateText($("frameAverage"), stats ?
+            t("平均 ", "Avg ") + decimal(stats.average) + "   1% Low " + decimal(stats.low) : "");
+        updateText($("frameWork"), stats ?
+            t("提交前 ", "To submit ") + decimal(stats.workMs) + " ms   " +
+            t("卡顿 ", "Stutters ") + (stats.stutters ?? "—") + "/" + stats.samples : "");
+        plot($("frameCurve"), stats);
+    }
+}

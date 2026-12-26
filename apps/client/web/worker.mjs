@@ -138,7 +138,15 @@ function run(request) {
             return [JSON.parse(player.control(command, now, a, b, request.offset))];
         case "draw": {
             const data = player.draw(now, audible, ...size, request.laps, request.offset);
-            return [{ data, hud: JSON.parse(player.hud()), size }, [data.buffer]];
+            const hud = JSON.parse(player.hud());
+            const result = { data, hud, size };
+            if (request.frame !== undefined) {
+                // The page can report only a previous successful submission. Clear on pause or opt-out.
+                const report = hud.playing && request.frame ? player.record_frame(...request.frame) :
+                    player.record_frame();
+                if (report) result.timing = JSON.parse(report);
+            }
+            return [result, [data.buffer]];
         }
         default:
             throw Error("Unknown player operation");

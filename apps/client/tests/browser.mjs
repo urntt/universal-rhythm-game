@@ -61,6 +61,32 @@ async function backupVector() {
 }
 
 const chart = new WebDocument(await song("Unary.adx")).preview("remaster");
+for (let frame = 0; frame < 100; frame++) {
+    const timing = chart.record_frame(frame * 10, 4);
+    if (frame === 50) assert.equal(JSON.parse(timing).low, null);
+    else assert.equal(timing, undefined);
+}
+const measured = JSON.parse(chart.record_frame(1200, 4));
+assert.equal(measured.samples, 100);
+assert.equal(measured.stutters, 1);
+assert.equal(measured.graph.length, 60);
+assert.equal(measured.graph.at(-1).stutter, true);
+assert.equal(Math.round(measured.graph.at(-1).ms), 210);
+assert.equal(Math.round(measured.workMs), 4);
+assert.ok(measured.low > 98 && measured.low <= 100);
+let origin = 2000;
+for (const invalid of [[], [1], [NaN, 1], [1, -1], [Infinity, 2]]) {
+    assert.equal(chart.record_frame(...invalid), undefined);
+    assert.equal(chart.record_frame(origin, 1), undefined);
+    assert.equal(chart.record_frame(origin, 1), undefined);
+    const report = JSON.parse(chart.record_frame(origin + 500, 2));
+    origin += 1000;
+    assert.equal(report.samples, 2);
+    assert.equal(report.fps, 4);
+    assert.equal(report.stutters, null);
+    assert.deepEqual(report.graph, []);
+}
+chart.record_frame();
 const info = () => JSON.parse(chart.describe());
 const state = (cmd, now, a = 0, b = 0) => JSON.parse(chart.control(cmd, now, a, b));
 const render = (now, at) => {

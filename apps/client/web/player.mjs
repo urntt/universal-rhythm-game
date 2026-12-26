@@ -3,6 +3,7 @@ import { Client } from "./client.mjs";
 import { createPainter } from "./draw.mjs";
 import { Mixer } from "./media.mjs";
 import { loopEnd } from "./media-clock.mjs";
+import { FrameMonitor } from "./monitor.mjs";
 import { Timeline } from "./timeline.mjs";
 import { outputOffset } from "./offsets.mjs";
 import { $, el, icon, notice, report, t, timerDelay, tip, updateText } from "./ui.mjs";
@@ -18,7 +19,8 @@ export class Player {
     #busy = false;
     #dirty = false;
     #tick = 0;
-    #stats = [];
+    #lastTick;
+    #monitor = new FrameMonitor();
     #painter;
     #timer;
     #pendingSync;
@@ -62,6 +64,7 @@ export class Player {
             notice(t("图形设备已断开，已切换到兼容模式", "Graphics device lost. Using compatibility mode."));
         });
         journal.renderer = this.#painter.name;
+        this.#monitor.configure(this.prefs.monitor, this.state.playing, this.backend, true);
         logEvent("rendererReady");
         if (!this.prefs.compatibility && this.#painter.name !== "WebGL 2") {
             logEvent("fallback");
@@ -77,7 +80,7 @@ export class Player {
     appearance() {
         $("backdrop").style.setProperty("--brightness", this.prefs.brightness / 100);
         $("stage").classList.toggle("no-hud", !this.prefs.hud);
-        $("performance").hidden = !this.prefs.monitor;
+        this.#monitor.configure(this.prefs.monitor, this.state.playing, this.backend);
         this.mixer.volume();
         this.invalidate();
     }
@@ -310,6 +313,7 @@ export class Player {
 
     controls() {
         const state = this.state;
+        this.#monitor.configure(this.prefs.monitor, state.playing, this.backend);
         const symbol = state.playing ? "pause" : "play";
         $("backdrop").classList.toggle("playing", state.playing);
         if ($("play").dataset.icon !== symbol) icon($("play"), symbol);
@@ -345,8 +349,7 @@ export class Player {
         if (!this.info || this.#busy || $("player").hidden) return;
         if (!this.#dirty && !this.state.playing) return;
         const fps = Number(this.prefs.fps);
-        const last = this.#stats.at(-1);
-        if (!this.#dirty && fps && last && time - last < 1000 / fps - 1) {
+        if (!this.#dirty && fps && this.#lastTick !== undefined && time - this.#lastTick < 1000 / fps - 1) {
             this.#tick = requestAnimationFrame((next) => this.#update(next));
             return;
         }
@@ -358,12 +361,14 @@ export class Player {
             const { now, audible } = sample;
             const offset = this.#offset();
             const laps = this.state.laps;
-            const msg = await this.#client.call("draw", { now, audible, offset, laps, size: this.#painter.size() });
+            const request = { now, audible, offset, laps, size: this.#painter.size() };
+            const session = this.#monitor.begin(request);
+            const msg = await this.#client.call("draw", request);
             if (revision !== this.#revision) return;
             const { data, hud, size } = msg;
             this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0);
-            this.#stats.push(time);
-            while (this.#stats.length > 90 || this.#stats[0] < time - 1200) this.#stats.shift();
+            if (hud.playing) this.#monitor.submitted(session, msg.timing);
+            this.#lastTick = time;
             const changed = hud.playing !== this.state.playing;
             this.state = hud;
             if (changed) this.controls();
@@ -404,11 +409,6 @@ export class Player {
         const tempo = this.info.tempo.findLast(([at]) => at <= hud.at) || this.info.tempo[0];
         updateText($("tempo"), tempo ? Number(tempo[1].toFixed(2)) + " BPM" : "");
         updateText($("location"), t("小节 ", "Bar ") + (hud.measure + 1) + " · " + (Math.floor(hud.beat) + 1));
-        if (this.prefs.monitor) {
-            const times = this.#stats;
-            const fps = Math.round(1000 * (times.length - 1) / (times.at(-1) - times[0])) || 0;
-            updateText($("performance"), this.backend + " · " + (hud.playing ? fps + " FPS" : t("暂停", "Paused")));
-        }
         if (hud.truncated && !this.#hasTruncated) {
             this.#hasTruncated = true;
             notice(t("这一帧的图形过多，已省略部分图形", "Frame limit reached. Some shapes were omitted."));

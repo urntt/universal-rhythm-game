@@ -70,6 +70,14 @@ async function exercise(offline = false) {
         for (const frame of consecutive) assert.deepEqual(frame, before);
 
         const sample = (args) => call("draw", { now: 5.25, size: [900, 540], laps: 0, ...args });
+        assert.equal((await sample({ frame: [0, 7] })).timing, undefined);
+        assert.equal((await sample({})).timing, undefined);
+        const timed = await sample({ frame: [500, 8] });
+        assert.equal(timed.timing.workMs, 8);
+        assert.equal(timed.timing.samples, 1);
+        assert.equal((await sample({ frame: null })).timing, undefined);
+        assert.equal((await sample({ frame: [1000, 9] })).timing, undefined);
+        assert.deepEqual(timed.hud, (await sample({})).hud);
         const shifted = await sample({ audible: 5.2, offset: 0.2 });
         assert.equal(shifted.hud.at, 5.2);
         assert.equal(shifted.hud.position, 5.25);

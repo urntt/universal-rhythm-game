@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { elements } from "./media-fixture.mjs";
+
+const { FrameMonitor } = await import("../web/monitor.mjs");
+
+const report = {
+    fps: 59.99, average: 56.27, low: 31.3, stutters: 5, samples: 110, workMs: 8.026, scaleMs: 50,
+    graph: [{ ms: 25, stutter: false }, { ms: 68, stutter: true }],
+};
+
+function meter(test) {
+    let at = 0;
+    test.mock.method(performance, "now", () => at);
+    const bars = [];
+    const context = {
+        clearRect() { bars.length = 0; },
+        fillRect(...rect) { bars.push([this.fillStyle, ...rect]); },
+    };
+    for (const id of ["performance", "frameBackend", "frameRate", "frameAverage", "frameWork"]) {
+        elements[id] = {
+            firstChild: { data: "" },
+            get textContent() { return this.firstChild.data; },
+        };
+    }
+    elements.frameCurve = { width: 120, height: 32, getContext: () => context };
+    return { monitor: new FrameMonitor(), bars, tick: (value) => { at = value; } };
+}
+
+test("only a submitted frame is sent to the worker once, regardless of cancelled requests", (test) => {
+    const { monitor, tick } = meter(test);
+    monitor.configure(false, true, "WebGL 2");
+    const request = {};
+    assert.equal(monitor.begin(request), undefined);
+    assert.deepEqual(request, {});
+    monitor.configure(true, true, "WebGL 2");
+    assert.equal(elements.frameRate.textContent, "— FPS");
+    tick(18);
+    const first = monitor.begin({});
+    tick(31);
+    monitor.submitted(first);
+    const second = {};
+    monitor.begin(second);
+    assert.deepEqual(second, { frame: [31, 13] });
+    const third = {};
+    monitor.begin(third);
+    assert.deepEqual(third, {});
+});
+
+test("a previous session cannot replace the paused or restarted display", (test) => {
+    const { monitor, tick } = meter(test);
+    for (const [enabled, playing, backend] of [[true, false, "WebGL 2"], [false, true, "WebGL 2"],
+        [true, true, "Canvas 2D"]]) {
+        monitor.configure(true, true, "WebGL 2");
+        const late = monitor.begin({});
+        tick(500);
+        monitor.configure(enabled, playing, backend, backend === "Canvas 2D");
+        monitor.submitted(late, report);
+        assert.equal(elements.performance.hidden, !enabled);
+        if (enabled) {
+            assert.equal(elements.frameRate.textContent, playing ? "— FPS" : "Paused");
+            assert.equal(elements.frameCurve.hidden, true);
+        }
+        const request = {};
+        monitor.begin(request);
+        assert.deepEqual(request, { frame: null });
+        const next = {};
+        monitor.begin(next);
+        assert.deepEqual(next, {});
+    }
+});
+
+test("graph order and stutter flags match the worker even at the height limit", (test) => {
+    const { monitor, bars } = meter(test);
+    monitor.configure(true, true, "Canvas 2D");
+    monitor.submitted(monitor.begin({}), report);
+    assert.equal(elements.frameRate.textContent, "60.0 FPS");
+    assert.equal(elements.frameAverage.textContent, "Avg 56.3   1% Low 31.3");
+    assert.equal(elements.frameWork.textContent, "To submit 8.0 ms   Stutters 5/110");
+    assert.deepEqual(bars, [["#62efcc", 116, 16, 1.5, 16], ["#ff609c", 118, 0, 1.5, 32]]);
+    monitor.submitted(monitor.begin({}), { ...report, graph: [], workMs: null, low: null, stutters: null });
+    assert.equal(elements.frameCurve.hidden, true);
+    assert.equal(elements.frameAverage.textContent, "Avg 56.3   1% Low —");
+    assert.equal(elements.frameWork.textContent, "To submit — ms   Stutters —/110");
+    elements.frameCurve.getContext = () => null;
+    monitor.submitted(monitor.begin({}), report);
+    assert.equal(elements.frameCurve.hidden, true);
+    assert.equal(elements.frameRate.textContent, "60.0 FPS");
+});

@@ -4,6 +4,7 @@ mod backups;
 mod diagnostics;
 
 use std::io::Cursor;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use urg_converter::Options;
@@ -17,6 +18,7 @@ use urg_wasm::{Chart, Format};
 use wasm_bindgen::prelude::*;
 
 use crate::exchange::{Inspection, PickedFiles, Request, archive, html_report};
+use crate::performance::FrameMeter;
 use crate::stage::{Layers, Stage};
 use crate::{Player, Sample};
 
@@ -50,6 +52,7 @@ pub fn assess_calibration(sound: &str, sight: &str) -> Result<String, JsError> {
 #[wasm_bindgen]
 pub struct WebPlayer {
     player: Player,
+    meter: FrameMeter,
     package: Option<Package>,
     stage: Stage,
     layers: Layers,
@@ -95,7 +98,9 @@ impl WebPlayer {
 
     /// Select a difficulty, leaving the previous preview intact if preparation fails.
     pub fn select(&mut self, id: &str) -> Result<(), JsError> {
-        self.player.select(id).map_err(error)
+        self.player.select(id).map_err(error)?;
+        self.meter.clear();
+        Ok(())
     }
 
     /// Change the active layout, preferring the original when available.
@@ -172,7 +177,10 @@ impl WebPlayer {
         let player = &mut self.player;
         match command {
             "play" => player.play(now),
-            "pause" => player.pause(now),
+            "pause" => {
+                self.meter.clear();
+                player.pause(now);
+            }
             "seek" => player.seek(now, a).map_err(error)?,
             "rate" => player.set_rate(now, a).map_err(error)?,
             "audio" => player.set_audio_length(now, (a > 0.0).then_some(a)).map_err(error)?,
@@ -198,6 +206,18 @@ impl WebPlayer {
         }
         let sample = self.player.sample(now, None, offset.unwrap_or_default());
         Ok(self.status(now, sample).to_string())
+    }
+
+    /// Record a frame already submitted by the browser and return a JSON snapshot when due.
+    /// Both inputs use milliseconds from the main thread's monotonic clock. Omit them
+    /// to clear the history. Invalid timestamps also start a fresh session.
+    pub fn record_frame(&mut self, at_ms: Option<f64>, work_ms: Option<f64>) -> Option<String> {
+        let duration = |ms: f64| Duration::try_from_secs_f64(ms / 1000.0).ok();
+        let (Some(at), Some(work)) = (at_ms.and_then(duration), work_ms.and_then(duration)) else {
+            self.meter.clear();
+            return None;
+        };
+        self.meter.submit(at, work).map(|report| json!(report).to_string())
     }
 
     /// Produce the instance data and retain the corresponding HUD and line labels.
@@ -327,6 +347,7 @@ impl WebDocument {
     pub fn preview(self, id: Option<String>) -> Result<WebPlayer, JsError> {
         Ok(WebPlayer {
             player: Player::open(self.chart, id.as_deref()).map_err(error)?,
+            meter: FrameMeter::default(),
             package: self.package,
             stage: Stage::default(),
             layers: Layers::default(),
