@@ -381,16 +381,32 @@ fn selected_resources(document: &Document, plan: Option<&crate::bundle::Plan>) -
 fn pack_selected<W: Write + Seek, B: AsRef<[u8]>>(
     document: &Document,
     plan: Option<&crate::bundle::Plan>,
-    mut read: impl FnMut(&str) -> Result<B, String>,
+    read: impl FnMut(&str) -> Result<B, String>,
     writer: W,
+) -> Result<Vec<Diagnostic>, PackageError> {
+    pack_resolved(document, plan, Some(writer), read, |name, bytes, target| {
+        target.write_all(bytes.as_ref()).map_err(io_error(Path::new(name)))
+    })
+}
+
+// Resolve before starting a ZIP member so an absent file can be skipped. Once copying starts, even a
+// failure at EOF must abort the entire write. A dry run reads the same entries without recompressing them.
+fn pack_resolved<W: Write + Seek, S>(
+    document: &Document,
+    plan: Option<&crate::bundle::Plan>,
+    writer: Option<W>,
+    mut resolve: impl FnMut(&str) -> Result<S, String>,
+    mut copy: impl FnMut(&str, S, &mut dyn Write) -> Result<(), PackageError>,
 ) -> Result<Vec<Diagnostic>, PackageError> {
     let selected = selected_resources(document, plan)?;
     let json = document_to_json(document)?;
     let mut diagnostics = Vec::new();
-    let mut zip = zip::ZipWriter::new(writer);
+    let mut zip = writer.map(zip::ZipWriter::new);
     let options = archive_options();
-    zip.start_file(DOCUMENT_FILE, options)?;
-    zip.write_all(&json).map_err(io_error(Path::new(DOCUMENT_FILE)))?;
+    if let Some(zip) = &mut zip {
+        zip.start_file(DOCUMENT_FILE, options)?;
+        zip.write_all(&json).map_err(io_error(Path::new(DOCUMENT_FILE)))?;
+    }
     for index in selected {
         let resource = &document.resources[index];
         let location = Location::Path(format!("resources[{index}]"));
@@ -404,11 +420,15 @@ fn pack_selected<W: Write + Seek, B: AsRef<[u8]>>(
             );
             continue;
         }
-        match read(&resource.path) {
-            Ok(bytes) => {
-                zip.start_file(resource.path.as_str(), options)?;
-                zip.write_all(bytes.as_ref())
-                    .map_err(io_error(Path::new(&resource.path)))?;
+        let name = resource.path.as_str();
+        match resolve(name) {
+            Ok(source) => {
+                if let Some(zip) = &mut zip {
+                    zip.start_file(name, options)?;
+                    copy(name, source, zip)?;
+                } else {
+                    copy(name, source, &mut io::sink())?;
+                }
             }
             Err(error) => diagnostics.push(
                 Diagnostic::warning(
@@ -419,7 +439,9 @@ fn pack_selected<W: Write + Seek, B: AsRef<[u8]>>(
             ),
         }
     }
-    zip.finish()?;
+    if let Some(zip) = zip {
+        zip.finish()?;
+    }
     Ok(diagnostics)
 }
 
@@ -581,7 +603,7 @@ fn copy_entry<R: Read + Seek>(
     index: usize,
     relative: &Path,
     limits: UnpackLimits,
-    destination: &mut impl Write,
+    destination: &mut (impl Write + ?Sized),
 ) -> Result<(), PackageError> {
     let entry = zip.by_index(index)?;
     let size = entry.size();
@@ -769,6 +791,45 @@ impl<R: Read + Seek> ArchiveFiles<R> {
     /// The files in the archive, with `/` between folders, in the order the archive stores them.
     pub fn names(&self) -> Vec<String> {
         self.files.iter().map(|(name, _, _)| name.clone()).collect()
+    }
+
+    /// Pack a new document with just the resources it references in this archive. The document replaces
+    /// the old manifest. Each selected file is streamed once, without extracting to a temporary directory.
+    /// Stage the destination until the call succeeds because a checksum failure can occur at EOF.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`pack_with`] and [`Self::copy_to`]. An absent resource gives a warning.
+    pub fn repack<W: Write + Seek>(&mut self, document: &Document, writer: W) -> Result<Vec<Diagnostic>, PackageError> {
+        self.repack_to(document, Some(writer))
+    }
+
+    /// Check a repack, including the bytes of all selected entries, without creating an output file.
+    ///
+    /// # Errors
+    ///
+    /// Returns the input and document errors of [`Self::repack`].
+    pub fn check_repack(&mut self, document: &Document) -> Result<Vec<Diagnostic>, PackageError> {
+        self.repack_to(document, None::<io::Cursor<Vec<u8>>>)
+    }
+
+    fn repack_to<W: Write + Seek>(
+        &mut self,
+        document: &Document,
+        writer: Option<W>,
+    ) -> Result<Vec<Diagnostic>, PackageError> {
+        let entries: std::collections::BTreeMap<_, _> = self
+            .files
+            .iter()
+            .map(|(name, index, path)| (name.as_str(), (*index, path.as_path())))
+            .collect();
+        pack_resolved(
+            document,
+            None,
+            writer,
+            |name| entries.get(name).copied().ok_or_else(|| "not found".to_owned()),
+            |_, (index, path), target| copy_entry(&mut self.zip, index, path, self.limits, target),
+        )
     }
 
     /// Extract the inspected archive to a new or empty directory, including unreferenced assets.
@@ -1140,6 +1201,43 @@ mod tests {
         assert!(!dir.path().join("absent").exists());
         assert_eq!(fs::read_dir(empty)?.count(), 0);
         assert_eq!(fs::read_dir(dir.path())?.count(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn repacking_uses_current_paths_and_the_same_diagnostics_as_a_dry_run() -> Result<(), PackageError> {
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file(DOCUMENT_FILE, options)?;
+        zip.write_all(&document_to_json(&sample())?)
+            .map_err(io_error(Path::new(DOCUMENT_FILE)))?;
+        zip.start_file("audio\\song.ogg", options)?;
+        zip.write_all(b"track").map_err(io_error(Path::new("audio/song.ogg")))?;
+        zip.start_file("cover.png", options)?;
+        let mut source = ArchiveFiles::open(zip.finish()?, UnpackLimits::default())?;
+
+        let mut document = sample();
+        document.metadata.title = "Updated".to_owned();
+        document.resources[1].path = "missing.png".to_owned();
+        let mut alias = document.resources[0].clone();
+        alias.id = "second".to_owned();
+        document.resources.push(alias);
+        let mut unsafe_path = document.resources[1].clone();
+        unsafe_path.id = "unsafe".to_owned();
+        unsafe_path.path = "../cover.png".to_owned();
+        document.resources.push(unsafe_path);
+        let check = source.check_repack(&document)?;
+        let mut output = io::Cursor::new(Vec::new());
+        let written = source.repack(&document, &mut output)?;
+        assert_eq!(check, written);
+        assert_eq!(check.len(), 2);
+        assert_eq!(check[0].code, "urc.pack.missing_resource");
+        assert_eq!(check[0].location, Some(Location::Path("resources[1]".to_owned())));
+        assert_eq!(check[1].code, "urc.pack.unsafe_path");
+        let mut files = ArchiveFiles::open(output, UnpackLimits::default())?;
+        assert_eq!(files.names(), [DOCUMENT_FILE, "audio/song.ogg"]);
+        assert_eq!(files.read("audio/song.ogg")?, b"track");
+        assert_eq!(parse_document(&files.read(DOCUMENT_FILE)?)?, document);
         Ok(())
     }
 

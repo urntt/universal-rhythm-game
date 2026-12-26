@@ -142,6 +142,60 @@ async function compare(directory, { path, chart, to, strategy, encoding, missing
     }
 }
 
+// Corrupt the music's expected checksum, then give the damaged entry an unreferenced name.
+// Both hosts must preserve a recoverable chart and agree about which files belong in the new package.
+async function compareRepacking(directory) {
+    const chart = await readFile(new URL("../../../tests/samples/rpe/features/chart.json", import.meta.url));
+    const source = new WebDocument(chart);
+    const pack = JSON.stringify({ to: "urc-archive" });
+    let intact;
+    try {
+        source.attach("music.ogg", new Uint8Array([1, 2, 3]));
+        source.attach("illustration.png", new Uint8Array([4, 5, 6]));
+        intact = Buffer.from(source.write(pack).take());
+    } finally {
+        source.free();
+    }
+    const damaged = Buffer.from(intact);
+    const central = damaged.lastIndexOf("music.ogg") - 46;
+    assert.equal(damaged.readUInt32LE(central), 0x02014b50);
+    damaged[central + 16] ^= 1;
+    const extra = Buffer.from(damaged);
+    const local = extra.lastIndexOf("music.ogg", central - 1) - 30;
+    assert.equal(extra.readUInt32LE(local), 0x04034b50);
+    extra.write("extra.ogg", central + 46);
+    extra.write("extra.ogg", local + 30);
+    for (const [label, input] of Object.entries({ intact, damaged, extra })) {
+        const doc = new WebDocument(input);
+        try {
+            const file = join(directory, label + ".urc");
+            const args = ["convert", "-", "--to", "urc", "-o"];
+            run([...args, file + ".json"], { input });
+            const bare = doc.write(JSON.stringify({ to: "urc" })).take();
+            assert.deepEqual(Buffer.from(bare), await readFile(file + ".json"));
+            if (label === "damaged") {
+                run([...args, file], { input, accepted: [1] });
+                await assert.rejects(readFile(file), { code: "ENOENT" });
+                assert.throws(() => doc.write(pack), /music\.ogg/);
+            } else {
+                run([...args, file], { input });
+                const count = compareFiles(doc.write(pack).take(), await readFile(file));
+                assert.equal(count, label === "extra" ? 2 : 3);
+            }
+        } finally {
+            doc.free();
+        }
+    }
+    console.log("Verified plain URC and repacking with intact, damaged and unrelated entries.");
+}
+
+const directory = await mkdtemp(join(tmpdir(), "urg-repack-parity-"));
+try {
+    await compareRepacking(directory);
+} finally {
+    await rm(directory, { recursive: true, force: true });
+}
+
 const adx = "assets/songs/unary/Unary.adx";
 const ring = { to: "pez", strategy: "best_effort" };
 const lines = { to: "adx", chart: "chart", strategy: "gameplay" };

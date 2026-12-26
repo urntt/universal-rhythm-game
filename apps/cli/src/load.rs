@@ -903,13 +903,13 @@ pub fn save(
     match format {
         Format::Urc => {
             if has_extension(output, "urc") {
-                FileTarget::check(output, loaded)?;
+                let target = FileTarget::check(output, loaded)?;
                 if let Some(archive) = &loaded.archive {
-                    // Unpack resources to a temporary folder first so they can be packed again.
-                    let temp = tempfile::tempdir()?;
-                    let unpacked = temp.path().join("unpacked");
-                    package::unpack(archive, &unpacked, package::UnpackLimits::default())?;
-                    diagnostics.extend(package::pack(document, &unpacked, output)?);
+                    let mut source = open_archive(archive)?;
+                    target.stage(true)?.publish_with(|writer| {
+                        diagnostics.extend(source.repack(document, writer)?);
+                        Ok(())
+                    })?;
                 } else {
                     let root = loaded.resource_root.clone().unwrap_or_else(|| PathBuf::from("."));
                     diagnostics.extend(package::pack(document, &root, output)?);

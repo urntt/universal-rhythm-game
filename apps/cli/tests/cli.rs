@@ -2389,8 +2389,8 @@ fn config_presets_are_layered_under_flags() {
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("not a valid urg config file"));
 }
 
-/// Build a valid, directly readable document whose last embedded file fails ZIP integrity checks.
-fn broken_media_archive(root: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
+/// Build a valid document with one damaged ZIP entry, either the music or an unrelated attachment.
+fn damaged_archive(root: &Path, damaged: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let source = samples().join("rpe/features/chart.json");
     let manifest = root.join("document.json");
     assert!(urg(&["import", path(&source), "-o", path(&manifest)]).status.success());
@@ -2400,14 +2400,16 @@ fn broken_media_archive(root: &Path) -> Result<PathBuf, Box<dyn std::error::Erro
     zip.write_all(&fs::read(manifest)?)?;
     zip.start_file("illustration.png", options)?;
     zip.write_all(b"new artwork")?;
-    zip.start_file("music.ogg", options)?;
-    let sound = b"this is the original music";
-    zip.write_all(sound)?;
+    for name in ["notes.txt", "music.ogg"] {
+        zip.start_file(name, options)?;
+        write!(zip, "original {name}")?;
+    }
     let mut bytes = zip.finish()?.into_inner();
+    let entry = format!("original {damaged}");
     let at = bytes
-        .windows(sound.len())
-        .position(|s| s == sound)
-        .ok_or("missing music")?;
+        .windows(entry.len())
+        .position(|s| s == entry.as_bytes())
+        .ok_or("missing test entry")?;
     bytes[at] ^= 1;
     let input = root.join("broken.urc");
     fs::write(&input, bytes)?;
@@ -2418,7 +2420,7 @@ fn broken_media_archive(root: &Path) -> Result<PathBuf, Box<dyn std::error::Erro
 fn a_damaged_song_resource_aborts_folder_and_package_exports_before_replacing_files()
 -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
-    let input = broken_media_archive(temp.path())?;
+    let input = damaged_archive(temp.path(), "music.ogg")?;
     let out = temp.path().join("out");
     let folder = out.join("broken");
     let report = out.join("broken.report.json");
@@ -2469,6 +2471,52 @@ fn a_damaged_song_resource_aborts_folder_and_package_exports_before_replacing_fi
     let single = urg(&["convert", path(&input), "--to", "simai", "-o", path(&fresh)]);
     assert_eq!(single.status.code(), Some(1));
     assert!(!fresh.exists());
+    let previous = out.join("broken.urc");
+    let repack = urg(&["convert", path(&input), "--to", "urc", "-o", path(&previous)]);
+    assert_eq!(repack.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&repack.stderr).contains("music.ogg"));
+    assert_eq!(fs::read(previous)?, b"old archive");
+    Ok(())
+}
+
+#[test]
+fn repacking_skips_unreferenced_media_but_unpacking_checks_every_entry() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let input = damaged_archive(temp.path(), "notes.txt")?;
+    let batch = temp.path().join("batch");
+    let single = temp.path().join("single.urc");
+    let piped = temp.path().join("piped.urc");
+    checked(&["convert", path(&input), "--to", "urc", "-o", path(&single)]);
+    let run = urg_with_stdin(&["convert", "-", "--to", "urc", "-o", path(&piped)], &fs::read(&input)?);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for extra in [&["--dry-run"][..], &[]] {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&input),
+            "--to",
+            "urc",
+            "-o",
+            path(&batch),
+        ];
+        args.extend_from_slice(extra);
+        let run = checked(&args);
+        assert_eq!(json(&run)["totals"]["failed"], 0);
+        assert_eq!(batch.exists(), extra.is_empty());
+    }
+    for file in [single, piped, batch.join("broken.urc")] {
+        let mut archive = urg_urc::package::ArchiveFiles::open(fs::File::open(file)?, Default::default())?;
+        assert_eq!(archive.names().len(), 3);
+        assert_eq!(archive.read("illustration.png")?, b"new artwork");
+        assert_eq!(archive.read("music.ogg")?, b"original music.ogg");
+        urg_urc::package::parse_document(&archive.read("urc.json")?)?;
+    }
+    let unpacked = temp.path().join("unpacked");
+    let run = urg(&["unpack", path(&input), "-o", path(&unpacked)]);
+    assert_eq!(run.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&run.stderr).contains("notes.txt"));
+    assert!(!unpacked.exists());
     Ok(())
 }
 
@@ -2511,6 +2559,24 @@ fn missing_archive_resources_are_warnings_in_previews_and_exports() -> Result<()
     assert_eq!(zip.len(), 2);
     assert!(zip.by_name("chart.json").is_ok());
     assert!(zip.by_name("info.yml").is_ok());
+    let packed = temp.path().join("repacked");
+    for extra in [&["--dry-run"][..], &[]] {
+        let mut args = vec![
+            "--json",
+            "batch",
+            "convert",
+            path(&input),
+            "--to",
+            "urc",
+            "-o",
+            path(&packed),
+        ];
+        args.extend_from_slice(extra);
+        let run = checked(&args);
+        let warnings = codes(&json(&run)["jobs"][0]);
+        assert_eq!(warnings.iter().filter(|c| *c == "urc.pack.missing_resource").count(), 2);
+        assert_eq!(packed.exists(), extra.is_empty());
+    }
     Ok(())
 }
 

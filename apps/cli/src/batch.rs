@@ -936,11 +936,11 @@ fn check_archive(
         }
         Format::Adx => crate::load::save_adx(loaded, document, output, write, true),
         Format::Urc => {
+            if let Some(archive) = &loaded.archive {
+                return Ok(crate::load::open_archive(archive)?.check_repack(document)?);
+            }
             package::check_pack(document, None)?;
             package::document_to_json(document)?;
-            if let Some(archive) = &loaded.archive {
-                package::inspect(archive, UnpackLimits::default())?;
-            }
             Ok(Vec::new())
         }
         _ => bail!("{} is not an archive", destination.to.name()),
