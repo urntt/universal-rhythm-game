@@ -3,17 +3,18 @@ import { $, format, updateText } from "./ui.mjs";
 export const ZOOM_LEVELS = [1, 2, 4, 8, 16];
 const COLUMN_WIDTH = 3;
 
-// Undo round-off from time and rate conversion at exact bucket boundaries.
-function bucketIndex(index) {
+// Near the end of pre-roll, cancellation can put a boundary just to
+// either side of zero. Scale the tolerance by the original time span.
+function bucketIndex(index, tolerance) {
     const nearest = Math.round(index);
-    return Math.abs(index - nearest) <= 4 * Number.EPSILON * Math.max(1, Math.abs(index)) ? nearest : index;
+    return Math.abs(index - nearest) <= tolerance ? nearest : index;
 }
 
 // Every bucket intersecting [start, end) contributes, including a
 // partial last bucket. Pre-roll has no audio or note buckets.
-function columnPeak(values, start, end, rate) {
-    const first = Math.max(0, Math.floor(bucketIndex(start * rate)));
-    const last = Math.min(values.length, Math.ceil(bucketIndex(end * rate)));
+function columnPeak(values, start, end, rate, error) {
+    const first = Math.max(0, Math.floor(bucketIndex(start * rate, error * rate)));
+    const last = Math.min(values.length, Math.ceil(bucketIndex(end * rate, error * rate)));
     let peak = 0;
     for (let i = first; i < last; ++i) peak = Math.max(peak, values[i]);
     return peak;
@@ -183,14 +184,15 @@ export class Timeline {
         const highest = this.prefs.density ? Math.max(...info.density, 1) : 1;
         const densityRate = this.prefs.density ? 1 / info.bucket : 0;
         const audioRate = peaks?.duration > 0 ? peaks.peaks.length / peaks.duration : 0;
+        const error = 4 * Number.EPSILON * Math.max(Math.abs(this.#start), Math.abs(this.#end));
         let start = this.#start;
         for (let i = 0; i < width; i += COLUMN_WIDTH) {
             const end = this.#start + Math.min(i + COLUMN_WIDTH, width) * span / width;
-            const amount = densityRate ? columnPeak(info.density, start, end, densityRate) : 0;
+            const amount = densityRate ? columnPeak(info.density, start, end, densityRate, error) : 0;
             const density = (amount / highest) * (half - 3);
             ctx.fillStyle = i <= cursor ? color : idle;
             if (peaks) {
-                const power = columnPeak(peaks.peaks, start, end, audioRate);
+                const power = columnPeak(peaks.peaks, start, end, audioRate, error);
                 const wave = 1 + Math.sqrt(power) * (half - 5);
                 ctx.fillRect(i, half - wave, 1.9, wave * 2);
                 ctx.globalAlpha = 0.43;

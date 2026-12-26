@@ -1590,6 +1590,16 @@ assert.equal(JSON.parse(urg.expressionValue("p * 2", 0.25, 1, 4)).value, 0.5);
     effects.free();
     assert.throws(() => new urg.AudioEffects('[{"kind": "echo", "delay": 9, "feedback": 0, "mix": 1}]', 48000, 2));
     analysis.free();
+    // A single frame after a full group of four waveform buckets.
+    const tail = new Float32Array(1025);
+    tail[1024] = -1;
+    const short = new urg.AudioAnalysis(tail, 1, rate);
+    const [last] = JSON.parse(short.columns(0, short.duration(), 1));
+    assert.equal(last.min, -1);
+    assert.equal(last.max, 0);
+    assert.ok(Math.abs(last.rms - 1 / Math.sqrt(tail.length)) < 1e-7);
+    assert.equal(JSON.parse(short.columns(0, 1024 / rate, 1))[0].min, 0);
+    short.free();
     // A click every half second for ten seconds: 120 BPM, the first beat at 0.25 seconds.
     const clicks = new Float32Array(rate * 10).map((_, i) =>
         i >= rate / 4 && (i - rate / 4) % (rate / 2) < 64 ? 0.9 : 0,

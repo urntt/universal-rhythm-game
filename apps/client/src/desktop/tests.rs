@@ -550,6 +550,12 @@ fn dense_timeline_columns_keep_sparse_notes_between_their_left_edges() -> Result
     song.density = (0..730).map(|i| i % 2).collect();
     ui.render(&mut model, size)?;
     assert_eq!(ui.scene.shapes.instances(), empty + 43);
+
+    // Cancellation near time zero must not extend notes into the preceding column.
+    model.timeline = [-23.0 * 1.1, 63.0 * 1.1];
+    model.song.as_mut().context("selected")?.bucket = 1.1;
+    ui.render(&mut model, size)?;
+    assert_eq!(ui.scene.shapes.instances(), empty + 31);
     Ok(())
 }
 

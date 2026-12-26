@@ -201,7 +201,8 @@ impl AudioAnalysis {
     }
 
     /// The waveform from `start` to `end` seconds as JSON `[{min, max, rms}]`, one entry for each of `columns`
-    /// columns of a drawing. Columns outside the sound are all 0.
+    /// columns of a drawing. Each column includes the intersecting waveform buckets weighted by their frame
+    /// counts, including the last partial bucket. Columns outside the sound are all 0.
     pub fn columns(&self, start: f64, end: f64, columns: usize) -> Result<String, JsError> {
         serde_json::to_string(&self.waveform.columns(start, end, columns)).map_err(|error| js_error(&error.into()))
     }

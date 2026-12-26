@@ -168,6 +168,19 @@ test("decimal bucket boundaries do not leak into their neighbors", () => {
     assert.deepEqual(draw(0.5).map(([x]) => x), columns);
 });
 
+test("a decimal pre-roll keeps the first alternating peaks on their own columns", () => {
+    const { timeline, draw } = timelineBars(258, -2.1, 6.5);
+    timeline.info.bucket = 0.1;
+    timeline.info.density = Array.from({ length: 65 }, (_, i) => i % 2);
+    const columns = Array.from({ length: 32 }, (_, i) => 66 + i * 6);
+    timeline.prefs.density = true;
+    assert.deepEqual(draw(0.5).map(([x]) => x), columns);
+    timeline.prefs.density = false;
+    timeline.prefs.wave = true;
+    timeline.audio = { duration: 6.5, peaks: Float32Array.from(timeline.info.density) };
+    assert.deepEqual(draw(0.5).map(([x]) => x), columns);
+});
+
 test("zoom can show a single audio bucket in several columns without crossing the music boundaries", () => {
     const { timeline, draw } = timelineBars(12, -2, 2);
     timeline.prefs.wave = true;

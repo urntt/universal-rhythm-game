@@ -4,15 +4,15 @@ use super::*;
 
 // A column can span many density buckets, or only part of one when
 // zoomed in. Take the busiest bucket touching the half-open time range.
-fn column_density(counts: &[u32], bucket: f64, start: f64, end: f64) -> u32 {
+fn column_density(counts: &[u32], bucket: f64, start: f64, end: f64, error: f64) -> u32 {
     if counts.is_empty() {
         return 0;
     }
-    // Undo round-off from time and rate conversion at exact bucket boundaries.
+    // The boundary near time zero can result from subtracting two much larger times.
     let index = |time: f64| {
         let value = time / bucket;
         let nearest = value.round();
-        if (value - nearest).abs() <= 4.0 * f64::EPSILON * value.abs().max(1.0) {
+        if (value - nearest).abs() <= error / bucket {
             nearest
         } else {
             value
@@ -167,6 +167,7 @@ impl Ui {
             &[]
         };
         let high = counts.iter().copied().max().unwrap_or(1).max(1) as f32;
+        let error = 4.0 * f64::EPSILON * a.abs().max(b.abs());
         let time = |i: usize| a + span * i as f64 / count as f64;
         let h = r.h * 0.5 - 3.0;
         let cursor = x(at);
@@ -177,7 +178,7 @@ impl Ui {
             let xx = r.x + (i as f32 + 0.5) * width;
             let played = xx <= cursor;
             let color = Paint::hex(if played { c.accent } else { c.muted });
-            let density = column_density(counts, song.bucket, time(i), time(i + 1)) as f32 / high;
+            let density = column_density(counts, song.bucket, time(i), time(i + 1), error) as f32 / high;
             if density > 0.0 {
                 self.scene.line(
                     (xx, middle + h * density),

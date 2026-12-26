@@ -418,6 +418,27 @@ fn an_in_progress_unary_loop_can_switch_to_the_scanned_music_between_output_bloc
 }
 
 #[test]
+fn waveform_includes_the_final_audible_frame_for_both_short_and_streamed_music() -> Result<()> {
+    for count in [1025, 131_073] {
+        let mut bytes = wave(count);
+        let end = bytes.len();
+        bytes[end - count as usize * 2..].fill(0);
+        bytes[end - 2..].copy_from_slice(&(-16384_i16).to_le_bytes());
+        let music: Arc<[u8]> = bytes.into();
+        let waveform = Track::waveform(music.clone(), || false)?.context("waveform")?;
+        let at = f64::from(count - 1) / 8000.0;
+        let mut track = Track::open(music)?;
+        let window = track.window(at, at..waveform.duration())?;
+        assert_eq!(window.frames.last(), Some(&[-0.5, -0.5]));
+        let peak = waveform.columns(0.0, waveform.duration(), 1)[0];
+        assert_eq!((peak.min, peak.max), (-0.5, 0.0));
+        assert!((peak.rms - 0.5 / (count as f32).sqrt()).abs() < 1e-7);
+        assert_eq!(waveform.columns(at, waveform.duration(), 1)[0].rms, 0.5);
+    }
+    Ok(())
+}
+
+#[test]
 fn waveform_matches_the_played_channels_and_can_be_cancelled() -> Result<()> {
     let bytes: Arc<[u8]> = wave(92001).into();
     assert!(Track::waveform(bytes.clone(), || true)?.is_none());

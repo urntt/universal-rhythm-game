@@ -2,8 +2,8 @@
 //! zoom, as VISION's playback and timeline describe it, and the loudness, frequency bands and onsets that
 //! animations can follow, as VISION's visual effects and animation allow ("跟随音量、频谱和节拍变化").
 //!
-//! Samples are 32-bit floats from -1 to 1, interleaved by channel, as hosts decode them. Channels are averaged into
-//! one before the features are worked out, so a stereo and a mono copy of a song give the same features.
+//! Samples are 32-bit floats from -1 to 1, interleaved by channel, as hosts decode them. The waveform includes
+//! samples from all channels. Feature extraction mixes them down to mono before measuring loudness and frequency bands.
 //!
 //! ```
 //! use urg_audio::analysis::{Features, Waveform};
@@ -67,22 +67,45 @@ pub struct Peak {
     pub rms: f32,
 }
 
-impl Peak {
-    fn merge(peaks: &[Peak]) -> Peak {
-        if peaks.is_empty() {
+// The last bucket of every level can be short. Sum its energy using
+// the frames it actually represents, also when combining zoom levels.
+#[derive(Default)]
+struct PeakSum {
+    min: f32,
+    max: f32,
+    squares: f64,
+    frames: usize,
+}
+
+impl PeakSum {
+    fn add(&mut self, peak: Peak, frames: usize) {
+        if self.frames == 0 {
+            self.min = peak.min;
+            self.max = peak.max;
+        } else {
+            self.min = self.min.min(peak.min);
+            self.max = self.max.max(peak.max);
+        }
+        // Double precision keeps even the square of f32::MAX finite.
+        #[expect(clippy::cast_precision_loss, reason = "sound lengths are far below 2^52 frames")]
+        let weight = frames as f64;
+        self.squares += f64::from(peak.rms).powi(2) * weight;
+        self.frames += frames;
+    }
+
+    fn finish(self) -> Peak {
+        if self.frames == 0 {
             return Peak::default();
         }
-        // Squares are summed in double precision, so samples far outside -1 to 1 can't overflow to infinity.
-        let squares: f64 = peaks.iter().map(|peak| f64::from(peak.rms).powi(2)).sum();
         #[expect(
             clippy::cast_precision_loss,
             clippy::cast_possible_truncation,
-            reason = "bucket counts are small, and a root mean square is no larger than the largest sample"
+            reason = "a root mean square is no larger than the largest sample"
         )]
-        let rms = (squares / peaks.len() as f64).sqrt() as f32;
+        let rms = (self.squares / self.frames as f64).sqrt() as f32;
         Peak {
-            min: peaks.iter().map(|peak| peak.min).fold(f32::INFINITY, f32::min),
-            max: peaks.iter().map(|peak| peak.max).fold(f32::NEG_INFINITY, f32::max),
+            min: self.min,
+            max: self.max,
             rms,
         }
     }
@@ -162,11 +185,23 @@ impl WaveformBuilder {
             self.peaks.push(Self::peak(&self.pending[..leftover * self.channels]));
         }
         let mut levels = vec![self.peaks];
-        while levels.last().is_some_and(|level| level.len() > 1) {
-            let next = levels
-                .last()
-                .map_or_else(Vec::new, |level| level.chunks(LEVEL_FACTOR).map(Peak::merge).collect());
+        let mut width = BUCKET_SAMPLES;
+        while let Some(level) = levels.last().filter(|level| level.len() > 1) {
+            let mut remaining = frames;
+            let next = level
+                .chunks(LEVEL_FACTOR)
+                .map(|group| {
+                    let mut sum = PeakSum::default();
+                    for &peak in group {
+                        let count = width.min(remaining);
+                        sum.add(peak, count);
+                        remaining -= count;
+                    }
+                    sum.finish()
+                })
+                .collect();
             levels.push(next);
+            width = width.saturating_mul(LEVEL_FACTOR);
         }
         Waveform {
             sample_rate: self.sample_rate,
@@ -193,47 +228,72 @@ impl Waveform {
     }
 
     /// The waveform from `start` to `end` seconds as `columns` peaks, one for each column of a drawing. Columns
-    /// outside the sound are silent.
+    /// outside the sound are silent. Each column covers the finest buckets intersecting its half-open time
+    /// range, so columns narrower than a bucket can share the same peak.
     pub fn columns(&self, start: f64, end: f64, columns: usize) -> Vec<Peak> {
         if columns == 0 || !start.is_finite() || !end.is_finite() || end <= start {
             return vec![Peak::default(); columns];
         }
-        #[expect(clippy::cast_precision_loss, reason = "column counts are small")]
-        let column_seconds = (end - start) / columns as f64;
+        // Cancellation at the end of pre-roll can magnify the relative error near time zero.
         let rate = f64::from(self.sample_rate);
-        // The coarsest level whose buckets are no longer than a column.
-        let mut level = 0;
-        let mut bucket_frames = BUCKET_SAMPLES;
-        while level + 1 < self.levels.len() {
-            #[expect(clippy::cast_precision_loss, reason = "bucket sizes are far below 2^52")]
-            let coarser = (bucket_frames * LEVEL_FACTOR) as f64 / rate;
-            if coarser > column_seconds {
-                break;
-            }
-            level += 1;
-            bucket_frames *= LEVEL_FACTOR;
-        }
-        let buckets = &self.levels[level];
-        #[expect(clippy::cast_precision_loss, reason = "bucket sizes are far below 2^52")]
-        let bucket_seconds = bucket_frames as f64 / rate;
-        (0..columns)
+        let tolerance = 4.0 * f64::EPSILON * start.abs().max(end.abs()) * rate;
+        #[expect(clippy::cast_precision_loss, reason = "frame and column counts are far below 2^52")]
+        let edge = |column: usize| {
+            let seconds = start + (end - start) * (column as f64 / columns as f64);
+            let frame = (seconds * rate).clamp(0.0, self.frames as f64);
+            // Remove round-off near exact frame boundaries before rounding out to whole buckets.
+            let nearest = frame.round();
+            let snapped = if (frame - nearest).abs() <= tolerance {
+                nearest
+            } else {
+                frame
+            };
+            snapped / BUCKET_SAMPLES as f64
+        };
+        let mut left = edge(0);
+        (1..=columns)
             .map(|column| {
-                #[expect(clippy::cast_precision_loss, reason = "column counts are small")]
-                let from = start + column_seconds * column as f64;
-                let to = from + column_seconds;
-                if to <= 0.0 || from >= self.duration() {
-                    return Peak::default();
-                }
+                let right = edge(column);
                 #[expect(
                     clippy::cast_possible_truncation,
                     clippy::cast_sign_loss,
-                    reason = "clamped to the buckets"
+                    reason = "clamped to the sound before converting to buckets"
                 )]
-                let index = |seconds: f64| ((seconds / bucket_seconds).max(0.0) as usize).min(buckets.len());
-                let (first, last) = (index(from), index(to).max(index(from) + 1).min(buckets.len()));
-                Peak::merge(&buckets[first.min(last)..last])
+                let peak = if left < right {
+                    self.summarize(left.floor() as usize, right.ceil() as usize)
+                } else {
+                    Peak::default()
+                };
+                left = right;
+                peak
             })
             .collect()
+    }
+
+    // Consume the two unaligned edges at each level. Only whole groups
+    // remain for the coarser level, so no peaks bleed across a column
+    // boundary and even a long recording takes logarithmic work per column.
+    fn summarize(&self, mut first: usize, mut end: usize) -> Peak {
+        let mut sum = PeakSum::default();
+        let mut width = BUCKET_SAMPLES;
+        for level in &self.levels {
+            let mut take = |i: usize| sum.add(level[i], width.min(self.frames - i * width));
+            while first < end && !first.is_multiple_of(LEVEL_FACTOR) {
+                take(first);
+                first += 1;
+            }
+            while first < end && !end.is_multiple_of(LEVEL_FACTOR) {
+                end -= 1;
+                take(end);
+            }
+            if first == end {
+                break;
+            }
+            first /= LEVEL_FACTOR;
+            end /= LEVEL_FACTOR;
+            width *= LEVEL_FACTOR;
+        }
+        sum.finish()
     }
 }
 

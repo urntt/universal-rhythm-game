@@ -48,6 +48,99 @@ fn columns_show_the_loud_and_quiet_parts() {
 }
 
 #[test]
+fn a_partial_last_bucket_survives_every_zoom_and_weighs_only_its_real_frames() {
+    // A single stereo frame after a full group of four buckets.
+    let mut samples = vec![0.0; BUCKET_SAMPLES * LEVEL_FACTOR * 2];
+    samples.extend([1.0, -0.5, 0.75]); // An incomplete frame is not part of the sound.
+    let waveform = Waveform::new(&samples, 2, RATE);
+    let expected_rms = (1.25_f32 / 2050.0).sqrt();
+    for width in [1, 2, 4, 5, 32, 1025] {
+        let peaks = waveform.columns(0.0, waveform.duration(), width);
+        assert_eq!(peaks[width - 1].max, 1.0, "{width}");
+        assert_eq!(peaks[width - 1].min, -0.5);
+        assert!(peaks[..width - 1].iter().all(|p| *p == Peak::default()));
+    }
+    for end in [waveform.duration(), 1.0] {
+        let peak = waveform.columns(0.0, end, 1)[0];
+        assert!((peak.rms - expected_rms).abs() < 1e-7, "{peak:?}");
+    }
+    let last = waveform.columns(1024.0 / f64::from(RATE), 1.0, 1)[0];
+    assert!((last.rms - 0.625_f32.sqrt()).abs() < 1e-7, "{last:?}");
+    assert_eq!(waveform.columns(waveform.duration(), 1.0, 1), [Peak::default()]);
+}
+
+#[test]
+fn waveform_levels_weight_every_frame_once_including_short_tails() {
+    for frames in [257, 513, 1023, 1025, 4097, 8186, 65_537] {
+        let mut samples = vec![0.0; frames];
+        samples[frames - 1] = 1.0;
+        let waveform = Waveform::new(&samples, 1, RATE);
+        let top = waveform.levels.last().expect("at least one level")[0];
+        #[expect(clippy::cast_precision_loss, reason = "a short test sound")]
+        let expected = 1.0 / (frames as f32).sqrt();
+        assert!((top.rms - expected).abs() < 1e-7, "{frames}: {top:?}");
+    }
+}
+
+#[test]
+fn waveform_columns_cover_precisely_the_intersecting_finest_buckets() {
+    // At 2560 Hz every fine bucket is one tenth of a second.
+    let mut samples = vec![0.0; BUCKET_SAMPLES * 100];
+    for (index, bucket) in samples.as_chunks_mut::<BUCKET_SAMPLES>().0.iter_mut().enumerate() {
+        if index % 2 == 1 {
+            bucket.fill(0.5);
+        }
+    }
+    samples[BUCKET_SAMPLES * 8] = 1.0;
+    samples[BUCKET_SAMPLES * 37] = -1.0;
+    let waveform = Waveform::new(&samples, 1, 2560);
+    assert_eq!(waveform.columns(0.0, 10.0, 100), waveform.levels[0]);
+    // Both outer edges cut through a coarse bucket. No sound from
+    // its invisible part may be borrowed to fill a visible column.
+    let columns = waveform.columns(0.9, 3.7, 2);
+    for peak in columns {
+        assert_eq!((peak.min, peak.max), (0.0, 0.5));
+        assert!((peak.rms - 0.125_f32.sqrt()).abs() < 1e-7);
+    }
+    assert_eq!(waveform.columns(0.89, 0.91, 1)[0].max, 1.0);
+    assert_eq!(waveform.columns(3.69, 3.71, 1)[0].min, -1.0);
+    assert_eq!(waveform.columns(-0.1, 0.1, 2), [Peak::default(); 2]);
+}
+
+#[test]
+fn pre_roll_does_not_shift_waveform_columns_at_common_sample_rates() {
+    let samples = (0..129)
+        .flat_map(|i| std::iter::repeat_n(if i % 2 == 0 { 1.0 } else { -0.5 }, BUCKET_SAMPLES))
+        .collect::<Vec<_>>();
+    for rate in [44_100, 48_000, 96_000] {
+        let waveform = Waveform::new(&samples, 1, rate);
+        let start = -32_768.0 / f64::from(rate);
+        let columns = waveform.columns(start, waveform.duration(), 257);
+        assert!(columns[..128].iter().all(|p| *p == Peak::default()));
+        for (i, peak) in columns.into_iter().skip(128).enumerate() {
+            assert_eq!(peak, waveform.levels[0][i], "{rate} Hz, bucket {i}");
+        }
+    }
+}
+
+#[test]
+fn multilevel_ranges_match_the_original_frames_for_every_alignment() {
+    let frames = 263 * BUCKET_SAMPLES + 17;
+    let samples: Vec<_> = (0..frames).map(|i| ((i * 37 % 127) as f32 - 40.0) / 88.0).collect();
+    let waveform = Waveform::new(&samples, 1, RATE);
+    for first in 0..LEVEL_FACTOR.pow(2) {
+        for skip in 0..LEVEL_FACTOR.pow(2) {
+            let end = waveform.levels[0].len() - skip;
+            let raw = &samples[first * BUCKET_SAMPLES..frames.min(end * BUCKET_SAMPLES)];
+            let expected = WaveformBuilder::peak(raw);
+            let actual = waveform.summarize(first, end);
+            assert_eq!((actual.min, actual.max), (expected.min, expected.max));
+            assert!((actual.rms - expected.rms).abs() < 1e-6, "{first}..{end}");
+        }
+    }
+}
+
+#[test]
 fn any_zoom_gives_the_same_peaks() {
     let sound = tone(100.0, 0.5, 4.0);
     let waveform = Waveform::new(&sound, 1, RATE);
