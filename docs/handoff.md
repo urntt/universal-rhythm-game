@@ -166,11 +166,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 复查 WebKit 触控定位后的达成率。** 再把 Linux 已单独运行的图形与虚拟输出测试纳入覆盖率报告，保持系统默认音频输出测试独立。接着查网页视图切换、控制栏隐藏时的主线程停顿及循环边界，再用干净副本核对桌面离线包。
+**继续在 `feat/player` 补充 Linux 覆盖率。** 把已单独运行的图形与虚拟输出测试纳入报告，保持系统默认音频输出测试独立。接着查网页视图切换、控制栏隐藏时的主线程停顿及循环边界，再用干净副本核对桌面离线包。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)包括历史浏览器问题、运行器不足与修复复查。`712e3d4` 和 `238e8d8` 各六项通过。 `b011bac` 的[循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51949870939)有四项通过，macOS 因托管 arm64 运行器容量不足取消。网页任务在 Chrome 等待音乐完成定位时超时，已在本机复现并按 D510 修复。 `f3ee81d` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51952137104)五项通过，网页任务已通过 Chrome 和 Firefox 离线检查，另需复查 WebKit 触控定位后切换视图时的达成率。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)包括历史浏览器问题、运行器不足与修复复查。`712e3d4` 和 `238e8d8` 各六项通过。 `b011bac` 的[循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51949870939)有四项通过，macOS 因托管 arm64 运行器容量不足取消。网页任务在 Chrome 等待音乐完成定位时超时，已在本机复现并按 D510 修复。 `f3ee81d` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51952137104)五项通过，网页任务已通过 Chrome 和 Firefox 离线检查，WebKit 读取到定位前的达成率。已[复现并改为等待对应小节](development/m3-review.md#触控定位后切换视图)，保留分数检查。
 
 ### 其他跟进事项
 

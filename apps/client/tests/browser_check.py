@@ -347,6 +347,10 @@ def touch(page: Page, chromium: bool):
         position(current)
     else:
         current = tap(0.375)
+    # The slider and decoder can reach the target before the next animation frame.
+    # On this sample 37.5% is in bar 26. The bar and score update in the same frame.
+    location = page.locator("#location")
+    expect(location).to_contain_text("Bar 26 ·")
     score = page.locator("#score")
     page.wait_for_function("() => document.getElementById('score').textContent.endsWith('%')")
     original = score.text_content()
@@ -356,6 +360,8 @@ def touch(page: Page, chromium: bool):
     page.wait_for_function(r"() => /^\d{7}$/.test(document.getElementById('score').textContent)")
     page.locator("#ring").tap()
     preview(page, "ring")
+    position(current)
+    expect(location).to_contain_text("Bar 26 ·")
     expect(score).to_have_text(original)
     # A resize or a zoom redraw must not repeatedly announce an unchanged score via the output element.
     score.evaluate("""node => {
