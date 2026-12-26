@@ -613,6 +613,9 @@ impl Model {
                 if o.priority_limited() {
                     status.push_str(self.t("  ·  普通优先级", "  ·  Normal priority"));
                 }
+                if o.recovered_startup() {
+                    status.push_str(self.t("  ·  启动已恢复", "  ·  Startup recovered"));
+                }
                 status
             },
         )

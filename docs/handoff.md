@@ -16,6 +16,7 @@
 - [变速保调](architecture/README.md#urg-audio)已实现立体声重采样和 WSOLA，支持在重叠解码窗口中接续。采用已有 `Speed` 设置，网页端仍用浏览器的变速保调功能。
 - 原生目标的 `desktop` 功能已接入 Symphonia 流式解码、增量波形、CPAL 系统输出和同一缓冲区内的循环混音。[桌面音频检查](development/m3-review.md#桌面音频)使用实际谱包和模拟输出，无须声卡。桌面时钟已限制到实际送出的采样。收到设备断开、改道或回调超时后暂停。网页端拦截系统暂停、音频挂起、输出变更和进入后台时仍在途的播放请求。桌面“输出设备”可跟随系统或固定端点，已在 Windows 与 Mac mini 实机用静音核对两种路径。保留首选，离线时只对播放做临时回退。 桌面端按实际端点保存声音延迟、打击音延迟和发声数，见[桌面音画校准](user-guide.md#桌面音画校准)。未实测物理延迟和热拔插。
 - 2026-12-26 按 [D463](decisions/401-500.md#d463) 接入桌面输出参数协商与本机存储。已修复大回调必然耗尽待播队列的问题，见[桌面音频](development/m3-review.md#桌面音频)。在[输出设备的齿轮页](user-guide.md#播放控制与设置)可设置采样率和缓冲帧数，查看上次播放采用的参数与最近回调长度。校准开流前核对端点，试听发现设备或参数改变时仅清除声音测量。
+- Linux 声音启动恢复见 [D464](decisions/401-500.md#d464)。[虚拟输出检查](development/m3-review.md#桌面音频)通过私有 PulseAudio 空输出和 ALSA 验证正常开流、断开、临时回退和重连。未接入真实声卡。
 - 播放中切换视图和调音可用 `Output::update_mix`，不重设播放时钟或清空待播队列。定位、变速和改变循环区间用 `Output::apply` 开始新的输出。混音器已接入 `Plan::set_output_profile` 的打击音延迟与发声数，见[桌面音频](development/m3-review.md#桌面音频)。
 - [桌面播放器](development/README.md#m3-桌面播放器)已接入 winit、Taffy、wgpu、glyphon 和原生音频。可打开《Unary》及本地文件，支持双视图、自动演示、时间轴、设置和离屏 PNG。已验证 Windows Vulkan 独显与 DX12 软件渲染，检查范围见[桌面画面与操作](development/m3-review.md#桌面画面与操作)。
 - [桌面转换页](user-guide.md#桌面转换页)已接入本地异步读取、检查、打包和解包、报告导出、成品回读和跳转。与网页共用诊断解释和转换流程。覆盖《Unary》两个方向和失败后恢复，见[验收记录](development/m3-review.md#桌面转换)。
@@ -125,13 +126,12 @@
 
 ## 下一步从哪里继续
 
-**继续检查桌面输出中断和同步。** 在 Debian 13 隔离的 PulseAudio 空输出上复现首次回调前 ALSA 的 `snd_pcm_avail_delay` 短暂报错，CPAL 0.18.2 报告 `BackendError` 后仍能正常送出音频。目前[输出状态](../apps/client/src/audio/device.rs)会立即中断，需区分可恢复的启动失败、真正的设备断开和超时。保留改道后立即静音、手动继续的约束。
+**继续在 `feat/player` 检查音画同步。** 用模拟回调核对[可听时钟](../apps/client/src/audio/device.rs)在设备送达延迟波动、长缓冲、欠载和中断时能否保持连续。重点检查重复定位、倍速和循环，确保恢复不会重播已送出的音频。
 
-- 用虚拟输出复测系统默认和固定端点、不同采样率及缓冲帧数、停止回调和重新打开。检查回调延迟变化时的可听时钟，特别是重复定位和循环。
 - 再检查手机浏览器触控、预下载、离线转换和缺失媒体。用相同样谱比对桌面、网页和 CLI。
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-`1ce241a` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51884706288) 六项通过，含此前受运行器容量影响未执行的 macOS。
+`b5a35f3` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51886491519) 六项通过，含 macOS。
 
 ### 其他跟进事项
 

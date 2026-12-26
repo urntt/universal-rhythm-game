@@ -150,6 +150,11 @@ impl Ui {
             let frames = recent.frames.map_or_else(|| "—".to_owned(), |n| n.to_string());
             let rate = recent.format.sample_rate;
             let line = model.t("上次播放", "Last playback");
+            let recovery = if recent.recovered {
+                model.t("  ·  启动已恢复", "  ·  Startup recovered")
+            } else {
+                ""
+            };
             let buffer = model.t("缓冲请求", "Buffer request");
             let observed = model.t("最近回调", "Last callback");
             let top = Rect { h: 19.0, ..summary };
@@ -158,8 +163,14 @@ impl Ui {
                 h: 19.0,
                 ..summary
             };
-            self.scene
-                .label(top, format!("{line}  ·  {rate} Hz"), 12.0, c.muted, 600, Align::Left);
+            self.scene.label(
+                top,
+                format!("{line}  ·  {rate} Hz{recovery}"),
+                12.0,
+                c.muted,
+                600,
+                Align::Left,
+            );
             self.scene.label(
                 bottom,
                 format!("{buffer} {period}  ·  {observed} {frames}"),

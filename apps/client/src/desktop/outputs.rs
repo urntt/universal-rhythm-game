@@ -71,6 +71,7 @@ pub struct RecentStream {
     pub key: OutputKey,
     pub format: StreamFormat,
     pub frames: Option<usize>,
+    pub recovered: bool,
 }
 
 #[derive(Default)]
@@ -94,6 +95,7 @@ impl Outputs {
             key,
             format: output.format(),
             frames: output.callback_frames(),
+            recovered: output.recovered_startup(),
         });
     }
 

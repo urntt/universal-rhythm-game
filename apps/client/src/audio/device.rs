@@ -46,6 +46,7 @@ struct Shared {
     through: AtomicU64,
     interrupted_at: AtomicU64,
     priority_limited: AtomicBool,
+    startup_issue: AtomicBool,
     underruns: AtomicU64,
 }
 
@@ -65,6 +66,7 @@ impl Shared {
             through: AtomicU64::new(0),
             interrupted_at: AtomicU64::new(f64::INFINITY.to_bits()),
             priority_limited: AtomicBool::new(false),
+            startup_issue: AtomicBool::new(false),
             underruns: AtomicU64::new(0),
         }
     }
@@ -90,6 +92,14 @@ impl Shared {
                 self.underruns.fetch_add(1, Ordering::Relaxed);
             }
             ErrorKind::RealtimeDenied => self.priority_limited.store(true, Ordering::Relaxed),
+            // ALSA's PulseAudio plugin can report an I/O error on the first avail_delay polls
+            // while connecting. CPAL keeps polling. Give it until the normal startup deadline
+            // to deliver frames. Explicit device loss and any subsequent errors still stop us.
+            ErrorKind::BackendError
+                if cfg!(target_os = "linux") && self.callback_frames.load(Ordering::Acquire) == 0 =>
+            {
+                self.startup_issue.store(true, Ordering::Relaxed);
+            }
             _ => {
                 // Also stop on transparent reroutes. The new speakers may have different latency and
                 // must not receive the old session's audio. Elapsed times are non-negative and bit-ordered.
@@ -160,7 +170,7 @@ impl Reader {
         let mut measured = None;
         let total = data.len() / self.channels;
         if total > 0 {
-            self.shared.callback_frames.store(total, Ordering::Relaxed);
+            self.shared.callback_frames.store(total, Ordering::Release);
             self.shared.reserve_period(total);
         }
         while written < total && !self.shared.interrupted_at().is_finite() {
@@ -422,6 +432,11 @@ impl Output {
         self.shared.priority_limited.load(Ordering::Relaxed)
     }
 
+    /// Whether callbacks started despite a transient backend error during startup.
+    pub fn recovered_startup(&self) -> bool {
+        self.shared.startup_issue.load(Ordering::Relaxed) && self.callback_frames().is_some()
+    }
+
     /// Actual sample rate requested from the system device.
     pub fn rate(&self) -> u32 {
         self.format.sample_rate
@@ -642,6 +657,54 @@ mod tests {
             assert_eq!(reader.index, 128);
             assert_eq!(shared.queue.len(), 1);
             assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn alsa_startup_errors_can_recover_before_the_first_callback_but_never_hide_a_stall() {
+        let mut reader = reader(2);
+        let shared = reader.shared.clone();
+        let start = Some(1.0);
+        for i in 0..400 {
+            shared.event(ErrorKind::BackendError, 1.0 + f64::from(i) / 100000.0);
+        }
+        assert!(shared.check_progress(start, 1.01).is_ok());
+        assert!(shared.startup_issue.load(Ordering::Relaxed));
+        assert_eq!(shared.audible_time(start, 1.01), 1.0);
+        push(&shared, 1, 1.0, [0.25, 0.5]);
+        let mut data = [0.0f32; 256];
+        reader.fill(&mut data, 1.125);
+        assert_eq!(data[..2], [0.25, 0.5]);
+        assert_eq!(shared.audible_time(start, 1.1328125), 1.0078125);
+        assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
+        shared.event(ErrorKind::BackendError, 1.1328125);
+        assert!(shared.check_progress(start, 1.14).is_err());
+        reader.fill(&mut data, 1.25);
+        assert_eq!(data, [0.0; 256]);
+        let silent = Shared::new(48000);
+        silent.revision.store(1, Ordering::Relaxed);
+        silent.event(ErrorKind::BackendError, 1.1);
+        assert!(silent.check_progress(start, 1.0 + STALL_LIMIT + 0.1).is_err());
+    }
+
+    #[test]
+    fn device_loss_or_a_reroute_before_the_first_callback_still_interrupts_immediately() {
+        for kind in [
+            ErrorKind::DeviceChanged,
+            ErrorKind::DeviceNotAvailable,
+            ErrorKind::HostUnavailable,
+            ErrorKind::StreamInvalidated,
+            ErrorKind::PermissionDenied,
+        ] {
+            let mut reader = reader(1);
+            reader.shared.event(kind, 0.0);
+            push(&reader.shared, 1, 0.0, [0.5, 0.5]);
+            let mut data = [1.0f32; FRAMES];
+            reader.fill(&mut data, 0.125);
+            assert!(reader.shared.check_progress(Some(0.0), 0.125).is_err());
+            assert_eq!(data, [0.0; FRAMES]);
+            assert_eq!(reader.shared.delay(), None);
         }
     }
 

@@ -38,13 +38,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev mesa-vulkan-drivers fonts-dejavu-core ffmpeg \
-            xvfb xauth libxkbcommon-x11-0
+            xvfb xauth libxkbcommon-x11-0 pulseaudio libasound2-plugins
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --features urg-client/desktop --locked
       - name: Tests
         run: cargo nextest run --workspace --features urg-client/desktop --locked
+      - name: Test audio startup, output loss and reconnection on a private null sink
+        if: runner.os == 'Linux'
+        run: cargo nextest run --locked --workspace --features urg-client/desktop --test audio --run-ignored only
       - name: Test software rendering, presentation and background video
         if: runner.os == 'Linux'
         run: xvfb-run -a cargo nextest run --locked -p urg-client --features desktop --bin urg-player --run-ignored only

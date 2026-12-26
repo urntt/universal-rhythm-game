@@ -824,6 +824,7 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
             buffer_frames: Some(256),
         },
         frames: Some(240),
+        recovered: true,
     });
 
     app.ui.focus = Some(Action::Tune(Control::Voices));
@@ -866,7 +867,11 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
     app.ui.render(&mut app.model, SMALL)?;
     assert!(control(&app, buffer).is_err());
     let words = &app.ui.scene.words;
-    assert!(words.iter().any(|item| item.value.contains("48000 Hz")));
+    assert!(
+        words
+            .iter()
+            .any(|item| item.value.contains("48000 Hz") && item.value.contains("Startup recovered"))
+    );
     assert!(
         words
             .iter()

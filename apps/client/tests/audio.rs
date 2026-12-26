@@ -2,6 +2,10 @@
 
 #![cfg(all(feature = "desktop", not(target_arch = "wasm32")))]
 
+#[cfg(target_os = "linux")]
+#[path = "audio/linux.rs"]
+mod linux;
+
 #[path = "audio/timing.rs"]
 mod timing;
 
