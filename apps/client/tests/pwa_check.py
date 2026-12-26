@@ -1,6 +1,7 @@
 """Test installed Chromium apps under two subpaths of one offline Linux origin."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +12,71 @@ from playwright.sync_api import expect, sync_playwright
 
 from browser_check import NoStore, button, preview
 from storage_server import loopback
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from build_web import HERE, manifest
+
+
+def previous_version(folder: Path):
+    """Keep the shipped worker logic but give the test copy a distinct, valid file inventory."""
+    script = folder / "sw.js"
+    start, end = (HERE / "service-worker.js").read_text(encoding="utf-8").split("__URG_ASSETS__")
+    program = script.read_text(encoding="utf-8")
+    assert program.startswith(start) and program.endswith(end)
+    assets = json.loads(program[len(start):-len(end)])
+    for name in ["index.html", "worker.mjs", "convert.mjs"]:
+        file = folder / name
+        body = file.read_bytes()
+        if name == "index.html":
+            body = body.replace(b"<html ", b"<html data-previous ", 1)
+        else:
+            body += b"\n// Previous version.\n"
+        file.write_bytes(body)
+        assets.update(manifest({assets[name]["group"]: {name: body}}))
+    script.write_bytes((start + json.dumps(assets, sort_keys=True, indent=4) + end).encode())
+
+
+def standalone(context, browser, url):
+    with context.expect_page() as pending:
+        browser.send("PWA.launch", {"manifestId": url})
+    page = pending.value
+    page.locator("#library").wait_for()
+    assert page.url == url + "#library", page.url
+    assert page.evaluate("matchMedia('(display-mode: standalone)').matches")
+    return page
+
+
+def prepare(page, groups):
+    for name in groups:
+        button(page, "Download " + name).click()
+        expect(button(page, "Ready " + name)).to_be_disabled(timeout=60000)
+
+
+def upgrade(context, browser, url, tab, folder, site):
+    app = standalone(context, browser, url)
+    app.locator("#settings").click()
+    button(app, "Offline use").click()
+    prepare(app, ["Player", "Both Unary samples"])
+    # Change the uncached file first. The running app cannot download this
+    # revision against the old integrity metadata, even with the server online.
+    shutil.copyfile(site / "convert.mjs", folder / "convert.mjs")
+    button(app, "Download Full app").click()
+    expect(button(app, "Retry")).to_be_visible()
+    expect(app.locator("#panel")).to_contain_text("Retry will check for an update")
+    for name in ["index.html", "worker.mjs", "sw.js"]:
+        shutil.copyfile(site / name, folder / name)
+    button(app, "Retry").click()
+    expect(button(app, "Ready Full app")).to_be_disabled(timeout=60000)
+    expect(button(app, "Ready Both Unary samples")).to_be_disabled()
+    expect(app.locator("#panel")).to_contain_text("Close all tabs and app windows")
+    tab.close()
+    assert app.evaluate("document.documentElement.hasAttribute('data-previous')")
+    assert app.evaluate("async () => (await navigator.serviceWorker.ready).waiting?.state === 'installed'")
+    app.locator("#close").click()
+    app.evaluate("location.hash = 'unary-adx'")
+    preview(app, "ring")
+    app.close()
+    print("Verified installed download retry, waiting update and playback in the previous window.")
 
 
 def isolated_environment(root: Path) -> dict[str, str]:
@@ -35,6 +101,8 @@ def check(site: Path, executable: str):
         paths = ["player/", "another/preview/"]
         for path in paths:
             shutil.copytree(site, root / "www" / path)
+        first = root / "www" / paths[0]
+        previous_version(first)
         errors = []
 
         def launch():
@@ -61,26 +129,31 @@ def check(site: Path, executable: str):
                 assert app["id"] == app["scope"] == app["startUrl"] == url, app
                 page.locator("#settings").click()
                 button(page, "Offline use").click()
-                for name in ["Full app", "Both Unary samples"]:
-                    button(page, "Download " + name).click()
-                    expect(button(page, "Ready " + name)).to_be_disabled(timeout=60000)
+                if url == addresses[0]:
+                    expect(button(page, "Download Player")).to_be_visible()
+                else:
+                    prepare(page, ["Full app", "Both Unary samples"])
                 page.locator("#close").click()
                 browser.send("PWA.install", {"manifestId": url, "installUrlOrBundleUrl": url})
                 # The DevTools installer may default to a tab even for a standalone manifest.
                 browser.send("PWA.changeAppUserSettings", {"manifestId": url, "displayMode": "standalone"})
-                page.close()
+                if url == addresses[0]:
+                    upgrade(context, browser, url, page, first, site)
+                else:
+                    page.close()
 
         # No server, HTTP cache, existing tab or active browser process can serve the app here.
         with launch() as context:
             browser = context.browser.new_browser_cdp_session()
             context.set_offline(True)
             for url in addresses:
-                with context.expect_page() as pending:
-                    browser.send("PWA.launch", {"manifestId": url})
-                page = pending.value
-                page.locator("#library").wait_for()
-                assert page.url == url + "#library", page.url
-                assert page.evaluate("matchMedia('(display-mode: standalone)').matches")
+                page = standalone(context, browser, url)
+                assert not page.evaluate("document.documentElement.hasAttribute('data-previous')")
+                page.locator("#settings").click()
+                button(page, "Offline use").click()
+                expect(button(page, "Ready Full app")).to_be_disabled()
+                expect(button(page, "Ready Both Unary samples")).to_be_disabled()
+                page.locator("#close").click()
                 page.evaluate("location.hash = 'unary-adx'")
                 preview(page, "ring")
                 expect(page.locator("#chart")).to_have_value("remaster")

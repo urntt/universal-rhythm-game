@@ -55,6 +55,7 @@
 - [网页崩溃历史](user-guide.md#网页日志和诊断)已接入独立 IndexedDB，运行日志与报告分开清理。已验证 68 项浏览器存储检查和历史删减。两端均可单独导出运行环境，不实现自动上传。 已修复桌面与网页旧窗口在新增书签时恢复已清除历史和校正的问题。
 - [桌面背景视频](development/m3-review.md#桌面背景视频)已接入可选 FFmpeg 后端，使用共享只读资源和固定取帧网格。默认亮度两端共用，可从备份恢复。已检查 Windows MP4、WebM、GPU 纹理复用与无视频回退。平台原生后端和硬件解码实测尚未完成。
 - [网页下载与移除](development/m3-review.md#网页下载与移除)已修复缓存访问失败时不能在线预览、移除后旧请求又写回的问题。样例与可选模块可分别取消，提示随界面语言变化。按 [D468](decisions/401-500.md#d468) 和 [D469](decisions/401-500.md#d469) 处理并发下载和等待启用的新版。已在 Chromium 中核对更新后断网重开的文件。
+- [安装后按需下载](development/m3-review.md#已安装窗口中的更新)按 [D496](decisions/401-500.md#d496) 在下载遇到网络或校验错误后，点“重试”检查新版，保留旧窗口。已在 Chromium 156 验证两种安装顺序、等待期间跨窗口移除和关服后的断网启动。
 - 按 [D482](decisions/401-500.md#d482) 核对离线缓存的内容。损坏的文件可以按组补齐，移除下载会取消正在回读的操作，丢失首页或启动脚本时显示恢复说明。见[离线文件回读](development/m3-review.md#离线文件回读)。
 - [官方样例链接](decisions/401-500.md#d467)现在可在已有页面打开，刷新和后退时保持链接。未缓存样例时提示在设置中下载。已核对断网重开及缺少可选模块后的恢复。
 - [网页离线冷启动](development/m3-review.md#网页离线冷启动)已通过 Chromium 的安装条件检查、关闭服务器和浏览器后重新载入、触控、离线转换与缺失媒体验证。该检查在临时资料目录中运行，不会安装应用。
@@ -151,7 +152,7 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对安装后的按需下载、更新和网页长时间循环。** 用已安装的独立窗口验证旧页仍在播放时如何补下载新版转换工具。检查回到离线状态的预览、转换和旧缓存处理。继续核对手机浏览器安装入口和持久化边界，并对照桌面的循环、切换视图、资源占用和欠载表现。
+**继续在 `feat/player` 核对网页长时间循环、视图切换和低帧率下的同步。** 对照桌面播放，区分跨轮旧读数、循环边界和同一轮内的时差，复核提示音与视频。继续核对手机浏览器安装入口、持久化边界和资源占用。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
@@ -159,7 +160,7 @@
 
 `82fdd38` 的[提示音检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51912562974)、`ce711a1` 的[小屏和弹窗修复](https://github.com/urntt/universal-rhythm-game/actions/runs/51914349426)和 `df1e24f` 的[安装检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51916091698)均有五项通过，macOS 排队约 15 分钟后取消，整轮标为失败。三个检查的 GitHub 注释均说明 macOS arm64 托管运行器容量不足，未能分配任务，均无执行步骤和测试日志。保留原生 Apple Silicon 检查，继续跟进新提交的 CI。
 
-`3786e8d` 的[网页绘制和时钟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51918062332)首次运行六项均通过，含原生 macOS、三种浏览器、PWA 双目录安装和实际 WebAssembly 计时检查。
+`3786e8d` 的[网页绘制和时钟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51918062332)首次运行六项均通过，含原生 macOS、三种浏览器、PWA 双目录安装和实际 WebAssembly 计时检查。 `c494cfa` 的[桌面延迟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51919335674)六项也已通过。
 
 ### 其他跟进事项
 

@@ -6,6 +6,8 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { manageDownloads, storageIssue } from "../web/offline.mjs";
 
+globalThis.document = { documentElement: { lang: "en" } };
+
 const script = await readFile(new URL("../service-worker.js", import.meta.url), "utf8");
 const scope = "https://example.invalid/games/urg/";
 const url = (path) => new URL(path, scope).href;
@@ -402,6 +404,116 @@ test("a late download uses the waiting worker's inventory without breaking the a
     }
 });
 
+test("retrying a failed module download checks a changed deployment without replacing the active app", async () => {
+    for (const reason of ["TypeError", "NetworkError", "Error"]) {
+        const changed = ["app.mjs", "convert.mjs"];
+        const active = installWorker(new Map(), "1", {
+            changed,
+            beforeFetch(path) {
+                if (path === "convert.mjs") throw new DOMException("unavailable", reason);
+            },
+        });
+        await active.install();
+        await active.send("prepare", "player");
+        await active.send("prepare", "samples");
+        let checks = 0;
+        const waiting = installWorker(active.files, "2", { changed });
+        const service = {
+            active,
+            async update() {
+                ++checks;
+                await waiting.install();
+                this.waiting = waiting;
+            },
+        };
+        const failure = await manageDownloads(service, "prepare", "converter").then(assert.fail, (error) => error);
+        assert.equal(checks, 0);
+        const { status, updating } = await manageDownloads(service, "prepare", "converter", failure);
+        assert.equal(checks, 1);
+        assert.equal(updating, true);
+        assert.equal(status.converter.saved, status.converter.size);
+        assert.equal(status.samples.saved, status.samples.size);
+        assert.equal((await active.request("app.mjs")).digest, "1");
+        await waiting.activate();
+        waiting.disconnect();
+        assert.equal((await waiting.request("convert.mjs")).digest, "2");
+        assert.equal((await waiting.request("app.mjs")).digest, "2");
+    }
+});
+
+test("cache management and retries of local failures do not request an update", async () => {
+    for (const reason of ["AbortError", "QuotaExceededError", "NotReadableError", "SecurityError"]) {
+        let fail = true;
+        const active = installWorker(new Map(), "1", {
+            beforePut(path) {
+                if (fail && path === "convert.mjs") throw new DOMException("unavailable", reason);
+            },
+        });
+        await active.install();
+        let checks = 0;
+        const service = { active, async update() { ++checks; } };
+        const failure = await manageDownloads(service, "prepare", "converter").then(assert.fail, (error) => error);
+        fail = false;
+        const { status } = await manageDownloads(service, "prepare", "converter", failure);
+        assert.equal(status.converter.saved, status.converter.size);
+        await manageDownloads(service, "status");
+        await manageDownloads(service, "remove", "optional");
+        assert.equal(checks, 0);
+    }
+});
+
+test("a failed update check on retry can still download a matching module", async () => {
+    let offline = true;
+    const active = installWorker(new Map(), "1", {
+        beforeFetch(path) {
+            if (offline && path === "convert.mjs") throw new TypeError("offline");
+        },
+    });
+    await active.install();
+    let checks = 0;
+    const service = { active, async update() { ++checks; throw new TypeError("blocked"); } };
+    const failure = await manageDownloads(service, "prepare", "converter").then(assert.fail, (error) => error);
+    offline = false;
+    await manageDownloads(service, "status", undefined, failure);
+    await manageDownloads(service, "remove", "samples", failure);
+    assert.equal(checks, 0);
+    const { status, updating } = await manageDownloads(service, "prepare", "converter", failure);
+    assert.equal(checks, 1);
+    assert.equal(updating, false);
+    assert.equal(status.converter.saved, status.converter.size);
+});
+
+test("a removal in another window can cancel a retry waiting for the deployment check", async () => {
+    for (const [removed, originScope] of [["optional", scope], ["samples", scope], ["optional", url("other/")]]) {
+        let stale = true;
+        const checking = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        const active = installWorker(new Map(), "1", {
+            beforeFetch(path) {
+                if (stale && path === "convert.mjs") throw new TypeError("changed file");
+            },
+        });
+        await active.install();
+        const retrying = { scope, active, update: () => { checking.resolve(); return release.promise; } };
+        const failure = await manageDownloads(retrying, "prepare", "converter").then(assert.fail, (error) => error);
+        stale = false;
+        const retry = manageDownloads(retrying, "prepare", "converter", failure);
+        await checking.promise;
+        const other = originScope === scope ? active : installWorker();
+        if (other !== active) await other.install();
+        await manageDownloads({ scope: originScope, active: other }, "remove", removed);
+        release.resolve();
+        if (originScope === scope && removed === "optional") {
+            await assert.rejects(retry, /cancelled/);
+            const { status } = await active.send("status");
+            assert.equal(status.converter.saved, 400);
+        } else {
+            const { status } = await retry;
+            assert.equal(status.converter.saved, status.converter.size);
+        }
+    }
+});
+
 test("a worker arriving during a download receives the choice before the page reports success", async () => {
     const started = Promise.withResolvers();
     const finish = Promise.withResolvers();
@@ -483,8 +595,6 @@ test("ignore unrelated URLs, range requests, untrusted messages and unknown cach
 });
 
 test("storage errors offer localized recovery without echoing browser diagnostics", () => {
-    const doc = { documentElement: { lang: "zh-CN" } };
-    globalThis.document = doc;
     for (const [code, zh, en] of [
         ["SecurityError", "权限", "permissions"],
         ["NotAllowedError", "权限", "permissions"],
@@ -493,11 +603,10 @@ test("storage errors offer localized recovery without echoing browser diagnostic
         ["NotReadableError", "重新下载", "download again"],
         ["private", "连接", "connection"],
     ]) {
-        doc.documentElement.lang = "zh-CN";
+        document.documentElement.lang = "zh-CN";
         assert.ok(storageIssue(code).includes(zh));
-        doc.documentElement.lang = "en";
+        document.documentElement.lang = "en";
         assert.ok(storageIssue(code).includes(en));
         assert.ok(!storageIssue(code).includes("private"));
     }
-    delete globalThis.document;
 });
