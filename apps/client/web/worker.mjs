@@ -135,7 +135,7 @@ function run(request) {
             player.layout(field, JSON.stringify(settings));
             return describe(false);
         case "control":
-            return [JSON.parse(player.control(command, now, a, b))];
+            return [JSON.parse(player.control(command, now, a, b, request.offset))];
         case "draw": {
             const data = player.draw(now, audible, ...size, request.laps, request.offset);
             return [{ data, hud: JSON.parse(player.hud()), size }, [data.buffer]];

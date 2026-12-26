@@ -183,6 +183,14 @@ export class Mixer {
         movie.pause();
     }
 
+    // Hold both streams at the boundary while the worker resolves the current lap.
+    // Do not turn a native pause waiting for its DOM event into an automatic restart.
+    holdLoop() {
+        if (this.#checkPause()) return false;
+        this.pause();
+        return true;
+    }
+
     get reusable() {
         const paths = {};
         for (const [key, asset] of this.#assets) {

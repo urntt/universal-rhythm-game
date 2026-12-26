@@ -163,8 +163,9 @@ impl WebPlayer {
         .to_string())
     }
 
-    /// Apply a transport command at the host's monotonic timestamp, in seconds.
-    pub fn control(&mut self, command: &str, now: f64, a: f64, b: f64) -> Result<String, JsError> {
+    /// Apply a command at the host's monotonic time and return the position and corrected video time.
+    /// Both the timestamp and the optional visual offset are in wall seconds.
+    pub fn control(&mut self, command: &str, now: f64, a: f64, b: f64, offset: Option<f64>) -> Result<String, JsError> {
         if !now.is_finite() {
             return Err(JsError::new("invalid clock"));
         }
@@ -195,7 +196,9 @@ impl WebPlayer {
             "state" => {}
             _ => return Err(JsError::new("unknown transport command")),
         }
-        Ok(self.status(now).to_string())
+        let mut head = self.status(now);
+        head["visual"] = json!(self.player.sample(now, None, offset.unwrap_or_default()).visual);
+        Ok(head.to_string())
     }
 
     /// Produce the instance data and retain the corresponding HUD and line labels.

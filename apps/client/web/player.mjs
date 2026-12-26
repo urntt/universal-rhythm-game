@@ -7,6 +7,9 @@ import { outputOffset } from "./offsets.mjs";
 import { $, clock, el, icon, notice, report, t, tip } from "./ui.mjs";
 
 const INITIAL = { playing: false, position: 0, at: 0, rate: 1, scroll: 1, auto: true };
+// Keep sub-frame loops from starving the UI. A late wake gets the current lap from Rust.
+const MIN_LOOP_INTERVAL_MS = 16;
+const MAX_TIMER_MS = 0x7fffffff;
 
 export class Player {
     #client = new Client();
@@ -18,6 +21,7 @@ export class Player {
     #stats = [];
     #painter;
     #timer;
+    #loopWake;
     #hasTruncated = false;
     #lastDraw;
     #song = 0;
@@ -202,6 +206,45 @@ export class Player {
         if (this.#playing) await this.control("pause");
     }
 
+    #offset() {
+        return ((outputOffset(this.prefs) ?? 0) + (this.chartOffsetMs ?? 0)) / 1000;
+    }
+
+    #cancelLoopWake() {
+        clearTimeout(this.#loopWake?.timer);
+        this.#loopWake = undefined;
+    }
+
+    #watchLoop(state, now) {
+        this.#cancelLoopWake();
+        if (!state.loop || !this.#playing) return;
+        const end = Math.min(state.loop[1], state.end);
+        if (state.loop[0] >= end || state.position >= end) return;
+        // position is the transport at request time. The audible and visual samples can
+        // be offset, and waiting for a frame can let both media elements play past B.
+        const deadline = now + (end - state.position) / state.rate;
+        const wake = this.#loopWake = {};
+        const check = () => {
+            if (wake !== this.#loopWake || !this.#playing) return;
+            const remaining = deadline - clock();
+            if (remaining > 0) {
+                wake.timer = setTimeout(check, Math.min(MAX_TIMER_MS, Math.ceil(remaining * 1000)));
+                return;
+            }
+            if (!this.mixer.holdLoop()) return;
+            this.control("state").catch((error) => {
+                if (wake !== this.#loopWake) return;
+                this.#cancelLoopWake();
+                this.mixer.pause();
+                this.state.playing = false;
+                this.controls();
+                report(error);
+            });
+        };
+        const delay = Math.ceil((deadline - clock()) * 1000);
+        wake.timer = setTimeout(check, Math.max(MIN_LOOP_INTERVAL_MS, Math.min(MAX_TIMER_MS, delay)));
+    }
+
     async control(command, a = 0, b = 0) {
         if (!this.info) return;
         const moving = ["seek", "seconds", "beats", "measures", "frames", "pause", "play", "rate", "loop", "clearLoop"];
@@ -211,19 +254,23 @@ export class Player {
         if (transport) this.#intent = { pending: command === "play" };
         const intent = this.#intent;
         const generation = this.#song;
+        const wake = command === "state" ? this.#loopWake : undefined;
+        if (!wake) this.#cancelLoopWake();
         ++this.#revision;
-        let state;
+        let now, state;
         try {
             if (command === "play") this.mixer.unlock();
             if (command === "pause") this.mixer.pause();
-            state = await this.#client.call("control", { command, now: clock(), a, b });
+            now = clock();
+            state = await this.#client.call("control", { command, now, a, b, offset: this.#offset() });
         } finally {
             if (transport) intent.pending = undefined;
         }
-        if (generation !== this.#song || intent !== this.#intent) return;
+        if (generation !== this.#song || intent !== this.#intent || (wake && wake !== this.#loopWake)) return;
         this.state = { ...state, at: state.position };
         if (command === "auto") this.mixer.cancel();
         this.mixer.sync(state, moving.includes(command));
+        if (wake) this.mixer.cues(this.state, this.info.sounds, clock() - now);
         if (!this.#busy) {
             if (command === "play" || command === "pause") logEvent(command);
             else if (command === "rate") logEvent("speed");
@@ -232,6 +279,7 @@ export class Player {
         }
         this.controls();
         this.invalidate();
+        this.#watchLoop(state, now);
         return state;
     }
 
@@ -286,7 +334,7 @@ export class Player {
         try {
             const now = clock();
             const audible = this.mixer.audible();
-            const offset = (outputOffset(this.prefs) + (this.chartOffsetMs ?? 0)) / 1000;
+            const offset = this.#offset();
             const laps = this.state.laps;
             const msg = await this.#client.call("draw", { now, audible, offset, laps, size: this.#painter.size() });
             if (revision !== this.#revision) return;
@@ -298,11 +346,13 @@ export class Player {
             this.state = hud;
             if (changed) this.controls();
             this.mixer.sync(hud);
+            if (changed || hud.laps !== laps || (hud.loop && !this.#loopWake)) this.#watchLoop(hud, now);
             this.mixer.cues(hud, this.info.sounds, clock() - now);
             this.timeline.render(hud);
             this.#hud(hud, size);
         } catch (error) {
             if (revision !== this.#revision) return;
+            this.#cancelLoopWake();
             this.mixer.pause();
             this.state.playing = false;
             this.controls();

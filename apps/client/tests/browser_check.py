@@ -251,6 +251,72 @@ def reopen(page: Page, local: Path):
     print("Verified restored difficulty, local PCM recovery and seeking into the last second of the music.")
 
 
+def loop_without_frames(page: Page):
+    # Keep the document visible and the main thread responsive. Only withhold the
+    # page's animation callbacks, so a media element can still advance on its own.
+    for at in [68.25, 69.75]:
+        page.locator("#seek").evaluate("""(node, at) => {
+            node.valueAsNumber = at;
+            node.dispatchEvent(new Event("input", { bubbles: true }));
+        }""", at)
+        page.wait_for_function("""at => {
+            const track = document.getElementById("music");
+            return !track.seeking && Math.abs(track.currentTime - at) < 0.01;
+        }""", arg=at)
+        page.locator("#loop").tap()
+    page.wait_for_function("() => Math.abs(document.getElementById('music').currentTime - 68.25) < 0.01")
+    page.locator("#rate").select_option(value="1.5")
+    page.wait_for_function("() => document.getElementById('music').playbackRate === 1.5")
+    page.locator("#play").focus()
+    page.evaluate("""() => {
+        const tick = window.requestAnimationFrame;
+        const pending = [];
+        window.requestAnimationFrame = callback => pending.push(callback);
+        const track = document.getElementById("music");
+        // Exercise the real media clock without requiring a physical sound card.
+        // Firefox can fail after loading metadata when no system output exists.
+        const muted = track.muted;
+        track.muted = true;
+        const probe = window.loopProbe = { previous: 68.25, wraps: 0 };
+        const timer = setInterval(() => {
+            if (track.paused || track.seeking) return;
+            if (track.currentTime < probe.previous - 0.5) probe.wraps++;
+            probe.previous = track.currentTime;
+            if (probe.wraps >= 2 && track.currentTime > 68.4) {
+                clearInterval(timer);
+                track.pause();
+            }
+        }, 20);
+        probe.restore = () => {
+            clearInterval(timer);
+            track.muted = muted;
+            window.requestAnimationFrame = tick;
+            for (const callback of pending) requestAnimationFrame(callback);
+        };
+    }""")
+    try:
+        page.keyboard.press("Space")
+        page.wait_for_function("""() => {
+            const probe = window.loopProbe;
+            return probe.previous > 72 || (probe.wraps >= 2 && document.getElementById("music").paused
+                && document.getElementById("play").dataset.icon === "play");
+        }""", polling=30)
+        assert page.evaluate("() => loopProbe.wraps >= 2 && loopProbe.previous < 72")
+    except Exception:
+        print("Loop (wraps, last position, ready, paused, error)", page.evaluate("""() => {
+            const music = document.getElementById("music");
+            return [loopProbe.wraps, loopProbe.previous, music.readyState, music.paused, music.error?.code];
+        }"""))
+        raise
+    finally:
+        page.evaluate("() => loopProbe.restore()")
+    expect(page.locator("#notice")).to_contain_text("Audio interrupted")
+    page.locator("#loop").tap()
+    page.locator("#rate").select_option(value="1")
+    assert page.locator("#music").evaluate("node => node.paused")
+    print("Verified two timed returns to A and an external pause without animation frames.")
+
+
 def convert(page: Page, local: Path):
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
@@ -407,6 +473,7 @@ def check(site: Path, engine: str, executable: str | None):
             difficulties(page)
             links(page, url)
             reopen(page, site / "samples" / "Unary.adx")
+            loop_without_frames(page)
             convert(page, site / "samples" / "Unary.pez")
             missing_media(page)
             damaged_media(page)

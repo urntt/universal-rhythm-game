@@ -84,6 +84,14 @@ try {
     state("play", 0);
     const before = render(15);
     assert.equal(before.hud.at, 11.25);
+    // A time-only wake needs the same lap and corrected video time as a draw,
+    // including clamping at an edge or skipping more than one entire lap.
+    for (const [now, offset] of [[15, 0.1], [15.99, 0.2], [16.0, -0.2], [22.25, 0.03]]) {
+        const head = JSON.parse(chart.control("state", now, 0, 0, offset));
+        chart.draw(now, undefined, 1000, 700, undefined, offset);
+        const { position, visual, laps } = JSON.parse(chart.hud());
+        assert.deepEqual([head.position, head.visual, head.laps], [position, visual, laps]);
+    }
     assert.ok(before.data.length > 0);
     chart.layout("lines", "{}");
     assert.equal(info().mapping.source_objects, 1022);
