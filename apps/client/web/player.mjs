@@ -412,11 +412,17 @@ export class Player {
         this.#lastDraw = true;
         this.#dirty = false;
         try {
+            const viewport = this.#painter.size(this.state.playing ? time : undefined);
+            if (!viewport) {
+                // Sample the audio clock and the latest viewport together on the retry.
+                this.#dirty = true;
+                return;
+            }
             const sample = this.mixer.sampleFrame();
             const { now, audible } = sample;
             const offset = this.#offset();
             const laps = this.state.laps;
-            const request = { now, audible, offset, laps, size: this.#painter.size() };
+            const request = { now, audible, offset, laps, size: viewport };
             const session = this.#monitor.begin(request);
             const msg = await this.#client.call("draw", request);
             if (revision !== this.#revision) return;

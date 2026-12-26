@@ -480,6 +480,20 @@ def frame_monitor(page: Page):
     audio = page.locator("#frameAudio")
     expect(geometry).to_be_hidden()
     expect(audio).to_be_hidden()
+    # An unfinished frame must not block the clock or lose the resize. Simulate
+    # one pending poll on the real context, then let the browser finish the fence.
+    canvas = page.locator("#graphics canvas")
+    fenced = canvas.evaluate("""node => {
+        const gl = node.getContext("webgl2");
+        if (!gl) return false;
+        const wait = gl.clientWaitSync;
+        gl.clientWaitSync = (sync, flags, timeout) => {
+            gl.clientWaitSync = wait;
+            node.resizePoll = [flags, timeout];
+            return gl.TIMEOUT_EXPIRED;
+        };
+        return true;
+    }""")
     page.set_viewport_size({"width": 1280, "height": 720})
     expect(geometry).to_be_visible()
     expect(audio).to_be_visible()
@@ -495,7 +509,15 @@ def frame_monitor(page: Page):
     expect(worker).to_have_text(duration)
     expect(gpu).to_be_visible()
     expect(geometry).to_have_text(re.compile(r"Notes \d+\s+(Draws \d+\s+Vertices|Paths) \d+"))
-    if page.locator("#graphics canvas").evaluate("node => Boolean(node.getContext('webgl2'))"):
+    if fenced:
+        page.wait_for_function("""() => {
+            const box = document.getElementById("graphics");
+            const node = box.querySelector("canvas");
+            const ratio = Math.min(devicePixelRatio, 2);
+            return node.resizePoll && node.width === Math.round(box.clientWidth * ratio)
+                && node.height === Math.round(box.clientHeight * ratio);
+        }""")
+        assert canvas.evaluate("node => node.resizePoll") == [0, 0]
         expect(page.locator("#frameCopy")).to_have_text("Blits 1")
         expect(graphics).to_have_text(re.compile(r"\d+\.\d+ (?:KiB|MiB)"))
         has_timer = page.locator("#graphics canvas").evaluate("""node => {

@@ -17,6 +17,7 @@
 - [循环连续操作](development/m3-review.md#循环连续操作)按 [D509](decisions/501-600.md#d509) 把设区间与定位合并为一次，解决网页迟到的定位覆盖新输入、换难度后跳到旧起点和提示残留的问题。
 - [网页连续定位](development/m3-review.md#连续定位中的音乐解码)按 [D510](decisions/501-600.md#d510) 避免音乐解码器在定位未结束时再次跳转，解决了恢复的 WAV 在快速设置循环时不再就绪的问题。
 - [桌面圆环绘制](development/m3-review.md#桌面圆环绘制)按 [D511](decisions/501-600.md#d511) 跳过细圆环中间的空白区域。软件 Vulkan 与 OpenGL 各对比 11 种尺寸，单通道最多相差 1。监视器按实际分批统计顶点数和绘制次数。
+- [网页画布尺寸与循环边界](development/m3-review.md#网页画布尺寸与循环边界)按 [D512](decisions/501-600.md#d512) 在播放时分帧查询上一帧的图形命令。强制软件合成的两轮测试中，循环定位晚于目标超过 100 ms 的次数从 15 次降至 0 次。仍有画面请求间隔超过一秒。
 - [Linux 桌面测试覆盖率](development/m3-review.md#linux-桌面测试覆盖率)已纳入私有音频输出、软件绘制和视频测试。常规测试和两组隔离测试合并到一次报告中，系统默认音频输出测试仍手动运行。
 - [监视器开销和连续播放](development/m3-review.md#监视器开销和连续播放)记录 1.5 倍速、定位、换视图的两端软件设备实测。桌面两个后端各播放 305 秒，均完成 60 次切换。浏览器的媒体位置可能超过 B，需结合页面响应、声音输出和时钟读数继续查。
 - [网页播放时钟](development/m3-review.md#网页播放时钟)按 [D494](decisions/401-500.md#d494) 在音乐前进时逐渐校正宿主时间。Chromium 软件绘制整曲重新定位从 5 次减少到 0 次。保留停滞和跨圈保护。
@@ -167,11 +168,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 查网页控制栏显隐时的主线程停顿及循环边界。** 同时核对桌面离线包、Linux 文件选择和备份，以及设备报告欠载时的排队帧数。
+**继续在 `feat/player` 核对桌面离线包和 Linux 文件对话框。** 用归档中的播放器验证完整备份、增量和恢复，再查设备报告欠载时的排队帧数。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)包括历史浏览器问题、运行器不足与修复复查。`712e3d4` 和 `238e8d8` 各六项通过。 `b011bac` 的[循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51949870939)有四项通过，macOS 因托管 arm64 运行器容量不足取消。网页任务在 Chrome 等待音乐完成定位时超时，已在本机复现并按 D510 修复。 `f3ee81d` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51952137104)五项通过，网页任务已通过 Chrome 和 Firefox 离线检查，WebKit 读取到定位前的达成率。已[复现并改为等待对应小节](development/m3-review.md#触控定位后切换视图)，保留分数检查。 `58214d0` 的[后续六项检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51953718093)首次运行均通过。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)包括历史浏览器问题、修复复查和运行器不足的记录。连续定位和触控切换的修复在 `58214d0` 六项通过。`71f034e` 的[合并覆盖率检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515)五项通过，macOS 首次运行和单独重试均因托管 arm64 运行器容量不足取消。
 
 ### 其他跟进事项
 

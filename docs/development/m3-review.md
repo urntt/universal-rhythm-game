@@ -343,6 +343,26 @@ Firefox 的中位数略晚，第一版没有取整余量时为 9.5 毫秒。WebK
 - Canvas 2D 的 372 份监视器抽样中，363 份有位置差，中位数为 +21.1 ms。6 次回复要求重对齐，其中 2 次已跨圈。按上述方法测得 109 次回环，中位数 −3.3 ms，P95 为 +6.5 ms，最晚 +17.2 ms。
 - 两轮都切换了 15 次视图、主动定位一次，并能暂停。两端都应另测真实音频与图形设备。本次合成后端同为软件模拟，绘制请求间隔和循环边界响应的快慢顺序不同，不能仅凭帧率判断同步效果。
 
+### 网页画布尺寸与循环边界
+
+2026-12-26 在 Debian 13、Chromium 156 上用[连续播放的同一段谱面](#监视器开销和连续播放)复查。用私有虚拟音频输出以及临时页面脚本，记录图形接口调用、绘制请求、25 ms 定时器和向音乐元素写入的位置。
+
+- 先用 1,280 × 720、1.5 倍速、画面提前 30 ms，播放 60 秒。强制 ANGLE 和合成都用 SwiftShader 时，控制栏显隐使画布高度在 487 与 626 像素之间切换。一次切换中，写入画布高度占用约 294 ms，检查帧缓冲状态又用了约 489 ms。关闭性能监视器仍复现。保留软件 WebGL 2、让浏览器选择合成方式时，该轮未测到超过 120 ms 的这两种调用。
+- 另试过预留绘制高度、复用帧缓冲，比对可见区域的 WebGL 像素时没有差异。但浏览器合成后的截图在 1.25 倍和 1.5 倍缩放下出现边缘差异。放弃这项尝试，继续按实际区域绘制。
+- 改用 [D512](../decisions/501-600.md#d512) 后按新、旧、旧、新的顺序各运行 61 秒。使用同一份 Wasm 和同一组浏览器参数，强制软件合成。保持圆环视图，在音乐位置到达 71.8 秒、控制栏已隐藏时向盘面发送指针移动事件，再等三秒自动收起。两种实现第一轮各发 13 次，第二轮各发 14 次。未主动定位。
+- 回跳取音乐元素向后移动超过两秒的写入。以写入前的位置减去 B（72.25 秒）再除以倍率，正值为越过 B 的估计时间，不代表物理扬声器的延迟。绘制和定时器间隔跳过第一秒，表中耗时单位均为毫秒。
+
+| 轮次 | 同步检查 | 回跳数 | 超过 100 ms | 最晚回跳 | 最长定时器间隔 | 绘制请求间隔中位数 / P95 / 最大 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 有 | 22 | 0 | 5.4 | 190.7 | 85.2 / 146.5 / 740.6 |
+| 1 | 无 | 21 | 6 | 405.8 | 669.3 | 85.7 / 148.3 / 649.7 |
+| 2 | 无 | 22 | 9 | 404.9 | 755.8 | 86.1 / 172.1 / 747.2 |
+| 2 | 有 | 22 | 0 | 10.0 | 308.9 | 108.0 / 272.1 / 1,084.1 |
+
+- 有同步检查的两轮，调整画布高度的调用中位数分别为 6.1、4.0 ms，检查帧缓冲状态的中位数为 0.4、1.4 ms。第二轮画面请求明显变慢，仍有一次调整高度用时 260.5 ms。主动推迟绘制能让计时器运行，不能保证帧率或限制驱动等待时间。
+- [单元测试](../../apps/client/tests/resize.test.mjs)覆盖首次绘制、连续调整、暂停、离开、改回原尺寸、设备丢失、申请失败与超时。 [浏览器检查](../../apps/client/tests/browser_check.py)在播放中改变窗口尺寸，让第一次查询返回未就绪，核对零超时和最终尺寸。旧版不会查询，在该断言超时，新版能继续调整和暂停。
+- 另在独立页面对照直接绘制与调整尺寸后重绘的圆环、边缘线条和旋转图形。使用 1、1.25、1.5、2 倍像素密度和七组尺寸（含非整数 CSS 尺寸），取浏览器合成后的可见区域截图。共 28 对、21,490,794 个像素，RGB 完全一致。
+
 ### 桌面圆环绘制
 
 2026-12-26 在 Debian 13 用《Unary》ADX Re:Master 对照固定盘面里六条细圆环的绘制。原来每条覆盖一个外接正方形。按 [D511](../decisions/501-600.md#d511) 改用三角形带，仍用原来的圆形距离函数计算抗锯齿。保留共享实例、可见音符和网页绘制数据。
@@ -799,6 +819,8 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 | [window.rs](../../apps/client/src/desktop/window.rs) | 223 / 641 | 337 / 641 |
 | 工作区 | 67,148 / 71,606 | 68,621 / 71,606 |
 
+`71f034e` 的[合并覆盖率任务](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515/job/160635280664)也通过 2,246 项。三份桌面文件的命中行数与本机相同，工作区为 68,627 / 71,606。
+
 ## 分支检查记录
 
 `d8b485b` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51899714087) 六项通过，含 Linux 虚拟音频、macOS 和三种浏览器的离线测试。后续 `24fa17b` 在 WebKit 离线刷新时两次超时，另外五项通过。见[网页音乐恢复](#网页音乐恢复)。`5200c7d` [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342)的 WebKit 在断网重开首次导航时报告 `FetchEvent.respondWith` 读取失败，尚未进入音乐预览。单独重跑 WebAssembly 任务通过，六项均成功。已按 D482 在本机复现首页缺失的相同症状并补充离线恢复检查。`3ccad54` 的[循环和起播检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51905789992)与 `3661919` 的[离线检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51906923504)均为六项通过。`2134933` 的[视频检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51908668413)首次在 Firefox 读到错误帧，单独重跑网页任务后六项通过。本机用独立浏览器配置复现，见[首次视频定位](#首次视频定位)。`33b88c7` 的[修复验证](https://github.com/urntt/universal-rhythm-game/actions/runs/51911654367)六项首次运行均通过，包含三种引擎的离线检查和编号视频定位。
@@ -816,6 +838,8 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 `b8901cf` 的[桌面计时检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51942757559)五项通过，macOS 首次因 arm64 运行器容量不足取消。单独重跑后，Clippy 报告测试方法 `Screen::timing_active` 在 macOS 没有调用者。现已与使用它的隐藏窗口测试一样仅在 Windows 和 Linux 测试时编译，保留 macOS 正式计时路径。修复 `b96cd32` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51945817104)六项通过，包含 macOS 的 Clippy 和测试。 `712e3d4` 的[网页计时检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51947052603)六项首次运行均通过，含三种浏览器的离线检查。 `238e8d8` 的[原谱恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51948697777)六项通过。
 
 `b011bac` 的[连续循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51949870939)有四项通过。macOS 因托管 arm64 运行器容量不足取消。Chrome 在恢复音乐后等待回到 A 超时，已[复现并修复](#连续定位中的音乐解码)。`f3ee81d` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51952137104)五项通过。网页任务通过了 Chrome 和 Firefox 的离线定位检查，随后在 WebKit 触控测试中切回圆环视图时，达成率从记录的 38.5466% 变为 33.5485%。 按[触控定位后切换视图](#触控定位后切换视图)复现并修复。`58214d0` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51953718093)六项均通过，包含三种浏览器的冷启动、触控、恢复定位和视频检查。
+
+`71f034e` 的[合并覆盖率检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515)有五项通过，包含三种浏览器的离线检查。macOS [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515/job/160635280863)和[单独重试](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515/job/160640617866)均因托管 arm64 运行器容量不足取消，未执行构建或测试。
 
 ## 待验证范围
 

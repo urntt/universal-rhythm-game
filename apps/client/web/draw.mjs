@@ -54,7 +54,43 @@ function program(gl) {
     return pipeline;
 }
 
+// Changing the canvas size can synchronously wait for earlier WebGL commands.
+// Poll at most once per animation frame so audio timers and input can still run.
+// Never wait on a paused preview or a new context.
+export function resizeFence(gl) {
+    const MAX_WAIT_MS = 500;
+    let drawn = false, fence, started;
+
+    function clear() {
+        if (fence && !gl.isContextLost()) gl.deleteSync(fence);
+        fence = undefined;
+        drawn = false;
+    }
+
+    return {
+        submitted() { drawn = true; },
+        clear,
+        ready(width, height, time) {
+            if (!drawn) return true;
+            const changed = gl.canvas.width !== width || gl.canvas.height !== height;
+            if (changed && time !== undefined && !gl.isContextLost()) {
+                if (!fence) {
+                    fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+                    if (fence) gl.flush();
+                    started = time;
+                }
+                if (fence && time - started < MAX_WAIT_MS && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) {
+                    return false;
+                }
+            }
+            clear();
+            return true;
+        },
+    };
+}
+
 function webgl(gl) {
+    const resize = resizeFence(gl);
     const pipeline = program(gl);
     const buffer = gl.createBuffer();
     gl.useProgram(pipeline);
@@ -82,11 +118,13 @@ function webgl(gl) {
     }
     const layer = fixedLayer(gl, STRIDE, submit);
     function release() {
+        resize.clear();
         layer.clear();
         timer?.clear();
     }
     return {
         name: "WebGL 2",
+        resize,
         draw(data, width, height, fixed, measure) {
             counts = measure ? { calls: 0, vertices: 0, blits: 0 } : undefined;
             if (measure) {
@@ -105,6 +143,7 @@ function webgl(gl) {
             } finally {
                 if (measure) timer.end();
             }
+            resize.submitted();
             if (counts) counts.graphicsBytes = capacity + layer.bytes();
             return counts;
         },
@@ -180,11 +219,14 @@ export function createPainter(container, compatibility, onLoss) {
     return {
         name: renderer.name,
         reason,
-        size() {
+        size(playbackTime) {
             const width = Math.max(container.clientWidth, 1);
             const height = Math.max(container.clientHeight, 1);
             const ratio = Math.min(devicePixelRatio || 1, 2, 4096 / Math.max(width, height));
-            return [Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio))];
+            const w = Math.max(1, Math.round(width * ratio));
+            const h = Math.max(1, Math.round(height * ratio));
+            if (renderer.resize && !renderer.resize.ready(w, h, playbackTime)) return;
+            return [w, h];
         },
         draw(data, width, height, fixed = 0, measure = false) {
             if (data.length % STRIDE || !Number.isInteger(fixed) || fixed < 0 || fixed * STRIDE > data.length) {
