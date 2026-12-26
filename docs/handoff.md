@@ -38,6 +38,7 @@
 - [网页音乐首次读取停滞](development/m3-review.md#网页音乐首次读取停滞)按 [D528](decisions/501-600.md#d528) 在加载元数据之前对本机音源重读一次。连续停滞才转为临时 WAV 或不带音乐的预览，同包共享音源不重复尝试。 Linux WebKit 连续打开 250 次均收到元数据，其中 ADX 和 PEZ 各有一次停滞后成功重读原件。
 - [网页音乐输出恢复](development/m3-review.md#网页音乐输出恢复)按 [D535](decisions/501-600.md#d535) 允许在输出恢复后暂停再播放，重试已读过的音乐。Firefox 空输出下已核对连续拖动、暂停、换谱和等待超时。
 - [网页 M4A 曲尾](development/m3-review.md#网页-m4a-曲尾)按 [D544](decisions/501-600.md#d544) 在单轨 MP4 声明裁短时约束播放、波形和临时 WAV，防止 Firefox 在音乐结束后播出被裁去的部分。
+- [网页 MP3 首尾填充](development/m3-review.md#网页-mp3-首尾填充)按 [D545](decisions/501-600.md#d545) 只补偿确实保留填充的解码器。Linux WebKit 的 14 份带标签文件均对齐。Firefox 低采样率单声道变码率音频的独立解码可能偏短。
 - `Player::sample` 分开处理音乐时间和画面校正，已修复循环读取上一圈音频、提示音越界、暂停后视频元数据晚到和重播跳过负时间前奏的问题。见[时钟测试](development/m3-review.md#双视图与时钟)。
 - 网页端按 [D480](decisions/401-500.md#d480) 在没有画面回调时检查 A–B 循环边界，位置与视频校正仍由 Rust 播放器给出。[网页循环边界](development/m3-review.md#网页循环边界)记录三种引擎的媒体进度。
 - [网页音乐起播](development/m3-review.md#网页音乐起播)按 [D481](decisions/401-500.md#d481) 等待音乐实际前进，再恢复视频、提示音和循环计时。无音乐时仍可直接播放。Firefox 短循环能播到接近终点。
@@ -201,11 +202,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对网页音乐的起点。** [网页 M4A 曲尾](development/m3-review.md#网页-m4a-曲尾)已限制。Linux WebKit 26.5 的 Web Audio 解码结果相对原件早约一个 AAC 包，MP3 另有延后。用同一组有时间标记的信号区分实际播放、波形与临时 WAV，先查明解码语义，避免按浏览器名或编码格式硬套固定偏移。
+**继续在 `feat/player` 核对网页音乐时长的后续变化。** Linux WebKit 曾先把无 Xing 标签的 MP3 报成零秒，稍后改为真实时长。以短谱长曲检查是否提前结束，覆盖晚到的元数据、换谱和重复通知。之后继续核对 [网页 M4A 曲尾](development/m3-review.md#网页-m4a-曲尾)记录的 AAC 起点差异和 [MP3](development/m3-review.md#网页-mp3-首尾填充)的低采样率独立解码。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `92f6e6c` 的[流式短循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51998360515)五项通过。macOS Arm64 再次因托管运行器容量不足而未能开始。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `d83bff9` 的[音乐窗口与 AAC 重复定位检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52000177998)四项通过。macOS Arm64 未获运行器，覆盖率仍在安装依赖时被下一批推送接替。
 
 ### 其他跟进事项
 

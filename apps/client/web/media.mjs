@@ -1,5 +1,6 @@
 import { logEvent } from "./journal.mjs";
 import { loopEnd, MediaClock } from "./media-clock.mjs";
+import { mp3Timing, retainedPadding } from "./mp3.mjs";
 import { temporaryPcm } from "./pcm.mjs";
 import { $, clock, notice, t, timerDelay } from "./ui.mjs";
 import { LAST_FRAME_INSET, VideoSync, videoWindow } from "./video-sync.mjs";
@@ -42,17 +43,21 @@ export async function waveform(bytes, end = Infinity, count = 2400) {
     const decoded = await context.decodeAudioData(bytes.slice().buffer);
     // Some MP4 decoders honor the edit start but return the entire remaining
     // track. Exclude the tail before binning to preserve times inside the edit.
-    const duration = Math.min(decoded.duration, end);
+    const mp3 = mp3Timing(bytes);
+    const trim = retainedPadding(mp3, decoded.duration, decoded.sampleRate);
+    const first = trim ? Math.round(trim.start * decoded.sampleRate) : 0;
+    const duration = trim?.duration ?? Math.min(decoded.duration, end);
     const peaks = new Float32Array(count);
     for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
         const data = decoded.getChannelData(channel);
-        const frames = duration < decoded.duration ? Math.round(duration * decoded.sampleRate) : data.length;
+        const frames = duration < decoded.duration
+            ? Math.min(data.length - first, Math.round(duration * decoded.sampleRate)) : data.length;
         for (let i = 0; i < frames; ++i) {
             const index = Math.floor(i * count / frames);
-            peaks[index] = Math.max(peaks[index], Math.abs(data[i]));
+            peaks[index] = Math.max(peaks[index], Math.abs(data[first + i]));
         }
     }
-    return { duration, decodedDuration: decoded.duration, end, channels: decoded.numberOfChannels, peaks };
+    return { duration, decodedDuration: decoded.duration, end, mp3, channels: decoded.numberOfChannels, peaks };
 }
 
 function trialAudioError(cause) {
@@ -435,7 +440,7 @@ export class Mixer extends EventTarget {
         const poll = () => {
             if (this.#starting !== wait || this.#checkPause()) return;
             const elapsed = clock() - wait.since;
-            const ended = music.ended || (!music.seeking && music.currentTime >= this.musicEnd);
+            const ended = music.ended || (!music.seeking && music.currentTime >= this.musicEnd + this.#musicStart);
             const position = ended ? Math.min(music.duration, this.musicEnd) : this.audible();
             const progress = Number.isFinite(position) ? Math.max(0, position - wait.position) : 0;
             const played = progress / wait.rate;
@@ -461,6 +466,10 @@ export class Mixer extends EventTarget {
         if (this.#checkPause()) return false;
         this.pause();
         return true;
+    }
+
+    get #musicStart() {
+        return this.#assets.get("music")?.start ?? 0;
     }
 
     get musicEnd() {
@@ -605,6 +614,7 @@ export class Mixer extends EventTarget {
             if (target === music) {
                 if (!cached) {
                     asset.end = info.musicEnd ?? Infinity;
+                    asset.mp3 = mp3Timing(bytes);
                     music.preload = "auto";
                     asset.bytes = bytes;
                 }
@@ -638,6 +648,9 @@ export class Mixer extends EventTarget {
                         asset.confirmRecovery = false;
                     }
                     if (Number.isFinite(music.duration)) {
+                        const trim = retainedPadding(asset.mp3, music.duration);
+                        asset.start = trim?.start ?? 0;
+                        asset.end = trim?.duration ?? info.musicEnd ?? Infinity;
                         asset.duration = Math.min(music.duration, asset.end);
                         duration(asset.duration);
                     }
@@ -699,6 +712,7 @@ export class Mixer extends EventTarget {
                 if (!current()) return;
                 const previous = asset.url;
                 asset.url = URL.createObjectURL(blob);
+                asset.mp3 = undefined;
                 asset.confirmRecovery = true;
                 URL.revokeObjectURL(previous);
                 // WebKit can fail to demux a fully preloaded local file. With PCM
@@ -749,8 +763,8 @@ export class Mixer extends EventTarget {
 
     audible() {
         if (!this.#hasMusic || music.paused || music.seeking || music.readyState < 2) return undefined;
-        const at = music.currentTime;
-        return at < this.musicEnd ? at : undefined;
+        const at = music.currentTime - this.#musicStart;
+        return at >= 0 && at < this.musicEnd ? at : undefined;
     }
 
     get videoTime() {
@@ -769,8 +783,11 @@ export class Mixer extends EventTarget {
     // HTML media buffer cannot measure hardware latency. Web Audio serves cues only.
     frameAudio(state, sample) {
         const present = music.hasAttribute("src") && !music.error && !this.#muted.has(music) && !music.seeking;
-        const at = present ? music.currentTime : undefined;
-        const buffered = present ? bufferedSeconds(music.buffered, at) : undefined;
+        const cursor = present ? music.currentTime : undefined;
+        const at = cursor - this.#musicStart;
+        const available = present ? bufferedSeconds(music.buffered, cursor) : undefined;
+        const remaining = Math.max(0, this.musicEnd - Math.max(0, at));
+        const buffered = available == null ? undefined : Math.min(available, remaining);
         const sameLap = this.#laps === state.laps && at < Math.min(state.end, loopEnd(state), this.musicEnd);
         const valid = sameLap && !state.resync && this.#hasMusic && !this.starting && !music.paused &&
             music.readyState >= 2 && !music.ended && Number.isFinite(sample.audible) && at >= sample.audible;
@@ -894,7 +911,7 @@ export class Mixer extends EventTarget {
         // completed seek there while still presenting the previous image.
         const duration = track === music ? Math.min(track.duration, this.musicEnd) : track.duration;
         const last = track === movie ? Math.max(0, duration - LAST_FRAME_INSET) : duration;
-        const where = Math.min(Math.max(0, position), last);
+        const where = Math.min(Math.max(0, position), last) + (track === music ? this.#musicStart : 0);
         const playing = state.playing && position >= 0 && position < duration &&
             (track !== movie || !this.starting);
         const drift = Math.abs(track.currentTime - where);

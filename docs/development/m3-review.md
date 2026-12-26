@@ -1035,6 +1035,15 @@ Canvas 2D 下每轮约 8 秒，三轮分别为 58.1、58.3、57.8。兼容模式
 - Chromium 和 Firefox 的临时 WAV 为 2.6 秒。Linux WebKit 为 2.57867 秒，Web Audio 解码的波峰比原件早约 21 ms。没有用静音填长或猜测固定偏移。另测 44.1 kHz 普通 AAC 的波形，在该 WebKit 中早约 23 ms。仍需核对不同解码器起点。
 - [播放控制测试](../../apps/client/tests/player.test.mjs)核对不等画面和 Worker 回复也能停止音乐，输出停滞后只等一次，回拖能重播，主动暂停能撤销等待。客户端常规测试 311 项、格式、API 文档和两端 Clippy 检查通过。
 
+#### 网页 MP3 首尾填充
+
+2026-12-26，Debian 13，Chromium 156、Firefox 153、WebKit 26.5。按 [D545](../decisions/501-600.md#d545) 独立检查原生音乐、波形和临时副本的时间范围。
+
+- 使用 4 秒、五个脉冲的合成信号。FFmpeg 7.1.5 按 11,025、16,000、22,050、24,000、32,000、44,100 和 48,000 Hz 各生成双声道定码率、单声道变码率、无 Xing 或 Info 标签的 MP3。前三种浏览器均实测。用独立 PulseAudio 空设备录制 Firefox 和 WebKit 的输出。以 WAV 为对照，WebKit 的 44.1 kHz MP3 延后约 25 ms，普通 M4A 提前约 23 ms。空设备测量不含真实扬声器的延迟。
+- 在 Linux WebKit 中，14 份带标签 MP3 修改前的波峰相对原件最多晚约 100 ms。修改后波形和临时 WAV 的时长均为 4 秒，按 48,000 个波形分桶核对全部 70 个波峰，位置均与原件一致。临时 WAV 的标记最多相差约一个 48 kHz 采样帧。7 份无标签文件均未扣除填充。
+- Chromium 的 14 份文件和 Firefox 的 10 份文件在两种独立解码中均保留了原有的 4 秒。另 4 份低于 32 kHz 的单声道变码率文件在 Firefox 中原生时长是 4 秒，但 Web Audio 的结果为 3.95 至 3.99 秒，最后一个脉冲可能丢失或提前。没有拉伸波形或补造采样。
+- 以 RPE 样谱分别检查原件、临时 WAV、变码率和无标签文件。定位到 1.6 秒时 WebKit 的 44.1 kHz 原件读数为 1.625057 秒，22.05 kHz 原件读数为 1.650113 秒，临时 WAV 和无标签文件仍为 1.6 秒。另两种浏览器四组均为 1.6 秒。[回归测试](../../apps/client/tests/mp3.test.mjs)还覆盖同包复用、缓冲读数、解码器各自保留填充和截断的元数据。
+
 ### 离线文件回读
 
 `5200c7d` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342) 首次在 WebKit 断网重开时报告 `FetchEvent.respondWith` 的 `TypeError: Load failed`，重跑通过。Linux 本机新建 8 份空配置，分别下载、退出和断网重启，均取得包含 48 项的缓存并读到首页。主动移除旧版缓存中的首页能在 WebKit 26.5 复现同样的错误。远端第一次失败时没有保存缓存状态，不能断定是哪项数据丢失。
@@ -1217,6 +1226,8 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 `1ad2450` 的[桌面音乐加载设置检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51996539313)五项通过。macOS Arm64 排队约 15 分钟后取消，GitHub 注明托管运行器多次未能接单、容量受限，没有执行测试。
 
 `92f6e6c` 的[流式短循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51998360515)五项通过。macOS Arm64 再次因托管运行器容量不足而未能开始。
+
+`d83bff9` 的[音乐窗口与 AAC 重复定位检查](https://github.com/urntt/universal-rhythm-game/actions/runs/52000177998)四项通过。macOS Arm64 因托管运行器容量不足未启动。覆盖率任务在安装依赖时，下载 Mesa Vulkan 驱动后约 13 分钟没有新日志，下一批推送按分支并发设置接替了这次运行，尚未执行覆盖率测试。
 
 ## 待验证范围
 

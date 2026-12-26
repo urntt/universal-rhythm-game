@@ -1,3 +1,5 @@
+import { retainedPadding } from "./mp3.mjs";
+
 // Some media elements reject a local stream that the independent Web Audio decoder
 // can read. Give the element a seekable PCM file with an explicit sample count.
 const RATE = 48000;
@@ -37,7 +39,9 @@ export async function temporaryPcm(bytes, analysis, current) {
     const decoded = await context.decodeAudioData(bytes.slice().buffer);
     if (!current() || decoded.sampleRate !== RATE || decoded.numberOfChannels !== channels
         || !fits(channels, decoded.length)) return;
-    const frames = Math.min(decoded.length, Math.round(editEnd * RATE));
+    const trim = retainedPadding(analysis.mp3, decoded.duration, RATE);
+    const first = Math.round((trim?.start ?? 0) * RATE);
+    const frames = Math.min(decoded.length - first, Math.round((trim?.duration ?? editEnd) * RATE));
     if (!fits(channels, frames)) return;
     const tracks = Array.from({ length: channels }, (_, i) => decoded.getChannelData(i));
     const output = new Uint8Array(HEADER + frames * channels * 2);
@@ -54,7 +58,7 @@ export async function temporaryPcm(bytes, analysis, current) {
             const track = tracks[channel];
             let offset = HEADER + (start * channels + channel) * 2;
             for (let i = start; i < end; ++i) {
-                const value = Math.round(track[i] * 32768);
+                const value = Math.round(track[first + i] * 32768);
                 view.setInt16(offset, value > 32767 ? 32767 : value < -32768 ? -32768 : value, true);
                 offset += channels * 2;
             }
