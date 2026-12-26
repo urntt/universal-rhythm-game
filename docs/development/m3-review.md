@@ -271,6 +271,61 @@ Firefox 的中位数略晚，第一版没有取整余量时为 9.5 毫秒。WebK
 - 在 Chromium 的 WebGL 2、Canvas 2D 两条路径分别用中英文播放《Unary》ADX。960 × 719 隐藏两项耗时，960 × 720 显示后面板高 158 像素，距底部读数约 64 像素。1920 × 720 仍留 50 像素。Canvas 2D 保留 Worker 耗时，GPU 与 WebGL 资源均显示缺项。 另对两个后端各做 544 组[布局检查](#网页播放器实测)，均通过。
 - 首次同时运行多个软件图形测试和许可检查时，Chromium 的无画面循环检查有一次只在第二圈读到 3 次击音调度。保留两圈都必须读到击音的断言。单独复测通过，另对《Unary》Expert 恢复后的音轨连续做 10 次 68.25～69.75 秒、1.5 倍速的双圈检查。20 圈均各读到 3 次调度，均能响应外部暂停。未能复现首次缺项的原因，以上未测量实际发声。
 
+### 监视器开销和连续播放
+
+2026-12-26 在 Linux 的独立测试进程中，播放《Unary》ADX Re:Master。按 1.5 倍速循环 68.25 至 72.25 秒，中途定位到 69.75 秒，并反复切换视图。两端均使用私有 PulseAudio 空输出，音乐和提示音保持开启。这里检查控制响应、内存变化和计时范围，不据此设定硬件帧率目标。
+
+#### 桌面端
+
+在 `b8901cf` 的优化构建中，用 Xvfb、Mesa 软件设备、1,180 × 720 隐藏窗口、48 kHz 输出、512 帧回调和画面提前 30 ms。每轮在轮询后提交画面，再等 16 ms。每 5 秒切换视图，第 17 秒定位。用临时窗口测试逐帧检查播放未中断，暂停时核对统计清理。以下耗时和内存统计取第 1 秒之后的采样点。
+
+- 每组 32 秒，首轮 Vulkan 先开后关，OpenGL 先关后开，第二轮各自反向。每组均完成六次切换和一次定位。线程耗时按约一秒内的界面线程 CPU 总时间除以帧数，合并时按帧数加权。绘制耗时为调用 `App::paint` 到返回的实际时间，包括等待，不含轮询和额外的 16 ms。
+
+| 后端和轮次 | 开启时 CPU / 帧 | 关闭时 CPU / 帧 | 开启时绘制中位数 | 关闭时绘制中位数 |
+| --- | ---: | ---: | ---: | ---: |
+| Vulkan 第一轮 | 2.99 ms | 2.64 ms | 40.04 ms | 38.92 ms |
+| Vulkan 第二轮 | 2.82 ms | 2.16 ms | 42.01 ms | 40.02 ms |
+| OpenGL 第一轮 | 6.07 ms | 6.58 ms | 34.34 ms | 33.43 ms |
+| OpenGL 第二轮 | 6.11 ms | 5.22 ms | 35.27 ms | 32.82 ms |
+
+- 开启监视器后两个后端的绘制中位数都增加，OpenGL 的线程时间变化方向不一致。线程计时不包括独立的驱动和混音线程。
+- 各开监视器持续 305 秒，完成 60 次切换和一次定位。进程驻留内存按约一秒一次独立采样，取开头和末尾各十次读数的中位数，另列这组读数的最大值。图形内存列为各自口径下的抽样范围，见 [D505](../decisions/501-600.md#d505)。
+
+| 后端 | 提交帧数 | 绘制中位数 / P95 | 进程驻留首段 / 末段 / 最大 | 图形内存 | 混音 / 设备欠载 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Vulkan | 5,033 | 40.69 / 67.25 ms | 160.29 / 160.15 / 160.53 MiB | 17.07～17.36 MiB | 1 / 97 |
+| OpenGL | 5,922 | 34.52 / 46.77 ms | 153.03 / 153.30 / 153.30 MiB | 16.06～16.13 MiB | 0 / 24 |
+
+- Vulkan 的异步绘制计时中位数为 38.87 ms，OpenGL 未提供该项。提交画面相对音乐的位置差中位数分别为 −12.14、−5.00 ms。分别有 10、11 次绘制跨圈，均未显示位置差，其余 558、568 次均有读数。
+- 每秒轮询发现欠载总数增加的 82、21 次读数都有排队数据。轮询时已可能补充队列，不能由此推定发生欠载时的存量。保留现有缓冲默认值，需另测物理设备。
+
+#### 网页端
+
+用 `b011bac` 的网页构建，在 Chromium 156 中以 1,280 × 720 启动新的临时资料。ANGLE 和合成使用 SwiftShader，画面提前 30 ms。用页面脚本记录绘制请求、Worker 回复、监视器抽样值和音乐事件，约每 10 秒取走一批读数并查询浏览器性能指标。约每 20 秒切换视图，约第 30 秒定位。画面回调、媒体进度和设备端播放可能不同步。
+
+- 各用 WebGL 2 播放 42 秒，依次开、关、关、开监视器。略去第一秒，统计相邻播放中绘制请求的间隔，以及发出请求至收到回复的时间。另用 Chromium 的累计 `TaskDuration` 差值除以同期回复数，剔除第一个约 10 秒的采样段。这个值含页面脚本和测试探针等主线程任务，不能直接与桌面线程时间比较。
+
+| 轮次 | 监视器 | 请求间隔中位数 / P95 | Worker 往返中位数 | 每份绘制回复对应的任务时间 |
+| --- | --- | ---: | ---: | ---: |
+| 1 | 开 | 160.0 / 349.4 ms | 5.2 ms | 39.67 ms |
+| 2 | 关 | 160.9 / 352.2 ms | 4.8 ms | 36.65 ms |
+| 3 | 关 | 155.4 / 312.6 ms | 4.9 ms | 28.91 ms |
+| 4 | 开 | 174.7 / 347.7 ms | 5.0 ms | 33.40 ms |
+
+- 四轮都完成两次视图切换和一次定位。开启时第 1、4 轮的 Worker 准备耗时中位数均为 0.5 ms，GPU 盘面耗时中位数为 31.17、32.67 ms。两轮的请求间隔相对关闭时变化方向不同。软件合成较慢，样本不足以分离固定开销。
+
+再分别用两种绘制方式开启监视器播放 305 秒。只统计主动暂停前收到的播放中回复，包括换视图时被丢弃的旧回复。间隔仍略去首秒。每批读取的 JS 已用堆包含测试脚本临时持有的数据，单独列出。
+
+| 绘制方式 | 回复数 | 请求间隔中位数 / P95 | Worker 准备中位数 | Wasm 容量 | 图形资源 | JS 已用堆 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| WebGL 2 | 1,559 | 168.3 / 354.4 ms | 0.5 ms | 24.06 MiB | 0.03～1.53 MiB | 3.4～4.6 MiB |
+| Canvas 2D | 803 | 336.5 / 1,021.6 ms | 0.5 ms | 24.06 MiB | 未提供 | 3.6～5.7 MiB |
+
+- WebGL 2 的 471 份监视器抽样中，457 份有画面与音乐的位置差，中位数为 +24.1 ms。GPU 盘面耗时中位数为 33.27 ms。13 次绘制回复要求重对齐，其中 11 次已跨圈，另两次为同一圈内的修正。
+- 在写入音乐位置前记录媒体元素的位置。排除主动定位，取向后移动超过 2 秒的记录。以旧位置减去 B 后除以 1.5，正值表示已越过 B。WebGL 2 的 109 次回环中，中位数为 −1.3 ms，P95 为 +91.2 ms，有 5 次晚于 100 ms，最晚 +794.5 ms。这五次附近，25 ms 的页面定时采样也出现 477 至 1,019 ms 的空档。这并非物理出声测量。
+- Canvas 2D 的 372 份监视器抽样中，363 份有位置差，中位数为 +21.1 ms。6 次回复要求重对齐，其中 2 次已跨圈。按上述方法测得 109 次回环，中位数 −3.3 ms，P95 为 +6.5 ms，最晚 +17.2 ms。
+- 两轮都切换了 15 次视图、主动定位一次，并能暂停。两端都应另测真实音频与图形设备。本次合成后端同为软件模拟，绘制请求间隔和循环边界响应的快慢顺序不同，不能仅凭帧率判断同步效果。
+
 ### 桌面曲绘
 
 - 原先无论打开哪一页，创建窗口前都要解码 3,200 × 3,200 的官方卡片封面，选中带曲绘的谱面还要再同步解码一次。用同名的损坏和正常 `bg.png` 连续选谱，复现窗口需要等待解码的问题。按 [D471](../decisions/401-500.md#d471) 调整后，[窗口状态测试](../../apps/client/src/desktop/model.rs)在未完成解码时即可操作新谱。旧任务失败不覆盖新提示，下一次刷新只显示新图。
@@ -691,6 +746,22 @@ Canvas 2D 下每轮约 8 秒，三轮分别为 58.1、58.3、57.8。兼容模式
 WSL 上没有安装中文字体，首次打开转换页时所有中文都显示成方框。将字体数据库置空还会触发 `no default font found`。加入[内置子集](../../assets/fonts/README.md)后，在相同环境重新构建离线包并核对截图，中文标题、按钮和诊断均可读。[排版测试](../../apps/client/src/desktop/font.rs)使用空的系统字体库检查粗体、常规字重及整套界面用字的字形编号。
 
 网页布局检查会显式加载 WOFF2 验证浏览器可解码该子集。实测中英文各通过 272 种曲目、视图与窗口尺寸组合。关闭服务器后，仍可重新打开曲库和界面字体的署名文件。未覆盖用户导入谱面可能使用的所有语言。
+
+## 分支检查记录
+
+`d8b485b` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51899714087) 六项通过，含 Linux 虚拟音频、macOS 和三种浏览器的离线测试。后续 `24fa17b` 在 WebKit 离线刷新时两次超时，另外五项通过。见[网页音乐恢复](#网页音乐恢复)。`5200c7d` [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342)的 WebKit 在断网重开首次导航时报告 `FetchEvent.respondWith` 读取失败，尚未进入音乐预览。单独重跑 WebAssembly 任务通过，六项均成功。已按 D482 在本机复现首页缺失的相同症状并补充离线恢复检查。`3ccad54` 的[循环和起播检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51905789992)与 `3661919` 的[离线检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51906923504)均为六项通过。`2134933` 的[视频检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51908668413)首次在 Firefox 读到错误帧，单独重跑网页任务后六项通过。本机用独立浏览器配置复现，见[首次视频定位](#首次视频定位)。`33b88c7` 的[修复验证](https://github.com/urntt/universal-rhythm-game/actions/runs/51911654367)六项首次运行均通过，包含三种引擎的离线检查和编号视频定位。
+
+`82fdd38` 的[提示音检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51912562974)、`ce711a1` 的[小屏和弹窗修复](https://github.com/urntt/universal-rhythm-game/actions/runs/51914349426)和 `df1e24f` 的[安装检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51916091698)均有五项通过，macOS 排队约 15 分钟后取消，整轮标为失败。三个检查的 GitHub 注释均说明 macOS arm64 托管运行器容量不足，未能分配任务，均无执行步骤和测试日志。保留原生 Apple Silicon 检查，继续跟进新提交的 CI。
+
+`3786e8d` 的[网页绘制和时钟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51918062332)首次运行六项均通过，含原生 macOS、三种浏览器、PWA 双目录安装和实际 WebAssembly 计时检查。 `c494cfa` 的[桌面延迟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51919335674)六项也已通过。 `052cc69` 的[安装后更新检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51921253148)六项通过，含两种安装顺序和离线冷启动。
+
+`401e772` 的[短循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51923098941)有五项通过，macOS 再次因托管 arm64 运行器容量不足未获分配。 `7e840d8` 的[站点存储检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51924887237)六项通过，含原生 macOS。 `9990512` 的[网页安装入口检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51926015993)六项均通过。 `bc7c1ac` 的[循环到期检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51927408191)六项通过。
+
+`110358b` 的[网页盘面缓存检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51928864821)有五项通过，GitHub 报告 macOS arm64 容量不足，未能分配运行器。 `1259b00` 的[桌面性能监视器检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51930518132)六项均通过，包含原生 macOS。 `5293197` 的[网页性能监视器检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51931819012)五项通过，macOS 仍因托管 arm64 容量不足未能启动。 `2c2eb7d` 的[盘面统计检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51933978266)六项均通过，含原生 macOS。
+
+`3021d1a` 的[音频监视器检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51936455957)六项通过，包含三种桌面系统、三种浏览器和 Linux 虚拟音频。`48d3d11` 的[欠载分项检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51937791878)六项均通过。 `a8c71a0` 的[资源监视器检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51940876284)六项通过，含 macOS 和三种浏览器。
+
+`b8901cf` 的[桌面计时检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51942757559)五项通过，macOS 首次因 arm64 运行器容量不足取消。单独重跑后，Clippy 报告测试方法 `Screen::timing_active` 在 macOS 没有调用者。现已与使用它的隐藏窗口测试一样仅在 Windows 和 Linux 测试时编译，保留 macOS 正式计时路径。修复 `b96cd32` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51945817104)六项通过，包含 macOS 的 Clippy 和测试。 `712e3d4` 的[网页计时检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51947052603)六项首次运行均通过，含三种浏览器的离线检查。 `238e8d8` 的[原谱恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51948697777)六项通过。
 
 ## 待验证范围
 
