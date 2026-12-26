@@ -783,6 +783,22 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 
 网页布局检查会显式加载 WOFF2 验证浏览器可解码该子集。实测中英文各通过 272 种曲目、视图与窗口尺寸组合。关闭服务器后，仍可重新打开曲库和界面字体的署名文件。未覆盖用户导入谱面可能使用的所有语言。
 
+## Linux 桌面测试覆盖率
+
+用 [`58214d0` 的覆盖率任务](https://github.com/urntt/universal-rhythm-game/actions/runs/51953718093/job/160631114849)作对照。该任务按常规入口运行 2,237 项，另有 10 项默认忽略。Linux 测试任务单独运行了其中九项，原覆盖率报告没有收集这些执行记录。
+
+- 新的[覆盖率任务](../../.github/workflows/ci.yml)在同一次清理后分别收集常规测试、[私有音频输出](../../apps/client/tests/audio/linux.rs)与 `urg-player` 隐藏窗口、读回及视频测试。只在最后合并，仍跳过连接系统默认输出的库测试。覆盖率用来查找遗漏场景，不设通过门槛。
+- 对照范围只包括工作区 Rust 代码。网页脚本和浏览器端的检查继续单独运行。设备测试使用软件图形和虚拟音频输出，不代替实际显卡或声卡验收。
+
+2026-12-26 在 Debian 13 x86_64 的干净副本上用相同 Rust 源码和[新的流程](README.md#linux-桌面覆盖率)运行。三次分别通过 2,237、1、8 项。用 `cargo llvm-cov report --summary-only` 的行统计对照，另核对 LCOV 的 `LH` 和 `LF`。两列来自不同 Linux 环境，系统和时序相关的分支可能不同。
+
+| 文件 | 常规测试命中行数 | 合并后命中行数 |
+| --- | ---: | ---: |
+| [draw.rs](../../apps/client/src/desktop/draw.rs) | 43 / 417 | 391 / 417 |
+| [gpu.rs](../../apps/client/src/desktop/gpu.rs) | 9 / 404 | 353 / 404 |
+| [window.rs](../../apps/client/src/desktop/window.rs) | 223 / 641 | 337 / 641 |
+| 工作区 | 67,148 / 71,606 | 68,621 / 71,606 |
+
 ## 分支检查记录
 
 `d8b485b` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51899714087) 六项通过，含 Linux 虚拟音频、macOS 和三种浏览器的离线测试。后续 `24fa17b` 在 WebKit 离线刷新时两次超时，另外五项通过。见[网页音乐恢复](#网页音乐恢复)。`5200c7d` [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342)的 WebKit 在断网重开首次导航时报告 `FetchEvent.respondWith` 读取失败，尚未进入音乐预览。单独重跑 WebAssembly 任务通过，六项均成功。已按 D482 在本机复现首页缺失的相同症状并补充离线恢复检查。`3ccad54` 的[循环和起播检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51905789992)与 `3661919` 的[离线检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51906923504)均为六项通过。`2134933` 的[视频检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51908668413)首次在 Firefox 读到错误帧，单独重跑网页任务后六项通过。本机用独立浏览器配置复现，见[首次视频定位](#首次视频定位)。`33b88c7` 的[修复验证](https://github.com/urntt/universal-rhythm-game/actions/runs/51911654367)六项首次运行均通过，包含三种引擎的离线检查和编号视频定位。
@@ -799,7 +815,7 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 
 `b8901cf` 的[桌面计时检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51942757559)五项通过，macOS 首次因 arm64 运行器容量不足取消。单独重跑后，Clippy 报告测试方法 `Screen::timing_active` 在 macOS 没有调用者。现已与使用它的隐藏窗口测试一样仅在 Windows 和 Linux 测试时编译，保留 macOS 正式计时路径。修复 `b96cd32` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51945817104)六项通过，包含 macOS 的 Clippy 和测试。 `712e3d4` 的[网页计时检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51947052603)六项首次运行均通过，含三种浏览器的离线检查。 `238e8d8` 的[原谱恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51948697777)六项通过。
 
-`b011bac` 的[连续循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51949870939)有四项通过。macOS 因托管 arm64 运行器容量不足取消。Chrome 在恢复音乐后等待回到 A 超时，已[复现并修复](#连续定位中的音乐解码)。`f3ee81d` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51952137104)五项通过。网页任务通过了 Chrome 和 Firefox 的离线定位检查，随后在 WebKit 触控测试中切回圆环视图时，达成率从记录的 38.5466% 变为 33.5485%。
+`b011bac` 的[连续循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51949870939)有四项通过。macOS 因托管 arm64 运行器容量不足取消。Chrome 在恢复音乐后等待回到 A 超时，已[复现并修复](#连续定位中的音乐解码)。`f3ee81d` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51952137104)五项通过。网页任务通过了 Chrome 和 Firefox 的离线定位检查，随后在 WebKit 触控测试中切回圆环视图时，达成率从记录的 38.5466% 变为 33.5485%。 按[触控定位后切换视图](#触控定位后切换视图)复现并修复。`58214d0` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51953718093)六项均通过，包含三种浏览器的冷启动、触控、恢复定位和视频检查。
 
 ## 待验证范围
 

@@ -35,7 +35,7 @@ jobs:
           tool: cargo-nextest
       - name: Install desktop audio headers, software graphics and video tools
         if: runner.os == 'Linux'
-        run: |
+        run: &desktop-dependencies |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev mesa-vulkan-drivers fonts-dejavu-core ffmpeg \
             xvfb xauth libxkbcommon-x11-0 pulseaudio libasound2-plugins
@@ -215,10 +215,18 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov,cargo-nextest
-      - name: Install desktop audio headers
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - name: Measure
-        run: cargo llvm-cov nextest --workspace --locked --features urg-client/desktop --lcov --output-path lcov.info
+      - name: Install desktop audio headers, software graphics and video tools
+        run: *desktop-dependencies
+      - name: Measure regular and isolated desktop tests
+        shell: bash
+        run: |
+          cargo llvm-cov clean --workspace
+          measure=(cargo llvm-cov nextest --workspace --locked --features urg-client/desktop --no-report)
+          "${measure[@]}"
+          # Restrict ignored tests to the private audio server and the software renderer.
+          "${measure[@]}" --test audio --run-ignored only
+          xvfb-run -a "${measure[@]}" --bin urg-player --run-ignored only
+          cargo llvm-cov report --lcov --output-path lcov.info
       - name: Summarize
         run: |
           {

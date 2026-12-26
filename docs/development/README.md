@@ -35,11 +35,27 @@ RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --locked
 cargo test --workspace --locked
 ```
 
-CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，在 Linux 上把[性能基准](#性能基准)各运行一次，用 `RUSTDOCFLAGS=-D warnings` 生成 API 文档，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。`wasm` 任务把 `urg-wasm` 编译为 `wasm32-unknown-unknown`，用 `wasm-bindgen` 生成 Node.js 与浏览器绑定，运行冒烟测试和[网页转换示例](#网页转换示例)测试。覆盖率任务在 Ubuntu 用 `cargo-llvm-cov` 生成报告，摘要和每个文件未覆盖的行号写在 CI 运行页面和日志里，`lcov.info` 作为构件上传。覆盖率只用来找遗漏的分支，不阻止合并。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
+CI（`.github/workflows/ci.yml`）在 Linux、Windows 和 macOS 上运行格式检查、Clippy、`cargo nextest run` 和文档测试，在 Linux 上把[性能基准](#性能基准)各运行一次，用 `RUSTDOCFLAGS=-D warnings` 生成 API 文档，另用 Rust 1.88 运行 `cargo check` 确认最低支持版本。`wasm` 任务把 `urg-wasm` 编译为 `wasm32-unknown-unknown`，用 `wasm-bindgen` 生成 Node.js 与浏览器绑定，运行冒烟测试和[网页转换示例](#网页转换示例)测试。覆盖率任务在 Ubuntu 用 `cargo-llvm-cov` [合并常规测试与独立的桌面测试](#linux-桌面覆盖率)，摘要和每个文件未覆盖的行号写在 CI 运行页面和日志里，`lcov.info` 作为构件上传。覆盖率只用来找遗漏的分支，不阻止合并。本地没有安装 `cargo-nextest` 时，用 `cargo test` 代替即可，两者运行同一批测试。
 
 文档和代码风格测试共用[工作区扫描规则](../../tests/src/lib.rs)。扫描时不跟随符号链接，跳过根目录下的 `temp/`、`dist/` 和网页示例的 `crates/wasm/examples/worker/pkg/`，以及各级 `target/`、`.git/`、`node_modules/` 和 `corpus/`。风格测试还跳过 `schemas/`，检查的[源码类型](../../tests/tests/style.rs)包括手写的 Python、Shell、HTML、CSS 和 Handlebars 文件。 集成测试从 Cargo 或 nextest 运行时的 `tests/` 目录定位当前工作副本。多个工作副本共用 `CARGO_TARGET_DIR` 时，编译期写入的绝对路径可能仍指向先前的副本。若怀疑复用了旧的编译产物，可在独立构建目录复验。
 
 如果安全软件拦截构建产物，请暂停运行相关文件，按[安全软件告警排查](security-alerts.md)核对文件、工具链与构建阶段。
+
+### Linux 桌面覆盖率
+
+另装 `cargo-nextest`、`cargo-llvm-cov` 和匹配 Rust 工具链的 `llvm-tools-preview` 组件。还需要[桌面播放器](#m3-桌面播放器)的构建依赖、Mesa 软件绘制、字体、FFmpeg、Xvfb、xauth 和[虚拟音频输出](#m3-桌面音频)的依赖。Ubuntu 软件包见 [CI](../../.github/workflows/ci.yml)。以下 Bash 命令从仓库根目录运行。首步清除当前工作区的旧覆盖率数据，需保留的报告请先另存。
+
+```bash
+cargo llvm-cov clean --workspace
+measure=(cargo llvm-cov nextest --workspace --locked --features urg-client/desktop --no-report)
+"${measure[@]}"
+"${measure[@]}" --test audio --run-ignored only
+xvfb-run -a "${measure[@]}" --bin urg-player --run-ignored only
+cargo llvm-cov report --lcov --output-path lcov.info
+cargo llvm-cov report --summary-only
+```
+
+在 Debian 13 x86_64 的干净副本中用 Rust 1.101.0、cargo-nextest 0.9.154 和 cargo-llvm-cov 0.9.4 验证。前三组测试共用原始数据，最后生成报告。不要对整个工作区使用 `--run-ignored only`，其中还包括需要连接系统默认音频输出的手动检查。见[覆盖率验收记录](m3-review.md#linux-桌面测试覆盖率)。
 
 ## 验证独立 Rust 库
 
