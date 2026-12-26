@@ -2,8 +2,13 @@
 
 import argparse
 import json
+import os
 import re
 import shutil
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -711,7 +716,7 @@ def loop_without_frames(page: Page):
         const probe = window.loopProbe = { previous: 68.25, wraps: 0, tones: [] };
         const start = OscillatorNode.prototype.start;
         OscillatorNode.prototype.start = function(when) {
-            probe.tones.push(probe.wraps);
+            probe.tones.push([probe.wraps, this.context.state, this.context.currentTime]);
             return start.call(this, when);
         };
         const timer = setInterval(() => {
@@ -740,7 +745,9 @@ def loop_without_frames(page: Page):
         }""", polling=30)
         assert page.evaluate("() => loopProbe.wraps >= 2 && loopProbe.previous < 72")
         tones = page.evaluate("() => loopProbe.tones")
-        assert 0 in tones and 1 in tones, f"missing scheduled hits during a full lap: {tones}"
+        assert {0, 1} <= {lap for lap, _, _ in tones}, f"missing scheduled hits during a full lap: {tones}"
+        assert all(state == "running" for _, state, _ in tones), f"hits queued before audio started: {tones}"
+        assert tones[-1][2] > tones[0][2], f"audio clock did not advance: {tones}"
     except Exception:
         print("Loop (wraps, last position, ready, paused, error)", page.evaluate("""() => {
             const music = document.getElementById("music");
@@ -1442,6 +1449,40 @@ def backup_check(launch, webkit: bool, root: Path, www: Path, native: Path):
     print("Verified offline keyboard restore, touch cancellation, bookmarks, both downloads and cold restart.")
 
 
+@contextmanager
+def virtual_output(root: Path, engine: str):
+    # Linux Firefox may keep Web Audio suspended forever without an output.
+    # Restrict the private server and its null sink to this cold browser restart.
+    server = shutil.which("pulseaudio") if sys.platform == "linux" and engine != "chromium" else None
+    if not server:
+        yield None
+        return
+    runtime = root / "audio"
+    runtime.mkdir(mode=0o700)
+    env = dict(
+        os.environ, PULSE_RUNTIME_PATH=str(runtime), PULSE_SERVER=f"unix:{runtime}/native",
+        PULSE_STATE_PATH=str(runtime), PULSE_COOKIE=str(runtime / "pulse" / "cookie"),
+    )
+    with subprocess.Popen([
+        server, "-n", "--daemonize=no", "--use-pid-file=no", "--exit-idle-time=-1",
+        "--load=module-null-sink sink_name=urg rate=48000 channels=2 norewinds=true",
+        "--load=module-native-protocol-unix",
+    ], env=dict(env, HOME=str(runtime), XDG_CONFIG_HOME=str(runtime))) as child:
+        try:
+            deadline = time.monotonic() + 5
+            while not (runtime / "native").is_socket():
+                if child.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError("Private PulseAudio output did not start")
+                time.sleep(0.02)
+            yield env
+        finally:
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+
+
 def check(site: Path, engine: str, executable: str | None, video_only: bool = False, backup_only: Path | None = None):
     chromium = engine == "chromium"
     errors = []
@@ -1451,13 +1492,13 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
         www = root / "www"
         shutil.copytree(site, www / "player")
 
-        def launch(profile="profile"):
+        def launch(profile="profile", env=None):
             # Use only this test's throwaway profile. No browser, site or account setup is shared.
             flags = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
             context = getattr(driver, engine).launch_persistent_context(
                 root / profile, executable_path=executable, headless=True, locale="en-US", has_touch=True,
                 is_mobile=engine != "firefox", viewport={"width": 390, "height": 844}, device_scale_factor=2,
-                args=flags if chromium else [],
+                args=flags if chromium else [], env=env,
             )
             context.set_default_timeout(45000)
             context.on("weberror", lambda event: errors.append(str(event.error)))
@@ -1489,7 +1530,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             download(context.pages[0], url, chromium)
 
         # End both the HTTP server and the browser before trying the cached shell and Wasm.
-        with launch() as context:
+        with virtual_output(root, engine) as env, launch(env=env) as context:
             page = offline_page(context, url + "#unary-adx", engine == "webkit")
             print("Verified navigation from the service worker with the HTTP server shut down.")
             touch(page, chromium)

@@ -1034,6 +1034,115 @@ test("a failed hit graph leaves music running and can retry on the next play", (
     assert.equal(tones.length, 1);
 });
 
+test("a delayed output starts at the current beat without another frame or a backlog of hits", async (test) => {
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const ready = Promise.withResolvers();
+    const resume = test.mock.fn(() => ready.promise);
+    const audio = calibrationAudio(test, { state: "suspended", resume });
+    const mixer = new Mixer(prefs);
+    mixer.clear();
+    test.after(() => mixer.clear());
+    mixer.unlock();
+    mixer.unlock();
+    mixer.sync(frame, true);
+    mixer.cues(frame, [[5.3], [5.55], [6.3], [6.5]]);
+    now = 500;
+    test.mock.timers.tick(now);
+    assert.equal(resume.mock.callCount(), 1);
+    assert.equal(tones.length, 0);
+    audio.state = "running";
+    ready.resolve();
+    await new Promise(setImmediate);
+    assert.deepEqual(tones.map(({ when }) => when), [2.025]);
+    now += 70;
+    audio.currentTime += 0.07;
+    test.mock.timers.tick(70);
+    assert.deepEqual(tones.map(({ when }) => when), [2.025, 2.125]);
+});
+
+test("a pending output drops work from an older seek and cannot play after pause", async (test) => {
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    test.mock.method(performance, "now", () => 0);
+    for (const pause of [false, true]) {
+        const ready = Promise.withResolvers();
+        const close = test.mock.fn(async () => {});
+        const audio = calibrationAudio(test, { state: "suspended", resume: () => ready.promise, close });
+        const mixer = new Mixer(prefs);
+        mixer.clear();
+        mixer.unlock();
+        mixer.sync(frame, true);
+        mixer.cues(frame, [[5.25]]);
+        const next = { ...frame, at: 8, position: 8 };
+        mixer.sync(next, true);
+        mixer.cues(next, [[8.125]]);
+        if (pause) mixer.pause();
+        assert.equal(tones.length, 0);
+        audio.state = "running";
+        ready.resolve();
+        await new Promise(setImmediate);
+        assert.deepEqual(tones.map(({ when }) => when), pause ? [] : [2.0625]);
+        assert.equal(close.mock.callCount(), Number(pause));
+        mixer.clear();
+    }
+});
+
+test("cue startup failure leaves music running and the next play can use a fresh output", async (test) => {
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    tones.length = 0;
+    const late = Promise.withResolvers();
+    const close = test.mock.fn(async () => {});
+    const offline = Object.assign(new Audio(), { state: "suspended", resume: () => late.promise, close });
+    const contexts = [offline, new Audio()];
+    test.mock.method(globalThis, "AudioContext", function () { return contexts.shift(); });
+    const mixer = new Mixer(prefs);
+    mixer.clear();
+    test.after(() => mixer.clear());
+    music.src = "song";
+    music.duration = 10;
+    mixer.unlock();
+    mixer.sync(frame, true);
+    mixer.cues(frame, [[5.25]]);
+    test.mock.timers.tick(3000);
+    await new Promise(setImmediate);
+    assert.equal(close.mock.callCount(), 1);
+    assert.equal(music.paused, false);
+    assert.equal(tones.length, 0);
+    assert.match(elements.notice.textContent, /Hit sounds/);
+    mixer.pause();
+    mixer.unlock();
+    mixer.sync(frame, true);
+    mixer.cues(frame, [[5.3]]);
+    offline.state = "running";
+    late.resolve();
+    offline.onsinkchange();
+    await new Promise(setImmediate);
+    assert.equal(contexts.length, 0);
+    assert.equal(music.paused, false);
+    assert.equal(elements.notice.hidden, true);
+    assert.deepEqual(tones.map(({ when }) => when), [2.025]);
+});
+
+test("ending a short chart retires its pending output without reporting failure during the next song", async (test) => {
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const waiting = Promise.withResolvers();
+    const close = test.mock.fn(async () => {});
+    calibrationAudio(test, { state: "suspended", resume: () => waiting.promise, close });
+    const mixer = new Mixer(prefs);
+    mixer.clear();
+    mixer.unlock();
+    mixer.sync(frame, true);
+    mixer.cues(frame, [[5.3]]);
+    mixer.sync({ ...frame, playing: false });
+    elements.notice.textContent = "Navigation";
+    waiting.reject(Error("Output failed"));
+    await new Promise(setImmediate);
+    assert.equal(close.mock.callCount(), 1);
+    assert.equal(elements.notice.textContent, "Navigation");
+    assert.equal(tones.length, 0);
+});
+
 test("a slow allocation cannot schedule already faded tones in the past", (test) => {
     const { mixer } = mediaTest(test);
     const audio = calibrationAudio(test);

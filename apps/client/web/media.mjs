@@ -57,7 +57,7 @@ function trialAudioError(cause) {
 }
 
 // Firefox can leave resume pending forever when the audio service is absent.
-async function resumeTrial(audio, signal) {
+async function resumeOutput(audio, signal) {
     let timer, cancel;
     const stopped = new Promise((_, reject) => {
         cancel = () => reject(signal.reason);
@@ -113,9 +113,11 @@ export class Mixer extends EventTarget {
     #audio;
     #primed = new Map();
     #toneFailure = false;
+    #dismissTones;
     #queued = new Set();
     #through;
     #cueTimer;
+    #cueStart;
     #assets = new Map();
     #muted = new Set();
     #laps = 0;
@@ -176,6 +178,7 @@ export class Mixer extends EventTarget {
 
     #context() {
         if (this.#audio && this.#audio.state !== "closed") return this.#audio;
+        this.#stopCueStart();
         this.#primed.clear();
         const audio = this.#audio = new AudioContext();
         let running = audio.state === "running";
@@ -206,13 +209,16 @@ export class Mixer extends EventTarget {
     }
 
     unlock() {
+        this.#dismissTones?.();
+        this.#dismissTones = undefined;
         this.#toneFailure = false;
-        if (!window.AudioContext) return;
+        if (!window.AudioContext) {
+            if (this.prefs.hits || this.prefs.guide) this.#disableTones();
+            return;
+        }
         try {
             const audio = this.#context();
-            if (audio.state === "suspended" || audio.state === "interrupted") audio.resume().catch(() => {
-                if (audio === this.#audio && audio.state !== "running") this.#disableTones();
-            });
+            if (audio.state !== "running" && !this.#cueStart) this.#startCues(audio);
             // WebKit can spend an entire lookahead connecting its first nodes.
             // Prepare them in the play gesture, before sampling the transport.
             for (const [type, level] of [["triangle", this.prefs.hits], ["sine", this.prefs.guide]]) {
@@ -223,11 +229,48 @@ export class Mixer extends EventTarget {
         }
     }
 
+    #startCues(audio) {
+        const pending = this.#cueStart = { audio, controller: new AbortController() };
+        const finish = () => {
+            if (pending !== this.#cueStart) return;
+            this.#cueStart = undefined;
+            if (audio.state !== "running") {
+                this.#releaseSuspended(audio);
+                if (this.prefs.hits || this.prefs.guide) this.#disableTones();
+                return;
+            }
+            pending.refill?.();
+        };
+        // Another gesture can unlock this context before an older request rejects.
+        // Its actual state decides whether the current queue can start.
+        resumeOutput(audio, pending.controller.signal).then(finish, finish);
+    }
+
+    #stopCueStart() {
+        const pending = this.#cueStart;
+        if (!pending) return;
+        this.#cueStart = undefined;
+        pending.controller.abort();
+        this.#releaseSuspended(pending.audio);
+    }
+
+    #releaseSuspended(audio) {
+        // Retrying on the same suspended context can still hang after the output returns.
+        if (this.#audio !== audio || audio.state === "running") return;
+        this.#audio = undefined;
+        this.#primed.clear();
+        if (audio.state !== "closed") {
+            audio.close().catch((error) => console.warn("Could not close suspended audio", error?.name));
+        }
+    }
+
     #disableTones() {
         if (this.#toneFailure) return;
         this.#toneFailure = true;
+        this.#stopCueStart();
         this.cancel();
-        notice(t("浏览器暂时无法播放打击音", "Hit sounds are unavailable in this browser"));
+        this.#dismissTones = notice(t("提示音不可用，请检查输出后重新播放。",
+            "Hit sounds unavailable. Check your audio output and try playing again."));
     }
 
     // A paused chart can redraw while the dialog is open. Keep its cue queue separate so that a
@@ -244,16 +287,9 @@ export class Mixer extends EventTarget {
         let audio;
         try {
             audio = this.#context();
-            if (audio.state !== "running") await resumeTrial(audio, signal);
+            if (audio.state !== "running") await resumeOutput(audio, signal);
         } catch (cause) {
-            // Retrying on the same suspended context can still hang after the output returns.
-            if (audio && this.#audio === audio && audio.state !== "running") {
-                this.#audio = undefined;
-                this.#primed.clear();
-                if (audio.state !== "closed") {
-                    audio.close().catch((error) => console.warn("Could not close suspended audio", error?.name));
-                }
-            }
+            if (audio) this.#releaseSuspended(audio);
             signal.throwIfAborted();
             throw trialAudioError(cause);
         }
@@ -279,6 +315,7 @@ export class Mixer extends EventTarget {
     }
 
     cancel() {
+        if (this.#cueStart) this.#cueStart.refill = undefined;
         clearTimeout(this.#cueTimer);
         this.#cueTimer = undefined;
         for (const tone of this.#queued) tone.stop();
@@ -287,6 +324,7 @@ export class Mixer extends EventTarget {
     }
 
     pause() {
+        this.#stopCueStart();
         this.#finishStart();
         this.#clock.reset(clock());
         this.#cancelMovie();
@@ -413,6 +451,8 @@ export class Mixer extends EventTarget {
     clear(keep = []) {
         ++this.#generation;
         this.pause();
+        this.#dismissTones?.();
+        this.#dismissTones = undefined;
         this.#dismissNotice?.();
         this.#dismissNotice = undefined;
         this.#issues.clear();
@@ -717,6 +757,7 @@ export class Mixer extends EventTarget {
         this.#sampled = now;
         this.#mediaWall = mediaWall;
         if (jumped || !state.playing) {
+            if (!state.playing) this.#stopCueStart();
             this.#endSettling();
             this.#clock.reset(clock());
             this.cancel();
@@ -849,10 +890,19 @@ export class Mixer extends EventTarget {
     cues(state, sounds, elapsed = 0) {
         clearTimeout(this.#cueTimer);
         this.#cueTimer = undefined;
+        if (this.#cueStart) this.#cueStart.refill = undefined;
         const audio = this.#audio;
         if (!audio || this.#toneFailure || this.starting || !this.#state?.playing || !state.playing) return;
         if ((!state.auto || !this.prefs.hits) && !this.prefs.guide) return;
         const now = clock();
+        if (audio.state !== "running") {
+            // Audio time is frozen. Only remember how to fill the current window once
+            // it runs, even when no more animation frames arrive during startup.
+            if (this.#cueStart) this.#cueStart.refill = () => {
+                if (!this.#checkPause()) this.cues(state, sounds, elapsed + (clock() - now));
+            };
+            return;
+        }
         const projected = state.at + Math.max(0, elapsed) * state.rate;
         const observed = this.audible();
         // Only refine the next short queue. An old media position must not

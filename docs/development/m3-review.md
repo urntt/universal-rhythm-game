@@ -169,6 +169,13 @@ Firefox 的中位数略晚，第一版没有取整余量时为 9.5 毫秒。WebK
 - 复测时 Chromium、WebKit 各三次回到 A，分别排入 14 个提示音，Firefox 两次回到 A，排入 11 个。完整圈都按顺序排入四个。取调用时音乐位置，加上预定发声与音频上下文当前时间之差乘以倍率。换回实际时间后，与目标的最大差值分别约为 11.6、5.8 和不足 1 毫秒。这是页面读数估算，不能说明物理输出的延迟、抖动或漏音。
 - [浏览器检查](../../apps/client/tests/browser_check.py)用断网重开的《Unary》Expert 验证前两圈均安排打击音。此项静音音乐元素，检查振荡器的启动调用及外部暂停，不要求 CI 有声卡。
 
+### 网页提示音等待输出
+
+2026-12-26 在 Firefox 153 中静音音乐元素，从《Unary》ADX 的 68.25 秒播放约 5 秒，先让声音服务不可用。原实现对挂起的音频上下文调用了 31 次振荡器启动，时钟始终为 0。暂停后接入私有 PulseAudio 空输出，再次播放仍在原上下文排入 31 个提示音。此项检查统计调用，不能证明声音已经送出。
+
+- 按 [D534](../decisions/501-600.md#d534) 修复后，挂起时没有起音，约 3 秒时提示检查输出，时间轴继续前进。接回虚拟输出后暂停再播放，从新上下文观察到 33 次起音，时钟前进到 5 秒以上。另用未静音的正常输出确认主音乐与提示音同时前进。
+- [媒体测试](../../apps/client/tests/media.test.mjs)覆盖没有下一帧时延迟启动、启动中定位或暂停、短谱播完、超时及手动重试。[浏览器检查](../../apps/client/tests/browser_check.py)继续要求两个完整循环都有起音，另要求音频上下文处于运行状态且其时钟实际前进。Linux 在安装 PulseAudio 时为 Firefox 和 WebKit 的离线重开提供私有空输出。
+
 ### 自动回放的边界
 
 [下落式测试](../../crates/gameplay/src/falling/touch/tests.rs)覆盖静止长按、只在开头移动 0.5 秒的 500 万秒 Hold，以及极小倍率和高时间偏移。检查动画重叠、父线和单独的判定层。[圆环式测试](../../crates/gameplay/src/ring/touch/tests.rs)覆盖扇形分支及慢速 Slide。两端核对预算恰好足够和差一个抬手事件的情况。[Wasm 测试](../../crates/wasm/tests/smoke.mjs)还核对超限时两种自动回放接口的错误和原输入记录。
@@ -1091,6 +1098,8 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 `86eba42` 的[桌面小窗预览检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51985064009)六项均通过，含前一轮未能启动的 macOS。
 
 `e452110` 的[网页音乐恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51986808674)通过五项，包括 WebAssembly 中的三种浏览器离线检查。macOS ARM64 任务排队 15 分钟后由 GitHub 取消，注记为托管运行器容量不足。后续在包含该修复的分支提交上继续检查。
+
+`a7b7b17` 的[双端校准与键盘返回检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51988817445)六项均通过，包含上一批未能启动的 macOS。
 
 ## 待验证范围
 

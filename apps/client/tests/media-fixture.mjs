@@ -14,6 +14,7 @@ class Track {
 
 const tones = [];
 class Audio {
+    state = "running";
     currentTime = 2;
     createOscillator() {
         const source = {

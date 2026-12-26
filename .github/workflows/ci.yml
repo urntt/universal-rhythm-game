@@ -181,6 +181,7 @@ jobs:
         run: |
           export PYTHONPATH="$RUNNER_TEMP/urg-browser"
           python3 -m playwright install --with-deps firefox webkit
+          sudo apt-get install -y --no-install-recommends pulseaudio
           python3 -B apps/client/tests/browser_check.py dist/player --engine firefox
           python3 -B apps/client/tests/browser_check.py dist/player --engine webkit
       - name: Restore native backups offline and download increments in each browser

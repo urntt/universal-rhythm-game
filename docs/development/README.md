@@ -199,6 +199,8 @@ python -B apps/client/tests/pwa_check.py dist/player
 
 另在同一干净副本中验证了 Playwright 1.62.0 配套的 Firefox 153 和 WebKit 26.5。运行下列命令前，按 Playwright 的安装说明准备对应的引擎和系统依赖。CI 的网页任务会自动安装。
 
+在 Linux 上运行这两项完整检查时，脚本在 `PATH` 找到 `pulseaudio` 就为离线重开阶段启动独立的空输出，退出时关闭。CI 安装该程序。没有安装时使用浏览器原有的音频环境。Firefox 若一直没有运行的声音输出，将无法通过循环中打击音的时钟检查。仅检查视频或备份时不启动虚拟输出。
+
 ```bash
 python -B apps/client/tests/browser_check.py dist/player --engine firefox
 python -B apps/client/tests/browser_check.py dist/player --engine webkit
