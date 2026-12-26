@@ -95,6 +95,88 @@ test("a hidden waveform follows the latest time without measuring or drawing its
     assert.deepEqual(cursors, [34]);
 });
 
+function timelineBars(width, start, end) {
+    const bars = [];
+    const canvas = {
+        clientWidth: 0, clientHeight: 40,
+        getContext: () => ({
+            setTransform() {}, clearRect() { bars.length = 0; }, beginPath() {}, fill() {}, arc() {},
+            fillRect(x, y, w, h) {
+                if (w === 1.9) bars.push([x, h]);
+            },
+        }),
+    };
+    const { timeline } = setup(canvas);
+    globalThis.devicePixelRatio = 1.5;
+    document.documentElement = { classList: { contains: () => false } };
+    canvas.clientWidth = width;
+    timeline.set({ start, end, bars: [], bucket: 0.5, density: Array(20).fill(0) });
+    const draw = (at) => {
+        timeline.render({ at, end });
+        return bars.filter(([, height]) => height > 2);
+    };
+    return { timeline, draw };
+}
+
+test("narrow waveform columns keep transients through pre-roll, a partial last column and zoom", () => {
+    const { timeline, draw } = timelineBars(10, -2, 8);
+    timeline.prefs.wave = true;
+    const peaks = new Float32Array(20);
+    timeline.audio = { duration: 10, peaks };
+    // Columns cover [-2, 1), [1, 4), [4, 7), [7, 8). The larger
+    // peak at exactly 8 belongs outside the visible span.
+    peaks[1] = 0.25;
+    peaks[3] = 0.25;
+    peaks[7] = 1;
+    peaks[15] = 0.25;
+    peaks[16] = 1;
+    assert.deepEqual(draw(2), [[0, 17], [3, 32], [9, 17]]);
+    timeline.zoom(4.5, 2);
+    // [2, 7) ends just before the final visible transient from the full span.
+    assert.deepEqual(draw(4.5), [[3, 32]]);
+    timeline.prefs.wave = false;
+    assert.deepEqual(draw(4.5), []);
+});
+
+test("a single density bucket is never lost between columns and the busiest bucket sets the height", () => {
+    const { timeline, draw } = timelineBars(10, -2, 8);
+    timeline.prefs.density = true;
+    const { density } = timeline.info;
+    density[0] = 1;
+    density[1] = density[15] = 2;
+    density[7] = 4;
+    density[16] = 4;
+    assert.deepEqual(draw(2), [[0, 19], [3, 36], [9, 19]]);
+    density.fill(0);
+    for (let index = 0; index < 16; ++index) {
+        density[index] = 1;
+        assert.equal(draw(2).length, 1, "bucket " + index);
+        density[index] = 0;
+    }
+});
+
+test("decimal bucket boundaries do not leak into their neighbors", () => {
+    const { timeline, draw } = timelineBars(300, 0, 1);
+    timeline.info.bucket = 0.01;
+    timeline.info.density = Array.from({ length: 100 }, (_, i) => i % 2);
+    timeline.prefs.density = true;
+    const columns = Array.from({ length: 50 }, (_, i) => 6 * i + 3);
+    assert.deepEqual(draw(0.5).map(([x]) => x), columns);
+    timeline.prefs.density = false;
+    timeline.prefs.wave = true;
+    timeline.audio = { duration: 1, peaks: Float32Array.from(timeline.info.density) };
+    assert.deepEqual(draw(0.5).map(([x]) => x), columns);
+});
+
+test("zoom can show a single audio bucket in several columns without crossing the music boundaries", () => {
+    const { timeline, draw } = timelineBars(12, -2, 2);
+    timeline.prefs.wave = true;
+    timeline.audio = { duration: 1, peaks: new Float32Array([1]) };
+    assert.deepEqual(draw(0), [[6, 32]]);
+    timeline.zoom(0.5, 4);
+    assert.deepEqual(draw(0.5), [[0, 32], [3, 32], [6, 32], [9, 32]]);
+});
+
 test("hits and drags use the full waveform including the pre-roll and zoomed endpoints", () => {
     const { range, seeks, timeline } = setup();
     assert.ok(range.pointer("pointerdown", 0.25).defaultPrevented);

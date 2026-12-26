@@ -512,6 +512,48 @@ fn settings_fit_after_scrolling_and_sliders_respond_to_keyboard_and_pointer() ->
 }
 
 #[test]
+fn dense_timeline_columns_keep_sparse_notes_between_their_left_edges() -> Result<()> {
+    let mut model = model()?;
+    let mut ui = Ui::default();
+    let size = [320.0, 480.0];
+    model.settings.wave = false;
+    model.settings.density = true;
+    model.timeline = [-0.5, 171.5];
+    let song = model.song.as_mut().context("selected")?;
+    song.density = vec![0; 1376];
+    song.bucket = 0.125;
+    ui.render(&mut model, size)?;
+    let empty = ui.scene.shapes.instances();
+
+    // 86 two-second columns. The first straddles time zero and the
+    // final visible bucket ends exactly at the right edge.
+    let song = model.song.as_mut().context("selected")?;
+    for (index, value) in [(0, 1), (10, 4), (14, 2), (1371, 3), (1372, 1)] {
+        song.density[index] = value;
+    }
+    ui.render(&mut model, size)?;
+    assert_eq!(ui.scene.shapes.instances(), empty + 3);
+    let visible = ui.scene.shapes.data().to_vec();
+    let song = model.song.as_mut().context("selected")?;
+    song.density[0] = 0;
+    song.density[1372] = 0;
+    ui.render(&mut model, size)?;
+    assert_eq!(ui.scene.shapes.data(), visible);
+    model.timeline = [64.0, 85.5];
+    ui.render(&mut model, size)?;
+    assert_eq!(ui.scene.shapes.instances(), empty);
+
+    // Exactly one decimal bucket per column, alternating empty and full.
+    model.timeline = [64.0, 72.6];
+    let song = model.song.as_mut().context("selected")?;
+    song.bucket = 0.1;
+    song.density = (0..730).map(|i| i % 2).collect();
+    ui.render(&mut model, size)?;
+    assert_eq!(ui.scene.shapes.instances(), empty + 43);
+    Ok(())
+}
+
+#[test]
 fn opening_the_featured_demo_then_seeking_and_switching_restores_the_same_frame() -> Result<()> {
     let mut model = model()?;
     let mut ui = Ui::default();

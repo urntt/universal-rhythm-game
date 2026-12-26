@@ -2,6 +2,31 @@
 
 use super::*;
 
+// A column can span many density buckets, or only part of one when
+// zoomed in. Take the busiest bucket touching the half-open time range.
+fn column_density(counts: &[u32], bucket: f64, start: f64, end: f64) -> u32 {
+    if counts.is_empty() {
+        return 0;
+    }
+    // Undo round-off from time and rate conversion at exact bucket boundaries.
+    let index = |time: f64| {
+        let value = time / bucket;
+        let nearest = value.round();
+        if (value - nearest).abs() <= 4.0 * f64::EPSILON * value.abs().max(1.0) {
+            nearest
+        } else {
+            value
+        }
+    };
+    let first = index(start).floor().max(0.0) as usize;
+    let last = (index(end).ceil().max(0.0) as usize).min(counts.len());
+    counts
+        .get(first..last)
+        .and_then(|part| part.iter().max())
+        .copied()
+        .unwrap_or(0)
+}
+
 fn time(seconds: f64) -> String {
     let mark = if seconds < 0.0 { "−" } else { "" };
     let cs = (seconds.abs() * 100.0).round() as u64;
@@ -136,7 +161,13 @@ impl Ui {
             .as_ref()
             .filter(|_| model.settings.wave)
             .map(|w| w.columns(a, b, count));
-        let high = song.density.iter().copied().max().unwrap_or(1).max(1) as f32;
+        let counts = if model.settings.density {
+            song.density.as_slice()
+        } else {
+            &[]
+        };
+        let high = counts.iter().copied().max().unwrap_or(1).max(1) as f32;
+        let time = |i: usize| a + span * i as f64 / count as f64;
         let h = r.h * 0.5 - 3.0;
         let cursor = x(at);
         let middle = r.cy();
@@ -146,10 +177,8 @@ impl Ui {
             let xx = r.x + (i as f32 + 0.5) * width;
             let played = xx <= cursor;
             let color = Paint::hex(if played { c.accent } else { c.muted });
-            let seconds = a + span * (i as f64 / count as f64);
-            let index = (seconds / song.bucket).floor() as usize;
-            let density = song.density.get(index).copied().unwrap_or(0) as f32 / high;
-            if model.settings.density && density > 0.0 && seconds >= 0.0 {
+            let density = column_density(counts, song.bucket, time(i), time(i + 1)) as f32 / high;
+            if density > 0.0 {
                 self.scene.line(
                     (xx, middle + h * density),
                     (xx, middle - h * density),
