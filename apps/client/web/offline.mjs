@@ -1,4 +1,5 @@
-import { $, button, el, panel, t } from "./ui.mjs";
+import { $, button, el, formatSize, panel, t } from "./ui.mjs";
+import { siteStorage } from "./site-storage.mjs";
 
 let installing;
 let pending;
@@ -189,10 +190,8 @@ async function applyDownload(service, action, failure, send) {
     return { status, updating: next !== service.active };
 }
 
-function size(bytes) {
-    if (bytes < 1024) return bytes + " B";
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KiB";
-    return (bytes / 1024 / 1024).toFixed(2) + " MiB";
+function storageButton(back) {
+    return button(t("站点存储", "Site storage"), () => siteStorage(back), "sliders");
 }
 
 function link(name, url) {
@@ -237,8 +236,8 @@ export async function open(action = "status", group, failure) {
             const ready = saved === total;
             const line = el("div", undefined, "row");
             const info = el("div");
-            const remaining = t("还需 ", "Remaining ") + size(total - saved);
-            info.append(el("strong", label), el("p", ready ? size(total) : remaining, "hint"));
+            const remaining = t("还需 ", "Remaining ") + formatSize(total - saved);
+            info.append(el("strong", label), el("p", ready ? formatSize(total) : remaining, "hint"));
             const text = ready ? t("已就绪", "Ready") : t("下载", "Download");
             const save = button(text, () => open("prepare", id), ready ? "" : "save");
             save.setAttribute("aria-label", text + " " + label);
@@ -246,7 +245,7 @@ export async function open(action = "status", group, failure) {
             line.append(info, save);
             rows.push(line);
         }
-        rows.push(el("p", t(
+        rows.push(storageButton(() => open()), el("p", t(
             "浏览器可能回收缓存。下面的操作保留收藏、最近记录和个人设置。",
             "The browser can evict cached files. Removing downloads keeps favorites, history and preferences.",
         ), "hint"));
@@ -269,7 +268,8 @@ export async function open(action = "status", group, failure) {
             "重试下载时会先检查新版。当前窗口可以继续使用。",
             "Retry will check for an update first. You can keep using this window.",
         ), "hint"));
-        rows.push(button(t("重试", "Retry"), () => open(job.action, job.group, error)));
+        rows.push(button(t("重试", "Retry"), () => open(job.action, job.group, error)),
+            storageButton(() => panel(title, rows)));
         panel(title, rows);
     } finally {
         if (pending === job) pending = undefined;

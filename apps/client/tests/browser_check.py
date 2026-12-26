@@ -48,6 +48,65 @@ def damaged_download(page: Page):
     print("Verified detection and repair of a same-size damaged converter before disconnecting.")
 
 
+def site_storage(page: Page):
+    # The browser owns the permission prompt. Verify user activation and the UI
+    # for both decisions without granting permissions to any real origin.
+    panel = page.locator("#panel")
+    page.evaluate("""() => {
+        const probe = window.storageProbe = { calls: 0, allowed: false };
+        Object.defineProperty(navigator, "storage", { configurable: true, value: {
+            async estimate() { return { usage: 1048576, quota: 2147483648 }; },
+            async persisted() { return probe.allowed; },
+            async persist() {
+                ++probe.calls;
+                probe.active = navigator.userActivation?.isActive;
+                if (probe.calls === 1) return false;
+                return new Promise(resolve => {
+                    probe.grant = () => { probe.allowed = true; resolve(true); };
+                });
+            },
+        } });
+    }""")
+    try:
+        button(page, "Site storage").tap()
+        expect(panel).to_contain_text("1.00 MiB")
+        expect(panel).to_contain_text("2.00 GiB")
+        request = button(page, "Request persistent storage")
+        expect(request).to_be_enabled()
+        assert page.evaluate("storageProbe.calls") == 0
+        request.tap()
+        expect(panel).to_contain_text("The browser did not grant")
+        assert page.evaluate("storageProbe.calls === 1 && storageProbe.active !== false")
+        button(page, "Refresh").tap()
+        request.press("Enter")
+        expect(panel).to_contain_text("Waiting for the browser")
+        button(page, "Back to downloads").tap()
+        button(page, "Site storage").tap()
+        expect(panel).to_contain_text("Waiting for the browser")
+        page.evaluate("storageProbe.grant()")
+        expect(panel).to_contain_text("Persistent storage is on")
+        button(page, "Back to downloads").tap()
+        expect(button(page, "Ready Full app")).to_be_disabled()
+        button(page, "Site storage").tap()
+        expect(panel).to_contain_text("Persistent storage is on")
+        expect(request).to_be_hidden()
+        assert page.evaluate("storageProbe.calls") == 2
+        page.evaluate("""() => {
+            navigator.storage.estimate = () => { throw Error("private"); };
+            navigator.storage.persisted = () => Promise.reject(Error("private"));
+        }""")
+        button(page, "Refresh").tap()
+        expect(panel).to_contain_text("Estimate unavailable")
+        expect(panel).to_contain_text("Persistence status unavailable")
+        expect(panel).not_to_contain_text("private")
+        expect(request).to_be_hidden()
+    finally:
+        page.evaluate("() => { delete navigator.storage; delete window.storageProbe; }")
+    button(page, "Back to downloads").tap()
+    expect(button(page, "Ready Both Unary samples")).to_be_disabled()
+    print("Verified site storage estimates, explicit requests and recovery from blocked storage APIs.")
+
+
 def download(page: Page, url: str, chromium: bool):
     page.goto(url)
     page.locator("#library").wait_for()
@@ -57,6 +116,7 @@ def download(page: Page, url: str, chromium: bool):
         button(page, "Download " + name).tap()
         expect(button(page, "Ready " + name)).to_be_disabled(timeout=60000)
     damaged_download(page)
+    site_storage(page)
     if not chromium:
         print("Verified download on a fresh profile.")
         return

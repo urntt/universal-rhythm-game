@@ -3,11 +3,9 @@ import { logEvent } from "./journal.mjs";
 import { Transfer } from "./transfer.mjs";
 import { Conflict } from "./database.mjs";
 import { applySettings } from "./settings.mjs";
-import { $, button, el, onPanelClose, panel, t, toggle } from "./ui.mjs";
+import { $, button, el, formatSize, onPanelClose, panel, t, toggle } from "./ui.mjs";
 
 const all = { settings: true, library: true, originals: true };
-const size = (bytes) => bytes < 1024 * 1024 ? (bytes / 1024).toFixed(1) + " KiB" :
-    (bytes / (1024 * 1024)).toFixed(2) + " MiB";
 
 function stats(pairs) {
     const list = el("dl", undefined, "backup-stats");
@@ -149,7 +147,7 @@ export async function backups(player, library, refresh) {
             const parts = [stats([
                 [t("曲库", "Packages"), info.packages],
                 [t("原件", "Files"), info.files],
-                [t("原件大小", "Originals"), size(info.bytes)],
+                [t("原件大小", "Originals"), formatSize(info.bytes)],
             ])];
             if (info.legacy) {
                 const pending = info.legacy - info.failed;
@@ -190,7 +188,7 @@ export async function backups(player, library, refresh) {
             ), true));
         }
         if (selected.originals) rows.push(text(
-            t("可恢复的原件 ", "Files to restore ") + summary.originals + " · " + size(summary.bytes)));
+            t("可恢复的原件 ", "Files to restore ") + summary.originals + " · " + formatSize(summary.bytes)));
         if (selected.settings) rows.push(text(t(
             "恢复时将替换本机偏好设置。", "Restoring replaces local preferences.",
         ), true));
@@ -204,7 +202,8 @@ export async function backups(player, library, refresh) {
             release();
             downloadUrl = URL.createObjectURL(blob);
             logEvent("backupReady");
-            success = t("备份已生成，请下载并妥善保存。", "Backup ready. Download and keep it safe.") + " " + size(blob.size);
+            success = t("备份已生成，请下载并妥善保存。", "Backup ready. Download and keep it safe.") +
+                " " + formatSize(blob.size);
         }, t("未生成备份。请检查空间和原件，重新打开备份页。", "Check space and originals, then reopen Backups."));
     }
 

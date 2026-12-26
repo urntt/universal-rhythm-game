@@ -130,6 +130,7 @@
 - **离线。** 在 HTTPS 或本机地址打开“设置 → 离线使用”，按需下载播放器、转换工具或含许可文件的完整应用。两套《Unary》需要单独下载。等界面显示已就绪再断网。浏览器可能回收缓存，请另行保管原始谱包。“界面字体与授权”可离线查看，界面用字随应用缓存。
 - **恢复离线文件。** 如果播放器没有启动，请联网刷新原地址，打开“设置 → 离线使用”。播放器会核对已保存的文件。受影响的项目会重新显示“下载”，点它可以补齐缺失或损坏的文件。下载后仍提示无法读取时，检查存储空间，再点“重试”。
 - **管理下载。** 空间不足时可单独移除样例或可选模块，保留收藏、最近记录和设置。同一站点其他标签页中对应的下载也会取消。正在预览的内容可继续使用。再次打开已移除的功能前请联网。若浏览器限制本机存储，请检查站点权限。能在线预览的内容仍需下载就绪后才能离线使用。关闭弹窗不会中止下载。下载结束前重新打开“离线使用”，可以继续查看结果。
+- **站点存储。** 在“设置 → 离线使用”点“站点存储”，查看浏览器估计的用量和额度。这里可能包含本站其他应用的数据。设备实际可用空间可能更少。支持时可点“申请持久存储”，减少浏览器自动清理本站数据的机会。如果申请未获批准，仍可下载。手动清除站点数据仍会删除文件，请另存备份。点“刷新”复查，点“返回下载”继续管理文件。
 - **网页有新版本时。** 若下载失败并提示站点文件可能已有更新，请联网点“重试”。应用会先检查新版，当前窗口仍可使用。看到“新版已就绪”后，列表显示新版文件的下载进度。等需要的项目显示已就绪，关闭本站的所有标签页和应用窗口再打开，即可使用新版本。移除下载会同时清理这两个版本的文件。
 
 ### 网页日志和诊断
@@ -969,6 +970,7 @@ Follow the [build instructions](development/README.md#m3-网页播放器) and ke
 - **Offline.** On HTTPS or localhost, go to Settings → Offline use and download the player, conversion tools or the full app with notices. Download both Unary packages separately. Wait for Ready before disconnecting. Browsers may evict cached data, so keep your originals. The interface font and its notice are cached with the app. Open Interface font license while offline to read the terms.
 - **Repair offline files.** If the player does not start, reconnect and reload the same address. Open Settings → Offline use to check the saved files. Affected groups show Download again. Choose it to replace missing or damaged files. If the player still cannot read the download, check your storage and choose Retry.
 - **Manage downloads.** To free up space, remove samples or optional modules separately. This keeps your favorites, history and settings. It cancels matching downloads in other tabs on this site. An open preview can continue. Reconnect before using a removed feature again. Check site permissions if your browser blocks local storage. Even if online previews work, wait for Ready before going offline. Closing the dialog leaves the download running. Reopen Offline use to see the result without starting over.
+- **Site storage.** Open Settings → Offline use → Site storage to see the browser’s estimates of usage and quota. These can include other apps on this site. Your device may have less space available. Where supported, select Request persistent storage to help protect the site’s data from automatic cleanup. You can still download files if the browser declines. Clearing site data yourself still deletes files, so keep a separate backup. Select Refresh to check again or Back to downloads to manage files.
 - **Updates.** If a download fails and the app says files may have changed, reconnect and select Retry. The app checks for an update first. You can keep using this window. When an update is ready, the download list shows files for the next version. Wait for the items you need to show Ready. Close all tabs and app windows for this site, then reopen it to use the update. Removing a download clears its files from both versions.
 
 ### Browser logs and diagnostics

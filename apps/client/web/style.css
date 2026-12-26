@@ -385,6 +385,11 @@ dialog h2 { font-size: 18px; }
 #panelContent > * { min-width: 0; }
 #panelContent .row { gap: 12px; min-height: 40px; justify-content: space-between; flex-wrap: wrap; }
 #panelContent .hint { font-size: 13px; margin-block: 5px; }
+#panelContent .site-usage { display: grid; gap: 6px; overflow-wrap: anywhere; }
+#panelContent .site-usage meter { width: 100%; height: 16px; }
+#panelContent .site-actions { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 8px; }
+#panelContent .site-actions button,
+#panelContent .site-request { white-space: normal; min-height: 44px; padding-inline: 8px; }
 #panelContent .output-offset { display: grid; gap: 6px; }
 #panelContent .row + .row,
 #panelContent .output-offset,

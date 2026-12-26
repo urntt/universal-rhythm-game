@@ -86,6 +86,13 @@ export function translate(lang) {
     for (const node of document.querySelectorAll("[data-tip]")) tip(node, t(...node.dataset.tip.split("|")));
 }
 
+export function formatSize(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 ** 2) return (bytes / 1024).toFixed(1) + " KiB";
+    if (bytes < 1024 ** 3) return (bytes / 1024 ** 2).toFixed(2) + " MiB";
+    return (bytes / 1024 ** 3).toFixed(2) + " GiB";
+}
+
 export function format(seconds, fraction = false) {
     const ticks = Math.round(Math.abs(seconds) * 100);
     const min = Math.floor(ticks / 6000);

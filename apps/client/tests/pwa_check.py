@@ -63,6 +63,9 @@ def upgrade(context, browser, url, tab, folder, site):
     button(app, "Download Full app").click()
     expect(button(app, "Retry")).to_be_visible()
     expect(app.locator("#panel")).to_contain_text("Retry will check for an update")
+    button(app, "Site storage").click()
+    button(app, "Back to downloads").click()
+    expect(app.locator("#panel")).to_contain_text("Retry will check for an update")
     for name in ["index.html", "worker.mjs", "sw.js"]:
         shutil.copyfile(site / name, folder / name)
     button(app, "Retry").click()
