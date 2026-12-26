@@ -18,25 +18,61 @@ const groups = {
 
 const selected = (names) => Array.from(files.values()).filter((file) => names.includes(file.group));
 
-async function load(cache, file, required) {
-    const cached = await cache.match(file.key);
-    if (cached) return cached;
+// Serialize Cache writes and removals, never the network. Each caller still receives its own
+// failure. A failed write must not prevent another tab from clearing the cache or retrying.
+let pending = Promise.resolve();
+const downloads = { optional: new AbortController(), samples: new AbortController() };
+
+function change(action) {
+    const result = pending.then(action);
+    pending = result.then(() => undefined, () => undefined);
+    return result;
+}
+
+async function download(file, signal) {
     const response = await fetch(file.url, {
-        integrity: file.integrity, cache: "no-cache", mode: "same-origin", redirect: "error",
+        integrity: file.integrity, cache: "no-cache", mode: "same-origin", redirect: "error", signal,
     });
     if (!response.ok) throw Error("HTTP " + response.status);
+    return response;
+}
+
+async function serve(request, file) {
+    // Removing downloads prevents late cache writes, but a preview already in flight can finish.
+    const guard = file.group === "shell" ? undefined : downloads.optional.signal;
+    let cache;
     try {
-        await cache.put(file.key, response.clone());
+        cache = await caches.open(cacheName);
+        const cached = await cache.match(file.key);
+        if (cached) return cached;
     } catch (error) {
-        // A temporary online preview should still work when the browser's storage is full.
-        if (required) throw error;
-        console.warn("Could not cache this module", error.name);
+        console.warn("Could not read offline storage", error.name);
+        cache = undefined;
+    }
+    // Only explicit offline downloads belong in Cache Storage. Favorites have their own IndexedDB copy.
+    if (file.group === "samples") return fetch(request);
+    const response = await download(file);
+    if (cache) {
+        try {
+            await change(() => guard?.aborted ? undefined : cache.put(file.key, response.clone()));
+        } catch (error) {
+            console.warn("Could not cache this module", error.name);
+        }
     }
     return response;
 }
 
-async function prepare(cache, names) {
-    for (const file of selected(names)) await load(cache, file, true);
+async function prepare(cache, names, signal) {
+    for (const file of selected(names)) {
+        signal?.throwIfAborted();
+        if (await cache.match(file.key)) continue;
+        const response = await download(file, signal);
+        await change(() => {
+            signal?.throwIfAborted();
+            return cache.put(file.key, response);
+        });
+    }
+    signal?.throwIfAborted();
 }
 
 async function install() {
@@ -71,25 +107,29 @@ self.addEventListener("fetch", (event) => {
     url.hash = "";
     const file = files.get(url.href === scope ? new URL("index.html", scope).href : url.href);
     if (!file) return;
-    event.respondWith((async () => {
-        const cache = await caches.open(cacheName);
-        if (file.group === "samples") {
-            // Only explicit offline downloads belong in Cache Storage. Favorites have their own IndexedDB copy.
-            return await cache.match(file.key) ?? fetch(request);
-        }
-        return load(cache, file, false);
-    })());
+    event.respondWith(serve(request, file));
 });
 
 async function command({ action, group }) {
-    const cache = await caches.open(cacheName);
-    if (action === "prepare" && Object.hasOwn(groups, group)) {
-        await prepare(cache, groups[group]);
-    } else if (action === "remove" && ["samples", "optional"].includes(group)) {
+    let cache;
+    if (action === "remove" && Object.hasOwn(downloads, group)) {
+        downloads[group].abort();
+        downloads[group] = new AbortController();
         const names = group === "samples" ? ["samples"] : ["player", "converter", "notices"];
-        for (const file of selected(names)) await cache.delete(file.key);
-    } else if (action !== "status") {
-        throw Error("Unknown offline operation");
+        cache = await change(async () => {
+            const store = await caches.open(cacheName);
+            for (const file of selected(names)) await store.delete(file.key);
+            return store;
+        });
+    } else {
+        const signal = (group === "samples" ? downloads.samples : downloads.optional).signal;
+        await pending;
+        cache = await caches.open(cacheName);
+        if (action === "prepare" && Object.hasOwn(groups, group)) {
+            await prepare(cache, groups[group], signal);
+        } else if (action !== "status") {
+            throw new TypeError("Unknown offline operation");
+        }
     }
     const saved = new Set((await cache.keys()).map((item) => item.url));
     const status = {};
@@ -104,6 +144,7 @@ async function command({ action, group }) {
 self.addEventListener("message", (event) => {
     const [port] = event.ports;
     if (!port || !event.source?.url?.startsWith(scope)) return;
+    // Do not forward browser diagnostics that can include URLs or local storage details.
     event.waitUntil(command(event.data).then((status) => port.postMessage({ status }),
-        (error) => port.postMessage({ error: error.name + " " + error.message })));
+        (error) => port.postMessage({ error: error.name })));
 });

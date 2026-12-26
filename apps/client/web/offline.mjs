@@ -3,9 +3,30 @@ import { $, button, el, panel, t } from "./ui.mjs";
 let installing;
 let pending = false;
 
+export function storageIssue(code) {
+    if (code === "QuotaExceededError") return t(
+        "离线空间不足。请先移除不用的下载，再重试。",
+        "Out of offline storage. Remove unused downloads and try again.",
+    );
+    if (["SecurityError", "NotAllowedError"].includes(code)) return t(
+        "浏览器不允许使用本机存储。请检查站点权限后重试。",
+        "Storage is blocked. Check the site's storage permissions and try again.",
+    );
+    if (code === "AbortError") return t(
+        "下载已取消。需要时可重新下载。",
+        "Download cancelled. You can download these files again.",
+    );
+    return t(
+        "请检查连接和存储空间，关闭本站其他页面后重试。",
+        "Check your connection and storage, close other tabs of this site and try again.",
+    );
+}
+
+class OfflineError extends Error {}
+
 function register() {
     if (!window.isSecureContext || !navigator.serviceWorker || !window.caches) {
-        throw Error(t("需要支持离线存储的浏览器和 HTTPS 或本机地址。",
+        throw new OfflineError(t("需要支持离线存储的浏览器和 HTTPS 或本机地址。",
             "Offline storage requires browser support and HTTPS or localhost."));
     }
     if (!installing) {
@@ -15,7 +36,7 @@ function register() {
                 await new Promise((resolve, reject) => {
                     const inspect = () => {
                         if (worker.state === "activated") resolve();
-                        if (worker.state === "redundant") reject(Error(t("缓存安装失败", "Could not install cache")));
+                        if (worker.state === "redundant") reject(Error("Cache installation failed"));
                     };
                     worker.addEventListener("statechange", inspect);
                     inspect();
@@ -42,17 +63,27 @@ export async function start() {
 function request(worker, action, group) {
     return new Promise((resolve, reject) => {
         const channel = new MessageChannel();
-        const timeout = setTimeout(() => {
-            channel.port1.close();
-            reject(Error(t("离线存储响应超时，请重试", "Storage timed out. Try again.")));
-        }, 90000);
-        channel.port1.onmessage = ({ data }) => {
+        const close = () => {
             clearTimeout(timeout);
             channel.port1.close();
-            if (data.error) reject(Error(data.error));
+        };
+        const timeout = setTimeout(() => {
+            close();
+            reject(new OfflineError(t("离线存储响应超时，请重试", "Storage timed out. Try again.")));
+        }, 90000);
+        channel.port1.onmessage = ({ data }) => {
+            close();
+            // Older active workers append the exception message to its name.
+            if (data.error) reject(new OfflineError(storageIssue(data.error.split(" ")[0])));
             else resolve(data.status);
         };
-        worker.postMessage({ action, group }, [channel.port2]);
+        try {
+            worker.postMessage({ action, group }, [channel.port2]);
+        } catch (error) {
+            close();
+            channel.port2.close();
+            reject(error);
+        }
     });
 }
 
@@ -122,7 +153,8 @@ export async function open(action = "status", group) {
         panel(title, rows);
     } catch (error) {
         if (!$("panel").open || !loading.isConnected) return;
-        panel(title, [el("p", t("未能准备离线文件。", "Offline preparation failed. ") + error.message),
+        const message = error instanceof OfflineError ? error.message : storageIssue(error.name);
+        panel(title, [el("p", t("未能准备离线文件。", "Offline preparation failed. ") + message),
             button(t("重试", "Retry"), () => open(action, group))]);
     } finally {
         pending = false;

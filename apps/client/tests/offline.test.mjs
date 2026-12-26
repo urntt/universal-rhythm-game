@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { storageIssue } from "../web/offline.mjs";
 
 const script = await readFile(new URL("../service-worker.js", import.meta.url), "utf8");
 const scope = "https://example.invalid/games/urg/";
@@ -12,12 +13,20 @@ const inventory = {
     "LICENSE.txt": "notices", "samples/Unary.pez": "samples",
 };
 
-function installWorker(files = new Map(), revision = "1") {
+function installWorker(files = new Map(), revision = "1", faults = {}) {
     const handlers = {};
     const calls = [];
+    const warnings = [];
+    function check(operation) {
+        if (faults[operation]) throw faults[operation];
+    }
     const store = {
-        async match(key) { return files.get(key); },
-        async put(key, response) { files.set(key, response); },
+        async match(key) { check("match"); return files.get(key); },
+        async put(key, response) {
+            check("put");
+            await faults.beforePut?.(response.path);
+            files.set(key, response);
+        },
         async keys() { return [...files.keys()].map((url) => ({ url })); },
         async delete(key) { files.delete(key.url ?? key); },
     };
@@ -29,6 +38,7 @@ function installWorker(files = new Map(), revision = "1") {
     const caches = {
         async open(name) {
             assert.equal(name, "urg-browser-player:" + scope);
+            check("open");
             return store;
         },
     };
@@ -36,6 +46,7 @@ function installWorker(files = new Map(), revision = "1") {
     async function fetch(request, options) {
         const path = (request.url ?? request).slice(scope.length);
         calls.push(path);
+        await faults.beforeFetch?.(path);
         if (!online) throw Error("offline");
         const digest = path === "app.mjs" ? revision : "stable";
         if (options) assert.equal(options.integrity, digest);
@@ -45,7 +56,8 @@ function installWorker(files = new Map(), revision = "1") {
         path, { group, size: 200, integrity: path === "app.mjs" ? revision : "stable" },
     ]);
     const code = script.replace("__URG_ASSETS__", JSON.stringify(Object.fromEntries(entries)));
-    runInNewContext(code, { self, URL, console, caches, fetch });
+    const logger = { warn(...parts) { warnings.push(parts.join(" ")); } };
+    runInNewContext(code, { self, URL, AbortController, console: logger, caches, fetch });
     function dispatch(type, event) {
         let response;
         const accept = (value) => { response = value; };
@@ -53,7 +65,7 @@ function installWorker(files = new Map(), revision = "1") {
         return response;
     }
     return {
-        files, calls,
+        files, calls, warnings,
         disconnect() { online = false; },
         install: () => dispatch("install"),
         activate: () => dispatch("activate"),
@@ -91,6 +103,39 @@ test("an installed app can reload hash routes and use the converter after discon
     await assert.rejects(worker.request("samples/Unary.pez"), /offline/);
 });
 
+test("a cache failure does not block online use or pretend an offline download succeeded", async () => {
+    for (const operation of ["open", "match", "put"]) {
+        const name = operation === "put" ? "QuotaExceededError" : "SecurityError";
+        const faults = { [operation]: new DOMException("private storage details", name) };
+        const worker = installWorker(new Map(), "1", faults);
+        for (const path of ["", "pkg/player.wasm", "samples/Unary.pez"]) {
+            const response = await worker.request(path);
+            assert.equal(response.path, path || "index.html");
+        }
+        assert.ok(worker.warnings.length > 0);
+        assert.ok(worker.warnings.every((line) => line.includes(name) && !line.includes("private")));
+        const reply = await worker.send("prepare", "player");
+        assert.equal(reply.status, undefined);
+        assert.equal(worker.files.size, 0);
+        assert.equal(reply.error, name);
+        delete faults[operation];
+        const { status } = await worker.send("prepare", "player");
+        assert.equal(status.player.size, status.player.saved);
+        assert.equal(status.samples.saved, 0);
+        assert.equal(status.converter.size - status.converter.saved, 200);
+    }
+});
+
+test("losing both storage and the network reports a single failed fetch without caching samples", async () => {
+    const faults = { open: new DOMException("denied", "SecurityError") };
+    const worker = installWorker(new Map(), "1", faults);
+    worker.disconnect();
+    await assert.rejects(worker.request("app.mjs"), /offline/);
+    await assert.rejects(worker.request("samples/Unary.pez"), /offline/);
+    assert.deepEqual(worker.calls, ["app.mjs", "samples/Unary.pez"]);
+    assert.equal(worker.files.size, 0);
+});
+
 test("sample requests stay temporary until explicitly prepared, independently of the complete app", async () => {
     const worker = installWorker();
     await worker.install();
@@ -106,7 +151,87 @@ test("sample requests stay temporary until explicitly prepared, independently of
     assert.equal((await worker.send("remove", "samples")).status.samples.saved, 0);
     assert.equal((await worker.request("")).path, "index.html");
     const failure = await worker.send("prepare", "complete");
-    assert.match(failure.error, /offline/);
+    assert.equal(failure.error, "Error");
+});
+
+function delayedPlayer() {
+    const started = Promise.withResolvers();
+    const ready = Promise.withResolvers();
+    const worker = installWorker(new Map(), "1", {
+        async beforeFetch(path) {
+            if (path !== "pkg/player.wasm") return;
+            started.resolve();
+            await ready.promise;
+        },
+    });
+    return { worker, started: started.promise, finish: ready.resolve };
+}
+
+test("a second tab can remove a download while the first is still preparing it", async () => {
+    const { worker, started, finish } = delayedPlayer();
+    await worker.install();
+    const pending = worker.send("prepare", "converter");
+    await started;
+    const removal = worker.send("remove", "optional");
+    await new Promise(setImmediate);
+    finish();
+    assert.equal((await pending).error, "AbortError");
+    await removal;
+    const { status } = await worker.send("status");
+    assert.equal(status.player.size - status.player.saved, 200);
+    assert.equal(status.converter.size - status.converter.saved, 400);
+    const next = await worker.send("prepare", "player");
+    assert.equal(next.status.player.saved, status.player.size);
+});
+
+test("an in-flight preview can finish without putting a removed module back", async () => {
+    const { worker, started, finish } = delayedPlayer();
+    await worker.install();
+    const pending = worker.request("pkg/player.wasm");
+    await started;
+    await worker.send("remove", "optional");
+    finish();
+    assert.equal((await pending).path, "pkg/player.wasm");
+    assert.equal(worker.files.size, 2);
+    const { status } = await worker.send("status");
+    assert.equal(status.player.size - status.player.saved, 200);
+});
+
+test("removal waits for a write already accepted by Cache Storage and does not delete samples", async () => {
+    const started = Promise.withResolvers();
+    const finish = Promise.withResolvers();
+    const worker = installWorker(new Map(), "1", {
+        async beforePut(path) {
+            if (path !== "pkg/player.wasm") return;
+            started.resolve();
+            await finish.promise;
+        },
+    });
+    await worker.install();
+    await worker.send("prepare", "samples");
+    const write = worker.request("pkg/player.wasm");
+    await started.promise;
+    const remove = worker.send("remove", "optional");
+    await new Promise(setImmediate);
+    finish.resolve();
+    await write;
+    await remove;
+    const { status } = await worker.send("status");
+    assert.equal(status.samples.saved, status.samples.size);
+    assert.equal(status.player.size - status.player.saved, 200);
+});
+
+test("removing just the samples leaves a separate converter request running", async () => {
+    const { worker, started, finish } = delayedPlayer();
+    await worker.install();
+    await worker.send("prepare", "samples");
+    const pending = worker.send("prepare", "converter");
+    await started;
+    await worker.send("remove", "samples");
+    finish();
+    const { status } = await pending;
+    assert.equal(status.samples.saved, 0);
+    assert.equal(status.converter.saved, status.converter.size);
 });
 
 test("a new worker reuses identical files and leaves the active revision intact until activation", async () => {
@@ -132,6 +257,25 @@ test("ignore unrelated URLs, range requests, untrusted messages and unknown cach
     assert.equal(worker.request("app.mjs", { method: "POST" }), undefined);
     assert.equal(worker.request("app.mjs", { headers: new Headers({ Range: "bytes=1-4" }) }), undefined);
     assert.equal(await worker.send("prepare", "complete", "https://another.invalid"), undefined);
-    assert.match((await worker.send("prepare", "constructor")).error, /Unknown/);
+    assert.equal((await worker.send("prepare", "constructor")).error, "TypeError");
     assert.deepEqual(worker.calls, []);
+});
+
+test("storage errors offer localized recovery without echoing browser diagnostics", () => {
+    const doc = { documentElement: { lang: "zh-CN" } };
+    globalThis.document = doc;
+    for (const [code, zh, en] of [
+        ["SecurityError", "权限", "permissions"],
+        ["NotAllowedError", "权限", "permissions"],
+        ["QuotaExceededError", "空间不足", "Out of offline storage"],
+        ["AbortError", "已取消", "cancelled"],
+        ["private", "连接", "connection"],
+    ]) {
+        doc.documentElement.lang = "zh-CN";
+        assert.ok(storageIssue(code).includes(zh));
+        doc.documentElement.lang = "en";
+        assert.ok(storageIssue(code).includes(en));
+        assert.ok(!storageIssue(code).includes("private"));
+    }
+    delete globalThis.document;
 });
