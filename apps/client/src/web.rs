@@ -2,8 +2,9 @@
 
 mod backups;
 mod diagnostics;
+mod transport;
 
-use std::io::Cursor;
+use std::io::{BufWriter, Cursor, Write};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -18,6 +19,7 @@ use urg_urc::source::SourcePolicy;
 use urg_wasm::{Chart, Format};
 use wasm_bindgen::prelude::*;
 
+use self::transport::{BLOCK, FileSink, Stream};
 use crate::exchange::{Inspection, PickedFiles, Request, archive, html_report};
 use crate::performance::FrameMeter;
 use crate::stage::{Layers, NoteCounter, Stage};
@@ -457,6 +459,25 @@ impl WebArchive {
     /// All safe paths, including unreferenced attachments, in archive order.
     pub fn names(&self) -> Vec<String> {
         self.entries.names()
+    }
+
+    /// Return JSON pairs of file names and uncompressed lengths only after every entry passes verification.
+    pub fn verify(&mut self) -> Result<String, JsError> {
+        Ok(serde_json::to_string(&self.entries.verify().map_err(error)?)?)
+    }
+
+    /// Decompress one file in bounded blocks. The worker must discard its buffer on any error.
+    #[wasm_bindgen(js_name = copyTo)]
+    pub fn copy_to(&mut self, name: &str, sink: FileSink) -> Result<(), JsError> {
+        let mut writer = BufWriter::with_capacity(BLOCK, Stream::new(sink, 0));
+        let result = self
+            .entries
+            .copy_to(name, &mut writer)
+            .map_err(error)
+            .and_then(|()| writer.flush().map_err(error));
+        // A failed checksum or host write must not trigger another callback when the buffer is dropped.
+        drop(writer.into_parts());
+        result
     }
 
     /// Decompress one named entry with checksum and size checks.

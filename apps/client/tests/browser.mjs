@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 const pkg = resolve(process.argv[2]);
 const { loopEnd, MediaClock } = await import(pathToFileURL(resolve(pkg, "../media-clock.mjs")));
+const { ArchiveDownloads } = await import(pathToFileURL(resolve(pkg, "../archives.mjs")));
 const bindings = await import(pathToFileURL(resolve(pkg, "urg_client.js")));
 const { default: init, WebDocument, WebArchive, WebBackupFiles, WebBackupWriter } = bindings;
 await init({ module_or_path: await readFile(resolve(pkg, "urg_client_bg.wasm")) });
@@ -226,6 +227,45 @@ try {
     assert.ok(archive.names().includes("urg-source.json"));
     assert.ok(archive.read("urg-source.json").length > 1000);
     assert.throws(() => archive.read("missing"));
+    const entries = JSON.parse(archive.verify());
+    assert.deepEqual(entries.map(([name]) => name), archive.names());
+    let attempts = 0;
+    assert.throws(() => archive.copyTo("urg-source.json", { writeAt() { ++attempts; throw Error("full"); } }));
+    assert.equal(attempts, 1);
+    for (const [name, size] of entries) {
+        let position = 0;
+        let largest = 0;
+        const bytes = new Uint8Array(size);
+        archive.copyTo(name, { writeAt(at, block) {
+            assert.equal(at, position);
+            bytes.set(block, at);
+            position += block.length;
+            largest = Math.max(largest, block.length);
+        } });
+        assert.equal(position, size);
+        assert.ok(largest <= 1024 * 1024);
+        assert.deepEqual(bytes, archive.read(name));
+    }
+    const downloads = new ArchiveDownloads();
+    const first = downloads.open(10, written);
+    assert.deepEqual(first.files, entries.map(([name, size]) => ({ name, size })));
+    const original = "urg-source.json";
+    const blob = downloads.file(10, original);
+    assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), archive.read(original));
+    downloads.open(11, written);
+    downloads.close(10);
+    assert.throws(() => downloads.file(10, original));
+    assert.equal(downloads.file(11, original).size, blob.size);
+    assert.throws(() => downloads.file(11, "missing"));
+    const damaged = Buffer.from(written);
+    const header = damaged.lastIndexOf(original) - 46;
+    assert.equal(damaged.readUInt32LE(header), 0x02014b50);
+    damaged[header + 16] ^= 1;
+    assert.throws(() => downloads.open(12, damaged), /urg-source\.json/);
+    assert.throws(() => downloads.file(11, original));
+    downloads.open(13, written);
+    downloads.close(13);
+    assert.throws(() => downloads.file(13, original));
     archive.free();
     const packed = new WebArchive(doc.write('{"to":"urc-archive"}').take());
     const urc = new WebDocument(packed.read("urc.json"));

@@ -604,7 +604,7 @@ fn copy_entry<R: Read + Seek>(
     relative: &Path,
     limits: UnpackLimits,
     destination: &mut (impl Write + ?Sized),
-) -> Result<(), PackageError> {
+) -> Result<u64, PackageError> {
     let entry = zip.by_index(index)?;
     let size = entry.size();
     if size > limits.max_entry_size {
@@ -627,7 +627,7 @@ fn copy_entry<R: Read + Seek>(
             "archive entry is shorter than its declared size",
         )));
     }
-    Ok(())
+    Ok(written)
 }
 
 fn read_entry<R: Read + Seek>(
@@ -793,6 +793,21 @@ impl<R: Read + Seek> ArchiveFiles<R> {
         self.files.iter().map(|(name, _, _)| name.clone()).collect()
     }
 
+    /// Check each file through EOF and return its name and verified length in archive order.
+    /// The uncompressed bytes are discarded. Read individual files later with [`Self::copy_to`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for any unreadable, oversized or damaged entry, including unreferenced files.
+    pub fn verify(&mut self) -> Result<Vec<(&str, u64)>, PackageError> {
+        let mut checked = Vec::with_capacity(self.files.len());
+        for (name, index, path) in &self.files {
+            let size = copy_entry(&mut self.zip, *index, path, self.limits, &mut io::sink())?;
+            checked.push((name.as_str(), size));
+        }
+        Ok(checked)
+    }
+
     /// Restrict this reader to one folder. Names, extraction paths and resource lookups become relative
     /// to that folder. An empty name keeps the archive root. A trailing slash is optional.
     /// All original paths and size limits have already been checked by [`Self::open`].
@@ -853,7 +868,7 @@ impl<R: Read + Seek> ArchiveFiles<R> {
             None,
             writer,
             |name| entries.get(name).copied().ok_or_else(|| "not found".to_owned()),
-            |_, (index, path), target| copy_entry(&mut self.zip, index, path, self.limits, target),
+            |_, (index, path), target| copy_entry(&mut self.zip, index, path, self.limits, target).map(|_| ()),
         )
     }
 
@@ -941,7 +956,7 @@ impl<R: Read + Seek> ArchiveFiles<R> {
             max_entry_size: self.limits.max_entry_size.min(max_bytes),
             ..self.limits
         };
-        copy_entry(&mut self.zip, index, Path::new(name), limits, destination)
+        copy_entry(&mut self.zip, index, Path::new(name), limits, destination).map(|_| ())
     }
 }
 
@@ -1316,6 +1331,7 @@ mod tests {
         for folder in ["Set/A", "Set/A/"] {
             let mut song = open()?.in_folder(folder)?;
             assert_eq!(song.names(), [music]);
+            assert_eq!(song.verify()?, [(music, 8)]);
             assert!(song.read_prefix(music, 0)?.is_empty());
             assert_eq!(song.read_prefix(music, 3)?, b"sel");
             assert_eq!(song.read_prefix(music, usize::MAX)?, b"selected");
@@ -1328,6 +1344,38 @@ mod tests {
         for invalid in ["/", "Set/../A", "/Set/A", "Set//"] {
             assert!(matches!(open()?.in_folder(invalid), Err(PackageError::UnsafeEntry(_))));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn verification_checks_the_last_entry_before_returning_a_list() -> Result<(), PackageError> {
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, data) in [
+            ("Z/song.txt", "chart"),
+            ("A/song.txt", "second"),
+            ("empty", ""),
+            ("extra.bin", "unused bytes"),
+        ] {
+            zip.start_file(name, options)?;
+            zip.write_all(data.as_bytes()).map_err(io_error(Path::new(name)))?;
+        }
+        let mut bytes = zip.finish()?.into_inner();
+        let open = |bytes: &[u8]| ArchiveFiles::open(io::Cursor::new(bytes.to_owned()), UnpackLimits::default());
+        let mut archive = open(&bytes)?;
+        assert_eq!(
+            archive.verify()?,
+            [("Z/song.txt", 5), ("A/song.txt", 6), ("empty", 0), ("extra.bin", 12)]
+        );
+        assert_eq!(archive.read("A/song.txt")?, b"second");
+        let index = bytes
+            .windows(12)
+            .position(|s| s == b"unused bytes")
+            .expect("stored bytes");
+        bytes[index] ^= 1;
+        let mut broken = open(&bytes)?;
+        assert!(broken.verify().unwrap_err().to_string().contains("extra.bin"));
+        assert_eq!(broken.read("Z/song.txt")?, b"chart");
         Ok(())
     }
 

@@ -134,7 +134,15 @@ async function exercise(offline = false) {
         const output = await call("write", { settings });
         assert.equal(output.check.charts[0].timing.after.fake, 234);
         const unpacked = await call("unpack", output);
-        assert.ok(unpacked.some(({ name }) => name === "chart.json"));
+        assert.ok(unpacked.files.some(({ name }) => name === "chart.json"));
+        assert.ok(unpacked.files.every((file) => !("data" in file) && Number.isSafeInteger(file.size)));
+        const audio = unpacked.files.find((file) => file.size === media.music.byteLength);
+        const pick = { archive: unpacked.archive, name: audio.name };
+        const saved = await call("archiveFile", pick);
+        assert.ok(saved instanceof Blob);
+        assert.deepEqual(new Uint8Array(await saved.arrayBuffer()), media.music);
+        await call("closeArchive", { archive: unpacked.archive });
+        await assert.rejects(call("archiveFile", pick), /Stale archive/);
         const actual = await call("open", { files: [{ name: "test.pez", data: output.data }] });
         assert.equal(actual.info.sounds.length, converted.info.sounds.length);
         assert.equal(actual.info.mapping, null);

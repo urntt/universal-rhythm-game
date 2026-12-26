@@ -1,8 +1,51 @@
 // Run in a separate worker. Never read an entire multi-volume chain into WebAssembly memory.
-import { WebBackupFiles, WebBackupWriter, mergeLibrary } from "./pkg/urg_client.js";
+import { WebArchive, WebBackupFiles, WebBackupWriter, mergeLibrary } from "./pkg/urg_client.js";
 import options from "./options.mjs";
 
 const pageSize = 1024 * 1024;
+
+// Keep one verified ZIP in the converter worker. The UI holds paths and sizes only.
+export class ArchiveDownloads {
+    #current;
+
+    open(archive, data) {
+        this.close();
+        const zip = new WebArchive(data);
+        try {
+            const entries = JSON.parse(zip.verify());
+            const files = entries.map(([name, size]) => ({ name, size }));
+            this.#current = { archive, zip, sizes: new Map(entries) };
+            return { archive, files };
+        } catch (error) {
+            zip.free();
+            throw error;
+        }
+    }
+
+    file(archive, name) {
+        const current = this.#current;
+        if (!current || current.archive !== archive || !current.sizes.has(name)) throw Error("Stale archive");
+        const parts = [];
+        let size = 0;
+        current.zip.copyTo(name, {
+            writeAt(at, bytes) {
+                if (at !== size) throw Error("Invalid file offset");
+                // Copy the temporary Wasm view before returning. Release the view even for very large media.
+                parts.push(new Blob([bytes]));
+                size += bytes.length;
+            },
+        });
+        const file = new Blob(parts, { type: "application/octet-stream" });
+        if (file.size !== current.sizes.get(name)) throw Error("Incomplete file");
+        return file;
+    }
+
+    close(archive = this.#current?.archive) {
+        if (!this.#current || this.#current.archive !== archive) return;
+        this.#current.zip.free();
+        this.#current = undefined;
+    }
+}
 
 class Pages {
     #blocks = [];

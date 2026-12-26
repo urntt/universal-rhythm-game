@@ -280,7 +280,8 @@ export function choice(title, choices, value, change) {
 }
 
 export function download(name, bytes, type = "application/octet-stream") {
-    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    const file = bytes instanceof Blob && bytes.type === type ? bytes : new Blob([bytes], { type });
+    const url = URL.createObjectURL(file);
     const link = el("a");
     link.href = url;
     link.download = name;

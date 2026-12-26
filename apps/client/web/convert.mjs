@@ -5,7 +5,7 @@ import { example } from "./library.mjs";
 import { explanations } from "./messages.mjs";
 import { blockingResource, conversion, describe, fileSize, safeTitle } from "./model.mjs";
 import { diagnostics, outcome, unpacked } from "./results.mjs";
-import { $, button, choice, el, row, t, toggle } from "./ui.mjs";
+import { $, button, choice, download, el, notice, report, row, t, toggle } from "./ui.mjs";
 
 const formats = [
     ["pez", "PEZ"], ["adx", "ADX"], ["urc-archive", "URC"], ["urc", "urc.json"],
@@ -35,6 +35,12 @@ export function rememberPreview(file, trigger) {
 }
 
 function invalidate() {
+    if (extracted) {
+        const owner = worker;
+        owner.call("closeArchive", { archive: extracted.archive }).catch((error) => {
+            if (owner === worker) report(error);
+        });
+    }
     result = extracted = failure = returnFocus = undefined;
     // Numeric editing retains focus and defers the full redraw until a valid option is committed.
     for (const id of ["converted", "extracted", "job-state"]) $(id)?.remove();
@@ -211,11 +217,31 @@ function configure() {
 }
 
 function unpack(file) {
+    if (busy) return;
     extracted = undefined;
     return run(t("正在解包…", "Unpacking…"), async () => {
-        const files = await worker.call("unpack", { data: file.files[0].data });
-        extracted = { name: file.name, files };
+        const checked = await worker.call("unpack", { data: file.files[0].data });
+        extracted = { name: file.name, ...checked };
     }, "extracted");
+}
+
+// Preserve the expanded list and keyboard focus. A new input or changed option retires pending downloads.
+async function saveEntry(list, name) {
+    if (list !== extracted || list.saving || busy) return;
+    list.saving = true;
+    const dismiss = notice(t("正在准备下载…", "Preparing download…"));
+    try {
+        const file = await worker.call("archiveFile", { archive: list.archive, name });
+        if (list === extracted) download(safeTitle(name.split("/").at(-1)), file);
+    } catch (error) {
+        if (list === extracted) {
+            throw Error(t("无法保存文件。请重新解包后重试。", "Could not save the file. Unpack it again and retry. "),
+                { cause: error });
+        }
+    } finally {
+        list.saving = false;
+        dismiss();
+    }
 }
 
 function restoration(status) {
@@ -311,7 +337,7 @@ export function render(player, launch) {
         work.append(empty);
     }
     if (result) work.append(outcome(result, open, unpack));
-    if (extracted) work.append(unpacked(extracted));
+    if (extracted) work.append(unpacked(extracted, saveEntry));
     for (const node of [bar, work]) node.inert = Boolean(busy);
     root.replaceChildren(title, bar);
     if (busy || failure) {

@@ -1,4 +1,4 @@
-import { fileSize, locationOf, safeTitle, shiftText } from "./model.mjs";
+import { fileSize, locationOf, shiftText } from "./model.mjs";
 import { button, download, el, keyboardTrigger, t } from "./ui.mjs";
 import { explanations } from "./messages.mjs";
 
@@ -111,19 +111,20 @@ export function outcome(output, open, unpack) {
     return box;
 }
 
-export function unpacked({ name, files }) {
+export function unpacked(extraction, saveEntry) {
+    const { name, files } = extraction;
     const box = el("section", undefined, "surface job outcome");
     box.id = "extracted";
     const list = disclosure(t("包内文件", "Archive contents"), files, (file) => {
         const item = el("li");
-        const save = () => download(safeTitle(file.name.split("/").at(-1)), file.data);
-        item.append(button(file.name, save, "save"), el("small", fileSize(file.data.length)));
+        const save = () => saveEntry(extraction, file.name);
+        item.append(button(file.name, save, "save"), el("small", fileSize(file.size)));
         return item;
     });
     list.open = true;
     box.append(el("h2", t("已解包", "Unpacked") + " · " + name), el("p", t(
-        "选择文件逐个保存。每个文件保留原内容，下载时使用最后一级文件名。",
-        "Select a file to save its original bytes. Individual downloads use the last part of each path.",
+        "已校验全部文件。选择文件后从包中读取原内容，下载时使用最后一级文件名。",
+        "All files verified. Select a file to read it from the archive and save it under its last path component.",
     )), list);
     return box;
 }

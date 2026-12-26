@@ -1,9 +1,10 @@
 import init, {
-    WebArchive, WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logEnvironment, logOptions,
+    WebDocument, WebLogs, assessCalibration, bookmarkTolerance, logEnvironment, logOptions,
 } from "./pkg/urg_client.js";
-import { Archives } from "./archives.mjs";
+import { ArchiveDownloads, Archives } from "./archives.mjs";
 
 const archives = new Archives();
+const downloads = new ArchiveDownloads();
 
 let logs;
 let player;
@@ -117,15 +118,13 @@ function run(request, memory) {
             const result = { ...JSON.parse(file.details()), html: file.html(), data: file.take() };
             return [result, [result.data.buffer]];
         }
-        case "unpack": {
-            const archive = new WebArchive(request.data);
-            try {
-                const files = archive.names().map((name) => ({ name, data: archive.read(name) }));
-                return [files, files.map((file) => file.data.buffer)];
-            } finally {
-                archive.free();
-            }
-        }
+        case "unpack":
+            return [downloads.open(request.serial, request.data)];
+        case "archiveFile":
+            return [downloads.file(request.archive, request.name)];
+        case "closeArchive":
+            downloads.close(request.archive);
+            return [null];
         case "select":
             player.select(id);
             // Only this operation stays inside the same immutable package. An open

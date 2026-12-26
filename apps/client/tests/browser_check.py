@@ -1076,8 +1076,18 @@ def convert(page: Page, local: Path):
         names = archive.namelist()
         assert any(path.endswith("maidata.txt") for path in names), names
         assert any(path.endswith("urg-source.json") for path in names), names
+        chart = next(path for path in names if path.endswith("maidata.txt"))
+        expected = archive.read(chart)
     button(page, "Unpack output").tap()
     expect(page.locator("#extracted")).to_contain_text("maidata.txt")
+    with page.expect_download() as saved:
+        button(page, chart).press("Enter")
+    assert saved.value.suggested_filename == "maidata.txt"
+    assert saved.value.path().read_bytes() == expected
+    expect(button(page, chart)).to_be_focused()
+    button(page, "Unpack").tap()
+    expect(page.locator("#extracted")).to_contain_text("info.yml")
+    expect(button(page, chart)).to_have_count(0)
     preview_output = button(page, "Preview output")
     preview_output.press("Enter")
     preview(page, "ring")
@@ -1129,10 +1139,52 @@ def convert(page: Page, local: Path):
     page.locator("#checked summary").filter(has_text="Reading and validation").tap()
     expect(page.locator("#checked")).to_contain_text("urc.source.invalid")
     expect(page.locator("#checked")).to_contain_text("urg-source.json")
+    button(page, "Unpack").tap()
+    expect(page.locator("#job-state")).to_contain_text("urg-source.json")
+    expect(page.locator("#extracted")).to_have_count(0)
     print("Verified a damaged original keeps the written ADX chart and its resources.")
     page.locator('nav a[href="#player"]').tap()
     preview(page, "ring")
     print("Verified explicit restoration, revalidation, reader reset and independent playback.")
+
+
+def archive_downloads(page: Page):
+    page.locator('nav a[href="#convert"]').tap()
+    button(page, "Choose chart and media").wait_for()
+    content = BytesIO()
+    extras = [("A/info.txt", b"first"), ("B/info.txt", b"second"), ("empty.txt", b"")]
+    with ZipFile(content, "w") as package:
+        package.writestr("Set/maidata.txt", "&title=Archive test\n&inote_5=(120){4}1,2,3,E\n")
+        for i in range(39):
+            package.writestr(f"extra/{i}.txt", str(i))
+        for path, data in extras:
+            package.writestr(path, data)
+    page.locator("#files").set_input_files({
+        "name": "extras.adx", "mimeType": "application/zip", "buffer": content.getvalue(),
+    })
+    expect(page.locator("#checked strong")).to_have_text("Archive test")
+    button(page, "Unpack").tap()
+    files = page.locator("#extracted")
+    expect(files.locator("li")).to_have_count(40)
+    files.get_by_role("button", name="Show more").tap()
+    expect(files.locator("li")).to_have_count(43)
+    for path, data in extras:
+        item = button(page, path)
+        expect(files.locator("li").filter(has=item)).to_contain_text(f"{len(data)} B")
+        with page.expect_download() as saved:
+            item.press("Enter")
+        assert saved.value.suggested_filename == path.split("/")[-1]
+        assert saved.value.path().read_bytes() == data
+        expect(item).to_be_focused()
+    page.get_by_role("combobox", name="Format", exact=True).select_option("urc")
+    expect(files).to_have_count(0)
+    button(page, "Unpack").tap()
+    expect(files.locator("li")).to_have_count(40)
+    button(page, "Remove").tap()
+    expect(files).to_have_count(0)
+    page.locator('nav a[href="#player"]').tap()
+    page.locator("#player").wait_for()
+    print("Verified paged downloads, duplicate basenames, empty files and clearing old archive results.")
 
 
 def missing_media(page: Page):
@@ -1705,6 +1757,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
                 print("Music playback (event, UI flags, ready, network, error, preload)", progress[-20:])
                 raise
             convert(page, site / "samples" / "Unary.pez")
+            archive_downloads(page)
             missing_media(page)
             line_labels(page)
             damaged_media(page)
