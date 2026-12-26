@@ -26,7 +26,7 @@ use crate::library::{Command as Browse, Event as LibraryEvent, Library};
 use crate::outputs::Outputs;
 use crate::profile::Profile;
 use crate::profile::offsets::OutputOffsets;
-use crate::song::{Input, Song, sample_cover};
+use crate::song::{Artwork, Input, Song, sample_cover};
 use crate::{Field, Language, Options, Sample};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -218,7 +218,7 @@ pub struct Model {
     pub page: Page,
     pub studio: Studio,
     explanations: BTreeMap<&'static str, &'static str>,
-    pub sample_cover: Arc<RgbaImage>,
+    pub artwork: Artwork,
     pub notice: Option<(String, f64)>,
     pub monitor: String,
     pub origin: Instant,
@@ -274,7 +274,7 @@ impl Model {
             page: Page::Library,
             studio: Studio::default(),
             explanations: serde_json::from_str(include_str!("../../diagnostics.zh-CN.json"))?,
-            sample_cover: sample_cover()?,
+            artwork: Artwork::default(),
             notice: None,
             monitor: String::new(),
             origin: Instant::now(),
@@ -326,6 +326,9 @@ impl Model {
             if options.snapshot.is_some() {
                 model.logs.inspect(&model.profile)?;
             }
+        }
+        if model.scan_sync && model.page == Page::Library {
+            model.artwork.sample = Some(sample_cover()?);
         }
         if options.safe_mode && !model.scan_sync {
             model.tell(model.t("安全模式 · 试调不会保存", "Safe mode · Changes are temporary"));
@@ -547,6 +550,14 @@ impl Model {
             changed = true;
         }
         let playing = self.is_playing();
+        match self.artwork.poll(self.song.as_mut(), self.page == Page::Library) {
+            Ok(ready) => changed |= ready,
+            Err(_) => {
+                self.logs.record(Event::MediaSkipped);
+                self.tell(self.t("曲绘载入失败，可继续预览", "Artwork unavailable. Preview continues."));
+                changed = true;
+            }
+        }
         if let Some(song) = &mut self.song {
             changed |= song.poll(playing);
             if let Some(error) = song.error.take() {
@@ -1177,6 +1188,48 @@ mod tests {
     use super::*;
     use clap::Parser;
     use urg_client::Player;
+
+    #[test]
+    fn opening_a_song_does_not_wait_for_artwork_or_inherit_a_previous_decode() -> Result<()> {
+        use image::{ImageFormat, Rgba};
+        use std::io::Cursor;
+
+        let mut model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
+        let mut input = Input {
+            name: "maidata.txt".into(),
+            bytes: Arc::from(b"&inote_5=(120){4}1,2,3,E".as_slice()),
+            attachments: vec![("bg.png".into(), Arc::from(b"not an image".as_slice()))],
+            sample: None,
+            format: None,
+            level: None,
+        };
+        model.open(input.clone(), None, None)?;
+        model.poll();
+        assert!(model.artwork.busy());
+        let expected = Rgba([7, 12, 150, 255]);
+        let mut png = Cursor::new(Vec::new());
+        RgbaImage::from_pixel(4, 4, expected).write_to(&mut png, ImageFormat::Png)?;
+        input.attachments[0].1 = Arc::from(png.into_inner());
+        model.open(input, None, None)?;
+        assert!(model.song.as_ref().context("song")?.cover.is_none());
+        assert!(model.song.as_ref().context("song")?.has_cover_slot());
+        let notice = model.notice.clone();
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        while Instant::now() < deadline && model.song.as_ref().context("song")?.cover.is_none() {
+            model.poll();
+            std::thread::yield_now();
+        }
+        let cover = model
+            .song
+            .as_ref()
+            .and_then(|s| s.cover.as_ref())
+            .context("new artwork")?;
+        assert_eq!(*cover.get_pixel(0, 0), expected);
+        assert_eq!(model.notice, notice);
+        assert!(model.artwork.sample.is_none());
+        assert!(!model.artwork.busy());
+        Ok(())
+    }
 
     #[test]
     fn output_interruption_pauses_the_audible_loop_until_explicit_resume() -> Result<()> {

@@ -260,9 +260,10 @@ impl Ui {
         self.scene.panel(r, 18.0, Paint::hex(c.muted).fade(0.15).stroke(1.0));
         let art = Rect::new(r.x + grid.pad, r.y + grid.pad, grid.cover, grid.cover);
         let official = library.sample(&card.id).is_some();
-        if official {
-            self.scene.picture(&model.sample_cover, art, 12.0, 1.0);
-        } else if library.active().is_some_and(|active| active.card.id == card.id)
+        if official && let Some(cover) = &model.artwork.sample {
+            self.scene.picture(cover, art, 12.0, 1.0);
+        } else if !official
+            && library.active().is_some_and(|active| active.card.id == card.id)
             && let Some(cover) = model.song.as_ref().and_then(|song| song.cover.as_ref())
         {
             self.scene.picture(cover, art, 12.0, 1.0);

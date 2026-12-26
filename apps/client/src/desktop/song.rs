@@ -1,5 +1,9 @@
 //! Load only explicitly selected files, including unarchived media. Waveform scans can be superseded.
 
+mod artwork;
+
+pub use artwork::Artwork;
+
 use std::io::{Cursor, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -156,6 +160,7 @@ pub struct Song {
     pub input: Input,
     pub player: Player,
     pub cover: Option<Arc<RgbaImage>>,
+    pending_cover: Option<Arc<[u8]>>,
     pub movie: Option<Movie>,
     pub audio: Option<Arc<[u8]>>,
     pub waveform: Option<Waveform>,
@@ -172,16 +177,15 @@ impl Song {
         let mut player = Player::open(chart, id)?;
         let paths = player.source().media_paths(Some(player.id()))?;
         let mut error = None;
-        let cover = paths
-            .illustration
-            .and_then(|p| player.source().file_bytes(p))
-            .and_then(|data| match decode_cover(data) {
-                Ok(cover) => Some(cover),
-                Err(e) => {
-                    error = Some(e.to_string());
-                    None
-                }
-            });
+        // Snapshots and the installation check need a complete picture before their only frame.
+        let mut pending_cover = paths.illustration.and_then(|p| player.source().shared_file(p));
+        let mut cover = None;
+        if sync && let Some(data) = pending_cover.take() {
+            match decode_cover(&data) {
+                Ok(image) => cover = Some(image),
+                Err(e) => error = Some(e.to_string()),
+            }
+        }
         let movie = paths
             .video
             .and_then(|p| player.source().shared_file(p))
@@ -217,6 +221,7 @@ impl Song {
             input,
             player,
             cover,
+            pending_cover,
             movie,
             audio,
             waveform,
@@ -243,7 +248,11 @@ impl Song {
     }
 
     pub fn scanning(&self) -> bool {
-        self.scan.is_some() || self.movie.as_ref().is_some_and(Movie::pending)
+        self.scan.is_some() || self.pending_cover.is_some() || self.movie.as_ref().is_some_and(Movie::pending)
+    }
+
+    pub fn has_cover_slot(&self) -> bool {
+        self.cover.is_some() || self.pending_cover.is_some()
     }
 
     pub fn switch(&mut self, field: Field) -> Result<()> {

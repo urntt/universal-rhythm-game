@@ -808,6 +808,7 @@ impl ApplicationHandler for App {
         if self.model.studio.task().is_some()
             || self.model.backups.task().is_some()
             || self.model.outputs.busy()
+            || self.model.artwork.busy()
             || self.model.library.busy()
             || self.model.logs.busy()
             || self.model.song.as_ref().is_some_and(|s| s.scanning())

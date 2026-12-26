@@ -50,9 +50,14 @@ impl Ui {
 
         let cover_size = if narrow || compact { 36.0 } else { 54.0 };
         let mut text_x = x;
-        if let Some(cover) = &song.cover {
+        if song.has_cover_slot() {
             let art = Rect::new(x, top, cover_size, cover_size);
-            self.scene.picture(cover, art, 9.0, 1.0);
+            if let Some(cover) = &song.cover {
+                self.scene.picture(cover, art, 9.0, 1.0);
+            } else {
+                self.scene.panel(art, 9.0, Paint::hex(INK));
+                self.scene.icon(Icon::Pulse, art.cx(), art.cy(), art.w * 0.56, MUTED);
+            }
             text_x = art.right() + 12.0;
         }
         let title = Rect::new(
