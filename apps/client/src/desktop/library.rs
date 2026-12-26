@@ -93,6 +93,25 @@ impl Library {
         self.active.as_ref()
     }
 
+    /// Find the original keyboard selection among the current search results.
+    pub fn focus_target(&self, package: &str, difficulty: &str) -> Command {
+        let Some(hit) = self
+            .browser
+            .hits
+            .iter()
+            .find(|hit| self.entries[hit.card].card.id == package)
+        else {
+            return Command::Search;
+        };
+        let level = hit
+            .levels
+            .iter()
+            .copied()
+            .find(|&i| self.entries[hit.card].ids[i] == difficulty)
+            .unwrap_or_else(|| self.preferred_level(hit));
+        Command::Pick(hit.card, level)
+    }
+
     pub fn favorite(&self) -> bool {
         self.active.as_ref().is_some_and(|entry| entry.card.favorite)
     }

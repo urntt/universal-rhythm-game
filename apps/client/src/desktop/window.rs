@@ -64,6 +64,7 @@ struct App {
     size: [u32; 2],
     model: Model,
     ui: Ui,
+    library_focus: Option<(String, String)>,
     error: Option<anyhow::Error>,
     failure: Cause,
     first_window: bool,
@@ -86,6 +87,7 @@ impl App {
             size,
             model,
             ui: Ui::default(),
+            library_focus: None,
             error: None,
             failure: Cause::Window,
             first_window: true,
@@ -420,11 +422,48 @@ impl App {
                 screen.window.set_ime_allowed(true);
             }
         }
-        if page != self.model.page || mode != self.model.logs.mode && self.model.logs.fields.editor.field.is_none() {
+        if page != self.model.page {
+            self.changed_page(page);
+        } else if mode != self.model.logs.mode && self.model.logs.fields.editor.field.is_none() {
             self.ui.focus = None;
             self.cancel_input();
         }
         self.redraw();
+    }
+
+    fn changed_page(&mut self, previous: Page) {
+        let focus = self.ui.focus.take();
+        if previous == Page::Library
+            && self.model.page == Page::Player
+            && matches!(focus, Some(Action::Browse(Browse::Pick(..) | Browse::Search)))
+        {
+            // Both direct picks and background reopens have now installed the
+            // song. A later difficulty change must not move the return point.
+            self.library_focus = self
+                .model
+                .library
+                .active()
+                .map(|entry| (entry.card.id.clone(), entry.selected.clone()));
+        } else if self.model.page == Page::Library
+            && let Some((package, level)) = self.library_focus.take()
+        {
+            self.ui.focus = Some(Action::Browse(self.model.library.focus_target(&package, &level)));
+        }
+        self.cancel_input();
+    }
+
+    fn poll_model(&mut self) {
+        let page = self.model.page;
+        let vsync = self.model.settings.vsync;
+        if self.model.poll() {
+            if vsync != self.model.settings.vsync {
+                self.refresh_sync();
+            }
+            if page != self.model.page {
+                self.changed_page(page);
+            }
+            self.redraw();
+        }
     }
 
     fn scroll(&mut self, delta: f32) {
@@ -801,18 +840,7 @@ impl ApplicationHandler for App {
                 self.redraw();
             }
         }
-        let page = self.model.page;
-        let vsync = self.model.settings.vsync;
-        if self.model.poll() {
-            if vsync != self.model.settings.vsync {
-                self.refresh_sync();
-            }
-            if page != self.model.page {
-                self.ui.focus = None;
-                self.cancel_input();
-            }
-            self.redraw();
-        }
+        self.poll_model();
         let mut wake = self.dropped;
         let mut before = |time| wake = Some(wake.map_or(time, |earlier| earlier.min(time)));
         if let Some(time) = self.model.profile.wake() {

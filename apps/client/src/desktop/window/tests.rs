@@ -290,6 +290,121 @@ fn a_small_library_reveals_all_difficulties_by_keyboard() -> Result<()> {
 }
 
 #[test]
+fn returning_to_the_library_follows_the_keyboard_pick_across_reordering() -> Result<()> {
+    let mut app = library()?;
+    let card = app
+        .model
+        .library
+        .entries
+        .iter()
+        .position(|e| e.ids.len() > 1)
+        .context("ADX")?;
+    let level = app.model.library.entries[card].ids.len() - 1;
+    let pick = Action::Browse(Browse::Pick(card, level));
+    for _ in 0..26 {
+        app.key(KeyCode::Tab, false);
+        app.ui.render(&mut app.model, SMALL)?;
+        if app.ui.focus == Some(pick) {
+            break;
+        }
+    }
+    assert_eq!(app.ui.focus, Some(pick));
+    app.key(KeyCode::Enter, false);
+    assert_eq!(app.model.page, Page::Player);
+    assert_eq!(app.ui.focus, None);
+    app.key(KeyCode::KeyD, false);
+    let library = &mut app.model.library;
+    assert_ne!(
+        library.active().context("active")?.selected,
+        library.entries[card].ids[level]
+    );
+    let package = library.entries[card].card.id.clone();
+    let mut entries = library.entries.clone();
+    entries.reverse();
+    library.restored(entries, None)?;
+    library.browser.scroll = 0.0;
+    app.key(KeyCode::Escape, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.model.page, Page::Library);
+    let moved = app
+        .model
+        .library
+        .entries
+        .iter()
+        .position(|entry| entry.card.id == package)
+        .context("restored ADX")?;
+    assert_ne!(card, moved);
+    let returned = Action::Browse(Browse::Pick(moved, level));
+    assert_eq!(app.ui.focus, Some(returned));
+    let hit = control(&app, returned)?;
+    assert!(hit.area.y >= 130.0 && hit.area.bottom() <= SMALL[1]);
+    let point = [hit.area.cx(), hit.area.cy()];
+    app.touch(1, Started, point);
+    app.touch(1, Ended, point);
+    assert_eq!(app.model.page, Page::Player);
+    app.key(KeyCode::Escape, false);
+    assert_eq!(app.model.page, Page::Library);
+    assert_eq!(app.ui.focus, None);
+    Ok(())
+}
+
+#[test]
+fn a_background_keyboard_pick_returns_to_search_if_the_favorite_disappears() -> Result<()> {
+    fn drain(app: &mut App) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.model.library.busy() {
+            app.poll_model();
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+    }
+
+    let root = tempfile::tempdir()?;
+    let chart = root.path().join("maidata.txt");
+    std::fs::write(&chart, b"&title=Orbit\n&artist=Local\n&inote_5=(120){4}1,2,E\n")?;
+    let mut options = Options::try_parse_from(["urg-player", "--language", "en"])?;
+    options.data_dir = Some(root.path().join("profile"));
+    {
+        let mut source = App::new(Model::load(&options)?, [320, 280]);
+        source.selected(&[chart]);
+        source.dispatch(Action::Favorite, false, None);
+        drain(&mut source);
+        assert!(source.model.library.favorite());
+    }
+    let mut app = App::new(Model::load(&options)?, [320, 280]);
+    app.dispatch(Action::Browse(Browse::Filter), false, None);
+    assert_eq!(app.model.library.browser.hits.len(), 1);
+    app.ui.render(&mut app.model, SMALL)?;
+    app.modifiers = ModifiersState::SHIFT;
+    app.key(KeyCode::Tab, false);
+    app.modifiers = ModifiersState::empty();
+    app.ui.render(&mut app.model, SMALL)?;
+    let picked = app.ui.focus.context("focused difficulty")?;
+    assert!(matches!(picked, Action::Browse(Browse::Pick(..))));
+    app.key(KeyCode::Enter, false);
+    assert!(app.model.library.busy());
+    assert_eq!(app.model.page, Page::Library);
+    drain(&mut app);
+    assert_eq!(app.model.page, Page::Player);
+    assert_eq!(app.ui.focus, None);
+    app.key(KeyCode::Escape, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.ui.focus, Some(picked));
+    control(&app, picked)?;
+    app.key(KeyCode::Enter, false);
+    app.modifiers = ModifiersState::CONTROL;
+    app.key(KeyCode::KeyD, false);
+    app.modifiers = ModifiersState::empty();
+    assert!(!app.model.library.favorite());
+    app.key(KeyCode::Escape, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(app.model.library.browser.hits.is_empty());
+    assert_eq!(app.ui.focus, Some(Action::Browse(Browse::Search)));
+    assert!(!app.model.library.browser.editing);
+    Ok(())
+}
+
+#[test]
 fn library_text_entry_handles_ime_before_shortcuts_and_searches_the_selected_package() -> Result<()> {
     let mut app = library()?;
     app.modifiers = ModifiersState::CONTROL;
@@ -317,6 +432,13 @@ fn library_text_entry_handles_ime_before_shortcuts_and_searches_the_selected_pac
     assert!(!app.model.library.browser.editing);
     assert_eq!(app.model.page, Page::Player);
     assert_eq!(app.model.song.as_ref().context("song")?.player.id(), "remaster");
+    app.key(KeyCode::Escape, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    let Some(Action::Browse(Browse::Pick(card, level))) = app.ui.focus else {
+        anyhow::bail!("the matching level should be focused");
+    };
+    assert_eq!(app.model.library.pick(card, level)?.1, "remaster");
+    assert!(!app.model.library.browser.editing);
     Ok(())
 }
 

@@ -16,7 +16,7 @@
 
 ### 桌面曲库
 
-- 每份谱包一张卡。点击难度开始预览，重新打开相同文件会选回上次的难度。按 `Ctrl+F`（macOS 上用 `⌘+F`）搜索曲名、艺术家、来源、难度名或谱师。多个词用空格分隔。回车打开首个结果，`Esc` 退出输入。筛选和排序按钮可循环切换，按住 Shift 反向切换。搜索框右侧的叉号重置搜索、排序和筛选。
+- 每份谱包一张卡。点击难度开始预览，重新打开相同文件会选回上次的难度。按 `Ctrl+F`（macOS 上用 `⌘+F`）搜索曲名、艺术家、来源、难度名或谱师。多个词用空格分隔。回车打开首个结果，`Esc` 退出输入。筛选和排序按钮可循环切换，按住 Shift 反向切换。搜索框右侧的叉号重置搜索、排序和筛选。用键盘打开难度或首个结果后，回到曲库时焦点会回到当时打开的难度，即使预览时切换过难度。若当前筛选隐藏了整份谱包，焦点回到搜索框。
 - 临时预览只记索引、所选难度、最近记录、各难度的书签和画面校正。重新选择原件时要带上同名、内容相同的配套文件。按播放器顶栏的爱心或 `Ctrl+D`（macOS 上用 `⌘+D`）收藏，程序才会按原格式保存所选文件。内置谱包直接使用随应用提供的原件。
 - 再按爱心取消收藏，已保存的副本仍可打开。清除最近记录需要再按一次确认，会保留收藏、原件、书签和本谱校正。清除后在旧窗口加书签或收藏不会恢复访问记录，重新打开才记为一次访问。索引位于数据目录中的 `library.sqlite3`，托管原件按内容摘要放在 `originals/`。若提示原件缺失或损坏，请用“打开文件”重选源文件。
 - 使用 `--temporary` 时，书签和记录只在当前窗口内有效，无法新增收藏。若启动时无法读取索引，播放器会保留旧文件并临时使用内存，检查目录权限或数据库版本后可重新启动。
@@ -868,7 +868,7 @@ A [bundled fallback font](../assets/fonts/README.md) keeps the interface readabl
 
 ### Desktop library
 
-- Each package has one card. Choose a difficulty to preview it. Reopening the same files restores the last selection. Press `Ctrl+F` (`⌘+F` on macOS) to search titles, artists, sources, difficulty names and designers. Separate terms with spaces. Enter opens the first match. `Esc` ends text entry. Cycle through filters and sort orders with the buttons, holding Shift to go backwards. The cross in the search field resets search, sort and filters.
+- Each package has one card. Choose a difficulty to preview it. Reopening the same files restores the last selection. Press `Ctrl+F` (`⌘+F` on macOS) to search titles, artists, sources, difficulty names and designers. Separate terms with spaces. Enter opens the first match. `Esc` ends text entry. Cycle through filters and sort orders with the buttons, holding Shift to go backwards. The cross in the search field resets search, sort and filters. After you open a difficulty or the first search result with the keyboard, returning to Library puts focus back on that difficulty, even if you changed levels during preview. If the current filter hides the package, focus returns to Search.
 - A temporary preview keeps only the index, selected difficulty, recent visit and per-difficulty bookmarks and visual offsets. When reselecting originals, include the same named files with the same contents. Choose the heart in the player header or press `Ctrl+D` (`⌘+D` on macOS) to add a favorite and keep the original files in their source format. Built-in charts use the copies shipped with the app.
 - Press the heart again to remove the favorite. Saved copies remain playable. Choose Clear recent and confirm to clear visits while keeping favorites, originals, bookmarks and chart offsets. Adding a bookmark or favorite in an older window leaves cleared history empty. Reopening counts as a new visit. The data folder contains the index in `library.sqlite3` and retained files under `originals/`, named by content digest. If an original is missing or damaged, use Open file to select the source again.
 - With `--temporary`, bookmarks and visits last only for the current window and you cannot add favorites. If the index cannot be read at startup, the player keeps the old file and runs in memory. Check permissions or the database version and restart.
