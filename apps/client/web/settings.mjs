@@ -268,7 +268,9 @@ export function panels(player, library, refresh, offline, backups) {
     $("audio").onclick = audio;
     $("shortcuts").onclick = shortcuts;
     $("close").onclick = () => $("panel").close();
-    $("panel").onclose = () => player.reveal();
+    $("panel").onclose = () => {
+        if (!$("panel").open) player.reveal();
+    };
     $("panel").onclick = (event) => {
         if (event.target !== $("panel")) return;
         const r = $("panel").getBoundingClientRect();

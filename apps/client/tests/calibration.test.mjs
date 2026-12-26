@@ -15,6 +15,7 @@ class Element extends EventTarget {
     contains(item) { return this === item || this.children.includes(item); }
     setAttribute(key, value) { this[key] = value; }
     focus() {}
+    showModal() { this.open = true; }
     close() {
         this.open = false;
         this.dispatchEvent(new Event("close"));
@@ -49,6 +50,7 @@ globalThis.Worker = class {
 };
 
 const { calibration } = await import("../web/calibration.mjs");
+const { panel } = await import("../web/ui.mjs");
 const find = (label) => content.children.find((node) => node.textContent?.startsWith(label));
 
 async function open(test, prefs = { offset: 57 }) {
@@ -81,6 +83,33 @@ async function open(test, prefs = { offset: 57 }) {
         active() { return Boolean(frame); },
     };
 }
+
+test("a queued close from the previous dialog cannot stop a new calibration", async (test) => {
+    const { events, active } = await open(test);
+    await find("Listen").onclick();
+    dialog.dispatchEvent(new Event("close"));
+    assert.equal(closed, false);
+    assert.ok(active());
+    assert.deepEqual(events, ["pause", "tones"]);
+    dialog.close();
+    assert.ok(closed);
+    assert.ok(!active());
+    assert.deepEqual(events, ["pause", "tones", "clear"]);
+});
+
+test("reopening before the close event ends the old trial immediately", async (test) => {
+    const { events, active } = await open(test);
+    await find("Listen").onclick();
+    // close() removes the open state now, but the browser posts its event for a later turn.
+    dialog.open = false;
+    panel("Settings", []);
+    assert.ok(closed);
+    assert.ok(!active());
+    assert.deepEqual(events, ["pause", "tones", "clear"]);
+    dialog.dispatchEvent(new Event("close"));
+    assert.equal(nodes.panelTitle.textContent, "Settings");
+    assert.ok(dialog.open);
+});
 
 test("both previews leave the current value intact until Apply stores the absolute estimate", async (test) => {
     const { events, step } = await open(test);

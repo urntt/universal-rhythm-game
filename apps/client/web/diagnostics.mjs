@@ -1,6 +1,6 @@
 import { Client } from "./client.mjs";
 import { journal } from "./journal.mjs";
-import { $, act, button, choice, download, el, panel, row, t, toggle } from "./ui.mjs";
+import { $, act, button, choice, download, el, onPanelClose, panel, row, t, toggle } from "./ui.mjs";
 
 const levelName = (value) => value ? value[0].toUpperCase() + value.slice(1) : t("关闭", "Off");
 const hint = (message) => el("p", message, "hint");
@@ -20,6 +20,9 @@ function textArea(label, value, editable = false) {
     node.value = value;
     node.spellcheck = false;
     node.autocomplete = "off";
+    // Native focus can reveal just the caret at the end of a multi-line log,
+    // leaving most of the selected field outside a short dialog.
+    node.onfocus = () => node.scrollIntoView({ block: "nearest", inline: "nearest" });
     return node;
 }
 
@@ -51,7 +54,7 @@ export async function diagnostics(player) {
         // Release free text and potentially large exports when the dialog is dismissed.
         if (!dialog.open) $("panelContent").replaceChildren();
     };
-    dialog.addEventListener("close", finish, { once: true });
+    onPanelClose(finish);
 
     const show = (heading, ...rows) => {
         if (closed || !dialog.open) return;

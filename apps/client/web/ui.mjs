@@ -115,8 +115,30 @@ export const act = (task) => async (...args) => {
     }
 };
 
+// The same native dialog hosts several pages. close() removes the open state
+// synchronously, but its event can arrive after a different dialog has opened.
+let panelSession;
+
+function finishPanel() {
+    const session = panelSession;
+    panelSession = undefined;
+    session?.abort();
+}
+
+export function onPanelClose(cleanup, signal) {
+    if (!panelSession) {
+        const dialog = $("panel");
+        panelSession = new AbortController();
+        dialog.addEventListener("close", () => {
+            if (!dialog.open) finishPanel();
+        }, { signal: panelSession.signal });
+    }
+    panelSession.signal.addEventListener("abort", cleanup, { once: true, signal });
+}
+
 export function panel(title, children) {
     const dialog = $("panel");
+    if (!dialog.open) finishPanel();
     const content = $("panelContent");
     const entering = !dialog.open || $("panelTitle").textContent !== title;
     $("panelTitle").textContent = title;

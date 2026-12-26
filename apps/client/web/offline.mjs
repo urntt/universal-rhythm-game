@@ -1,7 +1,7 @@
 import { $, button, el, panel, t } from "./ui.mjs";
 
 let installing;
-let pending = false;
+let pending;
 const responseLimit = 90000;
 
 export function storageIssue(code) {
@@ -140,16 +140,20 @@ function link(name, url) {
     return anchor;
 }
 
+async function downloads(action, group) {
+    return manageDownloads(await register(), action, group);
+}
+
 export async function open(action = "status", group) {
-    if (pending) return;
-    pending = true;
     const title = t("离线使用", "Offline use");
     const loading = el("p", t("正在检查本机文件…", "Checking local files…"));
     loading.setAttribute("role", "status");
     panel(title, [loading]);
+    // Closing the dialog leaves an explicit download running. A second opening
+    // observes that same request without starting another transfer.
+    const job = pending ??= { action, group, result: downloads(action, group) };
     try {
-        const service = await register();
-        const { status, updating } = await manageDownloads(service, action, group);
+        const { status, updating } = await job.result;
         if (!$("panel").open || !loading.isConnected) return;
         const rows = [el("p", t(
             "下载后可在此浏览器断网使用。完整应用含播放器、转换器和许可文件，样例单独下载。",
@@ -195,8 +199,8 @@ export async function open(action = "status", group) {
         if (!$("panel").open || !loading.isConnected) return;
         const message = error instanceof OfflineError ? error.message : storageIssue(error.name);
         panel(title, [el("p", t("未能准备离线文件。", "Offline preparation failed. ") + message),
-            button(t("重试", "Retry"), () => open(action, group))]);
+            button(t("重试", "Retry"), () => open(job.action, job.group))]);
     } finally {
-        pending = false;
+        if (pending === job) pending = undefined;
     }
 }

@@ -1,7 +1,7 @@
 import { logEvent } from "./journal.mjs";
 import { Client } from "./client.mjs";
 import { calibrationTarget, offsetKey, outputOffset } from "./offsets.mjs";
-import { $, button, clock, el, panel, t, tip } from "./ui.mjs";
+import { $, button, clock, el, onPanelClose, panel, t, tip } from "./ui.mjs";
 
 const ms = (value) => (value > 0 ? "+" : "") + value + " ms";
 const title = () => t("音画校准", "Timing calibration");
@@ -61,7 +61,6 @@ export async function calibration(player, set, back) {
         finish();
         home(t("本轮已取消，之前的结果保留。", "Trial cancelled. Previous results kept."));
     };
-    dialog.addEventListener("close", leave, { signal });
     window.addEventListener("hashchange", () => dialog.close(), { signal });
     window.addEventListener("pagehide", cancel, { signal });
     window.addEventListener("blur", cancel, { signal });
@@ -209,6 +208,7 @@ export async function calibration(player, set, back) {
     }
 
     show(caption(t("准备校准…", "Preparing…")), exit());
+    onPanelClose(leave, signal);
     try {
         await player.suspend();
         if (signal.aborted) return;

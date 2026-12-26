@@ -431,6 +431,46 @@ def compact_keyboard(page: Page):
     print("Verified fullscreen focus, compact dialogs, focus return, key repeat and timeline zoom.")
 
 
+def reopen_dialogs(page: Page):
+    dialog = page.locator("#panel")
+    page.locator("#settings").press("Enter")
+    # Close and navigate in the same turn so the old native close event has
+    # not arrived yet. The next dialog must still finish reading its data.
+    switch = """(dialog, label) => {
+        const open = () => {
+            dialog.close();
+            document.getElementById("settings").click();
+            const buttons = dialog.querySelectorAll("#panelContent button");
+            [...buttons].find(button => button.textContent === label).click();
+        };
+        open();
+        if (label === "Offline use") open();
+    }"""
+    for name in ["Logs & diagnostics", "Offline backups", "Logs & diagnostics", "Offline use"]:
+        dialog.evaluate(switch, name)
+        expect(page.locator("#panelTitle")).to_have_text(name)
+        if name == "Offline use":
+            expect(button(page, "Ready Full app")).to_be_disabled()
+        elif name == "Offline backups":
+            expect(dialog.locator("#backup-library")).to_be_visible()
+            assert not dialog.evaluate("node => node.classList.contains('log-view')")
+        else:
+            expect(button(page, "Create report")).to_be_visible()
+            assert dialog.evaluate("node => node.classList.contains('log-view')")
+            size = page.viewport_size
+            page.set_viewport_size({"width": 320, "height": 280})
+            try:
+                button(page, "Refresh logs").focus()
+                log = dialog.get_by_role("textbox", name="Run log")
+                log.focus()
+                expect(log).to_be_in_viewport(ratio=0.95)
+            finally:
+                page.set_viewport_size(size)
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    print("Verified immediate reopening of diagnostics, backup and offline dialogs before the old close event.")
+
+
 def convert(page: Page, local: Path):
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
@@ -633,6 +673,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             reopen(page, site / "samples" / "Unary.adx")
             loop_without_frames(page)
             compact_keyboard(page)
+            reopen_dialogs(page)
             convert(page, site / "samples" / "Unary.pez")
             missing_media(page)
             damaged_media(page)

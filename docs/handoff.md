@@ -57,6 +57,7 @@
 - [网页背景视频](development/m3-review.md#双视图与时钟)前奏和定位保留曲绘，失败后继续音乐。两端均可关闭视频。已通过 HTML Video 取帧检查和备份恢复后保留设备开关的测试。
 - [网页小屏验收](development/m3-review.md#网页播放器实测)已修复进度条和播放按钮超出视口、映射报告入口被盖住与判定文字重叠。两种语言共 384 组布局通过，仍需手机真机复核。按 [D466](decisions/401-500.md#d466) 修复透明滑块导致的定位偏差和多指干扰，见[触摸定位与浏览器仿真](development/m3-review.md#触摸定位与浏览器仿真)。
 - [小屏键盘与弹窗](development/m3-review.md#小屏键盘与弹窗)按 [D489](decisions/401-500.md#d489) 和 [D490](decisions/401-500.md#d490) 保持全屏与弹窗焦点，补齐横屏触摸缩放和 `Z`、`End` 快捷键，核对控件遮挡与长按。
+- [快速重开弹窗](development/m3-review.md#快速重开弹窗)按 [D491](decisions/401-500.md#d491) 修复新任务被旧关闭事件取消、试听未及时停止和下载中重开离线页无响应的问题。
 - `--safe-mode` 可临时停用图形特性、试调设置及当场切换后端，保护原有偏好。已接入[启动阶段记录](development/m3-review.md#桌面设置保存)与故障后提示。[滑条采样基准](development/m3-review.md#滑条采样与转换耗时)已验证线性遍历并核对全部原生帧输出。
 - 滑条、Hold 和 Touch Hold 已按绝对结束时间绘制，同拍的星星头和滑条结尾同时判定。分段滑条的判定、演示、触摸回放和转换已采用[逐段时值](rfcs/0004-player.md#连接滑条的时间和路径)。超长轨迹已覆盖[每条 256 个 Drag 上限](compatibility/conversion.md)、扇形终点和 RPE 导出回读。[变速样谱](../tests/samples/simai/tempo/maidata.txt)已覆盖 Slide 途中升降速的 Drag 间距和三分支终点。极短轨迹舍入后保持原起止范围和终点 Flick 方向。桌面端已分别显示起止时间的最大偏移、位次和假音符变化。[安装自检](development/m3-review.md#安装自检)已覆盖六个难度和两套谱包的成品素材。已实现输出分组和单谱面画面校正，仍需真机检查触摸区域与物理延迟。
 - [桌面离线包](development/README.md#桌面离线包)已验证 Windows x64、macOS ARM64、WSL Ubuntu x64 的本机构建、解包自检与渲染。CI 核对六份依赖清单，不创建发布。macOS 只做本机 ad hoc 签名。已补[内置界面字体](development/m3-review.md#界面字体)，在无中文系统字体的 Linux 上重验转换截图。新增界面文字时按[开发指南](development/README.md#更新界面字体子集)核对字表。
@@ -146,11 +147,13 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对网页弹窗切换与离线安装。** 先排查快速关闭备份后打开日志页的偶发超时，验证迟到的关闭事件对校准、备份和诊断的影响。再核对独立应用窗口、离线重开和长时间运行。
+**继续在 `feat/player` 核对网页离线安装。** Chromium 将子目录下的清单标识解析到了站点根目录。先用同一站点的两个子目录检查身份冲突，再核对独立窗口断网重开、可选下载和长时间播放。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
 `d8b485b` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51899714087) 六项通过，含 Linux 虚拟音频、macOS 和三种浏览器的离线测试。后续 `24fa17b` 在 WebKit 离线刷新时两次超时，另外五项通过。见[网页音乐恢复](development/m3-review.md#网页音乐恢复)。`5200c7d` [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342)的 WebKit 在断网重开首次导航时报告 `FetchEvent.respondWith` 读取失败，尚未进入音乐预览。单独重跑 WebAssembly 任务通过，六项均成功。已按 D482 在本机复现首页缺失的相同症状并补充离线恢复检查。`3ccad54` 的[循环和起播检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51905789992)与 `3661919` 的[离线检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51906923504)均为六项通过。`2134933` 的[视频检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51908668413)首次在 Firefox 读到错误帧，单独重跑网页任务后六项通过。本机用独立浏览器配置复现，见[首次视频定位](development/m3-review.md#首次视频定位)。`33b88c7` 的[修复验证](https://github.com/urntt/universal-rhythm-game/actions/runs/51911654367)六项首次运行均通过，包含三种引擎的离线检查和编号视频定位。
+
+`82fdd38` 的[提示音检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51912562974)有五项通过，macOS 排队约 15 分钟后取消，没有启动步骤和测试日志，整轮标为失败。下一轮用包含小屏和弹窗修复的分支提交继续核对。
 
 ### 其他跟进事项
 

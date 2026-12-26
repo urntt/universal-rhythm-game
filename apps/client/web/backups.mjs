@@ -3,7 +3,7 @@ import { logEvent } from "./journal.mjs";
 import { Transfer } from "./transfer.mjs";
 import { Conflict } from "./database.mjs";
 import { applySettings } from "./settings.mjs";
-import { $, button, el, panel, t, toggle } from "./ui.mjs";
+import { $, button, el, onPanelClose, panel, t, toggle } from "./ui.mjs";
 
 const all = { settings: true, library: true, originals: true };
 const size = (bytes) => bytes < 1024 * 1024 ? (bytes / 1024).toFixed(1) + " KiB" :
@@ -57,11 +57,6 @@ export async function backups(player, library, refresh) {
         if (downloadUrl) URL.revokeObjectURL(downloadUrl);
         downloadUrl = undefined;
     };
-    dialog.addEventListener("close", () => {
-        session.abort();
-        flow.close();
-        release();
-    }, { once: true });
     const cancel = () => {
         confirming = false;
         render();
@@ -308,6 +303,11 @@ export async function backups(player, library, refresh) {
         }, t("无法读取。请选择同一份完整备份和全部后续增量。", "Check the full backup and all increments."));
     };
     panel(title(), [status]);
+    onPanelClose(() => {
+        session.abort();
+        flow.close();
+        release();
+    });
     $("panelContent").scrollTop = 0;
     $("close").focus();
     await run(t("正在读取本机曲库…", "Reading local library…"), async () => {
