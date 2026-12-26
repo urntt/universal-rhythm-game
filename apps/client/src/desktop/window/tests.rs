@@ -644,6 +644,7 @@ fn output_tuning_works_without_pinning_and_disconnected_records_can_only_be_clea
     app.key(KeyCode::Enter, false);
     app.ui.render(&mut app.model, SMALL)?;
     assert_eq!(app.model.page, Page::Outputs);
+    assert_eq!(app.ui.focus, Some(Action::Page(Page::Settings)));
     assert_eq!(app.model.profile.device_keys().count(), 0);
     assert!(control(&app, edit).is_err());
     assert!(app.model.apply(edit, false, None).is_err());
@@ -692,12 +693,85 @@ fn compact_output_list_scrolls_to_pinned_devices_and_rejects_stale_choices() -> 
     app.key(KeyCode::Enter, false);
     assert_eq!(app.model.settings.preferred_output, key);
     assert_eq!(app.model.page, Page::Settings);
+    app.ui.render(&mut app.model, SMALL)?;
+    let output = Action::Adjust(Setting::OutputDevice);
+    assert_eq!(app.ui.focus, Some(output));
+    control(&app, output)?;
     app.model.page = Page::Outputs;
     app.model.outputs.devices.clear();
+    app.ui.render(&mut app.model, SMALL)?;
     assert!(app.model.apply(pin, false, None).is_err());
     assert_eq!(app.model.settings.preferred_output, key);
     app.key(KeyCode::Escape, false);
     assert_eq!(app.model.page, Page::Settings);
+    Ok(())
+}
+
+#[test]
+fn keyboard_returns_to_the_device_gear_and_the_adjacent_output_choice() -> Result<()> {
+    use urg_client::audio::{Endpoint, OutputKey};
+
+    let mut app = settings()?;
+    app.model.page = Page::Outputs;
+    app.model.outputs.scanned = true;
+    app.model.outputs.devices.extend((0..7).map(|index| Endpoint {
+        key: Some(OutputKey::from_identifier(&format!("test-output-{index}"))),
+        name: "Studio".into(),
+        is_default: index == 0,
+    }));
+    let key = app.model.outputs.devices[5].key.context("key")?;
+    let gear = Action::Page(Page::Device(key));
+    let pin = Action::SelectOutput(Some(key));
+    app.ui.focus = Some(gear);
+    app.ui.render(&mut app.model, SMALL)?;
+    control(&app, gear)?;
+    app.key(KeyCode::Enter, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.model.page, Page::Device(key));
+    app.model.outputs.scroll = 0.0;
+    app.key(KeyCode::Escape, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.ui.focus, Some(gear));
+    control(&app, gear)?;
+    app.modifiers = ModifiersState::SHIFT;
+    app.key(KeyCode::Tab, false);
+    app.modifiers = ModifiersState::empty();
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.ui.focus, Some(pin));
+    control(&app, pin)?;
+    app.key(KeyCode::Enter, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.model.settings.preferred_output, Some(key));
+    assert_eq!(app.model.page, Page::Settings);
+    assert_eq!(app.ui.focus, Some(Action::Adjust(Setting::OutputDevice)));
+    app.key(KeyCode::Tab, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.ui.focus, Some(Action::Adjust(Setting::CalibrationTarget)));
+    Ok(())
+}
+
+#[test]
+fn keyboard_returns_to_each_settings_tool_without_moving_focus_on_pointer_navigation() -> Result<()> {
+    let mut app = settings()?;
+    for (open, page) in [
+        (KeyCode::KeyK, Page::Calibration),
+        (KeyCode::KeyB, Page::Backups),
+        (KeyCode::KeyL, Page::Diagnostics),
+    ] {
+        app.key(open, false);
+        app.ui.render(&mut app.model, SMALL)?;
+        assert_eq!(app.model.page, page);
+        app.key(KeyCode::Escape, false);
+        app.ui.render(&mut app.model, SMALL)?;
+        assert_eq!(app.model.page, Page::Settings);
+        assert_eq!(app.ui.focus, Some(Action::Page(page)));
+        control(&app, Action::Page(page))?;
+        app.key(KeyCode::Enter, false);
+        assert_eq!(app.model.page, page);
+        app.pointer_action(Action::Page(Page::Settings), false, None);
+        app.ui.render(&mut app.model, SMALL)?;
+        assert_eq!(app.ui.focus, None);
+    }
     Ok(())
 }
 

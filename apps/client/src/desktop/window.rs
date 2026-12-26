@@ -641,6 +641,17 @@ impl App {
                 }
             }
         }
+        // Keyboard users resume at the control that opens the child page. Let
+        // layout reveal its current row after resizing or reordering devices.
+        // Resetting an offline device removes that row altogether.
+        let target = match (page, self.model.page) {
+            (Page::Device(key), Page::Outputs) if self.model.check_device(key).is_ok() => Action::Page(page),
+            (Page::Device(_), Page::Outputs) => Action::Page(Page::Settings),
+            (Page::Device(_) | Page::Outputs, Page::Settings) => Action::Adjust(Setting::OutputDevice),
+            (Page::Calibration | Page::Backups | Page::Diagnostics, Page::Settings) => Action::Page(page),
+            _ => return,
+        };
+        self.ui.focus = Some(target);
     }
 
     fn pointer_action(&mut self, action: Action, reverse: bool, fraction: Option<f64>) {
