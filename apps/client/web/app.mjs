@@ -6,7 +6,7 @@ import { example, Library } from "./library.mjs";
 import * as offline from "./offline.mjs";
 import { Player } from "./player.mjs";
 import { appearance, loadPreferences, panels, playbackControls } from "./settings.mjs";
-import { $, act, button, el, icon, notice, report, t, tip } from "./ui.mjs";
+import { $, act, bindNotices, button, el, icon, notice, report, t, tip } from "./ui.mjs";
 
 window.addEventListener("error", (event) => {
     if (event.target === window) journal.fault("script", event);
@@ -17,6 +17,7 @@ journal.onNotice = () => notice(t(
     "A previous session had an uncaught error. See Settings → Logs & diagnostics.",
 ), 7200);
 logEvent("started");
+bindNotices();
 watchInstallation();
 const prefs = await loadPreferences();
 for (const node of document.querySelectorAll("[data-icon]")) icon(node, node.dataset.icon);

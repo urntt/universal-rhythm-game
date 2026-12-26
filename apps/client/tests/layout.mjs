@@ -24,6 +24,12 @@ function verify(doc, width, height) {
     }
     const graphics = doc.getElementById("graphics").getBoundingClientRect();
     if (graphics.width < 100 || graphics.height < 100) issues.push("preview too small");
+    const notice = doc.getElementById("notice");
+    const message = notice.getBoundingClientRect();
+    const transport = doc.getElementById("controls").getBoundingClientRect();
+    if (!message.width || message.left < 0 || message.right > width || message.top < 0 ||
+        message.bottom > transport.top) issues.push("notice outside");
+    if (notice.scrollHeight > notice.clientHeight + 1) issues.push("notice clipped");
     const monitor = doc.getElementById("performance");
     if (monitor.scrollWidth > monitor.clientWidth + 1 || monitor.scrollHeight > monitor.clientHeight + 1) {
         issues.push("timings clipped");
@@ -90,6 +96,8 @@ async function sample(kind) {
     document.getElementById("target").replaceChildren(frame);
     await loaded;
     const doc = frame.contentDocument;
+    const errors = [];
+    frame.contentWindow.addEventListener("error", (event) => errors.push(event.message));
     const start = performance.now();
     while (!doc.getElementById("loading")?.hidden || !doc.querySelector("#graphics canvas")) {
         if (performance.now() - start > 15000) throw Error("No player for " + kind);
@@ -98,8 +106,8 @@ async function sample(kind) {
     const fonts = await doc.fonts.load('16px "URG Interface"', "谱面转换 Playback 1.00");
     if (fonts.length !== 1 || fonts[0].status !== "loaded") throw Error("The interface font did not load");
     await doc.fonts.ready;
-    // A transient status belongs to the display layer, even while its text spans the
-    // playback buttons. Keep a long one present during all pointer hit tests.
+    // Keep a long message present throughout resizing. Controls must remain
+    // reachable even though the message itself now accepts a tap to dismiss.
     const notice = doc.getElementById("notice");
     notice.textContent = "Temporary notification while using the playback controls";
     notice.hidden = false;
@@ -142,8 +150,15 @@ async function sample(kind) {
             frame.height = height;
             await nextFrame();
             await nextFrame();
+            // The compatibility renderer can dismiss its startup message
+            // midway through the run. Keep the test text visible.
+            if (notice.hidden) {
+                notice.hidden = false;
+                await nextFrame();
+            }
             showTiming();
             const issues = verify(doc, width, height);
+            issues.push(...errors.splice(0));
             const row = document.createElement("li");
             row.textContent = kind + " " + view + " " + width + "×" + height + " " + (issues.join(", ") || "OK");
             if (issues.length) {

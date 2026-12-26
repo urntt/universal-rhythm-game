@@ -747,6 +747,39 @@ def loop_without_frames(page: Page):
     print("Verified timed hits, two returns to A and an external pause without animation frames.")
 
 
+def playback_notices(page: Page):
+    size = page.viewport_size
+    loop = page.locator("#loop")
+    message = page.locator("#notice")
+    page.set_viewport_size({"width": 320, "height": 280})
+    loop.press("Enter")
+    expect(loop).to_have_attribute("aria-pressed", "true")
+    expect(message).to_be_visible()
+    # Check the actual rectangles. A message with pointer-events: none still
+    # passes an elementFromPoint check for the button underneath.
+    for name in ["play", "lines", "loop"]:
+        page.locator("#" + name).focus()
+        assert message.evaluate("""async node => {
+            await new Promise(requestAnimationFrame);
+            const rect = node.getBoundingClientRect();
+            const target = document.activeElement.getBoundingClientRect();
+            return rect.width > 0 && rect.top >= 0 && rect.bottom <= innerHeight
+                && rect.bottom <= document.getElementById("controls").getBoundingClientRect().top
+                && (rect.right <= target.left || rect.left >= target.right
+                    || rect.bottom <= target.top || rect.top >= target.bottom);
+        }"""), name
+    message.tap()
+    expect(message).to_be_hidden()
+    expect(loop).to_have_attribute("aria-pressed", "true")
+    loop.press("Enter")
+    expect(loop).to_have_attribute("aria-pressed", "false")
+    message.click()
+    expect(message).to_be_hidden()
+    expect(loop).to_be_focused()
+    page.set_viewport_size(size)
+    print("Verified notices avoid playback controls and dismiss without activating them.")
+
+
 def compact_keyboard(page: Page):
     # Exercise the windowed fallback in engines with or without a fullscreen permission.
     size = page.viewport_size
@@ -852,11 +885,23 @@ def library_keyboard(page: Page):
     expect(page.locator("#stage")).to_be_focused()
     page.keyboard.press("v")
     expect(page.locator("#lines")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("z")
+    message = page.locator("#notice")
+    expect(message).to_be_visible()
     page.go_back()
     expect(search).to_have_value("ADX")
     expect(level).to_be_focused()
     expect(level).to_have_class("active")
     expect(level).to_be_in_viewport(ratio=1)
+    assert message.evaluate("""async node => {
+        await new Promise(requestAnimationFrame);
+        const rect = node.getBoundingClientRect();
+        const focus = document.activeElement.getBoundingClientRect();
+        return rect.width > 0 && (rect.bottom <= focus.top || rect.top >= focus.bottom);
+    }""")
+    message.click()
+    expect(message).to_be_hidden()
+    expect(level).to_be_focused()
     page.keyboard.press("Shift+Tab")
     expect(banner).to_be_focused()
     page.keyboard.press("Enter")
@@ -1345,6 +1390,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
                 print("Music recovery (event, UI flags, ready, network, error, preload)", progress[-20:])
                 raise
             loop_without_frames(page)
+            playback_notices(page)
             compact_keyboard(page)
             reopen_dialogs(page)
             library_keyboard(page)

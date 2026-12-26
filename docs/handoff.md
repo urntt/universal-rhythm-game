@@ -72,6 +72,7 @@
 - [网页曲库键盘返回](development/m3-review.md#网页曲库键盘返回)按 [D518](decisions/501-600.md#d518) 修复地址变化导致的焦点丢失。三种引擎已核对原难度、谱包卡片、排序变化、空筛选和触摸返回。
 - [桌面曲库键盘返回](development/m3-review.md#桌面曲库键盘返回)按 [D518](decisions/501-600.md#d518) 区分打开时的难度与之后切换到的难度。已核对内置 ADX、后台读取 Simai、收藏筛选与触摸重开。
 - [桌面临时提示与焦点](development/m3-review.md#桌面临时提示与焦点)按 [D519](decisions/501-600.md#d519) 避开选中项并防止点按穿透。中英文小窗口已实测，触摸中途重绘有事件测试。
+- [网页缩放与临时提示](development/m3-review.md#网页缩放与临时提示)按 [D520](decisions/501-600.md#d520) 保留时间轴和播放栏，点按可关闭。已实测 Chromium 100% 至 250% 缩放。
 - `urg-tests` 的文档、样谱与 Schema 从运行时工作副本读取。修复了共用 Cargo 缓存时误查另一副本的问题，已用原错误复现中英文手册章节错位。
 - 桌面和网页从同一份 [options.json](../apps/client/web/options.json) 读取倍率、帧率、偏移与选谱限制，浏览器切换到不可选的旧值时恢复默认选项。
 - [音画校准](development/m3-review.md#音画校准)的双轮计算、原生混音和 WebAssembly 绑定已通过模拟时序测试，已接入[桌面校准页](user-guide.md#桌面音画校准)和网页端的“音量和同步”。两端允许手动切换全局和四种本机输出方案，校准只在主动采用时写入当前方案。离线备份保留全局校正，不迁移输出方案和端点参数。单谱面画面校正按谱包和难度独立保存，清除最近记录仍保留。两端完整及增量备份已互读，合并时本机非零值优先。
@@ -178,11 +179,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对小窗口与键盘操作。** 桌面和网页已核对键盘备份与曲库返回，桌面临时提示已避开当前难度。接着检查浏览器缩放和播放控制，核对临时提示是否挡住按键或拦截点按。继续测量[网页循环](development/m3-review.md#网页画布尺寸与循环边界)中软件绘制和设备驱动等待带来的长帧。
+**继续在 `feat/player` 核对小窗口与键盘操作。** 桌面和网页已核对键盘备份、曲库返回与临时提示。Linux 实窗键盘转换完成后焦点丢失，按 Tab 从顶部导航重新开始。接着核对转换、保存、解包与成品预览的焦点和内容。继续测量[网页循环](development/m3-review.md#网页画布尺寸与循环边界)中软件绘制和设备驱动等待带来的长帧。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)包括历史浏览器问题、修复复查和运行器不足的记录。连续定位和触控切换的修复在 `58214d0` 六项通过。`71f034e` 的[合并覆盖率检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515)五项通过，macOS 首次运行和单独重试均因托管 arm64 运行器容量不足取消。 `20f06eb` 的[后续六项检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51958525347)均通过。 `018198c` 的[备份预览检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51960197860)五项通过，macOS 两次都因托管运行器不足取消。 `129ec2a` 的[原件恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51964114404)六项通过，其中 macOS 在单独重试后完成。 `3dd08a8` 的[离线互导检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51966787238)六项均通过。 `a5f4971` 的[键盘恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51968406453)六项均通过。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `0fdaf47` 的[曲库导航检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51970876870)六项均通过。
 
 ### 其他跟进事项
 

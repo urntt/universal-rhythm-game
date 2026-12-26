@@ -101,6 +101,56 @@ export function format(seconds, fraction = false) {
     return (seconds < 0 ? "−" : "") + min + ":" + sec + sub;
 }
 
+// Leave both the transport and the controls inside the preview available
+// while a message is visible, including during rotation and browser zoom.
+function noticeArea(stage) {
+    const rect = stage.getBoundingClientRect();
+    if (!rect.height) {
+        const focus = document.activeElement;
+        if (!focus || focus === document.body) return new DOMRect(0, 0, innerWidth, innerHeight);
+        const { top, bottom } = focus.getBoundingClientRect();
+        return top > innerHeight - bottom
+            ? new DOMRect(0, 0, innerWidth, Math.min(innerHeight, top))
+            : new DOMRect(0, Math.max(0, bottom), innerWidth, innerHeight - Math.max(0, bottom));
+    }
+    let { top, bottom, left } = rect;
+    const right = $("fullscreen").getBoundingClientRect().left;
+    const middle = rect.top + rect.height / 2;
+    for (const control of stage.querySelectorAll("button, select")) {
+        const box = control.getBoundingClientRect();
+        if (!box.width) continue;
+        if (box.top < middle) top = Math.max(top, box.bottom);
+        else bottom = Math.min(bottom, box.top);
+        if (box.left < right) left = Math.max(left, box.right);
+    }
+    // Short screens move the difficulty and view buttons into a side rail.
+    if (bottom - top < 96 && right - left >= 96) return new DOMRect(left, rect.top, right - left, rect.height);
+    return new DOMRect(rect.left, top, rect.width, bottom - top);
+}
+
+export function bindNotices() {
+    const node = $("notice");
+    const stage = $("stage");
+    const place = () => {
+        if (node.hidden) return;
+        const box = noticeArea(stage);
+        node.style.left = box.left + box.width / 2 + "px";
+        node.style.top = box.bottom - 8 + "px";
+        node.style.maxWidth = Math.min(innerWidth * 0.9, box.width - 16) + "px";
+        node.style.maxHeight = Math.max(36, Math.min(innerHeight / 2, box.height) - 16) + "px";
+    };
+    // Observe only the inputs of the layout. Watching the message resize in
+    // response to its own width limit would cause a ResizeObserver loop.
+    const observer = new ResizeObserver(place);
+    observer.observe(stage);
+    for (const control of stage.querySelectorAll("button, select")) observer.observe(control);
+    new MutationObserver(place).observe(node, { attributeFilter: ["hidden"] });
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place);
+    document.addEventListener("focusin", place);
+    node.onmousedown = (event) => event.preventDefault();
+}
+
 let currentNotice;
 export function notice(text, duration = 4200) {
     clearTimeout(currentNotice?.timer);
@@ -116,6 +166,7 @@ export function notice(text, duration = 4200) {
     };
     const token = { timer: setTimeout(dismiss, duration) };
     currentNotice = token;
+    node.onclick = dismiss;
     return dismiss;
 }
 

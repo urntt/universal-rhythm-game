@@ -517,6 +517,13 @@ Firefox 的中位数略晚，第一版没有取整余量时为 9.5 毫秒。WebK
 - 在 320 × 280 下，打开缺少配乐的谱面后回到曲库，提示遮住键盘选中的难度，点按提示还会打开下方谱面。按 [D519](../decisions/501-600.md#d519) 调整[提示布局](../../apps/client/src/desktop/ui.rs)和[指针处理](../../apps/client/src/desktop/window.rs)。[回归测试](../../apps/client/src/desktop/window/tests.rs)覆盖遍历难度、鼠标与触摸关闭提示、按下到松开之间重绘。
 - Linux X11 软件 OpenGL 实窗分别用简体中文和英文导入无配乐的本地 simai，收藏并重启。键盘搜索、打开、退出后，提示移到上方，Master 仍可读。点击提示后按回车能再次打开。再返回并清除焦点，第一次点底部提示只关闭它，第二次点同一位置打开谱面。
 
+### 网页缩放与临时提示
+
+- 在 Chromium 156 原生窗口用浏览器快捷键调整缩放，内容区从 800 × 700 变为 320 × 280。简体中文与英文分别测试 100%、110%、125%、150%、175%、200% 和 250%。修复前循环提示遮住播放键，控件中心仍能命中。按 [D520](../decisions/501-600.md#d520) 改动后，两套语言逐项用 Tab 检查可见控件，均未发现提示遮挡或越界。另试空格播放和暂停、向右步进、切换视图和时间轴缩放。
+- [布局检查](../../apps/client/tests/layout.mjs)保留长提示，同时检查提示可见、文字完整、播放栏无遮挡和原有按钮命中。Canvas 2D 启动消息可能在巡检中途到期，已补查其后的提示可见性。Chromium 的 WebGL 2 与 Canvas 2D 分别通过中英文共 544 组。
+- 首版实现观察了提示自身的尺寸，320 × 280 下换行触发 `ResizeObserver` 循环错误。改为观察预览区、按钮和提示的显隐，复查各档缩放均无窗口错误。
+- [离线浏览器检查](../../apps/client/tests/browser_check.py)在 Chromium、Firefox、WebKit 中均通过。实测设置循环 A 点、切换焦点、触摸或鼠标关闭、用键盘取消 A、缩放时间轴、后退到原难度并关闭提示，焦点留在原处。
+
 ### Linux 文件对话框
 
 2026-12-26 在 Debian 13 用[解包后的播放器](#桌面归档)检查完整备份、增量和恢复。用 Xvfb、Mesa OpenGL、独立 D-Bus 会话及 GTK 文件选择门户。窗口为 1,180 × 720，英文界面，写入两个独立临时资料目录。通过窗口输入操作系统对话框，文件名包含空格。
@@ -947,6 +954,8 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 `3dd08a8` 的[离线互导检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51966787238)六项首次运行均通过。WebAssembly 任务首次纳入三种浏览器的原生 ZIP 离线恢复、增量及完整下载回读。
 
 `a5f4971` 的[键盘恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51968406453)六项均通过，包含桌面恢复焦点与 Chromium、Firefox、WebKit 的窄屏键盘和触摸恢复检查。
+
+`0fdaf47` 的[曲库导航检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51970876870)六项均通过，覆盖两端键盘返回、桌面提示点按和三种浏览器离线回归。
 
 ## 待验证范围
 
