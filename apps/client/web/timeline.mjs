@@ -1,4 +1,4 @@
-import { $, format } from "./ui.mjs";
+import { $, format, updateText } from "./ui.mjs";
 
 export const ZOOM_LEVELS = [1, 2, 4, 8, 16];
 
@@ -86,6 +86,9 @@ export class Timeline {
         this.#zoom = 1;
         this.#start = info.start;
         this.#end = info.end;
+        // Native keyboard input is clamped by the browser before the input
+        // event reaches us. The previous viewport must not survive until draw.
+        this.#readout(info.start);
         $("zoom").setAttribute("aria-pressed", "false");
     }
 
@@ -97,6 +100,7 @@ export class Timeline {
         const next = ZOOM_LEVELS.indexOf(this.#zoom) + 1;
         this.#zoom = scale ?? ZOOM_LEVELS[next] ?? ZOOM_LEVELS[0];
         this.#center(at);
+        this.#readout(at);
         $("zoom").setAttribute("aria-pressed", String(this.#zoom !== 1));
         return this.#zoom;
     }
@@ -108,27 +112,32 @@ export class Timeline {
         this.#end = this.#start + span;
     }
 
-    render(state) {
+    #readout(seconds) {
+        const elapsed = format(seconds, true);
+        const range = $("seek");
+        if (!this.dragging) {
+            if (seconds < this.#start || seconds > this.#end) this.#center(seconds);
+            if (Number(range.min) !== this.#start) range.min = this.#start;
+            if (Number(range.max) !== this.#end) range.max = this.#end;
+            range.value = seconds;
+            if (range.getAttribute("aria-valuetext") !== elapsed) range.setAttribute("aria-valuetext", elapsed);
+        }
+        updateText($("elapsed"), elapsed);
+        updateText($("duration"), format(this.info.end, true));
+    }
+
+    render(state, visible = true) {
         const info = this.info;
         const seconds = state.at;
-        const range = $("seek");
+        // Read layout before changing the range or its neighboring time labels.
+        const canvas = this.#canvas;
+        const width = visible ? canvas.clientWidth : 0;
+        const height = visible ? canvas.clientHeight : 0;
         if (state.end !== info.end) {
             info.end = state.end;
             this.#center(seconds);
         }
-        if (!this.dragging) {
-            if (seconds < this.#start || seconds > this.#end) this.#center(seconds);
-            range.min = this.#start;
-            range.max = this.#end;
-            range.value = seconds;
-            range.setAttribute("aria-valuetext", format(seconds, true));
-        }
-        $("elapsed").textContent = format(seconds, true);
-        $("duration").textContent = format(info.end, true);
-
-        const canvas = this.#canvas;
-        const width = canvas.clientWidth;
-        const height = canvas.clientHeight;
+        this.#readout(seconds);
         if (!width || !height) return;
         const scale = Math.min(devicePixelRatio || 1, 2);
         const ctx = canvas.getContext("2d");

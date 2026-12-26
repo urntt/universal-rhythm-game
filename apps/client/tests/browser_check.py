@@ -1,6 +1,7 @@
 """Exercise a clean install, emulated touch and a cold offline restart in a real browser engine."""
 
 import argparse
+import json
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -105,7 +106,8 @@ def touch(page: Page, chromium: bool):
             const range = document.getElementById("seek");
             const music = document.getElementById("music");
             const expected = Number(range.min) + ratio * (range.max - range.min);
-            return Math.abs(range.valueAsNumber - expected) < 0.01
+            const [min, sec] = document.getElementById("elapsed").textContent.split(":").map(Number);
+            return Math.abs(range.valueAsNumber - expected) < 0.01 && Math.abs(min * 60 + sec - expected) < 0.01
                 && !music.seeking && Math.abs(music.currentTime - expected) < 0.01;
         }""", arg=ratio)
 
@@ -128,14 +130,31 @@ def touch(page: Page, chromium: bool):
         position(current)
     else:
         current = tap(0.375)
+    score = page.locator("#score")
+    page.wait_for_function("() => document.getElementById('score').textContent.endsWith('%')")
+    original = score.text_content()
     page.locator("#lines").tap()
     page.locator("#mapped").wait_for()
     position(current)
+    page.wait_for_function(r"() => /^\d{7}$/.test(document.getElementById('score').textContent)")
     page.locator("#ring").tap()
     preview(page, "ring")
+    expect(score).to_have_text(original)
+    # A resize or a zoom redraw must not repeatedly announce an unchanged score via the output element.
+    score.evaluate("""node => {
+        window.scoreChanges = 0;
+        window.watchScore = new MutationObserver(() => window.scoreChanges++);
+        watchScore.observe(node, { childList: true, subtree: true, characterData: true });
+    }""")
     page.set_viewport_size({"width": 844, "height": 390})
     page.locator("#zoom").tap()
     page.wait_for_function("() => Number(document.getElementById('seek').min) > 0")
+    page.wait_for_function("""() => {
+        const canvas = document.querySelector("#graphics canvas");
+        return canvas.width > canvas.height;
+    }""")
+    assert page.evaluate("() => { watchScore.disconnect(); return scoreChanges; }") == 0
+    expect(score).to_have_text(original)
     box = seek.bounding_box()
     assert box
     y = box["y"] + box["height"] / 2
@@ -519,6 +538,37 @@ def missing_media(page: Page):
     print("Verified seeking, silent playback and pause without the previous song's media.")
 
 
+def line_labels(page: Page):
+    chart = json.loads((SAMPLES / "rpe" / "features" / "chart.json").read_bytes())
+    chart["META"]["name"] = "Line labels"
+    chart["judgeLineList"][0]["extended"] = {"textEvents": [
+        {"startTime": [beat, 0, 1], "endTime": [beat, 0, 1], "start": text, "end": text}
+        for beat, text in [(0, "A < B"), (4, "<b>Beat four</b>"), (8, "")]
+    ]}
+    page.locator("#files").set_input_files({
+        "name": "lines.json", "buffer": json.dumps(chart).encode(), "mimeType": "application/json",
+    })
+    expect(page.locator("#song")).to_have_text("Line labels")
+    page.locator("#loading").wait_for(state="hidden")
+    labels = page.locator("#labels")
+
+    def seek(at, value):
+        page.locator("#seek").evaluate("""(range, at) => {
+            range.value = at;
+            range.dispatchEvent(new Event("input"));
+        }""", at)
+        expect(labels).to_have_text(value)
+
+    seek(0.5, "A < B")
+    first = labels.locator("span").element_handle()
+    seek(2, "<b>Beat four</b>")
+    assert first.evaluate("node => node.isConnected && !node.childElementCount")
+    seek(3.5, "")
+    expect(labels.locator("span")).to_have_count(0)
+    seek(0.5, "A < B")
+    print("Verified plain text line labels, removal and reverse seeking.")
+
+
 def damaged_media(page: Page):
     files = page.locator("#files")
     files.set_input_files(SAMPLES / "rpe" / "features" / "chart.json")
@@ -678,6 +728,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             reopen_dialogs(page)
             convert(page, site / "samples" / "Unary.pez")
             missing_media(page)
+            line_labels(page)
             damaged_media(page)
             timing_links(page)
             remove_samples(page, url)

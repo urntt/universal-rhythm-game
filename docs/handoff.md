@@ -6,6 +6,7 @@
 
 - 目标见 [M3 验收标准](../VISION.md#m3-验收标准)，设计和验证计划见 [RFC 0004](rfcs/0004-player.md)。分批推送到 `feat/player` 并运行与 `main` 相同的 CI。该分支上的推送不触发发布工作流。
 - [网页安装与独立窗口](development/m3-review.md#网页安装与独立窗口)按 [D492](decisions/401-500.md#d492) 修复同一来源的安装标识冲突。Chromium 156 临时资料下通过双目录安装、关服断网启动与分别卸载。离线应用缓存按目录区分，浏览器同源数据仍可能共享。
+- [网页连续播放与换谱](development/m3-review.md#网页连续播放与换谱)按 [D493](decisions/401-500.md#d493) 分开合成背景，复用分数与判定线文本，跳过隐藏波形。换谱及缩放立即同步滑块，避免首帧前的定位沿用旧范围。
 - [M3 验收记录](development/m3-review.md)按范围记录测试结果和待验证环境。已接入独立音符流速、圆环路径索引及下落式画布筛选，附《Unary》帧数据基准测试。 圆环转下落式时按递增 ID 查找 Flick 目标，用区间最小值查找首个空闲的辅助判定线组。见[Flick 和演出判定线](development/m3-review.md#flick-和演出判定线)。
 - 两端共用 `urg_client::stage::Stage` 和 `urg_renderer::batch::Batch` 输出绘制实例，包含扇形分支、滑条星星、Hold、打击特效和模拟轨迹。已验证绘制列表的定位一致性。CI 已覆盖九项兼容目标和两种 URC 的[原生与网页绘制对照](development/m3-review.md#原生与网页绘制对照)，已修复箭头恰在折线顶点时的方向分歧，以及 Advanced 和 Expert 的直径滑条落在判定区边界时 Drag 时间相差一格的问题。
 - 判定线 Hold 的打击特效改为按序号定位，已复现并修复松手多闪一次的问题，覆盖极小倍率（[D462](decisions/401-500.md#d462)）。
@@ -148,13 +149,13 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对长时间播放与网页安装体验。** 优先对照桌面与网页的连续播放、变速、反复循环和音画进度，检查资源占用及异常恢复。补测安装后按需下载、更新与移动浏览器入口。
+**继续在 `feat/player` 核对长时间播放。** Chromium 软件合成下播放《Unary》整曲，音乐逐渐落后单调时钟，超过容差时会重新定位。先验证在媒体稳定前进时调整计时的方案，保留停滞、定位、跨圈与断开保护。再对照桌面与网页的变速、长时间循环、资源占用及异常恢复，继续验证安装后的按需下载、更新与移动浏览器入口。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
 `d8b485b` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51899714087) 六项通过，含 Linux 虚拟音频、macOS 和三种浏览器的离线测试。后续 `24fa17b` 在 WebKit 离线刷新时两次超时，另外五项通过。见[网页音乐恢复](development/m3-review.md#网页音乐恢复)。`5200c7d` [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342)的 WebKit 在断网重开首次导航时报告 `FetchEvent.respondWith` 读取失败，尚未进入音乐预览。单独重跑 WebAssembly 任务通过，六项均成功。已按 D482 在本机复现首页缺失的相同症状并补充离线恢复检查。`3ccad54` 的[循环和起播检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51905789992)与 `3661919` 的[离线检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51906923504)均为六项通过。`2134933` 的[视频检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51908668413)首次在 Firefox 读到错误帧，单独重跑网页任务后六项通过。本机用独立浏览器配置复现，见[首次视频定位](development/m3-review.md#首次视频定位)。`33b88c7` 的[修复验证](https://github.com/urntt/universal-rhythm-game/actions/runs/51911654367)六项首次运行均通过，包含三种引擎的离线检查和编号视频定位。
 
-`82fdd38` 的[提示音检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51912562974)有五项通过，macOS 排队约 15 分钟后取消，没有启动步骤和测试日志，整轮标为失败。下一轮用包含小屏和弹窗修复的分支提交继续核对。
+`82fdd38` 的[提示音检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51912562974)有五项通过，macOS 排队约 15 分钟后取消，没有启动步骤和测试日志，整轮标为失败。`ce711a1` 的[小屏和弹窗修复](https://github.com/urntt/universal-rhythm-game/actions/runs/51914349426)同样五项通过、macOS 排队约 15 分钟后取消，无步骤或日志。`df1e24f` 的[安装检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51916091698)已开始，保留完整平台矩阵。
 
 ### 其他跟进事项
 

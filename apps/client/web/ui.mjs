@@ -44,6 +44,16 @@ export function el(tag, text, className) {
     return node;
 }
 
+// For plain text readouts only. Preserve the text node and leave unchanged live regions alone.
+export function updateText(node, value) {
+    const text = String(value);
+    if (node.firstChild) {
+        if (node.firstChild.data !== text) node.firstChild.data = text;
+    } else if (text) {
+        node.textContent = text;
+    }
+}
+
 export function icon(node, name) {
     if (!icons[name]) throw Error("Unknown icon");
     const ns = "http://www.w3.org/2000/svg";

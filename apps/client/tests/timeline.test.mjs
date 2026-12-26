@@ -15,6 +15,7 @@ class Range extends EventTarget {
     releasePointerCapture(id) { assert.equal(this.captured, id); this.captured = undefined; }
     focus() { this.focused = true; }
     setAttribute(key, value) { this.attributes.set(key, value); }
+    getAttribute(key) { return this.attributes.get(key); }
 
     pointer(type, fraction, pointerId = 1, overrides) {
         const event = Object.assign(new Event(type, { cancelable: true }), {
@@ -25,10 +26,10 @@ class Range extends EventTarget {
     }
 }
 
-function setup() {
+function setup(canvas = { clientWidth: 0 }) {
     const range = new Range();
     const zoom = new Range();
-    const nodes = { seek: range, zoom, wave: { querySelector: () => ({ clientWidth: 0 }) }, elapsed: {}, duration: {} };
+    const nodes = { seek: range, zoom, wave: { querySelector: () => canvas }, elapsed: {}, duration: {} };
     globalThis.document = Object.assign(new EventTarget(), { getElementById: (id) => nodes[id] });
     globalThis.window = new EventTarget();
     const seeks = [];
@@ -38,6 +39,61 @@ function setup() {
     timeline.render({ at: 0, end: 156 });
     return { range, seeks, timeline };
 }
+
+test("paused redraws preserve timeline readings without repeating slider announcements", () => {
+    const { timeline, range } = setup();
+    let changes = 0;
+    const set = range.setAttribute.bind(range);
+    range.setAttribute = (key, value) => {
+        changes++;
+        set(key, value);
+    };
+    timeline.render({ at: 0, end: 156 });
+    timeline.render({ at: 0.002, end: 156 });
+    assert.equal(changes, 0);
+    assert.equal(range.value, 0.002);
+    timeline.render({ at: 0.009, end: 156 });
+    assert.equal(changes, 1);
+    assert.equal(range.getAttribute("aria-valuetext"), "0:00.01");
+});
+
+test("zoom and chart replacement set the keyboard range before another frame can arrive", () => {
+    const { timeline, range } = setup();
+    timeline.zoom(76, 8);
+    assert.deepEqual([range.min, range.value, range.max], [66, 76, 86]);
+    timeline.set({ start: -0.5, end: 8.62 });
+    assert.deepEqual([range.min, range.value, range.max], [-0.5, -0.5, 8.62]);
+    assert.equal(range.getAttribute("aria-valuetext"), "−0:00.50");
+});
+
+test("a hidden waveform follows the latest time without measuring or drawing its canvas", () => {
+    let reads = 0;
+    const cursors = [];
+    let width = 0;
+    const { timeline, range } = setup({
+        get clientWidth() { ++reads; return width; },
+        clientHeight: 40,
+        getContext() {
+            return {
+                setTransform() {}, clearRect() {}, fillRect() {}, beginPath() {}, fill() {},
+                arc(x) { cursors.push(x); },
+            };
+        },
+    });
+    width = 160;
+    globalThis.devicePixelRatio = 1;
+    document.documentElement = { classList: { contains: () => false } };
+    timeline.info.bars = [8];
+    timeline.info.density = [1, 2];
+    timeline.info.bucket = 80;
+    for (const at of [10, 20, 30]) timeline.render({ at, end: 156 }, false);
+    assert.equal(range.value, 30);
+    assert.equal(range.getAttribute("aria-valuetext"), "0:30.00");
+    assert.equal(reads, 1);
+    assert.deepEqual(cursors, []);
+    timeline.render({ at: 30, end: 156 });
+    assert.deepEqual(cursors, [34]);
+});
 
 test("hits and drags use the full waveform including the pre-roll and zoomed endpoints", () => {
     const { range, seeks, timeline } = setup();

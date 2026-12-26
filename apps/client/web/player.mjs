@@ -4,7 +4,7 @@ import { createPainter } from "./draw.mjs";
 import { Mixer } from "./media.mjs";
 import { Timeline } from "./timeline.mjs";
 import { outputOffset } from "./offsets.mjs";
-import { $, el, icon, notice, report, t, timerDelay, tip } from "./ui.mjs";
+import { $, el, icon, notice, report, t, timerDelay, tip, updateText } from "./ui.mjs";
 
 const INITIAL = { playing: false, position: 0, at: 0, rate: 1, scroll: 1, auto: true };
 // Keep sub-frame loops from starving the UI. A late wake gets the current lap from Rust.
@@ -115,6 +115,7 @@ export class Player {
                 await this.control(key, Number(this.prefs[key]));
             }
             if (Number.isFinite(at)) await this.control("seek", at);
+            this.timeline.render(this.state, false);
             this.details();
             await this.onopen?.();
             logEvent("loaded");
@@ -308,6 +309,7 @@ export class Player {
     controls() {
         const state = this.state;
         const symbol = state.playing ? "pause" : "play";
+        $("backdrop").classList.toggle("playing", state.playing);
         if ($("play").dataset.icon !== symbol) icon($("play"), symbol);
         tip($("play"), state.playing ? t("暂停 空格", "Pause Space") : t("播放 空格", "Play Space"));
         $("autoFlag").hidden = !state.auto;
@@ -319,6 +321,7 @@ export class Player {
 
     reveal() {
         clearTimeout(this.#timer);
+        if ($("player").classList.contains("quiet")) this.invalidate();
         $("player").classList.remove("quiet");
         if (this.state.playing && this.prefs.hide && !$("panel").open) {
             this.#timer = setTimeout(() => {
@@ -368,8 +371,9 @@ export class Player {
                 this.#watchClock(hud, now);
             }
             this.mixer.cues(hud, this.info.sounds, this.mixer.time - now);
-            this.timeline.render(hud);
-            this.#hud(hud, size);
+            const scale = hud.labels.length ? $("labels").clientWidth / size[0] : 1;
+            this.timeline.render(hud, !$("player").classList.contains("quiet"));
+            this.#hud(hud, size, scale);
         } catch (error) {
             if (revision !== this.#revision) return;
             this.#cancelPendingSync();
@@ -385,44 +389,43 @@ export class Player {
         }
     }
 
-    #hud(hud, [width, height]) {
+    #hud(hud, [width, height], scale) {
         $("result").hidden = hud.score == null;
         $("streak").hidden = !hud.combo;
         const ring = this.info.field === "ring";
         if (hud.score != null) {
-            $("combo").textContent = hud.combo;
-            $("score").textContent = ring ? hud.score.toFixed(4) : String(hud.score).padStart(7, "0");
-            if (ring) $("score").append(el("span", "%"));
-            $("grade").textContent = ring ? "CRITICAL PERFECT" : "PERFECT";
+            updateText($("combo"), hud.combo);
+            updateText($("scoreValue"), ring ? hud.score.toFixed(4) : String(hud.score).padStart(7, "0"));
+            updateText($("scoreUnit"), ring ? "%" : "");
+            updateText($("grade"), ring ? "CRITICAL PERFECT" : "PERFECT");
             $("grade").style.opacity = hud.last == null ? 0 : Math.min(1, 2 - (hud.visual - hud.last) / hud.rate * 4);
         }
         const tempo = this.info.tempo.findLast(([at]) => at <= hud.at) || this.info.tempo[0];
-        $("tempo").textContent = tempo ? Number(tempo[1].toFixed(2)) + " BPM" : "";
-        $("location").textContent = t("小节 ", "Bar ") + (hud.measure + 1) + " · " + (Math.floor(hud.beat) + 1);
+        updateText($("tempo"), tempo ? Number(tempo[1].toFixed(2)) + " BPM" : "");
+        updateText($("location"), t("小节 ", "Bar ") + (hud.measure + 1) + " · " + (Math.floor(hud.beat) + 1));
         if (this.prefs.monitor) {
             const times = this.#stats;
             const fps = Math.round(1000 * (times.length - 1) / (times.at(-1) - times[0])) || 0;
-            $("performance").textContent = this.backend + " · " + (hud.playing ? fps + " FPS" : t("暂停", "Paused"));
+            updateText($("performance"), this.backend + " · " + (hud.playing ? fps + " FPS" : t("暂停", "Paused")));
         }
         if (hud.truncated && !this.#hasTruncated) {
             this.#hasTruncated = true;
             notice(t("这一帧的图形过多，已省略部分图形", "Frame limit reached. Some shapes were omitted."));
         }
         const layer = $("labels");
-        if (hud.labels.length || layer.childElementCount) {
-            const scale = layer.clientWidth / width;
-            layer.replaceChildren(...hud.labels.map((label) => {
-                const span = el("span", label.text);
-                Object.assign(span.style, {
-                    left: label.x / width * 100 + "%",
-                    top: label.y / height * 100 + "%",
-                    fontSize: label.size * scale + "px",
-                    color: "rgb(" + label.color.join(",") + ")",
-                    opacity: label.opacity,
-                    transform: "translate(-50%, -50%) rotate(" + label.angle + "deg) scale(" + label.scale + ")",
-                });
-                return span;
-            }));
+        while (layer.childElementCount > hud.labels.length) layer.lastElementChild.remove();
+        for (let i = 0; i < hud.labels.length; i++) {
+            const label = hud.labels[i];
+            const span = layer.children[i] ?? layer.appendChild(el("span"));
+            updateText(span, label.text);
+            Object.assign(span.style, {
+                left: label.x / width * 100 + "%",
+                top: label.y / height * 100 + "%",
+                fontSize: label.size * scale + "px",
+                color: "rgb(" + label.color.join(",") + ")",
+                opacity: label.opacity,
+                transform: "translate(-50%, -50%) rotate(" + label.angle + "deg) scale(" + label.scale + ")",
+            });
         }
     }
 }
