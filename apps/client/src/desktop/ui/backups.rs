@@ -272,7 +272,14 @@ fn backup_status(model: &Model) -> (&str, bool) {
     }
     if state.confirming {
         return (
-            model.t("确认合并所选内容？按 Esc 取消。", "Merge selected data? Esc cancels."),
+            if state.summary.repairs > 0 {
+                model.t(
+                    "确认合并并修复原件？将保留损坏副本。",
+                    "Merge and repair? Damaged copies will be kept.",
+                )
+            } else {
+                model.t("确认合并所选内容？按 Esc 取消。", "Merge selected data? Esc cancels.")
+            },
             true,
         );
     }
@@ -376,6 +383,16 @@ fn backup_summary(model: &Model) -> Vec<(String, bool)> {
                 model.t("恢复后将使用备份中的设置", "Restore overwrites local preferences.")
             }
             .to_owned(),
+            true,
+        ));
+    }
+    if s.repairs > 0 {
+        lines.push((
+            format!(
+                "{}   ·   {}",
+                model.count(s.repairs, "个损坏文件", "damaged file", "damaged files"),
+                model.t("修复并保留旧副本", "Repair and keep old copies")
+            ),
             true,
         ));
     }

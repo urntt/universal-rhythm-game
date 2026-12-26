@@ -65,6 +65,7 @@
 - [桌面归档](development/m3-review.md#桌面归档)已在 Debian 13 复核来源、锁文件、自检和离屏快照。[Linux 文件对话框](development/m3-review.md#linux-文件对话框)已通过 GTK 门户验证读取、保存、增量、多选、取消、确认恢复和重启后再导出。无门户时已用 Zenity 保存和读取完整包。两端的恢复预览均以谱包计待补原件，桌面端另修正了备份、转换和音频设置的英文单复数。
 - [已有谱包缺件](development/m3-review.md#已有谱包缺件)按 [D513](decisions/501-600.md#d513) 核对当前可用文件，修正匹配记录漏报缺件、不能重选文件的问题。预览后补回的原件也会使预览失效。三种浏览器的持久资料目录各通过 79 项存储检查。
 - [WebKit 临时会话](development/m3-review.md#webkit-临时会话)按 [D514](decisions/501-600.md#d514) 处理 IndexedDB 拒绝 Blob 的情况。三种浏览器各用三种存储环境通过 86 项检查，包含拒绝写入和并发修复。
+- [桌面原件修复](development/m3-review.md#桌面原件修复)按 [D515](decisions/501-600.md#d515) 预告可修复的损坏文件数。确认恢复原件后保留损坏副本，复查时发现文件内容变化则要求重新预览。仅恢复曲库和日常收藏都不替换损坏文件。
 - `urg-tests` 的文档、样谱与 Schema 从运行时工作副本读取。修复了共用 Cargo 缓存时误查另一副本的问题，已用原错误复现中英文手册章节错位。
 - 桌面和网页从同一份 [options.json](../apps/client/web/options.json) 读取倍率、帧率、偏移与选谱限制，浏览器切换到不可选的旧值时恢复默认选项。
 - [音画校准](development/m3-review.md#音画校准)的双轮计算、原生混音和 WebAssembly 绑定已通过模拟时序测试，已接入[桌面校准页](user-guide.md#桌面音画校准)和网页端的“音量和同步”。两端允许手动切换全局和四种本机输出方案，校准只在主动采用时写入当前方案。离线备份保留全局校正，不迁移输出方案和端点参数。单谱面画面校正按谱包和难度独立保存，清除最近记录仍保留。两端完整及增量备份已互读，合并时本机非零值优先。
@@ -171,11 +172,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对离线备份和桌面音频。** 先验证桌面备份能否安全修复同长度损坏的原件。音频侧用临时测试程序记录设备报告欠载时的队列长度和回调间隔。另需复查[网页循环](development/m3-review.md#网页画布尺寸与循环边界)中视图和画布尺寸切换重叠时的延迟。
+**继续在 `feat/player` 核对离线备份和桌面音频。** 音频侧用临时测试程序记录设备报告欠载时的队列长度和回调间隔，补齐关闭绘制的对照组。另需复查[网页循环](development/m3-review.md#网页画布尺寸与循环边界)中视图和画布尺寸切换重叠时的延迟。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)包括历史浏览器问题、修复复查和运行器不足的记录。连续定位和触控切换的修复在 `58214d0` 六项通过。`71f034e` 的[合并覆盖率检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515)五项通过，macOS 首次运行和单独重试均因托管 arm64 运行器容量不足取消。 `20f06eb` 的[后续六项检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51958525347)均通过。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)包括历史浏览器问题、修复复查和运行器不足的记录。连续定位和触控切换的修复在 `58214d0` 六项通过。`71f034e` 的[合并覆盖率检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515)五项通过，macOS 首次运行和单独重试均因托管 arm64 运行器容量不足取消。 `20f06eb` 的[后续六项检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51958525347)均通过。 `018198c` 的[备份预览检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51960197860)五项通过，macOS 两次都因托管运行器不足取消。
 
 ### 其他跟进事项
 

@@ -204,6 +204,149 @@ fn an_existing_index_cannot_prove_that_originals_are_still_present() -> Result<(
 }
 
 #[test]
+fn only_a_confirmed_restore_can_replace_and_preserve_a_damaged_original() -> Result<()> {
+    for truncated in [false, true] {
+        let root = tempdir()?;
+        let (mut model, zip) = full(root.path())?;
+        let store = model.library.backend().context("store")?;
+        let entries = store.load()?;
+        let file = &entries[0].package.files[0];
+        let dir = root.path().join("from/originals");
+        let path = dir.join(&file.hash);
+        let saved = std::fs::read(&path)?;
+        let mut damaged = saved.clone();
+        damaged[0] ^= 1;
+        if truncated {
+            damaged.truncate(3);
+        }
+        std::fs::write(&path, &damaged)?;
+        assert!(store.reopen(&entries[0]).is_err());
+        run(&mut model, Task::Inspect, &[&zip])?;
+        assert_eq!(model.backups.summary.missing, 0);
+        assert_eq!(model.backups.summary.repairs, 1);
+        let mut ui = Ui::default();
+        ui.render(&mut model, [1280.0, 800.0])?;
+        assert!(
+            ui.scene
+                .words
+                .iter()
+                .any(|s| s.value == "1 damaged file · Repair and keep old copies")
+        );
+        command(&mut model, Command::Arm)?;
+        ui.render(&mut model, [1280.0, 800.0])?;
+        assert!(
+            ui.scene
+                .words
+                .iter()
+                .any(|s| s.value == "Merge and repair? Damaged copies will be kept.")
+        );
+        command(&mut model, Command::Cancel)?;
+        assert_eq!(std::fs::read(&path)?, damaged);
+        assert_eq!(dir.read_dir()?.count(), 1);
+        command(&mut model, Command::Originals)?;
+        assert_eq!(model.backups.summary.missing, 1);
+        assert_eq!(model.backups.summary.repairs, 0);
+        restore(&mut model)?;
+        assert!(!store.load()?[0].managed);
+        assert_eq!(std::fs::read(&path)?, damaged);
+        assert_eq!(dir.read_dir()?.count(), 1);
+
+        run(&mut model, Task::Inspect, &[&zip])?;
+        command(&mut model, Command::Library)?;
+        restore(&mut model)?;
+        assert_eq!(
+            model.backups.success.as_deref(),
+            Some("Restore complete · 1 damaged copy kept")
+        );
+        assert_eq!(store.load()?, entries);
+        assert_eq!(store.reopen(&entries[0])?.package()?, entries[0].package);
+        assert_eq!(std::fs::read(&path)?, saved);
+        assert_eq!(dir.read_dir()?.count(), 2);
+        let kept = dir
+            .read_dir()?
+            .collect::<std::io::Result<Vec<_>>>()?
+            .into_iter()
+            .find(|item| item.file_name().to_string_lossy().starts_with("damaged-"))
+            .context("missing damaged copy")?;
+        assert_eq!(std::fs::read(kept.path().join(&file.hash))?, damaged);
+    }
+    Ok(())
+}
+
+#[test]
+fn originals_only_backup_checks_damage_again_before_publishing() -> Result<()> {
+    let root = tempdir()?;
+    let (mut model, _) = full(root.path())?;
+    command(&mut model, Command::Library)?;
+    command(&mut model, Command::Settings)?;
+    let zip = root.path().join("originals.zip");
+    run(&mut model, Task::Export, &[&zip])?;
+    let store = model.library.backend().context("store")?;
+    let entries = store.load()?;
+    let dir = root.path().join("from/originals");
+    let path = dir.join(&entries[0].package.files[0].hash);
+    let saved = std::fs::read(&path)?;
+    for changed in [b"new".as_slice(), saved.as_slice()] {
+        std::fs::write(&path, b"old")?;
+        run(&mut model, Task::Inspect, &[&zip])?;
+        assert!(!model.backups.available().library);
+        assert_eq!(model.backups.summary.repairs, 1);
+        command(&mut model, Command::Arm)?;
+        std::fs::write(&path, changed)?;
+        command(&mut model, Command::Apply)?;
+        drain(&mut model);
+        assert!(model.backups.error.is_some());
+        assert_eq!(std::fs::read(&path)?, changed);
+        assert_eq!(dir.read_dir()?.count(), 1);
+        assert_eq!(store.load()?, entries);
+    }
+    std::fs::write(&path, b"old")?;
+    run(&mut model, Task::Inspect, &[&zip])?;
+    restore(&mut model)?;
+    assert_eq!(std::fs::read(&path)?, saved);
+    assert_eq!(dir.read_dir()?.count(), 2);
+    Ok(())
+}
+
+#[test]
+fn an_unreadable_or_non_regular_original_does_not_authorize_replacement() -> Result<()> {
+    let root = tempdir()?;
+    let (mut model, zip) = full(root.path())?;
+    let store = model.library.backend().context("store")?;
+    let entries = store.load()?;
+    let dir = root.path().join("from/originals");
+    let path = dir.join(&entries[0].package.files[0].hash);
+    std::fs::remove_file(&path)?;
+    let mut reject = || -> Result<()> {
+        model.start_backup(Task::Inspect, vec![zip.clone()])?;
+        drain(&mut model);
+        assert_eq!(
+            model.backups.error.as_deref(),
+            Some("Check local originals and read permissions.")
+        );
+        assert_eq!(model.backups.depth(), 0);
+        assert_eq!(store.load()?, entries);
+        assert_eq!(dir.read_dir()?.count(), 1);
+        Ok(())
+    };
+    #[cfg(unix)]
+    {
+        let source = root.path().join("maidata.txt");
+        std::os::unix::fs::symlink(&source, &path)?;
+        reject()?;
+        assert_eq!(std::fs::read_link(&path)?, source);
+        std::fs::remove_file(&path)?;
+        std::fs::File::create(&path)?.set_len(urg_client::choices::CHOICES.max_open_bytes() + 1)?;
+        reject()?;
+        std::fs::remove_file(&path)?;
+    }
+    std::fs::create_dir(&path)?;
+    reject()?;
+    assert!(path.is_dir());
+    Ok(())
+}
+
+#[test]
 fn a_returned_original_invalidates_a_preview_that_would_require_reselection() -> Result<()> {
     let root = tempdir()?;
     let (mut model, zip) = full(root.path())?;

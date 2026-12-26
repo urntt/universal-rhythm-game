@@ -470,6 +470,13 @@ Firefox 的中位数略晚，第一版没有取整余量时为 9.5 毫秒。WebK
 - [存储测试](../../apps/client/tests/storage.mjs)在真实数据库中只拦截一份测试原件的写入。改动前 Chromium 在第 61 项之后因模拟的 `DataCloneError` 失败。按 [D514](../decisions/501-600.md#d514) 改用二进制副本重试，核对所选字节区间和写入标识。等待复制期间模拟另一写入者修复原件，旧请求不会替换新映射。额度和权限错误均只尝试一次。
 - 用 Chromium 156、Firefox 153、WebKit 26.5 分别检查临时上下文、新建的持久目录和禁用 OPFS 的临时上下文。九组各通过 86 项，包括旧版收藏迁移、原件回读、完整与增量恢复。WebKit 临时会话写入 `ArrayBuffer`，仍须在关闭会话前导出需要保留的数据。 [离线检查](../../apps/client/tests/browser_check.py)已固定覆盖三个引擎的持久目录与 WebKit 额外的临时会话，随后各自验证关服重开、播放、转换与缺件恢复。
 
+### 桌面原件修复
+
+2026-12-26 在 Debian 13 用真实 SQLite、临时数据目录和播放器导出的完整 ZIP 复现。翻转本机已收藏 `maidata.txt` 的首字节，保留备份原样。改动前，[桌面恢复测试](../../apps/client/src/desktop/backups/tests.rs)在读取备份时收到提示 `Check the full backup and all increments.`。这是本机原件与索引不符，备份链本身仍然完整。
+- 按 [D515](../decisions/501-600.md#d515) 对同长度损坏和截断分别验证。先查看可修复数量，取消确认，检查原处字节和目录不变。再仅恢复曲库，显示 1 个谱包待补原件。最后只选原件，核对收藏、书签和重开后的字节。原有损坏内容仍能从单独保留的子目录读回。
+- 仅含原件的 ZIP 同样能预告并完成修复。预览后将损坏内容换成另一份同长度文件或有效文件，均中止恢复。[曲库测试](../../apps/client/src/desktop/library/tests.rs)在文件已暂存后改动最后一份损坏副本，三份原件均留在原处。收藏、目录、符号链接和超限文件分别核对拒绝替换。
+- 用下述 GTK 门户流程恢复《Unary》ADX 与书签并再次导出。退出播放器，在临时数据目录翻转保留原件中的一个字节。重新启动，读入前次导出的 ZIP，核对显示 1 个损坏文件，确认页提示将保留损坏副本。按 Esc 取消时原件未变。再确认恢复，新文件与内置 ADX 完全相同，唯一的 `damaged-` 子目录中保留了改动后的字节。重启再导出的 ZIP 包含收藏和书签，原件正确，也没有带入损坏副本。
+
 ### Linux 文件对话框
 
 2026-12-26 在 Debian 13 用[解包后的播放器](#桌面归档)检查完整备份、增量和恢复。用 Xvfb、Mesa OpenGL、独立 D-Bus 会话及 GTK 文件选择门户。窗口为 1,180 × 720，英文界面，写入两个独立临时资料目录。通过窗口输入操作系统对话框，文件名包含空格。
@@ -877,6 +884,8 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 `71f034e` 的[合并覆盖率检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515)有五项通过，包含三种浏览器的离线检查。macOS [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515/job/160635280863)和[单独重试](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515/job/160640617866)均因托管 arm64 运行器容量不足取消，未执行构建或测试。
 
 `20f06eb` 的[网页画布检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51958525347)六项首次运行均通过，包括 macOS 以及三种浏览器的离线与视频检查。
+
+`018198c` 的[备份预览检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51960197860)五项通过，macOS 任务在首次运行和单独重试时都未取得托管 arm64 运行器，排队后取消。
 
 ## 待验证范围
 

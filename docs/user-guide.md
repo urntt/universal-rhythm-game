@@ -95,6 +95,7 @@
 2. 点“读取备份”，一次选中完整包和该次恢复所需的所有后续增量包，顺序不限。缺包或出现分支时请重新选择同一条链。要继续备份，选择这次有变动的类别，点“保存增量”。增量依赖以前的包，不能单独恢复。需要增加完整包中没有的类别时，请新建完整备份。
 3. 恢复前核对新增和已有谱包数、新增书签和本谱校正数。待补原件按谱包计数，一个谱包可能缺少多个文件。选中原件后还会显示备份中的文件数和总大小。重复谱包会合并收藏和书签，保留本机的访问记录、已选难度和已有标签，同位置的空白标签用备份补齐。本谱校正随曲库恢复，只补入本机尚未设值的难度。设置默认不勾选，勾选后会替换通用偏好和全局偏移，保留本机校正方案及各输出的独立值。点“恢复”后再点“确认恢复”，或按 `Esc` 取消。
 4. 曲库与原件可以分两次恢复。若备份里记录为已保存的谱包仍缺文件，确认后该条目会显示“需重选文件”，即使它原先已在本机曲库中。可重新选择相同文件，或再从包含原件的备份恢复。文件或曲库在预览后发生变化时请重新读取。若提示曲库已合并但设置未保存，请先处理设置冲突，然后单独恢复设置。
+5. 本机保存的原件已损坏时，读取含这些原件的备份，勾选“谱包原件”并核对可修复的文件数。确认后，播放器将损坏的副本移到数据目录中 `originals/damaged-` 开头的子目录，再放入核验过的文件。只恢复曲库或取消确认都会保留原处的损坏文件。若本机文件不可读、超出大小限制或为链接，请先检查数据目录和权限。
 
 ### 桌面转换页
 
@@ -944,6 +945,7 @@ If the main thread panics or a window or rendering failure stops the player, the
 2. Choose Inspect backup and select the full archive and all increments up to the desired point together, in any order. If a link is missing or the history forks, select one complete chain. To continue backing up, select the categories changed on this device and choose Increment. Keep the earlier files. Each increment depends on them. To add a category missing from the full archive, start a new full backup.
 3. Review the new and existing packages, new bookmarks and chart offsets. The missing originals count is per package. One package may need several files. Select Originals to see the number and total size of the files in the backup. For matches, the player combines favorites and bookmarks and keeps local names, visits and difficulty choices. A matching bookmark with a blank label takes the name from the backup. Library restore fills chart offsets only on difficulties with no local value. Preferences start unchecked. Restoring them replaces general preferences and the global offset. The local profile selection and individual output overrides are preserved. Choose Restore, then Confirm restore, or press `Esc` to cancel.
 4. You can restore the index and originals separately. If a package recorded as saved in the backup still lacks files, confirming the restore marks it as Reselect, even if the package was already in your library. Select the same files again or restore them from a backup. Inspect again if the files or library change after preview. If the library merged but settings could not be saved, resolve the conflict first, then restore preferences alone.
+5. To repair damaged local originals, inspect a backup containing those files, select Originals and check the damaged file count. On confirmation the player moves each damaged copy into a folder named `damaged-…` under `originals` in your data folder and installs a verified file. Restoring only the library or cancelling leaves damaged files in place. If a local file is unreadable, over the size limit or a link, check your data folder and permissions first.
 
 ### Desktop conversion page
 

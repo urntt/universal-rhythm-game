@@ -9,9 +9,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use tempfile::{NamedTempFile, TempPath};
+use tempfile::{Builder, NamedTempFile, TempPath};
 use urg_client::backup::{MAX_RECORD, Original, encode_entry};
+use urg_client::choices::CHOICES;
 use urg_library::local::{Entry, File, Package};
+use urg_urc::source::sha256_hex;
 use urg_wasm::Format;
 
 use crate::database::Schema;
@@ -33,6 +35,7 @@ pub(crate) struct Store {
 pub(crate) struct Staged {
     original: File,
     path: TempPath,
+    damaged: Option<Original>,
 }
 
 impl Store {
@@ -139,7 +142,7 @@ impl Store {
         for file in &entry.package.files {
             let bytes = files.get(file.name.as_str()).context("missing original")?;
             ensure!(file.matches(bytes), "original has changed");
-            if let Some(file) = self.stage(file, bytes)? {
+            if let Some(file) = self.stage(file, bytes, None)? {
                 staged.push(file);
             }
         }
@@ -151,10 +154,10 @@ impl Store {
         })
     }
 
-    fn stage(&self, file: &File, bytes: &[u8]) -> Result<Option<Staged>> {
+    fn stage(&self, file: &File, bytes: &[u8], damaged: Option<Original>) -> Result<Option<Staged>> {
         let dir = self.object_dir(true)?;
         let path = dir.join(&file.hash);
-        if path.try_exists()? {
+        if damaged.is_none() && path.try_exists()? {
             read_original(&dir, file)?;
             return Ok(None);
         }
@@ -165,6 +168,7 @@ impl Store {
         Ok(Some(Staged {
             original: file.clone(),
             path: temp.into_temp_path(),
+            damaged,
         }))
     }
 
@@ -173,8 +177,28 @@ impl Store {
             return Ok(());
         }
         let dir = self.object_dir(false)?;
-        for Staged { original, path } in staged {
-            if let Err(e) = path.persist_noclobber(dir.join(&original.hash)) {
+        for item in &staged {
+            if let Some(expected) = &item.damaged {
+                ensure!(
+                    self.inspect_file(&item.original)?.as_ref() == Some(expected),
+                    "damaged original changed since preview"
+                );
+            }
+        }
+        for Staged {
+            original,
+            path,
+            damaged,
+        } in staged
+        {
+            let destination = dir.join(&original.hash);
+            if damaged.is_some() {
+                // Keep the directory before moving anything. Even if publication or the database
+                // commit fails, dropping the staging files must never delete the displaced bytes.
+                let kept = Builder::new().prefix("damaged-").tempdir_in(&dir)?.keep();
+                fs::rename(&destination, kept.join(&original.hash))?;
+            }
+            if let Err(e) = path.persist_noclobber(destination) {
                 if e.error.kind() != std::io::ErrorKind::AlreadyExists {
                     return Err(e.error.into());
                 }
@@ -189,23 +213,40 @@ impl Store {
         read_bounded(&self.object_dir(false)?, &object_file(object)?)
     }
 
-    pub fn stage_object(&self, object: &Original, bytes: &[u8]) -> Result<Option<Staged>> {
+    pub fn stage_object(&self, object: &Original, bytes: &[u8], damaged: Option<Original>) -> Result<Option<Staged>> {
         let file = object_file(object)?;
         ensure!(file.matches(bytes), "backup original mismatch");
-        self.stage(&file, bytes)
+        ensure!(damaged.as_ref() != Some(object), "cannot replace an intact original");
+        self.stage(&file, bytes, damaged)
     }
 
-    pub fn available(&self, object: &Original) -> Result<bool> {
-        let file = object_file(object)?;
-        if !self.root.join(OBJECTS).try_exists()? {
-            return Ok(false);
-        }
-        let dir = self.object_dir(false)?;
-        if !dir.join(&file.hash).try_exists()? {
-            return Ok(false);
-        }
-        read_original(&dir, &file)?;
-        Ok(true)
+    pub fn inspect_object(&self, object: &Original) -> Result<Option<Original>> {
+        self.inspect_file(&object_file(object)?)
+    }
+
+    /// Only a readable, bounded regular file can be identified as damaged. A permission error
+    /// neither proves damage nor authorizes replacement.
+    fn inspect_file(&self, file: &File) -> Result<Option<Original>> {
+        let dir = self.root.join(OBJECTS);
+        let Some(folder) = metadata(&dir)? else {
+            return Ok(None);
+        };
+        ensure!(folder.is_dir(), "invalid originals directory");
+        let path = dir.join(&file.hash);
+        let Some(meta) = metadata(&path)? else {
+            return Ok(None);
+        };
+        let bytes = meta.len();
+        ensure!(
+            meta.is_file() && bytes <= CHOICES.max_open_bytes(),
+            "invalid stored original"
+        );
+        let contents = read_file(&path, bytes)?;
+        ensure!(contents.len() as u64 == bytes, "original size changed");
+        Ok(Some(Original {
+            hash: sha256_hex(&contents),
+            bytes,
+        }))
     }
 
     pub fn restore(&self, previous: &[Entry], entries: &[Entry], staged: Vec<Staged>) -> Result<()> {
@@ -295,6 +336,14 @@ fn object_file(object: &Original) -> Result<File> {
     })
 }
 
+fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+    match path.symlink_metadata() {
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn read_bounded(dir: &Path, file: &File) -> Result<Vec<u8>> {
     let path = dir.join(&file.hash);
     let metadata = path.symlink_metadata()?;
@@ -302,8 +351,12 @@ fn read_bounded(dir: &Path, file: &File) -> Result<Vec<u8>> {
         metadata.is_file() && metadata.len() == file.bytes,
         "unexpected original size"
     );
+    read_file(&path, file.bytes)
+}
+
+fn read_file(path: &Path, bytes: u64) -> Result<Vec<u8>> {
     let mut contents = Vec::new();
-    fs::File::open(path)?.take(file.bytes + 1).read_to_end(&mut contents)?;
+    fs::File::open(path)?.take(bytes + 1).read_to_end(&mut contents)?;
     Ok(contents)
 }
 

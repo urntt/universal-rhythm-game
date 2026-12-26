@@ -270,6 +270,10 @@ impl crate::model::Model {
                     }
                 } else {
                     match task {
+                        Task::Inspect if error.is::<io::UnreadableOriginal>() => self.t(
+                            "无法核对本机原件，请检查文件和读取权限",
+                            "Check local originals and read permissions.",
+                        ),
                         Task::Inspect => self.t(
                             "无法读取，请选择完整备份及全部后续增量",
                             "Check the full backup and all increments.",
@@ -323,6 +327,11 @@ impl crate::model::Model {
         let mut message = self.t("恢复完成", "Restore complete").to_owned();
         if restored.summary.missing > 0 {
             message = format!("{message} · {}", self.missing_originals(restored.summary.missing));
+        }
+        let repairs = restored.summary.repairs;
+        if repairs > 0 {
+            let kept = self.count(repairs, "份损坏副本已保留", "damaged copy kept", "damaged copies kept");
+            message = format!("{message} · {kept}");
         }
         Ok(message)
     }

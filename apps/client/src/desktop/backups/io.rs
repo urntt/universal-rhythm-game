@@ -15,6 +15,10 @@ use urg_storage::backup::Manifest;
 use crate::library::Store;
 use crate::model::Settings;
 
+#[derive(Debug, thiserror::Error)]
+#[error("could not inspect a local original")]
+pub(super) struct UnreadableOriginal;
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Summary {
     pub added: usize,
@@ -23,6 +27,7 @@ pub struct Summary {
     pub bookmarks: usize,
     pub offsets: usize,
     pub originals: usize,
+    pub repairs: usize,
     pub bytes: u64,
 }
 
@@ -33,7 +38,7 @@ pub(super) struct Review {
     pub current: Settings,
     pub snapshot: Snapshot,
     local: Vec<Entry>,
-    retained: Vec<Original>,
+    copies: BTreeMap<String, LocalCopy>,
     summaries: [Summary; 4],
 }
 
@@ -61,25 +66,48 @@ fn bytes(objects: &[Original]) -> Result<u64> {
     })
 }
 
+#[derive(PartialEq, Eq)]
+enum LocalCopy {
+    Missing,
+    Verified(Original),
+    Damaged(Original),
+}
+
+fn referenced(entries: &[Entry]) -> impl Iterator<Item = (&String, u64)> {
+    entries
+        .iter()
+        .filter(|entry| entry.managed)
+        .flat_map(|entry| &entry.package.files)
+        .map(|file| (&file.hash, file.bytes))
+}
+
 // An originals-only restore may install files without their index. Check only referenced digests.
-fn retained(snapshot: &Snapshot, store: &Store) -> Result<Vec<Original>> {
+fn inventory(snapshot: &Snapshot, store: &Store) -> Result<BTreeMap<String, LocalCopy>> {
     let mut candidates = BTreeMap::new();
-    for entry in snapshot.entries.iter().flatten().filter(|entry| entry.managed) {
-        for file in &entry.package.files {
-            candidates.insert(&file.hash, file.bytes);
+    let entries = snapshot.entries.as_deref().unwrap_or_default();
+    let files = snapshot.originals.iter().map(|file| (&file.hash, file.bytes));
+    for (hash, bytes) in referenced(entries).chain(files) {
+        if let Some(previous) = candidates.insert(hash, bytes) {
+            ensure!(previous == bytes, "inconsistent original size");
         }
     }
-    let mut retained = Vec::new();
+    let mut copies = BTreeMap::new();
     for (hash, bytes) in candidates {
         let object = Original {
             hash: hash.clone(),
             bytes,
         };
-        if store.available(&object)? {
-            retained.push(object);
-        }
+        let copy = match store.inspect_object(&object).context(UnreadableOriginal)? {
+            None => LocalCopy::Missing,
+            Some(actual) if actual.hash != object.hash => LocalCopy::Damaged(actual),
+            Some(actual) => {
+                ensure!(actual.bytes == bytes, "inconsistent original size");
+                LocalCopy::Verified(actual)
+            }
+        };
+        copies.insert(object.hash, copy);
     }
-    Ok(retained)
+    Ok(copies)
 }
 
 impl Review {
@@ -92,7 +120,7 @@ impl Review {
         } else {
             Vec::new()
         };
-        let retained = retained(&snapshot, store)?;
+        let copies = inventory(&snapshot, store)?;
         let mut review = Self {
             paths,
             manifests: chain.manifests().to_vec(),
@@ -100,7 +128,7 @@ impl Review {
             current,
             snapshot,
             local,
-            retained,
+            copies,
             summaries: [Summary::default(); 4],
         };
         // Checking a large index can be expensive. Cache each valid preview on the worker so
@@ -125,34 +153,42 @@ impl Review {
         } else {
             &[]
         };
-        let mut originals = if selected.library {
-            self.retained.clone()
-        } else {
-            Vec::new()
-        };
+        // Do not reconnect unrelated entries through files only listed in an unselected category.
+        let mut retained = BTreeMap::new();
+        for (hash, _) in referenced(entries) {
+            if let Some(LocalCopy::Verified(file)) = self.copies.get(hash) {
+                retained.insert(hash, file);
+            }
+        }
+        let mut originals: Vec<_> = retained.into_values().cloned().collect();
         if selected.originals {
             originals.extend_from_slice(&self.snapshot.originals);
         }
         Ok(merge(&self.local, entries, &originals)?)
     }
 
+    fn damaged(&self, object: &Original) -> Option<&Original> {
+        match self.copies.get(&object.hash) {
+            Some(LocalCopy::Damaged(actual)) => Some(actual),
+            _ => None,
+        }
+    }
+
     fn describe(&self, selected: Selection, result: &Merge) -> Result<Summary> {
+        let files = if selected.originals {
+            self.snapshot.originals.as_slice()
+        } else {
+            &[]
+        };
         Ok(Summary {
             added: result.added,
             matched: result.matched,
             missing: result.missing,
             bookmarks: result.bookmarks,
             offsets: result.offsets,
-            originals: if selected.originals {
-                self.snapshot.originals.len()
-            } else {
-                0
-            },
-            bytes: if selected.originals {
-                bytes(&self.snapshot.originals)?
-            } else {
-                0
-            },
+            originals: files.len(),
+            repairs: files.iter().filter(|file| self.damaged(file).is_some()).count(),
+            bytes: bytes(files)?,
         })
     }
 
@@ -184,16 +220,13 @@ impl Review {
         let entries = if selected.library || selected.originals {
             let candidate = self.candidate(selected)?;
             let mut staged = Vec::new();
-            if selected.library {
-                ensure!(
-                    retained(&snapshot, store)? == self.retained,
-                    "originals changed since preview"
-                );
+            for (hash, copy) in inventory(&snapshot, store)? {
+                ensure!(self.copies.get(&hash) == Some(&copy), "originals changed since preview");
             }
             // Do not publish any of the staged files until every selected content digest has matched.
             for object in &snapshot.originals {
                 let bytes = chain.original(&object.hash)?;
-                if let Some(item) = store.stage_object(object, &bytes)? {
+                if let Some(item) = store.stage_object(object, &bytes, self.damaged(object).cloned())? {
                     staged.push(item);
                 }
             }

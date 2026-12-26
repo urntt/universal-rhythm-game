@@ -1,9 +1,10 @@
 use super::store::Store;
 use crate::Sample;
 use crate::song::Input;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::sync::Arc;
 use tempfile::tempdir;
+use urg_client::backup::Original;
 use urg_library::local::Entry;
 use urg_playback::Bookmarks;
 
@@ -90,6 +91,39 @@ fn altered_originals_are_detected_and_never_overwritten() -> Result<()> {
     std::fs::remove_file(file)?;
     assert!(store.reopen(&saved).is_err());
     assert!(store.collect(&entry, &input)?.managed);
+    Ok(())
+}
+
+#[test]
+fn a_late_change_to_one_repair_keeps_every_original_in_place() -> Result<()> {
+    let root = tempdir()?;
+    let store = Store::new(root.path());
+    let input = loose();
+    store.collect(&describe(&input)?, &input)?;
+    let before = store.load()?;
+    let dir = root.path().join("originals");
+    let mut stages = Vec::new();
+    let files = &before[0].package.files;
+    for file in files {
+        let (_, bytes) = input.files().find(|(name, _)| *name == file.name).context("original")?;
+        let object = Original {
+            hash: file.hash.clone(),
+            bytes: file.bytes,
+        };
+        std::fs::write(dir.join(&file.hash), b"old")?;
+        let damaged = store.inspect_object(&object)?;
+        let stage = store.stage_object(&object, bytes, damaged)?.context("repair stage")?;
+        stages.push(stage);
+    }
+    let last = &files.last().context("original")?.hash;
+    std::fs::write(dir.join(last), b"new")?;
+    assert!(store.restore(&before, &before, stages).is_err());
+    assert_eq!(store.load()?, before);
+    assert_eq!(dir.read_dir()?.count(), files.len());
+    for file in files {
+        let expected = if &file.hash == last { b"new" } else { b"old" };
+        assert_eq!(std::fs::read(dir.join(&file.hash))?, expected);
+    }
     Ok(())
 }
 
