@@ -1,5 +1,9 @@
 //! Feed an overlapping PCM window to the preview mixer, retaining the compressed file for random access.
 
+mod cache;
+#[cfg(test)]
+mod tests;
+
 use std::io::{Cursor, ErrorKind};
 use std::num::NonZeroU32;
 use std::ops::Range;
@@ -16,6 +20,7 @@ use urg_audio::analysis::{BUCKET_SAMPLES, Peak, Waveform, WaveformBuilder};
 use urg_audio::loading::{Limits, Sound, Strategy, Use, choose};
 use urg_audio::stretch::Stereo;
 
+use self::cache::Cache;
 use super::MAX_SAMPLE_RATE;
 
 // A grain at 4x can still read more than a tenth of a second behind the nominal sample position.
@@ -34,6 +39,8 @@ struct Stream {
     rate: NonZeroU32,
     length: Option<usize>,
     packet: Vec<Stereo>,
+    #[cfg(test)]
+    work: tests::Work,
 }
 
 impl Stream {
@@ -69,6 +76,8 @@ impl Stream {
             rate,
             length,
             packet: Vec::new(),
+            #[cfg(test)]
+            work: tests::Work::default(),
         })
     }
 
@@ -79,6 +88,10 @@ impl Stream {
         self.source
             .seek(SeekMode::Accurate, SeekTo::TimeStamp { ts, track_id: self.id })?;
         self.decoder.reset();
+        #[cfg(test)]
+        {
+            self.work.seeks += 1;
+        }
         Ok(())
     }
 
@@ -112,6 +125,10 @@ impl Stream {
             buffer.copy_interleaved_ref(audio);
             self.packet.clear();
             self.packet.extend(buffer.samples().chunks_exact(channels).map(stereo));
+            #[cfg(test)]
+            {
+                self.work.frames += self.packet.len();
+            }
             return Ok(Some(start));
         }
     }
@@ -141,13 +158,16 @@ pub struct Window<'a> {
     pub frames: &'a [Stereo],
 }
 
-/// A local audio track, decoded in full only when it fits the short-sound policy.
+/// A local audio track with a sliding playback window or a fully decoded recording.
 pub struct Track {
     stream: Stream,
     pcm: Vec<Stereo>,
     first: usize,
     strategy: Strategy,
-    eof: bool,
+    cache: Option<Cache>,
+    // Cache hits advance the window independently of the packet reader.
+    cursor: usize,
+    decoded_end: Option<usize>,
 }
 
 impl Track {
@@ -165,12 +185,35 @@ impl Track {
             channels: 2,
         };
         let strategy = choose(Use::Preview, &sound, &Limits::default());
+        Self::prepare(stream, strategy, None)
+    }
+
+    /// Keep recently visited stereo samples in two-second chunks, in addition to the playback window.
+    /// A budget smaller than one chunk selects streaming. Check [`Self::strategy`] for the actual choice.
+    ///
+    /// # Errors
+    ///
+    /// Reports the same failures as [`Self::open`].
+    pub fn cached(bytes: Arc<[u8]>, cache_bytes: usize) -> Result<Self> {
+        let stream = Stream::open(bytes)?;
+        let cache = Cache::new(stream.rate, cache_bytes);
+        let strategy = if cache.is_some() {
+            Strategy::Chunks
+        } else {
+            Strategy::Stream
+        };
+        Self::prepare(stream, strategy, cache)
+    }
+
+    fn prepare(stream: Stream, strategy: Strategy, cache: Option<Cache>) -> Result<Self> {
         let mut track = Self {
             stream,
             pcm: Vec::new(),
             first: 0,
             strategy,
-            eof: false,
+            cache,
+            cursor: 0,
+            decoded_end: None,
         };
         track.fill(0)?;
         ensure!(!track.pcm.is_empty(), "empty recording");
@@ -219,7 +262,7 @@ impl Track {
         self.stream.length.map(|n| n as f64 / f64::from(self.rate().get()))
     }
 
-    /// The loading strategy chosen from the recording's header.
+    /// The current loading strategy, accounting for the header, budget and allocation failures.
     pub fn strategy(&self) -> Strategy {
         self.strategy
     }
@@ -256,21 +299,30 @@ impl Track {
         let low = at.saturating_sub(overlap);
         let next = self.first + self.pcm.len();
         if low < self.first || low > next {
-            self.stream.seek(low)?;
             self.pcm.clear();
             self.first = low;
-            self.eof = false;
-        } else if self.eof || next > at.saturating_add(overlap) {
+        } else if self.decoded_end == Some(next) || next > at.saturating_add(overlap) {
             return Ok(());
-        } else if self.strategy == Strategy::Stream && low > self.first {
+        } else if self.strategy != Strategy::Decode && low > self.first {
             self.pcm.drain(..low - self.first);
             self.first = low;
         }
         let goal = at.saturating_add((rate * AHEAD).ceil() as usize);
+        if let Some(cache) = &mut self.cache {
+            cache.append(self.first + self.pcm.len()..goal, &mut self.pcm);
+            let next = self.first + self.pcm.len();
+            if self.decoded_end == Some(next) || next > at.saturating_add(overlap) {
+                return Ok(());
+            }
+        }
+        let kept = self.pcm.len();
+        if self.first + kept != self.cursor {
+            self.stream.seek(self.first + kept)?;
+        }
         while self.strategy == Strategy::Decode || self.first + self.pcm.len() < goal {
             let Some(start) = self.stream.next()? else {
-                self.eof = true;
-                self.stream.length = Some(self.first + self.pcm.len());
+                self.decoded_end = Some(self.first + self.pcm.len());
+                self.stream.length = self.decoded_end;
                 break;
             };
             let next = self.first + self.pcm.len();
@@ -285,6 +337,14 @@ impl Track {
                 self.strategy = Strategy::Stream;
                 self.stream.length = None;
             }
+        }
+        self.cursor = self.first + self.pcm.len();
+        if let Some(cache) = &mut self.cache
+            && cache.save(self.first + kept, &self.pcm[kept..]).is_err()
+        {
+            // Do not lose the music if the optional cache could not grow.
+            self.cache = None;
+            self.strategy = Strategy::Stream;
         }
         Ok(())
     }

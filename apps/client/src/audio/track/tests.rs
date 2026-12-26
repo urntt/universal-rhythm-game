@@ -1,0 +1,107 @@
+use std::io::Read;
+use std::path::Path;
+
+use super::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Work {
+    pub(super) seeks: usize,
+    pub(super) frames: usize,
+}
+
+fn unary() -> Result<Arc<[u8]>> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/songs/unary/Unary.adx");
+    let mut package = zip::ZipArchive::new(std::fs::File::open(path)?)?;
+    let mut music = Vec::new();
+    package.by_name("Unary/track.ogg")?.read_to_end(&mut music)?;
+    Ok(music.into())
+}
+
+fn visit(track: &mut Track, at: f64, bounds: Range<f64>) -> Result<Stereo> {
+    let index = (at * f64::from(track.rate().get())) as usize;
+    let window = track.window(at, bounds)?;
+    Ok(window.frames[index - window.first])
+}
+
+#[test]
+fn repeated_unary_seeks_and_loops_need_no_more_packets_after_warmup() -> Result<()> {
+    let source = unary()?;
+    for looping in [false, true] {
+        let mut track = Track::cached(source.clone(), 8 * 1024 * 1024)?;
+        let sample = |track: &mut Track| -> Result<Vec<Stereo>> {
+            if looping {
+                (0..128)
+                    .map(|tick| visit(track, 67.5 + f64::from(tick) / 64.0, 67.5..69.5))
+                    .collect()
+            } else {
+                [5.75, 68.25, 145.125, 68.25]
+                    .into_iter()
+                    .map(|at| visit(track, at, 0.0..f64::INFINITY))
+                    .collect()
+            }
+        };
+        let expected = sample(&mut track)?;
+        assert!(expected.iter().flatten().any(|s| s.abs() > 0.001));
+        let warm = track.stream.work;
+        assert_eq!(warm.seeks, if looping { 1 } else { 3 });
+        for _ in 1..5 {
+            assert_eq!(sample(&mut track)?, expected);
+            assert_eq!(track.stream.work, warm);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn disjoint_regions_do_not_fill_gaps_until_the_missing_frames_arrive() -> Result<()> {
+    let mut cache = Cache::new(NonZeroU32::new(8).context("rate")?, size_of::<Stereo>() * 32).context("two blocks")?;
+    let samples: Vec<Stereo> = (0..32).map(|i| [i as f32; 2]).collect();
+    let mut out = Vec::new();
+    cache.save(12, &samples[12..23])?;
+    cache.save(4, &samples[4..8])?;
+    cache.append(4..20, &mut out);
+    assert_eq!(out, samples[4..8]);
+    cache.append(9..23, &mut out);
+    assert_eq!(out.len(), 4);
+    cache.save(7, &samples[7..14])?;
+    cache.append(8..31, &mut out);
+    assert_eq!(out, samples[4..23]);
+    Ok(())
+}
+
+#[test]
+fn a_recently_read_chunk_survives_eviction_and_recycled_frames_stay_hidden() -> Result<()> {
+    let mut cache =
+        Cache::new(NonZeroU32::new(4).context("rate")?, size_of::<Stereo>() * 23).context("two whole blocks")?;
+    let mut out = Vec::new();
+    cache.save(0, &[[1.0; 2]; 8])?;
+    cache.save(8, &[[2.0; 2]; 8])?;
+    cache.append(0..2, &mut out);
+    cache.save(18, &[[3.0; 2]; 3])?;
+    cache.append(8..16, &mut out);
+    cache.append(16..24, &mut out);
+    cache.append(0..1, &mut out);
+    assert_eq!(out, [[1.0; 2]; 3]);
+    cache.append(18..24, &mut out);
+    assert_eq!(&out[3..], [[3.0; 2]; 3]);
+    Ok(())
+}
+
+#[test]
+fn a_cached_tail_ends_at_the_last_sample_and_a_partial_hit_continues_at_the_gap() -> Result<()> {
+    let source = unary()?;
+    let mut track = Track::cached(source.clone(), 8 * 1024 * 1024)?;
+    let mut stream = Track::open(source)?;
+    let tail = track.duration().context("duration")? - 0.08;
+    for at in [tail, 5.5, tail, 5.5, 5.875, 6.0, 6.375, 7.0, tail] {
+        let actual = visit(&mut track, at, 0.0..f64::INFINITY)?;
+        let expected = visit(&mut stream, at, 0.0..f64::INFINITY)?;
+        for (a, b) in actual.into_iter().zip(expected) {
+            assert!((a - b).abs() < 1e-5, "at {at}: {a} vs {b}");
+        }
+        assert_eq!(track.duration(), stream.duration());
+    }
+    let end = track.duration().context("known endpoint")?;
+    assert!(track.window(end, 0.0..f64::INFINITY)?.frames.is_empty());
+    Ok(())
+}

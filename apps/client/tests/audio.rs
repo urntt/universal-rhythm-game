@@ -223,6 +223,50 @@ fn unary_mixed_music_does_not_depend_on_device_buffer_size() -> Result<()> {
 }
 
 #[test]
+fn cached_mixing_matches_streaming_across_chunk_and_loop_boundaries() -> Result<()> {
+    let bytes: Arc<[u8]> = wave(240_000).into();
+    let block_bytes = 2 * 8000 * size_of::<Stereo>();
+    let small = Track::cached(bytes.clone(), block_bytes - 1)?;
+    assert_eq!(small.strategy(), Strategy::Stream);
+    let track = Track::cached(bytes.clone(), 4 * block_bytes)?;
+    assert_eq!(track.strategy(), Strategy::Chunks);
+    let mut cached = Mixer::new(Some(track), 8000)?;
+    let mut streaming = Mixer::new(Some(Track::open(bytes)?), 8000)?;
+    let mut player = preview()?;
+    player.set_audio_length(0.0, Some(30.0))?;
+    player.set_loop(0.0, Some((1.75, 4.25)))?;
+    player.seek(0.0, 1.75)?;
+    player.play(0.0);
+    let controls = Controls {
+        music: 1.0,
+        hits: 0.0,
+        guide: 0.0,
+        ..Default::default()
+    };
+    for speed in [0.25, 0.75, 1.0, 1.5, 4.0] {
+        player.set_rate(0.0, speed)?;
+        let plan = Plan::new(&player, controls);
+        cached.apply(plan.clone(), 0.0)?;
+        streaming.apply(plan, 0.0)?;
+        let mut expected = vec![[0.0; 2]; (48_000.0 / speed) as usize];
+        let mut actual = expected.clone();
+        streaming.render(&mut expected)?;
+        for chunk in actual.chunks_mut(237) {
+            cached.render(chunk)?;
+        }
+        assert!(expected.iter().any(|s| s[0].abs() > 0.01));
+        let max = expected
+            .iter()
+            .flatten()
+            .zip(actual.iter().flatten())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(max < 1e-5, "speed {speed} differs by {max}");
+    }
+    Ok(())
+}
+
+#[test]
 fn waveform_matches_the_played_channels_and_can_be_cancelled() -> Result<()> {
     let bytes: Arc<[u8]> = wave(92001).into();
     assert!(Track::waveform(bytes.clone(), || true)?.is_none());
