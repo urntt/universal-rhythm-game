@@ -10,6 +10,7 @@ pub mod calibration;
 pub mod choices;
 pub mod diagnostics;
 pub mod exchange;
+pub mod performance;
 pub mod stage;
 mod view;
 #[cfg(target_arch = "wasm32")]

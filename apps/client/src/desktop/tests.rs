@@ -17,6 +17,68 @@ fn model() -> Result<Model> {
 }
 
 #[test]
+fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -> Result<()> {
+    use std::time::Duration;
+
+    let mut model = model()?;
+    let mut ui = Ui::default();
+    model.settings.monitor = true;
+    model.backend = "Vulkan · IntegratedGpu".into();
+    for i in 0..=100 {
+        let start = model.origin + Duration::from_millis(10 * i);
+        model.submitted(start, start + Duration::from_millis(3));
+    }
+    for field in [Field::Ring, Field::Lines] {
+        model.apply(Action::Switch(field), false, None)?;
+        for (lang, avg, mapping) in [
+            (Language::English, "Avg", "Approximate"),
+            (Language::Chinese, "平均", "近似映射"),
+        ] {
+            model.settings.language = lang;
+            for size in [[320.0, 280.0], [390.0, 844.0], [720.0, 480.0], [1280.0, 720.0]] {
+                ui.render(&mut model, size)?;
+                let words = &ui.scene.words;
+                let fps = words.iter().find(|w| w.value.contains("100.0 FPS")).context("FPS")?;
+                let full = ui
+                    .hits
+                    .iter()
+                    .find(|h| h.action == Action::Fullscreen)
+                    .context("fullscreen")?;
+                assert!(fps.bounds.right() <= full.area.x);
+                if size == [320.0, 280.0] {
+                    // The default line in the falling view is 1/6 of the way up this stage.
+                    assert!(fps.bounds.cy() - fps.size / 2.0 > 194.0 - 148.0 / 6.0);
+                }
+                assert_eq!(words.iter().any(|w| w.value == mapping), field == Field::Lines);
+                for word in words.iter().filter(|w| w.value != fps.value) {
+                    let overlap = word.bounds.intersection(fps.bounds);
+                    assert_eq!(overlap.w * overlap.h, 0.0, "{size:?} overlaps {}", word.value);
+                }
+                if size[0] >= 720.0 {
+                    assert!(fps.value.contains(&format!("{avg} 100.0   1% Low 100.0")));
+                    assert!(
+                        words
+                            .iter()
+                            .any(|w| w.value.contains("3.0 ms") && w.value.ends_with(" 0/100"))
+                    );
+                }
+            }
+        }
+    }
+    model.pause();
+    assert!(model.monitor.is_none());
+    let later = model.origin + Duration::from_secs(60);
+    model.submitted(later, later);
+    assert!(model.monitor.is_none());
+    ui.render(&mut model, [1280.0, 720.0])?;
+    assert!(ui.scene.words.iter().any(|w| w.value.contains("暂停")));
+    model.settings.monitor = false;
+    ui.render(&mut model, [1280.0, 720.0])?;
+    assert!(!ui.scene.words.iter().any(|w| w.value.contains("Vulkan")));
+    Ok(())
+}
+
+#[test]
 fn every_visible_target_is_inside_the_window_and_unambiguous() -> Result<()> {
     let mut model = model()?;
     let mut ui = Ui::default();

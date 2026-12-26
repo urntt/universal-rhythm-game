@@ -12,6 +12,7 @@ use urg_client::audio::{Controls, Output, OutputInterrupted, OutputKey, Plan};
 use urg_client::backup::VerticalSync;
 use urg_client::choices::CHOICES;
 use urg_client::diagnostics::Event;
+use urg_client::performance::{FrameMeter, FrameReport};
 use urg_client::stage::Layers;
 use urg_library::local::Package;
 use urg_platform::graphics::VSync;
@@ -221,7 +222,8 @@ pub struct Model {
     explanations: BTreeMap<&'static str, &'static str>,
     pub artwork: Artwork,
     pub notice: Option<(String, f64)>,
-    pub monitor: String,
+    pub monitor: Option<FrameReport>,
+    frame_meter: FrameMeter,
     pub origin: Instant,
     pub zoom: f64,
     pub timeline: [f64; 2],
@@ -277,7 +279,8 @@ impl Model {
             explanations: serde_json::from_str(include_str!("../../diagnostics.zh-CN.json"))?,
             artwork: Artwork::default(),
             notice: None,
-            monitor: String::new(),
+            monitor: None,
+            frame_meter: FrameMeter::default(),
             origin: Instant::now(),
             zoom: 1.0,
             timeline: [0.0, 1.0],
@@ -397,7 +400,19 @@ impl Model {
         self.is_playing() || self.calibration.active()
     }
 
+    pub fn clear_monitor(&mut self) {
+        self.frame_meter.clear();
+        self.monitor = None;
+    }
+
+    pub fn submitted(&mut self, start: Instant, finished: Instant) {
+        if let Some(report) = self.frame_meter.submit(finished - self.origin, finished - start) {
+            self.monitor = Some(report);
+        }
+    }
+
     pub fn pause(&mut self) {
+        self.clear_monitor();
         self.calibration.stop();
         let at = self.audible();
         if let Some(song) = &mut self.song {
@@ -453,6 +468,7 @@ impl Model {
             player.seek(0.0, at)?;
         }
         self.timeline = [player.start(), player.end()];
+        self.clear_monitor();
         self.zoom = 1.0;
         self.plan = None;
         self.close_output();
@@ -1044,6 +1060,9 @@ impl Model {
         if center {
             self.center(position);
             return Ok(());
+        }
+        if matches!(action, Action::Toggle | Action::End) {
+            self.clear_monitor();
         }
         let event = match action {
             Action::Toggle if playing => Some(Event::Pause),

@@ -51,6 +51,8 @@ pub struct Frame {
     pub cpu: Option<f64>,
     /// The GPU time of the frame, in seconds, when the host knows it.
     pub gpu: Option<f64>,
+    /// Whether this frame contributed to [`Stats::stutters`] at the time of presentation.
+    pub stutter: bool,
 }
 
 /// The figures at one moment.
@@ -129,12 +131,14 @@ impl Monitor {
         self.last = Some(at);
         let time = at - last;
         let valid = |value: Option<f64>| value.filter(|value| value.is_finite() && *value >= 0.0);
-        let recent: Vec<&Frame> = self.recent(last).collect();
-        if recent.len() >= STUTTER_MIN_FRAMES {
-            let average = recent.iter().map(|frame| frame.time).sum::<f64>() / recent.len() as f64;
-            if time > average * STUTTER_FACTOR {
-                self.stutters += 1;
-            }
+        let stutter = {
+            let recent = self.recent(last);
+            let count = recent.len();
+            count >= STUTTER_MIN_FRAMES
+                && time > recent.map(|frame| frame.time).sum::<f64>() / count as f64 * STUTTER_FACTOR
+        };
+        if stutter {
+            self.stutters += 1;
         }
         self.frames += 1;
         self.elapsed += time;
@@ -145,6 +149,7 @@ impl Monitor {
             time,
             cpu: valid(cpu),
             gpu: valid(gpu),
+            stutter,
         });
         while self.curve.front().is_some_and(|frame| frame.at < at - CURVE_SECONDS) {
             self.curve.pop_front();
@@ -152,7 +157,7 @@ impl Monitor {
     }
 
     /// The frames of the last [`CURVE_SECONDS`] before the latest, oldest first, for drawing the frame time curve.
-    pub fn curve(&self) -> impl Iterator<Item = &Frame> {
+    pub fn curve(&self) -> impl ExactSizeIterator<Item = &Frame> {
         self.curve.iter()
     }
 
@@ -184,8 +189,20 @@ impl Monitor {
     }
 
     /// The frames presented in the [`RECENT_SECONDS`] up to `until`.
-    fn recent(&self, until: f64) -> impl Iterator<Item = &Frame> {
-        self.curve.iter().filter(move |frame| frame.at > until - RECENT_SECONDS)
+    fn recent(&self, until: f64) -> impl ExactSizeIterator<Item = &Frame> {
+        let cutoff = until - RECENT_SECONDS;
+        // A rounded clock can assign more submissions to the tick that starts
+        // the window. Only its first frame owns time from before the cutoff.
+        // Subtracting a second from e.g. 1.1 can put 0.1 just outside it.
+        let tolerance = f64::EPSILON * until.abs().max(RECENT_SECONDS);
+        let mut first = self.curve.partition_point(|frame| frame.at < cutoff - tolerance);
+        if let Some(frame) = self.curve.get(first)
+            && frame.at <= cutoff + tolerance
+            && frame.time > 0.0
+        {
+            first += 1;
+        }
+        self.curve.range(first..)
     }
 
     /// The frame time that the share `share` of frames since the start take at most, to the upper edge of its
@@ -233,6 +250,28 @@ mod tests {
     }
 
     #[test]
+    fn frames_sharing_the_first_tick_of_each_full_second_count_towards_throughput() {
+        let mut monitor = Monitor::new();
+        for i in 0..=230 {
+            monitor.record(f64::from(i / 10) / 10.0, None, None);
+            if i >= 100 && i % 10 == 0 {
+                let stats = monitor.stats();
+                assert!((stats.fps - 100.0).abs() < 1e-8, "{i}: {}", stats.fps);
+                assert!((stats.average_fps - 100.0).abs() < 1e-8);
+            }
+        }
+    }
+
+    #[test]
+    fn a_real_gap_before_the_window_does_not_add_the_previous_ticks_ties() {
+        let mut monitor = Monitor::new();
+        for at in [0.0, 0.0, 0.0, 0.5, 1.0 + 1e-6] {
+            monitor.record(at, None, None);
+        }
+        assert!((monitor.stats().fps - 2.0 / (1.0 + 1e-6)).abs() < 1e-8);
+    }
+
+    #[test]
     fn a_steady_rate_reads_as_itself() {
         let mut monitor = Monitor::new();
         monitor.record(0.0, None, None);
@@ -259,6 +298,7 @@ mod tests {
         }
         let stats = monitor.stats();
         assert_eq!(stats.stutters, 5);
+        assert_eq!(monitor.curve().filter(|frame| frame.stutter).count(), 5);
         assert!((stats.longest - 0.1).abs() < 1e-9);
         // 5 of 605 frames is under 1%, so the low sits near the steady rate; ten more hitches pass 1%.
         assert!(stats.low_fps > 50.0);

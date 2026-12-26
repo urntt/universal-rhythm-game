@@ -660,6 +660,30 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         println!("{report}");
         app.dispatch(Action::Page(Page::Player), false, None);
         assert!(app.paint()?);
+        // Use the host clock without opening the system audio device.
+        let at = app.model.audible();
+        app.model.song.as_mut().context("demo")?.player.play(at);
+        assert!(app.paint()?);
+        assert!(app.model.monitor.is_none());
+        app.model.settings.monitor = true;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut submitted = 0;
+        while app.model.monitor.is_none() {
+            submitted += usize::from(app.paint()?);
+            assert!(Instant::now() < deadline, "missing frame report");
+        }
+        let frames = app.model.monitor.as_ref().context("frame timings")?;
+        assert_eq!(frames.samples + 1, submitted);
+        assert!(frames.fps.is_finite() && frames.fps > 0.0);
+        assert!(frames.work_ms.is_some_and(|time| time > 0.0));
+        println!("{} intervals at {:.1} FPS", frames.samples, frames.fps);
+        app.hidden = true;
+        assert!(!app.paint()?);
+        assert!(app.model.monitor.is_none());
+        app.hidden = false;
+        assert!(app.paint()?);
+        assert!(app.model.monitor.is_none());
+        app.model.pause();
         app.dispatch(Action::Switch(Field::Lines), false, None);
         app.dispatch(Action::Seek, false, Some(0.375));
         assert!(app.paint()?);

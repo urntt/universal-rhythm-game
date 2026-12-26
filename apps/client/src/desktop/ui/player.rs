@@ -1,5 +1,6 @@
 //! Chart stage, local file identity and the automatic performance overlay.
 
+use urg_client::performance::GRAPH_SAMPLES;
 use urg_gameplay::demo::Value;
 use urg_urc::PlayfieldKind;
 
@@ -228,7 +229,9 @@ impl Ui {
             }
         }
 
-        let y = r.bottom() - if compact { 23.0 } else { 34.0 };
+        // Leave room below the falling view's default line, even with a 148 px stage.
+        let inset = (r.h * 0.08).clamp(14.0, 34.0);
+        let y = r.bottom() - inset;
         let mut left = x;
         if settings.auto {
             self.scene.icon(Icon::Pulse, left + 9.0, y, 17.0, MINT);
@@ -242,27 +245,34 @@ impl Ui {
             );
             left += 76.0;
         }
-        let at = player.timeline().locate(sampled.at);
-        let bpm = player.timeline().bpm_at(sampled.at).to_f64();
-        self.scene.label(
-            Rect::new(left, y - 12.0, 87.0, 24.0),
-            format!("{bpm:.1} BPM"),
-            12.0,
-            WHITE,
-            600,
-            Align::Left,
-        );
-        left += 88.0;
-        if player.view().report().is_some() {
+        let full = Rect::new(r.right() - pad - 32.0, r.bottom() - inset.max(23.0) - 18.0, 36.0, 36.0);
+        let right = full.x - 8.0;
+        let approximate = player.view().report().is_some();
+        let reserved = if settings.monitor { 74.0 } else { 0.0 } + if approximate { 88.0 } else { 0.0 };
+        if right - left >= 88.0 + reserved {
+            let bpm = player.timeline().bpm_at(sampled.at).to_f64();
             self.scene.label(
-                Rect::new(left, y - 12.0, 120.0, 24.0),
+                Rect::new(left, y - 12.0, 87.0, 24.0),
+                format!("{bpm:.1} BPM"),
+                12.0,
+                WHITE,
+                600,
+                Align::Left,
+            );
+            left += 88.0;
+        }
+        if approximate {
+            self.scene.label(
+                Rect::new(left, y - 12.0, 86.0, 24.0),
                 model.t("近似映射", "Approximate"),
                 12.0,
                 0xffdb83,
                 700,
                 Align::Left,
             );
-        } else if !small {
+            left += 88.0;
+        } else if !small && right - left >= 124.0 + reserved {
+            let at = player.timeline().locate(sampled.at);
             let pos = format!(
                 "{} {}  ·  {}",
                 model.t("小节", "Bar"),
@@ -270,26 +280,77 @@ impl Ui {
                 (at.beat_in_measure as i32).saturating_add(1)
             );
             self.scene.label(
-                Rect::new(left, y - 12.0, 158.0, 24.0),
+                Rect::new(left, y - 12.0, 122.0, 24.0),
                 pos,
                 12.0,
                 MUTED,
                 500,
                 Align::Left,
             );
+            left += 124.0;
         }
-        let full = Rect::new(r.right() - pad - 32.0, y - 18.0, 36.0, 36.0);
-        if settings.monitor && !narrow {
-            let info = format!("{}  ·  {}", model.backend, model.monitor);
-            self.scene.label(
-                Rect::new(full.x - 280.0, y - 12.0, 260.0, 24.0),
-                info,
-                12.0,
-                MINT,
-                600,
-                Align::Right,
-            );
+        if settings.monitor {
+            let height = if r.h < 248.0 { 20.0 } else { 40.0 };
+            self.frame_stats(model, Rect::new(left, y - height * 0.5, right - left, height));
         }
         self.symbol(full, Icon::Full, WHITE, Action::Fullscreen);
+    }
+
+    fn frame_stats(&mut self, model: &Model, space: Rect) {
+        let mut right = space.right();
+        let Some(report) = &model.monitor else {
+            let state = if model.is_playing() {
+                "— FPS"
+            } else {
+                model.t("暂停", "Paused")
+            };
+            let text = if space.w >= 240.0 {
+                format!("{}  ·  {state}", model.backend)
+            } else {
+                state.to_owned()
+            };
+            self.scene.label(space, text, 12.0, MINT, 600, Align::Right);
+            return;
+        };
+        let fps = format!("{:.1} FPS", report.fps);
+        if space.w < 246.0 {
+            self.scene.label(space, fps, 12.0, MINT, 600, Align::Right);
+            return;
+        }
+        if space.w >= 376.0 && space.h >= 40.0 && !report.graph.is_empty() {
+            let plot = Rect::new(right - 120.0, space.y + 4.0, 120.0, 32.0);
+            self.scene.panel(plot, 2.0, Paint::hex(INK).fade(0.88));
+            let step = plot.w / GRAPH_SAMPLES as f32;
+            for (i, interval) in report.graph.iter().rev().enumerate() {
+                let color = if interval.stutter { PINK } else { MINT };
+                let height = plot.h * (interval.ms / report.scale_ms).min(1.0) as f32;
+                let x = plot.right() - step * (1 + i) as f32;
+                let bar = Rect::new(x, plot.bottom() - height, step * 0.75, height);
+                self.scene.panel(bar, 0.0, Paint::hex(color));
+            }
+            right = plot.x - 10.0;
+        }
+        let number = |value: Option<f64>| value.map_or_else(|| "—".to_owned(), |n| format!("{n:.1}"));
+        let avg = model.t("平均", "Avg");
+        let low = number(report.low);
+        let top = format!("{fps}   {avg} {:.1}   1% Low {low}", report.average);
+        if space.h < 40.0 {
+            self.scene.label(space, top, 12.0, MINT, 700, Align::Right);
+            return;
+        }
+        let work = model.t("提交前", "To submit");
+        let ms = number(report.work_ms);
+        let label = model.t("卡顿", "Stutters");
+        let stutters = report.stutters.map_or_else(|| "—".to_owned(), |n| n.to_string());
+        let bottom = format!("{work} {ms} ms   {label} {stutters}/{}", report.samples);
+        let width = (right - space.x).min(270.0);
+        let rect = Rect::new(right - width, space.y, width, 20.0);
+        self.scene.label(rect, top, 12.0, MINT, 700, Align::Right);
+        let rect = Rect::new(rect.x, rect.bottom(), width, 20.0);
+        self.scene.label(rect, bottom, 12.0, WHITE, 500, Align::Right);
+        if rect.x - space.x >= 164.0 {
+            let area = Rect::new(space.x, space.y, rect.x - 12.0 - space.x, space.h);
+            self.scene.label(area, &model.backend, 12.0, MUTED, 500, Align::Right);
+        }
     }
 }

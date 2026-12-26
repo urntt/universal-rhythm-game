@@ -9,6 +9,7 @@
 - [网页安装入口](development/m3-review.md#网页安装入口)按 [D499](decisions/401-500.md#d499) 只在用户操作时发起浏览器安装。三种引擎验证了模拟确认与取消。Chromium 两份独立安装核对了下载状态和离线图标。手机系统菜单和实际主屏幕启动待测。
 - [网页连续播放与换谱](development/m3-review.md#网页连续播放与换谱)按 [D493](decisions/401-500.md#d493) 分开合成背景，复用分数与判定线文本，跳过隐藏波形。换谱及缩放立即同步滑块，避免首帧前的定位沿用旧范围。
 - [网页盘面缓存](development/m3-review.md#网页盘面缓存)按 [D500](decisions/401-500.md#d500) 在 WebGL 2 中复用圆环的固定图形。上限为单张 2,048 × 2,048，超出或分配失败时保留完整绘制。
+- [播放性能监视器](development/m3-review.md#播放性能监视器)按 [D501](decisions/501-600.md#d501) 复用播放库的帧率、1% Low 和卡顿统计。已修复取整时钟少计同刻提交，桌面端按可用空间显示提交前耗时与帧间隔图。
 - [网页播放时钟](development/m3-review.md#网页播放时钟)按 [D494](decisions/401-500.md#d494) 在音乐前进时逐渐校正宿主时间。Chromium 软件绘制整曲重新定位从 5 次减少到 0 次。保留停滞和跨圈保护。
 - [M3 验收记录](development/m3-review.md)按范围记录测试结果和待验证环境。已接入独立音符流速、圆环路径索引及下落式画布筛选，附《Unary》帧数据基准测试。 圆环转下落式时按递增 ID 查找 Flick 目标，用区间最小值查找首个空闲的辅助判定线组。见[Flick 和演出判定线](development/m3-review.md#flick-和演出判定线)。
 - 两端共用 `urg_client::stage::Stage` 和 `urg_renderer::batch::Batch` 输出绘制实例，包含扇形分支、滑条星星、Hold、打击特效和模拟轨迹。已验证绘制列表的定位一致性。CI 已覆盖九项兼容目标和两种 URC 的[原生与网页绘制对照](development/m3-review.md#原生与网页绘制对照)，已修复箭头恰在折线顶点时的方向分歧，以及 Advanced 和 Expert 的直径滑条落在判定区边界时 Drag 时间相差一格的问题。
@@ -157,7 +158,7 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 补齐两端性能监视器。** 先统一帧间隔、长帧、平均帧率及 1% Low 的统计口径，分别检查桌面与浏览器可取得的绘制和音频指标。复核小屏、自动隐藏及暂停后的读数，继续核对格式、导出回读和长时间资源占用。
+**继续在 `feat/player` 补齐两端性能监视器。** 下一步将共享帧统计接到网页端，核对小屏、自动隐藏、关闭和暂停后的读数。再分别检查桌面与浏览器可取得的绘制和音频指标，继续核对格式、导出回读和长时间资源占用。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
@@ -168,6 +169,8 @@
 `3786e8d` 的[网页绘制和时钟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51918062332)首次运行六项均通过，含原生 macOS、三种浏览器、PWA 双目录安装和实际 WebAssembly 计时检查。 `c494cfa` 的[桌面延迟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51919335674)六项也已通过。 `052cc69` 的[安装后更新检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51921253148)六项通过，含两种安装顺序和离线冷启动。
 
 `401e772` 的[短循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51923098941)有五项通过，macOS 再次因托管 arm64 运行器容量不足未获分配。 `7e840d8` 的[站点存储检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51924887237)六项通过，含原生 macOS。 `9990512` 的[网页安装入口检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51926015993)六项均通过。 `bc7c1ac` 的[循环到期检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51927408191)六项通过。
+
+`110358b` 的[网页盘面缓存检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51928864821)有五项通过，GitHub 报告 macOS arm64 容量不足，未能分配运行器。
 
 ### 其他跟进事项
 
@@ -187,7 +190,8 @@ D1 记录了早期的推送方式，不代表对后续操作的授权。
 - [D101 至 D200](decisions/101-200.md) 涵盖判定、曲库、偏好、平台与内容服务。
 - [D201 至 D300](decisions/201-300.md) 涵盖资源、编辑、演出与触屏玩法。
 - [D301 至 D400](decisions/301-400.md) 涵盖路径、渲染、格式兼容、资源包和转换报告。
-- [D401 起](decisions/401-500.md) 涵盖 CLI 写入保护与近期的兼容性工作。
+- [D401 至 D500](decisions/401-500.md) 涵盖 CLI 写入保护、格式兼容和 M3 播放器原型。
+- [D501 起](decisions/501-600.md) 涵盖播放性能监视器及后续工作。
 
 新增决策在最后一卷按序追加，以 `## D编号` 为标题，在决定后写明理由。每卷最多 100 项，开新卷时更新本节与相邻卷的导航。
 

@@ -31,7 +31,6 @@ use crate::ui::{Hit, Ui};
 
 const DROP_WINDOW: Duration = Duration::from_millis(85);
 const WORKER_POLL: Duration = Duration::from_millis(50);
-const STATS_WINDOW: Duration = Duration::from_millis(500);
 
 pub fn run(mut model: Model, size: [u32; 2]) -> Result<()> {
     model.session.reach(Stage::Window);
@@ -69,8 +68,6 @@ struct App {
     files: Vec<PathBuf>,
     dropped: Option<Instant>,
     next_frame: Instant,
-    stats_start: Instant,
-    frames: u32,
     advancing: bool,
     hidden: bool,
 }
@@ -93,8 +90,6 @@ impl App {
             files: Vec::new(),
             dropped: None,
             next_frame: now,
-            stats_start: now,
-            frames: 0,
             advancing: false,
             hidden: false,
         }
@@ -180,24 +175,15 @@ impl App {
         };
         let physical = screen.window.inner_size();
         if physical.width == 0 || physical.height == 0 || self.hidden {
+            self.model.clear_monitor();
             return Ok(false);
         }
         let size = physical.to_logical::<f32>(screen.window.scale_factor());
         let now = Instant::now();
         self.advancing = self.model.animating();
-        if !self.advancing {
-            self.stats_start = now;
-            self.frames = 0;
-            self.model.monitor.clear();
-        } else {
-            self.frames += 1;
-            let elapsed = now - self.stats_start;
-            if elapsed >= STATS_WINDOW {
-                let fps = f64::from(self.frames) / elapsed.as_secs_f64();
-                self.model.monitor = format!("{fps:.1} FPS · {:.2} ms", 1000.0 / fps);
-                self.frames = 0;
-                self.stats_start = now;
-            }
+        let measuring = self.advancing && self.model.settings.monitor && self.model.page == Page::Player;
+        if !measuring {
+            self.model.clear_monitor();
         }
         let fps = self.model.settings.fps;
         self.next_frame = if fps == 0 {
@@ -222,6 +208,9 @@ impl App {
         }
         match screen.draw(&self.ui.scene) {
             Ok(submitted) => {
+                if submitted && measuring {
+                    self.model.submitted(now, Instant::now());
+                }
                 if submitted && self.model.session.ready() {
                     self.startup_notice();
                 }
@@ -244,8 +233,6 @@ impl App {
                     self.model.log_action(Log::Show(LogMode::Runtime), false);
                 }
                 self.advancing = false;
-                self.frames = 0;
-                self.stats_start = Instant::now();
                 let message = self.model.t("图形设备已重建", "Graphics device restored");
                 self.model.tell(format!("{message} · {}", self.model.backend));
                 Ok(false)
