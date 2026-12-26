@@ -252,12 +252,12 @@ export class Player {
             if (wake !== this.#pendingSync || !this.#playing || this.mixer.starting) return;
             const remaining = deadline - this.mixer.time;
             if (remaining > 0) {
-                wake.timer = setTimeout(check, timerDelay(remaining));
+                wake.timer = setTimeout(check, timerDelay(this.mixer.boundaryDelay(remaining)));
                 return;
             }
             if (this.mixer.time < stop || this.mixer.holdLoop()) this.#readHead();
         };
-        const delay = timerDelay(deadline - this.mixer.time);
+        const delay = timerDelay(this.mixer.boundaryDelay(deadline - this.mixer.time));
         wake.timer = setTimeout(check, Math.max(boundary === end ? MIN_LOOP_INTERVAL_MS : 0, delay));
     }
 
@@ -288,7 +288,7 @@ export class Player {
         this.state = { ...state, at: state.position };
         if (command === "auto") this.mixer.cancel();
         this.mixer.sync(state, moving.includes(command), now, videoAt);
-        this.mixer.cues(this.state, this.info.sounds, this.mixer.time - now);
+        this.mixer.cues(this.state, this.info.sounds, this.mixer.elapsed);
         if (!this.#busy) {
             if (command === "play" || command === "pause") logEvent(command);
             else if (command === "rate") logEvent("speed");
@@ -352,9 +352,8 @@ export class Player {
         this.#lastDraw = true;
         this.#dirty = false;
         try {
-            const now = this.mixer.time;
-            const audible = this.mixer.starting ? undefined : this.mixer.audible();
-            const videoAt = this.mixer.videoTime;
+            const sample = this.mixer.sampleFrame();
+            const { now, audible } = sample;
             const offset = this.#offset();
             const laps = this.state.laps;
             const msg = await this.#client.call("draw", { now, audible, offset, laps, size: this.#painter.size() });
@@ -366,11 +365,11 @@ export class Player {
             const changed = hud.playing !== this.state.playing;
             this.state = hud;
             if (changed) this.controls();
-            this.mixer.sync(hud, false, now, videoAt);
+            this.mixer.syncFrame(hud, sample);
             if (changed || hud.laps !== laps || ((hud.loop || hud.position < 0) && !this.#pendingSync)) {
                 this.#watchClock(hud, now);
             }
-            this.mixer.cues(hud, this.info.sounds, this.mixer.time - now);
+            this.mixer.cues(hud, this.info.sounds, this.mixer.elapsed);
             const scale = hud.labels.length ? $("labels").clientWidth / size[0] : 1;
             this.timeline.render(hud, !$("player").classList.contains("quiet"));
             this.#hud(hud, size, scale);

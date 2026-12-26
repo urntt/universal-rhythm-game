@@ -47,6 +47,31 @@ test("late metadata and a disabled decoder cannot resurrect a superseded release
     assert.ok(movie.currentTime < 6 && movie.currentTime > 5.99);
 });
 
+test("a pending clock correction cannot apply a second offset to the sampled video", (test) => {
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const mixer = new Mixer({ ...prefs, video: true, brightness: 50 });
+    test.after(() => mixer.clear());
+    movie.src = music.src = "test";
+    music.duration = movie.duration = 8;
+    const start = { ...frame, rate: 1, at: 1, position: 1, visual: 1, visualEnd: 2, loop: [1, 2] };
+    mixer.sync(start, true);
+    for (const ms of [200, 400]) {
+        now = ms;
+        const position = 1 + ms / 1000;
+        const at = music.currentTime = movie.currentTime = position - 0.1;
+        mixer.syncFrame({ ...start, position, at, visual: at, resync: false }, mixer.sampleFrame());
+    }
+    // The clock is slowing down, but the video was already positioned against
+    // the accepted music observation. It has 699 ms left without a new draw.
+    now = 1100;
+    test.mock.timers.tick(700);
+    assert.ok(mixer.time < 1.05);
+    assert.equal(movie.paused, true);
+    assert.ok(Math.abs(movie.currentTime - 1.999) < 1e-8);
+});
+
 async function preview(test, rate = 1) {
     let now = 0;
     test.mock.method(performance, "now", () => 1000 * now);

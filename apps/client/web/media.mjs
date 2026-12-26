@@ -1,4 +1,5 @@
 import { logEvent } from "./journal.mjs";
+import { MediaClock } from "./media-clock.mjs";
 import { temporaryPcm } from "./pcm.mjs";
 import { $, clock, notice, t, timerDelay } from "./ui.mjs";
 import { LAST_FRAME_INSET, VideoSync, videoWindow } from "./video-sync.mjs";
@@ -93,7 +94,8 @@ export class Mixer {
     #movieState;
     #movieTimer;
     #sampled;
-    #waited = 0;
+    #mediaWall;
+    #clock = new MediaClock();
     onReady;
 
     #route = 0;
@@ -150,6 +152,7 @@ export class Mixer {
     volume() {
         music.volume = this.prefs.music / 100;
         music.preservesPitch = this.prefs.pitch;
+        if (!this.#hasMusic) this.#clock.reset(clock());
         this.#attachMovie();
         if (!this.prefs.hits && !this.prefs.guide) this.cancel();
     }
@@ -222,6 +225,7 @@ export class Mixer {
 
     pause() {
         this.#finishStart();
+        this.#clock.reset(clock());
         this.#cancelMovie();
         this.#state = undefined;
         this.#attempts.clear();
@@ -233,7 +237,15 @@ export class Mixer {
     // A media element can be "playing" for hundreds of milliseconds before the
     // output starts advancing. Do not repeatedly seek it back into that wait.
     get time() {
-        return this.#starting?.now ?? clock() - this.#waited;
+        return this.#timeAt(clock());
+    }
+
+    #timeAt(wall) {
+        return this.#starting?.now ?? this.#clock.read(wall);
+    }
+
+    boundaryDelay(seconds) {
+        return this.#waitsForMusic ? this.#clock.earliest(seconds) : seconds;
     }
 
     get starting() {
@@ -243,8 +255,8 @@ export class Mixer {
     #finishStart(played = 0) {
         if (!this.#starting) return;
         clearTimeout(this.#starting.timer);
-        const elapsed = clock() - this.#waited - this.#starting.now;
-        this.#waited += Math.max(0, elapsed - played);
+        const wall = clock();
+        this.#clock.reset(wall, Math.min(this.#clock.read(wall), this.#starting.now + played));
         this.#starting = undefined;
     }
 
@@ -527,7 +539,29 @@ export class Mixer {
         return movie.currentTime;
     }
 
-    sync(state, force = false, now = this.time, videoAt) {
+    // Keep all readings tied to the worker request, even if decoding advances before its reply.
+    sampleFrame() {
+        const wall = clock();
+        return {
+            wall, now: this.#timeAt(wall), videoAt: this.videoTime,
+            audible: this.starting ? undefined : this.audible(),
+        };
+    }
+
+    syncFrame(state, sample) {
+        const measured = this.#hasMusic && Number.isFinite(sample.audible) && !state.resync;
+        if (measured) this.#clock.follow(state, sample, clock());
+        else this.#clock.reset(clock());
+        this.sync(state, false, sample.now, sample.videoAt, measured ? sample.wall : undefined);
+    }
+
+    // An accepted observation already includes the music's lead or lag. Project
+    // cues and video from it in real seconds, without applying the correction twice.
+    get elapsed() {
+        return this.#mediaWall === undefined ? this.time - this.#sampled : clock() - this.#mediaWall;
+    }
+
+    sync(state, force = false, now = this.time, videoAt, mediaWall) {
         // A frame can run between a native media pause and its queued DOM event.
         if (state.playing && this.#checkPause()) return;
         const wrapped = this.#laps !== state.laps;
@@ -535,7 +569,9 @@ export class Mixer {
         this.#laps = state.laps;
         this.#state = state;
         this.#sampled = now;
+        this.#mediaWall = mediaWall;
         if (jumped || !state.playing) {
+            this.#clock.reset(clock());
             this.cancel();
             if (state.playing) {
                 // A lap can begin between two frames. Include A even if the first frame is just after it.
@@ -562,7 +598,7 @@ export class Mixer {
         let current = state;
         let after = Infinity;
         if (state.playing && Number.isFinite(state.visualEnd)) {
-            const frame = videoWindow(state, this.time - this.#sampled);
+            const frame = videoWindow(state, this.elapsed);
             // Compare a running decoder to the position at observation time. When
             // it starts or stops here, place it at the current projected position.
             if (!frame.playing || jumped || timed || movie.paused) current = { ...state, ...frame };
@@ -575,7 +611,7 @@ export class Mixer {
         if (!this.#movieState || !state.playing || !Number.isFinite(state.visualEnd)) return;
         // A short speed correction must expire even if drawing stalls. Use
         // the same timer for this check, starting at A and stopping before B.
-        const correction = this.#video.nextCorrection - this.time;
+        const correction = this.#video.nextCorrection - clock();
         const delay = Math.min(after, correction);
         if (Number.isFinite(delay)) {
             const stop = after <= correction && current.playing;
@@ -616,7 +652,7 @@ export class Mixer {
             if (track === movie) {
                 if (playing || position < 0) this.#video.cancelFrame();
                 const continuous = playing && !jumped;
-                const action = this.#video.adjust(track, where, state.rate, videoAt, this.time, continuous);
+                const action = this.#video.adjust(track, where, state.rate, videoAt, clock(), continuous);
                 if (action.limited) this.#mediaNotice("videoRate");
                 if (continuous) seek = action.seek;
             } else if (track.playbackRate !== state.rate) {
@@ -627,7 +663,7 @@ export class Mixer {
             if (seek) {
                 track.currentTime = where;
                 if (track === movie) {
-                    this.#video.settled(this.time);
+                    this.#video.settled(clock());
                     if (!playing && position >= 0) {
                         this.#video.watchFrame(movie, where, () => {
                             if (this.#movieState) this.#presentMovie(this.#movieState);
@@ -658,7 +694,7 @@ export class Mixer {
         const audio = this.#audio;
         if (!audio || this.#toneFailure || this.starting || !this.#state?.playing || !state.playing) return;
         if ((!state.auto || !this.prefs.hits) && !this.prefs.guide) return;
-        const now = this.time;
+        const now = clock();
         const projected = state.at + Math.max(0, elapsed) * state.rate;
         const observed = this.audible();
         // Only refine the next short queue. An old media position must not
@@ -706,7 +742,7 @@ export class Mixer {
             const delay = Math.max(CUE_LOOKAHEAD - CUE_LEAD, until - CUE_LEAD);
             const timer = this.#cueTimer = setTimeout(() => {
                 if (timer !== this.#cueTimer || this.#checkPause()) return;
-                this.cues(state, sounds, elapsed + (this.time - now));
+                this.cues(state, sounds, elapsed + (clock() - now));
             }, timerDelay(delay));
         }
     }

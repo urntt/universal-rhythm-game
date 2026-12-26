@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const pkg = resolve(process.argv[2]);
+const { MediaClock } = await import(pathToFileURL(resolve(pkg, "../media-clock.mjs")));
 const bindings = await import(pathToFileURL(resolve(pkg, "urg_client.js")));
 const { default: init, WebDocument, WebArchive, WebBackupFiles, WebBackupWriter } = bindings;
 await init({ module_or_path: await readFile(resolve(pkg, "urg_client_bg.wasm")) });
@@ -113,8 +114,40 @@ try {
     chart.select("basic");
     assert.equal(info().id, "basic");
     assert.equal(state("state", 28).playing, false);
+    followMusic();
 } finally {
     chart.free();
+}
+
+// Use the shipped host clock and the actual Rust guard with delayed worker replies.
+function followMusic() {
+    const clock = new MediaClock();
+    const start = 30;
+    const rate = 1.5;
+    state("rate", start, rate);
+    state("seek", start, 0);
+    state("play", start);
+    function sample(elapsed, played) {
+        const wall = start + elapsed;
+        const now = clock.read(wall);
+        const audible = played * rate * 0.98;
+        chart.draw(now, audible, 390, 740, 0, 0.2);
+        const hud = JSON.parse(chart.hud());
+        clock.follow(hud, { now, wall, audible }, wall + 0.03);
+        return hud;
+    }
+    for (let tick = 1; tick <= 120; ++tick) {
+        const elapsed = tick / 4;
+        const hud = sample(elapsed, elapsed);
+        assert.equal(hud.resync, false);
+        assert.equal(hud.at, elapsed * rate * 0.98);
+        assert.ok(Math.abs(hud.at - hud.position) / rate < 0.04);
+        assert.equal(hud.visual, hud.at + rate * 0.2);
+    }
+    assert.equal(sample(30.05, 30).resync, false);
+    assert.equal(sample(30.25, 30).resync, true);
+    const stopped = state("pause", clock.read(start + 30.5));
+    assert.equal(render(clock.read(start + 33), 0).hud.at, stopped.position);
 }
 
 const pez = new WebDocument(await song("Unary.pez")).preview();

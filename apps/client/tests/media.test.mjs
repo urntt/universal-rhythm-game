@@ -479,6 +479,104 @@ test("an audio resync discards scheduled tones and realigns a drift under one vi
     mixer.clear();
 });
 
+test("an advancing media clock can drift in either direction without repeated seeks", (test) => {
+    let wall = 0;
+    test.mock.method(performance, "now", () => 1000 * wall);
+    for (const drift of [-0.02, 0.02]) {
+        for (const rate of [0.5, 1.5, 4]) {
+            wall = 0;
+            const mixer = new Mixer(prefs);
+            mixer.clear();
+            music.src = "long";
+            music.duration = 1000;
+            const state = { ...frame, position: 0, at: 0, rate, end: music.duration };
+            mixer.sync(state, true);
+            for (let i = 1; i <= 900; i++) {
+                const sent = wall = i / 6;
+                const at = music.currentTime = sent * rate * (1 + drift);
+                const sample = mixer.sampleFrame();
+                const position = sample.now * rate;
+                assert.ok(Math.abs(position - at) / rate < 0.04, `${rate}× drifted at ${sent}s`);
+                // An uneven round trip must not move the clock again when the reply arrives.
+                wall += i % 9 === 0 ? 0.1 : 0.006;
+                const before = mixer.time;
+                mixer.syncFrame({ ...state, position, at, visual: at + 0.2, resync: false }, sample);
+                assert.ok(Math.abs(before - mixer.time) < 1e-9);
+                assert.equal(music.currentTime, at);
+                assert.equal(music.playbackRate, rate);
+            }
+            mixer.clear();
+        }
+    }
+});
+
+test("correcting the host clock cannot skip a cue near B between two audio observations", (test) => {
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    calibrationAudio(test);
+    const mixer = new Mixer(prefs);
+    mixer.clear();
+    mixer.unlock();
+    test.after(() => mixer.clear());
+    music.src = "timing";
+    music.duration = 10;
+    const start = { ...frame, rate: 1, at: 1, position: 1, loop: [1, 1.97] };
+    mixer.sync(start, true);
+    for (const ms of [200, 400]) {
+        now = ms;
+        const position = 1 + ms / 1000;
+        const at = music.currentTime = position + 0.1;
+        const hud = { ...start, position, at, resync: false };
+        mixer.syncFrame(hud, mixer.sampleFrame());
+        mixer.cues(hud, [[1.96], [1.97]]);
+    }
+    now = 820;
+    music.currentTime = 1.92;
+    test.mock.timers.tick(420);
+    assert.ok(mixer.time > 0.87);
+    assert.equal(tones.length, 1);
+    assert.ok(Math.abs(tones[0].when - 2.04) < 1e-9);
+});
+
+test("the clock drops unfinished adjustments on pause, a seek, a lap or a newly silent track", (test) => {
+    let wall = 0;
+    test.mock.method(performance, "now", () => wall * 1000);
+    for (const action of ["pause", "seek", "loop", "mute", "missing", "rejected"]) {
+        wall = 0;
+        const mixer = new Mixer({ ...prefs });
+        mixer.clear();
+        music.src = "timing";
+        music.duration = 10;
+        const start = { ...frame, position: 1, at: 1, rate: 1, loop: [1, 3] };
+        mixer.sync(start, true);
+        for (const point of [0.2, 0.3]) {
+            wall = point;
+            const at = music.currentTime = 1 + wall - 0.1;
+            mixer.syncFrame({ ...start, at, position: 1 + wall, resync: false }, mixer.sampleFrame());
+        }
+        wall = 0.5;
+        const before = mixer.time;
+        assert.ok(before < wall && before > 0.4);
+        if (action === "pause") mixer.pause();
+        if (action === "seek") mixer.sync(start, true);
+        if (action === "loop") mixer.sync({ ...start, laps: 1 });
+        if (action === "mute") {
+            mixer.prefs.music = 0;
+            mixer.volume();
+        }
+        if (action === "missing") {
+            music.seeking = true;
+            mixer.syncFrame({ ...start, resync: false }, mixer.sampleFrame());
+            music.seeking = false;
+        }
+        if (action === "rejected") mixer.syncFrame({ ...start, resync: true }, mixer.sampleFrame());
+        wall = 1;
+        assert.ok(Math.abs(mixer.time - before - 0.5) < 1e-9, action);
+        mixer.clear();
+    }
+});
+
 function calibrationAudio(test, extra = {}) {
     const audio = Object.assign(new Audio(), { state: "running", baseLatency: 0.01, outputLatency: 0.05 }, extra);
     test.mock.method(globalThis, "AudioContext", function () { return audio; });
