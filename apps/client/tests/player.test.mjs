@@ -760,6 +760,64 @@ test("a loop wakes its media without waiting for another frame and never reverse
     assert.equal(calls.length, 4);
 });
 
+for (const inFlight of [false, true]) {
+    const phase = inFlight ? "reply" : "request";
+    test(`a late frame ${phase} pauses the expired loop before the queued timer`, async (test) => {
+        const { createPainter, invalidate } = Player.prototype;
+        const { player, calls, tick } = timedPlayer(test);
+        const frames = [];
+        const painted = test.mock.fn();
+        globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+        globalThis.devicePixelRatio = 1;
+        document.createElement = () => ({
+            addEventListener() {},
+            getContext() { return { canvas: this, resetTransform() {}, clearRect: painted }; },
+        });
+        elements.graphics = { clientWidth: 320, clientHeight: 240, replaceChildren() {} };
+        elements.player = {};
+        elements.frameAudio = {};
+        elements.performance = {};
+        test.after(() => {
+            delete globalThis.requestAnimationFrame;
+            delete globalThis.devicePixelRatio;
+            delete document.createElement;
+            for (const id of ["graphics", "player", "frameAudio", "performance"]) delete elements[id];
+        });
+        player.prefs = { ...prefs, compatibility: true };
+        createPainter.call(player);
+        tick(4000);
+        const loop = { ...frame, loop: [5, 6.25] };
+        const play = player.toggle();
+        calls[0].resolve(loop);
+        await play;
+        // At 2x speed the deadline is 4500 ms. Deliver the animation callback
+        // or its result first while withholding the due timer.
+        tick(4400, inFlight ? 4490 : 4501);
+        invalidate.call(player);
+        const drawing = frames.shift()(performance.now());
+        if (inFlight) {
+            assert.equal(calls.length, 2);
+            assert.equal(music.paused, false);
+            tick(4400, 4501);
+            calls[1].resolve({ data: new Float32Array(), size: [320, 240], hud: { ...loop, position: 6.23 } });
+            await drawing;
+        }
+        const count = inFlight ? 3 : 2;
+        assert.equal(calls.length, count);
+        const wake = calls.at(-1);
+        assert.equal(wake.command, "state");
+        assert.equal(wake.now, 4.501);
+        assert.equal(music.paused, true);
+        assert.equal(painted.mock.callCount(), 0);
+        tick(4501);
+        assert.equal(calls.length, count);
+        wake.resolve({ ...loop, position: 5.002, laps: 1 });
+        await new Promise(setImmediate);
+        assert.equal(music.paused, false);
+        assert.equal(music.currentTime, 5.002);
+    });
+}
+
 test("a rejected cursor at B cannot seek back into a lap that expired during drawing", async (test) => {
     const { player, calls, tick } = timedPlayer(test, false);
     const loop = { ...frame, loop: [5, 6.25] };

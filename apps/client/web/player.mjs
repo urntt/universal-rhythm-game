@@ -249,6 +249,15 @@ export class Player {
         });
     }
 
+    #holdExpiredLoop(now) {
+        const stop = this.#pendingSync?.stop;
+        if (!Number.isFinite(stop) || !this.#playing || this.mixer.starting || (now ?? this.mixer.time) < stop) {
+            return false;
+        }
+        if (this.mixer.holdLoop()) this.#readHead();
+        return true;
+    }
+
     #watchClock(state, now) {
         this.#cancelPendingSync();
         if (!this.#playing || this.mixer.starting) return;
@@ -264,15 +273,16 @@ export class Player {
         if (!Number.isFinite(boundary)) return;
         const deadline = now + (boundary - state.position) / state.rate;
         const stop = active ? now + (end - state.position) / state.rate : Infinity;
-        const wake = this.#pendingSync = {};
+        const wake = this.#pendingSync = { stop };
         const check = () => {
             if (wake !== this.#pendingSync || !this.#playing || this.mixer.starting) return;
-            const remaining = deadline - this.mixer.time;
+            const at = this.mixer.time;
+            const remaining = deadline - at;
             if (remaining > 0) {
                 wake.timer = setTimeout(check, timerDelay(this.mixer.boundaryDelay(remaining)));
                 return;
             }
-            if (this.mixer.time < stop || this.mixer.holdLoop()) this.#readHead();
+            if (!this.#holdExpiredLoop(at)) this.#readHead();
         };
         const delay = timerDelay(this.mixer.boundaryDelay(deadline - this.mixer.time));
         wake.timer = setTimeout(check, Math.max(boundary === end ? MIN_LOOP_INTERVAL_MS : 0, delay));
@@ -420,12 +430,15 @@ export class Player {
             }
             const sample = this.mixer.sampleFrame();
             const { now, audible } = sample;
+            // An animation callback or worker reply can beat an overdue timer.
+            // Stop the old lap before queuing or submitting another expensive frame.
+            if (this.#holdExpiredLoop(now)) return;
             const offset = this.#offset();
             const laps = this.state.laps;
             const request = { now, audible, offset, laps, size: viewport };
             const session = this.#monitor.begin(request);
             const msg = await this.#client.call("draw", request);
-            if (revision !== this.#revision) return;
+            if (revision !== this.#revision || this.#holdExpiredLoop()) return;
             const { data, hud, size } = msg;
             const measure = msg.timing && hud.playing && this.#monitor.current(session);
             const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, measure);
