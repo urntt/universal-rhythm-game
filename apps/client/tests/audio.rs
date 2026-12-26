@@ -6,6 +6,9 @@
 #[path = "audio/linux.rs"]
 mod linux;
 
+#[path = "audio/mp4.rs"]
+mod mp4;
+
 #[path = "audio/timing.rs"]
 mod timing;
 

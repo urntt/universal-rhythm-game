@@ -45,7 +45,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --features urg-client/desktop --locked
       - name: Tests
         run: cargo nextest run --workspace --features urg-client/desktop --locked
-      - name: Test audio startup, output loss and reconnection on a private null sink
+      - name: Test AAC timing and playback recovery on a private null sink
         if: runner.os == 'Linux'
         run: cargo nextest run --locked --workspace --features urg-client/desktop --test audio --run-ignored only
       - name: Test software rendering, presentation and background video
@@ -233,7 +233,7 @@ jobs:
           cargo llvm-cov clean --workspace
           measure=(cargo llvm-cov nextest --workspace --locked --features urg-client/desktop --no-report)
           "${measure[@]}"
-          # Restrict ignored tests to the private audio server and the software renderer.
+          # Run only tests using local FFmpeg, private audio or the software renderer.
           "${measure[@]}" --test audio --run-ignored only
           xvfb-run -a "${measure[@]}" --bin urg-player --run-ignored only
           cargo llvm-cov report --lcov --output-path lcov.info

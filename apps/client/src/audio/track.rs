@@ -1,6 +1,7 @@
 //! Feed an overlapping PCM window to the preview mixer, retaining the compressed file for random access.
 
 mod cache;
+mod mp4;
 mod recording;
 #[cfg(test)]
 mod tests;
@@ -41,6 +42,8 @@ struct Stream {
     start: u64,
     rate: NonZeroU32,
     length: Option<usize>,
+    media: Range<usize>,
+    skip_intro: bool,
     packet: Vec<Stereo>,
     #[cfg(test)]
     work: tests::Work,
@@ -48,7 +51,7 @@ struct Stream {
 
 impl Stream {
     fn open(bytes: Arc<[u8]>) -> Result<Self> {
-        let media = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
+        let media = MediaSourceStream::new(Box::new(Cursor::new(bytes.clone())), Default::default());
         let options = FormatOptions {
             enable_gapless: true,
             ..Default::default()
@@ -65,11 +68,15 @@ impl Stream {
             .context("invalid sample rate")?;
         let base = params.time_base.unwrap_or_else(|| TimeBase::new(1, rate.get()));
         ensure!(base.numer != 0 && base.denom != 0, "invalid audio time base");
-        let length = params
-            .n_frames
-            .map(|n| frames(base.calc_time(n), rate))
-            .filter(|n| *n > 0);
+        let edit = mp4::edit(&bytes, track.id, params, rate);
+        let length = edit.as_ref().map(|range| range.len()).or_else(|| {
+            params
+                .n_frames
+                .map(|n| frames(base.calc_time(n), rate))
+                .filter(|n| *n > 0)
+        });
         let decoder = symphonia::default::get_codecs().make(params, &Default::default())?;
+        let media = edit.unwrap_or(0..usize::MAX);
         Ok(Self {
             id: track.id,
             start: params.start_ts,
@@ -78,6 +85,8 @@ impl Stream {
             base,
             rate,
             length,
+            skip_intro: media.start as f64 > PREROLL * f64::from(rate.get()),
+            media,
             packet: Vec::new(),
             #[cfg(test)]
             work: tests::Work::default(),
@@ -86,10 +95,12 @@ impl Stream {
 
     fn seek(&mut self, first: usize) -> Result<()> {
         // Vorbis needs its previous transform block and MP3 may need the earlier bit reservoir.
-        let time = (first as f64 / f64::from(self.rate.get()) - PREROLL).max(0.0);
+        let media_frame = first.saturating_add(self.media.start);
+        let time = (media_frame as f64 / f64::from(self.rate.get()) - PREROLL).max(0.0);
         let ts = self.base.calc_timestamp(Time::from(time)).saturating_add(self.start);
         self.source
             .seek(SeekMode::Accurate, SeekTo::TimeStamp { ts, track_id: self.id })?;
+        self.skip_intro = false;
         if self.decoder.codec_params().codec == CODEC_TYPE_AAC {
             // Symphonia 0.5 resets the overlap buffers but keeps the AAC noise
             // generator's state. A seek must not inherit noise from an unrelated section.
@@ -105,6 +116,11 @@ impl Stream {
     }
 
     fn next(&mut self) -> Result<Option<usize>> {
+        // A long edit can discard many packets. Wait until the first read so
+        // starting playback in the middle only needs a single seek.
+        if self.skip_intro {
+            self.seek(0)?;
+        }
         loop {
             let packet = match self.source.next_packet() {
                 Ok(packet) => packet,
@@ -115,6 +131,9 @@ impl Stream {
                 continue;
             }
             let start = frames(self.base.calc_time(packet.ts().saturating_sub(self.start)), self.rate);
+            if start >= self.media.end {
+                return Ok(None);
+            }
             let audio = self.decoder.decode(&packet)?;
             let spec = *audio.spec();
             ensure!(
@@ -127,18 +146,26 @@ impl Stream {
                 audio.capacity() <= MAX_PACKET_SAMPLES / channels,
                 "oversized audio packet"
             );
-            if audio.frames() == 0 {
+            // Priming samples must reach the decoder to populate its overlap state.
+            // Trim afterwards, including cuts inside the first or last packet.
+            let left = self.media.start.saturating_sub(start);
+            let right = (self.media.end - start).min(audio.frames());
+            if left >= right {
                 continue;
             }
             let mut buffer = SampleBuffer::<f32>::new(audio.capacity() as u64, spec);
             buffer.copy_interleaved_ref(audio);
             self.packet.clear();
-            self.packet.extend(buffer.samples().chunks_exact(channels).map(stereo));
+            self.packet.extend(
+                buffer.samples()[left * channels..right * channels]
+                    .chunks_exact(channels)
+                    .map(stereo),
+            );
             #[cfg(test)]
             {
                 self.work.frames += self.packet.len();
             }
-            return Ok(Some(start));
+            return Ok(Some(start.saturating_sub(self.media.start)));
         }
     }
 }
