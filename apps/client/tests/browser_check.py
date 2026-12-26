@@ -170,6 +170,31 @@ def missing_media(page: Page):
     print("Verified seeking, silent playback and pause without the previous song's media.")
 
 
+def timing_links(page: Page):
+    page.locator('nav a[href="#convert"]').tap()
+    button(page, "Choose chart and media").wait_for()
+    page.locator("#files").set_input_files(SAMPLES / "majsimai" / "features" / "maidata.txt")
+    expect(page.locator("#checked strong")).to_have_text("URG Sample Paths")
+    form = page.locator("#convert")
+    form.get_by_role("combobox", name="Format", exact=True).select_option("urc-archive")
+    form.get_by_role("combobox", name="Add playfield").select_option("lines")
+    button(page, "Pack and check").tap()
+    results = page.locator("#converted")
+    expect(results.locator(".verification")).to_have_count(2)
+    # Both layouts of this URC have an exact match at the first rank, before audio time zero.
+    for field, layout, label in [("lines", "Falling", "Start"), ("ring", "Ring", "End")]:
+        row = results.get_by_role("group", name=f"master · {layout}", exact=True)
+        link = row.get_by_role("button", name=f"{label} 0 ms · #1", exact=True)
+        link.tap()
+        page.locator("#player").wait_for()
+        expect(page.locator("#chart")).to_have_value("master")
+        expect(page.locator("#" + field)).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("#mapped")).to_be_hidden()
+        page.wait_for_function("() => Math.abs(document.getElementById('seek').valueAsNumber + 0.25) < 1e-6")
+        page.locator('nav a[href="#convert"]').tap()
+    print("Verified both native URC layouts and exact pre-roll positions from the readback rows.")
+
+
 def remove_samples(page: Page, url: str):
     page.locator("#settings").tap()
     button(page, "Offline use").tap()
@@ -222,6 +247,7 @@ def check(site: Path, chrome: str):
             links(page, url)
             convert(page, site / "samples" / "Unary.pez")
             missing_media(page)
+            timing_links(page)
             remove_samples(page, url)
     assert not errors, errors
 

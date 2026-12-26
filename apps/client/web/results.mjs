@@ -1,4 +1,4 @@
-import { cue, fileSize, locationOf, safeTitle, shiftText } from "./model.mjs";
+import { fileSize, locationOf, safeTitle, shiftText } from "./model.mjs";
 import { button, download, el, t } from "./ui.mjs";
 import { explanations } from "./messages.mjs";
 
@@ -41,17 +41,19 @@ function shifts(comparison, play) {
     const { before, after, starts, ends } = timing;
     const row = el("div", undefined, "verification");
     const layout = field === "lines" ? t("下落", "Falling") : t("圆环", "Ring");
-    const label = chart === written ? chart : chart + " → " + written;
-    row.append(el("strong", label + " · " + layout));
+    const label = (chart === written ? chart : chart + " → " + written) + " · " + layout;
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", label);
+    row.append(el("strong", label));
     row.append(el("span", t("计分音符", "Scoring notes") + " " + before.judged + " → " + after.judged),
         el("span", t("假音符", "Fake") + " " + before.fake + " → " + after.fake));
     if (!starts || !ends) {
         row.append(el("span", t("数量不同或为空，无法按顺序比对", "Empty or unequal counts, timing not compared")));
     } else {
         for (const [label, shift] of [[t("起点", "Start"), starts], [t("终点", "End"), ends]]) {
-            const text = label + " " + shiftText(shift.delta_seconds);
-            const at = cue(shift);
-            row.append(at === undefined ? el("span", text) : button(text, () => play(written, at), "play"));
+            // This is the exported chart itself, so seek to its exact time, including pre-roll.
+            const text = label + " " + shiftText(shift.delta_seconds) + " · #" + shift.rank;
+            row.append(button(text, () => play(written, shift.after_seconds, field), "play"));
         }
     }
     return row;
@@ -60,7 +62,7 @@ function shifts(comparison, play) {
 export function outcome(output, open, unpack) {
     const { file, report, html, check } = output;
     const { name, files } = file;
-    const play = (id, at) => open(file, id, at);
+    const play = (id, at, field) => open(file, id, at, { field });
     const box = el("section", undefined, "surface job outcome");
     box.id = "converted";
     box.setAttribute("aria-live", "polite");

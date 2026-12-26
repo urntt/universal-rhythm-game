@@ -80,6 +80,8 @@ function run(request) {
         case "open": {
             const candidate = read({ ...request, restore: false }, true).preview(id);
             try {
+                // A timing row selects a specific native layout of a dual-playfield URC.
+                if (field) candidate.layout(field, "{}");
                 const result = describe(true, candidate);
                 // An invalid catalog filename must not prevent a temporary preview.
                 try {

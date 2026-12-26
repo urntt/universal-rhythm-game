@@ -157,6 +157,32 @@ fn pgr_readback_shows_removed_fakes_and_nonzero_sub_microsecond_shifts() -> Resu
 }
 
 #[test]
+fn timing_rows_open_the_written_native_layout_during_pre_roll() -> Result<()> {
+    let options = Options::try_parse_from(["urg-player", "--convert", "--language", "en"])?;
+    let mut model = Model::new(&options)?;
+    let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/samples/majsimai/features/maidata.txt");
+    model.studio.select(Input::selected(&[sample])?, None)?;
+    wait(&mut model.studio)?;
+    let form = &mut model.studio.loaded.as_mut().context("input")?.form;
+    form.dest = Destination::Archive;
+    form.field = Some(Target::Lines);
+    model.studio.run()?;
+    wait(&mut model.studio)?;
+    assert_eq!(model.studio.count(Section::Timing), 2);
+    for (field, kind) in [(Target::Lines, Preview::Start), (Target::Ring, Preview::End)] {
+        model.studio.browse(Section::Timing, false)?;
+        model.apply(Action::Convert(Command::Preview(kind)), false, None)?;
+        let player = &model.song.as_ref().context("preview")?.player;
+        assert_eq!(player.id(), "master");
+        assert_eq!(player.view().field(), field);
+        assert!(player.view().report().is_none());
+        assert_eq!(player.sample(0.0, None, 0.0).at, -0.25);
+        model.apply(Action::Page(Page::Convert), false, None)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn single_and_multi_chart_writers_never_inherit_hidden_options() -> Result<()> {
     let mut model = app("adx")?;
     let studio = &mut model.studio;

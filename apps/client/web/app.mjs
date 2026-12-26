@@ -38,13 +38,13 @@ player.onopen = async () => {
     }
 };
 
-async function open(source, id, at, link) {
+async function open(source, id, at, { link, field } = {}) {
     if (opening) return;
     if (!link) sampleRequest?.abort();
     const from = location.hash;
     $("open").disabled = true;
     try {
-        opening = player.open(source, id, at);
+        opening = player.open(source, id, at, field);
         await opening;
         if (link?.aborted || location.hash !== from) return;
         if (active === "library") library.rememberPosition();
@@ -198,7 +198,8 @@ async function navigate() {
         const source = await example(hash.slice(-3), request.signal);
         // The previous caller reports its own error. Wait for it to release the preview worker.
         if (opening) await Promise.allSettled([opening]);
-        if (current()) await open(source, source.id, source.format === "adx" ? 68.25 : undefined, request.signal);
+        const at = source.format === "adx" ? 68.25 : undefined;
+        if (current()) await open(source, source.id, at, { link: request.signal });
     } catch (error) {
         if (!current()) return;
         report(error);

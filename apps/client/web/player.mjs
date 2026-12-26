@@ -75,9 +75,9 @@ export class Player {
         this.invalidate();
     }
 
-    async open(source, id, at) {
+    async open(source, id, at, field) {
         const { files, format, level } = source;
-        await this.#replace("open", { files, format, level, id }, source, at);
+        await this.#replace("open", { files, format, level, id, field }, source, at);
     }
 
     async select(id) {

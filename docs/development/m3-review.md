@@ -154,6 +154,12 @@
 - 其余 7 组覆盖 Simai、MajSimai、MA2、RPE、PGR、PEC 和 PBC，命令行从标准输入读取同一份文件，避免自动查找目录中的资源。RPE 样谱缺少音乐和曲绘，分别核对 CLI 与 WebAssembly 各自的资源警告代码、级别和路径。其余读写诊断直接比较。
 - [CLI 对照](../../apps/client/tests/parity.mjs)分别从《Unary》的 ADX Re:Master 按演出策略转换为 PEZ，从 PEZ 按玩法优先转换为 ADX，均保留原谱。2026-12-24 在 Windows 上核对，前者 5 个包内文件和 332 条变更，后者 4 个包内文件和 25 条变更。按路径比较解压后的文件字节，同时比较报告汇总、按代码统计、变更明细与读写诊断。两组均一致。
 
+### 实际转换界面对照
+
+- 2026-12-26 在 Linux 上用 Chromium 156 通过网页文件输入依次选择 Simai、MajSimai、MA2、RPE、官方 JSON、PEC、PBC 的 `features` 样谱和《Unary》的 ADX、PEZ 原包。另外用 CLI 将 Simai 打为 URC 包、把 RPE 导出为 `urc.json`，两者都作为新输入。选择表单初始难度和默认尽力还原策略，圆环转 PEZ，下落转 ADX。各组均下载成品和 JSON 报告，在页面解包并重新预览，核对难度、原生玩法和时间范围。
+- 把相同输入字节交给 CLI，按相同难度转换。这 11 组成品逐个文件解包后名称、字节一致。报告汇总、按代码统计和变更条目相同。RPE 和对应的 `urc.json` 都缺少 `music.ogg`、`illustration.png`，资源警告代码分别沿用 `cli.missing_resource` 与 `wasm.export.missing_resource`，其余诊断一致。没有启动操作系统的文件选择器。
+- 原先网页播放器沿用了独立对照工具的预览起点，跳过零偏移和负时间，定位也不传递玩法。用 MajSimai 样谱打包附加下落玩法的 URC，两个玩法在第一位都没有可点击的偏移。按 [D470](../decisions/401-500.md#d470) 修复后，[网页](../../apps/client/tests/browser_check.py)和[桌面](../../apps/client/src/desktop/convert/tests.rs)均可从下落式起点、圆环式终点进入 `master` 的原生视图，停在音乐开始前 0.25 秒。CLI 对照的两行最大偏移均为 0，位次为 1。
+
 ## 网页播放器实测
 
 ### 触摸定位与浏览器仿真
