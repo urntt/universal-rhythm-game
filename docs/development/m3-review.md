@@ -512,6 +512,11 @@ Firefox 的中位数略晚，第一版没有取整余量时为 9.5 毫秒。WebK
 - [窗口事件回归](../../apps/client/src/desktop/window/tests.rs)先复现用键盘打开 ADX、切换难度、重排索引再返回时焦点丢失。按 [D518](../decisions/501-600.md#d518) 记录进入播放器时的条目与难度标识。返回后原难度可见且有焦点，触摸重新打开后返回不强制选中。另测输入法搜索、后台重开收藏的 Simai 原件及移除最后一个收藏后聚焦搜索框。客户端常规测试 270 项通过。
 - 用 Linux 的 X11 软件 OpenGL 窗口在 320 × 280 下分别验证简体中文与英文。搜索 `master` 回车打开 Re:Master，按 `V` 切换视图、按 `D` 切到 Basic。按 `Esc` 回到曲库时 Basic 显示为最近选择，Re:Master 有焦点框，回车从 68.25 秒再次打开。另在临时目录收藏无音乐的本地 Simai 谱面，核对 SQLite 的收藏及原件标记，重启后搜索、后台读取和回车重开成功。
 
+### 桌面临时提示与焦点
+
+- 在 320 × 280 下，打开缺少配乐的谱面后回到曲库，提示遮住键盘选中的难度，点按提示还会打开下方谱面。按 [D519](../decisions/501-600.md#d519) 调整[提示布局](../../apps/client/src/desktop/ui.rs)和[指针处理](../../apps/client/src/desktop/window.rs)。[回归测试](../../apps/client/src/desktop/window/tests.rs)覆盖遍历难度、鼠标与触摸关闭提示、按下到松开之间重绘。
+- Linux X11 软件 OpenGL 实窗分别用简体中文和英文导入无配乐的本地 simai，收藏并重启。键盘搜索、打开、退出后，提示移到上方，Master 仍可读。点击提示后按回车能再次打开。再返回并清除焦点，第一次点底部提示只关闭它，第二次点同一位置打开谱面。
+
 ### Linux 文件对话框
 
 2026-12-26 在 Debian 13 用[解包后的播放器](#桌面归档)检查完整备份、增量和恢复。用 Xvfb、Mesa OpenGL、独立 D-Bus 会话及 GTK 文件选择门户。窗口为 1,180 × 720，英文界面，写入两个独立临时资料目录。通过窗口输入操作系统对话框，文件名包含空格。
@@ -940,6 +945,8 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 `129ec2a` 的[原件恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51964114404)首次运行五项通过。macOS 因托管 arm64 运行器容量不足取消，单独重试后通过。
 
 `3dd08a8` 的[离线互导检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51966787238)六项首次运行均通过。WebAssembly 任务首次纳入三种浏览器的原生 ZIP 离线恢复、增量及完整下载回读。
+
+`a5f4971` 的[键盘恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51968406453)六项均通过，包含桌面恢复焦点与 Chromium、Firefox、WebKit 的窄屏键盘和触摸恢复检查。
 
 ## 待验证范围
 

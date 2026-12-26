@@ -85,6 +85,7 @@ pub enum Action {
     Calibrate(Calibrate),
     Log(Log),
     Open,
+    DismissNotice,
     Browse(Browse),
     Favorite,
     Toggle,

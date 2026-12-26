@@ -614,6 +614,12 @@ impl App {
     }
 
     fn pointer_action(&mut self, action: Action, reverse: bool, fraction: Option<f64>) {
+        if action == Action::DismissNotice {
+            self.model.notice = None;
+            self.redraw();
+            return;
+        }
+        self.ui.focus = None;
         // Avoid one synchronous library transaction per pointer event. Cancelling drops the preview.
         if action == Action::Adjust(Setting::ChartOffset) && fraction.is_some() {
             self.ui.chart_drag = fraction;
@@ -655,7 +661,11 @@ impl App {
         if phase == TouchPhase::Started && self.finger.is_none() {
             self.drag = None;
             self.ui.chart_drag = None;
-            self.ui.focus = None;
+            // Defer clearing focus until activation. Moving the notice between
+            // contact and release could obscure the target of a pending tap.
+            if over.is_none() || self.model.notice.is_none() {
+                self.ui.focus = None;
+            }
             self.finger = Some(Finger::start(id, self.model.page, coords, over));
         }
         let Some(finger) = self.finger.as_mut().filter(|finger| finger.id == id) else {
@@ -687,13 +697,13 @@ impl App {
     fn press(&mut self, reverse: bool) {
         self.drag = None;
         self.ui.chart_drag = None;
-        self.ui.focus = None;
         let Some(position) = self.ui.mouse else { return };
         if let Some(hit) = self.ui.hit(position) {
             let value = hit.fraction(position[0]);
             self.drag = value.map(|_| hit);
             self.pointer_action(hit.action, reverse, value);
         } else {
+            self.ui.focus = None;
             self.blur_search();
             self.redraw();
         }

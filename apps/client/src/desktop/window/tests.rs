@@ -256,6 +256,92 @@ fn library() -> Result<App> {
 }
 
 #[test]
+fn notices_leave_the_keyboard_selection_readable() -> Result<()> {
+    let mut app = library()?;
+    app.model.tell("Music unavailable. Silent preview.");
+    let mut checked = 0;
+    for _ in 0..24 {
+        app.key(KeyCode::Tab, false);
+        app.ui.render(&mut app.model, SMALL)?;
+        let Some(action @ Action::Browse(Browse::Pick(card, level))) = app.ui.focus else {
+            continue;
+        };
+        let cell = control(&app, action)?.area;
+        let entry = &app.model.library.entries[card];
+        let difficulty = &entry.card.levels[level];
+        let name = [&difficulty.name, &difficulty.level, &entry.ids[level]]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .context("difficulty label")?;
+        assert!(
+            app.ui
+                .scene
+                .words
+                .iter()
+                .any(|word| word.value == *name && cell.contains([word.area.cx(), word.area.cy()])),
+            "hidden difficulty {name}"
+        );
+        checked += 1;
+    }
+    assert!(checked >= 6);
+    Ok(())
+}
+
+#[test]
+fn a_notice_does_not_jump_over_a_tapped_keyboard_selection_before_release() -> Result<()> {
+    let mut app = library()?;
+    let at = [SMALL[0] * 0.5, SMALL[1] - 36.0];
+    let action = app.ui.hit(at).context("difficulty")?.action;
+    assert!(matches!(action, Action::Browse(Browse::Pick(..))));
+    app.ui.focus = Some(action);
+    app.model.tell("Music unavailable. Silent preview.");
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.ui.hit(at).map(|hit| hit.action), Some(action));
+    app.touch(4, Started, at);
+    app.ui.render(&mut app.model, SMALL)?;
+    app.touch(4, Ended, at);
+    assert_eq!(app.model.page, Page::Player);
+    app.key(KeyCode::Escape, false);
+    assert_eq!(app.ui.focus, None);
+    Ok(())
+}
+
+#[test]
+fn pressing_a_notice_never_opens_the_chart_underneath() -> Result<()> {
+    for touch in [false, true] {
+        let mut app = library()?;
+        let message = "Music unavailable. Silent preview.";
+        app.model.tell(message);
+        app.ui.render(&mut app.model, SMALL)?;
+        let card = app
+            .ui
+            .scene
+            .words
+            .iter()
+            .find(|word| word.value == message)
+            .context("notice")?
+            .area;
+        let at = [card.cx(), card.cy()];
+        if touch {
+            app.touch(3, Started, at);
+            app.ui.render(&mut app.model, SMALL)?;
+            app.touch(3, Ended, at);
+        } else {
+            app.ui.mouse = Some(at);
+            app.press(false);
+        }
+        assert_eq!(app.model.page, Page::Library);
+        assert!(app.model.notice.is_none());
+        app.ui.render(&mut app.model, SMALL)?;
+        assert!(matches!(
+            app.ui.hit(at).map(|hit| hit.action),
+            Some(Action::Browse(Browse::Pick(..)))
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_small_library_reveals_all_difficulties_by_keyboard() -> Result<()> {
     let mut app = library()?;
     let mut levels = Vec::new();

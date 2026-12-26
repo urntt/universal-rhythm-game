@@ -163,6 +163,13 @@ impl Ui {
                 7.0
             };
             let card = Rect::new((size[0] - width) * 0.5, body.bottom() - height - gap, width, height);
+            let card = self.avoid_focus(card, body.y, size[1]);
+            // Hit testing runs front to back. The temporary overlay absorbs a
+            // tap without adding an extra stop to keyboard navigation.
+            self.hits.push(Hit {
+                area: card,
+                action: Action::DismissNotice,
+            });
             // UI glyphs are batched after all panels. Omit labels behind this opaque overlay.
             self.scene.words.retain(|label| {
                 let overlap = label.bounds.intersection(card);
@@ -177,6 +184,31 @@ impl Ui {
         }
         self.scene.flush();
         Ok(())
+    }
+
+    fn avoid_focus(&self, mut card: Rect, top: f32, height: f32) -> Rect {
+        const GAP: f32 = 6.0;
+        let Some(hit) = self
+            .focus
+            .and_then(|focus| self.hits.iter().find(|hit| hit.action == focus))
+        else {
+            return card;
+        };
+        let area = hit.area.inset(-GAP, -GAP);
+        let overlap = area.intersection(card);
+        if overlap.w == 0.0 || overlap.h == 0.0 {
+            return card;
+        }
+        // Prefer the other end of the content area. On very short screens
+        // a multi-line notice may need the full window.
+        let candidates = [top + GAP, area.bottom(), GAP, height - card.h - GAP];
+        if let Some(y) = candidates
+            .into_iter()
+            .find(|&y| y >= 0.0 && y + card.h <= height && (y + card.h <= area.y || y >= area.bottom()))
+        {
+            card.y = y;
+        }
+        card
     }
 
     pub fn hit(&self, position: [f32; 2]) -> Option<Hit> {
