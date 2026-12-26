@@ -36,41 +36,52 @@ export function fixedLayer(gl, stride, submit) {
     let saved;
 
     function clear() {
-        if (saved?.framebuffer) gl.deleteFramebuffer(saved.framebuffer);
-        if (saved?.image) gl.deleteRenderbuffer(saved.image);
+        if (saved?.target) {
+            gl.deleteFramebuffer(saved.target.framebuffer);
+            gl.deleteRenderbuffer(saved.target.image);
+        }
         saved = undefined;
     }
 
     function prepare(prefix, width, height) {
         const { x, y, w, h } = bounds(prefix, stride, width, height);
+        // Resizing the player invalidates the pixels, but the attachment is
+        // still complete. Rechecking it can stall playback on the GPU.
+        const cacheable = w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE;
+        const previous = saved?.target;
+        const reuse = cacheable && previous && w <= previous.w && h <= previous.h;
+        if (!reuse) clear();
         saved = { prefix, width, height, x, y, w, h };
-        if (w <= 0 || h <= 0 || w > MAX_SIDE || h > MAX_SIDE) return;
-        const framebuffer = gl.createFramebuffer();
-        const image = gl.createRenderbuffer();
+        if (!cacheable) return;
+        const framebuffer = reuse ? previous.framebuffer : gl.createFramebuffer();
+        const image = reuse ? previous.image : gl.createRenderbuffer();
         try {
-            if (framebuffer && image) {
-                gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+            if (!framebuffer || !image) {
+                console.warn("Static stage buffer unavailable. Drawing the full list.");
+                return;
+            }
+            gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+            if (!reuse) {
                 gl.bindRenderbuffer(gl.RENDERBUFFER, image);
                 gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w, h);
                 gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, image);
-                if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
-                    // Shift the viewport by whole pixels. Keep the shader's original
-                    // projection and coverage, including at odd viewport sizes.
-                    gl.viewport(-x, -y, width, height);
-                    gl.clear(gl.COLOR_BUFFER_BIT);
-                    submit(prefix);
-                    saved.framebuffer = framebuffer;
-                    saved.image = image;
+                if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+                    console.warn("Static stage buffer incomplete. Drawing the full list.");
                     return;
                 }
             }
-            // Keep the key even after failure. Do not allocate again on every frame.
-            console.warn("Static stage buffer unavailable. Drawing the full list.");
+            // Shift the viewport by whole pixels. Keep the shader's original
+            // projection and coverage, including at odd viewport sizes.
+            gl.viewport(-x, -y, width, height);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            submit(prefix);
+            saved.target = reuse ? previous : { framebuffer, image, w, h };
         } finally {
-            gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+            if (!reuse) gl.bindRenderbuffer(gl.RENDERBUFFER, null);
             gl.bindFramebuffer(gl.FRAMEBUFFER, null);
             gl.viewport(0, 0, width, height);
-            if (!saved.framebuffer) {
+            // Keep the key even after failure. Do not allocate again on every frame.
+            if (!saved.target) {
                 if (framebuffer) gl.deleteFramebuffer(framebuffer);
                 if (image) gl.deleteRenderbuffer(image);
             }
@@ -79,7 +90,8 @@ export function fixedLayer(gl, stride, submit) {
 
     return {
         bytes() {
-            return saved?.image ? saved.w * saved.h * 4 : 0;
+            const target = saved?.target;
+            return target ? target.w * target.h * 4 : 0;
         },
         draw(data, count, width, height, counts) {
             if (!count) {
@@ -88,12 +100,11 @@ export function fixedLayer(gl, stride, submit) {
             }
             const length = count * stride;
             if (!matches(saved, data, length, width, height)) {
-                clear();
                 prepare(data.slice(0, length), width, height);
             }
-            const { framebuffer, x, y, w, h } = saved;
-            if (!framebuffer) return data;
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+            const { target, x, y, w, h } = saved;
+            if (!target) return data;
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.framebuffer);
             gl.blitFramebuffer(0, 0, w, h, x, y, x + w, y + h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
             if (counts) counts.blits++;
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);

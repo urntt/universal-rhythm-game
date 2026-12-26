@@ -4,8 +4,9 @@ import test from "node:test";
 import { fixedLayer } from "../web/fixed-layer.mjs";
 
 function harness(failure) {
-    const allocated = [], deleted = [], paints = [], copies = [], sizes = [], views = [];
+    const allocated = [], deleted = [], paints = [], copies = [], sizes = [], views = [], clears = [];
     let current;
+    let checks = 0;
     const allocate = (type) => {
         if (type === failure) return null;
         const handle = { type };
@@ -22,9 +23,15 @@ function harness(failure) {
         bindRenderbuffer() {},
         renderbufferStorage: (_, __, w, h) => sizes.push([w, h]),
         framebufferRenderbuffer() {},
-        checkFramebufferStatus: () => failure === "incomplete" ? "incomplete" : "ready",
+        checkFramebufferStatus() {
+            checks++;
+            return failure === "incomplete" ? "incomplete" : "ready";
+        },
         viewport: (...args) => views.push(args),
-        clear: () => assert.ok(current),
+        clear() {
+            assert.ok(current);
+            clears.push(current);
+        },
         blitFramebuffer(...args) {
             assert.ok(current);
             copies.push(args.slice(0, 8));
@@ -39,7 +46,7 @@ function harness(failure) {
         assert.ok(!current);
         return rest;
     };
-    return { ...layer, draw, allocated, deleted, paints, copies, sizes, views };
+    return { ...layer, draw, allocated, deleted, paints, copies, sizes, views, clears, checks: () => checks };
 }
 
 const BOX = [40, 30, 0, -1, 7, 3, 1, 0, 1, 1, 1, 1];
@@ -78,6 +85,48 @@ test("a changed color, viewport, prefix or layout never reuses stale pixels", ()
     assert.deepEqual(layer.allocated, layer.deleted);
     layer.draw(data);
     assert.equal(layer.paints.length, 6);
+});
+
+test("shrinking and restoring the stage repaints the existing allocation and copies only the new bounds", () => {
+    const layer = harness();
+    const data = new Float32Array(BOX);
+    layer.draw(data);
+    layer.draw(data, 1, 42, 35);
+    layer.draw(data, 1, 42, 35);
+    assert.equal(layer.bytes(), 8 * 16 * 4);
+    assert.deepEqual(layer.copies.at(-1), [0, 0, 6, 13, 36, 0, 42, 13]);
+    assert.deepEqual(layer.views.slice(-2), [[-36, -0, 42, 35], [0, 0, 42, 35]]);
+    layer.draw(data);
+    data[11] = 0.4;
+    layer.draw(data);
+    assert.deepEqual(layer.copies.at(-1), [0, 0, 8, 16, 36, 62, 44, 78]);
+    assert.deepEqual(layer.sizes, [[8, 16]]);
+    assert.equal(layer.checks(), 1);
+    assert.equal(layer.paints.length, 4);
+    assert.deepEqual(layer.clears, Array(4).fill(layer.allocated[0]));
+    assert.equal(layer.deleted.length, 0);
+    layer.clear();
+    assert.deepEqual(layer.deleted, layer.allocated);
+});
+
+test("growth beyond either dimension replaces the image and reports its actual capacity", () => {
+    const layer = harness();
+    const data = new Float32Array(BOX);
+    layer.draw(data);
+    data[5] = 6;
+    layer.draw(data);
+    assert.deepEqual(layer.deleted, layer.allocated.slice(0, 2));
+    assert.equal(layer.bytes(), 14 * 16 * 4);
+    data[4] = 8;
+    data[5] = 1;
+    layer.draw(data);
+    assert.deepEqual(layer.sizes, [[8, 16], [14, 16], [4, 18]]);
+    assert.deepEqual(layer.deleted, layer.allocated.slice(0, 4));
+    assert.equal(layer.bytes(), 4 * 18 * 4);
+    assert.equal(layer.checks(), 3);
+    layer.draw(data, 0);
+    assert.equal(layer.bytes(), 0);
+    assert.deepEqual(layer.deleted, layer.allocated);
 });
 
 test("the cache clips at the screen edges and leaves oversized and invisible layers alone", () => {

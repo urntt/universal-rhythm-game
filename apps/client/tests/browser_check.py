@@ -218,11 +218,17 @@ def fixed_stage(page: Page):
         const fallback = createPainter(other, true, () => {});
         const ctx = other.firstChild.getContext("2d");
         let calls, vertices, copies, paths;
-        let cached = 0;
+        let cached = 0, allocations = 0, checks = 0;
+        const check = gl.checkFramebufferStatus.bind(gl);
+        gl.checkFramebufferStatus = target => {
+            checks++;
+            return check(target);
+        };
         const storage = gl.renderbufferStorage.bind(gl);
         gl.renderbufferStorage = (...args) => {
             storage(...args);
             if (args[1] !== gl.RGBA8) throw Error("Expected an RGBA8 layer");
+            allocations++;
             cached = 4 * args[2] * args[3];
         };
         const discard = gl.deleteRenderbuffer.bind(gl);
@@ -270,12 +276,15 @@ def fixed_stage(page: Page):
             return bytes;
         };
         try {
-            const frames = [[191, 117, 0], [191, 117, 31], [120, 189, -27], [90, 70, 13]];
+            const frames = [
+                [191, 117, 0], [191, 117, 31], [120, 189, -27], [90, 70, 13], [60, 49, -12], [191, 117, 0],
+            ];
             const baseline = frames.map(([w, h, turn]) => draw(w, h, 0, turn));
             for (const [i, [w, h, turn]] of frames.entries()) {
                 const current = draw(w, h, 2, turn);
                 if (current.some((byte, j) => byte !== baseline[i][j])) throw Error("Changed stage pixels: " + i);
             }
+            if (allocations !== 1 || checks !== 1) throw Error("The existing stage buffer still fits");
             draw(90, 70, 0, 13);
             if (timer) {
                 if (!pending) throw Error("No sampled WebGL query");
@@ -293,7 +302,7 @@ def fixed_stage(page: Page):
             fallback.dispose();
         }
     }""")
-    print("Verified cached stage pixels, moving notes and resize against full WebGL draws.")
+    print("Verified fixed layer reuse, moving notes and resized pixels against full WebGL draws.")
 
 
 def touch(page: Page, chromium: bool):
