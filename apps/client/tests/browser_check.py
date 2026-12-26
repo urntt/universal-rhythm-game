@@ -1,0 +1,206 @@
+"""Exercise the distributed player in Chromium with emulated touch and a cold offline restart."""
+
+import argparse
+import shutil
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+from playwright.sync_api import Page, expect, sync_playwright
+
+from storage_server import Handler, loopback
+
+SAMPLES = Path(__file__).resolve().parents[3] / "tests" / "samples"
+
+
+class NoStore(Handler):
+    def end_headers(self):
+        # Ordinary HTTP caching must not turn a missing offline module into a passing test.
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+
+def button(page: Page, name: str):
+    return page.get_by_role("button", name=name, exact=True)
+
+
+def download(page: Page, url: str):
+    page.goto(url)
+    page.locator("#library").wait_for()
+    page.locator("#settings").tap()
+    button(page, "Offline use").tap()
+    for name in ["Full app", "Both Unary samples"]:
+        button(page, "Download " + name).tap()
+        expect(button(page, "Ready " + name)).to_be_disabled(timeout=60000)
+    session = page.context.new_cdp_session(page)
+    manifest = session.send("Page.getAppManifest")
+    assert manifest["url"] == url + "manifest.webmanifest" and not manifest["errors"], manifest
+    issues = session.send("Page.getInstallabilityErrors")["installabilityErrors"]
+    assert not issues, issues
+    print("Verified download and installability on a fresh profile.")
+
+
+def preview(page: Page, field: str):
+    page.locator("#graphics canvas").wait_for()
+    page.locator("#loading").wait_for(state="hidden")
+    expect(page.locator("#song")).to_have_text("Unary")
+    expect(page.locator("#" + field)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#mapped")).to_be_hidden()
+    page.wait_for_function("() => document.getElementById('music').readyState >= 1")
+
+
+def touch(page: Page):
+    preview(page, "ring")
+    expect(page.locator("#chart")).to_have_value("remaster")
+    assert page.locator("#graphics canvas").evaluate("node => Boolean(node.getContext('webgl2'))")
+    seek = page.locator("#seek")
+    page.wait_for_function("() => Number(document.getElementById('seek').max) > 120")
+    box = seek.bounding_box()
+    assert box
+    y = box["y"] + box["height"] / 2
+    session = page.context.new_cdp_session(page)
+
+    def x(ratio):
+        return box["x"] + ratio * box["width"]
+
+    def drag(event, *positions):
+        points = [{"x": x(value), "y": y, "id": index} for index, value in enumerate(positions, 1)]
+        session.send("Input.dispatchTouchEvent", {"type": "touch" + event, "touchPoints": points})
+
+    def position(ratio):
+        # Verify delivery to the media element as well as the range under the finger.
+        page.wait_for_function("""ratio => {
+            const range = document.getElementById("seek");
+            const music = document.getElementById("music");
+            const expected = Number(range.min) + ratio * (range.max - range.min);
+            return Math.abs(range.valueAsNumber - expected) < 0.01
+                && !music.seeking && Math.abs(music.currentTime - expected) < 0.01;
+        }""", arg=ratio)
+
+    page.touchscreen.tap(x(0.2), y)
+    position(0.2)
+    drag("Start", 0.25)
+    drag("Start", 0.25, 0.9)
+    drag("Move", 0.375, 0.8)
+    drag("End")
+    position(0.375)
+    page.locator("#lines").tap()
+    page.locator("#mapped").wait_for()
+    position(0.375)
+    page.locator("#ring").tap()
+    preview(page, "ring")
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.locator("#zoom").tap()
+    page.wait_for_function("() => Number(document.getElementById('seek').min) > 0")
+    box = seek.bounding_box()
+    assert box
+    y = box["y"] + box["height"] / 2
+    drag("Start", 0.25)
+    drag("Move", 0.75)
+    drag("End")
+    position(0.75)
+    page.mouse.move(x(0.8), y)
+    page.mouse.down()
+    page.mouse.move(x(1.05), y)
+    page.mouse.up()
+    position(1)
+    page.keyboard.press("Home")
+    position(0)
+    print("Verified touch, switching views, rotation, zoom, pointer capture and keyboard seeking.")
+
+
+def convert(page: Page, local: Path):
+    page.locator('nav a[href="#convert"]').tap()
+    button(page, "Choose chart and media").wait_for()
+    page.locator("#files").set_input_files(local)
+    page.locator("#checked").wait_for()
+    button(page, "Validate").tap()
+    button(page, "Convert and check").tap()
+    page.locator("#converted").wait_for()
+    expect(page.locator("#converted h2")).to_contain_text("Unary.adx")
+    with page.expect_download() as pending:
+        button(page, "Save file").tap()
+    with ZipFile(pending.value.path()) as archive:
+        assert archive.testzip() is None
+        names = archive.namelist()
+        assert any(path.endswith("maidata.txt") for path in names), names
+    button(page, "Unpack output").tap()
+    expect(page.locator("#extracted")).to_contain_text("maidata.txt")
+    button(page, "Preview output").tap()
+    preview(page, "ring")
+    print("Verified local PEZ validation, conversion, ADX download, unpacking and preview.")
+
+
+def missing_media(page: Page):
+    page.locator("#files").set_input_files(SAMPLES / "simai" / "features" / "maidata.txt")
+    expect(page.locator("#song")).to_have_text("URG Sample Features")
+    page.locator("#loading").wait_for(state="hidden")
+    page.wait_for_function("""() => {
+        const range = document.getElementById("seek");
+        return range.max > 2 && range.max < 120;
+    }""")
+    assert page.locator("#music[src], #movie[src], #illustration[src]").count() == 0
+    seek = page.locator("#seek")
+    seek.tap()
+    page.wait_for_function("""() => {
+        const range = document.getElementById("seek");
+        return Math.abs(range.valueAsNumber - (Number(range.min) + Number(range.max)) / 2) < 0.1;
+    }""")
+    at = float(seek.input_value())
+    page.locator("#play").tap()
+    page.wait_for_function("at => document.getElementById('seek').valueAsNumber > at + 0.1", arg=at)
+    page.locator("#play").tap()
+    expect(page.locator("#play")).to_have_attribute("data-icon", "play")
+    print("Verified seeking, silent playback and pause without the previous song's media.")
+
+
+def check(site: Path, chrome: str):
+    errors = []
+    expect.set_options(timeout=30000)
+    with TemporaryDirectory(prefix="urg-browser-") as scratch, sync_playwright() as driver:
+        root = Path(scratch)
+        www = root / "www"
+        shutil.copytree(site, www / "player")
+
+        def launch():
+            # Use only this test's throwaway profile. No browser, site or account setup is shared.
+            context = driver.chromium.launch_persistent_context(
+                root / "profile", executable_path=chrome, headless=True, locale="en-US", has_touch=True,
+                is_mobile=True, viewport={"width": 390, "height": 844}, device_scale_factor=2,
+                args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+            )
+            context.set_default_timeout(30000)
+            context.on("weberror", lambda event: errors.append(str(event.error)))
+            return context
+
+        with loopback(www, NoStore) as origin, launch() as context:
+            url = origin + "/player/"
+            download(context.pages[0], url)
+
+        # End both the HTTP server and the browser before trying the cached shell and Wasm.
+        with launch() as context:
+            context.set_offline(True)
+            # Chromium may restore the previous library tab. A hash change within that
+            # document does not navigate and would return no response at all.
+            page = context.new_page()
+            for other in context.pages:
+                if other != page:
+                    other.close()
+            response = page.goto(url + "#unary-adx")
+            assert response and response.from_service_worker, "not an offline navigation"
+            print("Verified navigation from the service worker with the HTTP server shut down.")
+            touch(page)
+            convert(page, site / "samples" / "Unary.pez")
+            missing_media(page)
+    assert not errors, errors
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("site", type=Path)
+    parser.add_argument("--browser", help="Chrome or Chromium executable path")
+    args = parser.parse_args()
+    browser = args.browser or shutil.which("chromium") or shutil.which("google-chrome")
+    if not browser:
+        parser.error("Provide --browser or install Chromium or Google Chrome on PATH.")
+    check(args.site.resolve(), browser)

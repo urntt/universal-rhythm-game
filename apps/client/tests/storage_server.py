@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +20,19 @@ class Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+@contextmanager
+def loopback(directory: Path, handler=Handler):
+    """Use a fresh origin and keep the server lifetime separate from the browser profile."""
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(handler, directory=directory)) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            worker.join()
 
 
 def video_case(output: Path) -> None:
@@ -51,19 +65,12 @@ def serve(site: Path, video: bool) -> None:
             shutil.copyfile(Path(__file__).with_name(name), output / name)
         if video:
             video_case(output)
-        with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=output)) as server:
-            worker = Thread(target=server.serve_forever, daemon=True)
-            worker.start()
-            try:
-                root = f"http://127.0.0.1:{server.server_port}"
-                print(f"{root}/storage.html", flush=True)
-                print(f"{root}/layout.html", flush=True)
-                if video:
-                    print(f"{root}/video.html", flush=True)
-                input("Press Enter to stop the server. ")
-            finally:
-                server.shutdown()
-                worker.join()
+        with loopback(output) as root:
+            print(f"{root}/storage.html", flush=True)
+            print(f"{root}/layout.html", flush=True)
+            if video:
+                print(f"{root}/video.html", flush=True)
+            input("Press Enter to stop the server. ")
 
 
 if __name__ == "__main__":

@@ -161,6 +161,14 @@ python -B apps/client/tests/storage_server.py dist/player
 python -B apps/client/tests/storage_server.py dist/player --video
 ```
 
+在 Linux 上可用 Chromium 或 Google Chrome 和 Playwright 的 Python 包自动检查触摸与离线启动。已验证 Python 3.12.14、Playwright 1.62.0 与系统 Chromium 156。测试需要在 `PATH` 中找到 `chromium` 或 `google-chrome`，无需安装 Playwright 自带的浏览器。以下命令使用已构建的静态目录。
+
+```bash
+python -B apps/client/tests/browser_check.py dist/player
+```
+
+测试在独立的临时浏览器资料目录里打开子路径下的应用。下载完整应用和样例后，关闭浏览器与本机服务器，重新启动浏览器并设为断网。检查导航来自 Service Worker，再用软件 WebGL 2 运行[触摸定位、转换和成品回读](m3-review.md#网页离线冷启动)。测试只核对浏览器报告的安装条件，不创建系统快捷方式，不读取已有浏览器资料。
+
 ## 更新界面字体子集
 
 普通构建直接使用[内置字体](../../assets/fonts/README.md)。界面文字增加后若 `test_build_web.py` 报告缺字，在仓库根目录准备[指定版本的 Noto Sans SC](../../assets/fonts/README.md#来源与修改)，保存为 `NotoSansSC.ttf`。只有重新生成时需要 fontTools 和 Brotli。以下命令已在 Windows x86_64 干净副本用 Python 3.14.3、fontTools 4.63.0、Brotli 1.2.0 验证。
