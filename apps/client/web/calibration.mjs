@@ -32,6 +32,7 @@ export async function calibration(player, set, back) {
     const trials = {};
     const caption = (message) => el("p", message, "hint");
     let current;
+    let source;
     let pattern;
     let result;
     const target = calibrationTarget(player.prefs);
@@ -53,7 +54,6 @@ export async function calibration(player, set, back) {
     const mixer = () => {
         leave();
         back();
-        $("panelContent").scrollTop = 0;
     };
     const exit = () => button(t("返回音量和同步", "Back to mixer"), mixer, "back");
     const cancel = () => {
@@ -67,6 +67,13 @@ export async function calibration(player, set, back) {
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) cancel();
     }, { signal });
+    // A native dialog's cancel event is not always cancelable after successive
+    // Escape presses. Consume the key while a trial owns it, including repeats.
+    dialog.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || event.isComposing || (!current && !event.repeat)) return;
+        event.preventDefault();
+        if (!event.repeat) cancel();
+    }, { signal });
     dialog.addEventListener("cancel", (event) => {
         if (current) {
             event.preventDefault();
@@ -76,9 +83,15 @@ export async function calibration(player, set, back) {
 
     function home(message) {
         const count = pattern.beats.length - pattern.warmup;
+        let restore;
+        const action = (kind, label, icon, offset) => {
+            const node = button(label, () => start(kind, offset), icon, offset == null ? "trial" : "");
+            if (kind === source) restore = node;
+            return node;
+        };
         const choice = (kind, label, icon) => {
             const stats = result[kind];
-            const node = button(label, () => start(kind), icon, "trial");
+            const node = action(kind, label, icon);
             const score = stats ? ms(stats.medianMs) + " · MAD " + stats.spreadMs + " ms" :
                 trials[kind] ? t("请重试", "Try again") : t("开始", "Start");
             node.append(el("span", (stats?.count ?? 0) + "/" + count + " · " + score, "trial-score"));
@@ -95,15 +108,11 @@ export async function calibration(player, set, back) {
             choice("sight", t("看过线", "Watch"), "pulse"),
         ];
         const estimate = result.suggestedMs;
-        const status = el("p", message, "trial-status");
-        status.setAttribute("role", "status");
-        if (message) items.push(status);
         if (result.unsteady) items.push(caption(t("跟拍波动较大，建议重试。", "High scatter. Try again.")));
         const value = outputOffset(player.prefs);
-        const preview = (label, offset) => button(label + "  " + ms(offset), () => start("preview", offset), "play");
-        items.push(preview(t("试听当前值", "Try current"), value));
+        items.push(action("current", t("试听当前值", "Try current") + "  " + ms(value), "play", value));
         if (estimate != null) {
-            items.push(preview(t("试听建议值", "Try estimate"), estimate));
+            items.push(action("estimate", t("试听建议值", "Try estimate") + "  " + ms(estimate), "play", estimate));
             items.push(caption(t("仅估算画面相对声音的校正量，不能测出硬件延迟。",
                 "Estimates the visual offset relative to sound. Hardware latency is unknown.")));
             items.push(button(t("应用建议值 ", "Apply ") + ms(estimate), () => {
@@ -112,13 +121,29 @@ export async function calibration(player, set, back) {
                 mixer();
             }, "", "primary"));
         }
+        // Keep the explanation next to its action even in a short, scrolled dialog.
+        // Current and estimated offsets may be identical, so use the action, not the label.
+        let status;
+        if (message) {
+            status = el("p", message, "trial-status");
+            status.id = "trial-status";
+            status.setAttribute("role", "status");
+            restore?.setAttribute("aria-describedby", status.id);
+            items.splice(restore ? items.indexOf(restore) + 1 : 0, 0, status);
+        }
         show(...items, exit());
+        if (restore) {
+            restore.focus({ preventScroll: true });
+            status?.scrollIntoView({ block: "nearest" });
+            restore.scrollIntoView({ block: "nearest" });
+        }
     }
 
-    async function start(kind, offset = 0) {
+    async function start(kind, offset) {
         if (current || signal.aborted) return;
         const run = current = new AbortController();
-        const preview = kind === "preview";
+        source = kind;
+        const preview = offset != null;
         const silent = kind === "sight";
         const visible = kind !== "sound";
         const trial = { frames: [], taps: [] };
@@ -192,7 +217,7 @@ export async function calibration(player, set, back) {
                         home(short ? t("有效节拍不足，请重试。", "Too few matched beats. Try again.") : "");
                         return;
                     }
-                    if (visible) stage.draw(at + offset / 1000);
+                    if (visible) stage.draw(at + (offset ?? 0) / 1000);
                     if (silent && trial.frames.length < pattern.maxFrames && at > (trial.frames.at(-1) ?? -1)) {
                         trial.frames.push(at);
                     }

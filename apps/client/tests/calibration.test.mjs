@@ -14,7 +14,8 @@ class Element extends EventTarget {
     querySelector() { return null; }
     contains(item) { return this === item || this.children.includes(item); }
     setAttribute(key, value) { this[key] = value; }
-    focus() {}
+    focus() { document.activeElement = this; }
+    scrollIntoView() { this.revealed = true; }
     showModal() { this.open = true; }
     close() {
         this.open = false;
@@ -116,6 +117,7 @@ test("both previews leave the current value intact until Apply stores the absolu
     assert.deepEqual(events, ["pause"]);
     await find("Listen").onclick();
     await step(8);
+    assert.equal(document.activeElement, find("Listen"));
     assert.equal(find("Apply"), undefined);
     await find("Watch").onclick();
     const pad = content.children.find((node) => node.className === "trial-pad");
@@ -131,7 +133,10 @@ test("both previews leave the current value intact until Apply stores the absolu
     assert.equal(calls.at(-1).sight.taps.length, 2);
     for (const preview of ["Try current  +57 ms", "Try estimate  -32 ms"]) {
         await find(preview).onclick();
+        assert.equal(document.activeElement, find("Stop"));
         await step(8);
+        assert.equal(document.activeElement, find(preview));
+        assert.equal(find(preview).revealed, true);
     }
     assert.deepEqual(events, ["pause", "tones", "clear", "tones", "clear", "tones", "clear"]);
     assert.equal(calls.length, 3);
@@ -146,10 +151,13 @@ test("blur, Escape and dialog close discard active samples and cancel audio", as
     window.dispatchEvent(new Event("blur"));
     assert.equal(active(), false);
     assert.ok(find("Trial cancelled"));
+    assert.equal(document.activeElement, find("Listen"));
     await find("Watch").onclick();
     const escape = new Event("cancel", { cancelable: true });
     dialog.dispatchEvent(escape);
     assert.ok(escape.defaultPrevented);
+    assert.equal(document.activeElement, find("Watch"));
+    assert.equal(find("Trial cancelled").revealed, true);
     await find("Listen").onclick();
     dialog.close();
     assert.ok(closed);
@@ -170,4 +178,26 @@ test("current preview and Apply use the selected local output without changing t
     await find("Apply -32 ms").onclick();
     assert.deepEqual(events.slice(-2), [["wiredOffset", -32], "back"]);
     assert.equal(prefs.offset, -45);
+});
+
+test("holding Escape stops only the preview and returns to its button even when both offsets match", async (test) => {
+    const { events, active, step } = await open(test, { offset: -32 });
+    await find("Listen").onclick();
+    await step(8);
+    await find("Watch").onclick();
+    await step(8);
+    const escape = (repeat) => dialog.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), {
+        key: "Escape", repeat,
+    }));
+    for (const preview of ["Try estimate", "Try current"]) {
+        await find(preview).onclick();
+        assert.ok(active());
+        assert.equal(escape(false), false);
+        assert.ok(!active());
+        assert.equal(escape(true), false);
+        assert.equal(document.activeElement, find(preview));
+        assert.equal(find(preview)["aria-describedby"], find("Trial cancelled").id);
+    }
+    assert.equal(escape(false), true);
+    assert.deepEqual(events, ["pause", "tones", "clear", "tones", "clear", "tones", "clear"]);
 });

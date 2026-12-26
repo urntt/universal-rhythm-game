@@ -187,12 +187,16 @@ export function panels(player, library, refresh, offline, backups) {
                     "Library unavailable. Chart offset lasts for this session."), "hint"));
             }
         }
+        const returnToButton = () => audio().focus();
+        const launch = button(t("音画校准", "Timing calibration"),
+            () => calibration(player, set, returnToButton), "pulse");
         controls.push(
             el("p", t("画面偏晚时调大校正。切换方案不更改声音输出。",
                 "Increase the offset if notes appear late. Profiles leave audio routing unchanged."), "hint"),
-            button(t("音画校准", "Timing calibration"), () => calibration(player, set, audio), "pulse"),
+            launch,
         );
         panel(t("音量和同步", "Mixer & sync"), controls);
+        return launch;
     };
     const zoom = () => choice(t("缩放时间轴", "Zoom timeline"),
         ZOOM_LEVELS.map((level) => [level, level + "×"]), player.timeline.scale, (value) => {

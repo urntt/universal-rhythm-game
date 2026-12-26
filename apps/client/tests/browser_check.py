@@ -789,6 +789,41 @@ def playback_notices(page: Page):
     print("Verified notices avoid playback controls and dismiss without activating them.")
 
 
+def compact_calibration(page: Page):
+    # Watch is silent and uses the real timing pattern in the offline worker.
+    panel = page.locator("#panelContent")
+    launch = button(page, "Timing calibration")
+    launch.press("Enter")
+    watch = panel.get_by_role("button", name=re.compile("^Watch"))
+    watch.press("Enter")
+    pad = panel.locator(".trial-pad")
+    expect(pad).to_be_focused()
+    assert panel.evaluate("node => node.scrollHeight <= node.clientHeight + 1"), "Stop is below the trial pad"
+    page.keyboard.press("Space")
+    expect(pad).to_contain_text("Taps · 1")
+    page.keyboard.press("Escape")
+    expect(watch).to_be_focused()
+    expect(panel.get_by_role("status")).to_contain_text("Trial cancelled")
+    assert panel.evaluate("""node => {
+        const bounds = node.getBoundingClientRect();
+        return [document.activeElement, node.querySelector('[role=status]')].every(item => {
+            const row = item.getBoundingClientRect();
+            return row.top >= bounds.top - 1 && row.bottom <= bounds.bottom + 1;
+        });
+    }""")
+    button(page, "Back to mixer").press("Enter")
+    expect(launch).to_be_focused()
+    launch.press("Enter")
+    watch.press("Enter")
+    expect(pad).to_be_focused()
+    page.keyboard.down("Escape")
+    page.keyboard.down("Escape")
+    page.keyboard.up("Escape")
+    expect(watch).to_be_focused()
+    button(page, "Back to mixer").press("Enter")
+    expect(launch).to_be_focused()
+
+
 def compact_keyboard(page: Page):
     # Exercise the windowed fallback in engines with or without a fullscreen permission.
     size = page.viewport_size
@@ -823,15 +858,21 @@ def compact_keyboard(page: Page):
                 const missed = [];
                 for (const node of sliders.reverse()) {
                     node.focus();
-                    // WebKit scrolls the focused element into view on the next frame.
+                    // After a resize WebKit can run the first callback before
+                    // scrolling. Require focus throughout and hit-test after a paint.
+                    await new Promise(requestAnimationFrame);
+                    const focused = node === document.activeElement;
                     await new Promise(requestAnimationFrame);
                     const rect = node.getBoundingClientRect();
                     const at = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-                    if (node !== document.activeElement || at !== node) missed.push(node.labels[0].textContent);
+                    if (!focused || node !== document.activeElement || at !== node) {
+                        missed.push([node.labels[0].textContent, rect.y, at?.tagName]);
+                    }
                 }
                 return missed;
             }""")
             assert not missed, (width, height, missed)
+        compact_calibration(page)
         page.keyboard.press("Escape")
         expect(page.locator("#audio")).to_be_focused()
         page.set_viewport_size({"width": 568, "height": 320})
