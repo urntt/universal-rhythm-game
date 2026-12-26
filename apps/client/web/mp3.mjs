@@ -1,5 +1,4 @@
-// Read only the first Layer III frame, after an optional ID3v2 tag. The browser
-// may trim the Xing/LAME delay in one decoder but retain it in another.
+// The browser may trim the Xing/LAME delay in one decoder but retain it in another.
 const RATES = [44100, 48000, 32000];
 const MPEG1_KBPS = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
 const MPEG2_KBPS = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
@@ -19,25 +18,36 @@ function firstFrame(bytes) {
     return 10 + length + (footer ? 10 : 0);
 }
 
-export function mp3Timing(bytes) {
-    const start = firstFrame(bytes);
-    if (start == null || bytes.length < start + 4) return;
-    const frame = bytes.subarray(start);
-    // Skip protected, free-format and reserved headers. The side information
-    // size depends on the MPEG version and mono vs. dual-channel coding.
-    if (frame[0] !== 0xff || (frame[1] & 0xe7) !== 0xe3) return;
-    const version = (frame[1] >> 3) & 3;
+function layer3(bytes, offset) {
+    // Skip protected, free-format and reserved headers.
+    if (offset + 4 > bytes.length || bytes[offset] !== 0xff || (bytes[offset + 1] & 0xe7) !== 0xe3) return;
+    const version = (bytes[offset + 1] >> 3) & 3;
     if (version === 1) return;
     const full = version === 3;
-    const rate = RATES[(frame[2] >> 2) & 3] / (full ? 1 : version === 2 ? 2 : 4);
+    const code = bytes[offset + 2];
+    const rate = RATES[(code >> 2) & 3] / (full ? 1 : version === 2 ? 2 : 4);
     const rates = full ? MPEG1_KBPS : MPEG2_KBPS;
-    const kbps = rates[frame[2] >> 4];
+    const kbps = rates[code >> 4];
     if (!rate || !kbps) return;
     const samples = full ? 1152 : 576;
-    const size = Math.floor(samples * 125 * kbps / rate) + ((frame[2] >> 1) & 1);
+    const size = Math.floor(samples * 125 * kbps / rate) + ((code >> 1) & 1);
+    if (offset + size > bytes.length) return;
+    return { rate, samples, kbps, size };
+}
+
+// Read only the metadata frame during load. Inspect the payload after
+// waveform analysis and only for songs that fit the local copy budget.
+export function mp3Timing(bytes) {
+    const start = firstFrame(bytes);
+    if (start == null) return;
+    const header = layer3(bytes, start);
+    if (!header) return;
+    const { rate, samples, size } = header;
+    const frame = bytes.subarray(start);
+    const full = samples === 1152;
     const mono = frame[3] >> 6 === 3;
     const tag = 4 + (full ? (mono ? 17 : 32) : (mono ? 9 : 17));
-    if (frame.length < size || size < tag + 12) return;
+    if (size < tag + 12) return;
     const view = new DataView(frame.buffer, frame.byteOffset, size);
     const word = (at) => String.fromCharCode(...frame.subarray(at, at + 4));
     if (!["Xing", "Info"].includes(word(tag))) return;
@@ -47,7 +57,7 @@ export function mp3Timing(bytes) {
     const encoder = tag + 12 + (flags & 2 ? 4 : 0) + (flags & 4 ? 100 : 0) + (flags & 8 ? 4 : 0);
     if (encoder + 24 > size || !["LAME", "Lavc", "Lavf"].includes(word(encoder))) return;
     const length = flags & 2 ? view.getUint32(tag + 12) : frame.length;
-    const smallest = Math.floor(samples * 125 * rates[1] / rate);
+    const smallest = Math.floor(samples * 125 * (full ? MPEG1_KBPS : MPEG2_KBPS)[1] / rate);
     if (length > frame.length || length < size + count * smallest) return;
     const delay = view.getUint16(encoder + 21) >> 4;
     const padding = view.getUint16(encoder + 22) & 0xfff;
@@ -62,6 +72,28 @@ export function mp3Timing(bytes) {
 // already returning song time is not evidence that padding should be removed.
 export function retainedPadding(timing, seconds, rate = timing?.rate) {
     if (timing && Math.abs(seconds - timing.raw) * Math.min(rate, timing.rate) <= ROUNDING_FRAMES) return timing;
+}
+
+// A Xing tag alone does not prove VBR. Check that the audio frames
+// account for both the declared byte range and the raw sample count.
+// A changing padding slot at a fixed bitrate is still CBR.
+export function variableMp3(bytes, timing) {
+    const [start, end] = timing.payload;
+    let kbps, variable = false, samples = 0;
+    for (let offset = start; offset < end;) {
+        const frame = layer3(bytes, offset);
+        if (!frame || frame.rate !== timing.rate || offset + frame.size > end) return false;
+        kbps ??= frame.kbps;
+        if (kbps !== frame.kbps) variable = true;
+        samples += frame.samples;
+        offset += frame.size;
+    }
+    return variable && samples === Math.round(timing.raw * timing.rate);
+}
+
+export function verifiedMp3(timing, decoded) {
+    const error = Math.abs(decoded.duration - timing.duration) * Math.min(decoded.sampleRate, timing.rate);
+    return error <= ROUNDING_FRAMES || !!retainedPadding(timing, decoded.duration, decoded.sampleRate);
 }
 
 // Firefox can remove the end padding of a VBR track more than once.

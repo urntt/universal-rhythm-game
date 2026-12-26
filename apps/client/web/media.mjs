@@ -1,7 +1,7 @@
 import { skipsAacPacket } from "./aac.mjs";
 import { logEvent } from "./journal.mjs";
 import { loopEnd, MediaClock } from "./media-clock.mjs";
-import { mp3Timing, retainedPadding, retryShortMp3 } from "./mp3.mjs";
+import { mp3Timing, retainedPadding, retryShortMp3, variableMp3, verifiedMp3 } from "./mp3.mjs";
 import { fitsPreview, temporaryPcm } from "./pcm.mjs";
 import { $, clock, notice, t, timerDelay } from "./ui.mjs";
 import { LAST_FRAME_INSET, VideoSync, videoWindow } from "./video-sync.mjs";
@@ -65,6 +65,8 @@ export async function waveform(bytes, end = Infinity, count = 2400, current = ()
     }
     return {
         duration, decodedDuration: decoded.duration, end, mp3, framesOnly: !!raw,
+        // Native VBR seeks can miss notes even when the reported length is correct.
+        seekCopy: !!retry && !raw && verifiedMp3(mp3, decoded) && variableMp3(bytes, mp3),
         channels: decoded.numberOfChannels, peaks,
     };
 }
@@ -195,7 +197,9 @@ export class Mixer extends EventTarget {
         this.prefs = prefs;
         this.#onInterrupt = onInterrupt;
         this.volume();
-        music.onpause = () => this.#checkPause();
+        music.onpause = () => {
+            if (!this.#checkPause()) this.#usePreparedMusic();
+        };
         music.onseeked = () => {
             this.#usePreparedMusic();
             if (music.seeking || !this.#deferredMusicSeek) return;
@@ -615,6 +619,7 @@ export class Mixer extends EventTarget {
         if (kind === "music") {
             issues.delete("waveform");
             issues.delete("shortMusic");
+            issues.delete("seekMusic");
             issues.delete("recovered");
         }
         if (kind === "music" || kind === "recovered") issues.delete("recovering");
@@ -622,6 +627,7 @@ export class Mixer extends EventTarget {
         issues.add(kind);
         if (kind === "videoRate") logEvent("videoRateLimited");
         else if (kind === "shortMusic") logEvent("musicShort");
+        else if (kind === "seekMusic") logEvent("musicSeekFallback");
         else if (kind !== "recovering") logEvent(kind === "recovered" ? "musicRecovered" : "mediaSkipped");
         const messages = [];
         if (issues.has("music")) messages.push(t("音乐不可用，仍可看谱。", "Music unavailable. Chart preview still works."));
@@ -638,6 +644,10 @@ export class Mixer extends EventTarget {
         if (issues.has("shortMusic")) messages.push(t(
             "已保留原音乐，曲尾可能缺音。可换用 WAV。",
             "Keeping the original music. The end may be cut short. Try a WAV file.",
+        ));
+        if (issues.has("seekMusic")) messages.push(t(
+            "已保留原 MP3，定位后声音可能有偏差。可换用 WAV。",
+            "Keeping the original MP3. Audio may be out of sync after seeking. Try a WAV file.",
         ));
         if (issues.has("illustration")) messages.push(t("曲绘不可用。", "Artwork unavailable."));
         if (issues.has("videoRate")) messages.push(t(
@@ -750,7 +760,8 @@ export class Mixer extends EventTarget {
                     if (asset.confirmRecovery) {
                         if (asset.fallback) URL.revokeObjectURL(asset.fallback.url);
                         asset.fallback = undefined;
-                        this.#mediaNotice("recovered");
+                        if (asset.copyIssue === "seekMusic") logEvent("musicSeekCopy");
+                        else this.#mediaNotice("recovered");
                         asset.confirmRecovery = false;
                     }
                     this.#stopDuration?.();
@@ -807,17 +818,18 @@ export class Mixer extends EventTarget {
         asset.waveform ??= waveform(original, asset.end, undefined, () => this.#assets.get("music") === asset);
         asset.bytes = undefined;
         asset.waveform.then((data) => {
-            // A short decode can affect native playback too, even when the
-            // element reports the full duration. Only the first analysis owns
-            // the input bytes. Shared difficulties reuse its pending result.
-            if (original && data.framesOnly && !asset.recovering) this.#recoverMusic(asset, original, true);
+            // Only the first analysis owns the input bytes. Shared difficulties
+            // reuse its pending result. Preserve playable audio until the copy opens.
+            const issue = data.framesOnly ? "shortMusic" : data.seekCopy ? "seekMusic" : undefined;
+            if (original && issue && !asset.recovering) this.#recoverMusic(asset, original, issue);
             if (generation === this.#generation) peaks(data);
         }).catch(() => {
             if (generation === this.#generation) this.#mediaNotice("waveform");
         });
     }
 
-    async #recoverMusic(asset, original, optional = false) {
+    async #recoverMusic(asset, original, copyIssue) {
+        const optional = !!copyIssue;
         const current = () => this.#assets.get("music") === asset &&
             (!optional || (!music.error && !this.#muted.has(music)));
         let progress;
@@ -835,6 +847,7 @@ export class Mixer extends EventTarget {
                 const url = URL.createObjectURL(blob);
                 if (optional) {
                     asset.prepared = url;
+                    asset.copyIssue = copyIssue;
                     this.#usePreparedMusic();
                 } else {
                     URL.revokeObjectURL(asset.url);
@@ -850,7 +863,7 @@ export class Mixer extends EventTarget {
             if (!optional) asset.recovering = false;
         }
         if (!current()) return;
-        if (optional) this.#mediaNotice("shortMusic");
+        if (optional) this.#mediaNotice(copyIssue);
         else this.#failed(music);
     }
 
@@ -873,6 +886,7 @@ export class Mixer extends EventTarget {
             music.error || this.#muted.has(music)) return;
         // Keep the playable stream until the local copy has opened. A pending
         // seek must finish on its original decoder before we change sources.
+        this.#cancelTail();
         const { url, mp3, start, end } = asset;
         asset.fallback = { url, mp3, start, end };
         asset.reopening = true;
@@ -888,7 +902,7 @@ export class Mixer extends EventTarget {
         asset.confirmRecovery = false;
         music.preload = "auto";
         music.src = asset.url;
-        this.#mediaNotice("shortMusic");
+        this.#mediaNotice(asset.copyIssue);
     }
 
     #attachMovie() {

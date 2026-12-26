@@ -1,4 +1,4 @@
-import { retainedPadding } from "./mp3.mjs";
+import { retainedPadding, verifiedMp3 } from "./mp3.mjs";
 
 // Some media elements reject a local stream that the independent Web Audio decoder
 // can read. Give the element a seekable PCM file with an explicit sample count.
@@ -46,6 +46,7 @@ export async function temporaryPcm(bytes, analysis, current) {
         || !fits(channels, decoded.length)) return;
     const trim = retainedPadding(analysis.mp3, decoded.duration, RATE);
     if (analysis.framesOnly && !trim) return;
+    if (analysis.seekCopy && !verifiedMp3(analysis.mp3, decoded)) return;
     const first = Math.round((trim?.start ?? 0) * RATE);
     const frames = Math.min(decoded.length - first, Math.round((trim?.duration ?? editEnd) * RATE));
     if (!fits(channels, frames)) return;

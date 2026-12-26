@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { elements, frame, music, prefs } from "./media-fixture.mjs";
-import { mp3Timing, retainedPadding } from "../web/mp3.mjs";
+import { mp3Timing, retainedPadding, variableMp3 } from "../web/mp3.mjs";
 import { temporaryPcm } from "../web/pcm.mjs";
 
 const { Mixer, waveform } = await import("../web/media.mjs");
@@ -232,7 +232,76 @@ test("the full MP3 frame count controls the retry budget even for a short decode
     assert.equal(read.mock.callCount(), 1);
 });
 
-async function shortStream(test) {
+// One metadata frame followed by complete 48 kHz mono frames.
+// The one-byte slot can vary even when the bitrate does not.
+function framedMp3(variable = true, count = 168) {
+    const frames = [];
+    for (let index = 0; index < count; index++) {
+        const high = variable && index % 3 === 1;
+        const pad = index % 2;
+        const frame = new Uint8Array((high ? 480 : 384) + pad);
+        frame.set([0xff, 0xfb, (high ? 0xa4 : 0x94) + pad * 2, 0xc0]);
+        frames.push(frame);
+    }
+    const bytes = new Uint8Array(frames.reduce((n, frame) => n + frame.length, 384));
+    bytes.set(paddedMp3().subarray(0, 384));
+    new DataView(bytes.buffer).setUint32(29, count);
+    bytes.set(new TextEncoder().encode("Xing"), 21);
+    let offset = 384;
+    for (const frame of frames) {
+        bytes.set(frame, offset);
+        offset += frame.length;
+    }
+    return bytes;
+}
+
+test("only complete variable-rate audio frames with verified song time request a seek copy", async (test) => {
+    player(test);
+    let result = decoded(12000, 4);
+    test.mock.method(OfflineAudioContext.prototype, "decodeAudioData", async () => result);
+    const bytes = framedMp3();
+    const wave = await waveform(bytes);
+    assert.equal(wave.seekCopy, true);
+    assert.equal(wave.framesOnly, false);
+    const wrongCount = bytes.slice();
+    new DataView(wrongCount.buffer).setUint32(29, 167);
+    assert.equal(variableMp3(wrongCount, mp3Timing(wrongCount)), false);
+    const badRate = bytes.slice();
+    badRate[384 + 384 + 2] = 0xa2;
+    const invalid = bytes.slice();
+    invalid[invalid.length - 385] = 0;
+    for (const other of [paddedMp3(), framedMp3(false), wrongCount, badRate, invalid, bytes.slice(0, -1)]) {
+        assert.equal((await waveform(other)).seekCopy, false);
+    }
+    assert.equal((await waveform(bytes, Infinity, 10, () => false)).seekCopy, false);
+    result = decoded(12000, 4.032, 276);
+    assert.equal((await waveform(bytes)).seekCopy, true);
+    result = decoded(12000, 4.008);
+    assert.equal((await waveform(bytes)).seekCopy, false);
+    result = decoded(48000, 3.992);
+    assert.equal(await temporaryPcm(bytes, wave, () => true), undefined);
+    result = decoded(48000, 4.032, 1105);
+    const copy = new DataView((await temporaryPcm(bytes, wave, () => true)).buffer);
+    assert.equal(copy.byteLength, 44 + 4 * 48000 * 2);
+    assert.equal(copy.getInt16(44, true), 16384);
+    assert.equal(copy.getInt16(copy.byteLength - 2, true), 24576);
+    assert.deepEqual(bytes, framedMp3());
+});
+
+test("verified VBR stays native over the stereo preview budget", async (test) => {
+    player(test);
+    const bytes = framedMp3(true, 15000);
+    const timing = mp3Timing(bytes);
+    assert.equal(timing.raw, 360);
+    assert.equal(variableMp3(bytes, timing), true);
+    // Only the length and channel count are needed to decide the budget.
+    const original = { ...decoded(12000, 0), numberOfChannels: 2, duration: timing.duration };
+    const read = test.mock.method(OfflineAudioContext.prototype, "decodeAudioData", async () => original);
+    assert.equal((await waveform(bytes)).seekCopy, false);
+    assert.equal(read.mock.callCount(), 1);
+});
+
+async function mp3Stream(test, bytes = paddedMp3(), duration = 3.95) {
     const { mixer, ready } = player(test);
     const scheduler = globalThis.scheduler;
     globalThis.scheduler = { yield: async () => {} };
@@ -246,13 +315,13 @@ async function shortStream(test) {
         music.seeking = false;
     });
     const info = { media: { music: "vbr.mp3" } };
-    const bytes = paddedMp3(), lengths = [], reads = [];
+    const lengths = [], reads = [];
     const create = test.mock.method(URL, "createObjectURL");
     const revoke = test.mock.method(URL, "revokeObjectURL");
     test.mock.method(OfflineAudioContext.prototype, "decodeAudioData", async (buffer) => {
         reads.push(buffer.byteLength);
-        if (reads.length === 1) return decoded(12000, 3.95);
-        if (reads.length === 2) return decoded(12000, 4.032, 276);
+        if (reads.length === 1) return decoded(12000, duration);
+        if (duration < 4 && reads.length === 2) return decoded(12000, 4.032, 276);
         return ready.promise;
     });
     const load = (keep = false) => mixer.load(info, keep ? {} : { music: bytes },
@@ -268,8 +337,82 @@ async function shortStream(test) {
     return { mixer, load, original, finish, lengths, create, revoke, reads };
 }
 
+test("a VBR seek copy waits for pause and restores song time without a recovery warning", async (test) => {
+    const { mixer, original, finish, create, revoke, reads } = await mp3Stream(test, framedMp3(), 4);
+    elements.notice.textContent = "";
+    mixer.sync({ ...frame, position: 2.25 }, true);
+    await finish(4);
+    assert.equal(music.src, original);
+    assert.equal(music.paused, false);
+    assert.equal(revoke.mock.callCount(), 0);
+    mixer.pause();
+    music.seeking = true;
+    mixer.sync({ ...frame, position: 3.25, playing: false }, true);
+    assert.equal(music.src, original);
+    music.seeking = false;
+    music.onseeked();
+    assert.notEqual(music.src, original);
+    const copy = create.mock.calls[1].arguments[0];
+    assert.equal(copy.type, "audio/wav");
+    assert.equal(copy.size, 44 + 2 * 4 * 48000);
+    music.currentTime = 0;
+    music.onloadedmetadata();
+    assert.equal(music.currentTime, 3.25);
+    assert.equal(revoke.mock.calls[0].arguments[0], original);
+    assert.deepEqual(reads, [framedMp3().length, framedMp3().length]);
+    assert.equal(elements.notice.textContent, "");
+    assert.deepEqual(mixer.reusable, { music: "vbr.mp3" });
+});
+
+test("a VBR copy that fails to open warns about seeking and leaves the original playable", async (test) => {
+    const { mixer, original, finish, revoke } = await mp3Stream(test, framedMp3(), 4.032);
+    await finish(4);
+    const copy = music.src;
+    assert.notEqual(copy, original);
+    music.error = { code: 4 };
+    music.onerror();
+    assert.equal(music.src, original);
+    assert.equal(revoke.mock.calls[0].arguments[0], copy);
+    assert.match(elements.notice.textContent, /seek/i);
+    assert.doesNotMatch(elements.notice.textContent, /cut short|unavailable/i);
+    delete music.error;
+    music.onloadedmetadata();
+    mixer.sync({ ...frame, position: 1.75 }, true);
+    assert.equal(mixer.audible(), 1.75);
+});
+
+test("a VBR length mismatch keeps the original without a false missing-tail notice", async (test) => {
+    const { original, finish, create, reads } = await mp3Stream(test, framedMp3(), 4);
+    elements.notice.textContent = "";
+    await finish(3.99);
+    assert.equal(music.src, original);
+    assert.equal(create.mock.callCount(), 1);
+    assert.equal(reads.length, 2);
+    assert.match(elements.notice.textContent, /seek/i);
+    assert.doesNotMatch(elements.notice.textContent, /cut short|unavailable/i);
+});
+
+test("a prepared seek copy opens after the final block even if the chart will never draw again", async (test) => {
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const { mixer, original, finish } = await mp3Stream(test, framedMp3(), 4);
+    mixer.sync({ ...frame, position: 3, rate: 1 }, true);
+    await finish(4);
+    music.currentTime = 3.99;
+    const end = { ...frame, end: 4, position: 4, at: 4, playing: false, rate: 1 };
+    mixer.syncFrame(end, mixer.sampleFrame());
+    assert.equal(music.src, original);
+    assert.equal(music.paused, false);
+    test.mock.timers.tick(51);
+    assert.equal(music.paused, true);
+    music.onpause();
+    assert.notEqual(music.src, original);
+    music.onloadedmetadata();
+    mixer.sync({ ...frame, position: 1 }, true);
+    assert.equal(mixer.audible(), 1);
+});
+
 test("verified MP3 audio replaces a short decoder only while paused and restores the latest seek", async (test) => {
-    const { mixer, original, finish, create, revoke, lengths, reads } = await shortStream(test);
+    const { mixer, original, finish, create, revoke, lengths, reads } = await mp3Stream(test);
     mixer.sync({ ...frame, position: 1.5 }, true);
     await finish();
     assert.equal(music.src, original);
@@ -294,7 +437,7 @@ test("verified MP3 audio replaces a short decoder only while paused and restores
 });
 
 test("a failed MP3 improvement keeps the native file and reports the possible missing tail once", async (test) => {
-    const { mixer, original, finish, create, revoke } = await shortStream(test);
+    const { mixer, original, finish, create, revoke } = await mp3Stream(test);
     await finish();
     const copy = music.src;
     assert.notEqual(copy, original);
@@ -313,7 +456,7 @@ test("a failed MP3 improvement keeps the native file and reports the possible mi
 });
 
 test("a new package discards both a pending MP3 correction and an unconfirmed fallback", async (test) => {
-    const { mixer, load, original, finish, revoke, reads } = await shortStream(test);
+    const { mixer, load, original, finish, revoke, reads } = await mp3Stream(test);
     await load(true);
     await finish();
     const copy = music.src;
@@ -325,7 +468,7 @@ test("a new package discards both a pending MP3 correction and an unconfirmed fa
 });
 
 test("a second decode with inconsistent MP3 samples never displaces the native source", async (test) => {
-    const { original, finish, create } = await shortStream(test);
+    const { original, finish, create } = await mp3Stream(test);
     await finish(4.012);
     assert.equal(create.mock.callCount(), 1);
     assert.equal(music.src, original);
@@ -333,7 +476,7 @@ test("a second decode with inconsistent MP3 samples never displaces the native s
 });
 
 test("a verified MP3 copy waits for an in-flight seek and is discarded if the user changes songs", async (test) => {
-    const { mixer, original, finish, create, revoke } = await shortStream(test);
+    const { mixer, original, finish, create, revoke } = await mp3Stream(test);
     music.seeking = true;
     mixer.sync({ ...frame, position: 1.25, playing: false }, true);
     await finish();
@@ -349,7 +492,7 @@ test("a verified MP3 copy waits for an in-flight seek and is discarded if the us
 });
 
 test("a stalled temporary MP3 copy reopens the original once after the pending seek settles", async (test) => {
-    const { mixer, original, finish, reads } = await shortStream(test);
+    const { mixer, original, finish, reads } = await mp3Stream(test);
     music.seeking = true;
     mixer.sync({ ...frame, position: 1.25, playing: false }, true);
     await finish();
@@ -368,7 +511,7 @@ test("a stalled temporary MP3 copy reopens the original once after the pending s
 });
 
 test("switching packages cancels optional full-rate MP3 conversion", async (test) => {
-    const { mixer, finish, reads, create } = await shortStream(test);
+    const { mixer, finish, reads, create } = await mp3Stream(test);
     await new Promise(setImmediate);
     assert.equal(reads.length, 3);
     await mixer.load({ media: { music: "later.wav" } }, { music: new Uint8Array(4) }, () => {}, () => {});

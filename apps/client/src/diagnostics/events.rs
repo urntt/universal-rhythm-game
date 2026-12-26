@@ -55,6 +55,8 @@ events! {
     MediaSkipped, Warn, "media", "Media unavailable. Continuing preview.";
     MusicRecovered, Warn, "media", "Loaded a temporary PCM copy after a music decoding problem.";
     MusicShort, Warn, "media", "Kept the original music. Audio may be missing at the end.";
+    MusicSeekCopy, Info, "media", "Opened a local PCM copy for variable bitrate MP3 seeking.";
+    MusicSeekFallback, Warn, "media", "Kept the original MP3. Playback may be offset after seeking.";
     VideoRateLimited, Warn, "media", "Video rate correction unavailable. Using position changes to synchronize.";
     OutputLost, Warn, "media", "Audio output unavailable.";
     Calibrated, Info, "media", "Visual offset applied.";

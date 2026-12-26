@@ -154,6 +154,8 @@ async function diagnostics(call) {
     }
     assert.ok(rules.events.some((e) => e.name === "musicRecovered" && e.level === "warn"));
     assert.ok(rules.events.some((e) => e.name === "musicShort" && e.level === "warn"));
+    assert.ok(rules.events.some((e) => e.name === "musicSeekCopy" && e.level === "info"));
+    assert.ok(rules.events.some((e) => e.name === "musicSeekFallback" && e.level === "warn"));
     assert.ok(rules.events.some((e) => e.name === "videoRateLimited" && e.level === "warn"));
     await call("logStart");
     const count = rules.maxAttached + 1;
