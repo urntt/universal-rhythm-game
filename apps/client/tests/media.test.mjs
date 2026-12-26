@@ -725,6 +725,84 @@ test("seeking to the end leaves the paused music decoder reusable for replay", (
     assert.equal(movie.currentTime, 0);
 });
 
+test("an accepted media clock can finish native music while a longer chart continues", (test) => {
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const mixer = pendingMusic(test);
+    music.seeking = false;
+    mixer.sync(frame, true);
+    music.currentTime = 9.932;
+    const state = { ...frame, position: 10.01, at: 9.932, rate: 1, resync: false };
+    mixer.syncFrame(state, mixer.sampleFrame());
+    assert.equal(music.paused, false);
+    assert.equal(mixer.audible(), 9.932);
+    assert.equal(mixer.sampleFrame().audible, undefined, "the chart clock keeps advancing past the music");
+    test.mock.timers.tick(10);
+    const next = { ...state, position: 10.0125, at: 10.0125 };
+    mixer.syncFrame(next, mixer.sampleFrame());
+    tones.length = 0;
+    mixer.unlock();
+    mixer.cues(next, [[10.0625]]);
+    assert.equal(tones.length, 1);
+    assert.ok(Math.abs(tones[0].when - 2.05) < 1e-9);
+    test.mock.timers.tick(57);
+    assert.equal(music.paused, false);
+    test.mock.timers.tick(3);
+    assert.equal(music.paused, true, "a stuck decoder still stops at the original deadline");
+
+    mixer.sync(frame, true);
+    music.currentTime = 9.932;
+    mixer.syncFrame(state, mixer.sampleFrame());
+    mixer.syncFrame({ ...state, position: 10.1, at: 10.1, resync: true }, mixer.sampleFrame());
+    assert.equal(music.paused, true);
+
+    for (const change of [{ laps: 1 }, { position: 11, at: 11 }]) {
+        mixer.sync(frame, true);
+        music.currentTime = 9.99;
+        mixer.sync({ ...state, ...change }, true);
+        assert.equal(music.paused, true);
+    }
+});
+
+test("a natural chart end leaves at most one audio block and never pauses a later replay", (test) => {
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const mixer = pendingMusic(test);
+    music.seeking = false;
+    const ended = { ...frame, playing: false, position: 10, at: 10, end: 10, resync: false };
+    for (const rate of [0.5, 1, 2]) {
+        mixer.sync({ ...frame, rate }, true);
+        music.currentTime = 10 - rate * 0.025;
+        mixer.syncFrame({ ...ended, rate }, mixer.sampleFrame());
+        test.mock.timers.tick(20);
+        assert.equal(music.paused, false, "still draining");
+        mixer.syncFrame({ ...ended, rate }, mixer.sampleFrame());
+        test.mock.timers.tick(31);
+        assert.equal(music.paused, true, "deadline not extended by another draw");
+    }
+    for (const action of ["seek", "pause", "clear"]) {
+        mixer.sync(frame, true);
+        music.currentTime = 9.98;
+        mixer.syncFrame(ended, mixer.sampleFrame());
+        assert.equal(music.paused, false);
+        if (action === "pause") mixer.pause();
+        if (action === "clear") {
+            mixer.clear();
+            music.src = "next";
+            music.duration = 10;
+        }
+        mixer.sync(frame, true);
+        test.mock.timers.tick(100);
+        assert.equal(music.paused, false, action);
+        assert.equal(music.currentTime, frame.position);
+    }
+    music.currentTime = 9.99;
+    mixer.sync(ended, true);
+    assert.equal(music.paused, true, "an explicit stop remains immediate");
+    mixer.sync(frame, true);
+    music.currentTime = 8;
+    mixer.syncFrame(ended, mixer.sampleFrame());
+    assert.equal(music.paused, true, "do not play a stale sample past the end");
+});
+
 test("a late frame cannot restart music or video after a natural end", (test) => {
     const mixer = pendingMusic(test);
     music.seeking = false;

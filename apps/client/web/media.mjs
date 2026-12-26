@@ -175,6 +175,7 @@ export class Mixer extends EventTarget {
     #dismissNotice;
     #starting;
     #deferredMusicSeek = false;
+    #tailTimer;
     #stopDuration;
     #settling;
     #video = new VideoSync();
@@ -396,6 +397,7 @@ export class Mixer extends EventTarget {
     }
 
     pause() {
+        this.#cancelTail();
         this.#stopCueStart();
         this.#finishStart();
         this.#clock.reset(clock());
@@ -529,8 +531,40 @@ export class Mixer extends EventTarget {
         return seconds > 0 && seconds <= AUDIO_BLOCK_SECONDS ? seconds : 0;
     }
 
+    #cancelTail() {
+        if (this.#tailTimer === undefined) return;
+        clearTimeout(this.#tailTimer);
+        this.#tailTimer = undefined;
+    }
+
+    #allowTail(state, duration) {
+        // An explicit edit has its own boundary wake and must not leak into the cut section.
+        if (Number.isFinite(this.musicEnd)) {
+            return state.playing && state.position < duration + AUDIO_BLOCK_SECONDS * state.rate && this.editTail > 0;
+        }
+        if (music.paused || music.seeking) return false;
+        if (this.#tailTimer !== undefined) return true;
+        if (this.#mediaWall === undefined) return false;
+        // During playback the worker bounds the accepted lag. At the end
+        // of the chart it no longer validates audio, so allow one block only.
+        let wait = AUDIO_BLOCK_SECONDS;
+        if (state.playing) {
+            if (!(state.at < duration)) return false;
+            wait = Math.max(wait, (duration - state.at) / state.rate);
+        } else if (state.position < state.end || duration - music.currentTime > wait * state.rate) {
+            return false;
+        }
+        // The last block can outlive the final draw. Don't extend its deadline on redraw.
+        this.#tailTimer = setTimeout(() => {
+            this.#tailTimer = undefined;
+            if (!music.paused) this.finishMusic();
+        }, timerDelay(wait));
+        return true;
+    }
+
     // Only the music has ended. Let the chart, video and queued cues run on.
     finishMusic() {
+        this.#cancelTail();
         if (this.#checkPause()) return false;
         this.#attempts.delete(music);
         this.#deferredMusicSeek = false;
@@ -901,7 +935,8 @@ export class Mixer extends EventTarget {
     // Keep all readings tied to the worker request, even if decoding advances before its reply.
     sampleFrame() {
         const wall = clock();
-        const audible = this.starting ? undefined : this.audible();
+        // A decoder can sit on the last sample until the end event. Let the chart run on.
+        const audible = this.starting || this.#tailTimer !== undefined ? undefined : this.audible();
         return { wall, now: this.#timeAt(wall, audible), videoAt: this.videoTime, audible };
     }
 
@@ -1020,6 +1055,7 @@ export class Mixer extends EventTarget {
         this.#muted.add(track);
         track.pause();
         if (track === music) {
+            this.#cancelTail();
             this.#stopDuration?.();
             this.#stopDuration = undefined;
             this.#deferredMusicSeek = false;
@@ -1082,8 +1118,8 @@ export class Mixer extends EventTarget {
             // local WAV, WebKit can report a network error and lose the decoder.
             // Pause in place and let the next in-range seek choose the sample.
             const pastMusic = track === music && position >= duration;
-            if (pastMusic && state.playing && !jumped && position < duration + AUDIO_BLOCK_SECONDS * state.rate
-                && this.editTail) return false;
+            if (pastMusic && !jumped && this.#allowTail(state, duration)) return false;
+            if (track === music) this.#cancelTail();
             // Some decoders never finish overlapping seeks (notably A, B, A on a
             // local WAV). Hold the music and let seeked read the latest state.
             const defer = track === music && !pastMusic && track.seeking && drift > SEEK_TOLERANCE
@@ -1146,7 +1182,7 @@ export class Mixer extends EventTarget {
             return;
         }
         const projected = state.at + Math.max(0, elapsed) * state.rate;
-        const observed = this.audible();
+        const observed = this.#tailTimer === undefined ? this.audible() : undefined;
         // Only refine the next short queue. An old media position must not
         // move a new lap, cross zero or override the worker's transport.
         const edge = state.loop && state.at < state.loop[1] ? Math.min(state.loop[1], state.end) : state.end;
