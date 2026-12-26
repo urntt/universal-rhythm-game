@@ -69,7 +69,10 @@ impl Ui {
         ];
         let available = area.bottom() - start;
         const LINE: f32 = 19.0;
-        let footer = if recent.is_some() { 3.0 * LINE + 7.0 } else { 0.0 };
+        let footer = recent.map_or(0.0, |stream| {
+            let lines = if stream.last_underrun_queue.is_some() { 4.0 } else { 3.0 };
+            lines * LINE + 7.0
+        });
         let row = ((available - footer) / controls.len() as f32).clamp(48.0, 88.0);
         let height = row * controls.len() as f32 + footer;
         self.scroll_limit = (height - available).max(0.0);
@@ -191,6 +194,21 @@ impl Ui {
                 500,
                 Align::Left,
             );
+            if let Some(queued) = recent.last_underrun_queue {
+                let label = model.t("上次设备欠载", "Last device underrun");
+                let waiting = model.count(queued, "帧排队", "queued frame", "queued frames");
+                self.scene.label(
+                    Rect {
+                        y: bottom.bottom(),
+                        ..bottom
+                    },
+                    format!("{label}  ·  {waiting}"),
+                    12.0,
+                    c.muted,
+                    500,
+                    Align::Left,
+                );
+            }
         }
         if self.scroll_limit > 0.0 {
             let thumb = (available * available / height).max(12.0);

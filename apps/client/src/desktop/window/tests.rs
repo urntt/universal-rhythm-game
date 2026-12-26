@@ -929,6 +929,7 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
         frames: Some(240),
         latency: Some(std::time::Duration::from_micros(15_625)),
         underruns: 18,
+        last_underrun_queue: Some(2560),
         recovered: true,
     });
 
@@ -954,8 +955,25 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
         .find(|item| item.value == "Output latency ≈15.6 ms  ·  18 underruns")
         .context("latency and underruns at the bottom of a small window")?;
     assert!(rect.bottom() < latency.area.y && latency.area.bottom() <= SMALL[1]);
-    app.model.outputs.recent.as_mut().context("last stream")?.underruns = 1;
+    let queue = app
+        .ui
+        .scene
+        .words
+        .iter()
+        .find(|item| item.value == "Last device underrun  ·  2560 queued frames")
+        .context("device underrun snapshot below latency")?;
+    assert!(queue.area.y >= latency.area.bottom() && queue.area.bottom() <= SMALL[1]);
+    let recent = app.model.outputs.recent.as_mut().context("last stream")?;
+    recent.underruns = 1;
+    recent.last_underrun_queue = Some(0);
     app.ui.render(&mut app.model, SMALL)?;
+    assert!(
+        app.ui
+            .scene
+            .words
+            .iter()
+            .any(|item| item.value.ends_with("  ·  0 queued frames"))
+    );
     assert!(
         app.ui
             .scene
@@ -1055,6 +1073,28 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
     );
     assert_eq!(app.model.settings_scroll, 0.0);
     assert!(control(&app, rate)?.area.bottom() < control(&app, buffer)?.area.y);
+
+    app.model
+        .outputs
+        .recent
+        .as_mut()
+        .context("recent stream")?
+        .last_underrun_queue = None;
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(
+        app.ui
+            .scene
+            .words
+            .iter()
+            .all(|item| !item.value.contains("Last device underrun"))
+    );
+    assert!(
+        app.ui
+            .scene
+            .words
+            .iter()
+            .any(|item| item.value.contains("Output latency —"))
+    );
 
     // No snapshot of another endpoint can be used to choose a format.
     app.model.outputs.probe.simulate(OutputKey::from_identifier("other"));

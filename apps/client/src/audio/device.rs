@@ -27,6 +27,7 @@ const PREFETCH: f64 = 0.050;
 const REFILL: Duration = Duration::from_millis(1);
 const STALL_LIMIT: f64 = 3.0;
 const XRUN_WINDOW_MS: u64 = 250;
+const NO_QUEUE_READING: usize = usize::MAX;
 
 /// Audio delivery stopped or changed route. Pause at the audible position before replacing the stream.
 #[derive(Debug, thiserror::Error)]
@@ -74,6 +75,7 @@ struct Shared {
     startup_issue: AtomicBool,
     preparing_after_xrun: AtomicBool,
     xrun_revision: AtomicU64,
+    xrun_queue: AtomicUsize,
     xrun_window_frames: u64,
     xrun_frame: AtomicU64,
     delivered_frames: AtomicU64,
@@ -104,6 +106,7 @@ impl Shared {
             startup_issue: AtomicBool::new(false),
             preparing_after_xrun: AtomicBool::new(false),
             xrun_revision: AtomicU64::new(0),
+            xrun_queue: AtomicUsize::new(NO_QUEUE_READING),
             xrun_window_frames: u64::from(rate) * XRUN_WINDOW_MS / 1_000,
             xrun_frame: AtomicU64::new(0),
             delivered_frames: AtomicU64::new(0),
@@ -140,10 +143,14 @@ impl Shared {
     fn event(&self, kind: ErrorKind, now: f64) {
         match kind {
             ErrorKind::Xrun => {
-                self.backend_underruns.fetch_add(1, Ordering::Relaxed);
+                // The producer can refill the FIFO before the UI sees the error. Sample it here,
+                // without blocking the device thread or including blocks from before a seek.
+                let revision = self.current();
+                let queued = self.waiting(revision).unwrap_or(NO_QUEUE_READING);
+                self.xrun_queue.store(queued, Ordering::Relaxed);
+                self.backend_underruns.fetch_add(1, Ordering::Release);
                 // ALSA may spend seconds preparing between two nearly consecutive
                 // underruns. Count delivered audio, excluding those wall-clock gaps.
-                let revision = self.current();
                 let frame = self.delivered_frames.load(Ordering::Relaxed);
                 let previous = self.xrun_frame.swap(frame, Ordering::Relaxed);
                 if self.xrun_revision.swap(revision, Ordering::Relaxed) == revision
@@ -220,14 +227,27 @@ impl Shared {
     fn underruns(&self) -> UnderrunCounts {
         UnderrunCounts {
             mixer: self.mixer_underruns.load(Ordering::Relaxed),
-            backend: self.backend_underruns.load(Ordering::Relaxed),
+            backend: self.backend_underruns.load(Ordering::Acquire),
         }
     }
 
     fn queued_frames(&self) -> Option<usize> {
+        self.waiting(self.current())
+    }
+
+    fn waiting(&self, revision: u64) -> Option<usize> {
         // The FIFO can still contain old blocks just after a seek. Delivery
         // of the new revision proves that the reader has retired all of them.
-        self.delay().map(|_| self.queue.len() * FRAMES)
+        if revision == 0 || self.observed.load(Ordering::Acquire) != revision {
+            return None;
+        }
+        let frames = self.queue.len() * FRAMES;
+        (self.current() == revision).then_some(frames)
+    }
+
+    fn last_underrun_queue(&self) -> Option<usize> {
+        let frames = self.xrun_queue.load(Ordering::Relaxed);
+        (frames != NO_QUEUE_READING).then_some(frames)
     }
 }
 
@@ -632,6 +652,13 @@ impl Output {
     pub fn queued_frames(&self) -> Option<usize> {
         self.shared.queued_frames()
     }
+
+    /// Complete mixer frames queued when the backend last reported an underrun on this stream.
+    /// This is a snapshot at notification time, not a measurement of the device buffer.
+    /// Returns `None` if no report arrived or the latest one had no reliable queue reading.
+    pub fn last_underrun_queue(&self) -> Option<usize> {
+        self.shared.last_underrun_queue()
+    }
 }
 
 impl Drop for Output {
@@ -761,6 +788,33 @@ mod tests {
         assert_eq!(samples, [0.75; 32]);
         push(shared, 2, 1.03125, [0.75; 2]);
         assert_eq!(shared.queued_frames(), Some(FRAMES));
+    }
+
+    #[test]
+    fn a_device_underrun_remembers_the_queue_at_notification_even_after_refill() {
+        let mut reader = reader(1);
+        let shared = reader.shared.clone();
+        assert_eq!(shared.last_underrun_queue(), None);
+        push(&shared, 1, 1.0, [0.5; 2]);
+        push(&shared, 1, 1.25, [0.5; 2]);
+        shared.event(ErrorKind::Xrun, 0.99);
+        assert_eq!(shared.last_underrun_queue(), None);
+        let mut samples = [0.0f32; FRAMES];
+        reader.fill(&mut samples, 1.0);
+        shared.event(ErrorKind::Xrun, 1.1);
+        reader.fill(&mut samples, 1.25);
+        assert_eq!(shared.queued_frames(), Some(0));
+        assert_eq!(shared.last_underrun_queue(), Some(FRAMES));
+        shared.event(ErrorKind::Xrun, 1.5);
+        push(&shared, 1, 1.5, [0.5; 2]);
+        assert_eq!(shared.queued_frames(), Some(FRAMES));
+        assert_eq!(shared.last_underrun_queue(), Some(0));
+        shared.revision.store(2, Ordering::Release);
+        assert_eq!(shared.waiting(1), None);
+        assert_eq!(shared.last_underrun_queue(), Some(0));
+        shared.event(ErrorKind::Xrun, 2.0);
+        assert_eq!(shared.last_underrun_queue(), None);
+        assert_eq!(shared.underruns().backend, 4);
     }
 
     #[test]
