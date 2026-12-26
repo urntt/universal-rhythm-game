@@ -726,9 +726,13 @@ export class Mixer {
         const drift = Math.abs(track.currentTime - where);
         const starting = playing && track.paused;
         try {
+            // At or beyond the end there is no audio sample to seek to. On a
+            // local WAV, WebKit can report a network error and lose the decoder.
+            // Pause in place and let the next in-range seek choose the sample.
+            const pastMusic = track === music && position >= track.duration;
             // Some decoders never finish overlapping seeks (notably A, B, A on a
             // local WAV). Hold the music and let seeked read the latest state.
-            const defer = track === music && track.seeking && drift > SEEK_TOLERANCE
+            const defer = track === music && !pastMusic && track.seeking && drift > SEEK_TOLERANCE
                 && (jumped || this.#deferredMusicSeek);
             if (track === music) this.#deferredMusicSeek = defer;
             // A decoder that was playing when the seek began can resume after
@@ -736,6 +740,7 @@ export class Mixer {
             if (!playing || defer) {
                 this.#attempts.delete(track);
                 if (!track.paused) track.pause();
+                if (pastMusic) return false;
                 if (defer) return playing && (jumped || !this.#starting);
             }
             let seek = jumped || (!track.seeking && (!playing || starting));

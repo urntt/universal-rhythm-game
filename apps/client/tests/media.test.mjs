@@ -4,6 +4,7 @@ import test from "node:test";
 import { Audio, elements, frame, movie, music, prefs, tones } from "./media-fixture.mjs";
 
 const { Mixer, mediaBlob } = await import("../web/media.mjs");
+const { LAST_FRAME_INSET } = await import("../web/video-sync.mjs");
 const { temporaryPcm } = await import("../web/pcm.mjs");
 
 function mediaTest(test) {
@@ -455,6 +456,36 @@ function pendingMusic(test) {
     });
     return mixer;
 }
+
+test("seeking to the end leaves the paused music decoder reusable for replay", (test) => {
+    const mixer = pendingMusic(test);
+    music.seeking = false;
+    movie.src = "test";
+    movie.duration = music.duration;
+    mixer.sync(frame, true);
+    assert.equal(music.paused, false);
+    const end = { ...frame, position: music.duration, visual: movie.duration, playing: false };
+    mixer.sync(end, true);
+    assert.equal(music.paused, true);
+    assert.equal(music.currentTime, frame.position);
+    assert.equal(movie.currentTime, movie.duration - LAST_FRAME_INSET);
+    mixer.sync({ ...frame, position: 0, visual: 0 }, true);
+    assert.equal(mixer.audible(), 0);
+    assert.equal(movie.currentTime, 0);
+});
+
+test("the chart tail cancels a deferred seek without seeking past the final audio sample", (test) => {
+    const mixer = pendingMusic(test);
+    mixer.sync(frame, true);
+    mixer.sync({ ...frame, position: music.duration + 1 }, true);
+    music.seeking = false;
+    music.onseeked();
+    assert.equal(music.paused, true);
+    assert.equal(music.currentTime, 1);
+    assert.equal(mixer.starting, false);
+    mixer.sync({ ...frame, position: music.duration - 0.01 }, true);
+    assert.equal(mixer.audible(), music.duration - 0.01);
+});
 
 test("a paused decoder receives only the latest seek after the first one completes", (test) => {
     const mixer = pendingMusic(test);

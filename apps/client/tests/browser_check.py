@@ -864,10 +864,27 @@ def compact_keyboard(page: Page):
             const node = document.getElementById("seek");
             return Math.abs(node.valueAsNumber - node.max) < 0.01;
         }""")
+        # The temporary WAV is shorter than the chart. Check the decoder as
+        # well as the timeline: a silent replay would also move the slider.
+        music = page.locator("#music")
+        muted = music.evaluate("node => node.muted")
+        try:
+            music.evaluate("node => { node.muted = true; }")
+            stage.press("Space")
+            page.wait_for_function("""() => {
+                const track = document.getElementById("music");
+                return track.error || (!track.paused && !track.seeking &&
+                    track.currentTime > 0 && track.currentTime < 5);
+            }""", polling=30)
+            assert music.evaluate("node => !node.error"), "recovered music failed at the end of the chart"
+            stage.press("Space")
+            expect(page.locator("#play")).to_have_attribute("data-icon", "play")
+        finally:
+            music.evaluate("(node, muted) => { node.muted = muted; }", muted)
     finally:
         page.evaluate("delete document.fullscreenEnabled")
         page.set_viewport_size(size)
-    print("Verified fullscreen focus, compact dialogs, focus return, key repeat and timeline zoom.")
+    print("Verified fullscreen focus, compact dialogs, focus return, key repeat, timeline zoom and replay after End.")
 
 
 def library_keyboard(page: Page):
@@ -1440,14 +1457,14 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             progress = links(page, url)
             try:
                 reopen(page, site / "samples" / "Unary.adx")
+                loop_without_frames(page)
+                playback_notices(page)
+                compact_keyboard(page)
+                reopen_dialogs(page)
+                library_keyboard(page)
             except Exception:
-                print("Music recovery (event, UI flags, ready, network, error, preload)", progress[-20:])
+                print("Music playback (event, UI flags, ready, network, error, preload)", progress[-20:])
                 raise
-            loop_without_frames(page)
-            playback_notices(page)
-            compact_keyboard(page)
-            reopen_dialogs(page)
-            library_keyboard(page)
             convert(page, site / "samples" / "Unary.pez")
             missing_media(page)
             line_labels(page)

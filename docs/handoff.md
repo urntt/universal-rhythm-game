@@ -34,6 +34,7 @@
 - [Firefox 与 WebKit 离线回读](development/m3-review.md#firefox-与-webkit-离线回读)已覆盖关闭服务、退出浏览器后重开、定位、下载与成品预览。按 [D475](decisions/401-500.md#d475) 解决 Firefox 大文件音乐不就绪，按 [D476](decisions/401-500.md#d476) 避免 WebKit 把离线缺样例报告为页面错误。移动真机与系统菜单仍待验证。
 - [网页同包换难度](development/m3-review.md#网页同包换难度)按 [D478](decisions/401-500.md#d478) 保留相同媒体的加载和波形任务。浏览器检查增加五个难度连续切换、重新选择原件及定位到音乐最后一秒。
 - 网页端按 [D479](decisions/401-500.md#d479) 在音乐元素首次加载失败、独立解码成功时使用有大小限制的本机临时 WAV。重新选择原件仍会优先读取原始音频。见[网页音乐恢复](development/m3-review.md#网页音乐恢复)。
+- [网页音乐结束与重新播放](development/m3-review.md#网页音乐结束与重新播放)按 [D527](decisions/501-600.md#d527) 修复 WebKit 中临时 WAV 跳到谱面结尾后无法重播。继续重复曲库操作时，第 119 次打开 ADX 触发 `stalled`，45 秒仍未读到元数据。
 - `Player::sample` 分开处理音乐时间和画面校正，已修复循环读取上一圈音频、提示音越界、暂停后视频元数据晚到和重播跳过负时间前奏的问题。见[时钟测试](development/m3-review.md#双视图与时钟)。
 - 网页端按 [D480](decisions/401-500.md#d480) 在没有画面回调时检查 A–B 循环边界，位置与视频校正仍由 Rust 播放器给出。[网页循环边界](development/m3-review.md#网页循环边界)记录三种引擎的媒体进度。
 - [网页音乐起播](development/m3-review.md#网页音乐起播)按 [D481](decisions/401-500.md#d481) 等待音乐实际前进，再恢复视频、提示音和循环计时。无声预览仍可直接播放。Firefox 短循环能播到接近终点。
@@ -184,11 +185,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 复查 WebKit 的[离线曲库和音乐恢复](development/m3-review.md#网页音乐恢复)。** 核对多次切换后的元数据就绪、临时 WAV 的末尾定位与重新播放，再核对桌面音频设备与校准窗口。
+**继续在 `feat/player` 复查 WebKit 的[离线曲库和音乐恢复](development/m3-review.md#网页音乐恢复)。** 处理首次读取音乐时仅报告 `stalled` 且没有元数据的情况，避免干扰正常播放和失效的加载请求。再核对桌面音频设备与校准窗口。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `236b632` 的[固定图层和焦点检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51978571366)六项均通过。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `0d0474e` 的[循环回调检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51981351708)重试后五项通过，macOS 两次因托管 arm64 运行器容量不足取消。
 
 ### 其他跟进事项
 
