@@ -61,10 +61,11 @@ pub struct Hit {
 
 impl Hit {
     pub fn fraction(self, x: f32) -> Option<f64> {
+        use crate::outputs::Control;
         let slider = matches!(
             self.action,
             Action::Seek
-                | Action::Tune(_)
+                | Action::Tune(Control::Audio | Control::Hits | Control::Voices)
                 | Action::Adjust(
                     Setting::Music
                         | Setting::Hits

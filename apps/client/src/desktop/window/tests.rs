@@ -795,3 +795,100 @@ fn calibration_uses_press_edges_and_cancels_on_focus_loss_or_escape() -> Result<
     assert_eq!(app.model.page, Page::Settings);
     Ok(())
 }
+
+#[test]
+fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities() -> Result<()> {
+    use crate::outputs::{Control, RecentStream};
+    use urg_client::audio::{Endpoint, OutputKey, StreamFormat};
+
+    let mut app = settings()?;
+    let key = OutputKey::from_identifier("headphones");
+    app.model.page = Page::Outputs;
+    app.model.outputs.scanned = true;
+    app.model.outputs.devices.push(Endpoint {
+        key: Some(key),
+        name: "Studio headphones".to_owned(),
+        is_default: false,
+    });
+    app.model.apply(Action::Page(Page::Device(key)), false, None)?;
+    let rate = Action::Tune(Control::Rate);
+    let buffer = Action::Tune(Control::Buffer);
+    assert!(app.model.outputs.busy());
+    assert!(app.model.apply(rate, false, None).is_err());
+    assert!(app.model.apply(buffer, false, None).is_err());
+    app.model.outputs.probe.simulate(key);
+    app.model.outputs.recent = Some(RecentStream {
+        key,
+        format: StreamFormat {
+            sample_rate: 48000,
+            buffer_frames: Some(256),
+        },
+        frames: Some(240),
+    });
+
+    app.ui.focus = Some(Action::Tune(Control::Voices));
+    app.ui.render(&mut app.model, SMALL)?;
+    app.key(KeyCode::Tab, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.ui.focus, Some(rate));
+    assert!(app.model.settings_scroll > 0.0);
+    assert_eq!(control(&app, rate)?.fraction(0.0), None);
+    app.key(KeyCode::ArrowRight, false);
+    assert_eq!(app.model.profile.tuning(Some(key)).sample_rate, Some(44100));
+    app.key(KeyCode::Tab, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.ui.focus, Some(buffer));
+    assert_eq!(app.model.settings_scroll, app.ui.scroll_limit);
+    let rect = control(&app, buffer)?.area;
+    assert_eq!(control(&app, buffer)?.fraction(rect.cx()), None);
+    app.touch(3, Started, [rect.cx(), rect.cy()]);
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer_frames, None);
+    app.touch(3, Ended, [rect.cx(), rect.cy()]);
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer_frames, Some(441));
+
+    // Keep the previous period as a preference. Its first edit at a different rate restores Auto.
+    app.model.apply(rate, false, None)?;
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer_frames, Some(441));
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(app.ui.scene.words.iter().any(|item| item.value == "441 *"));
+    app.model.apply(buffer, false, None)?;
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer_frames, None);
+    app.model.apply(buffer, true, None)?;
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer_frames, Some(256));
+    app.model.apply(rate, false, None)?;
+    app.model.apply(buffer, true, None)?;
+    assert!(app.model.apply(buffer, false, None).is_err());
+    assert_eq!(app.model.profile.tuning(Some(key)).sample_rate, Some(96000));
+    assert_eq!(app.model.settings.preferred_output, None);
+
+    app.ui.focus = None;
+    app.model.settings_scroll = f32::MAX;
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(control(&app, buffer).is_err());
+    let words = &app.ui.scene.words;
+    assert!(words.iter().any(|item| item.value.contains("48000 Hz")));
+    assert!(
+        words
+            .iter()
+            .any(|item| item.value.contains("256") && item.value.contains("240"))
+    );
+    app.model.apply(rate, true, None)?;
+    app.ui.render(&mut app.model, [390.0, 844.0])?;
+    assert_eq!(app.model.settings_scroll, 0.0);
+    assert!(control(&app, rate)?.area.bottom() < control(&app, buffer)?.area.y);
+
+    // No snapshot of another endpoint can be used to choose a format.
+    app.model.outputs.probe.simulate(OutputKey::from_identifier("other"));
+    assert!(app.model.apply(buffer, true, None).is_err());
+    assert!(app.model.apply(rate, false, None).is_err());
+    assert_eq!(app.model.profile.tuning(Some(key)).sample_rate, Some(48000));
+    app.model.apply(Action::ResetTuning, false, None)?;
+    assert_eq!(app.model.profile.device_keys().count(), 0);
+    assert!(app.model.apply(rate, true, None).is_err());
+    for (device, format) in [(true, true), (true, false), (false, true), (false, false)] {
+        app.model.notice = None;
+        app.model.report_fallback(device, format);
+        assert_eq!(app.model.notice.is_some(), device || format);
+    }
+    Ok(())
+}

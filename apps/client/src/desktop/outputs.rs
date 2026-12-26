@@ -1,11 +1,13 @@
 //! The picker probes output endpoints only on entry and refresh. A snapshot never probes audio.
 
+mod probe;
+
 use std::thread::{Builder, JoinHandle};
 use std::time::Instant;
 
 use anyhow::{Result, ensure};
 use urg_audio::devices::MAX_VOICES;
-use urg_client::audio::{Endpoint, OutputKey, available_outputs};
+use urg_client::audio::{Endpoint, Output, OutputKey, StreamFormat, available_outputs};
 use urg_client::choices::CHOICES;
 
 use crate::model::{Model, Page, offset_at};
@@ -16,16 +18,42 @@ pub enum Control {
     Audio,
     Hits,
     Voices,
+    Rate,
+    Buffer,
 }
 
 impl Control {
-    fn adjust(self, tuning: &mut Tuning, reverse: bool, fraction: Option<f64>) {
+    pub fn adjustable(self, value: Tuning, outputs: &Outputs, key: OutputKey) -> bool {
+        if outputs.find(key).is_none() {
+            return false;
+        }
+        let menu = outputs.probe.menu(key);
+        let loaded = menu.is_some() || outputs.probe.failed;
+        match self {
+            Self::Rate => loaded && (value.sample_rate.is_some() || menu.is_some_and(probe::Menu::has_rates)),
+            Self::Buffer => {
+                loaded
+                    && (value.buffer_frames.is_some() || menu.is_some_and(|m| !m.buffers(value.sample_rate).is_empty()))
+            }
+            _ => true,
+        }
+    }
+
+    fn adjust(self, tuning: &mut Tuning, reverse: bool, fraction: Option<f64>, menu: Option<&probe::Menu>) {
         let direction: i32 = if reverse { -1 } else { 1 };
         let offset = |value: i32| {
             let limit = CHOICES.offset_limit_ms;
             fraction.map_or_else(|| (value + direction).clamp(-limit, limit), offset_at)
         };
         match self {
+            Self::Rate => {
+                let rates = menu.map(probe::Menu::rates).unwrap_or_default();
+                tuning.sample_rate = probe::next(tuning.sample_rate, &rates, reverse);
+            }
+            Self::Buffer => {
+                let sizes = menu.map_or(&[][..], |m| m.buffers(tuning.sample_rate));
+                tuning.buffer_frames = probe::next(tuning.buffer_frames, sizes, reverse);
+            }
             Self::Audio => tuning.audio_ms = offset(tuning.audio_ms),
             Self::Hits => tuning.hitsound_ms = offset(tuning.hitsound_ms),
             Self::Voices => {
@@ -38,18 +66,35 @@ impl Control {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct RecentStream {
+    pub key: OutputKey,
+    pub format: StreamFormat,
+    pub frames: Option<usize>,
+}
+
 #[derive(Default)]
 pub struct Outputs {
     pub devices: Vec<Endpoint>,
     pub scroll: f32,
     pub failed: bool,
     pub scanned: bool,
+    pub probe: probe::Probe,
+    pub recent: Option<RecentStream>,
     task: Option<JoinHandle<Result<Vec<Endpoint>>>>,
 }
 
 impl Outputs {
     pub fn busy(&self) -> bool {
-        self.task.is_some()
+        self.task.is_some() || self.probe.busy()
+    }
+
+    pub fn remember(&mut self, output: &Output) {
+        self.recent = output.endpoint().key.map(|key| RecentStream {
+            key,
+            format: output.format(),
+            frames: output.callback_frames(),
+        });
     }
 
     pub fn refresh(&mut self) {
@@ -67,8 +112,9 @@ impl Outputs {
     }
 
     pub fn poll(&mut self) -> bool {
+        let changed = self.probe.poll();
         if !self.task.as_ref().is_some_and(JoinHandle::is_finished) {
-            return false;
+            return changed;
         }
         let Some(task) = self.task.take() else { return false };
         match task.join() {
@@ -105,7 +151,11 @@ impl Model {
         let next = if let Some(control) = control {
             ensure!(connected, self.t("请连接设备后重试", "Reconnect the output first."));
             let mut value = self.profile.tuning(Some(key));
-            control.adjust(&mut value, reverse, fraction);
+            ensure!(
+                control.adjustable(value, &self.outputs, key),
+                self.t("没有其他选项，请刷新设备列表", "No options. Refresh the output list.")
+            );
+            control.adjust(&mut value, reverse, fraction, self.outputs.probe.menu(key));
             value
         } else {
             Tuning::default()
@@ -123,6 +173,25 @@ impl Model {
             self.page = Page::Outputs;
         }
         Ok(())
+    }
+
+    pub fn report_fallback(&mut self, device: bool, format: bool) {
+        let message = match (device, format) {
+            (false, false) => return,
+            (true, false) => self.t(
+                "指定设备已离线，暂用其他输出。下次播放时重试",
+                "Selected device offline. Using another output until the next play.",
+            ),
+            (false, true) => self.t(
+                "参数不可用，暂用设备默认值，已保留偏好",
+                "Using device defaults. Preferences kept.",
+            ),
+            (true, true) => self.t(
+                "暂用备用设备和默认参数，已保留偏好",
+                "Fallback output and settings. Preferences kept.",
+            ),
+        };
+        self.tell(message);
     }
 
     pub fn output_label(&self) -> &str {

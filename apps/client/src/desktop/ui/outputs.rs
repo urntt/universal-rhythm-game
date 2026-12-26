@@ -53,7 +53,7 @@ impl Ui {
                 "Offline. Playback will use another output.",
             )
         } else {
-            model.t("只更改 URG 的输出，播放时生效", "Only affects URG. Applies on play.")
+            model.t("选择播放设备，按播放后生效", "Choose an output for the next play.")
         };
         self.scene.label(
             Rect::new(left, head + 42.0, width, 28.0),
@@ -129,6 +129,21 @@ impl Ui {
                     "{:+} ms  ·  {:+} ms  ·  {}",
                     value.audio_ms, value.hitsound_ms, value.voices
                 );
+                let detail = match (value.sample_rate, value.buffer_frames) {
+                    (None, None) => detail,
+                    (hz, size) => {
+                        let format =
+                            |n: Option<u32>| n.map_or_else(|| model.t("自动", "Auto").to_owned(), |n| n.to_string());
+                        format!(
+                            "{} · {} · {:+}/{:+} ms · {}",
+                            hz.map_or_else(|| format(None), |n| format!("{n} Hz")),
+                            format(size),
+                            value.audio_ms,
+                            value.hitsound_ms,
+                            value.voices
+                        )
+                    }
+                };
                 self.scene.panel(rect, 11.0, Paint::hex(c.surface));
                 let label = rect.inset(14.0, 0.0);
                 self.scene.label(

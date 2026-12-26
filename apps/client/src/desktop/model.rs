@@ -399,7 +399,13 @@ impl Model {
         if let Some(song) = &mut self.song {
             song.player.pause(at);
         }
-        self.output = None;
+        self.close_output();
+    }
+
+    fn close_output(&mut self) {
+        if let Some(output) = self.output.take() {
+            self.outputs.remember(&output);
+        }
     }
 
     pub fn open_paths(&mut self, paths: &[PathBuf]) -> Result<()> {
@@ -431,7 +437,7 @@ impl Model {
         self.timeline = [player.start(), player.end()];
         self.zoom = 1.0;
         self.plan = None;
-        self.output = None;
+        self.close_output();
         self.calibration = Calibration::default();
         self.logs.reset();
         self.logs.record(Event::Loaded);
@@ -560,7 +566,7 @@ impl Model {
 
     fn output_failure(&mut self, audible: f64, error: anyhow::Error) {
         self.logs.record(Event::OutputLost);
-        self.output = None;
+        self.close_output();
         self.plan = None;
         if error.is::<OutputInterrupted>() {
             if let Some(song) = &mut self.song {
@@ -595,8 +601,11 @@ impl Model {
                 let delay = o
                     .delay()
                     .map_or_else(|| "…".to_owned(), |d| format!("≈{:.1} ms", d * 1000.0));
+                let period = o
+                    .callback_frames()
+                    .map_or_else(String::new, |size| format!("  ·  {size} {}", self.t("帧", "frames")));
                 let mut status = format!(
-                    "{} Hz  ·  {delay}  ·  {} {}",
+                    "{} Hz{period}  ·  {delay}  ·  {} {}",
                     o.rate(),
                     o.underruns(),
                     self.t("次欠载", "underruns")
@@ -612,8 +621,14 @@ impl Model {
     fn sync(&mut self, at: f64, start: bool, mix_only: bool) -> Result<()> {
         let Some(song) = &mut self.song else { return Ok(()) };
         let preferred = self.settings.preferred_output;
-        // A missing pin is temporary. Recheck before the next explicit play, never in a callback.
-        if start && preferred.is_some() && self.output.as_ref().is_some_and(|o| o.endpoint().key != preferred) {
+        // A missing pin or rejected format is temporary. Retry on explicit play, never in a callback.
+        if start
+            && self.output.as_ref().is_some_and(|output| {
+                let actual = output.endpoint().key;
+                (preferred.is_some() && actual != preferred)
+                    || output.format().differs_from(self.profile.tuning(actual).profile())
+            })
+        {
             self.output = None;
         }
         if start && self.output.is_none() {
@@ -622,7 +637,9 @@ impl Model {
                 .as_ref()
                 .map(|bytes| Track::open(bytes.clone()))
                 .transpose()?;
-            self.output = Some(Output::open_on(self.origin, track, preferred)?);
+            self.output = Some(Output::open_with_profile(self.origin, track, preferred, |endpoint| {
+                Ok(self.profile.tuning(endpoint.key).profile())
+            })?);
         }
         let Some(output) = &mut self.output else { return Ok(()) };
         let now = self.origin.elapsed().as_secs_f64();
@@ -639,11 +656,10 @@ impl Model {
         } else {
             output.apply(plan.clone(), now)
         }?;
-        if start && preferred.is_some() && output.endpoint().key != preferred {
-            self.tell(self.t(
-                "指定设备已离线，暂用其他输出。下次播放时重试",
-                "Selected device offline. Using another output until the next play.",
-            ));
+        if start {
+            let device_changed = preferred.is_some() && output.endpoint().key != preferred;
+            let format_changed = output.format().differs_from(actual.profile());
+            self.report_fallback(device_changed, format_changed);
         }
         Ok(())
     }
@@ -827,6 +843,9 @@ impl Model {
                 }
                 if let Page::Device(key) = page {
                     self.check_device(key)?;
+                    self.outputs.probe.select(self.outputs.find(key).map(|_| key));
+                } else {
+                    self.outputs.probe.select(None);
                 }
                 if page == Page::Outputs && !matches!(self.page, Page::Device(_)) {
                     self.outputs.refresh();
@@ -1005,7 +1024,7 @@ impl Model {
                 self.studio.reveal_output = false;
                 &mut self.studio.scroll
             }
-            Page::Settings => &mut self.settings_scroll,
+            Page::Settings | Page::Device(_) => &mut self.settings_scroll,
             Page::Outputs => &mut self.outputs.scroll,
             Page::Library => &mut self.library.browser.scroll,
             Page::Backups => &mut self.backups.scroll,

@@ -9,11 +9,11 @@ use crate::outputs::Control;
 use crate::profile::devices::Tuning;
 
 impl Ui {
-    pub(super) fn device_tuning(&mut self, model: &Model, area: Rect, key: OutputKey) {
+    pub(super) fn device_tuning(&mut self, model: &mut Model, area: Rect, key: OutputKey) {
         let c = self.colors;
         let width = (area.w - 32.0).min(620.0);
         let left = area.cx() - width * 0.5;
-        let top = area.y + ((area.h - 400.0) * 0.28).clamp(5.0, 100.0);
+        let top = area.y + ((area.h - 525.0) * 0.28).clamp(5.0, 100.0);
         let back = Rect::new(left, top, 40.0, 40.0);
         self.scene.panel(back, 10.0, Paint::hex(c.raised));
         self.symbol(back, Icon::Left, c.text, Action::Page(Page::Outputs));
@@ -43,8 +43,10 @@ impl Ui {
 
         let intro = if endpoint.is_none() {
             model.t("仅可重置，请连接设备后调整", "Reset only. Reconnect to edit.")
+        } else if cfg!(target_os = "macos") {
+            model.t("更改音频参数可能影响其他应用", "Format changes may affect other apps.")
         } else if model.profile.safe_mode() || model.profile.root().is_none() {
-            model.t("仅本次有效，不更改系统设置", "Session only. No system changes.")
+            model.t("仅本次有效，下次播放时生效", "Session only. Applies on next play.")
         } else {
             model.t("仅此设备，下次播放时生效", "For this device on the next play.")
         };
@@ -57,11 +59,41 @@ impl Ui {
             Align::Left,
         );
         let start = top + 67.0;
-        let row = ((area.bottom() - start) / 3.0).min(90.0);
+        let recent = model.outputs.recent.filter(|stream| stream.key == key);
+        let controls = [
+            Control::Audio,
+            Control::Hits,
+            Control::Voices,
+            Control::Rate,
+            Control::Buffer,
+        ];
+        let available = area.bottom() - start;
+        let footer = if recent.is_some() { 45.0 } else { 0.0 };
+        let row = ((available - footer) / controls.len() as f32).clamp(48.0, 88.0);
+        let height = row * controls.len() as f32 + footer;
+        self.scroll_limit = (height - available).max(0.0);
+        model.settings_scroll = model.settings_scroll.clamp(0.0, self.scroll_limit);
+        let origin = start - model.settings_scroll;
         let limit = CHOICES.offset_limit_ms;
-        for (index, control) in [Control::Audio, Control::Hits, Control::Voices].into_iter().enumerate() {
-            let r = Rect::new(left, start + row * index as f32, width, row - 7.0);
+        for (index, control) in controls.into_iter().enumerate() {
+            let r = Rect::new(left, origin + row * index as f32, width, row - 7.0);
+            let enabled = control.adjustable(value, &model.outputs, key);
+            if r.y < start - 0.1 || r.bottom() > area.bottom() - 3.0 {
+                if enabled {
+                    // Reveal the last callback with its buffer setting when tabbing down.
+                    let mut group = r;
+                    if control == Control::Buffer {
+                        group.h += footer + 4.0;
+                    }
+                    self.offscreen(Action::Tune(control), group, start, area.bottom() - 3.0);
+                }
+                continue;
+            }
             let (label, hint, amount) = match control {
+                Control::Rate | Control::Buffer => {
+                    self.stream_option(model, r, control, value, enabled);
+                    continue;
+                }
                 Control::Audio => (
                     model.t("声音延迟", "Audio delay"),
                     model.t("正值让画面推后", "Positive delays the picture"),
@@ -103,9 +135,104 @@ impl Ui {
                 .line((slider.x, y), (slider.right(), y), 4.0, Paint::hex(c.raised));
             self.scene.line((slider.x, y), (x, y), 4.0, Paint::hex(accent));
             self.scene.disc(x, y, 6.0, Paint::hex(accent));
-            if endpoint.is_some() {
+            if enabled {
                 self.bind(slider, Action::Tune(control));
             }
+        }
+        let summary = Rect::new(left, origin + height - footer, width, footer);
+        if let Some(recent) = recent
+            && summary.bottom() <= area.bottom() + 0.1
+        {
+            let period = recent
+                .format
+                .buffer_frames
+                .map_or_else(|| model.t("自动", "Auto").to_owned(), |n| n.to_string());
+            let frames = recent.frames.map_or_else(|| "—".to_owned(), |n| n.to_string());
+            let rate = recent.format.sample_rate;
+            let line = model.t("上次播放", "Last playback");
+            let buffer = model.t("缓冲请求", "Buffer request");
+            let observed = model.t("最近回调", "Last callback");
+            let top = Rect { h: 19.0, ..summary };
+            let bottom = Rect {
+                y: top.bottom(),
+                h: 19.0,
+                ..summary
+            };
+            self.scene
+                .label(top, format!("{line}  ·  {rate} Hz"), 12.0, c.muted, 600, Align::Left);
+            self.scene.label(
+                bottom,
+                format!("{buffer} {period}  ·  {observed} {frames}"),
+                12.0,
+                c.muted,
+                500,
+                Align::Left,
+            );
+        }
+        if self.scroll_limit > 0.0 {
+            let thumb = (available * available / height).max(12.0);
+            let y = start + model.settings_scroll / self.scroll_limit * (available - thumb);
+            self.scene
+                .panel(Rect::new(left + width + 5.0, y, 4.0, thumb), 2.0, Paint::hex(c.muted));
+        }
+    }
+
+    fn stream_option(&mut self, model: &Model, r: Rect, control: Control, value: Tuning, enabled: bool) {
+        let Page::Device(key) = model.page else { return };
+        let c = self.colors;
+        let probe = &model.outputs.probe;
+        let menu = probe.menu(key);
+        let rate = control == Control::Rate;
+        let label = if rate {
+            model.t("采样率", "Sample rate")
+        } else {
+            model.t("缓冲帧数", "Buffer frames")
+        };
+        let saved = if rate { value.sample_rate } else { value.buffer_frames };
+        let default = model.t("自动", "Auto");
+        let unavailable = menu.is_some_and(|m| {
+            saved.is_some_and(|n| {
+                if rate {
+                    !m.offers(n)
+                } else {
+                    !m.buffers(value.sample_rate).contains(&n)
+                }
+            })
+        });
+        let mut text = match saved {
+            Some(hz) if rate => format!("{hz} Hz"),
+            Some(size) => size.to_string(),
+            None if probe.busy() => model.t("查询中", "Checking…").to_owned(),
+            None if probe.failed => model.t("查询失败", "Probe failed").to_owned(),
+            None if rate && menu.is_some() => format!("{default} · {} Hz", menu.map_or(0, |m| m.default_rate)),
+            None => default.to_owned(),
+        };
+        if unavailable {
+            text.push_str(" *");
+        }
+        let color = if enabled { c.accent } else { c.muted };
+        self.scene.panel(r, 11.0, Paint::hex(c.surface));
+        let title = Rect::new(r.x + 13.0, r.y, 100.0, if r.h >= 62.0 { 35.0 } else { r.h });
+        let amount = Rect::new(title.right(), title.y, r.w - 145.0, title.h);
+        self.scene.label(title, label, 14.0, c.text, 650, Align::Left);
+        self.scene.label(amount, text, 13.0, color, 600, Align::Right);
+        if r.h >= 62.0 {
+            let hint = if probe.failed {
+                model.t("请返回设备列表后刷新", "Go back and refresh the output list")
+            } else if unavailable {
+                model.t("当前无此选项，点击改为自动", "Option missing. Choose to reset to Auto.")
+            } else if rate {
+                model.t("自动跟随设备默认值", "Auto follows the device default")
+            } else {
+                model.t("实际回调的帧数可能不同", "Callback sizes may vary")
+            };
+            let detail = Rect::new(title.x, title.bottom(), r.w - 26.0, 21.0);
+            self.scene.label(detail, hint, 12.0, c.muted, 500, Align::Left);
+        }
+        if enabled {
+            self.scene
+                .icon(Icon::Right, r.right() - 16.0, title.cy(), 13.0, c.muted);
+            self.bind(r, Action::Tune(control));
         }
     }
 }

@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use anyhow::{Result, ensure};
-use urg_client::audio::{Output, OutputKey, Plan};
+use urg_client::audio::{Output, OutputKey, Plan, StreamFormat};
 use urg_client::calibration::{Assessment, Trial, assess, pattern};
 use urg_client::choices::CHOICES;
 
@@ -30,7 +30,18 @@ pub enum Mode {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Route {
     key: Option<OutputKey>,
+    format: Option<StreamFormat>,
     audio_ms: i32,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("selected output unavailable for calibration")]
+struct MissingOutput;
+
+fn check_route(preferred: Option<OutputKey>, actual: Option<OutputKey>) -> Result<()> {
+    // Never start the stream, even in silence, on a substitute device during calibration.
+    ensure!(preferred.is_none() || preferred == actual, MissingOutput);
+    Ok(())
 }
 
 struct Run {
@@ -225,21 +236,28 @@ impl Model {
             None
         } else {
             let preferred = self.settings.preferred_output;
-            let output = Output::open_on(self.origin, None, preferred).map_err(|_| anyhow::anyhow!(failure))?;
-            // Fallback is fine for listening, but measuring another endpoint would corrupt calibration.
-            ensure!(
-                preferred.is_none() || preferred == output.endpoint().key,
-                self.t(
-                    "指定设备已离线，请先更换输出设备",
-                    "Selected device offline. Choose another output first."
-                )
-            );
+            let output = Output::open_with_profile(self.origin, None, preferred, |endpoint| {
+                check_route(preferred, endpoint.key)?;
+                Ok(self.profile.tuning(endpoint.key).profile())
+            })
+            .map_err(|error| {
+                if error.is::<MissingOutput>() {
+                    anyhow::anyhow!(self.t(
+                        "指定设备已离线，请先更换输出设备",
+                        "Selected device offline. Choose another output first."
+                    ))
+                } else {
+                    anyhow::anyhow!(failure)
+                }
+            })?;
             Some(output)
         };
         let key = output.as_ref().and_then(|device| device.endpoint().key);
+        let tuning = self.profile.tuning(key);
         let route = Route {
             key,
-            audio_ms: self.profile.tuning(key).audio_ms,
+            format: output.as_ref().map(Output::format),
+            audio_ms: tuning.audio_ms,
         };
         if output.is_some() && self.calibration.changed_route(route) && command == Command::Suggested {
             self.tell(self.t("声音输出已更换，请重测声音", "Output changed. Repeat the sound trial."));
@@ -247,7 +265,11 @@ impl Model {
         }
         self.calibration
             .start(mode, self.origin, gain, output, route)
-            .map_err(|_| anyhow::anyhow!(failure))
+            .map_err(|_| anyhow::anyhow!(failure))?;
+        if let Some(format) = route.format {
+            self.report_fallback(false, format.differs_from(tuning.profile()));
+        }
+        Ok(())
     }
 
     pub fn poll_calibration(&mut self) -> bool {

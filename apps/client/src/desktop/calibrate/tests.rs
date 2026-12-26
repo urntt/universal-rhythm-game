@@ -127,6 +127,7 @@ fn residual_audio_delay_is_removed_once_and_a_new_route_invalidates_only_the_sou
     let route = Route {
         key: Some(OutputKey::from_identifier("headphones")),
         audio_ms: 125,
+        format: None,
     };
     simulate(&mut model.calibration, Mode::Sound, 0.05)?;
     model.calibration.measured = Some(route);
@@ -155,4 +156,34 @@ fn residual_audio_delay_is_removed_once_and_a_new_route_invalidates_only_the_sou
     assert!(result.sound.is_none() && result.sight.is_some() && result.suggested_ms.is_none());
     assert_eq!(model.calibration.attempted, [false, true]);
     Ok(())
+}
+
+#[test]
+fn calibration_rejects_substitution_and_retests_after_a_stream_format_change() {
+    let a = Some(OutputKey::from_identifier("a"));
+    let b = Some(OutputKey::from_identifier("b"));
+    assert!(check_route(None, a).is_ok());
+    assert!(check_route(a, a).is_ok());
+    assert!(check_route(a, b).unwrap_err().is::<MissingOutput>());
+    assert!(check_route(a, None).unwrap_err().is::<MissingOutput>());
+    let route = |sample_rate, buffer_frames| Route {
+        key: a,
+        format: Some(StreamFormat {
+            sample_rate,
+            buffer_frames,
+        }),
+        audio_ms: 0,
+    };
+    let initial = route(48000, Some(256));
+    for changed in [route(44100, Some(256)), route(48000, Some(128)), route(48000, None)] {
+        let mut trial = Calibration {
+            measured: Some(initial),
+            attempted: [true, true],
+            ..Default::default()
+        };
+        assert!(!trial.changed_route(initial));
+        assert!(trial.changed_route(changed));
+        assert_eq!(trial.attempted, [false, true]);
+        assert!(trial.measured.is_none());
+    }
 }
