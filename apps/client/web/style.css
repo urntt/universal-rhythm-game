@@ -333,6 +333,13 @@ option { color: CanvasText; background: Canvas; }
 .page h1 { margin: 14px 0; font-size: clamp(24px, 4vw, 36px); letter-spacing: -.035em; }
 .page h2 { margin: 24px 0 14px; font-size: 18px; }
 .page p, .hint { color: var(--sub); overflow-wrap: anywhere; }
+#startup { max-width: 38em; margin-top: 20dvh; }
+#startup h1 { display: flex; align-items: center; gap: 12px; }
+#startup p { margin-block: 12px; animation: startup-help 0s 2s both; }
+@keyframes startup-help {
+    from { visibility: hidden; }
+    to { visibility: visible; }
+}
 .page button, #panel button:not(.primary) { color: var(--fg); }
 .page button.primary { color: #24101d; }
 .surface {

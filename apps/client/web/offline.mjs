@@ -17,6 +17,10 @@ export function storageIssue(code) {
         "下载已取消。需要时可重新下载。",
         "Download cancelled. You can download these files again.",
     );
+    if (code === "NotReadableError") return t(
+        "下载的文件无法读取。请检查存储空间并重新下载。",
+        "Could not read the saved files. Check your storage and download again.",
+    );
     return t(
         "请检查连接和存储空间，关闭本站其他页面后重试。",
         "Check your connection and storage, close other tabs of this site and try again.",

@@ -1,5 +1,6 @@
 // Run the actual service worker handlers with a private cache and a network that can be switched off.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -21,7 +22,11 @@ function installWorker(files = new Map(), revision = "1", faults = {}) {
         if (faults[operation]) throw faults[operation];
     }
     const store = {
-        async match(key) { check("match"); return files.get(key); },
+        async match(key) {
+            check("match");
+            if (faults.miss?.(key)) return;
+            return files.get(key);
+        },
         async put(key, response) {
             check("put");
             await faults.beforePut?.(response.path);
@@ -32,6 +37,7 @@ function installWorker(files = new Map(), revision = "1", faults = {}) {
     };
     const self = {
         registration: { scope },
+        navigator: { language: faults.language ?? "en" },
         clients: { async claim() {} },
         addEventListener(type, fn) { handlers[type] = fn; },
     };
@@ -44,21 +50,31 @@ function installWorker(files = new Map(), revision = "1", faults = {}) {
     };
     let online = true;
     const version = (path) => (faults.changed ?? ["app.mjs"]).includes(path) ? revision : "stable";
+    const body = (path) => new TextEncoder().encode((path + " " + version(path)).padEnd(200));
+    const integrity = (path) => "sha256-" + createHash("sha256").update(body(path)).digest("base64");
     async function fetch(request, options) {
         const path = (request.url ?? request).slice(scope.length);
         calls.push(path);
         await faults.beforeFetch?.(path);
         if (!online) throw Error("offline");
         const digest = version(path);
-        if (options) assert.equal(options.integrity, digest);
-        return { ok: true, path, digest, clone() { return this; } };
+        if (options) assert.equal(options.integrity, integrity(path));
+        return {
+            ok: true, path, digest, clone() { return this; },
+            async arrayBuffer() {
+                await faults.beforeRead?.(path);
+                return body(path).buffer;
+            },
+        };
     }
     const entries = Object.entries(inventory).map(([path, group]) => [
-        path, { group, size: 200, integrity: version(path) },
+        path, { group, size: 200, integrity: integrity(path) },
     ]);
     const code = script.replace("__URG_ASSETS__", JSON.stringify(Object.fromEntries(entries)));
     const logger = { warn(...parts) { warnings.push(parts.join(" ")); } };
-    runInNewContext(code, { self, URL, Response, AbortController, console: logger, caches, fetch });
+    runInNewContext(code, {
+        self, URL, Response, AbortController, DOMException, console: logger, caches, fetch, crypto, btoa,
+    });
     function dispatch(type, event) {
         let response;
         const accept = (value) => { response = value; };
@@ -111,6 +127,105 @@ test("an installed app can reload hash routes and use the converter after discon
     assert.equal(await missing.text(), "");
 });
 
+test("a transient shell read failure at cold start does not require a connection", async () => {
+    const faults = {};
+    const worker = installWorker(new Map(), "1", faults);
+    await worker.install();
+    worker.disconnect();
+    worker.calls.length = 0;
+    for (const path of ["#unary-adx", "app.mjs"]) {
+        let first = true;
+        faults.miss = () => {
+            if (!first) return false;
+            first = false;
+            if (path === "app.mjs") throw new DOMException("private details", "UnknownError");
+            return true;
+        };
+        const response = await worker.request(path, { mode: path.startsWith("#") ? "navigate" : "same-origin" });
+        assert.equal(response.path, path.startsWith("#") ? "index.html" : path);
+    }
+    assert.equal(worker.calls.length, 0);
+    assert.ok(worker.warnings.every((line) => !line.includes("private")));
+});
+
+test("ready means readable bytes of this revision, and downloading again repairs only damaged files", async () => {
+    const worker = installWorker();
+    await worker.install();
+    await worker.send("prepare", "complete");
+    await worker.send("prepare", "samples");
+    const find = (path) => [...worker.files.values()].find((file) => file.path === path);
+    find("index.html").arrayBuffer = () => Promise.reject(Error("private storage details"));
+    find("pkg/player.wasm").arrayBuffer = async () => new ArrayBuffer(200);
+    find("samples/Unary.pez").arrayBuffer = async () => new ArrayBuffer(199);
+    const { status } = await worker.send("status");
+    assert.equal(status.player.size - status.player.saved, 400);
+    assert.equal(status.complete.size - status.complete.saved, 400);
+    assert.equal(status.samples.saved, 0);
+    worker.calls.length = 0;
+    const fixed = await worker.send("prepare", "complete");
+    assert.equal(fixed.status.complete.size, fixed.status.complete.saved);
+    assert.equal(fixed.status.samples.saved, 0);
+    assert.deepEqual(worker.calls, ["index.html", "pkg/player.wasm"]);
+    assert.ok(worker.warnings.every((line) => !line.includes("private")));
+    const samples = await worker.send("prepare", "samples");
+    assert.equal(samples.status.samples.saved, 200);
+    worker.disconnect();
+    assert.equal((await worker.request("pkg/player.wasm")).path, "pkg/player.wasm");
+});
+
+test("a lost offline start page explains recovery without returning stale HTML or caching the error", async () => {
+    const worker = installWorker();
+    await worker.install();
+    const index = [...worker.files.values()].find((file) => file.path === "index.html");
+    index.arrayBuffer = async () => new ArrayBuffer(200);
+    worker.disconnect();
+    const result = await worker.request("#unary-adx", { mode: "navigate" });
+    assert.equal(result.status, 503);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    assert.match(result.headers.get("content-type"), /^text\/plain/);
+    const text = await result.text();
+    assert.match(text, /reconnect/i);
+    assert.doesNotMatch(text, /#unary|https:|private/i);
+    assert.equal(worker.files.size, 2);
+    assert.deepEqual([...worker.files.values()].map((file) => file.path), ["index.html", "app.mjs"]);
+    const empty = installWorker(new Map(), "1", { language: "zh-CN" });
+    empty.disconnect();
+    const chinese = await empty.request("index.html", { mode: "navigate" });
+    assert.match(await chinese.text(), /联网.*离线使用/);
+});
+
+test("a download that cannot be read back offers a retry without losing the other files", async () => {
+    const faults = { beforeRead(path) { if (path === "pkg/player.wasm") throw Error("private path"); } };
+    const worker = installWorker(new Map(), "1", faults);
+    await worker.install();
+    const result = await worker.send("prepare", "player");
+    assert.equal(result.error, "NotReadableError");
+    assert.equal(result.status, undefined);
+    assert.equal((await worker.send("status")).status.player.saved, 400);
+    delete faults.beforeRead;
+    worker.calls.length = 0;
+    assert.equal((await worker.send("prepare", "player")).status.player.saved, 600);
+    assert.equal(worker.calls.length, 0);
+});
+
+test("a removal during readback cannot let an earlier download report ready", async () => {
+    const start = Promise.withResolvers();
+    const finish = Promise.withResolvers();
+    const worker = installWorker(new Map(), "1", {
+        async beforeRead(path) {
+            if (path !== "pkg/player.wasm") return;
+            start.resolve();
+            await finish.promise;
+        },
+    });
+    await worker.install();
+    const download = worker.send("prepare", "player");
+    await start.promise;
+    assert.equal((await worker.send("remove", "optional")).status.player.saved, 400);
+    finish.resolve();
+    assert.equal((await download).error, "AbortError");
+});
+
 test("a cache failure does not block online use or pretend an offline download succeeded", async () => {
     for (const operation of ["open", "match", "put"]) {
         const name = operation === "put" ? "QuotaExceededError" : "SecurityError";
@@ -138,7 +253,10 @@ test("losing both storage and the network reports a single failed fetch without 
     const faults = { open: new DOMException("denied", "SecurityError") };
     const worker = installWorker(new Map(), "1", faults);
     worker.disconnect();
-    await assert.rejects(worker.request("app.mjs"), /offline/);
+    const unavailable = await worker.request("app.mjs");
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.headers.get("cache-control"), "no-store");
+    assert.equal(await unavailable.text(), "");
     assert.equal((await worker.request("samples/Unary.pez")).status, 503);
     assert.deepEqual(worker.calls, ["app.mjs", "samples/Unary.pez"]);
     assert.equal(worker.files.size, 0);
@@ -372,6 +490,7 @@ test("storage errors offer localized recovery without echoing browser diagnostic
         ["NotAllowedError", "权限", "permissions"],
         ["QuotaExceededError", "空间不足", "Out of offline storage"],
         ["AbortError", "已取消", "cancelled"],
+        ["NotReadableError", "重新下载", "download again"],
         ["private", "连接", "connection"],
     ]) {
         doc.documentElement.lang = "zh-CN";

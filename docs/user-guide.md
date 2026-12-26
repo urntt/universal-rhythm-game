@@ -123,6 +123,7 @@
 - **收藏与存储。** 点爱心后，浏览器在本机保存原件。取消收藏仍保留副本。清除最近记录需确认，保留收藏、已保存的原件、书签和本谱校正。清除后在旧标签页加书签或收藏不会恢复访问记录，重新打开才记为一次访问。设置和索引保存在 IndexedDB，原件优先用 OPFS，浏览器不提供相应写入接口时改存 IndexedDB。空间不足时请先备份重要文件，检查站点权限后重试。
 - **从旧版升级。** 若提示数据库正被占用，请关闭旧版标签页后刷新。首次读取会迁移旧设置，打开旧谱包时会校验原件后迁移收藏、所选难度和书签。旧临时预览没有完整的文件信息，请按原顺序重选同一组文件。
 - **离线。** 在 HTTPS 或本机地址打开“设置 → 离线使用”，按需下载播放器、转换工具或含许可文件的完整应用。两套《Unary》需要单独下载。等界面显示已就绪再断网。浏览器可能回收缓存，请另行保管原始谱包。“界面字体与授权”可离线查看，界面用字随应用缓存。
+- **恢复离线文件。** 如果播放器没有启动，请联网刷新原地址，打开“设置 → 离线使用”。播放器会核对已保存的文件。受影响的项目会重新显示“下载”，点它可以补齐缺失或损坏的文件。下载后仍提示无法读取时，检查存储空间，再点“重试”。
 - **管理下载。** 空间不足时可单独移除样例或可选模块，保留收藏、最近记录和设置。同一站点其他标签页中对应的下载也会取消。正在预览的内容可继续使用。再次打开已移除的功能前请联网。若浏览器限制本机存储，请检查站点权限。能在线预览的内容仍需下载就绪后才能离线使用。
 - **网页有新版本时。** 看到“新版已就绪”后，列表显示新版文件的下载进度。等需要的项目显示已就绪，关闭本站的所有标签页和应用窗口再打开，即可使用新版本。移除下载会同时清理这两个版本的文件。
 
@@ -956,6 +957,7 @@ Follow the [build instructions](development/README.md#m3-网页播放器) and ke
 - **Favorites and storage.** Use the heart to keep original files in this browser. Removing a favorite keeps the copy. Clearing recents requires confirmation and preserves favorites, retained originals, bookmarks and chart offsets. Adding a bookmark or favorite in an older tab leaves cleared history empty. Reopening counts as a new visit. Settings and the index use IndexedDB. Files use OPFS where the required write API is available, with IndexedDB as the fallback. If storage fills up, back up important files and check site permissions before retrying.
 - **Upgrading.** If an older tab blocks the database upgrade, close it and reload. Settings migrate on first read. Opening an old package verifies its files and migrates favorites, difficulty selection and bookmarks. Older temporary previews lack a full inventory. Reselect the same files in their original order.
 - **Offline.** On HTTPS or localhost, go to Settings → Offline use and download the player, conversion tools or the full app with notices. Download both Unary packages separately. Wait for Ready before disconnecting. Browsers may evict cached data, so keep your originals. The interface font and its notice are cached with the app. Open Interface font license while offline to read the terms.
+- **Repair offline files.** If the player does not start, reconnect and reload the same address. Open Settings → Offline use to check the saved files. Affected groups show Download again. Choose it to replace missing or damaged files. If the player still cannot read the download, check your storage and choose Retry.
 - **Manage downloads.** To free up space, remove samples or optional modules separately. This keeps your favorites, history and settings. It cancels matching downloads in other tabs on this site. An open preview can continue. Reconnect before using a removed feature again. Check site permissions if your browser blocks local storage. Even if online previews work, wait for Ready before going offline.
 - **When an update is ready.** The download list then shows files for the next version. Wait for the items you need to show Ready. Close all tabs and app windows for this site, then reopen it to use the update. Removing a download clears its files from both versions.
 

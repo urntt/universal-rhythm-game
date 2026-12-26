@@ -211,5 +211,7 @@ async function navigate() {
 
 void offline.start();
 await library.load();
+$("startup").remove();
+$("top").hidden = false;
 window.addEventListener("hashchange", act(navigate));
 await navigate();

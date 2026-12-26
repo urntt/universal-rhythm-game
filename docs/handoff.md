@@ -48,6 +48,7 @@
 - [网页崩溃历史](user-guide.md#网页日志和诊断)已接入独立 IndexedDB，运行日志与报告分开清理。已验证 68 项浏览器存储检查和历史删减。两端均可单独导出运行环境，不实现自动上传。 已修复桌面与网页旧窗口在新增书签时恢复已清除历史和校正的问题。
 - [桌面背景视频](development/m3-review.md#桌面背景视频)已接入可选 FFmpeg 后端，使用共享只读资源和固定取帧网格。默认亮度两端共用，可从备份恢复。已检查 Windows MP4、WebM、GPU 纹理复用与无视频回退。平台原生后端和硬件解码实测尚未完成。
 - [网页下载与移除](development/m3-review.md#网页下载与移除)已修复缓存访问失败时不能在线预览、移除后旧请求又写回的问题。样例与可选模块可分别取消，提示随界面语言变化。按 [D468](decisions/401-500.md#d468) 和 [D469](decisions/401-500.md#d469) 处理并发下载和等待启用的新版。已在 Chromium 中核对更新后断网重开的文件。
+- 按 [D482](decisions/401-500.md#d482) 核对离线缓存的内容。损坏的文件可以按组补齐，移除下载会取消正在回读的操作，丢失首页或启动脚本时显示恢复说明。见[离线文件回读](development/m3-review.md#离线文件回读)。
 - [官方样例链接](decisions/401-500.md#d467)现在可在已有页面打开，刷新和后退时保持链接。未缓存样例时提示在设置中下载。已核对断网重开及缺少可选模块后的恢复。
 - [网页离线冷启动](development/m3-review.md#网页离线冷启动)已通过 Chromium 的安装条件检查、关闭服务器和浏览器后重新载入、触控、离线转换与缺失媒体验证。测试在临时资料目录中运行，未安装到系统。
 - [网页背景视频](development/m3-review.md#双视图与时钟)前奏和定位保留曲绘，失败后继续音乐。两端均可关闭视频。已通过 HTML Video 取帧检查和备份恢复后保留设备开关的测试。
@@ -141,11 +142,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对网页端离线重开和视频同步。** 复查 WebKit 在退出浏览器后首次导航与刷新时的缓存读取。Firefox 153 在连续播放、改速和短循环时频繁定位视频，需要检查可见画面的持续时间、偏差和跳转。随后核对手机尺寸下的全键盘操作、离线安装和长时间运行。
+**继续在 `feat/player` 核对网页端视频同步。** Firefox 153 在连续播放、改速和短循环时频繁定位视频，需要检查可见画面的持续时间、偏差和跳转。随后核对手机尺寸下的全键盘操作、离线安装和长时间运行。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-`d8b485b` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51899714087) 六项通过，含 Linux 虚拟音频、macOS 和三种浏览器的离线测试。后续 `24fa17b` 在 WebKit 离线刷新时两次超时，另外五项通过。见[网页音乐恢复](development/m3-review.md#网页音乐恢复)。`5200c7d` [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342)的 WebKit 在断网重开首次导航时报告 `FetchEvent.respondWith` 读取失败，尚未进入音乐预览。单独重跑 WebAssembly 任务通过，六项均成功。需进一步核对缓存读取和重开时的错误处理。
+`d8b485b` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51899714087) 六项通过，含 Linux 虚拟音频、macOS 和三种浏览器的离线测试。后续 `24fa17b` 在 WebKit 离线刷新时两次超时，另外五项通过。见[网页音乐恢复](development/m3-review.md#网页音乐恢复)。`5200c7d` [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342)的 WebKit 在断网重开首次导航时报告 `FetchEvent.respondWith` 读取失败，尚未进入音乐预览。单独重跑 WebAssembly 任务通过，六项均成功。已按 D482 在本机复现首页缺失的相同症状并补充离线恢复检查。
 
 ### 其他跟进事项
 

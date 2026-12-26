@@ -24,6 +24,29 @@ def button(page: Page, name: str):
     return page.get_by_role("button", name=name, exact=True)
 
 
+def damaged_download(page: Page):
+    # Keep the original key, headers and length. Listing the cache or checking
+    # Content-Length alone must not make this revision look ready.
+    page.evaluate("""async () => {
+        const cacheNames = await caches.keys();
+        if (cacheNames.length !== 1) throw Error("Expected one cache on the clean origin");
+        const cache = await caches.open(cacheNames[0]);
+        const key = (await cache.keys()).find(request => new URL(request.url).pathname.endsWith("/convert.mjs"));
+        const response = await cache.match(key);
+        const body = new Uint8Array(await response.arrayBuffer());
+        body[0] ^= 1;
+        await cache.put(key, new Response(body, { headers: response.headers }));
+    }""")
+    page.locator("#close").tap()
+    page.locator("#settings").tap()
+    button(page, "Offline use").tap()
+    expect(button(page, "Ready Both Unary samples")).to_be_disabled()
+    expect(button(page, "Ready Player")).to_be_disabled()
+    button(page, "Download Full app").tap()
+    expect(button(page, "Ready Full app")).to_be_disabled(timeout=60000)
+    print("Verified detection and repair of a same-size damaged converter before disconnecting.")
+
+
 def download(page: Page, url: str, chromium: bool):
     page.goto(url)
     page.locator("#library").wait_for()
@@ -32,6 +55,7 @@ def download(page: Page, url: str, chromium: bool):
     for name in ["Full app", "Both Unary samples"]:
         button(page, "Download " + name).tap()
         expect(button(page, "Ready " + name)).to_be_disabled(timeout=60000)
+    damaged_download(page)
     if not chromium:
         print("Verified download on a fresh profile.")
         return
@@ -198,6 +222,7 @@ def links(page: Page, url: str):
     try:
         response = page.reload()
         assert response and response.from_service_worker, "not an offline reload"
+        assert response.ok, f"offline reload failed with status {response.status}"
         preview(page, "ring")
     except Exception:
         print(
@@ -429,6 +454,30 @@ def remove_samples(page: Page, url: str):
     print("Verified recovery guidance for a missing sample after removing just the sample cache.")
 
 
+def missing_shell(page: Page):
+    # This is the throwaway profile's last check. Evict one required module
+    # and then the HTML while the server is down. Neither view can rely on JS.
+    for name in ["app.mjs", "index.html"]:
+        removed = page.evaluate("""async name => {
+            const cache = await caches.open((await caches.keys())[0]);
+            const key = (await cache.keys()).find(request => new URL(request.url).pathname.endsWith("/" + name));
+            return cache.delete(key);
+        }""", name)
+        assert removed, name
+        response = page.reload()
+        assert response and response.from_service_worker
+        if name == "app.mjs":
+            assert response.ok
+            expect(page.locator("#startup")).to_be_visible()
+            expect(page.locator("#startup p[lang=en]")).to_be_visible()
+            expect(page.locator("#startup")).to_contain_text("reload")
+            expect(page.locator("#top")).to_be_hidden()
+        else:
+            assert response.status == 503 and response.headers["cache-control"] == "no-store"
+            expect(page.locator("body")).to_contain_text("Offline use")
+    print("Verified recovery instructions with a missing module and a missing start page.")
+
+
 def check(site: Path, engine: str, executable: str | None):
     chromium = engine == "chromium"
     errors = []
@@ -468,6 +517,7 @@ def check(site: Path, engine: str, executable: str | None):
                     other.close()
             response = page.goto(url + "#unary-adx")
             assert response and response.from_service_worker, "not an offline navigation"
+            assert response.ok, f"offline navigation failed with status {response.status}"
             print("Verified navigation from the service worker with the HTTP server shut down.")
             touch(page, chromium)
             difficulties(page)
@@ -479,6 +529,7 @@ def check(site: Path, engine: str, executable: str | None):
             damaged_media(page)
             timing_links(page)
             remove_samples(page, url)
+            missing_shell(page)
     assert not errors, errors
 
 

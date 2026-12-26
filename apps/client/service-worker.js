@@ -1,6 +1,7 @@
 // Filled with the exact static file inventory by build_web.py. No chart selected on the device belongs here.
 const assets = __URG_ASSETS__;
 const scope = self.registration.scope;
+const startPage = new URL("index.html", scope).href;
 const cacheName = "urg-browser-player:" + scope;
 const files = new Map();
 for (const [name, entry] of Object.entries(assets)) {
@@ -37,17 +38,51 @@ async function download(file, signal) {
     return response;
 }
 
+// Cache keys identify a revision, but a listed response can be unreadable or incomplete.
+// For a fetch, leave the original stream and its response metadata intact for the browser.
+async function verified(cache, file, serving = false) {
+    const response = await cache.match(file.key);
+    if (!response?.ok) return;
+    let bytes;
+    try {
+        bytes = await (serving ? response.clone() : response).arrayBuffer();
+    } catch (error) {
+        console.warn("Could not read an offline file", error.name);
+        return;
+    }
+    if (bytes.byteLength === file.size) {
+        const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+        if ("sha256-" + btoa(String.fromCharCode(...hash)) === file.integrity) return response;
+    }
+    console.warn("An offline file did not match this version");
+}
+
+function unavailable(navigation = false) {
+    if (!navigation) return new Response(null, { status: 503, headers: { "Cache-Control": "no-store" } });
+    const message = self.navigator?.language?.startsWith("zh")
+        ? "无法读取离线播放器。请联网后刷新此页，再到“设置 → 离线使用”检查下载。"
+        : "Offline player unavailable. Reconnect and reload this page, then check Settings → Offline use.";
+    return new Response(message, {
+        status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+    });
+}
+
 async function serve(request, file) {
     // Removing downloads prevents late cache writes, but a preview already in flight can finish.
     const guard = file.group === "shell" ? undefined : downloads.optional.signal;
     let cache;
-    try {
-        cache = await caches.open(cacheName);
-        const cached = await cache.match(file.key);
-        if (cached) return cached;
-    } catch (error) {
-        console.warn("Could not read offline storage", error.name);
-        cache = undefined;
+    // An installed worker always prepared its shell. If the first read after a cold
+    // start fails, reopen the same store once before trying the network.
+    const attempts = file.group === "shell" ? 2 : 1;
+    for (let attempt = 0; attempt < attempts; ++attempt) {
+        try {
+            cache = await caches.open(cacheName);
+            const cached = await verified(cache, file, true);
+            if (cached) return cached;
+        } catch (error) {
+            console.warn("Could not read offline storage", error.name);
+            cache = undefined;
+        }
     }
     // Only explicit offline downloads belong in Cache Storage. Favorites have their own IndexedDB copy.
     if (file.group === "samples") {
@@ -56,10 +91,16 @@ async function serve(request, file) {
         } catch {
             // An uncached sample can be missing offline. WebKit also reports a rejected
             // respondWith promise as a page error, even when the library handles the fetch.
-            return new Response(null, { status: 503, headers: { "Cache-Control": "no-store" } });
+            return unavailable();
         }
     }
-    const response = await download(file);
+    let response;
+    try {
+        response = await download(file);
+    } catch (error) {
+        if (file.group === "shell") return unavailable(request.mode === "navigate" && file.url === startPage);
+        throw error;
+    }
     if (cache) {
         try {
             await change(() => guard?.aborted ? undefined : cache.put(file.key, response.clone()));
@@ -73,7 +114,7 @@ async function serve(request, file) {
 async function prepare(cache, names, signal) {
     for (const file of selected(names)) {
         signal?.throwIfAborted();
-        if (await cache.match(file.key)) continue;
+        if (await verified(cache, file)) continue;
         const response = await download(file, signal);
         await change(() => {
             signal?.throwIfAborted();
@@ -113,12 +154,13 @@ self.addEventListener("fetch", (event) => {
     // Navigation requests can include the fragment. All of our hash routes use the same HTML shell.
     const url = new URL(request.url);
     url.hash = "";
-    const file = files.get(url.href === scope ? new URL("index.html", scope).href : url.href);
+    const file = files.get(url.href === scope ? startPage : url.href);
     if (!file) return;
     event.respondWith(serve(request, file));
 });
 
 async function command({ action, group }) {
+    const signal = action === "prepare" ? (group === "samples" ? downloads.samples : downloads.optional).signal : null;
     let cache;
     if (action === "remove" && Object.hasOwn(downloads, group)) {
         downloads[group].abort();
@@ -130,7 +172,6 @@ async function command({ action, group }) {
             return store;
         });
     } else {
-        const signal = (group === "samples" ? downloads.samples : downloads.optional).signal;
         await pending;
         cache = await caches.open(cacheName);
         if (action === "prepare" && Object.hasOwn(groups, group)) {
@@ -139,12 +180,21 @@ async function command({ action, group }) {
             throw new TypeError("Unknown offline operation");
         }
     }
-    const saved = new Set((await cache.keys()).map((item) => item.url));
+    // Check each body once, serially. The player and converter share most of their files.
+    const saved = new Set();
+    for (const file of files.values()) {
+        signal?.throwIfAborted();
+        if (await verified(cache, file)) saved.add(file.key);
+    }
     const status = {};
     for (const [name, names] of Object.entries(groups)) {
         const list = selected(names);
         const size = (files) => files.reduce((sum, file) => sum + file.size, 0);
         status[name] = { size: size(list), saved: size(list.filter((file) => saved.has(file.key))) };
+    }
+    signal?.throwIfAborted();
+    if (signal && status[group].saved !== status[group].size) {
+        throw new DOMException("Incomplete offline download", "NotReadableError");
     }
     return status;
 }
