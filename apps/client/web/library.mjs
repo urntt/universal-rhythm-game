@@ -61,6 +61,7 @@ export class Library {
     #filter = "all";
     #order = "recent";
     #scroll = 0;
+    #returnFocus;
     #save = Promise.resolve();
     #available = true;
 
@@ -338,6 +339,10 @@ export class Library {
 
     rememberPosition() {
         this.#scroll = window.scrollY;
+        const node = document.activeElement;
+        const card = node.closest("#library .song-card");
+        this.#returnFocus = card && node.matches(":focus-visible")
+            ? { key: card.dataset.key, level: node.dataset.level } : undefined;
     }
 
     render(open) {
@@ -399,11 +404,23 @@ export class Library {
         hint.append(" ", credits);
         page.replaceChildren(title, filters, grid, hint);
         window.scrollTo(0, this.#scroll);
+        if (this.#returnFocus) {
+            // A visit can reorder the list. Match by package and level, not by
+            // index, display text or a selector constructed from a chart ID.
+            const { key, level } = this.#returnFocus;
+            this.#returnFocus = undefined;
+            const song = [...grid.children].find(node => node.dataset.key === key);
+            const controls = song ? [...song.querySelectorAll("button")] : [];
+            const target = controls.find(node => node.dataset.level === level) ?? controls[0] ?? search;
+            target.focus({ preventScroll: true });
+            target.scrollIntoView({ block: "nearest" });
+        }
     }
 }
 
 function card(entry, launch) {
     const box = el("article", undefined, "song-card surface");
+    box.dataset.key = entry.key;
     const image = el("img");
     image.alt = "";
     image.src = entry.sample ? "./samples/cover.png" : "./icon.svg";
@@ -420,6 +437,7 @@ function card(entry, launch) {
     const levels = el("div", undefined, "row");
     for (const [id, label] of entry.levels) {
         const level = button(label, () => launch(id));
+        level.dataset.level = id;
         level.classList.toggle("active", id === entry.id);
         levels.append(level);
     }

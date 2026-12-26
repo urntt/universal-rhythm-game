@@ -69,6 +69,7 @@
 - [桌面窗口和网页离线互导](development/m3-review.md#桌面窗口和网页离线互导)已验证 Linux GTK 导出的 ADX 备份在未下载样谱的三个浏览器中重开，桌面端可读取网页完整包和网页增量。新增 [CI 检查](development/README.md#m3-网页播放器)从 Rust 原生 ZIP 开始，经过实际网页界面和下载流程。
 - [桌面键盘恢复](development/m3-review.md#桌面键盘恢复)按 [D517](decisions/501-600.md#d517) 在确认时聚焦取消。320 × 280 的中英文窗口已用键盘选包、预览、取消、确认并核对修复前后的文件。
 - [网页键盘恢复](development/m3-review.md#网页键盘恢复)按 [D517](decisions/501-600.md#d517) 聚焦预览摘要，重算后保留类别焦点，取消后回到恢复按钮。已在三种浏览器的 320 × 280 视口验证按键、按钮边界和离线恢复。
+- [网页曲库键盘返回](development/m3-review.md#网页曲库键盘返回)按 [D518](decisions/501-600.md#d518) 修复地址变化导致的焦点丢失。三种引擎已核对原难度、谱包卡片、排序变化、空筛选和触摸返回。
 - `urg-tests` 的文档、样谱与 Schema 从运行时工作副本读取。修复了共用 Cargo 缓存时误查另一副本的问题，已用原错误复现中英文手册章节错位。
 - 桌面和网页从同一份 [options.json](../apps/client/web/options.json) 读取倍率、帧率、偏移与选谱限制，浏览器切换到不可选的旧值时恢复默认选项。
 - [音画校准](development/m3-review.md#音画校准)的双轮计算、原生混音和 WebAssembly 绑定已通过模拟时序测试，已接入[桌面校准页](user-guide.md#桌面音画校准)和网页端的“音量和同步”。两端允许手动切换全局和四种本机输出方案，校准只在主动采用时写入当前方案。离线备份保留全局校正，不迁移输出方案和端点参数。单谱面画面校正按谱包和难度独立保存，清除最近记录仍保留。两端完整及增量备份已互读，合并时本机非零值优先。
@@ -175,11 +176,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对小窗口与键盘操作。** 桌面和网页已完成键盘备份恢复实测。接着检查曲库搜索、打开谱面、跨页返回与播放控制的键盘路径，覆盖小窗口的中文、英文与浏览器缩放。继续测量[网页循环](development/m3-review.md#网页画布尺寸与循环边界)中软件绘制和设备驱动等待带来的长帧。
+**继续在 `feat/player` 核对小窗口与键盘操作。** 桌面和网页已完成键盘备份恢复实测，网页已验证曲库返回焦点。接着检查桌面曲库的搜索、选中难度、后台加载与跨页返回。再检查浏览器缩放和播放控制。继续测量[网页循环](development/m3-review.md#网页画布尺寸与循环边界)中软件绘制和设备驱动等待带来的长帧。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)包括历史浏览器问题、修复复查和运行器不足的记录。连续定位和触控切换的修复在 `58214d0` 六项通过。`71f034e` 的[合并覆盖率检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515)五项通过，macOS 首次运行和单独重试均因托管 arm64 运行器容量不足取消。 `20f06eb` 的[后续六项检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51958525347)均通过。 `018198c` 的[备份预览检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51960197860)五项通过，macOS 两次都因托管运行器不足取消。 `129ec2a` 的[原件恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51964114404)六项通过，其中 macOS 在单独重试后完成。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)包括历史浏览器问题、修复复查和运行器不足的记录。连续定位和触控切换的修复在 `58214d0` 六项通过。`71f034e` 的[合并覆盖率检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515)五项通过，macOS 首次运行和单独重试均因托管 arm64 运行器容量不足取消。 `20f06eb` 的[后续六项检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51958525347)均通过。 `018198c` 的[备份预览检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51960197860)五项通过，macOS 两次都因托管运行器不足取消。 `129ec2a` 的[原件恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51964114404)六项通过，其中 macOS 在单独重试后完成。 `3dd08a8` 的[离线互导检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51966787238)六项均通过。
 
 ### 其他跟进事项
 

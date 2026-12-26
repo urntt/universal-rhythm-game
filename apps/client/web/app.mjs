@@ -49,8 +49,9 @@ async function open(source, id, at, { link, field } = {}) {
         opening = player.open(source, id, at, field);
         await opening;
         if (link?.aborted || location.hash !== from) return;
-        if (active === "library") library.rememberPosition();
-        if (!link) location.hash = "player";
+        // A native hash jump blurs the library selection before show() can save
+        // it and dispatches a second navigation. Keep Back without moving focus.
+        if (!link && from !== "#player") history.pushState(null, "", "#player");
         await show("player", Boolean(link));
         $("stage").focus({ preventScroll: true });
     } finally {

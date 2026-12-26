@@ -712,6 +712,7 @@ kbd { font: 600 13px/1.3 monospace; padding: 4px 7px; background: var(--raised);
 .library-options button { margin-left: auto; color: var(--sub); }
 .songs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(455px, 100%), 1fr)); gap: 20px; }
 .song-card { display: flex; flex-direction: column; gap: 14px; }
+.song-card button, #librarySearch { scroll-margin-block: 8px; }
 .song-banner { justify-content: flex-start; gap: 20px; padding: 0; text-align: left; white-space: normal; }
 .song-banner img { width: clamp(84px, 12vw, 130px); aspect-ratio: 1; object-fit: cover; border-radius: 12px; }
 .song-banner > div { min-width: 0; overflow-wrap: anywhere; }

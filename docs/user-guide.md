@@ -112,6 +112,8 @@
 
 按[开发指南](development/README.md#m3-网页播放器)构建并启动服务，在同一浏览器和地址使用。进入曲库后可以按需加载《Unary》的两套官方谱面。在播放器地址末尾加 `#unary-adx` 或 `#unary-pez` 可直接打开相应样例。刷新或通过浏览器后退回到这个地址时，会重新打开样例。也可以拖入本机谱包，或用 `Ctrl+O`（macOS 上用 `⌘+O`）同时选择一张谱面和配套音乐、图片、视频。同名资源有多个时请先整理文件名。文件在浏览器内处理，无须登录。
 
+在曲库按 `Ctrl+F`（macOS 上用 `⌘+F`）搜索。用 `Tab` 选中谱包或难度，按回车预览。用浏览器后退或点“曲库”后，焦点会回到原来的按钮，即使最近播放顺序已经改变。若谱包已不在当前筛选结果中，焦点回到搜索框。
+
 - **预览。** 选择难度，按空格播放或暂停，按 `V` 切换玩法。缺少对应布局时，点“近似映射”查看报告。较小的横屏和分屏窗口用“≈”标记这个按钮。演示成绩来自自动判定。没有音乐时也可以看谱。同包换难度会暂停，回到所选难度的起点并载入对应的书签与校正。浏览器可以保留共用的音乐、波形、视频和曲绘。
 - **定位。** 点击或拖动波形定位。按 `Z` 依次切换 1、2、4、8 和 16 倍缩放，也可以在“预览选项”中直接选择。切换谱面或难度时，时间轴立即恢复为新谱面的完整范围。缩放后按当前可见区间定位，拖出左右边缘会停在区间端点。拖动时只跟随开始操作的手指。焦点在波形上时，`Home` 和 `End` 分别定位到可见区间的两端。焦点在预览区时，可用左右键按所选单位步进。用 `,` 和 `.` 前后移动一帧，`Home` 回到开头，`End` 定位到结尾。依次在两个位置按 `L` 设置循环，再按一次取消。按 `B` 添加或移除当前难度的书签。
 - **循环试听。** 在两个位置依次按 `L`，或点两次循环按钮。设置完成后会回到较早的端点 A，再按一次关闭循环。在同一位置按两次会取消起点。换难度时会清除循环和待设置的端点。播放时，网页即使暂时没有刷新画面也会检查终点 B。直接跳到 B 或更晚的位置会继续向后播放，移回 B 之前可再次循环。切到后台仍会暂停。
@@ -961,6 +963,8 @@ In narrow windows use the wheel, Up, Down or the page keys to scroll. Combining 
 ## M3 browser player prototype
 
 Follow the [build instructions](development/README.md#m3-网页播放器) and keep using the same browser and address. The library loads the two official Unary charts on demand. Add `#unary-adx` or `#unary-pez` to the player URL to open a sample directly. Reloading or going back to that URL opens the sample again. Drop a local package or use `Ctrl+O` (`⌘+O` on macOS) to select one chart with its music, images and video. Resolve duplicate media filenames first. Files stay in the browser. No sign-in is required.
+
+In Library, press `Ctrl+F` (`⌘+F` on macOS) to search. Use `Tab` to choose a package or difficulty and press Enter to preview it. Browser Back and the Library tab return focus to the same button, even if the recent list has changed order. If the current filter hides that package, focus returns to the search box.
 
 - **Preview.** Choose a difficulty, press Space to play or pause and `V` to switch layouts. If a layout is missing, choose Approximate to see the report. In small landscape and split-screen windows this button reads “≈”. Autoplay supplies the score. Preview also works without music. Changing difficulty pauses playback at the start of the selected chart and loads its bookmarks and visual offset. The browser can keep shared music, waveforms, video and artwork.
 - **Navigation.** Tap or drag along the waveform to seek. Press `Z` to cycle through 1×, 2×, 4×, 8× and 16×, or pick a zoom level in View options. Switching charts or difficulties immediately resets the timeline to the new chart’s full range. Zooming changes the visible interval. Drag past an edge to reach that end of the interval. Only the finger that started the drag controls it. With focus on the waveform, `Home` and `End` seek to the edges of the visible interval. With focus on the preview, the arrow keys step by the selected unit. Use `,` and `.` to step one frame, `Home` to return to the start and `End` to go to the end. Press `L` at two positions to loop the section, then again to clear it. Press `B` to toggle a bookmark for this difficulty.

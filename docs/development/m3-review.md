@@ -501,6 +501,12 @@ Firefox 的中位数略晚，第一版没有取整余量时为 9.5 毫秒。WebK
 - 按 [D517](../decisions/501-600.md#d517) 调整[备份页](../../apps/client/web/backups.mjs)。[浏览器检查](../../apps/client/tests/browser_check.py)用回车唤起文件选择，选包后检查预览区焦点和摘要起点。用 `Tab` 到各个类别和操作，关闭再开启曲库时核对重算后焦点仍可见。模拟按住回车，分别用 `Esc` 和取消按钮返回恢复。最后用 `Shift+Tab` 和回车提交并重开谱面。
 - 三种引擎都通过焦点及按钮边界检查。重开谱面后添加书签，在备份页另用模拟触摸进入和取消确认。增量包和完整包均能聚焦下载链接，核对下载、冷启动及再次打开的书签。
 
+### 网页曲库键盘返回
+
+- 在 320 × 280 视口按 `Ctrl+F` 搜索 ADX，切到 Basic 3 按回车。切换视图后用浏览器后退。修改前 Chromium、Firefox、WebKit 都保留了选中难度，键盘焦点却丢失。跟踪焦点和历史事件发现，跳到 `#player` 引发失焦，随后第二次保存位置覆盖了出发时的焦点。
+- 按 [D518](../decisions/501-600.md#d518) 调整[导航](../../apps/client/web/app.mjs)和[曲库](../../apps/client/web/library.mjs)。[浏览器检查](../../apps/client/tests/browser_check.py)核对后退时原难度仍选中且获得焦点。用 `Shift+Tab` 切换到谱包后再次预览，从页头回到曲库时焦点在谱包按钮。再打开 PEZ，核对按最近访问重新排序后焦点跟到列表首项。
+- 三种引擎各用简体中文和英文另测收藏筛选。打开唯一收藏并取消收藏，返回空列表时焦点回到可见的搜索框。清除筛选后以模拟触摸依次打开 ADX 与 PEZ，再后退，两次都保留了出发时的滚动位置，没有强制聚焦卡片。
+
 ### Linux 文件对话框
 
 2026-12-26 在 Debian 13 用[解包后的播放器](#桌面归档)检查完整备份、增量和恢复。用 Xvfb、Mesa OpenGL、独立 D-Bus 会话及 GTK 文件选择门户。窗口为 1,180 × 720，英文界面，写入两个独立临时资料目录。通过窗口输入操作系统对话框，文件名包含空格。
@@ -927,6 +933,8 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 `018198c` 的[备份预览检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51960197860)五项通过，macOS 任务在首次运行和单独重试时都未取得托管 arm64 运行器，排队后取消。
 
 `129ec2a` 的[原件恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51964114404)首次运行五项通过。macOS 因托管 arm64 运行器容量不足取消，单独重试后通过。
+
+`3dd08a8` 的[离线互导检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51966787238)六项首次运行均通过。WebAssembly 任务首次纳入三种浏览器的原生 ZIP 离线恢复、增量及完整下载回读。
 
 ## 待验证范围
 

@@ -828,6 +828,57 @@ def compact_keyboard(page: Page):
     print("Verified fullscreen focus, compact dialogs, focus return, key repeat and timeline zoom.")
 
 
+def library_keyboard(page: Page):
+    size = page.viewport_size
+    page.set_viewport_size({"width": 320, "height": 280})
+    tab = page.locator('nav a[href="#library"]')
+    search = page.locator("#librarySearch")
+    banner = page.locator("#library .song-banner").filter(has_text="ADX")
+    level = page.locator("#library .song-card").filter(has_text="ADX").locator(".row button").first
+    tab.press("Enter")
+    expect(search).to_be_visible()
+    page.keyboard.press("Control+f")
+    expect(search).to_be_focused()
+    page.keyboard.type("ADX")
+    # Step through the display filter, sort order and Clear recent.
+    for _ in range(4):
+        page.keyboard.press("Tab")
+    expect(banner).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(level).to_be_focused()
+    page.keyboard.press("Enter")
+    preview(page, "ring")
+    expect(page.locator("#chart")).to_have_value("basic")
+    expect(page.locator("#stage")).to_be_focused()
+    page.keyboard.press("v")
+    expect(page.locator("#lines")).to_have_attribute("aria-pressed", "true")
+    page.go_back()
+    expect(search).to_have_value("ADX")
+    expect(level).to_be_focused()
+    expect(level).to_have_class("active")
+    expect(level).to_be_in_viewport(ratio=1)
+    page.keyboard.press("Shift+Tab")
+    expect(banner).to_be_focused()
+    page.keyboard.press("Enter")
+    preview(page, "ring")
+    tab.press("Enter")
+    expect(banner).to_be_focused()
+    expect(banner).to_be_in_viewport(ratio=1)
+    # Opening an older package moves it to the top. Follow its identity
+    # without moving focus to the package now occupying the same row.
+    search.fill("")
+    banners = page.locator("#library .song-banner")
+    older = banners.filter(has_text="PEZ")
+    older.press("Enter")
+    preview(page, "lines")
+    page.go_back()
+    expect(banners.first).to_contain_text("PEZ")
+    expect(older).to_be_focused()
+    expect(older).to_be_in_viewport(ratio=1)
+    page.set_viewport_size(size)
+    print("Verified keyboard search, difficulty and package focus after Back and Library navigation.")
+
+
 def reopen_dialogs(page: Page):
     dialog = page.locator("#panel")
     page.locator("#settings").press("Enter")
@@ -1296,6 +1347,7 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             loop_without_frames(page)
             compact_keyboard(page)
             reopen_dialogs(page)
+            library_keyboard(page)
             convert(page, site / "samples" / "Unary.pez")
             missing_media(page)
             line_labels(page)
