@@ -189,7 +189,36 @@ impl Calibration {
 }
 
 impl Model {
+    fn calibration_output(&self) -> Result<Output> {
+        let preferred = self.settings.preferred_output;
+        Output::open_with_profile(self.origin, None, preferred, |endpoint| {
+            check_route(preferred, endpoint.key)?;
+            Ok(self.profile.tuning(endpoint.key).profile())
+        })
+    }
+
+    fn calibration_failure(&mut self, error: anyhow::Error) -> anyhow::Error {
+        // Neither a missing endpoint nor a failed stream can confirm the previous sound route.
+        self.calibration.invalidate_sound();
+        let message = if error.is::<MissingOutput>() {
+            self.t(
+                "指定设备已离线，请接回或更换后重测声音",
+                "Selected device offline. Reconnect or switch outputs and repeat Listen.",
+            )
+        } else {
+            self.t(
+                "无法播放校准音，请检查音频输出并重测声音",
+                "Cannot play test tones. Check the audio output and repeat Listen.",
+            )
+        };
+        error.context(message)
+    }
+
     pub fn calibrate(&mut self, command: Command) -> Result<()> {
+        self.calibrate_with(command, Self::calibration_output)
+    }
+
+    fn calibrate_with(&mut self, command: Command, open: impl FnOnce(&Self) -> Result<Output>) -> Result<()> {
         ensure!(self.page == Page::Calibration, "calibration page closed");
         let now = self.clock();
         if command == Command::Stop {
@@ -228,29 +257,10 @@ impl Model {
             self.t("请先调高音乐音量", "Raise the music volume first.")
         );
         self.notice = None;
-        let failure = self.t(
-            "无法播放校准音，请检查音频输出",
-            "Cannot play test tones. Check the audio output.",
-        );
         let output = if mode == Mode::Sight {
             None
         } else {
-            let preferred = self.settings.preferred_output;
-            let output = Output::open_with_profile(self.origin, None, preferred, |endpoint| {
-                check_route(preferred, endpoint.key)?;
-                Ok(self.profile.tuning(endpoint.key).profile())
-            })
-            .map_err(|error| {
-                if error.is::<MissingOutput>() {
-                    anyhow::anyhow!(self.t(
-                        "指定设备已离线，请先更换输出设备",
-                        "Selected device offline. Choose another output first."
-                    ))
-                } else {
-                    anyhow::anyhow!(failure)
-                }
-            })?;
-            Some(output)
+            Some(open(self).map_err(|error| self.calibration_failure(error))?)
         };
         let key = output.as_ref().and_then(|device| device.endpoint().key);
         let tuning = self.profile.tuning(key);
@@ -265,7 +275,7 @@ impl Model {
         }
         self.calibration
             .start(mode, self.origin, gain, output, route)
-            .map_err(|_| anyhow::anyhow!(failure))?;
+            .map_err(|error| self.calibration_failure(error))?;
         if let Some(format) = route.format {
             self.report_fallback(false, format.differs_from(tuning.profile()));
         }

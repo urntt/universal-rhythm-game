@@ -77,7 +77,7 @@
 
 1. 点“听节拍”。听到声音时在面板上点击或按空格。点“看过线”开始静音测试，圆点经过中线时用同一种方式点击。每轮 12 拍，前 2 拍热身，余下至少跟准 6 拍。重复点击同一拍只取最近的一次。
 2. 每轮显示点击相对目标的中位偏差和波动，单位为毫秒。建议值用画面偏差减去声音偏差，正值让画面提前。它包含人的节奏误差，不能当作硬件延迟实测值。波动大时可重做任意一轮。
-3. 点“试听当前”和“试听建议”比较声画。只有“采用建议”会替换当前方案的画面校正，本谱校正不参与测试。按 `Esc` 或切出窗口会中止正在进行的测试。离开校准页后丢弃本轮数据。切换声音输出后请选择对应方案，必要时重新测试。两轮测量使用原始声画，建议值已计入当前设备的声音延迟。若试听时设备、采样率或采用的缓冲请求有变，只需重测声音。
+3. 点“试听当前”和“试听建议”比较声画。只有“采用建议”会替换当前方案的画面校正，本谱校正不参与测试。按 `Esc` 或切出窗口会中止正在进行的测试。离开校准页后丢弃本轮数据。切换声音输出后请选择对应方案，必要时重新测试。两轮测量使用原始声画，建议值已计入当前设备的声音延迟。若试听时设备、采样率或采用的缓冲请求有变，或启动校准音失败，旧声音结果和建议会清除，画面结果保留。接回设备或选择可用的输出后，重新做“听节拍”。换线后请先试听再采用。
 
 ### 桌面日志和诊断
 
@@ -930,7 +930,7 @@ In Settings choose Calibrate or press `K`, or start with `--calibrate`. This pau
 
 1. Choose Listen. Tap the panel or press Space with the sound. Choose Watch to start the silent trial. Use the same input as the dots cross the center. Each trial has 12 beats, including 2 warmup beats. Match at least 6 of the remaining beats. Only the closest tap per beat counts.
 2. Each trial shows median tap offset and spread in milliseconds. The estimate subtracts the sound offset from the visual offset. Positive values advance the picture. Your timing affects the result, so it cannot measure physical hardware latency. Repeat either trial if the spread is large.
-3. Compare Play current and Play estimate. Only Apply replaces the selected profile's visual offset. The trial ignores chart offsets. Press `Esc` or switch away from the window to stop an active trial. Leaving the page discards its samples. When changing audio outputs, select the matching profile and repeat the test if needed. Both trials use uncorrected timing. The estimate accounts for the current device’s audio delay. If the device, rate or accepted buffer request changes during preview, repeat just the sound trial.
+3. Compare Play current and Play estimate. Only Apply replaces the selected profile's visual offset. The trial ignores chart offsets. Press `Esc` or switch away from the window to stop an active trial. Leaving the page discards its samples. When changing audio outputs, select the matching profile and repeat the test if needed. Both trials use uncorrected timing. The estimate accounts for the current device’s audio delay. A change of device, rate or accepted buffer size during preview or a failure to start the tones clears the sound result and estimate. Your Watch result stays available. Reconnect the device or select a working output, then run Listen again. After switching devices, preview before applying.
 
 ### Desktop logs and diagnostics
 

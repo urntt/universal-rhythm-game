@@ -53,6 +53,7 @@
 - 按 [D465](decisions/401-500.md#d465) 修复后一个缓冲区延迟变化导致画面倒退的问题。可听时钟逐段前进，播放和定位时先备齐首个周期。验证见[桌面音频](development/m3-review.md#桌面音频)。
 - [桌面输出延迟](development/m3-review.md#桌面输出延迟)按 [D495](decisions/401-500.md#d495) 单独显示回调的预计输出等待时间和欠载次数。最后一次播放的结果保留在对应设备页，累计时差仍用于播放同步。
 - [桌面窗口中的设备选择与校准](development/m3-review.md#桌面窗口中的设备选择与校准)实测两台虚拟输出，核对重启、离线回退、校准拒绝替代设备与采用建议。按 [D529](decisions/501-600.md#d529) 在从详情页用键盘返回时聚焦原设备，选中后可接着调整校正方案。
+- [桌面试听时设备离线](development/m3-review.md#桌面试听时设备离线)按 [D532](decisions/501-600.md#d532) 撤销旧声音测量及建议。已用虚拟输出核对接回后仅测声音、主动采用及重启读回。
 - 播放中切换视图和调音可用 `Output::update_mix`，不重设播放时钟或清空待播队列。定位、变速和改变循环区间用 `Output::apply` 开始新的输出。混音器已接入 `Plan::set_output_profile` 的打击音延迟与发声数，见[桌面音频](development/m3-review.md#桌面音频)。
 - [桌面播放器](development/README.md#m3-桌面播放器)已接入 winit、Taffy、wgpu、glyphon 和原生音频。可打开《Unary》及本地文件，支持双视图、自动演示、时间轴、设置和离屏 PNG。已验证 Windows Vulkan 独显与 DX12 软件渲染，检查范围见[桌面画面与操作](development/m3-review.md#桌面画面与操作)。
 - [桌面转换页](user-guide.md#桌面转换页)已接入本地异步读取、检查、打包和解包、报告导出、成品回读和跳转。与网页共用诊断解释和转换流程。覆盖《Unary》两个方向和失败后恢复，见[验收记录](development/m3-review.md#桌面转换)。
@@ -189,11 +190,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对[桌面校准](development/m3-review.md#桌面窗口中的设备选择与校准)试听失败后的结果。** 移除所选虚拟设备后，试听提示离线，旧建议却仍能写入。优先在无法确认输出时清除声音结果，再处理 Firefox 没有可用输出时一直等待校准音启动的问题。
+**继续在 `feat/player` 处理[网页校准](development/m3-review.md#网页校准中更换输出)等待声音启动的问题。** Firefox 没有可用输出时，声音试验一直显示跟拍区。为启动、取消与迟到的恢复请求补测试，再用虚拟输出验证重试和保存。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `86eba42` 的[桌面小窗预览检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51985064009)六项均通过，含前一轮未能启动的 macOS。
+[M3 分支检查记录](development/m3-review.md#分支检查记录)保留历史失败、重试与运行器容量记录。 `e452110` 的[网页音乐恢复检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51986808674)通过五项，macOS 因托管运行器容量不足未启动，随下一批复核。
 
 ### 其他跟进事项
 

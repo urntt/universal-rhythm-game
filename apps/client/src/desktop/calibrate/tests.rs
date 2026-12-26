@@ -69,6 +69,45 @@ fn preview_and_measurement_never_apply_a_setting_without_confirmation() -> Resul
 }
 
 #[test]
+fn a_failed_sound_check_retires_the_estimate_until_listen_succeeds_again() -> Result<()> {
+    for command in [Command::Suggested, Command::Current, Command::Listen] {
+        let mut model = calibration()?;
+        model.settings.offset_ms = -22;
+        simulate(&mut model.calibration, Mode::Sound, 0.05)?;
+        simulate(&mut model.calibration, Mode::Sight, 0.1)?;
+        let before = model.calibration.result();
+        assert_eq!(before.suggested_ms, Some(40));
+        let offline = command == Command::Suggested;
+        let failure = model
+            .calibrate_with(command, |_| {
+                if offline {
+                    Err(MissingOutput.into())
+                } else {
+                    anyhow::bail!("failed to start the stream")
+                }
+            })
+            .unwrap_err();
+        assert!(failure.to_string().contains(if offline { "offline" } else { "output" }));
+        assert!(!model.calibration.active());
+        let after = model.calibration.result();
+        assert_eq!(after.sight, before.sight);
+        assert!(after.sound.is_none() && after.suggested_ms.is_none());
+        assert_eq!(model.calibration.attempted, [false, true]);
+        let mut ui = Ui::default();
+        ui.render(&mut model, [320.0, 280.0])?;
+        for action in [Command::Suggested, Command::Apply] {
+            assert!(ui.hits.iter().all(|hit| hit.action != Action::Calibrate(action)));
+            model.calibrate_with(action, |_| anyhow::bail!("no estimate to preview"))?;
+        }
+        assert_eq!(model.settings.offset_ms, -22);
+        simulate(&mut model.calibration, Mode::Sound, 0.07)?;
+        model.calibrate(Command::Apply)?;
+        assert_eq!(model.settings.offset_ms, 20);
+    }
+    Ok(())
+}
+
+#[test]
 fn no_music_gain_means_no_sound_trial_and_watch_is_silent() -> Result<()> {
     let mut model = calibration()?;
     model.settings.controls.music = 0.0;
