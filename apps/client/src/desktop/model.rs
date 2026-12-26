@@ -13,6 +13,7 @@ use urg_client::backup::VerticalSync;
 use urg_client::choices::CHOICES;
 use urg_client::diagnostics::Event;
 use urg_client::stage::Layers;
+use urg_library::local::Package;
 use urg_platform::graphics::VSync;
 use urg_playback::{SAME_BOOKMARK, Unit};
 use urg_urc::PlayfieldKind;
@@ -427,13 +428,27 @@ impl Model {
     fn open(&mut self, input: Input, id: Option<&str>, at: Option<f64>) -> Result<()> {
         let package = self.library.identify(&input)?;
         let id = id.or_else(|| self.library.preferred(&package));
-        let featured = input.sample == Some(Sample::Adx) && id.is_none_or(|id| id == "remaster");
-        let id = id.or(featured.then_some("remaster"));
-        let mut song = Song::open(input, id, self.scan_sync)?;
+        let id = id.or((input.sample == Some(Sample::Adx)).then_some("remaster"));
+        let song = Song::open(input, id, self.scan_sync)?;
+        self.install_song(song, package, at)
+    }
+
+    fn change_difficulty(&mut self, id: &str) -> Result<()> {
+        let current = self.song.as_ref().context("no active song")?;
+        let package = match self.library.active() {
+            Some(entry) => entry.package.clone(),
+            None => self.library.identify(&current.input)?,
+        };
+        let song = current.for_difficulty(id, self.scan_sync)?;
+        self.install_song(song, package, None)
+    }
+
+    fn install_song(&mut self, mut song: Song, package: Package, at: Option<f64>) -> Result<()> {
         let player = &mut song.player;
         player.set_rate(0.0, self.settings.rate)?;
         player.set_scroll_rate(self.settings.scroll)?;
         player.set_auto(self.settings.auto);
+        let featured = song.input.sample == Some(Sample::Adx) && player.id() == "remaster";
         if let Some(at) = at.or(featured.then_some(68.25)) {
             player.seek(0.0, at)?;
         }
@@ -441,6 +456,9 @@ impl Model {
         self.zoom = 1.0;
         self.plan = None;
         self.close_output();
+        if !self.scan_sync {
+            song.start_scan(self.song.as_mut());
+        }
         self.calibration = Calibration::default();
         self.logs.reset();
         self.logs.record(Event::Loaded);
@@ -747,15 +765,16 @@ impl Model {
         match command {
             Browse::Pick(card, level) => {
                 let (entry, id) = self.library.pick(card, level)?;
-                if let Some(sample) = self.library.sample(&entry.card.id) {
-                    self.open(Input::demo(sample), Some(&id), None)?;
-                } else if let Some(song) = &self.song
+                let sample = self.library.sample(&entry.card.id);
+                if self.song.as_ref().is_some_and(|song| song.input.sample == sample)
                     && self
                         .library
                         .active()
                         .is_some_and(|active| active.card.id == entry.card.id)
                 {
-                    self.open(song.input.clone(), Some(&id), None)?;
+                    self.change_difficulty(&id)?;
+                } else if let Some(sample) = sample {
+                    self.open(Input::demo(sample), Some(&id), None)?;
                 } else {
                     self.library.reopen(card, level)?;
                 }
@@ -910,7 +929,7 @@ impl Model {
                     if charts.len() > 1 {
                         let next = cycle(index, charts.len(), reverse);
                         let id = charts[next].id.clone();
-                        self.open(song.input.clone(), Some(&id), None)?;
+                        self.change_difficulty(&id)?;
                     }
                 }
                 return Ok(());

@@ -15,6 +15,8 @@ mod view;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
+use std::sync::Arc;
+
 use thiserror::Error;
 use urg_converter::Options;
 use urg_playback::{Bookmarks, LoopRange, NoteIndex, PlaybackError, Timeline, Transport, Unit};
@@ -59,7 +61,7 @@ pub enum PlayerError {
 
 /// A single opened file and its active preview. Host times are monotonic seconds.
 pub struct Player {
-    source: Chart,
+    source: Arc<Chart>,
     selection: Selection,
     transport: Transport,
     bookmarks: Bookmarks,
@@ -121,6 +123,10 @@ impl Player {
     ///
     /// Reports an unknown difficulty or an unusable playfield.
     pub fn open(source: Chart, id: Option<&str>) -> Result<Self, PlayerError> {
+        Self::prepare(Arc::new(source), id)
+    }
+
+    fn prepare(source: Arc<Chart>, id: Option<&str>) -> Result<Self, PlayerError> {
         let selection = Selection::new(&source, id)?;
         let transport = selection.transport()?;
         Ok(Self {
@@ -142,6 +148,20 @@ impl Player {
         &self.selection.id
     }
 
+    /// Prepare a paused preview sharing this immutable package. The host can validate new
+    /// media and timing before replacing the live preview. Rate and display options carry
+    /// over, but the layout, loop, bookmarks and time bounds start fresh even for the same ID.
+    ///
+    /// # Errors
+    ///
+    /// Reports an unknown difficulty or an unusable playfield.
+    pub fn for_difficulty(&self, id: &str) -> Result<Self, PlayerError> {
+        let mut next = Self::prepare(self.source.clone(), Some(id))?;
+        next.transport.set_rate(0.0, self.transport.rate())?;
+        next.preview = self.preview;
+        Ok(next)
+    }
+
     /// Open another difficulty on its original layout, paused, with fresh bookmarks and time bounds.
     ///
     /// # Errors
@@ -149,12 +169,7 @@ impl Player {
     /// An invalid selection does not interrupt the previous song.
     pub fn select(&mut self, id: &str) -> Result<(), PlayerError> {
         if self.id() != id {
-            let selection = Selection::new(&self.source, Some(id))?;
-            let mut transport = selection.transport()?;
-            transport.set_rate(0.0, self.transport.rate())?;
-            self.selection = selection;
-            self.transport = transport;
-            self.bookmarks = Bookmarks::new();
+            *self = self.for_difficulty(id)?;
         }
         Ok(())
     }

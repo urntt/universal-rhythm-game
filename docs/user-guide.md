@@ -23,7 +23,7 @@
 
 ### 播放控制与设置
 
-- **预览。** 空格播放或暂停，`D` 切换同包难度，`V` 切换圆环与下落视图。缺少对应布局时会显示“近似映射”。`F` 切换全屏，窗口失焦时暂停。关闭自动演示不会记录成绩。
+- **预览。** 空格播放或暂停，`D` 切换同包难度，`V` 切换圆环与下落视图。缺少对应布局时会显示“近似映射”。`F` 切换全屏，窗口失焦时暂停。关闭自动演示不会记录成绩。同包换难度会暂停并打开所选难度的原生视图。共用的曲绘和波形可继续使用，循环会清除，书签和画面校正跟随所选难度。
 - **时间轴。** 拖动波形定位，`Z` 循环切换缩放倍率。按 `U` 在秒、拍、小节和帧之间切换，用左右键步进，`,` 和 `.` 每次移动一帧（1/60 秒）。按 `End` 停在结尾。依次在两处按 `L` 设置循环，再按一次取消。用 `B` 添加或移除书签，`Shift+B` 跳到下一处。
 - **速度和声音。** `R` 改变播放倍率，默认保持音高。`S` 只改音符流速。按 `M` 打开设置，调节音乐、打击音、正解音和画面偏移。画面偏移只在播放时生效，正值让画面提前。没有音乐也可拖动看谱。
 - **选择音频输出。** 在设置中打开“输出设备”会暂停预览，选择“跟随系统”或指定一个设备。可以刷新列表。选择播放设备后，按播放生效。指定设备离线时，播放暂用系统默认或首个可用设备，下次播放会再找原设备。请先接回耳机或检查音量。音画校准会等你改选或接回指定设备。安全模式先跟随系统。
@@ -853,7 +853,7 @@ A [bundled fallback font](../assets/fonts/README.md) keeps the interface readabl
 
 ### Playback controls and settings
 
-- **Preview.** Press Space to play or pause, `D` to change difficulty within a package and `V` to switch between ring and falling views. A generated layout is marked “Approximate”. Press `F` for fullscreen. Losing window focus pauses playback. Turning off the demo does not record scores.
+- **Preview.** Press Space to play or pause, `D` to change difficulty within a package and `V` to switch between ring and falling views. A generated layout is marked “Approximate”. Press `F` for fullscreen. Losing window focus pauses playback. Turning off the demo does not record scores.Changing difficulty pauses playback and opens the selected chart in its native view. The player can reuse shared artwork and waveforms. It clears the loop and loads the bookmarks and visual offset for the selected difficulty.
 - **Timeline.** Drag the waveform to seek. Press `Z` to cycle zoom levels. Use `U` to select seconds, beats, bars or frames, then step with Left and Right. Each press of `,` or `.` steps one frame (1/60 second). `End` stops at the end. Press `L` twice to set a loop and again to clear it. Press `B` to add or remove a bookmark and `Shift+B` to jump to the next one.
 - **Speed and sound.** `R` changes playback rate, keeping pitch by default. `S` only changes note scroll speed. Press `M` to adjust music, hits, timing guide and visual offset. The offset applies during playback only. Positive values advance the picture. You can still seek without music.
 - **Choose an audio output.** Open Output device in Settings to pause the preview. Choose Follow system or pin an output. Refresh updates the list. The selected output takes effect on play. If the pinned device is offline, playback uses the system default or the first available output and retries the pin on the next play. Reconnect headphones or check the volume first. To calibrate, reconnect the pin or select another output. Safe mode starts with the system default.

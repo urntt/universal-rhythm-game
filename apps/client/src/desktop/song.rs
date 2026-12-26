@@ -1,6 +1,8 @@
 //! Load only explicitly selected files, including unarchived media. Waveform scans can be superseded.
 
 mod artwork;
+#[cfg(test)]
+mod tests;
 
 pub use artwork::Artwork;
 
@@ -209,6 +211,7 @@ pub struct Song {
     pending_cover: Option<Arc<[u8]>>,
     pub movie: Option<Movie>,
     pub audio: Option<Arc<[u8]>>,
+    audio_length: Option<f64>,
     pub waveform: Option<Waveform>,
     pub pending_loop: Option<f64>,
     pub density: Vec<u32>,
@@ -220,7 +223,16 @@ pub struct Song {
 impl Song {
     pub fn open(input: Input, id: Option<&str>, sync: bool) -> Result<Self> {
         let chart = input.read(false)?;
-        let mut player = Player::open(chart, id)?;
+        let player = Player::open(chart, id)?;
+        Self::prepare(input, player, sync, None)
+    }
+
+    pub fn for_difficulty(&self, id: &str, sync: bool) -> Result<Self> {
+        let player = self.player.for_difficulty(id)?;
+        Self::prepare(self.input.clone(), player, sync, Some(self))
+    }
+
+    fn prepare(input: Input, mut player: Player, sync: bool, previous: Option<&Self>) -> Result<Self> {
         let paths = player.source().media_paths(Some(player.id()))?;
         let mut issues = MediaIssues::default();
         // Snapshots and the installation check need a complete picture before their only frame.
@@ -229,6 +241,18 @@ impl Song {
             issues.artwork = Some(anyhow::anyhow!("missing artwork"));
         }
         let mut cover = None;
+        // A previous song is supplied only for another selection in this immutable package.
+        // A matching path in a different package would not identify the same picture.
+        if let Some(previous) = previous
+            && let Some(image) = &previous.cover
+            && pending_cover.is_some()
+        {
+            let old = previous.player.source().media_paths(Some(previous.player.id()))?;
+            if old.illustration == paths.illustration {
+                cover = Some(image.clone());
+                pending_cover = None;
+            }
+        }
         if sync && let Some(data) = pending_cover.take() {
             match decode_cover(&data) {
                 Ok(image) => cover = Some(image),
@@ -243,20 +267,21 @@ impl Song {
             issues.video = Some(Issue::Absent);
         }
         let mut audio = paths.music.and_then(|p| player.source().shared_file(p));
-        let mut scan = None;
+        let mut audio_length = None;
         let mut waveform = None;
         if let Some(bytes) = &audio {
-            match Track::open(bytes.clone()) {
-                Ok(track) => {
-                    player.set_audio_length(0.0, track.duration())?;
+            let shared = previous.filter(|song| song.uses_music(bytes));
+            let length = match shared {
+                Some(song) => Ok(song.audio_length),
+                None => Track::open(bytes.clone()).map(|track| track.duration()),
+            };
+            match length {
+                Ok(duration) => {
+                    audio_length = duration;
+                    player.set_audio_length(0.0, duration)?;
                     if sync {
                         match Track::waveform(bytes.clone(), || false) {
                             Ok(w) => waveform = w,
-                            Err(e) => issues.waveform = Some(e),
-                        }
-                    } else {
-                        match Scan::start(bytes.clone()) {
-                            Ok(task) => scan = Some(task),
                             Err(e) => issues.waveform = Some(e),
                         }
                     }
@@ -278,13 +303,36 @@ impl Song {
             pending_cover,
             movie,
             audio,
+            audio_length,
             waveform,
             pending_loop: None,
             density,
             bucket,
             issues,
-            scan,
+            scan: None,
         })
+    }
+
+    fn uses_music(&self, bytes: &Arc<[u8]>) -> bool {
+        self.audio.as_ref().is_some_and(|audio| Arc::ptr_eq(audio, bytes))
+    }
+
+    // Transfer the worker only after all fallible selection and transport changes.
+    // A rejected difficulty must leave the live song's scan and waveform intact.
+    pub fn start_scan(&mut self, previous: Option<&mut Self>) {
+        let Some(bytes) = &self.audio else { return };
+        if let Some(song) = previous
+            && song.uses_music(bytes)
+            && (song.scan.is_some() || song.waveform.is_some())
+        {
+            self.waveform = song.waveform.take();
+            self.scan = song.scan.take();
+            return;
+        }
+        match Scan::start(bytes.clone()) {
+            Ok(task) => self.scan = Some(task),
+            Err(error) => self.issues.waveform = Some(error),
+        }
     }
 
     pub fn poll(&mut self, playing: bool) -> bool {

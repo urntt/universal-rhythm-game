@@ -113,6 +113,34 @@ fn unary_presentation_previews_the_written_pez_without_scoring_its_touch_effects
 }
 
 #[test]
+fn preparing_a_fresh_difficulty_shares_the_package_without_mutating_the_original() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    player.set_rate(0.0, 1.5)?;
+    player.set_scroll_rate(2.0)?;
+    player.set_auto(false);
+    player.set_loop(0.0, Some((0.5, 1.0)))?;
+    player.bookmarks_mut().add(0.75, "example")?;
+    player.switch(Lines)?;
+    player.play(0.0);
+    let current = player.frame(1.25);
+    assert!(player.for_difficulty("missing").is_err());
+    let mut next = player.for_difficulty(player.id())?;
+    assert!(std::ptr::eq(next.source(), player.source()));
+    assert_eq!(next.view().field(), Ring);
+    assert_eq!(next.transport().rate(), 1.5);
+    assert_eq!(next.scroll_rate(), 2.0);
+    assert!(!next.is_auto());
+    assert!(!next.is_playing(1.25));
+    assert!(next.transport().loop_range().is_none());
+    assert!(next.bookmarks().list().is_empty());
+    next.seek(1.25, 1.0)?;
+    assert!(player.is_playing(1.25));
+    assert_eq!(player.bookmarks().list().len(), 1);
+    assert!(player.frame(1.25) == current);
+    Ok(())
+}
+
+#[test]
 fn unary_adx_maps_only_the_selected_difficulty_and_keeps_its_source() -> Result {
     let mut player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;
     assert_eq!(player.source().format(), Format::Adx);
