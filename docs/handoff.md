@@ -22,6 +22,7 @@
 - `Player::sample` 分开处理音乐时间和画面校正，已修复循环读取上一圈音频、提示音越界、暂停后视频元数据晚到和重播跳过负时间前奏的问题。见[时钟测试](development/m3-review.md#双视图与时钟)。
 - 网页端按 [D480](decisions/401-500.md#d480) 在没有画面回调时检查 A–B 循环边界，位置与视频校正仍由 Rust 播放器给出。[网页循环边界](development/m3-review.md#网页循环边界)记录三种引擎的媒体进度。
 - [网页音乐起播](development/m3-review.md#网页音乐起播)按 [D481](decisions/401-500.md#d481) 等待音乐实际前进，再恢复视频、提示音和循环计时。无声预览仍可直接播放。Firefox 短循环能播到接近终点。
+- [网页短循环](development/m3-review.md#网页短循环)按 [D497](decisions/401-500.md#d497) 修复起播后音乐再次停住导致漏播后半圈的问题。首拍仍可及时排队，复核有时限。浏览器主线程长时间占用时仍可能延后回环。
 - [网页视频定位](development/m3-review.md#网页视频定位)按 [D483](decisions/401-500.md#d483) 和 [D484](decisions/401-500.md#d484) 减少小偏差引发的反复定位。用带编号的视频验证三种浏览器，修复 WebKit 跳到片尾后停留在旧画面和暂停后自行重启的问题。
 - [循环内的视频](development/m3-review.md#循环内的视频)按 [D485](decisions/401-500.md#d485) 保持校正后的边界帧。使用 Rust 采样给出的等待时长和最晚位置，视频在没有新一帧时也能停下和恢复。另按 [D486](decisions/401-500.md#d486) 在暂停定位后等待浏览器提交新画面。
 - [网页提示音](development/m3-review.md#网页提示音)按 [D487](decisions/401-500.md#d487) 在没有画面回调时继续按音乐进度排队，处理预滚、视图切换和循环。按 [D488](decisions/401-500.md#d488) 提前准备首拍节点，失败时仍可播放音乐。
@@ -152,7 +153,7 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对网页长时间循环、视图切换和低帧率下的同步。** 对照桌面播放，区分跨轮旧读数、循环边界和同一轮内的时差，复核提示音与视频。继续核对手机浏览器安装入口、持久化边界和资源占用。
+**继续在 `feat/player` 核对手机浏览器安装入口与站点存储管理。** 按浏览器实际提供的能力显示用量与保留状态，验证取消、权限受限及离线状态。继续排查软件绘制下偶发的长帧，复核循环中的提示音和视频。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
@@ -160,7 +161,7 @@
 
 `82fdd38` 的[提示音检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51912562974)、`ce711a1` 的[小屏和弹窗修复](https://github.com/urntt/universal-rhythm-game/actions/runs/51914349426)和 `df1e24f` 的[安装检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51916091698)均有五项通过，macOS 排队约 15 分钟后取消，整轮标为失败。三个检查的 GitHub 注释均说明 macOS arm64 托管运行器容量不足，未能分配任务，均无执行步骤和测试日志。保留原生 Apple Silicon 检查，继续跟进新提交的 CI。
 
-`3786e8d` 的[网页绘制和时钟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51918062332)首次运行六项均通过，含原生 macOS、三种浏览器、PWA 双目录安装和实际 WebAssembly 计时检查。 `c494cfa` 的[桌面延迟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51919335674)六项也已通过。
+`3786e8d` 的[网页绘制和时钟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51918062332)首次运行六项均通过，含原生 macOS、三种浏览器、PWA 双目录安装和实际 WebAssembly 计时检查。 `c494cfa` 的[桌面延迟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51919335674)六项也已通过。 `052cc69` 的[安装后更新检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51921253148)六项通过，含两种安装顺序和离线冷启动。
 
 ### 其他跟进事项
 

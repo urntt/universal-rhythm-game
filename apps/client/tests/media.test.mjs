@@ -479,6 +479,103 @@ test("an audio resync discards scheduled tones and realigns a drift under one vi
     mixer.clear();
 });
 
+test("a regularly advancing position rounded to the nearest 16 ms does not delay playback", (test) => {
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const mixer = new Mixer(prefs);
+    mixer.clear();
+    test.after(() => mixer.clear());
+    music.src = "test";
+    music.duration = 10;
+    mixer.onReady = () => {};
+    mixer.sync({ ...frame, position: 1, rate: 1.5 }, true);
+    for (const delay of [16, 21, 17, 23, 19, 31, 24, 16, 32]) {
+        now += delay;
+        music.currentTime = 1 + Math.round(now / 16) * 0.016 * 1.5;
+        test.mock.timers.tick(delay);
+        assert.ok(Math.abs(mixer.sampleFrame().now * 1000 - now) < 1e-6, `${now} ms`);
+    }
+});
+
+test("settling an initial block is monotonic, time limited and independent of drawing", (test) => {
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const advance = (ms) => {
+        now += ms;
+        test.mock.timers.tick(ms);
+    };
+    for (const rate of [0.5, 1.5, 4]) {
+        const mixer = new Mixer(prefs);
+        mixer.clear();
+        music.src = "test";
+        music.duration = 10;
+        let starts = 0;
+        mixer.onReady = () => ++starts;
+        const origin = mixer.time;
+        mixer.sync({ ...frame, position: 1, rate }, true);
+        music.currentTime = 1 + 0.01 * rate;
+        advance(20);
+        assert.equal(starts, 1);
+        music.currentTime = 1 + 0.03 * rate;
+        advance(20);
+        const first = mixer.sampleFrame();
+        assert.ok(Math.abs(first.now - origin - 0.03) < 1e-6);
+        music.currentTime = 1 + 0.02 * rate;
+        advance(20);
+        assert.equal(mixer.time, first.now);
+        for (let i = 0; i < 8; ++i) advance(20);
+        assert.ok(mixer.time > first.now);
+        // Let ordinary output drift detection see an ongoing stall.
+        advance(200);
+        const last = mixer.sampleFrame();
+        assert.ok(last.now - origin > (last.audible - 1) / rate + 0.14);
+        assert.equal(starts, 1);
+        assert.equal(music.playbackRate, rate);
+        assert.equal(music.currentTime, 1 + 0.02 * rate);
+        mixer.clear();
+    }
+});
+
+test("a new seek, loss of music or pause retires any remaining startup checks", (test) => {
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    for (const action of ["pause", "mute", "missing", "seek", "loop", "resync"]) {
+        const mixer = new Mixer({ ...prefs });
+        mixer.clear();
+        music.src = "test";
+        music.duration = 10;
+        mixer.onReady = () => {};
+        mixer.sync({ ...frame, position: 1 }, true);
+        music.currentTime = 1.02;
+        now += 20;
+        test.mock.timers.tick(20);
+        assert.equal(mixer.starting, false);
+        const before = mixer.time;
+        if (action === "pause") mixer.pause();
+        if (action === "mute") {
+            mixer.prefs.music = 0;
+            mixer.volume();
+        }
+        if (action === "missing") {
+            music.seeking = true;
+            assert.equal(mixer.sampleFrame().audible, undefined);
+            music.seeking = false;
+        }
+        if (["seek", "loop", "resync"].includes(action)) {
+            // Landing at the exact current sample need not trigger another decoder seek.
+            mixer.sync({ ...frame, position: 1.02, laps: Number(action === "loop"), resync: action === "resync" },
+                action === "seek");
+        }
+        now += 80;
+        test.mock.timers.tick(80);
+        assert.ok(Math.abs(mixer.time - before - 0.08) < 1e-6, action);
+        mixer.clear();
+    }
+});
+
 test("an advancing media clock can drift in either direction without repeated seeks", (test) => {
     let wall = 0;
     test.mock.method(performance, "now", () => 1000 * wall);

@@ -203,6 +203,36 @@ test("a slow start holds the clock, video and cues until the music actually move
     assert.equal(music.paused, true);
 });
 
+test("a brief first advance cannot skip most of a short loop before music actually resumes", async (test) => {
+    const { player, calls, tick } = timedPlayer(test, false);
+    const loop = { ...frame, position: 1, at: 1, rate: 1.5, loop: [1, 1.15] };
+    player.info.sounds = [[1]];
+    tones.length = 0;
+    const play = player.toggle();
+    calls[0].resolve(loop);
+    await play;
+    // Chromium can play a small block, then hold that reading for several polls.
+    music.currentTime = 1.009;
+    tick(20);
+    assert.ok(Math.abs(calls[1].now - 0.006) < 1e-6);
+    calls[1].resolve({ ...loop, position: music.currentTime });
+    await new Promise(setImmediate);
+    assert.equal(tones.length, 1);
+    music.currentTime = 1.045;
+    for (const wall of [45, 65, 85, 105, 125]) tick(wall);
+    assert.equal(calls.length, 2);
+    assert.equal(music.paused, false);
+    assert.ok(player.mixer.time >= 0.03 && player.mixer.time < 0.039);
+    music.currentTime = 1.12;
+    tick(175);
+    assert.equal(calls.length, 2);
+    music.currentTime = 1.151;
+    tick(196);
+    assert.equal(calls[2].command, "state");
+    assert.equal(music.paused, true);
+    assert.equal(tones.length, 1);
+});
+
 test("pausing a pending audio start keeps the original position and cancels the wait", async (test) => {
     const { player, calls, tick } = timedPlayer(test, false);
     const play = player.toggle();

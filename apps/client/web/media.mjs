@@ -11,9 +11,12 @@ const illustration = $("illustration");
 const tracks = { music, video: movie, illustration };
 const RECOVERY_NOTICE_MS = 750;
 const START_CHECK_MS = 16;
+// Allow half a polling interval of rounding before counting a stall.
+const START_PRECISION = START_CHECK_MS / 1000 / 2;
 const START_TIMEOUT_SECONDS = 3;
+const START_SETTLE_SECONDS = 0.16;
 const SEEK_TOLERANCE = 0.002;
-const PROGRESS_TOLERANCE = 0.05;
+const START_BLOCK_SECONDS = 0.05;
 const CUE_LOOKAHEAD = 0.085;
 const CUE_LEAD = 0.060;
 const MAX_CUE_LATENESS = 0.035;
@@ -90,6 +93,7 @@ export class Mixer {
     #issues = new Set();
     #dismissNotice;
     #starting;
+    #settling;
     #video = new VideoSync();
     #movieState;
     #movieTimer;
@@ -152,7 +156,10 @@ export class Mixer {
     volume() {
         music.volume = this.prefs.music / 100;
         music.preservesPitch = this.prefs.pitch;
-        if (!this.#hasMusic) this.#clock.reset(clock());
+        if (!this.#hasMusic) {
+            this.#endSettling();
+            this.#clock.reset(clock());
+        }
         this.#attachMovie();
         if (!this.prefs.hits && !this.prefs.guide) this.cancel();
     }
@@ -237,11 +244,43 @@ export class Mixer {
     // A media element can be "playing" for hundreds of milliseconds before the
     // output starts advancing. Do not repeatedly seek it back into that wait.
     get time() {
-        return this.#timeAt(clock());
+        return this.#timeAt(clock(), this.#settling && this.audible());
     }
 
-    #timeAt(wall) {
-        return this.#starting?.now ?? this.#clock.read(wall);
+    #timeAt(wall, audible) {
+        if (this.#starting) return this.#starting.now;
+        const now = this.#clock.read(wall);
+        const start = this.#settling;
+        if (!start) return now;
+        const progress = (audible - start.position) / start.rate;
+        if (!Number.isFinite(progress) || progress < 0 || wall >= start.until) {
+            this.#endSettling();
+            return now;
+        }
+        // Some decoders report the first block immediately, then wait for the
+        // output. Keep the first hit prompt without running a short loop past B.
+        const limited = Math.max(start.last, Math.min(now, start.now + progress + START_PRECISION));
+        if (limited < now) this.#clock.reset(wall, limited);
+        start.last = limited;
+        return limited;
+    }
+
+    #endSettling() {
+        clearTimeout(this.#settling?.timer);
+        this.#settling = undefined;
+    }
+
+    #settle(start, wall) {
+        const check = () => {
+            if (start !== this.#settling) return;
+            // There may be no render or boundary read until well after startup.
+            this.#timeAt(clock(), this.audible());
+            if (start === this.#settling) start.timer = setTimeout(check, START_CHECK_MS);
+        };
+        start.last = this.#clock.read(wall);
+        start.until = wall + START_SETTLE_SECONDS;
+        this.#settling = start;
+        start.timer = setTimeout(check, START_CHECK_MS);
     }
 
     boundaryDelay(seconds) {
@@ -253,10 +292,12 @@ export class Mixer {
     }
 
     #finishStart(played = 0) {
+        this.#endSettling();
         if (!this.#starting) return;
         clearTimeout(this.#starting.timer);
         const wall = clock();
         this.#clock.reset(wall, Math.min(this.#clock.read(wall), this.#starting.now + played));
+        if (played > 0 && played < START_BLOCK_SECONDS && !music.ended) this.#settle(this.#starting, wall);
         this.#starting = undefined;
     }
 
@@ -282,7 +323,7 @@ export class Mixer {
             const played = progress / wait.rate;
             if (music.error || !this.#hasMusic) {
                 this.#finishStart();
-            } else if (music.ended || (progress > SEEK_TOLERANCE && played <= elapsed + PROGRESS_TOLERANCE)) {
+            } else if (music.ended || (progress > SEEK_TOLERANCE && played <= elapsed + START_BLOCK_SECONDS)) {
                 this.#finishStart(played);
             } else if (elapsed >= START_TIMEOUT_SECONDS) {
                 this.#finishStart();
@@ -542,10 +583,8 @@ export class Mixer {
     // Keep all readings tied to the worker request, even if decoding advances before its reply.
     sampleFrame() {
         const wall = clock();
-        return {
-            wall, now: this.#timeAt(wall), videoAt: this.videoTime,
-            audible: this.starting ? undefined : this.audible(),
-        };
+        const audible = this.starting ? undefined : this.audible();
+        return { wall, now: this.#timeAt(wall, audible), videoAt: this.videoTime, audible };
     }
 
     syncFrame(state, sample) {
@@ -571,6 +610,7 @@ export class Mixer {
         this.#sampled = now;
         this.#mediaWall = mediaWall;
         if (jumped || !state.playing) {
+            this.#endSettling();
             this.#clock.reset(clock());
             this.cancel();
             if (state.playing) {
