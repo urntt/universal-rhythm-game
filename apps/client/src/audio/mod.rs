@@ -10,7 +10,7 @@ pub use device::{Output, OutputInterrupted, UnderrunCounts};
 pub use formats::{OutputFormats, StreamFormat, low_latency_buffer};
 pub use mixer::{Controls, Mixer, Plan};
 pub use routes::{Endpoint, OutputKey, available_outputs};
-pub use track::{Track, Window};
+pub use track::{LoadStatus, Loading, Recording, Track, Window};
 
 /// Highest source and device sample rate accepted by the desktop mixer, in Hz.
 pub const MAX_SAMPLE_RATE: u32 = 384_000;

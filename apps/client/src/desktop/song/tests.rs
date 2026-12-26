@@ -68,7 +68,7 @@ fn selecting_different_media_in_the_same_package_does_not_inherit_a_decoded_trac
     other.start_scan(Some(&mut first));
     assert!(other.cover.is_none());
     assert_eq!(other.pending_cover.as_deref(), Some(b"bad media".as_slice()));
-    assert!(other.audio.is_none() && other.audio_length.is_none());
+    assert!(other.audio.is_none() && !other.has_music_at(0.0));
     assert!(other.issues.music.is_some());
     assert!(other.waveform.is_none() && other.scan.is_none());
     assert!(first.waveform.is_some() && first.audio.is_some() && first.cover.is_some());

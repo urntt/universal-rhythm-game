@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use urg_audio::loading::Strategy;
 use urg_audio::stretch::Stereo;
 use urg_client::Player;
-use urg_client::audio::{Controls, Mixer, Plan, Track};
+use urg_client::audio::{Controls, LoadStatus, Loading, Mixer, Plan, Recording, Track};
 
 fn unary() -> Result<Arc<[u8]>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/songs/unary/Unary.adx");
@@ -262,6 +262,106 @@ fn cached_mixing_matches_streaming_across_chunk_and_loop_boundaries() -> Result<
             .map(|(a, b)| (a - b).abs())
             .fold(0.0f32, f32::max);
         assert!(max < 1e-5, "speed {speed} differs by {max}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_waveform_worker_publishes_one_complete_track_without_restarting_playback() -> Result<()> {
+    let bytes: Arc<[u8]> = wave(96_000).into();
+    let mut options = Loading {
+        strategy: Some(Strategy::Decode),
+        budget: 96_000 * size_of::<Stereo>(),
+    };
+    let song = Arc::new(Recording::open(bytes.clone(), options)?);
+    assert_eq!(song.status(), LoadStatus::Preparing);
+    let mut early = song.track()?;
+    assert_eq!(early.strategy(), Strategy::Stream);
+    early.window(1.0, 0.0..12.0)?;
+    assert!(song.scan(|| true)?.is_none());
+    assert_eq!(song.status(), LoadStatus::Preparing);
+    let peaks = song.scan(|| false)?.context("waveform")?;
+    assert_eq!(peaks.duration(), 12.0);
+    assert_eq!(song.status(), LoadStatus::Ready);
+    let mut reopened = song.track()?;
+    assert_eq!(reopened.strategy(), Strategy::Decode);
+    let expected = reopened.window(11.5, 3.25..12.0)?;
+    let actual = early.window(11.5, 3.25..12.0)?;
+    assert_eq!(actual.first, 26_000);
+    assert_eq!(actual.frames.len(), 70_000);
+    assert!(std::ptr::eq(actual.frames, expected.frames));
+    assert_eq!(actual.frames[66_000], [(92_000 % 8192) as f32 / 32768.0; 2]);
+    assert_eq!(early.strategy(), Strategy::Decode);
+    options.budget -= 1;
+    let limited = Arc::new(song.with_loading(options));
+    assert_eq!(limited.status(), LoadStatus::TooLarge);
+    assert_eq!(
+        limited.scan(|| false)?.context("waveform")?.duration(),
+        peaks.duration()
+    );
+    assert_eq!(limited.track()?.strategy(), Strategy::Stream);
+    assert_eq!(song.status(), LoadStatus::Ready);
+    assert!(song.uses(&bytes));
+    assert!(!song.uses(&Arc::from(bytes.as_ref())));
+    Ok(())
+}
+
+#[test]
+fn automatic_preloading_stays_short_and_each_explicit_choice_reaches_the_decoder() -> Result<()> {
+    let short = Recording::open(wave(80_000).into(), Loading::default())?;
+    let long = Recording::open(wave(80_001).into(), Loading::default())?;
+    assert_eq!(short.status(), LoadStatus::Preparing);
+    assert_eq!(long.status(), LoadStatus::Streaming);
+    for (strategy, status) in [
+        (Strategy::Stream, LoadStatus::Streaming),
+        (Strategy::Chunks, LoadStatus::Cached),
+    ] {
+        let setting = Loading {
+            strategy: Some(strategy),
+            ..Loading::default()
+        };
+        let configured = Arc::new(short.with_loading(setting));
+        assert!(configured.scan(|| false)?.is_some());
+        assert_eq!(configured.status(), status);
+        assert_eq!(configured.track()?.strategy(), strategy);
+    }
+    Ok(())
+}
+
+#[test]
+fn an_in_progress_unary_loop_can_switch_to_the_scanned_music_between_output_blocks() -> Result<()> {
+    let music = Arc::new(Recording::open(
+        unary()?,
+        Loading {
+            strategy: Some(Strategy::Decode),
+            ..Loading::default()
+        },
+    )?);
+    let mut player = preview()?;
+    player.set_audio_length(0.0, music.duration())?;
+    player.set_loop(0.0, Some((68.25, 69.125)))?;
+    player.seek(0.0, 68.25)?;
+    player.set_rate(0.0, 0.75)?;
+    player.play(0.0);
+    let plan = Plan::new(&player, Controls::default());
+    let mut early = Mixer::new(Some(music.track()?), 48_000)?;
+    early.apply(plan.clone(), 0.0)?;
+    let mut actual = vec![[0.0; 2]; 96_000];
+    early.render(&mut actual[..16_381])?;
+    let wave = music.scan(|| false)?.context("waveform")?;
+    assert_eq!(music.status(), LoadStatus::Ready);
+    assert_eq!(music.duration(), Some(wave.duration()));
+    for chunk in actual[16_381..].chunks_mut(227) {
+        early.render(chunk)?;
+    }
+    let mut late = Mixer::new(Some(music.track()?), 48_000)?;
+    late.apply(plan, 0.0)?;
+    let mut expected = vec![[0.0; 2]; actual.len()];
+    late.render(&mut expected)?;
+    assert_eq!(early.next_time(), late.next_time());
+    assert!(actual.iter().flatten().any(|v| v.abs() > 0.01));
+    for (i, (a, b)) in actual.iter().flatten().zip(expected.iter().flatten()).enumerate() {
+        assert!((a - b).abs() < 1e-5, "sample {i}: {a} vs {b}");
     }
     Ok(())
 }

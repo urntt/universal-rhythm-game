@@ -1,6 +1,7 @@
 //! Feed an overlapping PCM window to the preview mixer, retaining the compressed file for random access.
 
 mod cache;
+mod recording;
 #[cfg(test)]
 mod tests;
 
@@ -21,6 +22,8 @@ use urg_audio::loading::{Limits, Sound, Strategy, Use, choose};
 use urg_audio::stretch::Stereo;
 
 use self::cache::Cache;
+use self::recording::Samples;
+pub use self::recording::{LoadStatus, Loading, Recording};
 use super::MAX_SAMPLE_RATE;
 
 // A grain at 4x can still read more than a tenth of a second behind the nominal sample position.
@@ -158,8 +161,59 @@ pub struct Window<'a> {
     pub frames: &'a [Stereo],
 }
 
+fn automatic(rate: NonZeroU32, length: Option<usize>) -> Strategy {
+    let sound = Sound {
+        seconds: length.map_or(f64::INFINITY, |n| n as f64 / f64::from(rate.get())),
+        sample_rate: rate.get(),
+        channels: 2,
+    };
+    choose(Use::Preview, &sound, &Limits::default())
+}
+
+fn scan(
+    bytes: Arc<[u8]>,
+    cancelled: impl Fn() -> bool,
+    mut retain: impl FnMut(usize, &[Stereo]),
+) -> Result<Option<Waveform>> {
+    let mut stream = Stream::open(bytes)?;
+    let mut builder = WaveformBuilder::new(2, stream.rate.get());
+    let mut next = 0;
+    let silence = [0.0; 2 * BUCKET_SAMPLES];
+    let max = (Limits::default().decode_bytes as usize / size_of::<Peak>()) * BUCKET_SAMPLES;
+    while let Some(start) = stream.next()? {
+        if cancelled() {
+            return Ok(None);
+        }
+        let mut gap = start.saturating_sub(next);
+        ensure!(gap <= stream.rate.get() as usize, "discontinuity in audio timestamps");
+        while gap > 0 {
+            let count = gap.min(BUCKET_SAMPLES);
+            builder.push(&silence[..count * 2]);
+            gap -= count;
+        }
+        let discard = next.saturating_sub(start).min(stream.packet.len());
+        retain(next.max(start), &stream.packet[discard..]);
+        builder.push(stream.packet[discard..].as_flattened());
+        next = next.max(start).saturating_add(stream.packet.len() - discard);
+        ensure!(next <= max, "waveform exceeds analysis budget");
+    }
+    ensure!(next > 0, "empty recording");
+    Ok(Some(builder.finish()))
+}
+
 /// A local audio track with a sliding playback window or a fully decoded recording.
 pub struct Track {
+    rate: NonZeroU32,
+    source: Source,
+}
+
+enum Source {
+    Live(Box<Reader>),
+    Complete(Samples),
+}
+
+struct Reader {
+    recording: Option<Arc<Recording>>,
     stream: Stream,
     pcm: Vec<Stereo>,
     first: usize,
@@ -178,13 +232,7 @@ impl Track {
     /// Reports an unsupported recording, a damaged header or a decoding failure.
     pub fn open(bytes: Arc<[u8]>) -> Result<Self> {
         let stream = Stream::open(bytes)?;
-        let rate = stream.rate.get();
-        let sound = Sound {
-            seconds: stream.length.map_or(f64::INFINITY, |n| n as f64 / f64::from(rate)),
-            sample_rate: rate,
-            channels: 2,
-        };
-        let strategy = choose(Use::Preview, &sound, &Limits::default());
+        let strategy = automatic(stream.rate, stream.length);
         Self::prepare(stream, strategy, None)
     }
 
@@ -206,7 +254,9 @@ impl Track {
     }
 
     fn prepare(stream: Stream, strategy: Strategy, cache: Option<Cache>) -> Result<Self> {
-        let mut track = Self {
+        let rate = stream.rate;
+        let mut track = Reader {
+            recording: None,
             stream,
             pcm: Vec::new(),
             first: 0,
@@ -217,7 +267,26 @@ impl Track {
         };
         track.fill(0)?;
         ensure!(!track.pcm.is_empty(), "empty recording");
-        Ok(track)
+        if track.strategy == Strategy::Decode {
+            return Ok(Self::complete(rate, Arc::new(track.pcm)));
+        }
+        Ok(Self {
+            rate,
+            source: Source::Live(Box::new(track)),
+        })
+    }
+
+    fn complete(rate: NonZeroU32, samples: Samples) -> Self {
+        Self {
+            rate,
+            source: Source::Complete(samples),
+        }
+    }
+
+    fn attach(&mut self, recording: Arc<Recording>) {
+        if let Source::Live(reader) = &mut self.source {
+            reader.recording = Some(recording);
+        }
     }
 
     /// Scan the compressed file on a separate worker, retaining only waveform summaries.
@@ -227,44 +296,32 @@ impl Track {
     ///
     /// Reports decoding errors, discontinuous timestamps or an oversized waveform.
     pub fn waveform(bytes: Arc<[u8]>, cancelled: impl Fn() -> bool) -> Result<Option<Waveform>> {
-        let mut stream = Stream::open(bytes)?;
-        let mut builder = WaveformBuilder::new(2, stream.rate.get());
-        let mut next = 0;
-        let silence = [0.0; 2 * BUCKET_SAMPLES];
-        let max = (Limits::default().decode_bytes as usize / size_of::<Peak>()) * BUCKET_SAMPLES;
-        while let Some(start) = stream.next()? {
-            if cancelled() {
-                return Ok(None);
-            }
-            let mut gap = start.saturating_sub(next);
-            ensure!(gap <= stream.rate.get() as usize, "discontinuity in audio timestamps");
-            while gap > 0 {
-                let count = gap.min(BUCKET_SAMPLES);
-                builder.push(&silence[..count * 2]);
-                gap -= count;
-            }
-            let discard = next.saturating_sub(start).min(stream.packet.len());
-            builder.push(stream.packet[discard..].as_flattened());
-            next = next.max(start).saturating_add(stream.packet.len() - discard);
-            ensure!(next <= max, "waveform exceeds analysis budget");
-        }
-        ensure!(next > 0, "empty recording");
-        Ok(Some(builder.finish()))
+        scan(bytes, cancelled, |_, _| {})
     }
 
     /// Source frames per second.
     pub fn rate(&self) -> NonZeroU32 {
-        self.stream.rate
+        self.rate
     }
 
     /// Duration from the header, or the decoded endpoint if reached.
     pub fn duration(&self) -> Option<f64> {
-        self.stream.length.map(|n| n as f64 / f64::from(self.rate().get()))
+        self.length().map(|n| n as f64 / f64::from(self.rate().get()))
+    }
+
+    fn length(&self) -> Option<usize> {
+        match &self.source {
+            Source::Live(reader) => reader.stream.length,
+            Source::Complete(samples) => Some(samples.len()),
+        }
     }
 
     /// The current loading strategy, accounting for the header, budget and allocation failures.
     pub fn strategy(&self) -> Strategy {
-        self.strategy
+        match &self.source {
+            Source::Live(reader) => reader.strategy,
+            Source::Complete(_) => Strategy::Decode,
+        }
     }
 
     /// Prepare stereo samples around a song time. The optional range clips reads to a half-open loop.
@@ -279,22 +336,38 @@ impl Track {
             return Ok(Window { first: 0, frames: &[] });
         }
         let at = (seconds * rate) as usize;
-        if self.stream.length.is_some_and(|end| at >= end) || at > usize::MAX - MAX_PACKET_SAMPLES * 2 {
+        // A completed scan replaces only the source. Absolute positions keep the
+        // current loop and both active time-stretch grains valid across the switch.
+        if let Source::Live(reader) = &self.source
+            && reader.strategy == Strategy::Stream
+            && let Some(samples) = reader.recording.as_ref().and_then(|music| music.ready())
+        {
+            self.source = Source::Complete(samples.clone());
+        }
+        if self.length().is_some_and(|end| at >= end) || at > usize::MAX - MAX_PACKET_SAMPLES * 2 {
             return Ok(Window { first: 0, frames: &[] });
         }
-        self.fill(at)?;
+        let (first, frames) = match &mut self.source {
+            Source::Live(reader) => {
+                reader.fill(at)?;
+                (reader.first, reader.pcm.as_slice())
+            }
+            Source::Complete(samples) => (0, samples.as_slice()),
+        };
         let low = (bounds.start * rate).ceil() as usize;
         let high = (bounds.end * rate).ceil() as usize;
-        let left = low.saturating_sub(self.first).min(self.pcm.len());
-        let right = high.saturating_sub(self.first).min(self.pcm.len()).max(left);
+        let left = low.saturating_sub(first).min(frames.len());
+        let right = high.saturating_sub(first).min(frames.len()).max(left);
         Ok(Window {
-            first: self.first + left,
-            frames: &self.pcm[left..right],
+            first: first + left,
+            frames: &frames[left..right],
         })
     }
+}
 
+impl Reader {
     fn fill(&mut self, at: usize) -> Result<()> {
-        let rate = f64::from(self.rate().get());
+        let rate = f64::from(self.stream.rate.get());
         let overlap = (rate * OVERLAP).ceil() as usize;
         let low = at.saturating_sub(overlap);
         let next = self.first + self.pcm.len();
@@ -343,6 +416,9 @@ impl Track {
             && cache.save(self.first + kept, &self.pcm[kept..]).is_err()
         {
             // Do not lose the music if the optional cache could not grow.
+            if let Some(recording) = self.recording.take() {
+                recording.failed();
+            }
             self.cache = None;
             self.strategy = Strategy::Stream;
         }

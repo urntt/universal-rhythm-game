@@ -9,6 +9,13 @@ pub(super) struct Work {
     pub(super) frames: usize,
 }
 
+fn work(track: &Track) -> Work {
+    let Source::Live(reader) = &track.source else {
+        unreachable!("expected a live decoder")
+    };
+    reader.stream.work
+}
+
 fn unary() -> Result<Arc<[u8]>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/songs/unary/Unary.adx");
     let mut package = zip::ZipArchive::new(std::fs::File::open(path)?)?;
@@ -42,11 +49,11 @@ fn repeated_unary_seeks_and_loops_need_no_more_packets_after_warmup() -> Result<
         };
         let expected = sample(&mut track)?;
         assert!(expected.iter().flatten().any(|s| s.abs() > 0.001));
-        let warm = track.stream.work;
+        let warm = work(&track);
         assert_eq!(warm.seeks, if looping { 1 } else { 3 });
         for _ in 1..5 {
             assert_eq!(sample(&mut track)?, expected);
-            assert_eq!(track.stream.work, warm);
+            assert_eq!(work(&track), warm);
         }
     }
     Ok(())

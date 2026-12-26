@@ -15,7 +15,7 @@ use anyhow::{Context, Result, ensure};
 use image::{ImageReader, RgbaImage};
 use urg_audio::analysis::Waveform;
 use urg_client::Player;
-use urg_client::audio::Track;
+use urg_client::audio::{Loading, Recording, Track};
 use urg_client::choices::CHOICES;
 use urg_client::exchange::PickedFiles;
 use urg_urc::PlayfieldKind;
@@ -139,12 +139,12 @@ struct Scan {
 }
 
 impl Scan {
-    fn start(music: Arc<[u8]>) -> Result<Self> {
+    fn start(music: Arc<Recording>) -> Result<Self> {
         let cancel = Arc::new(AtomicBool::new(false));
         let stopped = cancel.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new().name("urg-waveform".into()).spawn(move || {
-            let result = Track::waveform(music, || stopped.load(Ordering::Relaxed));
+            let result = music.scan(|| stopped.load(Ordering::Relaxed));
             // Dropping the song closes this receiver and supersedes the scan.
             let _ = tx.send(result);
         })?;
@@ -210,8 +210,7 @@ pub struct Song {
     pub cover: Option<Arc<RgbaImage>>,
     pending_cover: Option<Arc<[u8]>>,
     pub movie: Option<Movie>,
-    pub audio: Option<Arc<[u8]>>,
-    audio_length: Option<f64>,
+    pub audio: Option<Arc<Recording>>,
     pub waveform: Option<Waveform>,
     pub pending_loop: Option<f64>,
     pub density: Vec<u32>,
@@ -266,30 +265,28 @@ impl Song {
         if paths.video.is_some() && movie.is_none() {
             issues.video = Some(Issue::Absent);
         }
-        let mut audio = paths.music.and_then(|p| player.source().shared_file(p));
-        let mut audio_length = None;
+        let mut audio = None;
         let mut waveform = None;
-        if let Some(bytes) = &audio {
-            let shared = previous.filter(|song| song.uses_music(bytes));
-            let length = match shared {
-                Some(song) => Ok(song.audio_length),
-                None => Track::open(bytes.clone()).map(|track| track.duration()),
+        if let Some(bytes) = paths.music.and_then(|p| player.source().shared_file(p)) {
+            let shared = previous
+                .and_then(|song| song.audio.as_ref())
+                .filter(|music| music.uses(&bytes));
+            let recording = match shared {
+                Some(music) => Ok(music.clone()),
+                None => Recording::open(bytes, Loading::default()).map(Arc::new),
             };
-            match length {
-                Ok(duration) => {
-                    audio_length = duration;
-                    player.set_audio_length(0.0, duration)?;
+            match recording {
+                Ok(music) => {
+                    player.set_audio_length(0.0, music.duration())?;
                     if sync {
-                        match Track::waveform(bytes.clone(), || false) {
+                        match music.scan(|| false) {
                             Ok(w) => waveform = w,
                             Err(e) => issues.waveform = Some(e),
                         }
                     }
+                    audio = Some(music);
                 }
-                Err(e) => {
-                    issues.music = Some(e);
-                    audio = None;
-                }
+                Err(e) => issues.music = Some(e),
             }
         } else {
             issues.music = Some(anyhow::anyhow!("missing audio"));
@@ -303,7 +300,6 @@ impl Song {
             pending_cover,
             movie,
             audio,
-            audio_length,
             waveform,
             pending_loop: None,
             density,
@@ -313,25 +309,24 @@ impl Song {
         })
     }
 
-    fn uses_music(&self, bytes: &Arc<[u8]>) -> bool {
-        self.audio.as_ref().is_some_and(|audio| Arc::ptr_eq(audio, bytes))
-    }
-
     // Transfer the worker only after all fallible selection and transport changes.
     // A rejected difficulty must leave the live song's scan and waveform intact.
     pub fn start_scan(&mut self, previous: Option<&mut Self>) {
-        let Some(bytes) = &self.audio else { return };
+        let Some(music) = &self.audio else { return };
         if let Some(song) = previous
-            && song.uses_music(bytes)
+            && song.audio.as_ref().is_some_and(|old| Arc::ptr_eq(old, music))
             && (song.scan.is_some() || song.waveform.is_some())
         {
             self.waveform = song.waveform.take();
             self.scan = song.scan.take();
             return;
         }
-        match Scan::start(bytes.clone()) {
+        match Scan::start(music.clone()) {
             Ok(task) => self.scan = Some(task),
-            Err(error) => self.issues.waveform = Some(error),
+            Err(error) => {
+                music.unavailable();
+                self.issues.waveform = Some(error);
+            }
         }
     }
 
@@ -344,6 +339,9 @@ impl Song {
             Ok(Err(e)) => self.issues.waveform = Some(e),
             Err(mpsc::TryRecvError::Empty) => return changed,
             Err(mpsc::TryRecvError::Disconnected) => {
+                if let Some(music) = &self.audio {
+                    music.unavailable();
+                }
                 self.issues.waveform = Some(anyhow::anyhow!("waveform scan stopped"))
             }
         }
@@ -356,11 +354,15 @@ impl Song {
     }
 
     pub fn track(&self) -> Result<Option<Track>> {
-        self.audio.as_ref().map(|bytes| Track::open(bytes.clone())).transpose()
+        self.audio.as_ref().map(Recording::track).transpose()
     }
 
     pub fn has_music_at(&self, position: f64) -> bool {
-        self.audio.is_some() && position >= 0.0 && self.audio_length.is_none_or(|end| position < end)
+        position >= 0.0
+            && self
+                .audio
+                .as_ref()
+                .is_some_and(|music| music.duration().is_none_or(|end| position < end))
     }
 
     pub fn has_cover_slot(&self) -> bool {
