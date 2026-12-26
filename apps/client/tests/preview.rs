@@ -315,7 +315,35 @@ fn drawing_a_slide_after_a_seek_does_not_carry_trails_between_frames() -> Result
     }
     stage.draw(&player, 1.0, [0.0, 0.0], Layers::default());
     assert!(stage.batch.data().is_empty());
+    assert_eq!(stage.fixed_instances, 0);
     assert!(stage.labels.is_empty());
+    Ok(())
+}
+
+#[test]
+fn only_the_disc_stays_fixed_through_playback_and_a_round_trip_between_layouts() -> Result {
+    let mut stage = Stage::default();
+    let mut player = Player::read(&unary("Unary.adx")?, None, Some("remaster"))?;
+    for size in [[391.0, 744.0], [1280.0, 720.0]] {
+        let layers = Layers::default();
+        stage.draw(&player, 68.25, size, layers);
+        let count = stage.fixed_instances;
+        assert!(count > 0 && count < stage.batch.instances());
+        let floats = count * urg_renderer::batch::STRIDE;
+        let disc = stage.batch.data()[..floats].to_vec();
+
+        stage.draw(&player, 69.0, size, layers);
+        assert_eq!(stage.fixed_instances, count);
+        assert_eq!(&stage.batch.data()[..floats], &disc);
+
+        player.switch(Lines)?;
+        stage.draw(&player, 69.0, size, layers);
+        assert_eq!(stage.fixed_instances, 0);
+        player.switch(Ring)?;
+        stage.draw(&player, 68.25, size, layers);
+        assert_eq!(stage.fixed_instances, count);
+        assert_eq!(&stage.batch.data()[..floats], &disc);
+    }
     Ok(())
 }
 

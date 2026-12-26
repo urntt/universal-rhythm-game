@@ -110,8 +110,7 @@ impl Scene {
         self.size = size;
         self.clear = background;
         self.shapes.clear();
-        self.stage.batch.clear();
-        self.stage.labels.clear();
+        self.stage.clear();
         self.words.clear();
         self.layers.clear();
         self.first = 0;

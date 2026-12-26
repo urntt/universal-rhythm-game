@@ -240,6 +240,7 @@ impl WebPlayer {
             Score::Achievement(value) => value,
             Score::Points(value) => f64::from(value),
         }));
+        hud["fixed"] = json!(self.stage.fixed_instances);
         hud["truncated"] = json!(self.stage.batch.is_truncated());
         hud["labels"] = Value::Array(labels);
         self.hud = hud.to_string();

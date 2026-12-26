@@ -1,3 +1,5 @@
+import { BOX_MARGIN, fixedLayer } from "./fixed-layer.mjs";
+
 // Each instance has the exact three vec4s documented on urg_renderer::batch::Batch.
 const STRIDE = 12;
 const VERTEX = `#version 300 es
@@ -11,7 +13,7 @@ out vec4 color;
 
 void main() {
     vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
-    local = corner * (style.xy + 1.0);
+    local = corner * (style.xy + float(${BOX_MARGIN}));
     vec2 point = pose.xy + mat2(pose.z, pose.w, -pose.w, pose.z) * local;
     gl_Position = vec4(point / viewport * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
     shape = style;
@@ -64,9 +66,15 @@ function webgl(gl) {
     }
     const viewport = gl.getUniformLocation(pipeline, "viewport");
     let capacity = 0;
+    function submit(data) {
+        if (!data.length) return;
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, data.length / STRIDE);
+    }
+    const layer = fixedLayer(gl, STRIDE, submit);
     return {
         name: "WebGL 2",
-        draw(data, width, height) {
+        draw(data, width, height, fixed) {
             gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
             gl.clear(gl.COLOR_BUFFER_BIT);
             gl.uniform2f(viewport, width, height);
@@ -74,12 +82,11 @@ function webgl(gl) {
                 capacity = 2 ** Math.ceil(Math.log2(data.byteLength));
                 gl.bufferData(gl.ARRAY_BUFFER, capacity, gl.DYNAMIC_DRAW);
             }
-            if (data.length) {
-                gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
-                gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, data.length / STRIDE);
-            }
+            submit(layer.draw(data, fixed, width, height));
         },
+        release: layer.clear,
         dispose() {
+            layer.clear();
             gl.deleteBuffer(buffer);
             gl.deleteProgram(pipeline);
         },
@@ -153,11 +160,16 @@ export function createPainter(container, compatibility, onLoss) {
             const ratio = Math.min(devicePixelRatio || 1, 2, 4096 / Math.max(width, height));
             return [Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio))];
         },
-        draw(data, width, height) {
-            if (data.length % STRIDE) throw Error("Invalid drawing data");
+        draw(data, width, height, fixed = 0) {
+            if (data.length % STRIDE || !Number.isInteger(fixed) || fixed < 0 || fixed * STRIDE > data.length) {
+                throw Error("Invalid drawing data");
+            }
             if (canvas.width !== width) canvas.width = width;
             if (canvas.height !== height) canvas.height = height;
-            renderer.draw(data, width, height);
+            renderer.draw(data, width, height, fixed);
+        },
+        release() {
+            renderer.release?.();
         },
         dispose() {
             canvas.removeEventListener("webglcontextlost", onLoss);

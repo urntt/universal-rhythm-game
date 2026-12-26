@@ -209,6 +209,7 @@ export class Player {
 
     async suspend() {
         if (this.#playing) await this.control("pause");
+        this.#painter?.release();
     }
 
     #offset() {
@@ -360,7 +361,7 @@ export class Player {
             const msg = await this.#client.call("draw", { now, audible, offset, laps, size: this.#painter.size() });
             if (revision !== this.#revision) return;
             const { data, hud, size } = msg;
-            this.#painter.draw(data, ...size);
+            this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0);
             this.#stats.push(time);
             while (this.#stats.length > 90 || this.#stats[0] < time - 1200) this.#stats.shift();
             const changed = hud.playing !== this.state.playing;

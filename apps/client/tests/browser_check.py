@@ -191,11 +191,51 @@ def preview(page: Page, field: str):
     page.wait_for_function("() => document.getElementById('music').readyState >= 1")
 
 
+def fixed_stage(page: Page):
+    # Use a detached canvas in the offline app. Compare complete, transparent
+    # buffers before presentation. The second frame moves just the last note.
+    page.evaluate("""async () => {
+        const { createPainter } = await import("./draw.mjs");
+        const box = document.createElement("div");
+        const painter = createPainter(box, false, () => { throw Error("Lost graphics context"); });
+        const gl = box.firstChild.getContext("webgl2");
+        const draw = (w, h, fixed, turn) => {
+            const data = new Float32Array([
+                w/2, h/2, 1, 0, 33, 33, 33, -1, 0.4, 0.2, 1, 0.45,
+                w/2, h/2, 1, 0, 28, 28, 28, 1, 1, 1, 1, 0.7,
+                w/2 + turn, h/2, 0.6, 0.8, 40, 4, 4, 0, 1, 0.5, 0.2, 0.8,
+            ]);
+            painter.draw(data, w, h, fixed);
+            const bytes = new Uint8Array(w * h * 4);
+            gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+            if (gl.getError() !== gl.NO_ERROR || !bytes.some(Boolean)) throw Error("Empty stage or WebGL error");
+            return bytes;
+        };
+        try {
+            let copies = 0;
+            const blit = gl.blitFramebuffer.bind(gl);
+            gl.blitFramebuffer = (...args) => { copies++; blit(...args); };
+            const frames = [[191, 117, 0], [191, 117, 31], [120, 189, -27], [90, 70, 13]];
+            const baseline = frames.map(([w, h, turn]) => draw(w, h, 0, turn));
+            for (const [i, [w, h, turn]] of frames.entries()) {
+                const current = draw(w, h, 2, turn);
+                if (current.some((byte, j) => byte !== baseline[i][j])) throw Error("Changed stage pixels: " + i);
+            }
+            if (copies !== frames.length) throw Error("Static stage not copied");
+            painter.release();
+        } finally {
+            painter.dispose();
+        }
+    }""")
+    print("Verified cached stage pixels, moving notes and resize against full WebGL draws.")
+
+
 def touch(page: Page, chromium: bool):
     preview(page, "ring")
     expect(page.locator("#chart")).to_have_value("remaster")
     if chromium:
         assert page.locator("#graphics canvas").evaluate("node => Boolean(node.getContext('webgl2'))")
+        fixed_stage(page)
     seek = page.locator("#seek")
     page.wait_for_function("() => Number(document.getElementById('seek').max) > 120")
     box = seek.bounding_box()

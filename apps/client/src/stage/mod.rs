@@ -62,6 +62,9 @@ pub struct Label {
 pub struct Stage {
     /// Device-independent shape instances in draw order.
     pub batch: Batch,
+    /// Leading instances that remain fixed across song positions for the same stage and viewport.
+    /// Hosts may cache these separately without changing the order of the complete batch.
+    pub fixed_instances: usize,
     /// Text events on judgment lines.
     pub labels: Vec<Label>,
 }
@@ -79,11 +82,17 @@ impl Space {
 }
 
 impl Stage {
+    /// Discard the last frame while retaining storage for its shapes and labels.
+    pub fn clear(&mut self) {
+        self.batch.clear();
+        self.fixed_instances = 0;
+        self.labels.clear();
+    }
+
     /// Prepare a frame at `seconds` and return the HUD result, if auto play is enabled.
     /// Every trail is reconstructed from the chart. Rendering earlier frames is unnecessary.
     pub fn draw(&mut self, player: &Player, seconds: f64, size: [f64; 2], layers: Layers) -> Option<State> {
-        self.batch.clear();
-        self.labels.clear();
+        self.clear();
         if !size.iter().all(|n| n.is_finite() && *n > 0.0) || !seconds.is_finite() {
             return None;
         }
@@ -97,6 +106,7 @@ impl Stage {
                     scale: screen * 0.402,
                 };
                 self.disc(space);
+                self.fixed_instances = self.batch.instances();
                 for note in &notes.notes {
                     self.ring_note(space, scene, note);
                     if self.batch.is_truncated() {

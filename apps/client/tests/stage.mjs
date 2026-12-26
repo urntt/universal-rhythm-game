@@ -62,6 +62,8 @@ function checkFrame(player, view, frame, name) {
     const data = player.draw(0, undefined, ...size);
     const hud = JSON.parse(player.hud());
     assert.equal(hud.at, at, where);
+    assert.ok(Number.isInteger(hud.fixed) && hud.fixed >= 0 && hud.fixed * 12 <= data.length, where);
+    assert.equal(hud.fixed > 0, view.field === "ring", where);
     assert.equal(hud.measure, frame.measure, where);
     assert.equal(hud.combo, frame.combo, where);
     assert.equal(hud.truncated, false, where);

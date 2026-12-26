@@ -472,6 +472,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 [网页播放器](../../apps/client/web)由静态页面、专用 Worker 和 Service Worker 组成。前台处理交互、媒体播放、时间轴和绘制，优先用 WebGL 2，兼容模式使用 Canvas 2D。专用 Worker 持有谱面和 Rust 播放器，按请求返回当前帧，独立的转换任务从成品字节重新读取预览。音频元素提供音乐位置，Web Audio 用于波形和提示音。浏览器曲库通过 IndexedDB 保存元数据、书签及用户收藏的本机文件。
 
+[共享舞台](../../apps/client/src/stage/mod.rs)的 `fixed_instances` 指出绘制列表开头有多少个实例不随歌曲位置变化。网页绑定随帧返回 `fixed`。按 [D500](../decisions/401-500.md#d500)，[WebGL 2 绘制器](../../apps/client/web/draw.mjs)用[固定图层](../../apps/client/web/fixed-layer.mjs)保留圆环盘面。计算旋转后包围框时计入抗锯齿余量，按整数像素平移视口，保留原投影。每帧清空画布，复制预绘的盘面，再按原顺序画活动图形。图形或尺寸变化时重新建立。分配失败后同一组数据直接走完整绘制，直到缓存失效。Canvas 2D 和桌面继续使用完整列表。
+
 [网页清单](../../apps/client/web/manifest.webmanifest)按 [D492](../decisions/401-500.md#d492) 采用当前目录作为启动地址和作用范围，省略显式安装标识。Service Worker 按作用范围命名缓存。浏览器的 IndexedDB、OPFS 和本地偏好仍以来源为界。
 
 [播放器操作](../../apps/client/web/settings.mjs)与[网页导航](../../apps/client/web/app.mjs)分别处理预览与页面快捷键。按 [D489](../decisions/401-500.md#d489) 区分被覆盖的导航、预览焦点和对话框内的操作。按 [D490](../decisions/401-500.md#d490) 由[时间轴](../../apps/client/web/timeline.mjs)维护可见区间，按钮、键盘和预览选项共用缩放倍率。
