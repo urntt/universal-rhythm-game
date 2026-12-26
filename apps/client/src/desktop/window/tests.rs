@@ -833,6 +833,7 @@ fn calibration_uses_press_edges_and_cancels_on_focus_loss_or_escape() -> Result<
 #[test]
 fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities() -> Result<()> {
     use crate::outputs::{Control, RecentStream};
+    use crate::profile::devices::Buffer;
     use urg_client::audio::{Endpoint, OutputKey, StreamFormat};
 
     let mut app = settings()?;
@@ -877,19 +878,37 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
     let rect = control(&app, buffer)?.area;
     assert_eq!(control(&app, buffer)?.fraction(rect.cx()), None);
     app.touch(3, Started, [rect.cx(), rect.cy()]);
-    assert_eq!(app.model.profile.tuning(Some(key)).buffer_frames, None);
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer, None);
     app.touch(3, Ended, [rect.cx(), rect.cy()]);
-    assert_eq!(app.model.profile.tuning(Some(key)).buffer_frames, Some(441));
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer, Some(Buffer::Fixed(441)));
 
     // Keep the previous period as a preference. Its first edit at a different rate restores Auto.
     app.model.apply(rate, false, None)?;
-    assert_eq!(app.model.profile.tuning(Some(key)).buffer_frames, Some(441));
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer, Some(Buffer::Fixed(441)));
     app.ui.render(&mut app.model, SMALL)?;
     assert!(app.ui.scene.words.iter().any(|item| item.value == "441 *"));
     app.model.apply(buffer, false, None)?;
-    assert_eq!(app.model.profile.tuning(Some(key)).buffer_frames, None);
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer, None);
+    app.ui.focus = Some(buffer);
+    app.key(KeyCode::ArrowRight, false);
+    app.ui.render(&mut app.model, SMALL)?;
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer, Some(Buffer::LowLatency));
+    assert!(app.ui.scene.words.iter().any(|item| item.value == "Low latency · 128"));
+    app.model.apply(rate, true, None)?;
+    app.ui.render(&mut app.model, SMALL)?;
+    assert!(app.ui.scene.words.iter().any(|item| item.value == "Low latency *"));
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer, Some(Buffer::LowLatency));
+    app.model.apply(buffer, false, None)?;
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer, None);
+    app.model.apply(rate, false, None)?;
+    app.model.apply(buffer, false, None)?;
+    app.model.apply(buffer, false, None)?;
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer, Some(Buffer::Fixed(96)));
     app.model.apply(buffer, true, None)?;
-    assert_eq!(app.model.profile.tuning(Some(key)).buffer_frames, Some(256));
+    app.model.apply(buffer, true, None)?;
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer, None);
+    app.model.apply(buffer, true, None)?;
+    assert_eq!(app.model.profile.tuning(Some(key)).buffer, Some(Buffer::Fixed(256)));
     app.model.apply(rate, false, None)?;
     app.model.apply(buffer, true, None)?;
     assert!(app.model.apply(buffer, false, None).is_err());

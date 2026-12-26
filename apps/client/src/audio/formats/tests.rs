@@ -80,6 +80,84 @@ fn fallback_drops_only_the_unavailable_parts_and_never_duplicates_a_pair() {
 }
 
 #[test]
+fn low_latency_chooses_a_short_supported_period_for_each_rate() {
+    let formats = devices();
+    let profile = |sample_rate| Profile {
+        sample_rate,
+        is_low_latency: true,
+        ..Profile::default()
+    };
+    let auto = format(48000, None);
+    let short = format(48000, Some(128));
+    assert_eq!(formats.attempts(profile(None)), [short, auto]);
+    assert!(!short.differs_from(profile(None)));
+    assert!(auto.differs_from(profile(None)));
+    assert!(format(48000, Some(256)).differs_from(profile(None)));
+    assert_eq!(
+        formats.attempts(profile(Some(96000))),
+        [format(96000, Some(256)), format(96000, None), short, auto]
+    );
+    for rate in [44056, 44100] {
+        // An unknown period or a fixed 10 ms minimum should not appear as a short request.
+        let expected = format(rate, None);
+        assert_eq!(formats.attempts(profile(Some(rate))), [expected, short, auto]);
+        assert!(expected.differs_from(profile(Some(rate))));
+        assert!(short.differs_from(profile(Some(rate))));
+    }
+    assert_eq!(formats.attempts(profile(Some(192000)))[0], format(192000, Some(512)));
+}
+
+#[test]
+fn short_period_policy_respects_limits_and_unusual_intervals() {
+    let usual = [16, 32, 64, 128, 256, 512, 1024];
+    for (rate, expected) in [(8000, 16), (44100, 128), (48000, 128), (96000, 256), (384000, 1024)] {
+        assert_eq!(low_latency_buffer(rate, &usual), Some(expected));
+    }
+    assert_eq!(low_latency_buffer(48000, &[150, 106]), Some(106));
+    assert_eq!(low_latency_buffer(44100, &[220, 221]), Some(220));
+    assert_eq!(low_latency_buffer(44100, &[221, 0, 1, u32::MAX]), None);
+    assert_eq!(low_latency_buffer(48000, &[240]), Some(240));
+    assert_eq!(low_latency_buffer(48000, &[241]), None);
+    assert_eq!(low_latency_buffer(48000, &[]), None);
+    assert_eq!(low_latency_buffer(0, &usual), None);
+    assert_eq!(low_latency_buffer(u32::MAX, &usual), None);
+}
+
+#[test]
+fn a_rejected_short_request_keeps_the_rate_and_reports_fallback() -> Result<()> {
+    let saved = Profile {
+        sample_rate: Some(96000),
+        is_low_latency: true,
+        ..Profile::default()
+    };
+    let (_, chosen) = devices().open(saved, |config, _| {
+        ensure!(config.buffer_size == BufferSize::Default, "short period rejected");
+        Ok(())
+    })?;
+    assert_eq!(chosen, format(96000, None));
+    assert!(chosen.differs_from(saved));
+    for frames in [128, 1024] {
+        let manual = Profile {
+            buffer_frames: Some(frames),
+            sample_rate: None,
+            ..saved
+        };
+        let first = devices().attempts(manual)[0];
+        assert_eq!(first, format(48000, Some(frames)));
+        assert_eq!(first.differs_from(manual), frames == 1024);
+    }
+    Ok(())
+}
+
+#[test]
+fn unsupported_exclusive_streams_cannot_be_reported_as_accepted() {
+    assert!(format(48000, None).differs_from(Profile {
+        is_exclusive: true,
+        ..Profile::default()
+    }));
+}
+
+#[test]
 fn a_driver_rejection_retries_without_changing_the_saved_profile() -> Result<()> {
     let formats = devices();
     let saved = request(Some(96000), Some(256));

@@ -13,6 +13,16 @@ use super::{DEBOUNCE, Issue, Profile};
 // A regression test fills the entire map and checks the size of the formatted document.
 pub(super) const MAX_RECORDS: usize = 256;
 
+// Retain the numeric wire format for existing manual preferences. The short
+// preset is mutually exclusive with a fixed size and takes no more space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Buffer {
+    #[serde(rename = "low")]
+    LowLatency,
+    #[serde(untagged)]
+    Fixed(u32),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Tuning {
@@ -21,8 +31,8 @@ pub struct Tuning {
     pub voices: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sample_rate: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub buffer_frames: Option<u32>,
+    #[serde(rename = "buffer_frames", skip_serializing_if = "Option::is_none")]
+    pub buffer: Option<Buffer>,
 }
 
 impl Default for Tuning {
@@ -32,7 +42,7 @@ impl Default for Tuning {
             hitsound_ms: 0,
             voices: DEFAULT_VOICES,
             sample_rate: None,
-            buffer_frames: None,
+            buffer: None,
         }
     }
 }
@@ -52,7 +62,11 @@ impl Tuning {
             hitsound_offset: f64::from(self.hitsound_ms) / 1000.0,
             max_voices: self.voices,
             sample_rate: self.sample_rate,
-            buffer_frames: self.buffer_frames,
+            buffer_frames: match self.buffer {
+                Some(Buffer::Fixed(n)) => Some(n),
+                _ => None,
+            },
+            is_low_latency: self.buffer == Some(Buffer::LowLatency),
             ..devices::Profile::default()
         }
     }

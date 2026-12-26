@@ -384,7 +384,7 @@ fn safe_mode_exports_saved_preferences_and_refuses_to_restore_them_before_librar
 
 #[test]
 fn portable_preferences_neither_expose_nor_replace_local_output_tuning() -> Result<()> {
-    use crate::profile::devices::Tuning;
+    use crate::profile::devices::{Buffer, Tuning};
     use std::io::Read;
     use urg_client::audio::OutputKey;
 
@@ -397,14 +397,14 @@ fn portable_preferences_neither_expose_nor_replace_local_output_tuning() -> Resu
         hitsound_ms: -230,
         voices: 11,
         sample_rate: Some(88200),
-        buffer_frames: Some(96),
+        buffer: Some(Buffer::Fixed(96)),
     };
     let b = Tuning {
         audio_ms: -87,
         hitsound_ms: 152,
         voices: 46,
         sample_rate: Some(48000),
-        buffer_frames: Some(256),
+        buffer: Some(Buffer::LowLatency),
     };
 
     let mut source = load(&temp.path().join("from"))?;

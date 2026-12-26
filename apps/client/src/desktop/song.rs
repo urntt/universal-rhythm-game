@@ -307,6 +307,10 @@ impl Song {
         self.scan.is_some() || self.pending_cover.is_some() || self.movie.as_ref().is_some_and(Movie::pending)
     }
 
+    pub fn track(&self) -> Result<Option<Track>> {
+        self.audio.as_ref().map(|bytes| Track::open(bytes.clone())).transpose()
+    }
+
     pub fn has_cover_slot(&self) -> bool {
         self.cover.is_some() || self.pending_cover.is_some()
     }

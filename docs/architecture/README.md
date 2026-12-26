@@ -464,6 +464,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 `audio::OutputFormats` 只查询指定端点，保留默认声道数，按采样率筛选可用缓冲帧数。`Output::open_with_profile` 先选设备，再由宿主取出该设备的设置并重新判断可用组合。开流结果 `StreamFormat` 记录被接受的采样率与固定缓冲请求。`Output::callback_frames` 只报告最近非空回调的每声道帧数。队列预留两次最大可选回调的容量，按约 50 毫秒、至少四块和两个设备周期中的最大值准备音频，受队列容量限制。回调不分配内存。
 
+[`audio::low_latency_buffer`](../../apps/client/src/audio/formats.rs) 根据采样率和可选缓冲帧数计算短周期请求。回退到设备默认采样率时重新计算。库的调用方若同时给出手动帧数和低延迟要求，优先尝试手动帧数。`StreamFormat::differs_from` 对超过短周期上限的开流结果或无法请求的独占模式报告回退。短周期预设发生连续设备欠载时，宿主能用 `Output::needs_default_buffer` 检测，保存可听位置后用 `Output::retry_default_buffer` 关闭旧流并在原端点重新开流。播放序号随播放和定位更新，跨定位的欠载不相加。
+
 [网页播放器](../../apps/client/web)由静态页面、专用 Worker 和 Service Worker 组成。前台处理交互、媒体播放、时间轴和绘制，优先用 WebGL 2，兼容模式使用 Canvas 2D。专用 Worker 持有谱面和 Rust 播放器，按请求返回当前帧，独立的转换任务从成品字节重新读取预览。音频元素提供音乐位置，Web Audio 用于波形和提示音。浏览器曲库通过 IndexedDB 保存元数据、书签及用户收藏的本机文件。
 
 [构建脚本](../../apps/client/build_web.py)生成固定路径、文件长度和 SHA-256 摘要清单。Service Worker 只处理本应用清单内的资源，导航时去掉片段标识。离线应用、转换工具、许可和示例谱包分组下载。更新时复用内容相同的文件，新版本激活前保留旧版本。此缓存与个人曲库分开管理。

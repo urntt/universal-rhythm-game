@@ -397,7 +397,7 @@ fn device_selection_survives_restart_without_storing_a_name_or_id() -> Result<()
 
 #[test]
 fn device_tuning_follows_the_actual_endpoint_through_writes_conflicts_and_safe_mode() -> Result<()> {
-    use devices::Tuning;
+    use devices::{Buffer, Tuning};
     let temp = tempdir()?;
     let root = temp.path();
     let opts = options(root, &[])?;
@@ -409,7 +409,7 @@ fn device_tuning_follows_the_actual_endpoint_through_writes_conflicts_and_safe_m
         hitsound_ms: -32,
         voices: 24,
         sample_rate: Some(44100),
-        buffer_frames: Some(441),
+        buffer: Some(Buffer::Fixed(441)),
     };
     let backup = Tuning {
         audio_ms: -20,
@@ -469,8 +469,40 @@ fn device_tuning_follows_the_actual_endpoint_through_writes_conflicts_and_safe_m
 }
 
 #[test]
+fn low_latency_is_a_rate_independent_local_buffer_choice() -> Result<()> {
+    use devices::{Buffer, Tuning};
+    let root = tempdir()?;
+    let opts = options(root.path(), &[])?;
+    let key = OutputKey::from_identifier("short");
+    let mut profile = Profile::load(&opts);
+    let tuning = Tuning {
+        buffer: Some(Buffer::LowLatency),
+        ..Tuning::default()
+    };
+    assert_eq!(profile.set_tuning(key, tuning, Instant::now()), Ok(true));
+    profile.flush().unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(root.path().join(SETTINGS))?)?;
+    assert_eq!(saved["device_audio"][String::from(key)]["buffer_frames"], "low");
+    let loaded = Profile::load(&opts);
+    let requested = loaded.tuning(Some(key)).profile();
+    assert!(requested.is_low_latency);
+    assert_eq!(requested.buffer_frames, None);
+    assert_eq!(requested.sample_rate, None);
+    assert!(!loaded.tuning(None).profile().is_low_latency);
+    let manual: Tuning = serde_json::from_str(r#"{"buffer_frames":128}"#)?;
+    assert_eq!(manual.buffer, Some(Buffer::Fixed(128)));
+    assert!(!manual.profile().is_low_latency);
+    assert_eq!(serde_json::to_value(manual)?["buffer_frames"], 128);
+    for invalid in [r#""exclusive""#, r#""128""#, "-1", "true", "[]"] {
+        let text = format!(r#"{{"buffer_frames":{invalid}}}"#);
+        assert!(serde_json::from_str::<Tuning>(&text).is_err(), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
 fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched() {
-    use devices::{MAX_RECORDS, Tuning};
+    use devices::{Buffer, MAX_RECORDS, Tuning};
     use urg_audio::devices::{BUFFER_FRAMES, MAX_VOICES};
     use urg_client::audio::MAX_SAMPLE_RATE;
     use urg_client::choices::CHOICES;
@@ -483,7 +515,7 @@ fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched(
         hitsound_ms: -CHOICES.offset_limit_ms,
         voices: MAX_VOICES,
         sample_rate: Some(MAX_SAMPLE_RATE),
-        buffer_frames: Some(*BUFFER_FRAMES.end()),
+        buffer: Some(Buffer::Fixed(*BUFFER_FRAMES.end())),
     };
     profile.saved.settings.preferred_output = Some(key(0));
     for _ in &CHOICES.calibration_targets {
@@ -497,6 +529,13 @@ fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched(
     let loaded = Preferences::decode(&bytes).unwrap();
     assert_eq!(loaded.device_audio.len(), MAX_RECORDS);
     assert_eq!(loaded.device_audio, profile.saved.device_audio);
+    let mut low = loaded.clone();
+    for value in low.device_audio.values_mut() {
+        value.buffer = Some(Buffer::LowLatency);
+    }
+    let adaptive = low.encode().unwrap();
+    assert!(adaptive.len() <= bytes.len());
+    assert_eq!(Preferences::decode(&adaptive).unwrap().device_audio, low.device_audio);
     assert_eq!(profile.set_tuning(key(MAX_RECORDS), valid, now), Err(Issue::Invalid));
     for bad in [
         Tuning {
@@ -516,11 +555,11 @@ fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched(
             ..valid
         },
         Tuning {
-            buffer_frames: Some(*BUFFER_FRAMES.start() - 1),
+            buffer: Some(Buffer::Fixed(*BUFFER_FRAMES.start() - 1)),
             ..valid
         },
         Tuning {
-            buffer_frames: Some(*BUFFER_FRAMES.end() + 1),
+            buffer: Some(Buffer::Fixed(*BUFFER_FRAMES.end() + 1)),
             ..valid
         },
         Tuning { voices: 0, ..valid },

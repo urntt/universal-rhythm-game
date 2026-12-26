@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::thread::{Builder, JoinHandle};
 
 use anyhow::Result;
-use urg_client::audio::{OutputFormats, OutputKey};
+use urg_client::audio::{OutputFormats, OutputKey, low_latency_buffer};
 
 use crate::model::cycle;
 
@@ -44,10 +44,14 @@ impl Menu {
             .get(&rate.unwrap_or(self.default_rate))
             .map_or(&[], Vec::as_slice)
     }
+
+    pub fn low_latency(&self, rate: Option<u32>) -> Option<u32> {
+        low_latency_buffer(rate.unwrap_or(self.default_rate), self.buffers(rate))
+    }
 }
 
 // None always means the host's choice. A saved value which has disappeared can be cleared in one step.
-pub(super) fn next(current: Option<u32>, choices: &[u32], reverse: bool) -> Option<u32> {
+pub(super) fn next<T: Copy + Eq>(current: Option<T>, choices: &[T], reverse: bool) -> Option<T> {
     let index = match current {
         Some(value) => choices.iter().position(|&n| n == value)? + 1,
         None => 0,

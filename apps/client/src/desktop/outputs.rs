@@ -11,7 +11,7 @@ use urg_client::audio::{Endpoint, Output, OutputKey, StreamFormat, available_out
 use urg_client::choices::CHOICES;
 
 use crate::model::{Model, Page, offset_at};
-use crate::profile::devices::Tuning;
+use crate::profile::devices::{Buffer, Tuning};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
@@ -32,8 +32,7 @@ impl Control {
         match self {
             Self::Rate => loaded && (value.sample_rate.is_some() || menu.is_some_and(probe::Menu::has_rates)),
             Self::Buffer => {
-                loaded
-                    && (value.buffer_frames.is_some() || menu.is_some_and(|m| !m.buffers(value.sample_rate).is_empty()))
+                loaded && (value.buffer.is_some() || menu.is_some_and(|m| !m.buffers(value.sample_rate).is_empty()))
             }
             _ => true,
         }
@@ -51,8 +50,14 @@ impl Control {
                 tuning.sample_rate = probe::next(tuning.sample_rate, &rates, reverse);
             }
             Self::Buffer => {
-                let sizes = menu.map_or(&[][..], |m| m.buffers(tuning.sample_rate));
-                tuning.buffer_frames = probe::next(tuning.buffer_frames, sizes, reverse);
+                let mut choices = Vec::new();
+                if let Some(menu) = menu {
+                    if menu.low_latency(tuning.sample_rate).is_some() {
+                        choices.push(Buffer::LowLatency);
+                    }
+                    choices.extend(menu.buffers(tuning.sample_rate).iter().copied().map(Buffer::Fixed));
+                }
+                tuning.buffer = probe::next(tuning.buffer, &choices, reverse);
             }
             Self::Audio => tuning.audio_ms = offset(tuning.audio_ms),
             Self::Hits => tuning.hitsound_ms = offset(tuning.hitsound_ms),

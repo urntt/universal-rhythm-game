@@ -117,7 +117,7 @@ cargo nextest run --locked -p urg-client -p urg-audio --features desktop
 cargo nextest run --locked -p urg-client --features desktop --lib --run-ignored only system_and_pinned_output
 ```
 
-在 Linux 上，即使没有声卡也可用私有虚拟输出测试断开和重连。需要 `pulseaudio` 和 ALSA 的 PulseAudio 插件（Debian 的 `libasound2-plugins`）。以下命令在 Debian 13 x86_64 的干净源码副本中验证过。测试进程只加载临时的 ALSA 配置，向私有服务的空输出发送静音，结束并重建该服务，不控制用户的音频服务。实际回调帧数可能与请求不同。
+在 Linux 上，即使没有声卡也可用私有虚拟输出测试断开和重连。需要支持 `module-null-sink` 的 `norewinds` 参数的 `pulseaudio` 和 ALSA 的 PulseAudio 插件（Debian 的 `libasound2-plugins`）。以下命令在 Debian 13 x86_64 的干净源码副本中验证过。测试进程只加载临时的 ALSA 配置，向私有服务的空输出发送静音，结束并重建该服务，不控制用户的音频服务。实际回调帧数可能与请求不同。
 
 ```bash
 cargo nextest run --locked --workspace --features urg-client/desktop --test audio --run-ignored only

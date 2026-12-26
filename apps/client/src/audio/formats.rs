@@ -17,6 +17,30 @@ const RATES: &[u32] = &[
     8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000,
 ];
 
+// Scale the 128-frame target at 48 kHz with the stream rate. Compare integer
+// products so that 5 ms is a strict upper bound even at non-standard rates.
+const TARGET_FRAMES: u64 = 128;
+const REFERENCE_RATE: u64 = 48_000;
+const SHORT_PERIOD_MS: u64 = 5;
+
+fn short_period(rate: u32, frames: u32) -> bool {
+    BUFFER_FRAMES.contains(&frames) && u64::from(frames) * 1_000 <= u64::from(rate) * SHORT_PERIOD_MS
+}
+
+/// Pick a short period request from the reported options for this rate, if available.
+/// This describes the requested period only. It cannot predict callback sizes or output latency.
+pub fn low_latency_buffer(rate: u32, options: &[u32]) -> Option<u32> {
+    if !(1..=MAX_SAMPLE_RATE).contains(&rate) {
+        return None;
+    }
+    let target = u64::from(rate) * TARGET_FRAMES;
+    options
+        .iter()
+        .copied()
+        .filter(|&n| short_period(rate, n))
+        .min_by_key(|&n| ((u64::from(n) * REFERENCE_RATE).abs_diff(target), n))
+}
+
 /// The sample rate and period request accepted when opening a stream.
 /// The callback may deliver a different number of frames on every call.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -28,9 +52,18 @@ pub struct StreamFormat {
 }
 
 impl StreamFormat {
-    /// Whether the stream had to drop either explicit device preference.
+    /// Whether the stream had to drop a rate, period or mode preference.
+    /// This backend cannot request exclusive access. Low latency requests a short
+    /// period, with an explicit frame count taking precedence if both are supplied.
     pub fn differs_from(self, profile: Profile) -> bool {
-        profile.sample_rate.is_some_and(|rate| rate != self.sample_rate) || profile.buffer_frames != self.buffer_frames
+        let period_matches = if profile.is_low_latency {
+            self.buffer_frames.is_some_and(|n| {
+                short_period(self.sample_rate, n) && profile.buffer_frames.is_none_or(|requested| n == requested)
+            })
+        } else {
+            profile.buffer_frames == self.buffer_frames
+        };
+        profile.is_exclusive || profile.sample_rate.is_some_and(|rate| rate != self.sample_rate) || !period_matches
     }
 }
 
@@ -131,9 +164,13 @@ impl OutputFormats {
             if self.config(rate).is_none() {
                 continue;
             }
-            let fixed = profile
-                .buffer_frames
-                .filter(|size| self.limits(rate).is_some_and(|r| r.contains(size)));
+            let fixed = if profile.is_low_latency && profile.buffer_frames.is_none() {
+                low_latency_buffer(rate, &self.buffer_sizes(Some(rate)))
+            } else {
+                profile
+                    .buffer_frames
+                    .filter(|size| self.limits(rate).is_some_and(|r| r.contains(size)))
+            };
             for buffer_frames in [fixed, None] {
                 let option = StreamFormat {
                     sample_rate: rate,

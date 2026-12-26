@@ -26,6 +26,7 @@ const FRAMES: usize = 256;
 const PREFETCH: f64 = 0.050;
 const REFILL: Duration = Duration::from_millis(1);
 const STALL_LIMIT: f64 = 3.0;
+const XRUN_WINDOW_MS: u64 = 250;
 
 /// Audio delivery stopped or changed route. Pause at the audible position before replacing the stream.
 #[derive(Debug, thiserror::Error)]
@@ -53,6 +54,12 @@ struct Shared {
     interrupted_at: AtomicU64,
     priority_limited: AtomicBool,
     startup_issue: AtomicBool,
+    preparing_after_xrun: AtomicBool,
+    xrun_revision: AtomicU64,
+    xrun_window_frames: u64,
+    xrun_frame: AtomicU64,
+    delivered_frames: AtomicU64,
+    unstable_revision: AtomicU64,
     underruns: AtomicU64,
 }
 
@@ -75,6 +82,12 @@ impl Shared {
             interrupted_at: AtomicU64::new(f64::INFINITY.to_bits()),
             priority_limited: AtomicBool::new(false),
             startup_issue: AtomicBool::new(false),
+            preparing_after_xrun: AtomicBool::new(false),
+            xrun_revision: AtomicU64::new(0),
+            xrun_window_frames: u64::from(rate) * XRUN_WINDOW_MS / 1_000,
+            xrun_frame: AtomicU64::new(0),
+            delivered_frames: AtomicU64::new(0),
+            unstable_revision: AtomicU64::new(0),
             underruns: AtomicU64::new(0),
         }
     }
@@ -107,16 +120,34 @@ impl Shared {
         match kind {
             ErrorKind::Xrun => {
                 self.underruns.fetch_add(1, Ordering::Relaxed);
+                // ALSA may spend seconds preparing between two nearly consecutive
+                // underruns. Count delivered audio, excluding those wall-clock gaps.
+                let revision = self.current();
+                let frame = self.delivered_frames.load(Ordering::Relaxed);
+                let previous = self.xrun_frame.swap(frame, Ordering::Relaxed);
+                if self.xrun_revision.swap(revision, Ordering::Relaxed) == revision
+                    && revision != 0
+                    && frame.wrapping_sub(previous) <= self.xrun_window_frames
+                {
+                    self.unstable_revision.store(revision, Ordering::Release);
+                }
+                if cfg!(target_os = "linux") {
+                    self.preparing_after_xrun.store(true, Ordering::Release);
+                }
             }
             ErrorKind::RealtimeDenied => self.priority_limited.store(true, Ordering::Relaxed),
             // ALSA's PulseAudio plugin can report an I/O error on the first avail_delay polls
             // while connecting. CPAL keeps polling. Give it until the normal startup deadline
-            // to deliver frames. Explicit device loss and any subsequent errors still stop us.
+            // to deliver frames. Explicit device loss still stops us immediately.
             ErrorKind::BackendError
                 if cfg!(target_os = "linux") && self.callback_frames.load(Ordering::Acquire) == 0 =>
             {
                 self.startup_issue.store(true, Ordering::Relaxed);
             }
+            // CPAL calls ALSA prepare() after an xrun. The same transient polling error can
+            // recur until the next callback. Never extend the last delivery's stall deadline.
+            ErrorKind::BackendError
+                if cfg!(target_os = "linux") && self.preparing_after_xrun.load(Ordering::Acquire) => {}
             _ => {
                 // Also stop on transparent reroutes. The new speakers may have different latency and
                 // must not receive the old session's audio. Elapsed times are non-negative and bit-ordered.
@@ -127,6 +158,14 @@ impl Shared {
 
     fn interrupted_at(&self) -> f64 {
         f64::from_bits(self.interrupted_at.load(Ordering::Acquire))
+    }
+
+    fn unstable(&self) -> bool {
+        let revision = self.current();
+        revision != 0
+            && self.unstable_revision.load(Ordering::Acquire) == revision
+            && self.ended.load(Ordering::Acquire) != revision
+            && !self.interrupted_at().is_finite()
     }
 
     fn through(&self) -> f64 {
@@ -180,6 +219,9 @@ impl Reader {
         let mut delivered: Option<Delivery> = None;
         let total = data.len() / self.channels;
         if total > 0 {
+            if cfg!(target_os = "linux") {
+                self.shared.preparing_after_xrun.store(false, Ordering::Release);
+            }
             self.shared.callback_frames.store(total, Ordering::Release);
             self.shared.reserve_period(total);
         }
@@ -236,6 +278,11 @@ impl Reader {
                 data.fill(T::EQUILIBRIUM);
                 return;
             }
+            // Unlike the transport's absolute timestamps this counter can span an
+            // underrun that happened before the first sample of the revision.
+            self.shared
+                .delivered_frames
+                .fetch_add(written as u64, Ordering::Relaxed);
             self.shared.history.record(period);
             self.shared.delay.store(period.delay.to_bits(), Ordering::Relaxed);
             self.shared.through.store(period.through.to_bits(), Ordering::Release);
@@ -319,6 +366,7 @@ pub struct Output {
     shared: Arc<Shared>,
     clock: Clock,
     format: StreamFormat,
+    short_preset: bool,
 }
 
 impl Output {
@@ -380,12 +428,41 @@ impl Output {
             shared,
             clock: Clock::default(),
             format,
+            short_preset: profile.is_low_latency && profile.buffer_frames.is_none() && format.buffer_frames.is_some(),
         })
     }
 
     /// Actual output selected at stream creation. Its key may differ from an unplugged preference.
     pub fn endpoint(&self) -> &Endpoint {
         &self.endpoint
+    }
+
+    /// Whether the automatic low-latency request has repeatedly underrun on this
+    /// playback revision. Calibration must reject the trial instead of changing format.
+    pub fn needs_default_buffer(&self) -> bool {
+        self.short_preset && self.clock.start.is_some() && self.shared.unstable()
+    }
+
+    /// Reopen the same device in silence without a fixed period. Preserve the audible
+    /// position before calling and apply a rebased plan once the new stream is ready.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the old stream is lost, its identity is unknown, or the same endpoint
+    /// cannot be reopened. A substitute device must never receive an automatic retry.
+    pub fn retry_default_buffer(self, track: Option<Track>) -> Result<Self> {
+        self.check()?;
+        let key = self.endpoint.key.context(OutputInterrupted)?;
+        let rate = self.format.sample_rate;
+        let origin = self.origin;
+        drop(self);
+        Self::open_with_profile(origin, track, Some(key), |endpoint| {
+            ensure!(endpoint.key == Some(key), OutputInterrupted);
+            Ok(Profile {
+                sample_rate: Some(rate),
+                ..Profile::default()
+            })
+        })
     }
 
     /// Invalidate all queued samples and continue with the new playback plan.
@@ -794,6 +871,54 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
+    fn alsa_can_prepare_after_an_xrun_until_the_next_nonempty_callback() {
+        let mut reader = reader(2);
+        let shared = reader.shared.clone();
+        push(&shared, 1, 1.0, [0.25, 0.5]);
+        let mut data = [0.0f32; 256];
+        reader.fill(&mut data, 1.125);
+        let clock = Clock::new(Some(1.0));
+        assert_eq!(clock.at(&shared, 1.1328125), 1.0078125);
+        shared.event(ErrorKind::Xrun, 1.140625);
+        reader.fill(&mut [0.0f32; 0], 1.25);
+        for i in 0..400 {
+            shared.event(ErrorKind::BackendError, 1.25 + f64::from(i) / 100000.0);
+        }
+        assert!(shared.check_progress(Some(1.0), 1.5).is_ok());
+        assert_eq!(clock.at(&shared, 1.5), 1.015625);
+        assert_eq!(shared.underruns.load(Ordering::Relaxed), 1);
+        assert!(!shared.startup_issue.load(Ordering::Relaxed));
+        reader.fill(&mut data, 1.625);
+        assert_eq!(data[..2], [0.25, 0.5]);
+        assert_eq!(clock.at(&shared, 1.6328125), 1.0234375);
+
+        // An unrelated error after successful delivery must still stop this stream.
+        shared.event(ErrorKind::BackendError, 1.64);
+        assert!(shared.check_progress(Some(1.0), 1.65).is_err());
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn alsa_recovery_never_extends_a_stall_or_masks_a_device_change() {
+        let mut reader = reader(2);
+        let shared = reader.shared.clone();
+        push(&shared, 1, 1.0, [0.5, 0.5]);
+        reader.fill(&mut [0.0f32; 256], 1.125);
+        for at in [1.25, 2.0, 3.0, 4.0] {
+            shared.event(ErrorKind::Xrun, at);
+            shared.event(ErrorKind::BackendError, at);
+        }
+        assert!(shared.check_progress(Some(1.0), 4.0).is_ok());
+        assert!(shared.check_progress(Some(1.0), 1.25 + STALL_LIMIT).is_err());
+        shared.event(ErrorKind::DeviceChanged, 4.275);
+        let mut data = [1.0f32; 256];
+        reader.fill(&mut data, 4.5);
+        assert_eq!(data, [0.0; 256]);
+        assert_eq!(shared.interrupted_at(), 4.275);
+    }
+
+    #[test]
     fn device_loss_or_a_reroute_before_the_first_callback_still_interrupts_immediately() {
         for kind in [
             ErrorKind::DeviceChanged,
@@ -811,6 +936,49 @@ mod tests {
             assert_eq!(data, [0.0; FRAMES]);
             assert_eq!(reader.shared.delay(), None);
         }
+    }
+
+    #[test]
+    fn recovery_counts_frames_even_if_the_first_xrun_precedes_the_first_sample() {
+        let mut reader = reader(2);
+        let shared = reader.shared.clone();
+        shared.event(ErrorKind::Xrun, 80.0);
+        push(&shared, 1, 80.0, [0.5, 0.5]);
+        reader.fill(&mut [0.0f32; 256], 82.0);
+        assert!(!shared.unstable());
+        shared.event(ErrorKind::Xrun, 82.5);
+        assert!(shared.unstable());
+    }
+
+    #[test]
+    fn only_close_device_underruns_in_one_active_revision_trigger_a_retry() {
+        let shared = Shared::new(48000);
+        let deliver = |frames| shared.delivered_frames.store(frames, Ordering::Release);
+        shared.event(ErrorKind::Xrun, 0.0);
+        assert!(!shared.unstable());
+        shared.revision.store(1, Ordering::Release);
+        deliver(6000);
+        shared.event(ErrorKind::Xrun, 0.125);
+        assert!(!shared.unstable());
+        deliver(18_001);
+        shared.event(ErrorKind::Xrun, 2.125);
+        assert!(!shared.unstable());
+        deliver(30_001);
+        shared.event(ErrorKind::Xrun, 4.125);
+        assert!(shared.unstable());
+        shared.revision.store(2, Ordering::Release);
+        shared.event(ErrorKind::Xrun, 4.25);
+        shared.event(ErrorKind::RealtimeDenied, 4.5);
+        assert!(!shared.unstable());
+        shared.event(ErrorKind::Xrun, 6.25);
+        assert!(shared.unstable());
+        shared.ended.store(2, Ordering::Release);
+        assert!(!shared.unstable());
+        shared.revision.store(3, Ordering::Release);
+        shared.event(ErrorKind::Xrun, 6.4);
+        shared.event(ErrorKind::Xrun, 6.5);
+        shared.event(ErrorKind::DeviceNotAvailable, 6.6);
+        assert!(!shared.unstable());
     }
 
     #[test]

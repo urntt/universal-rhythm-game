@@ -1,6 +1,7 @@
 //! Desktop-only output picker. Display names never participate in identity or persistence.
 
 use super::*;
+use crate::profile::devices::Buffer;
 use urg_client::audio::OutputKey;
 
 impl Ui {
@@ -129,15 +130,18 @@ impl Ui {
                     "{:+} ms  ·  {:+} ms  ·  {}",
                     value.audio_ms, value.hitsound_ms, value.voices
                 );
-                let detail = match (value.sample_rate, value.buffer_frames) {
+                let detail = match (value.sample_rate, value.buffer) {
                     (None, None) => detail,
                     (hz, size) => {
-                        let format =
-                            |n: Option<u32>| n.map_or_else(|| model.t("自动", "Auto").to_owned(), |n| n.to_string());
+                        let auto = || model.t("自动", "Auto").to_owned();
+                        let period = match size {
+                            Some(Buffer::LowLatency) => model.t("低延迟", "Low latency").to_owned(),
+                            Some(Buffer::Fixed(n)) => n.to_string(),
+                            None => auto(),
+                        };
                         format!(
-                            "{} · {} · {:+}/{:+} ms · {}",
-                            hz.map_or_else(|| format(None), |n| format!("{n} Hz")),
-                            format(size),
+                            "{} · {period} · {:+}/{:+} ms · {}",
+                            hz.map_or_else(auto, |n| format!("{n} Hz")),
                             value.audio_ms,
                             value.hitsound_ms,
                             value.voices

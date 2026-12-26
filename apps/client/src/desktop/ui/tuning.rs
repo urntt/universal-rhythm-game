@@ -6,7 +6,7 @@ use urg_client::choices::CHOICES;
 
 use super::*;
 use crate::outputs::Control;
-use crate::profile::devices::Tuning;
+use crate::profile::devices::{Buffer, Tuning};
 
 impl Ui {
     pub(super) fn device_tuning(&mut self, model: &mut Model, area: Rect, key: OutputKey) {
@@ -199,24 +199,21 @@ impl Ui {
         } else {
             model.t("缓冲帧数", "Buffer frames")
         };
-        let saved = if rate { value.sample_rate } else { value.buffer_frames };
         let default = model.t("自动", "Auto");
-        let unavailable = menu.is_some_and(|m| {
-            saved.is_some_and(|n| {
-                if rate {
-                    !m.offers(n)
-                } else {
-                    !m.buffers(value.sample_rate).contains(&n)
+        let (mut text, unavailable) = match (rate, value.sample_rate, value.buffer) {
+            (true, Some(hz), _) => (format!("{hz} Hz"), menu.is_some_and(|m| !m.offers(hz))),
+            (false, hz, Some(Buffer::Fixed(n))) => (n.to_string(), menu.is_some_and(|m| !m.buffers(hz).contains(&n))),
+            (false, hz, Some(Buffer::LowLatency)) => {
+                let preset = model.t("低延迟", "Low latency");
+                match menu.and_then(|m| m.low_latency(hz)) {
+                    Some(frames) => (format!("{preset} · {frames}"), false),
+                    None => (preset.to_owned(), menu.is_some()),
                 }
-            })
-        });
-        let mut text = match saved {
-            Some(hz) if rate => format!("{hz} Hz"),
-            Some(size) => size.to_string(),
-            None if probe.busy() => model.t("查询中", "Checking…").to_owned(),
-            None if probe.failed => model.t("查询失败", "Probe failed").to_owned(),
-            None if rate && menu.is_some() => format!("{default} · {} Hz", menu.map_or(0, |m| m.default_rate)),
-            None => default.to_owned(),
+            }
+            _ if probe.busy() => (model.t("查询中", "Checking…").to_owned(), false),
+            _ if probe.failed => (model.t("查询失败", "Probe failed").to_owned(), false),
+            _ if rate && menu.is_some() => (format!("{default} · {} Hz", menu.map_or(0, |m| m.default_rate)), false),
+            _ => (default.to_owned(), false),
         };
         if unavailable {
             text.push_str(" *");
@@ -234,6 +231,11 @@ impl Ui {
                 model.t("当前无此选项，点击改为自动", "Option missing. Choose to reset to Auto.")
             } else if rate {
                 model.t("自动跟随设备默认值", "Auto follows the device default")
+            } else if value.buffer == Some(Buffer::LowLatency) {
+                model.t(
+                    "请求较小缓冲，实际回调可能不同",
+                    "Short request. Callback sizes may vary.",
+                )
             } else {
                 model.t("实际回调的帧数可能不同", "Callback sizes may vary")
             };

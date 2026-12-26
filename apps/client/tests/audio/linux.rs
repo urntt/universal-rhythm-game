@@ -22,7 +22,9 @@ impl Server {
                 "--daemonize=no",
                 "--use-pid-file=no",
                 "--exit-idle-time=30",
-                "--load=module-null-sink sink_name=urg rate=48000 channels=2",
+                // The null sink's rewind buffer can add two seconds on every ALSA prepare.
+                // Disable it only on this private sink so real xruns still exercise recovery.
+                "--load=module-null-sink sink_name=urg rate=48000 channels=2 norewinds=true",
                 "--load=module-native-protocol-unix",
             ])
             .spawn()
@@ -55,7 +57,12 @@ fn play(origin: Instant, preferred: Option<OutputKey>, actual: OutputKey, profil
     })?;
     assert_eq!(output.endpoint().key, Some(actual));
     assert!(!output.format().differs_from(profile));
-    let started = origin.elapsed().as_secs_f64();
+    if profile.is_low_latency {
+        assert_eq!(output.format().buffer_frames, Some(128));
+    }
+    let mut started = origin.elapsed().as_secs_f64();
+    let mut retried = false;
+    let mut underruns = 0;
     output.apply(Plan::calibration(started, 0.0)?, started)?;
     let mut previous = started;
     loop {
@@ -72,19 +79,50 @@ fn play(origin: Instant, preferred: Option<OutputKey>, actual: OutputKey, profil
         let position = output.audible_time(now);
         ensure!((previous..=now).contains(&position), "clock moved backwards or ahead");
         previous = position;
+        if output.underruns() != underruns {
+            underruns = output.underruns();
+            println!(
+                "{} Hz, requested {:?}, underruns {underruns}, delivered {:.3} s in {:.3} s",
+                output.rate(),
+                output.format().buffer_frames,
+                position - started,
+                now - started,
+            );
+        }
+        if output.needs_default_buffer() {
+            assert!(profile.is_low_latency && !retried);
+            println!("Retrying {} Hz after {} underruns.", output.rate(), output.underruns());
+            output = output.retry_default_buffer(None)?;
+            assert_eq!(output.endpoint().key, Some(actual));
+            assert_eq!(Some(output.rate()), profile.sample_rate);
+            assert_eq!(output.format().buffer_frames, None);
+            assert!(output.format().differs_from(profile));
+            retried = true;
+            underruns = 0;
+            started = origin.elapsed().as_secs_f64();
+            output.apply(Plan::calibration(started, 0.0)?, started)?;
+            continue;
+        }
         if position - started > 0.25 {
             break;
         }
-        ensure!(now - started < 6.0, "no callback progress");
+        ensure!(
+            now - started < 6.0,
+            "only {:.3} s delivered at {} Hz after {} underruns",
+            position - started,
+            output.rate(),
+            output.underruns(),
+        );
         thread::sleep(POLL);
     }
     let frames = output.callback_frames().context("no reported callback length")?;
     assert!(frames > 0);
     println!(
-        "{} Hz, requested {:?}, callback {frames}, recovered startup: {}",
+        "{} Hz, requested {:?}, callback {frames}, recovered startup: {}, elapsed {:.3} s",
         output.rate(),
         output.format().buffer_frames,
-        output.recovered_startup()
+        output.recovered_startup(),
+        origin.elapsed().as_secs_f64() - started,
     );
     Ok(output)
 }
@@ -114,6 +152,24 @@ fn exercise() -> Result<()> {
     assert!(formats.sample_rates().contains(&44100));
     assert!(formats.buffer_sizes(tuned.sample_rate).contains(&1024));
     drop(play(origin, None, primary, Profile::default())?);
+    for rate in [44100, 48000] {
+        let short = Profile {
+            sample_rate: Some(rate),
+            is_low_latency: true,
+            ..Profile::default()
+        };
+        let output = play(origin, Some(pin), pin, short)?;
+        // Exercise the reopen path even on machines that sustain short periods.
+        let normal = if output.format().buffer_frames.is_some() {
+            output.retry_default_buffer(None)?
+        } else {
+            output
+        };
+        assert_eq!(normal.endpoint().key, Some(pin));
+        assert_eq!(normal.rate(), rate);
+        assert_eq!(normal.format().buffer_frames, None);
+        assert!(!normal.needs_default_buffer());
+    }
     let output = play(origin, Some(pin), pin, tuned)?;
     drop(server);
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -127,7 +183,11 @@ fn exercise() -> Result<()> {
     assert!(error.is::<OutputInterrupted>());
     let frozen = output.audible_time(origin.elapsed().as_secs_f64());
     assert_eq!(frozen, output.audible_time(origin.elapsed().as_secs_f64() + 60.0));
-    drop(output);
+    let error = output
+        .retry_default_buffer(None)
+        .err()
+        .context("reopened a lost device")?;
+    assert!(error.is::<OutputInterrupted>());
 
     let _new_server = Server::start()?;
     drop(play(origin, Some(missing), primary, Profile::default())?);

@@ -8,7 +8,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use image::RgbaImage;
 use urg_audio::speed::Pitch;
-use urg_client::audio::{Controls, Output, OutputInterrupted, OutputKey, Plan, Track};
+use urg_client::audio::{Controls, Output, OutputInterrupted, OutputKey, Plan};
 use urg_client::backup::VerticalSync;
 use urg_client::choices::CHOICES;
 use urg_client::diagnostics::Event;
@@ -568,13 +568,31 @@ impl Model {
                 changed = true;
             }
         }
-        if let Some(output) = &self.output
-            && let Err(error) = output.check()
-        {
-            self.output_failure(self.audible(), error);
-            changed = true;
+        if let Some(output) = &self.output {
+            if let Err(error) = output.check() {
+                self.output_failure(self.audible(), error);
+                changed = true;
+            } else if playing && output.needs_default_buffer() {
+                let at = self.audible();
+                match self.retry_default_buffer(at) {
+                    Ok(()) => self.tell(self.t(
+                        "低延迟播放多次欠载，暂用自动缓冲",
+                        "Repeated underruns. Using Auto buffer for this playback.",
+                    )),
+                    // A missing or unidentified route must never resume automatically on another device.
+                    Err(error) => self.output_failure(at, error.context(OutputInterrupted)),
+                }
+                changed = true;
+            }
         }
         changed
+    }
+
+    fn retry_default_buffer(&mut self, audible: f64) -> Result<()> {
+        let output = self.output.take().context(OutputInterrupted)?;
+        let track = self.song.as_ref().context("no active song")?.track()?;
+        self.output = Some(output.retry_default_buffer(track)?);
+        self.sync(audible, false, false)
     }
 
     fn output_failure(&mut self, audible: f64, error: anyhow::Error) {
@@ -648,11 +666,7 @@ impl Model {
             self.output = None;
         }
         if start && self.output.is_none() {
-            let track = song
-                .audio
-                .as_ref()
-                .map(|bytes| Track::open(bytes.clone()))
-                .transpose()?;
+            let track = song.track()?;
             self.output = Some(Output::open_with_profile(self.origin, track, preferred, |endpoint| {
                 Ok(self.profile.tuning(endpoint.key).profile())
             })?);
@@ -1343,6 +1357,24 @@ mod tests {
                 .position,
             0.375
         );
+        Ok(())
+    }
+
+    #[test]
+    fn reopening_a_stream_preserves_the_audible_loop_across_a_long_gap() -> Result<()> {
+        let mut player = Player::read(b"&first=0\n&inote_5=(120){4}1,2,3,4,E", None, None)?;
+        player.set_loop(1.0, Some((0.25, 1.25)))?;
+        player.seek(1.0, 0.75)?;
+        player.set_rate(1.0, 2.0)?;
+        player.bookmarks_mut().add(0.5, "test")?;
+        player.play(1.0);
+
+        rebase(&mut player, 1.375, 3.5);
+        assert!(player.is_playing(3.5));
+        assert_eq!(player.transport().position(3.5).position, 0.5);
+        assert_eq!(player.transport().position(3.625).position, 0.75);
+        assert_eq!(player.transport().position(4.0).position, 0.5);
+        assert_eq!(player.bookmarks().list()[0].position, 0.5);
         Ok(())
     }
 
