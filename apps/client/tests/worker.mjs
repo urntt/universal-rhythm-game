@@ -121,6 +121,8 @@ async function diagnostics(call) {
     assert.equal(rules.defaults.level, "info");
     assert.equal(rules.defaults.days, 14);
     assert.ok(rules.events.some((e) => e.name === "mediaSkipped" && e.level === "warn"));
+    assert.ok(rules.sources.includes("pcm.mjs"));
+    assert.ok(rules.events.some((e) => e.name === "musicRecovered" && e.level === "warn"));
     await call("logStart");
     const count = rules.maxAttached + 1;
     const records = Array.from({ length: count }, (_, index) => ({ at: index, event: "loaded" }));

@@ -41,6 +41,7 @@ globalThis.document = { documentElement: { lang: "en" }, getElementById: (id) =>
 globalThis.window = globalThis;
 globalThis.AudioContext = Audio;
 const { Mixer, mediaBlob } = await import("../web/media.mjs");
+const { temporaryPcm } = await import("../web/pcm.mjs");
 const prefs = { music: 70, hits: 20, guide: 0, pitch: true };
 const frame = { playing: true, position: 5.25, at: 5.25, visual: 5.5, auto: true, rate: 2, end: 12, laps: 0 };
 
@@ -53,6 +54,7 @@ function mediaTest(test) {
     };
     test.after(() => {
         mixer.clear();
+        delete music.error;
         document.documentElement.lang = "en";
         delete globalThis.OfflineAudioContext;
     });
@@ -167,6 +169,214 @@ test("retaining shared music hands both pending and ready waveform data to the n
     music.onloadedmetadata();
     assert.equal(decode.mock.callCount(), 2);
     assert.equal(release.mock.callCount(), 4);
+    assert.equal(elements.notice.hidden, true);
+});
+
+function recoveredMusic(test, retry) {
+    const { mixer, ready } = mediaTest(test);
+    const create = test.mock.method(URL, "createObjectURL");
+    const revoke = test.mock.method(URL, "revokeObjectURL");
+    const decodes = [];
+    globalThis.OfflineAudioContext = class {
+        constructor(_, __, rate) { this.rate = rate; }
+        decodeAudioData() {
+            decodes.push(this.rate);
+            return this.rate === 12000 ? ready.promise : retry;
+        }
+    };
+    const begin = async () => {
+        await mixer.load({ media: { music: "private.ogg" } }, { music: new Uint8Array(9) }, () => {}, () => {});
+        music.error = { code: 4 };
+        music.onerror();
+        return music.src;
+    };
+    return { begin, mixer, ready, create, revoke, decodes };
+}
+
+const samples = {
+    numberOfChannels: 2, sampleRate: 48000, length: 3, duration: 3 / 48000,
+    getChannelData: (channel) => channel ? [-1, 0.25, 1.5] : [1, -0.5, 0],
+};
+
+test("a rejected stream can recover as bounded local PCM once and then fails closed", async (test) => {
+    const { begin, mixer, ready, create, revoke, decodes } = recoveredMusic(test, Promise.resolve(samples));
+    const original = await begin();
+    ready.resolve(samples);
+    await new Promise(setImmediate);
+    assert.deepEqual(decodes, [12000, 48000]);
+    assert.equal(create.mock.callCount(), 2);
+    assert.notEqual(music.src, original);
+    assert.equal(music.preload, "metadata");
+    assert.equal(revoke.mock.calls[0].arguments[0], original);
+    const copy = create.mock.calls[1].arguments[0];
+    assert.equal(copy.type, "audio/wav");
+    const bytes = new DataView(await copy.arrayBuffer());
+    const word = (at) => new TextDecoder().decode(new Uint8Array(bytes.buffer, at, 4));
+    assert.deepEqual([word(0), word(8), word(12), word(36)], ["RIFF", "WAVE", "fmt ", "data"]);
+    assert.equal(bytes.getUint32(4, true) + 8, bytes.byteLength);
+    assert.equal(bytes.getUint16(20, true), 1);
+    assert.equal(bytes.getUint16(22, true), 2);
+    assert.equal(bytes.getUint32(24, true), 48000);
+    assert.equal(bytes.getUint32(28, true), 192000);
+    assert.equal(bytes.getUint16(32, true), 4);
+    assert.equal(bytes.getUint16(34, true), 16);
+    assert.equal(bytes.getUint32(40, true), 12);
+    assert.deepEqual(Array.from({ length: 6 }, (_, i) => bytes.getInt16(44 + 2 * i, true)),
+        [32767, -32768, -16384, 8192, 0, 32767]);
+    music.duration = 20;
+    music.error = null;
+    music.onloadedmetadata();
+    assert.match(elements.notice.textContent, /temporary/i);
+    assert.doesNotMatch(elements.notice.textContent, /silent|private/i);
+    mixer.sync(frame, true);
+    assert.equal(mixer.audible(), frame.position);
+    music.error = { code: 3 };
+    music.onerror();
+    await new Promise(setImmediate);
+    assert.equal(create.mock.callCount(), 2);
+    assert.match(elements.notice.textContent, /silent/i);
+    assert.doesNotMatch(elements.notice.textContent, /temporary/i);
+    assert.equal(mixer.audible(), undefined);
+    assert.deepEqual(mixer.reusable, {});
+});
+
+test("an over-budget track stays silent without a second full-rate decode", async (test) => {
+    const { begin, ready, create, decodes } = recoveredMusic(test);
+    await begin();
+    ready.resolve({ ...samples, duration: 3600 });
+    await new Promise(setImmediate);
+    assert.deepEqual(decodes, [12000]);
+    assert.equal(create.mock.callCount(), 1);
+    assert.match(elements.notice.textContent, /silent/i);
+});
+
+test("a slow decode reports progress only while the same recovery is pending", async (test) => {
+    const { begin, mixer, ready } = recoveredMusic(test, Promise.resolve(samples));
+    await begin();
+    const notify = setTimeout.mock.calls[0].arguments[0];
+    assert.equal(elements.notice.hidden, true);
+    notify();
+    assert.match(elements.notice.textContent, /preparing/i);
+    ready.resolve(samples);
+    await new Promise(setImmediate);
+    music.error = null;
+    music.duration = 2;
+    music.onloadedmetadata();
+    notify();
+    assert.doesNotMatch(elements.notice.textContent, /preparing/i);
+    assert.match(elements.notice.textContent, /temporary/i);
+    mixer.clear();
+    notify();
+    assert.equal(elements.notice.hidden, true);
+});
+
+test("recovery checks both the estimated size and the full-rate decode before reading samples", async (test) => {
+    const { ready } = mediaTest(test);
+    const decode = test.mock.method(OfflineAudioContext.prototype, "decodeAudioData");
+    const run = (options = {}) => temporaryPcm(new Uint8Array(9), { duration: 5, channels: 2, ...options }, () => true);
+    for (const duration of [0, -1, NaN, Infinity, (64 * 1024 * 1024 - 40) / (4 * 48000)]) {
+        assert.equal(await run({ duration }), undefined);
+    }
+    assert.equal(await run({ channels: 3 }), undefined);
+    assert.equal(decode.mock.callCount(), 0);
+    const decoded = {};
+    ready.resolve(decoded);
+    for (const props of [{ length: 16777216 }, { sampleRate: 44100 }, { numberOfChannels: 1 }]) {
+        Object.assign(decoded, samples, props, { getChannelData: () => assert.fail("invalid data accessed") });
+        assert.equal(await run(), undefined);
+    }
+    assert.equal(decode.mock.callCount(), 3);
+});
+
+test("a cancelled mono conversion stops between chunks and never returns a truncated file", async (test) => {
+    const { ready } = mediaTest(test);
+    const length = 70000;
+    const data = new Float32Array(length);
+    data[length - 1] = 0.25;
+    ready.resolve({ numberOfChannels: 1, sampleRate: 48000, length, getChannelData: () => data });
+    const options = { duration: length / 48000, channels: 1 };
+    let current = true;
+    const scheduler = globalThis.scheduler;
+    test.after(() => {
+        if (scheduler) globalThis.scheduler = scheduler;
+        else delete globalThis.scheduler;
+    });
+    globalThis.scheduler = { yield: async () => { current = false; } };
+    assert.equal(await temporaryPcm(new Uint8Array(5), options, () => current), undefined);
+    assert.equal(current, false);
+    const output = await temporaryPcm(new Uint8Array(5), options, () => true);
+    assert.equal(output.length, 44 + 2 * length);
+    const bytes = new DataView(output.buffer);
+    assert.equal(bytes.getUint16(22, true), 1);
+    assert.equal(bytes.getInt16(output.length - 2, true), 8192);
+});
+
+test("a difficulty change during recovery keeps one decoder and only updates the active chart", async (test) => {
+    const { begin, mixer, ready, create, decodes } = recoveredMusic(test, Promise.resolve(samples));
+    music.readyState = 0;
+    test.after(() => { music.readyState = 3; });
+    const original = await begin();
+    music.onerror();
+    const stale = music.onloadedmetadata;
+    const durations = [], peaks = [];
+    assert.deepEqual(mixer.reusable, { music: "private.ogg" });
+    await mixer.load({ media: mixer.reusable }, {}, (v) => durations.push(v), (v) => peaks.push(v), ["music"]);
+    ready.resolve(samples);
+    await new Promise(setImmediate);
+    assert.equal(create.mock.callCount(), 2);
+    assert.notEqual(music.src, original);
+    assert.equal(peaks.length, 1);
+    music.error = null;
+    music.duration = 10;
+    stale();
+    assert.equal(elements.notice.hidden, true);
+    music.onloadedmetadata();
+    assert.deepEqual(durations, [10]);
+    assert.deepEqual(decodes, [12000, 48000]);
+    assert.match(elements.notice.textContent, /temporary/i);
+});
+
+test("a second decoder failure gives a single localized warning and leaves no reusable stream", async (test) => {
+    const pending = Promise.withResolvers();
+    const { begin, mixer, ready, create } = recoveredMusic(test, pending.promise);
+    document.documentElement.lang = "zh-CN";
+    await begin();
+    ready.resolve(samples);
+    await new Promise(setImmediate);
+    pending.reject(Error("private details"));
+    await new Promise(setImmediate);
+    assert.equal(create.mock.callCount(), 1);
+    assert.equal(elements.notice.textContent, "音乐不可用，继续无声预览。");
+    assert.deepEqual(mixer.reusable, {});
+});
+
+test("an aborted original stream cannot trigger a full-rate decode", async (test) => {
+    const { mixer, ready, create, decodes } = recoveredMusic(test, Promise.resolve(samples));
+    await mixer.load({ media: { music: "private.ogg" } }, { music: new Uint8Array(9) }, () => {}, () => {});
+    music.error = { code: 1 };
+    music.onerror();
+    ready.resolve(samples);
+    await new Promise(setImmediate);
+    assert.equal(create.mock.callCount(), 1);
+    assert.deepEqual(decodes, [12000]);
+    assert.deepEqual(mixer.reusable, {});
+});
+
+test("a newer package cancels pending PCM recovery, including a late success", async (test) => {
+    const pending = Promise.withResolvers();
+    const { begin, mixer, ready, create, decodes } = recoveredMusic(test, pending.promise);
+    await begin();
+    ready.resolve(samples);
+    await new Promise(setImmediate);
+    assert.deepEqual(decodes, [12000, 48000]);
+    music.error = null;
+    await mixer.load({ media: { music: "private.ogg" } }, { music: new Uint8Array(12) });
+    const current = music.src;
+    pending.resolve(samples);
+    await new Promise(setImmediate);
+    assert.equal(music.src, current);
+    assert.equal(music.preload, "auto");
+    assert.equal(create.mock.callCount(), 2);
     assert.equal(elements.notice.hidden, true);
 });
 

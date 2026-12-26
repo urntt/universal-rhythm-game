@@ -172,25 +172,42 @@ def links(page: Page, url: str):
     expect(page.locator("#chart")).to_have_value("remaster")
     preview(page, "ring")
     expect(page).to_have_url(url + "#unary-adx")
-    page.reload()
-    preview(page, "ring")
+    # Preserve the last observable progress even if a browser process stops responding
+    # during a cold reload. Only record UI flags and media state, never source URLs.
+    progress = []
+    page.expose_function("previewCheckpoint", lambda values: progress.append(values))
+    page.add_init_script("""
+        document.addEventListener("DOMContentLoaded", () => {
+            const node = id => document.getElementById(id);
+            const track = node("music");
+            if (!track) return;
+            const record = event => window.previewCheckpoint([
+                event.type, node("loading").hidden, node("player").hidden, node("open").disabled,
+                track.readyState, track.networkState, track.error?.code ?? 0,
+            ]);
+            record({type: "document"});
+            const observer = new MutationObserver(() => record({type: "ui"}));
+            for (const id of ["open", "player", "loading"]) {
+                observer.observe(node(id), { attributeFilter: ["hidden", "disabled"] });
+            }
+            for (const event of ["loadstart", "error", "loadedmetadata", "stalled"]) {
+                track.addEventListener(event, record);
+            }
+        });
+    """)
+    try:
+        response = page.reload()
+        assert response and response.from_service_worker, "not an offline reload"
+        preview(page, "ring")
+    except Exception:
+        print(
+            "Reload (event, loading hidden, player hidden, open disabled, ready, network, error)", progress[-20:],
+        )
+        raise
     print("Verified both sample links, Back and reload within the offline app.")
 
 
-def reopen(page: Page, local: Path):
-    # Reopening the same named files must restore the user's difficulty from the
-    # library, but attach the new worker's resources instead of reusing old URLs.
-    page.locator("#chart").select_option(value="expert")
-    preview(page, "ring")
-    music = page.locator("#music")
-    original = music.get_attribute("src")
-    page.locator("#files").set_input_files(local)
-    page.wait_for_function("""old => {
-        const track = document.getElementById("music");
-        return track.hasAttribute("src") && track.src !== old && track.readyState >= 1;
-    }""", arg=original)
-    preview(page, "ring")
-    expect(page.locator("#chart")).to_have_value("expert")
+def seek_tail(page: Page):
     # A metadata-only Ogg load in WebKit can underestimate the length by almost a second.
     page.locator("#seek").evaluate("""node => {
         node.valueAsNumber = 163.1;
@@ -200,7 +217,38 @@ def reopen(page: Page, local: Path):
         const music = document.getElementById("music");
         return !music.seeking && music.duration > 163.1 && Math.abs(music.currentTime - 163.1) < 0.01;
     }""")
-    print("Verified a fresh media source, restored difficulty and seeking into the last second of the Ogg.")
+
+
+def reopen(page: Page, local: Path):
+    # Reopening the same named files must restore the user's difficulty from the
+    # library, but attach the new worker's resources instead of reusing old URLs.
+    page.locator("#chart").select_option(value="expert")
+    preview(page, "ring")
+    music = page.locator("#music")
+    seek_tail(page)
+    original = music.get_attribute("src")
+    # Simulate a failed first media load without corrupting the file used by the independent
+    # Web Audio decoder. The replacement must be a real, seekable file in the browser.
+    page.evaluate("""() => {
+        const create = URL.createObjectURL;
+        URL.createObjectURL = (blob) => {
+            if (blob.type !== "audio/ogg") return create.call(URL, blob);
+            URL.createObjectURL = create;
+            window.rejectedStream = create.call(URL, new Blob(["invalid"], { type: blob.type }));
+            return window.rejectedStream;
+        };
+    }""")
+    page.locator("#files").set_input_files(local)
+    page.wait_for_function("""old => {
+        const track = document.getElementById("music");
+        return track.hasAttribute("src") && track.src !== old && track.readyState >= 1;
+    }""", arg=original)
+    preview(page, "ring")
+    expect(page.locator("#chart")).to_have_value("expert")
+    assert music.evaluate("""node => Boolean(window.rejectedStream) && node.src !== window.rejectedStream
+        && node.preload === "metadata" && Math.abs(node.duration - 163.3674375) < 0.01""")
+    seek_tail(page)
+    print("Verified restored difficulty, local PCM recovery and seeking into the last second of the music.")
 
 
 def convert(page: Page, local: Path):

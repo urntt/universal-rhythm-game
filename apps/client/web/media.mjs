@@ -1,4 +1,5 @@
 import { logEvent } from "./journal.mjs";
+import { temporaryPcm } from "./pcm.mjs";
 import { $, notice, t } from "./ui.mjs";
 
 const music = $("music");
@@ -6,6 +7,7 @@ const movie = $("movie");
 const cover = $("cover");
 const illustration = $("illustration");
 const tracks = { music, video: movie, illustration };
+const RECOVERY_NOTICE_MS = 750;
 const types = {
     ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
     m4a: "audio/mp4", aac: "audio/aac", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
@@ -34,7 +36,7 @@ export async function waveform(bytes, count = 2400) {
             peaks[index] = Math.max(peaks[index], Math.abs(data[i]));
         }
     }
-    return { duration: decoded.duration, peaks };
+    return { duration: decoded.duration, channels: decoded.numberOfChannels, peaks };
 }
 
 // Estimate when each scheduled sample reaches the output device. A suspended context or a stale
@@ -211,16 +213,26 @@ export class Mixer {
         this.#showMovie(false);
     }
 
-    #unavailable(kind) {
+    #mediaNotice(kind) {
         // Audio decoding and waveform analysis can fail in either order. Do not let
         // a secondary waveform error hide the reason playback is silent.
         const issues = this.#issues;
         if (issues.has(kind) || (kind === "waveform" && issues.has("music"))) return;
-        if (kind === "music") issues.delete("waveform");
+        if (kind === "music") {
+            issues.delete("waveform");
+            issues.delete("recovered");
+        }
+        if (kind === "music" || kind === "recovered") issues.delete("recovering");
         issues.add(kind);
-        logEvent("mediaSkipped");
+        if (kind !== "recovering") logEvent(kind === "recovered" ? "musicRecovered" : "mediaSkipped");
         const messages = [];
         if (issues.has("music")) messages.push(t("音乐不可用，继续无声预览。", "Music unavailable. Silent preview enabled."));
+        if (issues.has("recovering")) messages.push(t(
+            "正在本机重新读取音乐。", "Preparing a local copy of the music.",
+        ));
+        if (issues.has("recovered")) messages.push(t(
+            "音乐已改用本机临时副本，原文件未改动。", "Using a temporary local copy for music. The original is unchanged.",
+        ));
         if (issues.has("illustration")) messages.push(t("曲绘不可用。", "Artwork unavailable."));
         if (issues.has("video")) messages.push(t("视频不可用，改用静态背景。", "Video unavailable. Using a static background."));
         if (issues.has("waveform")) messages.push(t(
@@ -236,7 +248,7 @@ export class Mixer {
             const bytes = media[key];
             const cached = this.#assets.get(key);
             if (!bytes && !cached) {
-                if (key === "music" || info.media[key]) this.#unavailable(key);
+                if (key === "music" || info.media[key]) this.#mediaNotice(key);
                 continue;
             }
             let asset = cached;
@@ -249,30 +261,48 @@ export class Mixer {
                     this.#assets.set(key, asset);
                 } catch {
                     if (generation !== this.#generation) return;
-                    this.#unavailable(key);
+                    this.#mediaNotice(key);
                     continue;
                 }
             }
             target.onerror = () => {
                 if (this.#assets.get(key) !== asset || !target.hasAttribute("src")) return;
+                if (asset.recovering) return;
+                if (target === music) {
+                    const original = asset.bytes;
+                    this.#analyze(asset, generation, peaks);
+                    // Only try a local decode before the first metadata. Never work
+                    // around a denied play request or restart after a mid-song error.
+                    if (original && [3, 4].includes(music.error?.code)) {
+                        this.#recoverMusic(asset, original);
+                        return;
+                    }
+                }
                 this.#attempts.delete(target);
                 this.#muted.add(target);
                 if (target === movie) this.#showMovie(false);
                 if (target !== music) target.hidden = true;
                 if (target === illustration) cover.src = "./icon.svg";
-                this.#unavailable(key);
-                if (target === music) this.#analyze(asset, generation, peaks);
+                this.#mediaNotice(key);
             };
             if (target === music) {
-                if (!cached) asset.bytes = bytes;
+                if (!cached) {
+                    music.preload = "auto";
+                    asset.bytes = bytes;
+                }
                 music.onloadedmetadata = () => {
                     if (generation !== this.#generation) return;
+                    if (asset.confirmRecovery) {
+                        this.#mediaNotice("recovered");
+                        asset.confirmRecovery = false;
+                    }
                     if (Number.isFinite(music.duration)) duration(music.duration);
                     this.#analyze(asset, generation, peaks);
                 };
                 // A newly selected chart has a fresh transport and timeline. Give it the
                 // duration and peaks even if decoding completed before the switch.
                 if (cached && music.readyState >= 1) music.onloadedmetadata();
+                else if (cached && asset.waveform) this.#analyze(asset, generation, peaks);
             } else if (target === movie) {
                 movie.onloadedmetadata = () => {
                     if (generation === this.#generation && this.#state) this.#syncTrack(movie, this.#state, true);
@@ -300,8 +330,39 @@ export class Mixer {
         asset.waveform.then((data) => {
             if (generation === this.#generation) peaks(data);
         }).catch(() => {
-            if (generation === this.#generation) this.#unavailable("waveform");
+            if (generation === this.#generation) this.#mediaNotice("waveform");
         });
+    }
+
+    async #recoverMusic(asset, original) {
+        const current = () => this.#assets.get("music") === asset;
+        asset.recovering = true;
+        const progress = setTimeout(() => {
+            if (current() && asset.recovering) this.#mediaNotice("recovering");
+        }, RECOVERY_NOTICE_MS);
+        try {
+            const pcm = await temporaryPcm(original, await asset.waveform, current);
+            if (pcm) {
+                const blob = await mediaBlob("preview.wav", pcm);
+                if (!current()) return;
+                const previous = asset.url;
+                asset.url = URL.createObjectURL(blob);
+                asset.confirmRecovery = true;
+                URL.revokeObjectURL(previous);
+                // WebKit can fail to demux a fully preloaded local file. With PCM
+                // the header alone gives the exact length, including the last second.
+                music.preload = "metadata";
+                music.src = asset.url;
+                return;
+            }
+        } catch {
+            // The original file and its object URL stay private to this preview.
+            // Use the same localized recovery as a failed native decoder.
+        } finally {
+            clearTimeout(progress);
+            asset.recovering = false;
+        }
+        if (current()) this.#failed(music);
     }
 
     #attachMovie() {
@@ -361,7 +422,7 @@ export class Mixer {
         this.#muted.add(track);
         track.pause();
         if (track === movie) this.#showMovie(false);
-        this.#unavailable(track === movie ? "video" : "music");
+        this.#mediaNotice(track === movie ? "video" : "music");
     }
 
     #syncTrack(track, state, jumped) {

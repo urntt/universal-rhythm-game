@@ -53,6 +53,7 @@ events! {
     Loop, Debug, "player", "Loop changed.";
     Speed, Debug, "player", "Playback speed changed.";
     MediaSkipped, Warn, "media", "Media unavailable. Continuing preview.";
+    MusicRecovered, Warn, "media", "Loaded a temporary PCM copy after a media loading error.";
     OutputLost, Warn, "media", "Audio output unavailable.";
     Calibrated, Info, "media", "Visual offset applied.";
     LibraryReady, Info, "library", "Local library opened.";

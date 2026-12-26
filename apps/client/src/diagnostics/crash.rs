@@ -32,6 +32,7 @@ pub const WEB_SOURCES: &[&str] = &[
     "offline.mjs",
     "options.mjs",
     "originals.mjs",
+    "pcm.mjs",
     "player.mjs",
     "results.mjs",
     "settings.mjs",
