@@ -3,6 +3,7 @@
 mod choice;
 mod recovery;
 mod sync;
+mod timing;
 
 use choice::{Attempt, Issue};
 pub use choice::{Backend, Selection};
@@ -56,6 +57,7 @@ pub struct Screen {
     retries: recovery::Retries,
     dirty: bool,
     renderer: Renderer,
+    timer: Option<timing::Timer>,
     pub window: Arc<Window>,
 }
 
@@ -105,6 +107,7 @@ impl Renderer {
         let name = format!("{:?} · {:?}", info.backend, info.device_type);
         let descriptor = DeviceDescriptor {
             label: Some("URG player"),
+            required_features: timing::features(info.backend, adapter.features(), window.strong_count() != 0),
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
             ..Default::default()
         };
@@ -129,7 +132,13 @@ impl Renderer {
         })
     }
 
-    fn paint(&mut self, scene: &Scene, view: &TextureView, size: [u32; 2]) -> Result<CommandEncoder> {
+    fn paint(
+        &mut self,
+        scene: &Scene,
+        view: &TextureView,
+        size: [u32; 2],
+        timing: Option<&timing::Timer>,
+    ) -> Result<CommandEncoder> {
         self.watch.check()?;
         let dpi = size[0] as f32 / scene.size[0];
         self.painter
@@ -149,10 +158,14 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("URG frame"),
                 color_attachments: &[Some(attachment)],
+                timestamp_writes: timing.map(timing::Timer::writes),
                 ..Default::default()
             });
             self.painter.render(&mut pass, size, dpi);
             self.fonts.render(&mut pass)?;
+        }
+        if let Some(timer) = timing {
+            timer.resolve(&mut encoder);
         }
         self.fonts.trim();
         self.watch.check()?;
@@ -181,7 +194,7 @@ impl Renderer {
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let mut encoder = self.paint(scene, &view, [width, height])?;
+        let mut encoder = self.paint(scene, &view, [width, height], None)?;
         let stride = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let bytes = u64::from(stride) * u64::from(height);
         ensure!(
@@ -304,6 +317,7 @@ impl Screen {
             config,
             modes,
             renderer,
+            timer: None,
             window,
         })
     }
@@ -344,7 +358,23 @@ impl Screen {
         Ok(())
     }
 
-    pub fn draw(&mut self, scene: &Scene) -> Result<bool> {
+    pub fn clear_timer(&mut self) {
+        self.timer = None;
+    }
+
+    pub fn gpu_ms(&self) -> Option<f64> {
+        self.timer.as_ref()?.milliseconds
+    }
+
+    #[cfg(test)]
+    pub fn timing_active(&self) -> bool {
+        self.timer.is_some()
+    }
+
+    pub fn draw(&mut self, scene: &Scene, monitoring: bool) -> Result<bool> {
+        if !monitoring {
+            self.clear_timer();
+        }
         self.renderer.watch.check()?;
         let size = self.window.inner_size();
         if size.width == 0 || size.height == 0 {
@@ -371,9 +401,21 @@ impl Screen {
             }
         };
         let view = frame.texture.create_view(&Default::default());
-        let encoder = self.renderer.paint(scene, &view, [size.width, size.height])?;
+        let sample = monitoring && scene.stage_time.is_some();
+        if sample && self.timer.is_none() {
+            self.timer = timing::Timer::new(&self.renderer.device, &self.renderer.queue);
+        }
+        let timing = self.timer.as_mut().filter(|timer| sample && timer.ready());
+        let encoder = self
+            .renderer
+            .paint(scene, &view, [size.width, size.height], timing.as_deref())?;
         self.renderer.queue.submit([encoder.finish()]);
         self.renderer.watch.check()?;
+        if let Some(timer) = timing {
+            timer.submitted();
+        } else if let Some(timer) = &mut self.timer {
+            timer.collect(sample);
+        }
         self.window.pre_present_notify();
         frame.present();
         self.renderer.watch.check()?;

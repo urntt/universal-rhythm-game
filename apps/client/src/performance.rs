@@ -49,6 +49,9 @@ pub struct FrameReport {
     pub stutters: Option<usize>,
     /// Mean wall time from starting work to submitting a frame since the previous refresh.
     pub work_ms: Option<f64>,
+    /// Mean CPU time of the submitting thread over measured frames in the last second.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_ms: Option<f64>,
     /// Full-scale value of the graph, independent of stutter detection.
     pub scale_ms: f64,
     /// Most recent intervals in chronological order. Empty with coarse timestamps.
@@ -68,11 +71,19 @@ impl FrameMeter {
     /// but withhold per-frame estimates until the next session. A new snapshot is
     /// available at most twice per second. Host waiting time is never passed as CPU time.
     pub fn submit(&mut self, at: Duration, work: Duration) -> Option<FrameReport> {
+        self.submit_with_cpu(at, work, None)
+    }
+
+    /// Like [`submit`](Self::submit), with an independent thread CPU clock over the same work.
+    ///
+    /// Include zero deltas from a coarse CPU clock when averaging, but suppress a window
+    /// in which the clock never ticked. Missing measurements do not dilute the average.
+    pub fn submit_with_cpu(&mut self, at: Duration, work: Duration, cpu: Option<Duration>) -> Option<FrameReport> {
         if self.last.is_some_and(|last| at < last) {
             self.clear();
         }
         let monitor = self.monitor.get_or_insert_with(Monitor::new);
-        monitor.record(at.as_secs_f64(), None, None);
+        monitor.record(at.as_secs_f64(), cpu.map(|elapsed| elapsed.as_secs_f64()), None);
         let Some(last) = self.last.replace(at) else {
             self.refreshed = at;
             return None;
@@ -104,6 +115,7 @@ impl FrameMeter {
             low: (!self.coarse && stats.frames >= 100).then_some(stats.low_fps),
             stutters: (!self.coarse).then_some(stats.stutters),
             work_ms: (!self.coarse).then_some(work),
+            cpu_ms: stats.cpu_time.filter(|time| *time > 0.0).map(|time| time * 1000.0),
             scale_ms: 50.0,
             graph,
         })
@@ -165,6 +177,29 @@ mod tests {
         assert_eq!(report.graph.len(), GRAPH_SAMPLES);
         assert!(report.graph.last().expect("last interval").stutter);
         assert!(report.graph.iter().all(|f| f.ms > 0.0));
+    }
+
+    #[test]
+    fn thread_ticks_are_averaged_separately_from_waits_and_missing_samples() {
+        let mut meter = FrameMeter::default();
+        let ms = Duration::from_millis;
+        let mut record = |at, ticks: Option<u64>| meter.submit_with_cpu(ms(at), ms(20), ticks.map(ms));
+        assert_eq!(record(0, Some(50)), None);
+        assert_eq!(record(100, None), None);
+        assert_eq!(record(250, Some(0)), None);
+        let first = record(500, Some(16)).expect("first refresh");
+        near(first.cpu_ms.expect("one tick over two measured frames"), 8.0);
+        near(first.work_ms.expect("elapsed"), 20.0);
+        let second = record(1000, Some(8)).expect("second refresh");
+        near(second.cpu_ms.expect("three measured frames"), 8.0);
+        near(
+            record(1500, None).expect("third refresh").cpu_ms.expect("one frame"),
+            8.0,
+        );
+        assert_eq!(record(2000, Some(0)).expect("no ticks").cpu_ms, None);
+        assert_eq!(record(2500, None).expect("unavailable").cpu_ms, None);
+        assert_eq!(record(0, Some(10)), None);
+        assert_eq!(record(500, None).expect("new session").cpu_ms, None);
     }
 
     #[test]

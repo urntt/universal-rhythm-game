@@ -331,7 +331,7 @@ impl Ui {
         if height(if model.audio_reading.is_some() { 6 } else { 2 }) > room.h {
             return;
         }
-        let mut labels = Vec::with_capacity(8);
+        let mut labels = Vec::with_capacity(10);
         if let Some(audio) = model.audio_reading {
             let value = |ms: Option<f64>| ms.map_or_else(|| "—".to_owned(), |n| format!("{n:.1} ms"));
             let period = audio
@@ -367,6 +367,17 @@ impl Ui {
             };
             labels.push((model.t("驻留内存", "Resident memory"), resident));
             labels.push(graphics);
+            if let Some(report) = &model.monitor
+                && height(labels.len() + 2) <= room.h
+            {
+                let time = |ms: Option<f64>| match ms {
+                    Some(n) if n > 0.0 && n < 0.01 => "<0.01 ms".to_owned(),
+                    Some(n) if n.is_finite() && n > 0.0 => format!("{n:.2} ms"),
+                    _ => "—".to_owned(),
+                };
+                labels.push((model.t("界面线程 CPU", "UI thread CPU"), time(report.cpu_ms)));
+                labels.push((model.t("GPU 绘制", "GPU pass"), time(model.gpu_ms)));
+            }
         }
         if labels.is_empty() {
             return;

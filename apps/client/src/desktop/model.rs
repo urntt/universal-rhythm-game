@@ -9,7 +9,7 @@ pub use monitor::{FrameAudio, StageTime};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use image::RgbaImage;
@@ -234,6 +234,7 @@ pub struct Model {
     pub stage_draw: Option<crate::draw::StageDraw>,
     pub audio_reading: Option<FrameAudio>,
     pub memory_reading: Option<FrameMemory>,
+    pub gpu_ms: Option<f64>,
     memory: memory::MemoryProbe,
     pub origin: Instant,
     pub zoom: f64,
@@ -296,6 +297,7 @@ impl Model {
             stage_draw: None,
             audio_reading: None,
             memory_reading: None,
+            gpu_ms: None,
             memory: memory::MemoryProbe::default(),
             origin: Instant::now(),
             zoom: 1.0,
@@ -422,6 +424,7 @@ impl Model {
         self.stage_draw = None;
         self.audio_reading = None;
         self.memory_reading = None;
+        self.gpu_ms = None;
         self.memory = memory::MemoryProbe::default();
         self.sample_draw = false;
     }
@@ -433,9 +436,12 @@ impl Model {
         });
     }
 
-    pub fn submitted(&mut self, start: Instant, finished: Instant) {
+    pub fn submitted(&mut self, start: Instant, finished: Instant, cpu: Option<Duration>) {
         self.sample_draw = false;
-        if let Some(report) = self.frame_meter.submit(finished - self.origin, finished - start) {
+        if let Some(report) = self
+            .frame_meter
+            .submit_with_cpu(finished - self.origin, finished - start, cpu)
+        {
             self.monitor = Some(report);
             // Sample exactly one subsequent frame per refresh. A dropped frame leaves this request pending.
             self.sample_draw = true;

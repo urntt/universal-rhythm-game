@@ -32,6 +32,11 @@ use crate::ui::{Hit, Ui};
 const DROP_WINDOW: Duration = Duration::from_millis(85);
 const WORKER_POLL: Duration = Duration::from_millis(50);
 
+// This clock excludes other threads and time blocked on presentation.
+fn thread_time() -> Option<Duration> {
+    Some(cpu_time::ThreadTime::try_now().ok()?.as_duration())
+}
+
 pub fn run(mut model: Model, size: [u32; 2]) -> Result<()> {
     model.session.reach(Stage::Window);
     let event_loop = EventLoop::new().inspect_err(|_| fault::record(model.profile.root(), Cause::Window, vec![]))?;
@@ -176,12 +181,14 @@ impl App {
         let physical = screen.window.inner_size();
         if physical.width == 0 || physical.height == 0 || self.hidden {
             self.model.clear_monitor();
+            screen.clear_timer();
             return Ok(false);
         }
         let size = physical.to_logical::<f32>(screen.window.scale_factor());
         let now = Instant::now();
         self.advancing = self.model.animating();
         let measuring = self.advancing && self.model.settings.monitor && self.model.page == Page::Player;
+        let cpu_start = if measuring { thread_time() } else { None };
         if !measuring {
             self.model.clear_monitor();
         }
@@ -206,16 +213,20 @@ impl App {
                 LogicalSize::new(r.w - inset, r.h),
             );
         }
-        match screen.draw(&self.ui.scene) {
+        // A new session has no report yet. Retire pending reads even if pause
+        // and resume were both handled between redraws.
+        match screen.draw(&self.ui.scene, self.model.monitor.is_some()) {
             Ok(submitted) => {
                 if submitted && measuring {
                     let finished = Instant::now();
+                    let cpu = cpu_start.and_then(|start| thread_time()?.checked_sub(start));
+                    self.model.gpu_ms = screen.gpu_ms();
                     if self.model.sample_draw {
                         self.model.stage_draw = Some(screen.stage_draw());
                         self.model.audio_reading = self.model.frame_audio(self.ui.scene.stage_time, finished);
                         self.model.sample_memory(screen.graphics_memory());
                     }
-                    self.model.submitted(now, finished);
+                    self.model.submitted(now, finished, cpu);
                 }
                 if submitted && self.model.session.ready() {
                     self.startup_notice();

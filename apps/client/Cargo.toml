@@ -23,6 +23,7 @@ desktop = [
     "dep:bytemuck",
     "dep:clap",
     "dep:cpal",
+    "dep:cpu-time",
     "dep:crossbeam-queue",
     "dep:dirs",
     "dep:fs2",
@@ -68,6 +69,7 @@ arboard = { workspace = true, optional = true }
 bytemuck = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
 cpal = { workspace = true, optional = true }
+cpu-time = { workspace = true, optional = true }
 crossbeam-queue = { workspace = true, optional = true }
 dirs = { workspace = true, optional = true }
 fs2 = { workspace = true, optional = true }

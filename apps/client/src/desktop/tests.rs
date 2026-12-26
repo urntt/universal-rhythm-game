@@ -26,9 +26,14 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
     model.backend = "Vulkan · IntegratedGpu".into();
     for i in 0..=100 {
         let start = model.origin + Duration::from_millis(10 * i);
-        model.submitted(start, start + Duration::from_millis(3));
+        model.submitted(
+            start,
+            start + Duration::from_millis(3),
+            Some(Duration::from_micros(1250)),
+        );
     }
     assert!(model.sample_draw);
+    model.gpu_ms = Some(0.375);
     model.stage_draw = Some(crate::draw::StageDraw {
         notes: 12,
         calls: 1,
@@ -67,6 +72,8 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
                 [936.0, 558.0],
                 [936.0, 595.0],
                 [936.0, 596.0],
+                [936.0, 633.0],
+                [936.0, 634.0],
                 [1280.0, 720.0],
             ] {
                 ui.render(&mut model, size)?;
@@ -87,6 +94,22 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
                 }
                 assert_eq!(words.iter().any(|w| w.value == mapping), field == Field::Lines);
                 assert_eq!(words.iter().any(|w| w.value == geometry), size[0] >= 1280.0);
+                for reading in [
+                    model.t("界面线程 CPU", "UI thread CPU"),
+                    model.t("GPU 绘制", "GPU pass"),
+                    "1.25 ms",
+                    "0.38 ms",
+                ] {
+                    let word = words.iter().find(|w| w.value == reading);
+                    assert_eq!(word.is_some(), details && size[1] >= 634.0, "{size:?} {reading}");
+                    if let Some(word) = word {
+                        assert!(crate::font::bundled_width(word) <= word.bounds.w);
+                        assert!(word.bounds.h >= word.size);
+                        if field == Field::Lines {
+                            assert!(word.bounds.bottom() + 10.0 <= line, "{size:?} {reading} meets the line");
+                        }
+                    }
+                }
                 for reading in [
                     "1.50 MiB",
                     "64.0 KiB",
@@ -145,6 +168,10 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
         }
     }
     model.audio_reading = None;
+    model.gpu_ms = Some(0.0015);
+    ui.render(&mut model, [936.0, 558.0])?;
+    assert!(ui.scene.words.iter().any(|word| word.value == "<0.01 ms"));
+    model.gpu_ms = None;
     model.memory_reading = Some(crate::model::FrameMemory {
         resident: None,
         graphics: crate::gpu::GraphicsMemory::Draw(256),
@@ -154,13 +181,16 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
     for text in ["—", "256 B", model.t("绘制资源", "Draw resources")] {
         assert!(words.iter().any(|w| w.value == text), "{text}");
     }
+    let gpu = words.iter().find(|w| w.value == "GPU 绘制").context("GPU label")?;
+    assert!(words.iter().any(|w| w.value == "—" && w.bounds.y == gpu.bounds.y));
 
     model.pause();
     assert!(model.monitor.is_none());
     assert!(model.memory_reading.is_none());
+    assert!(model.gpu_ms.is_none());
     assert!(model.stage_draw.is_none() && !model.sample_draw && model.audio_reading.is_none());
     let later = model.origin + Duration::from_secs(60);
-    model.submitted(later, later);
+    model.submitted(later, later, None);
     assert!(model.monitor.is_none());
     ui.render(&mut model, [1280.0, 720.0])?;
     assert!(ui.scene.words.iter().any(|w| w.value.contains("暂停")));

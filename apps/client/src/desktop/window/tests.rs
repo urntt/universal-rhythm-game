@@ -665,6 +665,7 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         app.model.song.as_mut().context("demo")?.player.play(at);
         assert!(app.paint()?);
         assert!(app.model.monitor.is_none());
+        assert!(!app.screen.as_ref().context("window")?.timing_active());
         app.model.settings.monitor = true;
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut submitted = 0;
@@ -676,7 +677,13 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         assert_eq!(frames.samples + 1, submitted);
         assert!(frames.fps.is_finite() && frames.fps > 0.0);
         assert!(frames.work_ms.is_some_and(|time| time > 0.0));
-        println!("{} intervals at {:.1} FPS", frames.samples, frames.fps);
+        println!(
+            "{} intervals at {:.1} FPS, wall {:?} ms, thread CPU {:?} ms",
+            frames.samples, frames.fps, frames.work_ms, frames.cpu_ms
+        );
+        if cfg!(target_os = "linux") {
+            assert!(frames.cpu_ms.is_some_and(|ms| ms.is_finite() && ms > 0.0));
+        }
         assert!(app.model.sample_draw);
         assert!(app.paint()?);
         let memory = app.model.memory_reading.context("missing graphics measurement")?;
@@ -694,14 +701,31 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
             "{} visible notes, {} draws, {} vertices",
             stage.notes, stage.calls, stage.vertices
         );
+        if app.screen.as_ref().context("window")?.timing_active() {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while app.model.gpu_ms.is_none() || !app.model.sample_draw {
+                app.paint()?;
+                assert!(Instant::now() < deadline, "missing timestamp readback");
+            }
+            let elapsed = app.model.gpu_ms.context("completed render pass")?;
+            assert!(elapsed.is_finite() && elapsed > 0.0);
+            println!("GPU pass {elapsed:.4} ms");
+            // Start a second mapping, then retire the session before receiving its result.
+            assert!(app.paint()?);
+        } else {
+            assert_eq!(app.model.gpu_ms, None);
+        }
         app.hidden = true;
         assert!(!app.paint()?);
+        assert!(!app.screen.as_ref().context("window")?.timing_active());
+        assert_eq!(app.model.gpu_ms, None);
         assert!(app.model.monitor.is_none());
         assert!(app.model.stage_draw.is_none());
         assert!(app.model.memory_reading.is_none());
         app.hidden = false;
         assert!(app.paint()?);
         assert!(app.model.monitor.is_none());
+        assert_eq!(app.model.gpu_ms, None);
         app.model.pause();
         app.dispatch(Action::Switch(Field::Lines), false, None);
         app.dispatch(Action::Seek, false, Some(0.375));
