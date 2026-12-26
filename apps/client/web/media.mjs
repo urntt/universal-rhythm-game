@@ -104,6 +104,7 @@ export class Mixer {
     #issues = new Set();
     #dismissNotice;
     #starting;
+    #deferredMusicSeek = false;
     #settling;
     #video = new VideoSync();
     #movieState;
@@ -122,6 +123,11 @@ export class Mixer {
         this.#onInterrupt = onInterrupt;
         this.volume();
         music.onpause = () => this.#checkPause();
+        music.onseeked = () => {
+            if (music.seeking || !this.#deferredMusicSeek) return;
+            this.#deferredMusicSeek = false;
+            if (this.#state) this.#syncTrack(music, this.#state, true);
+        };
         movie.onplay = () => {
             // WebKit can resume after a rate change completes. A newer play
             // request owns its own attempt, so stale events must leave it alone.
@@ -246,6 +252,7 @@ export class Mixer {
         this.#clock.reset(clock());
         this.#cancelMovie();
         this.#state = undefined;
+        this.#deferredMusicSeek = false;
         this.#attempts.clear();
         this.cancel();
         music.pause();
@@ -657,7 +664,7 @@ export class Mixer {
             }
         }
         if (this.#syncTrack(music, state, jumped)) this.#waitForStart(state, now);
-        else if (!state.playing || music.paused) this.#finishStart();
+        else if (!state.playing || (music.paused && !this.#deferredMusicSeek)) this.#finishStart();
         else if (this.#starting) this.#starting.rate = state.rate;
         this.#syncMovie(jumped, videoAt);
     }
@@ -719,11 +726,17 @@ export class Mixer {
         const drift = Math.abs(track.currentTime - where);
         const starting = playing && track.paused;
         try {
+            // Some decoders never finish overlapping seeks (notably A, B, A on a
+            // local WAV). Hold the music and let seeked read the latest state.
+            const defer = track === music && track.seeking && drift > SEEK_TOLERANCE
+                && (jumped || this.#deferredMusicSeek);
+            if (track === music) this.#deferredMusicSeek = defer;
             // A decoder that was playing when the seek began can resume after
             // seeked, even if pause() was called immediately after setting currentTime.
-            if (!playing) {
+            if (!playing || defer) {
                 this.#attempts.delete(track);
                 if (!track.paused) track.pause();
+                if (defer) return playing && (jumped || !this.#starting);
             }
             let seek = jumped || (!track.seeking && (!playing || starting));
             if (track === movie) {

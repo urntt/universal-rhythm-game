@@ -442,6 +442,111 @@ test("the video follows the corrected stage, music follows the uncorrected trans
     mixer.clear();
 });
 
+function pendingMusic(test) {
+    const mixer = new Mixer(prefs);
+    mixer.clear();
+    music.src = "test";
+    music.duration = 10;
+    music.currentTime = 1;
+    music.seeking = true;
+    test.after(() => {
+        music.seeking = false;
+        mixer.clear();
+    });
+    return mixer;
+}
+
+test("a paused decoder receives only the latest seek after the first one completes", (test) => {
+    const mixer = pendingMusic(test);
+    const paused = { ...frame, playing: false };
+    mixer.sync({ ...paused, position: 3 }, true);
+    mixer.sync({ ...paused, position: 4 }, true);
+    assert.equal(music.currentTime, 1);
+    music.onseeked(); // A stale event while the decoder is still seeking.
+    assert.equal(music.currentTime, 1);
+    music.seeking = false;
+    music.onseeked();
+    assert.equal(music.currentTime, 4);
+    assert.equal(music.paused, true);
+    music.currentTime = 4.03;
+    music.onseeked();
+    assert.equal(music.currentTime, 4.03);
+});
+
+test("returning to the in-flight position cancels an intermediate loop marker", (test) => {
+    const mixer = pendingMusic(test);
+    const paused = { ...frame, playing: false };
+    mixer.sync({ ...paused, position: 3 }, true);
+    assert.equal(music.currentTime, 1);
+    mixer.sync({ ...paused, position: 1, loop: [1, 3] }, true);
+    music.seeking = false;
+    music.onseeked();
+    assert.equal(music.currentTime, 1);
+    assert.equal(music.paused, true);
+});
+
+test("a pending seek holds playback until the chosen position starts advancing", (test) => {
+    const mixer = pendingMusic(test);
+    let now = 0;
+    test.mock.method(performance, "now", () => now);
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    let ready = 0;
+    mixer.onReady = () => { ++ready; };
+    mixer.sync(frame, true, 2);
+    assert.equal(music.paused, true);
+    assert.equal(mixer.starting, true);
+    mixer.sync(frame, false, 2);
+    now = 200;
+    test.mock.timers.tick(now);
+    assert.equal(mixer.time, 2);
+    assert.equal(ready, 0);
+    music.seeking = false;
+    music.onseeked();
+    assert.equal(music.currentTime, frame.position);
+    assert.equal(music.paused, false);
+    music.currentTime += 0.1;
+    now += 60;
+    test.mock.timers.tick(60);
+    assert.equal(ready, 1);
+    assert.equal(mixer.starting, false);
+});
+
+test("replacing a live seek pauses the old request without interrupting the new one", (test) => {
+    const mixer = pendingMusic(test);
+    music.seeking = false;
+    mixer.sync(frame, true);
+    assert.equal(music.paused, false);
+    music.seeking = true;
+    mixer.sync({ ...frame, position: 2 }, true);
+    assert.equal(music.paused, true);
+    music.onpause();
+    mixer.sync({ ...frame, position: 3 }, true);
+    music.seeking = false;
+    music.onseeked();
+    assert.equal(music.currentTime, 3);
+    assert.equal(music.paused, false);
+});
+
+test("a pause or replacement retires deferred music and cannot restart the old song", (test) => {
+    const mixer = pendingMusic(test);
+    for (const replace of [false, true]) {
+        music.seeking = true;
+        mixer.sync(frame, true);
+        if (replace) {
+            mixer.clear();
+            music.src = "replacement";
+            music.duration = 10;
+            music.currentTime = 3;
+        } else {
+            mixer.pause();
+        }
+        music.seeking = false;
+        music.onseeked();
+        assert.equal(music.currentTime, replace ? 3 : 1);
+        assert.equal(music.paused, true);
+    }
+});
+
 test("a forced seek and a loop cannot queue tones from just before A or at B", () => {
     tones.length = 0;
     const mixer = new Mixer(prefs);
