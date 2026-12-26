@@ -24,6 +24,9 @@ export class Player {
     #painter;
     #timer;
     #pendingSync;
+    #pendingSeek;
+    #loopChange;
+    #loopNotice;
     #hasTruncated = false;
     #lastDraw;
     #song = 0;
@@ -113,6 +116,10 @@ export class Player {
             this.source = source;
             this.chartOffsetMs = undefined;
             this.#hasTruncated = false;
+            this.#pendingSeek = undefined;
+            this.#loopChange = undefined;
+            this.#loopNotice?.();
+            this.#loopNotice = undefined;
             this.timeline.set(info);
             await this.mixer.load(info, media, (duration) => {
                 if (generation === this.#song) this.control("audio", duration).catch(report);
@@ -273,19 +280,22 @@ export class Player {
 
     async control(command, a = 0, b = 0) {
         if (!this.info) return;
-        const moving = ["seek", "seconds", "beats", "measures", "frames", "pause", "play", "rate", "loop", "clearLoop"];
+        const loop = ["loop", "beginLoop", "clearLoop"].includes(command);
+        const transport = command === "play" || command === "pause";
+        const moving = loop || transport
+            || ["seek", "seconds", "beats", "measures", "frames", "rate"].includes(command);
         // Pause must also supersede a pending play (or seek) before the worker has replied.
         // Keep the token after settlement so even an out-of-order reply stays obsolete.
-        const transport = command === "play" || command === "pause";
         if (transport) this.#intent = { pending: command === "play" };
         const intent = this.#intent;
         const generation = this.#song;
         const wake = command === "state" ? this.#pendingSync : undefined;
         if (!wake) this.#cancelPendingSync();
-        ++this.#revision;
+        const revision = ++this.#revision;
+        if (command === "seek") this.#pendingSeek = { revision, at: a };
         let now, state, videoAt;
         try {
-            if (moving.includes(command)) this.mixer.cancel();
+            if (moving) this.mixer.cancel();
             if (command === "play") this.mixer.unlock();
             if (command === "pause") this.mixer.pause();
             now = this.mixer.time;
@@ -293,22 +303,62 @@ export class Player {
             state = await this.#client.call("control", { command, now, a, b, offset: this.#offset() });
         } finally {
             if (transport) intent.pending = undefined;
+            if (this.#pendingSeek?.revision === revision) this.#pendingSeek = undefined;
         }
         if (generation !== this.#song || intent !== this.#intent || (wake && wake !== this.#pendingSync)) return;
         this.state = { ...state, at: state.position };
         if (command === "auto") this.mixer.cancel();
-        this.mixer.sync(state, moving.includes(command), now, videoAt);
+        this.mixer.sync(state, moving, now, videoAt);
         this.mixer.cues(this.state, this.info.sounds, this.mixer.elapsed);
         if (!this.#busy) {
+            // The next draw can arrive much later. Do not leave the slider at B
+            // after returning to A or overwrite a newer keyboard or pointer seek.
+            if (moving && revision === this.#revision && !this.timeline.dragging) {
+                this.timeline.render(this.state, false);
+            }
             if (command === "play" || command === "pause") logEvent(command);
             else if (command === "rate") logEvent("speed");
-            else if (command === "loop" || command === "clearLoop") logEvent("loop");
-            else if (moving.includes(command)) logEvent("seek");
+            else if (loop) logEvent("loop");
+            else if (moving) logEvent("seek");
         }
         this.controls();
         this.invalidate();
         this.#watchClock(state, now);
         return state;
+    }
+
+    async toggleLoop() {
+        // The thumb moves before the worker confirms the new song position.
+        const at = this.#pendingSeek?.at ?? this.state.at;
+        // A third press can arrive before the worker acknowledges B. Use the
+        // last requested state, without deferring any command past newer input.
+        const active = this.#loopChange?.enabled ?? Boolean(this.state.loop);
+        const first = this.timeline.pending;
+        this.timeline.pending = undefined;
+        if (!active && first == null) {
+            this.timeline.pending = at;
+            this.#loopNotice = notice(t("已设置 A，再按一次设置 B", "A set. Press again to set B."));
+        } else if (!active && Math.abs(at - first) < this.info.bookmarkTolerance) {
+            this.#loopNotice = notice(t("已取消设置 A", "A cleared"));
+        } else {
+            const prompt = this.#loopNotice;
+            prompt?.();
+            const change = this.#loopChange = { enabled: !active };
+            try {
+                const result = active ? await this.control("clearLoop") : await this.control("beginLoop", first, at);
+                if (result && this.#loopChange === change && this.#loopNotice === prompt) {
+                    this.#loopNotice = notice(active ? t("已关闭循环", "Loop cleared") : t("已开启循环", "Loop enabled"));
+                }
+            } catch (error) {
+                if (this.#loopChange === change && this.#loopNotice === prompt) this.timeline.pending = first;
+                throw error;
+            } finally {
+                if (this.#loopChange === change) this.#loopChange = undefined;
+            }
+            return;
+        }
+        this.controls();
+        this.invalidate();
     }
 
     async toggle() {

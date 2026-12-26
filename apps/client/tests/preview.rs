@@ -181,6 +181,25 @@ fn unary_adx_maps_only_the_selected_difficulty_and_keeps_its_source() -> Result 
 }
 
 #[test]
+fn marking_a_loop_cues_its_earlier_endpoint_without_starting_or_stopping_playback() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    player.begin_loop(1.0, 1.0, 0.5)?;
+    assert!(!player.is_playing(1.0));
+    assert_eq!(player.transport().position(3.0).position, 0.5);
+    player.play(3.0);
+    player.begin_loop(3.25, 0.25, 0.75)?;
+    assert!(player.is_playing(3.25));
+    assert_eq!(player.transport().position(3.25).position, 0.25);
+    let expected = player.transport().position(3.875);
+    assert_eq!((expected.position, expected.laps), (0.375, 1));
+    for (a, b) in [(0.5, 0.5), (f64::NAN, 1.0), (0.0, f64::INFINITY)] {
+        assert!(player.begin_loop(3.5, a, b).is_err());
+        assert_eq!(player.transport().position(3.875), expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn seeking_into_a_slide_matches_continuous_play_and_looping() -> Result {
     let mut player = Player::read(SLIDE, None, None)?;
     player.play(0.0);

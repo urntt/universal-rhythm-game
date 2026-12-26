@@ -14,6 +14,7 @@
 - [D506](decisions/501-600.md#d506) 增加桌面界面线程 CPU 时间和异步 GPU 绘制查询。按最近一秒平均线程时间，绘制时间单列最近返回的抽样帧。OpenGL 仍使用提交前耗时。
 - [D507](decisions/501-600.md#d507) 单列网页 Worker 帧准备耗时和支持 WebGL 计时扩展时的 GPU 盘面耗时。两者计时范围均与桌面端不同。
 - [原谱与成品](development/m3-review.md#嵌入原谱的成品回读)按 [D508](decisions/501-600.md#d508) 在两端分别显示恢复成功、原谱不匹配、损坏或缺失。修复网页切换输入格式仍恢复原谱的问题。17 组成品分别以两种方式读取，34 份摘要与 CLI 一致。
+- [循环连续操作](development/m3-review.md#循环连续操作)按 [D509](decisions/501-600.md#d509) 把设区间与定位合并为一次，解决网页迟到的定位覆盖新输入、换难度后跳到旧起点和提示残留的问题。
 - [网页播放时钟](development/m3-review.md#网页播放时钟)按 [D494](decisions/401-500.md#d494) 在音乐前进时逐渐校正宿主时间。Chromium 软件绘制整曲重新定位从 5 次减少到 0 次。保留停滞和跨圈保护。
 - [M3 验收记录](development/m3-review.md)按范围记录测试结果和待验证环境。已接入独立音符流速、圆环路径索引及下落式画布筛选，附《Unary》帧数据基准测试。 圆环转下落式时按递增 ID 查找 Flick 目标，用区间最小值查找首个空闲的辅助判定线组。见[Flick 和演出判定线](development/m3-review.md#flick-和演出判定线)。
 - 两端共用 `urg_client::stage::Stage` 和 `urg_renderer::batch::Batch` 输出绘制实例，包含扇形分支、滑条星星、Hold、打击特效和模拟轨迹。已验证绘制列表的定位一致性。CI 已覆盖九项兼容目标和两种 URC 的[原生与网页绘制对照](development/m3-review.md#原生与网页绘制对照)，已修复箭头恰在折线顶点时的方向分歧，以及 Advanced 和 Expert 的直径滑条落在判定区边界时 Drag 时间相差一格的问题。
@@ -162,7 +163,7 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对 M3 的循环操作和长时间播放。** 已在 Chromium 复现设置 B 点后立即定位或换难度，迟到的定位把时间拉回原来的 A 点。下一步把设置区间与跳至起点合并为一次操作，补上连续按键、换谱与提示清理的回归测试。继续对照两端监视器开销及长时间循环、换视图、定位后的内存和播放状态。
+**继续在 `feat/player` 核对 M3 的长时间播放与绘制开销。** 按相同参数对照两端监视器开销，检查长时间循环、换视图、定位后的内存和播放状态。对比桌面圆环和下落视图的绘制成本，分别记录软件设备和真机结果。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
@@ -178,7 +179,7 @@
 
 `3021d1a` 的[音频监视器检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51936455957)六项通过，包含三种桌面系统、三种浏览器和 Linux 虚拟音频。`48d3d11` 的[欠载分项检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51937791878)六项均通过。 `a8c71a0` 的[资源监视器检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51940876284)六项通过，含 macOS 和三种浏览器。
 
-`b8901cf` 的[桌面计时检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51942757559)五项通过，macOS 首次因 arm64 运行器容量不足取消。单独重跑后，Clippy 报告测试方法 `Screen::timing_active` 在 macOS 没有调用者。现已与使用它的隐藏窗口测试一样仅在 Windows 和 Linux 测试时编译，保留 macOS 正式计时路径。 已推送修复 `b96cd32`，跟进[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51945817104)中的 macOS 结果。
+`b8901cf` 的[桌面计时检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51942757559)五项通过，macOS 首次因 arm64 运行器容量不足取消。单独重跑后，Clippy 报告测试方法 `Screen::timing_active` 在 macOS 没有调用者。现已与使用它的隐藏窗口测试一样仅在 Windows 和 Linux 测试时编译，保留 macOS 正式计时路径。修复 `b96cd32` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51945817104)六项通过，包含 macOS 的 Clippy 和测试。 `712e3d4` 的[网页计时检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51947052603)六项首次运行均通过，含三种浏览器的离线检查。
 
 ### 其他跟进事项
 

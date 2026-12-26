@@ -1025,13 +1025,14 @@ impl Model {
                 if player.transport().loop_range().is_some() {
                     player.seek(at, position)?;
                     player.set_loop(at, None)?;
+                    self.tell(self.t("已关闭循环", "Loop cleared"));
                 } else if let Some(first) = song.pending_loop.take() {
                     if (first - position).abs() < SAME_BOOKMARK {
+                        self.tell(self.t("已取消设置 A", "A cleared"));
                         return Ok(());
                     }
-                    let a = first.min(position);
-                    player.set_loop(at, Some((a, first.max(position))))?;
-                    player.seek(at, a)?;
+                    player.begin_loop(at, first, position)?;
+                    self.tell(self.t("已开启循环", "Loop enabled"));
                 } else {
                     song.pending_loop = Some(position);
                     self.tell(self.t("已设 A 点，再按 L 设置 B 点", "A set. Press L again to set B."));
@@ -1373,6 +1374,31 @@ mod tests {
         assert_eq!(model.notice, notice);
         assert!(model.artwork.sample.is_none());
         assert!(!model.artwork.busy());
+        Ok(())
+    }
+
+    #[test]
+    fn a_loop_press_replaces_the_prompt_when_finishing_or_cancelling_a_pair() -> Result<()> {
+        let mut model = Model::new(&Options::try_parse_from([
+            "urg-player",
+            "--demo",
+            "adx",
+            "--language",
+            "en",
+        ])?)?;
+        for (at, message) in [
+            (3.0, "A set. Press L again to set B."),
+            (3.0, "A cleared"),
+            (3.0, "A set. Press L again to set B."),
+            (2.0, "Loop enabled"),
+            (2.25, "Loop cleared"),
+        ] {
+            model.song.as_mut().context("demo")?.player.seek(0.0, at)?;
+            model.apply(Action::Loop, false, None)?;
+            assert_eq!(model.notice.as_ref().context("loop message")?.0, message);
+            let player = &model.song.as_ref().context("demo")?.player;
+            assert_eq!(player.transport().loop_range().is_some(), message == "Loop enabled");
+        }
         Ok(())
     }
 

@@ -396,6 +396,17 @@ def touch(page: Page, chromium: bool):
     print("Verified touch, switching views, rotation, zoom, pointer capture and keyboard seeking.")
 
 
+def seek_music(page: Page, at: float):
+    page.locator("#seek").evaluate("""(node, at) => {
+        node.valueAsNumber = at;
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+    }""", at)
+    page.wait_for_function("""at => {
+        const track = document.getElementById("music");
+        return !track.seeking && Math.abs(track.currentTime - at) < 0.01;
+    }""", arg=at)
+
+
 def difficulties(page: Page):
     # A new object URL or emptied event would discard a loaded decoder on every change.
     page.evaluate("""() => {
@@ -409,8 +420,21 @@ def difficulties(page: Page):
     assets = [music.get_attribute("src"), artwork.get_attribute("src")]
     assert all(assets)
     for key in ["basic", "advanced", "expert", "master", "remaster"]:
-        chart.select_option(value=key)
+        if key == "advanced":
+            # Change the difficulty before the worker can reply to B. A deferred
+            # seek to A would run on the new chart and move it away from the start.
+            seek_music(page, 68.25)
+            page.locator("#loop").tap()
+            seek_music(page, 69.75)
+            chart.evaluate("""(node, id) => {
+                document.getElementById("loop").click();
+                node.value = id;
+                node.dispatchEvent(new Event("change", { bubbles: true }));
+            }""", key)
+        else:
+            chart.select_option(value=key)
         preview(page, "ring")
+        expect(page.locator("#loop")).to_have_attribute("aria-pressed", "false")
         expect(chart).to_have_value(key)
         page.wait_for_function("""() => {
             const music = document.getElementById("music");
@@ -604,17 +628,20 @@ def reopen(page: Page, local: Path):
 def loop_without_frames(page: Page):
     # Keep the document visible and the main thread responsive. Only withhold the
     # page's animation callbacks, so a media element can still advance on its own.
-    for at in [68.25, 69.75]:
-        page.locator("#seek").evaluate("""(node, at) => {
+    # Mark both endpoints before either seek has come back from the worker.
+    page.locator("#seek").evaluate("""node => {
+        for (const at of [68.25, 69.75]) {
             node.valueAsNumber = at;
             node.dispatchEvent(new Event("input", { bubbles: true }));
-        }""", at)
-        page.wait_for_function("""at => {
-            const track = document.getElementById("music");
-            return !track.seeking && Math.abs(track.currentTime - at) < 0.01;
-        }""", arg=at)
-        page.locator("#loop").tap()
-    page.wait_for_function("() => Math.abs(document.getElementById('music').currentTime - 68.25) < 0.01")
+            document.getElementById("loop").click();
+        }
+    }""")
+    expect(page.locator("#notice")).to_have_text("Loop enabled")
+    expect(page.locator("#seek")).to_have_value("68.25")
+    page.wait_for_function("""() => {
+        const track = document.getElementById("music");
+        return !track.seeking && Math.abs(track.currentTime - 68.25) < 0.01;
+    }""")
     page.locator("#rate").select_option(value="1.5")
     page.wait_for_function("() => document.getElementById('music').playbackRate === 1.5")
     page.locator("#play").focus()

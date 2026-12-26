@@ -311,25 +311,7 @@ export function playbackControls(player, library) {
     unit.onchange = () => { prefs.unit = unit.value; save(prefs); };
     const step = (direction, which = unit.value) => player.control(which, direction, 60);
     const fromStart = () => player.control("seek", player.info.start);
-    const loop = async () => {
-        const at = player.state.at;
-        if (player.state.loop) {
-            await player.control("clearLoop");
-            notice(t("已关闭循环", "Loop cleared"));
-        } else if (timeline.pending == null) {
-            timeline.pending = at;
-            notice(t("已设置 A，再按一次设置 B", "A set. Press again to set B."));
-        } else if (Math.abs(at - timeline.pending) < 0.001) {
-            timeline.pending = undefined;
-            notice(t("已取消设置 A", "A cleared"));
-        } else {
-            await player.control("loop", Math.min(at, timeline.pending), Math.max(at, timeline.pending));
-            await player.control("seek", Math.min(at, timeline.pending));
-            timeline.pending = undefined;
-        }
-        player.controls();
-        player.invalidate();
-    };
+    const loop = () => player.toggleLoop();
     const bookmark = async (at = player.state.at) => {
         const added = await library.mark(player, at);
         player.invalidate();

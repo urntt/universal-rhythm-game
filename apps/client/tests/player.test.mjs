@@ -13,10 +13,11 @@ function pendingPlayer(test) {
         test.mock.method(Player.prototype, method, () => {});
     }
     const calls = [];
-    test.mock.method(Client.prototype, "call", (_, { command, now, offset }) =>
-        new Promise((resolve, reject) => calls.push({ command, now, offset, resolve, reject })));
+    test.mock.method(Client.prototype, "call", (_, { command, now, offset, a, b }) =>
+        new Promise((resolve, reject) => calls.push({ command, now, offset, a, b, resolve, reject })));
     const player = new Player(prefs);
-    player.info = { sounds: [] };
+    player.info = { sounds: [], bookmarkTolerance: 0.001 };
+    test.mock.method(player.timeline, "render", () => {});
     player.mixer.clear();
     music.src = "test";
     music.duration = 10;
@@ -40,6 +41,97 @@ function timedPlayer(test, muted = true) {
     };
     return { ...pending, tick };
 }
+
+test("completing a loop cannot send a late seek after the next input", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    player.state = { ...frame, at: 5, playing: false };
+    await player.toggleLoop();
+    assert.equal(player.timeline.pending, 5);
+    player.state.at = 3;
+    const mark = player.toggleLoop();
+    const seek = player.control("seek", 4.5);
+    assert.deepEqual(calls.map(({ command, a, b }) => [command, a, b]), [["beginLoop", 5, 3], ["seek", 4.5, 0]]);
+    const loop = { ...frame, playing: false, loop: [3, 5], position: 3, visual: 3 };
+    calls[0].resolve(loop);
+    calls[1].resolve({ ...loop, position: 4.5, visual: 4.5 });
+    await Promise.all([mark, seek]);
+    assert.equal(calls.length, 2);
+    assert.equal(player.timeline.pending, undefined);
+    assert.equal(player.state.at, 4.5);
+    const draws = player.timeline.render.mock.calls;
+    assert.deepEqual(draws.map(({ arguments: [state, visible] }) => [state.at, visible]), [[4.5, false]]);
+    assert.equal(elements.notice.textContent, "Loop enabled");
+});
+
+test("loop markers use the latest slider input while the worker is still seeking", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    const paused = { ...frame, playing: false, at: 0, position: 0, visual: 0 };
+    player.state = paused;
+    const a = player.control("seek", 2);
+    await player.toggleLoop();
+    const b = player.control("seek", 5);
+    calls[0].resolve({ ...paused, position: 2, visual: 2 });
+    await a;
+    const mark = player.toggleLoop();
+    assert.deepEqual(calls.map(({ command, a, b }) => [command, a, b]), [
+        ["seek", 2, 0], ["seek", 5, 0], ["beginLoop", 2, 5],
+    ]);
+    calls[1].resolve({ ...paused, position: 5, visual: 5 });
+    calls[2].resolve({ ...paused, position: 2, visual: 2, loop: [2, 5] });
+    await Promise.all([b, mark]);
+    assert.equal(player.state.at, 2);
+    assert.equal(player.timeline.pending, undefined);
+});
+
+test("a failed seek cannot change where the next loop begins", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    player.state = { ...frame, playing: false, at: 1 };
+    const seek = player.control("seek", 5);
+    calls[0].reject(Error("seek failed"));
+    await assert.rejects(seek, /seek failed/);
+    await player.toggleLoop();
+    assert.equal(player.timeline.pending, 1);
+});
+
+test("a failed loop can be retried without marking A again", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    player.state = { ...frame, at: 2, playing: false };
+    await player.toggleLoop();
+    player.state.at = 5;
+    const mark = player.toggleLoop();
+    calls[0].reject(Error("rejected interval"));
+    await assert.rejects(mark, /rejected interval/);
+    assert.equal(player.timeline.pending, 2);
+    const retry = player.toggleLoop();
+    assert.equal(calls[1].command, "beginLoop");
+    calls[1].resolve({ ...frame, playing: false, loop: [2, 5], position: 2, visual: 2 });
+    await retry;
+    assert.equal(player.timeline.pending, undefined);
+    assert.deepEqual(player.timeline.render.mock.calls.map((call) => call.arguments[0].at), [2]);
+});
+
+test("rapid loop presses can clear an unacknowledged loop without losing the next A", async (test) => {
+    const { player, calls } = timedPlayer(test);
+    player.state = { ...frame, at: 1, playing: false };
+    await player.toggleLoop();
+    player.state.at = 2;
+    const mark = player.toggleLoop();
+    const clear = player.toggleLoop();
+    player.state.at = 3;
+    await player.toggleLoop();
+    assert.deepEqual(calls.map((call) => call.command), ["beginLoop", "clearLoop"]);
+    const paused = { ...frame, playing: false, position: 1, visual: 1 };
+    calls[0].resolve({ ...paused, loop: [1, 2] });
+    calls[1].resolve(paused);
+    await Promise.all([mark, clear]);
+    assert.equal(player.timeline.pending, 3);
+    assert.equal(elements.notice.textContent, "A set. Press again to set B.");
+    player.state.at = 3.0005;
+    await player.toggleLoop();
+    assert.equal(elements.notice.textContent, "A cleared");
+    assert.equal(player.timeline.pending, undefined);
+    assert.equal(calls.length, 2);
+});
 
 test("the controller samples video before waiting for the matching worker reply", async (test) => {
     const { player, calls, tick } = timedPlayer(test);

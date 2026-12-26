@@ -381,6 +381,22 @@ impl Player {
         self.transport.set_loop(now, range)
     }
 
+    /// Set a loop from two markers in either order and cue its earlier endpoint at the same instant.
+    /// Playback stays paused if the user was inspecting the chart.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::set_loop`] without changing the current loop or position.
+    pub fn begin_loop(&mut self, now: f64, first: f64, second: f64) -> Result<(), PlaybackError> {
+        let (start, end) = if first > second {
+            (second, first)
+        } else {
+            (first, second)
+        };
+        self.set_loop(now, Some((start, end)))?;
+        self.seek(now, start)
+    }
+
     /// Whether to simulate perfect play and display its score and effects.
     pub fn is_auto(&self) -> bool {
         self.preview.is_auto

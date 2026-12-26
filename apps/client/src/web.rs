@@ -193,6 +193,7 @@ impl WebPlayer {
             "effects" => self.layers.effects = a != 0.0,
             "contacts" => self.layers.contacts = a != 0.0,
             "loop" => player.set_loop(now, Some((a, b))).map_err(error)?,
+            "beginLoop" => player.begin_loop(now, a, b).map_err(error)?,
             "clearLoop" => player.set_loop(now, None).map_err(error)?,
             "seconds" | "beats" | "measures" | "frames" => {
                 let unit = match command {

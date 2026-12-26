@@ -106,6 +106,12 @@ async function exercise(offline = false) {
         assert.ok(Math.abs(same.hud.visualWait - 0.08) < 1e-9);
         assert.ok(same.hud.visualEnd < 5.5 && same.hud.visualEnd > 5.499);
         assert.equal(same.hud.resync, false);
+        const back = await call("control", { command: "beginLoop", a: 6.75, b: 6.25, now: 5.6 });
+        assert.deepEqual(back.loop, [6.25, 6.75]);
+        assert.equal(back.position, 6.25);
+        assert.equal(back.playing, true);
+        const moved = await call("control", { command: "seek", a: 6.5, now: 5.6 });
+        assert.equal(moved.position, 6.5);
         const converted = await call("layout", { field: "lines", settings: { strategy: "presentation" } });
         assert.equal(converted.info.sounds.length, 1770);
         const reusable = info.media;
