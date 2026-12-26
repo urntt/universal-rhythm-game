@@ -102,6 +102,31 @@ async function backupChecks(library, saved, id) {
         const stored = (await db.settings()).data;
         check(applied.prefs.calibrationTarget === "wired" && stored.wiredOffset === 0 && stored.bluetoothOffset === -75,
             "Preference restore keeps the local output selection and explicit zero");
+        const file = saved.package.files[0];
+        const previous = await db.object(file.hash);
+        const expected = await original(file);
+        const corrupt = { blob: new Blob([new Uint8Array(file.bytes)]) };
+        check(await db.publish(file.hash, corrupt, previous), "Simulate damage under an existing managed entry");
+        await flow.load(library);
+        const incomplete = await flow.inspect([full, increment]);
+        check(incomplete.damaged === 1, "Inspect identifies a damaged local copy");
+        check((await flow.preview(index)).missing === 1, "An existing record alone does not supply its original");
+        await retain(file, expected);
+        await rejects(() => flow.restore(index, report), "A repaired original invalidates a missing-file preview");
+        const repaired = await db.object(file.hash);
+        check(await db.publish(file.hash, corrupt, repaired), "Simulate renewed damage on the same card");
+        await flow.load(library);
+        await flow.inspect([increment, full]);
+        check((await flow.preview(index)).missing === 1, "Fresh preview checks the repaired file again");
+        check((await flow.restore(index, report)).missing === 1, "Index-only restore still needs originals");
+        const find = async () => (await db.snapshot()).entries.find((e) => e.card.id === saved.card.id);
+        check(!(await find()).managed, "The damaged package can be reselected after index-only restore");
+        await flow.load(library);
+        await flow.inspect([full, increment]);
+        check((await flow.preview(all)).missing === 0, "Verified backup files can complete the same package");
+        await flow.restore(all, report);
+        check((await find()).managed, "A complete restore makes the package available again");
+        check((await original(file)).every((v, i) => v === expected[i]), "Restoring originals repairs the local copy");
         await db.saveSettings({}, { calibrationTarget: "global" });
     } finally {
         flow.close();

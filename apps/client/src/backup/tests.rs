@@ -102,6 +102,37 @@ fn a_full_backup_round_trips_and_deduplicates_files_across_cards() {
 }
 
 #[test]
+fn missing_counts_use_verified_files_even_for_packages_already_managed_locally() {
+    let entries = [entry("one.txt"), entry("two.txt")];
+    let data = full(&entries);
+    let files = open(&data).snapshot(FILES_ONLY).unwrap().originals;
+    assert_eq!(files.len(), 2);
+    let restored = merge(&entries, &entries, &files[..1]).unwrap();
+    assert_eq!(restored.matched, 2);
+    assert_eq!(restored.missing, 2);
+    let mut expected = entries.clone();
+    expected[0].managed = false;
+    assert_eq!(merge(&entries, &entries[..1], &[]).unwrap().entries, expected);
+    expected[1].managed = false;
+    assert_eq!(restored.entries, expected);
+    assert_eq!(merge(&restored.entries, &[], &files).unwrap().entries, entries);
+    assert_eq!(merge(&entries, &entries, &files).unwrap().missing, 0);
+    assert_eq!(merge(&entries, &[], &[]).unwrap().missing, 0);
+
+    let mut preview = entries[0].clone();
+    preview.managed = false;
+    let unverified = merge(&entries, &[preview], &[]).unwrap();
+    assert_eq!(unverified.missing, 0);
+    assert_eq!(unverified.entries, entries);
+    let mut inconsistent = files;
+    inconsistent[0].bytes += 1;
+    assert!(matches!(
+        merge(&entries, &entries, &inconsistent),
+        Err(Error::Integrity)
+    ));
+}
+
+#[test]
 fn index_only_archive_excludes_originals_and_files_only_reconnects_them() {
     let entries = [entry("song.txt")];
     let data = write(Export::plan(1, INDEX_ONLY, None, &entries, &[]).unwrap());

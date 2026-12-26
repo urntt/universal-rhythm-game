@@ -26,8 +26,9 @@ pub struct Merge {
 /// Combine the selected backup index with the current local index. Keep existing card metadata, visits,
 /// selected difficulties and non-empty bookmark labels on conflicts. Fill unnamed positions from the backup.
 /// Favorites and distinct positions are combined. Keep each local visual correction, filling only absent ones.
-/// Only keep an incoming managed flag if all required originals have been supplied. Passing no imported
-/// entries also works for a charts-only restore that reconnects previously restored index records.
+/// Include verified local files for incoming managed packages in `originals`, along with any files being
+/// restored. A matching entry with an incomplete inventory must ask for the missing files again. Passing
+/// no imported entries also works for a charts-only restore that reconnects previously restored records.
 ///
 /// # Errors
 ///
@@ -85,7 +86,10 @@ pub fn merge(local: &[Entry], incoming: &[Entry], originals: &[Original]) -> Res
         .map(|entry| &entry.card.id)
         .collect();
     for entry in &mut entries {
-        if !entry.managed {
+        // The local index can outlive a file. Hosts check the local copies named by incoming managed
+        // entries. We have no such inventory for unrelated or preview-only entries.
+        let verify = requested.contains(&entry.card.id);
+        if !entry.managed || verify {
             let mut complete = true;
             for file in &entry.package.files {
                 match retained.get(&file.hash) {
@@ -95,7 +99,7 @@ pub fn merge(local: &[Entry], incoming: &[Entry], originals: &[Original]) -> Res
                 }
             }
             entry.managed = complete;
-            if !complete && requested.contains(&entry.card.id) {
+            if !complete && verify {
                 missing += 1;
             }
         }

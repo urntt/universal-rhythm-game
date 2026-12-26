@@ -1,4 +1,4 @@
-"""Exercise a clean install, emulated touch and a cold offline restart in a real browser engine."""
+"""Exercise storage migration, a clean install, emulated touch and a cold restart in a real browser."""
 
 import argparse
 import json
@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 from playwright.sync_api import Page, expect, sync_playwright
 
-from storage_server import Handler, loopback, video_case
+from storage_server import Handler, loopback, storage_case, video_case
 
 SAMPLES = Path(__file__).resolve().parents[3] / "tests" / "samples"
 
@@ -1044,6 +1044,15 @@ def missing_shell(page: Page):
     print("Verified recovery instructions with a missing module and a missing start page.")
 
 
+def storage(page: Page, url: str):
+    page.goto(url + "/player/storage.html")
+    page.locator("#run").click()
+    result = page.locator("#result")
+    expect(result).to_contain_text(re.compile(r"^(Failed:|All )"), timeout=120000)
+    assert result.inner_text() == "All browser storage tests passed.", result.inner_text()
+    print(f"Verified {page.locator('#results li').count()} browser storage checks including migration and restore.")
+
+
 def video(page: Page, url: str):
     page.goto(url + "/player/video.html")
     button(page, "Test video").tap()
@@ -1065,11 +1074,11 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
         www = root / "www"
         shutil.copytree(site, www / "player")
 
-        def launch():
+        def launch(profile="profile"):
             # Use only this test's throwaway profile. No browser, site or account setup is shared.
             flags = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
             context = getattr(driver, engine).launch_persistent_context(
-                root / "profile", executable_path=executable, headless=True, locale="en-US", has_touch=True,
+                root / profile, executable_path=executable, headless=True, locale="en-US", has_touch=True,
                 is_mobile=engine != "firefox", viewport={"width": 390, "height": 844}, device_scale_factor=2,
                 args=flags if chromium else [],
             )
@@ -1084,6 +1093,10 @@ def check(site: Path, engine: str, executable: str | None, video_only: bool = Fa
             assert not errors, errors
             return
 
+        # The legacy database and synthetic damaged files must never reach the offline restart profile.
+        storage_case(www / "player")
+        with loopback(www, NoStore) as origin, launch("storage") as context:
+            storage(context.pages[0], origin)
         with loopback(www, NoStore) as origin, launch() as context:
             url = origin + "/player/"
             download(context.pages[0], url, chromium)

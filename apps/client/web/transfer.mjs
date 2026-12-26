@@ -21,6 +21,7 @@ function inventory(entries) {
 export class Transfer {
     #client = new Client();
     #local;
+    #candidates = [];
     #retained = [];
     #closed = false;
     #latest;
@@ -47,6 +48,7 @@ export class Transfer {
         const { depth, available: categories, candidates } = await this.#run("inspect", { files });
         let damaged = 0;
         this.#retained = await available(candidates, () => ++damaged);
+        this.#candidates = candidates;
         return { depth, categories, damaged };
     }
 
@@ -82,8 +84,13 @@ export class Transfer {
             throw Error(t("请选择要恢复的内容并重新预览", "Select data and preview again."));
         }
         const data = await this.#run("restore", { selected });
-        if (selected.library && (await available(this.#retained)).length !== this.#retained.length) {
-            throw Error(t("原件已变动，请重新读取备份", "Originals changed. Inspect the backup again."));
+        if (selected.library) {
+            // A repaired file can invalidate a missing-file preview just as a lost one can.
+            const current = await available(this.#candidates);
+            if (current.length !== this.#retained.length ||
+                current.some((file, i) => file.hash !== this.#retained[i].hash)) {
+                throw Error(t("原件已变动，请重新读取备份", "Originals changed. Inspect the backup again."));
+            }
         }
         let completed = 0;
         for (const file of data.originals) {

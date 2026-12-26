@@ -61,6 +61,27 @@ fn bytes(objects: &[Original]) -> Result<u64> {
     })
 }
 
+// An originals-only restore may install files without their index. Check only referenced digests.
+fn retained(snapshot: &Snapshot, store: &Store) -> Result<Vec<Original>> {
+    let mut candidates = BTreeMap::new();
+    for entry in snapshot.entries.iter().flatten().filter(|entry| entry.managed) {
+        for file in &entry.package.files {
+            candidates.insert(&file.hash, file.bytes);
+        }
+    }
+    let mut retained = Vec::new();
+    for (hash, bytes) in candidates {
+        let object = Original {
+            hash: hash.clone(),
+            bytes,
+        };
+        if store.available(&object)? {
+            retained.push(object);
+        }
+    }
+    Ok(retained)
+}
+
 impl Review {
     pub fn inspect(paths: Vec<PathBuf>, store: &Store, current: Settings) -> Result<Self> {
         let mut chain = open(&paths)?;
@@ -71,27 +92,7 @@ impl Review {
         } else {
             Vec::new()
         };
-        // A previous charts-only restore might have installed originals before their index was available.
-        // Check only referenced content digests. Never enumerate unrelated files.
-        let mut candidates = BTreeMap::new();
-        for entry in snapshot
-            .entries
-            .as_deref()
-            .unwrap_or_default()
-            .iter()
-            .filter(|entry| entry.managed)
-        {
-            for file in &entry.package.files {
-                candidates.insert(file.hash.clone(), file.bytes);
-            }
-        }
-        let mut retained = Vec::new();
-        for (hash, bytes) in candidates {
-            let object = Original { hash, bytes };
-            if store.available(&object)? {
-                retained.push(object);
-            }
-        }
+        let retained = retained(&snapshot, store)?;
         let mut review = Self {
             paths,
             manifests: chain.manifests().to_vec(),
@@ -184,9 +185,10 @@ impl Review {
             let candidate = self.candidate(selected)?;
             let mut staged = Vec::new();
             if selected.library {
-                for object in &self.retained {
-                    ensure!(store.available(object)?, "an original disappeared since preview");
-                }
+                ensure!(
+                    retained(&snapshot, store)? == self.retained,
+                    "originals changed since preview"
+                );
             }
             // Do not publish any of the staged files until every selected content digest has matched.
             for object in &snapshot.originals {

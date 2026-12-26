@@ -177,6 +177,56 @@ fn restoring_library_and_originals_in_either_order_reconnects_verified_files() -
 }
 
 #[test]
+fn an_existing_index_cannot_prove_that_originals_are_still_present() -> Result<()> {
+    let root = tempdir()?;
+    let (mut model, zip) = full(root.path())?;
+    let store = model.library.backend().context("store")?;
+    let entries = store.load()?;
+    let file = &entries[0].package.files[0];
+    let path = root.path().join("from/originals").join(&file.hash);
+    std::fs::remove_file(&path)?;
+    run(&mut model, Task::Inspect, &[&zip])?;
+    assert_eq!(model.backups.summary.missing, 0);
+    command(&mut model, Command::Originals)?;
+    assert_eq!(model.backups.summary.missing, 1);
+    assert_eq!(store.load()?, entries);
+    restore(&mut model)?;
+    assert!(!path.exists());
+    let mut expected = entries.clone();
+    expected[0].managed = false;
+    assert_eq!(store.load()?, expected);
+    run(&mut model, Task::Inspect, &[&zip])?;
+    command(&mut model, Command::Library)?;
+    restore(&mut model)?;
+    assert_eq!(store.load()?, entries);
+    assert_eq!(store.reopen(&entries[0])?.package()?, entries[0].package);
+    Ok(())
+}
+
+#[test]
+fn a_returned_original_invalidates_a_preview_that_would_require_reselection() -> Result<()> {
+    let root = tempdir()?;
+    let (mut model, zip) = full(root.path())?;
+    let store = model.library.backend().context("store")?;
+    let entries = store.load()?;
+    let file = &entries[0].package.files[0];
+    let path = root.path().join("from/originals").join(&file.hash);
+    let saved = std::fs::read(&path)?;
+    std::fs::remove_file(&path)?;
+    run(&mut model, Task::Inspect, &[&zip])?;
+    command(&mut model, Command::Originals)?;
+    assert_eq!(model.backups.summary.missing, 1);
+    command(&mut model, Command::Arm)?;
+    std::fs::write(&path, saved)?;
+    command(&mut model, Command::Apply)?;
+    drain(&mut model);
+    assert!(model.backups.error.is_some());
+    assert_eq!(store.load()?, entries);
+    assert!(store.reopen(&entries[0]).is_ok());
+    Ok(())
+}
+
+#[test]
 fn a_failed_save_keeps_the_previous_archive_and_inspected_chain() -> Result<()> {
     let root = tempdir()?;
     let (mut model, zip) = full(root.path())?;

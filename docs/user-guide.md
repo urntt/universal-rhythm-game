@@ -94,7 +94,7 @@
 1. 在设置页点“备份”或按 `B`，也可用 `--backups` 直接启动。需要可写的数据目录。选择曲库、谱包原件和偏好设置中的一项或多项，点“新建备份”并给 ZIP 选一个新文件名。仅在本机预览过的文件需要自行保管。备份未加密，请妥善保存。
 2. 点“读取备份”，一次选中完整包和该次恢复所需的所有后续增量包，顺序不限。缺包或出现分支时请重新选择同一条链。要继续备份，选择这次有变动的类别，点“保存增量”。增量依赖以前的包，不能单独恢复。需要增加完整包中没有的类别时，请新建完整备份。
 3. 恢复前核对新增和已有谱包数、新增书签和本谱校正数。待补原件按谱包计数，一个谱包可能缺少多个文件。选中原件后还会显示备份中的文件数和总大小。重复谱包会合并收藏和书签，保留本机的访问记录、已选难度和已有标签，同位置的空白标签用备份补齐。本谱校正随曲库恢复，只补入本机尚未设值的难度。设置默认不勾选，勾选后会替换通用偏好和全局偏移，保留本机校正方案及各输出的独立值。点“恢复”后再点“确认恢复”，或按 `Esc` 取消。
-4. 曲库与原件可以分两次恢复。缺少原件时重新选择相同文件，或再从包含原件的备份恢复。文件或曲库在预览后发生变化时请重新读取。若提示曲库已合并但设置未保存，请先处理设置冲突，然后单独恢复设置。
+4. 曲库与原件可以分两次恢复。若备份里记录为已保存的谱包仍缺文件，确认后该条目会显示“需重选文件”，即使它原先已在本机曲库中。可重新选择相同文件，或再从包含原件的备份恢复。文件或曲库在预览后发生变化时请重新读取。若提示曲库已合并但设置未保存，请先处理设置冲突，然后单独恢复设置。
 
 ### 桌面转换页
 
@@ -158,7 +158,7 @@
 1. 打开“设置 → 离线备份”。选择曲库、谱包原件、偏好设置中的一项或多项，点“新建备份”，再点“下载 ZIP”。备份未加密，可在桌面端和网页端互用。只导出已保存的原件。旧版记录无法迁移时，面板会显示未导出的条数，原记录仍留在此浏览器。
 2. 点“读取备份”，一次选中可信的完整 ZIP 和截至目标时刻的全部增量，顺序不限。要继续备份，勾选这次要更新的类别，点“保存增量”，下载并保留所有旧包。增量无法单独恢复。需要加入未包含的类别时，请新建完整备份。
 3. 恢复前核对新谱包、匹配项、新书签、本谱校正和原件数量。相同谱包合并收藏和书签，补齐空白标签，保留本机已有的标签、已选难度和访问记录。本谱校正随曲库恢复，只补入本机尚未设值的难度。偏好设置默认不勾选，勾选后会替换通用偏好和全局偏移，保留本机校正方案及各输出的独立值。点“恢复”，再点“确认恢复”。按 `Esc` 可取消本次确认。
-4. 缺原件时可另行恢复原件。若浏览器提示本机数据已变动，关闭备份页再打开，重新核对后恢复。空间不足或保存失败时，请保留所有 ZIP，检查站点存储和下载位置。“离线使用”缓存的应用和样例需要另行下载。
+4. 即使已有同名同内容的曲库记录，也会核对备份里标为已保存的谱包是否缺件。缺件时，恢复曲库后可重新选择相同文件，或另行恢复原件。若浏览器提示本机数据已变动，关闭备份页再打开，重新核对后恢复。空间不足或保存失败时，请保留所有 ZIP，检查站点存储和下载位置。“离线使用”缓存的应用和样例需要另行下载。
 
 ## 在浏览器中转换谱面
 
@@ -943,7 +943,7 @@ If the main thread panics or a window or rendering failure stops the player, the
 1. In Settings, choose Backups or press `B`. You can also start with `--backups`. Use a writable data folder. Select one or more of Library, Originals and Preferences, then choose Save backup and a new ZIP filename. Keep your own copies of files you only previewed. Store backups securely. They are unencrypted.
 2. Choose Inspect backup and select the full archive and all increments up to the desired point together, in any order. If a link is missing or the history forks, select one complete chain. To continue backing up, select the categories changed on this device and choose Increment. Keep the earlier files. Each increment depends on them. To add a category missing from the full archive, start a new full backup.
 3. Review the new and existing packages, new bookmarks and chart offsets. The missing originals count is per package. One package may need several files. Select Originals to see the number and total size of the files in the backup. For matches, the player combines favorites and bookmarks and keeps local names, visits and difficulty choices. A matching bookmark with a blank label takes the name from the backup. Library restore fills chart offsets only on difficulties with no local value. Preferences start unchecked. Restoring them replaces general preferences and the global offset. The local profile selection and individual output overrides are preserved. Choose Restore, then Confirm restore, or press `Esc` to cancel.
-4. You can restore the index and originals separately. Reselect identical files or restore originals from an archive containing them. Inspect again if the files or library change after preview. If the library merged but settings could not be saved, resolve the conflict first, then restore preferences alone.
+4. You can restore the index and originals separately. If a package recorded as saved in the backup still lacks files, confirming the restore marks it as Reselect, even if the package was already in your library. Select the same files again or restore them from a backup. Inspect again if the files or library change after preview. If the library merged but settings could not be saved, resolve the conflict first, then restore preferences alone.
 
 ### Desktop conversion page
 
@@ -1007,7 +1007,7 @@ The browser tries to save uncaught errors traced to player scripts and worker fa
 1. Open Settings → Offline backups. Choose the library, original files, preferences or any combination. Choose Save backup and then Download ZIP. Desktop and browser players can use each other's unencrypted backups. Only retained originals are included. The panel counts skipped older records. They stay in this browser.
 2. Choose Inspect backup. Select a trusted full ZIP and all increments up to the desired point together, in any order. To continue backing up, select the categories to update, choose Increment and download the result. Keep all earlier archives. An increment cannot restore on its own. Start a new full backup to add a category absent from the chain.
 3. Check new and matching packages, new bookmarks, chart offsets and file counts. Matching packages combine favorites and bookmarks and fill blank labels. Existing names, difficulty choices and visits stay local. Library restore fills chart offsets only on difficulties with no local value. Preferences start unchecked. Restoring them replaces general preferences and the global offset. The local profile selection and individual output overrides are preserved. Choose Restore and then Confirm restore. Press `Esc` to cancel confirmation.
-4. You can restore missing originals separately. If data changed, close and reopen Backups to review the current data. If storage fills up or saving fails, keep every ZIP and check site storage and the download destination. Download the app and sample caches separately under Offline use.
+4. The player checks for missing files even when a saved package in the backup already has a matching library entry. If any are missing after restoring the library, reselect the same files or restore the originals separately. If data changed, close and reopen Backups to review the current data. If storage fills up or saving fails, keep every ZIP and check site storage and the download destination. Download the app and sample caches separately under Offline use.
 
 ## Convert charts in the browser
 

@@ -454,6 +454,16 @@ Firefox 的中位数略晚，第一版没有取整余量时为 9.5 毫秒。WebK
 - [原生测试程序](../../apps/client/examples/backup_cases.rs)和上述 Worker 互相读写文件。Windows 干净副本中，《Unary》ADX 原生完整包 5,188,659 字节。网页追加书签、改变校正并切换设备专有字段后，增量 1,561 字节。原生端验证乱序链与网页独立导出的完整包，核对偏好、书签、指纹和原包字节。
 - [网页备份页](../../apps/client/web/backups.mjs)实测新建备份生成下载链接，倒序选择两份 ZIP，默认不恢复偏好，确认阶段焦点位于取消。按 Esc 退回选择，再勾选偏好恢复。刷新后核对中文、0.75 倍速、1.5 流速、帧步进、收藏和书签。干净副本在 320 × 568 重测，保持偏好未勾选，恢复后保留英文界面。原有 68.25 秒空白书签补上“副歌”，新增 72 秒的 `Bridge`，已有名称优先。尚未验证浏览器下载目录落盘。
 
+### 已有谱包缺件
+
+2026-12-26 在 Debian 13 复现了两类错误。修复见 [D513](../decisions/501-600.md#d513)。
+
+- 先在[共享库](../../apps/client/src/backup/tests.rs)准备两个谱包共用的两份原件，只提供其中一份。本机已有两条托管记录时，旧版报告 0 个缺件谱包，实际为 2 个。保留旧托管标记还会让曲库尝试直接打开缺件谱包。现在仅对备份中标为已托管的谱包核对本机和本次恢复的文件，未涉及的托管条目与临时记录不会失去本机副本。
+- [桌面端](../../apps/client/src/desktop/backups/tests.rs)收藏谱包再移走原件。用[网页 Worker](../../apps/client/tests/worker.mjs)读取同一张卡的完整包与增量，本机核验结果为空。两端仅选曲库时，原来都报告 0，现为 1。确认后保留收藏和书签，可重选文件。重新选中备份原件后缺件数归零，桌面端仅补原件即可重开。
+- 预览后把缺少的文件放回原处，旧实现仍按之前的缺件结果提交。桌面 SQLite 与网页存储分别复现。现复核备份中托管条目涉及的本机文件，完整清单有变化就要求重新读取。网页端另测同一条目损坏、修复、再次损坏、恢复索引、最后从备份修复并逐字节核对。
+- [浏览器检查](../../apps/client/tests/browser_check.py)已在离线启动前用单独的临时资料目录运行[存储测试页](../../apps/client/tests/storage.mjs)。最终存储用例独立复测，Chromium 156、Firefox 153 用 OPFS，WebKit 26.5 用 IndexedDB，分别通过 79 项。早期 Chromium 复测也在原件副本同长度损坏后复现了缺件误报。网页端与桌面端的《Unary》ZIP 双向回读通过。
+- WebKit 另用无持久目录的临时上下文时，保存旧版收藏原件遇到 `UnknownError`，提示无法写入 Blob。保留旧版记录，未进入恢复用例。另需核对这类会话和桌面端同长度损坏副本的修复。
+
 ### Linux 文件对话框
 
 2026-12-26 在 Debian 13 用[解包后的播放器](#桌面归档)检查完整备份、增量和恢复。用 Xvfb、Mesa OpenGL、独立 D-Bus 会话及 GTK 文件选择门户。窗口为 1,180 × 720，英文界面，写入两个独立临时资料目录。通过窗口输入操作系统对话框，文件名包含空格。
@@ -859,6 +869,8 @@ WSL 上没有安装中文字体，首次打开转换页时所有中文都显示�
 `b011bac` 的[连续循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51949870939)有四项通过。macOS 因托管 arm64 运行器容量不足取消。Chrome 在恢复音乐后等待回到 A 超时，已[复现并修复](#连续定位中的音乐解码)。`f3ee81d` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51952137104)五项通过。网页任务通过了 Chrome 和 Firefox 的离线定位检查，随后在 WebKit 触控测试中切回圆环视图时，达成率从记录的 38.5466% 变为 33.5485%。 按[触控定位后切换视图](#触控定位后切换视图)复现并修复。`58214d0` 的[后续检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51953718093)六项均通过，包含三种浏览器的冷启动、触控、恢复定位和视频检查。
 
 `71f034e` 的[合并覆盖率检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515)有五项通过，包含三种浏览器的离线检查。macOS [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515/job/160635280863)和[单独重试](https://github.com/urntt/universal-rhythm-game/actions/runs/51955021515/job/160640617866)均因托管 arm64 运行器容量不足取消，未执行构建或测试。
+
+`20f06eb` 的[网页画布检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51958525347)六项首次运行均通过，包括 macOS 以及三种浏览器的离线与视频检查。
 
 ## 待验证范围
 

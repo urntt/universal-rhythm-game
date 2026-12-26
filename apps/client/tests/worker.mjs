@@ -269,6 +269,14 @@ async function backup(call, entry, original) {
     assert.equal(duplicate.added, 0);
     assert.equal(duplicate.matched, 1);
     assert.equal(duplicate.bookmarks, 0);
+    const withoutFiles = { ...selected, originals: false };
+    const damaged = await op("preview", { local: [current], retained: [], selected: withoutFiles });
+    assert.equal(damaged.missing, 1);
+    const matched = await op("restore", { selected: withoutFiles });
+    assert.equal(matched.summary.missing, 1);
+    assert.deepEqual(matched.entries, [{ ...current, managed: false }]);
+    const intact = await op("preview", { local: [current], retained: [start.next], selected: withoutFiles });
+    assert.equal(intact.missing, 0);
     const loose = [
         { name: "maidata.txt", data: new TextEncoder().encode("&title=Test\n&inote_5=(120){4}1,2,E\n") },
         { name: "track.mp3", data: new Uint8Array([3, 1]) },

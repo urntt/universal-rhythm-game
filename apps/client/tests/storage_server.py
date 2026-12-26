@@ -35,6 +35,12 @@ def loopback(directory: Path, handler=Handler):
             worker.join()
 
 
+def storage_case(output: Path) -> None:
+    """Mount the storage tests in a temporary copy, outside the published build."""
+    for name in ("storage.html", "storage.mjs"):
+        shutil.copyfile(Path(__file__).with_name(name), output / name)
+
+
 def video_case(output: Path) -> None:
     """Encode a local test stream with the same numbered frames as the native seek test."""
     program = Path(os.environ.get("URG_FFMPEG") or shutil.which("ffmpeg") or "")
@@ -61,7 +67,8 @@ def serve(site: Path, video: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="urg-player-storage-") as directory:
         output = Path(directory) / "player"
         shutil.copytree(site, output)
-        for name in ("storage.html", "storage.mjs", "layout.html", "layout.mjs"):
+        storage_case(output)
+        for name in ("layout.html", "layout.mjs"):
             shutil.copyfile(Path(__file__).with_name(name), output / name)
         if video:
             video_case(output)
