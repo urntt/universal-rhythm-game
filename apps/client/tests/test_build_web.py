@@ -45,6 +45,28 @@ class StaticDistribution(unittest.TestCase):
         for icon in app["icons"]:
             self.assertEqual(assets[icon["src"].removeprefix("./")]["group"], "shell")
 
+    def test_home_screen_icons_ship_with_relative_addresses_and_the_declared_pixel_sizes(self):
+        files, assets = assemble(bindings())
+        icons = json.loads(files["manifest.webmanifest"])["icons"]
+        rasters = {}
+        for icon in icons:
+            if icon["type"] != "image/png":
+                continue
+            self.assertTrue(icon["src"].startswith("./"))
+            name = icon["src"][2:]
+            self.assertEqual(assets[name]["group"], "shell")
+            data = files[name]
+            self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"))
+            width = int.from_bytes(data[16:20], "big")
+            height = int.from_bytes(data[20:24], "big")
+            self.assertEqual(icon["sizes"], f"{width}x{height}")
+            self.assertEqual(width, height)
+            rasters[icon.get("purpose", "any"), width] = icon["src"]
+        self.assertEqual(set(rasters), {("any", 192), ("any", 512), ("maskable", 512)})
+        apple = re.search(r'<link rel="apple-touch-icon" href="([^"]+)"', files["index.html"].decode())
+        self.assertIsNotNone(apple)
+        self.assertEqual(apple[1], rasters["maskable", 512])
+
     def test_installed_copies_have_distinct_ids_and_scopes_without_a_build_time_base_path(self):
         files, _ = assemble(bindings())
         app = json.loads(files["manifest.webmanifest"])

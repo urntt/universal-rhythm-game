@@ -1,4 +1,5 @@
 import { $, button, el, formatSize, panel, t } from "./ui.mjs";
+import { installOptions } from "./install.mjs";
 import { siteStorage } from "./site-storage.mjs";
 
 let installing;
@@ -245,7 +246,7 @@ export async function open(action = "status", group, failure) {
             line.append(info, save);
             rows.push(line);
         }
-        rows.push(storageButton(() => open()), el("p", t(
+        rows.push(installOptions(), storageButton(() => open()), el("p", t(
             "浏览器可能回收缓存。下面的操作保留收藏、最近记录和个人设置。",
             "The browser can evict cached files. Removing downloads keeps favorites, history and preferences.",
         ), "hint"));
@@ -268,9 +269,15 @@ export async function open(action = "status", group, failure) {
             "重试下载时会先检查新版。当前窗口可以继续使用。",
             "Retry will check for an update first. You can keep using this window.",
         ), "hint"));
-        rows.push(button(t("重试", "Retry"), () => open(job.action, job.group, error)),
-            storageButton(() => panel(title, rows)));
-        panel(title, rows);
+        const retry = button(t("重试", "Retry"), () => open(job.action, job.group, error));
+        const showFailure = () => {
+            // Installation is independent of the download. Recheck the offer
+            // on return from storage in case the app has been installed.
+            const controls = [retry];
+            if (window.isSecureContext) controls.push(installOptions());
+            panel(title, [...rows, ...controls, storageButton(showFailure)]);
+        };
+        showFailure();
     } finally {
         if (pending === job) pending = undefined;
     }

@@ -46,6 +46,42 @@ def standalone(context, browser, url):
     return page
 
 
+def installed_icons(page):
+    # Decode the actual links after shutting down the server, including the
+    # opaque icon used on a home screen that applies its own corner mask.
+    icons = page.evaluate("""async () => {
+        const url = document.querySelector('link[rel="manifest"]').href;
+        const apple = document.querySelector('link[rel="apple-touch-icon"]').href;
+        const result = [];
+        for (const item of (await (await fetch(url)).json()).icons) {
+            if (item.type !== "image/png") continue;
+            const icon = new Image();
+            icon.src = new URL(item.src, url).href;
+            await icon.decode();
+            const canvas = document.createElement("canvas");
+            const n = canvas.width = icon.naturalWidth;
+            canvas.height = icon.naturalHeight;
+            const brush = canvas.getContext("2d");
+            brush.drawImage(icon, 0, 0);
+            const pixels = brush.getImageData(0, 0, n, n).data;
+            const maskable = item.purpose === "maskable";
+            let ink = 0;
+            for (let i = 0; i < n * n; ++i) {
+                const alpha = pixels[i * 4 + 3];
+                if (maskable && alpha !== 255) throw Error("Transparent masked icon");
+                if (!alpha || pixels[i * 4] >= 100) continue;
+                ++ink;
+                const x = i % n + 0.5, y = Math.floor(i / n) + 0.5;
+                if (maskable && Math.hypot(x - n / 2, y - n / 2) > n * 0.4) throw Error("Clipped pulse");
+            }
+            if (ink < n * n / 20) throw Error("Missing pulse");
+            result.push([n, canvas.height, maskable, icon.src === apple]);
+        }
+        return result;
+    }""")
+    assert sorted(icons) == [[192, 192, False, False], [512, 512, False, False], [512, 512, True, True]]
+
+
 def prepare(page, groups):
     for name in groups:
         button(page, "Download " + name).click()
@@ -56,6 +92,8 @@ def upgrade(context, browser, url, tab, folder, site):
     app = standalone(context, browser, url)
     app.locator("#settings").click()
     button(app, "Offline use").click()
+    expect(app.locator("#installOptions")).to_contain_text("You are in an app window")
+    expect(button(app, "Install app")).to_have_count(0)
     prepare(app, ["Player", "Both Unary samples"])
     # Change the uncached file first. The running app cannot download this
     # revision against the old integrity metadata, even with the server online.
@@ -65,6 +103,7 @@ def upgrade(context, browser, url, tab, folder, site):
     expect(app.locator("#panel")).to_contain_text("Retry will check for an update")
     button(app, "Site storage").click()
     button(app, "Back to downloads").click()
+    expect(app.locator("#installOptions")).to_contain_text("You are in an app window")
     expect(app.locator("#panel")).to_contain_text("Retry will check for an update")
     for name in ["index.html", "worker.mjs", "sw.js"]:
         shutil.copyfile(site / name, folder / name)
@@ -151,10 +190,12 @@ def check(site: Path, executable: str):
             context.set_offline(True)
             for url in addresses:
                 page = standalone(context, browser, url)
+                installed_icons(page)
                 assert not page.evaluate("document.documentElement.hasAttribute('data-previous')")
                 page.locator("#settings").click()
                 button(page, "Offline use").click()
                 expect(button(page, "Ready Full app")).to_be_disabled()
+                expect(page.locator("#installOptions")).to_contain_text("You are in an app window")
                 expect(button(page, "Ready Both Unary samples")).to_be_disabled()
                 page.locator("#close").click()
                 page.evaluate("location.hash = 'unary-adx'")

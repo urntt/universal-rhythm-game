@@ -167,9 +167,9 @@ python -B apps/client/tests/storage_server.py dist/player --video
 python -B apps/client/tests/browser_check.py dist/player
 ```
 
-测试在独立的临时浏览器资料目录里打开子路径下的应用。下载完整应用和样例后，关闭浏览器与本机服务器，重新启动浏览器并设为断网。检查导航来自 Service Worker，再用软件 WebGL 2 运行[触摸定位、转换和成品回读](m3-review.md#网页离线冷启动)。测试只核对浏览器报告的安装条件，不创建系统快捷方式，不读取已有浏览器资料。另用模拟接口检查[站点存储](m3-review.md#站点存储)申请、拒绝和返回下载列表的流程，保留浏览器的实际权限设置。
+测试在独立的临时浏览器资料目录里打开子路径下的应用。下载完整应用和样例后，关闭浏览器与本机服务器，重新启动浏览器并设为断网。检查导航来自 Service Worker，再用软件 WebGL 2 运行[触摸定位、转换和成品回读](m3-review.md#网页离线冷启动)。测试只核对浏览器报告的安装条件，不创建系统快捷方式，不读取已有浏览器资料。另用模拟接口检查[站点存储](m3-review.md#站点存储)申请、拒绝和返回下载列表的流程，保留浏览器的实际权限设置。另用模拟安装请求检查触摸、键盘和取消后的[安装提示](m3-review.md#网页安装入口)。
 
-在支持 DevTools Protocol 的 `PWA` 安装命令的 Linux 版 Chromium 或 Google Chrome 中，还可用相同的 Playwright 环境运行[独立窗口检查](m3-review.md#网页安装与独立窗口)。以下命令已在 Chromium 156、带 `xdg-utils` 的 Debian 13 上验证。测试只在临时 HOME、XDG 和浏览器资料目录中安装两份应用。第一份从独立窗口补下载，核对[更新期间的失败与重试](m3-review.md#已安装窗口中的更新)。第二份在安装前下载。停止本机服务、退出浏览器后，分别断网启动、核对内容并卸载。
+在支持 DevTools Protocol 的 `PWA` 安装命令的 Linux 版 Chromium 或 Google Chrome 中，还可用相同的 Playwright 环境运行[独立窗口检查](m3-review.md#网页安装与独立窗口)。以下命令已在 Chromium 156、带 `xdg-utils` 的 Debian 13 上验证。测试只在临时 HOME、XDG 和浏览器资料目录中安装两份应用。第一份从独立窗口补下载，核对[更新期间的失败与重试](m3-review.md#已安装窗口中的更新)。第二份在安装前下载。停止本机服务、退出浏览器后，分别断网启动、核对内容并卸载。离线启动时也会解码安装图标，检查尺寸和裁剪安全区。
 
 ```bash
 python -B apps/client/tests/pwa_check.py dist/player
@@ -190,6 +190,16 @@ python -B apps/client/tests/browser_check.py dist/player --engine webkit
 python -B apps/client/tests/browser_check.py dist/player --engine chromium --video-only
 python -B apps/client/tests/browser_check.py dist/player --engine firefox --video-only
 python -B apps/client/tests/browser_check.py dist/player --engine webkit --video-only
+```
+
+## 更新网页安装图标
+
+网页安装图标沿用项目的 [SVG 源文件](../../apps/client/web/icon.svg)。更新图形后，在仓库根目录用 librsvg 的 `rsvg-convert`（已验证 2.60.0）重新导出下列三个 PNG，随源码提交。普通网页构建直接打包这些文件。可裁剪图标用源图的底色填满四角，主要图形应落在以图像中心为圆心、边长的 40% 为半径的安全区内。
+
+```bash
+rsvg-convert --width 192 --height 192 -o apps/client/web/icon-192.png apps/client/web/icon.svg
+rsvg-convert --width 512 --height 512 -o apps/client/web/icon-512.png apps/client/web/icon.svg
+rsvg-convert --width 512 --height 512 -b '#ff508f' -o apps/client/web/icon-maskable.png apps/client/web/icon.svg
 ```
 
 ## 更新界面字体子集

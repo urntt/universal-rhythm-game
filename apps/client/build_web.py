@@ -15,8 +15,9 @@ import web_bindings
 
 SHELL = (
     "index.html", "manifest.webmanifest", "icon.svg", "style.css", "app.mjs", "ui.mjs",
+    "icon-192.png", "icon-512.png", "icon-maskable.png",
     "library.mjs", "client.mjs", "settings.mjs", "player.mjs", "draw.mjs", "timeline.mjs",
-    "media.mjs", "media-clock.mjs", "video-sync.mjs", "pcm.mjs", "offline.mjs",
+    "media.mjs", "media-clock.mjs", "video-sync.mjs", "pcm.mjs", "offline.mjs", "install.mjs",
     "database.mjs", "originals.mjs", "catalog.mjs", "site-storage.mjs",
     "transfer.mjs", "backups.mjs", "calibration.mjs", "offsets.mjs", "journal.mjs", "diagnostics.mjs", "faults.mjs",
 )

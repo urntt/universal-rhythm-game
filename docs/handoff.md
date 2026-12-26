@@ -6,6 +6,7 @@
 
 - 目标见 [M3 验收标准](../VISION.md#m3-验收标准)，设计和验证计划见 [RFC 0004](rfcs/0004-player.md)。分批推送到 `feat/player` 并运行与 `main` 相同的 CI。该分支上的推送不触发发布工作流。
 - [网页安装与独立窗口](development/m3-review.md#网页安装与独立窗口)按 [D492](decisions/401-500.md#d492) 修复同一来源的安装标识冲突。Chromium 156 临时资料下通过双目录安装、关服断网启动与分别卸载。离线应用缓存按目录区分，浏览器同源数据仍可能共享。
+- [网页安装入口](development/m3-review.md#网页安装入口)按 [D499](decisions/401-500.md#d499) 只在用户操作时发起浏览器安装。三种引擎验证了模拟确认与取消。Chromium 两份独立安装核对了下载状态和离线图标。手机系统菜单和实际主屏幕启动待测。
 - [网页连续播放与换谱](development/m3-review.md#网页连续播放与换谱)按 [D493](decisions/401-500.md#d493) 分开合成背景，复用分数与判定线文本，跳过隐藏波形。换谱及缩放立即同步滑块，避免首帧前的定位沿用旧范围。
 - [网页播放时钟](development/m3-review.md#网页播放时钟)按 [D494](decisions/401-500.md#d494) 在音乐前进时逐渐校正宿主时间。Chromium 软件绘制整曲重新定位从 5 次减少到 0 次。保留停滞和跨圈保护。
 - [M3 验收记录](development/m3-review.md)按范围记录测试结果和待验证环境。已接入独立音符流速、圆环路径索引及下落式画布筛选，附《Unary》帧数据基准测试。 圆环转下落式时按递增 ID 查找 Flick 目标，用区间最小值查找首个空闲的辅助判定线组。见[Flick 和演出判定线](development/m3-review.md#flick-和演出判定线)。
@@ -154,7 +155,7 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对浏览器安装入口和主屏幕启动。** 验证浏览器允许安装、取消、未提供安装接口和已安装窗口的引导。继续排查软件绘制下偶发的长帧，复核循环中的提示音和视频。
+**继续在 `feat/player` 排查网页软件绘制下的长帧。** 对照 WebGL 2 和兼容模式，核对视图切换、输入和循环中的提示音与视频。按实测结果补齐两端性能监视器，继续核对格式、导出回读和长时间资源占用。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
@@ -163,6 +164,8 @@
 `82fdd38` 的[提示音检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51912562974)、`ce711a1` 的[小屏和弹窗修复](https://github.com/urntt/universal-rhythm-game/actions/runs/51914349426)和 `df1e24f` 的[安装检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51916091698)均有五项通过，macOS 排队约 15 分钟后取消，整轮标为失败。三个检查的 GitHub 注释均说明 macOS arm64 托管运行器容量不足，未能分配任务，均无执行步骤和测试日志。保留原生 Apple Silicon 检查，继续跟进新提交的 CI。
 
 `3786e8d` 的[网页绘制和时钟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51918062332)首次运行六项均通过，含原生 macOS、三种浏览器、PWA 双目录安装和实际 WebAssembly 计时检查。 `c494cfa` 的[桌面延迟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51919335674)六项也已通过。 `052cc69` 的[安装后更新检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51921253148)六项通过，含两种安装顺序和离线冷启动。
+
+`401e772` 的[短循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51923098941)有五项通过，macOS 再次因托管 arm64 运行器容量不足未获分配。
 
 ### 其他跟进事项
 

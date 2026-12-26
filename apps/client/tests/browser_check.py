@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -107,6 +108,55 @@ def site_storage(page: Page):
     print("Verified site storage estimates, explicit requests and recovery from blocked storage APIs.")
 
 
+def installation_guide(page: Page):
+    options = page.locator("#installOptions")
+    expect(options).to_contain_text("check your downloads")
+    request = button(page, "Install app")
+    # An actual offer can arrive between the initial render and this assertion.
+    expect(options).to_contain_text(re.compile("Add to Home Screen|Install app"))
+    # Drive only our synthetic offers. The installed-window test uses the real
+    # Chromium installer in a separate, isolated Linux environment.
+    page.evaluate("""() => {
+        const probe = window.installProbe = { calls: 0 };
+        probe.stop = event => { if (event.isTrusted) event.stopImmediatePropagation(); };
+        window.addEventListener("beforeinstallprompt", probe.stop, true);
+        probe.offer = () => {
+            const event = new Event("beforeinstallprompt", { cancelable: true });
+            event.prompt = () => {
+                ++probe.calls;
+                probe.active = navigator.userActivation?.isActive;
+                return new Promise(resolve => { probe.finish = outcome => resolve({ outcome }); });
+            };
+            window.dispatchEvent(event);
+        };
+        probe.offer();
+    }""")
+    try:
+        expect(request).to_be_visible()
+        assert page.evaluate("installProbe.calls") == 0
+        request.tap()
+        expect(options).to_contain_text("Confirm installation")
+        assert page.evaluate("installProbe.calls === 1 && installProbe.active !== false")
+        page.evaluate("installProbe.finish('dismissed')")
+        expect(options).to_contain_text("Installation cancelled")
+        expect(button(page, "Ready Full app")).to_be_disabled()
+        page.evaluate("installProbe.offer()")
+        request.press("Enter")
+        expect(options).to_contain_text("Confirm installation")
+        page.evaluate("installProbe.finish('accepted')")
+        expect(options).to_contain_text("Installation accepted")
+        page.evaluate("dispatchEvent(new Event('appinstalled'))")
+        expect(options).to_contain_text("App installed")
+        expect(request).to_have_count(0)
+        assert page.evaluate("installProbe.calls") == 2
+    finally:
+        page.evaluate("""() => {
+            window.removeEventListener("beforeinstallprompt", installProbe.stop, true);
+            delete window.installProbe;
+        }""")
+    print("Verified install guidance, deferred prompts, cancellation and acceptance without system changes.")
+
+
 def download(page: Page, url: str, chromium: bool):
     page.goto(url)
     page.locator("#library").wait_for()
@@ -117,6 +167,7 @@ def download(page: Page, url: str, chromium: bool):
         expect(button(page, "Ready " + name)).to_be_disabled(timeout=60000)
     damaged_download(page)
     site_storage(page)
+    installation_guide(page)
     if not chromium:
         print("Verified download on a fresh profile.")
         return

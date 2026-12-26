@@ -1,6 +1,7 @@
 import { journal, logEvent } from "./journal.mjs";
 import { backups } from "./backups.mjs";
 import { localFiles } from "./client.mjs";
+import { watchInstallation } from "./install.mjs";
 import { example, Library } from "./library.mjs";
 import * as offline from "./offline.mjs";
 import { Player } from "./player.mjs";
@@ -16,6 +17,7 @@ journal.onNotice = () => notice(t(
     "A previous session had an uncaught error. See Settings → Logs & diagnostics.",
 ), 7200);
 logEvent("started");
+watchInstallation();
 const prefs = await loadPreferences();
 for (const node of document.querySelectorAll("[data-icon]")) icon(node, node.dataset.icon);
 appearance(prefs);
