@@ -295,7 +295,12 @@ impl Ui {
         self.scroll_limit = (total - viewport).max(0.0);
         if std::mem::take(&mut model.studio.reveal_output) {
             model.studio.scroll = boxes[2].y;
-            self.focus = None;
+            if matches!(self.focus, Some(Action::Convert(_))) {
+                // On failure keep the error visible. Selecting an input again
+                // would scroll the result out of a single-column window.
+                self.focus = (self.focus == Some(Action::Convert(Command::Run)) && model.studio.product.is_some())
+                    .then_some(Action::Convert(Command::Preview(Preview::File)));
+            }
         }
         let scroll = model.studio.scroll.clamp(0.0, self.scroll_limit);
         model.studio.scroll = scroll;

@@ -113,6 +113,11 @@ impl Ui {
         if let Some(focus) = self.focus
             && !self.hits.iter().any(|hit| hit.action == focus)
         {
+            // The converter temporarily disables its entire form. Retain the
+            // selection until the worker returns, unless the user moves on.
+            if model.page == Page::Convert && matches!(focus, Action::Convert(_)) && model.studio.task().is_some() {
+                return Ok(());
+            }
             if let Some(&(_, shift)) = self.stops.iter().find(|&&(action, _)| action == focus)
                 && shift != 0.0
                 && model.scroll_by(shift, self.scroll_limit)

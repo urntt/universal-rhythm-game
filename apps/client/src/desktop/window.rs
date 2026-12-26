@@ -20,7 +20,7 @@ use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 use self::finger::{Event, Finger};
 use crate::backups::{Command as Backup, Task as BackupTask};
 use crate::calibrate::Command as Calibrate;
-use crate::convert::Command;
+use crate::convert::{Command, Preview};
 use crate::diagnostics::{Command as Log, Mode as LogMode, fault};
 use crate::gpu::Screen;
 use crate::keys;
@@ -58,6 +58,11 @@ pub fn run(mut model: Model, size: [u32; 2]) -> Result<()> {
     app.error.map_or(Ok(()), Err)
 }
 
+enum OutputReturn {
+    Pointer,
+    Keyboard(Preview),
+}
+
 struct App {
     screen: Option<Screen>,
     clipboard: Option<arboard::Clipboard>,
@@ -65,6 +70,7 @@ struct App {
     model: Model,
     ui: Ui,
     library_focus: Option<(String, String)>,
+    output_return: Option<OutputReturn>,
     error: Option<anyhow::Error>,
     failure: Cause,
     first_window: bool,
@@ -88,6 +94,7 @@ impl App {
             model,
             ui: Ui::default(),
             library_focus: None,
+            output_return: None,
             error: None,
             failure: Cause::Window,
             first_window: true,
@@ -291,6 +298,7 @@ impl App {
             self.model.tell(format!("{title} · {error}"));
         } else {
             self.ui.focus = None;
+            self.output_return = None;
         }
         self.redraw();
     }
@@ -341,6 +349,11 @@ impl App {
 
     fn dispatch(&mut self, action: Action, reverse: bool, fraction: Option<f64>) {
         if self.model.backups.task() == Some(BackupTask::Restore) {
+            return;
+        }
+        // A remembered keyboard selection is inactive while the form is
+        // disabled. In particular, never open a second native file picker.
+        if matches!(action, Action::Convert(_)) && self.model.studio.task().is_some() {
             return;
         }
         let page = self.model.page;
@@ -423,6 +436,13 @@ impl App {
             }
         }
         if page != self.model.page {
+            if let Action::Convert(Command::Preview(kind)) = action {
+                self.output_return = Some(if self.ui.focus == Some(action) {
+                    OutputReturn::Keyboard(kind)
+                } else {
+                    OutputReturn::Pointer
+                });
+            }
             self.changed_page(page);
         } else if mode != self.model.logs.mode && self.model.logs.fields.editor.field.is_none() {
             self.ui.focus = None;
@@ -433,6 +453,15 @@ impl App {
 
     fn changed_page(&mut self, previous: Page) {
         let focus = self.ui.focus.take();
+        // Returning to the converter consumes the preview's back destination.
+        // Leaving it normally must not send the user around the same loop.
+        if self.model.page == Page::Convert {
+            if let Some(OutputReturn::Keyboard(kind)) = self.output_return.take() {
+                self.ui.focus = Some(Action::Convert(Command::Preview(kind)));
+            }
+        } else if self.model.page == Page::Library {
+            self.output_return = None;
+        }
         if previous == Page::Library
             && self.model.page == Page::Player
             && matches!(focus, Some(Action::Browse(Browse::Pick(..) | Browse::Search)))
@@ -587,6 +616,7 @@ impl App {
                     self.redraw();
                 } else if page != Page::Library {
                     let back = match page {
+                        Page::Player if self.output_return.is_some() => Page::Convert,
                         Page::Player => Page::Library,
                         Page::Device(_) => Page::Outputs,
                         Page::Backups | Page::Calibration | Page::Outputs => Page::Settings,

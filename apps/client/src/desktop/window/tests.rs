@@ -1,5 +1,7 @@
 //! Exercise actual app routing without creating a window or opening an OS dialog.
 
+mod convert;
+
 use anyhow::Context;
 use clap::Parser;
 use winit::event::TouchPhase::{Cancelled, Ended, Moved, Started};
