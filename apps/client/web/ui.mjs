@@ -82,12 +82,22 @@ export function format(seconds, fraction = false) {
     return (seconds < 0 ? "−" : "") + min + ":" + sec + sub;
 }
 
-let dismiss;
+let currentNotice;
 export function notice(text, duration = 4200) {
-    clearTimeout(dismiss);
-    $("notice").textContent = text;
-    $("notice").hidden = false;
-    dismiss = setTimeout(() => $("notice").hidden = true, duration);
+    clearTimeout(currentNotice?.timer);
+    const node = $("notice");
+    node.textContent = text;
+    node.hidden = false;
+    // A superseded operation may retire its own message without hiding a newer one.
+    const dismiss = () => {
+        if (currentNotice !== token) return;
+        clearTimeout(token.timer);
+        node.hidden = true;
+        currentNotice = undefined;
+    };
+    const token = { timer: setTimeout(dismiss, duration) };
+    currentNotice = token;
+    return dismiss;
 }
 
 export function report(error) {

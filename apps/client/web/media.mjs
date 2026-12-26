@@ -67,6 +67,8 @@ export class Mixer {
     #generation = 0;
     #movieUrl;
     #attempts = new Map();
+    #issues = new Set();
+    #dismissNotice;
 
     #route = 0;
     #stopTrial;
@@ -176,6 +178,9 @@ export class Mixer {
     clear() {
         ++this.#generation;
         this.pause();
+        this.#dismissNotice?.();
+        this.#dismissNotice = undefined;
+        this.#issues.clear();
         this.#muted.clear();
         this.#movieUrl = undefined;
         movie.onloadeddata = movie.onseeked = null;
@@ -191,12 +196,33 @@ export class Mixer {
         movie.hidden = illustration.hidden = true;
     }
 
+    #unavailable(kind) {
+        // Audio decoding and waveform analysis can fail in either order. Do not let
+        // a secondary waveform error hide the reason playback is silent.
+        const issues = this.#issues;
+        if (issues.has(kind) || (kind === "waveform" && issues.has("music"))) return;
+        if (kind === "music") issues.delete("waveform");
+        issues.add(kind);
+        logEvent("mediaSkipped");
+        const messages = [];
+        if (issues.has("music")) messages.push(t("音乐不可用，继续无声预览。", "Music unavailable. Silent preview enabled."));
+        if (issues.has("illustration")) messages.push(t("曲绘不可用。", "Artwork unavailable."));
+        if (issues.has("video")) messages.push(t("视频不可用，改用静态背景。", "Video unavailable. Using a static background."));
+        if (issues.has("waveform")) messages.push(t(
+            "无法生成波形，已保留音符密度。", "Waveform unavailable. Note density is still shown.",
+        ));
+        this.#dismissNotice = notice(messages.join(t("", " ")));
+    }
+
     load(info, media, duration, peaks) {
         this.clear();
         const generation = this.#generation;
         for (const [key, target] of [["music", music], ["video", movie], ["illustration", illustration]]) {
             const bytes = media[key];
-            if (!bytes) continue;
+            if (!bytes) {
+                if (key === "music" || info.media[key]) this.#unavailable(key);
+                continue;
+            }
             const url = URL.createObjectURL(mediaBlob(info.media[key], bytes));
             this.#urls.push(url);
             target.onerror = () => {
@@ -206,19 +232,16 @@ export class Mixer {
                 if (target === movie) this.#showMovie(false);
                 if (target !== music) target.hidden = true;
                 if (target === illustration) cover.src = "./icon.svg";
-                logEvent("mediaSkipped");
-                notice(t("媒体解码失败，继续看谱。", "Unsupported media. Preview continues. ") + info.media[key]);
+                this.#unavailable(key);
             };
             if (target === music) {
                 music.onloadedmetadata = () => {
-                    if (Number.isFinite(music.duration)) duration(music.duration);
+                    if (generation === this.#generation && Number.isFinite(music.duration)) duration(music.duration);
                 };
                 waveform(bytes).then((data) => {
                     if (generation === this.#generation) peaks(data);
                 }).catch(() => {
-                    if (generation === this.#generation) {
-                        notice(t("无法生成波形，已保留音符密度", "Waveform unavailable. Note density is still shown."));
-                    }
+                    if (generation === this.#generation) this.#unavailable("waveform");
                 });
             } else if (target === movie) {
                 this.#movieUrl = url;
@@ -236,10 +259,6 @@ export class Mixer {
             target.src = url;
         }
         this.#attachMovie();
-        if (!media.music) {
-            logEvent("mediaSkipped");
-            notice(t("找不到音乐，已启用无声预览", "Music unavailable. Silent preview enabled."));
-        }
     }
 
     #attachMovie() {
@@ -297,13 +316,8 @@ export class Mixer {
         this.#attempts.delete(track);
         this.#muted.add(track);
         track.pause();
-        logEvent("mediaSkipped");
-        if (track === movie) {
-            this.#showMovie(false);
-            notice(t("视频无法播放，改用静态背景", "Video unavailable. Using a static background."));
-        } else {
-            notice(t("音乐无法播放，继续无声预览", "Music unavailable. Silent preview enabled."));
-        }
+        if (track === movie) this.#showMovie(false);
+        this.#unavailable(track === movie ? "video" : "music");
     }
 
     #syncTrack(track, state, jumped) {

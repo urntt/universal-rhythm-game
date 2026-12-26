@@ -165,9 +165,38 @@ def missing_media(page: Page):
     at = float(seek.input_value())
     page.locator("#play").tap()
     page.wait_for_function("at => document.getElementById('seek').valueAsNumber > at + 0.1", arg=at)
-    page.locator("#play").tap()
+    # On slow software renderers the control bar can auto-hide between taps.
+    page.locator("#stage").press("Space")
     expect(page.locator("#play")).to_have_attribute("data-icon", "play")
     print("Verified seeking, silent playback and pause without the previous song's media.")
+
+
+def damaged_media(page: Page):
+    files = page.locator("#files")
+    files.set_input_files(SAMPLES / "rpe" / "features" / "chart.json")
+    expect(page.locator("#song")).to_have_text("URG Sample Lines")
+    notice = page.locator("#notice")
+    expect(notice).to_contain_text("Silent preview")
+    expect(notice).to_contain_text("Artwork unavailable")
+    page.locator("#loading").wait_for(state="hidden")
+    chart = SAMPLES / "simai" / "features" / "maidata.txt"
+    files.set_input_files([
+        {"name": chart.name, "buffer": chart.read_bytes(), "mimeType": "text/plain"},
+        {"name": "track.ogg", "buffer": b"broken", "mimeType": "audio/ogg"},
+        {"name": "pv.mp4", "buffer": b"broken", "mimeType": "video/mp4"},
+        {"name": "bg.png", "buffer": b"broken", "mimeType": "image/png"},
+    ])
+    expect(page.locator("#song")).to_have_text("URG Sample Features")
+    expect(notice).to_contain_text("Video unavailable")
+    expect(notice).to_contain_text("Artwork unavailable")
+    expect(notice).to_contain_text("Silent preview")
+    expect(page.locator("#movie")).to_be_hidden()
+    expect(page.locator("#illustration")).to_be_hidden()
+    expect(page.locator("#cover")).to_have_attribute("src", "./icon.svg")
+    page.locator("#loading").wait_for(state="hidden")
+    page.locator("#seek").tap()
+    page.wait_for_function("() => document.getElementById('seek').valueAsNumber > 2")
+    print("Verified missing artwork and simultaneous audio, video and cover failures.")
 
 
 def timing_links(page: Page):
@@ -247,6 +276,7 @@ def check(site: Path, chrome: str):
             links(page, url)
             convert(page, site / "samples" / "Unary.pez")
             missing_media(page)
+            damaged_media(page)
             timing_links(page)
             remove_samples(page, url)
     assert not errors, errors

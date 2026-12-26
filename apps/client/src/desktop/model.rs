@@ -447,12 +447,9 @@ impl Model {
         self.page = Page::Player;
         self.backups.confirming = false;
         self.notice = None;
-        if song.audio.is_none() {
+        if let Some(message) = song.issues.message(self.settings.language) {
             self.logs.record(Event::MediaSkipped);
-            self.tell(self.t(
-                "找不到音乐，继续无声预览",
-                "Music missing. Silent preview is available.",
-            ));
+            self.tell(message);
         }
         if self.library.visit(&mut song, package).is_err() {
             self.logs.record(Event::StorageFailed);
@@ -466,21 +463,23 @@ impl Model {
     }
 
     pub fn movie_frame(&mut self, visual: f64, playing: bool) -> Option<Arc<RgbaImage>> {
-        let movie = self.song.as_mut()?.movie.as_mut()?;
+        let song = self.song.as_mut()?;
+        let movie = song.movie.as_mut()?;
         if !self.settings.video_enabled() {
             movie.reset();
+            song.issues.video = None;
             return None;
         }
         match movie.frame(visual, playing, self.graphics.software_only) {
             Ok(frame) => frame,
             Err(issue) => {
                 self.logs.record(Event::MediaSkipped);
-                let message = issue.message(self.settings.language);
+                song.issues.video = Some(issue);
+                let message = song.issues.message(self.settings.language)?;
                 if self.scan_sync {
                     eprintln!("{message}");
-                } else {
-                    self.tell(message);
                 }
+                self.tell(message);
                 None
             }
         }
@@ -550,6 +549,7 @@ impl Model {
             changed = true;
         }
         let playing = self.is_playing();
+        let before = self.song.as_ref().map(|song| song.issues.background_failures());
         match self.artwork.poll(self.song.as_mut(), self.page == Page::Library) {
             Ok(ready) => changed |= ready,
             Err(_) => {
@@ -560,9 +560,11 @@ impl Model {
         }
         if let Some(song) = &mut self.song {
             changed |= song.poll(playing);
-            if let Some(error) = song.error.take() {
+            if before != Some(song.issues.background_failures())
+                && let Some(message) = song.issues.message(self.settings.language)
+            {
                 self.logs.record(Event::MediaSkipped);
-                self.tell(format!("{} · {error}", self.t("部分媒体不可用", "Media unavailable")));
+                self.tell(message);
                 changed = true;
             }
         }
@@ -1188,6 +1190,59 @@ mod tests {
     use super::*;
     use clap::Parser;
     use urg_client::Player;
+
+    #[test]
+    fn missing_and_damaged_media_keep_a_localized_silent_preview() -> Result<()> {
+        let mut model = Model::new(&Options::try_parse_from(["urg-player", "--language", "en"])?)?;
+        let missing = Input {
+            name: "chart.json".into(),
+            bytes: Arc::from(include_bytes!("../../../../tests/samples/rpe/features/chart.json").as_slice()),
+            attachments: Vec::new(),
+            sample: None,
+            format: None,
+            level: None,
+        };
+        model.open(missing, None, None)?;
+        let text = &model.notice.as_ref().context("missing media")?.0;
+        assert!(text.contains("Silent preview") && text.contains("Artwork"), "{text}");
+        assert!(!text.contains("Video"), "{text}");
+
+        model.settings.language = Language::Chinese;
+        let damaged = Input {
+            name: "maidata.txt".into(),
+            bytes: Arc::from(b"&inote_5=(120){4}1,2,3,E".as_slice()),
+            attachments: ["track.ogg", "bg.png", "pv.mp4"]
+                .into_iter()
+                .map(|name| (name.into(), Arc::from(b"broken".as_slice())))
+                .collect(),
+            sample: None,
+            format: None,
+            level: None,
+        };
+        model.open(damaged, None, None)?;
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        while Instant::now() < deadline {
+            model.poll();
+            assert!(model.movie_frame(0.25, false).is_none());
+            if !model.artwork.busy() && model.notice.as_ref().is_some_and(|(s, _)| s.contains("视频")) {
+                break;
+            }
+            std::thread::yield_now();
+        }
+        let text = &model.notice.as_ref().context("damaged media")?.0;
+        for part in ["音乐", "无声预览", "曲绘", "视频"] {
+            assert!(text.contains(part), "{text}");
+        }
+        assert!(!text.chars().any(|c| c.is_ascii_alphabetic()), "{text}");
+        let song = model.song.as_mut().context("song")?;
+        assert!(song.cover.is_none() && song.audio.is_none());
+        song.player.seek(0.0, 0.5)?;
+        assert_eq!(song.player.transport().position(0.0).position, 0.5);
+        model.open(Input::demo(Sample::Adx), None, None)?;
+        model.poll();
+        assert!(model.notice.is_none());
+        Ok(())
+    }
 
     #[test]
     fn opening_a_song_does_not_wait_for_artwork_or_inherit_a_previous_decode() -> Result<()> {

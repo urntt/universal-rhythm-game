@@ -36,9 +36,7 @@ fn check() -> Result<Value> {
         let input = Input::demo(sample);
         let song = Song::open(input, Some(&entry.selected), true)
             .with_context(|| format!("cannot open built-in {}", entry.card.format))?;
-        if let Some(error) = &song.error {
-            anyhow::bail!("could not decode the built-in media: {error}");
-        }
+        song.issues.check()?;
         let image = song.cover.as_deref().context("missing cover")?;
         if sample == Sample::Pez {
             ensure!(image == &*cover, "the library cover differs from Unary.pez");

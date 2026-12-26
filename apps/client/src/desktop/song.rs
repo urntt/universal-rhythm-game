@@ -19,8 +19,8 @@ use urg_client::exchange::PickedFiles;
 use urg_urc::PlayfieldKind;
 use urg_wasm::{Chart, Format};
 
-use crate::movie::Movie;
-use crate::{Field, Sample};
+use crate::movie::{Issue, Movie};
+use crate::{Field, Language, Sample};
 
 const ADX: &[u8] = include_bytes!("../../../../assets/songs/unary/Unary.adx");
 const PEZ: &[u8] = include_bytes!("../../../../assets/songs/unary/Unary.pez");
@@ -156,6 +156,52 @@ impl Drop for Scan {
     }
 }
 
+// A song owns its failures just like its decoded media. Keep the underlying
+// errors for installation checks, but never display backend text or file names.
+#[derive(Default)]
+pub(super) struct MediaIssues {
+    music: Option<anyhow::Error>,
+    artwork: Option<anyhow::Error>,
+    waveform: Option<anyhow::Error>,
+    pub video: Option<Issue>,
+}
+
+impl MediaIssues {
+    pub fn check(&self) -> Result<()> {
+        if let Some(error) = self.music.as_ref().or(self.artwork.as_ref()).or(self.waveform.as_ref()) {
+            anyhow::bail!("could not decode the built-in media: {error:#}");
+        }
+        if let Some(issue) = self.video {
+            anyhow::bail!("{}", issue.message(Language::English));
+        }
+        Ok(())
+    }
+
+    pub fn background_failures(&self) -> (bool, bool) {
+        (self.artwork.is_some(), self.waveform.is_some())
+    }
+
+    pub fn message(&self, language: Language) -> Option<String> {
+        let text = |zh, en| if language == Language::Chinese { zh } else { en };
+        let mut parts = Vec::new();
+        if self.music.is_some() {
+            parts.push(text("音乐不可用，无声预览。", "Music unavailable. Silent preview."));
+        } else if self.waveform.is_some() {
+            parts.push(text(
+                "波形不可用，保留音符密度。",
+                "Waveform unavailable. Note density is still shown.",
+            ));
+        }
+        if self.artwork.is_some() {
+            parts.push(text("曲绘不可用。", "Artwork unavailable."));
+        }
+        if let Some(issue) = self.video {
+            parts.push(issue.message(language));
+        }
+        (!parts.is_empty()).then(|| parts.join(text("", " ")))
+    }
+}
+
 pub struct Song {
     pub input: Input,
     pub player: Player,
@@ -167,7 +213,7 @@ pub struct Song {
     pub pending_loop: Option<f64>,
     pub density: Vec<u32>,
     pub bucket: f64,
-    pub error: Option<String>,
+    pub issues: MediaIssues,
     scan: Option<Scan>,
 }
 
@@ -176,20 +222,26 @@ impl Song {
         let chart = input.read(false)?;
         let mut player = Player::open(chart, id)?;
         let paths = player.source().media_paths(Some(player.id()))?;
-        let mut error = None;
+        let mut issues = MediaIssues::default();
         // Snapshots and the installation check need a complete picture before their only frame.
         let mut pending_cover = paths.illustration.and_then(|p| player.source().shared_file(p));
+        if paths.illustration.is_some() && pending_cover.is_none() {
+            issues.artwork = Some(anyhow::anyhow!("missing artwork"));
+        }
         let mut cover = None;
         if sync && let Some(data) = pending_cover.take() {
             match decode_cover(&data) {
                 Ok(image) => cover = Some(image),
-                Err(e) => error = Some(e.to_string()),
+                Err(e) => issues.artwork = Some(e),
             }
         }
         let movie = paths
             .video
             .and_then(|p| player.source().shared_file(p))
             .map(|bytes| Movie::new(bytes, sync));
+        if paths.video.is_some() && movie.is_none() {
+            issues.video = Some(Issue::Absent);
+        }
         let mut audio = paths.music.and_then(|p| player.source().shared_file(p));
         let mut scan = None;
         let mut waveform = None;
@@ -200,20 +252,22 @@ impl Song {
                     if sync {
                         match Track::waveform(bytes.clone(), || false) {
                             Ok(w) => waveform = w,
-                            Err(e) => error = Some(e.to_string()),
+                            Err(e) => issues.waveform = Some(e),
                         }
                     } else {
                         match Scan::start(bytes.clone()) {
                             Ok(task) => scan = Some(task),
-                            Err(e) => error = Some(e.to_string()),
+                            Err(e) => issues.waveform = Some(e),
                         }
                     }
                 }
                 Err(e) => {
-                    error = Some(e.to_string());
+                    issues.music = Some(e);
                     audio = None;
                 }
             }
+        } else {
+            issues.music = Some(anyhow::anyhow!("missing audio"));
         }
         let bucket = (player.end() / 2048.0).max(0.01);
         let density = player.view().notes().density(bucket);
@@ -228,7 +282,7 @@ impl Song {
             pending_loop: None,
             density,
             bucket,
-            error,
+            issues,
             scan,
         })
     }
@@ -239,9 +293,11 @@ impl Song {
         let Some(scan) = &self.scan else { return changed };
         match scan.rx.try_recv() {
             Ok(Ok(wave)) => self.waveform = wave,
-            Ok(Err(e)) => self.error = Some(e.to_string()),
+            Ok(Err(e)) => self.issues.waveform = Some(e),
             Err(mpsc::TryRecvError::Empty) => return changed,
-            Err(mpsc::TryRecvError::Disconnected) => self.error = Some("waveform scan stopped".into()),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.issues.waveform = Some(anyhow::anyhow!("waveform scan stopped"))
+            }
         }
         self.scan = None;
         true

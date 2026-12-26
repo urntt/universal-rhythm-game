@@ -20,6 +20,7 @@ const MAX_LAG: f64 = 0.1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Issue {
+    Absent,
     Missing,
     Unsupported,
     Storage,
@@ -31,6 +32,7 @@ pub(super) enum Issue {
 impl Issue {
     pub(super) fn message(self, language: Language) -> &'static str {
         let (zh, en) = match self {
+            Self::Absent => ("找不到视频，改用静态背景", "Video missing. Using a static background."),
             Self::Missing => (
                 "无法启动 FFmpeg，改用静态背景",
                 "FFmpeg unavailable. Using a static background.",

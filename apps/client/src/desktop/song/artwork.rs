@@ -58,7 +58,8 @@ impl Artwork {
                 }
                 Err(error) => {
                     current.pending_cover = None;
-                    return Err(error.into());
+                    current.issues.artwork = Some(error.into());
+                    return Ok(true);
                 }
             }
         } else if library && !self.attempted_sample && self.sample.is_none() {
@@ -87,11 +88,15 @@ impl Artwork {
             return Ok(false);
         };
         current.pending_cover = None;
-        let image = result?;
-        if bytes.as_ref() == COVER {
-            self.sample = Some(image.clone());
+        match result {
+            Ok(image) => {
+                if bytes.as_ref() == COVER {
+                    self.sample = Some(image.clone());
+                }
+                current.cover = Some(image);
+            }
+            Err(error) => current.issues.artwork = Some(error),
         }
-        current.cover = Some(image);
         Ok(true)
     }
 }

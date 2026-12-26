@@ -151,12 +151,29 @@ impl Ui {
             Page::Convert => self.convert(model, body),
         }
         if let Some((message, _)) = &model.notice {
-            let width = (message.chars().count() as f32 * 12.0 + 42.0).clamp(160.0, size[0] - 24.0);
-            let card = Rect::new((size[0] - width) * 0.5, body.bottom() - 55.0, width, 38.0);
+            let units = message.chars().map(wrap_units).sum::<usize>();
+            let width = (units as f32 * WRAP_UNIT + 42.0).clamp(160.0, size[0] - 24.0);
+            let lines = wrap(message, width - 24.0);
+            let height = 18.0 + 20.0 * lines.len() as f32;
+            let gap = if !playing {
+                17.0
+            } else if height + 100.0 < body.h {
+                46.0
+            } else {
+                7.0
+            };
+            let card = Rect::new((size[0] - width) * 0.5, body.bottom() - height - gap, width, height);
+            // UI glyphs are batched after all panels. Omit labels behind this opaque overlay.
+            self.scene.words.retain(|label| {
+                let overlap = label.bounds.intersection(card);
+                overlap.w == 0.0 || overlap.h == 0.0
+            });
             self.scene.panel(card, 12.0, Paint::hex(0x171724));
             self.scene.panel(card, 12.0, Paint::hex(WHITE).fade(0.2).stroke(1.0));
-            self.scene
-                .label(card.inset(12.0, 0.0), message, 13.0, WHITE, 500, Align::Center);
+            for (i, line) in lines.into_iter().enumerate() {
+                let area = Rect::new(card.x + 12.0, card.y + 9.0 + 20.0 * i as f32, card.w - 24.0, 20.0);
+                self.scene.label(area, line, 13.0, WHITE, 500, Align::Center);
+            }
         }
         self.scene.flush();
         Ok(())
@@ -359,16 +376,21 @@ fn panels([width, height]: [f32; 2], player: bool) -> Result<[Rect; 3]> {
     Ok(rects)
 }
 
+const WRAP_UNIT: f32 = 7.9;
+
+fn wrap_units(ch: char) -> usize {
+    if ch.is_ascii() { 1 } else { 2 }
+}
+
 fn wrap(value: &str, width: f32) -> Vec<String> {
-    let limit = (width / 7.9).max(4.0) as usize;
+    let limit = (width / WRAP_UNIT).max(4.0) as usize;
     // Prefer spaces between words. Long paths and CJK runs still wrap by
     // character. Keep the original text in the exported report.
-    let size = |ch: char| if ch.is_ascii() { 1 } else { 2 };
     let mut line = String::new();
     let mut used = 0;
     let mut out = Vec::new();
     for word in value.split_whitespace() {
-        let length: usize = word.chars().map(size).take(limit + 1).sum();
+        let length: usize = word.chars().map(wrap_units).take(limit + 1).sum();
         if used != 0 && used + 1 + length > limit && length <= limit {
             if out.len() == 3 {
                 line.push('…');
@@ -382,7 +404,7 @@ fn wrap(value: &str, width: f32) -> Vec<String> {
             used += 1;
         }
         for ch in word.chars().filter(|ch| !ch.is_control()) {
-            if used + size(ch) > limit {
+            if used + wrap_units(ch) > limit {
                 if out.len() == 3 {
                     line.push('…');
                     out.push(line);
@@ -392,7 +414,7 @@ fn wrap(value: &str, width: f32) -> Vec<String> {
                 used = 0;
             }
             line.push(ch);
-            used += size(ch);
+            used += wrap_units(ch);
         }
     }
     if !line.is_empty() {

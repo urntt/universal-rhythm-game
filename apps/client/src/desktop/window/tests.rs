@@ -32,6 +32,40 @@ fn center(app: &App, key: Setting) -> Result<[f32; 2]> {
 }
 
 #[test]
+fn a_combined_media_notice_fits_above_the_smallest_transport() -> Result<()> {
+    let model = Model::new(&Options::try_parse_from(["urg-player", "--demo", "adx"])?)?;
+    let mut app = App::new(model, [320, 280]);
+    for message in [
+        concat!(
+            "Music unavailable. Silent preview. Artwork unavailable. ",
+            "Unknown video container. Using a static background.",
+        ),
+        "音乐不可用，无声预览。曲绘不可用。视频容器无法识别，改用静态背景",
+    ] {
+        app.model.tell(message);
+        app.ui.render(&mut app.model, SMALL)?;
+        let words = &app.ui.scene.words;
+        let first = words
+            .iter()
+            .position(|w| message.starts_with(&w.value))
+            .context("first line")?;
+        let lines = &words[first..];
+        assert!((2..=4).contains(&lines.len()));
+        let joined = lines.iter().map(|s| s.value.as_str()).collect::<String>();
+        assert_eq!(joined.replace(' ', ""), message.replace(' ', ""));
+        assert!(lines.iter().all(|s| s.area.y >= 0.0 && s.area.bottom() < 194.0));
+        assert!(lines.windows(2).all(|pair| pair[0].area.bottom() <= pair[1].area.y));
+        for word in &words[..first] {
+            for line in lines {
+                let overlap = word.bounds.intersection(line.area);
+                assert_eq!(overlap.w * overlap.h, 0.0, "obscured label: {}", word.value);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn dragging_up_from_a_button_scrolls_without_activating_it() -> Result<()> {
     let mut app = settings()?;
     let [x, y] = center(&app, Setting::Theme)?;

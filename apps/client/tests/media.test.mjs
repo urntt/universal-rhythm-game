@@ -44,6 +44,77 @@ const { Mixer } = await import("../web/media.mjs");
 const prefs = { music: 70, hits: 20, guide: 0, pitch: true };
 const frame = { playing: true, position: 5.25, at: 5.25, visual: 5.5, auto: true, rate: 2, end: 12, laps: 0 };
 
+function mediaTest(test) {
+    test.mock.method(globalThis, "setTimeout", () => 0);
+    const mixer = new Mixer(prefs);
+    const ready = Promise.withResolvers();
+    globalThis.OfflineAudioContext = class {
+        decodeAudioData() { return ready.promise; }
+    };
+    test.after(() => {
+        mixer.clear();
+        document.documentElement.lang = "en";
+        delete globalThis.OfflineAudioContext;
+    });
+    return { mixer, ready };
+}
+
+test("a missing declared cover leaves the selected music available and ignores undeclared video", (test) => {
+    const { mixer } = mediaTest(test);
+    const bytes = new Uint8Array(10);
+    mixer.load({ media: { music: "song.ogg", illustration: "private.png" } }, { music: bytes });
+    music.duration = 12;
+    mixer.sync(frame, true);
+    assert.equal(mixer.audible(), frame.position);
+    assert.equal(elements.illustration.hidden, true);
+    assert.match(elements.notice.textContent, /artwork/i);
+    assert.doesNotMatch(elements.notice.textContent, /private|music|video/i);
+    const staleDuration = music.onloadedmetadata;
+    const staleFailure = music.onerror;
+    mixer.load({ media: { music: "new.ogg" } }, { music: bytes });
+    music.duration = 123;
+    staleDuration();
+    staleFailure();
+    assert.equal(elements.notice.hidden, true);
+});
+
+test("decoder failures stay grouped for this chart even when waveform analysis fails last", async (test) => {
+    const { mixer, ready } = mediaTest(test);
+    const data = new Uint8Array(4);
+    const media = { music: "private.ogg", video: "private.mp4", illustration: "private.png" };
+    mixer.load({ media }, { music: data, video: data, illustration: data });
+    music.onerror();
+    movie.onerror();
+    elements.illustration.onerror();
+    ready.reject(Error("private decoder details"));
+    await new Promise(setImmediate);
+    const message = elements.notice.textContent;
+    for (const part of [/music/i, /silent/i, /video/i, /artwork/i]) assert.match(message, part);
+    assert.doesNotMatch(message, /private|waveform/i);
+    assert.equal(mixer.audible(), undefined);
+    assert.equal(movie.hidden, true);
+    assert.equal(elements.cover.src, "./icon.svg");
+});
+
+test("changing charts clears only media notices and does not seek a new video to an old position", async (test) => {
+    const { mixer } = mediaTest(test);
+    const { notice } = await import("../web/ui.mjs");
+    document.documentElement.lang = "zh-CN";
+    mixer.load({ media: { music: "track.ogg", video: "pv.mp4" } }, {});
+    mixer.sync(frame);
+    assert.match(elements.notice.textContent, /无声/);
+    assert.match(elements.notice.textContent, /视频/);
+    notice("Another action");
+    const media = { music: "other.ogg", video: "other.mp4" };
+    mixer.load({ media }, { music: new Uint8Array(1), video: new Uint8Array(1) });
+    movie.duration = 20;
+    movie.onloadedmetadata();
+    assert.equal(movie.currentTime, 0);
+    assert.equal(movie.paused, true);
+    assert.equal(elements.notice.hidden, false);
+    assert.equal(elements.notice.textContent, "Another action");
+});
+
 test("metadata arriving after a paused seek immediately positions the video", (test) => {
     test.mock.method(globalThis, "setTimeout", () => 0);
     const mixer = new Mixer(prefs);
