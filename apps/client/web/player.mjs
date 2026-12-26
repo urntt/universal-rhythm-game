@@ -367,7 +367,10 @@ export class Player {
             if (revision !== this.#revision) return;
             const { data, hud, size } = msg;
             const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, Boolean(msg.timing));
-            if (hud.playing) this.#monitor.submitted(session, msg.timing, drawing, hud.visibleNotes);
+            if (hud.playing) {
+                const readAudio = msg.timing ? () => this.mixer.frameAudio(hud, sample) : undefined;
+                this.#monitor.submitted(session, msg.timing, drawing, hud.visibleNotes, readAudio);
+            }
             this.#lastTick = time;
             const changed = hud.playing !== this.state.playing;
             this.state = hud;

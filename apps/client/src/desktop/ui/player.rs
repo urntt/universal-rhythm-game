@@ -6,6 +6,8 @@ use urg_urc::PlayfieldKind;
 
 use super::*;
 use crate::Field;
+use crate::model::StageTime;
+use crate::outputs::latency_text;
 
 impl Ui {
     pub(super) fn player(&mut self, model: &mut Model, area: Rect) {
@@ -48,7 +50,11 @@ impl Ui {
             settings.active_layers(),
             model.sample_draw.then_some(&mut self.scene.notes),
         );
-        self.scene.game(game, model.sample_draw);
+        let image = model.sample_draw.then(|| StageTime {
+            visual: sampled.visual,
+            laps: player.transport().position(audible).laps,
+        });
+        self.scene.game(game, image);
 
         let cover_size = if narrow || compact { 36.0 } else { 54.0 };
         let mut text_x = x;
@@ -121,6 +127,9 @@ impl Ui {
             let by = if short { y } else { badge.bottom() + 10.0 };
             if by + 32.0 < r.bottom() - 25.0 {
                 let pane = Rect::new(bx - 3.0, by - 3.0, width * 2.0 + 6.0, 38.0);
+                if settings.monitor && model.monitor.is_some() && r.w >= 900.0 && r.h >= 354.0 {
+                    self.audio_stats(model, x, pane.bottom() + 14.0);
+                }
                 self.scene.panel(pane, 11.0, Paint::hex(0x0c0c18).fade(0.8));
                 for (i, (field, icon, name)) in [
                     (Field::Ring, Icon::Ring, model.t("圆环", "Ring")),
@@ -295,6 +304,39 @@ impl Ui {
             self.frame_stats(model, Rect::new(left, y - height * 0.5, right - left, height));
         }
         self.symbol(full, Icon::Full, WHITE, Action::Fullscreen);
+    }
+
+    fn audio_stats(&mut self, model: &Model, x: f32, y: f32) {
+        let Some(audio) = model.audio_reading else { return };
+        let value = |ms: Option<f64>| ms.map_or_else(|| "—".to_owned(), |n| format!("{n:.1} ms"));
+        let period = audio
+            .callback
+            .map_or_else(|| "—".to_owned(), |frames| frames.to_string());
+        let queued = value(audio.queued_ms);
+        let latency = latency_text(audio.latency);
+        let lead = audio
+            .lead_ms
+            .map_or_else(|| "—".to_owned(), |ms| format!("{ms:+.1} ms"));
+        let labels = [
+            (model.t("输出", "Output"), format!("{} Hz   {latency}", audio.rate)),
+            (
+                model.t("回调", "Callback"),
+                format!("{period} {}", model.t("帧", "frames")),
+            ),
+            (model.t("预混队列", "Mix queue"), queued),
+            (model.t("欠载", "Underruns"), audio.underruns.to_string()),
+            (model.t("画面相对音乐", "Stage vs music"), lead),
+        ];
+        let panel = Rect::new(x, y, 222.0, labels.len() as f32 * 19.0 + 12.0);
+        self.scene.panel(panel, 8.0, Paint::hex(INK).fade(0.78));
+        for (i, (label, text)) in labels.into_iter().enumerate() {
+            let top = y + 6.0 + i as f32 * 19.0;
+            // The first value includes both a six-digit sample rate and the delay with its unit.
+            let key = Rect::new(x + 10.0, top, if i == 0 { 50.0 } else { 96.0 }, 19.0);
+            let number = Rect::new(key.right(), top, panel.right() - key.right() - 10.0, 19.0);
+            self.scene.label(key, label, 12.0, MUTED, 500, Align::Left);
+            self.scene.label(number, text, 12.0, WHITE, 600, Align::Right);
+        }
     }
 
     fn frame_stats(&mut self, model: &Model, space: Rect) {

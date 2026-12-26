@@ -69,6 +69,12 @@
                     <span data-en="Falling">下落</span>
                 </button>
             </div>
+            <output id="frameAudio" aria-live="off" hidden>
+                <span data-en="Music buffered">音乐已缓冲</span><b id="frameBuffer"></b>
+                <span data-en="Cue processing">提示音处理</span><b id="frameBase"></b>
+                <span data-en="Cue output">提示音输出</span><b id="frameOutput"></b>
+                <span data-en="Stage vs music">画面相对音乐</span><b id="frameLead"></b>
+            </output>
             <div id="result" class="hud">
                 <small id="scoreLabel" data-en="Achievement">达成率</small>
                 <output id="score"><span id="scoreValue"></span><span id="scoreUnit"></span></output>

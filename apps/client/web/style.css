@@ -271,6 +271,27 @@ option { color: CanvasText; background: Canvas; }
     inset: auto var(--pad) 16px;
 }
 .stats { color: #ffffffbf; font-size: 13px; font-weight: 500; gap: 18px; }
+#frameAudio { display: none; }
+@media (min-width: 960px) and (min-height: 620px) and (min-aspect-ratio: 9/11) {
+    #frameAudio {
+        display: grid;
+        grid-template-columns: auto auto;
+        gap: 2px 18px;
+        position: absolute;
+        top: calc(var(--pad) + 187px);
+        left: var(--pad);
+        min-width: 210px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: #151322c7;
+        color: #ffffffbf;
+        font-size: 12px;
+        font-weight: 500;
+        white-space: nowrap;
+        pointer-events: none;
+    }
+    #frameAudio b { color: white; font-weight: 600; text-align: right; }
+}
 #performance {
     display: flex;
     align-items: center;

@@ -162,6 +162,10 @@ fn loop_and_seek(origin: Instant, key: OutputKey, profile: Profile) -> Result<()
                 predicted += 1;
             }
             let cursor = player.transport().position(heard);
+            if heard > start {
+                // A new revision cannot advance until its first callback.
+                assert!(output.queued_frames().is_some());
+            }
             assert!((0.5..0.625).contains(&cursor.position));
             let elapsed = (heard - start) * speed;
             let played = cursor.position - seek + cursor.laps as f64 * 0.125;

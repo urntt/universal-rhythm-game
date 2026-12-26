@@ -6,7 +6,7 @@ const viewports = [
     [480, 320], [500, 350], [540, 320], [568, 320], [640, 360], [667, 375], [755, 420], [756, 420],
     [620, 320], [621, 320], [640, 540], [680, 620], [681, 670], [768, 1024], [780, 900], [781, 900], [800, 700],
     [844, 390], [1024, 768], [1031, 680], [1079, 280], [1080, 280], [1080, 359], [1080, 360], [1080, 720],
-    [1280, 720], [1440, 900],
+    [959, 700], [960, 619], [960, 620], [960, 1200], [1000, 1200], [1280, 720], [1440, 900],
 ];
 
 const result = document.getElementById("result");
@@ -47,7 +47,8 @@ function verify(doc, width, height) {
     for (const id of ["play", "seek", "display", "rate", "scroll", "lines", "ring", "audio", "unit", "fullscreen"]) {
         if (!visible.some(({ label }) => label === id)) issues.push(id + " missing");
     }
-    for (const label of ["song", "artist", "score", "grade", "combo", "performance", "tempo", "location"]) {
+    const labels = ["song", "artist", "score", "grade", "combo", "performance", "frameAudio", "tempo", "location"];
+    for (const label of labels) {
         const node = doc.getElementById(label);
         const rect = node.getBoundingClientRect();
         if (!rect.width || !rect.height || !Number(getComputedStyle(node).opacity)) continue;
@@ -92,6 +93,11 @@ async function sample(kind) {
     // several hundred submissions at each viewport size.
     const showTiming = () => {
         doc.getElementById("performance").hidden = false;
+        doc.getElementById("frameAudio").hidden = false;
+        doc.getElementById("frameBuffer").textContent = "163.4 s";
+        doc.getElementById("frameBase").textContent = "≈10.0 ms";
+        doc.getElementById("frameOutput").textContent = "≈123.4 ms";
+        doc.getElementById("frameLead").textContent = "-234.5 ms";
         doc.getElementById("frameBackend").textContent = "Canvas 2D";
         doc.getElementById("frameRate").textContent = "120.0 FPS";
         const english = doc.documentElement.lang === "en";

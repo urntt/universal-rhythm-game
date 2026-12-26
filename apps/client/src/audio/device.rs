@@ -197,6 +197,12 @@ impl Shared {
         let ns = self.callback_latency_ns.load(Ordering::Relaxed);
         (ns > 0).then(|| Duration::from_nanos(ns))
     }
+
+    fn queued_frames(&self) -> Option<usize> {
+        // The FIFO can still contain old blocks just after a seek. Delivery
+        // of the new revision proves that the reader has retired all of them.
+        self.delay().map(|_| self.queue.len() * FRAMES)
+    }
 }
 
 struct Reader {
@@ -557,7 +563,7 @@ impl Output {
         self.shared.callback_latency()
     }
 
-    /// Number of callbacks that ran out of prepared samples after playback started.
+    /// Cumulative backend underrun reports and callbacks short of prepared samples on this stream.
     pub fn underruns(&self) -> u64 {
         self.shared.underruns.load(Ordering::Relaxed)
     }
@@ -586,6 +592,13 @@ impl Output {
     pub fn callback_frames(&self) -> Option<usize> {
         let frames = self.shared.callback_frames.load(Ordering::Relaxed);
         (frames > 0).then_some(frames)
+    }
+
+    /// Snapshot of complete mixer blocks waiting for the device, in sample frames.
+    /// This excludes the block held by the callback and any device-side buffering.
+    /// Returns `None` until the first delivery after starting or seeking.
+    pub fn queued_frames(&self) -> Option<usize> {
+        self.shared.queued_frames()
     }
 }
 
@@ -694,6 +707,28 @@ mod tests {
                 })
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn queue_reading_waits_for_delivery_and_only_counts_whole_blocks_after_a_seek() {
+        let mut reader = reader(1);
+        let shared = &reader.shared.clone();
+        let mut samples = [0.0f32; 32];
+        for i in 0..3 {
+            push(shared, 1, f64::from(i) / 32.0, [-0.5; 2]);
+        }
+        assert_eq!(shared.queued_frames(), None);
+        reader.fill(&mut samples, 0.125);
+        assert_eq!(shared.queued_frames(), Some(2 * FRAMES));
+        shared.revision.store(2, Ordering::Release);
+        assert_eq!(shared.queued_frames(), None);
+        push(shared, 2, 1.0, [0.75; 2]);
+        assert_eq!(shared.queued_frames(), None);
+        reader.fill(&mut samples, 1.5);
+        assert_eq!(shared.queued_frames(), Some(0));
+        assert_eq!(samples, [0.75; 32]);
+        push(shared, 2, 1.03125, [0.75; 2]);
+        assert_eq!(shared.queued_frames(), Some(FRAMES));
     }
 
     #[test]

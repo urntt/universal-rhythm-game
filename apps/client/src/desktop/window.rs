@@ -212,6 +212,7 @@ impl App {
                     let finished = Instant::now();
                     if self.model.sample_draw {
                         self.model.stage_draw = Some(screen.stage_draw());
+                        self.model.audio_reading = self.model.frame_audio(self.ui.scene.stage_time, finished);
                     }
                     self.model.submitted(now, finished);
                 }

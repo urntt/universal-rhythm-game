@@ -359,6 +359,10 @@ impl Song {
         self.audio.as_ref().map(|bytes| Track::open(bytes.clone())).transpose()
     }
 
+    pub fn has_music_at(&self, position: f64) -> bool {
+        self.audio.is_some() && position >= 0.0 && self.audio_length.is_none_or(|end| position < end)
+    }
+
     pub fn has_cover_slot(&self) -> bool {
         self.cover.is_some() || self.pending_cover.is_some()
     }

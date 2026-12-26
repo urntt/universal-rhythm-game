@@ -715,6 +715,52 @@ function calibrationAudio(test, extra = {}) {
     return audio;
 }
 
+test("audio diagnostics separate buffered music, cue processing and device output at submission", (test) => {
+    const mixer = new Mixer(prefs);
+    mixer.clear();
+    test.after(() => {
+        mixer.clear();
+        delete music.buffered;
+        delete music.seeking;
+        delete music.muted;
+    });
+    const audio = calibrationAudio(test);
+    music.src = "sample";
+    music.duration = 12;
+    music.buffered = { length: 2, start: (i) => [0, 5][i], end: (i) => [3, 10][i] };
+    mixer.sync(frame, true);
+    const sample = mixer.sampleFrame();
+    assert.equal(sample.audible, 5.25);
+    music.currentTime = 5.375;
+    // The stage is 0.125 song seconds ahead on a 2x transport.
+    const read = (state = {}) => mixer.frameAudio({ ...frame, ...state }, sample);
+    assert.deepEqual(read(), { buffered: 4.625, leadMs: 62.5, baseMs: undefined, outputMs: undefined });
+    assert.equal(tones.length, 0);
+    mixer.unlock();
+    assert.deepEqual(read(), { buffered: 4.625, leadMs: 62.5, baseMs: 10, outputMs: 50 });
+    assert.equal(read({ visual: 5.25 }).leadMs, -62.5);
+    assert.equal(read({ resync: true }).leadMs, undefined);
+    assert.equal(read({ laps: 1 }).leadMs, undefined);
+    assert.equal(read({ loop: [1, 5.375] }).leadMs, undefined);
+    assert.equal(read({ end: 5.375 }).leadMs, undefined);
+    assert.equal(music.currentTime, 5.375);
+    audio.outputLatency = 0;
+    audio.baseLatency = NaN;
+    music.currentTime = 4;
+    assert.deepEqual(read(), { buffered: 0, leadMs: undefined, baseMs: undefined, outputMs: undefined });
+    music.currentTime = 5.375;
+    music.muted = true;
+    assert.equal(read().leadMs, undefined);
+    assert.equal(read().buffered, 4.625);
+    music.seeking = true;
+    assert.equal(read().buffered, undefined);
+    music.seeking = false;
+    music.muted = false;
+    mixer.clear();
+    assert.equal(read().buffered, undefined);
+    assert.equal(read().leadMs, undefined);
+});
+
 test("unlock prepares each enabled tone once, without starting it or reusing a closed context", (test) => {
     const mixer = new Mixer({ ...prefs, guide: 15 });
     mixer.clear();

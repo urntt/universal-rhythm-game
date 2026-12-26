@@ -1,5 +1,9 @@
 //! Desktop state transitions. Window events and clickable controls use the same operations.
 
+mod monitor;
+
+pub use monitor::{FrameAudio, StageTime};
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -226,6 +230,7 @@ pub struct Model {
     frame_meter: FrameMeter,
     pub sample_draw: bool,
     pub stage_draw: Option<crate::draw::StageDraw>,
+    pub audio_reading: Option<FrameAudio>,
     pub origin: Instant,
     pub zoom: f64,
     pub timeline: [f64; 2],
@@ -285,6 +290,7 @@ impl Model {
             frame_meter: FrameMeter::default(),
             sample_draw: false,
             stage_draw: None,
+            audio_reading: None,
             origin: Instant::now(),
             zoom: 1.0,
             timeline: [0.0, 1.0],
@@ -408,6 +414,7 @@ impl Model {
         self.frame_meter.clear();
         self.monitor = None;
         self.stage_draw = None;
+        self.audio_reading = None;
         self.sample_draw = false;
     }
 
@@ -431,6 +438,7 @@ impl Model {
     }
 
     fn close_output(&mut self) {
+        self.audio_reading = None;
         if let Some(output) = self.output.take() {
             self.outputs.remember(&output);
         }
@@ -715,6 +723,7 @@ impl Model {
         let Some(output) = &mut self.output else { return Ok(()) };
         let now = self.origin.elapsed().as_secs_f64();
         if !mix_only {
+            self.audio_reading = None;
             rebase(&mut song.player, at, now);
         }
         let controls = self.settings.controls;

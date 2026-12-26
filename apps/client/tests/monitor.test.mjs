@@ -18,7 +18,7 @@ function meter(test) {
         fillRect(...rect) { bars.push([this.fillStyle, ...rect]); },
     };
     for (const id of ["performance", "frameBackend", "frameRate", "frameAverage", "frameWork",
-        "frameCopy", "frameGeometry"]) {
+        "frameCopy", "frameGeometry", "frameAudio", "frameBase", "frameOutput", "frameLead", "frameBuffer"]) {
         elements[id] = {
             firstChild: { data: "" },
             get textContent() { return this.firstChild.data; },
@@ -64,6 +64,32 @@ test("only WebGL reports submitted vertices and copies, and zero is a real sampl
     assert.equal(elements.frameCopy.textContent, "");
     monitor.configure(true, false, "Canvas 2D");
     assert.equal(elements.frameGeometry.textContent, "");
+});
+
+test("audio is sampled only on refresh and cannot leak into the next session", (test) => {
+    const { monitor } = meter(test);
+    let reads = 0;
+    const sample = () => {
+        ++reads;
+        return { buffered: 0, baseMs: 5.9, outputMs: undefined, leadMs: 3.125 };
+    };
+    monitor.configure(true, true, "WebGL 2");
+    assert.equal(elements.frameAudio.hidden, true);
+    const frame = monitor.begin({});
+    monitor.submitted(frame, undefined, undefined, undefined, sample);
+    assert.equal(reads, 0);
+    monitor.submitted(frame, report, { calls: 1, vertices: 4, blits: 0 }, 1, sample);
+    assert.equal(elements.frameAudio.hidden, false);
+    assert.equal(elements.frameBuffer.textContent, "0.0 s");
+    assert.equal(elements.frameLead.textContent, "+3.1 ms");
+    assert.equal(elements.frameBase.textContent, "≈5.9 ms");
+    assert.equal(elements.frameOutput.textContent, "—");
+    for (const enabled of [false, true]) {
+        monitor.configure(enabled, true, "WebGL 2");
+        monitor.submitted(frame, report, undefined, undefined, sample);
+        assert.equal(elements.frameAudio.hidden, true);
+        assert.equal(reads, 1);
+    }
 });
 
 test("a previous session cannot replace the paused or restarted display", (test) => {

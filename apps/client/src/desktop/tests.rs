@@ -34,6 +34,14 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
         calls: 1,
         vertices: 356,
     });
+    model.audio_reading = Some(crate::model::FrameAudio {
+        rate: 192_000,
+        callback: Some(682),
+        queued_ms: Some(18.666),
+        latency: Some(Duration::from_micros(104_700)),
+        underruns: 3,
+        lead_ms: Some(-4.76),
+    });
     for field in [Field::Ring, Field::Lines] {
         model.apply(Action::Switch(field), false, None)?;
         for (lang, avg, mapping, geometry) in [
@@ -62,6 +70,21 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
                 }
                 assert_eq!(words.iter().any(|w| w.value == mapping), field == Field::Lines);
                 assert_eq!(words.iter().any(|w| w.value == geometry), size[0] >= 1280.0);
+                for reading in ["192000 Hz   ≈104.7 ms", "18.7 ms", "-4.8 ms"] {
+                    let word = words.iter().find(|w| w.value == reading);
+                    assert_eq!(word.is_some(), size[0] >= 1280.0);
+                    if let Some(word) = word {
+                        let width = crate::font::bundled_width(word);
+                        assert!(width <= word.bounds.w, "{reading}: {width} > {}", word.bounds.w);
+                    }
+                }
+                if size[0] >= 1280.0 {
+                    let period = model.t("682 帧", "682 frames");
+                    assert!(words.iter().any(|w| w.value == period));
+                    let audio = words.iter().find(|w| w.value == "-4.8 ms").context("audio")?;
+                    assert!(audio.bounds.bottom() < fps.bounds.y);
+                    assert!(audio.bounds.right() < size[0] / 2.0);
+                }
                 for word in words.iter().filter(|w| w.value != fps.value) {
                     let overlap = word.bounds.intersection(fps.bounds);
                     assert_eq!(overlap.w * overlap.h, 0.0, "{size:?} overlaps {}", word.value);
@@ -79,7 +102,7 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
     }
     model.pause();
     assert!(model.monitor.is_none());
-    assert!(model.stage_draw.is_none() && !model.sample_draw);
+    assert!(model.stage_draw.is_none() && !model.sample_draw && model.audio_reading.is_none());
     let later = model.origin + Duration::from_secs(60);
     model.submitted(later, later);
     assert!(model.monitor.is_none());

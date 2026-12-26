@@ -10,6 +10,17 @@ function geometry(draw, notes) {
     return t("音符 ", "Notes ") + notes + "   " + work;
 }
 
+function sound(reading) {
+    $("frameAudio").hidden = !reading;
+    if (!reading) return;
+    const { buffered, baseMs, outputMs, leadMs } = reading;
+    const estimate = (ms) => Number.isFinite(ms) ? "≈" + decimal(ms) + " ms" : "—";
+    updateText($("frameBuffer"), Number.isFinite(buffered) ? decimal(buffered) + " s" : "—");
+    updateText($("frameBase"), estimate(baseMs));
+    updateText($("frameOutput"), estimate(outputMs));
+    updateText($("frameLead"), Number.isFinite(leadMs) ? (leadMs >= 0 ? "+" : "") + decimal(leadMs) + " ms" : "—");
+}
+
 function plot(canvas, timing) {
     canvas.hidden = !timing?.graph.length;
     if (canvas.hidden) return;
@@ -45,7 +56,10 @@ export class FrameMonitor {
             this.#report = undefined;
         }
         $("performance").hidden = !enabled;
-        if (!enabled) return;
+        if (!enabled) {
+            sound();
+            return;
+        }
         updateText($("frameBackend"), backend);
         this.#render();
     }
@@ -59,18 +73,19 @@ export class FrameMonitor {
         return this.#session;
     }
 
-    submitted(session, timing, drawing, notes) {
+    submitted(session, timing, drawing, notes, readAudio) {
         if (!session || session !== this.#session) return;
         const at = performance.now();
         this.#pending = [at, at - session.start];
         if (timing) {
-            this.#report = { ...timing, drawing, notes };
+            this.#report = { ...timing, drawing, notes, audio: readAudio?.() };
             this.#render();
         }
     }
 
     #render() {
         const stats = this.#report;
+        sound(stats?.audio);
         const draw = stats?.drawing;
         updateText($("frameCopy"), draw?.blits === undefined ? "" : t("复制 ", "Blits ") + draw.blits);
         updateText($("frameGeometry"), geometry(draw, stats?.notes));

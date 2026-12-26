@@ -416,6 +416,8 @@ CLI 单文件转换、批量转换和指定玩法的画面预览复用读入的�
 
 按 [D502](../decisions/501-600.md#d502)，`Stage::draw_with_notes` 可复用 [`NoteCounter`](../../apps/client/src/stage/count.rs)。检查一个音符本次实际追加的实例，按旋转后外接框、透明度筛选，再排序去重。不开启监视器时跳过统计。桌面端在刷新后的下一次成功提交中记录盘面层的 `draw` 及顶点数。网页端在 Worker 返回新读数的同一帧携带音符数，主线程按实际调用统计 WebGL 2 的实例绘制和帧缓冲复制，或 Canvas 2D 的路径。
 
+按 [D503](../decisions/501-600.md#d503) 在同一帧提交后再次读音乐时钟。桌面保存选取画面时的圈数和校正位置，在[提交后](../../apps/client/src/desktop/model/monitor.rs)与分段音频时钟对照。[`Output::queued_frames`](../../apps/client/src/audio/device.rs) 只在新一轮已经交付过音频时读 FIFO 的完整块数。网页 [`Mixer.frameAudio`](../../apps/client/web/media.mjs) 在同步和重新定位之前读取媒体位置与连续缓冲区，分列正在运行的提示音上下文的 `baseLatency` 和 `outputLatency`。两端在提交跨过循环边界时都不给出时间差，读数不参与后续校正。
+
 [`diagnostics`](../../apps/client/src/diagnostics.rs) 向两个宿主提供固定事件词表、级别、保留策略、筛选和诊断报告。持久化只接受时间与事件，不保存任意错误字符串。每条按 128 字节保守核算日志正文容量，不包括数据库索引、空闲页和事务文件。筛选时按事件类型复用 `urg_logging::Filter` 的匹配结果，再按时间取交集。完整日志以 UTC 文本输出，诊断报告按选择包含目标平台、绘制接口种类和最近 500 条匹配事件。问题描述与步骤独立脱敏，生成报告默认未上传。
 
 [`diagnostics::Crash`](../../apps/client/src/diagnostics/crash.rs)是两个宿主共用的本地崩溃记录。原始异常和绝对路径不属于存储模型。运行时间、版本、原因、平台、目标和渲染接口均需校验，帧只允许客户端文件名和数值位置。单条 JSON 最多 8 KiB，历史按 20 条分页。根据历史生成诊断时保留当时的平台和版本，按故障时间排除后续事件。

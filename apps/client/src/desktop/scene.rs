@@ -7,6 +7,8 @@ use image::RgbaImage;
 use urg_client::stage::{NoteCounter, Stage};
 use urg_renderer::batch::{Batch, Paint, Point};
 
+use crate::model::StageTime;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Rect {
     pub x: f32,
@@ -99,6 +101,7 @@ pub struct Scene {
     pub clear: u32,
     pub stage: Stage,
     pub notes: NoteCounter,
+    pub stage_time: Option<StageTime>,
     pub shapes: Batch,
     pub words: Vec<Text>,
     pub layers: Vec<Layer>,
@@ -112,6 +115,7 @@ impl Scene {
         self.clear = background;
         self.shapes.clear();
         self.stage.clear();
+        self.stage_time = None;
         self.words.clear();
         self.layers.clear();
         self.first = 0;
@@ -131,10 +135,10 @@ impl Scene {
         }
     }
 
-    pub fn game(&mut self, area: Rect, sampled: bool) {
+    pub fn game(&mut self, area: Rect, sample: Option<StageTime>) {
         self.flush();
-        self.layers
-            .push(Layer::Stage(area, sampled.then(|| self.notes.count())));
+        self.stage_time = sample;
+        self.layers.push(Layer::Stage(area, sample.map(|_| self.notes.count())));
     }
 
     pub fn picture(&mut self, image: &Arc<RgbaImage>, area: Rect, radius: f32, gain: f32) {

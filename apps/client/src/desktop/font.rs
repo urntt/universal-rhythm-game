@@ -272,6 +272,15 @@ impl Fonts {
 }
 
 #[cfg(test)]
+pub(super) fn bundled_width(word: &Text) -> f32 {
+    let mut system = configure(FontSystem::new_with_locale_and_db(
+        "en-US".into(),
+        fontdb::Database::new(),
+    ));
+    Run::new(&mut system, &word.value, word.size, word.weight).width
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -76,6 +76,17 @@ function trialClock(audio, start, invalidated) {
     };
 }
 
+// Read a single TimeRanges snapshot. Never include a later range across a gap.
+function bufferedSeconds(ranges, at) {
+    if (!ranges || !Number.isFinite(at)) return undefined;
+    for (let i = 0; i < ranges.length; ++i) {
+        if (ranges.start(i) > at) break;
+        const end = ranges.end(i);
+        if (end > at) return end - at;
+    }
+    return 0;
+}
+
 // Keep a short lookahead in output time. Re-seeking or changing rate cancels already queued tones.
 export class Mixer {
     #audio;
@@ -585,6 +596,24 @@ export class Mixer {
         const wall = clock();
         const audible = this.starting ? undefined : this.audible();
         return { wall, now: this.#timeAt(wall, audible), videoAt: this.videoTime, audible };
+    }
+
+    // Sample after submission, before syncFrame can move either cursor. Reading the
+    // HTML media buffer cannot measure hardware latency. Web Audio serves cues only.
+    frameAudio(state, sample) {
+        const present = music.hasAttribute("src") && !music.error && !this.#muted.has(music) && !music.seeking;
+        const at = present ? music.currentTime : undefined;
+        const buffered = present ? bufferedSeconds(music.buffered, at) : undefined;
+        const sameLap = this.#laps === state.laps && at < Math.min(state.end, loopEnd(state));
+        const valid = sameLap && !state.resync && this.#hasMusic && !this.starting && !music.paused &&
+            music.readyState >= 2 && !music.ended && Number.isFinite(sample.audible) && at >= sample.audible;
+        const leadMs = valid ? (state.visual - at) * 1000 / state.rate : undefined;
+        const cues = !this.#toneFailure && this.#audio?.state === "running" &&
+            ((state.auto && this.prefs.hits) || this.prefs.guide);
+        const ms = (seconds) => Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined;
+        const baseMs = cues ? ms(this.#audio.baseLatency) : undefined;
+        const outputMs = cues ? ms(this.#audio.outputLatency) : undefined;
+        return { buffered, leadMs, baseMs, outputMs };
     }
 
     syncFrame(state, sample) {
