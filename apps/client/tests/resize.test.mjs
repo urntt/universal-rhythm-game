@@ -44,6 +44,21 @@ test("an initial render, a steady viewport and a paused resize need no fence", (
     assert.equal(gl.polls, 0);
 });
 
+test("a superseded request at the current size cannot retire the last submitted frame", () => {
+    for (const resizing of [false, true]) {
+        const { gl, resize } = device();
+        resize.submitted();
+        if (resizing) assert.equal(resize.ready(300, 350, 0), false);
+        assert.equal(resize.ready(300, 200, 16), true);
+        assert.equal(gl.deleted, gl.created);
+        // A view change supersedes the Worker result before draw() can submit another frame.
+        assert.equal(resize.ready(300, 450, 32), false);
+        gl.status = gl.CONDITION_SATISFIED;
+        assert.equal(resize.ready(300, 450, 48), true);
+        assert.equal(gl.deleted, gl.created);
+    }
+});
+
 test("all requested sizes share one nonblocking wait until the previous frame is ready", () => {
     for (const status of ["ALREADY_SIGNALED", "CONDITION_SATISFIED"]) {
         const { gl, resize } = device();

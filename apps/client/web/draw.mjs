@@ -61,9 +61,13 @@ export function resizeFence(gl) {
     const MAX_WAIT_MS = 500;
     let drawn = false, fence, started;
 
-    function clear() {
+    function retireFence() {
         if (fence && !gl.isContextLost()) gl.deleteSync(fence);
         fence = undefined;
+    }
+
+    function clear() {
+        retireFence();
         drawn = false;
     }
 
@@ -73,7 +77,13 @@ export function resizeFence(gl) {
         ready(width, height, time) {
             if (!drawn) return true;
             const changed = gl.canvas.width !== width || gl.canvas.height !== height;
-            if (changed && time !== undefined && !gl.isContextLost()) {
+            if (!changed && time !== undefined) {
+                // The Worker result may be superseded before draw(). The last submitted frame
+                // can still be in flight if the next request needs a different viewport.
+                if (fence) retireFence();
+                return true;
+            }
+            if (time !== undefined && !gl.isContextLost()) {
                 if (!fence) {
                     fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
                     if (fence) gl.flush();

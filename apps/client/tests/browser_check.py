@@ -480,21 +480,38 @@ def frame_monitor(page: Page):
     audio = page.locator("#frameAudio")
     expect(geometry).to_be_hidden()
     expect(audio).to_be_hidden()
-    # An unfinished frame must not block the clock or lose the resize. Simulate
-    # one pending poll on the real context, then let the browser finish the fence.
+    # Hold a request at the current size, then supersede it with a layout command
+    # before its Worker response. The last submitted frame still needs a fence.
     canvas = page.locator("#graphics canvas")
     fenced = canvas.evaluate("""node => {
         const gl = node.getContext("webgl2");
         if (!gl) return false;
-        const wait = gl.clientWaitSync;
-        gl.clientWaitSync = (sync, flags, timeout) => {
-            gl.clientWaitSync = wait;
-            node.resizePoll = [flags, timeout];
-            return gl.TIMEOUT_EXPIRED;
+        const send = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function(message, ...rest) {
+            if (message.type !== "draw" || message.size[0] !== node.width || message.size[1] !== node.height) {
+                return send.call(this, message, ...rest);
+            }
+            Worker.prototype.postMessage = send;
+            node.resumeDraw = () => send.call(this, message, ...rest);
         };
         return true;
     }""")
+    if fenced:
+        page.wait_for_function("() => Boolean(document.querySelector('#graphics canvas').resumeDraw)")
     page.set_viewport_size({"width": 1280, "height": 720})
+    if fenced:
+        canvas.evaluate("""node => {
+            const gl = node.getContext("webgl2");
+            const wait = gl.clientWaitSync;
+            gl.clientWaitSync = (sync, flags, timeout) => {
+                gl.clientWaitSync = wait;
+                node.resizePoll = [flags, timeout];
+                return gl.TIMEOUT_EXPIRED;
+            };
+            node.resumeDraw();
+            delete node.resumeDraw;
+            document.getElementById("ring").click();
+        }""")
     expect(geometry).to_be_visible()
     expect(audio).to_be_visible()
     expect(page.locator("#frameBuffer")).to_have_text(re.compile(r"\d+\.\d s"))
@@ -557,7 +574,7 @@ def frame_monitor(page: Page):
     setting(False)
     expect(output).to_be_hidden()
     assert audio.evaluate("node => node.hidden")
-    print("Verified frame timing, control auto-hide, pause and opt-out in the offline player.")
+    print("Verified frame timing, resizing, control auto-hide, pause and opt-out in the offline player.")
 
 
 def links(page: Page, url: str):
