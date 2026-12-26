@@ -556,13 +556,10 @@ pub fn validate_job(job: &Job, fingers: Option<usize>, policy: SourcePolicy) -> 
         Ok(loaded) => loaded,
         Err(error) => return failed(&job.input, None, &error),
     };
-    let mut diagnostics = loaded.diagnostics.clone();
-    let mut checks = urg_urc::validate(&loaded.document);
-    if let Some(limit) = fingers {
-        checks.extend(crate::crowded_fingers(&loaded.document, limit));
-    }
-    loaded.source_map.locate(&mut checks);
-    diagnostics.extend(checks);
+    let diagnostics = match loaded.validate(fingers) {
+        Ok(diagnostics) => diagnostics,
+        Err(error) => return failed(&job.input, None, &error),
+    };
     JobResult {
         input: job.input.display().to_string(),
         level: None,
@@ -937,7 +934,7 @@ fn check_archive(
         Format::Adx => crate::load::save_adx(loaded, document, output, write, true),
         Format::Urc => {
             if let Some(archive) = &loaded.archive {
-                return Ok(crate::load::open_archive(archive)?.check_repack(document)?);
+                return Ok(archive.open()?.check_repack(document)?);
             }
             package::check_pack(document, None)?;
             package::document_to_json(document)?;

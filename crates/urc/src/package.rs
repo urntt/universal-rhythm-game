@@ -793,6 +793,31 @@ impl<R: Read + Seek> ArchiveFiles<R> {
         self.files.iter().map(|(name, _, _)| name.clone()).collect()
     }
 
+    /// Restrict this reader to one folder. Names, extraction paths and resource lookups become relative
+    /// to that folder. An empty name keeps the archive root. A trailing slash is optional.
+    /// All original paths and size limits have already been checked by [`Self::open`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PackageError::UnsafeEntry`] for an unsafe folder path.
+    pub fn in_folder(mut self, folder: &str) -> Result<Self, PackageError> {
+        if folder.is_empty() {
+            return Ok(self);
+        }
+        let folder = folder.strip_suffix('/').unwrap_or(folder);
+        check_relative_path(folder).map_err(|_| PackageError::UnsafeEntry(folder.to_owned()))?;
+        let prefix = format!("{folder}/");
+        self.files.retain_mut(|(name, _, relative)| {
+            if !name.starts_with(&prefix) {
+                return false;
+            }
+            name.drain(..prefix.len());
+            *relative = PathBuf::from(name.as_str());
+            true
+        });
+        Ok(self)
+    }
+
     /// Pack a new document with just the resources it references in this archive. The document replaces
     /// the old manifest. Each selected file is streamed once, without extracting to a temporary directory.
     /// Stage the destination until the call succeeds because a checksum failure can occur at EOF.
@@ -858,6 +883,24 @@ impl<R: Read + Seek> ArchiveFiles<R> {
         self.read_limited(name, self.limits.max_entry_size)
     }
 
+    /// Read at most `max_bytes` for media type detection. A prefix does not verify the entire entry.
+    /// For validation or export use [`Self::copy_to`] or [`Self::read`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a missing entry or an unreadable prefix.
+    pub fn read_prefix(&mut self, name: &str, max_bytes: usize) -> Result<Vec<u8>, PackageError> {
+        let index = self.index(name)?;
+        let entry = self.zip.by_index(index)?;
+        let length = entry.size().min(u64::try_from(max_bytes).unwrap_or(u64::MAX));
+        let mut head = Vec::new();
+        entry
+            .take(length)
+            .read_to_end(&mut head)
+            .map_err(io_error(Path::new(name)))?;
+        Ok(head)
+    }
+
     /// Streams an entry to a writer without allocating a buffer as large as the resource.
     /// The declared length, actual length and ZIP checksum are checked. Stage the destination until this returns
     /// successfully, since the last read can fail after some bytes have reached the writer.
@@ -881,18 +924,24 @@ impl<R: Read + Seek> ArchiveFiles<R> {
         Ok(bytes)
     }
 
-    fn copy_limited(&mut self, name: &str, max_bytes: u64, destination: &mut impl Write) -> Result<(), PackageError> {
-        let Some((_, index, relative)) = self.files.iter().find(|(file, _, _)| file == name) else {
-            return Err(PackageError::Io {
+    fn index(&self, name: &str) -> Result<usize, PackageError> {
+        self.files
+            .iter()
+            .find(|(file, _, _)| file == name)
+            .map(|(_, index, _)| *index)
+            .ok_or_else(|| PackageError::Io {
                 path: PathBuf::from(name),
                 source: io::Error::from(io::ErrorKind::NotFound),
-            });
-        };
+            })
+    }
+
+    fn copy_limited(&mut self, name: &str, max_bytes: u64, destination: &mut impl Write) -> Result<(), PackageError> {
+        let index = self.index(name)?;
         let limits = UnpackLimits {
             max_entry_size: self.limits.max_entry_size.min(max_bytes),
             ..self.limits
         };
-        copy_entry(&mut self.zip, *index, relative, limits, destination)
+        copy_entry(&mut self.zip, index, Path::new(name), limits, destination)
     }
 }
 
@@ -1238,6 +1287,47 @@ mod tests {
         assert_eq!(files.names(), [DOCUMENT_FILE, "audio/song.ogg"]);
         assert_eq!(files.read("audio/song.ogg")?, b"track");
         assert_eq!(parse_document(&files.read(DOCUMENT_FILE)?)?, document);
+        Ok(())
+    }
+
+    #[test]
+    fn a_selected_folder_keeps_media_reads_and_extraction_relative_to_the_song()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut input = io::Cursor::new(Vec::new());
+        write_entries(
+            [
+                ("Set/AB/audio/music.ogg", b"other".as_slice()),
+                ("Set/A/audio/music.ogg", b"selected".as_slice()),
+                ("audio/music.ogg", b"root".as_slice()),
+            ],
+            &mut input,
+        )?;
+        let open = || ArchiveFiles::open(io::Cursor::new(input.get_ref()), UnpackLimits::default());
+        let music = "audio/music.ogg";
+        let limits = UnpackLimits {
+            max_total_size: 9,
+            ..UnpackLimits::default()
+        };
+        assert!(matches!(
+            ArchiveFiles::open(io::Cursor::new(input.get_ref()), limits),
+            Err(PackageError::TooLarge(_))
+        ));
+        assert_eq!(open()?.in_folder("")?.read(music)?, b"root");
+        for folder in ["Set/A", "Set/A/"] {
+            let mut song = open()?.in_folder(folder)?;
+            assert_eq!(song.names(), [music]);
+            assert!(song.read_prefix(music, 0)?.is_empty());
+            assert_eq!(song.read_prefix(music, 3)?, b"sel");
+            assert_eq!(song.read_prefix(music, usize::MAX)?, b"selected");
+            assert!(song.read_prefix("Set/AB/audio/music.ogg", 1).is_err());
+            let dir = tempfile::tempdir()?;
+            assert_eq!(song.extract_to(dir.path())?, [music]);
+            assert_eq!(fs::read(dir.path().join(music))?, b"selected");
+        }
+        assert!(open()?.in_folder("Set/C")?.names().is_empty());
+        for invalid in ["/", "Set/../A", "/Set/A", "Set//"] {
+            assert!(matches!(open()?.in_folder(invalid), Err(PackageError::UnsafeEntry(_))));
+        }
         Ok(())
     }
 

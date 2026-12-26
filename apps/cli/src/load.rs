@@ -1,5 +1,6 @@
 //! Finding, reading and writing chart files in any supported format.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -7,7 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use urg_converter::Strategy;
-use urg_core::Diagnostic;
+use urg_core::{Diagnostic, Location};
 use urg_format_ma2::Ma2;
 use urg_format_pbc::Pbc;
 use urg_format_pec::Pec;
@@ -137,17 +138,83 @@ pub struct Loaded {
     pub input_files: Vec<PathBuf>,
     /// The folder resource paths are relative to, when the resources are plain files.
     pub resource_root: Option<PathBuf>,
-    /// For a `.urc` archive, the archive itself.
-    pub archive: Option<PathBuf>,
+    /// The original ZIP and the folder the selected song's resources are relative to.
+    pub archive: Option<SourceArchive>,
     pub format: Format,
     /// For an AstroDX package, every level folder in it, such as `Song/`, with `.` for the top level.
     pub levels: Vec<String>,
     /// For an AstroDX package, the level folder that was read.
     pub level: Option<String>,
-    /// Keeps a `.urc` archive read from standard input on disk while `archive` points at it.
+    /// Keeps an archive read from standard input on disk while `archive` points at it.
     _stdin_archive: Option<tempfile::TempPath>,
-    /// Keeps the files of an extracted `.pez` or `.adx` archive on disk while `resource_root` points at them.
-    _package: Option<tempfile::TempDir>,
+}
+
+impl Loaded {
+    /// Validate both the chart and each distinct resource referenced in its selected archive folder.
+    /// A normal read only inspects headers. Read through EOF here to check lengths and checksums.
+    pub fn validate(self, fingers: Option<usize>) -> Result<Vec<Diagnostic>> {
+        let mut diagnostics = self.diagnostics;
+        if let Some(source) = &self.archive
+            && !self.document.resources.is_empty()
+        {
+            let mut archive = source.open()?;
+            let names: HashSet<_> = archive.names().into_iter().collect();
+            let mut checked = HashSet::new();
+            // Replace a failed header probe with the full inspection's result.
+            diagnostics.retain(|d| d.code != "cli.unreadable_resource");
+            for resource in &self.document.resources {
+                let name = &resource.path;
+                if urg_urc::validate::check_relative_path(name).is_err() || !checked.insert(name) {
+                    continue;
+                }
+                if !names.contains(name) {
+                    if !source.reported_missing(name) {
+                        diagnostics.push(missing_resource(resource));
+                    }
+                } else if let Err(error) = archive.copy_to(name, &mut io::sink()) {
+                    diagnostics.push(
+                        Diagnostic::error("cli.unreadable_resource", format!("cannot verify resource: {error}"))
+                            .at(Location::Path(name.clone())),
+                    );
+                }
+            }
+        }
+        let mut checks = urg_urc::validate(&self.document);
+        if let Some(limit) = fingers {
+            checks.extend(crate::crowded_fingers(&self.document, limit));
+        }
+        self.source_map.locate(&mut checks);
+        diagnostics.extend(checks);
+        Ok(diagnostics)
+    }
+}
+
+/// Reopen the selected folder when a writer needs media. Batch planning keeps paths, not open handles.
+pub struct SourceArchive {
+    path: PathBuf,
+    folder: String,
+    // Conversion moves the input diagnostics into its report before it plans the output.
+    missing: HashSet<String>,
+}
+
+impl SourceArchive {
+    fn root(path: PathBuf) -> Self {
+        Self {
+            path,
+            folder: String::new(),
+            missing: HashSet::new(),
+        }
+    }
+
+    /// Whether the importer already warned about this path in the selected folder.
+    pub fn reported_missing(&self, path: &str) -> bool {
+        self.missing.contains(path)
+    }
+
+    /// Validate the complete directory first, then expose the song's relative resource names.
+    pub fn open(&self) -> Result<package::ArchiveFiles<fs::File>> {
+        Ok(open_archive(&self.path)?.in_folder(&self.folder)?)
+    }
 }
 
 /// A path's extension in lowercase. Windows and macOS ignore the case of file names, so `SONG.ADX` is an AstroDX
@@ -214,15 +281,14 @@ fn load_stream(
             None => archive_format(file.as_file_mut())?,
         };
         let path = file.into_temp_path();
-        if format == Format::Pez {
-            return load_pez(&path, policy);
-        }
-        if format == Format::Adx {
-            return load_adx(&path, level, policy);
-        }
-        let parsed = package::read_document_with_diagnostics(&path)?;
-        let mut loaded = stdin_loaded(parsed, format);
-        loaded.archive = Some(path.to_path_buf());
+        let mut loaded = if matches!(format, Format::Pez | Format::Adx) {
+            load_package(&path, format, level, policy)?
+        } else {
+            let parsed = package::read_document_with_diagnostics(&path)?;
+            let mut loaded = stdin_loaded(parsed, format);
+            loaded.archive = Some(SourceArchive::root(path.to_path_buf()));
+            loaded
+        };
         loaded._stdin_archive = Some(path);
         return Ok(loaded);
     }
@@ -271,7 +337,6 @@ fn stdin_loaded(parsed: package::Parsed, format: Format) -> Loaded {
         levels: Vec::new(),
         level: None,
         _stdin_archive: None,
-        _package: None,
     }
 }
 
@@ -516,44 +581,111 @@ fn files_in(folder: &Path, recursive: bool) -> Result<FolderFiles> {
     Ok(files)
 }
 
-/// Reads a Phira package from a `.pez` archive or an unpacked folder.
-fn load_pez(path: &Path, policy: SourcePolicy) -> Result<Loaded> {
-    let (folder, temp) = unpacked(path)?;
-    let files = files_in(&folder, true)?;
-    let imported =
-        urg_format_pez::import_with_policy(&files.names, &mut |name| fs::read(folder.join(name)).ok(), policy)
-            .with_context(|| format!("cannot read {} as a Phira package", path.display()))?;
-    let root = folder.join(&imported.root);
-    let mut diagnostics = imported.output.diagnostics;
-    diagnostics.extend(files.warnings(&folder));
-    check_resources(&imported.output.document, &root, &mut diagnostics);
-    let mut input_files = vec![root.join(&imported.chart_file), root.join(urg_urc::source::SOURCE_FILE)];
-    input_files.extend(urg_format_pez::INFO_FILES.map(|name| root.join(name)));
-    Ok(Loaded {
-        document: imported.output.document,
-        diagnostics,
-        source_map: imported.output.source_map,
-        input_files,
-        resource_root: Some(root),
-        archive: None,
-        format: Format::Pez,
-        levels: Vec::new(),
-        level: None,
-        _stdin_archive: None,
-        _package: temp,
-    })
-}
-
-/// Extracts a `.pez` or `.adx` archive to a temporary folder, or uses an unpacked folder as it is.
-fn unpacked(path: &Path) -> Result<(PathBuf, Option<tempfile::TempDir>)> {
-    if path.is_dir() {
-        return Ok((path.to_owned(), None));
+/// Read only the chart, metadata and requested original. Media stay in the source archive until needed.
+fn load_package(path: &Path, format: Format, level: Option<&str>, policy: SourcePolicy) -> Result<Loaded> {
+    let mut archive = (!path.is_dir()).then(|| open_archive(path)).transpose()?;
+    let files = if let Some(input) = &archive {
+        let mut names = input.names();
+        names.sort_unstable();
+        FolderFiles {
+            names,
+            unreadable: Vec::new(),
+        }
+    } else {
+        files_in(path, true)?
+    };
+    // The adapters use Option so they can also read a map of files. Keep the original I/O error here.
+    let mut failed = None;
+    let mut read = |name: &str| {
+        let bytes = match &mut archive {
+            Some(input) => input.read(name).map_err(anyhow::Error::from),
+            None => fs::read(path.join(name)).with_context(|| format!("cannot read {name}")),
+        };
+        match bytes {
+            Ok(bytes) => Some(bytes),
+            Err(error) => {
+                failed = Some(error);
+                None
+            }
+        }
+    };
+    let result = if format == Format::Pez {
+        urg_format_pez::import_with_policy(&files.names, &mut read, policy)
+            .map(|imported| (imported.output, imported.root, Some(imported.chart_file)))
+    } else {
+        let wanted = level.map(|level| if level == "." { "" } else { level });
+        urg_format_adx::import_with_policy(&files.names, &mut read, wanted, policy)
+            .map(|imported| (imported.output, imported.root, None))
+    };
+    let (mut output, folder, chart) = result
+        .map_err(|problem| match failed.take() {
+            Some(error) => error.context(problem),
+            None => anyhow::Error::from(problem),
+        })
+        .with_context(|| {
+            let kind = if format == Format::Pez { "a Phira" } else { "an AstroDX" };
+            format!("cannot read {} as {kind} package", path.display())
+        })?;
+    if let Some(error) = failed {
+        // A failed optional read is recoverable. Keep its context alongside the adapter's warning.
+        if let Some(warning) = output.diagnostics.iter_mut().find(|d| d.code == "urc.source.invalid") {
+            warning.message.push_str(&format!(" ({})", crate::describe(&error)));
+        } else {
+            return Err(error);
+        }
     }
-    let temp = tempfile::tempdir()?;
-    let folder = temp.path().join("package");
-    package::extract(path, &folder, package::UnpackLimits::default())
-        .with_context(|| format!("cannot extract {}", path.display()))?;
-    Ok((folder, Some(temp)))
+    let (levels, level) = if format == Format::Adx {
+        let levels = urg_format_adx::levels(&files.names)
+            .iter()
+            .map(|root| level_name(root))
+            .collect();
+        (levels, Some(level_name(&folder)))
+    } else {
+        (Vec::new(), None)
+    };
+    let mut diagnostics = output.diagnostics;
+    let (input_files, resource_root, archive) = if let Some(input) = archive {
+        let mut song = input.in_folder(&folder)?;
+        let names: HashSet<_> = song.names().into_iter().collect();
+        let mut missing = HashSet::new();
+        check_media(&output.document, &mut diagnostics, |name| {
+            if !names.contains(name) {
+                missing.insert(name.to_owned());
+                return Ok(None);
+            }
+            Ok(Some(song.read_prefix(name, urg_urc::media::SNIFF_LENGTH)?))
+        });
+        let archive = SourceArchive {
+            path: path.to_owned(),
+            folder,
+            missing,
+        };
+        (vec![path.to_owned()], None, Some(archive))
+    } else {
+        let root = path.join(&folder);
+        diagnostics.extend(files.warnings(path));
+        check_resources(&output.document, &root, &mut diagnostics);
+        let mut inputs = vec![root.join(urg_urc::source::SOURCE_FILE)];
+        if let Some(chart) = chart {
+            inputs.push(root.join(chart));
+            inputs.extend(urg_format_pez::INFO_FILES.map(|name| root.join(name)));
+        } else {
+            inputs.push(simai_chart_in(&root).unwrap_or_else(|| root.join(urg_format_simai::folder::CHART_FILE)));
+        }
+        (inputs, Some(root), None)
+    };
+    Ok(Loaded {
+        document: output.document,
+        diagnostics,
+        source_map: output.source_map,
+        input_files,
+        resource_root,
+        archive,
+        format,
+        levels,
+        level,
+        _stdin_archive: None,
+    })
 }
 
 /// How the CLI names a level folder: the folder name with its trailing `/`, or `.` for the top level.
@@ -565,41 +697,6 @@ fn level_name(root: &str) -> String {
     }
 }
 
-/// Reads one level of an AstroDX package from an `.adx` archive or an unpacked folder: the one `level` names, as
-/// `Song`, `Song/` or `.` for the top level, or the first.
-fn load_adx(path: &Path, level: Option<&str>, policy: SourcePolicy) -> Result<Loaded> {
-    let (folder, temp) = unpacked(path)?;
-    let files = files_in(&folder, true)?;
-    let names = &files.names;
-    let wanted = level.map(|level| if level == "." { "" } else { level });
-    let imported =
-        urg_format_adx::import_with_policy(names, &mut |name| fs::read(folder.join(name)).ok(), wanted, policy)
-            .with_context(|| format!("cannot read {} as an AstroDX package", path.display()))?;
-    let root = folder.join(&imported.root);
-    let mut diagnostics = imported.output.diagnostics;
-    diagnostics.extend(files.warnings(&folder));
-    check_resources(&imported.output.document, &root, &mut diagnostics);
-    Ok(Loaded {
-        document: imported.output.document,
-        diagnostics,
-        source_map: imported.output.source_map,
-        input_files: vec![
-            simai_chart_in(&root).unwrap_or_else(|| root.join(urg_format_simai::folder::CHART_FILE)),
-            root.join(urg_urc::source::SOURCE_FILE),
-        ],
-        resource_root: Some(root),
-        archive: None,
-        format: Format::Adx,
-        levels: urg_format_adx::levels(names)
-            .iter()
-            .map(|root| level_name(root))
-            .collect(),
-        level: Some(level_name(&imported.root)),
-        _stdin_archive: None,
-        _package: temp,
-    })
-}
-
 /// Adds the audio, cover and video files that Simai expects next to `maidata.txt`.
 fn add_simai_resources(document: &mut Document, folder: &Path, diagnostics: &mut Vec<Diagnostic>) -> Result<()> {
     let files = files_in(folder, false)?;
@@ -609,20 +706,57 @@ fn add_simai_resources(document: &mut Document, folder: &Path, diagnostics: &mut
 }
 
 fn check_resources(document: &Document, root: &Path, diagnostics: &mut Vec<Diagnostic>) {
+    check_media(document, diagnostics, |name| {
+        let path = root.join(name);
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let mut head = Vec::new();
+        let length = u64::try_from(urg_urc::media::SNIFF_LENGTH).unwrap_or(u64::MAX);
+        fs::File::open(path)?.take(length).read_to_end(&mut head)?;
+        Ok(Some(head))
+    });
+}
+
+fn missing_resource(resource: &urg_urc::Resource) -> Diagnostic {
+    Diagnostic::warning(
+        "cli.missing_resource",
+        format!(
+            "resource `{}` ({}) is missing; it is skipped",
+            resource.id, resource.path
+        ),
+    )
+    .at(Location::Path(resource.path.clone()))
+}
+
+/// Sniff only a bounded prefix. A writer verifies selected entries through EOF before publishing them.
+fn check_media(
+    document: &Document,
+    diagnostics: &mut Vec<Diagnostic>,
+    mut probe: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
+) {
     for resource in &document.resources {
         if urg_urc::validate::check_relative_path(&resource.path).is_err() {
             continue;
         }
-        let path = root.join(&resource.path);
-        if !path.is_file() {
-            diagnostics.push(Diagnostic::warning(
-                "cli.missing_resource",
-                format!(
-                    "resource `{}` ({}) is missing; it is skipped",
-                    resource.id, resource.path
-                ),
-            ));
-        } else if let Some(format) = sniff_file(&path, &resource.path)
+        let head = match probe(&resource.path) {
+            Ok(Some(head)) => head,
+            Ok(None) => {
+                diagnostics.push(missing_resource(resource));
+                continue;
+            }
+            Err(error) => {
+                diagnostics.push(
+                    Diagnostic::warning(
+                        "cli.unreadable_resource",
+                        format!("cannot inspect resource `{}`: {}", resource.id, crate::describe(&error)),
+                    )
+                    .at(Location::Path(resource.path.clone())),
+                );
+                continue;
+            }
+        };
+        if let Some(format) = urg_urc::media::sniff(&head, &resource.path)
             && !urg_urc::media::fits(resource.kind, format)
         {
             diagnostics.push(Diagnostic::warning(
@@ -637,15 +771,6 @@ fn check_resources(document: &Document, root: &Path, diagnostics: &mut Vec<Diagn
             ));
         }
     }
-}
-
-/// What the file at `path` holds, from its first bytes (D218), or `None` when it can't be read or isn't recognised.
-fn sniff_file(path: &Path, name: &str) -> Option<urg_urc::media::Format> {
-    use std::io::Read;
-    let mut head = Vec::new();
-    let length = u64::try_from(urg_urc::media::SNIFF_LENGTH).unwrap_or(u64::MAX);
-    fs::File::open(path).ok()?.take(length).read_to_end(&mut head).ok()?;
-    urg_urc::media::sniff(&head, name)
 }
 
 fn kind_name(kind: urg_urc::document::ResourceKind) -> &'static str {
@@ -672,11 +797,7 @@ pub fn load(path: &Path, format: Option<Format>) -> Result<Loaded> {
 /// Returns an error when `level` is given for anything but an AstroDX package, or names none of its levels, and
 /// whenever [`load`] does.
 pub fn load_level(path: &Path, format: Option<Format>, level: Option<&str>, policy: SourcePolicy) -> Result<Loaded> {
-    let mut loaded = load_any(path, format, level, policy)?;
-    if matches!(loaded.format, Format::Pez | Format::Adx) && !is_stdio(path) && path.is_file() {
-        // The extracted files live under a temporary root. Protect the original archive as well.
-        loaded.input_files.push(path.to_owned());
-    }
+    let loaded = load_any(path, format, level, policy)?;
     if level.is_some() && loaded.format != Format::Adx {
         bail!(
             "--level only applies to AstroDX packages, and {} is {}",
@@ -702,11 +823,8 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>, policy: So
     };
     let format = format.unwrap_or(input.format);
     let file = input.path;
-    if format == Format::Pez {
-        return load_pez(&file, policy);
-    }
-    if format == Format::Adx {
-        return load_adx(&file, level, policy);
+    if matches!(format, Format::Pez | Format::Adx) {
+        return load_package(&file, format, level, policy);
     }
     let folder = if file.is_dir() {
         file.clone()
@@ -730,7 +848,7 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>, policy: So
         if let Some(root) = &root {
             check_resources(&document, root, &mut diagnostics);
         }
-        let archive = root.is_none().then(|| file.clone());
+        let archive = root.is_none().then(|| SourceArchive::root(file.clone()));
         return Ok(Loaded {
             document,
             diagnostics,
@@ -742,7 +860,6 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>, policy: So
             levels: Vec::new(),
             level: None,
             _stdin_archive: None,
-            _package: None,
         });
     }
 
@@ -771,7 +888,6 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>, policy: So
         levels: Vec::new(),
         level: None,
         _stdin_archive: None,
-        _package: None,
     })
 }
 
@@ -780,14 +896,14 @@ fn load_any(path: &Path, format: Option<Format>, level: Option<&str>, policy: So
 pub fn resource_bytes(loaded: &Loaded, path: &str) -> Option<Vec<u8>> {
     urg_urc::validate::check_relative_path(path).ok()?;
     if let Some(archive) = &loaded.archive {
-        return open_archive(archive).ok()?.read(path).ok();
+        return archive.open().ok()?.read(path).ok();
     }
     fs::read(loaded.resource_root.as_ref()?.join(path)).ok()
 }
 
-/// Opens a `.urc` archive to read its files by the names [`package::unpack`] gives them, so that a resource is
+/// Opens a package to read its files by the names [`package::unpack`] gives them, so that a resource is
 /// found whatever code page the archive stored its name in (D371).
-pub fn open_archive(path: &Path) -> Result<package::ArchiveFiles<fs::File>> {
+pub(crate) fn open_archive(path: &Path) -> Result<package::ArchiveFiles<fs::File>> {
     let file = fs::File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
     package::ArchiveFiles::open(file, package::UnpackLimits::default())
         .with_context(|| format!("cannot read {}", path.display()))
@@ -905,7 +1021,7 @@ pub fn save(
             if has_extension(output, "urc") {
                 let target = FileTarget::check(output, loaded)?;
                 if let Some(archive) = &loaded.archive {
-                    let mut source = open_archive(archive)?;
+                    let mut source = archive.open()?;
                     target.stage(true)?.publish_with(|writer| {
                         diagnostics.extend(source.repack(document, writer)?);
                         Ok(())
@@ -1127,7 +1243,7 @@ mod tests {
             let fragmented = bytes[..1].chain(&bytes[1..3]).chain(&bytes[3..]);
             let loaded = load_stream(fragmented, format, None, SourcePolicy::Restore)?;
             assert_eq!(loaded.format, Format::Urc);
-            let path = loaded.archive.clone().context("archive path")?;
+            let path = loaded.archive.as_ref().context("archive path")?.path.clone();
             assert_eq!(fs::read(&path)?, bytes);
             assert_eq!(
                 resource_bytes(&loaded, "music.ogg").context("missing media")?.len(),

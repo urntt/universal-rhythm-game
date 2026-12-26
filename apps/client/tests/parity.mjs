@@ -83,15 +83,15 @@ function compareTiming(reference, file, check, encoding) {
 
 // Inspect each saved package both ways. The player sees the converted layout,
 // while the opt-in reader should recover the original with its selected chart first.
-function compareReaders(bytes, file, chart, field) {
+function compareReaders(bytes, file, chart, field, expected = "restored") {
     for (const restore of [false, true]) {
         const copy = new WebDocument(bytes, undefined, undefined, restore);
         try {
             const { info, restoration } = JSON.parse(copy.inspect());
             const args = restore ? [] : ["--as-written"];
             assert.deepEqual(info, JSON.parse(run(["info", file, "--json", ...args])));
-            assert.equal(restoration, restore ? "restored" : undefined);
-            if (restore) assert.equal(info.charts[0].id, chart);
+            assert.equal(restoration, restore ? expected : undefined);
+            if (restoration === "restored") assert.equal(info.charts[0].id, chart);
             else assert.ok(info.charts[0][field]);
         } finally {
             copy.free();
@@ -135,6 +135,16 @@ async function compare(directory, { path, chart, to, strategy, encoding, missing
         const data = result.take();
         const count = compareFiles(data, await readFile(file));
         compareReaders(data, file, chart, field);
+        if (["simai/features/maidata.txt", "rpe/features/chart.json"].some(name => path.endsWith("/" + name))) {
+            // Only the optional original is unreadable. Both readers must still agree on the exported layout.
+            const bad = Buffer.from(data);
+            const central = bad.lastIndexOf("PK\x01\x02", bad.lastIndexOf("urg-source.json"));
+            assert.ok(central > 0);
+            bad[central + 16] ^= 1;
+            const damaged = join(directory, `broken-source.${to}`);
+            await writeFile(damaged, bad);
+            compareReaders(bad, damaged, chart, field, "invalid");
+        }
         const timing = compareTiming(reference, file, check.charts[0], encoding);
         console.log(`${count} files, ${expected.entries.length} changes, ${timing}`);
     } finally {

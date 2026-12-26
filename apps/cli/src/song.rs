@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use urg_core::Diagnostic;
 use urg_urc::{Document, package};
 
-use crate::load::{Loaded, is_stdio, open_archive};
+use crate::load::{Loaded, SourceArchive, is_stdio};
 use crate::output::{FileTarget, FolderPlan, SourceFiles, path_key};
 
 /// A resource stays on disk or in its original archive until the receiving writer is ready.
@@ -59,7 +59,7 @@ impl Song {
             .into_iter()
             .map(|(name, bytes)| (name, Content::Generated(bytes)))
             .collect();
-        let archive = loaded.archive.as_deref().map(open_archive).transpose()?;
+        let archive = loaded.archive.as_ref().map(SourceArchive::open).transpose()?;
         let entries = archive
             .as_ref()
             .map(|zip| zip.names().into_iter().collect::<HashSet<_>>());
@@ -73,6 +73,12 @@ impl Song {
                 Content::File(file)
             } else if entries.as_ref().is_some_and(|entries| entries.contains(path)) {
                 Content::Archived(path.to_owned())
+            } else if loaded
+                .archive
+                .as_ref()
+                .is_some_and(|source| source.reported_missing(path))
+            {
+                continue;
             } else {
                 diagnostics.push(Diagnostic::warning(
                     "cli.missing_resource",

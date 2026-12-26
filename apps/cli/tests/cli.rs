@@ -7,6 +7,8 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
+#[path = "cli/packages.rs"]
+mod packages;
 #[path = "cli/preview.rs"]
 mod preview;
 #[path = "cli/selection.rs"]
@@ -2421,6 +2423,11 @@ fn a_damaged_song_resource_aborts_folder_and_package_exports_before_replacing_fi
 -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
     let input = damaged_archive(temp.path(), "music.ogg")?;
+    let validation = urg(&["--json", "validate", path(&input)]);
+    assert_eq!(validation.status.code(), Some(1));
+    let report = json(&validation);
+    assert_eq!(codes(&report), ["cli.unreadable_resource"]);
+    assert_eq!(report["diagnostics"][0]["location"]["path"], "music.ogg");
     let out = temp.path().join("out");
     let folder = out.join("broken");
     let report = out.join("broken.report.json");
@@ -2483,6 +2490,7 @@ fn a_damaged_song_resource_aborts_folder_and_package_exports_before_replacing_fi
 fn repacking_skips_unreferenced_media_but_unpacking_checks_every_entry() -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;
     let input = damaged_archive(temp.path(), "notes.txt")?;
+    assert!(codes(&json(&checked(&["--json", "validate", path(&input)]))).is_empty());
     let batch = temp.path().join("batch");
     let single = temp.path().join("single.urc");
     let piped = temp.path().join("piped.urc");
@@ -2532,6 +2540,10 @@ fn missing_archive_resources_are_warnings_in_previews_and_exports() -> Result<()
     zip.start_file("urc.json", zip::write::SimpleFileOptions::default())?;
     zip.write_all(&fs::read(manifest)?)?;
     zip.finish()?;
+    assert_eq!(
+        codes(&json(&checked(&["--json", "validate", path(&input)]))),
+        ["cli.missing_resource", "cli.missing_resource"]
+    );
     for extra in [&["--dry-run"][..], &[]] {
         let mut args = vec![
             "--json",

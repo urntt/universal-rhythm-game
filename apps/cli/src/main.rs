@@ -1138,13 +1138,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         }
         Command::Validate { input, read, fingers } => {
             let loaded = read.load(input)?;
-            let mut diagnostics = loaded.diagnostics.clone();
-            let mut checks = urg_urc::validate(&loaded.document);
-            if let Some(limit) = fingers {
-                checks.extend(crowded_fingers(&loaded.document, *limit));
-            }
-            loaded.source_map.locate(&mut checks);
-            diagnostics.extend(checks);
+            let diagnostics = loaded.validate(*fingers)?;
             if !cli.json && diagnostics.is_empty() {
                 eprintln!("No problems found.");
             }

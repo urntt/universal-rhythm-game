@@ -32,6 +32,7 @@ AstroDX 的谱面包（`.adx`）是改了扩展名的 zip 压缩包，里面放�
 - 加 `--keep-source` 时，关卡文件夹中另有 `urg-source.json`，保存转换前的 URC 文档和 `maidata.txt` 的哈希，格式见 [URC 规范](../specifications/urc/README.md#随其他格式的谱面包附带)。再次读取时只有清单记录的文件名与选中关卡实际使用的谱面名完全一致、内容也没变，才恢复原文档（报告 `urc.source.restored`），例如 RPE 转来的关卡读回后仍是判定线谱面；改过时照常读取，报告 `urc.source.outdated`。这个文件不算资源。AstroDX 是否会忽略它还没有实际验证。
 - 使用 `--as-written` 时直接读取选中关卡的 `maidata.txt`，跳过原稿恢复。库中对应 `urg_format_adx::import_with_policy` 和 `urg_urc::source::SourcePolicy::AsWritten`，关卡选择和资源识别规则不变。
 - 按 [D560](../decisions/501-600.md#d560)，请求恢复且所选目录列有 `urg-source.json` 时，读取回调未返回该文件也会报告 `urc.source.invalid`，保留成品和原关卡的媒体。
+- 按 [D561](../decisions/501-600.md#d561)，CLI 先检查整包目录，再按所选关卡的完整目录名读取媒体。`--level A` 不读取 `AA/` 下的资源。`batch validate` 分关卡报告损坏的引用资源。
 
 ## 已知限制
 
