@@ -26,7 +26,8 @@ const library = new Library();
 const pages = ["player", "library", "convert"];
 let active;
 let converter;
-let opening = false;
+let opening;
+let sampleRequest;
 
 player.preferred = (record, source) => library.preferred(record, source);
 player.onopen = async () => {
@@ -37,28 +38,33 @@ player.onopen = async () => {
     }
 };
 
-async function open(source, id, at) {
+async function open(source, id, at, link) {
     if (opening) return;
-    opening = true;
+    if (!link) sampleRequest?.abort();
+    const from = location.hash;
     $("open").disabled = true;
     try {
-        await player.open(source, id, at);
+        opening = player.open(source, id, at);
+        await opening;
+        if (link?.aborted || location.hash !== from) return;
         if (active === "library") library.rememberPosition();
-        location.hash = "player";
-        await show("player");
+        if (!link) location.hash = "player";
+        await show("player", Boolean(link));
         $("stage").focus({ preventScroll: true });
     } finally {
         $("open").disabled = false;
-        opening = false;
+        opening = undefined;
     }
 }
 
-async function show(page) {
+async function show(page, keepLink = false) {
+    const from = location.hash;
     if (!pages.includes(page)) page = "library";
     if (page === "player" && !player.info) page = "library";
     if (active === "library" && page !== "library") library.rememberPosition();
     if (page !== "player") await player.suspend();
     if (page !== "player" && $("player").classList.contains("expanded")) await fullscreen();
+    if (location.hash !== from) return;
     active = page;
     for (const name of pages) {
         $(name).hidden = name !== page;
@@ -87,10 +93,10 @@ async function show(page) {
             $("convert").replaceChildren(el("h1", t("谱面转换", "Convert")), note,
                 button(t("离线使用", "Offline use"), () => offline.open(), "save", "secondary"));
         }
-        if (active !== page) return;
+        if (active !== page || location.hash !== from) return;
         converter?.render(player, open);
     }
-    if (location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
+    if (!keepLink && location.hash !== "#" + page) history.replaceState(null, "", "#" + page);
     tip($("open"), t("打开文件", "Open file"));
 }
 
@@ -160,7 +166,6 @@ document.addEventListener("visibilitychange", () => {
     if (!document.hidden) player.invalidate();
 });
 window.addEventListener("pagehide", () => player.suspend().catch(report));
-window.addEventListener("hashchange", act(() => show(location.hash.slice(1))));
 document.querySelector('a[href="#player"][data-icon]').addEventListener("click", (event) => {
     if (!player.info) {
         event.preventDefault();
@@ -180,17 +185,30 @@ document.ondrop = act(async (event) => {
     if (!$("panel").open && event.dataTransfer.files.length) await choose(event.dataTransfer.files);
 });
 
-void offline.start();
-await library.load();
-const initial = location.hash.slice(1);
-if (["unary-adx", "unary-pez"].includes(initial)) {
+async function navigate() {
+    sampleRequest?.abort();
+    const hash = location.hash;
+    if (!["#unary-adx", "#unary-pez"].includes(hash)) return show(hash.slice(1));
+    // A sample link must work on an already open page. Preserve the link for reload and
+    // Back instead of pushing another #player entry each time the browser revisits it.
+    const request = new AbortController();
+    sampleRequest = request;
+    const current = () => !request.signal.aborted && location.hash === hash;
     try {
-        const source = await example(initial.slice(-3));
-        await open(source, source.id, source.format === "adx" ? 68.25 : undefined);
+        const source = await example(hash.slice(-3), request.signal);
+        // The previous caller reports its own error. Wait for it to release the preview worker.
+        if (opening) await Promise.allSettled([opening]);
+        if (current()) await open(source, source.id, source.format === "adx" ? 68.25 : undefined, request.signal);
     } catch (error) {
+        if (!current()) return;
         report(error);
         await show("library");
+    } finally {
+        if (sampleRequest === request) sampleRequest = undefined;
     }
-} else {
-    await show(initial);
 }
+
+void offline.start();
+await library.load();
+window.addEventListener("hashchange", act(navigate));
+await navigate();

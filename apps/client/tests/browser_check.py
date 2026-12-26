@@ -109,6 +109,22 @@ def touch(page: Page):
     print("Verified touch, switching views, rotation, zoom, pointer capture and keyboard seeking.")
 
 
+def links(page: Page, url: str):
+    # Navigate within one document. The history entry must retain the sample link on reload/Back.
+    expect(page).to_have_url(url + "#unary-adx")
+    page.goto(url + "#unary-pez")
+    expect(page.locator("#chart")).to_have_value("chart")
+    preview(page, "lines")
+    expect(page).to_have_url(url + "#unary-pez")
+    page.go_back()
+    expect(page.locator("#chart")).to_have_value("remaster")
+    preview(page, "ring")
+    expect(page).to_have_url(url + "#unary-adx")
+    page.reload()
+    preview(page, "ring")
+    print("Verified both sample links, Back and reload within the offline app.")
+
+
 def convert(page: Page, local: Path):
     page.locator('nav a[href="#convert"]').tap()
     button(page, "Choose chart and media").wait_for()
@@ -154,6 +170,19 @@ def missing_media(page: Page):
     print("Verified seeking, silent playback and pause without the previous song's media.")
 
 
+def remove_samples(page: Page, url: str):
+    page.locator("#settings").tap()
+    button(page, "Offline use").tap()
+    button(page, "Remove sample cache").tap()
+    expect(button(page, "Download Both Unary samples")).to_be_enabled()
+    expect(button(page, "Ready Full app")).to_be_disabled()
+    page.locator("#close").tap()
+    page.goto(url + "#unary-pez")
+    page.locator("#library").wait_for()
+    expect(page.locator("#notice")).to_contain_text("Settings → Offline use")
+    print("Verified recovery guidance for a missing sample after removing just the sample cache.")
+
+
 def check(site: Path, chrome: str):
     errors = []
     expect.set_options(timeout=30000)
@@ -190,8 +219,10 @@ def check(site: Path, chrome: str):
             assert response and response.from_service_worker, "not an offline navigation"
             print("Verified navigation from the service worker with the HTTP server shut down.")
             touch(page)
+            links(page, url)
             convert(page, site / "samples" / "Unary.pez")
             missing_media(page)
+            remove_samples(page, url)
     assert not errors, errors
 
 

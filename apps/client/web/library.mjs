@@ -10,12 +10,21 @@ import * as db from "./database.mjs";
 const samples = new Map(official.map((entry) => [entry.card.id, entry]));
 const examples = official.map((entry) => recordView(entry, true));
 
-export async function example(format) {
+export async function example(format, signal) {
     const item = examples.find((entry) => entry.format === format);
     if (!item) throw Error("Unknown sample");
-    const response = await fetch("./samples/" + item.name);
-    if (!response.ok) throw Error(t("示例暂不可用", "Sample unavailable"));
-    const data = new Uint8Array(await response.arrayBuffer());
+    let data;
+    try {
+        const response = await fetch("./samples/" + item.name, { signal });
+        if (!response.ok) throw Error("HTTP " + response.status);
+        data = new Uint8Array(await response.arrayBuffer());
+    } catch (cause) {
+        if (signal?.aborted) throw cause;
+        throw Error(t(
+            "样例暂不可用。请联网重试，或在“设置 → 离线使用”中下载两套样例。",
+            "Sample unavailable. Reconnect and try again, or download both samples in Settings → Offline use.",
+        ), { cause });
+    }
     await verify(samples.get(item.key).package.files[0], data);
     return { ...item, files: [{ name: item.name, data }] };
 }
