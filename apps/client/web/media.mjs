@@ -1,6 +1,7 @@
 import { logEvent } from "./journal.mjs";
 import { temporaryPcm } from "./pcm.mjs";
 import { $, clock, notice, t } from "./ui.mjs";
+import { VideoSync } from "./video-sync.mjs";
 
 const music = $("music");
 const movie = $("movie");
@@ -12,6 +13,7 @@ const START_CHECK_MS = 16;
 const START_TIMEOUT_SECONDS = 3;
 const SEEK_TOLERANCE = 0.002;
 const PROGRESS_TOLERANCE = 0.05;
+const LAST_FRAME_INSET = 0.001;
 const types = {
     ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
     m4a: "audio/mp4", aac: "audio/aac", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
@@ -82,6 +84,7 @@ export class Mixer {
     #issues = new Set();
     #dismissNotice;
     #starting;
+    #video = new VideoSync();
     #waited = 0;
     onReady;
 
@@ -94,6 +97,13 @@ export class Mixer {
         this.#onInterrupt = onInterrupt;
         this.volume();
         music.onpause = () => this.#checkPause();
+        movie.onplay = () => {
+            // WebKit can resume after a rate change completes. A newer play
+            // request owns its own attempt, so stale events must leave it alone.
+            if (movie.paused || this.#attempts.has(movie)) return;
+            movie.pause();
+            if (this.#state) this.#syncTrack(movie, { ...this.#state, playing: false }, true);
+        };
     }
 
     #checkPause() {
@@ -293,8 +303,10 @@ export class Mixer {
             issues.delete("recovered");
         }
         if (kind === "music" || kind === "recovered") issues.delete("recovering");
+        if (kind === "video") issues.delete("videoRate");
         issues.add(kind);
-        if (kind !== "recovering") logEvent(kind === "recovered" ? "musicRecovered" : "mediaSkipped");
+        if (kind === "videoRate") logEvent("videoRateLimited");
+        else if (kind !== "recovering") logEvent(kind === "recovered" ? "musicRecovered" : "mediaSkipped");
         const messages = [];
         if (issues.has("music")) messages.push(t("音乐不可用，继续无声预览。", "Music unavailable. Silent preview enabled."));
         if (issues.has("recovering")) messages.push(t(
@@ -304,6 +316,10 @@ export class Mixer {
             "音乐已改用本机临时副本，原文件未改动。", "Using a temporary local copy for music. The original is unchanged.",
         ));
         if (issues.has("illustration")) messages.push(t("曲绘不可用。", "Artwork unavailable."));
+        if (issues.has("videoRate")) messages.push(t(
+            "视频变速受限，已改用定位同步。音乐不受影响。",
+            "Fine video speed control is unavailable. Using seeks to sync video. Music is unchanged.",
+        ));
         if (issues.has("video")) messages.push(t("视频不可用，改用静态背景。", "Video unavailable. Using a static background."));
         if (issues.has("waveform")) messages.push(t(
             "无法生成波形，已保留音符密度。", "Waveform unavailable. Note density is still shown.",
@@ -377,8 +393,10 @@ export class Mixer {
                 movie.onloadedmetadata = () => {
                     if (generation === this.#generation && this.#state) this.#syncTrack(movie, this.#state, true);
                 };
-                movie.onloadeddata = movie.onseeked = () => {
-                    if (generation === this.#generation && this.#state) this.#presentMovie(this.#state);
+                movie.onloadeddata = movie.onseeked = (event) => {
+                    if (generation !== this.#generation) return;
+                    if (event?.type === "seeked") this.#video.settled(this.time);
+                    if (this.#state) this.#presentMovie(this.#state);
                 };
                 continue;
             } else if (!cached) {
@@ -440,6 +458,7 @@ export class Mixer {
         if (!video) return;
         const enabled = this.prefs.video !== false && this.prefs.brightness !== 0;
         if (enabled === movie.hasAttribute("src")) return;
+        this.#video = new VideoSync();
         this.#attempts.delete(movie);
         this.#muted.delete(movie);
         this.#showMovie(false);
@@ -468,7 +487,12 @@ export class Mixer {
         return music.currentTime;
     }
 
-    sync(state, force = false, now = this.time) {
+    get videoTime() {
+        if (movie.paused || movie.seeking || movie.readyState < 2) return undefined;
+        return movie.currentTime;
+    }
+
+    sync(state, force = false, now = this.time, videoAt) {
         // A frame can run between a native media pause and its queued DOM event.
         if (state.playing && this.#checkPause()) return;
         const wrapped = this.#laps !== state.laps;
@@ -486,7 +510,7 @@ export class Mixer {
         if (this.#syncTrack(music, state, jumped)) this.#waitForStart(state, now);
         else if (!state.playing || music.paused) this.#finishStart();
         else if (this.#starting) this.#starting.rate = state.rate;
-        this.#syncTrack(movie, state, jumped);
+        this.#syncTrack(movie, state, jumped, videoAt);
     }
 
     #failed(track) {
@@ -497,24 +521,39 @@ export class Mixer {
         this.#mediaNotice(track === movie ? "video" : "music");
     }
 
-    #syncTrack(track, state, jumped) {
+    #syncTrack(track, state, jumped, videoAt) {
         if (!track.hasAttribute("src") || this.#muted.has(track) || !Number.isFinite(track.duration)) return;
         const position = track === movie ? state.visual ?? state.position : state.position;
-        const where = Math.min(Math.max(0, position), track.duration);
+        // The end timestamp lies outside the final frame. WebKit can report a
+        // completed seek there while still presenting the previous image.
+        const last = track === movie ? Math.max(0, track.duration - LAST_FRAME_INSET) : track.duration;
+        const where = Math.min(Math.max(0, position), last);
         const playing = state.playing && position >= 0 && position < track.duration &&
             (track !== movie || !this.starting);
         const drift = Math.abs(track.currentTime - where);
         const starting = playing && track.paused;
-        // The Rust clock rejects stale audio observations. Only the independent video needs a drift check here.
-        const late = track === movie && drift > 0.04 * state.rate;
         try {
-            if (track.playbackRate !== state.rate) track.playbackRate = state.rate;
-            const seek = drift > SEEK_TOLERANCE && (jumped || (!track.seeking && (!playing || starting || late)));
-            if (seek) track.currentTime = where;
+            // A decoder that was playing when the seek began can resume after
+            // seeked, even if pause() was called immediately after setting currentTime.
             if (!playing) {
                 this.#attempts.delete(track);
-                track.pause();
-            } else if (track.paused) {
+                if (!track.paused) track.pause();
+            }
+            let seek = jumped || (!track.seeking && (!playing || starting));
+            if (track === movie) {
+                const continuous = playing && !jumped;
+                const action = this.#video.adjust(track, where, state.rate, videoAt, this.time, continuous);
+                if (action.limited) this.#mediaNotice("videoRate");
+                if (continuous) seek = action.seek;
+            } else if (track.playbackRate !== state.rate) {
+                track.playbackRate = state.rate;
+            }
+            seek = seek && drift > SEEK_TOLERANCE;
+            if (seek) {
+                track.currentTime = where;
+                if (track === movie) this.#video.settled(this.time);
+            }
+            if (playing && track.paused) {
                 // A rejection from a previous play request can arrive after a pause, file
                 // change or decoder restart. It must not mute the new stream.
                 const attempt = Symbol();

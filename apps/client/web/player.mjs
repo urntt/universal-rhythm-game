@@ -265,11 +265,12 @@ export class Player {
         const wake = command === "state" ? this.#pendingSync : undefined;
         if (!wake) this.#cancelPendingSync();
         ++this.#revision;
-        let now, state;
+        let now, state, videoAt;
         try {
             if (command === "play") this.mixer.unlock();
             if (command === "pause") this.mixer.pause();
             now = this.mixer.time;
+            videoAt = this.mixer.videoTime;
             state = await this.#client.call("control", { command, now, a, b, offset: this.#offset() });
         } finally {
             if (transport) intent.pending = undefined;
@@ -277,7 +278,7 @@ export class Player {
         if (generation !== this.#song || intent !== this.#intent || (wake && wake !== this.#pendingSync)) return;
         this.state = { ...state, at: state.position };
         if (command === "auto") this.mixer.cancel();
-        this.mixer.sync(state, moving.includes(command), now);
+        this.mixer.sync(state, moving.includes(command), now, videoAt);
         if (command === "state") this.mixer.cues(this.state, this.info.sounds, this.mixer.time - now);
         if (!this.#busy) {
             if (command === "play" || command === "pause") logEvent(command);
@@ -342,6 +343,7 @@ export class Player {
         try {
             const now = this.mixer.time;
             const audible = this.mixer.starting ? undefined : this.mixer.audible();
+            const videoAt = this.mixer.videoTime;
             const offset = this.#offset();
             const laps = this.state.laps;
             const msg = await this.#client.call("draw", { now, audible, offset, laps, size: this.#painter.size() });
@@ -353,7 +355,7 @@ export class Player {
             const changed = hud.playing !== this.state.playing;
             this.state = hud;
             if (changed) this.controls();
-            this.mixer.sync(hud, false, now);
+            this.mixer.sync(hud, false, now, videoAt);
             if (changed || hud.laps !== laps || (hud.loop && !this.#pendingSync)) this.#watchLoop(hud, now);
             this.mixer.cues(hud, this.info.sounds, this.mixer.time - now);
             this.timeline.render(hud);

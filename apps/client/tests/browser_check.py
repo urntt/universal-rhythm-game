@@ -8,7 +8,7 @@ from zipfile import ZipFile
 
 from playwright.sync_api import Page, expect, sync_playwright
 
-from storage_server import Handler, loopback
+from storage_server import Handler, loopback, video_case
 
 SAMPLES = Path(__file__).resolve().parents[3] / "tests" / "samples"
 
@@ -478,7 +478,19 @@ def missing_shell(page: Page):
     print("Verified recovery instructions with a missing module and a missing start page.")
 
 
-def check(site: Path, engine: str, executable: str | None):
+def video(page: Page, url: str):
+    page.goto(url + "/player/video.html")
+    button(page, "Test video").tap()
+    page.wait_for_function("""() => {
+        const status = document.getElementById("result").textContent;
+        return status && !document.getElementById("run").disabled;
+    }""")
+    status = page.locator("#result").inner_text()
+    assert status == "All browser video tests passed", status
+    print(f"Verified {page.locator('#results li').count()} decoded video and synchronization checks.")
+
+
+def check(site: Path, engine: str, executable: str | None, video_only: bool = False):
     chromium = engine == "chromium"
     errors = []
     expect.set_options(timeout=30000)
@@ -498,6 +510,13 @@ def check(site: Path, engine: str, executable: str | None):
             context.set_default_timeout(45000)
             context.on("weberror", lambda event: errors.append(str(event.error)))
             return context
+
+        if video_only:
+            video_case(www / "player")
+            with loopback(www, NoStore) as origin, launch() as context:
+                video(context.pages[0], origin)
+            assert not errors, errors
+            return
 
         with loopback(www, NoStore) as origin, launch() as context:
             url = origin + "/player/"
@@ -538,10 +557,11 @@ if __name__ == "__main__":
     parser.add_argument("site", type=Path)
     parser.add_argument("--engine", choices=("chromium", "firefox", "webkit"), default="chromium")
     parser.add_argument("--browser", help="Override the executable for the selected engine")
+    parser.add_argument("--video-only", action="store_true", help="Check only the local FFmpeg video fixture")
     args = parser.parse_args()
     browser = args.browser
     if args.engine == "chromium" and not browser:
         browser = shutil.which("chromium") or shutil.which("google-chrome")
         if not browser:
             parser.error("Provide --browser or install Chromium or Google Chrome on PATH.")
-    check(args.site.resolve(), args.engine, browser)
+    check(args.site.resolve(), args.engine, browser, args.video_only)

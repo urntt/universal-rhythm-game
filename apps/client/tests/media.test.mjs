@@ -582,7 +582,8 @@ test("pre-roll, late data and pending seeks show the cover until the requested f
     assert.equal(movie.hidden, false);
     assert.equal(movie.currentTime, 2);
     mixer.sync({ ...frame, visual: 11 });
-    assert.equal(movie.currentTime, 10);
+    // The end timestamp itself has no frame in some decoders.
+    assert.ok(movie.currentTime < 10 && movie.currentTime >= 9.998);
     assert.equal(movie.hidden, false);
     assert.equal(movie.paused, true);
     mixer.sync({ ...frame, visual: -1 });

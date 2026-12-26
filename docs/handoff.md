@@ -19,6 +19,7 @@
 - `Player::sample` 分开处理音乐时间和画面校正，已修复循环读取上一圈音频、提示音越界、暂停后视频元数据晚到和重播跳过负时间前奏的问题。见[时钟测试](development/m3-review.md#双视图与时钟)。
 - 网页端按 [D480](decisions/401-500.md#d480) 在没有画面回调时检查 A–B 循环边界，位置与视频校正仍由 Rust 播放器给出。[网页循环边界](development/m3-review.md#网页循环边界)记录三种引擎的媒体进度。
 - [网页音乐起播](development/m3-review.md#网页音乐起播)按 [D481](decisions/401-500.md#d481) 等待音乐实际前进，再恢复视频、提示音和循环计时。无声预览仍可直接播放。Firefox 短循环能播到接近终点。
+- [网页视频定位](development/m3-review.md#网页视频定位)按 [D483](decisions/401-500.md#d483) 和 [D484](decisions/401-500.md#d484) 减少小偏差引发的反复定位。用带编号的视频验证三种浏览器，修复 WebKit 跳到片尾后停留在旧画面和暂停后自行重启的问题。
 - [变速保调](architecture/README.md#urg-audio)已实现立体声重采样和 WSOLA，支持在重叠解码窗口中接续。采用已有 `Speed` 设置，网页端仍用浏览器的变速保调功能。
 - 原生目标的 `desktop` 功能已接入 Symphonia 流式解码、增量波形、CPAL 系统输出和同一缓冲区内的循环混音。[桌面音频检查](development/m3-review.md#桌面音频)使用实际谱包和模拟输出，无须声卡。桌面时钟已限制到实际送出的采样。收到设备断开、改道或回调超时后暂停。网页端拦截系统暂停、音频挂起、输出变更和进入后台时仍在途的播放请求。桌面“输出设备”可跟随系统或固定端点，已在 Windows 与 Mac mini 实机用静音核对两种路径。保留首选，离线时只对播放做临时回退。 桌面端按实际端点保存声音延迟、打击音延迟和发声数，见[桌面音画校准](user-guide.md#桌面音画校准)。未实测物理延迟和热拔插。
 - 2026-12-26 按 [D463](decisions/401-500.md#d463) 接入桌面输出参数协商与本机存储。已修复大回调必然耗尽待播队列的问题，见[桌面音频](development/m3-review.md#桌面音频)。在[输出设备的齿轮页](user-guide.md#播放控制与设置)可设置采样率和缓冲帧数，查看上次播放采用的参数与最近回调长度。校准开流前核对端点，试听发现设备或参数改变时仅清除声音测量。
@@ -142,11 +143,11 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对网页端视频同步。** Firefox 153 在连续播放、改速和短循环时频繁定位视频，需要检查可见画面的持续时间、偏差和跳转。随后核对手机尺寸下的全键盘操作、离线安装和长时间运行。
+**继续在 `feat/player` 检查画面校正遇到 A–B 边界时的背景视频，以及低帧率下的提示音。** Rust 的画面时刻会限制在当前循环内，还需核对视频元素自行播放时能否保持同一帧。随后核对手机尺寸下的全键盘操作、离线安装和长时间运行。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-`d8b485b` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51899714087) 六项通过，含 Linux 虚拟音频、macOS 和三种浏览器的离线测试。后续 `24fa17b` 在 WebKit 离线刷新时两次超时，另外五项通过。见[网页音乐恢复](development/m3-review.md#网页音乐恢复)。`5200c7d` [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342)的 WebKit 在断网重开首次导航时报告 `FetchEvent.respondWith` 读取失败，尚未进入音乐预览。单独重跑 WebAssembly 任务通过，六项均成功。已按 D482 在本机复现首页缺失的相同症状并补充离线恢复检查。
+`d8b485b` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51899714087) 六项通过，含 Linux 虚拟音频、macOS 和三种浏览器的离线测试。后续 `24fa17b` 在 WebKit 离线刷新时两次超时，另外五项通过。见[网页音乐恢复](development/m3-review.md#网页音乐恢复)。`5200c7d` [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342)的 WebKit 在断网重开首次导航时报告 `FetchEvent.respondWith` 读取失败，尚未进入音乐预览。单独重跑 WebAssembly 任务通过，六项均成功。已按 D482 在本机复现首页缺失的相同症状并补充离线恢复检查。`3ccad54` 的[循环和起播检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51905789992)与 `3661919` 的[离线检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51906923504)均为六项通过。
 
 ### 其他跟进事项
 

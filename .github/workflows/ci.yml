@@ -179,6 +179,17 @@ jobs:
           python3 -m playwright install --with-deps firefox webkit
           python3 -B apps/client/tests/browser_check.py dist/player --engine firefox
           python3 -B apps/client/tests/browser_check.py dist/player --engine webkit
+      - name: Verify decoded frames, speed correction and paused seeks in each browser
+        run: |
+          export PYTHONPATH="$RUNNER_TEMP/urg-browser"
+          if ! command -v ffmpeg > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python3 -B apps/client/tests/browser_check.py dist/player --video-only \
+            --browser "$(command -v google-chrome)"
+          python3 -B apps/client/tests/browser_check.py dist/player --engine firefox --video-only
+          python3 -B apps/client/tests/browser_check.py dist/player --engine webkit --video-only
       - name: Build and install the local TypeScript package
         run: |
           python3 -B -m unittest discover -s crates/wasm/release

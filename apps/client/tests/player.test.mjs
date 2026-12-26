@@ -41,6 +41,26 @@ function timedPlayer(test, muted = true) {
     return { ...pending, tick };
 }
 
+test("the controller samples video before waiting for the matching worker reply", async (test) => {
+    const { player, calls, tick } = timedPlayer(test);
+    movie.src = "clip";
+    movie.duration = 9;
+    const play = player.toggle();
+    const first = { ...frame, rate: 1, position: 1, visual: 1 };
+    calls[0].resolve(first);
+    await play;
+    tick(500);
+    movie.currentTime = 1.5;
+    const update = player.control("effects", 1);
+    tick(650);
+    movie.currentTime = 1.65;
+    calls[1].resolve({ ...first, position: 1.5, visual: 1.5 });
+    await update;
+    assert.equal(movie.currentTime, 1.65);
+    assert.equal(movie.playbackRate, 1);
+    assert.equal(player.state.visual, 1.5);
+});
+
 test("a slow start holds the clock, video and cues until the music actually moves", async (test) => {
     const { player, calls, tick } = timedPlayer(test, false);
     player.info.sounds = [[5.25, 1, false], [5.35, 1, false]];
@@ -66,7 +86,10 @@ test("a slow start holds the clock, video and cues until the music actually move
     assert.ok(Math.abs(calls[1].now - 4.02) < 0.00001);
     calls[1].resolve({ ...loop, position: 5.29, visual: 5.54 });
     await new Promise(setImmediate);
-    assert.equal(movie.currentTime, 5.54);
+    assert.equal(player.state.visual, 5.54);
+    // The video was already positioned. Starting music must not trigger another seek for 20 ms.
+    assert.equal(movie.currentTime, loop.visual);
+    assert.ok(movie.playbackRate >= loop.rate);
     assert.equal(movie.paused, false);
     assert.equal(tones.length, 2);
     tick(5390);

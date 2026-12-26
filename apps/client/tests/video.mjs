@@ -29,6 +29,28 @@ function position(visual, playing = false) {
     mixer.sync({ visual, position: visual, playing, rate: 1, laps: 0 }, true);
 }
 
+async function followVideo() {
+    // While a frame is being prepared, playback can move a few video frames ahead.
+    // The old observation still describes the right instant for the returned frame.
+    const follow = (sample, drift) => {
+        const visual = sample + drift;
+        mixer.sync({ visual, position: visual, playing: true, rate: 1, laps: 0 }, false, mixer.time, sample);
+    };
+    const initial = mixer.videoTime;
+    await waitFor(() => movie.currentTime > initial + 0.12, "Playback stopped before a slow frame");
+    follow(initial, 0);
+    check(!movie.seeking && movie.currentTime > initial + 0.1 && movie.playbackRate === 1,
+        "A delayed frame does not rewind synchronized video");
+    const start = mixer.time;
+    await waitFor(() => mixer.time - start > 0.15, "Playback clock stopped");
+    follow(mixer.videoTime, 0.12);
+    check(movie.playbackRate > 1 && !movie.seeking && !movie.hidden, "Small video errors adjust rate without seeking");
+    const corrected = mixer.time;
+    await waitFor(() => mixer.time - corrected > 0.15, "Video correction stalled");
+    follow(mixer.videoTime, 0);
+    check(movie.playbackRate === 1 && !movie.seeking, "The video returns to normal speed after correction");
+}
+
 async function read(seconds, expected) {
     await waitFor(() => movie.readyState >= 2 && !movie.hidden && !movie.seeking, "No frame after seek");
     context.drawImage(movie, 0, 0);
@@ -60,6 +82,12 @@ async function run() {
     position(1.3, true);
     await waitFor(() => movie.currentTime > 1.34, "Muted playback did not advance");
     check(!movie.paused, "Playback advances from the sampled position");
+    await followVideo();
+    position(1.3);
+    await read(1.3, 31);
+    // A native play event can arrive after the seek and the first correct frame.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    check(movie.paused && Math.abs(movie.currentTime - 1.3) < 0.01, "A paused seek stays still after a rate change");
     prefs.video = false;
     mixer.volume();
     check(movie.hidden && !still.hidden && !movie.hasAttribute("src"), "Turning video off detaches the source");

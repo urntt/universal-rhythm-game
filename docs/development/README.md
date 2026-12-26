@@ -178,6 +178,14 @@ python -B apps/client/tests/browser_check.py dist/player --engine webkit
 
 两者都检查重开后的导航确实来自 Service Worker、触摸与键盘定位、样例链接和成品回读。WebKit 只关闭本机服务器并禁用普通 HTTP 缓存，Playwright 的强制断网开关会拦截 Service Worker 导航。多触点输入和安装条件检查使用 Chromium 专有接口。各引擎的图形后端与待验证项见[验收记录](m3-review.md#firefox-与-webkit-离线回读)。
 
+在同一环境安装 FFmpeg 后，可分别自动检查真实的视频解码、变速同步、定位和暂停。每次单独生成带帧序号的无声 WebM 并核对画面像素。测试只用临时目录和本机回环地址，无需准备音频设备。结果和测试范围见[网页视频定位](m3-review.md#网页视频定位)。
+
+```bash
+python -B apps/client/tests/browser_check.py dist/player --engine chromium --video-only
+python -B apps/client/tests/browser_check.py dist/player --engine firefox --video-only
+python -B apps/client/tests/browser_check.py dist/player --engine webkit --video-only
+```
+
 ## 更新界面字体子集
 
 普通构建直接使用[内置字体](../../assets/fonts/README.md)。界面文字增加后若 `test_build_web.py` 报告缺字，在仓库根目录准备[指定版本的 Noto Sans SC](../../assets/fonts/README.md#来源与修改)，保存为 `NotoSansSC.ttf`。只有重新生成时需要 fontTools 和 Brotli。以下命令已在 Windows x86_64 干净副本用 Python 3.14.3、fontTools 4.63.0、Brotli 1.2.0 验证。

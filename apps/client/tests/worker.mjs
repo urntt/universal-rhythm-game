@@ -123,6 +123,7 @@ async function diagnostics(call) {
     assert.ok(rules.events.some((e) => e.name === "mediaSkipped" && e.level === "warn"));
     assert.ok(rules.sources.includes("pcm.mjs"));
     assert.ok(rules.events.some((e) => e.name === "musicRecovered" && e.level === "warn"));
+    assert.ok(rules.events.some((e) => e.name === "videoRateLimited" && e.level === "warn"));
     await call("logStart");
     const count = rules.maxAttached + 1;
     const records = Array.from({ length: count }, (_, index) => ({ at: index, event: "loaded" }));
