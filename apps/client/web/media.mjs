@@ -51,6 +51,27 @@ export async function waveform(bytes, count = 2400) {
     return { duration: decoded.duration, channels: decoded.numberOfChannels, peaks };
 }
 
+function trialAudioError(cause) {
+    return Error(t("无法启动校准音，请检查音频输出后重试。",
+        "Cannot start test tones. Check the audio output and try again."), { cause });
+}
+
+// Firefox can leave resume pending forever when the audio service is absent.
+async function resumeTrial(audio, signal) {
+    let timer, cancel;
+    const stopped = new Promise((_, reject) => {
+        cancel = () => reject(signal.reason);
+        signal.addEventListener("abort", cancel, { once: true });
+        timer = setTimeout(() => reject(Error("Audio startup timed out")), timerDelay(START_TIMEOUT_SECONDS));
+    });
+    try {
+        await Promise.race([audio.resume(), stopped]);
+    } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", cancel);
+    }
+}
+
 // Estimate when each scheduled sample reaches the output device. A suspended context or a stale
 // timestamp must never turn the trial into a free-running wall clock.
 function trialClock(audio, start, invalidated) {
@@ -218,9 +239,24 @@ export class Mixer extends EventTarget {
         if (!window.AudioContext) {
             throw Error(t("此浏览器无法播放校准音。", "This browser cannot play the calibration tones."));
         }
+        signal.throwIfAborted();
         const route = this.#route;
-        const audio = this.#context();
-        if (audio.state !== "running") await audio.resume();
+        let audio;
+        try {
+            audio = this.#context();
+            if (audio.state !== "running") await resumeTrial(audio, signal);
+        } catch (cause) {
+            // Retrying on the same suspended context can still hang after the output returns.
+            if (audio && this.#audio === audio && audio.state !== "running") {
+                this.#audio = undefined;
+                this.#primed.clear();
+                if (audio.state !== "closed") {
+                    audio.close().catch((error) => console.warn("Could not close suspended audio", error?.name));
+                }
+            }
+            signal.throwIfAborted();
+            throw trialAudioError(cause);
+        }
         signal.throwIfAborted();
         const start = audio.currentTime;
         const elapsed = trialClock(audio, start, () => route !== this.#route);
@@ -238,7 +274,7 @@ export class Mixer extends EventTarget {
             return elapsed;
         } catch (error) {
             stop();
-            throw error;
+            throw trialAudioError(error);
         }
     }
 

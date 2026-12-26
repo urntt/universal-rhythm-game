@@ -80,6 +80,7 @@ async function open(test, prefs = { offset: 57 }) {
     await calibration(player, (...change) => events.push(change), () => events.push("back"));
     return {
         events,
+        mixer: player.mixer,
         reroute() { player.mixer.dispatchEvent(new Event("sinkchange")); },
         step(seconds) { current += seconds; return frame(); },
         active() { return Boolean(frame); },
@@ -267,6 +268,56 @@ test("an output change during a pending sight score cannot revive the old sound"
     await step(8);
     assert.deepEqual(calls.at(-1).sight.frames, [0.125]);
     assert.ok(find("Apply"));
+});
+
+test("a failed audio start during preview retires only the sound result and allows retry", async (test) => {
+    const { mixer, events, step } = await open(test);
+    await find("Listen").onclick();
+    await step(8);
+    await find("Watch").onclick();
+    await step(8);
+    const previous = find("Apply");
+    const pending = Promise.withResolvers();
+    test.mock.method(mixer, "calibration", () => pending.promise, { times: 1 });
+    const starting = find("Try estimate").onclick();
+    const pad = content.children.find((node) => node.className === "trial-pad");
+    assert.match(pad.children.at(-1).textContent, /Starting audio/);
+    assert.ok(find("Stop"));
+    pending.reject(Error("Check the output."));
+    await starting;
+    assert.ok(find("Trial interrupted. Check the output."));
+    assert.equal(find("Apply"), undefined);
+    assert.match(find("Listen").children.at(-1).textContent, /Start/);
+    assert.match(find("Watch").children.at(-1).textContent, /MAD/);
+    assert.equal(document.activeElement, find("Listen"));
+    await previous.onclick();
+    assert.deepEqual(events, ["pause", "tones", "clear"]);
+    await find("Listen").onclick();
+    await step(8);
+    assert.equal(find("Trial interrupted"), undefined);
+    assert.ok(find("Apply"));
+});
+
+test("a failed clock during a retry clears sound but a user cancellation keeps both results", async (test) => {
+    const { mixer, step } = await open(test);
+    await find("Listen").onclick();
+    await step(8);
+    await find("Watch").onclick();
+    await step(8);
+    const pending = Promise.withResolvers();
+    test.mock.method(mixer, "calibration", () => pending.promise, { times: 1 });
+    const starting = find("Try current").onclick();
+    await find("Stop").onclick();
+    pending.reject(Error("After cancellation"));
+    await starting;
+    assert.ok(find("Trial cancelled"));
+    assert.ok(find("Apply"));
+    test.mock.method(mixer, "calibration", () => () => { throw Error("Clock stopped."); });
+    await find("Listen").onclick();
+    await step(0.5);
+    assert.ok(find("Trial interrupted. Clock stopped."));
+    assert.equal(find("Apply"), undefined);
+    assert.match(find("Watch").children.at(-1).textContent, /MAD/);
 });
 
 test("an output change stops the tones but leaves a silent trial running", async (test) => {

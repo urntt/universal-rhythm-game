@@ -33,7 +33,7 @@ export async function calibration(player, set, back) {
     const caption = (message) => el("p", message, "hint");
     let current;
     let source;
-    let repeatSound = false;
+    let soundNotice;
     let pattern;
     let result;
     const target = calibrationTarget(player.prefs);
@@ -60,15 +60,18 @@ export async function calibration(player, set, back) {
     const cancel = () => {
         if (!current) return;
         finish();
-        home(repeatSound ? "" : t("本轮已取消，之前的结果保留。", "Trial cancelled. Previous results kept."));
+        home(soundNotice || t("本轮已取消，之前的结果保留。", "Trial cancelled. Previous results kept."));
+    };
+    const discardSound = (message) => {
+        soundNotice = message;
+        delete trials.sound;
+        result = { sight: result.sight };
     };
     player.mixer.addEventListener("sinkchange", () => {
         if (!dialog.open || (!trials.sound && (!current || source === "sight"))) return;
         // Sound and its estimate belong to the previous output. Sight records
         // only frame and input times, so even an active silent trial can finish.
-        repeatSound = true;
-        delete trials.sound;
-        result = { sight: result.sight };
+        discardSound(t("声音输出已更换，请重测声音。", "Output changed. Repeat the sound trial."));
         if (current && source === "sight") return;
         finish();
         source = "sound";
@@ -96,9 +99,7 @@ export async function calibration(player, set, back) {
 
     function home(message) {
         if (!dialog.open || signal.aborted) return;
-        if (repeatSound && !message) {
-            message = t("声音输出已更换，请重测声音。", "Output changed. Repeat the sound trial.");
-        }
+        message ||= soundNotice;
         const count = pattern.beats.length - pattern.warmup;
         const assessment = result;
         const available = () => dialog.open && !signal.aborted && !current && assessment === result;
@@ -169,26 +170,40 @@ export async function calibration(player, set, back) {
         const trial = { frames: [], taps: [] };
         const stage = track(pattern);
         const pad = el(preview ? "div" : "button", undefined, "trial-pad");
-        const counter = el("span", preview ? ms(offset) : t("轻触或按空格", "Tap or press Space"));
+        const ready = preview ? ms(offset) : t("轻触或按空格", "Tap or press Space");
+        const starting = t("正在启动声音…", "Starting audio…");
+        const counter = el("span", silent ? ready : starting);
         const instruction = preview ? t("比较节拍声与圆点过线的时机", "Compare the sound and the crossing") :
             silent ? t("圆点经过中线时跟拍", "Tap as each dot crosses the line") :
                 t("听到节拍声时跟拍", "Tap along with the sound");
+        stage.lane.hidden = preview;
         if (visible) pad.append(stage.lane);
-        if (!preview) tip(pad, instruction);
+        if (!preview) tip(pad, silent ? instruction : starting);
         pad.append(counter);
         const stop = button(t("停止", "Stop"), cancel);
         show(el("strong", instruction), pad, stop);
         (preview ? stop : pad).focus({ preventScroll: true });
+        let scoring = false;
         const fail = (error) => {
             if (run.signal.aborted) return;
             finish();
-            home(t("校准中断。", "Trial interrupted. ") + error.message);
+            const message = t("校准中断。", "Trial interrupted. ") + error.message;
+            if (!silent && !scoring) {
+                discardSound(message);
+                source = "sound";
+            }
+            home(message);
         };
         try {
             const origin = clock();
             const elapsed = silent ? () => clock() - origin :
                 await player.mixer.calibration(pattern.beats, run.signal);
             if (run.signal.aborted) return;
+            if (!silent) {
+                counter.textContent = ready;
+                if (!preview) tip(pad, instruction);
+                stage.lane.hidden = false;
+            }
             let frame;
             const listen = { signal: run.signal };
             run.signal.addEventListener("abort", () => cancelAnimationFrame(frame), { once: true });
@@ -226,6 +241,7 @@ export async function calibration(player, set, back) {
                     const at = elapsed();
                     if (at >= pattern.duration) {
                         if (!preview) {
+                            scoring = true;
                             const next = { ...trials, [kind]: trial };
                             let reply = await client.call("calibrate", next);
                             if (run.signal.aborted) return;
@@ -237,7 +253,7 @@ export async function calibration(player, set, back) {
                             }
                             trials[kind] = trial;
                             result = reply.result;
-                            if (kind === "sound") repeatSound = false;
+                            if (kind === "sound") soundNotice = undefined;
                         }
                         finish();
                         const short = !preview && (result[kind]?.count ?? 0) < pattern.required;

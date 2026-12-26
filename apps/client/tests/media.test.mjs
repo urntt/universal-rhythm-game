@@ -1094,8 +1094,54 @@ test("calibration honors mute and cancellation while waiting for AudioContext re
     await assert.rejects(new Mixer({ ...prefs, music: 0 }).calibration([1], trial.signal), /Music/);
     const waiting = new Mixer(prefs).calibration([1], trial.signal);
     trial.abort();
+    await assert.rejects(Promise.race([waiting, new Promise(setImmediate)]), { name: "AbortError" });
     resume();
-    await assert.rejects(waiting, { name: "AbortError" });
+    assert.equal(tones.length, 0);
+});
+
+test("a suspended output cannot leave a calibration pending or start late tones after a retry", async (test) => {
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const delayed = Promise.withResolvers();
+    const close = test.mock.fn(async () => {});
+    tones.length = 0;
+    const audio = Object.assign(new Audio(), { state: "suspended", resume: () => delayed.promise, close });
+    const fresh = Object.assign(new Audio(), { state: "running" });
+    const contexts = [audio, fresh];
+    test.mock.method(globalThis, "AudioContext", function () { return contexts.shift(); });
+    const mixer = new Mixer(prefs);
+    const trial = new AbortController();
+    const first = mixer.calibration([1, 2], trial.signal);
+    test.mock.timers.tick(3000);
+    await assert.rejects(Promise.race([first, new Promise(setImmediate)]), /output/);
+    assert.equal(tones.length, 0);
+    assert.equal(close.mock.callCount(), 1);
+    const retry = new AbortController();
+    const elapsed = await mixer.calibration([3], retry.signal);
+    assert.equal(contexts.length, 0);
+    audio.state = "running";
+    delayed.resolve();
+    audio.onsinkchange();
+    await new Promise(setImmediate);
+    assert.equal(elapsed(), 0);
+    assert.deepEqual(tones.map(({ when }) => when), [5]);
+    retry.abort();
+    assert.equal(tones[0].source.stopAt, undefined);
+});
+
+test("a rejected audio start reports localized guidance and never dispatches a late route", async (test) => {
+    const failure = new DOMException("access denied", "NotAllowedError");
+    const close = test.mock.fn(async () => {});
+    const audio = calibrationAudio(test, { state: "suspended", resume: async () => { throw failure; }, close });
+    const mixer = new Mixer(prefs);
+    mixer.addEventListener("sinkchange", () => assert.fail("stale output event"));
+    document.documentElement.lang = "zh-CN";
+    test.after(() => { document.documentElement.lang = "en"; });
+    const check = (error) => error.cause === failure && error.message.includes("检查音频输出");
+    await assert.rejects(mixer.calibration([1], new AbortController().signal), check);
+    audio.onsinkchange();
+    assert.equal(close.mock.callCount(), 1);
+    test.mock.method(globalThis, "AudioContext", function () { throw failure; });
+    await assert.rejects(mixer.calibration([1], new AbortController().signal), check);
     assert.equal(tones.length, 0);
 });
 
@@ -1106,7 +1152,8 @@ test("a failed tone schedule cancels already queued beats", async (test) => {
         if (tones.length) throw new Error("audio allocation failed");
         return oscillator();
     };
-    await assert.rejects(new Mixer(prefs).calibration([1, 2], new AbortController().signal), /allocation/);
+    const failure = (error) => error.cause.message.includes("allocation") && error.message.includes("output");
+    await assert.rejects(new Mixer(prefs).calibration([1, 2], new AbortController().signal), failure);
     assert.equal(tones.length, 1);
     assert.equal(tones[0].source.stopAt, undefined);
 });
