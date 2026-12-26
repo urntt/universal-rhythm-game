@@ -5,7 +5,7 @@ export class Timeline {
     #start = 0;
     #end = 1;
     #zoom = 1;
-    dragging = false;
+    #pointer;
     marks = [];
     audio;
     pending;
@@ -15,7 +15,67 @@ export class Timeline {
         this.prefs = prefs;
     }
 
+    get dragging() {
+        return this.#pointer != null;
+    }
+
+    #release() {
+        if (!this.dragging) return;
+        const { range, id } = this.#pointer;
+        this.#pointer = undefined;
+        if (range.hasPointerCapture(id)) range.releasePointerCapture(id);
+    }
+
+    bindSeek(seek, invalidate) {
+        const range = $("seek");
+        // The native thumb leaves a platform-dependent inset at each end. Map pointer
+        // coordinates to the same full span as the canvas, including when zoomed in.
+        const move = (event) => {
+            if (!this.dragging || event.pointerId !== this.#pointer.id) return;
+            const { left, width } = range.getBoundingClientRect();
+            if (!width) return;
+            const ratio = Math.max(0, Math.min(1, (event.clientX - left) / width));
+            const at = this.#start + ratio * (this.#end - this.#start);
+            if (at === this.#pointer.at) return;
+            this.#pointer.at = at;
+            range.valueAsNumber = at;
+            range.setAttribute("aria-valuetext", format(at, true));
+            seek(at);
+        };
+        const stop = (event) => {
+            if (!this.dragging || (event.pointerId != null && event.pointerId !== this.#pointer.id)) return;
+            if (event.type === "pointerup") move(event);
+            this.#release();
+            invalidate();
+        };
+        range.addEventListener("pointerdown", (event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            if (!event.isPrimary || this.dragging || !this.info) return;
+            range.focus({ preventScroll: true });
+            range.setPointerCapture(event.pointerId);
+            this.#pointer = { range, id: event.pointerId };
+            move(event);
+        });
+        range.addEventListener("pointermove", move);
+        for (const name of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) {
+            range.addEventListener(name, stop);
+        }
+        window.addEventListener("blur", stop);
+        document.addEventListener("visibilitychange", (event) => { if (document.hidden) stop(event); });
+        // Some touch browsers still dispatch native range input after a cancelled pointerdown.
+        // Keep the native control for keyboard and assistive technology.
+        range.addEventListener("touchstart", (event) => {
+            if (this.dragging || event.touches.length > 1) event.preventDefault();
+        }, { passive: false });
+        range.addEventListener("input", () => {
+            if (!this.dragging) seek(range.valueAsNumber);
+            else if (this.#pointer.at != null) range.valueAsNumber = this.#pointer.at;
+        });
+    }
+
     set(info, marks = []) {
+        this.#release();
         this.info = info;
         this.marks = marks;
         this.audio = undefined;
@@ -23,7 +83,6 @@ export class Timeline {
         this.#zoom = 1;
         this.#start = info.start;
         this.#end = info.end;
-        this.dragging = false;
         $("zoom").setAttribute("aria-pressed", "false");
     }
 

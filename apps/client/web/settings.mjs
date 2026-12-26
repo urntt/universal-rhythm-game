@@ -358,11 +358,7 @@ export function playbackControls(player, library) {
     for (const field of ["ring", "lines"]) $(field).onclick = act(() => player.layout(field));
     $("chart").onchange = act(() => player.select($("chart").value));
     $("favorite").onclick = act(() => library.favorite(player));
-    $("seek").onpointerdown = () => { timeline.dragging = true; };
-    for (const event of ["pointerup", "pointercancel", "blur"]) {
-        $("seek").addEventListener(event, () => { timeline.dragging = false; player.invalidate(); });
-    }
-    $("seek").oninput = act(() => player.control("seek", $("seek").valueAsNumber));
+    timeline.bindSeek(act((at) => player.control("seek", at)), () => player.invalidate());
     $("stage").onclick = (e) => {
         if (!e.target.closest("button, input, select, label")) player.reveal();
     };

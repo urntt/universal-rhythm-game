@@ -105,7 +105,7 @@
 按[开发指南](development/README.md#m3-网页播放器)构建并启动服务，在同一浏览器和地址使用。进入曲库后可以按需加载《Unary》的两套官方谱面。也可以拖入本机谱包，或用 `Ctrl+O`（macOS 上用 `⌘+O`）同时选择一张谱面和配套音乐、图片、视频。同名资源有多个时请先整理文件名。文件在浏览器内处理，无须登录。
 
 - **预览。** 选择难度，按空格播放或暂停，按 `V` 切换玩法。缺少对应布局时，点“近似映射”查看报告。较小的横屏和分屏窗口用“≈”标记这个按钮。演示成绩来自自动判定。没有音乐时也可以看谱。
-- **定位。** 拖动时间轴，或用左右键按所选单位步进。用 `,` 和 `.` 前后移动一帧，`Home` 回到开头。依次在两个位置按 `L` 设置循环，再按一次取消。按 `B` 添加或移除当前难度的书签。
+- **定位。** 点击或拖动波形定位。缩放后按当前可见区间定位，拖出左右边缘会停在区间端点。拖动时只跟随开始操作的手指。焦点在预览区时，可用左右键按所选单位步进。用 `,` 和 `.` 前后移动一帧，`Home` 回到开头。依次在两个位置按 `L` 设置循环，再按一次取消。按 `B` 添加或移除当前难度的书签。
 - **播放设置。** 倍速和音符流速分开调整。`M` 打开音量和同步设置，可独立调整音乐、打击音、正解音及画面校正。画面校正只在播放时移动画面，提示音、书签和暂停时的定位不受影响。`F` 切换全屏。设置里还可更改语言、主题和渲染方式。两端共用倍率选项、每项 ±500 毫秒的画面校正范围和最高 240 FPS 的帧率限制选项。帧率上限不代表设备能够达到的帧率。
 - **为不同输出保存校正。** 在“音量和同步”中用“校正方案”手动切换全局、扬声器、有线耳机、蓝牙耳机或外接声卡。切换方案不会切换系统输出。单独调整后即使设为 0 毫秒也会保留，点“沿用全局”可取消该方案的独立值。
 - **输出中断。** 浏览器报告音频挂起、输出改变或系统暂停音乐时，预览会暂停，进行中的声音校准会取消。切到后台也会暂停。回来后检查输出，再按播放。部分浏览器不会通知网页每次硬件变化。
@@ -930,7 +930,7 @@ In narrow windows use the wheel, Up, Down or the page keys to scroll. Combining 
 Follow the [build instructions](development/README.md#m3-网页播放器) and keep using the same browser and address. The library loads the two official Unary charts on demand. Drop a local package or use `Ctrl+O` (`⌘+O` on macOS) to select one chart with its music, images and video. Resolve duplicate media filenames first. Files stay in the browser. No sign-in is required.
 
 - **Preview.** Choose a difficulty, press Space to play or pause and `V` to switch layouts. If a layout is missing, choose Approximate to see the report. In small landscape and split-screen windows this button reads “≈”. Autoplay supplies the score. Preview also works without music.
-- **Navigation.** Drag the timeline or use the arrow keys to move by the selected unit. Use `,` and `.` to step one frame and `Home` to return to the start. Press `L` at two positions to loop the section, then again to clear it. Press `B` to toggle a bookmark for this difficulty.
+- **Navigation.** Tap or drag along the waveform to seek. Zooming changes the visible interval. Drag past an edge to reach that end of the interval. Only the finger that started the drag controls it. With focus on the preview, the arrow keys step by the selected unit. Use `,` and `.` to step one frame and `Home` to return to the start. Press `L` at two positions to loop the section, then again to clear it. Press `B` to toggle a bookmark for this difficulty.
 - **Playback settings.** Adjust playback speed and note scroll speed independently. Press `M` for separate music, hit, guide and visual offset controls. Visual offset affects the playing picture only. It leaves cues, bookmarks and paused positions intact. Press `F` for fullscreen. Settings also include language, theme and renderer choices. Both players use the same speed choices, a ±500 ms range for each offset and frame caps up to 240 FPS. The cap does not guarantee that frame rate on your device.
 - **Save adjustments for different outputs.** In Mixer & sync, choose Global, Speakers, Wired, Bluetooth or Interface under Calibration. Switching profiles leaves system audio routing unchanged. A value of 0 ms stays in effect until you choose Use global to remove that profile's override.
 - **Audio interruption.** Playback pauses if the browser reports suspended audio, a change of output or a system pause. This also cancels an active sound calibration. Switching to the background pauses playback. Check the output and press Play to resume. Some browsers do not report every hardware change.
