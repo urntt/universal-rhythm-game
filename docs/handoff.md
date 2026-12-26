@@ -32,6 +32,7 @@
 - 低延迟播放遇到接连欠载时按 [D474](decisions/401-500.md#d474) 在同一端点暂用自动缓冲，从可听位置继续。设备失效或无法确认时暂停，不向其他设备自动送音。Linux 隔离输出已覆盖两种采样率、连续欠载、断开和手动重开。
 - Linux 声音启动恢复见 [D464](decisions/401-500.md#d464)。[虚拟输出检查](development/m3-review.md#桌面音频)通过私有 PulseAudio 空输出和 ALSA 验证正常开流、断开、临时回退和重连。未接入真实声卡。
 - 按 [D465](decisions/401-500.md#d465) 修复后一个缓冲区延迟变化导致画面倒退的问题。可听时钟逐段前进，播放和定位时先备齐首个周期。验证见[桌面音频](development/m3-review.md#桌面音频)。
+- [桌面输出延迟](development/m3-review.md#桌面输出延迟)按 [D495](decisions/401-500.md#d495) 单独显示回调的预计输出等待时间和欠载次数。最后一次播放的结果保留在对应设备页，累计时差仍用于播放同步。
 - 播放中切换视图和调音可用 `Output::update_mix`，不重设播放时钟或清空待播队列。定位、变速和改变循环区间用 `Output::apply` 开始新的输出。混音器已接入 `Plan::set_output_profile` 的打击音延迟与发声数，见[桌面音频](development/m3-review.md#桌面音频)。
 - [桌面播放器](development/README.md#m3-桌面播放器)已接入 winit、Taffy、wgpu、glyphon 和原生音频。可打开《Unary》及本地文件，支持双视图、自动演示、时间轴、设置和离屏 PNG。已验证 Windows Vulkan 独显与 DX12 软件渲染，检查范围见[桌面画面与操作](development/m3-review.md#桌面画面与操作)。
 - [桌面转换页](user-guide.md#桌面转换页)已接入本地异步读取、检查、打包和解包、报告导出、成品回读和跳转。与网页共用诊断解释和转换流程。覆盖《Unary》两个方向和失败后恢复，见[验收记录](development/m3-review.md#桌面转换)。
@@ -150,13 +151,15 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 核对桌面设备延迟和长时间播放。** 桌面虚拟输出播放整曲时，宽屏设置页的实时延迟读数会包含此前的播放空档。先分开核对回调的预计输出延迟和同步所需的累计时差，再对照桌面与网页的变速、长时间循环、资源占用及异常恢复。继续验证安装后的按需下载、更新与移动浏览器入口。
+**继续在 `feat/player` 核对安装后的按需下载、更新和网页长时间循环。** 用已安装的独立窗口验证旧页仍在播放时如何补下载新版转换工具。检查回到离线状态的预览、转换和旧缓存处理。继续核对手机浏览器安装入口和持久化边界，并对照桌面的循环、切换视图、资源占用和欠载表现。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
 `d8b485b` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51899714087) 六项通过，含 Linux 虚拟音频、macOS 和三种浏览器的离线测试。后续 `24fa17b` 在 WebKit 离线刷新时两次超时，另外五项通过。见[网页音乐恢复](development/m3-review.md#网页音乐恢复)。`5200c7d` [首次运行](https://github.com/urntt/universal-rhythm-game/actions/runs/51903687342)的 WebKit 在断网重开首次导航时报告 `FetchEvent.respondWith` 读取失败，尚未进入音乐预览。单独重跑 WebAssembly 任务通过，六项均成功。已按 D482 在本机复现首页缺失的相同症状并补充离线恢复检查。`3ccad54` 的[循环和起播检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51905789992)与 `3661919` 的[离线检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51906923504)均为六项通过。`2134933` 的[视频检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51908668413)首次在 Firefox 读到错误帧，单独重跑网页任务后六项通过。本机用独立浏览器配置复现，见[首次视频定位](development/m3-review.md#首次视频定位)。`33b88c7` 的[修复验证](https://github.com/urntt/universal-rhythm-game/actions/runs/51911654367)六项首次运行均通过，包含三种引擎的离线检查和编号视频定位。
 
 `82fdd38` 的[提示音检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51912562974)、`ce711a1` 的[小屏和弹窗修复](https://github.com/urntt/universal-rhythm-game/actions/runs/51914349426)和 `df1e24f` 的[安装检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51916091698)均有五项通过，macOS 排队约 15 分钟后取消，整轮标为失败。三个检查的 GitHub 注释均说明 macOS arm64 托管运行器容量不足，未能分配任务，均无执行步骤和测试日志。保留原生 Apple Silicon 检查，继续跟进新提交的 CI。
+
+`3786e8d` 的[网页绘制和时钟检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51918062332)首次运行六项均通过，含原生 macOS、三种浏览器、PWA 双目录安装和实际 WebAssembly 计时检查。
 
 ### 其他跟进事项
 

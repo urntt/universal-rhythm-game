@@ -8,7 +8,10 @@ use std::{env, fs, thread};
 
 use anyhow::{Context, Result, ensure};
 use urg_audio::devices::Profile;
-use urg_client::audio::{Output, OutputFormats, OutputInterrupted, OutputKey, Plan, available_outputs};
+use urg_client::audio::{
+    Controls, Output, OutputFormats, OutputInterrupted, OutputKey, Plan, Track, available_outputs,
+};
+use urg_urc::PlayfieldKind;
 
 const POLL: Duration = Duration::from_millis(5);
 
@@ -127,6 +130,65 @@ fn play(origin: Instant, preferred: Option<OutputKey>, actual: OutputKey, profil
     Ok(output)
 }
 
+fn loop_and_seek(origin: Instant, key: OutputKey, profile: Profile) -> Result<()> {
+    let track = Track::open(super::wave(8000).into())?;
+    let mut output = Output::open_with_profile(origin, Some(track), Some(key), |endpoint| {
+        ensure!(endpoint.key == Some(key), "unexpected loop output");
+        Ok(profile)
+    })?;
+    let mut player = super::preview()?;
+    player.set_loop(0.0, Some((0.5, 0.625)))?;
+    let controls = Controls::default();
+    let now = || origin.elapsed().as_secs_f64();
+    let mut predicted = 0;
+    for (speed, seek, field) in [(1.5, 0.5625, PlayfieldKind::Lines), (0.75, 0.5, PlayfieldKind::Ring)] {
+        let start = now();
+        player.seek(start, seek)?;
+        player.set_rate(start, speed)?;
+        player.play(start);
+        let mut plan = Plan::new(&player, controls);
+        plan.set_output_profile(profile)?;
+        output.apply(plan, start)?;
+        let mut previous = start;
+        let mut switched = false;
+        loop {
+            output.check()?;
+            let wall = now();
+            let heard = output.audible_time(wall);
+            assert!((previous..=wall).contains(&heard));
+            previous = heard;
+            if let Some(latency) = output.callback_latency() {
+                assert!(!latency.is_zero());
+                predicted += 1;
+            }
+            let cursor = player.transport().position(heard);
+            assert!((0.5..0.625).contains(&cursor.position));
+            let elapsed = (heard - start) * speed;
+            let played = cursor.position - seek + cursor.laps as f64 * 0.125;
+            assert!((played - elapsed).abs() < 1e-9);
+            if !switched && cursor.laps >= 1 {
+                player.switch(field)?;
+                assert_eq!(player.transport().position(heard), cursor);
+                let mut mix = Plan::new(&player, controls);
+                mix.set_output_profile(profile)?;
+                output.update_mix(mix)?;
+                switched = true;
+            }
+            assert_eq!(player.frame(heard), player.frame_at(cursor.position));
+            if cursor.laps >= 3 {
+                let frame = player.frame(heard);
+                player.pause(heard);
+                assert_eq!(player.frame(wall + 1.0), frame);
+                break;
+            }
+            ensure!(wall - start < 8.0, "loop stopped at {cursor:?} at {speed}x");
+            thread::sleep(POLL);
+        }
+    }
+    println!("Loop playback sampled {predicted} positive callback predictions.");
+    Ok(())
+}
+
 fn exercise() -> Result<()> {
     let origin = Instant::now();
     let server = Server::start()?;
@@ -170,6 +232,7 @@ fn exercise() -> Result<()> {
         assert_eq!(normal.format().buffer_frames, None);
         assert!(!normal.needs_default_buffer());
     }
+    loop_and_seek(origin, pin, tuned)?;
     let output = play(origin, Some(pin), pin, tuned)?;
     drop(server);
     let deadline = Instant::now() + Duration::from_secs(5);

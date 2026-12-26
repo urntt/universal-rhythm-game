@@ -3,7 +3,7 @@
 mod probe;
 
 use std::thread::{Builder, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, ensure};
 use urg_audio::devices::MAX_VOICES;
@@ -76,7 +76,17 @@ pub struct RecentStream {
     pub key: OutputKey,
     pub format: StreamFormat,
     pub frames: Option<usize>,
+    pub latency: Option<Duration>,
+    pub underruns: u64,
     pub recovered: bool,
+}
+
+pub fn latency_text(latency: Option<Duration>) -> String {
+    match latency {
+        Some(delay) if delay < Duration::from_micros(100) => "<0.1 ms".to_owned(),
+        Some(delay) => format!("≈{:.1} ms", delay.as_secs_f64() * 1000.0),
+        None => "—".to_owned(),
+    }
 }
 
 #[derive(Default)]
@@ -100,6 +110,8 @@ impl Outputs {
             key,
             format: output.format(),
             frames: output.callback_frames(),
+            latency: output.callback_latency(),
+            underruns: output.underruns(),
             recovered: output.recovered_startup(),
         });
     }

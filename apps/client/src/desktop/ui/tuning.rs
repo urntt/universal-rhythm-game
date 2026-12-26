@@ -5,7 +5,7 @@ use urg_client::audio::OutputKey;
 use urg_client::choices::CHOICES;
 
 use super::*;
-use crate::outputs::Control;
+use crate::outputs::{Control, latency_text};
 use crate::profile::devices::{Buffer, Tuning};
 
 impl Ui {
@@ -68,11 +68,17 @@ impl Ui {
             Control::Buffer,
         ];
         let available = area.bottom() - start;
-        let footer = if recent.is_some() { 45.0 } else { 0.0 };
+        const LINE: f32 = 19.0;
+        let footer = if recent.is_some() { 3.0 * LINE + 7.0 } else { 0.0 };
         let row = ((available - footer) / controls.len() as f32).clamp(48.0, 88.0);
         let height = row * controls.len() as f32 + footer;
         self.scroll_limit = (height - available).max(0.0);
-        model.settings_scroll = model.settings_scroll.clamp(0.0, self.scroll_limit);
+        // Even if the picker itself already fits, reveal its readback when tabbing to it.
+        model.settings_scroll = if recent.is_some() && self.focus == Some(Action::Tune(Control::Buffer)) {
+            self.scroll_limit
+        } else {
+            model.settings_scroll.clamp(0.0, self.scroll_limit)
+        };
         let origin = start - model.settings_scroll;
         let limit = CHOICES.offset_limit_ms;
         for (index, control) in controls.into_iter().enumerate() {
@@ -80,12 +86,7 @@ impl Ui {
             let enabled = control.adjustable(value, &model.outputs, key);
             if r.y < start - 0.1 || r.bottom() > area.bottom() - 3.0 {
                 if enabled {
-                    // Reveal the last callback with its buffer setting when tabbing down.
-                    let mut group = r;
-                    if control == Control::Buffer {
-                        group.h += footer + 4.0;
-                    }
-                    self.offscreen(Action::Tune(control), group, start, area.bottom() - 3.0);
+                    self.offscreen(Action::Tune(control), r, start, area.bottom() - 3.0);
                 }
                 continue;
             }
@@ -157,11 +158,11 @@ impl Ui {
             };
             let buffer = model.t("缓冲请求", "Buffer request");
             let observed = model.t("最近回调", "Last callback");
-            let top = Rect { h: 19.0, ..summary };
+            let top = Rect { h: LINE, ..summary };
+            let middle = Rect { y: top.bottom(), ..top };
             let bottom = Rect {
-                y: top.bottom(),
-                h: 19.0,
-                ..summary
+                y: middle.bottom(),
+                ..top
             };
             self.scene.label(
                 top,
@@ -172,8 +173,20 @@ impl Ui {
                 Align::Left,
             );
             self.scene.label(
-                bottom,
+                middle,
                 format!("{buffer} {period}  ·  {observed} {frames}"),
+                12.0,
+                c.muted,
+                500,
+                Align::Left,
+            );
+            let delay = model.t("预计输出延迟", "Output latency");
+            let estimate = latency_text(recent.latency);
+            let count = recent.underruns;
+            let underruns = model.t("次欠载", "underruns");
+            self.scene.label(
+                bottom,
+                format!("{delay} {estimate}  ·  {count} {underruns}"),
                 12.0,
                 c.muted,
                 500,

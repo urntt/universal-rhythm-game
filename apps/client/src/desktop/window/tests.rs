@@ -859,6 +859,8 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
             buffer_frames: Some(256),
         },
         frames: Some(240),
+        latency: Some(std::time::Duration::from_micros(15_625)),
+        underruns: 18,
         recovered: true,
     });
 
@@ -876,6 +878,14 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
     assert_eq!(app.ui.focus, Some(buffer));
     assert_eq!(app.model.settings_scroll, app.ui.scroll_limit);
     let rect = control(&app, buffer)?.area;
+    let latency = app
+        .ui
+        .scene
+        .words
+        .iter()
+        .find(|item| item.value == "Output latency ≈15.6 ms  ·  18 underruns")
+        .context("latency and underruns at the bottom of a small window")?;
+    assert!(rect.bottom() < latency.area.y && latency.area.bottom() <= SMALL[1]);
     assert_eq!(control(&app, buffer)?.fraction(rect.cx()), None);
     app.touch(3, Started, [rect.cx(), rect.cy()]);
     assert_eq!(app.model.profile.tuning(Some(key)).buffer, None);
@@ -930,8 +940,42 @@ fn output_formats_follow_rate_and_survive_small_windows_and_stale_capabilities()
             .iter()
             .any(|item| item.value.contains("256") && item.value.contains("240"))
     );
+    // A slightly taller window can already show the buffer picker while its
+    // readback is still below the edge. Tab must reveal them together.
     app.model.apply(rate, true, None)?;
+    let medium = [375.0, 400.0];
+    app.model.settings_scroll = 0.0;
+    app.ui.focus = Some(rate);
+    app.ui.render(&mut app.model, medium)?;
+    app.key(KeyCode::Tab, false);
+    app.ui.render(&mut app.model, medium)?;
+    assert_eq!(app.ui.focus, Some(buffer));
+    assert_eq!(app.model.settings_scroll, app.ui.scroll_limit);
+    assert!(
+        app.ui
+            .scene
+            .words
+            .iter()
+            .any(|item| item.value.contains("Last callback"))
+    );
+    app.model.outputs.recent.as_mut().context("recent stream")?.latency = Some(std::time::Duration::from_micros(21));
+    app.ui.render(&mut app.model, medium)?;
+    assert!(
+        app.ui
+            .scene
+            .words
+            .iter()
+            .any(|item| item.value.contains("Output latency <0.1 ms"))
+    );
+    app.model.outputs.recent.as_mut().context("recent stream")?.latency = None;
     app.ui.render(&mut app.model, [390.0, 844.0])?;
+    assert!(
+        app.ui
+            .scene
+            .words
+            .iter()
+            .any(|item| item.value.contains("Output latency —"))
+    );
     assert_eq!(app.model.settings_scroll, 0.0);
     assert!(control(&app, rate)?.area.bottom() < control(&app, buffer)?.area.y);
 

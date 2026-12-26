@@ -45,6 +45,7 @@ struct Shared {
     history: History,
     prefetch: AtomicUsize,
     callback_frames: AtomicUsize,
+    callback_latency_ns: AtomicU64,
     revision: AtomicU64,
     observed: AtomicU64,
     queued_end: AtomicU64,
@@ -73,6 +74,7 @@ impl Shared {
             history: History::default(),
             prefetch: AtomicUsize::new(blocks),
             callback_frames: AtomicUsize::new(0),
+            callback_latency_ns: AtomicU64::new(0),
             revision: AtomicU64::new(0),
             observed: AtomicU64::new(0),
             queued_end: AtomicU64::new(0),
@@ -190,6 +192,11 @@ impl Shared {
         (current != 0 && self.observed.load(Ordering::Acquire) == current)
             .then(|| f64::from_bits(self.delay.load(Ordering::Relaxed)))
     }
+
+    fn callback_latency(&self) -> Option<Duration> {
+        let ns = self.callback_latency_ns.load(Ordering::Relaxed);
+        (ns > 0).then(|| Duration::from_nanos(ns))
+    }
 }
 
 struct Reader {
@@ -211,6 +218,16 @@ impl Reader {
             }
         }
         true
+    }
+
+    fn callback<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T], now: f64, lead: Duration) {
+        // Backends can report equal or reversed timestamps. A zero lead means
+        // there is no useful prediction, even if an older callback had one.
+        if !data.is_empty() {
+            let ns = u64::try_from(lead.as_nanos()).unwrap_or_default();
+            self.shared.callback_latency_ns.store(ns, Ordering::Relaxed);
+        }
+        self.fill(data, now + lead.as_secs_f64());
     }
 
     fn fill<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T], playback: f64) {
@@ -526,9 +543,18 @@ impl Output {
         self.clock.at(&self.shared, now)
     }
 
-    /// Estimated seconds from the start of mixing to delivery, based on callback timestamps.
+    /// Offset in seconds from the active transport timeline to estimated delivery.
+    /// Includes startup, clock drift and gaps since the last restart. Use
+    /// [`Self::callback_latency`] for the backend's current output estimate.
     pub fn delay(&self) -> Option<f64> {
         self.shared.delay()
+    }
+
+    /// Predicted delay from the latest nonempty callback to playback of its first frame.
+    /// Returns `None` before the first callback or without a positive timestamp difference.
+    /// This excludes mixing and cannot measure the end-to-end delay at the listener.
+    pub fn callback_latency(&self) -> Option<Duration> {
+        self.shared.callback_latency()
     }
 
     /// Number of callbacks that ran out of prepared samples after playback started.
@@ -630,7 +656,7 @@ fn stream<T: SizedSample + FromSample<f32>>(
         move |data: &mut [T], info| {
             let timestamp = info.timestamp();
             let lead = timestamp.playback.duration_since(timestamp.callback);
-            reader.fill(data, origin.elapsed().as_secs_f64() + lead.as_secs_f64());
+            reader.callback(data, origin.elapsed().as_secs_f64(), lead);
         },
         move |error| diagnostics.event(error.kind(), origin.elapsed().as_secs_f64()),
         None,
@@ -668,6 +694,37 @@ mod tests {
                 })
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn device_latency_excludes_silence_before_the_latest_callback() {
+        let mut reader = reader(1);
+        let shared = reader.shared.clone();
+        let mut data = [0.0f32; FRAMES];
+        let clock = Clock::new(Some(1.0));
+        let duration = FRAMES as f64 / reader.rate;
+        let lead = Duration::from_micros(15_625);
+        assert_eq!(shared.callback_latency(), None);
+        push(&shared, 1, 1.0, [0.25; 2]);
+        reader.callback(&mut data, 1.0, lead);
+        assert_eq!(shared.callback_latency(), Some(lead));
+        reader.callback(&mut data, 1.0 + duration, lead);
+        assert_eq!(shared.underruns.load(Ordering::Relaxed), 1);
+        push(&shared, 1, 1.0 + duration, [0.5; 2]);
+        reader.callback(&mut data, 1.25, lead);
+        assert_eq!(clock.at(&shared, 1.25), 1.0 + duration);
+        assert_eq!(shared.delay(), Some(0.234375));
+        assert_eq!(shared.callback_latency(), Some(lead));
+        assert_eq!(
+            clock.at(&shared, 1.25 + lead.as_secs_f64() + duration),
+            1.0 + 2.0 * duration
+        );
+
+        reader.callback(&mut data, 1.3, Duration::from_millis(8));
+        reader.callback(&mut data[..0], 1.4, lead);
+        assert_eq!(shared.callback_latency(), Some(Duration::from_millis(8)));
+        reader.callback(&mut data, 1.5, Duration::ZERO);
+        assert_eq!(shared.callback_latency(), None);
     }
 
     #[test]

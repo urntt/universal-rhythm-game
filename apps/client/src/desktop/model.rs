@@ -24,7 +24,7 @@ use crate::convert::{Command, Studio, Task as Conversion};
 use crate::diagnostics::{Command as Log, Viewer};
 use crate::gpu::{Backend, Selection};
 use crate::library::{Command as Browse, Event as LibraryEvent, Library};
-use crate::outputs::Outputs;
+use crate::outputs::{Outputs, latency_text};
 use crate::profile::Profile;
 use crate::profile::offsets::OutputOffsets;
 use crate::song::{Artwork, Input, Song, sample_cover};
@@ -647,9 +647,7 @@ impl Model {
         self.output.as_ref().map_or_else(
             || "—".to_owned(),
             |o| {
-                let delay = o
-                    .delay()
-                    .map_or_else(|| "…".to_owned(), |d| format!("≈{:.1} ms", d * 1000.0));
+                let delay = latency_text(o.callback_latency());
                 let period = o
                     .callback_frames()
                     .map_or_else(String::new, |size| format!("  ·  {size} {}", self.t("帧", "frames")));
