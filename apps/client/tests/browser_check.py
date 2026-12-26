@@ -802,6 +802,7 @@ def convert(page: Page, local: Path):
     page.locator("#files").set_input_files(local)
     page.locator("#checked").wait_for()
     button(page, "Validate").tap()
+    page.get_by_role("checkbox", name="Keep original chart").check()
     button(page, "Convert and check").tap()
     page.locator("#converted").wait_for()
     expect(page.locator("#converted h2")).to_contain_text("Unary.adx")
@@ -811,11 +812,36 @@ def convert(page: Page, local: Path):
         assert archive.testzip() is None
         names = archive.namelist()
         assert any(path.endswith("maidata.txt") for path in names), names
+        assert any(path.endswith("urg-source.json") for path in names), names
     button(page, "Unpack output").tap()
     expect(page.locator("#extracted")).to_contain_text("maidata.txt")
     button(page, "Preview output").tap()
     preview(page, "ring")
     print("Verified local PEZ validation, conversion, ADX download, unpacking and preview.")
+
+    # Re-open the ADX that is still playing. Changing the reader must drop
+    # the opt-in even when auto-detection selects exactly the same format.
+    page.locator('nav a[href="#convert"]').tap()
+    button(page, "Use current chart").tap()
+    output = page.get_by_role("combobox", name="Format", exact=True)
+    restore = page.get_by_role("checkbox", name="Restore embedded original")
+    source = page.get_by_role("combobox", name="Source format")
+    status = page.locator("#checked [role=status]")
+    expect(output).to_have_value("pez")
+    expect(restore).not_to_be_checked()
+    restore.check()
+    expect(output).to_have_value("adx")
+    source.select_option("" if source.input_value() else "adx")
+    expect(output).to_have_value("pez")
+    expect(restore).not_to_be_checked()
+    expect(status).to_have_count(0)
+    restore.check()
+    expect(status).to_have_text("Restored the embedded original.")
+    button(page, "Validate").tap()
+    expect(status).to_have_text("Restored the embedded original.")
+    page.locator('nav a[href="#player"]').tap()
+    preview(page, "ring")
+    print("Verified explicit restoration, revalidation, reader reset and independent playback.")
 
 
 def missing_media(page: Page):

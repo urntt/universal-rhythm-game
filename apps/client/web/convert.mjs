@@ -200,6 +200,17 @@ function unpack(file) {
     }, "extracted");
 }
 
+function restoration(status) {
+    if (status === "restored") return t("已恢复包内原谱。", "Restored the embedded original.");
+    if (status === "outdated") {
+        return t("原谱与成品不符，已读取成品。", "Original does not match. Using the exported chart.");
+    }
+    if (status === "invalid") {
+        return t("包内原谱无效，已读取成品。", "Invalid embedded original. Using the exported chart.");
+    }
+    return t("未找到可读原谱，已读取成品。", "No readable original found. Using the exported chart.");
+}
+
 function inputPanel() {
     const column = el("section", undefined, "surface job");
     column.id = "checked";
@@ -212,15 +223,20 @@ function inputPanel() {
     const names = formats.filter(([id]) => id !== "urc-archive").map(([id, name]) => [id, id === "urc" ? "URC" : name]);
     column.append(choice(t("输入格式", "Source format"), [
         ["", t("自动识别", "Auto-detect")], ...names,
-    ], selection.format ?? "", (v) => reload({ format: v || undefined, level: undefined })));
+    ], selection.format ?? "", (v) => load(source, { format: v || undefined, level: undefined })));
     if (info?.package_levels?.length > 1) {
         const levels = info.package_levels.map((name) => [name === "." ? "" : name, name]);
         column.append(choice(t("曲目目录", "Level folder"), levels, info.package_level === "." ? "" : info.package_level,
             (level) => reload({ level })));
     }
-    if (["pez", "adx"].includes(info?.source_format ?? selection.format)) {
+    if (selection.restore || ["pez", "adx"].includes(info?.source_format ?? selection.format)) {
         column.append(toggle(t("恢复包内原谱", "Restore embedded original"), selection.restore,
             (restore) => reload({ restore })));
+        if (selection.restore && checked) {
+            const status = el("p", restoration(checked.restoration));
+            status.setAttribute("role", "status");
+            column.append(status);
+        }
     }
     if (info) {
         const issues = [...read, ...validation];

@@ -81,11 +81,26 @@ impl PickedFiles {
     }
 }
 
+/// How the reader handled the embedded original, independently of the requested import policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Restoration {
+    /// The imported document is the original.
+    Restored,
+    /// The selected file no longer matches the embedded record, so the reader kept the exported chart.
+    Outdated,
+    /// The record could not be parsed or validated, so the reader kept the exported chart.
+    Invalid,
+}
+
 /// The validation pane for a document with its selected resources attached.
 #[derive(Debug, Serialize)]
 pub struct Inspection {
     /// Metadata, source levels and chart counts.
     pub info: urg_urc::summary::DocumentInfo,
+    /// Absent for an ordinary read or when the reader found no embedded original.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restoration: Option<Restoration>,
     /// Diagnostics emitted by the source adapter.
     pub read: Vec<Diagnostic>,
     /// Structural validation of the imported URC.
@@ -101,6 +116,12 @@ impl Inspection {
     pub fn new(chart: &Chart) -> Self {
         Self {
             info: chart.info(),
+            restoration: chart.diagnostics().iter().find_map(|item| match item.code.as_str() {
+                "urc.source.restored" => Some(Restoration::Restored),
+                "urc.source.outdated" => Some(Restoration::Outdated),
+                "urc.source.invalid" => Some(Restoration::Invalid),
+                _ => None,
+            }),
             read: chart.diagnostics().to_vec(),
             validation: chart.validate(),
             missing: chart.missing_resources(),

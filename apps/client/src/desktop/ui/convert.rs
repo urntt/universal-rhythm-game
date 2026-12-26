@@ -7,6 +7,7 @@ mod result;
 use super::*;
 use crate::Sample;
 use crate::convert::{Choice, Command, Done, FileKind, Preview, Section, Side, Task};
+use urg_client::exchange::Restoration;
 
 #[derive(Clone, Copy)]
 enum Tone {
@@ -140,6 +141,36 @@ impl Pane {
         }
         if let Some(loaded) = &studio.loaded {
             let source = &loaded.source;
+            if studio.restore {
+                let (text, tone) = match source.inspection.restoration {
+                    Some(Restoration::Restored) => (
+                        model.t("已恢复包内原谱。", "Restored the embedded original."),
+                        Tone::Good,
+                    ),
+                    Some(Restoration::Outdated) => (
+                        model.t(
+                            "原谱与成品不符，已读取成品。",
+                            "Original does not match. Using the exported chart.",
+                        ),
+                        Tone::Alert,
+                    ),
+                    Some(Restoration::Invalid) => (
+                        model.t(
+                            "包内原谱无效，已读取成品。",
+                            "Invalid embedded original. Using the exported chart.",
+                        ),
+                        Tone::Alert,
+                    ),
+                    None => (
+                        model.t(
+                            "未找到可读原谱，已读取成品。",
+                            "No readable original found. Using the exported chart.",
+                        ),
+                        Tone::Alert,
+                    ),
+                };
+                pane.message(text, tone);
+            }
             let info = &source.inspection.info;
             if info.package_levels.len() > 1 {
                 pane.set(

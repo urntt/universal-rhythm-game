@@ -425,6 +425,16 @@ Firefox 的中位数略晚，第一版没有取整余量时为 9.5 毫秒。WebK
 - [桌面转换测试](../../apps/client/src/desktop/convert/tests.rs)保留同一窗口连续选择 7 份散装谱面的用例，检查旧成品失效、读取警告、解包、生成的新难度 ID、原生玩法和空媒体状态。Simai、MajSimai 和 MA2 导出 PEZ 分别为 124、157 和 51 个判定，另有 1、1 和 2 个假音符。RPE、官方 JSON、PEC 和 PBC 导出 ADX 分别为 7、5、5 和 1 个判定。与编码前比较，七组起止最大偏移均为 0。
 - 原先网页播放器沿用了独立对照工具的预览起点，跳过零偏移和负时间，定位也不传递玩法。用 MajSimai 样谱打包附加下落玩法的 URC，两个玩法在第一位都没有可点击的偏移。按 [D470](../decisions/401-500.md#d470) 修复后，[网页](../../apps/client/tests/browser_check.py)和[桌面](../../apps/client/src/desktop/convert/tests.rs)均可从下落式起点、圆环式终点进入 `master` 的原生视图，停在音乐开始前 0.25 秒。CLI 对照的两行最大偏移均为 0，位次为 1。
 
+### 嵌入原谱的成品回读
+
+2026-12-26 按 [D508](../decisions/501-600.md#d508) 分开核对恢复请求和实际读到的谱面。
+
+- 用 Simai `features` 在 Chromium 156 转出带原谱的 PEZ。原先切换自动识别与指定 PEZ 后仍勾选恢复，读取圆环原谱并推荐导出 PEZ。修复后恢复时才推荐 PEZ，切换读取格式回到下落式成品，推荐 ADX。
+- 另在包内 `chart.json` 末尾追加换行、把 `urg-source.json` 内容改成单个问号或移除该文件。修复前均可勾选，结果只显示错误、资源数和折叠的诊断。修复后[原生检查](../../apps/client/tests/exchange.rs)与 Chromium 均区分记录不符、无效和无可读原谱，保留成品。直接读取四个包都不尝试恢复。
+- [桌面转换测试](../../apps/client/src/desktop/convert/tests.rs)用《Unary》ADX Re:Master 生成 PEZ 后，按成品预览下落式。恢复原谱后打包 URC，仍有 Re:Master 的圆环谱且没有缺失资源。播放器里的预览始终是下落式。另检查关闭恢复时提示消失。
+- [网页与 CLI 对照](../../apps/client/tests/parity.mjs)增加两种读取方式。对 17 组成品分别调用网页输入检查与 `urg info`，按成品读取和恢复原谱的 34 组摘要逐项一致，包含玩法、难度、内容哈希和资源。恢复后所选难度始终排在首位。
+- Chromium、WebKit 和 Firefox 在[离线重开](../../apps/client/tests/browser_check.py)后把《Unary》PEZ 转为带原谱的 ADX。解包可见 `maidata.txt` 和 `urg-source.json`，成品预览为圆环式。用当前谱面返回转换页，恢复后可导出 ADX，切换读取格式后恢复关闭，再次恢复并校验保留选择。返回预览仍是圆环式。
+
 ## 网页播放器实测
 
 ### 触摸定位与浏览器仿真

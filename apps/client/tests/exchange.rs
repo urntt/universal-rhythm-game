@@ -26,6 +26,7 @@ fn conversion_verifies_the_written_pez_when_it_holds_a_restorable_original() -> 
     assert_eq!(inspection.info.charts.len(), 5);
     let json = serde_json::to_value(&inspection)?;
     assert_eq!(json["info"]["title"], "Unary");
+    assert!(json.get("restoration").is_none());
     assert!(json["validation"].is_array() && json["read"].is_array());
     let checked = output.readback?;
     assert_eq!(checked.charts.len(), 1);
@@ -37,12 +38,55 @@ fn conversion_verifies_the_written_pez_when_it_holds_a_restorable_original() -> 
     let player = Player::read(&output.bytes, Some(output.format), None)?;
     assert_eq!(player.view().field(), Target::Lines);
     let project = Chart::read(&output.bytes, None)?;
+    assert_eq!(
+        serde_json::to_value(Inspection::new(&project))?["restoration"],
+        "restored"
+    );
     assert!(project.chart(Some("remaster"))?.ring.is_some());
     assert_eq!(input.info().charts.len(), 5);
     assert!(input.chart(Some("remaster"))?.lines.is_none());
     let mut files = archive(output.bytes)?;
     assert!(files.names().contains(&"urg-source.json".to_owned()));
     assert!(files.read("urg-source.json")?.len() > 1024);
+    Ok(())
+}
+
+#[test]
+fn inspecting_an_embedded_original_distinguishes_a_changed_chart_from_a_broken_or_missing_copy() -> Result {
+    let input = Chart::read(SONG, None)?;
+    let request: Request = from_value(json!({ "to": "pez", "chart": "master", "keep_source": true }))?;
+    let output = request.write(&input)?;
+    let mut files = archive(output.bytes)?;
+    let chart = files.read("chart.json")?;
+    let info = files.read("info.yml")?;
+    let original = files.read("urg-source.json")?;
+    for (copy, edit, status) in [
+        (Some(original.as_slice()), false, Some("restored")),
+        (Some(original.as_slice()), true, Some("outdated")),
+        (Some(b"?".as_slice()), false, Some("invalid")),
+        (None, false, None),
+    ] {
+        let mut written = chart.clone();
+        if edit {
+            written.push(b'\n');
+        }
+        let mut entries = vec![("chart.json", written.as_slice()), ("info.yml", &info)];
+        if let Some(copy) = copy {
+            entries.push(("urg-source.json", copy));
+        }
+        let mut data = std::io::Cursor::new(Vec::new());
+        urg_urc::package::write_entries(entries, &mut data)?;
+        let as_written = Chart::read_as_written(data.get_ref(), None, None, true)?;
+        assert!(
+            serde_json::to_value(Inspection::new(&as_written))?
+                .get("restoration")
+                .is_none()
+        );
+        let selected = Chart::read(data.get_ref(), None)?;
+        let inspected = serde_json::to_value(Inspection::new(&selected))?;
+        assert_eq!(inspected["restoration"].as_str(), status);
+        assert_eq!(selected.info().charts[0].ring.is_some(), status == Some("restored"));
+    }
     Ok(())
 }
 

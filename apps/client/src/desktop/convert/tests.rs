@@ -6,6 +6,7 @@ use crate::model::{Action, Model, Page};
 use crate::ui::Ui;
 use clap::Parser;
 use std::fs;
+use urg_client::exchange::Restoration;
 use urg_converter::Strategy;
 
 fn wait(studio: &mut Studio) -> Result<()> {
@@ -83,10 +84,68 @@ fn presentation_export_reopens_the_written_field_and_saves_verified_bytes_withou
     model.apply(Action::Convert(Command::Current), false, None)?;
     wait(&mut model.studio)?;
     assert!(model.studio.product.is_none());
+    let written = model.studio.loaded.as_ref().context("exported chart")?;
+    assert_eq!(written.source.inspection.restoration, None);
+    assert_eq!(written.form.dest, Destination::File(Format::Adx));
     model.studio.change(Choice::Restore, false)?;
     wait(&mut model.studio)?;
     let original = model.studio.loaded.as_ref().context("original")?;
     assert!(original.source.chart.chart(Some("remaster"))?.ring.is_some());
+    assert_eq!(original.source.inspection.restoration, Some(Restoration::Restored));
+    assert_eq!(original.form.dest, Destination::File(Format::Pez));
+
+    let mut ui = Ui::default();
+    ui.render(&mut model, [1440.0, 900.0])?;
+    assert!(
+        ui.scene
+            .words
+            .iter()
+            .any(|word| word.value == "Restored the embedded original.")
+    );
+
+    // Pack the selected original. Neither the readback nor the live preview should inherit the restore policy.
+    let studio = &mut model.studio;
+    studio.change(Choice::Destination, false)?;
+    studio.change(Choice::Destination, false)?;
+    studio.run()?;
+    wait(studio)?;
+    let packed = studio.product.as_ref().context("URC")?.file.read(false)?;
+    assert!(packed.chart(Some("remaster"))?.ring.is_some());
+    assert!(packed.missing_resources().is_empty());
+    assert_eq!(
+        model.song.as_ref().context("preview")?.player.view().field(),
+        Target::Lines
+    );
+
+    studio.change(Choice::Reader, true)?;
+    assert!(!studio.restore && studio.product.is_none());
+    assert!(wait(studio).is_err());
+    studio.change(Choice::Reader, false)?;
+    wait(studio)?;
+    assert_eq!(
+        studio.loaded.as_ref().context("reopened")?.form.dest,
+        Destination::File(Format::Adx)
+    );
+    Ok(())
+}
+
+#[test]
+fn restoring_a_package_without_an_original_makes_the_fallback_visible() -> Result<()> {
+    let mut model = app("pez")?;
+    let mut ui = Ui::default();
+    for enabled in [true, false] {
+        model.studio.change(Choice::Restore, false)?;
+        wait(&mut model.studio)?;
+        ui.render(&mut model, [1440.0, 900.0])?;
+        let reported = ui
+            .scene
+            .words
+            .iter()
+            .any(|word| word.value.contains("No readable original found."));
+        assert_eq!(reported, enabled);
+        let loaded = model.studio.loaded.as_ref().context("loaded")?;
+        assert_eq!(loaded.form.dest, Destination::File(Format::Adx));
+    }
     Ok(())
 }
 
