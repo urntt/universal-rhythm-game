@@ -6,7 +6,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 use urg_client::Player;
 use urg_client::exchange::Request;
-use urg_client::stage::{Layers, Stage};
+use urg_client::stage::{Layers, NoteCounter, Stage};
 use urg_gameplay::demo::Value as Score;
 use urg_urc::PlayfieldKind::{Lines, Ring};
 use urg_urc::ring::{RingNoteKind, SlideDuration};
@@ -137,6 +137,7 @@ fn slide_joints(player: &Player) -> Result<Vec<f64>> {
 
 fn frames(player: &mut Player, positions: &[f64]) -> Result<Vec<Value>> {
     let mut stage = Stage::default();
+    let mut notes = NoteCounter::default();
     let mut frames = Vec::new();
     for (size, rate, scroll) in [([1280.0, 720.0], 1.0, 1.0), ([390.0, 844.0], 0.75, 1.5)] {
         player.set_rate(0.0, rate)?;
@@ -145,7 +146,9 @@ fn frames(player: &mut Player, positions: &[f64]) -> Result<Vec<Value>> {
             player.seek(0.0, at)?;
             let at = player.sample(0.0, None, 0.0).visual;
             let location = player.timeline().locate(at);
-            let state = stage.draw(player, at, size, Layers::default()).ok_or("missing demo")?;
+            let state = stage
+                .draw_with_notes(player, at, size, Layers::default(), Some(&mut notes))
+                .ok_or("missing demo")?;
             let score = match state.score {
                 Score::Points(score) => f64::from(score),
                 Score::Achievement(score) => score,
@@ -163,6 +166,7 @@ fn frames(player: &mut Player, positions: &[f64]) -> Result<Vec<Value>> {
                 "at":at, "size":size, "measure":location.measure, "beat":location.beat_in_measure,
                 "rate":rate, "scroll":scroll, "combo":state.combo, "score":score, "last":state.last.map(|hit| hit.at),
                 "labels":labels, "data":stage.batch.data(), "truncated":stage.batch.is_truncated(),
+                "visibleNotes":notes.count(),
             }));
         }
     }

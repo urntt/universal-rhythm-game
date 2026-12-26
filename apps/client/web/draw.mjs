@@ -2,6 +2,7 @@ import { BOX_MARGIN, fixedLayer } from "./fixed-layer.mjs";
 
 // Each instance has the exact three vec4s documented on urg_renderer::batch::Batch.
 const STRIDE = 12;
+const QUAD_VERTICES = 4;
 const VERTEX = `#version 300 es
 layout(location = 0) in vec4 pose;
 layout(location = 1) in vec4 style;
@@ -66,15 +67,22 @@ function webgl(gl) {
     }
     const viewport = gl.getUniformLocation(pipeline, "viewport");
     let capacity = 0;
+    let counts;
     function submit(data) {
         if (!data.length) return;
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, data.length / STRIDE);
+        const instances = data.length / STRIDE;
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, QUAD_VERTICES, instances);
+        if (counts) {
+            counts.calls++;
+            counts.vertices += QUAD_VERTICES * instances;
+        }
     }
     const layer = fixedLayer(gl, STRIDE, submit);
     return {
         name: "WebGL 2",
-        draw(data, width, height, fixed) {
+        draw(data, width, height, fixed, measure) {
+            counts = measure ? { calls: 0, vertices: 0, blits: 0 } : undefined;
             gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
             gl.clear(gl.COLOR_BUFFER_BIT);
             gl.uniform2f(viewport, width, height);
@@ -82,7 +90,8 @@ function webgl(gl) {
                 capacity = 2 ** Math.ceil(Math.log2(data.byteLength));
                 gl.bufferData(gl.ARRAY_BUFFER, capacity, gl.DYNAMIC_DRAW);
             }
-            submit(layer.draw(data, fixed, width, height));
+            submit(layer.draw(data, fixed, width, height, counts));
+            return counts;
         },
         release: layer.clear,
         dispose() {
@@ -97,7 +106,7 @@ function fallback(ctx) {
     if (!ctx) throw Error("Canvas 2D");
     return {
         name: "Canvas 2D",
-        draw(data, width, height) {
+        draw(data, width, height, _fixed, measure) {
             ctx.resetTransform();
             ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
             const scaleX = ctx.canvas.width / width;
@@ -127,6 +136,7 @@ function fallback(ctx) {
                     ctx.fill();
                 }
             }
+            if (measure) return { paths: data.length / STRIDE };
         },
         dispose() {},
     };
@@ -160,13 +170,13 @@ export function createPainter(container, compatibility, onLoss) {
             const ratio = Math.min(devicePixelRatio || 1, 2, 4096 / Math.max(width, height));
             return [Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio))];
         },
-        draw(data, width, height, fixed = 0) {
+        draw(data, width, height, fixed = 0, measure = false) {
             if (data.length % STRIDE || !Number.isInteger(fixed) || fixed < 0 || fixed * STRIDE > data.length) {
                 throw Error("Invalid drawing data");
             }
             if (canvas.width !== width) canvas.width = width;
             if (canvas.height !== height) canvas.height = height;
-            renderer.draw(data, width, height, fixed);
+            return renderer.draw(data, width, height, fixed, measure);
         },
         release() {
             renderer.release?.();

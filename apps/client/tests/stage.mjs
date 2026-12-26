@@ -59,9 +59,15 @@ function checkFrame(player, view, frame, name) {
     player.control("rate", 0, rate, 0);
     player.control("scroll", 0, scroll, 0);
     player.control("seek", 0, at, 0);
+    // Request one measured frame. The later unsampled draw must have identical geometry.
+    player.record_frame();
+    player.record_frame(0, 0);
+    assert.ok(player.record_frame(500, 0), where);
     const data = player.draw(0, undefined, ...size);
     const hud = JSON.parse(player.hud());
     assert.equal(hud.at, at, where);
+    assert.ok(Number.isInteger(hud.visibleNotes) && hud.visibleNotes <= data.length / 12, where);
+    assert.equal(hud.visibleNotes, frame.visibleNotes, where);
     assert.ok(Number.isInteger(hud.fixed) && hud.fixed >= 0 && hud.fixed * 12 <= data.length, where);
     assert.equal(hud.fixed > 0, view.field === "ring", where);
     assert.equal(hud.measure, frame.measure, where);
@@ -89,6 +95,7 @@ function checkFrame(player, view, frame, name) {
     player.layout(view.field, "{}");
     const later = player.draw(dt, undefined, ...size);
     const playing = JSON.parse(player.hud());
+    assert.ok(!("visibleNotes" in playing), where);
     assert.equal(playing.at, at, where);
     assert.equal(playing.combo, hud.combo, where);
     assert.equal(playing.score, hud.score, where);

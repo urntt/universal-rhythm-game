@@ -137,15 +137,16 @@ function run(request) {
         case "control":
             return [JSON.parse(player.control(command, now, a, b, request.offset))];
         case "draw": {
+            // The previous successful frame decides whether to sample this draw.
+            let timing;
+            if (request.frame !== undefined) {
+                timing = request.frame ? player.record_frame(...request.frame) : player.record_frame();
+            }
             const data = player.draw(now, audible, ...size, request.laps, request.offset);
             const hud = JSON.parse(player.hud());
             const result = { data, hud, size };
-            if (request.frame !== undefined) {
-                // The page can report only a previous successful submission. Clear on pause or opt-out.
-                const report = hud.playing && request.frame ? player.record_frame(...request.frame) :
-                    player.record_frame();
-                if (report) result.timing = JSON.parse(report);
-            }
+            if (timing && hud.playing) result.timing = JSON.parse(timing);
+            if (!hud.playing && request.frame) player.record_frame();
             return [result, [data.buffer]];
         }
         default:

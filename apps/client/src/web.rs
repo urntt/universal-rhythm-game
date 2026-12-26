@@ -19,7 +19,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::exchange::{Inspection, PickedFiles, Request, archive, html_report};
 use crate::performance::FrameMeter;
-use crate::stage::{Layers, Stage};
+use crate::stage::{Layers, NoteCounter, Stage};
 use crate::{Player, Sample};
 
 /// Same-position window for importing numeric v1 marks without a live preview.
@@ -53,6 +53,8 @@ pub fn assess_calibration(sound: &str, sight: &str) -> Result<String, JsError> {
 pub struct WebPlayer {
     player: Player,
     meter: FrameMeter,
+    sample_draw: bool,
+    notes: NoteCounter,
     package: Option<Package>,
     stage: Stage,
     layers: Layers,
@@ -100,6 +102,7 @@ impl WebPlayer {
     pub fn select(&mut self, id: &str) -> Result<(), JsError> {
         self.player.select(id).map_err(error)?;
         self.meter.clear();
+        self.sample_draw = false;
         Ok(())
     }
 
@@ -179,6 +182,7 @@ impl WebPlayer {
             "play" => player.play(now),
             "pause" => {
                 self.meter.clear();
+                self.sample_draw = false;
                 player.pause(now);
             }
             "seek" => player.seek(now, a).map_err(error)?,
@@ -210,14 +214,18 @@ impl WebPlayer {
 
     /// Record a frame already submitted by the browser and return a JSON snapshot when due.
     /// Both inputs use milliseconds from the main thread's monotonic clock. Omit them
-    /// to clear the history. Invalid timestamps also start a fresh session.
+    /// to clear the history. Invalid timestamps also start a fresh session. A
+    /// returned snapshot requests a note count on the next draw only.
     pub fn record_frame(&mut self, at_ms: Option<f64>, work_ms: Option<f64>) -> Option<String> {
+        self.sample_draw = false;
         let duration = |ms: f64| Duration::try_from_secs_f64(ms / 1000.0).ok();
         let (Some(at), Some(work)) = (at_ms.and_then(duration), work_ms.and_then(duration)) else {
             self.meter.clear();
             return None;
         };
-        self.meter.submit(at, work).map(|report| json!(report).to_string())
+        let report = self.meter.submit(at, work)?;
+        self.sample_draw = true;
+        Some(json!(report).to_string())
     }
 
     /// Produce the instance data and retain the corresponding HUD and line labels.
@@ -232,9 +240,14 @@ impl WebPlayer {
     ) -> Vec<f32> {
         let media = audible.map(|time| (laps.unwrap_or_default() as u64, time));
         let sample = self.player.sample(now, media, offset.unwrap_or_default());
-        let demo = self
-            .stage
-            .draw(&self.player, sample.visual, [width, height], self.layers);
+        let observe = std::mem::take(&mut self.sample_draw);
+        let demo = self.stage.draw_with_notes(
+            &self.player,
+            sample.visual,
+            [width, height],
+            self.layers,
+            observe.then_some(&mut self.notes),
+        );
         let location = self.player.timeline().locate(sample.at);
         let labels: Vec<_> = self
             .stage
@@ -261,6 +274,9 @@ impl WebPlayer {
             Score::Points(value) => f64::from(value),
         }));
         hud["fixed"] = json!(self.stage.fixed_instances);
+        if observe {
+            hud["visibleNotes"] = json!(self.notes.count());
+        }
         hud["truncated"] = json!(self.stage.batch.is_truncated());
         hud["labels"] = Value::Array(labels);
         self.hud = hud.to_string();
@@ -348,6 +364,8 @@ impl WebDocument {
         Ok(WebPlayer {
             player: Player::open(self.chart, id.as_deref()).map_err(error)?,
             meter: FrameMeter::default(),
+            sample_draw: false,
+            notes: NoteCounter::default(),
             package: self.package,
             stage: Stage::default(),
             layers: Layers::default(),

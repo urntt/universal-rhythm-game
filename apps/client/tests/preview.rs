@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use urg_client::stage::{Layers, Stage};
+use urg_client::stage::{Layers, NoteCounter, Stage};
 use urg_client::{Picture, Player};
 use urg_converter::{Options, Strategy};
 use urg_gameplay::demo::Value;
@@ -343,6 +343,43 @@ fn only_the_disc_stays_fixed_through_playback_and_a_round_trip_between_layouts()
         stage.draw(&player, 68.25, size, layers);
         assert_eq!(stage.fixed_instances, count);
         assert_eq!(&stage.batch.data()[..floats], &disc);
+    }
+    Ok(())
+}
+
+#[test]
+fn measuring_a_slide_counts_distinct_notes_without_changing_the_stage() -> Result {
+    let mut player = Player::read(SLIDE, None, None)?;
+    let mut stage = Stage::default();
+    let mut counter = NoteCounter::default();
+    let size = [900.0, 540.0];
+    let Picture::Ring { notes, .. } = player.frame_at(1.0).picture else {
+        return Err("expected a ring playfield".into());
+    };
+    let ids: std::collections::BTreeSet<_> = notes.notes.iter().map(|note| note.id).collect();
+    assert!(notes.notes.len() > ids.len(), "a moving star shares the path ID");
+    for field in [Ring, Lines] {
+        player.switch(field)?;
+        for enabled in [true, false] {
+            let layers = Layers {
+                effects: enabled,
+                contacts: enabled,
+            };
+            let hud = stage.draw(&player, 1.0, size, layers);
+            let reference = stage.clone();
+            assert_eq!(
+                stage.draw_with_notes(&player, 1.0, size, layers, Some(&mut counter)),
+                hud
+            );
+            assert_eq!(stage, reference);
+            if field == Ring {
+                assert_eq!(counter.count(), ids.len());
+            } else {
+                assert!(counter.count() > 0);
+            }
+            stage.draw_with_notes(&player, f64::NAN, size, layers, Some(&mut counter));
+            assert_eq!(counter.count(), 0);
+        }
     }
     Ok(())
 }

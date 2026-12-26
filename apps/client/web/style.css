@@ -285,13 +285,23 @@ option { color: CanvasText; background: Canvas; }
     pointer-events: none;
     text-shadow: 0 1px 3px #09091b;
 }
-#frameBackend { color: #ffffffbf; font-weight: 500; }
-#frameAverage, #frameWork { white-space: pre; }
-#frameAverage:not(:empty) { margin-left: 10px; }
-#frameWork { display: block; color: white; font-weight: 500; }
+#frameStage { color: #ffffffbf; font-weight: 500; }
+#frameAverage, #frameWork, #frameGeometry { white-space: pre; }
+#frameAverage:not(:empty), #frameCopy:not(:empty) { margin-left: 10px; }
+#frameWork, #frameGeometry { display: block; color: white; font-weight: 500; }
 #frameCurve { background: #151322dc; border-radius: 2px; }
-@media (max-width: 1000px) {
-    #frameBackend { display: none; }
+@media (min-width: 1080px) {
+    #performance:has(#frameGeometry:not(:empty)) {
+        background: #151322c7;
+        box-shadow: 0 0 0 4px #151322c7;
+        border-radius: 2px;
+    }
+}
+@media (max-width: 1079px) {
+    #frameCopy, #frameGeometry { display: none; }
+}
+@media (max-width: 1000px), (max-height: 359px) {
+    #frameStage { display: none; }
 }
 @media (max-width: 815px) {
     #frameCurve { display: none; }

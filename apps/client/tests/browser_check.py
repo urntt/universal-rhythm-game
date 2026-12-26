@@ -199,32 +199,57 @@ def fixed_stage(page: Page):
         const box = document.createElement("div");
         const painter = createPainter(box, false, () => { throw Error("Lost graphics context"); });
         const gl = box.firstChild.getContext("webgl2");
+        const other = document.createElement("div");
+        const fallback = createPainter(other, true, () => {});
+        const ctx = other.firstChild.getContext("2d");
+        let calls, vertices, copies, paths;
+        const blit = gl.blitFramebuffer.bind(gl);
+        gl.blitFramebuffer = (...args) => { copies++; blit(...args); };
+        const submit = gl.drawArraysInstanced.bind(gl);
+        gl.drawArraysInstanced = (...args) => {
+            calls++;
+            vertices += args[2] * args[3];
+            submit(...args);
+        };
+        for (const key of ["fill", "stroke"]) {
+            const render = ctx[key].bind(ctx);
+            ctx[key] = (...args) => { paths++; render(...args); };
+        }
         const draw = (w, h, fixed, turn) => {
             const data = new Float32Array([
                 w/2, h/2, 1, 0, 33, 33, 33, -1, 0.4, 0.2, 1, 0.45,
                 w/2, h/2, 1, 0, 28, 28, 28, 1, 1, 1, 1, 0.7,
                 w/2 + turn, h/2, 0.6, 0.8, 40, 4, 4, 0, 1, 0.5, 0.2, 0.8,
             ]);
-            painter.draw(data, w, h, fixed);
+            calls = vertices = copies = paths = 0;
+            const stats = painter.draw(data, w, h, fixed, true);
+            if (stats.calls !== calls || stats.vertices !== vertices || stats.blits !== copies) {
+                throw Error("Submission counts differ from WebGL calls");
+            }
+            const reused = fixed && turn === 31;
+            if (copies !== Number(Boolean(fixed)) || calls !== (fixed && !reused ? 2 : 1)
+                || vertices !== (reused ? 4 : 12)) throw Error("Unexpected cache behavior");
+            const cpu = fallback.draw(data, w, h, fixed, true);
+            if (paths !== 3 || cpu.paths !== paths || "vertices" in cpu) throw Error("Unexpected canvas counters");
             const bytes = new Uint8Array(w * h * 4);
             gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
             if (gl.getError() !== gl.NO_ERROR || !bytes.some(Boolean)) throw Error("Empty stage or WebGL error");
             return bytes;
         };
         try {
-            let copies = 0;
-            const blit = gl.blitFramebuffer.bind(gl);
-            gl.blitFramebuffer = (...args) => { copies++; blit(...args); };
             const frames = [[191, 117, 0], [191, 117, 31], [120, 189, -27], [90, 70, 13]];
             const baseline = frames.map(([w, h, turn]) => draw(w, h, 0, turn));
             for (const [i, [w, h, turn]] of frames.entries()) {
                 const current = draw(w, h, 2, turn);
                 if (current.some((byte, j) => byte !== baseline[i][j])) throw Error("Changed stage pixels: " + i);
             }
-            if (copies !== frames.length) throw Error("Static stage not copied");
+            for (const renderer of [painter, fallback]) {
+                if (renderer.draw(new Float32Array(), 90, 70) !== undefined) throw Error("Unexpected sampling");
+            }
             painter.release();
         } finally {
             painter.dispose();
+            fallback.dispose();
         }
     }""")
     print("Verified cached stage pixels, moving notes and resize against full WebGL draws.")
@@ -380,12 +405,23 @@ def frame_monitor(page: Page):
     page.locator("#player.quiet").wait_for()
     expect(output).to_be_visible()
     expect(page.locator("#fullscreen")).to_be_hidden()
+    geometry = page.locator("#frameGeometry")
+    expect(geometry).to_be_hidden()
+    page.set_viewport_size({"width": 1280, "height": 720})
+    expect(geometry).to_be_visible()
+    expect(geometry).to_have_text(re.compile(r"Notes \d+\s+(Draws \d+\s+Vertices|Paths) \d+"))
+    if page.locator("#graphics canvas").evaluate("node => Boolean(node.getContext('webgl2'))"):
+        expect(page.locator("#frameCopy")).to_have_text("Blits 1")
+    else:
+        expect(geometry).to_contain_text("Paths")
     page.set_viewport_size({"width": 900, "height": 280})
+    expect(geometry).to_be_hidden()
     assert output.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
     page.set_viewport_size({"width": 844, "height": 390})
     page.keyboard.press("Space")
     expect(rate).to_have_text("Paused")
     expect(page.locator("#frameAverage")).to_be_empty()
+    expect(geometry).to_be_empty()
     expect(page.locator("#frameCurve")).to_be_hidden()
     page.locator("#music").evaluate("(node, muted) => node.muted = muted", muted)
     setting(False)

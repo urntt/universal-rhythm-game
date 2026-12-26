@@ -9,7 +9,7 @@
 - [网页安装入口](development/m3-review.md#网页安装入口)按 [D499](decisions/401-500.md#d499) 只在用户操作时发起浏览器安装。三种引擎验证了模拟确认与取消。Chromium 两份独立安装核对了下载状态和离线图标。手机系统菜单和实际主屏幕启动待测。
 - [网页连续播放与换谱](development/m3-review.md#网页连续播放与换谱)按 [D493](decisions/401-500.md#d493) 分开合成背景，复用分数与判定线文本，跳过隐藏波形。换谱及缩放立即同步滑块，避免首帧前的定位沿用旧范围。
 - [网页盘面缓存](development/m3-review.md#网页盘面缓存)按 [D500](decisions/401-500.md#d500) 在 WebGL 2 中复用圆环的固定图形。上限为单张 2,048 × 2,048，超出或分配失败时保留完整绘制。
-- [播放性能监视器](development/m3-review.md#播放性能监视器)按 [D501](decisions/501-600.md#d501) 复用播放库的帧率、1% Low 和卡顿统计。已修复取整时钟少计同刻提交，两端按可用空间显示提交前耗时与帧间隔图。网页控制栏隐藏时仍显示实时帧率。
+- [播放性能监视器](development/m3-review.md#播放性能监视器)按 [D501](decisions/501-600.md#d501) 复用播放库的帧率、1% Low 和卡顿统计。已修复取整时钟少计同刻提交，两端按可用空间显示提交前耗时与帧间隔图。网页控制栏隐藏时仍显示实时帧率。 按 [D502](decisions/501-600.md#d502) 加入抽样帧的音符估算和盘面绘制统计，区分提交顶点、缓存复制与 Canvas 2D 路径。
 - [网页播放时钟](development/m3-review.md#网页播放时钟)按 [D494](decisions/401-500.md#d494) 在音乐前进时逐渐校正宿主时间。Chromium 软件绘制整曲重新定位从 5 次减少到 0 次。保留停滞和跨圈保护。
 - [M3 验收记录](development/m3-review.md)按范围记录测试结果和待验证环境。已接入独立音符流速、圆环路径索引及下落式画布筛选，附《Unary》帧数据基准测试。 圆环转下落式时按递增 ID 查找 Flick 目标，用区间最小值查找首个空闲的辅助判定线组。见[Flick 和演出判定线](development/m3-review.md#flick-和演出判定线)。
 - 两端共用 `urg_client::stage::Stage` 和 `urg_renderer::batch::Batch` 输出绘制实例，包含扇形分支、滑条星星、Hold、打击特效和模拟轨迹。已验证绘制列表的定位一致性。CI 已覆盖九项兼容目标和两种 URC 的[原生与网页绘制对照](development/m3-review.md#原生与网页绘制对照)，已修复箭头恰在折线顶点时的方向分歧，以及 Advanced 和 Expert 的直径滑条落在判定区边界时 Drag 时间相差一格的问题。
@@ -158,7 +158,7 @@
 
 ## 下一步从哪里继续
 
-**继续在 `feat/player` 补齐两端性能监视器。** 下一步核对和显示桌面与网页实际绘制的音符、图形批次与顶点，以及两端可取得的音频和时钟指标。继续核对格式、导出回读和长时间资源占用。
+**继续在 `feat/player` 补齐两端性能监视器。** 下一步核对桌面与网页能取得的音频缓冲、估计输出延迟、时钟偏差与资源占用。继续核对格式、导出回读和长时间资源占用。
 
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
@@ -170,7 +170,7 @@
 
 `401e772` 的[短循环检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51923098941)有五项通过，macOS 再次因托管 arm64 运行器容量不足未获分配。 `7e840d8` 的[站点存储检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51924887237)六项通过，含原生 macOS。 `9990512` 的[网页安装入口检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51926015993)六项均通过。 `bc7c1ac` 的[循环到期检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51927408191)六项通过。
 
-`110358b` 的[网页盘面缓存检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51928864821)有五项通过，GitHub 报告 macOS arm64 容量不足，未能分配运行器。 `1259b00` 的[桌面性能监视器检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51930518132)六项均通过，包含原生 macOS。
+`110358b` 的[网页盘面缓存检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51928864821)有五项通过，GitHub 报告 macOS arm64 容量不足，未能分配运行器。 `1259b00` 的[桌面性能监视器检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51930518132)六项均通过，包含原生 macOS。 `5293197` 的[网页性能监视器检查](https://github.com/urntt/universal-rhythm-game/actions/runs/51931819012)五项通过，macOS 仍因托管 arm64 容量不足未能启动。
 
 ### 其他跟进事项
 

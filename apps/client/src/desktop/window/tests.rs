@@ -677,9 +677,21 @@ fn present_after_each_sync_change_in_an_unmapped_window() -> Result<()> {
         assert!(frames.fps.is_finite() && frames.fps > 0.0);
         assert!(frames.work_ms.is_some_and(|time| time > 0.0));
         println!("{} intervals at {:.1} FPS", frames.samples, frames.fps);
+        assert!(app.model.sample_draw);
+        assert!(app.paint()?);
+        let stage = app.model.stage_draw.context("missing stage measurement")?;
+        assert_eq!(stage.calls, 1);
+        assert_eq!(stage.vertices, app.ui.scene.stage.batch.instances() * 4);
+        assert_eq!(stage.notes, app.ui.scene.notes.count());
+        assert!(stage.vertices > 0);
+        println!(
+            "{} visible notes, {} draws, {} vertices",
+            stage.notes, stage.calls, stage.vertices
+        );
         app.hidden = true;
         assert!(!app.paint()?);
         assert!(app.model.monitor.is_none());
+        assert!(app.model.stage_draw.is_none());
         app.hidden = false;
         assert!(app.paint()?);
         assert!(app.model.monitor.is_none());

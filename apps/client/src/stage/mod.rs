@@ -1,11 +1,13 @@
 //! Shared, seekable drawing commands for the desktop and browser players.
 
+mod count;
 mod lines;
 mod ring;
 
 use urg_gameplay::demo::State;
 use urg_renderer::batch::{Batch, Paint, Point};
 
+pub use self::count::NoteCounter;
 use crate::{Picture, Player, Scene};
 
 const WHITE: Paint = Paint::hex(0xfffaff);
@@ -92,7 +94,23 @@ impl Stage {
     /// Prepare a frame at `seconds` and return the HUD result, if auto play is enabled.
     /// Every trail is reconstructed from the chart. Rendering earlier frames is unnecessary.
     pub fn draw(&mut self, player: &Player, seconds: f64, size: [f64; 2], layers: Layers) -> Option<State> {
+        self.draw_with_notes(player, seconds, size, layers, None)
+    }
+
+    /// Draw the same frame, optionally measuring the distinct notes that contribute shapes.
+    /// Only supply a counter for frames being sampled by the performance monitor.
+    pub fn draw_with_notes(
+        &mut self,
+        player: &Player,
+        seconds: f64,
+        size: [f64; 2],
+        layers: Layers,
+        mut counter: Option<&mut NoteCounter>,
+    ) -> Option<State> {
         self.clear();
+        if let Some(notes) = &mut counter {
+            notes.clear();
+        }
         if !size.iter().all(|n| n.is_finite() && *n > 0.0) || !seconds.is_finite() {
             return None;
         }
@@ -108,7 +126,11 @@ impl Stage {
                 self.disc(space);
                 self.fixed_instances = self.batch.instances();
                 for note in &notes.notes {
+                    let first = self.batch.instances();
                     self.ring_note(space, scene, note);
+                    if let Some(counter) = &mut counter {
+                        counter.observe(note.id, &self.batch, first, size);
+                    }
                     if self.batch.is_truncated() {
                         break;
                     }
@@ -127,7 +149,11 @@ impl Stage {
                     self.judgment_line(space, line);
                 }
                 for note in &field.notes {
+                    let first = self.batch.instances();
                     self.falling_note(space, note);
+                    if let Some(counter) = &mut counter {
+                        counter.observe(note.id, &self.batch, first, size);
+                    }
                     if self.batch.is_truncated() {
                         break;
                     }
@@ -149,6 +175,9 @@ impl Stage {
             }
             // Both values are produced from one immutable view above.
             _ => unreachable!("frame and scene must use the same layout"),
+        }
+        if let Some(counter) = counter {
+            counter.finish();
         }
         frame.demo
     }

@@ -32,6 +32,15 @@ struct Draw {
     range: Range<u32>,
     art: Option<usize>,
     clip: Option<Rect>,
+    stage_notes: Option<usize>,
+}
+
+/// Geometry actually submitted for the playfield, excluding labels, media and UI.
+#[derive(Clone, Copy, Default)]
+pub struct StageDraw {
+    pub notes: usize,
+    pub calls: usize,
+    pub vertices: usize,
 }
 
 pub struct Painter {
@@ -44,6 +53,7 @@ pub struct Painter {
     buffer: Buffer,
     data: Vec<f32>,
     draws: Vec<Draw>,
+    pub stage: StageDraw,
     images: Vec<Uploaded>,
     srgb: bool,
 }
@@ -172,6 +182,7 @@ impl Painter {
             buffer: buffer(device, INITIAL_BYTES),
             data: Vec::new(),
             draws: Vec::new(),
+            stage: StageDraw::default(),
             images: Vec::new(),
             srgb: format.is_srgb(),
         }
@@ -258,6 +269,7 @@ impl Painter {
                 range: first..first + 1,
                 art: Some(index),
                 clip,
+                stage_notes: None,
             });
         }
     }
@@ -329,10 +341,11 @@ impl Painter {
                         range: first..self.count(),
                         art: None,
                         clip: *clip,
+                        stage_notes: None,
                     });
                 }
                 Layer::Picture(picture) => self.photo(device, queue, picture),
-                Layer::Stage(area) => {
+                Layer::Stage(area, notes) => {
                     let begin = self.data.len();
                     self.data.extend_from_slice(scene.stage.batch.data());
                     for instance in self.data[begin..].as_chunks_mut::<STRIDE>().0 {
@@ -343,6 +356,7 @@ impl Painter {
                         range: first..self.count(),
                         art: None,
                         clip: Some(*area),
+                        stage_notes: *notes,
                     });
                     for label in scene.stage.labels.iter().take(64) {
                         let image = fonts.caption(label, dpi);
@@ -381,7 +395,8 @@ impl Painter {
         Ok(())
     }
 
-    pub fn render(&self, pass: &mut RenderPass<'_>, size: [u32; 2], dpi: f32) {
+    pub fn render(&mut self, pass: &mut RenderPass<'_>, size: [u32; 2], dpi: f32) {
+        self.stage = StageDraw::default();
         pass.set_bind_group(0, &self.bindings, &[]);
         pass.set_vertex_buffer(0, self.buffer.slice(..));
         for draw in &self.draws {
@@ -404,7 +419,13 @@ impl Painter {
             } else {
                 pass.set_pipeline(&self.shapes);
             }
-            pass.draw(0..4, draw.range.clone());
+            let quad = 0..4;
+            if let Some(notes) = draw.stage_notes {
+                self.stage.notes = notes;
+                self.stage.calls += 1;
+                self.stage.vertices += quad.len() * draw.range.len();
+            }
+            pass.draw(quad, draw.range.clone());
             if draw.clip.is_some() {
                 pass.set_scissor_rect(0, 0, size[0], size[1]);
             }

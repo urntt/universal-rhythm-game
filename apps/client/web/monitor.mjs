@@ -2,6 +2,14 @@ import { $, t, updateText } from "./ui.mjs";
 
 const decimal = (value) => Number.isFinite(value) ? value.toFixed(1) : "—";
 
+function geometry(draw, notes) {
+    if (!draw) return "";
+    const work = draw.paths === undefined ?
+        t("绘制 ", "Draws ") + draw.calls + t("   顶点 ", "   Vertices ") + draw.vertices :
+        t("路径 ", "Paths ") + draw.paths;
+    return t("音符 ", "Notes ") + notes + "   " + work;
+}
+
 function plot(canvas, timing) {
     canvas.hidden = !timing?.graph.length;
     if (canvas.hidden) return;
@@ -51,18 +59,21 @@ export class FrameMonitor {
         return this.#session;
     }
 
-    submitted(session, timing) {
+    submitted(session, timing, drawing, notes) {
         if (!session || session !== this.#session) return;
         const at = performance.now();
         this.#pending = [at, at - session.start];
         if (timing) {
-            this.#report = timing;
+            this.#report = { ...timing, drawing, notes };
             this.#render();
         }
     }
 
     #render() {
         const stats = this.#report;
+        const draw = stats?.drawing;
+        updateText($("frameCopy"), draw?.blits === undefined ? "" : t("复制 ", "Blits ") + draw.blits);
+        updateText($("frameGeometry"), geometry(draw, stats?.notes));
         updateText($("frameRate"), this.#session ? decimal(stats?.fps) + " FPS" : t("暂停", "Paused"));
         updateText($("frameAverage"), stats ?
             t("平均 ", "Avg ") + decimal(stats.average) + "   1% Low " + decimal(stats.low) : "");

@@ -78,7 +78,7 @@ export function fixedLayer(gl, stride, submit) {
     }
 
     return {
-        draw(data, count, width, height) {
+        draw(data, count, width, height, counts) {
             if (!count) {
                 clear();
                 return data;
@@ -92,6 +92,7 @@ export function fixedLayer(gl, stride, submit) {
             if (!framebuffer) return data;
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
             gl.blitFramebuffer(0, 0, w, h, x, y, x + w, y + h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+            if (counts) counts.blits++;
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
             return data.subarray(length);
         },

@@ -291,6 +291,10 @@ impl Screen {
         &self.renderer.name
     }
 
+    pub fn stage_draw(&self) -> crate::draw::StageDraw {
+        self.renderer.painter.stage
+    }
+
     pub fn vsync(&mut self, wanted: VSync) -> VSync {
         let (mode, actual) = self.modes.select(wanted);
         if self.config.present_mode != mode {

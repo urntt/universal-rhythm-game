@@ -77,7 +77,9 @@ async function exercise(offline = false) {
         assert.equal(timed.timing.samples, 1);
         assert.equal((await sample({ frame: null })).timing, undefined);
         assert.equal((await sample({ frame: [1000, 9] })).timing, undefined);
-        assert.deepEqual(timed.hud, (await sample({})).hud);
+        const { visibleNotes, ...unchanged } = timed.hud;
+        assert.ok(Number.isInteger(visibleNotes) && visibleNotes > 0);
+        assert.deepEqual(unchanged, (await sample({})).hud);
         const shifted = await sample({ audible: 5.2, offset: 0.2 });
         assert.equal(shifted.hud.at, 5.2);
         assert.equal(shifted.hud.position, 5.25);

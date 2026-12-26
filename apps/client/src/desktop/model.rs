@@ -224,6 +224,8 @@ pub struct Model {
     pub notice: Option<(String, f64)>,
     pub monitor: Option<FrameReport>,
     frame_meter: FrameMeter,
+    pub sample_draw: bool,
+    pub stage_draw: Option<crate::draw::StageDraw>,
     pub origin: Instant,
     pub zoom: f64,
     pub timeline: [f64; 2],
@@ -281,6 +283,8 @@ impl Model {
             notice: None,
             monitor: None,
             frame_meter: FrameMeter::default(),
+            sample_draw: false,
+            stage_draw: None,
             origin: Instant::now(),
             zoom: 1.0,
             timeline: [0.0, 1.0],
@@ -403,11 +407,16 @@ impl Model {
     pub fn clear_monitor(&mut self) {
         self.frame_meter.clear();
         self.monitor = None;
+        self.stage_draw = None;
+        self.sample_draw = false;
     }
 
     pub fn submitted(&mut self, start: Instant, finished: Instant) {
+        self.sample_draw = false;
         if let Some(report) = self.frame_meter.submit(finished - self.origin, finished - start) {
             self.monitor = Some(report);
+            // Sample exactly one subsequent frame per refresh. A dropped frame leaves this request pending.
+            self.sample_draw = true;
         }
     }
 

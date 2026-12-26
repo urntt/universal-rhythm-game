@@ -5,7 +5,8 @@ const viewports = [
     [320, 455], [320, 456], [390, 680], [390, 681], [400, 280], [480, 280], [620, 280], [900, 280],
     [480, 320], [500, 350], [540, 320], [568, 320], [640, 360], [667, 375], [755, 420], [756, 420],
     [620, 320], [621, 320], [640, 540], [680, 620], [681, 670], [768, 1024], [780, 900], [781, 900], [800, 700],
-    [844, 390], [1024, 768], [1031, 680], [1280, 720], [1440, 900],
+    [844, 390], [1024, 768], [1031, 680], [1079, 280], [1080, 280], [1080, 359], [1080, 360], [1080, 720],
+    [1280, 720], [1440, 900],
 ];
 
 const result = document.getElementById("result");
@@ -94,6 +95,9 @@ async function sample(kind) {
         doc.getElementById("frameBackend").textContent = "Canvas 2D";
         doc.getElementById("frameRate").textContent = "120.0 FPS";
         const english = doc.documentElement.lang === "en";
+        doc.getElementById("frameCopy").textContent = english ? "Blits 1" : "复制 1";
+        doc.getElementById("frameGeometry").textContent = english ?
+            "Notes 65536   Draws 2   Vertices 262144" : "音符 65536   绘制 2   顶点 262144";
         doc.getElementById("frameAverage").textContent = (english ? "Avg " : "平均 ") + "119.5   1% Low 100.1";
         doc.getElementById("frameWork").textContent = english ?
             "To submit 12.0 ms   Stutters 100/10000" : "提交前 12.0 ms   卡顿 100/10000";

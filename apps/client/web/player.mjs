@@ -366,8 +366,8 @@ export class Player {
             const msg = await this.#client.call("draw", request);
             if (revision !== this.#revision) return;
             const { data, hud, size } = msg;
-            this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0);
-            if (hud.playing) this.#monitor.submitted(session, msg.timing);
+            const drawing = this.#painter.draw(data, ...size, hud.playing ? hud.fixed : 0, Boolean(msg.timing));
+            if (hud.playing) this.#monitor.submitted(session, msg.timing, drawing, hud.visibleNotes);
             this.#lastTick = time;
             const changed = hud.playing !== this.state.playing;
             this.state = hud;

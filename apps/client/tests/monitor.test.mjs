@@ -17,7 +17,8 @@ function meter(test) {
         clearRect() { bars.length = 0; },
         fillRect(...rect) { bars.push([this.fillStyle, ...rect]); },
     };
-    for (const id of ["performance", "frameBackend", "frameRate", "frameAverage", "frameWork"]) {
+    for (const id of ["performance", "frameBackend", "frameRate", "frameAverage", "frameWork",
+        "frameCopy", "frameGeometry"]) {
         elements[id] = {
             firstChild: { data: "" },
             get textContent() { return this.firstChild.data; },
@@ -45,6 +46,24 @@ test("only a submitted frame is sent to the worker once, regardless of cancelled
     const third = {};
     monitor.begin(third);
     assert.deepEqual(third, {});
+});
+
+test("only WebGL reports submitted vertices and copies, and zero is a real sample", (test) => {
+    const { monitor } = meter(test);
+    monitor.configure(true, true, "WebGL 2");
+    monitor.submitted(monitor.begin({}), report, { calls: 1, vertices: 16, blits: 1 }, 2);
+    assert.equal(elements.frameCopy.textContent, "Blits 1");
+    assert.equal(elements.frameGeometry.textContent, "Notes 2   Draws 1   Vertices 16");
+    monitor.submitted(monitor.begin({}), report, { calls: 0, vertices: 0, blits: 0 }, 0);
+    assert.equal(elements.frameGeometry.textContent, "Notes 0   Draws 0   Vertices 0");
+    monitor.configure(true, true, "Canvas 2D", true);
+    assert.equal(elements.frameGeometry.textContent, "");
+    assert.equal(elements.frameCopy.textContent, "");
+    monitor.submitted(monitor.begin({}), report, { paths: 19 }, 3);
+    assert.equal(elements.frameGeometry.textContent, "Notes 3   Paths 19");
+    assert.equal(elements.frameCopy.textContent, "");
+    monitor.configure(true, false, "Canvas 2D");
+    assert.equal(elements.frameGeometry.textContent, "");
 });
 
 test("a previous session cannot replace the paused or restarted display", (test) => {

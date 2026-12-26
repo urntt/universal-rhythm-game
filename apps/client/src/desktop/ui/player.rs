@@ -41,13 +41,14 @@ impl Ui {
         } else {
             r
         };
-        let result = self.scene.stage.draw(
+        let result = self.scene.stage.draw_with_notes(
             player,
             sampled.visual,
             [f64::from(game.w), f64::from(game.h)],
             settings.active_layers(),
+            model.sample_draw.then_some(&mut self.scene.notes),
         );
-        self.scene.game(game);
+        self.scene.game(game, model.sample_draw);
 
         let cover_size = if narrow || compact { 36.0 } else { 54.0 };
         let mut text_x = x;
@@ -297,6 +298,7 @@ impl Ui {
     }
 
     fn frame_stats(&mut self, model: &Model, space: Rect) {
+        const GEOMETRY_WIDTH: f32 = 242.0;
         let mut right = space.right();
         let Some(report) = &model.monitor else {
             let state = if model.is_playing() {
@@ -345,12 +347,33 @@ impl Ui {
         let bottom = format!("{work} {ms} ms   {label} {stutters}/{}", report.samples);
         let width = (right - space.x).min(270.0);
         let rect = Rect::new(right - width, space.y, width, 20.0);
+        // The ring's bottom ticks pass behind this text in wide windows.
+        let draw = model.stage_draw.filter(|_| rect.x - space.x >= GEOMETRY_WIDTH + 12.0);
+        if draw.is_some() {
+            let x = rect.x - GEOMETRY_WIDTH - 12.0;
+            let backdrop = Rect::new(x, space.y, right - x, space.h).inset(-5.0, 0.0);
+            self.scene.panel(backdrop, 5.0, Paint::hex(INK).fade(0.78));
+        }
         self.scene.label(rect, top, 12.0, MINT, 700, Align::Right);
         let rect = Rect::new(rect.x, rect.bottom(), width, 20.0);
         self.scene.label(rect, bottom, 12.0, WHITE, 500, Align::Right);
         if rect.x - space.x >= 164.0 {
             let area = Rect::new(space.x, space.y, rect.x - 12.0 - space.x, space.h);
-            self.scene.label(area, &model.backend, 12.0, MUTED, 500, Align::Right);
+            if let Some(draw) = draw {
+                let notes = model.t("音符", "Notes");
+                let calls = model.t("绘制", "Draws");
+                let vertices = model.t("顶点", "Vertices");
+                let text = format!(
+                    "{notes} {}   {calls} {}   {vertices} {}",
+                    draw.notes, draw.calls, draw.vertices
+                );
+                let row = Rect::new(area.x, area.y, area.w, 20.0);
+                self.scene.label(row, &model.backend, 12.0, MUTED, 500, Align::Right);
+                let row = Rect::new(area.x, row.bottom(), area.w, 20.0);
+                self.scene.label(row, text, 12.0, WHITE, 500, Align::Right);
+            } else {
+                self.scene.label(area, &model.backend, 12.0, MUTED, 500, Align::Right);
+            }
         }
     }
 }

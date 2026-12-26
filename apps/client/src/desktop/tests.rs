@@ -28,11 +28,22 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
         let start = model.origin + Duration::from_millis(10 * i);
         model.submitted(start, start + Duration::from_millis(3));
     }
+    assert!(model.sample_draw);
+    model.stage_draw = Some(crate::draw::StageDraw {
+        notes: 12,
+        calls: 1,
+        vertices: 356,
+    });
     for field in [Field::Ring, Field::Lines] {
         model.apply(Action::Switch(field), false, None)?;
-        for (lang, avg, mapping) in [
-            (Language::English, "Avg", "Approximate"),
-            (Language::Chinese, "平均", "近似映射"),
+        for (lang, avg, mapping, geometry) in [
+            (
+                Language::English,
+                "Avg",
+                "Approximate",
+                "Notes 12   Draws 1   Vertices 356",
+            ),
+            (Language::Chinese, "平均", "近似映射", "音符 12   绘制 1   顶点 356"),
         ] {
             model.settings.language = lang;
             for size in [[320.0, 280.0], [390.0, 844.0], [720.0, 480.0], [1280.0, 720.0]] {
@@ -50,6 +61,7 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
                     assert!(fps.bounds.cy() - fps.size / 2.0 > 194.0 - 148.0 / 6.0);
                 }
                 assert_eq!(words.iter().any(|w| w.value == mapping), field == Field::Lines);
+                assert_eq!(words.iter().any(|w| w.value == geometry), size[0] >= 1280.0);
                 for word in words.iter().filter(|w| w.value != fps.value) {
                     let overlap = word.bounds.intersection(fps.bounds);
                     assert_eq!(overlap.w * overlap.h, 0.0, "{size:?} overlaps {}", word.value);
@@ -67,6 +79,7 @@ fn frame_monitor_preserves_fullscreen_and_mapping_labels_and_resets_on_pause() -
     }
     model.pause();
     assert!(model.monitor.is_none());
+    assert!(model.stage_draw.is_none() && !model.sample_draw);
     let later = model.origin + Duration::from_secs(60);
     model.submitted(later, later);
     assert!(model.monitor.is_none());

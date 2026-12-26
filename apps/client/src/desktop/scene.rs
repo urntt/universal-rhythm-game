@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use image::RgbaImage;
-use urg_client::stage::Stage;
+use urg_client::stage::{NoteCounter, Stage};
 use urg_renderer::batch::{Batch, Paint, Point};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -90,7 +90,7 @@ pub struct Picture {
 pub enum Layer {
     Shapes(Range<usize>, Option<Rect>),
     Picture(Picture),
-    Stage(Rect),
+    Stage(Rect, Option<usize>),
 }
 
 #[derive(Default)]
@@ -98,6 +98,7 @@ pub struct Scene {
     pub size: [f32; 2],
     pub clear: u32,
     pub stage: Stage,
+    pub notes: NoteCounter,
     pub shapes: Batch,
     pub words: Vec<Text>,
     pub layers: Vec<Layer>,
@@ -130,9 +131,10 @@ impl Scene {
         }
     }
 
-    pub fn game(&mut self, area: Rect) {
+    pub fn game(&mut self, area: Rect, sampled: bool) {
         self.flush();
-        self.layers.push(Layer::Stage(area));
+        self.layers
+            .push(Layer::Stage(area, sampled.then(|| self.notes.count())));
     }
 
     pub fn picture(&mut self, image: &Arc<RgbaImage>, area: Rect, radius: f32, gain: f32) {

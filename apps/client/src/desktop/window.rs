@@ -209,7 +209,11 @@ impl App {
         match screen.draw(&self.ui.scene) {
             Ok(submitted) => {
                 if submitted && measuring {
-                    self.model.submitted(now, Instant::now());
+                    let finished = Instant::now();
+                    if self.model.sample_draw {
+                        self.model.stage_draw = Some(screen.stage_draw());
+                    }
+                    self.model.submitted(now, finished);
                 }
                 if submitted && self.model.session.ready() {
                     self.startup_notice();
