@@ -158,6 +158,8 @@
 
 - 2026-12-26 在 Linux 上用 Chromium 156 通过网页文件输入依次选择 Simai、MajSimai、MA2、RPE、官方 JSON、PEC、PBC 的 `features` 样谱和《Unary》的 ADX、PEZ 原包。另外用 CLI 将 Simai 打为 URC 包、把 RPE 导出为 `urc.json`，两者都作为新输入。选择表单初始难度和默认尽力还原策略，圆环转 PEZ，下落转 ADX。各组均下载成品和 JSON 报告，在页面解包并重新预览，核对难度、原生玩法和时间范围。
 - 把相同输入字节交给 CLI，按相同难度转换。这 11 组成品逐个文件解包后名称、字节一致。报告汇总、按代码统计和变更条目相同。RPE 和对应的 `urc.json` 都缺少 `music.ogg`、`illustration.png`，资源警告代码分别沿用 `cli.missing_resource` 与 `wasm.export.missing_resource`，其余诊断一致。没有启动操作系统的文件选择器。
+- 在同一台 Linux 主机保留以上 11 份输入和两端成品。按相同顺序调用桌面窗口的 `Model::open_paths`、转换、保存、解包与成品预览操作。用临时测试导出桌面结果，逐个核对其解包文件、网页和 CLI 解压后的文件内容，三者均一致。桌面与网页的 JSON 报告解析后逐字段相同。加载带音乐、曲绘的两个《Unary》成品后再预览缺少媒体的 URC 转换结果，没有沿用上次的资源。
+- [桌面转换测试](../../apps/client/src/desktop/convert/tests.rs)保留同一窗口连续选择 7 份散装谱面的用例，检查旧成品失效、读取警告、解包、生成的新难度 ID、原生玩法和空媒体状态。Simai、MajSimai 和 MA2 导出 PEZ 分别为 124、157 和 51 个判定，另有 1、1 和 2 个假音符。RPE、官方 JSON、PEC 和 PBC 导出 ADX 分别为 7、5、5 和 1 个判定。与编码前比较，七组起止最大偏移均为 0。
 - 原先网页播放器沿用了独立对照工具的预览起点，跳过零偏移和负时间，定位也不传递玩法。用 MajSimai 样谱打包附加下落玩法的 URC，两个玩法在第一位都没有可点击的偏移。按 [D470](../decisions/401-500.md#d470) 修复后，[网页](../../apps/client/tests/browser_check.py)和[桌面](../../apps/client/src/desktop/convert/tests.rs)均可从下落式起点、圆环式终点进入 `master` 的原生视图，停在音乐开始前 0.25 秒。CLI 对照的两行最大偏移均为 0，位次为 1。
 
 ## 网页播放器实测

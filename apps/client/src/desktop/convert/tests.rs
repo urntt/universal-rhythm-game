@@ -157,6 +157,62 @@ fn pgr_readback_shows_removed_fakes_and_nonzero_sub_microsecond_shifts() -> Resu
 }
 
 #[test]
+fn loose_charts_convert_unpack_and_reopen_without_inheriting_the_previous_preview() -> Result<()> {
+    let options = Options::try_parse_from(["urg-player", "--convert", "--language", "en"])?;
+    let mut model = Model::new(&options)?;
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/samples");
+    let destination = tempfile::tempdir()?;
+    for (file, format, judged, fake) in [
+        ("simai/features/maidata.txt", Format::Pez, 124, 1),
+        ("majsimai/features/maidata.txt", Format::Pez, 157, 1),
+        ("ma2/features/chart.ma2", Format::Pez, 51, 2),
+        ("rpe/features/chart.json", Format::Adx, 7, 0),
+        ("pgr/features/chart.json", Format::Adx, 5, 0),
+        ("pec/features/chart.pec", Format::Adx, 5, 0),
+        ("pbc/features/chart.pbc", Format::Adx, 1, 0),
+    ] {
+        model.open_paths(&[root.join(file)])?;
+        assert!(model.studio.product.is_none());
+        let studio = &mut model.studio;
+        wait(studio)?;
+        let loaded = studio.loaded.as_ref().context("input")?;
+        assert_eq!(loaded.form.dest, Destination::File(format), "{file}");
+        let missing = &loaded.source.inspection.missing;
+        if file.starts_with("rpe/") {
+            assert_eq!(missing.len(), 2);
+            for name in ["music.ogg", "illustration.png"] {
+                assert!(missing.iter().any(|item| item.path == name));
+            }
+        } else {
+            assert!(missing.is_empty(), "{file}");
+        }
+        studio.run()?;
+        wait(studio)?;
+        let output = studio.product.clone().context("output")?;
+        let [check] = output.comparisons() else {
+            bail!("expected one timing comparison for {file}");
+        };
+        let timing = check.timing;
+        assert_eq!((timing.after.judged, timing.after.fake), (judged, fake), "{file}");
+        assert_eq!(timing.before, timing.after, "{file}");
+        assert_eq!(timing.starts.context("starts")?.delta_seconds, 0.0, "{file}");
+        assert_eq!(timing.ends.context("ends")?.delta_seconds, 0.0, "{file}");
+        studio.unpack(Side::Output, destination.path().join(file))?;
+        wait(studio)?;
+        assert!(matches!(studio.done, Some(Done::Extracted(n)) if n > 0));
+        model.apply(Action::Convert(Command::Preview(Preview::File)), false, None)?;
+        let song = model.song.as_ref().context("preview")?;
+        assert_eq!(song.player.source().format(), format);
+        assert_eq!(song.player.id(), check.written);
+        assert_eq!(song.player.view().field(), check.field);
+        assert!(song.player.view().report().is_none());
+        assert!(song.audio.is_none() && song.cover.is_none() && song.movie.is_none());
+        model.apply(Action::Page(Page::Convert), false, None)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn timing_rows_open_the_written_native_layout_during_pre_roll() -> Result<()> {
     let options = Options::try_parse_from(["urg-player", "--convert", "--language", "en"])?;
     let mut model = Model::new(&options)?;
