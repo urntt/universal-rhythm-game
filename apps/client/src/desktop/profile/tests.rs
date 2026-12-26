@@ -408,6 +408,8 @@ fn device_tuning_follows_the_actual_endpoint_through_writes_conflicts_and_safe_m
         audio_ms: 150,
         hitsound_ms: -32,
         voices: 24,
+        sample_rate: Some(44100),
+        buffer_frames: Some(441),
     };
     let backup = Tuning {
         audio_ms: -20,
@@ -441,7 +443,15 @@ fn device_tuning_follows_the_actual_endpoint_through_writes_conflicts_and_safe_m
         (selected.audio_offset, selected.hitsound_offset, selected.max_voices),
         (0.15, -0.032, 24)
     );
+    assert_eq!((selected.sample_rate, selected.buffer_frames), (Some(44100), Some(441)));
+    let saved: serde_json::Value = serde_json::from_str(&text)?;
+    let legacy = &saved["device_audio"][String::from(speakers)];
+    assert_eq!(
+        legacy,
+        &serde_json::json!({"audio_ms": -20, "hitsound_ms": 0, "voices": 64})
+    );
     let mut safe = Model::load(&options(root, &["--safe-mode"])?)?;
+    assert_eq!(safe.profile.tuning(Some(headphones)), Tuning::default());
     assert_eq!(safe.profile.tuning(Some(speakers)), Tuning::default());
     assert_eq!(safe.profile.set_tuning(headphones, backup, now), Ok(true));
     safe.profile.flush().unwrap();
@@ -461,7 +471,8 @@ fn device_tuning_follows_the_actual_endpoint_through_writes_conflicts_and_safe_m
 #[test]
 fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched() {
     use devices::{MAX_RECORDS, Tuning};
-    use urg_audio::devices::MAX_VOICES;
+    use urg_audio::devices::{BUFFER_FRAMES, MAX_VOICES};
+    use urg_client::audio::MAX_SAMPLE_RATE;
     use urg_client::choices::CHOICES;
 
     let mut profile = Profile::temporary();
@@ -471,14 +482,21 @@ fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched(
         audio_ms: -CHOICES.offset_limit_ms,
         hitsound_ms: -CHOICES.offset_limit_ms,
         voices: MAX_VOICES,
+        sample_rate: Some(MAX_SAMPLE_RATE),
+        buffer_frames: Some(*BUFFER_FRAMES.end()),
     };
     profile.saved.settings.preferred_output = Some(key(0));
+    for _ in &CHOICES.calibration_targets {
+        profile.saved.settings.set_output_offset(-CHOICES.offset_limit_ms);
+        profile.saved.settings.outputs.advance(false);
+    }
     for i in 0..MAX_RECORDS {
         assert_eq!(profile.set_tuning(key(i), valid, now), Ok(true));
     }
     let bytes = profile.saved.encode().unwrap();
     let loaded = Preferences::decode(&bytes).unwrap();
     assert_eq!(loaded.device_audio.len(), MAX_RECORDS);
+    assert_eq!(loaded.device_audio, profile.saved.device_audio);
     assert_eq!(profile.set_tuning(key(MAX_RECORDS), valid, now), Err(Issue::Invalid));
     for bad in [
         Tuning {
@@ -487,6 +505,22 @@ fn bounded_device_settings_fit_the_profile_and_invalid_edits_leave_it_untouched(
         },
         Tuning {
             hitsound_ms: i32::MIN,
+            ..valid
+        },
+        Tuning {
+            sample_rate: Some(0),
+            ..valid
+        },
+        Tuning {
+            sample_rate: Some(MAX_SAMPLE_RATE + 1),
+            ..valid
+        },
+        Tuning {
+            buffer_frames: Some(*BUFFER_FRAMES.start() - 1),
+            ..valid
+        },
+        Tuning {
+            buffer_frames: Some(*BUFFER_FRAMES.end() + 1),
             ..valid
         },
         Tuning { voices: 0, ..valid },

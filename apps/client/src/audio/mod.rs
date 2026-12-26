@@ -1,11 +1,16 @@
 //! Desktop preview audio. Decoders and the mixer run away from the device's real-time callback.
 
 mod device;
+mod formats;
 mod mixer;
 mod routes;
 mod track;
 
 pub use device::{Output, OutputInterrupted};
+pub use formats::{OutputFormats, StreamFormat};
 pub use mixer::{Controls, Mixer, Plan};
 pub use routes::{Endpoint, OutputKey, available_outputs};
 pub use track::{Track, Window};
+
+/// Highest source and device sample rate accepted by the desktop mixer, in Hz.
+pub const MAX_SAMPLE_RATE: u32 = 384_000;

@@ -259,7 +259,10 @@ impl Mixer {
     ///
     /// Rejects a device sample rate outside the supported range.
     pub fn new(track: Option<Track>, output: u32) -> Result<Self> {
-        ensure!((1..=384000).contains(&output), "invalid output sample rate");
+        ensure!(
+            (1..=super::MAX_SAMPLE_RATE).contains(&output),
+            "invalid output sample rate"
+        );
         let output = NonZeroU32::new(output).expect("positive output rate");
         Ok(Self {
             output,

@@ -4,18 +4,19 @@
 //! transport changes and time stretching stay on the producer side. The callback only drains ready frames.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use cpal::traits::{DeviceTrait, StreamTrait};
-use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
+use cpal::{BufferSize, ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
 use crossbeam_queue::ArrayQueue;
+use urg_audio::devices::{BUFFER_FRAMES, Profile};
 use urg_audio::stretch::Stereo;
 
-use super::{Endpoint, Mixer, OutputKey, Plan, Track, routes};
+use super::{Endpoint, Mixer, OutputFormats, OutputKey, Plan, StreamFormat, Track, routes};
 
 const FRAMES: usize = 256;
 const PREFETCH: f64 = 0.050;
@@ -36,6 +37,8 @@ struct Block {
 
 struct Shared {
     queue: ArrayQueue<Block>,
+    prefetch: AtomicUsize,
+    callback_frames: AtomicUsize,
     revision: AtomicU64,
     observed: AtomicU64,
     ended: AtomicU64,
@@ -48,9 +51,13 @@ struct Shared {
 
 impl Shared {
     fn new(rate: u32) -> Self {
-        let blocks = (PREFETCH * f64::from(rate) / FRAMES as f64).ceil() as usize;
+        let blocks = ((PREFETCH * f64::from(rate) / FRAMES as f64).ceil() as usize).max(4);
+        // Reserve space for two maximum periods. Only mix ahead that far when the device needs it.
+        let capacity = blocks.max(2 * (*BUFFER_FRAMES.end() as usize).div_ceil(FRAMES));
         Self {
-            queue: ArrayQueue::new(blocks.max(4)),
+            queue: ArrayQueue::new(capacity),
+            prefetch: AtomicUsize::new(blocks),
+            callback_frames: AtomicUsize::new(0),
             revision: AtomicU64::new(0),
             observed: AtomicU64::new(0),
             ended: AtomicU64::new(0),
@@ -60,6 +67,17 @@ impl Shared {
             priority_limited: AtomicBool::new(false),
             underruns: AtomicU64::new(0),
         }
+    }
+
+    fn reserve_period(&self, frames: usize) {
+        let blocks = (2 * frames.div_ceil(FRAMES)).min(self.queue.capacity());
+        if blocks > self.prefetch.load(Ordering::Relaxed) {
+            self.prefetch.fetch_max(blocks, Ordering::Relaxed);
+        }
+    }
+
+    fn prefetched(&self) -> bool {
+        self.queue.len() >= self.prefetch.load(Ordering::Relaxed)
     }
 
     fn current(&self) -> u64 {
@@ -141,6 +159,10 @@ impl Reader {
         let mut written = 0;
         let mut measured = None;
         let total = data.len() / self.channels;
+        if total > 0 {
+            self.shared.callback_frames.store(total, Ordering::Relaxed);
+            self.shared.reserve_period(total);
+        }
         while written < total && !self.shared.interrupted_at().is_finite() {
             if !self.next() {
                 if self.shared.ended.load(Ordering::Acquire) != self.shared.current() && self.shared.delay().is_some() {
@@ -199,7 +221,7 @@ fn produce(mut mixer: Mixer, changes: Receiver<Change>, shared: Arc<Shared>) -> 
         let change = if mixer.next_time().is_none() {
             let Ok(change) = changes.recv() else { return Ok(()) };
             Some(change)
-        } else if shared.queue.is_full() {
+        } else if shared.prefetched() {
             match changes.recv_timeout(REFILL) {
                 Ok(change) => Some(change),
                 Err(RecvTimeoutError::Timeout) => continue,
@@ -256,7 +278,7 @@ pub struct Output {
     errors: Receiver<anyhow::Error>,
     shared: Arc<Shared>,
     start: Option<f64>,
-    rate: u32,
+    format: StreamFormat,
 }
 
 impl Output {
@@ -276,41 +298,31 @@ impl Output {
     ///
     /// Reports unavailable devices, a format the mixer cannot support, or failure to start the worker.
     pub fn open_on(origin: Instant, track: Option<Track>, preferred: Option<OutputKey>) -> Result<Self> {
+        Self::open_with_profile(origin, track, preferred, |_| Ok(Profile::default()))
+    }
+
+    /// Resolve the endpoint before looking up its sample rate and buffer preferences.
+    /// The closure can reject a substitute before a stream is opened. Check [`Self::format`] for
+    /// fallback. Apply mix and offset settings separately with [`Plan::set_output_profile`].
+    ///
+    /// # Errors
+    ///
+    /// Reports endpoint, profile, stream and worker failures. Rejected formats are retried
+    /// with device defaults on the same endpoint.
+    pub fn open_with_profile(
+        origin: Instant,
+        track: Option<Track>,
+        preferred: Option<OutputKey>,
+        profile_for: impl FnOnce(&Endpoint) -> Result<Profile>,
+    ) -> Result<Self> {
         let (endpoint, device) = routes::resolve(preferred)?;
-        let supported = device.default_output_config()?;
-        let config = supported.config();
-        let rate = config.sample_rate;
-        let mixer = Mixer::new(track, rate)?;
-        ensure!(config.channels != 0, "invalid output channel count");
-        let shared = Arc::new(Shared::new(rate));
+        let profile = profile_for(&endpoint)?.check()?;
+        let formats = OutputFormats::for_playback(&device, profile)?;
+        let ((stream, shared), format) = formats.open(profile, |config, sample_format| {
+            start_stream(&device, config, sample_format, origin)
+        })?;
+        let mixer = Mixer::new(track, format.sample_rate)?;
         let (fail, errors) = channel();
-        let reader = Reader {
-            shared: shared.clone(),
-            block: None,
-            index: 0,
-            rate: f64::from(rate),
-            channels: usize::from(config.channels),
-        };
-        macro_rules! stream {
-            ($sample:ty) => {
-                stream::<$sample>(&device, config, reader, origin)?
-            };
-        }
-        let stream = match supported.sample_format() {
-            SampleFormat::I8 => stream!(i8),
-            SampleFormat::I16 => stream!(i16),
-            SampleFormat::I24 => stream!(cpal::I24),
-            SampleFormat::I32 => stream!(i32),
-            SampleFormat::I64 => stream!(i64),
-            SampleFormat::U8 => stream!(u8),
-            SampleFormat::U16 => stream!(u16),
-            SampleFormat::U32 => stream!(u32),
-            SampleFormat::U64 => stream!(u64),
-            SampleFormat::F32 => stream!(f32),
-            SampleFormat::F64 => stream!(f64),
-            other => bail!("unsupported device sample format {other}"),
-        };
-        stream.play()?;
         let (sender, changes) = channel();
         let queue = shared.clone();
         let worker = thread::Builder::new().name("urg-mixer".into()).spawn(move || {
@@ -327,7 +339,7 @@ impl Output {
             errors,
             shared,
             start: None,
-            rate,
+            format,
         })
     }
 
@@ -412,7 +424,18 @@ impl Output {
 
     /// Actual sample rate requested from the system device.
     pub fn rate(&self) -> u32 {
-        self.rate
+        self.format.sample_rate
+    }
+
+    /// Rate and optional fixed period accepted at stream creation.
+    pub fn format(&self) -> StreamFormat {
+        self.format
+    }
+
+    /// Frames in the most recent nonempty callback, independent of any fixed period request.
+    pub fn callback_frames(&self) -> Option<usize> {
+        let frames = self.shared.callback_frames.load(Ordering::Relaxed);
+        (frames > 0).then_some(frames)
     }
 }
 
@@ -424,6 +447,51 @@ impl Drop for Output {
             eprintln!("The audio worker terminated unexpectedly.");
         }
     }
+}
+
+fn start_stream(
+    device: &cpal::Device,
+    config: StreamConfig,
+    sample_format: SampleFormat,
+    origin: Instant,
+) -> Result<(cpal::Stream, Arc<Shared>)> {
+    let rate = config.sample_rate;
+    let shared = Arc::new(Shared::new(rate));
+    let reader = Reader {
+        shared: shared.clone(),
+        block: None,
+        index: 0,
+        rate: f64::from(rate),
+        channels: usize::from(config.channels),
+    };
+    macro_rules! stream {
+        ($sample:ty) => {
+            stream::<$sample>(device, config, reader, origin)?
+        };
+    }
+    let stream = match sample_format {
+        SampleFormat::I8 => stream!(i8),
+        SampleFormat::I16 => stream!(i16),
+        SampleFormat::I24 => stream!(cpal::I24),
+        SampleFormat::I32 => stream!(i32),
+        SampleFormat::I64 => stream!(i64),
+        SampleFormat::U8 => stream!(u8),
+        SampleFormat::U16 => stream!(u16),
+        SampleFormat::U24 => stream!(cpal::U24),
+        SampleFormat::U32 => stream!(u32),
+        SampleFormat::U64 => stream!(u64),
+        SampleFormat::F32 => stream!(f32),
+        SampleFormat::F64 => stream!(f64),
+        other => bail!("unsupported device sample format {other}"),
+    };
+    // A backend may not expose the negotiated period. The real callback updates the estimate.
+    if let Ok(frames) = stream.buffer_size() {
+        shared.reserve_period(frames as usize);
+    } else if let BufferSize::Fixed(frames) = config.buffer_size {
+        shared.reserve_period(frames as usize);
+    }
+    stream.play()?;
+    Ok((stream, shared))
 }
 
 fn stream<T: SizedSample + FromSample<f32>>(
@@ -476,6 +544,42 @@ mod tests {
                 })
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn a_large_device_period_can_be_filled_from_the_prepared_queue() {
+        let mut reader = reader(2);
+        let period = 4096;
+        let mut output = vec![0.0f32; 2 * period];
+        // A silent startup callback reports the period before playback starts.
+        reader.fill(&mut output, 0.0);
+        while !reader.shared.prefetched() {
+            let i = reader.shared.queue.len();
+            push(&reader.shared, 1, i as f64 * FRAMES as f64 / reader.rate, [0.25, -0.25]);
+        }
+        assert_eq!(reader.shared.queue.len(), 2 * period / FRAMES);
+        reader.fill(&mut output, 0.5);
+        assert!(output.as_chunks::<2>().0.iter().all(|pair| *pair == [0.25, -0.25]));
+        assert_eq!(reader.shared.underruns.load(Ordering::Relaxed), 0);
+        assert_eq!(reader.shared.through(), 0.5);
+    }
+
+    #[test]
+    fn prefetch_is_bounded_and_only_grows_for_larger_periods() {
+        let mut reader = reader(6);
+        let queue = reader.shared.clone();
+        assert_eq!(queue.prefetch.load(Ordering::Relaxed), 4);
+        assert_eq!(queue.callback_frames.load(Ordering::Relaxed), 0);
+        for (frames, blocks) in [(64, 4), (513, 6), (1024, 8), (128, 8)] {
+            reader.fill(&mut vec![0.0f32; 6 * frames], 0.0);
+            assert_eq!(queue.callback_frames.load(Ordering::Relaxed), frames);
+            assert_eq!(queue.prefetch.load(Ordering::Relaxed), blocks);
+        }
+        queue.reserve_period(usize::MAX);
+        assert_eq!(queue.prefetch.load(Ordering::Relaxed), queue.queue.capacity());
+        assert_eq!(queue.callback_frames.load(Ordering::Relaxed), 128);
+        reader.fill::<f32>(&mut [], 0.0);
+        assert_eq!(queue.callback_frames.load(Ordering::Relaxed), 128);
     }
 
     #[test]
@@ -615,7 +719,7 @@ mod tests {
         let mixer = Mixer::new(None, 8192)?;
         let worker = thread::spawn(move || produce(mixer, rx, shared));
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !reader.shared.queue.is_full() && Instant::now() < deadline && !worker.is_finished() {
+        while !reader.shared.prefetched() && Instant::now() < deadline && !worker.is_finished() {
             thread::yield_now();
         }
         player.set_auto(false);
@@ -626,7 +730,7 @@ mod tests {
         })?;
         drop(tx);
         worker.join().expect("mixer joined")?;
-        assert!(reader.shared.queue.is_full());
+        assert!(reader.shared.prefetched());
         let first = reader.shared.queue.pop().context("queued audio")?;
         assert_eq!((first.revision, first.first_time), (1, 0.0));
         assert!(first.samples.iter().any(|s| s[0] != 0.0));
@@ -658,12 +762,12 @@ mod tests {
         let mixer = Mixer::new(None, 8192)?;
         let worker = thread::spawn(move || produce(mixer, rx, shared));
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !reader.shared.queue.is_full() && Instant::now() < deadline && !worker.is_finished() {
+        while !reader.shared.prefetched() && Instant::now() < deadline && !worker.is_finished() {
             thread::yield_now();
         }
         drop(tx);
         worker.join().expect("mixer joined")?;
-        assert!(reader.shared.queue.is_full());
+        assert!(reader.shared.prefetched());
         let first = reader.shared.queue.pop().context("expected queued audio")?;
         assert_eq!((first.revision, first.first_time), (2, 0.5));
         assert!(first.samples.iter().any(|s| s[0] != 0.0));

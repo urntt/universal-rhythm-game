@@ -1,6 +1,6 @@
 # Universal Rhythm Game 项目交接
 
-更新于 2026-12-25。**M3 已在 `feat/player` 开始开发，M2 工具链预览版保持 GitHub 草稿，尚未发布。** 按维护者决定，播放器和工具链在该分支上并行推进，无需等待 M2 公开。M2 候选提交 `68e3ede` 的主 CI 和草稿流程均已通过，六个 CLI 归档均已在对应平台和架构运行，详见 [M2 逐项验收记录](development/m2-review.md#草稿候选构建)。
+更新于 2026-12-26。**M3 已在 `feat/player` 开始开发，M2 工具链预览版保持 GitHub 草稿，尚未发布。** 按维护者决定，播放器和工具链在该分支上并行推进，无需等待 M2 公开。M2 候选提交 `68e3ede` 的主 CI 和草稿流程均已通过，六个 CLI 归档均已在对应平台和架构运行，详见 [M2 逐项验收记录](development/m2-review.md#草稿候选构建)。
 
 ## M3 进展
 
@@ -15,6 +15,7 @@
 - `Player::sample` 分开处理音乐时间和画面校正，已修复循环读取上一圈音频、提示音越界、暂停后视频元数据晚到和重播跳过负时间前奏的问题。见[时钟测试](development/m3-review.md#双视图与时钟)。
 - [变速保调](architecture/README.md#urg-audio)已实现立体声重采样和 WSOLA，支持在重叠解码窗口中接续。采用已有 `Speed` 设置，网页端仍用浏览器的变速保调功能。
 - 原生目标的 `desktop` 功能已接入 Symphonia 流式解码、增量波形、CPAL 系统输出和同一缓冲区内的循环混音。[桌面音频检查](development/m3-review.md#桌面音频)使用实际谱包和模拟输出，无须声卡。桌面时钟已限制到实际送出的采样。收到设备断开、改道或回调超时后暂停。网页端拦截系统暂停、音频挂起、输出变更和进入后台时仍在途的播放请求。桌面“输出设备”可跟随系统或固定端点，已在 Windows 与 Mac mini 实机用静音核对两种路径。保留首选，离线时只对播放做临时回退。 桌面端按实际端点保存声音延迟、打击音延迟和发声数，见[桌面音画校准](user-guide.md#桌面音画校准)。未实测物理延迟和热拔插。
+- 2026-12-26 按 [D463](decisions/401-500.md#d463) 接入桌面输出参数协商与本机存储。已修复大回调必然耗尽待播队列的问题，见[桌面音频](development/m3-review.md#桌面音频)。桌面界面暂未启用新参数。
 - 播放中切换视图和调音可用 `Output::update_mix`，不重设播放时钟或清空待播队列。定位、变速和改变循环区间用 `Output::apply` 开始新的输出。混音器已接入 `Plan::set_output_profile` 的打击音延迟与发声数，见[桌面音频](development/m3-review.md#桌面音频)。
 - [桌面播放器](development/README.md#m3-桌面播放器)已接入 winit、Taffy、wgpu、glyphon 和原生音频。可打开《Unary》及本地文件，支持双视图、自动演示、时间轴、设置和离屏 PNG。已验证 Windows Vulkan 独显与 DX12 软件渲染，检查范围见[桌面画面与操作](development/m3-review.md#桌面画面与操作)。
 - [桌面转换页](user-guide.md#桌面转换页)已接入本地异步读取、检查、打包和解包、报告导出、成品回读和跳转。与网页共用诊断解释和转换流程。覆盖《Unary》两个方向和失败后恢复，见[验收记录](development/m3-review.md#桌面转换)。
@@ -124,13 +125,13 @@
 
 ## 下一步从哪里继续
 
-**建议先在 `feat/player` 接入桌面输出采样率和缓冲区。** [D153](decisions/101-200.md#d153) 已定义设备偏好，但[桌面设置](../apps/client/src/desktop/profile/devices.rs)只保存两项延迟和发声数，[打开输出流](../apps/client/src/audio/device.rs)仍用设备默认配置。先用模拟设备验证以下场景，无需等待声卡实测。
+**继续在 `feat/player` 接入桌面设备设置界面。** [本机偏好](../apps/client/src/desktop/profile/devices.rs)已支持 `sample_rate` 和 `buffer_frames`。用 [`OutputFormats::probe`](../apps/client/src/audio/formats.rs) 在后台查询可选项。开流时播放和校准改用 [`Output::open_with_profile`](../apps/client/src/audio/device.rs)，按新解析的实际端点查偏好。
 
-- 按实际选中的端点读取偏好，再打开音频流。播放和校准共用选择逻辑，保留[校准不接受替代设备](rfcs/0004-player.md#原生音频原型)的约束。
-- 设备不支持所选参数时，建议本次回退并提示，保留原偏好。区分请求的缓冲帧数和实际回调长度。复测旧设置、[256 份设备记录的容量边界](../apps/client/src/desktop/profile/tests.rs)和备份隔离。
+- 校准在开流前拒绝替代端点。设备或参数改变时重新测量。播放回退要保留偏好并提示，区分缓冲请求与最近实际回调帧数，提示 macOS 可能影响其他应用。
+- 覆盖异步查询失效、离线记录、键鼠与触摸、小窗口滚动及双语用户手册。更新字体子集后重跑字形覆盖测试。
 - 另用真机核对热插拔、声画延迟、手机浏览器触控与离线安装，结果记入 [M3 验收记录](development/m3-review.md)。低延迟和独占模式按后端能力分别验证。
 
-`cbff7f4` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51754310214) 中，Linux、Windows、最低 Rust 版本、Wasm 和覆盖率任务通过。macOS ARM64 托管运行器容量不足，[任务](https://github.com/urntt/universal-rhythm-game/actions/runs/51754310214/job/159994234121)未开始执行即取消，待补验。
+`1ce241a` 的 [CI](https://github.com/urntt/universal-rhythm-game/actions/runs/51884706288) 六项通过，含此前受运行器容量影响未执行的 macOS。
 
 ### 其他跟进事项
 

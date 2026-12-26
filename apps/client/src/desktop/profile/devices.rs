@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use urg_audio::devices::{self, DEFAULT_VOICES};
-use urg_client::audio::OutputKey;
+use urg_client::audio::{MAX_SAMPLE_RATE, OutputKey};
 use urg_client::choices::CHOICES;
 
 use super::{DEBOUNCE, Issue, Profile};
@@ -19,6 +19,10 @@ pub struct Tuning {
     pub audio_ms: i32,
     pub hitsound_ms: i32,
     pub voices: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sample_rate: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buffer_frames: Option<u32>,
 }
 
 impl Default for Tuning {
@@ -27,6 +31,8 @@ impl Default for Tuning {
             audio_ms: 0,
             hitsound_ms: 0,
             voices: DEFAULT_VOICES,
+            sample_rate: None,
+            buffer_frames: None,
         }
     }
 }
@@ -36,6 +42,7 @@ impl Tuning {
         let limit = CHOICES.offset_limit_ms;
         (-limit..=limit).contains(&self.audio_ms)
             && (-limit..=limit).contains(&self.hitsound_ms)
+            && self.sample_rate.is_none_or(|rate| rate <= MAX_SAMPLE_RATE)
             && self.profile().check().is_ok()
     }
 
@@ -44,6 +51,8 @@ impl Tuning {
             audio_offset: f64::from(self.audio_ms) / 1000.0,
             hitsound_offset: f64::from(self.hitsound_ms) / 1000.0,
             max_voices: self.voices,
+            sample_rate: self.sample_rate,
+            buffer_frames: self.buffer_frames,
             ..devices::Profile::default()
         }
     }

@@ -16,11 +16,12 @@ use urg_audio::analysis::{BUCKET_SAMPLES, Peak, Waveform, WaveformBuilder};
 use urg_audio::loading::{Limits, Sound, Strategy, Use, choose};
 use urg_audio::stretch::Stereo;
 
+use super::MAX_SAMPLE_RATE;
+
 // A grain at 4x can still read more than a tenth of a second behind the nominal sample position.
 const OVERLAP: f64 = 0.2;
 const AHEAD: f64 = 0.6;
 const PREROLL: f64 = 0.25;
-const MAX_SAMPLE_RATE: u32 = 384000;
 const MAX_CHANNELS: usize = 32;
 const MAX_PACKET_SAMPLES: usize = 4 * 1024 * 1024;
 

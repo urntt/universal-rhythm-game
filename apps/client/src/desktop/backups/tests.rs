@@ -396,11 +396,15 @@ fn portable_preferences_neither_expose_nor_replace_local_output_tuning() -> Resu
         audio_ms: 474,
         hitsound_ms: -230,
         voices: 11,
+        sample_rate: Some(88200),
+        buffer_frames: Some(96),
     };
     let b = Tuning {
         audio_ms: -87,
         hitsound_ms: 152,
         voices: 46,
+        sample_rate: Some(48000),
+        buffer_frames: Some(256),
     };
 
     let mut source = load(&temp.path().join("from"))?;
@@ -416,6 +420,7 @@ fn portable_preferences_neither_expose_nor_replace_local_output_tuning() -> Resu
         archive.by_index(index)?.read_to_end(&mut bytes)?;
         let text = String::from_utf8_lossy(&bytes);
         assert!(!text.contains(&String::from(key)) && !text.contains("device_audio"));
+        assert!(!text.contains("sample_rate") && !text.contains("buffer_frames"));
         assert!(!text.contains("hitsound_ms") && !text.contains("private-source"));
     }
     let to = temp.path().join("to");
