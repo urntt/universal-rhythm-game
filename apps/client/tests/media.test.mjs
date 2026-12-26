@@ -725,6 +725,102 @@ test("seeking to the end leaves the paused music decoder reusable for replay", (
     assert.equal(movie.currentTime, 0);
 });
 
+test("a late frame cannot restart music or video after a natural end", (test) => {
+    const mixer = pendingMusic(test);
+    music.seeking = false;
+    movie.src = "video";
+    movie.duration = music.duration;
+    test.after(() => {
+        delete music.ended;
+        delete movie.ended;
+    });
+    mixer.sync(frame, true);
+    const play = [music, movie].map((track) => test.mock.method(track, "play"));
+    const before = { ...frame, position: 9.62, at: 9.62, visual: 9.62 };
+    for (const track of [music, movie]) track.currentTime = before.position;
+    const sample = mixer.sampleFrame();
+    for (const track of [music, movie]) Object.assign(track, { paused: true, currentTime: 10, ended: true });
+    mixer.syncFrame(before, sample);
+    mixer.sync({ ...before, position: 9.99, visual: 9.99 });
+    for (const track of [music, movie]) {
+        assert.equal(track.currentTime, 10);
+        assert.equal(track.paused, true);
+    }
+    assert.deepEqual(play.map(({ mock }) => mock.callCount()), [0, 0]);
+    assert.equal(mixer.starting, false);
+
+    // A loop return is a new request even if no intermediate frame was presented.
+    mixer.sync({ ...frame, laps: 1, loop: [5, 11] });
+    assert.deepEqual(play.map(({ mock }) => mock.callCount()), [1, 1]);
+    assert.equal(music.currentTime, frame.position);
+    assert.equal(movie.currentTime, frame.visual);
+});
+
+test("replaying the last millisecond seeks off the ended state even inside the drift tolerance", (test) => {
+    const mixer = pendingMusic(test);
+    music.seeking = false;
+    music.currentTime = music.duration;
+    music.ended = true;
+    test.after(() => { delete music.ended; });
+    const position = music.duration - 0.001;
+    const play = test.mock.method(music, "play", () => {
+        // Media elements restart from the beginning when played at the end.
+        if (music.currentTime === music.duration) music.currentTime = 0;
+        music.paused = false;
+        return Promise.resolve();
+    });
+    mixer.sync({ ...frame, position }, true);
+    assert.equal(play.mock.callCount(), 1);
+    assert.equal(music.currentTime, position);
+});
+
+test("a paused cursor at the duration does not swallow an in-range seek before ended arrives", (test) => {
+    const mixer = pendingMusic(test);
+    music.seeking = false;
+    music.currentTime = music.duration;
+    const position = music.duration - 0.0005;
+    mixer.sync({ ...frame, playing: false, position }, true);
+    assert.equal(music.currentTime, position);
+    assert.ok(music.paused);
+});
+
+test("a decoder restarting at zero after a tail seek receives the requested time once", async (test) => {
+    const mixer = pendingMusic(test);
+    music.seeking = false;
+    const position = music.duration - 0.0005;
+    const play = test.mock.method(music, "play", async () => {
+        music.paused = false;
+        music.currentTime = 0;
+    });
+    mixer.sync({ ...frame, position }, true);
+    await new Promise(setImmediate);
+    assert.equal(music.currentTime, position);
+    assert.equal(play.mock.callCount(), 1);
+});
+
+test("a stale start at zero cannot undo a newer seek, pause or package change", async (test) => {
+    for (const action of ["seek", "pause", "clear", "pending"]) {
+        const mixer = pendingMusic(test);
+        music.seeking = false;
+        const starting = Promise.withResolvers();
+        const play = test.mock.method(music, "play", () => {
+            music.paused = false;
+            music.currentTime = 0;
+            return starting.promise;
+        });
+        mixer.sync({ ...frame, position: music.duration - 0.001 }, true);
+        if (action === "seek") mixer.sync({ ...frame, position: 0 }, true);
+        if (action === "pause") mixer.pause();
+        if (action === "clear") mixer.clear();
+        if (action === "pending") music.seeking = true;
+        starting.resolve();
+        await new Promise(setImmediate);
+        assert.equal(music.currentTime, 0, action);
+        play.mock.restore();
+        mixer.clear();
+    }
+});
+
 async function interruptedSong(test) {
     const { mixer } = mediaTest(test);
     await mixer.load({ media: { music: "song.ogg" } }, { music: new Uint8Array(4) }, () => {}, () => {});

@@ -1033,6 +1033,25 @@ export class Mixer extends EventTarget {
         this.#mediaNotice(track === movie ? "video" : "music");
     }
 
+    async #playTrack(track, state, where) {
+        // Only the latest request owns a rejection or a position correction.
+        const attempt = Symbol();
+        this.#attempts.set(track, attempt);
+        try {
+            await track.play();
+            // WebKit can acknowledge a seek just before the end, then start
+            // at zero. Reapply the target once while that request still owns
+            // playback. Seeking while already playing does not call play() again.
+            const current = track === music ? this.#state : this.#movieState;
+            if (this.#attempts.get(track) !== attempt || current !== state || track.paused || track.seeking) return;
+            if (track.duration - where <= AUDIO_BLOCK_SECONDS * state.rate && where > SEEK_TOLERANCE &&
+                track.currentTime <= SEEK_TOLERANCE) track.currentTime = where;
+        } catch (error) {
+            if (this.#attempts.get(track) !== attempt || error?.name === "AbortError") return;
+            this.#failed(track);
+        }
+    }
+
     #syncTrack(track, state, jumped, videoAt) {
         if (!track.hasAttribute("src") || this.#muted.has(track) || !Number.isFinite(track.duration)) return;
         const position = track === movie ? state.visual ?? state.position : state.position;
@@ -1040,9 +1059,22 @@ export class Mixer extends EventTarget {
         // completed seek there while still presenting the previous image.
         const duration = track === music ? Math.min(track.duration, this.musicEnd) : track.duration;
         const last = track === movie ? Math.max(0, duration - LAST_FRAME_INSET) : duration;
-        const where = Math.min(Math.max(0, position), last) + (track === music ? this.#musicStart : 0);
+        const start = track === music ? this.#musicStart : 0;
+        const where = Math.min(Math.max(0, position), last) + start;
+        const finished = track.ended || (track.paused && track.currentTime >= duration + start);
         const playing = state.playing && position >= 0 && position < duration &&
             (track !== movie || !this.starting);
+        // A worker reply can arrive after the decoder reached its natural
+        // end. Replaying from that stale position repeats the tail (or
+        // restarts at zero). A seek, resync or loop can still start a new pass.
+        if (playing && finished && !jumped) {
+            this.#attempts.delete(track);
+            if (track === movie) {
+                this.#video.settled(clock());
+                this.#presentMovie(state);
+            }
+            return false;
+        }
         const drift = Math.abs(track.currentTime - where);
         const starting = playing && track.paused;
         try {
@@ -1076,7 +1108,8 @@ export class Mixer extends EventTarget {
                 track.playbackRate = state.rate;
             }
             const beyond = track === movie && !playing && track.currentTime > state.visualEnd;
-            seek = seek && (beyond || drift > SEEK_TOLERANCE);
+            // Even a sub-tolerance seek must leave the ended state before play().
+            seek = seek && (beyond || drift > SEEK_TOLERANCE || (finished && position < duration));
             if (seek) {
                 track.currentTime = where;
                 if (track === movie) {
@@ -1088,16 +1121,7 @@ export class Mixer extends EventTarget {
                     }
                 }
             }
-            if (playing && track.paused) {
-                // A rejection from a previous play request can arrive after a pause, file
-                // change or decoder restart. It must not mute the new stream.
-                const attempt = Symbol();
-                this.#attempts.set(track, attempt);
-                track.play().catch((error) => {
-                    if (this.#attempts.get(track) !== attempt || error?.name === "AbortError") return;
-                    this.#failed(track);
-                });
-            }
+            if (playing && track.paused) this.#playTrack(track, state, where);
             if (track === movie) this.#presentMovie(state);
             return playing && (seek || starting);
         } catch {
